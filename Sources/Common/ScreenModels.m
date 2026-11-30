@@ -392,6 +392,8 @@ ReportModel *DebriefReport(DebriefFacts facts) {
         [blocks addObject:[ReportBlock rating:facts.stars]];
         [blocks addObject:[ReportBlock scoreTotal:facts.total earned:facts.earned]];
     }
+    if (facts.inviteRetry && !facts.success)
+        [blocks addObject:[ReportBlock text:L10nFormat(@"invite.retry_note", InviteRetryTorpedoes)]];
     if (facts.summary.length) [blocks addObject:[ReportBlock text:facts.summary]];
     if (facts.results.count) [blocks addObject:[ReportBlock checklist:L10n(@"debrief.objectives") items:facts.results]];
     return [[ReportModel alloc] initWithBlocks:blocks];

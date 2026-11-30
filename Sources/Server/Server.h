@@ -42,6 +42,7 @@ GetGameAPIFunc GameLoaderOpen(void);
 // Loads a mission. Slow; call off the render thread with `loading` set.
 // Every connected client gets the new gamestate and must begin again.
 - (void)spawnLevel:(NSString *)name;
+- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus;
 - (void)stop;
 // Closes a hosted session and tells every peer immediately.
 - (void)closeSession;

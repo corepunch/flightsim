@@ -158,6 +158,10 @@
     confirm.enabled=_confirmEnabled;
     UIBarAction *settings=[UIBarAction title:L10n(@"browser.settings") icon:UICommandSettings accent:UIInk handler:^{ LANGame *s=owner; if(s) s->_settingsRequested=YES; }];
     NSArray *actions=_hosting && _stage==LANGameLobby ? @[confirm,settings] : _hosting || _stage==LANGameResults ? @[confirm] : @[];
+    if (_hosting && _stage == LANGameLobby && self.invitePilot) {
+        UIBarAction *invite = [UIBarAction title:L10n(@"invite.pilot") icon:UICommandJoin accent:UIAmber handler:self.invitePilot];
+        actions = [actions arrayByAddingObject:invite];
+    }
     const LevelDef *arena = _resultArena.length && _stage == LANGameResults ? LevelNamed(_resultArena) : NULL;
     _bar=[[TitleBar alloc] initWithHeader:regions.header compact:compact back:back
         title:L10n(_stage==LANGameSetup ? @"browser.setup" : _stage==LANGameLobby ? @"browser.lobby" : @"browser.results")

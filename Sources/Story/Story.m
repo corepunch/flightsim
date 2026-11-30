@@ -436,21 +436,21 @@ static NSMutableDictionary<NSString *, BriefingPageKind> *PageKinds(void);
 
 static void RegisterEnginePages(NSMutableDictionary<NSString *, BriefingPageKind> *kinds) {
     // The scene's dialogue, line by line.
-    kinds[@"dialogue"] = ^NSArray *(CampaignMission *mission, StoryLine *officer) {
+    kinds[@"dialogue"] = ^NSArray *(CampaignMission *mission, StoryLine *officer, int bonusTorpedoes) {
         NSMutableArray *pages = [NSMutableArray array];
         for (StoryLine *line in mission.briefing.dialogue.lines)
             [pages addObject:[BriefingPage dialogueLine:line channel:L10n(@"briefing.channel_briefing")]];
         return pages;
     };
     // The officer's situation report, a paragraph per page.
-    kinds[@"situation"] = ^NSArray *(CampaignMission *mission, StoryLine *officer) {
+    kinds[@"situation"] = ^NSArray *(CampaignMission *mission, StoryLine *officer, int bonusTorpedoes) {
         NSMutableArray *pages = [NSMutableArray array];
         for (NSString *text in mission.briefing.text)
             [pages addObject:[BriefingPage pageBy:officer text:text channel:L10n(@"briefing.channel_situation") step:nil readout:nil]];
         return pages;
     };
     // Map cues and target schematics.
-    kinds[@"tactical"] = ^NSArray *(CampaignMission *mission, StoryLine *officer) {
+    kinds[@"tactical"] = ^NSArray *(CampaignMission *mission, StoryLine *officer, int bonusTorpedoes) {
         NSMutableArray *pages = [NSMutableArray array];
         for (BriefingStep *step in mission.briefing.steps) {
             NSString *channel = L10n(step.schematic ? @"briefing.channel_schematic" : @"briefing.channel_flight_plan");
@@ -459,7 +459,7 @@ static void RegisterEnginePages(NSMutableDictionary<NSString *, BriefingPageKind
         return pages;
     };
     // The objectives as orders.
-    kinds[@"objectives"] = ^NSArray *(CampaignMission *mission, StoryLine *officer) {
+    kinds[@"objectives"] = ^NSArray *(CampaignMission *mission, StoryLine *officer, int bonusTorpedoes) {
         NSMutableArray<NSString *> *orders = [NSMutableArray array];
         const LevelDef *level = mission.level;
         for (int i = 0; i < level->objectiveCount; i++) {
@@ -473,10 +473,12 @@ static void RegisterEnginePages(NSMutableDictionary<NSString *, BriefingPageKind
                                   step:nil readout:orders] ];
     };
     // Intel lines and the loadout.
-    kinds[@"intel"] = ^NSArray *(CampaignMission *mission, StoryLine *officer) {
+    kinds[@"intel"] = ^NSArray *(CampaignMission *mission, StoryLine *officer, int bonusTorpedoes) {
         NSMutableArray *intel = [mission.briefing.intel mutableCopy];
         int torpedoes = mission.level->torpedoes;
-        if (torpedoes >= 0)
+        if (torpedoes > 0 && bonusTorpedoes == InviteRetryTorpedoes)
+            [intel addObject:L10nFormat(@"invite.loadout", torpedoes + bonusTorpedoes, bonusTorpedoes)];
+        else if (torpedoes >= 0)
             [intel addObject:L10nFormat(torpedoes == 1 ? @"briefing.loadout_one" : @"briefing.loadout_many", torpedoes)];
         if (!intel.count) return @[];
         return @[ [BriefingPage pageBy:officer text:L10n(@"briefing.intel_line") channel:L10n(@"briefing.channel_intel")
@@ -504,7 +506,7 @@ NSArray<NSString *> *StoryBriefingPageKinds(void) {
     @synchronized (kinds) { return [kinds.allKeys sortedArrayUsingSelector:@selector(compare:)]; }
 }
 
-NSArray<BriefingPage *> *StoryBriefingPagesOfKinds(CampaignMission *mission, NSArray<NSString *> *order) {
+static NSArray<BriefingPage *> *BuildBriefingPages(CampaignMission *mission, NSArray<NSString *> *order, int bonus) {
     MissionBriefing *brief = mission.briefing;
     NSString *officerId = brief.officer ?: CampaignStoryDefaults().officer;
     StoryLine *officer = [StoryLine lineBy:brief.speaker ?: L10n(@"briefing.default_speaker")
@@ -519,11 +521,19 @@ NSArray<BriefingPage *> *StoryBriefingPagesOfKinds(CampaignMission *mission, NSA
             NSLog(@"Story: unknown briefing page kind \"%@\"", kind);
             continue;
         }
-        [pages addObjectsFromArray:build(mission, officer)];
+        [pages addObjectsFromArray:build(mission, officer, bonus)];
     }
     return pages;
 }
 
+NSArray<BriefingPage *> *StoryBriefingPagesOfKinds(CampaignMission *mission, NSArray<NSString *> *order) {
+    return BuildBriefingPages(mission, order, 0);
+}
+
+NSArray<BriefingPage *> *StoryBriefingPagesWithBonus(CampaignMission *mission, int bonus) {
+    return BuildBriefingPages(mission, mission.briefing.pageKinds ?: CampaignStoryDefaults().briefingPages, bonus);
+}
+
 NSArray<BriefingPage *> *StoryBriefingPages(CampaignMission *mission) {
-    return StoryBriefingPagesOfKinds(mission, mission.briefing.pageKinds ?: CampaignStoryDefaults().briefingPages);
+    return StoryBriefingPagesWithBonus(mission, 0);
 }
