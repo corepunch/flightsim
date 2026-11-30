@@ -74,6 +74,15 @@ Drive and Game Center sign-in on each device. Earn different results offline
 on two devices, then reconnect and check that both results appear on both.
 [Apple's GameKit saved-game setup](https://developer.apple.com/documentation/gamekit/saving-the-player-s-game-data-to-an-icloud-account)
 
+## Player invitations
+
+On iOS, the failed campaign debrief offers an invitation when a pilot has
+spent their mission's torpedo loadout. Completing a share opens the briefing
+with two extra torpedoes for one retry per mission. The LAN host lobby offers
+an invitation with same-Wi-Fi joining instructions. The share sheet handles
+recipients and delivery. App Store Connect attributes downloads to the
+`kestrel_retry_invite` and `kestrel_lobby_invite` campaigns.
+
 ## App Store rating
 
 The campaign asks for a rating with the App Store's own sheet

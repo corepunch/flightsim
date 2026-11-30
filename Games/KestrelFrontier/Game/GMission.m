@@ -134,7 +134,7 @@ static NSString *PartKindName(SubsystemKind kind) {
     return p ? p.forward : _level->playerFacing;
 }
 
-- (void)spawnLevel:(NSString *)name {
+- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus {
     CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
     [self clearWorld];
     _level = LevelNamed(name) ?: EmptyLevel(name);
@@ -170,6 +170,8 @@ static NSString *PartKindName(SubsystemKind kind) {
 
     _missionTime = 0;
     _startTorpedoes = level->torpedoes >= 0 ? level->torpedoes : (playerShip ? playerShip->secondary.rounds : 0);
+    if (!level->rules.deathmatch && level->torpedoes > 0 && bonus == InviteRetryTorpedoes)
+        _startTorpedoes += bonus;
     _navOrder = [NSMutableArray array];
     for (int i = 0; i < level->navCount && _navOrder.count < MAX_NAVS; i++) {
         const LevelNav *n = &level->navs[i];
@@ -616,7 +618,9 @@ static simd_float3 FormationSlot(LevelFormation f, int i) {
     for (GClient *c in _clients) kills += c.kills;
     GPrint(@"Mission %@ ended: %@ after %.0f s, kills %d", _level->name, success ? @"SUCCESS" : @"FAILED", _runner.time, kills);
     _over = YES;
-    GCommand(nil, SVC_LEVEL_END, success ? @"1" : @"0", [results componentsJoinedByString:@"\n"], nil);
+    GClient *pilot = [self leadPlayer].client;
+    NSString *outOfAmmo = !success && _level->torpedoes > 0 && pilot && pilot.torpedoes == 0 ? @"1" : nil;
+    GCommand(nil, SVC_LEVEL_END, success ? @"1" : @"0", [results componentsJoinedByString:@"\n"], outOfAmmo);
 }
 
 - (void)missionLog:(NSString *)line { GPrint(@"Mission %@: %@", _level->name, line); }

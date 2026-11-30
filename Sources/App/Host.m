@@ -179,7 +179,9 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         _cockpit.onChange = ^(Cvar *c) { weakView.cockpit = c.boolValue; };
         _client = [[Client alloc] initWithView:_clientView];
         __weak Host *weakSelf = self;
-        _client.missionEndHandler = ^(BOOL success, NSArray<NSString *> *results) { [weakSelf missionEnded:success results:results]; };
+        _client.missionEndHandler = ^(BOOL success, NSArray<NSString *> *results, BOOL outOfAmmo) {
+            [weakSelf missionEnded:success results:results outOfAmmo:outOfAmmo];
+        };
         _client.matchEndHandler = ^(LANMatchResult result) { [weakSelf matchEnded:result]; };
         _client.gamestateHandler = ^{ [weakSelf gamestateArrived]; };
         _client.disconnectHandler = ^(NSString *reason, BOOL remote) { [weakSelf disconnected:reason remote:remote]; };
@@ -599,6 +601,34 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     return YES;
 }
 
+- (void)shareInviteForRetry:(BOOL)retry completion:(void (^)(BOOL shared))completion {
+#if TARGET_OS_IOS
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *host = self->_view.window.rootViewController;
+        if (!host.view.window || host.presentedViewController) {
+            if (completion) completion(NO);
+            return;
+        }
+        NSString *campaign = retry ? @"kestrel_retry_invite" : @"kestrel_lobby_invite";
+        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:
+            @"https://apps.apple.com/app/apple-store/id6831063163?pt=92687906&ct=%@&mt=8", campaign]];
+        NSString *message = L10n(retry ? @"invite.retry_message" : @"invite.lobby_message");
+        UIActivityViewController *sheet = [[UIActivityViewController alloc]
+            initWithActivityItems:@[message, url] applicationActivities:nil];
+        sheet.excludedActivityTypes = @[UIActivityTypeAddToReadingList, UIActivityTypePrint, UIActivityTypeAssignToContact];
+        sheet.popoverPresentationController.sourceView = host.view;
+        sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(host.view.bounds),
+            CGRectGetMidY(host.view.bounds), 1, 1);
+        sheet.completionWithItemsHandler = ^(UIActivityType type, BOOL completed, NSArray *items, NSError *error) {
+            if (completion) completion(completed && !error);
+        };
+        [host presentViewController:sheet animated:YES completion:nil];
+    });
+#else
+    if (completion) completion(NO);
+#endif
+}
+
 - (void)quitAfter:(NSTimeInterval)seconds {
 #if TARGET_OS_OSX
     [_screens after:seconds then:^{
@@ -725,7 +755,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 #pragma mark - Missions
 
 // Render thread: put up the loading card and build the mission off-thread.
-- (void)startLevel:(NSUInteger)index {
+- (void)startLevel:(NSUInteger)index { [self startLevel:index bonusTorpedoes:0]; }
+
+- (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus {
     if (_state == HostStateLoading) return;
     [self closeLANGame];
     _client.inputSuspended = NO;
@@ -738,7 +770,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     dispatch_async(_loadQueue, ^{
         CFTimeInterval t0 = CACurrentMediaTime();
         NSString *level = CampaignLevelName(index);
-        [self->_server spawnLevel:level];
+        [self->_server spawnLevel:level bonusTorpedoes:bonus];
         self->_server.loading = NO;   // the gamestate goes out on the next frame
         NSLog(@"Server: level %@ spawned in %.2f s", level, CACurrentMediaTime() - t0);
     });
@@ -836,9 +868,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     return YES;
 }
 
-- (void)missionEnded:(BOOL)success results:(NSArray<NSString *> *)results {
+- (void)missionEnded:(BOOL)success results:(NSArray<NSString *> *)results outOfAmmo:(BOOL)outOfAmmo {
     if (!self.deathmatch && [self endFlight:success])
-        [_frontEnd levelEnded:_missionIndex success:success results:results remote:self.remote];
+        [_frontEnd levelEnded:_missionIndex success:success results:results remote:self.remote outOfAmmo:outOfAmmo];
 }
 
 - (void)matchEnded:(LANMatchResult)result {

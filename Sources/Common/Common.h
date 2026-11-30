@@ -400,7 +400,7 @@ typedef NS_ENUM(NSInteger, ReportTone) { ReportTonePlain, ReportToneEmphasis, Re
 @end
 
 typedef struct {
-    BOOL success;
+    BOOL success, inviteRetry;
     NSUInteger stars, total, earned;            // the rating, the career score and this mission's share
     NSString *summary;
     NSArray<ObjectiveReadout *> *results;

@@ -218,7 +218,9 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
     [slot.channel queueReliable:w.data];
 }
 
-- (void)spawnLevel:(NSString *)name {
+- (void)spawnLevel:(NSString *)name { [self spawnLevel:name bonusTorpedoes:0]; }
+
+- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus {
     _running = NO;
     for (NSUInteger i = 0; i < _slots.count; i++) {
         ServerSlot *slot = _slots[i];
@@ -231,7 +233,7 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
     _events.length = 0;
     _missionEnded = NO;
     [Cvar applyLatched];
-    _ge->spawnLevel(name.UTF8String ?: "");
+    _ge->spawnLevel(name.UTF8String ?: "", _publicHosting ? 0 : bonus);
     _spawnCount++;
     _accumulator = 0;
     _running = YES;

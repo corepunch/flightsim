@@ -36,6 +36,8 @@ typedef NSEdgeInsets BriefingInsets;
 @property (nonatomic) BOOL touchNavigationEnabled;
 
 @property (nonatomic, readonly) NSUInteger selectedIndex;
+@property (nonatomic, readonly) int bonusTorpedoes;
+@property (nonatomic, copy) void (^inviteRetry)(void);
 @property (nonatomic, readonly) BOOL showingDebrief;            // results or the conversation after them
 
 - (void)showListSelecting:(NSUInteger)index;
@@ -46,6 +48,7 @@ typedef NSEdgeInsets BriefingInsets;
 - (void)unload;
 - (void)showBriefing:(NSUInteger)index;
 - (void)showBriefing:(NSUInteger)index page:(NSUInteger)page;   // opens on a later page
+- (void)showRetryBriefing:(NSUInteger)index;
 - (void)showDebrief:(NSUInteger)index success:(BOOL)success results:(NSArray<ObjectiveReadout *> *)results
               stars:(NSUInteger)stars points:(NSUInteger)points campaignFinale:(BOOL)finale;
 // Pointer input arrives through <ScreenInput>: hover, click, and scroll
@@ -78,7 +81,8 @@ typedef NSEdgeInsets BriefingInsets;
 // front end never touches the server, client, renderer or view.
 @protocol UIServices <NSObject>
 // Flies a level of the local campaign on our own server.
-- (void)startLevel:(NSUInteger)index;
+- (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus;
+- (void)shareInviteForRetry:(BOOL)retry completion:(void (^)(BOOL shared))completion;
 // Joins someone else's game; the host reports progress with -setBrowserStatus:.
 - (void)joinServer:(NetAddress *)address;
 // Backs out of a join that has not reached the game yet.
@@ -145,7 +149,7 @@ typedef NSEdgeInsets BriefingInsets;
 - (void)levelStarted:(NSUInteger)index remote:(BOOL)remote;
 // Flight has begun: the menus release their art until they are shown again.
 - (void)flightStarted;
-- (void)levelEnded:(NSUInteger)index success:(BOOL)success results:(NSArray<NSString *> *)results remote:(BOOL)remote;
+- (void)levelEnded:(NSUInteger)index success:(BOOL)success results:(NSArray<NSString *> *)results remote:(BOOL)remote outOfAmmo:(BOOL)outOfAmmo;
 // The level was left (aborted, restarted elsewhere, disconnected): back to the list.
 - (void)levelLeft:(NSUInteger)index;
 
@@ -491,6 +495,7 @@ typedef NS_ENUM(NSInteger, LANGameCommand) { LANGameCommandNone, LANGameCommandC
 
 // Creation, waiting for friends and results use the same responsive screen.
 @interface LANGame : SKScene <ScreenInput>
+@property (nonatomic, copy) void (^invitePilot)(void);
 @property (atomic) ScreenInsets contentInsets;
 @property (nonatomic, readonly) LANGameStage stage;
 @property (nonatomic, readonly) CGRect confirmRect, backRect, bodyRect;

@@ -294,7 +294,7 @@ static void Init(void) {
 
 static void Shutdown(void) { level = nil; }
 
-static void SpawnLevel(const char *name) { [level spawnLevel:@(name)]; }
+static void SpawnLevel(const char *name, int bonus) { [level spawnLevel:@(name) bonusTorpedoes:bonus]; }
 
 static int Entities(const EntityState **out) {
     *out = level->_entityStates.bytes;

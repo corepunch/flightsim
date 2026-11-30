@@ -33,7 +33,7 @@ A Kestrel Frontier campaign in four acts. Lancer's first watch exposes a leaked 
 
 ## Briefings and debriefs
 
-Mission events and tactical orders live in `Games/KestrelFrontier/Levels/` and `Games/KestrelFrontier/Campaign/campaign.json`. Each briefing opens with illustrated dialogue and follows with situation, flight plan, objectives and loadout. The debrief shows objective results first. A successful sortie leads into its epilogue and then the next mission. A failed sortie can be retried from the results.
+Mission events and tactical orders live in `Games/KestrelFrontier/Levels/` and `Games/KestrelFrontier/Campaign/campaign.json`. Each briefing opens with illustrated dialogue and follows with situation, flight plan, objectives and loadout. The debrief shows objective results first. A successful sortie leads into its epilogue and then the next mission. A failed sortie can be retried from the results. On iOS, a pilot who runs out of torpedoes can share an invitation from the failed debrief to add two torpedoes to one retry per mission. A mission that starts without torpedoes has no offer.
 
 The cast speaks from the left. Lancer 1 stays on the right and has a reply in every briefing and in debriefs where he has something to add. The character he addresses stays in view during his reply. The desktop and tablet layouts flank the painted Bastion monitor, while compact phone layouts anchor the characters at the bottom edge.
 

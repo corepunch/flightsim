@@ -213,7 +213,8 @@ static const double kNetInterpDelay = TICK_DT * 3;
                 int type = [r u8];
                 NSString *a = [r string], *b = [r string], *c = [r string];
                 if (type == SVC_LEVEL_END) {
-                    if (_missionEndHandler) _missionEndHandler([a isEqualToString:@"1"], b.length ? [b componentsSeparatedByString:@"\n"] : @[]);
+                    if (_missionEndHandler) _missionEndHandler([a isEqualToString:@"1"], b.length ? [b componentsSeparatedByString:@"\n"] : @[],
+                        [c isEqualToString:@"1"]);
                 } else if (type == SVC_MATCH_END) {
                     LANMatchResult result;
                     if (_matchEndHandler && LANMatchResultDecode(a, &result)) _matchEndHandler(result);

@@ -262,7 +262,7 @@ StoryRoom *StoryRoomNamed(NSString *identifier);             // nil if there is 
 NSString *StoryPlainText(NSString *marked, NSArray<NSValue *> **highlights);
 
 // `officer` is the character giving the briefing: speaker and portrait, no text.
-typedef NSArray<BriefingPage *> *(^BriefingPageKind)(CampaignMission *mission, StoryLine *officer);
+typedef NSArray<BriefingPage *> *(^BriefingPageKind)(CampaignMission *mission, StoryLine *officer, int bonusTorpedoes);
 
 // Page kinds by name. The engine registers dialogue, situation, tactical,
 // objectives and intel; a game may add its own (or replace one) before the
@@ -272,6 +272,7 @@ void StoryRegisterBriefingPages(NSString *kind, BriefingPageKind build);
 // kinds. Unknown kinds are skipped with a log line; the level validator
 // rejects them.
 NSArray<BriefingPage *> *StoryBriefingPages(CampaignMission *mission);
+NSArray<BriefingPage *> *StoryBriefingPagesWithBonus(CampaignMission *mission, int bonusTorpedoes);
 NSArray<BriefingPage *> *StoryBriefingPagesOfKinds(CampaignMission *mission, NSArray<NSString *> *kinds);
 // Names of the registered kinds, for validation.
 NSArray<NSString *> *StoryBriefingPageKinds(void);

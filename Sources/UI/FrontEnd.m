@@ -3,6 +3,7 @@
 #import "Net.h"
 #import "Shared.h"
 #import "Common.h"
+#import <stdatomic.h>
 
 typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampaign, FrontScreenBrowser, FrontScreenLAN };
 
@@ -21,15 +22,24 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     LANServer *_joinedGame;
     double _lastJoinedQuery;
     NSUInteger _progressRevision;
+    atomic_int _retryShare;   // 0 idle, 1 awaiting UIKit, 2 completed, 3 cancelled
+
 }
 
 - (instancetype)initWithSize:(CGSize)size services:(id<UIServices>)services {
     if ((self = [super init])) {
         _services = services;
+        atomic_init(&_retryShare, 0);
         _mainMenu = [[MainMenu alloc] initWithSize:size];
         _briefing = [[Briefing alloc] initWithSize:size];
         _browser = [[ServerBrowser alloc] initWithSize:size];
         _lanGame = [[LANGame alloc] initWithSize:size];
+#if TARGET_OS_IOS
+        if ([FSGame() isEqualToString:@"KestrelFrontier"]) {
+            __weak id<UIServices> shareService = services;
+            _lanGame.invitePilot = ^{ [shareService shareInviteForRetry:NO completion:nil]; };
+        }
+#endif
         _screen = FrontScreenMainMenu;
     }
     return self;
@@ -143,7 +153,21 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     [_mainMenu unload];
 }
 
-- (void)levelEnded:(NSUInteger)index success:(BOOL)success results:(NSArray<NSString *> *)results remote:(BOOL)remote {
+static NSString *InviteRetryKey(NSUInteger index) {
+    return [@"SFInviteRetry." stringByAppendingString:CampaignLevelName(index)];
+}
+
+- (void)beginRetryShare {
+    if (atomic_load(&_retryShare)) return;
+    atomic_store(&_retryShare, 1);
+    __weak FrontEnd *owner = self;
+    [_services shareInviteForRetry:YES completion:^(BOOL shared) {
+        FrontEnd *front = owner;
+        if (front) atomic_store(&front->_retryShare, shared ? 2 : 3);
+    }];
+}
+
+- (void)levelEnded:(NSUInteger)index success:(BOOL)success results:(NSArray<NSString *> *)results remote:(BOOL)remote outOfAmmo:(BOOL)outOfAmmo {
     NSArray<ObjectiveReadout *> *objectives = MissionResultReadouts(results);
     NSUInteger stars = success ? ProgressResultStars(objectives) : 0, points = 0;
     BOOL finale = success && !remote && index < CampaignMissions().count && index + 1 == CampaignMissions().count;
@@ -152,6 +176,14 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     NSInteger finished = (NSInteger)index + 1;
     _rating.missions = first && RatingDue(RatingRecordLoad(), finished, RatingToday()) ? finished : 0;
     _rating.at = 0;
+    _briefing.inviteRetry = nil;
+#if TARGET_OS_IOS
+    if (!success && !remote && outOfAmmo && [FSGame() isEqualToString:@"KestrelFrontier"] &&
+        ![NSUserDefaults.standardUserDefaults boolForKey:InviteRetryKey(index)]) {
+        __weak FrontEnd *owner = self;
+        _briefing.inviteRetry = ^{ [owner beginRetryShare]; };
+    }
+#endif
     [_briefing showDebrief:index success:success results:objectives stars:stars points:points campaignFinale:finale];
     [self present:FrontScreenCampaign];
 }
@@ -214,8 +246,23 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
 
 - (void)campaignFrame:(InputAction)actions {
     [_briefing tick:_services.time];
+    int sharing = atomic_load(&_retryShare);
+    if (sharing) {
+        if (sharing != 1) {
+            atomic_store(&_retryShare, 0);
+            if (sharing == 2) [_briefing showRetryBriefing:_briefing.selectedIndex];
+        }
+        [_services drawMenuBackdrop];
+        return;
+    }
     switch ([_briefing handle:actions]) {
-        case BriefingCommandLaunch: [_services startLevel:_briefing.selectedIndex]; return;
+        case BriefingCommandLaunch: {
+            NSUInteger index = _briefing.selectedIndex;
+            int bonus = _briefing.bonusTorpedoes;
+            if (bonus) [NSUserDefaults.standardUserDefaults setBool:YES forKey:InviteRetryKey(index)];
+            [_services startLevel:index bonusTorpedoes:bonus];
+            return;
+        }
         case BriefingCommandMainMenu: [self showMainMenu]; return;
         case BriefingCommandNone: break;
     }

@@ -1048,11 +1048,18 @@ static void CheckStory(void) {
     CHECK([StoryPlainText(@"a ** b *unclosed", &marks) isEqualToString:@"a * b *unclosed"] && marks.count == 0);
     CHECK([StoryPlainText(@"plain", NULL) isEqualToString:@"plain"]);
     // A game-registered page kind, named by a mission's own page order.
-    StoryRegisterBriefingPages(@"check_weather", ^NSArray *(CampaignMission *mission, StoryLine *officer) {
+    StoryRegisterBriefingPages(@"check_weather", ^NSArray *(CampaignMission *mission, StoryLine *officer, int bonus) {
         return @[ [BriefingPage pageBy:officer text:@"Fog" channel:@"WX" step:nil readout:nil] ];
     });
     NSArray<BriefingPage *> *pages = StoryBriefingPagesOfKinds(CampaignMissionAt(0), @[ @"check_weather", @"intel" ]);
     CHECK(pages.count == 2 && [pages[0].text isEqualToString:@"Fog"] && pages[1].readout.count > 0);
+    NSString *bonusLine = L10nFormat(@"invite.loadout", 4, 2);
+    BOOL hasBonus = NO, zeroHasBonus = NO;
+    for (BriefingPage *page in StoryBriefingPagesWithBonus(CampaignMissionAt(0), 2))
+        hasBonus |= [page.readout containsObject:bonusLine];
+    for (BriefingPage *page in StoryBriefingPagesWithBonus(CampaignMissionAt(2), 2))
+        zeroHasBonus |= [page.readout containsObject:bonusLine];
+    CHECK(hasBonus && !zeroHasBonus);
 }
 
 // A game with a base searches its own folder, then the base's, then the
@@ -1343,6 +1350,9 @@ static void CheckScreenModels(void) {
     CHECK([won.blocks[4].text isEqualToString:L10n(@"debrief.objectives")]);
     ReportModel *lost = DebriefReport((DebriefFacts){ .success = NO, .stars = 3, .total = 340, .summary = @"Lost." });
     CHECK(lost.blocks.count == 2 && lost.blocks[0].tone == ReportToneDanger);
+    ReportModel *invite = DebriefReport((DebriefFacts){ .inviteRetry = YES });
+    CHECK(invite.blocks.count == 2 &&
+          [invite.blocks[1].text isEqualToString:L10nFormat(@"invite.retry_note", InviteRetryTorpedoes)]);
     CHECK(![lost firstBlockOfKind:ReportRating] && ![lost firstBlockOfKind:ReportScore] && ![lost firstBlockOfKind:ReportChecklist]);
     CHECK([ReportBlock rating:7].stars == 3);
 

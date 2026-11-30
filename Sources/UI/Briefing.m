@@ -881,6 +881,11 @@ static const CGFloat PhoneSpeakerFont = 16;
     NSMutableArray *actions = [NSMutableArray array];
     if (confirm) [actions addObject:confirm];
     if (hasPrevious) [actions addObject:previous];
+    if (_mode == ModeDebrief && self.inviteRetry) {
+        UIBarAction *invite = [UIBarAction title:L10nFormat(@"invite.retry", InviteRetryTorpedoes)
+            icon:UICommandCreate accent:UIAmber handler:self.inviteRetry];
+        [actions insertObject:invite atIndex:0];
+    }
     TitleBar *bar = [[TitleBar alloc] initWithHeader:regions.header compact:compact back:back
         title:CampaignMissionAt(_index).title.uppercaseString
         kicker:L10nFormat(@"briefing.kicker", (unsigned long)_index + 1) actions:actions];
@@ -1015,6 +1020,7 @@ static const CGFloat PhoneSpeakerFont = 16;
 - (void)showListSelecting:(NSUInteger)index {
     _transition = _mode == ModeList && _presented ? UITransitionSelect : UITransitionIntro;
     _mode = ModeList;
+    _bonusTorpedoes = 0;
     _index = MIN(index, CampaignMissions().count - 1);
     [self rebuild];
 }
@@ -1153,9 +1159,18 @@ static const CGFloat PhoneSpeakerFont = 16;
 - (void)showBriefing:(NSUInteger)index { [self showBriefing:index page:0]; }
 
 - (void)showBriefing:(NSUInteger)index page:(NSUInteger)startPage {
+    [self showBriefing:index page:startPage bonusTorpedoes:0];
+}
+
+- (void)showRetryBriefing:(NSUInteger)index {
+    [self showBriefing:index page:NSNotFound bonusTorpedoes:InviteRetryTorpedoes];
+}
+
+- (void)showBriefing:(NSUInteger)index page:(NSUInteger)startPage bonusTorpedoes:(int)bonus {
+    _bonusTorpedoes = bonus;
     _index = MIN(index, CampaignMissions().count - 1);
     _mission = CampaignMissionAt(_index);
-    NSArray<BriefingPage *> *pages = StoryBriefingPages(_mission);
+    NSArray<BriefingPage *> *pages = StoryBriefingPagesWithBonus(_mission, bonus);
     _pages = pages;
     _page = MIN(startPage, pages.count - 1);
     _mode = ModeBriefing;
@@ -1679,6 +1694,7 @@ static const CGFloat PhoneSpeakerFont = 16;
 - (void)showDebrief:(NSUInteger)index success:(BOOL)success results:(NSArray<ObjectiveReadout *> *)results
               stars:(NSUInteger)stars points:(NSUInteger)points campaignFinale:(BOOL)finale {
     _mode = ModeDebrief;
+    _bonusTorpedoes = 0;
     _index = index;
     _success = success;
     _results = [results copy];
@@ -1724,6 +1740,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     UIReportView *report = [self showReport:DebriefReport((DebriefFacts){
         .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points,
         .summary = _success ? mission.debrief.win : mission.debrief.lose, .results = _results,
+        .inviteRetry = self.inviteRetry != nil,
     }) widest:750];
     if ([self intro]) {
         SKLabelNode *title = (SKLabelNode *)[report nodeForKind:ReportHeadline];
