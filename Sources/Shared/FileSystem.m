@@ -56,9 +56,15 @@ static NSArray<NSString *> *SearchPath(NSString *subdirectory) {
 }
 
 NSURL *FSURL(NSString *subdirectory, NSString *name, NSString *extension) {
+    return FSURLWithFallbackExtension(subdirectory, name, extension, nil);
+}
+
+NSURL *FSURLWithFallbackExtension(NSString *subdirectory, NSString *name, NSString *extension, NSString *fallbackExtension) {
     if (!name.length) return nil;
     for (NSString *directory in SearchPath(subdirectory)) {
         NSURL *url = [NSBundle.mainBundle URLForResource:name withExtension:extension subdirectory:directory];
+        if (!url && fallbackExtension)
+            url = [NSBundle.mainBundle URLForResource:name withExtension:fallbackExtension subdirectory:directory];
         if (url) return url;
     }
     return nil;

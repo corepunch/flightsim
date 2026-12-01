@@ -27,13 +27,15 @@ baker=$working_dir/tools/BakeModels
 cache=$working_dir/ModelCache
 
 mkdir -p "$baker:h" "$destination"
-for source in Tools/BakeModels.m Tools/ObjLoader.m Tools/ObjLoader.h; do
+for source in Tools/BakeModels.m Tools/ObjLoader.m Tools/ObjLoader.h Tools/PackModel.m Tools/PackModel.h \
+              Sources/Collision/PackedModel.m Sources/Collision/Collision.h; do
     if [[ ! -x $baker || $source -nt $baker ]]; then
         print 'Building the macOS model baker'
         # Xcode sets SDKROOT to the target iOS SDK. The baker runs on the Mac.
         mac_sdk=$(xcrun --sdk macosx --show-sdk-path)
         xcrun --sdk macosx clang -isysroot "$mac_sdk" -fobjc-arc -O2 -Wall -mmacosx-version-min=13.0 \
-            -ITools Tools/BakeModels.m Tools/ObjLoader.m -framework Cocoa -framework SceneKit -o "$baker"
+            -ITools -ISources/Collision -ISources/Shared Tools/BakeModels.m Tools/ObjLoader.m Tools/PackModel.m \
+            Sources/Collision/PackedModel.m -framework Cocoa -framework SceneKit -o "$baker"
         break
     fi
 done
@@ -61,20 +63,38 @@ for game in $games; do
     source_dir=Games/$game
     output_dir=$destination/Games/$game
     mkdir -p "$output_dir"
-    rsync -a --delete --exclude '/Game/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' "$source_dir/" "$output_dir/"
+    art_filters=()
+    for webp in "$source_dir"/Briefing/**/*.webp(N.); do
+        relative=${webp#$source_dir/}
+        # A sender-only filter keeps the master out of the bundle and prunes old copies.
+        art_filters+=(--filter "H /${relative:r}.png")
+    done
+    rsync -a --delete --exclude '/Game/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
+        --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
+    for existing in $output_dir/Models/Capital/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
+        relative=${existing#$output_dir/}
+        if [[ $existing == *.scn || ! -f $source_dir/${relative:r}.obj ]]; then rm -- "$existing"; fi
+    done
     for obj in $source_dir/Models/**/*.obj(N); do
         relative=${obj#$source_dir/}
-        scene=$cache/$game/${relative:r}.scn
+        mode=(--scenekit)
+        extension=scn
+        case "$relative" in
+            Models/Cockpit.obj) mode=() ;;
+            Models/Capital/*) mode=(--packed); extension=meshpack ;;
+        esac
+        scene=$cache/$game/${relative:r}.$extension
         mtl=${obj:r}.mtl
         if [[ ! -f $scene || $obj -nt $scene || $mtl -nt $scene || $baker -nt $scene ]]; then
-            mode=(--scenekit)
-            case "$relative" in
-                Models/Cockpit.obj|Models/Capital/*) mode=() ;;
-            esac
             "$baker" "${mode[@]}" "$scene:h" "$obj"
             baked=$((baked + 1))
         fi
-        output=$output_dir/${relative:r}.scn
+        if [[ $game == KestrelFrontier && $relative == Models/Capital/Cruiser.obj ]] &&
+           (( $(stat -f %z "$scene") > 1000000 )); then
+            print -u2 'Cruiser.meshpack exceeds its 1 MB budget.'
+            exit 1
+        fi
+        output=$output_dir/${relative:r}.$extension
         if [[ ! -f $output || $scene -nt $output ]]; then
             mkdir -p "$output:h"
             cp -pc "$scene" "$output"

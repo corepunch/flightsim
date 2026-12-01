@@ -1,18 +1,18 @@
-// Bakes the Wavefront OBJ sources in Resources/Models into SceneKit binary
-// scenes (.scn), the format the game loads. Run by build.sh:
+// Bakes Wavefront OBJ sources into SceneKit scenes or packed capital models.
 //
-//   BakeModels [--scenekit] <out-dir> <in.obj>...    writes <out-dir>/<name>.scn
+//   BakeModels [--scenekit|--packed] <out-dir> <in.obj>...
 //
 // Default ("parts") reads the OBJ with ObjLoader: one node per "o" object,
 // named after it, with per-usemtl elements, named materials and tangents.
-// Capital ships and the cockpit need that (subsystems are found by name).
+// The cockpit uses that layout. --packed uses it for capital models, with
+// quantized vertex attributes and implicit triangle indices in a .meshpack.
 // --scenekit uses SceneKit's own importer instead, for the fighter meshes,
 // which are used as one plain geometry.
 //
-// Every scene is read back and compared with the OBJ result (node names,
-// material names, vertex and index data); any difference fails the bake.
+// Every model is read back and checked against the imported geometry.
 #import <SceneKit/SceneKit.h>
 #import "ObjLoader.h"
+#import "PackModel.h"
 
 static NSData *Fingerprint(SCNNode *root) {
     NSMutableData *d = [NSMutableData data];
@@ -41,9 +41,10 @@ int main(int argc, const char *argv[]) {
     @autoreleasepool {
         int i = 1;
         BOOL scenekit = argc > i && !strcmp(argv[i], "--scenekit");
-        if (scenekit) i++;
+        BOOL packed = argc > i && !strcmp(argv[i], "--packed");
+        if (scenekit || packed) i++;
         if (argc - i < 2) {
-            fprintf(stderr, "usage: BakeModels [--scenekit] <out-dir> <in.obj>...\n");
+            fprintf(stderr, "usage: BakeModels [--scenekit|--packed] <out-dir> <in.obj>...\n");
             return 2;
         }
         NSString *outDir = @(argv[i++]);
@@ -53,6 +54,15 @@ int main(int argc, const char *argv[]) {
             @autoreleasepool {
                 NSURL *obj = [NSURL fileURLWithPath:@(argv[i])];
                 NSString *name = obj.URLByDeletingPathExtension.lastPathComponent;
+                if (packed) {
+                    NSData *file = PackModel([ObjLoader nodesFromURL:obj]);
+                    NSString *path = [[outDir stringByAppendingPathComponent:name] stringByAppendingPathExtension:@"meshpack"];
+                    if (![file writeToFile:path options:NSDataWritingAtomic error:nil]) {
+                        fprintf(stderr, "BakeModels: could not pack or verify %s\n", argv[i]);
+                        failures++;
+                    }
+                    continue;
+                }
                 NSURL *scn = [NSURL fileURLWithPath:[[outDir stringByAppendingPathComponent:name] stringByAppendingPathExtension:@"scn"]];
 
                 SCNScene *scene;

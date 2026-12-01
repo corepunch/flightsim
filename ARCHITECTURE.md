@@ -94,7 +94,11 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 Game content is JSON in the game folder, found through the search path: the
 game's folder, then its base's, then the engine's `Resources/`. A game ships only
 what it adds or overrides. `Tools/bundle-resources.sh` copies and bakes it into the
-app (models are baked from `.obj` to `.scn`).
+app. Capital models bake from `.obj` into compressed `.meshpack` files with
+exact positions and UVs, quantized normals and tangents, implicit triangle
+indices, and named parts. Collision builds a bounding-volume hierarchy from the
+same triangles the renderer draws, so the server can trace without a renderer.
+Other models bake into `.scn`.
 
 Data is read once, in one place, into typed contracts; code never passes JSON
 dictionaries around:
