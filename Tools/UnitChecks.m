@@ -9,6 +9,7 @@
 #import "Net.h"
 #import "Mission.h"
 #import "Story.h"
+#import "Collision.h"
 
 static int failures;
 
@@ -18,6 +19,26 @@ static NSDictionary *DefinitionJSON(NSString *directory, NSString *name) {
 }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 #define NEAR(a, b, eps) (fabsf((float)(a) - (float)(b)) <= (eps))
+
+#pragma mark - Capital collision
+
+static void CheckHullTrace(void) {
+    SCNNode *box = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:1 height:1 length:1 chamferRadius:0]];
+    box.simdScale = simd_make_float3(2, 2, 2);
+    box.simdPosition = simd_make_float3(4, 0, 0);
+    HullPartTrace *trace = [[HullPartTrace alloc] initWithNode:box part:3];
+    CHECK(trace && trace.part == 3);
+    double fraction = 1;
+    simd_float3 a = simd_make_float3(4.5f, 0.25f, 4), b = simd_make_float3(4.5f, 0.25f, -2);
+    CHECK([trace traceFrom:a to:b fraction:&fraction] && NEAR(fraction, 0.5, 1e-6));
+    fraction = 1;
+    CHECK([trace traceFrom:b to:a fraction:&fraction] && NEAR(fraction, 1.0 / 6, 1e-6));
+    fraction = 0.49;
+    CHECK(![trace traceFrom:a to:b fraction:&fraction]);
+    fraction = 1;
+    simd_float3 offset = simd_make_float3(2, 0, 0);
+    CHECK(![trace traceFrom:a + offset to:b + offset fraction:&fraction]);
+}
 
 #pragma mark - Comparisons
 
@@ -1462,6 +1483,7 @@ static void CheckProgressSaves(void) {
 int main(void) {
     @autoreleasepool {
         CheckShipMove();
+        CheckHullTrace();
         CheckAtmosphericFlight();
         CheckAimAssist();
         CheckEntityDeltas();

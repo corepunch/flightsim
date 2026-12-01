@@ -24,7 +24,7 @@ Games/<name>/
   Story/         characters.json (cast, player character), rooms.json (briefing rooms)
   Briefing/      portraits, Expressions/, Schematics/, room art
   Menu/          background.jpg (main menu), loading.png (loading card)
-  Models/        .obj sources, baked to .scn when the app is bundled
+  Models/        .obj sources, baked to .meshpack under Capital/ and .scn elsewhere
   Textures/
   Strings/       <locale>.json: overrides and additions to the engine's catalog
   Art/           source art and generators (.blend, build_*.py) that write into
@@ -35,6 +35,11 @@ Lookups go through `Sources/Shared/Shared.h`: the game's folder first,
 then the engine's own `Resources/`. A game can therefore also replace the
 engine's `UI/theme.json`, `UI/menus/*.json` or `Audio/*.mp3` by shipping a
 file with the same path.
+
+Briefing art can ship as WebP alongside a PNG master of the same name. The
+bundler copies the WebP into the app and leaves the master in the repository.
+Regenerate a Kestrel Frontier portrait or expression at its original size with
+`cwebp -q 88 -m 4 -alpha_q 100 -sharp_yuv -metadata icc source.png -o source.webp`.
 
 The theme's `"motion"` picks how the front end moves: `"full"` (the default:
 text decodes, the wordmark glitches, scans sweep, panels are drawn by a beam),

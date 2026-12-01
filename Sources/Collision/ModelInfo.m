@@ -1,9 +1,8 @@
 #import "Collision.h"
 
 @implementation ModelInfo {
-    SCNNode *_root;                     // the parts, for hit tests (never in a scene)
+    NSArray<HullPartTrace *> *_traces;
     GameModelInfo _info;
-    NSMapTable<SCNNode *, NSNumber *> *_partOfNode;
 }
 
 + (int)partKindForName:(NSString *)name {
@@ -30,34 +29,42 @@
 - (instancetype)initWithAsset:(NSString *)asset {
     if ((self = [super init])) {
         _asset = [asset copy];
-        NSArray<SCNNode *> *parts = SceneAssetNodes(asset, @"Models/Capital");
+        NSURL *packed = FSURL(@"Models/Capital", asset, @"meshpack");
+        NSArray<SCNNode *> *parts = packed ? PackedModelNodes([NSData dataWithContentsOfURL:packed])
+                                          : SceneAssetNodes(asset, @"Models/Capital");
         if (!parts.count) {
             NSLog(@"ModelInfo: missing asset %@", asset);
-            SCNNode *box = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:20 height:20 length:60 chamferRadius:2]];
+            // SceneKit stores a unit mesh for boxes and applies the dimensions internally.
+            SCNNode *box = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:1 height:1 length:1 chamferRadius:0]];
+            box.simdScale = simd_make_float3(20, 20, 60);
             box.name = @"Body";
             parts = @[box];
         }
         _nodes = parts;
-        _root = [SCNNode node];
-        _partOfNode = [NSMapTable weakToStrongObjectsMapTable];
+        SCNNode *root = [SCNNode node];
+        NSMutableArray<HullPartTrace *> *traces = [NSMutableArray arrayWithCapacity:parts.count];
         for (SCNNode *n in parts) {
             SCNNode *copy = [SCNNode nodeWithGeometry:n.geometry];
             copy.name = n.name;
             copy.simdTransform = n.simdTransform;
-            [_root addChildNode:copy];
+            [root addChildNode:copy];
             int kind = [ModelInfo partKindForName:n.name];
-            if (kind < 0 || _info.numParts >= MAX_PARTS) continue;
-            SCNVector3 lo, hi;
-            [copy getBoundingBoxMin:&lo max:&hi];
-            simd_float3 c = (SCNVector3ToFloat3(lo) + SCNVector3ToFloat3(hi)) / 2;
-            c = simd_mul(copy.simdTransform, simd_make_float4(c, 1)).xyz;
-            _info.parts[_info.numParts].kind = (uint8_t)kind;
-            _info.parts[_info.numParts].center = c;
-            [_partOfNode setObject:@(_info.numParts) forKey:copy];
-            _info.numParts++;
+            int part = -1;
+            if (kind >= 0 && _info.numParts < MAX_PARTS) {
+                SCNVector3 lo, hi;
+                [copy getBoundingBoxMin:&lo max:&hi];
+                simd_float3 c = (SCNVector3ToFloat3(lo) + SCNVector3ToFloat3(hi)) / 2;
+                c = simd_mul(copy.simdTransform, simd_make_float4(c, 1)).xyz;
+                part = _info.numParts++;
+                _info.parts[part].kind = (uint8_t)kind;
+                _info.parts[part].center = c;
+            }
+            HullPartTrace *trace = [[HullPartTrace alloc] initWithNode:copy part:part];
+            if (trace) [traces addObject:trace];
         }
+        _traces = [traces copy];
         SCNVector3 lo, hi;
-        [_root getBoundingBoxMin:&lo max:&hi];
+        [root getBoundingBoxMin:&lo max:&hi];
         simd_float3 a = simd_make_float3(lo.x, lo.y, lo.z), b = simd_make_float3(hi.x, hi.y, hi.z);
         _radius = _info.radius = fmaxf(simd_length(a), simd_length(b));
     }
@@ -68,24 +75,18 @@
 
 - (BOOL)traceFrom:(simd_float3)a to:(simd_float3)b deadParts:(uint64_t)deadParts
             point:(simd_float3 *)point part:(int *)part {
-    NSArray<SCNHitTestResult *> *hits = [_root hitTestWithSegmentFromPoint:SCNVector3Make(a.x, a.y, a.z)
-                                                                   toPoint:SCNVector3Make(b.x, b.y, b.z)
-                                                                   options:@{ SCNHitTestOptionSearchMode : @(SCNHitTestSearchModeAll),
-                                                                              SCNHitTestBackFaceCullingKey : @NO }];
-    float best = FLT_MAX;
+    double best = 1;
     BOOL found = NO;
-    for (SCNHitTestResult *h in hits) {
-        NSNumber *p = [_partOfNode objectForKey:h.node];
-        if (p && (deadParts & (1ull << p.intValue))) continue;   // destroyed: gone from the hull
-        SCNVector3 w = h.localCoordinates;
-        simd_float3 local = simd_mul(h.node.simdTransform, simd_make_float4(w.x, w.y, w.z, 1)).xyz;
-        float d = simd_distance_squared(local, a);
-        if (d >= best) continue;
-        best = d;
-        *point = local;
-        *part = p ? p.intValue : -1;
+    for (HullPartTrace *trace in _traces) {
+        int p = trace.part;
+        if (p >= 0 && (deadParts & (1ull << p))) continue;
+        double fraction = best;
+        if (![trace traceFrom:a to:b fraction:&fraction] || (found && fraction >= best)) continue;
+        best = fraction;
+        *part = p;
         found = YES;
     }
+    if (found) *point = a + (b - a) * (float)best;
     return found;
 }
 

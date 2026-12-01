@@ -42,6 +42,8 @@ NSArray<NSString *> *FSGameChain(void);
 
 // The first match on the search path, or nil.
 NSURL *FSURL(NSString *subdirectory, NSString *name, NSString *extension);
+// Prefer the first extension within each folder before searching the next folder.
+NSURL *FSURLWithFallbackExtension(NSString *subdirectory, NSString *name, NSString *extension, NSString *fallbackExtension);
 // Every file with `extension` in `subdirectory` on the search path. A game
 // file hides a top-level file of the same name. Sorted by name.
 NSArray<NSURL *> *FSURLs(NSString *subdirectory, NSString *extension);

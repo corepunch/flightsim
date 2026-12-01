@@ -1183,7 +1183,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     SKTexture *texture = _art[name];
     if (!texture) {
         NSString *subdirectory = [@"Briefing" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
-        NSURL *url = FSURL(subdirectory, name.lastPathComponent, @"png");
+        NSURL *url = FSURLWithFallbackExtension(subdirectory, name.lastPathComponent, @"webp", @"png");
         CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
         if (!source) return nil;
         CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
