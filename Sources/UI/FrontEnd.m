@@ -23,7 +23,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     double _lastJoinedQuery;
     NSUInteger _progressRevision;
     atomic_int _retryShare;   // 0 idle, 1 awaiting UIKit, 2 completed, 3 cancelled
-
+    BOOL _gameCenterResults;
 }
 
 - (instancetype)initWithSize:(CGSize)size services:(id<UIServices>)services {
@@ -76,6 +76,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     return (MainMenuFacts){
         .mission = index, .missionTitle = CampaignMissionAt(index).title, .score = ProgressPilotScore(),
         .started = ProgressHasStarted() || index > 0, .completed = ProgressCampaignCompleted(),
+        .gameCenterMultiplayer = [_services hasGameCenterMultiplayer],
     };
 }
 
@@ -123,9 +124,10 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     [self present:FrontScreenBrowser];
 }
 
-- (void)showLANResults:(LANMatchResult)result arena:(NSString *)arena hosting:(BOOL)hosting {
+- (void)showMatchResults:(LANMatchResult)result arena:(NSString *)arena hosting:(BOOL)hosting gameCenter:(BOOL)gameCenter {
+    _gameCenterResults = gameCenter;
     NSUInteger points = ProgressRecordMatch(arena, result);
-    [_lanGame showResults:result arena:arena points:points hosting:hosting];
+    [_lanGame showResults:result arena:arena points:points hosting:hosting gameCenter:gameCenter];
     [self present:FrontScreenLAN];
 }
 - (void)showLANHost { [_lanGame showPilots:_services.hostedPilots]; [self present:FrontScreenLAN]; }
@@ -231,6 +233,9 @@ static NSString *InviteRetryKey(NSUInteger index) {
         case MainMenuCommandMultiplayer:
             [self showBrowser];
             break;
+        case MainMenuCommandGameCenter:
+            [_services showGameCenterMatchmaker];
+            break;
         case MainMenuCommandLeaderboards:
             [_services showLeaderboards];
             break;
@@ -308,6 +313,16 @@ static NSString *InviteRetryKey(NSUInteger index) {
 }
 
 - (void)lanFrame:(InputAction)actions {
+    if (_lanGame.stage == LANGameResults && _gameCenterResults) {
+        LANGameCommand command = [_lanGame handle:actions];
+        if (command == LANGameCommandBack || command == LANGameCommandConfirm) {
+            [_services closeMultiplayerSession];
+            [self showMainMenu];
+            if (command == LANGameCommandConfirm) [_services showGameCenterMatchmaker];
+        }
+        [_services drawMenuBackdrop];
+        return;
+    }
     if (!_lanGame.hosting && _lanGame.stage==LANGameLobby) {
         [_lan poll];
         if (_services.time-_lastJoinedQuery>=2) { _lastJoinedQuery=_services.time; [_lan query:_joinedGame.address]; }
@@ -316,7 +331,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
         [_lanGame showGuestLobby:_joinedGame];
     }
     if (_services.hostingFailed) {
-        [_services closeLANGame]; [self showBrowser];
+        [_services closeMultiplayerSession]; [self showBrowser];
         [self setBrowserStatus:L10n(@"browser.host_failed")]; return;
     }
     if (_lanGame.stage == LANGameLobby && _lanGame.hosting) [_lanGame showPilots:_services.hostedPilots];
@@ -324,7 +339,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
         case LANGameCommandBack:
             if (_lanGame.editingLobby && _lanGame.stage==LANGameSetup) { [_lanGame showPilots:_services.hostedPilots]; break; }
             _joinedGame=nil;
-            [_services closeLANGame];
+            [_services closeMultiplayerSession];
             [self showBrowser];
             _browserReturn = FrontScreenMainMenu;
             break;

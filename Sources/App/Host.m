@@ -136,11 +136,14 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     _Atomic bool _loadDone;
     double _loadStartedAt;
     BOOL _booted, _revealing, _precaching;
-    struct { NSString *reason; BOOL lan; } _loadDisconnect;
+    struct { NSString *reason; BOOL lan, gameCenter; } _loadDisconnect;
 
     // The UDP socket accepts peers only during an explicit hosted session.
     UDPTransport *_serverUDP, *_clientUDP;
     LANAdvertisement *_advertisement;
+    struct { GameCenterMatch *match; double connectDeadline; BOOL results; } _gameCenterSession;
+    GameCenterMatch *_pendingGameCenterMatch;
+    BOOL _matchmakingAllowed;
 
     // Overlay changes wait for the outgoing screen's exit animation.
     ScreenHost *_screens;
@@ -179,6 +182,11 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         _cockpit.onChange = ^(Cvar *c) { weakView.cockpit = c.boolValue; };
         _client = [[Client alloc] initWithView:_clientView];
         __weak Host *weakSelf = self;
+        _gameCenter.matchFound = ^(GameCenterMatch *match) {
+            Host *host = weakSelf;
+            if (!host) { [match close]; return; }
+            @synchronized (host) { host->_pendingGameCenterMatch = match; }
+        };
         _client.missionEndHandler = ^(BOOL success, NSArray<NSString *> *results, BOOL outOfAmmo) {
             [weakSelf missionEnded:success results:results outOfAmmo:outOfAmmo];
         };
@@ -304,7 +312,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     [Cmd add:@"disconnect" help:@"Leaves the current server or mission" handler:^(NSArray<NSString *> *a) {
         [weak disconnectCommand];
     }];
-    [Cmd add:@"lan_browse" help:@"Opens LAN discovery" handler:^(NSArray<NSString *> *a) { Host *host=weak; if (host) [host->_frontEnd showBrowser]; }];
+    [Cmd add:@"lan_browse" help:@"Opens LAN discovery" handler:^(NSArray<NSString *> *a) { [weak openLANBrowser]; }];
     [Cmd add:@"lan_host" help:@"Hosts a LAN lobby using the g_lan settings" handler:^(NSArray<NSString *> *a) {
         Host *host=weak; if (host && [host createLANGame]) [host->_frontEnd showLANHost];
     }];
@@ -344,7 +352,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
 }
 
 - (void)connectToAddress:(NetAddress *)address {
-    if (!_booted) { NSLog(@"connect: not booted yet"); return; }
+    if (!_booted || _state == HostStateLoading) { NSLog(@"connect: the game is loading"); return; }
     if ([self inLevel]) [self abortToMenu];
     _state = HostStateMenus;
     [_frontEnd showBrowser];
@@ -353,6 +361,8 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
 
 - (void)disconnectCommand {
     if ([self inLevel]) { [self abortToMenu]; return; }
+    if (_state == HostStateLoading) return;
+    if (_gameCenterSession.match) [self closeMultiplayerSession];
     if (self.remote) { [_client disconnect]; [self connectLocal]; }
     if (_booted && _state != HostStateLoading) [_frontEnd showMainMenu];
 }
@@ -504,18 +514,24 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 }
 
 - (BOOL)remote { return _client.serverAddress && !_client.serverAddress.isLoopback; }
+- (BOOL)online { return self.remote || _server.publicHosting || _gameCenterSession.match != nil; }
 
 #pragma mark - UIServices
 
 - (void)startGameCenter { [_gameCenter start]; }
 - (void)showLeaderboards { [_gameCenter showLeaderboard]; }
+- (BOOL)hasGameCenterMultiplayer { return [_gameCenter available]; }
+- (void)showGameCenterMatchmaker {
+    [self updateMatchmakingAvailability];
+    [_gameCenter showMatchmaker];
+}
 - (NSArray<NSArray<NSString *> *> *)missionFriends { return _gameCenter.missionFriends; }
 
 // Leave our own server idle and connect to someone else's. The gamestate it
 // sends (now, or when it starts a mission) takes us through loading.
 - (void)joinServer:(NetAddress *)address {
     if (!address) return;
-    [self closeLANGame];
+    [self closeMultiplayerSession];
     [_clientView clearMission];
     if (!_clientUDP) _clientUDP = [[UDPTransport alloc] initWithPort:0 attempts:1];
     if (!_clientUDP) { [_frontEnd setBrowserStatus:L10n(@"browser.socket_failed")]; return; }
@@ -532,8 +548,14 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (BOOL)hostingFailed { return _advertisement.failed; }
 - (BOOL)waitingForLANMatch { return self.remote && _client.state == ClientConnected; }
 
+- (void)openLANBrowser {
+    if (_gameCenterSession.match && _state != HostStateMenus) return;
+    if (_gameCenterSession.match) [self closeMultiplayerSession];
+    [_frontEnd showBrowser];
+}
+
 - (BOOL)createLANGame {
-    if (!_serverUDP) return NO;
+    if (!_serverUDP || _state == HostStateLoading || _gameCenterSession.match) return NO;
     _server.matchSettings = LANMatchSettingsCurrent();
     if (_server.publicHosting) return YES;
     [self cancelJoin];
@@ -543,24 +565,30 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     return YES;
 }
 
-- (void)closeLANGame {
+- (void)closeMultiplayerSession {
     [_advertisement stop];
     _advertisement = nil;
     [_server closeSession];
-    if (self.remote) { [_client disconnect]; [self connectLocal]; }
+    if (self.remote || _gameCenterSession.match) [self connectLocal];
+    [_gameCenterSession.match close];
+    _gameCenterSession = (typeof(_gameCenterSession)){0};
 }
 
 - (void)startLANMatch {
     if (!_server.publicHosting || _server.clientCount < 2 || _state == HostStateLoading) return;
     LANMatchSettings settings = LANMatchSettingsCurrent();
+    const LevelDef *arena = LevelNamed(settings.arena);
+    if (!arena || !arena->rules.deathmatch) {
+        [self closeMultiplayerSession]; [_frontEnd showBrowser]; [_frontEnd setBrowserStatus:L10n(@"browser.host_failed")]; return;
+    }
     _server.matchSettings = settings;
-    NSString *name = settings.arena;
-    const LevelDef *arena = LevelNamed(name);
-    if (!arena || !arena->rules.deathmatch) name = nil;
-    if (!name) { [self closeLANGame]; [_frontEnd showBrowser]; [_frontEnd setBrowserStatus:L10n(@"browser.host_failed")]; return; }
+    [self loadDogfight:settings.arena];
+}
+
+- (void)loadDogfight:(NSString *)name {
     [_server stop]; [_client leaveGame]; [_clientView clearMission];
-    [self showLoadingCard:0];
-    [self showLANLoadingTitle];
+    if (_state != HostStateLoading) [self showLoadingCard:0];
+    [self showDogfightLoadingTitle:_server.matchSettings];
     _server.loading = YES;
     dispatch_async(_loadQueue, ^{
         [self->_server spawnLevel:name];
@@ -570,10 +598,74 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (BOOL)deathmatch { return [_client.configStrings[CS_MODE] isEqualToString:@"deathmatch"]; }
 
-- (void)showLANLoadingTitle {
-    LANMatchSettings settings = _server.matchSettings;
-    if (self.remote) LANMatchSettingsDecode(_client.configStrings[CS_LAN_RULES], &settings);
-    [_loading showTitle:L10n(@"browser.dogfight") kicker:L10n(@"browser.kicker") detail:LANMatchSummary(settings)];
+- (void)showDogfightLoadingTitle:(LANMatchSettings)settings {
+    [_loading showTitle:L10n(@"browser.dogfight") kicker:L10n(_gameCenterSession.match ? @"menu.game_center" : @"browser.kicker")
+                detail:LANMatchSummary(settings)];
+}
+
+#pragma mark - Game Center matches
+
+- (BOOL)canMatchmake { return _booted && _state == HostStateMenus && !self.online; }
+
+- (void)updateMatchmakingAvailability {
+    BOOL allowed = self.canMatchmake;
+    if (_matchmakingAllowed == allowed) return;
+    _matchmakingAllowed = allowed;
+    [_gameCenter setMatchmakingAllowed:allowed];
+}
+
+- (void)acceptPendingGameCenterMatch {
+    GameCenterMatch *match;
+    @synchronized (self) {
+        match = _pendingGameCenterMatch;
+        _pendingGameCenterMatch = nil;
+    }
+    if (!match) return;
+    LANMatchSettings settings = LANMatchSettingsDefault();
+    settings.arena = @"lan-dogfight";
+    settings.maxPilots = GameCenterPilotCount;
+    const LevelDef *arena = LevelNamed(settings.arena);
+    if (!self.canMatchmake || match.isDisconnected || !arena || !arena->rules.deathmatch) {
+        [match close];
+        [_gameCenter showMultiplayerNotice:L10n(@"net.game_center_unavailable")];
+        return;
+    }
+    settings.fragLimit = arena->rules.fragLimit;
+    settings.matchSeconds = arena->rules.matchSeconds;
+    settings.respawnSeconds = arena->rules.respawnSeconds;
+    settings = LANMatchSettingsNormalize(settings);
+
+    [self closeMultiplayerSession];
+    _gameCenterSession = (typeof(_gameCenterSession)){
+        .match = match, .connectDeadline = CACurrentMediaTime() + NET_TIMEOUT,
+    };
+    [_clientView clearMission];
+    NSString *name = match.pilotName.length ? match.pilotName : PilotName();
+    if (match.isHosting) {
+        _server.matchSettings = settings;
+        _server.matchTransport = match;
+        [_client connectTo:[NetAddress loopback:1] transport:[LoopbackTransport side:0] name:name];
+    } else [_client connectTo:match.opponent transport:match name:name];
+    [self showLoadingCard:0];
+    [self showDogfightLoadingTitle:settings];
+    [self reportStage:LoadStageStart progress:0];
+}
+
+- (void)updateGameCenterMatch:(InputAction)actions {
+    if (!_gameCenterSession.match || _server.loading) return;
+    BOOL waiting = _gameCenterSession.connectDeadline > 0;
+    BOOL host = _gameCenterSession.match.isHosting;
+    if (_gameCenterSession.match.isDisconnected || (waiting && CACurrentMediaTime() >= _gameCenterSession.connectDeadline) ||
+        (host && !waiting && _server.clientCount < GameCenterPilotCount)) {
+        [self disconnected:L10n(@"net.game_center_connection_lost") remote:self.remote];
+    } else if (waiting && (actions & InputActionBack)) {
+        [self closeMultiplayerSession];
+        _state = HostStateMenus;
+        [_frontEnd showMainMenu];
+    } else if (host && waiting && _server.clientCount == GameCenterPilotCount) {
+        _gameCenterSession.connectDeadline = 0;
+        [self loadDogfight:_server.matchSettings.arena];
+    }
 }
 
 - (double)time { return _time; }
@@ -710,14 +802,17 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         // Registration owns the renderer on the load queue. Let it finish
         // before clearing its assets or returning to a rendered menu.
         NSString *reason = _loadDisconnect.reason;
-        BOOL lan = _loadDisconnect.lan;
+        BOOL lan = _loadDisconnect.lan, gameCenter = _loadDisconnect.gameCenter;
         _loadDisconnect = (typeof(_loadDisconnect)){0};
         _precaching = NO;
         atomic_store(&_loadDone, false);
         _state = HostStateMenus;
         _revealing = NO;
         [_clientView clearMission];
-        if (lan) {
+        if (gameCenter) {
+            [_frontEnd showMainMenu];
+            [_gameCenter showMultiplayerNotice:reason];
+        } else if (lan) {
             [_frontEnd showBrowser];
             [_frontEnd setBrowserStatus:reason];
         } else [_frontEnd levelLeft:_missionIndex];
@@ -727,7 +822,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_loading tick:_time];
     double minimum = _booted ? kMinMissionLoadSeconds : 0;
     if (atomic_load(&_loadDone) && _loading.barFull && _time - _loadStartedAt >= minimum) {
-        if (_booted && !_autoStart.boolValue && !self.remote && !_server.publicHosting) {
+        if (_booted && !_autoStart.boolValue && !self.online) {
             if (!_loading.readyToStart) {
                 _loading.readyToStart = YES;
                 return; // Discard actions from before the ready prompt appeared.
@@ -759,9 +854,8 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus {
     if (_state == HostStateLoading) return;
-    [self closeLANGame];
+    [self closeMultiplayerSession];
     _client.inputSuspended = NO;
-    if (self.remote) { [_client disconnect]; [self connectLocal]; }   // flying our own mission now
     [_server stop];
     [_client leaveGame];
     [_clientView clearMission];
@@ -801,7 +895,12 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         [_clientView clearMission];
         [self showLoadingCard:index];
     }
-    if (self.deathmatch) [self showLANLoadingTitle];
+    if (self.deathmatch) {
+        _gameCenterSession.connectDeadline = 0;
+        LANMatchSettings settings = _server.matchSettings;
+        if (self.remote) LANMatchSettingsDecode(_client.configStrings[CS_LAN_RULES], &settings);
+        [self showDogfightLoadingTitle:settings];
+    }
     _precaching = YES;
     [self reportStage:LoadStageSky progress:0.2f];
     dispatch_async(_loadQueue, ^{ [self precacheInBackground]; });
@@ -832,13 +931,15 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 }
 
 - (void)disconnected:(NSString *)reason remote:(BOOL)remote {
-    BOOL lan = remote || _server.publicHosting;
+    BOOL gameCenter = _gameCenterSession.match != nil;
+    BOOL lan = !gameCenter && (remote || _server.publicHosting);
+    BOOL gameCenterResults = _gameCenterSession.results;
     _client.inputSuspended = NO;
     _loading.readyToStart = NO;
     if (_precaching && _state == HostStateLoading) {
-        _loadDisconnect = (typeof(_loadDisconnect)){.reason = L10nExpand(reason), .lan = lan};
-        [self closeLANGame];
-        [self connectLocal];
+        _loadDisconnect = (typeof(_loadDisconnect)){.reason = L10nExpand(reason), .lan = lan, .gameCenter = gameCenter};
+        [self closeMultiplayerSession];
+        if (!gameCenter) [self connectLocal];
         return;
     }
     _precaching = NO;
@@ -847,7 +948,15 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         _state = HostStateMenus;
         _revealing = NO;
         [_clientView clearMission];
-        if (!remote) [self closeLANGame];
+        if (!remote && !gameCenter) [self closeMultiplayerSession];
+    }
+    if (gameCenter) {
+        [self closeMultiplayerSession];
+        if (!gameCenterResults) {
+            [_frontEnd showMainMenu];
+            [_gameCenter showMultiplayerNotice:L10nExpand(reason)];
+        }
+        return;
     }
     [self connectLocal];   // back to our own server
     if (lan) {
@@ -876,7 +985,10 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (void)matchEnded:(LANMatchResult)result {
     if (!self.deathmatch) return;
     NSString *arena = _client.levelName;
-    if ([self endFlight:YES]) [_frontEnd showLANResults:result arena:arena hosting:_server.publicHosting];
+    if ([self endFlight:YES]) {
+        _gameCenterSession.results = _gameCenterSession.match != nil;
+        [_frontEnd showMatchResults:result arena:arena hosting:_server.publicHosting gameCenter:_gameCenterSession.results];
+    }
 }
 
 - (void)pauseFlight {
@@ -887,7 +999,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _input.mouseCaptured = NO;
     [_input releaseAllKeys];
 #endif
-    [_pauseMenu showRemote:self.remote || _server.publicHosting cockpit:_cockpit.boolValue];
+    [_pauseMenu showRemote:self.online cockpit:_cockpit.boolValue];
     [self presentOverlay:_pauseMenu];
 }
 
@@ -913,15 +1025,16 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (void)abortToMenu {
     BOOL network = self.remote || _server.publicHosting;
+    BOOL gameCenter = _gameCenterSession.match != nil;
     _client.inputSuspended = NO;
     [[GameAudio shared] play:@"ui-back"];
     _state = HostStateMenus;
     [_server stop];
     [_client leaveGame];
-    if (self.remote) { [_client disconnect]; [self connectLocal]; }
     [_clientView clearMission];
-    [self closeLANGame];
-    if (network) [_frontEnd showBrowser];
+    [self closeMultiplayerSession];
+    if (gameCenter) [_frontEnd showMainMenu];
+    else if (network) [_frontEnd showBrowser];
     else [_frontEnd levelLeft:_missionIndex];
 }
 
@@ -972,6 +1085,8 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     for (SKNode *cover in covers) [cover removeFromParent];
     [_screens pump:_time];
     [Cmd executeBuffer];
+    [self acceptPendingGameCenterMatch];
+    [self updateMatchmakingAvailability];
 
     InputAction actions = [_input consumeActions];
     NSData *pointer = [_input.pointer drain];
@@ -994,14 +1109,15 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     if (_state != HostStateFlying) {
         // Keep both ends of the connection alive while nothing is flown.
         [_client sendInput:(ControlState){ .hat = -1 } actions:0 dt:dt];
-        [_server frame:dt paused:_booted && (_state == HostStateLoading || _state == HostStatePaused) && !self.remote && !_server.publicHosting];
+        [_server frame:dt paused:_booted && (_state == HostStateLoading || _state == HostStatePaused) && !self.online];
     }
+    [self updateGameCenterMatch:actions];
     if (_state == HostStatePaused) {
         [self updatePause:actions];
         // The world stays drawn behind the menu's shade. Online the match runs
         // on, so it keeps moving; alone, the server holds, and a zero step
         // keeps the render time where it stopped.
-        BOOL online = self.remote || _server.publicHosting;
+        BOOL online = self.online;
         if (_state == HostStatePaused)
             [_client drawWithControls:(ControlState){ .hat = -1 } time:_time dt:online ? dt : 0];
         return;
@@ -1015,11 +1131,11 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     if (actions & InputActionToggleHelp) { [_clientView.hud toggleHelp]; [[GameAudio shared] play:@"ui-panel"]; }
 
     if (_state == HostStateMenus) {
-        if (actions & InputActionMultiplayer) [_frontEnd showBrowser];
+        if (actions & InputActionMultiplayer) [self openLANBrowser];
         else [_frontEnd frame:actions];
         return;
     }
-    if ((actions & InputActionRestart) && !self.remote && !_server.publicHosting) { [self startLevel:_missionIndex]; return; }
+    if ((actions & InputActionRestart) && !self.online) { [self startLevel:_missionIndex]; return; }
     if (actions & InputActionBack) { [self pauseFlight]; return; }
 
     [_client sendInput:controls actions:actions dt:dt];

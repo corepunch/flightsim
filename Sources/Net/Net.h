@@ -6,14 +6,15 @@
 
 // MARK: - NetTransport
 
-// Where a packet goes: the in-process loopback, or an IP address and port.
+// Where a packet goes: loopback, an IP address and port, or a transport peer.
 @interface NetAddress : NSObject <NSCopying>
 + (instancetype)loopback:(int)port;                         // 0 = client side, 1 = server side
++ (instancetype)peer:(NSString *)identifier;
 + (instancetype)addressWithString:(NSString *)s port:(int)defaultPort;   // "host", "host:port", "loopback"
 + (instancetype)addressWithSockaddr:(const void *)sa length:(unsigned)len;
 @property (nonatomic, readonly) BOOL isLoopback;
 @property (nonatomic, readonly) int port;
-@property (nonatomic, readonly) NSData *sockaddr;           // nil for loopback
+@property (nonatomic, readonly) NSData *sockaddr;           // only for IP addresses
 @property (nonatomic, readonly) NSString *string;
 @end
 
@@ -22,6 +23,9 @@
 - (void)send:(NSData *)packet to:(NetAddress *)to;
 // Next waiting packet, or nil.
 - (NSData *)receiveFrom:(NetAddress *__autoreleasing *)from;
+@optional
+// Payload bytes per channel fragment. Both peers must use the same value.
+@property (nonatomic, readonly) NSUInteger fragmentSize;
 @end
 
 // Two in-memory queues, one per side, like Quake's loopback: packets are

@@ -22,7 +22,7 @@ GetGameAPIFunc GameLoaderOpen(void);
 // Hosts the game module: implements its imports (configstrings, collision,
 // events, commands), ticks it at TICK_RATE and sends every client in the
 // game a delta-compressed snapshot per tick. Clients reach it through
-// transports (loopback for the local player, UDP for others) and the same
+// transports (loopback for the local player, UDP or a private match for others) and the same
 // protocol either way.
 @interface Server : NSObject
 
@@ -36,6 +36,7 @@ GetGameAPIFunc GameLoaderOpen(void);
 @property (nonatomic, readonly) int clientCount;
 @property (nonatomic, readonly) NSArray<NSString *> *clientNames;
 @property (nonatomic) BOOL publicHosting;       // only explicit LAN sessions accept remote players
+@property (nonatomic, strong) id<NetTransport> matchTransport;   // private Game Center session
 @property (nonatomic) LANMatchSettings matchSettings;
 @property (nonatomic, readonly) BOOL missionEnded;   // the game has sent its debrief
 

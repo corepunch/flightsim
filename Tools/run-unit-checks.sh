@@ -58,7 +58,7 @@ flags=(-fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0
 print '#import <Foundation/Foundation.h>' > "$qa/Foundation.h"
 clang $flags -x objective-c-header "$qa/Foundation.h" -o "$qa/Foundation.pch"
 sources=(Tools/UnitChecks.m Sources/Shared/*.m Sources/Shared/*.c Sources/Common/*.m Sources/Mission/*.m Sources/Story/*.m
-         Sources/Net/NetMsg.m Sources/Net/NetProtocol.m
+         Sources/Net/NetMsg.m Sources/Net/NetProtocol.m Sources/Net/NetChannel.m Sources/Net/NetTransport.m
          Sources/Collision/HullPartTrace.m)
 objects=() pids=()
 unsetopt BGNICE

@@ -204,6 +204,41 @@ static void CheckAimAssist(void) {
 
 #pragma mark - Wire format
 
+@interface DatagramCapture : NSObject <NetTransport>
+@property (nonatomic, readonly) NSArray<NSData *> *packets;
+@end
+@implementation DatagramCapture {
+    NSMutableArray<NSData *> *_captured;
+}
+- (instancetype)init {
+    if ((self = [super init])) _captured = [NSMutableArray array];
+    return self;
+}
+- (NSArray<NSData *> *)packets { return _captured; }
+- (NSUInteger)fragmentSize { return 988; }
+- (void)send:(NSData *)packet to:(NetAddress *)to { [_captured addObject:packet]; }
+- (NSData *)receiveFrom:(NetAddress *__autoreleasing *)from { return nil; }
+@end
+
+static void CheckTransportFragments(void) {
+    DatagramCapture *transport = [DatagramCapture new];
+    NetAddress *peer = [NetAddress peer:@"opponent"];
+    CHECK([peer isEqual:[NetAddress peer:@"opponent"]] && ![peer isEqual:[NetAddress peer:@"other"]]);
+    CHECK(!peer.isLoopback && !peer.sockaddr && ![peer isEqual:[NetAddress loopback:0]]);
+    NetChannel *sender = [[NetChannel alloc] initWithTransport:transport address:peer];
+    NetChannel *receiver = [[NetChannel alloc] initWithTransport:transport address:peer];
+    NSData *payload = [NSMutableData dataWithLength:2 * transport.fragmentSize];
+    [sender queueReliable:payload];
+    [sender transmit:nil];
+    CHECK(transport.packets.count == 3);
+    NSData *decoded = nil;
+    for (NSData *packet in transport.packets) {
+        CHECK(packet.length <= 1000 && !decoded);
+        decoded = [receiver process:packet];
+    }
+    CHECK([decoded isEqualToData:payload]);
+}
+
 static EntityState Entity(uint16_t number, float x) {
     EntityState e = {0};
     e.number = number;
@@ -1255,6 +1290,10 @@ static void CheckScreenModels(void) {
     CHECK(fresh.choices.count == 6 && [fresh.choices.lastObject.identifier isEqualToString:@"quit"]);
     CHECK([fresh.choices[0].title isEqualToString:L10n(@"menu.campaign_start")] && !fresh.choices[0].detail);
     CHECK([fresh.title isEqualToString:L10n(@"menu.unit")]);
+    CHECK([fresh indexOfChoice:@"gamecenter"] == NSNotFound);
+    MenuModel *multiplayer = MainMenuModel((MainMenuFacts){ .gameCenterMultiplayer = YES });
+    CHECK([multiplayer choiceToActivateAt:[multiplayer indexOfChoice:@"gamecenter"]]);
+    CHECK([multiplayer.choices[[multiplayer indexOfChoice:@"lan"]].title isEqualToString:L10n(@"menu.local_network")]);
     MenuModel *resumed = MainMenuModel((MainMenuFacts){ .mission = 2, .missionTitle = @"Convoy", .started = YES, .score = 450 });
     CHECK(resumed.choices.count == 5 && [resumed indexOfChoice:@"quit"] == NSNotFound);
     CHECK([resumed.choices[0].title isEqualToString:L10n(@"menu.campaign_continue")]);
@@ -1486,6 +1525,7 @@ int main(void) {
         CheckHullTrace();
         CheckAtmosphericFlight();
         CheckAimAssist();
+        CheckTransportFragments();
         CheckEntityDeltas();
         CheckPlayerState();
         CheckEventsAndCommands();

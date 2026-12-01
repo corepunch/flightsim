@@ -562,6 +562,7 @@ static SKShader *MenuArtShader(void) {
     if ([item isEqualToString:@"campaign"]) return MainMenuCommandCampaign;
     if ([item isEqualToString:@"missions"]) return MainMenuCommandMissions;
     if ([item isEqualToString:@"lan"]) return MainMenuCommandMultiplayer;
+    if ([item isEqualToString:@"gamecenter"]) return MainMenuCommandGameCenter;
     if ([item isEqualToString:@"leaderboards"]) return MainMenuCommandLeaderboards;
     if ([item isEqualToString:@"quit"]) return MainMenuCommandQuit;
     if ([item isEqualToString:@"options"]) {

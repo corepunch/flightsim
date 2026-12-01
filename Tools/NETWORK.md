@@ -1,4 +1,19 @@
-# LAN Multiplayer
+# Flight Multiplayer
+
+## Game Center
+
+From the Kestrel Frontier main menu, choose **Game Center** to invite a friend
+or let Game Center find an opponent. A match starts automatically on the
+dogfight arena with its default rules and two pilots.
+
+Use signed, Game Center-enabled builds and two devices signed into different
+Game Center accounts. Configure the compatible iOS and macOS app versions in
+[App Store Connect](https://developer.apple.com/help/app-store-connect/configure-game-center/add-multiplayer-compatibility)
+before testing cross-platform matchmaking. Try an invitation and an automatch
+across different networks. Check flight, firing, scores, both pilots' results,
+and returning to the main menu when a peer leaves mid-match.
+
+## Local Network
 
 The host advertises `_kestrel._udp` through Bonjour; gameplay uses IPv4 UDP
 unicast. Discovery queries every resolved IPv4 address and keeps the first

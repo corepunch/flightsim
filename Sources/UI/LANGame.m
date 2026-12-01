@@ -103,6 +103,7 @@
     LANMatchResult _result;
     NSString *_resultArena;
     NSUInteger _points;
+    BOOL _gameCenterResults;
     LANScoreboard *_scoreboard;
     CGFloat _scoreboardOffset;
 }
@@ -131,12 +132,13 @@
     _settings=server.settings; _stage=LANGameLobby; _hosting=NO; _lines=[pilots copy];
     if (!same) [self rebuild];
 }
-- (void)showResults:(LANMatchResult)result arena:(NSString *)arena points:(NSUInteger)points hosting:(BOOL)hosting {
+- (void)showResults:(LANMatchResult)result arena:(NSString *)arena points:(NSUInteger)points hosting:(BOOL)hosting gameCenter:(BOOL)gameCenter {
     _stage = LANGameResults;
     _hosting = hosting;
     _result = result;
     _resultArena = [arena copy];
     _points = points;
+    _gameCenterResults = gameCenter;
     _scoreboardOffset = 0;
     _clicked = NO;
     [self rebuild];
@@ -151,7 +153,8 @@
     BOOL compact=ScreenRegionsMake(self.size,self.contentInsets).compact;
     ScreenRegions regions=ScreenRegionsMake(self.size,self.contentInsets);
     _confirmEnabled=_stage==LANGameSetup || (_stage==LANGameLobby && _hosting && _lines.count>=2) || _stage==LANGameResults;
-    NSString *action=L10n(_stage==LANGameSetup ? (_editingLobby ? @"browser.save" : @"browser.create") : _stage==LANGameLobby ? @"browser.start" : @"browser.lobby");
+    NSString *action=L10n(_stage==LANGameSetup ? (_editingLobby ? @"browser.save" : @"browser.create")
+                         : _stage==LANGameLobby ? @"browser.start" : _gameCenterResults ? @"menu.game_center" : @"browser.lobby");
     __weak LANGame *owner=self;
     UIBarAction *back=[UIBarAction title:L10n(@"browser.back") icon:UICommandBack accent:UIInk handler:^{ LANGame *s=owner; if(s) s->_barInput|=InputActionBack; }];
     UIBarAction *confirm=[UIBarAction title:action icon:_stage==LANGameSetup ? (_editingLobby ? UICommandSave : UICommandCreate) : _stage==LANGameLobby ? UICommandStart : UICommandNext accent:UIAmber handler:^{ LANGame *s=owner; if(s) s->_barInput|=InputActionConfirm; }];

@@ -6,6 +6,7 @@
 
 @implementation NetAddress {
     NSData *_sa;
+    NSString *_peer;
 }
 
 + (instancetype)loopback:(int)port {
@@ -19,6 +20,12 @@
     NetAddress *a = [NetAddress new];
     a->_sa = [NSData dataWithBytes:sa length:len];
     a->_port = ntohs(((const struct sockaddr_in *)sa)->sin_port);
+    return a;
+}
+
++ (instancetype)peer:(NSString *)identifier {
+    NetAddress *a = [NetAddress new];
+    a->_peer = [identifier copy];
     return a;
 }
 
@@ -46,6 +53,7 @@
 
 - (NSString *)string {
     if (_isLoopback) return [NSString stringWithFormat:@"loopback:%d", _port];
+    if (_peer) return _peer;
     const struct sockaddr_in *sin = _sa.bytes;
     char buf[INET_ADDRSTRLEN] = {0};
     inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof buf);
@@ -58,12 +66,14 @@
     if (![o isKindOfClass:[NetAddress class]]) return NO;
     NetAddress *b = o;
     if (_isLoopback || b->_isLoopback) return _isLoopback == b->_isLoopback && _port == b->_port;
+    if (_peer || b->_peer) return [_peer isEqualToString:b->_peer];
     const struct sockaddr_in *x = _sa.bytes, *y = b->_sa.bytes;
     return x->sin_addr.s_addr == y->sin_addr.s_addr && x->sin_port == y->sin_port;
 }
 
 - (NSUInteger)hash {
     if (_isLoopback) return (NSUInteger)_port;
+    if (_peer) return _peer.hash;
     const struct sockaddr_in *x = _sa.bytes;
     return x->sin_addr.s_addr ^ ((NSUInteger)x->sin_port << 16);
 }

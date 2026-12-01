@@ -134,11 +134,12 @@ static NSString *PartKindName(SubsystemKind kind) {
     return p ? p.forward : _level->playerFacing;
 }
 
-- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus {
+- (void)spawnLevel:(NSString *)name options:(GameLevelOptions)options {
+    int bonus = options.bonusTorpedoes, capacity = options.privateMatchCapacity;
     CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
     [self clearWorld];
     _level = LevelNamed(name) ?: EmptyLevel(name);
-    if (_level->rules.deathmatch) {
+    if (_level->rules.deathmatch && !capacity) {
         _matchDefinition = *_level;
         int kills = (int)gi.cvarValue("g_lanFragLimit");
         float seconds = gi.cvarValue("g_lanMatchSeconds"), respawn = gi.cvarValue("g_lanRespawnSeconds");
@@ -158,7 +159,7 @@ static NSString *PartKindName(SubsystemKind kind) {
     gi.configString(CS_GAME, ShipDataIdentity().UTF8String);
     gi.configString(CS_MODE, level->rules.deathmatch ? "deathmatch" : "campaign");
     LANMatchSettings settings = {.arena=levelName, .ship=level->playerShip ?: @"", .fragLimit=level->rules.fragLimit,
-        .maxPilots=(int)gi.cvarValue("g_lanMaxPilots"), .matchSeconds=level->rules.matchSeconds, .respawnSeconds=level->rules.respawnSeconds};
+        .maxPilots=capacity ?: (int)gi.cvarValue("g_lanMaxPilots"), .matchSeconds=level->rules.matchSeconds, .respawnSeconds=level->rules.respawnSeconds};
     gi.configString(CS_LAN_RULES, level->rules.deathmatch ? LANMatchSettingsEncode(settings).UTF8String : "");
     gi.configString(CS_TEAMS, GTeamRelations().UTF8String);
     // Every player flies the level's ship, so its secondary names the readouts.

@@ -29,7 +29,11 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
     }
 }
 
-@interface GameCenter () <GKGameCenterControllerDelegate>
+typedef NS_ENUM(NSInteger, GameCenterPanel) {
+    GameCenterPanelNone, GameCenterPanelLeaderboard, GameCenterPanelMatchmaker,
+};
+
+@interface GameCenter () <GKGameCenterControllerDelegate, GKMatchmakerViewControllerDelegate, GKLocalPlayerListener>
 @end
 
 @implementation GameCenter {
@@ -39,6 +43,10 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
     __weak UIViewController *_presentedSignIn;
 #endif
     GKGameCenterViewController *_dashboard;
+    GKMatchmakerViewController *_matchmaker;
+    GKInvite *_invite;
+    __weak GameCenterMatch *_match;
+    GameCenterPanel _requestedPanel;
     CloudSaves *_cloudSaves;
     NSString *_submittedPlayer;
     NSUInteger _submitted;
@@ -49,7 +57,8 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
     BOOL _readingAchievements, _reportingAchievements;
     NSString *_friendsPlayer;
     NSDate *_friendsRead;
-    BOOL _started, _authResolved, _openRequested, _submitting, _authRetryScheduled, _readingFriends;
+    BOOL _started, _authResolved, _submitting, _authRetryScheduled, _readingFriends;
+    BOOL _listeningForInvites, _matchmakingAllowed;
 }
 
 - (instancetype)initWithView:(SCNView *)view {
@@ -97,6 +106,15 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
     if (error) {
         NSLog(@"Game Center authentication: %@", error.localizedDescription);
         if (_authResolved && !GKLocalPlayer.localPlayer.authenticated) [self retryAuthenticationAfterError:error];
+    }
+    GKLocalPlayer *player = GKLocalPlayer.localPlayer;
+    if (player.authenticated && !_listeningForInvites) {
+        [player registerListener:self];
+        _listeningForInvites = YES;
+    } else if (!player.authenticated) {
+        if (_listeningForInvites) [player unregisterListener:self];
+        _listeningForInvites = NO;
+        if (!controller) _invite = nil;
     }
     [self submitIfNeeded];
     [self reportAchievementsIfNeeded];
@@ -247,18 +265,52 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
 - (void)showLeaderboard {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (![self available]) {
-            [self showNotice:L10n(@"score.unavailable")];
+            [self showNotice:L10n(@"score.unavailable") title:L10n(@"menu.leaderboards")];
             return;
         }
-        self->_openRequested = YES;
+        if (self->_dashboard || self->_matchmaker) return;
+        self->_requestedPanel = GameCenterPanelLeaderboard;
         [self startAuthentication];
         [self submitIfNeeded];
         [self openIfRequested];
     });
 }
 
+- (void)showMatchmaker {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (![self available] || !self->_matchmakingAllowed || self->_matchmaker || self->_match) return;
+        self->_requestedPanel = GameCenterPanelMatchmaker;
+        [self startAuthentication];
+        [self openIfRequested];
+    });
+}
+
+- (void)setMatchmakingAllowed:(BOOL)allowed {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_matchmakingAllowed = allowed;
+        if (allowed) [self openIfRequested];
+        else if (self->_requestedPanel == GameCenterPanelMatchmaker) self->_requestedPanel = GameCenterPanelNone;
+    });
+}
+
+- (void)player:(GKPlayer *)player didAcceptInvite:(GKInvite *)invite {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (![self available] || self->_match) return;
+        self->_invite = invite;
+        if (self->_matchmaker.matchmakerDelegate == self) {
+            [self dismissMatchmaker:self->_matchmaker then:^{ [self openIfRequested]; }];
+        } else [self openIfRequested];
+    });
+}
+
 - (void)openIfRequested {
-    if (!_openRequested || _dashboard || !_view.window) return;
+    if (_dashboard || _matchmaker || !_view.window) return;
+    BOOL invited = _invite && _matchmakingAllowed && !_match;
+    GameCenterPanel panel = invited ? GameCenterPanelMatchmaker : _requestedPanel;
+    if (panel == GameCenterPanelNone) return;
+    BOOL multiplayer = panel == GameCenterPanelMatchmaker;
+    NSString *title = L10n(multiplayer ? @"menu.game_center" : @"menu.leaderboards");
+    NSString *unavailable = L10n(multiplayer ? @"net.game_center_unavailable" : @"score.unavailable");
 #if TARGET_OS_IOS
     UIViewController *presenter = _view.window.rootViewController;
     if (!presenter) return;
@@ -281,20 +333,28 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
         GKDialogController *dialog = GKDialogController.sharedDialogController;
         dialog.parentWindow = _view.window;
         if (![dialog presentViewController:(NSViewController<GKViewController> *)controller]) {
-            _openRequested = NO;
+            _requestedPanel = GameCenterPanelNone;
             _signIn = controller;
-            [self showNotice:L10n(@"score.unavailable")];
+            [self showNotice:unavailable title:title];
         }
 #endif
         return;
     }
     if (!GKLocalPlayer.localPlayer.authenticated) {
         if (!_authResolved) return;
-        _openRequested = NO;
-        [self showNotice:L10n(@"score.sign_in")];
+        _requestedPanel = GameCenterPanelNone;
+        if (multiplayer) _invite = nil;
+        [self showNotice:L10n(multiplayer ? @"net.game_center_sign_in" : @"score.sign_in") title:title];
         return;
     }
-    _openRequested = NO;
+    _requestedPanel = GameCenterPanelNone;
+    if (multiplayer) {
+        GKInvite *invite = _invite;
+        _invite = nil;
+        if (!GKLocalPlayer.localPlayer.multiplayerGamingRestricted) [self presentMatchmakerForInvite:invite];
+        else [self showNotice:unavailable title:title];
+        return;
+    }
     _dashboard = [[GKGameCenterViewController alloc] initWithLeaderboardID:PilotLeaderboard
                  playerScope:GKLeaderboardPlayerScopeGlobal timeScope:GKLeaderboardTimeScopeAllTime];
     _dashboard.gameCenterDelegate = self;
@@ -306,24 +366,93 @@ static BOOL AuthenticationErrorIsTransient(NSError *error) {
     dialog.parentWindow = _view.window;
     if (![dialog presentViewController:_dashboard]) {
         _dashboard = nil;
-        [self showNotice:L10n(@"score.unavailable")];
+        [self showNotice:unavailable title:title];
     }
 #endif
 }
 
 - (void)gameCenterViewControllerDidFinish:(GKGameCenterViewController *)controller {
 #if TARGET_OS_IOS
-    [controller dismissViewControllerAnimated:YES completion:nil];
+    [controller dismissViewControllerAnimated:YES completion:^{
+        self->_dashboard = nil;
+        [self openIfRequested];
+    }];
 #else
     [GKDialogController.sharedDialogController dismiss:controller];
-#endif
     _dashboard = nil;
-    _openRequested = NO;
+    [self openIfRequested];
+#endif
 }
 
-- (void)showNotice:(NSString *)message {
+- (void)presentMatchmakerForInvite:(GKInvite *)invite {
+    if (invite) {
+        if (!invite.isHosted && invite.playerGroup == PROTOCOL_VERSION)
+            _matchmaker = [[GKMatchmakerViewController alloc] initWithInvite:invite];
+    } else {
+        GKMatchRequest *request = [GKMatchRequest new];
+        request.minPlayers = request.maxPlayers = GameCenterPilotCount;
+        request.playerGroup = PROTOCOL_VERSION;
+        _matchmaker = [[GKMatchmakerViewController alloc] initWithMatchRequest:request];
+    }
+    if (_matchmaker) {
+        _matchmaker.matchmakerDelegate = self;
+#if TARGET_OS_IOS
+        _matchmaker.modalInPresentation = YES;
+        [_view.window.rootViewController presentViewController:_matchmaker animated:YES completion:nil];
+        return;
+#else
+        GKDialogController *dialog = GKDialogController.sharedDialogController;
+        dialog.parentWindow = _view.window;
+        if ([dialog presentViewController:_matchmaker]) return;
+#endif
+    }
+    _matchmaker = nil;
+    [self showMultiplayerNotice:L10n(@"net.game_center_unavailable")];
+}
+
+- (void)dismissMatchmaker:(GKMatchmakerViewController *)controller then:(void (^)(void))completion {
+    if (_matchmaker != controller || controller.matchmakerDelegate != self) return;
+    controller.matchmakerDelegate = nil;
+#if TARGET_OS_IOS
+    [controller dismissViewControllerAnimated:YES completion:^{
+        self->_matchmaker = nil;
+        if (completion) completion();
+    }];
+#else
+    [GKDialogController.sharedDialogController dismiss:controller];
+    _matchmaker = nil;
+    if (completion) completion();
+#endif
+}
+
+- (void)matchmakerViewControllerWasCancelled:(GKMatchmakerViewController *)controller {
+    [self dismissMatchmaker:controller then:^{ [self openIfRequested]; }];
+}
+
+- (void)matchmakerViewController:(GKMatchmakerViewController *)controller didFailWithError:(NSError *)error {
+    NSLog(@"Game Center matchmaking: %@", error.localizedDescription);
+    [self dismissMatchmaker:controller then:^{ [self showMultiplayerNotice:L10n(@"net.game_center_unavailable")]; }];
+}
+
+- (void)matchmakerViewController:(GKMatchmakerViewController *)controller didFindMatch:(GKMatch *)match {
+    if (_matchmaker != controller || controller.matchmakerDelegate != self) return;
+    void (^matchFound)(GameCenterMatch *) = self.matchFound;
+    GameCenterMatch *session = _matchmakingAllowed && matchFound ? [[GameCenterMatch alloc] initWithMatch:match] : nil;
+    if (!session) {
+        [match disconnect];
+        [self dismissMatchmaker:controller then:^{ [self showMultiplayerNotice:L10n(@"net.game_center_unavailable")]; }];
+        return;
+    }
+    _match = session;
+    [self dismissMatchmaker:controller then:^{ matchFound(session); }];
+}
+
+- (void)showMultiplayerNotice:(NSString *)message {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self showNotice:message title:L10n(@"menu.game_center")]; });
+}
+
+- (void)showNotice:(NSString *)message title:(NSString *)title {
     if (!_view.window) return;
-    NSString *title = L10n(@"menu.leaderboards");
 #if TARGET_OS_IOS
     UIViewController *presenter = _view.window.rootViewController;
     if (presenter.presentedViewController) return;
