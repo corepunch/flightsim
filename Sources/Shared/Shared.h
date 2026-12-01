@@ -782,9 +782,16 @@ enum {
 // (GameExport). Only plain C crosses it, so the game can live in its own
 // dylib and be rebuilt or swapped without touching the engine.
 
-#define GAME_API_VERSION 7
+#define GAME_API_VERSION 8
 
 enum { InviteRetryTorpedoes = 2 };
+
+// Additional loadout for a campaign retry and the capacity of a private arena.
+// A positive private capacity uses the arena’s own rules.
+typedef struct {
+    int bonusTorpedoes;
+    int privateMatchCapacity;
+} GameLevelOptions;
 
 typedef struct {
     float radius;
@@ -839,7 +846,7 @@ typedef struct {
     // Clears the world and builds a level by name (Levels/<name>.json in the
     // game folder). May be slow (collision meshes); the server calls it off
     // the render thread.
-    void (*spawnLevel)(const char *name, int bonusTorpedoes);
+    void (*spawnLevel)(const char *name, GameLevelOptions options);
 
     bool (*clientConnect)(int client, const char *name);
     void (*clientBegin)(int client);        // spawns the player's ship

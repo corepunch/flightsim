@@ -165,6 +165,12 @@ static void SV_CvarSet(const char *name, const char *value) { [Cvar set:@(name ?
 
 - (void)addTransport:(id<NetTransport>)transport { [_transports addObject:transport]; }
 
+- (void)setMatchTransport:(id<NetTransport>)transport {
+    if (_matchTransport) [_transports removeObjectIdenticalTo:_matchTransport];
+    _matchTransport = transport;
+    if (transport) [self addTransport:transport];
+}
+
 - (double)time { return _frame * (double)TICK_DT; }
 
 - (int)clientCount {
@@ -185,6 +191,7 @@ static void SV_CvarSet(const char *name, const char *value) { [Cvar set:@(name ?
     for (NSUInteger i = 0; i < _slots.count; i++)
         if (_slots[i].state != SlotFree && !_slots[i].channel.address.isLoopback)
             [self drop:(int)i reason:[NSString stringWithFormat:@"{#%@}", @"net.host_closed"]];
+    self.matchTransport = nil;
 }
 
 #pragma mark - Configstrings and gamestate
@@ -233,7 +240,11 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
     _events.length = 0;
     _missionEnded = NO;
     [Cvar applyLatched];
-    _ge->spawnLevel(name.UTF8String ?: "", _publicHosting ? 0 : bonus);
+    GameLevelOptions options = {
+        .bonusTorpedoes = (_publicHosting || _matchTransport) ? 0 : bonus,
+        .privateMatchCapacity = _matchTransport ? _matchSettings.maxPilots : 0,
+    };
+    _ge->spawnLevel(name.UTF8String ?: "", options);
     _spawnCount++;
     _accumulator = 0;
     _running = YES;
@@ -261,7 +272,7 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
             if (oob) { [self connectionless:oob from:from transport:t]; continue; }
             for (NSUInteger i = 0; i < _slots.count; i++) {
                 ServerSlot *slot = _slots[i];
-                if (slot.state == SlotFree || ![slot.channel.address isEqual:from]) continue;
+                if (slot.state == SlotFree || slot.channel.transport != t || ![slot.channel.address isEqual:from]) continue;
                 NSData *payload = [slot.channel process:packet];
                 if (payload) [self parseClient:(int)i payload:payload];
                 break;
@@ -271,7 +282,7 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
 }
 
 - (void)connectionless:(NSString *)text from:(NetAddress *)from transport:(id<NetTransport>)t {
-    if (!self.publicHosting && !from.isLoopback) return;
+    if (!self.publicHosting && !from.isLoopback && t != _matchTransport) return;
     NSArray *args = [text componentsSeparatedByString:@" "];
     NSString *cmd = args.firstObject;
     if ([cmd isEqualToString:@"lobby"]) {

@@ -70,7 +70,10 @@ MenuModel *MainMenuModel(MainMenuFacts facts) {
     NSMutableArray<MenuChoice *> *choices = [NSMutableArray arrayWithArray:@[
         [MenuChoice choice:@"campaign" title:campaign detail:mission],
         [MenuChoice choice:@"missions" title:L10n(@"menu.missions")],
-        [MenuChoice choice:@"lan" title:L10n(@"menu.lan")],
+    ]];
+    if (facts.gameCenterMultiplayer) [choices addObject:[MenuChoice choice:@"gamecenter" title:L10n(@"menu.game_center")]];
+    [choices addObjectsFromArray:@[
+        [MenuChoice choice:@"lan" title:L10n(facts.gameCenterMultiplayer ? @"menu.local_network" : @"menu.lan")],
         [MenuChoice choice:@"leaderboards" title:L10n(@"menu.leaderboards")
                     detail:L10nFormat(@"score.total", (unsigned long)facts.score)],
         [MenuChoice choice:@"options" title:L10n(@"menu.options")],

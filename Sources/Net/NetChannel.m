@@ -2,7 +2,7 @@
 #include "PacketCore/DatagramHeader.h"
 #import <QuartzCore/QuartzCore.h>
 
-#define FRAGMENT_SIZE 1200          // payload per datagram; safe under typical MTUs
+#define FRAGMENT_SIZE 1200          // default payload per datagram
 #define MAX_RELIABLE 4000           // one reliable block
 
 @implementation NetChannel {
@@ -14,12 +14,15 @@
     NSMutableArray<NSData *> *_pending;     // queued behind it
 
     uint32_t _fragmentSequence;
+    NSUInteger _fragmentSize;
     NSMutableData *_fragments;
 }
 
 - (instancetype)initWithTransport:(id<NetTransport>)transport address:(NetAddress *)address {
     if ((self = [super init])) {
         _transport = transport;
+        NSUInteger size = [transport respondsToSelector:@selector(fragmentSize)] ? transport.fragmentSize : 0;
+        _fragmentSize = size ?: FRAGMENT_SIZE;
         _address = address;
         _outgoingSequence = 1;
         _reliable = [NSMutableData data];
@@ -59,7 +62,7 @@
     if (unreliable) [payload appendData:unreliable];
     _lastSent = CACurrentMediaTime();
 
-    if (payload.length <= FRAGMENT_SIZE) {
+    if (payload.length <= _fragmentSize) {
         MsgWriter *w = [MsgWriter new];
         [w u32:DatagramSequenceWord(seq, sendReliable, false)];
         [w u32:w2];
@@ -71,18 +74,18 @@
     }
     // Fragments: every one but the last is full, so a short one ends the
     // packet (an empty one if the payload is an exact multiple).
-    for (NSUInteger start = 0;; start += FRAGMENT_SIZE) {
-        NSUInteger len = MIN((NSUInteger)FRAGMENT_SIZE, payload.length - start);
+    for (NSUInteger start = 0;; start += _fragmentSize) {
+        NSUInteger len = MIN(_fragmentSize, payload.length - start);
         MsgWriter *w = [MsgWriter new];
         [w u32:DatagramSequenceWord(seq, sendReliable, true)];
         [w u32:w2];
-        [w u16:(uint16_t)start / FRAGMENT_SIZE];
+        [w u16:(uint16_t)(start / _fragmentSize)];
         [w u16:(uint16_t)len];
         [w bytes:[payload subdataWithRange:NSMakeRange(start, len)]];
         [_transport send:w.data to:_address];
         _bytesSent += w.length;
         _packetsSent++;
-        if (len < FRAGMENT_SIZE) break;
+        if (len < _fragmentSize) break;
     }
 }
 
@@ -97,14 +100,14 @@
     if (header.fragmented) {
         uint16_t index = [r u16], len = [r u16];
         NSData *chunk = [r bytes:len];
-        if (r.overflow) return nil;
+        if (r.overflow || len > _fragmentSize) return nil;
         if (seq != _fragmentSequence) {
             _fragmentSequence = seq;
             _fragments.length = 0;
         }
-        if ((NSUInteger)index * FRAGMENT_SIZE != _fragments.length) return nil;   // a fragment went missing
+        if ((NSUInteger)index * _fragmentSize != _fragments.length) return nil;   // a fragment went missing
         [_fragments appendData:chunk];
-        if (len == FRAGMENT_SIZE) return nil;                                    // more to come
+        if (len == _fragmentSize) return nil;                                    // more to come
         payload = [_fragments copy];
         _fragments.length = 0;
     } else {

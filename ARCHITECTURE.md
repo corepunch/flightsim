@@ -20,7 +20,7 @@ reference for what is inside it.
           Story, Progress       │               HUD, CockpitFrame
                    │            │ snapshots, commands
                    │            ▼
-                   │     Net (channel, msgs, transports: loopback / UDP)
+                   │     Net (channel, msgs, transports: loopback / UDP / GameKit)
                    │            │
                    │            ▼
                    │         Server ──► GameAPI (plain C) ──► game module
@@ -44,7 +44,7 @@ headers only).
 |---|---|
 | `Shared/` | Everything the engine and a game module agree on: the file system search path (`FSURL`, `FSJSON`), the wire protocol (`EntityState`, `PlayerState`, `UserCmd`, events, configstrings), the deterministic flight model (`ShipMove.c`), ship/capital/projectile definitions, levels (`LevelDef`), JSON readers and the `GameAPI` boundary. Plain C structs and functions only. |
 | `Common/` | Engine services: `Cvar` and `Cmd` (the console), localisation (`L10n`), and the CGPoint/CGRect geometry helpers. |
-| `App/` | `Host`, the application loop and state machine (menus, loading, mission); the platform views; `main`. |
+| `App/` | `Host`, the application loop and state machine (menus, loading, mission); the platform views; Game Center matchmaking and its GameKit datagram transport; `main`. |
 | `Server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
 | `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD and cockpit. Never imports SceneKit. |
 | `Net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
@@ -141,7 +141,7 @@ The host runs one loop for menus and missions:
 1. Platform views push input; the host drains the pointer queue and reads
    `Input` into a `ControlState`.
 2. In a mission, the local `Server` advances whole ticks: it reads client
-   commands (the local client over loopback, others over UDP), runs the game
+   commands (the local client over loopback, others over UDP or GameKit), runs the game
    module's tick (`runFrame`, which also advances the mission runtime), and
    queues a snapshot per client.
 3. The `Client` reads packets, keeps a short history of frames, interpolates
@@ -211,6 +211,12 @@ server, advertises `_kestrel._udp` through Bonjour, shows connected pilots and
 lets the host start a dogfight. The game module's typed `LevelRules` select
 deathmatch scoring, opposing player teams, respawns and match limits; `CS_MODE`
 keeps these results separate from campaign progress. UDP gameplay is unicast.
+
+Game Center matches Kestrel Frontier pilots through the native GameKit
+matchmaker. One pilot runs the same listen server in a private two-player
+dogfight. GameKit carries the existing client and server datagrams and the
+arena supplies the rules. Game Center sessions accept the matched opponent
+through GameKit and do not advertise through Bonjour.
 
 ## Console
 

@@ -192,7 +192,8 @@ static ReportModel *PreviewReport(NSString *sample) {
         scene = pause;
     } else if ([_sample isEqualToString:@"menu"]) {
         MainMenu *menu = [[MainMenu alloc] initWithSize:rect.size];
-        [menu showFacts:(MainMenuFacts){ .mission = 2, .missionTitle = @"Convoy to Halden Gate", .started = YES, .score = 1240 }];
+        [menu showFacts:(MainMenuFacts){ .mission = 2, .missionTitle = @"Convoy to Halden Gate", .started = YES, .score = 1240,
+                                        .gameCenterMultiplayer = [FSGame() isEqualToString:@"KestrelFrontier"] }];
         scene = menu;
     } else if ([_sample isEqualToString:@"browser"]) {
         ServerBrowser *browser = [[ServerBrowser alloc] initWithSize:rect.size];

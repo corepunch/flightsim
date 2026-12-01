@@ -3,6 +3,7 @@
 #import <SceneKit/SceneKit.h>
 #import <TargetConditionals.h>
 #import "Input.h"
+#import "Net.h"
 
 // MARK: - GameView
 
@@ -24,11 +25,30 @@
 
 // MARK: - Game Center
 
-// Bridges the game's local score and achievements to Game Center on the main thread.
+@class GKMatch;
+
+// One private GameKit connection. The frame thread polls datagrams and the
+// disconnect flag while GameKit delivers them from its delegate callbacks.
+enum { GameCenterPilotCount = 2 };
+@interface GameCenterMatch : NSObject <NetTransport>
+- (instancetype)initWithMatch:(GKMatch *)match;
+@property (nonatomic, readonly) NetAddress *opponent;
+@property (nonatomic, readonly) NSString *pilotName;
+@property (nonatomic, readonly, getter=isHosting) BOOL hosting;
+@property (atomic, readonly, getter=isDisconnected) BOOL disconnected;
+- (void)close;
+@end
+
+// Owns Game Center authentication, dashboards and matchmaking on the main thread.
 @interface GameCenter : NSObject
 - (instancetype)initWithView:(SCNView *)view;
+- (BOOL)available;
 - (void)start;
 - (void)showLeaderboard;
+- (void)showMatchmaker;
+- (void)setMatchmakingAllowed:(BOOL)allowed;
+- (void)showMultiplayerNotice:(NSString *)message;
+@property (nonatomic, copy) void (^matchFound)(GameCenterMatch *match);
 // The names of the friends who have reached each campaign mission, by mission,
 // from their Pilot Score entries; nil until they are read. Any thread may read it.
 @property (atomic, copy) NSArray<NSArray<NSString *> *> *missionFriends;

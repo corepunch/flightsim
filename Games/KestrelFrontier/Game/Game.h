@@ -298,7 +298,7 @@ typedef struct {
 extern GWorld *level;
 
 @interface GWorld (Mission)
-- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus;
+- (void)spawnLevel:(NSString *)name options:(GameLevelOptions)options;
 - (void)clearWorld;
 - (void)spawnPlayer:(GClient *)client;
 - (void)updateMission:(float)dt;

@@ -254,7 +254,7 @@ MenuModel *PauseMenuModel(BOOL remote, BOOL cockpit, NSString *soundTitle);
 typedef struct {
     NSUInteger mission;             // the campaign's next mission, from 0
     NSString *missionTitle;
-    BOOL started, completed, canQuit;
+    BOOL started, completed, canQuit, gameCenterMultiplayer;
     NSUInteger score;
 } MainMenuFacts;
 MenuModel *MainMenuModel(MainMenuFacts facts);

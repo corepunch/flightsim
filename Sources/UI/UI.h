@@ -90,9 +90,11 @@ typedef NSEdgeInsets BriefingInsets;
 // Explicit LAN hosting: a lobby first, then a match once friends have joined.
 - (BOOL)createLANGame;
 - (void)startLANMatch;
-- (void)closeLANGame;
+- (void)closeMultiplayerSession;
 - (void)startGameCenter;
 - (void)showLeaderboards;
+- (BOOL)hasGameCenterMultiplayer;
+- (void)showGameCenterMatchmaker;
 // The names of the Game Center friends who have reached each campaign mission,
 // by mission. A new array replaces it when the friends' records are read again.
 @property (readonly) NSArray<NSArray<NSString *> *> *missionFriends;
@@ -137,7 +139,7 @@ typedef NSEdgeInsets BriefingInsets;
 - (void)showMissionsSelecting:(NSUInteger)index;
 - (void)showBriefing:(NSUInteger)index page:(NSUInteger)page;
 - (void)showBrowser;
-- (void)showLANResults:(LANMatchResult)result arena:(NSString *)arena hosting:(BOOL)hosting;
+- (void)showMatchResults:(LANMatchResult)result arena:(NSString *)arena hosting:(BOOL)hosting gameCenter:(BOOL)gameCenter;
 - (void)showLANHost;
 // Set up after boot, without presenting: the main menu, with the mission
 // list ready behind it.
@@ -385,6 +387,7 @@ typedef NS_ENUM(NSInteger, MainMenuCommand) {
     MainMenuCommandCampaign,
     MainMenuCommandMissions,
     MainMenuCommandMultiplayer,
+    MainMenuCommandGameCenter,
     MainMenuCommandLeaderboards,
     MainMenuCommandQuit,
 };
@@ -507,7 +510,7 @@ typedef NS_ENUM(NSInteger, LANGameCommand) { LANGameCommandNone, LANGameCommandC
 - (void)showSetup;
 - (void)showPilots:(NSArray<NSString *> *)pilots;
 - (void)showGuestLobby:(LANServer *)server;
-- (void)showResults:(LANMatchResult)result arena:(NSString *)arena points:(NSUInteger)points hosting:(BOOL)hosting;
+- (void)showResults:(LANMatchResult)result arena:(NSString *)arena points:(NSUInteger)points hosting:(BOOL)hosting gameCenter:(BOOL)gameCenter;
 - (void)refreshProgress;
 - (LANGameCommand)handle:(InputAction)actions;
 @end
