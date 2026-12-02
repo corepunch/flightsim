@@ -52,12 +52,12 @@ cp Resources/Info.plist "$qa/Info.plist"
 # Compile the same headless sources concurrently so compiler startup does not
 # consume the ten-second budget on a busy development machine.
 flags=(-fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0
-       -ISources/Shared -ISources/Common -ISources/Net -ISources/Mission -ISources/Story -ISources/Collision)
+       -ISources/Shared -ISources/Common -ISources/Net -ISources/Mission -ISources/Story -ISources/Collision -ISources/Shop)
 # Parse Foundation once rather than in every Objective-C compiler process.
 # This keeps cold CI builds within the same compile-and-test budget.
 print '#import <Foundation/Foundation.h>' > "$qa/Foundation.h"
 clang $flags -x objective-c-header "$qa/Foundation.h" -o "$qa/Foundation.pch"
-sources=(Tools/UnitChecks.m Sources/Shared/*.m Sources/Shared/*.c Sources/Common/*.m Sources/Mission/*.m Sources/Story/*.m
+sources=(Tools/UnitChecks.m Sources/Shared/*.m Sources/Shared/*.c Sources/Common/*.m Sources/Mission/*.m Sources/Story/*.m Sources/Shop/*.m
          Sources/Net/NetMsg.m Sources/Net/NetProtocol.m Sources/Net/NetChannel.m Sources/Net/NetTransport.m
          Sources/Collision/HullPartTrace.m)
 objects=() pids=()

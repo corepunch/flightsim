@@ -560,6 +560,7 @@ static SKShader *MenuArtShader(void) {
     if (!item) return MainMenuCommandNone;
     [[GameAudio shared] play:@"ui-confirm"];
     if ([item isEqualToString:@"campaign"]) return MainMenuCommandCampaign;
+    if ([item isEqualToString:@"hangar"]) return MainMenuCommandHangar;
     if ([item isEqualToString:@"missions"]) return MainMenuCommandMissions;
     if ([item isEqualToString:@"lan"]) return MainMenuCommandMultiplayer;
     if ([item isEqualToString:@"gamecenter"]) return MainMenuCommandGameCenter;

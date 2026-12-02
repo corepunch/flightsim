@@ -1,0 +1,56 @@
+#import "Shared.h"
+
+static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
+    NSMutableArray *problems = [NSMutableArray array];
+    ShopCatalog catalog = {
+        .startingCredits = MAX(0, JSONInt(data, @"startingCredits", 0)),
+        .missionCredits = MAX(0, JSONInt(data, @"missionCredits", 0)),
+        .starCredits = MAX(0, JSONInt(data, @"starCredits", 0)),
+    };
+    uint32_t ids = 0;
+    for (id row in JSONArray(data, @"items")) {
+        int identifier = JSONInt(row, @"id", -1);
+        NSString *title = JSONString(row, @"title"), *detail = JSONString(row, @"detail");
+        int price = JSONInt(row, @"price", -1);
+        if (identifier < 0 || identifier >= ShopMaxItems || ids & (1u << identifier) ||
+            !title.length || !detail.length || price < 0) {
+            [problems addObject:[NSString stringWithFormat:@"Invalid shop item %d", identifier]];
+            continue;
+        }
+        ids |= 1u << identifier;
+        NSMutableDictionary<NSString *, NSNumber *> *parameters = [NSMutableDictionary dictionary];
+        NSDictionary *raw = JSONObject(row, @"parameters");
+        for (NSString *key in raw) {
+            NSNumber *value = JSONNumber(raw, key);
+            if (value && isfinite(value.floatValue)) parameters[key] = value;
+            else [problems addObject:[NSString stringWithFormat:@"Invalid parameter %@ on item %d", key, identifier]];
+        }
+        catalog.items[catalog.count++] = (ShopItem){
+            .identifier = identifier, .title = title, .detail = detail, .price = price,
+            .art = JSONInt(row, @"art", -1), .choice = JSONString(row, @"choice"),
+            .previewParameter = JSONString(row, @"previewParameter"),
+            .unlock = MAX(0, JSONInt(row, @"unlock", 0)), .parameters = [parameters copy],
+        };
+    }
+    for (NSString *problem in problems) NSLog(@"Shop %@: %@", url.lastPathComponent, problem);
+    if (!catalog.count) return NULL;
+    ShopCatalog *stored = calloc(1, sizeof(*stored));
+    *stored = catalog;
+    return stored;
+}
+
+const ShopCatalog *ShopCatalogCurrent(void) {
+    static NSMutableDictionary<NSString *, NSValue *> *catalogs;
+    @synchronized (NSBundle.mainBundle) {
+        if (!catalogs) catalogs = [NSMutableDictionary dictionary];
+        NSString *game = FSGame();
+        NSValue *cached = catalogs[game];
+        if (cached) return cached.pointerValue;
+        // A campaign opts in with its own catalog and wallet.
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"shop" withExtension:@"json"
+                                              subdirectory:[NSString stringWithFormat:@"Games/%@/Data", game]];
+        const ShopCatalog *catalog = url ? ReadShopCatalog(FSJSON(url), url) : NULL;
+        catalogs[game] = [NSValue valueWithPointer:catalog];
+        return catalog;
+    }
+}

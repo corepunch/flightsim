@@ -1,4 +1,5 @@
 import UIKit
+import ShopCore
 
 // Building blocks shared by every menu screen, so they read as one product.
 
@@ -494,7 +495,7 @@ final class TileButton: UIControl {
 
 /// Row of dots for the showroom position.
 final class PageDots: UIView {
-    private let stack = UI.stack([], axis: .horizontal, spacing: 6, alignment: .center)
+    private let stack = UI.stack([], axis: .horizontal, spacing: CGFloat(ShopPageDotSize), alignment: .center)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -517,8 +518,8 @@ final class PageDots: UIView {
                 let dot = UIView()
                 dot.layer.cornerRadius = 3
                 dot.translatesAutoresizingMaskIntoConstraints = false
-                dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
-                let w = dot.widthAnchor.constraint(equalToConstant: 6)
+                dot.heightAnchor.constraint(equalToConstant: CGFloat(ShopPageDotSize)).isActive = true
+                let w = dot.widthAnchor.constraint(equalToConstant: CGFloat(ShopPageDotSize))
                 w.identifier = "w"
                 w.isActive = true
                 stack.addArrangedSubview(dot)
@@ -526,7 +527,7 @@ final class PageDots: UIView {
         }
         for (i, dot) in stack.arrangedSubviews.enumerated() {
             let on = i == current
-            dot.constraints.first { $0.identifier == "w" }?.constant = on ? 18 : 6
+            dot.constraints.first { $0.identifier == "w" }?.constant = CGFloat(on ? ShopPageDotSelectedWidth : ShopPageDotSize)
             dot.backgroundColor = on ? UI.cyan : UIColor(white: 1, alpha: 0.22)
         }
         UIView.animate(withDuration: 0.2) { self.layoutIfNeeded() }

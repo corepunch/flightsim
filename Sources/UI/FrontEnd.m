@@ -3,14 +3,17 @@
 #import "Net.h"
 #import "Shared.h"
 #import "Common.h"
+#import "Shop.h"
 #import <stdatomic.h>
 
-typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampaign, FrontScreenBrowser, FrontScreenLAN };
+typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampaign, FrontScreenBrowser, FrontScreenLAN, FrontScreenHangar };
 
 @implementation FrontEnd {
     __weak id<UIServices> _services;
     MainMenu *_mainMenu;
     Briefing *_briefing;
+    HangarScene *_hangar;
+    BOOL _hangarAfterDebrief, _campaignHangar;
     // The rating sheet a first finish has earned: missions finished, and when
     // the screen after the debrief has stood long enough to show it.
     struct { NSInteger missions; double at; } _rating;
@@ -32,6 +35,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
         atomic_init(&_retryShare, 0);
         _mainMenu = [[MainMenu alloc] initWithSize:size];
         _briefing = [[Briefing alloc] initWithSize:size];
+        _hangar = [[HangarScene alloc] initWithSize:size];
         _browser = [[ServerBrowser alloc] initWithSize:size];
         _lanGame = [[LANGame alloc] initWithSize:size];
 #if TARGET_OS_IOS
@@ -54,6 +58,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
         case FrontScreenCampaign: return _briefing;
         case FrontScreenBrowser: return _browser;
         case FrontScreenLAN: return _lanGame;
+        case FrontScreenHangar: return _hangar;
     }
     return _mainMenu;
 }
@@ -76,7 +81,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     return (MainMenuFacts){
         .mission = index, .missionTitle = CampaignMissionAt(index).title, .score = ProgressPilotScore(),
         .started = ProgressHasStarted() || index > 0, .completed = ProgressCampaignCompleted(),
-        .gameCenterMultiplayer = [_services hasGameCenterMultiplayer],
+        .gameCenterMultiplayer = [_services hasGameCenterMultiplayer], .hangar = ShopCatalogCurrent() != NULL,
     };
 }
 
@@ -100,6 +105,28 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     [self stopBrowsing];
     [self prepareMainMenu];
     [self present:FrontScreenMainMenu];
+}
+
+- (void)showHangarAfterDebrief:(BOOL)afterDebrief {
+    _hangarAfterDebrief = afterDebrief;
+    __weak id<UIServices> services = _services;
+    _hangar.buyCredits = nil;
+    if ([_services hasHangarCreditPack]) {
+        _hangar.buyCredits = ^(void (^completion)(NSInteger)) { [services buyHangarCredits:completion]; };
+        __weak HangarScene *scene = _hangar;
+        [_services fetchHangarCreditPrice:^(NSString *price) { [scene creditPackPriceReceived:price]; }];
+    }
+    [_hangar showWithContinuation:afterDebrief ? [_briefing debriefContinuation] : nil];
+    [self present:FrontScreenHangar];
+}
+
+- (void)hangarFrame:(InputAction)actions {
+    InputAction command = [_hangar handle:actions];
+    if (_hangarAfterDebrief && command) {
+        if (command == InputActionConfirm) [_briefing finishDebrief];
+        [self present:FrontScreenCampaign];
+    } else if (command == InputActionBack) [self showMainMenu];
+    [_services drawMenuBackdrop];
 }
 
 - (void)showMissionsSelecting:(NSUInteger)index {
@@ -171,10 +198,15 @@ static NSString *InviteRetryKey(NSUInteger index) {
 
 - (void)levelEnded:(NSUInteger)index success:(BOOL)success results:(NSArray<NSString *> *)results remote:(BOOL)remote outOfAmmo:(BOOL)outOfAmmo {
     NSArray<ObjectiveReadout *> *objectives = MissionResultReadouts(results);
-    NSUInteger stars = success ? ProgressResultStars(objectives) : 0, points = 0;
+    NSUInteger stars = success ? ProgressResultStars(objectives) : 0, points = 0, credits = 0;
     BOOL finale = success && !remote && index < CampaignMissions().count && index + 1 == CampaignMissions().count;
     BOOL first = success && !remote && ProgressBestStars(index) == 0;
-    if (success && !remote) points = ProgressRecordResult(index, stars);
+    const ShopCatalog *catalog = ShopCatalogCurrent();
+    _campaignHangar = success && !remote && catalog;
+    if (success && !remote) {
+        points = ProgressRecordResult(index, stars);
+        if (catalog) credits = [ShopWallet.current recordMission:CampaignLevelName(index) stars:stars catalog:catalog];
+    }
     NSInteger finished = (NSInteger)index + 1;
     _rating.missions = first && RatingDue(RatingRecordLoad(), finished, RatingToday()) ? finished : 0;
     _rating.at = 0;
@@ -186,7 +218,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
         _briefing.inviteRetry = ^{ [owner beginRetryShare]; };
     }
 #endif
-    [_briefing showDebrief:index success:success results:objectives stars:stars points:points campaignFinale:finale];
+    [_briefing showDebrief:index success:success results:objectives stars:stars points:points credits:credits campaignFinale:finale hangar:_campaignHangar];
     [self present:FrontScreenCampaign];
 }
 
@@ -197,7 +229,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
 // The rating sheet waits for the pilot to read the debrief and move on, then
 // for the next screen to stand a moment: it never covers the results.
 - (void)rateAfterDebrief {
-    if (!_rating.missions || (_screen == FrontScreenCampaign && _briefing.showingDebrief)) return;
+    if (!_rating.missions || _screen == FrontScreenHangar || (_screen == FrontScreenCampaign && _briefing.showingDebrief)) return;
     if (!_rating.at) { _rating.at = _services.time + 1.0; return; }
     if (_services.time < _rating.at) return;
     if ([_services requestRating]) RatingRecordAsked(_rating.missions);
@@ -219,6 +251,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
         case FrontScreenCampaign: [self campaignFrame:actions]; break;
         case FrontScreenBrowser: [self browserFrame:actions]; break;
         case FrontScreenLAN: [self lanFrame:actions]; break;
+        case FrontScreenHangar: [self hangarFrame:actions]; break;
     }
 }
 
@@ -226,6 +259,9 @@ static NSString *InviteRetryKey(NSUInteger index) {
     switch ([_mainMenu handle:actions]) {
         case MainMenuCommandCampaign:
             [self showBriefing:[self campaignEntry] page:0];
+            break;
+        case MainMenuCommandHangar:
+            [self showHangarAfterDebrief:NO];
             break;
         case MainMenuCommandMissions:
             [self showMissionsSelecting:ProgressUnlockedCount() - 1];
@@ -269,6 +305,10 @@ static NSString *InviteRetryKey(NSUInteger index) {
             return;
         }
         case BriefingCommandMainMenu: [self showMainMenu]; return;
+        case BriefingCommandFinishDebrief:
+            if (_campaignHangar) [self showHangarAfterDebrief:YES];
+            else [_briefing finishDebrief];
+            break;
         case BriefingCommandNone: break;
     }
     [_services drawMenuBackdrop];

@@ -79,7 +79,7 @@ SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state) {
     CGFloat _backRight;      // right end of the back control, or the row's left end
     CGFloat _actionsLeft;    // left end of the leftmost action, or the row's right end
     NSMutableArray<UIBarControl *> *_entries;
-    BOOL _compact;
+    BOOL _compact, _rounded;
     CGFloat _actionWidthLimit;
 }
 
@@ -87,8 +87,15 @@ SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state) {
 
 - (instancetype)initWithHeader:(CGRect)header compact:(BOOL)compact back:(UIBarAction *)back
                          title:(NSString *)title kicker:(NSString *)kicker actions:(NSArray<UIBarAction *> *)actions {
+    return [self initWithHeader:header compact:compact back:back title:title kicker:kicker actions:actions rounded:NO];
+}
+
+- (instancetype)initWithHeader:(CGRect)header compact:(BOOL)compact back:(UIBarAction *)back
+                         title:(NSString *)title kicker:(NSString *)kicker actions:(NSArray<UIBarAction *> *)actions
+                       rounded:(BOOL)rounded {
     if ((self = [super init])) {
         _compact = compact;
+        _rounded = rounded;
         _height = [TitleBar heightCompact:compact];
         _fontSize = 17;
         _row = CGRectMake(CGRectGetMinX(header), CGRectGetMidY(header) - _height / 2, CGRectGetWidth(header), _height);
@@ -160,7 +167,7 @@ SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state) {
     label.hidden=_compact;
     label.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeLeft;
     CGFloat iconSize=_compact ? 54 : 28, gap=_compact ? 0 : 8;
-    CGRect inner=RectInsetEdges(rect,back ? UIBackControlTip(rect) : CGRectGetHeight(rect)*UISlant,0,12,0);
+    CGRect inner=RectInsetEdges(rect,_rounded ? 12 : back ? UIBackControlTip(rect) : CGRectGetHeight(rect)*UISlant,0,12,0);
     if (_compact) inner=rect;
     UIFitControlLabel(label,MAX(1,CGRectGetWidth(inner)-iconSize-gap));
     CGFloat group=iconSize+gap+CGRectGetWidth(label.frame);
@@ -187,12 +194,24 @@ SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state) {
 }
 - (void)endPress { for (UIBarControl *entry in _entries) { entry.pressed=NO; [self updateIcon:entry]; } }
 
+- (SKShapeNode *)roundedControl:(CGRect)rect accent:(UIRGB)accent {
+    CGPathRef path = CGPathCreateWithRoundedRect(rect, 10, 10, NULL);
+    SKShapeNode *node = [SKShapeNode shapeNodeWithPath:path];
+    CGPathRelease(path);
+    node.fillColor = UIColorWithOpacity(accent, 0.1);
+    node.strokeColor = UIColorWithOpacity(accent, 0.5);
+    [node addChild:UIButtonLabel(@"", _fontSize, RectCenter(rect))];
+    return node;
+}
+
 - (void)addBack:(UIBarAction *)item {
     CGFloat width = _compact ? _height+8 : MIN(CGRectGetWidth(_row) * 0.4, UIBackControlWidth(item.title, _height, _fontSize)+36);
     CGRect rect = CGRectMake(CGRectGetMinX(_row), CGRectGetMinY(_row), width, _height);
     _backRight = CGRectGetMaxX(rect);
-    CGPathRef outline = UICreateBackControlPath(rect);
-    [self keep:UIBackControl(rect, @"", item.accent, _fontSize) rect:rect item:item outline:outline back:YES];
+    SKShapeNode *button = _rounded ? [self roundedControl:rect accent:item.accent] :
+        UIBackControl(rect, @"", item.accent, _fontSize);
+    CGPathRef outline = _rounded ? CGPathCreateCopy(button.path) : UICreateBackControlPath(rect);
+    [self keep:button rect:rect item:item outline:outline back:YES];
     CGPathRelease(outline);
 }
 
@@ -200,11 +219,12 @@ SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state) {
     CGFloat label = UIButtonLabel(item.title, _fontSize, CGPointZero).frame.size.width + _height * UISlant + 68;
     CGFloat width = _compact ? _height+4 : MIN(_actionWidthLimit, MAX(144, label));
     // Neighboring slanted edges nest while retaining a visible gutter.
-    CGFloat right = !_action ? CGRectGetMaxX(_row) : _actionsLeft + MIN(_height * UISlant, width * 0.25) - 6;
+    CGFloat right = !_action ? CGRectGetMaxX(_row) : _actionsLeft + (_rounded ? 0 : MIN(_height * UISlant, width * 0.25)) - 6;
     CGRect rect = CGRectMake(right - width, CGRectGetMinY(_row), width, _height);
     _actionsLeft = CGRectGetMinX(rect);
-    SKShapeNode *button = UIActionButtonSized(rect, @"", item.accent, _fontSize);
-    CGPathRef outline = UICreateSkewedPath(rect);
+    SKShapeNode *button = _rounded ? [self roundedControl:rect accent:item.accent] :
+        UIActionButtonSized(rect, @"", item.accent, _fontSize);
+    CGPathRef outline = _rounded ? CGPathCreateCopy(button.path) : UICreateSkewedPath(rect);
     [self keep:button rect:rect item:item outline:outline back:NO];
     CGPathRelease(outline);
     if (!_action) _action = button;

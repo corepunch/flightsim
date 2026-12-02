@@ -14,12 +14,22 @@ typedef UIEdgeInsets ScreenInsets;
 typedef NSEdgeInsets ScreenInsets;
 #endif
 
+// The campaign shop uses the same scene on desktop and touch devices.
+@interface HangarScene : SKScene <ScreenInput>
+@property (nonatomic) ScreenInsets contentInsets;
+- (void)creditPackPriceReceived:(NSString *)price;
+@property (nonatomic, copy) void (^buyCredits)(void (^completion)(NSInteger status));
+- (void)showWithContinuation:(NSString *)continuation;
+- (InputAction)handle:(InputAction)actions;
+@end
+
 // MARK: - Briefing
 
 typedef NS_ENUM(NSInteger, BriefingCommand) {
     BriefingCommandNone,
     BriefingCommandLaunch,      // fly selectedIndex
     BriefingCommandMainMenu,
+    BriefingCommandFinishDebrief,
 };
 
 // Full-screen campaign UI drawn over the 3D view: the mission list, the
@@ -42,6 +52,8 @@ typedef NSEdgeInsets BriefingInsets;
 
 - (void)showListSelecting:(NSUInteger)index;
 - (void)refreshProgress;
+- (NSString *)debriefContinuation;
+- (void)finishDebrief;
 // The Game Center friends on each campaign mission, by mission; nil for none.
 - (void)showFriends:(NSArray<NSArray<NSString *> *> *)friends;
 // Releases the art and laid-out nodes while the screen is away; the next show rebuilds them.
@@ -50,7 +62,7 @@ typedef NSEdgeInsets BriefingInsets;
 - (void)showBriefing:(NSUInteger)index page:(NSUInteger)page;   // opens on a later page
 - (void)showRetryBriefing:(NSUInteger)index;
 - (void)showDebrief:(NSUInteger)index success:(BOOL)success results:(NSArray<ObjectiveReadout *> *)results
-              stars:(NSUInteger)stars points:(NSUInteger)points campaignFinale:(BOOL)finale;
+              stars:(NSUInteger)stars points:(NSUInteger)points credits:(NSUInteger)credits campaignFinale:(BOOL)finale hangar:(BOOL)hangar;
 // Pointer input arrives through <ScreenInput>: hover, click, and scroll
 // (positive delta reveals text farther down; the point is the wheel or drag origin).
 - (BriefingCommand)handle:(InputAction)actions;
@@ -88,6 +100,9 @@ typedef NSEdgeInsets BriefingInsets;
 // Backs out of a join that has not reached the game yet.
 - (void)cancelJoin;
 // Explicit LAN hosting: a lobby first, then a match once friends have joined.
+- (BOOL)hasHangarCreditPack;
+- (void)fetchHangarCreditPrice:(void (^)(NSString *price))completion;
+- (void)buyHangarCredits:(void (^)(NSInteger status))completion;
 - (BOOL)createLANGame;
 - (void)startLANMatch;
 - (void)closeMultiplayerSession;
@@ -386,6 +401,7 @@ typedef NS_ENUM(NSInteger, MainMenuCommand) {
     MainMenuCommandNone,
     MainMenuCommandCampaign,
     MainMenuCommandMissions,
+    MainMenuCommandHangar,
     MainMenuCommandMultiplayer,
     MainMenuCommandGameCenter,
     MainMenuCommandLeaderboards,
@@ -1006,6 +1022,9 @@ SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state);
 // The controls are centred vertically in the supplied region.
 - (instancetype)initWithHeader:(CGRect)header compact:(BOOL)compact back:(UIBarAction *)back
                          title:(NSString *)title kicker:(NSString *)kicker actions:(NSArray<UIBarAction *> *)actions;
+- (instancetype)initWithHeader:(CGRect)header compact:(BOOL)compact back:(UIBarAction *)back
+                         title:(NSString *)title kicker:(NSString *)kicker actions:(NSArray<UIBarAction *> *)actions
+                       rounded:(BOOL)rounded;
 - (CGRect)rectForAction:(UIBarAction *)action;
 - (BOOL)activateAt:(CGPoint)point;
 - (void)beginAt:(CGPoint)point;

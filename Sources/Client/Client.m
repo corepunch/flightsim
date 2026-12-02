@@ -357,7 +357,8 @@ static const EntityState *FindEntity(Snapshot *s, uint16_t number);
     PlayerState ps = newest.ps;
     const ShipDef *def = ps.model ? ShipDefForModel(_cs[CS_MODELS + ps.model]) : NULL;
     if (!def || !def->gunCount) return;
-    ShipGun gun = def->gun;
+    unsigned upgrades = (unsigned)_cs[CS_CAMPAIGN_HANGAR].longLongValue;
+    ShipGun gun = CampaignHangarGun(def->gun, CampaignHangarStats(upgrades));
     if (!(cmd->buttons & BUTTON_FIRE) || _fireClock - _lastShot <= gun.interval ||
         ps.stats[STAT_WEAPON_ENERGY] < (int)(gun.energy * 1000)) return;
     _lastShot = _fireClock;

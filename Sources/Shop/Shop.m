@@ -1,0 +1,159 @@
+#import "Shop.h"
+#import "ShopCore/ShopCore.h"
+
+typedef struct {
+    NSNumber *credits;
+    NSSet<NSNumber *> *purchased, *transactions;
+    NSDictionary<NSString *, NSNumber *> *missionStars;
+    CampaignHangarLoadout loadout;
+} WalletState;
+
+@interface ShopWallet ()
+- (ShopOffer)offerForItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog;
+- (BOOL)activateItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog;
+@end
+
+@implementation ShopWallet {
+    NSURL *_url;
+    WalletState _state;
+    BOOL _readable;
+}
+
++ (instancetype)current { return [self walletForGame:FSGame()]; }
+
++ (instancetype)walletForGame:(NSString *)game {
+    static NSMutableDictionary<NSString *, ShopWallet *> *wallets;
+    @synchronized (self) {
+        if (!wallets) wallets = [NSMutableDictionary dictionary];
+        ShopWallet *wallet = wallets[game];
+        if (!wallet) {
+            NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                                   inDomains:NSUserDomainMask].firstObject;
+            NSURL *directory = [support URLByAppendingPathComponent:game isDirectory:YES];
+            wallet = [[self alloc] initWithURL:[directory URLByAppendingPathComponent:@"hangar.json"]];
+            wallets[game] = wallet;
+        }
+        return wallet;
+    }
+}
+
+- (instancetype)initWithURL:(NSURL *)url {
+    if ((self = [super init])) {
+        _url = url;
+        NSError *error;
+        NSData *bytes = [NSData dataWithContentsOfURL:url options:0 error:&error];
+        id data = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:&error] : nil;
+        _readable = [data isKindOfClass:NSDictionary.class] ||
+            (!bytes && error.code == NSFileReadNoSuchFileError && [error.domain isEqualToString:NSCocoaErrorDomain]);
+        if (!_readable) NSLog(@"Cannot read shop wallet %@: %@", url.lastPathComponent, error.localizedDescription);
+        _state.credits = JSONNumber(data, @"credits");
+        _state.purchased = [NSSet setWithArray:JSONArray(data, @"purchased") ?: @[]];
+        _state.transactions = [NSSet setWithArray:JSONArray(data, @"transactions") ?: @[]];
+        _state.loadout = (CampaignHangarLoadout){
+            .ship = JSONInt(data, @"ship", 0), .enabled = true,
+            .upgrades = JSONNumber(data, @"equipped") ? [data[@"equipped"] unsignedIntValue] :
+                (JSONInt(data, @"upgrades", 0) & 31u) << 3,
+        };
+        NSMutableDictionary *stars = [JSONObject(data, @"missionStars") mutableCopy] ?: [NSMutableDictionary dictionary];
+        // The first iOS wallet recorded completion without recording stars.
+        for (NSString *mission in JSONStrings(data, @"rewardedMissions")) if (!stars[mission]) stars[mission] = @3;
+        _state.missionStars = [stars copy];
+    }
+    return self;
+}
+
+// Call with the wallet locked. A failed write leaves the live balance and inventory intact.
+- (BOOL)commit:(WalletState)state {
+    if (!_readable) return NO;
+    NSError *error;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{
+        @"credits": state.credits, @"purchased": state.purchased.allObjects,
+        @"transactions": state.transactions.allObjects, @"missionStars": state.missionStars,
+        @"ship": @(state.loadout.ship), @"equipped": @(state.loadout.upgrades),
+    } options:0 error:&error];
+    if (!data || ![NSFileManager.defaultManager createDirectoryAtURL:_url.URLByDeletingLastPathComponent
+                                        withIntermediateDirectories:YES attributes:nil error:&error] ||
+        ![data writeToURL:_url options:NSDataWritingAtomic error:&error]) {
+        NSLog(@"Cannot save shop wallet %@: %@", _url.lastPathComponent, error.localizedDescription);
+        return NO;
+    }
+    _state = state;
+    return YES;
+}
+
+- (NSInteger)balanceForCatalog:(const ShopCatalog *)catalog {
+    @synchronized (self) { return _state.credits ? MAX(0, _state.credits.integerValue) : catalog ? catalog->startingCredits : 0; }
+}
+
+- (NSUInteger)recordMission:(NSString *)mission stars:(NSUInteger)stars catalog:(const ShopCatalog *)catalog {
+    if (!catalog || !mission.length || !stars) return 0;
+    @synchronized (self) {
+        NSInteger previous = MAX(0, MIN(3, JSONInt(_state.missionStars, mission, 0)));
+        NSInteger best = MIN(stars, (NSUInteger)3);
+        if (best <= previous) return 0;
+        NSInteger reward = (previous ? 0 : catalog->missionCredits) + (best - previous) * (NSInteger)catalog->starCredits;
+        NSInteger balance = [self balanceForCatalog:catalog];
+        if (reward > NSIntegerMax - balance) return 0;
+        WalletState updated = _state;
+        NSMutableDictionary *missions = [_state.missionStars mutableCopy];
+        missions[mission] = @(best);
+        updated.missionStars = [missions copy];
+        updated.credits = @(balance + reward);
+        return [self commit:updated] ? reward : 0;
+    }
+}
+
+- (BOOL)deliverCredits:(NSInteger)amount transaction:(uint64_t)transaction {
+    if (amount <= 0) return NO;
+    @synchronized (self) {
+        if ([_state.transactions containsObject:@(transaction)]) return YES;
+        NSInteger balance = [self balanceForCatalog:ShopCatalogCurrent()];
+        if (amount > NSIntegerMax - balance) return NO;
+        WalletState updated = _state;
+        updated.credits = @(balance + amount);
+        updated.transactions = [_state.transactions setByAddingObject:@(transaction)];
+        return [self commit:updated];
+    }
+}
+
+- (CampaignHangarLoadout)loadout {
+    @synchronized (self) { return _state.loadout; }
+}
+
+- (ShopOffer)offerForItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog {
+    @synchronized (self) {
+        NSInteger balance = [self balanceForCatalog:catalog];
+        BOOL owned = item->price == 0 || [_state.purchased containsObject:@(item->identifier)];
+        BOOL equipped = item->choice ? _state.loadout.ship == item->identifier :
+            (_state.loadout.upgrades & (1u << item->identifier)) != 0;
+        BOOL unlocked = owned || _state.missionStars.count >= (NSUInteger)item->unlock;
+        int64_t remaining;
+        BOOL canActivate = _readable && unlocked && !(item->choice && equipped) &&
+            ShopCheckout(balance, owned ? 0 : item->price, 0, 1, &remaining);
+        return (ShopOffer){balance, owned, equipped, unlocked, canActivate};
+    }
+}
+
+- (BOOL)activateItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog {
+    @synchronized (self) {
+        ShopOffer offer = [self offerForItem:item catalog:catalog];
+        if (!offer.canActivate) return NO;
+        int64_t remaining;
+        if (!ShopCheckout(offer.balance, offer.owned ? 0 : item->price, 0, 1, &remaining)) return NO;
+        WalletState updated = _state;
+        updated.credits = @(remaining);
+        if (!offer.owned) updated.purchased = [_state.purchased setByAddingObject:@(item->identifier)];
+        if (item->choice) updated.loadout.ship = item->identifier;
+        else updated.loadout.upgrades ^= 1u << item->identifier;
+        return [self commit:updated];
+    }
+}
+@end
+
+ShopOffer ShopOfferForItem(ShopWallet *wallet, const ShopCatalog *catalog, const ShopItem *item) {
+    return [wallet offerForItem:item catalog:catalog];
+}
+
+BOOL ShopActivateItem(ShopWallet *wallet, const ShopCatalog *catalog, const ShopItem *item) {
+    return [wallet activateItem:item catalog:catalog];
+}

@@ -1,2 +1,6 @@
 Ultimate Spaceships Pack by Quaternius (https://quaternius.com) - CC0 1.0
-Textures via https://github.com/Malcolmnixon/Quaternius-Ultimate-Spaceships-Pack (CC0)
+Godot port: https://github.com/Malcolmnixon/Quaternius-Ultimate-Spaceships-Pack/tree/f2782cc8c7964fc38223bfb5d13fb33d85e7dd09 (CC0)
+
+Frontier (Challenger), Kite (Striker), and Osprey (Zenith) are from the same CC0 pack.
+The textured meshes were converted from the Godot adaptation linked above, with
+geometry centered and scaled to this game’s units and textures resized.
