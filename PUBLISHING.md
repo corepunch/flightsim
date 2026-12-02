@@ -73,6 +73,9 @@ until the corresponding release and coordinate the new version, product
 approvals and pricing change in App Store Connect.
 
 For sandbox review, complete mission 5 with a fresh account and try launching
-mission 6. Confirm that you can join a hosted game before purchase. Buy each
+mission 6. Confirm a guest can join without a purchase and a prospective host
+can preview the lobby settings. Confirming setup should present the hosting
+offer. Cancel it and check the same settings are still on screen and that no
+server is advertised. After purchase, confirm setup to start hosting. Buy each
 product separately and check the other restriction is still in place. Check
 cancellation, pending approval, and restoring each purchase after reinstall.

@@ -298,7 +298,6 @@ static NSString *InviteRetryKey(NSUInteger index) {
     switch ([_browser handle:actions]) {
         case BrowserCommandJoin: _joinedGame=_browser.selected; [_services joinServer:_joinedGame.address]; break;
         case BrowserCommandCreate:
-            if (![_services allowLANHosting]) break;
             [_services cancelJoin];
             [_lanGame showSetup];
             [self present:FrontScreenLAN];
@@ -347,6 +346,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
             break;
         case LANGameCommandConfirm:
             if (_lanGame.stage == LANGameSetup) {
+                if (![_services allowLANHosting]) break;
                 LANMatchSettings settings=_lanGame.settings;
                 settings.maxPilots=MAX(settings.maxPilots,(int)_services.hostedPilots.count);
                 LANMatchSettingsSave(settings);
