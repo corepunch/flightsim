@@ -80,7 +80,7 @@ for game in $games; do
         mode=(--scenekit)
         extension=scn
         case "$relative" in
-            Models/Cockpit.obj) mode=() ;;
+            Models/Cockpit.obj|Models/Hangar/*.obj) mode=() ;;
             Models/Capital/*) mode=(--packed); extension=meshpack ;;
         esac
         scene=$cache/$game/${relative:r}.$extension

@@ -225,9 +225,9 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
     [slot.channel queueReliable:w.data];
 }
 
-- (void)spawnLevel:(NSString *)name { [self spawnLevel:name bonusTorpedoes:0]; }
+- (void)spawnLevel:(NSString *)name { [self spawnLevel:name bonusTorpedoes:0 hangar:(CampaignHangarLoadout){0}]; }
 
-- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus {
+- (void)spawnLevel:(NSString *)name bonusTorpedoes:(int)bonus hangar:(CampaignHangarLoadout)hangar {
     _running = NO;
     for (NSUInteger i = 0; i < _slots.count; i++) {
         ServerSlot *slot = _slots[i];
@@ -243,6 +243,7 @@ static NSData *ConfigStringMessage(int index, NSString *value) {
     GameLevelOptions options = {
         .bonusTorpedoes = (_publicHosting || _matchTransport) ? 0 : bonus,
         .privateMatchCapacity = _matchTransport ? _matchSettings.maxPilots : 0,
+        .hangar = (_publicHosting || _matchTransport) ? (CampaignHangarLoadout){0} : hangar,
     };
     _ge->spawnLevel(name.UTF8String ?: "", options);
     _spawnCount++;

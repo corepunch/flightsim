@@ -52,6 +52,41 @@ local private key and cannot sign it.
 
 Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 ([Tools/APPSTORE.md](Tools/APPSTORE.md)); no Make target or CI job uploads,
-submits or holds App Store Connect credentials. Keep the existing app identities:
-`com.corepunch.spacefight` for FlightSim on both platforms and
-`com.corepunch.arcline` for Arcline iOS.
+submits or holds App Store Connect credentials. The macOS build uses
+`com.corepunch.spacefight`. The app identity for the new Bastion Wing iOS listing is
+`com.corepunch.bastionwing`. The Arcline iOS identity is
+`com.corepunch.arcline`.
+
+## Kestrel Frontier iOS in-app purchases
+
+The first five campaign missions and joining a friend's LAN game are free.
+App Store Connect has these products on the new free iOS app. The German base
+price is €0.99 each. Attach the products to the first submission.
+
+| Reference name | Type | Product ID |
+| --- | --- | --- |
+| Full Campaign | Non-consumable | `com.corepunch.spacefight.free.campaign` |
+| LAN Hosting | Non-consumable | `com.corepunch.spacefight.free.lan_host` |
+| 5,000 Credits | Consumable | `com.corepunch.spacefight.free.credits_5000` |
+
+Register the new iOS App ID with Game Center and the
+`iCloud.com.corepunch.bastionwing` container for its saves. The new
+[iOS App Store Connect record](https://appstoreconnect.apple.com/apps/6842003946/distribution)
+is **Bastion Wing: Space Combat**. Its Game Center leaderboard uses
+`com.corepunch.bastionwing.pilot_score`. Set `KESTREL_IOS_APP_ID=6842003946`
+for `make archive-ios` and Fastlane. The archive uses the Apple ID for in-game
+invite links. The first release is version 1.0.0, build 1.
+
+For sandbox review, complete mission 5 with a fresh account and try launching
+mission 6. Confirm a guest can join without a purchase and a prospective host
+can preview the lobby settings. Confirming setup should present the hosting
+offer. Cancel it and check the same settings are still on screen and that no
+server is advertised. After purchase, confirm setup to start hosting. Buy each
+product separately and check the other restriction is still in place. Check
+cancellation, pending approval, and restoring each purchase after reinstall.
+
+The Hangar sells solo equipment for credits. First campaign clears award
+credits even in the free chapter. Confirm that each successful credit pack
+transaction increments the balance once after a restart and that the fitted
+ship and upgrades take effect on the next solo launch. LAN and Game Center
+continue to use the arena loadout.

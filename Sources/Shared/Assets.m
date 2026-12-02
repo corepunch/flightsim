@@ -141,6 +141,21 @@ const ShipDef *ShipDefForModel(NSString *model) {
     return [model hasPrefix:@"ship:"] ? ShipDefNamed([model substringFromIndex:5]) : NULL;
 }
 
+ShipGun CampaignHangarGun(ShipGun gun, unsigned upgrades) {
+    if (upgrades & CampaignHangarRailCannon) {
+        gun.speed *= 1.65f;
+        gun.interval *= 2.4f;
+        gun.energy *= 1.8f;
+        gun.damage *= 2.1f;
+        gun.capitalDamage *= 2.1f;
+    }
+    if (upgrades & CampaignHangarWeapon) {
+        gun.damage *= 1.18f;
+        gun.capitalDamage *= 1.18f;
+    }
+    return gun;
+}
+
 #pragma mark - Definition files
 
 // Data/<directory>/<name>.json on the search path as a dictionary, or nil.

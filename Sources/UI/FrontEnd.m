@@ -76,7 +76,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     return (MainMenuFacts){
         .mission = index, .missionTitle = CampaignMissionAt(index).title, .score = ProgressPilotScore(),
         .started = ProgressHasStarted() || index > 0, .completed = ProgressCampaignCompleted(),
-        .gameCenterMultiplayer = [_services hasGameCenterMultiplayer],
+        .gameCenterMultiplayer = [_services hasGameCenterMultiplayer], .hangar = [_services hasHangar],
     };
 }
 
@@ -171,10 +171,13 @@ static NSString *InviteRetryKey(NSUInteger index) {
 
 - (void)levelEnded:(NSUInteger)index success:(BOOL)success results:(NSArray<NSString *> *)results remote:(BOOL)remote outOfAmmo:(BOOL)outOfAmmo {
     NSArray<ObjectiveReadout *> *objectives = MissionResultReadouts(results);
-    NSUInteger stars = success ? ProgressResultStars(objectives) : 0, points = 0;
+    NSUInteger stars = success ? ProgressResultStars(objectives) : 0, points = 0, credits = 0;
     BOOL finale = success && !remote && index < CampaignMissions().count && index + 1 == CampaignMissions().count;
     BOOL first = success && !remote && ProgressBestStars(index) == 0;
-    if (success && !remote) points = ProgressRecordResult(index, stars);
+    if (success && !remote) {
+        points = ProgressRecordResult(index, stars);
+        credits = [_services recordHangarReward:CampaignLevelName(index) stars:stars];
+    }
     NSInteger finished = (NSInteger)index + 1;
     _rating.missions = first && RatingDue(RatingRecordLoad(), finished, RatingToday()) ? finished : 0;
     _rating.at = 0;
@@ -186,7 +189,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
         _briefing.inviteRetry = ^{ [owner beginRetryShare]; };
     }
 #endif
-    [_briefing showDebrief:index success:success results:objectives stars:stars points:points campaignFinale:finale];
+    [_briefing showDebrief:index success:success results:objectives stars:stars points:points credits:credits campaignFinale:finale];
     [self present:FrontScreenCampaign];
 }
 
@@ -227,6 +230,9 @@ static NSString *InviteRetryKey(NSUInteger index) {
         case MainMenuCommandCampaign:
             [self showBriefing:[self campaignEntry] page:0];
             break;
+        case MainMenuCommandHangar:
+            [_services showHangar];
+            break;
         case MainMenuCommandMissions:
             [self showMissionsSelecting:ProgressUnlockedCount() - 1];
             break;
@@ -263,6 +269,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
     switch ([_briefing handle:actions]) {
         case BriefingCommandLaunch: {
             NSUInteger index = _briefing.selectedIndex;
+            if (![_services allowCampaignMission:index]) break;
             int bonus = _briefing.bonusTorpedoes;
             if (bonus) [NSUserDefaults.standardUserDefaults setBool:YES forKey:InviteRetryKey(index)];
             [_services startLevel:index bonusTorpedoes:bonus];
@@ -345,6 +352,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
             break;
         case LANGameCommandConfirm:
             if (_lanGame.stage == LANGameSetup) {
+                if (![_services allowLANHosting]) break;
                 LANMatchSettings settings=_lanGame.settings;
                 settings.maxPilots=MAX(settings.maxPilots,(int)_services.hostedPilots.count);
                 LANMatchSettingsSave(settings);

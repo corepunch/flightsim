@@ -152,8 +152,7 @@ typedef void (^CvarChangeHandler)(Cvar *cvar);
 // Called after every accepted change, on the thread that made it.
 @property (atomic, copy) CvarChangeHandler onChange;
 
-// Returns NO if refused. `force` bypasses the cheat and noset rules (for code
-// that owns the cvar, e.g. a camera toggle updating cl_cockpit).
+// Returns NO if refused. `force` bypasses the cheat and noset rules.
 - (BOOL)setString:(NSString *)string force:(BOOL)force;
 - (BOOL)setString:(NSString *)string;
 - (BOOL)setValue:(float)value;
@@ -247,14 +246,14 @@ NSArray<ObjectiveReadout *> *MissionResultReadouts(NSArray<NSString *> *lines);
 @end
 
 // The pause menu's content for a local or remote flight.
-MenuModel *PauseMenuModel(BOOL remote, BOOL cockpit, NSString *soundTitle);
+MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle);
 
 // The main menu's rows: the campaign row names the mission it resumes, and
 // only a desktop can quit. `title` is the line over the wordmark.
 typedef struct {
     NSUInteger mission;             // the campaign's next mission, from 0
     NSString *missionTitle;
-    BOOL started, completed, canQuit, gameCenterMultiplayer;
+    BOOL started, completed, canQuit, gameCenterMultiplayer, hangar;
     NSUInteger score;
 } MainMenuFacts;
 MenuModel *MainMenuModel(MainMenuFacts facts);
@@ -401,7 +400,7 @@ typedef NS_ENUM(NSInteger, ReportTone) { ReportTonePlain, ReportToneEmphasis, Re
 
 typedef struct {
     BOOL success, inviteRetry;
-    NSUInteger stars, total, earned;            // the rating, the career score and this mission's share
+    NSUInteger stars, total, earned, credits;   // rating, career score, points earned and credits earned
     NSString *summary;
     NSArray<ObjectiveReadout *> *results;
 } DebriefFacts;

@@ -4,6 +4,7 @@
 
 @implementation GFighter {
     NSUInteger _gunIndex;
+    ShipDef _hangarDefinition;
 }
 
 + (instancetype)fighterWithShip:(NSString *)name ai:(BOOL)ai {
@@ -31,6 +32,16 @@
         _alive = YES;
     }
     return self;
+}
+
+- (void)fitHangarUpgrades:(unsigned)upgrades {
+    _gun = CampaignHangarGun(_gun, upgrades);
+    if (upgrades & CampaignHangarEngine) params.boostRecharge *= 1.22f;
+    if (upgrades & CampaignHangarShield) {
+        _hangarDefinition = *_definition;
+        _hangarDefinition.shield += 0.25f;
+        _definition = &_hangarDefinition;
+    }
 }
 
 - (float)hullFraction { return clampf(_hull / _definition->hull, 0, 1); }

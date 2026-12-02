@@ -4,7 +4,11 @@
 #import "Story.h"
 #import <GameKit/GameKit.h>
 
+#if TARGET_OS_IOS
+static NSString *const PilotLeaderboard = @"com.corepunch.bastionwing.pilot_score";
+#else
 static NSString *const PilotLeaderboard = @"com.corepunch.spacefight.pilot_score";
+#endif
 
 #if TARGET_OS_IOS
 typedef UIViewController GameCenterSignIn;
@@ -67,7 +71,12 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 }
 
 - (BOOL)available {
-    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"] &&
+#if TARGET_OS_IOS
+    NSString *bundleID = @"com.corepunch.bastionwing";
+#else
+    NSString *bundleID = @"com.corepunch.spacefight";
+#endif
+    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:bundleID] &&
            [FSGame() isEqualToString:@"KestrelFrontier"];
 }
 

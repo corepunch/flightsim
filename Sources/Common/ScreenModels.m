@@ -49,12 +49,11 @@
 }
 @end
 
-MenuModel *PauseMenuModel(BOOL remote, BOOL cockpit, NSString *soundTitle) {
+MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle) {
     // A remote flight keeps running and only its host can restart it.
     return [[MenuModel alloc] initWithTitle:L10n(remote ? @"pause.title_online" : @"pause.title")
                                        hint:L10n(remote ? @"pause.hint_online" : @"pause.hint") choices:@[
         [MenuChoice choice:@"resume" title:L10n(@"pause.resume")],
-        [MenuChoice choice:@"camera" title:L10n(cockpit ? @"pause.camera_cockpit" : @"pause.camera_chase")],
         [MenuChoice choice:@"controls" title:L10n(@"menu.controls")],
         [MenuChoice choice:@"sound" title:soundTitle],
         [MenuChoice choice:@"restart" title:L10n(remote ? @"pause.restart_host_only" : @"pause.restart") enabled:!remote],
@@ -71,6 +70,7 @@ MenuModel *MainMenuModel(MainMenuFacts facts) {
         [MenuChoice choice:@"campaign" title:campaign detail:mission],
         [MenuChoice choice:@"missions" title:L10n(@"menu.missions")],
     ]];
+    if (facts.hangar) [choices addObject:[MenuChoice choice:@"hangar" title:L10n(@"hangar.title")]];
     if (facts.gameCenterMultiplayer) [choices addObject:[MenuChoice choice:@"gamecenter" title:L10n(@"menu.game_center")]];
     [choices addObjectsFromArray:@[
         [MenuChoice choice:@"lan" title:L10n(facts.gameCenterMultiplayer ? @"menu.local_network" : @"menu.lan")],
@@ -394,6 +394,7 @@ ReportModel *DebriefReport(DebriefFacts facts) {
     if (facts.success) {
         [blocks addObject:[ReportBlock rating:facts.stars]];
         [blocks addObject:[ReportBlock scoreTotal:facts.total earned:facts.earned]];
+        if (facts.credits) [blocks addObject:[ReportBlock note:L10nFormat(@"hangar.reward", (unsigned long)facts.credits)]];
     }
     if (facts.inviteRetry && !facts.success)
         [blocks addObject:[ReportBlock text:L10nFormat(@"invite.retry_note", InviteRetryTorpedoes)]];

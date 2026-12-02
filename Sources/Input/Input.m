@@ -226,7 +226,6 @@ static NSString *AxisName(uint32_t key) {
     if (page == kHIDPage_Button && usage >= 1 && usage <= 32) {
         uint32_t bit = 1u << (usage - 1);
         BOOL down = raw != 0;
-        if (down && !(_buttons & bit) && usage == 3) _actions |= InputActionToggleCamera;
         if (down && !(_buttons & bit) && usage == 1) _actions |= InputActionConfirm;
         if (down && !(_buttons & bit) && usage == 5) _actions |= InputActionSecondary;
         if (down && !(_buttons & bit) && usage == 6) _actions |= InputActionTarget;
@@ -256,7 +255,6 @@ static NSString *AxisName(uint32_t key) {
     [_keys addIndex:event.keyCode];
     if (!event.isARepeat) {
         switch (event.keyCode) {
-            case kVK_ANSI_C: _actions |= InputActionToggleCamera; break;
             case kVK_ANSI_J: _actions |= InputActionSwapAxes; break;
             case kVK_ANSI_K: _actions |= InputActionInvertThrottle; break;
             case kVK_ANSI_I: _actions |= InputActionInvertMouse; break;

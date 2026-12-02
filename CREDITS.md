@@ -10,11 +10,12 @@ given here gladly.
 - https://quaternius.com/packs/ultimatespaceships.html
 - Downloaded from OpenGameArt: https://opengameart.org/content/lowpoly-spaceships-pack
 - License: CC0 1.0
-- Used: `Executioner.obj` (player), `Spitfire.obj` (Skarn Wasp),
-  `Insurgent.obj` (Skarn Talon and the Concord marine lighter)
+- Used: Challenger (Frontier), Striker (Kite), and Zenith (Osprey) for the
+  campaign hangar. Executioner, Spitfire (Skarn Wasp), and Insurgent (Skarn
+  Talon and the Concord marine lighter) also appear in the game.
 - Support the author: https://www.patreon.com/quaternius
 
-**Colour-variant textures and exhaust placement reference** from the Godot port
+**Converted meshes, colour variants, and exhaust placement reference** from the Godot port
 of the same pack by **Malcolm Nixon**
 - https://github.com/Malcolmnixon/Quaternius-Ultimate-Spaceships-Pack
 - License: CC0 1.0

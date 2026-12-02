@@ -16,6 +16,9 @@
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 #endif
+#if TARGET_OS_IOS
+#import "KestrelStore-Swift.h"
+#endif
 #include <ifaddrs.h>
 #include <netdb.h>
 
@@ -151,7 +154,8 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     // removed in the next frame update, where screens change their node trees.
     NSMutableArray<SKNode *> *_retiredCovers;
 
-    Cvar *_testInput, *_testFire, *_cockpit, *_autoStart;
+    Cvar *_testInput, *_testFire, *_autoStart;
+    InputAction _scriptActions;
     FrameTimings *_hostTimings, *_renderTimings;
 
 #if TARGET_OS_OSX
@@ -177,9 +181,6 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         [_loading showTitle:L10n(@"game.title") kicker:L10n(@"game.kicker") detail:L10n(@"game.unit")];
         _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
         _clientView = [[ClientView alloc] initWithRefresh:_refresh input:input];
-        _clientView.cockpit = _cockpit.boolValue;
-        __weak ClientView *weakView = _clientView;
-        _cockpit.onChange = ^(Cvar *c) { weakView.cockpit = c.boolValue; };
         _client = [[Client alloc] initWithView:_clientView];
         __weak Host *weakSelf = self;
         _gameCenter.matchFound = ^(GameCenterMatch *match) {
@@ -268,7 +269,6 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     _testInput = [Cvar get:@"cl_testInput" defaultValue:@"0" flags:CVAR_CHEAT
                       help:@"A pilot who weaves and fires, for testing prediction"];
     _testFire = [Cvar get:@"cl_testFire" defaultValue:@"0" flags:CVAR_CHEAT help:@"Hold the trigger (test drives)"];
-    _cockpit = [Cvar get:@"cl_cockpit" defaultValue:@"0" flags:CVAR_ARCHIVE help:@"Fly from the cockpit instead of the chase camera"];
     _autoStart = [Cvar get:@"cl_autoStart" defaultValue:@"0" flags:0 help:@"Skip the loading card's start prompt (scripted runs)"];
     __weak Host *weak = self;
     [Cmd add:@"r_stats" help:@"r_stats [reset]: prints memory and frame timings; reset starts a new timing window" handler:^(NSArray<NSString *> *a) {
@@ -317,6 +317,10 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         Host *host=weak; if (host && [host createLANGame]) [host->_frontEnd showLANHost];
     }];
     [Cmd add:@"lan_start" help:@"Starts the hosted LAN match once another pilot has joined" handler:^(NSArray<NSString *> *a) { [weak startLANMatch]; }];
+    [Cmd add:@"secondary" help:@"Fires the secondary weapon during flight" handler:^(NSArray<NSString *> *a) {
+        Host *host = weak;
+        if (host && host->_state == HostStateFlying) host->_scriptActions |= InputActionSecondary;
+    }];
     [Cmd add:@"screenshot" help:@"screenshot <file.png>: saves the next frame" handler:^(NSArray<NSString *> *a) {
         if (a.count < 2) { NSLog(@"usage: screenshot <file.png>"); return; }
         [weak saveScreenshot:a[1]];
@@ -554,7 +558,75 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_frontEnd showBrowser];
 }
 
+- (BOOL)hasHangar {
+#if TARGET_OS_IOS
+    return [FSGame() isEqualToString:@"KestrelFrontier"] &&
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.bastionwing"];
+#else
+    return NO;
+#endif
+}
+
+- (NSArray<NSString *> *)labelsForPurchase:(NSString *)title detail:(NSString *)detail {
+    return @[ L10n(title), L10n(detail), L10n(@"store.restore"), L10n(@"browser.back"),
+              L10n(@"store.unavailable"), L10n(@"store.pending"), L10n(@"store.restored"), L10n(@"store.no_purchase") ];
+}
+
+- (void)showHangar {
+#if TARGET_OS_IOS
+    if (![self hasHangar]) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *presenter = self->_view.window.rootViewController;
+        if (!presenter) return;
+        NSArray *labels = @[
+            L10n(@"hangar.title"), L10n(@"browser.back"), L10n(@"hangar.credits"),
+            L10n(@"hangar.equipment"), L10n(@"hangar.store"), L10n(@"hangar.fitted"), L10n(@"hangar.owned"),
+            L10n(@"hangar.insufficient"), L10n(@"hangar.frontier"), L10n(@"hangar.frontier_detail"),
+            L10n(@"hangar.kite"), L10n(@"hangar.kite_detail"), L10n(@"hangar.osprey"), L10n(@"hangar.osprey_detail"),
+            L10n(@"hangar.weapon"), L10n(@"hangar.weapon_detail"), L10n(@"hangar.engine"), L10n(@"hangar.engine_detail"),
+            L10n(@"hangar.shield"), L10n(@"hangar.shield_detail"), L10n(@"hangar.missiles"), L10n(@"hangar.missiles_detail"),
+            L10n(@"hangar.rail"), L10n(@"hangar.rail_detail"),
+        ];
+        NSArray *products = @[
+            [self labelsForPurchase:@"hangar.pack" detail:@"hangar.pack_detail"],
+            [self labelsForPurchase:@"store.campaign" detail:@"store.campaign_detail"],
+            [self labelsForPurchase:@"store.hosting" detail:@"store.hosting_detail"],
+        ];
+        [KestrelPurchases showHangarFrom:presenter labels:labels purchaseLabels:products];
+    });
+#endif
+}
+
+- (NSUInteger)recordHangarReward:(NSString *)mission stars:(NSUInteger)stars {
+#if TARGET_OS_IOS
+    if ([self hasHangar] && mission.length) return [KestrelPurchases recordMission:mission stars:stars];
+#endif
+    return 0;
+}
+
+- (BOOL)allowPaidFeatureForMission:(BOOL)campaign {
+#if TARGET_OS_IOS
+    if ([self hasHangar] && !(campaign ? [KestrelPurchases ownsCampaign] : [KestrelPurchases ownsHosting])) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *presenter = self->_view.window.rootViewController;
+            if (!presenter) return;
+            NSArray *labels = [self labelsForPurchase:campaign ? @"store.campaign" : @"store.hosting"
+                                              detail:campaign ? @"store.campaign_detail" : @"store.hosting_detail"];
+            if (campaign) [KestrelPurchases offerCampaignFrom:presenter labels:labels];
+            else [KestrelPurchases offerHostingFrom:presenter labels:labels];
+        });
+        return NO;
+    }
+#endif
+    return YES;
+}
+
+- (BOOL)allowLANHosting { return [self allowPaidFeatureForMission:NO]; }
+
+- (BOOL)allowCampaignMission:(NSUInteger)index { return index < 5 || [self allowPaidFeatureForMission:YES]; }
+
 - (BOOL)createLANGame {
+    if (![self allowLANHosting]) return NO;
     if (!_serverUDP || _state == HostStateLoading || _gameCenterSession.match) return NO;
     _server.matchSettings = LANMatchSettingsCurrent();
     if (_server.publicHosting) return YES;
@@ -702,11 +774,12 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             return;
         }
         NSString *campaign = retry ? @"kestrel_retry_invite" : @"kestrel_lobby_invite";
-        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:
-            @"https://apps.apple.com/app/apple-store/id6831063163?pt=92687906&ct=%@&mt=8", campaign]];
+        NSString *storeID = [NSBundle.mainBundle objectForInfoDictionaryKey:@"KestrelAppStoreID"];
+        NSURL *url = storeID.length ? [NSURL URLWithString:[NSString stringWithFormat:
+            @"https://apps.apple.com/app/apple-store/id%@?pt=92687906&ct=%@&mt=8", storeID, campaign]] : nil;
         NSString *message = L10n(retry ? @"invite.retry_message" : @"invite.lobby_message");
         UIActivityViewController *sheet = [[UIActivityViewController alloc]
-            initWithActivityItems:@[message, url] applicationActivities:nil];
+            initWithActivityItems:(url ? @[message, url] : @[message]) applicationActivities:nil];
         sheet.excludedActivityTypes = @[UIActivityTypeAddToReadingList, UIActivityTypePrint, UIActivityTypeAssignToContact];
         sheet.popoverPresentationController.sourceView = host.view;
         sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(host.view.bounds),
@@ -853,7 +926,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (void)startLevel:(NSUInteger)index { [self startLevel:index bonusTorpedoes:0]; }
 
 - (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus {
-    if (_state == HostStateLoading) return;
+    if (_state == HostStateLoading || ![self allowCampaignMission:index]) return;
     [self closeMultiplayerSession];
     _client.inputSuspended = NO;
     [_server stop];
@@ -861,10 +934,17 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_clientView clearMission];
     [self showLoadingCard:index];
     _server.loading = YES;
+    CampaignHangarLoadout loadout = {0};
+#if TARGET_OS_IOS
+    if ([self hasHangar]) {
+        NSUInteger equipped = [KestrelPurchases equipped];
+        loadout = (CampaignHangarLoadout){ .ship = equipped & 0xff, .upgrades = (unsigned)(equipped >> 8) };
+    }
+#endif
     dispatch_async(_loadQueue, ^{
         CFTimeInterval t0 = CACurrentMediaTime();
         NSString *level = CampaignLevelName(index);
-        [self->_server spawnLevel:level bonusTorpedoes:bonus];
+        [self->_server spawnLevel:level bonusTorpedoes:bonus hangar:loadout];
         self->_server.loading = NO;   // the gamestate goes out on the next frame
         NSLog(@"Server: level %@ spawned in %.2f s", level, CACurrentMediaTime() - t0);
     });
@@ -999,7 +1079,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _input.mouseCaptured = NO;
     [_input releaseAllKeys];
 #endif
-    [_pauseMenu showRemote:self.online cockpit:_cockpit.boolValue];
+    [_pauseMenu showRemote:self.online];
     [self presentOverlay:_pauseMenu];
 }
 
@@ -1013,7 +1093,6 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             _input.mouseCaptured = _resumeMouse;
 #endif
             break;
-        case PauseCommandCamera: [_cockpit setInteger:!_cockpit.boolValue]; break;
         case PauseCommandRestart:
             _client.inputSuspended = NO;
             [self startLevel:_missionIndex];
@@ -1059,17 +1138,15 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [SCNTransaction lock];
     [self updateFrameAtTime:time];
     [SCNTransaction unlock];
-    if (_booted) [_refresh renderDisplaysWithQueue:_view.commandQueue time:time];
+    if (_booted) [_refresh bakeTerrainWithQueue:_view.commandQueue];
     return YES;
 }
 #else
-// The terrain and cockpit displays are baked from here, after the frame: with a
-// post-process technique set, SceneKit no longer calls willRenderScene:. Their command
-// buffers go on the renderer's queue ahead of the frame's.
+// The terrain bake goes on the renderer's queue ahead of the frame.
 - (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
     [self captureScreenshots:renderer];
     [self updateFrameAtTime:time];
-    if (_booted) [_refresh renderDisplaysWithQueue:renderer.commandQueue time:time];   // the cockpit may still be under construction on the load queue
+    if (_booted) [_refresh bakeTerrainWithQueue:renderer.commandQueue];
 }
 #endif
 
@@ -1088,7 +1165,8 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [self acceptPendingGameCenterMatch];
     [self updateMatchmakingAvailability];
 
-    InputAction actions = [_input consumeActions];
+    InputAction actions = [_input consumeActions] | _scriptActions;
+    _scriptActions = 0;
     NSData *pointer = [_input.pointer drain];
     if (_screens.changing && _state != HostStateFlying) actions = 0, pointer = nil;   // a screen is on its way out
     // Pointer events go to the screen on show, before it handles this frame's actions.
@@ -1127,7 +1205,6 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         [self updateReveal];
         if (_state != HostStateFlying) return;
     }
-    if (actions & InputActionToggleCamera) { [_cockpit setInteger:!_cockpit.boolValue]; [[GameAudio shared] play:@"ui-confirm"]; }
     if (actions & InputActionToggleHelp) { [_clientView.hud toggleHelp]; [[GameAudio shared] play:@"ui-panel"]; }
 
     if (_state == HostStateMenus) {

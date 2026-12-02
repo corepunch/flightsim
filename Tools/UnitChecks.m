@@ -92,6 +92,19 @@ static ShipParams CheckShipDefinitions(void) {
     // The game's own tuning: the light fighter flies unshielded.
     const ShipDef *wasp = ShipDefNamed(@"wasp");
     CHECK(wasp && wasp->shield == 0 && wasp->hull > 1);
+    const ShipDef *frontier = ShipDefNamed(@"frontier");
+    const ShipDef *kite = ShipDefNamed(@"kite");
+    const ShipDef *osprey = ShipDefNamed(@"osprey");
+    CHECK(frontier && kite && osprey);
+    if (frontier && kite && osprey) {
+        CHECK(kite->params.maxSpeed > frontier->params.maxSpeed && osprey->shield > frontier->shield);
+        ShipGun stock = frontier->gun;
+        ShipGun rail = CampaignHangarGun(stock, CampaignHangarRailCannon);
+        ShipGun amplified = CampaignHangarGun(stock, CampaignHangarWeapon);
+        CHECK(rail.speed > stock.speed && rail.interval > stock.interval && rail.damage > stock.damage);
+        CHECK(amplified.speed == stock.speed && amplified.capitalDamage > stock.capitalDamage);
+        CHECK(CampaignHangarGun(stock, CampaignHangarEngine | CampaignHangarShield).damage == stock.damage);
+    }
     const ShipDef *first = ShipDefNamed(names.firstObject);
     return first ? first->params : (ShipParams){ .maxSpeed = 150, .turnRate = 1 };
 }
@@ -1254,17 +1267,16 @@ static NSData *ProgressFixture(NSUInteger version, BOOL started, NSUInteger unlo
 
 static void CheckScreenModels(void) {
     // The pause menu is its datasource: the same template shows either flight.
-    MenuModel *local = PauseMenuModel(NO, NO, @"SOUND: FULL"), *remote = PauseMenuModel(YES, YES, @"SOUND: FULL");
-    CHECK(local.choices.count == 6 && remote.choices.count == 6);
+    MenuModel *local = PauseMenuModel(NO, @"SOUND: FULL"), *remote = PauseMenuModel(YES, @"SOUND: FULL");
+    CHECK(local.choices.count == 5 && remote.choices.count == 5);
     CHECK([local.title isEqualToString:L10n(@"pause.title")] && [remote.title isEqualToString:L10n(@"pause.title_online")]);
-    CHECK([local.choices[1].title isEqualToString:L10n(@"pause.camera_chase")]);
-    CHECK([remote.choices[1].title isEqualToString:L10n(@"pause.camera_cockpit")]);
+    CHECK([local indexOfChoice:@"camera"] == NSNotFound && [remote indexOfChoice:@"camera"] == NSNotFound);
     NSUInteger sound = [local indexOfChoice:@"sound"], restart = [remote indexOfChoice:@"restart"];
-    CHECK(sound == 3 && [local.choices[sound].title isEqualToString:@"SOUND: FULL"]);
+    CHECK(sound == 2 && [local.choices[sound].title isEqualToString:@"SOUND: FULL"]);
     CHECK([local indexOfChoice:@"absent"] == NSNotFound);
-    CHECK([local choiceToActivateAt:restart] && ![remote choiceToActivateAt:restart] && ![local choiceToActivateAt:6]);
-    CHECK([[remote choiceToActivateAt:5].title isEqualToString:L10n(@"pause.leave")]);
-    CHECK([local indexByMoving:-1 from:0] == 5 && [local indexByMoving:1 from:5] == 0 && [local indexByMoving:1 from:2] == 3);
+    CHECK([local choiceToActivateAt:restart] && ![remote choiceToActivateAt:restart] && ![local choiceToActivateAt:5]);
+    CHECK([[remote choiceToActivateAt:4].title isEqualToString:L10n(@"pause.leave")]);
+    CHECK([local indexByMoving:-1 from:0] == 4 && [local indexByMoving:1 from:4] == 0 && [local indexByMoving:1 from:2] == 3);
     CHECK([[[MenuModel alloc] initWithTitle:nil hint:nil choices:nil] indexByMoving:1 from:0] == 0);
 
     // Buttons take one column while they fit, then two, and only then shrink.

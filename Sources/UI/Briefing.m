@@ -770,7 +770,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
     BOOL _success;
     NSArray<ObjectiveReadout *> *_results;
     NSUInteger _debriefBeat;
-    struct { NSUInteger stars, points; BOOL finale; } _debriefScore;
+    struct { NSUInteger stars, points, credits; BOOL finale; } _debriefScore;
     CampaignMission *_mission;
     NSArray<BriefingPage *> *_pages;
     NSUInteger _page;
@@ -1692,13 +1692,13 @@ static const CGFloat PhoneSpeakerFont = 16;
 - (BOOL)showingDebrief { return _mode == ModeDebrief; }
 
 - (void)showDebrief:(NSUInteger)index success:(BOOL)success results:(NSArray<ObjectiveReadout *> *)results
-              stars:(NSUInteger)stars points:(NSUInteger)points campaignFinale:(BOOL)finale {
+              stars:(NSUInteger)stars points:(NSUInteger)points credits:(NSUInteger)credits campaignFinale:(BOOL)finale {
     _mode = ModeDebrief;
     _bonusTorpedoes = 0;
     _index = index;
     _success = success;
     _results = [results copy];
-    _debriefScore = (typeof(_debriefScore)){.stars = stars, .points = points, .finale = finale};
+    _debriefScore = (typeof(_debriefScore)){.stars = stars, .points = points, .credits = credits, .finale = finale};
     _debriefBeat = 0;
     _transition = UITransitionIntro;
     [self rebuild];
@@ -1738,7 +1738,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     }
 
     UIReportView *report = [self showReport:DebriefReport((DebriefFacts){
-        .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points,
+        .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points, .credits = _debriefScore.credits,
         .summary = _success ? mission.debrief.win : mission.debrief.lose, .results = _results,
         .inviteRetry = self.inviteRetry != nil,
     }) widest:750];

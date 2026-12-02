@@ -66,6 +66,7 @@ typedef NS_ENUM(NSInteger, AIMode) { AIModeAttack, AIModeEvade, AIModeReposition
 + (instancetype)fighterWithShip:(NSString *)name ai:(BOOL)ai;   // nil if there is no such definition
 @property (nonatomic) uint16_t number;
 @property (nonatomic, readonly) const ShipDef *definition;
+- (void)fitHangarUpgrades:(unsigned)upgrades;
 @property (nonatomic, readonly) ShipGun gun;      // the primary weapon as flown
 @property (nonatomic, readonly) int model;
 @property (nonatomic) int nameIndex;
@@ -283,7 +284,8 @@ typedef struct {
     NSMutableArray<NSString *> *_navOrder;  // navs sent to clients, in CS_NAVS order
     NSString *_currentNav;
     NSMutableArray *_explosionQueue;    // [time, GCapital, last] break-up sequences
-    int _startTorpedoes;                // rounds each player launches with: the level's loadout, else the ship's
+    int _startTorpedoes;
+    unsigned _hangarUpgrades;                // rounds each player launches with: the level's loadout, else the ship's
     int _fighterClassNames[TeamCount];  // CS_STRINGS indices for "<faction> fighter"
 
     NSMutableData *_entityStates;

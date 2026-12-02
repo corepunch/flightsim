@@ -5,14 +5,14 @@ static PauseCommand CommandFor(NSString *itemId) {
     static NSDictionary<NSString *, NSNumber *> *commands;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        commands = @{ @"resume": @(PauseCommandResume), @"camera": @(PauseCommandCamera), @"sound": @(PauseCommandSound),
+        commands = @{ @"resume": @(PauseCommandResume), @"sound": @(PauseCommandSound),
                       @"restart": @(PauseCommandRestart), @"missions": @(PauseCommandMissions) };
     });
     return (PauseCommand)commands[itemId].integerValue;
 }
 
 @implementation PauseMenu {
-    BOOL _remote, _cockpit;
+    BOOL _remote;
     NSUInteger _selected;
     MenuModel *_menu;
     UILayoutResult *_layout;
@@ -31,8 +31,8 @@ static PauseCommand CommandFor(NSString *itemId) {
     return self;
 }
 
-- (void)showRemote:(BOOL)remote cockpit:(BOOL)cockpit {
-    _remote = remote; _cockpit = cockpit; _selected = 0;
+- (void)showRemote:(BOOL)remote {
+    _remote = remote; _selected = 0;
     _controlsPanel = nil;
     _hasClick = NO;
     [self rebuild];
@@ -63,7 +63,6 @@ static NSString *ButtonKey(MenuChoice *choice) { return [@"items." stringByAppen
     }
     NSMutableSet *flags = [NSMutableSet set];
     if (_remote) [flags addObject:@"online"];
-    if (_cockpit) [flags addObject:@"cockpit"];
     if (self.size.height < 440 && self.size.width >= 500) [flags addObject:@"short"];
     ScreenInsets safe = self.contentInsets;
 #if TARGET_OS_IOS
@@ -84,7 +83,7 @@ static NSString *ButtonKey(MenuChoice *choice) { return [@"items." stringByAppen
         guideRegion = RectFromEdges(CGRectGetMinX(bounds) + 24, CGRectGetMinY(bounds) + 18, CGRectGetMaxX(bounds) - 24, split - 18);
         menuBounds = RectFromEdges(CGRectGetMinX(bounds), split, CGRectGetMaxX(bounds), CGRectGetMaxY(bounds));
     }
-    _menu = PauseMenuModel(_remote, _cockpit, [[GameAudio shared] mixTitle]);
+    _menu = PauseMenuModel(_remote, [[GameAudio shared] mixTitle]);
     _selected = MIN(_selected, _menu.choices.count ? _menu.choices.count - 1 : 0);
     _layout = [[UILayout named:@"pause"] buildIn:menuBounds sceneSize:self.size flags:flags
         values:@{ @"title": _menu.title, @"hint": _menu.hint, @"choices": _menu.choices }
@@ -150,7 +149,6 @@ static NSString *ButtonKey(MenuChoice *choice) { return [@"items." stringByAppen
         return PauseCommandNone;
     }
     PauseCommand command = CommandFor(choice.identifier);
-    if (command == PauseCommandCamera) { _cockpit = !_cockpit; [self rebuild]; }
     if (command == PauseCommandSound) { [[GameAudio shared] cycleMix]; [self rebuild]; }
     [[GameAudio shared] play:@"ui-confirm"];
     return command;

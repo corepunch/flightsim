@@ -1,5 +1,9 @@
 # App Store submission with Fastlane
 
+For the new free iOS record and its separate invite, signing and upload setup,
+see [Publishing](../PUBLISHING.md#kestrel-frontier-ios-in-app-purchases).
+The commands with ID `6831063163` below address the original paid record.
+
 The shared iPhone/iPad and Mac listing is Kestrel Frontier, App Store ID `6831063163`, bundle
 identifier `com.corepunch.spacefight`, development team `BM2R8F5YHC`. This setup
 uses one app record for both platforms. The local Fastlane lanes below target iOS

@@ -3,6 +3,33 @@
 
 static NSString *const kFallbackLocale = @"en";
 
+static void ApplyProductName(NSMutableDictionary *catalogs) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    if (![[bundle objectForInfoDictionaryKey:@"FSUseBundleDisplayName"] boolValue] ||
+        ![FSGame() isEqualToString:[bundle objectForInfoDictionaryKey:@"FSDefaultGame"]]) return;
+    NSString *name = [bundle objectForInfoDictionaryKey:@"CFBundleDisplayName"];
+    if (!name.length) return;
+    for (NSString *locale in catalogs.allKeys) {
+        NSMutableDictionary *catalog = [catalogs[locale] mutableCopy];
+        NSMutableDictionary *strings = [catalog[@"strings"] mutableCopy];
+        NSString *oldName = JSONString(strings, @"game.title");
+        if (!oldName.length) continue;
+        strings[@"game.title"] = name;
+        strings[@"menu.wordmark"] = [name.uppercaseString componentsSeparatedByString:@" "];
+        for (NSString *key in @[@"loading.mission_kicker", @"browser.kicker", @"controls.kicker", @"missions.kicker"]) {
+            NSString *text = JSONString(strings, key);
+            if (text) strings[key] = [text stringByReplacingOccurrencesOfString:oldName.uppercaseString
+                                                                    withString:name.uppercaseString];
+        }
+        for (NSString *key in @[@"invite.retry_message", @"invite.lobby_message"]) {
+            NSString *text = JSONString(strings, key);
+            if (text) strings[key] = [text stringByReplacingOccurrencesOfString:oldName withString:name];
+        }
+        catalog[@"strings"] = strings;
+        catalogs[locale] = catalog;
+    }
+}
+
 NSDictionary<NSString *, NSDictionary *> *L10nCatalogs(void) {
     static NSDictionary *catalogs;
     static dispatch_once_t once;
@@ -29,6 +56,7 @@ NSDictionary<NSString *, NSDictionary *> *L10nCatalogs(void) {
             }
             all[locale] = catalog;
         }
+        ApplyProductName(all);
         if (!all[kFallbackLocale]) NSLog(@"Localization: no Strings/%@.json; showing keys", kFallbackLocale);
         catalogs = all;
     });

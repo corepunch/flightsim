@@ -113,6 +113,7 @@ static inline TeamRelation TeamRelationIn(const char *csTeams, int a, int b) {
 #define CS_SECONDARY_SHORT 5    // and a short form for small buttons ("TORP")
 #define CS_MODE 6               // "campaign" or "deathmatch"
 #define CS_LAN_RULES 7           // serialized LAN match settings
+#define CS_CAMPAIGN_HANGAR 8    // solo campaign upgrade flags for shot prediction
 #define CS_MODELS 16            // "ship:<definition>", "cap:<Asset>:<style>", "proj:<name>" or "pickup:<name>"
 #define MAX_MODELS 256
 #define CS_STRINGS (CS_MODELS + MAX_MODELS)   // names, class names
@@ -337,6 +338,8 @@ typedef struct {
     float assist;           // aim-assist cone, degrees; 0 fires straight along the nose
     bool ion;               // drains shields and systems instead of hull
 } ShipGun;
+
+ShipGun CampaignHangarGun(ShipGun gun, unsigned upgrades);
 
 // Shield units an ion hit removes per unit of ion damage.
 #define ION_SHIELD_DRAIN 2.0f
@@ -782,15 +785,28 @@ enum {
 // (GameExport). Only plain C crosses it, so the game can live in its own
 // dylib and be rebuilt or swapped without touching the engine.
 
-#define GAME_API_VERSION 8
+#define GAME_API_VERSION 9
 
 enum { InviteRetryTorpedoes = 2 };
 
 // Additional loadout for a campaign retry and the capacity of a private arena.
 // A positive private capacity uses the arena’s own rules.
+enum {
+    CampaignHangarWeapon = 1 << 0,
+    CampaignHangarEngine = 1 << 1,
+    CampaignHangarShield = 1 << 2,
+    CampaignHangarMissiles = 1 << 3,
+    CampaignHangarRailCannon = 1 << 4,
+};
+typedef struct {
+    int ship;                    // zero uses the mission's standard ship
+    unsigned upgrades;
+} CampaignHangarLoadout;
+
 typedef struct {
     int bonusTorpedoes;
     int privateMatchCapacity;
+    CampaignHangarLoadout hangar;
 } GameLevelOptions;
 
 typedef struct {

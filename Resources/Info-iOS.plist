@@ -30,20 +30,22 @@
     </array>
     <key>FSDefaultGame</key>
     <string>KestrelFrontier</string>
+    <key>FSUseBundleDisplayName</key>
+    <true/>
     <key>CFBundleExecutable</key>
     <string>KestrelFrontier</string>
     <key>CFBundleIdentifier</key>
-    <string>com.corepunch.spacefight</string>
+    <string>com.corepunch.bastionwing</string>
     <key>CFBundleDisplayName</key>
-    <string>Kestrel Frontier</string>
+    <string>Bastion Wing</string>
     <key>CFBundleName</key>
-    <string>Kestrel Frontier</string>
+    <string>Bastion Wing</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.3</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
-    <string>64</string>
+    <string>1</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>LSRequiresIPhoneOS</key>

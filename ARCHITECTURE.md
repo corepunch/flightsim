@@ -46,7 +46,7 @@ headers only).
 | `Common/` | Engine services: `Cvar` and `Cmd` (the console), localisation (`L10n`), and the CGPoint/CGRect geometry helpers. |
 | `App/` | `Host`, the application loop and state machine (menus, loading, mission); the platform views; Game Center matchmaking and its GameKit datagram transport; `main`. |
 | `Server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
-| `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD and cockpit. Never imports SceneKit. |
+| `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
 | `Net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `Refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). Also the HUD and `CockpitFrame`. No renderer types cross it. |
 | `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship and capital views, hull styles, exhaust, effects, cockpit, flight instruments, sky, the FX recorder. |
@@ -148,7 +148,7 @@ The host runs one loop for menus and missions:
    the others and predicts its own ship by replaying unacknowledged commands
    through the same `ShipMove.c` the server runs.
 4. `ClientView` describes the frame to `Refresh`: entities, the player's ship,
-   bolts and effects, the chase or cockpit camera, then the HUD and cockpit
+   bolts and effects, the chase camera, then the HUD
    (`CockpitFrame`).
 5. In menus, `FrontEnd` and `ScreenHost` drive SpriteKit scenes over the 3D view.
 
@@ -182,7 +182,7 @@ warm highlights, a vignette, a trace of colour fringing), after Ace Combat's loo
 ([POST-REFERENCES.md](POST-REFERENCES.md)). The terrain and tree shaders still tone
 map their own output, so the grade works on a display-ready frame. With a
 technique set SceneKit stops calling `willRenderScene:`, so the host bakes the
-terrain maps and cockpit displays from `updateAtTime:`. Standing trees have three
+terrain maps from `updateAtTime:`. Standing trees have three
 levels of detail: one triangle each on the far rings, a pyramid on the near ring,
 and within about 75 crown radii a ray cast inside that pyramid (a spire of cone
 tiers or a crown on a trunk) that writes its own depth.

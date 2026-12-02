@@ -50,7 +50,7 @@ typedef NSEdgeInsets BriefingInsets;
 - (void)showBriefing:(NSUInteger)index page:(NSUInteger)page;   // opens on a later page
 - (void)showRetryBriefing:(NSUInteger)index;
 - (void)showDebrief:(NSUInteger)index success:(BOOL)success results:(NSArray<ObjectiveReadout *> *)results
-              stars:(NSUInteger)stars points:(NSUInteger)points campaignFinale:(BOOL)finale;
+              stars:(NSUInteger)stars points:(NSUInteger)points credits:(NSUInteger)credits campaignFinale:(BOOL)finale;
 // Pointer input arrives through <ScreenInput>: hover, click, and scroll
 // (positive delta reveals text farther down; the point is the wheel or drag origin).
 - (BriefingCommand)handle:(InputAction)actions;
@@ -88,6 +88,11 @@ typedef NSEdgeInsets BriefingInsets;
 // Backs out of a join that has not reached the game yet.
 - (void)cancelJoin;
 // Explicit LAN hosting: a lobby first, then a match once friends have joined.
+- (BOOL)allowCampaignMission:(NSUInteger)index;
+- (BOOL)hasHangar;
+- (void)showHangar;
+- (NSUInteger)recordHangarReward:(NSString *)mission stars:(NSUInteger)stars;
+- (BOOL)allowLANHosting;
 - (BOOL)createLANGame;
 - (void)startLANMatch;
 - (void)closeMultiplayerSession;
@@ -386,6 +391,7 @@ typedef NS_ENUM(NSInteger, MainMenuCommand) {
     MainMenuCommandNone,
     MainMenuCommandCampaign,
     MainMenuCommandMissions,
+    MainMenuCommandHangar,
     MainMenuCommandMultiplayer,
     MainMenuCommandGameCenter,
     MainMenuCommandLeaderboards,
@@ -422,14 +428,14 @@ SKShader *UIMonitorSignalShader(BOOL preserveAlpha);
 // MARK: - PauseMenu
 
 typedef NS_ENUM(NSInteger, PauseCommand) {
-    PauseCommandNone, PauseCommandResume, PauseCommandCamera, PauseCommandSound,
+    PauseCommandNone, PauseCommandResume, PauseCommandSound,
     PauseCommandRestart, PauseCommandMissions
 };
 
 // The in-flight pause menu: Resources/UI/menus/pause.json is the template and
 // PauseMenuModel (Common.h) the datasource for its title, hint and buttons, so
 // the panel is as large as the buttons it is given. Choices map to commands
-// by identifier: resume, camera, sound, restart, missions; controls opens the
+// by identifier: resume, sound, restart, missions; controls opens the
 // engine's flight preferences within this screen. "when" flags: "short" (a
 // wide, low screen) and "shortGuide" (the same beside the control guide).
 @interface PauseMenu : SKScene <ScreenInput>
@@ -437,7 +443,7 @@ typedef NS_ENUM(NSInteger, PauseCommand) {
 @property (atomic) ScreenInsets contentInsets;
 @property (nonatomic, readonly) UILayoutResult *layout;
 @property (nonatomic, readonly) ControlsPanel *controlsPanel;
-- (void)showRemote:(BOOL)remote cockpit:(BOOL)cockpit;
+- (void)showRemote:(BOOL)remote;
 - (PauseCommand)handle:(InputAction)actions;
 @end
 

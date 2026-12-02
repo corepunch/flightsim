@@ -4,6 +4,7 @@
 #import "App.h"
 #import "Common.h"
 #import "Server.h"
+#import "KestrelStore-Swift.h"
 
 @interface FlightViewController : UIViewController
 @end
@@ -36,6 +37,7 @@
     FlightViewController *controller = [FlightViewController new];
     controller.view = container;
     self.window.rootViewController = controller;
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.bastionwing"]) [KestrelPurchases start];
     self.host = [[Host alloc] initWithView:view input:input];
     self.gameView = view;
     [self.window makeKeyAndVisible];
@@ -50,7 +52,10 @@
     view.playing = on;
 }
 
-- (void)sceneDidBecomeActive:(UIScene *)scene { [self setRendering:YES]; }
+- (void)sceneDidBecomeActive:(UIScene *)scene {
+    [self setRendering:YES];
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.bastionwing"]) [KestrelPurchases refresh];
+}
 - (void)sceneWillResignActive:(UIScene *)scene { [self setRendering:NO]; }
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [self setRendering:NO];

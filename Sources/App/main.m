@@ -188,7 +188,7 @@ static ReportModel *PreviewReport(NSString *sample) {
     if ([@[@"pause", @"online"] containsObject:_sample ?: @""]) {
         PauseMenu *pause = [[PauseMenu alloc] initWithSize:rect.size];
         pause.backgroundColor = UIColorWithOpacity(UIBackground, 1);
-        [pause showRemote:[_sample isEqualToString:@"online"] cockpit:NO];
+        [pause showRemote:[_sample isEqualToString:@"online"]];
         scene = pause;
     } else if ([_sample isEqualToString:@"menu"]) {
         MainMenu *menu = [[MainMenu alloc] initWithSize:rect.size];

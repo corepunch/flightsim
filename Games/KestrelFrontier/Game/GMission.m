@@ -150,10 +150,21 @@ static NSString *PartKindName(SubsystemKind kind) {
         if (ship.length && ShipDefNamed(ship)) _matchDefinition.playerShip = ship;
         _level = &_matchDefinition;
     }
+    _hangarUpgrades = 0;
+    if ([FSGame() isEqualToString:@"KestrelFrontier"] && !_level->rules.deathmatch && !capacity) {
+        _hangarUpgrades = options.hangar.upgrades;
+        NSString *ship = options.hangar.ship == 1 ? @"kite" : options.hangar.ship == 2 ? @"osprey" : @"frontier";
+        if (ship && !_level->playerShip && ShipDefNamed(ship)) {
+            _matchDefinition = *_level;
+            _matchDefinition.playerShip = ship;
+            _level = &_matchDefinition;
+        }
+    }
     const LevelDef *level = _level;
     NSString *levelName = level->name.length ? level->name : name ?: @"";
     for (NSString *p in [MissionRunner problemsWithLevel:level]) GPrint(@"Mission %@: %@", levelName, p);
     gi.configString(CS_LEVEL, levelName.UTF8String);
+    if (_hangarUpgrades) gi.configString(CS_CAMPAIGN_HANGAR, [@(_hangarUpgrades) stringValue].UTF8String);
     uint32_t seed = 1337 + (uint32_t)level->seed * 7919;
     gi.configString(CS_SKY, [NSString stringWithFormat:@"%u", seed].UTF8String);
     gi.configString(CS_GAME, ShipDataIdentity().UTF8String);
@@ -173,6 +184,7 @@ static NSString *PartKindName(SubsystemKind kind) {
     _startTorpedoes = level->torpedoes >= 0 ? level->torpedoes : (playerShip ? playerShip->secondary.rounds : 0);
     if (!level->rules.deathmatch && level->torpedoes > 0 && bonus == InviteRetryTorpedoes)
         _startTorpedoes += bonus;
+    if (_startTorpedoes > 0 && (_hangarUpgrades & CampaignHangarMissiles)) _startTorpedoes += 2;
     _navOrder = [NSMutableArray array];
     for (int i = 0; i < level->navCount && _navOrder.count < MAX_NAVS; i++) {
         const LevelNav *n = &level->navs[i];
@@ -239,6 +251,7 @@ static NSString *PartKindName(SubsystemKind kind) {
         q = LookRotation(_level->playerPos - pos, simd_make_float3(0, 1, 0));
     }
     GFighter *s = [GFighter fighterWithShip:_level->playerShip ?: DefaultPlayerShip() ai:NO] ?: [GFighter fighterWithShip:DefaultPlayerShip() ai:NO];
+    [s fitHangarUpgrades:_hangarUpgrades];
     s.number = [self allocEntity];
     s.team = GIsDeathmatch() ? (Team)cl.index : TeamFriend;
     s.client = cl;
