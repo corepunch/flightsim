@@ -560,7 +560,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (BOOL)allowPaidFeatureForMission:(BOOL)campaign {
 #if TARGET_OS_IOS
     if ([FSGame() isEqualToString:@"KestrelFrontier"] &&
-        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"] &&
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"] &&
         !(campaign ? [KestrelPurchases ownsCampaign] : [KestrelPurchases ownsHosting])) {
         dispatch_async(dispatch_get_main_queue(), ^{
             UIViewController *presenter = self->_view.window.rootViewController;
@@ -733,11 +733,12 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             return;
         }
         NSString *campaign = retry ? @"kestrel_retry_invite" : @"kestrel_lobby_invite";
-        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:
-            @"https://apps.apple.com/app/apple-store/id6831063163?pt=92687906&ct=%@&mt=8", campaign]];
+        NSString *storeID = [NSBundle.mainBundle objectForInfoDictionaryKey:@"KestrelAppStoreID"];
+        NSURL *url = storeID.length ? [NSURL URLWithString:[NSString stringWithFormat:
+            @"https://apps.apple.com/app/apple-store/id%@?pt=92687906&ct=%@&mt=8", storeID, campaign]] : nil;
         NSString *message = L10n(retry ? @"invite.retry_message" : @"invite.lobby_message");
         UIActivityViewController *sheet = [[UIActivityViewController alloc]
-            initWithActivityItems:@[message, url] applicationActivities:nil];
+            initWithActivityItems:(url ? @[message, url] : @[message]) applicationActivities:nil];
         sheet.excludedActivityTypes = @[UIActivityTypeAddToReadingList, UIActivityTypePrint, UIActivityTypeAssignToContact];
         sheet.popoverPresentationController.sourceView = host.view;
         sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(host.view.bounds),

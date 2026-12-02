@@ -4,24 +4,22 @@ import UIKit
 
 private final class KestrelStore {
     static let shared = KestrelStore()
-    static let products = ["com.corepunch.spacefight.campaign", "com.corepunch.spacefight.lan-host"]
+    static let products = ["com.corepunch.spacefight.free.campaign", "com.corepunch.spacefight.free.lan-host"]
 
     private let lock = NSLock()
     private var owned = Set<String>()
-    private var legacy = false
     private var updates: Task<Void, Never>?
     private var busy = false
 
     func owns(_ product: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return legacy || owned.contains(product)
+        return owned.contains(product)
     }
 
-    private func replaceEntitlements(_ products: Set<String>, legacy: Bool?) {
+    private func replaceEntitlements(_ products: Set<String>) {
         lock.lock()
         owned = products
-        if let legacy { self.legacy = legacy }
         lock.unlock()
     }
 
@@ -49,19 +47,13 @@ private final class KestrelStore {
 
     @MainActor
     func refresh() async {
-        var previousOwner: Bool?
-        if case .verified(let app) = try? await AppTransaction.shared {
-            // iOS reports the original CFBundleVersion. Local and sandbox receipts use 1.0.
-            previousOwner = app.environment == .production &&
-                app.originalAppVersion.compare("65", options: .numeric) == .orderedAscending
-        }
         var active = Set<String>()
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result, Self.products.contains(transaction.productID) {
                 active.insert(transaction.productID)
             }
         }
-        replaceEntitlements(active, legacy: previousOwner)
+        replaceEntitlements(active)
     }
 
     @MainActor

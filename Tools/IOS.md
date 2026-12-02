@@ -20,7 +20,7 @@ With an iOS Simulator already booted:
 ```sh
 app="build/iOS/iphonesimulator-$(uname -m)/KestrelFrontier.app"
 xcrun simctl install booted "$app"
-xcrun simctl launch booted com.corepunch.spacefight
+xcrun simctl launch booted com.corepunch.spacefight.free
 ```
 
 Arcline uses `Games/Racing/build/ios/iphonesimulator-$(uname -m)/Racing.app`
@@ -73,7 +73,7 @@ launch arguments. To verify the touch
 layout in Simulator even when it passes through a Mac controller:
 
 ```sh
-xcrun simctl launch booted com.corepunch.spacefight +set in_touchOnly 1
+xcrun simctl launch booted com.corepunch.spacefight.free +set in_touchOnly 1
 ```
 
 For a quick flight check, add `+set net_port 0 +map 1`.

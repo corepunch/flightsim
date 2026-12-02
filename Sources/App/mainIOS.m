@@ -37,7 +37,7 @@
     FlightViewController *controller = [FlightViewController new];
     controller.view = container;
     self.window.rootViewController = controller;
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"]) [KestrelPurchases start];
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) [KestrelPurchases start];
     self.host = [[Host alloc] initWithView:view input:input];
     self.gameView = view;
     [self.window makeKeyAndVisible];
@@ -54,7 +54,7 @@
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self setRendering:YES];
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"]) [KestrelPurchases refresh];
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) [KestrelPurchases refresh];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [self setRendering:NO]; }
 - (void)sceneDidDisconnect:(UIScene *)scene {

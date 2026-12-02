@@ -33,7 +33,7 @@
     <key>CFBundleExecutable</key>
     <string>KestrelFrontier</string>
     <key>CFBundleIdentifier</key>
-    <string>com.corepunch.spacefight</string>
+    <string>com.corepunch.spacefight.free</string>
     <key>CFBundleDisplayName</key>
     <string>Kestrel Frontier</string>
     <key>CFBundleName</key>
@@ -41,9 +41,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.4</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
-    <string>65</string>
+    <string>1</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>LSRequiresIPhoneOS</key>

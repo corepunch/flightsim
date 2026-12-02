@@ -52,25 +52,29 @@ local private key and cannot sign it.
 
 Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 ([Tools/APPSTORE.md](Tools/APPSTORE.md)); no Make target or CI job uploads,
-submits or holds App Store Connect credentials. Keep the existing app identities:
-`com.corepunch.spacefight` for FlightSim on both platforms and
-`com.corepunch.arcline` for Arcline iOS.
+submits or holds App Store Connect credentials. The macOS build uses
+`com.corepunch.spacefight`. The app identity for the new Kestrel iOS listing is
+`com.corepunch.spacefight.free`. The Arcline iOS identity is
+`com.corepunch.arcline`.
 
 ## Kestrel Frontier iOS in-app purchases
 
 The first five campaign missions and joining a friend's LAN game are free.
 Create these non-consumables in App Store Connect and attach them to the
-version that first goes free. The proposed German price is €0.99 each.
+first version of the new free iOS app. The proposed German price is €0.99 each.
 
 | Reference name | Product ID |
 | --- | --- |
-| Full Campaign | `com.corepunch.spacefight.campaign` |
-| LAN Hosting | `com.corepunch.spacefight.lan-host` |
+| Full Campaign | `com.corepunch.spacefight.free.campaign` |
+| LAN Hosting | `com.corepunch.spacefight.free.lan-host` |
 
-The signed original iOS build number identifies existing paid customers.
-The first free build is 65 (version 1.0.4). Keep the previous binary paid
-until the corresponding release and coordinate the new version, product
-approvals and pricing change in App Store Connect.
+Register the new iOS App ID with Game Center and the
+`iCloud.com.corepunch.spacefight.free` container for its saves. Configure the
+new app’s Game Center components using the leaderboard and achievement IDs in
+[Tools/APPSTORE.md](Tools/APPSTORE.md). Set `KESTREL_IOS_APP_ID` to the new
+record’s numeric Apple ID for `make archive-ios` and Fastlane. The archive uses
+it for in-game invite links. The first release is version 1.0.0, build 1. The
+free listing has its own purchases and saves.
 
 For sandbox review, complete mission 5 with a fresh account and try launching
 mission 6. Confirm a guest can join without a purchase and a prospective host
