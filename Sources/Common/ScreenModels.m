@@ -71,7 +71,6 @@ MenuModel *MainMenuModel(MainMenuFacts facts) {
         [MenuChoice choice:@"campaign" title:campaign detail:mission],
         [MenuChoice choice:@"missions" title:L10n(@"menu.missions")],
     ]];
-    if (facts.gameCenterMultiplayer) [choices addObject:[MenuChoice choice:@"gamecenter" title:L10n(@"menu.game_center")]];
     [choices addObjectsFromArray:@[
         [MenuChoice choice:@"lan" title:L10n(facts.gameCenterMultiplayer ? @"menu.local_network" : @"menu.lan")],
         [MenuChoice choice:@"leaderboards" title:L10n(@"menu.leaderboards")
@@ -79,6 +78,8 @@ MenuModel *MainMenuModel(MainMenuFacts facts) {
         [MenuChoice choice:@"options" title:L10n(@"menu.options")],
     ]];
     if (facts.canQuit) [choices addObject:[MenuChoice choice:@"quit" title:L10n(@"menu.quit")]];
+    if (facts.hangar) [choices addObject:[MenuChoice choice:@"hangar" title:L10n(@"hangar.title")]];
+    if (facts.gameCenterMultiplayer) [choices addObject:[MenuChoice choice:@"gamecenter" title:L10n(@"menu.game_center")]];
     return [[MenuModel alloc] initWithTitle:L10n(@"menu.unit") hint:nil choices:choices];
 }
 
@@ -394,6 +395,7 @@ ReportModel *DebriefReport(DebriefFacts facts) {
     if (facts.success) {
         [blocks addObject:[ReportBlock rating:facts.stars]];
         [blocks addObject:[ReportBlock scoreTotal:facts.total earned:facts.earned]];
+        if (facts.credits) [blocks addObject:[ReportBlock note:L10nFormat(@"hangar.reward", (unsigned long)facts.credits)]];
     }
     if (facts.inviteRetry && !facts.success)
         [blocks addObject:[ReportBlock text:L10nFormat(@"invite.retry_note", InviteRetryTorpedoes)]];
@@ -431,4 +433,21 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
         [ReportBlock table:@[@"#", L10n(@"browser.pilots"), L10n(@"match.kills"), L10n(@"match.deaths")]
                       rows:rows highlighted:result.localIndex],
     ]];
+}
+
+@implementation HangarItemCopy
+- (instancetype)initWithStatus:(NSString *)status action:(NSString *)action {
+    if ((self = [super init])) {
+        _status = [status copy];
+        _action = [action copy];
+    }
+    return self;
+}
+@end
+
+HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock) {
+    NSString *status = equipped ? L10n(@"hangar.fitted") : owned ? L10n(@"hangar.owned") :
+        unlocked ? nil : L10nFormat(@"hangar.locked", unlock);
+    NSString *action = L10n(!owned ? @"hangar.buy" : equipped && !hull ? @"hangar.unequip" : @"hangar.equip");
+    return [[HangarItemCopy alloc] initWithStatus:status action:action];
 }

@@ -10,8 +10,9 @@ IOS_OUT = $(BUILD_DIR)/$(IOS_SDK)-$(IOS_ARCH)
 IOS_APP = $(IOS_OUT)/Racing.app
 IOS_TARGET = $(IOS_ARCH)-apple-ios$(IOS_MIN)$(if $(filter iphonesimulator,$(IOS_SDK)),-simulator)
 SHARED_NET := ../../Sources/Net/PacketCore
+SHARED_SHOP := ../../Sources/Shared/ShopCore
 SWIFT_SOURCES := $(sort $(shell find Sources/Racing -type f -name '*.swift'))
-SWIFT_HEADERS := $(wildcard $(SHARED_NET)/*)
+SWIFT_HEADERS := $(wildcard $(SHARED_NET)/* $(SHARED_SHOP)/*)
 
 .PHONY: ios-build ios-simulator iphone ipad ios-devices ios-app FORCE
 ios-build:
@@ -48,7 +49,7 @@ $(IOS_OUT)/Racing: $(SWIFT_SOURCES) $(SWIFT_HEADERS) $(IOS_OUT)/swift-inputs Mak
 	@sdk_path=$$(xcrun --sdk "$(IOS_SDK)" --show-sdk-path) && \
 	xcrun --sdk "$(IOS_SDK)" swiftc -sdk "$$sdk_path" -target "$(IOS_TARGET)" \
 		-parse-as-library -swift-version 5 -module-name Racing $(SWIFT_OPTIMIZATION) -g \
-		-whole-module-optimization -c -I "$(SHARED_NET)" -o "$@.o" $(SWIFT_SOURCES) && \
+		-whole-module-optimization -c -I "$(SHARED_NET)" -I "$(SHARED_SHOP)" -o "$@.o" $(SWIFT_SOURCES) && \
 	xcrun --sdk "$(IOS_SDK)" swiftc -sdk "$$sdk_path" -target "$(IOS_TARGET)" -g "$@.o" -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 

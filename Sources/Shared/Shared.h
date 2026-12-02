@@ -113,6 +113,7 @@ static inline TeamRelation TeamRelationIn(const char *csTeams, int a, int b) {
 #define CS_SECONDARY_SHORT 5    // and a short form for small buttons ("TORP")
 #define CS_MODE 6               // "campaign" or "deathmatch"
 #define CS_LAN_RULES 7           // serialized LAN match settings
+#define CS_CAMPAIGN_HANGAR 8    // solo campaign upgrade flags for shot prediction
 #define CS_MODELS 16            // "ship:<definition>", "cap:<Asset>:<style>", "proj:<name>" or "pickup:<name>"
 #define MAX_MODELS 256
 #define CS_STRINGS (CS_MODELS + MAX_MODELS)   // names, class names
@@ -782,15 +783,47 @@ enum {
 // (GameExport). Only plain C crosses it, so the game can live in its own
 // dylib and be rebuilt or swapped without touching the engine.
 
-#define GAME_API_VERSION 8
+#define GAME_API_VERSION 9
 
 enum { InviteRetryTorpedoes = 2 };
 
 // Additional loadout for a campaign retry and the capacity of a private arena.
 // A positive private capacity uses the arena’s own rules.
+#ifdef __OBJC__
+// A shop catalog owns stable item IDs, offers and game-defined numeric parameters.
+enum { ShopMaxItems = 32 };
+typedef struct {
+    int identifier, price, art, unlock;
+    NSString *title, *detail, *choice, *previewParameter;
+    NSDictionary<NSString *, NSNumber *> *parameters;
+} ShopItem;
+typedef struct {
+    int startingCredits, missionCredits, starCredits, count;
+    ShopItem items[ShopMaxItems];
+} ShopCatalog;
+
+const ShopCatalog *ShopCatalogCurrent(void);
+
+typedef struct {
+    float gunSpeed, gunInterval, gunEnergy, gunDamage, boostRecharge, hull, shield, secondaryDamage;
+    int secondaryRounds;
+} CampaignHangarEffects;
+
+NSString *CampaignHangarShip(int selection);
+CampaignHangarEffects CampaignHangarStats(unsigned upgrades);
+ShipGun CampaignHangarGun(ShipGun gun, CampaignHangarEffects effects);
+#endif
+
+typedef struct {
+    int ship;                    // catalog choice ID
+    unsigned upgrades;
+    bool enabled;
+} CampaignHangarLoadout;
+
 typedef struct {
     int bonusTorpedoes;
     int privateMatchCapacity;
+    CampaignHangarLoadout hangar;
 } GameLevelOptions;
 
 typedef struct {

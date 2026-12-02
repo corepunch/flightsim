@@ -4,6 +4,7 @@
 #import "Client.h"
 #import "Render.h"
 #import "UI.h"
+#import "Shop.h"
 #import "Common.h"
 #import "Net.h"
 #import "Audio.h"
@@ -15,6 +16,9 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
+#endif
+#if TARGET_OS_IOS
+#import "KestrelStore-Swift.h"
 #endif
 #include <ifaddrs.h>
 #include <netdb.h>
@@ -554,6 +558,37 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_frontEnd showBrowser];
 }
 
+- (BOOL)hasHangarCreditPack {
+#if TARGET_OS_IOS
+    return [FSGame() isEqualToString:@"KestrelFrontier"] &&
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"];
+#else
+    return NO;
+#endif
+}
+
+- (void)fetchHangarCreditPrice:(void (^)(NSString *price))completion {
+#if TARGET_OS_IOS
+    [KestrelPurchases creditPriceWithCompletion:completion];
+#else
+    completion(nil);
+#endif
+}
+
+- (void)buyHangarCredits:(void (^)(NSInteger status))completion {
+#if TARGET_OS_IOS
+    if ([self hasHangarCreditPack]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *presenter = self->_view.window.rootViewController;
+            if (presenter) [KestrelPurchases buyCreditsFrom:presenter completion:completion];
+            else completion(2);
+        });
+        return;
+    }
+#endif
+    completion(2);
+}
+
 - (BOOL)createLANGame {
     if (!_serverUDP || _state == HostStateLoading || _gameCenterSession.match) return NO;
     _server.matchSettings = LANMatchSettingsCurrent();
@@ -861,10 +896,11 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_clientView clearMission];
     [self showLoadingCard:index];
     _server.loading = YES;
+    CampaignHangarLoadout loadout = ShopCatalogCurrent() ? ShopWallet.current.loadout : (CampaignHangarLoadout){0};
     dispatch_async(_loadQueue, ^{
         CFTimeInterval t0 = CACurrentMediaTime();
         NSString *level = CampaignLevelName(index);
-        [self->_server spawnLevel:level bonusTorpedoes:bonus];
+        [self->_server spawnLevel:level bonusTorpedoes:bonus hangar:loadout];
         self->_server.loading = NO;   // the gamestate goes out on the next frame
         NSLog(@"Server: level %@ spawned in %.2f s", level, CACurrentMediaTime() - t0);
     });

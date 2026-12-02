@@ -122,7 +122,7 @@ static int RunDedicated(int mission) {
 @end
 
 // Runs the production views on sample data in a resizable SpriteKit window,
-// without a game session: KestrelFrontier --preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing]
+// without a game session: KestrelFrontier --preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar]
 @interface UIPreviewScene : SKScene
 @property (nonatomic, copy) NSString *sample;
 @end
@@ -178,14 +178,19 @@ static ReportModel *PreviewReport(NSString *sample) {
     NSWindow *_window;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
-    CGRect rect = CGRectMake(0, 0, 560, 450);
+    BOOL previewHangar = [_sample isEqualToString:@"hangar"];
+    CGRect rect = CGRectMake(0, 0, previewHangar ? 960 : 560, previewHangar ? 540 : 450);
     _window = [[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
                                             backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"Kestrel Frontier UI Preview";
     _window.contentMinSize = CGSizeMake(280, 300);
     SKView *view = [[SKView alloc] initWithFrame:rect];
     SKScene *scene;
-    if ([@[@"pause", @"online"] containsObject:_sample ?: @""]) {
+    if (previewHangar) {
+        HangarScene *hangar = [[HangarScene alloc] initWithSize:rect.size];
+        [hangar showWithContinuation:L10n(@"debrief.next_mission")];
+        scene = hangar;
+    } else if ([@[@"pause", @"online"] containsObject:_sample ?: @""]) {
         PauseMenu *pause = [[PauseMenu alloc] initWithSize:rect.size];
         pause.backgroundColor = UIColorWithOpacity(UIBackground, 1);
         [pause showRemote:[_sample isEqualToString:@"online"] cockpit:NO];

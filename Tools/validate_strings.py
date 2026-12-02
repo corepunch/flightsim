@@ -21,8 +21,8 @@ STYLE = ROOT / "Sources/UI/UI.h"
 # Catalog keys are dotted, under one of these areas. Any string literal of
 # that shape in the sources counts as a key, so keys picked by a ternary or
 # from an array are covered too.
-AREAS = ("app", "audio", "briefing", "browser", "cockpit", "combat", "controls", "debrief", "game", "hud",
-         "input", "invite", "loading", "match", "menu", "mission", "missions", "net", "part", "pause", "score", "story", "units")
+AREAS = ("app", "audio", "briefing", "browser", "cockpit", "combat", "controls", "debrief", "game", "hangar", "hud",
+         "input", "invite", "loading", "match", "menu", "mission", "missions", "net", "part", "pause", "score", "store", "story", "units")
 KEY = re.compile(r'@"((?:%s)(?:\.[a-z0-9_]+)+)"' % "|".join(AREAS))
 FILES = (".dylib", ".json", ".png", ".jpg", ".cfg")   # file names that look like keys
 # Keys built at run time from a prefix: the catalog must hold these.
@@ -73,6 +73,11 @@ def main():
         walk(json.loads(path.read_text(encoding="utf-8")))
     for prefix, names in DYNAMIC.items():
         used.update(prefix + name for name in names)
+    # Shop catalogs reference the same localized controls and equipment copy.
+    for catalog in (ROOT / "Games").glob("*/Data/shop.json"):
+        used.update(key for key in re.findall(r"\{#([a-z0-9_.]+)\}", catalog.read_text(encoding="utf-8"))
+                    if key.startswith("hangar."))
+
     missing = sorted(used - english.keys())
     assert not missing, f"en.json lacks keys the code uses: {missing}"
     unused = sorted(k for k in english.keys() - used)

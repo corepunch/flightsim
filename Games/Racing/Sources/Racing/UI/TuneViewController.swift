@@ -1,4 +1,5 @@
 import UIKit
+import ShopCore
 
 /// The garage: swipe through your cars, buy performance upgrades, fit body parts and paint
 /// (self-built cars), or sell.
@@ -213,13 +214,13 @@ final class DealerViewController: ScreenController {
         let info = UI.stack([carLine, head, stats, buy], spacing: 8)
         info.setCustomSpacing(16, after: head)
         info.setCustomSpacing(22, after: stats)
-        buy.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        buy.heightAnchor.constraint(equalToConstant: CGFloat(ShopBuyButtonHeight)).isActive = true
         buy.onTap = { [weak self] in self?.confirmBuy() }
         showroom.onIndexChange = { [weak self] i in self?.show(i) }
         let preview = UI.stack([showroom, dots], spacing: 8)
         carName.adjustsFontSizeToFitWidth = true
         carName.minimumScaleFactor = 0.65
-        placeBody(UI.columns(preview, UI.scrollColumn(info, centered: true)), below: header)
+        placeBody(UI.columns(preview, UI.scrollColumn(info, centered: true), spacing: CGFloat(ShopColumnGutter)), below: header)
         showroom.setCars(catalog.map(\.design), selected: 0)
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: Profile.didChange, object: nil)
     }

@@ -770,7 +770,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
     BOOL _success;
     NSArray<ObjectiveReadout *> *_results;
     NSUInteger _debriefBeat;
-    struct { NSUInteger stars, points; BOOL finale; } _debriefScore;
+    struct { NSUInteger stars, points, credits; BOOL finale, hangar; } _debriefScore;
     CampaignMission *_mission;
     NSArray<BriefingPage *> *_pages;
     NSUInteger _page;
@@ -1692,13 +1692,13 @@ static const CGFloat PhoneSpeakerFont = 16;
 - (BOOL)showingDebrief { return _mode == ModeDebrief; }
 
 - (void)showDebrief:(NSUInteger)index success:(BOOL)success results:(NSArray<ObjectiveReadout *> *)results
-              stars:(NSUInteger)stars points:(NSUInteger)points campaignFinale:(BOOL)finale {
+              stars:(NSUInteger)stars points:(NSUInteger)points credits:(NSUInteger)credits campaignFinale:(BOOL)finale hangar:(BOOL)hangar {
     _mode = ModeDebrief;
     _bonusTorpedoes = 0;
     _index = index;
     _success = success;
     _results = [results copy];
-    _debriefScore = (typeof(_debriefScore)){.stars = stars, .points = points, .finale = finale};
+    _debriefScore = (typeof(_debriefScore)){.stars = stars, .points = points, .credits = credits, .finale = finale, .hangar = hangar};
     _debriefBeat = 0;
     _transition = UITransitionIntro;
     [self rebuild];
@@ -1724,11 +1724,24 @@ static const CGFloat PhoneSpeakerFont = 16;
     [self navigationAction:L10n(@"story.missions")];
 }
 
+- (NSString *)debriefContinuation {
+    return L10n(_index + 1 < CampaignMissions().count ? @"debrief.next_mission" :
+        _debriefScore.finale ? @"debrief.continue" : @"debrief.missions");
+}
+
+- (void)finishDebrief {
+    if (_index + 1 < CampaignMissions().count) [self showBriefing:_index + 1];
+    else if (_debriefScore.finale) {
+        _mode = ModeCampaignEnd;
+        _transition = UITransitionIntro;
+        [self rebuild];
+    } else [self showListSelecting:_index];
+}
+
 - (void)buildDebrief {
     CampaignMission *mission = CampaignMissionAt(_index);
     NSArray<StoryLine *> *conversation = _success ? mission.debrief.dialogue : nil;
-    BOOL more = _success && _index + 1 < CampaignMissions().count;
-    NSString *next = L10n(more ? @"debrief.next_mission" : _debriefScore.finale ? @"debrief.continue" : @"debrief.missions");
+    NSString *next = _debriefScore.hangar ? L10n(@"hangar.title") : [self debriefContinuation];
 
     if (_debriefBeat > 0 && _debriefBeat <= conversation.count) {
         StoryLine *line = conversation[_debriefBeat - 1];
@@ -1738,7 +1751,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     }
 
     UIReportView *report = [self showReport:DebriefReport((DebriefFacts){
-        .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points,
+        .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points, .credits = _debriefScore.credits,
         .summary = _success ? mission.debrief.win : mission.debrief.lose, .results = _results,
         .inviteRetry = self.inviteRetry != nil,
     }) widest:750];
@@ -1871,15 +1884,7 @@ static const CGFloat PhoneSpeakerFont = 16;
                 else if (_debriefBeat < conversation.count) {
                     _debriefBeat++;
                     [self turnBeat];
-                } else if (a & InputActionConfirm) {
-                    if (_index + 1 < count) [self showBriefing:_index + 1];
-                    else if (_debriefScore.finale) {
-                        _mode = ModeCampaignEnd;
-                        _transition = UITransitionIntro;
-                        [self rebuild];
-                    }
-                    else [self showListSelecting:_index];
-                }
+                } else if (a & InputActionConfirm) return BriefingCommandFinishDebrief;
             }
             break;
         case ModeCampaignEnd:

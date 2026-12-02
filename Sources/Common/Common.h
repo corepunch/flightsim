@@ -254,7 +254,7 @@ MenuModel *PauseMenuModel(BOOL remote, BOOL cockpit, NSString *soundTitle);
 typedef struct {
     NSUInteger mission;             // the campaign's next mission, from 0
     NSString *missionTitle;
-    BOOL started, completed, canQuit, gameCenterMultiplayer;
+    BOOL started, completed, canQuit, gameCenterMultiplayer, hangar;
     NSUInteger score;
 } MainMenuFacts;
 MenuModel *MainMenuModel(MainMenuFacts facts);
@@ -401,7 +401,7 @@ typedef NS_ENUM(NSInteger, ReportTone) { ReportTonePlain, ReportToneEmphasis, Re
 
 typedef struct {
     BOOL success, inviteRetry;
-    NSUInteger stars, total, earned;            // the rating, the career score and this mission's share
+    NSUInteger stars, total, earned, credits;   // rating, career score, points earned and credits earned
     NSString *summary;
     NSArray<ObjectiveReadout *> *results;
 } DebriefFacts;
@@ -409,3 +409,11 @@ ReportModel *DebriefReport(DebriefFacts facts);
 ReportModel *CampaignEndReport(NSUInteger stars, NSUInteger possible, NSUInteger total);
 // The local pilot's outcome and the scoreboard in the server's order.
 ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger earned);
+
+// MARK: - Hangar
+
+// Localized purchase action and ownership status for a shop offer.
+@interface HangarItemCopy : NSObject
+@property (nonatomic, readonly) NSString *status, *action;
+@end
+HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock);

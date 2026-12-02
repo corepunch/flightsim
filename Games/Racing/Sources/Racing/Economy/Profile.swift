@@ -1,4 +1,5 @@
 import Foundation
+import ShopCore
 
 /// A car in the player's garage.
 struct OwnedCar: Codable, Identifiable, Equatable {
@@ -121,6 +122,13 @@ final class Profile {
         save()
     }
 
+    private func spend(_ price: Int, rank: Int = 0, limit: Int = 1) -> Bool {
+        var balance: Int64 = 0
+        guard ShopCheckout(Int64(stored.credits), Int64(price), Int64(rank), Int64(limit), &balance) else { return false }
+        stored.credits = Int(balance)
+        return true
+    }
+
     func buy(_ car: DealerCar) -> Bool {
         guard !owns(car.blueprint), spend(car.price) else { return false }
         let owned = OwnedCar(loadout: .generated(car.blueprint))
@@ -144,10 +152,7 @@ final class Profile {
     func upgrade(_ id: UUID, _ kind: UpgradeKind) -> Bool {
         guard let i = stored.cars.firstIndex(where: { $0.id == id }) else { return false }
         let level = stored.cars[i].loadout.level(kind)
-        guard level < UpgradeKind.maxLevel else { return false }
-        let price = kind.price(from: level)
-        guard price <= stored.credits else { return false }
-        stored.credits -= price
+        guard spend(kind.price(from: level), rank: level, limit: UpgradeKind.maxLevel) else { return false }
         while stored.cars[i].loadout.upgrades.count < UpgradeKind.allCases.count { stored.cars[i].loadout.upgrades.append(0) }
         stored.cars[i].loadout.upgrades[kind.rawValue] += 1
         save()
@@ -158,8 +163,7 @@ final class Profile {
     func apply(_ build: GarageBuild, to id: UUID) -> Bool {
         guard let i = stored.cars.firstIndex(where: { $0.id == id }) else { return false }
         let cost = Self.cost(of: build, owned: stored.parts)
-        guard cost <= stored.credits else { return false }
-        stored.credits -= cost
+        guard spend(cost) else { return false }
         for slot in CarSlot.allCases { if let part = build.part(at: slot) { stored.parts.insert(part) } }
         stored.cars[i].loadout.build = build
         build.save()

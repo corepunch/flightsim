@@ -9,6 +9,8 @@
 #import "Net.h"
 #import "Mission.h"
 #import "Story.h"
+#import "Shop.h"
+#import "ShopCore/ShopCore.h"
 #import "Collision.h"
 
 static int failures;
@@ -71,6 +73,56 @@ static ShipInput InputAt(int step) {
 
 // Every ship definition in the bundle loads and is complete enough to fly
 // and shoot; the first one's flight parameters drive the flight model checks.
+static void CheckShop(void) {
+    int64_t remaining = 0;
+    CHECK(!ShopCheckout(100, 101, 0, 5, &remaining));
+    CHECK(!ShopCheckout(100, 50, 5, 5, &remaining));
+    CHECK(ShopCheckout(100, 100, 4, 5, &remaining) && remaining == 0);
+
+    const ShopCatalog *catalog = ShopCatalogCurrent();
+    CHECK(catalog && catalog->count == 9);
+    if (!catalog || catalog->count < 9) return;
+    const ShopItem *kite = &catalog->items[1], *armor = &catalog->items[8];
+    NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+    NSURL *url = [directory URLByAppendingPathComponent:@"wallet.json"];
+    ShopWallet *wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK([wallet balanceForCatalog:catalog] == 600);
+    CHECK(!ShopOfferForItem(wallet, catalog, kite).unlocked);
+    CHECK(!ShopActivateItem(wallet, catalog, armor));
+    CHECK([wallet recordMission:@"first" stars:1 catalog:catalog] == 600);
+    CHECK([wallet recordMission:@"first" stars:1 catalog:catalog] == 0);
+    CHECK([wallet recordMission:@"first" stars:3 catalog:catalog] == 300);
+    CHECK(ShopActivateItem(wallet, catalog, armor));
+    CHECK([wallet balanceForCatalog:catalog] == 500);
+    CampaignHangarEffects effects = CampaignHangarStats(wallet.loadout.upgrades);
+    CHECK(fabsf(effects.hull - 0.25f) < 0.001f);
+    CHECK(ShopActivateItem(wallet, catalog, armor) && ShopActivateItem(wallet, catalog, armor));
+    CHECK([wallet balanceForCatalog:catalog] == 500);
+    CHECK([wallet recordMission:@"second" stars:1 catalog:catalog] == 600);
+    CHECK(ShopOfferForItem(wallet, catalog, kite).unlocked && !ShopOfferForItem(wallet, catalog, kite).canActivate);
+    CHECK([wallet deliverCredits:5000 transaction:42] && [wallet deliverCredits:5000 transaction:42]);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK([wallet balanceForCatalog:catalog] == 6100 && ShopOfferForItem(wallet, catalog, armor).equipped);
+    CHECK(ShopActivateItem(wallet, catalog, kite) && [CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
+
+    NSData *legacy = [NSJSONSerialization dataWithJSONObject:@{
+        @"credits": @12, @"purchased": @[@6], @"transactions": @[@42],
+        @"rewardedMissions": @[@"legacy"], @"ship": @0, @"upgrades": @8,
+    } options:0 error:nil];
+    CHECK([legacy writeToURL:url options:NSDataWritingAtomic error:nil]);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    effects = CampaignHangarStats(wallet.loadout.upgrades);
+    CHECK([wallet recordMission:@"legacy" stars:3 catalog:catalog] == 0);
+    CHECK([wallet deliverCredits:5000 transaction:42] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK(effects.secondaryRounds == 2 && fabsf(effects.secondaryDamage - 1.15f) < 0.001f);
+    [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
+
+    NSString *game = FSGame();
+    FSSetGame(@"DawnPatrol");
+    CHECK(ShopCatalogCurrent() == NULL);
+    FSSetGame(game);
+}
+
 static ShipParams CheckShipDefinitions(void) {
     NSArray<NSString *> *names = ShipDefNames();
     CHECK(names.count >= 1);
@@ -92,6 +144,19 @@ static ShipParams CheckShipDefinitions(void) {
     // The game's own tuning: the light fighter flies unshielded.
     const ShipDef *wasp = ShipDefNamed(@"wasp");
     CHECK(wasp && wasp->shield == 0 && wasp->hull > 1);
+    const ShipDef *frontier = ShipDefNamed(@"frontier");
+    const ShipDef *kite = ShipDefNamed(@"kite");
+    const ShipDef *osprey = ShipDefNamed(@"osprey");
+    CHECK(frontier && kite && osprey);
+    if (frontier && kite && osprey) {
+        CHECK(kite->params.maxSpeed > frontier->params.maxSpeed && osprey->shield > frontier->shield);
+        ShipGun stock = frontier->gun;
+        ShipGun rail = CampaignHangarGun(stock, CampaignHangarStats(1u << 7));
+        ShipGun amplified = CampaignHangarGun(stock, CampaignHangarStats(1u << 3));
+        CHECK(rail.speed > stock.speed && rail.interval > stock.interval && rail.damage > stock.damage);
+        CHECK(amplified.speed == stock.speed && amplified.capitalDamage > stock.capitalDamage);
+        CHECK(CampaignHangarGun(stock, CampaignHangarStats((1u << 4) | (1u << 5))).damage == stock.damage);
+    }
     const ShipDef *first = ShipDefNamed(names.firstObject);
     return first ? first->params : (ShipParams){ .maxSpeed = 150, .turnRate = 1 };
 }
@@ -1294,6 +1359,8 @@ static void CheckScreenModels(void) {
     MenuModel *multiplayer = MainMenuModel((MainMenuFacts){ .gameCenterMultiplayer = YES });
     CHECK([multiplayer choiceToActivateAt:[multiplayer indexOfChoice:@"gamecenter"]]);
     CHECK([multiplayer.choices[[multiplayer indexOfChoice:@"lan"]].title isEqualToString:L10n(@"menu.local_network")]);
+    MenuModel *withHangar = MainMenuModel((MainMenuFacts){ .gameCenterMultiplayer = YES, .hangar = YES });
+    CHECK(withHangar.choices.count == 7 && [withHangar choiceToActivateAt:[withHangar indexOfChoice:@"hangar"]]);
     MenuModel *resumed = MainMenuModel((MainMenuFacts){ .mission = 2, .missionTitle = @"Convoy", .started = YES, .score = 450 });
     CHECK(resumed.choices.count == 5 && [resumed indexOfChoice:@"quit"] == NSNotFound);
     CHECK([resumed.choices[0].title isEqualToString:L10n(@"menu.campaign_continue")]);
@@ -1521,6 +1588,7 @@ static void CheckProgressSaves(void) {
 
 int main(void) {
     @autoreleasepool {
+        CheckShop();
         CheckShipMove();
         CheckHullTrace();
         CheckAtmosphericFlight();
