@@ -55,3 +55,24 @@ Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 submits or holds App Store Connect credentials. Keep the existing app identities:
 `com.corepunch.spacefight` for FlightSim on both platforms and
 `com.corepunch.arcline` for Arcline iOS.
+
+## Kestrel Frontier iOS in-app purchases
+
+The first five campaign missions and joining a friend's LAN game are free.
+Create these non-consumables in App Store Connect and attach them to the
+version that first goes free. The proposed German price is €0.99 each.
+
+| Reference name | Product ID |
+| --- | --- |
+| Full Campaign | `com.corepunch.spacefight.campaign` |
+| LAN Hosting | `com.corepunch.spacefight.lan-host` |
+
+The signed original iOS build number identifies existing paid customers.
+The first free build is 65 (version 1.0.4). Keep the previous binary paid
+until the corresponding release and coordinate the new version, product
+approvals and pricing change in App Store Connect.
+
+For sandbox review, complete mission 5 with a fresh account and try launching
+mission 6. Confirm that you can join a hosted game before purchase. Buy each
+product separately and check the other restriction is still in place. Check
+cancellation, pending approval, and restoring each purchase after reinstall.

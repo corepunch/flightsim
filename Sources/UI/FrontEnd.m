@@ -263,6 +263,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
     switch ([_briefing handle:actions]) {
         case BriefingCommandLaunch: {
             NSUInteger index = _briefing.selectedIndex;
+            if (![_services allowCampaignMission:index]) break;
             int bonus = _briefing.bonusTorpedoes;
             if (bonus) [NSUserDefaults.standardUserDefaults setBool:YES forKey:InviteRetryKey(index)];
             [_services startLevel:index bonusTorpedoes:bonus];
@@ -297,6 +298,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
     switch ([_browser handle:actions]) {
         case BrowserCommandJoin: _joinedGame=_browser.selected; [_services joinServer:_joinedGame.address]; break;
         case BrowserCommandCreate:
+            if (![_services allowLANHosting]) break;
             [_services cancelJoin];
             [_lanGame showSetup];
             [self present:FrontScreenLAN];

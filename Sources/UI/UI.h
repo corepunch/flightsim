@@ -88,6 +88,8 @@ typedef NSEdgeInsets BriefingInsets;
 // Backs out of a join that has not reached the game yet.
 - (void)cancelJoin;
 // Explicit LAN hosting: a lobby first, then a match once friends have joined.
+- (BOOL)allowCampaignMission:(NSUInteger)index;
+- (BOOL)allowLANHosting;
 - (BOOL)createLANGame;
 - (void)startLANMatch;
 - (void)closeMultiplayerSession;
