@@ -215,9 +215,20 @@ struct CircuitEvent: Identifiable {
     let carClass: CarClass
     let laps: Int
     let purse: Int
-    /// Wins needed (any race) before the event opens.
-    let winsToUnlock: Int
     let difficulty: Int
+    let rivalsCount: Int
+    let minimumPerformance: Int
+    let briefing: String
+    let previous: String?
+
+    var requiresCampaign: Bool { carClass != .c }
+
+    func lockReason(campaign: Bool, wonPrevious: Bool, performance: Int) -> String? {
+        if requiresCampaign && !campaign { return "FULL CAMPAIGN" }
+        if previous != nil && !wonPrevious { return "WIN THE PREVIOUS RACE" }
+        if performance < minimumPerformance { return "UPGRADE TO PERFORMANCE \(minimumPerformance)" }
+        return nil
+    }
 
     /// Payout by finishing position (1-based).
     func payout(position: Int) -> Int {
@@ -231,30 +242,66 @@ struct CircuitEvent: Identifiable {
 
     /// Rival cars, generated near the class cap so the event is a fair fight.
     var rivals: [(driver: String, design: CarDesign)] {
-        (0..<5).map { i in
+        (0..<rivalsCount).map { i in
             let blueprint = Blueprint(seed: UInt64(abs(id.hashValueStable) % 10_000 + i * 97 + 1),
                                       focus: i % 4, hue: Float(i) * 0.618 + Float(track) * 0.2,
-                                      budget: carClass.budget - 0.03 * Float(i))
+                                      budget: max(1.35, (Float(minimumPerformance) / 250 + 0.25) - 0.03 * Float(i)))
             return (Drivers.name(Int(abs(id.hashValueStable) % 97) + i), blueprint.design)
         }
     }
 }
 
 enum Events {
+    static let chapters: [(title: String, briefing: String)] = [
+        ("OPEN THE GARAGE", "Mara Voss inherited a workshop and a notice to vacate. One working car can still get her crew back on a starting grid."),
+        ("MAKE THE GRID", "The city series offers the crew a permanent spot if they can keep the car on pace through three rounds."),
+        ("RUN YOUR OWN LINE", "A rival team offers Mara a salaried job. She asks you to bring the workshop its first trophy before she answers."),
+        ("KEEP THE LIGHTS ON", "Six races remain. Win the finale and the workshop earns its place as the series’ independent race team.")
+    ]
+
     static let all: [CircuitEvent] = {
-        let tiers: [(CarClass, laps: Int, purse: Int, wins: Int, difficulty: Int, names: [String])] = [
-            (.c, 2, 1_500, 0, 0, ["NIGHT SHIFT", "FIRST LIGHT", "COLD START", "STREET LEGAL"]),
-            (.b, 3, 4_500, 2, 1, ["NEON CUP", "SPARK SERIES", "HALO TROPHY", "RIDGE OPEN"]),
-            (.a, 3, 10_000, 5, 2, ["VOLT GRAND PRIX", "AURORA CLASSIC", "IRON CROWN", "PULSE MASTERS"]),
-            (.s, 4, 25_000, 9, 2, ["ARCLINE INVITATIONAL", "OMEGA RUN", "SUPERNOVA", "THE LONG NIGHT"]),
+        let rounds: [[(String, String)]] = [
+            [("PIT DOOR", "We built this car out of three broken ones. Let’s see what we got right."),
+             ("FIRST LIGHT", "The brakes are warm. Keep them that way through the downhill section."),
+             ("COLD START", "Everyone is guessing how much grip there is. Find out early."),
+             ("DOCK TRIAL", "A clean run past the docks will get the scrutineer off our backs."),
+             ("SECOND SHIFT", "Ren brought us a spare gearbox. Give him something to cheer for."),
+             ("QUALIFYING NIGHT", "Win this and a real series crew has to take our call.")],
+            [("NEON CUP", "Our name is on the entry list. The timing board is yours to change."),
+             ("SPARK SERIES", "I marked the blind bend on the map. Finish your braking before you turn in."),
+             ("HALO TROPHY", "Let the leaders fight. Take the gap when they leave it."),
+             ("RIDGE OPEN", "You can make up time on the climb if you carry speed out of the hairpin."),
+             ("BREAKWATER", "The spare car is finally ready. Make sure the one you choose can hold the pace."),
+             ("CITY HEAT", "They put us in the last heat. Make the most of the clear track ahead.")],
+            [("VOLT GRAND PRIX", "They offered me a job in their garage. I’d like to see what ours can do first."),
+             ("AURORA CLASSIC", "Nothing on this track is flat. Settle the car before you ask for full power."),
+             ("IRON CROWN", "Long run tonight. Build a lead you can keep through traffic."),
+             ("PULSE MASTERS", "You know the car better now. Listen to it through the high-speed turns."),
+             ("SERVICE ROAD", "I made a short final-drive set for this kind of circuit. Try the shop before the next start."),
+             ("WORKSHOP TROPHY", "Ren’s painted our name on the pit board. Let’s put it on a trophy.")],
+            [("INVITATIONAL", "I turned down the other team. We’ve done too much to stop here."),
+             ("OMEGA RUN", "The fastest cars are here. Leave room to get out of the first corner."),
+             ("SUPERNOVA", "Keep a clean line when the whole field dives for the inside."),
+             ("THE LONG NIGHT", "Four laps. The first is for finding your rhythm."),
+             ("LAST CALL", "One more win and the crew has a slot on the final grid."),
+             ("ARCLINE FINAL", "I’ll be at the wall with the board. Bring our car home.")
+            ]
         ]
+        let classes: [CarClass] = [.c, .b, .a, .s]
+        let prizes = [1_500, 4_000, 8_000, 15_000]
+        let performance = [0, 460, 535, 620]
         var events: [CircuitEvent] = []
-        for tier in tiers {
-            for track in 0..<4 {
-                events.append(CircuitEvent(id: "\(tier.0.letter)\(track)", name: tier.names[track], track: track,
-                                        carClass: tier.0, laps: tier.laps,
-                                        purse: tier.purse + track * tier.purse / 6,
-                                        winsToUnlock: tier.wins + (track > 1 ? 1 : 0), difficulty: tier.difficulty))
+        for (chapter, races) in rounds.enumerated() {
+            for (race, entry) in races.enumerated() {
+                let tier = classes[chapter]
+                let track = chapter * 6 + race + 4
+                let id = race < 4 ? "\(tier.letter)\(race)" : "\(tier.letter)-career-\(race)"
+                events.append(CircuitEvent(id: id, name: entry.0, track: track, carClass: tier,
+                                           laps: min(4, 1 + chapter + race % 2),
+                                           purse: prizes[chapter] + race * prizes[chapter] / 6,
+                                           difficulty: min(chapter, 2), rivalsCount: min(5, 2 + chapter + race % 2),
+                                           minimumPerformance: performance[chapter] + (chapter == 0 ? 0 : 7 * race),
+                                           briefing: entry.1, previous: events.last?.id))
             }
         }
         return events

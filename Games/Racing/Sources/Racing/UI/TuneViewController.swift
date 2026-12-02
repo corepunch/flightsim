@@ -207,10 +207,15 @@ final class DealerViewController: ScreenController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let header = addHeader("DEALER")
+        let header = addHeader("SHOP")
         badge.setContentHuggingPriority(.required, for: .horizontal)
         let head = UI.stack([badge, carName], axis: .horizontal, spacing: 10, alignment: .center)
-        let info = UI.stack([carLine, head, stats, buy], spacing: 8)
+        let credits = GlowButton("BUY CREDITS", tint: UI.amber, size: 14)
+        credits.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        credits.onTap = { [weak self] in
+            if let self { ArclineStore.shared.show(.credits, from: self) }
+        }
+        let info = UI.stack([carLine, head, stats, buy, credits], spacing: 8)
         info.setCustomSpacing(16, after: head)
         info.setCustomSpacing(22, after: stats)
         buy.heightAnchor.constraint(equalToConstant: 60).isActive = true
@@ -381,12 +386,15 @@ final class SettingsViewController: ScreenController, UITextFieldDelegate {
     }
 
     private func confirmReset() {
-        let sheet = SheetController.confirm(title: "RESET CAREER?",
-                                            message: "Cars, upgrades, parts, credits and wins go back to the start. This can't be undone.",
-                                            confirm: "RESET EVERYTHING", tint: UI.magenta) { [weak self] in
+        let message = profile.hasCreditPurchases
+            ? "Race records and story progress go back to the start. Your garage and credit balance stay with you."
+            : "Race records, cars, upgrades, parts and credits go back to the start."
+        let sheet = SheetController.confirm(title: "RESET CAREER?", message: message,
+                                            confirm: "RESET CAREER", tint: UI.magenta) { [weak self] in
             self?.profile.reset()
             self?.dismiss(animated: true)
         }
         present(sheet, animated: true)
     }
+
 }

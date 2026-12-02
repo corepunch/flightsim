@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 
-IDENTIFIER = "com.corepunch.arcline"
+IDENTIFIER = "com.corepunch.arcline.free"
 PLATFORMS = {"iphoneos": "iPhoneOS", "iphonesimulator": "iPhoneSimulator"}
 RESOURCES = Path(__file__).resolve().parents[1] / "Resources"
 STAMP = Path(__file__).resolve().parents[3] / "Tools" / "stamp-bundle.py"
@@ -41,6 +41,7 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         stage.mkdir()
         shutil.copy2(executable, stage / "Racing")
         shutil.copytree(RESOURCES / "Audio", stage / "Audio")
+        shutil.copytree(RESOURCES / "Story", stage / "Story")
         shutil.copy2(RESOURCES / "PrivacyInfo.xcprivacy", stage / "PrivacyInfo.xcprivacy")
         icons = Path(work) / "AppIcon-Info.plist"
         subprocess.run([

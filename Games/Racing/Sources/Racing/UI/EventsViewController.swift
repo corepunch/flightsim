@@ -11,7 +11,11 @@ enum TrackMaps {
         return p
     }
 
-    static func definition(_ track: Int) -> TrackDefinition { TrackLibrary.all[track % TrackLibrary.all.count] }
+    static func definition(_ track: Int) -> TrackDefinition {
+        let careerIndex = track - TrackLibrary.all.count
+        if TrackLibrary.career.indices.contains(careerIndex) { return TrackLibrary.career[careerIndex] }
+        return TrackLibrary.all[max(0, track) % TrackLibrary.all.count]
+    }
 
     static func map(_ track: Int, size: CGFloat) -> TrackMapView {
         let definition = definition(track)
@@ -25,9 +29,17 @@ enum TrackMaps {
 }
 
 /// Starts races and books what happens in them.
+@MainActor
 enum RaceLauncher {
+    static func lockReason(_ event: CircuitEvent) -> String? {
+        let profile = Profile.shared
+        return event.lockReason(campaign: ArclineStore.shared.campaign,
+                                wonPrevious: event.previous.map { profile.hasWon($0) } ?? true,
+                                performance: profile.selectedCar.design.spec.index)
+    }
+
     static func circuit(_ event: CircuitEvent, from vc: UIViewController) {
-        guard let window = vc.viewIfLoaded?.window else { return }
+        guard lockReason(event) == nil, let window = vc.viewIfLoaded?.window else { return }
         let profile = Profile.shared
         let car = profile.selectedCar
         var config = RaceConfig(definition: TrackMaps.definition(event.track), player: car.design,
@@ -42,6 +54,7 @@ enum RaceLauncher {
             var lines: [ResultLine] = []
             lines.append(ResultLine(title: result.position <= 3 ? "\(UI.ordinal(result.position)) PLACE PRIZE" : "PRIZE",
                                     value: Economy.credits(prize), color: prize > 0 ? UI.amber : UI.dim))
+            if result.position == 1, event.id == Events.all.last?.id { lines.append(ResultLine(title: "MARA VOSS", value: "The workshop is ours.", color: UI.green)) }
             if bonus > 0 { lines.append(ResultLine(title: "FIRST WIN BONUS", value: Economy.credits(bonus), color: UI.green)) }
             lines.append(ResultLine(title: "BALANCE", value: Economy.credits(profile.credits), color: .white))
             return lines
@@ -76,7 +89,7 @@ enum RaceLauncher {
 /// Free circuit events and head-to-head street challenges.
 final class EventsViewController: ScreenController {
     private let profile = Profile.shared
-    private let switcher = SegmentSwitch(["STREET", "CIRCUIT"])
+    private let switcher = SegmentSwitch(["CAMPAIGN", "QUICK RACE"])
     private var scroll: UIScrollView!
     private let content = UI.stack([], spacing: 12)
     private let carName = UI.label("", UI.font(14, .black))
@@ -124,7 +137,7 @@ final class EventsViewController: ScreenController {
         carName.text = car.name
         carBadge.set(car.spec)
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        if switcher.selectedIndex == 0 { buildStreet() } else { buildCircuit() }
+        if switcher.selectedIndex == 0 { buildCircuit() } else { buildStreet() }
         if animated {
             content.alpha = 0
             content.transform = CGAffineTransform(translationX: switcher.selectedIndex == 0 ? -24 : 24, y: 0)
@@ -139,20 +152,27 @@ final class EventsViewController: ScreenController {
     // MARK: - Circuit
 
     private func buildCircuit() {
-        let carClass = profile.selectedCar.design.spec.carClass
-        for tier in [CarClass.c, .b, .a, .s] {
+        let story = UIImageView(image: Bundle.main.url(forResource: "MaraVoss", withExtension: "jpg", subdirectory: "Story")
+            .flatMap { UIImage(contentsOfFile: $0.path) })
+        story.contentMode = .scaleAspectFill
+        story.clipsToBounds = true
+        story.heightAnchor.constraint(equalToConstant: 134).isActive = true
+        story.accessibilityLabel = "Mara Voss in her workshop"
+        story.isAccessibilityElement = true
+        content.addArrangedSubview(story)
+        for (chapter, tier) in [CarClass.c, .b, .a, .s].enumerated() {
             let events = Events.all.filter { $0.carClass == tier }
             let header = UI.stack([], axis: .horizontal, spacing: 8, alignment: .center)
             let badge = ClassBadge()
             badge.set(tier, text: "CLASS")
             header.addArrangedSubview(badge)
-            let note = UI.caps(tier == .s ? "ANY CAR" : "PERFORMANCE \(tier.cap) OR LESS", 9)
+            let note = UI.caps(Events.chapters[chapter].title, 10)
             header.addArrangedSubview(note)
             header.addArrangedSubview(UIView())
             content.addArrangedSubview(header)
-            content.setCustomSpacing(8, after: header)
+            content.addArrangedSubview(UI.body(Events.chapters[chapter].briefing, 13))
             for event in events {
-                let card = EventCard(event: event, carClass: carClass)
+                let card = EventCard(event: event)
                 card.onTap = { [weak self] in self?.openEvent(event) }
                 content.addArrangedSubview(card)
             }
@@ -161,7 +181,6 @@ final class EventsViewController: ScreenController {
     }
 
     private func openEvent(_ event: CircuitEvent) {
-        let car = profile.selectedCar.design
         let path = TrackMaps.path(TrackMaps.definition(event.track))
         let title = UI.label(event.name, UI.font(24, .black))
         let place = UI.caps("\(TrackMaps.definition(event.track).name.uppercased())  ·  \(event.laps) LAPS  ·  "
@@ -181,21 +200,21 @@ final class EventsViewController: ScreenController {
         }, axis: .horizontal, spacing: 8)
         payouts.distribution = .fillEqually
 
-        var notes: [String] = []
+        var notes = ["Mara Voss: “" + event.briefing + "”"]
         if !profile.hasWon(event) { notes.append("First win pays a bonus of \(Economy.credits(Economy.round(Float(event.purse) * 0.5))).") }
-        notes.append("Five rivals in class \(event.carClass.letter) cars. Best lap and podium shown at the finish.")
+        notes.append("\(event.rivalsCount) rivals. Best lap and podium shown at the finish.")
         let body = UI.body(notes.joined(separator: " "), 13)
 
         let start = GlowButton("START  ·  FREE ENTRY",
                                filled: true, size: 16)
         start.heightAnchor.constraint(equalToConstant: 58).isActive = true
-        var problem: String?
-        if profile.wins < event.winsToUnlock { problem = event.winsToUnlock - profile.wins == 1 ? "WIN 1 MORE RACE TO ENTER" : "WIN \(event.winsToUnlock - profile.wins) MORE RACES TO ENTER" }
-        else if car.spec.index > event.carClass.cap { problem = "\(car.name) IS OVER CLASS \(event.carClass.letter) (\(car.spec.index) > \(event.carClass.cap))" }
+        let problem = RaceLauncher.lockReason(event)
+        let purchase = event.requiresCampaign && !ArclineStore.shared.campaign
         let warning = UI.caps(problem ?? "", 10, UI.magenta)
         warning.numberOfLines = 2
-        warning.isHidden = problem == nil
-        start.isEnabled = problem == nil
+        warning.isHidden = problem == nil || purchase
+        start.isEnabled = problem == nil || purchase
+        if purchase { start.setTitleText("UNLOCK CAMPAIGN") }
 
         title.numberOfLines = 0
         place.numberOfLines = 0
@@ -204,7 +223,11 @@ final class EventsViewController: ScreenController {
         let stack = UI.columns(track, details, leadingShare: 0.38, alignment: .center)
         let sheet = SheetController(content: stack)
         start.onTap = { [weak self, weak sheet] in
-            sheet?.close { if let self { RaceLauncher.circuit(event, from: self) } }
+            sheet?.close {
+                guard let self else { return }
+                if purchase { ArclineStore.shared.show(.campaign, from: self) }
+                else { RaceLauncher.circuit(event, from: self) }
+            }
         }
         present(sheet, animated: true)
     }
@@ -259,7 +282,7 @@ final class EventsViewController: ScreenController {
 private final class EventCard: UIControl {
     var onTap: (() -> Void)?
 
-    init(event: CircuitEvent, carClass: CarClass) {
+    init(event: CircuitEvent) {
         super.init(frame: .zero)
         let profile = Profile.shared
         translatesAutoresizingMaskIntoConstraints = false
@@ -291,11 +314,9 @@ private final class EventCard: UIControl {
         ])
 
         var status: (String, String, UIColor)?
-        if profile.wins < event.winsToUnlock {
-            status = ("lock.fill", event.winsToUnlock == 1 ? "1 WIN" : "\(event.winsToUnlock) WINS", UI.faint)
-            alpha = 0.55
-        } else if carClass > event.carClass {
-            status = ("exclamationmark.triangle.fill", "OVER CLASS", UI.magenta)
+        if let reason = RaceLauncher.lockReason(event) {
+            status = ("lock.fill", reason, UI.faint)
+            alpha = 0.65
         } else if profile.hasWon(event) {
             status = ("checkmark.seal.fill", "WON", UI.green)
         }

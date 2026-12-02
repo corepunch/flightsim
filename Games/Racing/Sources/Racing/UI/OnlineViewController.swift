@@ -91,6 +91,10 @@ final class OnlineViewController: ScreenController {
     }
 
     private func host() {
+        guard ArclineStore.shared.hosting else {
+            ArclineStore.shared.show(.hosting, from: self)
+            return
+        }
         let settings = MatchSettings(trackIndex: 0, trackSeed: TrackLibrary.all[0].seed, laps: 3)
         do {
             open(try RaceClient.host(name: profile.driver, room: profile.driver + "'S RACE", loadout: profile.selectedCar.loadout.encoded(), settings: settings))

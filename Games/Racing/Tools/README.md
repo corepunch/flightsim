@@ -24,7 +24,7 @@ a handling or assist change:
 Add `-menu.assist NO` to run any of them with the assist off.
 
 ```sh
-xcrun simctl launch --console-pty booted com.corepunch.arcline -autostart YES -driver casual -laps 1
+xcrun simctl launch --console-pty booted com.corepunch.arcline.free -autostart YES -driver casual -laps 1
 ```
 
 ## Synth soundtrack

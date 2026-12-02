@@ -24,8 +24,8 @@ It does not load any Apple account credentials.
 
 ## Local validation
 
-Arcline iOS keeps `com.corepunch.arcline`, its source version/build, original
-app icons, audio, privacy manifest, and `_arcline._udp` service. It is not
+Arcline iOS uses `com.corepunch.arcline.free` with its own icon, audio,
+privacy manifest, and `_arcline._udp` service. It is not
 packaged inside the flight app. The iOS device build uses arm64; simulator
 builds default to the host architecture. Arcline's former Mac Catalyst ID
 `com.racing.app.desktop` is reserved but no Catalyst bundle is built by Make.
@@ -55,7 +55,7 @@ Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 submits or holds App Store Connect credentials. The macOS build uses
 `com.corepunch.spacefight`. The app identity for the new Bastion Wing iOS listing is
 `com.corepunch.bastionwing`. The Arcline iOS identity is
-`com.corepunch.arcline`.
+`com.corepunch.arcline.free`.
 
 ## Kestrel Frontier iOS in-app purchases
 
@@ -90,3 +90,30 @@ credits even in the free chapter. Confirm that each successful credit pack
 transaction increments the balance once after a restart and that the fitted
 ship and upgrades take effect on the next solo launch. LAN and Game Center
 continue to use the arena loadout.
+
+## Arcline iOS in-app purchases
+
+Register a separate iOS App ID for `com.corepunch.arcline.free` and create
+an iOS-only App Store Connect record. Set the app price to free and attach
+these products to its first submission.
+
+| Reference name | Type | Product ID |
+| --- | --- | --- |
+| Full Campaign | Non-consumable | `com.corepunch.arcline.free.campaign` |
+| LAN Hosting | Non-consumable | `com.corepunch.arcline.free.lan-host` |
+| 5,000 Credits | Consumable | `com.corepunch.arcline.free.credits-5000` |
+
+The first chapter contains six free races. New chapters open after the
+previous race is won, subject to the campaign unlock and minimum vehicle
+performance. All races have free entry and fixed finish prizes. Restore
+purchases restores the campaign and hosting on the same Apple account.
+Credit purchases and spending are recorded locally with the career save.
+At review, check the chapter-two gate, the LAN host gate, and the credit
+purchase from Shop. Cancel each purchase once before completing it,
+verify that restoring the permanent purchases works, and confirm the credit
+grant survives restart and cannot be granted again for the same transaction.
+
+Stage the two new records before removing the old ones from sale. Kestrel's
+original app record also contains the macOS edition, so retire its iOS
+availability instead of removing the entire record if the Mac edition stays
+for sale. Keep the new and original numeric app IDs in the release notes.

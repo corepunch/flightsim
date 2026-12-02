@@ -14,7 +14,7 @@ final class MenuViewController: ScreenController {
     private let dots = PageDots()
     private let stats = StatBars(compact: true)
     private let garageTile = TileButton(title: "GARAGE", symbol: "wrench.and.screwdriver.fill")
-    private let dealerTile = TileButton(title: "DEALER", symbol: "tag.fill", tint: UI.amber)
+    private let dealerTile = TileButton(title: "SHOP", symbol: "tag.fill", tint: UI.amber)
     private let onlineTile = TileButton(title: "ONLINE", symbol: "antenna.radiowaves.left.and.right", tint: UI.magenta)
 
     /// What the showroom is showing, to rebuild only when the garage changed.
@@ -138,7 +138,6 @@ final class MenuViewController: ScreenController {
         let design = car.design
         carName.text = design.name
         var line = design.className
-        if let from = car.wonFrom { line += "  ·  WON FROM \(from)" }
         let upgrades = car.loadout.upgrades.reduce(0, +)
         if upgrades > 0 { line += "  ·  +\(upgrades) UPGRADES" }
         carLine.attributedText = NSAttributedString(string: line, attributes: [.kern: 1.4])
