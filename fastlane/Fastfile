@@ -14,7 +14,7 @@ platform :ios do
   end
 
   private_lane :app do
-    found = Spaceship::ConnectAPI::App.get(app_id: Store::APP_ID)
+    found = Spaceship::ConnectAPI::App.get(app_id: Store.app_id)
     UI.user_error!("App Store bundle identifier differs from #{Store::BUNDLE_ID}.") unless found.bundle_id == Store::BUNDLE_ID
     found
   end
@@ -113,7 +113,9 @@ platform :ios do
     require "fastlane_core/ipa_file_analyser"
     UI.user_error!("The IPA belongs to a different app.") unless FastlaneCore::IpaFileAnalyser.fetch_app_identifier(ipa) == Store::BUNDLE_ID
     UI.user_error!("The IPA version must match fastlane/version.txt (#{Store.version}).") unless FastlaneCore::IpaFileAnalyser.fetch_app_version(ipa) == Store.version
-    upload_to_testflight(api_key: connect, app_identifier: Store::BUNDLE_ID,
+    key = connect
+    app
+    upload_to_testflight(api_key: key, app_identifier: Store::BUNDLE_ID,
                          ipa: ipa, skip_waiting_for_build_processing: true,
                          distribute_external: false)
   end
