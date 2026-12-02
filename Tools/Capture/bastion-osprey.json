@@ -1,0 +1,60 @@
+{
+  "time": 1.5,
+  "skySeed": 4,
+  "eye": [
+    16,
+    10,
+    11
+  ],
+  "lookAt": [
+    -1,
+    0,
+    -2
+  ],
+  "fov": 47,
+  "hud": false,
+  "objects": [
+    {
+      "model": "ship:osprey",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "facing": [
+        -0.38,
+        0,
+        -1
+      ],
+      "bank": 0.37,
+      "throttle": 0.65
+    },
+    {
+      "model": "cap:Corvette:skarn",
+      "position": [
+        -22,
+        -10,
+        -110
+      ],
+      "facing": [
+        0.93,
+        0,
+        0.15
+      ]
+    },
+    {
+      "model": "ship:wasp",
+      "position": [
+        -34,
+        -4,
+        -44
+      ],
+      "facing": [
+        -0.6,
+        0.15,
+        -1
+      ],
+      "throttle": 0.85
+    }
+  ]
+}
