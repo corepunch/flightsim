@@ -36,7 +36,15 @@ private final class KestrelStore {
                 await transaction.finish()
             }
         }
-        Task { await refresh() }
+        Task {
+            await refresh()
+            for await result in Transaction.unfinished {
+                guard case .verified(let transaction) = result,
+                      Self.products.contains(transaction.productID) else { continue }
+                await refresh()
+                await transaction.finish()
+            }
+        }
     }
 
     @MainActor
@@ -123,19 +131,19 @@ private final class KestrelStore {
 }
 
 @objc(KestrelPurchases)
-final class KestrelPurchases: NSObject {
-    @objc static func start() { Task { @MainActor in KestrelStore.shared.start() } }
-    @objc static func refresh() { Task { @MainActor in await KestrelStore.shared.refresh() } }
-    @objc static func ownsCampaign() -> Bool { KestrelStore.shared.owns(KestrelStore.products[0]) }
-    @objc static func ownsHosting() -> Bool { KestrelStore.shared.owns(KestrelStore.products[1]) }
+public final class KestrelPurchases: NSObject {
+    @objc public static func start() { Task { @MainActor in KestrelStore.shared.start() } }
+    @objc public static func refresh() { Task { @MainActor in await KestrelStore.shared.refresh() } }
+    @objc public static func ownsCampaign() -> Bool { KestrelStore.shared.owns(KestrelStore.products[0]) }
+    @objc public static func ownsHosting() -> Bool { KestrelStore.shared.owns(KestrelStore.products[1]) }
 
     @objc(offerCampaignFrom:labels:)
-    static func offerCampaign(from presenter: UIViewController, labels: [String]) {
+    public static func offerCampaign(from presenter: UIViewController, labels: [String]) {
         Task { @MainActor in await KestrelStore.shared.offer(KestrelStore.products[0], from: presenter, labels: labels) }
     }
 
     @objc(offerHostingFrom:labels:)
-    static func offerHosting(from presenter: UIViewController, labels: [String]) {
+    public static func offerHosting(from presenter: UIViewController, labels: [String]) {
         Task { @MainActor in await KestrelStore.shared.offer(KestrelStore.products[1], from: presenter, labels: labels) }
     }
 }
