@@ -14,10 +14,6 @@ static uint64_t Bound(SplitMix64 *r, uint64_t n) {
       return (uint64_t)(product >> 64);
   }
 }
-NSArray<NSNumber *> *DeckPatternAllCases(void) {
-  return @[ @0, @1, @2, @3, @4, @5, @6, @7 ];
-}
-NSArray<NSNumber *> *WallPatternAllCases(void) { return @[ @0, @1, @2, @3 ]; }
 NSData *TrackSectionsPlan(TrackPath *path) {
   NSInteger n = path.sectionCount, per = TrackPathSectionSamples;
   NSMutableData *curvData =

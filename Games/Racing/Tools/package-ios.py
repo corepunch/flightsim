@@ -33,7 +33,7 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         UIDeviceFamily=[1, 2],
     )
     scene = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
-    scene["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"] = "Racing.AppSceneDelegate"
+    scene["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"] = "AppSceneDelegate"
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".racing-app-", dir=destination.parent) as work:
