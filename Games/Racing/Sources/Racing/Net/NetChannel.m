@@ -1,4 +1,6 @@
-#import "../Racing.h"
+#import "Net.h"
+#import "DatagramHeader.h"
+#import <QuartzCore/QuartzCore.h>
 const NSInteger NetChannelMaxDatagram = 1200, NetChannelMaxReliable = 800;
 @implementation NetChannel {
     id<DatagramLink> _link;

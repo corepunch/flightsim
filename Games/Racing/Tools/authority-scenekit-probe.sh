@@ -1,9 +1,12 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-out="$(mktemp -d "${TMPDIR:-/tmp}/arcline-authority-scenekit.XXXXXX")"
-trap 'rm -rf "$out"' EXIT HUP INT TERM
+out="build/authority-scenekit-probe"
+mkdir -p "$out"
+TMPDIR="$PWD/$out"
+export TMPDIR
 xcrun --sdk macosx clang -std=c11 -O2 -c Sources/Authority/RaceAuthority.c -o "$out/authority.o"
-xcrun --sdk macosx swiftc -parse-as-library -import-objc-header Sources/Authority/RaceAuthority.h \
-    Tools/authority-test/SceneKitDriverProbe.swift "$out/authority.o" -o "$out/probe"
+xcrun --sdk macosx clang -fobjc-arc -fmodules -fmodules-cache-path="$out/module-cache" -O2 \
+    Tools/authority-test/SceneKitDriverProbe.m "$out/authority.o" \
+    -framework Foundation -framework Metal -framework SceneKit -o "$out/probe"
 "$out/probe"

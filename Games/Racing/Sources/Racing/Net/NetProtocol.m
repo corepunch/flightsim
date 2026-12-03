@@ -1,4 +1,4 @@
-#import "../Racing.h"
+#import "Net.h"
 
 const uint16_t NetProtocolVersion = 3, NetProtocolPort = 27911;
 NSString *const NetProtocolServiceType = @"_arcline._udp";
