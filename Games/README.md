@@ -33,13 +33,18 @@ Games/<name>/
 
 Lookups go through `Sources/Shared/Shared.h`: the game's folder first,
 then the engine's own `Resources/`. A game can therefore also replace the
-engine's `UI/theme.json`, `UI/menus/*.json` or `Audio/*.mp3` by shipping a
+engine's `UI/theme.json`, `UI/screens/*.json` or `Audio/*.mp3` by shipping a
 file with the same path.
 
 Briefing art can ship as WebP alongside a PNG master of the same name. The
 bundler copies the WebP into the app and leaves the master in the repository.
 Regenerate a Kestrel Frontier portrait or expression at its original size with
 `cwebp -q 88 -m 4 -alpha_q 100 -sharp_yuv -metadata icc source.png -o source.webp`.
+
+The theme's `"style"` picks how every control is drawn: `"neon"` (the default:
+the main action is filled with the accent colour and glows, the others are
+tinted outlines) or `"heritage"` (the same shapes flat and squarer, with a
+keyline inside the filled button). `colors.accent` is the colour both use.
 
 The theme's `"motion"` picks how the front end moves: `"full"` (the default:
 text decodes, the wordmark glitches, scans sweep, panels are drawn by a beam),

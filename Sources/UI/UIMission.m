@@ -20,7 +20,7 @@ static SKLabelNode *Wrapped(SKLabelNode *label, CGFloat width, NSInteger lines) 
 @implementation UIMissionRows
 - (instancetype)initWithList:(MissionListModel *)list region:(CGRect)region compact:(BOOL)compact {
     if (!(self = [super init])) return nil;
-    const CGFloat height = compact ? 46 : 54, inset = 12, spacing = 4;
+    const CGFloat height = compact ? 52 : 60, inset = 14, spacing = 4;
     NSMutableArray<NSValue *> *rects = [NSMutableArray arrayWithCapacity:list.rows.count];
     static NSArray<NSString *> *ratings;
     static dispatch_once_t once;
@@ -31,21 +31,15 @@ static SKLabelNode *Wrapped(SKLabelNode *label, CGFloat width, NSInteger lines) 
         CGRect rect = CGRectMake(CGRectGetMinX(region), CGRectGetMaxY(region) - height * (i + 1),
                                  CGRectGetWidth(region), height);
         [rects addObject:BoxRect(rect)];
-        SKColor *ink = UIColorWithOpacity(selected ? UIAmber : UIInk, mission.open ? 1 : 0.35);
-        // A plain list: a rule under each row, and a band with a marker on the highlighted one.
-        SKSpriteNode *rule = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIInk, 0.18) size:CGSizeMake(CGRectGetWidth(rect), 1)];
-        rule.anchorPoint = CGPointZero;
-        rule.position = rect.origin;
-        [self addChild:rule];
+        SKColor *ink = UIColorWithOpacity(selected ? UIAccent : UIInk, mission.open ? 1 : 0.35);
+        // A plain list: a rule under each row, and the skin's selected card on the highlighted one.
         if (selected) {
-            SKSpriteNode *band = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIInk, 0.14) size:rect.size];
-            band.anchorPoint = CGPointZero;
-            band.position = rect.origin;
-            [self addChild:band];
-            SKSpriteNode *marker = [SKSpriteNode spriteNodeWithColor:ink size:CGSizeMake(3, height)];
-            marker.anchorPoint = CGPointZero;
-            marker.position = rect.origin;
-            [self addChild:marker];
+            [self addChild:UISkinCard(CGRectInset(rect, 0, 2), YES)];
+        } else {
+            SKSpriteNode *rule = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIInk, 0.18) size:CGSizeMake(CGRectGetWidth(rect), 1)];
+            rule.anchorPoint = CGPointZero;
+            rule.position = rect.origin;
+            [self addChild:rule];
         }
         // The number leads; the title sits over the status beside it. The
         // right edge carries the stars over the friends who are on the mission,
@@ -65,7 +59,7 @@ static SKLabelNode *Wrapped(SKLabelNode *label, CGFloat width, NSInteger lines) 
         CGFloat left = CGRectGetMaxX(number.frame) + inset;
         CGFloat titleRight = CGRectGetMinX(rating.frame) - inset, statusRight = CGRectGetMaxX(inner);
         if (mission.friends) {
-            SKLabelNode *friends = Line(mission.friends, 11, UIColorWithOpacity(UIFriendly, 1), YES, CGPointMake(CGRectGetMaxX(inner), lower));
+            SKLabelNode *friends = Line(mission.friends, 12, UIColorWithOpacity(UIFriendly, 1), YES, CGPointMake(CGRectGetMaxX(inner), lower));
             friends.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
             friends.numberOfLines = 1;
             friends.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -73,13 +67,13 @@ static SKLabelNode *Wrapped(SKLabelNode *label, CGFloat width, NSInteger lines) 
             [self addChild:friends];
             statusRight = CGRectGetMinX(friends.frame) - inset;
         }
-        SKLabelNode *name = Line(mission.title, 13, ink, YES, CGPointMake(left, upper));
+        SKLabelNode *name = Line(mission.title, 15, ink, YES, CGPointMake(left, upper));
         name.verticalAlignmentMode = SKLabelVerticalAlignmentModeBottom;
         name.numberOfLines = 1;
         name.lineBreakMode = NSLineBreakByTruncatingTail;
         name.preferredMaxLayoutWidth = MAX(1, titleRight - left);
         [self addChild:name];
-        SKLabelNode *status = Line(mission.status, 10, ink, NO, CGPointMake(left, lower));
+        SKLabelNode *status = Line(mission.status, 12, ink, NO, CGPointMake(left, lower));
         status.numberOfLines = 1;
         status.lineBreakMode = NSLineBreakByTruncatingTail;
         status.preferredMaxLayoutWidth = MAX(1, statusRight - left);

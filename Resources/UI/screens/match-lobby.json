@@ -1,0 +1,10 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "browser.lobby", "kicker": "browser.kicker", "children": [
+        { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "invite", "title": "invite.pilot", "icon": "join", "visible": "$canInvite" },
+        { "type": "Button", "action": "settings", "title": "browser.settings", "icon": "settings", "visible": "$hosting" },
+        { "type": "Button", "action": "confirm", "title": "browser.start", "icon": "start", "role": "primary",
+          "visible": "$hosting", "enabled": "$canStart" }
+    ] },
+    { "type": "List", "id": "pilots", "dataSource": "pilots", "style": "fitted", "width": "readable" }
+] }

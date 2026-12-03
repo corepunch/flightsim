@@ -82,6 +82,12 @@ static void CheckShop(void) {
     const ShopCatalog *catalog = ShopCatalogCurrent();
     CHECK(catalog && catalog->count == 9);
     if (!catalog || catalog->count < 9) return;
+    NSDictionary *models = JSONObject(FSJSON(FSURL(@"Data", @"showroom", @"json")), @"models");
+    for (int i = 0; i < catalog->count; i++) {
+        const ShopItem *item = &catalog->items[i];
+        if (item->choice) CHECK(ShipDefNamed(item->choice));
+        else CHECK(item->previewModel.length && JSONArray(models, item->previewModel).count > 0);
+    }
     const ShopItem *kite = &catalog->items[1], *armor = &catalog->items[8];
     NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
     NSURL *url = [directory URLByAppendingPathComponent:@"wallet.json"];
@@ -1317,38 +1323,166 @@ static NSData *ProgressFixture(NSUInteger version, BOOL started, NSUInteger unlo
     } format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
 }
 
+// A tree of the screen layout language from its JSON text; nil when it breaks the language.
+static ScreenTree *TreeFromText(NSString *text, NSMutableArray<NSString *> *problems) {
+    id json = [NSJSONSerialization JSONObjectWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+    return [ScreenTree treeWithJSON:json problems:problems ?: [NSMutableArray array]];
+}
+
+static BOOL RectIs(ScreenRect r, double x, double y, double width, double height) {
+    return NEAR(r.x, x, 1e-9) && NEAR(r.y, y, 1e-9) && NEAR(r.width, width, 1e-9) && NEAR(r.height, height, 1e-9);
+}
+
+static void CheckScreenTrees(void) {
+    // Every screen of every game is a tree of the one language: the flight
+    // games' and Arcline's files all load without a fault.
+    NSUInteger trees = 0;
+    for (NSString *folder in @[@"UI/screens", @"ArclineScreens"]) {
+        NSURL *directory = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:folder].URLByResolvingSymlinksInPath;
+        for (NSURL *url in [NSFileManager.defaultManager contentsOfDirectoryAtURL:directory includingPropertiesForKeys:nil
+                                                                         options:0 error:NULL]) {
+            if (![url.pathExtension isEqualToString:@"json"]) continue;
+            NSMutableArray<NSString *> *problems = [NSMutableArray array];
+            ScreenTree *tree = [ScreenTree treeWithJSON:FSJSON(url) problems:problems];
+            for (NSString *problem in problems) fprintf(stderr, "%s: %s\n", url.lastPathComponent.UTF8String, problem.UTF8String);
+            CHECK(tree && !problems.count);
+            trees++;
+        }
+    }
+    CHECK(trees >= 23);
+
+    // The language is closed: no private options, no misplaced or anonymous nodes.
+    NSString *toolbar = @"{ \"type\": \"Toolbar\", \"title\": \"menu.options\" }";
+    NSString *(^screen)(NSString *) = ^(NSString *body) {
+        return [NSString stringWithFormat:@"{ \"type\": \"Screen\", \"children\": [%@, %@] }", toolbar, body];
+    };
+    CHECK(TreeFromText(screen(@"{ \"type\": \"View\", \"id\": \"a\" }"), nil));
+    for (NSString *body in @[
+        @"{ \"type\": \"View\", \"id\": \"a\", \"offset\": [4, 0] }",           // a position of its own
+        @"{ \"type\": \"View\", \"id\": \"a\", \"color\": \"amber\" }",         // a colour of its own
+        @"{ \"type\": \"View\", \"id\": \"a\", \"width\": 300 }",               // a width of its own
+        @"{ \"type\": \"View\" }",                                              // nothing to bind
+        @"{ \"type\": \"Panel\", \"id\": \"a\" }",                              // not in the language
+        @"{ \"type\": \"Button\", \"action\": \"go\", \"icon\": \"next\" }",    // a button outside the toolbar
+        @"{ \"type\": \"List\", \"id\": \"a\" }",                               // no data source
+        @"{ \"type\": \"Grid\", \"columns\": [1], \"children\": [{ \"type\": \"View\", \"id\": \"a\" }, { \"type\": \"View\", \"id\": \"b\" }] }",
+        @"{ \"type\": \"UniformGrid\", \"columns\": 2, \"children\": [{ \"type\": \"View\", \"id\": \"a\" }, { \"type\": \"View\", \"id\": \"a\" }] }",
+    ]) {
+        NSMutableArray<NSString *> *problems = [NSMutableArray array];
+        CHECK(!TreeFromText(screen(body), problems) && problems.count);
+    }
+    CHECK(!TreeFromText(@"{ \"type\": \"Screen\", \"children\": [{ \"type\": \"View\", \"id\": \"a\" }] }", nil));
+    CHECK(!TreeFromText(@"{ \"type\": \"Screen\", \"children\": [{ \"type\": \"Toolbar\", \"children\": ["
+                         "{ \"type\": \"Button\", \"action\": \"go\", \"icon\": \"teleport\" }] }, { \"type\": \"View\", \"id\": \"a\" }] }", nil));
+
+    // The solver: a toolbar of 56 points, the back button leading, the others at the
+    // trailing end in the order written, and a body of equal cells under it.
+    ScreenTree *tree = TreeFromText(@"{ \"type\": \"Screen\", \"children\": ["
+        "{ \"type\": \"Toolbar\", \"title\": \"$title\", \"children\": ["
+        "  { \"type\": \"Button\", \"action\": \"back\", \"title\": \"$back\", \"icon\": \"back\", \"role\": \"back\" },"
+        "  { \"type\": \"Button\", \"action\": \"extra\", \"title\": \"$extra\", \"icon\": \"$extraIcon\", \"visible\": \"$hasExtra\","
+        "    \"selected\": \"$extraSelected\" },"
+        "  { \"type\": \"Button\", \"action\": \"go\", \"title\": \"$go\", \"icon\": \"launch\", \"role\": \"primary\", \"enabled\": \"$canGo\" } ] },"
+        "{ \"type\": \"UniformGrid\", \"id\": \"grid\", \"columns\": 2, \"children\": ["
+        "  { \"type\": \"View\", \"id\": \"left\" }, { \"type\": \"View\", \"id\": \"right\" } ] } ] }", nil);
+    CHECK(tree.nodes.count == 8);
+    CGFloat (^measure)(ScreenTreeNode *, NSString *) = ^CGFloat(ScreenTreeNode *node, NSString *text) { return text.length * 10; };
+    NSDictionary *values = @{ @"title": @"TITLE", @"back": @"BACK", @"extra": @"EXTRA", @"go": @"GO", @"hasExtra": @YES,
+                              @"extraIcon": @"save", @"extraSelected": @YES, @"canGo": @NO };
+    ScreenTreeLayout *layout = [[ScreenTreeLayout alloc] initWithTree:tree values:values size:CGSizeMake(960, 540)
+                                                                 safe:(ScreenEdges){ 0 } measure:measure];
+    NSUInteger back = [layout indexOf:@"back"], extra = [layout indexOf:@"extra"], go = [layout indexOf:@"go"];
+    CHECK(RectIs(layout.chrome.bar, 0, 0, 960, 56) && RectIs(layout.chrome.row, 24, 0, 912, 56));
+    CHECK(RectIs(layout.chrome.body, 48, 68, 864, 456) && !layout.chrome.compact);
+    CHECK(RectIs([layout frameAt:back], 24, 0, 100, 56));                       // icon 28 + gap 8 + label 40 + padding 24
+    CHECK(RectIs([layout frameAt:go], 856, 0, 80, 56) && RectIs([layout frameAt:extra], 738, 0, 110, 56));
+    CHECK(RectIs(layout.chrome.lane, 140, 0, 582, 56));                         // what the buttons leave the title
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"left"]], 48, 68, 422, 456));
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"right"]], 490, 68, 422, 456));
+    // Bound values reach the nodes that name them.
+    CHECK([[layout titleAt:go] isEqualToString:@"GO"] && ![layout enabledAt:go] && [layout enabledAt:back]);
+    CHECK([layout selectedAt:extra] && ![layout selectedAt:go] && [layout iconAt:extra] == ScreenIconSave);
+    CHECK([layout iconAt:go] == ScreenIconLaunch && [layout indexOf:@"absent"] == NSNotFound);
+
+    // A hidden button takes no room, and the others close up.
+    NSMutableDictionary *fewer = [values mutableCopy];
+    fewer[@"hasExtra"] = @NO;
+    layout = [[ScreenTreeLayout alloc] initWithTree:tree values:fewer size:CGSizeMake(960, 540) safe:(ScreenEdges){ 0 } measure:measure];
+    CHECK([layout hiddenAt:extra] && RectIs([layout frameAt:extra], 0, 0, 0, 0) && RectIs(layout.chrome.lane, 140, 0, 700, 56));
+
+    // A bar too narrow for its title gives up labels in order: plain actions,
+    // then back, and the primary action last. The title is never the first to go.
+    NSMutableDictionary *wide = [values mutableCopy];
+    wide[@"title"] = [@"" stringByPaddingToLength:30 withString:@"M" startingAtIndex:0];
+    ScreenTreeLayout *(^narrowed)(CGFloat) = ^(CGFloat width) {
+        return [[ScreenTreeLayout alloc] initWithTree:tree values:wide size:CGSizeMake(width, 540) safe:(ScreenEdges){ 0 } measure:measure];
+    };
+    layout = narrowed(600);
+    CHECK([layout collapsedAt:extra] && ![layout collapsedAt:back] && ![layout collapsedAt:go]);
+    layout = narrowed(544);
+    CHECK([layout collapsedAt:extra] && [layout collapsedAt:back] && ![layout collapsedAt:go]);
+    CHECK([layout frameAt:back].width == ScreenToolbarIconWidth && ScreenToolbarIconWidth >= 44);
+    layout = narrowed(480);
+    CHECK([layout collapsedAt:go] && [layout frameAt:go].width == ScreenToolbarIconWidth);
+
+    // The safe area moves the controls in, not the bar: its plate still reaches the edges.
+    layout = [[ScreenTreeLayout alloc] initWithTree:tree values:values size:CGSizeMake(874, 402)
+                                               safe:(ScreenEdges){ .top = 0, .left = 62, .bottom = 21, .right = 62 } measure:measure];
+    CHECK(RectIs(layout.chrome.bar, 0, 0, 874, 56) && RectIs(layout.chrome.row, 62, 0, 750, 56) && layout.chrome.compact);
+    CHECK(RectIs(layout.chrome.body, 74, 68, 726, 305));
+
+    // A Grid shares its row by its columns' weights; a readable node is a centred
+    // column; scrolling content on a short screen runs to the bottom edge.
+    ScreenTree *weighted = TreeFromText(screen(@"{ \"type\": \"Grid\", \"columns\": [1, 2], \"children\": ["
+        "{ \"type\": \"View\", \"id\": \"a\" }, { \"type\": \"View\", \"id\": \"b\", \"visible\": \"$b\" } ] }"), nil);
+    layout = [[ScreenTreeLayout alloc] initWithTree:weighted values:@{ @"b": @YES } size:CGSizeMake(960, 540) safe:(ScreenEdges){ 0 } measure:nil];
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"a"]], 48, 68, 844.0 / 3, 456));
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"b"]], 48 + 844.0 / 3 + 20, 68, 844.0 * 2 / 3, 456));
+    layout = [[ScreenTreeLayout alloc] initWithTree:weighted values:@{} size:CGSizeMake(960, 540) safe:(ScreenEdges){ 0 } measure:nil];
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"a"]], 48, 68, 864, 456));    // alone, a column has the row
+    ScreenTree *column = TreeFromText(screen(@"{ \"type\": \"View\", \"id\": \"a\", \"width\": \"readable\", \"scrolls\": true }"), nil);
+    layout = [[ScreenTreeLayout alloc] initWithTree:column values:nil size:CGSizeMake(1200, 700) safe:(ScreenEdges){ 0 } measure:nil];
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"a"]], 220, 68, 760, 616));
+    layout = [[ScreenTreeLayout alloc] initWithTree:column values:nil size:CGSizeMake(874, 402)
+                                               safe:(ScreenEdges){ .bottom = 21 } measure:nil];
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"a"]], 57, 68, 760, 334));
+
+    // The measurements the references ask for: targets a finger can hit, text that reads at a distance.
+    CHECK(ScreenToolbarHeight >= 44 && ScreenToolbarButtonSize >= 15 && ScreenToolbarKickerSize >= 12);
+}
+
 static void CheckScreenModels(void) {
     // The pause menu is its datasource: the same template shows either flight.
-    MenuModel *local = PauseMenuModel(NO, NO, @"SOUND: FULL"), *remote = PauseMenuModel(YES, YES, @"SOUND: FULL");
-    CHECK(local.choices.count == 6 && remote.choices.count == 6);
+    MenuModel *local = PauseMenuModel(NO, @"SOUND: FULL"), *remote = PauseMenuModel(YES, @"SOUND: FULL");
+    CHECK(local.choices.count == 5 && remote.choices.count == 5);
     CHECK([local.title isEqualToString:L10n(@"pause.title")] && [remote.title isEqualToString:L10n(@"pause.title_online")]);
-    CHECK([local.choices[1].title isEqualToString:L10n(@"pause.camera_chase")]);
-    CHECK([remote.choices[1].title isEqualToString:L10n(@"pause.camera_cockpit")]);
+    CHECK([local indexOfChoice:@"camera"] == NSNotFound && [remote indexOfChoice:@"camera"] == NSNotFound);
     NSUInteger sound = [local indexOfChoice:@"sound"], restart = [remote indexOfChoice:@"restart"];
-    CHECK(sound == 3 && [local.choices[sound].title isEqualToString:@"SOUND: FULL"]);
+    CHECK(sound == 2 && [local.choices[sound].title isEqualToString:@"SOUND: FULL"]);
     CHECK([local indexOfChoice:@"absent"] == NSNotFound);
-    CHECK([local choiceToActivateAt:restart] && ![remote choiceToActivateAt:restart] && ![local choiceToActivateAt:6]);
-    CHECK([[remote choiceToActivateAt:5].title isEqualToString:L10n(@"pause.leave")]);
-    CHECK([local indexByMoving:-1 from:0] == 5 && [local indexByMoving:1 from:5] == 0 && [local indexByMoving:1 from:2] == 3);
+    CHECK([local choiceToActivateAt:restart] && ![remote choiceToActivateAt:restart] && ![local choiceToActivateAt:5]);
+    CHECK([[remote choiceToActivateAt:4].title isEqualToString:L10n(@"pause.leave")]);
+    CHECK([local indexByMoving:-1 from:0] == 4 && [local indexByMoving:1 from:4] == 0 && [local indexByMoving:1 from:2] == 3);
     CHECK([[[MenuModel alloc] initWithTitle:nil hint:nil choices:nil] indexByMoving:1 from:0] == 0);
 
-    // Buttons take one column while they fit, then two, and only then shrink.
-    MenuGridMetrics metrics = { .rowHeight = 56, .minimumRowHeight = 30, .gap = 6, .columnWidth = 273, .maximumColumns = 2 };
-    MenuGrid tall = MenuGridFit(6, 356, CGSizeMake(900, 500), metrics);
-    CHECK(tall.columns == 1 && tall.rows == 6 && tall.rowHeight == 56 && tall.size.width == 356 && tall.size.height == 366);
-    MenuGrid low = MenuGridFit(6, 356, CGSizeMake(900, 250), metrics);
-    CHECK(low.columns == 2 && low.rows == 3 && low.rowHeight == 56 && low.size.width == 552 && low.size.height == 180);
-    MenuGrid narrow = MenuGridFit(6, 356, CGSizeMake(300, 250), metrics);
-    CHECK(narrow.columns == 2 && narrow.columnWidth == 147 && narrow.size.width == 300);
-    MenuGrid cramped = MenuGridFit(6, 356, CGSizeMake(900, 120), metrics);
-    CHECK(cramped.columns == 2 && cramped.rowHeight == 36 && cramped.size.height == 120);
-    CHECK(MenuGridFit(6, 356, CGSizeMake(900, 10), metrics).rowHeight == 30);
-    CHECK(MenuGridFit(0, 356, CGSizeMake(900, 500), metrics).size.height == 0);
-    CHECK(MenuGridFit(1, 356, CGSizeMake(900, 10), metrics).columns == 1);
-    CGRect frame = { { 100, 200 }, low.size };
-    CHECK(CGRectEqualToRect(MenuGridCell(low, frame, 0), CGRectMake(100, 324, 273, 56)));
-    CHECK(CGRectEqualToRect(MenuGridCell(low, frame, 2), CGRectMake(100, 200, 273, 56)));
-    CHECK(CGRectEqualToRect(MenuGridCell(low, frame, 3), CGRectMake(379, 324, 273, 56)));
+    // A Menu's buttons take one column while they fit, then two, and only then shrink,
+    // never below a finger's reach.
+    ScreenRowGrid tall = ScreenMenuFit(6, 900, 500);
+    CHECK(tall.columns == 1 && tall.rows == 6 && tall.rowHeight == 56 && tall.width == 356 && tall.height == 366);
+    ScreenRowGrid low = ScreenMenuFit(6, 900, 250);
+    CHECK(low.columns == 2 && low.rows == 3 && low.rowHeight == 56 && low.width == 552 && low.height == 180);
+    ScreenRowGrid narrow = ScreenMenuFit(6, 300, 250);
+    CHECK(narrow.columns == 2 && narrow.columnWidth == 147 && narrow.width == 300);
+    ScreenRowGrid cramped = ScreenMenuFit(6, 900, 160);
+    CHECK(cramped.columns == 2 && cramped.rowHeight == 49 + 1.0 / 3 && NEAR(cramped.height, 160, 1e-9));
+    CHECK(ScreenMenuFit(6, 900, 10).rowHeight == ScreenMenuMinimumRowHeight && ScreenMenuMinimumRowHeight >= 44);
+    CHECK(ScreenMenuFit(0, 900, 500).height == 0);
+    CHECK(ScreenMenuFit(1, 900, 10).columns == 1);
+    // The grid is centred in its frame; cells fill a column from the top.
+    ScreenRect frame = { 100, 200, 652, 240 };
+    ScreenRect top = ScreenRowCell(low, frame, 0), third = ScreenRowCell(low, frame, 2), fourth = ScreenRowCell(low, frame, 3);
+    CHECK(top.x == 150 && top.y == 230 && top.width == 273 && top.height == 56);
+    CHECK(third.x == 150 && third.y == 354 && fourth.x == 429 && fourth.y == 230);
 
     // The main menu's campaign row follows progress; only a desktop offers Quit.
     MenuModel *fresh = MainMenuModel((MainMenuFacts){ .canQuit = YES });
@@ -1600,6 +1734,7 @@ int main(void) {
         CheckLANSettings();
         CheckLANMatchResults();
         CheckScreenModels();
+        CheckScreenTrees();
         CheckProgressSaves();
         CheckRating();
         CheckConsole();

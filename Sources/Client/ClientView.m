@@ -397,7 +397,7 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
         .origin = ps->move.origin, .orientation = FlightViewOrientation(ps), .scale = 1,
         .throttle = ps->move.throttle, .hull = ps->hull, .boost = ps->move.boosting,
     };
-    [_refresh setPlayer:&me alive:alive interior:_cockpit];
+    [_refresh setPlayer:&me alive:alive interior:NO];
     _hadPlayer = YES;
 
     [self updateBolts:dt];
@@ -409,8 +409,7 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
 #pragma mark - Camera
 
 - (void)updateCamera:(float)dt player:(const PlayerState *)ps controls:(ControlState)c {
-    simd_float3 eye = _playerDef ? _playerDef->cockpitEye : RefCockpitEye;
-    _camera = FlightCameraUpdate(&_chase, ps, eye, _cockpit, FlightControls.shared.dynamicCamera, c.hat, dt, _time);
+    _camera = FlightCameraUpdate(&_chase, ps, RefCockpitEye, NO, FlightControls.shared.dynamicCamera, c.hat, dt, _time);
     [_refresh setCamera:_camera];
 }
 
@@ -469,7 +468,7 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
 
     HUDFrame f = {0};
     CGSize size = _refresh.viewSize;
-    FlightCameraSight(&f, _refresh, ps, _chase.seat, _cockpit);
+    FlightCameraSight(&f, _refresh, ps, _chase.seat, NO);
     f.mouseStick = _input.mouseStick;
     f.mouseCaptured = _input.mouseCaptured;
     f.throttle = ps->move.throttle;
@@ -481,7 +480,6 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
     f.playerDead = !ps->alive;
     f.respawning = [[self cs:CS_MODE] isEqualToString:@"deathmatch"];
     f.damageFlash = _damageFlash;
-    f.cockpit = _cockpit;
     f.secondary = ps->stats[STAT_SECONDARY];
     f.secondaryCapacity = ps->stats[STAT_SECONDARY_CAPACITY];
     f.secondaryName = L10nExpand([self cs:CS_SECONDARY_NAME]);
@@ -677,8 +675,7 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
         }
         contacts[n++] = k;
     }
-    if (_cockpit) [_refresh updateCockpit:f contacts:contacts count:n];
-    [_hud updateInstruments:f contacts:contacts count:n cockpit:(_cockpit && ps->params.gravity <= 0)];
+    [_hud updateInstruments:f contacts:contacts count:n cockpit:NO];
 }
 
 @end

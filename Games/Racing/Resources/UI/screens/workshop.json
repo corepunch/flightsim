@@ -1,0 +1,11 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "BODY & PAINT", "children": [
+        { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "apply", "title": "$apply", "icon": "confirm", "role": "primary",
+          "enabled": "$canApply" }
+    ] },
+    { "type": "UniformGrid", "columns": 2, "children": [
+        { "type": "View", "id": "studio" },
+        { "type": "View", "id": "parts" }
+    ] }
+] }

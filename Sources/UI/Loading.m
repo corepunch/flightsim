@@ -16,6 +16,9 @@ static NSArray<NSString *> *Tips(InputGuide *guide) {
     return L10nHasOwn(@"loading.tips") ? L10nList(@"loading.tips") : L10nList(@"loading.mission_tip");
 }
 
+@interface Loading () <UIScreenDelegate>
+@end
+
 @implementation Loading {
     SKNode *_root;
     SKNode *_progressContent, *_readyContent;
@@ -23,7 +26,8 @@ static NSArray<NSString *> *Tips(InputGuide *guide) {
     ScreenInsets _usedInsets;
     CGSize _laidOut;
     NSString *_title, *_kicker, *_detail, *_status;
-    SKLabelNode *_titleLabel, *_kickerLabel, *_detailLabel, *_statusLabel, *_percentLabel, *_tipLabel;
+    SKLabelNode *_detailLabel, *_statusLabel, *_percentLabel, *_tipLabel;
+    UIScreenView *_screen;
     SKShapeNode *_barFill;
     SKNode *_spinner;
     SKLabelNode *_startLabel;
@@ -110,12 +114,21 @@ static BOOL Inside(CGPoint fraction) {
 
 // Only a press that begins once the card is ready starts the mission: a touch
 // held through loading must not.
-- (void)pointerDown:(CGPoint)at { _armed = _readyToStart && Inside(at); }
+- (void)pointerDown:(CGPoint)at {
+    _armed = _readyToStart && Inside(at);
+    if (_armed) [_screen beginAt:PointMultiply(at, self.size)];
+}
+
+- (void)pointerUp:(CGPoint)at { [_screen endPress]; }
+- (void)pointerCancel { _armed = NO; [_screen endPress]; }
 
 - (void)pointerClick:(CGPoint)at {
-    if (_armed && _readyToStart && Inside(at)) _startRequested = YES;
+    // A press anywhere on the ready card starts the mission, as its button does.
+    if (_armed && _readyToStart && Inside(at) && ![_screen activateAt:PointMultiply(at, self.size)]) _startRequested = YES;
     _armed = NO;
 }
+
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action { _startRequested = YES; }
 
 - (BOOL)consumeStartRequest {
     BOOL requested = _startRequested;
@@ -167,17 +180,6 @@ static BOOL Inside(CGPoint fraction) {
     [_root addChild:[self motionBackdropWithSize:s]];
 
     SKTexture *hangar = self.hangarTexture;
-    if (hangar) {
-        SKSpriteNode *art = [SKSpriteNode spriteNodeWithTexture:hangar];
-        CGSize image = hangar.size;
-        CGFloat scale = MAX(s.width / MAX(image.width, 1), s.height / MAX(image.height, 1));
-        art.size = CGSizeMake(image.width * scale, image.height * scale);
-        art.position = CGPointMake(s.width * 0.5, s.height * 0.5);
-        [_root addChild:art];
-        SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:[SKColor colorWithWhite:0 alpha:0.55] size:s];
-        shade.anchorPoint = CGPointZero;
-        [_root addChild:shade];
-    }
 
     // A slow parallax star drift: bigger stars are "nearer" and move faster.
     srand48(4242);
@@ -206,16 +208,10 @@ static BOOL Inside(CGPoint fraction) {
 
     ScreenInsets safe = self.contentInsets;
     CGFloat x = MAX(MIN(60, s.width * 0.08), safe.left + 18), mid = MAX(250, s.height * 0.57);
-    _kickerLabel = Text(15, UIColorWithOpacity(UIInk, 0.6), SKLabelHorizontalAlignmentModeLeft);
-    _kickerLabel.text = _kicker;
-    _kickerLabel.position = CGPointMake(x, mid + 52);
-    [_root addChild:_kickerLabel];
-
-    _titleLabel = Text(MIN(48, s.width / 22), UIColorWithOpacity(UIInk, 1), SKLabelHorizontalAlignmentModeLeft);
-    _titleLabel.fontName = UIInterfaceBoldFont;
-    _titleLabel.text = _title;
-    _titleLabel.position = CGPointMake(x, mid);
-    [_root addChild:_titleLabel];
+    _screen = [UIScreenView screenNamed:@"loading" size:s insets:safe values:@{
+        @"title": _title ?: @"", @"kicker": _kicker ?: @"", @"ready": @(_readyToStart),
+    } delegate:self];
+    if (_screen) [_root addChild:_screen];
 
     _detailLabel = Text(15, UIColorWithOpacity(UIAmber, 0.85), SKLabelHorizontalAlignmentModeLeft);
     _detailLabel.text = _detail;
@@ -228,7 +224,7 @@ static BOOL Inside(CGPoint fraction) {
     [_root addChild:_progressContent];
     _barWidth = MAX(1, MIN(720, s.width - 2 * x - 80));
     CGFloat barY = 104;
-    [_progressContent addChild:UISkewedShape(CGRectMake(x - 3, barY - 3, _barWidth + 6, 12),
+    [_progressContent addChild:UIRoundedShape(CGRectMake(x - 3, barY - 3, _barWidth + 6, 12),
                                     UIColorWithOpacity(UIInk, 0.45), UIColorWithOpacity(UIInk, 0.05))];
     _barFill = [SKShapeNode node];
     _barFill.lineWidth = 0;
@@ -319,7 +315,7 @@ static BOOL Inside(CGPoint fraction) {
 
 - (void)applyProgress {
     _barFill.hidden = _shown <= 0;
-    UISetSkewedBar(_barFill, _barWidth * _shown, 6);
+    UISetRoundedBar(_barFill, _barWidth * _shown, 6);
     _percentLabel.text = [NSString stringWithFormat:@"%3d%%", (int)roundf(_shown * 100)];
 }
 

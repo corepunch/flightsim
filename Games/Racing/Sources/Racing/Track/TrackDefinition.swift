@@ -1,4 +1,4 @@
-import UIKit
+import Foundation
 import simd
 
 /// One distortion of the master curve. The curve starts as a flat circle of control
@@ -372,6 +372,18 @@ enum TrackLibrary {
         TrackDefinition(name: "Cryo Loop", seed: 37, curve: .circuit(seed: 37), theme: .cryo),
         TrackDefinition(name: "Acid Spire", seed: 53, curve: .circuit(seed: 53), theme: .acid, banking: 1.3),
     ]
+
+    static let career: [TrackDefinition] = [
+        "Pit District", "Breakwater East", "Coldwater Loop", "Container Quay", "Slag Road", "Signal Hill",
+        "Meridian West", "Ash Viaduct", "Lake Road", "Glassworks", "South Jetty", "Station Cut",
+        "Switchback", "Aurora Ridge", "Ironworks", "Reactor Ring", "Service Cut", "Workshop Mile",
+        "Signal Causeway", "Omega Heights", "Mirror Docks", "Night Crossing", "West Approach", "Arcline Grand Circuit"
+    ].enumerated().map { index, name in
+        let seed = UInt64(211 + 17 * index)
+        return TrackDefinition(name: name, seed: seed, curve: .circuit(seed: seed),
+                               theme: TrackTheme.all[index % TrackTheme.all.count],
+                               halfWidth: 9 + Float(index % 4), banking: 0.8 + Float(index % 3) * 0.2)
+    }
 
     /// Any seed gives a complete circuit: curve, city and textures.
     static func generated(seed: UInt64) -> TrackDefinition {

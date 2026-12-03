@@ -228,6 +228,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     [_scene.rootNode addChildNode:_cameraNode];
 
     _playerNode = [SCNNode node];
+    _cockpit = nil;
     _playerNode.name = @"Player";
     _playerNode.hidden = YES;
     [_scene.rootNode addChildNode:_playerNode];
@@ -282,10 +283,6 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 
     [self buildCommon:NO];
 
-    _cockpit = [[Cockpit alloc] initWithDevice:_device];
-    _cockpit.node.simdPosition = RefCockpitEye;
-    _cockpit.node.hidden = YES;
-    [_playerNode addChildNode:_cockpit.node];
     [SCNTransaction commit];
     [SCNTransaction flush];
     _postPending = YES;
@@ -617,6 +614,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     if (!def) return;
     _playerView = [ShipView shipWithDefinition:def smoke:YES];
     [_playerNode addChildNode:_playerView.node];
+    _cockpit.node.simdPosition = def->cockpitEye;
     [_cockpit setSelfGeometry:[ShipView geometryForDefinition:def]];
     _playerShown = NO;   // a new hull: reset the alive/hidden bookkeeping
 }
@@ -638,6 +636,13 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _playerNode.simdOrientation = p->orientation;
     if (alive) [_playerView updateThrottle:p->throttle boost:p->boost hull:p->hull alive:YES dt:_dt];
     BOOL aircraft = _playerView.definition && _playerView.definition->params.gravity > 0;
+    if (interior && !aircraft && !_cockpit) {
+        _cockpit = [[Cockpit alloc] initWithDevice:_device];
+        const ShipDef *def = _playerView.definition;
+        _cockpit.node.simdPosition = def ? def->cockpitEye : RefCockpitEye;
+        if (def) [_cockpit setSelfGeometry:[ShipView geometryForDefinition:def]];
+        [_playerNode addChildNode:_cockpit.node];
+    }
     _engineLight.light.intensity = alive && _playerView && !aircraft ? 60 + 900 * _playerView.exhaust.level : 0;
     _playerView.model.hidden = interior && !aircraft;
     _cockpit.node.hidden = !interior || aircraft;
@@ -790,8 +795,12 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 }
 
 - (void)renderDisplaysWithQueue:(id<MTLCommandQueue>)queue time:(NSTimeInterval)time {
-    [_backdrop.terrain bakeWithQueue:queue];
+    [self bakeTerrainWithQueue:queue];
     [_cockpit renderDisplaysWithQueue:queue time:time];
+}
+
+- (void)bakeTerrainWithQueue:(id<MTLCommandQueue>)queue {
+    [_backdrop.terrain bakeWithQueue:queue];
 }
 
 @end

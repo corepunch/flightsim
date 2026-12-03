@@ -16,7 +16,7 @@ final class TuneViewController: ScreenController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        buildLayout(below: addHeader("GARAGE"))
+        buildLayout()
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: Profile.didChange, object: nil)
     }
 
@@ -26,12 +26,21 @@ final class TuneViewController: ScreenController {
         refresh()
     }
 
+    /// `-screen workshop` opens the body editor over the garage.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard UserDefaults.standard.string(forKey: "screen") == "workshop", !didOpenWorkshop else { return }
+        didOpenWorkshop = true
+        openBody()
+    }
+    private var didOpenWorkshop = false
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         showroom.isPlaying = false
     }
 
-    private func buildLayout(below header: UIView) {
+    private func buildLayout() {
         badge.setContentHuggingPriority(.required, for: .horizontal)
         let head = UI.stack([badge, carName], axis: .horizontal, spacing: 10, alignment: .center)
         rows = UpgradeKind.allCases.map { kind in
@@ -58,7 +67,7 @@ final class TuneViewController: ScreenController {
             guard let self, self.shown.indices.contains(i) else { return }
             self.profile.select(self.shown[i].id)
         }
-        placeBody(UI.columns(preview, controls), below: header)
+        show("garage", views: ["car": preview, "upgrades": controls])
     }
 
     @objc private func changed() {
@@ -208,10 +217,15 @@ final class DealerViewController: ScreenController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let header = addHeader("DEALER")
         badge.setContentHuggingPriority(.required, for: .horizontal)
         let head = UI.stack([badge, carName], axis: .horizontal, spacing: 10, alignment: .center)
-        let info = UI.stack([carLine, head, stats, buy], spacing: 8)
+        let credits = GlowButton("BUY 5,000 CREDITS", tint: UI.amber, size: 14)
+        credits.heightAnchor.constraint(equalToConstant: CGFloat(ShopCreditButtonHeight)).isActive = true
+        credits.onTap = { [weak self] in
+            guard let self else { return }
+            Task { await ArclineStore.shared.buyCredits(from: self) }
+        }
+        let info = UI.stack([carLine, head, stats, buy, credits], spacing: 8)
         info.setCustomSpacing(16, after: head)
         info.setCustomSpacing(22, after: stats)
         buy.heightAnchor.constraint(equalToConstant: CGFloat(ShopBuyButtonHeight)).isActive = true
@@ -220,7 +234,7 @@ final class DealerViewController: ScreenController {
         let preview = UI.stack([showroom, dots], spacing: 8)
         carName.adjustsFontSizeToFitWidth = true
         carName.minimumScaleFactor = 0.65
-        placeBody(UI.columns(preview, UI.scrollColumn(info, centered: true), spacing: CGFloat(ShopColumnGutter)), below: header)
+        show("shop", views: ["car": preview, "offer": UI.scrollColumn(info, centered: true)])
         showroom.setCars(catalog.map(\.design), selected: 0)
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: Profile.didChange, object: nil)
     }
@@ -289,22 +303,6 @@ final class SettingsViewController: ScreenController, UITextFieldDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let title = UI.label("SETTINGS", UI.font(22, .black))
-        title.accessibilityTraits = .header
-        let close = CircleButton(symbol: "xmark", size: 36)
-        close.accessibilityLabel = "Close"
-        close.onTap = { [weak self] in self?.dismiss(animated: true) }
-        var privacyStyle = UIButton.Configuration.plain()
-        privacyStyle.title = "Privacy Policy"
-        privacyStyle.baseForegroundColor = UI.cyan
-        let privacy = UIButton(configuration: privacyStyle, primaryAction: UIAction { _ in
-            guard let url = URL(string: "https://corepunch.github.io/racing/privacy.html") else { return }
-            UIApplication.shared.open(url)
-        })
-        privacy.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        privacy.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let header = UI.stack([title, privacy, close], axis: .horizontal, alignment: .center)
-
         nameField.text = profile.driver
         nameField.font = UI.font(17, .black)
         nameField.textColor = .white
@@ -343,17 +341,12 @@ final class SettingsViewController: ScreenController, UITextFieldDelegate {
 
         let driver = UI.scrollColumn(UI.stack([nameCard, record, reset, footer], spacing: 10))
         let preferences = UI.scrollColumn(UI.stack([assist, sound, haptics], spacing: 10))
-        let columns = UI.columns(driver, preferences)
-        view.addSubview(header)
-        let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: safe.topAnchor),
-            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: UI.gutter),
-            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -UI.gutter),
-            header.heightAnchor.constraint(equalToConstant: 56),
-        ])
-        placeBody(columns, below: header)
+        show("settings", views: ["driver": driver, "preferences": preferences])
+    }
 
+    override func screen(_ screen: ScreenTreeView, perform action: String) {
+        if action == "back" { dismiss(animated: true) }
+        else if let url = URL(string: "https://corepunch.github.io/racing/privacy.html") { UIApplication.shared.open(url) }
     }
 
     private func toggleRow(_ title: String, _ detail: String, on: Bool, change: @escaping (Bool) -> Void) -> UIView {
@@ -382,12 +375,15 @@ final class SettingsViewController: ScreenController, UITextFieldDelegate {
     }
 
     private func confirmReset() {
-        let sheet = SheetController.confirm(title: "RESET CAREER?",
-                                            message: "Cars, upgrades, parts, credits and wins go back to the start. This can't be undone.",
-                                            confirm: "RESET EVERYTHING", tint: UI.magenta) { [weak self] in
+        let message = profile.hasCreditPurchases
+            ? "Race records and story progress go back to the start. Your garage and credit balance stay with you."
+            : "Race records, cars, upgrades, parts and credits go back to the start."
+        let sheet = SheetController.confirm(title: "RESET CAREER?", message: message,
+                                            confirm: "RESET CAREER", tint: UI.magenta) { [weak self] in
             self?.profile.reset()
             self?.dismiss(animated: true)
         }
         present(sheet, animated: true)
     }
+
 }

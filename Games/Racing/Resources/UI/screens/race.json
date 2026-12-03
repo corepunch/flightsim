@@ -1,0 +1,10 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "RACE", "children": [
+        { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
+        { "type": "Readout", "dataSource": "credits" }
+    ] },
+    { "type": "Grid", "columns": [1, 2], "children": [
+        { "type": "View", "id": "selection" },
+        { "type": "View", "id": "events" }
+    ] }
+] }

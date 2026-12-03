@@ -1,13 +1,15 @@
+import ScreenTree
 import UIKit
 import simd
 
-/// Shared look: wide heavy type, cyan and magenta on near-black.
+/// Shared look: wide heavy type, cyan and magenta on near-black. The colours are the skin's
+/// (UI/skin.json): its ink, its accent, its background and its panel.
 enum UI {
-    static let cyan = UIColor(red: 0.10, green: 0.90, blue: 1.00, alpha: 1)
-    static let magenta = UIColor(red: 1.00, green: 0.18, blue: 0.62, alpha: 1)
-    static let amber = UIColor(red: 1.00, green: 0.72, blue: 0.15, alpha: 1)
-    static let ink = UIColor(red: 0.03, green: 0.04, blue: 0.08, alpha: 1)
-    static let panel = UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 0.92)
+    static let cyan = Skin.color("ink")
+    static let magenta = Skin.color("accent")
+    static let amber = Skin.color("amber")
+    static let ink = Skin.color("background")
+    static let panel = Skin.color("panel").withAlphaComponent(0.92)
     static let dim = UIColor(white: 1, alpha: 0.55)
 
     static func font(_ size: CGFloat, _ weight: UIFont.Weight = .heavy, wide: Bool = true) -> UIFont {
@@ -68,14 +70,8 @@ final class GlowButton: UIButton {
         titleLabel?.adjustsFontSizeToFitWidth = true
         titleLabel?.minimumScaleFactor = 0.6
         setTitleColor(filled ? UI.ink : tint, for: .normal)
-        backgroundColor = filled ? tint : tint.withAlphaComponent(0.1)
-        layer.cornerRadius = 10
-        layer.borderWidth = filled ? 0 : 1.5
-        layer.borderColor = tint.withAlphaComponent(0.8).cgColor
-        layer.shadowColor = tint.cgColor
-        layer.shadowRadius = filled ? 14 : 0
-        layer.shadowOpacity = filled ? 0.6 : 0
-        layer.shadowOffset = .zero
+        layer.cornerRadius = Skin.cornerRadius
+        restyle(tint: tint, filled: filled)
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
 
@@ -87,24 +83,23 @@ final class GlowButton: UIButton {
         didSet {
             UIView.animate(withDuration: 0.1) {
                 self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
-                self.alpha = self.isHighlighted ? 0.8 : (self.isEnabled ? 1 : 0.35)
+                self.alpha = self.isHighlighted ? 0.8 : (self.isEnabled ? 1 : CGFloat(ScreenSkinDisabledOpacity))
             }
         }
     }
 
     override var isEnabled: Bool {
-        didSet { alpha = isEnabled ? 1 : 0.35 }
+        didSet { alpha = isEnabled ? 1 : CGFloat(ScreenSkinDisabledOpacity) }
     }
 
-    /// Recolours a button whose meaning changes (BUY → OWNED, READY → NOT READY).
+    /// Recolours a button whose meaning changes (BUY → OWNED, READY → NOT READY). Filled is the
+    /// skin's lit surface; otherwise its tinted outline.
     func restyle(tint: UIColor, filled: Bool) {
         setTitleColor(filled ? UI.ink : tint, for: .normal)
-        backgroundColor = filled ? tint : tint.withAlphaComponent(0.1)
-        layer.borderWidth = filled ? 0 : 1.5
-        layer.borderColor = tint.withAlphaComponent(0.8).cgColor
-        layer.shadowColor = tint.cgColor
-        layer.shadowRadius = filled ? 14 : 0
-        layer.shadowOpacity = filled ? 0.5 : 0
+        backgroundColor = filled ? tint : tint.withAlphaComponent(CGFloat(ScreenSkinTintOpacity))
+        layer.borderWidth = filled ? 0 : CGFloat(ScreenSkinOutlineWidth)
+        layer.borderColor = tint.withAlphaComponent(CGFloat(ScreenSkinOutlineOpacity)).cgColor
+        Skin.glow(layer, tint, on: filled)
     }
 
     @objc private func tapped() {

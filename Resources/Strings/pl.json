@@ -56,7 +56,6 @@
       "G odpala torpedę w wybrany cel. Celuj w podsystem, aby unieszkodliwić okręt główny.",
       "Najpierw niszcz generatory osłon: osłonięte okręty główne wytrzymują trafienia torped.",
       "Z ustawia pełny ciąg, X go odcina. Zwolnij, aby ciaśniej skręcać w walce.",
-      "C przełącza widok z kokpitu i kamerę pościgową.",
       "Kliknij, aby przechwycić mysz. Lewy przycisk strzela, prawy odpala pocisk, a kliknięcie kółka wybiera cel.",
       "W trybie Prostym ruch na boki skręca statek, a w Eksperckim powoduje przechył. Wypróbuj trackball.",
       "Przewijaj kółko do przodu, aby zwiększyć ciąg, lub do tyłu, aby zwolnić.",
@@ -87,8 +86,6 @@
     "pause.hint": "MISJA WSTRZYMANA  /  WZNÓW, GDY BĘDZIESZ GOTOWY",
     "pause.hint_online": "LOT SIECIOWY TRWA NADAL",
     "pause.resume": "WZNÓW LOT",
-    "pause.camera_cockpit": "KAMERA: KOKPIT",
-    "pause.camera_chase": "KAMERA: POŚCIG",
     "pause.restart": "POWTÓRZ MISJĘ",
     "pause.restart_host_only": "RESTART TYLKO OFFLINE",
     "pause.missions": "WRÓĆ DO MISJI",
@@ -113,7 +110,6 @@
       "Prędkość",
       "Dopalacz",
       "Odchylenie / przechył",
-      "Kamera / pomoc",
       "Odwróć pochylenie",
       "Joystick"
     ],
@@ -125,7 +121,6 @@
       "KÓŁKO / W S  ·  Z PEŁNY / X ODCIĘCIE",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H lub F1",
       "I",
       "DRĄŻEK I DŹWIGNIA · B1 OGIEŃ · B5 POCISK · B6 CEL"
     ],
@@ -375,7 +370,6 @@
       "Następny cel",
       "Przechył",
       "Dopalacz",
-      "Kamera",
       "Pauza"
     ],
     "controls.guide.boost": "Przy pełnej prędkości trzymaj ↑",

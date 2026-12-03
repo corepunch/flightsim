@@ -57,9 +57,9 @@ if [[ -n $platform ]]; then
     plutil -insert CFBundleSupportedPlatforms -json "[\"$([[ $platform == iphoneos ]] && print iPhoneOS || print iPhoneSimulator)\"]" "$APP/Info.plist"
     plutil -insert MinimumOSVersion -string 16.0 "$APP/Info.plist"
     icon_info=$mobile/AppIcon-Info.plist
-    xcrun --sdk "$platform" actool --compile "$APP" --platform "$platform" \
+    xcrun --sdk "$platform" actool --compile "$PWD/$APP" --platform "$platform" \
         --minimum-deployment-target 16.0 --target-device iphone --target-device ipad \
-        --app-icon AppIcon --output-partial-info-plist "$icon_info" Resources/Assets.xcassets
+        --app-icon AppIcon --output-partial-info-plist "$PWD/$icon_info" "$PWD/Resources/Assets.xcassets"
     /usr/libexec/PlistBuddy -c "Merge $icon_info" "$APP/Info.plist"
 else
     bundle_resources=$APP/Contents/Resources

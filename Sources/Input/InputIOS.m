@@ -104,7 +104,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     GCExtendedGamepad *pad = _controller.extendedGamepad;
     self.controlGuide = InputGuideMake(pad ? InputSchemeGamepad : InputSchemeTouch, _controller.vendorName, (InputPadSymbols){
         .leftStick = pad.leftThumbstick.sfSymbolsName, .rightStick = pad.rightThumbstick.sfSymbolsName,
-        .a = pad.buttonA.sfSymbolsName, .b = pad.buttonB.sfSymbolsName, .x = pad.buttonX.sfSymbolsName, .y = pad.buttonY.sfSymbolsName,
+        .a = pad.buttonA.sfSymbolsName, .b = pad.buttonB.sfSymbolsName, .y = pad.buttonY.sfSymbolsName,
         .leftTrigger = pad.leftTrigger.sfSymbolsName, .rightTrigger = pad.rightTrigger.sfSymbolsName,
         .leftShoulder = pad.leftShoulder.sfSymbolsName, .rightShoulder = pad.rightShoulder.sfSymbolsName,
         .menu = pad.buttonMenu.sfSymbolsName,
@@ -187,7 +187,6 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
                ((GCControllerButtonInput *)element).isPressed) {
         if (element == pad.buttonA) _controllerActions |= InputActionConfirm;
         else if (element == pad.buttonB) _controllerActions |= _flying ? InputActionSecondary : InputActionBack;
-        else if (element == pad.buttonX && _flying) _controllerActions |= InputActionToggleCamera;
         else if (element == pad.buttonY && _flying) _controllerActions |= InputActionTarget;
         // Menu (Start) and Options (Select, View, Share) both pause, as each is
         // the pause button on some pad.

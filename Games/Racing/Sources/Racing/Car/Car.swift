@@ -342,9 +342,10 @@ final class Car {
         return r < 0 ? r + length : r
     }
 
-    func giveBoost() {
-        if boost < Self.boostTime * 0.5 { pendingBoost = true }
-        boost = Self.boostTime
+    func giveBoost(multiplier: Float) {
+        let duration = Self.boostTime * multiplier
+        if boost < duration * 0.5 { pendingBoost = true }
+        boost = duration
     }
 
     // MARK: - Per frame

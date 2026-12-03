@@ -1,5 +1,11 @@
 {
+  "style": "heritage",
   "colors": {
+    "accent": [
+      0.95,
+      0.69,
+      0.31
+    ],
     "ink": [
       0.88,
       0.83,
@@ -120,8 +126,7 @@
     "bodyMedium": "Georgia"
   },
   "metrics": {
-    "slant": 0.36,
-    "readoutChamfer": 9.0
+    "cornerRadius": 5
   },
   "motion": "fade",
   "gunsight": "ringAndBead"

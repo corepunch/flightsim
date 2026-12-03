@@ -41,6 +41,9 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         stage.mkdir()
         shutil.copy2(executable, stage / "Racing")
         shutil.copytree(RESOURCES / "Audio", stage / "Audio")
+        shutil.copytree(RESOURCES / "Story", stage / "Story")
+        # The skin and the screen trees (ScreenTree.h).
+        shutil.copytree(RESOURCES / "UI", stage / "UI")
         shutil.copy2(RESOURCES / "PrivacyInfo.xcprivacy", stage / "PrivacyInfo.xcprivacy")
         icons = Path(work) / "AppIcon-Info.plist"
         subprocess.run([

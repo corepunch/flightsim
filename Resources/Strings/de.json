@@ -56,7 +56,6 @@
       "G feuert einen Torpedo auf das gewählte Ziel. Ziele auf ein Teilsystem, um ein Großkampfschiff lahmzulegen.",
       "Zerstöre zuerst die Schildgeneratoren: Schilde schützen Großkampfschiffe vor Torpedos.",
       "Z gibt vollen Schub, X stoppt ihn. Mit weniger Tempo fliegst du engere Kurven.",
-      "C wechselt zwischen Cockpit- und Verfolgerkamera.",
       "Klicke, um die Maus einzufangen. Linksklick feuert, Rechtsklick startet eine Rakete, Mausradklick wählt ein Ziel.",
       "Im einfachen Modus steuert seitliche Bewegung die Richtung, im Expertenmodus die Rolle. Probiere einen Trackball aus.",
       "Scrolle vorwärts für mehr Schub oder rückwärts zum Abbremsen.",
@@ -87,8 +86,6 @@
     "pause.hint": "MISSION PAUSIERT  /  BEI BEREITSCHAFT FORTSETZEN",
     "pause.hint_online": "ONLINE-FLUG LÄUFT WEITER",
     "pause.resume": "FLUG FORTSETZEN",
-    "pause.camera_cockpit": "KAMERA: COCKPIT",
-    "pause.camera_chase": "KAMERA: VERFOLGER",
     "pause.restart": "MISSION NEU STARTEN",
     "pause.restart_host_only": "NEUSTART NUR OFFLINE",
     "pause.missions": "ZUR MISSIONSWAHL",
@@ -113,7 +110,6 @@
       "Geschwindigkeit",
       "Boost",
       "Gieren / Rollen",
-      "Kamera / Hilfe",
       "Nickachse umkehren",
       "Joystick"
     ],
@@ -125,7 +121,6 @@
       "SCROLLEN / W S  ·  Z VOLL / X STOPP",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H oder F1",
       "I",
       "STICK + SCHUBHEBEL · B1 FEUER · B5 RAKETE · B6 ZIEL"
     ],
@@ -375,7 +370,6 @@
       "Nächstes Ziel",
       "Rollen",
       "Schub",
-      "Kamera",
       "Pause"
     ],
     "controls.guide.boost": "Bei vollem Tempo ↑ halten",

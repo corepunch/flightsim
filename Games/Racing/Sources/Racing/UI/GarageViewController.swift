@@ -3,7 +3,7 @@ import SceneKit
 import UIKit
 import simd
 
-final class GarageViewController: UIViewController {
+final class GarageViewController: ScreenController {
     private var build: GarageBuild
     private let onApply: (GarageBuild) -> Void
     private var category: CarSlot = .frame
@@ -23,7 +23,6 @@ final class GarageViewController: UIViewController {
     private var tabs: [CarSlot: UIButton] = [:]
     private var cards: [GaragePartCard] = []
     private var swatches: [GarageSwatch] = []
-    private let apply = GlowButton("APPLY BUILD", filled: true, size: 16)
 
     private static let palette: [GaragePaint] = [
         GaragePaint(0xCEE1EF), GaragePaint(0x35D2DD), GaragePaint(0xEA548B),
@@ -48,6 +47,11 @@ final class GarageViewController: UIViewController {
         showCategory()
     }
 
+    override func screen(_ screen: ScreenTreeView, perform action: String) {
+        if action == "apply" { onApply(build) }
+        dismiss(animated: true)
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         studio.isPlaying = true
@@ -58,22 +62,7 @@ final class GarageViewController: UIViewController {
         studio.isPlaying = false
     }
 
-    override var prefersStatusBarHidden: Bool { true }
-    override var prefersHomeIndicatorAutoHidden: Bool { true }
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
-
     private func buildLayout() {
-        let title = UI.label("GARAGE", UI.font(26, .black))
-        title.accessibilityTraits = .header
-        let back = GlowButton("BACK", size: 11)
-        back.onTap = { [weak self] in self?.dismiss(animated: true) }
-        back.accessibilityHint = "Discards changes made during this visit"
-        back.widthAnchor.constraint(equalToConstant: 70).isActive = true
-        let header = UIStackView(arrangedSubviews: [title, back])
-        header.alignment = .center
-        header.spacing = 12
-        header.translatesAutoresizingMaskIntoConstraints = false
-
         let tabsRow = UIStackView()
         tabsRow.distribution = .fillEqually
         tabsRow.spacing = 4
@@ -119,12 +108,6 @@ final class GarageViewController: UIViewController {
         panel.setCustomSpacing(3, after: paintHeader)
         panel.translatesAutoresizingMaskIntoConstraints = false
 
-        apply.onTap = { [weak self] in
-            guard let self else { return }
-            self.onApply(self.build)
-            self.dismiss(animated: true)
-        }
-
         context.heightAnchor.constraint(equalToConstant: 44).isActive = true
         context.layer.cornerRadius = 8
         context.backgroundColor = UI.panel
@@ -143,21 +126,9 @@ final class GarageViewController: UIViewController {
 
         studio.translatesAutoresizingMaskIntoConstraints = false
         dimensions.accessibilityLabel = "Car length and width"
-        let controls = UI.stack([UI.scrollColumn(panel), apply], spacing: 8)
-        let columns = UI.columns(studio, controls, leadingShare: 0.44, spacing: 16)
-        [header, columns, dimensions].forEach(view.addSubview)
-        let safe = view.safeAreaLayoutGuide
+        show("workshop", views: ["studio": studio, "parts": UI.scrollColumn(panel)])
+        view.addSubview(dimensions)
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
-            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
-            header.topAnchor.constraint(equalTo: safe.topAnchor, constant: 4),
-            header.heightAnchor.constraint(equalToConstant: 44),
-            back.heightAnchor.constraint(equalToConstant: 44),
-
-            columns.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
-            columns.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            columns.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            columns.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             dimensions.leadingAnchor.constraint(equalTo: studio.leadingAnchor, constant: 12),
             dimensions.bottomAnchor.constraint(equalTo: studio.bottomAnchor, constant: -8),
 
@@ -173,7 +144,6 @@ final class GarageViewController: UIViewController {
             wheelControl.topAnchor.constraint(equalTo: context.topAnchor, constant: 4),
             wheelControl.bottomAnchor.constraint(equalTo: context.bottomAnchor, constant: -4),
 
-            apply.heightAnchor.constraint(equalToConstant: 48),
         ])
     }
 
@@ -217,8 +187,8 @@ final class GarageViewController: UIViewController {
         cards.forEach { $0.active = $0.part == current }
         // Parts not owned yet are paid for when the build is applied.
         let cost = Profile.shared.cost(of: build)
-        apply.setTitleText(cost > 0 ? "BUY PARTS & APPLY  ·  \(Economy.credits(cost))" : "APPLY BUILD")
-        apply.isEnabled = cost <= Profile.shared.credits
+        screen?.values["apply"] = cost > 0 ? "BUY & APPLY  ·  \(Economy.credits(cost))" : "APPLY BUILD"
+        screen?.values["canApply"] = cost <= Profile.shared.credits
         updateContext()
         updatePaint()
         showCar()
@@ -286,7 +256,7 @@ final class GarageViewController: UIViewController {
     }
 }
 
-private final class GaragePaintPicker: UIViewController {
+private final class GaragePaintPicker: ScreenController {
     private let heading: String
     private let initial: GaragePaint
     private let onChoose: (GaragePaint) -> Void
@@ -308,15 +278,9 @@ private final class GaragePaintPicker: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = UI.ink
 
-        let title = UI.label(heading, UI.font(18, .black))
-        title.accessibilityTraits = .header
         sample.layer.cornerRadius = 7
         sample.widthAnchor.constraint(equalToConstant: 46).isActive = true
         sample.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        let header = UIStackView(arrangedSubviews: [title, code, sample])
-        header.spacing = 10
-        header.alignment = .center
-
         let rgb = initial.rgb
         let channels: [(String, UIColor, Float)] = [
             ("RED", UIColor(red: 1, green: 0.33, blue: 0.42, alpha: 1), rgb.x),
@@ -340,30 +304,16 @@ private final class GaragePaintPicker: UIViewController {
             return row
         }
 
-        let cancel = GlowButton("CANCEL", size: 12)
-        cancel.onTap = { [weak self] in self?.dismiss(animated: true) }
-        let use = GlowButton("USE COLOR", filled: true, size: 12)
-        use.onTap = { [weak self] in
-            guard let self else { return }
-            self.onChoose(self.color)
-            self.dismiss(animated: true)
-        }
-        let actions = UIStackView(arrangedSubviews: [cancel, use])
-        actions.distribution = .fillEqually
-        actions.spacing = 8
-        actions.heightAnchor.constraint(equalToConstant: 44).isActive = true
-
-        let preview = UI.scrollColumn(UI.stack([header, actions], spacing: 22), centered: true)
-        let content = UI.columns(preview, UI.scrollColumn(UI.stack(rows, spacing: 6), centered: true))
-        view.addSubview(content)
-        let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: UI.gutter),
-            content.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -UI.gutter),
-            content.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
-            content.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
-        ])
+        let swatch = UI.stack([code, sample], axis: .horizontal, spacing: 10, alignment: .center)
+        let preview = UI.scrollColumn(swatch, centered: true)
+        show("paint", values: ["title": heading],
+             views: ["sample": preview, "channels": UI.scrollColumn(UI.stack(rows, spacing: 6), centered: true)])
         updateSample()
+    }
+
+    override func screen(_ screen: ScreenTreeView, perform action: String) {
+        if action == "use" { onChoose(color) }
+        dismiss(animated: true)
     }
 
     private var color: GaragePaint {

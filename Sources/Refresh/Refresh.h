@@ -251,6 +251,7 @@ typedef struct {
 - (void)updateCockpit:(CockpitFrame)frame contacts:(const CockpitContact *)contacts count:(NSUInteger)count;
 // Renders the cockpit displays; call before the frame renders.
 - (void)renderDisplaysWithQueue:(id<MTLCommandQueue>)queue time:(NSTimeInterval)time;
+- (void)bakeTerrainWithQueue:(id<MTLCommandQueue>)queue;
 
 @end
 

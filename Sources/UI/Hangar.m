@@ -2,12 +2,7 @@
 #import "Shop.h"
 #import "ShopCore/ShopCore.h"
 #import "Audio.h"
-
-static const UIRGB ShowroomInk = {0.03, 0.04, 0.08};
-static const UIRGB ShowroomCard = {0.075, 0.09, 0.14};
-static const UIRGB ShowroomCyan = {0.10, 0.90, 1.00};
-static const UIRGB ShowroomAmber = {1.00, 0.72, 0.15};
-static const UIRGB ShowroomGreen = {0.30, 0.92, 0.55};
+#import "Render.h"
 
 static NSString *Credits(NSInteger amount) {
     return [@"₵" stringByAppendingString:[NSNumberFormatter localizedStringFromNumber:@(amount)
@@ -31,40 +26,32 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     return label;
 }
 
-// The dealer's filled and outlined buttons share their bounds with pointer input.
-@interface ShowroomButton : SKShapeNode
+// A skin button that shares its bounds with pointer input.
+@interface ShowroomButton : SKNode
 @property (nonatomic) CGRect hitRect;
 @property (nonatomic) BOOL enabled;
-- (instancetype)initWithTitle:(NSString *)title rect:(CGRect)rect color:(UIRGB)color filled:(BOOL)filled enabled:(BOOL)enabled;
+- (instancetype)initWithTitle:(NSString *)title rect:(CGRect)rect look:(UIButtonLook)look enabled:(BOOL)enabled;
 @end
 
 @implementation ShowroomButton
-- (instancetype)initWithTitle:(NSString *)title rect:(CGRect)rect color:(UIRGB)color filled:(BOOL)filled enabled:(BOOL)enabled {
+- (instancetype)initWithTitle:(NSString *)title rect:(CGRect)rect look:(UIButtonLook)look enabled:(BOOL)enabled {
     if ((self = [super init])) {
         _enabled = enabled;
         _hitRect = rect;
-        CGPathRef path = CGPathCreateWithRoundedRect(rect, 10, 10, NULL);
-        self.path = path;
-        CGPathRelease(path);
-        self.fillColor = UIColorWithOpacity(color, filled ? 1 : 0.10);
-        self.strokeColor = filled ? SKColor.clearColor : UIColorWithOpacity(color, 0.8);
-        self.lineWidth = 1.5;
-        SKLabelNode *label = ShowroomLabel(title, filled ? 17 : 14, UIColorWithOpacity(filled ? ShowroomInk : color, 1),
-                                           CGRectGetWidth(rect) - 16, YES);
-        label.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeCenter;
-        label.position = RectCenter(rect);
-        UICenterLabelVertically(label, CGRectGetMidY(rect));
-        [self addChild:label];
-        self.alpha = enabled ? 1.0 : 0.35;
+        [self addChild:UISkinButton(rect, title, look, look == UIButtonFilled ? 17 : 14, 1)];
+        self.alpha = enabled ? 1.0 : ScreenSkinDisabledOpacity;
     }
     return self;
 }
 @end
 
+@interface HangarScene () <UIScreenDelegate>
+@end
+
 @implementation HangarScene {
-    TitleBar *_bar;
+    UIScreenView *_screen;
     UIHover *_hover;
-    SKTexture *_atlas;
+    ShopShowroom *_showroom;
     TextViewport *_details;
     SKNode *_detailContent;
     ShowroomButton *_buy, *_credits, *_previous, *_next, *_confirm, *_cancel;
@@ -88,7 +75,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     if ((self = [super initWithSize:size])) {
         _hover = [UIHover new];
         self.scaleMode = SKSceneScaleModeResizeFill;
-        self.backgroundColor = UIColorWithOpacity(ShowroomInk, 1);
+        self.backgroundColor = UIColorWithOpacity(UIBackground, 1);
     }
     return self;
 }
@@ -107,15 +94,6 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     _detailOffset = 0;
     _message = nil;
     _confirming = NO;
-    if (!_atlas) {
-        NSString *path = [NSBundle.mainBundle pathForResource:@"HangarItems" ofType:@"png" inDirectory:@"UI"];
-#if TARGET_OS_IOS
-        UIImage *image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-#else
-        NSImage *image = path ? [[NSImage alloc] initWithContentsOfFile:path] : nil;
-#endif
-        if (image) _atlas = [SKTexture textureWithImage:image];
-    }
     [self reload];
 }
 
@@ -174,28 +152,12 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 - (void)layoutPreview:(CGRect)area item:(const ShopItem *)item {
     _preview = CGRectInset(area, 0, 4);
     CGRect podium = RectInsetEdges(_preview, 0, 0, 0, 32);
-    [self addChild:RoundedPanel(podium, 16, UIColorWithOpacity(ShowroomCard, 1),
-                               UIColorWithOpacity(UIWhite, 0.09))];
-
-    CGFloat edge = MIN(CGRectGetWidth(podium) - 40, CGRectGetHeight(podium) - 12);
-    NSNumber *previewValue = item->previewParameter ? item->parameters[item->previewParameter] : nil;
-    if (_atlas && item->art >= 0 && item->art < 9 && edge > 0) {
-        int index = item->art;
-        CGFloat cell = 1.0 / 3.0;
-        CGRect tile = CGRectInset(CGRectMake((index % 3) * cell, (2 - index / 3) * cell, cell, cell), 0.001, 0.001);
-        SKSpriteNode *art = [SKSpriteNode spriteNodeWithTexture:[SKTexture textureWithRect:tile inTexture:_atlas]];
-        art.size = CGSizeMake(edge, edge);
-        art.position = RectCenter(podium);
-        [self addChild:art];
-    } else if (previewValue) {
-        NSString *value = [NSNumberFormatter localizedStringFromNumber:previewValue numberStyle:NSNumberFormatterDecimalStyle];
-        NSString *statText = previewValue.doubleValue > 0 ? [@"+" stringByAppendingString:value] : value;
-        SKLabelNode *stat = ShowroomLabel(statText, 48, UIColorWithOpacity(ShowroomCyan, 1), edge, YES);
-        stat.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeCenter;
-        stat.position = RectCenter(podium);
-        UICenterLabelVertically(stat, CGRectGetMidY(podium));
-        [self addChild:stat];
-    }
+    [self addChild:UISkinCard(podium, NO)];
+    if (!_showroom) _showroom = [[ShopShowroom alloc] initWithViewportSize:podium.size];
+    [_showroom removeFromParent];
+    [_showroom layoutIn:podium];
+    [_showroom showShip:item->choice equipment:item->previewModel];
+    [self addChild:_showroom];
 
     CGFloat y = CGRectGetMinY(_preview), width = CGRectGetWidth(_preview);
     CGFloat dot = MIN(ShopPageDotSize, (width - 16) / (2 * _catalog->count + 2));
@@ -207,7 +169,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
         BOOL current = i == _selection;
         CGFloat w = current ? selected : dot;
         CGRect rect = CGRectMake(left, y + 12, w, dot);
-        [self addChild:RoundedPanel(rect, dot / 2, current ? UIColorWithOpacity(ShowroomCyan, 1) :
+        [self addChild:RoundedPanel(rect, dot / 2, current ? UIColorWithOpacity(UIAccent, 1) :
                                    UIColorWithOpacity(UIWhite, 0.22), SKColor.clearColor)];
         [dots addObject:BoxRect(CGRectInset(rect, -dot / 2, -10))];
         left += w + dot;
@@ -216,10 +178,10 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     CGFloat side = MIN(40, CGRectGetWidth(podium) * 0.2);
     _previous = [[ShowroomButton alloc] initWithTitle:@"‹"
         rect:CGRectMake(CGRectGetMinX(podium) + 10, CGRectGetMidY(podium) - side / 2, side, side)
-        color:ShowroomCyan filled:NO enabled:_catalog->count > 1];
+        look:UIButtonQuiet enabled:_catalog->count > 1];
     _next = [[ShowroomButton alloc] initWithTitle:@"›"
         rect:CGRectMake(CGRectGetMaxX(podium) - side - 10, CGRectGetMidY(podium) - side / 2, side, side)
-        color:ShowroomCyan filled:NO enabled:_catalog->count > 1];
+        look:UIButtonQuiet enabled:_catalog->count > 1];
     [self addChild:_previous];
     [self addChild:_next];
 }
@@ -229,7 +191,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     SKNode *content = [SKNode node];
     HangarItemCopy *copy = HangarItemText(offer.owned, offer.equipped, offer.unlocked, item->choice != nil, item->unlock);
     NSArray *lines = @[
-        ShowroomLabel(copy.status ?: @"", 13, UIColorWithOpacity(offer.equipped ? ShowroomGreen : ShowroomCyan, 1), width, YES),
+        ShowroomLabel(copy.status ?: @"", 13, UIColorWithOpacity(offer.equipped ? UIFriendly : UIInk, 1), width, YES),
         ShowroomLabel(L10nExpand(item->title), compact ? 24 : 32, SKColor.whiteColor, width, YES),
         ShowroomLabel(L10nExpand(item->detail), compact ? 14 : 16, UIColorWithOpacity(UIWhite, 0.65), width, NO),
     ];
@@ -243,8 +205,8 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     NSString *title = offer.owned ? copy.action : [NSString stringWithFormat:@"%@  ·  %@", copy.action, Credits(item->price)];
     CGFloat buyHeight = compact ? 48 : ShopBuyButtonHeight;
     _buyRect = CGRectMake(0, top - buyHeight, width, buyHeight);
-    _buy = [[ShowroomButton alloc] initWithTitle:title rect:_buyRect color:offer.owned ? ShowroomCyan : ShowroomAmber
-                                         filled:!offer.owned enabled:!_buying && offer.canActivate];
+    _buy = [[ShowroomButton alloc] initWithTitle:title rect:_buyRect look:offer.owned ? UIButtonQuiet : UIButtonFilled
+                                        enabled:!_buying && offer.canActivate];
     [content addChild:_buy];
     top = CGRectGetMinY(_buyRect) - 8;
     _credits = nil;
@@ -252,13 +214,13 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     if (self.buyCredits) {
         NSString *pack = _packPrice ? [NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.pack"), _packPrice] : L10n(@"hangar.pack");
         _creditsRect = CGRectMake(0, top - ShopCreditButtonHeight, width, ShopCreditButtonHeight);
-        _credits = [[ShowroomButton alloc] initWithTitle:pack rect:_creditsRect color:ShowroomAmber filled:NO enabled:!_buying];
+        _credits = [[ShowroomButton alloc] initWithTitle:pack rect:_creditsRect look:UIButtonAccent enabled:!_buying];
         [content addChild:_credits];
         top = CGRectGetMinY(_creditsRect) - 8;
     }
     NSString *feedback = _message ?: (offer.unlocked && !offer.owned && offer.balance < item->price ? L10n(@"hangar.insufficient") : nil);
     if (feedback) {
-        SKLabelNode *label = ShowroomLabel(feedback, 13, UIColorWithOpacity(ShowroomAmber, 1), width, NO);
+        SKLabelNode *label = ShowroomLabel(feedback, 13, UIColorWithOpacity(UIAccent, 1), width, NO);
         label.position = CGPointMake(0, top);
         [content addChild:label];
         top -= CGRectGetHeight(label.frame) + 8;
@@ -284,7 +246,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     [modal addChild:shade];
     CGFloat width = MIN(420, CGRectGetWidth(area) - 24);
     CGRect card = CGRectMake(CGRectGetMidX(area) - width / 2, CGRectGetMidY(area) - 78, width, 156);
-    [modal addChild:RoundedPanel(card, 16, UIColorWithOpacity(ShowroomCard, 1), UIColorWithOpacity(UIWhite, 0.15))];
+    [modal addChild:UISkinCard(card, NO)];
     CGRect inset = CGRectInset(card, 18, 18);
     SKLabelNode *name = ShowroomLabel(L10nExpand(item->title), 23, SKColor.whiteColor, CGRectGetWidth(inset), YES);
     name.position = CGPointMake(CGRectGetMinX(inset), CGRectGetMaxY(inset) - 4);
@@ -292,9 +254,9 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     CGFloat gap = 10, buttonWidth = (CGRectGetWidth(inset) - gap) / 2;
     CGRect left = CGRectMake(CGRectGetMinX(inset), CGRectGetMinY(inset), buttonWidth, 48);
     CGRect right = CGRectOffset(left, buttonWidth + gap, 0);
-    _cancel = [[ShowroomButton alloc] initWithTitle:L10n(@"browser.back") rect:left color:ShowroomCyan filled:NO enabled:YES];
+    _cancel = [[ShowroomButton alloc] initWithTitle:L10n(@"browser.back") rect:left look:UIButtonQuiet enabled:YES];
     _confirm = [[ShowroomButton alloc] initWithTitle:[NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.buy"), Credits(item->price)]
-                                              rect:right color:ShowroomAmber filled:YES enabled:YES];
+                                              rect:right look:UIButtonFilled enabled:YES];
     [modal addChild:_cancel];
     [modal addChild:_confirm];
 }
@@ -308,33 +270,24 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     _detailContent = nil;
     _dotRects = nil;
     _preview = CGRectNull;
-    ScreenRegions regions = ScreenRegionsMake(self.size, self.contentInsets);
     const ShopItem *item = &_catalog->items[_selection];
     ShopOffer offer = ShopOfferForItem(_wallet, _catalog, item);
     _shownBalance = offer.balance;
+    _screen = [UIScreenView screenNamed:@"hangar" size:self.size insets:self.contentInsets values:@{
+        @"credits": Credits(_shownBalance), @"next": _continuation ?: @"", @"continues": @(_continuation != nil),
+    } delegate:self];
+    if (_screen) [self addChild:_screen];
+    [_screen registerHover:_hover];
 
-    __weak HangarScene *owner = self;
-    UIBarAction *back = [UIBarAction title:L10n(@"browser.back") icon:UICommandBack accent:ShowroomCyan handler:^{
-        HangarScene *scene = owner;
-        if (scene) scene->_command = InputActionBack;
-    }];
-    UIBarAction *next = _continuation ? [UIBarAction title:_continuation icon:UICommandNext accent:ShowroomCyan handler:^{
-        HangarScene *scene = owner;
-        if (scene) scene->_command = InputActionConfirm;
-    }] : nil;
-    _bar = [[TitleBar alloc] initWithHeader:regions.header compact:regions.compact back:back title:L10n(@"hangar.title")
-                                   kicker:Credits(_shownBalance) actions:next ? @[next] : @[] rounded:YES];
-    [_bar registerHover:_hover];
-    [self addChild:_bar];
+    CGRect showroom = [_screen frameOf:@"showroom"];
+    if (CGRectIsNull(showroom) || CGRectGetWidth(showroom) < 160 || CGRectGetHeight(showroom) < 100) return;
+    [self layoutPreview:[_screen frameOf:@"preview"] item:item];
+    [self layoutDetails:[_screen frameOf:@"details"] item:item offer:offer compact:_screen.compact];
+    if (_confirming) [self layoutConfirmation:showroom item:item];
+}
 
-    CGRect body = regions.body;
-    if (CGRectGetWidth(body) < 160 || CGRectGetHeight(body) < 100) return;
-    CGFloat columnWidth = (CGRectGetWidth(body) - ShopColumnGutter) / 2;
-    CGRect left = CGRectMake(CGRectGetMinX(body), CGRectGetMinY(body), columnWidth, CGRectGetHeight(body));
-    CGRect right = CGRectOffset(left, columnWidth + ShopColumnGutter, 0);
-    [self layoutPreview:left item:item];
-    [self layoutDetails:right item:item offer:offer compact:regions.compact];
-    if (_confirming) [self layoutConfirmation:body item:item];
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    _command = [action isEqualToString:@"back"] ? InputActionBack : InputActionConfirm;
 }
 
 - (ShowroomButton *)buttonAt:(CGPoint)point {
@@ -358,14 +311,14 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     _pressed = [self buttonAt:local];
     _pressed.alpha = 0.8;
     if (_confirming) return;
-    [_bar beginAt:local];
+    [_screen beginAt:local];
     _swipeStart = CGRectContainsPoint(_preview, local) ? BoxPoint(local) : nil;
     _swipeEnd = local;
 }
 - (void)pointerDrag:(CGPoint)point { _swipeEnd = PointMultiply(point, self.size); }
 - (void)pointerUp:(CGPoint)point {
-    [_bar endPress];
-    _pressed.alpha = _pressed.enabled ? 1 : 0.35;
+    [_screen endPress];
+    _pressed.alpha = _pressed.enabled ? 1 : ScreenSkinDisabledOpacity;
     _pressed = nil;
 }
 - (void)pointerCancel {
@@ -390,7 +343,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
         else if (button && button == _cancel) { _confirming = NO; [self reload]; }
         return;
     }
-    if ([_bar activateAt:point] || _buying) return;
+    if ([_screen activateAt:point] || _buying) return;
     if (button) {
         if (button == _previous) [self page:-1];
         else if (button == _next) [self page:1];
@@ -405,6 +358,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 
 - (InputAction)handle:(InputAction)actions {
     if (!_catalog) return InputActionBack;
+    [_showroom rotateAtTime:UIMotionReduced() ? 0 : CACurrentMediaTime()];
     [_hover updateInScene:self];
     NSInteger result;
     NSString *price;

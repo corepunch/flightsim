@@ -238,18 +238,18 @@ static SKShapeNode *Bracket(void) {
 - (void)setWidth:(CGFloat)width {
     _width = width;
     [self setLayoutBounds:CGRectMake(0, 0, width, 6) forArrangedNode:_bar];
-    UISetSkewedBar(_track, width, 6);
+    UISetRoundedBar(_track, width, 6);
     [self layout];
 }
 
 - (void)setLevel:(float)level recharge:(float)perSecond color:(SKColor *)color {
     level = clampf(level, 0, 1);
     float ahead = fminf(1 - level, fmaxf(perSecond, 0));
-    UISetSkewedBar(_fill, _width * level, 6);
+    UISetRoundedBar(_fill, _width * level, 6);
     _fill.fillColor = color;
     _chunk.hidden = ahead < 0.001f;
     _chunk.position = CGPointMake(_width * level, 0);
-    UISetSkewedBar(_chunk, _width * ahead, 6);
+    UISetRoundedBar(_chunk, _width * ahead, 6);
     _chunk.fillColor = [color colorWithAlphaComponent:CGColorGetAlpha(color.CGColor) * 0.35];
 }
 
@@ -678,7 +678,7 @@ static SKShapeNode *Bracket(void) {
     for (NSUInteger i = 0; i < count; i++) {
         SKShapeNode *segment = _secondarySegments[i];
         segment.position = CGPointMake(i * (segmentWidth + gap), 0);
-        UISetSkewedBar(segment, segmentWidth, 6);
+        UISetRoundedBar(segment, segmentWidth, 6);
     }
 }
 

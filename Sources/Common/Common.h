@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include "Shared.h"
+#include "ScreenTree/ScreenTree.h"
 
 // MARK: - Geometry
 
@@ -152,8 +153,7 @@ typedef void (^CvarChangeHandler)(Cvar *cvar);
 // Called after every accepted change, on the thread that made it.
 @property (atomic, copy) CvarChangeHandler onChange;
 
-// Returns NO if refused. `force` bypasses the cheat and noset rules (for code
-// that owns the cvar, e.g. a camera toggle updating cl_cockpit).
+// Returns NO if refused. `force` bypasses the cheat and noset rules.
 - (BOOL)setString:(NSString *)string force:(BOOL)force;
 - (BOOL)setString:(NSString *)string;
 - (BOOL)setValue:(float)value;
@@ -247,7 +247,7 @@ NSArray<ObjectiveReadout *> *MissionResultReadouts(NSArray<NSString *> *lines);
 @end
 
 // The pause menu's content for a local or remote flight.
-MenuModel *PauseMenuModel(BOOL remote, BOOL cockpit, NSString *soundTitle);
+MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle);
 
 // The main menu's rows: the campaign row names the mission it resumes, and
 // only a desktop can quit. `title` is the line over the wordmark.
@@ -258,24 +258,6 @@ typedef struct {
     NSUInteger score;
 } MainMenuFacts;
 MenuModel *MainMenuModel(MainMenuFacts facts);
-
-// How a number of equal buttons fills a space: one column while the rows fit,
-// more columns when they do not, and shorter rows only when the columns ran out.
-typedef struct {
-    CGFloat rowHeight, minimumRowHeight, gap;
-    CGFloat columnWidth;            // the width of one column when there are several
-    NSUInteger maximumColumns;
-} MenuGridMetrics;
-typedef struct {
-    NSUInteger columns, rows;
-    CGFloat rowHeight, columnWidth, gap;
-    CGSize size;
-} MenuGrid;
-// `width` is one column's; several columns take `columnWidth` each and never
-// more than `available.width` together.
-MenuGrid MenuGridFit(NSUInteger count, CGFloat width, CGSize available, MenuGridMetrics metrics);
-// Cells fill a column from the top before starting the next; `frame` has the grid's size.
-CGRect MenuGridCell(MenuGrid grid, CGRect frame, NSUInteger index);
 
 // A list of framed rows under an optional heading. `message` stands in for
 // rows that are not there yet (searching, waiting for pilots).
@@ -409,6 +391,60 @@ ReportModel *DebriefReport(DebriefFacts facts);
 ReportModel *CampaignEndReport(NSUInteger stars, NSUInteger possible, NSUInteger total);
 // The local pilot's outcome and the scoreboard in the server's order.
 ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger earned);
+
+// MARK: - Screen trees
+
+// A screen's layout, read once from UI/screens/<name>.json into typed nodes.
+// The language, its measurements and its solver are in ScreenTree.h; this is
+// the flight games' loader, and ScreenTreeLayout binds a tree to a screen's
+// values and solves it. Neither draws, so the unit checks cover every file.
+@interface ScreenTreeNode : NSObject
+@property (nonatomic, readonly) ScreenNodeKind kind;
+@property (nonatomic, readonly) NSInteger parent;               // an index into the tree's nodes; -1 for the root
+// "id", and the texts as written: a catalog key, or "$name" for a bound value.
+@property (nonatomic, readonly, copy) NSString *identifier, *title, *kicker, *action, *icon, *dataSource;
+// "$name" for a bound flag, a boolean for a constant, nil for the default.
+@property (nonatomic, readonly) id visible, enabled, selected;
+@property (nonatomic, readonly) ScreenButtonRole role;
+@property (nonatomic, readonly) ScreenToolbarStyle toolbarStyle;
+@property (nonatomic, readonly) NSInteger columns;              // UniformGrid
+@property (nonatomic, readonly) CGFloat weight;                 // a Grid child's share
+@property (nonatomic, readonly) BOOL readable, scrolls, fitted;
+@end
+
+@interface ScreenTree : NSObject
+// nil, with a log line for each problem, when the file is missing or breaks the language.
++ (instancetype)named:(NSString *)name;
+// nil when `json` breaks the language; each fault is added to `problems`.
++ (instancetype)treeWithJSON:(id)json problems:(NSMutableArray<NSString *> *)problems;
+@property (nonatomic, readonly, copy) NSArray<ScreenTreeNode *> *nodes;     // in document order; the Screen first
+@end
+
+// A tree bound to its screen's values and solved for one size. `values` holds
+// a string for each "$name" text, a number for each "$name" flag and whatever
+// its view draws for each data source. `measure` returns the width of a
+// toolbar text in the skin's font: a Button's label, a Readout's content or
+// the Toolbar's title.
+@interface ScreenTreeLayout : NSObject
+- (instancetype)initWithTree:(ScreenTree *)tree values:(NSDictionary<NSString *, id> *)values
+                        size:(CGSize)size safe:(ScreenEdges)safe
+                     measure:(CGFloat (^)(ScreenTreeNode *node, NSString *text))measure;
+@property (nonatomic, readonly) ScreenTree *tree;
+@property (nonatomic, readonly, copy) NSDictionary<NSString *, id> *values;
+@property (nonatomic, readonly) ScreenChrome chrome;
+// By node index. Frames have a top-left origin; a hidden node's is empty.
+- (ScreenRect)frameAt:(NSUInteger)index;
+- (BOOL)hiddenAt:(NSUInteger)index;
+- (BOOL)collapsedAt:(NSUInteger)index;          // a Button showing its icon alone
+- (BOOL)enabledAt:(NSUInteger)index;
+- (BOOL)selectedAt:(NSUInteger)index;
+- (NSInteger)selectionAt:(NSUInteger)index;      // a Menu's highlighted choice; -1 for none
+- (NSString *)titleAt:(NSUInteger)index;        // the bound or catalog text; a Readout's value
+- (NSString *)kickerAt:(NSUInteger)index;
+- (ScreenIcon)iconAt:(NSUInteger)index;
+// The node with this "id", or the Button with this "action"; NSNotFound for neither.
+- (NSUInteger)indexOf:(NSString *)name;
+@end
 
 // MARK: - Hangar
 

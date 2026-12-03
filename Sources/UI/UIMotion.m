@@ -729,7 +729,7 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size) {
     CGPoint pivot = CGPointMake(CGRectGetMinX(rect), CGRectGetMidY(rect));
     SKNode *overlay = [SKNode node];
     overlay.position = pivot;
-    SKShapeNode *face = UISkewedShape(rect, UIColorWithOpacity(accent, 1), UIColorWithOpacity(accent, 0.14));
+    SKShapeNode *face = UIRoundedShape(rect, UIColorWithOpacity(accent, 1), UIColorWithOpacity(accent, 0.14));
     if (outline) face.path = outline;
     face.blendMode = SKBlendModeAdd;
     face.position = CGPointMake(-pivot.x, -pivot.y);

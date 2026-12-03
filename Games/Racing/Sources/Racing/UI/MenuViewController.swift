@@ -5,18 +5,12 @@ import SceneKit
 final class MenuViewController: ScreenController {
 
     private let profile = Profile.shared
-    private let showroom = ShowroomView()
-    private let wallet = CreditsPill()
-    private let record = UI.caps("", 10, UI.faint)
+    private let showroom = ShowroomView(showsStudio: false)
     private let badge = ClassBadge()
     private let carName = UI.label("", UI.font(26, .black))
     private let carLine = UI.caps("", 10, UI.cyan)
     private let dots = PageDots()
     private let stats = StatBars(compact: true)
-    private let garageTile = TileButton(title: "GARAGE", symbol: "wrench.and.screwdriver.fill")
-    private let dealerTile = TileButton(title: "DEALER", symbol: "tag.fill", tint: UI.amber)
-    private let onlineTile = TileButton(title: "ONLINE", symbol: "antenna.radiowaves.left.and.right", tint: UI.magenta)
-
     /// What the showroom is showing, to rebuild only when the garage changed.
     private var shown: [OwnedCar] = []
     private var didAutostart = false
@@ -46,13 +40,12 @@ final class MenuViewController: ScreenController {
     // MARK: - Layout
 
     private func buildLayout() {
-        let wordmark = UI.label("ARCLINE", UI.font(24, .black))
-        wordmark.accessibilityTraits = .header
-        let brand = UI.stack([wordmark, record], spacing: 0)
-        let settings = CircleButton(symbol: "gearshape.fill", size: 36)
-        settings.accessibilityLabel = "Settings"
-        settings.onTap = { [weak self] in self?.present(SettingsViewController(), animated: true) }
-        let topRight = UI.stack([wallet, settings], axis: .horizontal, spacing: 10, alignment: .center)
+        let backdrop = UIImageView(image: UIImage(named: "PitLane"))
+        backdrop.frame = view.bounds
+        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        backdrop.contentMode = .scaleAspectFill
+        backdrop.clipsToBounds = true
+        view.addSubview(backdrop)
 
         let nameRow = UI.stack([badge, carName], axis: .horizontal, spacing: 10, alignment: .center)
         badge.setContentHuggingPriority(.required, for: .horizontal)
@@ -60,22 +53,11 @@ final class MenuViewController: ScreenController {
         let info = UI.stack([carLine, nameRow, stats], spacing: 6)
         info.setCustomSpacing(14, after: nameRow)
 
-        let race = GlowButton("RACE", filled: true, size: 22)
-        race.accessibilityHint = "Circuit events and street challenges"
-        race.onTap = { [weak self] in self?.navigationController?.pushViewController(EventsViewController(), animated: true) }
-
-        garageTile.onTap = { [weak self] in self?.navigationController?.pushViewController(TuneViewController(), animated: true) }
-        dealerTile.onTap = { [weak self] in self?.navigationController?.pushViewController(DealerViewController(), animated: true) }
-        onlineTile.onTap = { [weak self] in self?.navigationController?.pushViewController(OnlineViewController(), animated: true) }
-        let tiles = UI.stack([garageTile, dealerTile, onlineTile], axis: .horizontal, spacing: 10)
-        tiles.distribution = .fillEqually
-
-        let controls = UI.stack([race, tiles], spacing: 10)
-        let details = UI.scrollColumn(UI.stack([info, controls], spacing: 14), centered: true)
-        let preview = UIView()
-        preview.addSubview(showroom)
-        preview.addSubview(dots)
-        let columns = UI.columns(preview, details, leadingShare: 0.53, spacing: 24)
+        info.backgroundColor = UI.panel
+        info.layer.cornerRadius = 10
+        info.isLayoutMarginsRelativeArrangement = true
+        info.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
+        let preview = UI.stack([showroom, dots, info], spacing: 4)
         carName.adjustsFontSizeToFitWidth = true
         carName.minimumScaleFactor = 0.65
 
@@ -85,27 +67,28 @@ final class MenuViewController: ScreenController {
             self.profile.select(self.shown[i].id)
         }
 
-        [brand, topRight, columns].forEach(view.addSubview)
-        let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            brand.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
-            brand.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: UI.gutter),
-            topRight.centerYAnchor.constraint(equalTo: brand.centerYAnchor),
-            topRight.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -UI.gutter),
-            columns.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 10),
-            columns.leadingAnchor.constraint(equalTo: brand.leadingAnchor),
-            columns.trailingAnchor.constraint(equalTo: topRight.trailingAnchor),
-            columns.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
-            showroom.topAnchor.constraint(equalTo: preview.topAnchor),
-            showroom.leadingAnchor.constraint(equalTo: preview.leadingAnchor),
-            showroom.trailingAnchor.constraint(equalTo: preview.trailingAnchor),
-            showroom.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            dots.topAnchor.constraint(equalTo: showroom.bottomAnchor, constant: 6),
-            dots.leadingAnchor.constraint(equalTo: preview.leadingAnchor),
-            dots.trailingAnchor.constraint(equalTo: preview.trailingAnchor),
-            race.heightAnchor.constraint(equalToConstant: 56),
-            tiles.heightAnchor.constraint(equalToConstant: 76),
-        ])
+        show("home", values: ["destinations": Self.destinations, "selected": 0], views: ["showroom": preview])
+    }
+
+    /// The ways out of the home screen; racing is the highlighted one.
+    private static let destinations = [
+        ScreenMenuItem(id: "race", title: "RACE"), ScreenMenuItem(id: "garage", title: "GARAGE"),
+        ScreenMenuItem(id: "shop", title: "SHOP"), ScreenMenuItem(id: "online", title: "ONLINE"),
+    ]
+
+    override func screen(_ screen: ScreenTreeView, perform action: String) {
+        if action == "settings" { present(SettingsViewController(), animated: true) }
+    }
+
+    override func screen(_ screen: ScreenTreeView, choose index: Int, of id: String) {
+        let next: UIViewController
+        switch Self.destinations[index].id {
+        case "race": next = EventsViewController()
+        case "garage": next = TuneViewController()
+        case "shop": next = DealerViewController()
+        default: next = OnlineViewController()
+        }
+        navigationController?.pushViewController(next, animated: true)
     }
 
     // MARK: - Content
@@ -128,8 +111,7 @@ final class MenuViewController: ScreenController {
         }
         if showroom.index != profile.selectedIndex { showroom.scroll(to: profile.selectedIndex, animated: false) }
         showInfo(showroom.index, animated: false)
-        record.attributedText = NSAttributedString(
-            string: "\(profile.wins) WINS  ·  \(profile.races) RACES", attributes: [.kern: 1.4])
+        screen?.values["record"] = "\(profile.wins) WINS  ·  \(profile.races) RACES"
     }
 
     private func showInfo(_ i: Int, animated: Bool) {
@@ -138,7 +120,6 @@ final class MenuViewController: ScreenController {
         let design = car.design
         carName.text = design.name
         var line = design.className
-        if let from = car.wonFrom { line += "  ·  WON FROM \(from)" }
         let upgrades = car.loadout.upgrades.reduce(0, +)
         if upgrades > 0 { line += "  ·  +\(upgrades) UPGRADES" }
         carLine.attributedText = NSAttributedString(string: line, attributes: [.kern: 1.4])
@@ -153,12 +134,21 @@ final class MenuViewController: ScreenController {
 
     /// `-autostart YES` goes straight into a race; `-track`, `-car`, `-seed`, `-laps`, `-driver`,
     /// `-autoDrive` refine it. `-mpHost YES` / `-mpJoin <ip>` open the online lobby directly.
+    /// `-screen race|garage|workshop|shop|online|settings` opens that menu screen.
     private func autostartIfAsked() {
         let defaults = UserDefaults.standard
         guard !didAutostart else { return }
         didAutostart = true
         // `-grant <credits>`: testing money.
         if defaults.integer(forKey: "grant") > 0 { profile.earn(defaults.integer(forKey: "grant")) }
+        switch defaults.string(forKey: "screen") {
+        case "race": navigationController?.pushViewController(EventsViewController(), animated: false)
+        case "garage", "workshop": navigationController?.pushViewController(TuneViewController(), animated: false)
+        case "shop": navigationController?.pushViewController(DealerViewController(), animated: false)
+        case "online": navigationController?.pushViewController(OnlineViewController(), animated: false)
+        case "settings": present(SettingsViewController(), animated: false)
+        default: break
+        }
         if defaults.bool(forKey: "mpHost") || defaults.string(forKey: "mpJoin") != nil {
             navigationController?.pushViewController(OnlineViewController(), animated: false)
             return

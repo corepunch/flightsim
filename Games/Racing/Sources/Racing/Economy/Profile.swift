@@ -5,13 +5,11 @@ import ShopCore
 struct OwnedCar: Codable, Identifiable, Equatable {
     var id = UUID()
     var loadout: Loadout
-    /// Legacy garage provenance retained for existing saves.
-    var wonFrom: String?
 
     var design: CarDesign { loadout.design }
 }
 
-/// Everything the player has earned, saved as one JSON blob in user defaults.
+/// Everything the player has earned, saved in one atomic JSON file.
 /// Notifies through `Profile.didChange` so every screen's credit counter stays current.
 final class Profile {
     static let shared = Profile.load()
@@ -31,16 +29,24 @@ final class Profile {
         var kingBeaten = false
         var assist = true
         var haptics = true
+        var creditTransactions: Set<String>?
     }
 
     private var stored: Stored
     private static let key = "profile.v1"
+    private static let url = URL.applicationSupportDirectory.appending(path: "Arcline/profile.json")
+
+    private func persist() throws {
+        let data = try JSONEncoder().encode(stored)
+        try FileManager.default.createDirectory(at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: Self.url, options: .atomic)
+    }
 
     private init(_ stored: Stored) { self.stored = stored }
 
     private static func load() -> Profile {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: key), let stored = try? JSONDecoder().decode(Stored.self, from: data) {
+        if let data = (try? Data(contentsOf: url)) ?? defaults.data(forKey: key), let stored = try? JSONDecoder().decode(Stored.self, from: data) {
             return Profile(stored)
         }
         // First launch: the self-built car from the old garage (or a fresh one) is the starter.
@@ -53,16 +59,35 @@ final class Profile {
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(stored) { UserDefaults.standard.set(data, forKey: Self.key) }
+        do { try persist() } catch { NSLog("Arcline profile write failed: %@", error.localizedDescription) }
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
-    /// Wipes the career: back to the starter car and starting credits.
+    func deliverPurchasedCredits(_ amount: Int, transaction: String) -> Bool {
+        if stored.creditTransactions?.contains(transaction) == true { return true }
+        let before = stored
+        stored.credits += amount
+        stored.creditTransactions = (stored.creditTransactions ?? []).union([transaction])
+        do { try persist() } catch { stored = before; return false }
+        NotificationCenter.default.post(name: Self.didChange, object: self)
+        return true
+    }
+
+    var hasCreditPurchases: Bool { stored.creditTransactions?.isEmpty == false }
+
     func reset() {
-        UserDefaults.standard.removeObject(forKey: Self.key)
-        UserDefaults.standard.removeObject(forKey: "garage.build.v1")
-        let fresh = Profile.load().stored
-        stored = fresh
+        if hasCreditPurchases {
+            stored.wins = 0
+            stored.races = 0
+            stored.earnings = 0
+            stored.won.removeAll()
+            stored.streetRound = 0
+            stored.kingBeaten = false
+        } else {
+            UserDefaults.standard.removeObject(forKey: "garage.build.v1")
+            let starter = OwnedCar(loadout: .custom(GarageBuild.load(from: .standard)))
+            stored = Stored(cars: [starter], selected: starter.id)
+        }
         save()
     }
 
@@ -101,19 +126,11 @@ final class Profile {
     }
 
     func owns(_ part: CarPart) -> Bool { part.price == 0 || stored.parts.contains(part) }
-    func hasWon(_ event: CircuitEvent) -> Bool { stored.won.contains(event.id) }
+    func hasWon(_ event: CircuitEvent) -> Bool { hasWon(event.id) }
+    func hasWon(_ id: String) -> Bool { stored.won.contains(id) }
     func owns(_ blueprint: Blueprint) -> Bool { stored.cars.contains { $0.loadout.blueprint == blueprint } }
 
     // MARK: - Spend
-
-    /// Takes the credits if there are enough.
-    @discardableResult
-    func spend(_ amount: Int) -> Bool {
-        guard amount >= 0, amount <= stored.credits else { return false }
-        stored.credits -= amount
-        save()
-        return true
-    }
 
     func earn(_ amount: Int) {
         guard amount > 0 else { return }

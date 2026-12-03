@@ -76,10 +76,6 @@ typedef NSEdgeInsets BriefingInsets;
 // Conservative head clearance in the shared portrait canvas's upper third.
 - (CGRect)portraitFaceRegionForCharacter:(NSString *)name;
 @property (nonatomic, readonly) BOOL captionOnRight;             // the speaker sits on the right
-@property (nonatomic, readonly) CGRect confirmRect, previousRect, backRect;
-@property (nonatomic, readonly) CGRect scrollRect;              // empty unless text overflows
-@property (nonatomic, readonly) CGFloat scrollOffset;
-@property (nonatomic, readonly) SKNode *scrollContent;
 @property (nonatomic, readonly) NSArray<NSValue *> *missionRowRects;    // boxed CGRects
 @property (nonatomic, readonly) CGRect missionRows;                  // the scrolling area the rows sit in
 
@@ -87,7 +83,7 @@ typedef NSEdgeInsets BriefingInsets;
 
 // MARK: - FrontEnd
 
-@class NetAddress, LANServer, Loading, UILayoutResult;
+@class NetAddress, LANServer, Loading, UIScreenView;
 
 // What the front end may ask of the engine. The host implements it; the
 // front end never touches the server, client, renderer or view.
@@ -380,14 +376,13 @@ typedef NS_ENUM(NSInteger, UIListStyle) { UIListScrolling, UIListFitted };
 @property (nonatomic, strong) Input *input;
 @property (nonatomic) BOOL touchNavigationEnabled;
 @property (nonatomic) BOOL showsSoundSetting;
-- (void)layoutIn:(CGRect)bounds sceneSize:(CGSize)size;
+- (void)layoutForSize:(CGSize)size insets:(ScreenInsets)insets;
 - (BOOL)handle:(InputAction)actions; // YES when Back is chosen
-@property (nonatomic, readonly) CGRect backRect, scrollRect;
+@property (nonatomic, readonly) CGRect scrollRect;
 @property (nonatomic, readonly) NSArray<NSValue *> *settingRects; // in scrollContent's coordinates
 @property (nonatomic, readonly) CGFloat scrollOffset;
 @property (nonatomic, readonly) SKNode *scrollContent;
 @property (nonatomic, readonly) UISettingsForm *form;
-@property (nonatomic, readonly) CGRect bindingsRect;
 - (void)showBindings;
 @end
 
@@ -438,22 +433,20 @@ SKShader *UIMonitorSignalShader(BOOL preserveAlpha);
 // MARK: - PauseMenu
 
 typedef NS_ENUM(NSInteger, PauseCommand) {
-    PauseCommandNone, PauseCommandResume, PauseCommandCamera, PauseCommandSound,
+    PauseCommandNone, PauseCommandResume, PauseCommandSound,
     PauseCommandRestart, PauseCommandMissions
 };
 
-// The in-flight pause menu: Resources/UI/menus/pause.json is the template and
-// PauseMenuModel (Common.h) the datasource for its title, hint and buttons, so
-// the panel is as large as the buttons it is given. Choices map to commands
-// by identifier: resume, camera, sound, restart, missions; controls opens the
-// engine's flight preferences within this screen. "when" flags: "short" (a
-// wide, low screen) and "shortGuide" (the same beside the control guide).
+// The in-flight pause menu: UI/screens/pause.json with PauseMenuModel
+// (Common.h) as the data source of its title, hint and buttons. Choices map
+// to commands by identifier: resume, sound, restart, missions; controls opens
+// the engine's flight preferences within this screen.
 @interface PauseMenu : SKScene <ScreenInput>
 @property (nonatomic, strong) Input *input;
 @property (atomic) ScreenInsets contentInsets;
-@property (nonatomic, readonly) UILayoutResult *layout;
+@property (nonatomic, readonly) UIScreenView *screen;
 @property (nonatomic, readonly) ControlsPanel *controlsPanel;
-- (void)showRemote:(BOOL)remote cockpit:(BOOL)cockpit;
+- (void)showRemote:(BOOL)remote;
 - (PauseCommand)handle:(InputAction)actions;
 @end
 
@@ -497,7 +490,7 @@ typedef NS_ENUM(NSInteger, BrowserCommand) { BrowserCommandNone, BrowserCommandJ
 
 @property (nonatomic, readonly) LANServer *selected;
 @property (nonatomic, readonly, copy) NSString *status;
-@property (nonatomic, readonly) CGRect createRect, joinRect, serverRows;
+@property (nonatomic, readonly) CGRect serverRows;
 // The safe area in scene points, from the host; a standalone SKView's own wins.
 @property (atomic) ScreenInsets contentInsets;
 
@@ -517,7 +510,7 @@ typedef NS_ENUM(NSInteger, LANGameCommand) { LANGameCommandNone, LANGameCommandC
 @property (nonatomic, copy) void (^invitePilot)(void);
 @property (atomic) ScreenInsets contentInsets;
 @property (nonatomic, readonly) LANGameStage stage;
-@property (nonatomic, readonly) CGRect confirmRect, backRect, bodyRect;
+@property (nonatomic, readonly) CGRect bodyRect;
 @property (nonatomic, readonly) LANMatchSettings settings;
 @property (nonatomic, readonly) BOOL hosting, editingLobby;
 @property (nonatomic, readonly) NSArray<NSValue *> *pilotRects;
@@ -531,91 +524,21 @@ typedef NS_ENUM(NSInteger, LANGameCommand) { LANGameCommandNone, LANGameCommandC
 - (LANGameCommand)handle:(InputAction)actions;
 @end
 
-// MARK: - UILayout
-
-// Screen layouts as data: Resources/UI/menus/<name>.json, read every time a
-// screen lays itself out, so editing the file changes the next rebuild.
-//
-// A layout is a tree of nodes. Every node may have:
-//   "id"        name for the screen's code to find its frame or items
-//   "anchor"    [x, y] in the parent frame, 0..1 (default [0.5, 0.5])
-//   "pivot"     [x, y] of the node's own frame placed at the anchor (default = anchor)
-//   "offset"    [dx, dy] points
-//   "size"      [w, h] points; a value <= 0 means the parent's size minus it
-//   "margin"    [x, y]: the size never exceeds the parent's minus twice this
-//   "inset"     [left, top, right, bottom]: the frame children are laid out in
-//   "when"      { "<flag>": { …overrides… } } merged when the flag is set;
-//               "compact" is set when the screen is shorter than the root's
-//               "compactBelow" (or in portrait)
-//   "children"  nodes, laid out in this node's (inset) frame
-// and a "type":
-//   "shade"     full-screen colour: "color" (theme name), "opacity"
-//   "panel"     chamfered readout panel: "stroke"/"fill" as [color, opacity]
-//   "label"     "text" (catalog key, or "$variable"), "font" (theme font
-//               name), "fontSize", "color", "opacity", "align" left|center|right;
-//               centred vertically in its frame
-//   "buttons"   a vertical list of action buttons from "items" (each with
-//               "id", "text", optional "disabled" and "when"), "rowHeight",
-//               "gap", optional "columns" and "textLines"; rows shrink to fit the frame.
-//               "items": "$name" takes the buttons from the screen's datasource instead.
-//   "stack"     a panel sized by its content: children run top to bottom, "gap"
-//               apart, inside "inset", each as tall as its "size" says. A
-//               "buttons" child is as tall as its rows; when the stack would
-//               outgrow its parent the buttons take up to "maxColumns" columns
-//               of "columnWidth", then shrink towards "minRowHeight". "size"
-//               gives the one-column width. Drawn like "panel".
-//   "group"     nothing drawn; for positioning children
-// Numbers anywhere can be replaced by { "compact": n, "regular": n }.
-
-@interface UILayoutResult : NSObject
-@property (nonatomic, readonly) SKNode *node;
-// Frames (scene points) by id; buttons also register "<id>.<item id>".
-@property (nonatomic, readonly) NSDictionary<NSString *, NSValue *> *frames;
-// Buttons by "<list id>.<item id>", and the item ids of each list in order.
-@property (nonatomic, readonly) NSDictionary<NSString *, SKNode *> *buttons;
-@property (nonatomic, readonly) NSDictionary<NSString *, NSArray<NSString *> *> *lists;
-@property (nonatomic, readonly) NSSet<NSString *> *disabled;   // "<list id>.<item id>"
-- (CGRect)frame:(NSString *)name;   // CGRectNull when missing
-@end
-
-@interface UILayout : NSObject
-
-// nil (and a log line) when the file is missing or unreadable.
-+ (instancetype)named:(NSString *)name;
-
-@property (nonatomic, readonly) NSDictionary *root;
-
-// Whether a scene of this size uses the compact variant.
-- (BOOL)compactForSize:(CGSize)size;
-
-// Builds the tree into `bounds` (usually the scene minus its safe area).
-// `flags` switch "when" variants; `variables` fill "$name" texts; `selected`
-// is "<list id>.<item id>" of the highlighted button, drawn in amber.
-- (UILayoutResult *)buildIn:(CGRect)bounds sceneSize:(CGSize)size flags:(NSSet<NSString *> *)flags
-                  variables:(NSDictionary<NSString *, NSString *> *)variables selected:(NSString *)selected;
-// The same with a datasource: `values` fill "$name" texts with strings and
-// "$name" button lists with NSArray<MenuChoice *>.
-- (UILayoutResult *)buildIn:(CGRect)bounds sceneSize:(CGSize)size flags:(NSSet<NSString *> *)flags
-                     values:(NSDictionary<NSString *, id> *)values selected:(NSString *)selected;
-
-// A value from the root's "metrics" object, with "when" variants applied.
-- (CGFloat)metric:(NSString *)name flags:(NSSet<NSString *> *)flags fallback:(CGFloat)fallback;
-
-@end
-
 // MARK: - UITheme
 
 typedef struct { CGFloat r, g, b; } UIRGB;
 
 // The interface theme, from Resources/UI/theme.json:
 //
-//   { "colors":  { "ink": [0.55, 0.95, 0.85], … },     linear 0..1 RGB
+//   { "style":   "neon",                               UISkinStyle; optional
+//     "colors":  { "ink": [0.55, 0.95, 0.85], … },     linear 0..1 RGB
 //     "fonts":   { "interface": "Oxanium-Regular", … },  PostScript names
-//     "metrics": { "slant": 0.36, … },
+//     "metrics": { "cornerRadius": 10, … },
 //     "motion":  "full",                                UIMotionStyle; optional
 //     "gunsight": "crosshair" }                         UIGunsightStyle; optional
 //
-// The roles: ink (phosphor text and outlines), amber (emphasis), red
+// The roles: ink (phosphor text and outlines), accent (the filled button and
+// the highlighted choice), amber (emphasis), red
 // (danger); panel, background and map fills; the console variant's steel,
 // copper edge and glass; menu night/title for the main menu. Fonts: mono and
 // monoBold for cockpit telemetry, interface/interfaceBold/body/bodyMedium for
@@ -678,8 +601,7 @@ UIGunsightStyle UIThemeGunsight(void);
 #define UIInterfaceBoldFont UIThemeFont(@"interfaceBold")
 #define UIBodyFont UIThemeFont(@"body")
 #define UIBodyMediumFont UIThemeFont(@"bodyMedium")
-#define UISlant UIThemeMetric(@"slant")
-#define UIReadoutChamfer UIThemeMetric(@"readoutChamfer")
+#define UICornerRadius UIThemeMetric(@"cornerRadius")
 
 static inline SKColor *UIColorWithOpacity(UIRGB color, CGFloat opacity) {
     return [SKColor colorWithRed:color.r green:color.g blue:color.b alpha:opacity];
@@ -708,22 +630,14 @@ static inline void UICenterLabelVertically(SKLabelNode *label, CGFloat y) {
     label.position = PointAdd(label.position, CGPointMake(0, y - CGRectGetMidY(label.frame)));
 }
 
-// Skew action controls, selection highlights, and horizontal progress indicators.
-static inline CGPathRef UICreateSkewedPath(CGRect rect) CF_RETURNS_RETAINED {
-    CGFloat left = CGRectGetMinX(rect), right = CGRectGetMaxX(rect);
-    CGFloat bottom = CGRectGetMinY(rect), top = CGRectGetMaxY(rect);
-    CGFloat slant = MIN(rect.size.height * UISlant, rect.size.width * 0.25);
-    const CGPoint corners[] = {
-        { left, bottom }, { right - slant, bottom }, { right, top }, { left + slant, top }
-    };
-    CGMutablePathRef path = CGPathCreateMutable();
-    CGPathAddLines(path, NULL, corners, 4);
-    CGPathCloseSubpath(path);
-    return path;
+// Action surfaces, readouts, and their hover outlines share rounded corners.
+static inline CGPathRef UICreateRoundedControlPath(CGRect rect) CF_RETURNS_RETAINED {
+    CGFloat radius = MAX(0, MIN(UICornerRadius, MIN(CGRectGetWidth(rect), CGRectGetHeight(rect)) / 2));
+    return CGPathCreateWithRoundedRect(rect, radius, radius, NULL);
 }
 
-static inline SKShapeNode *UISkewedShape(CGRect rect, SKColor *stroke, SKColor *fill) {
-    CGPathRef path = UICreateSkewedPath(rect);
+static inline SKShapeNode *UIRoundedShape(CGRect rect, SKColor *stroke, SKColor *fill) {
+    CGPathRef path = UICreateRoundedControlPath(rect);
     SKShapeNode *shape = [SKShapeNode shapeNodeWithPath:path];
     CGPathRelease(path);
     shape.strokeColor = stroke;
@@ -731,8 +645,6 @@ static inline SKShapeNode *UISkewedShape(CGRect rect, SKColor *stroke, SKColor *
     shape.lineWidth = 1;
     return shape;
 }
-
-
 
 static inline SKLabelNode *UIButtonLabel(NSString *text, CGFloat fontSize, CGPoint at) {
     SKLabelNode *label = UIInterfaceLabel(fontSize, UIColorWithOpacity(UIInk, 1), SKLabelHorizontalAlignmentModeCenter,
@@ -762,90 +674,54 @@ void UISetCenteredButtonText(SKLabelNode *label, NSString *text);
 BOOL UISetLabelText(SKLabelNode *label, NSString *text);
 void UIFitMultilineButtonLabel(SKLabelNode *label, NSString *text, NSUInteger lines, CGFloat height);
 
-static inline SKShapeNode *UIActionButtonWithLines(CGRect rect, NSString *text, UIRGB accent, CGFloat fontSize, NSUInteger lines) {
-    SKShapeNode *button = UISkewedShape(rect, UIColorWithOpacity(accent, 0.85), UIColorWithOpacity(UIPanel, 0.96));
-    SKLabelNode *label = UIButtonLabel(text, fontSize, RectCenter(rect));
-    label.numberOfLines = lines > 1 ? 0 : 1;
-    label.preferredMaxLayoutWidth = MAX(1, CGRectGetWidth(rect) - MIN(CGRectGetHeight(rect) * UISlant, CGRectGetWidth(rect) * 0.25) - 20);
-    label.lineBreakMode = lines > 1 ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingTail;
-    if (lines > 1) {
-        UIFitMultilineButtonLabel(label, text, lines, CGRectGetHeight(rect) - 4);
-    } else UIFitControlLabel(label, label.preferredMaxLayoutWidth);
-    UICenterLabelVertically(label, CGRectGetMidY(rect));
-    [button addChild:label];
-    return button;
-}
-
-static inline SKShapeNode *UIActionButtonSized(CGRect rect, NSString *text, UIRGB accent, CGFloat fontSize) {
-    return UIActionButtonWithLines(rect, text, accent, fontSize, 1);
-}
-
-static inline SKShapeNode *UIActionButton(CGRect rect, NSString *text, UIRGB accent) {
-    return UIActionButtonSized(rect, text, accent, 17);
-}
-
-// Navigation back: a plate whose left end is an arrowhead, so leaving a screen
-// reads differently from acting on it. First on the left of a control bar.
-static inline CGFloat UIBackControlTip(CGRect rect) { return rect.size.height * 0.45; }
-
-static inline CGFloat UIBackControlWidth(NSString *text, CGFloat height, CGFloat fontSize) {
-    return UIButtonLabel(text, fontSize, CGPointZero).frame.size.width + UIBackControlTip(CGRectMake(0, 0, 0, height))
-        + height * UISlant + 24;
-}
-
-static inline CGPathRef UICreateBackControlPath(CGRect rect) CF_RETURNS_RETAINED {
-    CGFloat left = CGRectGetMinX(rect), right = CGRectGetMaxX(rect);
-    CGFloat bottom = CGRectGetMinY(rect), top = CGRectGetMaxY(rect), tip = UIBackControlTip(rect);
-    const CGPoint corners[] = {
-        { left, CGRectGetMidY(rect) }, { left + tip, top }, { right, top },
-        { right - MIN(rect.size.height * UISlant, rect.size.width * 0.25), bottom }, { left + tip, bottom },
-    };
-    CGMutablePathRef path = CGPathCreateMutable();
-    CGPathAddLines(path, NULL, corners, sizeof(corners) / sizeof(*corners));
-    CGPathCloseSubpath(path);
-    return path;
-}
-
-static inline SKShapeNode *UIBackControl(CGRect rect, NSString *text, UIRGB accent, CGFloat fontSize) {
-    CGPathRef path = UICreateBackControlPath(rect);
-    SKShapeNode *button = [SKShapeNode shapeNodeWithPath:path];
-    CGPathRelease(path);
-    button.strokeColor = UIColorWithOpacity(accent, 0.85);
-    button.fillColor = UIColorWithOpacity(UIPanel, 0.96);
-    button.lineWidth = 1;
-    CGPoint at = RectCenter(RectInsetEdges(rect, UIBackControlTip(rect), 0, rect.size.height * UISlant, 0));
-    SKLabelNode *label = UIButtonLabel(text, fontSize, at);
-    UIFitControlLabel(label, CGRectGetWidth(rect) - UIBackControlTip(rect) - rect.size.height * UISlant - 12);
-    UICenterLabelVertically(label, at.y);
-    [button addChild:label];
-    return button;
-}
-
-// Chamfer informational panels so their silhouette reads differently from an action.
+// Readouts use a slightly stronger edge than action controls.
 static inline SKShapeNode *UIReadoutPanel(CGRect rect, SKColor *stroke, SKColor *fill) {
-    CGFloat left = CGRectGetMinX(rect), right = CGRectGetMaxX(rect);
-    CGFloat bottom = CGRectGetMinY(rect), top = CGRectGetMaxY(rect);
-    CGFloat cut = MIN(UIReadoutChamfer, MIN(CGRectGetWidth(rect), CGRectGetHeight(rect)) * 0.25);
-    const CGPoint corners[] = {
-        {left + cut, bottom}, {right, bottom}, {right, top - cut},
-        {right - cut, top}, {left, top}, {left, bottom + cut}
-    };
-    CGMutablePathRef path = CGPathCreateMutable();
-    CGPathAddLines(path, NULL, corners, sizeof(corners) / sizeof(*corners));
-    CGPathCloseSubpath(path);
-    SKShapeNode *panel = [SKShapeNode shapeNodeWithPath:path];
-    CGPathRelease(path);
-    panel.strokeColor = stroke;
-    panel.fillColor = fill;
+    SKShapeNode *panel = UIRoundedShape(rect, stroke, fill);
     panel.lineWidth = 1.5;
     return panel;
 }
 
-static inline void UISetSkewedBar(SKShapeNode *bar, CGFloat width, CGFloat height) {
-    CGPathRef path = UICreateSkewedPath(CGRectMake(0, 0, MAX(0, width), height));
+static inline void UISetRoundedBar(SKShapeNode *bar, CGFloat width, CGFloat height) {
+    CGPathRef path = UICreateRoundedControlPath(CGRectMake(0, 0, MAX(0, width), height));
     bar.path = path;
     CGPathRelease(path);
 }
+
+// MARK: - UISkin
+
+// How the theme draws its controls: "style" ("neon", the default, or
+// "heritage") and the "accent" colour in UI/theme.json. The styles are
+// ScreenSkinStyle's (ScreenTree.h), the same list Arcline picks from. Every
+// button, row and panel on every screen is one of these, so a game changes
+// its look in its theme and nowhere else.
+typedef ScreenSkinStyle UISkinStyle;
+UISkinStyle UIThemeStyle(void);
+#define UIAccent UIThemeColor(@"accent")
+
+typedef NS_ENUM(NSInteger, UIButtonLook) {
+    UIButtonQuiet,      // an outline tinted with the ink: an ordinary choice
+    UIButtonAccent,     // an outline tinted with the accent: a value that can change
+    UIButtonFilled,     // the accent itself: the main action, or the highlighted choice
+};
+// The skin's button, with its label centred on up to `lines` lines.
+SKShapeNode *UISkinButton(CGRect rect, NSString *text, UIButtonLook look, CGFloat fontSize, NSUInteger lines);
+// The same surface without a label, for a control that draws its own content.
+SKShapeNode *UISkinSurface(CGRect rect, UIButtonLook look);
+// The skin's card: the surface behind a row, a panel or a group of readouts.
+// The selected card takes the accent.
+SKShapeNode *UISkinCard(CGRect rect, BOOL selected);
+// A capsule holding a value, such as the credits in a toolbar. Its origin is its centre.
+SKNode *UISkinPill(NSString *text, CGFloat height);
+CGFloat UISkinPillWidth(NSString *text, CGFloat height);
+// A shade of the background that is full at its top edge and gone at its
+// bottom: it keeps controls readable over art without boxing them in.
+// Its origin is its bottom left corner.
+SKSpriteNode *UISkinScrim(CGSize size, CGFloat opacity);
+// The same shade turned on its side: full at its left edge and gone at its right,
+// behind a column of controls that stands on a painting.
+SKSpriteNode *UISkinSideScrim(CGSize size, CGFloat opacity);
+// The colour of text on a filled button.
+SKColor *UISkinOnAccent(void);
 
 // MARK: - UIMotion
 
@@ -961,7 +837,7 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size);
 - (void)reset;
 // button's children must be laid out in the same space as rect.
 - (void)addButton:(SKNode *)button rect:(CGRect)rect accent:(UIRGB)accent;
-// Lights the given outline instead of the skewed action shape. Pass a path of
+// Lights a custom outline instead of the rounded action shape. Pass a path of
 // the caller's own, never one read back from a node on screen: reading a live
 // shape node's path races the renderer.
 - (void)addButton:(SKNode *)button rect:(CGRect)rect accent:(UIRGB)accent outline:(CGPathRef)outline;
@@ -971,75 +847,49 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size);
 - (void)updateInScene:(SKScene *)scene;
 @end
 
-// MARK: - ScreenRegions
+// MARK: - UIScreen
 
-// Every screen is laid out in the same regions, and content goes into a region,
-// never at an ad hoc position: the title bar along the top (TitleBar: back,
-// title, actions) and the body (lists, grids, the story). Compact screens are phones.
-typedef struct {
-    CGRect header, body;
-    CGRect bodyToEdge;             // body run to the bottom screen edge, for scrolling grids on phones
-    BOOL compact;
-} ScreenRegions;
-
-ScreenRegions ScreenRegionsMake(CGSize size, ScreenInsets safe);
-// For a bar that draws its own plate (-[TitleBar addPlateForSceneSize:]): the
-// header sits at the top of the safe area, so the plate is exactly the row.
-ScreenRegions ScreenRegionsMakePlated(CGSize size, ScreenInsets safe, BOOL plated);
-
-// MARK: - TitleBar
-
-// Semantic commands map directly to columns of the single authored icon atlas.
-typedef NS_ENUM(NSInteger, UICommandIcon) {
-    UICommandBack, UICommandHome, UICommandMissions, UICommandPrevious,
-    UICommandNext, UICommandSkip, UICommandLaunch, UICommandReplay,
-    UICommandCreate, UICommandJoin, UICommandStart, UICommandSettings,
-    UICommandSave, UICommandBindings, UICommandIconCount
-};
-typedef NS_ENUM(NSInteger, UICommandState) {
-    UICommandNormal, UICommandSelected, UICommandHover, UICommandPressed, UICommandDisabled, UICommandStateCount
-};
-SKTexture *UICommandTexture(UICommandIcon icon, UICommandState state);
-
-// A screen supplies the meaning of an action; the bar owns its presentation
-// and hit testing. Capture screen owners weakly in handlers.
-@interface UIBarAction : NSObject
-+ (instancetype)title:(NSString *)title accent:(UIRGB)accent handler:(void (^)(void))handler;
-+ (instancetype)title:(NSString *)title icon:(UICommandIcon)icon accent:(UIRGB)accent handler:(void (^)(void))handler;
-@property (nonatomic) BOOL enabled;
-@property (nonatomic) UICommandState iconState;
+// A screen drawn from its tree (UI/screens/<name>.json, ScreenTree.h): the
+// toolbar, the grids, and a view for each List, Menu and Report. A scene
+// builds one on every rebuild with its values, receives actions through the
+// delegate, and puts its own content only into the frames of View nodes.
+// This is the only place a toolbar is made, so no scene can restyle one.
+@class UIScreenView;
+@protocol UIScreenDelegate <NSObject>
+// A toolbar button was chosen; `action` is the one its node names.
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action;
+@optional
+// A row of the List, or a button of the Menu, with this "id" was chosen.
+- (void)screen:(UIScreenView *)screen chooseItem:(NSUInteger)index of:(NSString *)identifier;
 @end
 
-// The bar along the top of a screen or panel: the back control on the left (an
-// arrow plate), the screen's kicker and title beside it, and the screen's
-// actions on the right, filling in from the right end so the primary action
-// sits in the corner. Neighbouring controls tuck their slanted edges together.
-//
-// Supply actions in primary-first order. The bar's rects are in its parent's
-// coordinates, so put it at the origin.
-@interface TitleBar : SKNode
-+ (CGFloat)heightCompact:(BOOL)compact;
-// The controls are centred vertically in the supplied region.
-- (instancetype)initWithHeader:(CGRect)header compact:(BOOL)compact back:(UIBarAction *)back
-                         title:(NSString *)title kicker:(NSString *)kicker actions:(NSArray<UIBarAction *> *)actions;
-- (instancetype)initWithHeader:(CGRect)header compact:(BOOL)compact back:(UIBarAction *)back
-                         title:(NSString *)title kicker:(NSString *)kicker actions:(NSArray<UIBarAction *> *)actions
-                       rounded:(BOOL)rounded;
-- (CGRect)rectForAction:(UIBarAction *)action;
+@interface UIScreenView : SKNode
+// `values` holds a string for each "$name" text, a number for each "$name"
+// flag, and for each data source what its view draws: a ListModel for a List,
+// MenuChoices for a Menu, a ReportModel for a Report, a string for a Readout.
+// nil when the tree is missing or breaks the language. Add it at the origin.
++ (instancetype)screenNamed:(NSString *)name size:(CGSize)size insets:(ScreenInsets)insets
+                     values:(NSDictionary<NSString *, id> *)values delegate:(id<UIScreenDelegate>)delegate;
+@property (nonatomic, readonly) BOOL compact;
+@property (nonatomic, readonly) CGRect bar, body;       // the toolbar's plate and the region under it
+// The frame of the node with this "id", or of the button with this "action";
+// CGRectNull when there is none or it is hidden.
+- (CGRect)frameOf:(NSString *)name;
+// What draws the node with this "id": a UIListView, a UIReportView, or the Menu's buttons.
+- (SKNode *)viewOf:(NSString *)identifier;
+
+// Pointer input, in the screen's coordinates. A click on a button, a row or a
+// menu choice reaches the delegate and returns YES.
 - (BOOL)activateAt:(CGPoint)point;
 - (void)beginAt:(CGPoint)point;
 - (void)endPress;
-@property (nonatomic, readonly) CGFloat height, fontSize;
-@property (nonatomic, readonly) CGRect row, lane;   // the whole bar, and the space for the title
-@property (nonatomic, readonly) NSArray<SKShapeNode *> *controls;   // in the order added
-@property (nonatomic, readonly) SKShapeNode *action;                // the primary action
-@property (nonatomic, readonly) SKLabelNode *titleLabel, *kickerLabel;
+// Scrolls the Report under the point; NO when there is none there.
+- (BOOL)scrollBy:(CGFloat)delta at:(CGPoint)point;
 - (void)registerHover:(UIHover *)hover;
-// Over artwork the bar needs its own ground: a dark band from the screen's top
-// edge to the bottom of the bar's row, across the whole width, closed by a rule.
-- (void)addPlateForSceneSize:(CGSize)size;
-@property (nonatomic, readonly) CGRect plateRect;   // empty without a plate
-// The controls drop in from above in turn and the title decodes.
+
+// The toolbar's parts, for a scene's entrance.
+@property (nonatomic, readonly) NSArray<SKNode *> *controls;    // its buttons, leading first
+@property (nonatomic, readonly) SKLabelNode *titleLabel, *kickerLabel;
+// The buttons drop in from above in turn and the title decodes.
 - (void)revealAfter:(NSTimeInterval)delay;
 @end
-

@@ -5,26 +5,15 @@
 #import "Common.h"
 #import <ImageIO/ImageIO.h>
 
+// The rows the menu View draws; choices past them are toolbar buttons.
+#define MenuRowLimit 6
 
-static SKShader *MenuArtShader(void) {
-    static SKShader *shader;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        shader = [SKShader shaderWithSource:
-            @"void main() {\n"
-             "    vec2 uv = v_tex_coord;\n"
-             "    float horizontal = smoothstep(0.0, 0.18, uv.x) * smoothstep(0.0, 0.05, 1.0 - uv.x);\n"
-             "    float vertical = smoothstep(0.0, 0.14, min(uv.y, 1.0 - uv.y));\n"
-             "    gl_FragColor = texture2D(u_texture, uv) * v_color_mix * horizontal * vertical;\n"
-             "}"];
-    });
-    return shader;
-}
+// The menu View's own measurements, for a short screen and for a regular one.
+typedef struct { CGFloat width, rowHeight, rowHeightFraction, gap, minimumHeader, headerPadding; } MenuMetrics;
+static const MenuMetrics CompactMenu = { 316, 46, 1, 5, 78, 33 }, RegularMenu = { 390, 62, 0.105, 8, 150, 62 };
+static const CGFloat MinimumRowHeight = 30;
 
-// The rows are MainMenuModel's choices; Resources/UI/menus/main.json gives their sizes.
-#define MenuItemCount 8
-
-@interface MainMenu () <UIMotionScene>
+@interface MainMenu () <UIMotionScene, UIScreenDelegate>
 @end
 
 @implementation MainMenu {
@@ -34,8 +23,8 @@ static SKShader *MenuArtShader(void) {
     SKTexture *_art;
     MainMenuFacts _facts;
     MenuModel *_menu;
-    CGRect _rows[MenuItemCount];
-    UILayout *_layout;
+    UIScreenView *_shortcuts;
+    CGRect _rows[MenuRowLimit];
     CGSize _laidOut;
     MainMenuInsets _usedInsets;
     NSUInteger _selected;
@@ -46,10 +35,9 @@ static SKShader *MenuArtShader(void) {
     UITransition _transition;
     BOOL _presented, _boot;
     CGSize _sceneryLaidOut;
-    BOOL _sceneryPortrait;
     SKSpriteNode *_artNode, *_backdropNode;
-    SKNode *_rowNodes[MenuItemCount];
-    NSMutableArray<SKLabelNode *> *_header, *_rowLabels[MenuItemCount];
+    SKNode *_rowNodes[MenuRowLimit];
+    NSMutableArray<SKLabelNode *> *_header, *_rowLabels[MenuRowLimit];
     UIHover *_hover;
 }
 
@@ -114,7 +102,6 @@ static SKShader *MenuArtShader(void) {
 }
 
 - (void)loadLayout {
-    _layout = [UILayout named:@"main"] ?: _layout;
     // Quitting is a desktop command, whatever the caller knew about the device.
     MainMenuFacts facts = _facts;
     facts.canQuit = !self.touchNavigationEnabled;
@@ -127,12 +114,24 @@ static SKShader *MenuArtShader(void) {
     [self rebuild];
 }
 
-// A size from main.json; the fallback when the file is missing.
-- (CGFloat)metric:(NSString *)name flags:(NSSet *)flags fallback:(CGFloat)fallback {
-    return _layout ? [_layout metric:name flags:flags fallback:fallback] : fallback;
+- (NSUInteger)rowCount {
+    return MIN(_menu.choices.count - _facts.hangar - _facts.gameCenterMultiplayer, (NSUInteger)MenuRowLimit);
 }
 
-- (NSUInteger)itemCount { return MIN(_menu.choices.count, (NSUInteger)MenuItemCount); }
+// The toolbar holds the choices that are not rows; choosing one highlights it.
+- (UIScreenView *)buildShortcuts {
+    NSString *chosen = _selected < _menu.choices.count ? _menu.choices[_selected].identifier : @"";
+    return [UIScreenView screenNamed:@"menu" size:self.size insets:_usedInsets values:@{
+        @"unit": _menu.title ?: @"",
+        @"hangar": @(_facts.hangar), @"hangarSelected": @([chosen isEqualToString:@"hangar"]),
+        @"gameCenter": @(_facts.gameCenterMultiplayer), @"gameCenterSelected": @([chosen isEqualToString:@"gamecenter"]),
+    } delegate:self];
+}
+
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    NSUInteger index = [_menu indexOfChoice:action];
+    if (index != NSNotFound) _selected = index;
+}
 
 - (SKLabelNode *)label:(NSString *)text size:(CGFloat)size color:(UIRGB)color opacity:(CGFloat)opacity
                      x:(CGFloat)x y:(CGFloat)y {
@@ -144,20 +143,26 @@ static SKShader *MenuArtShader(void) {
     return label;
 }
 
-- (void)drawArtPortrait:(BOOL)portrait {
+- (void)drawArt {
     SKTexture *texture = self.artTexture;
     if (!texture) return;
     CGSize size = self.size, artSize = texture.size;
-    CGFloat artWidth = size.width * (portrait ? 1.18 : 0.72);
+    BOOL driftEnabled = !UIMotionReduced();
+    // Cover the viewport even at the furthest point of the idle drift.
+    CGFloat scale = MAX((size.width + (driftEnabled ? 28 : 0)) / artSize.width,
+                        (size.height + (driftEnabled ? 12 : 0)) / artSize.height);
     SKSpriteNode *art = [SKSpriteNode spriteNodeWithTexture:texture
-                                                     size:CGSizeMake(artWidth, artWidth * artSize.height / artSize.width)];
-    art.shader = MenuArtShader();
-    art.position = CGPointMake(portrait ? size.width * 0.45 : size.width - artWidth / 2,
-                               size.height * (portrait ? 0.68 : 0.5));
+                                                     size:CGSizeMake(artSize.width * scale, artSize.height * scale)];
+    art.position = RectCenter((CGRect){CGPointZero, size});
     art.zPosition = -1;
     [_scenery addChild:art];
     _artNode = art;
-    if (UIMotionReduced()) return;
+    // The wordmark and the rows stand on the painting: shade its left side so
+    // they read over a bright sky as well as over a dark one.
+    SKSpriteNode *shade = UISkinSideScrim(CGSizeMake(size.width * 0.62, size.height), 0.82);
+    shade.zPosition = -0.9;
+    [_scenery addChild:shade];
+    if (!driftEnabled) return;
     SKAction *drift = [SKAction sequence:@[
         UIEased([SKAction moveByX:-14 y:6 duration:11], UICurveInOut),
         UIEased([SKAction moveByX:14 y:-6 duration:11], UICurveInOut),
@@ -167,39 +172,40 @@ static SKShader *MenuArtShader(void) {
 
 - (SKNode *)drawButton:(NSString *)title detail:(NSString *)detail rect:(CGRect)rect selected:(BOOL)selected
                 compact:(BOOL)compact labels:(NSMutableArray<SKLabelNode *> *)labels {
-    UIRGB accent = selected ? UIAmber : UIInk;
+    // The highlighted row is the skin's filled button; its text sits on the accent.
+    SKColor *ink = selected ? UISkinOnAccent() : UIColorWithOpacity(UIInk, 1);
     SKNode *row = [SKNode node];
     [_root addChild:row];
     _target = row;
-    SKShapeNode *shape = UISkewedShape(rect, UIColorWithOpacity(accent, selected ? 0.92 : 0.36),
-                                      UIColorWithOpacity(selected ? UIConsoleSteel : UIPanel, 0.94));
-    [row addChild:shape];
-    [_hover addButton:row rect:rect accent:accent];
+    [row addChild:UISkinSurface(rect, selected ? UIButtonFilled : UIButtonQuiet)];
+    [_hover addButton:row rect:rect accent:UIAccent];
     CGFloat x = CGRectGetMinX(rect) + 23, y = CGRectGetMidY(rect);
-    SKLabelNode *label = [self label:title size:compact ? 14 : 17 color:accent opacity:1
+    SKLabelNode *label = [self label:title size:compact ? 14 : 17 color:UIInk opacity:1
                                   x:x y:y + (detail.length ? 8 : 0)];
     label.fontName = UIInterfaceBoldFont;
+    label.fontColor = ink;
     [labels addObject:label];
     if (detail.length) {
-        SKLabelNode *sub = [self label:detail size:compact ? 10 : 12 color:UIInk opacity:0.74 x:x y:y - 11];
+        SKLabelNode *sub = [self label:detail size:12 color:UIInk opacity:1 x:x y:y - 11];
+        sub.fontColor = [ink colorWithAlphaComponent:0.74];
         sub.numberOfLines = 1;
         sub.preferredMaxLayoutWidth = rect.size.width - 66;
         sub.lineBreakMode = NSLineBreakByTruncatingTail;
         [labels addObject:sub];
     }
-    SKLabelNode *chevron = [self label:@"›" size:22 color:accent opacity:selected ? 1 : 0.5
-                                     x:CGRectGetMaxX(rect) - 29 y:y];
+    SKLabelNode *chevron = [self label:@"›" size:22 color:UIInk opacity:1 x:CGRectGetMaxX(rect) - 29 y:y];
+    chevron.fontColor = [ink colorWithAlphaComponent:selected ? 1 : 0.5];
     chevron.name = @"chevron";
     _target = nil;
     // Scale about the left edge so the button can extend out of it.
     return UIMotionPivot(row, CGPointMake(CGRectGetMinX(rect), CGRectGetMidY(rect)));
 }
 
-- (void)drawControlsIn:(CGRect)bounds {
+- (void)drawControls {
     if (!_controlsPanel) _controlsPanel = [ControlsPanel new];
     _controlsPanel.touchNavigationEnabled = self.touchNavigationEnabled;
     _controlsPanel.input = self.input;
-    [_controlsPanel layoutIn:bounds sceneSize:self.size];
+    [_controlsPanel layoutForSize:self.size insets:_usedInsets];
     [_root addChild:_controlsPanel];
 }
 
@@ -220,12 +226,13 @@ static SKShader *MenuArtShader(void) {
         _stage.xScale = _stage.yScale = 1;
     }
     [self loadLayout];
-    if (_selected >= [self itemCount]) _selected = 0;
+    if (_selected >= _menu.choices.count) _selected = 0;
     [_root removeAllChildren];
+    _shortcuts = nil;
     [_hover reset];
     memset(_rowNodes, 0, sizeof(_rowNodes));
     _header = [NSMutableArray array];
-    for (NSUInteger i = 0; i < MenuItemCount; i++) _rowLabels[i] = [NSMutableArray array];
+    for (NSUInteger i = 0; i < MenuRowLimit; i++) _rowLabels[i] = [NSMutableArray array];
     _stage.position = CGPointMake(self.size.width / 2, self.size.height / 2);
     _root.position = _ghost.position = _scenery.position = CGPointMake(-self.size.width / 2, -self.size.height / 2);
     memset(_rows, 0, sizeof(_rows));
@@ -241,16 +248,15 @@ static SKShader *MenuArtShader(void) {
     CGFloat availableWidth = self.size.width - _usedInsets.right - margin - left;
     // The backdrop and art outlive rebuilds so the art's drift carries on
     // through selection changes; they are redrawn only for a new layout.
-    if (!CGSizeEqualToSize(_sceneryLaidOut, self.size) || _sceneryPortrait != portrait || !_backdropNode) {
+    if (!CGSizeEqualToSize(_sceneryLaidOut, self.size) || !_backdropNode) {
         [_scenery removeAllChildren];
         _artNode = nil;
         _sceneryLaidOut = self.size;
-        _sceneryPortrait = portrait;
         SKSpriteNode *backdrop = (SKSpriteNode *)[self motionBackdropWithSize:self.size];
         backdrop.zPosition = -2;
         [_scenery addChild:backdrop];
         _backdropNode = backdrop;
-        [self drawArtPortrait:portrait];
+        [self drawArt];
     }
     if (transition == UITransitionIntro) {
         _backdropNode.alpha = 1;
@@ -258,7 +264,6 @@ static SKShader *MenuArtShader(void) {
         _artNode.alpha = 1;
         [_artNode setScale:1];
     }
-    _artNode.hidden = availableWidth < 120 || top - bottom < 220;
     if (availableWidth < 120 || top - bottom < 220) return;
 
     if (_controls) {
@@ -266,7 +271,7 @@ static SKShader *MenuArtShader(void) {
         shade.anchorPoint = CGPointZero;
         shade.zPosition = -0.5;
         [_root addChild:shade];
-        [self drawControlsIn:CGRectMake(left, bottom, availableWidth, top - bottom)];
+        [self drawControls];
         if (transition == UITransitionIntro || transition == UITransitionPage) {
             UIMotionFlickerIn(shade, 0);
             [self animateControls];
@@ -274,29 +279,28 @@ static SKShader *MenuArtShader(void) {
         return;
     }
 
-    NSSet *flags = compact ? [NSSet setWithObject:@"compact"] : [NSSet set];
-    CGFloat width = portrait ? availableWidth : MIN([self metric:@"width" flags:flags fallback:390], availableWidth);
+    _shortcuts = [self buildShortcuts];
+    CGRect menu = [_shortcuts frameOf:@"menu"];
+    if (!CGRectIsNull(menu)) top = MIN(top, CGRectGetMaxY(menu));
+
+    MenuMetrics metrics = compact ? CompactMenu : RegularMenu;
+    CGFloat width = portrait ? availableWidth : MIN(metrics.width, availableWidth);
     BOOL oneLine = compact && !portrait && availableWidth >= 330;
-    CGFloat rowHeight = MIN([self metric:@"rowHeight" flags:flags fallback:62],
-                            (top - bottom) * [self metric:@"rowHeightFraction" flags:flags fallback:1]);
-    CGFloat gap = [self metric:@"gap" flags:flags fallback:8];
-    NSUInteger count = MAX([self itemCount], (NSUInteger)1);
+    CGFloat rowHeight = MIN(metrics.rowHeight, (top - bottom) * metrics.rowHeightFraction);
+    CGFloat gap = metrics.gap;
+    NSUInteger count = MAX([self rowCount], (NSUInteger)1);
     // Leave room for the wordmark however many rows the layout has.
-    CGFloat minimumHeader = [self metric:@"minimumHeader" flags:flags fallback:150];
-    rowHeight = MIN(rowHeight, MAX([self metric:@"minimumRowHeight" flags:flags fallback:30],
-                                   (top - bottom - minimumHeader - gap * (count - 1)) / count));
+    rowHeight = MIN(rowHeight, MAX(MinimumRowHeight, (top - bottom - metrics.minimumHeader - gap * (count - 1)) / count));
     CGFloat stack = count * (rowHeight + gap) - gap;
     CGFloat titleSize = portrait ? MIN(52, availableWidth * 0.13) : (compact ? 34 : MIN(82, availableWidth * 0.10));
     CGFloat titleLines = oneLine ? 1 : 1.86;
-    CGFloat headerPadding = [self metric:@"headerPadding" flags:flags fallback:62];
+    CGFloat headerPadding = metrics.headerPadding;
     titleSize = MIN(titleSize, MAX(18, (top - bottom - stack - headerPadding) / titleLines));
     CGFloat header = titleSize * titleLines + headerPadding;
     CGFloat blockHeight = stack + header;
     CGFloat stackBottom = portrait ? bottom + 8 : MAX(bottom, bottom + (top - bottom - blockHeight) * 0.5);
     CGFloat stackTop = stackBottom + stack;
 
-    [_header addObject:[self label:_menu.title size:[self metric:@"unitSize" flags:flags fallback:13] color:UIAmber
-                           opacity:0.96 x:left + 2 y:stackTop + header - 6]];
     CGFloat titleY = stackTop + header - (compact ? 19 : 29);
     NSArray<NSString *> *words = L10nList(@"menu.wordmark");
     SKLabelNode *wordmark = [self label:oneLine ? [words componentsJoinedByString:@" "] : words.firstObject
@@ -314,12 +318,14 @@ static SKShader *MenuArtShader(void) {
         [_header addObject:secondLine];
     }
 
-    for (NSUInteger i = 0; i < [self itemCount]; i++) {
+    for (NSUInteger i = 0; i < [self rowCount]; i++) {
         CGFloat y = stackTop - (i + 1) * rowHeight - i * gap;
         _rows[i] = CGRectMake(left, y, width, rowHeight);
         _rowNodes[i] = [self drawButton:_menu.choices[i].title detail:_menu.choices[i].detail rect:_rows[i]
                                selected:i == _selected compact:compact labels:_rowLabels[i]];
     }
+    if (_shortcuts) [_root addChild:_shortcuts];
+    [_shortcuts registerHover:_hover];
     [self startIdle];
     if (transition == UITransitionIntro || transition == UITransitionPage)
         [self animateMenuIntro:transition == UITransitionIntro && _boot];
@@ -356,7 +362,7 @@ static SKShader *MenuArtShader(void) {
         } else UIMotionDecode(label, t, 0.45);
     }
     t += 0.3;
-    for (NSUInteger i = 0; i < MenuItemCount; i++) {
+    for (NSUInteger i = 0; i < MenuRowLimit; i++) {
         SKNode *row = _rowNodes[i];
         if (!row) continue;
         NSTimeInterval at = t + i * 0.06;
@@ -371,7 +377,7 @@ static SKShader *MenuArtShader(void) {
 
 // The newly highlighted button kicks forward and a glint runs across it.
 - (void)animateSelection {
-    SKNode *row = _rowNodes[_selected];
+    SKNode *row = _selected < [self rowCount] ? _rowNodes[_selected] : nil;
     if (!row || UIMotionReduced()) return;
     CGPoint home = row.position;
     row.position = PointAdd(home, CGPointMake(9, 0));
@@ -381,7 +387,6 @@ static SKShader *MenuArtShader(void) {
                                                        size:CGSizeMake(18, rect.size.height * 0.92)];
     glint.blendMode = SKBlendModeAdd;
     glint.alpha = 0.45;
-    glint.zRotation = -UISlant;
     glint.position = CGPointMake(12, 0);
     [row addChild:glint];
     [glint runAction:[SKAction sequence:@[
@@ -403,7 +408,7 @@ static SKShader *MenuArtShader(void) {
 // and the wordmark takes an occasional hit of interference.
 - (void)startIdle {
     if (UIMotionReduced() || _controls) return;
-    SKNode *chevron = [_rowNodes[_selected] childNodeWithName:@"//chevron"];
+    SKNode *chevron = _selected < [self rowCount] ? [_rowNodes[_selected] childNodeWithName:@"//chevron"] : nil;
     [chevron runAction:[SKAction repeatActionForever:[SKAction sequence:@[
         UIEased([SKAction moveByX:5 y:0 duration:0.45], UICurveInOut),
         UIEased([SKAction moveByX:-5 y:0 duration:0.45], UICurveInOut),
@@ -430,7 +435,7 @@ static SKShader *MenuArtShader(void) {
 - (NSTimeInterval)collapseRows {
     NSTimeInterval longest = 0;
     NSUInteger n = 0;
-    for (NSUInteger i = MenuItemCount; i-- > 0;) {
+    for (NSUInteger i = MenuRowLimit; i-- > 0;) {
         SKNode *row = _rowNodes[i];
         if (!row) continue;
         NSTimeInterval at = n++ * 0.035;
@@ -449,6 +454,7 @@ static SKShader *MenuArtShader(void) {
         [label runAction:UIAfter(0.08, [SKAction fadeOutWithDuration:0.16])];
     }
     [_controlsPanel runAction:[SKAction fadeOutWithDuration:0.15]];
+    [_shortcuts runAction:[SKAction fadeOutWithDuration:0.15]];
     return MAX(longest, 0.24);
 }
 
@@ -507,10 +513,19 @@ static SKShader *MenuArtShader(void) {
     _hasPendingPoint = YES;
 }
 
-- (void)pointerDown:(CGPoint)at { [_controlsPanel pointerDown:at]; }
+- (void)pointerDown:(CGPoint)at {
+    if (_controls) [_controlsPanel pointerDown:at];
+    else [_shortcuts beginAt:CGPointMake(at.x * self.size.width, at.y * self.size.height)];
+}
 - (void)pointerDrag:(CGPoint)at { [_controlsPanel pointerDrag:at]; }
-- (void)pointerUp:(CGPoint)at { [_controlsPanel pointerUp:at]; }
-- (void)pointerCancel { [_controlsPanel pointerCancel]; }
+- (void)pointerUp:(CGPoint)at {
+    [_controlsPanel pointerUp:at];
+    [_shortcuts endPress];
+}
+- (void)pointerCancel {
+    [_controlsPanel pointerCancel];
+    [_shortcuts endPress];
+}
 
 - (void)pointerScroll:(CGFloat)delta at:(CGPoint)at {
     if (_controls) [_controlsPanel pointerScroll:delta at:at];
@@ -544,11 +559,13 @@ static SKShader *MenuArtShader(void) {
         return MainMenuCommandNone;
     }
 
-    NSUInteger count = [self itemCount];
+    NSUInteger count = [self rowCount];
     if (actions & (InputActionUp | InputActionDown)) [[GameAudio shared] play:@"ui-hover"];
     NSInteger step = (actions & InputActionDown ? 1 : 0) - (actions & InputActionUp ? 1 : 0);
-    if (step && count) { _selected = [_menu indexByMoving:step from:_selected]; [self reselect]; }
-    for (NSUInteger i = 0; i < count; i++) {
+    if (step && _menu.choices.count) { _selected = [_menu indexByMoving:step from:_selected]; [self reselect]; }
+    BOOL shortcut = [_shortcuts activateAt:click];
+    if (shortcut) actions |= InputActionConfirm;
+    for (NSUInteger i = 0; !shortcut && i < count; i++) {
         if (CGRectContainsPoint(_rows[i], click)) {
             if (_selected != i) { _selected = i; [self reselect]; }
             actions |= InputActionConfirm;

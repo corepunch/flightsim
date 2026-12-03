@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "missions.title", "kicker": "missions.kicker", "children": [
+        { "type": "Button", "action": "back", "title": "missions.main_menu", "icon": "home", "role": "back" },
+        { "type": "Button", "action": "confirm", "title": "$confirm", "icon": "next", "role": "primary", "visible": "$open" }
+    ] },
+    { "type": "View", "id": "missions", "width": "readable", "scrolls": true }
+] }

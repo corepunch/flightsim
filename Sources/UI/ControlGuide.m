@@ -70,7 +70,7 @@ SKNode *UIInputGlyph(NSString *symbol, NSString *text, CGFloat size) {
     CGFloat cellWidth = (width - (columns - 1) * 18) / columns;
     NSMutableArray<SKNode *> *cells = [NSMutableArray array];
     for (InputBinding *binding in guide.bindings) {
-        if (compact && (binding.action == InputHintRoll || binding.action == InputHintBoost || binding.action == InputHintCamera)) continue;
+        if (compact && (binding.action == InputHintRoll || binding.action == InputHintBoost)) continue;
         UIHorizontalStack *row = [UIHorizontalStack new];
         row.spacing = 9;
         for (NSString *symbol in binding.symbols) [row addArrangedNode:UIInputGlyph(symbol, nil, compact ? 22 : 25)];

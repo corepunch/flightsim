@@ -107,6 +107,18 @@ UIMotionStyle UIThemeMotion(void) {
     return style;
 }
 
+UISkinStyle UIThemeStyle(void) {
+    static UISkinStyle style;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *name = JSONString(Theme(), @"style") ?: @"neon";
+        int named = ScreenSkinStyleNamed(name.UTF8String);
+        if (named < 0) NSLog(@"UITheme: style \"%@\" is not neon or heritage; using neon", name);
+        style = named < 0 ? ScreenSkinNeon : (UISkinStyle)named;
+    });
+    return style;
+}
+
 UIGunsightStyle UIThemeGunsight(void) {
     static UIGunsightStyle style;
     static dispatch_once_t once;

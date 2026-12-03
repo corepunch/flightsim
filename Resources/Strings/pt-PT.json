@@ -56,7 +56,6 @@
       "G lança um torpedo no alvo selecionado. Mire em um subsistema para incapacitar uma nave capital.",
       "Destrua primeiro os geradores de escudo: naves capitais protegidas resistem a torpedos.",
       "Z aplica potência máxima, X corta o motor. Reduza a velocidade para fazer curvas mais fechadas.",
-      "C alterna entre a cabine e a câmara de perseguição.",
       "Clique para capturar o rato. O botão esquerdo atira, o direito lança um míssil e o clique da roda seleciona um alvo.",
       "No modo Simples, o movimento lateral vira a nave; no Experiente, faz a nave rolar. Experimente um trackball.",
       "Role a roda para frente para acelerar ou para trás para reduzir a velocidade.",
@@ -87,8 +86,6 @@
     "pause.hint": "MISSÃO PAUSADA  /  CONTINUE QUANDO ESTIVER PRONTO",
     "pause.hint_online": "O VOO ONLINE CONTINUA",
     "pause.resume": "RETOMAR VOO",
-    "pause.camera_cockpit": "CÂMARA: CABINE",
-    "pause.camera_chase": "CÂMARA: PERSEGUIÇÃO",
     "pause.restart": "REINICIAR MISSÃO",
     "pause.restart_host_only": "REINÍCIO SÓ OFFLINE",
     "pause.missions": "VOLTAR ÀS MISSÕES",
@@ -113,7 +110,6 @@
       "Velocidade",
       "Impulso",
       "Guinada / rolagem",
-      "Câmera / ajuda",
       "Inverter arfagem",
       "Joystick"
     ],
@@ -125,7 +121,6 @@
       "RODA / W S  ·  Z MÁXIMO / X CORTAR",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H ou F1",
       "I",
       "MANÍPULO + MANETE · B1 DISPARO · B5 MÍSSIL · B6 ALVO"
     ],
@@ -375,7 +370,6 @@
       "Próximo alvo",
       "Rolamento",
       "Impulso",
-      "Câmara",
       "Pausa"
     ],
     "controls.guide.boost": "Mantém ↑ à velocidade máxima",

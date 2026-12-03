@@ -4,7 +4,7 @@
 #import "Shared.h"
 #import "Common.h"
 
-@interface ServerBrowser () <UIMotionScene>
+@interface ServerBrowser () <UIMotionScene, UIScreenDelegate>
 @end
 
 @implementation ServerBrowser {
@@ -20,13 +20,13 @@
     NSString *_signature;
     CGSize _laidOut;
     ScreenInsets _usedInsets;
-    CGRect _backRect, _joinRect;
     UIListView *_list;
     CGPoint _pendingPoint;
     BOOL _hasPendingPoint;
     BOOL _createSelected, _createRequested;
-    TitleBar *_bar;
+    UIScreenView *_screen;
     InputAction _barInput;
+    NSUInteger _chosenRow;
 }
 
 - (instancetype)initWithSize:(CGSize)size {
@@ -56,9 +56,9 @@
     [self rebuild];
 }
 
-- (void)pointerDown:(CGPoint)point { [_bar beginAt:PointMultiply(point,self.size)]; }
-- (void)pointerUp:(CGPoint)point { [_bar endPress]; }
-- (void)pointerCancel { [_bar endPress]; }
+- (void)pointerDown:(CGPoint)point { [_screen beginAt:PointMultiply(point, self.size)]; }
+- (void)pointerUp:(CGPoint)point { [_screen endPress]; }
+- (void)pointerCancel { [_screen endPress]; }
 - (void)pointerHover:(CGPoint)point { [_hover queuePointAtFraction:point]; }
 
 - (void)pointerClick:(CGPoint)point {
@@ -91,29 +91,10 @@
     _root.position = CGPointMake(-s.width / 2, -s.height / 2);
     [_root addChild:[self motionBackdropWithSize:s]];
 
-    // Commands stay in the title bar; the body owns games and connection status.
     ScreenInsets safe = self.contentInsets;
 #if TARGET_OS_IOS
     if (self.view) safe = self.view.safeAreaInsets;
 #endif
-    ScreenRegions regions = ScreenRegionsMake(s, safe);
-    __weak ServerBrowser *owner = self;
-    UIBarAction *back = [UIBarAction title:L10n(@"browser.back") icon:UICommandBack accent:UIInk handler:^{
-        ServerBrowser *screen = owner; if (screen) screen->_barInput |= InputActionBack;
-    }];
-    UIBarAction *join = [UIBarAction title:L10n(@"browser.join") icon:UICommandJoin accent:UIAmber handler:^{
-        ServerBrowser *screen = owner; if (screen) screen->_barInput |= InputActionConfirm;
-    }];
-    UIBarAction *create = [UIBarAction title:L10n(@"browser.create") icon:UICommandCreate accent:_createSelected ? UIAmber : UIInk handler:^{
-        ServerBrowser *screen = owner; if (screen) screen->_createRequested = YES;
-    }];
-    TitleBar *bar = [[TitleBar alloc] initWithHeader:regions.header compact:regions.compact back:back
-        title:L10n(@"browser.title") kicker:L10n(@"browser.kicker") actions:self.selected ? @[join, create] : @[create]];
-    _bar = bar;
-    _backRect = [bar rectForAction:back]; _joinRect = [bar rectForAction:join]; _createRect = [bar rectForAction:create];
-    [_root addChild:bar];
-    [bar registerHover:_hover];
-
     NSMutableArray<ListEntry *> *entries = [NSMutableArray arrayWithCapacity:_servers.count];
     for (LANServer *server in _servers) {
         const LevelDef *level = LevelNamed(server.levelName);
@@ -121,10 +102,13 @@
                                        server.pilots ? LANMatchSummary(server.settings) : nil)];
     }
     BrowserSelection selection = { .create = _createSelected, .index = _index };
-    _list = [[UIListView alloc] initWithList:ServerListModel(entries, selection, _status) region:regions.body
-                                       style:UIListScrolling compact:regions.compact];
-    [_root addChild:_list];
-    [_list registerHover:_hover];
+    _screen = [UIScreenView screenNamed:@"browser" size:s insets:safe values:@{
+        @"games": ServerListModel(entries, selection, _status),
+        @"creating": @(_createSelected), @"canJoin": @(self.selected != nil),
+    } delegate:self];
+    if (_screen) [_root addChild:_screen];
+    [_screen registerHover:_hover];
+    _list = (UIListView *)[_screen viewOf:@"games"];
     NSArray<SKLabelNode *> *rows = _list.titleLabels;
 
     if (!intro) return;
@@ -132,8 +116,7 @@
         UIMotionSlideIn(rows[i], CGVectorMake(-24, 0), 0.25 + i * 0.04, 0.28);
         UIMotionDecode(rows[i], 0.25 + i * 0.04, 0.35);
     }
-    [bar revealAfter:0.05];
-
+    [_screen revealAfter:0.05];
 }
 
 - (void)motionEnter {
@@ -148,12 +131,17 @@
 
 // The shade over whatever is behind the front end.
 - (SKNode *)motionBackdropWithSize:(CGSize)size {
-    UILayout *layout = [UILayout named:@"browser"];
-    CGFloat opacity = layout ? [layout metric:@"shade" flags:nil fallback:0.72] : 0.72;
-    SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:[SKColor colorWithWhite:0 alpha:opacity] size:size];
+    SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:[SKColor colorWithWhite:0 alpha:0.72] size:size];
     shade.anchorPoint = CGPointZero;
     return shade;
 }
+
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    if ([action isEqualToString:@"create"]) _createRequested = YES;
+    else _barInput |= [action isEqualToString:@"back"] ? InputActionBack : InputActionConfirm;
+}
+
+- (void)screen:(UIScreenView *)screen chooseItem:(NSUInteger)index of:(NSString *)identifier { _chosenRow = index; }
 
 - (NSTimeInterval)motionExit {
     if (UIMotionReduced()) {
@@ -174,7 +162,6 @@
     if (!CGSizeEqualToSize(_laidOut, self.size) || memcmp(&_usedInsets, &_contentInsets, sizeof _usedInsets)) [self rebuild];
 }
 
-- (CGRect)joinRect { return _joinRect; }
 - (CGRect)serverRows { return _list.rowsRect; }
 - (void)pointerScroll:(CGFloat)delta at:(CGPoint)point {
     CGPoint at = CGPointMake(point.x * self.size.width, point.y * self.size.height);
@@ -191,11 +178,10 @@
     CGPoint click = CGPointMake(-1, -1);
     if (_hasPendingPoint) click = CGPointMake(_pendingPoint.x * self.size.width, _pendingPoint.y * self.size.height);
     _hasPendingPoint = NO;
-    _barInput = 0; _createRequested = NO;
-    if ([_bar activateAt:click]) actions |= _barInput;
+    _barInput = 0; _createRequested = NO; _chosenRow = NSNotFound;
+    if ([_screen activateAt:click]) actions |= _barInput;
     if (_createRequested) return BrowserCommandCreate;
-    NSUInteger row = [_list entryAt:click];
-    if (row != NSNotFound) { _index = row; _createSelected = NO; [[GameAudio shared] play:@"ui-hover"]; [self rebuild]; }
+    if (_chosenRow != NSNotFound) { _index = _chosenRow; _createSelected = NO; [[GameAudio shared] play:@"ui-hover"]; [self rebuild]; }
     if (actions & InputActionBack) { [[GameAudio shared] play:@"ui-back"]; return BrowserCommandBack; }
     if (actions & (InputActionUp | InputActionDown)) [[GameAudio shared] play:@"ui-hover"];
     if (actions & InputActionConfirm) {

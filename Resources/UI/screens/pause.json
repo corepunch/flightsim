@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "$title", "kicker": "$hint" },
+    { "type": "Grid", "columns": [1, 1], "children": [
+        { "type": "Menu", "id": "choices", "dataSource": "choices", "selected": "$selected" },
+        { "type": "View", "id": "guide", "visible": "$guide" }
+    ] }
+] }

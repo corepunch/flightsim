@@ -155,7 +155,8 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     // removed in the next frame update, where screens change their node trees.
     NSMutableArray<SKNode *> *_retiredCovers;
 
-    Cvar *_testInput, *_testFire, *_cockpit, *_autoStart;
+    Cvar *_testInput, *_testFire, *_autoStart;
+    InputAction _scriptActions;
     FrameTimings *_hostTimings, *_renderTimings;
 
 #if TARGET_OS_OSX
@@ -181,9 +182,6 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         [_loading showTitle:L10n(@"game.title") kicker:L10n(@"game.kicker") detail:L10n(@"game.unit")];
         _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
         _clientView = [[ClientView alloc] initWithRefresh:_refresh input:input];
-        _clientView.cockpit = _cockpit.boolValue;
-        __weak ClientView *weakView = _clientView;
-        _cockpit.onChange = ^(Cvar *c) { weakView.cockpit = c.boolValue; };
         _client = [[Client alloc] initWithView:_clientView];
         __weak Host *weakSelf = self;
         _gameCenter.matchFound = ^(GameCenterMatch *match) {
@@ -272,7 +270,6 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     _testInput = [Cvar get:@"cl_testInput" defaultValue:@"0" flags:CVAR_CHEAT
                       help:@"A pilot who weaves and fires, for testing prediction"];
     _testFire = [Cvar get:@"cl_testFire" defaultValue:@"0" flags:CVAR_CHEAT help:@"Hold the trigger (test drives)"];
-    _cockpit = [Cvar get:@"cl_cockpit" defaultValue:@"0" flags:CVAR_ARCHIVE help:@"Fly from the cockpit instead of the chase camera"];
     _autoStart = [Cvar get:@"cl_autoStart" defaultValue:@"0" flags:0 help:@"Skip the loading card's start prompt (scripted runs)"];
     __weak Host *weak = self;
     [Cmd add:@"r_stats" help:@"r_stats [reset]: prints memory and frame timings; reset starts a new timing window" handler:^(NSArray<NSString *> *a) {
@@ -321,6 +318,10 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         Host *host=weak; if (host && [host createLANGame]) [host->_frontEnd showLANHost];
     }];
     [Cmd add:@"lan_start" help:@"Starts the hosted LAN match once another pilot has joined" handler:^(NSArray<NSString *> *a) { [weak startLANMatch]; }];
+    [Cmd add:@"secondary" help:@"Fires the secondary weapon during flight" handler:^(NSArray<NSString *> *a) {
+        Host *host = weak;
+        if (host && host->_state == HostStateFlying) host->_scriptActions |= InputActionSecondary;
+    }];
     [Cmd add:@"screenshot" help:@"screenshot <file.png>: saves the next frame" handler:^(NSArray<NSString *> *a) {
         if (a.count < 2) { NSLog(@"usage: screenshot <file.png>"); return; }
         [weak saveScreenshot:a[1]];
@@ -737,11 +738,12 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             return;
         }
         NSString *campaign = retry ? @"kestrel_retry_invite" : @"kestrel_lobby_invite";
-        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:
-            @"https://apps.apple.com/app/apple-store/id6831063163?pt=92687906&ct=%@&mt=8", campaign]];
+        NSString *storeID = [NSBundle.mainBundle objectForInfoDictionaryKey:@"KestrelAppStoreID"];
+        NSURL *url = storeID.length ? [NSURL URLWithString:[NSString stringWithFormat:
+            @"https://apps.apple.com/app/apple-store/id%@?pt=92687906&ct=%@&mt=8", storeID, campaign]] : nil;
         NSString *message = L10n(retry ? @"invite.retry_message" : @"invite.lobby_message");
         UIActivityViewController *sheet = [[UIActivityViewController alloc]
-            initWithActivityItems:@[message, url] applicationActivities:nil];
+            initWithActivityItems:(url ? @[message, url] : @[message]) applicationActivities:nil];
         sheet.excludedActivityTypes = @[UIActivityTypeAddToReadingList, UIActivityTypePrint, UIActivityTypeAssignToContact];
         sheet.popoverPresentationController.sourceView = host.view;
         sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(host.view.bounds),
@@ -1035,7 +1037,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _input.mouseCaptured = NO;
     [_input releaseAllKeys];
 #endif
-    [_pauseMenu showRemote:self.online cockpit:_cockpit.boolValue];
+    [_pauseMenu showRemote:self.online];
     [self presentOverlay:_pauseMenu];
 }
 
@@ -1049,7 +1051,6 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             _input.mouseCaptured = _resumeMouse;
 #endif
             break;
-        case PauseCommandCamera: [_cockpit setInteger:!_cockpit.boolValue]; break;
         case PauseCommandRestart:
             _client.inputSuspended = NO;
             [self startLevel:_missionIndex];
@@ -1095,17 +1096,15 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [SCNTransaction lock];
     [self updateFrameAtTime:time];
     [SCNTransaction unlock];
-    if (_booted) [_refresh renderDisplaysWithQueue:_view.commandQueue time:time];
+    if (_booted) [_refresh bakeTerrainWithQueue:_view.commandQueue];
     return YES;
 }
 #else
-// The terrain and cockpit displays are baked from here, after the frame: with a
-// post-process technique set, SceneKit no longer calls willRenderScene:. Their command
-// buffers go on the renderer's queue ahead of the frame's.
+// The terrain bake goes on the renderer's queue ahead of the frame.
 - (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
     [self captureScreenshots:renderer];
     [self updateFrameAtTime:time];
-    if (_booted) [_refresh renderDisplaysWithQueue:renderer.commandQueue time:time];   // the cockpit may still be under construction on the load queue
+    if (_booted) [_refresh bakeTerrainWithQueue:renderer.commandQueue];
 }
 #endif
 
@@ -1124,7 +1123,8 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [self acceptPendingGameCenterMatch];
     [self updateMatchmakingAvailability];
 
-    InputAction actions = [_input consumeActions];
+    InputAction actions = [_input consumeActions] | _scriptActions;
+    _scriptActions = 0;
     NSData *pointer = [_input.pointer drain];
     if (_screens.changing && _state != HostStateFlying) actions = 0, pointer = nil;   // a screen is on its way out
     // Pointer events go to the screen on show, before it handles this frame's actions.
@@ -1163,7 +1163,6 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         [self updateReveal];
         if (_state != HostStateFlying) return;
     }
-    if (actions & InputActionToggleCamera) { [_cockpit setInteger:!_cockpit.boolValue]; [[GameAudio shared] play:@"ui-confirm"]; }
     if (actions & InputActionToggleHelp) { [_clientView.hud toggleHelp]; [[GameAudio shared] play:@"ui-panel"]; }
 
     if (_state == HostStateMenus) {

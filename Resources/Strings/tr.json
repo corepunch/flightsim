@@ -56,7 +56,6 @@
       "G seçili hedefe torpido fırlatır. Bir ana gemiyi etkisiz bırakmak için alt sistemlerini hedefle.",
       "Önce kalkan üreteçlerini yok et: kalkanlı ana gemiler torpidolara dayanır.",
       "Z tam gaz verir, X motor gücünü keser. İt dalaşında daha dar dönmek için yavaşla.",
-      "C kokpit ve takip kameraları arasında geçiş yapar.",
       "Fareyi yakalamak için tıkla. Sol tık ateş eder, sağ tık füze fırlatır, tekerlek tıklaması hedef seçer.",
       "Kolay modda yana hareket dönüş, Uzman modunda yatış sağlar. Bir iztopu dene.",
       "Hızlanmak için tekerleği ileri, yavaşlamak için geri kaydır.",
@@ -87,8 +86,6 @@
     "pause.hint": "GÖREV DURAKLATILDI  /  HAZIR OLUNCA DEVAM ET",
     "pause.hint_online": "ÇEVRİMİÇİ UÇUŞ DEVAM EDİYOR",
     "pause.resume": "UÇUŞA DEVAM ET",
-    "pause.camera_cockpit": "KAMERA: KOKPİT",
-    "pause.camera_chase": "KAMERA: TAKİP",
     "pause.restart": "GÖREVİ YENİDEN BAŞLAT",
     "pause.restart_host_only": "YENİDEN BAŞLAT: ÇEVRİMDIŞI",
     "pause.missions": "GÖREVLERE DÖN",
@@ -113,7 +110,6 @@
       "Hız",
       "Art yakıcı",
       "Sapma / yatış",
-      "Kamera / yardım",
       "Yunuslamayı ters çevir",
       "Oyun çubuğu"
     ],
@@ -125,7 +121,6 @@
       "TEKERLEK / W S  ·  Z TAM / X KES",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H veya F1",
       "I",
       "ÇUBUK VE GAZ KOLU · B1 ATEŞ · B5 FÜZE · B6 HEDEF"
     ],
@@ -375,7 +370,6 @@
       "Sonraki hedef",
       "Yatış",
       "Takviye",
-      "Kamera",
       "Duraklat"
     ],
     "controls.guide.boost": "Tam hızda ↑ basılı tut",

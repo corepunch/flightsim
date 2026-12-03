@@ -46,7 +46,7 @@ headers only).
 | `Common/` | Engine services: `Cvar` and `Cmd` (the console), localisation (`L10n`), and the CGPoint/CGRect geometry helpers. |
 | `App/` | `Host`, the application loop and state machine (menus, loading, mission); the platform views; Game Center matchmaking and its GameKit datagram transport; `main`. |
 | `Server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
-| `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD and cockpit. Never imports SceneKit. |
+| `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
 | `Net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `Refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). Also the HUD and `CockpitFrame`. No renderer types cross it. |
 | `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship and capital views, hull styles, exhaust, effects, cockpit, flight instruments, sky, the FX recorder. |
@@ -54,7 +54,7 @@ headers only).
 | `Mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Linked into game modules, not the engine binary. |
 | `Shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `Shared/ShopCore` also serve Arcline's dealer, garage and tuning. |
 | `Story/` | Campaign content and the local progress record. Progress merges unlocks and best results by level name. `App/CloudSaves.m` syncs that record through GameKit, and `App/GameCenter.m` reports the Pilot Score and the campaign's achievements from it. |
-| `UI/` | SpriteKit screens: `FrontEnd` (which screen shows), main menu, mission list/briefing/debrief (`Briefing`), loading card, pause menu, server browser, `ScreenHost` (transitions), `UILayout` (menus from JSON), `ScreenRegions` (header and centered body), theme and motion. Scenes compose `TitleBar` (back, title, icon commands) and `UISettingsForm` with content and callbacks; these controls own their layout and hit geometry. A screen's content is a model from `Common/ScreenModels.m` (`MenuModel`, `ListModel`, `ReportModel`), built by a function from plain facts and covered by the unit checks; a view draws it (`UIReportView` for debrief, campaign end and match results, `UIListView` for the server browser and lobby, `UIMissionRows` and `UIMonitorHeader` for mission select and the briefing monitor, a `UILayout` template with a datasource for the pause menu). `--preview-ui [debrief\|failed\|end\|match\|pause\|online\|menu\|browser\|lobby\|setup\|missions\|briefing]` opens a view on sample data. Flight controls on touch screens, pause included, are the system `GCVirtualController` (see `Input/`). |
+| `UI/` | SpriteKit screens: `FrontEnd` (which screen shows), main menu, mission list/briefing/debrief (`Briefing`), loading card, pause menu, server browser, `ScreenHost` (transitions), theme, skin and motion. Every screen is a tree in `Resources/UI/screens/<name>.json`, written in the layout language of `Shared/ScreenTree/ScreenTree.h` (see [Screens](#screens)): `UIScreenView` draws its toolbar, grids, lists, menus and reports, and a scene only binds values, takes actions as the delegate and fills the frames of `View` nodes. Controls are drawn by `UISkin` (`UISkinButton`, `UISkinCard`, `UISkinPill`) in the theme's style and accent. A screen's content is a model from `Common/ScreenModels.m` (`MenuModel`, `ListModel`, `ReportModel`), built by a function from plain facts and covered by the unit checks; a view draws it (`UIReportView` for debrief, campaign end and match results, `UIListView` for the server browser and lobby, `UIMissionRows` and `UIMonitorHeader` for mission select and the briefing monitor). `--preview-ui [debrief\|failed\|end\|match\|pause\|online\|menu\|browser\|lobby\|setup\|missions\|briefing\|hangar] [width height] [file.png]` opens a screen on sample data, or saves it to a PNG. Flight controls on touch screens, pause included, are the system `GCVirtualController` (see `Input/`). |
 | `Input/` | Keyboard, mouse, controllers and the iOS virtual controller into `InputAction` and a `ControlState`; pointer events for screens (`ScreenInput`). |
 | `Audio/` | `GameAudio`: music, engine sound, effects, on a private queue. |
 
@@ -114,6 +114,7 @@ dictionaries around:
 | `Data/Styles/*.json` | `MaterialSpec` | Render/CapitalView.m |
 | `Data/rules.json` | `GameRules` | the game module |
 | `Data/shop.json` | `ShopCatalog` and `ShopItem`, with prices, availability and game-defined parameters | Shared |
+| `Data/showroom.json` | Equipment geometry and materials for the shop's live preview | Render |
 | `Campaign/campaign.json` | `CampaignMission`, `MissionBriefing`, `MissionDebrief`, `StoryDefaults`, `CampaignAchievement` | Story |
 | `Audio/Radio/catalog.json` | `RadioLine` (caption key, reference text, recording without a spoken callsign) | Audio |
 | `Story/characters.json`, `Story/rooms.json` | `StoryCharacter`, `StoryRoom` | Story |
@@ -130,11 +131,53 @@ Two things stay as JSON on purpose:
   triggers, actions and objective types are registered by name (the engine
   registers the built-ins; a game may add its own). `MissionRunner`'s
   `problemsWithLevel:` validates them against the registry.
-- **UI layouts** (`Resources/UI/menus/*.json`) are a small layout language that
-  `UILayout` evaluates against size flags each time a screen lays out, so editing
-  a file changes the next rebuild. A layout is a template: texts and button lists
-  named "$name" come from the screen's datasource, and a "stack" sizes itself
-  to what it is given.
+- **Screen trees** (`Resources/UI/screens/*.json`, and `Games/Racing/Resources/UI/screens/*.json`
+  for Arcline) are the layout of every screen, in the closed language described
+  under [Screens](#screens). A game overrides a tree by shipping a file of the
+  same name.
+
+## Screens
+
+One layout language serves every game, the flight games in SpriteKit and Arcline
+in UIKit. `Sources/Shared/ScreenTree/ScreenTree.h` is the whole contract, in C so
+that both can share it:
+
+- **The vocabulary.** `Screen`, `Toolbar`, `Button`, `Readout`, `Grid`,
+  `UniformGrid`, `List`, `Menu`, `Report` and `View`, with the attributes each
+  may carry. A file that names anything else is rejected, so a screen has no
+  way to position, size or colour a control.
+- **The measurements.** Toolbar height, type sizes, gaps and the readable
+  column are constants there, the same in every game.
+- **The solver.** `ScreenTreeSolve` turns a tree, a screen size and a safe area
+  into a frame for every node: the back button leads the toolbar, the others
+  sit at its trailing end with the primary action in the corner, and labels
+  give way in a fixed order when the bar runs out of room.
+
+```json
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "hangar.title", "children": [
+        { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" },
+        { "type": "Readout", "dataSource": "credits" },
+        { "type": "Button", "action": "next", "title": "$next", "icon": "next", "role": "primary", "visible": "$continues" } ] },
+    { "type": "UniformGrid", "id": "showroom", "columns": 2, "children": [
+        { "type": "View", "id": "preview" }, { "type": "View", "id": "details" } ] } ] }
+```
+
+A screen's code binds its tree and nothing more: values for `"$name"` texts and
+flags and for data sources (a `ListModel` for a `List`, `MenuChoice`s for a
+`Menu`, a `ReportModel` for a `Report`), a delegate that receives each button's
+`action`, and content for the frames of its `View` nodes. `ScreenTree` and
+`ScreenTreeLayout` (`Common/ScreenTree.m`) load and solve a tree without drawing,
+so the unit checks load every game's files and pin the solver's geometry.
+`UIScreenView` draws the result for the flight games and `ScreenTreeView`
+(`Games/Racing/Sources/Racing/UI/ScreenTree.swift`) for Arcline.
+
+How the controls look is the skin's: `"style"` (`ScreenSkinStyle`: `neon`, lit
+and glowing, or `heritage`, flat and painted) and the `accent` colour in a
+game's `UI/theme.json` (`UI/skin.json` in Arcline). The filled button, the
+tinted outline, the card and the readout pill are drawn in one place per
+renderer from those two values. [UI-REFERENCES.md](UI-REFERENCES.md) lists the
+published guidance the measurements follow.
 
 ## A frame
 
@@ -150,7 +193,7 @@ The host runs one loop for menus and missions:
    the others and predicts its own ship by replaying unacknowledged commands
    through the same `ShipMove.c` the server runs.
 4. `ClientView` describes the frame to `Refresh`: entities, the player's ship,
-   bolts and effects, the chase or cockpit camera, then the HUD and cockpit
+   bolts and effects, the chase camera, then the HUD
    (`CockpitFrame`).
 5. In menus, `FrontEnd` and `ScreenHost` drive SpriteKit scenes over the 3D view.
 
@@ -184,7 +227,7 @@ warm highlights, a vignette, a trace of colour fringing), after Ace Combat's loo
 ([POST-REFERENCES.md](POST-REFERENCES.md)). The terrain and tree shaders still tone
 map their own output, so the grade works on a display-ready frame. With a
 technique set SceneKit stops calling `willRenderScene:`, so the host bakes the
-terrain maps and cockpit displays from `updateAtTime:`. Standing trees have three
+terrain maps from `updateAtTime:`. Standing trees have three
 levels of detail: one triangle each on the far rings, a pyramid on the near ring,
 and within about 75 crown radii a ray cast inside that pyramid (a spire of cone
 tiers or a crown on a trunk) that writes its own depth.

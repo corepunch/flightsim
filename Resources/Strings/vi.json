@@ -56,7 +56,6 @@
       "G phóng ngư lôi vào mục tiêu đã chọn. Nhắm vào hệ thống phụ để vô hiệu hóa tàu chủ lực.",
       "Hãy phá bộ phát lá chắn trước: tàu chủ lực có lá chắn chịu được ngư lôi.",
       "Z đặt lực đẩy tối đa, X ngắt lực đẩy. Giảm tốc để ngoặt gấp hơn khi không chiến.",
-      "C chuyển giữa góc nhìn buồng lái và camera bám theo.",
       "Nhấp để giữ chuột. Chuột trái bắn, chuột phải phóng tên lửa, nhấn con lăn chọn mục tiêu.",
       "Ở chế độ Đơn giản, chuyển động ngang giúp đổi hướng; ở chế độ Chuyên gia, nó làm tàu lăn. Hãy thử dùng bi xoay.",
       "Cuộn về trước để tăng lực đẩy hoặc về sau để giảm tốc.",
@@ -87,8 +86,6 @@
     "pause.hint": "ĐÃ TẠM DỪNG NHIỆM VỤ  /  TIẾP TỤC KHI SẴN SÀNG",
     "pause.hint_online": "CHUYẾN BAY TRỰC TUYẾN VẪN TIẾP DIỄN",
     "pause.resume": "TIẾP TỤC BAY",
-    "pause.camera_cockpit": "GÓC NHÌN: BUỒNG LÁI",
-    "pause.camera_chase": "GÓC NHÌN: BÁM THEO",
     "pause.restart": "CHƠI LẠI NHIỆM VỤ",
     "pause.restart_host_only": "CHỈ CHƠI LẠI NGOẠI TUYẾN",
     "pause.missions": "VỀ DANH SÁCH NHIỆM VỤ",
@@ -113,7 +110,6 @@
       "Tốc độ",
       "Tăng lực",
       "Đổi hướng / lăn",
-      "Góc nhìn / trợ giúp",
       "Đảo trục ngẩng",
       "Cần điều khiển"
     ],
@@ -125,7 +121,6 @@
       "CUỘN / W S  ·  Z TỐI ĐA / X NGẮT",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H hoặc F1",
       "I",
       "CẦN VÀ TAY GA · B1 BẮN · B5 TÊN LỬA · B6 MỤC TIÊU"
     ],
@@ -375,7 +370,6 @@
       "Mục tiêu kế tiếp",
       "Lăn",
       "Tăng tốc",
-      "Camera",
       "Tạm dừng"
     ],
     "controls.guide.boost": "Giữ ↑ khi đạt tốc độ tối đa",

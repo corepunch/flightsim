@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "browser.setup", "kicker": "browser.kicker", "children": [
+        { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "confirm", "title": "$confirm", "icon": "$confirmIcon", "role": "primary" }
+    ] },
+    { "type": "View", "id": "settings", "width": "readable" }
+] }
