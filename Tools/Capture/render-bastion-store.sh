@@ -10,7 +10,7 @@ if [ ! -f "$raw/iPhone/04-torpedo-run.jpg" ] || [ ! -f "$raw/iPad/04-torpedo-run
     ./Tools/render-store-scenes.sh "$raw"
 fi
 mkdir -p "$output/iPhone" "$output/iPad"
-xcrun swiftc Tools/Capture/StoreDialogue.swift -o "$output/StoreDialogue"
+xcrun clang -fobjc-arc -fmodules Tools/Capture/StoreDialogue.m -framework AppKit -framework ImageIO -o "$output/StoreDialogue"
 "$app" --render-scene Tools/Capture/bastion-varn-strike.json "$raw/iPhone/varn-strike.jpg" 2868 1320
 "$app" --render-scene Tools/Capture/bastion-varn-strike.json "$raw/iPad/varn-strike.jpg" 2752 2064
 for device in iPhone iPad; do

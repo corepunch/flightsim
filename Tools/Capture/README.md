@@ -26,7 +26,7 @@ App Preview recording on the selected device before starting.
 
 The storefront set in `$gallery/Dynamic` opens with two uncaptioned spaceflight
 images. The other two add portraits and dialogue from the game to scenes
-with room for both. `StoreDialogue.swift` controls those overlays.
+with room for both. `StoreDialogue.m` controls those overlays.
 `StorePreview.swift` edits the live captures at 30 fps and uses
 the game's Lancer Flight score. Upload the two MP4s to the App Preview slots
 for their devices. The separate staged trailer below is for promotion.
