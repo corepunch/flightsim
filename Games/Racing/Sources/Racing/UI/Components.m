@@ -375,7 +375,7 @@
     NSMutableArray<StatBar *> *_bars;
     NSMutableArray<UILabel *> *_numbers;
 }
-- (instancetype)initWithCompact:(BOOL)compact {
+- (instancetype)initWithCompact:(BOOL)compact showsComparison:(BOOL)showsComparison {
     if ((self = [super initWithFrame:CGRectZero])) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
         _tint = UI.cyan;
@@ -407,7 +407,7 @@
                 [bar.heightAnchor constraintEqualToConstant:5],
                 [number.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
                 [number.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-                [number.widthAnchor constraintEqualToConstant:28]
+                [number.widthAnchor constraintEqualToConstant:showsComparison ? 72 : 28]
             ]];
             [rows addObject:row];
         }
@@ -427,6 +427,7 @@
 }
 - (void)set:(NSArray<NSNumber *> *)ratings
      preview:(NSArray<NSNumber *> *)preview
+  comparison:(NSArray<NSNumber *> *)comparison
         tint:(UIColor *)tint
     animated:(BOOL)animated {
     if (tint) self.tint = tint;
@@ -441,7 +442,13 @@
         }
     };
     for (NSUInteger i = 0; i < _numbers.count; i++) {
-        _numbers[i].text = [NSString stringWithFormat:@"%d", (int)roundf(ratings[i].floatValue * 100)];
+        int value = (int)roundf(ratings[i].floatValue * 100);
+        if (comparison) {
+            int delta = value - (int)roundf(comparison[i].floatValue * 100);
+            _numbers[i].text = [NSString stringWithFormat:@"%d   (%@%d)", value, delta > 0 ? @"+" : @"", delta];
+        } else {
+            _numbers[i].text = [NSString stringWithFormat:@"%d", value];
+        }
         _numbers[i].textColor =
             [previews[i] floatValue] > ratings[i].floatValue + 0.001 ? UI.green : UI.faint;
     }

@@ -1,9 +1,11 @@
 { "type": "Screen", "children": [
     { "type": "Toolbar", "title": "SHOP", "children": [
         { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
-        { "type": "Readout", "dataSource": "credits" }
+        { "type": "Readout", "dataSource": "credits" },
+        { "type": "Button", "action": "wallet", "title": "Get Credits", "icon": "create" },
+        { "type": "Button", "action": "buy", "title": "Buy", "icon": "confirm", "role": "primary", "enabled": "$canBuy" }
     ] },
-    { "type": "UniformGrid", "columns": 2, "children": [
+    { "type": "Grid", "columns": [3, 2], "children": [
         { "type": "View", "id": "car" },
         { "type": "View", "id": "offer" }
     ] }

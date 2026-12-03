@@ -110,7 +110,7 @@
                         font:[UI font:22 weight:UIFontWeightBlack wide:YES]
                        color:UIColor.whiteColor
                        align:NSTextAlignmentLeft];
-    self.stats = [[StatBars alloc] initWithCompact:YES];
+    self.stats = [[StatBars alloc] initWithCompact:YES showsComparison:NO];
     self.body = [[GlowButton alloc] initWithTitle:@"BODY & PAINT" tint:UI.cyan filled:NO size:12];
     self.sell = [[GlowButton alloc] initWithTitle:@"SELL" tint:UI.magenta filled:NO size:12];
     [self buildLayout];
@@ -222,7 +222,7 @@
     CarDesign *design = car.design;
     self.carName.text = design.name;
     [self.badge set:design.spec];
-    [self.stats set:design.spec.ratings preview:nil tint:[UI color:design.primary] animated:YES];
+    [self.stats set:design.spec.ratings preview:nil comparison:nil tint:[UI color:design.primary] animated:YES];
     for (UpgradeRow *row in self.rows)
         [row setLevel:[car.loadout level:row.kind] credits:self.profile.credits];
     self.body.hidden = car.loadout.build == nil;
@@ -241,7 +241,7 @@
         upgrades[kind.unsignedIntegerValue] = @([upgrades[kind.unsignedIntegerValue] integerValue] + 1);
         next.upgrades = upgrades;
     }
-    [self.stats set:car.design.spec.ratings preview:next.design.spec.ratings tint:nil animated:YES];
+    [self.stats set:car.design.spec.ratings preview:next.design.spec.ratings comparison:nil tint:nil animated:YES];
 }
 - (void)buy:(UpgradeKind)kind {
     OwnedCar *car = self.current;
@@ -307,10 +307,9 @@
 @property(nonatomic, strong) Profile *profile;
 @property(nonatomic, strong) ShowroomView *showroom;
 @property(nonatomic, strong) ClassBadge *badge;
-@property(nonatomic, strong) UILabel *carName, *carLine;
+@property(nonatomic, strong) UILabel *carName, *carLine, *comparison, *price, *availability;
 @property(nonatomic, strong) StatBars *stats;
 @property(nonatomic, strong) PageDots *dots;
-@property(nonatomic, strong) GlowButton *buyButton;
 @property(nonatomic, copy) NSArray<NSValue *> *catalog;
 @end
 @implementation DealerViewController
@@ -330,32 +329,23 @@
                        color:UIColor.whiteColor
                        align:NSTextAlignmentLeft];
     self.carLine = [UI caps:@"" size:10 color:UI.cyan];
-    self.stats = [[StatBars alloc] initWithCompact:NO];
+    self.stats = [[StatBars alloc] initWithCompact:NO showsComparison:YES];
     self.dots = [PageDots new];
-    self.buyButton = [[GlowButton alloc] initWithTitle:@"" tint:UI.amber filled:YES size:17];
+    self.comparison = [UI body:@"" size:13 color:UI.faint];
+    self.price = [UI label:@"" font:[UI digits:20 weight:UIFontWeightBold] color:UI.amber align:NSTextAlignmentLeft];
+    self.availability = [UI body:@"" size:14 color:UI.faint];
     [self.badge setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *head = [UI stack:@[ self.badge, self.carName ]
                              axis:UILayoutConstraintAxisHorizontal
                           spacing:10
                         alignment:UIStackViewAlignmentCenter];
-    GlowButton *credits = [[GlowButton alloc] initWithTitle:@"BUY 5,000 CREDITS"
-                                                       tint:UI.amber
-                                                     filled:NO
-                                                       size:14];
-    [credits.heightAnchor constraintEqualToConstant:ShopCreditButtonHeight].active = YES;
-    __weak typeof(self) weak = self;
-    credits.onTap = ^{
-        typeof(self) self = weak;
-        if (self) [ArclineStore.shared buyCreditsFrom:self completion:^{}];
-    };
-    UIStackView *info = [UI stack:@[ self.carLine, head, self.stats, self.buyButton, credits ]
+    UIStackView *info = [UI stack:@[ self.carLine, head, self.price, self.availability, self.comparison, self.stats ]
                              axis:UILayoutConstraintAxisVertical
                           spacing:8
                         alignment:UIStackViewAlignmentFill];
-    [info setCustomSpacing:16 afterView:head];
-    [info setCustomSpacing:22 afterView:self.stats];
-    [self.buyButton.heightAnchor constraintEqualToConstant:ShopBuyButtonHeight].active = YES;
-    self.buyButton.onTap = ^{ [weak confirmBuy]; };
+    [info setCustomSpacing:12 afterView:head];
+    [info setCustomSpacing:14 afterView:self.availability];
+    __weak typeof(self) weak = self;
     self.showroom.onIndexChange = ^(NSInteger i) { [weak showCar:i]; };
     UIStackView *preview = [UI stack:@[ self.showroom, self.dots ]
                                 axis:UILayoutConstraintAxisVertical
@@ -363,7 +353,7 @@
                            alignment:UIStackViewAlignmentFill];
     self.carName.adjustsFontSizeToFitWidth = YES;
     self.carName.minimumScaleFactor = 0.65;
-    [self show:@"shop" values:@{} views:@{@"car" : preview, @"offer" : [UI scrollColumn:info centered:YES]}];
+    [self show:@"shop" values:@{@"canBuy" : @NO} views:@{@"car" : preview, @"offer" : [UI scrollColumn:info centered:YES]}];
     NSMutableArray *designs = [NSMutableArray array];
     for (NSInteger i = 0; i < (NSInteger)self.catalog.count; i++)
         [designs addObject:DealerCarDesign([self carAt:i])];
@@ -394,18 +384,26 @@
                                                                   attributes:@{NSKernAttributeName : @1.4}];
     self.carLine.textColor = [UI color:design.glow];
     [self.badge set:design.spec];
-    [self.stats set:design.spec.ratings preview:nil tint:[UI color:design.primary] animated:YES];
+    CarDesign *current = self.profile.selectedCar.design;
+    self.comparison.text = [@"Compared with " stringByAppendingString:current.name];
+    [self.stats set:design.spec.ratings preview:nil comparison:current.spec.ratings tint:[UI color:design.primary] animated:YES];
     [self.dots setCount:self.catalog.count current:i];
-    if ([self.profile ownsBlueprint:car.blueprint]) {
-        [self.buyButton setTitleText:@"IN YOUR GARAGE"];
-        [self.buyButton restyleTint:UI.green filled:NO];
-        self.buyButton.enabled = NO;
-    } else {
-        [self.buyButton
-            setTitleText:[@"BUY  ·  " stringByAppendingString:EconomyCredits(DealerCarPrice(car))]];
-        [self.buyButton restyleTint:UI.amber filled:YES];
-        self.buyButton.enabled = self.profile.credits >= DealerCarPrice(car);
-    }
+    BOOL owned = [self.profile ownsBlueprint:car.blueprint];
+    NSInteger remaining = self.profile.credits - DealerCarPrice(car);
+    self.price.hidden = owned;
+    self.price.text = EconomyCredits(DealerCarPrice(car));
+    self.availability.text = owned ? @"In your garage" :
+        remaining < 0 ? [EconomyCredits(-remaining) stringByAppendingString:@" more needed"] :
+                        [EconomyCredits(remaining) stringByAppendingString:@" after purchase"];
+    self.availability.textColor = owned ? UI.green : remaining < 0 ? UI.amber : UI.faint;
+    NSMutableDictionary *values = [self.screen.values mutableCopy];
+    values[@"canBuy"] = @(!owned && remaining >= 0);
+    self.screen.values = values;
+}
+- (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
+    if ([action isEqualToString:@"buy"]) [self confirmBuy];
+    else if ([action isEqualToString:@"wallet"]) [ArclineStore.shared buyCreditsFrom:self completion:^{}];
+    else [super screen:screen perform:action];
 }
 - (void)confirmBuy {
     NSInteger index = self.showroom.index;
@@ -413,12 +411,13 @@
     DealerCar car = [self carAt:index];
     CarDesign *design = DealerCarDesign(car);
     NSInteger price = DealerCarPrice(car);
+    if ([self.profile ownsBlueprint:car.blueprint] || self.profile.credits < price) return;
     __weak typeof(self) weak = self;
     SheetController *sheet = [SheetController
         confirmTitle:[NSString stringWithFormat:@"BUY %@?", design.name]
              message:[NSString
                          stringWithFormat:
-                             @"Class %@, performance %ld. %@ leaves you %@. It goes straight to your garage.",
+                             @"Class %@, performance %ld. %@ leaves you %@. This becomes your selected car in the garage.",
                              CarClassLetter(design.spec.carClass), (long)design.spec.index,
                              EconomyCredits(price), EconomyCredits(self.profile.credits - price)]
              confirm:[@"BUY FOR " stringByAppendingString:EconomyCredits(price)]
@@ -426,11 +425,15 @@
               cancel:@"CANCEL"
               action:^{
                   typeof(self) self = weak;
-                  if (self && [self.profile buy:car]) {
+                  if (!self) return;
+                  if ([self.profile buy:car]) {
                       [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil];
                       [Toast show:[design.name stringByAppendingString:@" IS YOURS"]
                                in:self.view
                             color:UI.green];
+                  } else {
+                      [self showCar:self.showroom.index];
+                      [Toast show:@"PURCHASE UNAVAILABLE" in:self.view color:UI.amber];
                   }
               }];
     [self presentViewController:sheet animated:YES completion:nil];

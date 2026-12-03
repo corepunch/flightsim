@@ -1,7 +1,10 @@
 #import "Render.h"
 #import "Common.h"
+#import "ShopCore/ShopCore.h"
 
 static const float ShowroomModelRadius = 1.65f;
+static const CGFloat ShowroomDeckRadius = 1.30;
+static const CGFloat ShowroomDeckHeight = 0.16;
 
 static SKColor *ShowroomColor(simd_float3 rgb) {
     return [SKColor colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
@@ -18,6 +21,32 @@ static SCNMaterial *ShowroomMaterial(SKColor *color, CGFloat metalness, CGFloat 
         material.emission.intensity = emission;
     }
     return material;
+}
+
+static SCNNode *ReflectiveDeck(void) {
+    const CGFloat radius = 1.255;
+    SCNFloor *floor = [SCNFloor floor];
+    floor.width = 2 * radius;
+    floor.length = 2 * radius;
+    floor.reflectivity = 0.36;
+    floor.reflectionFalloffStart = 0.20;
+    floor.reflectionFalloffEnd = 1.90;
+    floor.reflectionResolutionScaleFactor = ShopReflectionResolutionScale;
+    floor.reflectionCategoryBitMask = ShopReflectionCategory;
+
+    SCNMaterial *surface = [SCNMaterial material];
+    surface.lightingModelName = SCNLightingModelBlinn;
+    surface.diffuse.contents = ShowroomColor(simd_make_float3(0.25f, 0.31f, 0.39f));
+    surface.specular.contents = [SKColor colorWithWhite:0.11 alpha:1];
+    surface.shininess = 0.20;
+    surface.shaderModifiers = @{ SCNShaderModifierEntryPointFragment : @(ShopReflectionDeckMask()) };
+    [surface setValue:@(radius) forKey:@"deckRadius"];
+    floor.firstMaterial = surface;
+
+    SCNNode *node = [SCNNode nodeWithGeometry:floor];
+    node.position = SCNVector3Make(0, ShowroomDeckHeight / 2 + 0.002, 0);
+    node.castsShadow = NO;
+    return node;
 }
 
 static SCNGeometry *EquipmentGeometry(NSString *shape, simd_float3 size) {
@@ -146,12 +175,13 @@ static float ShipTurnRadius(SCNGeometry *geometry, simd_float3 center, float fal
         _turntable = [SCNNode node];
         [scene.rootNode addChildNode:_turntable];
         _plinth = [SCNNode node];
-        SCNCylinder *deck = [SCNCylinder cylinderWithRadius:1.30 height:0.16];
+        SCNCylinder *deck = [SCNCylinder cylinderWithRadius:ShowroomDeckRadius height:ShowroomDeckHeight];
         deck.radialSegmentCount = 64;
         deck.firstMaterial = ShowroomMaterial(ShowroomColor(simd_make_float3(0.18f, 0.23f, 0.31f)), 0.20, 0);
         SCNNode *deckNode = [SCNNode nodeWithGeometry:deck];
         deckNode.castsShadow = NO;
         [_plinth addChildNode:deckNode];
+        [_plinth addChildNode:ReflectiveDeck()];
         SCNTube *rim = [SCNTube tubeWithInnerRadius:1.235 outerRadius:1.255 height:0.025];
         rim.radialSegmentCount = 64;
         rim.firstMaterial = ShowroomMaterial(ShowroomColor(simd_make_float3(0.11f, 0.64f, 0.88f)), 0.22, 0.34);
@@ -170,7 +200,7 @@ static float ShipTurnRadius(SCNGeometry *geometry, simd_float3 center, float fal
 - (void)fitCamera {
     CGFloat aspect = self.viewportSize.width / MAX(1, self.viewportSize.height);
     // Include the elevated camera's view of the ship and the platform beneath it.
-    CGFloat horizontal = MAX(1.30, _turnRadius) + 0.085;
+    CGFloat horizontal = MAX(ShowroomDeckRadius, _turnRadius) + 0.085;
     CGFloat vertical = 0.50 * horizontal + 0.87 * _halfHeight + 0.27;
     _camera.camera.orthographicScale = MAX(MAX(1.40, vertical), horizontal / MAX(0.15, aspect));
 }
@@ -208,7 +238,10 @@ static float ShipTurnRadius(SCNGeometry *geometry, simd_float3 center, float fal
     _halfHeight = half.y * scale;
     model.simdScale = simd_make_float3(scale, scale, scale);
     model.simdPosition = -center * scale;
-    [model enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) { node.castsShadow = YES; }];
+    [model enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+        node.castsShadow = YES;
+        if (node.geometry) node.categoryBitMask |= ShopReflectionCategory;
+    }];
     [_turntable addChildNode:model];
     _plinth.simdPosition = simd_make_float3(0, -_halfHeight - 0.25f, 0);
     [self fitCamera];

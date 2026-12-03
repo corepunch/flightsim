@@ -18,7 +18,7 @@
     },
     {
       "id": "tobin",
-      "asset": "Freighter",
+      "asset": "ImperialFreighter",
       "team": "friend",
       "name": "Freighter Tobin",
       "pos": [120, 20, 250],

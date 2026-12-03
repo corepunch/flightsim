@@ -24,7 +24,7 @@
                        align:NSTextAlignmentLeft];
     self.carLine = [UI caps:@"" size:10 color:UI.cyan];
     self.dots = [PageDots new];
-    self.stats = [[StatBars alloc] initWithCompact:YES];
+    self.stats = [[StatBars alloc] initWithCompact:YES showsComparison:NO];
     [self buildLayout];
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(profileChanged)
@@ -150,7 +150,7 @@
                                                                   attributes:@{NSKernAttributeName : @1.4}];
     self.carLine.textColor = [UI color:design.glow];
     [self.badge set:design.spec];
-    [self.stats set:design.spec.ratings preview:nil tint:[UI color:design.primary] animated:animated];
+    [self.stats set:design.spec.ratings preview:nil comparison:nil tint:[UI color:design.primary] animated:animated];
     [self.dots setCount:self.shown.count current:i];
     self.dots.hidden = self.shown.count < 2;
 }

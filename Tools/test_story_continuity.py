@@ -24,6 +24,23 @@ class ContinuityChecks(unittest.TestCase):
     def test_shipped_campaign(self):
         self.validate()
 
+    def test_quaternius_hulls_appear_in_campaign(self):
+        levels = [json.loads((GAME / "Levels" / f"{entry['level']}.json").read_text()) for entry in self.entries]
+        fighters = set()
+        capitals = set()
+        for level in levels:
+            spawned = {action["spawn"] for event in level.get("events", [])
+                       for action in event["do"] if isinstance(action.get("spawn"), str)}
+            fighters.update(wave["ship"] for wave in level.get("waves", [])
+                            if wave.get("arrival") or not wave.get("hold") or wave["id"] in spawned)
+            capitals.update(entity["asset"] for entity in level.get("entities", []))
+        hulls = {json.loads((GAME / "Data/Ships" / f"{ship}.json").read_text())["mesh"]
+                 for ship in fighters}
+        expected = {"Bob", "Dispatcher", "Executioner", "Insurgent", "Omen", "Pancake",
+                    "Spitfire", "Hangar/Frontier", "Hangar/Kite", "Hangar/Osprey"}
+        self.assertTrue(expected <= hulls, f"Missing campaign hulls: {expected - hulls}")
+        self.assertIn("ImperialFreighter", capitals)
+
     def test_rescue_witness_cannot_speak_before_pickup(self):
         line = copy.deepcopy(self.entries[6]["debrief"]["dialogue"][0])
         self.entries[0]["briefing"]["dialogue"]["lines"].append(line)
