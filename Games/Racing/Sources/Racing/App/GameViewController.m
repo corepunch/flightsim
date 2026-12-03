@@ -1,0 +1,118 @@
+#import "../Racing.h"
+
+@implementation GameViewController {
+    RaceConfig *_config;
+    GameAudio *_audio;
+    SCNView *_scnView;
+    GameScene *_gameScene;
+    HUDView *_hud;
+    RaceControls *_controls;
+    UIViewController *_menuRoot;
+    BOOL _menuWasPressed, _paused, _raceIsVisible, _shownOnlineResults;
+    UIButton *_pauseButton;
+    PanelView *_panel;
+    void (^_resumeRace)(void);
+    NSTimer *_hudTimer;
+    UIView *_loading;
+    NSTimeInterval _lastImpactFeedback;
+}
+- (instancetype)initWithConfig:(RaceConfig *)config { if ((self=[super initWithNibName:nil bundle:nil])) { _config=[config copy]; _audio=GameAudio.shared; _controls=[RaceControls new]; _lastImpactFeedback=-INFINITY; } return self; }
+- (instancetype)initWithCoder:(NSCoder *)coder { [NSException raise:NSInternalInconsistencyException format:@"initWithCoder is not supported"]; return nil; }
+- (RaceClient *)online { return _config.online.client; }
+- (BOOL)raceIsForeground { return _raceIsVisible && UIApplication.sharedApplication.applicationState==UIApplicationStateActive; }
+- (void)startIn:(UIWindow *)window { _menuRoot=window.rootViewController; window.rootViewController=self; }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [_audio startRace]; [_audio setRacePaused:_paused]; }
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; _raceIsVisible=YES; [self updateRaceControls]; }
+- (void)viewWillDisappear:(BOOL)animated { [super viewWillDisappear:animated]; _raceIsVisible=NO; [_controls setActive:NO]; }
+- (void)viewDidDisappear:(BOOL)animated { [super viewDidDisappear:animated]; [_hudTimer invalidate]; [_audio endRace]; }
+- (void)viewDidLoad {
+    [super viewDidLoad]; self.view.backgroundColor=UI.ink;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appInactive) name:UIApplicationWillResignActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appActive) name:UIApplicationDidBecomeActiveNotification object:nil];
+    _scnView=[[SCNView alloc] initWithFrame:self.view.bounds]; _scnView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight; _scnView.backgroundColor=UI.ink; [self.view addSubview:_scnView];
+    UIView *cover=[[UIView alloc] initWithFrame:self.view.bounds]; cover.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight; cover.backgroundColor=UI.ink;
+    UILabel *name=[UI label:_config.definition.name.uppercaseString font:[UI font:30 weight:UIFontWeightBlack wide:YES] color:UIColor.whiteColor align:NSTextAlignmentCenter];
+    UILabel *sub=[UI label:@"BUILDING CIRCUIT" font:[UI font:12 weight:UIFontWeightBold wide:YES] color:UI.cyan align:NSTextAlignmentCenter];
+    [cover addSubview:name]; [cover addSubview:sub];
+    [NSLayoutConstraint activateConstraints:@[[name.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],[name.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor],[name.widthAnchor constraintLessThanOrEqualToAnchor:cover.widthAnchor constant:-32],[sub.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],[sub.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:10]]];
+    [UIView animateWithDuration:.7 delay:0 options:UIViewAnimationOptionRepeat|UIViewAnimationOptionAutoreverse animations:^{ sub.alpha=.25; } completion:nil];
+    [self.view addSubview:cover]; _loading=cover;
+    RaceConfig *config=_config; BOOL autoDrive=self.autoDrive; NSNumber *debugDriver=self.debugDriver; __weak typeof(self) weak=self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{ GameScene *scene=[[GameScene alloc] initWithConfig:config]; scene.autoDrive=autoDrive; scene.debugDriver=debugDriver; dispatch_async(dispatch_get_main_queue(), ^{ [weak installScene:scene]; }); });
+}
+- (void)installScene:(GameScene *)scene {
+    _gameScene=scene; _scnView.scene=scene.scene; _scnView.delegate=scene; _scnView.pointOfView=scene.cameraNode; _scnView.playing=YES; _scnView.preferredFramesPerSecond=60; _scnView.antialiasingMode=SCNAntialiasingModeNone; _scnView.rendersContinuously=YES;
+    _hud=[[HUDView alloc] initWithFrame:self.view.bounds]; _hud.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight; [_hud setTrack:scene.track]; [self.view addSubview:_hud];
+    _pauseButton=[UIButton buttonWithType:UIButtonTypeSystem]; [_pauseButton setImage:[UIImage systemImageNamed:@"pause.fill"] forState:UIControlStateNormal]; _pauseButton.tintColor=UIColor.whiteColor; _pauseButton.accessibilityLabel=@"Pause"; _pauseButton.backgroundColor=[UIColor colorWithWhite:0 alpha:.35]; _pauseButton.layer.cornerRadius=20; _pauseButton.translatesAutoresizingMaskIntoConstraints=NO; [_pauseButton addTarget:self action:@selector(pauseButtonPressed) forControlEvents:UIControlEventTouchUpInside]; [self.view addSubview:_pauseButton];
+    [NSLayoutConstraint activateConstraints:@[[_pauseButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],[_pauseButton.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],[_pauseButton.widthAnchor constraintEqualToConstant:40],[_pauseButton.heightAnchor constraintEqualToConstant:40]]];
+    if (_raceIsVisible && !self.raceIsForeground) [self appInactive];
+    __weak typeof(self) weak=self; NSTimer *timer=[NSTimer timerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) { [weak poll]; }]; [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes]; _hudTimer=timer;
+    RaceClient *client=self.online; if (client) { [client reportLoaded]; if (client.phase.kind==NetPhaseKindLoading) [_hud announce:@"WAITING FOR THE OTHER DRIVERS" color:UI.cyan hold:4]; }
+    if (_loading) { UIView *cover=_loading; [self.view bringSubviewToFront:cover]; [UIView animateWithDuration:.35 animations:^{ cover.alpha=0; } completion:^(BOOL done) { [cover removeFromSuperview]; }]; _loading=nil; }
+    [self updateRaceControls];
+}
+- (void)updateRaceControls { [_controls setActive:self.raceIsForeground && _gameScene && !_paused && !_panel && !_pauseButton.hidden && !self.autoDrive]; }
+- (void)poll {
+    if (!_gameScene) return; BOOL foreground=self.raceIsForeground; BOOL pressed=foreground && _controls.menuPressed;
+    if (pressed && !_menuWasPressed && !_pauseButton.hidden) { if (!_panel) [self pauseTapped]; else if (_resumeRace) _resumeRace(); }
+    _menuWasPressed=pressed; if (_paused) return;
+    _gameScene.controls=foreground && !_panel && !_pauseButton.hidden ? _controls.input : CarInputMake(0,0,0,NO);
+    [_hud setControlHint:_controls.instruction]; HUDState *state=_gameScene.hud; [_hud update:state]; float speed=fminf(1,fabsf(state.speedKMH)/(3.6f*_config.player.spec.topSpeed)); [_audio updateCarSpeed:speed skidding:state.skidding boosting:state.boosting engineRunning:state.engineRunning];
+    for (RaceEvent *event in [_gameScene drainEvents]) [self handle:event];
+    RaceClient *client=self.online; if (client && !_shownOnlineResults && client.phase.kind==NetPhaseKindResults && client.results.count) { _shownOnlineResults=YES; [self showOnlineResults:client]; }
+}
+- (void)handle:(RaceEvent *)event {
+    switch (event.kind) {
+        case RaceEventKindCountdown: if (event.countdown>0) { [_hud flash:[@(event.countdown) stringValue] color:UIColor.whiteColor hold:.7]; [UI haptic:UIImpactFeedbackStyleSoft intensity:nil]; } else { [_hud flash:@"GO" color:UI.cyan hold:.9]; [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil]; __weak typeof(self) weak=self; dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{ typeof(self) self=weak; if (self) [self->_hud setHintVisible:NO]; }); } break;
+        case RaceEventKindCollision: [self impactFeedback:UIImpactFeedbackStyleRigid intensity:fminf(1,.35f+event.strength/25)]; [_audio playImpactStrength:event.strength]; break;
+        case RaceEventKindHardLanding: [self impactFeedback:UIImpactFeedbackStyleHeavy intensity:fminf(1,event.strength/12)]; break;
+        case RaceEventKindBoost: [_hud announce:@"BOOST" color:UI.amber hold:.9]; [UI haptic:UIImpactFeedbackStyleSoft intensity:nil]; break;
+        case RaceEventKindLap: if (event.lapsLeft>0) { NSString *text=[NSString stringWithFormat:@"%@%@",event.lapsLeft==1?@"FINAL LAP  ·  ":event.best?@"BEST LAP  ":@"LAP  ",[UI time:@(event.time)]]; [_hud announce:text color:event.lapsLeft==1?UI.magenta:UI.cyan hold:2.2]; } break;
+        case RaceEventKindFinished: if (self.online) [self showWaiting:event.result]; else [self showResults:event.result]; break;
+    }
+}
+- (void)impactFeedback:(UIImpactFeedbackStyle)style intensity:(float)intensity { NSTimeInterval now=CACurrentMediaTime(); if (_panel || now-_lastImpactFeedback<.18) return; _lastImpactFeedback=now; [UI haptic:style intensity:@(intensity)]; }
+- (GlowButton *)button:(NSString *)title tint:(UIColor *)tint filled:(BOOL)filled action:(void (^)(void))action { GlowButton *b=[[GlowButton alloc] initWithTitle:title tint:tint filled:filled size:17]; b.onTap=action; return b; }
+- (void)pauseButtonPressed { [UI haptic:UIImpactFeedbackStyleLight intensity:nil]; [self pauseTapped]; }
+- (void)pauseTapped {
+    if (_panel || !_gameScene) return; __weak typeof(self) weak=self;
+    if (self.online) {
+        _resumeRace=^{ typeof(self) self=weak; [self closePanel]; [self updateRaceControls]; };
+        GlowButton *resume=[self button:@"RESUME" tint:UI.cyan filled:YES action:_resumeRace]; GlowButton *leave=[self button:@"LEAVE RACE" tint:UI.magenta filled:NO action:^{ [weak leaveOnline]; }];
+        [self show:[[PanelView alloc] initWithTitle:@"ONLINE" subtitle:@"THE RACE KEEPS RUNNING" rows:@[] money:@[] buttons:@[resume,[self soundButton],leave]]]; return;
+    }
+    [self setPaused:YES]; _resumeRace=^{ typeof(self) self=weak; [self closePanel]; [self setPaused:NO]; };
+    GlowButton *resume=[self button:@"RESUME" tint:UI.cyan filled:YES action:_resumeRace]; GlowButton *restart=[self button:@"RESTART" tint:UI.cyan filled:NO action:^{ [weak restart]; }]; GlowButton *quit=[self button:@"QUIT TO MENU" tint:UI.magenta filled:NO action:^{ [weak quit]; }];
+    [self show:[[PanelView alloc] initWithTitle:@"PAUSED" subtitle:nil rows:@[] money:@[] buttons:@[resume,restart,[self soundButton],quit]]];
+}
+- (GlowButton *)soundButton { GameAudio *audio=_audio; GlowButton *b=[self button:audio.isEnabled?@"SOUND ON":@"SOUND OFF" tint:UI.cyan filled:NO action:nil]; b.accessibilityHint=@"Toggles music and sound effects"; __weak GlowButton *weak=b; b.onTap=^{ audio.isEnabled=!audio.isEnabled; [weak setTitleText:audio.isEnabled?@"SOUND ON":@"SOUND OFF"]; }; return b; }
+- (void)showResults:(RaceResult *)result {
+    [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil]; [_controls setActive:NO]; _pauseButton.hidden=YES; [_hud setHintVisible:NO];
+    NSNumber *winner=result.standings.firstObject.time; NSMutableArray *rows=[NSMutableArray array];
+    [result.standings enumerateObjectsUsingBlock:^(RaceStanding *s, NSUInteger i, BOOL *stop) { NSString *right=s.time ? (i==0 || !winner ? [UI time:s.time] : [NSString stringWithFormat:@"+%.2f",s.time.floatValue-winner.floatValue]) : @"RACING"; [rows addObject:[[PanelRow alloc] initWithLeft:[NSString stringWithFormat:@"%lu  %@",(unsigned long)i+1,s.name] right:right highlight:s.isPlayer]]; }];
+    NSString *subtitle=[NSString stringWithFormat:@"TIME %@  ·  BEST LAP %@%@",[UI time:@(result.time)],[UI time:result.bestLap],result.isRecord?@"  ·  NEW RECORD":@""];
+    NSArray *money=self.onFinish ? self.onFinish(result) : @[]; NSMutableArray *buttons=[NSMutableArray array]; __weak typeof(self) weak=self;
+    if (self.allowsRetry || !self.onFinish) [buttons addObject:[self button:@"RACE AGAIN" tint:UI.cyan filled:YES action:^{ [weak restart]; }]];
+    [buttons addObject:[self button:@"CONTINUE" tint:UI.cyan filled:buttons.count==0 action:^{ [weak quit]; }]];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{ typeof(self) self=weak; if (!self || self->_panel) return; [self show:[[PanelView alloc] initWithTitle:[UI ordinal:result.position] subtitle:subtitle rows:rows money:money buttons:buttons]]; });
+}
+- (void)showWaiting:(RaceResult *)result { [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil]; [_controls setActive:NO]; _pauseButton.hidden=YES; [_hud setHintVisible:NO]; [_hud flash:@"FINISHED" color:UI.cyan hold:1.6]; [_hud announce:[NSString stringWithFormat:@"TIME %@  ·  WAITING FOR THE OTHERS",[UI time:@(result.time)]] color:UI.cyan hold:30]; }
+- (void)showOnlineResults:(RaceClient *)client {
+    NSArray<NetResult *> *results=client.results; NSMutableDictionary *names=[NSMutableDictionary dictionary]; for (OnlineRaceEntry *entry in _config.online.entries) names[@(entry.id)]=entry.name;
+    NSNumber *mine=_config.online.entries.count ? @(_config.online.entries.firstObject.id) : nil; NSNumber *winner=results.firstObject.time; NSMutableArray *rows=[NSMutableArray array]; __block NSInteger position=results.count+1;
+    [results enumerateObjectsUsingBlock:^(NetResult *r, NSUInteger i, BOOL *stop) { NSString *right=r.time ? (i==0||!winner ? [UI time:r.time] : [NSString stringWithFormat:@"+%.2f",r.time.floatValue-winner.floatValue]) : @"DNF"; BOOL local=[@(r.carID) isEqual:mine]; if (local) position=i+1; [rows addObject:[[PanelRow alloc] initWithLeft:[NSString stringWithFormat:@"%lu  %@",(unsigned long)i+1,names[@(r.carID)]?:@"DRIVER"] right:right highlight:local]]; }];
+    NSArray *money=self.onOnlineResults?self.onOnlineResults(results):@[]; __weak typeof(self) weak=self; GlowButton *back=[self button:@"BACK TO LOBBY" tint:UI.cyan filled:YES action:^{ if (client.isHost) [client returnToLobby]; [weak quit]; }]; [self closePanel]; [_hud announce:@"" color:UI.cyan hold:0]; [self show:[[PanelView alloc] initWithTitle:[UI ordinal:position] subtitle:@"FREE ENTRY" rows:rows money:money buttons:@[back]]];
+}
+- (void)leaveOnline { void (^leave)(void)=self.onLeave; [self quit]; if (leave) leave(); }
+- (void)connectionLost:(NSString *)reason { if (!self.isViewLoaded) return; [self closePanel]; __weak typeof(self) weak=self; GlowButton *ok=[self button:@"OK" tint:UI.cyan filled:YES action:^{ [weak leaveOnline]; }]; [self show:[[PanelView alloc] initWithTitle:@"DISCONNECTED" subtitle:reason.uppercaseString rows:@[] money:@[] buttons:@[ok]]]; }
+- (void)show:(PanelView *)panel { [_controls setActive:NO]; _gameScene.controls=CarInputMake(0,0,0,NO); panel.frame=self.view.bounds; panel.alpha=0; [self.view addSubview:panel]; _panel=panel; [UIView animateWithDuration:.25 animations:^{ panel.alpha=1; }]; }
+- (void)closePanel { [_panel removeFromSuperview]; _panel=nil; _resumeRace=nil; }
+- (void)restart { [self closePanel]; _pauseButton.hidden=NO; [_hud setHintVisible:YES]; [_gameScene restart]; [_audio startRace]; [self setPaused:NO]; }
+- (void)quit { UIWindow *window=self.view.window; if (!window || window.rootViewController!=self || !_menuRoot) return; [_controls setActive:NO]; [_hudTimer invalidate]; _scnView.playing=NO; UIViewController *menu=_menuRoot; _menuRoot=nil; window.rootViewController=menu; }
+- (void)setPaused:(BOOL)value { _paused=value; [_audio setRacePaused:value]; _gameScene.controls=CarInputMake(0,0,0,NO); [_gameScene setActive:!value]; _scnView.playing=!value; [self updateRaceControls]; }
+- (void)appInactive { [_controls setActive:NO]; _gameScene.controls=CarInputMake(0,0,0,NO); if (!_gameScene || self.online) return; if (!_panel) [self pauseTapped]; else [self setPaused:YES]; }
+- (void)appActive { if (_gameScene && !self.online && _pauseButton.hidden) [self setPaused:NO]; else [self updateRaceControls]; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (BOOL)prefersStatusBarHidden { return YES; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+@end
