@@ -301,17 +301,36 @@ static ReportModel *PreviewReport(NSString *sample) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
-// A scene that holds a SceneKit node (the hangar's showroom) does not render
-// faithfully into a texture; look at that one in its window.
 - (void)saveSnapshotOf:(SKView *)view {
     SKScene *scene = view.scene;
     if ([scene respondsToSelector:@selector(handle:)]) [(PauseMenu *)scene handle:0];
     CGImageRef image = [view textureFromNode:scene crop:RectWithSize(scene.size)].CGImage;
+    CGImageRef corrected = NULL;
+    if (image && scene == _hangar) {
+        // SpriteKit's offscreen rendering of an SK3DNode inverts the entire texture.
+        size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(space);
+        if (context) {
+            CGContextTranslateCTM(context, 0, height);
+            CGContextScaleCTM(context, 1, -1);
+            CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+            corrected = CGBitmapContextCreateImage(context);
+            CGContextRelease(context);
+        }
+        if (!corrected) {
+            NSLog(@"preview: cannot correct hangar snapshot orientation");
+            return;
+        }
+        image = corrected;
+    }
     NSURL *url = [NSURL fileURLWithPath:_snapshotPath.stringByExpandingTildeInPath];
     CGImageDestinationRef file = image ? CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("public.png"), 1, NULL) : NULL;
     if (file) CGImageDestinationAddImage(file, image, NULL);
     if (!file || !CGImageDestinationFinalize(file)) NSLog(@"preview: cannot write %@", _snapshotPath);
     if (file) CFRelease(file);
+    if (corrected) CGImageRelease(corrected);
 }
 // Screens lay out again when their size changes, as they do under the host.
 - (void)update:(NSTimeInterval)time forScene:(SKScene *)scene {
