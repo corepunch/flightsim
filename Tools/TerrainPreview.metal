@@ -70,7 +70,7 @@ static float coverOcclusion(float2 xz, float y, float detail) {
     return 1.0 - 0.65 * occ / 6.0;
 }
 
-// Haze as Games/DawnPatrol/Levels/01-morning-patrol.json declares it, display-linear.
+// Baseline procedural terrain haze in display-linear color.
 constant float3 kHaze = float3(0.406, 0.539, 0.624);
 constant float kVisibility = 12000.0;
 

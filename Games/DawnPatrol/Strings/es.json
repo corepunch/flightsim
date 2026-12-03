@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Patrulla matutina",
     "mission.patrol.route": "Recorre los tres puntos de patrulla en orden",
-    "mission.patrol.intercept": "Derriba los dos cazas alemanes",
-    "mission.patrol.return": "Regresa a Bertincourt",
-    "mission.patrol.wingman": "Trae a Bennett de vuelta",
-    "radio.patrol.start": "Sigue los puntos. Mantén la velocidad y vigila la altura.",
-    "radio.patrol.contact": "Dos cazas alemanes sobre el río. ¡Ataquemos juntos!",
-    "radio.patrol.clear": "Cielo despejado. Termina la patrulla y vuelve a Bertincourt.",
     "game.aircraft.raf": "Caza de la RAF",
     "game.aircraft.german": "Caza alemán",
     "game.aircraft.neutral": "Caza",

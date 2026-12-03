@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "ลาดตระเวนยามเช้า",
     "mission.patrol.route": "บินผ่านจุดลาดตระเวนทั้งสามตามลำดับ",
-    "mission.patrol.intercept": "ยิงเครื่องบินลาดตระเวนเยอรมันสองลำให้ตก",
-    "mission.patrol.return": "กลับแบร์แต็งกูร์",
-    "mission.patrol.wingman": "พาเบนเน็ตต์กลับอย่างปลอดภัย",
-    "radio.patrol.start": "บินตามจุดสังเกต รักษาความเร็วและระวังระดับความสูง",
-    "radio.patrol.contact": "เครื่องบินเยอรมันสองลำเหนือแม่น้ำ โจมตีพร้อมกัน!",
-    "radio.patrol.clear": "ท้องฟ้าปลอดภัย ลาดตระเวนให้เสร็จแล้วกลับแบร์แต็งกูร์",
     "game.aircraft.raf": "เครื่องบินขับไล่ RAF",
     "game.aircraft.german": "เครื่องบินขับไล่เยอรมัน",
     "game.aircraft.neutral": "เครื่องบินขับไล่",

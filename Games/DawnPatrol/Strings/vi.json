@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Tuần tra buổi sáng",
     "mission.patrol.route": "Bay qua ba mốc tuần tra theo thứ tự",
-    "mission.patrol.intercept": "Bắn hạ hai máy bay trinh sát Đức",
-    "mission.patrol.return": "Trở về Bertincourt",
-    "mission.patrol.wingman": "Đưa Bennett trở về an toàn",
-    "radio.patrol.start": "Bay theo các mốc. Giữ tốc độ và chú ý độ cao.",
-    "radio.patrol.contact": "Hai tiêm kích Đức trên sông. Cùng tấn công!",
-    "radio.patrol.clear": "Bầu trời an toàn. Hoàn tất tuần tra rồi trở về Bertincourt.",
     "game.aircraft.raf": "Tiêm kích RAF",
     "game.aircraft.german": "Tiêm kích Đức",
     "game.aircraft.neutral": "Tiêm kích",

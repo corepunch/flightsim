@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "सुबह की गश्त",
     "mission.patrol.route": "गश्त के तीन स्थलों से क्रम में उड़ें",
-    "mission.patrol.intercept": "दो जर्मन लड़ाकू विमानों को गिराएँ",
-    "mission.patrol.return": "बर्टिनकूर लौटें",
-    "mission.patrol.wingman": "बेनेट को सुरक्षित वापस लाएँ",
-    "radio.patrol.start": "चिह्नों का अनुसरण करें। उड़ान की गति रखें और ऊँचाई पर नज़र रखें।",
-    "radio.patrol.contact": "नदी के ऊपर दो जर्मन लड़ाकू विमान। साथ में हमला करें!",
-    "radio.patrol.clear": "आसमान साफ़ है। गश्त पूरी करके बर्टिनकूर लौटें।",
     "game.aircraft.raf": "RAF लड़ाकू विमान",
     "game.aircraft.german": "जर्मन लड़ाकू विमान",
     "game.aircraft.neutral": "लड़ाकू विमान",

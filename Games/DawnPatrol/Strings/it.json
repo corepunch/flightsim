@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Pattuglia mattutina",
     "mission.patrol.route": "Sorvola i tre punti di pattuglia in ordine",
-    "mission.patrol.intercept": "Abbatti i due caccia tedeschi",
-    "mission.patrol.return": "Torna a Bertincourt",
-    "mission.patrol.wingman": "Riporta Bennett a casa",
-    "radio.patrol.start": "Segui i punti. Mantieni velocità e quota.",
-    "radio.patrol.contact": "Due caccia tedeschi sul fiume. Attacchiamo insieme!",
-    "radio.patrol.clear": "Cielo libero. Concludi la pattuglia e torna a Bertincourt.",
     "game.aircraft.raf": "Caccia RAF",
     "game.aircraft.german": "Caccia tedesco",
     "game.aircraft.neutral": "Caccia",

@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "دورية الصباح",
     "mission.patrol.route": "حلّق فوق معالم الدورية الثلاثة بالترتيب",
-    "mission.patrol.intercept": "أسقط طائرتي الاستطلاع الألمانيتين",
-    "mission.patrol.return": "عد إلى بيرتانكور",
-    "mission.patrol.wingman": "أعد بينيت سالمًا",
-    "radio.patrol.start": "اتبع المعالم. حافظ على سرعة الطيران وراقب الارتفاع.",
-    "radio.patrol.contact": "طائرتان ألمانيتان فوق النهر. لنهجم معًا!",
-    "radio.patrol.clear": "السماء صافية. أكمل الدورية وعد إلى بيرتانكور.",
     "game.aircraft.raf": "مقاتلة سلاح الجو الملكي",
     "game.aircraft.german": "مقاتلة ألمانية",
     "game.aircraft.neutral": "مقاتلة",

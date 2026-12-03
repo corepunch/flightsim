@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Patroli pagi",
     "mission.patrol.route": "Lewati tiga titik patroli secara berurutan",
-    "mission.patrol.intercept": "Jatuhkan dua pesawat pengintai Jerman",
-    "mission.patrol.return": "Kembali ke Bertincourt",
-    "mission.patrol.wingman": "Bawa Bennett pulang",
-    "radio.patrol.start": "Ikuti penanda. Jaga kecepatan terbang dan ketinggian.",
-    "radio.patrol.contact": "Dua pesawat Jerman di atas sungai. Serang bersama!",
-    "radio.patrol.clear": "Langit aman. Selesaikan patroli dan kembali ke Bertincourt.",
     "game.aircraft.raf": "Pesawat tempur RAF",
     "game.aircraft.german": "Pesawat tempur Jerman",
     "game.aircraft.neutral": "Pesawat tempur",

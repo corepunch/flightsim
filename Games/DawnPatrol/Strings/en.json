@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Morning Patrol",
     "mission.patrol.route": "Fly the three patrol landmarks in order",
-    "mission.patrol.intercept": "Destroy the two German scouts",
-    "mission.patrol.return": "Return to Bertincourt",
-    "mission.patrol.wingman": "Bring Bennett home",
-    "radio.patrol.start": "Follow the landmarks. Keep flying speed and watch your height.",
-    "radio.patrol.contact": "Two German scouts over the river. Engage together!",
-    "radio.patrol.clear": "Sky clear. Finish the patrol and return to Bertincourt.",
     "game.aircraft.raf": "RAF scout",
     "game.aircraft.german": "German scout",
     "game.aircraft.neutral": "Scout",

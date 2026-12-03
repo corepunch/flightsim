@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "সকালের টহল",
     "mission.patrol.route": "টহলের তিনটি স্থান ক্রমানুসারে অতিক্রম করুন",
-    "mission.patrol.intercept": "দুটি জার্মান যুদ্ধবিমান ধ্বংস করুন",
-    "mission.patrol.return": "বার্তাঁকুরে ফিরুন",
-    "mission.patrol.wingman": "বেনেটকে নিরাপদে ফিরিয়ে আনুন",
-    "radio.patrol.start": "চিহ্ন ধরে এগোন। উড়ানের গতি রাখুন এবং উচ্চতা দেখুন।",
-    "radio.patrol.contact": "নদীর ওপর দুটি জার্মান যুদ্ধবিমান। একসঙ্গে আক্রমণ করি!",
-    "radio.patrol.clear": "আকাশ পরিষ্কার। টহল শেষ করে বার্তাঁকুরে ফিরুন।",
     "game.aircraft.raf": "RAF যুদ্ধবিমান",
     "game.aircraft.german": "জার্মান যুদ্ধবিমান",
     "game.aircraft.neutral": "যুদ্ধবিমান",
