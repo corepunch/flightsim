@@ -590,7 +590,35 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     completion(2);
 }
 
+- (BOOL)allowPaidFeatureForMission:(BOOL)campaign {
+#if TARGET_OS_IOS
+    if ([FSGame() isEqualToString:@"KestrelFrontier"] &&
+        [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"] &&
+        !(campaign ? [KestrelPurchases ownsCampaign] : [KestrelPurchases ownsHosting])) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *presenter = self->_view.window.rootViewController;
+            if (!presenter) return;
+            NSArray *labels = @[
+                L10n(campaign ? @"store.campaign" : @"store.hosting"),
+                L10n(campaign ? @"store.campaign_detail" : @"store.hosting_detail"),
+                L10n(@"store.restore"), L10n(@"browser.back"), L10n(@"store.unavailable"),
+                L10n(@"store.pending"), L10n(@"store.restored"), L10n(@"store.no_purchase"),
+            ];
+            if (campaign) [KestrelPurchases offerCampaignFrom:presenter labels:labels];
+            else [KestrelPurchases offerHostingFrom:presenter labels:labels];
+        });
+        return NO;
+    }
+#endif
+    return YES;
+}
+
+- (BOOL)allowLANHosting { return [self allowPaidFeatureForMission:NO]; }
+
+- (BOOL)allowCampaignMission:(NSUInteger)index { return index < 5 || [self allowPaidFeatureForMission:YES]; }
+
 - (BOOL)createLANGame {
+    if (![self allowLANHosting]) return NO;
     if (!_serverUDP || _state == HostStateLoading || _gameCenterSession.match) return NO;
     _server.matchSettings = LANMatchSettingsCurrent();
     if (_server.publicHosting) return YES;
@@ -890,7 +918,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (void)startLevel:(NSUInteger)index { [self startLevel:index bonusTorpedoes:0]; }
 
 - (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus {
-    if (_state == HostStateLoading) return;
+    if (_state == HostStateLoading || ![self allowCampaignMission:index]) return;
     [self closeMultiplayerSession];
     _client.inputSuspended = NO;
     [_server stop];
