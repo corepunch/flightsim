@@ -21,7 +21,12 @@ static simd_float3 V(float x, float y, float z) {
   return simd_make_float3(x, y, z);
 }
 static uint64_t Bound(SplitMix64 *r, uint64_t n) {
-  return (uint64_t)(((__uint128_t)SplitMix64Next(r) * n) >> 64);
+  uint64_t threshold = (uint64_t)(-n) % n;
+  for (;;) {
+    __uint128_t product = (__uint128_t)SplitMix64Next(r) * n;
+    if ((uint64_t)product >= threshold)
+      return (uint64_t)(product >> 64);
+  }
 }
 static NSInteger IntRange(SplitMix64 *r, NSInteger a, NSInteger b) {
   return a + (NSInteger)Bound(r, (uint64_t)(b - a));

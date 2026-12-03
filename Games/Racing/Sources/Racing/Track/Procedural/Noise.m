@@ -11,8 +11,12 @@ uint64_t SplitMix64Next(SplitMix64 *rng) {
   return z ^ (z >> 31);
 }
 static uint64_t SplitMix64Bounded(SplitMix64 *rng, uint64_t bound) {
-  __uint128_t product = (__uint128_t)SplitMix64Next(rng) * bound;
-  return (uint64_t)(product >> 64);
+  uint64_t threshold = (uint64_t)(-bound) % bound;
+  for (;;) {
+    __uint128_t product = (__uint128_t)SplitMix64Next(rng) * bound;
+    if ((uint64_t)product >= threshold)
+      return (uint64_t)(product >> 64);
+  }
 }
 float SplitMix64Float(SplitMix64 *rng, float minimum, float maximum) {
   uint32_t bits = (uint32_t)SplitMix64Next(rng);
@@ -54,8 +58,8 @@ static float NoiseFade(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
     NSInteger p[256];
     for (NSInteger i = 0; i < 256; i++)
       p[i] = i;
-    for (NSInteger i = 255; i > 0; i--) {
-      NSInteger j = (NSInteger)SplitMix64Bounded(&rng, (uint64_t)i + 1);
+    for (NSInteger i = 0; i < 255; i++) {
+      NSInteger j = i + (NSInteger)SplitMix64Bounded(&rng, (uint64_t)(256 - i));
       NSInteger t = p[i];
       p[i] = p[j];
       p[j] = t;
