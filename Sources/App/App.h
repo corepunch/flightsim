@@ -60,6 +60,24 @@ enum { GameCenterPilotCount = 2 };
 - (void)requestSync;
 @end
 
+// MARK: - Store purchases
+
+#if TARGET_OS_IOS
+// Observes App Store transactions and delivers purchases on the main thread.
+@interface KestrelPurchases : NSObject
++ (void)start;
++ (void)startWithCreditDelivery:(BOOL (^)(NSInteger amount, uint64_t transaction))delivery;
++ (void)startWithCreditIdentifierDelivery:(BOOL (^)(NSInteger amount, NSString *identifier))delivery;
++ (void)refresh;
++ (BOOL)ownsCampaign;
++ (BOOL)ownsHosting;
++ (void)buyCreditsFrom:(UIViewController *)presenter completion:(void (^)(NSInteger result))completion;
++ (void)creditPriceWithCompletion:(void (^)(NSString *price))completion;
++ (void)offerCampaignFrom:(UIViewController *)presenter labels:(NSArray<NSString *> *)labels;
++ (void)offerHostingFrom:(UIViewController *)presenter labels:(NSArray<NSString *> *)labels;
+@end
+#endif
+
 // MARK: - Store rating
 
 // Asks the system for the App Store's own rating sheet over the game. The

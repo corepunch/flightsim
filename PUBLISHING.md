@@ -83,12 +83,17 @@ offer. Cancel it and check the same settings are still on screen and that no
 server is advertised. After purchase, confirm setup to start hosting. Buy each
 product separately and check the other restriction is still in place. Check
 cancellation, pending approval, and restoring each purchase after reinstall.
+The StoreKit 1 observer keeps non-consumable unlocks locally; users upgrading
+from the former StoreKit 2 implementation may need to use Restore to populate
+those unlocks. Check revocation and restoration in sandbox as well.
 
 The Hangar sells solo equipment for credits earned through first campaign
 clears. Check that fitted ships and upgrades take effect on the next solo
 launch. LAN and Game Center use the arena loadout. The original iOS bundle
 retains its consumable 5,000-credit pack integration
-(`com.corepunch.spacefight.credits_5000`).
+(`com.corepunch.spacefight.credits_5000`). In sandbox, interrupt a credit
+purchase before delivery, relaunch, and confirm the wallet receives it once;
+also check that a failed wallet save leaves the transaction queued for retry.
 
 ## Arcline iOS in-app purchases
 
