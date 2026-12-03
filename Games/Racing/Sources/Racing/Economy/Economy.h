@@ -192,7 +192,7 @@ typedef struct { NSInteger prize, bonus; } ProfilePrize;
 extern NSNotificationName const ProfileDidChange;
 
 // MARK: - ArclineStore
-// Purchases credit packs and delivers verified transactions to the profile.
+// Purchases credit packs and delivers StoreKit transactions to the profile.
 @interface ArclineStore : NSObject
 @property(class, nonatomic, readonly) ArclineStore *shared;
 - (void)start;
