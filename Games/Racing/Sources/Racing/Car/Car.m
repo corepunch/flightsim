@@ -6,7 +6,7 @@ const CGFloat CarMass=1900;
 const float CarBoostTime=2.2f;
 CarInput CarInputMake(float steer,float brake,float throttle,BOOL handbrake) { return (CarInput){steer,brake,throttle,handbrake}; }
 CarInput CarInputDefault(void) { return CarInputMake(0,0,1,NO); }
-BOOL RacePhysicsDiagnosticsEnabled(void) { return [NSUserDefaults.standardUserDefaults boolForKey:@"racePhysics"]; }
+BOOL RacePhysicsDiagnosticsEnabled(void) { static BOOL enabled; static dispatch_once_t once; dispatch_once(&once, ^{ enabled=[NSUserDefaults.standardUserDefaults boolForKey:@"racePhysics"]; }); return enabled; }
 static float Clamp(float x,float a,float b) { return fmaxf(a,fminf(b,x)); }
 static float Wrap(float x,float length) { float r=fmodf(x,length); return r<0?r+length:r; }
 static simd_float3 V3(SCNVector3 v) { return (simd_float3){v.x,v.y,v.z}; }
