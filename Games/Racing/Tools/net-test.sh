@@ -1,8 +1,18 @@
 #!/bin/sh
-# Headless check of the LAN netcode: builds Sources/Racing/Net with Tools/nettest/main.swift
-# for macOS and runs host + two guests over loopback and UDP on 127.0.0.1.
-set -e
+# Run the LAN netcode checks over loopback and UDP on 127.0.0.1.
+set -eu
 cd "$(dirname "$0")/.."
-out="${TMPDIR:-/tmp}/arcline-nettest"
-swiftc -I ../../Sources/Net/PacketCore -O -o "$out" Sources/Racing/Net/*.swift Tools/nettest/main.swift
-"$out"
+out="build/nettest"
+mkdir -p "$out"
+TMPDIR="$PWD/$out"
+export TMPDIR
+includes="-I ../../Sources/Net/PacketCore -I ../../Sources/Shared/ShopCore -I ../../Sources/Shared/ScreenTree"
+for header in $(find Sources/Racing -type f -name '*.h'); do
+    includes="$includes -I $(dirname "$header")"
+done
+# The include paths are repository paths without spaces.
+# shellcheck disable=SC2086
+xcrun --sdk macosx clang -fobjc-arc -fmodules -fmodules-cache-path="$out/module-cache" -O2 $includes \
+    Sources/Racing/Net/*.m Tools/nettest/main.m \
+    -framework Foundation -framework Network -framework QuartzCore -o "$out/nettest"
+"$out/nettest"

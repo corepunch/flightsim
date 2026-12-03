@@ -1,4 +1,4 @@
-#import "../Racing.h"
+#import "Net.h"
 
 const double SnapshotBufferMaxExtrapolation = 0.25;
 typedef struct {

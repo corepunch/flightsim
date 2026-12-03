@@ -1,4 +1,5 @@
-#import "../Racing.h"
+#import "Net.h"
+#import <QuartzCore/QuartzCore.h>
 
 @implementation RaceClient {
     BOOL _isHost, _closed, _disconnected, _outgoingDirty, _notifyPending;
