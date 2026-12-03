@@ -82,7 +82,9 @@ static simd_float3 HSV(float h, float s, float v) {
     [parts equip:fast>1.15f ? @(CarPartBlade) : agile>1.15f ? @(CarPartDivePlanes) : lip>0.7f ? @(CarPartBlade) : nil at:CarSlotSplitter];
     float saturation=RandomFloat(&rng,0.72f,0.92f), value=RandomFloat(&rng,0.85f,1);
     _primary=HSV(hue,saturation,value);
-    float accentHue=hue+(RandomFloat(&rng,0,1)<0.5f?0.5f:0.08f)+RandomFloat(&rng,-0.04f,0.04f);
+    float accentShift=RandomFloat(&rng,0,1)<0.5f?0.5f:0.08f;
+    float accentJitter=RandomFloat(&rng,-0.04f,0.04f);
+    float accentHue=hue+accentShift+accentJitter;
     _accent=RandomFloat(&rng,0,1)<0.4f ? (simd_float3){0.92,0.94,0.98} : HSV(accentHue,0.7f,1);
     _glow=HSV(hue+RandomFloat(&rng,0.42f,0.58f),0.75f,1);
     for (NSNumber *slot in CarSlotAllCases()) { CarSlot s=(CarSlot)slot.integerValue; [parts paint:GaragePaintMakeRGB(s==CarSlotFrame || s==CarSlotFront || s==CarSlotRear ? _primary : _accent) at:s wheel:nil]; }
