@@ -12,8 +12,8 @@
 // FSDefaultGame, else the first folder). GameLoaderSelectGame registers the
 // cvar and points the file system at that folder; call it once at boot,
 // after the command line's +set. GameLoaderOpen returns the game's
-// GetGameAPI: on macOS from Contents/PlugIns/<game>.dylib (or its base's,
-// for a game with no module of its own), on iOS the one module linked into the app.
+// entry point as registered in EngineRegistry (or its base's, for a game with
+// no module of its own). Every module is linked into the app.
 NSString *GameLoaderSelectGame(void);
 GetGameAPIFunc GameLoaderOpen(void);
 

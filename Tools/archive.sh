@@ -53,11 +53,11 @@ fi
 if [[ $platform == ios ]]; then
     binaries=("$staged/$name")
 else
-    binaries=("$staged/Contents/MacOS/$name" "$staged"/Contents/PlugIns/*.dylib(N))
+    binaries=("$staged/Contents/MacOS/$name")
 fi
 for binary in $binaries; do
     xcrun dsymutil "$binary" -o "$out/dSYMs/${binary:t}.dSYM"
-    if [[ $binary == *.dylib ]]; then xcrun strip -x "$binary"; else xcrun strip "$binary"; fi
+    xcrun strip "$binary"
 done
 
 python3 Tools/sign-distribution.py "$platform" "$staged" $entitlements

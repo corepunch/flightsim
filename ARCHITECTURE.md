@@ -80,14 +80,18 @@ game's entry points (`GameExport`: spawn a level, run one tick, client connect/
 begin/think/disconnect, and the entity and player states to send). Only plain C crosses it, versioned by
 `GAME_API_VERSION`.
 
-- On macOS each module is `Contents/PlugIns/<game>.dylib`, loaded by `GameLoader`.
-  On iOS the default game's module is linked into the app.
-- The engine binary and every module each link their own copy of `Sources/Shared`.
-  Objective-C classes there would exist twice in one process, so Shared is C
-  structs and functions only.
-- The mission runtime (`Sources/Mission`) is compiled into the module, not the
-  engine, for the same reason; the module supplies the world through the
-  `MissionWorld`/`MissionUnit` protocols.
+- Every module is linked statically into the app and registers its entry point
+  by game name in `EngineRegistry` (`<Game>Register`); `GameLoader` looks the
+  game up there, falling back to its base's module. The Mac app links every
+  game's module; the iOS app links its default game's.
+- Packages (`Packages/`, see [Packages/README.md](Packages/README.md)) add a
+  kind of play. A game lists them in `game.json` "packages"; the build resolves
+  their dependencies and generates `EngineRegisterPackages`, which registers
+  each package, then each game module, before the engine starts.
+- Module code (a game's `Game/`, a package's `Game/` and the mission runtime
+  in `Sources/Mission`) compiles with Foundation-only flags, so server code
+  cannot reach rendering; the module supplies the world to the mission runtime
+  through the `MissionWorld`/`MissionUnit` protocols.
 - A game with no `Game/` folder runs its base game's module (`game.json` "base").
 
 ## Data and contracts
@@ -273,8 +277,9 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 
 Make builds and packages the apps with the installed Apple SDK tools:
 
-- `make macos`: macOS flight app at `build/KestrelFrontier.app`, with flight
-  game modules in `PlugIns/`. Set `GAME=<name>` for another default flight pack.
+- `make macos`: macOS flight app at `build/KestrelFrontier.app`, with every
+  flight game's packages and module linked in. Set `GAME=<name>` for another
+  default flight pack.
 - `make ios-simulator` or `make ios-device`: local iOS test builds.
 - `make racing-simulator` or `make racing-ios`: separate Arcline test builds.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:

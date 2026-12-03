@@ -99,8 +99,6 @@ def main():
     embedded.write_bytes(path.read_bytes())
 
     sign = ['codesign', '--force', '--sign', fingerprint, '--timestamp=none', '--generate-entitlement-der']
-    for module in sorted((contents / 'PlugIns').glob('*.dylib')):
-        subprocess.run(sign + [str(module)], check=True)
     with tempfile.TemporaryDirectory() as directory:
         entitlements = Path(directory) / 'entitlements.plist'
         entitlements.write_bytes(plistlib.dumps(entitlements_for(args.platform, args.entitlements, profile)))

@@ -306,7 +306,7 @@ static const PlayerState *GetPlayerState(int index) {
     return &level->_clients[index]->ps;
 }
 
-GameExport *GetGameAPI(const GameImport *import) {
+static GameExport *GetGameAPI(const GameImport *import) {
     gi = *import;
     ge = (GameExport){
         .apiVersion = GAME_API_VERSION,
@@ -322,4 +322,8 @@ GameExport *GetGameAPI(const GameImport *import) {
         .playerState = GetPlayerState,
     };
     return &ge;
+}
+
+void KestrelFrontierRegister(EngineRegistry *registry) {
+    [registry addGame:@"KestrelFrontier" api:GetGameAPI];
 }

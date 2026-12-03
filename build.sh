@@ -63,9 +63,8 @@ if [[ -n $platform ]]; then
     /usr/libexec/PlistBuddy -c "Merge $icon_info" "$APP/Info.plist"
 else
     bundle_resources=$APP/Contents/Resources
-    mkdir -p "$APP/Contents/MacOS" "$bundle_resources" "$APP/Contents/PlugIns"
+    mkdir -p "$APP/Contents/MacOS" "$bundle_resources"
     cp build/Native/KestrelFrontier "$APP/Contents/MacOS/"
-    for module in Games/*/Game(N/); do cp "build/Native/${module:h:t}.dylib" "$APP/Contents/PlugIns/"; done
     cp Resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
@@ -90,8 +89,6 @@ else
     if [[ $platform == iphonesimulator ]]; then
         codesign --force --sign - "$APP"
     else
-        # Inside out: each game module is signed before the app that contains it.
-        for module in "$APP"/Contents/PlugIns/*.dylib(N); do codesign --force --sign - "$module"; done
         codesign --force --sign - "$APP" || log "Code signing failed, continuing"
     fi
 fi

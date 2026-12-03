@@ -1,10 +1,6 @@
 #import "Server.h"
 #import "Common.h"
 #import "Shared.h"
-#import <TargetConditionals.h>
-#if TARGET_OS_OSX
-#include <dlfcn.h>
-#endif
 
 NSString *GameLoaderSelectGame(void) {
     NSString *name = [Cvar get:@"fs_game" defaultValue:FSGame() flags:CVAR_NOSET
@@ -29,28 +25,11 @@ NSString *GameLoaderSelectGame(void) {
 }
 
 GetGameAPIFunc GameLoaderOpen(void) {
-#if TARGET_OS_IOS
-    return GetGameAPI;
-#else
     // The game's own module, else its base's (FileSystem, Shared.h).
-    NSString *path = nil;
     for (NSString *game in FSGameChain()) {
-        path = [NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:[game stringByAppendingPathExtension:@"dylib"]];
-        if ([NSFileManager.defaultManager fileExistsAtPath:path]) break;
+        GetGameAPIFunc api = [EngineRegistry.shared gameAPI:game];
+        if (api) return api;
     }
-    if (!path) {
-        NSLog(@"GameLoader: no game to load");
-        return NULL;
-    }
-    void *handle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
-    if (!handle) {
-        NSLog(@"GameLoader: cannot load %@: %s", path, dlerror());
-        return NULL;
-    }
-    GetGameAPIFunc entry = (GetGameAPIFunc)dlsym(handle, "GetGameAPI");
-    if (!entry) NSLog(@"GameLoader: %@ has no GetGameAPI", path);
-    else NSLog(@"GameLoader: loaded %@", path);
-    // Never dlclose: an image with Objective-C classes can't be unloaded.
-    return entry;
-#endif
+    NSLog(@"GameLoader: no game module for %@", FSGame());
+    return NULL;
 }

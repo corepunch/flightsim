@@ -334,6 +334,7 @@ int main(int argc, const char *argv[]) {
         // once the game has booted.
         [Cmd setArguments:NSProcessInfo.processInfo.arguments];
         [Cmd executeEarlyCommands];
+        EngineRegisterPackages(EngineRegistry.shared);
         GameLoaderSelectGame();
         if (argc >= 4 && !strcmp(argv[1], "--render-scene"))
             return [SceneCapture renderFile:@(argv[2]) toFile:@(argv[3])

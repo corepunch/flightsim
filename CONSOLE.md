@@ -56,7 +56,7 @@ Flags: **archive** persists in the user's defaults, **cheat** needs
 | Cvar | Default | Flags | Meaning |
 |---|---|---|---|
 | `sv_cheats` | 0 | | Allows cheat cvars to change |
-| `fs_game` | the app's default game | noset | Game to run: a folder in `Games/` (its module is `PlugIns/<name>.dylib`) |
+| `fs_game` | the app's default game | noset | Game to run: a folder in `Games/` (its module and packages are linked into the app) |
 | `net_port` | 27910 | noset | UDP port the local server listens on; 0 turns hosting off |
 | `net_stats` | 0 | | Logs bandwidth and prediction error every 5 s |
 | `net_loss` | 0 | | Loopback: fraction of packets dropped |

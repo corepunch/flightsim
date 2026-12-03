@@ -8,10 +8,12 @@
 // MARK: - GLocal
 
 // Game module internals. Nothing here is visible to the engine: it only sees
-// GetGameAPI() and the GameExport table. Classes carry a G prefix so they
+// the GameExport table that KestrelFrontierRegister puts in EngineRegistry. Classes carry a G prefix so they
 // never clash with engine classes when both live in one process.
 
 extern GameImport gi;
+
+void KestrelFrontierRegister(EngineRegistry *registry);
 
 // Console variables the game registers in Init; read them at use.
 static inline float GCvar(const char *name) { return gi.cvarValue(name); }
