@@ -36,7 +36,7 @@ struct TerrainParams {
     float4 fog;         // rgb display-linear fog colour, w = fog start
     float4 misc;        // x = fog end, y = half grid in cells, z = HDR camera, w = cloud steps
     float4 trees;       // x = metres before trees thin, y = finest slot spacing, z = reach in metres
-    float4 map;         // x = texels per map edge, y = map levels, z = finest metres per texel
+    float4 map;         // x = texels per map edge, y = map levels, z = finest metres per texel, w = fixed maps
     float4 heights;     // x = lowest height, y = height range, metres
     float4 mapOrigin[kMaxMapLevels];    // xy = world texel index of each level's window corner
 };
@@ -87,6 +87,7 @@ static float2 heightAt(texture2d_array<float> heightMap, constant TerrainParams 
 static float4 colourAt(texture2d_array<float> groundMap, constant TerrainParams &T, float2 xz) {
     float blend;
     int k = mapLevelAt(T, xz, blend);
+    if (T.map.w > 0.5 && k == int(T.map.y) - 1) xz = mapClamp(T, k, xz);
     float4 c = groundMap.sample(mapSampler, mapUV(T, k, xz), k);
     if (blend > 0.0) c = mix(c, groundMap.sample(mapSampler, mapUV(T, k + 1, xz), k + 1), blend);
     return c;
@@ -299,11 +300,25 @@ vertex TreeVarying treeVertex(TreeVertexIn in [[stage_in]],
     float height = tree.height * grow + sink, radius = tree.radius * grow;
     float3 base = float3(xz.x, ground - sink, xz.y);
     int corner = int(in.position.y + 0.5);
-    bool triangle = corner >= 16;
+    bool card = corner >= 32;
+    bool triangle = !card && corner >= 16;
     if (triangle) corner -= 16;
     float3 p;
     int kind;
-    if (triangle) {
+    if (card) {
+        int index = corner - 32;
+        float2 uv = float2(index & 1, index >> 1);
+        float3 towards = T.camera.xyz - base;
+        if (length(towards) < 0.01) towards.z = 1.0;
+        float3 side = float3(towards.z, 0.0, -towards.x);
+        side = length(side) > 0.01 ? normalize(side) : float3(1.0, 0.0, 0.0);
+        // The card leans toward high cameras so the canopy remains visible from the air.
+        float3 up = normalize(cross(normalize(towards), side));
+        if (up.y < 0.0) up = -up;
+        p = side * ((uv.x * 2.0 - 1.0) * 1.2 * radius) + up * (uv.y * height * 1.23);
+        out.across = float2(uv.x, 1.0 - uv.y);
+        kind = tree.conifer ? 1 : 0;
+    } else if (triangle) {
         // One triangle, stood on its foot, its face turned to the camera and its top
         // leaning toward it so it never thins to a line when seen from above.
         float3 toCam = normalize(T.camera.xyz - base);
@@ -492,6 +507,49 @@ fragment TreeFragmentOut treeFragment(TreeVarying in [[stage_in]],
         out.depth = in.position.z;
     }
     return out;
+}
+
+// The benchmark bakes two views of Dawn Patrol's own tree shapes into an alpha-cutout
+// atlas. All cards share it and the fragment writes ordinary raster depth.
+kernel void treeAtlasBake(texture2d_array<half, access::write> atlas [[texture(0)]],
+                          uint3 id [[thread_position_in_grid]]) {
+    float2 uv = (float2(id.xy) + 0.5) / float2(atlas.get_width(), atlas.get_height());
+    bool conifer = id.z == 1;
+    float radius = conifer ? 0.22 : 0.43;
+    float3 ro = float3((2.0 * uv.x - 1.0) * 1.2 * radius, (1.0 - uv.y) * 1.23, -2.0);
+    float3 rd = float3(0.0, 0.0, 1.0);
+    TreeHit hit = { -1.0, float3(0.0, 1.0, 0.0), 1.0, false };
+    if (conifer) {
+        for (int k = 0; k < 3; k++) {
+            float top = 1.0 - 0.26 * float(k);
+            castTier(hit, ro, rd, top, max(top - 0.48, 0.06), radius * (0.48 + 0.26 * float(k)),
+                     0.16, float(k), 0.65);
+        }
+        castTrunk(hit, ro, rd, 0.03, 0.0, 0.3);
+    } else {
+        castCrown(hit, ro, rd, 0.6, radius);
+        castTrunk(hit, ro, rd, 0.035, 0.0, 0.6);
+    }
+    float grain = noise(float2(uv.x * 26.0 + uv.y * 7.0, uv.y * 33.0));
+    float topLight = saturate(dot(hit.normal, normalize(float3(-0.45, 0.75, -0.5))));
+    float shade = hit.trunk ? 0.10 : (0.24 + 0.55 * topLight + 0.11 * grain) * mix(0.55, 1.0, 1.0 - uv.y);
+    float opacity = hit.t <= 0.0 ? 0.0 : hit.trunk ? 0.7 : 1.0;
+    atlas.write(half4(half(shade * opacity), half(opacity), 0.0h, 0.0h), id.xy, id.z);
+}
+
+fragment half4 treeCardFragment(TreeVarying in [[stage_in]],
+                                 constant TerrainParams &T [[buffer(2)]],
+                                 texture2d_array<half> treeAtlas [[texture(2)]]) {
+    constexpr sampler atlasSampler(address::clamp_to_edge, filter::linear);
+    float2 card = float2(treeAtlas.sample(atlasSampler, in.across, uint(in.shape.w)).rg);
+    if (card.y < 0.50) discard_fragment();
+    float3 albedo = card.y < 0.78 ? float3(0.14, 0.10, 0.065) : in.albedo;
+    float illumination = mix(0.55, 1.65, in.light.x) * mix(1.0, 0.7, in.light.y * in.across.y);
+    float3 colour = display(albedo * (card.x / card.y) * illumination, T.misc.z > 0.5);
+    float3 delta = in.world - T.camera.xyz;
+    float dist = length(delta);
+    colour = aerial(colour, dist, T.camera.xyz, delta / max(dist, 0.01), T.sun.xyz, T.fog.rgb, T.misc.x);
+    return half4(half3(colour), 1.0h);
 }
 
 // MARK: - Sky

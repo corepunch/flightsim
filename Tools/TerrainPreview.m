@@ -4,10 +4,11 @@
 // built by Sources/Render/Terrain.m (engine).
 //
 //   make build/tools/TerrainPreview
-//   build/tools/TerrainPreview [current|procedural|engine|all|bench] [outdir] [width] [height]
+//   build/tools/TerrainPreview [current|procedural|engine|all|bench|compare] [outdir] [width] [height]
+//   build/tools/TerrainPreview reference [outdir] [width] [height] <exported-terrain.glb> [scenery-directory]
 //
 // bench prints GPU milliseconds per frame of the engine clipmap at the given size instead
-// of writing images.
+// of writing a gallery. Compare captures both Dawn Patrol terrain modes and times them.
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
@@ -24,7 +25,7 @@ typedef struct {
 static const View kViews[] = {
     { "start",   { 0, 400, 600 },      { 0, 250, -1500 },    70 },
     { "high",    { -3000, 1200, 4000 }, { 0, 0, -2000 },      70 },
-    { "river",   { 1500, 120, 3200 },  { 600, 0, 0 },        65 },
+    { "river",   { 1070, 110, 3200 },  { 1260, 15, 0 },      65 },
     { "sunward", { 2000, 600, 2000 },  { -2000, 200, -3000 }, 70 },
     { "treetops", { 0, 140, 300 },     { 200, 0, -600 },      60 },
 };
@@ -72,6 +73,170 @@ static void SnapshotViews(SCNRenderer *renderer, SCNNode *eye, NSString *outDir,
     }
 }
 
+// MARK: - Extracted terrain
+
+// Reads the self-contained ground GLB from the extraction. Its single primitive uses
+// tightly packed Float32 positions, normals and UVs, and UInt32 triangle indices.
+static NSData *GLBView(NSData *file, NSUInteger start, NSUInteger length, NSArray *views, NSInteger index) {
+    if (index < 0 || (NSUInteger)index >= views.count || ![views[index] isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *view = views[index];
+    NSUInteger offset = [view[@"byteOffset"] unsignedIntegerValue], count = [view[@"byteLength"] unsignedIntegerValue];
+    if (!count || offset > length || count > length - offset) return nil;
+    return [file subdataWithRange:NSMakeRange(start + offset, count)];
+}
+
+static SCNGeometry *LoadReferenceGround(NSString *path, NSData *replacements) {
+    NSData *file = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
+    if (file.length < 28) return nil;
+    uint32_t header[5];
+    [file getBytes:header length:sizeof(header)];
+    if (header[0] != 0x46546C67 || header[1] != 2 || header[2] != file.length || header[4] != 0x4E4F534A) return nil;
+    NSUInteger jsonLength = header[3];
+    if (jsonLength > file.length - 28) return nil;
+    NSUInteger binStart = 28 + jsonLength;
+    uint32_t bin[2];
+    [file getBytes:bin range:NSMakeRange(binStart - sizeof(bin), sizeof(bin))];
+    if (bin[1] != 0x004E4942 || bin[0] != file.length - binStart) return nil;
+    NSData *json = [file subdataWithRange:NSMakeRange(20, jsonLength)];
+    id manifest = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+    if (![manifest isKindOfClass:NSDictionary.class]) return nil;
+    NSArray *views = manifest[@"bufferViews"];
+    if (![views isKindOfClass:NSArray.class] || views.count != 5) return nil;
+    NSData *positions = GLBView(file, binStart, bin[0], views, 0);
+    NSData *normals = GLBView(file, binStart, bin[0], views, 1);
+    NSData *uv = GLBView(file, binStart, bin[0], views, 2);
+    NSData *indices = GLBView(file, binStart, bin[0], views, 3);
+    NSData *textureData = GLBView(file, binStart, bin[0], views, 4);
+    NSUInteger vertices = positions.length / (3 * sizeof(float));
+    if (!vertices || positions.length != vertices * 3 * sizeof(float) || normals.length != positions.length ||
+        uv.length != vertices * 2 * sizeof(float) || !indices.length || indices.length % (3 * sizeof(uint32_t))) return nil;
+    const uint32_t *index = indices.bytes;
+    for (NSUInteger i = 0; i < indices.length / sizeof(uint32_t); i++) if (index[i] >= vertices) return nil;
+    if (replacements.length == 256 * 256) {
+        const uint8_t *cells = replacements.bytes;
+        const float *points = positions.bytes;
+        NSMutableData *filtered = [NSMutableData dataWithCapacity:indices.length];
+        for (NSUInteger i = 0; i < indices.length / sizeof(uint32_t); i += 3) {
+            NSUInteger a = 3 * index[i], b = 3 * index[i + 1], c = 3 * index[i + 2];
+            float x = (points[a] + points[b] + points[c]) / 3;
+            float z = (points[a + 2] + points[b + 2] + points[c + 2]) / 3;
+            if (x >= -2560 && x < 2560 && z >= -2560 && z < 2560 &&
+                cells[(int)((z + 2560) / 20) * 256 + (int)((x + 2560) / 20)]) continue;
+            [filtered appendBytes:&index[i] length:3 * sizeof(uint32_t)];
+        }
+        indices = filtered;
+    }
+    NSImage *texture = textureData ? [[NSImage alloc] initWithData:textureData] : nil;
+    if (!texture.valid) return nil;
+    NSString *semantics[] = { SCNGeometrySourceSemanticVertex, SCNGeometrySourceSemanticNormal, SCNGeometrySourceSemanticTexcoord };
+    NSArray *data = @[positions, normals, uv];
+    NSMutableArray *sources = [NSMutableArray arrayWithCapacity:3];
+    for (NSUInteger i = 0; i < data.count; i++) {
+        NSUInteger components = i == 2 ? 2 : 3;
+        [sources addObject:[SCNGeometrySource geometrySourceWithData:data[i] semantic:semantics[i] vectorCount:vertices
+                                                    floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
+                                                         dataOffset:0 dataStride:components * sizeof(float)]];
+    }
+    SCNGeometryElement *triangles = [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
+                                                                 primitiveCount:indices.length / (3 * sizeof(uint32_t)) bytesPerIndex:sizeof(uint32_t)];
+    SCNGeometry *ground = [SCNGeometry geometryWithSources:sources elements:@[triangles]];
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelConstant;
+    material.diffuse.contents = texture;
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    material.diffuse.maxAnisotropy = 8;
+    ground.materials = @[material];
+    return ground;
+}
+
+static SCNNode *LoadReferenceScenery(NSString *directory) {
+    NSString *verticesPath = [directory stringByAppendingPathComponent:@"scenery.vertices"];
+    NSData *vertices = [NSData dataWithContentsOfFile:verticesPath];
+    NSUInteger stride = 5 * sizeof(float), count = vertices.length / stride;
+    NSImage *atlas = [[NSImage alloc] initWithContentsOfFile:[directory stringByAppendingPathComponent:@"scenery.png"]];
+    if (!count || count > UINT32_MAX || count % 3 || vertices.length != count * stride || !atlas.valid) return nil;
+    SCNGeometrySource *positions = [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticVertex
+                                                                vectorCount:count floatComponents:YES componentsPerVector:3
+                                                          bytesPerComponent:sizeof(float) dataOffset:0 dataStride:stride];
+    SCNGeometrySource *uv = [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticTexcoord
+                                                         vectorCount:count floatComponents:YES componentsPerVector:2
+                                                   bytesPerComponent:sizeof(float) dataOffset:3 * sizeof(float) dataStride:stride];
+    NSMutableData *indices = [NSMutableData dataWithLength:count * sizeof(uint32_t)];
+    uint32_t *index = indices.mutableBytes;
+    for (NSUInteger i = 0; i < count; i++) index[i] = (uint32_t)i;
+    SCNGeometryElement *triangles = [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
+                                                                 primitiveCount:count / 3 bytesPerIndex:sizeof(uint32_t)];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[positions, uv] elements:@[triangles]];
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelConstant;
+    material.doubleSided = YES;
+    material.diffuse.contents = atlas;
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    material.shaderModifiers = @{ SCNShaderModifierEntryPointSurface:
+        @"#pragma opaque\n#pragma body\nif (_surface.diffuse.a < 0.5) discard_fragment();\n_surface.diffuse.a = 1.0;" };
+    geometry.materials = @[material];
+    return [SCNNode nodeWithGeometry:geometry];
+}
+
+static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *scenery, NSString *outDir, CGSize size) {
+    NSData *replacements = scenery.length ? [NSData dataWithContentsOfFile:[scenery stringByAppendingPathComponent:@"replacement-cells.bin"]] : nil;
+    SCNGeometry *ground = LoadReferenceGround(path, replacements);
+    if (!ground) { fprintf(stderr, "Cannot load extracted terrain GLB: %s\n", path.fileSystemRepresentation); return NO; }
+    SCNScene *groundScene = [SCNScene scene];
+    SCNNode *terrainNode = [SCNNode nodeWithGeometry:ground];
+    // The exported GLB stores height bytes as Y. The scenery boundaries match
+    // 80 source units per height byte and 2048 source units per 20 preview metres.
+    terrainNode.simdScale = simd_make_float3(1, 80.0f * 20.0f / 2048.0f, 1);
+    [groundScene.rootNode addChildNode:terrainNode];
+    if (scenery.length) {
+        SCNNode *node = LoadReferenceScenery(scenery);
+        if (!node) { fprintf(stderr, "Cannot load scenery: %s\n", scenery.fileSystemRepresentation); return NO; }
+        [groundScene.rootNode addChildNode:node];
+    }
+    NSURL *scn = [NSURL fileURLWithPath:[outDir stringByAppendingPathComponent:@"ac04-ground.scn"]];
+    if (![groundScene writeToURL:scn options:nil delegate:nil progressHandler:nil]) {
+        fprintf(stderr, "Cannot save extracted terrain preview: %s\n", scn.fileSystemRepresentation);
+        return NO;
+    }
+    NSURL *aircraftURL = [NSURL fileURLWithPath:@"build/ModelCache/DawnPatrol/Models/SE5a.scn"];
+    SCNScene *aircraft = [SCNScene sceneWithURL:aircraftURL options:nil error:nil];
+    if (!aircraft) { fprintf(stderr, "Build Dawn Patrol to bake the SE5a.\n"); return NO; }
+    SCNScene *scene = [SCNScene scene];
+    scene.background.contents = [NSColor colorWithRed:0.66 green:0.75 blue:0.83 alpha:1];
+    [scene.rootNode addChildNode:[groundScene.rootNode clone]];
+    SCNNode *plane = [aircraft.rootNode clone];
+    [scene.rootNode addChildNode:plane];
+    SCNNode *eye = MakeCamera();
+    [scene.rootNode addChildNode:eye];
+    SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
+    renderer.autoenablesDefaultLighting = YES;
+    renderer.scene = scene;
+    renderer.pointOfView = eye;
+    View shots[] = {
+        { "low", { 0, 100, 550 }, { 100, 68, 0 }, 56 },
+        { "overview", { 0, 2750, 2150 }, { 0, 0, 0 }, 70 },
+        { "scenery", { 830, 155, 480 }, { 889, 42, 350 }, 55 },
+        { "structures", { -1020, 43, -142 }, { -936, 3, -190 }, 53 },
+    };
+    for (NSUInteger i = 0; i < sizeof(shots) / sizeof(*shots); i++) {
+        View shot = shots[i];
+        eye.camera.fieldOfView = shot.fovDegrees;
+        eye.simdPosition = shot.eye;
+        [eye simdLookAt:shot.target up:simd_make_float3(0, 1, 0) localFront:simd_make_float3(0, 0, -1)];
+        simd_float3 direction = simd_normalize(shot.target - shot.eye);
+        plane.simdPosition = shot.eye + direction * 34 + simd_make_float3(0, -3, 0);
+        // The baked aircraft points along its local +Z, while the SceneKit camera looks down -Z.
+        plane.simdEulerAngles = simd_make_float3(0, atan2f(direction.x, direction.z), 0);
+        [SCNTransaction flush];
+        NSImage *image = [renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];
+        CGImageRef cg = [image CGImageForProposedRect:NULL context:nil hints:nil];
+        NSString *output = [outDir stringByAppendingPathComponent:[NSString stringWithFormat:@"ac04-%s.png", shot.name]];
+        if (!cg || !WritePNG(cg, output)) return NO;
+        printf("wrote %s\n", output.fileSystemRepresentation);
+    }
+    return YES;
+}
+
 // MARK: - Shipped landscape
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
@@ -114,10 +279,11 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
 
 // MARK: - Game clipmap
 
-static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
+static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOOL fixedTerrain) {
     id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Resources/Shaders"]];
     if (!library) return;
-    ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:128 treeCells:96 mapTexels:1024 hdr:NO];
+    ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:128 treeCells:96
+                                                               mapTexels:1024 hdr:NO fixedTerrain:fixedTerrain];
     terrain.environment = PatrolEnvironment();
     terrain.sunDirection = kSun;
     SCNScene *scene = [SCNScene scene];
@@ -130,7 +296,7 @@ static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
     renderer.pointOfView = eye;
     renderer.technique = [PostProcess techniqueWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Resources/Shaders"]
                                                  settings:(PostSettings){ .bloom = 0.3f, .bloomKnee = 0.8f, .vignette = 0.3f, .grade = 1.0f }];
-    SnapshotViews(renderer, eye, outDir, @"engine", size, ^(View v) {
+    SnapshotViews(renderer, eye, outDir, fixedTerrain ? @"fixed" : @"engine", size, ^(View v) {
         [terrain updateForCamera:eye viewport:size time:0];
         [SCNTransaction flush];     // no run loop here to commit the rings' visibility
         [terrain bakeWithQueue:renderer.commandQueue];
@@ -209,7 +375,12 @@ static void RenderProcedural(id<MTLDevice> device, NSString *outDir, CGSize size
 // grid (almost no vertex work, the same pixels), the terrain and the trees without the
 // sky, and the sky dome alone. Trees alone are drawn over the 16-cell ground, so their
 // own pixels are not also counted as the ground's.
-static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
+static int CompareTime(const void *left, const void *right) {
+    double a = *(const double *)left, b = *(const double *)right;
+    return (a > b) - (a < b);
+}
+
+static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOOL compare) {
     id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Resources/Shaders"]];
     if (!library) return;
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
@@ -229,16 +400,19 @@ static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
     pass.depthAttachment.clearDepth = 1;
     id<MTLCommandQueue> queue = [device newCommandQueue];
     struct { const char *name; NSUInteger cells, trees; BOOL hideTerrain, hideSky; } cases[] = {
-        { "full (128 cells, 96 tree slots)", 128, 96, NO, NO },
+        { "current Dawn Patrol", 128, 96, NO, NO },
+        { "fixed ground and tree cards", 128, 96, NO, NO },
         { "no trees", 128, 0, NO, NO },
         { "16 cells, no trees", 16, 0, NO, NO },
         { "terrain only, no sky", 128, 0, NO, YES },
         { "trees only (96 slots)", 16, 96, NO, YES },
         { "sky dome only", 16, 0, YES, NO },
     };
-    printf("ms per frame (bakes, encoding and GPU) at %dx%d\n", (int)size.width, (int)size.height);
-    for (size_t c = 0; c < sizeof cases / sizeof *cases; c++) {
-        ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:cases[c].cells treeCells:cases[c].trees mapTexels:1024 hdr:NO];
+    printf("median ms per frame (ground and sky bakes, encoding and GPU) at %dx%d\n", (int)size.width, (int)size.height);
+    for (size_t c = 0; c < (compare ? 2 : sizeof cases / sizeof *cases); c++) {
+        if (!compare && c == 1) continue;
+        ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:cases[c].cells treeCells:cases[c].trees
+                                                                   mapTexels:1024 hdr:NO fixedTerrain:c == 1];
         terrain.environment = PatrolEnvironment();
         terrain.sunDirection = kSun;
         terrain.node.hidden = cases[c].hideTerrain;
@@ -257,8 +431,9 @@ static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
             eye.camera.fieldOfView = v.fovDegrees;
             eye.simdPosition = v.eye;
             [eye simdLookAt:v.target];
-            double best = 1e9;
-            for (int frame = 0; frame < 4; frame++) {     // the first frame compiles pipelines and fills the maps
+            enum { warmup = 3, samples = 7 };
+            double elapsed[samples];
+            for (int frame = 0; frame < warmup + samples; frame++) {
                 // A step sideways each frame, so the maps scroll as they would in flight.
                 eye.simdPosition = v.eye + simd_make_float3(frame * 2.0f, 0, 0);
                 [terrain updateForCamera:eye viewport:size time:0];
@@ -269,16 +444,20 @@ static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
                 [terrain bakeWithQueue:queue];
                 id<MTLCommandBuffer> cb = [queue commandBuffer];
                 [renderer renderAtTime:frame * 0.016 viewport:CGRectMake(0, 0, size.width, size.height) commandBuffer:cb passDescriptor:pass];
-                id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-                [blit synchronizeResource:colour];
-                [blit endEncoding];
+                if (!compare && frame == warmup + samples - 1) {
+                    id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+                    [blit synchronizeResource:colour];
+                    [blit endEncoding];
+                }
                 [cb commit];
                 [cb waitUntilCompleted];
-                best = MIN(best, (cb.GPUEndTime - t0) * 1000.0);
+                if (cb.error) { fprintf(stderr, "%s\n", cb.error.description.UTF8String); return; }
+                if (frame >= warmup) elapsed[frame - warmup] = (CACurrentMediaTime() - t0) * 1000.0;
             }
-            printf(" %s %6.1f", v.name, best);
+            qsort(elapsed, samples, sizeof *elapsed, CompareTime);
+            printf(" %s %6.1f", v.name, elapsed[samples / 2]);
             fflush(stdout);
-            if (i == 0) {
+            if (i == 0 && !compare) {
                 NSUInteger width = colour.width, height = colour.height;
                 NSMutableData *pixels = [NSMutableData dataWithLength:width * height * 4];
                 [colour getBytes:pixels.mutableBytes bytesPerRow:width * 4 fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
@@ -286,7 +465,8 @@ static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size) {
                 CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
                 CGImageRef image = CGImageCreate(width, height, 8, 32, width * 4, space,
                                                  kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst, provider, NULL, NO, kCGRenderingIntentDefault);
-                WritePNG(image, [outDir stringByAppendingPathComponent:[NSString stringWithFormat:@"bench-%zu.png", c]]);
+                size_t index = c > 1 ? c - 1 : c;
+                WritePNG(image, [outDir stringByAppendingPathComponent:[NSString stringWithFormat:@"bench-%zu.png", index]]);
                 CGImageRelease(image); CGDataProviderRelease(provider); CGColorSpaceRelease(space);
             }
         }
@@ -301,11 +481,20 @@ int main(int argc, const char *argv[]) {
         CGSize size = CGSizeMake(argc > 3 ? atoi(argv[3]) : 1600, argc > 4 ? atoi(argv[4]) : 900);
         [NSFileManager.defaultManager createDirectoryAtPath:outDir withIntermediateDirectories:YES attributes:nil error:nil];
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if ([mode isEqualToString:@"reference"]) {
+            if ((argc != 6 && argc != 7) || !device) {
+                fprintf(stderr, "Usage with a Metal device: TerrainPreview reference <outdir> <width> <height> <terrain.glb> [scenery-directory]\n");
+                return 1;
+            }
+            return RenderReferenceMap(device, @(argv[5]), argc == 7 ? @(argv[6]) : nil, outDir, size) ? 0 : 1;
+        }
         BOOL all = [mode isEqualToString:@"all"] || [mode isEqualToString:@"both"];
+        BOOL compare = [mode isEqualToString:@"compare"];
         if (all || [mode isEqualToString:@"current"]) RenderCurrent(device, outDir, size);
         if (all || [mode isEqualToString:@"procedural"]) RenderProcedural(device, outDir, size);
-        if (all || [mode isEqualToString:@"engine"]) RenderEngine(device, outDir, size);
-        if ([mode isEqualToString:@"bench"]) BenchEngine(device, outDir, size);
+        if (all || compare || [mode isEqualToString:@"engine"]) RenderEngine(device, outDir, size, NO);
+        if (compare) RenderEngine(device, outDir, size, YES);
+        if (compare || [mode isEqualToString:@"bench"]) BenchEngine(device, outDir, size, compare);
     }
     return 0;
 }

@@ -16,6 +16,19 @@ section; the second is what it should be measured against.
 
 ## What flight and air-combat games published
 
+### Ace Combat 04 — Namco
+
+- The extracted map format places 32 × 32 height patches on a 16 × 16 grid. The
+  ground uses a separate placement grid which references groups of 64 × 64 indexed
+  textures. Group entries can mirror a tile on either axis. Forest canopy is
+  visible in the ground imagery. The map viewer draws markers for the separate
+  scenery table, so its code does not establish how the original game draws
+  standing trees or which textures those draws bind.
+  [acanalysis map reader](https://github.com/ArthurRichard/acanalysis/blob/da3c9a76b4a9052f750556d42cb42e6e0707c1fc/AC4_3DWIN2/AC4Map.cpp)
+- The native port's renderer work found that distant terrain uses the smaller
+  mip levels of the terrain texture cache.
+  [Ace Combat 04 PC port notes](https://github.com/PresidentRaptor/Ace-Combat-04-PC-Port#what-was-fixed-for-ac4)
+
 ### War Thunder — Gaijin, Dagor Engine
 
 - [Dagor Engine 5.0: New landscape creation technology](https://warthunder.com/en/news/5341-development-dagor-engine-5-0-new-landscape-creation-technology-en/) (2018). Heightmap plus per-material albedo, normal, roughness, AO and a ground-type map (grass, sand, dirt); displacement for ruts and puddles; works at every quality level including ultra-low.
@@ -64,3 +77,18 @@ still computes landform, erosion, parcels, roads, forest and albedo from noise a
 but into the clipmap's ground maps as they scroll, so a frame samples textures as
 those games do; the finest map is a metre per texel, coarser ones blur with distance
 where a tiled detail texture would keep them sharp.
+
+## Dawn Patrol fixed terrain comparison
+
+The comparison uses Dawn Patrol's ground cover rules for both passes. The fixed
+mode bakes world-centred height and colour maps once, with an 8 m finest texel.
+The map carries forest cover at distance. Nearby trees use two alpha-cutout
+textures baked from Dawn Patrol's own conifer and broadleaf shapes and a 10 m
+finest placement grid. Both passes keep the geometry clipmap and sky. A production
+map can bake the same height, ground colour and forest coverage into authored
+tiles ahead of time, then sample a local detail texture near the aircraft.
+
+`build/tools/TerrainPreview compare build/TerrainComparison 1280 720` captures the
+same five camera poses and reports warmed terrain-and-sky frame times over small
+camera steps. The timings exclude gameplay and the post-processing pass. In the
+game, `r_terrainFixed 1` selects the comparison mode on the next terrain load.

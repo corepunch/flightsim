@@ -30,8 +30,11 @@ static const float kTreeSpacing = 5;        // metres between tree slots in the 
 enum { kTreeLevels = 4 };                   // 5, 5, 10 and 20 m slots; trees reach about 1.9 km at the default grid
 enum { kTreeCorners = 8 };                  // vertices per near tree slot: top, a ring of six, bottom
 enum { kTriangleCorners = 3 };              // vertices per far tree slot: top and two feet, marked by kTriangleFlag
-enum { kTriangleFlag = 16 };
+enum { kTriangleFlag = 16, kCardFlag = 32 };
+typedef NS_ENUM(int, TreeMesh) { TreeMeshProxy, TreeMeshTriangle, TreeMeshCard };
 static const float kMapSpacing = 1;         // metres per texel of the finest ground map
+static const float kFixedMapSpacing = 8;
+enum { kTreeAtlasWidth = 64, kTreeAtlasHeight = 96, kTreeAtlasLayers = 2 };
 enum { kMaxStrips = 2 * kMaxMapLevels };
 static const int kSkyScale = 4;             // the sky texture is the drawable over this, each way
 
@@ -51,10 +54,14 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
     TerrainParams _params;
     NSUInteger _bytes;
     int _finest;
+    BOOL _fixedTerrain;
 
     id<MTLDevice> _device;
     id<MTLComputePipelineState> _groundBake, _skyBake;
     id<MTLTexture> _groundMap, _heightMap, _skyMap;
+    id<MTLComputePipelineState> _treeAtlasBake;
+    id<MTLTexture> _treeAtlas;
+    BOOL _treeAtlasReady;
     SCNMaterial *_skyMaterial;
     int _mapTexels, _mapLevels;
     simd_int2 _mapOrigin[kMaxMapLevels];
@@ -124,7 +131,10 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
     while (t < (int)texels && t < 2048) t *= 2;     // the torus needs a power of two
     _mapTexels = t;
     float reach = _cells / 2.0f * kFinestSpacing * (1 << (kLevels - 1));
-    _mapLevels = (int)MIN(kMaxMapLevels, 1 + ceilf(log2f(reach / (_mapTexels / 2.0f * kMapSpacing))));
+    float spacing = _fixedTerrain ? kFixedMapSpacing : kMapSpacing;
+    // A fixed map needs room beyond the rings when the plane moves away from the origin.
+    float extent = _fixedTerrain ? reach + kFixedMapSpacing * _mapTexels / 2.0f : reach;
+    _mapLevels = (int)MIN(kMaxMapLevels, 1 + ceilf(log2f(extent / (_mapTexels / 2.0f * spacing))));
     NSError *error = nil;
     _groundBake = [_device newComputePipelineStateWithFunction:[library newFunctionWithName:@"groundBake"] error:&error];
     _skyBake = _groundBake ? [_device newComputePipelineStateWithFunction:[library newFunctionWithName:@"skyBake"] error:&error] : nil;
@@ -140,15 +150,16 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
     d.pixelFormat = MTLPixelFormatRG16Unorm;
     _heightMap = [_device newTextureWithDescriptor:d];
     _heightMap.label = @"Terrain height map";
-    _params.map = simd_make_float4(_mapTexels, _mapLevels, kMapSpacing, 0);
+    _params.map = simd_make_float4(_mapTexels, _mapLevels, spacing, _fixedTerrain ? 1 : 0);
     _params.heights = simd_make_float4(kMinHeight, kMaxHeight - kMinHeight, 0, 0);
 }
 
 - (instancetype)initWithLibrary:(id<MTLLibrary>)library cells:(NSUInteger)cells treeCells:(NSUInteger)treeCells
-                       mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr {
+                       mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr fixedTerrain:(BOOL)fixedTerrain {
     if (!(self = [super init])) return nil;
     _cells = (int)MAX(16, MIN(252, cells & ~(NSUInteger)3));   // multiples of 4 keep the hole on the coarser grid
     _finest = -1;
+    _fixedTerrain = fixedTerrain;
     _sunDirection = simd_normalize(simd_make_float3(-0.4f, 0.7f, -0.5f));
     _params.misc = simd_make_float4(12000, _cells / 2.0f, hdr ? 1 : 0, TARGET_OS_IOS ? 8 : 12);
     _node = [SCNNode node];
@@ -228,8 +239,10 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
 // stood up to the camera), all at the slot's indices; the shader places them. Indices are
 // 32-bit: a near ring of 256 slots per edge has over 500 000 vertices. Two unindexed
 // vertices carry the height range so culling boxes cover hills and trees.
-- (SCNGeometry *)treeGridWithSlots:(int)n triangles:(BOOL)triangles material:(SCNMaterial *)material {
-    int corners = triangles ? kTriangleCorners : kTreeCorners, trisPerSlot = triangles ? 1 : 12;
+- (SCNGeometry *)treeGridWithSlots:(int)n mesh:(TreeMesh)mesh material:(SCNMaterial *)material {
+    int corners = mesh == TreeMeshCard ? 4 : mesh == TreeMeshTriangle ? kTriangleCorners : kTreeCorners;
+    int trisPerSlot = mesh == TreeMeshCard ? 2 : mesh == TreeMeshTriangle ? 1 : 12;
+    int flag = mesh == TreeMeshCard ? kCardFlag : mesh == TreeMeshTriangle ? kTriangleFlag : 0;
     int half = n / 2, count = n * n * corners + 2;
     NSMutableData *vertices = [NSMutableData dataWithLength:(size_t)count * sizeof(simd_float3)];
     NSMutableData *indices = [NSMutableData dataWithCapacity:(size_t)n * n * trisPerSlot * 3 * sizeof(uint32_t)];
@@ -238,8 +251,13 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
         for (int x = 0; x < n; x++) {
             uint32_t f = (uint32_t)((z * n + x) * corners);
             for (int corner = 0; corner < corners; corner++)
-                v[f + corner] = simd_make_float3(x - half, corner + (triangles ? kTriangleFlag : 0), z - half);
-            if (triangles) {
+                v[f + corner] = simd_make_float3(x - half, corner + flag, z - half);
+            if (mesh == TreeMeshCard) {
+                uint32_t tris[6] = { f, f + 1, f + 2, f + 2, f + 1, f + 3 };
+                [indices appendBytes:tris length:sizeof(tris)];
+                continue;
+            }
+            if (mesh == TreeMeshTriangle) {
                 uint32_t tri[3] = { f, f + 1, f + 2 };
                 [indices appendBytes:tri length:sizeof(tri)];
                 continue;
@@ -266,14 +284,36 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
 
 // The slot spacing of a tree ring, and the slots along its edge: the far rings are
 // cheap triangles, so they get twice the slots of the near ring.
-static float TreeRingSpacing(int level) { return kTreeSpacing * (level == 0 ? 1 : 1 << (level - 1)); }
-- (int)treeRingSlots:(int)level { return level == 0 ? _treeSlots : MIN(512, 2 * _treeSlots); }
-- (float)treeRingReach:(int)level { return [self treeRingSlots:level] / 2.0f * TreeRingSpacing(level); }
+- (float)treeRingSpacing:(int)level {
+    return kTreeSpacing * (_fixedTerrain ? 2 : 1) * (level == 0 ? 1 : 1 << (level - 1));
+}
+- (int)treeRingSlots:(int)level {
+    int slots = level == 0 ? _treeSlots : MIN(512, 2 * _treeSlots);
+    return _fixedTerrain ? MAX(2, (slots / 2) & ~1) : slots;
+}
+- (float)treeRingReach:(int)level { return [self treeRingSlots:level] / 2.0f * [self treeRingSpacing:level]; }
 
 - (void)addTreesWithLibrary:(id<MTLLibrary>)library {
-    SCNMaterial *material = [self materialWithLibrary:library vertex:@"treeVertex" fragment:@"treeFragment"];
-    SCNGeometry *near = [self treeGridWithSlots:[self treeRingSlots:0] triangles:NO material:material];
-    SCNGeometry *far = [self treeGridWithSlots:[self treeRingSlots:1] triangles:YES material:material];
+    if (_fixedTerrain) {
+        NSError *error = nil;
+        _treeAtlasBake = [_device newComputePipelineStateWithFunction:[library newFunctionWithName:@"treeAtlasBake"] error:&error];
+        MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm
+                                                                                    width:kTreeAtlasWidth height:kTreeAtlasHeight mipmapped:NO];
+        d.textureType = MTLTextureType2DArray;
+        d.arrayLength = kTreeAtlasLayers;
+        d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+        d.storageMode = MTLStorageModePrivate;
+        _treeAtlas = [_device newTextureWithDescriptor:d];
+        if (!_treeAtlasBake || !_treeAtlas) NSLog(@"Terrain: tree atlas unavailable: %@", error);
+    }
+    BOOL cards = _treeAtlas && _treeAtlasBake;
+    SCNMaterial *material = [self materialWithLibrary:library vertex:@"treeVertex" fragment:cards ? @"treeCardFragment" : @"treeFragment"];
+    if (cards) {
+        [material setValue:[SCNMaterialProperty materialPropertyWithContents:_treeAtlas] forKey:@"treeAtlas"];
+        material.doubleSided = YES;
+    }
+    SCNGeometry *near = [self treeGridWithSlots:[self treeRingSlots:0] mesh:cards ? TreeMeshCard : TreeMeshProxy material:material];
+    SCNGeometry *far = [self treeGridWithSlots:[self treeRingSlots:1] mesh:cards ? TreeMeshCard : TreeMeshTriangle material:material];
     for (int level = 0; level < kTreeLevels; level++) {
         SCNNode *ring = [SCNNode nodeWithGeometry:level == 0 ? near : far];
         ring.name = [NSString stringWithFormat:@"Trees %d", level];
@@ -283,7 +323,7 @@ static float TreeRingSpacing(int level) { return kTreeSpacing * (level == 0 ? 1 
         _treeRings[level] = ring;
     }
     // Thinning starts at half the second ring's reach; nothing stands beyond the last.
-    _params.trees = simd_make_float4([self treeRingReach:1] / 2, kTreeSpacing, [self treeRingReach:kTreeLevels - 1], 0);
+    _params.trees = simd_make_float4([self treeRingReach:1] / 2, [self treeRingSpacing:0], [self treeRingReach:kTreeLevels - 1], 0);
 }
 
 - (void)setEnvironment:(LevelEnvironment)environment {
@@ -306,9 +346,10 @@ static float TreeRingSpacing(int level) { return kTreeSpacing * (level == 0 ? 1 
 // Moves each level's window to the camera and queues the texels that scrolled in: a
 // column band and a row band, or the whole window after a jump.
 - (void)scrollMapsToCamera:(simd_float3)position {
+    if (_fixedTerrain && _mapFilled) return;
     int n = _mapTexels;
     for (int level = 0; level < _mapLevels; level++) {
-        float spacing = kMapSpacing * (1 << level);
+        float spacing = _params.map.z * (1 << level);
         simd_int2 origin = simd_make_int2((int)floorf(position.x / spacing) - n / 2, (int)floorf(position.z / spacing) - n / 2);
         simd_int2 shift = origin - _mapOrigin[level];
         _mapOrigin[level] = origin;
@@ -362,13 +403,13 @@ static float TreeRingSpacing(int level) { return kTreeSpacing * (level == 0 ? 1 
     // (x scale) and, to leave out what the finer ring draws, that ring's spacing (y
     // scale) and half extent (y position).
     for (int level = 0; level < kTreeLevels; level++) {
-        float spacing = TreeRingSpacing(level);
-        float finer = level ? TreeRingSpacing(level - 1) : 1, hole = level ? [self treeRingReach:level - 1] : 0;
+        float spacing = [self treeRingSpacing:level];
+        float finer = level ? [self treeRingSpacing:level - 1] : 1, hole = level ? [self treeRingReach:level - 1] : 0;
         _treeRings[level].simdPosition = simd_make_float3(Snap(position.x, spacing), hole, Snap(position.z, spacing));
         _treeRings[level].simdScale = simd_make_float3(spacing, finer, spacing);
     }
     if (!_heightMap) return;
-    [self scrollMapsToCamera:position];
+    [self scrollMapsToCamera:_fixedTerrain ? simd_make_float3(0, 0, 0) : position];
 
     // The sky is marched for this frame's view into a texture a quarter of the drawable.
     NSUInteger width = MAX(16, (NSUInteger)ceil(viewport.width / kSkyScale)), heightPx = MAX(16, (NSUInteger)ceil(viewport.height / kSkyScale));
@@ -389,11 +430,23 @@ static float TreeRingSpacing(int level) { return kTreeSpacing * (level == 0 ? 1 
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue {
     if (!_heightMap || !_skyReady) return;
     TerrainParams params = _params;
+    if (_treeAtlas && _treeAtlasBake && !_treeAtlasReady) {
+        id<MTLCommandBuffer> cb = [queue commandBuffer];
+        cb.label = @"Terrain tree atlas bake";
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        [enc setComputePipelineState:_treeAtlasBake];
+        [enc setTexture:_treeAtlas atIndex:0];
+        [enc dispatchThreads:MTLSizeMake(kTreeAtlasWidth, kTreeAtlasHeight, kTreeAtlasLayers)
+           threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+        [enc endEncoding];
+        [cb commit];
+        _treeAtlasReady = YES;
+    }
     for (int i = 0; i < _stripCount; i++) {
         // A command buffer per strip keeps a whole level's first fill short of the GPU watchdog.
         Strip s = _strips[i];
         BakeParams b = { simd_make_int4(s.origin.x, s.origin.y, s.level, _mapTexels),
-                         simd_make_float4(kMapSpacing * (1 << s.level), MAX(0.0f, 1.0f - 0.5f * s.level), 0, 0) };
+                         simd_make_float4(params.map.z * (1 << s.level), MAX(0.0f, 1.0f - 0.5f * s.level), 0, 0) };
         id<MTLCommandBuffer> cb = [queue commandBuffer];
         cb.label = @"Terrain ground bake";
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
@@ -421,11 +474,11 @@ static float TreeRingSpacing(int level) { return kTreeSpacing * (level == 0 ? 1 
 }
 
 - (NSString *)stats {
-    NSUInteger textures = TextureBytes(_groundMap) + TextureBytes(_heightMap) + TextureBytes(_skyMap);
+    NSUInteger textures = TextureBytes(_groundMap) + TextureBytes(_heightMap) + TextureBytes(_skyMap) + TextureBytes(_treeAtlas);
     return [NSString stringWithFormat:@"Terrain: %d rings of %d cells, finest ring %d, %d tree rings of %d and %d slots reaching %g m, %.2f MiB grid and index data; "
             @"%d ground map levels of %d texels (%g m per texel and up), sky %lux%lu, %.1f MiB of textures",
-            kLevels, _cells, _finest, kTreeLevels, _treeSlots, [self treeRingSlots:1], [self treeRingReach:kTreeLevels - 1], _bytes / 1048576.0,
-            _mapLevels, _mapTexels, kMapSpacing, (unsigned long)_skyMap.width, (unsigned long)_skyMap.height, textures / 1048576.0];
+            kLevels, _cells, _finest, kTreeLevels, [self treeRingSlots:0], [self treeRingSlots:1], [self treeRingReach:kTreeLevels - 1], _bytes / 1048576.0,
+            _mapLevels, _mapTexels, _params.map.z, (unsigned long)_skyMap.width, (unsigned long)_skyMap.height, textures / 1048576.0];
 }
 
 @end
