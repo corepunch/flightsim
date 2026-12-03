@@ -50,6 +50,8 @@ BOOL CarPartAttachment(CarPart part, CarSlot *slot);
 // MARK: - GarageBuild
 // The parts and paint installed on a garage car.
 @interface GarageBuild : NSObject <NSCopying>
+- (nullable instancetype)initWithJSONObject:(id)object;
+- (NSDictionary *)JSONObject;
 - (BOOL)partAt:(CarSlot)slot result:(CarPart *)result;
 - (void)equip:(nullable NSNumber *)part at:(CarSlot)slot;
 - (GaragePaint)paintFor:(CarSlot)slot wheel:(nullable NSNumber *)wheel;
@@ -57,6 +59,8 @@ BOOL CarPartAttachment(CarPart part, CarSlot *slot);
 + (instancetype)loadFrom:(NSUserDefaults *)defaults;
 - (void)saveTo:(NSUserDefaults *)defaults;
 @end
+NSDictionary *GarageBuildJSONObject(GarageBuild *build);
+GarageBuild * _Nullable GarageBuildFromJSONObject(id _Nullable json);
 
 // MARK: - CarSpec
 // What a car can do, including menu ratings and physics parameters.
