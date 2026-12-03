@@ -1,6 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
-#import "Car.h"
+#import "../Car/Car.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -11,6 +11,7 @@ NSInteger RacePrizesLAN(NSInteger position, BOOL finished);
 // MARK: - CarClass
 // Performance index classes cap races to comparable cars.
 typedef NS_ENUM(NSInteger, CarClass) { CarClassD, CarClassC, CarClassB, CarClassA, CarClassS };
+NSArray<NSNumber *> *CarClassAllCases(void);
 NSInteger CarClassCap(CarClass carClass);
 NSString *CarClassLetter(CarClass carClass);
 simd_float3 CarClassColor(CarClass carClass);
@@ -27,6 +28,7 @@ float CarClassBudget(CarClass carClass);
 // MARK: - UpgradeKind
 // The four performance upgrades, one per rating.
 typedef NS_ENUM(NSInteger, UpgradeKind) { UpgradeKindDrive, UpgradeKindCore, UpgradeKindGrip, UpgradeKindPlating };
+NSArray<NSNumber *> *UpgradeKindAllCases(void);
 extern const NSInteger UpgradeKindMaxLevel;
 extern const float UpgradeKindStep;
 NSString *UpgradeKindTitle(UpgradeKind kind);
