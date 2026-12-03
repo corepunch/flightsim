@@ -1,11 +1,11 @@
 {
   "materials": {
-    "case": {"color": [0.16, 0.2, 0.27], "metalness": 0.55},
-    "steel": {"color": [0.48, 0.53, 0.61], "metalness": 0.65},
-    "trim": {"color": [0.72, 0.36, 0.1], "metalness": 0.38},
-    "rubber": {"color": [0.048, 0.055, 0.07], "metalness": 0.2},
-    "cyan": {"color": [0.12, 0.74, 0.98], "emission": 0.58},
-    "violet": {"color": [0.6, 0.24, 0.94], "emission": 0.55},
+    "case": {"color": [0.4, 0.47, 0.6], "metalness": 0.55, "texture": "plating"},
+    "steel": {"color": [0.8, 0.84, 0.92], "metalness": 0.65, "texture": "armor"},
+    "trim": {"color": [0.92, 0.5, 0.18], "metalness": 0.38, "texture": "armor"},
+    "rubber": {"color": [0.32, 0.33, 0.38], "metalness": 0.2, "texture": "ribbed", "tile": 0.8},
+    "cyan": {"color": [0.12, 0.74, 0.98], "emission": 0.58, "texture": "hex", "tile": 2.0},
+    "violet": {"color": [0.6, 0.24, 0.94], "emission": 0.55, "texture": "hex", "tile": 2.0},
     "mint": {"color": [0.08, 0.84, 0.65], "emission": 0.55},
     "amber": {"color": [1.0, 0.51, 0.12], "emission": 0.48}
   },

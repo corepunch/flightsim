@@ -62,6 +62,11 @@ cowling and a bead beyond it, which line up when the aircraft flies straight).
 `Tools/validate_story.py` checks every game's levels and campaign;
 `Tools/validate_strings.py` checks every game's string catalogs.
 
+Equipment previews in `Data/showroom.json` may give a material a `"texture"`
+set name. Its `Textures/<name>_color.jpg` is tinted by the material's `"color"`
+and repeats every `"tile"` metres (1.6 by default) on every part, whatever the
+part's shape or size; an optional `<name>_rough.jpg` supplies roughness. A
+textured material with `"emission"` lights the texture's bright cells only.
 
 User-visible content may use `{#catalog.key}` tokens. Objectives, weapon labels,
 ship classes and cargo keep these tokens in the server data and wire strings;
