@@ -19,6 +19,8 @@ typedef struct {
 NetCarState NetCarStateMake(void);
 NetCarState NetCarStateFromReader(MsgReader *reader);
 void NetCarStateWrite(NetCarState state, MsgWriter *writer);
+NSValue *NetCarStateBox(NetCarState state);
+NetCarState NetCarStateUnbox(NSValue *value);
 
 // MARK: - MatchSettings
 // The circuit and lap count shared by every racer.
@@ -147,6 +149,8 @@ typedef NS_ENUM(uint8_t, OutOfBandMsg) { OutOfBandMsgInfoRequest = 1, OutOfBandM
 // MARK: - RemoteCarSample
 // A remote pose and whether it is still safe to collide with it.
 typedef struct { NetCarState state; BOOL allowsCollision; } RemoteCarSample;
+NSValue *RemoteCarSampleBox(RemoteCarSample sample);
+RemoteCarSample RemoteCarSampleUnbox(NSValue *value);
 
 // MARK: - SnapshotBuffer
 // Buffers remote poses on the server clock for smooth interpolation.
@@ -293,7 +297,7 @@ NSError *NetErrorMakeListenFailed(NSString *reason);
 - (void)returnToLobby;
 - (void)reportLoaded;
 - (void)reportFinishCarID:(uint8_t)carID time:(float)time;
-// State dictionaries box NetCarState and RemoteCarSample as NSValue objects.
+// State dictionaries use NetCarStateBox and RemoteCarSampleBox; SIMD types lack Objective-C encodings.
 - (void)sendStates:(NSDictionary<NSNumber *, NSValue *> *)states;
 - (NSDictionary<NSNumber *, NSValue *> *)remoteStates;
 - (NSDictionary<NSNumber *, NSValue *> *)remoteStatesAt:(double)renderTime;
