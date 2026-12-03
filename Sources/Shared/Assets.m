@@ -516,6 +516,8 @@ LevelDef *LevelCreate(NSDictionary *json) {
     if (json[@"environment"] && !environment) [problems addObject:@"\"environment\" is not an object"];
     level->environment = (LevelEnvironment){
         .model = JSONString(environment, @"model"), .sky = JSONString(environment, @"sky"),
+        .terrainImage = JSONString(environment, @"terrainImage"),
+        .terrainImageSize = JSONFloat(environment, @"terrainImageSize", 5120),
         .terrain = JSONBool(environment, @"terrain", false),
         .fogColor = JSONVec3(environment, @"fogColor", simd_make_float3(0.64f, 0.75f, 0.81f)),
         .fogStart = fmaxf(0, JSONFloat(environment, @"fogStart", 3000)),
@@ -527,6 +529,9 @@ LevelDef *LevelCreate(NSDictionary *json) {
         [problems addObject:@"environment fogEnd must be beyond fogStart"];
     if (level->environment.terrain && level->environment.model.length)
         [problems addObject:@"environment names a model and asks for procedural terrain; use one"];
+    if (level->environment.terrainImage.length &&
+        (!level->environment.terrain || !(level->environment.terrainImageSize > 0)))
+        [problems addObject:@"environment terrainImage requires terrain and a positive terrainImageSize"];
     NSDictionary *player = JSONObject(json, @"player");
     level->playerPos = JSONVec3(player, @"pos", 0);
     level->playerFacing = simd_normalize(JSONVec3(player, @"facing", Forward));
