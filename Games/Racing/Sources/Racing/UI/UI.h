@@ -135,9 +135,10 @@ NS_ASSUME_NONNULL_BEGIN
 // Draws a car's ratings and optional upgrade preview.
 @interface StatBars : UIView
 @property(nonatomic, strong) UIColor *tint;
-- (instancetype)initWithCompact:(BOOL)compact;
+- (instancetype)initWithCompact:(BOOL)compact showsComparison:(BOOL)showsComparison;
 - (void)set:(NSArray<NSNumber *> *)ratings
      preview:(nullable NSArray<NSNumber *> *)preview
+  comparison:(nullable NSArray<NSNumber *> *)comparison
         tint:(nullable UIColor *)tint
     animated:(BOOL)animated;
 @end

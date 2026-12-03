@@ -13,8 +13,19 @@ static inline bool ShopCheckout(int64_t balance, int64_t price, int64_t rank, in
 
 // Showroom spacing and controls for native and in-game shop views.
 enum {
-    ShopBuyButtonHeight = 60,
-    ShopCreditButtonHeight = 40,
     ShopPageDotSize = 6,
     ShopPageDotSelectedWidth = 18,
+    ShopReflectionCategory = 1 << 8,
 };
+
+// SceneKit filters the reflection while sampling the small render target.
+static const double ShopReflectionResolutionScale = 0.125;
+
+// SCNFloor supplies the planar reflection. Clip its square to the round deck in model space.
+static inline const char *ShopReflectionDeckMask(void) {
+    return "#pragma arguments\n"
+           "float deckRadius;\n"
+           "#pragma body\n"
+           "float2 deck = (scn_node.inverseModelViewTransform * float4(_surface.position, 1.0)).xz;\n"
+           "if (dot(deck, deck) > deckRadius * deckRadius) discard_fragment();\n";
+}

@@ -453,3 +453,4 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 @property (nonatomic, readonly) NSString *status, *action;
 @end
 HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock);
+NSArray<NSString *> *HangarShipStats(const ShipDef *ship, const ShipDef *equipped);

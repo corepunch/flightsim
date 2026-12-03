@@ -1,5 +1,44 @@
 #import "UI.h"
 #import "../Track/Procedural/Procedural.h"
+#import "ShopCore.h"
+
+static const CGFloat DeckRadius = 2.48;
+static const CGFloat DeckThickness = 0.02;
+static const float DeckSurface = 0.265f;
+
+static SCNNode *ShowroomReflectionDeck(void) {
+    SCNFloor *floor = [SCNFloor floor];
+    floor.width = floor.length = 2 * DeckRadius;
+    floor.reflectivity = 0.33;
+    floor.reflectionFalloffStart = 0.08;
+    floor.reflectionFalloffEnd = 1.65;
+    floor.reflectionResolutionScaleFactor = ShopReflectionResolutionScale;
+    floor.reflectionCategoryBitMask = ShopReflectionCategory;
+
+    SCNMaterial *surface = [SCNMaterial material];
+    surface.lightingModelName = SCNLightingModelBlinn;
+    surface.diffuse.contents = [UIColor colorWithRed:0.22 green:0.26 blue:0.34 alpha:1];
+    surface.specular.contents = [UIColor colorWithWhite:0.10 alpha:1];
+    surface.shininess = 0.20;
+    surface.shaderModifiers = @{ SCNShaderModifierEntryPointFragment : @(ShopReflectionDeckMask()) };
+    [surface setValue:@(DeckRadius) forKey:@"deckRadius"];
+    floor.firstMaterial = surface;
+
+    SCNNode *node = [SCNNode nodeWithGeometry:floor];
+    node.simdPosition = (simd_float3){0, DeckSurface + 0.002f, 0};
+    node.castsShadow = NO;
+    return node;
+}
+
+static void SetCarReflection(SCNNode *car, NSUInteger mask) {
+    // Exhaust plumes are additive and would wash out the reflection.
+    for (SCNNode *part in car.childNodes) {
+        if ([part.name isEqualToString:@"flames"]) continue;
+        [part enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+            if (node.geometry) node.categoryBitMask = (node.categoryBitMask & ~ShopReflectionCategory) | mask;
+        }];
+    }
+}
 
 static UIImage *ShowroomWash(void) {
     static UIImage *image;
@@ -35,7 +74,7 @@ static SCNNode *ShowroomPodium(void) {
     SCNNode *baseNode = [SCNNode nodeWithGeometry:base];
     baseNode.position = SCNVector3Make(0, 0.1, 0);
     [stand addChildNode:baseNode];
-    SCNCylinder *top = [SCNCylinder cylinderWithRadius:2.48 height:0.02];
+    SCNCylinder *top = [SCNCylinder cylinderWithRadius:DeckRadius height:DeckThickness];
     top.radialSegmentCount = 72;
     SCNMaterial *deck = [SCNMaterial material];
     deck.lightingModelName = SCNLightingModelPhysicallyBased;
@@ -44,7 +83,7 @@ static SCNNode *ShowroomPodium(void) {
     deck.metalness.contents = @0.4;
     top.materials = @[ deck ];
     SCNNode *topNode = [SCNNode nodeWithGeometry:top];
-    topNode.position = SCNVector3Make(0, 0.255, 0);
+    topNode.simdPosition = (simd_float3){0, DeckSurface - DeckThickness / 2, 0};
     [stand addChildNode:topNode];
     SCNTube *ring = [SCNTube tubeWithInnerRadius:2.57 outerRadius:2.64 height:0.05];
     ring.radialSegmentCount = 72;
@@ -62,6 +101,8 @@ static SCNNode *ShowroomPodium(void) {
 }
 @implementation ShowroomView {
     SCNNode *_rig, *_cameraNode;
+    SCNNode *_reflectionDeck;
+    __weak SCNNode *_reflectedCar;
     NSMutableArray<SCNNode *> *_stands, *_turntables;
     NSMutableArray<SCNMaterial *> *_rings;
     NSMutableArray *_cars;
@@ -88,13 +129,13 @@ static SCNNode *ShowroomPodium(void) {
         _fade.locations = @[ @0, @0.2, @0.84, @1 ];
         SCNScene *scene = [SCNScene scene];
         if (showsStudio) {
+            _reflectionDeck = ShowroomReflectionDeck();
             scene.background.contents = ShowroomWash();
             scene.fogColor = [UIColor colorWithRed:0.045 green:0.06 blue:0.11 alpha:1];
             scene.fogStartDistance = 17;
             scene.fogEndDistance = 34;
             SCNFloor *floor = [SCNFloor floor];
             floor.reflectivity = 0;
-            floor.reflectionFalloffEnd = 2.5;
             floor.firstMaterial.lightingModelName = SCNLightingModelConstant;
             floor.firstMaterial.diffuse.contents = [UIColor colorWithRed:0.035 green:0.045 blue:0.08 alpha:1];
             SCNNode *floorNode = [SCNNode nodeWithGeometry:floor];
@@ -161,6 +202,8 @@ static SCNNode *ShowroomPodium(void) {
     self.layer.mask = _fade;
 }
 - (void)setCars:(NSArray<CarDesign *> *)designs selected:(NSInteger)selected {
+    [_reflectionDeck removeFromParentNode];
+    _reflectedCar = nil;
     for (SCNNode *stand in _stands) [stand removeFromParentNode];
     [_stands removeAllObjects];
     [_turntables removeAllObjects];
@@ -188,6 +231,7 @@ static SCNNode *ShowroomPodium(void) {
 - (void)update:(CarDesign *)design at:(NSInteger)i {
     if (i < 0 || i >= (NSInteger)_turntables.count) return;
     [self place:design at:i];
+    if (i == _index) [self updateReflection];
 }
 - (void)place:(CarDesign *)design at:(NSInteger)i {
     id old = _cars[i];
@@ -202,7 +246,7 @@ static SCNNode *ShowroomPodium(void) {
     float footprint = simd_length((simd_float2){MAX(-low.x, high.x), MAX(-low.z, high.z)});
     float scale = MIN(1.3, 2.5 / footprint);
     car.simdScale = (simd_float3){scale, scale, scale};
-    car.simdPosition = (simd_float3){0, 0.265 + CarMeshAxleHeight * scale, 0};
+    car.simdPosition = (simd_float3){0, DeckSurface + CarMeshAxleHeight * scale, 0};
     [_turntables[i] addChildNode:car];
     _cars[i] = car;
     self.accessibilityValue = design.name;
@@ -340,5 +384,16 @@ static SCNNode *ShowroomPodium(void) {
             _rings[i].emission.intensity = 0.35;
         }
     }
+    [self updateReflection];
+}
+- (void)updateReflection {
+    if (!_reflectionDeck || _index < 0 || _index >= (NSInteger)_cars.count) return;
+    SCNNode *car = _cars[_index];
+    if (car == _reflectedCar) return;
+    SetCarReflection(_reflectedCar, 0);
+    SetCarReflection(car, ShopReflectionCategory);
+    [_reflectionDeck removeFromParentNode];
+    [_stands[_index] addChildNode:_reflectionDeck];
+    _reflectedCar = car;
 }
 @end

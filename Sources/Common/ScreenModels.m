@@ -417,6 +417,28 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock) {
     NSString *status = equipped ? L10n(@"hangar.fitted") : owned ? L10n(@"hangar.owned") :
         unlocked ? nil : L10nFormat(@"hangar.locked", unlock);
-    NSString *action = L10n(!owned ? @"hangar.buy" : equipped && !hull ? @"hangar.unequip" : @"hangar.equip");
+    NSString *action = L10n(!owned ? @"hangar.buy_equip" : equipped ? (hull ? @"hangar.fitted" : @"hangar.unequip") : @"hangar.equip");
     return [[HangarItemCopy alloc] initWithStatus:status action:action];
+}
+
+NSArray<NSString *> *HangarShipStats(const ShipDef *ship, const ShipDef *equipped) {
+    if (!ship) return @[];
+    BOOL compare = equipped && equipped != ship;
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    if (compare) [lines addObject:L10nFormat(@"hangar.compare", L10nExpand(@(equipped->displayName)))];
+    NSString *speed = [L10nFormat(@"hud.speed", (int)lroundf(ship->params.maxSpeed))
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSInteger speedDelta = compare ? lroundf(ship->params.maxSpeed - equipped->params.maxSpeed) : 0;
+    if (speedDelta) speed = [speed stringByAppendingFormat:@" (%+ld)", (long)speedDelta];
+    [lines addObject:[NSString stringWithFormat:@"%@   %@", L10n(@"cockpit.speed"), speed]];
+    const float values[] = { ship->hull, ship->shield };
+    const float baseline[] = { compare ? equipped->hull : ship->hull, compare ? equipped->shield : ship->shield };
+    NSArray<NSString *> *names = @[L10n(@"hud.hull"), L10n(@"hud.shield")];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        float delta = values[i] - baseline[i];
+        NSString *value = [NSString localizedStringWithFormat:@"%.2f", values[i]];
+        if (fabsf(delta) >= 0.005f) value = [value stringByAppendingString:[NSString localizedStringWithFormat:@" (%+.2f)", delta]];
+        [lines addObject:[NSString stringWithFormat:@"%@   %@", names[i], value]];
+    }
+    return lines;
 }

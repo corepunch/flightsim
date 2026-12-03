@@ -53,20 +53,19 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     UIHover *_hover;
     ShopShowroom *_showroom;
     TextViewport *_details;
-    SKNode *_detailContent;
-    ShowroomButton *_buy, *_credits, *_previous, *_next, *_confirm, *_cancel;
+    ShowroomButton *_previous, *_next, *_confirm, *_cancel;
     __weak ShowroomButton *_pressed;
     NSArray<NSValue *> *_dotRects;
     CGRect _preview;
-    CGRect _buyRect, _creditsRect;
     CGFloat _detailOffset;
     NSUInteger _selection;
     NSValue *_click, *_swipeStart;
     CGPoint _swipeEnd;
     NSString *_message, *_continuation, *_packPrice, *_receivedPrice;
+    NSString *_focusedAction;
     InputAction _command;
     NSInteger _purchaseResult, _shownBalance;
-    BOOL _buying, _confirming;
+    BOOL _buying, _confirming, _confirmFocused;
     const ShopCatalog *_catalog;
     ShopWallet *_wallet;
 }
@@ -94,6 +93,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     _detailOffset = 0;
     _message = nil;
     _confirming = NO;
+    _focusedAction = @"offer";
     [self reload];
 }
 
@@ -108,6 +108,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 - (void)selectOffer:(NSUInteger)index {
     if (index == _selection) return;
     _selection = index;
+    _focusedAction = @"offer";
     _detailOffset = 0;
     _message = nil;
     [[GameAudio shared] play:@"ui-hover"];
@@ -134,8 +135,10 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 - (void)activateOffer {
     const ShopItem *item = &_catalog->items[_selection];
     ShopOffer offer = ShopOfferForItem(_wallet, _catalog, item);
-    if (!_buying && offer.canActivate && !offer.owned && !_confirming) {
+    if (_buying) return;
+    if (offer.canActivate && !offer.owned && !_confirming) {
         _confirming = YES;
+        _confirmFocused = YES;
     } else {
         _confirming = NO;
         if (!ShopActivateItem(_wallet, _catalog, item)) {
@@ -186,51 +189,48 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     [self addChild:_next];
 }
 
-- (void)layoutDetails:(CGRect)area item:(const ShopItem *)item offer:(ShopOffer)offer compact:(BOOL)compact {
+- (void)layoutDetails:(CGRect)area item:(const ShopItem *)item offer:(ShopOffer)offer
+                 copy:(HangarItemCopy *)copy compact:(BOOL)compact {
     CGFloat width = CGRectGetWidth(area), top = -6;
     SKNode *content = [SKNode node];
-    HangarItemCopy *copy = HangarItemText(offer.owned, offer.equipped, offer.unlocked, item->choice != nil, item->unlock);
-    NSArray *lines = @[
-        ShowroomLabel(copy.status ?: @"", 13, UIColorWithOpacity(offer.equipped ? UIFriendly : UIInk, 1), width, YES),
-        ShowroomLabel(L10nExpand(item->title), compact ? 24 : 32, SKColor.whiteColor, width, YES),
-        ShowroomLabel(L10nExpand(item->detail), compact ? 14 : 16, UIColorWithOpacity(UIWhite, 0.65), width, NO),
-    ];
+    NSMutableArray<SKLabelNode *> *lines = [NSMutableArray arrayWithObject:
+        ShowroomLabel(L10nExpand(item->title), compact ? 24 : 32, SKColor.whiteColor, width, YES)];
+    NSInteger shortfall = item->price - offer.balance;
+    if (!offer.owned) {
+        [lines addObject:ShowroomLabel(L10nFormat(@"hangar.price", Credits(item->price)),
+                                      compact ? 16 : 19, UIColorWithOpacity(UIInk, 1), width, YES)];
+    }
+    NSString *status = copy.status;
+    if (status.length) {
+        [lines addObject:ShowroomLabel(status, 13,
+            UIColorWithOpacity(offer.equipped ? UIFriendly : offer.canActivate ? UIInk : UIAmber, 1), width, NO)];
+    }
+    if (!offer.owned && shortfall > 0) {
+        [lines addObject:ShowroomLabel(L10nFormat(@"hangar.insufficient", Credits(shortfall)),
+                                      13, UIColorWithOpacity(UIAmber, 1), width, NO)];
+    } else if (!offer.owned && offer.canActivate) {
+        [lines addObject:ShowroomLabel(L10nFormat(@"hangar.remaining", Credits(-shortfall)),
+                                      13, UIColorWithOpacity(UIInk, 1), width, NO)];
+    }
+    if (_message.length) [lines addObject:ShowroomLabel(_message, 13, UIColorWithOpacity(UIAmber, 1), width, NO)];
+    const ShipDef *ship = item->choice ? ShipDefNamed(item->choice) : NULL;
+    const ShipDef *equipped = ship ? ShipDefNamed(CampaignHangarShip(_wallet.loadout.ship)) : NULL;
+    for (NSString *line in HangarShipStats(ship, equipped))
+        [lines addObject:ShowroomLabel(line, compact ? 13 : 15, UIColorWithOpacity(UIInk, 1), width, NO)];
+    [lines addObject:ShowroomLabel(L10nExpand(item->detail), compact ? 14 : 16, UIColorWithOpacity(UIWhite, 0.65), width, NO)];
+    if (_continuation || self.buyCredits) {
+        [lines addObject:ShowroomLabel(L10n(@"hangar.focus"), 12, UIColorWithOpacity(UIWhite, 0.55), width, NO)];
+    }
     for (SKLabelNode *label in lines) {
-        if (!label.text.length) continue;
         label.position = CGPointMake(0, top);
         [content addChild:label];
-        top -= CGRectGetHeight(label.frame) + 10;
-    }
-    top -= 8;
-    NSString *title = offer.owned ? copy.action : [NSString stringWithFormat:@"%@  ·  %@", copy.action, Credits(item->price)];
-    CGFloat buyHeight = compact ? 48 : ShopBuyButtonHeight;
-    _buyRect = CGRectMake(0, top - buyHeight, width, buyHeight);
-    _buy = [[ShowroomButton alloc] initWithTitle:title rect:_buyRect look:offer.owned ? UIButtonQuiet : UIButtonFilled
-                                        enabled:!_buying && offer.canActivate];
-    [content addChild:_buy];
-    top = CGRectGetMinY(_buyRect) - 8;
-    _credits = nil;
-    _creditsRect = CGRectNull;
-    if (self.buyCredits) {
-        NSString *pack = _packPrice ? [NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.pack"), _packPrice] : L10n(@"hangar.pack");
-        _creditsRect = CGRectMake(0, top - ShopCreditButtonHeight, width, ShopCreditButtonHeight);
-        _credits = [[ShowroomButton alloc] initWithTitle:pack rect:_creditsRect look:UIButtonAccent enabled:!_buying];
-        [content addChild:_credits];
-        top = CGRectGetMinY(_creditsRect) - 8;
-    }
-    NSString *feedback = _message ?: (offer.unlocked && !offer.owned && offer.balance < item->price ? L10n(@"hangar.insufficient") : nil);
-    if (feedback) {
-        SKLabelNode *label = ShowroomLabel(feedback, 13, UIColorWithOpacity(UIAccent, 1), width, NO);
-        label.position = CGPointMake(0, top);
-        [content addChild:label];
-        top -= CGRectGetHeight(label.frame) + 8;
+        top -= CGRectGetHeight(label.frame) + (compact ? 5 : 10);
     }
     CGFloat height = CGRectGetHeight(area);
     CGFloat contentTop = CGRectGetMaxY(area) - MAX(0, (height + top) / 2);
     content.position = CGPointMake(CGRectGetMinX(area), contentTop);
     SKNode *scrollContent = [SKNode node];
     [scrollContent addChild:content];
-    _detailContent = content;
     _details = [[TextViewport alloc] initWithRect:area content:scrollContent];
     _detailOffset = MIN(_detailOffset, _details.limit);
     [_details showOffset:_detailOffset];
@@ -245,18 +245,24 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     [self addChild:modal];
     [modal addChild:shade];
     CGFloat width = MIN(420, CGRectGetWidth(area) - 24);
-    CGRect card = CGRectMake(CGRectGetMidX(area) - width / 2, CGRectGetMidY(area) - 78, width, 156);
+    CGRect card = CGRectMake(CGRectGetMidX(area) - width / 2, CGRectGetMidY(area) - 86, width, 172);
     [modal addChild:UISkinCard(card, NO)];
     CGRect inset = CGRectInset(card, 18, 18);
     SKLabelNode *name = ShowroomLabel(L10nExpand(item->title), 23, SKColor.whiteColor, CGRectGetWidth(inset), YES);
     name.position = CGPointMake(CGRectGetMinX(inset), CGRectGetMaxY(inset) - 4);
     [modal addChild:name];
+    NSInteger remaining = MAX(0, [_wallet balanceForCatalog:_catalog] - item->price);
+    SKLabelNode *balance = ShowroomLabel(L10nFormat(@"hangar.remaining", Credits(remaining)), 15,
+        UIColorWithOpacity(UIInk, 1), CGRectGetWidth(inset), NO);
+    balance.position = PointAdd(name.position, CGPointMake(0, -35));
+    [modal addChild:balance];
     CGFloat gap = 10, buttonWidth = (CGRectGetWidth(inset) - gap) / 2;
     CGRect left = CGRectMake(CGRectGetMinX(inset), CGRectGetMinY(inset), buttonWidth, 48);
     CGRect right = CGRectOffset(left, buttonWidth + gap, 0);
-    _cancel = [[ShowroomButton alloc] initWithTitle:L10n(@"browser.back") rect:left look:UIButtonQuiet enabled:YES];
-    _confirm = [[ShowroomButton alloc] initWithTitle:[NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.buy"), Credits(item->price)]
-                                              rect:right look:UIButtonFilled enabled:YES];
+    _cancel = [[ShowroomButton alloc] initWithTitle:L10n(@"browser.back") rect:left
+                                               look:_confirmFocused ? UIButtonQuiet : UIButtonAccent enabled:YES];
+    _confirm = [[ShowroomButton alloc] initWithTitle:[NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.buy_equip"), Credits(item->price)]
+                                              rect:right look:_confirmFocused ? UIButtonFilled : UIButtonQuiet enabled:YES];
     [modal addChild:_cancel];
     [modal addChild:_confirm];
 }
@@ -265,29 +271,48 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     if (!_catalog) return;
     [self removeAllChildren];
     [_hover reset];
-    _buy = _credits = _next = _previous = _confirm = _cancel = nil;
+    _next = _previous = _confirm = _cancel = nil;
     _details = nil;
-    _detailContent = nil;
     _dotRects = nil;
     _preview = CGRectNull;
     const ShopItem *item = &_catalog->items[_selection];
     ShopOffer offer = ShopOfferForItem(_wallet, _catalog, item);
+    HangarItemCopy *copy = HangarItemText(offer.owned, offer.equipped, offer.unlocked, item->choice != nil, item->unlock);
+    NSString *pack = _packPrice ? [NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.pack"), _packPrice] : L10n(@"hangar.pack");
     _shownBalance = offer.balance;
     _screen = [UIScreenView screenNamed:@"hangar" size:self.size insets:self.contentInsets values:@{
         @"credits": Credits(_shownBalance), @"next": _continuation ?: @"", @"continues": @(_continuation != nil),
+        @"offer": copy.action, @"canActivate": @(!_buying && offer.canActivate),
+        @"pack": pack, @"hasPack": @(self.buyCredits != nil), @"canBuyPack": @(!_buying),
     } delegate:self];
     if (_screen) [self addChild:_screen];
     [_screen registerHover:_hover];
+    if (!_confirming) [_screen focusAction:_focusedAction];
 
     CGRect showroom = [_screen frameOf:@"showroom"];
     if (CGRectIsNull(showroom) || CGRectGetWidth(showroom) < 160 || CGRectGetHeight(showroom) < 100) return;
     [self layoutPreview:[_screen frameOf:@"preview"] item:item];
-    [self layoutDetails:[_screen frameOf:@"details"] item:item offer:offer compact:_screen.compact];
+    [self layoutDetails:[_screen frameOf:@"details"] item:item offer:offer copy:copy compact:_screen.compact];
     if (_confirming) [self layoutConfirmation:showroom item:item];
 }
 
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
-    _command = [action isEqualToString:@"back"] ? InputActionBack : InputActionConfirm;
+    if ([action isEqualToString:@"back"]) { _command = InputActionBack; return; }
+    if ([action isEqualToString:@"next"]) { _command = InputActionConfirm; return; }
+    _focusedAction = action;
+    if ([action isEqualToString:@"offer"]) [self activateOffer];
+    else if ([action isEqualToString:@"wallet"]) [self buyPack];
+}
+
+- (void)moveActionFocus:(NSInteger)step {
+    NSMutableArray<NSString *> *actions = [NSMutableArray array];
+    for (NSString *action in @[@"wallet", @"next", @"offer"])
+        if (!CGRectIsNull([_screen frameOf:action])) [actions addObject:action];
+    if (!actions.count) return;
+    NSUInteger found = [actions indexOfObject:_focusedAction];
+    NSInteger current = found == NSNotFound ? (NSInteger)actions.count - 1 : (NSInteger)found;
+    _focusedAction = actions[(current + step + (NSInteger)actions.count) % (NSInteger)actions.count];
+    [_screen focusAction:_focusedAction];
 }
 
 - (ShowroomButton *)buttonAt:(CGPoint)point {
@@ -298,10 +323,6 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     }
     if (_previous.enabled && CGRectContainsPoint(_previous.hitRect, point)) return _previous;
     if (_next.enabled && CGRectContainsPoint(_next.hitRect, point)) return _next;
-    if (!CGRectContainsPoint(_details.rect, point)) return nil;
-    CGPoint local = [_detailContent convertPoint:point fromNode:self];
-    if (_buy.enabled && CGRectContainsPoint(_buyRect, local)) return _buy;
-    if (_credits.enabled && CGRectContainsPoint(_creditsRect, local)) return _credits;
     return nil;
 }
 
@@ -347,8 +368,6 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     if (button) {
         if (button == _previous) [self page:-1];
         else if (button == _next) [self page:1];
-        else if (button == _buy) [self activateOffer];
-        else if (button == _credits) [self buyPack];
         return;
     }
     for (NSUInteger i = 0; i < _dotRects.count; i++) {
@@ -388,18 +407,19 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     if (click) [self clickAt:PointMultiply(UnboxPoint(click), self.size)];
     else if (_confirming) {
         if (actions & InputActionBack) { _confirming = NO; [self reload]; }
-        else if (actions & InputActionConfirm) [self activateOffer];
+        else if (actions & InputActionLeft) { _confirmFocused = NO; [self reload]; }
+        else if (actions & InputActionRight) { _confirmFocused = YES; [self reload]; }
+        else if (actions & InputActionConfirm) {
+            if (_confirmFocused) [self activateOffer];
+            else { _confirming = NO; [self reload]; }
+        }
     } else if (actions & InputActionBack) _command = InputActionBack;
     else if (!_buying) {
         if (actions & InputActionLeft) [self page:-1];
         else if (actions & InputActionRight) [self page:1];
-        if (actions & InputActionUp) [self scrollDetails:-45];
-        if (actions & InputActionDown) [self scrollDetails:45];
-        if (actions & InputActionConfirm) {
-            if (_buy.enabled) [self activateOffer];
-            else if (_continuation && _catalog->items[_selection].choice) _command = InputActionConfirm;
-        }
-        if (_continuation && (actions & InputActionSecondary)) _command = InputActionConfirm;
+        if (actions & InputActionUp) [self moveActionFocus:-1];
+        else if (actions & InputActionDown) [self moveActionFocus:1];
+        if (actions & InputActionConfirm) [_screen activateAction:_focusedAction];
     }
     InputAction command = _command;
     _command = 0;

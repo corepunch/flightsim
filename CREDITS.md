@@ -10,18 +10,35 @@ given here gladly.
 - https://quaternius.com/packs/ultimatespaceships.html
 - Downloaded from OpenGameArt: https://opengameart.org/content/lowpoly-spaceships-pack
 - License: CC0 1.0
-- Used: Challenger (Frontier), Striker (Kite), and Zenith (Osprey) for the
-  campaign hangar. Executioner, Spitfire (Skarn Wasp), and Insurgent (Skarn
-  Talon and the Concord marine lighter) also appear in the game.
+- The source archive contains eleven distinct hulls. The five colour variants
+  for each hull share its geometry. Each hull appears in the campaign.
+
+| Source hull | Kestrel Frontier role | Example mission |
+|---|---|---|
+| Bob | Corsair Shrike | 05 Customs |
+| Challenger | Frontier player fighter and Concord wingmen | 11 Ring Defense |
+| Dispatcher | Concord wingmen | 10 Frigate Down |
+| Executioner | Concord heavy fighter | 01 First Watch |
+| Imperial | Freighter Tobin | 02 Cargo Run |
+| Insurgent | Skarn Talon and Concord marine lighter | 15 Destroyer Ambush |
+| Omen | Skarn Strix aces | 19 Iron Wall, 20 Hammerfall |
+| Pancake | Corsair Rook | 18 Corsair Nest |
+| Spitfire | Skarn Wasp | 01 First Watch |
+| Striker | Kite player fighter and Concord wingman | 06 Fuel Stop |
+| Zenith | Osprey player fighter and Concord wingmen | 18 Corsair Nest |
+
 - Support the author: https://www.patreon.com/quaternius
 
 **Converted meshes, colour variants, and exhaust placement reference** from the Godot port
 of the same pack by **Malcolm Nixon**
 - https://github.com/Malcolmnixon/Quaternius-Ultimate-Spaceships-Pack
 - License: CC0 1.0
-- Used: `Executioner_Blue.png`, `Spitfire_Red.png`, `Insurgent_Red.png`; nozzle
-  positions cross-checked against its exhaust node transforms. `Insurgent_Blue.png`
-  is `Insurgent_Red.png` with its hue turned to blue and its saturation reduced
+- Used: `Executioner_Blue`, `Spitfire_Red`, and `Insurgent_Red`; nozzle
+  positions cross-checked against its exhaust node transforms. `Insurgent_Blue`
+  is `Insurgent_Red` with its hue turned to blue and its saturation reduced.
+  Bob, Dispatcher, Imperial, Omen and Pancake use OBJ conversions and colour
+  textures from the same port. The game ships the Quaternius liveries as
+  512 × 512 JPEGs.
 
 ## Capital ship kitbash parts
 
