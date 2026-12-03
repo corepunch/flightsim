@@ -70,7 +70,7 @@
     },
     {
       "id": "strix",
-      "ship": "wasp",
+      "ship": "strix",
       "count": 4,
       "team": "enemy",
       "name": "Strix",
