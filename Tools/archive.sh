@@ -21,11 +21,7 @@ log() {
 product=$1
 entitlements=()
 case $product in
-    ios)        if [[ ${KESTREL_IOS_APP_ID:-} != <-> || $KESTREL_IOS_APP_ID == 6831063163 ]]; then
-                    print -u2 "Set KESTREL_IOS_APP_ID to the numeric ID of the new free iOS listing."
-                    exit 2
-                fi
-                platform=ios; ./build.sh ios-device; app=build/iOS/iphoneos-arm64/KestrelFrontier.app
+    ios)        platform=ios; ./build.sh ios-device; app=build/iOS/iphoneos-arm64/KestrelFrontier.app
                 entitlements=(Resources/KestrelFrontier-iOS.entitlements) ;;
     macos)      platform=macos; ./build.sh; app=build/${GAME:-KestrelFrontier}.app
                 entitlements=(Resources/KestrelFrontier-macOS.entitlements) ;;
@@ -44,9 +40,6 @@ log "Archiving $name $version ($build) for $platform in $out"
 rm -rf "$out"
 mkdir -p "$out/dSYMs"
 ditto "$app" "$staged"
-if [[ $product == ios ]]; then
-    plutil -insert KestrelAppStoreID -string "$KESTREL_IOS_APP_ID" "$staged/Info.plist"
-fi
 
 # Keep the debug information beside the package for symbolicating crash reports,
 # then strip the shipped binaries as Xcode's Release configuration does.

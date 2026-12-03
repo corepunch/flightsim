@@ -8,13 +8,11 @@ module Store
   PRIVATE = File.join(DIRECTORY, "private")
   METADATA = File.join(DIRECTORY, "metadata")
   SCREENSHOTS = File.join(DIRECTORY, "screenshots")
-  BUNDLE_ID = "com.corepunch.spacefight.free"
+  BUNDLE_ID = "com.corepunch.spacefight"
   TEAM_ID = "BM2R8F5YHC"
 
   def self.app_id
-    id = ENV["KESTREL_IOS_APP_ID"].to_s
-    raise "Set KESTREL_IOS_APP_ID to the numeric ID of the new free iOS listing." unless id.match?(/\A[0-9]+\z/) && id != "6831063163"
-    id
+    "6831063163"
   end
 
   def self.version

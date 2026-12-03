@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>KestrelFrontier</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.corepunch.spacefight.free</string>
+	<string>com.corepunch.spacefight</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
@@ -39,15 +39,17 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.0.5</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>74</string>
 	<key>FSDefaultGame</key>
 	<string>KestrelFrontier</string>
 	<key>FSUseBundleDisplayName</key>
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>KestrelAppStoreID</key>
+	<string>6831063163</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSBonjourServices</key>
