@@ -714,13 +714,21 @@ typedef struct {
 NSString *LANLobbyEncode(LANLobbyInfo lobby);
 BOOL LANLobbyDecode(NSString *text, LANLobbyInfo *lobby);
 
+// A camera-facing cloud in the level's sky.
+@interface LevelCloud : NSObject
+@property (nonatomic, readonly) NSString *image;
+@property (nonatomic, readonly) simd_float3 position;
+@property (nonatomic, readonly) simd_float2 size;
+- (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float2)size;
+@end
+
 // Optional scenery; absent for a space level. Either an authored landscape model with a
 // sky panorama, or the engine's procedural terrain and sky ("terrain": true), with haze.
 typedef struct {
-    NSString *model, *sky, *cloudImage;
+    NSString *model, *sky;
     bool terrain;
-    simd_float3 fogColor, cloudPosition;
-    simd_float2 cloudSize;
+    simd_float3 fogColor;
+    NSArray<LevelCloud *> *clouds;
     float fogStart, fogEnd, sunStrength;
 } LevelEnvironment;
 

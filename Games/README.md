@@ -83,8 +83,8 @@ dialogue, tactical captions, intel, and mission results.
 its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
 Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`.
 The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
-ends after three checkpoints. Its mesh, imagery, sky and 16-bit heightmap live in
-`Games/DawnPatrol/terrain/map01/`. Launch it directly with
+ends after three checkpoints. Its mesh, imagery and 16-bit heightmap live in
+`Games/DawnPatrol/Terrain/Map01/`. Launch it directly with
 `+set fs_game DawnPatrol +map 02-dordogne`.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
@@ -93,8 +93,9 @@ and boost is unavailable. Ground impact at y=0 is fatal for player and AI aircra
 Landscape buildings and trees are visual scenery in this first slice.
 `environment` on a level names the authored landscape, sky panorama and fog.
 `environment.sunStrength` scales direct lighting for that backdrop (default 1).
-An optional `environment.cloud` names a PNG in `Textures/` and sets its world
-`position`, `width` and `height` in metres. The cloud faces the flight camera.
+Optional `environment.clouds` entries name PNG sprites in `Textures/Clouds/` and
+set their world `position`, `width` and `height` in metres. The clouds face the
+flight camera and render independently of the terrain model.
 
 `Art/build_models.py` runs in Blender with `--background --factory-startup
 --disable-autoexec --python` and reproduces the OBJ/MTL files from the preserved
