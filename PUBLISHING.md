@@ -52,48 +52,21 @@ local private key and cannot sign it.
 
 Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 ([Tools/APPSTORE.md](Tools/APPSTORE.md)); no Make target or CI job uploads,
-submits or holds App Store Connect credentials. The macOS build uses
-`com.corepunch.spacefight`. The app identity for the new Kestrel iOS listing is
-`com.corepunch.spacefight.free`. The Arcline iOS identity is
-`com.corepunch.arcline`.
+submits or holds App Store Connect credentials. Kestrel Frontier uses the
+universal app record `6831063163` and bundle ID `com.corepunch.spacefight` on
+iOS and macOS. Arcline iOS uses `com.corepunch.arcline`.
 
 ## Kestrel Frontier iOS in-app purchases
 
-The first five campaign missions and joining a friend's LAN game are free.
-Create these non-consumables in App Store Connect and attach them to the
-first version of the new free iOS app. The proposed German price is €0.99 each.
+The campaign and multiplayer are included in the free download. The iOS Hangar
+offers an optional consumable 5,000-credit pack
+(`com.corepunch.spacefight.credits_5000`). Players also earn credits through
+first campaign clears. LAN and Game Center use the arena loadout.
 
-| Reference name | Product ID |
-| --- | --- |
-| Full Campaign | `com.corepunch.spacefight.free.campaign` |
-| LAN Hosting | `com.corepunch.spacefight.free.lan-host` |
-
-Register the new iOS App ID with Game Center and the
-`iCloud.com.corepunch.spacefight.free` container for its saves. Configure the
-new app’s Game Center components using the leaderboard and achievement IDs in
-[Tools/APPSTORE.md](Tools/APPSTORE.md). Set `KESTREL_IOS_APP_ID` to the new
-record’s numeric Apple ID for `make archive-ios` and Fastlane. The archive uses
-it for in-game invite links. The first release is version 1.0.0, build 1. The
-free listing has its own purchases and saves.
-
-For sandbox review, complete mission 5 with a fresh account and try launching
-mission 6. Confirm a guest can join without a purchase and a prospective host
-can preview the lobby settings. Confirming setup should present the hosting
-offer. Cancel it and check the same settings are still on screen and that no
-server is advertised. After purchase, confirm setup to start hosting. Buy each
-product separately and check the other restriction is still in place. Check
-cancellation, pending approval, and restoring each purchase after reinstall.
-The StoreKit 1 observer rebuilds non-consumable unlocks from the on-device
-receipt and keeps them locally. Check upgrades, revocation and restoration in
-sandbox as well.
-
-The Hangar sells solo equipment for credits earned through first campaign
-clears. Check that fitted ships and upgrades take effect on the next solo
-launch. LAN and Game Center use the arena loadout. The original iOS bundle
-retains its consumable 5,000-credit pack integration
-(`com.corepunch.spacefight.credits_5000`). In sandbox, interrupt a credit
-purchase before delivery, relaunch, and confirm the wallet receives it once;
-also check that a failed wallet save leaves the transaction queued for retry.
+In sandbox, purchase the pack and confirm the wallet receives 5,000 credits.
+Interrupt a purchase before delivery, relaunch, and confirm the wallet receives
+it once. A failed wallet save should leave the transaction queued for retry.
+Check that fitted ships and upgrades take effect on the next solo launch.
 
 ## Arcline iOS in-app purchases
 
