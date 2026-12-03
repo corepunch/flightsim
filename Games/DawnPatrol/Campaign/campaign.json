@@ -21,7 +21,8 @@
       {
         "title": "First Light",
         "missions": [
-          1
+          1,
+          2
         ]
       }
     ]
@@ -153,6 +154,48 @@
             "speaker": "Captain Edward Mercer",
             "portrait": "Mercer",
             "text": "Then tomorrow we fly over that road before the lorries move. For now, get something warm and write your report."
+          }
+        ]
+      }
+    },
+    {
+      "level": "02-dordogne",
+      "briefing": {
+        "location": "Dordogne, France",
+        "dialogue": {
+          "cast": ["Mercer", "Reed"],
+          "focus": "vezac",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "Take the S.E.5a along the Dordogne. Fly through the three markers over the valley."
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "Vézac, La Roque-Gageac, then Vitrac."
+            }
+          ]
+        },
+        "text": ["Follow the three valley checkpoints in order."],
+        "steps": [
+          {
+            "caption": "Follow the valley from Vézac to Vitrac.",
+            "focus": "vezac",
+            "show": ["start", "vezac", "roque", "vitrac"],
+            "route": ["start", "vezac", "roque", "vitrac"]
+          }
+        ]
+      },
+      "debrief": {
+        "win": "All three valley checkpoints cleared.",
+        "lose": "The valley flight was cut short.",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "That's the Dordogne circuit in the log."
           }
         ]
       }

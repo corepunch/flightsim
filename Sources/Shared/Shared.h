@@ -717,10 +717,11 @@ BOOL LANLobbyDecode(NSString *text, LANLobbyInfo *lobby);
 // Optional scenery; absent for a space level. Either an authored landscape model with a
 // sky panorama, or the engine's procedural terrain and sky ("terrain": true), with haze.
 typedef struct {
-    NSString *model, *sky;
+    NSString *model, *sky, *cloudImage;
     bool terrain;
-    simd_float3 fogColor;
-    float fogStart, fogEnd;
+    simd_float3 fogColor, cloudPosition;
+    simd_float2 cloudSize;
+    float fogStart, fogEnd, sunStrength;
 } LevelEnvironment;
 
 typedef struct {
