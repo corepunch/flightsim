@@ -362,7 +362,7 @@ typedef struct {
     char name[SHIP_NAME_LENGTH];            // "wasp"
     char displayName[SHIP_NAME_LENGTH];     // "Wasp"
     char mesh[SHIP_NAME_LENGTH];            // Resources/Models/<mesh>.scn (OBJ space, +Z nose)
-    char texture[SHIP_NAME_LENGTH];         // Resources/Models/<texture>.png
+    char texture[SHIP_NAME_LENGTH];         // Resources/Models/<texture>.png or .jpg
     simd_float4 propeller;                  // ship-local hub xyz and blade radius; w 0: none
     simd_float3 cockpitEye;                 // pilot camera, ship-local metres
     float radius;
