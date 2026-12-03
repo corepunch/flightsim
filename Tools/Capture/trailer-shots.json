@@ -1,0 +1,684 @@
+[
+    {
+        "name": "Frontier formation",
+        "source": {
+            "staged": {
+                "skySeed": 4,
+                "time": 2,
+                "objects": [
+                    {
+                        "model": "ship:frontier",
+                        "position": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "velocity": [
+                            -53,
+                            2,
+                            -69
+                        ],
+                        "facing": [
+                            -0.62,
+                            0.035,
+                            -0.78
+                        ],
+                        "angularVelocity": [
+                            0.015,
+                            0.035,
+                            0.16
+                        ],
+                        "bank": -0.18,
+                        "throttle": 0.87,
+                        "boost": true
+                    },
+                    {
+                        "model": "ship:kite",
+                        "position": [
+                            -22,
+                            6,
+                            -23
+                        ],
+                        "velocity": [
+                            -57,
+                            2,
+                            -74
+                        ],
+                        "facing": [
+                            -0.62,
+                            0.04,
+                            -0.78
+                        ],
+                        "bank": -0.16,
+                        "throttle": 0.9,
+                        "boost": true
+                    },
+                    {
+                        "model": "ship:osprey",
+                        "position": [
+                            11,
+                            9,
+                            -25
+                        ],
+                        "velocity": [
+                            -52,
+                            4,
+                            -83
+                        ],
+                        "facing": [
+                            -0.57,
+                            0.06,
+                            -0.82
+                        ],
+                        "bank": -0.36,
+                        "throttle": 0.86,
+                        "boost": true
+                    },
+                    {
+                        "model": "cap:Carrier:concord",
+                        "position": [
+                            -123,
+                            -21,
+                            -126
+                        ],
+                        "velocity": [
+                            -32,
+                            0,
+                            -37
+                        ],
+                        "facing": [
+                            -0.86,
+                            0,
+                            -0.49
+                        ]
+                    }
+                ]
+            }
+        },
+        "firstFrame": 12,
+        "count": 126,
+        "cues": [
+            {
+                "audio": "boost",
+                "time": 0,
+                "gain": 0.32
+            }
+        ]
+    },
+    {
+        "name": "Torpedo chase",
+        "source": {
+            "preset": "bastion-torpedo-run"
+        },
+        "firstFrame": 16,
+        "count": 93,
+        "cues": [
+            {
+                "audio": "secondary",
+                "time": 0,
+                "gain": 0.43
+            },
+            {
+                "audio": "explosion",
+                "time": 0.57,
+                "gain": 0.51
+            }
+        ]
+    },
+    {
+        "name": "Kite evasion",
+        "source": {
+            "staged": {
+                "skySeed": 4,
+                "time": 2.5,
+                "objective": "{#mission.objective.corvette_hunt.kill}",
+                "objects": [
+                    {
+                        "model": "ship:kite",
+                        "position": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "velocity": [
+                            -19,
+                            9,
+                            -53
+                        ],
+                        "facing": [
+                            -0.29,
+                            0.18,
+                            -1
+                        ],
+                        "angularVelocity": [
+                            0.04,
+                            0.08,
+                            0.34
+                        ],
+                        "bank": 0.25,
+                        "throttle": 0.91,
+                        "boost": true
+                    },
+                    {
+                        "model": "ship:wasp",
+                        "position": [
+                            21,
+                            8,
+                            -48
+                        ],
+                        "velocity": [
+                            30,
+                            9,
+                            3
+                        ],
+                        "facing": [
+                            0.86,
+                            0.29,
+                            0.42
+                        ],
+                        "angularVelocity": [
+                            0,
+                            0,
+                            -0.27
+                        ],
+                        "bank": -0.6,
+                        "throttle": 0.95
+                    },
+                    {
+                        "model": "cap:AsteroidB:rock",
+                        "position": [
+                            -57,
+                            -1,
+                            -109
+                        ],
+                        "velocity": [
+                            0,
+                            0,
+                            -32
+                        ],
+                        "scale": 0.3
+                    },
+                    {
+                        "model": "cap:AsteroidC:rock",
+                        "position": [
+                            85,
+                            37,
+                            -130
+                        ],
+                        "velocity": [
+                            0,
+                            0,
+                            -32
+                        ],
+                        "scale": 0.32
+                    }
+                ],
+                "missiles": [
+                    {
+                        "fromPlayer": false,
+                        "launch": [
+                            -53,
+                            32,
+                            -132
+                        ],
+                        "bend": [
+                            -31,
+                            20,
+                            -81
+                        ],
+                        "approach": [
+                            -7,
+                            7,
+                            -21
+                        ],
+                        "target": [
+                            36,
+                            1,
+                            56
+                        ],
+                        "start": 0.7,
+                        "duration": 2.1
+                    },
+                    {
+                        "fromPlayer": false,
+                        "launch": [
+                            -30,
+                            -15,
+                            -83
+                        ],
+                        "bend": [
+                            -10,
+                            -5,
+                            -55
+                        ],
+                        "approach": [
+                            -3,
+                            5,
+                            -32
+                        ],
+                        "target": [
+                            -38,
+                            6,
+                            -171
+                        ],
+                        "start": 1.65,
+                        "duration": 2.65
+                    }
+                ],
+                "bolts": [
+                    {
+                        "friendly": false,
+                        "from": [
+                            47,
+                            21,
+                            -126
+                        ],
+                        "velocity": [
+                            -280,
+                            -65,
+                            590
+                        ],
+                        "start": 1.1,
+                        "life": 0.52
+                    },
+                    {
+                        "friendly": false,
+                        "from": [
+                            48,
+                            25,
+                            -124
+                        ],
+                        "velocity": [
+                            -275,
+                            -68,
+                            590
+                        ],
+                        "start": 1.28,
+                        "life": 0.48
+                    },
+                    {
+                        "friendly": false,
+                        "from": [
+                            45,
+                            28,
+                            -117
+                        ],
+                        "velocity": [
+                            -230,
+                            -80,
+                            590
+                        ],
+                        "start": 1.46,
+                        "life": 0.45
+                    }
+                ]
+            }
+        },
+        "firstFrame": 16,
+        "count": 135,
+        "cues": [
+            {
+                "audio": "laser",
+                "time": 0.57,
+                "gain": 0.24
+            },
+            {
+                "audio": "laser",
+                "time": 0.74,
+                "gain": 0.24
+            },
+            {
+                "audio": "laser",
+                "time": 0.91,
+                "gain": 0.24
+            },
+            {
+                "audio": "secondary",
+                "time": 1.31,
+                "gain": 0.35
+            },
+            {
+                "audio": "boost",
+                "time": 1.66,
+                "gain": 0.22
+            }
+        ]
+    },
+    {
+        "name": "Osprey strike",
+        "source": {
+            "staged": {
+                "skySeed": 4,
+                "time": 3,
+                "objective": "{#mission.objective.corvette_hunt.kill}",
+                "objects": [
+                    {
+                        "model": "ship:osprey",
+                        "position": [
+                            6,
+                            -6,
+                            -124
+                        ],
+                        "velocity": [
+                            0,
+                            3,
+                            32
+                        ],
+                        "facing": [
+                            0.03,
+                            0.12,
+                            1
+                        ],
+                        "angularVelocity": [
+                            0.014,
+                            0.02,
+                            -0.1
+                        ],
+                        "bank": -0.11,
+                        "throttle": 0.88
+                    },
+                    {
+                        "model": "cap:Corvette:skarn",
+                        "position": [
+                            5,
+                            3,
+                            -70
+                        ],
+                        "velocity": [
+                            -1.4,
+                            0,
+                            2
+                        ],
+                        "facing": [
+                            -0.92,
+                            0.02,
+                            -0.38
+                        ],
+                        "angularVelocity": [
+                            0.06,
+                            0.05,
+                            0.01
+                        ],
+                        "label": "Skarn Corvette Vesk",
+                        "until": 3.2
+                    },
+                    {
+                        "model": "ship:frontier",
+                        "position": [
+                            26,
+                            13,
+                            -74
+                        ],
+                        "velocity": [
+                            -3,
+                            -2,
+                            55
+                        ],
+                        "facing": [
+                            -0.06,
+                            -0.04,
+                            1
+                        ],
+                        "bank": 0.45,
+                        "throttle": 0.98,
+                        "boost": true
+                    },
+                    {
+                        "model": "cap:AsteroidB:rock",
+                        "position": [
+                            -119,
+                            -27,
+                            63
+                        ],
+                        "scale": 0.35
+                    },
+                    {
+                        "model": "cap:AsteroidC:rock",
+                        "position": [
+                            76,
+                            51,
+                            37
+                        ],
+                        "scale": 0.29
+                    }
+                ],
+                "missiles": [
+                    {
+                        "fromPlayer": true,
+                        "launch": [
+                            -1.6,
+                            -0.52,
+                            -6
+                        ],
+                        "approach": [
+                            -7,
+                            3,
+                            -108
+                        ],
+                        "target": [
+                            8,
+                            6,
+                            -68
+                        ],
+                        "start": 1.08,
+                        "duration": 1.78
+                    },
+                    {
+                        "fromPlayer": true,
+                        "launch": [
+                            1.6,
+                            -0.52,
+                            -6
+                        ],
+                        "approach": [
+                            21,
+                            12,
+                            -96
+                        ],
+                        "target": [
+                            3,
+                            8,
+                            -73
+                        ],
+                        "start": 1.42,
+                        "duration": 1.78
+                    }
+                ],
+                "bolts": [
+                    {
+                        "friendly": false,
+                        "from": [
+                            8,
+                            10,
+                            -74
+                        ],
+                        "velocity": [
+                            -62,
+                            -77,
+                            -620
+                        ],
+                        "start": 0.73,
+                        "life": 0.48
+                    },
+                    {
+                        "friendly": false,
+                        "from": [
+                            9,
+                            10,
+                            -75
+                        ],
+                        "velocity": [
+                            120,
+                            -66,
+                            -620
+                        ],
+                        "start": 0.94,
+                        "life": 0.48
+                    }
+                ],
+                "explosions": [
+                    {
+                        "model": "cap:Corvette:skarn",
+                        "position": [
+                            8,
+                            6,
+                            -68
+                        ],
+                        "time": 2.86,
+                        "scale": 0.65
+                    },
+                    {
+                        "model": "cap:Corvette:skarn",
+                        "position": [
+                            3,
+                            8,
+                            -73
+                        ],
+                        "velocity": [
+                            -1.4,
+                            0,
+                            2
+                        ],
+                        "time": 3.2,
+                        "scale": 1.15
+                    }
+                ]
+            }
+        },
+        "firstFrame": 12,
+        "count": 141,
+        "cues": [
+            {
+                "audio": "laser",
+                "time": 0.33,
+                "gain": 0.3
+            },
+            {
+                "audio": "secondary",
+                "time": 0.68,
+                "gain": 0.46
+            },
+            {
+                "audio": "secondary",
+                "time": 1.02,
+                "gain": 0.39
+            },
+            {
+                "audio": "impact",
+                "time": 2.46,
+                "gain": 0.4
+            },
+            {
+                "audio": "explosion",
+                "time": 2.8,
+                "gain": 0.59
+            }
+        ]
+    },
+    {
+        "name": "Departure",
+        "source": {
+            "staged": {
+                "skySeed": 4,
+                "time": 2,
+                "objects": [
+                    {
+                        "model": "ship:frontier",
+                        "position": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "velocity": [
+                            26,
+                            13,
+                            -72
+                        ],
+                        "facing": [
+                            0.33,
+                            0.17,
+                            -1
+                        ],
+                        "angularVelocity": [
+                            -0.03,
+                            0.05,
+                            0.19
+                        ],
+                        "bank": 0.12,
+                        "throttle": 0.85,
+                        "boost": true
+                    },
+                    {
+                        "model": "ship:kite",
+                        "position": [
+                            11,
+                            12,
+                            -32
+                        ],
+                        "velocity": [
+                            27,
+                            16,
+                            -75
+                        ],
+                        "facing": [
+                            0.34,
+                            0.22,
+                            -1
+                        ],
+                        "bank": 0.57,
+                        "throttle": 0.96,
+                        "boost": true
+                    },
+                    {
+                        "model": "ship:osprey",
+                        "position": [
+                            23,
+                            25,
+                            -73
+                        ],
+                        "velocity": [
+                            34,
+                            17,
+                            -81
+                        ],
+                        "facing": [
+                            0.4,
+                            0.18,
+                            -1
+                        ],
+                        "bank": 0.66,
+                        "throttle": 0.9,
+                        "boost": true
+                    },
+                    {
+                        "model": "cap:Carrier:concord",
+                        "position": [
+                            110,
+                            -53,
+                            -225
+                        ],
+                        "velocity": [
+                            20,
+                            6,
+                            -37
+                        ],
+                        "facing": [
+                            0.88,
+                            0.04,
+                            -0.5
+                        ]
+                    }
+                ]
+            }
+        },
+        "firstFrame": 12,
+        "count": 120,
+        "cues": [
+            {
+                "audio": "boost",
+                "time": 0,
+                "gain": 0.18
+            }
+        ]
+    }
+]

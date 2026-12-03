@@ -62,8 +62,8 @@ From the repository root on a Mac with a desktop session:
 ```sh
 make macos
 mkdir -p build/StoreTrailer
-xcrun swiftc -O -parse-as-library -module-cache-path build/StoreTrailer/ModuleCache \
-  Tools/Capture/StoreTrailer.swift -o build/StoreTrailer/StoreTrailer
+xcrun clang -O -fobjc-arc -fmodules Tools/Capture/StoreTrailer.m \
+  -framework AVFoundation -framework CoreVideo -o build/StoreTrailer/StoreTrailer
 build/StoreTrailer/StoreTrailer build/StoreTrailer/BastionWing-Trailer.mp4
 ```
 
