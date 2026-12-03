@@ -28,7 +28,7 @@
   "waves": [
     {
       "id": "wing",
-      "ship": "executioner",
+      "ship": "frontier",
       "count": 2,
       "team": "friend",
       "pos": [80, 120, 100],

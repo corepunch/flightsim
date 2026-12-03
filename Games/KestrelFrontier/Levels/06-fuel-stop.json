@@ -26,7 +26,7 @@
   "waves": [
     {
       "id": "wingman",
-      "ship": "executioner",
+      "ship": "kite",
       "count": 1,
       "team": "friend",
       "pos": [60, 80, -150],

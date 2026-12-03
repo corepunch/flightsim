@@ -45,7 +45,7 @@
   "waves": [
     {
       "id": "wing",
-      "ship": "executioner",
+      "ship": "osprey",
       "count": 2,
       "team": "friend",
       "pos": [80, 230, 100],
@@ -55,7 +55,7 @@
     },
     {
       "id": "raiders",
-      "ship": "wasp",
+      "ship": "rook",
       "count": 4,
       "team": "enemy",
       "pos": [0, 400, -3200],
