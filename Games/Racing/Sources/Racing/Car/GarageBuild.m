@@ -11,6 +11,8 @@ static NSArray<NSNumber *> *Cases(NSUInteger count) {
 }
 NSString *CarSlotString(CarSlot s) { return SlotNames()[(NSUInteger)s]; }
 BOOL CarSlotFromString(NSString *s, CarSlot *out) { NSUInteger i = [SlotNames() indexOfObject:s]; if (i == NSNotFound) return NO; if (out) *out = (CarSlot)i; return YES; }
+NSString *CarSlotJSONObject(CarSlot slot) { return CarSlotString(slot); }
+BOOL CarSlotFromJSONObject(id json, CarSlot *slot) { return [json isKindOfClass:NSString.class] && CarSlotFromString(json,slot); }
 NSArray<NSNumber *> *CarSlotAllCases(void) { return Cases(7); }
 NSArray<NSNumber *> *CarSlotPrimary(void) { return Cases(5); }
 NSString *CarSlotTitle(CarSlot s) { return CarSlotString(s).uppercaseString; }
@@ -18,6 +20,8 @@ BOOL CarSlotParent(CarSlot s, CarSlot *out) { if (s != CarSlotSplitter && s != C
 NSArray<NSNumber *> *WheelPositionAllCases(void) { return Cases(4); }
 NSString *WheelPositionString(WheelPosition p) { return WheelNames()[(NSUInteger)p]; }
 BOOL WheelPositionFromString(NSString *s, WheelPosition *out) { NSUInteger i = [WheelNames() indexOfObject:s]; if (i == NSNotFound) return NO; if (out) *out = (WheelPosition)i; return YES; }
+NSString *WheelPositionJSONObject(WheelPosition position) { return WheelPositionString(position); }
+BOOL WheelPositionFromJSONObject(id json, WheelPosition *position) { return [json isKindOfClass:NSString.class] && WheelPositionFromString(json,position); }
 BOOL WheelPositionIsFront(WheelPosition p) { return p == WheelPositionFrontLeft || p == WheelPositionFrontRight; }
 float WheelPositionSide(WheelPosition p) { return p == WheelPositionFrontLeft || p == WheelPositionRearLeft ? -1 : 1; }
 GaragePaint GaragePaintMake(uint32_t hex) { return (GaragePaint){hex}; }
@@ -27,9 +31,15 @@ GaragePaint CarSlotFactoryPaint(CarSlot s) { static const uint32_t colors[] = {0
 NSArray<NSNumber *> *CarPartAllCases(void) { return Cases(19); }
 NSString *CarPartString(CarPart p) { return PartNames()[(NSUInteger)p]; }
 BOOL CarPartFromString(NSString *s, CarPart *out) { NSUInteger i = [PartNames() indexOfObject:s]; if (i == NSNotFound) return NO; if (out) *out = (CarPart)i; return YES; }
+NSString *CarPartJSONObject(CarPart part) { return CarPartString(part); }
+BOOL CarPartFromJSONObject(id json, CarPart *part) { return [json isKindOfClass:NSString.class] && CarPartFromString(json,part); }
 CarSlot CarPartSlot(CarPart p) { if (p < CarPartNeedle) return CarSlotFrame; if (p < CarPartCutTail) return CarSlotFront; if (p < CarPartPulse) return CarSlotRear; if (p < CarPartSlick) return CarSlotMotor; if (p < CarPartBlade) return CarSlotWheels; if (p < CarPartBridge) return CarSlotSplitter; return CarSlotWing; }
 NSString *CarPartTitle(CarPart p) { return (@[@"Sprint",@"Vector",@"Atlas",@"Needle",@"Plow",@"Fork",@"Cut Tail",@"Flight Deck",@"Twin Tail",@"Pulse",@"Twin Jet",@"Reactor",@"Slick",@"Aero",@"Wide Track",@"Blade",@"Dive Planes",@"Bridge",@"Double Deck"])[p]; }
 BOOL CarPartAttachment(CarPart p, CarSlot *out) { CarSlot s; if (p == CarPartPlow || p == CarPartFork) s = CarSlotSplitter; else if (p == CarPartFlightDeck || p == CarPartTwinTail) s = CarSlotWing; else return NO; if (out) *out = s; return YES; }
+
+NSDictionary *GaragePaintJSONObject(GaragePaint paint) { return @{@"hex":@(paint.hex)}; }
+static NSNumber *DecodePaint(id value);
+BOOL GaragePaintFromJSONObject(id json, GaragePaint *paint) { NSNumber *value=DecodePaint(json); if (!value) return NO; if (paint) *paint=GaragePaintMake(value.unsignedIntValue); return YES; }
 
 @implementation GarageBuild {
     NSMutableDictionary<NSNumber *, NSNumber *> *_parts, *_paints, *_wheelPaints;
@@ -60,8 +70,8 @@ BOOL CarPartAttachment(CarPart p, CarSlot *out) { CarSlot s; if (p == CarPartPlo
 - (NSDictionary *)JSONObject {
     NSMutableArray *parts = [NSMutableArray array], *paints = [NSMutableArray array], *wheels = [NSMutableArray array];
     for (NSNumber *key in _parts) { [parts addObject:CarSlotString((CarSlot)key.integerValue)]; [parts addObject:CarPartString((CarPart)_parts[key].integerValue)]; }
-    for (NSNumber *key in _paints) { [paints addObject:CarSlotString((CarSlot)key.integerValue)]; [paints addObject:@{@"hex":_paints[key]}]; }
-    for (NSNumber *key in _wheelPaints) { [wheels addObject:WheelPositionString((WheelPosition)key.integerValue)]; [wheels addObject:@{@"hex":_wheelPaints[key]}]; }
+    for (NSNumber *key in _paints) { [paints addObject:CarSlotString((CarSlot)key.integerValue)]; [paints addObject:GaragePaintJSONObject(GaragePaintMake(_paints[key].unsignedIntValue))]; }
+    for (NSNumber *key in _wheelPaints) { [wheels addObject:WheelPositionString((WheelPosition)key.integerValue)]; [wheels addObject:GaragePaintJSONObject(GaragePaintMake(_wheelPaints[key].unsignedIntValue))]; }
     return @{@"parts":parts, @"paints":paints, @"wheelPaints":wheels};
 }
 static NSNumber *DecodePaint(id value) {
