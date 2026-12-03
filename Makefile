@@ -39,7 +39,7 @@ MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
 
 ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES)
 ENGINE_PCH := $(NATIVE)/engine.pch
-ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameKit StoreKit
+ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameKit StoreKit
 REGISTRATION := $(NATIVE)/Packages.m
 ENGINE_OBJECTS := $(addprefix $(NATIVE)/engine/,$(addsuffix .o,$(ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(NATIVE)/engine/Packages.m.o
@@ -113,7 +113,7 @@ build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h S
 	@printf '  Linking %s\n' '$(@F)'
 	@mkdir -p "$(@D)"
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) \
-		-framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework QuartzCore -o "$@"
+		-framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework MetalKit -framework QuartzCore -o "$@"
 
 
 # Application bundles for local testing; these targets do not sign for distribution.

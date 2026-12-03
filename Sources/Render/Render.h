@@ -402,6 +402,7 @@ typedef struct {
 @property (nonatomic, readonly) SCNNode *skyNode;     // the dome; follows the camera
 @property (nonatomic) simd_float3 sunDirection;       // toward the sun
 @property (nonatomic) LevelEnvironment environment;   // fog colour and range
+- (void)setSatelliteImage:(NSURL *)image width:(float)width;
 
 // Recentres the rings and the ground maps on the camera, picks the finest ring for its
 // height and takes its view for the sky. viewport is the drawable size in pixels.

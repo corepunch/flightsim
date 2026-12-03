@@ -111,6 +111,12 @@ A game may ship `default.cfg` for its initial cvars. Explicit `+set` launch
 arguments override these defaults. Dawn Patrol starts the throttle at 80 percent
 so its airborne start has flying speed.
 
+A procedural terrain level can set `environment.terrainImage` to the stem
+of a satellite JPEG under its `Data/Terrain/` directory.
+`environment.terrainImageSize` is the width in metres of the image centred
+on the world origin (default 5,120). The image supplies ground colour
+across that footprint. Height, trees, and sky still use the terrain system.
+
 ## Arcline (Racing)
 
 `Racing` is Arcline's Objective-C, UIKit and SceneKit app. It uses its own

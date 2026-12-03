@@ -786,6 +786,7 @@ static void Run(FakeWorld *w, float seconds) {
 static void CheckDawnPatrol(void) {
     NSString *saved = FSGame();
     FSSetGame(@"DawnPatrol");
+    CHECK(CampaignMissions().count == 1 && [CampaignLevelName(0) isEqualToString:@"02-dordogne"]);
     LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
     const ShipDef *aircraft = ShipDefNamed(@"se5a");
     CHECK(level && !level->environment.terrain && [level->environment.model isEqualToString:@"Terrain/Map01/terrain"]);

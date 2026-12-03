@@ -38,6 +38,7 @@ struct TerrainParams {
     float4 trees;       // x = metres before trees thin, y = finest slot spacing, z = reach in metres
     float4 map;         // x = texels per map edge, y = map levels, z = finest metres per texel, w = fixed maps
     float4 heights;     // x = lowest height, y = height range, metres
+    float4 satellite;   // x = reciprocal width of the satellite image in metres
     float4 mapOrigin[kMaxMapLevels];    // xy = world texel index of each level's window corner
 };
 
@@ -202,6 +203,24 @@ fragment half4 terrainFragment(TerrainVarying in [[stage_in]],
     col = display(col, T.misc.z > 0.5);
     // The level's fog end is the haze visibility; fog start applies only to SceneKit fog.
     col = aerial(col, dist, T.camera.xyz, rd, sun, T.fog.rgb, T.misc.x);
+    return half4(half3(col), 1.0);
+}
+
+fragment half4 terrainSatelliteFragment(TerrainVarying in [[stage_in]],
+                                        constant TerrainParams &T [[buffer(2)]],
+                                        texture2d_array<float> groundMap [[texture(0)]],
+                                        texture2d<float> satelliteImage [[texture(2)]]) {
+    constexpr sampler imageSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
+    float2 uv = in.world.xz * T.satellite.x + 0.5;
+    float edge = min(min(uv.x, uv.y), 1.0 - max(uv.x, uv.y));
+    float3 col = satelliteImage.sample(imageSampler, uv).rgb;
+    if (edge < 0.025) {
+        float3 outside = display(colourAt(groundMap, T, in.world.xz).rgb * 4.0, T.misc.z > 0.5);
+        col = mix(outside, col, smoothstep(0.0, 0.025, edge));
+    }
+    float3 view = in.world - T.camera.xyz;
+    float dist = length(view);
+    col = aerial(col, dist, T.camera.xyz, view / max(dist, 0.01), T.sun.xyz, T.fog.rgb, T.misc.x);
     return half4(half3(col), 1.0);
 }
 
