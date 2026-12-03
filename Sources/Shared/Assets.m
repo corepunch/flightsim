@@ -475,7 +475,7 @@ static void ReadObjective(NSDictionary *j, LevelObjective *o, NSMutableArray *pr
 }
 
 @implementation LevelCloud
-- (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float2)size {
+- (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float3)size {
     if ((self = [super init])) {
         _image = [image copy];
         _position = position;
@@ -495,9 +495,10 @@ static NSArray<LevelCloud *> *ReadLevelClouds(NSDictionary *environment, NSMutab
     NSMutableArray<LevelCloud *> *clouds = [NSMutableArray array];
     for (id entry in entries) {
         NSString *image = JSONString(entry, @"image");
-        simd_float2 size = {JSONFloat(entry, @"width", 0), JSONFloat(entry, @"height", 0)};
-        if (!image.length || !isfinite(size.x) || !isfinite(size.y) || simd_reduce_min(size) <= 0) {
-            [problems addObject:@"environment cloud requires an image and positive dimensions"];
+        simd_float3 size = {JSONFloat(entry, @"width", 0), JSONFloat(entry, @"height", 0), JSONFloat(entry, @"depth", 0)};
+        if (!image.length || !isfinite(size.x) || !isfinite(size.y) || !isfinite(size.z) ||
+            size.x <= 0 || size.y <= 0 || size.z < 0) {
+            [problems addObject:@"environment cloud requires an image, positive width and height, and nonnegative depth"];
             continue;
         }
         [clouds addObject:[[LevelCloud alloc] initWithImage:image position:JSONVec3(entry, @"position", 0) size:size]];
