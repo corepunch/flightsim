@@ -60,6 +60,12 @@ enum { GameCenterPilotCount = 2 };
 - (void)requestSync;
 @end
 
+// MARK: - Store receipt
+
+// Extracts active product identifiers from a receipt or its ASN.1 payload.
+NSSet<NSString *> *StoreReceiptProducts(NSData *receipt);
+NSSet<NSString *> *StoreReceiptPayloadProducts(NSData *payload);
+
 // MARK: - Store purchases
 
 #if TARGET_OS_IOS
