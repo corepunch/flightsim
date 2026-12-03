@@ -49,45 +49,136 @@ static SCNNode *ReflectiveDeck(void) {
     return node;
 }
 
-static SCNGeometry *EquipmentGeometry(NSString *shape, simd_float3 size) {
-    if (!isfinite(simd_length_squared(size)) || simd_any(size < 0)) return nil;
-    if ([shape isEqualToString:@"box"] && simd_reduce_min(size) > 0) {
-        return [SCNBox boxWithWidth:size.x height:size.y length:size.z
-                     chamferRadius:fminf(0.055f, simd_reduce_min(size) * 0.18f)];
+// A glowing material lights the texture's bright cells and leaves its seams
+// and dark cells almost unlit, so the glow shows the pattern instead of
+// washing it out.
+static NSString *const kGlowCells =
+    @"#pragma body\n"
+     "float cell = smoothstep(0.42, 0.62, dot(_surface.diffuse.rgb, float3(0.3333)));\n"
+     "_surface.emission.rgb *= 0.10 + 0.90 * cell;\n";
+
+// A material in showroom.json: a colour, or a tiling texture set tinted by it.
+@interface ShowroomSurface : NSObject
+- (instancetype)initWithJSON:(id)json;
+// A material whose texture repeats every `tile` metres over a face of `size`.
+- (SCNMaterial *)materialCovering:(CGSize)size offset:(CGPoint)offset;
+@end
+
+@implementation ShowroomSurface {
+    SKColor *_color;
+    id _texture, _roughness;
+    CGFloat _metalness, _emission, _tile;
+}
+
+- (instancetype)initWithJSON:(id)json {
+    if ((self = [super init])) {
+        _color = ShowroomColor(JSONVec3(json, @"color", simd_make_float3(0.5f, 0.5f, 0.5f)));
+        _metalness = JSONFloat(json, @"metalness", 0);
+        _emission = JSONFloat(json, @"emission", 0);
+        _tile = JSONFloat(json, @"tile", 1.6f);
+        if (_tile <= 0) _tile = 1.6;
+        NSString *set = JSONString(json, @"texture");
+        NSURL *colour = set.length ? FSURL(@"Textures", [set stringByAppendingString:@"_color"], @"jpg") : nil;
+        if (set.length && !colour) NSLog(@"Showroom: no texture set %@", set);
+        if (colour) {
+            _texture = [RenderTextures contentsOfURL:colour sRGB:YES];
+            NSURL *rough = FSURL(@"Textures", [set stringByAppendingString:@"_rough"], @"jpg");
+            if (rough) _roughness = [RenderTextures contentsOfURL:rough sRGB:NO];
+        }
     }
-    if ([shape isEqualToString:@"cylinder"] && size.x > 0 && size.y > 0)
-        return [SCNCylinder cylinderWithRadius:size.x height:size.y];
-    if ([shape isEqualToString:@"tube"] && size.x > size.y && size.z > 0)
-        return [SCNTube tubeWithInnerRadius:size.y outerRadius:size.x height:size.z];
-    if ([shape isEqualToString:@"cone"] && size.z > 0)
-        return [SCNCone coneWithTopRadius:size.x bottomRadius:size.y height:size.z];
-    return nil;
+    return self;
+}
+
+- (SCNMaterial *)materialCovering:(CGSize)size offset:(CGPoint)offset {
+    SCNMaterial *material = ShowroomMaterial(_color, _metalness, _emission);
+    if (!_texture) return material;
+    material.diffuse.contents = _texture;
+    material.multiply.contents = _color;
+    if (_roughness) material.roughness.contents = _roughness;
+    SCNMatrix4 repeat = SCNMatrix4Translate(SCNMatrix4MakeScale(size.width / _tile, size.height / _tile, 1),
+                                            offset.x, offset.y, 0);
+    for (SCNMaterialProperty *map in @[material.diffuse, material.roughness]) {
+        map.contentsTransform = repeat;
+        map.wrapS = map.wrapT = SCNWrapModeRepeat;
+        map.mipFilter = SCNFilterModeLinear;
+        map.maxAnisotropy = 8;
+    }
+    if (_emission > 0) material.shaderModifiers = @{ SCNShaderModifierEntryPointSurface: kGlowCells };
+    return material;
+}
+@end
+
+// A part of an equipment model: a primitive and the size in metres of each of
+// its faces' texture squares, in SceneKit's order of geometry elements, so a
+// texture keeps one scale over every part whatever its shape.
+typedef struct {
+    SCNGeometry *geometry;
+    CGSize faces[6];
+    int faceCount;
+} EquipmentPart;
+
+static EquipmentPart EquipmentPartMake(NSString *shape, simd_float3 size) {
+    EquipmentPart part = { 0 };
+    if (!isfinite(simd_length_squared(size)) || simd_any(size < 0)) return part;
+    if ([shape isEqualToString:@"box"] && simd_reduce_min(size) > 0) {
+        part.geometry = [SCNBox boxWithWidth:size.x height:size.y length:size.z
+                              chamferRadius:fminf(0.055f, simd_reduce_min(size) * 0.18f)];
+        CGSize front = CGSizeMake(size.x, size.y), side = CGSizeMake(size.z, size.y), top = CGSizeMake(size.x, size.z);
+        part.faceCount = 6;
+        part.faces[0] = part.faces[2] = front;
+        part.faces[1] = part.faces[3] = side;
+        part.faces[4] = part.faces[5] = top;
+        return part;
+    }
+    CGFloat radius = 0, inner = 0, height = 0, cap = 0;
+    if ([shape isEqualToString:@"cylinder"] && size.x > 0 && size.y > 0) {
+        part.geometry = [SCNCylinder cylinderWithRadius:size.x height:size.y];
+        radius = cap = size.x, height = size.y;
+    } else if ([shape isEqualToString:@"tube"] && size.x > size.y && size.z > 0) {
+        part.geometry = [SCNTube tubeWithInnerRadius:size.y outerRadius:size.x height:size.z];
+        radius = cap = size.x, inner = size.y, height = size.z;
+    } else if ([shape isEqualToString:@"cone"] && size.z > 0) {
+        part.geometry = [SCNCone coneWithTopRadius:size.x bottomRadius:size.y height:size.z];
+        radius = cap = fmaxf(size.x, size.y), height = size.z;
+    } else {
+        return part;
+    }
+    // Round shapes: the wall (and a tube's bore), then the two caps.
+    part.faces[part.faceCount++] = CGSizeMake(2 * M_PI * radius, height);
+    if (inner > 0) part.faces[part.faceCount++] = CGSizeMake(2 * M_PI * inner, height);
+    part.faces[part.faceCount++] = CGSizeMake(2 * cap, 2 * cap);
+    part.faces[part.faceCount++] = CGSizeMake(2 * cap, 2 * cap);
+    return part;
 }
 
 static NSDictionary<NSString *, SCNNode *> *ReadEquipment(NSURL *url) {
     id data = FSJSON(url);
     NSDictionary *palette = JSONObject(data, @"materials"), *models = JSONObject(data, @"models");
-    NSMutableDictionary<NSString *, SCNMaterial *> *materials = [NSMutableDictionary dictionary];
-    for (NSString *key in palette) {
-        id material = JSONObject(palette, key);
-        materials[key] = ShowroomMaterial(ShowroomColor(JSONVec3(material, @"color", simd_make_float3(0.5f, 0.5f, 0.5f))),
-                                         JSONFloat(material, @"metalness", 0), JSONFloat(material, @"emission", 0));
-    }
+    NSMutableDictionary<NSString *, ShowroomSurface *> *surfaces = [NSMutableDictionary dictionary];
+    for (NSString *key in palette) surfaces[key] = [[ShowroomSurface alloc] initWithJSON:JSONObject(palette, key)];
     NSMutableDictionary<NSString *, SCNNode *> *equipment = [NSMutableDictionary dictionary];
     for (NSString *name in models) {
         SCNNode *model = [SCNNode node];
-        for (id part in JSONArray(models, name)) {
-            SCNGeometry *geometry = EquipmentGeometry(JSONString(part, @"shape"), JSONVec3(part, @"size", 0));
-            NSString *materialName = JSONString(part, @"material");
-            SCNMaterial *material = materialName ? materials[materialName] : nil;
-            if (!geometry || !material) {
+        for (id json in JSONArray(models, name)) {
+            EquipmentPart part = EquipmentPartMake(JSONString(json, @"shape"), JSONVec3(json, @"size", 0));
+            NSString *surfaceName = JSONString(json, @"material");
+            ShowroomSurface *surface = surfaceName ? surfaces[surfaceName] : nil;
+            if (!part.geometry || !surface) {
                 NSLog(@"Showroom %@: invalid shape or material in %@", url.lastPathComponent, name);
                 continue;
             }
-            geometry.firstMaterial = material;
-            SCNNode *node = [SCNNode nodeWithGeometry:geometry];
-            node.simdPosition = JSONVec3(part, @"position", 0);
-            node.simdEulerAngles = JSONVec3(part, @"rotation", 0) * (float)(M_PI / 180);
+            simd_float3 position = JSONVec3(json, @"position", 0);
+            // Each part starts somewhere else in the texture; mirrored parts match.
+            CGPoint offset = CGPointMake(fabsf(position.x) * 0.37 + position.z * 0.61, position.y * 0.83 + position.z * 0.29);
+            NSMutableArray<SCNMaterial *> *materials = [NSMutableArray array];
+            for (int face = 0; face < part.faceCount; face++) {
+                [materials addObject:[surface materialCovering:part.faces[face]
+                                                        offset:PointAdd(offset, CGPointMake(face * 0.173, face * 0.291))]];
+            }
+            part.geometry.materials = materials;
+            SCNNode *node = [SCNNode nodeWithGeometry:part.geometry];
+            node.simdPosition = position;
+            node.simdEulerAngles = JSONVec3(json, @"rotation", 0) * (float)(M_PI / 180);
             [model addChildNode:node];
         }
         if (model.childNodes.count) equipment[name] = model;

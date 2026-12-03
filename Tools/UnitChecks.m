@@ -165,11 +165,25 @@ static void CheckShop(void) {
     const ShopCatalog *catalog = ShopCatalogCurrent();
     CHECK(catalog && catalog->count == 9);
     if (!catalog || catalog->count < 9) return;
-    NSDictionary *models = JSONObject(FSJSON(FSURL(@"Data", @"showroom", @"json")), @"models");
+    id showroom = FSJSON(FSURL(@"Data", @"showroom", @"json"));
+    NSDictionary *models = JSONObject(showroom, @"models"), *materials = JSONObject(showroom, @"materials");
+    for (NSString *name in materials) {
+        NSString *texture = JSONString(JSONObject(materials, name), @"texture");
+        if (texture.length) CHECK(FSURL(@"Textures", [texture stringByAppendingString:@"_color"], @"jpg"));
+    }
     for (int i = 0; i < catalog->count; i++) {
         const ShopItem *item = &catalog->items[i];
         if (item->choice) CHECK(ShipDefNamed(item->choice));
-        else CHECK(item->previewModel.length && JSONArray(models, item->previewModel).count > 0);
+        else {
+            NSArray *parts = JSONArray(models, item->previewModel);
+            CHECK(item->previewModel.length && parts.count > 0);
+            BOOL textured = NO;
+            for (id part in parts) {
+                NSString *name = JSONString(part, @"material");
+                if (JSONString(JSONObject(materials, name), @"texture").length) textured = YES;
+            }
+            CHECK(textured);
+        }
     }
     const ShopItem *kite = &catalog->items[1], *armor = &catalog->items[8];
     const ShipDef *frontierDef = ShipDefNamed(catalog->items[0].choice);
