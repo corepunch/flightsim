@@ -6,7 +6,12 @@ static float Rand(SplitMix64 *r, float a, float b) {
   return SplitMix64Float(r, a, b);
 }
 static uint64_t Below(SplitMix64 *r, uint64_t n) {
-  return (uint64_t)(((__uint128_t)SplitMix64Next(r) * n) >> 64);
+  uint64_t threshold = (uint64_t)(-n) % n;
+  for (;;) {
+    __uint128_t product = (__uint128_t)SplitMix64Next(r) * n;
+    if ((uint64_t)product >= threshold)
+      return (uint64_t)(product >> 64);
+  }
 }
 static NSInteger RandInt(SplitMix64 *r, NSInteger a, NSInteger b) {
   return a + (NSInteger)Below(r, (uint64_t)(b - a));
@@ -221,8 +226,6 @@ static NSData *Data3(const simd_float3 *p, NSUInteger n) {
         inward = -inward;
       float roll = Rand(&r, 0, 1);
       simd_float2 at = a + along * Rand(&r, 0.4f, 0.6f) * length;
-      if (at.x == NAN)
-        continue;
       if (length > 420 && roll > 0.25f) {
         if (roll < 0.5f) {
           float half = Rand(&r, 75, 110),

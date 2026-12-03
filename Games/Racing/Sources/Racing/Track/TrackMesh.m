@@ -7,7 +7,12 @@ const NSInteger TrackMeshBuilderHeadlightReceiverMask = 1 << 1;
 const float TrackMeshBuilderBarrierOffset = .55f,
             TrackMeshBuilderKeelDepth = 2.6f, TrackMeshBuilderShoulder = 1.7f;
 static uint64_t Bound(SplitMix64 *r, uint64_t n) {
-  return (uint64_t)(((__uint128_t)SplitMix64Next(r) * n) >> 64);
+  uint64_t threshold = (uint64_t)(-n) % n;
+  for (;;) {
+    __uint128_t product = (__uint128_t)SplitMix64Next(r) * n;
+    if ((uint64_t)product >= threshold)
+      return (uint64_t)(product >> 64);
+  }
 }
 NSArray<NSNumber *> *DeckPatternAllCases(void) {
   return @[ @0, @1, @2, @3, @4, @5, @6, @7 ];
