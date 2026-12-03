@@ -1,7 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
-#import "Net.h"
+#import "../Net/Net.h"
 
 NS_ASSUME_NONNULL_BEGIN
 @class TrackPath, MeshBuilder;
@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, CarSlot) { CarSlotFrame, CarSlotFront, CarSlotRear, CarSlotMotor, CarSlotWheels, CarSlotSplitter, CarSlotWing };
 NSString *CarSlotString(CarSlot slot);
 BOOL CarSlotFromString(NSString *string, CarSlot *slot);
+NSArray<NSNumber *> *CarSlotAllCases(void);
 NSArray<NSNumber *> *CarSlotPrimary(void);
 NSString *CarSlotTitle(CarSlot slot);
 BOOL CarSlotParent(CarSlot slot, CarSlot *parent);
@@ -18,6 +19,7 @@ BOOL CarSlotParent(CarSlot slot, CarSlot *parent);
 // MARK: - WheelPosition
 // The four independently paintable wheels.
 typedef NS_ENUM(NSInteger, WheelPosition) { WheelPositionFrontLeft, WheelPositionFrontRight, WheelPositionRearLeft, WheelPositionRearRight };
+NSArray<NSNumber *> *WheelPositionAllCases(void);
 NSString *WheelPositionString(WheelPosition position);
 BOOL WheelPositionFromString(NSString *string, WheelPosition *position);
 BOOL WheelPositionIsFront(WheelPosition position);
@@ -38,6 +40,7 @@ typedef NS_ENUM(NSInteger, CarPart) {
     CarPartCutTail, CarPartFlightDeck, CarPartTwinTail, CarPartPulse, CarPartTwinJet, CarPartReactor,
     CarPartSlick, CarPartAero, CarPartWideTrack, CarPartBlade, CarPartDivePlanes, CarPartBridge, CarPartDoubleDeck
 };
+NSArray<NSNumber *> *CarPartAllCases(void);
 NSString *CarPartString(CarPart part);
 BOOL CarPartFromString(NSString *string, CarPart *part);
 CarSlot CarPartSlot(CarPart part);
@@ -117,6 +120,8 @@ BOOL RacePhysicsDiagnosticsEnabled(void);
 // MARK: - CarMeshSlot
 // Material slots used by car bodywork.
 typedef NS_ENUM(NSInteger, CarMeshSlot) { CarMeshSlotPaint, CarMeshSlotAccent, CarMeshSlotMetal, CarMeshSlotGlass, CarMeshSlotGlow };
+
+NSArray<NSNumber *> *CarMeshSlotAllCases(void);
 
 // MARK: - CarMeshHeadlightMount
 // The position and size of one headlight.

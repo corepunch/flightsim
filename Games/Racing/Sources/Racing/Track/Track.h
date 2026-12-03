@@ -29,6 +29,7 @@ typedef struct {
 // SIMD point arrays and deformer arrays are contiguous native values.
 @property(nonatomic, copy, nullable) NSData *corners;
 @property(nonatomic, copy) NSData *deformers;
+- (instancetype)initWithRadius:(float)radius pointCount:(NSInteger)pointCount altitude:(float)altitude cornerCut:(nullable NSNumber *)cornerCut corners:(nullable NSData *)corners deformers:(NSData *)deformers;
 - (NSData *)controlPoints;
 - (BOOL)isClearGap:(float)gap;
 + (instancetype)circuitSeed:(uint64_t)seed;
@@ -89,9 +90,13 @@ NSData *EnclosureRandom(uint64_t seed);
 // Deck texture of one track section.
 typedef NS_ENUM(NSInteger, DeckPattern) { DeckPatternPlain, DeckPatternChevrons, DeckPatternBands, DeckPatternHazard, DeckPatternGrate, DeckPatternBoost, DeckPatternBarcode, DeckPatternStart };
 
+NSArray<NSNumber *> *DeckPatternAllCases(void);
+
 // MARK: - WallPattern
 // Barrier texture of one track section.
 typedef NS_ENUM(NSInteger, WallPattern) { WallPatternStrip, WallPatternBlocks, WallPatternHazard, WallPatternLabel };
+
+NSArray<NSNumber *> *WallPatternAllCases(void);
 
 // MARK: - TrackSection
 // Texture and enclosure choices for one section of the track.
@@ -119,6 +124,8 @@ PathDeckEdges PathSampleDeckEdges(PathSample sample);
 - (simd_float2)minimapPositionFor:(simd_float3)world;
 @end
 extern const NSInteger TrackPathSectionSamples;
+
+NSArray<NSNumber *> *WallPatternAllCases(void);
 
 // MARK: - TrackSections
 // Chooses deck and wall textures from the sampled curve.

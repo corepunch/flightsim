@@ -1,8 +1,8 @@
 #import <Foundation/Foundation.h>
 #import <SceneKit/SceneKit.h>
-#import "Car.h"
-#import "Track.h"
-#import "Net.h"
+#import "../Car/Car.h"
+#import "../Track/Track.h"
+#import "../Net/Net.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

@@ -1,10 +1,10 @@
 #import <UIKit/UIKit.h>
 #import <SceneKit/SceneKit.h>
 #import "ScreenTree.h"
-#import "Car.h"
-#import "Economy.h"
-#import "Game.h"
-#import "Track.h"
+#import "../Car/Car.h"
+#import "../Economy/Economy.h"
+#import "../Game/Game.h"
+#import "../Track/Track.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
