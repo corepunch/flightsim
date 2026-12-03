@@ -9,8 +9,13 @@ module Store
   METADATA = File.join(DIRECTORY, "metadata")
   SCREENSHOTS = File.join(DIRECTORY, "screenshots")
   BUNDLE_ID = "com.corepunch.spacefight"
-  APP_ID = "6831063163"
   TEAM_ID = "BM2R8F5YHC"
+
+  def self.app_id
+    id = ENV.fetch("KESTREL_IOS_APP_ID", "6831063163")
+    raise "Use KESTREL_IOS_APP_ID=6831063163 for the original Kestrel listing." unless id == "6831063163"
+    id
+  end
 
   def self.version
     File.read(File.join(DIRECTORY, "version.txt")).strip

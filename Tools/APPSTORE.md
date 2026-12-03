@@ -1,5 +1,8 @@
 # App Store submission with Fastlane
 
+For the iOS free-to-play update on the original listing, see
+[Publishing](../PUBLISHING.md#kestrel-frontier-ios-in-app-purchases).
+
 The shared iPhone/iPad and Mac listing is Kestrel Frontier, App Store ID `6831063163`, bundle
 identifier `com.corepunch.spacefight`, development team `BM2R8F5YHC`. This setup
 uses one app record for both platforms. The local Fastlane lanes below target iOS

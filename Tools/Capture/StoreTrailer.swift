@@ -40,11 +40,10 @@ private enum Format: String {
 }
 
 // Positions and orientations describe the shot at Scene.time. The game
-// renderer advances the motion and renders its own ships, cockpit and effects.
+// renderer advances the motion and renders its own ships and effects.
 private struct Scene: Encodable {
     var skySeed = 4
     var time: Double
-    var cockpit = false
     var objective: String? = nil
     var objects: [Ship]
     var missiles: [Missile]? = nil
@@ -53,7 +52,7 @@ private struct Scene: Encodable {
 }
 
 private struct Ship: Encodable {
-    var model = "ship:executioner"
+    var model = "ship:frontier"
     var position: [Double]
     var velocity: [Double]? = nil
     var facing: [Double]? = nil
@@ -120,9 +119,9 @@ private func trailerShots() -> [Shot] {
         objects: [
             Ship(position: [0, 0, 0], velocity: [-53, 2, -69], facing: [-0.62, 0.035, -0.78],
                  angularVelocity: [0.015, 0.035, 0.16], bank: -0.18, throttle: 0.87, boost: true),
-            Ship(position: [-28, 8, -23], velocity: [-57, 2, -74], facing: [-0.62, 0.04, -0.78],
+            Ship(model: "ship:kite", position: [-22, 6, -23], velocity: [-57, 2, -74], facing: [-0.62, 0.04, -0.78],
                  bank: -0.16, throttle: 0.9, boost: true),
-            Ship(position: [8, 11, -25], velocity: [-52, 4, -83], facing: [-0.57, 0.06, -0.82],
+            Ship(model: "ship:osprey", position: [11, 9, -25], velocity: [-52, 4, -83], facing: [-0.57, 0.06, -0.82],
                  bank: -0.36, throttle: 0.86, boost: true),
             Ship(model: "cap:Carrier:concord", position: [-123, -21, -126], velocity: [-32, 0, -37],
                  facing: [-0.86, 0, -0.49]),
@@ -132,7 +131,7 @@ private func trailerShots() -> [Shot] {
         time: 2.5,
         objective: "{#mission.objective.corvette_hunt.kill}",
         objects: [
-            Ship(position: [0, 0, 0], velocity: [-19, 9, -53], facing: [-0.29, 0.18, -1],
+            Ship(model: "ship:kite", position: [0, 0, 0], velocity: [-19, 9, -53], facing: [-0.29, 0.18, -1],
                  angularVelocity: [0.04, 0.08, 0.34], bank: 0.25, throttle: 0.91, boost: true),
             Ship(model: "ship:wasp", position: [21, 8, -48], velocity: [30, 9, 3], facing: [0.86, 0.29, 0.42],
                  angularVelocity: [0, 0, -0.27], bank: -0.6, throttle: 0.95),
@@ -152,10 +151,10 @@ private func trailerShots() -> [Shot] {
         ]
     )
     let strike = Scene(
-        time: 3, cockpit: true,
+        time: 3,
         objective: "{#mission.objective.corvette_hunt.kill}",
         objects: [
-            Ship(position: [6, -6, -124], velocity: [0, 3, 32], facing: [0.03, 0.12, 1],
+            Ship(model: "ship:osprey", position: [6, -6, -124], velocity: [0, 3, 32], facing: [0.03, 0.12, 1],
                  angularVelocity: [0.014, 0.02, -0.10], bank: -0.11, throttle: 0.88),
             Ship(model: "cap:Corvette:skarn", position: [5, 3, -70], velocity: [-1.4, 0, 2],
                  facing: [-0.92, 0.02, -0.38], angularVelocity: [0.06, 0.05, 0.01],
@@ -176,9 +175,9 @@ private func trailerShots() -> [Shot] {
             Bolt(from: [9, 10, -75], velocity: [120, -66, -620], start: 0.94, life: 0.48),
         ],
         explosions: [
-            Explosion(model: "cap:Corvette:skarn", position: [8, 6, -68], time: 2.86, scale: 1.13),
+            Explosion(model: "cap:Corvette:skarn", position: [8, 6, -68], time: 2.86, scale: 0.65),
             Explosion(model: "cap:Corvette:skarn", position: [3, 8, -73], velocity: [-1.4, 0, 2],
-                      time: 3.2, scale: 2.25),
+                      time: 3.2, scale: 1.15),
         ]
     )
     let departure = Scene(
@@ -186,29 +185,26 @@ private func trailerShots() -> [Shot] {
         objects: [
             Ship(position: [0, 0, 0], velocity: [26, 13, -72], facing: [0.33, 0.17, -1],
                  angularVelocity: [-0.03, 0.05, 0.19], bank: 0.12, throttle: 0.85, boost: true),
-            Ship(position: [11, 12, -32], velocity: [27, 16, -75], facing: [0.34, 0.22, -1],
+            Ship(model: "ship:kite", position: [11, 12, -32], velocity: [27, 16, -75], facing: [0.34, 0.22, -1],
                  bank: 0.57, throttle: 0.96, boost: true),
-            Ship(position: [23, 25, -73], velocity: [34, 17, -81], facing: [0.4, 0.18, -1],
+            Ship(model: "ship:osprey", position: [23, 25, -73], velocity: [34, 17, -81], facing: [0.4, 0.18, -1],
                  bank: 0.66, throttle: 0.9, boost: true),
             Ship(model: "cap:Carrier:concord", position: [110, -53, -225], velocity: [20, 6, -37],
                  facing: [0.88, 0.04, -0.5]),
         ]
     )
     return [
-        Shot(name: "Formation flyby", source: .staged(formation), firstFrame: 12, count: 99,
+        Shot(name: "Frontier formation", source: .staged(formation), firstFrame: 12, count: 126,
              cues: [Cue("boost", 0, 0.32)]),
-        Shot(name: "Cockpit intercept", source: .preset("cockpit-formation"), firstFrame: 35, count: 110,
-             cues: [Cue("engine", 0, 0.13), Cue("secondary", 0.17, 0.36), Cue("laser", 0.73, 0.22),
-                    Cue("impact", 2.58, 0.29)]),
-        Shot(name: "Torpedo chase", source: .preset("torpedo-run"), firstFrame: 16, count: 93,
+        Shot(name: "Torpedo chase", source: .preset("bastion-torpedo-run"), firstFrame: 16, count: 93,
              cues: [Cue("secondary", 0, 0.43), Cue("explosion", 0.57, 0.51)]),
-        Shot(name: "Missile evasion", source: .staged(evasion), firstFrame: 16, count: 116,
+        Shot(name: "Kite evasion", source: .staged(evasion), firstFrame: 16, count: 135,
              cues: [Cue("laser", 0.57, 0.24), Cue("laser", 0.74, 0.24), Cue("laser", 0.91, 0.24),
                     Cue("secondary", 1.31, 0.35), Cue("boost", 1.66, 0.22)]),
-        Shot(name: "Corvette strike", source: .staged(strike), firstFrame: 12, count: 141,
+        Shot(name: "Osprey strike", source: .staged(strike), firstFrame: 12, count: 141,
              cues: [Cue("laser", 0.33, 0.30), Cue("secondary", 0.68, 0.46), Cue("secondary", 1.02, 0.39),
                     Cue("impact", 2.46, 0.40), Cue("explosion", 2.8, 0.59)]),
-        Shot(name: "Departure", source: .staged(departure), firstFrame: 12, count: 102,
+        Shot(name: "Departure", source: .staged(departure), firstFrame: 12, count: 120,
              cues: [Cue("boost", 0, 0.18)]),
     ]
 }
