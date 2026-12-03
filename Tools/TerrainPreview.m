@@ -42,7 +42,7 @@ static BOOL WritePNG(CGImageRef image, NSString *path) {
     return [png writeToFile:path atomically:YES];
 }
 
-// Fog as Games/DawnPatrol/Levels/01-morning-patrol.json declares it.
+// Baseline haze for comparing procedural terrain modes.
 static LevelEnvironment PatrolEnvironment(void) {
     return (LevelEnvironment){ .terrain = true, .fogColor = { 0.67f, 0.76f, 0.81f }, .fogStart = 3500, .fogEnd = 12000 };
 }
@@ -452,7 +452,7 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 // MARK: - Shipped landscape
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
-    NSURL *model = [NSURL fileURLWithPath:@"build/ModelCache/DawnPatrol/Models/PatrolLandscape.scn"];
+    NSURL *model = [NSURL fileURLWithPath:@"build/DawnPatrol.app/Contents/Resources/Games/DawnPatrol/Models/Dordogne.scn"];
     SCNScene *scene = [SCNScene sceneWithURL:model options:nil error:nil];
     if (!scene) { fprintf(stderr, "missing %s; run ./build.sh first\n", model.path.UTF8String); return; }
     [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
@@ -462,11 +462,11 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
             material.metalness.contents = @0;
         }
     }];
-    // Same environment as Games/DawnPatrol/Levels/01-morning-patrol.json and SceneKitRefresh.
-    scene.fogStartDistance = 3500;
-    scene.fogEndDistance = 12000;
-    scene.fogColor = [NSColor colorWithRed:0.67 green:0.76 blue:0.81 alpha:1];
-    NSImage *sky = [[NSImage alloc] initWithContentsOfFile:@"Games/DawnPatrol/Textures/PatrolSky.jpg"];
+    // The Dordogne environment used by the authored landscape.
+    scene.fogStartDistance = 1300;
+    scene.fogEndDistance = 5300;
+    scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];
+    NSImage *sky = [[NSImage alloc] initWithContentsOfFile:@"Games/DawnPatrol/Textures/DordogneSky.jpg"];
     scene.background.contents = sky;
     scene.lightingEnvironment.contents = sky;
     scene.lightingEnvironment.intensity = 0.8;
@@ -475,7 +475,7 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     sun.light = [SCNLight light];
     sun.light.type = SCNLightTypeDirectional;
     sun.light.color = [NSColor colorWithRed:1.0 green:0.94 blue:0.86 alpha:1];
-    sun.light.intensity = 2600;
+    sun.light.intensity = 2600 * 0.24;
     sun.simdPosition = simd_normalize(kSun) * 250.0f;
     [sun simdLookAt:simd_make_float3(0, 0, 0)];
     [scene.rootNode addChildNode:sun];

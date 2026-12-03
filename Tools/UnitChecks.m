@@ -786,10 +786,11 @@ static void Run(FakeWorld *w, float seconds) {
 static void CheckDawnPatrol(void) {
     NSString *saved = FSGame();
     FSSetGame(@"DawnPatrol");
-    LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"01-morning-patrol", @"json")));
+    LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
     const ShipDef *aircraft = ShipDefNamed(@"se5a");
-    CHECK(level && level->environment.terrain && !level->environment.model);
-    LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"PatrolLandscape" } });
+    CHECK(level && !level->environment.terrain && [level->environment.model isEqualToString:@"Dordogne"]);
+    CHECK(level && FSURL(@"Textures", level->environment.cloudImage, @"png"));
+    LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"Dordogne" } });
     CHECK(both->problems.count > 0);
     LevelRelease(both);
     CHECK(aircraft && aircraft->params.gravity > 0 && aircraft->shield == 0 && aircraft->secondary.rounds == 0);
@@ -805,13 +806,9 @@ static void CheckDawnPatrol(void) {
         w.navs = navs;
         FakeUnit *player = Unit(@"player", nil, level->playerPos);
         [w.players addObject:player];
-        FakeUnit *wing = Unit(@"Bennett", @"wing", level->playerPos);
-        [w.units addObject:wing];
-        w.held[@"patrol"] = Unit(@"Falke 1", @"patrol", level->waves[1].pos);
         w.runner = [[MissionRunner alloc] initWithLevel:level world:w];
-        [w.runner noteSpawned:@"wing"];
         Run(w, 0.1f);
-        CHECK(!w.ended && [w.runner objectiveNamed:@"return"].state == MissionObjectiveHidden);
+        CHECK(!w.ended && [w.runner objectiveNamed:@"route"].state == MissionObjectiveActive);
         if (outcome) {
             player.missionAlive = NO;
             Run(w, 5);
@@ -822,17 +819,8 @@ static void CheckDawnPatrol(void) {
             player.missionPosition = level->navs[i].pos;
             Run(w, 0.2f);
         }
-        CHECK(!w.held[@"patrol"] && !w.ended);
-        FakeUnit *second = Unit(@"Falke 2", @"patrol", level->waves[1].pos);
-        [w.units addObject:second];
-        [w.runner noteSpawned:second.missionKey];
-        for (FakeUnit *enemy in [w missionUnitsNamed:@"patrol"]) enemy.missionAlive = NO;
-        wing.missionAlive = NO;    // optional loss must not fail the patrol
-        Run(w, 0.2f);
-        CHECK(!w.ended && [w.runner objectiveNamed:@"return"].state == MissionObjectiveActive);
-        player.missionPosition = level->navs[3].pos;
         Run(w, 5);
-        CHECK(w.ended == 1 && [w.runner objectiveNamed:@"wingman"].state == MissionObjectiveFailed);
+        CHECK(w.ended == 1 && [w.runner objectiveNamed:@"route"].state == MissionObjectiveComplete);
     }
     LevelRelease(level);
     FSSetGame(saved);

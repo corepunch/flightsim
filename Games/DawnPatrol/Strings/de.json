@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Morgenpatrouille",
     "mission.patrol.route": "Die drei Patrouillenpunkte der Reihe nach abfliegen",
-    "mission.patrol.intercept": "Die beiden deutschen Jagdflugzeuge abschießen",
-    "mission.patrol.return": "Nach Bertincourt zurückkehren",
-    "mission.patrol.wingman": "Bennett sicher heimbringen",
-    "radio.patrol.start": "Den Wegpunkten folgen. Fluggeschwindigkeit und Höhe halten.",
-    "radio.patrol.contact": "Zwei deutsche Jäger über dem Fluss. Gemeinsam angreifen!",
-    "radio.patrol.clear": "Himmel frei. Patrouille beenden und nach Bertincourt zurückkehren.",
     "game.aircraft.raf": "RAF-Jäger",
     "game.aircraft.german": "Deutscher Jäger",
     "game.aircraft.neutral": "Jagdflugzeug",

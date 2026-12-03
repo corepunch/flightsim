@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Ранковий патруль",
     "mission.patrol.route": "Пролетіть три точки патруля по черзі",
-    "mission.patrol.intercept": "Збийте два німецькі винищувачі",
-    "mission.patrol.return": "Поверніться до Бертенкура",
-    "mission.patrol.wingman": "Поверніть Беннетта додому",
-    "radio.patrol.start": "Летіть за орієнтирами. Тримайте швидкість і стежте за висотою.",
-    "radio.patrol.contact": "Два німецькі винищувачі над річкою. Атакуємо разом!",
-    "radio.patrol.clear": "Небо чисте. Завершіть патруль і повертайтеся до Бертенкура.",
     "game.aircraft.raf": "Винищувач RAF",
     "game.aircraft.german": "Німецький винищувач",
     "game.aircraft.neutral": "Винищувач",

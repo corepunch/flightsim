@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "早朝哨戒",
     "mission.patrol.route": "3つの哨戒地点を順番に通過する",
-    "mission.patrol.intercept": "ドイツ軍偵察戦闘機2機を撃墜する",
-    "mission.patrol.return": "ベルタンクールへ帰還する",
-    "mission.patrol.wingman": "ベネットを無事に帰還させる",
-    "radio.patrol.start": "目印に沿って飛ぼう。速度と高度に気をつけて。",
-    "radio.patrol.contact": "川の上にドイツ軍機2機。一緒に攻撃するぞ！",
-    "radio.patrol.clear": "敵影なし。哨戒を終えてベルタンクールへ帰還しよう。",
     "game.aircraft.raf": "RAF戦闘機",
     "game.aircraft.german": "ドイツ軍戦闘機",
     "game.aircraft.neutral": "戦闘機",

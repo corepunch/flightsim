@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Утренний патруль",
     "mission.patrol.route": "Пролетите три точки патруля по порядку",
-    "mission.patrol.intercept": "Сбейте два немецких истребителя",
-    "mission.patrol.return": "Вернитесь в Бертенкур",
-    "mission.patrol.wingman": "Верните Беннетта домой",
-    "radio.patrol.start": "Следуйте по ориентирам. Держите скорость и следите за высотой.",
-    "radio.patrol.contact": "Два немецких истребителя над рекой. Атакуем вместе!",
-    "radio.patrol.clear": "Небо чистое. Завершите патруль и возвращайтесь в Бертенкур.",
     "game.aircraft.raf": "Истребитель RAF",
     "game.aircraft.german": "Немецкий истребитель",
     "game.aircraft.neutral": "Истребитель",
