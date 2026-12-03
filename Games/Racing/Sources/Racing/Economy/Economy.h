@@ -59,6 +59,9 @@ CarDesign *BlueprintDesign(Blueprint blueprint);
 - (NSData *)encoded;
 + (nullable instancetype)decode:(NSData *)data;
 @end
+// The saved and network JSON of a loadout, in the Swift Codable shape.
+NSDictionary *LoadoutJSONObject(Loadout *loadout);
+Loadout * _Nullable LoadoutFromJSONObject(id _Nullable object);
 
 // MARK: - Economy
 // Prices cars and parts and formats the player's credits.

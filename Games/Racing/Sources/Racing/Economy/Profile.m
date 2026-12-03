@@ -1,11 +1,5 @@
 #import "../Racing.h"
 
-// Car module serialization contract: Swift Codable GarageBuild JSON objects.
-extern NSDictionary *GarageBuildJSONObject(GarageBuild *build);
-extern GarageBuild * _Nullable GarageBuildFromJSONObject(id object);
-extern NSDictionary *LoadoutJSONObject(Loadout *loadout);
-extern Loadout * _Nullable LoadoutFromJSONObject(id object);
-
 NSNotificationName const ProfileDidChange = @"ProfileDidChange";
 @implementation OwnedCar
 - (instancetype)initWithLoadout:(Loadout *)loadout { if ((self=[super init])) { _id=NSUUID.UUID; _loadout=[loadout copy]; } return self; }
