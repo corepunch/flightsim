@@ -3,14 +3,14 @@
   "title": "Dordogne",
   "seed": 1918,
   "environment": {
-    "model": "Dordogne",
-    "sky": "DordogneSky",
+    "model": "terrain/map01/terrain",
+    "sky": "terrain/map01/sky",
     "fogColor": [0.270588, 0.294118, 0.368627],
     "fogStart": 1300,
     "fogEnd": 5300,
     "sunStrength": 0.24,
     "cloud": {
-      "image": "DordogneCloud",
+      "image": "terrain/map01/cloud",
       "position": [2100, 990, -1550],
       "width": 3600,
       "height": 2100

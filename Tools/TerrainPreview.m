@@ -452,7 +452,7 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 // MARK: - Shipped landscape
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
-    NSURL *model = [NSURL fileURLWithPath:@"build/DawnPatrol.app/Contents/Resources/Games/DawnPatrol/Models/Dordogne.scn"];
+    NSURL *model = [NSURL fileURLWithPath:@"build/DawnPatrol.app/Contents/Resources/Games/DawnPatrol/terrain/map01/terrain.scn"];
     SCNScene *scene = [SCNScene sceneWithURL:model options:nil error:nil];
     if (!scene) { fprintf(stderr, "missing %s; run ./build.sh first\n", model.path.UTF8String); return; }
     [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
@@ -466,7 +466,7 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     scene.fogStartDistance = 1300;
     scene.fogEndDistance = 5300;
     scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];
-    NSImage *sky = [[NSImage alloc] initWithContentsOfFile:@"Games/DawnPatrol/Textures/DordogneSky.jpg"];
+    NSImage *sky = [[NSImage alloc] initWithContentsOfFile:@"Games/DawnPatrol/terrain/map01/sky.jpg"];
     scene.background.contents = sky;
     scene.lightingEnvironment.contents = sky;
     scene.lightingEnvironment.intensity = 0.8;

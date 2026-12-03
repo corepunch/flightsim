@@ -52,10 +52,16 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @end
 @implementation WorldBackdrop
 
+// A path can keep all the assets for a landscape in its own directory.
+static NSURL *BackdropAsset(NSString *name, NSString *folder, NSString *extension) {
+    NSString *directory = name.stringByDeletingLastPathComponent;
+    return FSURL(directory.length ? directory : folder, name.lastPathComponent, extension);
+}
+
 // A translucent cloud has depth and parallax while the sky panorama remains at infinity.
 static SCNNode *BackdropCloud(LevelEnvironment definition) {
     if (!definition.cloudImage.length || simd_reduce_min(definition.cloudSize) <= 0) return nil;
-    NSURL *image = FSURL(@"Textures", definition.cloudImage, @"png");
+    NSURL *image = BackdropAsset(definition.cloudImage, @"Textures", @"png");
     if (!image) return nil;
     SCNPlane *plane = [SCNPlane planeWithWidth:definition.cloudSize.x height:definition.cloudSize.y];
     SCNMaterial *material = plane.firstMaterial;
@@ -83,7 +89,7 @@ static SCNNode *BackdropCloud(LevelEnvironment definition) {
             _terrain.environment = definition;
             _node = _terrain.node;
         } else {
-            NSURL *url = FSURL(@"Models", definition.model, @"scn");
+            NSURL *url = BackdropAsset(definition.model, @"Models", @"scn");
             SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:nil] : nil;
             _node = [scene.rootNode clone] ?: [SCNNode node];
             [_node enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
@@ -98,7 +104,7 @@ static SCNNode *BackdropCloud(LevelEnvironment definition) {
         }
         SCNNode *cloud = BackdropCloud(definition);
         if (cloud) [_node addChildNode:cloud];
-        _sky = FSURL(@"Textures", definition.sky, @"jpg");
+        _sky = BackdropAsset(definition.sky, @"Textures", @"jpg");
     }
     return self;
 }

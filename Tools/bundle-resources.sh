@@ -71,11 +71,13 @@ for game in $games; do
     done
     rsync -a --delete --exclude '/Game/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
         --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
-    for existing in $output_dir/Models/Capital/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
+    for existing in $output_dir/Models/**/*.scn(N) $output_dir/terrain/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
         relative=${existing#$output_dir/}
-        if [[ $existing == *.scn || ! -f $source_dir/${relative:r}.obj ]]; then rm -- "$existing"; fi
+        if [[ ! -f $source_dir/${relative:r}.obj || $relative == Models/Capital/*.scn ]]; then
+            rm -- "$existing"
+        fi
     done
-    for obj in $source_dir/Models/**/*.obj(N); do
+    for obj in $source_dir/Models/**/*.obj(N) $source_dir/terrain/*/terrain.obj(N); do
         relative=${obj#$source_dir/}
         mode=(--scenekit)
         extension=scn
