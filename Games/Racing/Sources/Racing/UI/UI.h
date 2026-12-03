@@ -22,13 +22,18 @@ NS_ASSUME_NONNULL_BEGIN
 // Shared type, colours and compositional helpers for every menu.
 @interface UI : NSObject
 @property(class, nonatomic, readonly) UIColor *cyan, *magenta, *amber, *ink, *panel, *dim;
-@property(class, nonatomic, readonly) UIColor *card, *cardRaised, *hairline, *faint, *green;
 + (UIFont *)font:(CGFloat)size weight:(UIFontWeight)weight wide:(BOOL)wide;
 + (UIFont *)digits:(CGFloat)size weight:(UIFontWeight)weight;
 + (UIColor *)color:(simd_float3)color;
 + (UILabel *)label:(NSString *)text font:(UIFont *)font color:(UIColor *)color align:(NSTextAlignment)alignment;
 + (NSString *)time:(nullable NSNumber *)time;
 + (NSString *)ordinal:(NSInteger)number;
+@end
+
+// MARK: - UI composition
+// Common menu colours and layout helpers.
+@interface UI (Components)
+@property(class, nonatomic, readonly) UIColor *card, *cardRaised, *hairline, *faint, *green;
 + (UILabel *)caps:(NSString *)text size:(CGFloat)size color:(UIColor *)color;
 + (UILabel *)body:(NSString *)text size:(CGFloat)size color:(UIColor *)color;
 + (nullable UIImage *)symbol:(NSString *)name size:(CGFloat)size weight:(UIImageSymbolWeight)weight;
