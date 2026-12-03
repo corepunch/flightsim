@@ -474,6 +474,37 @@ static void ReadObjective(NSDictionary *j, LevelObjective *o, NSMutableArray *pr
     o->definition = j;
 }
 
+@implementation LevelCloud
+- (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float2)size {
+    if ((self = [super init])) {
+        _image = [image copy];
+        _position = position;
+        _size = size;
+    }
+    return self;
+}
+@end
+
+static NSArray<LevelCloud *> *ReadLevelClouds(NSDictionary *environment, NSMutableArray<NSString *> *problems) {
+    NSArray *entries = JSONArray(environment, @"clouds");
+    if (environment[@"clouds"] && !entries) {
+        [problems addObject:@"environment clouds must be an array"];
+        return @[];
+    }
+    if (!entries && environment[@"cloud"]) entries = @[environment[@"cloud"]];
+    NSMutableArray<LevelCloud *> *clouds = [NSMutableArray array];
+    for (id entry in entries) {
+        NSString *image = JSONString(entry, @"image");
+        simd_float2 size = {JSONFloat(entry, @"width", 0), JSONFloat(entry, @"height", 0)};
+        if (!image.length || !isfinite(size.x) || !isfinite(size.y) || simd_reduce_min(size) <= 0) {
+            [problems addObject:@"environment cloud requires an image and positive dimensions"];
+            continue;
+        }
+        [clouds addObject:[[LevelCloud alloc] initWithImage:image position:JSONVec3(entry, @"position", 0) size:size]];
+    }
+    return clouds.copy;
+}
+
 LevelDef *LevelCreate(NSDictionary *json) {
     if (![json isKindOfClass:NSDictionary.class]) return NULL;
     LevelDef *level = (LevelDef *)calloc(1, sizeof(LevelDef));
@@ -483,7 +514,6 @@ LevelDef *LevelCreate(NSDictionary *json) {
     level->seed = JSONInt(json, @"seed", 0);
     NSDictionary *environment = JSONObject(json, @"environment");
     if (json[@"environment"] && !environment) [problems addObject:@"\"environment\" is not an object"];
-    NSDictionary *cloud = JSONObject(environment, @"cloud");
     level->environment = (LevelEnvironment){
         .model = JSONString(environment, @"model"), .sky = JSONString(environment, @"sky"),
         .terrain = JSONBool(environment, @"terrain", false),
@@ -491,13 +521,8 @@ LevelDef *LevelCreate(NSDictionary *json) {
         .fogStart = fmaxf(0, JSONFloat(environment, @"fogStart", 3000)),
         .fogEnd = fmaxf(1, JSONFloat(environment, @"fogEnd", 12000)),
         .sunStrength = fmaxf(0, JSONFloat(environment, @"sunStrength", 1)),
-        .cloudImage = JSONString(cloud, @"image"),
-        .cloudPosition = JSONVec3(cloud, @"position", 0),
-        .cloudSize = {JSONFloat(cloud, @"width", 0), JSONFloat(cloud, @"height", 0)},
+        .clouds = ReadLevelClouds(environment, problems),
     };
-    if (environment[@"cloud"] && (!level->environment.cloudImage.length ||
-        simd_reduce_min(level->environment.cloudSize) <= 0))
-        [problems addObject:@"environment cloud requires an image and positive dimensions"];
     if (level->environment.fogEnd <= level->environment.fogStart)
         [problems addObject:@"environment fogEnd must be beyond fogStart"];
     if (level->environment.terrain && level->environment.model.length)

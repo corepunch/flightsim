@@ -788,8 +788,10 @@ static void CheckDawnPatrol(void) {
     FSSetGame(@"DawnPatrol");
     LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
     const ShipDef *aircraft = ShipDefNamed(@"se5a");
-    CHECK(level && !level->environment.terrain && [level->environment.model isEqualToString:@"terrain/map01/terrain"]);
-    CHECK(level && FSURL(@"terrain/map01", level->environment.cloudImage.lastPathComponent, @"png"));
+    CHECK(level && !level->environment.terrain && [level->environment.model isEqualToString:@"Terrain/Map01/terrain"]);
+    CHECK(level && level->environment.clouds.count == 5);
+    for (LevelCloud *cloud in level->environment.clouds)
+        CHECK(FSURL(@"Textures/Clouds", cloud.image.lastPathComponent, @"png"));
     LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"Dordogne" } });
     CHECK(both->problems.count > 0);
     LevelRelease(both);

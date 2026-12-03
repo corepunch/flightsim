@@ -45,6 +45,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) LevelEnvironment definition;
 @property (nonatomic, readonly) NSURL *sky;
+@property (nonatomic, readonly) SCNNode *skyClouds;
 @property (nonatomic, readonly) ProceduralTerrain *terrain;
 - (instancetype)initWithDefinition:(LevelEnvironment)definition device:(id<MTLDevice>)device cells:(NSUInteger)cells
                          treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr
@@ -59,11 +60,10 @@ static NSURL *BackdropAsset(NSString *name, NSString *folder, NSString *extensio
 }
 
 // A translucent cloud has depth and parallax while the sky panorama remains at infinity.
-static SCNNode *BackdropCloud(LevelEnvironment definition) {
-    if (!definition.cloudImage.length || simd_reduce_min(definition.cloudSize) <= 0) return nil;
-    NSURL *image = BackdropAsset(definition.cloudImage, @"Textures", @"png");
+static SCNNode *BackdropCloud(LevelCloud *definition) {
+    NSURL *image = BackdropAsset(definition.image, @"Textures", @"png");
     if (!image) return nil;
-    SCNPlane *plane = [SCNPlane planeWithWidth:definition.cloudSize.x height:definition.cloudSize.y];
+    SCNPlane *plane = [SCNPlane planeWithWidth:definition.size.x height:definition.size.y];
     SCNMaterial *material = plane.firstMaterial;
     material.diffuse.contents = image;
     material.diffuse.mipFilter = SCNFilterModeLinear;
@@ -71,7 +71,7 @@ static SCNNode *BackdropCloud(LevelEnvironment definition) {
     material.blendMode = SCNBlendModeAlpha;
     material.writesToDepthBuffer = NO;
     SCNNode *cloud = [SCNNode nodeWithGeometry:plane];
-    cloud.simdPosition = definition.cloudPosition;
+    cloud.simdPosition = definition.position;
     cloud.constraints = @[[SCNBillboardConstraint billboardConstraint]];
     cloud.castsShadow = NO;
     return cloud;
@@ -102,8 +102,11 @@ static SCNNode *BackdropCloud(LevelEnvironment definition) {
                 }
             }];
         }
-        SCNNode *cloud = BackdropCloud(definition);
-        if (cloud) [_node addChildNode:cloud];
+        _skyClouds = [SCNNode node];
+        for (LevelCloud *placement in definition.clouds) {
+            SCNNode *cloud = BackdropCloud(placement);
+            if (cloud) [_skyClouds addChildNode:cloud];
+        }
         _sky = BackdropAsset(definition.sky, @"Textures", @"jpg");
     }
     return self;
@@ -483,6 +486,7 @@ static SCNNode *BackdropCloud(LevelEnvironment definition) {
         [_dust removeFromParentNode];
         _dust = nil;
         [_world addChildNode:_backdrop.node];
+        [_world addChildNode:_backdrop.skyClouds];
         if (_backdrop.terrain) {
             _backdrop.terrain.sunDirection = self.sunDirection;
             [_world addChildNode:_backdrop.terrain.skyNode];
