@@ -89,6 +89,13 @@ static void CheckShop(void) {
         else CHECK(item->previewModel.length && JSONArray(models, item->previewModel).count > 0);
     }
     const ShopItem *kite = &catalog->items[1], *armor = &catalog->items[8];
+    const ShipDef *frontierDef = ShipDefNamed(catalog->items[0].choice);
+    const ShipDef *kiteDef = ShipDefNamed(kite->choice);
+    NSArray<NSString *> *comparison = HangarShipStats(kiteDef, frontierDef);
+    CHECK(comparison.count == 4 && [comparison[0] containsString:@"Frontier"] && [comparison[1] containsString:@"(+15)"]);
+    CHECK(HangarShipStats(kiteDef, kiteDef).count == 3 && HangarShipStats(NULL, kiteDef).count == 0);
+    CHECK([HangarItemText(NO, NO, YES, YES, 0).action isEqualToString:L10n(@"hangar.buy_equip")]);
+    CHECK([HangarItemText(YES, YES, YES, YES, 0).action isEqualToString:L10n(@"hangar.fitted")]);
     NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
     NSURL *url = [directory URLByAppendingPathComponent:@"wallet.json"];
     ShopWallet *wallet = [[ShopWallet alloc] initWithURL:url];

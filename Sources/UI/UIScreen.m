@@ -82,6 +82,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
     ScreenTreeLayout *_layout;
     CGSize _size;
     SKNode *_toolbar;
+    SKShapeNode *_focusOutline;
     NSMutableArray<UIScreenControl *> *_controls;
     NSMutableArray<UIScreenChoices *> *_choices;
     NSMutableArray<UIScreenReport *> *_reports;
@@ -332,6 +333,30 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
 }
 
 #pragma mark - Input
+
+- (BOOL)activateAction:(NSString *)action {
+    for (UIScreenControl *control in _controls) {
+        if (control.enabled && [control.action isEqualToString:action]) {
+            [_delegate screen:self performAction:control.action];
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)focusAction:(NSString *)action {
+    [_focusOutline removeFromParent];
+    _focusOutline = nil;
+    for (UIScreenControl *control in _controls) {
+        if (![control.action isEqualToString:action]) continue;
+        CGRect rect = CGRectInset(control.rect, 0, (CGRectGetHeight(control.rect) - ScreenToolbarPrimaryHeight) / 2 - 3);
+        _focusOutline = UISkinSurface(rect, UIButtonAccent);
+        _focusOutline.fillColor = SKColor.clearColor;
+        _focusOutline.zPosition = 2;
+        [_toolbar addChild:_focusOutline];
+        break;
+    }
+}
 
 // The delegate may rebuild its scene, and with it this screen, so it is told last.
 - (BOOL)activateAt:(CGPoint)point {

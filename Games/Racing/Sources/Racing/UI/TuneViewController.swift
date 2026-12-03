@@ -210,26 +210,20 @@ final class DealerViewController: ScreenController {
     private let badge = ClassBadge()
     private let carName = UI.label("", UI.font(24, .black))
     private let carLine = UI.caps("", 10, UI.cyan)
-    private let stats = StatBars()
+    private let stats = StatBars(showsComparison: true)
+    private let comparison = UI.body("", 13, UI.faint)
+    private let price = UI.label("", UI.digits(20, .bold), UI.amber)
+    private let availability = UI.body("", 14, UI.faint)
     private let dots = PageDots()
-    private let buy = GlowButton("", tint: UI.amber, filled: true, size: 17)
     private let catalog = Dealer.catalog
 
     override func viewDidLoad() {
         super.viewDidLoad()
         badge.setContentHuggingPriority(.required, for: .horizontal)
         let head = UI.stack([badge, carName], axis: .horizontal, spacing: 10, alignment: .center)
-        let credits = GlowButton("BUY 5,000 CREDITS", tint: UI.amber, size: 14)
-        credits.heightAnchor.constraint(equalToConstant: CGFloat(ShopCreditButtonHeight)).isActive = true
-        credits.onTap = { [weak self] in
-            guard let self else { return }
-            Task { await ArclineStore.shared.buyCredits(from: self) }
-        }
-        let info = UI.stack([carLine, head, stats, buy, credits], spacing: 8)
-        info.setCustomSpacing(16, after: head)
-        info.setCustomSpacing(22, after: stats)
-        buy.heightAnchor.constraint(equalToConstant: CGFloat(ShopBuyButtonHeight)).isActive = true
-        buy.onTap = { [weak self] in self?.confirmBuy() }
+        let info = UI.stack([carLine, head, price, availability, comparison, stats], spacing: 8)
+        info.setCustomSpacing(12, after: head)
+        info.setCustomSpacing(14, after: availability)
         showroom.onIndexChange = { [weak self] i in self?.show(i) }
         let preview = UI.stack([showroom, dots], spacing: 8)
         carName.adjustsFontSizeToFitWidth = true
@@ -259,30 +253,44 @@ final class DealerViewController: ScreenController {
         carLine.attributedText = NSAttributedString(string: design.className, attributes: [.kern: 1.4])
         carLine.textColor = UI.color(design.glow)
         badge.set(design.spec)
-        stats.set(design.spec.ratings, tint: UI.color(design.primary), animated: true)
+        let current = profile.selectedCar.design
+        comparison.text = "Compared with \(current.name)"
+        stats.set(design.spec.ratings, comparison: current.spec.ratings, tint: UI.color(design.primary), animated: true)
         dots.set(count: catalog.count, current: i)
-        if profile.owns(car.blueprint) {
-            buy.setTitleText("IN YOUR GARAGE")
-            buy.restyle(tint: UI.green, filled: false)
-            buy.isEnabled = false
-        } else {
-            buy.setTitleText("BUY  ·  \(Economy.credits(car.price))")
-            buy.restyle(tint: UI.amber, filled: true)
-            buy.isEnabled = profile.credits >= car.price
+        let owned = profile.owns(car.blueprint)
+        let remaining = profile.credits - car.price
+        price.isHidden = owned
+        price.text = Economy.credits(car.price)
+        availability.text = owned ? "In your garage" :
+            remaining < 0 ? "\(Economy.credits(-remaining)) more needed" : "\(Economy.credits(remaining)) after purchase"
+        availability.textColor = owned ? UI.green : remaining < 0 ? UI.amber : UI.faint
+        screen?.values["canBuy"] = !owned && remaining >= 0
+    }
+
+    override func screen(_ screen: ScreenTreeView, perform action: String) {
+        switch action {
+        case "buy": confirmBuy()
+        case "wallet": Task { await ArclineStore.shared.buyCredits(from: self) }
+        default: super.screen(screen, perform: action)
         }
     }
 
     private func confirmBuy() {
         let car = catalog[showroom.index]
+        guard !profile.owns(car.blueprint), profile.credits >= car.price else { return }
         let sheet = SheetController.confirm(
             title: "BUY \(car.design.name)?",
             message: "Class \(car.design.spec.carClass.letter), performance \(car.design.spec.index). "
-                + "\(Economy.credits(car.price)) leaves you \(Economy.credits(profile.credits - car.price)). It goes straight to your garage.",
+                + "\(Economy.credits(car.price)) leaves you \(Economy.credits(profile.credits - car.price)). "
+                + "This becomes your selected car in the garage.",
             confirm: "BUY FOR \(Economy.credits(car.price))", tint: UI.amber) { [weak self] in
             guard let self else { return }
             if self.profile.buy(car) {
                 UI.haptic(.heavy)
                 Toast.show("\(car.design.name) IS YOURS", in: self.view, color: UI.green)
+            } else {
+                self.show(self.showroom.index)
+                Toast.show("PURCHASE UNAVAILABLE", in: self.view, color: UI.amber)
             }
         }
         present(sheet, animated: true)

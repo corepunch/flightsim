@@ -342,7 +342,7 @@ final class StatBars: UIView {
     private let numbers: [UILabel]
     var tint = UI.cyan
 
-    init(compact: Bool = false) {
+    init(compact: Bool = false, showsComparison: Bool = false) {
         numbers = CarSpec.statNames.map { _ in UI.label("", UI.digits(11, .semibold), UI.faint, align: .right) }
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -364,7 +364,7 @@ final class StatBars: UIView {
                 bar.heightAnchor.constraint(equalToConstant: 5),
                 numbers[i].trailingAnchor.constraint(equalTo: row.trailingAnchor),
                 numbers[i].centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                numbers[i].widthAnchor.constraint(equalToConstant: 28),
+                numbers[i].widthAnchor.constraint(equalToConstant: showsComparison ? 72 : 28),
             ])
             return row
         }
@@ -380,7 +380,8 @@ final class StatBars: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(_ ratings: [Float], preview: [Float]? = nil, tint: UIColor? = nil, animated: Bool) {
+    func set(_ ratings: [Float], preview: [Float]? = nil, comparison: [Float]? = nil,
+             tint: UIColor? = nil, animated: Bool) {
         if let tint { self.tint = tint }
         let previews = preview ?? ratings
         let apply = {
@@ -392,7 +393,13 @@ final class StatBars: UIView {
             }
         }
         for (i, label) in numbers.enumerated() {
-            label.text = "\(Int((ratings[i] * 100).rounded()))"
+            let value = Int((ratings[i] * 100).rounded())
+            if let comparison {
+                let delta = value - Int((comparison[i] * 100).rounded())
+                label.text = "\(value)   (\(delta > 0 ? "+" : "")\(delta))"
+            } else {
+                label.text = "\(value)"
+            }
             label.textColor = previews[i] > ratings[i] + 0.001 ? UI.green : UI.faint
         }
         if animated {

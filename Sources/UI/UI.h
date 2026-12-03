@@ -883,6 +883,8 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size);
 // Pointer input, in the screen's coordinates. A click on a button, a row or a
 // menu choice reaches the delegate and returns YES.
 - (BOOL)activateAt:(CGPoint)point;
+- (BOOL)activateAction:(NSString *)action;
+- (void)focusAction:(NSString *)action;
 - (void)beginAt:(CGPoint)point;
 - (void)endPress;
 // Scrolls the Report under the point; NO when there is none there.
