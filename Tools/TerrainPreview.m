@@ -5,6 +5,7 @@
 //
 //   make build/tools/TerrainPreview
 //   build/tools/TerrainPreview [current|procedural|engine|all|bench|compare] [outdir] [width] [height]
+//   build/tools/TerrainPreview engine <outdir> <width> <height> <satellite.png>
 //   build/tools/TerrainPreview reference [outdir] [width] [height] <exported-terrain.glb> [scenery-directory] [look.json]
 //
 // bench prints GPU milliseconds per frame of the engine clipmap at the given size instead
@@ -491,12 +492,13 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
 
 // MARK: - Game clipmap
 
-static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOOL fixedTerrain) {
+static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOOL fixedTerrain, NSURL *satellite) {
     id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Resources/Shaders"]];
     if (!library) return;
     ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:128 treeCells:96
                                                                mapTexels:1024 hdr:NO fixedTerrain:fixedTerrain];
     terrain.environment = PatrolEnvironment();
+    [terrain setSatelliteImage:satellite width:5120];
     terrain.sunDirection = kSun;
     SCNScene *scene = [SCNScene scene];
     [scene.rootNode addChildNode:terrain.node];
@@ -705,8 +707,9 @@ int main(int argc, const char *argv[]) {
         BOOL compare = [mode isEqualToString:@"compare"];
         if (all || [mode isEqualToString:@"current"]) RenderCurrent(device, outDir, size);
         if (all || [mode isEqualToString:@"procedural"]) RenderProcedural(device, outDir, size);
-        if (all || compare || [mode isEqualToString:@"engine"]) RenderEngine(device, outDir, size, NO);
-        if (compare) RenderEngine(device, outDir, size, YES);
+        NSURL *satellite = argc > 5 && [mode isEqualToString:@"engine"] ? [NSURL fileURLWithPath:@(argv[5])] : nil;
+        if (all || compare || [mode isEqualToString:@"engine"]) RenderEngine(device, outDir, size, NO, satellite);
+        if (compare) RenderEngine(device, outDir, size, YES, nil);
         if (compare || [mode isEqualToString:@"bench"]) BenchEngine(device, outDir, size, compare);
     }
     return 0;

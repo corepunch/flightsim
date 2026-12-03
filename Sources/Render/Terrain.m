@@ -1,9 +1,10 @@
 #import "Render.h"
+#import <MetalKit/MetalKit.h>
 
 enum { kMaxMapLevels = 10 };
 
 typedef struct {
-    simd_float4 camera, sun, fog, misc, trees, map, heights;
+    simd_float4 camera, sun, fog, misc, trees, map, heights, satellite;
     simd_float4 mapOrigin[kMaxMapLevels];
 } TerrainParams;
 
@@ -63,6 +64,7 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
     id<MTLTexture> _treeAtlas;
     BOOL _treeAtlasReady;
     SCNMaterial *_skyMaterial;
+    SCNMaterial *_terrainMaterial;
     int _mapTexels, _mapLevels;
     simd_int2 _mapOrigin[kMaxMapLevels];
     BOOL _mapFilled;
@@ -187,6 +189,7 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
                                                                  vectorCount:side * side floatComponents:YES componentsPerVector:3
                                                            bytesPerComponent:sizeof(float) dataOffset:0 dataStride:sizeof(simd_float3)];
     SCNMaterial *material = [self materialWithLibrary:library vertex:@"terrainVertex" fragment:@"terrainFragment"];
+    _terrainMaterial = material;
     SCNGeometry *geometries[kVariants];
     for (int i = 0; i < kVariants; i++) {
         SCNGeometryElement *element = i == 0 ? [self elementWithHole:NO dx:0 dz:0]
@@ -331,6 +334,18 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
     _params.fog = simd_make_float4(LinearChannel(environment.fogColor.x), LinearChannel(environment.fogColor.y),
                                    LinearChannel(environment.fogColor.z), environment.fogStart);
     _params.misc.x = environment.fogEnd;
+}
+
+- (void)setSatelliteImage:(NSURL *)image width:(float)width {
+    if (!image || !(width > 0) || !_terrainMaterial) return;
+    NSError *error = nil;
+    MTKTextureLoader *loader = [[MTKTextureLoader alloc] initWithDevice:_device];
+    id<MTLTexture> texture = [loader newTextureWithContentsOfURL:image
+        options:@{ MTKTextureLoaderOptionSRGB: @YES, MTKTextureLoaderOptionGenerateMipmaps: @YES } error:&error];
+    if (!texture) { NSLog(@"Could not load terrain image %@: %@", image.lastPathComponent, error.localizedDescription); return; }
+    [_terrainMaterial setValue:[SCNMaterialProperty materialPropertyWithContents:texture] forKey:@"satelliteImage"];
+    _terrainMaterial.program.fragmentFunctionName = @"terrainSatelliteFragment";
+    _params.satellite.x = 1.0f / width;
 }
 
 - (void)setSunDirection:(simd_float3)sunDirection {

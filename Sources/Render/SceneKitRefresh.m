@@ -87,6 +87,11 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
             _terrain = [[ProceduralTerrain alloc] initWithLibrary:[ProceduralTerrain libraryWithDevice:device shaderDirectory:shaders]
                                                             cells:cells treeCells:treeCells mapTexels:mapTexels hdr:hdr fixedTerrain:fixedTerrain];
             _terrain.environment = definition;
+            if (definition.terrainImage.length) {
+                NSURL *image = FSURL(@"Data/Terrain", definition.terrainImage, @"jpg");
+                if (!image) NSLog(@"Could not load terrain image %@", definition.terrainImage);
+                [_terrain setSatelliteImage:image width:definition.terrainImageSize];
+            }
             _node = _terrain.node;
         } else {
             NSURL *url = BackdropAsset(definition.model, @"Models", @"scn");
