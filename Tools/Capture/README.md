@@ -14,7 +14,7 @@ xcrun simctl list devices available
 ./Tools/Capture/record-bastion-preview.sh "$ipad_device" "$gallery/ipad-recordings"
 ./Tools/Capture/record-bastion-preview.sh "$iphone_device" "$gallery/iphone-recordings"
 ./Tools/Capture/render-bastion-store.sh
-xcrun swiftc -parse-as-library Tools/Capture/StorePreview.swift -o "$gallery/StorePreview"
+xcrun clang -fobjc-arc -fmodules Tools/Capture/StorePreview.m -framework AVFoundation -framework ImageIO -o "$gallery/StorePreview"
 "$gallery/StorePreview" "$gallery/ipad-recordings" "$gallery/BastionWing-AppPreview-iPad.mp4" ipad
 "$gallery/StorePreview" "$gallery/iphone-recordings" "$gallery/BastionWing-AppPreview-iPhone.mp4" iphone
 ```
@@ -27,7 +27,7 @@ App Preview recording on the selected device before starting.
 The storefront set in `$gallery/Dynamic` opens with two uncaptioned spaceflight
 images. The other two add portraits and dialogue from the game to scenes
 with room for both. `StoreDialogue.m` controls those overlays.
-`StorePreview.swift` edits the live captures at 30 fps and uses
+`StorePreview.m` edits the live captures at 30 fps and uses
 the game's Lancer Flight score. Upload the two MP4s to the App Preview slots
 for their devices. The separate staged trailer below is for promotion.
 
