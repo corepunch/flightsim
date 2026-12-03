@@ -156,35 +156,11 @@ It is a source for reference or optional photo-derived artwork. Woodland,
 farmland and exposed rock can be cropped and color-graded into reusable tiles
 when a map calls for it. [IGN imagery and downloads](https://www.data.gouv.fr/datasets/bd-ortho-r)
 
-### Reproduce the flyover
+## Satellite ground images
 
-The [generator](Tools/generate-river-valley.py) needs Python, NumPy and Pillow.
-Build Dawn Patrol to bake the SE5a model for the preview. From the repository
-root, render the two versions with the same seed and camera.
-
-```sh
-make macos GAME=DawnPatrol
-make build/tools/TerrainPreview
-python3 Tools/generate-river-valley.py build/TerrainFlat
-python3 Tools/generate-river-valley.py build/TerrainAtlas --atlas
-build/tools/TerrainPreview reference build/TerrainFlat 1440 810 \
-  build/TerrainFlat/terrain.glb '' build/TerrainFlat/look.json
-build/tools/TerrainPreview reference build/TerrainAtlas 1440 810 \
-  build/TerrainAtlas/terrain.glb '' build/TerrainAtlas/look.json
-```
-
-Each output folder contains `ac04-flyover.png` and a SceneKit scene
-(`ac04-ground.scn`) that can be passed to the ship preview via `r_previewMap`.
-
-## Satellite-style tile maps
-
-[Tools/generate-satellite-map.py](Tools/generate-satellite-map.py) and the
-[satmap](Tools/satmap) package generate a ground map in the Ace Combat 04
-layout: a 256 × 256 cell placement table over an indexed atlas of 64 × 64
-tiles, with a heightmap of two samples per cell. The imagery is generated
-artwork; no photograph or extracted texel goes into it. The reference's
-continuous overhead image supplied measurements only: tone quantiles, woodland
-share and how woodland follows height.
+The prototype generated a single 4096 × 4096 ground image with continuous
+colour variation. The measurements below compare that experiment with
+Map 001. Dawn Patrol’s playable Dordogne map uses IGN data.
 
 ### How the tiles are reused
 
@@ -225,6 +201,25 @@ base's border tiles and border heights and reassembles exactly from the atlas.
 
 ### Measured against the reference
 
+The seed-4 comparison before the flyover scale and bank adjustment uses whole-map ground colour and normalized
+elevation, sampled at the reference's 512 × 512 grid. The closing edge of the
+generated grid is omitted for these measurements. Height correlation compares
+adjacent rows. The RGB columns give the 95th percentile of each channel
+after reducing the ground image to 512 × 512.
+
+| Map | Metric | AC04 | Generator before | Generator after |
+|---|---|---:|---:|---:|
+| 001 farmland | Adjacent height correlation | 0.925 | 0.797 | 0.926 |
+| 001 farmland | 90th-percentile height step, relative to peak | 0.118 | 0.194 | 0.117 |
+| 010 highland | Adjacent height correlation | 0.970 | 0.692 | 0.965 |
+| 010 highland | Zero elevation share | 62.6% | 62.7% | 61.4% |
+| 010 highland | 95th-percentile ground RGB | 55, 59, 47 | 77, 77, 67 | 51, 55, 41 |
+
+Hill outlines and erosion in the heightfield now operate at longer
+wavelengths. Fine relief remains in the ground colour. Highland groups its
+mesa and butte patches into upland regions separated by stretches of wooded
+plain. Both themes generate their layout and artwork from the selected seed.
+
 Both columns are the four by four patches around the airfield, at native
 resolution. Colours are 8-bit RGB.
 
@@ -242,28 +237,9 @@ resolution. Colours are 8-bit RGB.
 Known gaps: farmland has less fine detail than the photograph, villages are
 sparser and simpler, roads ignore slope, there are no streams, and the whole
 map shows the base patch's repeat more plainly than Map 001 does. The atlas
-has no gutters, as the extracted one has none; `TerrainPreview` and the game
-do not read these files yet.
-
-### Reproduce
-
-The generator needs Python, NumPy and Pillow; comparing needs only Pillow. A
-run takes about a minute, or 12 seconds with `--supersample 1`.
-
-```sh
-python3 Tools/generate-satellite-map.py generate build/SatelliteMap --seed 4
-python3 Tools/generate-satellite-map.py compare \
-  references/ace-combat-4/overhead/map-001-hero-native.png \
-  build/SatelliteMap/hero.png build/SatelliteMap/compare-hero.png
-python3 Tools/generate-satellite-map.py compare \
-  references/ace-combat-4/extracted/terrain/map-001/tiles.png \
-  build/SatelliteMap/tiles.png build/SatelliteMap/compare-atlas.png
-```
-
-The output folder holds `tiles.png`, `layout.png` (16-bit entries: tile number,
-bit 10 mirrors, bit 11 flips), `heightmap.png` (16-bit centimetres, 513 × 513),
-`map.json`, and two previews: `hero.png` for the comparison above and
-`overhead.png` for the whole map.
+has no gutters on disk. The tiled flyover exporter adds gutters before
+packing it into the preview scene. Live procedural terrain uses its
+existing ground maps.
 
 ## Dawn Patrol fixed terrain comparison
 
