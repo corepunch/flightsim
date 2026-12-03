@@ -92,14 +92,29 @@ typedef void (^StoreProductCompletion)(SKProduct *product);
     };
     [operation.request start];
 }
+- (void)mergeReceipt {
+    NSURL *url = NSBundle.mainBundle.appStoreReceiptURL;
+    NSData *receipt = url ? [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil] : nil;
+    NSSet<NSString *> *products = StoreReceiptProducts(receipt);
+    if (!products) return;
+    NSMutableSet *owned = [self.owned mutableCopy];
+    if ([products containsObject:Campaign]) [owned addObject:Campaign];
+    if ([products containsObject:Hosting]) [owned addObject:Hosting];
+    if (![owned isEqualToSet:self.owned] && ![self saveOwned:owned]) {
+        [self.lock lock]; self.owned = owned; [self.lock unlock];
+    }
+}
 - (void)start:(BOOL (^)(NSInteger, NSString *))delivery {
     if (delivery) self.delivery = delivery;
     if (self.started) { [self refresh]; return; }
     self.started = YES;
+    [self mergeReceipt];
     [[SKPaymentQueue defaultQueue] addTransactionObserver:self];
 }
 - (void)refresh {
-    if (self.started) [self paymentQueue:SKPaymentQueue.defaultQueue updatedTransactions:SKPaymentQueue.defaultQueue.transactions];
+    if (!self.started) return;
+    [self mergeReceipt];
+    [self paymentQueue:SKPaymentQueue.defaultQueue updatedTransactions:SKPaymentQueue.defaultQueue.transactions];
 }
 - (void)notice:(NSString *)message {
     UIViewController *presenter = self.presenter; NSArray *labels = self.labels;
@@ -172,13 +187,13 @@ typedef void (^StoreProductCompletion)(SKProduct *product);
             [queue finishTransaction:transaction]; break;
         case SKPaymentTransactionStatePurchased:
         case SKPaymentTransactionStateRestored: {
-            // Transactions are trusted as delivered by StoreKit, without receipt validation.
+            // Trust StoreKit transactions and the receipt without verifying its signature.
             BOOL delivered = NO;
             if ([product isEqualToString:Credits]) {
                 NSString *identifier = transaction.transactionState == SKPaymentTransactionStateRestored ? transaction.originalTransaction.transactionIdentifier : transaction.transactionIdentifier;
                 delivered = identifier.length && self.delivery && self.delivery(5000, identifier);
             } else if ([product isEqualToString:Campaign] || [product isEqualToString:Hosting]) {
-                delivered = [self owns:product] || [self saveOwned:[self.owned setByAddingObject:product]];
+                delivered = [self saveOwned:[self.owned setByAddingObject:product]];
             } else break;
             if (delivered) [queue finishTransaction:transaction];
             else if (self.restoring && transaction.transactionState == SKPaymentTransactionStateRestored) self.restoreDeliveryFailed = YES;
