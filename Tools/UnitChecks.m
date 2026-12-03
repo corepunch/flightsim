@@ -112,15 +112,24 @@ static void CheckShop(void) {
     CHECK(ShopActivateItem(wallet, catalog, kite) && [CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
 
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:@{
-        @"credits": @12, @"purchased": @[@6], @"transactions": @[@42],
+        @"credits": @12, @"purchased": @[@6], @"transactions": @[@42, @(UINT64_MAX)],
         @"rewardedMissions": @[@"legacy"], @"ship": @0, @"upgrades": @8,
     } options:0 error:nil];
     CHECK([legacy writeToURL:url options:NSDataWritingAtomic error:nil]);
     wallet = [[ShopWallet alloc] initWithURL:url];
     effects = CampaignHangarStats(wallet.loadout.upgrades);
     CHECK([wallet recordMission:@"legacy" stars:3 catalog:catalog] == 0);
-    CHECK([wallet deliverCredits:5000 transaction:42] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"42"] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"18446744073709551615"] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK(![wallet deliverCredits:5000 transactionIdentifier:@""]);
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"store-id-unique"]);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"store-id-unique"] && [wallet balanceForCatalog:catalog] == 5012);
     CHECK(effects.secondaryRounds == 2 && fabsf(effects.secondaryDamage - 1.15f) < 0.001f);
+    CHECK([[@"invalid" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:url options:NSDataWritingAtomic error:nil]);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK(![wallet deliverCredits:5000 transactionIdentifier:@"retry-me"]);
+    CHECK([wallet balanceForCatalog:catalog] == 600);
     [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
 
     NSString *game = FSGame();
