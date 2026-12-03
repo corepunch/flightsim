@@ -67,7 +67,7 @@ static simd_float3 HSV(float h, float s, float v) {
     float total=0; int weakest=0, strongest=0;
     for (int i=0;i<4;i++) { ratings[i]=fmaxf(0.12f,fminf(1,raw[i]*budget/sum)); total+=ratings[i]; if (ratings[i]<ratings[weakest]) weakest=i; }
     if (budget-total>0) ratings[weakest]=fminf(1,ratings[weakest]+budget-total);
-    for (int i=1;i<4;i++) if (ratings[i]>=ratings[strongest]) strongest=i;
+    for (int i=1;i<4;i++) if (ratings[i]>ratings[strongest]) strongest=i;
     _spec=[[CarSpec alloc] initWithRatings:@[@(ratings[0]),@(ratings[1]),@(ratings[2]),@(ratings[3])]];
     NSInteger tail=RandomIndex(&rng,3); float nose=RandomFloat(&rng,0,1), rims=RandomFloat(&rng,0,1), lip=RandomFloat(&rng,0,1), aero=RandomFloat(&rng,0,1);
     float mean=(ratings[0]+ratings[1]+ratings[2]+ratings[3])/4, fast=ratings[0]/mean, strong=ratings[1]/mean, agile=ratings[2]/mean, tough=ratings[3]/mean;

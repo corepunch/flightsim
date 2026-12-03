@@ -126,6 +126,8 @@ BOOL RacePhysicsDiagnosticsEnabled(void);
 typedef NS_ENUM(NSInteger, CarMeshSlot) { CarMeshSlotPaint, CarMeshSlotAccent, CarMeshSlotMetal, CarMeshSlotGlass, CarMeshSlotGlow };
 
 NSArray<NSNumber *> *CarMeshSlotAllCases(void);
+NSValue *CarMeshBoxPoint(simd_float3 point);
+simd_float3 CarMeshUnboxPoint(NSValue *value);
 
 // MARK: - CarMeshHeadlightMount
 // The position and size of one headlight.
