@@ -41,7 +41,12 @@ static float2 cloudAt(texture2d<float> atlas, float3 p) {
     return mix(lower, upper, fract(z));
 }
 
-fragment float4 cloudVolumeFragment(CloudFragment in [[stage_in]], bool front [[front_facing]],
+struct CloudSample {
+    float4 colour [[color(0)]];
+    float depth [[depth(any)]];
+};
+
+fragment CloudSample cloudVolumeFragment(CloudFragment in [[stage_in]], bool front [[front_facing]],
                                     constant CloudFrame &scn_frame [[buffer(0)]],
                                     constant CloudParams &cloud [[buffer(2)]],
                                     texture2d<float> densityAtlas [[texture(0)]]) {
@@ -62,17 +67,19 @@ fragment float4 cloudVolumeFragment(CloudFragment in [[stage_in]], bool front [[
 
     float3 invSize = 1.0 / cloud.size.xyz;
     float phase = pow(saturate(dot(ray, cloud.sun.xyz)), 8.0);
-    float3 ambient = float3(0.47, 0.58, 0.73);
-    float3 sunlight = float3(1.0, 0.91, 0.75) * (0.50 + 0.45 * sqrt(cloud.sun.w) + 0.24 * phase);
+    float3 ambient = float3(0.21, 0.26, 0.34);
+    float3 sunlight = float3(1.0, 0.91, 0.75) * (0.18 + 0.20 * sqrt(cloud.sun.w) + 0.08 * phase);
     float extinction = 5.0 / cloud.size.y;
     float stepLength = (exit - entry) / 32.0;
     float jitter = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));
     float4 sum = 0.0;
+    float firstDensity = exit;
     for (int i = 0; i < 32 && sum.a < 0.99; ++i) {
         float t = entry + (float(i) + jitter) * stepLength;
         float3 p = (origin + ray * t) * invSize + 0.5;
         float2 sample = cloudAt(densityAtlas, p);
         if (sample.x < 0.005) continue;
+        firstDensity = min(firstDensity, t);
         float3 colour = ambient * mix(0.76, 1.0, p.y) + sunlight * sample.y;
         float haze = 0.32 * (1.0 - exp(-t / cloud.haze.w));
         colour = mix(colour, cloud.haze.xyz, haze);
@@ -80,5 +87,8 @@ fragment float4 cloudVolumeFragment(CloudFragment in [[stage_in]], bool front [[
         sum += float4(colour * alpha, alpha);
     }
     if (sum.a < 0.002) discard_fragment();
-    return float4(sum.rgb / sum.a, sum.a);
+    // Test against the first visible density rather than the surface of the proxy box.
+    float4 hit = scn_frame.viewProjectionTransform * float4(origin + ray * firstDensity + cloud.centre.xyz, 1);
+    // SceneKit blends custom shader output as premultiplied RGBA.
+    return { sum, saturate(hit.z / hit.w) };
 }
