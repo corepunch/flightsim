@@ -170,7 +170,7 @@ flags and for data sources (a `ListModel` for a `List`, `MenuChoice`s for a
 `ScreenTreeLayout` (`Common/ScreenTree.m`) load and solve a tree without drawing,
 so the unit checks load every game's files and pin the solver's geometry.
 `UIScreenView` draws the result for the flight games and `ScreenTreeView`
-(`Games/Racing/Sources/Racing/UI/ScreenTree.swift`) for Arcline.
+(`Games/Racing/Sources/Racing/UI/ScreenTree.m`) for Arcline.
 
 How the controls look is the skin's: `"style"` (`ScreenSkinStyle`: `neon`, lit
 and glowing, or `heritage`, flat and painted) and the `accent` colour in a
@@ -285,7 +285,7 @@ Make builds and packages the apps with the installed Apple SDK tools:
 
 The native flight Makefile and `Tools/iOS.mk` compile FlightSim. `build.sh`
 is the flight bundle helper. `Games/Racing/Makefile` compiles and packages
-the Swift app directly. See [Tools/IOS.md](Tools/IOS.md) for device commands
+the Arcline app directly. See [Tools/IOS.md](Tools/IOS.md) for device commands
 and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 
 ## Checks

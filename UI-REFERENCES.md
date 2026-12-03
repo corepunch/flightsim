@@ -2,7 +2,7 @@
 
 What the screen layout language and the skin
 (`Sources/Shared/ScreenTree/ScreenTree.h`, `Sources/UI/UISkin.m`,
-`Games/Racing/Sources/Racing/UI/ScreenTree.swift`) are measured against. The
+`Games/Racing/Sources/Racing/UI/ScreenTree.m`) are measured against. The
 games are played on a phone in the hand, on a tablet, and on a Mac or a
 television from across a room, so the measurements have to hold for a fingertip
 and for a screen ten feet away.

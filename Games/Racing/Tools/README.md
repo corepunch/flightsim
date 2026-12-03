@@ -1,7 +1,7 @@
 # Generated tracks
 
 Everything in a circuit is generated at launch from a `TrackDefinition`
-(`Sources/Racing/Track/TrackDefinition.swift`): the master curve and its
+(`Sources/Racing/Track/TrackDefinition.m`): the master curve and its
 deformers, the swept road hull, the city around it and every texture.
 
 Launch arguments: `-autostart YES` skips the menu and starts a race; `-track <0...3>`
