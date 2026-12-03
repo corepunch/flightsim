@@ -1,5 +1,12 @@
 #import "../Racing.h"
 
+@interface UDPLink (BrowserRetry)
+- (void)startQueue:(dispatch_queue_t)queue
+        retryDelay:(double)retryDelay
+           receive:(void (^)(NSData *))receive
+            failed:(void (^)(NSString *))failed;
+@end
+
 @implementation LANServerInfo
 - (instancetype)initWithName:(NSString *)name
                     endpoint:(nw_endpoint_t)endpoint
@@ -103,7 +110,7 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
           dispatch_source_cancel(self->_timer);
       self->_timer = nil;
       for (BrowserProbe *p in self->_probes.allValues)
-          [p.link close];
+          nw_connection_cancel(p.link.connection);
       [self->_probes removeAllObjects];
       [self publish];
     });
@@ -145,7 +152,7 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
               nw_endpoint_t e = nw_browse_result_copy_endpoint(oldResult);
               NSString *key = EndpointKey(e);
               BrowserProbe *p = strong->_probes[key];
-              [p.link close];
+              nw_connection_cancel(p.link.connection);
               [strong->_probes removeObjectForKey:key];
               [strong publish];
           }
@@ -178,6 +185,7 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
         _probes[key] = p;
         __weak LANBrowser *weak = self;
         [p.link startQueue:_queue
+                retryDelay:0.5
                    receive:^(NSData *packet) {
                      LANBrowser *strong = weak;
                      if (strong)

@@ -34,7 +34,7 @@
 }
 @end
 static void UDPReceive(nw_connection_t connection, dispatch_queue_t queue, void (^handler)(NSData *),
-                       BOOL (^stopped)(void)) {
+                       BOOL (^stopped)(void), double retryDelay) {
     __weak nw_connection_t weakConnection = connection;
     nw_connection_receive_message(connection, ^(dispatch_data_t content, nw_content_context_t context, bool complete,
                                                 nw_error_t error) {
@@ -50,11 +50,11 @@ static void UDPReceive(nw_connection_t connection, dispatch_queue_t queue, void 
       if (!current || stopped())
           return;
       if (error)
-          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), queue, ^{
-            UDPReceive(current, queue, handler, stopped);
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(retryDelay * NSEC_PER_SEC)), queue, ^{
+            UDPReceive(current, queue, handler, stopped, retryDelay);
           });
       else
-          UDPReceive(current, queue, handler, stopped);
+          UDPReceive(current, queue, handler, stopped, retryDelay);
     });
 }
 @implementation UDPLink {
@@ -71,6 +71,12 @@ static void UDPReceive(nw_connection_t connection, dispatch_queue_t queue, void 
     return _connection;
 }
 - (void)startQueue:(dispatch_queue_t)queue receive:(void (^)(NSData *))receive failed:(void (^)(NSString *))failed {
+    [self startQueue:queue retryDelay:0.1 receive:receive failed:failed];
+}
+- (void)startQueue:(dispatch_queue_t)queue
+        retryDelay:(double)retryDelay
+           receive:(void (^)(NSData *))receive
+            failed:(void (^)(NSString *))failed {
     _queue = queue;
     nw_connection_set_queue(_connection, queue);
     __weak UDPLink *weakSelf = self;
@@ -86,10 +92,13 @@ static void UDPReceive(nw_connection_t connection, dispatch_queue_t queue, void 
       }
     });
     nw_connection_start(_connection);
-    UDPReceive(_connection, queue, receive, ^BOOL {
-      UDPLink *strong = weakSelf;
-      return !strong || strong->_stopped;
-    });
+    UDPReceive(
+        _connection, queue, receive,
+        ^BOOL {
+          UDPLink *strong = weakSelf;
+          return !strong || strong->_stopped;
+        },
+        retryDelay);
 }
 - (void)send:(NSData *)packet {
     packet = [packet copy];
