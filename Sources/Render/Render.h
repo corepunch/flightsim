@@ -393,8 +393,10 @@ typedef struct {
 // (5, 10 and 20 m apart) have twice as many; 0 draws none.
 // mapTexels: texels per edge of each ground map level, a power of two from 256 to 2048; the
 // finest level is a metre per texel, so 1024 holds a kilometre around the camera at full detail.
+// fixedTerrain compares world-centred maps baked at 8 m per texel with a coarser tree
+// lattice of cutout cards. It keeps the geometry clipmap, lighting and sky.
 - (instancetype)initWithLibrary:(id<MTLLibrary>)library cells:(NSUInteger)cells treeCells:(NSUInteger)treeCells
-                      mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr;
+                      mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr fixedTerrain:(BOOL)fixedTerrain;
 
 @property (nonatomic, readonly) SCNNode *node;        // the clipmap rings
 @property (nonatomic, readonly) SCNNode *skyNode;     // the dome; follows the camera

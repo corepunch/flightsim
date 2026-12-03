@@ -11,6 +11,7 @@
 // throttle and boost, the guns fire in turn and the camera circles.
 //
 //   KestrelFrontier --preview-ship <ship> [game]
+//   Add +set r_previewMap <local.scn> for a one-plane flyover of an external map.
 //   M shows the points (green guns, orange nozzles, white cockpit eye),
 //   Space holds the camera, Q quits.
 
@@ -62,12 +63,14 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
     NSWindow *_window;
     PreviewView *_view;
     SceneKitRefresh *_refresh;
+    SCNScene *_referenceMap;
     RefModel _model;
     SCNNode *_markers;
     double _start, _last, _lastShot, _angle;
     int _gun;
     PreviewBolt _bolts[PREVIEW_BOLTS];
     BOOL _holding;
+    double _flyoverTime;
 }
 
 + (int)runWithShip:(NSString *)ship game:(NSString *)game {
@@ -81,6 +84,17 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
     ShipPreview *preview = [ShipPreview new];
     preview->_ship = [ship copy];
     preview->_def = def;
+    NSString *map = [Cvar get:@"r_previewMap" defaultValue:@"" flags:0
+                         help:@"External SceneKit map for the single-aircraft preview"].string;
+    if (map.length) {
+        NSURL *url = [NSURL fileURLWithPath:[map stringByExpandingTildeInPath]];
+        NSError *error = nil;
+        preview->_referenceMap = [SCNScene sceneWithURL:url options:nil error:&error];
+        if (!preview->_referenceMap) {
+            fprintf(stderr, "Cannot open preview map: %s\n", error.localizedDescription.UTF8String ?: url.fileSystemRepresentation);
+            return 2;
+        }
+    }
     NSApplication *app = NSApplication.sharedApplication;
     app.activationPolicy = NSApplicationActivationPolicyRegular;
     app.delegate = preview;
@@ -108,7 +122,14 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
     _model = [_refresh registerModel:[@"ship:" stringByAppendingString:_ship]];
     [_refresh upload:nil];
     [_refresh endRegistration];
-    [self buildMarkers];
+    if (_referenceMap) {
+        _window.title = [NSString stringWithFormat:@"%@  •  Space hold, Q quit", L10nExpand(@(_def->displayName))];
+        _view.scene.background.contents = [NSColor colorWithRed:0.66 green:0.75 blue:0.83 alpha:1];
+        _view.technique = nil;
+        [_view.scene.rootNode addChildNode:[_referenceMap.rootNode clone]];
+    } else {
+        [self buildMarkers];
+    }
 
     __weak ShipPreview *weak = self;
     _view.onKey = ^(unichar key) {
@@ -142,12 +163,26 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 
+- (void)drawReferenceFlyover:(float)dt {
+    if (!_holding) _flyoverTime += dt;
+    float angle = (float)fmod(_flyoverTime * 0.045, 2 * M_PI);
+    simd_float3 position = simd_make_float3(sinf(angle) * 950.0f, 115.0f, cosf(angle) * 950.0f);
+    simd_float3 forward = simd_make_float3(cosf(angle), 0.0f, -sinf(angle));
+    RefEntity ship = { .key = 1, .kind = EntityFighter, .model = _model, .origin = position,
+                       .orientation = LookAt(position, position + forward).orientation, .throttle = 0.67f, .hull = 1 };
+    [_refresh addEntity:&ship];
+    simd_float3 eye = position - forward * 29.0f + simd_make_float3(0, 9.0f, 0);
+    [_refresh setCamera:LookAt(eye, position + forward * 28.0f - simd_make_float3(0, 7.0f, 0))];
+    [_refresh endFrame];
+}
+
 - (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
     if (!_start) _start = _last = time;
     double t = time - _start;
     float dt = (float)MIN(0.1, time - _last);
     _last = time;
     [_refresh beginFrame:time];
+    if (_referenceMap) { [self drawReferenceFlyover:dt]; return; }
 
     // Idle, a climb to full throttle, a burst of boost, back to idle.
     double u = fmod(t, kThrottleCycle) / kThrottleCycle;

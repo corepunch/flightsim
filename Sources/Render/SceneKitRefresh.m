@@ -47,17 +47,19 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @property (nonatomic, readonly) NSURL *sky;
 @property (nonatomic, readonly) ProceduralTerrain *terrain;
 - (instancetype)initWithDefinition:(LevelEnvironment)definition device:(id<MTLDevice>)device cells:(NSUInteger)cells
-                         treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr;
+                         treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr
+                      fixedTerrain:(BOOL)fixedTerrain;
 @end
 @implementation WorldBackdrop
 - (instancetype)initWithDefinition:(LevelEnvironment)definition device:(id<MTLDevice>)device cells:(NSUInteger)cells
-                         treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr {
+                         treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr
+                      fixedTerrain:(BOOL)fixedTerrain {
     if ((self = [super init])) {
         _definition = definition;
         if (definition.terrain) {
             NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal" subdirectory:@"Shaders"] URLByDeletingLastPathComponent];
             _terrain = [[ProceduralTerrain alloc] initWithLibrary:[ProceduralTerrain libraryWithDevice:device shaderDirectory:shaders]
-                                                            cells:cells treeCells:treeCells mapTexels:mapTexels hdr:hdr];
+                                                            cells:cells treeCells:treeCells mapTexels:mapTexels hdr:hdr fixedTerrain:fixedTerrain];
             _terrain.environment = definition;
             _node = _terrain.node;
         } else {
@@ -114,7 +116,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     double _time;
     float _dt;
     SCNMaterial *_tracer;
-    Cvar *_shadowSize, *_terrainGrid, *_terrainTrees, *_terrainMap;
+    Cvar *_shadowSize, *_terrainGrid, *_terrainTrees, *_terrainMap, *_terrainFixed;
     Cvar *_post, *_bloom, *_vignette, *_spaceBloom;
     BOOL _postPending;      // the world was built on the load queue; the frame thread sets its technique
 }
@@ -139,6 +141,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                             help:@"Tree slots per edge of the near procedural tree ring (5 m apart), up to 256; the three far rings have twice as many; 0 draws none (applies on the next level)"];
         _terrainMap = [Cvar get:@"r_terrainMap" defaultValue:TARGET_OS_IOS ? @"512" : @"1024" flags:CVAR_ARCHIVE
                           help:@"Texels per edge of each procedural ground map level, a power of two from 256 to 2048, 8 bytes a texel; the finest level is a metre per texel (applies on the next level)"];
+        _terrainFixed = [Cvar get:@"r_terrainFixed" defaultValue:@"0" flags:0
+                            help:@"Compare fixed ground textures and cutout tree cards (applies on the next terrain level)"];
         _post = [Cvar get:@"r_post" defaultValue:@"1" flags:CVAR_ARCHIVE
                      help:@"Post-processes the frame: in space, high dynamic range with bloom; on terrain, bloom from the bright sky and a colour filter (applies on the next level)"];
         _bloom = [Cvar get:@"r_bloom" defaultValue:@"0.3" flags:CVAR_ARCHIVE
@@ -340,7 +344,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _nextBackdrop = [[WorldBackdrop alloc] initWithDefinition:environment device:_device
                                                         cells:(NSUInteger)MAX(0, _terrainGrid.integer)
                                                     treeCells:(NSUInteger)MAX(0, _terrainTrees.integer)
-                                                    mapTexels:(NSUInteger)MAX(0, _terrainMap.integer) hdr:_cameraNode.camera.wantsHDR];
+                                                    mapTexels:(NSUInteger)MAX(0, _terrainMap.integer) hdr:_cameraNode.camera.wantsHDR
+                                                 fixedTerrain:_terrainFixed.integer != 0];
     @synchronized (_pending) {
         [_pending addObject:_nextBackdrop.node];
         if (_nextBackdrop.terrain) [_pending addObject:_nextBackdrop.terrain.skyNode];
