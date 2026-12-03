@@ -93,9 +93,14 @@ and boost is unavailable. Ground impact at y=0 is fatal for player and AI aircra
 Landscape buildings and trees are visual scenery in this first slice.
 `environment` on a level names the authored landscape, sky panorama and fog.
 `environment.sunStrength` scales direct lighting for that backdrop (default 1).
-Optional `environment.clouds` entries name PNG sprites in `Textures/Clouds/` and
-set their world `position`, `width` and `height` in metres. The clouds face the
-flight camera and render independently of the terrain model.
+Optional `environment.clouds` entries name textures in `Textures/Clouds/` and
+set their world `position`, `width` and `height` in metres. Entries with
+`depth` use a baked volume. Its `.rg8` atlas stacks 48 slices of 64 × 32
+texels and stores density and sun transmittance in the red and green channels.
+Entries without depth use camera-facing PNG sprites for distant clouds.
+Run `python3 Games/DawnPatrol/Art/build_clouds.py` to rebake the Dordogne
+volumes after changing their shapes or dimensions. The bake uses the fixed
+backdrop sun direction in `SceneKitRefresh.m`.
 
 `Art/build_models.py` runs in Blender with `--background --factory-startup
 --disable-autoexec --python` and reproduces the OBJ/MTL files from the preserved

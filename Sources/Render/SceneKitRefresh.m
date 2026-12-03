@@ -59,6 +59,69 @@ static NSURL *BackdropAsset(NSString *name, NSString *folder, NSString *extensio
     return FSURL(directory.length ? directory : folder, name.lastPathComponent, extension);
 }
 
+static simd_float3 BackdropSunDirection(void) {
+    return simd_normalize(simd_make_float3(-0.4f, 0.7f, -0.5f));
+}
+
+static SCNNode *BackdropCloudVolume(LevelCloud *definition, LevelEnvironment environment, id<MTLDevice> device) {
+    enum { Width = 64, SliceHeight = 32, Slices = 48, BytesPerTexel = 2 };
+    NSURL *asset = BackdropAsset(definition.image, @"Textures", @"rg8");
+    NSData *data = asset ? [NSData dataWithContentsOfURL:asset] : nil;
+    if (data.length != Width * SliceHeight * Slices * BytesPerTexel) {
+        NSLog(@"Cloud volume: missing or invalid atlas %@", definition.image);
+        return nil;
+    }
+
+    static id<MTLLibrary> library;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"CloudVolume" withExtension:@"metal" subdirectory:@"Shaders"];
+        NSString *source = url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil;
+        NSError *error = nil;
+        if (source) library = [device newLibraryWithSource:source options:nil error:&error];
+        if (!library) NSLog(@"Cloud volume: shader unavailable %@", error);
+    });
+    if (!library) return nil;
+
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm
+                                                                                            width:Width
+                                                                                           height:SliceHeight * Slices
+                                                                                        mipmapped:NO];
+    descriptor.usage = MTLTextureUsageShaderRead;
+    id<MTLTexture> atlas = [device newTextureWithDescriptor:descriptor];
+    if (!atlas) return nil;
+    [atlas replaceRegion:MTLRegionMake2D(0, 0, descriptor.width, descriptor.height)
+             mipmapLevel:0 withBytes:data.bytes bytesPerRow:Width * BytesPerTexel];
+
+    const struct { simd_float4 centre, size, sun, haze; } params = {
+        .centre = simd_make_float4(definition.position, 0),
+        .size = simd_make_float4(definition.size, 0),
+        .sun = simd_make_float4(BackdropSunDirection(), environment.sunStrength),
+        .haze = simd_make_float4(environment.fogColor, environment.fogEnd),
+    };
+    SCNProgram *program = [SCNProgram new];
+    program.library = library;
+    program.vertexFunctionName = @"cloudVolumeVertex";
+    program.fragmentFunctionName = @"cloudVolumeFragment";
+    program.opaque = NO;
+    [program handleBindingOfBufferNamed:@"cloud" frequency:SCNBufferFrequencyPerShadable
+                            usingBlock:^(id<SCNBufferStream> stream, SCNNode *node, id<SCNShadable> shadable, SCNRenderer *renderer) {
+        [stream writeBytes:&params length:sizeof(params)];
+    }];
+
+    SCNBox *box = [SCNBox boxWithWidth:definition.size.x height:definition.size.y length:definition.size.z chamferRadius:0];
+    SCNMaterial *material = box.firstMaterial;
+    material.program = program;
+    material.doubleSided = YES;
+    material.blendMode = SCNBlendModeAlpha;
+    material.writesToDepthBuffer = NO;
+    [material setValue:[SCNMaterialProperty materialPropertyWithContents:atlas] forKey:@"densityAtlas"];
+    SCNNode *node = [SCNNode nodeWithGeometry:box];
+    node.simdPosition = definition.position;
+    node.castsShadow = NO;
+    return node;
+}
+
 // A translucent cloud has depth and parallax while the sky panorama remains at infinity.
 static SCNNode *BackdropCloud(LevelCloud *definition) {
     NSURL *image = BackdropAsset(definition.image, @"Textures", @"png");
@@ -109,7 +172,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
         }
         _skyClouds = [SCNNode node];
         for (LevelCloud *placement in definition.clouds) {
-            SCNNode *cloud = BackdropCloud(placement);
+            SCNNode *cloud = placement.size.z > 0 ? BackdropCloudVolume(placement, definition, device) : BackdropCloud(placement);
             if (cloud) [_skyClouds addChildNode:cloud];
         }
         _sky = BackdropAsset(definition.sky, @"Textures", @"jpg");
@@ -243,7 +306,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
 #endif
 }
 
-- (simd_float3)sunDirection { return _backdrop ? simd_normalize(simd_make_float3(-0.4f, 0.7f, -0.5f)) : _sky.sunDirection; }
+- (simd_float3)sunDirection { return _backdrop ? BackdropSunDirection() : _sky.sunDirection; }
 
 #pragma mark - World
 

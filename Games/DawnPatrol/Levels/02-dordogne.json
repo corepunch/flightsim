@@ -14,56 +14,14 @@
     "fogEnd": 5300,
     "sunStrength": 0.24,
     "clouds": [
-      {
-        "image": "Textures/Clouds/LowBank",
-        "position": [
-          700,
-          960,
-          -2500
-        ],
-        "width": 3700,
-        "height": 1500
-      },
-      {
-        "image": "Textures/Clouds/BrokenBank",
-        "position": [
-          2300,
-          1280,
-          -1500
-        ],
-        "width": 2600,
-        "height": 1400
-      },
-      {
-        "image": "Textures/Clouds/HighVapor",
-        "position": [
-          -2000,
-          1650,
-          -4100
-        ],
-        "width": 4700,
-        "height": 1350
-      },
-      {
-        "image": "Textures/Clouds/BrokenBank",
-        "position": [
-          4200,
-          1220,
-          3100
-        ],
-        "width": 4400,
-        "height": 1800
-      },
-      {
-        "image": "Textures/Clouds/LowBank",
-        "position": [
-          -2550,
-          1170,
-          4300
-        ],
-        "width": 4100,
-        "height": 1600
-      }
+      {"image": "Textures/Clouds/LowBank", "position": [700, 980, -2500], "width": 2400, "height": 600, "depth": 1150},
+      {"image": "Textures/Clouds/BrokenBank", "position": [2300, 1370, -1200], "width": 1550, "height": 720, "depth": 1050},
+      {"image": "Textures/Clouds/HighVapor", "position": [-2000, 1810, -4100], "width": 3700, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/Tower", "position": [4200, 1400, 3100], "width": 2050, "height": 1100, "depth": 1450},
+      {"image": "Textures/Clouds/LowBank", "position": [-2550, 1180, 4300], "width": 2400, "height": 600, "depth": 1150},
+      {"image": "Textures/Clouds/DistantBanks", "position": [8800, 2100, -11700], "width": 5800, "height": 5800},
+      {"image": "Textures/Clouds/DistantVeil", "position": [14300, 2500, -2600], "width": 7600, "height": 7600},
+      {"image": "Textures/Clouds/DistantScattered", "position": [-6800, 1400, -12800], "width": 6500, "height": 6500}
     ]
   },
   "loadout": { "torpedoes": 0 },

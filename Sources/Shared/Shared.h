@@ -714,12 +714,12 @@ typedef struct {
 NSString *LANLobbyEncode(LANLobbyInfo lobby);
 BOOL LANLobbyDecode(NSString *text, LANLobbyInfo *lobby);
 
-// A camera-facing cloud in the level's sky.
+// A cloud in world space. A positive depth selects a baked density volume.
 @interface LevelCloud : NSObject
 @property (nonatomic, readonly) NSString *image;
 @property (nonatomic, readonly) simd_float3 position;
-@property (nonatomic, readonly) simd_float2 size;
-- (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float2)size;
+@property (nonatomic, readonly) simd_float3 size;
+- (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float3)size;
 @end
 
 // Optional scenery; absent for a space level. Either an authored landscape model with a
