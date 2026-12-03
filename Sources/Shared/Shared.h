@@ -896,8 +896,28 @@ typedef struct {
 } GameExport;
 
 typedef GameExport *(*GetGameAPIFunc)(const GameImport *import);
-// The one symbol the game dylib exports.
-__attribute__((visibility("default"))) GameExport *GetGameAPI(const GameImport *import);
+
+// MARK: - EngineRegistry
+
+// What the linked packages and game modules add to the engine. Everything is
+// linked statically: the build reads each game's game.json "packages" (and its
+// base's), resolves package.json "depends", and generates
+// EngineRegisterPackages, which calls each package's <Package>Register and
+// each game module's <Game>Register in dependency order before the engine
+// starts (Tools/packages.py, Packages/README.md).
+#ifdef __OBJC__
+@interface EngineRegistry : NSObject
+@property (class, nonatomic, readonly) EngineRegistry *shared;
+@property (nonatomic, readonly) NSArray<NSString *> *packages;   // in registration order
+- (void)addPackage:(NSString *)name;
+// A game module's entry point, under the game folder's name.
+- (void)addGame:(NSString *)name api:(GetGameAPIFunc)api;
+- (GetGameAPIFunc)gameAPI:(NSString *)name;
+@end
+
+// Generated per product (build/.../Packages.m).
+void EngineRegisterPackages(EngineRegistry *registry);
+#endif
 
 // MARK: - SharedMath
 

@@ -8,31 +8,48 @@ TOOLCHAIN := $(NATIVE)/toolchain
 COMMON_FLAGS := -arch arm64 -fobjc-arc -O2 -g -Wall -Wno-unused-function -mmacosx-version-min=13.0
 SHARED := $(wildcard Sources/Shared/*.m Sources/Shared/*.c)
 ENGINE_DIRS := $(filter-out Sources/Shared/,$(wildcard Sources/*/))
-# Sources/Mission is the engine's mission runtime for game modules: it
-# links into every game module and not into the engine binary, so its
-# classes exist once per process.
+# Sources/Mission is the mission runtime for game modules: it compiles with
+# the game modules' Foundation-only flags, not the engine's.
 MISSION_SOURCES := $(wildcard Sources/Mission/*.m)
 ENGINE_SOURCES := $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m))
-ENGINE_OBJECTS := $(addprefix $(NATIVE)/engine/,$(addsuffix .o,$(ENGINE_SOURCES)))
-ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS))
+
+# A folder in Games/ with a Game/ module or a game.json is a game; everything
+# else in it is data (Tools/bundle-resources.sh). game.json "packages" (plus
+# its base's) name the packages in Packages/ the game needs. The Mac app links
+# every game's packages and Game/ module statically, and registers them by
+# name in a generated EngineRegisterPackages (Tools/packages.py). GAME is the
+# one the iOS app is built for.
+GAME_DIRS := $(sort $(patsubst %/game.json,%,$(wildcard Games/*/game.json)) $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
+GAMES := $(notdir $(GAME_DIRS))
+GAME ?= KestrelFrontier
+MANIFESTS := $(wildcard Games/*/game.json Packages/*/package.json)
+package_folders = $(shell Tools/packages.py folders $(1))
+# A package's Game/ folder runs on the server: it gets the game modules'
+# flags. The rest of the package (Client/, Render/, UI/) is engine code.
+package_sources = $(wildcard $(foreach p,$(1),Packages/$(p)/*.m Packages/$(p)/*/*.m Packages/$(p)/*.c Packages/$(p)/*/*.c))
+package_game_sources = $(filter $(addprefix Packages/,$(addsuffix /Game/%,$(1))),$(call package_sources,$(1)))
+package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call package_sources,$(1)))
+PACKAGES := $(call package_folders,$(GAMES))
+PACKAGE_INCLUDES := $(addprefix -IPackages/,$(PACKAGES))
+# Every game with a module, and the game whose module a game runs (its own, else its base's).
+MODULE_GAMES := $(notdir $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
+game_module_of = $(if $(wildcard Games/$(1)/Game/),$(1),$(shell plutil -extract base raw -o - Games/$(1)/game.json 2>/dev/null))
+game_flags = -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES) -IGames/$(1)/Game
+MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
+
+ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES)
 ENGINE_PCH := $(NATIVE)/engine.pch
 ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameKit StoreKit
-
-# Every folder in Games/ with a Game/ module is a game. Its module builds as
-# build/Native/<name>.dylib; everything else in the folder is its data
-# (Tools/bundle-resources.sh). GAME is the one the iOS app links in.
-GAMES := $(notdir $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
-GAME ?= KestrelFrontier
-# The module a game runs: its own Game/, else its base's (game.json "base").
-game_module_of = $(if $(wildcard Games/$(1)/Game/),$(1),$(shell plutil -extract base raw -o - Games/$(1)/game.json 2>/dev/null))
-game_sources = $(SHARED) $(MISSION_SOURCES) $(wildcard Games/$(1)/Game/*.m)
-game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(call game_sources,$(1))))
-game_flags = -ISources/Shared -ISources/Mission -IGames/$(1)/Game -fvisibility=hidden
-GAME_MODULES := $(addprefix $(NATIVE)/,$(addsuffix .dylib,$(GAMES)))
-GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(GAMES)))
+REGISTRATION := $(NATIVE)/Packages.m
+ENGINE_OBJECTS := $(addprefix $(NATIVE)/engine/,$(addsuffix .o,$(ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
+	$(NATIVE)/engine/Packages.m.o
+MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MISSION_SOURCES) $(call package_game_sources,$(PACKAGES))))
+game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
+GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
+GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
 
 .PHONY: all FORCE
-all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(GAME_MODULES)
+all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier
 
 # Reuse objects only while the selected compiler and SDK match.
 $(TOOLCHAIN): FORCE
@@ -40,10 +57,14 @@ $(TOOLCHAIN): FORCE
 	@{ clang --version && xcrun --show-sdk-path; } > "$@.tmp"
 	@if cmp -s "$@.tmp" "$@"; then rm "$@.tmp"; else mv "$@.tmp" "$@"; fi
 
+# Rewritten only when the resolved packages change.
+$(REGISTRATION): FORCE
+	@Tools/packages.py register "$@" $(GAMES)
+
 # Source directories also trigger relinking when a file or directory is removed.
-$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) Sources Sources/Shared $(ENGINE_DIRS) Makefile
+$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) Sources Sources/Shared $(ENGINE_DIRS) Packages $(MANIFESTS) Makefile
 	@printf '  Linking %s\n' '$(@F)'
-	@clang $(COMMON_FLAGS) $(ENGINE_OBJECTS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
+	@clang $(COMMON_FLAGS) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
 define compile
@@ -57,34 +78,34 @@ endef
 $(ENGINE_PCH): Sources/Prefix.h Makefile $(TOOLCHAIN)
 	$(call compile,engine prefix,$(ENGINE_FLAGS) -x objective-c-header)
 
+$(NATIVE)/engine/Packages.m.o: $(REGISTRATION) $(ENGINE_PCH) Makefile $(TOOLCHAIN)
+	$(call compile,engine,$(ENGINE_FLAGS) -include-pch $(ENGINE_PCH))
+
 $(NATIVE)/engine/%.m.o: %.m $(ENGINE_PCH) Makefile $(TOOLCHAIN)
 	$(call compile,engine,$(ENGINE_FLAGS) -include-pch $(ENGINE_PCH))
 
 $(NATIVE)/engine/%.c.o: %.c Makefile $(TOOLCHAIN)
 	$(call compile,engine,$(ENGINE_FLAGS))
 
--include $(addsuffix .d,$(basename $(ENGINE_OBJECTS) $(ENGINE_PCH)))
+$(NATIVE)/module/%.m.o: %.m Makefile $(TOOLCHAIN)
+	$(call compile,module,$(MODULE_FLAGS))
 
-# The server loads a game's module at runtime (Server/GameLoader.m). Only
-# GetGameAPI is exported.
+$(NATIVE)/module/%.c.o: %.c Makefile $(TOOLCHAIN)
+	$(call compile,module,$(MODULE_FLAGS))
+
+-include $(addsuffix .d,$(basename $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(ENGINE_PCH)))
+
+# A game's Game/ module, linked into the app and registered as <Game>Register.
 define game_module
-$(NATIVE)/$(1).dylib: $(call game_objects,$(1)) Sources/Shared Sources/Mission Games/$(1)/Game Makefile
-	@printf '  Linking %s\n' '$(1).dylib'
-	@clang $(COMMON_FLAGS) -dynamiclib $(call game_objects,$(1)) -framework Foundation -install_name @rpath/$(1).dylib -o "$$@.tmp"
-	@mv "$$@.tmp" "$$@"
-
 $(NATIVE)/games/$(1).pch: Games/$(1)/Game/Prefix.h Makefile $(TOOLCHAIN)
 	$$(call compile,$(1) prefix,$(call game_flags,$(1)) -x objective-c-header)
 
 $(NATIVE)/games/$(1)/%.m.o: %.m $(NATIVE)/games/$(1).pch Makefile $(TOOLCHAIN)
 	$$(call compile,$(1),$(call game_flags,$(1)) -include-pch $(NATIVE)/games/$(1).pch)
 
-$(NATIVE)/games/$(1)/%.c.o: %.c Makefile $(TOOLCHAIN)
-	$$(call compile,$(1),$(call game_flags,$(1)))
-
 -include $(addsuffix .d,$(basename $(call game_objects,$(1)) $(NATIVE)/games/$(1).pch))
 endef
-$(foreach game,$(GAMES),$(eval $(call game_module,$(game))))
+$(foreach game,$(MODULE_GAMES),$(eval $(call game_module,$(game))))
 
 # Renders the procedural landscape to PNGs without starting the game (Tools/TerrainPreview.m).
 TERRAIN_PREVIEW_SOURCES := Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/Post.m

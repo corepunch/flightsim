@@ -51,9 +51,13 @@ tokens over the wire and expand them on each client.
 
 - One folder per module under `Sources/`, one header per folder
   (`Sources/<Module>/<Module>.h`), sections marked `// MARK: - <Name>`.
-- `Sources/Shared` is linked separately into the engine and every game module:
-  C structs and functions only, no Objective-C classes.
-- `Sources/Mission` is compiled into game modules, not the engine.
+- Everything links into one binary per app. `Sources/Shared` is the code the
+  engine and game modules have in common; module code (`Games/<name>/Game`,
+  `Packages/<Name>/Game`, `Sources/Mission`) compiles with Foundation-only
+  flags and reaches the engine only through `GameImport`.
+- A kind of play (flight, space, terrain, missions) is a package in
+  `Packages/<Name>/`, listed by the games that use it in `game.json`
+  "packages" (see [Packages/README.md](Packages/README.md)).
 - `Sources/Client` must build without SceneKit; it draws only through `Refresh`.
 - Gameplay belongs in `Games/<name>/Game`; the engine has no game content.
   Content is data in `Games/<name>/` (see [Games/README.md](Games/README.md)).

@@ -1,4 +1,1 @@
-{
-  "title": "Dawn Patrol",
-  "base": "KestrelFrontier"
-}
+{ "title": "Dawn Patrol", "base": "KestrelFrontier", "packages": ["terrain"] }

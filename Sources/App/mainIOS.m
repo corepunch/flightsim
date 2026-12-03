@@ -80,6 +80,7 @@ int main(int argc, char *argv[]) {
         // arguments. Sets apply now; the rest once the game has booted.
         [Cmd setArguments:NSProcessInfo.processInfo.arguments];
         [Cmd executeEarlyCommands];
+        EngineRegisterPackages(EngineRegistry.shared);
         GameLoaderSelectGame();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(IOSAppDelegate.class));
     }
