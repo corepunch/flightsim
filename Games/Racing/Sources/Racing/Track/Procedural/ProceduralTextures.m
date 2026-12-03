@@ -66,7 +66,7 @@ static UIImage *MakeImage(const uint8_t *p, NSInteger w, NSInteger h,
   return result;
 }
 static float Px(const uint8_t *p, NSInteger w, NSInteger x, NSInteger y) {
-  return (float)p[((NSUInteger)y * w + x) * 4] / 255.0f;
+  return (float)p[(NSUInteger)y * w + x] / 255.0f;
 }
 @implementation TextureSet
 - (instancetype)initWithAlbedo:(UIImage *)a
@@ -883,6 +883,16 @@ MakeLettering(NSString *text, simd_float3 color, const simd_float3 *plate) {
   CGColorSpaceRelease(space);
   return made;
 }
+
+@implementation ProceduralTexturesLettering
+- (instancetype)initWithImage:(UIImage *)image aspect:(float)aspect {
+  if ((self = [super init])) {
+    _image = image;
+    _aspect = aspect;
+  }
+  return self;
+}
+@end
 
 @implementation ProceduralTextures
 + (UIImage *)imageWidth:(NSInteger)w

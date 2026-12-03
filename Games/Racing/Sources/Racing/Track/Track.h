@@ -125,8 +125,6 @@ PathDeckEdges PathSampleDeckEdges(PathSample sample);
 @end
 extern const NSInteger TrackPathSectionSamples;
 
-NSArray<NSNumber *> *WallPatternAllCases(void);
-
 // MARK: - TrackSections
 // Chooses deck and wall textures from the sampled curve.
 NSData *TrackSectionsPlan(TrackPath *path);

@@ -49,7 +49,7 @@
 					<key>UISceneConfigurationName</key>
 					<string>Arcline</string>
 					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).AppSceneDelegate</string>
+					<string>AppSceneDelegate</string>
 				</dict>
 			</array>
 		</dict>
