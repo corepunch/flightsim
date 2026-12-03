@@ -12,6 +12,7 @@
 #import "Shop.h"
 #import "ShopCore/ShopCore.h"
 #import "Collision.h"
+#import "App.h"
 
 static int failures;
 
@@ -64,6 +65,88 @@ static bool MoveEqual(const ShipMoveState *a, const ShipMoveState *b) {
            a->boosting == b->boosting && a->boostDepleted == b->boostDepleted;
 }
 
+#pragma mark - Store receipts
+
+static NSData *ASNNode(uint8_t tag, NSData *content) {
+    NSMutableData *node = [NSMutableData data];
+    [node appendBytes:&tag length:1];
+    NSUInteger length = content.length;
+    if (length < 128) {
+        uint8_t byte = (uint8_t)length; [node appendBytes:&byte length:1];
+    } else {
+        uint8_t bytes[sizeof(NSUInteger)], count = 0;
+        for (NSUInteger value = length; value; value >>= 8) bytes[count++] = value & 0xff;
+        uint8_t first = 0x80 | count; [node appendBytes:&first length:1];
+        while (count) [node appendBytes:&bytes[--count] length:1];
+    }
+    [node appendData:content]; return node;
+}
+
+static NSData *ASNNumber(uint32_t value) {
+    uint8_t bytes[5]; size_t index = sizeof(bytes);
+    do { bytes[--index] = value & 0xff; value >>= 8; } while (value);
+    if (bytes[index] & 0x80) bytes[--index] = 0;
+    return ASNNode(0x02, [NSData dataWithBytes:bytes + index length:sizeof(bytes) - index]);
+}
+
+static NSData *ASNAttributeData(uint32_t type, NSData *content) {
+    NSMutableData *fields = [NSMutableData dataWithData:ASNNumber(type)];
+    [fields appendData:ASNNumber(1)]; [fields appendData:ASNNode(0x04, content)];
+    return ASNNode(0x30, fields);
+}
+
+static NSData *ASNString(uint8_t tag, NSString *text) {
+    return ASNNode(tag, [text dataUsingEncoding:NSUTF8StringEncoding]);
+}
+
+static NSData *ASNPurchase(NSString *product, BOOL cancelled) {
+    NSMutableData *fields = [NSMutableData dataWithData:ASNAttributeData(1702, ASNString(0x0c, product))];
+    if (cancelled) [fields appendData:ASNAttributeData(1712, ASNString(0x16, @"2026-01-01T00:00:00Z"))];
+    return ASNAttributeData(17, ASNNode(0x31, fields));
+}
+
+static void CheckStoreReceipt(void) {
+    NSString *campaign = @"com.corepunch.spacefight.free.campaign", *hosting = @"com.corepunch.spacefight.free.lan-host";
+    NSMutableData *fields = [NSMutableData dataWithData:ASNPurchase(campaign, NO)];
+    [fields appendData:ASNPurchase(hosting, YES)];
+    NSData *payload = ASNNode(0x31, fields);
+    CHECK([StoreReceiptPayloadProducts(payload) isEqualToSet:[NSSet setWithObject:campaign]]);
+    [fields appendData:ASNPurchase(hosting, NO)];
+    payload = ASNNode(0x31, fields);
+    NSSet *expected = [NSSet setWithObjects:campaign, hosting, nil];
+    CHECK([StoreReceiptPayloadProducts(payload) isEqualToSet:expected]);
+    for (NSUInteger length = 0; length < payload.length; length++)
+        CHECK(StoreReceiptPayloadProducts([payload subdataWithRange:NSMakeRange(0, length)]) == nil);
+    uint8_t indefinite[] = {0x31, 0x80, 0, 0};
+    CHECK(StoreReceiptPayloadProducts([NSData dataWithBytes:indefinite length:sizeof(indefinite)]) == nil);
+    NSData *missingProduct = ASNNode(0x31, ASNAttributeData(17, ASNNode(0x31, [NSData data])));
+    CHECK(StoreReceiptPayloadProducts(missingProduct) == nil);
+    NSMutableData *badPurchase = [NSMutableData dataWithData:ASNAttributeData(1702, ASNString(0x0c, hosting))];
+    [badPurchase appendData:ASNAttributeData(1712, ASNString(0x0c, @"invalid"))];
+    NSMutableData *badFields = [NSMutableData dataWithData:ASNPurchase(campaign, NO)];
+    [badFields appendData:ASNAttributeData(17, ASNNode(0x31, badPurchase))];
+    CHECK(StoreReceiptPayloadProducts(ASNNode(0x31, badFields)) == nil);
+
+    const uint8_t signedOID[] = {0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02};
+    const uint8_t dataOID[] = {0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01};
+    NSMutableData *encapsulated = [NSMutableData dataWithData:ASNNode(0x06, [NSData dataWithBytes:dataOID length:sizeof(dataOID)])];
+    [encapsulated appendData:ASNNode(0xa0, ASNNode(0x04, payload))];
+    NSMutableData *signedData = [NSMutableData dataWithData:ASNNumber(1)];
+    [signedData appendData:ASNNode(0x31, [NSData data])];
+    [signedData appendData:ASNNode(0x30, encapsulated)];
+    [signedData appendData:ASNNode(0xa0, ASNNode(0x30, [NSData data]))];
+    [signedData appendData:ASNNode(0x31, ASNNode(0x30, [NSData data]))];
+    NSMutableData *outer = [NSMutableData dataWithData:ASNNode(0x06, [NSData dataWithBytes:signedOID length:sizeof(signedOID)])];
+    [outer appendData:ASNNode(0xa0, ASNNode(0x30, signedData))];
+    NSData *receipt = ASNNode(0x30, outer);
+    CHECK([StoreReceiptProducts(receipt) isEqualToSet:expected]);
+    NSMutableData *badOID = [receipt mutableCopy];
+    uint8_t *receiptBytes = badOID.mutableBytes; receiptBytes[6] ^= 1;
+    CHECK(StoreReceiptProducts(badOID) == nil);
+    for (NSUInteger length = 0; length < receipt.length; length++)
+        CHECK(StoreReceiptProducts([receipt subdataWithRange:NSMakeRange(0, length)]) == nil);
+}
+
 #pragma mark - Flight model
 
 static ShipInput InputAt(int step) {
@@ -112,15 +195,24 @@ static void CheckShop(void) {
     CHECK(ShopActivateItem(wallet, catalog, kite) && [CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
 
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:@{
-        @"credits": @12, @"purchased": @[@6], @"transactions": @[@42],
+        @"credits": @12, @"purchased": @[@6], @"transactions": @[@42, @(UINT64_MAX)],
         @"rewardedMissions": @[@"legacy"], @"ship": @0, @"upgrades": @8,
     } options:0 error:nil];
     CHECK([legacy writeToURL:url options:NSDataWritingAtomic error:nil]);
     wallet = [[ShopWallet alloc] initWithURL:url];
     effects = CampaignHangarStats(wallet.loadout.upgrades);
     CHECK([wallet recordMission:@"legacy" stars:3 catalog:catalog] == 0);
-    CHECK([wallet deliverCredits:5000 transaction:42] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"42"] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"18446744073709551615"] && [wallet balanceForCatalog:catalog] == 12);
+    CHECK(![wallet deliverCredits:5000 transactionIdentifier:@""]);
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"store-id-unique"]);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK([wallet deliverCredits:5000 transactionIdentifier:@"store-id-unique"] && [wallet balanceForCatalog:catalog] == 5012);
     CHECK(effects.secondaryRounds == 2 && fabsf(effects.secondaryDamage - 1.15f) < 0.001f);
+    CHECK([[@"invalid" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:url options:NSDataWritingAtomic error:nil]);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK(![wallet deliverCredits:5000 transactionIdentifier:@"retry-me"]);
+    CHECK([wallet balanceForCatalog:catalog] == 600);
     [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
 
     NSString *game = FSGame();
@@ -1722,6 +1814,7 @@ static void CheckProgressSaves(void) {
 
 int main(void) {
     @autoreleasepool {
+        CheckStoreReceipt();
         CheckShop();
         CheckShipMove();
         CheckHullTrace();

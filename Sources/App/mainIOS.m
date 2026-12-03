@@ -4,7 +4,6 @@
 #import "App.h"
 #import "Common.h"
 #import "Server.h"
-#import "KestrelStore-Swift.h"
 #import "Shop.h"
 
 @interface FlightViewController : UIViewController
@@ -39,8 +38,8 @@
     controller.view = container;
     self.window.rootViewController = controller;
     if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"]) {
-        [KestrelPurchases startWithCreditDelivery:^BOOL(NSInteger amount, uint64_t transaction) {
-            return [[ShopWallet walletForGame:@"KestrelFrontier"] deliverCredits:amount transaction:transaction];
+        [KestrelPurchases startWithCreditIdentifierDelivery:^BOOL(NSInteger amount, NSString *transaction) {
+            return [[ShopWallet walletForGame:@"KestrelFrontier"] deliverCredits:amount transactionIdentifier:transaction];
         }];
     } else if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) {
         [KestrelPurchases start];

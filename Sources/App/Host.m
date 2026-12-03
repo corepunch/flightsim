@@ -17,9 +17,6 @@
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
 #endif
-#if TARGET_OS_IOS
-#import "KestrelStore-Swift.h"
-#endif
 #include <ifaddrs.h>
 #include <netdb.h>
 

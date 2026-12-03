@@ -3,7 +3,8 @@
 
 typedef struct {
     NSNumber *credits;
-    NSSet<NSNumber *> *purchased, *transactions;
+    NSSet<NSNumber *> *purchased;
+    NSSet<NSString *> *transactions;
     NSDictionary<NSString *, NSNumber *> *missionStars;
     CampaignHangarLoadout loadout;
 } WalletState;
@@ -48,7 +49,12 @@ typedef struct {
         if (!_readable) NSLog(@"Cannot read shop wallet %@: %@", url.lastPathComponent, error.localizedDescription);
         _state.credits = JSONNumber(data, @"credits");
         _state.purchased = [NSSet setWithArray:JSONArray(data, @"purchased") ?: @[]];
-        _state.transactions = [NSSet setWithArray:JSONArray(data, @"transactions") ?: @[]];
+        NSMutableSet<NSString *> *transactions = [NSMutableSet set];
+        for (id value in JSONArray(data, @"transactions") ?: @[]) {
+            if ([value isKindOfClass:NSString.class]) [transactions addObject:value];
+            else if ([value isKindOfClass:NSNumber.class]) [transactions addObject:[value stringValue]];
+        }
+        _state.transactions = [transactions copy];
         _state.loadout = (CampaignHangarLoadout){
             .ship = JSONInt(data, @"ship", 0), .enabled = true,
             .upgrades = JSONNumber(data, @"equipped") ? [data[@"equipped"] unsignedIntValue] :
@@ -104,14 +110,18 @@ typedef struct {
 }
 
 - (BOOL)deliverCredits:(NSInteger)amount transaction:(uint64_t)transaction {
-    if (amount <= 0) return NO;
+    return [self deliverCredits:amount transactionIdentifier:[@(transaction) stringValue]];
+}
+
+- (BOOL)deliverCredits:(NSInteger)amount transactionIdentifier:(NSString *)identifier {
+    if (amount <= 0 || !identifier.length) return NO;
     @synchronized (self) {
-        if ([_state.transactions containsObject:@(transaction)]) return YES;
+        if ([_state.transactions containsObject:identifier]) return YES;
         NSInteger balance = [self balanceForCatalog:ShopCatalogCurrent()];
         if (amount > NSIntegerMax - balance) return NO;
         WalletState updated = _state;
         updated.credits = @(balance + amount);
-        updated.transactions = [_state.transactions setByAddingObject:@(transaction)];
+        updated.transactions = [_state.transactions setByAddingObject:identifier];
         return [self commit:updated];
     }
 }

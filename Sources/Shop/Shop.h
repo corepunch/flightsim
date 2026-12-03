@@ -10,6 +10,7 @@
 - (NSInteger)balanceForCatalog:(const ShopCatalog *)catalog;
 - (NSUInteger)recordMission:(NSString *)mission stars:(NSUInteger)stars catalog:(const ShopCatalog *)catalog;
 - (BOOL)deliverCredits:(NSInteger)amount transaction:(uint64_t)transaction;
+- (BOOL)deliverCredits:(NSInteger)amount transactionIdentifier:(NSString *)identifier;
 - (CampaignHangarLoadout)loadout;
 @end
 
