@@ -88,7 +88,9 @@ void ApplyHullRolloff(SCNMaterial *m) {
         }
         SCNMaterial *m = [SCNMaterial material];
         m.lightingModelName = SCNLightingModelPhysicallyBased;
-        m.diffuse.contents = [RenderTextures contentsOfURL:FSURL(@"Models", @(def->texture), @"png") sRGB:YES];
+        NSString *texture = @(def->texture);
+        NSURL *textureURL = FSURL(@"Models", texture, @"png") ?: FSURL(@"Models", texture, @"jpg");
+        m.diffuse.contents = [RenderTextures contentsOfURL:textureURL sRGB:YES];
         m.diffuse.mipFilter = SCNFilterModeLinear;
         m.diffuse.maxAnisotropy = 8;
         m.metalness.contents = @0.55;
