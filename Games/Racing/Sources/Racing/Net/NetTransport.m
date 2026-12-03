@@ -7,10 +7,11 @@
 - (void)close { dispatch_async(_queue,^{ self->_receive=nil; }); }
 @end
 static void UDPReceive(nw_connection_t connection, dispatch_queue_t queue, void (^handler)(NSData *), BOOL (^stopped)(void)) {
+    __weak nw_connection_t weakConnection=connection;
     nw_connection_receive_message(connection, ^(dispatch_data_t content, nw_content_context_t context, bool complete, nw_error_t error) {
         if (content && dispatch_data_get_size(content)) { NSMutableData *data=[NSMutableData data]; dispatch_data_apply(content,^bool(dispatch_data_t region, size_t offset, const void *buffer, size_t size) { [data appendBytes:buffer length:size]; return true; }); handler(data); }
-        if (stopped()) return;
-        if (error) dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),queue,^{ UDPReceive(connection,queue,handler,stopped); }); else UDPReceive(connection,queue,handler,stopped);
+        nw_connection_t current=weakConnection; if (!current || stopped()) return;
+        if (error) dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),queue,^{ UDPReceive(current,queue,handler,stopped); }); else UDPReceive(current,queue,handler,stopped);
     });
 }
 @implementation UDPLink { nw_connection_t _connection; dispatch_queue_t _queue; BOOL _stopped; }

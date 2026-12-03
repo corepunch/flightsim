@@ -35,3 +35,11 @@ void NetPhaseWrite(NetPhase p, MsgWriter *w) { switch(p.kind) { case NetPhaseKin
 - (instancetype)initWithCarID:(uint8_t)carID time:(NSNumber *)time { if ((self=[super init])) { _carID=carID; _time=[time copy]; } return self; }
 - (id)copyWithZone:(NSZone *)zone { return [[NetResult allocWithZone:zone] initWithCarID:_carID time:_time]; }
 @end
+
+// Objective-C encodes SIMD vectors as unknown fields, so box the full native bytes.
+typedef struct { uint8_t bytes[sizeof(NetCarState)]; } NetCarStateStorage;
+typedef struct { uint8_t bytes[sizeof(RemoteCarSample)]; } RemoteCarSampleStorage;
+NSValue *NetCarStateBox(NetCarState state) { return [NSValue valueWithBytes:&state objCType:@encode(NetCarStateStorage)]; }
+NetCarState NetCarStateUnbox(NSValue *value) { NetCarState state={0}; [value getValue:&state size:sizeof(state)]; return state; }
+NSValue *RemoteCarSampleBox(RemoteCarSample sample) { return [NSValue valueWithBytes:&sample objCType:@encode(RemoteCarSampleStorage)]; }
+RemoteCarSample RemoteCarSampleUnbox(NSValue *value) { RemoteCarSample sample={0}; [value getValue:&sample size:sizeof(sample)]; return sample; }
