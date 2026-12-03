@@ -2,10 +2,10 @@ newmtl Ground
 Kd 1.0 1.0 1.0
 Ks 0.0 0.0 0.0
 illum 1
-map_Kd ../Data/Terrain/dordogne.jpg
+map_Kd ground.jpg
 
 newmtl Surround
 Kd 1.0 1.0 1.0
 Ks 0.0 0.0 0.0
 illum 1
-map_Kd ../Data/Terrain/dordogne-surround.jpg
+map_Kd ground-surround.jpg
