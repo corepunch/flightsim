@@ -40,6 +40,7 @@ static simd_float3 HSV(float h, float s, float v) {
 
 @implementation CarDesign {
     GarageDimensions *_dimensions;
+    GarageBuild *_build;
 }
 - (instancetype)initWithGarage:(GarageBuild *)garage {
     if (!(self = [super init])) return nil;
@@ -91,6 +92,7 @@ static simd_float3 HSV(float h, float s, float v) {
     _className=classes[strongest]; _maker=makers[strongest]; _name=[NSString stringWithFormat:@"%@ %@",_maker,models[strongest][RandomIndex(&rng,8)]]; _number=2+RandomIndex(&rng,98);
     return self;
 }
+- (GarageBuild *)build { return [_build copy]; }
 - (float)halfWidth { return fmaxf(_dimensions.track + _dimensions.tyreWidth/2, _dimensions.bodyHalfWidth); }
 - (float)axle { return _dimensions.axle; }
 - (float)frontCollisionExtent { return _dimensions.frontExtent; }

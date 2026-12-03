@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, CarSlot) { CarSlotFrame, CarSlotFront, CarSlotRear, CarSlotMotor, CarSlotWheels, CarSlotSplitter, CarSlotWing };
 NSString *CarSlotString(CarSlot slot);
 BOOL CarSlotFromString(NSString *string, CarSlot *slot);
+NSString *CarSlotJSONObject(CarSlot slot);
+BOOL CarSlotFromJSONObject(id _Nullable json, CarSlot *slot);
 NSArray<NSNumber *> *CarSlotAllCases(void);
 NSArray<NSNumber *> *CarSlotPrimary(void);
 NSString *CarSlotTitle(CarSlot slot);
@@ -22,6 +24,8 @@ typedef NS_ENUM(NSInteger, WheelPosition) { WheelPositionFrontLeft, WheelPositio
 NSArray<NSNumber *> *WheelPositionAllCases(void);
 NSString *WheelPositionString(WheelPosition position);
 BOOL WheelPositionFromString(NSString *string, WheelPosition *position);
+NSString *WheelPositionJSONObject(WheelPosition position);
+BOOL WheelPositionFromJSONObject(id _Nullable json, WheelPosition *position);
 BOOL WheelPositionIsFront(WheelPosition position);
 float WheelPositionSide(WheelPosition position);
 
@@ -31,6 +35,8 @@ typedef struct { uint32_t hex; } GaragePaint;
 GaragePaint GaragePaintMake(uint32_t hex);
 GaragePaint GaragePaintMakeRGB(simd_float3 rgb);
 simd_float3 GaragePaintRGB(GaragePaint paint);
+NSDictionary *GaragePaintJSONObject(GaragePaint paint);
+BOOL GaragePaintFromJSONObject(id _Nullable json, GaragePaint *paint);
 GaragePaint CarSlotFactoryPaint(CarSlot slot);
 
 // MARK: - CarPart
@@ -43,6 +49,8 @@ typedef NS_ENUM(NSInteger, CarPart) {
 NSArray<NSNumber *> *CarPartAllCases(void);
 NSString *CarPartString(CarPart part);
 BOOL CarPartFromString(NSString *string, CarPart *part);
+NSString *CarPartJSONObject(CarPart part);
+BOOL CarPartFromJSONObject(id _Nullable json, CarPart *part);
 CarSlot CarPartSlot(CarPart part);
 NSString *CarPartTitle(CarPart part);
 BOOL CarPartAttachment(CarPart part, CarSlot *slot);
