@@ -89,11 +89,18 @@ Scarpe and Mercatel in order, intercept two Fokker D.VIIs at the river, then ret
 to the Bertincourt marker. Bennett's survival is optional. The return pass ends
 the sortie; takeoff and landing are not implemented in this first mission.
 
+The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
+ends after three checkpoints. Launch it directly with
+`+set fs_game DawnPatrol +map 02-dordogne`.
+
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,
 and boost is unavailable. Ground impact at y=0 is fatal for player and AI aircraft.
 Landscape buildings and trees are visual scenery in this first slice.
 `environment` on a level names the authored landscape, sky panorama and fog.
+`environment.sunStrength` scales direct lighting for that backdrop (default 1).
+An optional `environment.cloud` names a PNG in `Textures/` and sets its world
+`position`, `width` and `height` in metres. The cloud faces the flight camera.
 
 `Art/build_models.py` runs in Blender with `--background --factory-startup
 --disable-autoexec --python` and reproduces the OBJ/MTL files from the preserved

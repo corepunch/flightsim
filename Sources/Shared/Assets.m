@@ -483,13 +483,21 @@ LevelDef *LevelCreate(NSDictionary *json) {
     level->seed = JSONInt(json, @"seed", 0);
     NSDictionary *environment = JSONObject(json, @"environment");
     if (json[@"environment"] && !environment) [problems addObject:@"\"environment\" is not an object"];
+    NSDictionary *cloud = JSONObject(environment, @"cloud");
     level->environment = (LevelEnvironment){
         .model = JSONString(environment, @"model"), .sky = JSONString(environment, @"sky"),
         .terrain = JSONBool(environment, @"terrain", false),
         .fogColor = JSONVec3(environment, @"fogColor", simd_make_float3(0.64f, 0.75f, 0.81f)),
         .fogStart = fmaxf(0, JSONFloat(environment, @"fogStart", 3000)),
         .fogEnd = fmaxf(1, JSONFloat(environment, @"fogEnd", 12000)),
+        .sunStrength = fmaxf(0, JSONFloat(environment, @"sunStrength", 1)),
+        .cloudImage = JSONString(cloud, @"image"),
+        .cloudPosition = JSONVec3(cloud, @"position", 0),
+        .cloudSize = {JSONFloat(cloud, @"width", 0), JSONFloat(cloud, @"height", 0)},
     };
+    if (environment[@"cloud"] && (!level->environment.cloudImage.length ||
+        simd_reduce_min(level->environment.cloudSize) <= 0))
+        [problems addObject:@"environment cloud requires an image and positive dimensions"];
     if (level->environment.fogEnd <= level->environment.fogStart)
         [problems addObject:@"environment fogEnd must be beyond fogStart"];
     if (level->environment.terrain && level->environment.model.length)

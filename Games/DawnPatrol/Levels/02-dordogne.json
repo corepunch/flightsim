@@ -1,0 +1,34 @@
+{
+  "name": "02-dordogne",
+  "title": "Dordogne",
+  "seed": 1918,
+  "environment": {
+    "model": "Dordogne",
+    "sky": "DordogneSky",
+    "fogColor": [0.270588, 0.294118, 0.368627],
+    "fogStart": 1300,
+    "fogEnd": 5300,
+    "sunStrength": 0.24,
+    "cloud": {
+      "image": "DordogneCloud",
+      "position": [2100, 990, -1550],
+      "width": 3600,
+      "height": 2100
+    }
+  },
+  "loadout": { "torpedoes": 0 },
+  "player": {
+    "ship": "se5a",
+    "pos": [-2200, 330, 1050],
+    "facing": [0.8, 0, -1]
+  },
+  "entities": [],
+  "navs": [
+    { "id": "vezac", "name": "Vézac", "pos": [-1400, 330, 50] },
+    { "id": "roque", "name": "La Roque-Gageac", "pos": [0, 330, 0] },
+    { "id": "vitrac", "name": "Vitrac", "pos": [2050, 330, -300] }
+  ],
+  "objectives": [
+    { "id": "route", "type": "reach", "navs": ["vezac", "roque", "vitrac"], "range": 280, "text": "{#mission.patrol.route}" }
+  ]
+}

@@ -51,6 +51,26 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                       fixedTerrain:(BOOL)fixedTerrain;
 @end
 @implementation WorldBackdrop
+
+// A translucent cloud has depth and parallax while the sky panorama remains at infinity.
+static SCNNode *BackdropCloud(LevelEnvironment definition) {
+    if (!definition.cloudImage.length || simd_reduce_min(definition.cloudSize) <= 0) return nil;
+    NSURL *image = FSURL(@"Textures", definition.cloudImage, @"png");
+    if (!image) return nil;
+    SCNPlane *plane = [SCNPlane planeWithWidth:definition.cloudSize.x height:definition.cloudSize.y];
+    SCNMaterial *material = plane.firstMaterial;
+    material.diffuse.contents = image;
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    material.lightingModelName = SCNLightingModelConstant;
+    material.blendMode = SCNBlendModeAlpha;
+    material.writesToDepthBuffer = NO;
+    SCNNode *cloud = [SCNNode nodeWithGeometry:plane];
+    cloud.simdPosition = definition.cloudPosition;
+    cloud.constraints = @[[SCNBillboardConstraint billboardConstraint]];
+    cloud.castsShadow = NO;
+    return cloud;
+}
+
 - (instancetype)initWithDefinition:(LevelEnvironment)definition device:(id<MTLDevice>)device cells:(NSUInteger)cells
                          treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr
                       fixedTerrain:(BOOL)fixedTerrain {
@@ -71,9 +91,13 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                     material.lightingModelName = SCNLightingModelPhysicallyBased;
                     material.roughness.contents = @1;
                     material.metalness.contents = @0;
+                    material.diffuse.mipFilter = SCNFilterModeLinear;
+                    material.diffuse.maxAnisotropy = 8;
                 }
             }];
         }
+        SCNNode *cloud = BackdropCloud(definition);
+        if (cloud) [_node addChildNode:cloud];
         _sky = FSURL(@"Textures", definition.sky, @"jpg");
     }
     return self;
@@ -271,7 +295,6 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     SCNLight *sun = [SCNLight light];
     sun.type = SCNLightTypeDirectional;
     sun.color = [SKColor colorWithRed:1.0 green:0.94 blue:0.86 alpha:1];
-    sun.intensity = 2600;
     sun.castsShadow = YES;
     NSInteger shadowSize = MAX(256, MIN(2048, _shadowSize.integer));
     sun.shadowMapSize = CGSizeMake(shadowSize, shadowSize);
@@ -669,6 +692,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _hudProjection.centre = RectCenter(RectWithSize(size));
     _hudProjection.focalLength = 0.5 * size.height / tan(cam.fieldOfView * M_PI / 360.0);
     if (_sunLight) {
+        _sunLight.light.intensity = 2600 * (_backdrop ? _backdrop.definition.sunStrength : 1);
         _sunLight.simdPosition = c.focus + self.sunDirection * 250.0f;
         [_sunLight simdLookAt:c.focus];
     }
