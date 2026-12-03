@@ -8,7 +8,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - CarSlot
 // The locations where garage parts and paint are installed.
-typedef NS_ENUM(NSInteger, CarSlot) { CarSlotFrame, CarSlotFront, CarSlotRear, CarSlotMotor, CarSlotWheels, CarSlotSplitter, CarSlotWing };
+typedef NS_ENUM(NSInteger, CarSlot) {
+    CarSlotFrame,
+    CarSlotFront,
+    CarSlotRear,
+    CarSlotMotor,
+    CarSlotWheels,
+    CarSlotSplitter,
+    CarSlotWing
+};
 NSString *CarSlotString(CarSlot slot);
 BOOL CarSlotFromString(NSString *string, CarSlot *slot);
 NSString *CarSlotJSONObject(CarSlot slot);
@@ -20,7 +28,12 @@ BOOL CarSlotParent(CarSlot slot, CarSlot *parent);
 
 // MARK: - WheelPosition
 // The four independently paintable wheels.
-typedef NS_ENUM(NSInteger, WheelPosition) { WheelPositionFrontLeft, WheelPositionFrontRight, WheelPositionRearLeft, WheelPositionRearRight };
+typedef NS_ENUM(NSInteger, WheelPosition) {
+    WheelPositionFrontLeft,
+    WheelPositionFrontRight,
+    WheelPositionRearLeft,
+    WheelPositionRearRight
+};
 NSArray<NSNumber *> *WheelPositionAllCases(void);
 NSString *WheelPositionString(WheelPosition position);
 BOOL WheelPositionFromString(NSString *string, WheelPosition *position);
@@ -31,7 +44,9 @@ float WheelPositionSide(WheelPosition position);
 
 // MARK: - GaragePaint
 // A garage paint colour stored as 24-bit RGB.
-typedef struct { uint32_t hex; } GaragePaint;
+typedef struct {
+    uint32_t hex;
+} GaragePaint;
 GaragePaint GaragePaintMake(uint32_t hex);
 GaragePaint GaragePaintMakeRGB(simd_float3 rgb);
 simd_float3 GaragePaintRGB(GaragePaint paint);
@@ -42,9 +57,25 @@ GaragePaint CarSlotFactoryPaint(CarSlot slot);
 // MARK: - CarPart
 // Stable part identifiers keep saved builds independent of catalogue order.
 typedef NS_ENUM(NSInteger, CarPart) {
-    CarPartSprint, CarPartVector, CarPartAtlas, CarPartNeedle, CarPartPlow, CarPartFork,
-    CarPartCutTail, CarPartFlightDeck, CarPartTwinTail, CarPartPulse, CarPartTwinJet, CarPartReactor,
-    CarPartSlick, CarPartAero, CarPartWideTrack, CarPartBlade, CarPartDivePlanes, CarPartBridge, CarPartDoubleDeck
+    CarPartSprint,
+    CarPartVector,
+    CarPartAtlas,
+    CarPartNeedle,
+    CarPartPlow,
+    CarPartFork,
+    CarPartCutTail,
+    CarPartFlightDeck,
+    CarPartTwinTail,
+    CarPartPulse,
+    CarPartTwinJet,
+    CarPartReactor,
+    CarPartSlick,
+    CarPartAero,
+    CarPartWideTrack,
+    CarPartBlade,
+    CarPartDivePlanes,
+    CarPartBridge,
+    CarPartDoubleDeck
 };
 NSArray<NSNumber *> *CarPartAllCases(void);
 NSString *CarPartString(CarPart part);
@@ -57,7 +88,7 @@ BOOL CarPartAttachment(CarPart part, CarSlot *slot);
 
 // MARK: - GarageBuild
 // The parts and paint installed on a garage car.
-@interface GarageBuild : NSObject <NSCopying>
+@interface GarageBuild : NSObject<NSCopying>
 - (nullable instancetype)initWithJSONObject:(id)object;
 - (NSDictionary *)JSONObject;
 - (BOOL)partAt:(CarSlot)slot result:(CarPart *)result;
@@ -68,11 +99,11 @@ BOOL CarPartAttachment(CarPart part, CarSlot *slot);
 - (void)saveTo:(NSUserDefaults *)defaults;
 @end
 NSDictionary *GarageBuildJSONObject(GarageBuild *build);
-GarageBuild * _Nullable GarageBuildFromJSONObject(id _Nullable json);
+GarageBuild *_Nullable GarageBuildFromJSONObject(id _Nullable json);
 
 // MARK: - CarSpec
 // What a car can do, including menu ratings and physics parameters.
-@interface CarSpec : NSObject <NSCopying>
+@interface CarSpec : NSObject<NSCopying>
 @property(nonatomic) float topSpeed, thrust, steeringLock, grip, armor;
 @property(nonatomic, copy) NSArray<NSNumber *> *ratings;
 @property(class, nonatomic, readonly, copy) NSArray<NSString *> *statNames;
@@ -90,11 +121,14 @@ GarageBuild * _Nullable GarageBuildFromJSONObject(id _Nullable json);
 
 // MARK: - CarLivery
 // The optional style and colour of a car's racing graphics.
-typedef struct { NSInteger style; simd_float3 color; } CarLivery;
+typedef struct {
+    NSInteger style;
+    simd_float3 color;
+} CarLivery;
 
 // MARK: - CarDesign
 // A complete car's numbers, parts, paint and racing graphics.
-@interface CarDesign : NSObject <NSCopying>
+@interface CarDesign : NSObject<NSCopying>
 @property(nonatomic, readonly) uint64_t seed;
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic, readonly, copy) NSString *className, *maker;
@@ -117,7 +151,10 @@ typedef struct { NSInteger style; simd_float3 color; } CarLivery;
 
 // MARK: - CarInput
 // The throttle, brake, steering and handbrake inputs for a racer.
-typedef struct CarInput { float steer, brake, throttle; BOOL handbrake; } CarInput;
+typedef struct CarInput {
+    float steer, brake, throttle;
+    BOOL handbrake;
+} CarInput;
 CarInput CarInputMake(float steer, float brake, float throttle, BOOL handbrake);
 CarInput CarInputDefault(void);
 
@@ -131,7 +168,13 @@ BOOL RacePhysicsDiagnosticsEnabled(void);
 
 // MARK: - CarMeshSlot
 // Material slots used by car bodywork.
-typedef NS_ENUM(NSInteger, CarMeshSlot) { CarMeshSlotPaint, CarMeshSlotAccent, CarMeshSlotMetal, CarMeshSlotGlass, CarMeshSlotGlow };
+typedef NS_ENUM(NSInteger, CarMeshSlot) {
+    CarMeshSlotPaint,
+    CarMeshSlotAccent,
+    CarMeshSlotMetal,
+    CarMeshSlotGlass,
+    CarMeshSlotGlow
+};
 
 NSArray<NSNumber *> *CarMeshSlotAllCases(void);
 NSValue *CarMeshBoxPoint(simd_float3 point);
@@ -139,11 +182,16 @@ simd_float3 CarMeshUnboxPoint(NSValue *value);
 
 // MARK: - CarMeshHeadlightMount
 // The position and size of one headlight.
-typedef struct { simd_float3 centre, size; } CarMeshHeadlightMount;
+typedef struct {
+    simd_float3 centre, size;
+} CarMeshHeadlightMount;
 
 // MARK: - CarMeshFace
 // One flat-ish face of a lofted body.
-typedef struct { simd_float3 centre, normal; float length, rise; } CarMeshFace;
+typedef struct {
+    simd_float3 centre, normal;
+    float length, rise;
+} CarMeshFace;
 CarMeshFace CarMeshFaceMake(NSArray<NSValue *> *a, NSArray<NSValue *> *b, NSInteger i, NSInteger j);
 CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 
@@ -162,7 +210,10 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 @property(nonatomic, readonly, copy) NSArray<SCNNode *> *wheels;
 @property(nonatomic, readonly, copy) NSArray<NSNumber *> *radii;
 @property(nonatomic, readonly, copy) NSArray<NSValue *> *headlightMounts;
-- (instancetype)initWithNode:(SCNNode *)node wheels:(NSArray<SCNNode *> *)wheels radii:(NSArray<NSNumber *> *)radii headlightMounts:(NSArray<NSValue *> *)headlightMounts;
+- (instancetype)initWithNode:(SCNNode *)node
+                      wheels:(NSArray<SCNNode *> *)wheels
+                       radii:(NSArray<NSNumber *> *)radii
+             headlightMounts:(NSArray<NSValue *> *)headlightMounts;
 @end
 
 // MARK: - CarMeshShell
@@ -171,14 +222,34 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 @property(nonatomic, strong) MeshBuilder *mesh;
 @property(nonatomic) simd_float3 origin;
 @property(nonatomic) BOOL plain;
-@property(nonatomic, copy, nullable) simd_float2 (^mapping)(simd_float3 point, simd_float3 normal, simd_float3 centre);
+@property(nonatomic, copy, nullable) simd_float2 (^mapping)
+    (simd_float3 point, simd_float3 normal, simd_float3 centre);
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials;
 - (SCNNode *)nodeMaterials:(NSArray<SCNMaterial *> *)materials;
-- (void)decal:(NSString *)text color:(simd_float3)color plate:(const simd_float3 * _Nullable)plate centre:(simd_float3)centre normal:(simd_float3)normal up:(simd_float3)up height:(float)height maxWidth:(float)maxWidth;
+- (void)decal:(NSString *)text
+        color:(simd_float3)color
+        plate:(const simd_float3 *_Nullable)plate
+       centre:(simd_float3)centre
+       normal:(simd_float3)normal
+           up:(simd_float3)up
+       height:(float)height
+     maxWidth:(float)maxWidth;
 - (void)tri:(CarMeshSlot)slot a:(simd_float3)a b:(simd_float3)b c:(simd_float3)c from:(simd_float3)origin;
-- (void)quad:(CarMeshSlot)slot a:(simd_float3)a b:(simd_float3)b c:(simd_float3)c d:(simd_float3)d from:(simd_float3)origin;
-- (void)loft:(CarMeshSlot)slot rings:(NSArray<NSArray<NSValue *> *> *)rings endCap:(nullable NSNumber *)endCap;
-- (void)slab:(CarMeshSlot)slot rootA:(simd_float3)rootA rootB:(simd_float3)rootB tipA:(simd_float3)tipA tipB:(simd_float3)tipB thickness:(simd_float3)thickness;
+- (void)quad:(CarMeshSlot)slot
+           a:(simd_float3)a
+           b:(simd_float3)b
+           c:(simd_float3)c
+           d:(simd_float3)d
+        from:(simd_float3)origin;
+- (void)loft:(CarMeshSlot)slot
+       rings:(NSArray<NSArray<NSValue *> *> *)rings
+      endCap:(nullable NSNumber *)endCap;
+- (void)slab:(CarMeshSlot)slot
+        rootA:(simd_float3)rootA
+        rootB:(simd_float3)rootB
+         tipA:(simd_float3)tipA
+         tipB:(simd_float3)tipB
+    thickness:(simd_float3)thickness;
 - (void)box:(CarMeshSlot)slot centre:(simd_float3)centre size:(simd_float3)size;
 @end
 
@@ -186,7 +257,13 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 // Builds car models, bodywork, materials, lights and exhaust effects.
 @interface CarMesh : NSObject
 + (CarModel *)build:(CarDesign *)design;
-+ (NSArray<NSValue *> *)sectionX:(float)x z:(float)z halfWidth:(float)halfWidth top:(float)top bottom:(float)bottom chine:(float)chine roof:(float)roof;
++ (NSArray<NSValue *> *)sectionX:(float)x
+                               z:(float)z
+                       halfWidth:(float)halfWidth
+                             top:(float)top
+                          bottom:(float)bottom
+                           chine:(float)chine
+                            roof:(float)roof;
 + (SCNNode *)makeFlames:(NSArray<NSValue *> *)exhausts glow:(simd_float3)glow;
 + (SCNNode *)makeTailLights:(NSArray<NSValue *> *)lamps;
 + (void)setBrake:(float)amount on:(SCNNode *)car;
@@ -196,18 +273,30 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 + (SCNMaterial *)glassTint:(simd_float3)light;
 + (simd_float3)legible:(simd_float3)ink on:(simd_float3)surface;
 + (UIColor *)color:(simd_float3)color;
-+ (NSArray<SCNMaterial *> *)materialsPaint:(simd_float3)paint accent:(simd_float3)accent light:(simd_float3)light detailed:(BOOL)detailed livery:(const CarLivery * _Nullable)livery;
++ (NSArray<SCNMaterial *> *)materialsPaint:(simd_float3)paint
+                                    accent:(simd_float3)accent
+                                     light:(simd_float3)light
+                                  detailed:(BOOL)detailed
+                                    livery:(const CarLivery *_Nullable)livery;
 @end
 extern const float CarMeshAxleHeight;
 extern const simd_float3 CarMeshTailColor;
 // The two tuple arrays above box these plain values in NSValue.
-typedef struct { simd_float3 position; float radius; } CarMeshExhaust;
-typedef struct { simd_float3 centre, size; } CarMeshLamp;
+typedef struct {
+    simd_float3 position;
+    float radius;
+} CarMeshExhaust;
+typedef struct {
+    simd_float3 centre, size;
+} CarMeshLamp;
 
 // MARK: - GarageMesh
 // Builds procedural garage cars and individual part previews.
 @interface GarageMesh : NSObject
-+ (CarModel *)build:(GarageBuild *)build glow:(simd_float3)glow markings:(nullable CarMeshMarkings *)markings livery:(const CarLivery * _Nullable)livery;
++ (CarModel *)build:(GarageBuild *)build
+               glow:(simd_float3)glow
+           markings:(nullable CarMeshMarkings *)markings
+             livery:(const CarLivery *_Nullable)livery;
 + (SCNNode *)preview:(CarPart)part;
 @end
 
@@ -216,7 +305,8 @@ typedef struct { simd_float3 centre, size; } CarMeshLamp;
 @interface Car : NSObject
 @property(nonatomic, readonly) CarDesign *design;
 @property(nonatomic, readonly) SCNNode *node;
-@property(nonatomic, readonly) float s, progress, d, speed, heading, yaw, lateralSpeed, yawRate, upright, boost, landingSpeed, lockedWheelSkid;
+@property(nonatomic, readonly) float s, progress, d, speed, heading, yaw, lateralSpeed, yawRate, upright,
+    boost, landingSpeed, lockedWheelSkid;
 @property(nonatomic, readonly) simd_float3 worldPosition, worldForward;
 @property(nonatomic, readonly) BOOL scraping;
 @property(nonatomic) float pendingHit, lapStart, lane, pace, skill, avoid;
@@ -233,7 +323,11 @@ typedef struct { simd_float3 centre, size; } CarMeshLamp;
 - (void)glideTo:(float)distance speed:(float)speed track:(TrackPath *)track;
 - (void)giveBoostMultiplier:(float)multiplier;
 - (float)enforceGroundOn:(TrackPath *)track;
-- (void)stepDt:(float)dt input:(CarInput)input track:(TrackPath *)track hold:(BOOL)hold wallGuard:(float)wallGuard;
+- (void)stepDt:(float)dt
+         input:(CarInput)input
+         track:(TrackPath *)track
+          hold:(BOOL)hold
+     wallGuard:(float)wallGuard;
 @end
 extern const CGFloat CarMass;
 extern const float CarBoostTime;

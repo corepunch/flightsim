@@ -27,7 +27,12 @@ float CarClassBudget(CarClass carClass);
 
 // MARK: - UpgradeKind
 // The four performance upgrades, one per rating.
-typedef NS_ENUM(NSInteger, UpgradeKind) { UpgradeKindDrive, UpgradeKindCore, UpgradeKindGrip, UpgradeKindPlating };
+typedef NS_ENUM(NSInteger, UpgradeKind) {
+    UpgradeKindDrive,
+    UpgradeKindCore,
+    UpgradeKindGrip,
+    UpgradeKindPlating
+};
 NSArray<NSNumber *> *UpgradeKindAllCases(void);
 extern const NSInteger UpgradeKindMaxLevel;
 extern const float UpgradeKindStep;
@@ -39,13 +44,17 @@ NSInteger UpgradeKindPrice(UpgradeKind kind, NSInteger level);
 
 // MARK: - Blueprint
 // Everything needed to generate a car design.
-typedef struct { uint64_t seed; NSInteger focus; float hue, budget; } Blueprint;
+typedef struct {
+    uint64_t seed;
+    NSInteger focus;
+    float hue, budget;
+} Blueprint;
 Blueprint BlueprintMake(uint64_t seed, NSInteger focus, float hue, float budget);
 CarDesign *BlueprintDesign(Blueprint blueprint);
 
 // MARK: - Loadout
 // A generated car or a custom build with performance upgrades.
-@interface Loadout : NSObject <NSCopying>
+@interface Loadout : NSObject<NSCopying>
 @property(nonatomic) BOOL hasBlueprint;
 @property(nonatomic) Blueprint blueprint;
 @property(nonatomic, strong, nullable) GarageBuild *build;
@@ -61,7 +70,7 @@ CarDesign *BlueprintDesign(Blueprint blueprint);
 @end
 // The saved and network JSON of a loadout, in the Swift Codable shape.
 NSDictionary *LoadoutJSONObject(Loadout *loadout);
-Loadout * _Nullable LoadoutFromJSONObject(id _Nullable object);
+Loadout *_Nullable LoadoutFromJSONObject(id _Nullable object);
 
 // MARK: - Economy
 // Prices cars and parts and formats the player's credits.
@@ -77,7 +86,9 @@ NSInteger CarPartPrice(CarPart part);
 
 // MARK: - DealerCar
 // A dealer catalogue entry with its generated design and price.
-typedef struct { Blueprint blueprint; } DealerCar;
+typedef struct {
+    Blueprint blueprint;
+} DealerCar;
 DealerCar DealerCarMake(Blueprint blueprint);
 CarDesign *DealerCarDesign(DealerCar car);
 NSInteger DealerCarPrice(DealerCar car);
@@ -102,7 +113,17 @@ NSArray<NSValue *> *DealerCatalog(void);
 @property(nonatomic, readonly) NSInteger track, laps, purse, difficulty, rivalsCount, rivalPerformance;
 @property(nonatomic, readonly) CarClass carClass;
 @property(nonatomic, readonly, copy) NSArray<EventRival *> *rivals;
-- (instancetype)initWithID:(NSString *)eventID name:(NSString *)name track:(NSInteger)track carClass:(CarClass)carClass laps:(NSInteger)laps purse:(NSInteger)purse difficulty:(NSInteger)difficulty rivalsCount:(NSInteger)rivalsCount rivalPerformance:(NSInteger)rivalPerformance briefing:(NSString *)briefing previous:(nullable NSString *)previous;
+- (instancetype)initWithID:(NSString *)eventID
+                      name:(NSString *)name
+                     track:(NSInteger)track
+                  carClass:(CarClass)carClass
+                      laps:(NSInteger)laps
+                     purse:(NSInteger)purse
+                difficulty:(NSInteger)difficulty
+               rivalsCount:(NSInteger)rivalsCount
+          rivalPerformance:(NSInteger)rivalPerformance
+                  briefing:(NSString *)briefing
+                  previous:(nullable NSString *)previous;
 - (NSInteger)payoutPosition:(NSInteger)position;
 @end
 
@@ -129,7 +150,10 @@ NSArray<NSValue *> *DealerCatalog(void);
 @property(nonatomic, readonly) BOOL isKing;
 @property(nonatomic, readonly) CarDesign *design;
 @property(nonatomic, readonly) NSInteger victoryPrize;
-- (instancetype)initWithDriver:(NSString *)driver blueprint:(Blueprint)blueprint track:(NSInteger)track isKing:(BOOL)isKing;
+- (instancetype)initWithDriver:(NSString *)driver
+                     blueprint:(Blueprint)blueprint
+                         track:(NSInteger)track
+                        isKing:(BOOL)isKing;
 @end
 
 // MARK: - Street
@@ -152,7 +176,7 @@ NSString *DriversName(NSInteger index);
 
 // MARK: - OwnedCar
 // A car in the player's garage.
-@interface OwnedCar : NSObject <NSCopying>
+@interface OwnedCar : NSObject<NSCopying>
 @property(nonatomic, copy) NSUUID *id;
 @property(nonatomic, strong) Loadout *loadout;
 @property(nonatomic, readonly) CarDesign *design;
@@ -161,7 +185,9 @@ NSString *DriversName(NSInteger index);
 
 // MARK: - ProfilePrize
 // The race prize and first-win bonus booked by the profile.
-typedef struct { NSInteger prize, bonus; } ProfilePrize;
+typedef struct {
+    NSInteger prize, bonus;
+} ProfilePrize;
 
 // MARK: - Profile
 // The player's earnings and garage, saved together in one atomic JSON file.

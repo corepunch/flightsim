@@ -9,8 +9,7 @@ typedef struct {
     NSMutableData *_samples;
 }
 - (instancetype)init {
-    if ((self = [super init]))
-        _samples = [NSMutableData data];
+    if ((self = [super init])) _samples = [NSMutableData data];
     return self;
 }
 - (NSNumber *)newestTime {
@@ -22,8 +21,7 @@ typedef struct {
     Snapshot *p = _samples.mutableBytes;
     if (n) {
         Snapshot last = p[n - 1];
-        if (time <= last.time)
-            return;
+        if (time <= last.time) return;
         float dt = (float)(time - last.time);
         float reach = fmaxf(simd_length(state.velocity), simd_length(last.state.velocity)) * dt * 1.5f + 3;
         if (dt > 1 || simd_distance(state.position, last.state.position) > reach) {
@@ -42,16 +40,13 @@ typedef struct {
 - (BOOL)remoteSampleAt:(double)t result:(RemoteCarSample *)result {
     NSNumber *newest = self.newestTime;
     NetCarState s;
-    if (!newest || ![self sampleAt:t result:&s])
-        return NO;
-    if (result)
-        *result = (RemoteCarSample){s, t - newest.doubleValue <= SnapshotBufferMaxExtrapolation};
+    if (!newest || ![self sampleAt:t result:&s]) return NO;
+    if (result) *result = (RemoteCarSample){s, t - newest.doubleValue <= SnapshotBufferMaxExtrapolation};
     return YES;
 }
 - (BOOL)sampleAt:(double)t result:(NetCarState *)result {
     NSUInteger n = _samples.length / sizeof(Snapshot);
-    if (!n)
-        return NO;
+    if (!n) return NO;
     Snapshot *p = _samples.mutableBytes, newest = p[n - 1], oldest = p[0];
     NetCarState s;
     if (t >= newest.time) {
@@ -61,10 +56,10 @@ typedef struct {
         s = oldest.state;
     else {
         NSUInteger i = n - 1;
-        while (i > 1 && p[i - 1].time > t)
-            i--;
+        while (i > 1 && p[i - 1].time > t) i--;
         Snapshot a = p[i - 1], b = p[i];
-        float span = (float)(b.time - a.time), u = (float)((t - a.time) / (b.time - a.time)), u2 = u * u, u3 = u2 * u;
+        float span = (float)(b.time - a.time), u = (float)((t - a.time) / (b.time - a.time)), u2 = u * u,
+              u3 = u2 * u;
         float h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
         s = a.state;
         s.position = h00 * a.state.position + h10 * span * a.state.velocity + h01 * b.state.position +
@@ -75,8 +70,7 @@ typedef struct {
         s.steer = a.state.steer + (b.state.steer - a.state.steer) * u;
         s.boosting = u < 0.5f ? a.state.boosting : b.state.boosting;
     }
-    if (result)
-        *result = s;
+    if (result) *result = s;
     return YES;
 }
 @end
@@ -99,8 +93,7 @@ typedef struct {
     return _synced;
 }
 - (void)seedServerTime:(double)serverTime localTime:(double)localTime {
-    if (!_synced)
-        _offset = serverTime - localTime;
+    if (!_synced) _offset = serverTime - localTime;
 }
 - (void)addSent:(double)sent serverTime:(double)serverTime received:(double)received {
     double rtt = fmax(0, received - sent);
@@ -111,8 +104,7 @@ typedef struct {
     _samples[_count++] = (ClockSample){rtt, serverTime + rtt / 2 - received};
     ClockSample best = _samples[0];
     for (NSUInteger i = 1; i < _count; i++)
-        if (_samples[i].rtt < best.rtt)
-            best = _samples[i];
+        if (_samples[i].rtt < best.rtt) best = _samples[i];
     if (_synced) {
         _offset += (best.offset - _offset) * 0.25;
         _rtt += (rtt - _rtt) * 0.2;

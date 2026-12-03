@@ -25,7 +25,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIFont *)font:(CGFloat)size weight:(UIFontWeight)weight wide:(BOOL)wide;
 + (UIFont *)digits:(CGFloat)size weight:(UIFontWeight)weight;
 + (UIColor *)color:(simd_float3)color;
-+ (UILabel *)label:(NSString *)text font:(UIFont *)font color:(UIColor *)color align:(NSTextAlignment)alignment;
++ (UILabel *)label:(NSString *)text
+              font:(UIFont *)font
+             color:(UIColor *)color
+             align:(NSTextAlignment)alignment;
 + (NSString *)time:(nullable NSNumber *)time;
 + (NSString *)ordinal:(NSInteger)number;
 @end
@@ -38,14 +41,21 @@ NS_ASSUME_NONNULL_BEGIN
 + (UILabel *)body:(NSString *)text size:(CGFloat)size color:(UIColor *)color;
 + (nullable UIImage *)symbol:(NSString *)name size:(CGFloat)size weight:(UIImageSymbolWeight)weight;
 + (void)haptic:(UIImpactFeedbackStyle)style intensity:(nullable NSNumber *)intensity;
-+ (UIStackView *)stack:(NSArray<UIView *> *)views axis:(UILayoutConstraintAxis)axis spacing:(CGFloat)spacing alignment:(UIStackViewAlignment)alignment;
++ (UIStackView *)stack:(NSArray<UIView *> *)views
+                  axis:(UILayoutConstraintAxis)axis
+               spacing:(CGFloat)spacing
+             alignment:(UIStackViewAlignment)alignment;
 + (UIScrollView *)scrollColumn:(UIView *)content centered:(BOOL)centered;
-+ (UIStackView *)columns:(UIView *)leading trailing:(UIView *)trailing leadingShare:(CGFloat)share spacing:(CGFloat)spacing alignment:(UIStackViewAlignment)alignment;
++ (UIStackView *)columns:(UIView *)leading
+                trailing:(UIView *)trailing
+            leadingShare:(CGFloat)share
+                 spacing:(CGFloat)spacing
+               alignment:(UIStackViewAlignment)alignment;
 @end
 
 // MARK: - ScreenMenuItem
 // One button of a menu, identified independently of its position.
-@interface ScreenMenuItem : NSObject <NSCopying>
+@interface ScreenMenuItem : NSObject<NSCopying>
 @property(nonatomic, readonly, copy) NSString *id, *title;
 @property(nonatomic) BOOL enabled;
 - (instancetype)initWithID:(NSString *)identifier title:(NSString *)title enabled:(BOOL)enabled;
@@ -54,7 +64,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class ScreenTreeView;
 // MARK: - ScreenTreeDelegate
 // Receives toolbar and menu choices from a screen tree.
-@protocol ScreenTreeDelegate <NSObject>
+@protocol ScreenTreeDelegate<NSObject>
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action;
 - (void)screen:(ScreenTreeView *)screen choose:(NSInteger)index of:(NSString *)identifier;
 @end
@@ -64,14 +74,18 @@ NS_ASSUME_NONNULL_BEGIN
 @interface ScreenTreeView : UIView
 @property(nonatomic, weak, nullable) id<ScreenTreeDelegate> delegate;
 @property(nonatomic, copy) NSDictionary<NSString *, id> *values;
-- (nullable instancetype)initNamed:(NSString *)name values:(NSDictionary<NSString *, id> *)values views:(NSDictionary<NSString *, UIView *> *)views;
+- (nullable instancetype)initNamed:(NSString *)name
+                            values:(NSDictionary<NSString *, id> *)values
+                             views:(NSDictionary<NSString *, UIView *> *)views;
 @end
 
 // MARK: - ScreenController
 // A menu screen binds a tree, takes its actions and supplies its view content.
-@interface ScreenController : UIViewController <ScreenTreeDelegate>
+@interface ScreenController : UIViewController<ScreenTreeDelegate>
 @property(nonatomic, readonly, nullable) ScreenTreeView *screen;
-- (void)show:(NSString *)name values:(NSDictionary<NSString *, id> *)values views:(NSDictionary<NSString *, UIView *> *)views;
+- (void)show:(NSString *)name
+      values:(NSDictionary<NSString *, id> *)values
+       views:(NSDictionary<NSString *, UIView *> *)views;
 @end
 
 // MARK: - BackdropView
@@ -122,7 +136,10 @@ NS_ASSUME_NONNULL_BEGIN
 @interface StatBars : UIView
 @property(nonatomic, strong) UIColor *tint;
 - (instancetype)initWithCompact:(BOOL)compact;
-- (void)set:(NSArray<NSNumber *> *)ratings preview:(nullable NSArray<NSNumber *> *)preview tint:(nullable UIColor *)tint animated:(BOOL)animated;
+- (void)set:(NSArray<NSNumber *> *)ratings
+     preview:(nullable NSArray<NSNumber *> *)preview
+        tint:(nullable UIColor *)tint
+    animated:(BOOL)animated;
 @end
 
 // MARK: - CardView
@@ -160,7 +177,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onDismiss)(void);
 - (instancetype)initWithContent:(UIView *)content;
 - (void)closeThen:(nullable void (^)(void))action;
-+ (instancetype)confirmTitle:(NSString *)title message:(NSString *)message confirm:(NSString *)confirm tint:(UIColor *)tint cancel:(nullable NSString *)cancel action:(void (^)(void))action;
++ (instancetype)confirmTitle:(NSString *)title
+                     message:(NSString *)message
+                     confirm:(NSString *)confirm
+                        tint:(UIColor *)tint
+                      cancel:(nullable NSString *)cancel
+                      action:(void (^)(void))action;
 @end
 
 // MARK: - Toast
@@ -182,7 +204,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - ResultLine
 // One coloured title and value in a race result panel.
-@interface ResultLine : NSObject <NSCopying>
+@interface ResultLine : NSObject<NSCopying>
 @property(nonatomic, copy) NSString *title, *value;
 @property(nonatomic, strong) UIColor *color;
 - (instancetype)initWithTitle:(NSString *)title value:(NSString *)value color:(UIColor *)color;
@@ -199,7 +221,11 @@ NS_ASSUME_NONNULL_BEGIN
 // MARK: - PanelView
 // Landscape pause and results overlay with a fixed action row.
 @interface PanelView : UIView
-- (instancetype)initWithTitle:(NSString *)title subtitle:(nullable NSString *)subtitle rows:(NSArray<PanelRow *> *)rows money:(NSArray<ResultLine *> *)money buttons:(NSArray<GlowButton *> *)buttons;
+- (instancetype)initWithTitle:(NSString *)title
+                     subtitle:(nullable NSString *)subtitle
+                         rows:(NSArray<PanelRow *> *)rows
+                        money:(NSArray<ResultLine *> *)money
+                      buttons:(NSArray<GlowButton *> *)buttons;
 @end
 
 // MARK: - TrackMaps
@@ -247,7 +273,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - ShowroomView
 // Displays and pages through car designs in a studio scene.
-@interface ShowroomView : SCNView <UIGestureRecognizerDelegate>
+@interface ShowroomView : SCNView<UIGestureRecognizerDelegate>
 @property(nonatomic, readonly) NSInteger index;
 @property(nonatomic, copy, nullable) void (^onIndexChange)(NSInteger index);
 @property(nonatomic, copy, nullable) void (^onSettle)(NSInteger index);
@@ -269,7 +295,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - SettingsViewController
 // Edits player and game settings.
-@interface SettingsViewController : ScreenController <UITextFieldDelegate>
+@interface SettingsViewController : ScreenController<UITextFieldDelegate>
 @end
 
 NS_ASSUME_NONNULL_END

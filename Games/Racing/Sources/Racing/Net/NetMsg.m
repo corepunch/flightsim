@@ -4,8 +4,7 @@
     NSMutableData *_buffer;
 }
 - (instancetype)init {
-    if ((self = [super init]))
-        _buffer = [NSMutableData dataWithCapacity:256];
+    if ((self = [super init])) _buffer = [NSMutableData dataWithCapacity:256];
     return self;
 }
 - (NSData *)data {
@@ -18,16 +17,13 @@
     [_buffer appendBytes:&v length:1];
 }
 - (void)u16:(uint16_t)v {
-    for (int i = 0; i < 2; i++)
-        [self u8:(uint8_t)(v >> (8 * i))];
+    for (int i = 0; i < 2; i++) [self u8:(uint8_t)(v >> (8 * i))];
 }
 - (void)u32:(uint32_t)v {
-    for (int i = 0; i < 4; i++)
-        [self u8:(uint8_t)(v >> (8 * i))];
+    for (int i = 0; i < 4; i++) [self u8:(uint8_t)(v >> (8 * i))];
 }
 - (void)u64:(uint64_t)v {
-    for (int i = 0; i < 8; i++)
-        [self u8:(uint8_t)(v >> (8 * i))];
+    for (int i = 0; i < 8; i++) [self u8:(uint8_t)(v >> (8 * i))];
 }
 - (void)i8:(int8_t)v {
     [self u8:(uint8_t)v];
@@ -65,11 +61,11 @@
     [s enumerateSubstringsInRange:NSMakeRange(0, s.length)
                           options:NSStringEnumerationByComposedCharacterSequences
                        usingBlock:^(NSString *part, NSRange range, NSRange enclosing, BOOL *stop) {
-                         if ([[s substringToIndex:NSMaxRange(range)] lengthOfBytesUsingEncoding:NSUTF8StringEncoding] >
-                             limit)
-                             *stop = YES;
-                         else
-                             end = NSMaxRange(range);
+                           if ([[s substringToIndex:NSMaxRange(range)]
+                                   lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > limit)
+                               *stop = YES;
+                           else
+                               end = NSMaxRange(range);
                        }];
     NSData *d = [[s substringToIndex:end] dataUsingEncoding:NSUTF8StringEncoding];
     [self u8:(uint8_t)d.length];
@@ -84,9 +80,7 @@
     [_buffer appendData:d];
 }
 - (void)message:(uint8_t)type {
-    [self message:type
-             body:^(MsgWriter *w){
-             }];
+    [self message:type body:^(MsgWriter *w){}];
 }
 - (void)message:(uint8_t)type body:(void (^)(MsgWriter *))body {
     MsgWriter *w = [MsgWriter new];
@@ -96,9 +90,7 @@
     [self bytes:w.data];
 }
 + (NSData *)message:(uint8_t)type {
-    return [self message:type
-                    body:^(MsgWriter *w){
-                    }];
+    return [self message:type body:^(MsgWriter *w){}];
 }
 + (NSData *)message:(uint8_t)type body:(void (^)(MsgWriter *))body {
     MsgWriter *w = [self new];
@@ -113,8 +105,7 @@
     BOOL _overflow;
 }
 - (instancetype)initWithData:(NSData *)data {
-    if ((self = [super init]))
-        _data = [data copy];
+    if ((self = [super init])) _data = [data copy];
     return self;
 }
 - (id)copyWithZone:(NSZone *)zone {
@@ -137,8 +128,7 @@
     }
     const uint8_t *p = _data.bytes;
     uint64_t v = 0;
-    for (NSUInteger i = 0; i < n; i++)
-        v |= (uint64_t)p[_pos + i] << (8 * i);
+    for (NSUInteger i = 0; i < n; i++) v |= (uint64_t)p[_pos + i] << (8 * i);
     _pos += n;
     return v;
 }
@@ -189,9 +179,10 @@
     NSMutableString *out = [NSMutableString string];
     while (i < n) {
         uint8_t a = p[i];
-        NSUInteger len =
-            a < 0x80 ? 1
-                     : (a >= 0xc2 && a <= 0xdf ? 2 : (a >= 0xe0 && a <= 0xef ? 3 : (a >= 0xf0 && a <= 0xf4 ? 4 : 0)));
+        NSUInteger len = a < 0x80 ? 1
+                                  : (a >= 0xc2 && a <= 0xdf
+                                         ? 2
+                                         : (a >= 0xe0 && a <= 0xef ? 3 : (a >= 0xf0 && a <= 0xf4 ? 4 : 0)));
         NSUInteger consumed = len ? 1 : 0;
         if (len > 1 && i + 1 < n) {
             uint8_t b = p[i + 1];
@@ -199,7 +190,8 @@
                          !(a == 0xf0 && b < 0x90) && !(a == 0xf4 && b > 0x8f);
             if (valid) {
                 consumed++;
-                while (consumed < len && i + consumed < n && p[i + consumed] >= 0x80 && p[i + consumed] <= 0xbf)
+                while (consumed < len && i + consumed < n && p[i + consumed] >= 0x80 &&
+                       p[i + consumed] <= 0xbf)
                     consumed++;
             }
         }
@@ -231,16 +223,12 @@
     return [self bytes:self.remaining];
 }
 - (BOOL)message:(uint8_t *)type body:(MsgReader **)body {
-    if (self.remaining < 3)
-        return NO;
+    if (self.remaining < 3) return NO;
     uint8_t t = [self u8];
     NSData *d = [self bytes:[self u16]];
-    if (_overflow)
-        return NO;
-    if (type)
-        *type = t;
-    if (body)
-        *body = [[MsgReader alloc] initWithData:d];
+    if (_overflow) return NO;
+    if (type) *type = t;
+    if (body) *body = [[MsgReader alloc] initWithData:d];
     return YES;
 }
 @end

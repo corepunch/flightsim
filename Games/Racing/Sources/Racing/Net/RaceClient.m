@@ -43,8 +43,7 @@
     return self;
 }
 - (void)dealloc {
-    if (_timer)
-        dispatch_source_cancel(_timer);
+    if (_timer) dispatch_source_cancel(_timer);
 }
 + (instancetype)hostName:(NSString *)name
                     room:(NSString *)room
@@ -52,15 +51,12 @@
                 settings:(MatchSettings)settings
                    error:(NSError **)error {
     RaceServer *server = [[RaceServer alloc] initWithName:room ?: name settings:settings];
-    if (![server start:error])
-        return nil;
+    if (![server start:error]) return nil;
     RaceClient *client = [[self alloc] initWithHost:YES name:name settings:settings];
     client->_server = server;
     __weak RaceClient *weak = client;
     id<DatagramLink> link = [server connectLoopbackOn:client->_queue
-                                              receive:^(NSData *packet) {
-                                                [weak received:packet];
-                                              }];
+                                              receive:^(NSData *packet) { [weak received:packet]; }];
     [client begin:link loadout:loadout];
     return client;
 }
@@ -74,43 +70,43 @@
     UDPLink *link = [[UDPLink alloc] initWithConnection:nw_connection_create(endpoint, p)];
     __weak RaceClient *weak = client;
     [link startQueue:client->_queue
-        receive:^(NSData *data) {
-          [weak received:data];
-        }
+        receive:^(NSData *data) { [weak received:data]; }
         failed:^(NSString *error) {
-          RaceClient *strong = weak;
-          if (strong)
-              dispatch_async(strong->_queue, ^{
-                [strong disconnect:[@"Network error: " stringByAppendingString:error]];
-              });
+            RaceClient *strong = weak;
+            if (strong)
+                dispatch_async(strong->_queue,
+                               ^{ [strong disconnect:[@"Network error: " stringByAppendingString:error]]; });
         }];
     [client begin:link loadout:loadout];
     return client;
 }
-+ (instancetype)joinHost:(NSString *)host port:(uint16_t)port name:(NSString *)name loadout:(NSData *)loadout {
++ (instancetype)joinHost:(NSString *)host
+                    port:(uint16_t)port
+                    name:(NSString *)name
+                 loadout:(NSData *)loadout {
     nw_endpoint_t endpoint =
         nw_endpoint_create_host(host.UTF8String, [[NSString stringWithFormat:@"%u", port] UTF8String]);
     return [self joinEndpoint:endpoint name:name loadout:loadout];
 }
 - (void)begin:(id<DatagramLink>)link loadout:(NSData *)loadout {
     dispatch_async(_queue, ^{
-      self->_channel = [[NetChannel alloc] initWithLink:link];
-      [self->_channel
-          queueReliable:[MsgWriter message:ClientMsgJoin
-                                      body:^(MsgWriter *w) {
-                                        [w u16:NetProtocolVersion];
-                                        [w string:self->_name maxBytes:63];
-                                        [w blob:[loadout subdataWithRange:NSMakeRange(0, MIN(loadout.length,
-                                                                                             NetProtocolMaxLoadout))]];
-                                      }]];
-      self->_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
-      dispatch_source_set_timer(self->_timer, DISPATCH_TIME_NOW, (uint64_t)(NSEC_PER_SEC / NetProtocolTickRate),
-                                2 * NSEC_PER_MSEC);
-      __weak RaceClient *weak = self;
-      dispatch_source_set_event_handler(self->_timer, ^{
-        [weak tick];
-      });
-      dispatch_resume(self->_timer);
+        self->_channel = [[NetChannel alloc] initWithLink:link];
+        [self->_channel
+            queueReliable:[MsgWriter
+                              message:ClientMsgJoin
+                                 body:^(MsgWriter *w) {
+                                     [w u16:NetProtocolVersion];
+                                     [w string:self->_name maxBytes:63];
+                                     [w blob:[loadout subdataWithRange:NSMakeRange(
+                                                                           0, MIN(loadout.length,
+                                                                                  NetProtocolMaxLoadout))]];
+                                 }]];
+        self->_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
+        dispatch_source_set_timer(self->_timer, DISPATCH_TIME_NOW,
+                                  (uint64_t)(NSEC_PER_SEC / NetProtocolTickRate), 2 * NSEC_PER_MSEC);
+        __weak RaceClient *weak = self;
+        dispatch_source_set_event_handler(self->_timer, ^{ [weak tick]; });
+        dispatch_resume(self->_timer);
     });
 }
 - (BOOL)isHost {
@@ -165,11 +161,9 @@
     return v;
 }
 - (NSArray *)myCarsLocked {
-    if (!_localID)
-        return @[];
+    if (!_localID) return @[];
     NSMutableArray *v = [NSMutableArray array];
-    if (_ownCarID)
-        [v addObject:_ownCarID];
+    if (_ownCarID) [v addObject:_ownCarID];
     for (NetCar *car in _roster)
         if (car.ownerID == _localID.unsignedCharValue && car.id != _ownCarID.unsignedCharValue)
             [v addObject:@(car.id)];
@@ -222,81 +216,58 @@
     [_lock lock];
     BOOL v = _isHost && _reportedPhase.kind == NetPhaseKindLobby;
     for (NetCar *c in _roster)
-        if (!c.isBot && !c.ready && (!_localID || c.ownerID != _localID.unsignedCharValue))
-            v = NO;
+        if (!c.isBot && !c.ready && (!_localID || c.ownerID != _localID.unsignedCharValue)) v = NO;
     [_lock unlock];
     return v;
 }
 - (void)reliable:(ClientMsg)type body:(void (^)(MsgWriter *))body {
     NSData *message = [MsgWriter message:type body:body];
     dispatch_async(_queue, ^{
-      if (!self->_closed)
-          [self->_channel queueReliable:message];
+        if (!self->_closed) [self->_channel queueReliable:message];
     });
 }
 - (void)setReady:(BOOL)ready {
-    [self reliable:ClientMsgReady
-              body:^(MsgWriter *w) {
-                [w bool:ready];
-              }];
+    [self reliable:ClientMsgReady body:^(MsgWriter *w) { [w bool:ready]; }];
 }
 - (void)updateLoadout:(NSData *)loadout {
     [self reliable:ClientMsgLoadout
               body:^(MsgWriter *w) {
-                [w blob:[loadout subdataWithRange:NSMakeRange(0, MIN(loadout.length, NetProtocolMaxLoadout))]];
+                  [w blob:[loadout
+                              subdataWithRange:NSMakeRange(0, MIN(loadout.length, NetProtocolMaxLoadout))]];
               }];
 }
 - (void)updateSettings:(MatchSettings)s {
-    if (_isHost)
-        [self reliable:ClientMsgSettings
-                  body:^(MsgWriter *w) {
-                    MatchSettingsWrite(s, w);
-                  }];
+    if (_isHost) [self reliable:ClientMsgSettings body:^(MsgWriter *w) { MatchSettingsWrite(s, w); }];
 }
 - (void)addBotName:(NSString *)name loadout:(NSData *)loadout {
     if (_isHost)
         [self reliable:ClientMsgAddBot
                   body:^(MsgWriter *w) {
-                    [w string:name maxBytes:63];
-                    [w blob:[loadout subdataWithRange:NSMakeRange(0, MIN(loadout.length, NetProtocolMaxLoadout))]];
+                      [w string:name maxBytes:63];
+                      [w blob:[loadout subdataWithRange:NSMakeRange(
+                                                            0, MIN(loadout.length, NetProtocolMaxLoadout))]];
                   }];
 }
 - (void)removeBot:(uint8_t)carID {
-    if (_isHost)
-        [self reliable:ClientMsgRemoveBot
-                  body:^(MsgWriter *w) {
-                    [w u8:carID];
-                  }];
+    if (_isHost) [self reliable:ClientMsgRemoveBot body:^(MsgWriter *w) { [w u8:carID]; }];
 }
 - (void)kickCarID:(uint8_t)carID {
-    if (_isHost)
-        [self reliable:ClientMsgKick
-                  body:^(MsgWriter *w) {
-                    [w u8:carID];
-                  }];
+    if (_isHost) [self reliable:ClientMsgKick body:^(MsgWriter *w) { [w u8:carID]; }];
 }
 - (void)startRace {
-    if (_isHost)
-        [self reliable:ClientMsgStart
-                  body:^(MsgWriter *w){
-                  }];
+    if (_isHost) [self reliable:ClientMsgStart body:^(MsgWriter *w){}];
 }
 - (void)returnToLobby {
-    if (_isHost)
-        [self reliable:ClientMsgReturnToLobby
-                  body:^(MsgWriter *w){
-                  }];
+    if (_isHost) [self reliable:ClientMsgReturnToLobby body:^(MsgWriter *w){}];
 }
 - (void)reportLoaded {
-    [self reliable:ClientMsgLoaded
-              body:^(MsgWriter *w){
-              }];
+    [self reliable:ClientMsgLoaded body:^(MsgWriter *w){}];
 }
 - (void)reportFinishCarID:(uint8_t)carID time:(float)time {
     [self reliable:ClientMsgFinish
               body:^(MsgWriter *w) {
-                [w u8:carID];
-                [w f32:time];
+                  [w u8:carID];
+                  [w f32:time];
               }];
 }
 - (void)sendStates:(NSDictionary<NSNumber *, NSValue *> *)states {
@@ -304,8 +275,7 @@
     NSArray *mine = [self myCarsLocked];
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     for (NSNumber *key in states)
-        if ([mine containsObject:key])
-            out[key] = states[key];
+        if ([mine containsObject:key]) out[key] = states[key];
     _outgoing = out;
     _outgoingStamp = CACurrentMediaTime() + _clock.offset;
     _outgoingDirty = YES;
@@ -313,7 +283,8 @@
 }
 - (NSDictionary *)remoteSamplesAt:(NSNumber *)renderTime {
     [_lock lock];
-    double t = renderTime ? renderTime.doubleValue : CACurrentMediaTime() + _clock.offset - _interpolationDelay;
+    double t =
+        renderTime ? renderTime.doubleValue : CACurrentMediaTime() + _clock.offset - _interpolationDelay;
     NSArray *mine = [self myCarsLocked];
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     for (NSNumber *key in _buffers) {
@@ -344,21 +315,18 @@
 }
 - (void)leave {
     dispatch_async(_queue, ^{
-      if (self->_closed)
-          return;
-      NSData *bye = [MsgWriter message:ClientMsgLeave];
-      for (int i = 0; i < 3; i++)
-          [self->_channel transmit:bye];
-      [self close];
-      [self->_server stopReason:@"The host left the race"];
-      [self->_lock lock];
-      self->_server = nil;
-      [self->_lock unlock];
+        if (self->_closed) return;
+        NSData *bye = [MsgWriter message:ClientMsgLeave];
+        for (int i = 0; i < 3; i++) [self->_channel transmit:bye];
+        [self close];
+        [self->_server stopReason:@"The host left the race"];
+        [self->_lock lock];
+        self->_server = nil;
+        [self->_lock unlock];
     });
 }
 - (void)tick {
-    if (_closed || !_channel)
-        return;
+    if (_closed || !_channel) return;
     if (_channel.idle > NetProtocolTimeout) {
         [self disconnect:self.localID ? @"Lost connection to the host" : @"Couldn't reach the host"];
         return;
@@ -368,10 +336,7 @@
     if (now - _lastPing >= (_pings < 10 ? 0.05 : 0.2)) {
         _lastPing = now;
         _pings++;
-        [w message:ClientMsgPing
-              body:^(MsgWriter *b) {
-                [b f64:now];
-              }];
+        [w message:ClientMsgPing body:^(MsgWriter *b) { [b f64:now]; }];
     }
     [_lock lock];
     if (_outgoingDirty && _localID && _outgoing.count) {
@@ -380,36 +345,31 @@
         double stamp = _outgoingStamp;
         [w message:ClientMsgStates
               body:^(MsgWriter *b) {
-                [b f64:stamp];
-                [b u8:(uint8_t)MIN(states.count, NetProtocolMaxCars)];
-                NSUInteger n = 0;
-                for (NSNumber *key in states) {
-                    if (n++ >= NetProtocolMaxCars)
-                        break;
-                    NetCarState state = NetCarStateUnbox(states[key]);
-                    [b u8:key.unsignedCharValue];
-                    NetCarStateWrite(state, b);
-                }
+                  [b f64:stamp];
+                  [b u8:(uint8_t)MIN(states.count, NetProtocolMaxCars)];
+                  NSUInteger n = 0;
+                  for (NSNumber *key in states) {
+                      if (n++ >= NetProtocolMaxCars) break;
+                      NetCarState state = NetCarStateUnbox(states[key]);
+                      [b u8:key.unsignedCharValue];
+                      NetCarStateWrite(state, b);
+                  }
               }];
     }
     [_lock unlock];
     [_channel transmit:w.data];
 }
 - (void)received:(NSData *)packet {
-    if (_closed || !_channel)
-        return;
+    if (_closed || !_channel) return;
     NSData *payload = [_channel process:packet];
-    if (!payload)
-        return;
+    if (!payload) return;
     double arrived = CACurrentMediaTime();
     MsgReader *r = [[MsgReader alloc] initWithData:payload], *body;
     uint8_t type;
     BOOL changed = NO;
     while (!_closed && [r message:&type body:&body])
-        if ([self handle:type body:body arrived:arrived])
-            changed = YES;
-    if (changed && !_closed)
-        [self notifyChange];
+        if ([self handle:type body:body arrived:arrived]) changed = YES;
+    if (changed && !_closed) [self notifyChange];
 }
 - (BOOL)handle:(uint8_t)type body:(MsgReader *)r arrived:(double)arrived {
     if (type == ServerMsgPong) {
@@ -431,8 +391,7 @@
             NetCarState state = NetCarStateFromReader(r);
             [states addObject:@[ @(car), @(time - age), NetCarStateBox(state) ]];
         }
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         if (_reportedPhase.kind != NetPhaseKindLobby)
             for (NSArray *entry in states) {
@@ -444,8 +403,7 @@
                         break;
                     }
                 if (found) {
-                    if (!_buffers[key])
-                        _buffers[key] = [SnapshotBuffer new];
+                    if (!_buffers[key]) _buffers[key] = [SnapshotBuffer new];
                     NetCarState s = NetCarStateUnbox(entry[2]);
                     [_buffers[key] insert:s at:[entry[1] doubleValue]];
                 }
@@ -457,8 +415,7 @@
         uint8_t client = [r u8], car = [r u8];
         double time = [r f64];
         NSString *name = [r string];
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         _localID = @(client);
         _ownCarID = @(car);
@@ -480,8 +437,7 @@
             NSString *name = [r string];
             [entries addObject:@[ @(cid), @(owner), @(flags), name ]];
         }
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         [_roster removeAllObjects];
         NSMutableSet *ids = [NSMutableSet set];
@@ -498,19 +454,16 @@
                                                    inRace:(flags & 4) != 0]];
         }
         for (NSNumber *key in _buffers.allKeys)
-            if (![ids containsObject:key])
-                [_buffers removeObjectForKey:key];
+            if (![ids containsObject:key]) [_buffers removeObjectForKey:key];
         for (NSNumber *key in _loadouts.allKeys)
-            if (![ids containsObject:key])
-                [_loadouts removeObjectForKey:key];
+            if (![ids containsObject:key]) [_loadouts removeObjectForKey:key];
         [_lock unlock];
         return YES;
     }
     if (type == ServerMsgLoadout) {
         NSNumber *key = @([r u8]);
         NSData *data = [r blob];
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         _loadouts[key] = data;
         for (NetCar *car in _roster)
@@ -523,8 +476,7 @@
     }
     if (type == ServerMsgSettings) {
         MatchSettings s = MatchSettingsFromReader(r);
-        if (r.overflow || r.remaining)
-            return NO;
+        if (r.overflow || r.remaining) return NO;
         [_lock lock];
         _settings = s;
         [_lock unlock];
@@ -532,8 +484,7 @@
     }
     if (type == ServerMsgPhase) {
         NetPhase p = NetPhaseFromReader(r);
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         if (p.kind == NetPhaseKindLobby || p.kind == NetPhaseKindLoading) {
             [_buffers removeAllObjects];
@@ -549,8 +500,7 @@
     if (type == ServerMsgFinish) {
         NSNumber *key = @([r u8]);
         float time = [r f32];
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         _finishTimes[key] = @(time);
         [_lock unlock];
@@ -558,20 +508,17 @@
     }
     if (type == ServerMsgResults) {
         uint8_t count = [r u8];
-        if (r.overflow || count > NetProtocolMaxCars || r.remaining != count * 5)
-            return NO;
+        if (r.overflow || count > NetProtocolMaxCars || r.remaining != count * 5) return NO;
         NSMutableArray *values = [NSMutableArray array];
         NSMutableSet *ids = [NSMutableSet set];
         for (NSUInteger i = 0; i < count; i++) {
             uint8_t cid = [r u8];
             float time = [r f32];
-            if ([ids containsObject:@(cid)] || (!isnan(time) && (!isfinite(time) || time <= 0)))
-                return NO;
+            if ([ids containsObject:@(cid)] || (!isnan(time) && (!isfinite(time) || time <= 0))) return NO;
             [ids addObject:@(cid)];
             [values addObject:[[NetResult alloc] initWithCarID:cid time:isnan(time) ? nil : @(time)]];
         }
-        if (r.overflow)
-            return NO;
+        if (r.overflow) return NO;
         [_lock lock];
         _results = values;
         [_lock unlock];
@@ -586,17 +533,15 @@
     [_lock unlock];
     if (first)
         dispatch_async(dispatch_get_main_queue(), ^{
-          [self->_lock lock];
-          self->_notifyPending = NO;
-          [self->_lock unlock];
-          if (self.onChange)
-              self.onChange();
+            [self->_lock lock];
+            self->_notifyPending = NO;
+            [self->_lock unlock];
+            if (self.onChange) self.onChange();
         });
 }
 - (void)close {
     _closed = YES;
-    if (_timer)
-        dispatch_source_cancel(_timer);
+    if (_timer) dispatch_source_cancel(_timer);
     _timer = nil;
     [_channel.link close];
     [_lock lock];
@@ -604,16 +549,14 @@
     [_lock unlock];
 }
 - (void)disconnect:(NSString *)reason {
-    if (_closed)
-        return;
+    if (_closed) return;
     [self close];
     [_server stopReason:@"The host left the race"];
     [_lock lock];
     _server = nil;
     [_lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
-      if (self.onDisconnect)
-          self.onDisconnect(reason);
+        if (self.onDisconnect) self.onDisconnect(reason);
     });
 }
 @end

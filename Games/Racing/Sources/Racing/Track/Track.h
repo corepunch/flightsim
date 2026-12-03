@@ -6,30 +6,59 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - CurveDeformer
 // One distortion of the master circuit curve.
-typedef NS_ENUM(NSInteger, CurveDeformerKind) { CurveDeformerLobes, CurveDeformerPinch, CurveDeformerHills, CurveDeformerJitter, CurveDeformerStretch, CurveDeformerShear, CurveDeformerWarp };
+typedef NS_ENUM(NSInteger, CurveDeformerKind) {
+    CurveDeformerLobes,
+    CurveDeformerPinch,
+    CurveDeformerHills,
+    CurveDeformerJitter,
+    CurveDeformerStretch,
+    CurveDeformerShear,
+    CurveDeformerWarp
+};
 typedef struct {
     CurveDeformerKind kind;
     union {
-        struct { NSInteger count; float amount, phase; } lobes;
-        struct { float angle, amount, width; } pinch;
-        struct { NSInteger count; float height, phase; } hills;
-        struct { float amount; uint64_t seed; } jitter;
-        struct { float x, z; } stretch;
+        struct {
+            NSInteger count;
+            float amount, phase;
+        } lobes;
+        struct {
+            float angle, amount, width;
+        } pinch;
+        struct {
+            NSInteger count;
+            float height, phase;
+        } hills;
+        struct {
+            float amount;
+            uint64_t seed;
+        } jitter;
+        struct {
+            float x, z;
+        } stretch;
         float shear;
-        struct { float amount, scale; uint64_t seed; } warp;
+        struct {
+            float amount, scale;
+            uint64_t seed;
+        } warp;
     } value;
 } CurveDeformer;
 
 // MARK: - TrackCurve
 // Describes the control points and ordered deformations of a circuit.
-@interface TrackCurve : NSObject <NSCopying>
+@interface TrackCurve : NSObject<NSCopying>
 @property(nonatomic) float radius, altitude;
 @property(nonatomic) NSInteger pointCount;
 @property(nonatomic, copy, nullable) NSNumber *cornerCut;
 // SIMD point arrays and deformer arrays are contiguous native values.
 @property(nonatomic, copy, nullable) NSData *corners;
 @property(nonatomic, copy) NSData *deformers;
-- (instancetype)initWithRadius:(float)radius pointCount:(NSInteger)pointCount altitude:(float)altitude cornerCut:(nullable NSNumber *)cornerCut corners:(nullable NSData *)corners deformers:(NSData *)deformers;
+- (instancetype)initWithRadius:(float)radius
+                    pointCount:(NSInteger)pointCount
+                      altitude:(float)altitude
+                     cornerCut:(nullable NSNumber *)cornerCut
+                       corners:(nullable NSData *)corners
+                     deformers:(NSData *)deformers;
 - (NSData *)controlPoints;
 - (BOOL)isClearGap:(float)gap;
 + (instancetype)circuitSeed:(uint64_t)seed;
@@ -61,22 +90,34 @@ NSData *TrackThemeAll(void);
 // MARK: - Enclosure
 // A roofed stretch of the lap, given as lap fractions.
 typedef NS_ENUM(NSInteger, EnclosureKind) { EnclosureKindTunnel, EnclosureKindHall };
-typedef struct { float margin, height, chamfer; } EnclosureShape;
-typedef struct { EnclosureKind kind; float start, length; } Enclosure;
+typedef struct {
+    float margin, height, chamfer;
+} EnclosureShape;
+typedef struct {
+    EnclosureKind kind;
+    float start, length;
+} Enclosure;
 EnclosureShape EnclosureKindShape(EnclosureKind kind);
 Enclosure EnclosureMake(EnclosureKind kind, float start, float length);
 NSData *EnclosureRandom(uint64_t seed);
 
 // MARK: - TrackDefinition
 // A circuit's curve, seed, theme, dimensions and enclosures.
-@interface TrackDefinition : NSObject <NSCopying>
+@interface TrackDefinition : NSObject<NSCopying>
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic) uint64_t seed;
 @property(nonatomic, strong) TrackCurve *curve;
 @property(nonatomic) TrackTheme theme;
 @property(nonatomic) float halfWidth, widthVariation, banking;
 @property(nonatomic, copy, nullable) NSData *enclosures;
-- (instancetype)initWithName:(NSString *)name seed:(uint64_t)seed curve:(TrackCurve *)curve theme:(TrackTheme)theme halfWidth:(float)halfWidth widthVariation:(float)widthVariation banking:(float)banking enclosures:(nullable NSData *)enclosures;
+- (instancetype)initWithName:(NSString *)name
+                        seed:(uint64_t)seed
+                       curve:(TrackCurve *)curve
+                       theme:(TrackTheme)theme
+                   halfWidth:(float)halfWidth
+              widthVariation:(float)widthVariation
+                     banking:(float)banking
+                  enclosures:(nullable NSData *)enclosures;
 @end
 
 // MARK: - TrackLibrary
@@ -88,24 +129,49 @@ NSData *EnclosureRandom(uint64_t seed);
 
 // MARK: - DeckPattern
 // Deck texture of one track section.
-typedef NS_ENUM(NSInteger, DeckPattern) { DeckPatternPlain, DeckPatternChevrons, DeckPatternBands, DeckPatternHazard, DeckPatternGrate, DeckPatternBoost, DeckPatternBarcode, DeckPatternStart };
+typedef NS_ENUM(NSInteger, DeckPattern) {
+    DeckPatternPlain,
+    DeckPatternChevrons,
+    DeckPatternBands,
+    DeckPatternHazard,
+    DeckPatternGrate,
+    DeckPatternBoost,
+    DeckPatternBarcode,
+    DeckPatternStart
+};
 
 NSArray<NSNumber *> *DeckPatternAllCases(void);
 
 // MARK: - WallPattern
 // Barrier texture of one track section.
-typedef NS_ENUM(NSInteger, WallPattern) { WallPatternStrip, WallPatternBlocks, WallPatternHazard, WallPatternLabel };
+typedef NS_ENUM(NSInteger, WallPattern) {
+    WallPatternStrip,
+    WallPatternBlocks,
+    WallPatternHazard,
+    WallPatternLabel
+};
 
 NSArray<NSNumber *> *WallPatternAllCases(void);
 
 // MARK: - TrackSection
 // Texture and enclosure choices for one section of the track.
-typedef struct { DeckPattern deck; WallPattern wall; BOOL hasEnclosure; EnclosureKind enclosure; BOOL portalIn, portalOut; } TrackSection;
+typedef struct {
+    DeckPattern deck;
+    WallPattern wall;
+    BOOL hasEnclosure;
+    EnclosureKind enclosure;
+    BOOL portalIn, portalOut;
+} TrackSection;
 
 // MARK: - PathSample
 // One sampled frame of the track centre line.
-typedef struct { simd_float3 position, forward, right, up; float arcLength, halfWidth, curvature; } PathSample;
-typedef struct { simd_float3 left, right; } PathDeckEdges;
+typedef struct {
+    simd_float3 position, forward, right, up;
+    float arcLength, halfWidth, curvature;
+} PathSample;
+typedef struct {
+    simd_float3 left, right;
+} PathDeckEdges;
 PathDeckEdges PathSampleDeckEdges(PathSample sample);
 
 // MARK: - TrackPath
@@ -119,7 +185,10 @@ PathDeckEdges PathSampleDeckEdges(PathSample sample);
 - (instancetype)initWithDefinition:(TrackDefinition *)definition spacing:(float)spacing;
 - (NSInteger)closestSampleIndexTo:(simd_float3)world;
 - (PathSample)sampleAt:(NSInteger)index;
-- (BOOL)groundAt:(simd_float3)position near:(float)distance clearance:(float *)clearance normal:(simd_float3 *)normal;
+- (BOOL)groundAt:(simd_float3)position
+            near:(float)distance
+       clearance:(float *)clearance
+          normal:(simd_float3 *)normal;
 - (PathSample)frameAt:(float)distance;
 - (simd_float2)minimapPositionFor:(simd_float3)world;
 @end

@@ -2,1023 +2,882 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
 
-const simd_float2 ProceduralTexturesCarTile = {4, 2},
-                  ProceduralTexturesCarBlank = {.5f, .75f};
+const simd_float2 ProceduralTexturesCarTile = {4, 2}, ProceduralTexturesCarBlank = {.5f, .75f};
 const float ProceduralTexturesCarFlank = 1.1f;
 const NSInteger ProceduralTexturesCarLiveryStyles = 3;
 static simd_float3 V3(float x, float y, float z) {
-  return simd_make_float3(x, y, z);
+    return simd_make_float3(x, y, z);
 }
-static simd_float2 V2(float x, float y) { return simd_make_float2(x, y); }
-static float Clamp(float x, float a, float b) { return fminf(fmaxf(x, a), b); }
-static float TextureFract(float x) { return x - floorf(x); }
+static simd_float2 V2(float x, float y) {
+    return simd_make_float2(x, y);
+}
+static float Clamp(float x, float a, float b) {
+    return fminf(fmaxf(x, a), b);
+}
+static float TextureFract(float x) {
+    return x - floorf(x);
+}
 static float Band(float d, float half, float aa) {
-  return 1 - smoothstep(half - aa, half + aa, fabsf(d));
+    return 1 - smoothstep(half - aa, half + aa, fabsf(d));
 }
 static float Box(float x, float y, float hx, float hy, float aa) {
-  return Band(x, hx, aa) * Band(y, hy, aa);
+    return Band(x, hx, aa) * Band(y, hy, aa);
 }
-static float Chevron(float x, float y, float hw, float slope, float thick,
-                     float aa) {
-  return Band(y + fabsf(x) * slope, thick, aa) * Band(x, hw, aa);
+static float Chevron(float x, float y, float hw, float slope, float thick, float aa) {
+    return Band(y + fabsf(x) * slope, thick, aa) * Band(x, hw, aa);
 }
 Texel TexelMake(void) {
-  return (Texel){.albedo = V3(.5f, .5f, .5f),
-                 .metal = 1,
-                 .rough = .4f,
-                 .emission = V3(0, 0, 0),
-                 .height = 0};
+    return (Texel){
+        .albedo = V3(.5f, .5f, .5f), .metal = 1, .rough = .4f, .emission = V3(0, 0, 0), .height = 0};
 }
 void TexelPaint(Texel *t, simd_float3 c, float a) {
-  t->albedo = simd_mix(t->albedo, c, V3(a, a, a));
-  t->metal = mix(t->metal, 0, a);
-  t->rough = mix(t->rough, .62f, a);
-  t->height += a * .04f;
+    t->albedo = simd_mix(t->albedo, c, V3(a, a, a));
+    t->metal = mix(t->metal, 0, a);
+    t->rough = mix(t->rough, .62f, a);
+    t->height += a * .04f;
 }
 void TexelGlow(Texel *t, simd_float3 c, float mask) {
-  t->albedo = simd_mix(t->albedo, c * .25f, V3(mask, mask, mask));
-  t->metal = mix(t->metal, 0, mask);
-  t->rough = mix(t->rough, .3f, mask);
-  t->emission += c * mask;
+    t->albedo = simd_mix(t->albedo, c * .25f, V3(mask, mask, mask));
+    t->metal = mix(t->metal, 0, mask);
+    t->rough = mix(t->rough, .3f, mask);
+    t->emission += c * mask;
 }
 static void PixelStore(simd_float3 c, uint8_t *p) {
-  c = simd_clamp(c, V3(0, 0, 0), V3(1, 1, 1)) * 255;
-  p[0] = (uint8_t)c.x;
-  p[1] = (uint8_t)c.y;
-  p[2] = (uint8_t)c.z;
-  p[3] = 255;
+    c = simd_clamp(c, V3(0, 0, 0), V3(1, 1, 1)) * 255;
+    p[0] = (uint8_t)c.x;
+    p[1] = (uint8_t)c.y;
+    p[2] = (uint8_t)c.z;
+    p[3] = 255;
 }
-static UIImage *MakeImage(const uint8_t *p, NSInteger w, NSInteger h,
-                          BOOL linear) {
-  NSData *d = [NSData dataWithBytes:p length:(NSUInteger)w * h * 4];
-  CGColorSpaceRef space = CGColorSpaceCreateWithName(
-      linear ? kCGColorSpaceLinearSRGB : kCGColorSpaceSRGB);
-  CGDataProviderRef provider =
-      CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
-  CGImageRef image =
-      CGImageCreate(w, h, 8, 32, (size_t)w * 4, space,
-                    (CGBitmapInfo)kCGImageAlphaNoneSkipLast, provider, NULL,
-                    true, kCGRenderingIntentDefault);
-  UIImage *result = [UIImage imageWithCGImage:image];
-  CGImageRelease(image);
-  CGDataProviderRelease(provider);
-  CGColorSpaceRelease(space);
-  return result;
+static UIImage *MakeImage(const uint8_t *p, NSInteger w, NSInteger h, BOOL linear) {
+    NSData *d = [NSData dataWithBytes:p length:(NSUInteger)w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(linear ? kCGColorSpaceLinearSRGB : kCGColorSpaceSRGB);
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
+    CGImageRef image =
+        CGImageCreate(w, h, 8, 32, (size_t)w * 4, space, (CGBitmapInfo)kCGImageAlphaNoneSkipLast, provider,
+                      NULL, true, kCGRenderingIntentDefault);
+    UIImage *result = [UIImage imageWithCGImage:image];
+    CGImageRelease(image);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(space);
+    return result;
 }
 static float Px(const uint8_t *p, NSInteger w, NSInteger x, NSInteger y) {
-  return (float)p[(NSUInteger)y * w + x] / 255.0f;
+    return (float)p[(NSUInteger)y * w + x] / 255.0f;
 }
 @implementation TextureSet
-- (instancetype)initWithAlbedo:(UIImage *)a
-                       surface:(UIImage *)s
-                      emission:(UIImage *)e
-                        normal:(UIImage *)n {
-  if ((self = [super init])) {
-    _albedo = a;
-    _surface = s;
-    _emission = e;
-    _normal = n;
-  }
-  return self;
+- (instancetype)initWithAlbedo:(UIImage *)a surface:(UIImage *)s emission:(UIImage *)e normal:(UIImage *)n {
+    if ((self = [super init])) {
+        _albedo = a;
+        _surface = s;
+        _emission = e;
+        _normal = n;
+    }
+    return self;
 }
-- (SCNMaterial *)materialName:(NSString *)name
-                         tile:(simd_float2)tile
-                         glow:(CGFloat)glow {
-  SCNMaterial *m = [SCNMaterial material];
-  m.name = name;
-  m.lightingModelName = SCNLightingModelPhysicallyBased;
-  m.diffuse.contents = _albedo;
-  m.metalness.contents = _surface;
-  m.metalness.textureComponents = SCNColorMaskRed;
-  m.roughness.contents = _surface;
-  m.roughness.textureComponents = SCNColorMaskGreen;
-  m.emission.contents = _emission;
-  m.emission.intensity = glow;
-  m.normal.contents = _normal;
-  SCNMatrix4 tr = SCNMatrix4MakeScale(1 / tile.x, 1 / tile.y, 1);
-  for (SCNMaterialProperty *p in
-       @[ m.diffuse, m.metalness, m.roughness, m.emission, m.normal ]) {
-    p.wrapS = SCNWrapModeRepeat;
-    p.wrapT = SCNWrapModeRepeat;
-    p.mipFilter = SCNFilterModeLinear;
-    p.maxAnisotropy = 8;
-    p.contentsTransform = tr;
-  }
-  return m;
+- (SCNMaterial *)materialName:(NSString *)name tile:(simd_float2)tile glow:(CGFloat)glow {
+    SCNMaterial *m = [SCNMaterial material];
+    m.name = name;
+    m.lightingModelName = SCNLightingModelPhysicallyBased;
+    m.diffuse.contents = _albedo;
+    m.metalness.contents = _surface;
+    m.metalness.textureComponents = SCNColorMaskRed;
+    m.roughness.contents = _surface;
+    m.roughness.textureComponents = SCNColorMaskGreen;
+    m.emission.contents = _emission;
+    m.emission.intensity = glow;
+    m.normal.contents = _normal;
+    SCNMatrix4 tr = SCNMatrix4MakeScale(1 / tile.x, 1 / tile.y, 1);
+    for (SCNMaterialProperty *p in @[ m.diffuse, m.metalness, m.roughness, m.emission, m.normal ]) {
+        p.wrapS = SCNWrapModeRepeat;
+        p.wrapT = SCNWrapModeRepeat;
+        p.mipFilter = SCNFilterModeLinear;
+        p.maxAnisotropy = 8;
+        p.contentsTransform = tr;
+    }
+    return m;
 }
 - (void)overlayOn:(SCNMaterial *)m tile:(simd_float2)tile {
-  m.multiply.contents = _albedo;
-  m.roughness.contents = _surface;
-  m.roughness.textureComponents = SCNColorMaskGreen;
-  m.normal.contents = _normal;
-  SCNMatrix4 tr = SCNMatrix4MakeScale(1 / tile.x, 1 / tile.y, 1);
-  for (SCNMaterialProperty *p in
-       @[ m.diffuse, m.multiply, m.roughness, m.normal ]) {
-    p.wrapS = SCNWrapModeRepeat;
-    p.wrapT = SCNWrapModeRepeat;
-    p.mipFilter = SCNFilterModeLinear;
-    p.maxAnisotropy = 8;
-    p.contentsTransform = tr;
-  }
+    m.multiply.contents = _albedo;
+    m.roughness.contents = _surface;
+    m.roughness.textureComponents = SCNColorMaskGreen;
+    m.normal.contents = _normal;
+    SCNMatrix4 tr = SCNMatrix4MakeScale(1 / tile.x, 1 / tile.y, 1);
+    for (SCNMaterialProperty *p in @[ m.diffuse, m.multiply, m.roughness, m.normal ]) {
+        p.wrapS = SCNWrapModeRepeat;
+        p.wrapT = SCNWrapModeRepeat;
+        p.mipFilter = SCNFilterModeLinear;
+        p.maxAnisotropy = 8;
+        p.contentsTransform = tr;
+    }
 }
 @end
 @implementation TextMask {
-  NSData *_pixels;
+    NSData *_pixels;
 }
-- (instancetype)initWithText:(NSString *)text
-                      height:(NSInteger)height
-                    tracking:(CGFloat)tracking {
-  if (!(self = [super init]))
-    return nil;
-  CGFloat size = (CGFloat)height * 1.08;
-  UIFont *font = [UIFont fontWithName:@"DINCondensed-Bold" size:size]
-                     ?: [UIFont monospacedSystemFontOfSize:size * .8
-                                                    weight:UIFontWeightHeavy];
-  NSAttributedString *string = [[NSAttributedString alloc]
-      initWithString:text
-          attributes:@{
-            NSFontAttributeName : font,
-            NSForegroundColorAttributeName : UIColor.whiteColor,
-            NSKernAttributeName : @(size * tracking)
-          }];
-  CGFloat stretch = 1.5;
-  NSInteger w = MAX(4, (NSInteger)ceil(string.size.width * stretch) + 4);
-  NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)w * height];
-  CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-  CGContextRef ctx =
-      CGBitmapContextCreate(data.mutableBytes, w, height, 8, (size_t)w, gray,
-                            (CGBitmapInfo)kCGImageAlphaNone);
-  CGColorSpaceRelease(gray);
-  if (ctx) {
-    CGContextTranslateCTM(ctx, 0, height);
-    CGContextScaleCTM(ctx, stretch, -1);
-    UIGraphicsPushContext(ctx);
-    CGFloat y = ((CGFloat)height - font.capHeight) / 2 -
-                (font.ascender - font.capHeight);
-    [string drawAtPoint:CGPointMake(2 / stretch, y)];
-    UIGraphicsPopContext();
-    CGContextRelease(ctx);
-  }
-  NSInteger cut = (NSInteger)((float)height * .43f);
-  for (NSInteger y = cut; y < cut + MAX(2, height / 22); y++)
-    memset((uint8_t *)data.mutableBytes + (NSUInteger)y * w, 0, (size_t)w);
-  _width = w;
-  _height = height;
-  _pixels = [data copy];
-  return self;
+- (instancetype)initWithText:(NSString *)text height:(NSInteger)height tracking:(CGFloat)tracking {
+    if (!(self = [super init])) return nil;
+    CGFloat size = (CGFloat)height * 1.08;
+    UIFont *font = [UIFont fontWithName:@"DINCondensed-Bold" size:size]
+                       ?: [UIFont monospacedSystemFontOfSize:size * .8 weight:UIFontWeightHeavy];
+    NSAttributedString *string =
+        [[NSAttributedString alloc] initWithString:text
+                                        attributes:@{
+                                            NSFontAttributeName : font,
+                                            NSForegroundColorAttributeName : UIColor.whiteColor,
+                                            NSKernAttributeName : @(size * tracking)
+                                        }];
+    CGFloat stretch = 1.5;
+    NSInteger w = MAX(4, (NSInteger)ceil(string.size.width * stretch) + 4);
+    NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)w * height];
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx = CGBitmapContextCreate(data.mutableBytes, w, height, 8, (size_t)w, gray,
+                                             (CGBitmapInfo)kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    if (ctx) {
+        CGContextTranslateCTM(ctx, 0, height);
+        CGContextScaleCTM(ctx, stretch, -1);
+        UIGraphicsPushContext(ctx);
+        CGFloat y = ((CGFloat)height - font.capHeight) / 2 - (font.ascender - font.capHeight);
+        [string drawAtPoint:CGPointMake(2 / stretch, y)];
+        UIGraphicsPopContext();
+        CGContextRelease(ctx);
+    }
+    NSInteger cut = (NSInteger)((float)height * .43f);
+    for (NSInteger y = cut; y < cut + MAX(2, height / 22); y++)
+        memset((uint8_t *)data.mutableBytes + (NSUInteger)y * w, 0, (size_t)w);
+    _width = w;
+    _height = height;
+    _pixels = [data copy];
+    return self;
 }
 - (float)aspect {
-  return (float)_width / (float)_height;
+    return (float)_width / (float)_height;
 }
 - (float)sample:(float)s t:(float)t {
-  if (!(s > 0 && s < 1 && t > 0 && t < 1))
-    return 0;
-  float x = s * _width - .5f, y = (1 - t) * _height - .5f;
-  NSInteger x0 = MAX(0, (NSInteger)floorf(x)),
-            y0 = MAX(0, (NSInteger)floorf(y)), x1 = MIN(_width - 1, x0 + 1),
-            y1 = MIN(_height - 1, y0 + 1);
-  float fx = Clamp(x - x0, 0, 1), fy = Clamp(y - y0, 0, 1);
-  const uint8_t *p = _pixels.bytes;
-  return mix(mix(Px(p, _width, x0, y0), Px(p, _width, x1, y0), fx),
-             mix(Px(p, _width, x0, y1), Px(p, _width, x1, y1), fx), fy);
+    if (!(s > 0 && s < 1 && t > 0 && t < 1)) return 0;
+    float x = s * _width - .5f, y = (1 - t) * _height - .5f;
+    NSInteger x0 = MAX(0, (NSInteger)floorf(x)), y0 = MAX(0, (NSInteger)floorf(y)),
+              x1 = MIN(_width - 1, x0 + 1), y1 = MIN(_height - 1, y0 + 1);
+    float fx = Clamp(x - x0, 0, 1), fy = Clamp(y - y0, 0, 1);
+    const uint8_t *p = _pixels.bytes;
+    return mix(mix(Px(p, _width, x0, y0), Px(p, _width, x1, y0), fx),
+               mix(Px(p, _width, x0, y1), Px(p, _width, x1, y1), fx), fy);
 }
 - (float)coverage:(simd_float2)p center:(simd_float2)c size:(float)s {
-  return [self sample:(p.x - c.x) / (s * self.aspect) + .5f
-                    t:(p.y - c.y) / s + .5f];
+    return [self sample:(p.x - c.x) / (s * self.aspect) + .5f t:(p.y - c.y) / s + .5f];
 }
 @end
 
-static UIImage *RenderImage(NSInteger w, NSInteger h,
-                            simd_float3 (^shade)(float, float)) {
-  uint8_t *pixels = malloc((size_t)w * h * 4);
-  dispatch_apply((size_t)h,
-                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
-                 ^(size_t yy) {
-                   float v = ((float)yy + .5f) / (float)h;
-                   for (NSInteger x = 0; x < w; x++) {
-                     simd_float3 c = shade(((float)x + .5f) / (float)w, v);
-                     PixelStore(c, pixels + ((NSUInteger)yy * w + x) * 4);
-                   }
-                 });
-  UIImage *im = MakeImage(pixels, w, h, NO);
-  free(pixels);
-  return im;
-}
-static TextureSet *Bake(NSInteger w, NSInteger h, float bump,
-                        Texel (^shade)(float, float)) {
-  NSUInteger count = (NSUInteger)w * h;
-  uint8_t *a = malloc(count * 4), *s = malloc(count * 4),
-          *e = malloc(count * 4), *n = malloc(count * 4);
-  float *rel = malloc(count * sizeof(float));
-  dispatch_apply((size_t)h,
-                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
-                 ^(size_t yy) {
-                   float v = ((float)yy + .5f) / (float)h;
-                   for (NSInteger x = 0; x < w; x++) {
-                     Texel t = shade(((float)x + .5f) / (float)w, v);
-                     NSUInteger i = yy * (NSUInteger)w + (NSUInteger)x;
-                     PixelStore(t.albedo, a + i * 4);
-                     PixelStore(V3(t.metal, t.rough, 0), s + i * 4);
-                     PixelStore(t.emission, e + i * 4);
-                     rel[i] = t.height;
-                   }
-                 });
-  dispatch_apply(
-      (size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
-      ^(size_t yy) {
-        NSInteger up = ((NSInteger)yy - 1 + h) % h * w,
-                  down = ((NSInteger)yy + 1) % h * w;
+static UIImage *RenderImage(NSInteger w, NSInteger h, simd_float3 (^shade)(float, float)) {
+    uint8_t *pixels = malloc((size_t)w * h * 4);
+    dispatch_apply((size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t yy) {
+        float v = ((float)yy + .5f) / (float)h;
         for (NSInteger x = 0; x < w; x++) {
-          float dx = rel[yy * (NSUInteger)w + (x + 1) % w] -
-                     rel[yy * (NSUInteger)w + (x - 1 + w) % w],
-                dy = rel[down + x] - rel[up + x];
-          simd_float3 normal = simd_normalize(V3(-dx * bump, -dy * bump, 1));
-          PixelStore(normal * .5f + .5f, n + (yy * (NSUInteger)w + x) * 4);
+            simd_float3 c = shade(((float)x + .5f) / (float)w, v);
+            PixelStore(c, pixels + ((NSUInteger)yy * w + x) * 4);
         }
-      });
-  TextureSet *result =
-      [[TextureSet alloc] initWithAlbedo:MakeImage(a, w, h, NO)
-                                 surface:MakeImage(s, w, h, YES)
-                                emission:MakeImage(e, w, h, NO)
-                                  normal:MakeImage(n, w, h, NO)];
-  free(a);
-  free(s);
-  free(e);
-  free(n);
-  free(rel);
-  return result;
+    });
+    UIImage *im = MakeImage(pixels, w, h, NO);
+    free(pixels);
+    return im;
+}
+static TextureSet *Bake(NSInteger w, NSInteger h, float bump, Texel (^shade)(float, float)) {
+    NSUInteger count = (NSUInteger)w * h;
+    uint8_t *a = malloc(count * 4), *s = malloc(count * 4), *e = malloc(count * 4), *n = malloc(count * 4);
+    float *rel = malloc(count * sizeof(float));
+    dispatch_apply((size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t yy) {
+        float v = ((float)yy + .5f) / (float)h;
+        for (NSInteger x = 0; x < w; x++) {
+            Texel t = shade(((float)x + .5f) / (float)w, v);
+            NSUInteger i = yy * (NSUInteger)w + (NSUInteger)x;
+            PixelStore(t.albedo, a + i * 4);
+            PixelStore(V3(t.metal, t.rough, 0), s + i * 4);
+            PixelStore(t.emission, e + i * 4);
+            rel[i] = t.height;
+        }
+    });
+    dispatch_apply((size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t yy) {
+        NSInteger up = ((NSInteger)yy - 1 + h) % h * w, down = ((NSInteger)yy + 1) % h * w;
+        for (NSInteger x = 0; x < w; x++) {
+            float dx = rel[yy * (NSUInteger)w + (x + 1) % w] - rel[yy * (NSUInteger)w + (x - 1 + w) % w],
+                  dy = rel[down + x] - rel[up + x];
+            simd_float3 normal = simd_normalize(V3(-dx * bump, -dy * bump, 1));
+            PixelStore(normal * .5f + .5f, n + (yy * (NSUInteger)w + x) * 4);
+        }
+    });
+    TextureSet *result = [[TextureSet alloc] initWithAlbedo:MakeImage(a, w, h, NO)
+                                                    surface:MakeImage(s, w, h, YES)
+                                                   emission:MakeImage(e, w, h, NO)
+                                                     normal:MakeImage(n, w, h, NO)];
+    free(a);
+    free(s);
+    free(e);
+    free(n);
+    free(rel);
+    return result;
 }
 
 typedef struct {
-  float tone, wear, grain;
+    float tone, wear, grain;
 } MetalSample;
 static MetalSample Metal(Noise2D *n, float u, float v, NSInteger cells) {
-  float c = (float)cells,
-        br = [n noise:u * c * 48 y:v * c * 2 period:cells * 2],
-        bl = [n fbm:u * c y:v * c octaves:3 period:cells gain:.5f],
-        st = [n noise:u * c * 24 y:v * c period:cells],
-        gr = [n noise:u * c * 40 y:v * c * 40 period:cells * 40];
-  return (MetalSample){1 + br * .06f + bl * .07f + st * .03f,
-                       smoothstep(.35f, .8f, bl * .5f + .5f + st * .25f), gr};
+    float c = (float)cells, br = [n noise:u * c * 48 y:v * c * 2 period:cells * 2],
+          bl = [n fbm:u * c y:v * c octaves:3 period:cells gain:.5f],
+          st = [n noise:u * c * 24 y:v * c period:cells],
+          gr = [n noise:u * c * 40 y:v * c * 40 period:cells * 40];
+    return (MetalSample){1 + br * .06f + bl * .07f + st * .03f,
+                         smoothstep(.35f, .8f, bl * .5f + .5f + st * .25f), gr};
 }
 static void Corrode(Texel *t, float wear, float grain, float amount) {
-  float r = smoothstep(.45f, .95f, wear + grain * .2f) * amount;
-  simd_float3 rust = V3(.42f, .20f, .09f) * (.75f + grain * .5f);
-  t->albedo = simd_mix(t->albedo, rust, V3(r, r, r));
-  t->metal = mix(t->metal, .1f, r);
-  t->rough = mix(t->rough, .9f, r);
+    float r = smoothstep(.45f, .95f, wear + grain * .2f) * amount;
+    simd_float3 rust = V3(.42f, .20f, .09f) * (.75f + grain * .5f);
+    t->albedo = simd_mix(t->albedo, rust, V3(r, r, r));
+    t->metal = mix(t->metal, .1f, r);
+    t->rough = mix(t->rough, .9f, r);
 }
 typedef struct {
-  float seam, tint, bolt;
+    float seam, tint, bolt;
 } Plate;
-static Plate Plates(float u, float v, int cols, int rows, simd_float2 size,
-                    float seam, BOOL stagger, Noise2D *n) {
-  float fv = v * rows;
-  NSInteger row = (NSInteger)floorf(fv);
-  float fu = u * cols + (stagger && (row & 1) ? .5f : 0);
-  NSInteger col = (NSInteger)floorf(fu);
-  float lu = fu - col, lv = fv - row, ex = fminf(lu, 1 - lu) * size.x / cols,
-        ey = fminf(lv, 1 - lv) * size.y / rows,
-        groove = 1 - smoothstep(seam * .4f, seam, fminf(ex, ey));
-  NSInteger hash = [n hash:((col % cols + cols) % cols) * 7 + 3 y:row * 13 + 5];
-  float tint = (float)(hash & 255) / 255, bx = ex - .22f, by = ey - .22f,
-        bolt = 1 - smoothstep(.045f, .07f, sqrtf(bx * bx + by * by));
-  return (Plate){groove, tint, bolt};
+static Plate Plates(float u, float v, int cols, int rows, simd_float2 size, float seam, BOOL stagger,
+                    Noise2D *n) {
+    float fv = v * rows;
+    NSInteger row = (NSInteger)floorf(fv);
+    float fu = u * cols + (stagger && (row & 1) ? .5f : 0);
+    NSInteger col = (NSInteger)floorf(fu);
+    float lu = fu - col, lv = fv - row, ex = fminf(lu, 1 - lu) * size.x / cols,
+          ey = fminf(lv, 1 - lv) * size.y / rows, groove = 1 - smoothstep(seam * .4f, seam, fminf(ex, ey));
+    NSInteger hash = [n hash:((col % cols + cols) % cols) * 7 + 3 y:row * 13 + 5];
+    float tint = (float)(hash & 255) / 255, bx = ex - .22f, by = ey - .22f,
+          bolt = 1 - smoothstep(.045f, .07f, sqrtf(bx * bx + by * by));
+    return (Plate){groove, tint, bolt};
 }
 static TextureSet *CarDetail(BOOL panels, float rough, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  return Bake(1024, 512, 2.5f, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u, v, 4);
-    Texel t = TexelMake();
-    float shade = 1 - m.wear * .06f + (m.tone - 1) * .2f;
-    t.rough = rough + m.wear * .16f + m.grain * .03f;
-    if (!panels) {
-      t.albedo =
-          V3(shade - .04f + m.grain * .04f, shade - .04f + m.grain * .04f,
-             shade - .04f + m.grain * .04f);
-      t.height = m.grain * .08f;
-      return t;
-    }
-    float a = fabsf(TextureFract(u + .5f) - .5f) * 4, z = v * 2, spine = .24f,
-          belt = 1.54f, gap = fminf(fabsf(a - spine), fabsf(a - belt));
-    if (a > spine && a < belt) {
-      float d = fabsf(z - 1.45f);
-      gap = fminf(gap, fminf(d, 2 - d));
-    }
-    float seam = 1 - smoothstep(.011f, .019f, gap),
-          groove = 1 - smoothstep(.004f, .028f, gap),
-          slat = Band(TextureFract((z - .085f) / .09f) - .5f, .2f, .07f) *
-                 Box(a - .42f, z - .22f, .07f, .135f, .006f);
-    shade -= (1 - smoothstep(0, .06f, gap)) * .06f;
-    shade *= (1 - seam * .58f) * (1 - slat * .7f);
-    t.albedo = V3(shade, shade, shade);
-    t.rough += seam * .4f + slat * .4f;
-    t.height = -groove * .45f - slat * .5f;
-    return t;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    return Bake(1024, 512, 2.5f, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u, v, 4);
+        Texel t = TexelMake();
+        float shade = 1 - m.wear * .06f + (m.tone - 1) * .2f;
+        t.rough = rough + m.wear * .16f + m.grain * .03f;
+        if (!panels) {
+            t.albedo = V3(shade - .04f + m.grain * .04f, shade - .04f + m.grain * .04f,
+                          shade - .04f + m.grain * .04f);
+            t.height = m.grain * .08f;
+            return t;
+        }
+        float a = fabsf(TextureFract(u + .5f) - .5f) * 4, z = v * 2, spine = .24f, belt = 1.54f,
+              gap = fminf(fabsf(a - spine), fabsf(a - belt));
+        if (a > spine && a < belt) {
+            float d = fabsf(z - 1.45f);
+            gap = fminf(gap, fminf(d, 2 - d));
+        }
+        float seam = 1 - smoothstep(.011f, .019f, gap), groove = 1 - smoothstep(.004f, .028f, gap),
+              slat = Band(TextureFract((z - .085f) / .09f) - .5f, .2f, .07f) *
+                     Box(a - .42f, z - .22f, .07f, .135f, .006f);
+        shade -= (1 - smoothstep(0, .06f, gap)) * .06f;
+        shade *= (1 - seam * .58f) * (1 - slat * .7f);
+        t.albedo = V3(shade, shade, shade);
+        t.rough += seam * .4f + slat * .4f;
+        t.height = -groove * .45f - slat * .5f;
+        return t;
+    });
 }
 static NSCache *LiveryCache(void) {
-  static NSCache *c;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    c = [NSCache new];
-  });
-  return c;
+    static NSCache *c;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [NSCache new]; });
+    return c;
 }
 static NSCache *LetteringCache(void) {
-  static NSCache *c;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    c = [NSCache new];
-  });
-  return c;
+    static NSCache *c;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [NSCache new]; });
+    return c;
 }
 static float LiveryMask(float a, float z, NSInteger style) {
-  float aa = .004f, dy = a - 1.645f, flank = Band(dy, .075f, aa);
-  float s = z - fabsf(dy) * 1.3f;
-  switch ((style % 3 + 3) % 3) {
-  case 0: {
-    float run = Band(TextureFract(s / .22f) - .5f, .21f, .004f / .22f) *
-                Band(s - .55f, .55f, .004f),
-          pin = Band(dy, .02f, aa) * Band(s - 1.56f, .4f, aa);
-    return fmaxf(fmaxf(Band(a - .11f, .035f, aa), flank * run), pin);
-  }
-  case 1: {
-    s = z + dy;
-    float block = Band(TextureFract(s / .15f) - .5f, .25f, aa / .15f) *
-                  Band(s - .6f, .45f, aa);
-    return fmaxf(fmaxf(Band(a, .085f, aa), Band(a - .15f, .02f, aa)),
-                 flank * block);
-  }
-  default: {
-    s = z - fabsf(dy) * 1.3f;
-    float cut = Band(TextureFract(s) - .5f, .04f, aa) +
-                Band(TextureFract(s - .13f) - .5f, .04f, aa);
-    return fmaxf(Band(a - .32f, .03f, aa), flank * (1 - fminf(cut, 1)));
-  }
-  }
+    float aa = .004f, dy = a - 1.645f, flank = Band(dy, .075f, aa);
+    float s = z - fabsf(dy) * 1.3f;
+    switch ((style % 3 + 3) % 3) {
+    case 0: {
+        float run = Band(TextureFract(s / .22f) - .5f, .21f, .004f / .22f) * Band(s - .55f, .55f, .004f),
+              pin = Band(dy, .02f, aa) * Band(s - 1.56f, .4f, aa);
+        return fmaxf(fmaxf(Band(a - .11f, .035f, aa), flank * run), pin);
+    }
+    case 1: {
+        s = z + dy;
+        float block = Band(TextureFract(s / .15f) - .5f, .25f, aa / .15f) * Band(s - .6f, .45f, aa);
+        return fmaxf(fmaxf(Band(a, .085f, aa), Band(a - .15f, .02f, aa)), flank * block);
+    }
+    default: {
+        s = z - fabsf(dy) * 1.3f;
+        float cut = Band(TextureFract(s) - .5f, .04f, aa) + Band(TextureFract(s - .13f) - .5f, .04f, aa);
+        return fmaxf(Band(a - .32f, .03f, aa), flank * (1 - fminf(cut, 1)));
+    }
+    }
 }
-static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme,
-                             uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  float aa = .003f;
-  simd_float3 dark = V3(.035f, .037f, .04f), white = V3(.88f, .88f, .88f),
-              cream = V3(.86f, .83f, .74f);
-  NSString *code = [NSString stringWithFormat:@"%02d", (int)(seed % 89) + 7];
-  TextMask *label = nil;
-  if (pattern == DeckPatternPlain)
-    label = [[TextMask alloc]
-        initWithText:[NSString stringWithFormat:@"TRK-%@ // MAGLOCK", code]
-              height:96
-            tracking:.12];
-  else if (pattern == DeckPatternHazard || pattern == DeckPatternGrate ||
-           pattern == DeckPatternBoost || pattern == DeckPatternBarcode ||
-           pattern == DeckPatternStart) {
-    NSString *text = pattern == DeckPatternHazard ? @"CAUTION"
-                     : pattern == DeckPatternGrate
-                         ? [NSString stringWithFormat:@"VENT %@", code]
-                     : pattern == DeckPatternBoost ? @"BOOST"
-                     : pattern == DeckPatternBarcode
-                         ? [NSString stringWithFormat:@"SECTOR %@  AG-7", code]
-                         : @"GRID";
-    label = [[TextMask alloc] initWithText:text height:96 tracking:.12];
-  }
-  return Bake(1024, 1024, 2.5f, ^Texel(float u, float v) {
-    simd_float2 pm = V2(u * 16, v * 16);
-    float x = u * 2 - 1, streak = [n noise:u * 64 y:v * 2 period:2],
-          fine = [n noise:u * 176 y:v * 4 period:4],
-          blotch = [n fbm:u * 4 y:v * 4 octaves:3 period:4 gain:.5f],
-          grain = [n noise:u * 200 y:v * 200 period:200],
-          rubber = Band(x, .4f, .3f) * (.55f + .45f * [n noise:u * 24
-                                                               y:v * 2
-                                                          period:2]);
-    Texel t = TexelMake();
-    t.albedo = theme.road *
-               (1 + streak * .3f + fine * .16f + blotch * .12f + grain * .07f) *
-               (1 - rubber * .28f);
-    float stain = smoothstep(.25f, .7f,
-                             [n fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] +
-                                 streak * .3f);
-    t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f),
-                        V3(stain * .4f * theme.rust, stain * .4f * theme.rust,
-                           stain * .4f * theme.rust));
-    t.metal = 0;
-    t.rough = .5f + blotch * .12f - rubber * .1f;
-    t.height = grain * .12f;
-    float joint = fmaxf(Band(v, .003f, .001f), Band(v - 1, .003f, .001f));
-    t.albedo *= 1 - joint * .6f;
-    t.height -= joint;
-    float chips = [n fbm:u * 48 y:v * 48 octaves:2 period:48 gain:.5f],
-          wear = 1 - .75f * smoothstep(.5f, .75f,
-                                       chips * .5f + .3f + blotch * .3f +
-                                           rubber * .15f),
-          e = fminf(u, 1 - u) / .105f;
-    if (pattern != DeckPatternHazard && e < 1.2f) {
-      if (theme.edge == TrackThemeEdgeSawtooth) {
-        float tooth = 1 - fabsf(TextureFract(v * 4) * 2 - 1),
-              tri = 1 - smoothstep(-.03f, .03f, e - tooth * .95f);
-        TexelPaint(&t, cream, tri * (.45f + wear * .5f));
-        TexelGlow(&t, cream, Band(e - 1.02f, .025f, .015f) * wear);
-      } else {
-        BOOL block = TextureFract(v * 4) < .5f;
-        float kerb = (1 - smoothstep(.6f, .66f, e)) *
-                     Band(TextureFract(v * 8) - .5f, .47f, .02f);
-        TexelPaint(&t, block ? theme.paint : cream,
-                   kerb * (.55f + wear * .45f));
-        t.height += kerb * .12f * (.5f + .5f * sinf(v * 64 * (float)M_PI));
-        TexelGlow(&t, cream, Band(e - .95f, .06f, .03f) * wear);
-      }
+static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed) {
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    float aa = .003f;
+    simd_float3 dark = V3(.035f, .037f, .04f), white = V3(.88f, .88f, .88f), cream = V3(.86f, .83f, .74f);
+    NSString *code = [NSString stringWithFormat:@"%02d", (int)(seed % 89) + 7];
+    TextMask *label = nil;
+    if (pattern == DeckPatternPlain)
+        label = [[TextMask alloc] initWithText:[NSString stringWithFormat:@"TRK-%@ // MAGLOCK", code]
+                                        height:96
+                                      tracking:.12];
+    else if (pattern == DeckPatternHazard || pattern == DeckPatternGrate || pattern == DeckPatternBoost ||
+             pattern == DeckPatternBarcode || pattern == DeckPatternStart) {
+        NSString *text = pattern == DeckPatternHazard  ? @"CAUTION"
+                         : pattern == DeckPatternGrate ? [NSString stringWithFormat:@"VENT %@", code]
+                         : pattern == DeckPatternBoost ? @"BOOST"
+                         : pattern == DeckPatternBarcode
+                             ? [NSString stringWithFormat:@"SECTOR %@  AG-7", code]
+                             : @"GRID";
+        label = [[TextMask alloc] initWithText:text height:96 tracking:.12];
     }
-    switch (pattern) {
-    case DeckPatternPlain: {
-      float dash =
-          Band(TextureFract(v * 4) - .5f, .25f, aa * 4) * Band(x, .01f, aa * 2);
-      TexelGlow(&t, cream, dash * wear * .8f);
-      TexelPaint(&t, white,
-                 [label coverage:pm center:V2(12.2f, 2.6f) size:.42f] * wear);
-      break;
-    }
-    case DeckPatternChevrons: {
-      float slab = Box(x, v - .5f, .74f, .42f, aa);
-      t.albedo = simd_mix(t.albedo, t.albedo * 1.45f + V3(.03f, .03f, .03f),
-                          V3(slab * .8f, slab * .8f, slab * .8f));
-      float c = Chevron(x, v - .72f, .66f, .36f, .13f, aa);
-      TexelPaint(&t, dark * 2.2f, c * slab * (.45f + wear * .4f));
-      break;
-    }
-    case DeckPatternBands: {
-      float inside = Band(x, .78f, aa * 2),
-            stripes = fmaxf(Band(v - .2f, .13f, aa), Band(v - .8f, .13f, aa));
-      TexelPaint(&t, theme.paint * .85f, stripes * inside * (.5f + wear * .4f));
-      TexelPaint(&t, cream,
-                 Chevron(x, v - .6f, .62f, .3f, .06f, aa) * wear * .6f);
-      break;
-    }
-    case DeckPatternHazard: {
-      float side = fmaxf(Band(u - .12f, .06f, aa), Band(u - .88f, .06f, aa)),
-            stripe = Band(TextureFract((u * (u < .5f ? 1 : -1) + v) * 14) - .5f,
-                          .25f, aa * 14);
-      TexelPaint(&t, dark, side);
-      TexelPaint(&t, theme.paint, side * stripe * wear);
-      float plate = Box(x, v - .5f, .34f, .07f, aa),
-            bars = Band(TextureFract(v * 8) - .5f, .12f, aa * 8) *
-                   Band(x, .3f, aa * 2) * (1 - plate);
-      TexelPaint(&t, theme.paint, bars * wear * .9f);
-      TexelPaint(&t, dark, plate);
-      TexelPaint(&t, theme.paint,
-                 [label coverage:pm center:V2(8, 8) size:1.3f] * wear);
-      break;
-    }
-    case DeckPatternGrate: {
-      float frame = Box(x, v - .5f, .52f, .44f, aa),
-            inside = Box(x, v - .5f, .47f, .415f, aa),
-            slot = Band(TextureFract(v * 28) - .5f, .2f, aa * 28) *
-                   Band(TextureFract(u * 3) - .5f, .42f, aa * 3);
-      TexelPaint(&t, theme.paint, (frame - inside) * wear);
-      float hole = inside * slot;
-      t.albedo = simd_mix(t.albedo, dark, V3(hole, hole, hole));
-      t.height -= hole * .9f;
-      t.rough = mix(t.rough, .7f, hole);
-      t.emission += theme.neonB * hole * .12f;
-      TexelPaint(&t, white,
-                 [label coverage:pm center:V2(14.1f, 8) size:.5f] * wear);
-      break;
-    }
-    case DeckPatternBoost: {
-      float pad = Box(x, v - .5f, .42f, .44f, aa);
-      TexelPaint(&t, dark, pad);
-      float c = 0;
-      for (int k = 0; k < 4; k++)
-        c = fmaxf(c, Chevron(x, v - (.3f + k * .2f), .34f, .38f, .035f, aa));
-      TexelGlow(&t, theme.neonA, c * pad);
-      float rim = Box(x, v - .5f, .44f, .455f, aa) - pad;
-      TexelGlow(&t, theme.neonA * .6f, fmaxf(rim, 0));
-      float word = fmaxf([label coverage:pm center:V2(2.3f, 8) size:.9f],
-                         [label coverage:pm center:V2(13.7f, 8) size:.9f]);
-      TexelPaint(&t, white, word * wear);
-      break;
-    }
-    case DeckPatternBarcode: {
-      NSInteger ix = (NSInteger)floorf(v * 32);
-      BOOL on = ([n hash:ix y:91] & 3) != 0;
-      float bar = on ? Band(TextureFract(v * 32) - .5f, .36f, aa * 32) *
-                           Band(x + .52f, .2f, aa * 2)
-                     : 0;
-      TexelPaint(&t, theme.paint, bar * wear);
-      NSInteger gx = (NSInteger)floorf((x - .3f) / .075f),
-                gy = (NSInteger)floorf(v * 12);
-      if (gx >= 0 && gx < 6 && ([n hash:gx + 40 y:gy + 7] & 1) == 0) {
-        float cm = Band(TextureFract((x - .3f) / .075f) - .5f, .4f, .05f) *
-                   Band(TextureFract(v * 12) - .5f, .4f, .05f);
-        TexelPaint(&t, V3(.85f, .85f, .85f), cm * wear);
-      }
-      TexelPaint(&t, white,
-                 [label coverage:pm center:V2(11.6f, 14.6f) size:.6f] * wear);
-      break;
-    }
-    case DeckPatternStart: {
-      float stripe = Band(v - .5f, .075f, aa) * Band(x, .9f, aa);
-      BOOL check =
-          (((NSInteger)floorf(u * 24) + (NSInteger)floorf((v - .425f) / .05f)) &
-           1) == 0;
-      TexelPaint(&t, check ? V3(.92f, .92f, .92f) : dark, stripe);
-      TexelPaint(&t, theme.paint, Band(v - .62f, .008f, aa) * Band(x, .9f, aa));
-      TexelPaint(&t, white,
-                 [label coverage:pm center:V2(8, 12) size:1.6f] * wear);
-      for (int k = 0; k < 2; k++) {
-        float cx = k == 0 ? -.42f : .42f, cy = k == 0 ? .22f : .3f,
-              outer = Box(x - cx, v - cy, .2f, .07f, aa),
-              inner = Box(x - cx, v - cy + .012f, .18f, .07f, aa);
-        TexelPaint(&t, V3(.9f, .9f, .9f), fmaxf(outer - inner, 0) * wear);
-      }
-      break;
-    }
-    }
-    return t;
-  });
+    return Bake(1024, 1024, 2.5f, ^Texel(float u, float v) {
+        simd_float2 pm = V2(u * 16, v * 16);
+        float x = u * 2 - 1, streak = [n noise:u * 64 y:v * 2 period:2],
+              fine = [n noise:u * 176 y:v * 4 period:4],
+              blotch = [n fbm:u * 4 y:v * 4 octaves:3 period:4 gain:.5f],
+              grain = [n noise:u * 200 y:v * 200 period:200],
+              rubber = Band(x, .4f, .3f) * (.55f + .45f * [n noise:u * 24 y:v * 2 period:2]);
+        Texel t = TexelMake();
+        t.albedo = theme.road * (1 + streak * .3f + fine * .16f + blotch * .12f + grain * .07f) *
+                   (1 - rubber * .28f);
+        float stain = smoothstep(.25f, .7f, [n fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] + streak * .3f);
+        t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f),
+                            V3(stain * .4f * theme.rust, stain * .4f * theme.rust, stain * .4f * theme.rust));
+        t.metal = 0;
+        t.rough = .5f + blotch * .12f - rubber * .1f;
+        t.height = grain * .12f;
+        float joint = fmaxf(Band(v, .003f, .001f), Band(v - 1, .003f, .001f));
+        t.albedo *= 1 - joint * .6f;
+        t.height -= joint;
+        float chips = [n fbm:u * 48 y:v * 48 octaves:2 period:48 gain:.5f],
+              wear = 1 - .75f * smoothstep(.5f, .75f, chips * .5f + .3f + blotch * .3f + rubber * .15f),
+              e = fminf(u, 1 - u) / .105f;
+        if (pattern != DeckPatternHazard && e < 1.2f) {
+            if (theme.edge == TrackThemeEdgeSawtooth) {
+                float tooth = 1 - fabsf(TextureFract(v * 4) * 2 - 1),
+                      tri = 1 - smoothstep(-.03f, .03f, e - tooth * .95f);
+                TexelPaint(&t, cream, tri * (.45f + wear * .5f));
+                TexelGlow(&t, cream, Band(e - 1.02f, .025f, .015f) * wear);
+            } else {
+                BOOL block = TextureFract(v * 4) < .5f;
+                float kerb = (1 - smoothstep(.6f, .66f, e)) * Band(TextureFract(v * 8) - .5f, .47f, .02f);
+                TexelPaint(&t, block ? theme.paint : cream, kerb * (.55f + wear * .45f));
+                t.height += kerb * .12f * (.5f + .5f * sinf(v * 64 * (float)M_PI));
+                TexelGlow(&t, cream, Band(e - .95f, .06f, .03f) * wear);
+            }
+        }
+        switch (pattern) {
+        case DeckPatternPlain: {
+            float dash = Band(TextureFract(v * 4) - .5f, .25f, aa * 4) * Band(x, .01f, aa * 2);
+            TexelGlow(&t, cream, dash * wear * .8f);
+            TexelPaint(&t, white, [label coverage:pm center:V2(12.2f, 2.6f) size:.42f] * wear);
+            break;
+        }
+        case DeckPatternChevrons: {
+            float slab = Box(x, v - .5f, .74f, .42f, aa);
+            t.albedo = simd_mix(t.albedo, t.albedo * 1.45f + V3(.03f, .03f, .03f),
+                                V3(slab * .8f, slab * .8f, slab * .8f));
+            float c = Chevron(x, v - .72f, .66f, .36f, .13f, aa);
+            TexelPaint(&t, dark * 2.2f, c * slab * (.45f + wear * .4f));
+            break;
+        }
+        case DeckPatternBands: {
+            float inside = Band(x, .78f, aa * 2),
+                  stripes = fmaxf(Band(v - .2f, .13f, aa), Band(v - .8f, .13f, aa));
+            TexelPaint(&t, theme.paint * .85f, stripes * inside * (.5f + wear * .4f));
+            TexelPaint(&t, cream, Chevron(x, v - .6f, .62f, .3f, .06f, aa) * wear * .6f);
+            break;
+        }
+        case DeckPatternHazard: {
+            float side = fmaxf(Band(u - .12f, .06f, aa), Band(u - .88f, .06f, aa)),
+                  stripe = Band(TextureFract((u * (u < .5f ? 1 : -1) + v) * 14) - .5f, .25f, aa * 14);
+            TexelPaint(&t, dark, side);
+            TexelPaint(&t, theme.paint, side * stripe * wear);
+            float plate = Box(x, v - .5f, .34f, .07f, aa),
+                  bars = Band(TextureFract(v * 8) - .5f, .12f, aa * 8) * Band(x, .3f, aa * 2) * (1 - plate);
+            TexelPaint(&t, theme.paint, bars * wear * .9f);
+            TexelPaint(&t, dark, plate);
+            TexelPaint(&t, theme.paint, [label coverage:pm center:V2(8, 8) size:1.3f] * wear);
+            break;
+        }
+        case DeckPatternGrate: {
+            float frame = Box(x, v - .5f, .52f, .44f, aa), inside = Box(x, v - .5f, .47f, .415f, aa),
+                  slot = Band(TextureFract(v * 28) - .5f, .2f, aa * 28) *
+                         Band(TextureFract(u * 3) - .5f, .42f, aa * 3);
+            TexelPaint(&t, theme.paint, (frame - inside) * wear);
+            float hole = inside * slot;
+            t.albedo = simd_mix(t.albedo, dark, V3(hole, hole, hole));
+            t.height -= hole * .9f;
+            t.rough = mix(t.rough, .7f, hole);
+            t.emission += theme.neonB * hole * .12f;
+            TexelPaint(&t, white, [label coverage:pm center:V2(14.1f, 8) size:.5f] * wear);
+            break;
+        }
+        case DeckPatternBoost: {
+            float pad = Box(x, v - .5f, .42f, .44f, aa);
+            TexelPaint(&t, dark, pad);
+            float c = 0;
+            for (int k = 0; k < 4; k++) c = fmaxf(c, Chevron(x, v - (.3f + k * .2f), .34f, .38f, .035f, aa));
+            TexelGlow(&t, theme.neonA, c * pad);
+            float rim = Box(x, v - .5f, .44f, .455f, aa) - pad;
+            TexelGlow(&t, theme.neonA * .6f, fmaxf(rim, 0));
+            float word = fmaxf([label coverage:pm center:V2(2.3f, 8) size:.9f], [label coverage:pm
+                                                                                         center:V2(13.7f, 8)
+                                                                                           size:.9f]);
+            TexelPaint(&t, white, word * wear);
+            break;
+        }
+        case DeckPatternBarcode: {
+            NSInteger ix = (NSInteger)floorf(v * 32);
+            BOOL on = ([n hash:ix y:91] & 3) != 0;
+            float bar =
+                on ? Band(TextureFract(v * 32) - .5f, .36f, aa * 32) * Band(x + .52f, .2f, aa * 2) : 0;
+            TexelPaint(&t, theme.paint, bar * wear);
+            NSInteger gx = (NSInteger)floorf((x - .3f) / .075f), gy = (NSInteger)floorf(v * 12);
+            if (gx >= 0 && gx < 6 && ([n hash:gx + 40 y:gy + 7] & 1) == 0) {
+                float cm = Band(TextureFract((x - .3f) / .075f) - .5f, .4f, .05f) *
+                           Band(TextureFract(v * 12) - .5f, .4f, .05f);
+                TexelPaint(&t, V3(.85f, .85f, .85f), cm * wear);
+            }
+            TexelPaint(&t, white, [label coverage:pm center:V2(11.6f, 14.6f) size:.6f] * wear);
+            break;
+        }
+        case DeckPatternStart: {
+            float stripe = Band(v - .5f, .075f, aa) * Band(x, .9f, aa);
+            BOOL check = (((NSInteger)floorf(u * 24) + (NSInteger)floorf((v - .425f) / .05f)) & 1) == 0;
+            TexelPaint(&t, check ? V3(.92f, .92f, .92f) : dark, stripe);
+            TexelPaint(&t, theme.paint, Band(v - .62f, .008f, aa) * Band(x, .9f, aa));
+            TexelPaint(&t, white, [label coverage:pm center:V2(8, 12) size:1.6f] * wear);
+            for (int k = 0; k < 2; k++) {
+                float cx = k == 0 ? -.42f : .42f, cy = k == 0 ? .22f : .3f,
+                      outer = Box(x - cx, v - cy, .2f, .07f, aa),
+                      inner = Box(x - cx, v - cy + .012f, .18f, .07f, aa);
+                TexelPaint(&t, V3(.9f, .9f, .9f), fmaxf(outer - inner, 0) * wear);
+            }
+            break;
+        }
+        }
+        return t;
+    });
 }
-static TextureSet *TrackWall(WallPattern pattern, TrackTheme theme,
-                             uint64_t seed, NSString *label) {
-  TextMask *letters = pattern == WallPatternLabel
-                          ? [[TextMask alloc] initWithText:label
-                                                    height:96
-                                                  tracking:.12]
-                          : nil;
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  simd_float3 dark = V3(.04f, .042f, .046f), cream = V3(.86f, .83f, .74f);
-  return Bake(128, 1024, 2.5f, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u * .125f, v, 4);
-    Plate p = Plates(u, v, 1, 4, V2(40, 16), .05f, NO, n);
-    Texel t = TexelMake();
-    t.albedo = theme.hull * (.9f + p.tint * .4f) * m.tone * 1.5f;
-    t.rough = .36f + m.wear * .2f;
-    Corrode(&t, m.wear, m.grain, theme.rust);
-    t.height = -p.seam;
-    t.albedo *= 1 - p.seam * .7f;
-    float trim = fmaxf(1 - smoothstep(.06f, .08f, u), smoothstep(.9f, .92f, u));
-    t.albedo = simd_mix(t.albedo, dark, V3(trim * .8f, trim * .8f, trim * .8f));
-    t.height += trim * .5f;
-    float y = v * 16, x = u * 1.36f, scuff = .7f + m.wear * .3f;
-    switch (pattern) {
-    case WallPatternStrip: {
-      TexelPaint(&t, theme.paint, Band(u - .68f, .035f, .02f) * scuff);
-      float vent = Band(u - .3f, .1f, .02f) *
-                   Band(TextureFract(y / .25f) - .5f, .25f, .08f) *
-                   Band(TextureFract(v * 4) - .5f, .3f, .01f);
-      t.albedo = simd_mix(t.albedo, dark, V3(vent, vent, vent));
-      t.height -= vent * .6f;
-      break;
-    }
-    case WallPatternBlocks: {
-      float back = Band(u - .5f, .3f, .02f);
-      TexelPaint(&t, TextureFract(y / 4) < .5f ? theme.paint : cream,
-                 back * scuff);
-      break;
-    }
-    case WallPatternHazard: {
-      float back = Band(u - .48f, .3f, .02f),
-            stripe = Band(TextureFract((x + y) / .8f) - .5f, .25f, .04f);
-      TexelPaint(&t, dark, back);
-      TexelPaint(&t, theme.paint, back * stripe * scuff);
-      break;
-    }
-    case WallPatternLabel: {
-      float back = Band(u - .47f, .3f, .02f);
-      TexelPaint(&t, dark, back);
-      simd_float2 q = V2(4 - fmodf(y, 8), x);
-      TexelPaint(&t, cream,
-                 [letters coverage:q center:V2(0, .64f) size:.5f] * back);
-      break;
-    }
-    }
-    return t;
-  });
+static TextureSet *TrackWall(WallPattern pattern, TrackTheme theme, uint64_t seed, NSString *label) {
+    TextMask *letters =
+        pattern == WallPatternLabel ? [[TextMask alloc] initWithText:label height:96 tracking:.12] : nil;
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    simd_float3 dark = V3(.04f, .042f, .046f), cream = V3(.86f, .83f, .74f);
+    return Bake(128, 1024, 2.5f, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u * .125f, v, 4);
+        Plate p = Plates(u, v, 1, 4, V2(40, 16), .05f, NO, n);
+        Texel t = TexelMake();
+        t.albedo = theme.hull * (.9f + p.tint * .4f) * m.tone * 1.5f;
+        t.rough = .36f + m.wear * .2f;
+        Corrode(&t, m.wear, m.grain, theme.rust);
+        t.height = -p.seam;
+        t.albedo *= 1 - p.seam * .7f;
+        float trim = fmaxf(1 - smoothstep(.06f, .08f, u), smoothstep(.9f, .92f, u));
+        t.albedo = simd_mix(t.albedo, dark, V3(trim * .8f, trim * .8f, trim * .8f));
+        t.height += trim * .5f;
+        float y = v * 16, x = u * 1.36f, scuff = .7f + m.wear * .3f;
+        switch (pattern) {
+        case WallPatternStrip: {
+            TexelPaint(&t, theme.paint, Band(u - .68f, .035f, .02f) * scuff);
+            float vent = Band(u - .3f, .1f, .02f) * Band(TextureFract(y / .25f) - .5f, .25f, .08f) *
+                         Band(TextureFract(v * 4) - .5f, .3f, .01f);
+            t.albedo = simd_mix(t.albedo, dark, V3(vent, vent, vent));
+            t.height -= vent * .6f;
+            break;
+        }
+        case WallPatternBlocks: {
+            float back = Band(u - .5f, .3f, .02f);
+            TexelPaint(&t, TextureFract(y / 4) < .5f ? theme.paint : cream, back * scuff);
+            break;
+        }
+        case WallPatternHazard: {
+            float back = Band(u - .48f, .3f, .02f),
+                  stripe = Band(TextureFract((x + y) / .8f) - .5f, .25f, .04f);
+            TexelPaint(&t, dark, back);
+            TexelPaint(&t, theme.paint, back * stripe * scuff);
+            break;
+        }
+        case WallPatternLabel: {
+            float back = Band(u - .47f, .3f, .02f);
+            TexelPaint(&t, dark, back);
+            simd_float2 q = V2(4 - fmodf(y, 8), x);
+            TexelPaint(&t, cream, [letters coverage:q center:V2(0, .64f) size:.5f] * back);
+            break;
+        }
+        }
+        return t;
+    });
 }
 static TextureSet *HullTexture(TrackTheme theme, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  return Bake(512, 512, 3, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u, v, 4);
-    Plate p = Plates(u, v, 2, 4, V2(8, 8), .06f, YES, n);
-    Texel t = TexelMake();
-    t.albedo = theme.hull * (.75f + p.tint * .5f) * m.tone;
-    t.rough = .42f + m.wear * .25f;
-    Corrode(&t, m.wear, m.grain, theme.rust);
-    float rib =
-        Band(TextureFract(u * 16) - .5f, .12f, .05f) * (p.tint > .55f ? 1 : 0);
-    t.height = -p.seam + rib * .5f + p.bolt * .4f;
-    t.albedo *= (1 - p.seam * .7f) * (1 + rib * .12f);
-    return t;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    return Bake(512, 512, 3, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u, v, 4);
+        Plate p = Plates(u, v, 2, 4, V2(8, 8), .06f, YES, n);
+        Texel t = TexelMake();
+        t.albedo = theme.hull * (.75f + p.tint * .5f) * m.tone;
+        t.rough = .42f + m.wear * .25f;
+        Corrode(&t, m.wear, m.grain, theme.rust);
+        float rib = Band(TextureFract(u * 16) - .5f, .12f, .05f) * (p.tint > .55f ? 1 : 0);
+        t.height = -p.seam + rib * .5f + p.bolt * .4f;
+        t.albedo *= (1 - p.seam * .7f) * (1 + rib * .12f);
+        return t;
+    });
 }
 static TextureSet *BellyTexture(TrackTheme theme, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  return Bake(256, 512, 2.5f, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u, v, 2);
-    Plate p = Plates(u, v, 2, 2, V2(6, 8), .06f, NO, n);
-    Texel t = TexelMake();
-    t.albedo = theme.hull * (.7f + p.tint * .4f) * m.tone;
-    t.rough = .45f + m.wear * .2f;
-    Corrode(&t, m.wear, m.grain, theme.rust);
-    t.height = -p.seam;
-    TexelGlow(&t, theme.neonA, Box(u - .5f, v - .5f, .2f, .2f, .01f));
-    return t;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    return Bake(256, 512, 2.5f, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u, v, 2);
+        Plate p = Plates(u, v, 2, 2, V2(6, 8), .06f, NO, n);
+        Texel t = TexelMake();
+        t.albedo = theme.hull * (.7f + p.tint * .4f) * m.tone;
+        t.rough = .45f + m.wear * .2f;
+        Corrode(&t, m.wear, m.grain, theme.rust);
+        t.height = -p.seam;
+        TexelGlow(&t, theme.neonA, Box(u - .5f, v - .5f, .2f, .2f, .01f));
+        return t;
+    });
 }
 
 static TextureSet *Tyre(void) {
-  return Bake(128, 256, 3, ^Texel(float u, float v) {
-    float c = fabsf(v - .5f),
-          chev = Band(TextureFract(u + c * 1.1f) - .5f, .11f, .03f) *
-                 (1 - smoothstep(.36f, .4f, c)),
-          channel = Band(c - .14f, .022f, .012f),
-          slot = Band(TextureFract(u * 2) - .5f, .14f, .04f) *
-                 smoothstep(.38f, .42f, c),
-          groove = fmaxf(chev, fmaxf(channel, slot));
-    Texel t = TexelMake();
-    t.albedo = V3(1 - groove * .6f, 1 - groove * .6f, 1 - groove * .6f);
-    t.rough = .8f + groove * .15f;
-    t.height = -groove;
-    return t;
-  });
+    return Bake(128, 256, 3, ^Texel(float u, float v) {
+        float c = fabsf(v - .5f),
+              chev = Band(TextureFract(u + c * 1.1f) - .5f, .11f, .03f) * (1 - smoothstep(.36f, .4f, c)),
+              channel = Band(c - .14f, .022f, .012f),
+              slot = Band(TextureFract(u * 2) - .5f, .14f, .04f) * smoothstep(.38f, .42f, c),
+              groove = fmaxf(chev, fmaxf(channel, slot));
+        Texel t = TexelMake();
+        t.albedo = V3(1 - groove * .6f, 1 - groove * .6f, 1 - groove * .6f);
+        t.rough = .8f + groove * .15f;
+        t.height = -groove;
+        return t;
+    });
 }
 static UIImage *Studio(void) {
-  return RenderImage(512, 256, ^simd_float3(float u, float v) {
-    float az = 2 * (float)M_PI * u, polar = (float)M_PI * v;
-    simd_float3 ray = V3(sinf(polar) * cosf(az), cosf(polar),
-                         sinf(polar) * sinf(az)),
-                light = V3(.043f, .050f, .062f);
-    if (ray.y > 0) {
-      float x = ray.x / ray.y, z = ray.z / ray.y;
-      light += V3(.95f, .94f, .90f) * Box(x + .30f, z, .48f, 1.45f, .075f);
-    }
-    if (ray.x > 0) {
-      float z = ray.z / ray.x, y = ray.y / ray.x;
-      light +=
-          V3(.88f, .93f, .98f) * Box(z + .15f, y - .38f, 1.55f, .14f, .035f);
-    }
-    if (ray.z < 0) {
-      float x = ray.x / -ray.z, y = ray.y / -ray.z;
-      light +=
-          V3(.72f, .77f, .82f) * Box(x + .62f, y - .36f, .19f, .58f, .055f);
-    }
-    return light;
-  });
+    return RenderImage(512, 256, ^simd_float3(float u, float v) {
+        float az = 2 * (float)M_PI * u, polar = (float)M_PI * v;
+        simd_float3 ray = V3(sinf(polar) * cosf(az), cosf(polar), sinf(polar) * sinf(az)),
+                    light = V3(.043f, .050f, .062f);
+        if (ray.y > 0) {
+            float x = ray.x / ray.y, z = ray.z / ray.y;
+            light += V3(.95f, .94f, .90f) * Box(x + .30f, z, .48f, 1.45f, .075f);
+        }
+        if (ray.x > 0) {
+            float z = ray.z / ray.x, y = ray.y / ray.x;
+            light += V3(.88f, .93f, .98f) * Box(z + .15f, y - .38f, 1.55f, .14f, .035f);
+        }
+        if (ray.z < 0) {
+            float x = ray.x / -ray.z, y = ray.y / -ray.z;
+            light += V3(.72f, .77f, .82f) * Box(x + .62f, y - .36f, .19f, .58f, .055f);
+        }
+        return light;
+    });
 }
-static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme,
-                                 uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  simd_float3 glass = V3(.03f, .04f, .06f);
-  return Bake(512, 512, 1.5f, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u, v, 4);
-    Texel t = TexelMake();
-    t.albedo = theme.hull * .8f * m.tone;
-    t.rough = .5f;
-    NSInteger col = (NSInteger)floorf(u * 16), row = (NSInteger)floorf(v * 16);
-    float lu = TextureFract(u * 16), lv = TextureFract(v * 16);
-    NSInteger h = [n hash:col * 3 + variant * 17 y:row * 5 + 1];
-    switch ((variant % 3 + 3) % 3) {
-    case 0: {
-      float w = Box(lu - .5f, lv - .48f, .36f, .3f, .04f),
-            lit = (h & 7) < 3 ? .35f + (float)((h >> 3) & 7) / 10 : 0;
-      t.albedo = simd_mix(t.albedo, glass, V3(w, w, w));
-      t.metal = mix(1, 0, w);
-      t.rough = mix(.5f, .08f, w);
-      t.emission = theme.window * w * lit;
-      t.height = -w * .6f;
-      break;
-    }
-    case 1: {
-      float w = Band(lv - .45f, .3f, .04f) * Band(lu - .5f, .47f, .03f);
-      NSInteger run = [n hash:col / 4 + 9 y:row * 7 + variant];
-      float lit = (run & 3) == 0 ? .7f : (run & 3) == 1 ? .25f : 0;
-      t.albedo = simd_mix(t.albedo, glass, V3(w, w, w));
-      t.metal = mix(1, 0, w);
-      t.rough = mix(.5f, .08f, w);
-      t.emission =
-          simd_mix(theme.window, theme.neonA, V3(.35f, .35f, .35f)) * w * lit;
-      t.height = -w * .6f;
-      break;
-    }
-    default: {
-      t.albedo *= .6f;
-      float riser = col % 8 == 3 ? Band(lu - .5f, .16f, .05f) : 0;
-      simd_float3 color = col % 16 == 3 ? theme.neonA : theme.neonB;
-      t.emission = color * riser * .5f * (row % 4 == 0 ? 0 : 1) *
-                   (col % 16 == 3 ? 1 : 0);
-      float dot = (h & 31) == 0 ? Box(lu - .5f, lv - .5f, .12f, .12f, .04f) : 0;
-      t.emission += theme.window * dot;
-      t.height = -Band(lv, .04f, .02f) * .5f - riser * .4f;
-      break;
-    }
-    }
-    return t;
-  });
+static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t seed) {
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    simd_float3 glass = V3(.03f, .04f, .06f);
+    return Bake(512, 512, 1.5f, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u, v, 4);
+        Texel t = TexelMake();
+        t.albedo = theme.hull * .8f * m.tone;
+        t.rough = .5f;
+        NSInteger col = (NSInteger)floorf(u * 16), row = (NSInteger)floorf(v * 16);
+        float lu = TextureFract(u * 16), lv = TextureFract(v * 16);
+        NSInteger h = [n hash:col * 3 + variant * 17 y:row * 5 + 1];
+        switch ((variant % 3 + 3) % 3) {
+        case 0: {
+            float w = Box(lu - .5f, lv - .48f, .36f, .3f, .04f),
+                  lit = (h & 7) < 3 ? .35f + (float)((h >> 3) & 7) / 10 : 0;
+            t.albedo = simd_mix(t.albedo, glass, V3(w, w, w));
+            t.metal = mix(1, 0, w);
+            t.rough = mix(.5f, .08f, w);
+            t.emission = theme.window * w * lit;
+            t.height = -w * .6f;
+            break;
+        }
+        case 1: {
+            float w = Band(lv - .45f, .3f, .04f) * Band(lu - .5f, .47f, .03f);
+            NSInteger run = [n hash:col / 4 + 9 y:row * 7 + variant];
+            float lit = (run & 3) == 0 ? .7f : (run & 3) == 1 ? .25f : 0;
+            t.albedo = simd_mix(t.albedo, glass, V3(w, w, w));
+            t.metal = mix(1, 0, w);
+            t.rough = mix(.5f, .08f, w);
+            t.emission = simd_mix(theme.window, theme.neonA, V3(.35f, .35f, .35f)) * w * lit;
+            t.height = -w * .6f;
+            break;
+        }
+        default: {
+            t.albedo *= .6f;
+            float riser = col % 8 == 3 ? Band(lu - .5f, .16f, .05f) : 0;
+            simd_float3 color = col % 16 == 3 ? theme.neonA : theme.neonB;
+            t.emission = color * riser * .5f * (row % 4 == 0 ? 0 : 1) * (col % 16 == 3 ? 1 : 0);
+            float dot = (h & 31) == 0 ? Box(lu - .5f, lv - .5f, .12f, .12f, .04f) : 0;
+            t.emission += theme.window * dot;
+            t.height = -Band(lv, .04f, .02f) * .5f - riser * .4f;
+            break;
+        }
+        }
+        return t;
+    });
 }
 static TextureSet *CityFloorTexture(TrackTheme theme, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  return Bake(512, 512, 0, ^Texel(float u, float v) {
-    Texel t = TexelMake();
-    t.albedo = theme.hull * .25f;
-    t.metal = 0;
-    t.rough = .8f;
-    float lu = TextureFract(u * 16), lv = TextureFract(v * 16),
-          street = fmaxf(fmaxf(Band(lu, .04f, .02f), Band(lu - 1, .04f, .02f)),
-                         fmaxf(Band(lv, .04f, .02f), Band(lv - 1, .04f, .02f))),
-          dashes = Band(TextureFract(u * 128) - .5f, .25f, .1f) *
-                   Band(TextureFract(v * 128) - .5f, .25f, .1f);
-    t.emission = theme.window * street * dashes * .9f;
-    NSInteger h = [n hash:(NSInteger)floorf(u * 64)
-                        y:(NSInteger)floorf(v * 64)];
-    float block = (1 - street) * Box(TextureFract(u * 64) - .5f,
-                                     TextureFract(v * 64) - .5f, .3f, .3f, .1f);
-    if ((h & 7) == 0)
-      t.emission += (h & 8 ? theme.neonB : theme.neonA) * block * .5f;
-    if ((h & 7) == 1)
-      t.emission += theme.window * block * .3f;
-    return t;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    return Bake(512, 512, 0, ^Texel(float u, float v) {
+        Texel t = TexelMake();
+        t.albedo = theme.hull * .25f;
+        t.metal = 0;
+        t.rough = .8f;
+        float lu = TextureFract(u * 16), lv = TextureFract(v * 16),
+              street = fmaxf(fmaxf(Band(lu, .04f, .02f), Band(lu - 1, .04f, .02f)),
+                             fmaxf(Band(lv, .04f, .02f), Band(lv - 1, .04f, .02f))),
+              dashes =
+                  Band(TextureFract(u * 128) - .5f, .25f, .1f) * Band(TextureFract(v * 128) - .5f, .25f, .1f);
+        t.emission = theme.window * street * dashes * .9f;
+        NSInteger h = [n hash:(NSInteger)floorf(u * 64) y:(NSInteger)floorf(v * 64)];
+        float block =
+            (1 - street) * Box(TextureFract(u * 64) - .5f, TextureFract(v * 64) - .5f, .3f, .3f, .1f);
+        if ((h & 7) == 0) t.emission += (h & 8 ? theme.neonB : theme.neonA) * block * .5f;
+        if ((h & 7) == 1) t.emission += theme.window * block * .3f;
+        return t;
+    });
 }
 static UIImage *Sky(TrackTheme theme, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  return RenderImage(2048, 1024, ^simd_float3(float u, float v) {
-    float elevation = (.5f - v) * (float)M_PI, h = sinf(elevation);
-    simd_float3 c;
-    if (h >= 0) {
-      float powh = powf(h, .45f);
-      c = simd_mix(theme.skyHorizon, theme.skyZenith, V3(powh, powh, powh));
-      float streak =
-                [n fbm:u * 8 y:v * 40 octaves:3 period:8 gain:.5f] * .5f + .5f,
-            cloud =
-                smoothstep(.5f, .8f, streak) * expf(-powf(elevation / .5f, 2));
-      c += theme.skyGlow * cloud * .25f;
-      Noise2DCellular cell = [n cellular:u * 240 y:v * 120 cells:240];
-      float star =
-          (1 - smoothstep(.03f, .09f, cell.f1)) * ((cell.id & 7) == 0 ? 1 : 0);
-      c += V3(star * theme.stars * smoothstep(.1f, .5f, h) * .9f,
-              star * theme.stars * smoothstep(.1f, .5f, h) * .9f,
-              star * theme.stars * smoothstep(.1f, .5f, h) * .9f);
-    } else {
-      float f = smoothstep(0, .6f, -h);
-      c = simd_mix(theme.skyHorizon, theme.skyHorizon * .3f, V3(f, f, f));
-    }
-    float glow =
-        expf(-powf(elevation / .13f, 2)) * (.55f + .45f * [n fbm:u * 6
-                                                                    y:.5f
-                                                              octaves:2
-                                                               period:6
-                                                                 gain:.5f]);
-    return c + theme.skyGlow * glow * .35f;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    return RenderImage(2048, 1024, ^simd_float3(float u, float v) {
+        float elevation = (.5f - v) * (float)M_PI, h = sinf(elevation);
+        simd_float3 c;
+        if (h >= 0) {
+            float powh = powf(h, .45f);
+            c = simd_mix(theme.skyHorizon, theme.skyZenith, V3(powh, powh, powh));
+            float streak = [n fbm:u * 8 y:v * 40 octaves:3 period:8 gain:.5f] * .5f + .5f,
+                  cloud = smoothstep(.5f, .8f, streak) * expf(-powf(elevation / .5f, 2));
+            c += theme.skyGlow * cloud * .25f;
+            Noise2DCellular cell = [n cellular:u * 240 y:v * 120 cells:240];
+            float star = (1 - smoothstep(.03f, .09f, cell.f1)) * ((cell.id & 7) == 0 ? 1 : 0);
+            c += V3(star * theme.stars * smoothstep(.1f, .5f, h) * .9f,
+                    star * theme.stars * smoothstep(.1f, .5f, h) * .9f,
+                    star * theme.stars * smoothstep(.1f, .5f, h) * .9f);
+        } else {
+            float f = smoothstep(0, .6f, -h);
+            c = simd_mix(theme.skyHorizon, theme.skyHorizon * .3f, V3(f, f, f));
+        }
+        float glow = expf(-powf(elevation / .13f, 2)) * (.55f + .45f * [n fbm:u * 6
+                                                                                 y:.5f
+                                                                           octaves:2
+                                                                            period:6
+                                                                              gain:.5f]);
+        return c + theme.skyGlow * glow * .35f;
+    });
 }
 
 static TextureSet *TunnelWall(TrackTheme theme, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  simd_float3 dark = V3(.03f, .032f, .036f);
-  return Bake(512, 1024, 3, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u, v, 4);
-    Plate p = Plates(u, v, 4, 4, V2(8, 16), .05f, YES, n);
-    Texel t = TexelMake();
-    t.albedo = theme.hull * (.8f + p.tint * .5f) * m.tone;
-    t.rough = .4f + m.wear * .25f;
-    Corrode(&t, m.wear, m.grain, theme.rust);
-    t.height = -p.seam + p.bolt * .4f;
-    t.albedo *= 1 - p.seam * .7f;
-    float rib = fmaxf(Band(v, .035f, .004f), Band(v - 1, .035f, .004f));
-    t.albedo = simd_mix(t.albedo, dark, V3(rib * .85f, rib * .85f, rib * .85f));
-    t.height += rib * 1.2f;
-    float recess = Band(u - .5f, .045f, .006f) * (1 - rib);
-    t.albedo = simd_mix(t.albedo, dark, V3(recess, recess, recess));
-    t.height -= recess * .6f;
-    TexelGlow(&t, theme.window, Band(u - .5f, .016f, .006f) * (1 - rib) * .8f);
-    float tray =
-              fmaxf(Band(u - .2f, .025f, .004f), Band(u - .8f, .025f, .004f)) *
-              (1 - rib),
-          cable = .5f + .5f * sinf(u * 8 * 160 * (float)M_PI);
-    t.albedo = simd_mix(t.albedo, dark * (1 + cable),
-                        V3(tray * .8f, tray * .8f, tray * .8f));
-    t.height += tray * cable * .5f;
-    float tick = Chevron((u - .36f) * 8, TextureFract(v * 8) - .7f, .3f, .5f,
-                         .035f, .01f) *
-                 (1 - rib);
-    TexelPaint(&t, theme.paint, tick * (.5f + m.wear * .3f));
-    return t;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    simd_float3 dark = V3(.03f, .032f, .036f);
+    return Bake(512, 1024, 3, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u, v, 4);
+        Plate p = Plates(u, v, 4, 4, V2(8, 16), .05f, YES, n);
+        Texel t = TexelMake();
+        t.albedo = theme.hull * (.8f + p.tint * .5f) * m.tone;
+        t.rough = .4f + m.wear * .25f;
+        Corrode(&t, m.wear, m.grain, theme.rust);
+        t.height = -p.seam + p.bolt * .4f;
+        t.albedo *= 1 - p.seam * .7f;
+        float rib = fmaxf(Band(v, .035f, .004f), Band(v - 1, .035f, .004f));
+        t.albedo = simd_mix(t.albedo, dark, V3(rib * .85f, rib * .85f, rib * .85f));
+        t.height += rib * 1.2f;
+        float recess = Band(u - .5f, .045f, .006f) * (1 - rib);
+        t.albedo = simd_mix(t.albedo, dark, V3(recess, recess, recess));
+        t.height -= recess * .6f;
+        TexelGlow(&t, theme.window, Band(u - .5f, .016f, .006f) * (1 - rib) * .8f);
+        float tray = fmaxf(Band(u - .2f, .025f, .004f), Band(u - .8f, .025f, .004f)) * (1 - rib),
+              cable = .5f + .5f * sinf(u * 8 * 160 * (float)M_PI);
+        t.albedo = simd_mix(t.albedo, dark * (1 + cable), V3(tray * .8f, tray * .8f, tray * .8f));
+        t.height += tray * cable * .5f;
+        float tick = Chevron((u - .36f) * 8, TextureFract(v * 8) - .7f, .3f, .5f, .035f, .01f) * (1 - rib);
+        TexelPaint(&t, theme.paint, tick * (.5f + m.wear * .3f));
+        return t;
+    });
 }
 static TextureSet *TunnelLight(TrackTheme theme, uint64_t seed) {
-  Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-  simd_float3 warm = simd_mix(theme.window, V3(1, 1, 1), V3(.3f, .3f, .3f));
-  return Bake(64, 512, 2.5f, ^Texel(float u, float v) {
-    MetalSample m = Metal(n, u * .25f, v, 4);
-    Texel t = TexelMake();
-    t.albedo = theme.hull * .7f * m.tone;
-    t.rough = .45f;
-    float lv = TextureFract(v * 4),
-          panel = Band(u - .5f, .3f, .03f) * Band(lv - .5f, .36f, .01f),
-          frame = Band(u - .5f, .36f, .03f) * Band(lv - .5f, .4f, .01f);
-    t.height = frame * .6f - panel * .4f;
-    t.albedo *= 1 - (frame - panel) * .6f;
-    TexelGlow(&t, warm, panel * (.82f + .18f * sinf(lv * 40 * (float)M_PI)));
-    return t;
-  });
+    Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    simd_float3 warm = simd_mix(theme.window, V3(1, 1, 1), V3(.3f, .3f, .3f));
+    return Bake(64, 512, 2.5f, ^Texel(float u, float v) {
+        MetalSample m = Metal(n, u * .25f, v, 4);
+        Texel t = TexelMake();
+        t.albedo = theme.hull * .7f * m.tone;
+        t.rough = .45f;
+        float lv = TextureFract(v * 4), panel = Band(u - .5f, .3f, .03f) * Band(lv - .5f, .36f, .01f),
+              frame = Band(u - .5f, .36f, .03f) * Band(lv - .5f, .4f, .01f);
+        t.height = frame * .6f - panel * .4f;
+        t.albedo *= 1 - (frame - panel) * .6f;
+        TexelGlow(&t, warm, panel * (.82f + .18f * sinf(lv * 40 * (float)M_PI)));
+        return t;
+    });
 }
 
-static ProceduralTexturesLettering *
-MakeLettering(NSString *text, simd_float3 color, const simd_float3 *plate) {
-  NSString *key =
-      plate ? [NSString stringWithFormat:@"%@-%.4f,%.4f,%.4f-%.4f,%.4f,%.4f",
-                                         text, color.x, color.y, color.z,
-                                         plate->x, plate->y, plate->z]
-            : [NSString stringWithFormat:@"%@-%.4f,%.4f,%.4f-none", text,
-                                         color.x, color.y, color.z];
-  ProceduralTexturesLettering *cached = [LetteringCache() objectForKey:key];
-  if (cached)
-    return cached;
-  TextMask *mask = [[TextMask alloc] initWithText:text height:96 tracking:.12f];
-  NSInteger pad = plate ? mask.height / 3 : 0, w = mask.width + 2 * pad,
-            h = mask.height + 2 * pad;
-  float radius = (float)h * .24f;
-  NSUInteger count = (NSUInteger)w * h;
-  NSMutableData *data = [NSMutableData dataWithLength:count * 4];
-  uint8_t *pixels = data.mutableBytes;
-  simd_float3 plateColor = plate ? *plate : V3(0, 0, 0);
-  for (NSInteger y = 0; y < h; y++)
-    for (NSInteger x = 0; x < w; x++) {
-      float ink =
-                [mask sample:((float)(x - pad) + .5f) / (float)mask.width
-                           t:1 - ((float)(y - pad) + .5f) / (float)mask.height],
-            alpha = ink;
-      simd_float3 rgb = color;
-      if (plate) {
-        float qx = fabsf((float)x + .5f - (float)w / 2) -
-                   ((float)w / 2 - radius),
-              qy = fabsf((float)y + .5f - (float)h / 2) -
-                   ((float)h / 2 - radius),
-              edge = sqrtf(fmaxf(qx, 0) * fmaxf(qx, 0) +
-                           fmaxf(qy, 0) * fmaxf(qy, 0)) +
-                     fminf(fmaxf(qx, qy), 0) - radius;
-        alpha = 1 - smoothstep(-1, 1, edge);
-        rgb = simd_mix(plateColor, color, V3(ink, ink, ink));
-      }
-      simd_float3 c = simd_clamp(rgb * alpha, V3(0, 0, 0), V3(1, 1, 1)) * 255;
-      NSUInteger i = ((NSUInteger)y * w + (NSUInteger)x) * 4;
-      pixels[i] = c.x;
-      pixels[i + 1] = c.y;
-      pixels[i + 2] = c.z;
-      pixels[i + 3] = Clamp(alpha, 0, 1) * 255;
-    }
-  CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGDataProviderRef provider =
-      CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
-  CGImageRef cg =
-      CGImageCreate(w, h, 8, 32, (size_t)w * 4, space,
-                    (CGBitmapInfo)kCGImageAlphaPremultipliedLast, provider,
-                    NULL, true, kCGRenderingIntentDefault);
-  UIImage *image = [UIImage imageWithCGImage:cg];
-  ProceduralTexturesLettering *made =
-      [[ProceduralTexturesLettering alloc] initWithImage:image
-                                                  aspect:(float)w / (float)h];
-  [LetteringCache() setObject:made forKey:key];
-  CGImageRelease(cg);
-  CGDataProviderRelease(provider);
-  CGColorSpaceRelease(space);
-  return made;
+static ProceduralTexturesLettering *MakeLettering(NSString *text, simd_float3 color,
+                                                  const simd_float3 *plate) {
+    NSString *key =
+        plate ? [NSString stringWithFormat:@"%@-%.4f,%.4f,%.4f-%.4f,%.4f,%.4f", text, color.x, color.y,
+                                           color.z, plate->x, plate->y, plate->z]
+              : [NSString stringWithFormat:@"%@-%.4f,%.4f,%.4f-none", text, color.x, color.y, color.z];
+    ProceduralTexturesLettering *cached = [LetteringCache() objectForKey:key];
+    if (cached) return cached;
+    TextMask *mask = [[TextMask alloc] initWithText:text height:96 tracking:.12f];
+    NSInteger pad = plate ? mask.height / 3 : 0, w = mask.width + 2 * pad, h = mask.height + 2 * pad;
+    float radius = (float)h * .24f;
+    NSUInteger count = (NSUInteger)w * h;
+    NSMutableData *data = [NSMutableData dataWithLength:count * 4];
+    uint8_t *pixels = data.mutableBytes;
+    simd_float3 plateColor = plate ? *plate : V3(0, 0, 0);
+    for (NSInteger y = 0; y < h; y++)
+        for (NSInteger x = 0; x < w; x++) {
+            float ink = [mask sample:((float)(x - pad) + .5f) / (float)mask.width
+                                   t:1 - ((float)(y - pad) + .5f) / (float)mask.height],
+                  alpha = ink;
+            simd_float3 rgb = color;
+            if (plate) {
+                float qx = fabsf((float)x + .5f - (float)w / 2) - ((float)w / 2 - radius),
+                      qy = fabsf((float)y + .5f - (float)h / 2) - ((float)h / 2 - radius),
+                      edge = sqrtf(fmaxf(qx, 0) * fmaxf(qx, 0) + fmaxf(qy, 0) * fmaxf(qy, 0)) +
+                             fminf(fmaxf(qx, qy), 0) - radius;
+                alpha = 1 - smoothstep(-1, 1, edge);
+                rgb = simd_mix(plateColor, color, V3(ink, ink, ink));
+            }
+            simd_float3 c = simd_clamp(rgb * alpha, V3(0, 0, 0), V3(1, 1, 1)) * 255;
+            NSUInteger i = ((NSUInteger)y * w + (NSUInteger)x) * 4;
+            pixels[i] = c.x;
+            pixels[i + 1] = c.y;
+            pixels[i + 2] = c.z;
+            pixels[i + 3] = Clamp(alpha, 0, 1) * 255;
+        }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+    CGImageRef cg =
+        CGImageCreate(w, h, 8, 32, (size_t)w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast,
+                      provider, NULL, true, kCGRenderingIntentDefault);
+    UIImage *image = [UIImage imageWithCGImage:cg];
+    ProceduralTexturesLettering *made =
+        [[ProceduralTexturesLettering alloc] initWithImage:image aspect:(float)w / (float)h];
+    [LetteringCache() setObject:made forKey:key];
+    CGImageRelease(cg);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(space);
+    return made;
 }
 
 @implementation ProceduralTexturesLettering
 - (instancetype)initWithImage:(UIImage *)image aspect:(float)aspect {
-  if ((self = [super init])) {
-    _image = image;
-    _aspect = aspect;
-  }
-  return self;
+    if ((self = [super init])) {
+        _image = image;
+        _aspect = aspect;
+    }
+    return self;
 }
 @end
 
 @implementation ProceduralTextures
-+ (UIImage *)imageWidth:(NSInteger)w
-                 height:(NSInteger)h
-                  shade:(simd_float3 (^)(float, float))shade {
-  return RenderImage(w, h, shade);
++ (UIImage *)imageWidth:(NSInteger)w height:(NSInteger)h shade:(simd_float3 (^)(float, float))shade {
+    return RenderImage(w, h, shade);
 }
 + (TextureSet *)bakeWidth:(NSInteger)w
                    height:(NSInteger)h
                      bump:(float)bump
                     shade:(Texel (^)(float, float))shade {
-  return Bake(w, h, bump, shade);
+    return Bake(w, h, bump, shade);
 }
-+ (ProceduralTexturesLettering *)sign:(NSString *)text
-                                color:(simd_float3)color
-                               height:(NSInteger)height {
-  TextMask *m = [[TextMask alloc] initWithText:text
-                                        height:height
-                                      tracking:.12f];
-  UIImage *image =
-      RenderImage(m.width, m.height, ^simd_float3(float u, float v) {
-        return color * [m sample:u t:1 - v];
-      });
-  return [[ProceduralTexturesLettering alloc] initWithImage:image
-                                                     aspect:m.aspect];
++ (ProceduralTexturesLettering *)sign:(NSString *)text color:(simd_float3)color height:(NSInteger)height {
+    TextMask *m = [[TextMask alloc] initWithText:text height:height tracking:.12f];
+    UIImage *image = RenderImage(m.width, m.height,
+                                 ^simd_float3(float u, float v) { return color * [m sample:u t:1 - v]; });
+    return [[ProceduralTexturesLettering alloc] initWithImage:image aspect:m.aspect];
 }
 + (TextureSet *)deck:(DeckPattern)p theme:(TrackTheme)t seed:(uint64_t)s {
-  return TrackDeck(p, t, s);
+    return TrackDeck(p, t, s);
 }
-+ (TextureSet *)wall:(WallPattern)p
-               theme:(TrackTheme)t
-                seed:(uint64_t)s
-               label:(NSString *)label {
-  return TrackWall(p, t, s, label);
++ (TextureSet *)wall:(WallPattern)p theme:(TrackTheme)t seed:(uint64_t)s label:(NSString *)label {
+    return TrackWall(p, t, s, label);
 }
 + (TextureSet *)hullTheme:(TrackTheme)t seed:(uint64_t)s {
-  return HullTexture(t, s);
+    return HullTexture(t, s);
 }
 + (TextureSet *)bellyTheme:(TrackTheme)t seed:(uint64_t)s {
-  return BellyTexture(t, s);
+    return BellyTexture(t, s);
 }
 + (TextureSet *)carPanels {
-  static TextureSet *v;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    v = CarDetail(YES, .34f, 0xCA7);
-  });
-  return v;
+    static TextureSet *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ v = CarDetail(YES, .34f, 0xCA7); });
+    return v;
 }
 + (TextureSet *)carMetal {
-  static TextureSet *v;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    v = CarDetail(NO, .45f, 0xCA8);
-  });
-  return v;
+    static TextureSet *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ v = CarDetail(NO, .45f, 0xCA8); });
+    return v;
 }
 + (TextureSet *)tyreTread {
-  static TextureSet *v;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    v = Tyre();
-  });
-  return v;
+    static TextureSet *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ v = Tyre(); });
+    return v;
 }
 + (UIImage *)canopy {
-  static UIImage *v;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    v = RenderImage(4, 64, ^simd_float3(float u, float y) {
-      float c = mix(.26f, .64f, smoothstep(.1f, 1, y));
-      return V3(c, c, c);
+    static UIImage *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        v = RenderImage(4, 64, ^simd_float3(float u, float y) {
+            float c = mix(.26f, .64f, smoothstep(.1f, 1, y));
+            return V3(c, c, c);
+        });
     });
-  });
-  return v;
+    return v;
 }
 + (UIImage *)studio {
-  static UIImage *v;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    v = Studio();
-  });
-  return v;
+    static UIImage *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ v = Studio(); });
+    return v;
 }
-+ (UIImage *)carLiveryPaint:(simd_float3)paint
-                   graphics:(simd_float3)graphics
-                      style:(NSInteger)style {
-  NSString *key = [NSString
-      stringWithFormat:@"%02X%02X%02X-%02X%02X%02X-%ld",
-                       (int)(Clamp(paint.x, 0, 1) * 255),
-                       (int)(Clamp(paint.y, 0, 1) * 255),
-                       (int)(Clamp(paint.z, 0, 1) * 255),
-                       (int)(Clamp(graphics.x, 0, 1) * 255),
-                       (int)(Clamp(graphics.y, 0, 1) * 255),
-                       (int)(Clamp(graphics.z, 0, 1) * 255), (long)style];
-  UIImage *cached = [LiveryCache() objectForKey:key];
-  if (cached)
-    return cached;
-  UIImage *image = RenderImage(1024, 512, ^simd_float3(float u, float v) {
-    float a = fabsf(TextureFract(u + .5f) - .5f) * 4, z = v * 2,
-          m = LiveryMask(a, z, style);
-    return simd_mix(paint, graphics, V3(m, m, m));
-  });
-  [LiveryCache() setObject:image forKey:key];
-  return image;
++ (UIImage *)carLiveryPaint:(simd_float3)paint graphics:(simd_float3)graphics style:(NSInteger)style {
+    NSString *key =
+        [NSString stringWithFormat:@"%02X%02X%02X-%02X%02X%02X-%ld", (int)(Clamp(paint.x, 0, 1) * 255),
+                                   (int)(Clamp(paint.y, 0, 1) * 255), (int)(Clamp(paint.z, 0, 1) * 255),
+                                   (int)(Clamp(graphics.x, 0, 1) * 255), (int)(Clamp(graphics.y, 0, 1) * 255),
+                                   (int)(Clamp(graphics.z, 0, 1) * 255), (long)style];
+    UIImage *cached = [LiveryCache() objectForKey:key];
+    if (cached) return cached;
+    UIImage *image = RenderImage(1024, 512, ^simd_float3(float u, float v) {
+        float a = fabsf(TextureFract(u + .5f) - .5f) * 4, z = v * 2, m = LiveryMask(a, z, style);
+        return simd_mix(paint, graphics, V3(m, m, m));
+    });
+    [LiveryCache() setObject:image forKey:key];
+    return image;
 }
 + (ProceduralTexturesLettering *)lettering:(NSString *)text
                                      color:(simd_float3)color
                                      plate:(const simd_float3 *_Nullable)plate {
-  return MakeLettering(text, color, plate);
+    return MakeLettering(text, color, plate);
 }
 + (TextureSet *)tunnelWallTheme:(TrackTheme)t seed:(uint64_t)s {
-  return TunnelWall(t, s);
+    return TunnelWall(t, s);
 }
 + (TextureSet *)tunnelLightTheme:(TrackTheme)t seed:(uint64_t)s {
-  return TunnelLight(t, s);
+    return TunnelLight(t, s);
 }
-+ (TextureSet *)facadeVariant:(NSInteger)v
-                        theme:(TrackTheme)t
-                         seed:(uint64_t)s {
-  return FacadeTexture(v, t, s);
++ (TextureSet *)facadeVariant:(NSInteger)v theme:(TrackTheme)t seed:(uint64_t)s {
+    return FacadeTexture(v, t, s);
 }
 + (TextureSet *)cityFloorTheme:(TrackTheme)t seed:(uint64_t)s {
-  return CityFloorTexture(t, s);
+    return CityFloorTexture(t, s);
 }
 + (UIImage *)skyTheme:(TrackTheme)t seed:(uint64_t)s {
-  return Sky(t, s);
+    return Sky(t, s);
 }
 @end

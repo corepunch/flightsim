@@ -2,8 +2,8 @@
 
 const uint16_t NetProtocolVersion = 3, NetProtocolPort = 27911;
 NSString *const NetProtocolServiceType = @"_arcline._udp";
-const double NetProtocolTickRate = 30, NetProtocolTimeout = 8, NetProtocolCountdown = 4, NetProtocolLoadTimeout = 30,
-             NetProtocolFinishGrace = 30;
+const double NetProtocolTickRate = 30, NetProtocolTimeout = 8, NetProtocolCountdown = 4,
+             NetProtocolLoadTimeout = 30, NetProtocolFinishGrace = 30;
 const NSInteger NetProtocolMaxCars = 8, NetProtocolMaxLoadout = 400, NetProtocolMaxName = 24;
 
 NetCarState NetCarStateMake(void) {
@@ -16,12 +16,9 @@ static int16_t fixed(float x, float scale) {
 void NetCarStateWrite(NetCarState s, MsgWriter *w) {
     [w vec3:s.position];
     simd_float4 q = simd_normalize(s.orientation.vector);
-    if (q.w < 0)
-        q = -q;
-    for (int i = 0; i < 4; i++)
-        [w i16:fixed(q[i], 32767)];
-    for (int i = 0; i < 3; i++)
-        [w i16:fixed(s.velocity[i], 50)];
+    if (q.w < 0) q = -q;
+    for (int i = 0; i < 4; i++) [w i16:fixed(q[i], 32767)];
+    for (int i = 0; i < 3; i++) [w i16:fixed(s.velocity[i], 50)];
     [w f32:s.progress];
     int16_t steer = fixed(s.steer, 127);
     [w i8:(int8_t)MAX(-128, MIN(127, steer))];
@@ -31,12 +28,10 @@ NetCarState NetCarStateFromReader(MsgReader *r) {
     NetCarState s = NetCarStateMake();
     s.position = [r vec3];
     simd_float4 q = {0};
-    for (int i = 0; i < 4; i++)
-        q[i] = [r i16] / 32767.0f;
+    for (int i = 0; i < 4; i++) q[i] = [r i16] / 32767.0f;
     s.orientation =
         simd_length(q) > 0.5f ? simd_quaternion(simd_normalize(q)) : simd_quaternion(0.0f, 0.0f, 0.0f, 1.0f);
-    for (int i = 0; i < 3; i++)
-        s.velocity[i] = [r i16] / 50.0f;
+    for (int i = 0; i < 3; i++) s.velocity[i] = [r i16] / 50.0f;
     s.progress = [r f32];
     s.steer = [r i8] / 127.0f;
     s.boosting = ([r u8] & 1) != 0;

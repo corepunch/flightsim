@@ -7,18 +7,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - AppDelegate
 // Receives application lifecycle events.
-@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@interface AppDelegate : UIResponder<UIApplicationDelegate>
 @end
 
 // MARK: - AppSceneDelegate
 // Creates the scene window and starts the menu or offline recorder.
-@interface AppSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@interface AppSceneDelegate : UIResponder<UIWindowSceneDelegate>
 @property(nonatomic, strong, nullable) UIWindow *window;
 @end
 
 // MARK: - MenuNavigationController
 // Provides system menu navigation with a hidden bar and edge-swipe back.
-@interface MenuNavigationController : UINavigationController <UIGestureRecognizerDelegate>
+@interface MenuNavigationController : UINavigationController<UIGestureRecognizerDelegate>
 @end
 
 // MARK: - GameAudio
@@ -30,16 +30,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)startRace;
 - (void)endRace;
 - (void)setRacePaused:(BOOL)paused;
-- (void)updateCarSpeed:(float)speed skidding:(float)skidding boosting:(BOOL)boosting engineRunning:(BOOL)engineRunning;
+- (void)updateCarSpeed:(float)speed
+              skidding:(float)skidding
+              boosting:(BOOL)boosting
+         engineRunning:(BOOL)engineRunning;
 - (void)playImpactStrength:(float)strength;
 @end
 
 // MARK: - GameViewController
 // Hosts the race scene, controls, HUD and results.
 @interface GameViewController : GCEventViewController
-@property(nonatomic, copy, nullable) NSArray<ResultLine *> *(^onFinish)(RaceResult *result);
+@property(nonatomic, copy, nullable) NSArray<ResultLine *> * (^onFinish)(RaceResult *result);
 @property(nonatomic) BOOL allowsRetry;
-@property(nonatomic, copy, nullable) NSArray<ResultLine *> *(^onOnlineResults)(NSArray<NetResult *> *results);
+@property(nonatomic, copy, nullable) NSArray<ResultLine *> * (^onOnlineResults)(NSArray<NetResult *> *results)
+    ;
 @property(nonatomic, copy, nullable) void (^onLeave)(void);
 @property(nonatomic) BOOL autoDrive;
 @property(nonatomic, copy, nullable) NSNumber *debugDriver;
@@ -52,8 +56,13 @@ NS_ASSUME_NONNULL_BEGIN
 // Renders offline track videos and stills.
 @interface TrackVideoRecorder : NSObject
 + (BOOL)runFromLaunchArguments;
-+ (BOOL)record:(TrackDefinition *)definition index:(NSInteger)index dir:(NSURL *)dir seconds:(double)seconds
-         size:(CGSize)size fps:(int32_t)fps error:(NSError * _Nullable * _Nullable)error;
++ (BOOL)record:(TrackDefinition *)definition
+         index:(NSInteger)index
+           dir:(NSURL *)dir
+       seconds:(double)seconds
+          size:(CGSize)size
+           fps:(int32_t)fps
+         error:(NSError *_Nullable *_Nullable)error;
 @end
 
 NS_ASSUME_NONNULL_END
