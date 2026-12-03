@@ -299,6 +299,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
     switch ([_briefing handle:actions]) {
         case BriefingCommandLaunch: {
             NSUInteger index = _briefing.selectedIndex;
+            if (![_services allowCampaignMission:index]) break;
             int bonus = _briefing.bonusTorpedoes;
             if (bonus) [NSUserDefaults.standardUserDefaults setBool:YES forKey:InviteRetryKey(index)];
             [_services startLevel:index bonusTorpedoes:bonus];
@@ -385,6 +386,7 @@ static NSString *InviteRetryKey(NSUInteger index) {
             break;
         case LANGameCommandConfirm:
             if (_lanGame.stage == LANGameSetup) {
+                if (![_services allowLANHosting]) break;
                 LANMatchSettings settings=_lanGame.settings;
                 settings.maxPilots=MAX(settings.maxPilots,(int)_services.hostedPilots.count);
                 LANMatchSettingsSave(settings);

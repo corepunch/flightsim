@@ -99,6 +99,8 @@ typedef NSEdgeInsets BriefingInsets;
 - (BOOL)hasHangarCreditPack;
 - (void)fetchHangarCreditPrice:(void (^)(NSString *price))completion;
 - (void)buyHangarCredits:(void (^)(NSInteger status))completion;
+- (BOOL)allowCampaignMission:(NSUInteger)index;
+- (BOOL)allowLANHosting;
 - (BOOL)createLANGame;
 - (void)startLANMatch;
 - (void)closeMultiplayerSession;

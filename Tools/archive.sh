@@ -21,11 +21,10 @@ log() {
 product=$1
 entitlements=()
 case $product in
-    ios)        if [[ ${KESTREL_IOS_APP_ID:-6831063163} != 6831063163 ]]; then
-                    print -u2 "Use KESTREL_IOS_APP_ID=6831063163 for the original Kestrel listing."
+    ios)        if [[ ${KESTREL_IOS_APP_ID:-} != <-> || $KESTREL_IOS_APP_ID == 6831063163 ]]; then
+                    print -u2 "Set KESTREL_IOS_APP_ID to the numeric ID of the new free iOS listing."
                     exit 2
                 fi
-                KESTREL_IOS_APP_ID=6831063163
                 platform=ios; ./build.sh ios-device; app=build/iOS/iphoneos-arm64/KestrelFrontier.app
                 entitlements=(Resources/KestrelFrontier-iOS.entitlements) ;;
     macos)      platform=macos; ./build.sh; app=build/${GAME:-KestrelFrontier}.app

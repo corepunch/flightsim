@@ -42,6 +42,8 @@
         [KestrelPurchases startWithCreditDelivery:^BOOL(NSInteger amount, uint64_t transaction) {
             return [[ShopWallet walletForGame:@"KestrelFrontier"] deliverCredits:amount transaction:transaction];
         }];
+    } else if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) {
+        [KestrelPurchases start];
     }
     self.host = [[Host alloc] initWithView:view input:input];
     self.gameView = view;
@@ -59,6 +61,7 @@
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self setRendering:YES];
+    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) [KestrelPurchases refresh];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [self setRendering:NO]; }
 - (void)sceneDidDisconnect:(UIScene *)scene {

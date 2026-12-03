@@ -52,30 +52,43 @@ local private key and cannot sign it.
 
 Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 ([Tools/APPSTORE.md](Tools/APPSTORE.md)); no Make target or CI job uploads,
-submits or holds App Store Connect credentials. Kestrel iOS and macOS use
-`com.corepunch.spacefight`. Arcline iOS uses `com.corepunch.arcline`.
+submits or holds App Store Connect credentials. The macOS build uses
+`com.corepunch.spacefight`. The app identity for the new Kestrel iOS listing is
+`com.corepunch.spacefight.free`. The Arcline iOS identity is
+`com.corepunch.arcline`.
 
 ## Kestrel Frontier iOS in-app purchases
 
-The full campaign and LAN multiplayer are free. The only purchase is the
-consumable 5,000-credit pack, `com.corepunch.spacefight.credits_5000`,
-with a German base price of €0.99.
+The first five campaign missions and joining a friend's LAN game are free.
+Create these non-consumables in App Store Connect and attach them to the
+first version of the new free iOS app. The proposed German price is €0.99 each.
 
-[Kestrel Frontier](https://appstoreconnect.apple.com/apps/6831063163/distribution)
-shares its App Store record, Game Center leaderboard and
-`iCloud.com.corepunch.spacefight` save container across iOS and macOS.
-Set the shared download price to Free when releasing the approved iOS update.
-The price change also applies to the Mac edition.
+| Reference name | Product ID |
+| --- | --- |
+| Full Campaign | `com.corepunch.spacefight.free.campaign` |
+| LAN Hosting | `com.corepunch.spacefight.free.lan-host` |
 
-For sandbox review, complete mission 5 with a fresh account and launch
-mission 6 through normal campaign progression. Host and join a LAN match
-on two devices. Check cancellation and pending approval for the credit pack.
+Register the new iOS App ID with Game Center and the
+`iCloud.com.corepunch.spacefight.free` container for its saves. Configure the
+new app’s Game Center components using the leaderboard and achievement IDs in
+[Tools/APPSTORE.md](Tools/APPSTORE.md). Set `KESTREL_IOS_APP_ID` to the new
+record’s numeric Apple ID for `make archive-ios` and Fastlane. The archive uses
+it for in-game invite links. The first release is version 1.0.0, build 1. The
+free listing has its own purchases and saves.
 
-The Hangar sells solo equipment for credits. First campaign clears award
-credits for ships and upgrades such as a faster-recharging boost. Confirm that each successful credit pack
-transaction increments the balance once after a restart and that the fitted
-ship and upgrades take effect on the next solo launch. LAN and Game Center
-continue to use the arena loadout.
+For sandbox review, complete mission 5 with a fresh account and try launching
+mission 6. Confirm a guest can join without a purchase and a prospective host
+can preview the lobby settings. Confirming setup should present the hosting
+offer. Cancel it and check the same settings are still on screen and that no
+server is advertised. After purchase, confirm setup to start hosting. Buy each
+product separately and check the other restriction is still in place. Check
+cancellation, pending approval, and restoring each purchase after reinstall.
+
+The Hangar sells solo equipment for credits earned through first campaign
+clears. Check that fitted ships and upgrades take effect on the next solo
+launch. LAN and Game Center use the arena loadout. The original iOS bundle
+retains its consumable 5,000-credit pack integration
+(`com.corepunch.spacefight.credits_5000`).
 
 ## Arcline iOS in-app purchases
 

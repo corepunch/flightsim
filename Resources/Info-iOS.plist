@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>KestrelFrontier</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.corepunch.spacefight</string>
+	<string>com.corepunch.spacefight.free</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
@@ -39,9 +39,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.5</string>
+	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>73</string>
+	<string>1</string>
 	<key>FSDefaultGame</key>
 	<string>KestrelFrontier</string>
 	<key>FSUseBundleDisplayName</key>

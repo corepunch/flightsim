@@ -67,7 +67,12 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 }
 
 - (BOOL)available {
-    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"] &&
+#if TARGET_OS_IOS
+    NSString *bundleID = @"com.corepunch.spacefight.free";
+#else
+    NSString *bundleID = @"com.corepunch.spacefight";
+#endif
+    return [NSBundle.mainBundle.bundleIdentifier isEqualToString:bundleID] &&
            [FSGame() isEqualToString:@"KestrelFrontier"];
 }
 
