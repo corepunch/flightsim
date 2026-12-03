@@ -81,14 +81,7 @@ dialogue, tactical captions, intel, and mission results.
 
 `DawnPatrol` is an atmospheric-flight game using the Kestrel Frontier module and
 its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
-Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`. The console can also select it at startup:
-`+set fs_game DawnPatrol +map 01-morning-patrol`.
-
-The first sortie starts airborne in an S.E.5a with Bennett. Fly Saint-Martin,
-Scarpe and Mercatel in order, intercept two Fokker D.VIIs at the river, then return
-to the Bertincourt marker. Bennett's survival is optional. The return pass ends
-the sortie; takeoff and landing are not implemented in this first mission.
-
+Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`.
 The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
 ends after three checkpoints. Launch it directly with
 `+set fs_game DawnPatrol +map 02-dordogne`.

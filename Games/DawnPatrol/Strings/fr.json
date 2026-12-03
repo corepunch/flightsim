@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Patrouille du matin",
     "mission.patrol.route": "Survoler les trois repères dans l’ordre",
-    "mission.patrol.intercept": "Abattre les deux chasseurs allemands",
-    "mission.patrol.return": "Rentrer à Bertincourt",
-    "mission.patrol.wingman": "Ramener Bennett",
-    "radio.patrol.start": "Suivez les repères. Gardez votre vitesse et surveillez votre altitude.",
-    "radio.patrol.contact": "Deux chasseurs allemands au-dessus de la rivière. Attaquons ensemble !",
-    "radio.patrol.clear": "Ciel dégagé. Terminez la patrouille et rentrez à Bertincourt.",
     "game.aircraft.raf": "Chasseur de la RAF",
     "game.aircraft.german": "Chasseur allemand",
     "game.aircraft.neutral": "Chasseur",

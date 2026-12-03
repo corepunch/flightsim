@@ -1,13 +1,6 @@
 {
   "strings": {
-    "mission.patrol.title": "Sabah devriyesi",
     "mission.patrol.route": "Üç devriye noktasını sırayla geç",
-    "mission.patrol.intercept": "İki Alman keşif uçağını düşür",
-    "mission.patrol.return": "Bertincourt’a dön",
-    "mission.patrol.wingman": "Bennett’ı sağ salim geri getir",
-    "radio.patrol.start": "İşaretleri izle. Uçuş hızını koru ve irtifana dikkat et.",
-    "radio.patrol.contact": "Nehir üzerinde iki Alman uçağı. Birlikte saldıralım!",
-    "radio.patrol.clear": "Gökyüzü temiz. Devriyeyi tamamla ve Bertincourt’a dön.",
     "game.aircraft.raf": "RAF avcı uçağı",
     "game.aircraft.german": "Alman avcı uçağı",
     "game.aircraft.neutral": "Avcı uçağı",
