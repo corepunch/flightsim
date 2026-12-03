@@ -143,10 +143,6 @@ They build on these published techniques:
   `Games/DawnPatrol/Art/build_models.py` exports the selected airframes without
   unrelated reference-image or terrain datablocks. Propeller blades are original.
 
-- Distant Dordogne cloud sprites are from WickedInsignia's
-  [Clouds with Transparency](https://opengameart.org/content/clouds-with-transparency)
-  (CC0 1.0). Sprites 05, 07 and 09 were resized and tinted for the game.
-
 Original Dawn Patrol content:
 - Mercer, Bennett and Reed portraits, briefing hut and aerodrome paintings,
   generated with built-in ImageGen on 2026-11-07. The full prompts and original
