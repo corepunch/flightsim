@@ -5,6 +5,7 @@ static NSString *const MenuTrack = @"music-menu-pit-lane";
 
 @implementation GameAudio {
     BOOL _sceneActive, _interrupted, _racing, _racePaused, _isEnabled;
+    BOOL _engineLoaded, _skidLoaded, _impactLoaded;
     NSUInteger _nextRaceTrack;
     NSString *_track;
     AVAudioPlayer *_music, *_engine, *_skid, *_impact;
@@ -51,9 +52,9 @@ static NSString *const MenuTrack = @"music-menu-pit-lane";
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:SoundKey];
     [self updatePlayback];
 }
-- (AVAudioPlayer *)engine { if (!_engine) _engine = [GameAudio player:@"engine" extension:@"m4a" loop:YES adjustableRate:YES]; return _engine; }
-- (AVAudioPlayer *)skid { if (!_skid) _skid = [GameAudio player:@"skid" extension:@"m4a" loop:YES adjustableRate:NO]; return _skid; }
-- (AVAudioPlayer *)impact { if (!_impact) _impact = [GameAudio player:@"impact" extension:@"m4a" loop:NO adjustableRate:NO]; return _impact; }
+- (AVAudioPlayer *)engine { if (!_engineLoaded) { _engineLoaded = YES; _engine = [GameAudio player:@"engine" extension:@"m4a" loop:YES adjustableRate:YES]; } return _engine; }
+- (AVAudioPlayer *)skid { if (!_skidLoaded) { _skidLoaded = YES; _skid = [GameAudio player:@"skid" extension:@"m4a" loop:YES adjustableRate:NO]; } return _skid; }
+- (AVAudioPlayer *)impact { if (!_impactLoaded) { _impactLoaded = YES; _impact = [GameAudio player:@"impact" extension:@"m4a" loop:NO adjustableRate:NO]; } return _impact; }
 - (BOOL)canPlay { return _isEnabled && _sceneActive && !_interrupted && !_racePaused; }
 - (void)setSceneActive:(BOOL)active { _sceneActive = active; if (active) _interrupted = NO; [self updatePlayback]; }
 - (void)startRace {
