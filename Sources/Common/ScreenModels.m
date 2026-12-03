@@ -49,12 +49,11 @@
 }
 @end
 
-MenuModel *PauseMenuModel(BOOL remote, BOOL cockpit, NSString *soundTitle) {
+MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle) {
     // A remote flight keeps running and only its host can restart it.
     return [[MenuModel alloc] initWithTitle:L10n(remote ? @"pause.title_online" : @"pause.title")
                                        hint:L10n(remote ? @"pause.hint_online" : @"pause.hint") choices:@[
         [MenuChoice choice:@"resume" title:L10n(@"pause.resume")],
-        [MenuChoice choice:@"camera" title:L10n(cockpit ? @"pause.camera_cockpit" : @"pause.camera_chase")],
         [MenuChoice choice:@"controls" title:L10n(@"menu.controls")],
         [MenuChoice choice:@"sound" title:soundTitle],
         [MenuChoice choice:@"restart" title:L10n(remote ? @"pause.restart_host_only" : @"pause.restart") enabled:!remote],
@@ -81,36 +80,6 @@ MenuModel *MainMenuModel(MainMenuFacts facts) {
     if (facts.hangar) [choices addObject:[MenuChoice choice:@"hangar" title:L10n(@"hangar.title")]];
     if (facts.gameCenterMultiplayer) [choices addObject:[MenuChoice choice:@"gamecenter" title:L10n(@"menu.game_center")]];
     return [[MenuModel alloc] initWithTitle:L10n(@"menu.unit") hint:nil choices:choices];
-}
-
-MenuGrid MenuGridFit(NSUInteger count, CGFloat width, CGSize available, MenuGridMetrics metrics) {
-    MenuGrid grid = { .gap = metrics.gap };
-    if (!count) return grid;
-    NSUInteger most = MAX((NSUInteger)1, MIN(metrics.maximumColumns, count));
-    for (grid.columns = 1; ; grid.columns++) {
-        grid.rows = (count + grid.columns - 1) / grid.columns;
-        CGFloat gaps = metrics.gap * (grid.rows - 1);
-        grid.rowHeight = metrics.rowHeight;
-        if (grid.rows * grid.rowHeight + gaps <= available.height) break;
-        if (grid.columns == most) {
-            grid.rowHeight = MAX(metrics.minimumRowHeight, (available.height - gaps) / grid.rows);
-            break;
-        }
-    }
-    CGFloat column = grid.columns > 1 && metrics.columnWidth > 0 ? metrics.columnWidth : width;
-    CGFloat gaps = metrics.gap * (grid.columns - 1);
-    grid.columnWidth = MAX(0, MIN(column, (available.width - gaps) / grid.columns));
-    grid.size = CGSizeMake(grid.columns * grid.columnWidth + gaps,
-                           grid.rows * grid.rowHeight + metrics.gap * (grid.rows - 1));
-    return grid;
-}
-
-CGRect MenuGridCell(MenuGrid grid, CGRect frame, NSUInteger index) {
-    if (!grid.rows) return CGRectZero;
-    CGPoint cell = CGPointMake(index / grid.rows, index % grid.rows + 1);
-    CGSize step = CGSizeMake(grid.columnWidth + grid.gap, -(grid.rowHeight + grid.gap));
-    CGPoint corner = PointAdd(CGPointMake(CGRectGetMinX(frame), CGRectGetMaxY(frame) + grid.gap), PointMultiply(cell, step));
-    return (CGRect){ corner, { grid.columnWidth, grid.rowHeight } };
 }
 
 // MARK: - Lists
@@ -430,7 +399,7 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
     return [[ReportModel alloc] initWithBlocks:@[
         [ReportBlock headline:outcome tone:ReportTonePlain],
         [ReportBlock scoreTotal:total earned:earned],
-        [ReportBlock table:@[@"#", L10n(@"browser.pilots"), L10n(@"match.kills"), L10n(@"match.deaths")]
+        [ReportBlock table:@[@"#", L10n(@"net.default_pilot"), L10n(@"match.kills"), L10n(@"match.deaths")]
                       rows:rows highlighted:result.localIndex],
     ]];
 }

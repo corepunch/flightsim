@@ -123,12 +123,12 @@ static int RunDedicated(int mission) {
 
 // Runs the production views on sample data in a resizable SpriteKit window,
 // without a game session: KestrelFrontier --preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar]
-@interface UIPreviewScene : SKScene
+@interface UIPreviewScene : SKScene <UIScreenDelegate>
 @property (nonatomic, copy) NSString *sample;
 @end
 
 @implementation UIPreviewScene {
-    SKNode *_controls;
+    UIScreenView *_screen;
 }
 
 // Sample data only: the views are the ones the screens use.
@@ -159,41 +159,93 @@ static ReportModel *PreviewReport(NSString *sample) {
 
 - (void)didChangeSize:(CGSize)oldSize { [self layoutControls]; }
 
+// The report samples are shown by the trees the game shows them with.
 - (void)layoutControls {
     if (!self.view) return;
-    const CGFloat margin = 24;
-    [_controls removeFromParent];
-    _controls = [[UIReportView alloc] initWithReport:PreviewReport(_sample) width:MAX(1, self.size.width - 2 * margin)
-                                             compact:self.size.width < 500];
-    _controls.position = CGPointMake(margin, self.size.height - margin);
-    [self addChild:_controls];
+    [_screen removeFromParent];
+    ReportModel *report = PreviewReport(_sample);
+    NSString *tree = @"debrief";
+    NSDictionary<NSString *, id> *values = @{
+        @"report": report, @"title": @"Convoy to Halden Gate", @"kicker": L10nFormat(@"briefing.kicker", 3ul),
+        @"confirm": [L10n([_sample isEqualToString:@"failed"] ? @"debrief.retry" : @"debrief.next_mission")
+                     stringByReplacingOccurrencesOfString:@"↵  " withString:@""],
+        @"confirmIcon": [_sample isEqualToString:@"failed"] ? @"replay" : @"next",
+    };
+    if ([_sample isEqualToString:@"end"]) tree = @"campaign-end";
+    if ([_sample isEqualToString:@"match"]) {
+        tree = @"match-results";
+        values = @{ @"scores": report, @"arena": L10n(@"browser.kicker"), @"confirm": L10n(@"browser.lobby") };
+    }
+    ScreenInsets none = { 0, 0, 0, 0 };
+    _screen = [UIScreenView screenNamed:tree size:self.size insets:none values:values delegate:self];
+    if (_screen) [self addChild:_screen];
+}
+
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {}
+@end
+
+// The standalone SpriteKit preview has no game host to deliver pointer events.
+@interface UIPreviewView : SKView
+@end
+
+@implementation UIPreviewView
+- (void)deliver:(PointerEventKind)kind event:(NSEvent *)event delta:(CGFloat)delta {
+    CGPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    CGPoint fraction = PointFractionInRect(point, self.bounds);
+    if (self.isFlipped) fraction.y = 1 - fraction.y;
+    ScreenInputDeliver(self.scene, (PointerEvent){kind, fraction, delta});
+}
+- (void)mouseDown:(NSEvent *)event {
+    [self deliver:PointerEventDown event:event delta:0];
+    [self deliver:PointerEventClick event:event delta:0];
+}
+- (void)mouseUp:(NSEvent *)event { [self deliver:PointerEventUp event:event delta:0]; }
+- (void)mouseMoved:(NSEvent *)event { [self deliver:PointerEventHover event:event delta:0]; }
+- (void)mouseDragged:(NSEvent *)event { [self deliver:PointerEventDrag event:event delta:0]; }
+- (void)scrollWheel:(NSEvent *)event {
+    [self deliver:PointerEventScroll event:event delta:-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 12)];
 }
 @end
 
 @interface UIPreviewDelegate : NSObject <NSApplicationDelegate, SKSceneDelegate>
 @property (nonatomic, copy) NSString *sample;
+@property (nonatomic) CGSize size;
+// A PNG to save the screen to instead of showing its window.
+@property (nonatomic, copy) NSString *snapshotPath;
 @end
 
 @implementation UIPreviewDelegate {
     NSWindow *_window;
+    HangarScene *_hangar;
+    Briefing *_hangarCampaign;
 }
+
+- (void)showHangarPreview {
+    [_hangar showWithContinuation:[_hangarCampaign debriefContinuation]];
+    [(SKView *)_window.contentView presentScene:_hangar];
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     BOOL previewHangar = [_sample isEqualToString:@"hangar"];
-    CGRect rect = CGRectMake(0, 0, previewHangar ? 960 : 560, previewHangar ? 540 : 450);
+    // 16:9, as the game runs; `--preview-ui <sample> <width> <height> [file.png]` tries another size.
+    CGRect rect = CGRectMake(0, 0, _size.width > 0 ? _size.width : 960, _size.height > 0 ? _size.height : 540);
     _window = [[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
                                             backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"Kestrel Frontier UI Preview";
     _window.contentMinSize = CGSizeMake(280, 300);
-    SKView *view = [[SKView alloc] initWithFrame:rect];
+    _window.acceptsMouseMovedEvents = previewHangar;
+    SKView *view = previewHangar ? [[UIPreviewView alloc] initWithFrame:rect] : [[SKView alloc] initWithFrame:rect];
     SKScene *scene;
     if (previewHangar) {
-        HangarScene *hangar = [[HangarScene alloc] initWithSize:rect.size];
-        [hangar showWithContinuation:L10n(@"debrief.next_mission")];
-        scene = hangar;
+        _hangarCampaign = [[Briefing alloc] initWithSize:rect.size];
+        _hangarCampaign.delegate = self;
+        [_hangarCampaign showDebrief:0 success:YES results:@[] stars:2 points:200 credits:750 campaignFinale:NO hangar:YES];
+        _hangar = [[HangarScene alloc] initWithSize:rect.size];
+        scene = _hangar;
     } else if ([@[@"pause", @"online"] containsObject:_sample ?: @""]) {
         PauseMenu *pause = [[PauseMenu alloc] initWithSize:rect.size];
         pause.backgroundColor = UIColorWithOpacity(UIBackground, 1);
-        [pause showRemote:[_sample isEqualToString:@"online"] cockpit:NO];
+        [pause showRemote:[_sample isEqualToString:@"online"]];
         scene = pause;
     } else if ([_sample isEqualToString:@"menu"]) {
         MainMenu *menu = [[MainMenu alloc] initWithSize:rect.size];
@@ -234,14 +286,43 @@ static ReportModel *PreviewReport(NSString *sample) {
     scene.scaleMode = SKSceneScaleModeResizeFill;
     scene.delegate = self;
     _window.contentView = view;
-    [view presentScene:scene];
+    if (previewHangar) [self showHangarPreview];
+    else [view presentScene:scene];
+    if (_snapshotPath) {
+        // Long enough for the screen to lay out and its art to load.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self saveSnapshotOf:view];
+            [NSApp terminate:nil];
+        });
+        return;
+    }
     [_window center];
     [_window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
+
+// A scene that holds a SceneKit node (the hangar's showroom) does not render
+// faithfully into a texture; look at that one in its window.
+- (void)saveSnapshotOf:(SKView *)view {
+    SKScene *scene = view.scene;
+    if ([scene respondsToSelector:@selector(handle:)]) [(PauseMenu *)scene handle:0];
+    CGImageRef image = [view textureFromNode:scene crop:RectWithSize(scene.size)].CGImage;
+    NSURL *url = [NSURL fileURLWithPath:_snapshotPath.stringByExpandingTildeInPath];
+    CGImageDestinationRef file = image ? CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("public.png"), 1, NULL) : NULL;
+    if (file) CGImageDestinationAddImage(file, image, NULL);
+    if (!file || !CGImageDestinationFinalize(file)) NSLog(@"preview: cannot write %@", _snapshotPath);
+    if (file) CFRelease(file);
+}
 // Screens lay out again when their size changes, as they do under the host.
 - (void)update:(NSTimeInterval)time forScene:(SKScene *)scene {
-    if ([scene respondsToSelector:@selector(handle:)]) [(PauseMenu *)scene handle:0];
+    if (scene == _hangar) {
+        InputAction command = [_hangar handle:0];
+        if (command == InputActionConfirm) [_hangarCampaign finishDebrief];
+        if (command) [(SKView *)_window.contentView presentScene:_hangarCampaign];
+    } else if (scene == _hangarCampaign) {
+        [_hangarCampaign tick:time];
+        if ([_hangarCampaign handle:0] == BriefingCommandFinishDebrief) [self showHangarPreview];
+    } else if ([scene respondsToSelector:@selector(handle:)]) [(PauseMenu *)scene handle:0];
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 @end
@@ -283,6 +364,10 @@ int main(int argc, const char *argv[]) {
         if (argc >= 2 && !strcmp(argv[1], "--preview-ui")) {
             UIPreviewDelegate *preview = [UIPreviewDelegate new];
             if (argc >= 3 && argv[2][0] != '+') preview.sample = @(argv[2]);
+            if (argc >= 5 && atoi(argv[3]) > 0 && atoi(argv[4]) > 0) preview.size = CGSizeMake(atoi(argv[3]), atoi(argv[4]));
+            // A trailing .png saves the screen there and quits, without a window.
+            for (int i = 3; i < argc; i++) if ([@(argv[i]).pathExtension isEqualToString:@"png"]) preview.snapshotPath = @(argv[i]);
+            if (preview.snapshotPath) app.activationPolicy = NSApplicationActivationPolicyAccessory;
             delegate = preview;
         }
         app.delegate = delegate;

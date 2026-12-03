@@ -1,0 +1,19 @@
+{
+  "style": "neon",
+  "colors": {
+    "ink": [0.10, 0.90, 1.00],
+    "accent": [1.00, 0.18, 0.62],
+    "amber": [1.00, 0.72, 0.15],
+    "background": [0.03, 0.04, 0.08],
+    "panel": [0.07, 0.09, 0.15]
+  },
+  "metrics": {
+    "cornerRadius": 10
+  },
+  "icons": {
+    "back": "chevron.left",
+    "settings": "gearshape.fill",
+    "confirm": "checkmark",
+    "privacy": "lock"
+  }
+}

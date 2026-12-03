@@ -56,7 +56,6 @@
       "G launches a torpedo at the selected target. Aim at a subsystem to cripple a capital ship.",
       "Knock out shield generators first: a shielded capital ship shrugs off torpedoes.",
       "Z sets full throttle, X cuts it. Slow down to turn tighter in a dogfight.",
-      "C switches between the cockpit and the chase camera.",
       "Click to capture the mouse. Left-click fires, right-click launches a missile, and wheel-click selects a target.",
       "Choose Casual to turn with sideways motion, or Expert to roll. Try flying with a trackball.",
       "Scroll the wheel forward to increase thrust, or backward to slow down.",
@@ -87,8 +86,6 @@
     "pause.hint": "MISSION HELD  /  RESUME WHEN READY",
     "pause.hint_online": "ONLINE FLIGHT CONTINUES",
     "pause.resume": "RESUME FLIGHT",
-    "pause.camera_cockpit": "CAMERA: COCKPIT",
-    "pause.camera_chase": "CAMERA: CHASE",
     "pause.restart": "RESTART MISSION",
     "pause.restart_host_only": "RESTART UNAVAILABLE ONLINE",
     "pause.missions": "RETURN TO MISSIONS",
@@ -113,7 +110,6 @@
       "Speed",
       "Boost",
       "Yaw / roll",
-      "Camera / help",
       "Invert pitch",
       "Joystick"
     ],
@@ -125,7 +121,6 @@
       "SCROLL / W S  ·  Z FULL / X CUT",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H or F1",
       "I",
       "STICK + LEVER · B1 FIRE · B5 MISSILE · B6 TARGET"
     ],
@@ -375,7 +370,6 @@
       "Next target",
       "Roll",
       "Boost",
-      "Camera",
       "Pause"
     ],
     "controls.guide.boost": "Hold ↑ at full speed",

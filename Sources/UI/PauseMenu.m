@@ -5,17 +5,20 @@ static PauseCommand CommandFor(NSString *itemId) {
     static NSDictionary<NSString *, NSNumber *> *commands;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        commands = @{ @"resume": @(PauseCommandResume), @"camera": @(PauseCommandCamera), @"sound": @(PauseCommandSound),
+        commands = @{ @"resume": @(PauseCommandResume), @"sound": @(PauseCommandSound),
                       @"restart": @(PauseCommandRestart), @"missions": @(PauseCommandMissions) };
     });
     return (PauseCommand)commands[itemId].integerValue;
 }
 
+@interface PauseMenu () <UIScreenDelegate>
+@end
+
 @implementation PauseMenu {
-    BOOL _remote, _cockpit;
+    BOOL _remote;
     NSUInteger _selected;
     MenuModel *_menu;
-    UILayoutResult *_layout;
+    NSUInteger _chosen;
     BOOL _hasClick;
     CGPoint _click;
     CGSize _layoutSize;
@@ -31,75 +34,63 @@ static PauseCommand CommandFor(NSString *itemId) {
     return self;
 }
 
-- (void)showRemote:(BOOL)remote cockpit:(BOOL)cockpit {
-    _remote = remote; _cockpit = cockpit; _selected = 0;
+- (void)showRemote:(BOOL)remote {
+    _remote = remote; _selected = 0;
     _controlsPanel = nil;
     _hasClick = NO;
     [self rebuild];
 }
-
-- (UILayoutResult *)layout { return _layout; }
-
-static NSString *ButtonKey(MenuChoice *choice) { return [@"items." stringByAppendingString:choice.identifier]; }
 
 - (void)rebuild {
     [self removeAllChildren];
     _layoutSize = self.size;
     _usedInsets = self.contentInsets;
     _guideSnapshot = self.input.controlGuide;
-    if (_controlsPanel) {
-        SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIMenuNight, 0.97) size:self.size];
-        shade.position = RectCenter(RectWithSize(self.size));
-        [self addChild:shade];
-        ScreenInsets insets = self.contentInsets;
-#if TARGET_OS_IOS
-        if (self.view) insets = self.view.safeAreaInsets;
-#endif
-        CGRect bounds = RectInsetEdges(RectWithSize(self.size), insets.left + 18, insets.top + 18,
-                                      insets.right + 18, insets.bottom + 18);
-        [_controlsPanel layoutIn:bounds sceneSize:self.size];
-        [self addChild:_controlsPanel];
-        return;
-    }
-    NSMutableSet *flags = [NSMutableSet set];
-    if (_remote) [flags addObject:@"online"];
-    if (_cockpit) [flags addObject:@"cockpit"];
-    if (self.size.height < 440 && self.size.width >= 500) [flags addObject:@"short"];
     ScreenInsets safe = self.contentInsets;
 #if TARGET_OS_IOS
     if (self.view) safe = self.view.safeAreaInsets;
 #endif
-    CGRect bounds = RectInsetEdges(RectWithSize(self.size), safe.left, safe.top, safe.right, safe.bottom);
-    CGRect menuBounds = bounds, guideRegion = CGRectZero;
-    if (_guideSnapshot && CGRectGetWidth(bounds) >= 680) {
-        [flags addObject:@"withGuide"];
-        if ([flags containsObject:@"short"]) [flags addObject:@"shortGuide"];
-        CGFloat split = CGRectGetMinX(bounds) + CGRectGetWidth(bounds) * 0.51;
-        menuBounds = RectFromEdges(CGRectGetMinX(bounds), CGRectGetMinY(bounds), split, CGRectGetMaxY(bounds));
-        guideRegion = RectFromEdges(split + 18, CGRectGetMinY(bounds) + 24, CGRectGetMaxX(bounds) - 24, CGRectGetMaxY(bounds) - 24);
-    } else if (_guideSnapshot && CGRectGetHeight(bounds) >= 650) {
-        CGFloat width = MAX(1, CGRectGetWidth(bounds) - 48);
-        UIControlGuide *measure = [[UIControlGuide alloc] initWithGuide:_guideSnapshot width:width compact:YES];
-        CGFloat split = CGRectGetMinY(bounds) + measure.height + 48;
-        guideRegion = RectFromEdges(CGRectGetMinX(bounds) + 24, CGRectGetMinY(bounds) + 18, CGRectGetMaxX(bounds) - 24, split - 18);
-        menuBounds = RectFromEdges(CGRectGetMinX(bounds), split, CGRectGetMaxX(bounds), CGRectGetMaxY(bounds));
+    if (_controlsPanel) {
+        SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIMenuNight, 0.97) size:self.size];
+        shade.position = RectCenter(RectWithSize(self.size));
+        [self addChild:shade];
+        [_controlsPanel layoutForSize:self.size insets:safe];
+        [self addChild:_controlsPanel];
+        return;
     }
-    _menu = PauseMenuModel(_remote, _cockpit, [[GameAudio shared] mixTitle]);
+    SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIBlack, 0.5) size:self.size];
+    shade.anchorPoint = CGPointZero;
+    [self addChild:shade];
+    _menu = PauseMenuModel(_remote, [[GameAudio shared] mixTitle]);
     _selected = MIN(_selected, _menu.choices.count ? _menu.choices.count - 1 : 0);
-    _layout = [[UILayout named:@"pause"] buildIn:menuBounds sceneSize:self.size flags:flags
-        values:@{ @"title": _menu.title, @"hint": _menu.hint, @"choices": _menu.choices }
-        selected:_menu.choices.count ? ButtonKey(_menu.choices[_selected]) : nil];
-    if (_layout.node) [self addChild:_layout.node];
-    if (!CGRectIsEmpty(guideRegion)) {
-        UIControlGuide *guide = [[UIControlGuide alloc] initWithGuide:_guideSnapshot width:CGRectGetWidth(guideRegion) compact:NO];
-        if (guide.height > CGRectGetHeight(guideRegion))
-            guide = [[UIControlGuide alloc] initWithGuide:_guideSnapshot width:CGRectGetWidth(guideRegion) compact:YES];
-        if (guide.height <= CGRectGetHeight(guideRegion)) {
-            guide.position = CGPointMake(CGRectGetMinX(guideRegion), CGRectGetMidY(guideRegion) + guide.height / 2);
-            [self addChild:guide];
-        }
+    // The control guide has the second column when it fits there; otherwise the menu has the screen.
+    UIControlGuide *guide = nil;
+    for (NSNumber *wanted in _guideSnapshot ? @[@YES, @NO] : @[@NO]) {
+        _screen = [UIScreenView screenNamed:@"pause" size:self.size insets:safe values:@{
+            @"title": _menu.title ?: @"", @"hint": _menu.hint ?: @"", @"choices": _menu.choices,
+            @"selected": @(_selected), @"guide": wanted,
+        } delegate:self];
+        guide = wanted.boolValue ? [self guideIn:[_screen frameOf:@"guide"]] : nil;
+        if (guide) break;
     }
+    if (_screen) [self addChild:_screen];
+    if (guide) [self addChild:guide];
 }
+
+- (UIControlGuide *)guideIn:(CGRect)frame {
+    if (CGRectIsNull(frame) || CGRectGetWidth(frame) < 300) return nil;
+    for (NSNumber *compact in @[@NO, @YES]) {
+        UIControlGuide *guide = [[UIControlGuide alloc] initWithGuide:_guideSnapshot width:CGRectGetWidth(frame)
+                                                              compact:compact.boolValue];
+        if (guide.height > CGRectGetHeight(frame)) continue;
+        guide.position = CGPointMake(CGRectGetMinX(frame), CGRectGetMidY(frame) + guide.height / 2);
+        return guide;
+    }
+    return nil;
+}
+
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {}
+- (void)screen:(UIScreenView *)screen chooseItem:(NSUInteger)index of:(NSString *)identifier { _chosen = index; }
 
 - (void)pointerClick:(CGPoint)at {
     if (_controlsPanel) { [_controlsPanel pointerClick:at]; return; }
@@ -134,11 +125,12 @@ static NSString *ButtonKey(MenuChoice *choice) { return [@"items." stringByAppen
     if (step && _menu.choices.count) { _selected = [_menu indexByMoving:step from:_selected]; [self rebuild]; }
     if (_hasClick) {
         _hasClick = NO;
-        for (NSUInteger i = 0; i < _menu.choices.count; i++)
-            if (CGRectContainsPoint([_layout frame:ButtonKey(_menu.choices[i])], _click)) {
-                _selected = i;
-                actions |= InputActionConfirm;
-            }
+        _chosen = NSNotFound;
+        [_screen activateAt:_click];
+        if (_chosen != NSNotFound) {
+            _selected = _chosen;
+            actions |= InputActionConfirm;
+        }
     }
     MenuChoice *choice = actions & InputActionConfirm ? [_menu choiceToActivateAt:_selected] : nil;
     if (!choice) return PauseCommandNone;
@@ -150,7 +142,6 @@ static NSString *ButtonKey(MenuChoice *choice) { return [@"items." stringByAppen
         return PauseCommandNone;
     }
     PauseCommand command = CommandFor(choice.identifier);
-    if (command == PauseCommandCamera) { _cockpit = !_cockpit; [self rebuild]; }
     if (command == PauseCommandSound) { [[GameAudio shared] cycleMix]; [self rebuild]; }
     [[GameAudio shared] play:@"ui-confirm"];
     return command;

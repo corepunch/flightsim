@@ -35,6 +35,7 @@ process modes and stay as flags.
 | `sleep <seconds>` | Defers the rest of the buffer |
 | `map <n or level>` | Flies campaign mission n (1-based) or the mission flying that level (`02-cargo-run`); on a dedicated server, runs it |
 | `briefing <n> [page]` | Opens that mission's briefing, optionally on a page |
+| `secondary` | Fires the secondary weapon during flight |
 | `connect <host[:port]>` | Joins that server |
 | `disconnect` | Leaves the server or mission |
 | `lan_browse` | Opens Multiplayer discovery |
@@ -61,13 +62,11 @@ Flags: **archive** persists in the user's defaults, **cheat** needs
 | `net_loss` | 0 | | Loopback: fraction of packets dropped |
 | `net_latency` | 0 | | Loopback: simulated round trip, ms |
 | `cl_predict` | 1 | | Predicts the player's ship between snapshots |
-| `cl_cockpit` | 0 | archive | Cockpit camera (C toggles it) |
 | `cl_dynamicCamera` | 1 | archive | Chase camera looks into turns and leans with the ship; 0 keeps it fixed behind (Flight controls: Dynamic camera) |
 | `cl_autoStart` | 0 | | Skips the loading card's start prompt, for scripted runs |
 | `r_pixelRatio` | 2 | archive | iOS: 3D pixels per view point, capped at the display's native scale; 0 uses native. HUD and text stay native |
 | `r_hudPixelRatio` | 2 | archive | iOS: HUD and menu pixels per view point, capped at the display's native scale; 0 uses native. On a 3x phone, 2 saves about 30 MiB of frame buffers at the cost of slightly softer HUD text |
 | `r_textureSize` | 512 | archive | Maximum edge of a 3D texture, in pixels (128–4096); 0 uses the source size. Textures live on the GPU only. Restart after changing |
-| `r_cockpitScale` | 0.5 | archive | Cockpit display pixels per layout point (0.25–1); the four screens render into textures of that scale. Restart after changing |
 | `r_shadowSize` | 512 iOS, 1024 macOS | archive | Sun shadow map edge in pixels (256–2048), 4 bytes a pixel; restart after changing |
 | `r_terrainGrid` | 96 iOS, 128 macOS | archive | Cells per edge of each procedural terrain ring, a multiple of 4 from 16 to 252; applies on the next level |
 | `r_terrainTrees` | 64 iOS, 96 macOS | archive | Tree slots per edge of the near procedural tree ring (5 m apart, ray-cast trees), up to 256; the three far rings (5, 10 and 20 m apart, one triangle a tree) have twice as many; 0 draws none; applies on the next level |

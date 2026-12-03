@@ -1,0 +1,10 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "SETTINGS", "children": [
+        { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "privacy", "title": "Privacy Policy", "icon": "privacy" }
+    ] },
+    { "type": "UniformGrid", "columns": 2, "children": [
+        { "type": "View", "id": "driver" },
+        { "type": "View", "id": "preferences" }
+    ] }
+] }

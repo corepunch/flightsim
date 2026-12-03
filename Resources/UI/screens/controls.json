@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "$title", "kicker": "controls.kicker", "children": [
+        { "type": "Button", "action": "back", "title": "controls.back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "bindings", "title": "controls.bindings", "icon": "bindings", "visible": "$settings" }
+    ] },
+    { "type": "View", "id": "content", "width": "readable" }
+] }

@@ -1,5 +1,11 @@
 {
+  "style": "neon",
   "colors": {
+    "accent": [
+      1.0,
+      0.66,
+      0.24
+    ],
     "ink": [
       0.55,
       0.95,
@@ -120,8 +126,7 @@
     "bodyMedium": "Oxanium-Medium"
   },
   "metrics": {
-    "slant": 0.36,
-    "readoutChamfer": 9.0
+    "cornerRadius": 10
   },
   "motion": "full"
 }

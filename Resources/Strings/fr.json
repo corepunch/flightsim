@@ -56,7 +56,6 @@
       "G lance une torpille sur la cible sélectionnée. Visez un sous-système pour neutraliser un vaisseau capital.",
       "Détruisez d'abord les générateurs de bouclier : les boucliers protègent les vaisseaux capitaux des torpilles.",
       "Z met les gaz à fond, X les coupe. Ralentissez pour virer plus serré en combat.",
-      "C alterne entre la vue cockpit et la caméra de poursuite.",
       "Cliquez pour capturer la souris. Le clic gauche tire, le clic droit lance un missile et le clic molette sélectionne une cible.",
       "Le mode Simple transforme les mouvements latéraux en virages, le mode Expert en roulis. Essayez un trackball.",
       "Faites défiler la molette vers l'avant pour accélérer ou vers l'arrière pour ralentir.",
@@ -87,8 +86,6 @@
     "pause.hint": "MISSION EN PAUSE  /  REPRENEZ QUAND VOUS ÊTES PRÊT",
     "pause.hint_online": "LE VOL EN LIGNE CONTINUE",
     "pause.resume": "REPRENDRE LE VOL",
-    "pause.camera_cockpit": "CAMÉRA : COCKPIT",
-    "pause.camera_chase": "CAMÉRA : POURSUITE",
     "pause.restart": "RELANCER LA MISSION",
     "pause.restart_host_only": "RECOMMENCER HORS LIGNE",
     "pause.missions": "CHOIX DE MISSION",
@@ -113,7 +110,6 @@
       "Vitesse",
       "Boost",
       "Lacet / roulis",
-      "Caméra / aide",
       "Inverser le tangage",
       "Joystick"
     ],
@@ -125,7 +121,6 @@
       "MOLETTE / W S  ·  Z À FOND / X COUPER",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H ou F1",
       "I",
       "STICK + MANETTE DES GAZ · B1 TIR · B5 MISSILE · B6 CIBLE"
     ],
@@ -375,7 +370,6 @@
       "Cible suivante",
       "Roulis",
       "Boost",
-      "Caméra",
       "Pause"
     ],
     "controls.guide.boost": "Maintenir ↑ à pleine vitesse",

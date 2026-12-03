@@ -1,0 +1,10 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "ONLINE", "children": [
+        { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
+        { "type": "Readout", "dataSource": "credits" }
+    ] },
+    { "type": "UniformGrid", "columns": 2, "children": [
+        { "type": "View", "id": "hosting" },
+        { "type": "View", "id": "nearby" }
+    ] }
+] }

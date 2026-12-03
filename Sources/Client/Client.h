@@ -10,8 +10,8 @@
 
 // What the client shows: it turns the current (interpolated) frame, the
 // player state and events into renderer calls through <Refresh> (entities,
-// the player's ship, bolts, effects, the camera) and fills the HUD and
-// cockpit. It knows nothing about gameplay or the scene graph; it draws
+// the player's ship, bolts, effects, the camera) and fills the HUD.
+// It knows nothing about gameplay or the scene graph; it draws
 // models at coordinates and dresses them by the flags the server sends.
 @interface ClientView : NSObject
 
@@ -19,7 +19,6 @@
 
 @property (nonatomic, readonly) id<Refresh> refresh;
 @property (nonatomic, readonly) HUD *hud;
-@property (nonatomic) BOOL cockpit;
 @property (atomic, copy) NSArray<NSString *> *configStrings;   // set on the render thread, read while precaching
 
 // Load queue: registers the mission's sky and models, from configstrings.

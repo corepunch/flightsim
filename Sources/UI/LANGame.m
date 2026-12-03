@@ -67,25 +67,7 @@
 }
 @end
 
-// The result uses the server's ordering and local row index, including when
-// two pilots choose the same name.
-@interface LANScoreboard : TextViewport
-- (instancetype)initWithRegion:(CGRect)region result:(LANMatchResult)result points:(NSUInteger)points compact:(BOOL)compact;
-@end
-
-@implementation LANScoreboard
-- (instancetype)initWithRegion:(CGRect)region result:(LANMatchResult)result points:(NSUInteger)points compact:(BOOL)compact {
-    CGFloat width = MAX(1, MIN(720, CGRectGetWidth(region) - 20));
-    UIReportView *report = [[UIReportView alloc] initWithReport:MatchReport(result, ProgressPilotScore(), points)
-                                                          width:width compact:compact];
-    report.position = UIScrollContentPosition(region, report.contentSize, 0);
-    SKNode *content = [SKNode node];
-    [content addChild:report];
-    return [super initWithRect:region content:content];
-}
-@end
-
-@interface LANGame () <UIMotionScene>
+@interface LANGame () <UIMotionScene, UIScreenDelegate>
 @end
 @implementation LANGame {
     SKNode *_root;
@@ -95,7 +77,7 @@
     CGPoint _click;
     CGSize _laidOut;
     ScreenInsets _usedInsets;
-    TitleBar *_bar;
+    UIScreenView *_screen;
     InputAction _barInput;
     BOOL _settingsRequested;
     LANSetupPanel *_setup;
@@ -104,8 +86,6 @@
     NSString *_resultArena;
     NSUInteger _points;
     BOOL _gameCenterResults;
-    LANScoreboard *_scoreboard;
-    CGFloat _scoreboardOffset;
 }
 - (instancetype)initWithSize:(CGSize)size {
     if ((self=[super initWithSize:size])) {
@@ -139,7 +119,6 @@
     _resultArena = [arena copy];
     _points = points;
     _gameCenterResults = gameCenter;
-    _scoreboardOffset = 0;
     _clicked = NO;
     [self rebuild];
 }
@@ -147,47 +126,46 @@
     if (_stage == LANGameResults) [self rebuild];
 }
 - (void)rebuild {
-    [_root removeAllChildren]; [_hover reset]; _setup=nil; _scoreboard=nil; _statusLabel=nil;
+    [_root removeAllChildren]; [_hover reset]; _setup=nil; _statusLabel=nil; _pilotRects=@[];
     _laidOut=self.size; _usedInsets=self.contentInsets;
     [_root addChild:[self motionBackdropWithSize:self.size]];
-    BOOL compact=ScreenRegionsMake(self.size,self.contentInsets).compact;
-    ScreenRegions regions=ScreenRegionsMake(self.size,self.contentInsets);
     _confirmEnabled=_stage==LANGameSetup || (_stage==LANGameLobby && _hosting && _lines.count>=2) || _stage==LANGameResults;
-    NSString *action=L10n(_stage==LANGameSetup ? (_editingLobby ? @"browser.save" : @"browser.create")
-                         : _stage==LANGameLobby ? @"browser.start" : _gameCenterResults ? @"menu.game_center" : @"browser.lobby");
     __weak LANGame *owner=self;
-    UIBarAction *back=[UIBarAction title:L10n(@"browser.back") icon:UICommandBack accent:UIInk handler:^{ LANGame *s=owner; if(s) s->_barInput|=InputActionBack; }];
-    UIBarAction *confirm=[UIBarAction title:action icon:_stage==LANGameSetup ? (_editingLobby ? UICommandSave : UICommandCreate) : _stage==LANGameLobby ? UICommandStart : UICommandNext accent:UIAmber handler:^{ LANGame *s=owner; if(s) s->_barInput|=InputActionConfirm; }];
-    confirm.enabled=_confirmEnabled;
-    UIBarAction *settings=[UIBarAction title:L10n(@"browser.settings") icon:UICommandSettings accent:UIInk handler:^{ LANGame *s=owner; if(s) s->_settingsRequested=YES; }];
-    NSArray *actions=_hosting && _stage==LANGameLobby ? @[confirm,settings] : _hosting || _stage==LANGameResults ? @[confirm] : @[];
-    if (_hosting && _stage == LANGameLobby && self.invitePilot) {
-        UIBarAction *invite = [UIBarAction title:L10n(@"invite.pilot") icon:UICommandJoin accent:UIAmber handler:self.invitePilot];
-        actions = [actions arrayByAddingObject:invite];
-    }
-    const LevelDef *arena = _resultArena.length && _stage == LANGameResults ? LevelNamed(_resultArena) : NULL;
-    _bar=[[TitleBar alloc] initWithHeader:regions.header compact:compact back:back
-        title:L10n(_stage==LANGameSetup ? @"browser.setup" : _stage==LANGameLobby ? @"browser.lobby" : @"browser.results")
-        kicker:arena ? L10nExpand(arena->title) : L10n(@"browser.kicker") actions:actions];
-    _backRect=[_bar rectForAction:back]; _confirmRect=[_bar rectForAction:confirm];
-    [_root addChild:_bar]; [_bar registerHover:_hover]; _bodyRect=regions.body;
-    CGFloat width=MIN(900,CGRectGetWidth(_bodyRect));
-    CGRect content=CGRectMake(CGRectGetMidX(_bodyRect)-width/2,CGRectGetMinY(_bodyRect),width,CGRectGetHeight(_bodyRect));
     if (_stage==LANGameSetup) {
-        _setup=[[LANSetupPanel alloc] initWithRegion:content settings:_settings change:^(LANMatchSettings changed) { LANGame *screen=owner; if (screen) screen->_settings=changed; }];
-        [_root addChild:_setup]; _pilotRects=@[];
-    } else if (_stage == LANGameResults) {
-        _scoreboard = [[LANScoreboard alloc] initWithRegion:content result:_result points:_points compact:compact];
-        [_root addChild:_scoreboard];
-        [self scrollScoreboard:0];
-        _pilotRects = @[];
+        _screen=[self screen:@"match-setup" values:@{
+            @"confirm": L10n(_editingLobby ? @"browser.save" : @"browser.create"),
+            @"confirmIcon": _editingLobby ? @"save" : @"create",
+        }];
+        _setup=[[LANSetupPanel alloc] initWithRegion:[_screen frameOf:@"settings"] settings:_settings change:^(LANMatchSettings changed) { LANGame *screen=owner; if (screen) screen->_settings=changed; }];
+        [_root addChild:_setup];
+    } else if (_stage==LANGameResults) {
+        const LevelDef *arena=_resultArena.length ? LevelNamed(_resultArena) : NULL;
+        _screen=[self screen:@"match-results" values:@{
+            @"arena": arena ? L10nExpand(arena->title) : L10n(@"browser.kicker"),
+            @"confirm": L10n(_gameCenterResults ? @"menu.game_center" : @"browser.lobby"),
+            @"scores": MatchReport(_result, ProgressPilotScore(), _points),
+        }];
     } else {
-        UIListView *lobby = [[UIListView alloc] initWithList:LobbyModel(_lines, _hosting, _settings) region:content
-                                                       style:UIListFitted compact:compact];
-        [_root addChild:lobby];
-        _pilotRects = lobby.rowRects;
-        _statusLabel = lobby.messageLabel;
+        _screen=[self screen:@"match-lobby" values:@{
+            @"pilots": LobbyModel(_lines, _hosting, _settings), @"hosting": @(_hosting), @"canStart": @(_confirmEnabled),
+            @"canInvite": @(_hosting && self.invitePilot != nil),
+        }];
+        UIListView *lobby=(UIListView *)[_screen viewOf:@"pilots"];
+        _pilotRects=lobby.rowRects;
+        _statusLabel=lobby.messageLabel;
     }
+    _bodyRect=_screen.body;
+}
+- (UIScreenView *)screen:(NSString *)name values:(NSDictionary<NSString *, id> *)values {
+    UIScreenView *screen=[UIScreenView screenNamed:name size:self.size insets:self.contentInsets values:values delegate:self];
+    if (screen) [_root addChild:screen];
+    [screen registerHover:_hover];
+    return screen;
+}
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    if ([action isEqualToString:@"settings"]) _settingsRequested=YES;
+    else if ([action isEqualToString:@"invite"]) { if (self.invitePilot) self.invitePilot(); }
+    else _barInput|=[action isEqualToString:@"back"] ? InputActionBack : InputActionConfirm;
 }
 - (SKNode *)motionBackdropWithSize:(CGSize)size {
     if (_stage == LANGameResults) return UIResultsBackdrop(size);
@@ -195,19 +173,16 @@
 }
 - (void)motionEnter { [_root removeAllActions]; _root.position=CGPointZero; _root.alpha=1; _clicked=NO; [self rebuild]; UIMotionSlideIn(_root,CGVectorMake(0,-12),0,0.25); }
 - (NSTimeInterval)motionExit { [_root runAction:[SKAction fadeOutWithDuration:0.18]]; return 0.18; }
-- (void)pointerDown:(CGPoint)point { [_bar beginAt:PointMultiply(point,self.size)]; }
-- (void)pointerUp:(CGPoint)point { [_bar endPress]; }
-- (void)pointerCancel { [_bar endPress]; }
+- (void)pointerDown:(CGPoint)point { [_screen beginAt:PointMultiply(point,self.size)]; }
+- (void)pointerUp:(CGPoint)point { [_screen endPress]; }
+- (void)pointerCancel { [_screen endPress]; }
 - (void)pointerHover:(CGPoint)point { [_hover queuePointAtFraction:point]; }
 - (void)pointerClick:(CGPoint)point { _click=point; _clicked=YES; }
-- (void)scrollScoreboard:(CGFloat)delta {
-    _scoreboardOffset = MIN(_scoreboard.limit, MAX(0, _scoreboardOffset + delta));
-    [_scoreboard showOffset:_scoreboardOffset];
-}
 - (void)pointerScroll:(CGFloat)delta at:(CGPoint)point {
-    if (!CGRectContainsPoint(_bodyRect,PointMultiply(point,self.size))) return;
+    CGPoint at=PointMultiply(point,self.size);
+    if (!CGRectContainsPoint(_bodyRect,at)) return;
     [_setup scroll:delta];
-    [self scrollScoreboard:delta];
+    [_screen scrollBy:delta at:at];
 }
 - (LANGameCommand)handle:(InputAction)actions {
     if(!CGSizeEqualToSize(_laidOut,self.size)||memcmp(&_usedInsets,&_contentInsets,sizeof _usedInsets)) [self rebuild];
@@ -215,14 +190,14 @@
     BOOL headerConfirm=NO;
     if(_clicked) {
         CGPoint at=PointMultiply(_click,self.size); _clicked=NO; _barInput=0;
-        BOOL header=[_bar activateAt:at]; actions|=_barInput; headerConfirm=(_barInput&InputActionConfirm)!=0;
+        BOOL header=[_screen activateAt:at]; actions|=_barInput; headerConfirm=(_barInput&InputActionConfirm)!=0;
         if(!header) [_setup click:at];
     }
     if(_settingsRequested) return LANGameCommandSettings;
     if(actions&InputActionBack) { [[GameAudio shared] play:@"ui-back"]; return LANGameCommandBack; }
     if (_stage == LANGameResults) {
-        if (actions & InputActionUp) [self scrollScoreboard:-44];
-        if (actions & InputActionDown) [self scrollScoreboard:44];
+        if (actions & InputActionUp) [_screen scrollBy:-44 at:RectCenter(_bodyRect)];
+        if (actions & InputActionDown) [_screen scrollBy:44 at:RectCenter(_bodyRect)];
     }
     if(_stage==LANGameSetup) {
         if(actions&(InputActionDown|InputActionUp)) {

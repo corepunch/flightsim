@@ -29,31 +29,35 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
     /// Called when the row comes to rest.
     var onSettle: ((Int) -> Void)?
 
-    init() {
+    init(showsStudio: Bool = true) {
         super.init(frame: .zero, options: nil)
         translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = .clear
         let scene = SCNScene()
-        // The same wash as the menus behind it, so the view has no visible edge.
-        scene.background.contents = Self.wash
-        // The floor fades into the wash before its horizon, so there's no seam.
-        scene.fogColor = UIColor(red: 0.045, green: 0.06, blue: 0.11, alpha: 1)
-        scene.fogStartDistance = 17
-        scene.fogEndDistance = 34
+        isOpaque = showsStudio
+        if showsStudio {
+            // The same wash as the menus behind it, so the view has no visible edge.
+            scene.background.contents = Self.wash
+            // The floor fades into the wash before its horizon, so there's no seam.
+            scene.fogColor = UIColor(red: 0.045, green: 0.06, blue: 0.11, alpha: 1)
+            scene.fogStartDistance = 17
+            scene.fogEndDistance = 34
+            let floor = SCNFloor()
+            floor.reflectivity = 0
+            floor.reflectionFalloffEnd = 2.5
+            floor.firstMaterial?.lightingModel = .constant
+            floor.firstMaterial?.diffuse.contents = UIColor(red: 0.035, green: 0.045, blue: 0.08, alpha: 1)
+            let floorNode = SCNNode(geometry: floor)
+            floorNode.position.y = -0.05
+            scene.rootNode.addChildNode(floorNode)
+        } else {
+            scene.background.contents = UIColor.clear
+        }
         // The studio fills the shadows and puts reflections in the paint; the key light below
         // does the lighting, so each car has a bright side, a dark side and a shadow.
         scene.lightingEnvironment.contents = ProceduralTextures.studio
         scene.lightingEnvironment.intensity = 0.15
         self.scene = scene
-
-        let floor = SCNFloor()
-        floor.reflectivity = 0
-        floor.reflectionFalloffEnd = 2.5
-        floor.firstMaterial?.lightingModel = .constant
-        floor.firstMaterial?.diffuse.contents = UIColor(red: 0.035, green: 0.045, blue: 0.08, alpha: 1)
-        let floorNode = SCNNode(geometry: floor)
-        floorNode.position.y = -0.05
-        scene.rootNode.addChildNode(floorNode)
 
         for (color, intensity, angles) in [(UIColor.white, 1200.0, SCNVector3(-0.85, 0.55, 0)),
                                            (UIColor(red: 0.35, green: 0.7, blue: 1, alpha: 1), 420.0, SCNVector3(-0.3, 2.6, 0))] {
@@ -86,7 +90,7 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
         // Only real emitters (podium rings, glow strips, plumes) are bright enough to bloom.
         cameraNode.camera?.bloomThreshold = 1.6
         cameraNode.camera?.bloomBlurRadius = 8
-        cameraNode.camera?.vignettingIntensity = 0.6
+        cameraNode.camera?.vignettingIntensity = showsStudio ? 0.6 : 0
         cameraNode.camera?.vignettingPower = 0.8
         // A long lens from well back: the car fills the view without its near end ballooning
         // as it turns, and a sliver of each neighbour still shows.

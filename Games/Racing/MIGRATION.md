@@ -20,7 +20,7 @@ the Make entry points build iOS device and simulator apps only. There is no rele
 | --- | --- |
 | `Sources/Net/PacketCore`: the Quake-style 30-bit sequence and ack envelope, its reliable and fragment flags, and the connectionless marker. Used by both native channels. | FlightSim's transport and fragmented authoritative snapshots, and Racing's Network.framework socket layer and relayed car poses. Their payloads, protocol versions, lobby discovery and sessions are **not** interchangeable. |
 | Repository, root build entry points and portable wire-envelope checks. | Racing's SceneKit vehicle suspension, tire/brake and ground interaction, and FlightSim's deterministic flight update, prediction and game module API. |
-| No shared UI views yet. | Racing's UIKit menus, garage, showroom and HUD stay visually intact. FlightSim's SpriteKit layouts and existing themes stay intact. |
+| `Sources/Shared/ScreenTree`: the screen layout language, its measurements and its solver. Every Arcline menu is a tree in `Resources/UI/screens`, drawn by `ScreenTreeView` with the colours of `Resources/UI/skin.json`. | The renderers: UIKit here, SpriteKit in FlightSim. Arcline's showroom, cards and HUD are the content of `View` nodes and stay its own. |
 
 Neither tree uses SyncKit. A shared SceneKit renderer is not a shared
 simulation: FlightSim keeps deterministic flight state outside SceneKit, and
@@ -39,11 +39,11 @@ build and ship in the same repository without changing the flight bundle.
    clock and link interfaces only after host + two-client tests cover loss,
    reconnect and duplicate traffic for both protocols. The message serializers,
    replication models and fragmentation remain separate until then.
-2. Introduce a semantic UI contract with separately branded values for primary
-   action, focus, disabled state and panel surfaces. Pilot one control in
-   Racing's main menu and one in FlightSim's menu. Preserve the racing colors,
-   typography, spacing and showroom; compare the two renderers separately
-   before sharing any screen layout.
+2. Arcline's renderer draws the language's `Toolbar`, `Readout`, `Grid`,
+   `UniformGrid`, `Menu` and `View` nodes; its loader rejects `List` and
+   `Report`, which only FlightSim draws. Give `ScreenTreeView` rows and report
+   blocks before a racing screen needs one, and move a card or control into
+   the language when both games would use it, rather than copying it.
 3. Put the model-specific flight and vehicle simulation behind a control/tick/
    pose boundary. Do not make collision or visual behavior a property of a
    shared packet. Benchmark and compare local driving before changing the

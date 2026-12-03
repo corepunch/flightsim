@@ -36,7 +36,6 @@ InputGuide *InputGuideMake(InputScheme scheme, NSString *name, InputPadSymbols p
         add(InputHintRoll, @[p.rightStick ?: @"r.joystick"], @"←→");
         add(InputHintBoost, touch ? @[p.rightStick ?: @"r.joystick"] : @[p.leftTrigger ?: @"lt.rectangle.roundedtop"],
             touch ? L10n(@"controls.guide.boost") : nil);
-        if (!touch) add(InputHintCamera, @[p.x ?: @"x.circle"], nil);
         add(InputHintPause, @[touch ? @"b.circle" : (p.menu ?: @"line.3.horizontal.circle")], nil);
         name = name ?: L10n(touch ? @"controls.device.touch" : @"input.controller");
         confirmSymbol = touch ? @"hand.tap.fill" : (p.a ?: @"a.circle");
@@ -50,7 +49,6 @@ InputGuide *InputGuideMake(InputScheme scheme, NSString *name, InputPadSymbols p
         add(InputHintTarget, @[], stick ? @"B6" : keys[3]);
         add(InputHintRoll, @[], @"Q / E");
         add(InputHintBoost, @[], stick ? @"B2 / B4" : keys[5]);
-        add(InputHintCamera, @[], stick ? @"B3" : @"C");
         add(InputHintPause, @[], @"Esc / M");
         name = name ?: L10n(stick ? @"input.joystick" : @"controls.device.keyboard");
         confirmSymbol = stick ? nil : @"return";

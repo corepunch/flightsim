@@ -1,0 +1,7 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "$title", "kicker": "$kicker", "children": [
+        { "type": "Button", "action": "start", "title": "loading.continue_prompt", "icon": "launch", "role": "primary",
+          "visible": "$ready" }
+    ] },
+    { "type": "View", "id": "card" }
+] }

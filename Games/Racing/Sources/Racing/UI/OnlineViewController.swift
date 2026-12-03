@@ -11,8 +11,6 @@ final class OnlineViewController: ScreenController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let header = addHeader("ONLINE")
-
         let car = profile.selectedCar.design
         let carCard = CardView()
         let badge = ClassBadge()
@@ -32,7 +30,7 @@ final class OnlineViewController: ScreenController {
 
         let hosting = UI.scrollColumn(UI.stack([carCard, host, hostNote], spacing: 10))
         let nearby = UI.stack([nearbyHead, UI.scrollColumn(UI.stack([list, status], spacing: 8))], spacing: 8)
-        placeBody(UI.columns(hosting, nearby, leadingShare: 0.42), below: header)
+        show("online", views: ["hosting": hosting, "nearby": nearby])
         browser.onChange = { [weak self] in self?.reload() }
         reload()
     }
@@ -114,7 +112,6 @@ final class OnlineViewController: ScreenController {
 final class LobbyViewController: ScreenController {
     private let client: RaceClient
     private let profile = Profile.shared
-    private var header: HeaderBar!
     private let roomName = UI.label("", UI.font(13, .black), UI.cyan)
     private let settingsCard = CardView()
     private let roster = UI.stack([], spacing: 8)
@@ -137,9 +134,6 @@ final class LobbyViewController: ScreenController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        header = addHeader("LOBBY")
-        header.onBack = { [weak self] in self?.confirmLeave() }
-
         addBot.widthAnchor.constraint(equalToConstant: 92).isActive = true
         addBot.heightAnchor.constraint(equalToConstant: 34).isActive = true
         addBot.onTap = { [weak self] in self?.addBotTapped() }
@@ -151,7 +145,7 @@ final class LobbyViewController: ScreenController {
         hint.textAlignment = .center
         hint.numberOfLines = 2
         let drivers = UI.stack([rosterHead, UI.scrollColumn(roster), hint, action], spacing: 8)
-        placeBody(UI.columns(setup, drivers, leadingShare: 0.54), below: header)
+        show("lobby", views: ["race": setup, "drivers": drivers])
 
         client.onChange = { [weak self] in self?.reload() }
         client.onDisconnect = { [weak self] reason in self?.disconnected(reason) }
@@ -396,6 +390,11 @@ final class LobbyViewController: ScreenController {
     }
 
     // MARK: - Leaving
+
+    /// Leaving a lobby is confirmed first.
+    override func screen(_ screen: ScreenTreeView, perform action: String) {
+        if action == "back" { confirmLeave() }
+    }
 
     private func confirmLeave() {
         let message = client.isHost ? "Everyone in the lobby is disconnected when the host leaves." : "You can rejoin from the list if there's room."

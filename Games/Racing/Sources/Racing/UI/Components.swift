@@ -1,3 +1,4 @@
+import ScreenTree
 import UIKit
 import ShopCore
 
@@ -9,7 +10,6 @@ extension UI {
     static let hairline = UIColor(white: 1, alpha: 0.09)
     static let faint = UIColor(white: 1, alpha: 0.38)
     static let green = UIColor(red: 0.30, green: 0.92, blue: 0.55, alpha: 1)
-    static let gutter: CGFloat = 20
 
     /// Small tracked caps used for section labels.
     static func caps(_ text: String, _ size: CGFloat = 10, _ color: UIColor = UI.faint) -> UILabel {
@@ -104,8 +104,12 @@ final class BackdropView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// Base for menu screens: backdrop, dark style, landscape, no status bar.
-class ScreenController: UIViewController {
+/// Base for menu screens: backdrop, dark style, landscape, no status bar. A screen is its tree
+/// (UI/screens/<name>.json): the controller binds values, takes its actions, and supplies the
+/// content of its View nodes. It never builds or places a toolbar.
+class ScreenController: UIViewController, ScreenTreeDelegate {
+    private(set) var screen: ScreenTreeView?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
@@ -114,65 +118,32 @@ class ScreenController: UIViewController {
         view.addSubview(backdrop)
     }
 
-    /// A header with a back button, title and the wallet, pinned under the safe area.
-    @discardableResult
-    func addHeader(_ title: String, back: Bool = true) -> HeaderBar {
-        let header = HeaderBar(title: title, back: back)
-        header.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
-        view.addSubview(header)
-        NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            header.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-        ])
-        return header
+    /// Shows the tree named `name` bound to `values`, with `views` as the content of its View nodes.
+    /// The wallet is bound for every screen and follows the profile.
+    func show(_ name: String, values: [String: Any] = [:], views: [String: UIView] = [:]) {
+        var bound = values
+        bound["credits"] = Profile.shared.credits
+        guard let screen = ScreenTreeView(named: name, values: bound, views: views) else { return }
+        screen.delegate = self
+        screen.frame = view.bounds
+        screen.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(screen)
+        self.screen = screen
+        NotificationCenter.default.addObserver(self, selector: #selector(walletChanged), name: Profile.didChange, object: nil)
     }
 
-    func placeBody(_ body: UIView, below header: UIView) {
-        view.addSubview(body)
-        let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            body.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
-            body.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: UI.gutter),
-            body.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -UI.gutter),
-            body.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
-        ])
+    @objc private func walletChanged() { screen?.values["credits"] = Profile.shared.credits }
+
+    /// Back pops by default; a screen overrides this for its own actions.
+    func screen(_ screen: ScreenTreeView, perform action: String) {
+        if action == "back" { navigationController?.popViewController(animated: true) }
     }
+
+    func screen(_ screen: ScreenTreeView, choose index: Int, of id: String) {}
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
-}
-
-/// Back chevron, screen title, credits.
-final class HeaderBar: UIView {
-    var onBack: (() -> Void)?
-    let wallet = CreditsPill()
-
-    init(title: String, back: Bool) {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        let titleLabel = UI.label(title, UI.font(22, .black))
-        titleLabel.accessibilityTraits = .header
-        let backButton = CircleButton(symbol: "chevron.left")
-        backButton.accessibilityLabel = "Back"
-        backButton.onTap = { [weak self] in self?.onBack?() }
-        backButton.isHidden = !back
-        [backButton, titleLabel, wallet].forEach(addSubview)
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 56),
-            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            backButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.leadingAnchor.constraint(equalTo: back ? backButton.trailingAnchor : leadingAnchor,
-                                                constant: back ? 12 : UI.gutter),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: wallet.leadingAnchor, constant: -10),
-            wallet.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -UI.gutter),
-            wallet.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// Round icon button: back, settings, close.
@@ -203,20 +174,27 @@ final class CircleButton: UIButton {
     }
 }
 
-/// The wallet. Counts up or down when the balance changes.
+/// A toolbar Readout: the wallet. Counts up or down when its value changes.
 final class CreditsPill: UIView {
-    private let amount = UI.label("", UI.digits(15, .bold), .white)
+    private static let font = UI.digits(15, .bold)
+    private let amount = UI.label("", CreditsPill.font, .white)
     private let coin = UI.label("₵", UI.font(13, .black), UI.ink, align: .center)
-    private var shown = Profile.shared.credits
+    private var shown: Int?
     private var link: CADisplayLink?
     private var from = 0, to = 0
     private var start: CFTimeInterval = 0
 
+    private static func text(_ value: Int) -> String { Economy.credits(value).dropFirst().description }
+
+    /// The capsule's width around a value, for the toolbar's solver.
+    static func width(_ value: Int) -> CGFloat {
+        ceil((text(value) as NSString).size(withAttributes: [.font: font]).width) + 50
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = UIColor(white: 1, alpha: 0.07)
-        layer.cornerRadius = 17
+        layer.cornerRadius = CGFloat(ScreenToolbarReadoutHeight) / 2
         layer.borderWidth = 1
         layer.borderColor = UI.amber.withAlphaComponent(0.35).cgColor
         let disc = UIView()
@@ -227,7 +205,6 @@ final class CreditsPill: UIView {
         amount.adjustsFontSizeToFitWidth = false
         [disc, amount].forEach(addSubview)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 34),
             disc.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             disc.centerYAnchor.constraint(equalTo: centerYAnchor),
             disc.widthAnchor.constraint(equalToConstant: 22),
@@ -235,26 +212,29 @@ final class CreditsPill: UIView {
             coin.centerXAnchor.constraint(equalTo: disc.centerXAnchor),
             coin.centerYAnchor.constraint(equalTo: disc.centerYAnchor, constant: 0.5),
             amount.leadingAnchor.constraint(equalTo: disc.trailingAnchor, constant: 8),
-            amount.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             amount.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        render(shown)
         isAccessibilityElement = true
-        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: Profile.didChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     private func render(_ value: Int) {
-        amount.text = Economy.credits(value).dropFirst().description
+        amount.text = Self.text(value)
         accessibilityLabel = "\(value) credits"
     }
 
-    @objc private func changed() {
-        let target = Profile.shared.credits
-        guard target != to || link == nil, target != shown else { return }
-        from = shown
-        to = target
+    /// The first value appears as it is; a change counts to it.
+    func show(_ value: Int) {
+        guard let current = shown else {
+            shown = value
+            to = value
+            render(value)
+            return
+        }
+        guard value != to || link == nil, value != current else { return }
+        from = current
+        to = value
         start = CACurrentMediaTime()
         link?.invalidate()
         link = CADisplayLink(target: self, selector: #selector(tick))
@@ -267,8 +247,9 @@ final class CreditsPill: UIView {
     @objc private func tick() {
         let t = min(1, (CACurrentMediaTime() - start) / 0.7)
         let eased = 1 - pow(1 - t, 3)
-        shown = from + Int(Double(to - from) * eased)
-        render(shown)
+        let value = from + Int(Double(to - from) * eased)
+        shown = value
+        render(value)
         if t >= 1 { link?.invalidate(); link = nil }
     }
 }

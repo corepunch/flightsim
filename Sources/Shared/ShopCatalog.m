@@ -27,8 +27,7 @@ static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
         }
         catalog.items[catalog.count++] = (ShopItem){
             .identifier = identifier, .title = title, .detail = detail, .price = price,
-            .art = JSONInt(row, @"art", -1), .choice = JSONString(row, @"choice"),
-            .previewParameter = JSONString(row, @"previewParameter"),
+            .choice = JSONString(row, @"choice"), .previewModel = JSONString(row, @"previewModel"),
             .unlock = MAX(0, JSONInt(row, @"unlock", 0)), .parameters = [parameters copy],
         };
     }

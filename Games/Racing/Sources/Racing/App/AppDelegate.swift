@@ -15,13 +15,16 @@ final class AppSceneDelegate: UIResponder, UIWindowSceneDelegate {
             window.rootViewController = UIViewController()
         } else {
             audio = .shared
+            ArclineStore.shared.start()
             window.rootViewController = MenuNavigationController(rootViewController: MenuViewController())
         }
         self.window = window
         window.makeKeyAndVisible()
     }
 
-    func sceneDidBecomeActive(_ scene: UIScene) { audio?.setSceneActive(true) }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        audio?.setSceneActive(true)
+    }
     func sceneWillResignActive(_ scene: UIScene) { audio?.setSceneActive(false) }
 }
 

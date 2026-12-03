@@ -32,6 +32,7 @@ struct RaceConfig {
     var assist = true
     /// 0 easy, 1 normal, 2 hard.
     var difficulty = 1
+    var playerBoostMultiplier: Float = 1
     /// Set for a networked race: who is on the grid, and the connection.
     var online: OnlineRace?
 
@@ -585,7 +586,7 @@ final class GameScene: NSObject, SCNSceneRendererDelegate, SCNPhysicsContactDele
             // Boost pads cover the middle of the deck.
             let section = Int(car.s / track.step) / TrackPath.sectionSamples
             if boostSections[section % boostSections.count], abs(car.d) < 0.44 * track.frame(at: car.s).halfWidth {
-                car.giveBoost()
+                car.giveBoost(multiplier: i == 0 && config.online == nil ? config.playerBoostMultiplier : 1)
             }
 
             if i == 0, !playerFinished {

@@ -1,0 +1,4 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "$title", "kicker": "$kicker" },
+    { "type": "View", "id": "content", "width": "readable" }
+] }

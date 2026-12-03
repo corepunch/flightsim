@@ -313,7 +313,6 @@ final class GameViewController: GCEventViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             guard let self = self, self.panel == nil else { return }
             self.show(PanelView(title: UI.ordinal(result.position),
-                                titleColor: result.position == 1 ? UI.amber : .white,
                                 subtitle: subtitle, rows: rows, money: money, buttons: buttons))
         }
     }
@@ -350,7 +349,7 @@ final class GameViewController: GCEventViewController {
         }
         closePanel()
         hud.announce("", hold: 0)
-        show(PanelView(title: UI.ordinal(position), titleColor: position == 1 ? UI.amber : .white,
+        show(PanelView(title: UI.ordinal(position),
                        subtitle: "FREE ENTRY",
                        rows: rows, money: money, buttons: [back]))
     }

@@ -118,18 +118,14 @@ struct ResultLine {
     var color: UIColor = UI.amber
 }
 
-/// Landscape pause and results overlay with a fixed action row.
+/// Landscape pause and results overlay with a fixed action row, under the overlay tree's toolbar.
 final class PanelView: UIView {
-    init(title: String, titleColor: UIColor = .white, subtitle: String? = nil,
+    init(title: String, subtitle: String? = nil,
          rows: [(left: String, right: String, highlight: Bool)] = [], money: [ResultLine] = [], buttons: [GlowButton]) {
         super.init(frame: .zero)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundColor = UIColor(red: 0.01, green: 0.02, blue: 0.05, alpha: 0.82)
 
-        let head = UI.label(title, UI.font(32, .black), titleColor, align: .center)
-        let detail = subtitle.map { UI.body($0, 13, UI.dim) }
-        detail?.textAlignment = .center
-        let header = UI.stack([head] + (detail.map { [$0] } ?? []), spacing: 3)
         let standings = UI.stack(rows.map { row in
             Self.line(row.left, row.right, color: row.highlight ? UI.cyan : .white)
         }, spacing: 8)
@@ -138,27 +134,20 @@ final class PanelView: UIView {
         actions.distribution = .fillEqually
         actions.heightAnchor.constraint(equalToConstant: 48).isActive = true
 
-        let safe = safeAreaLayoutGuide
         let content: UIView
         if rows.isEmpty, money.isEmpty {
-            let menu = UI.stack([header, actions], spacing: 18)
-            content = UI.scrollColumn(menu, centered: true)
+            content = UI.scrollColumn(actions, centered: true)
         } else {
             let results = rows.isEmpty ? UI.scrollColumn(payouts)
                 : money.isEmpty ? UI.scrollColumn(standings)
                 : UI.columns(UI.scrollColumn(standings), UI.scrollColumn(payouts))
-            content = UI.stack([header, results, actions], spacing: 12)
+            content = UI.stack([results, actions], spacing: 12)
         }
-        addSubview(content)
-        let width = content.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -32)
-        width.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            content.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            content.topAnchor.constraint(equalTo: safe.topAnchor, constant: 16),
-            content.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -16),
-            content.widthAnchor.constraint(lessThanOrEqualToConstant: 740),
-            width,
-        ])
+        guard let screen = ScreenTreeView(named: "overlay", values: ["title": title, "kicker": subtitle ?? ""],
+                                          views: ["content": content]) else { return }
+        screen.frame = bounds
+        screen.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(screen)
     }
 
     private static func line(_ left: String, _ right: String, color: UIColor) -> UIView {

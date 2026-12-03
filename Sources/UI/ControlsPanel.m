@@ -1,14 +1,17 @@
 #import "UI.h"
 #import "Audio.h"
 
+@interface ControlsPanel () <UIScreenDelegate>
+@end
+
 @implementation ControlsPanel {
-    CGRect _bounds;
+    ScreenInsets _insets;
     CGSize _sceneSize;
     SKNode *_body;
     CGFloat _contentHeight;
     NSInteger _selected;
     BOOL _hasClick, _backRequested, _showBindings, _bindingsRequested;
-    TitleBar *_bar;
+    UIScreenView *_screen;
     UIHover *_hover;
     CGPoint _click;
     InputGuide *_guideSnapshot;
@@ -64,9 +67,9 @@
     return items;
 }
 
-- (void)layoutIn:(CGRect)bounds sceneSize:(CGSize)size {
+- (void)layoutForSize:(CGSize)size insets:(ScreenInsets)insets {
     if (_form) _selected = _form.selectedIndex;
-    _bounds = bounds;
+    _insets = insets;
     _sceneSize = size;
     [self rebuild];
 }
@@ -75,24 +78,16 @@
     [self removeAllChildren];
     if (!_hover) _hover = [UIHover new];
     [_hover reset];
-    CGFloat width = MIN(760, CGRectGetWidth(_bounds));
-    CGFloat x = CGRectGetMidX(_bounds)-width/2, top = CGRectGetMaxY(_bounds);
+    _screen = [UIScreenView screenNamed:@"controls" size:_sceneSize insets:_insets values:@{
+        @"title": L10n(_showBindings ? @"controls.bindings" : self.showsSoundSetting ? @"menu.options" : @"controls.title"),
+        @"settings": @(!_showBindings),
+    } delegate:self];
+    if (_screen) [self addChild:_screen];
+    [_screen registerHover:_hover];
+    _scrollRect = [_screen frameOf:@"content"];
+    CGFloat width = CGRectGetWidth(_scrollRect);
     BOOL narrow = width < 540;
-    BOOL compact = MIN(_sceneSize.width, _sceneSize.height) <= 500;
-    CGRect header = RectFromEdges(CGRectGetMinX(_bounds), top - [TitleBar heightCompact:compact], CGRectGetMaxX(_bounds), top);
-    __weak ControlsPanel *owner = self;
-    UIBarAction *back = [UIBarAction title:L10n(@"controls.back") icon:UICommandBack accent:UIAmber handler:^{
-        ControlsPanel *screen = owner; if (screen) screen->_backRequested = YES;
-    }];
-    UIBarAction *bindings=[UIBarAction title:L10n(@"controls.bindings") icon:UICommandBindings accent:UIInk handler:^{ ControlsPanel *screen=owner; if(screen) screen->_bindingsRequested=YES; }];
-    _bar = [[TitleBar alloc] initWithHeader:header compact:compact back:back
-        title:L10n(_showBindings ? @"controls.bindings" : self.showsSoundSetting ? @"menu.options" : @"controls.title")
-        kicker:L10n(@"controls.kicker") actions:_showBindings ? @[] : @[bindings]];
-    _backRect = [_bar rectForAction:back];
-    _bindingsRect=[_bar rectForAction:bindings];
-    [self addChild:_bar];
-    [_bar registerHover:_hover];
-    _scrollRect = RectFromEdges(x, CGRectGetMinY(_bounds), x + width, CGRectGetMinY(header) - 12);
+    BOOL compact = _screen.compact;
     SKCropNode *crop = [SKCropNode node];
     crop.maskNode = [SKShapeNode shapeNodeWithRect:_scrollRect];
     ((SKShapeNode *)crop.maskNode).fillColor = SKColor.whiteColor;
@@ -137,6 +132,11 @@
     [self setOffset:_scrollOffset];
 }
 
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    if ([action isEqualToString:@"back"]) _backRequested = YES;
+    else _bindingsRequested = YES;
+}
+
 - (void)setOffset:(CGFloat)value {
     _scrollOffset = MIN(MAX(0, value), MAX(0, _contentHeight - CGRectGetHeight(_scrollRect)));
     _body.position = UIScrollContentPosition(_scrollRect,CGSizeMake(CGRectGetWidth(_scrollRect),_contentHeight),_scrollOffset);
@@ -170,7 +170,7 @@
     }
     if (_hasClick) {
         _hasClick = NO;
-        [_bar activateAt:_click];
+        [_screen activateAt:_click];
         if (_backRequested) { _backRequested = NO; return [self handle:InputActionBack]; }
         if (_bindingsRequested) { _bindingsRequested=NO; [self showBindings]; return NO; }
         if (CGRectContainsPoint(_scrollRect, _click)) {
@@ -198,12 +198,12 @@
 }
 - (void)pointerDown:(CGPoint)at {
     CGPoint point = PointMultiply(at, _sceneSize);
-    [_bar beginAt:point];
+    [_screen beginAt:point];
     if (CGRectContainsPoint(_scrollRect, point)) [_form beginAt:PointSub(point, _body.position)];
 }
 - (void)pointerDrag:(CGPoint)at { [_form dragTo:PointSub(PointMultiply(at, _sceneSize), _body.position)]; }
-- (void)pointerUp:(CGPoint)at { [_bar endPress]; [_form endDrag]; }
-- (void)pointerCancel { [_bar endPress]; [_form endDrag]; _hasClick = NO; }
+- (void)pointerUp:(CGPoint)at { [_screen endPress]; [_form endDrag]; }
+- (void)pointerCancel { [_screen endPress]; [_form endDrag]; _hasClick = NO; }
 - (void)pointerHover:(CGPoint)at {
     [_hover queuePointAtFraction:at];
     if (self.scene) [_hover updateInScene:self.scene];

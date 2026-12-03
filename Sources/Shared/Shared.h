@@ -793,8 +793,8 @@ enum { InviteRetryTorpedoes = 2 };
 // A shop catalog owns stable item IDs, offers and game-defined numeric parameters.
 enum { ShopMaxItems = 32 };
 typedef struct {
-    int identifier, price, art, unlock;
-    NSString *title, *detail, *choice, *previewParameter;
+    int identifier, price, unlock;
+    NSString *title, *detail, *choice, *previewModel;
     NSDictionary<NSString *, NSNumber *> *parameters;
 } ShopItem;
 typedef struct {

@@ -6,7 +6,7 @@
 - every other locale has a name and direction, only keys English has, and
   the same format specifiers, in the same order, as English;
 - Resources/UI/theme.json has every colour, font and metric UI.h names;
-- every catalog key a screen layout (Resources/UI/menus/*.json) names exists, and
+- every catalog key a screen tree (Resources/UI/screens/*.json) names exists, and
   every layout the code loads is there.
 """
 import json
@@ -58,13 +58,13 @@ def main():
     used = set()
     for source in [*(ROOT / "Sources").rglob("*.m"), *(ROOT / "Games").glob("*/Game/*.m")]:
         used.update(k for k in KEY.findall(source.read_text(encoding="utf-8")) if not k.endswith(FILES))
-    # Screen layouts name catalog keys in "text"/"detail" ("$name" is a variable).
-    layouts = sorted((ROOT / "Resources/UI/menus").glob("*.json"))
+    # Screen trees name catalog keys in "title"/"kicker" ("$name" is a bound value).
+    layouts = sorted((ROOT / "Resources/UI/screens").glob("*.json"))
     for path in layouts:
         def walk(node):
             if isinstance(node, dict):
                 for key, value in node.items():
-                    if key in ("text", "detail") and isinstance(value, str) and not value.startswith("$"):
+                    if key in ("title", "kicker") and isinstance(value, str) and not value.startswith("$"):
                         used.add(value)
                     walk(value)
             elif isinstance(node, list):
@@ -149,32 +149,24 @@ def main():
         assert gunsight in ("crosshair", "ringAndBead"), \
             f"{path.relative_to(ROOT)}: gunsight must be crosshair or ringAndBead, not {gunsight!r}"
 
-    # Every layout the code loads exists.
+        # ... and how it draws its controls (ScreenSkinStyle), with the accent they take.
+        skin = json.loads(path.read_text(encoding="utf-8"))
+        assert skin.get("style", "neon") in ("neon", "heritage"), \
+            f"{path.relative_to(ROOT)}: style must be neon or heritage, not {skin.get('style')!r}"
+        accent = skin.get("colors", {}).get("accent")
+        assert isinstance(accent, list) and len(accent) == 3, f"{path.relative_to(ROOT)}: colors.accent missing"
+
+    # Every screen tree the code shows exists.
     named = set()
     for source in (ROOT / "Sources").rglob("*.m"):
-        named.update(re.findall(r'\[UILayout named:@"(\w+)"\]', source.read_text(encoding="utf-8")))
-    missing_layouts = sorted(n for n in named if not (ROOT / "Resources/UI/menus" / f"{n}.json").is_file())
-    assert not missing_layouts, f"layouts the code loads but Resources/UI/menus lacks: {missing_layouts}"
-
-    # Colours and fonts a layout names must be in the theme.
-    for path in layouts:
-        def check(node):
-            if isinstance(node, dict):
-                for key, value in node.items():
-                    if key in ("color", "stroke", "fill"):
-                        name = value[0] if isinstance(value, list) else value
-                        assert name in theme["colors"], f"{path.name}: unknown theme colour {name!r}"
-                    elif key == "font":
-                        assert value in theme["fonts"], f"{path.name}: unknown theme font {value!r}"
-                    else:
-                        check(value)
-            elif isinstance(node, list):
-                for value in node:
-                    check(value)
-        check(json.loads(path.read_text(encoding="utf-8")))
+        named.update(re.findall(r'(?:screenNamed|showScreen|screen):@"([\w-]+)"', source.read_text(encoding="utf-8")))
+    missing_layouts = sorted(n for n in named if not (ROOT / "Resources/UI/screens" / f"{n}.json").is_file())
+    assert not missing_layouts, f"screens the code shows but Resources/UI/screens lacks: {missing_layouts}"
+    unused = sorted(p.stem for p in layouts if p.stem not in named)
+    assert not unused, f"screen trees no code shows: {unused}"
 
     print(f"PASS: {len(english)} strings in {len(catalogs)} locales, {len(used)} used by the code and "
-          f"{len(layouts)} layouts, {overlays} game catalogs; theme complete")
+          f"{len(layouts)} screen trees, {overlays} game catalogs; theme complete")
 
 
 if __name__ == "__main__":

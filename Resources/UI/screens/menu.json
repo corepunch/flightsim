@@ -1,0 +1,9 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "kicker": "$unit", "style": "clear", "children": [
+        { "type": "Button", "action": "hangar", "title": "hangar.title", "icon": "home",
+          "visible": "$hangar", "selected": "$hangarSelected" },
+        { "type": "Button", "action": "gamecenter", "title": "menu.game_center", "icon": "join",
+          "visible": "$gameCenter", "selected": "$gameCenterSelected" }
+    ] },
+    { "type": "View", "id": "menu" }
+] }

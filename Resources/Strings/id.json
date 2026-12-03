@@ -56,7 +56,6 @@
       "G meluncurkan torpedo ke sasaran terpilih. Bidik subsistem untuk melumpuhkan kapal utama.",
       "Hancurkan generator perisai lebih dulu: kapal utama berperisai tahan terhadap torpedo.",
       "Z memberi daya penuh, X memutus daya. Kurangi kecepatan agar bisa berbelok lebih tajam dalam pertempuran.",
-      "C beralih antara kamera kokpit dan kamera pengikut.",
       "Klik untuk mengunci mouse. Klik kiri menembak, klik kanan meluncurkan rudal, dan klik roda memilih sasaran.",
       "Dalam mode Santai, gerakan menyamping membelokkan kapal; dalam mode Ahli, gerakan itu memiringkan kapal. Cobalah trackball.",
       "Gulir roda ke depan untuk menambah daya atau ke belakang untuk melambat.",
@@ -87,8 +86,6 @@
     "pause.hint": "MISI DIJEDA  /  LANJUTKAN SAAT SIAP",
     "pause.hint_online": "PENERBANGAN DARING TERUS BERJALAN",
     "pause.resume": "LANJUTKAN TERBANG",
-    "pause.camera_cockpit": "KAMERA: KOKPIT",
-    "pause.camera_chase": "KAMERA: PENGIKUT",
     "pause.restart": "ULANGI MISI",
     "pause.restart_host_only": "ULANG HANYA SAAT LURING",
     "pause.missions": "KEMBALI KE MISI",
@@ -113,7 +110,6 @@
       "Kecepatan",
       "Pendorong",
       "Belok / guling",
-      "Kamera / bantuan",
       "Balik sumbu angguk",
       "Joystick"
     ],
@@ -125,7 +121,6 @@
       "GULIR / W S  ·  Z PENUH / X PUTUS",
       "SHIFT / TAB",
       "A D / Q E",
-      "C / H atau F1",
       "I",
       "STIK DAN TUAS · B1 TEMBAK · B5 RUDAL · B6 SASARAN"
     ],
@@ -375,7 +370,6 @@
       "Target berikutnya",
       "Berguling",
       "Pendorong",
-      "Kamera",
       "Jeda"
     ],
     "controls.guide.boost": "Tahan ↑ pada kecepatan penuh",

@@ -113,28 +113,34 @@ ARC allows object pointers in C structs in `.m` files. Give an object a method
 own small class (`TacticalMap : SKCropNode`, `TextViewport : SKNode` in
 `Sources/UI/Briefing.m`) rather than a cluster of ivars and methods in its host.
 
-**Compose shared UI controls; never position their parts in scenes.** Scenes
-declare a bar's information, title and actions with callbacks. `TitleBar`,
-`UISettingsForm` and `ScreenRegions` own sizing, typography, padding,
-alignment, responsive placement, interaction states and hit geometry. For
-example, declare a title bar with its information and command callbacks;
-do not place its title, icons and buttons independently. All screen commands live
-in the top title bar, with no bottom information rail. Phones use unframed icons;
-iPad and desktop use icons with text. Center content within the safe body region
-when it fits; keep overflow scrollable below the fixed title bar. Reuse
-the same control across scenes. Extend or refactor the shared control when a
-composition is missing instead of adding screen-specific offsets. Touch flight
-controls, pause included, are the system `GCVirtualController`, owned by
-`Input`; the HUD keeps its readouts clear of it.
+**Screens are trees; scenes only bind them.** Every screen, in every game, is a
+tree in `UI/screens/<name>.json` written in the language of
+`Sources/Shared/ScreenTree/ScreenTree.h`: a `Toolbar` of `Button`s and
+`Readout`s, then `Grid`s and `UniformGrid`s of `List`, `Menu`, `Report` and
+`View` nodes (ARCHITECTURE.md, Screens). A scene builds a `UIScreenView` (a
+`ScreenTreeView` in Arcline) with values for the tree's `"$name"` texts, flags
+and data sources, takes its actions as the delegate, and puts its own content
+only into the frames of `View` nodes. Never build or place a toolbar, a button
+row or a column split in a scene, and never give a node a position, size or
+colour: the solver owns every frame and the skin (`UISkinButton`, `UISkinCard`,
+`UISkinPill`; `"style"` and `accent` in the theme) owns every look. All screen
+commands live in the toolbar, with no bottom information rail; the primary
+action is its filled button. Buttons show icons with text and give up their
+labels, plain actions first, only when the bar runs out of room. When a screen
+needs something the language lacks, extend the language for every game (the
+header, both renderers and the checks) instead of adding a screen-specific
+option. Touch flight controls, pause included, are the system
+`GCVirtualController`, owned by `Input`; the HUD keeps its readouts clear of it.
 
 **Views draw models; scenes do not choose content.** What a screen shows is a
 plain value built by a function in `Sources/Common/ScreenModels.m` from facts
 (`PauseMenuModel`, `MainMenuModel`, `ServerListModel`, `LobbyModel`, `MissionListModelMake`, `BriefingMonitorModel`, `DebriefReport`, `MatchReport`), and a view renders it
-(`UIReportView`, `UIListView`, `UIMissionRows`, `UIMonitorHeader`, a `UILayout` template bound to a datasource). A scene gathers
+(`UIReportView`, `UIListView`, `UIMissionRows`, `UIMonitorHeader`, or the screen's tree bound to it). A scene gathers
 the facts, hands the model to the view and maps the chosen identifier to a
 command. Add a block kind or a model when a screen needs something new, test
 the model in `Tools/UnitChecks.m`, and look at the view on sample data with
-`--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing]`.
+`--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar]`
+(add `<width> <height>` for another size and a `.png` path to save the screen instead of showing it).
 
 Keep automated coverage in fast unit tests of logic and data. Do not restore
 rendered UI fixture catalogues or long-running integration suites.
@@ -173,6 +179,7 @@ changed and why. Commit only when asked.
 | [TODO.md](TODO.md) | Known gaps |
 | [CREDITS.md](CREDITS.md) | Third-party assets and their licences |
 | [TERRAIN-REFERENCES.md](TERRAIN-REFERENCES.md) | Terrain papers and what shipped flight games published |
+| [UI-REFERENCES.md](UI-REFERENCES.md) | The published interface guidance the screen measurements and skin follow |
 | [POST-REFERENCES.md](POST-REFERENCES.md) | The post-process and tree look, what Ace Combat published about theirs, and the bloom in space with its measurements |
 | [Tools/IOS.md](Tools/IOS.md) | Make builds, simulator and local devices |
 | [Tools/NETWORK.md](Tools/NETWORK.md) | LAN configuration and manual device testing |

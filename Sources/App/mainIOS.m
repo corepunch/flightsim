@@ -57,7 +57,9 @@
     view.playing = on;
 }
 
-- (void)sceneDidBecomeActive:(UIScene *)scene { [self setRendering:YES]; }
+- (void)sceneDidBecomeActive:(UIScene *)scene {
+    [self setRendering:YES];
+}
 - (void)sceneWillResignActive:(UIScene *)scene { [self setRendering:NO]; }
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [self setRendering:NO];

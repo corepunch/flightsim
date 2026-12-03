@@ -65,14 +65,12 @@ static SKShapeNode *MonitorMask(const CGPoint *corners, NSUInteger count) {
 // One contour keeps the tail's root seamless and includes it in panel motion.
 static SKShapeNode *CaptionPanel(CGRect rect, BOOL speakerOnRight) {
     CGFloat width = CGRectGetWidth(rect), height = CGRectGetHeight(rect);
-    CGFloat cut = MIN(UIReadoutChamfer, MIN(width, height) * 0.25);
     CGFloat tailScale = MIN(1, MIN(width / 100, height / 48));
     const CGPoint corners[] = {
-        {cut, -height}, {width, -height}, {width, -cut}, {width - cut, 0},
+        {0, -height}, {width, -height}, {width, 0},
         // A short tail on the speaker's side, level with the name: one from
         // the top edge reaches up the face and reads as coming from the nose.
         {0, 0}, {0, -9 * tailScale}, {-11 * tailScale, -12 * tailScale}, {0, -23 * tailScale},
-        {0, -height + cut},
     };
     CGAffineTransform placement = CGAffineTransformMake(speakerOnRight ? -1 : 1, 0, 0, 1,
         speakerOnRight ? CGRectGetMaxX(rect) : CGRectGetMinX(rect), CGRectGetMaxY(rect));
@@ -170,10 +168,6 @@ typedef struct {
     double due;             // scene time to move on
 } Autoplay;
 
-// Where the title bar's commands are, for clicks.
-typedef struct {
-    CGRect confirm, previous, back;
-} NavigationButtons;
 
 // The mission list's rows, for clicks and keyboard navigation.
 typedef struct {
@@ -761,7 +755,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
 
 @end
 
-@interface Briefing () <UIMotionScene>
+@interface Briefing () <UIMotionScene, UIScreenDelegate>
 @end
 
 @implementation Briefing {
@@ -774,7 +768,6 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
     CampaignMission *_mission;
     NSArray<BriefingPage *> *_pages;
     NSUInteger _page;
-    NavigationButtons _buttons;
     MissionList _list;
     NSArray<NSArray<NSString *> *> *_friends;
     NSValue *_queuedClick;
@@ -794,7 +787,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
     UITransition _transition;
     BOOL _presented;
     NSMutableArray<SKNode *> *_navigationNodes;
-    TitleBar *_bar;                         // owned by _navigationNodes
+    UIScreenView *_screen;                  // owned by _navigationNodes
     InputAction _barInput;
     Shown _shown;
     Autoplay _autoplay;
@@ -837,12 +830,6 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
     return RectInsetEdges(portrait, 0, 0, 0, CGRectGetHeight(portrait) * (1 - PortraitFaceBand));
 }
 - (BOOL)captionOnRight { return _caption.right; }
-- (CGRect)confirmRect { return _buttons.confirm; }
-- (CGRect)previousRect { return _buttons.previous; }
-- (CGRect)backRect { return _buttons.back; }
-- (CGRect)scrollRect { return _viewport.limit > 0 ? _viewport.rect : CGRectZero; }
-- (CGFloat)scrollOffset { return _scrollOffset; }
-- (SKNode *)scrollContent { return _viewport.content; }
 - (NSArray<NSValue *> *)missionRowRects { return _list.rects; }
 - (CGRect)missionRows { return _list.rows; }
 
@@ -857,44 +844,37 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
 // larger portraits, captions and controls.
 static const CGFloat PhoneSpeakerFont = 16;
 
-- (UIBarAction *)barAction:(NSString *)title icon:(UICommandIcon)icon input:(InputAction)input {
-    __weak Briefing *owner = self;
-    return [UIBarAction title:title icon:icon accent:UIAmber handler:^{ Briefing *screen = owner; if (screen) screen->_barInput |= input; }];
-}
-
 - (NSString *)commandActionLabel:(NSString *)action {
     return [action stringByReplacingOccurrencesOfString:@"↵  " withString:@""];
 }
 
-- (ScreenRegions)listRegions { return ScreenRegionsMake(self.size, self.contentInsets); }
+// Builds this mode's screen from its tree. The builders put their content
+// into its View frames; its Report and toolbar are the tree's own.
+- (void)showScreen:(NSString *)name values:(NSDictionary<NSString *, id> *)values {
+    _screen = [UIScreenView screenNamed:name size:self.size insets:self.contentInsets values:values delegate:self];
+    if (!_screen) return;
+    [self navigationAdd:_screen];
+    [_screen registerHover:_hover];
+}
 
-// The story screens' title bar: back to the missions, then the
-// previous page and the action in the top-right corner, with the mission's
-// name between them.
-- (TitleBar *)storyBar:(NSString *)action rects:(NavigationButtons *)rects {
-    ScreenRegions regions = ScreenRegionsMakePlated(self.size, self.contentInsets, YES);
-    BOOL compact = regions.compact;
-    UIBarAction *back = [self barAction:L10n(@"story.missions") icon:UICommandMissions input:InputActionBack];
-    UIBarAction *confirm = action ? [self barAction:[self commandActionLabel:action] icon:_mode==ModeBriefing ? ([self hasNextBriefingPage] ? UICommandSkip : UICommandLaunch) : (_success ? UICommandNext : UICommandReplay) input:InputActionConfirm] : nil;
-    UIBarAction *previous = [self barAction:L10n(@"story.previous") icon:UICommandPrevious input:InputActionLeft];
-    BOOL hasPrevious = _mode == ModeBriefing ? _page > 0 : _debriefBeat > 0;
-    NSMutableArray *actions = [NSMutableArray array];
-    if (confirm) [actions addObject:confirm];
-    if (hasPrevious) [actions addObject:previous];
-    if (_mode == ModeDebrief && self.inviteRetry) {
-        UIBarAction *invite = [UIBarAction title:L10nFormat(@"invite.retry", InviteRetryTorpedoes)
-            icon:UICommandCreate accent:UIAmber handler:self.inviteRetry];
-        [actions insertObject:invite atIndex:0];
-    }
-    TitleBar *bar = [[TitleBar alloc] initWithHeader:regions.header compact:compact back:back
-        title:CampaignMissionAt(_index).title.uppercaseString
-        kicker:L10nFormat(@"briefing.kicker", (unsigned long)_index + 1) actions:actions];
-    // The room art behind a story screen is bright along its top.
-    [bar addPlateForSceneSize:self.size];
-    NavigationButtons b = { .back = [bar rectForAction:back], .confirm = [bar rectForAction:confirm],
-                        .previous = [bar rectForAction:previous] };
-    if (rects) *rects = b;
-    return bar;
+// The story screens' toolbar: back to the missions, the previous page, and
+// the action in the corner, with the mission's name between them.
+- (NSDictionary<NSString *, id> *)storyValues:(NSString *)action {
+    NSString *icon = _mode == ModeBriefing ? ([self hasNextBriefingPage] ? @"skip" : @"launch") : (_success ? @"next" : @"replay");
+    return @{
+        @"title": CampaignMissionAt(_index).title ?: @"",
+        @"kicker": L10nFormat(@"briefing.kicker", (unsigned long)_index + 1),
+        @"hasPrevious": @(_mode == ModeBriefing ? _page > 0 : _debriefBeat > 0),
+        @"canInvite": @(_mode == ModeDebrief && self.inviteRetry != nil),
+        @"invite": L10nFormat(@"invite.retry", InviteRetryTorpedoes),
+        @"hasConfirm": @(action != nil), @"confirm": action ? [self commandActionLabel:action] : @"", @"confirmIcon": icon,
+    };
+}
+
+- (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    if ([action isEqualToString:@"invite"]) { if (self.inviteRetry) self.inviteRetry(); }
+    else _barInput |= [action isEqualToString:@"back"] ? InputActionBack
+                    : [action isEqualToString:@"previous"] ? InputActionLeft : InputActionConfirm;
 }
 
 - (BOOL)intro { return _transition == UITransitionIntro; }
@@ -971,9 +951,8 @@ static const CGFloat PhoneSpeakerFont = 16;
         if (node != _portraitLayer) [node removeFromParent];
     [_hover reset];
     _navigationNodes = [NSMutableArray array];
-    _bar = nil;
+    _screen = nil;
     _barInput = 0;
-    _buttons = (NavigationButtons){0};
     _list = (MissionList){0};
     _map = nil;
     _backdropRoom = nil;
@@ -1073,11 +1052,11 @@ static const CGFloat PhoneSpeakerFont = 16;
 }
 
 - (void)buildList {
-    // The rows fill the body; on a phone they run to the screen's bottom edge.
-    CGRect body = [self listRegions].bodyToEdge;
     _list.list = [self missionList];
+    [self showScreen:@"missions" values:@{ @"confirm": _list.list.action ?: @"", @"open": @(_list.list.action != nil) }];
+    CGRect body = [_screen frameOf:@"missions"];
     UIMissionRows *rows = [[UIMissionRows alloc] initWithList:_list.list
-        region:RectInsetEdges(body, 0, 0, ScrollGutter, 0) compact:self.size.height < 550];
+        region:RectInsetEdges(body, 0, 0, ScrollGutter, 0) compact:_screen.compact];
     _list.rows = body;
     _list.rects = rows.rowRects;
     [_root addChild:[self textViewport:body content:rows]];
@@ -1095,20 +1074,20 @@ static const CGFloat PhoneSpeakerFont = 16;
     if (objectives) UIMotionSlideIn(objectives, CGVectorMake(0, 8), MIN(typed, t + 0.45), 0.25);
 }
 
+// Plays the toolbar's entrance, or re-strikes its action when that changed.
 - (void)navigationAction:(NSString *)action {
-    [self buildNavigation:action];
-    SKNode *confirm = action ? _bar.action : nil;
+    SKNode *confirm = action ? _screen.controls.lastObject : nil;   // the primary action has the corner
     if ([self intro]) {
         NSUInteger i = 0;
         for (SKNode *node in _navigationNodes) {
             if ([node isKindOfClass:SKLabelNode.class]) UIMotionFlickerIn(node, 0.45);
-            else if (node == _bar) {
-                [_bar revealAfter:0.18 + 0.05 * i];
-                i += _bar.controls.count;
+            else if (node == _screen) {
+                [_screen revealAfter:0.18 + 0.05 * i];
+                i += _screen.controls.count;
             } else UIMotionSlideIn(node, CGVectorMake(0, -44), 0.18 + 0.05 * i++, 0.32);
         }
     } else if ([self paging] && action && _shown.action && ![action isEqualToString:_shown.action] && confirm) {
-        // The title-bar action changed: the button re-strikes.
+        // The toolbar's action changed: the button re-strikes.
         for (SKNode *child in confirm.children)
             if ([child isKindOfClass:SKLabelNode.class]) UIMotionDecode((SKLabelNode *)child, 0, 0.3);
         UIMotionFlickerIn(confirm, 0);
@@ -1121,37 +1100,6 @@ static const CGFloat PhoneSpeakerFont = 16;
     [_root addChild:node];
     [_navigationNodes addObject:node];
     return node;
-}
-
-- (void)navigationBar:(TitleBar *)bar {
-    _bar = bar;
-    [self navigationAdd:bar];
-    [bar registerHover:_hover];
-}
-
-- (void)buildNavigation:(NSString *)action {
-    if (_mode == ModeCampaignEnd) {
-        ScreenRegions regions = ScreenRegionsMake(self.size, self.contentInsets);
-        UIBarAction *home = [self barAction:L10n(@"missions.main_menu") icon:UICommandHome input:InputActionBack];
-        UIBarAction *missions = [self barAction:L10n(@"story.missions") icon:UICommandMissions input:InputActionConfirm];
-        [self navigationBar:[[TitleBar alloc] initWithHeader:regions.header compact:regions.compact back:home
-            title:L10n(@"debrief.campaign_complete") kicker:nil actions:@[missions]]];
-        _buttons.back = [_bar rectForAction:home];
-        _buttons.confirm = [_bar rectForAction:missions];
-        return;
-    }
-    if (_mode == ModeList) {
-        ScreenRegions regions = [self listRegions];
-        UIBarAction *back = [self barAction:L10n(@"missions.main_menu") icon:UICommandHome input:InputActionBack];
-        UIBarAction *confirm = action ? [self barAction:action icon:UICommandNext input:InputActionConfirm] : nil;
-        TitleBar *bar = [[TitleBar alloc] initWithHeader:regions.header compact:regions.compact back:back
-            title:L10n(@"missions.title") kicker:L10n(@"missions.kicker") actions:confirm ? @[confirm] : @[]];
-        _buttons.back = [bar rectForAction:back];
-        _buttons.confirm = [bar rectForAction:confirm];
-        [self navigationBar:bar];
-        return;
-    }
-    [self navigationBar:[self storyBar:action rects:&_buttons]];
 }
 
 #pragma mark - Briefing
@@ -1469,13 +1417,11 @@ static const CGFloat PhoneSpeakerFont = 16;
     BOOL phone = compact && !narrow;
     CGFloat textSize = phone ? 19 : MIN(24, MAX(14, size.width / 60));
     CGFloat minTextSize = phone ? 15 : 12;
-    TitleBar *bar = [self storyBar:action rects:NULL];
+    [self showScreen:@"story" values:[self storyValues:action]];
+    CGRect bar = _screen.bar, stage = [_screen frameOf:@"stage"];
     CGFloat floor = self.contentInsets.bottom + (compact ? 10 : 16);
 
-    // The monitor clears the whole bar, not just today's controls, so it stays
-    // put when PREV appears after the first page.
-    // The room's board stays below the bar and its plate.
-    NSArray<NSValue *> *clear = bar ? @[BoxRect(CGRectIsEmpty(bar.plateRect) ? bar.row : bar.plateRect)] : nil;
+    NSArray<NSValue *> *clear = @[BoxRect(bar)];
     CGRect screen = [self addBackdrop:room raiseBoard:compact && !narrow clear:clear];
     if (_mode == ModeDebrief) {
         StoryRoom *briefingRoom = StoryRoomNamed(mission.briefingRoom);
@@ -1487,32 +1433,27 @@ static const CGFloat PhoneSpeakerFont = 16;
     BOOL paintedBoard = !CGRectIsEmpty(screen) && (!narrow || boardStyle == StoryBoardStyleBlackboard);
     if (!paintedBoard) {
         CGFloat margin = size.width * 0.06, panelTop = size.height * 0.93;
-        if (bar) panelTop = MIN(panelTop, CGRectGetMinY(bar.row) - 8);
+        panelTop = MIN(panelTop, CGRectGetMaxY(stage));
         screen = RectFromEdges(margin, panelTop - size.height * 0.34, size.width - margin, panelTop);
         SKShapeNode *panel = UIReadoutPanel(screen, UIColorWithOpacity(UIConsoleEdge, 0.95),
                                           UIColorWithOpacity(UIConsoleGlass, 1));
         if (_mode == ModeBriefing) [_root addChild:panel];
-        CGFloat left = CGRectGetMinX(screen), right = CGRectGetMaxX(screen);
-        CGFloat bottom = CGRectGetMinY(screen), top = CGRectGetMaxY(screen);
-        CGFloat cut = MIN(UIReadoutChamfer, MIN(screen.size.width, screen.size.height) * 0.25);
-        const CGPoint corners[] = {
-            {left + cut, bottom}, {right, bottom}, {right, top - cut},
-            {right - cut, top}, {left, top}, {left, bottom + cut},
-        };
-        _monitorMask = MonitorMask(corners, 6);
+        _monitorMask = UIRoundedShape(CGRectInset(screen, MonitorInset, MonitorInset), SKColor.clearColor, SKColor.whiteColor);
         screen = CGPathGetBoundingBox(_monitorMask.path);
     }
 
     // Portrait scale comes from the usable stage, never the margin beside a
     // painted board. Both games and both speakers share this same framing.
     CGFloat usableWidth = size.width - self.contentInsets.left - self.contentInsets.right;
-    CGFloat stageTop = bar ? CGRectGetMinY(bar.row) - 12 : size.height - self.contentInsets.top - 12;
-    CGFloat portraitHeight = MIN((stageTop - floor) * 0.68, usableWidth * 0.46 / MaxPortraitAspect);
+    // The figures stand at the screen's bottom edge and rise to four fifths of
+    // its height, so the safe-area inset takes nothing from their faces.
+    CGFloat portraitBase = 0;
+    CGFloat portraitHeight = MIN(size.height * 0.80, CGRectGetMinY(bar));
     CGFloat portraitWidth = portraitHeight * MaxPortraitAspect;
     CGFloat leftCenter = self.contentInsets.left + usableWidth * 0.14;
     CGFloat rightCenter = size.width - self.contentInsets.right - usableWidth * 0.14;
-    CGRect speakerArea = CGRectMake(leftCenter - portraitWidth / 2, floor - 10, portraitWidth, portraitHeight);
-    CGRect playerArea = CGRectMake(rightCenter - portraitWidth / 2, floor - 10, portraitWidth, portraitHeight);
+    CGRect speakerArea = CGRectMake(leftCenter - portraitWidth / 2, portraitBase, portraitWidth, portraitHeight);
+    CGRect playerArea = CGRectMake(rightCenter - portraitWidth / 2, portraitBase, portraitWidth, portraitHeight);
 
     CGFloat captionWidth = usableWidth * (narrow ? 0.94 : 0.50);
     const CGFloat captionPadding = [self captionHeader] + 12;
@@ -1537,7 +1478,7 @@ static const CGFloat PhoneSpeakerFont = 16;
         speakerArea = CGRectMake(leftCenter - width / 2, base, width, height);
         playerArea = CGRectMake(rightCenter - width / 2, base, width, height);
     }
-    if (_mode == ModeBriefing) [self buildMonitor:screen mission:mission page:_pages[_page] titled:!bar];
+    if (_mode == ModeBriefing) [self buildMonitor:screen mission:mission page:_pages[_page]];
 
     BOOL playerSpeaking = [self addPortraitsForLine:line speakerArea:speakerArea playerArea:playerArea];
 
@@ -1548,9 +1489,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     [self navigationAction:action];
 }
 
-// titled: the monitor heads its readouts with the mission's name; screens with
-// a title bar carry the name there instead.
-- (void)buildMonitor:(CGRect)screen mission:(CampaignMission *)mission page:(BriefingPage *)page titled:(BOOL)titled {
+- (void)buildMonitor:(CGRect)screen mission:(CampaignMission *)mission page:(BriefingPage *)page {
     BOOL holographic = StoryRoomNamed(mission.briefingRoom).boardStyle == StoryBoardStyleHolographic;
     SKNode *display = _root;
     if (!CGRectIsEmpty(screen)) {
@@ -1601,7 +1540,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     MissionBriefing *brief = mission.briefing;
     const LevelEntity *target = LevelEntityNamed(mission.level, page.step.focus);
     MonitorModel *monitor = BriefingMonitorModel((MonitorFacts){
-        .mission = _index, .page = _page, .pageCount = _pages.count, .titled = titled,
+        .mission = _index, .page = _page, .pageCount = _pages.count, .titled = NO,
         .missionTitle = mission.title, .location = brief.location, .stardate = brief.stardate, .channel = page.channel,
         .readout = page.readout, .schematicAsset = target ? target->asset : nil, .subsystem = page.step.schematic,
     });
@@ -1704,23 +1643,11 @@ static const CGFloat PhoneSpeakerFont = 16;
     [self rebuild];
 }
 
-// A results page: the model centred in the body, scrolling when it is taller.
-- (UIReportView *)showReport:(ReportModel *)model widest:(CGFloat)widest {
-    ScreenRegions regions = ScreenRegionsMake(self.size, self.contentInsets);
-    CGFloat width = MAX(1, MIN(widest, CGRectGetWidth(regions.body) - 2 * ScrollGutter));
-    UIReportView *report = [[UIReportView alloc] initWithReport:model width:width compact:regions.compact];
-    SKNode *content = [SKNode node];
-    report.position = UIScrollContentPosition(regions.body, report.contentSize, 0);
-    [content addChild:report];
-    [_root addChild:[self textViewport:regions.body content:content]];
-    return report;
-}
-
 - (void)buildCampaignEnd {
     NSUInteger count = CampaignMissions().count, stars = 0;
     for (NSUInteger i = 0; i < count; i++) stars += ProgressBestStars(i);
-    UIReportView *report = [self showReport:CampaignEndReport(stars, count * 3, ProgressPilotScore()) widest:650];
-    if ([self intro]) UIMotionFlickerIn(report, 0.1);
+    [self showScreen:@"campaign-end" values:@{ @"report": CampaignEndReport(stars, count * 3, ProgressPilotScore()) }];
+    if ([self intro]) UIMotionFlickerIn([_screen viewOf:@"report"], 0.1);
     [self navigationAction:L10n(@"story.missions")];
 }
 
@@ -1750,11 +1677,15 @@ static const CGFloat PhoneSpeakerFont = 16;
         return;
     }
 
-    UIReportView *report = [self showReport:DebriefReport((DebriefFacts){
+    NSString *action = conversation.count ? L10n(@"debrief.continue_story") : (_success ? next : L10n(@"debrief.retry"));
+    NSMutableDictionary<NSString *, id> *values = [[self storyValues:action] mutableCopy];
+    values[@"report"] = DebriefReport((DebriefFacts){
         .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points, .credits = _debriefScore.credits,
         .summary = _success ? mission.debrief.win : mission.debrief.lose, .results = _results,
         .inviteRetry = self.inviteRetry != nil,
-    }) widest:750];
+    });
+    [self showScreen:@"debrief" values:values];
+    UIReportView *report = (UIReportView *)[_screen viewOf:@"report"];
     if ([self intro]) {
         SKLabelNode *title = (SKLabelNode *)[report nodeForKind:ReportHeadline];
         SKLabelNode *summary = (SKLabelNode *)[report nodeForKind:ReportText];
@@ -1764,14 +1695,14 @@ static const CGFloat PhoneSpeakerFont = 16;
         SKNode *objectives = [report nodeForKind:ReportChecklist];
         if (objectives) UIMotionFlickerIn(objectives, MAX(0.7, typed - 0.2));
     }
-    [self navigationAction:conversation.count ? L10n(@"debrief.continue_story") : (_success ? next : L10n(@"debrief.retry"))];
+    [self navigationAction:action];
 }
 
 #pragma mark - Input & animation
 
-- (void)pointerDown:(CGPoint)point { [_bar beginAt:PointMultiply(point,self.size)]; }
-- (void)pointerUp:(CGPoint)point { [_bar endPress]; }
-- (void)pointerCancel { [_bar endPress]; }
+- (void)pointerDown:(CGPoint)point { [_screen beginAt:PointMultiply(point, self.size)]; }
+- (void)pointerUp:(CGPoint)point { [_screen endPress]; }
+- (void)pointerCancel { [_screen endPress]; }
 - (void)pointerHover:(CGPoint)point { [_hover queuePointAtFraction:point]; }
 
 - (void)pointerClick:(CGPoint)point { _queuedClick = BoxPoint(point); }
@@ -1810,18 +1741,22 @@ static const CGFloat PhoneSpeakerFont = 16;
     for (NSValue *value in scrolls) {
         ScrollInput input;
         [value getValue:&input size:sizeof(input)];
-        if (CGRectContainsPoint(_viewport.rect, PointMultiply(input.point, self.size))) [self scrollBy:input.delta];
+        CGPoint at = PointMultiply(input.point, self.size);
+        if (CGRectContainsPoint(_viewport.rect, at)) [self scrollBy:input.delta];
+        else [_screen scrollBy:input.delta at:at];
     }
     if (a || click || scrolls.count) _autoplay.stopped = YES;
     // Leave up/down for mission selection and left/right for story pages.
     InputAction scrollUp = _mode == ModeList ? 0 : InputActionUp;
     InputAction scrollDown = _mode == ModeList ? 0 : InputActionDown;
-    if (a & scrollUp) [self scrollBy:-54];
-    if (a & scrollDown) [self scrollBy:54];
+    // A screen scrolls its own text, or the report its tree drew.
+    CGFloat keyScroll = a & scrollUp ? -54 : a & scrollDown ? 54 : 0;
+    if (keyScroll && _viewport) [self scrollBy:keyScroll];
+    else if (keyScroll) [_screen scrollBy:keyScroll at:RectCenter(_screen.body)];
     if (click) {
         CGPoint point = PointMultiply(UnboxPoint(click), self.size);
         _barInput = 0;
-        BOOL barHit = [_bar activateAt:point];
+        BOOL barHit = [_screen activateAt:point];
         if (_barInput & InputActionConfirm) {
             if (_mode == ModeBriefing && [self hasNextBriefingPage]) {
                 _page = _pages.count - 1;

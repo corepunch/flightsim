@@ -81,25 +81,25 @@ static const CGFloat SettingInset = 16, SettingControlHeight = 44, SettingGap = 
                                                    CGRectGetMaxX(inner), CGRectGetMaxY(inner)) :
                                      RectFromEdges(CGRectGetMinX(inner), CGRectGetMinY(inner),
                                                    CGRectGetMinX(_controlRect) - SettingInset, CGRectGetMaxY(inner));
-        _background = UIReadoutPanel(_rowRect, UIColorWithOpacity(UIInk, 0.35), UIColorWithOpacity(UIInk, 0.04));
+        _background = UISkinCard(_rowRect, NO);
         [self addChild:_background];
         title.position = CGPointMake(CGRectGetMinX(titleLane), CGRectGetMidY(titleLane));
         UICenterLabelVertically(title, CGRectGetMidY(titleLane));
         [self addChild:title];
         _titleRect = title.frame;
-        _rail = UIActionButtonSized(_controlRect, @"", UIAmber, 14);
+        _rail = UISkinSurface(_controlRect, UIButtonAccent);
         [self addChild:_rail];
         if (item.kind == SettingSlider) {
             _progress = [SKCropNode node];
-            _progress.maskNode = UISkewedShape(CGRectInset(_controlRect, 4, 4), SKColor.whiteColor, SKColor.whiteColor);
+            _progress.maskNode = UIRoundedShape(CGRectInset(_controlRect, 4, 4), SKColor.whiteColor, SKColor.whiteColor);
             _fill = [SKShapeNode node];
-            _fill.fillColor = UIColorWithOpacity(UIAmber, 0.38);
+            _fill.fillColor = UIColorWithOpacity(UIAccent, 0.38);
             _fill.strokeColor = SKColor.clearColor;
             [_progress addChild:_fill];
             [self addChild:_progress];
         }
         _valueLabel = UIButtonLabel(@"", 17, RectCenter(_controlRect));
-        _valueLabel.fontColor = UIColorWithOpacity(UIAmber, 1);
+        _valueLabel.fontColor = UIColorWithOpacity(UIAccent, 1);
         [self addChild:_valueLabel];
         [self updateValue];
         if (!item.enabled) {
@@ -111,12 +111,13 @@ static const CGFloat SettingInset = 16, SettingControlHeight = 44, SettingGap = 
 - (void)setSelected:(BOOL)selected {
     selected = selected && _item.enabled;
     _selected = selected;
-    _background.fillColor = UIColorWithOpacity(UIInk, selected ? 0.13 : 0.04);
-    _background.strokeColor = UIColorWithOpacity(selected ? UIAmber : UIInk, 0.35);
+    // The highlighted row keeps the card's surface and takes the accent on its edge.
+    _background.strokeColor = UIColorWithOpacity(selected ? UIAccent : UIInk, selected ? 0.9 : 0.22);
+    _background.lineWidth = selected ? ScreenSkinOutlineWidth : 1;
 }
 - (void)updateValue {
     _valueLabel.text = _item.kind == SettingSlider ? _item.text(_item.value) : _item.valueTitle;
-    UIFitControlLabel(_valueLabel, CGRectGetWidth(_controlRect) - CGRectGetHeight(_controlRect) * UISlant - 20);
+    UIFitControlLabel(_valueLabel, CGRectGetWidth(_controlRect) - 20);
     UICenterLabelVertically(_valueLabel, CGRectGetMidY(_controlRect));
     if (_item.kind != SettingSlider) return;
     CGFloat range = _item.maximum - _item.minimum;

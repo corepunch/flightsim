@@ -48,15 +48,15 @@ static SKNode *ReportTableNode(ReportBlock *block, CGFloat width, BOOL compact) 
         BOOL header = i == 0, highlighted = !header && i - 1 == block.highlightedRow;
         CGFloat height = header ? headerHeight : rowHeight;
         CGRect row = CGRectMake(0, -headerHeight - i * (rowHeight + gap), width, height);
-        UIRGB ink = highlighted ? UIAmber : UIInk;
-        if (!header) [table addChild:UIReadoutPanel(row, UIColorWithOpacity(ink, highlighted ? 0.9 : 0.27),
-            UIColorWithOpacity(highlighted ? UIAmber : UIPanel, highlighted ? 0.12 : 0.8))];
+        UIRGB ink = highlighted ? UIAccent : header ? UIInk : UIMenuTitle;
+        if (!header) [table addChild:UISkinCard(row, highlighted)];
         NSArray<NSString *> *cells = header ? block.header : block.rows[i - 1];
         for (NSUInteger column = 0; column < MIN(columns, cells.count); column++) {
             CGFloat left = column == 0 ? 0 : column == 1 ? rank : width - (columns - column) * figure;
             CGFloat cellWidth = column == 0 ? rank : column == 1 ? name : figure;
             CGRect cell = CGRectInset(CGRectMake(left, CGRectGetMinY(row), cellWidth, height), 4, 0);
-            [table addChild:TableCell(cells[column], cell, header ? 12 : compact ? 14 : 17, ink, column == 1,
+            NSString *text = header ? cells[column].localizedUppercaseString : cells[column];
+            [table addChild:TableCell(text, cell, header ? 12 : compact ? 14 : 17, ink, column == 1,
                                       header || highlighted)];
         }
     }

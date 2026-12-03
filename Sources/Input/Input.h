@@ -7,7 +7,6 @@
 // MARK: - InputAction
 
 typedef NS_OPTIONS(NSUInteger, InputAction) {
-    InputActionToggleCamera = 1 << 0,
     InputActionSwapAxes     = 1 << 1,
     InputActionInvertThrottle = 1 << 2,
     InputActionInvertMouse  = 1 << 3,
@@ -91,7 +90,7 @@ static inline void ScreenInputDeliver(id screen, PointerEvent e) {
 typedef NS_ENUM(NSInteger, InputScheme) { InputSchemeKeyboard, InputSchemeJoystick, InputSchemeTouch, InputSchemeGamepad };
 typedef NS_ENUM(NSInteger, InputHintAction) {
     InputHintSteer, InputHintSpeed, InputHintFire, InputHintSecondary, InputHintTarget,
-    InputHintRoll, InputHintBoost, InputHintCamera, InputHintPause,
+    InputHintRoll, InputHintBoost, InputHintPause,
 };
 
 @interface InputBinding : NSObject
@@ -101,7 +100,7 @@ typedef NS_ENUM(NSInteger, InputHintAction) {
 @end
 
 typedef struct {
-    __unsafe_unretained NSString *leftStick, *rightStick, *a, *b, *x, *y;
+    __unsafe_unretained NSString *leftStick, *rightStick, *a, *b, *y;
     __unsafe_unretained NSString *leftTrigger, *rightTrigger, *leftShoulder, *rightShoulder, *menu;
 } InputPadSymbols;
 
