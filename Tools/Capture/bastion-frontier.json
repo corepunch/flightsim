@@ -1,0 +1,62 @@
+{
+  "time": 1.5,
+  "skySeed": 8,
+  "eye": [
+    10,
+    13,
+    16
+  ],
+  "lookAt": [
+    -1,
+    0,
+    -1
+  ],
+  "fov": 47,
+  "hud": false,
+  "objects": [
+    {
+      "model": "ship:frontier",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "facing": [
+        -0.2,
+        0.08,
+        -1
+      ],
+      "bank": -0.43,
+      "throttle": 0.82
+    },
+    {
+      "model": "cap:Carrier:concord",
+      "position": [
+        -64,
+        -2,
+        -150
+      ],
+      "facing": [
+        0.9,
+        -0.08,
+        -0.45
+      ],
+      "scale": 0.38
+    },
+    {
+      "model": "ship:executioner",
+      "position": [
+        10,
+        16,
+        -53
+      ],
+      "facing": [
+        0,
+        0,
+        -1
+      ],
+      "bank": 0.12,
+      "throttle": 0.6
+    }
+  ]
+}

@@ -64,8 +64,8 @@ it switches to the connected controller's symbols when a physical pad is used.
 When iOS exposes a connected controller through the extended Game Controller
 profile, the on-screen controller hides. The left stick steers (pushed forward
 dives), the right stick rolls, the bumpers move the throttle, the right trigger
-fires the guns, the left trigger boosts, B fires a torpedo, Y cycles the target
-and X switches the camera. Menu or Select pauses. Use the D-pad and A in menus.
+fires the guns, and the left trigger boosts. B fires a torpedo, Y cycles the
+target, and Menu or Select pauses. Use the D-pad and A in menus.
 Disconnecting brings the on-screen controller back at the current throttle.
 
 Console commands and cvars (see `CONSOLE.md`) go after the bundle id as
