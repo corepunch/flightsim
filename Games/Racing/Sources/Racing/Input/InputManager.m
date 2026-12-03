@@ -20,16 +20,28 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
 - (instancetype)init {
     if ((self = [super init])) {
         GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
-        config.elements = [NSSet setWithArray:@[GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX]];
+        config.elements =
+            [NSSet setWithArray:@[ GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX ]];
         _touchController = [[GCVirtualController alloc] initWithConfiguration:config];
         _retryDelay = 1;
         __weak typeof(self) weakSelf = self;
         NSMutableArray *observers = [NSMutableArray array];
-        for (NSNotificationName name in @[GCControllerDidConnectNotification, GCControllerDidDisconnectNotification]) {
-            [observers addObject:[NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                GCController *disconnected = [note.name isEqualToString:GCControllerDidDisconnectNotification] && [note.object isKindOfClass:GCController.class] ? note.object : nil;
-                [weakSelf updateControllers:disconnected];
-            }]];
+        for (NSNotificationName name in
+             @[ GCControllerDidConnectNotification, GCControllerDidDisconnectNotification ]) {
+            [observers
+                addObject:[NSNotificationCenter.defaultCenter
+                              addObserverForName:name
+                                          object:nil
+                                           queue:NSOperationQueue.mainQueue
+                                      usingBlock:^(NSNotification *note) {
+                                          GCController *disconnected =
+                                              [note.name
+                                                  isEqualToString:GCControllerDidDisconnectNotification] &&
+                                                      [note.object isKindOfClass:GCController.class]
+                                                  ? note.object
+                                                  : nil;
+                                          [weakSelf updateControllers:disconnected];
+                                      }]];
         }
         _observers = observers;
         [self updateControllers:nil];
@@ -51,16 +63,22 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
     GCController *virtual = _touchController.controller;
     _hardware = nil;
     for (GCController *controller in GCController.controllers) {
-        if (controller != virtual && controller != disconnected && controller.extendedGamepad) { _hardware = controller.extendedGamepad; break; }
+        if (controller != virtual && controller != disconnected && controller.extendedGamepad) {
+            _hardware = controller.extendedGamepad;
+            break;
+        }
     }
     if (!_active) {
-        [_retryTimer invalidate]; _retryTimer = nil; _retryDelay = 1;
+        [_retryTimer invalidate];
+        _retryTimer = nil;
+        _retryDelay = 1;
         BOOL wasConnected = _touchState == TouchConnected;
         _touchState = TouchOff;
         if (wasConnected) [_touchController disconnect];
         return;
     }
-    if (_touchState == TouchConnected && disconnected && (!virtual || virtual == disconnected)) _touchState = TouchOff;
+    if (_touchState == TouchConnected && disconnected && (!virtual || virtual == disconnected))
+        _touchState = TouchOff;
     if (_touchState != TouchOff) return;
     _touchState = TouchConnecting;
     __weak typeof(self) weakSelf = self;
@@ -68,19 +86,26 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
     [_touchController connectWithReplyHandler:^(NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) self = weakSelf;
-            if (!self) { if (!error) [touchController disconnect]; return; }
+            if (!self) {
+                if (!error) [touchController disconnect];
+                return;
+            }
             if (error) {
                 NSLog(@"Racing: virtual controller failed to connect: %@", error);
                 self->_touchState = TouchWaitingToRetry;
-                self->_retryTimer = [NSTimer scheduledTimerWithTimeInterval:self->_retryDelay repeats:NO block:^(NSTimer *timer) {
-                    typeof(self) self = weakSelf;
-                    if (!self) return;
-                    self->_retryTimer = nil; self->_touchState = TouchOff;
-                    [self updateControllers:nil];
-                }];
+                self->_retryTimer = [NSTimer scheduledTimerWithTimeInterval:self->_retryDelay
+                                                                    repeats:NO
+                                                                      block:^(NSTimer *timer) {
+                                                                          typeof(self) self = weakSelf;
+                                                                          if (!self) return;
+                                                                          self->_retryTimer = nil;
+                                                                          self->_touchState = TouchOff;
+                                                                          [self updateControllers:nil];
+                                                                      }];
                 self->_retryDelay = fmin(8, self->_retryDelay * 2);
             } else {
-                self->_touchState = TouchConnected; self->_retryDelay = 1;
+                self->_touchState = TouchConnected;
+                self->_retryDelay = 1;
             }
             [self updateControllers:nil];
         });
@@ -91,7 +116,9 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
     if (_touchState == TouchWaitingToRetry) return @"RECONNECTING TOUCH CONTROLS…";
     return @"LEFT STICK STEER   ·   A GAS   ·   B BRAKE / REVERSE   ·   X HANDBRAKE";
 }
-- (BOOL)menuPressed { return _hardware.buttonMenu.isPressed; }
+- (BOOL)menuPressed {
+    return _hardware.buttonMenu.isPressed;
+}
 - (CarInput)input {
     GCKeyboardInput *keyboard = GCKeyboard.coalescedKeyboard.keyboardInput;
     float left = [keyboard buttonForKeyCode:GCKeyCodeLeftArrow].value;
@@ -107,7 +134,9 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
         if (steer != 0 || pad.buttonA.isPressed || pad.buttonB.isPressed || pad.buttonX.isPressed)
             return CarInputMake(steer, pad.buttonB.value, pad.buttonA.value, pad.buttonX.isPressed);
     }
-    if (_hardware) return CarInputMake(Steering(_hardware), _hardware.leftTrigger.value, _hardware.rightTrigger.value, _hardware.buttonA.isPressed);
+    if (_hardware)
+        return CarInputMake(Steering(_hardware), _hardware.leftTrigger.value, _hardware.rightTrigger.value,
+                            _hardware.buttonA.isPressed);
     return CarInputMake(0, 0, 0, NO);
 }
 @end

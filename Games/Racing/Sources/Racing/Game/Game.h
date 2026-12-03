@@ -8,7 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - Entrant
 // Someone on the grid besides the player.
-@interface Entrant : NSObject <NSCopying>
+@interface Entrant : NSObject<NSCopying>
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic, strong) CarDesign *design;
 - (instancetype)initWithName:(NSString *)name design:(CarDesign *)design;
@@ -16,12 +16,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - OnlineRaceEntry
 // One network racer in grid order.
-@interface OnlineRaceEntry : NSObject <NSCopying>
+@interface OnlineRaceEntry : NSObject<NSCopying>
 @property(nonatomic) uint8_t id;
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic, strong) CarDesign *design;
 @property(nonatomic) BOOL remote;
-- (instancetype)initWithID:(uint8_t)identifier name:(NSString *)name design:(CarDesign *)design remote:(BOOL)remote;
+- (instancetype)initWithID:(uint8_t)identifier
+                      name:(NSString *)name
+                    design:(CarDesign *)design
+                    remote:(BOOL)remote;
 @end
 
 // MARK: - OnlineRace
@@ -34,7 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - RaceConfig
 // The circuit, racers, rules and assists for a race.
-@interface RaceConfig : NSObject <NSCopying>
+@interface RaceConfig : NSObject<NSCopying>
 @property(nonatomic, strong) TrackDefinition *definition;
 @property(nonatomic, strong) CarDesign *player;
 @property(nonatomic, copy) NSString *playerName;
@@ -44,33 +47,49 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) float playerBoostMultiplier;
 @property(nonatomic, strong, nullable) OnlineRace *online;
 - (instancetype)initWithDefinition:(TrackDefinition *)definition carIndex:(NSInteger)carIndex;
-- (instancetype)initWithDefinition:(TrackDefinition *)definition player:(CarDesign *)player rivals:(NSArray<Entrant *> *)rivals;
+- (instancetype)initWithDefinition:(TrackDefinition *)definition
+                            player:(CarDesign *)player
+                            rivals:(NSArray<Entrant *> *)rivals;
 @end
 
 // MARK: - RaceStanding
 // A racer's finish time and display colour.
-@interface RaceStanding : NSObject <NSCopying>
+@interface RaceStanding : NSObject<NSCopying>
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic) simd_float3 color;
 @property(nonatomic) BOOL isPlayer;
 @property(nonatomic, copy, nullable) NSNumber *time;
-- (instancetype)initWithName:(NSString *)name color:(simd_float3)color isPlayer:(BOOL)isPlayer time:(nullable NSNumber *)time;
+- (instancetype)initWithName:(NSString *)name
+                       color:(simd_float3)color
+                    isPlayer:(BOOL)isPlayer
+                        time:(nullable NSNumber *)time;
 @end
 
 // MARK: - RaceResult
 // The player's finish and race standings.
-@interface RaceResult : NSObject <NSCopying>
+@interface RaceResult : NSObject<NSCopying>
 @property(nonatomic) NSInteger position;
 @property(nonatomic) float time;
 @property(nonatomic, copy, nullable) NSNumber *bestLap;
 @property(nonatomic) BOOL isRecord;
 @property(nonatomic, copy) NSArray<RaceStanding *> *standings;
-- (instancetype)initWithPosition:(NSInteger)position time:(float)time bestLap:(nullable NSNumber *)bestLap isRecord:(BOOL)isRecord standings:(NSArray<RaceStanding *> *)standings;
+- (instancetype)initWithPosition:(NSInteger)position
+                            time:(float)time
+                         bestLap:(nullable NSNumber *)bestLap
+                        isRecord:(BOOL)isRecord
+                       standings:(NSArray<RaceStanding *> *)standings;
 @end
 
 // MARK: - RaceEvent
 // A countdown, collision, landing, boost, lap or finished-race event.
-typedef NS_ENUM(NSInteger, RaceEventKind) { RaceEventKindCountdown, RaceEventKindCollision, RaceEventKindHardLanding, RaceEventKindBoost, RaceEventKindLap, RaceEventKindFinished };
+typedef NS_ENUM(NSInteger, RaceEventKind) {
+    RaceEventKindCountdown,
+    RaceEventKindCollision,
+    RaceEventKindHardLanding,
+    RaceEventKindBoost,
+    RaceEventKindLap,
+    RaceEventKindFinished
+};
 @interface RaceEvent : NSObject
 @property(nonatomic, readonly) RaceEventKind kind;
 @property(nonatomic, readonly) NSInteger countdown, lapsLeft;
@@ -87,11 +106,15 @@ typedef NS_ENUM(NSInteger, RaceEventKind) { RaceEventKindCountdown, RaceEventKin
 
 // MARK: - HUDDot
 // A minimap dot in normalized coordinates.
-typedef struct { simd_float2 position; simd_float3 color; BOOL isPlayer; } HUDDot;
+typedef struct {
+    simd_float2 position;
+    simd_float3 color;
+    BOOL isPlayer;
+} HUDDot;
 
 // MARK: - HUDState
 // What the HUD shows, copied out once a frame.
-@interface HUDState : NSObject <NSCopying>
+@interface HUDState : NSObject<NSCopying>
 @property(nonatomic) float speedKMH, skidding, raceTime, lapTime;
 @property(nonatomic) NSInteger lap, laps, position, count;
 @property(nonatomic) BOOL engineRunning, boosting, racing;
@@ -101,18 +124,22 @@ typedef struct { simd_float2 position; simd_float3 color; BOOL isPlayer; } HUDDo
 
 // MARK: - Records
 // Best laps per circuit, kept in user defaults.
-NSNumber * _Nullable RecordsBestLapFor(TrackDefinition *definition);
+NSNumber *_Nullable RecordsBestLapFor(TrackDefinition *definition);
 void RecordsSetBestLap(float time, TrackDefinition *definition);
 
 // MARK: - GameSceneDebugDriver
 // Debug stand-ins for the player, with periodic telemetry.
-typedef NS_ENUM(NSInteger, GameSceneDebugDriver) { GameSceneDebugDriverRival, GameSceneDebugDriverHandsOff, GameSceneDebugDriverCasual };
+typedef NS_ENUM(NSInteger, GameSceneDebugDriver) {
+    GameSceneDebugDriverRival,
+    GameSceneDebugDriverHandsOff,
+    GameSceneDebugDriverCasual
+};
 NSString *GameSceneDebugDriverString(GameSceneDebugDriver driver);
 BOOL GameSceneDebugDriverFromString(NSString *string, GameSceneDebugDriver *driver);
 
 // MARK: - GameScene
 // Owns the scene, cars, camera and race, running from SceneKit's render callback.
-@interface GameScene : NSObject <SCNSceneRendererDelegate, SCNPhysicsContactDelegate>
+@interface GameScene : NSObject<SCNSceneRendererDelegate, SCNPhysicsContactDelegate>
 @property(nonatomic, readonly) SCNScene *scene;
 @property(nonatomic, readonly) TrackPath *track;
 @property(nonatomic, readonly) RaceConfig *config;

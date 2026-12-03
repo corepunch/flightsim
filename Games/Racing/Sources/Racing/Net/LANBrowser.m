@@ -79,10 +79,8 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
     return self;
 }
 - (void)dealloc {
-    if (_timer)
-        dispatch_source_cancel(_timer);
-    if (_browser)
-        nw_browser_cancel(_browser);
+    if (_timer) dispatch_source_cancel(_timer);
+    if (_browser) nw_browser_cancel(_browser);
 }
 - (NSArray<LANServerInfo *> *)servers {
     [_lock lock];
@@ -97,35 +95,29 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
     return s;
 }
 - (void)start {
-    dispatch_async(_queue, ^{
-      [self beginBrowsing];
-    });
+    dispatch_async(_queue, ^{ [self beginBrowsing]; });
 }
 - (void)stop {
     dispatch_async(_queue, ^{
-      if (self->_browser)
-          nw_browser_cancel(self->_browser);
-      self->_browser = nil;
-      if (self->_timer)
-          dispatch_source_cancel(self->_timer);
-      self->_timer = nil;
-      for (BrowserProbe *p in self->_probes.allValues)
-          nw_connection_cancel(p.link.connection);
-      [self->_probes removeAllObjects];
-      [self publish];
+        if (self->_browser) nw_browser_cancel(self->_browser);
+        self->_browser = nil;
+        if (self->_timer) dispatch_source_cancel(self->_timer);
+        self->_timer = nil;
+        for (BrowserProbe *p in self->_probes.allValues) nw_connection_cancel(p.link.connection);
+        [self->_probes removeAllObjects];
+        [self publish];
     });
 }
 - (void)queryHost:(NSString *)host port:(uint16_t)port {
     nw_endpoint_t endpoint =
         nw_endpoint_create_host(host.UTF8String, [[NSString stringWithFormat:@"%u", port] UTF8String]);
     dispatch_async(_queue, ^{
-      [self probe:endpoint];
-      [self startPolling];
+        [self probe:endpoint];
+        [self startPolling];
     });
 }
 - (void)beginBrowsing {
-    if (_browser)
-        return;
+    if (_browser) return;
     nw_browse_descriptor_t descriptor =
         nw_browse_descriptor_create_bonjour_service(NetProtocolServiceType.UTF8String, NULL);
     nw_parameters_t params =
@@ -134,43 +126,38 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
     nw_browser_set_queue(_browser, _queue);
     __weak LANBrowser *weak = self;
     nw_browser_set_state_changed_handler(_browser, ^(nw_browser_state_t state, nw_error_t error) {
-      LANBrowser *strong = weak;
-      if (!strong)
-          return;
-      if (state == nw_browser_state_failed || state == nw_browser_state_waiting) {
-          NSError *e = CFBridgingRelease(nw_error_copy_cf_error(error));
-          [strong setError:e.description];
-      } else if (state == nw_browser_state_ready)
-          [strong setError:nil];
+        LANBrowser *strong = weak;
+        if (!strong) return;
+        if (state == nw_browser_state_failed || state == nw_browser_state_waiting) {
+            NSError *e = CFBridgingRelease(nw_error_copy_cf_error(error));
+            [strong setError:e.description];
+        } else if (state == nw_browser_state_ready)
+            [strong setError:nil];
     });
     nw_browser_set_browse_results_changed_handler(
         _browser, ^(nw_browse_result_t oldResult, nw_browse_result_t newResult, bool complete) {
-          LANBrowser *strong = weak;
-          if (!strong)
-              return;
-          if (oldResult && !newResult) {
-              nw_endpoint_t e = nw_browse_result_copy_endpoint(oldResult);
-              NSString *key = EndpointKey(e);
-              BrowserProbe *p = strong->_probes[key];
-              nw_connection_cancel(p.link.connection);
-              [strong->_probes removeObjectForKey:key];
-              [strong publish];
-          }
-          if (newResult)
-              [strong probe:nw_browse_result_copy_endpoint(newResult)];
+            LANBrowser *strong = weak;
+            if (!strong) return;
+            if (oldResult && !newResult) {
+                nw_endpoint_t e = nw_browse_result_copy_endpoint(oldResult);
+                NSString *key = EndpointKey(e);
+                BrowserProbe *p = strong->_probes[key];
+                nw_connection_cancel(p.link.connection);
+                [strong->_probes removeObjectForKey:key];
+                [strong publish];
+            }
+            if (newResult) [strong probe:nw_browse_result_copy_endpoint(newResult)];
         });
     nw_browser_start(_browser);
     [self startPolling];
 }
 - (void)startPolling {
-    if (_timer)
-        return;
+    if (_timer) return;
     _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _queue);
-    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), 1500 * NSEC_PER_MSEC, 0);
+    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                              1500 * NSEC_PER_MSEC, 0);
     __weak LANBrowser *weak = self;
-    dispatch_source_set_event_handler(_timer, ^{
-      [weak poll];
-    });
+    dispatch_source_set_event_handler(_timer, ^{ [weak poll]; });
     dispatch_resume(_timer);
 }
 - (void)probe:(nw_endpoint_t)endpoint {
@@ -179,17 +166,16 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
     if (!p) {
         p = [BrowserProbe new];
         p.endpoint = endpoint;
-        nw_parameters_t params =
-            nw_parameters_create_secure_udp(NW_PARAMETERS_DISABLE_PROTOCOL, NW_PARAMETERS_DEFAULT_CONFIGURATION);
+        nw_parameters_t params = nw_parameters_create_secure_udp(NW_PARAMETERS_DISABLE_PROTOCOL,
+                                                                 NW_PARAMETERS_DEFAULT_CONFIGURATION);
         p.link = [[UDPLink alloc] initWithConnection:nw_connection_create(endpoint, params)];
         _probes[key] = p;
         __weak LANBrowser *weak = self;
         [p.link startQueue:_queue
                 retryDelay:0.5
                    receive:^(NSData *packet) {
-                     LANBrowser *strong = weak;
-                     if (strong)
-                         [strong received:packet key:key];
+                       LANBrowser *strong = weak;
+                       if (strong) [strong received:packet key:key];
                    }
                     failed:nil];
     }
@@ -201,17 +187,14 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
 - (void)received:(NSData *)packet key:(NSString *)key {
     BrowserProbe *p = _probes[key];
     NSData *body = [NetChannel outOfBandBody:packet];
-    if (!p || !body)
-        return;
+    if (!p || !body) return;
     MsgReader *r = [[MsgReader alloc] initWithData:body];
-    if ([r u8] != OutOfBandMsgInfoResponse)
-        return;
+    if ([r u8] != OutOfBandMsgInfoResponse) return;
     uint16_t version = [r u16];
     NSString *name = [r string];
     uint8_t players = [r u8], max = [r u8], kind = [r u8];
     MatchSettings settings = MatchSettingsFromReader(r);
-    if (r.overflow)
-        return;
+    if (r.overflow) return;
     NSArray *phases = @[ @"Lobby", @"Racing", @"Racing", @"Results", @"Racing" ];
     p.info = [[LANServerInfo alloc] initWithName:name
                                         endpoint:p.endpoint
@@ -234,16 +217,14 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
         }
         [self probe:p.endpoint];
     }
-    if (changed)
-        [self publish];
+    if (changed) [self publish];
 }
 - (void)publish {
     NSMutableArray *list = [NSMutableArray array];
     for (BrowserProbe *p in _probes.allValues)
-        if (p.info)
-            [list addObject:p.info];
+        if (p.info) [list addObject:p.info];
     [list sortUsingComparator:^NSComparisonResult(LANServerInfo *a, LANServerInfo *b) {
-      return [a.name localizedCaseInsensitiveCompare:b.name];
+        return [a.name localizedCaseInsensitiveCompare:b.name];
     }];
     [_lock lock];
     BOOL changed = _published.count != list.count;
@@ -263,8 +244,7 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
     [_lock unlock];
     if (changed)
         dispatch_async(dispatch_get_main_queue(), ^{
-          if (self.onChange)
-              self.onChange();
+            if (self.onChange) self.onChange();
         });
 }
 - (void)setError:(NSString *)error {
@@ -272,8 +252,7 @@ static NSString *EndpointKey(nw_endpoint_t endpoint) {
     _lastError = [error copy];
     [_lock unlock];
     dispatch_async(dispatch_get_main_queue(), ^{
-      if (self.onChange)
-          self.onChange();
+        if (self.onChange) self.onChange();
     });
 }
 @end

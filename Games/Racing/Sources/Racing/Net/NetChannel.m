@@ -47,16 +47,16 @@ const NSInteger NetChannelMaxDatagram = 1200, NetChannelMaxReliable = 800;
     return _reliable.length || _pending.count;
 }
 - (void)queueReliable:(NSData *)message {
-    if (!message.length)
-        return;
+    if (!message.length) return;
     NSAssert(message.length <= NetChannelMaxReliable, @"reliable message too large");
     [_pending addObject:[message copy]];
 }
 - (void)transmit:(NSData *)unreliable {
-    BOOL send = _incomingAcknowledged > _lastReliableSequence && _incomingReliableAcknowledged != _reliableSequence;
+    BOOL send =
+        _incomingAcknowledged > _lastReliableSequence && _incomingReliableAcknowledged != _reliableSequence;
     if (!_reliable.length && _pending.count) {
-        while (_pending.count &&
-               (!_reliable.length || _reliable.length + _pending.firstObject.length <= NetChannelMaxReliable)) {
+        while (_pending.count && (!_reliable.length ||
+                                  _reliable.length + _pending.firstObject.length <= NetChannelMaxReliable)) {
             [_reliable appendData:_pending.firstObject];
             [_pending removeObjectAtIndex:0];
         }
@@ -71,8 +71,7 @@ const NSInteger NetChannelMaxDatagram = 1200, NetChannelMaxReliable = 800;
         [w bytes:_reliable];
         _lastReliableSequence = _outgoingSequence;
     }
-    if (w.count + unreliable.length <= NetChannelMaxDatagram)
-        [w bytes:unreliable];
+    if (w.count + unreliable.length <= NetChannelMaxDatagram) [w bytes:unreliable];
     NSAssert(w.count <= NetChannelMaxDatagram, @"datagram too large");
     _bytesSent += w.count;
     [_link send:w.data];
@@ -80,19 +79,15 @@ const NSInteger NetChannelMaxDatagram = 1200, NetChannelMaxReliable = 800;
 - (NSData *)process:(NSData *)packet {
     MsgReader *r = [[MsgReader alloc] initWithData:packet];
     uint32_t w1 = [r u32], w2 = [r u32];
-    if (r.overflow || w1 == DatagramOutOfBandMarker())
-        return nil;
+    if (r.overflow || w1 == DatagramOutOfBandMarker()) return nil;
     DatagramHeader h = DatagramDecodeHeader(w1, w2);
-    if (h.sequence <= _incomingSequence)
-        return nil;
+    if (h.sequence <= _incomingSequence) return nil;
     _droppedPackets += h.sequence - _incomingSequence - 1;
-    if (h.reliableAcknowledged == _reliableSequence)
-        _reliable.length = 0;
+    if (h.reliableAcknowledged == _reliableSequence) _reliable.length = 0;
     _incomingSequence = h.sequence;
     _incomingAcknowledged = h.acknowledged;
     _incomingReliableAcknowledged = h.reliableAcknowledged;
-    if (h.reliable)
-        _incomingReliableSequence = !_incomingReliableSequence;
+    if (h.reliable) _incomingReliableSequence = !_incomingReliableSequence;
     _lastReceived = CACurrentMediaTime();
     return [r rest];
 }
