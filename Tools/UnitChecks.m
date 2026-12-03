@@ -791,18 +791,11 @@ static void CheckDawnPatrol(void) {
     LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
     const ShipDef *aircraft = ShipDefNamed(@"se5a");
     CHECK(level && !level->environment.terrain && [level->environment.model isEqualToString:@"Terrain/Map01/terrain"]);
-    CHECK(level && level->environment.clouds.count == 8);
-    NSUInteger volumes = 0;
+    CHECK(level && level->environment.clouds.count == 5);
     for (LevelCloud *cloud in level->environment.clouds) {
-        NSString *extension = cloud.size.z > 0 ? @"rg8" : @"png";
-        NSURL *asset = FSURL(@"Textures/Clouds", cloud.image.lastPathComponent, extension);
-        CHECK(asset);
-        if (cloud.size.z > 0) {
-            volumes++;
-            CHECK(asset && [NSData dataWithContentsOfURL:asset].length == 64 * 32 * 48 * 2);
-        }
+        NSURL *asset = FSURL(@"Textures/Clouds", cloud.image.lastPathComponent, @"rg8");
+        CHECK(cloud.size.z > 0 && asset && [NSData dataWithContentsOfURL:asset].length == 64 * 32 * 48 * 2);
     }
-    CHECK(volumes == 5);
     LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"Dordogne" } });
     CHECK(both->problems.count > 0);
     LevelRelease(both);
