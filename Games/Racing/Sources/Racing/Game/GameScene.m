@@ -9,7 +9,9 @@
 - (id)copyWithZone:(NSZone *)zone { return [[[self class] allocWithZone:zone] initWithID:_id name:_name design:_design remote:_remote]; }
 @end
 @implementation OnlineRace
+@synthesize entries=_entries;
 - (instancetype)initWithClient:(RaceClient *)client entries:(NSArray<OnlineRaceEntry *> *)entries { if ((self=[super init])) { _client=client; _entries=[[NSArray alloc] initWithArray:entries copyItems:YES]; } return self; }
+- (NSArray<OnlineRaceEntry *> *)entries { return [[NSArray alloc] initWithArray:_entries copyItems:YES]; }
 @end
 @implementation RaceConfig
 - (instancetype)initWithDefinition:(TrackDefinition *)definition carIndex:(NSInteger)carIndex { NSArray<CarDesign *> *roster=CarRoster.all; NSInteger chosen=MIN(MAX(carIndex,0),(NSInteger)roster.count-1); NSMutableArray *rivals=[NSMutableArray array]; for (NSInteger i=0;i<roster.count;i++) if (i!=chosen) [rivals addObject:[[Entrant alloc] initWithName:roster[i].name design:roster[i]]]; return [self initWithDefinition:definition player:roster[chosen] rivals:rivals]; }
@@ -47,6 +49,9 @@ NSNumber *RecordsBestLapFor(TrackDefinition *definition) { float value=[NSUserDe
 void RecordsSetBestLap(float time, TrackDefinition *definition) { [NSUserDefaults.standardUserDefaults setFloat:time forKey:[NSString stringWithFormat:@"bestLap.%llu",definition.seed]]; }
 NSString *GameSceneDebugDriverString(GameSceneDebugDriver driver) { return @[@"rival",@"handsoff",@"casual"][driver]; }
 BOOL GameSceneDebugDriverFromString(NSString *string, GameSceneDebugDriver *driver) { NSUInteger index=[@[@"rival",@"handsoff",@"casual"] indexOfObject:string]; if (index==NSNotFound) return NO; if (driver) *driver=index; return YES; }
+
+// NSValue cannot encode SIMD vectors directly; this layout preserves their padded bytes.
+_Static_assert(sizeof(NetCarState) == 64, "NetCarState boxing layout changed");
 
 typedef NS_ENUM(NSInteger, RacePhase) { RaceCountdown, RaceRacing, RaceFinished };
 static UIColor *SceneColor(simd_float3 c) { return [UIColor colorWithRed:c.x green:c.y blue:c.z alpha:1]; }

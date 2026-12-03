@@ -39,7 +39,7 @@ static NSString *const CreditPack = @"com.corepunch.arcline.credits_5000";
         BOOL current=_purchaseToken && [transaction.payment.applicationUsername isEqualToString:_purchaseToken];
         switch (transaction.transactionState) {
             case SKPaymentTransactionStatePurchased: case SKPaymentTransactionStateRestored:
-                if ([transaction.payment.productIdentifier isEqualToString:CreditPack]) [self verifyTransaction:transaction];
+                if ([transaction.payment.productIdentifier isEqualToString:CreditPack]) [self deliverTransaction:transaction];
                 break;
             case SKPaymentTransactionStateFailed:
                 if (current && transaction.error.code!=SKErrorPaymentCancelled) [self notice:@"Purchase unavailable. Try again later."];
@@ -49,7 +49,7 @@ static NSString *const CreditPack = @"com.corepunch.arcline.credits_5000";
         }
     }
 }
-- (void)verifyTransaction:(SKPaymentTransaction *)transaction {
+- (void)deliverTransaction:(SKPaymentTransaction *)transaction {
     // StoreKit queue transactions are trusted without receipt validation.
     BOOL current=_purchaseToken && [transaction.payment.applicationUsername isEqualToString:_purchaseToken];
     NSString *identifier=transaction.transactionIdentifier;
