@@ -1,4 +1,5 @@
-#import "../Racing.h"
+#import "Net.h"
+#import <QuartzCore/QuartzCore.h>
 NSErrorDomain const NetErrorDomain = @"Arcline.NetError";
 NSError *NetErrorMakeListenFailed(NSString *reason) {
     return [NSError errorWithDomain:NetErrorDomain

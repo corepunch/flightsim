@@ -1,7 +1,7 @@
 # Generated tracks
 
 Everything in a circuit is generated at launch from a `TrackDefinition`
-(`Sources/Racing/Track/TrackDefinition.m`): the master curve and its
+(`Sources/Racing/Track/Track.h`): the master curve and its
 deformers, the swept road hull, the city around it and every texture.
 
 Launch arguments: `-autostart YES` skips the menu and starts a race; `-track <0...3>`
@@ -58,6 +58,7 @@ done
 - LAN protocol v3 is incompatible with v2. Update both devices before racing.
   New clients mark old rooms as needing an update; old clients may not list new
   rooms at all.
-- On macOS run `sh Tools/net-test.sh` for the live UDP protocol regression. On a
+- On macOS run `sh Tools/net-test.sh` for the live UDP protocol regression and
+  `sh Tools/authority-scenekit-probe.sh` for the offscreen authority driver probe. On a
   simulator or device, check a two-car career before and after a Street defeat,
   a Circuit retry with zero credits, and free LAN play with finishers and a DNF.
