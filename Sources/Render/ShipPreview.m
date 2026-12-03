@@ -64,6 +64,7 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
     PreviewView *_view;
     SceneKitRefresh *_refresh;
     SCNScene *_referenceMap;
+    SCNNode *_referenceCamera;
     RefModel _model;
     SCNNode *_markers;
     double _start, _last, _lastShot, _angle;
@@ -103,7 +104,8 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
-    NSRect frame = NSMakeRect(0, 0, 1280, 720);
+    _referenceCamera = [_referenceMap.rootNode childNodeWithName:@"ReferenceCamera" recursively:NO];
+    NSRect frame = NSMakeRect(0, 0, _referenceCamera.camera ? 960 : 1280, 720);
     _window = [[NSWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
                                             backing:NSBackingStoreBuffered defer:NO];
@@ -124,7 +126,18 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
     [_refresh endRegistration];
     if (_referenceMap) {
         _window.title = [NSString stringWithFormat:@"%@  •  Space hold, Q quit", L10nExpand(@(_def->displayName))];
-        _view.scene.background.contents = [NSColor colorWithRed:0.66 green:0.75 blue:0.83 alpha:1];
+        id background = _referenceMap.background.contents;
+        if ([background isKindOfClass:NSData.class]) background = [[NSImage alloc] initWithData:background];
+        _view.scene.background.contents = background ?:
+            [NSColor colorWithRed:0.66 green:0.75 blue:0.83 alpha:1];
+        _view.scene.fogColor = _referenceMap.fogColor;
+        _view.scene.fogStartDistance = _referenceMap.fogStartDistance;
+        _view.scene.fogEndDistance = _referenceMap.fogEndDistance;
+        _view.scene.fogDensityExponent = _referenceMap.fogDensityExponent;
+        if (_referenceCamera.camera) {
+            _refresh.cameraNode.camera.fieldOfView = _referenceCamera.camera.fieldOfView;
+            _refresh.cameraNode.camera.zFar = _referenceCamera.camera.zFar;
+        }
         _view.technique = nil;
         [_view.scene.rootNode addChildNode:[_referenceMap.rootNode clone]];
     } else {
@@ -165,14 +178,26 @@ static SCNNode *PointMarker(simd_float3 at, NSColor *color, CGFloat radius) {
 
 - (void)drawReferenceFlyover:(float)dt {
     if (!_holding) _flyoverTime += dt;
-    float angle = (float)fmod(_flyoverTime * 0.045, 2 * M_PI);
-    simd_float3 position = simd_make_float3(sinf(angle) * 950.0f, 115.0f, cosf(angle) * 950.0f);
-    simd_float3 forward = simd_make_float3(cosf(angle), 0.0f, -sinf(angle));
+    simd_float3 position, forward;
+    RefCamera camera;
+    if (_referenceCamera.camera) {
+        simd_float3 aim = simd_act(_referenceCamera.simdOrientation, simd_make_float3(0, 0, -1));
+        forward = simd_normalize(aim * simd_make_float3(1, 0, 1));
+        simd_float3 eye = _referenceCamera.simdPosition + forward * (float)fmod(_flyoverTime * 10, 160);
+        position = eye + aim * 29 - simd_make_float3(0, 2, 0);
+        camera = LookAt(eye, eye + aim);
+    } else {
+        float angle = (float)fmod(_flyoverTime * 0.045, 2 * M_PI);
+        position = simd_make_float3(sinf(angle) * 950.0f, 115.0f, cosf(angle) * 950.0f);
+        forward = simd_make_float3(cosf(angle), 0.0f, -sinf(angle));
+        simd_float3 eye = position - forward * 29.0f + simd_make_float3(0, 9.0f, 0);
+        camera = LookAt(eye, position + forward * 28.0f - simd_make_float3(0, 7.0f, 0));
+    }
     RefEntity ship = { .key = 1, .kind = EntityFighter, .model = _model, .origin = position,
                        .orientation = LookAt(position, position + forward).orientation, .throttle = 0.67f, .hull = 1 };
     [_refresh addEntity:&ship];
-    simd_float3 eye = position - forward * 29.0f + simd_make_float3(0, 9.0f, 0);
-    [_refresh setCamera:LookAt(eye, position + forward * 28.0f - simd_make_float3(0, 7.0f, 0))];
+    [_refresh setCamera:camera];
+    if (_view.technique) _view.technique = nil;
     [_refresh endFrame];
 }
 

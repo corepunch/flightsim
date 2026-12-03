@@ -5,7 +5,7 @@
 //
 //   make build/tools/TerrainPreview
 //   build/tools/TerrainPreview [current|procedural|engine|all|bench|compare] [outdir] [width] [height]
-//   build/tools/TerrainPreview reference [outdir] [width] [height] <exported-terrain.glb> [scenery-directory]
+//   build/tools/TerrainPreview reference [outdir] [width] [height] <exported-terrain.glb> [scenery-directory] [look.json]
 //
 // bench prints GPU milliseconds per frame of the engine clipmap at the given size instead
 // of writing a gallery. Compare captures both Dawn Patrol terrain modes and times them.
@@ -76,7 +76,7 @@ static void SnapshotViews(SCNRenderer *renderer, SCNNode *eye, NSString *outDir,
 // MARK: - Extracted terrain
 
 // Reads the self-contained ground GLB from the extraction. Its single primitive uses
-// tightly packed Float32 positions, normals and UVs, and UInt32 triangle indices.
+// tightly packed Float32 attributes and UInt32 triangle indices.
 static NSData *GLBView(NSData *file, NSUInteger start, NSUInteger length, NSArray *views, NSInteger index) {
     if (index < 0 || (NSUInteger)index >= views.count || ![views[index] isKindOfClass:NSDictionary.class]) return nil;
     NSDictionary *view = views[index];
@@ -101,7 +101,7 @@ static SCNGeometry *LoadReferenceGround(NSString *path, NSData *replacements) {
     id manifest = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
     if (![manifest isKindOfClass:NSDictionary.class]) return nil;
     NSArray *views = manifest[@"bufferViews"];
-    if (![views isKindOfClass:NSArray.class] || views.count != 5) return nil;
+    if (![views isKindOfClass:NSArray.class] || (views.count != 5 && views.count != 7)) return nil;
     NSData *positions = GLBView(file, binStart, bin[0], views, 0);
     NSData *normals = GLBView(file, binStart, bin[0], views, 1);
     NSData *uv = GLBView(file, binStart, bin[0], views, 2);
@@ -136,6 +136,17 @@ static SCNGeometry *LoadReferenceGround(NSString *path, NSData *replacements) {
         [sources addObject:[SCNGeometrySource geometrySourceWithData:data[i] semantic:semantics[i] vectorCount:vertices
                                                     floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
                                                          dataOffset:0 dataStride:components * sizeof(float)]];
+    }
+    if (views.count == 7) {
+        NSData *mapUV = GLBView(file, binStart, bin[0], views, 5);
+        NSData *tint = GLBView(file, binStart, bin[0], views, 6);
+        if (mapUV.length != vertices * 2 * sizeof(float) || tint.length != vertices * 4 * sizeof(float)) return nil;
+        [sources addObject:[SCNGeometrySource geometrySourceWithData:mapUV
+            semantic:SCNGeometrySourceSemanticTexcoord vectorCount:vertices floatComponents:YES
+            componentsPerVector:2 bytesPerComponent:sizeof(float) dataOffset:0 dataStride:2 * sizeof(float)]];
+        [sources addObject:[SCNGeometrySource geometrySourceWithData:tint
+            semantic:SCNGeometrySourceSemanticColor vectorCount:vertices floatComponents:YES
+            componentsPerVector:4 bytesPerComponent:sizeof(float) dataOffset:0 dataStride:4 * sizeof(float)]];
     }
     SCNGeometryElement *triangles = [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
                                                                  primitiveCount:indices.length / (3 * sizeof(uint32_t)) bytesPerIndex:sizeof(uint32_t)];
@@ -178,20 +189,209 @@ static SCNNode *LoadReferenceScenery(NSString *directory) {
     return [SCNNode nodeWithGeometry:geometry];
 }
 
-static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *scenery, NSString *outDir, CGSize size) {
+static SCNNode *MakeReferencePinePatch(NSData *vertices, SCNMaterial *material, NSUInteger stride, float farDistance) {
+    NSUInteger count = vertices.length / stride;
+    SCNGeometrySource *positions = [SCNGeometrySource geometrySourceWithData:vertices
+        semantic:SCNGeometrySourceSemanticVertex vectorCount:count floatComponents:YES
+        componentsPerVector:3 bytesPerComponent:sizeof(float) dataOffset:0 dataStride:stride];
+    SCNGeometrySource *colors = [SCNGeometrySource geometrySourceWithData:vertices
+        semantic:SCNGeometrySourceSemanticColor vectorCount:count floatComponents:YES
+        componentsPerVector:4 bytesPerComponent:sizeof(float) dataOffset:3 * sizeof(float) dataStride:stride];
+    NSArray *sources = @[positions, colors];
+    if (stride == 9 * sizeof(float)) {
+        SCNGeometrySource *uv = [SCNGeometrySource geometrySourceWithData:vertices
+            semantic:SCNGeometrySourceSemanticTexcoord vectorCount:count floatComponents:YES
+            componentsPerVector:2 bytesPerComponent:sizeof(float) dataOffset:7 * sizeof(float) dataStride:stride];
+        sources = @[positions, colors, uv];
+    }
+    NSMutableData *indices = [NSMutableData dataWithLength:count * sizeof(uint32_t)];
+    uint32_t *index = indices.mutableBytes;
+    for (NSUInteger i = 0; i < count; i++) index[i] = (uint32_t)i;
+    SCNGeometryElement *triangles = [SCNGeometryElement geometryElementWithData:indices
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count / 3 bytesPerIndex:sizeof(uint32_t)];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:@[triangles]];
+    geometry.materials = @[material];
+    if (farDistance > 0) {
+        geometry.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:nil worldSpaceDistance:farDistance]];
+    }
+    SCNNode *patch = [SCNNode nodeWithGeometry:geometry];
+    patch.castsShadow = NO;
+    return patch;
+}
+
+static SCNNode *LoadReferencePines(NSString *path, NSString *atlasPath, float farDistance) {
+    NSData *vertices = [NSData dataWithContentsOfFile:path];
+    NSImage *atlas = atlasPath.length ? [[NSImage alloc] initWithContentsOfFile:atlasPath] : nil;
+    if (atlasPath.length && !atlas.valid) return nil;
+    NSUInteger stride = (atlas ? 9 : 7) * sizeof(float), count = vertices.length / stride;
+    if (!count || count > UINT32_MAX || count % 3 || vertices.length != count * stride) return nil;
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelConstant;
+    material.doubleSided = YES;
+    if (atlas) {
+        material.diffuse.contents = atlas;
+        material.diffuse.mipFilter = SCNFilterModeLinear;
+        material.shaderModifiers = @{ SCNShaderModifierEntryPointSurface:
+            @"#pragma opaque\n#pragma body\n"
+             "if (_surface.diffuse.a < 0.35) discard_fragment();\n"
+             "_surface.diffuse.rgb *= 4.0;\n"
+             "_surface.diffuse.a = 1.0;" };
+    }
+    if (farDistance <= 0) {
+        SCNNode *pines = MakeReferencePinePatch(vertices, material, stride, 0);
+        pines.name = @"ReferencePines";
+        return pines;
+    }
+
+    // SceneKit can frustum-cull each patch and use its center for the distance LOD.
+    SCNNode *pines = [SCNNode node];
+    pines.name = @"ReferencePines";
+    const float patchSize = 64;
+    NSMutableDictionary<NSValue *, NSMutableData *> *patches = [NSMutableDictionary dictionary];
+    const float *vertex = vertices.bytes;
+    NSUInteger triangleFloats = 3 * stride / sizeof(float);
+    for (NSUInteger i = 0; i < count; i += 3, vertex += triangleFloats) {
+        float localTriangle[27];
+        memcpy(localTriangle, vertex, triangleFloats * sizeof(float));
+        const float *tip = vertex + 2 * stride / sizeof(float);
+        if (!isfinite(tip[0]) || !isfinite(tip[2])) return nil;
+        NSPoint center = NSMakePoint((floorf(tip[0] / patchSize) + 0.5f) * patchSize,
+                                     (floorf(tip[2] / patchSize) + 0.5f) * patchSize);
+        NSValue *key = [NSValue valueWithPoint:center];
+        NSMutableData *patch = patches[key];
+        if (!patch) patches[key] = patch = [NSMutableData data];
+        for (NSUInteger offset = 0; offset < triangleFloats; offset += stride / sizeof(float)) {
+            localTriangle[offset] -= center.x;
+            localTriangle[offset + 2] -= center.y;
+        }
+        [patch appendBytes:localTriangle length:triangleFloats * sizeof(float)];
+    }
+    for (NSValue *key in patches) {
+        NSPoint center = key.pointValue;
+        SCNNode *patch = MakeReferencePinePatch(patches[key], material, stride, farDistance);
+        patch.simdPosition = simd_make_float3(center.x, 0, center.y);
+        [pines addChildNode:patch];
+    }
+    return pines;
+}
+
+static BOOL ApplyReferenceWater(SCNMaterial *material, NSString *directory, NSString *waterName,
+                                NSUInteger mappingChannel, BOOL indexedShoreline) {
+    if (!waterName.length) return YES;
+    NSImage *water = [[NSImage alloc] initWithContentsOfFile:[directory stringByAppendingPathComponent:waterName]];
+    if (!water.valid) return NO;
+    material.emission.contents = water;
+    material.emission.mappingChannel = mappingChannel;
+    material.emission.mipFilter = SCNFilterModeLinear;
+    material.emission.maxAnisotropy = material.diffuse.maxAnisotropy;
+    // The GS uses (src - dst) * (As / 128) + dst with As=128 on land
+    // and As=64 over water. Its color channels are blended in byte space.
+    NSString *indexedBlend =
+        @"#pragma opaque\n"
+         "float3 srgb(float3 rgb) {\n"
+         "    return select(12.92 * rgb, 1.055 * pow(rgb, float3(1.0 / 2.4)) - 0.055, rgb > 0.0031308);\n"
+         "}\n"
+         "float3 linearRGB(float3 rgb) {\n"
+         "    return select(rgb / 12.92, pow((rgb + 0.055) / 1.055, float3(2.4)), rgb > 0.04045);\n"
+         "}\n"
+         "#pragma body\n"
+         "float wet = _surface.emission.r;\n"
+         "float bank = _surface.emission.g;\n"
+         "float3 land = mix(srgb(saturate(_surface.diffuse.rgb)), float3(41, 34, 20) / 255.0, bank);\n"
+         "float3 terrain = mix(land, float3(44, 38, 21) / 255.0, wet);\n"
+         "float3 underlay = float3(133, 126, 109) / 255.0;\n"
+         "float alpha = 1.0 - 0.5 * wet;\n"
+         "_surface.diffuse.rgb = linearRGB((terrain - underlay) * alpha + underlay);\n"
+         "_surface.emission = float4(0.0);\n";
+    NSString *flatBlend =
+        @"#pragma opaque\n#pragma body\n"
+         "float wet = _surface.emission.r;\n"
+         "float2 uv = _surface.emissionTexcoord;\n"
+         "float ripple = 0.007 * sin(dot(uv, float2(241.0, 155.0)) + 1.7 * sin(uv.y * 96.0));\n"
+         "float3 water = float3(0.103, 0.092, 0.060) + ripple;\n"
+         "_surface.diffuse.rgb = mix(_surface.diffuse.rgb, water, wet);\n"
+         "_surface.emission = float4(0.0);\n";
+    material.shaderModifiers = @{ SCNShaderModifierEntryPointSurface: indexedShoreline ? indexedBlend : flatBlend };
+    return YES;
+}
+
+static SCNNode *ApplyReferenceLook(SCNScene *scene, SCNNode *map, SCNNode *terrain, NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    id look = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![look isKindOfClass:NSDictionary.class]) return nil;
+    simd_float3 color = JSONVec3(look, @"fogColor", simd_make_float3(-1));
+    float start = JSONFloat(look, @"fogStart", -1);
+    float end = JSONFloat(look, @"fogEnd", -1);
+    float fov = JSONFloat(look, @"verticalFov", -1);
+    float farPlane = JSONFloat(look, @"farPlane", 40000);
+    float terrainHeightScale = JSONFloat(look, @"terrainHeightScale", terrain.simdScale.y);
+    float terrainAnisotropy = JSONFloat(look, @"terrainAnisotropy", 1);
+    simd_float3 eye = JSONVec3(look, @"eye", simd_make_float3(NAN));
+    simd_float3 target = JSONVec3(look, @"target", simd_make_float3(NAN));
+    NSString *directory = [path stringByDeletingLastPathComponent];
+    NSString *skyName = JSONString(look, @"skybox");
+    NSImage *sky = skyName.length ? [[NSImage alloc] initWithContentsOfFile:
+        [directory stringByAppendingPathComponent:skyName]] : nil;
+    if (simd_reduce_min(color) < 0 || simd_reduce_max(color) > 1 || start < 0 ||
+        end <= start || fov <= 0 || fov >= 180 || farPlane <= end || !isfinite(terrainHeightScale) ||
+        terrainHeightScale <= 0 || !isfinite(terrainAnisotropy) || terrainAnisotropy < 1 ||
+        !isfinite(simd_length(eye - target)) ||
+        simd_distance(eye, target) < 0.001f || !sky.valid) return nil;
+    terrain.simdScale = simd_make_float3(1, terrainHeightScale, 1);
+    SCNMaterial *terrainMaterial = terrain.geometry.firstMaterial;
+    terrainMaterial.diffuse.maxAnisotropy = terrainAnisotropy;
+    NSUInteger mapUVChannel = [terrain.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count - 1;
+    if (!ApplyReferenceWater(terrainMaterial, directory, JSONString(look, @"waterMask"), mapUVChannel,
+                             JSONBool(look, @"indexedShoreline", false))) return nil;
+    NSString *pineName = JSONString(look, @"pineVertices");
+    if (pineName.length) {
+        NSString *atlas = JSONString(look, @"pineAtlas");
+        float pineFarDistance = JSONFloat(look, @"pineFarDistance", 0);
+        if (!isfinite(pineFarDistance) || pineFarDistance < 0) return nil;
+        SCNNode *pines = LoadReferencePines([directory stringByAppendingPathComponent:pineName],
+                                          atlas.length ? [directory stringByAppendingPathComponent:atlas] : nil,
+                                          pineFarDistance);
+        if (!pines) return nil;
+        [map addChildNode:pines];
+    }
+    scene.fogColor = [NSColor colorWithSRGBRed:color.x green:color.y blue:color.z alpha:1];
+    scene.fogStartDistance = start;
+    scene.fogEndDistance = end;
+    scene.background.contents = sky;
+    SCNNode *camera = MakeCamera();
+    camera.name = @"ReferenceCamera";
+    camera.camera.fieldOfView = fov;
+    camera.camera.zFar = farPlane;
+    camera.simdPosition = eye;
+    [camera simdLookAt:target up:simd_make_float3(0, 1, 0) localFront:simd_make_float3(0, 0, -1)];
+    [scene.rootNode addChildNode:camera];
+    if (JSONBool(look, @"mirrorZ", false)) map.simdScale = simd_make_float3(1, 1, -1);
+    return camera;
+}
+
+static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *scenery, NSString *look,
+                               NSString *outDir, CGSize size) {
     NSData *replacements = scenery.length ? [NSData dataWithContentsOfFile:[scenery stringByAppendingPathComponent:@"replacement-cells.bin"]] : nil;
     SCNGeometry *ground = LoadReferenceGround(path, replacements);
     if (!ground) { fprintf(stderr, "Cannot load extracted terrain GLB: %s\n", path.fileSystemRepresentation); return NO; }
     SCNScene *groundScene = [SCNScene scene];
+    groundScene.background.contents = [NSColor colorWithRed:0.66 green:0.75 blue:0.83 alpha:1];
+    SCNNode *map = [SCNNode node];
+    [groundScene.rootNode addChildNode:map];
     SCNNode *terrainNode = [SCNNode nodeWithGeometry:ground];
     // The exported GLB stores height bytes as Y. The scenery boundaries match
     // 80 source units per height byte and 2048 source units per 20 preview metres.
     terrainNode.simdScale = simd_make_float3(1, 80.0f * 20.0f / 2048.0f, 1);
-    [groundScene.rootNode addChildNode:terrainNode];
+    [map addChildNode:terrainNode];
     if (scenery.length) {
         SCNNode *node = LoadReferenceScenery(scenery);
         if (!node) { fprintf(stderr, "Cannot load scenery: %s\n", scenery.fileSystemRepresentation); return NO; }
-        [groundScene.rootNode addChildNode:node];
+        [map addChildNode:node];
+    }
+    SCNNode *referenceCamera = look.length ? ApplyReferenceLook(groundScene, map, terrainNode, look) : nil;
+    if (look.length && !referenceCamera) {
+        fprintf(stderr, "Cannot load reference atmosphere: %s\n", look.fileSystemRepresentation);
+        return NO;
     }
     NSURL *scn = [NSURL fileURLWithPath:[outDir stringByAppendingPathComponent:@"ac04-ground.scn"]];
     if (![groundScene writeToURL:scn options:nil delegate:nil progressHandler:nil]) {
@@ -201,25 +401,37 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
     NSURL *aircraftURL = [NSURL fileURLWithPath:@"build/ModelCache/DawnPatrol/Models/SE5a.scn"];
     SCNScene *aircraft = [SCNScene sceneWithURL:aircraftURL options:nil error:nil];
     if (!aircraft) { fprintf(stderr, "Build Dawn Patrol to bake the SE5a.\n"); return NO; }
-    SCNScene *scene = [SCNScene scene];
-    scene.background.contents = [NSColor colorWithRed:0.66 green:0.75 blue:0.83 alpha:1];
-    [scene.rootNode addChildNode:[groundScene.rootNode clone]];
     SCNNode *plane = [aircraft.rootNode clone];
-    [scene.rootNode addChildNode:plane];
+    [groundScene.rootNode addChildNode:plane];
     SCNNode *eye = MakeCamera();
-    [scene.rootNode addChildNode:eye];
+    [groundScene.rootNode addChildNode:eye];
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.autoenablesDefaultLighting = YES;
-    renderer.scene = scene;
+    renderer.scene = groundScene;
+    if (referenceCamera) {
+        plane.hidden = YES;
+        renderer.pointOfView = referenceCamera;
+        NSImage *frame = [renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeNone];
+        CGImageRef image = [frame CGImageForProposedRect:NULL context:nil hints:nil];
+        NSString *output = [outDir stringByAppendingPathComponent:@"ac04-matched.png"];
+        if (!image || !WritePNG(image, output)) return NO;
+        plane.hidden = NO;
+    }
     renderer.pointOfView = eye;
+    simd_float3 referenceEye = referenceCamera ? referenceCamera.simdPosition : simd_make_float3(0);
+    simd_float3 referenceAim = referenceCamera
+        ? simd_act(referenceCamera.simdOrientation, simd_make_float3(0, 0, -1)) : simd_make_float3(0, 0, -1);
     View shots[] = {
         { "low", { 0, 100, 550 }, { 100, 68, 0 }, 56 },
         { "overview", { 0, 2750, 2150 }, { 0, 0, 0 }, 70 },
         { "scenery", { 830, 155, 480 }, { 889, 42, 350 }, 55 },
         { "structures", { -1020, 43, -142 }, { -936, 3, -190 }, 53 },
+        { "flyover", referenceEye, referenceEye + referenceAim, referenceCamera.camera.fieldOfView },
     };
-    for (NSUInteger i = 0; i < sizeof(shots) / sizeof(*shots); i++) {
+    NSUInteger shotCount = sizeof(shots) / sizeof(*shots) - (referenceCamera == nil);
+    for (NSUInteger i = 0; i < shotCount; i++) {
         View shot = shots[i];
+        if (referenceCamera && i == shotCount - 1) eye.camera.zFar = referenceCamera.camera.zFar;
         eye.camera.fieldOfView = shot.fovDegrees;
         eye.simdPosition = shot.eye;
         [eye simdLookAt:shot.target up:simd_make_float3(0, 1, 0) localFront:simd_make_float3(0, 0, -1)];
@@ -482,11 +694,12 @@ int main(int argc, const char *argv[]) {
         [NSFileManager.defaultManager createDirectoryAtPath:outDir withIntermediateDirectories:YES attributes:nil error:nil];
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         if ([mode isEqualToString:@"reference"]) {
-            if ((argc != 6 && argc != 7) || !device) {
-                fprintf(stderr, "Usage with a Metal device: TerrainPreview reference <outdir> <width> <height> <terrain.glb> [scenery-directory]\n");
+            if (argc < 6 || argc > 8 || !device) {
+                fprintf(stderr, "Usage with a Metal device: TerrainPreview reference <outdir> <width> <height> <terrain.glb> [scenery-directory] [look.json]\n");
                 return 1;
             }
-            return RenderReferenceMap(device, @(argv[5]), argc == 7 ? @(argv[6]) : nil, outDir, size) ? 0 : 1;
+            return RenderReferenceMap(device, @(argv[5]), argc >= 7 ? @(argv[6]) : nil,
+                                      argc == 8 ? @(argv[7]) : nil, outDir, size) ? 0 : 1;
         }
         BOOL all = [mode isEqualToString:@"all"] || [mode isEqualToString:@"both"];
         BOOL compare = [mode isEqualToString:@"compare"];

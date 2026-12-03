@@ -1,4 +1,5 @@
 [Bb]uild/
+/references/ace-combat-4/
 fx/
 .DS_Store
 *.blend1
@@ -18,3 +19,4 @@ fastlane/Preview.html
 .asc/reports/
 fastlane/screenshots/*/
 *.p8
+__pycache__/
