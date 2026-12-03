@@ -18,7 +18,7 @@ SWIFT_HEADERS := $(wildcard $(SHARED_NET)/* $(SHARED_SHOP)/* $(SHARED_UI)/*)
 # `make objc-check` and becomes the app once the last .swift file is removed.
 OBJC_SOURCES := $(sort $(shell find Sources/Racing -type f -name '*.m'))
 OBJC_HEADERS := $(sort $(shell find Sources/Racing -type f -name '*.h'))
-OBJC_INCLUDES := -I $(SHARED_NET) -I $(SHARED_SHOP) -I $(SHARED_UI) $(sort $(patsubst %/,-I %,$(dir $(OBJC_HEADERS))))
+OBJC_INCLUDES := -I $(SHARED_NET) -I $(SHARED_SHOP) -I $(SHARED_UI) $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(OBJC_HEADERS)))))
 OBJC_FLAGS := -fobjc-arc -fmodules -g -Wall -Wno-unused-function -Werror=objc-method-access -Werror=incompatible-pointer-types $(OBJC_INCLUDES)
 
 .PHONY: ios-build ios-simulator iphone ipad ios-devices ios-app objc-check FORCE
