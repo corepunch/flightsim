@@ -13,8 +13,6 @@ static inline bool ShopCheckout(int64_t balance, int64_t price, int64_t rank, in
 
 // Showroom spacing and controls for native and in-game shop views.
 enum {
-    ShopBuyButtonHeight = 60,
-    ShopCreditButtonHeight = 40,
     ShopPageDotSize = 6,
     ShopPageDotSelectedWidth = 18,
 };
