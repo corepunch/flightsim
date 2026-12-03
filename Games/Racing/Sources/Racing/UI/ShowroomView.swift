@@ -1,4 +1,5 @@
 import SceneKit
+import ShopCore
 import UIKit
 
 /// A row of podiums in a dark showroom, one car on each. Dragging slides the whole row
@@ -11,6 +12,8 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
 
     private let rig = SCNNode()
     private let cameraNode = SCNNode()
+    private let reflectionDeck: SCNNode?
+    private weak var reflectedCar: SCNNode?
     private var stands: [SCNNode] = []
     private var turntables: [SCNNode] = []
     private var rings: [SCNMaterial] = []
@@ -30,6 +33,7 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
     var onSettle: ((Int) -> Void)?
 
     init(showsStudio: Bool = true) {
+        reflectionDeck = showsStudio ? Self.makeReflectionDeck() : nil
         super.init(frame: .zero, options: nil)
         translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = .clear
@@ -44,7 +48,6 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
             scene.fogEndDistance = 34
             let floor = SCNFloor()
             floor.reflectivity = 0
-            floor.reflectionFalloffEnd = 2.5
             floor.firstMaterial?.lightingModel = .constant
             floor.firstMaterial?.diffuse.contents = UIColor(red: 0.035, green: 0.045, blue: 0.08, alpha: 1)
             let floorNode = SCNNode(geometry: floor)
@@ -134,6 +137,8 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
 
     /// Replaces every car. Keeps the row where it is if the count is unchanged.
     func setCars(_ designs: [CarDesign], selected: Int) {
+        reflectionDeck?.removeFromParentNode()
+        reflectedCar = nil
         stands.forEach { $0.removeFromParentNode() }
         stands = []; turntables = []; rings = []; cars = []
         for (i, design) in designs.enumerated() {
@@ -161,6 +166,7 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
     func update(_ design: CarDesign, at i: Int) {
         guard turntables.indices.contains(i) else { return }
         place(design, at: i)
+        if i == index { updateReflection() }
     }
 
     private func place(_ design: CarDesign, at i: Int) {
@@ -171,7 +177,7 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
         // The car's origin is on its axle line, so the lift scales with it to keep the tyres on the deck.
         let scale = min(1.3, 2.5 / Self.footprint(of: car))
         car.simdScale = SIMD3(repeating: scale)
-        car.simdPosition = SIMD3(0, 0.265 + CarMesh.axleHeight * scale, 0)
+        car.simdPosition = SIMD3(0, Self.deckSurface + CarMesh.axleHeight * scale, 0)
         turntables[i].addChildNode(car)
         cars[i] = car
         accessibilityValue = design.name
@@ -314,9 +320,57 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
                 rings[i].emission.intensity = 0.35
             }
         }
+        updateReflection()
     }
 
     // MARK: - Set dressing
+
+    private static let deckRadius: CGFloat = 2.48
+    private static let deckThickness: CGFloat = 0.02
+    private static let deckSurface: Float = 0.265
+
+    private func updateReflection() {
+        guard let reflectionDeck, cars.indices.contains(index), let car = cars[index], reflectedCar !== car else { return }
+        let reflectionMask = Int(ShopReflectionCategory)
+        // The small reflection pass only needs the selected car's solid geometry.
+        // Keep exhaust out, since its additive plumes would wash out the reflection.
+        let changes: [(SCNNode?, Int)] = [(reflectedCar, 0), (car, reflectionMask)]
+        for (vehicle, mask) in changes {
+            for part in vehicle?.childNodes ?? [] where part.name != "flames" {
+                part.enumerateHierarchy { node, _ in
+                    if node.geometry != nil { node.categoryBitMask = (node.categoryBitMask & ~reflectionMask) | mask }
+                }
+            }
+        }
+        reflectionDeck.removeFromParentNode()
+        stands[index].addChildNode(reflectionDeck)
+        reflectedCar = car
+    }
+
+    private static func makeReflectionDeck() -> SCNNode {
+        let floor = SCNFloor()
+        floor.width = 2 * deckRadius
+        floor.length = 2 * deckRadius
+        floor.reflectivity = 0.33
+        floor.reflectionFalloffStart = 0.08
+        floor.reflectionFalloffEnd = 1.65
+        floor.reflectionResolutionScaleFactor = CGFloat(ShopReflectionResolutionScale)
+        floor.reflectionCategoryBitMask = Int(ShopReflectionCategory)
+
+        let material = SCNMaterial()
+        material.lightingModel = .blinn
+        material.diffuse.contents = UIColor(red: 0.22, green: 0.26, blue: 0.34, alpha: 1)
+        material.specular.contents = UIColor(white: 0.10, alpha: 1)
+        material.shininess = 0.20
+        material.shaderModifiers = [.fragment: String(cString: ShopReflectionDeckMask())]
+        material.setValue(NSNumber(value: Double(deckRadius)), forKey: "deckRadius")
+        floor.firstMaterial = material
+
+        let node = SCNNode(geometry: floor)
+        node.position.y = deckSurface + 0.002
+        node.castsShadow = false
+        return node
+    }
 
     /// Vertical gradient matching `BackdropView` across the showroom's height.
     private static let wash: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 256)).image { ctx in
@@ -340,7 +394,7 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
         baseNode.position.y = 0.1
         stand.addChildNode(baseNode)
 
-        let top = SCNCylinder(radius: 2.48, height: 0.02)
+        let top = SCNCylinder(radius: deckRadius, height: deckThickness)
         top.radialSegmentCount = 72
         let deck = SCNMaterial()
         deck.lightingModel = .physicallyBased
@@ -349,7 +403,7 @@ final class ShowroomView: SCNView, UIGestureRecognizerDelegate {
         deck.metalness.contents = 0.4
         top.materials = [deck]
         let topNode = SCNNode(geometry: top)
-        topNode.position.y = 0.255
+        topNode.position.y = deckSurface - Float(deckThickness / 2)
         stand.addChildNode(topNode)
 
         let ring = SCNTube(innerRadius: 2.57, outerRadius: 2.64, height: 0.05)
