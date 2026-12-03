@@ -67,7 +67,7 @@ xcrun clang -O -fobjc-arc -fmodules Tools/Capture/StoreTrailer.m \
 build/StoreTrailer/StoreTrailer build/StoreTrailer/BastionWing-Trailer.mp4
 ```
 
-The Swift file defines the flight choreography, cut points and audio cues. The
+The trailer tool defines the flight choreography, cut points and audio cues. The
 game renderer streams offscreen frames into AVFoundation using the same dynamic
 chase camera, player models and gunsight as live flight. The
 default `iphone` preset exports

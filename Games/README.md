@@ -104,7 +104,7 @@ so its airborne start has flying speed.
 
 ## Arcline (Racing)
 
-`Racing` is Arcline's existing Swift, UIKit and SceneKit app. It uses its own
+`Racing` is Arcline's Objective-C, UIKit and SceneKit app. It uses its own
 target, assets, app identity, controls and driving physics, not the
 `fs_game` interface. Build from this repository's root:
 

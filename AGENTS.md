@@ -23,7 +23,7 @@ that mention them (or all of `build/Native`).
 
 The build uses Make and Apple SDK command-line tools, not an IDE project.
 The flight Makefile picks up `Sources/*/*.m` and `Games/*/Game/*.m` by wildcard.
-Arcline discovers Swift sources under `Games/Racing/Sources/Racing/`.
+Arcline discovers Objective-C sources under `Games/Racing/Sources/Racing/`.
 Build and CI targets never upload or submit an app; see [PUBLISHING.md](PUBLISHING.md).
 
 ## Check

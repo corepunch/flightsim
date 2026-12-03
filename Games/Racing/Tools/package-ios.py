@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble an unsigned Arcline app from a linked Swift executable."""
+"""Assemble an unsigned Arcline app from its linked executable."""
 
 import argparse
 import plistlib

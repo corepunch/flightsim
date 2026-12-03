@@ -14,6 +14,16 @@ iOS minimum OS, Info.plist version/build, game data, and Bonjour service. The
 former IDE-only Catalyst bundle ID (`com.racing.app.desktop`) remains reserved;
 the Make entry points build iOS device and simulator apps only. There is no release or storefront change.
 
+## Language
+
+The imported app was Swift. It is now Objective-C, like the rest of the
+repository, so one toolchain and one house style cover every game. The port
+keeps the Swift type and member names, and it keeps everything a player or a
+peer can observe: the saved profile (`profile.v1`) and garage builds
+(`garage.build.v1`) read the same, the LAN wire format is bit-identical, and a
+track seed generates the same circuit. Purchases use StoreKit's original
+transaction queue.
+
 ## Boundary
 
 | Shared now | Game-specific |
