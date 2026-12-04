@@ -63,6 +63,9 @@ tokens over the wire and expand them on each client.
   Content is data in `Games/<name>/` (see [Games/README.md](Games/README.md)).
 - Always delete unused assets when removing or replacing their last use.
   Check game data, tools, and reference projects before deleting shared assets.
+- Size textures for their in-game scale. Prefer the smallest image that preserves
+  the needed detail, and aim for power-of-two dimensions. For example, 256 × 512
+  is appropriate for the Dordogne 4 × 4 tree sheet.
 - Configuration is cvars and commands ([CONSOLE.md](CONSOLE.md)), never
   environment variables or compile-time switches.
 - User-facing text goes through `L10n` and `Resources/Strings/<locale>.json`
