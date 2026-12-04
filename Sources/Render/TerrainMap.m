@@ -211,8 +211,10 @@ static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
     float left = column / (float)columns, right = (column + 1) / (float)columns;
     float upper = row / (float)atlasRows, lower = (row + 1) / (float)atlasRows;
     simd_float3 top = base + (simd_float3){0, height, 0};
-    const simd_float4 baseColor = {0.75f, 0.75f, 0.75f, 1};
-    const simd_float4 tipColor = {1, 1, 1, 1};
+    float tipBrightness = 0.5f + 0.3f * ForestRandom(seed ^ 0x9e3779b9u);
+    float baseBrightness = 0.7f * tipBrightness;
+    const simd_float4 baseColor = {baseBrightness, baseBrightness, baseBrightness, 1};
+    const simd_float4 tipColor = {tipBrightness, tipBrightness, tipBrightness, 1};
 
     // Three upright planes share the trunk and keep their orientation as the camera moves.
     for (int plane = 0; plane < 3; plane++) {
