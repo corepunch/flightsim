@@ -356,8 +356,10 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
     _focusOutline = nil;
     for (UIScreenControl *control in _controls) {
         if (![control.action isEqualToString:action]) continue;
-        CGRect rect = CGRectInset(control.rect, 0, (CGRectGetHeight(control.rect) - ScreenToolbarPrimaryHeight) / 2 - 3);
-        _focusOutline = UISkinSurfaceWithAccent(rect, UIButtonAccent, _accent);
+        ScreenRect frame = ScreenToolbarFocusFrame((ScreenRect){ CGRectGetMinX(control.rect), CGRectGetMinY(control.rect),
+                                                                   CGRectGetWidth(control.rect), CGRectGetHeight(control.rect) });
+        _focusOutline = UISkinSurfaceWithAccent(CGRectMake(frame.x, frame.y, frame.width, frame.height),
+                                                UIButtonAccent, _accent);
         _focusOutline.fillColor = SKColor.clearColor;
         _focusOutline.zPosition = 2;
         [_toolbar addChild:_focusOutline];
