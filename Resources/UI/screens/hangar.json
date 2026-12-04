@@ -1,4 +1,4 @@
-{ "type": "Screen", "children": [
+{ "type": "Screen", "fullWidth": true, "children": [
     { "type": "Toolbar", "title": "hangar.title", "children": [
         { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" },
         { "type": "Readout", "dataSource": "credits" },
@@ -6,8 +6,5 @@
         { "type": "Button", "action": "next", "title": "$next", "icon": "next", "visible": "$continues" },
         { "type": "Button", "action": "offer", "title": "$offer", "icon": "confirm", "role": "primary", "enabled": "$canActivate" }
     ] },
-    { "type": "Grid", "id": "showroom", "columns": [3, 2], "children": [
-        { "type": "View", "id": "preview" },
-        { "type": "View", "id": "details" }
-    ] }
+    { "type": "View", "id": "showroom" }
 ] }

@@ -699,6 +699,7 @@ static inline void UISetRoundedBar(SKShapeNode *bar, CGFloat width, CGFloat heig
 typedef ScreenSkinStyle UISkinStyle;
 UISkinStyle UIThemeStyle(void);
 #define UIAccent UIThemeColor(@"accent")
+#define UISelectionCyan UIThemeColor(@"selectionCyan")
 
 typedef NS_ENUM(NSInteger, UIButtonLook) {
     UIButtonQuiet,      // an outline tinted with the ink: an ordinary choice
@@ -709,11 +710,14 @@ typedef NS_ENUM(NSInteger, UIButtonLook) {
 SKShapeNode *UISkinButton(CGRect rect, NSString *text, UIButtonLook look, CGFloat fontSize, NSUInteger lines);
 // The same surface without a label, for a control that draws its own content.
 SKShapeNode *UISkinSurface(CGRect rect, UIButtonLook look);
+SKShapeNode *UISkinSurfaceWithAccent(CGRect rect, UIButtonLook look, UIRGB accent);
 // The skin's card: the surface behind a row, a panel or a group of readouts.
 // The selected card takes the accent.
 SKShapeNode *UISkinCard(CGRect rect, BOOL selected);
+SKShapeNode *UISkinCardWithAccent(CGRect rect, BOOL selected, UIRGB accent);
 // A capsule holding a value, such as the credits in a toolbar. Its origin is its centre.
 SKNode *UISkinPill(NSString *text, CGFloat height);
+SKNode *UISkinPillWithAccent(NSString *text, CGFloat height, UIRGB accent);
 CGFloat UISkinPillWidth(NSString *text, CGFloat height);
 // A shade of the background that is full at its top edge and gone at its
 // bottom: it keeps controls readable over art without boxing them in.
@@ -872,6 +876,8 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size);
 // nil when the tree is missing or breaks the language. Add it at the origin.
 + (instancetype)screenNamed:(NSString *)name size:(CGSize)size insets:(ScreenInsets)insets
                      values:(NSDictionary<NSString *, id> *)values delegate:(id<UIScreenDelegate>)delegate;
++ (instancetype)screenNamed:(NSString *)name size:(CGSize)size insets:(ScreenInsets)insets
+                     values:(NSDictionary<NSString *, id> *)values accent:(UIRGB)accent delegate:(id<UIScreenDelegate>)delegate;
 @property (nonatomic, readonly) BOOL compact;
 @property (nonatomic, readonly) CGRect bar, body;       // the toolbar's plate and the region under it
 // The frame of the node with this "id", or of the button with this "action";

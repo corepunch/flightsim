@@ -3,14 +3,22 @@
   "missionCredits": 450,
   "starCredits": 150,
   "items": [
-    { "id": 0, "title": "{#hangar.frontier}", "detail": "{#hangar.frontier_detail}", "price": 0, "choice": "frontier" },
-    { "id": 1, "title": "{#hangar.kite}", "detail": "{#hangar.kite_detail}", "price": 1800, "choice": "kite", "unlock": 2 },
-    { "id": 2, "title": "{#hangar.osprey}", "detail": "{#hangar.osprey_detail}", "price": 2800, "choice": "osprey", "unlock": 3 },
-    { "id": 3, "title": "{#hangar.weapon}", "detail": "{#hangar.weapon_detail}", "price": 1200, "previewModel": "pulse-amplifier", "parameters": { "gunDamage": 1.18 } },
-    { "id": 4, "title": "{#hangar.engine}", "detail": "{#hangar.engine_detail}", "price": 1100, "previewModel": "boost-capacitor", "parameters": { "boostRecharge": 1.22 } },
-    { "id": 5, "title": "{#hangar.shield}", "detail": "{#hangar.shield_detail}", "price": 1400, "previewModel": "shield-generator", "parameters": { "shield": 0.25 } },
-    { "id": 6, "title": "{#hangar.missiles}", "detail": "{#hangar.missiles_detail}", "price": 900, "previewModel": "torpedo-rack", "parameters": { "secondaryRounds": 2, "secondaryDamage": 1.15 } },
-    { "id": 7, "title": "{#hangar.rail}", "detail": "{#hangar.rail_detail}", "price": 1600, "previewModel": "rail-cannon", "unlock": 3, "parameters": { "gunSpeed": 1.65, "gunInterval": 2.4, "gunEnergy": 1.8, "gunDamage": 2.1 } },
-    { "id": 8, "title": "{#hangar.armor}", "detail": "{#hangar.armor_detail}", "price": 1000, "previewModel": "hull-plating", "parameters": { "hull": 0.25 } }
+    {"id": 0, "category": "{#hangar.ships}", "title": "{#hangar.frontier}", "detail": "{#hangar.frontier_detail}", "price": 0, "choice": "frontier", "artCell": 0},
+    {"id": 1, "category": "{#hangar.ships}", "title": "{#hangar.kite}", "detail": "{#hangar.kite_detail}", "price": 1800, "choice": "kite", "artCell": 1, "unlock": 2},
+    {"id": 2, "category": "{#hangar.ships}", "title": "{#hangar.osprey}", "detail": "{#hangar.osprey_detail}", "price": 2800, "choice": "osprey", "artCell": 2, "unlock": 3},
+    {"id": 3, "category": "{#hangar.lasers}", "title": "{#hangar.weapon} I", "detail": "{#hangar.weapon_detail}", "price": 1200, "parameters": {"gunDamage": 1.18}, "artCell": 4, "slot": "primary"},
+    {"id": 9, "category": "{#hangar.lasers}", "title": "{#hangar.weapon} II", "detail": "{#hangar.weapon_detail}", "price": 1950, "parameters": {"gunDamage": 1.3}, "artCell": 5, "slot": "primary", "unlock": 2},
+    {"id": 10, "category": "{#hangar.lasers}", "title": "{#hangar.weapon} III", "detail": "{#hangar.weapon_detail}", "price": 3100, "parameters": {"gunDamage": 1.44}, "artCell": 6, "slot": "primary", "unlock": 5},
+    {"id": 11, "category": "{#hangar.lasers}", "title": "{#hangar.weapon} IV", "detail": "{#hangar.weapon_detail}", "price": 4800, "parameters": {"gunDamage": 1.6}, "artCell": 7, "slot": "primary", "unlock": 8},
+    {"id": 7, "category": "{#hangar.lasers}", "title": "{#hangar.rail}", "detail": "{#hangar.rail_detail}", "price": 1600, "unlock": 3, "parameters": {"gunSpeed": 1.65, "gunInterval": 2.4, "gunEnergy": 1.8, "gunDamage": 2.1}, "artCell": 16},
+    {"id": 6, "category": "{#hangar.torpedoes}", "title": "{#hangar.missiles} I", "detail": "{#hangar.missiles_detail}", "price": 900, "parameters": {"secondaryRounds": 2, "secondaryDamage": 1.15}, "artCell": 8, "slot": "secondary"},
+    {"id": 12, "category": "{#hangar.torpedoes}", "title": "{#hangar.missiles} II", "detail": "{#hangar.missiles_detail}", "price": 1750, "parameters": {"secondaryRounds": 2, "secondaryDamage": 1.32}, "artCell": 9, "slot": "secondary", "unlock": 2},
+    {"id": 13, "category": "{#hangar.torpedoes}", "title": "{#hangar.missiles} III", "detail": "{#hangar.missiles_detail}", "price": 2800, "parameters": {"secondaryRounds": 3, "secondaryDamage": 1.52}, "artCell": 10, "slot": "secondary", "unlock": 5},
+    {"id": 14, "category": "{#hangar.torpedoes}", "title": "{#hangar.missiles} IV", "detail": "{#hangar.missiles_detail}", "price": 4400, "parameters": {"secondaryRounds": 3, "secondaryDamage": 1.75}, "artCell": 11, "slot": "secondary", "unlock": 8},
+    {"id": 4, "category": "{#hangar.engines}", "title": "{#hangar.engine} I", "detail": "{#hangar.engine_detail}", "price": 1100, "parameters": {"boostRecharge": 1.22}, "artCell": 12, "slot": "boost"},
+    {"id": 15, "category": "{#hangar.engines}", "title": "{#hangar.engine} II", "detail": "{#hangar.engine_detail}", "price": 2250, "parameters": {"boostRecharge": 1.45}, "artCell": 13, "slot": "boost", "unlock": 4},
+    {"id": 5, "category": "{#hangar.defense}", "title": "{#hangar.shield} I", "detail": "{#hangar.shield_detail}", "price": 1400, "parameters": {"shield": 0.25}, "artCell": 14, "slot": "shield"},
+    {"id": 16, "category": "{#hangar.defense}", "title": "{#hangar.shield} II", "detail": "{#hangar.shield_detail}", "price": 2600, "parameters": {"shield": 0.45}, "artCell": 15, "slot": "shield", "unlock": 4},
+    {"id": 8, "category": "{#hangar.defense}", "title": "{#hangar.armor}", "detail": "{#hangar.armor_detail}", "price": 1000, "parameters": {"hull": 0.25}, "artCell": 17}
   ]
 }
