@@ -95,6 +95,7 @@ Made for this project:
   `Games/KestrelFrontier/Campaign/campaign.json` and `Games/KestrelFrontier/Levels/`
 - The Bastion briefing and Hangar debrief backdrops and character portraits in `Games/KestrelFrontier/Briefing/`,
   illustrated with ImageGen
+- Static Hangar illustrations of equipment and ships in `Games/KestrelFrontier/UI/Hangar/catalog-atlas.png`, generated with ImageGen.
 - Tactical schematics rendered from the capital ship meshes by
   `Games/KestrelFrontier/Art/build_schematics.py`
 - Asteroids, mines, escape pods, containers, nav buoys and the jump gate,

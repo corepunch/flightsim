@@ -67,6 +67,7 @@ static NSInteger TreeInteger(id value, NSInteger fallback) {
 @property NSInteger parent, columns;
 @property ScreenButtonRole role;
 @property double weight;
+@property BOOL fullWidth;
 @property BOOL clear, readable, scrolls;
 @property(nonatomic, copy) NSString *identifier, *title, *kicker, *action, *icon, *dataSource;
 @property(nonatomic, strong) id visible, enabled, selected;
@@ -108,6 +109,7 @@ static void TreeRead(id json, NSInteger parent, double weight, NSMutableArray<Tr
     n.kind = kind;
     n.parent = parent;
     n.weight = weight;
+    n.fullWidth = [o[@"fullWidth"] isKindOfClass:NSNumber.class] && [o[@"fullWidth"] boolValue];
     n.identifier = TreeString(o[@"id"]);
     n.title = TreeString(o[@"title"]);
     n.kicker = TreeString(o[@"kicker"]);
@@ -529,6 +531,7 @@ static CGRect TreeFrame(ScreenRect r) {
         s->role = n.role;
         s->columns = (int)n.columns;
         s->weight = n.weight;
+        s->fullWidth = n.fullWidth;
         s->hidden = [self hidden:i];
         s->readable = n.readable;
         s->scrolls = n.scrolls;

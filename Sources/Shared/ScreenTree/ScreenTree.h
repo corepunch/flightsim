@@ -106,6 +106,7 @@ static inline bool ScreenWordListHas(const char *list, const char *word) {
 // private options.
 static inline const char *ScreenNodeAttributes(ScreenNodeKind kind) {
     switch (kind) {
+        case ScreenNodeScreen: return "fullWidth";
         case ScreenNodeToolbar: return "title kicker style";
         case ScreenNodeButton: return "action title icon role visible enabled selected";
         case ScreenNodeReadout: return "dataSource visible";
@@ -197,7 +198,7 @@ typedef struct {
     int columns;                // UniformGrid
     double weight;              // a Grid child's share of the row
     bool hidden;                // bound "visible" is false: takes no room
-    bool readable, scrolls;
+    bool readable, scrolls, fullWidth;
     // What the renderer measured with the skin's fonts: a Button's label, a
     // Readout's whole width, a Toolbar's title.
     double contentWidth;
@@ -334,7 +335,9 @@ static inline ScreenChrome ScreenTreeSolve(ScreenNode *nodes, int count, double 
     chrome.lane = chrome.row;
     double bodyTop = ScreenMin(height, barBottom + ScreenBodyGap);
     double bodyBottom = ScreenMax(bodyTop, height - safe.bottom - (chrome.compact ? 8 : 16));
-    chrome.body = (ScreenRect){ side, bodyTop, ScreenMax(0, width - 2 * side), bodyBottom - bodyTop };
+    double bodySide = count && nodes[0].fullWidth
+        ? ScreenMin(width / 2, ScreenMax(safe.left, safe.right) + 10) : side;
+    chrome.body = (ScreenRect){ bodySide, bodyTop, ScreenMax(0, width - 2 * bodySide), bodyBottom - bodyTop };
     for (int i = 0; i < count; i++) {
         nodes[i].frame = (ScreenRect){ 0, 0, 0, 0 };
         nodes[i].collapsed = false;

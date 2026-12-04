@@ -1,6 +1,7 @@
 {
   "style": "neon",
   "colors": {
+    "selectionCyan": [0.08, 0.96, 0.96],
     "accent": [
       1.0,
       0.66,

@@ -118,7 +118,7 @@ dictionaries around:
 | `Data/Styles/*.json` | `MaterialSpec` | Render/CapitalView.m |
 | `Data/rules.json` | `GameRules` | the game module |
 | `Data/shop.json` | `ShopCatalog` and `ShopItem`, with prices, availability and game-defined parameters | Shared |
-| `Data/showroom.json` | Equipment geometry and materials for the shop's live preview | Render |
+| `UI/Hangar/catalog-atlas.png` | Thumbnail atlas for ships and equipment | UI |
 | `Campaign/campaign.json` | `CampaignMission`, `MissionBriefing`, `MissionDebrief`, `StoryDefaults`, `CampaignAchievement` | Story |
 | `Audio/Radio/catalog.json` | `RadioLine` (caption key, reference text, recording without a spoken callsign) | Audio |
 | `Story/characters.json`, `Story/rooms.json` | `StoryCharacter`, `StoryRoom` | Story |

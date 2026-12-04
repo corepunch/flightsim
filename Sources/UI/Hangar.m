@@ -1,19 +1,46 @@
 #import "UI.h"
 #import "Shop.h"
-#import "ShopCore/ShopCore.h"
 #import "Audio.h"
-#import "Render.h"
+#import <ImageIO/ImageIO.h>
+
+static const CGFloat HangarGap = 8, HangarTabHeight = 38;
 
 static NSString *Credits(NSInteger amount) {
     return [@"₵" stringByAppendingString:[NSNumberFormatter localizedStringFromNumber:@(amount)
                                                                          numberStyle:NSNumberFormatterDecimalStyle]];
 }
 
-static SKShapeNode *RoundedPanel(CGRect rect, CGFloat radius, SKColor *fill, SKColor *stroke) {
-    SKShapeNode *node = [SKShapeNode shapeNodeWithRect:rect cornerRadius:radius];
-    node.fillColor = fill;
-    node.strokeColor = stroke;
-    return node;
+static SKSpriteNode *HangarArtwork(int cell, CGRect frame) {
+    if (cell < 0 || cell >= ShopArtColumns * ShopArtRows) return nil;
+    NSURL *url = FSURL(@"UI/Hangar", @"catalog-atlas", @"png");
+    if (!url) return nil;
+    static NSCache<NSURL *, SKTexture *> *textures;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        textures = [NSCache new];
+        textures.countLimit = 4;
+    });
+    SKTexture *texture = [textures objectForKey:url];
+    if (!texture) {
+        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+        CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+        if (source) CFRelease(source);
+        if (!image) return nil;
+        texture = [SKTexture textureWithCGImage:image];
+        CGImageRelease(image);
+        [textures setObject:texture forKey:url];
+    }
+    CGFloat width = 1.0 / ShopArtColumns, height = 1.0 / ShopArtRows;
+    // Atlas cells count down from the top left. SpriteKit samples from the bottom left.
+    CGRect tile = CGRectMake((cell % ShopArtColumns) * width, (ShopArtRows - 1 - cell / ShopArtColumns) * height,
+                              width, height);
+    // Leave a sampling gutter around each thumbnail while removing blank atlas padding.
+    tile = CGRectInset(tile, width / 32, height / 32);
+    SKSpriteNode *sprite = [SKSpriteNode spriteNodeWithTexture:[SKTexture textureWithRect:tile inTexture:texture]];
+    CGFloat scale = MIN(CGRectGetWidth(frame) / sprite.size.width, CGRectGetHeight(frame) / sprite.size.height);
+    [sprite setScale:scale];
+    sprite.position = RectCenter(frame);
+    return sprite;
 }
 
 static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *color, CGFloat width, BOOL heading) {
@@ -45,22 +72,261 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 }
 @end
 
+// The shelf owns the clipped card strip and keeps its offset across wallet updates.
+@interface HangarShelf : SKNode
+@property (nonatomic) CGFloat offset;
+- (void)layoutIn:(CGRect)area viewportWidth:(CGFloat)viewportWidth
+            cards:(NSArray<SKNode *> *)cards categories:(NSArray<NSString *> *)titles
+       category:(NSUInteger)category cardWidth:(CGFloat)width cardHeight:(CGFloat)height;
+- (NSUInteger)cardAt:(CGPoint)point;
+- (NSUInteger)categoryAt:(CGPoint)point;
+- (BOOL)containsCardsAt:(CGPoint)point;
+- (void)revealCard:(NSUInteger)index;
+- (void)beginDrag;
+- (void)dragToOffset:(CGFloat)offset;
+- (void)endDragWithMomentum:(BOOL)momentum;
+- (void)advanceScrolling;
+@end
+
+@implementation HangarShelf {
+    SKNode *_row;
+    CGRect _viewport;
+    NSArray<NSValue *> *_categoryFrames;
+    CGFloat _step, _cardWidth, _limit, _leading;
+    NSUInteger _count;
+    HorizontalScrollMotion _motion;
+    CFTimeInterval _dragSampleTime, _scrollTime;
+    CGFloat _dragSampleOffset, _dragVelocity;
+    BOOL _tracking;
+}
+
+- (void)layoutIn:(CGRect)area viewportWidth:(CGFloat)viewportWidth
+            cards:(NSArray<SKNode *> *)cards categories:(NSArray<NSString *> *)titles
+       category:(NSUInteger)category cardWidth:(CGFloat)width cardHeight:(CGFloat)height {
+    [self removeAllChildren];
+    const CGFloat gap = HangarGap, tabHeight = HangarTabHeight;
+    CGFloat tabBottom = CGRectGetMinY(area);
+    _viewport = CGRectMake(0, tabBottom + tabHeight + gap, viewportWidth, height);
+    _row = [SKNode node];
+    SKCropNode *crop = [SKCropNode node];
+    SKSpriteNode *mask = [SKSpriteNode spriteNodeWithColor:SKColor.whiteColor size:_viewport.size];
+    mask.position = RectCenter(_viewport);
+    crop.maskNode = mask;
+    [crop addChild:_row];
+    [self addChild:crop];
+    _cardWidth = width;
+    _step = width + gap;
+    _count = cards.count;
+    CGFloat contentWidth = _step * _count - gap;
+    // The safe area supplies the resting gutters; the clip and touch area span the display.
+    _limit = MAX(0, contentWidth - CGRectGetWidth(area));
+    _leading = MAX(CGRectGetMinX(area), CGRectGetMidX(area) - contentWidth / 2);
+    for (NSUInteger i = 0; i < _count; i++) {
+        cards[i].position = CGPointMake(i * _step, 0);
+        [_row addChild:cards[i]];
+    }
+    [self positionCards];
+
+    CGFloat tabsWidth = MIN(CGRectGetWidth(area), 960);
+    CGFloat tabStep = tabsWidth / titles.count;
+    CGFloat left = CGRectGetMidX(area) - tabsWidth / 2;
+    NSMutableArray *frames = [NSMutableArray arrayWithCapacity:titles.count];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        CGRect tab = CGRectMake(left + i * tabStep + 2, tabBottom,
+                                tabStep - 4, tabHeight);
+        CGFloat fontSize = tabStep < 85 ? 11 : 14;
+        NSString *title = titles[i].localizedUppercaseString;
+        if (i == category) {
+            [self addChild:UISkinSurfaceWithAccent(tab, UIButtonFilled, UISelectionCyan)];
+            SKLabelNode *label = UIButtonLabel(title, fontSize, RectCenter(tab));
+            label.fontColor = UISkinOnAccent();
+            UIFitControlLabel(label, CGRectGetWidth(tab) - 12);
+            [self addChild:label];
+        } else [self addChild:UISkinButton(tab, title, UIButtonQuiet, fontSize, 1)];
+        [frames addObject:BoxRect(tab)];
+    }
+    _categoryFrames = frames;
+}
+
+- (void)positionCards {
+    _row.position = PointAdd(_viewport.origin, CGPointMake(_leading - _motion.offset, 0));
+}
+
+- (CGFloat)offset { return _motion.offset; }
+
+- (void)setOffset:(CGFloat)offset {
+    _motion = (HorizontalScrollMotion){ .offset = MAX(0, MIN(_limit, offset)) };
+    [self positionCards];
+}
+
+- (void)beginDrag {
+    _tracking = YES;
+    _motion.velocity = _dragVelocity = 0;
+    _dragSampleTime = CACurrentMediaTime();
+    _dragSampleOffset = _motion.offset;
+}
+
+- (void)dragToOffset:(CGFloat)offset {
+    if (!_tracking || _limit <= 0) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    _motion.offset = HorizontalScrollRubberBand(offset, _limit, CGRectGetWidth(_viewport));
+    if (now - _dragSampleTime >= 1.0 / 120) {
+        CGFloat sample = (_motion.offset - _dragSampleOffset) / (now - _dragSampleTime);
+        _dragVelocity = 0.72 * sample + 0.28 * _dragVelocity;
+        _dragSampleTime = now;
+        _dragSampleOffset = _motion.offset;
+    }
+    [self positionCards];
+}
+
+- (void)endDragWithMomentum:(BOOL)momentum {
+    if (!_tracking) return;
+    _tracking = NO;
+    _scrollTime = CACurrentMediaTime();
+    if (momentum && _scrollTime - _dragSampleTime < 0.09)
+        _motion.velocity = MAX(-2500, MIN(2500, _dragVelocity));
+}
+
+- (void)advanceScrolling {
+    CFTimeInterval now = CACurrentMediaTime();
+    NSTimeInterval elapsed = _scrollTime ? MIN(0.05, now - _scrollTime) : 0;
+    _scrollTime = now;
+    if (_tracking) return;
+    _motion = HorizontalScrollStep(_motion, _limit, elapsed);
+    [self positionCards];
+}
+
+- (void)revealCard:(NSUInteger)index {
+    CGFloat start = index * _step, end = start + _cardWidth;
+    CGFloat visibleWidth = CGRectGetWidth(_viewport) - 2 * _leading;
+    if (start < self.offset) self.offset = start;
+    else if (end > self.offset + visibleWidth) self.offset = end - visibleWidth;
+}
+
+- (BOOL)containsCardsAt:(CGPoint)point { return CGRectContainsPoint(_viewport, point); }
+
+- (NSUInteger)cardAt:(CGPoint)point {
+    if (![self containsCardsAt:point]) return NSNotFound;
+    CGFloat x = PointSub(point, _row.position).x;
+    if (x < 0 || _step <= 0) return NSNotFound;
+    NSUInteger index = (NSUInteger)(x / _step);
+    return index < _count && x - index * _step < _cardWidth ? index : NSNotFound;
+}
+
+- (NSUInteger)categoryAt:(CGPoint)point {
+    for (NSUInteger i = 0; i < _categoryFrames.count; i++)
+        if (CGRectContainsPoint(UnboxRect(_categoryFrames[i]), point)) return i;
+    return NSNotFound;
+}
+@end
+
+static SKNode *HangarReadout(NSString *name, NSString *value, CGFloat width, BOOL price, BOOL compact) {
+    SKNode *row = [SKNode node];
+    CGFloat height = price ? (compact ? 21 : 25) : (compact ? 16 : 21);
+    CGRect bounds = CGRectMake(0, -height, width, height);
+    if (price) {
+        SKShapeNode *plate = UISkinCard(bounds, NO);
+        plate.fillColor = UIColorWithOpacity(UIInk, 0.13);
+        plate.strokeColor = SKColor.clearColor;
+        [row addChild:plate];
+    } else {
+        SKSpriteNode *line = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIInk, 0.19) size:CGSizeMake(width, 0.5)];
+        line.position = CGPointMake(width / 2, -height);
+        [row addChild:line];
+    }
+    CGFloat inset = price ? 7 : 3;
+    SKLabelNode *label = ShowroomLabel(name.localizedUppercaseString, compact ? 9 : 11,
+        UIColorWithOpacity(UIWhite, 0.65), width * 0.55 - inset, YES);
+    SKLabelNode *amount = ShowroomLabel(value, compact ? 11 : 13, SKColor.whiteColor, width * 0.45 - inset, YES);
+    label.verticalAlignmentMode = amount.verticalAlignmentMode = SKLabelVerticalAlignmentModeCenter;
+    amount.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
+    label.position = CGPointMake(inset, -height / 2);
+    amount.position = CGPointMake(width - inset, -height / 2);
+    [row addChild:label];
+    [row addChild:amount];
+    return row;
+}
+
+static NSArray<SKNode *> *HangarCardRows(const ShopItem *item, const ShipDef *equippedShip, ShopOffer offer,
+                                        CGFloat width, BOOL compact, NSString *message) {
+    CGFloat textWidth = width - 2 * (compact ? 10 : 13);
+    HangarItemCopy *copy = HangarItemText(offer.owned, offer.equipped, offer.unlocked, item->choice != nil, item->unlock);
+    NSMutableArray<SKNode *> *rows = [NSMutableArray array];
+    [rows addObject:ShowroomLabel(L10nExpand(item->title).localizedUppercaseString, compact ? 16 : 19,
+                                   SKColor.whiteColor, textWidth, YES)];
+    [rows addObject:HangarReadout(offer.owned ? copy.status : L10n(@"hangar.price"),
+                                    offer.owned ? @"" : Credits(item->price), textWidth, YES, compact)];
+
+    HangarGunReadout gun = HangarGunStats(item, equippedShip);
+    if (gun.fireRate > 0) {
+        NSString *rate = [NSString localizedStringWithFormat:@"%.1f", gun.fireRate];
+        NSString *energy = [NSString localizedStringWithFormat:@"%.0f", gun.energyPerSecond];
+        [rows addObject:HangarReadout(L10n(@"hangar.damage_buff"), [NSString localizedStringWithFormat:@"%+.0f%%", gun.damageBonus], textWidth, NO, compact)];
+        [rows addObject:HangarReadout(L10n(@"hangar.fire_rate"), L10nFormat(@"hangar.rounds_per_second", rate), textWidth, NO, compact)];
+        [rows addObject:HangarReadout(L10n(@"hangar.energy_use"), L10nFormat(@"hangar.energy_per_second", energy), textWidth, NO, compact)];
+        [rows addObject:HangarReadout(L10n(@"hangar.range"), L10nFormat(@"units.m_short", (int)lroundf(gun.range)), textWidth, NO, compact)];
+    } else {
+        const ShipDef *ship = item->choice ? ShipDefNamed(item->choice) : NULL;
+        for (NSString *stat in HangarShipStats(ship, NULL))
+            [rows addObject:ShowroomLabel(stat, compact ? 11 : 13, UIColorWithOpacity(UIInk, 1), textWidth, YES)];
+        [rows addObject:ShowroomLabel(HangarEquipmentDetail(item), compact ? 11 : 13,
+                                       UIColorWithOpacity(UIWhite, 0.82), textWidth, NO)];
+    }
+    if (message.length)
+        [rows addObject:ShowroomLabel(message, 11, UIColorWithOpacity(UIAmber, 1), textWidth, NO)];
+    else if (!offer.unlocked)
+        [rows addObject:ShowroomLabel(copy.status, compact ? 9 : 10, UIColorWithOpacity(UIWhite, 0.57), textWidth, NO)];
+    else if (!offer.owned && item->price > offer.balance)
+        [rows addObject:ShowroomLabel(L10nFormat(@"hangar.insufficient", Credits(item->price - offer.balance)),
+                                       compact ? 9 : 10, UIColorWithOpacity(UIWhite, 0.57), textWidth, NO)];
+    return rows;
+}
+
+static CGFloat HangarCardTextHeight(NSArray<SKNode *> *rows, BOOL compact) {
+    CGFloat spacing = compact ? 2 : 3, height = compact ? 10 : 13;
+    for (SKNode *row in rows) height += CGRectGetHeight([row calculateAccumulatedFrame]) + spacing;
+    return height;
+}
+
+static SKNode *HangarCard(const ShopItem *item, NSArray<SKNode *> *rows, CGSize size,
+                          CGFloat textHeight, BOOL selected) {
+    SKNode *card = [SKNode node];
+    CGRect bounds = CGRectInset(RectWithSize(size), 0.5, 0.5);
+    [card addChild:UISkinCardWithAccent(bounds, selected, UISelectionCyan)];
+    BOOL compact = size.height < 300;
+    CGFloat inset = compact ? 10 : 13, spacing = compact ? 2 : 3;
+    // Keep an illustration visible even when the smallest viewport clips secondary notes.
+    CGFloat divider = MIN(size.height * 0.72, textHeight);
+    CGRect illustration = RectInsetEdges(bounds, 5, 5, 5, divider + spacing);
+    SKSpriteNode *art = HangarArtwork(item->artCell, illustration);
+    if (art) [card addChild:art];
+
+    CGFloat y = divider - spacing;
+    for (SKNode *row in rows) {
+        CGFloat height = CGRectGetHeight([row calculateAccumulatedFrame]);
+        if (y - height < 3) break;
+        row.position = CGPointMake(inset, y);
+        [card addChild:row];
+        y -= height + spacing;
+    }
+    return card;
+}
+
 @interface HangarScene () <UIScreenDelegate>
 @end
 
 @implementation HangarScene {
     UIScreenView *_screen;
     UIHover *_hover;
-    ShopShowroom *_showroom;
-    TextViewport *_details;
-    ShowroomButton *_previous, *_next, *_confirm, *_cancel;
+    HangarShelf *_shelf;
+    NSArray<NSString *> *_categories;
+    NSArray<NSNumber *> *_cardIndexes;
+    ShowroomButton *_confirm, *_cancel;
     __weak ShowroomButton *_pressed;
-    NSArray<NSValue *> *_dotRects;
-    CGRect _preview;
-    CGFloat _detailOffset;
     NSUInteger _selection;
-    NSValue *_click, *_swipeStart;
-    CGPoint _swipeEnd;
+    NSValue *_click, *_dragStart;
+    CGFloat _dragOffset;
+    BOOL _draggingCards;
     NSString *_message, *_continuation, *_packPrice, *_receivedPrice;
     NSString *_focusedAction;
     InputAction _command;
@@ -87,10 +353,15 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     int ship = _wallet ? _wallet.loadout.ship : 0;
     for (int i = 0; _catalog && i < _catalog->count; i++)
         if (_catalog->items[i].choice && _catalog->items[i].identifier == ship) { _selection = i; break; }
-    _click = nil;
-    _swipeStart = nil;
+    for (int i = 0; _catalog && i < _catalog->count; i++)
+        if ([_catalog->items[i].slot isEqualToString:@"primary"]) { _selection = i; break; }
+    NSMutableOrderedSet<NSString *> *categories = [NSMutableOrderedSet orderedSet];
+    for (int i = 0; _catalog && i < _catalog->count; i++)
+        [categories addObject:_catalog->items[i].category ?: @""];
+    _categories = categories.array;
+    _shelf = [HangarShelf node];
+    _click = _dragStart = nil;
     _command = 0;
-    _detailOffset = 0;
     _message = nil;
     _confirming = NO;
     _focusedAction = @"offer";
@@ -107,12 +378,15 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 
 - (void)selectOffer:(NSUInteger)index {
     if (index == _selection) return;
+    NSString *previous = _catalog->items[_selection].category;
     _selection = index;
+    if (![previous isEqualToString:_catalog->items[index].category]) _shelf.offset = 0;
     _focusedAction = @"offer";
-    _detailOffset = 0;
     _message = nil;
     [[GameAudio shared] play:@"ui-hover"];
     [self reload];
+    NSUInteger card = [_cardIndexes indexOfObject:@(_selection)];
+    if (card != NSNotFound) [_shelf revealCard:card];
 }
 
 - (void)page:(NSInteger)step {
@@ -152,89 +426,38 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     [self reload];
 }
 
-- (void)layoutPreview:(CGRect)area item:(const ShopItem *)item {
-    _preview = CGRectInset(area, 0, 4);
-    CGRect podium = RectInsetEdges(_preview, 0, 0, 0, 32);
-    [self addChild:UISkinCard(podium, NO)];
-    if (!_showroom) _showroom = [[ShopShowroom alloc] initWithViewportSize:podium.size];
-    [_showroom removeFromParent];
-    [_showroom layoutIn:podium];
-    [_showroom showShip:item->choice equipment:item->previewModel];
-    [self addChild:_showroom];
-
-    CGFloat y = CGRectGetMinY(_preview), width = CGRectGetWidth(_preview);
-    CGFloat dot = MIN(ShopPageDotSize, (width - 16) / (2 * _catalog->count + 2));
-    CGFloat selected = dot * ShopPageDotSelectedWidth / ShopPageDotSize;
-    CGFloat total = 2 * dot * (_catalog->count - 1) + selected;
-    CGFloat left = CGRectGetMidX(_preview) - total / 2;
-    NSMutableArray *dots = [NSMutableArray arrayWithCapacity:_catalog->count];
+- (void)layoutShelf:(CGRect)area {
+    NSString *category = _catalog->items[_selection].category ?: @"";
+    CGFloat available = CGRectGetWidth(area);
+    // A half card at the trailing edge makes the horizontal scroll affordance visible.
+    CGFloat visibleWidth = self.size.width - CGRectGetMinX(area);
+    CGFloat width = MIN(available, MAX(160, (visibleWidth - 3 * HangarGap) / 3.5));
+    CGFloat height = CGRectGetHeight(area) - HangarTabHeight - HangarGap;
+    if (height < 90 || width < 100 || !_categories.count) return;
+    NSMutableArray *cards = [NSMutableArray array], *indices = [NSMutableArray array];
+    NSMutableArray<NSArray<SKNode *> *> *rows = [NSMutableArray array];
+    const ShipDef *equippedShip = ShipDefNamed(CampaignHangarShip(_wallet.loadout.ship));
+    CGFloat textHeight = 0;
     for (int i = 0; i < _catalog->count; i++) {
-        BOOL current = i == _selection;
-        CGFloat w = current ? selected : dot;
-        CGRect rect = CGRectMake(left, y + 12, w, dot);
-        [self addChild:RoundedPanel(rect, dot / 2, current ? UIColorWithOpacity(UIAccent, 1) :
-                                   UIColorWithOpacity(UIWhite, 0.22), SKColor.clearColor)];
-        [dots addObject:BoxRect(CGRectInset(rect, -dot / 2, -10))];
-        left += w + dot;
+        const ShopItem *item = &_catalog->items[i];
+        if (![(item->category ?: @"") isEqualToString:category]) continue;
+        ShopOffer offer = ShopOfferForItem(_wallet, _catalog, item);
+        NSArray *labels = HangarCardRows(item, equippedShip, offer, width, height < 300, i == _selection ? _message : nil);
+        textHeight = MAX(textHeight, HangarCardTextHeight(labels, height < 300));
+        [rows addObject:labels];
+        [indices addObject:@(i)];
     }
-    _dotRects = dots;
-    CGFloat side = MIN(40, CGRectGetWidth(podium) * 0.2);
-    _previous = [[ShowroomButton alloc] initWithTitle:@"‹"
-        rect:CGRectMake(CGRectGetMinX(podium) + 10, CGRectGetMidY(podium) - side / 2, side, side)
-        look:UIButtonQuiet enabled:_catalog->count > 1];
-    _next = [[ShowroomButton alloc] initWithTitle:@"›"
-        rect:CGRectMake(CGRectGetMaxX(podium) - side - 10, CGRectGetMidY(podium) - side / 2, side, side)
-        look:UIButtonQuiet enabled:_catalog->count > 1];
-    [self addChild:_previous];
-    [self addChild:_next];
-}
-
-- (void)layoutDetails:(CGRect)area item:(const ShopItem *)item offer:(ShopOffer)offer
-                 copy:(HangarItemCopy *)copy compact:(BOOL)compact {
-    CGFloat width = CGRectGetWidth(area), top = -6;
-    SKNode *content = [SKNode node];
-    NSMutableArray<SKLabelNode *> *lines = [NSMutableArray arrayWithObject:
-        ShowroomLabel(L10nExpand(item->title), compact ? 24 : 32, SKColor.whiteColor, width, YES)];
-    NSInteger shortfall = item->price - offer.balance;
-    if (!offer.owned) {
-        [lines addObject:ShowroomLabel(L10nFormat(@"hangar.price", Credits(item->price)),
-                                      compact ? 16 : 19, UIColorWithOpacity(UIInk, 1), width, YES)];
+    for (NSUInteger i = 0; i < indices.count; i++) {
+        NSUInteger index = [indices[i] unsignedIntegerValue];
+        [cards addObject:HangarCard(&_catalog->items[index], rows[i], CGSizeMake(width, height),
+                                   textHeight, index == _selection)];
     }
-    NSString *status = copy.status;
-    if (status.length) {
-        [lines addObject:ShowroomLabel(status, 13,
-            UIColorWithOpacity(offer.equipped ? UIFriendly : offer.canActivate ? UIInk : UIAmber, 1), width, NO)];
-    }
-    if (!offer.owned && shortfall > 0) {
-        [lines addObject:ShowroomLabel(L10nFormat(@"hangar.insufficient", Credits(shortfall)),
-                                      13, UIColorWithOpacity(UIAmber, 1), width, NO)];
-    } else if (!offer.owned && offer.canActivate) {
-        [lines addObject:ShowroomLabel(L10nFormat(@"hangar.remaining", Credits(-shortfall)),
-                                      13, UIColorWithOpacity(UIInk, 1), width, NO)];
-    }
-    if (_message.length) [lines addObject:ShowroomLabel(_message, 13, UIColorWithOpacity(UIAmber, 1), width, NO)];
-    const ShipDef *ship = item->choice ? ShipDefNamed(item->choice) : NULL;
-    const ShipDef *equipped = ship ? ShipDefNamed(CampaignHangarShip(_wallet.loadout.ship)) : NULL;
-    for (NSString *line in HangarShipStats(ship, equipped))
-        [lines addObject:ShowroomLabel(line, compact ? 13 : 15, UIColorWithOpacity(UIInk, 1), width, NO)];
-    [lines addObject:ShowroomLabel(L10nExpand(item->detail), compact ? 14 : 16, UIColorWithOpacity(UIWhite, 0.65), width, NO)];
-    if (_continuation || self.buyCredits) {
-        [lines addObject:ShowroomLabel(L10n(@"hangar.focus"), 12, UIColorWithOpacity(UIWhite, 0.55), width, NO)];
-    }
-    for (SKLabelNode *label in lines) {
-        label.position = CGPointMake(0, top);
-        [content addChild:label];
-        top -= CGRectGetHeight(label.frame) + (compact ? 5 : 10);
-    }
-    CGFloat height = CGRectGetHeight(area);
-    CGFloat contentTop = CGRectGetMaxY(area) - MAX(0, (height + top) / 2);
-    content.position = CGPointMake(CGRectGetMinX(area), contentTop);
-    SKNode *scrollContent = [SKNode node];
-    [scrollContent addChild:content];
-    _details = [[TextViewport alloc] initWithRect:area content:scrollContent];
-    _detailOffset = MIN(_detailOffset, _details.limit);
-    [_details showOffset:_detailOffset];
-    [self addChild:_details];
+    _cardIndexes = indices;
+    NSMutableArray *titles = [NSMutableArray arrayWithCapacity:_categories.count];
+    for (NSString *title in _categories) [titles addObject:L10nExpand(title)];
+    [_shelf layoutIn:area viewportWidth:self.size.width cards:cards categories:titles category:[_categories indexOfObject:category]
+            cardWidth:width cardHeight:height];
+    [self addChild:_shelf];
 }
 
 - (void)layoutConfirmation:(CGRect)area item:(const ShopItem *)item {
@@ -271,10 +494,8 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     if (!_catalog) return;
     [self removeAllChildren];
     [_hover reset];
-    _next = _previous = _confirm = _cancel = nil;
-    _details = nil;
-    _dotRects = nil;
-    _preview = CGRectNull;
+    _confirm = _cancel = nil;
+    _cardIndexes = nil;
     const ShopItem *item = &_catalog->items[_selection];
     ShopOffer offer = ShopOfferForItem(_wallet, _catalog, item);
     HangarItemCopy *copy = HangarItemText(offer.owned, offer.equipped, offer.unlocked, item->choice != nil, item->unlock);
@@ -284,15 +505,14 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
         @"credits": Credits(_shownBalance), @"next": _continuation ?: @"", @"continues": @(_continuation != nil),
         @"offer": copy.action, @"canActivate": @(!_buying && offer.canActivate),
         @"pack": pack, @"hasPack": @(self.buyCredits != nil), @"canBuyPack": @(!_buying),
-    } delegate:self];
+    } accent:UISelectionCyan delegate:self];
     if (_screen) [self addChild:_screen];
     [_screen registerHover:_hover];
     if (!_confirming) [_screen focusAction:_focusedAction];
 
     CGRect showroom = [_screen frameOf:@"showroom"];
     if (CGRectIsNull(showroom) || CGRectGetWidth(showroom) < 160 || CGRectGetHeight(showroom) < 100) return;
-    [self layoutPreview:[_screen frameOf:@"preview"] item:item];
-    [self layoutDetails:[_screen frameOf:@"details"] item:item offer:offer copy:copy compact:_screen.compact];
+    [self layoutShelf:showroom];
     if (_confirming) [self layoutConfirmation:showroom item:item];
 }
 
@@ -321,8 +541,6 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
         if (CGRectContainsPoint(_cancel.hitRect, point)) return _cancel;
         return nil;
     }
-    if (_previous.enabled && CGRectContainsPoint(_previous.hitRect, point)) return _previous;
-    if (_next.enabled && CGRectContainsPoint(_next.hitRect, point)) return _next;
     return nil;
 }
 
@@ -333,28 +551,38 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     _pressed.alpha = 0.8;
     if (_confirming) return;
     [_screen beginAt:local];
-    _swipeStart = CGRectContainsPoint(_preview, local) ? BoxPoint(local) : nil;
-    _swipeEnd = local;
+    _dragStart = [_shelf containsCardsAt:local] ? BoxPoint(local) : nil;
+    _draggingCards = NO;
+    if (_dragStart) [_shelf beginDrag];
+    _dragOffset = _shelf.offset;
 }
-- (void)pointerDrag:(CGPoint)point { _swipeEnd = PointMultiply(point, self.size); }
+- (void)pointerDrag:(CGPoint)point {
+    if (!_dragStart || _buying || _confirming) return;
+    CGPoint delta = PointSub(PointMultiply(point, self.size), UnboxPoint(_dragStart));
+    if (!_draggingCards) _draggingCards = fabs(delta.x) > 6 && fabs(delta.x) > fabs(delta.y);
+    if (_draggingCards) [_shelf dragToOffset:_dragOffset - delta.x];
+}
 - (void)pointerUp:(CGPoint)point {
     [_screen endPress];
     _pressed.alpha = _pressed.enabled ? 1 : ScreenSkinDisabledOpacity;
     _pressed = nil;
+    if (_dragStart) [_shelf endDragWithMomentum:_draggingCards];
+    _dragStart = nil;
+    _draggingCards = NO;
 }
 - (void)pointerCancel {
+    [_shelf endDragWithMomentum:NO];
     [self pointerUp:CGPointZero];
-    _swipeStart = nil;
 }
-- (void)pointerClick:(CGPoint)point { _click = BoxPoint(point); _swipeStart = nil; }
+- (void)pointerClick:(CGPoint)point { _click = BoxPoint(point); }
 
-- (void)scrollDetails:(CGFloat)delta {
-    _detailOffset = MAX(0, MIN(_details.limit, _detailOffset + delta));
-    [_details showOffset:_detailOffset];
+- (void)pointerScrollHorizontally:(CGFloat)delta at:(CGPoint)point {
+    if (!_dragStart && !_confirming && !_buying && [_shelf containsCardsAt:PointMultiply(point, self.size)])
+        _shelf.offset += delta;
 }
 
 - (void)pointerScroll:(CGFloat)delta at:(CGPoint)point {
-    if (!_confirming && CGRectContainsPoint(_details.rect, PointMultiply(point, self.size))) [self scrollDetails:delta];
+    [self pointerScrollHorizontally:delta at:point];
 }
 
 - (void)clickAt:(CGPoint)point {
@@ -365,19 +593,25 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
         return;
     }
     if ([_screen activateAt:point] || _buying) return;
-    if (button) {
-        if (button == _previous) [self page:-1];
-        else if (button == _next) [self page:1];
+    NSUInteger card = [_shelf cardAt:point];
+    if (card < _cardIndexes.count) {
+        [self selectOffer:_cardIndexes[card].unsignedIntegerValue];
+        _dragOffset = _shelf.offset;
         return;
     }
-    for (NSUInteger i = 0; i < _dotRects.count; i++) {
-        if (CGRectContainsPoint(UnboxRect(_dotRects[i]), point)) { [self selectOffer:i]; return; }
+    NSUInteger category = [_shelf categoryAt:point];
+    if (category == NSNotFound || [_categories[category] isEqualToString:_catalog->items[_selection].category ?: @""]) return;
+    for (int i = 0; i < _catalog->count; i++) {
+        if ([(_catalog->items[i].category ?: @"") isEqualToString:_categories[category]]) {
+            [self selectOffer:i];
+            return;
+        }
     }
 }
 
 - (InputAction)handle:(InputAction)actions {
     if (!_catalog) return InputActionBack;
-    [_showroom rotateAtTime:UIMotionReduced() ? 0 : CACurrentMediaTime()];
+    [_shelf advanceScrolling];
     [_hover updateInScene:self];
     NSInteger result;
     NSString *price;
@@ -394,13 +628,6 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
         if (result == 3) _message = L10n(@"store.unavailable");
     }
     if (result || priceChanged || _shownBalance != [_wallet balanceForCatalog:_catalog]) [self reload];
-    if (_swipeStart && !_buying) {
-        CGPoint delta = PointSub(_swipeEnd, UnboxPoint(_swipeStart));
-        if (fabs(delta.x) >= 48 && fabs(delta.x) > fabs(delta.y) * 1.4) {
-            _swipeStart = nil;
-            [self page:delta.x < 0 ? 1 : -1];
-        }
-    }
 
     NSValue *click = _click;
     _click = nil;

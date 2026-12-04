@@ -8,6 +8,7 @@
 @property (nonatomic) ScreenButtonRole role;
 @property (nonatomic) ScreenToolbarStyle toolbarStyle;
 @property (nonatomic) NSInteger columns;
+@property (nonatomic) BOOL fullWidth;
 @property (nonatomic) CGFloat weight;
 @property (nonatomic) BOOL readable, scrolls, fitted;
 @end
@@ -85,6 +86,7 @@ static id FlagValue(id json, NSString *key, NSString *where, NSMutableArray<NSSt
     node.kind = kind;
     node.parent = parent;
     node.weight = weight;
+    node.fullWidth = JSONBool(json, @"fullWidth", NO);
     node.identifier = JSONString(json, @"id");
     node.title = JSONString(json, @"title");
     node.kicker = JSONString(json, @"kicker");
@@ -176,7 +178,7 @@ static id FlagValue(id json, NSString *key, NSString *where, NSMutableArray<NSSt
         BOOL hidden = ![self flag:node.visible fallback:YES] || (node.parent >= 0 && solved[node.parent].hidden);
         solved[i] = (ScreenNode){
             .kind = node.kind, .parent = (int)node.parent, .role = node.role, .columns = (int)node.columns,
-            .weight = node.weight, .hidden = hidden, .readable = node.readable, .scrolls = node.scrolls,
+            .weight = node.weight, .fullWidth = node.fullWidth, .hidden = hidden, .readable = node.readable, .scrolls = node.scrolls,
         };
         BOOL measured = node.kind == ScreenNodeButton || node.kind == ScreenNodeReadout || node.kind == ScreenNodeToolbar;
         NSString *text = measured ? [self titleAt:i] : nil;

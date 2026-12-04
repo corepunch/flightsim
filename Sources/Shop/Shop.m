@@ -154,7 +154,15 @@ typedef struct {
         updated.credits = @(remaining);
         if (!offer.owned) updated.purchased = [_state.purchased setByAddingObject:@(item->identifier)];
         if (item->choice) updated.loadout.ship = item->identifier;
-        else updated.loadout.upgrades ^= 1u << item->identifier;
+        else if (offer.equipped) updated.loadout.upgrades &= ~(1u << item->identifier);
+        else {
+            for (int i = 0; item->slot.length && i < catalog->count; i++) {
+                const ShopItem *other = &catalog->items[i];
+                if ([item->slot isEqualToString:other->slot])
+                    updated.loadout.upgrades &= ~(1u << other->identifier);
+            }
+            updated.loadout.upgrades |= 1u << item->identifier;
+        }
         return [self commit:updated];
     }
 }

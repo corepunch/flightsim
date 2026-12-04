@@ -421,6 +421,63 @@ HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hu
     return [[HangarItemCopy alloc] initWithStatus:status action:action];
 }
 
+CGFloat HorizontalScrollRubberBand(CGFloat offset, CGFloat limit, CGFloat viewport) {
+    CGFloat edge = MAX(0, MIN(limit, offset));
+    CGFloat excess = offset - edge;
+    if (viewport <= 0) return edge;
+    // Resistance grows as the finger pulls farther past the content.
+    return edge + excess * 0.55 / (1 + 0.55 * fabs(excess) / viewport);
+}
+
+HorizontalScrollMotion HorizontalScrollStep(HorizontalScrollMotion motion, CGFloat limit, NSTimeInterval elapsed) {
+    if (elapsed <= 0) return motion;
+    CGFloat edge = MAX(0, MIN(limit, motion.offset));
+    BOOL atOutwardEdge = (motion.offset <= 0 && motion.velocity < 0) ||
+                         (motion.offset >= limit && motion.velocity > 0);
+    if (motion.offset != edge || atOutwardEdge) {
+        // A critically damped spring returns the content to the edge without oscillating.
+        const CGFloat spring = 16;
+        CGFloat distance = motion.offset - edge;
+        CGFloat tangent = motion.velocity + spring * distance;
+        CGFloat decay = exp(-spring * elapsed);
+        CGFloat next = (distance + tangent * elapsed) * decay;
+        CGFloat velocity = (motion.velocity - spring * tangent * elapsed) * decay;
+        if ((distance && distance * next <= 0) || (fabs(next) < 0.4 && fabs(velocity) < 5))
+            return (HorizontalScrollMotion){ .offset = edge };
+        return (HorizontalScrollMotion){ edge + next, velocity };
+    }
+    if (fabs(motion.velocity) < 5) return (HorizontalScrollMotion){ .offset = motion.offset };
+    // Match the normal iOS scroll deceleration rate, applied per millisecond.
+    const CGFloat friction = -1000 * log(0.998);
+    CGFloat decay = exp(-friction * elapsed);
+    return (HorizontalScrollMotion){ motion.offset + motion.velocity * (1 - decay) / friction,
+                                    motion.velocity * decay };
+}
+
+HangarGunReadout HangarGunStats(const ShopItem *item, const ShipDef *ship) {
+    if (!ship || !item->parameters[@"gunDamage"]) return (HangarGunReadout){};
+    CampaignHangarEffects effects = CampaignHangarStats(1u << item->identifier);
+    ShipGun gun = CampaignHangarGun(ship->gun, effects);
+    float rate = gun.interval > 0 ? 1.0f / gun.interval : 0;
+    return (HangarGunReadout){ .damageBonus = (effects.gunDamage - 1) * 100, .fireRate = rate,
+                              .energyPerSecond = gun.energy * rate * 100, .range = gun.speed * gun.life };
+}
+
+NSString *HangarEquipmentDetail(const ShopItem *item) {
+    NSDictionary<NSString *, NSNumber *> *stats = item->parameters;
+    if ([item->slot isEqualToString:@"primary"])
+        return L10nFormat(@"hangar.weapon_detail", (int)lroundf((stats[@"gunDamage"].floatValue - 1) * 100));
+    if ([item->slot isEqualToString:@"secondary"])
+        return L10nFormat(@"hangar.missiles_detail", stats[@"secondaryRounds"].intValue,
+                          (int)lroundf((stats[@"secondaryDamage"].floatValue - 1) * 100));
+    if ([item->slot isEqualToString:@"boost"])
+        return L10nFormat(@"hangar.engine_detail", (int)lroundf((stats[@"boostRecharge"].floatValue - 1) * 100));
+    if ([item->slot isEqualToString:@"shield"])
+        return L10nFormat(@"hangar.shield_detail", [NSNumberFormatter localizedStringFromNumber:stats[@"shield"]
+                                                                                   numberStyle:NSNumberFormatterDecimalStyle]);
+    return L10nExpand(item->detail);
+}
+
 NSArray<NSString *> *HangarShipStats(const ShipDef *ship, const ShipDef *equipped) {
     if (!ship) return @[];
     BOOL compare = equipped && equipped != ship;

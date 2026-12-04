@@ -800,10 +800,10 @@ enum { InviteRetryTorpedoes = 2 };
 // A positive private capacity uses the arena’s own rules.
 #ifdef __OBJC__
 // A shop catalog owns stable item IDs, offers and game-defined numeric parameters.
-enum { ShopMaxItems = 32 };
+enum { ShopMaxItems = 32, ShopArtColumns = 4, ShopArtRows = 5 };
 typedef struct {
-    int identifier, price, unlock;
-    NSString *title, *detail, *choice, *previewModel;
+    int identifier, price, unlock, artCell;
+    NSString *title, *detail, *choice, *slot, *category;
     NSDictionary<NSString *, NSNumber *> *parameters;
 } ShopItem;
 typedef struct {
