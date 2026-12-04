@@ -46,21 +46,12 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     return label;
 }
 
-static SKNode *HangarReadout(NSString *name, NSString *value, CGFloat width, BOOL price, BOOL compact) {
+static SKNode *HangarReadout(NSString *name, NSString *value, CGFloat width, BOOL compact) {
     SKNode *row = [SKNode node];
-    CGFloat height = price ? (compact ? 21 : 25) : (compact ? 16 : 21);
-    CGRect bounds = CGRectMake(0, -height, width, height);
-    if (price) {
-        SKShapeNode *plate = UISkinCard(bounds, NO);
-        plate.fillColor = UIColorWithOpacity(UIInk, 0.13);
-        plate.strokeColor = SKColor.clearColor;
-        [row addChild:plate];
-    } else {
-        SKSpriteNode *line = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIInk, 0.19) size:CGSizeMake(width, 0.5)];
-        line.position = CGPointMake(width / 2, -height);
-        [row addChild:line];
-    }
-    CGFloat inset = price ? 7 : 3;
+    CGFloat height = compact ? 16 : 21, inset = 3;
+    SKSpriteNode *line = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIInk, 0.19) size:CGSizeMake(width, 0.5)];
+    line.position = CGPointMake(width / 2, -height);
+    [row addChild:line];
     SKLabelNode *label = ShowroomLabel(name.localizedUppercaseString, compact ? 9 : 11,
         UIColorWithOpacity(UIWhite, 0.65), width * 0.55 - inset, YES);
     SKLabelNode *amount = ShowroomLabel(value, compact ? 11 : 13, SKColor.whiteColor, width * 0.45 - inset, YES);
@@ -77,9 +68,8 @@ static NSArray<SKNode *> *HangarCardRows(HangarCardItem *item, CGFloat width, BO
     CGFloat textWidth = width - 2 * (compact ? 10 : 13);
     NSMutableArray<SKNode *> *rows = [NSMutableArray arrayWithObject:
         ShowroomLabel(item.title.localizedUppercaseString, compact ? 16 : 19, SKColor.whiteColor, textWidth, YES)];
-    [rows addObject:HangarReadout(item.price.label, item.price.value, textWidth, YES, compact)];
     for (HangarCardReadout *readout in item.readouts)
-        [rows addObject:HangarReadout(readout.label, readout.value, textWidth, NO, compact)];
+        [rows addObject:HangarReadout(readout.label, readout.value, textWidth, compact)];
     for (NSString *stat in item.stats)
         [rows addObject:ShowroomLabel(stat, compact ? 11 : 13, UIColorWithOpacity(UIInk, 1), textWidth, YES)];
     if (item.detail.length)
@@ -96,6 +86,35 @@ static CGFloat HangarCardTextHeight(NSArray<SKNode *> *rows, BOOL compact) {
     return height;
 }
 
+static SKNode *HangarThumbnailBadge(HangarCardItem *item, CGRect thumbnail, BOOL compact) {
+    CGFloat height = compact ? 22 : 26;
+    CGFloat right = CGRectGetMaxX(thumbnail) - 7;
+    CGFloat y = CGRectGetMinY(thumbnail) + height / 2 + 5;
+    if (item.equipped) {
+        SKShapeNode *disc = [SKShapeNode shapeNodeWithCircleOfRadius:height / 2];
+        disc.fillColor = UIColorWithOpacity(UIFriendly, 1);
+        disc.strokeColor = SKColor.clearColor;
+        disc.position = CGPointMake(right - height / 2, y);
+        CGMutablePathRef path = CGPathCreateMutable();
+        CGPathMoveToPoint(path, NULL, -height * 0.20, 0);
+        CGPathAddLineToPoint(path, NULL, -height * 0.06, -height * 0.13);
+        CGPathAddLineToPoint(path, NULL, height * 0.22, height * 0.15);
+        SKShapeNode *check = [SKShapeNode shapeNodeWithPath:path];
+        CGPathRelease(path);
+        check.strokeColor = UIColorWithOpacity(UIBackground, 1);
+        check.lineWidth = 2;
+        check.lineCap = kCGLineCapRound;
+        check.lineJoin = kCGLineJoinRound;
+        [disc addChild:check];
+        return disc;
+    }
+    if (!item.badgeText.length) return nil;
+    SKNode *badge = UISkinPillWithAccent(item.badgeText, height, UISelectionCyan);
+    CGFloat width = UISkinPillWidth(item.badgeText, height);
+    badge.position = CGPointMake(right - width / 2, y);
+    return badge;
+}
+
 static SKNode *HangarCard(HangarCardItem *item, NSArray<SKNode *> *rows, CGSize size,
                           CGFloat textHeight, BOOL selected) {
     SKNode *card = [SKNode node];
@@ -108,6 +127,8 @@ static SKNode *HangarCard(HangarCardItem *item, NSArray<SKNode *> *rows, CGSize 
     CGRect illustration = RectInsetEdges(bounds, 5, 5, 5, divider + spacing);
     SKSpriteNode *art = HangarArtwork(item.artCell, illustration);
     if (art) [card addChild:art];
+    SKNode *badge = HangarThumbnailBadge(item, illustration, compact);
+    if (badge) [card addChild:badge];
 
     CGFloat y = divider - spacing;
     for (SKNode *row in rows) {

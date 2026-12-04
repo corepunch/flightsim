@@ -158,7 +158,8 @@ static ShipInput InputAt(int step) {
 // and shoot; the first one's flight parameters drive the flight model checks.
 static void CheckHangarShelfModel(void) {
     HangarCardFacts (^facts)(const ShopItem *) = ^HangarCardFacts(const ShopItem *item) {
-        return (HangarCardFacts){ .balance = 25, .owned = item->identifier == 4, .unlocked = YES };
+        return (HangarCardFacts){ .balance = 25, .owned = item->identifier == 4 || item->identifier == 5,
+                                 .equipped = item->identifier == 5, .unlocked = YES };
     };
     HangarShelfModel *empty = HangarShelfModelMake(NULL, NULL, 42, nil, facts);
     CHECK(empty.sections.count == 0 && empty.selectedSection == NSNotFound && empty.selectedIdentifier == -1);
@@ -185,8 +186,10 @@ static void CheckHangarShelfModel(void) {
             CHECK(card.identifier == source->identifier && card.artCell == source->artCell);
             CHECK(card.readouts.count == 4 && [card.readouts.firstObject.value containsString:@"35"]);
             CHECK(card.warning == (card.identifier == 4));
-            if (card.warning) CHECK([card.note isEqualToString:@"Selected note"] && !card.price.value.length);
-            else CHECK(card.price.value.length > 0);
+            if (card.warning) CHECK([card.note isEqualToString:@"Selected note"] &&
+                                    [card.badgeText isEqualToString:L10n(@"hangar.owned")]);
+            else if (card.identifier == 5) CHECK(card.equipped && !card.badgeText.length);
+            else CHECK(!card.equipped && [card.badgeText isEqualToString:HangarCredits(source->price)]);
             count++;
         }
     }

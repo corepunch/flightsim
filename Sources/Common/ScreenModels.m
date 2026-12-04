@@ -529,8 +529,8 @@ NSString *HangarCredits(NSInteger amount) {
     card->_artCell = item->artCell;
     card->_title = L10nExpand(item->title);
     HangarItemCopy *copy = HangarItemText(facts.owned, facts.equipped, facts.unlocked, item->choice != nil, item->unlock);
-    card->_price = facts.owned ? [HangarCardReadout label:copy.status value:@""]
-                             : [HangarCardReadout label:L10n(@"hangar.price") value:HangarCredits(item->price)];
+    card->_equipped = facts.equipped;
+    if (!facts.equipped) card->_badgeText = facts.owned ? copy.status : HangarCredits(item->price);
     HangarGunReadout gun = HangarGunStats(item, ship);
     if (gun.fireRate > 0) {
         NSString *rate = [NSString localizedStringWithFormat:@"%.1f", gun.fireRate];
