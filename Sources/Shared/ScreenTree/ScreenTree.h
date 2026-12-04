@@ -224,6 +224,11 @@ static inline ScreenRect ScreenToolbarFocusFrame(ScreenRect control) {
     return (ScreenRect){ control.x - gap, control.y + (control.height - height) / 2,
                          control.width + 2 * gap, height };
 }
+static inline double ScreenToolbarFocusRadius(ScreenRect frame, double cornerRadius) {
+    double gap = ScreenToolbarFocusGap;
+    double innerHalf = ScreenMin(frame.width, frame.height) / 2 - gap;
+    return ScreenMax(0, ScreenMin(cornerRadius, innerHalf)) + gap;
+}
 static inline bool ScreenShows(const ScreenNode *nodes, int index, int parent) {
     return nodes[index].parent == parent && !nodes[index].hidden;
 }

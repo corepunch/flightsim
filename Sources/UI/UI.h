@@ -736,6 +736,7 @@ SKShapeNode *UISkinButton(CGRect rect, NSString *text, UIButtonLook look, CGFloa
 // The same surface without a label, for a control that draws its own content.
 SKShapeNode *UISkinSurface(CGRect rect, UIButtonLook look);
 SKShapeNode *UISkinSurfaceWithAccent(CGRect rect, UIButtonLook look, UIRGB accent);
+SKShapeNode *UISkinToolbarFocusRing(CGRect control, UIRGB accent);
 // The skin's card: the surface behind a row, a panel or a group of readouts.
 // The selected card takes the accent.
 SKShapeNode *UISkinCard(CGRect rect, BOOL selected);
