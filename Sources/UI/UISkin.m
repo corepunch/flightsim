@@ -145,6 +145,10 @@ SKNode *UISkinPill(NSString *text, CGFloat height) {
 }
 
 SKNode *UISkinPillWithAccent(NSString *text, CGFloat height, UIRGB accent) {
+    return UISkinPillWithColors(text, height, accent, UIWhite);
+}
+
+SKNode *UISkinPillWithColors(NSString *text, CGFloat height, UIRGB accent, UIRGB textColor) {
     CGFloat width = UISkinPillWidth(text, height);
     CGRect rect = CGRectMake(-width / 2, -height / 2, width, height);
     CGPathRef path = CGPathCreateWithRoundedRect(rect, height / 2, height / 2, NULL);
@@ -154,6 +158,7 @@ SKNode *UISkinPillWithAccent(NSString *text, CGFloat height, UIRGB accent) {
     pill.strokeColor = UIColorWithOpacity(accent, 0.45);
     pill.lineWidth = 1;
     SKLabelNode *label = PillLabel(text, height);
+    label.fontColor = UIColorWithOpacity(textColor, 1);
     UICenterLabelVertically(label, 0);
     [pill addChild:label];
     return pill;

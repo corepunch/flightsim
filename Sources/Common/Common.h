@@ -480,7 +480,7 @@ typedef struct {
 @interface HangarCardItem : NSObject
 @property (nonatomic, readonly) int identifier, artCell;
 @property (nonatomic, readonly) NSString *title, *detail, *note;
-@property (nonatomic, readonly) BOOL warning, equipped;
+@property (nonatomic, readonly) BOOL warning, equipped, insufficientFunds;
 @property (nonatomic, readonly) NSString *badgeText;
 @property (nonatomic, readonly) NSArray<HangarCardReadout *> *readouts;
 @property (nonatomic, readonly) NSArray<NSString *> *stats;

@@ -530,6 +530,7 @@ NSString *HangarCredits(NSInteger amount) {
     card->_title = L10nExpand(item->title);
     HangarItemCopy *copy = HangarItemText(facts.owned, facts.equipped, facts.unlocked, item->choice != nil, item->unlock);
     card->_equipped = facts.equipped;
+    card->_insufficientFunds = !facts.owned && item->price > facts.balance;
     if (!facts.equipped) card->_badgeText = facts.owned ? copy.status : HangarCredits(item->price);
     HangarGunReadout gun = HangarGunStats(item, ship);
     if (gun.fireRate > 0) {
@@ -549,7 +550,7 @@ NSString *HangarCredits(NSInteger amount) {
         card->_note = [message copy];
         card->_warning = YES;
     } else if (!facts.unlocked) card->_note = copy.status;
-    else if (!facts.owned && item->price > facts.balance)
+    else if (card.insufficientFunds)
         card->_note = L10nFormat(@"hangar.insufficient", HangarCredits(item->price - facts.balance));
     return card;
 }

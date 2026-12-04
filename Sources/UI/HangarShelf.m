@@ -109,7 +109,8 @@ static SKNode *HangarThumbnailBadge(HangarCardItem *item, CGRect thumbnail, BOOL
         return disc;
     }
     if (!item.badgeText.length) return nil;
-    SKNode *badge = UISkinPillWithAccent(item.badgeText, height, UISelectionCyan);
+    UIRGB textColor = item.insufficientFunds ? UIRed : UIWhite;
+    SKNode *badge = UISkinPillWithColors(item.badgeText, height, UISelectionCyan, textColor);
     CGFloat width = UISkinPillWidth(item.badgeText, height);
     badge.position = CGPointMake(right - width / 2, y);
     return badge;

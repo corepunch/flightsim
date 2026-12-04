@@ -744,6 +744,7 @@ SKShapeNode *UISkinCardWithAccent(CGRect rect, BOOL selected, UIRGB accent);
 // A capsule holding a value, such as the credits in a toolbar. Its origin is its centre.
 SKNode *UISkinPill(NSString *text, CGFloat height);
 SKNode *UISkinPillWithAccent(NSString *text, CGFloat height, UIRGB accent);
+SKNode *UISkinPillWithColors(NSString *text, CGFloat height, UIRGB accent, UIRGB textColor);
 CGFloat UISkinPillWidth(NSString *text, CGFloat height);
 // A shade of the background that is full at its top edge and gone at its
 // bottom: it keeps controls readable over art without boxing them in.
