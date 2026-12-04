@@ -162,12 +162,15 @@ BOOL GaragePaintFromJSONObject(id json, GaragePaint *paint) {
     b->_wheelPaints = [_wheelPaints mutableCopy];
     return b;
 }
-- (BOOL)partAt:(CarSlot)slot result:(CarPart *)result {
+- (BOOL)hasMountForSlot:(CarSlot)slot {
     CarSlot parent, attached;
+    CarPart part;
+    return !CarSlotParent(slot, &parent) ||
+           ([self partAt:parent result:&part] && CarPartAttachment(part, &attached) && attached == slot);
+}
+- (BOOL)partAt:(CarSlot)slot result:(CarPart *)result {
+    if (![self hasMountForSlot:slot]) return NO;
     CarPart p;
-    if (CarSlotParent(slot, &parent) &&
-        (![self partAt:parent result:&p] || !CarPartAttachment(p, &attached) || attached != slot))
-        return NO;
     NSNumber *value = _parts[@(slot)];
     if (value && CarPartSlot((CarPart)value.integerValue) == slot)
         p = (CarPart)value.integerValue;
@@ -183,20 +186,13 @@ BOOL GaragePaintFromJSONObject(id json, GaragePaint *paint) {
 - (void)equip:(NSNumber *)part at:(CarSlot)slot {
     if (part) {
         CarPart p = (CarPart)part.integerValue;
-        CarSlot parent, attachment;
-        CarPart parentPart;
-        if (p < 0 || p > CarPartDoubleDeck || CarPartSlot(p) != slot) return;
-        if (CarSlotParent(slot, &parent) &&
-            (![self partAt:parent result:&parentPart] || !CarPartAttachment(parentPart, &attachment) ||
-             attachment != slot))
+        if (p < 0 || p > CarPartDoubleDeck || CarPartSlot(p) != slot || ![self hasMountForSlot:slot])
             return;
     }
     _parts[@(slot)] = part;
     for (NSNumber *v in CarSlotAllCases()) {
-        CarSlot child = (CarSlot)v.integerValue, parent, attachment;
-        CarPart p;
-        if (CarSlotParent(child, &parent) && parent == slot &&
-            (![self partAt:slot result:&p] || !CarPartAttachment(p, &attachment) || attachment != child))
+        CarSlot child = (CarSlot)v.integerValue, parent;
+        if (CarSlotParent(child, &parent) && parent == slot && ![self hasMountForSlot:child])
             [_parts removeObjectForKey:v];
     }
 }
