@@ -119,8 +119,11 @@ The central Dordogne tile also loads a baked building scene from the map's
 `buildings` entry. With Pillow and Shapely 2.1 or later installed,
 `python3 Games/DawnPatrol/Art/build_buildings.py` regenerates its source mesh
 from IGN BD TOPO® footprints and heights. The app bundle bakes the OBJ to
-SceneKit. Flat roofs sample the same aerial texture as the ground at their
-map coordinates. The building footprints come from a present-day survey.
+SceneKit. House roofs use a gable aligned with the footprint and sample the
+same aerial texture as the ground at their map coordinates. Walls use
+16 × 16 repeating façades in sixteen limestone and plaster colors, with a
+small lighting fill. Each building's IGN identifier selects its color.
+The building footprints come from a present-day survey.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,
