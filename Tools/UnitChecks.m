@@ -1653,6 +1653,8 @@ static void CheckScreenTrees(void) {
 
     // The measurements the references ask for: targets a finger can hit, text that reads at a distance.
     CHECK(ScreenToolbarHeight >= 44 && ScreenToolbarButtonSize >= 15 && ScreenToolbarKickerSize >= 12);
+    ScreenRect focus = ScreenToolbarFocusFrame((ScreenRect){ 20, 10, 160, ScreenToolbarHeight });
+    CHECK(RectIs(focus, 17, 16, 166, 44));
 }
 
 static void CheckScreenModels(void) {
