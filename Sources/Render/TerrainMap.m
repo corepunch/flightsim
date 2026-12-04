@@ -259,7 +259,7 @@ static float TreeSpriteAspect(NSURL *url, NSUInteger rows) {
 
 static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
                           simd_float3 base, float height, NSUInteger atlasRows, float aspect,
-                          simd_float3 tint, uint32_t seed) {
+                          simd_float3 tint, simd_float3 sun, uint32_t seed) {
     float turn = ForestRandom(seed ^ 0x78a31d5bu) * (M_PI / 3);
     float halfWidth = height * aspect * 0.5f;
     const NSUInteger columns = 4;
@@ -270,17 +270,23 @@ static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
     float upper = row / (float)atlasRows, lower = (row + 1) / (float)atlasRows;
     simd_float3 top = base + (simd_float3){0, height, 0};
     float brightness = 0.85f + 0.30f * ForestRandom(seed ^ 0x9e3779b9u);
-    const simd_float4 tipColor = simd_make_float4(tint * brightness, 1);
-    const simd_float4 baseColor = simd_make_float4(tipColor.xyz * 0.75f, 1);
+    const simd_float3 tipColor = tint * brightness;
+    const simd_float3 baseColor = tipColor * 0.5f;
 
     // Three upright planes share the trunk and keep their orientation as the camera moves.
     for (int plane = 0; plane < 3; plane++) {
         float angle = turn + plane * (M_PI / 3);
-        simd_float3 side = (simd_float3){cosf(angle), 0, sinf(angle)} * halfWidth;
+        simd_float3 across = {cosf(angle), 0, sinf(angle)};
+        simd_float3 side = across * halfWidth;
+        // Pack side light separately so the crossed cards agree even as their RGB fades vertically.
+        float sideLight = 0.5f * simd_dot(across, sun);
+        float leftLight = 0.5f - sideLight, rightLight = 0.5f + sideLight;
         uint16_t first = (uint16_t)(vertices.length / sizeof(TreeSpriteVertex));
         TreeSpriteVertex quad[] = {
-            {base - side, {left, lower}, baseColor}, {base + side, {right, lower}, baseColor},
-            {top - side, {left, upper}, tipColor}, {top + side, {right, upper}, tipColor},
+            {base - side, {left, lower}, simd_make_float4(baseColor, leftLight)},
+            {base + side, {right, lower}, simd_make_float4(baseColor, rightLight)},
+            {top - side, {left, upper}, simd_make_float4(tipColor, leftLight)},
+            {top + side, {right, upper}, simd_make_float4(tipColor, rightLight)},
         };
         uint16_t faces[] = {first, first + 1, first + 2, first + 2, first + 1, first + 3};
         [vertices appendBytes:quad length:sizeof(quad)];
@@ -336,7 +342,7 @@ static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, NSURL
                     simd_float3 base = {xz.x, ground - sink, xz.y};
                     float cardHeight = (height + sink) * 1.1f;
                     simd_float3 color = TreeTint(tint, uv) * TreeSlopeLight(map, xz, surround, sun);
-                    AddTreeSprite(vertices, indices, base, cardHeight, map.treeSpriteRows, aspect, color, seed);
+                    AddTreeSprite(vertices, indices, base, cardHeight, map.treeSpriteRows, aspect, color, sun, seed);
                 }
             }
             if (!indices.length) continue;

@@ -581,7 +581,7 @@ struct MapTreeSpriteIn {
 struct MapTreeSprite {
     float4 position [[position]];
     float2 uv;
-    float3 color;
+    float4 color;
 };
 
 vertex MapTreeSprite mapTreeSpriteVertex(MapTreeSpriteIn in [[stage_in]],
@@ -589,19 +589,59 @@ vertex MapTreeSprite mapTreeSpriteVertex(MapTreeSpriteIn in [[stage_in]],
     MapTreeSprite out;
     out.position = scn_frame.viewProjectionTransform * float4(in.position, 1.0);
     out.uv = in.uv;
-    out.color = in.color.rgb;
+    out.color = in.color;
     return out;
+}
+
+constant float3 mapTreeLuma = float3(0.2126, 0.7152, 0.0722);
+
+static float3 mapTreeTint(float3 linear, float spriteLuminance, float3 atlasColor) {
+    float3 rgb = select(1.055 * pow(linear, float3(1.0 / 2.4)) - 0.055,
+                        linear * 12.92, linear <= 0.0031308);
+    float high = max(rgb.r, max(rgb.g, rgb.b));
+    float low = min(rgb.r, min(rgb.g, rgb.b));
+    float chroma = high - low;
+    if (chroma < 1e-5) return linear;
+    float lightness = (high + low) * 0.5;
+    float span = 1.0 - abs(2.0 * lightness - 1.0);
+    float saturation = chroma / span;
+    float sector = high == rgb.r ? (rgb.g - rgb.b) / chroma
+                 : high == rgb.g ? 2.0 + (rgb.b - rgb.r) / chroma
+                                 : 4.0 + (rgb.r - rgb.g) / chroma;
+
+    // Amplify the measured shadow-to-tip hue shift, and retain the atlas's local
+    // warm/cool variation around its olive baseline for bark and branch tips.
+    float shadow = 1.0 - smoothstep(0.020, 0.056, spriteLuminance);
+    float highlight = smoothstep(0.056, 0.125, spriteLuminance);
+    float localWarmth = clamp((atlasColor.r - 0.78 * atlasColor.g) / max(atlasColor.g, 0.015), -0.5, 0.5);
+    float hue = fract(sector / 6.0 + 1.0 + (20.0 * shadow - 24.0 * highlight - 28.0 * localWarmth) / 360.0);
+    saturation = saturate(saturation * (1.0 - 0.36 * shadow + 0.15 * highlight)
+                          + 0.10 * highlight * (1.0 - saturation));
+    float3 hueRGB = saturate(abs(fract(hue + float3(0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0);
+    rgb = saturate(lightness + (hueRGB - 0.5) * (saturation * span));
+    float3 tinted = select(pow((rgb + 0.055) / 1.055, float3(2.4)), rgb / 12.92, rgb <= 0.04045);
+    return tinted * (dot(linear, mapTreeLuma) / max(dot(tinted, mapTreeLuma), 1e-6));
 }
 
 fragment half4 mapTreeSpriteFragment(MapTreeSprite in [[stage_in]],
                                      texture2d<float> treeSprites [[texture(0)]]) {
     constexpr sampler spriteSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
+    gradient2d footprint(dfdx(in.uv), dfdy(in.uv));
     float4 sprite = treeSprites.sample(spriteSampler, in.uv);
     if (sprite.a < 0.5) discard_fragment();
-    // Use sprite luminance for crown detail around the aerial image's base colour.
-    float luminance = dot(sprite.rgb, float3(0.2126, 0.7152, 0.0722));
-    float shade = mix(0.65, 1.35, saturate(luminance * 9.0));
-    return half4(half3(in.color * shade), 1.0h);
+    // Read the height cue across nearby atlas rows to separate lit tips from the branches beneath.
+    float luminance = dot(sprite.rgb, mapTreeLuma);
+    float2 step = float2(0, 1.5 / treeSprites.get_height());
+    float4 above = treeSprites.sample(spriteSampler, in.uv - step, footprint);
+    float4 below = treeSprites.sample(spriteSampler, in.uv + step, footprint);
+    float upper = above.a >= 0.5 ? dot(above.rgb, mapTreeLuma) : luminance;
+    float lower = below.a >= 0.5 ? dot(below.rgb, mapTreeLuma) : luminance;
+    float relief = clamp((upper - lower) * 5.0, -0.35, 0.35);
+    constexpr float neutral = 0.056;
+    float luminanceSquared = luminance * luminance;
+    float shade = (0.08 + 1.84 * luminanceSquared / (luminanceSquared + neutral * neutral)) * (1.0 + relief);
+    float sideLight = mix(0.6, 1.4, in.color.a);
+    return half4(half3(mapTreeTint(in.color.rgb, luminance, sprite.rgb) * (shade * sideLight)), 1.0h);
 }
 
 // MARK: - Sky
