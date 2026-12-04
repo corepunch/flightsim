@@ -421,6 +421,13 @@ static SCNNode *SurroundGround(TerrainMapData map, NSURL *image) {
     return GroundNode(vertices, indices, image);
 }
 
+static void SetTerrainTexture(SCNMaterialProperty *slot, NSURL *image, SCNWrapMode wrap) {
+    slot.contents = image;
+    slot.wrapS = slot.wrapT = wrap;
+    slot.mipFilter = SCNFilterModeLinear;
+    slot.maxAnisotropy = 8;
+}
+
 SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, simd_float3 sun, id<MTLDevice> device) {
     TerrainMapData map = ReadTerrainMapData(metadata);
     if (!map.cells) {
@@ -445,9 +452,14 @@ SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, simd_float3 sun, id<MTLDevi
                     material.roughness.contents = @1;
                     material.metalness.contents = @0;
                     if ([material.name isEqualToString:@"terrain_roof"]) {
-                        material.diffuse.contents = groundImage;
-                        material.diffuse.mipFilter = SCNFilterModeLinear;
-                        material.diffuse.maxAnisotropy = 8;
+                        SetTerrainTexture(material.diffuse, groundImage, SCNWrapModeClamp);
+                    } else if ([material.name hasPrefix:@"wall_"]) {
+                        NSString *name = [material.name stringByAppendingPathExtension:@"png"];
+                        NSURL *facade = [directory URLByAppendingPathComponent:name];
+                        SetTerrainTexture(material.diffuse, facade, SCNWrapModeRepeat);
+                        // A little sky fill keeps shaded walls readable against the cliff.
+                        SetTerrainTexture(material.emission, facade, SCNWrapModeRepeat);
+                        material.emission.intensity = 0.08;
                     }
                 }
             }];

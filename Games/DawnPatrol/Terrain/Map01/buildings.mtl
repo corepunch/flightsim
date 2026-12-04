@@ -1,9 +1,51 @@
-newmtl stone
-Kd 0.530 0.470 0.370
-illum 1
-newmtl plaster
-Kd 0.650 0.590 0.470
-illum 1
 newmtl terrain_roof
-Kd 1.000 1.000 1.000
+Kd 1 1 1
+illum 1
+newmtl wall_00
+Kd 1 1 1
+illum 1
+newmtl wall_01
+Kd 1 1 1
+illum 1
+newmtl wall_02
+Kd 1 1 1
+illum 1
+newmtl wall_03
+Kd 1 1 1
+illum 1
+newmtl wall_04
+Kd 1 1 1
+illum 1
+newmtl wall_05
+Kd 1 1 1
+illum 1
+newmtl wall_06
+Kd 1 1 1
+illum 1
+newmtl wall_07
+Kd 1 1 1
+illum 1
+newmtl wall_08
+Kd 1 1 1
+illum 1
+newmtl wall_09
+Kd 1 1 1
+illum 1
+newmtl wall_10
+Kd 1 1 1
+illum 1
+newmtl wall_11
+Kd 1 1 1
+illum 1
+newmtl wall_12
+Kd 1 1 1
+illum 1
+newmtl wall_13
+Kd 1 1 1
+illum 1
+newmtl wall_14
+Kd 1 1 1
+illum 1
+newmtl wall_15
+Kd 1 1 1
 illum 1
