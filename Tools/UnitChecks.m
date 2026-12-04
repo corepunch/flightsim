@@ -790,7 +790,11 @@ static void CheckDawnPatrol(void) {
     CHECK(missions.count == 1 && [JSONString(missions.firstObject, @"level") isEqualToString:@"02-dordogne"]);
     LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
     const ShipDef *aircraft = ShipDefNamed(@"se5a");
-    CHECK(level && !level->environment.terrain && [level->environment.model isEqualToString:@"Terrain/Map01/terrain"]);
+    NSURL *terrainMap = FSURL(@"Terrain/Map01", @"map", @"json");
+    CHECK(level && !level->environment.terrain && [level->environment.terrainMap isEqualToString:@"Terrain/Map01/map"] && terrainMap);
+    NSString *treeSprite = JSONString(FSJSON(terrainMap), @"treeSprite");
+    CHECK(treeSprite.length &&
+          [[terrainMap.URLByDeletingLastPathComponent URLByAppendingPathComponent:treeSprite] checkResourceIsReachableAndReturnError:NULL]);
     CHECK(level && level->environment.clouds.count == 5);
     for (LevelCloud *cloud in level->environment.clouds) {
         NSURL *asset = FSURL(@"Textures/Clouds", cloud.image.lastPathComponent, @"rg8");

@@ -1,5 +1,5 @@
 // Renders DawnPatrol terrain to PNGs without starting the game, from the same cameras:
-// the shipped landscape model through SceneKit (current), the raymarched reference of
+// the shipped heightmap landscape through SceneKit (current), the raymarched reference of
 // Resources/Shaders/TerrainCommon.metal (procedural) and the game's geometry clipmap
 // built by Sources/Render/Terrain.m (engine).
 //
@@ -453,17 +453,11 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 // MARK: - Shipped landscape
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
-    NSURL *model = [NSURL fileURLWithPath:@"build/DawnPatrol.app/Contents/Resources/Games/DawnPatrol/Terrain/Map01/terrain.scn"];
-    SCNScene *scene = [SCNScene sceneWithURL:model options:nil error:nil];
-    if (!scene) { fprintf(stderr, "missing %s; run ./build.sh first\n", model.path.UTF8String); return; }
-    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
-        for (SCNMaterial *material in child.geometry.materials) {
-            material.lightingModelName = SCNLightingModelPhysicallyBased;
-            material.roughness.contents = @1;
-            material.metalness.contents = @0;
-        }
-    }];
-    // The Dordogne environment used by the authored landscape.
+    NSURL *map = [NSURL fileURLWithPath:@"Games/DawnPatrol/Terrain/Map01/map.json"];
+    SCNNode *ground = TerrainMapNode(map, YES, device);
+    if (!ground) return;
+    SCNScene *scene = [SCNScene scene];
+    [scene.rootNode addChildNode:ground];
     scene.fogStartDistance = 1300;
     scene.fogEndDistance = 5300;
     scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];

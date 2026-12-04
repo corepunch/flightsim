@@ -3,7 +3,7 @@
   "title": "Dordogne",
   "seed": 1918,
   "environment": {
-    "model": "Terrain/Map01/terrain",
+    "terrainMap": "Terrain/Map01/map",
     "sky": "Textures/Skies/Dordogne",
     "fogColor": [
       0.270588,
