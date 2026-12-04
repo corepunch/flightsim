@@ -14,9 +14,9 @@ from urllib.request import urlopen
 from zlib import crc32
 
 from PIL import Image, ImageDraw
-from shapely import constrained_delaunay_triangles, make_valid, orient_polygons
-from shapely.geometry import LineString, Polygon, box, shape
-from shapely.ops import split
+from shapely import STRtree, constrained_delaunay_triangles, make_valid, orient_polygons
+from shapely.geometry import LineString, Point, Polygon, box, shape
+from shapely.ops import nearest_points, split
 
 MAP = Path(__file__).resolve().parents[1] / "Terrain/Map01"
 STONE_COLORS = (
@@ -30,15 +30,15 @@ PLASTER_COLORS = (
 FACADE_COLORS = STONE_COLORS + PLASTER_COLORS
 
 
-def buildings(metadata, source):
+def ign_features(metadata, source, layer, bounds=None):
     if source:
         data = json.loads(source.read_text())
     else:
         crs = metadata["crs"]
         query = urlencode({
             "service": "WFS", "version": "2.0.0", "request": "GetFeature",
-            "typeNames": "BDTOPO_V3:batiment", "srsName": crs,
-            "bbox": ",".join([*map(str, metadata["bounds"]), crs]),
+            "typeNames": f"BDTOPO_V3:{layer}", "srsName": crs,
+            "bbox": ",".join([*map(str, bounds or metadata["bounds"]), crs]),
             "outputFormat": "application/json",
         })
         with urlopen(f"https://data.geopf.fr/wfs?{query}", timeout=60) as response:
@@ -124,6 +124,56 @@ def polygons(geometry):
             yield from polygons(member)
 
 
+def street_front(footprint, roads, world):
+    outline = footprint.exterior.coords
+    edges = [(p, q) for p, q in zip(outline, outline[1:])
+             if math.dist(world(*p[:2]), world(*q[:2])) >= 3.4]
+    if not edges:
+        return None
+    longest = max(edges, key=lambda edge: math.dist(edge[0][:2], edge[1][:2]))
+    long_side = 0.98 * math.dist(longest[0][:2], longest[1][:2])
+    best = None
+    for p, q in edges:
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        length = math.hypot(dx, dy)
+        if length < long_side:
+            continue
+        midpoint = Point(p[0] + dx * 0.5, p[1] + dy * 0.5)
+        index = roads.nearest(midpoint)
+        if index is None:
+            break
+        road = nearest_points(midpoint, roads.geometries[index])[1]
+        distance = midpoint.distance(road)
+        # Exterior rings are counterclockwise, so their right side faces out.
+        facing = ((road.x - midpoint.x) * dy - (road.y - midpoint.y) * dx) / (max(distance, 0.01) * length)
+        if distance > 65 or facing < 0.25:
+            continue
+        score = distance + 8 * (1 - facing) + 25 / length
+        if best is None or score < best[0]:
+            best = (score, (p, q))
+    return best[1] if best else longest
+
+
+def clip_wall(points, height, keep_above):
+    result = []
+    for a, b in zip(points, points[1:] + points[:1]):
+        keep_a = (a[1] >= height) if keep_above else (a[1] <= height)
+        keep_b = (b[1] >= height) if keep_above else (b[1] <= height)
+        if keep_a:
+            result.append(a)
+        if keep_a != keep_b:
+            t = (height - a[1]) / (b[1] - a[1])
+            if 0 < t < 1:
+                result.append((a[0] + (b[0] - a[0]) * t, height, a[2] + (b[2] - a[2]) * t))
+    return result
+
+
+def draw_wall(mesh, material, points, uv):
+    for i in range(1, len(points) - 1):
+        face = (points[0], points[i], points[i + 1])
+        mesh.face(material, face, [uv(point) for point in face])
+
+
 @dataclass(frozen=True)
 class Gable:
     center: tuple[float, float]
@@ -180,7 +230,7 @@ def gable_roof(footprint, properties, world):
     return Gable(center, (-direction[1], direction[0]), half_span, rise), facets
 
 
-def add_building(mesh, ground, footprint, properties, world):
+def add_building(mesh, ground, footprint, properties, world, roads):
     # Favor measured gutter height. Ground samples keep walls seated on the
     # rendered terrain even when the terrain grid smooths a steep village.
     measured = properties.get("hauteur")
@@ -194,6 +244,7 @@ def add_building(mesh, ground, footprint, properties, world):
     footprint = orient_polygons(footprint)
     roof = gable_roof(footprint, properties, world)
     gable, facets = roof if roof else (None, [footprint])
+    front = street_front(footprint, roads, world)
 
     def roof_point(point):
         u, v = world(*point[:2])
@@ -214,21 +265,37 @@ def add_building(mesh, ground, footprint, properties, world):
         for p, q in zip(boundary.coords, boundary.coords[1:]):
             edge = gable.split_edge(p, q) if gable else (p, q)
             start_xz = world(*p[:2])
-            wall_length = math.dist(start_xz, world(*q[:2]))
+            end_xz = world(*q[:2])
+            wall_length = math.dist(start_xz, end_xz)
+            is_front = (p, q) == front
+            midpoint = tuple((a + b) * 0.5 for a, b in zip(start_xz, end_xz))
+            entry = max(wall_datum, ground.height(*midpoint))
+            floor = 2.8
             # Keep window spacing in metres and the same UV phase across a split gable wall.
             def wall_uv(point):
                 x, y, z = point
-                u = (math.dist(start_xz, (x, z)) - wall_length * 0.5) / 6.0 + 0.5
-                return u, (y - wall_datum) / 2.8
+                u = (math.dist(start_xz, (x, z)) - wall_length * 0.5) / (5.0 if is_front else 7.0) + 0.5
+                return u, (y - (entry if is_front else wall_datum)) / floor
+
+            def entry_uv(point):
+                x, y, z = point
+                return math.dist(start_xz, (x, z)) / wall_length, (y - entry) / floor
+
             for start, end in zip(edge, edge[1:]):
                 a, b = roof_point(start), roof_point(end)
                 c, d = foot(a), foot(b)
-                for face in ((a, c, b), (b, c, d)):
-                    mesh.face(wall, face, [wall_uv(point) for point in face])
+                quad = [a, c, d, b]
+                if is_front:
+                    draw_wall(mesh, wall, clip_wall(quad, entry, False), wall_uv)
+                    facade = clip_wall(quad, entry, True)
+                    draw_wall(mesh, wall + "_entry", clip_wall(facade, entry + floor, False), entry_uv)
+                    draw_wall(mesh, wall, clip_wall(facade, entry + floor, True), wall_uv)
+                else:
+                    draw_wall(mesh, wall + "_side", quad, wall_uv)
     return gable is not None
 
 
-def facade_texture(index, base):
+def facade_texture(index, base, style):
     image = Image.new("RGB", (16, 16), base)
     draw = ImageDraw.Draw(image)
     if index < len(STONE_COLORS):
@@ -239,19 +306,33 @@ def facade_texture(index, base):
                 draw.line((x, row, x, row + 3), fill=joint)
     frame = tuple(round(channel * 0.71) for channel in base)
     glass = tuple(round(channel * 0.48 + 14) for channel in base)
-    draw.rectangle((6, 4, 9, 10), fill=frame)
-    draw.rectangle((6, 5, 9, 9), fill=glass)
+    if style == "_entry":
+        draw.rectangle((6, 4, 9, 15), fill=frame)
+        draw.rectangle((7, 5, 8, 15), fill=glass)
+        for x in (2, 12):
+            draw.rectangle((x, 5, x + 1, 8), fill=glass)
+    elif style == "_side":
+        draw.rectangle((7, 5, 9, 8), fill=glass)
+    elif not style:
+        draw.rectangle((6, 4, 9, 10), fill=frame)
+        draw.rectangle((6, 5, 9, 9), fill=glass)
     return image
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--geojson", type=Path, help="Reuse a saved WFS response")
+    parser.add_argument("--roads", type=Path, help="Reuse a saved BD TOPO road response")
     args = parser.parse_args()
     metadata = json.loads((MAP / "map.json").read_text())
     west, south, east, north = metadata["bounds"]
     ground = Ground(metadata)
     extent = box(west, south, east, north)
+    road_area = box(west - 100, south - 100, east + 100, north + 100)
+    road_features = ign_features(metadata, args.roads, "troncon_de_route", road_area.bounds)
+    road_lines = [shape(feature["geometry"]) for feature in road_features
+                  if feature["properties"].get("nature") in ("Route à 1 chaussée", "Route à 2 chaussées", "Route empierrée", "Chemin")]
+    roads = STRtree([line for line in road_lines if line.intersects(road_area)])
 
     def world(x, y):
         return ((x-west)/(east-west)-0.5)*ground.width, (0.5-(y-south)/(north-south))*ground.width
@@ -259,19 +340,21 @@ def main():
     mesh = Mesh()
     count = 0
     gables = 0
-    for feature in buildings(metadata, args.geojson):
+    for feature in ign_features(metadata, args.geojson, "batiment"):
         properties = feature["properties"]
         footprint = make_valid(shape(feature["geometry"]))
         for polygon in polygons(footprint.intersection(extent)):
             if polygon.area < 1:
                 continue
-            gables += add_building(mesh, ground, polygon, properties, world)
+            gables += add_building(mesh, ground, polygon, properties, world, roads)
             count += 1
     if not count:
         raise ValueError("No building footprints intersect the map")
     mesh.write(MAP)
-    for index, color in enumerate(FACADE_COLORS):
-        facade_texture(index, color).save(MAP / f"wall_{index:02}.png", optimize=True)
+    for name in sorted(mesh.faces):
+        if name.startswith("wall_"):
+            index = int(name[5:7])
+            facade_texture(index, FACADE_COLORS[index], name[7:]).save(MAP / f"{name}.png", optimize=True)
     print(f"{count} building footprints, {gables} gable roofs, {sum(map(len, mesh.faces.values()))} triangles")
 
 

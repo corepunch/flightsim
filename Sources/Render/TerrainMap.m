@@ -456,9 +456,10 @@ SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, simd_float3 sun, id<MTLDevi
                     } else if ([material.name hasPrefix:@"wall_"]) {
                         NSString *name = [material.name stringByAppendingPathExtension:@"png"];
                         NSURL *facade = [directory URLByAppendingPathComponent:name];
-                        SetTerrainTexture(material.diffuse, facade, SCNWrapModeRepeat);
+                        SCNWrapMode wrap = [material.name hasSuffix:@"_entry"] ? SCNWrapModeClamp : SCNWrapModeRepeat;
+                        SetTerrainTexture(material.diffuse, facade, wrap);
                         // A little sky fill keeps shaded walls readable against the cliff.
-                        SetTerrainTexture(material.emission, facade, SCNWrapModeRepeat);
+                        SetTerrainTexture(material.emission, facade, wrap);
                         material.emission.intensity = 0.08;
                     }
                 }
