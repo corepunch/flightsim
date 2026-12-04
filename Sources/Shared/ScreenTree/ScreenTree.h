@@ -157,6 +157,7 @@ static const double ScreenToolbarIconSize = 28;
 static const double ScreenToolbarIconGap = 8;           // between a button's icon and its label
 static const double ScreenToolbarButtonPadding = 12;    // either side of a button's content
 static const double ScreenToolbarPrimaryHeight = 38;    // the primary action's filled surface
+static const double ScreenToolbarFocusGap = 3;         // clearance on every edge of the focused plate
 static const double ScreenToolbarReadoutHeight = 34;    // a Readout's capsule
 static const double ScreenToolbarIconWidth = 48;        // a button showing its icon alone
 static const double ScreenToolbarButtonGap = 8;
@@ -217,6 +218,12 @@ typedef struct {
 
 static inline double ScreenMin(double a, double b) { return a < b ? a : b; }
 static inline double ScreenMax(double a, double b) { return a > b ? a : b; }
+static inline ScreenRect ScreenToolbarFocusFrame(ScreenRect control) {
+    double gap = ScreenToolbarFocusGap;
+    double height = ScreenToolbarPrimaryHeight + 2 * gap;
+    return (ScreenRect){ control.x - gap, control.y + (control.height - height) / 2,
+                         control.width + 2 * gap, height };
+}
 static inline bool ScreenShows(const ScreenNode *nodes, int index, int parent) {
     return nodes[index].parent == parent && !nodes[index].hidden;
 }
