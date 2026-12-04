@@ -158,7 +158,8 @@ static ShipInput InputAt(int step) {
 // and shoot; the first one's flight parameters drive the flight model checks.
 static void CheckHangarShelfModel(void) {
     HangarCardFacts (^facts)(const ShopItem *) = ^HangarCardFacts(const ShopItem *item) {
-        return (HangarCardFacts){ .balance = 25, .owned = item->identifier == 4 || item->identifier == 5,
+        NSInteger balance = item->identifier == 6 ? item->price : 25;
+        return (HangarCardFacts){ .balance = balance, .owned = item->identifier == 4 || item->identifier == 5,
                                  .equipped = item->identifier == 5, .unlocked = YES };
     };
     HangarShelfModel *empty = HangarShelfModelMake(NULL, NULL, 42, nil, facts);
@@ -186,6 +187,7 @@ static void CheckHangarShelfModel(void) {
             CHECK(card.identifier == source->identifier && card.artCell == source->artCell);
             CHECK(card.readouts.count == 4 && [card.readouts.firstObject.value containsString:@"35"]);
             CHECK(card.warning == (card.identifier == 4));
+            CHECK(card.insufficientFunds == (card.identifier != 4 && card.identifier != 5 && card.identifier != 6));
             if (card.warning) CHECK([card.note isEqualToString:@"Selected note"] &&
                                     [card.badgeText isEqualToString:L10n(@"hangar.owned")]);
             else if (card.identifier == 5) CHECK(card.equipped && !card.badgeText.length);
