@@ -4,48 +4,144 @@ illum 1
 newmtl wall_00
 Kd 1 1 1
 illum 1
+newmtl wall_00_entry
+Kd 1 1 1
+illum 1
+newmtl wall_00_side
+Kd 1 1 1
+illum 1
 newmtl wall_01
+Kd 1 1 1
+illum 1
+newmtl wall_01_entry
+Kd 1 1 1
+illum 1
+newmtl wall_01_side
 Kd 1 1 1
 illum 1
 newmtl wall_02
 Kd 1 1 1
 illum 1
+newmtl wall_02_entry
+Kd 1 1 1
+illum 1
+newmtl wall_02_side
+Kd 1 1 1
+illum 1
 newmtl wall_03
+Kd 1 1 1
+illum 1
+newmtl wall_03_entry
+Kd 1 1 1
+illum 1
+newmtl wall_03_side
 Kd 1 1 1
 illum 1
 newmtl wall_04
 Kd 1 1 1
 illum 1
+newmtl wall_04_entry
+Kd 1 1 1
+illum 1
+newmtl wall_04_side
+Kd 1 1 1
+illum 1
 newmtl wall_05
+Kd 1 1 1
+illum 1
+newmtl wall_05_entry
+Kd 1 1 1
+illum 1
+newmtl wall_05_side
 Kd 1 1 1
 illum 1
 newmtl wall_06
 Kd 1 1 1
 illum 1
+newmtl wall_06_entry
+Kd 1 1 1
+illum 1
+newmtl wall_06_side
+Kd 1 1 1
+illum 1
 newmtl wall_07
+Kd 1 1 1
+illum 1
+newmtl wall_07_entry
+Kd 1 1 1
+illum 1
+newmtl wall_07_side
 Kd 1 1 1
 illum 1
 newmtl wall_08
 Kd 1 1 1
 illum 1
+newmtl wall_08_entry
+Kd 1 1 1
+illum 1
+newmtl wall_08_side
+Kd 1 1 1
+illum 1
 newmtl wall_09
+Kd 1 1 1
+illum 1
+newmtl wall_09_entry
+Kd 1 1 1
+illum 1
+newmtl wall_09_side
 Kd 1 1 1
 illum 1
 newmtl wall_10
 Kd 1 1 1
 illum 1
+newmtl wall_10_entry
+Kd 1 1 1
+illum 1
+newmtl wall_10_side
+Kd 1 1 1
+illum 1
 newmtl wall_11
+Kd 1 1 1
+illum 1
+newmtl wall_11_entry
+Kd 1 1 1
+illum 1
+newmtl wall_11_side
 Kd 1 1 1
 illum 1
 newmtl wall_12
 Kd 1 1 1
 illum 1
+newmtl wall_12_entry
+Kd 1 1 1
+illum 1
+newmtl wall_12_side
+Kd 1 1 1
+illum 1
 newmtl wall_13
+Kd 1 1 1
+illum 1
+newmtl wall_13_entry
+Kd 1 1 1
+illum 1
+newmtl wall_13_side
 Kd 1 1 1
 illum 1
 newmtl wall_14
 Kd 1 1 1
 illum 1
+newmtl wall_14_entry
+Kd 1 1 1
+illum 1
+newmtl wall_14_side
+Kd 1 1 1
+illum 1
 newmtl wall_15
+Kd 1 1 1
+illum 1
+newmtl wall_15_entry
+Kd 1 1 1
+illum 1
+newmtl wall_15_side
 Kd 1 1 1
 illum 1
