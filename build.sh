@@ -68,7 +68,9 @@ else
     cp Resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
-    cp Resources/AppIcon.icns "$bundle_resources/"
+    game_icon="Games/$GAME/Art/AppIcon.icns"
+    [[ -f "$game_icon" ]] || game_icon=Resources/AppIcon.icns
+    cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
 /bin/zsh Tools/bundle-resources.sh "$bundle_resources" build
 plutil -replace FSDefaultGame -string "$GAME" "$info_plist"
