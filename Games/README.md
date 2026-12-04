@@ -123,6 +123,9 @@ SceneKit. House roofs use a gable aligned with the footprint and sample the
 same aerial texture as the ground at their map coordinates. Walls use
 16 × 16 repeating façades in sixteen limestone and plaster colors, with a
 small lighting fill. Each building's IGN identifier selects its color.
+The bake puts the façade on a long wall and uses nearby BD TOPO road
+centerlines to choose between walls of nearly equal length. The façade has
+an entrance and more windows. Side and rear walls have smaller windows.
 The building footprints come from a present-day survey.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
