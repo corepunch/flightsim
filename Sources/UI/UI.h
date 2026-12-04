@@ -23,6 +23,31 @@ typedef NSEdgeInsets ScreenInsets;
 - (InputAction)handle:(InputAction)actions;
 @end
 
+@class HangarShelf;
+
+@protocol HangarShelfDataSource <NSObject>
+- (HangarShelfModel *)modelForHangarShelf:(HangarShelf *)shelf;
+@end
+
+@protocol HangarShelfDelegate <NSObject>
+- (void)hangarShelf:(HangarShelf *)shelf didSelectItem:(int)identifier;
+- (void)hangarShelf:(HangarShelf *)shelf didSelectSection:(HangarShelfSection *)section;
+@end
+
+@interface HangarShelf : SKNode
+@property (nonatomic, weak) id<HangarShelfDataSource> dataSource;
+@property (nonatomic, weak) id<HangarShelfDelegate> delegate;
+@property (nonatomic) CGFloat offset;
+- (void)reloadIn:(CGRect)area viewportWidth:(CGFloat)viewportWidth;
+- (BOOL)containsCardsAt:(CGPoint)point;
+- (void)selectAt:(CGPoint)point;
+- (void)revealSelectedItem;
+- (void)beginDrag;
+- (void)dragToOffset:(CGFloat)offset;
+- (void)endDragWithMomentum:(BOOL)momentum;
+- (void)advanceScrolling;
+@end
+
 // MARK: - Briefing
 
 typedef NS_ENUM(NSInteger, BriefingCommand) {

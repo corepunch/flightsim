@@ -456,7 +456,7 @@ HorizontalScrollMotion HorizontalScrollStep(HorizontalScrollMotion motion, CGFlo
 
 HangarGunReadout HangarGunStats(const ShopItem *item, const ShipDef *ship) {
     if (!ship || !item->parameters[@"gunDamage"]) return (HangarGunReadout){};
-    CampaignHangarEffects effects = CampaignHangarStats(1u << item->identifier);
+    CampaignHangarEffects effects = CampaignHangarItemEffects(item);
     ShipGun gun = CampaignHangarGun(ship->gun, effects);
     float rate = gun.interval > 0 ? 1.0f / gun.interval : 0;
     return (HangarGunReadout){ .damageBonus = (effects.gunDamage - 1) * 100, .fireRate = rate,
@@ -498,4 +498,122 @@ NSArray<NSString *> *HangarShipStats(const ShipDef *ship, const ShipDef *equippe
         [lines addObject:[NSString stringWithFormat:@"%@   %@", names[i], value]];
     }
     return lines;
+}
+
+NSString *HangarCredits(NSInteger amount) {
+    return [@"₵" stringByAppendingString:[NSNumberFormatter localizedStringFromNumber:@(amount)
+                                                                         numberStyle:NSNumberFormatterDecimalStyle]];
+}
+
+@interface HangarCardReadout ()
++ (instancetype)label:(NSString *)label value:(NSString *)value;
+@end
+
+@implementation HangarCardReadout
++ (instancetype)label:(NSString *)label value:(NSString *)value {
+    HangarCardReadout *row = [self new];
+    row->_label = [label copy];
+    row->_value = [value copy];
+    return row;
+}
+@end
+
+@interface HangarCardItem ()
++ (instancetype)item:(const ShopItem *)item ship:(const ShipDef *)ship facts:(HangarCardFacts)facts message:(NSString *)message;
+@end
+
+@implementation HangarCardItem
++ (instancetype)item:(const ShopItem *)item ship:(const ShipDef *)ship facts:(HangarCardFacts)facts message:(NSString *)message {
+    HangarCardItem *card = [self new];
+    card->_identifier = item->identifier;
+    card->_artCell = item->artCell;
+    card->_title = L10nExpand(item->title);
+    HangarItemCopy *copy = HangarItemText(facts.owned, facts.equipped, facts.unlocked, item->choice != nil, item->unlock);
+    card->_price = facts.owned ? [HangarCardReadout label:copy.status value:@""]
+                             : [HangarCardReadout label:L10n(@"hangar.price") value:HangarCredits(item->price)];
+    HangarGunReadout gun = HangarGunStats(item, ship);
+    if (gun.fireRate > 0) {
+        NSString *rate = [NSString localizedStringWithFormat:@"%.1f", gun.fireRate];
+        NSString *energy = [NSString localizedStringWithFormat:@"%.0f", gun.energyPerSecond];
+        card->_readouts = @[
+            [HangarCardReadout label:L10n(@"hangar.damage_buff") value:[NSString localizedStringWithFormat:@"%+.0f%%", gun.damageBonus]],
+            [HangarCardReadout label:L10n(@"hangar.fire_rate") value:L10nFormat(@"hangar.rounds_per_second", rate)],
+            [HangarCardReadout label:L10n(@"hangar.energy_use") value:L10nFormat(@"hangar.energy_per_second", energy)],
+            [HangarCardReadout label:L10n(@"hangar.range") value:L10nFormat(@"units.m_short", (int)lroundf(gun.range))],
+        ];
+    } else {
+        card->_stats = HangarShipStats(item->choice ? ShipDefNamed(item->choice) : NULL, NULL);
+        card->_detail = HangarEquipmentDetail(item);
+    }
+    if (message.length) {
+        card->_note = [message copy];
+        card->_warning = YES;
+    } else if (!facts.unlocked) card->_note = copy.status;
+    else if (!facts.owned && item->price > facts.balance)
+        card->_note = L10nFormat(@"hangar.insufficient", HangarCredits(item->price - facts.balance));
+    return card;
+}
+@end
+
+@interface HangarShelfSection ()
+- (instancetype)initWithIdentifier:(NSString *)identifier items:(NSArray<HangarCardItem *> *)items;
+@end
+
+@implementation HangarShelfSection
+- (instancetype)initWithIdentifier:(NSString *)identifier items:(NSArray<HangarCardItem *> *)items {
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _title = L10nExpand(identifier);
+        _items = [items copy];
+    }
+    return self;
+}
+@end
+
+@interface HangarShelfModel ()
+- (instancetype)initWithSections:(NSArray<HangarShelfSection *> *)sections selectedIdentifier:(int)selectedIdentifier;
+@end
+
+@implementation HangarShelfModel
+- (instancetype)initWithSections:(NSArray<HangarShelfSection *> *)sections selectedIdentifier:(int)selectedIdentifier {
+    if ((self = [super init])) {
+        _sections = [sections copy];
+        _selectedSection = NSNotFound;
+        _selectedIdentifier = -1;
+        for (NSUInteger i = 0; i < _sections.count; i++) {
+            for (HangarCardItem *item in _sections[i].items) {
+                if (item.identifier == selectedIdentifier) {
+                    _selectedSection = i;
+                    _selectedIdentifier = selectedIdentifier;
+                    return self;
+                }
+            }
+        }
+        if (_sections.count) {
+            _selectedSection = 0;
+            _selectedIdentifier = _sections.firstObject.items.firstObject.identifier;
+        }
+    }
+    return self;
+}
+@end
+
+HangarShelfModel *HangarShelfModelMake(const ShopCatalog *catalog, const ShipDef *ship, int selectedIdentifier,
+                                      NSString *message, HangarCardFacts (^facts)(const ShopItem *item)) {
+    NSMutableArray<NSString *> *order = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSMutableArray<HangarCardItem *> *> *groups = [NSMutableDictionary dictionary];
+    for (int i = 0; catalog && i < catalog->count; i++) {
+        const ShopItem *item = &catalog->items[i];
+        NSString *category = item->category ?: @"";
+        if (!groups[category]) {
+            [order addObject:category];
+            groups[category] = [NSMutableArray array];
+        }
+        [groups[category] addObject:[HangarCardItem item:item ship:ship facts:facts(item)
+                                               message:item->identifier == selectedIdentifier ? message : nil]];
+    }
+    NSMutableArray<HangarShelfSection *> *sections = [NSMutableArray arrayWithCapacity:order.count];
+    for (NSString *category in order)
+        [sections addObject:[[HangarShelfSection alloc] initWithIdentifier:category items:groups[category]]];
+    return [[HangarShelfModel alloc] initWithSections:sections selectedIdentifier:selectedIdentifier];
 }

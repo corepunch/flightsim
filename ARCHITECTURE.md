@@ -176,6 +176,13 @@ so the unit checks load every game's files and pin the solver's geometry.
 `UIScreenView` draws the result for the flight games and `ScreenTreeView`
 (`Games/Racing/Sources/Racing/UI/ScreenTree.m`) for Arcline.
 
+The Hangar binds its tree's view to a `HangarShelf`. Its data source supplies
+a `HangarShelfModel` snapshot with ordered categories and card items built
+from the catalog and wallet. The card template draws the snapshot's artwork,
+readouts and notes. The shelf reports selections by catalog ID or category,
+and the scene applies the selection and handles purchases. See the [shop artwork guide](Tools/SHOP-ART.md)
+for producing and checking the thumbnail atlas.
+
 How the controls look is the skin's: `"style"` (`ScreenSkinStyle`: `neon`, lit
 and glowing, or `heritage`, flat and painted) and the `accent` colour in a
 game's `UI/theme.json` (`UI/skin.json` in Arcline). The filled button, the

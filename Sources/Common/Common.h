@@ -466,3 +466,37 @@ CGFloat HorizontalScrollRubberBand(CGFloat offset, CGFloat limit, CGFloat viewpo
 HorizontalScrollMotion HorizontalScrollStep(HorizontalScrollMotion motion, CGFloat limit, NSTimeInterval elapsed);
 NSString *HangarEquipmentDetail(const ShopItem *item);
 NSArray<NSString *> *HangarShipStats(const ShipDef *ship, const ShipDef *equipped);
+
+// A shelf snapshot contains only display values and stable catalog identifiers.
+typedef struct {
+    NSInteger balance;
+    BOOL owned, equipped, unlocked;
+} HangarCardFacts;
+
+@interface HangarCardReadout : NSObject
+@property (nonatomic, readonly) NSString *label, *value;
+@end
+
+@interface HangarCardItem : NSObject
+@property (nonatomic, readonly) int identifier, artCell;
+@property (nonatomic, readonly) NSString *title, *detail, *note;
+@property (nonatomic, readonly) BOOL warning;
+@property (nonatomic, readonly) HangarCardReadout *price;
+@property (nonatomic, readonly) NSArray<HangarCardReadout *> *readouts;
+@property (nonatomic, readonly) NSArray<NSString *> *stats;
+@end
+
+@interface HangarShelfSection : NSObject
+@property (nonatomic, readonly) NSString *identifier, *title;
+@property (nonatomic, readonly) NSArray<HangarCardItem *> *items;
+@end
+
+@interface HangarShelfModel : NSObject
+@property (nonatomic, readonly) NSArray<HangarShelfSection *> *sections;
+@property (nonatomic, readonly) NSUInteger selectedSection;
+@property (nonatomic, readonly) int selectedIdentifier;
+@end
+
+NSString *HangarCredits(NSInteger amount);
+HangarShelfModel *HangarShelfModelMake(const ShopCatalog *catalog, const ShipDef *ship, int selectedIdentifier,
+                                      NSString *message, HangarCardFacts (^facts)(const ShopItem *item));
