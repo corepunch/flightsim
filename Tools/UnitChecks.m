@@ -1655,6 +1655,8 @@ static void CheckScreenTrees(void) {
     CHECK(ScreenToolbarHeight >= 44 && ScreenToolbarButtonSize >= 15 && ScreenToolbarKickerSize >= 12);
     ScreenRect focus = ScreenToolbarFocusFrame((ScreenRect){ 20, 10, 160, ScreenToolbarHeight });
     CHECK(RectIs(focus, 17, 16, 166, 44));
+    CHECK(ScreenToolbarFocusRadius(focus, 10) == 13);
+    CHECK(ScreenToolbarFocusRadius(ScreenToolbarFocusFrame((ScreenRect){ 0, 0, 12, 56 }), 10) == 9);
 }
 
 static void CheckScreenModels(void) {
