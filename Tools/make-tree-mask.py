@@ -10,7 +10,7 @@ parser.add_argument("image")
 parser.add_argument("mask")
 parser.add_argument("--size", type=int, default=1024, help="Longest mask edge in pixels")
 parser.add_argument("--max-green", type=int, default=85, help="Maximum green brightness for canopy")
-parser.add_argument("--min-texture", type=int, default=3, help="Minimum local luminance variation")
+parser.add_argument("--min-texture", type=int, default=4, help="Minimum local luminance variation")
 parser.add_argument("--blur", type=float, default=1.5, help="Edge feather radius in mask pixels")
 parser.add_argument("--exclude", type=argparse.FileType("r"), help="JSON polygons of known open parcels in normalized image coordinates")
 args = parser.parse_args()
@@ -18,20 +18,24 @@ if args.size < 1:
     parser.error("--size must be positive")
 
 with Image.open(args.image) as source:
-    image = source.convert("RGB")
+    detail_image = source.convert("RGB")
+detail_image.thumbnail((2 * args.size, 2 * args.size), Image.Resampling.BOX)
+image = detail_image.copy()
 image.thumbnail((args.size, args.size), Image.Resampling.BOX)
 luma = image.convert("L")
-detail = ImageChops.difference(luma, luma.filter(ImageFilter.BoxBlur(1)))
-texture = detail.filter(ImageFilter.BoxBlur(2))
+# Measure crown-scale variation before shrinking to the placement grid, where
+# the fine mottling of a forest and the wider stripes of a field can look alike.
+fine_luma = detail_image.convert("L")
+detail = ImageChops.difference(fine_luma, fine_luma.filter(ImageFilter.BoxBlur(1)))
+texture = detail.resize(image.size, Image.Resampling.BOX).filter(ImageFilter.BoxBlur(2))
 canopy = []
 shaded_canopy = []
 for (r, g, b), t in zip(image.getdata(), texture.getdata()):
-    canopy.append(255 if 22 <= g <= args.max_green and g >= r + 2 and g >= b + 7 and t >= args.min_texture else 0)
-    # Shadows mute the green signal, but a wooded slope still has fine luminance variation.
-    # Require texture and reject blue-dominant water even when the nearby bank is wooded.
+    canopy.append(255 if 22 <= g <= args.max_green and g >= r + 4 and g >= b + 7 and t >= args.min_texture else 0)
+    # Shaded crowns can lose some green and texture within an established stand.
     shaded_canopy.append(
-        180 if 19 <= g <= min(78, args.max_green) and g >= r - 3 and b <= g + 4
-        and t >= max(2, args.min_texture) else 0
+        180 if 19 <= g <= min(68, args.max_green) and g >= r - 1 and g >= b + 4
+        and t >= max(2, args.min_texture - 1) else 0
     )
 
 
@@ -55,17 +59,18 @@ def crop_rows(luminance):
     rows = []
     for gradients in zip(*(response.getdata() for response in responses)):
         strongest, weakest = max(gradients), min(gradients)
-        rows.append(255 if strongest >= 6 and weakest <= 0.56 * strongest else 0)
+        rows.append(255 if strongest >= 6 and weakest <= 0.60 * strongest else 0)
     # A majority filter rejects isolated edges such as a forest boundary or a road.
     return grayscale(rows).filter(ImageFilter.MedianFilter(7))
 
 
 rows = crop_rows(luma)
 seeds = ImageChops.subtract(grayscale(canopy).filter(ImageFilter.MedianFilter(3)), rows)
-# Use stand-scale support so shade can span gaps wider than a few canopy pixels.
-neighbours = seeds.filter(ImageFilter.BoxBlur(12)).point(lambda density: 255 if density >= 30 else 0)
-shadow = ImageChops.darker(neighbours, grayscale(shaded_canopy))
-accepted = ImageChops.lighter(seeds, shadow).filter(ImageFilter.MedianFilter(3))
+# Require canopy across most of the window so a rough parcel edge or roadside
+# vegetation cannot seed trees across an adjacent field.
+stand = seeds.filter(ImageFilter.BoxBlur(5)).point(lambda density: 255 if density >= 105 else 0)
+canopy_cover = ImageChops.lighter(seeds, grayscale(shaded_canopy))
+accepted = ImageChops.darker(stand, canopy_cover).filter(ImageFilter.MedianFilter(3))
 mask = ImageChops.subtract(accepted, rows).filter(ImageFilter.GaussianBlur(args.blur))
 if args.exclude:
     clearings = Image.new("L", image.size)

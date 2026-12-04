@@ -15,7 +15,8 @@
     243.72999572753906
   ],
   "elevationSampleSpacingMetres": 20,
-  "credit": "IGN — BD ORTHO® and RGE ALTI® — Licence Ouverte Etalab 2.0",
+  "credit": "IGN — BD ORTHO®, RGE ALTI®, BD Forêt® v2 and BD TOPO® — Licence Ouverte Etalab 2.0",
+  "buildings": "buildings.scn",
   "imageryRequest": "https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&FORMAT=image%2Fjpeg&CRS=EPSG%3A3857&BBOX=128081.57825773921%2C5590403.883907601%2C135300.33695914608%2C5597622.642609008&WIDTH=2048&HEIGHT=2048",
   "elevationResource": "ign_rge_alti_wld",
   "treeSprite": "../../Textures/Terrain/dordogne-trees.png",

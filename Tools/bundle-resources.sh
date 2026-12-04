@@ -77,7 +77,7 @@ for game in $games; do
             rm -- "$existing"
         fi
     done
-    for obj in $source_dir/Models/**/*.obj(N) $source_dir/Terrain/*/terrain.obj(N); do
+    for obj in $source_dir/Models/**/*.obj(N) $source_dir/Terrain/*/{terrain,buildings}.obj(N); do
         relative=${obj#$source_dir/}
         mode=(--scenekit)
         extension=scn

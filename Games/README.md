@@ -97,18 +97,28 @@ smaller trees and white grows full-size canopies. The renderer places the
 conifer sprites on jittered grids and samples ground height from the visible
 triangles. Each tree uses three upright quads crossing at 60° intervals. `treeSprite` names the four-column transparent sprite sheet relative
 to the map metadata. `treeSpriteRows` gives the number of rows and defaults to
-one. Each tree chooses a cell from the whole sheet and uses its native palette
-with a vertex color of 0.75 at the base and 1.0 at the tip. To regenerate the masks with Pillow installed, run:
+one. Each tree uses the sprite's grayscale detail and samples its hue from
+the aerial image at its placement point, with a stable ±15% brightness
+variation. The slope's orientation to the sun darkens the trees on shaded
+hillsides, and each card fades darker toward its base.
+The shipped masks use IGN BD Forêt® v2 woodland polygons. The bake preserves
+holes inside forest polygons and uses partial coverage along their boundaries.
+To regenerate both masks with Pillow installed, run:
 
 ```sh
-python3 Tools/make-tree-mask.py Games/DawnPatrol/Terrain/Map01/{ground.jpg,trees.png} --exclude Games/DawnPatrol/Art/tree-clearings.json
-python3 Tools/make-tree-mask.py Games/DawnPatrol/Terrain/Map01/{ground-surround.jpg,trees-surround.png}
+python3 Tools/make-forest-masks.py Games/DawnPatrol/Terrain/Map01/map.json
 ```
 
-The filter uses dark green texture, suppresses directional crop rows, and
-recovers textured shadows near woodland at a lower density. The clearing
-polygons keep known agricultural parcels open. Tune
-`--max-green`, `--min-texture` and `--blur`, or paint corrections in the masks.
+Use `--geojson` to bake offline from a saved IGN WFS response in the map's
+coordinate system. For imagery experiments, `Tools/make-tree-mask.py` generates
+a candidate mask from an aerial texture.
+
+The central Dordogne tile also loads a baked building scene from the map's
+`buildings` entry. With Pillow and Shapely 2.1 or later installed,
+`python3 Games/DawnPatrol/Art/build_buildings.py` regenerates its source mesh
+from IGN BD TOPO® footprints and heights. The app bundle bakes the OBJ to
+SceneKit. Flat roofs sample the same aerial texture as the ground at their
+map coordinates. The building footprints come from a present-day survey.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,

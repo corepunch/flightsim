@@ -9,7 +9,7 @@ typedef struct {
 
 typedef struct {
     TerrainRaster elevation, surround;
-    NSURL *treeSprite;
+    NSURL *treeSprite, *buildings;
     NSUInteger treeSpriteRows;
     float width, heightUnit, heightOffset, surroundWidth, surroundHeightOffset;
     NSUInteger cells, step;
@@ -40,6 +40,29 @@ static TerrainRaster ReadMask(NSURL *url) {
     return (TerrainRaster){.width = width, .height = height, .stride = width, .pixels = decoded ? pixels : nil};
 }
 
+static TerrainRaster ReadTreeTint(NSURL *url) {
+    CGImageRef image = ReadRaster(url);
+    if (!image) return (TerrainRaster){0};
+    size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    // Sample a canopy-sized patch and keep the CPU raster small during loading.
+    double scale = fmin(1.0, 1024.0 / MAX(width, height));
+    width = MAX(1, lround(width * scale));
+    height = MAX(1, lround(height * scale));
+    size_t stride = width * sizeof(simd_uchar4);
+    NSMutableData *pixels = [NSMutableData dataWithLength:stride * height];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, stride, space,
+                                                 kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (context) {
+        CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+        CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+        CGContextRelease(context);
+    }
+    CGImageRelease(image);
+    return (TerrainRaster){.width = width, .height = height, .stride = stride, .pixels = context ? pixels : nil};
+}
+
 static TerrainRaster ReadElevation(NSURL *url) {
     CGImageRef image = ReadRaster(url);
     if (!image) return (TerrainRaster){0};
@@ -61,10 +84,12 @@ static TerrainMapData ReadTerrainMapData(NSURL *metadata) {
     NSString *heightmap = JSONString(map, @"heightmap");
     NSString *surround = JSONString(map, @"surroundHeightmap");
     NSString *sprite = JSONString(map, @"treeSprite");
+    NSString *buildings = JSONString(map, @"buildings");
     float sampleSpacing = JSONFloat(map, @"elevationSampleSpacingMetres", 0);
     TerrainMapData data = {
         .treeSpriteRows = (NSUInteger)MAX(1, MIN(16, JSONInt(map, @"treeSpriteRows", 1))),
         .treeSprite = sprite.length ? [directory URLByAppendingPathComponent:sprite].URLByStandardizingPath : nil,
+        .buildings = buildings.length ? [directory URLByAppendingPathComponent:buildings] : nil,
         .width = JSONFloat(map, @"sideMetres", 0),
         .heightUnit = JSONFloat(map, @"heightUnit", 0),
         .heightOffset = JSONFloat(map, @"heightOffsetMetres", 0),
@@ -142,6 +167,24 @@ static float SurroundHeight(TerrainMapData map, simd_float2 xz) {
     return RingHeight(map, ring + 1, next) * w + b * (t - w) + c * (1 - t);
 }
 
+static float TreeGroundHeight(TerrainMapData map, simd_float2 xz, BOOL surround) {
+    float width = surround ? map.surroundWidth : map.width;
+    xz = simd_clamp(xz, -0.5f * width, 0.5f * width);
+    if (surround && fmaxf(fabsf(xz.x), fabsf(xz.y)) >= map.width * 0.5f)
+        return SurroundHeight(map, xz);
+    return GroundHeight(map, xz / map.width + 0.5f);
+}
+
+static float TreeSlopeLight(TerrainMapData map, simd_float2 xz, BOOL surround, simd_float3 sun) {
+    // The sprites use their own shader, so match the ground's directional shade at the root.
+    float step = 0.5f * map.width / map.cells;
+    simd_float2 east = {step, 0}, south = {0, step};
+    float dx = TreeGroundHeight(map, xz + east, surround) - TreeGroundHeight(map, xz - east, surround);
+    float dz = TreeGroundHeight(map, xz + south, surround) - TreeGroundHeight(map, xz - south, surround);
+    simd_float3 normal = simd_normalize((simd_float3){-dx, 2 * step, -dz});
+    return 0.3f + 0.7f * simd_clamp(simd_dot(normal, sun) / fmaxf(sun.y, 0.1f), 0.0f, 1.0f);
+}
+
 static float MaskCover(TerrainRaster mask, simd_float2 uv) {
     simd_float2 extent = simd_make_float2(mask.width, mask.height);
     simd_float2 pixel = simd_clamp(uv * extent - 0.5f, 0.0f, extent - 1.0f);
@@ -157,6 +200,20 @@ static float ForestRandom(uint32_t value) {
     value = (value ^ (value >> 16)) * 0x7feb352du;
     value = (value ^ (value >> 15)) * 0x846ca68bu;
     return (value ^ (value >> 16)) / 4294967296.0;
+}
+
+static float TreeLinearChannel(float value) {
+    return value <= 0.04045f ? value / 12.92f : powf((value + 0.055f) / 1.055f, 2.4f);
+}
+
+static simd_float3 TreeTint(TerrainRaster raster, simd_float2 uv) {
+    if (!raster.pixels) return (simd_float3){0.025f, 0.038f, 0.019f};
+    simd_float2 extent = simd_make_float2(raster.width, raster.height);
+    simd_uint2 pixel = __builtin_convertvector(simd_clamp(uv * extent, 0.0f, extent - 1.0f), simd_uint2);
+    const uint8_t *row = (const uint8_t *)raster.pixels.bytes + pixel.y * raster.stride;
+    const simd_uchar4 *samples = (const simd_uchar4 *)row;
+    simd_float3 rgb = __builtin_convertvector(samples[pixel.x].xyz, simd_float3) / 255.0f;
+    return (simd_float3){TreeLinearChannel(rgb.x), TreeLinearChannel(rgb.y), TreeLinearChannel(rgb.z)};
 }
 
 typedef struct {
@@ -201,7 +258,8 @@ static float TreeSpriteAspect(NSURL *url, NSUInteger rows) {
 }
 
 static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
-                          simd_float3 base, float height, NSUInteger atlasRows, float aspect, uint32_t seed) {
+                          simd_float3 base, float height, NSUInteger atlasRows, float aspect,
+                          simd_float3 tint, uint32_t seed) {
     float turn = ForestRandom(seed ^ 0x78a31d5bu) * (M_PI / 3);
     float halfWidth = height * aspect * 0.5f;
     const NSUInteger columns = 4;
@@ -211,10 +269,9 @@ static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
     float left = column / (float)columns, right = (column + 1) / (float)columns;
     float upper = row / (float)atlasRows, lower = (row + 1) / (float)atlasRows;
     simd_float3 top = base + (simd_float3){0, height, 0};
-    float tipBrightness = 0.5f + 0.3f * ForestRandom(seed ^ 0x9e3779b9u);
-    float baseBrightness = 0.7f * tipBrightness;
-    const simd_float4 baseColor = {baseBrightness, baseBrightness, baseBrightness, 1};
-    const simd_float4 tipColor = {tipBrightness, tipBrightness, tipBrightness, 1};
+    float brightness = 0.85f + 0.30f * ForestRandom(seed ^ 0x9e3779b9u);
+    const simd_float4 tipColor = simd_make_float4(tint * brightness, 1);
+    const simd_float4 baseColor = simd_make_float4(tipColor.xyz * 0.75f, 1);
 
     // Three upright planes share the trunk and keep their orientation as the camera moves.
     for (int plane = 0; plane < 3; plane++) {
@@ -252,8 +309,10 @@ static SCNNode *TreeSpritePatch(NSData *vertices, NSData *indices, SCNMaterial *
     return [SCNNode nodeWithGeometry:geometry];
 }
 
-static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, SCNMaterial *material, BOOL surround, float aspect) {
+static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, NSURL *groundImage,
+                              SCNMaterial *material, BOOL surround, float aspect, simd_float3 sun) {
     float width = surround ? map.surroundWidth : map.width;
+    TerrainRaster tint = ReadTreeTint(groundImage);
     NSUInteger slots = MAX(1, (NSUInteger)ceilf(width / (surround ? 24 : 10)));
     enum { Chunk = 32 };
     SCNNode *forest = [SCNNode node];
@@ -276,7 +335,8 @@ static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, SCNMa
                     float sink = fminf(1.5f, height * 0.1f);
                     simd_float3 base = {xz.x, ground - sink, xz.y};
                     float cardHeight = (height + sink) * 1.1f;
-                    AddTreeSprite(vertices, indices, base, cardHeight, map.treeSpriteRows, aspect, seed);
+                    simd_float3 color = TreeTint(tint, uv) * TreeSlopeLight(map, xz, surround, sun);
+                    AddTreeSprite(vertices, indices, base, cardHeight, map.treeSpriteRows, aspect, color, seed);
                 }
             }
             if (!indices.length) continue;
@@ -355,24 +415,49 @@ static SCNNode *SurroundGround(TerrainMapData map, NSURL *image) {
     return GroundNode(vertices, indices, image);
 }
 
-SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, id<MTLDevice> device) {
+SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, simd_float3 sun, id<MTLDevice> device) {
     TerrainMapData map = ReadTerrainMapData(metadata);
     if (!map.cells) {
         NSLog(@"Terrain: invalid heightmap at %@", metadata.path);
         return nil;
     }
     NSURL *directory = metadata.URLByDeletingLastPathComponent;
-    SCNNode *node = CentralGround(map, [directory URLByAppendingPathComponent:@"ground.jpg"]);
-    SCNNode *surround = SurroundGround(map, [directory URLByAppendingPathComponent:@"ground-surround.jpg"]);
+    NSURL *groundImage = [directory URLByAppendingPathComponent:@"ground.jpg"];
+    NSURL *surroundImage = [directory URLByAppendingPathComponent:@"ground-surround.jpg"];
+    SCNNode *node = CentralGround(map, groundImage);
+    SCNNode *surround = SurroundGround(map, surroundImage);
     if (surround) [node addChildNode:surround];
+    if (map.buildings) {
+        NSError *error = nil;
+        SCNScene *scene = [SCNScene sceneWithURL:map.buildings options:nil error:&error];
+        if (scene) {
+            SCNNode *buildings = [scene.rootNode clone];
+            buildings.name = @"Terrain buildings";
+            [buildings enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
+                for (SCNMaterial *material in child.geometry.materials) {
+                    material.lightingModelName = SCNLightingModelPhysicallyBased;
+                    material.roughness.contents = @1;
+                    material.metalness.contents = @0;
+                    if ([material.name isEqualToString:@"terrain_roof"]) {
+                        material.diffuse.contents = groundImage;
+                        material.diffuse.mipFilter = SCNFilterModeLinear;
+                        material.diffuse.maxAnisotropy = 8;
+                    }
+                }
+            }];
+            [node addChildNode:buildings];
+        } else {
+            NSLog(@"Terrain: could not load buildings at %@: %@", map.buildings.path, error);
+        }
+    }
     SCNMaterial *sprites = trees ? TerrainMapTreeMaterial(map.treeSprite, device) : nil;
     float spriteAspect = sprites ? TreeSpriteAspect(map.treeSprite, map.treeSpriteRows) : 0;
     if (spriteAspect > 0) {
         TerrainRaster mask = ReadMask([directory URLByAppendingPathComponent:@"trees.png"]);
-        if (mask.pixels) [node addChildNode:TerrainForest(map, mask, sprites, NO, spriteAspect)];
+        if (mask.pixels) [node addChildNode:TerrainForest(map, mask, groundImage, sprites, NO, spriteAspect, sun)];
         if (surround) {
             TerrainRaster outerMask = ReadMask([directory URLByAppendingPathComponent:@"trees-surround.png"]);
-            if (outerMask.pixels) [node addChildNode:TerrainForest(map, outerMask, sprites, YES, spriteAspect)];
+            if (outerMask.pixels) [node addChildNode:TerrainForest(map, outerMask, surroundImage, sprites, YES, spriteAspect, sun)];
         }
     }
     return node;
