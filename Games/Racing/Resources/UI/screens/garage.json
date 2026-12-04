@@ -3,7 +3,7 @@
         { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
         { "type": "Readout", "dataSource": "credits" }
     ] },
-    { "type": "UniformGrid", "columns": 2, "children": [
+    { "type": "Grid", "columns": [6, 5], "children": [
         { "type": "View", "id": "car" },
         { "type": "View", "id": "upgrades" }
     ] }

@@ -1,5 +1,8 @@
 #import "../Racing.h"
 
+static const float GaragePlatformRadius = 2.48f;
+static const float GaragePlatformClearance = 0.14f;
+
 @interface GarageStudio : SCNView
 @property(nonatomic, strong) SCNNode *cameraNode, *model;
 @property(nonatomic) float angle, span;
@@ -24,8 +27,6 @@
     [scene.rootNode addChildNode:self.cameraNode];
     self.pointOfView = self.cameraNode;
     self.layer.cornerRadius = 14;
-    self.layer.borderColor = [UIColor colorWithRed:0.14 green:0.24 blue:0.33 alpha:1].CGColor;
-    self.layer.borderWidth = 1;
     self.clipsToBounds = YES;
     self.preferredFramesPerSecond = 30;
     self.antialiasingMode = SCNAntialiasingModeMultisampling4X;
@@ -52,7 +53,7 @@
     [self placeCamera];
 }
 - (void)focusOn:(CarSlot)slot {
-    self.angle = slot == CarSlotRear || slot == CarSlotMotor ? -0.60f
+    self.angle = (slot == CarSlotRear || slot == CarSlotMotor || slot == CarSlotWing) ? -0.60f
                  : slot == CarSlotWheels                     ? -M_PI / 2
                                                              : M_PI + 0.73f;
     [self placeCamera];
@@ -63,8 +64,9 @@
     [self placeCamera];
 }
 - (void)placeCamera {
-    float aspect = self.bounds.size.width / MAX(self.bounds.size.height, 1);
-    self.cameraNode.camera.orthographicScale = self.span * MAX(0.8f, 1 / MAX(0.15f, aspect));
+    float aspect = MAX(0.15f, self.bounds.size.width / MAX(self.bounds.size.height, 1));
+    float halfWidth = MAX(self.span, GaragePlatformRadius + GaragePlatformClearance);
+    self.cameraNode.camera.orthographicScale = MAX(self.span * 0.8f, halfWidth / aspect);
     self.cameraNode.simdPosition = (simd_float3){sinf(self.angle) * 9, 5.5, cosf(self.angle) * 9};
     [self.cameraNode simdLookAt:(simd_float3){0, 0.55, 0}];
 }
@@ -82,7 +84,7 @@
         light.intensity = i == 0 ? 1500 : 550;
         if (i == 0) {
             light.castsShadow = YES;
-            light.shadowMode = SCNShadowModeForward;
+            light.shadowMode = SCNShadowModeDeferred;
             light.shadowMapSize = CGSizeMake(2048, 2048);
             light.shadowSampleCount = 16;
             light.shadowRadius = 4;
@@ -96,7 +98,7 @@
 }
 + (SCNNode *)platform {
     SCNNode *stage = [SCNNode new];
-    SCNCylinder *pad = [SCNCylinder cylinderWithRadius:3.21 height:0.065];
+    SCNCylinder *pad = [SCNCylinder cylinderWithRadius:GaragePlatformRadius height:0.065];
     pad.radialSegmentCount = 64;
     pad.firstMaterial.lightingModelName = SCNLightingModelPhysicallyBased;
     pad.firstMaterial.diffuse.contents = [UIColor colorWithRed:0.08 green:0.14 blue:0.20 alpha:1];
@@ -104,7 +106,8 @@
     SCNNode *base = [SCNNode nodeWithGeometry:pad];
     base.position = SCNVector3Make(0, -0.036, 0);
     [stage addChildNode:base];
-    CGFloat radii[] = {3.08, 2.38}, widths[] = {0.028, 0.016};
+    CGFloat radii[] = {GaragePlatformRadius * 0.96, GaragePlatformRadius * 0.74};
+    CGFloat widths[] = {0.028, 0.016};
     NSArray *tints = @[
         [UIColor colorWithRed:0.18 green:0.52 blue:0.67 alpha:1], [UIColor colorWithRed:0.14
                                                                                   green:0.29
@@ -167,62 +170,103 @@
 }
 @end
 
+typedef struct {
+    BOOL available, fitted, selected, owned;
+} GaragePartState;
+
+static GaragePartState PartState(GarageBuild *build, Profile *profile, CarSlot selectedSlot,
+                                 NSNumber *part, CarSlot slot) {
+    CarPart installed;
+    BOOL hasPart = [build partAt:slot result:&installed];
+    BOOL fitted = part && hasPart && installed == part.integerValue;
+    return (GaragePartState){
+        .available = part ? [build hasMountForSlot:slot] : hasPart,
+        .fitted = fitted,
+        .selected = fitted && slot == selectedSlot,
+        .owned = !part || [profile owns:part.integerValue],
+    };
+}
+
 @interface GaragePartCard : UIButton
-@property(nonatomic, copy) NSNumber *part;
-@property(nonatomic, strong) UILabel *titleText;
-@property(nonatomic) BOOL active;
-- (instancetype)initWithPart:(NSNumber *)part action:(void (^)(void))action;
+@property(nonatomic, readonly, copy) NSNumber *part;
+@property(nonatomic, readonly) CarSlot slot;
+- (instancetype)initWithPart:(NSNumber *)part slot:(CarSlot)slot action:(void (^)(void))action;
+- (void)showState:(GaragePartState)state;
 @end
-@implementation GaragePartCard
-- (instancetype)initWithPart:(NSNumber *)part action:(void (^)(void))action {
+
+@implementation GaragePartCard {
+    UILabel *_titleText, *_detail;
+}
+- (instancetype)initWithPart:(NSNumber *)part slot:(CarSlot)slot action:(void (^)(void))action {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    self.part = part;
+    _part = [part copy];
+    _slot = slot;
     self.layer.cornerRadius = 8;
-    self.layer.borderWidth = 1;
-    self.titleText = [UI label:@""
-                          font:[UI font:10 weight:UIFontWeightBold wide:NO]
-                         color:UIColor.whiteColor
-                         align:NSTextAlignmentCenter];
-    NSString *title = part ? CarPartTitle(part.integerValue) : @"None";
-    if (part && ![Profile.shared owns:part.integerValue])
-        title = [title stringByAppendingFormat:@" · %@", EconomyCredits(CarPartPrice(part.integerValue))];
-    self.titleText.text = title;
-    UIImageView *picture = [UIImageView new];
+    NSString *title = part ? CarPartTitle(part.integerValue)
+                           : [NSString stringWithFormat:@"Remove %@", CarSlotTitle(slot).lowercaseString];
+    _titleText = [UI label:title font:[UI font:15 weight:UIFontWeightBold wide:NO]
+                      color:UIColor.whiteColor align:NSTextAlignmentLeft];
+    _titleText.numberOfLines = 0;
+    _titleText.adjustsFontSizeToFitWidth = NO;
+    _detail = [UI label:@"" font:[UIFont systemFontOfSize:12 weight:UIFontWeightMedium]
+                   color:UI.dim align:NSTextAlignmentLeft];
+    _detail.numberOfLines = 0;
+    _detail.adjustsFontSizeToFitWidth = NO;
+    UIImage *image = part ? ShopPartArtwork(part.integerValue) ?: [GarageStudio thumbnailFor:part.integerValue]
+                          : [UI symbol:@"minus.circle" size:21 weight:UIImageSymbolWeightMedium];
+    UIImageView *picture = [[UIImageView alloc] initWithImage:image];
     picture.translatesAutoresizingMaskIntoConstraints = NO;
-    picture.contentMode = UIViewContentModeScaleAspectFit;
-    if (part) picture.image = [GarageStudio thumbnailFor:part.integerValue];
+    picture.contentMode = part ? UIViewContentModeScaleAspectFit : UIViewContentModeCenter;
+    picture.tintColor = UI.dim;
+    picture.layer.cornerRadius = 5;
+    picture.clipsToBounds = YES;
+    UIStackView *text = [UI stack:@[ _titleText, _detail ]
+                             axis:UILayoutConstraintAxisVertical
+                          spacing:3
+                        alignment:UIStackViewAlignmentFill];
     self.accessibilityLabel = title;
     [self addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { action(); }]
         forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:picture];
-    [self addSubview:self.titleText];
-    NSLayoutConstraint *center =
-        part ? [self.titleText.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-6]
-             : [self.titleText.centerYAnchor constraintEqualToAnchor:self.centerYAnchor];
+    [self addSubview:text];
     [NSLayoutConstraint activateConstraints:@[
-        [picture.topAnchor constraintEqualToAnchor:self.topAnchor constant:2],
-        [picture.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
-        [picture.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
-        [picture.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-20],
-        [self.titleText.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
-        [self.titleText.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4], center
+        [picture.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
+        [picture.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [picture.widthAnchor constraintEqualToConstant:56],
+        [picture.heightAnchor constraintEqualToAnchor:picture.widthAnchor],
+        [text.leadingAnchor constraintEqualToAnchor:picture.trailingAnchor constant:12],
+        [text.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+        [text.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [text.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:8],
+        [text.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-8],
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:64]
     ]];
-    [self updateAppearance];
     return self;
 }
-- (void)setActive:(BOOL)active {
-    _active = active;
-    [self updateAppearance];
+- (void)showState:(GaragePartState)state {
+    self.enabled = state.available;
+    self.selected = state.selected;
+    self.backgroundColor = state.selected ? [UI.cyan colorWithAlphaComponent:0.12] : UIColor.clearColor;
+    _titleText.textColor = state.selected ? UI.cyan : UIColor.whiteColor;
+    NSString *slotName = CarSlotTitle(self.slot).localizedCapitalizedString;
+    NSString *status = nil;
+    if (self.part) {
+        if (!state.available) {
+            CarSlot parent;
+            CarSlotParent(self.slot, &parent);
+            status = [NSString stringWithFormat:@"Needs a compatible %@",
+                      CarSlotTitle(parent).localizedLowercaseString];
+        } else if (!state.owned) status = EconomyCredits(CarPartPrice(self.part.integerValue));
+        else status = state.fitted ? @"Fitted" : @"Owned";
+    }
+    _detail.text = status ? [NSString stringWithFormat:@"%@  ·  %@", slotName, status] : slotName;
+    _detail.textColor = state.available && !state.owned ? UI.amber : UI.dim;
+    self.accessibilityValue = _detail.text;
+    self.alpha = state.available ? 1 : 0.6;
 }
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    self.alpha = highlighted ? 0.7 : 1;
-}
-- (void)updateAppearance {
-    self.backgroundColor = self.active ? [UIColor colorWithRed:0.08 green:0.18 blue:0.23 alpha:1] : UI.panel;
-    self.layer.borderColor = (self.active ? UI.cyan : [UIColor colorWithWhite:1 alpha:0.13]).CGColor;
-    self.titleText.textColor = self.active ? UI.cyan : UIColor.whiteColor;
-    self.accessibilityTraits = UIAccessibilityTraitButton | (self.active ? UIAccessibilityTraitSelected : 0);
+    if (self.enabled) self.alpha = highlighted ? 0.7 : 1;
 }
 @end
 
@@ -231,13 +275,24 @@
 @property(nonatomic) BOOL active;
 - (instancetype)initWithColor:(GaragePaint)color action:(void (^)(void))action;
 @end
-@implementation GarageSwatch
+@implementation GarageSwatch {
+    UIImageView *_checkmark;
+}
 - (instancetype)initWithColor:(GaragePaint)color action:(void (^)(void))action {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
     self.color = color;
     self.layer.cornerRadius = 8;
-    self.layer.borderWidth = 1.5;
     self.backgroundColor = [UI color:GaragePaintRGB(color)];
+    UIImage *check = [UI symbol:@"checkmark" size:17 weight:UIImageSymbolWeightBold];
+    _checkmark = [[UIImageView alloc] initWithImage:check];
+    _checkmark.translatesAutoresizingMaskIntoConstraints = NO;
+    _checkmark.tintColor = UI.ink;
+    _checkmark.hidden = YES;
+    [self addSubview:_checkmark];
+    [NSLayoutConstraint activateConstraints:@[
+        [_checkmark.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        [_checkmark.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+    ]];
     self.accessibilityLabel = [NSString stringWithFormat:@"Paint #%06X", color.hex];
     [self addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { action(); }]
         forControlEvents:UIControlEventTouchUpInside];
@@ -245,7 +300,7 @@
 }
 - (void)setActive:(BOOL)active {
     _active = active;
-    self.layer.borderColor = (active ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.14]).CGColor;
+    _checkmark.hidden = !active;
     self.accessibilityTraits = UIAccessibilityTraitButton | (active ? UIAccessibilityTraitSelected : 0);
 }
 - (void)setHighlighted:(BOOL)highlighted {
@@ -254,114 +309,15 @@
 }
 @end
 
-@interface GaragePaintPicker : ScreenController
-@property(nonatomic, copy) NSString *heading;
-@property(nonatomic) GaragePaint initial;
-@property(nonatomic, copy) void (^onChoose)(GaragePaint);
-@property(nonatomic, strong) UIView *sample;
-@property(nonatomic, strong) UILabel *code;
-@property(nonatomic, strong) NSMutableArray<UISlider *> *sliders;
-- (instancetype)initWithTitle:(NSString *)title
-                        color:(GaragePaint)color
-                     onChoose:(void (^)(GaragePaint))onChoose;
-@end
-@implementation GaragePaintPicker
-- (instancetype)initWithTitle:(NSString *)title
-                        color:(GaragePaint)color
-                     onChoose:(void (^)(GaragePaint))onChoose {
-    if ((self = [super initWithNibName:nil bundle:nil])) {
-        _heading = [title copy];
-        _initial = color;
-        _onChoose = [onChoose copy];
-        self.modalPresentationStyle = UIModalPresentationFullScreen;
-    }
-    return self;
-}
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = UI.ink;
-    self.sample = [UIView new];
-    self.sample.layer.cornerRadius = 7;
-    [self.sample.widthAnchor constraintEqualToConstant:46].active = YES;
-    [self.sample.heightAnchor constraintEqualToConstant:42].active = YES;
-    self.code = [UI label:@""
-                     font:[UI digits:13 weight:UIFontWeightSemibold]
-                    color:UI.dim
-                    align:NSTextAlignmentRight];
-    self.sliders = [NSMutableArray array];
-    simd_float3 rgb = GaragePaintRGB(self.initial);
-    NSArray *names = @[ @"RED", @"GREEN", @"BLUE" ], *colors = @[
-        [UIColor colorWithRed:1 green:0.33 blue:0.42 alpha:1],
-        [UIColor colorWithRed:0.41 green:0.85 blue:0.53 alpha:1],
-        [UIColor colorWithRed:0.35 green:0.65 blue:1 alpha:1]
-    ];
-    float values[] = {rgb.x, rgb.y, rgb.z};
-    NSMutableArray *rows = [NSMutableArray array];
-    for (NSInteger i = 0; i < 3; i++) {
-        UILabel *label = [UI label:names[i]
-                              font:[UI font:10 weight:UIFontWeightBold wide:YES]
-                             color:UI.dim
-                             align:NSTextAlignmentLeft];
-        [label.widthAnchor constraintEqualToConstant:54].active = YES;
-        UISlider *slider = [UISlider new];
-        slider.maximumValue = 255;
-        slider.value = values[i] * 255;
-        slider.minimumTrackTintColor = colors[i];
-        slider.accessibilityLabel = names[i];
-        [slider addTarget:self action:@selector(updateSample) forControlEvents:UIControlEventValueChanged];
-        [self.sliders addObject:slider];
-        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[ label, slider ]];
-        row.alignment = UIStackViewAlignmentCenter;
-        row.spacing = 8;
-        [row.heightAnchor constraintEqualToConstant:44].active = YES;
-        [rows addObject:row];
-    }
-    UIView *swatch = [UI stack:@[ self.code, self.sample ]
-                          axis:UILayoutConstraintAxisHorizontal
-                       spacing:10
-                     alignment:UIStackViewAlignmentCenter];
-    [self show:@"paint"
-        values:@{@"title" : self.heading}
-         views:@{
-             @"sample" : [UI scrollColumn:swatch centered:YES],
-             @"channels" : [UI scrollColumn:[UI stack:rows
-                                                     axis:UILayoutConstraintAxisVertical
-                                                  spacing:6
-                                                alignment:UIStackViewAlignmentFill]
-                                   centered:YES]
-         }];
-    [self updateSample];
-}
-- (GaragePaint)color {
-    uint32_t hex = 0;
-    for (UISlider *slider in self.sliders) hex = (hex << 8) | (uint32_t)roundf(slider.value);
-    return GaragePaintMake(hex);
-}
-- (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
-    if ([action isEqualToString:@"use"]) self.onChoose(self.color);
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-- (void)updateSample {
-    GaragePaint color = self.color;
-    self.sample.backgroundColor = [UI color:GaragePaintRGB(color)];
-    self.code.text = [NSString stringWithFormat:@"#%06X", color.hex];
-    for (UISlider *slider in self.sliders)
-        slider.accessibilityValue = [NSString stringWithFormat:@"%d / 255", (int)roundf(slider.value)];
-}
-@end
-
 @interface GarageViewController ()
 @property(nonatomic, strong) GarageBuild *build;
 @property(nonatomic, copy) void (^onApply)(GarageBuild *);
-@property(nonatomic) CarSlot category, slot;
+@property(nonatomic) CarSlot slot;
 @property(nonatomic, copy) NSNumber *wheelPosition;
 @property(nonatomic, strong) GarageStudio *studio;
-@property(nonatomic, strong) UILabel *dimensions, *mountMessage, *paintLabel, *paintCode;
-@property(nonatomic, strong) UIStackView *options, *swatchRow;
-@property(nonatomic, strong) UIView *context;
-@property(nonatomic, strong) GlowButton *mountButton;
+@property(nonatomic, strong) UILabel *dimensions;
+@property(nonatomic, strong) UIStackView *options, *paintRail;
 @property(nonatomic, strong) UISegmentedControl *wheelControl;
-@property(nonatomic, strong) NSMutableDictionary<NSNumber *, UIButton *> *tabs;
 @property(nonatomic, copy) NSArray<GaragePartCard *> *cards;
 @property(nonatomic, copy) NSArray<GarageSwatch *> *swatches;
 @end
@@ -370,7 +326,6 @@
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _build = [build copy];
         _onApply = [onApply copy];
-        _category = CarSlotFrame;
         _slot = CarSlotFrame;
         self.modalPresentationStyle = UIModalPresentationFullScreen;
         self.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
@@ -386,31 +341,17 @@
                            font:[UI digits:11 weight:UIFontWeightMedium]
                           color:[UIColor colorWithWhite:1 alpha:0.78]
                           align:NSTextAlignmentLeft];
-    self.options = [UIStackView new];
-    self.context = [UIView new];
-    self.mountMessage = [UI label:@""
-                             font:[UI font:11 weight:UIFontWeightSemibold wide:NO]
-                            color:UI.dim
-                            align:NSTextAlignmentLeft];
-    self.mountButton = [[GlowButton alloc] initWithTitle:@"" tint:UI.cyan filled:NO size:11];
+    self.options = [UI stack:@[] axis:UILayoutConstraintAxisVertical
+                        spacing:2 alignment:UIStackViewAlignmentFill];
     NSMutableArray *wheelItems = [NSMutableArray arrayWithObject:@"ALL"];
     for (NSNumber *position in WheelPositionAllCases())
         [wheelItems addObject:WheelPositionString(position.integerValue)];
     self.wheelControl = [[UISegmentedControl alloc] initWithItems:wheelItems];
-    self.paintLabel = [UI label:@"PAINT"
-                           font:[UI font:10 weight:UIFontWeightBold wide:YES]
-                          color:UI.dim
-                          align:NSTextAlignmentLeft];
-    self.paintCode = [UI label:@""
-                          font:[UI digits:11 weight:UIFontWeightMedium]
-                         color:UI.dim
-                         align:NSTextAlignmentRight];
-    self.swatchRow = [UIStackView new];
-    self.tabs = [NSMutableDictionary dictionary];
     self.cards = @[];
     self.swatches = @[];
     [self buildLayout];
-    [self showCategory];
+    [self buildPartList];
+    [self updateBuild];
 }
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
     if ([action isEqualToString:@"apply"]) self.onApply([self.build copy]);
@@ -425,58 +366,24 @@
     self.studio.playing = NO;
 }
 - (void)buildLayout {
-    UIStackView *tabsRow = [UIStackView new];
-    tabsRow.distribution = UIStackViewDistributionFillEqually;
-    tabsRow.spacing = 4;
     __weak typeof(self) weak = self;
-    for (NSNumber *item in CarSlotPrimary()) {
-        UIButton *tab = [UIButton buttonWithType:UIButtonTypeSystem];
-        [tab setTitle:CarSlotTitle(item.integerValue) forState:UIControlStateNormal];
-        tab.titleLabel.font = [UI font:10 weight:UIFontWeightBlack wide:YES];
-        tab.titleLabel.adjustsFontSizeToFitWidth = YES;
-        tab.titleLabel.minimumScaleFactor = 0.75;
-        tab.layer.cornerRadius = 7;
-        tab.layer.borderWidth = 1;
-        [tab addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
-                 [weak changeCategory:item.integerValue];
-             }]
-            forControlEvents:UIControlEventTouchUpInside];
-        self.tabs[item] = tab;
-        [tabsRow addArrangedSubview:tab];
-    }
-    [tabsRow.heightAnchor constraintEqualToConstant:44].active = YES;
-    self.options.distribution = UIStackViewDistributionFillEqually;
-    self.options.spacing = 6;
-    [self.options.heightAnchor constraintEqualToConstant:78].active = YES;
-    UIStackView *paintHeader =
-        [[UIStackView alloc] initWithArrangedSubviews:@[ self.paintLabel, self.paintCode ]];
-    paintHeader.alignment = UIStackViewAlignmentCenter;
-    [paintHeader.heightAnchor constraintEqualToConstant:15].active = YES;
-    self.swatchRow.distribution = UIStackViewDistributionFillEqually;
-    self.swatchRow.spacing = 4;
     NSMutableArray *swatches = [NSMutableArray array];
     for (NSNumber *value in @[ @0xCEE1EF, @0x35D2DD, @0xEA548B, @0xF7B85E, @0x9D86E9 ]) {
         GaragePaint paint = GaragePaintMake(value.unsignedIntValue);
         GarageSwatch *swatch = [[GarageSwatch alloc] initWithColor:paint action:^{ [weak setPaint:paint]; }];
         [swatches addObject:swatch];
-        [self.swatchRow addArrangedSubview:swatch];
     }
     self.swatches = swatches;
-    GlowButton *custom = [[GlowButton alloc] initWithTitle:@"CUSTOM" tint:UI.cyan filled:NO size:9];
-    custom.onTap = ^{ [weak openColorPicker]; };
-    custom.accessibilityLabel = @"Choose a custom paint color";
-    [self.swatchRow addArrangedSubview:custom];
-    [self.swatchRow.heightAnchor constraintEqualToConstant:44].active = YES;
-    UIStackView *panel = [[UIStackView alloc]
-        initWithArrangedSubviews:@[ tabsRow, self.context, self.options, paintHeader, self.swatchRow ]];
-    panel.axis = UILayoutConstraintAxisVertical;
-    panel.spacing = 6;
-    [panel setCustomSpacing:12 afterView:self.options];
-    [panel setCustomSpacing:3 afterView:paintHeader];
-    panel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.context.heightAnchor constraintEqualToConstant:44].active = YES;
-    self.context.layer.cornerRadius = 8;
-    self.context.backgroundColor = UI.panel;
+    self.paintRail = [UI stack:swatches
+                          axis:UILayoutConstraintAxisVertical
+                       spacing:6
+                     alignment:UIStackViewAlignmentFill];
+    self.paintRail.distribution = UIStackViewDistributionFillEqually;
+    UIScrollView *partsScroll = [UI shopColumn:self.options];
+    UIStackView *parts = [UI stack:@[ partsScroll, self.wheelControl ]
+                              axis:UILayoutConstraintAxisVertical
+                           spacing:6
+                         alignment:UIStackViewAlignmentFill];
     self.wheelControl.translatesAutoresizingMaskIntoConstraints = NO;
     self.wheelControl.selectedSegmentTintColor = UI.cyan;
     [self.wheelControl setTitleTextAttributes:@{
@@ -493,121 +400,63 @@
     [self.wheelControl addTarget:self
                           action:@selector(selectWheel)
                 forControlEvents:UIControlEventValueChanged];
-    self.mountButton.onTap = ^{
-        typeof(self) self = weak;
-        CarPart part;
-        CarSlot child;
-        if (!self || ![self.build partAt:self.category result:&part] || !CarPartAttachment(part, &child))
-            return;
-        self.slot = self.slot == self.category ? child : self.category;
-        [self showCategory];
-    };
-    [self.context addSubview:self.mountMessage];
-    [self.context addSubview:self.mountButton];
-    [self.context addSubview:self.wheelControl];
     self.studio.translatesAutoresizingMaskIntoConstraints = NO;
     self.dimensions.accessibilityLabel = @"Car length and width";
     [self show:@"workshop"
         values:@{}
-         views:@{@"studio" : self.studio, @"parts" : [UI scrollColumn:panel centered:NO]}];
+         views:@{@"studio" : self.studio, @"parts" : parts, @"paint" : self.paintRail}];
     [self.view addSubview:self.dimensions];
     [NSLayoutConstraint activateConstraints:@[
         [self.dimensions.leadingAnchor constraintEqualToAnchor:self.studio.leadingAnchor constant:12],
         [self.dimensions.bottomAnchor constraintEqualToAnchor:self.studio.bottomAnchor constant:-8],
-        [self.mountMessage.leadingAnchor constraintEqualToAnchor:self.context.leadingAnchor constant:10],
-        [self.mountMessage.centerYAnchor constraintEqualToAnchor:self.context.centerYAnchor],
-        [self.mountMessage.trailingAnchor constraintLessThanOrEqualToAnchor:self.mountButton.leadingAnchor
-                                                                   constant:-6],
-        [self.mountButton.trailingAnchor constraintEqualToAnchor:self.context.trailingAnchor constant:-4],
-        [self.mountButton.centerYAnchor constraintEqualToAnchor:self.context.centerYAnchor],
-        [self.mountButton.widthAnchor constraintEqualToConstant:106],
-        [self.mountButton.heightAnchor constraintEqualToConstant:44],
-        [self.wheelControl.leadingAnchor constraintEqualToAnchor:self.context.leadingAnchor constant:4],
-        [self.wheelControl.trailingAnchor constraintEqualToAnchor:self.context.trailingAnchor constant:-4],
-        [self.wheelControl.topAnchor constraintEqualToAnchor:self.context.topAnchor constant:4],
-        [self.wheelControl.bottomAnchor constraintEqualToAnchor:self.context.bottomAnchor constant:-4]
     ]];
 }
-- (void)changeCategory:(CarSlot)item {
-    if (self.category == item) return;
-    self.category = item;
-    self.slot = item;
-    [self showCategory];
-    [self.studio focusOn:item];
-}
-- (void)showCategory {
-    [self.tabs enumerateKeysAndObjectsUsingBlock:^(NSNumber *item, UIButton *button, BOOL *stop) {
-        BOOL active = item.integerValue == self.category;
-        [button setTitleColor:active ? UI.ink : UIColor.whiteColor forState:UIControlStateNormal];
-        button.backgroundColor = active ? UI.cyan : UI.panel;
-        button.layer.borderColor = (active ? UI.cyan : [UIColor colorWithWhite:1 alpha:0.12]).CGColor;
-        button.accessibilityTraits = UIAccessibilityTraitButton | (active ? UIAccessibilityTraitSelected : 0);
-    }];
-    for (UIView *view in self.options.arrangedSubviews) {
-        [self.options removeArrangedSubview:view];
-        [view removeFromSuperview];
-    }
-    NSMutableArray *choices = [NSMutableArray array];
-    CarSlot parent;
-    if (CarSlotParent(self.slot, &parent)) [choices addObject:NSNull.null];
-    for (NSNumber *part in CarPartAllCases())
-        if (CarPartSlot(part.integerValue) == self.slot) [choices addObject:part];
-    NSMutableArray *cards = [NSMutableArray array];
+- (void)buildPartList {
+    NSMutableArray<GaragePartCard *> *cards = [NSMutableArray array];
     __weak typeof(self) weak = self;
-    for (id choice in choices) {
-        NSNumber *part = choice == NSNull.null ? nil : choice;
-        GaragePartCard *card = [[GaragePartCard alloc] initWithPart:part action:^{ [weak equip:part]; }];
+    for (NSNumber *item in CarPartAllCases()) {
+        CarSlot slot = CarPartSlot(item.integerValue);
+        GaragePartCard *card = [[GaragePartCard alloc] initWithPart:item slot:slot action:^{
+            [weak equip:item at:slot];
+        }];
         [cards addObject:card];
         [self.options addArrangedSubview:card];
     }
+    for (NSNumber *item in CarSlotAllCases()) {
+        CarSlot slot = item.integerValue;
+        if (!CarSlotParent(slot, NULL)) continue;
+        GaragePartCard *card = [[GaragePartCard alloc] initWithPart:nil slot:slot action:^{
+            [weak equip:nil at:slot];
+        }];
+        [cards addObject:card];
+    }
     self.cards = cards;
-    [self updateBuild];
 }
-- (void)equip:(NSNumber *)part {
-    [self.build equip:part at:self.slot];
+- (void)equip:(NSNumber *)part at:(CarSlot)slot {
+    if (![self.build hasMountForSlot:slot]) return;
+    if (self.slot != slot) [self.studio focusOn:slot];
+    self.slot = slot;
+    [self.build equip:part at:slot];
     [self updateBuild];
 }
 - (void)updateBuild {
-    CarPart current;
-    BOOL hasPart = [self.build partAt:self.slot result:&current];
-    for (GaragePartCard *card in self.cards)
-        card.active = hasPart ? card.part && card.part.integerValue == current : card.part == nil;
+    Profile *profile = Profile.shared;
+    for (GaragePartCard *card in self.cards) {
+        GaragePartState state = PartState(self.build, profile, self.slot, card.part, card.slot);
+        if (!card.part) {
+            if (state.available && !card.superview) [self.options addArrangedSubview:card];
+            if (!state.available) [card removeFromSuperview];
+        }
+        [card showState:state];
+    }
     NSInteger cost = [Profile.shared costOf:self.build];
     NSMutableDictionary *values = [self.screen.values mutableCopy];
     values[@"apply"] =
         cost > 0 ? [@"BUY & APPLY  ·  " stringByAppendingString:EconomyCredits(cost)] : @"APPLY BUILD";
     values[@"canApply"] = @(cost <= Profile.shared.credits);
     self.screen.values = values;
-    [self updateContext];
     [self updatePaint];
     [self showCar];
-}
-- (void)updateContext {
-    CarPart part;
-    BOOL hasPart = [self.build partAt:self.category result:&part];
-    CarSlot child;
-    BOOL hasChild = hasPart && CarPartAttachment(part, &child);
-    self.wheelControl.hidden = self.category != CarSlotWheels;
-    NSUInteger index =
-        self.wheelPosition ? [WheelPositionAllCases() indexOfObject:self.wheelPosition] : NSNotFound;
-    self.wheelControl.selectedSegmentIndex = index == NSNotFound ? 0 : (NSInteger)index + 1;
-    self.mountMessage.hidden = self.category == CarSlotWheels;
-    self.mountButton.hidden = !hasChild;
-    if (hasChild) {
-        CarPart addition;
-        BOOL hasAddition = [self.build partAt:child result:&addition];
-        self.mountMessage.text = [NSString stringWithFormat:@"%@  /  %@", hasPart ? CarPartTitle(part) : @"",
-                                                            hasAddition ? CarPartTitle(addition) : @"Empty"];
-        [self.mountButton setTitleText:self.slot == child
-                                           ? [@"BACK TO " stringByAppendingString:CarSlotTitle(self.category)]
-                                           : [CarSlotTitle(child) stringByAppendingString:@"  ›"]];
-    } else if (self.category == CarSlotFront || self.category == CarSlotRear)
-        self.mountMessage.text =
-            [NSString stringWithFormat:@"%@  /  No add-on mount", hasPart ? CarPartTitle(part) : @""];
-    else if (self.category == CarSlotFrame)
-        self.mountMessage.text = @"Frame sets the wheelbase and track width.";
-    else
-        self.mountMessage.text = @"Motor changes speed and thrust.";
 }
 - (void)showCar {
     CarDesign *design = [[CarDesign alloc] initWithGarage:self.build];
@@ -617,18 +466,15 @@
         [NSString stringWithFormat:@"%.2f by %.2f metres", design.length, design.halfWidth * 2];
 }
 - (void)updatePaint {
+    self.wheelControl.hidden = self.slot != CarSlotWheels;
+    NSUInteger index =
+        self.wheelPosition ? [WheelPositionAllCases() indexOfObject:self.wheelPosition] : NSNotFound;
+    self.wheelControl.selectedSegmentIndex = index == NSNotFound ? 0 : (NSInteger)index + 1;
     CarPart part;
     BOOL canPaint = [self.build partAt:self.slot result:&part];
-    self.swatchRow.userInteractionEnabled = canPaint;
-    self.swatchRow.accessibilityElementsHidden = !canPaint;
-    self.swatchRow.alpha = canPaint ? 1 : 0.26;
-    self.paintLabel.text =
-        self.slot == CarSlotWheels
-            ? [NSString
-                  stringWithFormat:@"%@ PAINT", self.wheelPosition
-                                                    ? WheelPositionString(self.wheelPosition.integerValue)
-                                                    : @"WHEEL"]
-            : [CarSlotTitle(self.slot) stringByAppendingString:@" PAINT"];
+    self.paintRail.userInteractionEnabled = canPaint;
+    self.paintRail.accessibilityElementsHidden = !canPaint;
+    self.paintRail.alpha = canPaint ? 1 : 0.26;
     GaragePaint color = [self.build paintFor:self.slot wheel:self.wheelPosition];
     BOOL mixed = NO;
     if (self.slot == CarSlotWheels && !self.wheelPosition)
@@ -637,8 +483,6 @@
                 mixed = YES;
                 break;
             }
-    self.paintCode.text =
-        canPaint ? (mixed ? @"MIXED" : [NSString stringWithFormat:@"#%06X", color.hex]) : nil;
     for (GarageSwatch *swatch in self.swatches)
         swatch.active = canPaint && !mixed && swatch.color.hex == color.hex;
 }
@@ -654,14 +498,5 @@
     [self.build paint:color at:self.slot wheel:self.wheelPosition];
     [self updatePaint];
     [self showCar];
-}
-- (void)openColorPicker {
-    GaragePaint color = [self.build paintFor:self.slot wheel:self.wheelPosition];
-    __weak typeof(self) weak = self;
-    GaragePaintPicker *picker =
-        [[GaragePaintPicker alloc] initWithTitle:self.paintLabel.text ?: @"PAINT"
-                                           color:color
-                                        onChoose:^(GaragePaint selected) { [weak setPaint:selected]; }];
-    [self presentViewController:picker animated:YES completion:nil];
 }
 @end
