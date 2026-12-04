@@ -158,7 +158,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
             _node = _terrain.node;
         } else if (definition.terrainMap.length) {
             NSURL *map = BackdropAsset(definition.terrainMap, @"Terrain", @"json");
-            _node = (map ? TerrainMapNode(map, treeCells > 0, device) : nil) ?: [SCNNode node];
+            _node = (map ? TerrainMapNode(map, treeCells > 0, BackdropSunDirection(), device) : nil) ?: [SCNNode node];
             if (!map) NSLog(@"Could not load terrain map %@", definition.terrainMap);
         } else {
             NSURL *url = BackdropAsset(definition.model, @"Models", @"scn");

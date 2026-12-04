@@ -598,7 +598,10 @@ fragment half4 mapTreeSpriteFragment(MapTreeSprite in [[stage_in]],
     constexpr sampler spriteSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
     float4 sprite = treeSprites.sample(spriteSampler, in.uv);
     if (sprite.a < 0.5) discard_fragment();
-    return half4(half3(sprite.rgb * in.color), 1.0h);
+    // Use sprite luminance for crown detail around the aerial image's base colour.
+    float luminance = dot(sprite.rgb, float3(0.2126, 0.7152, 0.0722));
+    float shade = mix(0.65, 1.35, saturate(luminance * 9.0));
+    return half4(half3(in.color * shade), 1.0h);
 }
 
 // MARK: - Sky
