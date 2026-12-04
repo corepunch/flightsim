@@ -61,6 +61,8 @@ tokens over the wire and expand them on each client.
 - `Sources/Client` must build without SceneKit; it draws only through `Refresh`.
 - Gameplay belongs in `Games/<name>/Game`; the engine has no game content.
   Content is data in `Games/<name>/` (see [Games/README.md](Games/README.md)).
+- Always delete unused assets when removing or replacing their last use.
+  Check game data, tools, and reference projects before deleting shared assets.
 - Configuration is cvars and commands ([CONSOLE.md](CONSOLE.md)), never
   environment variables or compile-time switches.
 - User-facing text goes through `L10n` and `Resources/Strings/<locale>.json`

@@ -1,0 +1,377 @@
+#import "Render.h"
+#import <ImageIO/ImageIO.h>
+
+typedef struct {
+    NSUInteger width, height, stride;
+    NSData *pixels;
+    BOOL bigEndian;
+} TerrainRaster;
+
+typedef struct {
+    TerrainRaster elevation, surround;
+    NSURL *treeSprite;
+    NSUInteger treeSpriteRows;
+    float width, heightUnit, heightOffset, surroundWidth, surroundHeightOffset;
+    NSUInteger cells, step;
+} TerrainMapData;
+
+static CGImageRef ReadRaster(NSURL *url) CF_RETURNS_RETAINED {
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return NULL;
+    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+    CFRelease(source);
+    return image;
+}
+
+static TerrainRaster ReadMask(NSURL *url) {
+    CGImageRef image = ReadRaster(url);
+    if (!image) return (TerrainRaster){0};
+    NSUInteger width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    NSMutableData *pixels = [NSMutableData dataWithLength:width * height];
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width, gray, (CGBitmapInfo)kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    BOOL decoded = context != NULL;
+    if (decoded) {
+        CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+        CGContextRelease(context);
+    }
+    CGImageRelease(image);
+    return (TerrainRaster){.width = width, .height = height, .stride = width, .pixels = decoded ? pixels : nil};
+}
+
+static TerrainRaster ReadElevation(NSURL *url) {
+    CGImageRef image = ReadRaster(url);
+    if (!image) return (TerrainRaster){0};
+    TerrainRaster raster = {0};
+    if (CGImageGetBitsPerPixel(image) == 16 && CGImageGetBitsPerComponent(image) == 16) {
+        raster = (TerrainRaster){CGImageGetWidth(image), CGImageGetHeight(image), CGImageGetBytesPerRow(image),
+            CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(image))),
+            (CGImageGetBitmapInfo(image) & kCGBitmapByteOrderMask) == kCGBitmapByteOrder16Big};
+    }
+    CGImageRelease(image);
+    if (raster.pixels.length < raster.stride * raster.height) return (TerrainRaster){0};
+    return raster;
+}
+
+static TerrainMapData ReadTerrainMapData(NSURL *metadata) {
+    NSURL *directory = metadata.URLByDeletingLastPathComponent;
+    NSData *json = [NSData dataWithContentsOfURL:metadata];
+    NSDictionary *map = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL] : nil;
+    NSString *heightmap = JSONString(map, @"heightmap");
+    NSString *surround = JSONString(map, @"surroundHeightmap");
+    NSString *sprite = JSONString(map, @"treeSprite");
+    float sampleSpacing = JSONFloat(map, @"elevationSampleSpacingMetres", 0);
+    TerrainMapData data = {
+        .treeSpriteRows = (NSUInteger)MAX(1, MIN(16, JSONInt(map, @"treeSpriteRows", 1))),
+        .treeSprite = sprite.length ? [directory URLByAppendingPathComponent:sprite].URLByStandardizingPath : nil,
+        .width = JSONFloat(map, @"sideMetres", 0),
+        .heightUnit = JSONFloat(map, @"heightUnit", 0),
+        .heightOffset = JSONFloat(map, @"heightOffsetMetres", 0),
+        .surroundWidth = JSONFloat(map, @"surroundWidthMetres", 0),
+        .surroundHeightOffset = JSONFloat(map, @"surroundHeightOffsetMetres", 0),
+    };
+    if (!heightmap.length || !(data.width > 0) || !(sampleSpacing > 0) || !(data.heightUnit > 0))
+        return (TerrainMapData){0};
+    data.elevation = ReadElevation([directory URLByAppendingPathComponent:heightmap]);
+    NSUInteger samples = data.elevation.width;
+    float cells = roundf(data.width / sampleSpacing);
+    if (!(cells >= 1 && cells < samples) || samples != data.elevation.height || (samples - 1) % (NSUInteger)cells)
+        return (TerrainMapData){0};
+    data.cells = (NSUInteger)cells;
+    data.step = (samples - 1) / data.cells;
+    if (surround.length && data.surroundWidth > data.width)
+        data.surround = ReadElevation([directory URLByAppendingPathComponent:surround]);
+    return data;
+}
+
+static float Elevation(TerrainMapData map, TerrainRaster raster, NSUInteger x, NSUInteger z) {
+    const uint8_t *sample = (const uint8_t *)raster.pixels.bytes + z * raster.stride + x * 2;
+    uint16_t value = raster.bigEndian ? (sample[0] << 8) | sample[1] : sample[0] | (sample[1] << 8);
+    return map.heightUnit * value;
+}
+
+static float GroundHeight(TerrainMapData map, simd_float2 uv) {
+    // Match the diagonal used by AddGroundQuad so trees sit on the rendered triangles.
+    NSUInteger cells = map.cells, step = map.step;
+    simd_float2 grid = uv * cells;
+    NSUInteger column = MIN((NSUInteger)grid.x, cells - 1);
+    NSUInteger row = MIN((NSUInteger)grid.y, cells - 1);
+    simd_float2 f = grid - simd_make_float2(column, row);
+    NSUInteger x = column * step, z = row * step;
+    float b = Elevation(map, map.elevation, x + step, z), c = Elevation(map, map.elevation, x, z + step);
+    if (f.x + f.y <= 1) return map.heightOffset + Elevation(map, map.elevation, x, z) * (1 - f.x - f.y) + b * f.x + c * f.y;
+    return map.heightOffset + Elevation(map, map.elevation, x + step, z + step) * (f.x + f.y - 1) + b * (1 - f.y) + c * (1 - f.x);
+}
+
+static simd_float2 PerimeterUV(NSUInteger cells, NSUInteger index) {
+    float t = (index % cells) / (float)cells;
+    simd_float2 edges[] = {{t, 0}, {1, t}, {1 - t, 1}, {0, 1 - t}};
+    return edges[index / cells];
+}
+
+static float RingHeight(TerrainMapData map, NSUInteger ring, NSUInteger i) {
+    if (!ring) return GroundHeight(map, PerimeterUV(map.cells, i));
+    return map.surroundHeightOffset + Elevation(map, map.surround, i, ring - 1);
+}
+
+static float SurroundHeight(TerrainMapData map, simd_float2 xz) {
+    float halfWidth = fmaxf(fabsf(xz.x), fabsf(xz.y));
+    NSUInteger rings = map.surround.height, perimeter = 4 * map.cells;
+    float radial = (2 * halfWidth - map.width) / (map.surroundWidth - map.width) * rings;
+    NSUInteger ring = MIN((NSUInteger)radial, rings - 1);
+    float t = radial - ring;
+    simd_float2 p = xz / halfWidth;
+    float edge;
+    if (fabsf(p.y) >= fabsf(p.x))
+        edge = p.y < 0 ? (1 + p.x) * 0.5f : 2 + (1 - p.x) * 0.5f;
+    else
+        edge = p.x > 0 ? 1 + (1 + p.y) * 0.5f : 3 + (1 - p.y) * 0.5f;
+    float index = edge * map.cells, along = index - floorf(index);
+    NSUInteger i = (NSUInteger)index % perimeter, next = (i + 1) % perimeter;
+    float ringSpacing = (map.surroundWidth - map.width) / rings;
+    float innerWidth = map.width + ring * ringSpacing, outerWidth = innerWidth + ringSpacing;
+    float d = along * (2 * halfWidth);
+    float b = RingHeight(map, ring + 1, i), c = RingHeight(map, ring, next);
+    // Interpolate across the same diagonal used by SurroundGround.
+    if (d <= (1 - t) * innerWidth) {
+        float w = d / innerWidth;
+        return RingHeight(map, ring, i) * (1 - t - w) + b * t + c * w;
+    }
+    float w = (d - (1 - t) * innerWidth) / outerWidth;
+    return RingHeight(map, ring + 1, next) * w + b * (t - w) + c * (1 - t);
+}
+
+static float MaskCover(TerrainRaster mask, simd_float2 uv) {
+    simd_float2 extent = simd_make_float2(mask.width, mask.height);
+    simd_float2 pixel = simd_clamp(uv * extent - 0.5f, 0.0f, extent - 1.0f);
+    simd_uint2 lo = __builtin_convertvector(pixel, simd_uint2), hi = simd_min(lo + 1, __builtin_convertvector(extent - 1.0f, simd_uint2));
+    simd_float2 blend = pixel - __builtin_convertvector(lo, simd_float2);
+    const uint8_t *values = mask.pixels.bytes;
+    float a = values[lo.y * mask.stride + lo.x], b = values[lo.y * mask.stride + hi.x];
+    float c = values[hi.y * mask.stride + lo.x], d = values[hi.y * mask.stride + hi.x];
+    return ((a * (1 - blend.x) + b * blend.x) * (1 - blend.y) + (c * (1 - blend.x) + d * blend.x) * blend.y) / 255;
+}
+
+static float ForestRandom(uint32_t value) {
+    value = (value ^ (value >> 16)) * 0x7feb352du;
+    value = (value ^ (value >> 15)) * 0x846ca68bu;
+    return (value ^ (value >> 16)) / 4294967296.0;
+}
+
+typedef struct {
+    simd_float3 position, normal;
+    simd_float2 uv;
+} GroundVertex;
+
+static SCNNode *TexturedNode(NSData *vertices, NSData *indices, NSUInteger indexSize, SCNMaterial *material) {
+    NSUInteger count = vertices.length / sizeof(GroundVertex);
+    NSArray *sources = @[
+        [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticVertex
+            vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(GroundVertex, position) dataStride:sizeof(GroundVertex)],
+        [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticNormal
+            vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(GroundVertex, normal) dataStride:sizeof(GroundVertex)],
+        [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticTexcoord
+            vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(GroundVertex, uv) dataStride:sizeof(GroundVertex)],
+    ];
+    SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:indices
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices.length / (3 * indexSize) bytesPerIndex:indexSize];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:@[element]];
+    geometry.materials = @[material];
+    return [SCNNode nodeWithGeometry:geometry];
+}
+
+typedef struct {
+    simd_float3 position;
+    simd_float2 uv;
+    simd_float4 color;
+} TreeSpriteVertex;
+
+static float TreeSpriteAspect(NSURL *url, NSUInteger rows) {
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return 0;
+    NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+    CFRelease(source);
+    float width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] floatValue];
+    float height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] floatValue];
+    return height > 0 ? width * rows / (4 * height) : 0;
+}
+
+static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
+                          simd_float3 base, float height, NSUInteger atlasRows, float aspect, uint32_t seed) {
+    float turn = ForestRandom(seed ^ 0x78a31d5bu) * (M_PI / 3);
+    float halfWidth = height * aspect * 0.5f;
+    const NSUInteger columns = 4;
+    NSUInteger variants = columns * atlasRows;
+    NSUInteger variant = MIN(variants - 1, (NSUInteger)(variants * ForestRandom(seed ^ 0x1635dff1u)));
+    NSUInteger column = variant % columns, row = variant / columns;
+    float left = column / (float)columns, right = (column + 1) / (float)columns;
+    float upper = row / (float)atlasRows, lower = (row + 1) / (float)atlasRows;
+    simd_float3 top = base + (simd_float3){0, height, 0};
+    const simd_float4 baseColor = {0.75f, 0.75f, 0.75f, 1};
+    const simd_float4 tipColor = {1, 1, 1, 1};
+
+    // Three upright planes share the trunk and keep their orientation as the camera moves.
+    for (int plane = 0; plane < 3; plane++) {
+        float angle = turn + plane * (M_PI / 3);
+        simd_float3 side = (simd_float3){cosf(angle), 0, sinf(angle)} * halfWidth;
+        uint16_t first = (uint16_t)(vertices.length / sizeof(TreeSpriteVertex));
+        TreeSpriteVertex quad[] = {
+            {base - side, {left, lower}, baseColor}, {base + side, {right, lower}, baseColor},
+            {top - side, {left, upper}, tipColor}, {top + side, {right, upper}, tipColor},
+        };
+        uint16_t faces[] = {first, first + 1, first + 2, first + 2, first + 1, first + 3};
+        [vertices appendBytes:quad length:sizeof(quad)];
+        [indices appendBytes:faces length:sizeof(faces)];
+    }
+}
+
+static SCNNode *TreeSpritePatch(NSData *vertices, NSData *indices, SCNMaterial *material) {
+    NSUInteger count = vertices.length / sizeof(TreeSpriteVertex);
+    NSArray *sources = @[
+        [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticVertex
+            vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(TreeSpriteVertex, position) dataStride:sizeof(TreeSpriteVertex)],
+        [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticTexcoord
+            vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(TreeSpriteVertex, uv) dataStride:sizeof(TreeSpriteVertex)],
+        [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticColor
+            vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(TreeSpriteVertex, color) dataStride:sizeof(TreeSpriteVertex)],
+    ];
+    SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:indices
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices.length / (3 * sizeof(uint16_t))
+        bytesPerIndex:sizeof(uint16_t)];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:@[element]];
+    geometry.materials = @[material];
+    return [SCNNode nodeWithGeometry:geometry];
+}
+
+static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, SCNMaterial *material, BOOL surround, float aspect) {
+    float width = surround ? map.surroundWidth : map.width;
+    NSUInteger slots = MAX(1, (NSUInteger)ceilf(width / (surround ? 24 : 10)));
+    enum { Chunk = 32 };
+    SCNNode *forest = [SCNNode node];
+    forest.name = @"Satellite forest";
+    for (NSUInteger row = 0; row < slots; row += Chunk) {
+        for (NSUInteger column = 0; column < slots; column += Chunk) {
+            NSMutableData *vertices = [NSMutableData data], *indices = [NSMutableData data];
+            for (NSUInteger z = row; z < MIN(row + Chunk, slots); z++) {
+                for (NSUInteger x = column; x < MIN(column + Chunk, slots); x++) {
+                    uint32_t seed = (uint32_t)(z * slots + x) * 4 + 1;
+                    simd_float2 jitter = simd_make_float2(ForestRandom(seed), ForestRandom(seed + 1));
+                    simd_float2 uv = (simd_make_float2(x, z) + 0.15f + 0.7f * jitter) / slots;
+                    simd_float2 xz = (uv - 0.5f) * width;
+                    if (surround && fmaxf(fabsf(xz.x), fabsf(xz.y)) < map.width * 0.5f) continue;
+                    float cover = MaskCover(maskImage, uv);
+                    if (cover <= 0.08f || ForestRandom(seed + 3) >= 0.68f * cover) continue;
+                    float height = (8 + 8 * ForestRandom(seed + 2)) * (0.25f + 0.75f * cover);
+                    float ground = surround ? SurroundHeight(map, xz) : GroundHeight(map, uv);
+                    // Scale the buried foot with tree height so saplings remain visible.
+                    float sink = fminf(1.5f, height * 0.1f);
+                    simd_float3 base = {xz.x, ground - sink, xz.y};
+                    float cardHeight = (height + sink) * 1.1f;
+                    AddTreeSprite(vertices, indices, base, cardHeight, map.treeSpriteRows, aspect, seed);
+                }
+            }
+            if (!indices.length) continue;
+            SCNNode *chunk = TreeSpritePatch(vertices, indices, material);
+            chunk.castsShadow = NO;
+            chunk.categoryBitMask = RenderCategoryBackground;
+            [forest addChildNode:chunk];
+        }
+    }
+    return forest;
+}
+
+static SCNNode *GroundNode(NSMutableData *vertices, NSData *indices, NSURL *image) {
+    GroundVertex *v = vertices.mutableBytes;
+    const uint32_t *faces = indices.bytes;
+    NSUInteger count = vertices.length / sizeof(*v), indexCount = indices.length / sizeof(*faces);
+    for (NSUInteger i = 0; i < indexCount; i += 3) {
+        GroundVertex *a = v + faces[i], *b = v + faces[i + 1], *c = v + faces[i + 2];
+        simd_float3 normal = simd_cross(b->position - a->position, c->position - a->position);
+        a->normal += normal;
+        b->normal += normal;
+        c->normal += normal;
+    }
+    for (NSUInteger i = 0; i < count; i++) v[i].normal = simd_normalize(v[i].normal);
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelPhysicallyBased;
+    material.diffuse.contents = image;
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    material.diffuse.maxAnisotropy = 8;
+    material.roughness.contents = @1;
+    material.metalness.contents = @0;
+    return TexturedNode(vertices, indices, sizeof(uint32_t), material);
+}
+
+static void AddGroundQuad(NSMutableData *indices, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    uint32_t faces[] = {a, c, b, b, c, d};
+    [indices appendBytes:faces length:sizeof(faces)];
+}
+
+static SCNNode *CentralGround(TerrainMapData map, NSURL *image) {
+    NSUInteger side = map.cells + 1;
+    NSMutableData *vertices = [NSMutableData dataWithLength:side * side * sizeof(GroundVertex)];
+    GroundVertex *v = vertices.mutableBytes;
+    NSMutableData *indices = [NSMutableData dataWithCapacity:map.cells * map.cells * 6 * sizeof(uint32_t)];
+    for (NSUInteger z = 0; z < side; z++) {
+        for (NSUInteger x = 0; x < side; x++) {
+            simd_float2 uv = simd_make_float2(x, z) / map.cells;
+            simd_float2 xz = (uv - 0.5f) * map.width;
+            uint32_t i = (uint32_t)(z * side + x);
+            v[i] = (GroundVertex){ .position = {xz.x, map.heightOffset + Elevation(map, map.elevation, x * map.step, z * map.step), xz.y}, .uv = uv };
+            if (x + 1 < side && z + 1 < side) AddGroundQuad(indices, i, i + 1, (uint32_t)(i + side), (uint32_t)(i + side + 1));
+        }
+    }
+    return GroundNode(vertices, indices, image);
+}
+
+static SCNNode *SurroundGround(TerrainMapData map, NSURL *image) {
+    NSUInteger perimeter = 4 * map.cells, rings = map.surround.height;
+    if (map.surround.width != perimeter || !rings) return nil;
+    NSMutableData *vertices = [NSMutableData dataWithLength:(rings + 1) * perimeter * sizeof(GroundVertex)];
+    GroundVertex *v = vertices.mutableBytes;
+    NSMutableData *indices = [NSMutableData dataWithCapacity:rings * perimeter * 6 * sizeof(uint32_t)];
+    for (NSUInteger ring = 0; ring <= rings; ring++) {
+        float width = map.width + (map.surroundWidth - map.width) * ring / rings;
+        for (NSUInteger i = 0; i < perimeter; i++) {
+            simd_float2 xz = (PerimeterUV(map.cells, i) - 0.5f) * width;
+            float y = RingHeight(map, ring, i);
+            uint32_t inner = (uint32_t)(ring * perimeter + i);
+            v[inner] = (GroundVertex){ .position = {xz.x, y, xz.y}, .uv = xz / map.surroundWidth + 0.5f };
+            if (ring < rings) {
+                uint32_t next = (uint32_t)(ring * perimeter + (i + 1) % perimeter);
+                AddGroundQuad(indices, inner, (uint32_t)(inner + perimeter), next, (uint32_t)(next + perimeter));
+            }
+        }
+    }
+    return GroundNode(vertices, indices, image);
+}
+
+SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, id<MTLDevice> device) {
+    TerrainMapData map = ReadTerrainMapData(metadata);
+    if (!map.cells) {
+        NSLog(@"Terrain: invalid heightmap at %@", metadata.path);
+        return nil;
+    }
+    NSURL *directory = metadata.URLByDeletingLastPathComponent;
+    SCNNode *node = CentralGround(map, [directory URLByAppendingPathComponent:@"ground.jpg"]);
+    SCNNode *surround = SurroundGround(map, [directory URLByAppendingPathComponent:@"ground-surround.jpg"]);
+    if (surround) [node addChildNode:surround];
+    SCNMaterial *sprites = trees ? TerrainMapTreeMaterial(map.treeSprite, device) : nil;
+    float spriteAspect = sprites ? TreeSpriteAspect(map.treeSprite, map.treeSpriteRows) : 0;
+    if (spriteAspect > 0) {
+        TerrainRaster mask = ReadMask([directory URLByAppendingPathComponent:@"trees.png"]);
+        if (mask.pixels) [node addChildNode:TerrainForest(map, mask, sprites, NO, spriteAspect)];
+        if (surround) {
+            TerrainRaster outerMask = ReadMask([directory URLByAppendingPathComponent:@"trees-surround.png"]);
+            if (outerMask.pixels) [node addChildNode:TerrainForest(map, outerMask, sprites, YES, spriteAspect)];
+        }
+    }
+    return node;
+}

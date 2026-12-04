@@ -108,12 +108,12 @@ endef
 $(foreach game,$(MODULE_GAMES),$(eval $(call game_module,$(game))))
 
 # Renders the procedural landscape to PNGs without starting the game (Tools/TerrainPreview.m).
-TERRAIN_PREVIEW_SOURCES := Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/Post.m
+TERRAIN_PREVIEW_SOURCES := Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/TerrainMap.m Sources/Render/Post.m
 build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h Sources/Shared/Shared.h Makefile
 	@printf '  Linking %s\n' '$(@F)'
 	@mkdir -p "$(@D)"
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) \
-		-framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework MetalKit -framework QuartzCore -o "$@"
+		-framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework MetalKit -framework QuartzCore -framework ImageIO -o "$@"
 
 
 # Application bundles for local testing; these targets do not sign for distribution.

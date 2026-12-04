@@ -156,6 +156,10 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
                 [_terrain setSatelliteImage:image width:definition.terrainImageSize];
             }
             _node = _terrain.node;
+        } else if (definition.terrainMap.length) {
+            NSURL *map = BackdropAsset(definition.terrainMap, @"Terrain", @"json");
+            _node = (map ? TerrainMapNode(map, treeCells > 0, device) : nil) ?: [SCNNode node];
+            if (!map) NSLog(@"Could not load terrain map %@", definition.terrainMap);
         } else {
             NSURL *url = BackdropAsset(definition.model, @"Models", @"scn");
             SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:nil] : nil;
@@ -440,7 +444,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
 }
 
 - (void)registerEnvironment:(LevelEnvironment)environment {
-    if (!environment.model.length && !environment.terrain) return;
+    if (!environment.model.length && !environment.terrain && !environment.terrainMap.length) return;
     _nextBackdrop = [[WorldBackdrop alloc] initWithDefinition:environment device:_device
                                                         cells:(NSUInteger)MAX(0, _terrainGrid.integer)
                                                     treeCells:(NSUInteger)MAX(0, _terrainTrees.integer)

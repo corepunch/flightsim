@@ -722,10 +722,9 @@ BOOL LANLobbyDecode(NSString *text, LANLobbyInfo *lobby);
 - (instancetype)initWithImage:(NSString *)image position:(simd_float3)position size:(simd_float3)size;
 @end
 
-// Optional scenery; absent for a space level. Either an authored landscape model with a
-// sky panorama, or the engine's procedural terrain and sky ("terrain": true), with haze.
+// Optional scenery for a model, a heightmap landscape or procedural terrain, with sky and haze.
 typedef struct {
-    NSString *model, *sky, *terrainImage;
+    NSString *model, *sky, *terrainImage, *terrainMap;
     float terrainImageSize;
     bool terrain;
     simd_float3 fogColor;

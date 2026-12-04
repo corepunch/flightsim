@@ -373,6 +373,14 @@ typedef struct {
 
 @end
 
+// MARK: - Heightmap terrain
+
+// Builds an aerial map from its metadata, elevation rasters and textures.
+SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, id<MTLDevice> device);
+
+// Loads a cutout atlas for map trees with an interpolated base-to-tip vertex color.
+SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device);
+
 // MARK: - ProceduralTerrain
 
 // A landscape evaluated on the GPU: geometry-clipmap rings of one shared grid follow

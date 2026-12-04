@@ -47,6 +47,32 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
     return t ? t.allocatedSize : 0;
 }
 
+SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
+    if (!device || !sprite) return nil;
+    NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal" subdirectory:@"Shaders"] URLByDeletingLastPathComponent];
+    if (!shaders) shaders = [NSURL fileURLWithPath:@"Resources/Shaders" isDirectory:YES];
+    id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:shaders];
+    if (!library) return nil;
+    NSError *error = nil;
+    MTKTextureLoader *loader = [[MTKTextureLoader alloc] initWithDevice:device];
+    id<MTLTexture> atlas = [loader newTextureWithContentsOfURL:sprite
+        options:@{MTKTextureLoaderOptionSRGB: @YES, MTKTextureLoaderOptionGenerateMipmaps: @YES} error:&error];
+    if (!atlas) {
+        NSLog(@"Terrain: could not load tree sprites %@: %@", sprite.path, error.localizedDescription);
+        return nil;
+    }
+    SCNProgram *program = [SCNProgram new];
+    program.library = library;
+    program.vertexFunctionName = @"mapTreeSpriteVertex";
+    program.fragmentFunctionName = @"mapTreeSpriteFragment";
+    program.opaque = YES;
+    SCNMaterial *material = [SCNMaterial material];
+    material.program = program;
+    material.doubleSided = YES;
+    [material setValue:[SCNMaterialProperty materialPropertyWithContents:atlas] forKey:@"treeSprites"];
+    return material;
+}
+
 @implementation ProceduralTerrain {
     int _cells;
     SCNNode *_variants[kLevels][kVariants];
