@@ -89,6 +89,18 @@ SKShapeNode *UISkinSurfaceWithAccent(CGRect rect, UIButtonLook look, UIRGB accen
     return surface;
 }
 
+SKShapeNode *UISkinToolbarFocusRing(CGRect control, UIRGB accent) {
+    ScreenRect frame = ScreenToolbarFocusFrame((ScreenRect){ CGRectGetMinX(control), CGRectGetMinY(control),
+                                                               CGRectGetWidth(control), CGRectGetHeight(control) });
+    CGFloat radius = ScreenToolbarFocusRadius(frame, UICornerRadius);
+    CGRect bounds = CGRectMake(frame.x, frame.y, frame.width, frame.height);
+    SKShapeNode *ring = [SKShapeNode shapeNodeWithRect:bounds cornerRadius:radius];
+    ring.strokeColor = UIColorWithOpacity(accent, ScreenSkinOutlineOpacity);
+    ring.fillColor = SKColor.clearColor;
+    ring.lineWidth = ScreenSkinOutlineWidth;
+    return ring;
+}
+
 SKShapeNode *UISkinButton(CGRect rect, NSString *text, UIButtonLook look, CGFloat fontSize, NSUInteger lines) {
     SKShapeNode *button = UISkinSurface(rect, look);
     SKLabelNode *label = UIButtonLabel(text, fontSize, RectCenter(rect));
