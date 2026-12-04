@@ -1,6 +1,16 @@
 #import "UI.h"
 #import "ShopCore.h"
 
+// A drag may start on a merchandise button after the touch has reached it.
+@interface ShopScrollView : UIScrollView
+@end
+
+@implementation ShopScrollView
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    return [view isKindOfClass:UIControl.class] || [super touchesShouldCancelInContentView:view];
+}
+@end
+
 @implementation UI (Components)
 + (UIColor *)card {
     return [UIColor colorWithRed:0.075 green:0.09 blue:0.14 alpha:1];
@@ -59,8 +69,7 @@
     s.translatesAutoresizingMaskIntoConstraints = NO;
     return s;
 }
-+ (UIScrollView *)scrollColumn:(UIView *)content centered:(BOOL)centered {
-    UIScrollView *scroll = [UIScrollView new];
+static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, BOOL centered) {
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
@@ -87,6 +96,15 @@
         fit
     ]];
     return scroll;
+}
++ (UIScrollView *)scrollColumn:(UIView *)content centered:(BOOL)centered {
+    return InstallScrollColumn([UIScrollView new], content, centered);
+}
++ (UIScrollView *)shopColumn:(UIView *)content {
+    UIScrollView *scroll = [ShopScrollView new];
+    scroll.alwaysBounceVertical = YES;
+    scroll.decelerationRate = UIScrollViewDecelerationRateNormal;
+    return InstallScrollColumn(scroll, content, NO);
 }
 + (UIStackView *)columns:(UIView *)leading
                 trailing:(UIView *)trailing

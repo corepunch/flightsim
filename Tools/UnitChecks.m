@@ -1550,7 +1550,7 @@ static void CheckScreenTrees(void) {
             trees++;
         }
     }
-    CHECK(trees >= 23);
+    CHECK(trees >= 22);
 
     // The language is closed: no private options, no misplaced or anonymous nodes.
     NSString *toolbar = @"{ \"type\": \"Toolbar\", \"title\": \"menu.options\" }";

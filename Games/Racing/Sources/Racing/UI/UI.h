@@ -8,6 +8,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// MARK: - Shop artwork
+// Cutouts shared by the workshop and the performance upgrade list.
+UIImage * _Nullable ShopPartArtwork(CarPart part);
+UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
+
 // MARK: - Skin
 // Describes the controls' style, colours and system symbols.
 @interface Skin : NSObject
@@ -46,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
                spacing:(CGFloat)spacing
              alignment:(UIStackViewAlignment)alignment;
 + (UIScrollView *)scrollColumn:(UIView *)content centered:(BOOL)centered;
++ (UIScrollView *)shopColumn:(UIView *)content;
 + (UIStackView *)columns:(UIView *)leading
                 trailing:(UIView *)trailing
             leadingShare:(CGFloat)share

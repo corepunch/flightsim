@@ -91,6 +91,7 @@ BOOL CarPartAttachment(CarPart part, CarSlot *slot);
 @interface GarageBuild : NSObject<NSCopying>
 - (nullable instancetype)initWithJSONObject:(id)object;
 - (NSDictionary *)JSONObject;
+- (BOOL)hasMountForSlot:(CarSlot)slot;
 - (BOOL)partAt:(CarSlot)slot result:(CarPart *)result;
 - (void)equip:(nullable NSNumber *)part at:(CarSlot)slot;
 - (GaragePaint)paintFor:(CarSlot)slot wheel:(nullable NSNumber *)wheel;

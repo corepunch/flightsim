@@ -1,11 +1,13 @@
 { "type": "Screen", "children": [
-    { "type": "Toolbar", "title": "BODY & PAINT", "children": [
+    { "type": "Toolbar", "title": "FITTING BAY", "children": [
         { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
+        { "type": "Readout", "dataSource": "credits" },
         { "type": "Button", "action": "apply", "title": "$apply", "icon": "confirm", "role": "primary",
           "enabled": "$canApply" }
     ] },
-    { "type": "UniformGrid", "columns": 2, "children": [
+    { "type": "Grid", "columns": [13, 5, 1.4], "children": [
         { "type": "View", "id": "studio" },
-        { "type": "View", "id": "parts" }
+        { "type": "View", "id": "parts" },
+        { "type": "View", "id": "paint" }
     ] }
 ] }

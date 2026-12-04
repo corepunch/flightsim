@@ -14,12 +14,14 @@
     if (!(self = [super initWithRaised:NO])) return nil;
     self.kind = kind;
     self.pips = [NSMutableArray array];
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UI symbol:UpgradeKindSymbol(kind)
-                                                                 size:17
-                                                               weight:UIImageSymbolWeightBold]];
+    UIImage *image = ShopUpgradeArtwork(kind) ?: [UI symbol:UpgradeKindSymbol(kind)
+                                                          size:24
+                                                        weight:UIImageSymbolWeightBold];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:image];
     icon.tintColor = UI.cyan;
-    icon.contentMode = UIViewContentModeCenter;
-    [icon.widthAnchor constraintEqualToConstant:26].active = YES;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    [icon.widthAnchor constraintEqualToConstant:62].active = YES;
+    [icon.heightAnchor constraintEqualToAnchor:icon.widthAnchor].active = YES;
     UILabel *title = [UI label:UpgradeKindTitle(kind)
                           font:[UI font:13 weight:UIFontWeightBlack wide:YES]
                          color:UIColor.whiteColor
@@ -35,7 +37,7 @@
     for (NSInteger i = 0; i < UpgradeKindMaxLevel; i++) {
         UIView *pip = [UIView new];
         pip.layer.cornerRadius = 2;
-        [pip.widthAnchor constraintEqualToConstant:18].active = YES;
+        [pip.widthAnchor constraintEqualToConstant:12].active = YES;
         [pip.heightAnchor constraintEqualToConstant:4].active = YES;
         [self.pips addObject:pip];
         [pipRow addArrangedSubview:pip];
@@ -44,10 +46,13 @@
                              axis:UILayoutConstraintAxisVertical
                           spacing:4
                         alignment:UIStackViewAlignmentLeading];
+    [title.widthAnchor constraintEqualToAnchor:text.widthAnchor].active = YES;
+    [detail.widthAnchor constraintEqualToAnchor:text.widthAnchor].active = YES;
     [text setCustomSpacing:8 afterView:detail];
     self.price = [[GlowButton alloc] initWithTitle:@"" tint:UI.amber filled:NO size:12];
-    [self.price.widthAnchor constraintEqualToConstant:92].active = YES;
-    [self.price.heightAnchor constraintEqualToConstant:40].active = YES;
+    [self.price.heightAnchor constraintEqualToConstant:44].active = YES;
+    title.numberOfLines = 0;
+    detail.numberOfLines = 0;
     __weak typeof(self) weak = self;
     self.price.onTap = ^{
         if (weak.onBuy) weak.onBuy();
@@ -61,7 +66,11 @@
                 }]
          forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
                           UIControlEventTouchCancel];
-    [self fillWith:[UI stack:@[ icon, text, self.price ]
+    UIStackView *offer = [UI stack:@[ text, self.price ]
+                              axis:UILayoutConstraintAxisVertical
+                           spacing:4
+                         alignment:UIStackViewAlignmentFill];
+    [self fillWith:[UI stack:@[ icon, offer ]
                             axis:UILayoutConstraintAxisHorizontal
                          spacing:12
                        alignment:UIStackViewAlignmentCenter]
@@ -171,11 +180,10 @@
                                                                     size:10
                                                                    color:UI.faint]];
     [contents addObjectsFromArray:rows];
-    UIScrollView *upgrades = [UI scrollColumn:[UI stack:contents
-                                                       axis:UILayoutConstraintAxisVertical
-                                                    spacing:8
-                                                  alignment:UIStackViewAlignmentFill]
-                                     centered:NO];
+    UIScrollView *upgrades = [UI shopColumn:[UI stack:contents
+                                                axis:UILayoutConstraintAxisVertical
+                                             spacing:8
+                                           alignment:UIStackViewAlignmentFill]];
     UIStackView *controls = [UI stack:@[ upgrades, actions ]
                                  axis:UILayoutConstraintAxisVertical
                               spacing:8

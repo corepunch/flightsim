@@ -151,6 +151,20 @@ the model in `Tools/UnitChecks.m`, and look at the view on sample data with
 `--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar]`
 (add `<width> <height>` for another size and a `.png` path to save the screen instead of showing it).
 
+**Use the Kestrel Frontier Hangar as the shop reference.** Its screen tree
+owns the toolbar and the shelf's frame. The game's catalog owns merchandise,
+ordered categories, tier and slot relationships, localization keys, and stable
+artwork references. A typed catalog and the wallet and loadout facts produce a
+`HangarShelfModel` snapshot with the selected item, card readouts, prices, and
+availability. The shelf renders the snapshot through one card template, owns
+scrolling and gesture state, and reports category or item selection by stable
+identifier. The scene binds the snapshot, routes actions to the shop, and
+refreshes after state changes. The shop owns eligibility and checkout rules.
+Follow the same boundaries when a game uses a different presentation. Keep
+product thumbnails independent of UI text and bind atlas cells by stable ID
+so reordering a catalog cannot change the image or purchase target. See
+[Tools/SHOP-ART.md](Tools/SHOP-ART.md) for the atlas workflow.
+
 Keep automated coverage in fast unit tests of logic and data. Do not restore
 rendered UI fixture catalogues or long-running integration suites.
 
