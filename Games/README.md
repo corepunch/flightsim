@@ -97,10 +97,12 @@ smaller trees and white grows full-size canopies. The renderer places the
 conifer sprites on jittered grids and samples ground height from the visible
 triangles. Each tree uses three upright quads crossing at 60° intervals. `treeSprite` names the four-column transparent sprite sheet relative
 to the map metadata. `treeSpriteRows` gives the number of rows and defaults to
-one. Each tree uses the sprite's grayscale detail and samples its hue from
-the aerial image at its placement point, with a stable ±15% brightness
+one. Each tree samples its base color from the aerial image at its placement
+point. The sprite's grayscale detail drives a hue and saturation shift
+measured from the atlas's shadows and highlights, with a stable ±15% brightness
 variation. The slope's orientation to the sun darkens the trees on shaded
-hillsides, and each card fades darker toward its base.
+hillsides. Vertex colors also shade the crown across its width toward the
+sun and fade to half brightness at the base.
 The shipped masks use IGN BD Forêt® v2 woodland polygons. The bake preserves
 holes inside forest polygons and uses partial coverage along their boundaries.
 To regenerate both masks with Pillow installed, run:
