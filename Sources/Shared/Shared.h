@@ -820,6 +820,7 @@ typedef struct {
 
 NSString *CampaignHangarShip(int selection);
 CampaignHangarEffects CampaignHangarStats(unsigned upgrades);
+CampaignHangarEffects CampaignHangarItemEffects(const ShopItem *item);
 ShipGun CampaignHangarGun(ShipGun gun, CampaignHangarEffects effects);
 #endif
 
