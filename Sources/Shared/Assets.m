@@ -517,6 +517,7 @@ LevelDef *LevelCreate(NSDictionary *json) {
     if (json[@"environment"] && !environment) [problems addObject:@"\"environment\" is not an object"];
     level->environment = (LevelEnvironment){
         .model = JSONString(environment, @"model"), .sky = JSONString(environment, @"sky"),
+        .terrainMap = JSONString(environment, @"terrainMap"),
         .terrainImage = JSONString(environment, @"terrainImage"),
         .terrainImageSize = JSONFloat(environment, @"terrainImageSize", 5120),
         .terrain = JSONBool(environment, @"terrain", false),
@@ -530,6 +531,8 @@ LevelDef *LevelCreate(NSDictionary *json) {
         [problems addObject:@"environment fogEnd must be beyond fogStart"];
     if (level->environment.terrain && level->environment.model.length)
         [problems addObject:@"environment names a model and asks for procedural terrain; use one"];
+    if (level->environment.terrainMap.length && (level->environment.terrain || level->environment.model.length))
+        [problems addObject:@"environment terrainMap requires a heightmap landscape without a model or procedural terrain"];
     if (level->environment.terrainImage.length &&
         (!level->environment.terrain || !(level->environment.terrainImageSize > 0)))
         [problems addObject:@"environment terrainImage requires terrain and a positive terrainImageSize"];

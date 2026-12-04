@@ -10,7 +10,7 @@
 
 // Runtime Metal compilation cannot resolve SDK framework headers on devices.
 // These are the public SceneKit frame and node buffer layouts.
-enum { SCNVertexSemanticPosition = 0 };
+enum { SCNVertexSemanticPosition = 0, SCNVertexSemanticColor = 3, SCNVertexSemanticTexcoord0 = 6 };
 struct SCNSceneBuffer {
     float4x4 viewTransform, inverseViewTransform, projectionTransform;
     float4x4 viewProjectionTransform, viewToCubeTransform, lastFrameViewProjectionTransform;
@@ -569,6 +569,36 @@ fragment half4 treeCardFragment(TreeVarying in [[stage_in]],
     float dist = length(delta);
     colour = aerial(colour, dist, T.camera.xyz, delta / max(dist, 0.01), T.sun.xyz, T.fog.rgb, T.misc.x);
     return half4(half3(colour), 1.0h);
+}
+
+// MARK: - Heightmap tree sprites
+
+struct MapTreeSpriteIn {
+    float3 position [[attribute(SCNVertexSemanticPosition)]];
+    float4 color [[attribute(SCNVertexSemanticColor)]];
+    float2 uv [[attribute(SCNVertexSemanticTexcoord0)]];
+};
+struct MapTreeSprite {
+    float4 position [[position]];
+    float2 uv;
+    float3 color;
+};
+
+vertex MapTreeSprite mapTreeSpriteVertex(MapTreeSpriteIn in [[stage_in]],
+                                        constant SCNSceneBuffer &scn_frame [[buffer(0)]]) {
+    MapTreeSprite out;
+    out.position = scn_frame.viewProjectionTransform * float4(in.position, 1.0);
+    out.uv = in.uv;
+    out.color = in.color.rgb;
+    return out;
+}
+
+fragment half4 mapTreeSpriteFragment(MapTreeSprite in [[stage_in]],
+                                     texture2d<float> treeSprites [[texture(0)]]) {
+    constexpr sampler spriteSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
+    float4 sprite = treeSprites.sample(spriteSampler, in.uv);
+    if (sprite.a < 0.5) discard_fragment();
+    return half4(half3(sprite.rgb * in.color), 1.0h);
 }
 
 // MARK: - Sky

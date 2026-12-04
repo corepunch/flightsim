@@ -83,9 +83,32 @@ dialogue, tactical captions, intel, and mission results.
 its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
 Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`.
 The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
-ends after three checkpoints. Its mesh, imagery and 16-bit heightmap live in
+ends after three checkpoints. Its imagery and 16-bit elevation rasters live in
 `Games/DawnPatrol/Terrain/Map01/`. Launch it directly with
 `+set fs_game DawnPatrol +map 02-dordogne`.
+
+The renderer builds the landscape mesh at load time from the rasters named by
+`environment.terrainMap`. The optional surround raster stores the outer rings,
+one ring per row, clockwise from the northwest corner.
+
+Grayscale masks `trees.png` and `trees-surround.png` match the central and
+surround ground images. Black leaves the terrain clear. Dark gray grows
+smaller trees and white grows full-size canopies. The renderer places the
+conifer sprites on jittered grids and samples ground height from the visible
+triangles. Each tree uses three upright quads crossing at 60° intervals. `treeSprite` names the four-column transparent sprite sheet relative
+to the map metadata. `treeSpriteRows` gives the number of rows and defaults to
+one. Each tree chooses a cell from the whole sheet and uses its native palette
+with a vertex color of 0.75 at the base and 1.0 at the tip. To regenerate the masks with Pillow installed, run:
+
+```sh
+python3 Tools/make-tree-mask.py Games/DawnPatrol/Terrain/Map01/{ground.jpg,trees.png} --exclude Games/DawnPatrol/Art/tree-clearings.json
+python3 Tools/make-tree-mask.py Games/DawnPatrol/Terrain/Map01/{ground-surround.jpg,trees-surround.png}
+```
+
+The filter uses dark green texture, suppresses directional crop rows, and
+recovers textured shadows near woodland at a lower density. The clearing
+polygons keep known agricultural parcels open. Tune
+`--max-green`, `--min-texture` and `--blur`, or paint corrections in the masks.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,
