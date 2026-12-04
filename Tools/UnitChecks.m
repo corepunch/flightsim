@@ -156,6 +156,52 @@ static ShipInput InputAt(int step) {
 
 // Every ship definition in the bundle loads and is complete enough to fly
 // and shoot; the first one's flight parameters drive the flight model checks.
+static void CheckHangarShelfModel(void) {
+    HangarCardFacts (^facts)(const ShopItem *) = ^HangarCardFacts(const ShopItem *item) {
+        return (HangarCardFacts){ .balance = 25, .owned = item->identifier == 4, .unlocked = YES };
+    };
+    HangarShelfModel *empty = HangarShelfModelMake(NULL, NULL, 42, nil, facts);
+    CHECK(empty.sections.count == 0 && empty.selectedSection == NSNotFound && empty.selectedIdentifier == -1);
+
+    // Interleave categories and reverse IDs to catch coupling to display indexes.
+    ShopCatalog catalog = { .count = ShopMaxItems };
+    NSArray<NSString *> *categories = @[@"First", @"Second", @"Third"];
+    for (int i = 0; i < catalog.count; i++) {
+        catalog.items[i] = (ShopItem){ .identifier = ShopMaxItems - i - 1, .artCell = i % (ShopArtRows * ShopArtColumns),
+            .price = 100 + i, .title = [NSString stringWithFormat:@"Item %d", i], .detail = @"Details",
+            .category = categories[i % categories.count], .parameters = @{@"gunDamage": @1.35} };
+    }
+
+    const ShipDef *ship = ShipDefNamed(@"frontier");
+    HangarShelfModel *model = HangarShelfModelMake(&catalog, ship, 4, @"Selected note", facts);
+    CHECK(model.sections.count == 3 && model.selectedSection == 0 && model.selectedIdentifier == 4);
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < model.sections.count; i++) {
+        HangarShelfSection *section = model.sections[i];
+        CHECK([section.identifier isEqualToString:categories[i]]);
+        for (NSUInteger j = 0; j < section.items.count; j++) {
+            HangarCardItem *card = section.items[j];
+            const ShopItem *source = &catalog.items[j * categories.count + i];
+            CHECK(card.identifier == source->identifier && card.artCell == source->artCell);
+            CHECK(card.readouts.count == 4 && [card.readouts.firstObject.value containsString:@"35"]);
+            CHECK(card.warning == (card.identifier == 4));
+            if (card.warning) CHECK([card.note isEqualToString:@"Selected note"] && !card.price.value.length);
+            else CHECK(card.price.value.length > 0);
+            count++;
+        }
+    }
+    CHECK(count == ShopMaxItems);
+
+    ShopItem first = catalog.items[0];
+    catalog.items[0] = catalog.items[1];
+    catalog.items[1] = first;
+    HangarShelfModel *reordered = HangarShelfModelMake(&catalog, ship, 4, nil, facts);
+    CHECK(reordered.selectedSection == 1 && reordered.selectedIdentifier == 4);
+    CHECK(model.selectedSection == 0 && [model.sections.firstObject.identifier isEqualToString:@"First"]);
+    HangarShelfModel *missing = HangarShelfModelMake(&catalog, ship, 42, nil, facts);
+    CHECK(missing.selectedSection == 0 && missing.selectedIdentifier == ShopMaxItems - 2);
+}
+
 static void CheckShop(void) {
     int64_t remaining = 0;
     CHECK(!ShopCheckout(100, 101, 0, 5, &remaining));
@@ -1882,6 +1928,7 @@ int main(void) {
     @autoreleasepool {
         CheckStoreReceipt();
         CheckShop();
+        CheckHangarShelfModel();
         CheckShipMove();
         CheckHullTrace();
         CheckAtmosphericFlight();
