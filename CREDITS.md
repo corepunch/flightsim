@@ -154,6 +154,7 @@ Original Dawn Patrol content:
 
 **Dordogne terrain** by **IGN**
 - Sources: BD ORTHO® imagery, RGE ALTI® elevations, BD Forêt® v2 woodland boundaries and BD TOPO® building footprints and heights via Géoplateforme.
+- Supplemental tree placement uses BD TOPO® vegetation, IGN LiDAR HD and 2024 RPG agricultural parcels.
 - License: Licence Ouverte Etalab 2.0.
 - Used: color-graded aerial imagery and a 20 m terrain mesh around La Roque-Gageac,
   with lower-resolution imagery and elevations for the surrounding countryside.

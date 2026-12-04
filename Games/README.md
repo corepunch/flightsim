@@ -103,17 +103,24 @@ measured from the atlas's shadows and highlights, with a stable ±15% brightness
 variation. The slope's orientation to the sun darkens the trees on shaded
 hillsides. Vertex colors also shade the crown across its width toward the
 sun and fade to half brightness at the base.
-The shipped masks use IGN BD Forêt® v2 woodland polygons. The bake preserves
-holes inside forest polygons and uses partial coverage along their boundaries.
-To regenerate both masks with Pillow installed, run:
+The shipped masks use IGN BD Forêt® v2 woodland polygons. The bake adds
+BD TOPO® hedges, small woods and poplar stands where LiDAR HD confirms
+vegetation at least 4 m tall. Agricultural parcel interiors from the 2024
+RPG exclude those additions. To regenerate the hybrid with Pillow installed,
+pass the complete BD TOPO vegetation response pages and the aligned evidence rasters:
 
 ```sh
-python3 Tools/make-forest-masks.py Games/DawnPatrol/Terrain/Map01/map.json
+python3 Tools/make-forest-masks.py Games/DawnPatrol/Terrain/Map01/map.json \
+  --vegetation vegetation-0.json vegetation-5000.json --evidence-dir path/to/evidence
 ```
 
-Use `--geojson` to bake offline from a saved IGN WFS response in the map's
-coordinate system. For imagery experiments, `Tools/make-tree-mask.py` generates
-a candidate mask from an aerial texture.
+Prepare north-up 1024 × 1024 rasters in the same bounds and CRS as the ground
+textures. In `height-mask.png` and `height-mask-surround.png`, store fractional
+coverage of LiDAR-classified vegetation whose height above ground is at least
+4 m. In `parcel-interiors.png` and `parcel-interiors-surround.png`, mark RPG
+parcel interiors in white after insetting them by two central or one surround
+mask pixels. Use `--geojson` to reuse a saved BD Forêt WFS response. Omitting
+both supplement arguments generates the BD Forêt masks alone.
 
 The central Dordogne tile also loads a baked building scene from the map's
 `buildings` entry. With Pillow and Shapely 2.1 or later installed,
