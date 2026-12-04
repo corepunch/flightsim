@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake terrain tree masks from IGN BD Forêt v2 woodland polygons."""
+"""Bake terrain tree masks from IGN forests and optional LiDAR-confirmed hedges."""
 import argparse
 import json
 import math
@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 SIZE = 1024
 LAYER = "LANDCOVER.FORESTINVENTORY.V2:formation_vegetale"
@@ -33,13 +33,46 @@ def forest_polygons(data):
         # Keep closed and open forest formations with tree cover.
         if not feature["properties"]["code_tfv"].startswith(("FF1", "FF2", "FF3", "FO")):
             continue
-        geometry = feature["geometry"]
-        if geometry["type"] == "Polygon":
-            yield geometry["coordinates"]
-        elif geometry["type"] == "MultiPolygon":
-            yield from geometry["coordinates"]
-        else:
-            raise ValueError(f"Unexpected geometry: {geometry['type']}")
+        yield from geometry_polygons(feature)
+
+
+def geometry_polygons(feature):
+    geometry = feature["geometry"]
+    if geometry["type"] == "Polygon":
+        yield geometry["coordinates"]
+    elif geometry["type"] == "MultiPolygon":
+        yield from geometry["coordinates"]
+    else:
+        raise ValueError(f"Unexpected geometry: {geometry['type']}")
+
+
+def vegetation_polygons(paths):
+    pages = [json.loads(path.read_text()) for path in paths]
+    features = {feature["id"]: feature for page in pages for feature in page["features"]}
+    if not features or any(page.get("numberMatched", len(features)) != len(features) for page in pages):
+        raise ValueError("BD TOPO vegetation pages are empty or incomplete")
+    for feature in features.values():
+        if feature["properties"]["nature"] in ("Haie", "Bois", "Peupleraie"):
+            yield from geometry_polygons(feature)
+
+
+def evidence_mask(path):
+    with Image.open(path) as image:
+        if image.size != (SIZE, SIZE):
+            raise ValueError(f"{path} does not match the terrain mask grid")
+        return image.convert("L")
+
+
+def add_woodland_edges(forest, vegetation, bounds, evidence_dir, suffix):
+    height = evidence_mask(evidence_dir / f"height-mask{suffix}.png")
+    fields = evidence_mask(evidence_dir / f"parcel-interiors{suffix}.png")
+    mapped = rasterize(vegetation, bounds)
+    # Keep only tall vegetation inside a mapped hedge or small wood. Use less
+    # coverage than the main forest so narrow additions read as tree belts.
+    edges = ImageChops.multiply(mapped, height.point(lambda value: min(255, round(1.6 * value))))
+    edges = edges.point(lambda value: round(0.78 * value))
+    edges = ImageChops.multiply(edges, ImageChops.invert(fields))
+    return ImageChops.lighter(forest, edges)
 
 
 def rasterize(polygons, bounds):
@@ -70,8 +103,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("map", type=Path, help="Terrain map.json")
     parser.add_argument("--geojson", type=Path, help="Use a saved WFS response in the map CRS")
+    parser.add_argument("--vegetation", type=Path, nargs="+", help="Complete BD TOPO vegetation WFS pages in the map CRS")
+    parser.add_argument("--evidence-dir", type=Path, help="Aligned LiDAR height and agricultural parcel masks")
     parser.add_argument("--output", type=Path, help="Output directory (defaults to the map directory)")
     args = parser.parse_args()
+    if bool(args.vegetation) != bool(args.evidence_dir):
+        parser.error("--vegetation and --evidence-dir must be supplied together")
     metadata = json.loads(args.map.read_text())
     west, south, east, north = inner = metadata["bounds"]
     ratio = metadata["surroundWidthMetres"] / metadata["sideMetres"]
@@ -81,10 +118,14 @@ def main():
     polygons = list(forest_polygons(forest_data(args.geojson, outer, metadata["crs"])))
     if not polygons:
         raise ValueError("No woodland polygons were found")
+    vegetation = list(vegetation_polygons(args.vegetation)) if args.vegetation else []
     output = args.output or args.map.parent
     output.mkdir(parents=True, exist_ok=True)
-    for name, bounds in [("trees.png", inner), ("trees-surround.png", outer)]:
-        rasterize(polygons, bounds).save(output / name, optimize=True)
+    for suffix, bounds in [("", inner), ("-surround", outer)]:
+        mask = rasterize(polygons, bounds)
+        if vegetation:
+            mask = add_woodland_edges(mask, vegetation, bounds, args.evidence_dir, suffix)
+        mask.save(output / f"trees{suffix}.png", optimize=True)
 
 
 if __name__ == "__main__":
