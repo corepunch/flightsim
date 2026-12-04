@@ -193,13 +193,6 @@ void ApplyHullRolloff(SCNMaterial *m);
 
 @end
 
-// A live SceneKit studio inside the shop's SpriteKit layout.
-@interface ShopShowroom : SK3DNode
-- (void)layoutIn:(CGRect)area;
-- (void)showShip:(NSString *)ship equipment:(NSString *)equipment;
-- (void)rotateAtTime:(NSTimeInterval)time;
-@end
-
 // MARK: - Cockpit
 
 // The player's cockpit: Resources/Models/Cockpit.scn, baked from Cockpit.obj (built by

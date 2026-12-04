@@ -408,6 +408,7 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 @property (nonatomic, readonly) ScreenButtonRole role;
 @property (nonatomic, readonly) ScreenToolbarStyle toolbarStyle;
 @property (nonatomic, readonly) NSInteger columns;              // UniformGrid
+@property (nonatomic, readonly) BOOL fullWidth;
 @property (nonatomic, readonly) CGFloat weight;                 // a Grid child's share
 @property (nonatomic, readonly) BOOL readable, scrolls, fitted;
 @end
@@ -453,4 +454,15 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 @property (nonatomic, readonly) NSString *status, *action;
 @end
 HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock);
+typedef struct {
+    float damageBonus, fireRate, energyPerSecond, range;
+} HangarGunReadout;
+
+HangarGunReadout HangarGunStats(const ShopItem *item, const ShipDef *ship);
+
+// Scroll motion in points and points per second. The caller supplies real elapsed time.
+typedef struct { CGFloat offset, velocity; } HorizontalScrollMotion;
+CGFloat HorizontalScrollRubberBand(CGFloat offset, CGFloat limit, CGFloat viewport);
+HorizontalScrollMotion HorizontalScrollStep(HorizontalScrollMotion motion, CGFloat limit, NSTimeInterval elapsed);
+NSString *HangarEquipmentDetail(const ShopItem *item);
 NSArray<NSString *> *HangarShipStats(const ShipDef *ship, const ShipDef *equipped);

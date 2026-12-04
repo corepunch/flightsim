@@ -41,6 +41,7 @@ typedef NS_ENUM(int, PointerEventKind) {
     PointerEventDrag,       // position while the primary pointer is held
     PointerEventUp,
     PointerEventCancel,
+    PointerEventScrollHorizontal, // + scrolls content left
 };
 
 typedef struct {
@@ -56,6 +57,7 @@ typedef struct {
 - (void)pointerDown:(CGPoint)at;
 - (void)pointerClick:(CGPoint)at;
 - (void)pointerScroll:(CGFloat)delta at:(CGPoint)at;
+- (void)pointerScrollHorizontally:(CGFloat)delta at:(CGPoint)at;
 - (void)pointerDrag:(CGPoint)at;
 - (void)pointerUp:(CGPoint)at;
 - (void)pointerCancel;
@@ -72,6 +74,9 @@ static inline void ScreenInputDeliver(id screen, PointerEvent e) {
         case PointerEventScroll: if ([s respondsToSelector:@selector(pointerScroll:at:)]) [s pointerScroll:e.delta at:e.at]; break;
         case PointerEventDrag: if ([s respondsToSelector:@selector(pointerDrag:)]) [s pointerDrag:e.at]; break;
         case PointerEventUp: if ([s respondsToSelector:@selector(pointerUp:)]) [s pointerUp:e.at]; break;
+        case PointerEventScrollHorizontal:
+            if ([s respondsToSelector:@selector(pointerScrollHorizontally:at:)]) [s pointerScrollHorizontally:e.delta at:e.at];
+            break;
         case PointerEventCancel: if ([s respondsToSelector:@selector(pointerCancel)]) [s pointerCancel]; break;
     }
 }

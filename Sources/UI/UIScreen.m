@@ -81,6 +81,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
     __weak id<UIScreenDelegate> _delegate;
     ScreenTreeLayout *_layout;
     CGSize _size;
+    UIRGB _accent;
     SKNode *_toolbar;
     SKShapeNode *_focusOutline;
     NSMutableArray<UIScreenControl *> *_controls;
@@ -91,11 +92,17 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
 
 + (instancetype)screenNamed:(NSString *)name size:(CGSize)size insets:(ScreenInsets)insets
                      values:(NSDictionary<NSString *, id> *)values delegate:(id<UIScreenDelegate>)delegate {
+    return [self screenNamed:name size:size insets:insets values:values accent:UIAccent delegate:delegate];
+}
+
++ (instancetype)screenNamed:(NSString *)name size:(CGSize)size insets:(ScreenInsets)insets
+                     values:(NSDictionary<NSString *, id> *)values accent:(UIRGB)accent delegate:(id<UIScreenDelegate>)delegate {
     ScreenTree *tree = [ScreenTree named:name];
     if (!tree) return nil;
     UIScreenView *screen = [self new];
     screen->_delegate = delegate;
     screen->_size = size;
+    screen->_accent = accent;
     ScreenEdges safe = { insets.top, insets.left, insets.bottom, insets.right };
     screen->_layout = [[ScreenTreeLayout alloc] initWithTree:tree values:values size:size safe:safe
                                                      measure:^CGFloat(ScreenTreeNode *node, NSString *text) {
@@ -180,7 +187,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
         CGRect rect = [self flip:[_layout frameAt:i]];
         if (nodes[i].kind == ScreenNodeButton) [self addControl:i rect:rect];
         else {
-            SKNode *pill = UISkinPill([_layout titleAt:i] ?: @"", ScreenToolbarReadoutHeight);
+            SKNode *pill = UISkinPillWithAccent([_layout titleAt:i] ?: @"", ScreenToolbarReadoutHeight, _accent);
             pill.position = RectCenter(rect);
             pill.zPosition = 1;
             [_toolbar addChild:pill];
@@ -209,7 +216,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
     BOOL filled = _layout.tree.nodes[index].role == ScreenRolePrimary && title.length && ![_layout collapsedAt:index];
     if (filled) {
         CGRect surface = CGRectInset(rect, 0, (CGRectGetHeight(rect) - ScreenToolbarPrimaryHeight) / 2);
-        SKShapeNode *plate = UISkinSurface(surface, UIButtonFilled);
+        SKShapeNode *plate = UISkinSurfaceWithAccent(surface, UIButtonFilled, _accent);
         plate.zPosition = -0.5;
         if (!control.enabled) plate.alpha = ScreenSkinDisabledOpacity;
         [node addChild:plate];
@@ -226,7 +233,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
         SKLabelNode *label = UIButtonLabel(Shout(title), ScreenToolbarButtonSize, CGPointMake(text, CGRectGetMidY(rect)));
         label.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
         if (filled) label.fontColor = UISkinOnAccent();
-        else if (control.selected) label.fontColor = UIColorWithOpacity(UIAccent, 1);
+        else if (control.selected) label.fontColor = UIColorWithOpacity(_accent, 1);
         UIFitControlLabel(label, MAX(1, CGRectGetMaxX(rect) - ScreenToolbarButtonPadding - text + 1));
         UICenterLabelVertically(label, CGRectGetMidY(rect));
         if (!control.enabled) label.alpha = ScreenSkinDisabledOpacity;
@@ -350,7 +357,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
     for (UIScreenControl *control in _controls) {
         if (![control.action isEqualToString:action]) continue;
         CGRect rect = CGRectInset(control.rect, 0, (CGRectGetHeight(control.rect) - ScreenToolbarPrimaryHeight) / 2 - 3);
-        _focusOutline = UISkinSurface(rect, UIButtonAccent);
+        _focusOutline = UISkinSurfaceWithAccent(rect, UIButtonAccent, _accent);
         _focusOutline.fillColor = SKColor.clearColor;
         _focusOutline.zPosition = 2;
         [_toolbar addChild:_focusOutline];
@@ -420,7 +427,7 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
         [choices.list registerHover:hover];
         SKNode *menu = choices.list ? nil : _views[choices.identifier];
         for (NSUInteger i = 0; i < choices.rects.count; i++)
-            if (choices.choices[i].enabled) [hover addButton:menu.children[i] rect:UnboxRect(choices.rects[i]) accent:UIAccent];
+            if (choices.choices[i].enabled) [hover addButton:menu.children[i] rect:UnboxRect(choices.rects[i]) accent:_accent];
     }
 }
 

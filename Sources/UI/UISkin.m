@@ -66,7 +66,11 @@ static SKNode *Glow(CGRect rect, UIRGB color) {
 // MARK: - Controls
 
 SKShapeNode *UISkinSurface(CGRect rect, UIButtonLook look) {
-    UIRGB tint = look == UIButtonQuiet ? UIInk : UIAccent;
+    return UISkinSurfaceWithAccent(rect, look, UIAccent);
+}
+
+SKShapeNode *UISkinSurfaceWithAccent(CGRect rect, UIButtonLook look, UIRGB accent) {
+    UIRGB tint = look == UIButtonQuiet ? UIInk : accent;
     if (look != UIButtonFilled) {
         SKShapeNode *surface = UIRoundedShape(rect, UIColorWithOpacity(tint, ScreenSkinOutlineOpacity),
                                               UIColorWithOpacity(Mix(UIPanel, tint, ScreenSkinTintOpacity), 0.92));
@@ -101,8 +105,14 @@ SKShapeNode *UISkinButton(CGRect rect, NSString *text, UIButtonLook look, CGFloa
 }
 
 SKShapeNode *UISkinCard(CGRect rect, BOOL selected) {
+    SKShapeNode *card = UISkinCardWithAccent(rect, selected, UIAccent);
+    if (selected) card.fillColor = UIColorWithOpacity(Mix(UIPanel, UIAccent, 0.14), 0.94);
+    return card;
+}
+
+SKShapeNode *UISkinCardWithAccent(CGRect rect, BOOL selected, UIRGB accent) {
     SKShapeNode *card = selected
-        ? UIRoundedShape(rect, UIColorWithOpacity(UIAccent, 0.9), UIColorWithOpacity(Mix(UIPanel, UIAccent, 0.14), 0.94))
+        ? UIRoundedShape(rect, UIColorWithOpacity(accent, 0.9), UIColorWithOpacity(Mix(UIPanel, accent, 0.06), 0.94))
         : UIRoundedShape(rect, UIColorWithOpacity(UIInk, 0.22), UIColorWithOpacity(UIPanel, 0.9));
     card.lineWidth = selected ? ScreenSkinOutlineWidth : 1;
     return card;
@@ -119,13 +129,17 @@ CGFloat UISkinPillWidth(NSString *text, CGFloat height) {
 }
 
 SKNode *UISkinPill(NSString *text, CGFloat height) {
+    return UISkinPillWithAccent(text, height, UIAccent);
+}
+
+SKNode *UISkinPillWithAccent(NSString *text, CGFloat height, UIRGB accent) {
     CGFloat width = UISkinPillWidth(text, height);
     CGRect rect = CGRectMake(-width / 2, -height / 2, width, height);
     CGPathRef path = CGPathCreateWithRoundedRect(rect, height / 2, height / 2, NULL);
     SKShapeNode *pill = [SKShapeNode shapeNodeWithPath:path];
     CGPathRelease(path);
     pill.fillColor = UIColorWithOpacity(UIWhite, 0.07);
-    pill.strokeColor = UIColorWithOpacity(UIAccent, 0.45);
+    pill.strokeColor = UIColorWithOpacity(accent, 0.45);
     pill.lineWidth = 1;
     SKLabelNode *label = PillLabel(text, height);
     UICenterLabelVertically(label, 0);

@@ -162,30 +162,32 @@ static void CheckShop(void) {
     CHECK(!ShopCheckout(100, 50, 5, 5, &remaining));
     CHECK(ShopCheckout(100, 100, 4, 5, &remaining) && remaining == 0);
 
-    const ShopCatalog *catalog = ShopCatalogCurrent();
-    CHECK(catalog && catalog->count == 9);
-    if (!catalog || catalog->count < 9) return;
-    id showroom = FSJSON(FSURL(@"Data", @"showroom", @"json"));
-    NSDictionary *models = JSONObject(showroom, @"models"), *materials = JSONObject(showroom, @"materials");
-    for (NSString *name in materials) {
-        NSString *texture = JSONString(JSONObject(materials, name), @"texture");
-        if (texture.length) CHECK(FSURL(@"Textures", [texture stringByAppendingString:@"_color"], @"jpg"));
+    CHECK(HorizontalScrollRubberBand(40, 100, 300) == 40);
+    CGFloat over = HorizontalScrollRubberBand(160, 100, 300);
+    CHECK(over > 100 && over < 160);
+    CHECK(HorizontalScrollRubberBand(-60, 100, 300) < 0);
+    HorizontalScrollMotion glide = HorizontalScrollStep((HorizontalScrollMotion){ 40, 400 }, 100, 1.0 / 60);
+    CHECK(glide.offset > 40 && glide.velocity > 0 && glide.velocity < 400);
+    HorizontalScrollMotion left = { -over + 100, -500 }, right = { over, 500 };
+    for (int i = 0; i < 120; i++) {
+        left = HorizontalScrollStep(left, 100, 1.0 / 60);
+        right = HorizontalScrollStep(right, 100, 1.0 / 60);
     }
+    CHECK(left.offset == 0 && left.velocity == 0);
+    CHECK(right.offset == 100 && right.velocity == 0);
+
+    const ShopCatalog *catalog = ShopCatalogCurrent();
+    CHECK(catalog && catalog->count == 17);
+    if (!catalog || catalog->count != 17) return;
+    const ShopItem *byID[ShopMaxItems] = {};
+    CHECK(FSURL(@"UI/Hangar", @"catalog-atlas", @"png"));
     for (int i = 0; i < catalog->count; i++) {
         const ShopItem *item = &catalog->items[i];
+        byID[item->identifier] = item;
         if (item->choice) CHECK(ShipDefNamed(item->choice));
-        else {
-            NSArray *parts = JSONArray(models, item->previewModel);
-            CHECK(item->previewModel.length && parts.count > 0);
-            BOOL textured = NO;
-            for (id part in parts) {
-                NSString *name = JSONString(part, @"material");
-                if (JSONString(JSONObject(materials, name), @"texture").length) textured = YES;
-            }
-            CHECK(textured);
-        }
+        CHECK(item->artCell >= 0 && item->artCell < ShopArtColumns * ShopArtRows);
     }
-    const ShopItem *kite = &catalog->items[1], *armor = &catalog->items[8];
+    const ShopItem *kite = byID[1], *armor = byID[8];
     const ShipDef *frontierDef = ShipDefNamed(catalog->items[0].choice);
     const ShipDef *kiteDef = ShipDefNamed(kite->choice);
     NSArray<NSString *> *comparison = HangarShipStats(kiteDef, frontierDef);
@@ -214,6 +216,43 @@ static void CheckShop(void) {
     wallet = [[ShopWallet alloc] initWithURL:url];
     CHECK([wallet balanceForCatalog:catalog] == 6100 && ShopOfferForItem(wallet, catalog, armor).equipped);
     CHECK(ShopActivateItem(wallet, catalog, kite) && [CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
+
+    const ShopItem *pulse = byID[3], *pulseII = byID[9], *pulseIV = byID[11];
+    const ShopItem *torpedo = byID[6], *torpedoII = byID[12];
+    CHECK(!ShopOfferForItem(wallet, catalog, pulseIV).unlocked);
+    CHECK(ShopActivateItem(wallet, catalog, pulse));
+    CHECK(ShopActivateItem(wallet, catalog, pulseII));
+    CHECK(!ShopOfferForItem(wallet, catalog, pulse).equipped && ShopOfferForItem(wallet, catalog, pulse).owned);
+    effects = CampaignHangarStats(wallet.loadout.upgrades);
+    CHECK(fabsf(effects.gunDamage - 1.30f) < 0.001f && fabsf(effects.hull - 0.25f) < 0.001f);
+    CHECK([HangarEquipmentDetail(pulseII) containsString:@"30"]);
+    HangarGunReadout laser = HangarGunStats(pulseII, frontierDef), rail = HangarGunStats(byID[7], frontierDef);
+    CHECK(fabsf(laser.damageBonus - 30) < 0.01f);
+    CHECK(fabsf(laser.fireRate - 1.0f / frontierDef->gun.interval) < 0.001f);
+    CHECK(fabsf(laser.energyPerSecond - frontierDef->gun.energy * laser.fireRate * 100) < 0.001f);
+    CHECK(fabsf(laser.range - frontierDef->gun.speed * frontierDef->gun.life) < 0.01f);
+    CHECK(rail.damageBonus > laser.damageBonus && rail.fireRate < laser.fireRate && rail.range > laser.range);
+    CHECK(HangarGunStats(torpedo, frontierDef).fireRate == 0);
+    CHECK([wallet deliverCredits:3000 transaction:43]);
+    CHECK(ShopActivateItem(wallet, catalog, torpedo));
+    CHECK(ShopActivateItem(wallet, catalog, torpedoII));
+    CHECK(!ShopOfferForItem(wallet, catalog, torpedo).equipped);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    effects = CampaignHangarStats(wallet.loadout.upgrades);
+    CHECK(effects.secondaryRounds == 2 && fabsf(effects.secondaryDamage - 1.32f) < 0.001f);
+    CHECK(fabsf(effects.gunDamage - 1.30f) < 0.001f);
+    NSInteger balance = [wallet balanceForCatalog:catalog];
+    CHECK(ShopActivateItem(wallet, catalog, pulse) && [wallet balanceForCatalog:catalog] == balance);
+    CHECK(!ShopOfferForItem(wallet, catalog, pulseII).equipped);
+    for (int mission = 3; mission <= 8; mission++) {
+        NSString *name = [NSString stringWithFormat:@"mission-%d", mission];
+        CHECK([wallet recordMission:name stars:1 catalog:catalog] == 600);
+    }
+    CHECK(ShopActivateItem(wallet, catalog, pulseIV));
+    effects = CampaignHangarStats(wallet.loadout.upgrades);
+    CHECK(fabsf(effects.gunDamage - 1.60f) < 0.001f);
+    CHECK(fabsf(effects.secondaryDamage - 1.32f) < 0.001f);
+    CHECK(!ShopOfferForItem(wallet, catalog, pulse).equipped);
 
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:@{
         @"credits": @12, @"purchased": @[@6], @"transactions": @[@42, @(UINT64_MAX)],
@@ -1557,6 +1596,14 @@ static void CheckScreenTrees(void) {
     layout = [[ScreenTreeLayout alloc] initWithTree:column values:nil size:CGSizeMake(874, 402)
                                                safe:(ScreenEdges){ .bottom = 21 } measure:nil];
     CHECK(RectIs([layout frameAt:[layout indexOf:@"a"]], 57, 68, 760, 334));
+
+    ScreenTree *fullWidth = [ScreenTree named:@"hangar"];
+    layout = [[ScreenTreeLayout alloc] initWithTree:fullWidth values:nil size:CGSizeMake(960, 540)
+                                               safe:(ScreenEdges){ 0 } measure:nil];
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"showroom"]], 10, 68, 940, 456));
+    layout = [[ScreenTreeLayout alloc] initWithTree:fullWidth values:nil size:CGSizeMake(874, 402)
+                                               safe:(ScreenEdges){ .left = 44, .right = 20, .bottom = 21 } measure:nil];
+    CHECK(RectIs([layout frameAt:[layout indexOf:@"showroom"]], 54, 68, 766, 305));
 
     // The measurements the references ask for: targets a finger can hit, text that reads at a distance.
     CHECK(ScreenToolbarHeight >= 44 && ScreenToolbarButtonSize >= 15 && ScreenToolbarKickerSize >= 12);

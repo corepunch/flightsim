@@ -109,7 +109,11 @@
     if (![self screenShown]) { [super scrollWheel:event]; return; }
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     if (!CGRectContainsPoint(self.bounds, point)) return;
-    [self push:PointerEventScroll at:point delta:-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 12)];
+    BOOL horizontal = [self.overlaySKScene respondsToSelector:@selector(pointerScrollHorizontally:at:)] &&
+        fabs(event.scrollingDeltaX) > fabs(event.scrollingDeltaY);
+    CGFloat delta = horizontal ? event.scrollingDeltaX : event.scrollingDeltaY;
+    [self push:horizontal ? PointerEventScrollHorizontal : PointerEventScroll at:point
+            delta:-delta * (event.hasPreciseScrollingDeltas ? 1 : 12)];
 }
 
 // A mouse press is a click straight away; screens act on press.

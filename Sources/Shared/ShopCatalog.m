@@ -7,7 +7,7 @@ static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
         .missionCredits = MAX(0, JSONInt(data, @"missionCredits", 0)),
         .starCredits = MAX(0, JSONInt(data, @"starCredits", 0)),
     };
-    uint32_t ids = 0;
+    uint32_t ids = 0, artCells = 0;
     for (id row in JSONArray(data, @"items")) {
         int identifier = JSONInt(row, @"id", -1);
         NSString *title = JSONString(row, @"title"), *detail = JSONString(row, @"detail");
@@ -25,9 +25,15 @@ static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
             if (value && isfinite(value.floatValue)) parameters[key] = value;
             else [problems addObject:[NSString stringWithFormat:@"Invalid parameter %@ on item %d", key, identifier]];
         }
+        int cell = JSONInt(row, @"artCell", -1);
+        if (cell < 0 || cell >= ShopArtColumns * ShopArtRows || artCells & (1u << cell)) {
+            [problems addObject:[NSString stringWithFormat:@"Invalid atlas cell on item %d", identifier]];
+            cell = -1;
+        } else artCells |= 1u << cell;
         catalog.items[catalog.count++] = (ShopItem){
             .identifier = identifier, .title = title, .detail = detail, .price = price,
-            .choice = JSONString(row, @"choice"), .previewModel = JSONString(row, @"previewModel"),
+            .choice = JSONString(row, @"choice"), .artCell = cell,
+            .slot = JSONString(row, @"slot"), .category = JSONString(row, @"category"),
             .unlock = MAX(0, JSONInt(row, @"unlock", 0)), .parameters = [parameters copy],
         };
     }
