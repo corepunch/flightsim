@@ -288,6 +288,7 @@ static void Init(void) {
     gi.cvarRegister("g_autopilot", "0", CVAR_CHEAT, "The AI flies the first player's ship");
     gi.cvarRegister("g_warp", "", CVAR_CHEAT, "Entity id to spawn the first player next to, facing it");
     gi.cvarRegister("g_warpDistance", "2.2", CVAR_CHEAT, "g_warp: distance in multiples of the entity's radius");
+    gi.cvarRegister("g_testShip", "-1", CVAR_CHEAT, "Solo test flight: Hangar ship ID, -1 uses the equipped ship");
     level = [GWorld new];
     GPrint(@"Game module initialised (API %d)", GAME_API_VERSION);
 }
