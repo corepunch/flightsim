@@ -79,6 +79,7 @@ Flags: **archive** persists in the user's defaults, **cheat** needs
 | `s_radioVolume` | 0.32 | archive | Background radio voice volume (0–1); 0 silences voices. Music keeps its normal volume |
 | `cl_testInput` | 0 | cheat | A pilot who weaves and fires, for testing prediction |
 | `cl_testFire` | 0 | cheat | Holds the trigger |
+| `cl_testHat` | -1 | cheat | Hold a free-look direction, 0 through 7 clockwise from up. -1 leaves pilot input alone. |
 | `in_throttle` | 0 | | Throttle at launch |
 | `in_expert` | 0 | archive | Horizontal mouse, trackball, joystick, controller or touch stick rolls (1) instead of yawing (0) |
 | `in_sensitivityX` | 1 | archive | Horizontal flight sensitivity, clamped to 0.25–2 |
@@ -102,6 +103,7 @@ Flags: **archive** persists in the user's defaults, **cheat** needs
 | `g_lanRespawnSeconds` | 0 | archive | Respawn delay (1–15 seconds); 0 uses arena rules |
 | `g_warp` | | cheat | Entity id to spawn the first player next to |
 | `g_warpDistance` | 2.2 | cheat | `g_warp` distance, in radii |
+| `g_testShip` | -1 | cheat | Solo test flight with a Hangar ship ID, without changing the wallet. Scripted ship assignments take precedence. |
 
 ## Scripts
 

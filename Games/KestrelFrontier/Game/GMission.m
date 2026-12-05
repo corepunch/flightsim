@@ -154,6 +154,8 @@ static NSString *PartKindName(SubsystemKind kind) {
     if (options.hangar.enabled && !_level->rules.deathmatch && !capacity) {
         upgrades = options.hangar.upgrades;
         NSString *ship = CampaignHangarShip(options.hangar.ship);
+        if (GCvar("sv_cheats") && GCvar("g_testShip") >= 0)
+            ship = CampaignHangarShip((int)GCvar("g_testShip")) ?: ship;
         if (ship && !_level->playerShip && ShipDefNamed(ship)) {
             _matchDefinition = *_level;
             _matchDefinition.playerShip = ship;
