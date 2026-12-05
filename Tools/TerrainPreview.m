@@ -454,12 +454,13 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     NSURL *map = [NSURL fileURLWithPath:@"Games/DawnPatrol/Terrain/Map01/map.json"];
-    SCNNode *ground = TerrainMapNode(map, YES, simd_normalize(kSun), device);
+    const float fogEnd = 5300;
+    SCNNode *ground = TerrainMapNode(map, YES, fogEnd, simd_normalize(kSun), device);
     if (!ground) return;
     SCNScene *scene = [SCNScene scene];
     [scene.rootNode addChildNode:ground];
     scene.fogStartDistance = 1300;
-    scene.fogEndDistance = 5300;
+    scene.fogEndDistance = fogEnd;
     scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];
     NSImage *sky = [[NSImage alloc] initWithContentsOfFile:@"Games/DawnPatrol/Textures/Skies/Dordogne.jpg"];
     scene.background.contents = sky;
