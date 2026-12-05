@@ -65,6 +65,13 @@ SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
     program.library = library;
     program.vertexFunctionName = @"mapTreeSpriteVertex";
     program.fragmentFunctionName = @"mapTreeSpriteFragment";
+    // Use public distances because the packed frame fog parameters vary across renderers.
+    [program handleBindingOfBufferNamed:@"fogRange" frequency:SCNBufferFrequencyPerFrame
+                            usingBlock:^(id<SCNBufferStream> stream, SCNNode *node, id<SCNShadable> shadable, SCNRenderer *renderer) {
+        SCNScene *scene = renderer.scene;
+        simd_float3 range = simd_make_float3(scene.fogStartDistance, scene.fogEndDistance, scene.fogDensityExponent);
+        [stream writeBytes:&range length:sizeof(range)];
+    }];
     program.opaque = YES;
     SCNMaterial *material = [SCNMaterial material];
     material.program = program;

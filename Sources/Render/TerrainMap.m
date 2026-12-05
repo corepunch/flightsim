@@ -294,8 +294,16 @@ static void AddTreeSprite(NSMutableData *vertices, NSMutableData *indices,
     }
 }
 
-static SCNNode *TreeSpritePatch(NSData *vertices, NSData *indices, SCNMaterial *material) {
+static SCNNode *TreeSpritePatch(NSMutableData *vertices, NSData *indices, SCNMaterial *material, float fogEnd) {
     NSUInteger count = vertices.length / sizeof(TreeSpriteVertex);
+    TreeSpriteVertex *v = vertices.mutableBytes;
+    simd_float3 lo = v[0].position, hi = lo;
+    for (NSUInteger i = 1; i < count; i++) {
+        lo = simd_min(lo, v[i].position);
+        hi = simd_max(hi, v[i].position);
+    }
+    simd_float3 centre = (lo + hi) * 0.5f;
+    for (NSUInteger i = 0; i < count; i++) v[i].position -= centre;
     NSArray *sources = @[
         [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticVertex
             vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
@@ -312,11 +320,18 @@ static SCNNode *TreeSpritePatch(NSData *vertices, NSData *indices, SCNMaterial *
         bytesPerIndex:sizeof(uint16_t)];
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:@[element]];
     geometry.materials = @[material];
-    return [SCNNode nodeWithGeometry:geometry];
+    // Keep the patch until even the nearest corner is fully fogged.
+    if (fogEnd > 0) {
+        geometry.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:nil
+            worldSpaceDistance:fogEnd + simd_length(hi - centre)]];
+    }
+    SCNNode *patch = [SCNNode nodeWithGeometry:geometry];
+    patch.simdPosition = centre;
+    return patch;
 }
 
 static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, NSURL *groundImage,
-                              SCNMaterial *material, BOOL surround, float aspect, simd_float3 sun) {
+                              SCNMaterial *material, BOOL surround, float aspect, simd_float3 sun, float fogEnd) {
     float width = surround ? map.surroundWidth : map.width;
     TerrainRaster tint = ReadTreeTint(groundImage);
     NSUInteger slots = MAX(1, (NSUInteger)ceilf(width / (surround ? 24 : 10)));
@@ -346,7 +361,7 @@ static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, NSURL
                 }
             }
             if (!indices.length) continue;
-            SCNNode *chunk = TreeSpritePatch(vertices, indices, material);
+            SCNNode *chunk = TreeSpritePatch(vertices, indices, material, fogEnd);
             chunk.castsShadow = NO;
             chunk.categoryBitMask = RenderCategoryBackground;
             [forest addChildNode:chunk];
@@ -428,7 +443,7 @@ static void SetTerrainTexture(SCNMaterialProperty *slot, NSURL *image, SCNWrapMo
     slot.maxAnisotropy = 8;
 }
 
-SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, simd_float3 sun, id<MTLDevice> device) {
+SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, float fogEnd, simd_float3 sun, id<MTLDevice> device) {
     TerrainMapData map = ReadTerrainMapData(metadata);
     if (!map.cells) {
         NSLog(@"Terrain: invalid heightmap at %@", metadata.path);
@@ -473,10 +488,10 @@ SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, simd_float3 sun, id<MTLDevi
     float spriteAspect = sprites ? TreeSpriteAspect(map.treeSprite, map.treeSpriteRows) : 0;
     if (spriteAspect > 0) {
         TerrainRaster mask = ReadMask([directory URLByAppendingPathComponent:@"trees.png"]);
-        if (mask.pixels) [node addChildNode:TerrainForest(map, mask, groundImage, sprites, NO, spriteAspect, sun)];
+        if (mask.pixels) [node addChildNode:TerrainForest(map, mask, groundImage, sprites, NO, spriteAspect, sun, fogEnd)];
         if (surround) {
             TerrainRaster outerMask = ReadMask([directory URLByAppendingPathComponent:@"trees-surround.png"]);
-            if (outerMask.pixels) [node addChildNode:TerrainForest(map, outerMask, surroundImage, sprites, YES, spriteAspect, sun)];
+            if (outerMask.pixels) [node addChildNode:TerrainForest(map, outerMask, surroundImage, sprites, YES, spriteAspect, sun, fogEnd)];
         }
     }
     return node;
