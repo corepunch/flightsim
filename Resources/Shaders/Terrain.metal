@@ -580,14 +580,16 @@ struct MapTreeSpriteIn {
 };
 struct MapTreeSprite {
     float4 position [[position]];
+    float3 viewPosition;
     float2 uv;
     float4 color;
 };
 
 vertex MapTreeSprite mapTreeSpriteVertex(MapTreeSpriteIn in [[stage_in]],
-                                        constant SCNSceneBuffer &scn_frame [[buffer(0)]]) {
+                                        constant NodeBuffer &scn_node [[buffer(1)]]) {
     MapTreeSprite out;
-    out.position = scn_frame.viewProjectionTransform * float4(in.position, 1.0);
+    out.position = scn_node.modelViewProjectionTransform * float4(in.position, 1.0);
+    out.viewPosition = (scn_node.modelViewTransform * float4(in.position, 1.0)).xyz;
     out.uv = in.uv;
     out.color = in.color;
     return out;
@@ -624,11 +626,15 @@ static float3 mapTreeTint(float3 linear, float spriteLuminance, float3 atlasColo
 }
 
 fragment half4 mapTreeSpriteFragment(MapTreeSprite in [[stage_in]],
+                                     constant SCNSceneBuffer &scn_frame [[buffer(0)]],
+                                     constant float3 &fogRange [[buffer(2)]],
                                      texture2d<float> treeSprites [[texture(0)]]) {
     constexpr sampler spriteSampler(address::clamp_to_edge, filter::linear, mip_filter::linear);
     gradient2d footprint(dfdx(in.uv), dfdy(in.uv));
     float4 sprite = treeSprites.sample(spriteSampler, in.uv);
-    if (sprite.a < 0.5) discard_fragment();
+    float amount = fogRange.y > fogRange.x
+        ? saturate((length(in.viewPosition) - fogRange.x) / (fogRange.y - fogRange.x)) : 0.0;
+    if (sprite.a < 0.5 || amount >= 1.0) discard_fragment();
     // Read the height cue across nearby atlas rows to separate lit tips from the branches beneath.
     float luminance = dot(sprite.rgb, mapTreeLuma);
     float2 step = float2(0, 1.5 / treeSprites.get_height());
@@ -641,7 +647,8 @@ fragment half4 mapTreeSpriteFragment(MapTreeSprite in [[stage_in]],
     float luminanceSquared = luminance * luminance;
     float shade = (0.08 + 1.84 * luminanceSquared / (luminanceSquared + neutral * neutral)) * (1.0 + relief);
     float sideLight = mix(0.6, 1.4, in.color.a);
-    return half4(half3(mapTreeTint(in.color.rgb, luminance, sprite.rgb) * (shade * sideLight)), 1.0h);
+    float3 colour = mapTreeTint(in.color.rgb, luminance, sprite.rgb) * (shade * sideLight);
+    return half4(half3(mix(colour, scn_frame.fogColor.rgb, pow(amount, fogRange.z))), 1.0h);
 }
 
 // MARK: - Sky
