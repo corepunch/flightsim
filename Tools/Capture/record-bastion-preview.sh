@@ -42,4 +42,4 @@ capture action 13 14 +set cl_autoStart 1 +set sv_cheats 1 +set g_god 1 +set cl_t
     +sleep 10 +secondary +sleep 1.4 +secondary +sleep 1.4 +secondary
 [ "${3:-}" = --action-only ] && exit 0
 capture story 10 8 +briefing 2 1
-capture patrol 11 9 +set cl_autoStart 1 +set sv_cheats 1 +set g_god 1 +set cl_testInput 1 +map 1
+capture strike 10 10 +set cl_autoStart 1 +set sv_cheats 1 +set g_god 1 +set cl_testFire 1 +set g_warp corvette +set g_warpDistance 2.2 +map 4 +sleep 10 +secondary

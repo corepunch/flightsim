@@ -1,1 +1,1 @@
-multiplayer,family,local,wifi,lan,party,dogfight,space,combat,starfighter,sci-fi,campaign,trackball
+starfighter,flight,simulator,spaceship,shooter,sci-fi,campaign,offline,multiplayer,wifi,arcade

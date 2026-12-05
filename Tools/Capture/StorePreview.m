@@ -69,7 +69,7 @@ static void Combine(NSURL *video, NSURL *audio, NSURL *output) {
     Export(session, output);
 }
 static void MakePreview(NSURL *directory, NSURL *output, CGSize size) {
-    NSArray *clips = @[@[@"action", @0.4, @5.2], @[@"story", @1.8, @3.8], @[@"patrol", @0.7, @4.5], @[@"action", @5.6, @3.0]];
+    NSArray *clips = @[@[@"action", @0.4, @5.2], @[@"story", @1.8, @3.8], @[@"strike", @0.7, @4.5], @[@"action", @5.6, @3.0]];
     AVMutableComposition *composition = [AVMutableComposition composition], *soundtrack = [AVMutableComposition composition];
     AVMutableCompositionTrack *video = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
     AVMutableCompositionTrack *audio = [soundtrack addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
