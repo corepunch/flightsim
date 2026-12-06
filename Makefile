@@ -117,7 +117,10 @@ build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h S
 
 
 # Application bundles for local testing; these targets do not sign for distribution.
-.PHONY: macos ios-simulator ios-device
+.PHONY: macos ios-simulator ios-device terrain-assets
+terrain-assets:
+	@python3 Tools/terrain-assets.py $(if $(filter file,$(origin GAME)),,$(GAME))
+
 macos:
 	@./build.sh
 

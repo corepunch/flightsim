@@ -23,6 +23,7 @@ for (( i = 1; i <= $#games; i++ )); do
     if [[ -n $base ]] && (( ! ${games[(Ie)$base]} )); then games+=($base); fi
 done
 
+python3 Tools/terrain-assets.py "${games[@]}"
 baker=$working_dir/tools/BakeModels
 cache=$working_dir/ModelCache
 
