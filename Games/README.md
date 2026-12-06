@@ -83,9 +83,15 @@ dialogue, tactical captions, intel, and mission results.
 its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
 Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`.
 The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
-ends after three checkpoints. Its imagery and 16-bit elevation rasters live in
-`Games/DawnPatrol/Terrain/Map01/`. Launch it directly with
+ends after three checkpoints. Its map recipe and 16-bit elevation rasters
+live in `Games/DawnPatrol/Terrain/Map01/`. Launch it directly with
 `+set fs_game DawnPatrol +map 02-dordogne`.
+
+App packaging downloads any missing Dordogne JPEGs from IGN BD ORTHO®. Use
+`make terrain-assets GAME=DawnPatrol` to prepare them for a terrain preview.
+The downloaded files are ignored by Git and reused on later builds. A cold
+download uses the current IGN imagery. The game reads the bundled files
+offline.
 
 The renderer builds the landscape mesh at load time from the rasters named by
 `environment.terrainMap`. The optional surround raster stores the outer rings,

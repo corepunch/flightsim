@@ -6,6 +6,10 @@ fx/
 *.blend1
 Games/*/Art/kit/*.blend
 
+# Downloaded IGN imagery for Dordogne.
+/Games/DawnPatrol/Terrain/Map01/ground.jpg
+/Games/DawnPatrol/Terrain/Map01/ground-surround.jpg
+
 # Ignore any local IDE settings; build targets do not use an IDE project.
 xcuserdata/
 *.xcuserstate

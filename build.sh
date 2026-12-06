@@ -46,6 +46,7 @@ else
     make -j "$jobs" all
 fi
 
+python3 Tools/terrain-assets.py ${=GAMES}
 log "Assembling $APP"
 rm -rf "$APP"
 if [[ -n $platform ]]; then
