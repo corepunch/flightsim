@@ -5,7 +5,7 @@ import SceneKit
 import simd
 
 let directory = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Models", isDirectory: true)
-let actors = ["soldier": 62, "scout": 11, "striker": 15, "heavy": 15]
+let actors = ["soldier": 62, "scout": 11, "striker": 15]
 let states = ["idle", "move", "attack"]
 
 func hierarchy(_ root: SCNNode) -> [SCNNode] {

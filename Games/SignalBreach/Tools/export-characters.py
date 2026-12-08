@@ -14,7 +14,6 @@ ACTORS = {
     "soldier": ("swat.glb", {"idle": "Idle_Gun_Pointing", "move": "Run_Shoot", "attack": "Idle_Gun_Shoot"}),
     "scout": ("scout.glb", {"idle": "Idle", "move": "Run", "attack": "Shoot"}),
     "striker": ("striker.glb", {"idle": "Idle", "move": "Run", "attack": "Attack"}),
-    "heavy": ("heavy.glb", {"idle": "Idle", "move": "Run", "attack": "Shoot"}),
 }
 
 

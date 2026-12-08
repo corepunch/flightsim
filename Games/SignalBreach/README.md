@@ -62,6 +62,10 @@ The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Me
 
 The animated [CC0 characters](Models/README.md) use USDZ. The soldier's head, torso, legs and feet already share a skinned armature; there is no need to run independent Quake III rigs. Directional movement and aim input are independent. Weapons follow the wrist position, and the shared engine effects use the [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) under CC0, with its license in `Resources/Particles`.
 
+The Titan uses a four-legged procedural rig. `Native/BreachSpiderGait.m` takes the actor's position, heading and attack cue and calculates its leg joints. `Native/BreachSpider.m` applies that pose to SceneKit. Diagonal pairs alternate steps on the depot floor, and the chassis lowers during the attack windup.
+
+`Native/BreachActorShadow.m` projects character and robot shadows along the depot key light onto the floor. The USDZ actors supply their animated joints, and the Titan supplies its solved leg joints.
+
 ```sh
 clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic -x c \
   Games/SignalBreach/Game/BreachRules.m Games/SignalBreach/Tests/BreachRulesTests.c \

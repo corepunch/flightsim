@@ -1,4 +1,5 @@
 #import "BreachActors.h"
+#import "BreachActorShadow.h"
 #import <SpriteKit/SpriteKit.h>
 #import "Shared.h"
 
@@ -51,22 +52,49 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
     SCNBox *shape = [SCNBox boxWithWidth:size.x height:size.y length:size.z chamferRadius:.02];
     shape.firstMaterial = m;
     SCNNode *n = [SCNNode nodeWithGeometry:shape];
+    n.castsShadow = NO;
     n.simdPosition = point;
     [parent addChildNode:n];
     return n;
 }
+
+typedef struct { NSString *__unsafe_unretained start, *__unsafe_unretained end; float width; } ShadowJointSpec;
+typedef struct { SCNNode *start, *end; float radius; } ShadowJoint;
+
+// Each skinned actor has different joint names. Widths are fractions of its height.
+static const ShadowJointSpec SoldierShadow[] = {
+    {@"Hips", @"Chest", .19f}, {@"Chest", @"Head", .11f},
+    {@"UpperLeg_L", @"LowerLeg_L", .079f}, {@"LowerLeg_L", @"Foot_L", .066f},
+    {@"UpperLeg_R", @"LowerLeg_R", .079f}, {@"LowerLeg_R", @"Foot_R", .066f},
+    {@"Shoulder_L", @"Wrist_L", .075f}, {@"Shoulder_R", @"Wrist_R", .075f},
+};
+static const ShadowJointSpec ScoutShadow[] = {
+    {@"Head", @"Eye", .25f}, {@"Shoulder_L", @"Hand_L", .13f}, {@"Shoulder_R", @"Hand_R", .13f},
+};
+static const ShadowJointSpec SentryShadow[] = {
+    {@"Body", @"Head", .28f}, {@"Head", @"Gun", .12f},
+    {@"Leg1_L", @"Leg2_L", .105f}, {@"Leg2_L", @"Foot_L", .08f},
+    {@"Leg1_R", @"Leg2_R", .105f}, {@"Leg2_R", @"Foot_R", .08f},
+};
+
 @implementation BreachActor {
     BreachActorArt *_art;
+    BreachActorShadow *_shadow;
+    ShadowJoint _shadowJoints[BreachShadowCapsuleCount];
+    int _shadowJointCount;
     SCNNode *_rig, *_skin, *_wrist, *_legs[2];
     SCNNode *_weapons[BreachWeaponCount], *_barrels[BreachWeaponCount];
     SCNAnimationPlayer *_playing;
-    float _cycle, _yaw;
+    float _cycle, _yaw, _height;
     int _pose;
 }
-- (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier {
+- (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
+             lightDirection:(simd_float3)direction {
     if ((self = [super init])) {
         _node = [SCNNode node];
         _art = art;
+        _height = height;
+        _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction];
         _pose = -1;
         if (art.ready) {
             _skin = [art.templateNode clone];
@@ -82,6 +110,15 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
                 [_node addChildNode:_skin];
                 _rigged = YES;
                 _wrist = [_skin childNodeWithName:@"Wrist_R" recursively:YES];
+                [_skin enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) { node.castsShadow = NO; }];
+                const BOOL hovering = height < 1;
+                const ShadowJointSpec *spec = soldier ? SoldierShadow : hovering ? ScoutShadow : SentryShadow;
+                const size_t count = soldier ? sizeof SoldierShadow : hovering ? sizeof ScoutShadow : sizeof SentryShadow;
+                for (size_t i = 0; i < count / sizeof *spec; ++i) {
+                    SCNNode *start = [_rig childNodeWithName:spec[i].start recursively:YES];
+                    SCNNode *end = [_rig childNodeWithName:spec[i].end recursively:YES];
+                    if (start && end) _shadowJoints[_shadowJointCount++] = (ShadowJoint){start, end, spec[i].width * height};
+                }
             }
         }
         if (!_rigged) {
@@ -105,6 +142,7 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
         ring.pipeSegmentCount = 5;
         ring.firstMaterial = Material(color, YES);
         SCNNode *marker = [SCNNode nodeWithGeometry:ring];
+        marker.castsShadow = NO;
         marker.simdPosition = simd_make_float3(0,.035,0);
         marker.opacity = soldier?.7:.38;
         [_node addChildNode:marker];
@@ -135,6 +173,38 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
     for (int i=0;i<BreachWeaponCount;++i) _weapons[i].hidden = i != weapon;
     _muzzle = _barrels[weapon];
 }
+- (void)drawShadow {
+    BreachShadowCapsule capsules[BreachShadowCapsuleCount];
+    int count = 0;
+    SCNNode *root = _node.presentationNode;
+    for (int i = 0; i < _shadowJointCount; ++i) {
+        const ShadowJoint link = _shadowJoints[i];
+        capsules[count++] = (BreachShadowCapsule){
+            [root simdConvertPosition:link.start.presentationNode.simdWorldPosition fromNode:nil],
+            [root simdConvertPosition:link.end.presentationNode.simdWorldPosition fromNode:nil],
+            link.radius,
+        };
+    }
+    if (count == 0) {
+        capsules[count++] = (BreachShadowCapsule){
+            (simd_float3){0, .45f, 0} * _height, (simd_float3){0, .86f, 0} * _height, .20f * _height,
+        };
+        for (int i = 0; i < 2 && !_rigged; ++i) {
+            const simd_float3 halfLeg = {0, .2f * _height, 0};
+            capsules[count++] = (BreachShadowCapsule){
+                [_node simdConvertPosition:halfLeg fromNode:_legs[i]],
+                [_node simdConvertPosition:-halfLeg fromNode:_legs[i]], .085f * _height,
+            };
+        }
+    }
+    if (_muzzle) {
+        SCNNode *weapon = _muzzle.parentNode;
+        capsules[count++] = (BreachShadowCapsule){
+            weapon.simdPosition, [_node simdConvertPosition:_muzzle.simdPosition fromNode:weapon], .08f,
+        };
+    }
+    [_shadow drawCapsules:capsules count:count yaw:_yaw];
+}
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
     _node.simdPosition = simd_make_float3(x,0,z);
     _yaw += remainderf(angle-_yaw, (float)(M_PI*2)) * (1-expf(-dt*22));
@@ -160,5 +230,6 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
         // locomotion and recoil translation without swinging the barrel sideways.
         _muzzle.parentNode.simdPosition = local;
     }
+    [self drawShadow];
 }
 @end

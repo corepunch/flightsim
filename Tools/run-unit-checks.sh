@@ -92,6 +92,11 @@ clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic -x c \
     Games/SignalBreach/Tests/BreachRulesTests.c -o "$qa/BreachRulesTests"
 "$qa/BreachRulesTests"
 
+clang -std=c17 -O2 -Wall -Wextra -Werror -x c \
+    Games/SignalBreach/Native/BreachSpiderGait.m \
+    Games/SignalBreach/Tests/BreachSpiderTests.m -o "$qa/BreachSpiderTests"
+"$qa/BreachSpiderTests"
+
 python3 -I Tools/validate_strings.py
 python3 -I Tools/validate_ships.py
 python3 -I Tools/test_story_continuity.py
