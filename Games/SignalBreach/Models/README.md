@@ -15,14 +15,17 @@ a 256 × 256 diffuse atlas. The shell and leg plates use rigid weights, and the
 ankle sleeves share weights between the shin and foot. The IK rig uses +Z
 forward, Y up, and distances in units of the Titan's collision radius.
 
-`Tools/build-titan.py` models the parts and unwraps each surface into an island.
-`Art/TitanUV.png` is the paint guide from that unwrap. `Art/TitanAtlas.png` is
-the finished paint in the same UV layout, downsampled to its in-game size.
-From the Signal Breach folder:
+`Art/TitanPaint.png` is the full-resolution paint in its original UV layout.
+`Tools/build-titan.py` unwraps the parts, splits the carapace belt along a
+facet edge, and packs the islands with quarter-turn rotation and two texels
+of color bleed. It rebakes the paint from the original onto the packed
+`Art/TitanAtlas.png` and writes the new UV guide to `Art/TitanUV.png`. The
+atlas and updated UV coordinates are embedded in `Titan.usdz`.
+Run this from the Signal Breach folder with Pillow and the Xcode USD tools:
 
 ```sh
-python3 Tools/build-titan.py --guide Art/TitanUV.png
-python3 Tools/build-titan.py --atlas Art/TitanAtlas.png --model Models/Titan.usdz
+python3 Tools/build-titan.py --paint Art/TitanPaint.png \
+  --atlas-output Art/TitanAtlas.png --guide Art/TitanUV.png --model Models/Titan.usdz
 ```
 
 ## USDZ export for the soldier, Scout, and Sentry
