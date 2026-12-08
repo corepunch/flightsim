@@ -60,6 +60,8 @@ the Quake II version, with JPEG lightmaps by default. [BSP compiler notes](../..
 
 The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Metal, SpriteKit screen tree, GameController input and audio/particle services are shared. Signal Breach registers a local-only game mode with EngineRegistry; the app does not open a flight LAN session or fake infantry through the ship replication protocol. Rules are deterministic C in `Game/`; `Native/` binds snapshots to the engine renderer and input.
 
+The [enemy production guide](Models/README.md#enemy-design-and-production) covers reference study, modeling, UV paint and rebaking, rigging, runtime integration, and verification.
+
 The animated [CC0 characters](Models/README.md) use USDZ. The soldier's head, torso, legs and feet already share a skinned armature; there is no need to run independent Quake III rigs. Directional movement and aim input are independent. Weapons follow the wrist position, and the shared engine effects use the [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) under CC0, with its license in `Resources/Particles`.
 
 The [Titan](Models/README.md#titan) uses a low-poly skinned mesh and a four-legged procedural gait. `Native/BreachSpiderGait.m` takes the actor's position, heading and attack cue and calculates its leg joints. `Native/BreachSpider.m` applies that pose to the imported skeleton. Diagonal pairs alternate steps on the depot floor, and the chassis lowers during the attack windup.
