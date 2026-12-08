@@ -9,11 +9,17 @@
 @property(nonatomic, readonly) NSArray<SCNAnimation *> *clips;
 @end
 
-@interface BreachActor : NSObject
+// Local actor views consume the arena's position and animation cues each frame.
+@protocol BreachActorView <NSObject>
+@property(nonatomic, readonly) SCNNode *node;
+- (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt;
+@end
+
+@interface BreachActor : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNNode *muzzle;
 @property(nonatomic, readonly) BOOL rigged;
-- (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier;
+- (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
+             lightDirection:(simd_float3)direction;
 - (void)setWeapon:(BreachWeapon)weapon;
-- (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt;
 @end

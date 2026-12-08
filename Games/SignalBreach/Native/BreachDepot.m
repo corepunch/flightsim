@@ -68,8 +68,8 @@ static SCNMaterial *DepotSignMaterial(NSString *text, CGFloat width, CGFloat h) 
     return material;
 }
 
-static void DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float intensity,
-                       simd_float3 position, simd_float3 angles, float range) {
+static SCNNode *DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float intensity,
+                          simd_float3 position, simd_float3 angles, float range) {
     SCNNode *n = [SCNNode node];
     n.light = [SCNLight light];
     n.light.type = type;
@@ -94,6 +94,7 @@ static void DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float int
         n.light.attenuationFalloffExponent = 1.7;
     }
     [root addChildNode:n];
+    return n;
 }
 
 static NSURL *DepotImage(NSString *name) {
@@ -285,7 +286,7 @@ static void DepotFoundryCrane(DepotBox box, float east, float z) {
     box(DepotAmber, reach, beamY - .24f, z + 1.27f, .37f, .12f, .09f);
 }
 
-static void DepotFixtures(SCNNode *root, DepotBox box) {
+static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
     for (int i=0;i<BreachObstacleCount;i++) {
         BreachObstacle base=BreachObstacles[i];
         if (base.kind==BreachReactorBase)
@@ -299,8 +300,9 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
     DepotWorkLight(root,box,simd_make_float3(-6.3f,4.2f,(BreachSectors[2].entryZ+BreachSectors[2].exitZ)*.5f+1.2f),YES,16);
     DepotWorkLight(root,box,simd_make_float3(5.5f,3.75f,-73.75f),NO,15);
     DepotLight(root,SCNLightTypeAmbient,0xadbbd3,120,simd_make_float3(0),simd_make_float3(0),0);
-    DepotLight(root,SCNLightTypeDirectional,0xc0d5ed,300,simd_make_float3(0,28,-20),
-               simd_make_float3(-1.04f,.51f,0),0);
+    SCNNode *key = DepotLight(root,SCNLightTypeDirectional,0xc0d5ed,300,simd_make_float3(0,28,-20),
+                             simd_make_float3(-1.04f,.51f,0),0);
+    return key.simdWorldFront;
 }
 
 @implementation BreachDepot {
@@ -427,7 +429,7 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
             n.categoryBitMask=DepotBakedWorldCategory;
         }];
         for (int i=0;i<BreachSectorCount;i++) addBeacon(i);
-        DepotFixtures(_node,nil);
+        _keyLightDirection = DepotFixtures(_node,nil);
         return self;
     }
     if (file) {
@@ -599,7 +601,7 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
             }
         }
     }
-    DepotFixtures(_node,box);
+    _keyLightDirection = DepotFixtures(_node,box);
     for (int i=0;i<DepotSurfaceCount;i++) {
         if (batches[i].empty) continue;
         SCNNode *mesh=[batches[i] nodeWithMaterial:materials[i]];

@@ -6,6 +6,7 @@
 #import "BreachDepot.h"
 #import "BreachActors.h"
 #import "BreachCollision.h"
+#import "BreachSpider.h"
 
 // One oblique camera basis drives both framing and screen-relative sticks.
 static const simd_float3 CameraOffset = { 5.4f, 11.9f, 10.15f };
@@ -38,9 +39,9 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     BreachDepot *_depot;
     BreachCollision *_collision;
     BreachGame _game;
-    BreachActorArt *_actorArt[1 + BreachEnemyTypeCount];
+    BreachActorArt *_soldierArt, *_enemyArt[BreachEnemyTypeCount];
     BreachActor *_player;
-    NSMutableDictionary<NSNumber *, BreachActor *> *_actors;
+    NSMutableDictionary<NSNumber *, id<BreachActorView>> *_actors;
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
     SCNGeometry *_projectileGeometry, *_pickupGeometry[2];
     SCNMaterial *_traceMaterial[BreachWeaponCount], *_sparkMaterial[3], *_puffMaterial;
@@ -83,10 +84,9 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         refresh.scene.fogColor = [SKColor colorWithRed:.028 green:.058 blue:.095 alpha:1];
         refresh.scene.fogStartDistance = 28; refresh.scene.fogEndDistance = 58; refresh.scene.fogDensityExponent = 1.15;
         refresh.worldScene.renderer=_depot;
-        _actorArt[0] = [[BreachActorArt alloc] initWithName:@"soldier"];
-        _actorArt[1] = [[BreachActorArt alloc] initWithName:@"scout"];
-        _actorArt[2] = [[BreachActorArt alloc] initWithName:@"striker"];
-        _actorArt[3] = [[BreachActorArt alloc] initWithName:@"heavy"];
+        _soldierArt = [[BreachActorArt alloc] initWithName:@"soldier"];
+        _enemyArt[BreachScout] = [[BreachActorArt alloc] initWithName:@"scout"];
+        _enemyArt[BreachSentry] = [[BreachActorArt alloc] initWithName:@"striker"];
         _projectileGeometry = Sphere(@[Illuminated(BreachColor(0xff8750))], 0, .15).geometry;
         for (int i=0;i<2;++i) {
             SCNBox *g = [SCNBox boxWithWidth:.34 height:.34 length:.34 chamferRadius:.063];
@@ -117,13 +117,14 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
 
 - (void)reset {
     BreachInitWithWorld(&_game,BreachDefaultSeed,_collision.world);
-    for (BreachActor *actor in _actors.allValues) [actor.node removeFromParentNode];
+    for (id<BreachActorView> actor in _actors.allValues) [actor.node removeFromParentNode];
     for (SCNNode *node in _bolts.allValues) [node removeFromParentNode];
     for (SCNNode *node in _pickups.allValues) [node removeFromParentNode];
     [_actors removeAllObjects]; [_bolts removeAllObjects]; [_pickups removeAllObjects];
     for(int i=0;i<BreachTraceSlots;++i){_trace[i].remaining=0;_trace[i].node.hidden=YES;}
     [_player.node removeFromParentNode];
-    _player = [[BreachActor alloc] initWithArt:_actorArt[0] height:2.05 color:0x9fffe9 soldier:YES];
+    _player = [[BreachActor alloc] initWithArt:_soldierArt height:2.05 color:0x9fffe9 soldier:YES
+                               lightDirection:_depot.keyLightDirection];
     [_refresh.localWorld addChildNode:_player.node];
     [_player poseX:_game.player.x z:_game.player.z angle:_game.player.angle moving:NO attack:NO dt:1];
     _focus = simd_make_float3(_game.player.x,0,_game.player.z) + CameraLead;
@@ -252,10 +253,14 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     NSMutableSet<NSNumber *> *seen=[NSMutableSet set];
     for (int i=0;i<_game.enemyCount;++i) {
         const BreachEnemy *e=&_game.enemies[i]; NSNumber *key=@(e->id);[seen addObject:key];
-        BreachActor *actor=_actors[key];
+        id<BreachActorView> actor=_actors[key];
         if (!actor) {
             const BreachEnemySpec *spec=&BreachEnemyTypes[e->type];
-            actor=[[BreachActor alloc] initWithArt:_actorArt[e->type+1] height:spec->height color:spec->color soldier:NO];
+            if (e->type == BreachTitan)
+                actor = [[BreachSpider alloc] initWithRadius:spec->radius color:spec->color lightDirection:_depot.keyLightDirection];
+            else
+                actor = [[BreachActor alloc] initWithArt:_enemyArt[e->type] height:spec->height color:spec->color soldier:NO
+                                         lightDirection:_depot.keyLightDirection];
             _actors[key]=actor;[_refresh.localWorld addChildNode:actor.node];
         }
         [actor poseX:e->x z:e->z angle:e->angle moving:e->moving attack:e->windup>0 dt:dt];
