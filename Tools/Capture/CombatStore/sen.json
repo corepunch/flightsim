@@ -1,0 +1,30 @@
+{
+  "skySeed": 4,
+  "time": 1.4,
+  "eye": [11, 7, 23],
+  "lookAt": [1, 1.5, -42],
+  "fov": 54,
+  "objects": [
+    {"model": "ship:frontier", "position": [-4, 0.75, -2], "facing": [-0.47, 0.19, -1], "throttle": 0.72, "bank": 1.04, "velocity": [-25, 10, -55], "angularVelocity": [-0.04, -0.2, 0.65], "boost": true},
+    {"model": "ship:executioner", "position": [28, 18, -65], "facing": [-0.6, -0.2, -1], "bank": -0.65, "throttle": 0.85, "velocity": [-40, -10, -65]},
+    {"model": "cap:Corvette:skarn", "position": [-27, 19, -130], "facing": [-0.8, 0.15, -0.4], "label": "Skarn Corvette Vesk", "velocity": [-4, 2, -12]},
+    {"model": "ship:wasp", "position": [-18, 12, -70], "facing": [0.8, -0.1, 0.4], "bank": 0.4, "throttle": 0.8, "velocity": [6, 0, -12]},
+    {"model": "cap:AsteroidA:rock", "position": [-95, 42, -220], "scale": 0.25},
+    {"model": "cap:AsteroidB:rock", "position": [145, -25, -310], "scale": 0.3}
+  ],
+  "missiles": [
+    {"launch": [-54, 27, -120], "bend": [-37, 20, -67], "approach": [-19, 9, -14], "target": [-15, -2, 26], "start": 0.24, "duration": 1.58},
+    {"launch": [0, -1, -6], "approach": [-15, 12, -44], "target": [-38, 19, -118], "start": 0.58, "duration": 1.46, "fromPlayer": true}
+  ],
+  "roll": 0.18,
+  "explosions": [
+    {"position": [-25, 11, -52], "velocity": [-4, 2, -14], "time": 1.22, "scale": 2.0, "model": "ship:wasp"}
+  ],
+  "followPlayer": true,
+  "authoredCamera": true,
+  "hud": false,
+  "rollRate": -0.19,
+  "cameraVelocity": [-6, -1, -4],
+  "aimVelocity": [-4, -2, -5],
+  "dustStreakScale": 6.8
+}

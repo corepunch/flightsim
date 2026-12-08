@@ -1,0 +1,21 @@
+{
+  "en-US": {
+    "lancer": {
+      "text": "TALONS ON THE CONVOY!",
+      "voice": { "clip": "bombers-inbound-3", "start": 0.08, "duration": 1.53 }
+    },
+    "dreadnought": { "text": "DREADNOUGHT, OPEN FIRE!" },
+    "sen": {
+      "text": "WE’RE GETTING HAMMERED!",
+      "stillText": "FLY 20 STORY MISSIONS",
+      "voice": { "clip": "mira-hit-4", "start": 1.18, "duration": 1.1 }
+    },
+    "asteroid-field": { "text": "PLAY WITH FRIENDS ON LAN" }
+  },
+  "ru": {
+    "lancer": { "text": "«ТАЛОНЫ» АТАКУЮТ!" },
+    "dreadnought": { "text": "ДРЕДНОУТ, ОГОНЬ!" },
+    "sen": { "text": "МЫ ПОД ОГНЁМ!", "stillText": "20 СЮЖЕТНЫХ МИССИЙ" },
+    "asteroid-field": { "text": "ИГРАЙ С ДРУЗЬЯМИ ПО СЕТИ" }
+  }
+}

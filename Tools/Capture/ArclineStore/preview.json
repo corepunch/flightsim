@@ -1,0 +1,30 @@
+{
+  "clips": [
+    { "name": "pit-district", "track": 4, "source": "5-pit-district", "start": 9.0, "frames": 190, "camera": "chase" },
+    { "name": "breakwater-east", "track": 5, "source": "6-breakwater-east", "start": 9.8, "frames": 190, "camera": "trackside" },
+    { "name": "coldwater-loop", "track": 6, "source": "7-coldwater-loop", "start": 9.2, "frames": 190, "camera": "drone" },
+    { "name": "switchback", "track": 16, "source": "17-switchback", "start": 10.1, "frames": 190, "camera": "chase" },
+    { "name": "ironworks", "track": 18, "source": "19-ironworks", "start": 8.4, "frames": 126, "camera": "chase" },
+    { "name": "workshop-mile", "track": 21, "source": "22-workshop-mile", "start": 10.3, "frames": 190, "camera": "right" },
+    { "name": "omega-heights", "track": 23, "source": "24-omega-heights", "start": 8.4, "frames": 160, "camera": "drone" },
+    { "name": "grand-corner", "track": 27, "source": "28-arcline-grand-circuit", "start": 13.4, "frames": 190, "camera": "chase" }
+  ],
+  "edit": [
+    { "name": "breakwater-east", "offset": 10, "length": 64 },
+    { "name": "pit-district", "offset": 10, "length": 90, "character": "mara", "quote": "home", "portrait": "left" },
+    { "name": "coldwater-loop", "length": 61, "character": "inez", "quote": "pass", "portrait": "left", "captionStart": 0.18 },
+    { "name": "switchback", "length": 65, "character": "cass", "quote": "inside", "portrait": "left", "captionStart": 0.18 },
+    { "name": "omega-heights", "length": 51 },
+    { "name": "ironworks", "length": 38 },
+    { "name": "workshop-mile", "offset": 8, "length": 104, "character": "ren", "quote": "rematch", "portrait": "left" },
+    { "name": "grand-corner", "length": 87 }
+  ],
+  "copy": {
+    "en-US": {
+      "home": "BRING OUR CAR HOME.",
+      "pass": "THAT PASS WAS CLEAN.",
+      "inside": "I’M TAKING THE INSIDE.",
+      "rematch": "I WANT A REMATCH."
+    }
+  }
+}
