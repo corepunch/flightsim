@@ -15,12 +15,8 @@ SIZE = 256
 TAU = math.tau
 
 
-def save_texture(image, folder, name, mask=False):
-    if "A" in image.getbands() and image.getextrema()[-1][0] < 255:
-        image.save(folder / f"{name}.png", optimize=True)
-    else:
-        image.convert("RGB").save(folder / f"{name}.jpg", quality=100 if mask else 88,
-                                  subsampling=0 if mask else 2)
+def save_texture(image, folder, name):
+    image.save(folder / f"{name}.png", optimize=True)
 
 
 def mix(a, b, t):
@@ -279,7 +275,7 @@ def edge_wear(output):
             pixels.append((round(240 * chip), round(214 * tarnish), 0))
     image = Image.new("RGB", (SIZE, height))
     image.putdata(pixels)
-    save_texture(image, output, "edge-wear", mask=True)
+    save_texture(image, output, "edge-wear")
 
 
 def rail_wear(output):
@@ -317,7 +313,7 @@ def rail_wear(output):
             scuff(center + round(rng.gauss(0, 15)), rng.uniform(3, 37),
                   rng.uniform(.9, 5.5), rng.uniform(.4, 1))
 
-    save_texture(Image.frombytes("RGB", (length, height), bytes(pixels)), output, "rail-wear", mask=True)
+    save_texture(Image.frombytes("RGB", (length, height), bytes(pixels)), output, "rail-wear")
 
 
 def emissive_fixtures(folder):
@@ -351,7 +347,7 @@ def emissive_fixtures(folder):
                     lens((x, 44, x+4, 48), level)
                 body.rounded_rectangle((44, 43, 52, 50), radius=2, fill=(16, 21, 22), outline=(80, 85, 82))
             save_texture(diffuse, folder, name)
-            save_texture(emission, folder, name + "-emit", mask=True)
+            save_texture(emission, folder, name + "-emit")
 
 
 SETS = {
@@ -377,7 +373,8 @@ def main():
     with (output.parent / ("." + output.name + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if (args.if_needed and marker.is_file() and marker.read_text().strip() == fingerprint
-                and all(any((output / group / (name + ext)).is_file() for ext in (".jpg", ".png"))
+                and all((output / group / f"{name}.png").is_file()
+                        and not (output / group / f"{name}.jpg").exists()
                         for group, names in SETS.items() for name in names)):
             return
 
@@ -406,11 +403,9 @@ def main():
             for group, names in SETS.items():
                 (output / group).mkdir(exist_ok=True)
                 for name in names:
-                    source = next((stage / group / (name + ext) for ext in (".jpg", ".png")
-                                   if (stage / group / (name + ext)).is_file()))
+                    source = stage / group / f"{name}.png"
                     os.replace(source, output / group / source.name)
-                    other = ".png" if source.suffix == ".jpg" else ".jpg"
-                    (output / group / (name + other)).unlink(missing_ok=True)
+                    (output / group / f"{name}.jpg").unlink(missing_ok=True)
             (stage / ".generator-sha256").write_text(fingerprint + "\n")
             os.replace(stage / ".generator-sha256", marker)
 
