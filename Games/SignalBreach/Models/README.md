@@ -11,8 +11,8 @@
    reference export local and ship original or licensed meshes and textures.
 2. Block out the silhouette at the game's oblique camera angle. Define the
    actor's footprint, forward axis, ground contacts, and joint pivots before
-   building the armor. Use the mesh for big shapes such as the chassis, claws,
-   and knees. Put smaller details such as vents, wear, and panel lines in the
+   building the armor. Use the mesh for big shapes such as the chassis,
+   knees, and leg profiles. Put smaller details such as vents, wear, and panel lines in the
    diffuse paint. Check that the player can read the enemy's facing and attack
    pose at gameplay scale.
 3. Finish the low-poly mesh and bind pose, then unwrap it. Give important
@@ -37,24 +37,55 @@
    from game state when feet need to plant and replant relative to the world.
    Check several simultaneous instances so each deforms independently.
 
-## Imported actors
+## Robot lineup
 
-The soldier, Scout, and Sentry use SceneKit-ready animated USDZ files derived from [Quaternius](https://quaternius.com/)'s [CC0 1.0 models](https://creativecommons.org/publicdomain/zero/1.0/). Blender 5.2 converted the artist's meshes, materials, skinning, and selected animation clips.
+| Enemy | Movement | Render class | Triangles |
+| --- | --- | --- | ---: |
+| Titan | Four-legged ground walker with pointed shin tips | `BreachTitan : BreachArachnid` | 656 |
+| Skitter (Scout) | Agile dragonfly with two wing pairs | `BreachDragonfly : BreachFlyingInsect` | 236 |
+| Sentry | Low-flying beetle with articulated wing covers | `BreachBeetle : BreachFlyingInsect` | 276 |
+| Roller | Pillbug-inspired rolling shell | `BreachRoller : BreachRollingMonster` | 180 |
 
-| Actor | Source (save as) | Original GLB | USDZ clips: idle, move, attack |
-| --- | --- | --- | --- |
-| Soldier | [SWAT](https://poly.pizza/m/Btfn3G5Xv4) (`swat.glb`) | [GLB](https://static.poly.pizza/713f6535-f4f3-4367-a4c6-ced126ae0936.glb) | Idle_Gun_Pointing, Run_Shoot, Idle_Gun_Shoot |
-| Scout | [Robot Enemy Flying](https://poly.pizza/m/lF3jeRJwiH) (`scout.glb`) | [GLB](https://static.poly.pizza/abb31ff6-3e2d-43a6-bf13-dba39b0c596d.glb) | Idle, Run, Shoot |
-| Striker | [Robot Enemy](https://poly.pizza/m/1gNo5ezvmr) (`striker.glb`) | [GLB](https://static.poly.pizza/9c45ab2b-c46a-4319-bc2a-88d6dbbc8e42.glb) | Idle, Run, Attack |
+Each locomotion class inherits [`BreachMonster`](../Native/BreachMonster.h)
+and uses its common placement and floor shadows. The base rebinds each
+cloned mesh to that instance's joints. The concrete classes supply
+the motion and silhouette settings for their rig. The [game rules](../Game/BreachRules.m)
+choose contact or pulse attacks from the enemy spec. The visuals use position,
+heading, movement, and windup from the rules.
+
+[`build-insects.py`](../Tools/build-insects.py) contains the meshes and binds
+for Skitter, Sentry, and Roller. It shares the USDZ bake, unwrap, and packing
+code in [`enemy_mesh.py`](../Tools/enemy_mesh.py) with the Titan builder. Each
+flyer has five joints for the body and its four articulated surfaces. The
+Roller's single body joint spins according to distance traveled, uses the
+posed shell to find its ground height, and settles upright for the windup.
+Rollers appear in sector three and four.
+
+ImageGen painted the chartreuse Scout optics, amber Sentry optics, and violet
+Roller optics against the original UV guides. The `Art/<Name>Paint.png` files
+retain that paint in the original coordinates. The builder samples those
+paintings into the packed 256 × 256 `Art/<Name>Atlas.png` files, adds two
+texels of edge bleed, and embeds the same PNGs in the USDZ models.
+`--guide` writes the packed UV layout and `--paint-guide` regenerates the
+original guide for repainting. Run the following from the Signal Breach folder.
+
+```sh
+python3 Tools/build-insects.py skitter --paint Art/SkitterPaint.png \
+  --atlas-output Art/SkitterAtlas.png --guide Art/SkitterUV.png --model Models/Skitter.usdz
+python3 Tools/build-insects.py sentry --paint Art/SentryPaint.png \
+  --atlas-output Art/SentryAtlas.png --guide Art/SentryUV.png --model Models/Sentry.usdz
+python3 Tools/build-insects.py roller --paint Art/RollerPaint.png \
+  --atlas-output Art/RollerAtlas.png --guide Art/RollerUV.png --model Models/Roller.usdz
+```
 
 ## Titan
 
-`Titan.usdz` contains one original 888-triangle mesh, a 13-joint skeleton, and
+`Titan.usdz` contains one original 656-triangle mesh, a 13-joint skeleton, and
 a 256 × 256 diffuse atlas. [`build-titan.py`](../Tools/build-titan.py) is the
 editable source for the mesh, bind pose, weights, and UV layout. Its chassis
-and leg plates use rigid weights, and the ankle sleeves share weights between
-the shin and foot. The rig uses +Z forward, Y up, and distances in units of the
-Titan's collision radius.
+and leg plates use rigid weights. Each shin tapers to a single point bound to
+its contact joint. The rig uses +Z forward, Y up, and distances in units of
+the Titan's collision radius.
 
 | File | Purpose |
 | --- | --- |
@@ -63,10 +94,10 @@ Titan's collision radius.
 | [`Art/TitanAtlas.png`](../Art/TitanAtlas.png) | 256 × 256 diffuse texture rebaked from the paint source. |
 | [`Models/Titan.usdz`](Titan.usdz) | Packaged mesh, skeleton, packed UVs, and matching diffuse atlas. |
 
-The builder reconstructs the original paint layout, splits the long carapace
+The builder reads the fixed coordinates of the original paint layout, splits the long carapace
 belt along a facet edge, and packs the new islands with quarter-turn rotation
-and two texels of color bleed. This raised UV coverage from about 32% to 54%
-and density from 40 to 52 texels per model unit. Each destination patch samples
+and two texels of color bleed. The packed islands cover about 58% of the atlas
+at 56 texels per model unit. Each destination patch samples
 the high-resolution painting in the original UV coordinates. The original
 guide used to paint it is in commit `57891e7` at
 `Games/SignalBreach/Art/TitanUV.png`.
@@ -84,7 +115,7 @@ one `Chassis` joint and `Upper_*`, `Lower_*`, and `Foot_*` joints for
 each leg. The suffixes are `FL`, `RR`, `FR`, and `RL` in the gait's
 diagonal-pair order. [`BreachSpiderGait.m`](../Native/BreachSpiderGait.m)
 keeps planted contacts in world space, solves the knees, and lowers the
-chassis during windup. [`BreachSpider.m`](../Native/BreachSpider.m) applies
+chassis during windup. [`BreachArachnid.m`](../Native/BreachArachnid.m) applies
 those poses to the imported bind skeleton and supplies the same joint
 positions to the floor shadow renderer.
 
@@ -93,9 +124,12 @@ Keep the actor's radius, health, attack timing, and spawn behavior in
 to size the model and pose it. Spawn and render a new enemy through
 `BreachMode` so it uses the usual actor lifecycle.
 
-## USDZ export for the soldier, Scout, and Sentry
+## USDZ export for the soldier
 
-Save the three original files alongside one another, then run:
+The soldier uses [Quaternius's SWAT model](https://poly.pizza/m/Btfn3G5Xv4)
+under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Save the
+[original GLB](https://static.poly.pizza/713f6535-f4f3-4367-a4c6-ced126ae0936.glb)
+as `swat.glb`, then run:
 
 ```bash
 blender -b --factory-startup --python-exit-code 1 \
@@ -103,9 +137,16 @@ blender -b --factory-startup --python-exit-code 1 \
 xcrun swift Tools/check-character-models.swift Models
 ```
 
-The smoke check needs access to a macOS Metal device for offscreen rendering. It verifies all three USDZ rigs, all nine clips, the native clone's skinning references, separate animation players and a visible change in the soldier's arm and legs during locomotion.
+The smoke check needs access to a macOS Metal device for offscreen rendering.
+It verifies the four imported robot rigs and their diffuse textures. It also
+checks the soldier's three clips, clone skinning, independent animation
+players, and movement of the soldier's arm and legs.
 
-The model coordinate system is **Y up, –Z forward**. The ground biped feet are near local y = 0. The scout already hovers. Clip files share the same rig and differ only in the motion and start frame. Load the base scene from `<actor>-idle.usdz` and clone its root per entity; the cloned skinner's bones reference that clone. Load the other two clip files once, query their `Armature` node for its animation key, then create a fresh `SCNAnimationPlayer` on each cloned `Armature` when switching animations. If loading with `.playUsingSceneTimeBase`, advance the renderer's scene time. The soldier's separately skinned head, chest, legs and feet share a single armature. Use its `Wrist_R` node to attach held props.
+The imported soldier model uses **Y up, –Z forward**, with its feet near
+local y = 0. All three clips share the same skeleton. The runtime clones the
+`soldier-idle.usdz` scene and owns an animation player per clone. The
+soldier's separately skinned head, chest, legs, and feet share one
+`Armature`, and held props follow its `Wrist_R` node.
 
 ## Check and package
 
@@ -113,9 +154,10 @@ The model coordinate system is **Y up, –Z forward**. The ground biped feet are
   distance. Check wrapped surfaces and UV seams for misplaced paint, and inspect
   edges at distance for bleed from neighboring islands.
 - Watch the enemy walk, stop, turn in place, and wind up an attack. For the
-  Titan, look for planted claws, stable knees and ankle sleeves, and a floor
+  Titan, look for leg tips that stay planted, stable knees, and a floor
   shadow that follows the moving legs. Inspect two instances in different
-  poses to check the skinning after a rig change.
+  poses to check the skinning after a rig change. Check the flyers' wing arcs
+  and shadows, and check shell contact as the Roller changes direction.
 - Run `./Tools/run-unit-checks.sh` from the repository root. The Titan gait
   checks cover leg lengths, alternating steps, planted contacts, turns,
   windup, and reset. The asset and animation checks above are manual.

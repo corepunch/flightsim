@@ -6,7 +6,9 @@
 #import "BreachDepot.h"
 #import "BreachActors.h"
 #import "BreachCollision.h"
-#import "BreachSpider.h"
+#import "BreachArachnid.h"
+#import "BreachFlyingInsect.h"
+#import "BreachRollingMonster.h"
 
 // One oblique camera basis drives both framing and screen-relative sticks.
 static const simd_float3 CameraOffset = { 5.4f, 11.9f, 10.15f };
@@ -39,13 +41,15 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     BreachDepot *_depot;
     BreachCollision *_collision;
     BreachGame _game;
-    BreachActorArt *_soldierArt, *_enemyArt[BreachEnemyTypeCount];
+    BreachActorArt *_soldierArt;
+    BreachInsectArt *_dragonflyArt, *_beetleArt;
     BreachSpiderArt *_spiderArt;
+    BreachRollingArt *_rollerArt;
     BreachActor *_player;
     NSMutableDictionary<NSNumber *, id<BreachActorView>> *_actors;
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
     SCNGeometry *_projectileGeometry, *_pickupGeometry[2];
-    SCNMaterial *_traceMaterial[BreachWeaponCount], *_sparkMaterial[3], *_puffMaterial;
+    SCNMaterial *_traceMaterial[BreachWeaponCount], *_sparkMaterial[BreachEnemyTypeCount], *_puffMaterial;
     BreachTrace _trace[BreachTraceSlots];
     int _nextTrace;
     simd_float3 _focus;
@@ -86,9 +90,10 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         refresh.scene.fogStartDistance = 28; refresh.scene.fogEndDistance = 58; refresh.scene.fogDensityExponent = 1.15;
         refresh.worldScene.renderer=_depot;
         _soldierArt = [[BreachActorArt alloc] initWithName:@"soldier"];
-        _enemyArt[BreachScout] = [[BreachActorArt alloc] initWithName:@"scout"];
-        _enemyArt[BreachSentry] = [[BreachActorArt alloc] initWithName:@"striker"];
+        _dragonflyArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"Skitter", @"usdz") kind:BreachScout];
+        _beetleArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"Sentry", @"usdz") kind:BreachSentry];
         _spiderArt = [[BreachSpiderArt alloc] initWithURL:FSURL(@"Models", @"Titan", @"usdz")];
+        _rollerArt = [[BreachRollingArt alloc] initWithURL:FSURL(@"Models", @"Roller", @"usdz")];
         _projectileGeometry = Sphere(@[Illuminated(BreachColor(0xff8750))], 0, .15).geometry;
         for (int i=0;i<2;++i) {
             SCNBox *g = [SCNBox boxWithWidth:.34 height:.34 length:.34 chamferRadius:.063];
@@ -104,6 +109,7 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         _sparkMaterial[0]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(.65f,.92f,.9f)];
         _sparkMaterial[1]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(.9f,.56f,.29f)];
         _sparkMaterial[2]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(1,.38f,.19f)];
+        _sparkMaterial[BreachRollerKind]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(.76f,.58f,1)];
         _puffMaterial=[SCNMaterial material];
         _puffMaterial.diffuse.contents=[Exhaust particleTexture:@"smoke_01"];
         _puffMaterial.lightingModelName=SCNLightingModelConstant;
@@ -185,8 +191,8 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
 // A robot failure stays local to the hit. Flight-size debris and blast
 // lights wash out the whole combat floor at this camera scale.
 - (void)robotBurstAt:(simd_float3)p type:(BreachEnemyKind)kind {
-    const float size=kind==BreachTitan?1.32f:kind==BreachSentry?.77f:.51f;
-    const int count=kind==BreachTitan?5:3;
+    const float size=kind==BreachTitanKind?1.32f:kind==BreachSentry?.77f:.51f;
+    const int count=kind==BreachTitanKind?5:3;
     for (int i=0;i<=count;++i) {
         const BOOL smoke=i==count;
         float width=smoke?size*1.95f:size*.67f;
@@ -258,11 +264,18 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         id<BreachActorView> actor=_actors[key];
         if (!actor) {
             const BreachEnemySpec *spec=&BreachEnemyTypes[e->type];
-            if (e->type == BreachTitan && _spiderArt)
-                actor = [[BreachSpider alloc] initWithArt:_spiderArt radius:spec->radius lightDirection:_depot.keyLightDirection];
+            const simd_float3 light = _depot.keyLightDirection;
+            if (e->type == BreachTitanKind && _spiderArt)
+                actor = [[BreachTitan alloc] initWithArt:_spiderArt radius:spec->radius lightDirection:light];
+            else if (e->type == BreachScout && _dragonflyArt)
+                actor = [[BreachDragonfly alloc] initWithArt:_dragonflyArt radius:spec->radius lightDirection:light];
+            else if (e->type == BreachSentry && _beetleArt)
+                actor = [[BreachBeetle alloc] initWithArt:_beetleArt radius:spec->radius lightDirection:light];
+            else if (e->type == BreachRollerKind && _rollerArt)
+                actor = [[BreachRoller alloc] initWithArt:_rollerArt radius:spec->radius lightDirection:light];
             else
-                actor = [[BreachActor alloc] initWithArt:_enemyArt[e->type] height:spec->height color:spec->color soldier:NO
-                                         lightDirection:_depot.keyLightDirection];
+                actor = [[BreachActor alloc] initWithArt:nil height:spec->height color:spec->color soldier:NO
+                                         lightDirection:light];
             _actors[key]=actor;[_refresh.localWorld addChildNode:actor.node];
         }
         [actor poseX:e->x z:e->z angle:e->angle moving:e->moving attack:e->windup>0 dt:dt];

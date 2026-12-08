@@ -39,6 +39,15 @@ static SCNScene *ActorScene(NSString *name, NSString *clip) {
 }
 @end
 
+void BreachPrepareEnemyArmor(SCNNode *armor) {
+    armor.castsShadow = NO;
+    SCNMaterial *finish = armor.geometry.firstMaterial;
+    finish.lightingModelName = SCNLightingModelBlinn;
+    finish.diffuse.magnificationFilter = SCNFilterModeNearest;
+    finish.diffuse.minificationFilter = SCNFilterModeLinear;
+    finish.diffuse.mipFilter = SCNFilterModeLinear;
+}
+
 static SKColor *RGB(uint32_t color) {
     return [SKColor colorWithRed:((color >> 16)&255)/255.0 green:((color>>8)&255)/255.0 blue:(color&255)/255.0 alpha:1];
 }
@@ -61,20 +70,12 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
 typedef struct { NSString *__unsafe_unretained start, *__unsafe_unretained end; float width; } ShadowJointSpec;
 typedef struct { SCNNode *start, *end; float radius; } ShadowJoint;
 
-// Each skinned actor has different joint names. Widths are fractions of its height.
+// The soldier's shadow widths are fractions of its height.
 static const ShadowJointSpec SoldierShadow[] = {
     {@"Hips", @"Chest", .19f}, {@"Chest", @"Head", .11f},
     {@"UpperLeg_L", @"LowerLeg_L", .079f}, {@"LowerLeg_L", @"Foot_L", .066f},
     {@"UpperLeg_R", @"LowerLeg_R", .079f}, {@"LowerLeg_R", @"Foot_R", .066f},
     {@"Shoulder_L", @"Wrist_L", .075f}, {@"Shoulder_R", @"Wrist_R", .075f},
-};
-static const ShadowJointSpec ScoutShadow[] = {
-    {@"Head", @"Eye", .25f}, {@"Shoulder_L", @"Hand_L", .13f}, {@"Shoulder_R", @"Hand_R", .13f},
-};
-static const ShadowJointSpec SentryShadow[] = {
-    {@"Body", @"Head", .28f}, {@"Head", @"Gun", .12f},
-    {@"Leg1_L", @"Leg2_L", .105f}, {@"Leg2_L", @"Foot_L", .08f},
-    {@"Leg1_R", @"Leg2_R", .105f}, {@"Leg2_R", @"Foot_R", .08f},
 };
 
 @implementation BreachActor {
@@ -105,19 +106,17 @@ static const ShadowJointSpec SentryShadow[] = {
             if (initialHeight > .05f) {
                 float factor = height / initialHeight;
                 _skin.simdScale = simd_make_float3(factor, factor, factor);
-                _skin.simdPosition = simd_make_float3(0, -lo.y*factor + (height < 1 ? .17f : 0), 0);
+                _skin.simdPosition = simd_make_float3(0, -lo.y*factor, 0);
                 _skin.simdEulerAngles = simd_make_float3(0, (float)M_PI, 0);
                 [_node addChildNode:_skin];
                 _rigged = YES;
                 _wrist = [_skin childNodeWithName:@"Wrist_R" recursively:YES];
                 [_skin enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) { node.castsShadow = NO; }];
-                const BOOL hovering = height < 1;
-                const ShadowJointSpec *spec = soldier ? SoldierShadow : hovering ? ScoutShadow : SentryShadow;
-                const size_t count = soldier ? sizeof SoldierShadow : hovering ? sizeof ScoutShadow : sizeof SentryShadow;
-                for (size_t i = 0; i < count / sizeof *spec; ++i) {
-                    SCNNode *start = [_rig childNodeWithName:spec[i].start recursively:YES];
-                    SCNNode *end = [_rig childNodeWithName:spec[i].end recursively:YES];
-                    if (start && end) _shadowJoints[_shadowJointCount++] = (ShadowJoint){start, end, spec[i].width * height};
+                for (size_t i = 0; i < sizeof SoldierShadow / sizeof *SoldierShadow; ++i) {
+                    const ShadowJointSpec spec = SoldierShadow[i];
+                    SCNNode *start = [_rig childNodeWithName:spec.start recursively:YES];
+                    SCNNode *end = [_rig childNodeWithName:spec.end recursively:YES];
+                    if (start && end) _shadowJoints[_shadowJointCount++] = (ShadowJoint){start, end, spec.width * height};
                 }
             }
         }

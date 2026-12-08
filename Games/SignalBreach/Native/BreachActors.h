@@ -15,6 +15,9 @@
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt;
 @end
 
+// Configure the shared low-resolution finish for a skinned enemy mesh.
+void BreachPrepareEnemyArmor(SCNNode *armor);
+
 @interface BreachActor : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNNode *muzzle;

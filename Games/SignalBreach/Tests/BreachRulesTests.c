@@ -97,7 +97,7 @@ static void WeaponsAndResources(void) {
     BreachGame g;
     BreachInit(&g, BreachDefaultSeed); g.waveTimer = 999;
     g.player.z = 5;
-    Spawn(&g, BreachTitan, 0, 1); Spawn(&g, BreachTitan, 0, -2);
+    Spawn(&g, BreachTitanKind, 0, 1); Spawn(&g, BreachTitanKind, 0, -2);
     BreachInput in = Aim(0, -20);
     Tick(&g, in, 1);
     assert(g.player.ammo == BreachWeapons[BreachPulse].capacity - 1);
@@ -185,7 +185,7 @@ static void CrossingsAndRoute(void) {
     const BreachCrossing bridge = BreachSpillwayCrossing;
     const float northApproach = bridge.northZ + 1.4f, southApproach = bridge.southZ - 1.4f;
     const float middle = (bridge.northZ + bridge.southZ) * .5f;
-    assert(Clear(&g, 0, northApproach, 0, southApproach, BreachEnemyTypes[BreachTitan].radius));
+    assert(Clear(&g, 0, northApproach, 0, southApproach, BreachEnemyTypes[BreachTitanKind].radius));
     for (int side = -1; side <= 1; side += 2) {
         const float shore = side * (bridge.halfWidth + 2);
         assert(!Clear(&g, shore, northApproach, shore, middle, .48f));
@@ -242,7 +242,7 @@ static BreachInput ChooseInput(const BreachGame *g) {
         if (g->pickups[i].type == BreachRepair && p.hp < 76) { repair = &g->pickups[i]; break; }
     BreachInput in = Aim(target ? target->x : 0, target ? target->z : 0);
     in.fire = visible != 0 && range < 22;
-    in.switchTo = target && target->type == BreachTitan ? BreachArc : range < 9 ? BreachScatter : BreachPulse;
+    in.switchTo = target && target->type == BreachTitanKind ? BreachArc : range < 9 ? BreachScatter : BreachPulse;
     if (p.magazines[in.switchTo].ammo + p.magazines[in.switchTo].reserve == 0) {
         for (int i=0;i<BreachWeaponCount;i++)
             if (p.magazines[i].ammo + p.magazines[i].reserve > 0) { in.switchTo=i; break; }

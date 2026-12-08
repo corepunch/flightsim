@@ -6,7 +6,7 @@
 
 // Rules are Foundation-free. +Z is yaw zero and X/Z is the walkable plane.
 enum {
-    BreachWeaponCount = 3, BreachEnemyTypeCount = 3, BreachSectorCount = 4,
+    BreachWeaponCount = 3, BreachEnemyTypeCount = 4, BreachSectorCount = 4,
     BreachWaveCount = BreachSectorCount, BreachSectorSpawnCount = 3,
     BreachObstacleCount = 27, BreachMaxPellets = 7,
     BreachMaxEnemies = 32, BreachMaxProjectiles = 64, BreachMaxPickups = 32,
@@ -22,7 +22,8 @@ enum { BreachRouteHalfCells = 52 };
 #define BreachDefaultSeed UINT32_C(0x0f0f64a3)
 
 typedef enum { BreachPulse, BreachScatter, BreachArc } BreachWeapon;
-typedef enum { BreachScout, BreachSentry, BreachTitan } BreachEnemyKind;
+typedef enum { BreachScout, BreachSentry, BreachTitanKind, BreachRollerKind } BreachEnemyKind;
+typedef enum { BreachAttackContact, BreachAttackPulse } BreachEnemyAttack;
 typedef enum { BreachAmmo, BreachRepair } BreachPickupKind;
 typedef enum { BreachPlaying, BreachWon, BreachLost } BreachPhase;
 typedef enum { BreachIncoming, BreachActive, BreachClear } BreachWaveState;
@@ -66,6 +67,9 @@ typedef struct {
     float radius, height, speed, hp, damage, holdDistance, windup, recovery;
     uint32_t color;
     int score;
+    BreachEnemyAttack attack;
+    // Contact attacks add these clearances to the combined collision radii.
+    float engageRange, releaseRange;
 } BreachEnemySpec;
 extern const BreachObstacle BreachObstacles[BreachObstacleCount];
 extern const BreachCrossing BreachSpillwayCrossing;
