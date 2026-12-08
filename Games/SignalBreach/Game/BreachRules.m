@@ -68,14 +68,19 @@ const BreachWeaponSpec BreachWeapons[BreachWeaponCount] = {
     [BreachArc] = {"Arc Driver", 5, 32, 1.18f, .72f, 62, 36, 1, 0, 3, 0xaaf4ff},
 };
 const BreachEnemySpec BreachEnemyTypes[BreachEnemyTypeCount] = {
-    [BreachScout] = {"Skitter", .48f, .95f, 4.65f, 34, 9, 0, .19f, .60f, 0xcaff8f, 100},
-    [BreachSentry] = {"Sentry", .73f, 1.65f, 2.35f, 66, 13, 8.5f, .49f, 1.45f, 0xff834a, 225},
-    [BreachTitan] = {"Titan", 1.22f, 2.65f, 2.85f, 204, 28, 0, .58f, .95f, 0xff3769, 700},
+    [BreachScout] = {"Skitter", .48f, .95f, 4.65f, 34, 9, 0, .19f, .60f, 0xcaff8f, 100,
+                     BreachAttackContact, .29f, .47f},
+    [BreachSentry] = {"Sentry", .73f, 1.65f, 2.35f, 66, 13, 8.5f, .49f, 1.45f, 0xff834a, 225,
+                      BreachAttackPulse, 10.1f, 13},
+    [BreachTitanKind] = {"Titan", 1.22f, 2.65f, 2.85f, 204, 28, 0, .58f, .95f, 0xff3769, 700,
+                     BreachAttackContact, .66f, .96f},
+    [BreachRollerKind] = {"Roller", .58f, 1.15f, 3.8f, 48, 12, 0, .36f, .8f, 0xd0a6ff, 150,
+                          BreachAttackContact, .35f, .52f},
 };
 typedef struct { int enemies[BreachEnemyTypeCount], batch, activeCap; float delay; } WaveSpec;
 static const WaveSpec Waves[BreachWaveCount] = {
-    {{8, 0, 0}, 1, 5, .78f}, {{9, 5, 0}, 2, 7, 1.08f},
-    {{10, 5, 2}, 2, 8, .97f}, {{13, 7, 3}, 2, 9, 1.10f},
+    {{8, 0, 0, 0}, 1, 5, .78f}, {{9, 5, 0, 0}, 2, 7, 1.08f},
+    {{8, 5, 2, 2}, 2, 8, .97f}, {{10, 7, 3, 3}, 2, 9, 1.10f},
 };
 
 static BreachPoint BreachPointMake(float x, float z) { return (BreachPoint){x, z}; }
@@ -273,7 +278,7 @@ BreachInput BreachRouteDemoInput(const BreachGame *g) {
         input.hasAim = input.fire = true;
         input.aimX = e.x;
         input.aimZ = e.z;
-        input.switchTo = e.type == BreachTitan ? BreachArc : range < 9 ? BreachScatter : BreachPulse;
+        input.switchTo = e.type == BreachTitanKind ? BreachArc : range < 9 ? BreachScatter : BreachPulse;
     }
     return input;
 }
@@ -336,8 +341,8 @@ static void DamageEnemy(BreachGame *g, BreachEnemy *e, float amount) {
     g->score += BreachEnemyTypes[e->type].score;
     g->kills++;
     Emit(g, (BreachEvent){.type = BreachEventKill, .id = e->id, .enemyType = e->type, .x = e->x, .z = e->z});
-    if (g->kills % 5 == 0 || e->type == BreachTitan) {
-        const BreachPickupKind kind = g->kills % 10 == 0 || e->type == BreachTitan ? BreachRepair : BreachAmmo;
+    if (g->kills % 5 == 0 || e->type == BreachTitanKind) {
+        const BreachPickupKind kind = g->kills % 10 == 0 || e->type == BreachTitanKind ? BreachRepair : BreachAmmo;
         AddPickup(g, kind, EnemyAt(e));
     }
 }
@@ -454,14 +459,14 @@ static bool SpawnEnemy(BreachGame *g, BreachEnemyKind type) {
 static void ReleaseAttack(BreachGame *g, const BreachEnemy *e, const BreachEnemySpec *spec) {
     const BreachPoint p = PlayerAt(&g->player), at = EnemyAt(e);
     const float d = Distance(p, at);
-    if (e->type == BreachSentry) {
-        if (d > 13 || Blocked(g, at, p, 0, BreachTraceWeapon) || g->projectileCount >= BreachMaxProjectiles) return;
+    if (spec->attack == BreachAttackPulse) {
+        if (d > spec->releaseRange || Blocked(g, at, p, 0, BreachTraceWeapon) || g->projectileCount >= BreachMaxProjectiles) return;
         const BreachPoint v = Scale(Sub(p, at), 8.8f / fmaxf(.1f, d));
         g->projectiles[g->projectileCount++] = (BreachProjectile){.id = g->nextID++,
             .x = e->x, .z = e->z, .vx = v.x, .vz = v.z, .radius = .23f, .life = 2.15f, .damage = spec->damage};
         Emit(g, (BreachEvent){.type = BreachEventEnemyShot, .id = e->id, .enemyType = e->type,
             .x = e->x, .z = e->z, .vx = v.x, .vz = v.z});
-    } else if (d < spec->radius + PlayerRadius + (e->type == BreachTitan ? .96f : .47f) && !Blocked(g, at, p, 0, BreachTraceWeapon)) {
+    } else if (d < spec->radius + PlayerRadius + spec->releaseRange && !Blocked(g, at, p, 0, BreachTraceWeapon)) {
         DamagePlayer(g, spec->damage, at);
     }
 }
@@ -485,8 +490,8 @@ static void StepEnemy(BreachGame *g, BreachEnemy *e) {
         }
         return;
     }
-    const float engage = e->type == BreachSentry ? 10.1f :
-        spec->radius + PlayerRadius + (e->type == BreachTitan ? .66f : .29f);
+    const float engage = spec->attack == BreachAttackPulse ? spec->engageRange :
+        spec->radius + PlayerRadius + spec->engageRange;
     if (e->cooldown <= Eps && seeing && d <= engage) {
         e->windup = spec->windup;
         Emit(g, (BreachEvent){.type = BreachEventWindup, .id = e->id, .enemyType = e->type, .x = e->x, .z = e->z});
@@ -495,9 +500,9 @@ static void StepEnemy(BreachGame *g, BreachEnemy *e) {
     const BreachPoint target = Waypoint(g, &g->navigation[e->type], at, p);
     BreachPoint move = Sub(target, at);
     const float targetLength = Length(move);
-    if ((seeing && e->type == BreachSentry && d < spec->holdDistance) ||
+    if ((seeing && spec->attack == BreachAttackPulse && d < spec->holdDistance) ||
         (target.x == p.x && target.z == p.z && d < spec->radius + PlayerRadius + .08f))
-        move = Scale(move, seeing && e->type == BreachSentry && d < 5.5f ? -.5f : 0);
+        move = Scale(move, seeing && spec->attack == BreachAttackPulse && d < 5.5f ? -.5f : 0);
     move = Scale(move, 1 / fmaxf(.18f, targetLength));
     for (int i = 0; i < g->enemyCount; i++) {
         const BreachEnemy *other = &g->enemies[i];

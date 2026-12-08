@@ -1,6 +1,5 @@
-#import "BreachSpider.h"
+#import "BreachArachnid.h"
 #import "BreachSpiderGait.h"
-#import "BreachActorShadow.h"
 
 typedef struct {
     SCNNode *upper, *lower, *foot;
@@ -59,63 +58,75 @@ static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"
             return nil;
         }
     }
-    armor.castsShadow = NO;
-    SCNMaterial *finish = armor.geometry.firstMaterial;
-    finish.lightingModelName = SCNLightingModelBlinn;
-    finish.diffuse.magnificationFilter = SCNFilterModeNearest;
-    finish.diffuse.minificationFilter = SCNFilterModeLinear;
-    finish.diffuse.mipFilter = SCNFilterModeLinear;
+    BreachPrepareEnemyArmor(armor);
     _templateNode = scene.rootNode;
     return self;
 }
 @end
 
-@implementation BreachSpider {
+typedef struct {
+    BreachShadowCapsule chassis;
+    float upperRadius, lowerRadius;
+} ArachnidShadow;
+
+@interface BreachArachnid ()
+- (instancetype)initWithName:(NSString *)name art:(BreachSpiderArt *)art radius:(float)radius
+               lightDirection:(simd_float3)direction shadow:(ArachnidShadow)shadow;
+@end
+
+@implementation BreachArachnid {
     SCNNode *_chassis;
-    BreachActorShadow *_shadow;
+    ArachnidShadow _shadow;
     SpiderLeg _legs[BreachSpiderLegCount];
     BreachSpiderGait _gait;
-    float _radius;
 }
 
-- (instancetype)initWithArt:(BreachSpiderArt *)art radius:(float)radius lightDirection:(simd_float3)direction {
-    if ((self = [super init])) {
-        _radius = radius;
-        _node = [SCNNode node];
-        _node.name = @"Titan";
-        _node.simdScale = (simd_float3){radius, radius, radius};
-        _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction];
-        SCNNode *model = [art.templateNode clone];
+- (instancetype)initWithName:(NSString *)name art:(BreachSpiderArt *)art radius:(float)radius
+               lightDirection:(simd_float3)direction shadow:(ArachnidShadow)shadow {
+    if ((self = [super initWithName:name radius:radius lightDirection:direction])) {
+        _shadow = shadow;
+        SCNNode *model = [self attachRig:art.templateNode];
         _chassis = [model childNodeWithName:@"Chassis" recursively:YES];
         NSArray<NSString *> *names = LegNames();
         for (int i = 0; i < BreachSpiderLegCount; ++i)
             _legs[i] = FindLeg(_chassis, names[i]);
-        [_node addChildNode:model];
     }
     return self;
 }
 
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
-    _node.simdPosition = (simd_float3){x, 0, z};
-    const BreachSpiderPose pose = BreachSpiderGaitUpdate(&_gait, _node.simdPosition / _radius, angle, attack, dt);
-    _node.simdEulerAngles = (simd_float3){0, pose.yaw, 0};
+    const simd_float3 position = (simd_float3){x, 0, z} / self.radius;
+    const BreachSpiderPose pose = BreachSpiderGaitUpdate(&_gait, position, angle, attack, dt);
+    [super poseX:x z:z angle:pose.yaw moving:moving attack:attack dt:dt];
     _chassis.simdPosition = pose.chassis;
     BreachShadowCapsule shadow[BreachShadowCapsuleCount] = {
-        {pose.chassis + (simd_float3){0, .13f, -.34f}, pose.chassis + (simd_float3){0, .08f, .35f}, .43f},
+        {pose.chassis + _shadow.chassis.start, pose.chassis + _shadow.chassis.end, _shadow.chassis.radius},
     };
     for (int i = 0; i < BreachSpiderLegCount; ++i) {
         const BreachSpiderLegPose leg = pose.legs[i];
         const SpiderLeg rig = _legs[i];
         const SpiderLegAxes axes = LegAxes(leg);
-        // The ankle stays level while the two plates rotate from their bind pose.
+        // The apex follows the contact joint as the two plates rotate from their bind pose.
         rig.upper.simdPosition = leg.hip - pose.chassis;
         rig.upper.simdOrientation = simd_quaternion(simd_mul(axes.upper, rig.upperBindInverse));
         rig.lower.simdPosition = leg.knee - pose.chassis;
         rig.lower.simdOrientation = simd_quaternion(simd_mul(axes.lower, rig.lowerBindInverse));
         rig.foot.simdPosition = leg.foot - pose.chassis;
-        shadow[1 + 2 * i] = (BreachShadowCapsule){leg.hip, leg.knee, .135f};
-        shadow[2 + 2 * i] = (BreachShadowCapsule){leg.knee, leg.foot, .09f};
+        shadow[1 + 2 * i] = (BreachShadowCapsule){leg.hip, leg.knee, _shadow.upperRadius};
+        shadow[2 + 2 * i] = (BreachShadowCapsule){leg.knee, leg.foot, _shadow.lowerRadius};
     }
-    [_shadow drawCapsules:shadow count:BreachShadowCapsuleCount yaw:pose.yaw];
+    [self drawShadow:shadow count:BreachShadowCapsuleCount yaw:pose.yaw];
+}
+@end
+
+
+@implementation BreachTitan
+- (instancetype)initWithArt:(BreachSpiderArt *)art radius:(float)radius lightDirection:(simd_float3)direction {
+    const ArachnidShadow shadow = {
+        .chassis = {{0, .13f, -.34f}, {0, .08f, .35f}, .43f},
+        .upperRadius = .135f,
+        .lowerRadius = .09f,
+    };
+    return [super initWithName:@"Titan" art:art radius:radius lightDirection:direction shadow:shadow];
 }
 @end

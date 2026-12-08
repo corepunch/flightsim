@@ -62,11 +62,11 @@ The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Me
 
 The [enemy production guide](Models/README.md#enemy-design-and-production) covers reference study, modeling, UV paint and rebaking, rigging, runtime integration, and verification.
 
-The animated [CC0 characters](Models/README.md) use USDZ. The soldier's head, torso, legs and feet already share a skinned armature; there is no need to run independent Quake III rigs. Directional movement and aim input are independent. Weapons follow the wrist position, and the shared engine effects use the [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) under CC0, with its license in `Resources/Particles`.
+The animated [CC0 soldier](Models/README.md#usdz-export-for-the-soldier) uses USDZ and one skinned armature. Directional movement and aim input are independent. Weapons follow the wrist position, and the shared engine effects use the [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) under CC0, with its license in `Resources/Particles`.
 
-The [Titan](Models/README.md#titan) uses a low-poly skinned mesh and a four-legged procedural gait. `Native/BreachSpiderGait.m` takes the actor's position, heading and attack cue and calculates its leg joints. `Native/BreachSpider.m` applies that pose to the imported skeleton. Diagonal pairs alternate steps on the depot floor, and the chassis lowers during the attack windup.
+The [robot lineup](Models/README.md#robot-lineup) uses original skinned USDZ models. The Titan walks with four-legged IK, Skitter and Sentry fly with articulated wings, and the Roller spins its armored shell as it travels. Each locomotion class draws a pose from the arena rules. The enemy specs choose attack behavior independently.
 
-`Native/BreachActorShadow.m` projects character and robot shadows along the depot key light onto the floor. The USDZ actors supply their animated joints, and the Titan supplies its solved leg joints.
+`Native/BreachActorShadow.m` projects character and robot shadows along the depot key light onto the floor. Each actor supplies volumes from its current pose.
 
 ```sh
 clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic -x c \
