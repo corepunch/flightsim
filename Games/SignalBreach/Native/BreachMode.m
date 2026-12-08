@@ -40,6 +40,7 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     BreachCollision *_collision;
     BreachGame _game;
     BreachActorArt *_soldierArt, *_enemyArt[BreachEnemyTypeCount];
+    BreachSpiderArt *_spiderArt;
     BreachActor *_player;
     NSMutableDictionary<NSNumber *, id<BreachActorView>> *_actors;
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
@@ -87,6 +88,7 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         _soldierArt = [[BreachActorArt alloc] initWithName:@"soldier"];
         _enemyArt[BreachScout] = [[BreachActorArt alloc] initWithName:@"scout"];
         _enemyArt[BreachSentry] = [[BreachActorArt alloc] initWithName:@"striker"];
+        _spiderArt = [[BreachSpiderArt alloc] initWithURL:FSURL(@"Models", @"Titan", @"usdz")];
         _projectileGeometry = Sphere(@[Illuminated(BreachColor(0xff8750))], 0, .15).geometry;
         for (int i=0;i<2;++i) {
             SCNBox *g = [SCNBox boxWithWidth:.34 height:.34 length:.34 chamferRadius:.063];
@@ -256,8 +258,8 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         id<BreachActorView> actor=_actors[key];
         if (!actor) {
             const BreachEnemySpec *spec=&BreachEnemyTypes[e->type];
-            if (e->type == BreachTitan)
-                actor = [[BreachSpider alloc] initWithRadius:spec->radius color:spec->color lightDirection:_depot.keyLightDirection];
+            if (e->type == BreachTitan && _spiderArt)
+                actor = [[BreachSpider alloc] initWithArt:_spiderArt radius:spec->radius lightDirection:_depot.keyLightDirection];
             else
                 actor = [[BreachActor alloc] initWithArt:_enemyArt[e->type] height:spec->height color:spec->color soldier:NO
                                          lightDirection:_depot.keyLightDirection];
