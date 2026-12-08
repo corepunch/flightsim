@@ -16,12 +16,18 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     [_visibility updateAtMapPoint:simd_make_float3(p.x,-p.z,p.y)*_scale];
 }
 - (instancetype)initWithURL:(NSURL *)url unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve error:(NSError **)error {
-    if (!(self=[super init])) return nil;
     NSData *file=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     if (!file) return nil;
+    self=[self initWithFile:file unitsPerMeter:scale materialFor:resolve error:error];
+    if (!self && error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
+        NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP world in %@",url.lastPathComponent]}];
+    return self;
+}
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve error:(NSError **)error {
+    if (!(self=[super init])) return nil;
     if (![self load:file scale:scale materialFor:resolve]) {
         if (error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
-            NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP world in %@",url.lastPathComponent]}];
+            NSLocalizedDescriptionKey: @"Invalid or unsupported BSP world"}];
         return nil;
     }
     return self;

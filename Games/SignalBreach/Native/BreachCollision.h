@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 
 @interface BreachCollision : NSObject
-- (instancetype)initWithBSPURL:(NSURL *)url;
+- (instancetype)initWithBSPFile:(NSData *)file;
 // The provider borrows this object's lifetime.
 - (BreachWorld)world;
 @end

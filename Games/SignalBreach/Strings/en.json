@@ -1,6 +1,7 @@
 {
   "strings":{
     "breach.title":"SIGNAL BREACH",
+    "breach.unavailable":"The depot couldn't be loaded.",
     "breach.location":"RELAY 07 // NIGHT SHIFT",
     "breach.ready":"DEPLOY",
     "breach.resume":"RESUME",

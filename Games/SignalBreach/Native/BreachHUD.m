@@ -42,7 +42,7 @@ static NSString *WeaponName(BreachWeapon weapon) {
 - (void)didChangeSize:(CGSize)oldSize { _reloadLayout = YES; }
 - (void)clearRequest { _deployRequested = NO; }
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
-    if ([action isEqualToString:@"deploy"] && self.page != BreachAction) _deployRequested = YES;
+    if ([action isEqualToString:@"deploy"] && self.page != BreachAction && self.page != BreachUnavailable) _deployRequested = YES;
 }
 - (void)pointerClick:(CGPoint)at { [_screen activateAt:PointMultiply(at, self.size)]; }
 - (void)pointerDown:(CGPoint)at { [_screen beginAt:PointMultiply(at, self.size)]; }
@@ -92,7 +92,7 @@ static NSString *WeaponName(BreachWeapon weapon) {
                        : self.page == BreachTitle ? L10n(@"breach.ready") : L10n(@"breach.retry");
     _screen = [UIScreenView screenNamed:@"breach" size:self.size insets:safe
                                 values:@{@"status": L10n(@"breach.location"), @"action": button,
-                                         @"showAction": @YES} delegate:self];
+                                         @"showAction": @(self.page != BreachUnavailable)} delegate:self];
     if (_screen) [self addChild:_screen];
 }
 - (void)updateGame:(const BreachGame *)game {
@@ -119,11 +119,13 @@ static NSString *WeaponName(BreachWeapon weapon) {
                         ? L10n(@"breach.clear")
                         : L10n(@"breach.action");
     } else {
-        _title.text = L10n(self.page == BreachTitle ? @"breach.title" : self.page == BreachPause ? @"breach.paused"
+        BOOL unavailable = self.page == BreachUnavailable;
+        BOOL title = unavailable || self.page == BreachTitle;
+        _title.text = L10n(title ? @"breach.title" : self.page == BreachPause ? @"breach.paused"
                           : self.page == BreachVictory ? @"breach.won" : @"breach.lost");
-        _detail.text = self.page == BreachTitle ? L10n(@"breach.hold")
-            : L10nFormat(@"breach.report", game->kills, game->score);
-        _controls.text = L10n(@"breach.controls");
+        _detail.text = unavailable ? L10n(@"breach.unavailable")
+                     : title ? L10n(@"breach.hold") : L10nFormat(@"breach.report", game->kills, game->score);
+        _controls.text = unavailable ? @"" : L10n(@"breach.controls");
     }
 }
 @end

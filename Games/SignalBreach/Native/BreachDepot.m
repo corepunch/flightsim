@@ -1,4 +1,5 @@
 #import "BreachDepot.h"
+#import "../../../Sources/World/BSPWorld.h"
 #import "BreachDepotMesh.h"
 #import "../Game/BreachRules.h"
 #import "Shared.h"
@@ -301,12 +302,19 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
     NSMutableArray<SCNNode *> *_beacons[BreachSectorCount];
     BSPWorld *_world;
 }
-- (instancetype)init { return [self initRecordingSolids:nil]; }
+- (instancetype)initWithBSPFile:(NSData *)file {
+    if (!file) return nil;
+    return [self initWithBSPFile:file recordingSolids:nil patches:nil];
+}
 - (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record {
     return [self initRecordingSolids:record patches:nil];
 }
 - (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record
                              patches:(void (^)(NSString *,NSArray *))patch {
+    return [self initWithBSPFile:nil recordingSolids:record patches:patch];
+}
+- (instancetype)initWithBSPFile:(NSData *)file recordingSolids:(void (^)(NSString *,NSArray *))record
+                       patches:(void (^)(NSString *,NSArray *))patch {
     if (!(self = [super init])) return nil;
     _node = [SCNNode node];
     _node.name = @"Relay 07 / Industrial spillway";
@@ -372,9 +380,8 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
         [_beacons[i] addObject:beacon];
         [_node addChildNode:beacon];
     };
-    NSURL *url=record ? nil : BreachDepotBSPURL();
     NSError *error=nil;
-    if (url) _world=[[BSPWorld alloc] initWithURL:url unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
+    if (file) _world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
         const BOOL quake3=[name hasPrefix:@"textures/depot/"];
         SCNMaterial *m=[palette[quake3 ? name.lastPathComponent : name] copy];
         *size=CGSizeMake(DepotTilePixels,DepotTilePixels);
@@ -407,7 +414,10 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
         DepotFixtures(_node,nil);
         return self;
     }
-    if (error) NSLog(@"Depot lighting: %@",error.localizedDescription);
+    if (file) {
+        NSLog(@"SignalBreach: failed to load depot visual BSP: %@", error.localizedDescription ?: @"unsupported BSP format");
+        return nil;
+    }
     void (^rail)(float,float,float,float) = ^(float x,float z,float d,float height) {
         box(DepotRail,x,height,z,.10,.10,d);
         box(DepotRail,x,height*.49,z,.07,.07,d);

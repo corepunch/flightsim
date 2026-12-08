@@ -1,5 +1,5 @@
 #pragma once
-#import "World.h"
+#import <SceneKit/SceneKit.h>
 
 // Quake II v38 little-endian records shared by the draw and visibility readers.
 typedef struct { int32_t offset, length; } Lump;

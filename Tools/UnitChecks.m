@@ -12,7 +12,7 @@
 #import "Shop.h"
 #import "ShopCore/ShopCore.h"
 #import "Collision.h"
-#import "../Sources/World/World.h"
+#import "../Sources/World/BSPWorld.h"
 #import "../Sources/World/BSPCollision.h"
 #import "App.h"
 
@@ -25,7 +25,7 @@ static NSDictionary *DefinitionJSON(NSString *directory, NSString *name) {
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 #define NEAR(a, b, eps) (fabsf((float)(a) - (float)(b)) <= (eps))
 
-static void CheckDepotBSP(BSPWorld *world, NSURL *url) {
+static void CheckDepotBSP(BSPWorld *world, NSData *file) {
     BOOL foundArchTop=NO;
     for (SCNNode *node in world.node.childNodes) {
         if (![node.name.lastPathComponent isEqual:@"ochre"]) continue;
@@ -42,7 +42,7 @@ static void CheckDepotBSP(BSPWorld *world, NSURL *url) {
     }
     CHECK(foundArchTop);
 
-    BSPQuake3Collision *collision=[[BSPQuake3Collision alloc] initWithFile:[NSData dataWithContentsOfURL:url] scale:32];
+    BSPQuake3Collision *collision=[[BSPQuake3Collision alloc] initWithFile:file scale:32];
     CHECK(collision);
     if (!collision) return;
     const uint32_t movement=BSPContentsSolid|BSPContentsPlayerClip;
@@ -67,18 +67,19 @@ static void CheckWorldRenderer(void) {
         return [surface isEqual:@"paving"] || [surface isEqual:@"ochre"] ? [SCNMaterial material] : nil;
     };
     NSError *error=nil;
-    BSPWorld *world=[[BSPWorld alloc] initWithURL:url unitsPerMeter:32 materialFor:material error:&error];
+    NSData *file=[NSData dataWithContentsOfURL:url];
+    BSPWorld *world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:material error:&error];
     BOOL quake3=world.bspVersion==46;
     CHECK(world && !error && (quake3 || world.hasAuthoredMaterialCoordinates) && world.node.childNodes.count>0);
     SCNGeometry *floorMesh=nil;
     for (SCNNode *child in world.node.childNodes)
         if ([child.name.lastPathComponent isEqual:@"paving"]) { floorMesh=child.geometry; break; }
-    if (quake3) CheckDepotBSP(world,url);
+    if (quake3) CheckDepotBSP(world,file);
     CHECK([floorMesh geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==(quake3?2:3));
     CHECK(floorMesh.firstMaterial.multiply.mappingChannel==1 && floorMesh.firstMaterial.multiply.contents);
     // Moving the texture origin by whole luxels changes diffuse UVs but leaves
     // the face-local light charts and their packed pixel data identical.
-    NSMutableData *shifted=quake3 ? nil : [[NSData dataWithContentsOfURL:url] mutableCopy];
+    NSMutableData *shifted=quake3 ? nil : [file mutableCopy];
     if (shifted && floorMesh) {
         const int32_t *lumps=(const int32_t *)shifted.bytes+2;
         const int32_t texOffset=lumps[5*2], texLength=lumps[5*2+1];
