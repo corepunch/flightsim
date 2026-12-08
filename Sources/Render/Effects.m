@@ -119,7 +119,7 @@ static SKColor *RGBA(CGFloat r, CGFloat g, CGFloat b, CGFloat a) { return [SKCol
 }
 
 // An additive streak the bolt image long, in one tint.
-static SCNMaterial *BoltMaterial(simd_float3 tint) {
++ (SCNMaterial *)boltMaterialWithTint:(simd_float3)tint {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelConstant;
     m.diffuse.contents = [Exhaust boltImage];
@@ -134,7 +134,7 @@ static SCNMaterial *BoltMaterial(simd_float3 tint) {
 
 static SCNGeometry *BoltStreak(CGFloat width, CGFloat length, simd_float3 tint) {
     SCNPlane *plane = [SCNPlane planeWithWidth:width height:length];
-    plane.firstMaterial = BoltMaterial(tint);
+    plane.firstMaterial = [Effects boltMaterialWithTint:tint];
     return plane;
 }
 
@@ -394,6 +394,42 @@ static PlatformImage *ExplosionTexture(void) {
     return image ?: [Exhaust straightAlphaParticleTexture:@"smoke_07"];
 }
 
+static SCNParticleSystem *ExplosionBillow(float diameter, float duration) {
+    SCNParticleSystem *billow = [SCNParticleSystem particleSystem];
+    billow.blendMode = SCNParticleBlendModeAlpha;
+    billow.lightingEnabled = NO;
+    billow.sortingMode = SCNParticleSortingModeProjectedDepth;
+    billow.loops = NO;
+    billow.particleImage = ExplosionTexture();
+    billow.particleColor = RGBA(1, 1, 1, 1);
+    // The flipbook bakes in expansion, smoke coverage, and the transition between them.
+    billow.particleSize = diameter;
+    billow.local = YES;
+    billow.birthRate = 1;
+    billow.emissionDuration = 0;
+    billow.particleLifeSpan = duration;
+    billow.particleAngleVariation = 50;
+    billow.particleIntensity = 1;
+    billow.imageSequenceColumnCount = billow.imageSequenceRowCount = 5;
+    billow.imageSequenceAnimationMode = SCNParticleImageSequenceAnimationModeClamp;
+    billow.imageSequenceFrameRate = 25.0 / duration;
+    return billow;
+}
+
+- (void)explosionBillowAt:(simd_float3)p parent:(SCNNode *)parent diameter:(float)diameter duration:(float)duration {
+    SCNNode *n = [SCNNode node];
+    n.simdPosition = p;
+    n.renderingOrder = 82;
+    SCNParticleSystem *billow = ExplosionBillow(diameter, duration);
+    billow.birthDirection = SCNParticleBirthDirectionConstant;
+    billow.emittingDirection = SCNVector3Make(0, 1, 0);
+    billow.particleVelocity = diameter * .22f;
+    [parent addChildNode:n];
+    [n addParticleSystem:billow];
+    [n runAction:[SCNAction sequence:@[[SCNAction waitForDuration:duration + .1],
+                                       [SCNAction removeFromParentNode]]]];
+}
+
 static CAKeyframeAnimation *OverLife(NSString *keyPath, NSArray *values, NSArray<NSNumber *> *times) {
     CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:keyPath];
     a.values = values;
@@ -442,27 +478,7 @@ static NSArray<NSNumber *> *Scaled(NSArray<NSNumber *> *values, float s) {
     flash.particleIntensity = 0.5;
     flash.emitterShape = nil;
 
-    // Expansion is baked into the simulation. Keep the quad's size stable
-    // so the smoke does not inflate again after the pressure front has passed.
-    SCNParticleSystem *billow = [SCNParticleSystem particleSystem];
-    billow.blendMode = SCNParticleBlendModeAlpha;
-    billow.lightingEnabled = NO;
-    billow.sortingMode = SCNParticleSortingModeProjectedDepth;
-    billow.loops = NO;
-    billow.particleImage = ExplosionTexture();
-    billow.particleColor = RGBA(1, 1, 1, 1);
-    billow.particleSize = 16 * s;
-    billow.local = YES;
-    billow.birthRate = 1; billow.emissionDuration = 0;
-    billow.particleLifeSpan = 25.0 / 15.0;
-    billow.particleAngleVariation = 50;
-    billow.particleIntensity = 1;
-    billow.imageSequenceColumnCount = billow.imageSequenceRowCount = 5;
-    billow.imageSequenceAnimationMode = SCNParticleImageSequenceAnimationModeClamp;
-    // Color and coverage come only from the source frames, with no tint or
-    // additional opacity envelope over the animation; each explosion sets how
-    // bright they are drawn (fireRadiance).
-    billow.imageSequenceFrameRate = 15;
+    SCNParticleSystem *billow = ExplosionBillow(16 * s, 25.0 / 15.0);
     NSMutableDictionary *systems = [@{ @"flash" : flash, @"billow" : billow } mutableCopy];
 
     SCNParticleSystem *trailFire = SpriteSystem(@"fire_01", SCNParticleBlendModeAdditive,

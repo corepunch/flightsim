@@ -31,7 +31,7 @@ typedef enum {
     BreachEventShot, BreachEventEnemyShot, BreachEventHit, BreachEventKill,
     BreachEventPlayerHit, BreachEventPickup, BreachEventWave, BreachEventReload,
     BreachEventSwitch, BreachEventSpawn, BreachEventWindup, BreachEventClear,
-    BreachEventWon, BreachEventLost,
+    BreachEventWon, BreachEventLost, BreachEventBoltImpact,
 } BreachEventKind;
 
 typedef struct { float x, z; } BreachPoint;
@@ -100,7 +100,7 @@ typedef struct {
 } BreachEnemy;
 typedef struct { uint32_t id; float x, z, vx, vz, radius, life, damage; } BreachProjectile;
 typedef struct { uint32_t id; BreachPickupKind type; float x, z, life; } BreachPickup;
-typedef struct { float x, z, endX, endZ; bool hit; } BreachSegment;
+typedef struct { float x, z, endX, endZ; bool hit, hitCover; } BreachSegment;
 typedef struct {
     BreachEventKind type;
     uint32_t id;

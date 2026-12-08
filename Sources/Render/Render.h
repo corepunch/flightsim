@@ -247,6 +247,8 @@ void ApplyHullRolloff(SCNMaterial *m);
 - (void)impactAt:(simd_float3)p player:(BOOL)playerBolt shielded:(BOOL)shielded;
 - (void)explosionAt:(simd_float3)p velocity:(simd_float3)v hullMaterial:(SCNMaterial *)hull;
 - (void)explosionAt:(simd_float3)p velocity:(simd_float3)v hullMaterial:(SCNMaterial *)hull scale:(float)scale;
+// Play the shared fire-to-smoke flipbook once under the given world node.
+- (void)explosionBillowAt:(simd_float3)p parent:(SCNNode *)parent diameter:(float)diameter duration:(float)duration;
 
 // Camera-facing horizontal lens streak (anamorphic flare look).
 - (SCNNode *)streakWithColor:(SKColor *)color width:(float)width height:(float)height;
@@ -255,6 +257,7 @@ void ApplyHullRolloff(SCNMaterial *m);
 - (NSArray<SCNNode *> *)warmupNodes;
 
 + (SCNMaterial *)additiveTextureMaterial:(NSString *)texture tint:(simd_float3)tint;
++ (SCNMaterial *)boltMaterialWithTint:(simd_float3)tint;
 
 @end
 

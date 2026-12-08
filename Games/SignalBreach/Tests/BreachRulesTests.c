@@ -49,6 +49,8 @@ static void InjectedWorld(void) {
     BreachEnemy *enemy = Spawn(&g, BreachScout, 3, 10);
     Tick(&g, Aim(3, 10), 1);
     assert(enemy->hp == enemy->maxHp && world.weapon > 0);
+    const BreachEvent *shot = Find(&g, BreachEventShot);
+    assert(shot && shot->segments[0].hitCover && fabsf(shot->segments[0].endX - 1) < .001f);
     BreachInput move = BreachInputMake(); move.dx = 1;
     Tick(&g, move, 60);
     assert(g.player.x < 1 && world.motion > 0);
@@ -87,9 +89,17 @@ static void AimAndSolidCover(void) {
     g.projectiles[g.projectileCount++] = (BreachProjectile){
         .id = g.nextID++, .x = e->x, .z = e->z, .vx = -12, .radius = .23f, .life = 3, .damage = 40,
     };
-    Tick(&g, in, 20);
+    bool boltImpact = false;
+    for (int i = 0; i < 20; i++) {
+        Tick(&g, in, 1);
+        const BreachEvent *impact = Find(&g, BreachEventBoltImpact);
+        if (impact) {
+            assert(fabsf(impact->x - (b.x + b.w / 2 + .23f)) < .001f);
+            boltImpact = true;
+        }
+    }
     assert(g.player.x < b.x - b.w / 2 - .47f);
-    assert(g.player.hp == g.player.maxHp && g.projectileCount == 0);
+    assert(boltImpact && g.player.hp == g.player.maxHp && g.projectileCount == 0);
     assert(g.enemies[0].hp == initialHP);
 }
 

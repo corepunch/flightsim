@@ -6,6 +6,7 @@
 #import "BreachDepot.h"
 #import "BreachActors.h"
 #import "BreachCollision.h"
+#import "BreachEffects.h"
 #import "BreachArachnid.h"
 #import "BreachFlyingInsect.h"
 #import "BreachRollingMonster.h"
@@ -13,8 +14,6 @@
 // One oblique camera basis drives both framing and screen-relative sticks.
 static const simd_float3 CameraOffset = { 5.4f, 11.9f, 10.15f };
 static const simd_float3 CameraLead = { -0.65f, .52f, -2.05f };
-enum { BreachTraceSlots = 56 };
-typedef struct { SCNNode *__strong node; float remaining, duration; } BreachTrace;
 
 static SCNMaterial *Illuminated(SKColor *c) {
     SCNMaterial *m = [SCNMaterial material];
@@ -24,11 +23,6 @@ static SCNMaterial *Illuminated(SKColor *c) {
 }
 static SKColor *BreachColor(uint32_t color) {
     return [SKColor colorWithRed:(color >> 16 & 255) / 255.0 green:(color >> 8 & 255) / 255.0 blue:(color & 255) / 255.0 alpha:1];
-}
-static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
-    SCNSphere *s = [SCNSphere sphereWithRadius:radius];
-    s.segmentCount = 8; s.materials = @[m[index]];
-    return [SCNNode nodeWithGeometry:s];
 }
 
 @interface BreachMode : NSObject <LocalGameMode>
@@ -48,12 +42,10 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     BreachActor *_player;
     NSMutableDictionary<NSNumber *, id<BreachActorView>> *_actors;
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
-    SCNGeometry *_projectileGeometry, *_pickupGeometry[2];
-    SCNMaterial *_traceMaterial[BreachWeaponCount], *_sparkMaterial[BreachEnemyTypeCount], *_puffMaterial;
-    BreachTrace _trace[BreachTraceSlots];
-    int _nextTrace;
+    SCNGeometry *_pickupGeometry[2];
+    BreachEffects *_shotEffects;
     simd_float3 _focus;
-    float _flash, _clock, _impactBudget;
+    float _flash, _clock;
     BOOL _autodeploy;
     Cvar *_testDrive;
 
@@ -94,26 +86,12 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         _beetleArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"Sentry", @"usdz") kind:BreachSentry];
         _spiderArt = [[BreachSpiderArt alloc] initWithURL:FSURL(@"Models", @"Titan", @"usdz")];
         _rollerArt = [[BreachRollingArt alloc] initWithURL:FSURL(@"Models", @"Roller", @"usdz")];
-        _projectileGeometry = Sphere(@[Illuminated(BreachColor(0xff8750))], 0, .15).geometry;
         for (int i=0;i<2;++i) {
             SCNBox *g = [SCNBox boxWithWidth:.34 height:.34 length:.34 chamferRadius:.063];
             g.materials = @[Illuminated(BreachColor(i == BreachRepair ? 0x54fbd3 : 0xfabd6b))];
             _pickupGeometry[i] = g;
         }
-        for (int i=0;i<BreachWeaponCount;++i) _traceMaterial[i] = Illuminated(BreachColor(BreachWeapons[i].color));
-        for (int i=0;i<BreachTraceSlots;++i) {
-            SCNBox *geometry = [SCNBox boxWithWidth:.05 height:.05 length:1 chamferRadius:0];
-            SCNNode *n = [SCNNode nodeWithGeometry:geometry]; n.hidden = YES; n.castsShadow = NO;
-            [refresh.localWorld addChildNode:n]; _trace[i].node=n;
-        }
-        _sparkMaterial[0]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(.65f,.92f,.9f)];
-        _sparkMaterial[1]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(.9f,.56f,.29f)];
-        _sparkMaterial[2]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(1,.38f,.19f)];
-        _sparkMaterial[BreachRollerKind]=[Effects additiveTextureMaterial:@"star_06" tint:simd_make_float3(.76f,.58f,1)];
-        _puffMaterial=[SCNMaterial material];
-        _puffMaterial.diffuse.contents=[Exhaust particleTexture:@"smoke_01"];
-        _puffMaterial.lightingModelName=SCNLightingModelConstant;
-        _puffMaterial.writesToDepthBuffer=NO;
+        _shotEffects = [[BreachEffects alloc] initWithParent:refresh.localWorld effects:refresh.localEffects];
         [self reset];
         [_hud updateGame:&_game];
         [self updateCamera:1.f];
@@ -129,7 +107,7 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     for (SCNNode *node in _bolts.allValues) [node removeFromParentNode];
     for (SCNNode *node in _pickups.allValues) [node removeFromParentNode];
     [_actors removeAllObjects]; [_bolts removeAllObjects]; [_pickups removeAllObjects];
-    for(int i=0;i<BreachTraceSlots;++i){_trace[i].remaining=0;_trace[i].node.hidden=YES;}
+    [_shotEffects reset];
     [_player.node removeFromParentNode];
     _player = [[BreachActor alloc] initWithArt:_soldierArt height:2.05 color:0x9fffe9 soldier:YES
                                lightDirection:_depot.keyLightDirection];
@@ -173,46 +151,6 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     if (_testDrive.boolValue) return BreachRouteDemoInput(&_game);
     return input;
 }
-- (void)addTrace:(BreachSegment)s weapon:(BreachWeapon)w muzzle:(simd_float3)muzzle {
-    simd_float3 a=(simd_float3){s.x,1.15f,s.z},b=(simd_float3){s.endX,1.15f,s.endZ};
-    if (simd_distance(a,muzzle)<1.9f && simd_distance(a,b)>2) a=muzzle;
-    simd_float3 d=b-a;
-    if (simd_length_squared(d)<.003f) return;
-    BreachTrace *t=&_trace[_nextTrace++ % BreachTraceSlots];
-    t->duration=t->remaining=w==BreachArc?.155f:.079f;
-    SCNNode *n=t->node;
-    n.geometry.firstMaterial=_traceMaterial[w];
-    n.simdPosition=(a+b)*.5f;
-    float thick=w==BreachArc?1.55f:w==BreachScatter?.66f:1;
-    n.simdScale=simd_make_float3(thick,thick,simd_length(d));
-    n.simdOrientation=simd_quaternion(simd_make_float3(0,0,1),simd_normalize(d));
-    n.opacity=.9;n.hidden=NO;
-}
-// A robot failure stays local to the hit. Flight-size debris and blast
-// lights wash out the whole combat floor at this camera scale.
-- (void)robotBurstAt:(simd_float3)p type:(BreachEnemyKind)kind {
-    const float size=kind==BreachTitanKind?1.32f:kind==BreachSentry?.77f:.51f;
-    const int count=kind==BreachTitanKind?5:3;
-    for (int i=0;i<=count;++i) {
-        const BOOL smoke=i==count;
-        float width=smoke?size*1.95f:size*.67f;
-        SCNPlane *f=[SCNPlane planeWithWidth:width height:width];
-        f.firstMaterial=smoke?_puffMaterial:_sparkMaterial[kind];
-        SCNNode *n=[SCNNode nodeWithGeometry:f];
-        n.constraints=@[[SCNBillboardConstraint billboardConstraint]];
-        n.castsShadow=NO;n.opacity=smoke?.44f:.92f;n.renderingOrder=smoke?81:83;
-        n.simdPosition=p;
-        [_refresh.localWorld addChildNode:n];
-        const float a=i*2.39f, duration=smoke?.52f:.19f+(.04f*i);
-        const simd_float3 travel=smoke?simd_make_float3(0,size*.58f,0)
-             :simd_make_float3(cosf(a)*size,size*.6f,sinf(a)*size);
-        [n runAction:[SCNAction sequence:@[
-            [SCNAction group:@[[SCNAction fadeOutWithDuration:duration],
-                [SCNAction scaleBy:smoke?1.92:1.28 duration:duration],
-                [SCNAction moveBy:SCNVector3Make(travel.x,travel.y,travel.z) duration:duration]]],
-            [SCNAction removeFromParentNode]]]];
-    }
-}
 - (void)playEvents {
     for (int i=0;i<_game.eventCount;++i) {
         const BreachEvent *e=&_game.events[i];
@@ -220,26 +158,27 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         switch (e->type) {
             case BreachEventShot: {
                 [_player setWeapon:e->weapon];
-                simd_float3 muzzle=_player.muzzle.simdWorldPosition;
-                for(int j=0;j<e->segmentCount;++j) [self addTrace:e->segments[j] weapon:e->weapon muzzle:muzzle];
-                if(_player.muzzle) [_refresh.localEffects muzzleFlashOn:_player.muzzle local:simd_make_float3(0,0,0) player:YES];
+                SCNNode *muzzle = _player.muzzle;
+                [_shotEffects fire:e fromMuzzle:muzzle ? muzzle.simdWorldPosition : p + (simd_float3){0,.15f,0}];
                 _flash=.16f;
                 [[GameAudio shared] play:e->weapon==BreachPulse?@"laser":@"secondary"];
                 break;
             }
             case BreachEventHit:
-                if (_impactBudget<=0) {
-                    _impactBudget=.085f;
-                    [_refresh.localEffects impactAt:p player:YES shielded:NO];
-                }
+                [_shotEffects impactAt:p weapon:e->weapon];
                 break;
-            case BreachEventKill: {
-                [self robotBurstAt:p type:e->enemyType];
+            case BreachEventKill:
+                [_shotEffects burstAt:p enemy:e->enemyType];
                 [[GameAudio shared] play:@"explosion"];
                 break;
+            case BreachEventEnemyShot: {
+                const simd_float3 velocity = {e->vx, 0, e->vz};
+                [_shotEffects enemyFlashAt:p direction:velocity / fmaxf(.1f, simd_length(velocity))];
+                break;
             }
-            case BreachEventEnemyShot:
-                [_refresh.localEffects impactAt:p player:NO shielded:YES]; break;
+            case BreachEventBoltImpact:
+                [_shotEffects enemyImpactAt:p];
+                break;
             case BreachEventPickup:
                 [[GameAudio shared] play:@"ui-confirm"];break;
             case BreachEventWave:
@@ -284,11 +223,17 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         [_actors[key].node removeFromParentNode]; [_actors removeObjectForKey:key];
     }
     [seen removeAllObjects];
+    const simd_float3 camera = _focus + CameraOffset;
     for (int i=0;i<_game.projectileCount;++i) {
         const BreachProjectile *p=&_game.projectiles[i]; NSNumber *key=@(p->id); [seen addObject:key];
         SCNNode *node=_bolts[key];
-        if (!node) { node=[SCNNode nodeWithGeometry:_projectileGeometry]; node.castsShadow=NO; _bolts[key]=node; [_refresh.localWorld addChildNode:node]; }
-        node.simdPosition=simd_make_float3(p->x,.95f,p->z);
+        if (!node) {
+            node = [_shotEffects makeEnemyPulse];
+            _bolts[key] = node;
+            [_refresh.localWorld addChildNode:node];
+        }
+        [_shotEffects poseEnemyPulse:node position:(simd_float3){p->x,.95f,p->z}
+                           velocity:(simd_float3){p->vx,0,p->vz} camera:camera];
     }
     for (NSNumber *key in _bolts.allKeys) if (![seen containsObject:key]) {
         [_bolts[key] removeFromParentNode]; [_bolts removeObjectForKey:key];
@@ -326,18 +271,11 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     if(action&&wasPlaying) {
         _clock+=dt;
         _flash=fmaxf(0,_flash-dt);
-        _impactBudget=fmaxf(0,_impactBudget-dt);
         BreachUpdate(&_game,[self input:controls actions:actions],dt);
+        [self updateCamera:dt];
         [_depot updateSector:_game.sector];
         [self drawActors:dt];
         [self playEvents];
-        for (int i=0;i<BreachTraceSlots;++i) {
-            BreachTrace *t=&_trace[i];
-            if (t->remaining<=0) continue;
-            t->remaining-=dt;
-            t->node.hidden=t->remaining<=0;
-            t->node.opacity=fmaxf(0,t->remaining/t->duration);
-        }
         if(_game.phase!=BreachPlaying) {
             _hud.page=_game.phase==BreachWon?BreachVictory:BreachDefeat;
             if(_testDrive.boolValue&&!_testReportedResult){
@@ -345,8 +283,8 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
                 NSLog(@"SignalBreach controls QA ended: wave=%d, kills=%d, elapsed=%.1f, outcome=%d",_game.wave,_game.kills,_game.elapsed,_game.phase);
             }
         }
-    }
+    } else [self updateCamera:dt];
+    if (_hud.page != BreachPause) [_shotEffects advance:dt camera:_focus + CameraOffset];
     [_hud updateGame:&_game];
-    [self updateCamera:dt];
 }
 @end

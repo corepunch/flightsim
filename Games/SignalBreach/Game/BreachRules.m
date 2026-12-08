@@ -336,7 +336,7 @@ static void AddPickup(BreachGame *g, BreachPickupKind type, BreachPoint at) {
 static void DamageEnemy(BreachGame *g, BreachEnemy *e, float amount) {
     e->hp = fmaxf(0, e->hp - amount);
     Emit(g, (BreachEvent){.type = BreachEventHit, .id = e->id,
-        .enemyType = e->type, .x = e->x, .z = e->z, .damage = amount});
+        .weapon = g->player.weapon, .enemyType = e->type, .x = e->x, .z = e->z, .damage = amount});
     if (e->hp > 0) return;
     g->score += BreachEnemyTypes[e->type].score;
     g->kills++;
@@ -361,8 +361,9 @@ static void Fire(BreachGame *g) {
         const float spread = w.pellets == 1 ? (Random(g) - .5f) * w.spread :
             ((float)shot / (float)(w.pellets - 1) - .5f) * 2 * w.spread;
         const BreachPoint dir = BreachPointMake(sinf(p->angle + spread), cosf(p->angle + spread));
-        float far = g->world.sweep ? w.range : fminf(w.range, RayBoundary(origin, dir));
-        float fraction = WorldSweep(g, origin, Add(origin, Scale(dir, far)), 0, BreachTraceWeapon);
+        const float boundary = g->world.sweep ? INFINITY : RayBoundary(origin, dir);
+        float far = fminf(w.range, boundary);
+        const float fraction = WorldSweep(g, origin, Add(origin, Scale(dir, far)), 0, BreachTraceWeapon);
         if (isfinite(fraction)) far *= fraction;
         typedef struct { float t; int index; } Hit;
         Hit hits[BreachMaxEnemies];
@@ -380,7 +381,10 @@ static void Fire(BreachGame *g) {
             DamageEnemy(g, &g->enemies[hits[i].index], w.damage);
         if (hitCount >= w.pierce) far = hits[w.pierce - 1].t;
         const BreachPoint end = Add(origin, Scale(dir, far));
-        fired.segments[shot] = (BreachSegment){origin.x, origin.z, end.x, end.z, hitCount > 0};
+        fired.segments[shot] = (BreachSegment){
+            .x = origin.x, .z = origin.z, .endX = end.x, .endZ = end.z,
+            .hit = hitCount > 0, .hitCover = hitCount < w.pierce && (isfinite(fraction) || boundary <= w.range),
+        };
     }
     Emit(g, fired);
 }
@@ -534,8 +538,13 @@ static void StepProjectiles(BreachGame *g) {
         float fraction = WorldSweep(g, from, Add(from, Scale(dir, travel)), b.radius, BreachTraceWeapon);
         float blocker = isfinite(fraction) ? fraction * travel : INFINITY;
         if (!g->world.sweep) blocker = fminf(blocker, RayBoundary(from, dir));
-        if (playerHit <= travel && playerHit < blocker) { DamagePlayer(g, b.damage, from); continue; }
-        if (blocker <= travel) continue;
+        const float contact = fminf(playerHit, blocker);
+        if (contact <= travel) {
+            if (playerHit < blocker) DamagePlayer(g, b.damage, from);
+            const BreachPoint impact = Add(from, Scale(dir, contact));
+            Emit(g, (BreachEvent){.type = BreachEventBoltImpact, .x = impact.x, .z = impact.z});
+            continue;
+        }
         const BreachPoint to = Add(from, Scale(dir, travel));
         b.x = to.x; b.z = to.z;
         g->projectiles[kept++] = b;
