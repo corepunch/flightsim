@@ -14,9 +14,9 @@ python3 Games/SignalBreach/Art/generate_textures.py
 
 The generated files are cached under `build/TextureCache/SignalBreach/textures/`.
 In both the app and the Radiant export, the path below `textures/` identifies a
-reusable texture set. Opaque textures use JPEG. PNG is reserved for images with
-transparency. The depot uses **64 diffuse texels per metre**. A 256 × 256 tile
-repeats every four metres on both axes. Planar projection measures distances on
+reusable texture set. All generated images use lossless PNG, including the
+edge wear and emission masks. The depot uses **64 diffuse texels per metre**.
+A 256 × 256 tile repeats every four metres on both axes. Planar projection measures distances on
 each face, and drum walls unwrap along their perimeter.
 
 | Map | World width per repeat | Intended use |
@@ -40,7 +40,7 @@ iPhone scale; use the actual lights for larger shadows. Restrict hazard striping
 to accents so the environment does not compete with characters or effects.
 
 The secondary UV channel measures distance along and away from exposed rims.
-The 256 × 16 `industrial/edge-wear.jpg` strip covers 4 × 0.25 metres. Its red and green
+The 256 × 16 `industrial/edge-wear.png` strip covers 4 × 0.25 metres. Its red and green
 channels drive exposed substrate and tarnish in the surface shader. The
 centreline lies on the physical edge and the ends across the width are clean.
 Zinc rail caps use a 32-metre strip at the same density. Long, faint rubs overlap
@@ -50,7 +50,7 @@ Water, luminous strips, and slab interiors use their base materials.
 
 Work-lamp lenses and status panels in `lights/` use paired diffuse and RGB emission
 textures. The `lamp-cyan`, `lamp-amber`, `panel-cyan`, and `panel-amber`
-families each have a 64 × 64 diffuse tile and a matching `-emit.jpg`.
+families each have a 64 × 64 diffuse tile and a matching `-emit.png`.
 Black pixels leave the metal bezel and screws dependent on the lightmap.
 The colored pixels make the lens strips, display markings, and LEDs
 self-lit using the same UVs as the diffuse tile. The work lamps' scene
