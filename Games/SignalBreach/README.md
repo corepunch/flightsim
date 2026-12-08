@@ -62,7 +62,9 @@ The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Me
 
 The [enemy production guide](Models/README.md#enemy-design-and-production) covers reference study, modeling, UV paint and rebaking, rigging, runtime integration, and verification.
 
-The animated [CC0 soldier](Models/README.md#usdz-export-for-the-soldier) uses USDZ and one skinned armature. Directional movement and aim input are independent. Weapons follow the wrist position, and the shared engine effects use the [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) under CC0, with its license in `Resources/Particles`.
+The animated [CC0 soldier](Models/README.md#usdz-export-for-the-soldier) uses USDZ and one skinned armature. Directional movement and aim input are independent. Weapons follow the wrist position.
+
+`Native/BreachEffects.m` draws weapon-colored streaks with Kestrel Frontier’s procedural bolt texture. Muzzle and impact flashes pair `star_06` with `flare_01` from the CC0 [Kenney Particle Pack](https://kenney.nl/assets/particle-pack). Robot explosions play the same fire-to-smoke flipbook as Kestrel Frontier, sized for the arena and the robot. The [art preparation script](../../Tools/Art/prepare_explosion.py) converts Unity Labs’ 25-frame Houdini render to `Resources/Particles/explosion.png` while preserving the original color and alpha.
 
 The [robot lineup](Models/README.md#robot-lineup) uses original skinned USDZ models. The Titan walks with four-legged IK, Skitter and Sentry fly with articulated wings, and the Roller spins its armored shell as it travels. Each locomotion class draws a pose from the arena rules. The enemy specs choose attack behavior independently.
 
