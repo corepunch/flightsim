@@ -1,36 +1,74 @@
 #import "BreachSpider.h"
 #import "BreachSpiderGait.h"
 #import "BreachActorShadow.h"
-#import <SpriteKit/SpriteKit.h>
 
-typedef struct { SCNNode *upper, *lower, *knee, *foot; } SpiderLeg;
+typedef struct {
+    SCNNode *upper, *lower, *foot;
+    simd_float3x3 upperBindInverse, lowerBindInverse;
+} SpiderLeg;
 
-static SCNMaterial *SpiderMaterial(uint32_t rgb, BOOL lit) {
-    SCNMaterial *material = [SCNMaterial material];
-    material.diffuse.contents = [SKColor colorWithRed:(rgb >> 16 & 255) / 255.0
-                                               green:(rgb >> 8 & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
-    material.lightingModelName = lit ? SCNLightingModelBlinn : SCNLightingModelConstant;
-    return material;
+typedef struct { simd_float3x3 upper, lower; } SpiderLegAxes;
+
+static SpiderLegAxes LegAxes(BreachSpiderLegPose leg) {
+    const simd_float3 upper = simd_normalize(leg.knee - leg.hip);
+    const simd_float3 lower = simd_normalize(leg.foot - leg.knee);
+    const simd_float3 hinge = simd_normalize(simd_cross(upper, lower));
+    return (SpiderLegAxes){
+        simd_matrix(hinge, simd_cross(upper, hinge), upper),
+        simd_matrix(hinge, simd_cross(lower, hinge), lower),
+    };
 }
 
-static SCNNode *Armor(SCNNode *parent, simd_float3 center, simd_float3 size, float bevel, SCNMaterial *material) {
-    SCNBox *shape = [SCNBox boxWithWidth:size.x height:size.y length:size.z chamferRadius:bevel];
-    shape.chamferSegmentCount = 1;
-    shape.firstMaterial = material;
-    SCNNode *node = [SCNNode nodeWithGeometry:shape];
-    node.castsShadow = NO;
-    node.simdPosition = center;
-    [parent addChildNode:node];
-    return node;
+static SpiderLeg FindLeg(SCNNode *chassis, NSString *suffix) {
+    SpiderLeg leg = {
+        .upper = [chassis childNodeWithName:[@"Upper_" stringByAppendingString:suffix] recursively:NO],
+        .lower = [chassis childNodeWithName:[@"Lower_" stringByAppendingString:suffix] recursively:NO],
+        .foot = [chassis childNodeWithName:[@"Foot_" stringByAppendingString:suffix] recursively:NO],
+    };
+    if (leg.upper && leg.lower && leg.foot) {
+        const SpiderLegAxes axes = LegAxes((BreachSpiderLegPose){
+            leg.upper.simdPosition, leg.lower.simdPosition, leg.foot.simdPosition,
+        });
+        leg.upperBindInverse = simd_transpose(axes.upper);
+        leg.lowerBindInverse = simd_transpose(axes.lower);
+    }
+    return leg;
 }
 
-static void SetLink(SCNNode *node, simd_float3 start, simd_float3 end) {
-    const simd_float3 delta = end - start;
-    const float length = simd_length(delta);
-    node.simdPosition = (start + end) * .5f;
-    node.simdOrientation = simd_quaternion((simd_float3){0, 0, 1}, delta / length);
-    node.simdScale = (simd_float3){1, 1, length};
+static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"]; }
+
+@interface BreachSpiderArt ()
+@property(nonatomic, readonly) SCNNode *templateNode;
+@end
+
+@implementation BreachSpiderArt
+- (instancetype)initWithURL:(NSURL *)url {
+    if (!(self = [super init])) return nil;
+    NSError *error = nil;
+    SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:&error] : nil;
+    SCNNode *armor = [scene.rootNode childNodeWithName:@"Armor" recursively:YES];
+    SCNNode *chassis = [scene.rootNode childNodeWithName:@"Chassis" recursively:YES];
+    if (armor.skinner.bones.count != 1 + 3 * BreachSpiderLegCount || !chassis) {
+        NSLog(@"SignalBreach: Titan rig unavailable (%@)", error.localizedDescription ?: @"missing skeleton");
+        return nil;
+    }
+    for (NSString *name in LegNames()) {
+        const SpiderLeg leg = FindLeg(chassis, name);
+        if (!leg.upper || !leg.lower || !leg.foot) {
+            NSLog(@"SignalBreach: Titan rig is missing the %@ leg", name);
+            return nil;
+        }
+    }
+    armor.castsShadow = NO;
+    SCNMaterial *finish = armor.geometry.firstMaterial;
+    finish.lightingModelName = SCNLightingModelBlinn;
+    finish.diffuse.magnificationFilter = SCNFilterModeNearest;
+    finish.diffuse.minificationFilter = SCNFilterModeLinear;
+    finish.diffuse.mipFilter = SCNFilterModeLinear;
+    _templateNode = scene.rootNode;
+    return self;
 }
+@end
 
 @implementation BreachSpider {
     SCNNode *_chassis;
@@ -40,40 +78,19 @@ static void SetLink(SCNNode *node, simd_float3 start, simd_float3 end) {
     float _radius;
 }
 
-- (instancetype)initWithRadius:(float)radius color:(uint32_t)color lightDirection:(simd_float3)direction {
+- (instancetype)initWithArt:(BreachSpiderArt *)art radius:(float)radius lightDirection:(simd_float3)direction {
     if ((self = [super init])) {
         _radius = radius;
         _node = [SCNNode node];
         _node.name = @"Titan";
         _node.simdScale = (simd_float3){radius, radius, radius};
         _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction];
-        _chassis = [SCNNode node];
-        [_node addChildNode:_chassis];
-
-        SCNMaterial *frame = SpiderMaterial(0x293449, YES);
-        SCNMaterial *shell = SpiderMaterial(0x596d82, YES);
-        SCNMaterial *joints = SpiderMaterial(0x9caab5, YES);
-        SCNMaterial *signal = SpiderMaterial(color, NO);
-        Armor(_chassis, (simd_float3){0, 0, 0}, (simd_float3){.87f, .34f, 1.03f}, .10f, frame);
-        Armor(_chassis, (simd_float3){0, .23f, -.10f}, (simd_float3){.82f, .32f, .79f}, .13f, shell);
-        Armor(_chassis, (simd_float3){0, .37f, -.15f}, (simd_float3){.25f, .08f, .49f}, .026f, frame);
-        Armor(_chassis, (simd_float3){0, .05f, .50f}, (simd_float3){.51f, .25f, .27f}, .065f, shell);
-        Armor(_chassis, (simd_float3){0, .075f, .635f}, (simd_float3){.29f, .073f, .028f}, .012f, signal);
-        for (int side = -1; side <= 1; side += 2) {
-            Armor(_chassis, (simd_float3){side * .33f, -.07f, .52f},
-                  (simd_float3){.16f, .16f, .36f}, .045f, frame);
-            Armor(_chassis, (simd_float3){side * .25f, .391f, -.12f},
-                  (simd_float3){.075f, .031f, .39f}, .012f, signal);
-        }
-
-        for (int i = 0; i < BreachSpiderLegCount; ++i) {
-            _legs[i] = (SpiderLeg){
-                .upper = Armor(_node, 0, (simd_float3){.22f, .19f, 1}, .047f, shell),
-                .lower = Armor(_node, 0, (simd_float3){.13f, .14f, 1}, .036f, frame),
-                .knee = Armor(_node, 0, (simd_float3){.24f, .23f, .22f}, .065f, joints),
-                .foot = Armor(_node, 0, (simd_float3){.19f, .11f, .24f}, .037f, joints),
-            };
-        }
+        SCNNode *model = [art.templateNode clone];
+        _chassis = [model childNodeWithName:@"Chassis" recursively:YES];
+        NSArray<NSString *> *names = LegNames();
+        for (int i = 0; i < BreachSpiderLegCount; ++i)
+            _legs[i] = FindLeg(_chassis, names[i]);
+        [_node addChildNode:model];
     }
     return self;
 }
@@ -84,17 +101,20 @@ static void SetLink(SCNNode *node, simd_float3 start, simd_float3 end) {
     _node.simdEulerAngles = (simd_float3){0, pose.yaw, 0};
     _chassis.simdPosition = pose.chassis;
     BreachShadowCapsule shadow[BreachShadowCapsuleCount] = {
-        {pose.chassis + (simd_float3){0, .13f, -.26f}, pose.chassis + (simd_float3){0, .08f, .32f}, .38f},
+        {pose.chassis + (simd_float3){0, .13f, -.34f}, pose.chassis + (simd_float3){0, .08f, .35f}, .43f},
     };
     for (int i = 0; i < BreachSpiderLegCount; ++i) {
         const BreachSpiderLegPose leg = pose.legs[i];
         const SpiderLeg rig = _legs[i];
-        SetLink(rig.upper, leg.hip, leg.knee);
-        SetLink(rig.lower, leg.knee, leg.foot);
-        rig.knee.simdPosition = leg.knee;
-        rig.foot.simdPosition = leg.foot + (simd_float3){0, .055f, 0};
-        shadow[1 + 2 * i] = (BreachShadowCapsule){leg.hip, leg.knee, .11f};
-        shadow[2 + 2 * i] = (BreachShadowCapsule){leg.knee, leg.foot, .075f};
+        const SpiderLegAxes axes = LegAxes(leg);
+        // The ankle stays level while the two plates rotate from their bind pose.
+        rig.upper.simdPosition = leg.hip - pose.chassis;
+        rig.upper.simdOrientation = simd_quaternion(simd_mul(axes.upper, rig.upperBindInverse));
+        rig.lower.simdPosition = leg.knee - pose.chassis;
+        rig.lower.simdOrientation = simd_quaternion(simd_mul(axes.lower, rig.lowerBindInverse));
+        rig.foot.simdPosition = leg.foot - pose.chassis;
+        shadow[1 + 2 * i] = (BreachShadowCapsule){leg.hip, leg.knee, .135f};
+        shadow[2 + 2 * i] = (BreachShadowCapsule){leg.knee, leg.foot, .09f};
     }
     [_shadow drawCapsules:shadow count:BreachShadowCapsuleCount yaw:pose.yaw];
 }

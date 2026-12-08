@@ -1,6 +1,6 @@
 # Signal Breach native character assets
 
-These are SceneKit-ready animated USDZ files derived from [Quaternius](https://quaternius.com/)'s [CC0 1.0 models](https://creativecommons.org/publicdomain/zero/1.0/). The artist's meshes, materials, skinning, and motion are unchanged; Blender 5.2 converted the native file format and selected animation clips.
+The soldier, Scout, and Sentry use SceneKit-ready animated USDZ files derived from [Quaternius](https://quaternius.com/)'s [CC0 1.0 models](https://creativecommons.org/publicdomain/zero/1.0/). Blender 5.2 converted the artist's meshes, materials, skinning, and selected animation clips.
 
 | Actor | Source (save as) | Original GLB | USDZ clips: idle, move, attack |
 | --- | --- | --- | --- |
@@ -8,7 +8,24 @@ These are SceneKit-ready animated USDZ files derived from [Quaternius](https://q
 | Scout | [Robot Enemy Flying](https://poly.pizza/m/lF3jeRJwiH) (`scout.glb`) | [GLB](https://static.poly.pizza/abb31ff6-3e2d-43a6-bf13-dba39b0c596d.glb) | Idle, Run, Shoot |
 | Striker | [Robot Enemy](https://poly.pizza/m/1gNo5ezvmr) (`striker.glb`) | [GLB](https://static.poly.pizza/9c45ab2b-c46a-4319-bc2a-88d6dbbc8e42.glb) | Idle, Run, Attack |
 
-The Titan uses an articulated SceneKit rig built in `Native/BreachSpider.m`.
+## Titan
+
+`Titan.usdz` contains one original 888-triangle mesh, a 13-joint skeleton, and
+a 256 × 256 diffuse atlas. The shell and leg plates use rigid weights, and the
+ankle sleeves share weights between the shin and foot. The IK rig uses +Z
+forward, Y up, and distances in units of the Titan's collision radius.
+
+`Tools/build-titan.py` models the parts and unwraps each surface into an island.
+`Art/TitanUV.png` is the paint guide from that unwrap. `Art/TitanAtlas.png` is
+the finished paint in the same UV layout, downsampled to its in-game size.
+From the Signal Breach folder:
+
+```sh
+python3 Tools/build-titan.py --guide Art/TitanUV.png
+python3 Tools/build-titan.py --atlas Art/TitanAtlas.png --model Models/Titan.usdz
+```
+
+## USDZ export for the soldier, Scout, and Sentry
 
 Save the three original files alongside one another, then run:
 
