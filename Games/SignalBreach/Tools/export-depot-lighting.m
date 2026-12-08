@@ -3,9 +3,11 @@
 #import "../Game/BreachRules.h"
 #import <Cocoa/Cocoa.h>
 
+static NSString *textureRoot;
+
 NSURL *FSURL(NSString *directory, NSString *name, NSString *extension) {
-    if ([extension isEqual:@"bsp"]) return nil;
-    NSString *path = [[[@"Games/SignalBreach" stringByAppendingPathComponent:directory]
+    if (![directory hasPrefix:@"textures/"]) return nil;
+    NSString *path = [[[textureRoot stringByAppendingPathComponent:[directory substringFromIndex:@"textures/".length]]
                         stringByAppendingPathComponent:name] stringByAppendingPathExtension:extension];
     return [[NSFileManager defaultManager] fileExistsAtPath:path] ? [NSURL fileURLWithPath:path] : nil;
 }
@@ -29,9 +31,11 @@ static NSArray *DepotClipBoxes(void) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc<2) return 2;
+        textureRoot=@(argv[1]);
         NSMutableArray *lights=[NSMutableArray array], *solids=[NSMutableArray array], *patches=[NSMutableArray array];
         void (^patch)(NSString *, NSArray *)=nil;
-        if (argc>1 && strcmp(argv[1],"--patches")==0)
+        if (argc>2 && strcmp(argv[2],"--patches")==0)
             patch=^(NSString *name, NSArray *rows) { [patches addObject:@{@"material":name,@"points":rows}]; };
         BreachDepot *depot=[[BreachDepot alloc] initRecordingSolids:^(NSString *name, NSArray *faces) {
             [solids addObject:@{@"material":name,@"faces":faces}];

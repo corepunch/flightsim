@@ -127,6 +127,8 @@ def write_textures(folder, world, textures):
     swatches.save(pics/"colormap.pcx")
     for name in sorted({s['material'] for s in world['solids']} | {'sky'}):
         source = textures/(name+'.png')
+        if not source.is_file():
+            source = textures/(name+'.jpg')
         if source.is_file():
             im = Image.open(source).convert('RGB')
         else:

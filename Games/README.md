@@ -38,6 +38,10 @@ then the engine's own `Resources/`. A game can therefore also replace the
 engine's `UI/theme.json`, `UI/screens/*.json` or `Audio/*.mp3` by shipping a
 file with the same path.
 
+A pack can supply `Art/generate_textures.py` to generate its world texture
+sets during packaging. The bundler passes `--out` and `--if-needed`, then
+copies the resulting set directories into `textures/` in the bundle.
+
 Briefing art can ship as WebP alongside a PNG master of the same name. The
 bundler copies the WebP into the app and leaves the master in the repository.
 Regenerate a Kestrel Frontier portrait or expression at its original size with

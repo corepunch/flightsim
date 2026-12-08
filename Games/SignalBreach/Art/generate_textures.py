@@ -2,15 +2,25 @@
 """Synthesize Signal Breach's original, periodic industrial material swatches."""
 
 import argparse
+import fcntl
+import hashlib
 import math
+import os
 import random
+import tempfile
 from pathlib import Path
-
-from PIL import Image, ImageDraw
 
 
 SIZE = 256
 TAU = math.tau
+
+
+def save_texture(image, folder, name, mask=False):
+    if "A" in image.getbands() and image.getextrema()[-1][0] < 255:
+        image.save(folder / f"{name}.png", optimize=True)
+    else:
+        image.convert("RGB").save(folder / f"{name}.jpg", quality=100 if mask else 88,
+                                  subsampling=0 if mask else 2)
 
 
 def mix(a, b, t):
@@ -249,7 +259,7 @@ def generate(name, surface, seed, output):
         hue, shade = surface(((x + .5) / SIZE, (y + .5) / SIZE, a, b, c, rng.uniform(-1, 1), streak))
         for channel in range(3):
             packed[3 * i + channel] = round(clamp(hue[channel] + shade, 0, 255))
-    Image.frombytes("RGB", (SIZE, SIZE), bytes(packed)).save(output / f"{name}.png", optimize=True)
+    save_texture(Image.frombytes("RGB", (SIZE, SIZE), bytes(packed)), output, name)
 
 
 def edge_wear(output):
@@ -269,7 +279,7 @@ def edge_wear(output):
             pixels.append((round(240 * chip), round(214 * tarnish), 0))
     image = Image.new("RGB", (SIZE, height))
     image.putdata(pixels)
-    image.save(output / "edge-wear.png", optimize=True)
+    save_texture(image, output, "edge-wear", mask=True)
 
 
 def rail_wear(output):
@@ -307,7 +317,7 @@ def rail_wear(output):
             scuff(center + round(rng.gauss(0, 15)), rng.uniform(3, 37),
                   rng.uniform(.9, 5.5), rng.uniform(.4, 1))
 
-    Image.frombytes("RGB", (length, height), bytes(pixels)).save(output / "rail-wear.png", optimize=True)
+    save_texture(Image.frombytes("RGB", (length, height), bytes(pixels)), output, "rail-wear", mask=True)
 
 
 def emissive_fixtures(folder):
@@ -340,21 +350,69 @@ def emissive_fixtures(folder):
                 for x, level in ((14, .9), (24, .65), (34, .28)):
                     lens((x, 44, x+4, 48), level)
                 body.rounded_rectangle((44, 43, 52, 50), radius=2, fill=(16, 21, 22), outline=(80, 85, 82))
-            diffuse.save(folder / f"{name}.png", optimize=True)
-            emission.save(folder / f"{name}-emit.png", optimize=True)
+            save_texture(diffuse, folder, name)
+            save_texture(emission, folder, name + "-emit", mask=True)
+
+
+SETS = {
+    "masonry": ("basalt", "brick", "canal", "paving"),
+    "industrial": ("ceramic", "deck", "foundry", "grate", "hazard", "ochre", "oxide", "zinc", "edge-wear", "rail-wear"),
+    "liquids": ("coolant",),
+    "lights": tuple(f"{kind}-{color}{suffix}" for kind in ("lamp", "panel")
+                    for color in ("cyan", "amber") for suffix in ("", "-emit")),
+}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "Environment" / "DepotTextures")
-    folder = parser.parse_args().out
-    folder.mkdir(parents=True, exist_ok=True)
-    for seed, material in enumerate((paving, canal, basalt, grate, hazard, oxide, foundry, brick, coolant,
-                                     deck, ceramic, zinc, ochre), 87235):
-        generate(material.__name__, material, seed, folder)
-    edge_wear(folder)
-    rail_wear(folder)
-    emissive_fixtures(folder)
+    root = Path(__file__).resolve().parents[3]
+    parser.add_argument("--out", type=Path, default=root / "build/TextureCache/SignalBreach/textures")
+    parser.add_argument("--if-needed", action="store_true", help="reuse complete output from this generator")
+    args = parser.parse_args()
+    output = args.out.resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fingerprint = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    marker = output / ".generator-sha256"
+    # The lock lives beside the output so replacing or cleaning the output does not change it.
+    with (output.parent / ("." + output.name + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if (args.if_needed and marker.is_file() and marker.read_text().strip() == fingerprint
+                and all(any((output / group / (name + ext)).is_file() for ext in (".jpg", ".png"))
+                        for group, names in SETS.items() for name in names)):
+            return
+
+        global Image, ImageDraw
+        try:
+            from PIL import Image, ImageDraw
+        except ModuleNotFoundError as error:
+            if error.name != "PIL":
+                raise
+            parser.exit(1, "Generating Signal Breach textures requires Pillow in the build Python environment.\n")
+
+        # Generate everything away from the live cache; publish only complete images.
+        with tempfile.TemporaryDirectory(prefix=".textures-", dir=output.parent) as temporary:
+            stage = Path(temporary)
+            for group in SETS:
+                (stage / group).mkdir()
+            groups = {name: group for group, names in SETS.items() for name in names}
+            for seed, material in enumerate((paving, canal, basalt, grate, hazard, oxide, foundry, brick, coolant,
+                                             deck, ceramic, zinc, ochre), 87235):
+                generate(material.__name__, material, seed, stage / groups[material.__name__])
+            edge_wear(stage / "industrial")
+            rail_wear(stage / "industrial")
+            emissive_fixtures(stage / "lights")
+            output.mkdir(parents=True, exist_ok=True)
+            marker.unlink(missing_ok=True)
+            for group, names in SETS.items():
+                (output / group).mkdir(exist_ok=True)
+                for name in names:
+                    source = next((stage / group / (name + ext) for ext in (".jpg", ".png")
+                                   if (stage / group / (name + ext)).is_file()))
+                    os.replace(source, output / group / source.name)
+                    other = ".png" if source.suffix == ".jpg" else ".jpg"
+                    (output / group / (name + other)).unlink(missing_ok=True)
+            (stage / ".generator-sha256").write_text(fingerprint + "\n")
+            os.replace(stage / ".generator-sha256", marker)
 
 
 if __name__ == "__main__":

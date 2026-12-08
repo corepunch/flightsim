@@ -96,16 +96,21 @@ static void DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float int
     [root addChildNode:n];
 }
 
+static NSURL *DepotImage(NSString *name) {
+    NSString *directory=[@"textures" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
+    return FSURL(directory,name.lastPathComponent,@"jpg") ?: FSURL(directory,name.lastPathComponent,@"png");
+}
+
 static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t emission) {
     SCNMaterial *material = DepotMaterial(base, emission);
-    NSURL *url = name ? FSURL(@"Environment/DepotTextures", name, @"png") : nil;
+    NSURL *url = name ? DepotImage(name) : nil;
     if (url) {
         material.diffuse.contents = url;
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
         material.diffuse.mipFilter = SCNFilterModeLinear;
         material.diffuse.maxAnisotropy = 4;
         material.specular.contents = DepotColor(0x191b1a);
-        NSURL *glow=FSURL(@"Environment/DepotTextures",[name stringByAppendingString:@"-emit"],@"png");
+        NSURL *glow=DepotImage([name stringByAppendingString:@"-emit"]);
         if (glow) {
             material.emission.contents=glow;
             material.emission.mipFilter=SCNFilterModeLinear;
@@ -324,9 +329,10 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
                                0x505c66,0xb7ac82,0x86c793,0x405257,0x554536,0x354447,0x514638};
     const uint32_t emission[] = {0,0,0,0,0,0,0x64b5a2,0xa85a20,0x761f1a,0,
                                  0,0,0,0,0,0x0d251f,0,0,0x77c892,0,0,0,0};
-    NSArray *tiles = @[@"basalt",@"zinc",@"",@"oxide",@"ochre",@"",@"",@"",@"",@"grate",
-                       @"paving",@"canal",@"foundry",@"brick",@"hazard",@"coolant",@"deck",@"ceramic",@"",
-                       @"lamp-cyan",@"lamp-amber",@"panel-cyan",@"panel-amber"];
+    NSArray *tiles = @[@"masonry/basalt",@"industrial/zinc",@"",@"industrial/oxide",@"industrial/ochre",
+                       @"",@"",@"",@"",@"industrial/grate",@"masonry/paving",@"masonry/canal",@"industrial/foundry",
+                       @"masonry/brick",@"industrial/hazard",@"liquids/coolant",@"industrial/deck",@"industrial/ceramic",@"",
+                       @"lights/lamp-cyan",@"lights/lamp-amber",@"lights/panel-cyan",@"lights/panel-amber"];
     _Static_assert(sizeof(colors)/sizeof(colors[0]) == DepotSurfaceCount, "surface colors");
     _Static_assert(sizeof(emission)/sizeof(emission[0]) == DepotSurfaceCount, "surface emissions");
     NSMutableArray<DepotBatch *> *batches = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
@@ -343,7 +349,7 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
             batch.wearsAtEdges = YES;
             BOOL rail = i == DepotRail;
             if (rail) batch.railWearRepeatMeters = 2048.0f / DepotTexelsPerMeter;
-            material.multiply.contents = FSURL(@"Environment/DepotTextures", rail ? @"rail-wear" : @"edge-wear", @"png");
+            material.multiply.contents = DepotImage(rail ? @"industrial/rail-wear" : @"industrial/edge-wear");
             material.multiply.mappingChannel = 1;
             material.multiply.wrapS = SCNWrapModeRepeat;
             material.multiply.wrapT = SCNWrapModeClamp;
@@ -364,10 +370,17 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
     };
     NSArray *names = @[@"SPILLWAY",@"PUMP WORKS",@"FOUNDRY",@"LIFT HEAD"];
     NSMutableDictionary *palette=[NSMutableDictionary dictionary];
-    for (SCNMaterial *material in materials) palette[material.name]=material;
+    NSMutableDictionary *oldPalette=[NSMutableDictionary dictionary];
+    for (SCNMaterial *material in materials) {
+        palette[material.name]=material;
+        oldPalette[material.name.lastPathComponent]=material;
+    }
     for (int i=0;i<BreachSectorCount;i++) {
         _beacons[i]=[NSMutableArray array];
-        palette[[NSString stringWithFormat:@"sign-%d",i]]=DepotSignMaterial(names[i],4.25f,.875f);
+        NSString *name=[NSString stringWithFormat:@"sign-%d",i];
+        SCNMaterial *material=DepotSignMaterial(names[i],4.25f,.875f);
+        palette[[@"depot" stringByAppendingPathComponent:name]]=material;
+        oldPalette[name]=material;
     }
     void (^addBeacon)(int)=^(int i) {
         const BreachSector sector=BreachSectors[i];
@@ -382,8 +395,11 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
     };
     NSError *error=nil;
     if (file) _world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
-        const BOOL quake3=[name hasPrefix:@"textures/depot/"];
-        SCNMaterial *m=[palette[quake3 ? name.lastPathComponent : name] copy];
+        const BOOL quake3=[name hasPrefix:@"textures/"];
+        NSString *key=quake3 ? [name substringFromIndex:@"textures/".length] : name;
+        SCNMaterial *material=palette[key];
+        if (!material && ([key hasPrefix:@"depot/"] || !quake3)) material=oldPalette[key.lastPathComponent];
+        SCNMaterial *m=[material copy];
         *size=CGSizeMake(DepotTilePixels,DepotTilePixels);
         if (!m) return nil;
         m.lightingModelName=SCNLightingModelConstant;
@@ -513,7 +529,7 @@ static void DepotFixtures(SCNNode *root, DepotBox box) {
         addBeacon(i);
 
         box(DepotGrate,x,.020f,z,w,.037f,1.05f);
-        NSString *signName=[NSString stringWithFormat:@"sign-%d",i];
+        NSString *signName=[NSString stringWithFormat:@"depot/sign-%d",i];
         float signX=i ? BreachSectors[i-1].gateX : 0;
         DepotBatch *sign=[DepotBatch new];
         if (record) sign.recordSolid=^(NSArray *faces){ record(signName,faces); };
