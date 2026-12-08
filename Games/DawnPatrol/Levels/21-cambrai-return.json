@@ -1,0 +1,40 @@
+{
+  "name": "21-cambrai-return",
+  "title": "{#west.cambrai_return.title}",
+  "seed": 19181028,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Cambrai/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [230, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1500], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [1243, 585, -1649], "facing": [0.95, 0, -0.35]},
+  "entities": [],
+  "navs": [
+    {"id": "town", "name": "Cambrai", "pos": [2533, 560, -2069]},
+    {"id": "bridge", "name": "Escaut", "pos": [3723, 540, -2839]},
+    {"id": "home", "name": "Fontaine-Notre-Dame", "pos": [283, 590, -759]}
+  ],
+  "waves": [
+    {"id": "courier", "team": "enemy", "ship": "fokker-d7", "name": "Milan", "count": 1, "pos": [3403, 610, -2499], "formation": "vic", "skill": "regular", "order": "evade", "arrival": {"when": {"objective": "scout"}}, "departure": {"when": {"time": 180}}},
+    {"id": "screen", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 3, "pos": [2393, 645, -1699], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "flank", "team": "enemy", "ship": "fokker-d7", "name": "Turm", "count": 3, "pos": [3813, 780, -2719], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"spawned": "courier"}, "delay": 3}},
+    {"id": "wing", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [1083, 630, -1519], "formation": "vic", "skill": "regular", "order": "attack-fighters"}
+  ],
+  "objectives": [
+    {"id": "scout", "type": "reach", "text": "{#west.cambrai_return.orders.scout}", "navs": ["town"], "range": 440},
+    {"id": "intercept", "type": "destroy", "text": "{#west.cambrai_return.orders.intercept}", "targets": ["courier"], "after": ["scout"]},
+    {"id": "home", "type": "reach", "text": "{#west.cambrai_return.orders.home}", "navs": ["home"], "range": 460, "after": ["intercept"]}
+  ],
+  "events": [
+    {"when": {"spawned": "courier"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.cambrai_return.signal.courier}"}}]}
+  ]
+}

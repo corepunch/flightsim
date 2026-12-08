@@ -79,19 +79,50 @@ dialogue, tactical captions, intel, and mission results.
 
 ## Dawn Patrol
 
-`DawnPatrol` is an atmospheric-flight game using the Kestrel Frontier module and
-its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
+`DawnPatrol` is a First World War flight game using the Kestrel Frontier module
+and its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
 Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`.
 The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
 ends after three checkpoints. Its map recipe and 16-bit elevation rasters
 live in `Games/DawnPatrol/Terrain/Map01/`. Launch it directly with
 `+set fs_game DawnPatrol +map 02-dordogne`.
 
-App packaging downloads any missing Dordogne JPEGs from IGN BD ORTHO®. Use
-`make terrain-assets GAME=DawnPatrol` to prepare them for a terrain preview.
-The downloaded files are ignored by Git and reused on later builds. A cold
-download uses the current IGN imagery. The game reads the bundled files
-offline.
+After Dordogne, the campaign follows fictional Lark Flight through 20 sorties
+from Vimy Ridge in April 1917 to the final Meuse-Argonne offensive in November
+1918. The missions share eight battlefield maps: Arras, Ypres, Cambrai,
+Saint-Quentin, the Somme, Amiens, Saint-Mihiel and Meuse-Argonne. Each has a
+12.288 km central tile with a 32.768 km surround. The sorties use real battle
+dates and landmarks with fictional flights, compressed engagements and the
+S.E.5a and Fokker D.VII models standing in for other period aircraft.
+See the [National Army Museum’s account of the 1917 battles](https://www.nam.ac.uk/explore/1917-year-stalemate),
+the [Australian War Memorial’s account of Hamel](https://www.awm.gov.au/visit/exhibitions/1918/battles/hamel),
+and the [US Army’s campaign histories](https://history.army.mil/Research/Reference-Topics/Army-Campaigns/Brief-Summaries/World-War-I/).
+
+The current Western Front maps use the Copernicus and WorldCover bake. To
+regenerate those assets with NumPy, Pillow and Rasterio installed, run
+`python3 Games/DawnPatrol/Art/build_western_front.py <scratch-directory>`.
+The scratch directory caches cropped source rasters. Each map's metadata
+records its bounds, source tiles and credits.
+
+For French terrain, follow the Dordogne workflow. Use IGN BD ORTHO® for aerial
+imagery, RGE ALTI® for bare-earth elevations, BD Forêt® v2 for woodland polygons,
+and BD TOPO® for building footprints, building heights and roads. Align the
+rasters and vector layers in the same CRS and bounds before baking them.
+
+`make terrain-assets` fills the ignored scenery files declared by the maps.
+Use `make terrain-assets GAME=Crosswind1944` to prepare a single pack and its
+bases. App packaging runs the same preparation for the packs it ships. Local
+files take precedence, so a warm build works offline. A cold download uses
+the current IGN edition and can differ from a previously graded or imported
+tile. The game gets the prepared files in its bundle and runs offline.
+
+The cache covers IGN imagery for Dordogne, Falaise and Crosswind’s Amiens,
+building plans for Dordogne and Falaise, and Falaise’s forest masks. Amiens
+copies its aligned elevation and forest rasters from Dawn Patrol when absent.
+A cold forest or building import uses Pillow or Shapely 2.1 or later. Activate
+a Python environment with those dependencies or install `uv`, which resolves
+them into the ignored build cache on demand. The small curated Dordogne tree
+masks, elevation grids and Western Front bakes are source resources.
 
 The renderer builds the landscape mesh at load time from the rasters named by
 `environment.terrainMap`. The optional surround raster stores the outer rings,
@@ -103,13 +134,15 @@ smaller trees and white grows full-size canopies. The renderer places the
 conifer sprites on jittered grids and samples ground height from the visible
 triangles. Each tree uses three upright quads crossing at 60° intervals. `treeSprite` names the four-column transparent sprite sheet relative
 to the map metadata. `treeSpriteRows` gives the number of rows and defaults to
-one. Each tree samples its base color from the aerial image at its placement
-point. The sprite's grayscale detail drives a hue and saturation shift
+one. `treeSpacingMetres` and `surroundTreeSpacingMetres` set the jittered grid
+spacing, which defaults to 10 m and 24 m. Each tree samples its base color from
+the ground texture at its placement point. The sprite's grayscale detail drives
+a hue and saturation shift
 measured from the atlas's shadows and highlights, with a stable ±15% brightness
 variation. The slope's orientation to the sun darkens the trees on shaded
 hillsides. Vertex colors also shade the crown across its width toward the
 sun and fade to half brightness at the base.
-The shipped masks use IGN BD Forêt® v2 woodland polygons. The bake adds
+The Dordogne masks use IGN BD Forêt® v2 woodland polygons. The bake adds
 BD TOPO® hedges, small woods and poplar stands where LiDAR HD confirms
 vegetation at least 4 m tall. Agricultural parcel interiors from the 2024
 RPG exclude those additions. To regenerate the hybrid with Pillow installed,
@@ -128,18 +161,22 @@ parcel interiors in white after insetting them by two central or one surround
 mask pixels. Use `--geojson` to reuse a saved BD Forêt WFS response. Omitting
 both supplement arguments generates the BD Forêt masks alone.
 
-The central Dordogne tile also loads a baked building scene from the map's
-`buildings` entry. With Pillow and Shapely 2.1 or later installed,
-`python3 Games/DawnPatrol/Art/build_buildings.py` regenerates its source mesh
-from IGN BD TOPO® footprints and heights. The app bundle bakes the OBJ to
-SceneKit. House roofs use a gable aligned with the footprint and sample the
-same aerial texture as the ground at their map coordinates. Walls use
-16 × 16 repeating façades in sixteen limestone and plaster colors, with a
-small lighting fill. Each building's IGN identifier selects its color.
-The bake puts the façade on a long wall and uses nearby BD TOPO road
-centerlines to choose between walls of nearly equal length. The façade has
-an entrance and more windows. Side and rear walls have smaller windows.
-The building footprints come from a present-day survey.
+Dordogne and Falaise name `buildings.json` in the map's `buildings` entry.
+With Shapely 2.1 or later installed, run
+`python3 Games/DawnPatrol/Art/build_buildings.py` to regenerate Dordogne's file.
+Use `--map` for another tile, or `--geojson` and `--roads` to reuse saved WFS
+responses in the map's CRS. The importer clips and repairs present-day
+building footprints from `BDTOPO_V3:batiment`, triangulates their roof plans,
+and uses nearby road centerlines from `BDTOPO_V3:troncon_de_route` to choose
+the street-facing wall.
+
+Each record carries the IGN identifier, eave height in metres, palette index,
+points in local XZ metres, wall and roof indices, the street-facing wall,
+and an optional gable profile. The renderer extrudes the plans once at map
+load against the same height grid it uses for trees. Roofs take their base
+color from `ground.jpg` and add a repeating tile texture aligned with the
+ridge. Walls use shared masonry and window textures with limestone and
+plaster tints. The 64 × 64 textures are in `Resources/Terrain/Buildings`.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,
@@ -176,6 +213,43 @@ of a satellite JPEG under its `Data/Terrain/` directory.
 on the world origin (default 5,120). The image supplies ground colour
 across that footprint. Height, trees, and sky still use the terrain system.
 
+## Falaise
+
+`Falaise` is a one-sortie WWII prototype based on Dawn Patrol. Build with
+`make macos GAME=Falaise`. Start **Interception over Falaise** from Campaign or
+launch the executable with `+map 01-falaise`. The P-38J starts airborne with a
+wingman and two Bf 109s already inbound. Another flight joins during the fight.
+The main menu's **Free Flight** button lets you fly the S.E.5a and Fokker D.VII
+over the same terrain without enemies, a timer, or campaign progress.
+
+With NumPy, Pillow, PyProj and Shapely 2.1 or later installed, run
+`python3 Games/Falaise/Art/build_terrain.py` to rebake the IGN scenery. The bake
+uses BD ORTHO and RGE ALTI for the 8.192 km central tile and 24.576 km surround,
+the shared BD Forêt mask bake, and the shared BD TOPO building plan importer.
+The central tile's woods and buildings use present-day IGN survey data.
+Falaise renders its measured relief at 1.6× above the local elevation datum.
+Buildings use that same terrain for placement. Pass `--relief-scale 1`
+when rebaking to use the surveyed relief.
+`python3 Games/Falaise/Art/build_aircraft.py` regenerates both aircraft meshes.
+
+## Crosswind 1944
+
+`make macos GAME=Crosswind1944` builds an original late-war flight campaign.
+Choose Campaign for five fictional sorties over Normandy and the Somme, or
+Free Flight to practice in any of the six fighters. The B-17G appears as a
+bomber formation to escort.
+
+Each aircraft and spacecraft has one `Data/Ships/<id>.json` definition. It
+names the mesh and keeps flight tuning, AI overrides, and visual attachment
+points together. Crosswind inherits the P-38J, Bf 109 G-6, and Falaise map
+through its base game. Each sortie has a `Levels/<id>.json` for the map,
+player aircraft, formations, and objectives. `Campaign/campaign.json`
+orders the sorties and points to their briefings and debriefs.
+
+Run `python3 Games/Crosswind1944/Art/build_aircraft.py` to regenerate the five
+original aircraft meshes. Run `python3 Games/Crosswind1944/Art/build_amiens.py`
+to refresh the IGN aerial imagery over the shared Amiens height grid.
+
 ## Arcline (Racing)
 
 `Racing` is Arcline's Objective-C, UIKit and SceneKit app. It uses its own
@@ -193,3 +267,7 @@ with your local development profile. See [Publishing](../PUBLISHING.md) for
 test bundle paths and the boundary between builds and manual distribution. See [Racing/MIGRATION.md](Racing/MIGRATION.md) for what is
 shared, what is deliberately separate, and what must be verified before
 retiring the original repository.
+
+## Native local modes
+
+- [Signal Breach](SignalBreach/README.md) is a landscape iPhone 3D robot survivor game. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=SignalBreach`.

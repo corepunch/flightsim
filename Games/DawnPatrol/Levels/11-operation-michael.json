@@ -1,0 +1,39 @@
+{
+  "name": "11-operation-michael",
+  "title": "{#west.operation_michael.title}",
+  "seed": 19180330,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/SaintQuentin/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 930,
+    "fogEnd": 3000,
+    "sunStrength": 0.3,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [230, 740, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1420, -90], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1040, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [2241, 480, 4353], "facing": [0.95, 0, -0.3]},
+  "entities": [],
+  "navs": [
+    {"id": "line", "name": "Saint-Quentin", "pos": [3061, 455, 4073]},
+    {"id": "return", "name": "Fayet", "pos": [981, 480, 3303]}
+  ],
+  "waves": [
+    {"id": "courier", "team": "enemy", "ship": "fokker-d7", "name": "Milan", "count": 1, "pos": [3181, 510, 3603], "formation": "vic", "skill": "rookie", "order": "evade", "departure": {"when": {"time": 73}}},
+    {"id": "screen", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 3, "pos": [3066, 620, 3333], "formation": "diamond", "skill": "regular", "order": "attack-fighters"},
+    {"id": "rear", "team": "enemy", "ship": "fokker-d7", "name": "Habicht", "count": 2, "pos": [2051, 750, 2813], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 26}}},
+    {"id": "wing", "team": "friend", "ship": "se5a", "name": "Lark", "count": 1, "pos": [2111, 565, 4573], "formation": "vic", "skill": "regular", "order": "attack-fighters"}
+  ],
+  "objectives": [
+    {"id": "dispatch", "type": "destroy", "text": "{#west.operation_michael.orders.dispatch}", "targets": ["courier"]},
+    {"id": "return", "type": "reach", "text": "{#west.operation_michael.orders.return}", "navs": ["return"], "after": ["dispatch"], "range": 450},
+    {"id": "screen", "type": "destroy", "text": "{#west.operation_michael.orders.screen}", "targets": ["screen"], "optional": true, "percent": 66}
+  ],
+  "events": [
+    {"when": {"time": 3}, "do": [{"radio": {"from": "Bennett", "text": "{#west.operation_michael.signal.ready}"}}]}
+  ]
+}

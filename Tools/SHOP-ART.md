@@ -6,6 +6,7 @@ It has four columns and five rows of 256 × 256 cells. The catalog's
 `artCell` is the zero-based cell index, counted left to right and top to
 bottom. Keep that mapping stable when reordering merchandise. The card
 template draws the name, price, stats and availability from the catalog.
+An item can instead give an `art` filename stem for a transparent 256 × 256 PNG in `UI/Hangar`.
 
 ## Art direction
 

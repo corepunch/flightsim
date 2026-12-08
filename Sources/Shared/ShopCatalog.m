@@ -6,6 +6,7 @@ static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
         .startingCredits = MAX(0, JSONInt(data, @"startingCredits", 0)),
         .missionCredits = MAX(0, JSONInt(data, @"missionCredits", 0)),
         .starCredits = MAX(0, JSONInt(data, @"starCredits", 0)),
+        .startingShip = JSONInt(data, @"startingShip", 0),
     };
     uint32_t ids = 0, artCells = 0;
     for (id row in JSONArray(data, @"items")) {
@@ -25,14 +26,18 @@ static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
             if (value && isfinite(value.floatValue)) parameters[key] = value;
             else [problems addObject:[NSString stringWithFormat:@"Invalid parameter %@ on item %d", key, identifier]];
         }
-        int cell = JSONInt(row, @"artCell", -1);
-        if (cell < 0 || cell >= ShopArtColumns * ShopArtRows || artCells & (1u << cell)) {
-            [problems addObject:[NSString stringWithFormat:@"Invalid atlas cell on item %d", identifier]];
-            cell = -1;
-        } else artCells |= 1u << cell;
+        NSString *art = JSONString(row, @"art");
+        int cell = -1;
+        if (!art.length) {
+            cell = JSONInt(row, @"artCell", -1);
+            if (cell < 0 || cell >= ShopArtColumns * ShopArtRows || artCells & (1u << cell)) {
+                [problems addObject:[NSString stringWithFormat:@"Invalid atlas cell on item %d", identifier]];
+                cell = -1;
+            } else artCells |= 1u << cell;
+        }
         catalog.items[catalog.count++] = (ShopItem){
             .identifier = identifier, .title = title, .detail = detail, .price = price,
-            .choice = JSONString(row, @"choice"), .artCell = cell,
+            .choice = JSONString(row, @"choice"), .artCell = cell, .art = art,
             .slot = JSONString(row, @"slot"), .category = JSONString(row, @"category"),
             .unlock = MAX(0, JSONInt(row, @"unlock", 0)), .parameters = [parameters copy],
         };
@@ -42,6 +47,14 @@ static const ShopCatalog *ReadShopCatalog(NSDictionary *data, NSURL *url) {
     ShopCatalog *stored = calloc(1, sizeof(*stored));
     *stored = catalog;
     return stored;
+}
+
+const ShopItem *ShopCatalogShip(const ShopCatalog *catalog, int selection) {
+    for (int i = 0; catalog && i < catalog->count; i++) {
+        const ShopItem *item = &catalog->items[i];
+        if (item->choice && item->identifier == selection) return item;
+    }
+    return NULL;
 }
 
 const ShopCatalog *ShopCatalogCurrent(void) {

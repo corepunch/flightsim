@@ -1,0 +1,19 @@
+{
+  "displayName": "P-38J Lightning",
+  "mesh": "P38Lightning",
+  "texture": "",
+  "radius": 8.0,
+  "propellerHubs": [[-2.58, 0, -4.18], [2.58, 0, -4.18]],
+  "propellerRadius": 1.74,
+  "propellerBlades": 3,
+  "guns": [[0, 0.035, -4.94], [-0.18, 0.16, -4.73], [0.18, 0.16, -4.73]],
+  "gun": { "speed": 850, "life": 0.82, "energy": 0.017, "recharge": 0.30, "interval": 0.075, "damage": 0.18, "assist": 4 },
+  "aiGun": { "interval": 0.20, "damage": 0.065 },
+  "nozzles": [],
+  "params": { "maxSpeed": 174, "turnRate": 0.91, "pitchRate": 0.81, "yawRate": 0.59, "rollRate": 2.0, "agility": 4, "grip": 0.66, "gravity": 9.81, "stallSpeed": 43 },
+  "ai": { "maxSpeed": 164 },
+  "hull": 1.65,
+  "shield": 0,
+  "secondary": { "rounds": 0 },
+  "cockpitEye": [0, 0.82, -0.15]
+}

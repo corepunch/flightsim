@@ -1,0 +1,40 @@
+{
+  "name": "14-villers-bretonneux",
+  "title": "{#west.villers_bretonneux.title}",
+  "seed": 19180436,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [-610, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1500], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-5183, 505, 2422], "facing": [1, 0, 0.1]},
+  "entities": [
+    {"id": "watch", "asset": "ObservationBalloon", "team": "friend", "name": "{#west.villers_bretonneux.contact.watch}", "pos": [-4573, 530, 1857], "facing": [0.8, 0, -0.5], "hull": 0.82}
+  ],
+  "navs": [
+    {"id": "town", "name": "Villers-Bretonneux", "pos": [-4083, 490, 2442]},
+    {"id": "wood", "name": "Bois l’Abbé", "pos": [-5133, 455, 3242]}
+  ],
+  "waves": [
+    {"id": "first", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 2, "pos": [-4053, 550, 3092], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "strafers", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 3, "pos": [-2993, 685, 1362], "formation": "vic", "skill": "regular", "order": "strike:watch", "arrival": {"when": {"time": 16}}},
+    {"id": "help", "team": "friend", "ship": "se5a", "name": "Kite", "count": 2, "pos": [-6053, 640, 2712], "formation": "vic", "skill": "regular", "order": "escort:watch", "arrival": {"when": {"time": 32}}}
+  ],
+  "objectives": [
+    {"id": "sweep", "type": "reach", "text": "{#west.villers_bretonneux.orders.sweep}", "navs": ["town"], "range": 390},
+    {"id": "hold", "type": "protect", "text": "{#west.villers_bretonneux.orders.hold}", "targets": ["watch"]},
+    {"id": "repel", "type": "destroy", "text": "{#west.villers_bretonneux.orders.repel}", "targets": ["strafers"], "percent": 66}
+  ],
+  "events": [
+    {"when": {"spawned": "strafers"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.villers_bretonneux.signal.warn}"}}]}
+  ]
+}

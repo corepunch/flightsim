@@ -49,6 +49,7 @@ headers only).
 | `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
 | `Net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `Refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). Also the HUD and `CockpitFrame`. No renderer types cross it. |
+| `World/` | Replaceable scenery providers for the flight, local-action and racing hosts. Loads Quake II v38 static world geometry and RGB lightmaps. |
 | `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship and capital views, hull styles, exhaust, effects, cockpit, flight instruments, sky, the FX recorder. |
 | `Collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `Mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Linked into game modules, not the engine binary. |
@@ -70,6 +71,40 @@ placement rather than correcting individual text baselines or icon offsets.
 an array of items and a row template that configures reusable nodes. Objective
 lists use both stacks. On macOS, run the bundled executable with `--preview-ui`
 to inspect the production checklist and score controls in a resizable window.
+
+## World renderers
+
+A SceneKit host owns a `WorldScene`. Assigning its `renderer` on the render thread
+detaches the outgoing scenery and attaches the incoming provider's root. The
+host keeps its camera, gameplay actors and collision. Providers can update for
+the camera or submit a GPU bake. Flight terrain uses both hooks. Arcline's
+`RaceTrackWorld` builds the road and city from a `TrackPath`. The race scene
+installs the track collision separately.
+
+`BSPWorld` reads the static world model in Quake III IBSP v46 and Quake II
+IBSP v38. The game resolves
+material names and supplies map scale. The loader batches geometry by
+material, lightmap page and spatial cell. It uses BSP leaves and cluster PVS
+to filter batches, then SceneKit tests their bounds against the camera
+frustum. A camera outside valid visibility leaves uses the full scene.
+A flight level can select `"environment": {"bsp": "Maps/depot"}` and put its
+materials under `Textures/`. For a Quake III shader named
+`textures/depot/zinc`, the generic resolver looks for
+`Textures/depot/zinc.png`, `.tga`, or `.jpg`. This entry uses 32 map units per metre.
+
+Quake III supplies indexed surfaces, quadratic patch control grids,
+per-vertex colors, and embedded 128 × 128 RGB lightmap pages. The loader
+tessellates the patch grids and interpolates the diffuse and lightmap UVs.
+The map compiler in `Tools/BSP/` exports an editable Radiant map from convex
+solids and control grids, then runs q3map2 for BSP, visibility and lighting.
+Quake II face charts and the BSPX material and JPEG extensions remain
+supported for existing levels.
+
+`BSPQuake3Collision` reads world brushes from the same IBSP v46 file and uses
+BSP nodes and leaf brush lists to narrow point and swept-box queries. The
+world renderer and collision reader can be used independently. Signal Breach
+uses the compiled solid brushes for cover and player-clip brushes for hazards
+such as the canals. The game supplies its movement, combat and dynamic actors.
 
 ## The game module boundary
 

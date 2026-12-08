@@ -1,10 +1,8 @@
 #import "Shared.h"
 
 NSString *CampaignHangarShip(int selection) {
-    const ShopCatalog *catalog = ShopCatalogCurrent();
-    for (int i = 0; catalog && i < catalog->count; i++)
-        if (catalog->items[i].choice && catalog->items[i].identifier == selection) return catalog->items[i].choice;
-    return nil;
+    const ShopItem *item = ShopCatalogShip(ShopCatalogCurrent(), selection);
+    return item ? item->choice : nil;
 }
 
 static const CampaignHangarEffects HangarBaseEffects = {

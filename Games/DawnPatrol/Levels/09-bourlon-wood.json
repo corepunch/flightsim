@@ -1,0 +1,41 @@
+{
+  "name": "09-bourlon-wood",
+  "title": "{#west.bourlon_wood.title}",
+  "seed": 19171130,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Cambrai/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [-610, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, 850], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-4041, 520, -1710], "facing": [1, 0, -0.6]},
+  "entities": [
+    {"id": "south", "asset": "ObservationBalloon", "team": "enemy", "name": "{#west.bourlon_wood.contact.south}", "pos": [-2921, 515, -2140], "facing": [0.8, 0, -0.5]},
+    {"id": "north", "asset": "ObservationBalloon", "team": "enemy", "name": "{#west.bourlon_wood.contact.north}", "pos": [-1941, 700, -3310], "facing": [0.8, 0, -0.5]}
+  ],
+  "navs": [
+    {"id": "wood", "name": "Bourlon Wood", "pos": [-2791, 535, -2440]},
+    {"id": "west", "name": "Anneux", "pos": [-4111, 520, -1310]}
+  ],
+  "waves": [
+    {"id": "sentries", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 2, "pos": [-2481, 720, -2940], "formation": "vic", "skill": "regular", "order": "escort:south"},
+    {"id": "lark", "team": "friend", "ship": "se5a", "name": "Lark", "count": 1, "pos": [-3901, 620, -1590], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "relief", "team": "enemy", "ship": "fokker-d7", "name": "Turm", "count": 3, "pos": [-1251, 840, -3080], "formation": "vic", "skill": "veteran", "order": "escort:north", "arrival": {"when": {"destroyed": "south"}, "delay": 7}}
+  ],
+  "objectives": [
+    {"id": "south", "type": "destroy", "text": "{#west.bourlon_wood.orders.south}", "targets": ["south"]},
+    {"id": "north", "type": "destroy", "text": "{#west.bourlon_wood.orders.north}", "targets": ["north"], "after": ["south"]},
+    {"id": "home", "type": "reach", "text": "{#west.bourlon_wood.orders.home}", "navs": ["west"], "range": 400, "after": ["north"]}
+  ],
+  "events": [
+    {"when": {"spawned": "relief"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.bourlon_wood.signal.relief}"}}]}
+  ]
+}

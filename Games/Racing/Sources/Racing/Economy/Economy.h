@@ -105,10 +105,38 @@ NSArray<NSValue *> *DealerCatalog(void);
 - (instancetype)initWithDriver:(NSString *)driver design:(CarDesign *)design;
 @end
 
+// MARK: - Career story
+// The returning drivers, their dialogue, and the story beats attached to a circuit.
+@class EventChapter;
+
+@interface CareerCharacter : NSObject
+@property(nonatomic, readonly, copy) NSString *name, *role, *portrait;
+@property(nonatomic, readonly) float hue;
+@end
+
+@interface CareerLine : NSObject
+@property(nonatomic, strong, readonly) CareerCharacter *speaker;
+@property(nonatomic, readonly, copy) NSString *text;
+@end
+
+@interface CareerRaceStory : NSObject
+@property(nonatomic, readonly, copy) NSArray<CareerLine *> *briefing;
+@property(nonatomic, readonly, copy) NSArray<CareerCharacter *> *rivals;
+@property(nonatomic, strong, readonly, nullable) CareerLine *win;
+@end
+
+@interface CareerStory : NSObject
+@property(class, nonatomic, readonly) CareerStory *shared;
+@property(nonatomic, readonly, copy) NSArray<EventChapter *> *chapters;
+@property(nonatomic, strong, readonly, nullable) CareerLine *retry;
+- (nullable CareerRaceStory *)race:(NSString *)identifier;
+@end
+
 // MARK: - CircuitEvent
 // A sanctioned race with free entry and fixed podium prizes.
 @interface CircuitEvent : NSObject
-@property(nonatomic, readonly, copy) NSString *id, *name, *briefing;
+@property(nonatomic, readonly, copy) NSString *id, *name;
+@property(nonatomic, strong, readonly, nullable) CareerRaceStory *story;
 @property(nonatomic, readonly, copy, nullable) NSString *previous;
 @property(nonatomic, readonly) NSInteger track, laps, purse, difficulty, rivalsCount, rivalPerformance;
 @property(nonatomic, readonly) CarClass carClass;
@@ -122,7 +150,6 @@ NSArray<NSValue *> *DealerCatalog(void);
                 difficulty:(NSInteger)difficulty
                rivalsCount:(NSInteger)rivalsCount
           rivalPerformance:(NSInteger)rivalPerformance
-                  briefing:(NSString *)briefing
                   previous:(nullable NSString *)previous;
 - (NSInteger)payoutPosition:(NSInteger)position;
 @end

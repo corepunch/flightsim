@@ -12,6 +12,7 @@ typedef struct {
     NSURL *treeSprite, *buildings;
     NSUInteger treeSpriteRows;
     float width, heightUnit, heightOffset, surroundWidth, surroundHeightOffset;
+    float treeSpacing, surroundTreeSpacing;
     NSUInteger cells, step;
 } TerrainMapData;
 
@@ -95,6 +96,8 @@ static TerrainMapData ReadTerrainMapData(NSURL *metadata) {
         .heightOffset = JSONFloat(map, @"heightOffsetMetres", 0),
         .surroundWidth = JSONFloat(map, @"surroundWidthMetres", 0),
         .surroundHeightOffset = JSONFloat(map, @"surroundHeightOffsetMetres", 0),
+        .treeSpacing = fmaxf(1, JSONFloat(map, @"treeSpacingMetres", 10)),
+        .surroundTreeSpacing = fmaxf(1, JSONFloat(map, @"surroundTreeSpacingMetres", 24)),
     };
     if (!heightmap.length || !(data.width > 0) || !(sampleSpacing > 0) || !(data.heightUnit > 0))
         return (TerrainMapData){0};
@@ -218,10 +221,10 @@ static simd_float3 TreeTint(TerrainRaster raster, simd_float2 uv) {
 
 typedef struct {
     simd_float3 position, normal;
-    simd_float2 uv;
+    simd_float2 uv, detailUV;
 } GroundVertex;
 
-static SCNNode *TexturedNode(NSData *vertices, NSData *indices, NSUInteger indexSize, SCNMaterial *material) {
+static SCNNode *TexturedNode(NSData *vertices, NSData *indices, SCNMaterial *material, BOOL roofDetail) {
     NSUInteger count = vertices.length / sizeof(GroundVertex);
     NSArray *sources = @[
         [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticVertex
@@ -234,8 +237,14 @@ static SCNNode *TexturedNode(NSData *vertices, NSData *indices, NSUInteger index
             vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
             dataOffset:offsetof(GroundVertex, uv) dataStride:sizeof(GroundVertex)],
     ];
-    SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:indices
-        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices.length / (3 * indexSize) bytesPerIndex:indexSize];
+    if (roofDetail) {
+        SCNGeometrySource *detail = [SCNGeometrySource geometrySourceWithData:vertices semantic:SCNGeometrySourceSemanticTexcoord
+            vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
+            dataOffset:offsetof(GroundVertex, detailUV) dataStride:sizeof(GroundVertex)];
+        sources = [sources arrayByAddingObject:detail];
+    }
+    SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
+        primitiveCount:indices.length / (3 * sizeof(uint32_t)) bytesPerIndex:sizeof(uint32_t)];
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:@[element]];
     geometry.materials = @[material];
     return [SCNNode nodeWithGeometry:geometry];
@@ -334,7 +343,8 @@ static SCNNode *TerrainForest(TerrainMapData map, TerrainRaster maskImage, NSURL
                               SCNMaterial *material, BOOL surround, float aspect, simd_float3 sun, float fogEnd) {
     float width = surround ? map.surroundWidth : map.width;
     TerrainRaster tint = ReadTreeTint(groundImage);
-    NSUInteger slots = MAX(1, (NSUInteger)ceilf(width / (surround ? 24 : 10)));
+    float spacing = surround ? map.surroundTreeSpacing : map.treeSpacing;
+    NSUInteger slots = MAX(1, (NSUInteger)ceilf(width / spacing));
     enum { Chunk = 32 };
     SCNNode *forest = [SCNNode node];
     forest.name = @"Satellite forest";
@@ -389,7 +399,7 @@ static SCNNode *GroundNode(NSMutableData *vertices, NSData *indices, NSURL *imag
     material.diffuse.maxAnisotropy = 8;
     material.roughness.contents = @1;
     material.metalness.contents = @0;
-    return TexturedNode(vertices, indices, sizeof(uint32_t), material);
+    return TexturedNode(vertices, indices, material, NO);
 }
 
 static void AddGroundQuad(NSMutableData *indices, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
@@ -443,7 +453,297 @@ static void SetTerrainTexture(SCNMaterialProperty *slot, NSURL *image, SCNWrapMo
     slot.maxAnisotropy = 8;
 }
 
-SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, float fogEnd, simd_float3 sun, id<MTLDevice> device) {
+// MARK: - Terrain buildings
+
+typedef struct {
+    uint32_t start, end, ridge;
+} BuildingWall;
+
+typedef struct {
+    NSData *points, *walls, *roofTriangles;
+    NSUInteger outlineCount;
+    NSInteger front, tint;
+    float height, rise, halfSpan;
+    simd_float2 ridgeCenter, ridgeNormal;
+} BuildingPlan;
+
+typedef struct {
+    NSMutableData *vertices, *indices;
+} BuildingMesh;
+
+enum { BuildingPaletteCount = 16 };
+
+typedef NS_ENUM(NSUInteger, BuildingFacade) {
+    BuildingFront, BuildingSide, BuildingEntrance, BuildingFacadeCount
+};
+
+static float BuildingNumber(NSArray *values, NSUInteger index) {
+    id value = index < values.count ? values[index] : nil;
+    return [value isKindOfClass:NSNumber.class] ? [value floatValue] : NAN;
+}
+
+static BOOL BuildingPoint(id value, simd_float2 *point) {
+    if (![value isKindOfClass:NSArray.class] || [value count] != 2) return NO;
+    *point = simd_make_float2(BuildingNumber(value, 0), BuildingNumber(value, 1));
+    return isfinite(point->x) && isfinite(point->y);
+}
+
+static BOOL BuildingIndex(NSArray *values, NSUInteger slot, NSUInteger count, uint32_t *index) {
+    float value = BuildingNumber(values, slot);
+    if (!(value >= 0 && value < count && value == floorf(value))) return NO;
+    *index = (uint32_t)value;
+    return YES;
+}
+
+static BuildingPlan ReadBuildingPlan(id json, NSUInteger paletteCount) {
+    NSArray *points = JSONArray(json, @"points");
+    NSArray *walls = JSONArray(json, @"walls");
+    NSArray *roof = JSONArray(json, @"roofTriangles");
+    int outlineCount = JSONInt(json, @"outlineCount", 0);
+    int front = JSONInt(json, @"front", -1);
+    int tint = JSONInt(json, @"tint", -1);
+    float height = JSONFloat(json, @"height", 0);
+    if (points.count < 3 || roof.count < 3 || roof.count % 3 || outlineCount < 3 ||
+        (NSUInteger)outlineCount > walls.count || front < -1 || front >= outlineCount ||
+        tint < 0 || (NSUInteger)tint >= paletteCount || !(height > 0) || !isfinite(height))
+        return (BuildingPlan){0};
+
+    NSMutableData *positions = [NSMutableData dataWithLength:points.count * sizeof(simd_float2)];
+    simd_float2 *position = positions.mutableBytes;
+    for (id value in points) {
+        if (!BuildingPoint(value, position++)) return (BuildingPlan){0};
+    }
+    NSMutableData *edges = [NSMutableData dataWithLength:walls.count * sizeof(BuildingWall)];
+    BuildingWall *wall = edges.mutableBytes;
+    for (id edge in walls) {
+        if (![edge isKindOfClass:NSArray.class] || ([edge count] != 2 && [edge count] != 3) ||
+            !BuildingIndex(edge, 0, points.count, &wall->start) ||
+            !BuildingIndex(edge, 1, points.count, &wall->end) || wall->start == wall->end)
+            return (BuildingPlan){0};
+        wall->ridge = wall->end;
+        if ([edge count] == 3 && !BuildingIndex(edge, 2, points.count, &wall->ridge))
+            return (BuildingPlan){0};
+        wall++;
+    }
+    NSMutableData *triangles = [NSMutableData dataWithLength:roof.count * sizeof(uint32_t)];
+    uint32_t *corner = triangles.mutableBytes;
+    for (NSUInteger i = 0; i < roof.count; i++) {
+        if (!BuildingIndex(roof, i, points.count, corner + i)) return (BuildingPlan){0};
+    }
+
+    BuildingPlan plan = {
+        .points = positions, .walls = edges, .roofTriangles = triangles, .outlineCount = outlineCount,
+        .front = front, .tint = tint, .height = height,
+    };
+    NSDictionary *gable = JSONObject(json, @"gable");
+    if (gable) {
+        plan.rise = JSONFloat(gable, @"rise", 0);
+        plan.halfSpan = JSONFloat(gable, @"halfSpan", 0);
+        if (!isfinite(plan.rise) || !isfinite(plan.halfSpan) || !(plan.rise > 0 && plan.halfSpan > 0) ||
+            !BuildingPoint(JSONArray(gable, @"center"), &plan.ridgeCenter) ||
+            !BuildingPoint(JSONArray(gable, @"normal"), &plan.ridgeNormal))
+            return (BuildingPlan){0};
+    }
+    return plan;
+}
+
+static void AddBuildingPolygon(BuildingMesh *mesh, const GroundVertex *vertices, NSUInteger count) {
+    if (count < 3) return;
+    if (!mesh->vertices) {
+        mesh->vertices = [NSMutableData data];
+        mesh->indices = [NSMutableData data];
+    }
+    uint32_t base = (uint32_t)(mesh->vertices.length / sizeof(GroundVertex));
+    [mesh->vertices appendBytes:vertices length:count * sizeof(*vertices)];
+    for (uint32_t i = 1; i + 1 < count; i++) {
+        uint32_t triangle[] = {base, base + i, base + i + 1};
+        [mesh->indices appendBytes:triangle length:sizeof(triangle)];
+    }
+}
+
+static simd_float2 BuildingUV(TerrainMapData map, simd_float2 xz) {
+    return xz / map.width + 0.5f;
+}
+
+static float BuildingGround(TerrainMapData map, simd_float2 xz) {
+    return GroundHeight(map, simd_clamp(BuildingUV(map, xz), 0.0f, 1.0f));
+}
+
+static simd_float3 BuildingRoofPoint(BuildingPlan plan, simd_float2 xz, float eave) {
+    float offset = fabsf(simd_dot(xz - plan.ridgeCenter, plan.ridgeNormal));
+    float lift = plan.rise > 0 ? plan.rise * fmaxf(0, 1 - offset / plan.halfSpan) : 0;
+    return simd_make_float3(xz.x, eave + lift, xz.y);
+}
+
+static GroundVertex BuildingRoofVertex(TerrainMapData map, BuildingPlan plan, simd_float3 p, simd_float3 normal) {
+    simd_float2 xz = p.xz;
+    simd_float2 across = plan.rise > 0 ? plan.ridgeNormal : simd_make_float2(0, 1);
+    simd_float2 along = {across.y, -across.x};
+    simd_float2 local = xz - plan.ridgeCenter;
+    // The survey sets the roof's color. Each detail repeat covers eight tile courses.
+    simd_float2 detail = simd_make_float2(simd_dot(local, along), simd_dot(local, across)) / 3.2f;
+    return (GroundVertex){p, normal, BuildingUV(map, xz), detail};
+}
+
+typedef struct {
+    simd_float2 start;
+    simd_float3 normal;
+    float length, datum;
+} BuildingWallUV;
+
+static const float BuildingFloorHeight = 2.8f;
+
+// Keep the entrance on the ground floor with the same window spacing on
+// either side of a roof ridge.
+static NSUInteger ClipBuildingWall(const simd_float3 *input, NSUInteger count, float height, BOOL above, simd_float3 *output) {
+    NSUInteger written = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        simd_float3 a = input[i], b = input[(i + 1) % count];
+        BOOL keepA = above ? a.y >= height : a.y <= height;
+        BOOL keepB = above ? b.y >= height : b.y <= height;
+        if (keepA) output[written++] = a;
+        if (keepA == keepB) continue;
+        float t = (height - a.y) / (b.y - a.y);
+        if (t > 0 && t < 1) output[written++] = simd_mix(a, b, t);
+    }
+    return written;
+}
+
+static void DrawBuildingWall(BuildingMesh *mesh, const simd_float3 *positions, NSUInteger count,
+                             BuildingWallUV wall, BuildingFacade facade) {
+    GroundVertex vertices[6];
+    for (NSUInteger i = 0; i < count; i++) {
+        simd_float3 p = positions[i];
+        float along = simd_distance(wall.start, p.xz);
+        float spacing = facade == BuildingFront ? 5 : 7;
+        float u = facade == BuildingEntrance ? along / wall.length : (along - wall.length / 2) / spacing + 0.5f;
+        vertices[i] = (GroundVertex){.position = p, .normal = wall.normal, .uv = {u, 1 - (p.y - wall.datum) / BuildingFloorHeight}};
+    }
+    AddBuildingPolygon(mesh, vertices, count);
+}
+
+static void ExtrudeBuilding(TerrainMapData map, BuildingPlan plan, BuildingMesh *roofs, BuildingMesh *walls) {
+    const simd_float2 *points = plan.points.bytes;
+    const BuildingWall *edges = plan.walls.bytes;
+    const uint32_t *triangles = plan.roofTriangles.bytes;
+    float low = INFINITY, high = -INFINITY;
+    for (NSUInteger i = 0; i < plan.outlineCount; i++) {
+        float y = BuildingGround(map, points[edges[i].start]);
+        low = fminf(low, y);
+        high = fmaxf(high, y);
+    }
+    float eave = fmaxf(low + plan.height, high + 1.5f);
+    NSUInteger triangleCount = plan.roofTriangles.length / (3 * sizeof(*triangles));
+    for (NSUInteger i = 0; i < triangleCount; i++, triangles += 3) {
+        simd_float2 a = points[triangles[0]], b = points[triangles[1]], c = points[triangles[2]];
+        simd_float3 p = BuildingRoofPoint(plan, a, eave), q = BuildingRoofPoint(plan, b, eave), r = BuildingRoofPoint(plan, c, eave);
+        simd_float3 normal = simd_cross(q - p, r - p);
+        if (normal.y <= 0) continue;
+        normal = simd_normalize(normal);
+        GroundVertex vertices[] = {
+            BuildingRoofVertex(map, plan, p, normal), BuildingRoofVertex(map, plan, q, normal),
+            BuildingRoofVertex(map, plan, r, normal),
+        };
+        AddBuildingPolygon(roofs, vertices, 3);
+    }
+
+    NSUInteger wallCount = plan.walls.length / sizeof(*edges);
+    for (NSUInteger i = 0; i < wallCount; i++) {
+        BuildingWall edge = edges[i];
+        simd_float2 start = points[edge.start], end = points[edge.end];
+        simd_float2 direction = end - start;
+        float length = simd_length(direction);
+        if (!(length > 0)) continue;
+        BOOL front = (NSInteger)i == plan.front;
+        float datum = front ? fmaxf(low, BuildingGround(map, (start + end) / 2)) : low;
+        simd_float3 normal = simd_make_float3(-direction.y, 0, direction.x) / length;
+        BuildingWallUV uv = {start, normal, length, datum};
+        uint32_t ends[] = {edge.start, edge.ridge, edge.end};
+        NSUInteger segments = edge.ridge == edge.end ? 1 : 2;
+        for (NSUInteger j = 0; j < segments; j++) {
+            simd_float2 a = points[ends[j]], b = points[ends[j + 1]];
+            simd_float3 quad[] = {
+                BuildingRoofPoint(plan, a, eave), {a.x, BuildingGround(map, a) - 0.5f, a.y},
+                {b.x, BuildingGround(map, b) - 0.5f, b.y}, BuildingRoofPoint(plan, b, eave),
+            };
+            if (!front) {
+                DrawBuildingWall(&walls[BuildingSide], quad, 4, uv, BuildingSide);
+                continue;
+            }
+            simd_float3 below[6], above[6], entrance[6], upper[6];
+            float nextFloor = datum + BuildingFloorHeight;
+            NSUInteger lowerCount = ClipBuildingWall(quad, 4, datum, NO, below);
+            NSUInteger aboveCount = ClipBuildingWall(quad, 4, datum, YES, above);
+            NSUInteger entryCount = ClipBuildingWall(above, aboveCount, nextFloor, NO, entrance);
+            NSUInteger upperCount = ClipBuildingWall(above, aboveCount, nextFloor, YES, upper);
+            DrawBuildingWall(&walls[BuildingFront], below, lowerCount, uv, BuildingFront);
+            DrawBuildingWall(&walls[BuildingEntrance], entrance, entryCount, uv, BuildingEntrance);
+            DrawBuildingWall(&walls[BuildingFront], upper, upperCount, uv, BuildingFront);
+        }
+    }
+}
+
+static SCNMaterial *BuildingMaterial(void) {
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelPhysicallyBased;
+    material.roughness.contents = @1;
+    material.metalness.contents = @0;
+    return material;
+}
+
+static SCNNode *TerrainBuildings(TerrainMapData map, NSURL *groundImage, NSURL *buildingTextures) {
+    NSData *data = [NSData dataWithContentsOfURL:map.buildings];
+    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    NSArray *palette = JSONArray(json, @"palette"), *buildings = JSONArray(json, @"buildings");
+    if (JSONInt(json, @"version", 0) != 1 || !palette.count || palette.count > BuildingPaletteCount || !buildings.count) {
+        NSLog(@"Terrain: invalid building plans at %@", map.buildings.path);
+        return nil;
+    }
+    NSMutableArray<SKColor *> *colors = [NSMutableArray arrayWithCapacity:palette.count];
+    for (id color in palette) {
+        if (![color isKindOfClass:NSArray.class] || [color count] != 3) return nil;
+        float r = BuildingNumber(color, 0), g = BuildingNumber(color, 1), b = BuildingNumber(color, 2);
+        if (!(r >= 0 && r <= 255 && g >= 0 && g <= 255 && b >= 0 && b <= 255)) return nil;
+        [colors addObject:[SKColor colorWithRed:r / 255 green:g / 255 blue:b / 255 alpha:1]];
+    }
+
+    BuildingMesh roofs = {0}, walls[BuildingPaletteCount][BuildingFacadeCount] = {0};
+    NSUInteger skipped = 0;
+    for (id record in buildings) @autoreleasepool {
+        BuildingPlan plan = ReadBuildingPlan(record, colors.count);
+        if (plan.points) ExtrudeBuilding(map, plan, &roofs, walls[plan.tint]);
+        else skipped++;
+    }
+    if (skipped) NSLog(@"Terrain: skipped %lu invalid building plans at %@", (unsigned long)skipped, map.buildings.path);
+
+    SCNNode *node = [SCNNode node];
+    node.name = @"Terrain buildings";
+    if (roofs.indices.length) {
+        SCNMaterial *roof = BuildingMaterial();
+        SetTerrainTexture(roof.diffuse, groundImage, SCNWrapModeClamp);
+        SetTerrainTexture(roof.multiply, [buildingTextures URLByAppendingPathComponent:@"Roof.png"], SCNWrapModeRepeat);
+        roof.multiply.mappingChannel = 1;
+        [node addChildNode:TexturedNode(roofs.vertices, roofs.indices, roof, YES)];
+    }
+    NSArray *facades = @[@"Front.png", @"Side.png", @"Entrance.png"];
+    for (NSUInteger style = 0; style < BuildingFacadeCount; style++) {
+        NSURL *texture = [buildingTextures URLByAppendingPathComponent:facades[style]];
+        SCNWrapMode wrap = style == BuildingEntrance ? SCNWrapModeClamp : SCNWrapModeRepeat;
+        for (NSUInteger tint = 0; tint < colors.count; tint++) {
+            BuildingMesh mesh = walls[tint][style];
+            if (!mesh.indices.length) continue;
+            SCNMaterial *wall = BuildingMaterial();
+            wall.multiply.contents = colors[tint];
+            SetTerrainTexture(wall.diffuse, texture, wrap);
+            SetTerrainTexture(wall.emission, texture, wrap);
+            wall.emission.intensity = 0.08;
+            [node addChildNode:TexturedNode(mesh.vertices, mesh.indices, wall, NO)];
+        }
+    }
+    return node;
+}
+
+SCNNode *TerrainMapNode(NSURL *metadata, NSURL *buildingTextures, BOOL trees, float fogEnd, simd_float3 sun, id<MTLDevice> device) {
     TerrainMapData map = ReadTerrainMapData(metadata);
     if (!map.cells) {
         NSLog(@"Terrain: invalid heightmap at %@", metadata.path);
@@ -455,7 +755,10 @@ SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, float fogEnd, simd_float3 s
     SCNNode *node = CentralGround(map, groundImage);
     SCNNode *surround = SurroundGround(map, surroundImage);
     if (surround) [node addChildNode:surround];
-    if (map.buildings) {
+    if ([map.buildings.pathExtension isEqualToString:@"json"]) {
+        SCNNode *buildings = TerrainBuildings(map, groundImage, buildingTextures);
+        if (buildings) [node addChildNode:buildings];
+    } else if (map.buildings) {
         NSError *error = nil;
         SCNScene *scene = [SCNScene sceneWithURL:map.buildings options:nil error:&error];
         if (scene) {
@@ -469,11 +772,10 @@ SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, float fogEnd, simd_float3 s
                     if ([material.name isEqualToString:@"terrain_roof"]) {
                         SetTerrainTexture(material.diffuse, groundImage, SCNWrapModeClamp);
                     } else if ([material.name hasPrefix:@"wall_"]) {
-                        NSString *name = [material.name stringByAppendingPathExtension:@"png"];
-                        NSURL *facade = [directory URLByAppendingPathComponent:name];
+                        NSURL *facade = [directory URLByAppendingPathComponent:[material.name stringByAppendingPathExtension:@"png"]];
+                        if (![facade checkResourceIsReachableAndReturnError:NULL]) continue;
                         SCNWrapMode wrap = [material.name hasSuffix:@"_entry"] ? SCNWrapModeClamp : SCNWrapModeRepeat;
                         SetTerrainTexture(material.diffuse, facade, wrap);
-                        // A little sky fill keeps shaded walls readable against the cliff.
                         SetTerrainTexture(material.emission, facade, wrap);
                         material.emission.intensity = 0.08;
                     }

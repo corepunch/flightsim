@@ -1,6 +1,7 @@
 #import "Render.h"
 #import "Shared.h"
 #import "Common.h"
+#import <ImageIO/ImageIO.h>
 #import <mach/mach.h>
 #import <QuartzCore/CAMetalLayer.h>
 
@@ -41,7 +42,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 
 // Scenery is game data: an authored model with a panorama, or the procedural terrain
 // with its own sky dome. This view owns whichever the level asks for, and the haze.
-@interface WorldBackdrop : NSObject
+@interface WorldBackdrop : NSObject <WorldRenderer>
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) LevelEnvironment definition;
 @property (nonatomic, readonly) NSURL *sky;
@@ -51,7 +52,9 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                          treeCells:(NSUInteger)treeCells mapTexels:(NSUInteger)mapTexels hdr:(BOOL)hdr
                       fixedTerrain:(BOOL)fixedTerrain;
 @end
-@implementation WorldBackdrop
+@implementation WorldBackdrop {
+    BSPWorld *_bspWorld;
+}
 
 // A path can keep all the assets for a landscape in its own directory.
 static NSURL *BackdropAsset(NSString *name, NSString *folder, NSString *extension) {
@@ -158,8 +161,32 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
             _node = _terrain.node;
         } else if (definition.terrainMap.length) {
             NSURL *map = BackdropAsset(definition.terrainMap, @"Terrain", @"json");
-            _node = (map ? TerrainMapNode(map, treeCells > 0, definition.fogEnd > definition.fogStart ? definition.fogEnd : 0, BackdropSunDirection(), device) : nil) ?: [SCNNode node];
+            NSURL *buildingTextures = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"Terrain/Buildings" isDirectory:YES];
+            _node = (map ? TerrainMapNode(map, buildingTextures, treeCells > 0, definition.fogEnd > definition.fogStart ? definition.fogEnd : 0, BackdropSunDirection(), device) : nil) ?: [SCNNode node];
             if (!map) NSLog(@"Could not load terrain map %@", definition.terrainMap);
+        } else if (definition.bsp.length) {
+            NSURL *url=BackdropAsset(definition.bsp, @"Maps", @"bsp");
+            NSError *error=nil;
+            BSPWorld *world=url ? [[BSPWorld alloc] initWithURL:url unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
+                NSString *asset=[name hasPrefix:@"textures/"] ? [name substringFromIndex:@"textures/".length] : name;
+                NSString *directory=[@"Textures" stringByAppendingPathComponent:asset.stringByDeletingLastPathComponent];
+                NSURL *texture=FSURL(directory,asset.lastPathComponent,@"png") ?:
+                    FSURL(directory,asset.lastPathComponent,@"tga") ?: FSURL(directory,asset.lastPathComponent,@"jpg");
+                CGImageSourceRef src=texture ? CGImageSourceCreateWithURL((__bridge CFURLRef)texture,NULL) : NULL;
+                NSDictionary *info=src ? CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL)) : nil;
+                if (src) CFRelease(src);
+                SCNMaterial *m=[SCNMaterial material];
+                m.lightingModelName=SCNLightingModelConstant;
+                m.diffuse.contents=texture ?: [SKColor grayColor];
+                m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
+                m.diffuse.mipFilter=SCNFilterModeLinear;
+                *size=info ? CGSizeMake([info[(__bridge id)kCGImagePropertyPixelWidth] doubleValue],
+                                        [info[(__bridge id)kCGImagePropertyPixelHeight] doubleValue]) : CGSizeMake(1,1);
+                return m;
+            } error:&error] : nil;
+            _bspWorld=world;
+            _node=world.node ?: [SCNNode node];
+            if (!world) NSLog(@"Could not load BSP world %@: %@",definition.bsp,error.localizedDescription ?: @"file missing");
         } else {
             NSURL *url = BackdropAsset(definition.model, @"Models", @"scn");
             SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:nil] : nil;
@@ -179,10 +206,20 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
             SCNNode *cloud = placement.size.z > 0 ? BackdropCloudVolume(placement, definition, device) : BackdropCloud(placement);
             if (cloud) [_skyClouds addChildNode:cloud];
         }
+        SCNNode *root=[SCNNode node];
+        [root addChildNode:_node];
+        [root addChildNode:_skyClouds];
+        if (_terrain) [root addChildNode:_terrain.skyNode];
+        _node=root;
         _sky = BackdropAsset(definition.sky, @"Textures", @"jpg");
     }
     return self;
 }
+- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    [_terrain updateForCamera:camera viewport:viewport time:time];
+    [_bspWorld updateForCamera:camera viewport:viewport time:time];
+}
+- (void)bakeWithQueue:(id<MTLCommandQueue>)queue { [_terrain bakeWithQueue:queue]; }
 @end
 
 @implementation SceneKitRefresh {
@@ -363,6 +400,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
     _world = [SCNNode node];
     _world.name = @"World";
     [_scene.rootNode addChildNode:_world];
+    _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode];
     [_pending addObject:_scene];
     [_pending addObjectsFromArray:[_fx warmupNodes]];
 }
@@ -394,6 +432,21 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
     [SCNTransaction commit];
     [SCNTransaction flush];
     _postPending = YES;
+}
+
+- (SCNNode *)localWorld { return _world; }
+- (Effects *)localEffects { return _fx; }
+
+- (void)buildLocalWorld {
+    _scene = [SCNScene scene];
+    _cameraNode = [self makeCamera:NO];
+    _cameraNode.camera.zFar = 125;
+    [_scene.rootNode addChildNode:_cameraNode];
+    _world = [SCNNode node];
+    _world.name = @"Local World";
+    [_scene.rootNode addChildNode:_world];
+    _worldScene=[[WorldScene alloc] initWithParent:_world];
+    _fx = [[Effects alloc] initWithScene:_scene];
 }
 
 - (void)buildStudio {
@@ -444,7 +497,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
 }
 
 - (void)registerEnvironment:(LevelEnvironment)environment {
-    if (!environment.model.length && !environment.terrain && !environment.terrainMap.length) return;
+    if (!environment.model.length && !environment.terrain && !environment.terrainMap.length && !environment.bsp.length) return;
     _nextBackdrop = [[WorldBackdrop alloc] initWithDefinition:environment device:_device
                                                         cells:(NSUInteger)MAX(0, _terrainGrid.integer)
                                                     treeCells:(NSUInteger)MAX(0, _terrainTrees.integer)
@@ -452,7 +505,6 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
                                                  fixedTerrain:_terrainFixed.integer != 0];
     @synchronized (_pending) {
         [_pending addObject:_nextBackdrop.node];
-        if (_nextBackdrop.terrain) [_pending addObject:_nextBackdrop.terrain.skyNode];
     }
 }
 
@@ -541,7 +593,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
     _world = [SCNNode node];
     _world.name = @"World";
     [_scene.rootNode addChildNode:_world];
-    [_backdrop.node removeFromParentNode];
+    _worldScene.renderer = _nextBackdrop;
     _backdrop = _nextBackdrop;
     _nextBackdrop = nil;
     _scene.fogStartDistance = _backdrop ? _backdrop.definition.fogStart : 0;
@@ -557,11 +609,8 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
         _scene.lightingEnvironment.intensity = 0.8;
         [_dust removeFromParentNode];
         _dust = nil;
-        [_world addChildNode:_backdrop.node];
-        [_world addChildNode:_backdrop.skyClouds];
         if (_backdrop.terrain) {
             _backdrop.terrain.sunDirection = self.sunDirection;
-            [_world addChildNode:_backdrop.terrain.skyNode];
         }
     }
     _postPending = NO;
@@ -600,6 +649,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
 - (void)clearWorld {
     [_trails removeAllObjects];
     [_entities removeAllObjects];
+    _worldScene.renderer = nil;
     [_world removeFromParentNode];
     _world = nil;
     if (_backdrop) {
@@ -780,7 +830,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
     }
     _sky.node.simdPosition = c.origin;
     if (_dust) [_sky updateDust:_dust cameraPosition:c.origin velocity:c.velocity];
-    [_backdrop.terrain updateForCamera:_cameraNode viewport:self.drawableSize time:_time];
+    [_worldScene updateForCamera:_cameraNode viewport:self.drawableSize time:_time];
 }
 
 - (SCNNode *)nodeFor:(uint16_t)key {
@@ -911,7 +961,7 @@ static SCNNode *BackdropCloud(LevelCloud *definition) {
 }
 
 - (void)bakeTerrainWithQueue:(id<MTLCommandQueue>)queue {
-    [_backdrop.terrain bakeWithQueue:queue];
+    [_worldScene bakeWithQueue:queue];
 }
 
 @end

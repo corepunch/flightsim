@@ -1,0 +1,39 @@
+{
+  "name": "18-argonne-opening",
+  "title": "{#west.argonne_opening.title}",
+  "seed": 19180942,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/MeuseArgonne/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 1271,
+    "fogEnd": 4100,
+    "sunStrength": 0.41,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-1030, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -90], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [6290, 735, 1184], "facing": [0.75, 0, -0.7]},
+  "entities": [],
+  "navs": [
+    {"id": "wood", "name": "Bois de Montfaucon", "pos": [6450, 625, 154]},
+    {"id": "hill", "name": "Montfaucon", "pos": [7360, 670, -246]},
+    {"id": "home", "name": "Malancourt", "pos": [7750, 650, 2374]}
+  ],
+  "waves": [
+    {"id": "cover", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [6290, 710, 1474], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "low", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 3, "pos": [7590, 590, 574], "formation": "line-astern", "skill": "regular", "order": "attack-fighters"},
+    {"id": "higher", "team": "enemy", "ship": "fokker-d7", "name": "Habicht", "count": 3, "pos": [6160, 950, -1076], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"objective": "observe"}}}
+  ],
+  "objectives": [
+    {"id": "observe", "type": "reach", "text": "{#west.argonne_opening.orders.observe}", "navs": ["wood", "hill"], "range": 400},
+    {"id": "clear", "type": "destroy", "text": "{#west.argonne_opening.orders.clear}", "targets": ["higher"], "percent": 66, "after": ["observe"]},
+    {"id": "home", "type": "reach", "text": "{#west.argonne_opening.orders.home}", "navs": ["home"], "range": 490, "after": ["clear"]}
+  ],
+  "events": [
+    {"when": {"spawned": "higher"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.argonne_opening.signal.high}"}}]}
+  ]
+}

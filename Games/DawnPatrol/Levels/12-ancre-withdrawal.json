@@ -1,0 +1,38 @@
+{
+  "name": "12-ancre-withdrawal",
+  "title": "{#west.ancre_withdrawal.title}",
+  "seed": 19180336,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Somme/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 1271,
+    "fogEnd": 4100,
+    "sunStrength": 0.41,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-1450, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -560], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [573, 545, -825], "facing": [-1, 0, 0.3]},
+  "entities": [],
+  "navs": [
+    {"id": "ridge", "name": "Aveluy", "pos": [-637, 490, 75]},
+    {"id": "crossing", "name": "Albert", "pos": [-2777, 485, 1495]}
+  ],
+  "waves": [
+    {"id": "dispatch", "team": "friend", "ship": "se5a", "name": "Kite", "count": 2, "pos": [343, 515, -735], "formation": "line-astern", "skill": "regular", "order": "patrol:ridge,crossing"},
+    {"id": "chase", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 2, "pos": [903, 675, -1425], "formation": "vic", "skill": "regular", "order": "strike:dispatch"},
+    {"id": "crosscut", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 3, "pos": [-1807, 600, -345], "formation": "vic", "skill": "regular", "order": "strike:dispatch", "arrival": {"when": {"time": 23}}},
+    {"id": "tail", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 3, "pos": [-1067, 710, 1765], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 48}}}
+  ],
+  "objectives": [
+    {"id": "escort", "type": "escort", "text": "{#west.ancre_withdrawal.orders.escort}", "targets": ["dispatch"], "navs": ["crossing"], "range": 570, "depart": true},
+    {"id": "chase", "type": "destroy", "text": "{#west.ancre_withdrawal.orders.chase}", "targets": ["chase"]}
+  ],
+  "events": [
+    {"when": {"spawned": "crosscut"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.ancre_withdrawal.signal.cut}"}}]}
+  ]
+}

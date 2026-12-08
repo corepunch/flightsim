@@ -36,18 +36,14 @@
     if ([self lockReason:event] || !window) return;
     Profile *profile = Profile.shared;
     OwnedCar *car = profile.selectedCar;
-    NSMutableArray *rivals = [NSMutableArray array];
-    for (EventRival *rival in event.rivals)
-        [rivals addObject:[[Entrant alloc] initWithName:rival.driver design:rival.design]];
     RaceConfig *config = [[RaceConfig alloc] initWithDefinition:[TrackMaps definition:event.track]
                                                          player:car.design
-                                                         rivals:rivals];
-    config.laps = event.laps;
-    config.difficulty = event.difficulty;
+                                                          event:event];
     config.assist = profile.assist;
     config.playerBoostMultiplier = car.loadout.soloBoostMultiplier;
     config.playerName = profile.driver;
     GameViewController *game = [[GameViewController alloc] initWithConfig:config];
+    game.careerStory = event.story;
     game.onFinish = ^NSArray<ResultLine *> *(RaceResult *result) {
         ProfilePrize prize = [profile recordEvent:event position:result.position];
         NSString *title = result.position <= 3
@@ -57,10 +53,6 @@
             arrayWithObject:[[ResultLine alloc] initWithTitle:title
                                                         value:EconomyCredits(prize.prize)
                                                         color:prize.prize > 0 ? UI.amber : UI.dim]];
-        if (result.position == 1 && [event.id isEqualToString:Events.all.lastObject.id])
-            [lines addObject:[[ResultLine alloc] initWithTitle:@"MARA VOSS"
-                                                         value:@"The workshop is ours."
-                                                         color:UI.green]];
         if (prize.bonus > 0)
             [lines addObject:[[ResultLine alloc] initWithTitle:@"FIRST WIN BONUS"
                                                          value:EconomyCredits(prize.bonus)
@@ -284,6 +276,95 @@
 }
 @end
 
+@interface CareerBriefingController : ScreenController
+- (instancetype)initWithEvent:(CircuitEvent *)event;
+@end
+
+@implementation CareerBriefingController {
+    CircuitEvent *_event;
+}
+- (instancetype)initWithEvent:(CircuitEvent *)event {
+    if ((self = [super initWithNibName:nil bundle:nil])) _event = event;
+    return self;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    CircuitEvent *event = _event;
+    NSString *problem = [RaceLauncher lockReason:event];
+    TrackPath *path = [TrackMaps path:[TrackMaps definition:event.track]];
+    UILabel *place =
+        [UI caps:[NSString stringWithFormat:@"%@  ·  %ld LAPS  ·  %.1f KM",
+                                            [TrackMaps definition:event.track].name.uppercaseString,
+                                            (long)event.laps, path.totalLength / 1000]
+             size:10
+            color:UI.cyan];
+    TrackMapView *map = [TrackMaps map:event.track size:120];
+    UIStackView *mapRow = [UI stack:@[ [UIView new], map, [UIView new] ]
+                               axis:UILayoutConstraintAxisHorizontal
+                            spacing:8
+                          alignment:UIStackViewAlignmentCenter];
+    mapRow.distribution = UIStackViewDistributionEqualCentering;
+    NSMutableArray *cards = [NSMutableArray array];
+    for (NSInteger p = 1; p <= 3; p++) {
+        CardView *card = [[CardView alloc] initWithRaised:NO];
+        UILabel *label = [UI caps:[UI ordinal:p] size:10 color:p == 1 ? UI.amber : UI.dim];
+        label.textAlignment = NSTextAlignmentCenter;
+        UILabel *value = [UI label:EconomyCredits([event payoutPosition:p])
+                              font:[UI digits:15 weight:UIFontWeightHeavy]
+                             color:p == 1 ? UI.amber : UIColor.whiteColor
+                             align:NSTextAlignmentCenter];
+        [card fillWith:[UI stack:@[ label, value ]
+                                axis:UILayoutConstraintAxisVertical
+                             spacing:4
+                           alignment:UIStackViewAlignmentFill]
+                 inset:10];
+        [cards addObject:card];
+    }
+    UIStackView *payouts = [UI stack:cards
+                                axis:UILayoutConstraintAxisHorizontal
+                             spacing:8
+                           alignment:UIStackViewAlignmentFill];
+    payouts.distribution = UIStackViewDistributionFillEqually;
+    NSMutableArray<UIView *> *briefing = [NSMutableArray array];
+    if (problem) {
+        [briefing addObject:[UI body:@"Win the previous race to unlock this briefing." size:15 color:UI.dim]];
+    } else {
+        for (CareerLine *line in event.story.briefing)
+            [briefing addObject:[[CareerDialogueView alloc] initWithLine:line compact:NO]];
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (EventRival *rival in event.rivals) [names addObject:rival.driver];
+        [briefing addObject:[UI caps:@"STARTING GRID" size:11 color:UI.cyan]];
+        [briefing addObject:[UI body:[names componentsJoinedByString:@"  ·  "] size:13 color:UI.dim]];
+    }
+    NSMutableArray<UIView *> *details = [NSMutableArray arrayWithArray:@[place, mapRow, payouts]];
+    if (![Profile.shared hasWon:event])
+        [details addObject:[UI body:[NSString stringWithFormat:@"First win bonus  %@",
+                                                         EconomyCredits(EconomyRound((float)event.purse * 0.5f))]
+                                     size:13 color:UI.dim]];
+    place.numberOfLines = 0;
+    [self show:@"briefing"
+        values:@{@"title": event.name, @"kicker": problem ?: @"CAREER  ·  FREE ENTRY", @"canRace": @(!problem)}
+         views:@{
+            @"dialogue": [UI scrollColumn:[UI stack:briefing axis:UILayoutConstraintAxisVertical
+                                           spacing:9 alignment:UIStackViewAlignmentFill] centered:NO],
+            @"circuit": [UI scrollColumn:[UI stack:details axis:UILayoutConstraintAxisVertical
+                                          spacing:10 alignment:UIStackViewAlignmentFill] centered:NO]
+         }];
+}
+- (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
+    if ([action isEqualToString:@"race"]) {
+        UINavigationController *navigation = self.navigationController;
+        if ([RaceLauncher lockReason:_event] || !self.viewIfLoaded.window || navigation.viewControllers.count < 2)
+            return;
+        UIViewController *events = navigation.viewControllers[navigation.viewControllers.count - 2];
+        [navigation popViewControllerAnimated:NO];
+        [RaceLauncher circuit:_event from:events];
+    } else {
+        [super screen:screen perform:action];
+    }
+}
+@end
+
 @interface EventsViewController ()
 @property(nonatomic, strong) Profile *profile;
 @property(nonatomic, strong) SegmentSwitch *switcher;
@@ -399,10 +480,13 @@
         ClassBadge *badge = [ClassBadge new];
         [badge setClass:tier text:@"CLASS"];
         [header addArrangedSubview:badge];
-        [header addArrangedSubview:[UI caps:Events.chapters[chapter].title size:10 color:UI.faint]];
+        EventChapter *storyChapter = chapter < Events.chapters.count ? Events.chapters[chapter] : nil;
+        if (storyChapter.title.length)
+            [header addArrangedSubview:[UI caps:storyChapter.title size:10 color:UI.faint]];
         [header addArrangedSubview:[UIView new]];
         [self.content addArrangedSubview:header];
-        [self.content addArrangedSubview:[UI body:Events.chapters[chapter].briefing size:13 color:UI.dim]];
+        if (storyChapter.briefing.length)
+            [self.content addArrangedSubview:[UI body:storyChapter.briefing size:13 color:UI.dim]];
         for (CircuitEvent *event in Events.all)
             if (event.carClass == tier) {
                 EventCard *card = [[EventCard alloc] initWithEvent:event];
@@ -414,87 +498,8 @@
     }
 }
 - (void)openEvent:(CircuitEvent *)event {
-    TrackPath *path = [TrackMaps path:[TrackMaps definition:event.track]];
-    UILabel *title = [UI label:event.name
-                          font:[UI font:24 weight:UIFontWeightBlack wide:YES]
-                         color:UIColor.whiteColor
-                         align:NSTextAlignmentLeft];
-    UILabel *place =
-        [UI caps:[NSString stringWithFormat:@"%@  ·  %ld LAPS  ·  %.1f KM",
-                                            [TrackMaps definition:event.track].name.uppercaseString,
-                                            (long)event.laps, path.totalLength / 1000]
-             size:10
-            color:UI.cyan];
-    TrackMapView *map = [TrackMaps map:event.track size:120];
-    UIStackView *mapRow = [UI stack:@[ [UIView new], map, [UIView new] ]
-                               axis:UILayoutConstraintAxisHorizontal
-                            spacing:8
-                          alignment:UIStackViewAlignmentCenter];
-    mapRow.distribution = UIStackViewDistributionEqualCentering;
-    NSMutableArray *cards = [NSMutableArray array];
-    for (NSInteger p = 1; p <= 3; p++) {
-        CardView *card = [[CardView alloc] initWithRaised:NO];
-        UILabel *label = [UI caps:[UI ordinal:p] size:10 color:p == 1 ? UI.amber : UI.dim];
-        label.textAlignment = NSTextAlignmentCenter;
-        UILabel *value = [UI label:EconomyCredits([event payoutPosition:p])
-                              font:[UI digits:15 weight:UIFontWeightHeavy]
-                             color:p == 1 ? UI.amber : UIColor.whiteColor
-                             align:NSTextAlignmentCenter];
-        [card fillWith:[UI stack:@[ label, value ]
-                                axis:UILayoutConstraintAxisVertical
-                             spacing:4
-                           alignment:UIStackViewAlignmentFill]
-                 inset:10];
-        [cards addObject:card];
-    }
-    UIStackView *payouts = [UI stack:cards
-                                axis:UILayoutConstraintAxisHorizontal
-                             spacing:8
-                           alignment:UIStackViewAlignmentFill];
-    payouts.distribution = UIStackViewDistributionFillEqually;
-    NSMutableArray *notes =
-        [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"Mara Voss: “%@”", event.briefing]];
-    if (![self.profile hasWon:event])
-        [notes addObject:[NSString stringWithFormat:@"First win pays a bonus of %@.",
-                                                    EconomyCredits(EconomyRound((float)event.purse * 0.5f))]];
-    [notes addObject:[NSString stringWithFormat:@"%ld rivals. Best lap and podium shown at the finish.",
-                                                (long)event.rivalsCount]];
-    UILabel *body = [UI body:[notes componentsJoinedByString:@" "] size:13 color:UI.dim];
-    GlowButton *start = [[GlowButton alloc] initWithTitle:@"START  ·  FREE ENTRY"
-                                                     tint:UI.cyan
-                                                   filled:YES
-                                                     size:16];
-    [start.heightAnchor constraintEqualToConstant:58].active = YES;
-    NSString *problem = [RaceLauncher lockReason:event];
-    UILabel *warning = [UI caps:problem ?: @"" size:10 color:UI.magenta];
-    warning.numberOfLines = 2;
-    warning.hidden = problem == nil;
-    start.enabled = problem == nil;
-    title.numberOfLines = 0;
-    place.numberOfLines = 0;
-    UIStackView *track = [UI stack:@[ title, place, mapRow ]
-                              axis:UILayoutConstraintAxisVertical
-                           spacing:8
-                         alignment:UIStackViewAlignmentFill];
-    UIStackView *details = [UI stack:@[ payouts, body, warning, start ]
-                                axis:UILayoutConstraintAxisVertical
-                             spacing:12
-                           alignment:UIStackViewAlignmentFill];
-    SheetController *sheet =
-        [[SheetController alloc] initWithContent:[UI columns:track
-                                                         trailing:details
-                                                     leadingShare:0.38
-                                                          spacing:20
-                                                        alignment:UIStackViewAlignmentCenter]];
-    __weak typeof(self) weak = self;
-    __weak SheetController *weakSheet = sheet;
-    start.onTap = ^{
-        [weakSheet closeThen:^{
-            typeof(self) self = weak;
-            if (self) [RaceLauncher circuit:event from:self];
-        }];
-    };
-    [self presentViewController:sheet animated:YES completion:nil];
+    [self.navigationController pushViewController:[[CareerBriefingController alloc] initWithEvent:event]
+                                         animated:YES];
 }
 - (void)buildStreet {
     UILabel *intro =

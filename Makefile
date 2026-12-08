@@ -11,7 +11,7 @@ ENGINE_DIRS := $(filter-out Sources/Shared/,$(wildcard Sources/*/))
 # Sources/Mission is the mission runtime for game modules: it compiles with
 # the game modules' Foundation-only flags, not the engine's.
 MISSION_SOURCES := $(wildcard Sources/Mission/*.m)
-ENGINE_SOURCES := $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m))
+ENGINE_SOURCES = $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m)) $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
 
 # A folder in Games/ with a Game/ module or a game.json is a game; everything
 # else in it is data (Tools/bundle-resources.sh). game.json "packages" (plus
@@ -33,7 +33,7 @@ PACKAGES := $(call package_folders,$(GAMES))
 PACKAGE_INCLUDES := $(addprefix -IPackages/,$(PACKAGES))
 # Every game with a module, and the game whose module a game runs (its own, else its base's).
 MODULE_GAMES := $(notdir $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
-game_module_of = $(if $(wildcard Games/$(1)/Game/),$(1),$(shell plutil -extract base raw -o - Games/$(1)/game.json 2>/dev/null))
+game_module_of = $(lastword $(shell Tools/packages.py modules $(1)))
 game_flags = -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES) -IGames/$(1)/Game
 MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
 

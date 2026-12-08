@@ -1,0 +1,18 @@
+{
+  "displayName": "Fw 190 A-8",
+  "mesh": "Fw190Wurger",
+  "texture": "",
+  "radius": 5.4,
+  "cockpitEye": [0, 1.05, 0.1],
+  "propellerHubs": [[0, 0.08, -4.15]],
+  "propellerRadius": 1.66,
+  "propellerBlades": 3,
+  "guns": [[-1.52, -0.23, -1.37], [1.52, -0.23, -1.37]],
+  "gun": {"speed": 815, "life": 0.84, "energy": 0.017, "recharge": 0.28, "interval": 0.097, "damage": 0.18, "assist": 4},
+  "params": {"maxSpeed": 178, "turnRate": 0.94, "pitchRate": 0.81, "yawRate": 0.59, "rollRate": 2.7, "agility": 4.5, "grip": 0.67, "stallSpeed": 45, "gravity": 9.81},
+  "ai": {"maxSpeed": 164},
+  "aiGun": {"interval": 0.23, "damage": 0.058},
+  "hull": 1.2,
+  "shield": 0,
+  "secondary": {"rounds": 0}
+}

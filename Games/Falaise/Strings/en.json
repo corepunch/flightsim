@@ -1,0 +1,30 @@
+{
+  "strings": {
+    "game.title": "Falaise",
+    "game.weapon.none": "None",
+    "game.kicker": "1944",
+    "game.unit": "NINTH AIR FORCE / BLUE FLIGHT",
+    "menu.unit": "NINTH AIR FORCE / BLUE FLIGHT",
+    "menu.wordmark": ["FALAISE", "1944"],
+    "briefing.map_player": "BLUE 1",
+    "loading.charting_starfield": "Falaise · August 1944",
+    "loading.plotting_capital_ships": "P-38J Lightning / Bf 109 G-6",
+    "loading.tips": ["Blue 2 starts close to your left. Keep him in sight.", "The first pair is already inbound. Check the nose as soon as you enter the cockpit.", "Watch northeast for the second German flight."],
+    "loading.mission_kicker": "FALAISE / %02lu",
+    "missions.kicker": "NORMANDY / 1944",
+    "controls.kicker": "FALAISE / FLIGHT CONTROLS",
+    "browser.kicker": "FALAISE / LAN",
+    "falaise.aircraft.friendly": "Allied fighter",
+    "falaise.aircraft.enemy": "German fighter",
+    "falaise.sortie.title": "Interception over Falaise",
+    "falaise.sortie.situation": "August 1944. Ninth Air Force Lightnings are supporting the Allied advance in Normandy. In this fictional sortie, you and Blue 2 are already airborne south of Falaise. Two Bf 109s are bearing down on you.",
+    "falaise.sortie.approach": "Meet the first pair over Falaise. Watch for a second flight northeast of town.",
+    "falaise.sortie.merge": "Shoot down the first two Bf 109s",
+    "falaise.sortie.high": "Break the reinforcing flight",
+    "falaise.sortie.wing": "Keep Blue 2 in the air",
+    "falaise.sortie.contact": "Blue 1, two 109s ahead. Closing fast!",
+    "falaise.sortie.reinforcement": "Three more, high to the northeast!",
+    "falaise.sortie.win": "The first pair went down and the reinforcing flight broke off over Falaise.",
+    "falaise.sortie.lose": "Blue Flight lost the fight over Falaise."
+  }
+}

@@ -325,6 +325,7 @@ typedef enum {
 
 #define SHIP_MAX_GUNS 4
 #define SHIP_MAX_NOZZLES 8
+#define SHIP_MAX_PROPELLERS 4
 #define SHIP_NAME_LENGTH 48
 
 typedef struct {
@@ -363,7 +364,8 @@ typedef struct {
     char displayName[SHIP_NAME_LENGTH];     // "Wasp"
     char mesh[SHIP_NAME_LENGTH];            // Resources/Models/<mesh>.scn (OBJ space, +Z nose)
     char texture[SHIP_NAME_LENGTH];         // Resources/Models/<texture>.png or .jpg
-    simd_float4 propeller;                  // ship-local hub xyz and blade radius; w 0: none
+    simd_float4 propellers[SHIP_MAX_PROPELLERS]; // ship-local hub xyz and blade radius
+    int propellerCount, propellerBlades;
     simd_float3 cockpitEye;                 // pilot camera, ship-local metres
     float radius;
     int gunCount;
@@ -599,6 +601,7 @@ typedef enum {
 //   ignore                 never fires and reacts to nothing; loiters about where it arrived
 //   patrol:<nav>[,<nav>…]  flies the navs in a loop, engaging hostiles that come within
 //                          1.2 km, then resumes
+//   transit:<nav>[,<nav>…] follows the same nav route without engaging hostiles
 //   board:<unit>           never fires; flies to the nearest of the named units and waits near
 //                          it until it is disabled. A boarder that then holds within 60 m of a
 //                          fighter, or within a capital's radius + 40 m, for "dockSeconds"
@@ -724,7 +727,7 @@ BOOL LANLobbyDecode(NSString *text, LANLobbyInfo *lobby);
 
 // Optional scenery for a model, a heightmap landscape or procedural terrain, with sky and haze.
 typedef struct {
-    NSString *model, *sky, *terrainImage, *terrainMap;
+    NSString *model, *sky, *terrainImage, *terrainMap, *bsp;
     float terrainImageSize;
     bool terrain;
     simd_float3 fogColor;
@@ -737,6 +740,7 @@ typedef struct {
     LevelEnvironment environment;
     int seed;
     simd_float3 playerPos, playerFacing;
+    float playerSpeed;                 // airborne start in metres per second; negative uses the default
     NSString *playerShip;               // nil: the game's default
     int torpedoes;                      // loadout; -1 when the level gives none
     LevelNav *navs;             int navCount;
@@ -803,15 +807,16 @@ enum { InviteRetryTorpedoes = 2 };
 enum { ShopMaxItems = 32, ShopArtColumns = 4, ShopArtRows = 5 };
 typedef struct {
     int identifier, price, unlock, artCell;
-    NSString *title, *detail, *choice, *slot, *category;
+    NSString *title, *detail, *choice, *slot, *category, *art;
     NSDictionary<NSString *, NSNumber *> *parameters;
 } ShopItem;
 typedef struct {
-    int startingCredits, missionCredits, starCredits, count;
+    int startingCredits, missionCredits, starCredits, startingShip, count;
     ShopItem items[ShopMaxItems];
 } ShopCatalog;
 
 const ShopCatalog *ShopCatalogCurrent(void);
+const ShopItem *ShopCatalogShip(const ShopCatalog *catalog, int selection);
 
 typedef struct {
     float gunSpeed, gunInterval, gunEnergy, gunDamage, boostRecharge, hull, shield, secondaryDamage;
@@ -923,6 +928,9 @@ typedef GameExport *(*GetGameAPIFunc)(const GameImport *import);
 // A game module's entry point, under the game folder's name.
 - (void)addGame:(NSString *)name api:(GetGameAPIFunc)api;
 - (GetGameAPIFunc)gameAPI:(NSString *)name;
+// A local-only game uses Host's frame/renderer services without a flight network session.
+- (void)addLocalGame:(NSString *)name modeClass:(Class)modeClass;
+- (Class)localGameMode:(NSString *)name;
 @end
 
 // Generated per product (build/.../Packages.m).

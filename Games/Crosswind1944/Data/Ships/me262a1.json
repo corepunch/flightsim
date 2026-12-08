@@ -1,0 +1,17 @@
+{
+  "displayName": "Me 262 A-1a Schwalbe",
+  "mesh": "Me262Schwalbe",
+  "texture": "",
+  "radius": 6.3,
+  "cockpitEye": [0, 1.02, -0.45],
+  "guns": [[-0.16, 0.07, -5.27], [0.16, 0.07, -5.27]],
+  "gun": {"speed": 690, "life": 0.84, "energy": 0.017, "recharge": 0.28, "interval": 0.112, "damage": 0.29, "assist": 5},
+  "nozzles": [[-2.5, -0.42, 2.54, 0.34], [2.5, -0.42, 2.54, 0.34]],
+  "exhaustColor": [0.39, 0.51, 0.64],
+  "params": {"maxSpeed": 239, "turnRate": 0.74, "pitchRate": 0.72, "yawRate": 0.42, "rollRate": 1.78, "agility": 3.3, "grip": 0.52, "stallSpeed": 57, "gravity": 9.81},
+  "ai": {"maxSpeed": 208},
+  "aiGun": {"interval": 0.23, "damage": 0.08},
+  "hull": 1.5,
+  "shield": 0,
+  "secondary": {"rounds": 0}
+}

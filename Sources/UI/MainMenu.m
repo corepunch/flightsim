@@ -23,6 +23,7 @@ static const CGFloat MinimumRowHeight = 30;
     SKTexture *_art;
     MainMenuFacts _facts;
     MenuModel *_menu;
+    MenuModel *_freeFlightMenu;
     UIScreenView *_shortcuts;
     CGRect _rows[MenuRowLimit];
     CGSize _laidOut;
@@ -93,6 +94,7 @@ static const CGFloat MinimumRowHeight = 30;
 
 - (void)showFacts:(MainMenuFacts)facts {
     _facts = facts;
+    _freeFlightMenu = nil;
     _selected = 0;
     _controls = NO;
     _controlsPanel = nil;
@@ -101,11 +103,22 @@ static const CGFloat MinimumRowHeight = 30;
     [self rebuild];
 }
 
+- (void)showFreeFlights:(MenuModel *)menu {
+    _freeFlightMenu = menu;
+    _selected = 0;
+    _transition = UITransitionPage;
+    [self rebuild];
+}
+
+- (NSString *)selectedFreeFlight {
+    return _freeFlightMenu ? [_menu choiceToActivateAt:_selected].identifier : nil;
+}
+
 - (void)loadLayout {
     // Quitting is a desktop command, whatever the caller knew about the device.
     MainMenuFacts facts = _facts;
     facts.canQuit = !self.touchNavigationEnabled;
-    _menu = MainMenuModel(facts);
+    _menu = _freeFlightMenu ?: MainMenuModel(facts);
 }
 
 - (void)setTouchNavigationEnabled:(BOOL)enabled {
@@ -115,7 +128,8 @@ static const CGFloat MinimumRowHeight = 30;
 }
 
 - (NSUInteger)rowCount {
-    return MIN(_menu.choices.count - _facts.hangar - _facts.gameCenterMultiplayer, (NSUInteger)MenuRowLimit);
+    NSUInteger shortcuts = _freeFlightMenu ? 1 : _facts.hangar + _facts.gameCenterMultiplayer + _facts.freeFlight;
+    return MIN(_menu.choices.count - shortcuts, (NSUInteger)MenuRowLimit);
 }
 
 // The toolbar holds the choices that are not rows; choosing one highlights it.
@@ -123,8 +137,10 @@ static const CGFloat MinimumRowHeight = 30;
     NSString *chosen = _selected < _menu.choices.count ? _menu.choices[_selected].identifier : @"";
     return [UIScreenView screenNamed:@"menu" size:self.size insets:_usedInsets values:@{
         @"unit": _menu.title ?: @"",
-        @"hangar": @(_facts.hangar), @"hangarSelected": @([chosen isEqualToString:@"hangar"]),
-        @"gameCenter": @(_facts.gameCenterMultiplayer), @"gameCenterSelected": @([chosen isEqualToString:@"gamecenter"]),
+        @"hangar": @(!_freeFlightMenu && _facts.hangar), @"hangarSelected": @([chosen isEqualToString:@"hangar"]),
+        @"gameCenter": @(!_freeFlightMenu && _facts.gameCenterMultiplayer), @"gameCenterSelected": @([chosen isEqualToString:@"gamecenter"]),
+        @"freeFlight": @(!_freeFlightMenu && _facts.freeFlight), @"freeFlightSelected": @([chosen isEqualToString:@"free-flight"]),
+        @"freeFlightMenu": @(_freeFlightMenu != nil), @"backSelected": @([chosen isEqualToString:@"back"]),
     } delegate:self];
 }
 
@@ -572,10 +588,16 @@ static const CGFloat MinimumRowHeight = 30;
             break;
         }
     }
-    if (!(actions & InputActionConfirm)) return MainMenuCommandNone;
-    NSString *item = [_menu choiceToActivateAt:_selected].identifier;
+    NSString *item = _freeFlightMenu && (actions & InputActionBack) ? @"back"
+        : (actions & InputActionConfirm) ? [_menu choiceToActivateAt:_selected].identifier : nil;
     if (!item) return MainMenuCommandNone;
     [[GameAudio shared] play:@"ui-confirm"];
+    if (_freeFlightMenu) {
+        if (![item isEqualToString:@"back"]) return MainMenuCommandLaunchFreeFlight;
+        [self showFacts:_facts];
+        return MainMenuCommandNone;
+    }
+    if ([item isEqualToString:@"free-flight"]) return MainMenuCommandFreeFlight;
     if ([item isEqualToString:@"campaign"]) return MainMenuCommandCampaign;
     if ([item isEqualToString:@"hangar"]) return MainMenuCommandHangar;
     if ([item isEqualToString:@"missions"]) return MainMenuCommandMissions;

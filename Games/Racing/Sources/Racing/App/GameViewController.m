@@ -334,6 +334,8 @@
         [NSString stringWithFormat:@"TIME %@  ·  BEST LAP %@%@", [UI time:@(result.time)],
                                    [UI time:result.bestLap], result.isRecord ? @"  ·  NEW RECORD" : @""];
     NSArray *money = self.onFinish ? self.onFinish(result) : @[];
+    CareerLine *story = result.position == 1 ? self.careerStory.win
+                                           : (self.careerStory ? CareerStory.shared.retry : nil);
     NSMutableArray *buttons = [NSMutableArray array];
     __weak typeof(self) weak = self;
     if (self.allowsRetry || !self.onFinish)
@@ -350,6 +352,7 @@
                                                           subtitle:subtitle
                                                               rows:rows
                                                              money:money
+                                                             story:story
                                                            buttons:buttons]];
                    });
 }

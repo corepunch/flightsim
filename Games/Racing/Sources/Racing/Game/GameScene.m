@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "World.h"
 
 @implementation Entrant
 - (instancetype)initWithName:(NSString *)name design:(CarDesign *)design {
@@ -50,6 +51,18 @@
     for (NSInteger i = 0; i < roster.count; i++)
         if (i != chosen) [rivals addObject:[[Entrant alloc] initWithName:roster[i].name design:roster[i]]];
     return [self initWithDefinition:definition player:roster[chosen] rivals:rivals];
+}
+- (instancetype)initWithDefinition:(TrackDefinition *)definition
+                            player:(CarDesign *)player
+                             event:(CircuitEvent *)event {
+    NSMutableArray<Entrant *> *rivals = [NSMutableArray array];
+    for (EventRival *rival in event.rivals)
+        [rivals addObject:[[Entrant alloc] initWithName:rival.driver design:rival.design]];
+    if ((self = [self initWithDefinition:definition player:player rivals:rivals])) {
+        _laps = event.laps;
+        _difficulty = event.difficulty;
+    }
+    return self;
 }
 - (instancetype)initWithDefinition:(TrackDefinition *)definition
                             player:(CarDesign *)player
@@ -206,10 +219,10 @@ void RecordsSetBestLap(float time, TrackDefinition *definition) {
           forKey:[NSString stringWithFormat:@"bestLap.%llu", definition.seed]];
 }
 NSString *GameSceneDebugDriverString(GameSceneDebugDriver driver) {
-    return @[ @"rival", @"handsoff", @"casual" ][driver];
+    return @[ @"rival", @"handsoff", @"casual", @"filming" ][driver];
 }
 BOOL GameSceneDebugDriverFromString(NSString *string, GameSceneDebugDriver *driver) {
-    NSUInteger index = [@[ @"rival", @"handsoff", @"casual" ] indexOfObject:string];
+    NSUInteger index = [@[ @"rival", @"handsoff", @"casual", @"filming" ] indexOfObject:string];
     if (index == NSNotFound) return NO;
     if (driver) *driver = index;
     return YES;
@@ -322,15 +335,16 @@ static UIColor *SceneColor(simd_float3 c) {
     if (_config.isStreetRace) theme = TrackThemeStreetNight(theme);
     UIImage *sky = [ProceduralTextures skyTheme:theme seed:_track.definition.seed];
     _scene.background.contents = sky;
-    _scene.lightingEnvironment.contents = sky;
-    _scene.lightingEnvironment.intensity = theme.environment * .5;
+    _scene.lightingEnvironment.contents = [ProceduralTextures raceReflections:theme];
+    _scene.lightingEnvironment.intensity = theme.environment * .58;
     _scene.fogStartDistance = theme.fogStart;
     _scene.fogEndDistance = theme.fogEnd;
     _scene.fogDensityExponent = 1.4;
     _scene.fogColor = SceneColor(theme.skyHorizon);
     [self addLighting:theme];
-    [_scene.rootNode addChildNode:[TrackMeshBuilder buildTrackNodePath:_track]];
-    [_scene.rootNode addChildNode:[CityScenery buildPath:_track]];
+    _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode];
+    _worldScene.renderer=[[RaceTrackWorld alloc] initWithTrack:_track];
+    [_scene.rootNode addChildNode:[TrackMeshBuilder collisionNodeForPath:_track]];
     _sections = TrackSectionsPlan(_track);
     NSMutableArray *cars = [NSMutableArray array], *names = [NSMutableArray array],
                    *ids = [NSMutableArray array], *remote = [NSMutableArray array];
@@ -363,13 +377,12 @@ static UIColor *SceneColor(simd_float3 c) {
     }
     self.player.node.physicsBody.contactTestBitMask = PhysicsCategoryCar | PhysicsCategoryTrack;
     _scene.physicsWorld.contactDelegate = self;
-    if (_config.isStreetRace)
-        for (Car *car in _cars) {
-            [car installHeadlights];
-            SCNNode *shadow = [self makeContactShadow:car.design];
-            [_scene.rootNode addChildNode:shadow];
-            [_contactShadows addObject:shadow];
-        }
+    for (Car *car in _cars) {
+        if (_config.isStreetRace) [car installHeadlights];
+        SCNNode *shadow = [self makeContactShadow:car.design];
+        [_scene.rootNode addChildNode:shadow];
+        [_contactShadows addObject:shadow];
+    }
     [self setupCamera];
 }
 - (void)restart {
@@ -379,6 +392,7 @@ static UIColor *SceneColor(simd_float3 c) {
     NSUInteger count = _cars.count;
     static const float lanes[] = {-3, 3, -1.2, 1.2, 0, -2};
     static const float paces[] = {.9, .95, 1}, skills[] = {.6, .78, 1};
+    BOOL filming = self.debugDriver && self.debugDriver.integerValue == GameSceneDebugDriverFilming;
     NSInteger difficulty = MIN(MAX(_config.difficulty, 0), 2);
     NSArray *order = [_carIDs sortedArrayUsingSelector:@selector(compare:)];
     for (NSUInteger i = 0; i < count; i++) {
@@ -388,10 +402,14 @@ static UIColor *SceneColor(simd_float3 c) {
             NSUInteger n = [order indexOfObject:_carIDs[i]];
             slot = n == NSNotFound ? i : n;
         }
-        [car placeProgress:-(10 + 7 * (float)slot) lateral:slot % 2 == 0 ? -3.2f : 3.2f on:_track];
-        car.lane = i == 0 ? 0 : lanes[(i - 1) % 6];
-        car.pace = i == 0 ? 1 : paces[difficulty] - .012f * (i - 1);
-        car.skill = i == 0 ? 1 : skills[difficulty];
+        float lane = i == 0 ? 0 : lanes[(i - 1) % 6];
+        if (filming) lane = i == 0 ? -3.3f : (i % 2 == 0 ? .2f : 3.8f);
+        [car placeProgress:-(10 + 7 * (float)slot)
+                   lateral:filming ? lane : (slot % 2 == 0 ? -3.2f : 3.2f)
+                        on:_track];
+        car.lane = lane;
+        car.pace = filming && i > 0 ? .87f - .012f * (i - 1) : i == 0 ? 1 : paces[difficulty] - .012f * (i - 1);
+        car.skill = filming || i == 0 ? 1 : skills[difficulty];
     }
     _lapsDone = [NSMutableArray array];
     _laneTimers = [NSMutableArray array];
@@ -417,14 +435,14 @@ static UIColor *SceneColor(simd_float3 c) {
     sun.intensity = theme.sunIntensity;
     sun.castsShadow = YES;
     sun.shadowMode = SCNShadowModeForward;
-    sun.shadowSampleCount = _config.isStreetRace ? 8 : 1;
-    sun.shadowRadius = _config.isStreetRace ? 2 : 0;
+    sun.shadowSampleCount = _config.isStreetRace ? 8 : 2;
+    sun.shadowRadius = 1.5;
     sun.shadowMapSize = CGSizeMake(2048, 2048);
     sun.shadowCascadeCount = 4;
     sun.shadowCascadeSplittingFactor = .8;
     sun.automaticallyAdjustsShadowProjection = YES;
     sun.maximumShadowDistance = _config.isStreetRace ? 110 : 200;
-    sun.shadowColor = [UIColor colorWithWhite:0 alpha:_config.isStreetRace ? .85 : .5];
+    sun.shadowColor = [UIColor colorWithWhite:0 alpha:_config.isStreetRace ? .85 : .69];
     SCNNode *node = [SCNNode node];
     node.light = sun;
     node.eulerAngles = SCNVector3Make(theme.sunAngles.x, theme.sunAngles.y, 0);
@@ -432,7 +450,7 @@ static UIColor *SceneColor(simd_float3 c) {
     SCNLight *ambient = [SCNLight light];
     ambient.type = SCNLightTypeAmbient;
     ambient.color = SceneColor(simd_mix(theme.skyHorizon, (simd_float3){1, 1, 1}, (simd_float3){.4, .4, .4}));
-    ambient.intensity = theme.ambient * .5;
+    ambient.intensity = theme.ambient * .27;
     node = [SCNNode node];
     node.light = ambient;
     [_scene.rootNode addChildNode:node];
@@ -498,6 +516,8 @@ static UIColor *SceneColor(simd_float3 c) {
     if (self.debugDriver) [self printTelemetry:dt];
 }
 - (void)renderer:(id<SCNSceneRenderer>)renderer didSimulatePhysicsAtTime:(NSTimeInterval)time {
+    [_worldScene updateForCamera:_cameraNode viewport:[renderer currentViewport].size time:time];
+    [_worldScene bakeWithQueue:renderer.commandQueue];
     if (!_autoDrive) {
         for (NSUInteger i = 0; i < _cars.count; i++)
             if (!_remote[i].boolValue) {
@@ -529,7 +549,7 @@ static UIColor *SceneColor(simd_float3 c) {
         simd_float3x3 matrix = {frame.right, frame.up, -frame.forward};
         simd_quatf deck = simd_quaternion(matrix);
         shadow.simdOrientation = simd_mul(deck, simd_quaternion(-heading, (simd_float3){0, 1, 0}));
-        shadow.simdPosition = position - frame.up * (height - .045f);
+        shadow.simdPosition = position - frame.up * (height - .055f);
         shadow.opacity = contact;
     }
 }
@@ -647,13 +667,16 @@ static UIColor *SceneColor(simd_float3 c) {
     BOOL playerFinished = self.player.finishTime != nil;
     const TrackSection *sections = _sections.bytes;
     NSUInteger sectionCount = _sections.length / sizeof(TrackSection);
+    BOOL filming = self.debugDriver && self.debugDriver.integerValue == GameSceneDebugDriverFilming;
     for (NSUInteger i = 0; i < _cars.count; i++) {
         if (_remote[i].boolValue) continue;
         Car *car = _cars[i];
         BOOL human = i == 0 &&
                      (!self.debugDriver || self.debugDriver.integerValue != GameSceneDebugDriverRival) &&
                      !playerFinished;
-        if (human) {
+        if (filming) {
+            [car stepDt:dt input:[RivalDriver filmingInputFor:car track:_track] track:_track hold:NO wallGuard:.9f];
+        } else if (human) {
             CarInput input = self.controls;
             if (self.debugDriver && self.debugDriver.integerValue == GameSceneDebugDriverHandsOff)
                 input = CarInputDefault();
@@ -808,8 +831,8 @@ static UIColor *SceneColor(simd_float3 c) {
         UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
             CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
             NSArray *colors = @[
-                (id)[UIColor colorWithWhite:0 alpha:.94].CGColor,
-                (id)[UIColor colorWithWhite:0 alpha:.72].CGColor, (id)UIColor.clearColor.CGColor
+                (id)[UIColor colorWithWhite:0 alpha:.88].CGColor,
+                (id)[UIColor colorWithWhite:0 alpha:.61].CGColor, (id)UIColor.clearColor.CGColor
             ];
             CGFloat locations[] = {0, .64, 1};
             CGGradientRef gradient =
@@ -824,8 +847,8 @@ static UIColor *SceneColor(simd_float3 c) {
         material.diffuse.contents = image;
         material.writesToDepthBuffer = NO;
     });
-    SCNPlane *plane = [SCNPlane planeWithWidth:design.halfWidth * 2 + .55
-                                        height:design.frontCollisionExtent + design.rearCollisionExtent + .8];
+    SCNPlane *plane = [SCNPlane planeWithWidth:design.halfWidth * 2 + .92
+                                        height:design.frontCollisionExtent + design.rearCollisionExtent + .65];
     plane.firstMaterial = material;
     SCNNode *footprint = [SCNNode nodeWithGeometry:plane];
     footprint.castsShadow = NO;

@@ -22,8 +22,8 @@
     "hangar.fitted": "已裝備",
     "hangar.owned": "已擁有",
     "hangar.insufficient": "還差%@",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "配備四具引擎的協約戰鬥機。",
+    "hangar.wasp_detail": "採用強化機身的斯卡恩戰鬥機。",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "飛行"
     ],
+    "menu.free_flight": "自由飛行",
     "menu.missions": "選擇任務",
     "menu.lan": "多人遊戲",
     "menu.game_center": "Game Center",

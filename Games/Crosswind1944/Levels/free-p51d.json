@@ -1,0 +1,23 @@
+{
+  "name": "free-p51d",
+  "title": "{#crosswind.practice.p51d}",
+  "seed": 19440000,
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.45, 0.49, 0.56],
+    "fogStart": 3700,
+    "fogEnd": 13300,
+    "sunStrength": 0.7,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [2700, 2240, -2600], "width": 2700, "height": 570, "depth": 1450}, {"image": "Textures/Clouds/BrokenBank", "position": [-3900, 1830, 3100], "width": 2050, "height": 450, "depth": 970}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p51d",
+    "speed": 156,
+    "pos": [-1100, 970, 1650],
+    "facing": [0.76, 0, -0.65]
+  },
+  "entities": [],
+  "rules": {"succeedWhenObjectivesDone": false}
+}

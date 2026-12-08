@@ -1,0 +1,18 @@
+{
+  "displayName": "P-51D Mustang",
+  "mesh": "P51Mustang",
+  "texture": "",
+  "radius": 5.5,
+  "cockpitEye": [0, 1.02, -0.16],
+  "propellerHubs": [[0, 0.12, -4.58]],
+  "propellerRadius": 1.7,
+  "propellerBlades": 4,
+  "guns": [[-1.92, -0.13, -1.34], [1.92, -0.13, -1.34], [-2.19, -0.13, -1.29], [2.19, -0.13, -1.29]],
+  "gun": {"speed": 865, "life": 0.84, "energy": 0.017, "recharge": 0.28, "interval": 0.073, "damage": 0.14, "assist": 4},
+  "params": {"maxSpeed": 195, "turnRate": 1.04, "pitchRate": 0.81, "yawRate": 0.56, "rollRate": 2.1, "agility": 4.2, "grip": 0.64, "stallSpeed": 44, "gravity": 9.81},
+  "ai": {"maxSpeed": 178},
+  "aiGun": {"interval": 0.23, "damage": 0.064},
+  "hull": 1.25,
+  "shield": 0,
+  "secondary": {"rounds": 0}
+}

@@ -1,0 +1,39 @@
+{
+  "name": "10-gouzeaucourt",
+  "title": "{#west.gouzeaucourt.title}",
+  "seed": 19171138,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Cambrai/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [-190, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, 380], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-4550, 565, 4342], "facing": [0.72, 0, 0.7]},
+  "entities": [],
+  "navs": [
+    {"id": "line", "name": "Villers-Plouich", "pos": [-3340, 510, 5012]},
+    {"id": "west", "name": "Havrincourt", "pos": [-4970, 510, 3622]}
+  ],
+  "waves": [
+    {"id": "left", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 3, "pos": [-3970, 470, 5452], "formation": "echelon-left", "skill": "regular", "order": "attack-fighters"},
+    {"id": "right", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 3, "pos": [-2800, 700, 4707], "formation": "echelon-right", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 11}}},
+    {"id": "relief", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-5300, 620, 3972], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 26}}},
+    {"id": "reserve", "team": "enemy", "ship": "fokker-d7", "name": "Sturm", "count": 2, "pos": [-3510, 590, 6562], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"objective": "line"}}}
+  ],
+  "objectives": [
+    {"id": "line", "type": "destroy", "text": "{#west.gouzeaucourt.orders.line}", "targets": ["left", "right"], "percent": 66},
+    {"id": "reserve", "type": "destroy", "text": "{#west.gouzeaucourt.orders.reserve}", "targets": ["reserve"], "after": ["line"]},
+    {"id": "return", "type": "reach", "text": "{#west.gouzeaucourt.orders.return}", "navs": ["west"], "after": ["reserve"], "range": 450}
+  ],
+  "events": [
+    {"when": {"spawned": "right"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.gouzeaucourt.signal.right}"}}]}
+  ]
+}

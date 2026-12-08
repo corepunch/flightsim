@@ -7,6 +7,7 @@
 #import <SpriteKit/SpriteKit.h>
 #import <Metal/Metal.h>
 #import "Collision.h"
+#import "../World/World.h"
 #include "Shared.h"
 #import "Shared.h"
 #import "Refresh.h"
@@ -321,6 +322,13 @@ void ApplyHullRolloff(SCNMaterial *m);
 // fill light and no sky, for effect previews (--record-fx).
 - (void)buildStudio;
 
+// A local game reuses the camera, effects renderer and SceneKit view without
+// creating the starfield, hundreds of flight bolts or a cockpit.
+- (void)buildLocalWorld;
+@property (nonatomic, readonly) SCNNode *localWorld;
+@property (nonatomic, readonly) WorldScene *worldScene;
+@property (nonatomic, readonly) Effects *localEffects;
+
 @property (nonatomic, readonly) SCNScene *scene;
 @property (nonatomic, readonly) SCNNode *cameraNode;
 
@@ -369,7 +377,7 @@ typedef struct {
 // MARK: - Heightmap terrain
 
 // Builds an aerial map from its metadata, elevation rasters and textures.
-SCNNode *TerrainMapNode(NSURL *metadata, BOOL trees, float fogEnd, simd_float3 sun, id<MTLDevice> device);
+SCNNode *TerrainMapNode(NSURL *metadata, NSURL *buildingTextures, BOOL trees, float fogEnd, simd_float3 sun, id<MTLDevice> device);
 
 // Loads a cutout atlas for map trees with an interpolated base-to-tip vertex color.
 SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device);

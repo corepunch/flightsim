@@ -169,10 +169,10 @@ static SCNGeometry *BoltStreak(CGFloat width, CGFloat length, simd_float3 tint) 
         _fireTemplate.writesToDepthBuffer = NO;
         _fireTemplate.shaderModifiers = @{ SCNShaderModifierEntryPointGeometry : kFireGeometry,
                                            SCNShaderModifierEntryPointFragment : kFireFragment };
-        [_fireTemplate setValue:@0 forKey:@"seed"];
-        [_fireTemplate setValue:@0.1 forKey:@"turbulence"];
-        [_fireTemplate setValue:@1 forKey:@"heat"];
-        [_fireTemplate setValue:@1 forKey:@"fade"];
+        [_fireTemplate setValue:@(0.f) forKey:@"seed"];
+        [_fireTemplate setValue:@(.1f) forKey:@"turbulence"];
+        [_fireTemplate setValue:@(1.f) forKey:@"heat"];
+        [_fireTemplate setValue:@(1.f) forKey:@"fade"];
         _explosionSystems = [NSMutableDictionary dictionary];
         _explosionKits = [NSMutableDictionary dictionary];
         // A soft round flash at the gun, not a lens star.
@@ -317,7 +317,7 @@ static NSString *const kFireFragment =
     sphere.segmentCount = 40;
     SCNMaterial *m = [self fireMaterialWithSeed:frand() * 100];
     [m setValue:@(turb) forKey:@"turbulence"];
-    [m setValue:@(0.0) forKey:@"fade"];
+    [m setValue:@(0.f) forKey:@"fade"];
     sphere.firstMaterial = m;
     SCNNode *n = [SCNNode nodeWithGeometry:sphere];
     n.simdPosition = offset;

@@ -1,0 +1,39 @@
+{
+  "name": "02-low-cover",
+  "title": "{#crosswind.low_cover.title}",
+  "seed": 19440802,
+  "environment": {
+    "terrainMap": "Terrain/Falaise/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.38, 0.43, 0.5],
+    "fogStart": 2250,
+    "fogEnd": 8500,
+    "sunStrength": 0.53,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [1200, 1000, 100], "width": 2300, "height": 420, "depth": 1200}, {"image": "Textures/Clouds/BrokenBank", "position": [-2100, 1150, -1600], "width": 1850, "height": 480, "depth": 950}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p47d",
+    "speed": 153,
+    "pos": [-2050, 690, 2150],
+    "facing": [0.69, 0, -0.73]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "crossing", "name": "South crossing", "pos": [-850, 670, 900]},
+    {"id": "rally", "name": "Western rally", "pos": [-2750, 800, -600]}
+  ],
+  "waves": [
+    {"id": "raiders", "name": "Slate", "ship": "fw190a8", "team": "enemy", "count": 3, "pos": [-390, 710, 220], "order": "attack-fighters", "skill": "rookie", "formation": "line-abreast"},
+    {"id": "cover", "name": "Rook", "ship": "p38j", "team": "friend", "count": 1, "pos": [-2170, 720, 2170], "order": "attack-fighters", "skill": "regular", "formation": "vic"},
+    {"id": "reserve", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [620, 1020, -1550], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 34}}}
+  ],
+  "objectives": [
+    {"id": "sweep", "type": "reach", "text": "{#crosswind.low_cover.crossing}", "navs": ["crossing"], "range": 540},
+    {"id": "repel", "type": "destroy", "text": "{#crosswind.low_cover.repel}", "targets": ["raiders"], "percent": 66},
+    {"id": "rally", "type": "reach", "text": "{#crosswind.low_cover.rally}", "navs": ["rally"], "range": 510, "after": ["sweep", "repel"]}
+  ],
+  "events": [
+    {"when": {"spawned": "reserve"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.low_cover.reserve}"}}]}
+  ]
+}

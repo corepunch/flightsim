@@ -42,7 +42,7 @@ for source in Tools/BakeModels.m Tools/ObjLoader.m Tools/ObjLoader.h Tools/PackM
 done
 
 # The engine's own resources, at the top level of the bundle.
-for directory in Audio Fonts Shaders Particles Strings UI; do
+for directory in Audio Fonts Shaders Particles Strings Terrain UI; do
     if [[ -d $destination/$directory ]]; then
         rsync -a --delete "Resources/$directory/" "$destination/$directory/"
     else
@@ -70,7 +70,7 @@ for game in $games; do
         # A sender-only filter keeps the master out of the bundle and prunes old copies.
         art_filters+=(--filter "H /${relative:r}.png")
     done
-    rsync -a --delete --exclude '/Game/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
+    rsync -a --delete --exclude '/Game/' --exclude '/Native/' --exclude '/Tests/' --exclude '/Tools/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
         --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
     for existing in $output_dir/Models/**/*.scn(N) $output_dir/Terrain/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
         relative=${existing#$output_dir/}

@@ -15,7 +15,7 @@ static PauseCommand CommandFor(NSString *itemId) {
 @end
 
 @implementation PauseMenu {
-    BOOL _remote;
+    BOOL _remote, _freeFlight;
     NSUInteger _selected;
     MenuModel *_menu;
     NSUInteger _chosen;
@@ -34,8 +34,9 @@ static PauseCommand CommandFor(NSString *itemId) {
     return self;
 }
 
-- (void)showRemote:(BOOL)remote {
+- (void)showRemote:(BOOL)remote freeFlight:(BOOL)freeFlight {
     _remote = remote; _selected = 0;
+    _freeFlight = freeFlight;
     _controlsPanel = nil;
     _hasClick = NO;
     [self rebuild];
@@ -61,7 +62,7 @@ static PauseCommand CommandFor(NSString *itemId) {
     SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIBlack, 0.5) size:self.size];
     shade.anchorPoint = CGPointZero;
     [self addChild:shade];
-    _menu = PauseMenuModel(_remote, [[GameAudio shared] mixTitle]);
+    _menu = PauseMenuModel(_remote, _freeFlight, [[GameAudio shared] mixTitle]);
     _selected = MIN(_selected, _menu.choices.count ? _menu.choices.count - 1 : 0);
     // The control guide has the second column when it fits there; otherwise the menu has the screen.
     UIControlGuide *guide = nil;

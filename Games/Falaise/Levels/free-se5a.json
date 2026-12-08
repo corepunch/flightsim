@@ -1,0 +1,45 @@
+{
+  "name": "free-se5a",
+  "title": "S.E.5a",
+  "seed": 19440818,
+  "environment": {
+    "terrainMap": "Terrain/Falaise/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [
+      0.4,
+      0.45,
+      0.52
+    ],
+    "fogStart": 3100,
+    "fogEnd": 10500,
+    "sunStrength": 0.68,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [2600, 1440, -1350], "width": 2400, "height": 600, "depth": 1150},
+      {"image": "Textures/Clouds/BrokenBank", "position": [1100, 1660, -2420], "width": 1550, "height": 720, "depth": 1050},
+      {"image": "Textures/Clouds/Tower", "position": [4700, 1830, -550], "width": 2050, "height": 1100, "depth": 1450},
+      {"image": "Textures/Clouds/HighVapor", "position": [1520, 2750, -5450], "width": 3700, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/LowBank", "position": [-3400, 1510, 2550], "width": 2400, "height": 600, "depth": 1150}
+    ]
+  },
+  "loadout": {
+    "torpedoes": 0
+  },
+  "player": {
+    "ship": "se5a",
+    "pos": [
+      -780,
+      630,
+      1100
+    ],
+    "facing": [
+      0.75,
+      0,
+      -0.66
+    ],
+    "speed": 45
+  },
+  "entities": [],
+  "rules": {
+    "succeedWhenObjectivesDone": false
+  }
+}

@@ -181,6 +181,14 @@
                          rows:(NSArray<PanelRow *> *)rows
                         money:(NSArray<ResultLine *> *)money
                       buttons:(NSArray<GlowButton *> *)buttons {
+    return [self initWithTitle:title subtitle:subtitle rows:rows money:money story:nil buttons:buttons];
+}
+- (instancetype)initWithTitle:(NSString *)title
+                     subtitle:(NSString *)subtitle
+                         rows:(NSArray<PanelRow *> *)rows
+                        money:(NSArray<ResultLine *> *)money
+                        story:(CareerLine *)story
+                      buttons:(NSArray<GlowButton *> *)buttons {
     if ((self = [super initWithFrame:CGRectZero])) {
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.backgroundColor = [UIColor colorWithRed:0.01 green:0.02 blue:0.05 alpha:0.82];
@@ -189,6 +197,7 @@
             [standingRows addObject:[PanelView line:row.left
                                               right:row.right
                                               color:row.highlight ? UI.cyan : UIColor.whiteColor]];
+        if (story) [payoutRows addObject:[[CareerDialogueView alloc] initWithLine:story compact:YES]];
         for (ResultLine *line in money)
             [payoutRows addObject:[PanelView line:line.title right:line.value color:line.color]];
         UIStackView *standings = [UI stack:standingRows
@@ -206,11 +215,11 @@
         actions.distribution = UIStackViewDistributionFillEqually;
         [actions.heightAnchor constraintEqualToConstant:48].active = YES;
         UIView *content;
-        if (!rows.count && !money.count)
+        if (!standingRows.count && !payoutRows.count)
             content = [UI scrollColumn:actions centered:YES];
         else {
-            UIView *results = !rows.count    ? [UI scrollColumn:payouts centered:NO]
-                              : !money.count ? [UI scrollColumn:standings centered:NO]
+            UIView *results = !standingRows.count ? [UI scrollColumn:payouts centered:NO]
+                              : !payoutRows.count ? [UI scrollColumn:standings centered:NO]
                                              : [UI columns:[UI scrollColumn:standings centered:NO]
                                                        trailing:[UI scrollColumn:payouts centered:NO]
                                                    leadingShare:0.5

@@ -1,0 +1,72 @@
+# Signal Breach
+
+Native landscape iPhone action shooter in the FlightSim engine. Cross four linked Relay 07 sectors: Spillway, Pump Works, Foundry and Lift Head. Cross the spillway bridge, turn through the pump yard, traverse the foundry and reach the extraction lift on foot. Each crossing activates the next encounter. Surviving robots continue their pursuit, and clearing a patrol earns supplies. The camera tracks the player at a close, fixed oblique angle. The pulse carbine, scatter lance and arc driver trade range, spread and penetration. Cover stops both sides’ fire; destroyed robots drop ammo and repair pickups.
+
+From the FlightSim root:
+
+```sh
+make ios-simulator GAME=SignalBreach
+```
+
+Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone simulator. The prototype uses an independent bundle ID, `com.corepunch.spacefight.signalbreach`. No browser runtime, dependency, or server.
+
+- **Touch:** left stick moves. Right stick aims and fires. **A** reloads, **Y** cycles weapons, and **B** pauses.
+- **Physical extended controller:** same sticks; **right trigger** also fires, **B** reloads, **Y** cycles, and **Menu** pauses.
+- **Mac development:** WASD moves, arrows aim, Space fires, T cycles weapons and G reloads.
+
+## Route artwork
+
+The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) are scripted. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
+
+## Baked route lighting
+
+The depot uses a Quake III IBSP v46 file at `Environment/depot.bsp` with
+lightmaps embedded in its standard RGB lighting lump. The same layout
+exports the brush geometry and quadratic control grids for the Spillway
+bridge arch and the cutaway circular pump bay. Moving characters and
+sector indicators use the live scene lighting.
+
+Movement and weapon traces read collision brushes from the same BSP.
+The depot uses player-clip volumes to keep characters out of the canals.
+The bridge arch and circular pump bay are rendered as patches. The bridge
+rail below the arch provides a solid collision brush.
+
+Run the bake from the repository root with Pillow installed and the
+`q3map2` executable from NetRadiant. The development build used
+NetRadiant revision `c00084bc741a16438e9257dc5a64da989085532f`.
+[NetRadiant source](https://github.com/xonotic/netradiant)
+
+```sh
+python3 Games/SignalBreach/Tools/bake-depot.py --q3map2 /path/to/q3map2
+```
+
+The default lightmap spacing is 25 cm. For a higher-resolution bake at
+12.5 cm, pass `--lightmap-density 2` and rebuild the app.
+
+```sh
+python3 Games/SignalBreach/Tools/bake-depot.py --q3map2 /path/to/q3map2 --lightmap-density 2
+make ios-simulator GAME=SignalBreach
+```
+
+The bake replaces `Environment/depot.bsp`. Add `--output /tmp/depot-2x.bsp`
+to compile a preview file for comparison. To switch the bundled level back
+to standard density, rerun the default bake and rebuild the app.
+
+Pass `--export-dir /tmp/depot-baseq3` to keep the editable map and its
+staged assets for Radiant. Use `--tools /path/to/quake2-tools` to build
+the Quake II version, with JPEG lightmaps by default. [BSP compiler notes](../../Tools/BSP/README.md)
+
+## Engine boundaries
+
+The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Metal, SpriteKit screen tree, GameController input and audio/particle services are shared. Signal Breach registers a local-only game mode with EngineRegistry; the app does not open a flight LAN session or fake infantry through the ship replication protocol. Rules are deterministic C in `Game/`; `Native/` binds snapshots to the engine renderer and input.
+
+The animated [CC0 characters](Models/README.md) use USDZ. The soldier's head, torso, legs and feet already share a skinned armature; there is no need to run independent Quake III rigs. Directional movement and aim input are independent. Weapons follow the wrist position, and the shared engine effects use the [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) under CC0, with its license in `Resources/Particles`.
+
+```sh
+clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic -x c \
+  Games/SignalBreach/Game/BreachRules.m Games/SignalBreach/Tests/BreachRulesTests.c \
+  -I Games/SignalBreach/Game -o /tmp/breach-rules-test
+/tmp/breach-rules-test
+```
+
+For simulator smoke tests, `+set cl_breachDeploy 1` starts a normal run at launch. `+set cl_breachTestDrive 1` injects test controls for hardware-independent rendering QA. Neither setting is saved.

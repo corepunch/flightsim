@@ -60,7 +60,7 @@ flags=(-fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0
 # This keeps cold CI builds within the same compile-and-test budget.
 print '#import <Foundation/Foundation.h>' > "$qa/Foundation.h"
 clang $flags -x objective-c-header "$qa/Foundation.h" -o "$qa/Foundation.pch"
-sources=(Tools/UnitChecks.m Sources/App/StoreReceipt.m Sources/Shared/*.m Sources/Shared/*.c Sources/Common/*.m Sources/Mission/*.m Sources/Story/*.m Sources/Shop/*.m
+sources=(Tools/UnitChecks.m Sources/World/*.m Sources/App/StoreReceipt.m Sources/Shared/*.m Sources/Shared/*.c Sources/Common/*.m Sources/Mission/*.m Sources/Story/*.m Sources/Shop/*.m
          Sources/Net/NetMsg.m Sources/Net/NetProtocol.m Sources/Net/NetChannel.m Sources/Net/NetTransport.m
          Sources/Collision/HullPartTrace.m)
 objects=() pids=()
@@ -78,12 +78,19 @@ for source in $sources; do
     fi
 done
 for pid in $pids; do wait "$pid"; done
-clang $objects -framework Foundation -framework QuartzCore -framework CoreGraphics -framework SceneKit \
+clang $objects -framework Foundation -framework QuartzCore -framework CoreGraphics -framework SceneKit -framework ImageIO \
     -sectcreate __TEXT __info_plist "$qa/Info.plist" -o "$qa/UnitChecks"
 if ! "$qa/UnitChecks"; then
     print -u2 "Unit checks failed. Binary: $qa"
     exit 1
 fi
+
+# The local arena is pure C: its full four-wave regression needs neither
+# SceneKit nor device input.
+clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic -x c \
+    -I Games/SignalBreach/Game Games/SignalBreach/Game/BreachRules.m \
+    Games/SignalBreach/Tests/BreachRulesTests.c -o "$qa/BreachRulesTests"
+"$qa/BreachRulesTests"
 
 python3 -I Tools/validate_strings.py
 python3 -I Tools/validate_ships.py

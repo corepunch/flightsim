@@ -1,0 +1,18 @@
+{
+  "displayName": "P-47D Thunderbolt",
+  "mesh": "P47Thunderbolt",
+  "texture": "",
+  "radius": 6.4,
+  "cockpitEye": [0, 1.21, 0.06],
+  "propellerHubs": [[0, 0.04, -4.24]],
+  "propellerRadius": 1.97,
+  "propellerBlades": 4,
+  "guns": [[-2.13, -0.23, -1.43], [2.13, -0.23, -1.43], [-2.44, -0.23, -1.39], [2.44, -0.23, -1.39]],
+  "gun": {"speed": 870, "life": 0.84, "energy": 0.017, "recharge": 0.28, "interval": 0.078, "damage": 0.2, "assist": 4},
+  "params": {"maxSpeed": 183, "turnRate": 0.86, "pitchRate": 0.72, "yawRate": 0.54, "rollRate": 1.86, "agility": 3.8, "grip": 0.59, "stallSpeed": 47, "gravity": 9.81},
+  "ai": {"maxSpeed": 168},
+  "aiGun": {"interval": 0.23, "damage": 0.072},
+  "hull": 1.85,
+  "shield": 0,
+  "secondary": {"rounds": 0}
+}

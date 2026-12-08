@@ -36,13 +36,13 @@ def art(relative):
     raise AssertionError(f"No art Briefing/{relative} in {[folder.name for folder in CHAIN]}")
 
 
-def load_game(game):
+def load_game(game, illustrated):
     global CHAIN, CAST, PLAYER, PORTRAITS, ROOMS
     CHAIN = game_chain(game)
-    CAST = json.loads((game / "Story/characters.json").read_text())
-    PLAYER = CAST["player"]
+    CAST = json.loads((game / "Story/characters.json").read_text()) if illustrated else {"characters": {}}
+    PLAYER = CAST.get("player")
     PORTRAITS = {character["portrait"] for character in CAST["characters"].values()}
-    ROOMS = json.loads((game / "Story/rooms.json").read_text())["rooms"]
+    ROOMS = json.loads((game / "Story/rooms.json").read_text())["rooms"] if illustrated else {}
 # The page kinds the engine registers (Sources/Story/Story.m).
 PAGE_KINDS = {"dialogue", "situation", "tactical", "objectives", "intel"}
 
@@ -95,20 +95,24 @@ def check_camera_and_labels(index, step, map_ids):
         assert "schematic" not in step, (index, "a schematic has no map labels")
 
 
-def validate_mission(mission):
+def validate_mission(mission, illustrated):
     index = mission["level"]
     brief = mission["briefing"]
-    scene = brief["dialogue"]
-    cast = set(scene["cast"])
-    epilogue = mission["debrief"]["dialogue"]
-    assert len(scene["lines"]) >= 2 and epilogue, f"Mission {index}: missing story"
-    assert cast == {line["portrait"] for line in scene["lines"]}, f"Mission {index}: cast mismatch"
-    assert PLAYER in cast, f"Mission {index}: the player never speaks in the briefing"
-    assert brief.get("officer", "") in CAST["characters"], f"Mission {index}: unknown officer"
+    scene = brief.get("dialogue", {})
+    cast = set(scene.get("cast", []))
+    brief_lines = scene.get("lines", [])
+    epilogue = mission["debrief"].get("dialogue", [])
+    if illustrated:
+        assert len(brief_lines) >= 2 and epilogue, f"Mission {index}: missing story"
+        assert cast == {line["portrait"] for line in brief_lines}, f"Mission {index}: cast mismatch"
+        assert PLAYER in cast, f"Mission {index}: the player never speaks in the briefing"
+        assert brief.get("officer", "") in CAST["characters"], f"Mission {index}: unknown officer"
+    else:
+        assert not (scene or epilogue or "dialogue" in brief.get("pages", [])), (index, "dialogue needs a story cast")
     assert set(brief.get("pages", [])) <= PAGE_KINDS, f"Mission {index}: unknown page kind"
     for room in {scene.get("room"), mission["debrief"].get("room")} - {None}:
         assert room in ROOMS, f"Mission {index}: unknown room {room}"
-    for conversation in (scene["lines"], epilogue):
+    for conversation in (brief_lines, epilogue):
         listeners = {line["portrait"] for line in conversation} - {PLAYER}
         for line in conversation:
             assert line["portrait"] in PORTRAITS, (index, line)
@@ -128,7 +132,7 @@ def validate_mission(mission):
     units = {item["id"] for item in arrivals} | groups
     navs = {item["id"] for item in mission.get("navs", [])}
     map_ids = units | navs | {"start"}
-    assert scene["focus"] in map_ids and brief["steps"], index
+    assert brief["steps"] and (not scene or scene["focus"] in map_ids), index
     for step in brief["steps"]:
         refs = set(step.get("show", [])) | set(step.get("route", []))
         if "focus" in step:
@@ -216,7 +220,7 @@ def validate_mission(mission):
             elif kind == "destroy":
                 assert set([value] if isinstance(value, str) else value) <= named, (index, action)
     assert held <= spawned_by_events, (index, held - spawned_by_events)
-    return len(scene["lines"]) + len(epilogue), cast | {line["portrait"] for line in epilogue}
+    return len(brief_lines) + len(epilogue), cast | {line["portrait"] for line in epilogue}
 
 
 def load_levels(game):
@@ -300,22 +304,33 @@ def validate_continuity(entries, rules, characters):
 
 
 def validate_game(game):
+    manifest = game / "game.json"
+    if manifest.is_file() and json.loads(manifest.read_text()).get("mode") == "local":
+        return
     levels = load_levels(game)
     validate_radio(game, levels)
     campaign_file = game / "Campaign/campaign.json"
     if not campaign_file.is_file():
         print(f"{game.name}: validated {len(levels)} levels (no campaign)")
         return
-    load_game(game)
     campaign = json.loads(campaign_file.read_text())
+    defaults = campaign["storyDefaults"]
+    illustrated = "dialogue" in defaults["briefingPages"] or (game / "Story/characters.json").is_file()
+    load_game(game, illustrated)
     entries = campaign["missions"]
     names = [entry["level"] for entry in entries]
     assert len(set(names)) == len(names), f"{game.name}: a level appears twice in the campaign"
     assert set(names) <= set(levels), f"{game.name}: unknown levels {set(names) - set(levels)}"
+    practice = campaign.get("freeFlights", [])
+    assert len(set(practice)) == len(practice) and set(practice) <= levels.keys() - set(names), (game.name, practice)
+    for name in practice:
+        level = levels[name]
+        assert not level.get("objectives") and not level.get("timeLimit"), (game.name, name)
+        assert level["rules"]["succeedWhenObjectivesDone"] is False, (game.name, name)
     expected = list(range(1, len(entries) + 1))
     assert [index for chapter in campaign["story"]["chapters"] for index in chapter["missions"]] == expected
-    defaults = campaign["storyDefaults"]
-    assert defaults["officer"] in CAST["characters"] and defaults["room"] in ROOMS
+    if illustrated:
+        assert defaults["officer"] in CAST["characters"] and defaults["room"] in ROOMS
     assert set(defaults["briefingPages"]) <= PAGE_KINDS
     for name, room in ROOMS.items():
         width, height = check_art(art(f'{room["image"]}.png'))
@@ -333,7 +348,7 @@ def validate_game(game):
         validate_continuity(entries, json.loads(continuity.read_text()), CAST["characters"])
     beats, cast = 0, set()
     for entry in entries:
-        count, speakers = validate_mission({**levels[entry["level"]], **entry})
+        count, speakers = validate_mission({**levels[entry["level"]], **entry}, illustrated)
         beats += count
         cast |= speakers
     assert cast == PORTRAITS, f"Unused cast: {PORTRAITS - cast}"

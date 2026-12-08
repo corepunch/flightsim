@@ -174,7 +174,9 @@ typedef NS_ENUM(NSInteger, CarMeshSlot) {
     CarMeshSlotAccent,
     CarMeshSlotMetal,
     CarMeshSlotGlass,
-    CarMeshSlotGlow
+    CarMeshSlotGlow,
+    CarMeshSlotStainless,
+    CarMeshSlotCount
 };
 
 NSArray<NSNumber *> *CarMeshSlotAllCases(void);
@@ -338,6 +340,7 @@ extern const float CarBoostTime;
 @interface RivalDriver : NSObject
 + (float)cornerSpeedFor:(Car *)car track:(TrackPath *)track grip:(float)grip;
 + (CarInput)inputFor:(Car *)car track:(TrackPath *)track;
++ (CarInput)filmingInputFor:(Car *)car track:(TrackPath *)track;
 @end
 
 NS_ASSUME_NONNULL_END

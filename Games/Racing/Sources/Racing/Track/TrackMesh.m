@@ -2,6 +2,21 @@
 #import "Procedural/Procedural.h"
 #import "Track.h"
 
+@interface TrackMeshBuilder ()
++ (SCNNode *)sceneryNodeForPath:(TrackPath *)path;
+@end
+
+@implementation RaceTrackWorld
+- (instancetype)initWithTrack:(TrackPath *)track {
+    if ((self=[super init])) {
+        _node=[SCNNode node];
+        [_node addChildNode:[TrackMeshBuilder sceneryNodeForPath:track]];
+        [_node addChildNode:[CityScenery buildPath:track]];
+    }
+    return self;
+}
+@end
+
 const float TrackSectionsBendCurvature = .0035f;
 const NSInteger TrackMeshBuilderHeadlightReceiverMask = 1 << 1;
 const float TrackMeshBuilderBarrierOffset = .55f, TrackMeshBuilderKeelDepth = 2.6f,
@@ -161,6 +176,11 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
     return m;
 }
 + (SCNNode *)buildTrackNodePath:(TrackPath *)path {
+    SCNNode *root = [self sceneryNodeForPath:path];
+    [root childNodeWithName:@"trackMesh" recursively:NO].physicsBody = [self collisionBodyForPath:path];
+    return root;
+}
++ (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
     InitProfile();
     TrackTheme theme = path.definition.theme;
     uint64_t seed = path.definition.seed;
@@ -330,6 +350,18 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
     SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
     node.name = @"trackMesh";
     node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;
+    SCNNode *root = [SCNNode node];
+    root.name = @"trackRoot";
+    [root addChildNode:node];
+    return root;
+}
++ (SCNNode *)collisionNodeForPath:(TrackPath *)path {
+    SCNNode *node = [SCNNode node];
+    node.name = @"trackCollision";
+    node.physicsBody = [self collisionBodyForPath:path];
+    return node;
+}
++ (SCNPhysicsBody *)collisionBodyForPath:(TrackPath *)path {
     MeshBuilder *coll = [self collisionGeometry:path];
     SCNPhysicsBody *body = [SCNPhysicsBody
         bodyWithType:SCNPhysicsBodyTypeStatic
@@ -338,11 +370,7 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
                                    options:@{SCNPhysicsShapeTypeKey : SCNPhysicsShapeTypeConcavePolyhedron}]];
     body.categoryBitMask = PhysicsCategoryTrack;
     body.collisionBitMask = PhysicsCategoryCar;
-    node.physicsBody = body;
-    SCNNode *root = [SCNNode node];
-    root.name = @"trackRoot";
-    [root addChildNode:node];
-    return root;
+    return body;
 }
 + (MeshBuilder *)collisionGeometry:(TrackPath *)path {
     MeshBuilder *m = [[MeshBuilder alloc] initWithMaterialCount:1 colors:NO secondUV:NO];

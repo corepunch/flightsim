@@ -49,7 +49,7 @@
 }
 @end
 
-MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle) {
+MenuModel *PauseMenuModel(BOOL remote, BOOL freeFlight, NSString *soundTitle) {
     // A remote flight keeps running and only its host can restart it.
     return [[MenuModel alloc] initWithTitle:L10n(remote ? @"pause.title_online" : @"pause.title")
                                        hint:L10n(remote ? @"pause.hint_online" : @"pause.hint") choices:@[
@@ -57,7 +57,7 @@ MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle) {
         [MenuChoice choice:@"controls" title:L10n(@"menu.controls")],
         [MenuChoice choice:@"sound" title:soundTitle],
         [MenuChoice choice:@"restart" title:L10n(remote ? @"pause.restart_host_only" : @"pause.restart") enabled:!remote],
-        [MenuChoice choice:@"missions" title:L10n(remote ? @"pause.leave" : @"pause.missions")],
+        [MenuChoice choice:@"missions" title:L10n(remote ? @"pause.leave" : freeFlight ? @"menu.free_flight" : @"pause.missions")],
     ]];
 }
 
@@ -79,7 +79,16 @@ MenuModel *MainMenuModel(MainMenuFacts facts) {
     if (facts.canQuit) [choices addObject:[MenuChoice choice:@"quit" title:L10n(@"menu.quit")]];
     if (facts.hangar) [choices addObject:[MenuChoice choice:@"hangar" title:L10n(@"hangar.title")]];
     if (facts.gameCenterMultiplayer) [choices addObject:[MenuChoice choice:@"gamecenter" title:L10n(@"menu.game_center")]];
+    if (facts.freeFlight) [choices addObject:[MenuChoice choice:@"free-flight" title:L10n(@"menu.free_flight")]];
     return [[MenuModel alloc] initWithTitle:L10n(@"menu.unit") hint:nil choices:choices];
+}
+
+MenuModel *FreeFlightMenuModel(NSArray<NSString *> *levels, NSArray<NSString *> *titles) {
+    NSMutableArray<MenuChoice *> *choices = [NSMutableArray array];
+    for (NSUInteger i = 0; i < MIN(levels.count, titles.count); i++)
+        [choices addObject:[MenuChoice choice:levels[i] title:titles[i]]];
+    [choices addObject:[MenuChoice choice:@"back" title:L10n(@"browser.back")]];
+    return [[MenuModel alloc] initWithTitle:L10n(@"menu.free_flight") hint:nil choices:choices];
 }
 
 // MARK: - Lists
@@ -223,7 +232,7 @@ MonitorModel *BriefingMonitorModel(MonitorFacts facts) {
     MonitorModel *monitor = [MonitorModel new];
     if (facts.titled)
         monitor.title = L10nFormat(@"briefing.title", (unsigned long)facts.mission + 1, facts.missionTitle.uppercaseString);
-    monitor.location = L10nFormat(@"briefing.location", facts.location, facts.stardate);
+    monitor.location = facts.stardate.length ? L10nFormat(@"briefing.location", facts.location, facts.stardate) : [facts.location copy];
     monitor.channel = [facts.channel copy] ?: @"";
     monitor.counter = [NSString stringWithFormat:@"%02lu / %02lu", (unsigned long)facts.page + 1, (unsigned long)facts.pageCount];
     if (facts.schematicAsset.length && facts.subsystem.length) {
@@ -414,10 +423,11 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 }
 @end
 
-HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock) {
+HangarItemCopy *HangarItemText(const ShopItem *item, BOOL owned, BOOL equipped, BOOL unlocked) {
     NSString *status = equipped ? L10n(@"hangar.fitted") : owned ? L10n(@"hangar.owned") :
-        unlocked ? nil : L10nFormat(@"hangar.locked", unlock);
-    NSString *action = L10n(!owned ? @"hangar.buy_equip" : equipped ? (hull ? @"hangar.fitted" : @"hangar.unequip") : @"hangar.equip");
+        unlocked ? nil : L10nFormat(@"hangar.locked", item->unlock);
+    NSString *action = L10n(!owned && item->price ? @"hangar.buy_equip" :
+        equipped ? (item->choice ? @"hangar.fitted" : @"hangar.unequip") : @"hangar.equip");
     return [[HangarItemCopy alloc] initWithStatus:status action:action];
 }
 
@@ -527,11 +537,12 @@ NSString *HangarCredits(NSInteger amount) {
     HangarCardItem *card = [self new];
     card->_identifier = item->identifier;
     card->_artCell = item->artCell;
+    card->_art = item->art;
     card->_title = L10nExpand(item->title);
-    HangarItemCopy *copy = HangarItemText(facts.owned, facts.equipped, facts.unlocked, item->choice != nil, item->unlock);
+    HangarItemCopy *copy = HangarItemText(item, facts.owned, facts.equipped, facts.unlocked);
     card->_equipped = facts.equipped;
     card->_insufficientFunds = !facts.owned && item->price > facts.balance;
-    if (!facts.equipped) card->_badgeText = facts.owned ? copy.status : HangarCredits(item->price);
+    if (!facts.equipped) card->_badgeText = facts.owned ? copy.status : item->price ? HangarCredits(item->price) : nil;
     HangarGunReadout gun = HangarGunStats(item, ship);
     if (gun.fireRate > 0) {
         NSString *rate = [NSString localizedStringWithFormat:@"%.1f", gun.fireRate];

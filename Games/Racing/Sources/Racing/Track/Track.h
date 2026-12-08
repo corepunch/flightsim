@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
+#import "../../../../../Sources/World/World.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -199,10 +200,17 @@ extern const NSInteger TrackPathSectionSamples;
 NSData *TrackSectionsPlan(TrackPath *path);
 extern const float TrackSectionsBendCurvature;
 
+// The circuit and its surrounding city attach as one replaceable world.
+@interface RaceTrackWorld : NSObject <WorldRenderer>
+@property(nonatomic, readonly) SCNNode *node;
+- (instancetype)initWithTrack:(TrackPath *)track;
+@end
+
 // MARK: - TrackMeshBuilder
 // Builds track geometry, collision shapes and materials.
 @interface TrackMeshBuilder : NSObject
 + (SCNNode *)buildTrackNodePath:(TrackPath *)path;
++ (SCNNode *)collisionNodeForPath:(TrackPath *)path;
 + (SCNMaterial *)hullMaterialTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (SCNMaterial *)neon:(simd_float3)color intensity:(CGFloat)intensity;
 @end

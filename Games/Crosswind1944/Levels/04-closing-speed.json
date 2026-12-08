@@ -1,0 +1,38 @@
+{
+  "name": "04-closing-speed",
+  "title": "{#crosswind.closing_speed.title}",
+  "seed": 19440804,
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.49, 0.47, 0.49],
+    "fogStart": 3200,
+    "fogEnd": 11000,
+    "sunStrength": 0.63,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [-2900, 1630, -1850], "width": 2200, "height": 420, "depth": 980}, {"image": "Textures/Clouds/BrokenBank", "position": [3100, 2140, 1900], "width": 2550, "height": 650, "depth": 1380}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p51d",
+    "speed": 173,
+    "pos": [-2180, 1280, 950],
+    "facing": [0.92, 0, -0.39]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "exit", "name": "River rally", "pos": [1200, 1400, 920]}
+  ],
+  "waves": [
+    {"id": "jets", "name": "Swift", "ship": "me262a1", "team": "enemy", "count": 2, "pos": [1550, 1580, -710], "order": "attack-fighters", "skill": "regular", "formation": "line-abreast", "departure": {"when": {"time": 65}}},
+    {"id": "cover", "name": "Slate", "ship": "fw190a8", "team": "enemy", "count": 2, "pos": [2250, 1920, -1900], "order": "escort:jets", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 17}}},
+    {"id": "wing", "name": "Lark", "ship": "p51d", "team": "friend", "count": 1, "pos": [-2340, 1390, 1020], "order": "attack-fighters", "skill": "regular", "formation": "vic"}
+  ],
+  "objectives": [
+    {"id": "intercept", "type": "destroy", "text": "{#crosswind.closing_speed.intercept}", "targets": ["jets"], "percent": 50},
+    {"id": "return", "type": "reach", "text": "{#crosswind.closing_speed.return}", "navs": ["exit"], "range": 525, "after": ["intercept"]}
+  ],
+  "events": [
+    {"when": {"time": 1}, "do": [{"radio": {"from": "Lark", "text": "{#crosswind.closing_speed.contact}"}}]},
+    {"when": {"time": 47}, "do": [{"radio": {"from": "Lark", "text": "{#crosswind.closing_speed.warning}"}}]}
+  ]
+}

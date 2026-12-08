@@ -1,0 +1,592 @@
+#import "BreachDepot.h"
+#import "BreachDepotMesh.h"
+#import "../Game/BreachRules.h"
+#import "Shared.h"
+#import <SpriteKit/SpriteKit.h>
+#import <CoreText/CoreText.h>
+#import <simd/simd.h>
+
+NSURL *BreachDepotBSPURL(void) {
+    return FSURL(@"Environment",@"depot",@"bsp");
+}
+
+enum { DepotBakedWorldCategory = 1 << 2 };
+
+typedef NS_ENUM(int, DepotSurface) {
+    DepotWall, DepotRail, DepotVoid, DepotCover, DepotOchre, DepotWhite,
+    DepotCyan, DepotAmber, DepotRed, DepotGrate, DepotPaving, DepotCanal,
+    DepotFoundry, DepotBrick, DepotHazard, DepotWater, DepotDeck, DepotCeramic,
+    DepotCore, DepotLampCyan, DepotLampAmber, DepotPanelCyan, DepotPanelAmber, DepotSurfaceCount,
+};
+
+static SKColor *DepotColor(uint32_t rgb) {
+    return [SKColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+}
+
+static SCNMaterial *DepotMaterial(uint32_t base, uint32_t emission) {
+    SCNMaterial *m = [SCNMaterial material];
+    m.diffuse.contents = DepotColor(base);
+    m.lightingModelName = SCNLightingModelBlinn;
+    m.specular.contents = DepotColor(0x26374a);
+    m.shininess = 25.0;
+    if (emission) m.emission.contents = DepotColor(emission);
+    return m;
+}
+
+static void Fill(CGContextRef ctx, CGFloat r, CGFloat g, CGFloat b, CGFloat a,
+                 CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
+    CGContextSetRGBFillColor(ctx, r, g, b, a);
+    CGContextFillRect(ctx, CGRectMake(x, y, w, h));
+}
+
+static SCNMaterial *DepotSignMaterial(NSString *text, CGFloat width, CGFloat h) {
+    const size_t pixelsWide = lround(width * DepotTexelsPerMeter), pixelsHigh = lround(h * DepotTexelsPerMeter);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL,pixelsWide,pixelsHigh,8,0,space,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!ctx) return [SCNMaterial material];
+    Fill(ctx,.11,.21,.23,1,0,0,pixelsWide,pixelsHigh);
+    Fill(ctx,.24,.63,.66,1,3,2,pixelsWide-6,2);
+    Fill(ctx,.24,.63,.66,1,3,pixelsHigh-4,pixelsWide-6,2);
+    CTFontRef font = CTFontCreateWithName(CFSTR("Menlo-Bold"), pixelsHigh * .58, NULL);
+    NSAttributedString *label = [[NSAttributedString alloc] initWithString:text
+        attributes:@{(__bridge NSString *)kCTFontAttributeName: (__bridge id)font,
+                     (__bridge NSString *)kCTForegroundColorAttributeName: (__bridge id)DepotColor(0xa6eee7).CGColor}];
+    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)label);
+    CGFloat advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+    CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+    CGContextSetTextPosition(ctx, (pixelsWide-advance)/2, (pixelsHigh-CTFontGetCapHeight(font))/2);
+    CTLineDraw(line, ctx);
+    CFRelease(line);
+    CFRelease(font);
+    CGImageRef image = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    SCNMaterial *material=[SCNMaterial material];
+    material.lightingModelName=SCNLightingModelLambert;
+    material.diffuse.contents=(__bridge_transfer id)image;
+    return material;
+}
+
+static void DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float intensity,
+                       simd_float3 position, simd_float3 angles, float range) {
+    SCNNode *n = [SCNNode node];
+    n.light = [SCNLight light];
+    n.light.type = type;
+    n.light.color = DepotColor(rgb);
+    n.light.intensity = intensity;
+    n.simdPosition = position;
+    n.simdEulerAngles = angles;
+    if ([type isEqualToString:SCNLightTypeDirectional]) {
+        n.light.castsShadow = YES;
+        n.light.shadowMapSize = CGSizeMake(512,512);
+        n.light.shadowSampleCount = 4;
+        n.light.shadowRadius = 1.5;
+        n.light.orthographicScale = 53;
+        n.light.zNear = .15;
+        n.light.zFar = 70;
+        n.light.shadowColor = [SKColor colorWithWhite:0 alpha:.52];
+    }
+    if (range > 0) {
+        n.light.categoryBitMask &= ~((NSUInteger)DepotBakedWorldCategory);
+        n.light.attenuationStartDistance = range * .36f;
+        n.light.attenuationEndDistance = range;
+        n.light.attenuationFalloffExponent = 1.7;
+    }
+    [root addChildNode:n];
+}
+
+static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t emission) {
+    SCNMaterial *material = DepotMaterial(base, emission);
+    NSURL *url = name ? FSURL(@"Environment/DepotTextures", name, @"png") : nil;
+    if (url) {
+        material.diffuse.contents = url;
+        material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
+        material.diffuse.mipFilter = SCNFilterModeLinear;
+        material.diffuse.maxAnisotropy = 4;
+        material.specular.contents = DepotColor(0x191b1a);
+        NSURL *glow=FSURL(@"Environment/DepotTextures",[name stringByAppendingString:@"-emit"],@"png");
+        if (glow) {
+            material.emission.contents=glow;
+            material.emission.mipFilter=SCNFilterModeLinear;
+            material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
+            material.emission.wrapS=material.emission.wrapT=SCNWrapModeClamp;
+        }
+    } else if (name) NSLog(@"SignalBreach: missing environment surface %@", name);
+    return material;
+}
+
+// MARK: - Landmarks
+
+typedef void (^DepotBox)(DepotSurface, float, float, float, float, float, float);
+
+static void DepotSpillwayTruss(DepotBatch *structure);
+
+static void DepotSpillway(DepotBox box, DepotBatch *structure, BreachSector sector) {
+    const BreachCrossing crossing = BreachSpillwayCrossing;
+    const float width = crossing.halfWidth * 2, span = crossing.northZ - crossing.southZ;
+    const float mid = (crossing.northZ + crossing.southZ) * .5f;
+    const float bankWidth = BreachRouteHalfX * 2;
+    const float slabDepth = .34f, retainingDepth = 1.72f;
+    box(DepotPaving, 0, -slabDepth * .5f, (sector.entryZ + crossing.northZ) * .5f,
+        bankWidth, slabDepth, sector.entryZ - crossing.northZ);
+    box(DepotPaving, 0, -slabDepth * .5f, (crossing.southZ + sector.exitZ) * .5f,
+        bankWidth, slabDepth, crossing.southZ - sector.exitZ);
+    box(DepotWater, 0, -1.34f, mid, bankWidth, .14f, span);
+    box(DepotDeck, 0, -.18f, mid, width, .36f, span);
+    for (int side = -1; side <= 1; side += 2) {
+        const float bankZ = side == 1 ? crossing.northZ : crossing.southZ;
+        // The paving sits on the retaining wall. Their top faces must not overlap.
+        box(DepotWall, 0, -(retainingDepth + slabDepth) * .5f, bankZ + side * .22f,
+            bankWidth, retainingDepth - slabDepth, .44f);
+        box(DepotGrate, 0, .018f, bankZ, width - .42f, .035f, .33f);
+        box(DepotWhite, side * (crossing.halfWidth - .80f), .012f, mid, .115f, .022f, span - .32f);
+        box(DepotCover, side * (crossing.halfWidth - .40f), -.62f, mid, .49f, .57f, span);
+    }
+
+    DepotSpillwayTruss(structure);
+}
+
+static void DepotSpillwayTruss(DepotBatch *structure) {
+    const BreachCrossing crossing = BreachSpillwayCrossing;
+    const float span = crossing.northZ - crossing.southZ, mid = (crossing.northZ + crossing.southZ) * .5f;
+    const float x = -crossing.halfWidth, foot = 1.35f, bottom = 1.07f;
+    const int bays = 3;
+    const float baySpan = span / bays;
+    const simd_float3 up = {0,1,0};
+    const DepotQuadratic arch={{ {x,foot,crossing.southZ}, {x,4.92f,mid}, {x,foot,crossing.northZ} }};
+    const simd_float3 left={-.19f,-.16f,0}, right={.19f,-.16f,0}, beam={0,.32f,0};
+    const DepotQuadratic section[]={DepotCurveMoved(arch,left),DepotCurveMoved(arch,right),
+                                    DepotCurveMoved(arch,right+beam),DepotCurveMoved(arch,left+beam)};
+    [structure sweepSection:section segments:12];
+    for (int i=0; i<=bays; i++) {
+        const float z = crossing.southZ + baySpan*i;
+        const float top=DepotCurvePoint(arch,(float)i/bays).y;
+        [structure boxAt:simd_make_float3(x,(top+bottom)*.5f,z)
+                     size:simd_make_float3(.24f,top-bottom,.24f)];
+        if (i==bays) break;
+        const float nextTop=DepotCurvePoint(arch,(float)(i+1)/bays).y;
+        const simd_float3 a={x,i%2?top:bottom,z},b={x,i%2?bottom:nextTop,z+baySpan};
+        [structure boxAt:(a+b)*.5f size:simd_make_float3(.19f,simd_distance(a,b),.19f)
+                 rotation:simd_quaternion(up,simd_normalize(b-a))];
+    }
+}
+
+static const float PumpBayZ=-17.5f, PumpBayRadius=4.25f;
+
+static void DepotPumpBay(NSArray<DepotBatch *> *batches, float east) {
+    const simd_float3 center={-east-3.8f,0,PumpBayZ};
+    [batches[DepotCanal] drumAt:center+simd_make_float3(0,-.28f,0) radius:PumpBayRadius+.3f height:.32f];
+    // Two tangent-matched quarter arcs make a cutaway circular room facing the route.
+    const simd_float3 directions[]={ {0,0,1},{-1,0,0},{0,0,-1} };
+    for (int i=0;i<2;i++) {
+        simd_float3 a=directions[i],b=directions[i+1];
+        const DepotQuadratic inner={{center+PumpBayRadius*a,center+PumpBayRadius*(a+b),center+PumpBayRadius*b}};
+        const float outerRadius=PumpBayRadius+.28f;
+        const DepotQuadratic outer={{center+outerRadius*a,center+outerRadius*(a+b),center+outerRadius*b}};
+        const simd_float3 top={0,3.10f,0}, base={0,-.24f,0};
+        const DepotQuadratic wall[]={DepotCurveMoved(inner,base),DepotCurveMoved(outer,base),
+                                     DepotCurveMoved(outer,top),DepotCurveMoved(inner,top)};
+        [batches[DepotWall] sweepSection:wall segments:8];
+        const simd_float3 lip={0,.17f,0};
+        const DepotQuadratic cap[]={wall[3],wall[2],DepotCurveMoved(wall[2],lip),DepotCurveMoved(wall[3],lip)};
+        [batches[DepotRail] sweepSection:cap segments:8];
+    }
+}
+
+// Mount the lamp on an existing wall or machine, keeping its source below the hood.
+static void DepotWorkLight(SCNNode *root, DepotBox box, simd_float3 at, BOOL warm, float range) {
+    const float side = at.x<0 ? -1 : 1;
+    const float post = at.x+side*.65f;
+    if (box) {
+        box(DepotRail,post,at.y*.5f,at.z,.14f,at.y,.14f);
+        box(DepotCover,(post+at.x)*.5f,at.y+.18f,at.z,.82f,.16f,.20f);
+        box(DepotVoid,at.x,at.y+.095f,at.z,.64f,.18f,.76f);
+        box(warm?DepotLampAmber:DepotLampCyan,at.x,at.y-.018f,at.z,.62f,.12f,.74f);
+    }
+    DepotLight(root, SCNLightTypeOmni, warm ? 0xffb05f : 0x65d9ee, warm ? 1150 : 920,
+               at-simd_make_float3(0,.12f,0), simd_make_float3(0), range);
+}
+
+static CGRect DepotFloorInlay(int sectorIndex) {
+    const BreachSector sector=BreachSectors[sectorIndex];
+    const float width=sectorIndex==1 ? 4.35f : 3.8f;
+    const float center=sectorIndex==1 ? -2.7f : sectorIndex==2 ? -3.1f : 4.3f;
+    return sectorIndex==0 ? CGRectZero : CGRectMake(center-width*.5f,sector.exitZ,width,sector.entryZ-sector.exitZ);
+}
+
+static void DepotReactor(DepotBox box, NSArray<DepotBatch *> *batches, BreachObstacle base) {
+    const float x = base.x, z = base.z, y = base.height;
+    box(DepotWall, x, y * .5f, z, base.w, y, base.d);
+    box(DepotGrate, x, y + .05f, z, base.w - .14f, .10f, base.d - .14f);
+    box(DepotHazard, x, y + .028f, z + base.d * .43f, base.w - .3f, .05f, .23f);
+    [batches[DepotRail] drumAt:simd_make_float3(x, y + .27f, z) radius:2.01f height:.38f];
+    [batches[DepotCeramic] drumAt:simd_make_float3(x, y + 1.00f, z) radius:1.62f height:1.20f];
+    [batches[DepotCore] drumAt:simd_make_float3(x, y + 1.81f, z) radius:1.48f height:.43f];
+    [batches[DepotRail] drumAt:simd_make_float3(x, y + 2.18f, z) radius:1.81f height:.33f];
+    [batches[DepotCeramic] drumAt:simd_make_float3(x, y + 2.53f, z) radius:1.27f height:.40f];
+    [batches[DepotVoid] drumAt:simd_make_float3(x, y + 2.78f, z) radius:.75f height:.14f];
+    for (int side = -1; side <= 1; side += 2) {
+        box(DepotCover, x + side * 1.75f, y + 1.02f, z, .37f, 1.90f, .86f);
+        box(DepotRail, x + side * 1.93f, y + .38f, z, .86f, .53f, .98f);
+        box(DepotCore, x + side * 1.75f, y + 1.43f, z + .44f, .17f, .24f, .06f);
+    }
+    box(DepotVoid, x, y + .69f, z + 1.55f, .87f, .65f, .39f);
+    box(DepotAmber, x, y + .79f, z + 1.76f, .47f, .12f, .06f);
+
+}
+
+// A row of open arches on the far bank gives the crossing a silhouette through
+// negative space. Each wedge is one piece with radial joints and a real soffit.
+static void DepotArcade(DepotBox box, DepotBatch *stone, float x, BreachSector sector) {
+    const float bay = 5, inner = 2, outer = 2.5f, spring = 1.25f, depth = 1.5f;
+    const int segments = 10;
+    for (int bayIndex=0; bayIndex<4; bayIndex++) {
+        const float z = sector.entryZ - 3.5f - bayIndex*bay;
+        for (int i=0; i<segments; i++) {
+            const float a = M_PI*i/segments, b = M_PI*(i+1)/segments;
+            const simd_float3 center = {x, spring, z};
+            const simd_float3 rayA = {0,sinf(a),cosf(a)}, rayB = {0,sinf(b),cosf(b)};
+            const simd_float3 front[] = {center+inner*rayA, center+inner*rayB,
+                                         center+outer*rayB, center+outer*rayA};
+            const simd_float3 back = {depth,0,0};
+            const simd_float3 rear[] = {front[3]-back,front[2]-back,front[1]-back,front[0]-back};
+            [stone face:front count:4 tangent:front[1]-front[0] uShift:0 upperEdge:2];
+            [stone face:rear count:4 tangent:rear[1]-rear[0] uShift:0 upperEdge:0];
+            for (int j=0; j<4; j++) {
+                const int k=(j+1)%4;
+                const simd_float3 surface[]={front[j], front[j]-back, front[k]-back, front[k]};
+                [stone face:surface count:4 tangent:back uShift:0 upperEdge:-1];
+            }
+            [stone finishSolid];
+        }
+        box(DepotWall,x-depth*.5f,.5f,z+bay*.5f,depth,1.5f,1);
+        if (bayIndex==3) box(DepotWall,x-depth*.5f,.5f,z-bay*.5f,depth,1.5f,1);
+    }
+}
+
+static void DepotFoundryCrane(DepotBox box, float east, float z) {
+    // Keep the trolley over the service bay so the rail lane stays visible beneath the camera.
+    const float column = -east - .85f, reach = -6.3f, trolley = reach - 1.65f, beamY = 4.52f;
+    for (int side = -1; side <= 1; side += 2) {
+        const float railZ = z + side * 1.12f;
+        box(DepotCover, column, 1.86f, railZ, .58f, 4.55f, .56f);
+        box(DepotOchre, (column + reach) * .5f, beamY, railZ, reach - column + .62f, .42f, .31f);
+    }
+    box(DepotRail, reach, beamY, z, .31f, .36f, 2.48f);
+    box(DepotCover, trolley, beamY - .33f, z, 1.45f, .58f, 2.54f);
+    box(DepotRail, trolley, beamY - .89f, z, .105f, .65f, .105f);
+    box(DepotHazard, trolley, beamY - 1.29f, z, .88f, .26f, .37f);
+    box(DepotAmber, reach, beamY - .24f, z + 1.27f, .37f, .12f, .09f);
+}
+
+static void DepotFixtures(SCNNode *root, DepotBox box) {
+    for (int i=0;i<BreachObstacleCount;i++) {
+        BreachObstacle base=BreachObstacles[i];
+        if (base.kind==BreachReactorBase)
+            DepotLight(root,SCNLightTypeOmni,0x69e5b3,1100,simd_make_float3(base.x,base.height+1.81f,base.z+1.65f),simd_make_float3(0),12);
+    }
+    const BreachCrossing bridge = BreachSpillwayCrossing;
+    DepotWorkLight(root,box,simd_make_float3(-bridge.halfWidth-1.6f,3.8f,bridge.northZ),YES,12);
+    DepotWorkLight(root,box,simd_make_float3(bridge.halfWidth+.8f,2.4f,bridge.southZ),NO,9);
+    DepotWorkLight(root,box,simd_make_float3(1.5f,3,-29.5f),YES,12);
+    DepotWorkLight(root,box,simd_make_float3(-BreachRouteHalfX-4.1f,2.7f,PumpBayZ+.75f),YES,8.5f);
+    DepotWorkLight(root,box,simd_make_float3(-6.3f,4.2f,(BreachSectors[2].entryZ+BreachSectors[2].exitZ)*.5f+1.2f),YES,16);
+    DepotWorkLight(root,box,simd_make_float3(5.5f,3.75f,-73.75f),NO,15);
+    DepotLight(root,SCNLightTypeAmbient,0xadbbd3,120,simd_make_float3(0),simd_make_float3(0),0);
+    DepotLight(root,SCNLightTypeDirectional,0xc0d5ed,300,simd_make_float3(0,28,-20),
+               simd_make_float3(-1.04f,.51f,0),0);
+}
+
+@implementation BreachDepot {
+    NSMutableArray<SCNNode *> *_beacons[BreachSectorCount];
+    BSPWorld *_world;
+}
+- (instancetype)init { return [self initRecordingSolids:nil]; }
+- (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record {
+    return [self initRecordingSolids:record patches:nil];
+}
+- (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record
+                             patches:(void (^)(NSString *,NSArray *))patch {
+    if (!(self = [super init])) return nil;
+    _node = [SCNNode node];
+    _node.name = @"Relay 07 / Industrial spillway";
+    const uint32_t colors[] = {0x363c39,0x596667,0x201e1e,0x425963,0xb88b4c,
+                               0xbec5aa,0x73c5ac,0xe29d4e,0xc96a55,0x384849,
+                               0x676355,0x535f4d,0x5d493f,0x524234,0xb38a45,0x314b48,
+                               0x505c66,0xb7ac82,0x86c793,0x405257,0x554536,0x354447,0x514638};
+    const uint32_t emission[] = {0,0,0,0,0,0,0x64b5a2,0xa85a20,0x761f1a,0,
+                                 0,0,0,0,0,0x0d251f,0,0,0x77c892,0,0,0,0};
+    NSArray *tiles = @[@"basalt",@"zinc",@"",@"oxide",@"ochre",@"",@"",@"",@"",@"grate",
+                       @"paving",@"canal",@"foundry",@"brick",@"hazard",@"coolant",@"deck",@"ceramic",@"",
+                       @"lamp-cyan",@"lamp-amber",@"panel-cyan",@"panel-amber"];
+    _Static_assert(sizeof(colors)/sizeof(colors[0]) == DepotSurfaceCount, "surface colors");
+    _Static_assert(sizeof(emission)/sizeof(emission[0]) == DepotSurfaceCount, "surface emissions");
+    NSMutableArray<DepotBatch *> *batches = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
+    NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
+    for (int i=0;i<DepotSurfaceCount;i++) {
+        DepotBatch *batch = [DepotBatch new];
+        batch.fitsTextureToBoxFaces = i >= DepotLampCyan;
+        [batches addObject:batch];
+        NSString *tile = tiles[i];
+        SCNMaterial *material = DepotTextureMaterial(tile.length ? tile : nil,colors[i],emission[i]);
+        material.name = tile.length ? tile : [NSString stringWithFormat:@"depot-%d",i];
+        if (i==DepotWall || i==DepotBrick || i==DepotCover || i==DepotRail || i==DepotOchre ||
+            i==DepotCeramic || i==DepotHazard) {
+            batch.wearsAtEdges = YES;
+            BOOL rail = i == DepotRail;
+            if (rail) batch.railWearRepeatMeters = 2048.0f / DepotTexelsPerMeter;
+            material.multiply.contents = FSURL(@"Environment/DepotTextures", rail ? @"rail-wear" : @"edge-wear", @"png");
+            material.multiply.mappingChannel = 1;
+            material.multiply.wrapS = SCNWrapModeRepeat;
+            material.multiply.wrapT = SCNWrapModeClamp;
+            material.multiply.mipFilter = SCNFilterModeLinear;
+            material.shaderModifiers = @{SCNShaderModifierEntryPointSurface:
+                @"#pragma body\n"
+                 "float2 wear = _surface.multiply.rg;\n"
+                 "_surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.13,0.077,0.044), wear.g);\n"
+                 "_surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.42,0.38,0.30), wear.r);\n"
+                 "_surface.multiply = float4(1.0);"};
+        }
+        if (record) batch.recordSolid=^(NSArray *faces){ record(material.name,faces); };
+        if (patch) batch.recordPatch=^(NSArray *rows){ patch(material.name,rows); };
+        [materials addObject:material];
+    }
+    DepotBox box = ^(DepotSurface s, float x, float y, float z, float w, float h, float d) {
+        [batches[s] boxAt:simd_make_float3(x,y,z) size:simd_make_float3(w,h,d)];
+    };
+    NSArray *names = @[@"SPILLWAY",@"PUMP WORKS",@"FOUNDRY",@"LIFT HEAD"];
+    NSMutableDictionary *palette=[NSMutableDictionary dictionary];
+    for (SCNMaterial *material in materials) palette[material.name]=material;
+    for (int i=0;i<BreachSectorCount;i++) {
+        _beacons[i]=[NSMutableArray array];
+        palette[[NSString stringWithFormat:@"sign-%d",i]]=DepotSignMaterial(names[i],4.25f,.875f);
+    }
+    void (^addBeacon)(int)=^(int i) {
+        const BreachSector sector=BreachSectors[i];
+        DepotBatch *markers=[DepotBatch new];
+        for (int side=-1;side<=1;side+=2) {
+            const float edge=sector.gateX+side*(sector.gateHalfWidth+.08f);
+            [markers boxAt:simd_make_float3(edge,1.68f,sector.exitZ+.40f) size:simd_make_float3(.29f,.20f,.105f)];
+        }
+        SCNNode *beacon=[markers nodeWithMaterial:materials[DepotCyan]];
+        [_beacons[i] addObject:beacon];
+        [_node addChildNode:beacon];
+    };
+    NSURL *url=record ? nil : BreachDepotBSPURL();
+    NSError *error=nil;
+    if (url) _world=[[BSPWorld alloc] initWithURL:url unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
+        const BOOL quake3=[name hasPrefix:@"textures/depot/"];
+        SCNMaterial *m=[palette[quake3 ? name.lastPathComponent : name] copy];
+        *size=CGSizeMake(DepotTilePixels,DepotTilePixels);
+        if (!m) return nil;
+        m.lightingModelName=SCNLightingModelConstant;
+        NSString *wearCode=@"";
+        if (!quake3 && m.multiply.contents) {
+            // The authored detail channel remains independent of the baked atlas.
+            m.specular.contents=m.multiply.contents;
+            m.specular.mappingChannel=2;
+            m.specular.wrapS=SCNWrapModeRepeat;
+            m.specular.wrapT=SCNWrapModeClamp;
+            m.specular.mipFilter=SCNFilterModeLinear;
+            wearCode=@"float2 wear=_surface.specular.rg;\n"
+                      "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.13,.077,.044),wear.g);\n"
+                      "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.42,.38,.30),wear.r);\n";
+        }
+        m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+            [NSString stringWithFormat:@"#pragma body\n%@_surface.diffuse.rgb*=%g*_surface.multiply.rgb;\n_surface.multiply=float4(1);",wearCode,quake3?1.6:2.6]};
+        return m;
+    } error:&error];
+    if (_world.bspVersion!=46 && !_world.hasAuthoredMaterialCoordinates) _world=nil;
+    if (_world) {
+        [_node addChildNode:_world.node];
+        [_world.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
+            if (!n.geometry) return;
+            n.categoryBitMask=DepotBakedWorldCategory;
+        }];
+        for (int i=0;i<BreachSectorCount;i++) addBeacon(i);
+        DepotFixtures(_node,nil);
+        return self;
+    }
+    if (error) NSLog(@"Depot lighting: %@",error.localizedDescription);
+    void (^rail)(float,float,float,float) = ^(float x,float z,float d,float height) {
+        box(DepotRail,x,height,z,.10,.10,d);
+        box(DepotRail,x,height*.49,z,.07,.07,d);
+        for(float k=-d*.48;k<d*.5;k+=2.50f)
+            box(DepotRail,x,height*.5,z+k,.13,height,.13);
+    };
+
+    for (int i=0;i<BreachSectorCount;i++) {
+        const BreachSector sector = BreachSectors[i];
+        const float span = sector.entryZ-sector.exitZ, mid = (sector.entryZ+sector.exitZ)*.5f, east = BreachRouteHalfX;
+        const BOOL foundry = i>=2;
+        const CGRect inlay=DepotFloorInlay(i);
+        if (i == 0) DepotSpillway(box, batches[DepotOchre], sector);
+        else box(foundry?DepotFoundry:DepotPaving,0,-.17f,mid,east*2,.34f,span);
+        box(DepotWall,-east-.22f,-.7f,mid,.52f,2.7f,span);
+        box(DepotWall,east+.22f,-.85f,mid,.53f,2.33f,span);
+        box(DepotRail,-east-.21f,.70f,mid,.67f,.14f,span);
+        box(DepotRail,east+.23f,.33f,mid,.67f,.14f,span);
+        if (!foundry) {
+            if (i == 1) {
+                const float gutter = CGRectGetMidX(inlay);
+                box(DepotCanal,gutter,.008f,mid,CGRectGetWidth(inlay),.016f,span);
+                for (int side=-1;side<=1;side+=2)
+                    box(DepotGrate,gutter+side*2.15f,.018,mid,.19f,.032f,span);
+            }
+            box(DepotWater,east+4.4f,-1.34f,mid,7.8f,.14f,span);
+            box(DepotWall,east+8.45f,-.24f,mid,.61f,2.6f,span);
+            box(DepotRail,east+8.48f,1.10f,mid,.75f,.15f,span);
+            rail(east+.22f,mid,span-.2f,.86f);
+        } else {
+            const float line = CGRectGetMidX(inlay);
+            box(DepotGrate,line,.010f,mid,CGRectGetWidth(inlay),.022f,span);
+            for (float r=-.82f;r<=.85f;r+=1.64f) {
+                box(DepotRail,line+r,.035f,mid,.103f,.04f,span);
+                box(DepotOchre,line+r*.81f,.029f,mid,.043f,.025f,span);
+            }
+            for (float z=sector.exitZ+.7f;z<sector.entryZ;z+=.91f)
+                box(DepotVoid,line,.025f,z,2.25f,.025f,.18f);
+            box(DepotBrick,east+4.2,-1.11,mid,7.8f,.32f,span);
+        }
+        // Views over the near side remain clear while the far side carries the silhouette.
+        if (i==0) DepotArcade(box,batches[DepotWall],-east-1.25f,sector);
+        else if (i==1) DepotPumpBay(batches,east);
+        else box(foundry?DepotBrick:DepotWall,-east-3,.625f,mid,4.5f,2.25f,span-.5f);
+        for (int j=0;j<3;j++) {
+            float z=sector.entryZ-3-j*6.25f;
+            if (i==0) continue;
+            if (i==1 && fabsf(z-PumpBayZ)<PumpBayRadius+2.25f) continue;
+            float w=i==1 ? 2.5f : 1.5f;
+            float h=i==2 ? 5.25f : i==1 ? 4.25f : 3.0f;
+            if (i==3) h+=j*.75f;
+            box(i==2?DepotBrick:DepotCover,-east-3.0f,h*.5f,z,w,h,4.5f);
+            box(DepotRail,-east-3.0f,h+.125f,z,w+.5f,.25f,5.0f);
+            box(DepotVoid,-east-3.0f+w*.5f+.026f,h*.57f,z,.077f,h*.39f,3.45f);
+            for (int k=-2;k<=2;k++)
+                box(k==0?(foundry?DepotAmber:DepotCyan):DepotRail,-east-3.0f+w*.5f+.077f,h*.58f+k*.25f,z,.085f,.096f,3.14f);
+            box(foundry?DepotPanelAmber:DepotPanelCyan,-east-3.0f+w*.5f+.07f,h*.73f,z+1.76f,.12f,.60f,.72f);
+            box(DepotOchre,-east+.58f,.019f,z,.078f,.025f,1.85f);
+            box(DepotWhite,east-.58f,.020f,z,.066f,.026f,1.62f);
+        }
+        if (i==2) {
+            DepotFoundryCrane(box, east, mid + 1.2f);
+            // A side-loading rail wagon is visible but not a false walkable route.
+            const float x=east+3.15f,z=mid-1.85f;
+            box(DepotRail,x,-.89f,z,3.42f,.27f,8.0f);
+            box(DepotHazard,x,.11f,z,3.2f,1.45f,7.45f);
+            box(DepotVoid,x,.87f,z,3.12f,.09f,7.13f);
+            for(int j=-2;j<=2;j++) {
+                box(DepotRail,x,.96f,z+j*1.35f,3.21f,.19f,.26f);
+                box(DepotCover,x-1.65f,.14f,z+j*1.35f,.18f,1.52f,.22f);
+            }
+        }
+        if (i==3) {
+            // Gantry and glass inspection room frame the extraction lift at the far end.
+            for (int side=-1;side<=1;side+=2) {
+                const float x=side*6.6f;
+                box(DepotCover,x,2.08f,sector.exitZ-3.2f,1.05f,4.15f,1.38f);
+                box(DepotPanelAmber,x,3.68f,sector.exitZ-2.49f,.65f,.65f,.08f);
+                box(DepotHazard,x,1.4f,sector.exitZ-2.48f,.95f,.50f,.12f);
+            }
+            box(DepotRail,0,4.46f,sector.exitZ-3.2f,14.4f,.46f,1.19f);
+            box(DepotCyan,0,4.26f,sector.exitZ-2.57f,9.3f,.09f,.062f);
+            box(DepotGrate,0,-.10f,sector.exitZ-2.5f,14.2f,.2f,5.0f);
+        }
+
+        // A lit threshold marks the next stretch of the route.
+        const float x=sector.gateX,z=sector.exitZ,w=sector.gateHalfWidth*2;
+        for (int side=-1;side<=1;side+=2) {
+            const float edge=x+side*(w*.5f+.08f);
+            box(DepotCover,edge,.96f,z,.20f,1.92f,.73f);
+            box(DepotHazard,edge,.023f,z+1.23f,.27f,.045f,1.75f);
+        }
+        addBeacon(i);
+
+        box(DepotGrate,x,.020f,z,w,.037f,1.05f);
+        NSString *signName=[NSString stringWithFormat:@"sign-%d",i];
+        float signX=i ? BreachSectors[i-1].gateX : 0;
+        DepotBatch *sign=[DepotBatch new];
+        if (record) sign.recordSolid=^(NSArray *faces){ record(signName,faces); };
+        [sign signAt:simd_make_float3(signX,.048f,sector.entryZ-2.75f) width:4.25f depth:.875f];
+        [_node addChildNode:[sign nodeWithMaterial:palette[signName]]];
+        for (int side=-1;side<=1;side+=2) {
+            const simd_float3 at={x+side*.27f,.04f,z+2.25f};
+            [batches[DepotOchre] boxAt:at size:simd_make_float3(.125f,.016f,.875f)
+                rotation:simd_quaternion(side*M_PI_4,simd_make_float3(0,1,0))];
+        }
+    }
+    const float foundationMid = (BreachRouteFarZ+BreachRouteNearZ)*.5f;
+    const float foundationSpan = BreachRouteNearZ-BreachRouteFarZ+30;
+    box(DepotWall,0,-2.62f,foundationMid,73,.43f,foundationSpan);
+    for (int side=-1;side<=1;side+=2) {
+        const float x=side*25.4f;
+        box(DepotBrick,x,-1.7f,foundationMid,3.8f,1.35f,foundationSpan-7);
+        box(DepotRail,x,-.92f,foundationMid,3.2f,.17f,foundationSpan-7);
+        for (float z=BreachRouteNearZ+3;z>BreachRouteFarZ;z-=9.5f) {
+            box(DepotWall,x,.60f,z,2.4f,3.5f,1.3f);
+            box(DepotGrate,x,2.37f,z,2.60f,.14f,1.58f);
+        }
+    }
+    box(DepotPaving,0,-.17f,BreachRouteNearZ+2.9f,26,.34f,5.8f);
+    box(DepotWall,0,.33f,BreachRouteNearZ+.34f,26.7f,.69f,.68f);
+    box(DepotRail,0,.73f,BreachRouteNearZ+.34f,26.7f,.13f,.77f);
+    for (int j=0;j<BreachObstacleCount;j++) {
+        const BreachObstacle o = BreachObstacles[j];
+        if (o.kind == BreachReactorBase) {
+            DepotReactor(box, batches, o);
+            continue;
+        }
+        if (o.kind == BreachBankWall || o.kind == BreachBridgeRail) {
+            const BOOL rail = o.kind == BreachBridgeRail;
+            box(rail ? DepotCover : DepotWall, o.x, o.height * .5f, o.z, o.w, o.height, o.d);
+            box(rail ? DepotOchre : DepotRail, o.x, o.height + .055f, o.z, o.w + .09f, .11f, o.d + .09f);
+            continue;
+        }
+        const BOOL warm=o.z<BreachSectors[2].entryZ;
+        const BOOL flank = o.kind == BreachGateFlank;
+        const BOOL pump = o.z<BreachSectors[1].entryZ && !warm;
+        const BOOL crate = !flank && !pump && (j%3!=1);
+        if (flank) {
+            box(DepotWall,o.x,o.height*.50f,o.z,o.w,o.height,o.d);
+            box(DepotRail,o.x,o.height+.036f,o.z,o.w+.045f,.072f,o.d+.045f);
+        } else {
+            // The low plinth follows the solid footprint. Clipped service housings
+            // slope inward above it, keeping the route around their corners legible.
+            const float plinth=.25f, inset=.125f, shoulder=.25f;
+            box(DepotWall,o.x,plinth*.5f,o.z,o.w,plinth,o.d);
+            [batches[crate && warm ? DepotBrick : DepotCover]
+                housingAt:simd_make_float3(o.x,plinth,o.z)
+                size:simd_make_float3(o.w-2*inset,o.height-plinth,o.d-2*inset)
+                corner:.5f shoulder:shoulder];
+            const float panelZ=o.z+o.d*.5f-inset;
+            box(DepotVoid,o.x,o.height*.51f,panelZ,o.w*.44f,.14f,.04f);
+            box(warm?DepotAmber:DepotCyan,o.x,o.height*.51f,panelZ+.025f,o.w*.37f,.044f,.028f);
+            box(DepotHazard,o.x,o.height+.009f,o.z+o.d*.22f,o.w*.55f,.016f,.16f);
+            if (crate || pump) {
+                float height = pump ? .36f : .23f;
+                for (int k=-1;k<=1;k++) {
+                    box(pump?DepotRail:DepotCover,o.x+k*o.w*.24f,o.height+height*.5f,o.z,
+                        o.w*(pump?.16f:.085f),height,o.d*.68f);
+                    if (pump) box(DepotPanelCyan,o.x+k*o.w*.24f,o.height+height+.012f,o.z,
+                        o.w*.10f,.024f,o.d*.23f);
+                }
+            }
+        }
+    }
+    DepotFixtures(_node,box);
+    for (int i=0;i<DepotSurfaceCount;i++) {
+        if (batches[i].empty) continue;
+        SCNNode *mesh=[batches[i] nodeWithMaterial:materials[i]];
+        mesh.castsShadow = i == DepotWall || i == DepotCover || i == DepotBrick;
+        [_node addChildNode:mesh];
+    }
+    return self;
+}
+- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    [_world updateForCamera:camera viewport:viewport time:time];
+}
+- (void)updateSector:(int)sector {
+    for (int i=0;i<BreachSectorCount;i++)
+        for (SCNNode *beacon in _beacons[i]) beacon.opacity=i==sector ? 1 : .25;
+}
+@end

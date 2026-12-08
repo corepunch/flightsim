@@ -244,6 +244,20 @@ NSArray<CampaignMission *> *CampaignMissions(void) {
     return missions;
 }
 
+NSArray<NSString *> *FreeFlightLevels(void) {
+    static NSArray<NSString *> *levels;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableOrderedSet<NSString *> *list = [NSMutableOrderedSet orderedSet];
+        for (NSString *name in JSONStrings(CampaignFile(), @"freeFlights")) {
+            if (LevelNamed(name)) [list addObject:name];
+            else NSLog(@"Free Flight: no level named \"%@\"", name);
+        }
+        levels = list.array;
+    });
+    return levels;
+}
+
 @implementation CampaignAchievement
 - (instancetype)initWithIdentifier:(NSString *)identifier rule:(AchievementRule)rule count:(NSUInteger)count {
     if ((self = [super init])) {

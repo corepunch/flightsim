@@ -1,0 +1,38 @@
+{
+  "name": "01-falaise",
+  "title": "{#falaise.sortie.title}",
+  "seed": 19440818,
+  "environment": {
+    "terrainMap": "Terrain/Falaise/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.40, 0.45, 0.52],
+    "fogStart": 3100,
+    "fogEnd": 10500,
+    "sunStrength": 0.68,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [2600, 1440, -1350], "width": 2400, "height": 600, "depth": 1150},
+      {"image": "Textures/Clouds/BrokenBank", "position": [1100, 1660, -2420], "width": 1550, "height": 720, "depth": 1050},
+      {"image": "Textures/Clouds/Tower", "position": [4700, 1830, -550], "width": 2050, "height": 1100, "depth": 1450},
+      {"image": "Textures/Clouds/HighVapor", "position": [1520, 2750, -5450], "width": 3700, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/LowBank", "position": [-3400, 1510, 2550], "width": 2400, "height": 600, "depth": 1150}
+    ]
+  },
+  "loadout": { "torpedoes": 0 },
+  "player": { "ship": "p38j", "speed": 151, "pos": [-780, 740, 1100], "facing": [0.75, 0, -0.66] },
+  "entities": [],
+  "navs": [{ "id": "town", "name": "Falaise", "pos": [0, 740, 0] }],
+  "waves": [
+    {"id": "wing", "name": "Blue 2", "ship": "p38j", "team": "friend", "count": 1, "formation": "vic", "pos": [-960, 768, 1210], "order": "attack-fighters", "skill": "rookie"},
+    {"id": "front", "name": "Keil", "ship": "bf109g6", "team": "enemy", "count": 2, "formation": "line-abreast", "pos": [510, 765, -110], "order": "attack-fighters", "skill": "regular"},
+    {"id": "high", "name": "Falke", "ship": "bf109g6", "team": "enemy", "count": 3, "formation": "echelon-right", "pos": [1350, 1170, -1800], "order": "attack-fighters", "skill": "veteran", "arrival": {"when": {"any": [{"objective": "merge"}, {"time": 14}]}}}
+  ],
+  "objectives": [
+    {"id": "merge", "type": "destroy", "targets": ["front"], "text": "{#falaise.sortie.merge}"},
+    {"id": "high", "type": "destroy", "targets": ["high"], "percent": 66, "text": "{#falaise.sortie.high}"},
+    {"id": "wing", "type": "protect", "targets": ["wing"], "optional": true, "text": "{#falaise.sortie.wing}"}
+  ],
+  "events": [
+    {"when": {"time": 1}, "do": [{"radio": {"from": "Blue 2", "text": "{#falaise.sortie.contact}"}}]},
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Blue 2", "text": "{#falaise.sortie.reinforcement}"}}]}
+  ]
+}

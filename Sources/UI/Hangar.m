@@ -200,7 +200,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     _confirm = _cancel = nil;
     const ShopItem *item = &_catalog->items[_selection];
     ShopOffer offer = ShopOfferForItem(_wallet, _catalog, item);
-    HangarItemCopy *copy = HangarItemText(offer.owned, offer.equipped, offer.unlocked, item->choice != nil, item->unlock);
+    HangarItemCopy *copy = HangarItemText(item, offer.owned, offer.equipped, offer.unlocked);
     NSString *pack = _packPrice ? [NSString stringWithFormat:@"%@  ·  %@", L10n(@"hangar.pack"), _packPrice] : L10n(@"hangar.pack");
     _shownBalance = offer.balance;
     _screen = [UIScreenView screenNamed:@"hangar" size:self.size insets:self.contentInsets values:@{

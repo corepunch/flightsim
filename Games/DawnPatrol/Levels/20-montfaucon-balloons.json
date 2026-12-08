@@ -1,0 +1,42 @@
+{
+  "name": "20-montfaucon-balloons",
+  "title": "{#west.montfaucon_balloons.title}",
+  "seed": 19181019,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/MeuseArgonne/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 2263,
+    "fogEnd": 7300,
+    "sunStrength": 0.64,
+    "clouds": [
+      {"image": "Textures/Clouds/HighVapor", "position": [-190, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1030], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [1445, 690, -1861], "facing": [0.75, 0, -0.7]},
+  "entities": [
+    {"id": "first", "asset": "ObservationBalloon", "team": "enemy", "name": "{#west.montfaucon_balloons.contact.first}", "pos": [2355, 610, -2656], "facing": [0.8, 0, -0.5]},
+    {"id": "second", "asset": "ObservationBalloon", "team": "enemy", "name": "{#west.montfaucon_balloons.contact.second}", "pos": [3525, 745, -3346], "facing": [0.8, 0, -0.5]},
+    {"id": "third", "asset": "ObservationBalloon", "team": "enemy", "name": "{#west.montfaucon_balloons.contact.third}", "pos": [4215, 690, -1846], "facing": [0.8, 0, -0.5]}
+  ],
+  "navs": [
+    {"id": "ridge", "name": "Cierges-sous-Montfaucon", "pos": [2390, 635, -2151]}
+  ],
+  "waves": [
+    {"id": "guard", "team": "enemy", "ship": "fokker-d7", "name": "Adler", "count": 2, "pos": [2655, 815, -3576], "formation": "vic", "skill": "veteran", "order": "escort:first"},
+    {"id": "wing", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [1325, 710, -1766], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "relief", "team": "enemy", "ship": "fokker-d7", "name": "Turm", "count": 4, "pos": [4185, 935, -3616], "formation": "finger-four", "skill": "veteran", "order": "escort:second", "arrival": {"when": {"destroyed": "first"}, "delay": 7}}
+  ],
+  "objectives": [
+    {"id": "first", "type": "destroy", "text": "{#west.montfaucon_balloons.orders.first}", "targets": ["first"]},
+    {"id": "second", "type": "destroy", "text": "{#west.montfaucon_balloons.orders.second}", "targets": ["second"], "after": ["first"]},
+    {"id": "third", "type": "destroy", "text": "{#west.montfaucon_balloons.orders.third}", "targets": ["third"], "optional": true},
+    {"id": "home", "type": "reach", "text": "{#west.montfaucon_balloons.orders.home}", "navs": ["ridge"], "after": ["second"], "range": 450}
+  ],
+  "events": [
+    {"when": {"spawned": "relief"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.montfaucon_balloons.signal.guard}"}}]}
+  ]
+}

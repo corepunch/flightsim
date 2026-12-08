@@ -4,7 +4,8 @@
 const float CarMeshAxleHeight = 0.42f;
 const simd_float3 CarMeshTailColor = {1, 0.13f, 0.37f};
 NSArray<NSNumber *> *CarMeshSlotAllCases(void) {
-    return @[ @0, @1, @2, @3, @4 ];
+    return @[ @(CarMeshSlotPaint), @(CarMeshSlotAccent), @(CarMeshSlotMetal), @(CarMeshSlotGlass),
+              @(CarMeshSlotGlow), @(CarMeshSlotStainless) ];
 }
 typedef struct {
     float x, y, z, padding;
@@ -71,7 +72,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
 }
 - (instancetype)init {
     if ((self = [super init])) {
-        _mesh = [[MeshBuilder alloc] initWithMaterialCount:5 colors:NO secondUV:NO];
+        _mesh = [[MeshBuilder alloc] initWithMaterialCount:CarMeshSlotCount colors:NO secondUV:NO];
         _decals = [NSMutableArray array];
     }
     return self;
@@ -365,13 +366,13 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
             m.metalness.contents = @(metal);
             m.roughness.contents = @(rough);
             if (coat) {
-                m.clearCoat.contents = @1;
-                m.clearCoatRoughness.contents = @0.18;
+                m.clearCoat.contents = @0.92;
+                m.clearCoatRoughness.contents = @0.11;
             }
             if (detailed) [detail overlayOn:m tile:ProceduralTexturesCarTile];
             return m;
         };
-    SCNMaterial *body = pbr(paint, 0.7, 0.32, YES, ProceduralTextures.carPanels);
+    SCNMaterial *body = pbr(paint, 0.42, 0.23, YES, ProceduralTextures.carPanels);
     if (detailed && livery)
         body.diffuse.contents = [ProceduralTextures carLiveryPaint:paint
                                                           graphics:livery->color
@@ -381,10 +382,12 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     glow.diffuse.contents = UIColor.blackColor;
     glow.emission.contents = [self color:light];
     glow.emission.intensity = 3;
+    SCNMaterial *stainless = pbr((simd_float3){0.77f, 0.79f, 0.81f}, 1, 0.25, NO,
+                                 ProceduralTextures.brushedSteel);
     return @[
-        body, pbr(accent, 0.5, 0.4, YES, ProceduralTextures.carPanels),
+        body, pbr(accent, 0.45, 0.26, YES, ProceduralTextures.carPanels),
         pbr((simd_float3){0.09, 0.1, 0.12}, 0.9, 0.45, NO, ProceduralTextures.carMetal),
-        [self glassTint:light], glow
+        [self glassTint:light], glow, stainless
     ];
 }
 @end

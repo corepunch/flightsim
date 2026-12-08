@@ -1,0 +1,20 @@
+{
+  "campaign": "Crosswind 1944",
+  "freeFlights": ["free-p38j", "free-p47d", "free-p51d", "free-bf109g6", "free-fw190a8", "free-me262a1"],
+  "storyDefaults": {
+    "briefingPages": ["situation", "tactical", "objectives"]
+  },
+  "story": {
+    "title": "Crosswind 1944",
+    "logline": "{#crosswind.story.logline}",
+    "antagonists": [],
+    "chapters": [{"title": "{#crosswind.story.normandy}", "missions": [1, 2]}, {"title": "{#crosswind.story.somme}", "missions": [3, 4, 5]}]
+  },
+  "missions": [
+    {"level": "01-weather-window", "briefing": {"location": "{#crosswind.location.normandy}", "stardate": "1944-08-19", "speaker": "Rook", "text": ["{#crosswind.weather_window.briefing}"], "steps": [{"caption": "{#crosswind.weather_window.tactical}", "focus": "river", "show": ["start", "west", "river", "home"], "route": ["start", "west", "river", "home"]}]}, "debrief": {"win": "{#crosswind.weather_window.win}", "lose": "{#crosswind.weather_window.lose}"}},
+    {"level": "02-low-cover", "briefing": {"location": "{#crosswind.location.normandy}", "stardate": "1944-08-21", "speaker": "Rook", "text": ["{#crosswind.low_cover.briefing}"], "steps": [{"caption": "{#crosswind.low_cover.tactical}", "focus": "crossing", "show": ["start", "crossing", "raiders", "rally"], "route": ["start", "crossing", "rally"]}]}, "debrief": {"win": "{#crosswind.low_cover.win}", "lose": "{#crosswind.low_cover.lose}"}},
+    {"level": "03-homeward-line", "briefing": {"location": "{#crosswind.location.somme}", "stardate": "1944-08-25", "speaker": "Harbor", "text": ["{#crosswind.homeward_line.briefing}"], "steps": [{"caption": "{#crosswind.homeward_line.tactical}", "focus": "bombers", "show": ["start", "bombers", "river", "safe"], "route": ["bombers", "river", "safe"]}]}, "debrief": {"win": "{#crosswind.homeward_line.win}", "lose": "{#crosswind.homeward_line.lose}"}},
+    {"level": "04-closing-speed", "briefing": {"location": "{#crosswind.location.somme}", "stardate": "1944-08-27", "speaker": "Lark", "text": ["{#crosswind.closing_speed.briefing}"], "steps": [{"caption": "{#crosswind.closing_speed.tactical}", "focus": "jets", "show": ["start", "jets", "exit"], "route": ["start", "exit"]}]}, "debrief": {"win": "{#crosswind.closing_speed.win}", "lose": "{#crosswind.closing_speed.lose}"}},
+    {"level": "05-eastbound", "briefing": {"location": "{#crosswind.location.somme}", "stardate": "1944-08-28", "speaker": "Kestrel", "text": ["{#crosswind.eastbound.briefing}"], "steps": [{"caption": "{#crosswind.eastbound.tactical}", "focus": "ferry", "show": ["start", "ferry", "turn", "east"], "route": ["ferry", "turn", "east"]}]}, "debrief": {"win": "{#crosswind.eastbound.win}", "lose": "{#crosswind.eastbound.lose}"}}
+  ]
+}

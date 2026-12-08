@@ -22,8 +22,8 @@
     "hangar.fitted": "Equipped",
     "hangar.owned": "Owned",
     "hangar.insufficient": "%@ और चाहिए",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "चार इंजनों वाला कॉनकॉर्ड लड़ाकू यान।",
+    "hangar.wasp_detail": "मज़बूत ढाँचे वाला स्कार्न लड़ाकू यान।",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "उड़ान"
     ],
+    "menu.free_flight": "मुक्त उड़ान",
     "menu.missions": "मिशन चुनें",
     "menu.lan": "मल्टीप्लेयर",
     "menu.game_center": "Game Center",

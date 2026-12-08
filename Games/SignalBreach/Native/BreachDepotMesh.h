@@ -1,0 +1,32 @@
+#pragma once
+#import <SceneKit/SceneKit.h>
+
+// Level art is authored in metres. The secondary channel samples a narrow wear strip.
+enum { DepotTexelsPerMeter = 64, DepotTilePixels = 256, DepotWearPixels = 16 };
+
+typedef struct { simd_float3 points[3]; } DepotQuadratic;
+simd_float3 DepotCurvePoint(DepotQuadratic curve, float t);
+DepotQuadratic DepotCurveMoved(DepotQuadratic curve, simd_float3 offset);
+
+@interface DepotBatch : NSObject
+@property(nonatomic, readonly) BOOL empty;
+// The offline compiler receives closed convex solids with per-corner material UVs.
+@property(nonatomic, copy) void (^recordSolid)(NSArray *faces);
+@property(nonatomic, copy) void (^recordPatch)(NSArray *rows);
+- (void)finishSolid;
+@property(nonatomic) BOOL wearsAtEdges;
+// Authored lamp lenses and panels use one UV rectangle per box face.
+@property(nonatomic) BOOL fitsTextureToBoxFaces;
+// Long rail strips follow a physical edge across the top and side of a cap.
+@property(nonatomic) float railWearRepeatMeters;
+- (void)boxAt:(simd_float3)position size:(simd_float3)size;
+- (void)signAt:(simd_float3)top width:(float)width depth:(float)depth;
+- (void)boxAt:(simd_float3)position size:(simd_float3)size rotation:(simd_quatf)rotation;
+- (void)face:(const simd_float3 *)points count:(int)count tangent:(simd_float3)tangent
+       uShift:(float)offset upperEdge:(int)edge;
+- (void)drumAt:(simd_float3)center radius:(float)radius height:(float)height;
+// Four coplanar cross-section corners in perimeter order at each end.
+- (void)sweepSection:(const DepotQuadratic[4])paths segments:(int)segments;
+- (void)housingAt:(simd_float3)base size:(simd_float3)size corner:(float)corner shoulder:(float)shoulder;
+- (SCNNode *)nodeWithMaterial:(SCNMaterial *)material;
+@end

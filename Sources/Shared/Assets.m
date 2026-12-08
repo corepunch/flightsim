@@ -81,7 +81,20 @@ static ShipDef *LoadShipDef(NSString *name) {
     CopyName(s->mesh, d[@"mesh"] ?: name);
     CopyName(s->texture, d[@"texture"] ?: d[@"mesh"] ?: name);
     s->radius = Number(d, @"radius", 5);
-    s->propeller = simd_make_float4(JSONVec3(d, @"propellerHub", 0), fmaxf(0, JSONFloat(d, @"propellerRadius", 0)));
+    float propellerRadius = JSONFloat(d, @"propellerRadius", 0);
+    if (propellerRadius > 0) {
+        s->propellerBlades = (int)MAX(2, MIN(4, JSONInt(d, @"propellerBlades", 2)));
+        NSArray *hubs = JSONArray(d, @"propellerHubs");
+        if (!hubs) {
+            s->propellers[0] = simd_make_float4(JSONVec3(d, @"propellerHub", 0), propellerRadius);
+            s->propellerCount = 1;
+        }
+        for (id hub in hubs) {
+            if (s->propellerCount >= SHIP_MAX_PROPELLERS) break;
+            if ([hub isKindOfClass:NSArray.class] && [hub count] >= 3)
+                s->propellers[s->propellerCount++] = simd_make_float4(Vec3(hub), propellerRadius);
+        }
+    }
     s->cockpitEye = JSONVec3(d, @"cockpitEye", simd_make_float3(0, 1, -2.2f));
     for (NSArray *g in d[@"guns"]) {
         if (s->gunCount >= SHIP_MAX_GUNS) break;
@@ -378,7 +391,7 @@ static NSDictionary<NSString *, NSNumber *> *OrderVerbs(void) {
     return @{
         @"attack": @(OrderArgNone), @"attack-fighters": @(OrderArgNone), @"attack-capitals": @(OrderArgNone),
         @"strike": @(OrderArgUnit), @"escort": @(OrderArgUnit), @"disable": @(OrderArgUnit), @"board": @(OrderArgUnit),
-        @"evade": @(OrderArgNone), @"ignore": @(OrderArgNone), @"patrol": @(OrderArgNavs),
+        @"evade": @(OrderArgNone), @"ignore": @(OrderArgNone), @"patrol": @(OrderArgNavs), @"transit": @(OrderArgNavs),
     };
 }
 
@@ -517,7 +530,7 @@ LevelDef *LevelCreate(NSDictionary *json) {
     if (json[@"environment"] && !environment) [problems addObject:@"\"environment\" is not an object"];
     level->environment = (LevelEnvironment){
         .model = JSONString(environment, @"model"), .sky = JSONString(environment, @"sky"),
-        .terrainMap = JSONString(environment, @"terrainMap"),
+        .terrainMap = JSONString(environment, @"terrainMap"), .bsp = JSONString(environment, @"bsp"),
         .terrainImage = JSONString(environment, @"terrainImage"),
         .terrainImageSize = JSONFloat(environment, @"terrainImageSize", 5120),
         .terrain = JSONBool(environment, @"terrain", false),
@@ -533,12 +546,15 @@ LevelDef *LevelCreate(NSDictionary *json) {
         [problems addObject:@"environment names a model and asks for procedural terrain; use one"];
     if (level->environment.terrainMap.length && (level->environment.terrain || level->environment.model.length))
         [problems addObject:@"environment terrainMap requires a heightmap landscape without a model or procedural terrain"];
+    if (level->environment.bsp.length && (level->environment.terrain || level->environment.model.length || level->environment.terrainMap.length))
+        [problems addObject:@"environment bsp requires a single world source"];
     if (level->environment.terrainImage.length &&
         (!level->environment.terrain || !(level->environment.terrainImageSize > 0)))
         [problems addObject:@"environment terrainImage requires terrain and a positive terrainImageSize"];
     NSDictionary *player = JSONObject(json, @"player");
     level->playerPos = JSONVec3(player, @"pos", 0);
     level->playerFacing = simd_normalize(JSONVec3(player, @"facing", Forward));
+    level->playerSpeed = JSONFloat(player, @"speed", -1);
     level->playerShip = JSONString(player, @"ship");
     level->torpedoes = JSONInt(JSONObject(json, @"loadout"), @"torpedoes", -1);
     LEVEL_READ(json, @"navs", LevelNav, level->navs, level->navCount, problems, ReadNav);

@@ -22,8 +22,8 @@
     "hangar.fitted": "장착 중",
     "hangar.owned": "보유",
     "hangar.insufficient": "%@ 더 필요",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "엔진 4기를 갖춘 콩코드 전투기.",
+    "hangar.wasp_detail": "기체를 보강한 스카른 전투기.",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "비행"
     ],
+    "menu.free_flight": "자유 비행",
     "menu.missions": "임무 선택",
     "menu.lan": "멀티플레이",
     "menu.game_center": "Game Center",

@@ -1,0 +1,15 @@
+{
+  "displayName": "B-17G Flying Fortress",
+  "mesh": "B17Fortress",
+  "texture": "",
+  "radius": 16,
+  "cockpitEye": [0, 1.46, -5.7],
+  "propellerHubs": [[-4.35, 0.2, -4.99], [4.35, 0.2, -4.99], [-8.5, 0.32, -4.23], [8.5, 0.32, -4.23]],
+  "propellerRadius": 1.76,
+  "propellerBlades": 3,
+  "params": {"maxSpeed": 128, "turnRate": 0.35, "pitchRate": 0.47, "yawRate": 0.35, "rollRate": 0.9, "agility": 2.4, "grip": 0.51, "stallSpeed": 49, "gravity": 9.81},
+  "ai": {"maxSpeed": 112},
+  "hull": 3.7,
+  "shield": 0,
+  "secondary": {"rounds": 0}
+}

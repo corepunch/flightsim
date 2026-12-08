@@ -1,0 +1,5 @@
+{
+  "defaultShip": "p38j",
+  "secondary": { "projectile": "torpedo", "name": "{#game.weapon.none}", "short": "—" },
+  "fighterClass": { "friend": "{#falaise.aircraft.friendly}", "enemy": "{#falaise.aircraft.enemy}" }
+}

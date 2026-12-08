@@ -327,13 +327,13 @@ static void Motor(CarPart part, CarMeshShell *shell) {
         [v getValue:&n size:sizeof(n)];
         simd_float3 p = n.position;
         float r = n.radius;
-        [shell loft:CarMeshSlotPaint
+        [shell loft:CarMeshSlotStainless
               rings:@[
                   NozzleRing(p, r, -0.94, 0.64), NozzleRing(p, r, -0.71, 1.14), NozzleRing(p, r, -0.27, 1.19),
                   NozzleRing(p, r, -0.14, 0.91)
               ]
              endCap:nil];
-        [shell loft:CarMeshSlotMetal
+        [shell loft:CarMeshSlotStainless
               rings:@[
                   NozzleRing(p, r, -0.25, 0.92), NozzleRing(p, r, -0.075, 1.03), NozzleRing(p, r, -0.02, 0.98)
               ]

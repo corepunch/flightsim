@@ -10,7 +10,7 @@ IOS_SYSROOT := $(shell xcrun --sdk $(IOS_PLATFORM) --show-sdk-path)
 IOS_DEPLOY := $(if $(filter iphoneos,$(IOS_PLATFORM)),-miphoneos-version-min=,-mios-simulator-version-min=)$(IOS_MIN)
 IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations
 IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation GameKit StoreKit
-IOS_ENGINE_SOURCES := $(filter-out %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))
+IOS_ENGINE_SOURCES := $(filter-out Games/% %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))     $(wildcard Games/$(GAME)/Native/*.m)
 IOS_PACKAGES := $(call package_folders,$(GAME))
 IOS_MODULE := $(call game_module_of,$(GAME))
 IOS_REGISTRATION := $(IOS_BUILD)/Packages.m

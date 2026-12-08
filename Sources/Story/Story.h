@@ -140,6 +140,8 @@ CampaignMission *CampaignMissionAt(NSUInteger index);       // nil past the end
 // The level a campaign mission flies, and back. NSNotFound for a level the
 // campaign does not use.
 NSString *CampaignLevelName(NSUInteger index);
+// Practice levels offered from the main menu without campaign progress.
+NSArray<NSString *> *FreeFlightLevels(void);
 
 // MARK: - Progress
 

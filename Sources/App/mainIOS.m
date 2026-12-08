@@ -62,7 +62,7 @@
     [self setRendering:YES];
     if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) [KestrelPurchases refresh];
 }
-- (void)sceneWillResignActive:(UIScene *)scene { [self setRendering:NO]; }
+- (void)sceneWillResignActive:(UIScene *)scene { [self.host applicationResignedActive]; [self setRendering:NO]; }
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [self setRendering:NO];
     self.gameView.overlayView.delegate = nil;

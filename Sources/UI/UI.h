@@ -115,6 +115,7 @@ typedef NSEdgeInsets BriefingInsets;
 @protocol UIServices <NSObject>
 // Flies a level of the local campaign on our own server.
 - (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus;
+- (void)startFreeFlight:(NSString *)level;
 - (void)shareInviteForRetry:(BOOL)retry completion:(void (^)(BOOL shared))completion;
 // Joins someone else's game; the host reports progress with -setBrowserStatus:.
 - (void)joinServer:(NetAddress *)address;
@@ -174,6 +175,7 @@ typedef NSEdgeInsets BriefingInsets;
 - (void)frame:(InputAction)actions;
 
 - (void)showMainMenu;
+- (void)showFreeFlights;
 - (void)showMissionsSelecting:(NSUInteger)index;
 - (void)showBriefing:(NSUInteger)index page:(NSUInteger)page;
 - (void)showBrowser;
@@ -423,6 +425,8 @@ typedef NS_ENUM(NSInteger, MainMenuCommand) {
     MainMenuCommandNone,
     MainMenuCommandCampaign,
     MainMenuCommandMissions,
+    MainMenuCommandFreeFlight,
+    MainMenuCommandLaunchFreeFlight,
     MainMenuCommandHangar,
     MainMenuCommandMultiplayer,
     MainMenuCommandGameCenter,
@@ -444,6 +448,8 @@ typedef NS_ENUM(NSInteger, MainMenuCommand) {
 // Showing resets the highlight and plays the entrance; refreshing keeps both.
 - (void)showFacts:(MainMenuFacts)facts;
 - (void)refreshFacts:(MainMenuFacts)facts;
+- (void)showFreeFlights:(MenuModel *)menu;
+@property (nonatomic, readonly) NSString *selectedFreeFlight;
 // Releases the painting and nodes while the menu is away; the next show rebuilds them.
 - (void)unload;
 - (MainMenuCommand)handle:(InputAction)actions;
@@ -473,7 +479,7 @@ typedef NS_ENUM(NSInteger, PauseCommand) {
 @property (atomic) ScreenInsets contentInsets;
 @property (nonatomic, readonly) UIScreenView *screen;
 @property (nonatomic, readonly) ControlsPanel *controlsPanel;
-- (void)showRemote:(BOOL)remote;
+- (void)showRemote:(BOOL)remote freeFlight:(BOOL)freeFlight;
 - (PauseCommand)handle:(InputAction)actions;
 @end
 

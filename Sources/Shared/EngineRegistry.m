@@ -3,6 +3,7 @@
 @implementation EngineRegistry {
     NSMutableArray<NSString *> *_packages;
     NSMutableDictionary<NSString *, NSValue *> *_games;
+    NSMutableDictionary<NSString *, Class> *_localGames;
 }
 
 + (EngineRegistry *)shared {
@@ -16,6 +17,7 @@
     if ((self = [super init])) {
         _packages = [NSMutableArray array];
         _games = [NSMutableDictionary dictionary];
+        _localGames = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -33,5 +35,8 @@
 - (GetGameAPIFunc)gameAPI:(NSString *)name {
     return (GetGameAPIFunc)_games[name].pointerValue;
 }
+
+- (void)addLocalGame:(NSString *)name modeClass:(Class)modeClass { if (modeClass) _localGames[name] = modeClass; }
+- (Class)localGameMode:(NSString *)name { return _localGames[name]; }
 
 @end

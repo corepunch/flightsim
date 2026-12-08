@@ -1,0 +1,39 @@
+{
+  "name": "13-albert-sweep",
+  "title": "{#west.albert_sweep.title}",
+  "seed": 19180338,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Somme/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 2263,
+    "fogEnd": 7300,
+    "sunStrength": 0.64,
+    "clouds": [
+      {"image": "Textures/Clouds/HighVapor", "position": [-1030, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1030], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-6435, 565, 3340], "facing": [1, 0, -0.08]},
+  "entities": [],
+  "navs": [
+    {"id": "albert", "name": "Albert", "pos": [-5101, 535, 3425]},
+    {"id": "ancre", "name": "Ancre", "pos": [-3705, 590, 1605]}
+  ],
+  "waves": [
+    {"id": "wing", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-6455, 605, 3530], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "scouts", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 4, "pos": [-5115, 505, 3105], "formation": "finger-four", "skill": "regular", "order": "attack-fighters"},
+    {"id": "ace", "team": "enemy", "ship": "fokker-d7", "name": "Adler", "count": 1, "pos": [-4145, 1010, 1895], "formation": "vic", "skill": "ace", "order": "attack-fighters", "arrival": {"when": {"objective": "scouts"}}},
+    {"id": "top", "team": "enemy", "ship": "fokker-d7", "name": "Habicht", "count": 2, "pos": [-3445, 930, 1635], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"spawned": "ace"}, "delay": 7}}
+  ],
+  "objectives": [
+    {"id": "scouts", "type": "destroy", "text": "{#west.albert_sweep.orders.scouts}", "targets": ["scouts"], "percent": 75},
+    {"id": "ace", "type": "destroy", "text": "{#west.albert_sweep.orders.ace}", "targets": ["ace"], "after": ["scouts"]},
+    {"id": "top", "type": "destroy", "text": "{#west.albert_sweep.orders.top}", "targets": ["top"], "optional": true}
+  ],
+  "events": [
+    {"when": {"spawned": "ace"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.albert_sweep.signal.ace}"}}]}
+  ]
+}

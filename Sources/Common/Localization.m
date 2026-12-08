@@ -68,6 +68,13 @@ NSString *L10nLocale(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSArray *available = [L10nCatalogs().allKeys sortedArrayUsingSelector:@selector(compare:)];
+        NSArray *supported = JSONStrings(FSGameManifest(FSGame()), @"locales");
+        if (supported.count) {
+            // Inherited catalogs can supply English fallback text to a game that ships fewer locales.
+            available = [available filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id name, NSDictionary *_) {
+                return [supported containsObject:name];
+            }]];
+        }
         // Apple's BCP 47 matching, including Chinese scripts and Portuguese
         // regions, in the system/app language order.
         locale = [NSBundle preferredLocalizationsFromArray:available

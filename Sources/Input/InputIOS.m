@@ -161,7 +161,11 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     BOOL onScreen = _padSource != _controller;
     float pitchSign = onScreen ? 1 : -1;
     os_unfair_lock_lock(&_lock);
-    _pad.yaw = Deadzone(pad.leftThumbstick.xAxis.value);
+    _pad.leftX = Deadzone(pad.leftThumbstick.xAxis.value);
+    _pad.leftY = Deadzone(pad.leftThumbstick.yAxis.value);
+    _pad.rightX = Deadzone(pad.rightThumbstick.xAxis.value);
+    _pad.rightY = Deadzone(pad.rightThumbstick.yAxis.value);
+    _pad.yaw = _pad.leftX;
     _pad.pitch = Deadzone(pitchSign * pad.leftThumbstick.yAxis.value);
     _pad.roll = Deadzone(pad.rightThumbstick.xAxis.value);
     BOOL fire = onScreen ? pad.buttonX.isPressed : pad.rightTrigger.isPressed;

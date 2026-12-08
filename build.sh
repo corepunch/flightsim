@@ -37,7 +37,7 @@ case "$1" in
 esac
 if [[ -n $platform ]]; then
     mobile=build/iOS/$platform-$arch
-    APP=$mobile/KestrelFrontier.app
+    APP=$mobile/$GAME.app
     log "Building for $platform ($arch)"
     make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME"
     export GAMES=$GAME
@@ -57,10 +57,12 @@ if [[ -n $platform ]]; then
     info_plist=$APP/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json "[\"$([[ $platform == iphoneos ]] && print iPhoneOS || print iPhoneSimulator)\"]" "$APP/Info.plist"
     plutil -insert MinimumOSVersion -string 16.0 "$APP/Info.plist"
-    icon_info=$mobile/AppIcon-Info.plist
+    icon_info=$mobile/$GAME-AppIcon-Info.plist
+    mobile_icons="Games/$GAME/Art/Assets.xcassets"
+    [[ -d "$mobile_icons" ]] || mobile_icons=Resources/Assets.xcassets
     xcrun --sdk "$platform" actool --compile "$PWD/$APP" --platform "$platform" \
         --minimum-deployment-target 16.0 --target-device iphone --target-device ipad \
-        --app-icon AppIcon --output-partial-info-plist "$PWD/$icon_info" "$PWD/Resources/Assets.xcassets"
+        --app-icon AppIcon --output-partial-info-plist "$PWD/$icon_info" "$PWD/$mobile_icons"
     /usr/libexec/PlistBuddy -c "Merge $icon_info" "$APP/Info.plist"
 else
     bundle_resources=$APP/Contents/Resources
@@ -75,6 +77,10 @@ else
 fi
 /bin/zsh Tools/bundle-resources.sh "$bundle_resources" build
 plutil -replace FSDefaultGame -string "$GAME" "$info_plist"
+locales=$(plutil -extract locales json -o - "Games/$GAME/game.json" 2>/dev/null || true)
+if [[ -n $locales ]]; then
+    plutil -replace CFBundleLocalizations -json "$locales" "$info_plist"
+fi
 python3 Tools/stamp-bundle.py "$APP" "${platform:-macosx}"
 if [[ $GAME != KestrelFrontier ]]; then
     game_title=$(plutil -extract title raw -o - "Games/$GAME/game.json")

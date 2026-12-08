@@ -1,0 +1,26 @@
+{
+  "campaign": "Falaise",
+  "freeFlights": ["free-se5a", "free-fokker-d7"],
+  "storyDefaults": {"briefingPages": ["situation", "tactical", "objectives"]},
+  "story": {
+    "title": "Falaise",
+    "logline": "A Lightning flight intercepts German fighters over Normandy in August 1944.",
+    "antagonists": [],
+    "chapters": [{"title": "Normandy", "missions": [1]}]
+  },
+  "missions": [
+    {
+      "level": "01-falaise",
+      "briefing": {
+        "location": "Falaise, Normandy, France",
+        "stardate": "1944-08-18",
+        "speaker": "Blue 2",
+        "text": ["{#falaise.sortie.situation}"],
+        "steps": [
+          {"caption": "{#falaise.sortie.approach}", "focus": "front", "show": ["start", "wing", "town", "front"], "route": ["start", "town"]}
+        ]
+      },
+      "debrief": {"win": "{#falaise.sortie.win}", "lose": "{#falaise.sortie.lose}"}
+    }
+  ]
+}

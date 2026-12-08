@@ -1,0 +1,40 @@
+{
+  "name": "17-saint-mihiel",
+  "title": "{#west.saint_mihiel.title}",
+  "seed": 19180927,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/SaintMihiel/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 1271,
+    "fogEnd": 4100,
+    "sunStrength": 0.41,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-1450, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, 380], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [311, 615, 4292], "facing": [-0.4, 0, -0.95]},
+  "entities": [],
+  "navs": [
+    {"id": "bend", "name": "Saint-Mihiel", "pos": [-264, 570, 2967]},
+    {"id": "south", "name": "Sampigny", "pos": [-1359, 585, 4602]},
+    {"id": "watch", "name": "Meuse", "pos": [241, 600, 2032]}
+  ],
+  "waves": [
+    {"id": "plates", "team": "friend", "ship": "se5a", "name": "Kite", "count": 2, "pos": [141, 585, 3962], "formation": "line-astern", "skill": "regular", "order": "patrol:bend,watch,south"},
+    {"id": "intercept", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 3, "pos": [-569, 710, 2912], "formation": "vic", "skill": "regular", "order": "strike:plates"},
+    {"id": "east", "team": "enemy", "ship": "fokker-d7", "name": "Sturm", "count": 3, "pos": [1281, 770, 2372], "formation": "vic", "skill": "regular", "order": "strike:plates", "arrival": {"when": {"time": 27}}},
+    {"id": "rear", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 2, "pos": [-1569, 625, 3742], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"time": 59}}},
+    {"id": "relief", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [31, 665, 4192], "formation": "vic", "skill": "regular", "order": "escort:plates", "arrival": {"when": {"time": 44}}}
+  ],
+  "objectives": [
+    {"id": "escort", "type": "escort", "text": "{#west.saint_mihiel.orders.escort}", "targets": ["plates"], "navs": ["south"], "range": 590, "depart": true},
+    {"id": "clear", "type": "destroy", "text": "{#west.saint_mihiel.orders.clear}", "targets": ["intercept"], "percent": 66}
+  ],
+  "events": [
+    {"when": {"spawned": "east"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.saint_mihiel.signal.east}"}}]}
+  ]
+}
