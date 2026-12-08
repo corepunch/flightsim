@@ -22,6 +22,7 @@ static NSString *const ShadowFragment =
      "float4 widths0;\n"
      "float4 widths1;\n"
      "float4 widths2;\n"
+     "float shadowOpacity;\n"
      "#pragma declaration\n"
      "float coverage(float2 p, float4 ends, float radius) {\n"
      "    float2 axis = ends.zw - ends.xy;\n"
@@ -41,7 +42,7 @@ static NSString *const ShadowFragment =
      "opacity = max(opacity, coverage(p, link6, widths1.z));\n"
      "opacity = max(opacity, coverage(p, link7, widths1.w));\n"
      "opacity = max(opacity, coverage(p, link8, widths2.x));\n"
-     "_output.color = float4(0.0, 0.0, 0.0, .45 * opacity);\n";
+     "_output.color = float4(0.0, 0.0, 0.0, shadowOpacity * opacity);\n";
 
 static NSValue *ShadowVector(simd_float4 value) {
     return [NSValue valueWithSCNVector4:SCNVector4Make(value.x, value.y, value.z, value.w)];
@@ -59,7 +60,8 @@ static simd_float2 Project(simd_float3 point, simd_float3 ray) {
     simd_float3 _ray;
 }
 
-- (instancetype)initWithParent:(SCNNode *)parent lightDirection:(simd_float3)direction {
+- (instancetype)initWithParent:(SCNNode *)parent lightDirection:(simd_float3)direction
+                      strength:(BreachShadowStrength)strength {
     if ((self = [super init])) {
         _ray = direction / -direction.y;
         _material = [SCNMaterial material];
@@ -69,6 +71,7 @@ static simd_float2 Project(simd_float3 point, simd_float3 ray) {
             SCNShaderModifierEntryPointGeometry: ShadowVertex,
             SCNShaderModifierEntryPointFragment: ShadowFragment,
         };
+        [_material setValue:strength == BreachShadowMonster ? @.675f : @.45f forKey:@"shadowOpacity"];
         SCNPlane *geometry = [SCNPlane planeWithWidth:1 height:1];
         geometry.firstMaterial = _material;
         _plane = [SCNNode nodeWithGeometry:geometry];

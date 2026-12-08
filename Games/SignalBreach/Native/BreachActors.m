@@ -95,7 +95,8 @@ static const ShadowJointSpec SoldierShadow[] = {
         _node = [SCNNode node];
         _art = art;
         _height = height;
-        _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction];
+        _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction
+                                                  strength:soldier ? BreachShadowSoldier : BreachShadowMonster];
         _pose = -1;
         if (art.ready) {
             _skin = [art.templateNode clone];

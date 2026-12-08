@@ -10,7 +10,7 @@
         _node = [SCNNode node];
         _node.name = name;
         _node.simdScale = (simd_float3){radius, radius, radius};
-        _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction];
+        _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction strength:BreachShadowMonster];
     }
     return self;
 }
