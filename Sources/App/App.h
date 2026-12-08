@@ -91,6 +91,18 @@ NSSet<NSString *> *StoreReceiptPayloadProducts(NSData *payload);
 // TestFlight) and does not say, so NO only means there was no window to ask in.
 BOOL StoreRatingRequest(void);
 
+// MARK: - Local mode
+@class SceneKitRefresh;
+// Native single-player modes share the platform view, input, overlays and
+// render backend, and own only their simulation and presentation.
+@protocol LocalGameMode <NSObject>
+- (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size;
+@property(nonatomic, readonly) SKScene<ScreenInput> *overlay;
+@property(nonatomic, readonly) BOOL requiresPlayControls;
+- (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions;
+- (void)applicationResignedActive;
+@end
+
 // MARK: - Host
 
 // The application loop: boots the renderer, runs the menus and loading
@@ -99,6 +111,7 @@ BOOL StoreRatingRequest(void);
 @interface Host : NSObject <SCNSceneRendererDelegate>
 
 - (instancetype)initWithView:(SCNView *)view input:(Input *)input;
+- (void)applicationResignedActive;
 
 @end
 

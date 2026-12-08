@@ -1,0 +1,38 @@
+{
+  "name": "04-bloody-april",
+  "title": "{#west.bloody_april.title}",
+  "seed": 19170425,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Arras/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [-610, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -90], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [922, 720, 4898], "facing": [1, 0, 0]},
+  "entities": [],
+  "navs": [
+    {"id": "scarpe", "name": "Scarpe", "pos": [2722, 620, 4898]},
+    {"id": "arras", "name": "Arras", "pos": [422, 560, 5248]}
+  ],
+  "waves": [
+    {"id": "lark", "team": "friend", "ship": "se5a", "name": "Lark", "count": 1, "pos": [1072, 700, 5088], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "first", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 3, "pos": [2127, 565, 5128], "formation": "line-abreast", "skill": "regular", "order": "attack-fighters"},
+    {"id": "high", "team": "enemy", "ship": "fokker-d7", "name": "Turm", "count": 3, "pos": [3372, 1060, 4198], "formation": "echelon-right", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"objective": "a"}}}
+  ],
+  "objectives": [
+    {"id": "a", "type": "destroy", "text": "{#west.bloody_april.orders.a}", "targets": ["first"], "percent": 66},
+    {"id": "b", "type": "destroy", "text": "{#west.bloody_april.orders.b}", "targets": ["high"], "after": ["a"], "percent": 66},
+    {"id": "home", "type": "reach", "text": "{#west.bloody_april.orders.home}", "navs": ["arras"], "after": ["b"], "range": 420}
+  ],
+  "events": [
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.bloody_april.signal.high}"}}]}
+  ]
+}

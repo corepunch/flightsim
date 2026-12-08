@@ -1,0 +1,37 @@
+{
+  "name": "03-vimy-ridge",
+  "title": "{#west.vimy_ridge.title}",
+  "seed": 19170410,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Arras/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 1271,
+    "fogEnd": 4100,
+    "sunStrength": 0.41,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-1030, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, 380], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-1730, 530, -3592], "facing": [1, 0, -0.12]},
+  "entities": [],
+  "navs": [
+    {"id": "crest", "name": "Vimy", "pos": [-55, 510, -3852]},
+    {"id": "home", "name": "Neuville-Saint-Vaast", "pos": [-2330, 495, -2342]}
+  ],
+  "waves": [
+    {"id": "plate", "team": "friend", "ship": "se5a", "name": "Kite", "count": 1, "pos": [-1430, 485, -3592], "formation": "vic", "skill": "regular", "order": "patrol:crest,home"},
+    {"id": "scouts", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 2, "pos": [-440, 590, -4317], "formation": "vic", "skill": "rookie", "order": "attack-fighters"},
+    {"id": "tail", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 2, "pos": [520, 520, -3267], "formation": "vic", "skill": "regular", "order": "strike:plate", "arrival": {"when": {"time": 18}}}
+  ],
+  "objectives": [
+    {"id": "escort", "type": "escort", "text": "{#west.vimy_ridge.orders.escort}", "targets": ["plate"], "navs": ["home"], "range": 570, "depart": true},
+    {"id": "screen", "type": "destroy", "text": "{#west.vimy_ridge.orders.screen}", "targets": ["scouts"]}
+  ],
+  "events": [
+    {"when": {"spawned": "tail"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.vimy_ridge.signal.tail}"}}]}
+  ]
+}

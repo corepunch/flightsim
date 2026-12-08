@@ -82,6 +82,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
         .mission = index, .missionTitle = CampaignMissionAt(index).title, .score = ProgressPilotScore(),
         .started = ProgressHasStarted() || index > 0, .completed = ProgressCampaignCompleted(),
         .gameCenterMultiplayer = [_services hasGameCenterMultiplayer], .hangar = ShopCatalogCurrent() != NULL,
+        .freeFlight = FreeFlightLevels().count > 0,
     };
 }
 
@@ -105,6 +106,13 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     [self stopBrowsing];
     [self prepareMainMenu];
     [self present:FrontScreenMainMenu];
+}
+
+- (void)showFreeFlights {
+    NSArray<NSString *> *levels = FreeFlightLevels();
+    NSMutableArray<NSString *> *titles = [NSMutableArray arrayWithCapacity:levels.count];
+    for (NSString *name in levels) [titles addObject:L10nExpand(LevelNamed(name)->title) ?: name];
+    [_mainMenu showFreeFlights:FreeFlightMenuModel(levels, titles)];
 }
 
 - (void)showHangarAfterDebrief:(BOOL)afterDebrief {
@@ -265,6 +273,12 @@ static NSString *InviteRetryKey(NSUInteger index) {
             break;
         case MainMenuCommandMissions:
             [self showMissionsSelecting:ProgressUnlockedCount() - 1];
+            break;
+        case MainMenuCommandFreeFlight:
+            [self showFreeFlights];
+            break;
+        case MainMenuCommandLaunchFreeFlight:
+            [_services startFreeFlight:_mainMenu.selectedFreeFlight];
             break;
         case MainMenuCommandMultiplayer:
             [self showBrowser];

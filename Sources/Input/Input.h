@@ -122,6 +122,8 @@ InputGuide *InputGuideMake(InputScheme scheme, NSString *name, InputPadSymbols s
 #endif
 
 typedef struct {
+    // Hardware-space twin sticks, before flight-specific remapping.
+    float leftX, leftY, rightX, rightY; // +X right, +Y up
     float pitch;     // +1 nose up
     float yaw;       // +1 nose right
     float roll;      // +1 right wing down

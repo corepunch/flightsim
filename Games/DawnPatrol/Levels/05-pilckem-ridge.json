@@ -1,0 +1,38 @@
+{
+  "name": "05-pilckem-ridge",
+  "title": "{#west.pilckem_ridge.title}",
+  "seed": 19170734,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Ypres/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 1271,
+    "fogEnd": 4100,
+    "sunStrength": 0.41,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-190, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -560], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-4836, 450, -3456], "facing": [1, 0, -0.45]},
+  "entities": [],
+  "navs": [
+    {"id": "ridge", "name": "Pilckem", "pos": [-3936, 440, -3896]}
+  ],
+  "waves": [
+    {"id": "first", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 3, "pos": [-3726, 495, -3751], "formation": "line-abreast", "skill": "rookie", "order": "attack-fighters"},
+    {"id": "second", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 2, "pos": [-4306, 680, -4976], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 21}}},
+    {"id": "relief", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-4936, 525, -3586], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 35}}},
+    {"id": "last", "team": "enemy", "ship": "fokker-d7", "name": "Sturm", "count": 3, "pos": [-2486, 830, -3921], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 45}}}
+  ],
+  "objectives": [
+    {"id": "hold", "type": "survive", "text": "{#west.pilckem_ridge.orders.hold}", "seconds": 70},
+    {"id": "break", "type": "destroy", "text": "{#west.pilckem_ridge.orders.break}", "targets": ["first"], "percent": 66},
+    {"id": "rally", "type": "reach", "text": "{#west.pilckem_ridge.orders.rally}", "navs": ["ridge"], "range": 470, "after": ["hold", "break"]}
+  ],
+  "events": [
+    {"when": {"spawned": "relief"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.pilckem_ridge.signal.relief}"}}]}
+  ]
+}

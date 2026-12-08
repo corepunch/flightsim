@@ -1,0 +1,38 @@
+{
+  "name": "05-eastbound",
+  "title": "{#crosswind.eastbound.title}",
+  "seed": 19440805,
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.49, 0.47, 0.49],
+    "fogStart": 3200,
+    "fogEnd": 11000,
+    "sunStrength": 0.63,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [-2900, 1630, -1850], "width": 2200, "height": 420, "depth": 980}, {"image": "Textures/Clouds/BrokenBank", "position": [3100, 2140, 1900], "width": 2550, "height": 650, "depth": 1380}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "me262a1",
+    "speed": 177,
+    "pos": [-1360, 1350, -1060],
+    "facing": [0.91, 0, 0.42]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "turn", "name": "Valley turn", "pos": [540, 1350, -300]},
+    {"id": "east", "name": "Eastern crossing", "pos": [3610, 1600, 930]}
+  ],
+  "waves": [
+    {"id": "ferry", "name": "Kestrel", "ship": "fw190a8", "team": "friend", "count": 1, "pos": [-1110, 1290, -1030], "order": "transit:turn,east", "skill": "regular", "formation": "vic"},
+    {"id": "mustangs", "name": "Lark", "ship": "p51d", "team": "enemy", "count": 2, "pos": [720, 1510, 990], "order": "strike:ferry", "skill": "regular", "formation": "line-abreast", "arrival": {"when": {"time": 7}}},
+    {"id": "pursuit", "name": "Rook", "ship": "p38j", "team": "enemy", "count": 2, "pos": [-790, 1690, 1280], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 22}}}
+  ],
+  "objectives": [
+    {"id": "ferry", "type": "escort", "text": "{#crosswind.eastbound.ferry}", "targets": ["ferry"], "navs": ["east"], "range": 550, "depart": true},
+    {"id": "exit", "type": "reach", "text": "{#crosswind.eastbound.exit}", "navs": ["east"], "range": 670, "after": ["ferry"]}
+  ],
+  "events": [
+    {"when": {"spawned": "mustangs"}, "do": [{"radio": {"from": "Kestrel", "text": "{#crosswind.eastbound.contact}"}}]}
+  ]
+}

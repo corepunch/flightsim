@@ -87,7 +87,11 @@ def main():
     overlays = 0
     for directory in sorted((ROOT / "Games").glob("*/Strings")):
         locales = {p.stem for p in directory.glob("*.json")}
-        assert locales == catalogs.keys(), f"{directory}: locale catalogs differ from the engine: {locales ^ catalogs.keys()}"
+        manifest_path = directory.parent / "game.json"
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+        required = set(manifest.get("locales", catalogs.keys()))
+        assert {"en"} <= required <= catalogs.keys(), f"{directory}: invalid locale subset {required}"
+        assert locales == required, f"{directory}: locale catalogs differ from the manifest: {locales ^ required}"
     for path in sorted((ROOT / "Games").glob("*/Strings/*.json")):
         overlays += 1
         locale = f"{path.parent.parent.name}/{path.stem}"
@@ -97,7 +101,14 @@ def main():
         content_used = set()
         for content in game.rglob("*.json"):
             if "Strings" not in content.relative_to(game).parts:
-                content_used.update(re.findall(r'\{#([a-z0-9_.]+)\}', content.read_text(encoding="utf-8")))
+                text = content.read_text(encoding="utf-8")
+                content_used.update(re.findall(r'\{#([a-z0-9_.]+)\}', text))
+                if content.parent == game / "UI/screens":
+                    for key in re.findall(r'"(?:title|kicker)"\s*:\s*"([a-z0-9_.]+)"', text):
+                        content_used.add(key)
+        for source in (game / "Native").rglob("*.m"):
+            # Mode-local keys also occur in ternaries and string arrays.
+            content_used.update(re.findall(r'@"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"', source.read_text(encoding="utf-8")))
         assert content_used <= game_english.keys(), f"{locale}: missing content keys {content_used - game_english.keys()}"
         strings = json.loads(path.read_text(encoding="utf-8")).get("strings")
         assert isinstance(strings, dict), f"{locale}: no strings"

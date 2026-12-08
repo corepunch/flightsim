@@ -1,0 +1,40 @@
+{
+  "name": "16-amiens-dawn",
+  "title": "{#west.amiens_dawn.title}",
+  "seed": 19180822,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 930,
+    "fogEnd": 3000,
+    "sunStrength": 0.3,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [230, 740, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1420, 850], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1040, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-399, 535, 5187], "facing": [0.95, 0, -0.5]},
+  "entities": [],
+  "navs": [
+    {"id": "advance", "name": "Marcelcave", "pos": [981, 510, 4672]},
+    {"id": "west", "name": "Villers-Bretonneux", "pos": [-1259, 565, 4727]}
+  ],
+  "waves": [
+    {"id": "first", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 3, "pos": [631, 555, 4862], "formation": "line-abreast", "skill": "regular", "order": "attack-fighters"},
+    {"id": "north", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 3, "pos": [1071, 780, 3012], "formation": "echelon-left", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 15}}},
+    {"id": "south", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 4, "pos": [2161, 610, 5992], "formation": "finger-four", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"time": 38}}},
+    {"id": "relief", "team": "friend", "ship": "se5a", "name": "Kite", "count": 2, "pos": [-799, 615, 3872], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 30}}},
+    {"id": "lead", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-279, 630, 5127], "formation": "vic", "skill": "regular", "order": "attack-fighters"}
+  ],
+  "objectives": [
+    {"id": "hold", "type": "survive", "text": "{#west.amiens_dawn.orders.hold}", "seconds": 86},
+    {"id": "clear", "type": "destroy", "text": "{#west.amiens_dawn.orders.clear}", "targets": ["first", "north", "south"], "percent": 60},
+    {"id": "rally", "type": "reach", "text": "{#west.amiens_dawn.orders.rally}", "navs": ["advance"], "range": 530, "after": ["hold", "clear"]}
+  ],
+  "events": [
+    {"when": {"spawned": "south"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.amiens_dawn.signal.last}"}}]}
+  ]
+}

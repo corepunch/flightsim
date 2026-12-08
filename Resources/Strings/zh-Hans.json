@@ -22,8 +22,8 @@
     "hangar.fitted": "已装备",
     "hangar.owned": "已拥有",
     "hangar.insufficient": "还差%@",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "配备四台引擎的协约战斗机。",
+    "hangar.wasp_detail": "采用强化机身的斯卡恩战斗机。",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "飞行"
     ],
+    "menu.free_flight": "自由飞行",
     "menu.missions": "选择任务",
     "menu.lan": "多人游戏",
     "menu.game_center": "Game Center",

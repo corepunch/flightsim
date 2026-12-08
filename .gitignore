@@ -1,14 +1,21 @@
 [Bb]uild/
 /references/ace-combat-4/
 /references/ace-combat-5/
+/references/cannon-spike-usa/
 fx/
 .DS_Store
 *.blend1
 Games/*/Art/kit/*.blend
 
-# Downloaded IGN imagery for Dordogne.
-/Games/DawnPatrol/Terrain/Map01/ground.jpg
-/Games/DawnPatrol/Terrain/Map01/ground-surround.jpg
+# Public IGN downloads and the scenery generated from them.
+/Games/DawnPatrol/Terrain/Map01/ground*.jpg
+/Games/DawnPatrol/Terrain/Map01/buildings.json
+/Games/Falaise/Terrain/Falaise/ground*.jpg
+/Games/Falaise/Terrain/Falaise/trees*.png
+/Games/Falaise/Terrain/Falaise/buildings.json
+/Games/Crosswind1944/Terrain/Amiens/ground*.jpg
+/Games/Crosswind1944/Terrain/Amiens/heightmap*.png
+/Games/Crosswind1944/Terrain/Amiens/trees*.png
 
 # Ignore any local IDE settings; build targets do not use an IDE project.
 xcuserdata/

@@ -1,0 +1,10 @@
+{
+  "type":"Screen",
+  "children":[
+    {"type":"Toolbar","title":"breach.title","kicker":"breach.location","children":[
+      {"type":"Readout","dataSource":"status"},
+      {"type":"Button","action":"deploy","title":"$action","icon":"start","role":"primary","visible":"$showAction"}
+    ]},
+    {"type":"View","id":"arena"}
+  ]
+}

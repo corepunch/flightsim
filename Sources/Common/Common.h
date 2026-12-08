@@ -247,17 +247,18 @@ NSArray<ObjectiveReadout *> *MissionResultReadouts(NSArray<NSString *> *lines);
 @end
 
 // The pause menu's content for a local or remote flight.
-MenuModel *PauseMenuModel(BOOL remote, NSString *soundTitle);
+MenuModel *PauseMenuModel(BOOL remote, BOOL freeFlight, NSString *soundTitle);
 
 // The main menu's rows: the campaign row names the mission it resumes, and
 // only a desktop can quit. `title` is the line over the wordmark.
 typedef struct {
     NSUInteger mission;             // the campaign's next mission, from 0
     NSString *missionTitle;
-    BOOL started, completed, canQuit, gameCenterMultiplayer, hangar;
+    BOOL started, completed, canQuit, gameCenterMultiplayer, hangar, freeFlight;
     NSUInteger score;
 } MainMenuFacts;
 MenuModel *MainMenuModel(MainMenuFacts facts);
+MenuModel *FreeFlightMenuModel(NSArray<NSString *> *levels, NSArray<NSString *> *titles);
 
 // A list of framed rows under an optional heading. `message` stands in for
 // rows that are not there yet (searching, waiting for pilots).
@@ -453,7 +454,7 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 @interface HangarItemCopy : NSObject
 @property (nonatomic, readonly) NSString *status, *action;
 @end
-HangarItemCopy *HangarItemText(BOOL owned, BOOL equipped, BOOL unlocked, BOOL hull, int unlock);
+HangarItemCopy *HangarItemText(const ShopItem *item, BOOL owned, BOOL equipped, BOOL unlocked);
 typedef struct {
     float damageBonus, fireRate, energyPerSecond, range;
 } HangarGunReadout;
@@ -479,7 +480,7 @@ typedef struct {
 
 @interface HangarCardItem : NSObject
 @property (nonatomic, readonly) int identifier, artCell;
-@property (nonatomic, readonly) NSString *title, *detail, *note;
+@property (nonatomic, readonly) NSString *title, *detail, *note, *art;
 @property (nonatomic, readonly) BOOL warning, equipped, insufficientFunds;
 @property (nonatomic, readonly) NSString *badgeText;
 @property (nonatomic, readonly) NSArray<HangarCardReadout *> *readouts;

@@ -233,6 +233,18 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
                          rows:(NSArray<PanelRow *> *)rows
                         money:(NSArray<ResultLine *> *)money
                       buttons:(NSArray<GlowButton *> *)buttons;
+- (instancetype)initWithTitle:(NSString *)title
+                     subtitle:(nullable NSString *)subtitle
+                         rows:(NSArray<PanelRow *> *)rows
+                        money:(NSArray<ResultLine *> *)money
+                        story:(nullable CareerLine *)story
+                      buttons:(NSArray<GlowButton *> *)buttons;
+@end
+
+// MARK: - Career dialogue
+// Presents a single speaker and their portrait in a briefing or result.
+@interface CareerDialogueView : UIView
+- (instancetype)initWithLine:(CareerLine *)line compact:(BOOL)compact;
 @end
 
 // MARK: - TrackMaps

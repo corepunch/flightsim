@@ -1,0 +1,39 @@
+{
+  "name": "08-cambrai-opening",
+  "title": "{#west.cambrai_opening.title}",
+  "seed": 19171126,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Cambrai/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 1271,
+    "fogEnd": 4100,
+    "sunStrength": 0.41,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-1030, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1970], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-5142, 475, 2875], "facing": [1, 0, -0.22]},
+  "entities": [],
+  "navs": [
+    {"id": "ridge", "name": "Flesquières", "pos": [-3782, 465, 2565]},
+    {"id": "west", "name": "Havrincourt", "pos": [-5012, 470, 3315]}
+  ],
+  "waves": [
+    {"id": "spotter", "team": "friend", "ship": "se5a", "name": "Kite", "count": 1, "pos": [-4762, 420, 2855], "formation": "vic", "skill": "regular", "order": "patrol:ridge,west"},
+    {"id": "low", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 2, "pos": [-3822, 430, 2605], "formation": "vic", "skill": "regular", "order": "strike:spotter"},
+    {"id": "cover", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-4972, 530, 2965], "formation": "vic", "skill": "regular", "order": "escort:spotter"},
+    {"id": "high", "team": "enemy", "ship": "fokker-d7", "name": "Turm", "count": 4, "pos": [-2632, 805, 1845], "formation": "finger-four", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 30}}}
+  ],
+  "objectives": [
+    {"id": "watch", "type": "protect", "text": "{#west.cambrai_opening.orders.watch}", "targets": ["spotter"]},
+    {"id": "push", "type": "destroy", "text": "{#west.cambrai_opening.orders.push}", "targets": ["low", "high"], "percent": 66},
+    {"id": "reset", "type": "reach", "text": "{#west.cambrai_opening.orders.reset}", "navs": ["ridge"], "range": 470, "after": ["push"]}
+  ],
+  "events": [
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.cambrai_opening.signal.high}"}}]}
+  ]
+}

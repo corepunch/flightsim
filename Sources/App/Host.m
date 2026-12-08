@@ -118,6 +118,8 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     __weak SCNView *_view;
     GameCenter *_gameCenter;
     Input *_input;
+    id<LocalGameMode> _localMode;
+    BOOL _localControls;
     Server *_server;
     Client *_client;
     SceneKitRefresh *_refresh;
@@ -129,6 +131,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
 
     HostState _state;
     NSUInteger _missionIndex;
+    NSString *_freeFlight;
     double _lastTime, _time;
 
     dispatch_queue_t _loadQueue;
@@ -165,6 +168,29 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
 - (instancetype)initWithView:(SCNView *)view input:(Input *)input {
     if ((self = [super init])) {
         _view = view;
+        Class modeClass = [EngineRegistry.shared localGameMode:FSGame()];
+        if (modeClass) {
+            _input = input;
+            _hostTimings = [FrameTimings new];
+            _renderTimings = [FrameTimings new];
+            _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
+            [_refresh buildLocalWorld];
+            _localMode = [[modeClass alloc] initWithRefresh:_refresh size:view.bounds.size];
+            view.scene = _refresh.scene;
+            view.pointOfView = _refresh.cameraNode;
+#if TARGET_OS_IOS
+            ((GameView *)view).overlayScene = _localMode.overlay;
+            ((GameView *)view).overlayView.delegate = self;
+#else
+            view.overlaySKScene = _localMode.overlay;
+#endif
+            view.delegate = self;
+            view.preferredFramesPerSecond = 60;
+            view.playing = YES;
+            view.rendersContinuously = YES;
+            view.antialiasingMode = SCNAntialiasingModeNone;
+            return self;
+        }
         _gameCenter = [[GameCenter alloc] initWithView:view];
         [GameAudio shared];
         _input = input;
@@ -286,10 +312,11 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         [host->_hostTimings report:@"host/HUD" reset:reset];
         [host->_renderTimings report:@"SceneKit" reset:reset];
     }];
-    [Cmd add:@"map" help:@"map <mission number or level name>: flies that campaign mission" handler:^(NSArray<NSString *> *a) {
+    [Cmd add:@"map" help:@"map <mission number or level name>: flies a campaign or free flight level" handler:^(NSArray<NSString *> *a) {
         Host *host = weak;
         NSUInteger count = host->_frontEnd.levelCount;
         NSString *arg = a.count > 1 ? a[1] : @"";
+        if ([FreeFlightLevels() containsObject:arg]) { [host startFreeFlight:arg]; return; }
         NSUInteger index = CampaignIndexOfLevel(arg);
         if (index == NSNotFound && arg.intValue >= 1 && (NSUInteger)arg.intValue <= count) index = (NSUInteger)arg.intValue - 1;
         if (index == NSNotFound) { NSLog(@"usage: map <1..%lu | level name>", (unsigned long)count); return; }
@@ -878,7 +905,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         } else if (lan) {
             [_frontEnd showBrowser];
             [_frontEnd setBrowserStatus:reason];
-        } else [_frontEnd levelLeft:_missionIndex];
+        } else [self returnFromLocalFlight];
         return;
     }
     [_loading setProgress:atomic_load(&_loadProgress) status:LoadStatus((LoadStage)atomic_load(&_loadStage))];
@@ -906,7 +933,11 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     if (!_loading.faded) return;
     _revealing = NO;
     SKScene *next = _state == HostStateFlying ? _clientView.hud : _frontEnd.currentScreen;
-    if (_state == HostStateFlying) [_clientView.hud showBanner:self.deathmatch ? L10n(@"browser.dogfight") : [_frontEnd bannerForLevel:_missionIndex] color:nil];
+    if (_state == HostStateFlying) {
+        NSString *banner = self.deathmatch ? L10n(@"browser.dogfight") : _freeFlight ? L10n(@"menu.free_flight")
+            : [_frontEnd bannerForLevel:_missionIndex];
+        [_clientView.hud showBanner:banner color:nil];
+    }
     [self presentOverlay:next];
 }
 
@@ -917,6 +948,17 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (void)startLevel:(NSUInteger)index bonusTorpedoes:(int)bonus {
     if (_state == HostStateLoading || ![self allowCampaignMission:index]) return;
+    _freeFlight = nil;
+    [self startLocalLevel:CampaignLevelName(index) index:index bonusTorpedoes:bonus];
+}
+
+- (void)startFreeFlight:(NSString *)level {
+    if (_state == HostStateLoading || !level.length || ![FreeFlightLevels() containsObject:level]) return;
+    _freeFlight = [level copy];
+    [self startLocalLevel:level index:NSNotFound bonusTorpedoes:0];
+}
+
+- (void)startLocalLevel:(NSString *)level index:(NSUInteger)index bonusTorpedoes:(int)bonus {
     [self closeMultiplayerSession];
     _client.inputSuspended = NO;
     [_server stop];
@@ -924,10 +966,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_clientView clearMission];
     [self showLoadingCard:index];
     _server.loading = YES;
-    CampaignHangarLoadout loadout = ShopCatalogCurrent() ? ShopWallet.current.loadout : (CampaignHangarLoadout){0};
+    CampaignHangarLoadout loadout = !_freeFlight && ShopCatalogCurrent() ? ShopWallet.current.loadout : (CampaignHangarLoadout){0};
     dispatch_async(_loadQueue, ^{
         CFTimeInterval t0 = CACurrentMediaTime();
-        NSString *level = CampaignLevelName(index);
         [self->_server spawnLevel:level bonusTorpedoes:bonus hangar:loadout];
         self->_server.loading = NO;   // the gamestate goes out on the next frame
         NSLog(@"Server: level %@ spawned in %.2f s", level, CACurrentMediaTime() - t0);
@@ -939,7 +980,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _state = HostStateLoading;
     _revealing = NO;
     _missionIndex = index;
-    [_frontEnd fillLoadingCard:_loading level:index];
+    if (_freeFlight) [_loading showTitle:L10nExpand(LevelNamed(_freeFlight)->title)
+                                 kicker:L10n(@"menu.free_flight") detail:nil];
+    else [_frontEnd fillLoadingCard:_loading level:index];
     [self reportStage:LoadStageStart progress:0];
     atomic_store(&_loadDone, false);
     _loadStartedAt = _time;
@@ -954,7 +997,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     // A remote host may fly a level our campaign does not list: show it as the
     // first mission's card rather than refuse it.
     NSUInteger index = CampaignIndexOfLevel(_client.levelName);
-    if (index == NSNotFound) index = 0;
+    if (index == NSNotFound && !_freeFlight) index = 0;
     if (_state != HostStateLoading || index != _missionIndex) {
         [_clientView clearMission];
         [self showLoadingCard:index];
@@ -978,7 +1021,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [self reportStage:LoadStageUpload progress:0.6f];
     NSUInteger uploaded = [self uploadFrom:0.6f to:1.0f];
     [self reportStage:LoadStageReady progress:1];
-    NSLog(@"Client: mission %lu precached in %.2f s (%lu objects uploaded)", (unsigned long)_missionIndex + 1,
+    NSLog(@"Client: level %@ precached in %.2f s (%lu objects uploaded)", _client.levelName,
           CACurrentMediaTime() - t0, (unsigned long)uploaded);
     atomic_store(&_loadDone, true);
 }
@@ -988,7 +1031,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _precaching = NO;
     [_clientView attachMission];
     [_client begin];
-    if (!self.deathmatch) [_frontEnd levelStarted:_missionIndex remote:self.remote];
+    if (!self.deathmatch && !_freeFlight) [_frontEnd levelStarted:_missionIndex remote:self.remote];
     [_frontEnd flightStarted];
     _state = HostStateFlying;
     [self reveal:0.6];
@@ -1026,7 +1069,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     if (lan) {
         [_frontEnd showBrowser];
         [_frontEnd setBrowserStatus:L10nFormat(@"browser.connection_failed", L10nExpand(reason))];
-    } else if (interruptedMission) [_frontEnd levelLeft:_missionIndex];
+    } else if (interruptedMission) [self returnFromLocalFlight];
 }
 
 - (BOOL)endFlight:(BOOL)success {
@@ -1042,8 +1085,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 }
 
 - (void)missionEnded:(BOOL)success results:(NSArray<NSString *> *)results outOfAmmo:(BOOL)outOfAmmo {
-    if (!self.deathmatch && [self endFlight:success])
-        [_frontEnd levelEnded:_missionIndex success:success results:results remote:self.remote outOfAmmo:outOfAmmo];
+    if (self.deathmatch || ![self endFlight:success]) return;
+    if (_freeFlight) [self returnFromLocalFlight];
+    else [_frontEnd levelEnded:_missionIndex success:success results:results remote:self.remote outOfAmmo:outOfAmmo];
 }
 
 - (void)matchEnded:(LANMatchResult)result {
@@ -1063,7 +1107,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _input.mouseCaptured = NO;
     [_input releaseAllKeys];
 #endif
-    [_pauseMenu showRemote:self.online];
+    [_pauseMenu showRemote:self.online freeFlight:_freeFlight != nil];
     [self presentOverlay:_pauseMenu];
 }
 
@@ -1079,7 +1123,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             break;
         case PauseCommandRestart:
             _client.inputSuspended = NO;
-            [self startLevel:_missionIndex];
+            [self restartLocalFlight];
             break;
         case PauseCommandMissions: [self abortToMenu]; break;
         default: break;
@@ -1098,7 +1142,19 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [self closeMultiplayerSession];
     if (gameCenter) [_frontEnd showMainMenu];
     else if (network) [_frontEnd showBrowser];
-    else [_frontEnd levelLeft:_missionIndex];
+    else [self returnFromLocalFlight];
+}
+
+- (void)returnFromLocalFlight {
+    if (!_freeFlight) { [_frontEnd levelLeft:_missionIndex]; return; }
+    _freeFlight = nil;
+    [_frontEnd showMainMenu];
+    [_frontEnd showFreeFlights];
+}
+
+- (void)restartLocalFlight {
+    if (_freeFlight) [self startFreeFlight:_freeFlight];
+    else [self startLevel:_missionIndex];
 }
 
 #pragma mark - Overlays
@@ -1122,7 +1178,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [SCNTransaction lock];
     [self updateFrameAtTime:time];
     [SCNTransaction unlock];
-    if (_booted) [_refresh bakeTerrainWithQueue:_view.commandQueue];
+    if (_booted || _localMode) [_refresh.worldScene bakeWithQueue:_view.commandQueue];
     return YES;
 }
 #else
@@ -1130,9 +1186,20 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
     [self captureScreenshots:renderer];
     [self updateFrameAtTime:time];
-    if (_booted) [_refresh bakeTerrainWithQueue:renderer.commandQueue];
+    if (_booted || _localMode) [_refresh.worldScene bakeWithQueue:renderer.commandQueue];
 }
 #endif
+
+- (void)applicationResignedActive {
+    [_localMode applicationResignedActive];
+#if TARGET_OS_IOS
+    if (_localMode) {
+        [_input setFlightInputActive:NO];
+        _localControls = NO;
+        UIApplication.sharedApplication.idleTimerDisabled = NO;
+    }
+#endif
+}
 
 - (void)updateFrameAtTime:(NSTimeInterval)time {
     [_hostTimings tick:CACurrentMediaTime()];
@@ -1140,6 +1207,23 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _lastTime = time;
     dt = clampf(dt, 0.0005f, 1.0f / 20.0f);
     _time += dt;
+    if (_localMode) {
+        [_refresh beginFrame:_time];
+        NSData *pointer = [_input.pointer drain];
+        const PointerEvent *events = pointer.bytes;
+        for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); ++i)
+            ScreenInputDeliver(_localMode.overlay, events[i]);
+        [_localMode step:dt controls:[_input poll:dt] actions:[_input consumeActions]];
+#if TARGET_OS_IOS
+        BOOL desired = _localMode.requiresPlayControls;
+        if (_localControls != desired) {
+            _localControls = desired;
+            [_input setFlightInputActive:desired];
+            UIApplication.sharedApplication.idleTimerDisabled = desired;
+        }
+#endif
+        return;
+    }
     [[GameAudio shared] frame:dt flying:_state == HostStateFlying];
     NSArray<SKNode *> *covers = nil;
     @synchronized (self) { covers = _retiredCovers; _retiredCovers = nil; }
@@ -1197,7 +1281,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         else [_frontEnd frame:actions];
         return;
     }
-    if ((actions & InputActionRestart) && !self.online) { [self startLevel:_missionIndex]; return; }
+    if ((actions & InputActionRestart) && !self.online) { [self restartLocalFlight]; return; }
     if (actions & InputActionBack) { [self pauseFlight]; return; }
 
     [_client sendInput:controls actions:actions dt:dt];

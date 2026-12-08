@@ -111,7 +111,7 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 // MARK: - ProceduralTextures
 // CPU-generated seeded tileable textures for tracks and cars.
 @interface ProceduralTextures : NSObject
-@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *tyreTread;
+@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel, *tyreTread;
 @property(class, nonatomic, readonly) UIImage *canopy, *studio;
 + (UIImage *)imageWidth:(NSInteger)width
                  height:(NSInteger)height
@@ -134,6 +134,7 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 + (TextureSet *)facadeVariant:(NSInteger)variant theme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)cityFloorTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (UIImage *)skyTheme:(TrackTheme)theme seed:(uint64_t)seed;
++ (UIImage *)raceReflections:(TrackTheme)theme;
 @end
 extern const simd_float2 ProceduralTexturesCarTile, ProceduralTexturesCarBlank;
 extern const float ProceduralTexturesCarFlank;

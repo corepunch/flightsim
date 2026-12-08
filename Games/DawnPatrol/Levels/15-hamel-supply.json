@@ -1,0 +1,40 @@
+{
+  "name": "15-hamel-supply",
+  "title": "{#west.hamel_supply.title}",
+  "seed": 19180717,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 2263,
+    "fogEnd": 7300,
+    "sunStrength": 0.64,
+    "clouds": [
+      {"image": "Textures/Clouds/HighVapor", "position": [-190, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1970], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-2112, 440, 1152], "facing": [1, 0, -0.35]},
+  "entities": [],
+  "navs": [
+    {"id": "drop", "name": "Hamel", "pos": [-607, 350, 447]},
+    {"id": "waypoint", "name": "Vaire Wood", "pos": [28, 400, 1202]},
+    {"id": "home", "name": "Corbie", "pos": [-3412, 410, 142]}
+  ],
+  "waves": [
+    {"id": "supply", "team": "friend", "ship": "se5a", "name": "Kite", "count": 1, "pos": [-1772, 400, 972], "formation": "vic", "skill": "regular", "order": "patrol:drop,waypoint,home"},
+    {"id": "screen", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 2, "pos": [38, 515, 202], "formation": "vic", "skill": "regular", "order": "strike:supply"},
+    {"id": "intercept", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 3, "pos": [198, 565, 1782], "formation": "vic", "skill": "regular", "order": "strike:supply", "arrival": {"when": {"time": 27}}},
+    {"id": "relief", "team": "friend", "ship": "se5a", "name": "Lark", "count": 1, "pos": [-2292, 495, 652], "formation": "vic", "skill": "regular", "order": "escort:supply", "arrival": {"when": {"time": 45}}}
+  ],
+  "objectives": [
+    {"id": "drop", "type": "reach", "text": "{#west.hamel_supply.orders.drop}", "navs": ["drop"], "range": 380},
+    {"id": "escort", "type": "escort", "text": "{#west.hamel_supply.orders.escort}", "targets": ["supply"], "navs": ["home"], "range": 580, "depart": true},
+    {"id": "scouts", "type": "destroy", "text": "{#west.hamel_supply.orders.scouts}", "targets": ["screen", "intercept"], "optional": true, "percent": 60}
+  ],
+  "events": [
+    {"when": {"objective": "drop"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.hamel_supply.signal.crossing}"}}]}
+  ]
+}

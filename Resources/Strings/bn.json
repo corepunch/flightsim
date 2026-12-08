@@ -22,8 +22,8 @@
     "hangar.fitted": "Equipped",
     "hangar.owned": "Owned",
     "hangar.insufficient": "আরও %@ প্রয়োজন",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "চার ইঞ্জিনের কনকর্ড যুদ্ধযান।",
+    "hangar.wasp_detail": "মজবুত কাঠামোর স্কার্ন যুদ্ধযান।",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "উড়ান"
     ],
+    "menu.free_flight": "মুক্ত উড্ডয়ন",
     "menu.missions": "মিশন বাছুন",
     "menu.lan": "একাধিক খেলোয়াড়",
     "menu.game_center": "Game Center",

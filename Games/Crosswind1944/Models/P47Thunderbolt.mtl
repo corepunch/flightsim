@@ -1,0 +1,30 @@
+newmtl olive
+Kd 0.270 0.290 0.200
+Ks 0.1 0.1 0.1
+illum 2
+
+newmtl underside
+Kd 0.420 0.470 0.500
+Ks 0.1 0.1 0.1
+illum 2
+
+newmtl dark
+Kd 0.052 0.063 0.067
+Ks 0.1 0.1 0.1
+illum 2
+
+newmtl glass
+Kd 0.150 0.290 0.360
+Ks 0.1 0.1 0.1
+illum 2
+
+newmtl blue
+Kd 0.120 0.190 0.310
+Ks 0.1 0.1 0.1
+illum 2
+
+newmtl light
+Kd 0.900 0.900 0.820
+Ks 0.1 0.1 0.1
+illum 2
+

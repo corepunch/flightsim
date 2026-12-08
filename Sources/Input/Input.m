@@ -423,6 +423,10 @@ static NSString *AxisName(uint32_t key) {
     c.pitch = clampf(c.pitch + kp, -1, 1);
     c.yaw = clampf(c.yaw + ky + jr + (expert ? 0 : kx), -1, 1);
     c.roll = clampf(c.roll + kr + (expert ? kx : 0), -1, 1);
+    c.leftX = clampf(ky + jx, -1, 1);
+    c.leftY = (float)up - (float)down;
+    c.rightX = clampf(kx, -1, 1);
+    c.rightY = clampf(-kp, -1, 1);
     c.boost = _shift || [self key:kVK_Tab] || (_buttons & (1u << 1)) || (_buttons & (1u << 3));
     c.fire = [self key:kVK_Space] || _mouseFire || (_buttons & 1u);
     c.hat = _hat;

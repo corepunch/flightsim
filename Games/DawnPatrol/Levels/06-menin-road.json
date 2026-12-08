@@ -1,0 +1,39 @@
+{
+  "name": "06-menin-road",
+  "title": "{#west.menin_road.title}",
+  "seed": 19170924,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Ypres/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 2263,
+    "fogEnd": 7300,
+    "sunStrength": 0.64,
+    "clouds": [
+      {"image": "Textures/Clouds/HighVapor", "position": [230, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1030], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [-621, 600, 1090], "facing": [0.6, 0, 0.8]},
+  "entities": [
+    {"id": "eye", "asset": "ObservationBalloon", "team": "friend", "name": "{#west.menin_road.contact.eye}", "pos": [-1, 490, 1890], "facing": [0.8, 0, -0.5], "hull": 0.85}
+  ],
+  "navs": [
+    {"id": "road", "name": "Menin Road", "pos": [459, 540, 1750]}
+  ],
+  "waves": [
+    {"id": "cover", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-561, 630, 1165], "formation": "vic", "skill": "regular", "order": "escort:eye"},
+    {"id": "raiders", "team": "enemy", "ship": "fokker-d7", "name": "Wolf", "count": 3, "pos": [899, 660, 1510], "formation": "vic", "skill": "regular", "order": "strike:eye"},
+    {"id": "north", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 2, "pos": [-151, 760, 510], "formation": "vic", "skill": "regular", "order": "strike:eye", "arrival": {"when": {"time": 24}}},
+    {"id": "low", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 2, "pos": [819, 465, 2810], "formation": "vic", "skill": "veteran", "order": "strike:eye", "arrival": {"when": {"time": 47}}}
+  ],
+  "objectives": [
+    {"id": "balloon", "type": "protect", "text": "{#west.menin_road.orders.balloon}", "targets": ["eye"]},
+    {"id": "clear", "type": "destroy", "text": "{#west.menin_road.orders.clear}", "targets": ["raiders", "north", "low"], "percent": 72}
+  ],
+  "events": [
+    {"when": {"spawned": "low"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.menin_road.signal.low}"}}]}
+  ]
+}

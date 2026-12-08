@@ -1,0 +1,23 @@
+{
+  "name": "free-bf109g6",
+  "title": "{#crosswind.practice.bf109g6}",
+  "seed": 19440000,
+  "environment": {
+    "terrainMap": "Terrain/Falaise/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.42, 0.47, 0.54],
+    "fogStart": 3100,
+    "fogEnd": 10200,
+    "sunStrength": 0.72,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [1600, 1340, -1850], "width": 2100, "height": 480, "depth": 1180}, {"image": "Textures/Clouds/BrokenBank", "position": [-3150, 1510, 900], "width": 1900, "height": 530, "depth": 950}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "bf109g6",
+    "speed": 137,
+    "pos": [-1100, 970, 1650],
+    "facing": [0.76, 0, -0.65]
+  },
+  "entities": [],
+  "rules": {"succeedWhenObjectivesDone": false}
+}

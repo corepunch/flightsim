@@ -3,7 +3,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class RaceConfig, RaceResult, ResultLine, NetResult, TrackDefinition;
+@class RaceConfig, RaceResult, ResultLine, NetResult, TrackDefinition, CareerRaceStory;
 
 // MARK: - AppDelegate
 // Receives application lifecycle events.
@@ -41,6 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Hosts the race scene, controls, HUD and results.
 @interface GameViewController : GCEventViewController
 @property(nonatomic, copy, nullable) NSArray<ResultLine *> * (^onFinish)(RaceResult *result);
+@property(nonatomic, strong, nullable) CareerRaceStory *careerStory;
 @property(nonatomic) BOOL allowsRetry;
 @property(nonatomic, copy, nullable) NSArray<ResultLine *> * (^onOnlineResults)(NSArray<NetResult *> *results)
     ;

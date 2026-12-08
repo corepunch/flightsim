@@ -47,10 +47,10 @@ static const int CaptureVideoRate = 30;
 @interface CaptureDefinition : NSObject
 @property (nonatomic) uint32_t seed;
 @property (nonatomic) double time;
-@property (nonatomic) BOOL followPlayer, cockpit, showHUD;
+@property (nonatomic) BOOL followPlayer, cockpit, showHUD, authoredCamera;
 @property (nonatomic) RefCamera camera;
 @property (nonatomic) simd_float3 cameraVelocity, aimVelocity;
-@property (nonatomic) float roll, rollRate;
+@property (nonatomic) float roll, rollRate, dustStreakScale;
 @property (nonatomic, copy) NSArray<CaptureObject *> *objects;
 @property (nonatomic, copy) NSArray<CaptureMissile *> *missiles;
 @property (nonatomic, copy) NSArray<CaptureExplosion *> *explosions;
@@ -87,6 +87,7 @@ static RefEntity CapturePose(CaptureObject *object, double elapsed) {
     d.followPlayer = JSONBool(json, @"followPlayer", YES);
     d.cockpit = JSONBool(json, @"cockpit", NO);
     d.showHUD = JSONBool(json, @"hud", YES);
+    d.authoredCamera = JSONBool(json, @"authoredCamera", NO);
     simd_float3 eye = JSONVec3(json, @"eye", simd_make_float3(0, 4, 19));
     simd_float3 aim = JSONVec3(json, @"lookAt", simd_make_float3(8, 3, -60));
     d.camera = (RefCamera){ .origin = eye, .focus = aim, .fov = JSONFloat(json, @"fov", 64), .zNear = 0.1f };
@@ -94,6 +95,7 @@ static RefEntity CapturePose(CaptureObject *object, double elapsed) {
     d.aimVelocity = JSONVec3(json, @"aimVelocity", simd_make_float3(0, 0, 0));
     d.roll = JSONFloat(json, @"roll", 0);
     d.rollRate = JSONFloat(json, @"rollRate", 0);
+    d.dustStreakScale = fmaxf(0, JSONFloat(json, @"dustStreakScale", 1));
     d.objective = JSONString(json, @"objective") ?: @"";
     NSMutableArray *objects = [NSMutableArray array], *missiles = [NSMutableArray array];
     NSArray *entries = [json[@"objects"] isKindOfClass:NSArray.class] ? json[@"objects"] : @[];
@@ -191,7 +193,7 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
     CaptureObject *pilot = d.objects.firstObject;
     const ShipDef *pilotDef = [pilot.model hasPrefix:@"ship:"] ? ShipDefNamed([pilot.model substringFromIndex:5]) : NULL;
     simd_float3 eye = pilotDef ? pilotDef->cockpitEye : RefCockpitEye;
-    BOOL flightView = sink != nil;
+    BOOL flightView = sink != nil && !d.authoredCamera;
     FlightCameraState rig = { .fov = 70 };
     PlayerState flight = { .alive = YES };
     if (pilotDef) flight.params = pilotDef->params;
@@ -219,7 +221,7 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
     [hud setHelpVisible:NO];
     if (d.objective.length)
         [hud setObjectives:@[[[ObjectiveReadout alloc] initWithText:L10nExpand(d.objective) status:ObjectiveOpen]]];
-    if (flightView || d.showHUD) renderer.overlaySKScene = hud;
+    if (d.showHUD) renderer.overlaySKScene = hud;
     NSImage *last = nil;
     const int stride = CaptureTickRate / CaptureVideoRate;
     const int firstTick = firstFrame * stride;
@@ -253,6 +255,8 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
                 camera.focus += (tracking + d.aimVelocity) * elapsed;
                 camera.orientation = CaptureFacing(camera.focus - camera.origin, d.roll + d.rollRate * elapsed);
             }
+            // The authored path stays the same when the capture lengthens the dust trails.
+            camera.velocity *= d.dustStreakScale;
             [refresh setCamera:camera];
             if (flightView || d.cockpit) [refresh setPlayer:&player alive:YES interior:d.cockpit];
             for (CaptureObject *object in d.objects) {

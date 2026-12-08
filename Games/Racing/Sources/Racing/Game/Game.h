@@ -6,6 +6,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class CircuitEvent;
+
 // MARK: - Entrant
 // Someone on the grid besides the player.
 @interface Entrant : NSObject<NSCopying>
@@ -50,6 +52,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithDefinition:(TrackDefinition *)definition
                             player:(CarDesign *)player
                             rivals:(NSArray<Entrant *> *)rivals;
+- (instancetype)initWithDefinition:(TrackDefinition *)definition
+                            player:(CarDesign *)player
+                             event:(CircuitEvent *)event;
 @end
 
 // MARK: - RaceStanding
@@ -132,15 +137,18 @@ void RecordsSetBestLap(float time, TrackDefinition *definition);
 typedef NS_ENUM(NSInteger, GameSceneDebugDriver) {
     GameSceneDebugDriverRival,
     GameSceneDebugDriverHandsOff,
-    GameSceneDebugDriverCasual
+    GameSceneDebugDriverCasual,
+    GameSceneDebugDriverFilming
 };
 NSString *GameSceneDebugDriverString(GameSceneDebugDriver driver);
 BOOL GameSceneDebugDriverFromString(NSString *string, GameSceneDebugDriver *driver);
 
 // MARK: - GameScene
 // Owns the scene, cars, camera and race, running from SceneKit's render callback.
+@class WorldScene;
 @interface GameScene : NSObject<SCNSceneRendererDelegate, SCNPhysicsContactDelegate>
 @property(nonatomic, readonly) SCNScene *scene;
+@property(nonatomic, readonly) WorldScene *worldScene;
 @property(nonatomic, readonly) TrackPath *track;
 @property(nonatomic, readonly) RaceConfig *config;
 @property(nonatomic, readonly, copy) NSArray<Car *> *cars;

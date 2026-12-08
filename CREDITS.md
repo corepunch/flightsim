@@ -159,3 +159,30 @@ Original Dawn Patrol content:
 - License: Licence Ouverte Etalab 2.0.
 - Used: color-graded aerial imagery and a 20 m terrain mesh around La Roque-Gageac,
   with lower-resolution imagery and elevations for the surrounding countryside.
+
+**Western Front terrain**
+
+- Elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus
+  Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union
+  and ESA; all rights reserved. Cropped and reprojected from the [Copernicus DEM
+  GLO-30 public dataset](https://registry.opendata.aws/copernicus-dem/).
+- Ground and woodland masks adapted from ESA WorldCover 2021 v200. © ESA WorldCover
+  project 2021 / Contains modified Copernicus Sentinel data (2021) processed by
+  ESA WorldCover consortium. [Source dataset](https://doi.org/10.5281/zenodo.7254221)
+  under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+**Crosswind 1944**
+
+- Original aircraft meshes and fictional sorties. Falaise reuses the IGN
+  terrain credited below. Amiens combines IGN BD ORTHO® imagery under
+  Licence Ouverte Etalab 2.0 with the Western Front elevation grid and
+  woodland masks credited above.
+
+**Falaise terrain** by **IGN**
+
+- BD ORTHO® imagery, RGE ALTI® elevations, BD Forêt® v2 woodland boundaries and
+  BD TOPO® building footprints, heights and road centerlines via Géoplateforme, under the
+  Licence Ouverte Etalab 2.0. The import tools and request provenance are in `Games/Falaise/`.
+- Original P-38J and Bf 109 G-6 meshes and the fictional interception are part of
+  the prototype. The historical setting draws on the [US Air Force account of
+  Allied air power in Normandy](https://www.maxwell.af.mil/News/Display/Article/1859844/key-to-success-allied-airpower-at-normandy/).

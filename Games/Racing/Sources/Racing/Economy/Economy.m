@@ -267,7 +267,6 @@ NSArray<NSValue *> *DealerCatalog(void) {
                 difficulty:(NSInteger)difficulty
                rivalsCount:(NSInteger)rivalsCount
           rivalPerformance:(NSInteger)rivalPerformance
-                  briefing:(NSString *)briefing
                   previous:(NSString *)previous {
     if ((self = [super init])) {
         _id = [eventID copy];
@@ -279,7 +278,7 @@ NSArray<NSValue *> *DealerCatalog(void) {
         _difficulty = difficulty;
         _rivalsCount = rivalsCount;
         _rivalPerformance = rivalPerformance;
-        _briefing = [briefing copy];
+        _story = [CareerStory.shared race:eventID];
         _previous = [previous copy];
     }
     return self;
@@ -295,9 +294,11 @@ NSArray<NSValue *> *DealerCatalog(void) {
     NSMutableArray *a = [NSMutableArray array];
     NSInteger hash = _id.hashValueStable;
     for (NSInteger i = 0; i < _rivalsCount; i++) {
-        Blueprint b = BlueprintMake(hash % 10000 + i * 97 + 1, i % 4, i * .618f + _track * .2f,
+        CareerCharacter *rival = i < (NSInteger)_story.rivals.count ? _story.rivals[i] : nil;
+        float hue = rival ? rival.hue : i * .618f + _track * .2f;
+        Blueprint b = BlueprintMake(hash % 10000 + i * 97 + 1, i % 4, hue,
                                     MAX(1.35f, (_rivalPerformance / 250.f + .25f) - .03f * i));
-        [a addObject:[[EventRival alloc] initWithDriver:DriversName(hash % 97 + i)
+        [a addObject:[[EventRival alloc] initWithDriver:rival ? rival.name : DriversName(hash % 97 + i)
                                                  design:BlueprintDesign(b)]];
     }
     return a;
@@ -314,80 +315,18 @@ NSArray<NSValue *> *DealerCatalog(void) {
 @end
 @implementation Events
 + (NSArray<EventChapter *> *)chapters {
-    return @[
-        [[EventChapter alloc] initWithTitle:@"OPEN THE GARAGE"
-                                   briefing:@"Mara Voss inherited a workshop and a notice to vacate. One "
-                                            @"working car can still get her crew back on a starting grid."],
-        [[EventChapter alloc] initWithTitle:@"MAKE THE GRID"
-                                   briefing:@"The city series offers the crew a permanent spot if they can "
-                                            @"keep the car on pace through three rounds."],
-        [[EventChapter alloc] initWithTitle:@"RUN YOUR OWN LINE"
-                                   briefing:@"A rival team offers Mara a salaried job. She asks you to bring "
-                                            @"the workshop its first trophy before she answers."],
-        [[EventChapter alloc] initWithTitle:@"KEEP THE LIGHTS ON"
-                                   briefing:@"Six races remain. Win the finale and the workshop earns its "
-                                            @"place as the series’ independent race team."],
-    ];
+    return CareerStory.shared.chapters;
 }
 + (NSArray<CircuitEvent *> *)all {
     static NSArray *all;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSArray *rounds = @[
-            @[
-                @[ @"PIT DOOR", @"We built this car out of three broken ones. Let’s see what we got right." ],
-                @[ @"FIRST LIGHT", @"The brakes are warm. Keep them that way through the downhill section." ],
-                @[ @"COLD START", @"Everyone is guessing how much grip there is. Find out early." ],
-                @[ @"DOCK TRIAL", @"A clean run past the docks will get the scrutineer off our backs." ],
-                @[ @"SECOND SHIFT", @"Ren brought us a spare gearbox. Give him something to cheer for." ],
-                @[ @"QUALIFYING NIGHT", @"Win this and a real series crew has to take our call." ],
-            ],
-            @[
-                @[ @"NEON CUP", @"Our name is on the entry list. The timing board is yours to change." ],
-                @[
-                    @"SPARK SERIES",
-                    @"I marked the blind bend on the map. Finish your braking before you turn in."
-                ],
-                @[ @"HALO TROPHY", @"Let the leaders fight. Take the gap when they leave it." ],
-                @[
-                    @"RIDGE OPEN", @"You can make up time on the climb if you carry speed out of the hairpin."
-                ],
-                @[
-                    @"BREAKWATER",
-                    @"The spare car is finally ready. Make sure the one you choose can hold the pace."
-                ],
-                @[ @"CITY HEAT", @"They put us in the last heat. Make the most of the clear track ahead." ],
-            ],
-            @[
-                @[
-                    @"VOLT GRAND PRIX",
-                    @"They offered me a job in their garage. I’d like to see what ours can do first."
-                ],
-                @[
-                    @"AURORA CLASSIC",
-                    @"Nothing on this track is flat. Settle the car before you ask for full power."
-                ],
-                @[ @"IRON CROWN", @"Long run tonight. Build a lead you can keep through traffic." ],
-                @[
-                    @"PULSE MASTERS",
-                    @"You know the car better now. Listen to it through the high-speed turns."
-                ],
-                @[
-                    @"SERVICE ROAD",
-                    @"I made a short final-drive set for this kind of circuit. Try the shop before the next start."
-                ],
-                @[
-                    @"WORKSHOP TROPHY", @"Ren’s painted our name on the pit board. Let’s put it on a trophy."
-                ],
-            ],
-            @[
-                @[ @"INVITATIONAL", @"I turned down the other team. We’ve done too much to stop here." ],
-                @[ @"OMEGA RUN", @"The fastest cars are here. Leave room to get out of the first corner." ],
-                @[ @"SUPERNOVA", @"Keep a clean line when the whole field dives for the inside." ],
-                @[ @"THE LONG NIGHT", @"Four laps. The first is for finding your rhythm." ],
-                @[ @"LAST CALL", @"One more win and the crew has a slot on the final grid." ],
-                @[ @"ARCLINE FINAL", @"I’ll be at the wall with the board. Bring our car home." ],
-            ],
+        NSArray<NSArray<NSString *> *> *rounds = @[
+            @[ @"PIT DOOR", @"FIRST LIGHT", @"COLD START", @"DOCK TRIAL", @"SECOND SHIFT", @"QUALIFYING NIGHT" ],
+            @[ @"NEON CUP", @"SPARK SERIES", @"HALO TROPHY", @"RIDGE OPEN", @"BREAKWATER", @"CITY HEAT" ],
+            @[ @"VOLT GRAND PRIX", @"AURORA CLASSIC", @"IRON CROWN", @"PULSE MASTERS", @"SERVICE ROAD",
+               @"WORKSHOP TROPHY" ],
+            @[ @"INVITATIONAL", @"OMEGA RUN", @"SUPERNOVA", @"THE LONG NIGHT", @"LAST CALL", @"ARCLINE FINAL" ],
         ];
         NSInteger prizes[] = {1500, 4000, 8000, 15000};
         NSInteger perf[] = {0, 460, 535, 620};
@@ -398,10 +337,9 @@ NSArray<NSValue *> *DealerCatalog(void) {
                 NSString *identifier =
                     race < 4 ? [NSString stringWithFormat:@"%@%ld", CarClassLetter(tier), (long)race]
                              : [NSString stringWithFormat:@"%@-career-%ld", CarClassLetter(tier), (long)race];
-                NSArray *entry = rounds[chapter][race];
                 CircuitEvent *event =
                     [[CircuitEvent alloc] initWithID:identifier
-                                                name:entry[0]
+                                                name:rounds[chapter][race]
                                                track:chapter * 6 + race + 4
                                             carClass:tier
                                                 laps:MIN(4, 1 + chapter + race % 2)
@@ -409,7 +347,6 @@ NSArray<NSValue *> *DealerCatalog(void) {
                                           difficulty:MIN(chapter, 2)
                                          rivalsCount:MIN(5, 2 + chapter + race % 2)
                                     rivalPerformance:perf[chapter] + (chapter == 0 ? 0 : 7 * race)
-                                            briefing:entry[1]
                                             previous:((CircuitEvent *)events.lastObject).id];
                 [events addObject:event];
             }

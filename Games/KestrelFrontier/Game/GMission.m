@@ -260,6 +260,7 @@ static NSString *PartKindName(SubsystemKind kind) {
     s.client = cl;
     s.nameIndex = gi.stringIndex(cl.name.UTF8String ?: "");
     [s resetAt:pos facing:q];
+    if (_level->playerSpeed >= 0) s.velocity = s.forward * _level->playerSpeed;
     s->move.throttle = 0.5f;
     cl.ship = s;
     cl.torpedoes = _startTorpedoes;
@@ -382,7 +383,10 @@ static simd_float3 FormationSlot(LevelFormation f, int i) {
             pos = origin + simd_act(flight, simd_make_float3(slot.x, slot.y, slot.z) * kFormationSpacing);
         }
         [s resetAt:pos facing:LookRotation(toward, simd_make_float3(0, 1, 0))];
-        s.velocity = s.forward * 100 + (carrier ? carrier.velocity : 0);
+        // Aircraft enter at flying speed and arrive as ordinary contacts.
+        BOOL aircraft = s->params.gravity > 0;
+        float entrySpeed = aircraft ? s->params.maxSpeed * 0.8f : 100;
+        s.velocity = s.forward * entrySpeed + (carrier ? carrier.velocity : 0);
         p.ship = s;
         p.mode = AIModeAttack;
         p.skill = PilotSkillFor(w->skill, team);
@@ -396,7 +400,7 @@ static simd_float3 FormationSlot(LevelFormation f, int i) {
         else if (w->name) p.callsign = count > 1 ? [NSString stringWithFormat:@"%@ %d", w->name, i + 2] : w->name;
         if (p.callsign) s.nameIndex = gi.stringIndex(p.callsign.UTF8String);
         [_pilots addObject:p];
-        if (jump && !carrier) [self jumpFlashAt:pos scale:0.4f];
+        if (jump && !carrier && !aircraft) [self jumpFlashAt:pos scale:0.4f];
     }
     [_runner noteSpawned:w->identifier];
 }

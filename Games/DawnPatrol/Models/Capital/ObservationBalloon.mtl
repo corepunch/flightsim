@@ -1,0 +1,6 @@
+newmtl Hull
+Kd 0.64 0.51 0.32
+newmtl FabricSeam
+Kd 0.50 0.41 0.26
+newmtl Basket
+Kd 0.28 0.20 0.12

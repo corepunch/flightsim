@@ -16,7 +16,7 @@ static const float kEvadeRange = 1500, kPatrolRange = 1200, kNavReached = 300;
 
 static BOOL Orders(GPilot *p, NSString *verb) { return [p.order isEqualToString:verb]; }
 // Orders that never shoot.
-static BOOL Peaceful(GPilot *p) { return Orders(p, @"evade") || Orders(p, @"ignore") || Orders(p, @"board"); }
+static BOOL Peaceful(GPilot *p) { return Orders(p, @"evade") || Orders(p, @"ignore") || Orders(p, @"board") || Orders(p, @"transit"); }
 
 // Down for a "disable" order: a fighter's systems, a capital's engines.
 static BOOL UnitDisabled(id u) {
@@ -156,7 +156,7 @@ static BOOL UnitDisabled(id u) {
 - (void)idle:(GPilot *)p dt:(float)dt {
     GFighter *s = p.ship;
     p.mode = AIModeReposition;
-    if (Orders(p, @"patrol")) { [self patrol:p dt:dt]; return; }
+    if (Orders(p, @"patrol") || Orders(p, @"transit")) { [self patrol:p dt:dt]; return; }
     BOOL passive = Orders(p, @"evade") || Orders(p, @"ignore");
     id threat = Orders(p, @"evade") ? [self nearestHostileTo:s within:kEvadeRange] : nil;
     if (threat) {
@@ -255,7 +255,7 @@ static BOOL UnitCaptured(id u) {
         if (d < kDockRange) { [self fighterLeaves:s jump:NO]; return; }
         [self steer:s to:bay throttle:clampf(d / 300, 0.3f, 1) boost:d > 1500 && s.boostEnergy > 0.3f target:home docking:YES dt:dt];
     } else {
-        if (_time - p.leavingSince > kJumpOutAfter) { [self fighterLeaves:s jump:YES]; return; }
+        if (_time - p.leavingSince > kJumpOutAfter) { [self fighterLeaves:s jump:s->params.gravity <= 0]; return; }
         [self steer:s to:s.position + s.forward * 1000 + s.up * 80 throttle:1 boost:s.boostEnergy > 0.2f target:nil docking:NO dt:dt];
     }
 }

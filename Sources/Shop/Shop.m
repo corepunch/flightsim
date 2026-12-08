@@ -1,5 +1,6 @@
 #import "Shop.h"
 #import "ShopCore/ShopCore.h"
+#import "Story.h"
 
 typedef struct {
     NSNumber *credits;
@@ -10,6 +11,7 @@ typedef struct {
 } WalletState;
 
 @interface ShopWallet ()
+- (CampaignHangarLoadout)loadoutForCatalog:(const ShopCatalog *)catalog;
 - (ShopOffer)offerForItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog;
 - (BOOL)activateItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog;
 @end
@@ -127,16 +129,29 @@ typedef struct {
 }
 
 - (CampaignHangarLoadout)loadout {
-    @synchronized (self) { return _state.loadout; }
+    @synchronized (self) { return [self loadoutForCatalog:ShopCatalogCurrent()]; }
+}
+
+- (CampaignHangarLoadout)loadoutForCatalog:(const ShopCatalog *)catalog {
+    CampaignHangarLoadout loadout = _state.loadout;
+    if (catalog && !ShopCatalogShip(catalog, loadout.ship)) loadout.ship = catalog->startingShip;
+    return loadout;
 }
 
 - (ShopOffer)offerForItem:(const ShopItem *)item catalog:(const ShopCatalog *)catalog {
     @synchronized (self) {
         NSInteger balance = [self balanceForCatalog:catalog];
-        BOOL owned = item->price == 0 || [_state.purchased containsObject:@(item->identifier)];
-        BOOL equipped = item->choice ? _state.loadout.ship == item->identifier :
-            (_state.loadout.upgrades & (1u << item->identifier)) != 0;
-        BOOL unlocked = owned || _state.missionStars.count >= (NSUInteger)item->unlock;
+        CampaignHangarLoadout loadout = [self loadoutForCatalog:catalog];
+        BOOL equipped = item->choice ? loadout.ship == item->identifier :
+            (loadout.upgrades & (1u << item->identifier)) != 0;
+        BOOL purchased = [_state.purchased containsObject:@(item->identifier)];
+        NSUInteger cleared = _state.missionStars.count;
+        if (item->choice && item->unlock > 0) {
+            ProgressSave *story = ProgressSnapshot();
+            cleared = MAX(cleared, MAX(story.completed, story.unlocked - 1));
+        }
+        BOOL unlocked = purchased || equipped || cleared >= (NSUInteger)item->unlock;
+        BOOL owned = purchased || (unlocked && item->price == 0);
         int64_t remaining;
         BOOL canActivate = _readable && unlocked && !(item->choice && equipped) &&
             ShopCheckout(balance, owned ? 0 : item->price, 0, 1, &remaining);

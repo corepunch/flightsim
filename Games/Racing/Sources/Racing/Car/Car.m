@@ -572,4 +572,20 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
                                          grip:(72 + 16 * spec.ratings[2].floatValue) * car.skill]);
     return CarInputMake(steer, car.speed > target + 4 ? 0.8f : 0, car.speed < target ? 1 : 0, NO);
 }
++ (CarInput)filmingInputFor:(Car *)car track:(TrackPath *)track {
+    float look = 13 + car.speed * .48f;
+    PathSample ahead = [track frameAt:car.s + look];
+    float room = fmaxf(0, ahead.halfWidth - car.design.halfWidth - 2.4f);
+    float apex = Clamp(ahead.curvature * 110, -.65f, .65f);
+    float lane = Clamp(car.lane + apex, -room, room);
+    simd_float3 to = ahead.position + ahead.right * lane - car.worldPosition;
+    float bearing = atan2f(to.x, -to.z);
+    float error = remainderf(bearing - car.yaw, 2 * (float)M_PI);
+    // The bearing increases to the right while positive rotation about up turns left.
+    float steer = Clamp(error * 3.1f + car.yawRate * .16f, -1, 1);
+    float target = fminf(66 * car.pace, [self cornerSpeedFor:car track:track grip:42 * car.skill]);
+    float throttle = Clamp((target - car.speed + 1) * .17f, 0, 1);
+    float brake = Clamp((car.speed - target - 1) * .08f, 0, .74f);
+    return CarInputMake(steer, brake, throttle, NO);
+}
 @end

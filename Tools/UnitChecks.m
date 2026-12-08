@@ -12,6 +12,8 @@
 #import "Shop.h"
 #import "ShopCore/ShopCore.h"
 #import "Collision.h"
+#import "../Sources/World/World.h"
+#import "../Sources/World/BSPCollision.h"
 #import "App.h"
 
 static int failures;
@@ -22,6 +24,101 @@ static NSDictionary *DefinitionJSON(NSString *directory, NSString *name) {
 }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 #define NEAR(a, b, eps) (fabsf((float)(a) - (float)(b)) <= (eps))
+
+static void CheckDepotBSP(BSPWorld *world, NSURL *url) {
+    BOOL foundArchTop=NO;
+    for (SCNNode *node in world.node.childNodes) {
+        if (![node.name.lastPathComponent isEqual:@"ochre"]) continue;
+        SCNGeometrySource *positions=[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        SCNGeometrySource *normals=[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        for (NSInteger i=0;i<positions.vectorCount;i++) {
+            const float *position=(const void *)((const uint8_t *)positions.data.bytes+positions.dataOffset+i*positions.dataStride);
+            // The top face of the Spillway arch peaks above its braces at the bridge midpoint.
+            if (fabsf(position[0]+5)>.15f || fabsf(position[2]-3)>.35f || position[1]<3.18f) continue;
+            const float *normal=(const void *)((const uint8_t *)normals.data.bytes+normals.dataOffset+i*normals.dataStride);
+            foundArchTop=YES;
+            CHECK(normal[1]>.9f);
+        }
+    }
+    CHECK(foundArchTop);
+
+    BSPQuake3Collision *collision=[[BSPQuake3Collision alloc] initWithFile:[NSData dataWithContentsOfURL:url] scale:32];
+    CHECK(collision);
+    if (!collision) return;
+    const uint32_t movement=BSPContentsSolid|BSPContentsPlayerClip;
+    const simd_float3 radius={.48f,0,.48f};
+    const simd_float3 north={0,.18f,7}, south={0,.18f,-1.5f}, canal={8,.18f,3};
+    CHECK(![collision traceFrom:north to:south mins:-radius maxs:radius contents:movement].hit);
+    CHECK([collision traceFrom:canal to:canal mins:-radius maxs:radius contents:movement].startSolid);
+    CHECK(![collision traceFrom:canal to:canal mins:0 maxs:0 contents:BSPContentsSolid].hit);
+    BSPCollisionTrace cover=[collision traceFrom:(simd_float3){-8,.18f,11.5f}
+                                              to:(simd_float3){-8,.18f,7.5f}
+                                            mins:0 maxs:0 contents:BSPContentsSolid];
+    CHECK(cover.hit && !cover.startSolid && cover.normal.z>.99f);
+    CHECK(NEAR(cover.fraction,.1875f,.001f));
+}
+
+// A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
+static void CheckWorldRenderer(void) {
+    NSURL *url=[NSURL fileURLWithPath:@"Games/SignalBreach/Environment/depot.bsp"];
+    BSPTextureMaterial material=^SCNMaterial *(NSString *name, CGSize *size) {
+        *size=CGSizeMake(256,256);
+        NSString *surface=name.lastPathComponent;
+        return [surface isEqual:@"paving"] || [surface isEqual:@"ochre"] ? [SCNMaterial material] : nil;
+    };
+    NSError *error=nil;
+    BSPWorld *world=[[BSPWorld alloc] initWithURL:url unitsPerMeter:32 materialFor:material error:&error];
+    BOOL quake3=world.bspVersion==46;
+    CHECK(world && !error && (quake3 || world.hasAuthoredMaterialCoordinates) && world.node.childNodes.count>0);
+    SCNGeometry *floorMesh=nil;
+    for (SCNNode *child in world.node.childNodes)
+        if ([child.name.lastPathComponent isEqual:@"paving"]) { floorMesh=child.geometry; break; }
+    if (quake3) CheckDepotBSP(world,url);
+    CHECK([floorMesh geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==(quake3?2:3));
+    CHECK(floorMesh.firstMaterial.multiply.mappingChannel==1 && floorMesh.firstMaterial.multiply.contents);
+    // Moving the texture origin by whole luxels changes diffuse UVs but leaves
+    // the face-local light charts and their packed pixel data identical.
+    NSMutableData *shifted=quake3 ? nil : [[NSData dataWithContentsOfURL:url] mutableCopy];
+    if (shifted && floorMesh) {
+        const int32_t *lumps=(const int32_t *)shifted.bytes+2;
+        const int32_t texOffset=lumps[5*2], texLength=lumps[5*2+1];
+        uint8_t *textures=(uint8_t *)shifted.mutableBytes+texOffset;
+        for (int i=0;i<texLength;i+=76) {
+            float *axes=(float *)(textures+i);
+            axes[7]+=2048;
+        }
+        NSURL *temp=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        CHECK([shifted writeToURL:temp atomically:YES]);
+        BSPWorld *translated=[[BSPWorld alloc] initWithURL:temp unitsPerMeter:32 materialFor:material error:NULL];
+        CGImageRef a=(__bridge CGImageRef)floorMesh.firstMaterial.multiply.contents;
+        SCNGeometry *translatedFloor=nil;
+        for (SCNNode *child in translated.node.childNodes)
+            if ([child.name isEqual:@"paving"]) { translatedFloor=child.geometry; break; }
+        CGImageRef b=(__bridge CGImageRef)translatedFloor.firstMaterial.multiply.contents;
+        CHECK(a && b);
+        if (a && b) {
+            NSData *pixelsA=CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(a)));
+            NSData *pixelsB=CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(b)));
+            CHECK([pixelsA isEqualToData:pixelsB]);
+        }
+        [NSFileManager.defaultManager removeItemAtURL:temp error:NULL];
+    }
+    SCNNode *root=[SCNNode node], *actor=[SCNNode node];
+    [root addChildNode:actor];
+    WorldScene *slot=[[WorldScene alloc] initWithParent:root];
+    slot.renderer=world;
+    CHECK(world.node.parentNode==root);
+    slot.renderer=nil;
+    CHECK(!world.node.parentNode && actor.parentNode==root);
+    NSURL *invalid=[NSURL fileURLWithPath:@"Games/SignalBreach/game.json"];
+    CHECK(![[BSPWorld alloc] initWithURL:invalid unitsPerMeter:32 materialFor:material error:&error] && error);
+    LevelDef *level=LevelCreate(@{@"environment":@{@"bsp":@"Maps/depot"}});
+    CHECK([level->environment.bsp isEqual:@"Maps/depot"] && !level->problems.count);
+    LevelRelease(level);
+    level=LevelCreate(@{@"environment":@{@"bsp":@"depot", @"terrain":@YES}});
+    CHECK(level->problems.count);
+    LevelRelease(level);
+}
 
 #pragma mark - Capital collision
 
@@ -228,29 +325,36 @@ static void CheckShop(void) {
     CHECK(right.offset == 100 && right.velocity == 0);
 
     const ShopCatalog *catalog = ShopCatalogCurrent();
-    CHECK(catalog && catalog->count == 17);
-    if (!catalog || catalog->count != 17) return;
+    CHECK(catalog && catalog->count == 18);
+    if (!catalog || catalog->count != 18) return;
     const ShopItem *byID[ShopMaxItems] = {};
     CHECK(FSURL(@"UI/Hangar", @"catalog-atlas", @"png"));
     for (int i = 0; i < catalog->count; i++) {
         const ShopItem *item = &catalog->items[i];
         byID[item->identifier] = item;
         if (item->choice) CHECK(ShipDefNamed(item->choice));
-        CHECK(item->artCell >= 0 && item->artCell < ShopArtColumns * ShopArtRows);
+        if (item->art.length) CHECK(FSURL(@"UI/Hangar", item->art, @"png"));
+        else CHECK(item->artCell >= 0 && item->artCell < ShopArtColumns * ShopArtRows);
     }
-    const ShopItem *kite = byID[1], *armor = byID[8];
-    const ShipDef *frontierDef = ShipDefNamed(catalog->items[0].choice);
+    const ShopItem *kite = byID[1], *executioner = byID[18], *osprey = byID[2], *wasp = byID[19], *armor = byID[8];
+    CHECK(catalog->startingShip == kite->identifier);
+    CHECK(catalog->items[0].identifier == kite->identifier && catalog->items[1].identifier == executioner->identifier &&
+          catalog->items[2].identifier == osprey->identifier && catalog->items[3].identifier == wasp->identifier);
+    const ShipDef *frontierDef = ShipDefNamed(@"frontier");
     const ShipDef *kiteDef = ShipDefNamed(kite->choice);
     NSArray<NSString *> *comparison = HangarShipStats(kiteDef, frontierDef);
     CHECK(comparison.count == 4 && [comparison[0] containsString:@"Frontier"] && [comparison[1] containsString:@"(+15)"]);
     CHECK(HangarShipStats(kiteDef, kiteDef).count == 3 && HangarShipStats(NULL, kiteDef).count == 0);
-    CHECK([HangarItemText(NO, NO, YES, YES, 0).action isEqualToString:L10n(@"hangar.buy_equip")]);
-    CHECK([HangarItemText(YES, YES, YES, YES, 0).action isEqualToString:L10n(@"hangar.fitted")]);
+    CHECK([HangarItemText(armor, NO, NO, YES).action isEqualToString:L10n(@"hangar.buy_equip")]);
+    CHECK([HangarItemText(kite, YES, YES, YES).action isEqualToString:L10n(@"hangar.fitted")]);
+    CHECK([HangarItemText(executioner, NO, NO, NO).action isEqualToString:L10n(@"hangar.equip")]);
     NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
     NSURL *url = [directory URLByAppendingPathComponent:@"wallet.json"];
     ShopWallet *wallet = [[ShopWallet alloc] initWithURL:url];
     CHECK([wallet balanceForCatalog:catalog] == 600);
-    CHECK(!ShopOfferForItem(wallet, catalog, kite).unlocked);
+    CHECK(ShopOfferForItem(wallet, catalog, kite).equipped && [CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
+    CHECK(!ShopOfferForItem(wallet, catalog, executioner).unlocked && !ShopActivateItem(wallet, catalog, executioner));
+    CHECK(!ShopOfferForItem(wallet, catalog, osprey).unlocked && !ShopOfferForItem(wallet, catalog, wasp).unlocked);
     CHECK(!ShopActivateItem(wallet, catalog, armor));
     CHECK([wallet recordMission:@"first" stars:1 catalog:catalog] == 600);
     CHECK([wallet recordMission:@"first" stars:1 catalog:catalog] == 0);
@@ -262,11 +366,11 @@ static void CheckShop(void) {
     CHECK(ShopActivateItem(wallet, catalog, armor) && ShopActivateItem(wallet, catalog, armor));
     CHECK([wallet balanceForCatalog:catalog] == 500);
     CHECK([wallet recordMission:@"second" stars:1 catalog:catalog] == 600);
-    CHECK(ShopOfferForItem(wallet, catalog, kite).unlocked && !ShopOfferForItem(wallet, catalog, kite).canActivate);
+    CHECK(!ShopOfferForItem(wallet, catalog, executioner).unlocked);
     CHECK([wallet deliverCredits:5000 transaction:42] && [wallet deliverCredits:5000 transaction:42]);
     wallet = [[ShopWallet alloc] initWithURL:url];
     CHECK([wallet balanceForCatalog:catalog] == 6100 && ShopOfferForItem(wallet, catalog, armor).equipped);
-    CHECK(ShopActivateItem(wallet, catalog, kite) && [CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
+    CHECK([CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
 
     const ShopItem *pulse = byID[3], *pulseII = byID[9], *pulseIV = byID[11];
     const ShopItem *torpedo = byID[6], *torpedoII = byID[12];
@@ -298,6 +402,7 @@ static void CheckShop(void) {
     for (int mission = 3; mission <= 8; mission++) {
         NSString *name = [NSString stringWithFormat:@"mission-%d", mission];
         CHECK([wallet recordMission:name stars:1 catalog:catalog] == 600);
+        CHECK(ShopOfferForItem(wallet, catalog, executioner).unlocked == (mission >= 5));
     }
     CHECK(ShopActivateItem(wallet, catalog, pulseIV));
     effects = CampaignHangarStats(wallet.loadout.upgrades);
@@ -305,12 +410,28 @@ static void CheckShop(void) {
     CHECK(fabsf(effects.secondaryDamage - 1.32f) < 0.001f);
     CHECK(!ShopOfferForItem(wallet, catalog, pulse).equipped);
 
+    balance = [wallet balanceForCatalog:catalog];
+    CHECK(ShopActivateItem(wallet, catalog, executioner) && [wallet balanceForCatalog:catalog] == balance);
+    CHECK([CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"executioner"]);
+    for (int mission = 9; mission <= 15; mission++) {
+        NSString *name = [NSString stringWithFormat:@"mission-%d", mission];
+        CHECK([wallet recordMission:name stars:1 catalog:catalog] == 600);
+        CHECK(ShopOfferForItem(wallet, catalog, osprey).unlocked == (mission >= 10));
+        CHECK(ShopOfferForItem(wallet, catalog, wasp).unlocked == (mission >= 15));
+    }
+    balance = [wallet balanceForCatalog:catalog];
+    CHECK(ShopActivateItem(wallet, catalog, wasp) && [wallet balanceForCatalog:catalog] == balance);
+    wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK([CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"wasp"]);
+
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:@{
-        @"credits": @12, @"purchased": @[@6], @"transactions": @[@42, @(UINT64_MAX)],
+        @"credits": @12, @"purchased": @[@2, @6], @"transactions": @[@42, @(UINT64_MAX)],
         @"rewardedMissions": @[@"legacy"], @"ship": @0, @"upgrades": @8,
     } options:0 error:nil];
     CHECK([legacy writeToURL:url options:NSDataWritingAtomic error:nil]);
     wallet = [[ShopWallet alloc] initWithURL:url];
+    CHECK([CampaignHangarShip(wallet.loadout.ship) isEqualToString:@"kite"]);
+    CHECK(ShopOfferForItem(wallet, catalog, osprey).owned && ShopOfferForItem(wallet, catalog, osprey).unlocked);
     effects = CampaignHangarStats(wallet.loadout.upgrades);
     CHECK([wallet recordMission:@"legacy" stars:3 catalog:catalog] == 0);
     CHECK([wallet deliverCredits:5000 transactionIdentifier:@"42"] && [wallet balanceForCatalog:catalog] == 12);
@@ -877,7 +998,31 @@ static void CheckDawnPatrol(void) {
     NSString *saved = FSGame();
     FSSetGame(@"DawnPatrol");
     NSArray *missions = JSONArray(FSJSON(FSURL(@"Campaign", @"campaign", @"json")), @"missions");
-    CHECK(missions.count == 1 && [JSONString(missions.firstObject, @"level") isEqualToString:@"02-dordogne"]);
+    CHECK(missions.count == 21 && [JSONString(missions.firstObject, @"level") isEqualToString:@"02-dordogne"]);
+    NSMutableSet<NSString *> *battlefields = [NSMutableSet set];
+    for (NSUInteger i = 1; i < missions.count; i++) {
+        NSString *name = JSONString(missions[i], @"level");
+        LevelDef *sortie = LevelCreate(FSJSON(FSURL(@"Levels", name, @"json")));
+        CHECK(sortie != NULL);
+        if (!sortie) continue;
+        NSString *map = sortie->environment.terrainMap;
+        CHECK(map.length && sortie->waveCount >= 2 && sortie->objectiveCount >= 2);
+        if (map.length) [battlefields addObject:map];
+        LevelRelease(sortie);
+    }
+    CHECK(battlefields.count == 8);
+    for (NSString *map in battlefields) {
+        NSURL *metadata = FSURL(map.stringByDeletingLastPathComponent, map.lastPathComponent, @"json");
+        NSDictionary *data = FSJSON(metadata);
+        CHECK(JSONFloat(data, @"surroundWidthMetres", 0) > JSONFloat(data, @"sideMetres", 0));
+        for (NSString *key in @[ @"heightmap", @"surroundHeightmap" ]) {
+            NSString *file = JSONString(data, key);
+            NSURL *url = file.length ? [metadata.URLByDeletingLastPathComponent URLByAppendingPathComponent:file] : nil;
+            NSData *png = url ? [NSData dataWithContentsOfURL:url] : nil;
+            const uint8_t *header = png.bytes;
+            CHECK(png.length >= 26 && !memcmp(header, "\x89PNG\r\n\x1a\n", 8) && header[24] == 16 && header[25] == 0);
+        }
+    }
     LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
     const ShipDef *aircraft = ShipDefNamed(@"se5a");
     NSURL *terrainMap = FSURL(@"Terrain/Map01", @"map", @"json");
@@ -894,7 +1039,7 @@ static void CheckDawnPatrol(void) {
     CHECK(both->problems.count > 0);
     LevelRelease(both);
     CHECK(aircraft && aircraft->params.gravity > 0 && aircraft->shield == 0 && aircraft->secondary.rounds == 0);
-    CHECK(aircraft && !aircraft->texture[0] && aircraft->propeller.w > 0);
+    CHECK(aircraft && !aircraft->texture[0] && aircraft->propellerCount == 1 && aircraft->propellers[0].w > 0);
     CHECK([MissionRunner problemsWithLevel:level].count == 0);
     for (int outcome = 0; outcome < 2; outcome++) {
         FakeWorld *w = [FakeWorld new];
@@ -923,6 +1068,31 @@ static void CheckDawnPatrol(void) {
         CHECK(w.ended == 1 && [w.runner objectiveNamed:@"route"].state == MissionObjectiveComplete);
     }
     LevelRelease(level);
+    FSSetGame(saved);
+}
+
+static void CheckFalaise(void) {
+    NSString *saved = FSGame();
+    FSSetGame(@"Falaise");
+    NSDictionary *campaign = FSJSON(FSURL(@"Campaign", @"campaign", @"json"));
+    NSArray<NSString *> *practice = JSONStrings(campaign, @"freeFlights");
+    CHECK(JSONArray(campaign, @"missions").count == 1 && practice.count == 2);
+    const ShipDef *lightning = ShipDefNamed(@"p38j"), *messerschmitt = ShipDefNamed(@"bf109g6");
+    CHECK(lightning && lightning->propellerCount == 2 && lightning->propellerBlades == 3);
+    CHECK(messerschmitt && messerschmitt->propellerCount == 1 && messerschmitt->propellerBlades == 3);
+    const LevelDef *sortie = LevelNamed(@"01-falaise");
+    const LevelWave *opening = sortie ? LevelWaveNamed(sortie, @"front") : NULL;
+    CHECK(sortie && opening && !opening->hold && opening->count == 2);
+    if (sortie && opening && messerschmitt) {
+        float closingSpeed = sortie->playerSpeed + messerschmitt->aiParams.maxSpeed * 0.8f;
+        CHECK(sortie->playerSpeed > 140 && simd_distance(sortie->playerPos, opening->pos) / closingSpeed < 8);
+    }
+    for (NSString *name in practice) {
+        const LevelDef *level = LevelNamed(name);
+        CHECK(level && !level->waveCount && !level->objectiveCount && !level->rules.succeedWhenObjectivesDone);
+        CHECK(level && level->playerSpeed > 20 &&
+              ([level->playerShip isEqualToString:@"se5a"] || [level->playerShip isEqualToString:@"fokker-d7"]));
+    }
     FSSetGame(saved);
 }
 
@@ -1245,10 +1415,12 @@ static void CheckMissionRuntime(void) {
         @{ @"id": @"c", @"ship": @"wasp", @"order": @"disable:base" }, @{ @"id": @"d", @"ship": @"wasp", @"order": @"evade" },
         @{ @"id": @"e", @"ship": @"wasp", @"order": @"ignore" }, @{ @"id": @"f", @"ship": @"wasp", @"order": @"patrol:n1,n2" },
         @{ @"id": @"g", @"ship": @"wasp", @"order": @"strike:a" }, @{ @"id": @"h", @"ship": @"wasp", @"name": @"Red", @"count": @2, @"order": @"escort:Red 2" },
-        @{ @"id": @"i", @"ship": @"wasp", @"order": @"board:base", @"dockSeconds": @4 } ] });
+        @{ @"id": @"i", @"ship": @"wasp", @"order": @"board:base", @"dockSeconds": @4 },
+        @{ @"id": @"j", @"ship": @"wasp", @"order": @"transit:n1,n2" } ] });
     CHECK(orders->problems.count == 0);
     CHECK(orders->waves[8].dockSeconds == 4 && orders->waves[0].dockSeconds == 10);
     CHECK([orders->waves[5].order isEqualToString:@"patrol"] && [orders->waves[5].orderTarget isEqualToString:@"n1,n2"]);
+    CHECK([orders->waves[9].order isEqualToString:@"transit"] && [orders->waves[9].orderTarget isEqualToString:@"n1,n2"]);
     LevelRelease(orders);
     LevelDef *wrong = LevelCreate(@{ @"navs": navs, @"entities": units, @"waves": @[
         @{ @"id": @"a", @"ship": @"wasp", @"order": @"charge" }, @{ @"id": @"b", @"ship": @"wasp", @"order": @"disable" },
@@ -1438,6 +1610,8 @@ static void CheckOtherGames(void) {
     NSString *saved = FSGame();
     for (NSString *game in FSGames()) {
         if ([game isEqualToString:saved] || [game hasPrefix:@"ZCheck"]) continue;
+        // A local mode has its own rules and authored scene, not flight missions.
+        if ([FSGameManifest(game)[@"mode"] isEqualToString:@"local"]) continue;
         FSSetGame(game);
         NSArray<NSURL *> *own = [NSBundle.mainBundle URLsForResourcesWithExtension:@"json"
                                                                      subdirectory:[@"Games" stringByAppendingPathComponent:[game stringByAppendingPathComponent:@"Levels"]]];
@@ -1666,7 +1840,7 @@ static void CheckScreenTrees(void) {
 
 static void CheckScreenModels(void) {
     // The pause menu is its datasource: the same template shows either flight.
-    MenuModel *local = PauseMenuModel(NO, @"SOUND: FULL"), *remote = PauseMenuModel(YES, @"SOUND: FULL");
+    MenuModel *local = PauseMenuModel(NO, NO, @"SOUND: FULL"), *remote = PauseMenuModel(YES, NO, @"SOUND: FULL");
     CHECK(local.choices.count == 5 && remote.choices.count == 5);
     CHECK([local.title isEqualToString:L10n(@"pause.title")] && [remote.title isEqualToString:L10n(@"pause.title_online")]);
     CHECK([local indexOfChoice:@"camera"] == NSNotFound && [remote indexOfChoice:@"camera"] == NSNotFound);
@@ -1703,6 +1877,9 @@ static void CheckScreenModels(void) {
     CHECK([fresh.choices[0].title isEqualToString:L10n(@"menu.campaign_start")] && !fresh.choices[0].detail);
     CHECK([fresh.title isEqualToString:L10n(@"menu.unit")]);
     CHECK([fresh indexOfChoice:@"gamecenter"] == NSNotFound);
+    MenuModel *practiceMenu = FreeFlightMenuModel(@[ @"free-se5a", @"free-fokker-d7" ], @[ @"S.E.5a", @"Fokker D.VII" ]);
+    CHECK(practiceMenu.choices.count == 3 && [practiceMenu.choices[1].identifier isEqualToString:@"free-fokker-d7"]);
+    CHECK([MainMenuModel((MainMenuFacts){ .freeFlight = YES }).choices.lastObject.identifier isEqualToString:@"free-flight"]);
     MenuModel *multiplayer = MainMenuModel((MainMenuFacts){ .gameCenterMultiplayer = YES });
     CHECK([multiplayer choiceToActivateAt:[multiplayer indexOfChoice:@"gamecenter"]]);
     CHECK([multiplayer.choices[[multiplayer indexOfChoice:@"lan"]].title isEqualToString:L10n(@"menu.local_network")]);
@@ -1936,10 +2113,12 @@ static void CheckProgressSaves(void) {
 int main(void) {
     @autoreleasepool {
         CheckStoreReceipt();
+        CheckProgressSaves();
         CheckShop();
         CheckHangarShelfModel();
         CheckShipMove();
         CheckHullTrace();
+        CheckWorldRenderer();
         CheckAtmosphericFlight();
         CheckAimAssist();
         CheckTransportFragments();
@@ -1950,7 +2129,6 @@ int main(void) {
         CheckLANMatchResults();
         CheckScreenModels();
         CheckScreenTrees();
-        CheckProgressSaves();
         CheckRating();
         CheckConsole();
         CheckCampaign();
@@ -1961,6 +2139,7 @@ int main(void) {
         CheckOtherGames();
         CheckMissionRuntime();
         CheckDawnPatrol();
+        CheckFalaise();
         if (failures) {
             fprintf(stderr, "%d check(s) failed\n", failures);
             return 1;

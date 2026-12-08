@@ -1,0 +1,191 @@
+{
+  "characters": {
+    "mara": {"name":"Mara Voss","role":"Crew chief","portrait":"MaraVoss-cutout.png","hue":0.02},
+    "ren": {"name":"Ren Ishida","role":"Independent racer","portrait":"RenIshida.png","hue":0.48},
+    "inez": {"name":"Inez Vale","role":"Privateer racer","portrait":"InezVale.png","hue":0.11},
+    "cass": {"name":"Cass Vega","role":"Apex team captain","portrait":"CassVega.png","hue":0.78}
+  },
+  "chapters": [
+    {"title":"OPEN THE GARAGE","briefing":"Voss Workshop faces eviction. One working car can still earn Mara and her crew a place in the city series."},
+    {"title":"MAKE THE GRID","briefing":"Mara has an official entry. The independents share tools and service slots while Apex pursues the workshop."},
+    {"title":"RUN YOUR OWN LINE","briefing":"A job offer from factory captain Cass Vega could clear the shop’s debts. The crew has one trophy round to show what it can do."},
+    {"title":"KEEP THE LIGHTS ON","briefing":"Six races remain. Win the Arcline Final and Voss Workshop earns a lease as the series’ independent race team."}
+  ],
+  "retry": {"speaker":"mara","text":"Bring it back in. We’ll check the tyres and get another run."},
+  "races": {
+    "C0": {
+      "rivals": ["ren"],
+      "briefing": [
+        {"speaker":"mara","text":"My name is on the workshop door and the eviction notice. The city series offers its winning independent crew a lease. First we need a qualifying time."},
+        {"speaker":"ren","text":"The gearbox in your car came out of mine. I found another one. You’ll know it’s me by the teal paint."}
+      ],
+      "win": {"speaker":"ren","text":"You can keep that gearbox. I want a rematch, though."}
+    },
+    "C1": {
+      "rivals": ["inez","ren"],
+      "briefing": [
+        {"speaker":"inez","text":"Inez Vale. The yellow car. If you’re still on my bumper at the downhill bend, you waited too long to brake."},
+        {"speaker":"mara","text":"She ran this place before I did. Watch her line. You’ll never see her turn the wheel twice."}
+      ],
+      "win": {"speaker":"inez","text":"That pass was clean. You can have the corner again next time, if you earn it."}
+    },
+    "C2": {
+      "rivals": ["ren","inez"],
+      "briefing": [
+        {"speaker":"ren","text":"I left my tyre pressures on your bench. Use them. I’d like a fair fight when the temperature drops."}
+      ],
+      "win": {"speaker":"mara","text":"I’m posting our time in the window. I want the landlord to see the garage still works."}
+    },
+    "C3": {
+      "rivals": ["inez","ren"],
+      "briefing": [
+        {"speaker":"inez","text":"The organisers will let you run the docks on an independent entry. I checked the rules myself. Keep it clean and make them put it in writing."}
+      ],
+      "win": {"speaker":"inez","text":"The tyre marks are yours. So is that entry stamp."}
+    },
+    "C-career-4": {
+      "rivals": ["ren","inez"],
+      "briefing": [
+        {"speaker":"ren","text":"Apex bought my old crew and closed the shop. They asked if Mara would sell. I told them she’d be on the grid if they wanted to ask her."}
+      ],
+      "win": {"speaker":"mara","text":"We earned another week on the lease. That gives us just enough time to qualify."}
+    },
+    "C-career-5": {
+      "rivals": ["inez","ren"],
+      "briefing": [
+        {"speaker":"mara","text":"Win tonight and we start the city series under our own name. The entry form is on my desk, ready to go."}
+      ],
+      "win": {"speaker":"inez","text":"I told registration you’d be back. Pick up your number tomorrow."}
+    },
+    "B0": {
+      "rivals": ["inez","ren"],
+      "briefing": [
+        {"speaker":"mara","text":"Look at the timing board. Voss Workshop. They spelled it right."},
+        {"speaker":"inez","text":"Then give them something to leave up there. I’m still quicker through turn one."}
+      ],
+      "win": {"speaker":"mara","text":"One official win. I’m keeping the printout, even if they make you sign another."}
+    },
+    "B1": {
+      "rivals": ["ren","inez"],
+      "briefing": [
+        {"speaker":"ren","text":"Someone moved our service slot to after the gates close. Inez opened up her bay. We’ll pay her back on the track."}
+      ],
+      "win": {"speaker":"inez","text":"Keep my jack for another round. You’re finally giving me somebody to chase."}
+    },
+    "B2": {
+      "rivals": ["inez","ren"],
+      "briefing": [
+        {"speaker":"inez","text":"If I leave a door open, take it. I’m here to race you, even if we share tools after."}
+      ],
+      "win": {"speaker":"ren","text":"I watched you get through there from two lengths back. Show me the replay when we get home."}
+    },
+    "B3": {
+      "rivals": ["ren","inez"],
+      "briefing": [
+        {"speaker":"mara","text":"Apex want our parts receipts. They can come round and read my handwriting. In the meantime, you’ve got a hairpin to get out of."}
+      ],
+      "win": {"speaker":"ren","text":"The receipts cleared. The scrutineer even asked where you got the gearbox."}
+    },
+    "B-career-4": {
+      "rivals": ["inez","ren"],
+      "briefing": [
+        {"speaker":"inez","text":"They offered me a factory seat a few years back. I passed. Some mornings I still reckon I should’ve taken it."}
+      ],
+      "win": {"speaker":"mara","text":"I found an Apex envelope under the pit light. Cass Vega wants to meet after the next race."}
+    },
+    "B-career-5": {
+      "rivals": ["ren","inez"],
+      "briefing": [
+        {"speaker":"mara","text":"The offer buys the workshop and puts me on their payroll. It would clear everything we owe. I’m listening, but I want to see what we can win first."}
+      ],
+      "win": {"speaker":"ren","text":"You have a second crew in the pits if you need one. Just leave me a starting spot."}
+    },
+    "A0": {
+      "rivals": ["cass","inez","ren"],
+      "briefing": [
+        {"speaker":"cass","text":"Cass Vega. Purple car. I sent the offer myself. I’d rather hire Mara than watch another good shop close."},
+        {"speaker":"mara","text":"We’re still open. Keep your mirrors clean."}
+      ],
+      "win": {"speaker":"cass","text":"You made it stick on the outside. I thought I’d left you nothing."}
+    },
+    "A1": {
+      "rivals": ["inez","cass","ren"],
+      "briefing": [
+        {"speaker":"inez","text":"A factory place means a wage every month. I get why she’s thinking about it. At least make Apex put a bigger number on the paper."}
+      ],
+      "win": {"speaker":"mara","text":"Cass asked who set the car up. I gave her all three names."}
+    },
+    "A2": {
+      "rivals": ["cass","ren","inez"],
+      "briefing": [
+        {"speaker":"cass","text":"My crew already pencilled your bay into their property map. I had them cross it out. You and I still have four corners to settle."}
+      ],
+      "win": {"speaker":"cass","text":"You win the track. The lease is still up to the series. I’ll get you in the room."}
+    },
+    "A3": {
+      "rivals": ["ren","cass","inez"],
+      "briefing": [
+        {"speaker":"ren","text":"The series says a workshop can carry its entry through to the final on a shared service agreement. Inez and I signed. Mara’s copy is on the dash."}
+      ],
+      "win": {"speaker":"inez","text":"We shared the bay. You made all your own passes. Nice and simple."}
+    },
+    "A-career-4": {
+      "rivals": ["inez","cass","ren"],
+      "briefing": [
+        {"speaker":"mara","text":"We can enter the trophy round as Voss Workshop. While you’re out there, I’m going to tell Apex the cost of the old building. They think it’s just rent."}
+      ],
+      "win": {"speaker":"ren","text":"I painted our name on the board. Inez made me do it twice so it came out straight."}
+    },
+    "A-career-5": {
+      "rivals": ["cass","inez","ren"],
+      "briefing": [
+        {"speaker":"cass","text":"This trophy gets you into the invitational. Beat me for it. If you want the lease, I want my board to see you take it."}
+      ],
+      "win": {"speaker":"mara","text":"Our first trophy. I’m calling Cass back in the morning. I know what I’m going to say."}
+    },
+    "S0": {
+      "rivals": ["cass","ren","inez"],
+      "briefing": [
+        {"speaker":"mara","text":"I turned down the factory job. Six races left. If we win the final, I can put our lease on the same hook as the garage keys."}
+      ],
+      "win": {"speaker":"cass","text":"She turned me down, so now I’ll just have to keep showing up to race you."}
+    },
+    "S1": {
+      "rivals": ["inez","cass","ren"],
+      "briefing": [
+        {"speaker":"inez","text":"I’m selling my spare car to keep my crew paid through the final. Do me a favour and leave me an inch around the outside."}
+      ],
+      "win": {"speaker":"ren","text":"The buyer saw Inez running with us and let her finish the season before he takes the car."}
+    },
+    "S2": {
+      "rivals": ["ren","cass","inez"],
+      "briefing": [
+        {"speaker":"ren","text":"My old team’s on the rail tonight. First time they’ve seen my name on a timing screen since Apex took over. You’d better be quick."}
+      ],
+      "win": {"speaker":"ren","text":"They cheered when you got me. I’m never letting them borrow a gearbox again."}
+    },
+    "S3": {
+      "rivals": ["cass","inez","ren"],
+      "briefing": [
+        {"speaker":"cass","text":"My bosses want me to sell the title early. I told them to watch all four laps. I’d like to know they saw me fight for it."}
+      ],
+      "win": {"speaker":"mara","text":"All that practice keeping the car alive came good tonight. Bring it back hot."}
+    },
+    "S-career-4": {
+      "rivals": ["inez","ren","cass"],
+      "briefing": [
+        {"speaker":"inez","text":"One slot left. It’s between us. Whatever happens, my lift is yours until the season’s over."}
+      ],
+      "win": {"speaker":"inez","text":"Take the slot. I’ll be there tomorrow. You’ll see the yellow car in the mirrors yet."}
+    },
+    "S-career-5": {
+      "rivals": ["cass","inez","ren"],
+      "briefing": [
+        {"speaker":"ren","text":"That gearbox has been in this car all season. I checked it twice anyway."},
+        {"speaker":"cass","text":"When the light goes out, I’m coming for the inside."},
+        {"speaker":"mara","text":"I’ll be at the wall with the board. Bring our car home."}
+      ],
+      "win": {"speaker":"mara","text":"They’ve signed the lease. Leave the keys on the hook when you come in. We’re opening the garage in the morning."}
+    }
+  }
+}

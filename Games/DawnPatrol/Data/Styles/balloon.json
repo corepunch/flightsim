@@ -1,0 +1,5 @@
+{
+  "Hull": { "color": [0.64, 0.51, 0.32], "roughness": 0.92, "metalness": 0 },
+  "FabricSeam": { "color": [0.50, 0.41, 0.26], "roughness": 0.94, "metalness": 0 },
+  "Basket": { "color": [0.28, 0.20, 0.12], "roughness": 0.90, "metalness": 0 }
+}

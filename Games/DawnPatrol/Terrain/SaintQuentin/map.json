@@ -1,0 +1,47 @@
+{
+  "map": "Saint-Quentin and the Riqueval canal cutting, France",
+  "centerLongitudeLatitude": [
+    3.225,
+    49.895
+  ],
+  "sideMetres": 12288,
+  "crs": "EPSG:32631",
+  "bounds": [
+    510016.18,
+    5520836.7,
+    522304.18,
+    5533124.7
+  ],
+  "heightUnit": 0.01,
+  "heightOffsetMetres": 51,
+  "elevationRangeMetres": [
+    67.13,
+    163.8
+  ],
+  "elevationSampleSpacingMetres": 48,
+  "elevationDatum": "EGM2008",
+  "heightmap": "heightmap.png",
+  "heightmapSize": [
+    257,
+    257
+  ],
+  "surroundHeightmap": "heightmap-surround.png",
+  "surroundWidthMetres": 32768,
+  "surroundHeightOffsetMetres": 51,
+  "treeSprite": "../../Textures/Terrain/dordogne-trees.png",
+  "treeSpriteRows": 4,
+  "treeSpacingMetres": 18,
+  "surroundTreeSpacingMetres": 42,
+  "credit": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "landCoverCredit": "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+  "elevationSources": [
+    "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N49_00_E002_00_DEM/Copernicus_DSM_COG_10_N49_00_E002_00_DEM.tif",
+    "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N49_00_E003_00_DEM/Copernicus_DSM_COG_10_N49_00_E003_00_DEM.tif",
+    "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N50_00_E002_00_DEM/Copernicus_DSM_COG_10_N50_00_E002_00_DEM.tif",
+    "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N50_00_E003_00_DEM/Copernicus_DSM_COG_10_N50_00_E003_00_DEM.tif"
+  ],
+  "landCoverSources": [
+    "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N48E000_Map.tif",
+    "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N48E003_Map.tif"
+  ]
+}

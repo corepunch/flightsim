@@ -1,0 +1,42 @@
+{
+  "name": "22-last-offensive",
+  "title": "{#west.last_offensive.title}",
+  "seed": 19181121,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/MeuseArgonne/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [-1450, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -1970], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [104, 780, -6865], "facing": [0.77, 0, -0.65]},
+  "entities": [],
+  "navs": [
+    {"id": "screen", "name": "Romagne-sous-Montfaucon", "pos": [789, 670, -7075]},
+    {"id": "advance", "name": "Cunel", "pos": [2834, 680, -8535]},
+    {"id": "home", "name": "Cierges-sous-Montfaucon", "pos": [2154, 690, -5375]}
+  ],
+  "waves": [
+    {"id": "first", "team": "enemy", "ship": "fokker-d7", "name": "Keil", "count": 4, "pos": [1114, 710, -7385], "formation": "finger-four", "skill": "regular", "order": "attack-fighters"},
+    {"id": "second", "team": "enemy", "ship": "fokker-d7", "name": "Turm", "count": 3, "pos": [2404, 1000, -8210], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"time": 18}}},
+    {"id": "lead", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-86, 815, -6615], "formation": "vic", "skill": "regular", "order": "attack-fighters"},
+    {"id": "relief", "team": "friend", "ship": "se5a", "name": "Kite", "count": 2, "pos": [1424, 755, -5685], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"time": 33}}},
+    {"id": "last", "team": "enemy", "ship": "fokker-d7", "name": "Adler", "count": 3, "pos": [-176, 930, -8905], "formation": "echelon-right", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"objective": "advance"}}}
+  ],
+  "objectives": [
+    {"id": "screen", "type": "destroy", "text": "{#west.last_offensive.orders.screen}", "targets": ["first", "second"], "percent": 72},
+    {"id": "advance", "type": "reach", "text": "{#west.last_offensive.orders.advance}", "navs": ["screen", "advance"], "range": 550, "after": ["screen"]},
+    {"id": "last", "type": "destroy", "text": "{#west.last_offensive.orders.last}", "targets": ["last"], "after": ["advance"], "percent": 66},
+    {"id": "home", "type": "reach", "text": "{#west.last_offensive.orders.home}", "navs": ["home"], "after": ["last"], "range": 550}
+  ],
+  "events": [
+    {"when": {"spawned": "last"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.last_offensive.signal.last}"}}]}
+  ]
+}

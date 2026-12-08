@@ -22,8 +22,8 @@
     "hangar.fitted": "Équipé",
     "hangar.owned": "Acquis",
     "hangar.insufficient": "Il manque %@",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "Chasseur du Concord à quatre moteurs.",
+    "hangar.wasp_detail": "Chasseur skarn à coque renforcée.",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "VOL"
     ],
+    "menu.free_flight": "Vol libre",
     "menu.missions": "CHOIX DE MISSION",
     "menu.lan": "MULTIJOUEUR",
     "menu.game_center": "Game Center",

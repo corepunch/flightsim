@@ -12,14 +12,54 @@
     ]
   },
   "story": {
-    "title": "DORDOGNE",
-    "logline": "A pilot flies an unopposed circuit along the Dordogne valley.",
+    "title": "THE WESTERN FRONT",
+    "logline": "Lark Flight goes from a quiet circuit over the Dordogne to the fighting on the Western Front.",
     "antagonists": [],
     "chapters": [
       {
         "title": "Dordogne",
         "missions": [
           1
+        ]
+      },
+      {
+        "title": "The Air War of 1917",
+        "missions": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ]
+      },
+      {
+        "title": "The Spring Offensive",
+        "missions": [
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "title": "The Allied Advance",
+        "missions": [
+          14,
+          15,
+          16
+        ]
+      },
+      {
+        "title": "The Last Battles",
+        "missions": [
+          17,
+          18,
+          19,
+          20,
+          21
         ]
       }
     ]
@@ -50,7 +90,8 @@
             {
               "speaker": "Second Lieutenant Arthur Reed",
               "portrait": "Reed",
-              "text": "Vézac, La Roque-Gageac, then Vitrac."
+              "text": "Vézac, La Roque-Gageac, then Vitrac.",
+              "listener": "Mercer"
             }
           ]
         },
@@ -74,7 +115,8 @@
               "vitrac"
             ]
           }
-        ]
+        ],
+        "officer": "Mercer"
       },
       "debrief": {
         "win": "All three valley checkpoints cleared.",
@@ -84,6 +126,1234 @@
             "speaker": "Captain Edward Mercer",
             "portrait": "Mercer",
             "text": "That's the Dordogne circuit in the log."
+          }
+        ]
+      }
+    },
+    {
+      "level": "03-vimy-ridge",
+      "briefing": {
+        "location": "{#west.sector.arras}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "crest",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.vimy_ridge.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.vimy_ridge.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.vimy_ridge.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.vimy_ridge.brief}",
+            "focus": "crest",
+            "show": [
+              "start",
+              "plate",
+              "crest",
+              "scouts",
+              "home"
+            ],
+            "route": [
+              "start",
+              "crest",
+              "home"
+            ]
+          }
+        ],
+        "intel": [
+          "{#west.context.dramatization}"
+        ],
+        "stardate": "1917-04-09"
+      },
+      "debrief": {
+        "win": "{#west.vimy_ridge.win}",
+        "lose": "{#west.vimy_ridge.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.vimy_ridge.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "04-bloody-april",
+      "briefing": {
+        "location": "{#west.sector.arras}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "scarpe",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.bloody_april.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.bloody_april.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.bloody_april.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.bloody_april.brief}",
+            "focus": "scarpe",
+            "show": [
+              "start",
+              "scarpe",
+              "first",
+              "arras"
+            ],
+            "route": [
+              "start",
+              "scarpe",
+              "arras"
+            ]
+          }
+        ],
+        "stardate": "1917-04-23"
+      },
+      "debrief": {
+        "win": "{#west.bloody_april.win}",
+        "lose": "{#west.bloody_april.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.bloody_april.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "05-pilckem-ridge",
+      "briefing": {
+        "location": "{#west.sector.ypres}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "ridge",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.pilckem_ridge.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.pilckem_ridge.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.pilckem_ridge.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.pilckem_ridge.brief}",
+            "focus": "ridge",
+            "show": [
+              "start",
+              "ridge",
+              "first",
+              "relief"
+            ],
+            "route": [
+              "start",
+              "ridge"
+            ]
+          }
+        ],
+        "stardate": "1917-07-31"
+      },
+      "debrief": {
+        "win": "{#west.pilckem_ridge.win}",
+        "lose": "{#west.pilckem_ridge.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.pilckem_ridge.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "06-menin-road",
+      "briefing": {
+        "location": "{#west.sector.ypres}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "eye",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.menin_road.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.menin_road.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.menin_road.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.menin_road.brief}",
+            "focus": "eye",
+            "show": [
+              "start",
+              "eye",
+              "road",
+              "raiders",
+              "north",
+              "low"
+            ]
+          }
+        ],
+        "stardate": "1917-09-20"
+      },
+      "debrief": {
+        "win": "{#west.menin_road.win}",
+        "lose": "{#west.menin_road.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.menin_road.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "07-passchendaele",
+      "briefing": {
+        "location": "{#west.sector.ypres}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "village",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.passchendaele.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.passchendaele.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.passchendaele.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.passchendaele.brief}",
+            "focus": "village",
+            "show": [
+              "start",
+              "village",
+              "ridge",
+              "home"
+            ],
+            "route": [
+              "start",
+              "village",
+              "ridge",
+              "home"
+            ]
+          }
+        ],
+        "stardate": "1917-11-06"
+      },
+      "debrief": {
+        "win": "{#west.passchendaele.win}",
+        "lose": "{#west.passchendaele.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.passchendaele.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "08-cambrai-opening",
+      "briefing": {
+        "location": "{#west.sector.cambrai}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "ridge",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.cambrai_opening.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.cambrai_opening.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.cambrai_opening.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.cambrai_opening.brief}",
+            "focus": "ridge",
+            "show": [
+              "start",
+              "ridge",
+              "spotter",
+              "low",
+              "high"
+            ]
+          }
+        ],
+        "stardate": "1917-11-20"
+      },
+      "debrief": {
+        "win": "{#west.cambrai_opening.win}",
+        "lose": "{#west.cambrai_opening.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.cambrai_opening.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "09-bourlon-wood",
+      "briefing": {
+        "location": "{#west.sector.cambrai}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "south",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.bourlon_wood.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.bourlon_wood.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.bourlon_wood.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.bourlon_wood.brief}",
+            "focus": "south",
+            "show": [
+              "start",
+              "wood",
+              "south",
+              "north",
+              "west"
+            ],
+            "route": [
+              "start",
+              "south",
+              "north",
+              "west"
+            ]
+          }
+        ],
+        "stardate": "1917-11-23"
+      },
+      "debrief": {
+        "win": "{#west.bourlon_wood.win}",
+        "lose": "{#west.bourlon_wood.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.bourlon_wood.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "10-gouzeaucourt",
+      "briefing": {
+        "location": "{#west.sector.cambrai}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "line",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.gouzeaucourt.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.gouzeaucourt.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.gouzeaucourt.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.gouzeaucourt.brief}",
+            "focus": "line",
+            "show": [
+              "start",
+              "line",
+              "left",
+              "right",
+              "west"
+            ]
+          }
+        ],
+        "stardate": "1917-11-30"
+      },
+      "debrief": {
+        "win": "{#west.gouzeaucourt.win}",
+        "lose": "{#west.gouzeaucourt.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.gouzeaucourt.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "11-operation-michael",
+      "briefing": {
+        "location": "{#west.sector.saint_quentin}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "courier",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.operation_michael.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.operation_michael.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.operation_michael.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.operation_michael.brief}",
+            "focus": "courier",
+            "show": [
+              "start",
+              "line",
+              "courier",
+              "screen",
+              "return"
+            ]
+          }
+        ],
+        "stardate": "1918-03-21"
+      },
+      "debrief": {
+        "win": "{#west.operation_michael.win}",
+        "lose": "{#west.operation_michael.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.operation_michael.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "12-ancre-withdrawal",
+      "briefing": {
+        "location": "{#west.sector.somme}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "dispatch",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.ancre_withdrawal.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.ancre_withdrawal.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.ancre_withdrawal.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.ancre_withdrawal.brief}",
+            "focus": "dispatch",
+            "show": [
+              "start",
+              "dispatch",
+              "ridge",
+              "crossing",
+              "chase"
+            ],
+            "route": [
+              "start",
+              "ridge",
+              "crossing"
+            ]
+          }
+        ],
+        "stardate": "1918-03-26"
+      },
+      "debrief": {
+        "win": "{#west.ancre_withdrawal.win}",
+        "lose": "{#west.ancre_withdrawal.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.ancre_withdrawal.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "13-albert-sweep",
+      "briefing": {
+        "location": "{#west.sector.somme}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "albert",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.albert_sweep.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.albert_sweep.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.albert_sweep.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.albert_sweep.brief}",
+            "focus": "albert",
+            "show": [
+              "start",
+              "albert",
+              "scouts",
+              "ancre"
+            ],
+            "route": [
+              "start",
+              "albert",
+              "ancre"
+            ]
+          },
+          {
+            "caption": "{#west.albert_sweep.map2}",
+            "focus": "ancre",
+            "show": [
+              "albert",
+              "ancre",
+              "ace",
+              "top"
+            ],
+            "route": [
+              "albert",
+              "ancre"
+            ]
+          }
+        ],
+        "stardate": "1918-03-27"
+      },
+      "debrief": {
+        "win": "{#west.albert_sweep.win}",
+        "lose": "{#west.albert_sweep.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.albert_sweep.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "14-villers-bretonneux",
+      "briefing": {
+        "location": "{#west.sector.amiens}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "town",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.villers_bretonneux.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.villers_bretonneux.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.villers_bretonneux.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.villers_bretonneux.brief}",
+            "focus": "town",
+            "show": [
+              "start",
+              "watch",
+              "town",
+              "strafers"
+            ],
+            "route": [
+              "start",
+              "town",
+              "watch"
+            ]
+          }
+        ],
+        "stardate": "1918-04-24"
+      },
+      "debrief": {
+        "win": "{#west.villers_bretonneux.win}",
+        "lose": "{#west.villers_bretonneux.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.villers_bretonneux.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "15-hamel-supply",
+      "briefing": {
+        "location": "{#west.sector.amiens}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "drop",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.hamel_supply.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.hamel_supply.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.hamel_supply.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.hamel_supply.brief}",
+            "focus": "drop",
+            "show": [
+              "start",
+              "drop",
+              "waypoint",
+              "home",
+              "screen"
+            ],
+            "route": [
+              "start",
+              "drop",
+              "waypoint",
+              "home"
+            ]
+          }
+        ],
+        "stardate": "1918-07-04"
+      },
+      "debrief": {
+        "win": "{#west.hamel_supply.win}",
+        "lose": "{#west.hamel_supply.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.hamel_supply.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "16-amiens-dawn",
+      "briefing": {
+        "location": "{#west.sector.amiens}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "advance",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.amiens_dawn.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.amiens_dawn.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.amiens_dawn.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.amiens_dawn.brief}",
+            "focus": "advance",
+            "show": [
+              "start",
+              "advance",
+              "first",
+              "north",
+              "south",
+              "west"
+            ],
+            "route": [
+              "start",
+              "advance"
+            ]
+          }
+        ],
+        "stardate": "1918-08-08"
+      },
+      "debrief": {
+        "win": "{#west.amiens_dawn.win}",
+        "lose": "{#west.amiens_dawn.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.amiens_dawn.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "17-saint-mihiel",
+      "briefing": {
+        "location": "{#west.sector.saint_mihiel}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "bend",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.saint_mihiel.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.saint_mihiel.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.saint_mihiel.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.saint_mihiel.brief}",
+            "focus": "bend",
+            "show": [
+              "start",
+              "plates",
+              "bend",
+              "watch",
+              "south",
+              "east"
+            ],
+            "route": [
+              "start",
+              "bend",
+              "watch",
+              "south"
+            ]
+          }
+        ],
+        "stardate": "1918-09-12"
+      },
+      "debrief": {
+        "win": "{#west.saint_mihiel.win}",
+        "lose": "{#west.saint_mihiel.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.saint_mihiel.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "18-argonne-opening",
+      "briefing": {
+        "location": "{#west.sector.meuse_argonne}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "hill",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.argonne_opening.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.argonne_opening.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.argonne_opening.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.argonne_opening.brief}",
+            "focus": "hill",
+            "show": [
+              "start",
+              "wood",
+              "hill",
+              "home",
+              "higher"
+            ],
+            "route": [
+              "start",
+              "wood",
+              "hill",
+              "home"
+            ]
+          }
+        ],
+        "stardate": "1918-09-26"
+      },
+      "debrief": {
+        "win": "{#west.argonne_opening.win}",
+        "lose": "{#west.argonne_opening.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.argonne_opening.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "19-riqueval",
+      "briefing": {
+        "location": "{#west.sector.saint_quentin}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "lookout",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.riqueval.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.riqueval.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.riqueval.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.riqueval.brief}",
+            "focus": "lookout",
+            "show": [
+              "start",
+              "lookout",
+              "canal",
+              "bank",
+              "east"
+            ],
+            "route": [
+              "start",
+              "lookout",
+              "canal"
+            ]
+          }
+        ],
+        "stardate": "1918-09-29"
+      },
+      "debrief": {
+        "win": "{#west.riqueval.win}",
+        "lose": "{#west.riqueval.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.riqueval.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "20-montfaucon-balloons",
+      "briefing": {
+        "location": "{#west.sector.meuse_argonne}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "first",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.montfaucon_balloons.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.montfaucon_balloons.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.montfaucon_balloons.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.montfaucon_balloons.brief}",
+            "focus": "first",
+            "show": [
+              "start",
+              "first",
+              "second",
+              "third",
+              "ridge"
+            ],
+            "route": [
+              "start",
+              "first",
+              "second",
+              "ridge"
+            ]
+          }
+        ],
+        "stardate": "1918-10-01"
+      },
+      "debrief": {
+        "win": "{#west.montfaucon_balloons.win}",
+        "lose": "{#west.montfaucon_balloons.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.montfaucon_balloons.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "21-cambrai-return",
+      "briefing": {
+        "location": "{#west.sector.cambrai}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "town",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.cambrai_return.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.cambrai_return.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.cambrai_return.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.cambrai_return.brief}",
+            "focus": "town",
+            "show": [
+              "start",
+              "town",
+              "bridge",
+              "home"
+            ],
+            "route": [
+              "start",
+              "town",
+              "bridge",
+              "home"
+            ]
+          },
+          {
+            "caption": "{#west.cambrai_return.map2}",
+            "focus": "courier",
+            "show": [
+              "town",
+              "bridge",
+              "courier",
+              "flank"
+            ],
+            "route": [
+              "town",
+              "bridge"
+            ]
+          }
+        ],
+        "stardate": "1918-10-09"
+      },
+      "debrief": {
+        "win": "{#west.cambrai_return.win}",
+        "lose": "{#west.cambrai_return.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.cambrai_return.debrief}"
+          }
+        ]
+      }
+    },
+    {
+      "level": "22-last-offensive",
+      "briefing": {
+        "location": "{#west.sector.meuse_argonne}",
+        "officer": "Mercer",
+        "dialogue": {
+          "cast": [
+            "Mercer",
+            "Reed"
+          ],
+          "focus": "screen",
+          "lines": [
+            {
+              "speaker": "Captain Edward Mercer",
+              "portrait": "Mercer",
+              "text": "{#west.last_offensive.brief}"
+            },
+            {
+              "speaker": "Second Lieutenant Arthur Reed",
+              "portrait": "Reed",
+              "text": "{#west.last_offensive.reply}",
+              "listener": "Mercer"
+            }
+          ]
+        },
+        "text": [
+          "{#west.last_offensive.context}"
+        ],
+        "steps": [
+          {
+            "caption": "{#west.last_offensive.brief}",
+            "focus": "screen",
+            "show": [
+              "start",
+              "screen",
+              "advance",
+              "home",
+              "first",
+              "second"
+            ],
+            "route": [
+              "start",
+              "screen",
+              "advance",
+              "home"
+            ]
+          },
+          {
+            "caption": "{#west.last_offensive.map2}",
+            "focus": "last",
+            "show": [
+              "advance",
+              "last",
+              "home"
+            ],
+            "route": [
+              "advance",
+              "home"
+            ]
+          }
+        ],
+        "stardate": "1918-11-01"
+      },
+      "debrief": {
+        "win": "{#west.last_offensive.win}",
+        "lose": "{#west.last_offensive.lose}",
+        "dialogue": [
+          {
+            "speaker": "Captain Edward Mercer",
+            "portrait": "Mercer",
+            "text": "{#west.last_offensive.debrief}"
           }
         ]
       }

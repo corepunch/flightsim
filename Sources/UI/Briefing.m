@@ -211,7 +211,7 @@ static void EachContact(const LevelDef *level, void (^body)(MapContact contact))
     for (int i = 0; i < level->entityCount; i++) {
         const LevelEntity *e = &level->entities[i];
         body((MapContact){ .kind = ContactCapital, .identifier = e->identifier, .pos = e->pos, .team = e->team,
-                           .label = e->name ?: e->asset, .asset = e->asset, .group = e->group });
+                           .label = L10nExpand(e->name ?: e->asset), .asset = e->asset, .group = e->group });
     }
     for (int i = 0; i < level->navCount; i++) {
         const LevelNav *n = &level->navs[i];

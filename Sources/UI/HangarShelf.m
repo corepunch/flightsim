@@ -3,9 +3,11 @@
 
 static const CGFloat HangarGap = 8, HangarTabHeight = 38;
 
-static SKSpriteNode *HangarArtwork(int cell, CGRect frame) {
-    if (cell < 0 || cell >= ShopArtColumns * ShopArtRows) return nil;
-    NSURL *url = FSURL(@"UI/Hangar", @"catalog-atlas", @"png");
+static SKSpriteNode *HangarArtwork(HangarCardItem *item, CGRect frame) {
+    int cell = item.artCell;
+    BOOL standalone = item.art.length > 0;
+    if (!standalone && (cell < 0 || cell >= ShopArtColumns * ShopArtRows)) return nil;
+    NSURL *url = FSURL(@"UI/Hangar", standalone ? item.art : @"catalog-atlas", @"png");
     if (!url) return nil;
     static NSCache<NSURL *, SKTexture *> *textures;
     static dispatch_once_t once;
@@ -23,13 +25,14 @@ static SKSpriteNode *HangarArtwork(int cell, CGRect frame) {
         CGImageRelease(image);
         [textures setObject:texture forKey:url];
     }
-    CGFloat width = 1.0 / ShopArtColumns, height = 1.0 / ShopArtRows;
-    // Atlas cells count down from the top left. SpriteKit samples from the bottom left.
-    CGRect tile = CGRectMake((cell % ShopArtColumns) * width, (ShopArtRows - 1 - cell / ShopArtColumns) * height,
-                              width, height);
-    // Leave a sampling gutter around each thumbnail while removing blank atlas padding.
-    tile = CGRectInset(tile, width / 32, height / 32);
-    SKSpriteNode *sprite = [SKSpriteNode spriteNodeWithTexture:[SKTexture textureWithRect:tile inTexture:texture]];
+    if (!standalone) {
+        CGFloat width = 1.0 / ShopArtColumns, height = 1.0 / ShopArtRows;
+        // Atlas cells count from the top left, and SpriteKit samples from the bottom left.
+        CGRect tile = CGRectMake((cell % ShopArtColumns) * width, (ShopArtRows - 1 - cell / ShopArtColumns) * height,
+                                 width, height);
+        texture = [SKTexture textureWithRect:CGRectInset(tile, width / 32, height / 32) inTexture:texture];
+    }
+    SKSpriteNode *sprite = [SKSpriteNode spriteNodeWithTexture:texture];
     CGFloat scale = MIN(CGRectGetWidth(frame) / sprite.size.width, CGRectGetHeight(frame) / sprite.size.height);
     [sprite setScale:scale];
     sprite.position = RectCenter(frame);
@@ -126,7 +129,7 @@ static SKNode *HangarCard(HangarCardItem *item, NSArray<SKNode *> *rows, CGSize 
     // Keep an illustration visible even when the smallest viewport clips secondary notes.
     CGFloat divider = MIN(size.height * 0.72, textHeight);
     CGRect illustration = RectInsetEdges(bounds, 5, 5, 5, divider + spacing);
-    SKSpriteNode *art = HangarArtwork(item.artCell, illustration);
+    SKSpriteNode *art = HangarArtwork(item, illustration);
     if (art) [card addChild:art];
     SKNode *badge = HangarThumbnailBadge(item, illustration, compact);
     if (badge) [card addChild:badge];

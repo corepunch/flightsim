@@ -1,0 +1,30 @@
+{
+  "strings":{
+    "breach.title":"SIGNAL BREACH",
+    "breach.location":"RELAY 07 // NIGHT SHIFT",
+    "breach.ready":"DEPLOY",
+    "breach.resume":"RESUME",
+    "breach.retry":"REDEPLOY",
+    "breach.hold":"Cross the industrial spillway and reach the extraction lift.",
+    "breach.controls":"Left stick: move. Right stick: aim and fire. A: reload. Y: switch. B: pause.",
+    "breach.paused":"LINK SUSPENDED",
+    "breach.won":"EXTRACTION COMPLETE",
+    "breach.lost":"SIGNAL LOST",
+    "breach.report":"%d disabled · %d points",
+    "breach.health":"VITALS %03d",
+    "breach.stage":"%02d / 04  %@",
+    "breach.sector.spillway":"SPILLWAY",
+    "breach.sector.pumps":"PUMP WORKS",
+    "breach.sector.foundry":"FOUNDRY",
+    "breach.sector.lift":"LIFT HEAD",
+    "breach.action":"ADVANCE TO THE LIFT",
+    "breach.incoming":"HOSTILES IN %d",
+    "breach.clear":"ROUTE CLEAR · KEEP MOVING",
+    "breach.extract":"LIFT READY · REACH EXTRACTION",
+    "breach.reload":"RELOADING",
+    "breach.ammo":"%d / %d",
+    "breach.weapon.pulse":"PULSE CARBINE",
+    "breach.weapon.scatter":"SCATTER LANCE",
+    "breach.weapon.arc":"ARC DRIVER"
+  }
+}

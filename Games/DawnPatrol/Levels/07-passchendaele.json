@@ -1,0 +1,39 @@
+{
+  "name": "07-passchendaele",
+  "title": "{#west.passchendaele.title}",
+  "seed": 19171111,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/Ypres/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.35, 0.38, 0.44],
+    "fogStart": 930,
+    "fogEnd": 3000,
+    "sunStrength": 0.3,
+    "clouds": [
+      {"image": "Textures/Clouds/LowBank", "position": [-1450, 740, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1420, -1500], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1040, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [3355, 390, -5432], "facing": [1, 0, 0.4]},
+  "entities": [],
+  "navs": [
+    {"id": "village", "name": "Passchendaele", "pos": [4770, 375, -4862]},
+    {"id": "ridge", "name": "Passchendaele Ridge", "pos": [5525, 410, -5632]},
+    {"id": "home", "name": "Zonnebeke", "pos": [2955, 430, -3272]}
+  ],
+  "waves": [
+    {"id": "crossing", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 2, "pos": [4415, 455, -5602], "formation": "line-astern", "skill": "regular", "order": "attack-fighters"},
+    {"id": "pursuit", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 3, "pos": [6085, 515, -4367], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"objective": "plates"}}},
+    {"id": "screen", "team": "friend", "ship": "se5a", "name": "Lark", "count": 1, "pos": [3635, 510, -3312], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"objective": "plates"}}}
+  ],
+  "objectives": [
+    {"id": "plates", "type": "reach", "text": "{#west.passchendaele.orders.plates}", "navs": ["village", "ridge"], "range": 320},
+    {"id": "withdraw", "type": "reach", "text": "{#west.passchendaele.orders.withdraw}", "navs": ["home"], "after": ["plates"], "range": 440},
+    {"id": "cover", "type": "destroy", "text": "{#west.passchendaele.orders.cover}", "targets": ["pursuit"], "optional": true, "percent": 66}
+  ],
+  "events": [
+    {"when": {"spawned": "pursuit"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.passchendaele.signal.pursuit}"}}]}
+  ]
+}

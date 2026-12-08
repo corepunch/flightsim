@@ -1,0 +1,40 @@
+{
+  "name": "03-homeward-line",
+  "title": "{#crosswind.homeward_line.title}",
+  "seed": 19440803,
+  "environment": {
+    "terrainMap": "Terrain/Amiens/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.45, 0.49, 0.56],
+    "fogStart": 3700,
+    "fogEnd": 13300,
+    "sunStrength": 0.7,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [2700, 2240, -2600], "width": 2700, "height": 570, "depth": 1450}, {"image": "Textures/Clouds/BrokenBank", "position": [-3900, 1830, 3100], "width": 2050, "height": 450, "depth": 970}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p51d",
+    "speed": 153,
+    "pos": [2760, 1640, -1010],
+    "facing": [-1, 0, 0.05]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "river", "name": "River turn", "pos": [-60, 1510, -1050]},
+    {"id": "safe", "name": "West handoff", "pos": [-3050, 1510, -720]}
+  ],
+  "waves": [
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "friend", "count": 3, "pos": [2350, 1510, -1120], "order": "transit:river,safe", "skill": "regular", "formation": "line-abreast"},
+    {"id": "wing", "name": "Lark", "ship": "p51d", "team": "friend", "count": 1, "pos": [2650, 1690, -840], "order": "escort:bombers", "skill": "regular", "formation": "vic"},
+    {"id": "pistons", "name": "Slate", "ship": "fw190a8", "team": "enemy", "count": 3, "pos": [710, 1330, -2460], "order": "strike:bombers", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 9}}},
+    {"id": "high", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [-1550, 1900, 480], "order": "strike:bombers", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 31}}}
+  ],
+  "objectives": [
+    {"id": "escort", "type": "escort", "text": "{#crosswind.homeward_line.escort}", "targets": ["bombers"], "navs": ["safe"], "range": 560, "depart": true},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.homeward_line.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"spawned": "pistons"}, "do": [{"radio": {"from": "Lark", "text": "{#crosswind.homeward_line.low}"}}]},
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Harbor", "text": "{#crosswind.homeward_line.high}"}}]}
+  ]
+}

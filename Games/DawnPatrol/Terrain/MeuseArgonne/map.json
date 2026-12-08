@@ -1,0 +1,44 @@
+{
+  "map": "Meuse–Argonne near Montfaucon, France",
+  "centerLongitudeLatitude": [
+    5.043,
+    49.276
+  ],
+  "sideMetres": 12288,
+  "crs": "EPSG:32631",
+  "bounds": [
+    642454.12,
+    5454002.32,
+    654742.12,
+    5466290.32
+  ],
+  "heightUnit": 0.01,
+  "heightOffsetMetres": 103,
+  "elevationRangeMetres": [
+    124.88,
+    310.11
+  ],
+  "elevationSampleSpacingMetres": 48,
+  "elevationDatum": "EGM2008",
+  "heightmap": "heightmap.png",
+  "heightmapSize": [
+    257,
+    257
+  ],
+  "surroundHeightmap": "heightmap-surround.png",
+  "surroundWidthMetres": 32768,
+  "surroundHeightOffsetMetres": 103,
+  "treeSprite": "../../Textures/Terrain/dordogne-trees.png",
+  "treeSpriteRows": 4,
+  "treeSpacingMetres": 18,
+  "surroundTreeSpacingMetres": 42,
+  "credit": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "landCoverCredit": "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+  "elevationSources": [
+    "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N49_00_E004_00_DEM/Copernicus_DSM_COG_10_N49_00_E004_00_DEM.tif",
+    "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N49_00_E005_00_DEM/Copernicus_DSM_COG_10_N49_00_E005_00_DEM.tif"
+  ],
+  "landCoverSources": [
+    "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N48E003_Map.tif"
+  ]
+}

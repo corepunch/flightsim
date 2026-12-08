@@ -22,8 +22,8 @@
     "hangar.fitted": "Equipped",
     "hangar.owned": "Owned",
     "hangar.insufficient": "%@ daha gerekli",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "Dört motorlu Concord avcı gemisi.",
+    "hangar.wasp_detail": "Güçlendirilmiş gövdeli Skarn avcı gemisi.",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "UÇUŞ"
     ],
+    "menu.free_flight": "Serbest Uçuş",
     "menu.missions": "GÖREV SEÇİMİ",
     "menu.lan": "ÇOK OYUNCULU",
     "menu.game_center": "Game Center",

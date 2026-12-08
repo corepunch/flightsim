@@ -22,8 +22,8 @@
     "hangar.fitted": "Установлено",
     "hangar.owned": "В наличии",
     "hangar.insufficient": "Не хватает %@",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Стандартный истребитель кампании.",
+    "hangar.executioner_detail": "Истребитель Конкорда с четырьмя двигателями.",
+    "hangar.wasp_detail": "Истребитель Скарна с усиленным корпусом.",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Быстрый перехватчик с облегчённым щитом.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "ПОЛЁТ"
     ],
+    "menu.free_flight": "Свободный полёт",
     "menu.missions": "ВЫБОР МИССИИ",
     "menu.lan": "СЕТЕВАЯ ИГРА",
     "menu.game_center": "Game Center",

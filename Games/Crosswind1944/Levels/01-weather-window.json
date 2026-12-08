@@ -1,0 +1,39 @@
+{
+  "name": "01-weather-window",
+  "title": "{#crosswind.weather_window.title}",
+  "seed": 19440801,
+  "environment": {
+    "terrainMap": "Terrain/Falaise/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.42, 0.47, 0.54],
+    "fogStart": 3100,
+    "fogEnd": 10200,
+    "sunStrength": 0.72,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [1600, 1340, -1850], "width": 2100, "height": 480, "depth": 1180}, {"image": "Textures/Clouds/BrokenBank", "position": [-3150, 1510, 900], "width": 1900, "height": 530, "depth": 950}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p38j",
+    "speed": 142,
+    "pos": [-2600, 720, 1640],
+    "facing": [0.87, 0, -0.5]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "west", "name": "West ridge", "pos": [-1500, 710, 1000]},
+    {"id": "river", "name": "River bend", "pos": [-250, 690, 260]},
+    {"id": "home", "name": "South crossing", "pos": [900, 740, 1780]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Rook", "ship": "p38j", "team": "friend", "count": 1, "pos": [-2690, 750, 1710], "order": "attack-fighters", "skill": "rookie", "formation": "vic"},
+    {"id": "pursuit", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [1440, 970, -720], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"objective": "survey"}}}
+  ],
+  "objectives": [
+    {"id": "survey", "type": "reach", "text": "{#crosswind.weather_window.survey}", "navs": ["west", "river"], "range": 420},
+    {"id": "return", "type": "reach", "text": "{#crosswind.weather_window.return}", "navs": ["home"], "range": 460, "after": ["survey"]},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.weather_window.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"spawned": "pursuit"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.weather_window.contact}"}}]}
+  ]
+}

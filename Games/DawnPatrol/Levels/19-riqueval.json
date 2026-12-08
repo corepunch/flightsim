@@ -1,0 +1,41 @@
+{
+  "name": "19-riqueval",
+  "title": "{#west.riqueval.title}",
+  "seed": 19180946,
+  "loadout": {"torpedoes": 0},
+  "environment": {
+    "terrainMap": "Terrain/SaintQuentin/map",
+    "sky": "Textures/Skies/Dordogne",
+    "fogColor": [0.43, 0.48, 0.55],
+    "fogStart": 1736,
+    "fogEnd": 5600,
+    "sunStrength": 0.51,
+    "clouds": [
+      {"image": "Textures/Clouds/BrokenBank", "position": [-610, 1120, -1450], "width": 2700, "height": 500, "depth": 1200},
+      {"image": "Textures/Clouds/HighVapor", "position": [2250, 1800, -560], "width": 3600, "height": 320, "depth": 1350},
+      {"image": "Textures/Clouds/BrokenBank", "position": [-4250, 1420, 2250], "width": 1980, "height": 680, "depth": 1100}
+    ]
+  },
+  "player": {"ship": "se5a", "pos": [136, 470, -6163], "facing": [0.95, 0, 0.35]},
+  "entities": [
+    {"id": "lookout", "asset": "ObservationBalloon", "team": "enemy", "name": "{#west.riqueval.contact.lookout}", "pos": [1566, 495, -5883], "facing": [0.8, 0, -0.5]}
+  ],
+  "navs": [
+    {"id": "canal", "name": "Riqueval", "pos": [966, 460, -5673]},
+    {"id": "bank", "name": "Bellicourt", "pos": [886, 485, -7273]}
+  ],
+  "waves": [
+    {"id": "guard", "team": "enemy", "ship": "fokker-d7", "name": "Falke", "count": 2, "pos": [1636, 620, -6363], "formation": "vic", "skill": "regular", "order": "escort:lookout"},
+    {"id": "east", "team": "enemy", "ship": "fokker-d7", "name": "Rabe", "count": 3, "pos": [2426, 650, -5263], "formation": "vic", "skill": "veteran", "order": "attack-fighters", "arrival": {"when": {"destroyed": "lookout"}, "delay": 7}},
+    {"id": "reinforcements", "team": "enemy", "ship": "fokker-d7", "name": "Sturm", "count": 2, "pos": [406, 750, -7233], "formation": "vic", "skill": "regular", "order": "attack-fighters", "arrival": {"when": {"objective": "canal"}}},
+    {"id": "cover", "team": "friend", "ship": "se5a", "name": "Lark", "count": 2, "pos": [-74, 530, -5938], "formation": "vic", "skill": "regular", "order": "attack-fighters"}
+  ],
+  "objectives": [
+    {"id": "balloon", "type": "destroy", "text": "{#west.riqueval.orders.balloon}", "targets": ["lookout"]},
+    {"id": "canal", "type": "reach", "text": "{#west.riqueval.orders.canal}", "navs": ["canal"], "after": ["balloon"], "range": 410},
+    {"id": "push", "type": "destroy", "text": "{#west.riqueval.orders.push}", "targets": ["east", "reinforcements"], "after": ["canal"], "percent": 60}
+  ],
+  "events": [
+    {"when": {"spawned": "reinforcements"}, "do": [{"radio": {"from": "Bennett", "text": "{#west.riqueval.signal.push}"}}]}
+  ]
+}

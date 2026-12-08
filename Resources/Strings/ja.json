@@ -22,8 +22,8 @@
     "hangar.fitted": "装備中",
     "hangar.owned": "所持済み",
     "hangar.insufficient": "あと%@必要",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standard campaign fighter.",
+    "hangar.executioner_detail": "4基のエンジンを搭載したコンコードの戦闘機。",
+    "hangar.wasp_detail": "機体を強化したスカーンの戦闘機。",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Fast interceptor with a lighter shield.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "フライト"
     ],
+    "menu.free_flight": "フリーフライト",
     "menu.missions": "ミッション選択",
     "menu.lan": "マルチプレイ",
     "menu.game_center": "Game Center",

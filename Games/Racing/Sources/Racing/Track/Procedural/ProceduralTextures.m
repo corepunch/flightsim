@@ -579,6 +579,24 @@ static UIImage *Studio(void) {
         return light;
     });
 }
+static UIImage *RaceReflectionProbe(TrackTheme theme) {
+    // Broad skylight and narrow bands of track lights give curved panels readable reflections.
+    return RenderImage(512, 256, ^simd_float3(float u, float v) {
+        float rise = .5f - v;
+        float sky = smoothstep(-.07f, .34f, rise);
+        simd_float3 base = simd_mix(theme.skyHorizon * .14f, theme.skyZenith * .42f, V3(sky, sky, sky));
+        float tower = TextureFract(u * 8 + .13f);
+        float glazing = Band(tower - .53f, .25f, .08f) * Band(rise - .027f, .09f, .045f);
+        float floors = Band(TextureFract(v * 38) - .5f, .18f, .1f);
+        float rail = Band(rise + .054f, .013f, .012f);
+        float signs = Band(TextureFract(u * 4 + .25f) - .5f, .23f, .09f);
+        float overhead = Band(TextureFract(u * 2 + rise * .28f) - .5f, .105f, .055f) *
+                         Band(rise - .21f, .09f, .085f);
+        simd_float3 cool = simd_mix(theme.neonA, V3(.82f, .9f, 1), V3(.7f, .7f, .7f));
+        return base + theme.window * (glazing * (.26f + .44f * floors)) +
+               theme.neonB * rail * signs * .61f + cool * overhead * .82f;
+    });
+}
 static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     simd_float3 glass = V3(.03f, .04f, .06f);
@@ -813,13 +831,30 @@ static ProceduralTexturesLettering *MakeLettering(NSString *text, simd_float3 co
 + (TextureSet *)carPanels {
     static TextureSet *v;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ v = CarDetail(YES, .34f, 0xCA7); });
+    dispatch_once(&once, ^{ v = CarDetail(YES, .22f, 0xCA7); });
     return v;
 }
 + (TextureSet *)carMetal {
     static TextureSet *v;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ v = CarDetail(NO, .45f, 0xCA8); });
+    return v;
+}
++ (TextureSet *)brushedSteel {
+    static TextureSet *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Noise2D *noise = [[Noise2D alloc] initWithSeed:0xCA9];
+        v = Bake(256, 256, 1.15f, ^Texel(float u, float y) {
+            float grain = [noise noise:u * 128 y:y * 4 period:128];
+            float shade = .91f + .09f * grain;
+            Texel texel = TexelMake();
+            texel.albedo = V3(shade, shade, shade);
+            texel.rough = .27f + .075f * grain;
+            texel.height = .055f * grain;
+            return texel;
+        });
+    });
     return v;
 }
 + (TextureSet *)tyreTread {
@@ -879,5 +914,8 @@ static ProceduralTexturesLettering *MakeLettering(NSString *text, simd_float3 co
 }
 + (UIImage *)skyTheme:(TrackTheme)t seed:(uint64_t)s {
     return Sky(t, s);
+}
++ (UIImage *)raceReflections:(TrackTheme)theme {
+    return RaceReflectionProbe(theme);
 }
 @end

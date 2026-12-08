@@ -22,8 +22,8 @@
     "hangar.fitted": "Ausgerüstet",
     "hangar.owned": "Im Besitz",
     "hangar.insufficient": "Es fehlen %@",
-    "hangar.frontier": "Frontier",
-    "hangar.frontier_detail": "Standardjäger der Kampagne.",
+    "hangar.executioner_detail": "Konkord-Jäger mit vier Triebwerken.",
+    "hangar.wasp_detail": "Skarn-Jäger mit verstärktem Rumpf.",
     "hangar.kite": "Kite",
     "hangar.kite_detail": "Schneller Abfangjäger mit leichterem Schild.",
     "hangar.osprey": "Osprey",
@@ -151,6 +151,7 @@
     "menu.wordmark": [
       "FLUG"
     ],
+    "menu.free_flight": "Freier Flug",
     "menu.missions": "MISSIONSWAHL",
     "menu.lan": "MEHRSPIELER",
     "menu.game_center": "Game Center",
