@@ -1,1 +1,0 @@
-starfighter,flight,simulator,spaceship,shooter,sci-fi,campaign,offline,multiplayer,wifi,arcade
