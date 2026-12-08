@@ -90,11 +90,16 @@ static SCNNode *EnvironmentCloud(LevelCloud *definition) {
 }
 
 static SCNMaterial *EnvironmentBSPMaterial(NSString *name, CGSize *size) {
-    NSString *asset = [name hasPrefix:@"textures/"] ? [name substringFromIndex:@"textures/".length] : name;
-    NSString *directory = [@"Textures" stringByAppendingPathComponent:asset.stringByDeletingLastPathComponent];
-    NSURL *texture = FSURL(directory, asset.lastPathComponent, @"png") ?:
-                     FSURL(directory, asset.lastPathComponent, @"tga") ?:
-                     FSURL(directory, asset.lastPathComponent, @"jpg");
+    BOOL quake3 = [name hasPrefix:@"textures/"];
+    NSString *asset = quake3 ? [name substringFromIndex:@"textures/".length] : name;
+    NSArray<NSString *> *roots = quake3 ? @[@"textures", @"Textures"] : @[@"Textures", @"textures"];
+    NSURL *texture = nil;
+    for (NSString *root in roots) {
+        NSString *directory = [root stringByAppendingPathComponent:asset.stringByDeletingLastPathComponent];
+        texture = FSURLWithFallbackExtension(directory, asset.lastPathComponent, @"jpg", @"png") ?:
+                  FSURL(directory, asset.lastPathComponent, @"tga");
+        if (texture) break;
+    }
     CGImageSourceRef source = texture ? CGImageSourceCreateWithURL((__bridge CFURLRef)texture, NULL) : NULL;
     NSDictionary *info = source ? CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL)) : nil;
     if (source) CFRelease(source);

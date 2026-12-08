@@ -8,6 +8,7 @@ from pathlib import Path
 
 GAME = Path(__file__).resolve().parents[1]
 ROOT = GAME.parents[1]
+TEXTURES = ROOT/"build/TextureCache/SignalBreach/textures"
 
 
 def main():
@@ -26,6 +27,7 @@ def main():
         parser.error("--lightmap-format applies to --tools; Quake III embeds standard RGB lightmaps")
     if args.export_dir and not args.q3map2:
         parser.error("--export-dir requires --q3map2")
+    subprocess.run([sys.executable, GAME/"Art/generate_textures.py", "--out", TEXTURES, "--if-needed"], check=True)
     with tempfile.TemporaryDirectory() as work:
         folder = Path(work)
         exporter = folder/"export-depot"
@@ -36,16 +38,16 @@ def main():
                         "-o",exporter],cwd=ROOT,check=True)
         source = folder/"depot.json"
         with source.open("wb") as stream:
-            subprocess.run([exporter, *(["--patches"] if args.q3map2 else [])],cwd=ROOT,stdout=stream,check=True)
+            subprocess.run([exporter, TEXTURES, *(["--patches"] if args.q3map2 else [])],cwd=ROOT,stdout=stream,check=True)
         if args.q3map2:
             command = [sys.executable, ROOT/"Tools/BSP/compile_q3_world.py", source, args.output,
-                       "--textures", GAME/"Environment/DepotTextures", "--q3map2", args.q3map2,
+                       "--textures", TEXTURES, "--q3map2", args.q3map2,
                        "--lightmap-density", str(args.lightmap_density)]
             if args.export_dir:
                 command.extend(["--export-dir", args.export_dir])
         else:
             command = [sys.executable, ROOT/"Tools/BSP/compile_world.py", source, args.output,
-                       "--textures", GAME/"Environment/DepotTextures", "--tools", args.tools,
+                       "--textures", TEXTURES, "--tools", args.tools,
                        "--lightmap-density", str(args.lightmap_density), "--lightmap-format", args.lightmap_format or "jpeg"]
         subprocess.run(command, check=True)
 

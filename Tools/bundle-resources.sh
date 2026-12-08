@@ -72,6 +72,12 @@ for game in $games; do
     done
     rsync -a --delete --exclude '/Game/' --exclude '/Native/' --exclude '/Tests/' --exclude '/Tools/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
         --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
+    if [[ -f $source_dir/Art/generate_textures.py ]]; then
+        texture_cache=$working_dir/TextureCache/$game/textures
+        python3 "$source_dir/Art/generate_textures.py" --out "$texture_cache" --if-needed
+        mkdir -p "$output_dir/textures"
+        rsync -a --exclude '/.generator-sha256' "$texture_cache/" "$output_dir/textures/"
+    fi
     for existing in $output_dir/Models/**/*.scn(N) $output_dir/Terrain/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
         relative=${existing#$output_dir/}
         if [[ ! -f $source_dir/${relative:r}.obj || $relative == Models/Capital/*.scn ]]; then

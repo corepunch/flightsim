@@ -18,7 +18,7 @@ from compile_world import UNITS, bounds, box_faces, cross, dot, sub, unit
 def material_name(name):
     if not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*', name):
         raise ValueError(f'Invalid material name {name!r}')
-    return 'textures/depot/' + name
+    return 'textures/' + (name if '/' in name else 'depot/' + name)
 
 
 def texture_matrix(points, face):
@@ -121,26 +121,36 @@ def write_map(world, path):
 def stage_game(world, textures, game):
     scripts = game/'scripts'
     scripts.mkdir(parents=True, exist_ok=True)
-    (scripts/'shaderlist.txt').write_text('depot\n')
     names = {s['material'] for s in world['solids']} | {p['material'] for p in world.get('patches', [])}
-    shaders = []
+    shaders = {'depot': []}
     for name in sorted(names):
         shader = material_name(name)
-        destination = game/(shader + '.tga')
+        png = textures/(name + '.png')
+        jpg = textures/(name + '.jpg')
+        extension = '.tga' if png.is_file() or not jpg.is_file() else '.jpg'
+        destination = game/(shader + extension)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        source = textures/(name + '.png')
-        if source.is_file():
-            with Image.open(source) as image:
-                image.convert('RGB').save(destination)
+        if png.is_file():
+            with Image.open(png) as image:
+                image.convert('RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB').save(destination)
+        elif jpg.is_file():
+            shutil.copyfile(jpg, destination)
         else:
             Image.new('RGB', (16, 16), world.get('colors', {}).get(name, '#606060')).save(destination)
-        emission = textures/(name + '-emit.png')
+        emit_png = textures/(name + '-emit.png')
+        emit_jpg = textures/(name + '-emit.jpg')
         glow = ''
-        if emission.is_file():
-            with Image.open(emission) as image:
-                image.convert('RGB').save(game/(shader + '-emit.tga'))
-            glow = f'  {{\n    map {shader}-emit.tga\n    blendFunc add\n  }}\n'
-        shaders.append(f'{shader}\n{{\n  qer_editorimage {shader}.tga\n  {{\n    map $lightmap\n  }}\n  {{\n    map {shader}.tga\n    blendFunc filter\n  }}\n{glow}}}\n')
+        if emit_png.is_file() or emit_jpg.is_file():
+            emit_extension = '.tga' if emit_png.is_file() else '.jpg'
+            emit_destination = game/(shader + '-emit' + emit_extension)
+            if emit_png.is_file():
+                with Image.open(emit_png) as image:
+                    image.convert('RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB').save(emit_destination)
+            else:
+                shutil.copyfile(emit_jpg, emit_destination)
+            glow = f'  {{\n    map {shader}-emit{emit_extension}\n    blendFunc add\n  }}\n'
+        shader_set = shader.split('/')[1]
+        shaders.setdefault(shader_set, []).append(f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n  {{\n    map $lightmap\n  }}\n  {{\n    map {shader}{extension}\n    blendFunc filter\n  }}\n{glow}}}\n')
     sun = world.get('sun')
     sunlight = ''
     if sun:
@@ -151,15 +161,17 @@ def stage_game(world, textures, game):
     sky = game/'textures/depot/_sky.tga'
     sky.parent.mkdir(parents=True, exist_ok=True)
     Image.new('RGB', (16, 16), '#808080').save(sky)
-    shaders.append('textures/depot/_sky\n{\n  qer_editorimage textures/depot/_sky.tga\n  surfaceparm sky\n  surfaceparm noimpact\n  surfaceparm nolightmap\n' + sunlight + '  skyparms - 512 -\n}\n')
+    shaders['depot'].append('textures/depot/_sky\n{\n  qer_editorimage textures/depot/_sky.tga\n  surfaceparm sky\n  surfaceparm noimpact\n  surfaceparm nolightmap\n' + sunlight + '  skyparms - 512 -\n}\n')
     if world.get('clip_boxes'):
         for kind, color in [('playerclip', (194, 66, 197)), ('solidclip', (218, 112, 33))]:
             shader = 'textures/depot/_' + kind
             Image.new('RGB', (16, 16), color).save(game/(shader + '.tga'))
             mask = '  surfaceparm playerclip\n' if kind == 'playerclip' else ''
-            shaders.append(f'{shader}\n{{\n  qer_editorimage {shader}.tga\n  qer_trans 0.4\n'
+            shaders['depot'].append(f'{shader}\n{{\n  qer_editorimage {shader}.tga\n  qer_trans 0.4\n'
                            f'  surfaceparm nodraw\n  surfaceparm nolightmap\n{mask}}}\n')
-    (scripts/'depot.shader').write_text('\n'.join(shaders))
+    (scripts/'shaderlist.txt').write_text(''.join(name + '\n' for name in sorted(shaders)))
+    for name, entries in shaders.items():
+        (scripts/(name + '.shader')).write_text('\n'.join(entries))
 
 
 def compile_world(world, q3map2, textures, folder, lightmap_density=1.0):

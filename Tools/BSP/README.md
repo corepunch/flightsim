@@ -15,7 +15,10 @@ python3 Tools/BSP/compile_q3_world.py world.json world.bsp --textures /path/to/t
 ```
 
 Add `--export-dir /tmp/depot-baseq3` to retain the staged `maps`, `scripts`
-and `textures` for Radiant. Each optional entry in `patches` contains a
+and `textures` for Radiant. A material such as `industrial/zinc` resolves
+to `textures/industrial/zinc` and is listed in `scripts/industrial.shader`.
+The source texture directory contains the set folders and their JPEGs or PNGs.
+Each optional entry in `patches` contains a
 `material` and a rectangular `points` grid. Grid dimensions are odd and at
 least three. Each point is `[x,y,z,u,v]` in metres with +Z up. Adjacent
 quadratic spans share their end control points. Build lighting and

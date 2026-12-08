@@ -91,9 +91,9 @@ material, lightmap page and spatial cell. It uses BSP leaves and cluster PVS
 to filter batches, then SceneKit tests their bounds against the camera
 frustum. A camera outside valid visibility leaves uses the full scene.
 A flight level can select `"environment": {"bsp": "Maps/depot"}` and put its
-materials under `Textures/`. For a Quake III shader named
-`textures/depot/zinc`, the generic resolver looks for
-`Textures/depot/zinc.png`, `.tga`, or `.jpg`. This entry uses 32 map units per metre.
+materials under `textures/` or `Textures/`. For a Quake III shader named
+`textures/industrial/zinc`, the generic resolver first looks for
+`textures/industrial/zinc.jpg`, `.png`, or `.tga`. This entry uses 32 map units per metre.
 
 Quake III supplies indexed surfaces, quadratic patch control grids,
 per-vertex colors, and embedded 128 × 128 RGB lightmap pages. The loader
