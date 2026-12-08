@@ -1,0 +1,28 @@
+{
+  "shots": {
+    "bring-our-car-home": {
+      "plate": "arcline-final.png", "track": 27, "source": "28-arcline-grand-circuit", "time": 14.6, "camera": "chase",
+      "character": "mara", "side": "left"
+    },
+    "that-pass-was-clean": {
+      "plate": "breakwater-east.png", "track": 5, "source": "6-breakwater-east", "time": 9.84, "camera": "left",
+      "character": "inez", "side": "right"
+    },
+    "career-races": {
+      "plate": "ironworks.png", "track": 18, "source": "19-ironworks", "time": 11.2, "camera": "drone",
+      "character": "cass", "side": "right"
+    },
+    "friends-over-lan": {
+      "plate": "omega-heights.png", "track": 23, "source": "24-omega-heights", "time": 8.82, "camera": "left",
+      "character": "ren", "side": "right"
+    }
+  },
+  "copy": {
+    "en-US": {
+      "bring-our-car-home": "BRING OUR CAR HOME.",
+      "that-pass-was-clean": "THAT PASS WAS CLEAN.",
+      "career-races": "24 CAREER RACES",
+      "friends-over-lan": "PLAY WITH FRIENDS OVER LAN"
+    }
+  }
+}
