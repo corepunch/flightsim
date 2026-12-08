@@ -19,9 +19,8 @@ static float BreachSweep(void *context, BreachPoint from, BreachPoint to, float 
 @implementation BreachCollision {
     BSPQuake3Collision *_collision;
 }
-- (instancetype)initWithBSPURL:(NSURL *)url {
-    if (!(self=[super init]) || !url) return nil;
-    NSData *file=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
+- (instancetype)initWithBSPFile:(NSData *)file {
+    if (!(self=[super init]) || !file) return nil;
     _collision=[[BSPQuake3Collision alloc] initWithFile:file scale:32];
     return _collision ? self : nil;
 }

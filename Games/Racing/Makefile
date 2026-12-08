@@ -13,7 +13,8 @@ WORLD_DIR := ../../Sources/World
 SHARED_NET := ../../Sources/Net/PacketCore
 SHARED_SHOP := ../../Sources/Shared/ShopCore
 SHARED_UI := ../../Sources/Shared/ScreenTree
-SHARED_HEADERS := $(wildcard $(SHARED_NET)/*.h $(SHARED_SHOP)/*.h $(SHARED_UI)/*.h $(WORLD_DIR)/*.h)
+SHARED_HEADERS := $(wildcard $(SHARED_NET)/*.h $(SHARED_SHOP)/*.h $(SHARED_UI)/*.h) $(WORLD_DIR)/World.h
+WORLD_SOURCES := $(WORLD_DIR)/World.m
 OBJC_SOURCES := $(sort $(shell find Sources/Racing -type f -name '*.m'))
 OBJC_HEADERS := $(sort $(shell find Sources/Racing -type f -name '*.h'))
 OBJC_INCLUDES := -I $(WORLD_DIR) -I $(SHARED_NET) -I $(SHARED_SHOP) -I $(SHARED_UI) $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(OBJC_HEADERS)))))
@@ -52,12 +53,12 @@ $(IOS_OUT)/build-inputs: FORCE
 	@mkdir -p "$(@D)"
 	@{ xcrun --sdk "$(IOS_SDK)" --show-sdk-path && \
 	    xcrun --sdk "$(IOS_SDK)" clang --version && \
-	    printf '%s\n' "$(IOS_TARGET)" "$(OPTIMIZATION)" $(OBJC_SOURCES) $(wildcard $(WORLD_DIR)/*.m); } > "$@.tmp"
+	    printf '%s\n' "$(IOS_TARGET)" "$(OPTIMIZATION)" $(OBJC_SOURCES) $(WORLD_SOURCES); } > "$@.tmp"
 	@if cmp -s "$@.tmp" "$@"; then rm "$@.tmp"; else mv "$@.tmp" "$@"; fi
 
 OBJC_OBJECTS := $(patsubst Sources/Racing/%.m,$(IOS_OUT)/objc/%.o,$(OBJC_SOURCES))
 
-OBJC_OBJECTS += $(patsubst $(WORLD_DIR)/%.m,$(IOS_OUT)/world/%.o,$(wildcard $(WORLD_DIR)/*.m))
+OBJC_OBJECTS += $(patsubst $(WORLD_DIR)/%.m,$(IOS_OUT)/world/%.o,$(WORLD_SOURCES))
 
 $(IOS_OUT)/world/%.o: $(WORLD_DIR)/%.m $(SHARED_HEADERS) $(IOS_OUT)/build-inputs Makefile
 	@mkdir -p "$(@D)"

@@ -304,6 +304,30 @@ void ApplyHullRolloff(SCNMaterial *m);
 @property (nonatomic, readonly) CGRect discFrame;
 @end
 
+// MARK: - FlightEnvironment
+
+// Scenery and atmosphere prepared on the load queue for a flight level.
+typedef struct {
+    NSUInteger cells, treeCells, mapTexels;
+    BOOL hdr, fixedTerrain;
+} FlightTerrainSettings;
+
+typedef struct {
+    NSURL *background, *lightingEnvironment;
+    simd_float3 fogColor, sunDirection;
+    float fogStart, fogEnd, sunStrength;
+    BOOL grade;
+} FlightEnvironmentPresentation;
+
+@interface FlightEnvironment : NSObject <WorldRenderer>
+@property (nonatomic, readonly) SCNNode *node;
+@property (nonatomic, readonly) FlightEnvironmentPresentation presentation;
+@property (nonatomic, readonly) NSString *stats;
+// Returns nil when the level uses the default space sky.
+- (instancetype)initWithDefinition:(LevelEnvironment)definition device:(id<MTLDevice>)device
+                   terrainSettings:(FlightTerrainSettings)settings;
+@end
+
 // MARK: - SceneKitRefresh
 
 // The Refresh backend on SceneKit: one SCNScene holding the sky, sun, camera,

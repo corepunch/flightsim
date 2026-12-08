@@ -200,7 +200,7 @@ typedef struct {
 
 #pragma mark Level (render thread)
 
-// Swaps in the sky from -beginRegistration: and an empty world.
+// Attaches the prepared environment and starts with an empty set of entities.
 - (void)endRegistration;
 // Drops every entity, bolt and the player's view of the world.
 - (void)clearWorld;
@@ -251,7 +251,6 @@ typedef struct {
 - (void)updateCockpit:(CockpitFrame)frame contacts:(const CockpitContact *)contacts count:(NSUInteger)count;
 // Renders the cockpit displays; call before the frame renders.
 - (void)renderDisplaysWithQueue:(id<MTLCommandQueue>)queue time:(NSTimeInterval)time;
-- (void)bakeTerrainWithQueue:(id<MTLCommandQueue>)queue;
 
 @end
 

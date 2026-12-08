@@ -1,5 +1,6 @@
 #pragma once
 #import "BSPFormat.h"
+#import "BSPWorld.h"
 
 // A page owns chart placement and a one-luxel bilinear gutter. Coordinates stay
 // in pixels until the last face is packed and the page's actual height is known.

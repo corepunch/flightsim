@@ -57,8 +57,22 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if ((self = [super init])) {
-        _refresh = refresh;
         _hud = [[BreachHUD alloc] initWithSize:size];
+        NSURL *url = BreachDepotBSPURL();
+        NSError *error = nil;
+        NSData *file = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
+        BreachCollision *collision = file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
+        BreachDepot *depot = collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
+        if (!depot) {
+            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@", error.localizedDescription ?: @"file missing");
+            else if (!collision) NSLog(@"SignalBreach: invalid or unsupported depot collision BSP");
+            _hud.page = BreachUnavailable;
+            [_hud updateGame:&_game];
+            return self;
+        }
+        _collision = collision;
+        _depot = depot;
+        _refresh = refresh;
         _actors = [NSMutableDictionary dictionary];
         _bolts = [NSMutableDictionary dictionary];
         _pickups = [NSMutableDictionary dictionary];
@@ -68,8 +82,6 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
         refresh.scene.background.contents = [SKColor colorWithRed:.026 green:.045 blue:.074 alpha:1];
         refresh.scene.fogColor = [SKColor colorWithRed:.028 green:.058 blue:.095 alpha:1];
         refresh.scene.fogStartDistance = 28; refresh.scene.fogEndDistance = 58; refresh.scene.fogDensityExponent = 1.15;
-        _depot = [BreachDepot new];
-        _collision = [[BreachCollision alloc] initWithBSPURL:BreachDepotBSPURL()];
         refresh.worldScene.renderer=_depot;
         _actorArt[0] = [[BreachActorArt alloc] initWithName:@"soldier"];
         _actorArt[1] = [[BreachActorArt alloc] initWithName:@"scout"];
@@ -104,8 +116,7 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
 - (BOOL)requiresPlayControls { return _hud.page == BreachAction; }
 
 - (void)reset {
-    if (_collision) BreachInitWithWorld(&_game,BreachDefaultSeed,_collision.world);
-    else BreachInit(&_game,BreachDefaultSeed);
+    BreachInitWithWorld(&_game,BreachDefaultSeed,_collision.world);
     for (BreachActor *actor in _actors.allValues) [actor.node removeFromParentNode];
     for (SCNNode *node in _bolts.allValues) [node removeFromParentNode];
     for (SCNNode *node in _pickups.allValues) [node removeFromParentNode];
@@ -275,6 +286,10 @@ static SCNNode *Sphere(NSArray<SCNMaterial *> *m, int index, float radius) {
     }
 }
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions {
+    if (_hud.page == BreachUnavailable) {
+        [_hud updateGame:&_game];
+        return;
+    }
     BOOL wasPlaying=_hud.page==BreachAction;
     if (_hud.page==BreachAction && (actions & InputActionBack)) _hud.page=BreachPause;
     else if (!wasPlaying && (_autodeploy || _hud.deployRequested ||
