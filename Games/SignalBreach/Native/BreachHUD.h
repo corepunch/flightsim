@@ -8,5 +8,6 @@ typedef NS_ENUM(int, BreachPage) { BreachTitle, BreachAction, BreachPause, Breac
 @property(nonatomic) BreachPage page;
 @property(nonatomic, readonly) BOOL deployRequested;
 - (void)updateGame:(const BreachGame *)game;
+- (void)showAimAt:(CGPoint)point visible:(BOOL)visible;
 - (void)clearRequest;
 @end

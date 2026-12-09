@@ -99,6 +99,9 @@ BOOL StoreRatingRequest(void);
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size;
 @property(nonatomic, readonly) SKScene<ScreenInput> *overlay;
 @property(nonatomic, readonly) BOOL requiresPlayControls;
+#if TARGET_OS_IOS
+@property(nonatomic, readonly) InputTouchLayout touchLayout;
+#endif
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions;
 - (void)applicationResignedActive;
 @end

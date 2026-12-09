@@ -14,6 +14,8 @@ Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone
 - **Physical extended controller:** same sticks; **right trigger** also fires, **B** reloads, **Y** cycles, and **Menu** pauses.
 - **Mac development:** WASD moves, arrows aim, Space fires, T cycles weapons and G reloads.
 
+The crosshair follows the centre of the weapon's aim and stops at nearby cover or a robot. Releasing the right stick keeps the last heading.
+
 ## Route artwork
 
 The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) are scripted. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.

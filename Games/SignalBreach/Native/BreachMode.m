@@ -100,6 +100,9 @@ static SKColor *BreachColor(uint32_t color) {
     return self;
 }
 - (BOOL)requiresPlayControls { return _hud.page == BreachAction; }
+#if TARGET_OS_IOS
+- (InputTouchLayout)touchLayout { return InputTouchLayoutTwinStick; }
+#endif
 
 - (void)reset {
     BreachInitWithWorld(&_game,BreachDefaultSeed,_collision.world);
@@ -136,13 +139,13 @@ static SKColor *BreachColor(uint32_t color) {
     const float c = CameraOffset.z*inv, s = CameraOffset.x*inv;
     input.dx=controls.leftX*c-controls.leftY*s;
     input.dz=-controls.leftX*s-controls.leftY*c;
-    input.hasAim=hypotf(controls.rightX,controls.rightY)>.18f;
-    if(input.hasAim){
-        input.aimX=_game.player.x+10*(controls.rightX*c-controls.rightY*s);
-        input.aimZ=_game.player.z+10*(-controls.rightX*s-controls.rightY*c);
+    if (hypotf(controls.rightX, controls.rightY) > .18f) {
+        input.aim = BreachAimDirection;
+        input.aimX = controls.rightX*c - controls.rightY*s;
+        input.aimZ = -controls.rightX*s - controls.rightY*c;
     }
 #if TARGET_OS_IOS
-    input.fire=input.hasAim||controls.fire;
+    input.fire = input.aim == BreachAimDirection || controls.fire;
 #else
     input.fire=controls.fire;
 #endif
@@ -286,5 +289,12 @@ static SKColor *BreachColor(uint32_t color) {
     } else [self updateCamera:dt];
     if (_hud.page != BreachPause) [_shotEffects advance:dt camera:_focus + CameraOffset];
     [_hud updateGame:&_game];
+    if (_hud.page == BreachAction) {
+        const BreachPoint aim = BreachAimGuide(&_game, 4.f);
+        const float height = _player.muzzle.simdWorldPosition.y;
+        CGPoint point = CGPointZero;
+        const BOOL visible = [_refresh projectPoint:(simd_float3){aim.x, height, aim.z} to:&point];
+        [_hud showAimAt:point visible:visible];
+    }
 }
 @end

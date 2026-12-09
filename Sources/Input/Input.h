@@ -148,6 +148,10 @@ typedef struct {
 - (void)reset;
 @end
 
+#if TARGET_OS_IOS
+typedef NS_ENUM(NSInteger, InputTouchLayout) { InputTouchLayoutFlight, InputTouchLayoutTwinStick };
+#endif
+
 // Desktop HID/keyboard/mouse, or on iOS a GameController pad: a physical one
 // when connected, otherwise the system's on-screen virtual controller while
 // flying. Events are received on the main thread and consumed on the render
@@ -155,6 +159,8 @@ typedef struct {
 @interface Input : NSObject
 
 #if TARGET_OS_IOS
+// Select the virtual pad before enabling play controls.
+- (void)configureTouchLayout:(InputTouchLayout)layout;
 // Flight shows the virtual controller unless a physical one is connected.
 - (void)setFlightInputActive:(BOOL)active;
 - (void)setApplicationActive:(BOOL)active;
