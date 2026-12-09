@@ -16,6 +16,12 @@ Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone
 
 The crosshair follows the centre of the weapon's aim and stops at nearby cover or a robot. Releasing the right stick keeps the last heading.
 
+## iPhone gameplay references
+
+- **Xenowerk** is the closest match for twin-stick touch controls, an oblique camera, and fast combat in dark industrial rooms. [German App Store](https://apps.apple.com/de/app/xenowerk/id969447496)
+- **Neon Chrome** is a reference for cyberpunk combat, destructible rooms, and mechanical bosses. [German App Store](https://apps.apple.com/de/app/neon-chrome/id981035758)
+- **Space Marshals 2** is a reference for cover, flanking, and mission layouts tuned for touch controls. [German App Store](https://apps.apple.com/de/app/space-marshals-2/id1072737282)
+
 ## Route artwork
 
 The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) are scripted. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
