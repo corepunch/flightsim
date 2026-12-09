@@ -31,8 +31,18 @@ The Cannon Spike reference informed the oblique view, broad material bands and s
 The depot uses a Quake III IBSP v46 file at `Environment/depot.bsp` with
 lightmaps embedded in its standard RGB lighting lump. The same layout
 exports the brush geometry and quadratic control grids for the Spillway
-bridge arch and the cutaway circular pump bay. Moving characters and
-sector indicators use the live scene lighting.
+bridge arch and the cutaway circular pump bay. Q3Map2 bakes direct light from
+the moon, work lamps and emissive bulkhead strips, then computes up to eight
+radiosity bounces. Moving characters use the nearby live fixtures and the
+directional key. The depot uses no ambient fill.
+
+The bulkhead strips cast pools across the gate approaches and side walls.
+Keep space between fixtures so the illumination falls away across the route.
+In Pump Works, aimed work lamps pick out the intake, east-side machinery,
+and Foundry approach. The reactor's green spill stays close to the plinth
+and the service lanes between fixtures fall back into moonlight.
+The floor-to-wall kick plates and metal caps sit below the gameplay trace
+plane.
 
 Movement and weapon traces read collision brushes from the same BSP.
 The depot uses player-clip volumes to keep characters out of the canals.

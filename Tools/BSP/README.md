@@ -24,6 +24,16 @@ least three. Each point is `[x,y,z,u,v]` in metres with +Z up. Adjacent
 quadratic spans share their end control points. Build lighting and
 visibility again after editing the exported map in Radiant.
 
+The optional `surface_lights` object maps material names to Q3Map2
+`q3map_surfacelight` values. Each material listed there needs a matching
+`-emit` texture, which supplies the area light colour and the additive
+shader stage in the Radiant export.
+
+Optional `spotlights` entries contain `origin` and `target` vectors in
+map metres, a full cone angle in degrees as `cone`, a Q3Map2 light
+`strength`, and an RGB `color`. Each emits a light and its target
+entity in the exported map.
+
 Optional `clip_boxes` contain `min` and `max` corners in map metres and a
 `kind`. `playerclip` blocks player hulls. `solidclip` blocks player hulls and
 shot traces. Both compile to invisible Quake III brushes.

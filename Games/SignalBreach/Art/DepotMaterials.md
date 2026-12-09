@@ -32,6 +32,7 @@ each face, and drum walls unwrap along their perimeter.
 | `industrial/deck` | 4 m | Blue-gray bridge tread plates, alternating seams and fixings |
 | `industrial/zinc` | 4 m | Weathered galvanized caps, rails and reactor collars |
 | `industrial/ochre` | 4 m | Faded safety paint on trusses, crane beams and wayfinding |
+| `industrial/skirting` | 4 m | Dark kick plates at the bases of walls and gate flanks |
 | `industrial/ceramic` | 4 m | Heat-stained reactor cladding with brown edge bands |
 | `liquids/coolant` | 4 m | Dark teal water with lateral ripples |
 
@@ -53,5 +54,7 @@ textures. The `lamp-cyan`, `lamp-amber`, `panel-cyan`, and `panel-amber`
 families each have a 64 × 64 diffuse tile and a matching `-emit.png`.
 Black pixels leave the metal bezel and screws dependent on the lightmap.
 The colored pixels make the lens strips, display markings, and LEDs
-self-lit using the same UVs as the diffuse tile. The work lamps' scene
-lights supply the illumination and shadows around their housings.
+self-lit using the same UVs as the diffuse tile. The 128 × 32 `strip-cyan`
+and `strip-amber` bulkhead lenses also use emission masks. The bake reads
+their masks as the colour source for area lights, so nearby floors and
+walls pick up the hue of the lens.

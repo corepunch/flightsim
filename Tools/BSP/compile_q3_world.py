@@ -114,6 +114,21 @@ def write_map(world, path):
     for x, y, z, radius, r, g, b in world['lights']:
         lines.extend(['{', '"classname" "light"', f'"origin" "{x*UNITS:g} {y*UNITS:g} {z*UNITS:g}"',
                       f'"light" "{radius*UNITS:g}"', f'"_color" "{r:g} {g:g} {b:g}"', '}'])
+    for index, spot in enumerate(world.get('spotlights', [])):
+        origin, target = spot['origin'], spot['target']
+        cone = spot['cone']
+        distance = math.dist(origin, target) * UNITS
+        if not math.isfinite(distance) or distance <= 0 or not 0 < cone < 180:
+            raise ValueError(f'Spotlight {index} requires a distinct target and a cone between 0 and 180 degrees')
+        # Q3Map2 adds sixteen map units before projecting the radius down the cone.
+        radius = max(1, distance * math.tan(math.radians(cone / 2)) - 16)
+        aim = f'depot_spot_{index}'
+        position = ' '.join(f'{v*UNITS:g}' for v in origin)
+        destination = ' '.join(f'{v*UNITS:g}' for v in target)
+        color = ' '.join(f'{v:g}' for v in spot['color'])
+        lines.extend(['{', '"classname" "light"', f'"origin" "{position}"', f'"target" "{aim}"',
+                      f'"light" "{spot["strength"]:g}"', f'"radius" "{radius:g}"', f'"_color" "{color}"', '}',
+                      '{', '"classname" "target_position"', f'"targetname" "{aim}"', f'"origin" "{destination}"', '}'])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('\n'.join(lines) + '\n')
 
@@ -123,6 +138,7 @@ def stage_game(world, textures, game):
     scripts.mkdir(parents=True, exist_ok=True)
     names = {s['material'] for s in world['solids']} | {p['material'] for p in world.get('patches', [])}
     shaders = {'depot': []}
+    surface_lights = world.get('surface_lights', {})
     for name in sorted(names):
         shader = material_name(name)
         png = textures/(name + '.png')
@@ -140,6 +156,7 @@ def stage_game(world, textures, game):
         emit_png = textures/(name + '-emit.png')
         emit_jpg = textures/(name + '-emit.jpg')
         glow = ''
+        radiance = ''
         if emit_png.is_file() or emit_jpg.is_file():
             emit_extension = '.tga' if emit_png.is_file() else '.jpg'
             emit_destination = game/(shader + '-emit' + emit_extension)
@@ -149,8 +166,13 @@ def stage_game(world, textures, game):
             else:
                 shutil.copyfile(emit_jpg, emit_destination)
             glow = f'  {{\n    map {shader}-emit{emit_extension}\n    blendFunc add\n  }}\n'
+            if name in surface_lights:
+                radiance = (f'  q3map_lightimage {shader}-emit{emit_extension}\n'
+                            f'  q3map_surfacelight {surface_lights[name]:g}\n')
+        elif name in surface_lights:
+            raise ValueError(f'Surface light {name!r} requires an emission texture')
         shader_set = shader.split('/')[1]
-        shaders.setdefault(shader_set, []).append(f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n  {{\n    map $lightmap\n  }}\n  {{\n    map {shader}{extension}\n    blendFunc filter\n  }}\n{glow}}}\n')
+        shaders.setdefault(shader_set, []).append(f'{shader}\n{{\n  qer_editorimage {shader}{extension}\n{radiance}  {{\n    map $lightmap\n  }}\n  {{\n    map {shader}{extension}\n    blendFunc filter\n  }}\n{glow}}}\n')
     sun = world.get('sun')
     sunlight = ''
     if sun:

@@ -17,7 +17,8 @@ typedef NS_ENUM(int, DepotSurface) {
     DepotWall, DepotRail, DepotVoid, DepotCover, DepotOchre, DepotWhite,
     DepotCyan, DepotAmber, DepotRed, DepotGrate, DepotPaving, DepotCanal,
     DepotFoundry, DepotBrick, DepotHazard, DepotWater, DepotDeck, DepotCeramic,
-    DepotCore, DepotLampCyan, DepotLampAmber, DepotPanelCyan, DepotPanelAmber, DepotSurfaceCount,
+    DepotCore, DepotLampCyan, DepotLampAmber, DepotPanelCyan, DepotPanelAmber,
+    DepotStripCyan, DepotStripAmber, DepotSkirting, DepotSurfaceCount,
 };
 
 static SKColor *DepotColor(uint32_t rgb) {
@@ -126,6 +127,12 @@ static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t
 
 typedef void (^DepotBox)(DepotSurface, float, float, float, float, float, float);
 
+// The cap and kick plate sit below the .18 m gameplay trace plane.
+static void DepotWallShoe(DepotBox box, float x, float z, float width, float depth) {
+    box(DepotSkirting, x, .063f, z, width + .32f, .126f, depth + .32f);
+    box(DepotRail, x, .136f, z, width + .24f, .032f, depth + .24f);
+}
+
 static void DepotSpillwayTruss(DepotBatch *structure);
 
 static void DepotSpillway(DepotBox box, DepotBatch *structure, BreachSector sector) {
@@ -200,18 +207,51 @@ static void DepotPumpBay(NSArray<DepotBatch *> *batches, float east) {
     }
 }
 
-// Mount the lamp on an existing wall or machine, keeping its source below the hood.
-static void DepotWorkLight(SCNNode *root, DepotBox box, simd_float3 at, BOOL warm, float range) {
+static void DepotWorkLamp(DepotBox box, simd_float3 at, BOOL warm, float mountHeight) {
+    if (!box) return;
     const float side = at.x<0 ? -1 : 1;
     const float post = at.x+side*.65f;
-    if (box) {
-        box(DepotRail,post,at.y*.5f,at.z,.14f,at.y,.14f);
-        box(DepotCover,(post+at.x)*.5f,at.y+.18f,at.z,.82f,.16f,.20f);
-        box(DepotVoid,at.x,at.y+.095f,at.z,.64f,.18f,.76f);
-        box(warm?DepotLampAmber:DepotLampCyan,at.x,at.y-.018f,at.z,.62f,.12f,.74f);
-    }
+    box(DepotRail,post,(at.y+mountHeight)*.5f,at.z,.14f,at.y-mountHeight,.14f);
+    box(DepotCover,(post+at.x)*.5f,at.y+.18f,at.z,.82f,.16f,.20f);
+    box(DepotVoid,at.x,at.y+.095f,at.z,.64f,.18f,.76f);
+    box(warm?DepotLampAmber:DepotLampCyan,at.x,at.y-.018f,at.z,.62f,.12f,.74f);
+}
+
+static void DepotWorkLight(SCNNode *root, DepotBox box, simd_float3 at, BOOL warm, float range) {
+    DepotWorkLamp(box, at, warm, 0);
     DepotLight(root, SCNLightTypeOmni, warm ? 0xffb05f : 0x65d9ee, warm ? 1150 : 920,
                at-simd_make_float3(0,.12f,0), simd_make_float3(0), range);
+}
+
+static void DepotWorkSpot(SCNNode *root, DepotBox box, simd_float3 at, simd_float3 target,
+                          BOOL warm, float mountHeight, float cone) {
+    DepotWorkLamp(box, at, warm, mountHeight);
+    SCNNode *light = DepotLight(root, SCNLightTypeSpot, warm ? 0xffb969 : 0x92e6ff, 1850,
+                                at - (simd_float3){0,.12f,0}, 0, 9.5f);
+    [light simdLookAt:target];
+    light.light.spotOuterAngle = cone;
+    light.light.spotInnerAngle = cone * .54f;
+}
+
+static void DepotWallLampPart(DepotBox box, DepotSurface surface, simd_float3 at, simd_float3 normal,
+                              float width, float height, float depth) {
+    const simd_float3 up = {0, 1, 0};
+    const simd_float3 across = simd_abs(simd_cross(up, normal));
+    const simd_float3 size = across * width + up * height + simd_abs(normal) * depth;
+    box(surface, at.x, at.y, at.z, size.x, size.y, size.z);
+}
+
+static void DepotWallLamp(SCNNode *root, DepotBox box, simd_float3 at, simd_float3 normal, BOOL warm) {
+    const simd_float3 up = {0, 1, 0};
+    if (box) {
+        DepotWallLampPart(box, DepotVoid, at + normal*.05f, normal, 1.66f, .35f, .12f);
+        DepotWallLampPart(box, warm ? DepotStripAmber : DepotStripCyan, at + normal*.121f,
+                          normal, 1.50f, .25f, .052f);
+        DepotWallLampPart(box, DepotRail, at + up*.186f + normal*.10f, normal, 1.79f, .085f, .24f);
+    }
+    // Keep the source out of the housing so the floor catches a distinct pool.
+    DepotLight(root, SCNLightTypeOmni, warm ? 0xffc184 : 0x9bdcff, warm ? 650 : 510,
+               at + normal*.45f - up*.19f, simd_make_float3(0), 5.2f);
 }
 
 static CGRect DepotFloorInlay(int sectorIndex) {
@@ -286,21 +326,39 @@ static void DepotFoundryCrane(DepotBox box, float east, float z) {
     box(DepotAmber, reach, beamY - .24f, z + 1.27f, .37f, .12f, .09f);
 }
 
+// Light separate work stations and leave the runs between them in moonlight.
+static void DepotPumpLighting(SCNNode *root, DepotBox box) {
+    DepotWorkSpot(root, box, (simd_float3){-9.75f,3.8f,-7.55f}, (simd_float3){-7.5f,0,-12.1f}, YES, 1.375f, 50);
+    DepotWorkSpot(root, box, (simd_float3){9.45f,3.8f,-20.3f}, (simd_float3){6.35f,0,-22.2f}, NO, 1.42f, 46);
+    DepotWorkSpot(root, box, (simd_float3){1.5f,3,-29.5f}, (simd_float3){4.65f,0,-30.45f}, YES, 0, 48);
+    DepotWorkSpot(root, box, (simd_float3){-BreachRouteHalfX-4.1f,2.7f,PumpBayZ+.75f},
+                  (simd_float3){-17.35f,-.1f,PumpBayZ-1.6f}, YES, 0, 52);
+}
+
 static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
     for (int i=0;i<BreachObstacleCount;i++) {
         BreachObstacle base=BreachObstacles[i];
         if (base.kind==BreachReactorBase)
-            DepotLight(root,SCNLightTypeOmni,0x69e5b3,1100,simd_make_float3(base.x,base.height+1.81f,base.z+1.65f),simd_make_float3(0),12);
+            DepotLight(root,SCNLightTypeOmni,0x69e5b3,930,simd_make_float3(base.x,base.height+1.81f,base.z+1.65f),simd_make_float3(0),6.5f);
+        if (base.kind==BreachGateFlank) {
+            const float edge = base.x - copysignf(base.w * .5f - 1.55f, base.x);
+            DepotWallLamp(root, box, (simd_float3){edge, .94f, base.z + base.d*.5f},
+                          (simd_float3){0, 0, 1}, base.x < 0);
+        }
     }
+    DepotWallLamp(root, box, (simd_float3){-3.1f, .49f, BreachRouteNearZ}, (simd_float3){0, 0, -1}, YES);
+    DepotWallLamp(root, box, (simd_float3){4.25f, .49f, BreachRouteNearZ}, (simd_float3){0, 0, -1}, NO);
+    const float westFace = -BreachRouteHalfX + .04f;
+    DepotWallLamp(root, box, (simd_float3){westFace, .45f, -16.3f}, (simd_float3){1, 0, 0}, NO);
+    DepotWallLamp(root, box, (simd_float3){westFace, .45f, -40.2f}, (simd_float3){1, 0, 0}, YES);
+    DepotWallLamp(root, box, (simd_float3){westFace, .45f, -63.8f}, (simd_float3){1, 0, 0}, NO);
     const BreachCrossing bridge = BreachSpillwayCrossing;
     DepotWorkLight(root,box,simd_make_float3(-bridge.halfWidth-1.6f,3.8f,bridge.northZ),YES,12);
     DepotWorkLight(root,box,simd_make_float3(bridge.halfWidth+.8f,2.4f,bridge.southZ),NO,9);
-    DepotWorkLight(root,box,simd_make_float3(1.5f,3,-29.5f),YES,12);
-    DepotWorkLight(root,box,simd_make_float3(-BreachRouteHalfX-4.1f,2.7f,PumpBayZ+.75f),YES,8.5f);
+    DepotPumpLighting(root,box);
     DepotWorkLight(root,box,simd_make_float3(-6.3f,4.2f,(BreachSectors[2].entryZ+BreachSectors[2].exitZ)*.5f+1.2f),YES,16);
     DepotWorkLight(root,box,simd_make_float3(5.5f,3.75f,-73.75f),NO,15);
-    DepotLight(root,SCNLightTypeAmbient,0xadbbd3,120,simd_make_float3(0),simd_make_float3(0),0);
-    SCNNode *key = DepotLight(root,SCNLightTypeDirectional,0xc0d5ed,300,simd_make_float3(0,28,-20),
+    SCNNode *key = DepotLight(root,SCNLightTypeDirectional,0xc0d5ed,245,simd_make_float3(0,28,-20),
                              simd_make_float3(-1.04f,.51f,0),0);
     return key.simdWorldFront;
 }
@@ -328,20 +386,22 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
     const uint32_t colors[] = {0x363c39,0x596667,0x201e1e,0x425963,0xb88b4c,
                                0xbec5aa,0x73c5ac,0xe29d4e,0xc96a55,0x384849,
                                0x676355,0x535f4d,0x5d493f,0x524234,0xb38a45,0x314b48,
-                               0x505c66,0xb7ac82,0x86c793,0x405257,0x554536,0x354447,0x514638};
+                               0x505c66,0xb7ac82,0x86c793,0x405257,0x554536,0x354447,0x514638,
+                               0x405257,0x554536,0x584337};
     const uint32_t emission[] = {0,0,0,0,0,0,0x64b5a2,0xa85a20,0x761f1a,0,
-                                 0,0,0,0,0,0x0d251f,0,0,0x77c892,0,0,0,0};
+                                 0,0,0,0,0,0x0d251f,0,0,0x77c892,0,0,0,0,0,0,0};
     NSArray *tiles = @[@"masonry/basalt",@"industrial/zinc",@"",@"industrial/oxide",@"industrial/ochre",
                        @"",@"",@"",@"",@"industrial/grate",@"masonry/paving",@"masonry/canal",@"industrial/foundry",
                        @"masonry/brick",@"industrial/hazard",@"liquids/coolant",@"industrial/deck",@"industrial/ceramic",@"",
-                       @"lights/lamp-cyan",@"lights/lamp-amber",@"lights/panel-cyan",@"lights/panel-amber"];
+                       @"lights/lamp-cyan",@"lights/lamp-amber",@"lights/panel-cyan",@"lights/panel-amber",
+                       @"lights/strip-cyan",@"lights/strip-amber",@"industrial/skirting"];
     _Static_assert(sizeof(colors)/sizeof(colors[0]) == DepotSurfaceCount, "surface colors");
     _Static_assert(sizeof(emission)/sizeof(emission[0]) == DepotSurfaceCount, "surface emissions");
     NSMutableArray<DepotBatch *> *batches = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
     NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
     for (int i=0;i<DepotSurfaceCount;i++) {
         DepotBatch *batch = [DepotBatch new];
-        batch.fitsTextureToBoxFaces = i >= DepotLampCyan;
+        batch.fitsTextureToBoxFaces = i >= DepotLampCyan && i <= DepotStripAmber;
         [batches addObject:batch];
         NSString *tile = tiles[i];
         SCNMaterial *material = DepotTextureMaterial(tile.length ? tile : nil,colors[i],emission[i]);
@@ -452,6 +512,16 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         else box(foundry?DepotFoundry:DepotPaving,0,-.17f,mid,east*2,.34f,span);
         box(DepotWall,-east-.22f,-.7f,mid,.52f,2.7f,span);
         box(DepotWall,east+.22f,-.85f,mid,.53f,2.33f,span);
+        for (int side=-1;side<=1;side+=2) {
+            const float edge = side*(east+.22f);
+            if (i==0) {
+                const BreachCrossing bridge = BreachSpillwayCrossing;
+                DepotWallShoe(box, edge, (sector.entryZ+bridge.northZ)*.5f, .52f, sector.entryZ-bridge.northZ);
+                DepotWallShoe(box, edge, (bridge.southZ+sector.exitZ)*.5f, .52f, bridge.southZ-sector.exitZ);
+            } else {
+                DepotWallShoe(box, edge, mid, .52f, span);
+            }
+        }
         box(DepotRail,-east-.21f,.70f,mid,.67f,.14f,span);
         box(DepotRail,east+.23f,.33f,mid,.67f,.14f,span);
         if (!foundry) {
@@ -558,6 +628,7 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
     box(DepotPaving,0,-.17f,BreachRouteNearZ+2.9f,26,.34f,5.8f);
     box(DepotWall,0,.33f,BreachRouteNearZ+.34f,26.7f,.69f,.68f);
     box(DepotRail,0,.73f,BreachRouteNearZ+.34f,26.7f,.13f,.77f);
+    DepotWallShoe(box, 0, BreachRouteNearZ+.34f, 26.7f, .68f);
     for (int j=0;j<BreachObstacleCount;j++) {
         const BreachObstacle o = BreachObstacles[j];
         if (o.kind == BreachReactorBase) {
@@ -577,6 +648,7 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         if (flank) {
             box(DepotWall,o.x,o.height*.50f,o.z,o.w,o.height,o.d);
             box(DepotRail,o.x,o.height+.036f,o.z,o.w+.045f,.072f,o.d+.045f);
+            DepotWallShoe(box, o.x, o.z, o.w, o.d);
         } else {
             // The low plinth follows the solid footprint. Clipped service housings
             // slope inward above it, keeping the route around their corners legible.
