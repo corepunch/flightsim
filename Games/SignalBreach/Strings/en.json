@@ -12,7 +12,7 @@
     "breach.won":"EXTRACTION COMPLETE",
     "breach.lost":"SIGNAL LOST",
     "breach.report":"%d disabled · %d points",
-    "breach.health":"VITALS %03d",
+    "breach.health":"%d",
     "breach.stage":"%02d / 04  %@",
     "breach.sector.spillway":"SPILLWAY",
     "breach.sector.pumps":"PUMP WORKS",
@@ -22,10 +22,6 @@
     "breach.incoming":"HOSTILES IN %d",
     "breach.clear":"ROUTE CLEAR · KEEP MOVING",
     "breach.extract":"LIFT READY · REACH EXTRACTION",
-    "breach.reload":"RELOADING",
-    "breach.ammo":"%d / %d",
-    "breach.weapon.pulse":"PULSE CARBINE",
-    "breach.weapon.scatter":"SCATTER LANCE",
-    "breach.weapon.arc":"ARC DRIVER"
+    "breach.ammo":"%d"
   }
 }
