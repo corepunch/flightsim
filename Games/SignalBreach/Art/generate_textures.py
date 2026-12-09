@@ -236,6 +236,14 @@ def zinc(s):
     return pigment, 7 * b + 5 * c + 4 * f + bevel(u, v, .016, c) + fastener(u, v, .052, .013)
 
 
+def skirting(s):
+    x, y, a, b, c, f, streak = s
+    _, _, u, v = cell(x, y, 4, 1)
+    paint = two_colors((49, 42, 40), (105, 78, 60), clamp(.43 + a * .57 + streak * .29))
+    joint = -27 * clamp(1 - min(u, 1 - u) / .025)
+    return paint, joint + 8 * b + 7 * c + 4 * f + spall(streak, f, 1.7)
+
+
 def ochre(s):
     x, y, a, b, c, f, streak = s
     pigment = two_colors((166, 120, 55), (198, 155, 78), clamp(.5 + a * .55))
@@ -350,11 +358,28 @@ def emissive_fixtures(folder):
             save_texture(emission, folder, name + "-emit")
 
 
+def bulkhead_strips(folder):
+    for color, light in (("cyan", (125, 223, 255)), ("amber", (255, 179, 78))):
+        diffuse = Image.new("RGB", (128, 32), (23, 24, 23))
+        emission = Image.new("RGB", diffuse.size)
+        body, glow = ImageDraw.Draw(diffuse), ImageDraw.Draw(emission)
+        body.rounded_rectangle((1, 2, 126, 29), radius=4, fill=(56, 57, 52), outline=(104, 100, 87))
+        body.rectangle((9, 7, 118, 24), fill=(12, 17, 18))
+        for x in (5, 122):
+            body.ellipse((x-2, 13, x+2, 17), fill=(142, 136, 117))
+        for x in (12, 48, 84):
+            body.rectangle((x, 9, x+31, 22), fill=(44, 49, 48))
+            glow.rectangle((x+1, 10, x+30, 21), fill=light)
+            glow.rectangle((x+2, 13, x+29, 18), fill=tuple(round(mix(c, 255, .78)) for c in light))
+        save_texture(diffuse, folder, "strip-" + color)
+        save_texture(emission, folder, "strip-" + color + "-emit")
+
+
 SETS = {
     "masonry": ("basalt", "brick", "canal", "paving"),
-    "industrial": ("ceramic", "deck", "foundry", "grate", "hazard", "ochre", "oxide", "zinc", "edge-wear", "rail-wear"),
+    "industrial": ("ceramic", "deck", "foundry", "grate", "hazard", "ochre", "oxide", "zinc", "edge-wear", "rail-wear", "skirting"),
     "liquids": ("coolant",),
-    "lights": tuple(f"{kind}-{color}{suffix}" for kind in ("lamp", "panel")
+    "lights": tuple(f"{kind}-{color}{suffix}" for kind in ("lamp", "panel", "strip")
                     for color in ("cyan", "amber") for suffix in ("", "-emit")),
 }
 
@@ -393,11 +418,12 @@ def main():
                 (stage / group).mkdir()
             groups = {name: group for group, names in SETS.items() for name in names}
             for seed, material in enumerate((paving, canal, basalt, grate, hazard, oxide, foundry, brick, coolant,
-                                             deck, ceramic, zinc, ochre), 87235):
+                                             deck, ceramic, zinc, ochre, skirting), 87235):
                 generate(material.__name__, material, seed, stage / groups[material.__name__])
             edge_wear(stage / "industrial")
             rail_wear(stage / "industrial")
             emissive_fixtures(stage / "lights")
+            bulkhead_strips(stage / "lights")
             output.mkdir(parents=True, exist_ok=True)
             marker.unlink(missing_ok=True)
             for group, names in SETS.items():
