@@ -1,4 +1,5 @@
 #import "BreachHUD.h"
+#import "BreachCombatHUD.h"
 #import "Common.h"
 #import "UI.h"
 
@@ -12,12 +13,17 @@ static SKLabelNode *BreachLabel(CGFloat size, SKLabelHorizontalAlignmentMode ali
     label.fontColor = [SKColor colorWithRed:0.87 green:0.98 blue:1.0 alpha:1];
     return label;
 }
-static NSString *WeaponName(BreachWeapon weapon) {
-    switch (weapon) {
-        case BreachPulse: return L10n(@"breach.weapon.pulse");
-        case BreachScatter: return L10n(@"breach.weapon.scatter");
-        case BreachArc: return L10n(@"breach.weapon.arc");
-    }
+static NSString *SectorName(int sector) {
+    NSArray<NSString *> *keys = @[@"breach.sector.spillway", @"breach.sector.pumps",
+                                 @"breach.sector.foundry", @"breach.sector.lift"];
+    return L10nFormat(@"breach.stage", sector + 1, L10n(keys[sector]));
+}
+
+static NSString *SectorObjective(const BreachGame *game) {
+    if (game->sector == BreachSectorCount - 1) return L10n(@"breach.extract");
+    if (game->waveState == BreachIncoming)
+        return L10nFormat(@"breach.incoming", (int)ceilf(game->waveTimer));
+    return L10n(game->waveState == BreachClear ? @"breach.clear" : @"breach.action");
 }
 
 static SKNode *AimReticle(void) {
@@ -41,7 +47,8 @@ static SKNode *AimReticle(void) {
 
 @implementation BreachHUD {
     UIScreenView *_screen;
-    SKLabelNode *_health, *_wave, *_weapon, *_ammo, *_alert, *_title, *_detail, *_controls;
+    SKLabelNode *_title, *_detail, *_controls;
+    BreachCombatHUD *_combatHUD;
     SKNode *_reticle;
     ScreenInsets _lastInsets;
     BOOL _reloadLayout;
@@ -51,6 +58,7 @@ static SKNode *AimReticle(void) {
     if ((self = [super initWithSize:size])) {
         self.scaleMode = SKSceneScaleModeResizeFill;
         self.backgroundColor = SKColor.clearColor;
+        _combatHUD = [BreachCombatHUD new];
         _reticle = AimReticle();
         _reloadLayout = YES;
     }
@@ -76,32 +84,15 @@ static SKNode *AimReticle(void) {
 - (void)pointerUp:(CGPoint)at { [_screen endPress]; }
 - (void)rebuildWithInsets:(ScreenInsets)safe {
     [self removeAllChildren];
-    const CGFloat mid = self.size.width * .5;
-    const CGFloat top = self.size.height - safe.top;
-    const CGFloat centreY = (self.size.height + safe.bottom - safe.top) * .5;
-    BOOL action = self.page == BreachAction;
-    if (action) {
-        CGFloat x = MAX(20, safe.left + 12), right = self.size.width - MAX(20, safe.right + 12);
-        SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:[SKColor colorWithWhite:0 alpha:.62]
-                                                          size:CGSizeMake(self.size.width, safe.top + 61)];
-        shade.anchorPoint = CGPointMake(0.5, 1);
-        shade.position = CGPointMake(mid, self.size.height);
-        [self addChild:shade];
-        _health = BreachLabel(13, SKLabelHorizontalAlignmentModeLeft);
-        _wave = BreachLabel(14, SKLabelHorizontalAlignmentModeCenter);
-        _weapon = BreachLabel(12, SKLabelHorizontalAlignmentModeRight);
-        _ammo = BreachLabel(13, SKLabelHorizontalAlignmentModeRight);
-        _alert = BreachLabel(11, SKLabelHorizontalAlignmentModeCenter);
-        _health.position = CGPointMake(x, top - 31);
-        _wave.position = CGPointMake(mid, top - 28);
-        _alert.position = CGPointMake(mid, top - 47);
-        _weapon.position = CGPointMake(right, top - 24);
-        _ammo.position = CGPointMake(right, top - 45);
-        for (SKNode *label in @[_health, _wave, _alert, _weapon, _ammo]) [self addChild:label];
+    if (self.page == BreachAction) {
+        [_combatHUD layoutIn:RectWithSize(self.size)];
+        [self addChild:_combatHUD];
         [self addChild:_reticle];
         _screen = nil;
         return;
     }
+    const CGFloat mid = self.size.width * .5;
+    const CGFloat centreY = (self.size.height + safe.bottom - safe.top) * .5;
     _title = BreachLabel(MIN(56, self.size.width * .08), SKLabelHorizontalAlignmentModeCenter);
     _title.position = CGPointMake(mid, centreY + 13);
     _title.fontColor = [SKColor colorWithRed:.72 green:1 blue:.95 alpha:1];
@@ -133,26 +124,18 @@ static SKNode *AimReticle(void) {
         [self rebuildWithInsets:safe];
     }
     if (self.page == BreachAction) {
-        _health.text = L10nFormat(@"breach.health", (int)ceilf(game->player.hp));
-        NSArray<NSString *> *keys = @[@"breach.sector.spillway", @"breach.sector.pumps",
-                                     @"breach.sector.foundry", @"breach.sector.lift"];
-        _wave.text = L10nFormat(@"breach.stage", game->sector+1, L10n(keys[game->sector]));
-        _weapon.text = WeaponName(game->player.weapon);
-        _ammo.text = game->player.reload > 0 ? L10n(@"breach.reload")
-                    : L10nFormat(@"breach.ammo", game->player.ammo, game->player.reserve);
-        _alert.text = game->sector == BreachSectorCount-1 ? L10n(@"breach.extract")
-                    : game->waveState == BreachIncoming ? L10nFormat(@"breach.incoming", (int)ceilf(game->waveTimer))
-                    : game->waveState == BreachClear
-                        ? L10n(@"breach.clear")
-                        : L10n(@"breach.action");
+        [_combatHUD showReadout:BreachCombatReadoutMake(&game->player)];
     } else {
         BOOL unavailable = self.page == BreachUnavailable;
         BOOL title = unavailable || self.page == BreachTitle;
         _title.text = L10n(title ? @"breach.title" : self.page == BreachPause ? @"breach.paused"
                           : self.page == BreachVictory ? @"breach.won" : @"breach.lost");
         _detail.text = unavailable ? L10n(@"breach.unavailable")
+                     : self.page == BreachPause ? SectorName(game->sector)
                      : title ? L10n(@"breach.hold") : L10nFormat(@"breach.report", game->kills, game->score);
-        _controls.text = unavailable ? @"" : L10n(@"breach.controls");
+        _controls.text = unavailable ? @""
+                       : self.page == BreachPause ? [NSString stringWithFormat:@"%@\n%@", SectorObjective(game), L10n(@"breach.controls")]
+                       : L10n(@"breach.controls");
     }
 }
 @end
