@@ -19,9 +19,30 @@ static NSString *WeaponName(BreachWeapon weapon) {
         case BreachArc: return L10n(@"breach.weapon.arc");
     }
 }
+
+static SKNode *AimReticle(void) {
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, NULL, -10, 0); CGPathAddLineToPoint(path, NULL, -4, 0);
+    CGPathMoveToPoint(path, NULL, 4, 0); CGPathAddLineToPoint(path, NULL, 10, 0);
+    CGPathMoveToPoint(path, NULL, 0, -10); CGPathAddLineToPoint(path, NULL, 0, -4);
+    CGPathMoveToPoint(path, NULL, 0, 4); CGPathAddLineToPoint(path, NULL, 0, 10);
+    SKShapeNode *outline = [SKShapeNode shapeNodeWithPath:path];
+    outline.strokeColor = [SKColor colorWithWhite:0 alpha:.85];
+    outline.lineWidth = 4;
+    SKShapeNode *cross = [SKShapeNode shapeNodeWithPath:path];
+    cross.strokeColor = SKColor.whiteColor;
+    cross.lineWidth = 1.5;
+    [outline addChild:cross];
+    CGPathRelease(path);
+    outline.zPosition = 1;
+    outline.hidden = YES;
+    return outline;
+}
+
 @implementation BreachHUD {
     UIScreenView *_screen;
     SKLabelNode *_health, *_wave, *_weapon, *_ammo, *_alert, *_title, *_detail, *_controls;
+    SKNode *_reticle;
     ScreenInsets _lastInsets;
     BOOL _reloadLayout;
 }
@@ -30,6 +51,7 @@ static NSString *WeaponName(BreachWeapon weapon) {
     if ((self = [super initWithSize:size])) {
         self.scaleMode = SKSceneScaleModeResizeFill;
         self.backgroundColor = SKColor.clearColor;
+        _reticle = AimReticle();
         _reloadLayout = YES;
     }
     return self;
@@ -41,6 +63,10 @@ static NSString *WeaponName(BreachWeapon weapon) {
 }
 - (void)didChangeSize:(CGSize)oldSize { _reloadLayout = YES; }
 - (void)clearRequest { _deployRequested = NO; }
+- (void)showAimAt:(CGPoint)point visible:(BOOL)visible {
+    _reticle.hidden = !visible;
+    if (visible) _reticle.position = point;
+}
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
     if ([action isEqualToString:@"deploy"] && self.page != BreachAction && self.page != BreachUnavailable) _deployRequested = YES;
 }
@@ -72,6 +98,7 @@ static NSString *WeaponName(BreachWeapon weapon) {
         _weapon.position = CGPointMake(right, top - 24);
         _ammo.position = CGPointMake(right, top - 45);
         for (SKNode *label in @[_health, _wave, _alert, _weapon, _ammo]) [self addChild:label];
+        [self addChild:_reticle];
         _screen = nil;
         return;
     }

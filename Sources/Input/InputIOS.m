@@ -15,12 +15,14 @@ static float Deadzone(float value) {
 // fires the guns, A launches the secondary weapon and Y picks the next
 // target. B, the corner the thumb reaches least, pauses: the system has no
 // menu button, and a pause should not be hit by accident.
-static GCVirtualController *MakeVirtualController(void) {
+static GCVirtualController *MakeVirtualController(InputTouchLayout layout) {
     GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
-    config.elements = [NSSet setWithArray:@[
+    NSMutableSet *elements = [NSMutableSet setWithArray:@[
         GCInputLeftThumbstick, GCInputRightThumbstick,
-        GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
+        GCInputButtonA, GCInputButtonB, GCInputButtonY,
     ]];
+    if (layout == InputTouchLayoutFlight) [elements addObject:GCInputButtonX];
+    config.elements = elements;
     return [GCVirtualController virtualControllerWithConfiguration:config];
 }
 
@@ -40,6 +42,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     // render thread.
     GCController *_controller;          // a physical controller, if one is connected
     GCVirtualController *_virtual;
+    InputTouchLayout _touchLayout;
     VirtualPadState _virtualState;
     GCController *_padSource;           // whichever of the two drives _pad
     NSString *_controllerName;
@@ -58,7 +61,6 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
         _lock = OS_UNFAIR_LOCK_INIT;
         _throttle = fminf(fmaxf([Cvar get:@"in_throttle" defaultValue:@"0" flags:0 help:@"Throttle at launch (0..1)"].value, 0), 1);
         _touchOnly = [Cvar get:@"in_touchOnly" defaultValue:@"0" flags:0 help:@"Ignore game controllers (touch layout checks)"];
-        _virtual = MakeVirtualController();
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
         [nc addObserver:self selector:@selector(controllersChanged:) name:GCControllerDidConnectNotification object:nil];
         [nc addObserver:self selector:@selector(controllersChanged:) name:GCControllerDidDisconnectNotification object:nil];
@@ -114,6 +116,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     os_unfair_lock_unlock(&_lock);
 
     if (wanted && _virtualState == VirtualPadOff) {
+        if (!_virtual) _virtual = MakeVirtualController(_touchLayout);
         _virtualState = VirtualPadConnecting;
         __weak Input *weak = self;
         [_virtual connectWithReplyHandler:^(NSError *error) {
@@ -168,7 +171,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     _pad.yaw = _pad.leftX;
     _pad.pitch = Deadzone(pitchSign * pad.leftThumbstick.yAxis.value);
     _pad.roll = Deadzone(pad.rightThumbstick.xAxis.value);
-    BOOL fire = onScreen ? pad.buttonX.isPressed : pad.rightTrigger.isPressed;
+    BOOL fire = onScreen ? _touchLayout == InputTouchLayoutFlight && pad.buttonX.isPressed : pad.rightTrigger.isPressed;
     // A tap shorter than a frame still fires once.
     if (fire && !_pad.fire) _fireTapped = YES;
     _pad.fire = fire;
@@ -213,6 +216,10 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
 }
 
 // MARK: - State
+
+- (void)configureTouchLayout:(InputTouchLayout)layout {
+    _touchLayout = layout;
+}
 
 - (void)setFlightInputActive:(BOOL)active {
     os_unfair_lock_lock(&_lock);

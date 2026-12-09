@@ -275,7 +275,8 @@ BreachInput BreachRouteDemoInput(const BreachGame *g) {
         const float range = Distance(at,target);
         if (range >= nearest || Blocked(g, at,target,0, BreachTraceWeapon)) continue;
         nearest = range;
-        input.hasAim = input.fire = true;
+        input.aim = BreachAimPoint;
+        input.fire = true;
         input.aimX = e.x;
         input.aimZ = e.z;
         input.switchTo = e.type == BreachTitanKind ? BreachArc : range < 9 ? BreachScatter : BreachPulse;
@@ -347,6 +348,32 @@ static void DamageEnemy(BreachGame *g, BreachEnemy *e, float amount) {
     }
 }
 
+typedef struct { float distance; bool cover; } WeaponReach;
+
+static BreachPoint AimDirection(float angle) {
+    return BreachPointMake(sinf(angle), cosf(angle));
+}
+
+static WeaponReach TraceWeapon(const BreachGame *g, BreachPoint from, BreachPoint direction, float range) {
+    const float boundary = g->world.sweep ? INFINITY : RayBoundary(from, direction);
+    const float distance = fminf(range, boundary);
+    const float fraction = WorldSweep(g, from, Add(from, Scale(direction, distance)), 0, BreachTraceWeapon);
+    if (isfinite(fraction)) return (WeaponReach){distance * fraction, true};
+    return (WeaponReach){distance, boundary <= range};
+}
+
+BreachPoint BreachAimGuide(const BreachGame *g, float distance) {
+    const BreachPoint origin = PlayerAt(&g->player);
+    const BreachPoint direction = AimDirection(g->player.angle);
+    float reach = TraceWeapon(g, origin, direction, fminf(distance, BreachWeapons[g->player.weapon].range)).distance;
+    for (int i = 0; i < g->enemyCount; ++i) {
+        const BreachEnemy *enemy = &g->enemies[i];
+        if (enemy->hp > 0)
+            reach = fminf(reach, RayCircle(origin, direction, EnemyAt(enemy), BreachEnemyTypes[enemy->type].radius));
+    }
+    return Add(origin, Scale(direction, reach));
+}
+
 static void Fire(BreachGame *g) {
     BreachPlayer *p = &g->player;
     if (p->ammo <= 0) { BeginReload(g); return; }
@@ -360,11 +387,8 @@ static void Fire(BreachGame *g) {
     for (int shot = 0; shot < w.pellets; shot++) {
         const float spread = w.pellets == 1 ? (Random(g) - .5f) * w.spread :
             ((float)shot / (float)(w.pellets - 1) - .5f) * 2 * w.spread;
-        const BreachPoint dir = BreachPointMake(sinf(p->angle + spread), cosf(p->angle + spread));
-        const float boundary = g->world.sweep ? INFINITY : RayBoundary(origin, dir);
-        float far = fminf(w.range, boundary);
-        const float fraction = WorldSweep(g, origin, Add(origin, Scale(dir, far)), 0, BreachTraceWeapon);
-        if (isfinite(fraction)) far *= fraction;
+        const BreachPoint dir = AimDirection(p->angle + spread);
+        const WeaponReach reach = TraceWeapon(g, origin, dir, w.range);
         typedef struct { float t; int index; } Hit;
         Hit hits[BreachMaxEnemies];
         int hitCount = 0;
@@ -372,18 +396,18 @@ static void Fire(BreachGame *g) {
             const BreachEnemy *e = &g->enemies[i];
             if (e->hp <= 0) continue;
             const float t = RayCircle(origin, dir, EnemyAt(e), BreachEnemyTypes[e->type].radius);
-            if (t > far) continue;
+            if (t > reach.distance) continue;
             int at = hitCount++;
             while (at > 0 && hits[at - 1].t > t) { hits[at] = hits[at - 1]; at--; }
             hits[at] = (Hit){t, i};
         }
         for (int i = 0; i < hitCount && i < w.pierce; i++)
             DamageEnemy(g, &g->enemies[hits[i].index], w.damage);
-        if (hitCount >= w.pierce) far = hits[w.pierce - 1].t;
+        const float far = hitCount >= w.pierce ? hits[w.pierce - 1].t : reach.distance;
         const BreachPoint end = Add(origin, Scale(dir, far));
         fired.segments[shot] = (BreachSegment){
             .x = origin.x, .z = origin.z, .endX = end.x, .endZ = end.z,
-            .hit = hitCount > 0, .hitCover = hitCount < w.pierce && (isfinite(fraction) || boundary <= w.range),
+            .hit = hitCount > 0, .hitCover = hitCount < w.pierce && reach.cover,
         };
     }
     Emit(g, fired);
@@ -424,8 +448,9 @@ static void StepPlayer(BreachGame *g, BreachInput input) {
                                    PlayerRadius, true);
     p->x = after.x; p->z = after.z;
     p->moving = Distance(before, after) > Eps;
-    if (input.hasAim && isfinite(input.aimX) && isfinite(input.aimZ)) {
-        const BreachPoint aim = Sub(BreachPointMake(input.aimX, input.aimZ), after);
+    if (input.aim != BreachAimNone && isfinite(input.aimX) && isfinite(input.aimZ)) {
+        BreachPoint aim = BreachPointMake(input.aimX, input.aimZ);
+        if (input.aim == BreachAimPoint) aim = Sub(aim, after);
         if (Length(aim) > .06f) p->angle = atan2f(aim.x, aim.z);
     }
     if (input.reload) BeginReload(g);

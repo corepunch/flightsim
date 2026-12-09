@@ -154,9 +154,10 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
 
     for (int i = 0; i < shot->segmentCount; ++i) {
         const BreachSegment segment = shot->segments[i];
-        const simd_float3 end = {segment.endX, 1.15f, segment.endZ};
+        const simd_float3 end = {segment.endX, start.y, segment.endZ};
+        const simd_float3 fired = {segment.endX - segment.x, 0, segment.endZ - segment.z};
         const float length = simd_distance(start, end);
-        if (length < .10f) {
+        if (length < .10f || simd_dot(end - start, fired) <= 0) {
             if (segment.hitCover) [self impactAt:end weapon:weapon];
             continue;
         }

@@ -9,7 +9,7 @@ static void Tick(BreachGame *g, BreachInput input, int frames) {
 }
 
 static BreachInput Aim(float x, float z) {
-    return (BreachInput){.switchTo = -1, .hasAim = true, .aimX = x, .aimZ = z, .fire = true};
+    return (BreachInput){.switchTo = -1, .aim = BreachAimPoint, .aimX = x, .aimZ = z, .fire = true};
 }
 
 static BreachEnemy *Spawn(BreachGame *g, BreachEnemyKind type, float x, float z) {
@@ -51,6 +51,8 @@ static void InjectedWorld(void) {
     assert(enemy->hp == enemy->maxHp && world.weapon > 0);
     const BreachEvent *shot = Find(&g, BreachEventShot);
     assert(shot && shot->segments[0].hitCover && fabsf(shot->segments[0].endX - 1) < .001f);
+    const BreachPoint guide = BreachAimGuide(&g, 4);
+    assert(fabsf(guide.x - 1) < .001f && fabsf(guide.z - 10) < .001f);
     BreachInput move = BreachInputMake(); move.dx = 1;
     Tick(&g, move, 60);
     assert(g.player.x < 1 && world.motion > 0);
@@ -103,11 +105,30 @@ static void AimAndSolidCover(void) {
     assert(g.enemies[0].hp == initialHP);
 }
 
+static void DirectionalAimWhileMoving(void) {
+    BreachGame g;
+    BreachInit(&g, BreachDefaultSeed);
+    g.waveTimer = 999;
+    BreachInput input = BreachInputMake();
+    input.aim = BreachAimDirection;
+    input.aimX = -1;
+    input.dz = -1;
+    input.fire = true;
+    Tick(&g, input, 10);
+    assert(g.player.z < BreachStartZ);
+    const BreachPoint guide = BreachAimGuide(&g, 4);
+    assert(guide.x < g.player.x && fabsf(guide.z - g.player.z) < .001f);
+    Tick(&g, BreachInputMake(), 1);
+    assert(fabsf(BreachAimGuide(&g, 4).z - guide.z) < .001f);
+}
+
 static void WeaponsAndResources(void) {
     BreachGame g;
     BreachInit(&g, BreachDefaultSeed); g.waveTimer = 999;
     g.player.z = 5;
     Spawn(&g, BreachTitanKind, 0, 1); Spawn(&g, BreachTitanKind, 0, -2);
+    const BreachPoint guide = BreachAimGuide(&g, 4);
+    assert(fabsf(guide.z - (1 + BreachEnemyTypes[BreachTitanKind].radius)) < .001f);
     BreachInput in = Aim(0, -20);
     Tick(&g, in, 1);
     assert(g.player.ammo == BreachWeapons[BreachPulse].capacity - 1);
@@ -167,7 +188,7 @@ static BreachInput Toward(const BreachGame *g, BreachPoint goal) {
     const BreachPoint from = {g->player.x,g->player.z};
     const BreachPoint at = BreachRouteWaypoint(g, from, goal);
     const float dx = at.x - from.x, dz = at.z - from.z, d = fmaxf(.1f, hypotf(dx,dz));
-    return (BreachInput){.switchTo=-1,.dx=dx/d,.dz=dz/d,.hasAim=true,.aimX=goal.x,.aimZ=goal.z};
+    return (BreachInput){.switchTo=-1,.dx=dx/d,.dz=dz/d,.aim=BreachAimPoint,.aimX=goal.x,.aimZ=goal.z};
 }
 
 static void CrossingsAndRoute(void) {
@@ -312,6 +333,7 @@ int main(void) {
     InjectedWorld();
     FramePacing();
     AimAndSolidCover();
+    DirectionalAimWhileMoving();
     WeaponsAndResources();
     HostileBehavior();
     CrossingsAndRoute();

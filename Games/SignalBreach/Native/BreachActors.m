@@ -207,7 +207,9 @@ static const ShadowJointSpec SoldierShadow[] = {
 }
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
     _node.simdPosition = simd_make_float3(x,0,z);
-    _yaw += remainderf(angle-_yaw, (float)(M_PI*2)) * (1-expf(-dt*22));
+    // The soldier's weapon and its hitscan use the same heading on the firing frame.
+    if (_muzzle) _yaw = angle;
+    else _yaw += remainderf(angle-_yaw, (float)(M_PI*2)) * (1-expf(-dt*22));
     _node.simdEulerAngles = simd_make_float3(0,_yaw,0);
     int pose = attack && !moving ? 2 : moving ? 1 : 0;
     if (_rigged && _pose != pose) {

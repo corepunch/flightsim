@@ -179,6 +179,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
             view.scene = _refresh.scene;
             view.pointOfView = _refresh.cameraNode;
 #if TARGET_OS_IOS
+            [_input configureTouchLayout:_localMode.touchLayout];
             ((GameView *)view).overlayScene = _localMode.overlay;
             ((GameView *)view).overlayView.delegate = self;
 #else

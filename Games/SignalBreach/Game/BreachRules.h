@@ -77,9 +77,11 @@ extern const BreachSector BreachSectors[BreachSectorCount];
 extern const BreachWeaponSpec BreachWeapons[BreachWeaponCount];
 extern const BreachEnemySpec BreachEnemyTypes[BreachEnemyTypeCount];
 
+typedef enum { BreachAimNone, BreachAimPoint, BreachAimDirection } BreachAimMode;
 typedef struct {
     float dx, dz, aimX, aimZ;
-    bool hasAim, fire, reload;
+    BreachAimMode aim;
+    bool fire, reload;
     int switchTo; // -1 leaves the current weapon selected.
 } BreachInput;
 static inline BreachInput BreachInputMake(void) { return (BreachInput){ .switchTo = -1 }; }
@@ -143,6 +145,9 @@ BreachInput BreachRouteDemoInput(const BreachGame *game);
 void BreachInit(BreachGame *game, uint32_t seed);
 void BreachInitWithWorld(BreachGame *game, uint32_t seed, BreachWorld world);
 void BreachUpdate(BreachGame *game, BreachInput input, float dt);
+
+// Follow the centre of the current weapon's aim up to the first target or cover.
+BreachPoint BreachAimGuide(const BreachGame *game, float distance);
 
 // Queries for movement, sight lines and navigation through the depot.
 bool BreachRouteClear(const BreachGame *game, BreachPoint from, BreachPoint to, float padding);
