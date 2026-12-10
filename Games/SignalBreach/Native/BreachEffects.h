@@ -3,10 +3,11 @@
 #import "../Game/BreachRules.h"
 
 @class Effects;
+@class BreachCollision;
 
-// Arena-scale shot sprites, impacts, and the shared explosion flipbook.
+// Arena-scale shot sprites, impacts, and robot explosions with mechanical debris.
 @interface BreachEffects : NSObject
-- (instancetype)initWithParent:(SCNNode *)parent effects:(Effects *)effects;
+- (instancetype)initWithParent:(SCNNode *)parent effects:(Effects *)effects collision:(BreachCollision *)collision;
 - (void)reset;
 - (void)fire:(const BreachEvent *)shot fromMuzzle:(simd_float3)muzzle;
 - (void)enemyFlashAt:(simd_float3)point direction:(simd_float3)direction;

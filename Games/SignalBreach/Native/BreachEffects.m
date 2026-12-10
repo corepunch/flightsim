@@ -1,4 +1,5 @@
 #import "BreachEffects.h"
+#import "BreachDebris.h"
 #import "Render.h"
 
 enum { TraceCount = 56, FlashCount = 40, EnemyPulse = BreachWeaponCount, ShotStyleCount };
@@ -84,19 +85,21 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
 @implementation BreachEffects {
     Effects *_effects;
     SCNNode *_root, *_billows;
+    BreachDebris *_debris;
     ShotStyle _styles[ShotStyleCount];
     BreachTrace _traces[TraceCount];
     BreachFlash _flashes[FlashCount];
     NSUInteger _nextTrace, _nextFlash;
 }
 
-- (instancetype)initWithParent:(SCNNode *)parent effects:(Effects *)effects {
+- (instancetype)initWithParent:(SCNNode *)parent effects:(Effects *)effects collision:(BreachCollision *)collision {
     if ((self = [super init])) {
         _effects = effects;
         _root = [SCNNode node];
         _billows = [SCNNode node];
         [_root addChildNode:_billows];
         [parent addChildNode:_root];
+        _debris = [[BreachDebris alloc] initWithParent:_root collision:collision];
 
         for (int i = 0; i < BreachWeaponCount; ++i)
             _styles[i] = MakeShotStyle(RGB(BreachWeapons[i].color));
@@ -129,6 +132,7 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
         _flashes[i].node.hidden = YES;
     }
     for (SCNNode *node in _billows.childNodes) [node removeFromParentNode];
+    [_debris reset];
     _nextTrace = _nextFlash = 0;
 }
 
@@ -199,6 +203,7 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
     [self flashAt:point material:_styles[BreachPulse].halo size:diameter*.74f duration:.13f];
     const simd_float3 center = point + (simd_float3){0, diameter * .15f, 0};
     [_effects explosionBillowAt:center parent:_billows diameter:diameter duration:duration];
+    [_debris burstAt:point enemy:kind];
 }
 
 - (SCNNode *)makeEnemyPulse {
@@ -214,6 +219,7 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
 }
 
 - (void)advance:(float)dt camera:(simd_float3)camera {
+    [_debris advance:dt];
     for (int i = 0; i < FlashCount; ++i) {
         BreachFlash *flash = &_flashes[i];
         if (flash->remaining <= 0) continue;
