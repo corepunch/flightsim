@@ -446,9 +446,12 @@ static void StepPlayer(BreachGame *g, BreachInput input) {
     const BreachPoint before = PlayerAt(p);
     const BreachPoint after = Move(g, before, Scale(direction, dt * PlayerSpeed / fmaxf(1, Length(direction))),
                                    PlayerRadius, true);
+    const BreachPoint travel = Sub(after, before);
     p->x = after.x; p->z = after.z;
-    p->moving = Distance(before, after) > Eps;
-    if (input.aim != BreachAimNone && isfinite(input.aimX) && isfinite(input.aimZ)) {
+    p->moving = Length(travel) > Eps;
+    if (input.aim == BreachAimNone) {
+        if (p->moving) p->angle = atan2f(travel.x, travel.z);
+    } else if (isfinite(input.aimX) && isfinite(input.aimZ)) {
         BreachPoint aim = BreachPointMake(input.aimX, input.aimZ);
         if (input.aim == BreachAimPoint) aim = Sub(aim, after);
         if (Length(aim) > .06f) p->angle = atan2f(aim.x, aim.z);

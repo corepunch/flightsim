@@ -120,6 +120,14 @@ static void DirectionalAimWhileMoving(void) {
     assert(guide.x < g.player.x && fabsf(guide.z - g.player.z) < .001f);
     Tick(&g, BreachInputMake(), 1);
     assert(fabsf(BreachAimGuide(&g, 4).z - guide.z) < .001f);
+
+    input = BreachInputMake();
+    input.dz = -1;
+    Tick(&g, input, 1);
+    const BreachPoint movingGuide = BreachAimGuide(&g, 4);
+    assert(movingGuide.z < g.player.z && fabsf(movingGuide.x - g.player.x) < .001f);
+    Tick(&g, BreachInputMake(), 1);
+    assert(fabsf(BreachAimGuide(&g, 4).z - movingGuide.z) < .001f);
 }
 
 static void WeaponsAndResources(void) {
