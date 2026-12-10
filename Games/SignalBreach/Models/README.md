@@ -78,6 +78,16 @@ python3 Tools/build-insects.py roller --paint Art/RollerPaint.png \
   --atlas-output Art/RollerAtlas.png --guide Art/RollerUV.png --model Models/Roller.usdz
 ```
 
+## Explosion debris
+
+[`BreachDebris.m`](../Native/BreachDebris.m) builds rigid, vertex-colored wing,
+armor, gear, leg brace, and shell meshes with matte charcoal finishes and
+subtle scorched accents. Each robot has its own mix, maximum size, and launch
+speed. A burst includes pieces from 30% to 100% of that size, with more chips
+than large chunks.
+The fragments spin in flight, fall under gravity, and bounce off the depot's
+solid geometry before settling and fading.
+
 ## Titan
 
 `Titan.usdz` contains one original 656-triangle mesh, a 13-joint skeleton, and

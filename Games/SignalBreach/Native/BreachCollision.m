@@ -1,5 +1,4 @@
 #import "BreachCollision.h"
-#import "../../../Sources/World/BSPCollision.h"
 #import <math.h>
 
 // Contact with the depot is evaluated on the fixed gameplay plane, above trim
@@ -26,5 +25,9 @@ static float BreachSweep(void *context, BreachPoint from, BreachPoint to, float 
 }
 - (BreachWorld)world {
     return (BreachWorld){.context=(__bridge void *)_collision,.sweep=BreachSweep};
+}
+- (BSPCollisionTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius {
+    const simd_float3 extent = {radius, radius, radius};
+    return [_collision traceFrom:from to:to mins:-extent maxs:extent contents:BSPContentsSolid];
 }
 @end

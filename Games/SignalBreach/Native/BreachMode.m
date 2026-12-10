@@ -91,7 +91,7 @@ static SKColor *BreachColor(uint32_t color) {
             g.materials = @[Illuminated(BreachColor(i == BreachRepair ? 0x54fbd3 : 0xfabd6b))];
             _pickupGeometry[i] = g;
         }
-        _shotEffects = [[BreachEffects alloc] initWithParent:refresh.localWorld effects:refresh.localEffects];
+        _shotEffects = [[BreachEffects alloc] initWithParent:refresh.localWorld effects:refresh.localEffects collision:collision];
         [self reset];
         [_hud updateGame:&_game];
         [self updateCamera:1.f];

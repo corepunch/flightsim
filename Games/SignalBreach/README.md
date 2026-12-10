@@ -14,7 +14,7 @@ Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone
 - **Physical extended controller:** same sticks; **right trigger** also fires, **B** reloads, **Y** cycles, and **Menu** pauses.
 - **Mac development:** WASD moves, arrows aim, Space fires, T cycles weapons and G reloads.
 
-The crosshair follows the centre of the weapon's aim and stops at nearby cover or a robot. Releasing the right stick keeps the last heading.
+The crosshair follows the centre of the weapon's aim and stops at nearby cover or a robot. With the right stick idle, the soldier faces the direction of travel. At rest, the soldier keeps the last heading.
 
 ## iPhone gameplay references
 
