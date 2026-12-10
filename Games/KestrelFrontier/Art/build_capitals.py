@@ -37,8 +37,9 @@ WIN_TILE = (16.0, 4.0)
 class Mesh:
     """Accumulates faces into one bmesh with box-projected UVs."""
 
-    def __init__(self, name):
+    def __init__(self, name, sharp_angle=32):
         self.name = name
+        self.sharp_angle = sharp_angle
         self.bm = bmesh.new()
         self.uv = self.bm.loops.layers.uv.new("UVMap")
         self.mats = []
@@ -79,7 +80,8 @@ class Mesh:
         for m in self.mats:
             me.materials.append(material(m))
         # Smooth curved kit parts, keep hard-surface edges crisp.
-        me.set_sharp_from_angle(angle=math.radians(32))
+        if self.sharp_angle is not None:
+            me.set_sharp_from_angle(angle=math.radians(self.sharp_angle))
         o = bpy.data.objects.new(self.name, me)
         coll.objects.link(o)
         return o
@@ -813,7 +815,8 @@ def JumpGate(rng):
 
 def Asteroid(seed, r, detail):
     def build(rng):
-        b = Mesh("Body")
+        # Keep the displaced silhouette while lighting the rock as one surface.
+        b = Mesh("Body", sharp_angle=None)
         rock(b, (0, 0, 0), r, seed, detail=detail, rough=0.4)
         return [b]
     return build
@@ -826,7 +829,7 @@ ASSETS = {
     "Shipyard": Shipyard, "PrisonBarge": PrisonBarge, "Prototype": Prototype, "CorsairBase": CorsairBase,
     "CorsairCutter": CorsairCutter, "Container": Container, "EscapePod": EscapePod, "Mine": Mine,
     "NavBuoy": NavBuoy, "JumpGate": JumpGate,
-    "AsteroidA": Asteroid(1.1, 30, 3), "AsteroidB": Asteroid(2.3, 55, 3), "AsteroidC": Asteroid(5.9, 14, 2),
+    "AsteroidA": Asteroid(1.1, 30, 4), "AsteroidB": Asteroid(2.3, 55, 4), "AsteroidC": Asteroid(5.9, 14, 3),
 }
 
 # ---------------------------------------------------------------- build + export
