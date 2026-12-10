@@ -117,14 +117,14 @@ build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h S
 
 
 # Application bundles for local testing; these targets do not sign for distribution.
-.PHONY: macos ios-simulator ios-device terrain-assets
+.PHONY: macos ios-simulator ios-device tvos-simulator tvos-device appletv terrain-assets
 terrain-assets:
 	@python3 Tools/terrain-assets.py $(if $(filter file,$(origin GAME)),,$(GAME))
 
 macos:
 	@./build.sh
 
-ios-simulator ios-device:
+ios-simulator ios-device tvos-simulator tvos-device appletv:
 	@./build.sh "$@"
 
 .PHONY: iphone ipad ios-devices
@@ -136,12 +136,15 @@ ios-devices:
 
 # Signed App Store packages (Tools/archive.sh): an .ipa or a Mac .pkg ready for
 # `asc builds upload`, with the app's dSYMs, under build/Archives/. Nothing is uploaded.
-.PHONY: archive-ios archive-macos racing-archive
+.PHONY: archive-ios archive-macos archive-tvos racing-archive
 archive-ios:
 	@Tools/archive.sh ios
 
 archive-macos:
 	@Tools/archive.sh macos
+
+archive-tvos:
+	@Tools/archive.sh tvos
 
 racing-archive:
 	@Tools/archive.sh racing-ios

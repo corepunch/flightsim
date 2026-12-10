@@ -228,13 +228,7 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
 }
 
 - (void)moveActionFocus:(NSInteger)step {
-    NSMutableArray<NSString *> *actions = [NSMutableArray array];
-    for (NSString *action in @[@"wallet", @"next", @"offer"])
-        if (!CGRectIsNull([_screen frameOf:action])) [actions addObject:action];
-    if (!actions.count) return;
-    NSUInteger found = [actions indexOfObject:_focusedAction];
-    NSInteger current = found == NSNotFound ? (NSInteger)actions.count - 1 : (NSInteger)found;
-    _focusedAction = actions[(current + step + (NSInteger)actions.count) % (NSInteger)actions.count];
+    _focusedAction = [_screen toolbarActionAfter:_focusedAction step:step];
     [_screen focusAction:_focusedAction];
 }
 
@@ -334,8 +328,8 @@ static SKLabelNode *ShowroomLabel(NSString *text, CGFloat fontSize, SKColor *col
     else if (!_buying) {
         if (actions & InputActionLeft) [self page:-1];
         else if (actions & InputActionRight) [self page:1];
-        if (actions & InputActionUp) [self moveActionFocus:-1];
-        else if (actions & InputActionDown) [self moveActionFocus:1];
+        if (actions & (InputActionUp | InputActionPreviousControl)) [self moveActionFocus:-1];
+        else if (actions & (InputActionDown | InputActionNextControl)) [self moveActionFocus:1];
         if (actions & InputActionConfirm) [_screen activateAction:_focusedAction];
     }
     InputAction command = _command;

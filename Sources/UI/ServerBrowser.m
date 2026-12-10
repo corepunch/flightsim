@@ -188,7 +188,8 @@
         [[GameAudio shared] play:@"ui-confirm"];
         return _createSelected || !_servers.count ? BrowserCommandCreate : BrowserCommandJoin;
     }
-    NSInteger step = (actions & InputActionDown ? 1 : 0) - (actions & InputActionUp ? 1 : 0);
+    NSInteger step = (actions & (InputActionDown | InputActionNextControl) ? 1 : 0)
+                   - (actions & (InputActionUp | InputActionPreviousControl) ? 1 : 0);
     if (step && _servers.count) {
         BrowserSelection moved = BrowserSelectionMove((BrowserSelection){ _createSelected, _index }, _servers.count, step);
         _createSelected = moved.create;

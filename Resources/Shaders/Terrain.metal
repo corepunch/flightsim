@@ -109,6 +109,7 @@ static float hillShadow(float3 p, float3 sun) {
 struct BakeParams {
     int4 origin;        // xy = world texel index of thread (0, 0), z = level, w = texels per edge
     float4 spacing;     // x = metres per texel, y = detail (fine noise fades as texels coarsen)
+    uint2 size;
 };
 
 // One texel of a level: the lit ground as seen from above, and the mesh height. Water
@@ -118,6 +119,7 @@ kernel void groundBake(texture2d_array<float, access::write> groundMap [[texture
                        constant TerrainParams &T [[buffer(0)]],
                        constant BakeParams &B [[buffer(1)]],
                        uint2 gid [[thread_position_in_grid]]) {
+    if (any(gid >= B.size)) return;
     int2 index = B.origin.xy + int2(gid);
     uint2 texel = uint2(index & (B.origin.w - 1));
     float spacing = B.spacing.x, detail = B.spacing.y;
@@ -532,6 +534,7 @@ fragment TreeFragmentOut treeFragment(TreeVarying in [[stage_in]],
 // atlas. All cards share it and the fragment writes ordinary raster depth.
 kernel void treeAtlasBake(texture2d_array<half, access::write> atlas [[texture(0)]],
                           uint3 id [[thread_position_in_grid]]) {
+    if (id.x >= atlas.get_width() || id.y >= atlas.get_height() || id.z >= atlas.get_array_size()) return;
     float2 uv = (float2(id.xy) + 0.5) / float2(atlas.get_width(), atlas.get_height());
     bool conifer = id.z == 1;
     float radius = conifer ? 0.22 : 0.43;

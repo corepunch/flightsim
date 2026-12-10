@@ -11,6 +11,7 @@ typedef struct {
 typedef struct {
     simd_int4 origin;       // xy = world texel index of thread (0, 0), z = level, w = texels per edge
     simd_float4 spacing;    // x = metres per texel, y = detail
+    simd_uint2 size;        // texels in the strip
 } BakeParams;
 
 typedef struct {
@@ -484,8 +485,7 @@ SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
         [enc setComputePipelineState:_treeAtlasBake];
         [enc setTexture:_treeAtlas atIndex:0];
-        [enc dispatchThreads:MTLSizeMake(kTreeAtlasWidth, kTreeAtlasHeight, kTreeAtlasLayers)
-           threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+        RenderDispatchGrid(enc, MTLSizeMake(kTreeAtlasWidth, kTreeAtlasHeight, kTreeAtlasLayers), MTLSizeMake(8, 8, 1));
         [enc endEncoding];
         [cb commit];
         _treeAtlasReady = YES;
@@ -493,8 +493,11 @@ SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
     for (int i = 0; i < _stripCount; i++) {
         // A command buffer per strip keeps a whole level's first fill short of the GPU watchdog.
         Strip s = _strips[i];
-        BakeParams b = { simd_make_int4(s.origin.x, s.origin.y, s.level, _mapTexels),
-                         simd_make_float4(params.map.z * (1 << s.level), MAX(0.0f, 1.0f - 0.5f * s.level), 0, 0) };
+        BakeParams b = {
+            .origin = simd_make_int4(s.origin.x, s.origin.y, s.level, _mapTexels),
+            .spacing = simd_make_float4(params.map.z * (1 << s.level), MAX(0.0f, 1.0f - 0.5f * s.level), 0, 0),
+            .size = simd_make_uint2(s.size.x, s.size.y),
+        };
         id<MTLCommandBuffer> cb = [queue commandBuffer];
         cb.label = @"Terrain ground bake";
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
@@ -503,7 +506,7 @@ SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
         [enc setTexture:_heightMap atIndex:1];
         [enc setBytes:&params length:sizeof(params) atIndex:0];
         [enc setBytes:&b length:sizeof(b) atIndex:1];
-        [enc dispatchThreads:MTLSizeMake(s.size.x, s.size.y, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+        RenderDispatchGrid(enc, MTLSizeMake(b.size.x, b.size.y, 1), MTLSizeMake(8, 8, 1));
         [enc endEncoding];
         [cb commit];
     }
@@ -516,7 +519,7 @@ SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
     [enc setTexture:_skyMap atIndex:0];
     [enc setBytes:&params length:sizeof(params) atIndex:0];
     [enc setBytes:&_skyParams length:sizeof(_skyParams) atIndex:1];
-    [enc dispatchThreads:MTLSizeMake(_skyMap.width, _skyMap.height, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+    RenderDispatchGrid(enc, MTLSizeMake(_skyMap.width, _skyMap.height, 1), MTLSizeMake(8, 8, 1));
     [enc endEncoding];
     [cb commit];
 }

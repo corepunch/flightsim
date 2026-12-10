@@ -54,6 +54,7 @@ for localized in Resources/Localizations/*.lproj(N/); do
     rsync -a --delete "$localized/" "$destination/${localized:t}/"
 done
 cp -p CREDITS.md "$destination/"
+cp -p Resources/PrivacyInfo.xcprivacy "$destination/"
 
 mkdir -p "$destination/Games"
 for existing in "$destination"/Games/*(N/); do

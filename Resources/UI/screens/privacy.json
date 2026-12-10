@@ -1,0 +1,6 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "app.privacy_title", "children": [
+        { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back" }
+    ] },
+    { "type": "Report", "id": "policy", "dataSource": "policy" }
+] }

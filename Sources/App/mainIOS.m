@@ -1,23 +1,122 @@
 #import <TargetConditionals.h>
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 #import <UIKit/UIKit.h>
 #import "App.h"
 #import "Common.h"
 #import "Server.h"
 #import "Shop.h"
+#if TARGET_OS_TV
+#import "UI.h"
+#import <GameController/GameController.h>
 
+// Keep the gamepad requirement visible through launch and disconnection.
+// The Siri Remote remains available to leave for Apple TV Settings.
+@interface TVControllerGate : SKView
+- (instancetype)initWithInput:(Input *)input;
+- (void)refresh;
+@property (nonatomic, copy) void (^connectionChanged)(BOOL connected);
+@end
+
+@implementation TVControllerGate {
+    Input *_input;
+    CGSize _size;
+    UIEdgeInsets _insets;
+}
+
+- (instancetype)initWithInput:(Input *)input {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        _input = input;
+        self.userInteractionEnabled = NO;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.accessibilityViewIsModal = YES;
+        self.preferredFramesPerSecond = 15;
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserver:self selector:@selector(controllerChanged:) name:GCControllerDidConnectNotification object:nil];
+        [center addObserver:self selector:@selector(controllerChanged:) name:GCControllerDidDisconnectNotification object:nil];
+        [self refresh];
+    }
+    return self;
+}
+
+- (void)controllerChanged:(NSNotification *)note {
+    // Input owns the connected controller and updates its snapshot first.
+    dispatch_async(dispatch_get_main_queue(), ^{ [self refresh]; });
+}
+
+- (void)refresh {
+    BOOL connected = _input.joystickName != nil;
+    self.hidden = connected;
+    self.paused = connected;
+    if (self.connectionChanged) self.connectionChanged(connected);
+    if (!connected) [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = TVInterfaceSize(self.bounds.size);
+    UIEdgeInsets safe = TVInterfaceInsets(self.safeAreaInsets, self.bounds.size);
+    if (self.hidden || CGSizeEqualToSize(size, CGSizeZero) ||
+        (CGSizeEqualToSize(size, _size) && UIEdgeInsetsEqualToEdgeInsets(safe, _insets))) return;
+    _size = size;
+    _insets = safe;
+    SKScene *scene = [[SKScene alloc] initWithSize:size];
+    scene.scaleMode = SKSceneScaleModeAspectFit;
+    scene.backgroundColor = UIColorWithOpacity(UIBackground, 1);
+    [scene addChild:[UIScreenView screenNamed:@"controller" size:size insets:safe values:@{
+        @"game": NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"],
+        @"controller": GamepadConnectionReport(),
+    } delegate:nil]];
+    [self presentScene:scene];
+}
+
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
+}
+@end
+
+@interface FlightControllerView : UIView
+@end
+@implementation FlightControllerView
+- (BOOL)canBecomeFirstResponder { return YES; }
+@end
+#endif
+
+#if TARGET_OS_TV
+@interface FlightViewController : GCEventViewController
+@property (nonatomic) BOOL gamepadConnected;
+#else
 @interface FlightViewController : UIViewController
+#endif
 @end
 
 @implementation FlightViewController
+#if TARGET_OS_TV
+- (void)setGamepadConnected:(BOOL)connected {
+    _gamepadConnected = connected;
+    self.controllerUserInteractionEnabled = !connected;
+    if (connected && self.view.window) [self.view becomeFirstResponder];
+    else if (!connected && self.view.isFirstResponder) [self.view resignFirstResponder];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (self.gamepadConnected) [self.view becomeFirstResponder];
+}
+#endif
+#if TARGET_OS_IOS
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+#endif
 @end
 
 @interface IOSSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) Host *host;
 @property (nonatomic, strong) GameView *gameView;
+#if TARGET_OS_TV
+@property (nonatomic, strong) TVControllerGate *controllerGate;
+#endif
 @end
 
 @implementation IOSSceneDelegate
@@ -30,13 +129,30 @@
     GameView *view = [[GameView alloc] initWithFrame:self.window.bounds
                                            options:@{SCNPreferredRenderingAPIKey: @(SCNRenderingAPIMetal)}];
     view.input = input;
+#if TARGET_OS_TV
+    UIView *container = [[FlightControllerView alloc] initWithFrame:self.window.bounds];
+#else
     UIView *container = [[UIView alloc] initWithFrame:self.window.bounds];
+#endif
     view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [container addSubview:view];
     [container addSubview:view.overlayView];
+#if TARGET_OS_TV
+    self.controllerGate = [[TVControllerGate alloc] initWithInput:input];
+    self.controllerGate.frame = container.bounds;
+    [container addSubview:self.controllerGate];
+#endif
     FlightViewController *controller = [FlightViewController new];
     controller.view = container;
+#if TARGET_OS_TV
+    __weak FlightViewController *weakController = controller;
+    self.controllerGate.connectionChanged = ^(BOOL connected) {
+        weakController.gamepadConnected = connected;
+    };
+    [self.controllerGate refresh];
+#endif
     self.window.rootViewController = controller;
+#if TARGET_OS_IOS
     if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"]) {
         [KestrelPurchases startWithCreditIdentifierDelivery:^BOOL(NSInteger amount, NSString *transaction) {
             return [[ShopWallet walletForGame:@"KestrelFrontier"] deliverCredits:amount transactionIdentifier:transaction];
@@ -44,6 +160,7 @@
     } else if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) {
         [KestrelPurchases start];
     }
+#endif
     self.host = [[Host alloc] initWithView:view input:input];
     self.gameView = view;
     [self.window makeKeyAndVisible];
@@ -60,9 +177,21 @@
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self setRendering:YES];
+#if TARGET_OS_TV
+    [self.gameView.input setApplicationActive:YES];
+    [self.controllerGate refresh];
+#endif
+#if TARGET_OS_IOS
     if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) [KestrelPurchases refresh];
+#endif
 }
-- (void)sceneWillResignActive:(UIScene *)scene { [self.host applicationResignedActive]; [self setRendering:NO]; }
+- (void)sceneWillResignActive:(UIScene *)scene {
+#if TARGET_OS_TV
+    [self.gameView.input setApplicationActive:NO];
+#endif
+    [self.host applicationResignedActive];
+    [self setRendering:NO];
+}
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [self setRendering:NO];
     self.gameView.overlayView.delegate = nil;

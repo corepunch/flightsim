@@ -21,7 +21,7 @@ def output(*command):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('app', type=Path)
-    parser.add_argument('sdk', choices=('iphoneos', 'iphonesimulator', 'macosx'))
+    parser.add_argument('sdk', choices=('iphoneos', 'iphonesimulator', 'appletvos', 'appletvsimulator', 'macosx'))
     args = parser.parse_args()
     contents = args.app / 'Contents' if args.sdk == 'macosx' else args.app
     plist = contents / 'Info.plist'
@@ -41,7 +41,7 @@ def main():
         DTXcode=f'{version[0]:02d}{version[1]}{version[2]}',
         DTXcodeBuild=re.search(r'^Build version (\S+)', xcode, re.MULTILINE).group(1),
     )
-    if args.sdk == 'iphoneos':
+    if args.sdk in ('iphoneos', 'appletvos'):
         info['UIRequiredDeviceCapabilities'] = ['arm64']
     plist.write_bytes(plistlib.dumps(info))
     (contents / 'PkgInfo').write_text('APPL????')

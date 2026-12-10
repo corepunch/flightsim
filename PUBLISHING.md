@@ -8,6 +8,8 @@ checked-in IDE projects or generation steps, and no build target uploads anythin
 | FlightSim (Kestrel Frontier), macOS | `make macos` | `build/KestrelFrontier.app` |
 | FlightSim, iOS simulator | `make ios-simulator` | `build/iOS/iphonesimulator-<arch>/KestrelFrontier.app` |
 | FlightSim, iOS device | `make ios-device` | `build/iOS/iphoneos-arm64/KestrelFrontier.app` |
+| Kestrel Frontier, Apple TV simulator | `make tvos-simulator` | `build/tvOS/appletvsimulator-<arch>/KestrelFrontier.app` |
+| Kestrel Frontier, Apple TV device | `make tvos-device` | `build/tvOS/appletvos-arm64/KestrelFrontier.app` |
 | Arcline, iOS simulator | `make racing-simulator` | `Games/Racing/build/ios/iphonesimulator-<arch>/Racing.app` |
 | Arcline, iOS device | `make racing-ios` | `Games/Racing/build/ios/iphoneos-arm64/Racing.app` |
 
@@ -15,6 +17,7 @@ checked-in IDE projects or generation steps, and no build target uploads anythin
 | --- | --- | --- |
 | FlightSim, iOS | `make archive-ios` | `build/Archives/KestrelFrontier-ios-<version>-<build>/KestrelFrontier.ipa` |
 | FlightSim, macOS (Apple silicon) | `make archive-macos` | `build/Archives/KestrelFrontier-macos-<version>-<build>/KestrelFrontier.pkg` |
+| Kestrel Frontier, Apple TV | `make archive-tvos` | `build/Archives/KestrelFrontier-tvos-<version>-<build>/KestrelFrontier.ipa` |
 | Arcline, iOS | `make racing-archive` | `build/Archives/Racing-ios-<version>-<build>/Racing.ipa` |
 
 The default `make all` compiles and links the native flight targets. GitHub CI
@@ -54,7 +57,38 @@ Uploading, attaching a build and submitting stay separate, explicit `asc` steps
 ([Tools/APPSTORE.md](Tools/APPSTORE.md)); no Make target or CI job uploads,
 submits or holds App Store Connect credentials. Kestrel Frontier uses the
 universal app record `6831063163` and bundle ID `com.corepunch.spacefight` on
-iOS and macOS. Arcline iOS uses `com.corepunch.arcline`.
+iOS, macOS and tvOS. Arcline iOS uses `com.corepunch.arcline`.
+
+## Kestrel Frontier on Apple TV
+
+On a paired Apple TV, use `make appletv DEVICE='Apple TV name'` with a tvOS
+development provisioning profile, then test with extended and D-pad gamepads. Move
+with the D-pad or left stick, use the shoulder buttons to move between
+controls, and press A to confirm. B goes back in menus. During flight the
+shoulder buttons change throttle, the triggers boost and fire, and the Menu
+button pauses. On a D-pad controller, steer with the pad, hold X to fire, press
+A to launch the secondary weapon and Y to change target, and hold B to boost.
+Hold both shoulders and use left or right to roll. On a controller without a
+Menu or Options button, hold both shoulders and press B to pause. Choose the
+D-pad layout in Options if a directional controller reports itself as extended.
+The connection screen explains how to pair a controller. Losing
+the controller pauses solo flight and leaves online matches running.
+
+On hardware, check the connection screen and Siri Remote exit, then connect a
+gamepad and navigate the title menu, flight settings, mission list, briefing,
+flight, pause, Hangar, and multiplayer setup and lobby. Disconnect and reconnect
+during flight. Relaunch and verify the campaign and Hangar wallet. Apple TV
+saves both locally and players earn Hangar credits from missions. Check
+multiplayer against a second device on the local network.
+The TV interface uses a 600-point layout height so text and focus indicators
+take up the same share of the picture at 720p, 1080p and 4K.
+
+The tvOS archive uses the version and build from `Resources/Info-tvOS.plist`.
+The TV asset catalog contains the layered icon and Top Shelf images. Regenerate
+these images with `python3 Tools/Art/kestrel-tv-assets.py` and Pillow.
+Use the [Apple TV listing](https://appstoreconnect.apple.com/apps/6831063163/distribution/tvos/version/inflight)
+and the `TV_OS` platform for upload, build attachment, and localized metadata.
+Disclose the gamepad requirement in each description.
 
 ## Kestrel Frontier iOS in-app purchases
 

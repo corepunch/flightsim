@@ -116,7 +116,7 @@ static simd_float3 SkyRandom(uint32_t index, uint32_t seed) {
     [encoder setBuffer:directions offset:0 atIndex:0];
     [encoder setBuffer:colours offset:0 atIndex:1];
     [encoder setBytes:&params length:sizeof(params) atIndex:2];
-    [encoder dispatchThreads:MTLSizeMake(count, 1, 1) threadsPerThreadgroup:MTLSizeMake(pipeline.threadExecutionWidth, 1, 1)];
+    RenderDispatchGrid(encoder, MTLSizeMake(count, 1, 1), MTLSizeMake(pipeline.threadExecutionWidth, 1, 1));
     [encoder endEncoding];
     [commands commit];
     [commands waitUntilCompleted];

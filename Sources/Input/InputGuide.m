@@ -25,7 +25,22 @@ InputGuide *InputGuideMake(InputScheme scheme, NSString *name, InputPadSymbols p
         [bindings addObject:[[InputBinding alloc] initWithAction:action symbols:symbols text:text]];
     };
     NSString *confirmSymbol = nil, *confirmText = nil;
-    if (scheme == InputSchemeTouch || scheme == InputSchemeGamepad) {
+    if (scheme == InputSchemeDirectionalPad) {
+        NSString *direction = p.directionPad ?: @"dpad";
+        NSString *left = p.leftShoulder ?: @"lb.rectangle.roundedbottom";
+        NSString *right = p.rightShoulder ?: @"rb.rectangle.roundedbottom";
+        NSString *boost = p.b ?: @"b.circle";
+        add(InputHintSteer, @[direction], nil);
+        add(InputHintSpeed, @[left, right], nil);
+        add(InputHintFire, @[p.x ?: @"x.circle"], nil);
+        add(InputHintSecondary, @[p.a ?: @"a.circle"], nil);
+        add(InputHintTarget, @[p.y ?: @"y.circle"], nil);
+        add(InputHintRoll, @[left, right, direction], @"←→");
+        add(InputHintBoost, @[boost], nil);
+        add(InputHintPause, p.menu ? @[p.menu] : @[left, right, boost], nil);
+        name = name ?: L10n(@"input.controller");
+        confirmSymbol = p.a ?: @"a.circle";
+    } else if (scheme == InputSchemeTouch || scheme == InputSchemeGamepad) {
         BOOL touch = scheme == InputSchemeTouch;
         add(InputHintSteer, @[p.leftStick ?: @"l.joystick"], nil);
         add(InputHintSpeed, touch ? @[p.rightStick ?: @"r.joystick"] :

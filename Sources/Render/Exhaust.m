@@ -299,7 +299,7 @@ static float LinearToSRGB(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055
 
 static simd_float4 ColorRGBA(SKColor *color) {
     CGFloat r = 0, g = 0, b = 0, a = 1;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     [color getRed:&r green:&g blue:&b alpha:&a];
 #else
     [[color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] getRed:&r green:&g blue:&b alpha:&a];

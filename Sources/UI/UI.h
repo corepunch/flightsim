@@ -8,10 +8,16 @@
 #import "Common.h"
 
 // A screen's safe area, in scene points.
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 typedef UIEdgeInsets ScreenInsets;
 #else
 typedef NSEdgeInsets ScreenInsets;
+#endif
+#if TARGET_OS_TV
+static inline ScreenInsets TVInterfaceInsets(ScreenInsets insets, CGSize size) {
+    CGFloat scale = TVInterfaceScale(size);
+    return UIEdgeInsetsMake(insets.top / scale, insets.left / scale, insets.bottom / scale, insets.right / scale);
+}
 #endif
 
 // The campaign shop uses the same scene on desktop and touch devices.
@@ -60,7 +66,7 @@ typedef NS_ENUM(NSInteger, BriefingCommand) {
 // Full-screen campaign UI drawn over the 3D view: the mission list, the
 // briefing for one mission (story text, objectives, intel, and a tactical
 // map that steps through the briefing captions) and the debriefing.
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 typedef UIEdgeInsets BriefingInsets;
 #else
 typedef NSEdgeInsets BriefingInsets;
@@ -415,7 +421,7 @@ typedef NS_ENUM(NSInteger, UIListStyle) { UIListScrolling, UIListFitted };
 - (void)showBindings;
 @end
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 typedef UIEdgeInsets MainMenuInsets;
 #else
 typedef NSEdgeInsets MainMenuInsets;
@@ -924,6 +930,8 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size);
 - (BOOL)activateAt:(CGPoint)point;
 - (BOOL)activateAction:(NSString *)action;
 - (void)focusAction:(NSString *)action;
+// Enabled toolbar actions in reading order, with wrap at either end.
+- (NSString *)toolbarActionAfter:(NSString *)action step:(NSInteger)step;
 - (void)beginAt:(CGPoint)point;
 - (void)endPress;
 // Scrolls the Report under the point; NO when there is none there.

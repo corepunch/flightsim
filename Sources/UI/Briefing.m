@@ -18,7 +18,7 @@ static SKLabelNode *Para(CGFloat size, SKColor *c, CGFloat width) {
 }
 
 static BOOL InsetsEqual(BriefingInsets a, BriefingInsets b) {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     return UIEdgeInsetsEqualToEdgeInsets(a, b);
 #else
     return NSEdgeInsetsEqual(a, b);
@@ -759,6 +759,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
 @end
 
 @implementation Briefing {
+    NSString *_toolbarFocus, *_toolbarScreen;
     Mode _mode;
     NSUInteger _index;
     BOOL _success;
@@ -843,6 +844,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
 // Phone-sized story screens are seen from farther away relative to their size:
 // larger portraits, captions and controls.
 static const CGFloat PhoneSpeakerFont = 16;
+static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont = 21;
 
 - (NSString *)commandActionLabel:(NSString *)action {
     return [action stringByReplacingOccurrencesOfString:@"↵  " withString:@""];
@@ -851,10 +853,13 @@ static const CGFloat PhoneSpeakerFont = 16;
 // Builds this mode's screen from its tree. The builders put their content
 // into its View frames; its Report and toolbar are the tree's own.
 - (void)showScreen:(NSString *)name values:(NSDictionary<NSString *, id> *)values {
+    if (![_toolbarScreen isEqualToString:name]) _toolbarFocus = nil;
+    _toolbarScreen = name;
     _screen = [UIScreenView screenNamed:name size:self.size insets:self.contentInsets values:values delegate:self];
     if (!_screen) return;
     [self navigationAdd:_screen];
     [_screen registerHover:_hover];
+    [_screen focusAction:_toolbarFocus];
 }
 
 // The story screens' toolbar: back to the missions, the previous page, and
@@ -1323,7 +1328,7 @@ static const CGFloat PhoneSpeakerFont = 16;
 }
 
 // From the bubble's top edge to its first line of text, below the speaker's name.
-- (CGFloat)captionHeader { return [self compactStoryLayout] ? 36 : 32; }
+- (CGFloat)captionHeader { return TARGET_OS_TV ? 42 : [self compactStoryLayout] ? 36 : 32; }
 
 - (CGFloat)captionTextHeightForLines:(NSArray<StoryLine *> *)lines width:(CGFloat)width fontSize:(CGFloat)fontSize {
     SKLabelNode *speech = Para(fontSize, UIColorWithOpacity(UIWhite, 1), MAX(1, width - 32));
@@ -1345,8 +1350,8 @@ static const CGFloat PhoneSpeakerFont = 16;
     [layer addChild:panel];
     CGFloat left = CGRectGetMinX(rect) + 16, top = CGRectGetMaxY(rect);
     CGFloat width = MAX(1, rect.size.width - 32);
-    BOOL phone = [self compactStoryLayout];
-    SKLabelNode *speaker = Text(phone ? PhoneSpeakerFont : 13, UIColorWithOpacity(UIAmber, 1),
+    CGFloat speakerSize = TARGET_OS_TV ? TVSpeakerFont : [self compactStoryLayout] ? PhoneSpeakerFont : 13;
+    SKLabelNode *speaker = Text(speakerSize, UIColorWithOpacity(UIAmber, 1),
                                speakerOnRight ? SKLabelHorizontalAlignmentModeRight : SKLabelHorizontalAlignmentModeLeft);
     speaker.fontName = UIInterfaceBoldFont;
     speaker.text = line.speaker.uppercaseString;
@@ -1415,8 +1420,8 @@ static const CGFloat PhoneSpeakerFont = 16;
     BOOL narrow = size.width < size.height * 1.24;
     BOOL compact = [self compactStoryLayout];
     BOOL phone = compact && !narrow;
-    CGFloat textSize = phone ? 19 : MIN(24, MAX(14, size.width / 60));
-    CGFloat minTextSize = phone ? 15 : 12;
+    CGFloat textSize = TARGET_OS_TV ? TVDialogueFont : phone ? 19 : MIN(24, MAX(14, size.width / 60));
+    CGFloat minTextSize = TARGET_OS_TV ? TVMinDialogueFont : phone ? 15 : 12;
     [self showScreen:@"story" values:[self storyValues:action]];
     CGRect bar = _screen.bar, stage = [_screen frameOf:@"stage"];
     CGFloat floor = self.contentInsets.bottom + (compact ? 10 : 16);
@@ -1455,7 +1460,7 @@ static const CGFloat PhoneSpeakerFont = 16;
     CGRect speakerArea = CGRectMake(leftCenter - portraitWidth / 2, portraitBase, portraitWidth, portraitHeight);
     CGRect playerArea = CGRectMake(rightCenter - portraitWidth / 2, portraitBase, portraitWidth, portraitHeight);
 
-    CGFloat captionWidth = usableWidth * (narrow ? 0.94 : 0.50);
+    CGFloat captionWidth = usableWidth * (narrow ? 0.94 : TARGET_OS_TV ? 0.63 : 0.50);
     const CGFloat captionPadding = [self captionHeader] + 12;
     CGFloat tallestCaption = [self captionTextHeightForLines:lines width:captionWidth fontSize:textSize] + captionPadding;
     CGFloat faceCeiling = CGRectGetMinY(speakerArea) + portraitHeight * (1 - PortraitFaceBand) - CaptionFaceGap;
@@ -1753,10 +1758,22 @@ static const CGFloat PhoneSpeakerFont = 16;
     CGFloat keyScroll = a & scrollUp ? -54 : a & scrollDown ? 54 : 0;
     if (keyScroll && _viewport) [self scrollBy:keyScroll];
     else if (keyScroll) [_screen scrollBy:keyScroll at:RectCenter(_screen.body)];
-    if (click) {
-        CGPoint point = PointMultiply(UnboxPoint(click), self.size);
+    if (a & (InputActionPreviousControl | InputActionNextControl)) {
+        _toolbarFocus = [_screen toolbarActionAfter:_toolbarFocus step:a & InputActionPreviousControl ? -1 : 1];
+        [_screen focusAction:_toolbarFocus];
+        [[GameAudio shared] play:@"ui-hover"];
+    }
+    BOOL toolbarConfirm = _toolbarFocus && (a & InputActionConfirm);
+    if (click || toolbarConfirm) {
+        CGPoint point = click ? PointMultiply(UnboxPoint(click), self.size) : CGPointZero;
         _barInput = 0;
-        BOOL barHit = [_screen activateAt:point];
+        BOOL barHit = YES;
+        if (toolbarConfirm) {
+            a &= ~InputActionConfirm;
+            [_screen activateAction:_toolbarFocus];
+        } else {
+            barHit = [_screen activateAt:point];
+        }
         if (_barInput & InputActionConfirm) {
             if (_mode == ModeBriefing && [self hasNextBriefingPage]) {
                 _page = _pages.count - 1;

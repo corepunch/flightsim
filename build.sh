@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Builds KestrelFrontier.app. Usage: ./build.sh [run|ios-simulator|ios-device|iphone|ipad]
+# Builds KestrelFrontier.app for macOS, iOS or tvOS.
 #
 # Sources/Shared       protocol, flight model, file system and data tables (engine and game)
 # Sources/<module>     the engine: server, client, renderer, UI and the app itself
 # Games/<name>/Game    a game module: all gameplay, behind GameAPI (Sources/Shared/Shared.h)
 # Games/<name>/...     that game's data, levels, campaign and art
 #
-# GAME picks the game the app starts with, and the only one the iOS app ships.
+# GAME picks the game the app starts with. iOS ships that game and tvOS ships Kestrel Frontier.
 set -e
 cd "$(dirname "$0")"
 
@@ -31,12 +31,26 @@ fi
 APP=build/$GAME.app
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || jobs=1
 platform=
+platform_name=
+device_family=()
 case "$1" in
-    ios-simulator) platform=iphonesimulator; arch=$(uname -m) ;;
-    ios-device|iphone|ipad) platform=iphoneos; arch=arm64 ;;
+    ios-simulator) platform=iphonesimulator; platform_name=iPhoneSimulator; arch=$(uname -m) ;;
+    ios-device|iphone|ipad) platform=iphoneos; platform_name=iPhoneOS; arch=arm64 ;;
+    tvos-simulator) platform=appletvsimulator; platform_name=AppleTVSimulator; arch=$(uname -m) ;;
+    tvos-device|appletv) platform=appletvos; platform_name=AppleTVOS; arch=arm64 ;;
 esac
 if [[ -n $platform ]]; then
-    mobile=build/iOS/$platform-$arch
+    if [[ $platform == appletv* ]]; then
+        if [[ $GAME != KestrelFrontier ]]; then
+            print -u2 "The Apple TV target ships Kestrel Frontier."
+            exit 1
+        fi
+        mobile=build/tvOS/$platform-$arch
+        device_family=(--target-device tv)
+    else
+        mobile=build/iOS/$platform-$arch
+        device_family=(--target-device iphone --target-device ipad)
+    fi
     APP=$mobile/$GAME.app
     log "Building for $platform ($arch)"
     make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME"
@@ -55,14 +69,30 @@ if [[ -n $platform ]]; then
     cp "$mobile/KestrelFrontier" "$APP/"
     cp Resources/Info-iOS.plist "$APP/Info.plist"
     info_plist=$APP/Info.plist
-    plutil -insert CFBundleSupportedPlatforms -json "[\"$([[ $platform == iphoneos ]] && print iPhoneOS || print iPhoneSimulator)\"]" "$APP/Info.plist"
-    plutil -insert MinimumOSVersion -string 16.0 "$APP/Info.plist"
+    plutil -insert CFBundleSupportedPlatforms -json "[\"$platform_name\"]" "$info_plist"
+    plutil -insert MinimumOSVersion -string 16.0 "$info_plist"
     icon_info=$mobile/$GAME-AppIcon-Info.plist
-    mobile_icons="Games/$GAME/Art/Assets.xcassets"
-    [[ -d "$mobile_icons" ]] || mobile_icons=Resources/Assets.xcassets
+    if [[ $platform == appletv* ]]; then
+        for key in CFBundleShortVersionString CFBundleVersion; do
+            value=$(plutil -extract "$key" raw -o - Resources/Info-tvOS.plist)
+            plutil -replace "$key" -string "$value" "$info_plist"
+        done
+        for key in LSRequiresIPhoneOS UIRequiresFullScreen UISupportedInterfaceOrientations UILaunchScreen; do
+            plutil -remove "$key" "$info_plist"
+        done
+        plutil -replace UIDeviceFamily -json '[3]' "$info_plist"
+        plutil -insert GCSupportsControllerUserInteraction -bool YES "$info_plist"
+        plutil -insert GCSupportedGameControllers -json '[{"ProfileName":"ExtendedGamepad"}]' "$info_plist"
+        mobile_icons=Games/KestrelFrontier/Art/TVAssets.xcassets
+        app_icon='App Icon & Top Shelf Image'
+    else
+        mobile_icons="Games/$GAME/Art/Assets.xcassets"
+        [[ -d "$mobile_icons" ]] || mobile_icons=Resources/Assets.xcassets
+        app_icon=AppIcon
+    fi
     xcrun --sdk "$platform" actool --compile "$PWD/$APP" --platform "$platform" \
-        --minimum-deployment-target 16.0 --target-device iphone --target-device ipad \
-        --app-icon AppIcon --output-partial-info-plist "$PWD/$icon_info" "$PWD/$mobile_icons"
+        --minimum-deployment-target 16.0 "${device_family[@]}" \
+        --app-icon "$app_icon" --output-partial-info-plist "$PWD/$icon_info" "$PWD/$mobile_icons"
     /usr/libexec/PlistBuddy -c "Merge $icon_info" "$APP/Info.plist"
 else
     bundle_resources=$APP/Contents/Resources
@@ -88,14 +118,14 @@ if [[ $GAME != KestrelFrontier ]]; then
     plutil -replace CFBundleDisplayName -string "$game_title" "$info_plist"
     plutil -replace CFBundleIdentifier -string "com.corepunch.spacefight.${GAME:l}" "$info_plist"
 fi
-if [[ $1 == iphone || $1 == ipad ]]; then
+if [[ $1 == iphone || $1 == ipad || $1 == appletv ]]; then
     log "Signing and deploying $APP"
     python3 Tools/deploy-ios.py "$1" "$APP"
-elif [[ $platform == iphoneos ]]; then
+elif [[ $platform == iphoneos || $platform == appletvos ]]; then
     log "Built an unsigned device app; sign with an Apple Development identity and provisioning profile before installing."
 else
     log "Signing the app bundle"
-    if [[ $platform == iphonesimulator ]]; then
+    if [[ $platform == *simulator ]]; then
         codesign --force --sign - "$APP"
     else
         codesign --force --sign - "$APP" || log "Code signing failed, continuing"

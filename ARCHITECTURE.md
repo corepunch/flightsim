@@ -1,6 +1,6 @@
 # Architecture
 
-Kestrel Frontier is a space flight game for macOS and iOS, and the engine under it is
+Kestrel Frontier is a space flight game for macOS, iOS and tvOS, and the engine under it is
 meant to carry a family of flight games: each game is a data folder plus, optionally,
 its own gameplay module. The engine is Objective-C on SceneKit and SpriteKit, laid
 out after Quake 2: a server that runs the game module, a client that predicts and
@@ -56,7 +56,7 @@ headers only).
 | `Shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `Shared/ShopCore` also serve Arcline's dealer, garage and tuning. |
 | `Story/` | Campaign content and the local progress record. Progress merges unlocks and best results by level name. `App/CloudSaves.m` syncs that record through GameKit, and `App/GameCenter.m` reports the Pilot Score and the campaign's achievements from it. |
 | `UI/` | SpriteKit screens: `FrontEnd` (which screen shows), main menu, mission list/briefing/debrief (`Briefing`), loading card, pause menu, server browser, `ScreenHost` (transitions), theme, skin and motion. Every screen is a tree in `Resources/UI/screens/<name>.json`, written in the layout language of `Shared/ScreenTree/ScreenTree.h` (see [Screens](#screens)): `UIScreenView` draws its toolbar, grids, lists, menus and reports, and a scene only binds values, takes actions as the delegate and fills the frames of `View` nodes. Controls are drawn by `UISkin` (`UISkinButton`, `UISkinCard`, `UISkinPill`) in the theme's style and accent. A screen's content is a model from `Common/ScreenModels.m` (`MenuModel`, `ListModel`, `ReportModel`), built by a function from plain facts and covered by the unit checks; a view draws it (`UIReportView` for debrief, campaign end and match results, `UIListView` for the server browser and lobby, `UIMissionRows` and `UIMonitorHeader` for mission select and the briefing monitor). `--preview-ui [debrief\|failed\|end\|match\|pause\|online\|menu\|browser\|lobby\|setup\|missions\|briefing\|hangar] [width height] [file.png]` opens a screen on sample data, or saves it to a PNG. Flight controls on touch screens, pause included, are the system `GCVirtualController` (see `Input/`). |
-| `Input/` | Keyboard, mouse, controllers and the iOS virtual controller into `InputAction` and a `ControlState`; pointer events for screens (`ScreenInput`). |
+| `Input/` | Keyboard, mouse, controllers and the iOS virtual controller into `InputAction` and a `ControlState`; pointer events for screens (`ScreenInput`). Apple TV accepts extended and D-pad gamepads. |
 | `Audio/` | `GameAudio`: music, engine sound, effects, on a private queue. |
 
 `Games/<name>/Game/` is a game module (see [Games/README.md](Games/README.md) for the
@@ -122,7 +122,7 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 - Every module is linked statically into the app and registers its entry point
   by game name in `EngineRegistry` (`<Game>Register`); `GameLoader` looks the
   game up there, falling back to its base's module. The Mac app links every
-  game's module; the iOS app links its default game's.
+  game's module. The iOS and tvOS apps link the module for the game they ship.
 - Packages (`Packages/`, see [Packages/README.md](Packages/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers

@@ -21,6 +21,8 @@ typedef NS_OPTIONS(NSUInteger, InputAction) {
     InputActionTarget       = 1 << 12,  // T / stick button 6: next target
     InputActionSecondary    = 1 << 13,  // G / stick button 5: launch the secondary weapon
     InputActionMultiplayer  = 1 << 14,  // N: the LAN game browser
+    InputActionPreviousControl = 1 << 15,
+    InputActionNextControl  = 1 << 16,
 };
 
 // MARK: - ScreenInput
@@ -92,7 +94,9 @@ static inline void ScreenInputDeliver(id screen, PointerEvent e) {
 
 // A snapshot of the bindings actually used by the input backend. Screens share
 // these descriptions instead of inferring a controller layout from the platform.
-typedef NS_ENUM(NSInteger, InputScheme) { InputSchemeKeyboard, InputSchemeJoystick, InputSchemeTouch, InputSchemeGamepad };
+typedef NS_ENUM(NSInteger, InputScheme) {
+    InputSchemeKeyboard, InputSchemeJoystick, InputSchemeTouch, InputSchemeGamepad, InputSchemeDirectionalPad,
+};
 typedef NS_ENUM(NSInteger, InputHintAction) {
     InputHintSteer, InputHintSpeed, InputHintFire, InputHintSecondary, InputHintTarget,
     InputHintRoll, InputHintBoost, InputHintPause,
@@ -105,7 +109,7 @@ typedef NS_ENUM(NSInteger, InputHintAction) {
 @end
 
 typedef struct {
-    __unsafe_unretained NSString *leftStick, *rightStick, *a, *b, *y;
+    __unsafe_unretained NSString *leftStick, *rightStick, *a, *b, *y, *x, *directionPad;
     __unsafe_unretained NSString *leftTrigger, *rightTrigger, *leftShoulder, *rightShoulder, *menu;
 } InputPadSymbols;
 
@@ -161,9 +165,14 @@ typedef NS_ENUM(NSInteger, InputTouchLayout) { InputTouchLayoutFlight, InputTouc
 #if TARGET_OS_IOS
 // Select the virtual pad before enabling play controls.
 - (void)configureTouchLayout:(InputTouchLayout)layout;
-// Flight shows the virtual controller unless a physical one is connected.
+#endif
+#if TARGET_OS_IOS || TARGET_OS_TV
+// Flight changes the physical pad's bindings. On iOS it can show a virtual pad.
 - (void)setFlightInputActive:(BOOL)active;
 - (void)setApplicationActive:(BOOL)active;
+#if TARGET_OS_TV
+@property (nonatomic) BOOL prefersDirectionalPad;
+#endif
 #else
 - (void)keyDown:(NSEvent *)event;
 - (void)keyUp:(NSEvent *)event;
@@ -180,7 +189,7 @@ typedef NS_ENUM(NSInteger, InputTouchLayout) { InputTouchLayoutFlight, InputTouc
 // Menu actions (keys, buttons) since the last call, as a set.
 - (InputAction)consumeActions;
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 @property (nonatomic, readonly) BOOL mouseCaptured;
 #else
 @property (nonatomic) BOOL mouseCaptured;

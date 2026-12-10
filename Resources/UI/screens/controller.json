@@ -1,0 +1,4 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "$game" },
+    { "type": "Report", "id": "controller", "dataSource": "controller" }
+] }

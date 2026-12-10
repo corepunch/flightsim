@@ -10,7 +10,7 @@
 // SCNView that routes platform controls to Input and taps/clicks to the front end.
 @interface GameView : SCNView
 @property (nonatomic, strong) Input *input;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 // SpriteKit owns the overlay's main-thread update and draw cycle separately
 // from SceneKit's background rendering queue.
 @property (nonatomic, readonly) SKView *overlayView;

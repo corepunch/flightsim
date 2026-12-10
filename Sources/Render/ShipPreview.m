@@ -1,5 +1,5 @@
 #import <TargetConditionals.h>
-#if !TARGET_OS_IOS
+#if TARGET_OS_OSX
 #import "Render.h"
 #import "Shared.h"
 #import "Common.h"

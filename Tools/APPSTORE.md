@@ -299,9 +299,21 @@ cloud cannot be used here). Nothing is uploaded; send the packages with
 asc builds upload --app 6831063163 --ipa build/Archives/…/KestrelFrontier.ipa --wait
 asc builds upload --app 6831063163 --pkg build/Archives/…/KestrelFrontier.pkg \
     --platform MAC_OS --version X --build-number N --wait
+asc builds upload --app 6831063163 --ipa build/Archives/…/KestrelFrontier.ipa \
+    --platform TV_OS --wait
 ```
 
 and attach and submit the builds as `~/Developer/PUBLISHING.md` describes.
+
+Capture the Apple TV listing on the paired device using the production UI.
+With a gamepad connected, `Tools/Capture/record-kestrel-appletv.sh DEVICE OUTPUT_DIRECTORY [GAME_LOCALE]`
+stages native gameplay and briefing shots in a fresh directory.
+Use a 1920 × 1080 preview and matching screenshots. Open the preview with a
+capital-ship encounter, then show targeting and combat with the flight HUD. End on the
+game title. Follow the preview with a wide gameplay overview and a combat
+screenshot showing the flight HUD. Keep the shot order across locales. Verify the uploaded
+Apple TV media, share the editable version and assets for approval, and wait
+for explicit submission approval before sending the version to App Review.
 
 ## Submitting for review
 

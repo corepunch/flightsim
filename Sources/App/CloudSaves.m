@@ -1,4 +1,5 @@
 #import "App.h"
+#if !TARGET_OS_TV
 #import "Story.h"
 #import <GameKit/GameKit.h>
 
@@ -175,3 +176,4 @@ static BOOL AccountStillCurrent(SaveAccount account) {
     });
 }
 @end
+#endif

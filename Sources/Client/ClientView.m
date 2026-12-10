@@ -547,7 +547,7 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
     [_hud updateFrame:f targets:targets count:n];
     [self updateCockpit:ps controls:c];
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     NSString *controller = _input.joystickName;
     NSString *inputText = controller ? L10nFormat(@"hud.input_controller", controller) : @"";
 #else

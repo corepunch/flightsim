@@ -21,6 +21,14 @@ typedef NS_OPTIONS(NSUInteger, RenderCategory) {
     RenderCategoryBackground = 1 << 1,
 };
 
+// Kernels bounds-check their grids so older Metal GPUs can use whole threadgroups.
+static inline void RenderDispatchGrid(id<MTLComputeCommandEncoder> encoder, MTLSize grid, MTLSize group) {
+    MTLSize groups = MTLSizeMake((grid.width + group.width - 1) / group.width,
+                                 (grid.height + group.height - 1) / group.height,
+                                 (grid.depth + group.depth - 1) / group.depth);
+    [encoder dispatchThreadgroups:groups threadsPerThreadgroup:group];
+}
+
 // MARK: - CapitalView
 
 // What a capital ship, station, prop or rock looks like: a clone of the
@@ -45,7 +53,7 @@ typedef NS_OPTIONS(NSUInteger, RenderCategory) {
 
 // MARK: - PlatformImage
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 #import <UIKit/UIKit.h>
 typedef UIImage PlatformImage;
 typedef UIFont PlatformFont;
@@ -68,7 +76,7 @@ typedef NSFont PlatformFont;
 @end
 
 static inline PlatformImage *PlatformImageFromCGImage(CGImageRef image) {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     return [UIImage imageWithCGImage:image];
 #else
     return [[NSImage alloc] initWithCGImage:image size:NSZeroSize];
@@ -76,7 +84,7 @@ static inline PlatformImage *PlatformImageFromCGImage(CGImageRef image) {
 }
 
 static inline CGImageRef PlatformImageCGImage(PlatformImage *image) {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     return image.CGImage;
 #else
     return [image CGImageForProposedRect:NULL context:nil hints:nil];
@@ -84,7 +92,7 @@ static inline CGImageRef PlatformImageCGImage(PlatformImage *image) {
 }
 
 static inline PlatformImage *PlatformDrawImage(CGSize size, void (^draw)(CGContextRef, CGRect)) {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
     format.scale = 1;
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];

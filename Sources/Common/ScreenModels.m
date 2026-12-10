@@ -1,4 +1,20 @@
 #import "Common.h"
+
+#if TARGET_OS_TV
+ReportModel *GamepadConnectionReport(void) {
+    return [[ReportModel alloc] initWithBlocks:@[
+        [ReportBlock headline:L10n(@"input.controller_connect") tone:ReportToneEmphasis],
+        [ReportBlock note:L10n(@"input.controller_instructions")],
+    ]];
+}
+
+ReportModel *AppPrivacyReport(void) {
+    return [[ReportModel alloc] initWithBlocks:@[
+        [ReportBlock text:L10n(@"app.privacy_summary")],
+        [ReportBlock text:@"https://corepunch.github.io/flightsim/privacy.html"],
+    ]];
+}
+#endif
 #import "Shared.h"
 
 // MARK: - Menus

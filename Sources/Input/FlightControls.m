@@ -21,7 +21,7 @@ static float Sensitivity(Cvar *cvar) {
         _expert = [Cvar get:@"in_expert" defaultValue:@"0" flags:CVAR_ARCHIVE help:@"Horizontal stick rolls instead of yawing"];
         _horizontal = [Cvar get:@"in_sensitivityX" defaultValue:@"1" flags:CVAR_ARCHIVE help:@"Horizontal flight sensitivity (0.25..2)"];
         _vertical = [Cvar get:@"in_sensitivityY" defaultValue:@"1" flags:CVAR_ARCHIVE help:@"Vertical flight sensitivity (0.25..2)"];
-        _invert = [Cvar get:@"in_invertPitch" defaultValue:@"0" flags:CVAR_ARCHIVE help:@"Invert pitch on mouse, touch and primary stick"];
+        _invert = [Cvar get:@"in_invertPitch" defaultValue:@"0" flags:CVAR_ARCHIVE help:@"Invert vertical flight input"];
         _dynamicCamera = [Cvar get:@"cl_dynamicCamera" defaultValue:@"1" flags:CVAR_ARCHIVE
                               help:@"Chase camera looks into turns and leans with the ship (0: fixed behind it)"];
     }

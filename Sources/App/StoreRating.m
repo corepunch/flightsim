@@ -5,7 +5,9 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 BOOL StoreRatingRequest(void) {
-#if TARGET_OS_IOS
+#if TARGET_OS_TV
+    return NO;
+#elif TARGET_OS_IOS
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (scene.activationState != UISceneActivationStateForegroundActive) continue;
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
