@@ -78,6 +78,7 @@
     CGSize _laidOut;
     ScreenInsets _usedInsets;
     UIScreenView *_screen;
+    NSString *_toolbarFocus;
     InputAction _barInput;
     BOOL _settingsRequested;
     LANSetupPanel *_setup;
@@ -97,11 +98,13 @@
 }
 - (UISettingsForm *)settingsForm { return _setup.form; }
 - (void)showSetup {
+    _toolbarFocus = nil;
     _editingLobby=_stage==LANGameLobby && _hosting; _stage=LANGameSetup; _hosting=YES;
     _lines=@[]; _clicked=NO; _settingIndex=-1; [self rebuild];
 }
 - (void)showPilots:(NSArray<NSString *> *)pilots {
     if (_stage==LANGameLobby && _hosting && [_lines isEqual:pilots]) return;
+    if (_stage != LANGameLobby || !_hosting) _toolbarFocus = nil;
     _settings=LANMatchSettingsCurrent();
     _stage=LANGameLobby; _hosting=YES; _editingLobby=NO; _lines=[pilots copy]; [self rebuild];
 }
@@ -109,10 +112,12 @@
     NSArray *pilots=server.pilots ?: @[];
     BOOL same=_stage==LANGameLobby && !_hosting && [_lines isEqual:pilots] &&
         [LANMatchSettingsEncode(_settings) isEqualToString:LANMatchSettingsEncode(server.settings)];
+    if (_stage != LANGameLobby || _hosting) _toolbarFocus = nil;
     _settings=server.settings; _stage=LANGameLobby; _hosting=NO; _lines=[pilots copy];
     if (!same) [self rebuild];
 }
 - (void)showResults:(LANMatchResult)result arena:(NSString *)arena points:(NSUInteger)points hosting:(BOOL)hosting gameCenter:(BOOL)gameCenter {
+    _toolbarFocus = nil;
     _stage = LANGameResults;
     _hosting = hosting;
     _result = result;
@@ -155,6 +160,7 @@
         _statusLabel=lobby.messageLabel;
     }
     _bodyRect=_screen.body;
+    [_screen focusAction:_toolbarFocus];
 }
 - (UIScreenView *)screen:(NSString *)name values:(NSDictionary<NSString *, id> *)values {
     UIScreenView *screen=[UIScreenView screenNamed:name size:self.size insets:self.contentInsets values:values delegate:self];
@@ -187,12 +193,25 @@
 - (LANGameCommand)handle:(InputAction)actions {
     if(!CGSizeEqualToSize(_laidOut,self.size)||memcmp(&_usedInsets,&_contentInsets,sizeof _usedInsets)) [self rebuild];
     [_hover updateInScene:self]; _settingsRequested=NO;
-    BOOL headerConfirm=NO;
-    if(_clicked) {
-        CGPoint at=PointMultiply(_click,self.size); _clicked=NO; _barInput=0;
-        BOOL header=[_screen activateAt:at]; actions|=_barInput; headerConfirm=(_barInput&InputActionConfirm)!=0;
-        if(!header) [_setup click:at];
+    _barInput = 0;
+    InputAction previous = InputActionPreviousControl, next = InputActionNextControl;
+    if (_stage != LANGameSetup) { previous |= InputActionLeft; next |= InputActionRight; }
+    if (actions & (previous | next)) {
+        _toolbarFocus = [_screen toolbarActionAfter:_toolbarFocus step:actions & previous ? -1 : 1];
+        [_screen focusAction:_toolbarFocus];
+        [[GameAudio shared] play:@"ui-hover"];
+        actions &= ~(previous | next);
     }
+    if(_clicked) {
+        CGPoint at=PointMultiply(_click,self.size); _clicked=NO;
+        BOOL header=[_screen activateAt:at];
+        if(!header) [_setup click:at];
+    } else if (_toolbarFocus && (actions & InputActionConfirm)) {
+        actions &= ~InputActionConfirm;
+        [_screen activateAction:_toolbarFocus];
+    }
+    actions |= _barInput;
+    BOOL headerConfirm = (_barInput & InputActionConfirm) != 0;
     if(_settingsRequested) return LANGameCommandSettings;
     if(actions&InputActionBack) { [[GameAudio shared] play:@"ui-back"]; return LANGameCommandBack; }
     if (_stage == LANGameResults) {
@@ -201,6 +220,8 @@
     }
     if(_stage==LANGameSetup) {
         if(actions&(InputActionDown|InputActionUp)) {
+            _toolbarFocus = nil;
+            [_screen focusAction:nil];
             NSInteger count=(NSInteger)_setup.form.rowRects.count;
             _settingIndex=actions&InputActionDown ? (_settingIndex+2)%(count+1)-1 : (_settingIndex+count+1)%(count+1)-1;
             if(_settingIndex>=0) [_setup select:(NSUInteger)_settingIndex];

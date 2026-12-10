@@ -24,7 +24,7 @@ static NSString *PilotName(void) {
     static Cvar *name;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         NSString *suffix = [NSUUID.UUID.UUIDString substringToIndex:4];
         NSString *fallback = [NSString stringWithFormat:@"%@ %@", L10n(@"net.default_pilot"), suffix];
 #else
@@ -132,7 +132,8 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     HostState _state;
     NSUInteger _missionIndex;
     NSString *_freeFlight;
-    double _lastTime, _time;
+    double _lastTime, _time, _worldTime;
+    BOOL _worldPaused;
 
     dispatch_queue_t _loadQueue;
     _Atomic float _loadProgress;
@@ -199,12 +200,13 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         _renderTimings = [FrameTimings new];
         [self registerConsole];
         _loadQueue = dispatch_queue_create("KestrelFrontier.loading", DISPATCH_QUEUE_SERIAL);
-        _frontEnd = [[FrontEnd alloc] initWithSize:view.bounds.size services:self];
-        _pauseMenu = [[PauseMenu alloc] initWithSize:view.bounds.size];
-        _loading = [[Loading alloc] initWithSize:view.bounds.size];
+        _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
+        CGSize screenSize = _refresh.viewSize;
+        _frontEnd = [[FrontEnd alloc] initWithSize:screenSize services:self];
+        _pauseMenu = [[PauseMenu alloc] initWithSize:screenSize];
+        _loading = [[Loading alloc] initWithSize:screenSize];
         _frontEnd.input = _pauseMenu.input = _loading.input = input;
         [_loading showTitle:L10n(@"game.title") kicker:L10n(@"game.kicker") detail:L10n(@"game.unit")];
-        _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
         _clientView = [[ClientView alloc] initWithRefresh:_refresh input:input];
         _client = [[Client alloc] initWithView:_clientView];
         __weak Host *weakSelf = self;
@@ -237,7 +239,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         SCNScene *placeholder = [SCNScene scene];
         placeholder.background.contents = [SKColor blackColor];
         view.scene = placeholder;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         ((GameView *)view).overlayScene = _loading;
 #else
         view.overlaySKScene = _loading;
@@ -247,7 +249,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         _screens = [[ScreenHost alloc] initWithScreen:_loading install:^(SKScene *screen, SKNode *cover) {
             Host *host = weakHost;
             if (host && screen != host->_clientView.hud) [[GameAudio shared] play:@"ui-panel"];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
             ((GameView *)weakSCNView).overlayScene = screen;
             [cover removeFromParent];
 #else
@@ -262,13 +264,13 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
 #endif
         }];
         view.delegate = self;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         ((GameView *)view).overlayView.delegate = self;
 #endif
         view.playing = YES;
         view.loops = YES;
         view.rendersContinuously = YES;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         // The frame update runs on the main thread here, so the view's safe
         // area can be read as the screen enters; laid out with it, the screen
         // has no reason to rebuild (and lose its entrance) once it is shown.
@@ -301,7 +303,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
         Host *host = weak;
         if (!host) return;
         [host->_refresh printStats];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         if ([host->_view isKindOfClass:GameView.class]) {
             SKView *hud = ((GameView *)host->_view).overlayView;
             CALayer *layer = hud.layer;
@@ -760,7 +762,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (double)time { return _time; }
 - (NSString *)connectedServer { return self.remote ? _client.serverAddress.string : nil; }
-- (void)drawMenuBackdrop { [_clientView menuFrame:_time]; }
+- (void)drawMenuBackdrop { [_clientView menuFrame:_worldTime]; }
 
 - (LANBrowser *)makeLANBrowser { return [LANBrowser new]; }
 
@@ -1103,7 +1105,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 - (void)pauseFlight {
     _state = HostStatePaused;
     _client.inputSuspended = YES;
-#if !TARGET_OS_IOS
+#if TARGET_OS_OSX
     _resumeMouse = _input.mouseCaptured;
     _input.mouseCaptured = NO;
     [_input releaseAllKeys];
@@ -1118,7 +1120,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
             _state = HostStateFlying;
             _client.inputSuspended = NO;
             [self presentOverlay:_clientView.hud];
-#if !TARGET_OS_IOS
+#if TARGET_OS_OSX
             _input.mouseCaptured = _resumeMouse;
 #endif
             break;
@@ -1170,7 +1172,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [_renderTimings tick:CACurrentMediaTime()];
 }
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 // SpriteKit calls this on the main thread before updating and drawing the
 // overlay. SceneKit's lock protects only the 3D scene; it cannot serialize
 // mutations of an overlay that SceneKit renders on a different queue.
@@ -1193,7 +1195,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (void)applicationResignedActive {
     [_localMode applicationResignedActive];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     if (_localMode) {
         [_input setFlightInputActive:NO];
         _localControls = NO;
@@ -1208,14 +1210,25 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _lastTime = time;
     dt = clampf(dt, 0.0005f, 1.0f / 20.0f);
     _time += dt;
+    if (!_worldPaused) _worldTime += dt;
+    [self advanceFrame:dt];
+    BOOL paused = _state == HostStatePaused && !self.online;
+    if (_worldPaused != paused) {
+        _worldPaused = paused;
+        // The menu still renders while SceneKit holds actions and particle simulation.
+        _refresh.scene.paused = paused;
+    }
+}
+
+- (void)advanceFrame:(float)dt {
     if (_localMode) {
-        [_refresh beginFrame:_time];
+        [_refresh beginFrame:_worldTime];
         NSData *pointer = [_input.pointer drain];
         const PointerEvent *events = pointer.bytes;
         for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); ++i)
             ScreenInputDeliver(_localMode.overlay, events[i]);
         [_localMode step:dt controls:[_input poll:dt] actions:[_input consumeActions]];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         BOOL desired = _localMode.requiresPlayControls;
         if (_localControls != desired) {
             _localControls = desired;
@@ -1243,7 +1256,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); i++) ScreenInputDeliver(_screens.shown, events[i]);
     ControlState controls = [_input poll:dt];
     if (_testInput.boolValue) {   // a pilot who weaves and fires, for testing prediction
-        float t = (float)_time;
+        float t = (float)_worldTime;
         controls.pitch = sinf(t * 0.7f) * 0.8f;
         controls.yaw = sinf(t * 0.4f + 1) * 0.5f;
         controls.roll = sinf(t * 1.1f) * 0.6f;
@@ -1262,12 +1275,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     [self updateGameCenterMatch:actions];
     if (_state == HostStatePaused) {
         [self updatePause:actions];
-        // The world stays drawn behind the menu's shade. Online the match runs
-        // on, so it keeps moving; alone, the server holds, and a zero step
-        // keeps the render time where it stopped.
-        BOOL online = self.online;
-        if (_state == HostStatePaused)
-            [_client drawWithControls:(ControlState){ .hat = -1 } time:_time dt:online ? dt : 0];
+        // Only online matches keep drawing new world frames behind the menu.
+        if (_state == HostStatePaused && self.online)
+            [_client drawWithControls:(ControlState){ .hat = -1 } time:_worldTime dt:dt];
         return;
     }
     if (_state == HostStateLoading) { [self updateLoading:actions]; return; }
@@ -1283,13 +1293,16 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
         return;
     }
     if ((actions & InputActionRestart) && !self.online) { [self restartLocalFlight]; return; }
+#if TARGET_OS_TV
+    if (!_input.joystickName) { [self pauseFlight]; return; }
+#endif
     if (actions & InputActionBack) { [self pauseFlight]; return; }
 
     [_client sendInput:controls actions:actions dt:dt];
     [_server frame:dt];
     [_client readPackets];                   // this frame's snapshot, over loopback
     if (_state != HostStateFlying) return;   // the mission ended during that frame
-    [_client drawWithControls:controls time:_time dt:dt];
+    [_client drawWithControls:controls time:_worldTime dt:dt];
 }
 
 @end

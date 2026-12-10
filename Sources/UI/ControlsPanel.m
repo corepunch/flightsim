@@ -11,6 +11,9 @@
     CGFloat _contentHeight;
     NSInteger _selected;
     BOOL _hasClick, _backRequested, _showBindings, _bindingsRequested;
+#if TARGET_OS_TV
+    BOOL _showPrivacy, _privacyRequested;
+#endif
     UIScreenView *_screen;
     UIHover *_hover;
     CGPoint _click;
@@ -50,20 +53,33 @@
         GameAudio *audio = GameAudio.shared;
         [items addObject:[UISettingItem action:audio.mixTitle value:L10n(@"controls.change") action:^{ [audio cycleMix]; }]];
     }
+#if TARGET_OS_TV
+    Input *input = self.input;
+    if (input) {
+        NSString *layout = L10n(input.prefersDirectionalPad ? @"controls.controller_dpad" : @"controls.controller_automatic");
+        [items addObject:[UISettingItem choice:L10n(@"controls.controller_layout") value:layout detail:nil
+                                         action:^{ input.prefersDirectionalPad = !input.prefersDirectionalPad; }]];
+    }
+#endif
     [items addObjectsFromArray:@[
         [UISettingItem choice:L10n(@"controls.mode") value:L10n(controls.expert ? @"controls.expert" : @"controls.casual")
                        detail:L10n(controls.expert ? @"controls.expert_detail" : @"controls.casual_detail")
                        action:^{ controls.expert = !controls.expert; }],
+        [UISettingItem choice:L10n(@"controls.invert") value:L10n(controls.invertPitch ? @"controls.on" : @"controls.off")
+                       detail:nil action:^{ controls.invertPitch = !controls.invertPitch; }],
         [UISettingItem slider:L10n(@"controls.horizontal") value:controls.horizontalSensitivity minimum:0.25 maximum:2 step:0.25
                          text:percent change:^(float value) { controls.horizontalSensitivity = value; }],
         [UISettingItem slider:L10n(@"controls.vertical") value:controls.verticalSensitivity minimum:0.25 maximum:2 step:0.25
                          text:percent change:^(float value) { controls.verticalSensitivity = value; }],
-        [UISettingItem choice:L10n(@"controls.invert") value:L10n(controls.invertPitch ? @"controls.on" : @"controls.off")
-                       detail:nil action:^{ controls.invertPitch = !controls.invertPitch; }],
         [UISettingItem choice:L10n(@"controls.camera") value:L10n(controls.dynamicCamera ? @"controls.on" : @"controls.off")
                        detail:nil action:^{ controls.dynamicCamera = !controls.dynamicCamera; }],
         [UISettingItem action:L10n(@"controls.reset") value:L10n(@"controls.restore") action:^{ [controls reset]; }],
     ]];
+#if TARGET_OS_TV
+    __weak ControlsPanel *weak = self;
+    NSString *open = L10nIsRightToLeft() ? @"‹" : @"›";
+    [items addObject:[UISettingItem action:L10n(@"app.privacy_title") value:open action:^{ [weak requestPrivacy]; }]];
+#endif
     return items;
 }
 
@@ -78,6 +94,18 @@
     [self removeAllChildren];
     if (!_hover) _hover = [UIHover new];
     [_hover reset];
+#if TARGET_OS_TV
+    if (_showPrivacy) {
+        _guideSnapshot = self.input.controlGuide;
+        _screen = [UIScreenView screenNamed:@"privacy" size:_sceneSize insets:_insets
+                                     values:@{@"policy": AppPrivacyReport()} delegate:self];
+        if (_screen) [self addChild:_screen];
+        [_screen registerHover:_hover];
+        _scrollRect = CGRectZero;
+        _form = nil;
+        return;
+    }
+#endif
     _screen = [UIScreenView screenNamed:@"controls" size:_sceneSize insets:_insets values:@{
         @"title": L10n(_showBindings ? @"controls.bindings" : self.showsSoundSetting ? @"menu.options" : @"controls.title"),
         @"settings": @(!_showBindings),
@@ -160,8 +188,29 @@
 
 - (void)showBindings { _showBindings=YES; _scrollOffset=0; [self rebuild]; }
 
+#if TARGET_OS_TV
+- (void)requestPrivacy { _privacyRequested = YES; }
+
+- (void)showPrivacy {
+    _privacyRequested = NO;
+    _showPrivacy = YES;
+    _scrollOffset = 0;
+    [self rebuild];
+}
+#endif
+
 - (BOOL)handle:(InputAction)actions {
     if (_guideSnapshot != self.input.controlGuide) [self rebuild];
+#if TARGET_OS_TV
+    if (_showPrivacy) {
+        if (actions & InputActionBack) { _showPrivacy = NO; [self rebuild]; }
+        else if (actions & (InputActionUp | InputActionDown)) {
+            CGFloat delta = actions & InputActionUp ? -54 : 54;
+            [_screen scrollBy:delta at:RectCenter(_screen.body)];
+        }
+        return NO;
+    }
+#endif
     if (actions & InputActionToggleHelp) { if(_showBindings) return [self handle:InputActionBack]; [self showBindings]; return NO; }
     if (actions & InputActionBack) {
         _hasClick = NO;
@@ -179,14 +228,20 @@
         }
     }
     if (!_form) return NO;
-    if (actions & (InputActionUp | InputActionDown)) {
+    InputAction previous = InputActionUp | InputActionPreviousControl;
+    if (actions & (previous | InputActionDown | InputActionNextControl)) {
         NSInteger count = (NSInteger)_settingRects.count;
-        _form.selectedIndex = (_form.selectedIndex + ((actions & InputActionUp) ? count - 1 : 1)) % count;
+        if (!count) return NO;
+        _form.selectedIndex = (_form.selectedIndex + ((actions & previous) ? count - 1 : 1)) % count;
         _selected = _form.selectedIndex;
         [self revealSelection];
     }
     if (actions & (InputActionLeft | InputActionRight | InputActionConfirm)) {
-        if ([_form adjust:(actions & InputActionLeft) ? -1 : 1]) [self refreshSettings];
+        BOOL adjusted = [_form adjust:(actions & InputActionLeft) ? -1 : 1];
+#if TARGET_OS_TV
+        if (_privacyRequested) { [self showPrivacy]; return NO; }
+#endif
+        if (adjusted) [self refreshSettings];
     }
     return NO;
 }

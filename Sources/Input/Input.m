@@ -266,6 +266,9 @@ static NSString *AxisName(uint32_t key) {
             case kVK_DownArrow: _actions |= InputActionDown; break;
             case kVK_LeftArrow: _actions |= InputActionLeft; break;
             case kVK_RightArrow: _actions |= InputActionRight; break;
+            case kVK_Tab:
+                _actions |= event.modifierFlags & NSEventModifierFlagShift ? InputActionPreviousControl : InputActionNextControl;
+                break;
             case kVK_Return: case kVK_ANSI_KeypadEnter: _actions |= InputActionConfirm; break;
             case kVK_Escape: case kVK_ANSI_M: case kVK_Delete: _actions |= InputActionBack; break;
             case kVK_ANSI_T: _actions |= InputActionTarget; break;

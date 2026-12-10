@@ -1,16 +1,18 @@
 #import <TargetConditionals.h>
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 #import "App.h"
 #import "Refresh.h"
 #import "UI.h"
 
 @implementation GameView {
     SKView *_overlayView;
+#if TARGET_OS_IOS
     // The one touch a front-end screen is following: a tap becomes a click,
     // a drag becomes scrolling.
     UITouch *_screenTouch;
     CGPoint _touchStart, _touchLast;
     BOOL _touchDragged;
+#endif
 }
 
 - (SKView *)overlayView {
@@ -31,6 +33,10 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+#if TARGET_OS_TV
+    [self sizeOverlayScene:self.overlayScene];
+    [self updateOverlayInsets];
+#endif
     Cvar *ratio = [Cvar get:@"r_pixelRatio" defaultValue:@"2" flags:CVAR_ARCHIVE
                       help:@"3D pixels per view point; 0 uses native resolution (HUD stays native)"];
     Cvar *hudRatio = [Cvar get:@"r_hudPixelRatio" defaultValue:@"2" flags:CVAR_ARCHIVE
@@ -57,10 +63,12 @@
     [NSNotificationCenter.defaultCenter removeObserver:self];
     _input = input;
 
+#if TARGET_OS_IOS
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
     [nc addObserver:self selector:@selector(resignActive:) name:UIApplicationWillResignActiveNotification object:nil];
     [nc addObserver:self selector:@selector(becomeActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [input setApplicationActive:UIApplication.sharedApplication.applicationState == UIApplicationStateActive];
+#endif
     [self updateFlightControls];
 }
 
@@ -73,6 +81,7 @@
     [_input setFlightInputActive:flying];
 }
 
+#if TARGET_OS_IOS
 - (void)resignActive:(NSNotification *)note {
     if (_screenTouch) [_input.pointer push:(PointerEvent){ .kind = PointerEventCancel }];
     _screenTouch = nil;
@@ -82,9 +91,14 @@
 - (void)becomeActive:(NSNotification *)note {
     [_input setApplicationActive:YES];
 }
+#endif
 
 - (void)setOverlayScene:(SKScene *)scene {
+#if TARGET_OS_IOS
     _screenTouch = nil;
+#else
+    [self sizeOverlayScene:scene];
+#endif
     // SceneKit's overlay renderer walks SpriteKit nodes on its render queue,
     // outside the main-thread cycle that also owns touch and focus updates.
     [self.overlayView presentScene:scene];
@@ -96,6 +110,15 @@
 }
 
 - (SKScene *)overlayScene { return _overlayView.scene; }
+
+#if TARGET_OS_TV
+- (void)sizeOverlayScene:(SKScene *)scene {
+    CGSize size = TVInterfaceSize(self.bounds.size);
+    if (CGSizeEqualToSize(size, CGSizeZero)) return;
+    scene.scaleMode = SKSceneScaleModeAspectFit;
+    if (scene && !CGSizeEqualToSize(scene.size, size)) scene.size = size;
+}
+#endif
 
 - (UIImage *)snapshotWithOverlay {
     UIImage *world = [super snapshot];
@@ -110,6 +133,9 @@
 
 - (void)applySafeAreaTo:(SKScene *)scene {
     UIEdgeInsets safe = self.safeAreaInsets;
+#if TARGET_OS_TV
+    safe = TVInterfaceInsets(safe, self.bounds.size);
+#endif
     if ([scene isKindOfClass:PauseMenu.class]) ((PauseMenu *)scene).contentInsets = safe;
     if ([scene isKindOfClass:Loading.class]) ((Loading *)scene).contentInsets = safe;
     if ([scene isKindOfClass:MainMenu.class]) ((MainMenu *)scene).contentInsets = safe;
@@ -125,6 +151,7 @@
     [self updateOverlayInsets];
 }
 
+#if TARGET_OS_IOS
 - (CGPoint)fractionForPoint:(CGPoint)point {
     CGRect bounds = self.bounds;
     return CGPointMake((point.x - CGRectGetMinX(bounds)) / CGRectGetWidth(bounds),
@@ -181,5 +208,6 @@
     if (_screenTouch && [touches containsObject:_screenTouch]) _screenTouch = nil;
     [super touchesCancelled:touches withEvent:event];
 }
+#endif
 @end
 #endif

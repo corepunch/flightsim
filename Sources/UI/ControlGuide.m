@@ -7,7 +7,7 @@ static SKTexture *SymbolTexture(NSString *name) {
     if (cache[name]) return cache[name];
     // SF Symbols supplies the exact letterforms used by Apple's virtual pad.
     NSString *filled = [name hasSuffix:@".circle"] ? [name stringByAppendingString:@".fill"] : name;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:64 weight:UIImageSymbolWeightRegular];
     UIImage *source = [UIImage systemImageNamed:filled withConfiguration:size] ?: [UIImage systemImageNamed:name withConfiguration:size];
     if (!source) return nil;

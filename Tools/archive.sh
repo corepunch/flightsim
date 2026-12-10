@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds a signed App Store package. Usage: Tools/archive.sh ios|macos|racing-ios
+# Builds a signed App Store package. Usage: Tools/archive.sh ios|tvos|macos|racing-ios
 #
 # ios         build/Archives/<app>-ios-<version>-<build>/<app>.ipa
 # macos       build/Archives/<app>-macos-<version>-<build>/<app>.pkg (Apple silicon)
@@ -23,10 +23,12 @@ entitlements=()
 case $product in
     ios)        platform=ios; ./build.sh ios-device; app=build/iOS/iphoneos-arm64/KestrelFrontier.app
                 entitlements=(Resources/KestrelFrontier-iOS.entitlements) ;;
+    tvos)       platform=tvos; ./build.sh tvos-device; app=build/tvOS/appletvos-arm64/KestrelFrontier.app
+                entitlements=(Resources/KestrelFrontier-tvOS.entitlements) ;;
     macos)      platform=macos; ./build.sh; app=build/${GAME:-KestrelFrontier}.app
                 entitlements=(Resources/KestrelFrontier-macOS.entitlements) ;;
     racing-ios) platform=ios; make -C Games/Racing ios-build; app=Games/Racing/build/ios/iphoneos-arm64/Racing.app ;;
-    *)          print -u2 "Usage: Tools/archive.sh ios|macos|racing-ios"; exit 2 ;;
+    *)          print -u2 "Usage: Tools/archive.sh ios|tvos|macos|racing-ios"; exit 2 ;;
 esac
 info=$app/Info.plist
 [[ $platform == macos ]] && info=$app/Contents/Info.plist
@@ -43,7 +45,7 @@ ditto "$app" "$staged"
 
 # Keep the debug information beside the package for symbolicating crash reports,
 # then strip the shipped binaries as Xcode's Release configuration does.
-if [[ $platform == ios ]]; then
+if [[ $platform != macos ]]; then
     binaries=("$staged/$name")
 else
     binaries=("$staged/Contents/MacOS/$name")
@@ -55,7 +57,7 @@ done
 
 python3 Tools/sign-distribution.py "$platform" "$staged" $entitlements
 
-if [[ $platform == ios ]]; then
+if [[ $platform != macos ]]; then
     mkdir "$out/Payload"
     ditto "$staged" "$out/Payload/${staged:t}"
     package=$out/$name.ipa

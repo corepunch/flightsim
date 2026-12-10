@@ -12,7 +12,7 @@ void UISetCenteredButtonText(SKLabelNode *label, NSString *text) {
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
     paragraph.alignment = NSTextAlignmentCenter;
     paragraph.lineBreakMode = label.lineBreakMode;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     UIFont *font = [UIFont fontWithName:label.fontName size:label.fontSize] ?: [UIFont systemFontOfSize:label.fontSize];
 #else
     NSFont *font = [NSFont fontWithName:label.fontName size:label.fontSize] ?: [NSFont systemFontOfSize:label.fontSize];

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign, install, and launch a FlightSim build on a physical iOS device."""
+"""Sign, install, and launch a FlightSim build on a physical iOS or tvOS device."""
 
 import argparse
 from datetime import datetime, timezone
@@ -22,10 +22,16 @@ def select_device(family, requested):
     candidates = []
     for device in devices:
         hardware = device.get('hardwareProperties', {})
-        if hardware.get('reality') != 'physical' or not hardware.get('udid'):
+        if not hardware.get('udid'):
             continue
-        if (hardware.get('deviceType', '').lower() != family
-                and family not in hardware.get('marketingName', '').lower()):
+        if family == 'appletv':
+            if (hardware.get('platform', '').lower() != 'tvos'
+                    or hardware.get('reality') == 'simulated'
+                    or device.get('connectionProperties', {}).get('pairingState') != 'paired'):
+                continue
+        elif (hardware.get('reality') != 'physical'
+              or (hardware.get('deviceType', '').lower() != family
+                  and family not in hardware.get('marketingName', '').lower())):
             continue
         name = device.get('deviceProperties', {}).get('name')
         if not requested or requested in (device['identifier'], hardware['udid'], name):
@@ -43,7 +49,7 @@ def select_device(family, requested):
     return candidates[0]
 
 
-def signing_profile(bundle_id, udid):
+def signing_profile(bundle_id, udid, platform='iOS'):
     identities = subprocess.check_output(['security', 'find-identity', '-v', '-p', 'codesigning'], text=True)
     fingerprints = set(re.findall(r'^\s*\d+\) ([0-9A-F]{40})\s+"Apple Development:', identities, re.MULTILINE))
     if not fingerprints:
@@ -69,7 +75,7 @@ def signing_profile(bundle_id, udid):
         expires = profile.get('ExpirationDate')
         if (not team or (requested_team and requested_team != team)
                 or not expires or expires <= now or not entitlements.get('get-task-allow')
-                or 'iOS' not in profile.get('Platform', []) or udid not in profile.get('ProvisionedDevices', [])):
+                or platform not in profile.get('Platform', []) or udid not in profile.get('ProvisionedDevices', [])):
             continue
         allowed_id = entitlements.get('application-identifier', '')
         prefix, _, _ = allowed_id.partition('.')
@@ -95,7 +101,7 @@ def signing_profile(bundle_id, udid):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('family', choices=('iphone', 'ipad'))
+    parser.add_argument('family', choices=('iphone', 'ipad', 'appletv'))
     parser.add_argument('app', type=Path)
     args = parser.parse_args()
     app = args.app.resolve()
@@ -105,7 +111,8 @@ def main():
 
     device = select_device(args.family, os.environ.get('DEVICE'))
     print('Selected ' + device['deviceProperties']['name'], flush=True)
-    profile, identity, entitlements = signing_profile(bundle_id, device['hardwareProperties']['udid'])
+    platform = 'tvOS' if args.family == 'appletv' else 'iOS'
+    profile, identity, entitlements = signing_profile(bundle_id, device['hardwareProperties']['udid'], platform)
 
     if bundle_id != info['CFBundleIdentifier']:
         info['CFBundleIdentifier'] = bundle_id

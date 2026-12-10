@@ -1,7 +1,7 @@
 #import "UI.h"
 #import "Audio.h"
 #import "Common.h"
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 #import <UIKit/UIKit.h>
 typedef UIFont UIMotionFont;
 #else
@@ -37,7 +37,7 @@ static BOOL SystemReducesMotion(void) {
     });
     NSString *override = c.string;
     if (override.length) return c.boolValue;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     return UIAccessibilityIsReduceMotionEnabled();
 #else
     return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
@@ -736,7 +736,7 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size) {
     [overlay addChild:face];
     overlay.alpha = 0;
     [button addChild:overlay];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     [_rects addObject:[NSValue valueWithCGRect:rect]];
 #else
     [_rects addObject:[NSValue valueWithRect:rect]];
@@ -760,7 +760,7 @@ NSTimeInterval UIMotionPowerDown(SKNode *stage, CGSize size) {
     CGPoint point = [self pointIn:scene];
     NSInteger hit = -1;
     for (NSUInteger i = 0; i < _rects.count; i++)
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         if (CGRectContainsPoint(_rects[i].CGRectValue, point)) { hit = (NSInteger)i; break; }
 #else
         if (CGRectContainsPoint(_rects[i].rectValue, point)) { hit = (NSInteger)i; break; }

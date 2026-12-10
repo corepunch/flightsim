@@ -746,7 +746,7 @@ static SKShapeNode *Bracket(void) {
 }
 
 - (void)showMessage:(NSString *)text from:(NSString *)from {
-    SKLabelNode *l = Label(15, SKLabelHorizontalAlignmentModeCenter);
+    SKLabelNode *l = Label(TARGET_OS_TV ? 20 : 15, SKLabelHorizontalAlignmentModeCenter);
     l.text = from.length ? [NSString stringWithFormat:@"%@: %@", [from uppercaseString], text] : text;
     l.fontColor = [SKColor colorWithRed:0.85 green:0.95 blue:1 alpha:1];
     [_messagePanel addChild:l];

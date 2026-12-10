@@ -44,7 +44,7 @@ static const CGFloat MinimumRowHeight = 30;
 
 - (instancetype)initWithSize:(CGSize)size {
     if ((self = [super initWithSize:size])) {
-        _touchNavigationEnabled = TARGET_OS_IOS;
+        _touchNavigationEnabled = TARGET_OS_IOS || TARGET_OS_TV;
         self.scaleMode = SKSceneScaleModeResizeFill;
         // The backdrop is a sprite rather than the scene colour so the menu
         // can fade as a whole over whatever is behind it.
@@ -577,7 +577,8 @@ static const CGFloat MinimumRowHeight = 30;
 
     NSUInteger count = [self rowCount];
     if (actions & (InputActionUp | InputActionDown)) [[GameAudio shared] play:@"ui-hover"];
-    NSInteger step = (actions & InputActionDown ? 1 : 0) - (actions & InputActionUp ? 1 : 0);
+    NSInteger step = (actions & (InputActionDown | InputActionNextControl) ? 1 : 0)
+                   - (actions & (InputActionUp | InputActionPreviousControl) ? 1 : 0);
     if (step && _menu.choices.count) { _selected = [_menu indexByMoving:step from:_selected]; [self reselect]; }
     BOOL shortcut = [_shortcuts activateAt:click];
     if (shortcut) actions |= InputActionConfirm;
@@ -615,7 +616,7 @@ static const CGFloat MinimumRowHeight = 30;
     return MainMenuCommandNone;
 }
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 - (void)update:(NSTimeInterval)time {
     [self refreshLayout];
 }

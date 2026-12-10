@@ -20,6 +20,7 @@ import tempfile
 
 PROFILE_DIRECTORIES = ('Library/Developer/Xcode/UserData/Provisioning Profiles',
                        'Library/MobileDevice/Provisioning Profiles')
+PROFILE_PLATFORMS = {'ios': 'iOS', 'tvos': 'tvOS', 'macos': 'OSX'}
 
 
 def distribution_identities():
@@ -32,7 +33,7 @@ def app_store_profile(platform, bundle_id, identities):
     chosen = os.environ.get('PROFILE')
     paths = [Path(chosen).expanduser()] if chosen else [
         path for directory in PROFILE_DIRECTORIES
-        for path in (Path.home() / directory).glob('*.mobileprovision' if platform == 'ios' else '*.provisionprofile')]
+        for path in (Path.home() / directory).glob('*.provisionprofile' if platform == 'macos' else '*.mobileprovision')]
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     candidates = []
     for path in paths:
@@ -44,7 +45,7 @@ def app_store_profile(platform, bundle_id, identities):
         team = granted.get('com.apple.developer.team-identifier')
         app_id = granted.get('application-identifier') or granted.get('com.apple.application-identifier')
         # Development and ad hoc profiles name devices; App Store profiles name none.
-        if (('iOS' if platform == 'ios' else 'OSX') not in profile.get('Platform', [])
+        if (PROFILE_PLATFORMS[platform] not in profile.get('Platform', [])
                 or 'ProvisionedDevices' in profile or profile.get('ProvisionsAllDevices')
                 or granted.get('get-task-allow') or app_id != f'{team}.{bundle_id}'
                 or profile.get('ExpirationDate', now) <= now):
@@ -67,7 +68,7 @@ def entitlements_for(platform, source, profile):
     granted = profile['Entitlements']
     team = granted['com.apple.developer.team-identifier']
     entitlements['com.apple.developer.team-identifier'] = team
-    if platform == 'ios':
+    if platform != 'macos':
         entitlements['application-identifier'] = granted['application-identifier']
         entitlements['get-task-allow'] = False
         if granted.get('beta-reports-active'):
@@ -84,18 +85,18 @@ def entitlements_for(platform, source, profile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('platform', choices=('ios', 'macos'))
+    parser.add_argument('platform', choices=tuple(PROFILE_PLATFORMS))
     parser.add_argument('app', type=Path)
     parser.add_argument('entitlements', type=Path, nargs='?', help='the app\'s entitlements; none when omitted')
     args = parser.parse_args()
     app = args.app.resolve()
-    contents = app if args.platform == 'ios' else app / 'Contents'
+    contents = app / 'Contents' if args.platform == 'macos' else app
     bundle_id = plistlib.loads((contents / 'Info.plist').read_bytes())['CFBundleIdentifier']
 
     identities = distribution_identities()
     path, profile, fingerprint = app_store_profile(args.platform, bundle_id, identities)
     print(f'Signing {bundle_id} with "{identities[fingerprint]}" and "{profile["Name"]}"', flush=True)
-    embedded = contents / ('embedded.mobileprovision' if args.platform == 'ios' else 'embedded.provisionprofile')
+    embedded = contents / ('embedded.provisionprofile' if args.platform == 'macos' else 'embedded.mobileprovision')
     embedded.write_bytes(path.read_bytes())
 
     sign = ['codesign', '--force', '--sign', fingerprint, '--timestamp=none', '--generate-entitlement-der']

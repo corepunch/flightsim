@@ -18,6 +18,9 @@ typedef struct {
 
 @implementation ShopWallet {
     NSURL *_url;
+#if TARGET_OS_TV
+    NSString *_defaultsKey;
+#endif
     WalletState _state;
     BOOL _readable;
 }
@@ -30,44 +33,63 @@ typedef struct {
         if (!wallets) wallets = [NSMutableDictionary dictionary];
         ShopWallet *wallet = wallets[game];
         if (!wallet) {
+#if TARGET_OS_TV
+            wallet = [[self alloc] initWithDefaultsKey:[@"SFHangarWallet." stringByAppendingString:game]];
+#else
             NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
                                                                    inDomains:NSUserDomainMask].firstObject;
             NSURL *directory = [support URLByAppendingPathComponent:game isDirectory:YES];
             wallet = [[self alloc] initWithURL:[directory URLByAppendingPathComponent:@"hangar.json"]];
+#endif
             wallets[game] = wallet;
         }
         return wallet;
     }
 }
 
+#if TARGET_OS_TV
+- (instancetype)initWithDefaultsKey:(NSString *)key {
+    if ((self = [super init])) {
+        _defaultsKey = [key copy];
+        id value = [NSUserDefaults.standardUserDefaults objectForKey:key];
+        [self loadData:[value isKindOfClass:NSData.class] ? value : nil missing:value == nil];
+    }
+    return self;
+}
+#endif
+
 - (instancetype)initWithURL:(NSURL *)url {
     if ((self = [super init])) {
         _url = url;
         NSError *error;
         NSData *bytes = [NSData dataWithContentsOfURL:url options:0 error:&error];
-        id data = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:&error] : nil;
-        _readable = [data isKindOfClass:NSDictionary.class] ||
-            (!bytes && error.code == NSFileReadNoSuchFileError && [error.domain isEqualToString:NSCocoaErrorDomain]);
-        if (!_readable) NSLog(@"Cannot read shop wallet %@: %@", url.lastPathComponent, error.localizedDescription);
-        _state.credits = JSONNumber(data, @"credits");
-        _state.purchased = [NSSet setWithArray:JSONArray(data, @"purchased") ?: @[]];
-        NSMutableSet<NSString *> *transactions = [NSMutableSet set];
-        for (id value in JSONArray(data, @"transactions") ?: @[]) {
-            if ([value isKindOfClass:NSString.class]) [transactions addObject:value];
-            else if ([value isKindOfClass:NSNumber.class]) [transactions addObject:[value stringValue]];
-        }
-        _state.transactions = [transactions copy];
-        _state.loadout = (CampaignHangarLoadout){
-            .ship = JSONInt(data, @"ship", 0), .enabled = true,
-            .upgrades = JSONNumber(data, @"equipped") ? [data[@"equipped"] unsignedIntValue] :
-                (JSONInt(data, @"upgrades", 0) & 31u) << 3,
-        };
-        NSMutableDictionary *stars = [JSONObject(data, @"missionStars") mutableCopy] ?: [NSMutableDictionary dictionary];
-        // The first iOS wallet recorded completion without recording stars.
-        for (NSString *mission in JSONStrings(data, @"rewardedMissions")) if (!stars[mission]) stars[mission] = @3;
-        _state.missionStars = [stars copy];
+        BOOL missing = !bytes && error.code == NSFileReadNoSuchFileError && [error.domain isEqualToString:NSCocoaErrorDomain];
+        [self loadData:bytes missing:missing];
     }
     return self;
+}
+
+- (void)loadData:(NSData *)bytes missing:(BOOL)missing {
+    id data = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : nil;
+    _readable = missing || [data isKindOfClass:NSDictionary.class];
+    if (!_readable) NSLog(@"Cannot read shop wallet");
+    _state.credits = JSONNumber(data, @"credits");
+    _state.purchased = [NSSet setWithArray:JSONArray(data, @"purchased") ?: @[]];
+    NSMutableSet<NSString *> *transactions = [NSMutableSet set];
+    for (id value in JSONArray(data, @"transactions") ?: @[]) {
+        if ([value isKindOfClass:NSString.class]) [transactions addObject:value];
+        else if ([value isKindOfClass:NSNumber.class]) [transactions addObject:[value stringValue]];
+    }
+    _state.transactions = [transactions copy];
+    _state.loadout = (CampaignHangarLoadout){
+        .ship = JSONInt(data, @"ship", 0), .enabled = true,
+        .upgrades = JSONNumber(data, @"equipped") ? [data[@"equipped"] unsignedIntValue] :
+            (JSONInt(data, @"upgrades", 0) & 31u) << 3,
+    };
+    NSMutableDictionary *stars = [JSONObject(data, @"missionStars") mutableCopy] ?: [NSMutableDictionary dictionary];
+    // The first iOS wallet recorded completion without recording stars.
+    for (NSString *mission in JSONStrings(data, @"rewardedMissions")) if (!stars[mission]) stars[mission] = @3;
+    _state.missionStars = [stars copy];
 }
 
 // Call with the wallet locked. A failed write leaves the live balance and inventory intact.
@@ -79,7 +101,16 @@ typedef struct {
         @"transactions": state.transactions.allObjects, @"missionStars": state.missionStars,
         @"ship": @(state.loadout.ship), @"equipped": @(state.loadout.upgrades),
     } options:0 error:&error];
-    if (!data || ![NSFileManager.defaultManager createDirectoryAtURL:_url.URLByDeletingLastPathComponent
+    if (!data) {
+        NSLog(@"Cannot encode shop wallet: %@", error.localizedDescription);
+        return NO;
+    }
+#if TARGET_OS_TV
+    // Apple TV's app files are purgeable. Store the complete wallet as one preference.
+    if (_defaultsKey) [NSUserDefaults.standardUserDefaults setObject:data forKey:_defaultsKey];
+    else
+#endif
+    if (![NSFileManager.defaultManager createDirectoryAtURL:_url.URLByDeletingLastPathComponent
                                         withIntermediateDirectories:YES attributes:nil error:&error] ||
         ![data writeToURL:_url options:NSDataWritingAtomic error:&error]) {
         NSLog(@"Cannot save shop wallet %@: %@", _url.lastPathComponent, error.localizedDescription);

@@ -2,7 +2,7 @@
 #import "Shared.h"
 #import "Common.h"
 #import <TargetConditionals.h>
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 #import <UIKit/UIKit.h>
 #else
 #import <Cocoa/Cocoa.h>
@@ -163,7 +163,7 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
         // Do not block the renderer on compressed-file preparation.
         dispatch_async(_queue, ^{
             self->_radio = [RadioChannel new];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
             NSError *error;
             [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryAmbient error:&error];
             if (error) NSLog(@"Audio session: %@", error);
@@ -193,7 +193,7 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
             self->_boost = [self load:@"boost" loop:YES];
         });
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         NSString *off = UIApplicationWillResignActiveNotification, *on = UIApplicationDidBecomeActiveNotification;
         [_observers addObject:[nc addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:nil
             usingBlock:^(NSNotification *n) {

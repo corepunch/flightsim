@@ -6,7 +6,7 @@
 
 static NSString *const PilotLeaderboard = @"com.corepunch.spacefight.pilot_score";
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 typedef UIViewController GameCenterSignIn;
 #else
 typedef NSViewController GameCenterSignIn;
@@ -39,7 +39,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 @implementation GameCenter {
     __weak SCNView *_view;
     GameCenterSignIn *_signIn;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     __weak UIViewController *_presentedSignIn;
 #endif
     GKGameCenterViewController *_dashboard;
@@ -75,7 +75,9 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 - (void)startAuthentication {
     if (_started) return;
     _started = YES;
+#if !TARGET_OS_TV
     _cloudSaves = [CloudSaves new];
+#endif
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(progressChanged:)
                                                 name:ProgressDidChange object:nil];
     [self authenticate];
@@ -312,7 +314,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
     BOOL multiplayer = panel == GameCenterPanelMatchmaker;
     NSString *title = L10n(multiplayer ? @"menu.game_center" : @"menu.leaderboards");
     NSString *unavailable = L10n(multiplayer ? @"net.game_center_unavailable" : @"score.unavailable");
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     UIViewController *presenter = _view.window.rootViewController;
     if (!presenter) return;
     UIViewController *presented = presenter.presentedViewController;
@@ -327,7 +329,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
     if (_signIn) {
         GameCenterSignIn *controller = _signIn;
         _signIn = nil;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         _presentedSignIn = controller;
         [presenter presentViewController:controller animated:YES completion:nil];
 #else
@@ -359,7 +361,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
     _dashboard = [[GKGameCenterViewController alloc] initWithLeaderboardID:PilotLeaderboard
                  playerScope:GKLeaderboardPlayerScopeGlobal timeScope:GKLeaderboardTimeScopeAllTime];
     _dashboard.gameCenterDelegate = self;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     _dashboard.modalInPresentation = YES;
     [presenter presentViewController:_dashboard animated:YES completion:nil];
 #else
@@ -373,7 +375,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 }
 
 - (void)gameCenterViewControllerDidFinish:(GKGameCenterViewController *)controller {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     [controller dismissViewControllerAnimated:YES completion:^{
         self->_dashboard = nil;
         [self openIfRequested];
@@ -397,7 +399,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
     }
     if (_matchmaker) {
         _matchmaker.matchmakerDelegate = self;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
         _matchmaker.modalInPresentation = YES;
         [_view.window.rootViewController presentViewController:_matchmaker animated:YES completion:nil];
         return;
@@ -414,7 +416,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 - (void)dismissMatchmaker:(GKMatchmakerViewController *)controller then:(void (^)(void))completion {
     if (_matchmaker != controller || controller.matchmakerDelegate != self) return;
     controller.matchmakerDelegate = nil;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     [controller dismissViewControllerAnimated:YES completion:^{
         self->_matchmaker = nil;
         if (completion) completion();
@@ -454,7 +456,7 @@ typedef NS_ENUM(NSInteger, GameCenterPanel) {
 
 - (void)showNotice:(NSString *)message title:(NSString *)title {
     if (!_view.window) return;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     UIViewController *presenter = _view.window.rootViewController;
     if (presenter.presentedViewController) return;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];

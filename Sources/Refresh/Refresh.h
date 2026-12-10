@@ -108,7 +108,7 @@ typedef struct {
     NSString *label;
 } HUDTarget;
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
 typedef UIEdgeInsets HUDInsets;
 #else
 typedef NSEdgeInsets HUDInsets;

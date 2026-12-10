@@ -116,7 +116,9 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 
 - (CGSize)viewSize {
     id<SCNSceneRenderer> r = _renderer;
-#if TARGET_OS_IOS
+#if TARGET_OS_TV
+    if ([(id)r isKindOfClass:UIView.class]) return TVInterfaceSize(((UIView *)r).bounds.size);
+#elif TARGET_OS_IOS
     if ([(id)r isKindOfClass:UIView.class]) return ((UIView *)r).bounds.size;
 #else
     if ([(id)r isKindOfClass:NSView.class]) return ((NSView *)r).bounds.size;
@@ -134,10 +136,12 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
             if (drawable.width > 0 && drawable.height > 0) return drawable;
         }
     }
-    CGSize size = self.viewSize;
-#if TARGET_OS_IOS
-    CGFloat scale = [(id)r isKindOfClass:UIView.class] ? ((UIView *)r).contentScaleFactor : 1;
+#if TARGET_OS_IOS || TARGET_OS_TV
+    UIView *view = [(id)r isKindOfClass:UIView.class] ? (UIView *)r : nil;
+    CGSize size = view ? view.bounds.size : _size;
+    CGFloat scale = view ? view.contentScaleFactor : 1;
 #else
+    CGSize size = self.viewSize;
     CGFloat scale = [(id)r isKindOfClass:NSView.class] ? ((NSView *)r).window.backingScaleFactor : 1;
 #endif
     return CGSizeMake(size.width * MAX(scale, 1), size.height * MAX(scale, 1));
@@ -156,7 +160,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     BOOL post = [(id)_renderer conformsToProtocol:@protocol(SCNTechniqueSupport)] && ((id<SCNTechniqueSupport>)_renderer).technique;
     NSLog(@"Render pipeline: post-process %@, colour pixel format %lu",
           !post ? @"off" : _environment ? @"on (display-ready scene)" : @"on (half-float scene)", (unsigned long)_renderer.colorPixelFormat);
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     if ([(id)_renderer isKindOfClass:SCNView.class]) {
         SCNView *view = (SCNView *)_renderer;
         NSLog(@"Render target: %@ pixels, %.2f pixels/point, mesh sky",
@@ -271,7 +275,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     [SCNTransaction begin];
     [SCNTransaction setDisableActions:YES];
     _scene = [SCNScene scene];
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
     _scene.background.contents = UIColor.blackColor;
 #else
     _scene.background.contents = NSColor.blackColor;

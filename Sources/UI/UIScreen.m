@@ -341,6 +341,17 @@ static NSString *Shout(NSString *text) { return text.localizedUppercaseString; }
 
 #pragma mark - Input
 
+- (NSString *)toolbarActionAfter:(NSString *)action step:(NSInteger)step {
+    NSMutableArray<NSString *> *actions = [NSMutableArray array];
+    for (UIScreenControl *control in _controls)
+        if (control.enabled) [actions addObject:control.action];
+    NSInteger count = actions.count;
+    if (!count) return nil;
+    NSUInteger found = [actions indexOfObject:action ?: @""];
+    NSInteger index = found == NSNotFound ? (step < 0 ? 0 : count - 1) : (NSInteger)found;
+    return actions[(index + (step < 0 ? -1 : 1) + count) % count];
+}
+
 - (BOOL)activateAction:(NSString *)action {
     for (UIScreenControl *control in _controls) {
         if (control.enabled && [control.action isEqualToString:action]) {

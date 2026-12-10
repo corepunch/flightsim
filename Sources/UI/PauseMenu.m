@@ -122,7 +122,8 @@ static PauseCommand CommandFor(NSString *itemId) {
         return PauseCommandNone;
     }
     if (actions & InputActionBack) return PauseCommandResume;
-    NSInteger step = (actions & InputActionDown ? 1 : 0) - (actions & InputActionUp ? 1 : 0);
+    NSInteger step = (actions & (InputActionDown | InputActionNextControl) ? 1 : 0)
+                   - (actions & (InputActionUp | InputActionPreviousControl) ? 1 : 0);
     if (step && _menu.choices.count) { _selected = [_menu indexByMoving:step from:_selected]; [self rebuild]; }
     if (_hasClick) {
         _hasClick = NO;
