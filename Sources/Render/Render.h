@@ -390,7 +390,7 @@ typedef struct {
 // MARK: - SpaceSky
 
 // A vertex-coloured nebula mesh with shader stars and an analytic planet.
-// The sky and dust follow the camera without allocating sky textures.
+// The sky and dust follow the camera. A small cube map lights the scene.
 @interface SpaceSky : NSObject
 
 // With `hdr` the sun and stars are written as scene-linear light, many times brighter
@@ -402,6 +402,7 @@ typedef struct {
 @property (nonatomic, readonly) BOOL hdr;
 @property (nonatomic, readonly) simd_float3 sunDirection;    // toward the sun
 @property (nonatomic, readonly) simd_float3 planetDirection;
+@property (nonatomic, readonly) NSArray<PlatformImage *> *lightingEnvironment;
 
 // Infinite field of dust streaks that wraps around the camera.
 - (SCNNode *)makeDustNode;

@@ -29,6 +29,44 @@ static simd_float3 SkyRandom(uint32_t index, uint32_t seed) {
     return __builtin_convertvector(v, simd_float3) * (1.0f / 4294967295.0f);
 }
 
+// Use the nebula and galactic band as a soft light source. The direct light
+// already represents the sun, and the base radiance keeps dark hulls legible.
+static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky, unsigned side) {
+    enum { Edge = 16, Channels = 4, RowBytes = Edge * Channels };
+    const simd_float3 base = {0.082f, 0.12f, 0.19f};
+    NSMutableArray<PlatformImage *> *faces = [NSMutableArray arrayWithCapacity:6];
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    for (unsigned face = 0; face < 6; face++) {
+        uint8_t pixels[Edge * RowBytes];
+        const simd_half4 *faceColours = sky + face * side * side;
+        for (unsigned y = 0; y < Edge; y++) {
+            unsigned sy = (2 * y + 1) * (side - 1) / (2 * Edge);
+            for (unsigned x = 0; x < Edge; x++) {
+                unsigned sx = (2 * x + 1) * (side - 1) / (2 * Edge);
+                simd_float3 skyColour = __builtin_convertvector(faceColours[sy * side + sx].xyz, simd_float3);
+                simd_float3 radiance = base + skyColour / (1.0f + skyColour);
+                uint8_t *pixel = pixels + y * RowBytes + x * Channels;
+                for (unsigned channel = 0; channel < 3; channel++) {
+                    float srgb = 1.055f * powf(fminf(radiance[channel], 1), 1 / 2.4f) - 0.055f;
+                    pixel[channel] = (uint8_t)lroundf(255 * srgb);
+                }
+                pixel[3] = 255;
+            }
+        }
+        NSData *bytes = [NSData dataWithBytes:pixels length:sizeof(pixels)];
+        CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)bytes);
+        CGImageRef image = CGImageCreate(Edge, Edge, 8, 32, RowBytes, colorSpace,
+                                         kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast,
+                                         provider, NULL, YES, kCGRenderingIntentDefault);
+        CGDataProviderRelease(provider);
+        if (!image) break;
+        [faces addObject:PlatformImageFromCGImage(image)];
+        CGImageRelease(image);
+    }
+    CGColorSpaceRelease(colorSpace);
+    return faces.count == 6 ? faces : nil;
+}
+
 @implementation SpaceSky
 
 - (SCNMaterial *)materialWithLibrary:(id<MTLLibrary>)library vertex:(NSString *)vertex
@@ -121,6 +159,7 @@ static simd_float3 SkyRandom(uint32_t index, uint32_t seed) {
     [commands commit];
     [commands waitUntilCompleted];
     if (commands.error) NSLog(@"SpaceSky: mesh colours failed: %@", commands.error);
+    else _lightingEnvironment = SkyLightingEnvironment(colours.contents, side);
     SCNGeometrySource *positionSource = [SCNGeometrySource geometrySourceWithBuffer:directions vertexFormat:MTLVertexFormatFloat3
         semantic:SCNGeometrySourceSemanticVertex vertexCount:count dataOffset:0 dataStride:sizeof(simd_float3)];
     SCNGeometrySource *colourSource = [SCNGeometrySource geometrySourceWithBuffer:colours vertexFormat:MTLVertexFormatHalf4
@@ -174,7 +213,7 @@ static simd_float3 SkyRandom(uint32_t index, uint32_t seed) {
     starNode.castsShadow = NO;
     starNode.renderingOrder = -999;
     [_node addChildNode:starNode];
-    NSLog(@"SpaceSky: %u coloured vertices, %u shader stars, %.1f MiB buffers, no sky textures", count, starCount,
+    NSLog(@"SpaceSky: %u coloured vertices, %u shader stars, %.1f MiB buffers", count, starCount,
           (directions.length + colours.length + indices.length + stars.length + starColours.length) / 1048576.0);
     return self;
 }
