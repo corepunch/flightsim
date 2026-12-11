@@ -184,8 +184,9 @@ static UIImage *RenderImage(NSInteger w, NSInteger h, simd_float3 (^shade)(float
 }
 static TextureSet *Bake(NSInteger w, NSInteger h, float bump, Texel (^shade)(float, float)) {
     NSUInteger count = (NSUInteger)w * h;
-    uint8_t *a = malloc(count * 4), *s = malloc(count * 4), *e = malloc(count * 4), *n = malloc(count * 4);
-    float *rel = malloc(count * sizeof(float));
+    uint8_t *a = malloc(count * 4), *s = malloc(count * 4), *e = malloc(count * 4);
+    uint8_t *n = bump != 0 ? malloc(count * 4) : NULL;
+    float *rel = n ? malloc(count * sizeof(float)) : NULL;
     dispatch_apply((size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t yy) {
         float v = ((float)yy + .5f) / (float)h;
         for (NSInteger x = 0; x < w; x++) {
@@ -194,22 +195,24 @@ static TextureSet *Bake(NSInteger w, NSInteger h, float bump, Texel (^shade)(flo
             PixelStore(t.albedo, a + i * 4);
             PixelStore(V3(t.metal, t.rough, 0), s + i * 4);
             PixelStore(t.emission, e + i * 4);
-            rel[i] = t.height;
+            if (rel) rel[i] = t.height;
         }
     });
-    dispatch_apply((size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t yy) {
-        NSInteger up = ((NSInteger)yy - 1 + h) % h * w, down = ((NSInteger)yy + 1) % h * w;
-        for (NSInteger x = 0; x < w; x++) {
-            float dx = rel[yy * (NSUInteger)w + (x + 1) % w] - rel[yy * (NSUInteger)w + (x - 1 + w) % w],
-                  dy = rel[down + x] - rel[up + x];
-            simd_float3 normal = simd_normalize(V3(-dx * bump, -dy * bump, 1));
-            PixelStore(normal * .5f + .5f, n + (yy * (NSUInteger)w + x) * 4);
-        }
-    });
+    if (n) {
+        dispatch_apply((size_t)h, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t yy) {
+            NSInteger up = ((NSInteger)yy - 1 + h) % h * w, down = ((NSInteger)yy + 1) % h * w;
+            for (NSInteger x = 0; x < w; x++) {
+                float dx = rel[yy * (NSUInteger)w + (x + 1) % w] - rel[yy * (NSUInteger)w + (x - 1 + w) % w],
+                      dy = rel[down + x] - rel[up + x];
+                simd_float3 normal = simd_normalize(V3(-dx * bump, -dy * bump, 1));
+                PixelStore(normal * .5f + .5f, n + (yy * (NSUInteger)w + x) * 4);
+            }
+        });
+    }
     TextureSet *result = [[TextureSet alloc] initWithAlbedo:MakeImage(a, w, h, NO)
                                                     surface:MakeImage(s, w, h, YES)
                                                    emission:MakeImage(e, w, h, NO)
-                                                     normal:MakeImage(n, w, h, NO)];
+                                                     normal:n ? MakeImage(n, w, h, NO) : nil];
     free(a);
     free(s);
     free(e);
@@ -317,6 +320,14 @@ static float LiveryMask(float a, float z, NSInteger style) {
 }
 static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    // Use Cryo Loop’s asphalt palette and noise on every circuit. Only markings
+    // and their wear take the circuit seed and theme.
+    static Noise2D *asphaltNoise;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        asphaltNoise = [[Noise2D alloc] initWithSeed:37];
+    });
+    simd_float3 asphaltColor = V3(.27f, .28f, .30f);
     float aa = .003f;
     simd_float3 dark = V3(.035f, .037f, .04f), white = V3(.88f, .88f, .88f), cream = V3(.86f, .83f, .74f);
     NSString *code = [NSString stringWithFormat:@"%02d", (int)(seed % 89) + 7];
@@ -335,25 +346,38 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
                              : @"GRID";
         label = [[TextMask alloc] initWithText:text height:96 tracking:.12];
     }
-    return Bake(1024, 1024, 2.5f, ^Texel(float u, float v) {
+    return Bake(1024, 1024, 0, ^Texel(float u, float v) {
         simd_float2 pm = V2(u * 16, v * 16);
-        float x = u * 2 - 1, streak = [n noise:u * 64 y:v * 2 period:2],
-              fine = [n noise:u * 176 y:v * 4 period:4],
-              blotch = [n fbm:u * 4 y:v * 4 octaves:3 period:4 gain:.5f],
-              grain = [n noise:u * 200 y:v * 200 period:200],
-              rubber = Band(x, .4f, .3f) * (.55f + .45f * [n noise:u * 24 y:v * 2 period:2]);
+        float x = u * 2 - 1;
+        // Reuse the original Cryo Loop color and roughness pattern without its normals.
+        // The soft lane wear is a second color layer beneath the race markings.
+        float streak = [asphaltNoise noise:u * 64 y:v * 2 period:2],
+              fine = [asphaltNoise noise:u * 176 y:v * 4 period:4],
+              blotch = [asphaltNoise fbm:u * 4 y:v * 4 octaves:3 period:4 gain:.5f],
+              grain = [asphaltNoise noise:u * 200 y:v * 200 period:200],
+              stone = [asphaltNoise noise:u * 94 y:v * 94 period:94];
+        float rubber = Band(x, .4f, .3f) * (.55f + .45f * [asphaltNoise noise:u * 24 y:v * 2 period:2]);
+        float lanes = Band(fabsf(x) - .255f, .16f, .12f);
+        float scrape = smoothstep(.33f, .76f, .56f + streak * .36f + blotch * .32f);
+        float shoulder = smoothstep(.66f, .87f, fabsf(x));
+        float patch = Box(x + .37f + blotch * .055f, v - .65f, .16f, .23f, .025f);
+        float stain = smoothstep(.25f, .7f,
+                                 [asphaltNoise fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] + streak * .3f);
         Texel t = TexelMake();
-        t.albedo = theme.road * (1 + streak * .3f + fine * .16f + blotch * .12f + grain * .07f) *
+        t.albedo = asphaltColor * (1 + streak * .3f + fine * .16f + blotch * .12f + grain * .07f) *
                    (1 - rubber * .28f);
-        float stain = smoothstep(.25f, .7f, [n fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] + streak * .3f);
-        t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f),
-                            V3(stain * .4f * theme.rust, stain * .4f * theme.rust, stain * .4f * theme.rust));
+        float rust = stain * .4f * .15f;
+        t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f), V3(rust, rust, rust));
+        t.albedo *= (1 - lanes * scrape * .29f) * (1 - shoulder * .18f);
+        t.albedo *= 1 + patch * (.13f + stone * .08f) + stone * .13f;
         t.metal = 0;
-        t.rough = .5f + blotch * .12f - rubber * .1f;
-        t.height = grain * .12f;
+        t.rough = mix(.5f + blotch * .12f - rubber * .1f, .76f, shoulder * .72f + patch * .16f);
+
+        float laneDistance = (fabsf(x) - .44f + blotch * .055f) / .19f;
+        float laneWear = expf(-laneDistance * laneDistance) * (.88f + blotch * .29f);
+        t.albedo *= 1 - laneWear * .43f;
         float joint = fmaxf(Band(v, .003f, .001f), Band(v - 1, .003f, .001f));
         t.albedo *= 1 - joint * .6f;
-        t.height -= joint;
         float chips = [n fbm:u * 48 y:v * 48 octaves:2 period:48 gain:.5f],
               wear = 1 - .75f * smoothstep(.5f, .75f, chips * .5f + .3f + blotch * .3f + rubber * .15f),
               e = fminf(u, 1 - u) / .105f;
@@ -367,7 +391,6 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
                 BOOL block = TextureFract(v * 4) < .5f;
                 float kerb = (1 - smoothstep(.6f, .66f, e)) * Band(TextureFract(v * 8) - .5f, .47f, .02f);
                 TexelPaint(&t, block ? theme.paint : cream, kerb * (.55f + wear * .45f));
-                t.height += kerb * .12f * (.5f + .5f * sinf(v * 64 * (float)M_PI));
                 TexelGlow(&t, cream, Band(e - .95f, .06f, .03f) * wear);
             }
         }
@@ -412,7 +435,6 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
             TexelPaint(&t, theme.paint, (frame - inside) * wear);
             float hole = inside * slot;
             t.albedo = simd_mix(t.albedo, dark, V3(hole, hole, hole));
-            t.height -= hole * .9f;
             t.rough = mix(t.rough, .7f, hole);
             t.emission += theme.neonB * hole * .12f;
             TexelPaint(&t, white, [label coverage:pm center:V2(14.1f, 8) size:.5f] * wear);
@@ -599,48 +621,52 @@ static UIImage *RaceReflectionProbe(TrackTheme theme) {
 }
 static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-    simd_float3 glass = V3(.03f, .04f, .06f);
+    // Three facade kits give the skyline different silhouettes at racing distance:
+    // framed offices, ribbon glazing, and ribbed service cores.
+    int columns = variant == 1 ? 12 : 16, floors = variant == 2 ? 8 : 12;
+    simd_float3 glass = V3(.055f, .072f, .104f);
+    simd_float3 cladding = variant == 0 ? simd_mix(theme.hull, V3(.43f, .41f, .39f), V3(.56f, .56f, .56f))
+                           : variant == 1 ? theme.hull * .99f
+                                          : simd_mix(theme.hull, V3(.36f, .39f, .42f), V3(.52f, .52f, .52f));
     return Bake(512, 512, 1.5f, ^Texel(float u, float v) {
         MetalSample m = Metal(n, u, v, 4);
         Texel t = TexelMake();
-        t.albedo = theme.hull * .8f * m.tone;
-        t.rough = .5f;
-        NSInteger col = (NSInteger)floorf(u * 16), row = (NSInteger)floorf(v * 16);
-        float lu = TextureFract(u * 16), lv = TextureFract(v * 16);
+        NSInteger col = (NSInteger)floorf(u * columns), row = (NSInteger)floorf(v * floors);
+        float lu = TextureFract(u * columns), lv = TextureFract(v * floors);
         NSInteger h = [n hash:col * 3 + variant * 17 y:row * 5 + 1];
-        switch ((variant % 3 + 3) % 3) {
-        case 0: {
-            float w = Box(lu - .5f, lv - .48f, .36f, .3f, .04f),
-                  lit = (h & 7) < 3 ? .35f + (float)((h >> 3) & 7) / 10 : 0;
-            t.albedo = simd_mix(t.albedo, glass, V3(w, w, w));
-            t.metal = mix(1, 0, w);
-            t.rough = mix(.5f, .08f, w);
-            t.emission = theme.window * w * lit;
-            t.height = -w * .6f;
-            break;
+        float ledge = Band(lv - .13f, .05f, .018f);
+        float seam = Band(lu - .055f, .035f, .014f);
+        float sill = Band(lv - .25f, .06f, .02f) * Band(lu - .51f, .41f, .025f);
+        t.albedo = cladding * (m.tone + ((h >> 8) & 7) * .023f - .14f * seam + .25f * sill);
+        t.rough = variant == 1 ? .47f : .76f;
+        t.metal = variant == 1 ? .50f : .16f;
+        t.height = ledge * .22f + sill * .18f - seam * .16f;
+        float window = 0, lit = 0;
+        simd_float3 lamp = theme.window;
+        if (variant == 0) {
+            window = Box(lu - .51f, lv - .56f, .34f, .247f, .025f);
+            lit = (h & 7) < 3 ? .24f + (float)((h >> 3) & 7) * .065f : 0;
+            lamp = (h & 32) ? theme.window : simd_mix(theme.window, V3(.60f, .83f, 1), V3(.52f, .52f, .52f));
+        } else if (variant == 1) {
+            window = Box(lu - .5f, lv - .54f, .46f, .31f, .018f);
+            NSInteger zone = [n hash:col / 3 + 9 y:row * 7 + variant];
+            lit = (zone & 7) < 3 ? .44f : (zone & 7) == 3 ? .15f : 0;
+            lamp = simd_mix(theme.window, V3(.60f, .79f, 1), V3(.66f, .66f, .66f));
+        } else {
+            // Alternating concrete fins and occasional illuminated equipment bays.
+            float fin = Band(lu - .12f, .12f, .035f);
+            t.albedo *= .82f + fin * .40f;
+            t.height += fin * .44f;
+            window = col % 4 == 2 ? Box(lu - .6f, lv - .52f, .22f, .30f, .03f) : 0;
+            lit = row % 4 == 3 ? .50f : (h & 7) == 0 ? .21f : 0;
+            lamp = row % 4 == 3 ? theme.neonB : theme.window;
         }
-        case 1: {
-            float w = Band(lv - .45f, .3f, .04f) * Band(lu - .5f, .47f, .03f);
-            NSInteger run = [n hash:col / 4 + 9 y:row * 7 + variant];
-            float lit = (run & 3) == 0 ? .7f : (run & 3) == 1 ? .25f : 0;
-            t.albedo = simd_mix(t.albedo, glass, V3(w, w, w));
-            t.metal = mix(1, 0, w);
-            t.rough = mix(.5f, .08f, w);
-            t.emission = simd_mix(theme.window, theme.neonA, V3(.35f, .35f, .35f)) * w * lit;
-            t.height = -w * .6f;
-            break;
-        }
-        default: {
-            t.albedo *= .6f;
-            float riser = col % 8 == 3 ? Band(lu - .5f, .16f, .05f) : 0;
-            simd_float3 color = col % 16 == 3 ? theme.neonA : theme.neonB;
-            t.emission = color * riser * .5f * (row % 4 == 0 ? 0 : 1) * (col % 16 == 3 ? 1 : 0);
-            float dot = (h & 31) == 0 ? Box(lu - .5f, lv - .5f, .12f, .12f, .04f) : 0;
-            t.emission += theme.window * dot;
-            t.height = -Band(lv, .04f, .02f) * .5f - riser * .4f;
-            break;
-        }
-        }
+        float transom = Band(lv - .50f, .024f, .015f);
+        float blind = (h & 64) ? .82f + .18f * Band(TextureFract(lv * 5) - .5f, .21f, .10f) : 1;
+        t.albedo = simd_mix(t.albedo, glass * (.85f + lv * .44f), V3(window, window, window));
+        t.rough = mix(t.rough, .22f, window);
+        t.emission = lamp * window * lit * blind * (1 - transom * .75f);
+        t.height -= window * .55f;
         return t;
     });
 }

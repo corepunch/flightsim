@@ -21,6 +21,7 @@ const float TrackSectionsBendCurvature = .0035f;
 const NSInteger TrackMeshBuilderHeadlightReceiverMask = 1 << 1;
 const float TrackMeshBuilderBarrierOffset = .55f, TrackMeshBuilderKeelDepth = 2.6f,
             TrackMeshBuilderShoulder = 1.7f;
+const float TrackRailInnerOffset = .8f, TrackRailOuterOffset = 1.4f, TrackRailHeight = 1.3f;
 static uint64_t Bound(SplitMix64 *r, uint64_t n) {
     uint64_t threshold = (uint64_t)(-n) % n;
     for (;;) {
@@ -146,9 +147,14 @@ static Piece BaseProfile[12];
 static dispatch_once_t profileOnce;
 static void InitProfile(void) {
     dispatch_once(&profileOnce, ^{
-        ProfilePoint p[12] = {P(-1, 0, 0),        P(1, 0, 0),         P(1, .4f, 0),      P(1, .8f, 1.3f),
-                              P(1, 1.4f, 1.3f),   P(1, 1.7f, -.4f),   P(.4f, 0, -2.6f),  P(-.4f, 0, -2.6f),
-                              P(-1, -1.7f, -.4f), P(-1, -1.4f, 1.3f), P(-1, -.8f, 1.3f), P(-1, -.4f, 0)};
+        ProfilePoint p[12] = {P(-1, 0, 0), P(1, 0, 0), P(1, .4f, 0),
+                              P(1, TrackRailInnerOffset, TrackRailHeight),
+                              P(1, TrackRailOuterOffset, TrackRailHeight),
+                              P(1, TrackMeshBuilderShoulder, -.4f),
+                              P(.4f, 0, -2.6f), P(-.4f, 0, -2.6f),
+                              P(-1, -TrackMeshBuilderShoulder, -.4f),
+                              P(-1, -TrackRailOuterOffset, TrackRailHeight),
+                              P(-1, -TrackRailInnerOffset, TrackRailHeight), P(-1, -.4f, 0)};
         PieceKind k[12] = {PieceDeck,  PieceGutter, PieceWallRight, PieceHull, PieceHull,     PieceHull,
                            PieceBelly, PieceHull,   PieceHull,      PieceHull, PieceWallLeft, PieceGutter};
         for (int i = 0; i < 12; i++) BaseProfile[i] = (Piece){p[i], p[(i + 1) % 12], k[i]};
