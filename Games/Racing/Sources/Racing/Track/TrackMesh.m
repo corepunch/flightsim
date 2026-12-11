@@ -21,6 +21,7 @@ const float TrackSectionsBendCurvature = .0035f;
 const NSInteger TrackMeshBuilderHeadlightReceiverMask = 1 << 1;
 const float TrackMeshBuilderBarrierOffset = .55f, TrackMeshBuilderKeelDepth = 2.6f,
             TrackMeshBuilderShoulder = 1.7f;
+const float TrackRailInnerOffset = .8f, TrackRailOuterOffset = 1.4f, TrackRailHeight = 1.3f;
 static uint64_t Bound(SplitMix64 *r, uint64_t n) {
     uint64_t threshold = (uint64_t)(-n) % n;
     for (;;) {
@@ -146,9 +147,14 @@ static Piece BaseProfile[12];
 static dispatch_once_t profileOnce;
 static void InitProfile(void) {
     dispatch_once(&profileOnce, ^{
-        ProfilePoint p[12] = {P(-1, 0, 0),        P(1, 0, 0),         P(1, .4f, 0),      P(1, .8f, 1.3f),
-                              P(1, 1.4f, 1.3f),   P(1, 1.7f, -.4f),   P(.4f, 0, -2.6f),  P(-.4f, 0, -2.6f),
-                              P(-1, -1.7f, -.4f), P(-1, -1.4f, 1.3f), P(-1, -.8f, 1.3f), P(-1, -.4f, 0)};
+        ProfilePoint p[12] = {P(-1, 0, 0), P(1, 0, 0), P(1, .4f, 0),
+                              P(1, TrackRailInnerOffset, TrackRailHeight),
+                              P(1, TrackRailOuterOffset, TrackRailHeight),
+                              P(1, TrackMeshBuilderShoulder, -.4f),
+                              P(.4f, 0, -2.6f), P(-.4f, 0, -2.6f),
+                              P(-1, -TrackMeshBuilderShoulder, -.4f),
+                              P(-1, -TrackRailOuterOffset, TrackRailHeight),
+                              P(-1, -TrackRailInnerOffset, TrackRailHeight), P(-1, -.4f, 0)};
         PieceKind k[12] = {PieceDeck,  PieceGutter, PieceWallRight, PieceHull, PieceHull,     PieceHull,
                            PieceBelly, PieceHull,   PieceHull,      PieceHull, PieceWallLeft, PieceGutter};
         for (int i = 0; i < 12; i++) BaseProfile[i] = (Piece){p[i], p[(i + 1) % 12], k[i]};
@@ -201,7 +207,8 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
     starts[path.sectionCount] = (NSInteger)(allPieces.length / sizeof(Piece));
     Piece *pieces = allPieces.mutableBytes;
     NSInteger gutter = 8 + 4, hull = gutter + 1, belly = gutter + 2, twall = gutter + 3, tlight = gutter + 4;
-    MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:tlight + 1 colors:NO secondUV:NO];
+    NSInteger apronBoost = tlight + 1;
+    MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:apronBoost + 1 colors:NO secondUV:NO];
     for (NSInteger si = 0; si < path.sectionCount; si++) {
         NSInteger pc = starts[si + 1] - starts[si];
         Piece *slice = pieces + starts[si];
@@ -254,7 +261,11 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
                     NSInteger slot = 0;
                     switch (q.kind) {
                     case PieceDeck:
+                        // The apron covers the starting grid and extends past the line
+                        // without changing the race section or hiding an active boost pad.
                         slot = sections[si].deck;
+                        if (si == 0 || si >= path.sectionCount - 3)
+                            slot = slot == DeckPatternBoost ? apronBoost : DeckPatternStart;
                         break;
                     case PieceWallRight:
                     case PieceWallLeft:
@@ -347,6 +358,10 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
                                                           seed:seed + 63] materialName:@"tunnel-light"
                                                                                   tile:simd_make_float2(1, 1)
                                                                                   glow:3.2]];
+    [materials addObject:[[ProceduralTextures apronBoostTheme:theme seed:seed + DeckPatternBoost]
+                             materialName:@"apron-boost"
+                                     tile:simd_make_float2(1, 1)
+                                     glow:3.2]];
     SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
     node.name = @"trackMesh";
     node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;

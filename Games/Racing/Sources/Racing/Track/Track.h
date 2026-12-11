@@ -74,7 +74,7 @@ typedef struct {
     simd_float3 skyZenith, skyHorizon, skyGlow;
     float stars;
     CGFloat fogStart, fogEnd;
-    simd_float3 neonA, neonB, paint, road, metal, hull, window;
+    simd_float3 neonA, neonB, paint, metal, hull, window;
     float rust;
     simd_float3 sunColor;
     CGFloat sunIntensity;
@@ -216,5 +216,7 @@ extern const float TrackSectionsBendCurvature;
 @end
 extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 extern const float TrackMeshBuilderBarrierOffset, TrackMeshBuilderKeelDepth, TrackMeshBuilderShoulder;
+// Top of the guardrail in track-local coordinates, measured from the deck edge.
+extern const float TrackRailInnerOffset, TrackRailOuterOffset, TrackRailHeight;
 
 NS_ASSUME_NONNULL_END

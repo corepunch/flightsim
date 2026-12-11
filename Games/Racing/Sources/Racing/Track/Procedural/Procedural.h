@@ -81,11 +81,12 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 // MARK: - TextureSet
 // The PBR maps baked from one texel shader.
 @interface TextureSet : NSObject
-@property(nonatomic, readonly) UIImage *albedo, *surface, *emission, *normal;
+@property(nonatomic, readonly) UIImage *albedo, *surface, *emission;
+@property(nonatomic, readonly, nullable) UIImage *normal;
 - (instancetype)initWithAlbedo:(UIImage *)albedo
                        surface:(UIImage *)surface
                       emission:(UIImage *)emission
-                        normal:(UIImage *)normal;
+                        normal:(nullable UIImage *)normal;
 - (SCNMaterial *)materialName:(NSString *)name tile:(simd_float2)tile glow:(CGFloat)glow;
 - (void)overlayOn:(SCNMaterial *)material tile:(simd_float2)tile;
 @end
@@ -122,6 +123,7 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
                     shade:(Texel (^)(float u, float v))shade;
 + (ProceduralTexturesLettering *)sign:(NSString *)text color:(simd_float3)color height:(NSInteger)height;
 + (TextureSet *)deck:(DeckPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed;
++ (TextureSet *)apronBoostTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)wall:(WallPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed label:(NSString *)label;
 + (TextureSet *)hullTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)bellyTheme:(TrackTheme)theme seed:(uint64_t)seed;

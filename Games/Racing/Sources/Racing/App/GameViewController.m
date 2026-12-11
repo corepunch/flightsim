@@ -203,10 +203,8 @@
     switch (event.kind) {
     case RaceEventKindCountdown:
         if (event.countdown > 0) {
-            [_hud flash:[@(event.countdown) stringValue] color:UIColor.whiteColor hold:.7];
             [UI haptic:UIImpactFeedbackStyleSoft intensity:nil];
         } else {
-            [_hud flash:@"GO" color:UI.cyan hold:.9];
             [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil];
             __weak typeof(self) weak = self;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
