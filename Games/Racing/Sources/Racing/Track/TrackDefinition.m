@@ -453,6 +453,7 @@ NSData *EnclosureRandom(uint64_t seed) {
     dispatch_once(&once, ^{
         TrackTheme *themes = (TrackTheme *)TrackThemeAll().bytes;
         uint64_t seeds[] = {11, 23, 37, 53};
+        const float halfWidths[] = {10, 10, 8.25f, 10};
         NSString *names[] = {@"Neon Meridian", @"Ember Skyway", @"Cryo Loop", @"Acid Spire"};
         NSMutableArray *m = [NSMutableArray array];
         for (int i = 0; i < 4; i++)
@@ -460,8 +461,8 @@ NSData *EnclosureRandom(uint64_t seed) {
                                                           seed:seeds[i]
                                                          curve:[TrackCurve circuitSeed:seeds[i]]
                                                          theme:themes[i]
-                                                     halfWidth:10
-                                                widthVariation:2
+                                                     halfWidth:halfWidths[i]
+                                                widthVariation:halfWidths[i] * .20f
                                                        banking:i == 3 ? 1.3f : 1
                                                     enclosures:nil]];
         a = [m copy];

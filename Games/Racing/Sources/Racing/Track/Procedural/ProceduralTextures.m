@@ -318,7 +318,7 @@ static float LiveryMask(float a, float z, NSInteger style) {
     }
     }
 }
-static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed) {
+static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed, BOOL apron) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     // Use Cryo Loop’s asphalt palette and noise on every circuit. Only markings
     // and their wear take the circuit seed and theme.
@@ -337,13 +337,11 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
                                         height:96
                                       tracking:.12];
     else if (pattern == DeckPatternHazard || pattern == DeckPatternGrate || pattern == DeckPatternBoost ||
-             pattern == DeckPatternBarcode || pattern == DeckPatternStart) {
+             pattern == DeckPatternBarcode) {
         NSString *text = pattern == DeckPatternHazard  ? @"CAUTION"
                          : pattern == DeckPatternGrate ? [NSString stringWithFormat:@"VENT %@", code]
                          : pattern == DeckPatternBoost ? @"BOOST"
-                         : pattern == DeckPatternBarcode
-                             ? [NSString stringWithFormat:@"SECTOR %@  AG-7", code]
-                             : @"GRID";
+                         : [NSString stringWithFormat:@"SECTOR %@  AG-7", code];
         label = [[TextMask alloc] initWithText:text height:96 tracking:.12];
     }
     return Bake(1024, 1024, 0, ^Texel(float u, float v) {
@@ -381,6 +379,14 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         float chips = [n fbm:u * 48 y:v * 48 octaves:2 period:48 gain:.5f],
               wear = 1 - .75f * smoothstep(.5f, .75f, chips * .5f + .3f + blotch * .3f + rubber * .15f),
               e = fminf(u, 1 - u) / .105f;
+        if (apron) {
+            // Even row counts tile from section to section. Keep the existing grain
+            // and tire wear in both colors, with the checks ending before the kerbs.
+            float check = smoothstep(-.085f, .085f, sinf(u * 10 * (float)M_PI) * sinf(v * 6 * (float)M_PI));
+            float mask = 1 - smoothstep(.83f, .862f, fabsf(x));
+            float tone = mix(.87f, 1.67f, check);
+            t.albedo *= mix(1, tone, mask * (.78f + .22f * wear));
+        }
         if (pattern != DeckPatternHazard && e < 1.2f) {
             if (theme.edge == TrackThemeEdgeSawtooth) {
                 float tooth = 1 - fabsf(TextureFract(v * 4) * 2 - 1),
@@ -469,20 +475,8 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
             TexelPaint(&t, white, [label coverage:pm center:V2(11.6f, 14.6f) size:.6f] * wear);
             break;
         }
-        case DeckPatternStart: {
-            float stripe = Band(v - .5f, .075f, aa) * Band(x, .9f, aa);
-            BOOL check = (((NSInteger)floorf(u * 24) + (NSInteger)floorf((v - .425f) / .05f)) & 1) == 0;
-            TexelPaint(&t, check ? V3(.92f, .92f, .92f) : dark, stripe);
-            TexelPaint(&t, theme.paint, Band(v - .62f, .008f, aa) * Band(x, .9f, aa));
-            TexelPaint(&t, white, [label coverage:pm center:V2(8, 12) size:1.6f] * wear);
-            for (int k = 0; k < 2; k++) {
-                float cx = k == 0 ? -.42f : .42f, cy = k == 0 ? .22f : .3f,
-                      outer = Box(x - cx, v - cy, .2f, .07f, aa),
-                      inner = Box(x - cx, v - cy + .012f, .18f, .07f, aa);
-                TexelPaint(&t, V3(.9f, .9f, .9f), fmaxf(outer - inner, 0) * wear);
-            }
+        case DeckPatternStart:
             break;
-        }
         }
         return t;
     });
@@ -691,9 +685,60 @@ static TextureSet *CityFloorTexture(TrackTheme theme, uint64_t seed) {
         return t;
     });
 }
+typedef struct {
+    float roof, shade;
+} SkylineColumn;
+
+// Build a periodic roofline in longitude so the distant city stays fixed at infinity.
+static NSData *SkylineLayer(NSInteger width, uint64_t seed, BOOL foreground) {
+    SplitMix64 rng = SplitMix64Make(seed);
+    NSMutableData *profile = [NSMutableData dataWithLength:(NSUInteger)width * sizeof(SkylineColumn)];
+    SkylineColumn *columns = profile.mutableBytes;
+    for (NSInteger i = 0; i < width; i++) columns[i].roof = -.24f;
+    NSInteger origin = (NSInteger)SplitMix64Float(&rng, 0, (float)(width - 1));
+    NSInteger at = 0;
+    while (at < width) {
+        NSInteger cluster = (NSInteger)SplitMix64Float(&rng, 3, 10);
+        float envelope = SplitMix64Float(&rng, .62f, 1.18f);
+        for (NSInteger i = 0; i < cluster && at < width; i++) {
+            NSInteger facade = (NSInteger)SplitMix64Float(&rng, foreground ? 6 : 4, foreground ? 28 : 21);
+            float rise = SplitMix64Float(&rng, .036f, foreground ? .161f : .103f) * envelope;
+            float foot = rise * SplitMix64Float(&rng, .54f, .84f);
+            float shade = SplitMix64Float(&rng, .86f, 1.10f);
+            NSInteger kind = (NSInteger)SplitMix64Float(&rng, 0, 5);
+            for (NSInteger x = 0; x < facade && at + x < width; x++) {
+                float centre = fabsf((2.f * x + 1) / facade - 1);
+                float roof = rise;
+                if (kind == 1) roof = centre < .55f ? rise : foot;
+                if (kind == 2) roof = rise - centre * (rise - foot) * .78f;
+                if (kind == 3 && centre < .10f) roof += .028f;
+                if (kind == 4) roof = (centre < .25f ? rise : centre < .64f ? (rise + foot) * .5f : foot);
+                columns[(origin + at + x) % width] = (SkylineColumn){
+                    roof, shade * (x < (facade * 3 / 4) ? 1.f : .91f)};
+            }
+            at += facade + (NSInteger)SplitMix64Float(&rng, 1, foreground ? 5 : 3);
+        }
+        at += (NSInteger)SplitMix64Float(&rng, 6, foreground ? 38 : 17);
+    }
+    return profile;
+}
+
+static simd_float3 SkyCityBlend(simd_float3 sky, SkylineColumn column, float elevation,
+                              simd_float3 tint, float strength) {
+    float roof = 1.f - smoothstep(column.roof - .003f, column.roof + .002f, elevation);
+    float haze = smoothstep(-.215f, .018f, elevation);
+    float opacity = roof * haze * strength;
+    return simd_mix(sky, tint * column.shade, V3(opacity, opacity, opacity));
+}
+
 static UIImage *Sky(TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-    return RenderImage(2048, 1024, ^simd_float3(float u, float v) {
+    const NSInteger width = 2048;
+    NSData *farCity = SkylineLayer(width, seed + 1103, NO);
+    NSData *nearCity = SkylineLayer(width, seed + 877, YES);
+    simd_float3 farTint = theme.skyHorizon * .61f + theme.skyZenith * .12f;
+    simd_float3 nearTint = theme.skyHorizon * .33f + theme.skyZenith * .21f;
+    return RenderImage(width, 1024, ^simd_float3(float u, float v) {
         float elevation = (.5f - v) * (float)M_PI, h = sinf(elevation);
         simd_float3 c;
         if (h >= 0) {
@@ -716,7 +761,13 @@ static UIImage *Sky(TrackTheme theme, uint64_t seed) {
                                                                            octaves:2
                                                                             period:6
                                                                               gain:.5f]);
-        return c + theme.skyGlow * glow * .35f;
+        c += theme.skyGlow * glow * .35f;
+        if (elevation > -.215f && elevation < .224f) {
+            NSInteger x = MIN(width - 1, (NSInteger)(u * width));
+            c = SkyCityBlend(c, ((const SkylineColumn *)farCity.bytes)[x], elevation, farTint, .62f);
+            c = SkyCityBlend(c, ((const SkylineColumn *)nearCity.bytes)[x], elevation, nearTint, .81f);
+        }
+        return c;
     });
 }
 
@@ -843,7 +894,10 @@ static ProceduralTexturesLettering *MakeLettering(NSString *text, simd_float3 co
     return [[ProceduralTexturesLettering alloc] initWithImage:image aspect:m.aspect];
 }
 + (TextureSet *)deck:(DeckPattern)p theme:(TrackTheme)t seed:(uint64_t)s {
-    return TrackDeck(p, t, s);
+    return TrackDeck(p, t, s, p == DeckPatternStart);
+}
++ (TextureSet *)apronBoostTheme:(TrackTheme)t seed:(uint64_t)s {
+    return TrackDeck(DeckPatternBoost, t, s, YES);
 }
 + (TextureSet *)wall:(WallPattern)p theme:(TrackTheme)t seed:(uint64_t)s label:(NSString *)label {
     return TrackWall(p, t, s, label);

@@ -123,6 +123,7 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
                     shade:(Texel (^)(float u, float v))shade;
 + (ProceduralTexturesLettering *)sign:(NSString *)text color:(simd_float3)color height:(NSInteger)height;
 + (TextureSet *)deck:(DeckPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed;
++ (TextureSet *)apronBoostTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)wall:(WallPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed label:(NSString *)label;
 + (TextureSet *)hullTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)bellyTheme:(TrackTheme)theme seed:(uint64_t)seed;

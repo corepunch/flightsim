@@ -235,6 +235,8 @@ typedef NS_ENUM(NSInteger, RacePhase) { RaceCountdown, RaceRacing, RaceFinished 
 static UIColor *SceneColor(simd_float3 c) {
     return [UIColor colorWithRed:c.x green:c.y blue:c.z alpha:1];
 }
+// Chase framing is independent of car geometry and track width.
+static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
 @implementation GameScene {
     NSMutableArray<SCNNode *> *_contactShadows;
     NSArray<NSString *> *_names;
@@ -271,7 +273,7 @@ static UIColor *SceneColor(simd_float3 c) {
         _scene = [SCNScene scene];
         _track = [[TrackPath alloc] initWithDefinition:_config.definition spacing:2];
         _rng = SplitMix64Make(4242);
-        _cameraFOV = 90;
+        _cameraFOV = ChaseBaseFOV;
         _demoSpeed = 30;
         _driverInput = CarInputMake(0, 0, 0, NO);
         _lock = [NSLock new];
@@ -904,16 +906,15 @@ static UIColor *SceneColor(simd_float3 c) {
     _cameraForward = forward;
     _hasCameraForward = YES;
     simd_float3 up = simd_normalize(simd_mix((simd_float3){0, 1, 0}, frame.up, (simd_float3){.65, .65, .65}));
-    float behind = 9.5f;
     simd_float3 level = simd_normalize((simd_float3){forward.x, forward.y * .4f, forward.z});
-    simd_float3 position = car.worldPosition - level * behind + up * 3.7f;
-    PathSample back = [_track frameAt:car.s - behind];
+    simd_float3 position = car.worldPosition - level * ChaseBehind + up * ChaseHeight;
+    PathSample back = [_track frameAt:car.s - ChaseBehind];
     position.y = fmaxf(position.y, back.position.y + 1.6f);
     _cameraNode.simdPosition = position;
-    [_cameraNode simdLookAt:car.worldPosition + forward * 14 + up * .8f
+    [_cameraNode simdLookAt:car.worldPosition + forward * 3.8f - up * .35f
                          up:up
                  localFront:(simd_float3){0, 0, -1}];
-    float fov = 90 + fminf(car.speed, 120) * .14f + (car.boost > 0 ? 6 : 0);
+    float fov = ChaseBaseFOV + fminf(car.speed, 120) * .14f + (car.boost > 0 ? 6 : 0);
     _cameraFOV += (fov - _cameraFOV) * (dt > 0 ? fminf(1, 4 * dt) : 1);
     _camera.fieldOfView = _cameraFOV;
 }
