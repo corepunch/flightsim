@@ -1,5 +1,6 @@
 #import "../Racing.h"
 #import "World.h"
+#import "RaceCountdownDisplay.h"
 
 @implementation Entrant
 - (instancetype)initWithName:(NSString *)name design:(CarDesign *)design {
@@ -235,6 +236,8 @@ typedef NS_ENUM(NSInteger, RacePhase) { RaceCountdown, RaceRacing, RaceFinished 
 static UIColor *SceneColor(simd_float3 c) {
     return [UIColor colorWithRed:c.x green:c.y blue:c.z alpha:1];
 }
+// Chase framing is independent of car geometry and track width.
+static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
 @implementation GameScene {
     NSMutableArray<SCNNode *> *_contactShadows;
     NSArray<NSString *> *_names;
@@ -244,6 +247,7 @@ static UIColor *SceneColor(simd_float3 c) {
     SplitMix64 _rng;
     NSInteger _lastTick;
     SCNCamera *_camera;
+    RaceCountdownDisplay *_countdownDisplay;
     simd_float3 _cameraForward;
     BOOL _hasCameraForward;
     float _cameraLead, _cameraFOV;
@@ -271,7 +275,7 @@ static UIColor *SceneColor(simd_float3 c) {
         _scene = [SCNScene scene];
         _track = [[TrackPath alloc] initWithDefinition:_config.definition spacing:2];
         _rng = SplitMix64Make(4242);
-        _cameraFOV = 90;
+        _cameraFOV = ChaseBaseFOV;
         _demoSpeed = 30;
         _driverInput = CarInputMake(0, 0, 0, NO);
         _lock = [NSLock new];
@@ -316,6 +320,7 @@ static UIColor *SceneColor(simd_float3 c) {
     return events;
 }
 - (void)emit:(RaceEvent *)event {
+    if (event.kind == RaceEventKindCountdown) [_countdownDisplay showTick:event.countdown];
     [_lock lock];
     [_events addObject:event];
     [_lock unlock];
@@ -327,6 +332,7 @@ static UIColor *SceneColor(simd_float3 c) {
     _autoDrive = value;
     if (!value) return;
     _phase = RaceRacing;
+    [_countdownDisplay clear];
     [self.player setDemo:YES];
     for (NSUInteger i = 1; i < _cars.count; i++) _cars[i].node.hidden = YES;
 }
@@ -335,6 +341,7 @@ static UIColor *SceneColor(simd_float3 c) {
     if (_config.isStreetRace) theme = TrackThemeStreetNight(theme);
     UIImage *sky = [ProceduralTextures skyTheme:theme seed:_track.definition.seed];
     _scene.background.contents = sky;
+    _scene.background.wrapT = SCNWrapModeMirror;
     UIImage *reflections = [ProceduralTextures raceReflections:theme];
     _scene.lightingEnvironment.contents = reflections;
     _scene.lightingEnvironment.intensity = theme.environment * .58;
@@ -392,7 +399,6 @@ static UIColor *SceneColor(simd_float3 c) {
     [_events removeAllObjects];
     [_lock unlock];
     NSUInteger count = _cars.count;
-    static const float lanes[] = {-3, 3, -1.2, 1.2, 0, -2};
     static const float paces[] = {.9, .95, 1}, skills[] = {.6, .78, 1};
     BOOL filming = self.debugDriver && self.debugDriver.integerValue == GameSceneDebugDriverFilming;
     NSInteger difficulty = MIN(MAX(_config.difficulty, 0), 2);
@@ -404,11 +410,11 @@ static UIColor *SceneColor(simd_float3 c) {
             NSUInteger n = [order indexOfObject:_carIDs[i]];
             slot = n == NSNotFound ? i : n;
         }
-        float lane = i == 0 ? 0 : lanes[(i - 1) % 6];
-        if (filming) lane = i == 0 ? -3.3f : (i % 2 == 0 ? .2f : 3.8f);
-        [car placeProgress:-(10 + 7 * (float)slot)
-                   lateral:filming ? lane : (slot % 2 == 0 ? -3.2f : 3.2f)
-                        on:_track];
+        // Stagger the slots across the two lane centers, even when the deck is narrower.
+        float progress = -(10 + 7 * (float)slot);
+        PathSample grid = [_track frameAt:progress];
+        float lane = (slot % 2 == 0 ? -0.5f : 0.5f) * grid.halfWidth;
+        [car placeProgress:progress lateral:lane on:_track];
         car.lane = lane;
         car.pace = filming && i > 0 ? .87f - .012f * (i - 1) : i == 0 ? 1 : paces[difficulty] - .012f * (i - 1);
         car.skill = filming || i == 0 ? 1 : skills[difficulty];
@@ -426,6 +432,7 @@ static UIColor *SceneColor(simd_float3 c) {
     _lastTick = 0;
     _phase = _autoDrive ? RaceRacing : RaceCountdown;
     _countdown = 3.6;
+    [_countdownDisplay clear];
     _didProbePhysics = NO;
     [_groundIssues removeAllObjects];
     [self publishHUD];
@@ -476,6 +483,7 @@ static UIColor *SceneColor(simd_float3 c) {
     _cameraNode = [SCNNode node];
     _cameraNode.camera = _camera;
     [_scene.rootNode addChildNode:_cameraNode];
+    _countdownDisplay = [[RaceCountdownDisplay alloc] initWithCameraNode:_cameraNode];
 }
 - (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
     if (!_hasLastTime) {
@@ -487,6 +495,7 @@ static UIColor *SceneColor(simd_float3 c) {
     float dt = fminf(time - _lastTime, 1.f / 30);
     _lastTime = time;
     if (dt <= 0) return;
+    [_countdownDisplay advance:dt];
     if (_config.online) {
         [self updateOnline:_config.online.client dt:dt];
         [self updateCamera:dt];
@@ -906,16 +915,15 @@ static UIColor *SceneColor(simd_float3 c) {
     _cameraForward = forward;
     _hasCameraForward = YES;
     simd_float3 up = simd_normalize(simd_mix((simd_float3){0, 1, 0}, frame.up, (simd_float3){.65, .65, .65}));
-    float behind = 9.5f;
     simd_float3 level = simd_normalize((simd_float3){forward.x, forward.y * .4f, forward.z});
-    simd_float3 position = car.worldPosition - level * behind + up * 3.7f;
-    PathSample back = [_track frameAt:car.s - behind];
+    simd_float3 position = car.worldPosition - level * ChaseBehind + up * ChaseHeight;
+    PathSample back = [_track frameAt:car.s - ChaseBehind];
     position.y = fmaxf(position.y, back.position.y + 1.6f);
     _cameraNode.simdPosition = position;
-    [_cameraNode simdLookAt:car.worldPosition + forward * 14 + up * .8f
+    [_cameraNode simdLookAt:car.worldPosition + forward * 3.8f - up * .35f
                          up:up
                  localFront:(simd_float3){0, 0, -1}];
-    float fov = 90 + fminf(car.speed, 120) * .14f + (car.boost > 0 ? 6 : 0);
+    float fov = ChaseBaseFOV + fminf(car.speed, 120) * .14f + (car.boost > 0 ? 6 : 0);
     _cameraFOV += (fov - _cameraFOV) * (dt > 0 ? fminf(1, 4 * dt) : 1);
     _camera.fieldOfView = _cameraFOV;
 }

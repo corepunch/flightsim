@@ -323,8 +323,8 @@ TrackTheme TrackThemeStreetNight(TrackTheme t) {
     return t;
 }
 static TrackTheme MakeTheme(TrackThemeEdge edge, simd_float3 zen, simd_float3 hor, simd_float3 glow,
-                            float stars, simd_float3 a, simd_float3 b, simd_float3 paint, simd_float3 road,
-                            simd_float3 metal, simd_float3 hull, simd_float3 window, float rust,
+                            float stars, simd_float3 a, simd_float3 b, simd_float3 paint, simd_float3 metal,
+                            simd_float3 hull, simd_float3 window, float rust,
                             simd_float3 sun, float intensity, simd_float2 angles, float ambient, float env,
                             float fs, float fe) {
     TrackTheme t = {0};
@@ -338,7 +338,6 @@ static TrackTheme MakeTheme(TrackThemeEdge edge, simd_float3 zen, simd_float3 ho
     t.neonA = a;
     t.neonB = b;
     t.paint = paint;
-    t.road = road;
     t.metal = metal;
     t.hull = hull;
     t.window = window;
@@ -354,7 +353,7 @@ TrackTheme TrackThemeNeonNight(void) {
     return MakeTheme(TrackThemeEdgeKerb, simd_make_float3(.015f, .02f, .07f),
                      simd_make_float3(.17f, .07f, .26f), simd_make_float3(.95f, .25f, .6f), 1,
                      simd_make_float3(.1f, .9f, 1), simd_make_float3(1, .15f, .6f),
-                     simd_make_float3(.78f, .14f, .14f), simd_make_float3(.17f, .17f, .19f),
+                     simd_make_float3(.78f, .14f, .14f),
                      simd_make_float3(.62f, .66f, .74f), simd_make_float3(.2f, .22f, .28f),
                      simd_make_float3(1, .8f, .5f), .5f, simd_make_float3(.62f, .7f, 1), 700,
                      simd_make_float2(-(float)M_PI / 3.2f, (float)M_PI / 5), 140, 1.6f, 140, 1100);
@@ -363,7 +362,7 @@ TrackTheme TrackThemeEmber(void) {
     return MakeTheme(TrackThemeEdgeKerb, simd_make_float3(.1f, .09f, .26f), simd_make_float3(.78f, .36f, .2f),
                      simd_make_float3(1, .62f, .18f), .3f, simd_make_float3(1, .5f, .08f),
                      simd_make_float3(.1f, .92f, .78f), simd_make_float3(.8f, .16f, .12f),
-                     simd_make_float3(.19f, .17f, .16f), simd_make_float3(.72f, .64f, .57f),
+                     simd_make_float3(.72f, .64f, .57f),
                      simd_make_float3(.26f, .21f, .2f), simd_make_float3(1, .7f, .35f), .85f,
                      simd_make_float3(1, .66f, .4f), 1100,
                      simd_make_float2(-(float)M_PI / 9, -(float)M_PI / 3), 220, 1.3f, 140, 1100);
@@ -372,7 +371,7 @@ TrackTheme TrackThemeCryo(void) {
     TrackTheme t = MakeTheme(TrackThemeEdgeKerb, simd_make_float3(.2f, .42f, .74f),
                              simd_make_float3(.74f, .84f, .93f), simd_make_float3(1, .97f, .9f), 0,
                              simd_make_float3(.15f, .55f, 1), simd_make_float3(1, .3f, .08f),
-                             simd_make_float3(.16f, .25f, .62f), simd_make_float3(.27f, .28f, .3f),
+                             simd_make_float3(.16f, .25f, .62f),
                              simd_make_float3(.82f, .84f, .88f), simd_make_float3(.46f, .5f, .56f),
                              simd_make_float3(.75f, .9f, 1), .15f, simd_make_float3(1, .97f, .92f), 1500,
                              simd_make_float2(-(float)M_PI / 3.5f, (float)M_PI / 6), 420, 1.1f, 220, 1300);
@@ -382,7 +381,7 @@ TrackTheme TrackThemeAcid(void) {
     return MakeTheme(TrackThemeEdgeSawtooth, simd_make_float3(.03f, .05f, .3f),
                      simd_make_float3(.62f, .66f, .22f), simd_make_float3(1, .95f, .35f), .2f,
                      simd_make_float3(.2f, .85f, 1), simd_make_float3(.75f, .3f, 1),
-                     simd_make_float3(.92f, .92f, .92f), simd_make_float3(.16f, .18f, .21f),
+                     simd_make_float3(.92f, .92f, .92f),
                      simd_make_float3(.58f, .62f, .7f), simd_make_float3(.16f, .17f, .24f),
                      simd_make_float3(1, .72f, .35f), .5f, simd_make_float3(1, .95f, .6f), 800,
                      simd_make_float2(-(float)M_PI / 8, -(float)M_PI / 4), 240, 1.4f, 140, 1100);
@@ -454,6 +453,7 @@ NSData *EnclosureRandom(uint64_t seed) {
     dispatch_once(&once, ^{
         TrackTheme *themes = (TrackTheme *)TrackThemeAll().bytes;
         uint64_t seeds[] = {11, 23, 37, 53};
+        const float halfWidths[] = {10, 10, 8.25f, 10};
         NSString *names[] = {@"Neon Meridian", @"Ember Skyway", @"Cryo Loop", @"Acid Spire"};
         NSMutableArray *m = [NSMutableArray array];
         for (int i = 0; i < 4; i++)
@@ -461,8 +461,8 @@ NSData *EnclosureRandom(uint64_t seed) {
                                                           seed:seeds[i]
                                                          curve:[TrackCurve circuitSeed:seeds[i]]
                                                          theme:themes[i]
-                                                     halfWidth:10
-                                                widthVariation:2
+                                                     halfWidth:halfWidths[i]
+                                                widthVariation:halfWidths[i] * .20f
                                                        banking:i == 3 ? 1.3f : 1
                                                     enclosures:nil]];
         a = [m copy];
