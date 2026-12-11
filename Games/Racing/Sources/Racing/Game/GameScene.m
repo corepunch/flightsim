@@ -335,7 +335,8 @@ static UIColor *SceneColor(simd_float3 c) {
     if (_config.isStreetRace) theme = TrackThemeStreetNight(theme);
     UIImage *sky = [ProceduralTextures skyTheme:theme seed:_track.definition.seed];
     _scene.background.contents = sky;
-    _scene.lightingEnvironment.contents = [ProceduralTextures raceReflections:theme];
+    UIImage *reflections = [ProceduralTextures raceReflections:theme];
+    _scene.lightingEnvironment.contents = reflections;
     _scene.lightingEnvironment.intensity = theme.environment * .58;
     _scene.fogStartDistance = theme.fogStart;
     _scene.fogEndDistance = theme.fogEnd;
@@ -371,6 +372,7 @@ static UIColor *SceneColor(simd_float3 c) {
     _remote = [remote copy];
     for (NSUInteger i = 0; i < _cars.count; i++) {
         Car *car = _cars[i];
+        [CarMesh setReflections:reflections gain:theme.environment on:car.node];
         [_scene.rootNode addChildNode:car.node];
         [car installIn:_scene.physicsWorld];
         if (_remote[i].boolValue) [car setRemote];

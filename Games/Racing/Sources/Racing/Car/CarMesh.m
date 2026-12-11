@@ -21,6 +21,88 @@ simd_float3 CarMeshUnboxPoint(NSValue *v) {
 }
 #define Box3 CarMeshBoxPoint
 #define Unbox3 CarMeshUnboxPoint
+
+// MARK: - CarFinish
+// How a car surface mirrors its surroundings. SceneKit lights every material from one dim scene
+// probe, so bodywork gets its own mirror image of the room or the circuit: a clear lacquer that
+// reflects more toward grazing angles, over a metallic base coat that returns a soft reflection
+// in the paint's colour and deepens and shifts hue as it tilts away from the eye.
+typedef struct {
+    // Mirror reflection seen head on, how far the surface colours it, and how soft it is in mip levels.
+    float reflectance, metallic, blur;
+    // Strength of the base coat's soft reflection and of the pigment's shift at grazing angles.
+    float flake, pearl;
+} CarFinish;
+static const CarFinish CarFinishPaint = {0.07f, 0, 1, 0.22f, 0.7f},
+                       CarFinishTrim = {0.05f, 0, 1.5f, 0.15f, 0.4f}, CarFinishDecal = {0.07f, 0, 1, 0, 0},
+                       CarFinishGlass = {0.09f, 0, 0, 0, 0}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0},
+                       CarFinishAlloy = {0.3f, 1, 3, 0, 0};
+// The studio probe is an eight-bit image whose light panels stop at white, so it is raised to
+// sit with the studios' key lights.
+static const CGFloat CarFinishStudioGain = 2.2;
+// The probe is an equirectangular image, 512 texels round. Reading explicit mip levels keeps the
+// seam behind the car from drawing a line of the smallest level.
+static NSString *const CarFinishShader =
+    @"#pragma arguments\n"
+     "texture2d<float> reflections;\n"
+     "float reflectionGain;\n"
+     "float reflectance;\n"
+     "float metallic;\n"
+     "float blur;\n"
+     "float flake;\n"
+     "float pearl;\n"
+     "#pragma body\n"
+     "constexpr sampler probe(filter::linear, mip_filter::linear, s_address::repeat,\n"
+     "                        t_address::clamp_to_edge);\n"
+     "float3 n = normalize(_surface.normal);\n"
+     "float3 v = normalize(_surface.view);\n"
+     "float grazing = 1.0 - saturate(dot(n, v));\n"
+     "float3 pigment = _surface.diffuse.rgb;\n"
+     "float3 deep = mix(pigment, pigment.brg, 0.14) * 0.55;\n"
+     "_surface.diffuse.rgb = mix(pigment, deep, pearl * grazing * (2.0 - grazing));\n"
+     "float4x4 eye = scn_frame.inverseViewTransform;\n"
+     "float3x3 turn = float3x3(eye[0].xyz, eye[1].xyz, eye[2].xyz);\n"
+     "float3 r = turn * reflect(-v, n);\n"
+     "float mip = max(blur, log2(length(fwidth(r)) * 82.0));\n"
+     "float2 at = float2(atan2(r.z, r.x) * 0.15915494, acos(clamp(r.y, -1.0, 1.0)) * 0.31830989);\n"
+     "float3 mirror = reflections.sample(probe, at, level(mip)).rgb;\n"
+     "float fresnel = reflectance + (1.0 - reflectance) * pow(grazing, 5.0);\n"
+     "float3 shine = mirror * mix(float3(1.0), pigment, metallic) * fresnel;\n"
+     "float3 base = reflections.sample(probe, at, level(4.5)).rgb;\n"
+     "shine += base * mix(pigment, float3(1.0), 0.25) * flake * (1.0 - fresnel);\n"
+     "_surface.emission.rgb += shine * reflectionGain;\n";
+// One texture serves every car that mirrors the same image, for as long as a car shows it.
+// Races are built off the main thread while a menu may still be building cars on it.
+static SCNMaterialProperty *CarFinishProbe(UIImage *image) {
+    static NSMapTable<UIImage *, SCNMaterialProperty *> *probes;
+    @synchronized(CarMesh.class) {
+        if (!probes)
+            probes = [[NSMapTable alloc]
+                initWithKeyOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
+                      valueOptions:NSPointerFunctionsWeakMemory
+                          capacity:2];
+        SCNMaterialProperty *probe = [probes objectForKey:image];
+        if (!probe) {
+            probe = [SCNMaterialProperty materialPropertyWithContents:image];
+            probe.mipFilter = SCNFilterModeLinear;
+            [probes setObject:probe forKey:image];
+        }
+        return probe;
+    }
+}
+static void CarFinishReflect(SCNMaterial *material, SCNMaterialProperty *probe, CGFloat gain) {
+    [material setValue:probe forKey:@"reflections"];
+    [material setValue:@(gain) forKey:@"reflectionGain"];
+}
+static void CarFinishApply(SCNMaterial *material, CarFinish finish) {
+    material.shaderModifiers = @{SCNShaderModifierEntryPointSurface : CarFinishShader};
+    [material setValue:@(finish.reflectance) forKey:@"reflectance"];
+    [material setValue:@(finish.metallic) forKey:@"metallic"];
+    [material setValue:@(finish.blur) forKey:@"blur"];
+    [material setValue:@(finish.flake) forKey:@"flake"];
+    [material setValue:@(finish.pearl) forKey:@"pearl"];
+    CarFinishReflect(material, CarFinishProbe(ProceduralTextures.studio), CarFinishStudioGain);
+}
 static simd_float3 RingCentre(NSArray<NSValue *> *ring) {
     simd_float3 c = {0, 0, 0};
     for (NSValue *v in ring) c += Unbox3(v);
@@ -106,6 +188,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
         m.clearCoat.contents = @1;
         m.clearCoatRoughness.contents = @0.18;
         m.writesToDepthBuffer = NO;
+        CarFinishApply(m, CarFinishDecal);
         SCNNode *child = [SCNNode nodeWithGeometry:[mesh geometryMaterials:@[ m ] skipping:[NSSet set]]];
         child.castsShadow = NO;
         [node addChildNode:child];
@@ -205,13 +288,25 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
         endCap:nil];
 }
 - (void)box:(CarMeshSlot)slot centre:(simd_float3)c size:(simd_float3)size {
+    // Sawn-off edges: a block with razor corners shows one flat tone a side, while a narrow
+    // bevel turns toward the lights and draws the block's outline.
     simd_float3 h = size / 2;
+    float bevel = fminf(0.012f, simd_reduce_min(h) * 0.3f);
     NSMutableArray *rings = [NSMutableArray array];
-    for (int i = 0; i < 2; i++) {
-        float z = c.z + (i ? h.z : -h.z);
+    for (int i = 0; i < 4; i++) {
+        float z = c.z + (i < 2 ? -h.z : h.z) +
+                  (i == 1   ? bevel
+                   : i == 2 ? -bevel
+                            : 0),
+              x = h.x - (i == 0 || i == 3 ? bevel : 0), y = h.y - (i == 0 || i == 3 ? bevel : 0);
         [rings addObject:@[
-            Box3((simd_float3){c.x - h.x, c.y - h.y, z}), Box3((simd_float3){c.x + h.x, c.y - h.y, z}),
-            Box3((simd_float3){c.x + h.x, c.y + h.y, z}), Box3((simd_float3){c.x - h.x, c.y + h.y, z})
+            Box3((simd_float3){c.x - x + bevel, c.y - y, z}),
+            Box3((simd_float3){c.x + x - bevel, c.y - y, z}),
+            Box3((simd_float3){c.x + x, c.y - y + bevel, z}),
+            Box3((simd_float3){c.x + x, c.y + y - bevel, z}),
+            Box3((simd_float3){c.x + x - bevel, c.y + y, z}),
+            Box3((simd_float3){c.x - x + bevel, c.y + y, z}),
+            Box3((simd_float3){c.x - x, c.y + y - bevel, z}), Box3((simd_float3){c.x - x, c.y - y + bevel, z})
         ]];
     }
     [self loft:slot rings:rings endCap:nil];
@@ -311,15 +406,22 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     float length = 0.12f + 1.15f * amount, girth = 0.75f + 0.3f * fminf(amount, 1.6f);
     for (SCNNode *flame in flames.childNodes) flame.simdScale = (simd_float3){girth, length, girth};
 }
-+ (SCNMaterial *)rubberTreadAround:(NSNumber *)radius {
++ (void)setReflections:(UIImage *)image gain:(CGFloat)gain on:(SCNNode *)car {
+    SCNMaterialProperty *probe = CarFinishProbe(image);
+    [car enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+        for (SCNMaterial *material in node.geometry.materials)
+            if ([material valueForKey:@"reflections"]) CarFinishReflect(material, probe, gain);
+    }];
+}
++ (SCNMaterial *)rubber:(TextureSet *)tread pitch:(float)pitch around:(float)radius {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelPhysicallyBased;
     m.diffuse.contents = [UIColor colorWithWhite:0.075 alpha:1];
     m.roughness.contents = @0.82;
     m.metalness.contents = @0;
-    if (radius) {
-        float blocks = roundf(2 * (float)M_PI * radius.floatValue / 0.13f);
-        [ProceduralTextures.tyreTread overlayOn:m tile:(simd_float2){1 / blocks, 1}];
+    if (tread) {
+        float tiles = roundf(2 * (float)M_PI * radius / pitch);
+        [tread overlayOn:m tile:(simd_float2){1 / tiles, 1}];
     }
     return m;
 }
@@ -329,19 +431,21 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     m.diffuse.contents = [UIColor colorWithWhite:0.62 alpha:1];
     m.metalness.contents = @0.85;
     m.roughness.contents = @0.38;
+    CarFinishApply(m, CarFinishAlloy);
     return m;
 }
 + (SCNMaterial *)glassTint:(simd_float3)light {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelPhysicallyBased;
     m.diffuse.contents =
-        [self color:simd_mix((simd_float3){0.08, 0.12, 0.2}, light, (simd_float3){0.5, 0.5, 0.5})];
+        [self color:simd_mix((simd_float3){0.03, 0.045, 0.07}, light, (simd_float3){0.12, 0.12, 0.12})];
     m.multiply.contents = ProceduralTextures.canopy;
     m.multiply.mipFilter = SCNFilterModeLinear;
     m.metalness.contents = @0.25;
-    m.roughness.contents = @0.14;
+    m.roughness.contents = @0.08;
     m.clearCoat.contents = @1;
-    m.clearCoatRoughness.contents = @0.08;
+    m.clearCoatRoughness.contents = @0.04;
+    CarFinishApply(m, CarFinishGlass);
     return m;
 }
 + (simd_float3)legible:(simd_float3)ink on:(simd_float3)surface {
@@ -377,6 +481,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
         body.diffuse.contents = [ProceduralTextures carLiveryPaint:paint
                                                           graphics:livery->color
                                                              style:livery->style];
+    SCNMaterial *trim = pbr(accent, 0.45, 0.26, YES, ProceduralTextures.carPanels);
     SCNMaterial *glow = [SCNMaterial material];
     glow.lightingModelName = SCNLightingModelConstant;
     glow.diffuse.contents = UIColor.blackColor;
@@ -384,9 +489,11 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     glow.emission.intensity = 3;
     SCNMaterial *stainless = pbr((simd_float3){0.77f, 0.79f, 0.81f}, 1, 0.25, NO,
                                  ProceduralTextures.brushedSteel);
+    CarFinishApply(body, CarFinishPaint);
+    CarFinishApply(trim, CarFinishTrim);
+    CarFinishApply(stainless, CarFinishChrome);
     return @[
-        body, pbr(accent, 0.45, 0.26, YES, ProceduralTextures.carPanels),
-        pbr((simd_float3){0.09, 0.1, 0.12}, 0.9, 0.45, NO, ProceduralTextures.carMetal),
+        body, trim, pbr((simd_float3){0.09, 0.1, 0.12}, 0.9, 0.45, NO, ProceduralTextures.carMetal),
         [self glassTint:light], glow, stainless
     ];
 }

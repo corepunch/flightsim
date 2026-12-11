@@ -4,7 +4,7 @@
 #import "../Net/Net.h"
 
 NS_ASSUME_NONNULL_BEGIN
-@class TrackPath, MeshBuilder;
+@class TrackPath, MeshBuilder, TextureSet;
 
 // MARK: - CarSlot
 // The locations where garage parts and paint are installed.
@@ -271,7 +271,10 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 + (SCNNode *)makeTailLights:(NSArray<NSValue *> *)lamps;
 + (void)setBrake:(float)amount on:(SCNNode *)car;
 + (void)setThrust:(float)amount on:(SCNNode *)car;
-+ (SCNMaterial *)rubberTreadAround:(nullable NSNumber *)radius;
+// Bodywork mirrors the studio until a scene hands it another equirectangular probe.
++ (void)setReflections:(UIImage *)probe gain:(CGFloat)gain on:(SCNNode *)car;
+// Tyre rubber, plain or with a tread texture that repeats every `pitch` metres round the tyre.
++ (SCNMaterial *)rubber:(nullable TextureSet *)tread pitch:(float)pitch around:(float)radius;
 + (SCNMaterial *)steel;
 + (SCNMaterial *)glassTint:(simd_float3)light;
 + (simd_float3)legible:(simd_float3)ink on:(simd_float3)surface;

@@ -4,6 +4,7 @@
 
 const simd_float2 ProceduralTexturesCarTile = {4, 2}, ProceduralTexturesCarBlank = {.5f, .75f};
 const float ProceduralTexturesCarFlank = 1.1f;
+const float ProceduralTexturesTyreTreadPitch = 0.13f, ProceduralTexturesTyreLugPitch = 0.26f;
 const NSInteger ProceduralTexturesCarLiveryStyles = 3;
 static simd_float3 V3(float x, float y, float z) {
     return simd_make_float3(x, y, z);
@@ -559,11 +560,39 @@ static TextureSet *Tyre(void) {
         return t;
     });
 }
+// Mud lugs for the wide tyre: one tile is two bars, each reaching from its own shoulder past the
+// middle and leaning back, so a turn of the wheel reads as a row of open chevrons. Distances are
+// in metres on a tile one pitch long and a tyre half a metre wide, which keeps corners round.
+static TextureSet *TyreLugs(void) {
+    return Bake(256, 256, 4, ^Texel(float u, float v) {
+        const float pitch = ProceduralTexturesTyreLugPitch, width = .52f, corner = .012f;
+        float gap = 1, cut = 0;
+        for (int i = 0; i < 2; i++) {
+            float lean = i ? -.35f : .35f, y = (v - (i ? .67f : .33f)) * width,
+                  x = (u - (i ? .75f : .25f)) * pitch - lean * y;
+            x -= pitch * roundf(x / pitch);
+            float qx = fabsf(x) - .034f + corner, qy = fabsf(y) - .156f + corner,
+                  d = hypotf(fmaxf(qx, 0), fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - corner;
+            gap = fminf(gap, d);
+            cut = fmaxf(cut, Band(x, .002f, .002f) * Band(y, .11f, .01f));
+        }
+        float top = smoothstep(.01f, 0, gap), floor = .38f + .14f * smoothstep(0, .03f, gap),
+              shade = mix(floor, 1, top) * (1 - .35f * cut);
+        Texel t = TexelMake();
+        t.albedo = V3(shade, shade, shade);
+        t.rough = mix(.93f, .78f, top);
+        t.height = top * (1 - .5f * cut) - 1;
+        return t;
+    });
+}
 static UIImage *Studio(void) {
+    // A dark floor under a pale wall wash gives lacquer a horizon to mirror; the light panels
+    // above it draw the highlights that run along a body.
     return RenderImage(512, 256, ^simd_float3(float u, float v) {
         float az = 2 * (float)M_PI * u, polar = (float)M_PI * v;
-        simd_float3 ray = V3(sinf(polar) * cosf(az), cosf(polar), sinf(polar) * sinf(az)),
-                    light = V3(.043f, .050f, .062f);
+        simd_float3 ray = V3(sinf(polar) * cosf(az), cosf(polar), sinf(polar) * sinf(az));
+        float wash = expf(-powf((ray.y - .06f) / .17f, 2)), floor = smoothstep(.02f, -.1f, ray.y);
+        simd_float3 light = V3(.043f, .050f, .062f) * (1 - .6f * floor) + V3(.09f, .11f, .15f) * wash;
         if (ray.y > 0) {
             float x = ray.x / ray.y, z = ray.z / ray.y;
             light += V3(.95f, .94f, .90f) * Box(x + .30f, z, .48f, 1.45f, .075f);
@@ -861,6 +890,12 @@ static ProceduralTexturesLettering *MakeLettering(NSString *text, simd_float3 co
     static TextureSet *v;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ v = Tyre(); });
+    return v;
+}
++ (TextureSet *)tyreLugs {
+    static TextureSet *v;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ v = TyreLugs(); });
     return v;
 }
 + (UIImage *)canopy {

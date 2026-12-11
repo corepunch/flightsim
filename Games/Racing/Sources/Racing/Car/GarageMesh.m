@@ -41,6 +41,37 @@ static SCNNode *Node(NSString *name, CarMeshShell *shell, GaragePaint paint, BOO
     node.name = name;
     return node;
 }
+// Closes the open end of a skin the way moulded bodywork ends: the section draws in through a
+// quarter turn, in three bands the shell shades as one curve, instead of stopping at a flat cut.
+// The rings run from the closed end toward `next`.
+static NSArray<NSArray<NSValue *> *> *RoundedEnd(NSArray<NSValue *> *end, NSArray<NSValue *> *next) {
+    simd_float3 low = UNBOX(end[0]), high = low, centre = P(0, 0, 0), inner = P(0, 0, 0);
+    for (NSUInteger i = 0; i < end.count; i++) {
+        simd_float3 p = UNBOX(end[i]);
+        low = simd_min(low, p);
+        high = simd_max(high, p);
+        centre += p / (float)end.count;
+        inner += UNBOX(next[i]) / (float)end.count;
+    }
+    simd_float3 half = (high - low) / 2;
+    float length = simd_distance(centre, inner),
+          radius = fminf(fminf(0.07f, fminf(half.x, half.y) * 0.7f), length * 0.45f);
+    NSMutableArray *rings = [NSMutableArray array];
+    if (radius < 0.004f) return @[ end ];
+    for (int i = 3; i >= 0; i--) {
+        float angle = i * (float)M_PI / 6, back = radius * (1 - sinf(angle)) / length,
+              inset = radius * (1 - cosf(angle));
+        simd_float3 middle = centre + (inner - centre) * back,
+                    scale = P(1 - inset / half.x, 1 - inset / half.y, 1);
+        NSMutableArray *ring = [NSMutableArray arrayWithCapacity:end.count];
+        for (NSUInteger j = 0; j < end.count; j++) {
+            simd_float3 a = UNBOX(end[j]), p = a + (UNBOX(next[j]) - a) * back;
+            [ring addObject:BOX(middle + (p - middle) * scale)];
+        }
+        [rings addObject:ring];
+    }
+    return rings;
+}
 static NSArray<NSArray<NSValue *> *> *Panel(CarMeshShell *shell, CarMeshSlot slot, float x, float roof,
                                             const Station *stations, NSUInteger count) {
     NSMutableArray *rings = [NSMutableArray arrayWithCapacity:count];
@@ -69,7 +100,11 @@ static NSArray<NSArray<NSValue *> *> *Panel(CarMeshShell *shell, CarMeshSlot slo
         [skin addObjectsFromArray:@[ before, mid, after ]];
     }
     [skin addObject:rings.lastObject];
-    [shell loft:slot rings:skin endCap:nil];
+    NSUInteger last = skin.count - 1;
+    NSMutableArray *closed = [NSMutableArray arrayWithArray:RoundedEnd(skin[0], skin[1])];
+    [closed addObjectsFromArray:[skin subarrayWithRange:NSMakeRange(1, last - 1)]];
+    [closed addObjectsFromArray:RoundedEnd(skin[last], skin[last - 1]).reverseObjectEnumerator.allObjects];
+    [shell loft:slot rings:closed endCap:nil];
     return skin;
 }
 #define PANEL(shell, slot, x, roof, ...)                                                                     \
@@ -306,8 +341,8 @@ static void Wing(CarPart part, CarMeshShell *shell, CarMeshMarkings *markings, G
 }
 static NSArray<NSValue *> *NozzleRing(simd_float3 p, float radius, float depth, float scale) {
     NSMutableArray *ring = [NSMutableArray array];
-    for (int i = 0; i < 10; i++) {
-        float a = i * 2 * (float)M_PI / 10;
+    for (int i = 0; i < 16; i++) {
+        float a = i * 2 * (float)M_PI / 16;
         [ring addObject:BOX(p + P(cosf(a) * radius * scale, sinf(a) * radius * scale, depth))];
     }
     return ring;
@@ -404,9 +439,18 @@ static NSArray<NSValue *> *WheelRing(float x, float radius, int segments) {
     }
     return ring;
 }
+// Joins two rings with the faces turned toward the axle, for the inside of a rim.
+static void Bore(CarMeshShell *shell, CarMeshSlot slot, NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
+    for (NSUInteger i = 0; i < a.count; i++) {
+        NSUInteger j = (i + 1) % a.count;
+        simd_float3 p = UNBOX(a[i]), q = UNBOX(a[j]), r = UNBOX(b[j]), t = UNBOX(b[i]),
+                    centre = (p + q + r + t) / 4;
+        [shell quad:slot a:p b:q c:r d:t from:centre + P(0, centre.y, centre.z)];
+    }
+}
 static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint, float inboard) {
     CarMeshShell *shell = [CarMeshShell new], *brake = [CarMeshShell new];
-    int segments = part == CarPartWideTrack ? 20 : 24;
+    const int segments = 32;
     float back = inboard * width * 0.51f;
     [brake loft:CarMeshSlotMetal
           rings:@[
@@ -422,12 +466,16 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
          endCap:nil];
     for (int side = -1; side <= 1; side += 2) {
         float inner = side * width * 0.43f, outer = side * width * 0.51f,
-              lip = part == CarPartAero ? 0.78f : 0.68f;
+              rim = radius * (part == CarPartAero ? 0.78f : 0.68f);
+        // The barrel ends in a rolled lip, and the face behind it is a shallow dish rising to
+        // the hub, so the wheel shows a turning gradient instead of one flat disc.
+        NSArray *lip = WheelRing(outer + side * 0.008f, rim * 0.93f, segments),
+                *well = WheelRing(outer - side * 0.028f, rim * 0.85f, segments);
         [shell loft:CarMeshSlotPaint
-              rings:@[
-                  WheelRing(inner, radius * lip, segments), WheelRing(outer, radius * lip * 0.96f, segments)
-              ]
+              rings:@[ WheelRing(inner, rim, segments), WheelRing(outer, rim * 0.97f, segments), lip ]
              endCap:nil];
+        Bore(shell, CarMeshSlotPaint, lip, well);
+        [shell loft:CarMeshSlotPaint rings:@[ well, WheelRing(outer, radius * 0.31f, segments) ] endCap:nil];
         if (side == inboard) continue;
         [shell loft:CarMeshSlotMetal
               rings:@[
@@ -444,13 +492,15 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
         int spokes = part == CarPartSlick ? 3 : 6;
         for (int i = 0; i < spokes; i++) {
             float angle = 2 * (float)M_PI * i / spokes;
-            simd_float3 a = P(0, cosf(angle), sinf(angle));
+            simd_float3 along = P(0, cosf(angle), sinf(angle)), across = P(0, -sinf(angle), cosf(angle)),
+                        root = along * radius * 0.2f + P(outer + side * 0.022f, 0, 0),
+                        tip = along * rim * 0.93f + P(outer + side * 0.004f, 0, 0);
             [shell slab:part == CarPartAero ? CarMeshSlotAccent : CarMeshSlotMetal
-                    rootA:P(outer + side * 0.014, 0, 0)
-                    rootB:P(outer + side * 0.015, 0.045, 0)
-                     tipA:a * radius * lip * 0.90f + P(outer + side * 0.02, 0, 0)
-                     tipB:a * radius * lip * 0.94f + P(outer + side * 0.02, 0.065, 0)
-                thickness:P(0.011, 0, 0)];
+                    rootA:root - across * radius * 0.085f
+                    rootB:root + across * radius * 0.085f
+                     tipA:tip - across * radius * 0.06f
+                     tipB:tip + across * radius * 0.06f
+                thickness:P(0.012, 0, 0)];
         }
     }
     SCNNode *node = Node(CarPartString(part), shell, paint, NO, NULL, P(0.27, 0.87, 1));
@@ -467,40 +517,38 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
             angle += 2 * (float)M_PI;
         return (simd_float2){angle / (2 * (float)M_PI), p.x / width + 0.5f};
     };
-    for (int side = -1; side <= 1; side += 2) {
-        NSArray *edge = WheelRing(side * width * 0.49f, radius * 0.74f, segments),
-                *sidewall = WheelRing(side * width / 2, radius * 0.86f, segments),
-                *shoulder = WheelRing(side * width * 0.36f, radius * 0.98f, segments),
-                *crown = WheelRing(0, radius, segments);
-        NSArray *inners = @[ edge, sidewall, shoulder ], *outers = @[ sidewall, shoulder, crown ];
-        for (int i = 0; i < segments; i++) {
-            int j = (i + 1) % segments;
-            for (int k = 0; k < 3; k++)
-                [tyre quad:k == 2 ? CarMeshSlotPaint : CarMeshSlotMetal
-                         a:UNBOX(inners[k][i])
-                         b:UNBOX(inners[k][j])
-                         c:UNBOX(outers[k][j])
-                         d:UNBOX(outers[k][i])
+    // Bead, bulging sidewall, two shoulder bands and the crown: each band turns little enough
+    // from the last for the shell to shade the carcass as one round section. Mud lugs run out
+    // over the upper shoulder; a road tread stays on the crown.
+    BOOL lugged = part == CarPartWideTrack;
+    static const float profile[][2] = {
+        {0.49f, 0.73f}, {0.52f, 0.85f}, {0.47f, 0.935f}, {0.37f, 0.985f}, {0, 1}};
+    const int bands = sizeof(profile) / sizeof(profile[0]) - 1;
+    for (int side = -1; side <= 1; side += 2)
+        for (int k = 0; k < bands; k++) {
+            NSArray *low = WheelRing(side * width * profile[k][0], radius * profile[k][1], segments),
+                    *high = WheelRing(side * width * profile[k + 1][0], radius * profile[k + 1][1], segments);
+            for (int i = 0; i < segments; i++) {
+                int j = (i + 1) % segments;
+                [tyre quad:k >= bands - (lugged ? 2 : 1) ? CarMeshSlotPaint : CarMeshSlotMetal
+                         a:UNBOX(low[i])
+                         b:UNBOX(low[j])
+                         c:UNBOX(high[j])
+                         d:UNBOX(high[i])
                       from:P(0, 0, 0)];
+            }
         }
-    }
-    SCNMaterial *rubber = [CarMesh rubberTreadAround:nil],
-                *tread = part == CarPartWideTrack ? rubber : [CarMesh rubberTreadAround:@(radius)];
+    SCNMaterial *rubber = [CarMesh rubber:nil pitch:0 around:radius],
+                *tread = lugged ? [CarMesh rubber:ProceduralTextures.tyreLugs
+                                            pitch:ProceduralTexturesTyreLugPitch
+                                           around:radius]
+                                : [CarMesh rubber:ProceduralTextures.tyreTread
+                                            pitch:ProceduralTexturesTyreTreadPitch
+                                           around:radius];
     [node
         addChildNode:[SCNNode
                          nodeWithGeometry:[tyre
                                               geometryMaterials:@[ tread, rubber, rubber, rubber, rubber ]]]];
-    if (part == CarPartWideTrack)
-        for (int i = 0; i < segments; i++) {
-            float angle = i * 2 * (float)M_PI / segments;
-            SCNBox *block = [SCNBox boxWithWidth:width * 0.70f height:0.025 length:0.058 chamferRadius:0.005];
-            block.firstMaterial = rubber;
-            SCNNode *treadNode = [SCNNode nodeWithGeometry:block];
-            treadNode.simdPosition =
-                P(i % 2 ? 0.04f : -0.04f, cosf(angle) * radius * 0.976f, sinf(angle) * radius * 0.976f);
-            treadNode.eulerAngles = SCNVector3Make(angle, 0, 0);
-            [node addChildNode:treadNode];
-        }
     return node;
 }
 @implementation GarageMesh

@@ -111,7 +111,7 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 // MARK: - ProceduralTextures
 // CPU-generated seeded tileable textures for tracks and cars.
 @interface ProceduralTextures : NSObject
-@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel, *tyreTread;
+@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel, *tyreTread, *tyreLugs;
 @property(class, nonatomic, readonly) UIImage *canopy, *studio;
 + (UIImage *)imageWidth:(NSInteger)width
                  height:(NSInteger)height
@@ -138,6 +138,8 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 @end
 extern const simd_float2 ProceduralTexturesCarTile, ProceduralTexturesCarBlank;
 extern const float ProceduralTexturesCarFlank;
+// The length of tread, in metres, that one tile of each tyre texture covers.
+extern const float ProceduralTexturesTyreTreadPitch, ProceduralTexturesTyreLugPitch;
 extern const NSInteger ProceduralTexturesCarLiveryStyles;
 
 // MARK: - CityScenery

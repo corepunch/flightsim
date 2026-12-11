@@ -56,7 +56,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 
     SpaceSky *_sky, *_nextSky;
     FlightEnvironment *_environment, *_nextEnvironment;
-    SCNNode *_sunLight, *_engineLight, *_dust, *_nextDust, *_world;
+    SCNNode *_sunLight, *_dust, *_nextDust, *_world;
     Effects *_fx;
     Cockpit *_cockpit;
     SCNNode *_boltNodes[REF_MAX_BOLTS];
@@ -201,17 +201,6 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _playerNode.hidden = YES;
     [_scene.rootNode addChildNode:_playerNode];
 
-    SCNLight *glow = [SCNLight light];
-    glow.type = SCNLightTypeOmni;
-    glow.color = [SKColor colorWithRed:0.35 green:0.6 blue:1.0 alpha:1];
-    glow.attenuationStartDistance = 0;
-    glow.attenuationEndDistance = 18;
-    glow.intensity = 0;
-    _engineLight = [SCNNode node];
-    _engineLight.light = glow;
-    _engineLight.position = SCNVector3Make(0, 0.5, 6.0);
-    [_playerNode addChildNode:_engineLight];
-
     _fx = [[Effects alloc] initWithScene:_scene];
     for (int i = 0; i < REF_MAX_BOLTS; i++) {
         SCNNode *n = [_fx makeBoltNode];
@@ -302,7 +291,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     [_sky.node removeFromParentNode];
     _sky = sky;
     _scene.background.contents = nil;
-    _scene.lightingEnvironment.contents = nil;
+    _scene.lightingEnvironment.contents = sky.lightingEnvironment;
+    _scene.lightingEnvironment.intensity = 0.5;
     [_scene.rootNode addChildNode:_sky.node];
     [_dust removeFromParentNode];
     _dust = dust ?: [sky makeDustNode];
@@ -624,7 +614,6 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         if (def) [_cockpit setSelfGeometry:[ShipView geometryForDefinition:def]];
         [_playerNode addChildNode:_cockpit.node];
     }
-    _engineLight.light.intensity = alive && _playerView && !aircraft ? 60 + 900 * _playerView.exhaust.level : 0;
     _playerView.model.hidden = interior && !aircraft;
     _cockpit.node.hidden = !interior || aircraft;
 }
@@ -645,7 +634,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _hudProjection.centre = RectCenter(RectWithSize(size));
     _hudProjection.focalLength = 0.5 * size.height / tan(cam.fieldOfView * M_PI / 360.0);
     if (_sunLight) {
-        _sunLight.light.intensity = 2600 * (_environment ? _environment.presentation.sunStrength : 1);
+        _sunLight.light.intensity = _environment ? 2600 * _environment.presentation.sunStrength : 1550;
         _sunLight.simdPosition = c.focus + self.sunDirection * 250.0f;
         [_sunLight simdLookAt:c.focus];
     }
