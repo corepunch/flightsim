@@ -207,7 +207,8 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
     starts[path.sectionCount] = (NSInteger)(allPieces.length / sizeof(Piece));
     Piece *pieces = allPieces.mutableBytes;
     NSInteger gutter = 8 + 4, hull = gutter + 1, belly = gutter + 2, twall = gutter + 3, tlight = gutter + 4;
-    MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:tlight + 1 colors:NO secondUV:NO];
+    NSInteger apronBoost = tlight + 1;
+    MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:apronBoost + 1 colors:NO secondUV:NO];
     for (NSInteger si = 0; si < path.sectionCount; si++) {
         NSInteger pc = starts[si + 1] - starts[si];
         Piece *slice = pieces + starts[si];
@@ -260,7 +261,11 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
                     NSInteger slot = 0;
                     switch (q.kind) {
                     case PieceDeck:
+                        // The apron covers the starting grid and extends past the line
+                        // without changing the race section or hiding an active boost pad.
                         slot = sections[si].deck;
+                        if (si == 0 || si >= path.sectionCount - 3)
+                            slot = slot == DeckPatternBoost ? apronBoost : DeckPatternStart;
                         break;
                     case PieceWallRight:
                     case PieceWallLeft:
@@ -353,6 +358,10 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
                                                           seed:seed + 63] materialName:@"tunnel-light"
                                                                                   tile:simd_make_float2(1, 1)
                                                                                   glow:3.2]];
+    [materials addObject:[[ProceduralTextures apronBoostTheme:theme seed:seed + DeckPatternBoost]
+                             materialName:@"apron-boost"
+                                     tile:simd_make_float2(1, 1)
+                                     glow:3.2]];
     SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
     node.name = @"trackMesh";
     node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;
