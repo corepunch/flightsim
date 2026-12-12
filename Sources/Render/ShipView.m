@@ -72,6 +72,11 @@ void ApplyHullRolloff(SCNMaterial *m) {
         }];
         g = [found copy] ?: [SCNBox boxWithWidth:4 height:1 length:6 chamferRadius:0];
 
+        if (def->style[0]) {
+            ApplyHullStyle(g, @(def->style));
+            cache[key] = g;
+            return g;
+        }
         if (!def->texture[0]) {
             NSMutableArray *materials = [NSMutableArray array];
             for (SCNMaterial *source in g.materials) {

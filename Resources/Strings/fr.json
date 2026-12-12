@@ -212,8 +212,6 @@
     "hud.thrust": "POUSSÉE",
     "hud.destroyed": "VAISSEAU DÉTRUIT – réapparition",
     "hud.laser": "LASER",
-    "hud.throttle": "GAZ %3d%%",
-    "hud.throttle_boost": "GAZ %3d%% BOOST",
     "hud.speed": "%4d m/s",
     "hud.score": "ÉLIM. %d   MORTS %d",
     "units.km1_short": "%.1fkm",

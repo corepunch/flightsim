@@ -212,8 +212,6 @@
     "hud.thrust": "CIĄG",
     "hud.destroyed": "STATEK ZNISZCZONY — odrodzenie",
     "hud.laser": "LASER",
-    "hud.throttle": "CIĄG %3d%%",
-    "hud.throttle_boost": "CIĄG %3d%% DOPALACZ",
     "hud.speed": "%4d m/s",
     "hud.score": "ZESTRZELENIA %d   ZGONY %d",
     "units.km1_short": "%.1fkm",

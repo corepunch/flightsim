@@ -1,7 +1,11 @@
 {
   "Hull": {
-    "baked": "Imperial_Orange",
-    "glow": 0.13,
-    "roughness": 0.5
+    "textures": "industrial",
+    "tint": [0.87, 0.63, 0.38],
+    "normal": 0.8
+  },
+  "Glow": {
+    "emissive": [1.0, 0.56, 0.12],
+    "intensity": 2.3
   }
 }

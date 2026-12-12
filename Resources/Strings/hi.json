@@ -212,8 +212,6 @@
     "hud.thrust": "थ्रस्ट",
     "hud.destroyed": "जहाज़ नष्ट — फिर आ रहे हैं",
     "hud.laser": "लेज़र",
-    "hud.throttle": "थ्रस्ट %3d%%",
-    "hud.throttle_boost": "थ्रस्ट %3d%% बूस्ट",
     "hud.speed": "%4d मी/से",
     "hud.score": "गिराए %d   मृत्यु %d",
     "units.km1_short": "%.1fकिमी",

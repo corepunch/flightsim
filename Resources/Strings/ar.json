@@ -212,8 +212,6 @@
     "hud.thrust": "دفع",
     "hud.destroyed": "دُمّرت السفينة — جارٍ الإحياء",
     "hud.laser": "ليزر",
-    "hud.throttle": "دفع %3d%%",
-    "hud.throttle_boost": "دفع %3d%% تعزيز",
     "hud.speed": "%4d م/ث",
     "hud.score": "إسقاطات %d   خسائر %d",
     "units.km1_short": "%.1fكم",

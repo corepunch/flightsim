@@ -212,8 +212,6 @@
     "hud.thrust": "SCHUB",
     "hud.destroyed": "SCHIFF ZERSTÖRT – Wiedereinstieg",
     "hud.laser": "LASER",
-    "hud.throttle": "SCHUB %3d%%",
-    "hud.throttle_boost": "SCHUB %3d%% BOOST",
     "hud.speed": "%4d m/s",
     "hud.score": "ABSCHÜSSE %d   VERLUSTE %d",
     "units.km1_short": "%.1fkm",

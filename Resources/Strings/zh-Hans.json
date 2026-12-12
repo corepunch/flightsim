@@ -212,8 +212,6 @@
     "hud.thrust": "推力",
     "hud.destroyed": "飞船已被摧毁——正在重生",
     "hud.laser": "激光",
-    "hud.throttle": "推力 %3d%%",
-    "hud.throttle_boost": "推力 %3d%% 加速",
     "hud.speed": "%4d 米/秒",
     "hud.score": "击毁 %d   阵亡 %d",
     "units.km1_short": "%.1f千米",

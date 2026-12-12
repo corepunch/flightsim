@@ -79,7 +79,8 @@ static ShipDef *LoadShipDef(NSString *name) {
     CopyName(s->name, name);
     CopyName(s->displayName, d[@"displayName"] ?: name);
     CopyName(s->mesh, d[@"mesh"] ?: name);
-    CopyName(s->texture, d[@"texture"] ?: d[@"mesh"] ?: name);
+    CopyName(s->style, JSONString(d, @"style"));
+    if (!s->style[0]) CopyName(s->texture, d[@"texture"] ?: d[@"mesh"] ?: name);
     s->radius = Number(d, @"radius", 5);
     float propellerRadius = JSONFloat(d, @"propellerRadius", 0);
     if (propellerRadius > 0) {

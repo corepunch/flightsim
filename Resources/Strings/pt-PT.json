@@ -212,8 +212,6 @@
     "hud.thrust": "IMPULSO",
     "hud.destroyed": "NAVE DESTRUÍDA – reaparecendo",
     "hud.laser": "LASER",
-    "hud.throttle": "POT %3d%%",
-    "hud.throttle_boost": "POT %3d%% IMPULSO",
     "hud.speed": "%4d m/s",
     "hud.score": "ABATES %d   MORTES %d",
     "units.km1_short": "%.1fkm",

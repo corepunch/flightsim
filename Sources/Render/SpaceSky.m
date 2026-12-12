@@ -3,7 +3,7 @@
 
 typedef struct {
     simd_float4 sunDir, galaxyNormal, galaxyCenter, planetDir, planetAxis;
-    uint32_t seed, vertexCount, hdr, pad;
+    uint32_t seed, probeEdge, hdr, pad;
 } SkyParams;
 
 static const float kDustBox = 360.0f;
@@ -31,19 +31,18 @@ static simd_float3 SkyRandom(uint32_t index, uint32_t seed) {
 
 // Use the nebula and galactic band as a soft light source. The direct light
 // already represents the sun, and the base radiance keeps dark hulls legible.
-static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky, unsigned side) {
-    enum { Edge = 16, Channels = 4, RowBytes = Edge * Channels };
-    const simd_float3 base = {0.082f, 0.12f, 0.19f};
+enum { ProbeEdge = 16 };
+static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
+    enum { Edge = ProbeEdge, Channels = 4, RowBytes = Edge * Channels };
+    const simd_float3 base = {0.11f, 0.16f, 0.25f};
     NSMutableArray<PlatformImage *> *faces = [NSMutableArray arrayWithCapacity:6];
     CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     for (unsigned face = 0; face < 6; face++) {
         uint8_t pixels[Edge * RowBytes];
-        const simd_half4 *faceColours = sky + face * side * side;
+        const simd_half4 *faceColours = sky + face * Edge * Edge;
         for (unsigned y = 0; y < Edge; y++) {
-            unsigned sy = (2 * y + 1) * (side - 1) / (2 * Edge);
             for (unsigned x = 0; x < Edge; x++) {
-                unsigned sx = (2 * x + 1) * (side - 1) / (2 * Edge);
-                simd_float3 skyColour = __builtin_convertvector(faceColours[sy * side + sx].xyz, simd_float3);
+                simd_float3 skyColour = __builtin_convertvector(faceColours[y * Edge + x].xyz, simd_float3);
                 simd_float3 radiance = base + skyColour / (1.0f + skyColour);
                 uint8_t *pixel = pixels + y * RowBytes + x * Channels;
                 for (unsigned channel = 0; channel < 3; channel++) {
@@ -93,7 +92,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky, u
     if (!(self = [super init])) return nil;
     _hdr = hdr;
     _sunDirection = simd_normalize(simd_make_float3(0.55f, 0.32f, -0.77f));
-    _planetDirection = simd_normalize(simd_make_float3(-0.62f, -0.18f, -0.76f));
+    _planetDirection = simd_normalize(simd_make_float3(-0.51f, 0.075f, -0.86f));
     _node = [SCNNode node];
     _node.name = @"Procedural sky";
     _node.categoryBitMask = RenderCategoryBackground;
@@ -111,63 +110,60 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky, u
     });
     if (!library) return self;
 
-    // The nebula changes slowly across the sky, so interpolate its colours on
-    // a mesh instead of retaining six image faces and their mip chains.
-    const unsigned divisions = 64, side = divisions + 1;
-    const unsigned count = 6 * side * side, indexCount = 6 * divisions * divisions * 6;
-    id<MTLBuffer> directions = [device newBufferWithLength:count * sizeof(simd_float3) options:MTLResourceStorageModeShared];
-    id<MTLBuffer> colours = [device newBufferWithLength:count * sizeof(simd_half4) options:MTLResourceStorageModeShared];
-    simd_float3 *positions = directions.contents;
-    NSMutableData *indices = [NSMutableData dataWithLength:indexCount * sizeof(uint32_t)];
-    uint32_t *triangles = indices.mutableBytes;
-    unsigned vertex = 0, index = 0;
+    // Bake the fine dust once. The shader keeps only a square-root encoded
+    // cube (6 MiB) and returns a small linear probe for hull reflections.
+    enum { Edge = 512, Count = 24 };
+    MTLTextureDescriptor *desc = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                        size:Edge mipmapped:NO];
+    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+    desc.storageMode = MTLStorageModePrivate;
+    id<MTLTexture> field = [device newTextureWithDescriptor:desc];
+    id<MTLBuffer> colours = [device newBufferWithLength:6 * ProbeEdge * ProbeEdge * sizeof(simd_half4)
+                                               options:MTLResourceStorageModeShared];
+    if (!field || !colours) return self;
+    simd_float3 positions[Count];
+    uint16_t indices[36];
     for (unsigned face = 0; face < 6; face++) {
-        for (unsigned y = 0; y <= divisions; y++) {
-            for (unsigned x = 0; x <= divisions; x++)
-                positions[vertex++] = SkyDirection(face, 2.0f * x / divisions - 1, 2.0f * y / divisions - 1);
-        }
-        for (unsigned y = 0; y < divisions; y++) {
-            for (unsigned x = 0; x < divisions; x++) {
-                unsigned a = face * side * side + y * side + x, b = a + 1, c = a + side, d = c + 1;
-                triangles[index++] = a; triangles[index++] = b; triangles[index++] = c;
-                triangles[index++] = b; triangles[index++] = d; triangles[index++] = c;
-            }
-        }
+        for (int i = 0; i < 4; i++)
+            positions[4 * face + i] = SkyDirection(face, (i & 1) ? 1 : -1, i > 1 ? 1 : -1);
+        const uint16_t corners[] = {0, 1, 2, 1, 3, 2};
+        for (int i = 0; i < 6; i++) indices[6 * face + i] = 4 * face + corners[i];
     }
     SkyParams params = {0};
     params.sunDir = simd_make_float4(_sunDirection, 0.008f);     // angular radius in radians
-    simd_float3 normal = simd_normalize(simd_make_float3(0.25f, 0.9f, 0.35f));
+    simd_float3 normal = simd_normalize(simd_make_float3(-0.36f, 0.93f, 0.07f));
     params.galaxyNormal = simd_make_float4(normal, 0);
     params.galaxyCenter = simd_make_float4(simd_normalize(simd_cross(normal, simd_make_float3(1, 0, 0))), 0);
-    params.planetDir = simd_make_float4(_planetDirection, 0.16f);
-    params.planetAxis = simd_make_float4(simd_normalize(simd_make_float3(0.2f, 1.0f, 0.15f)), 0);
+    params.planetDir = simd_make_float4(_planetDirection, 0.299f);
+    params.planetAxis = simd_make_float4(simd_normalize(simd_make_float3(-0.29f, 0.80f, 0.55f)), 0);
     params.seed = seed;
-    params.vertexCount = count;
+    params.probeEdge = ProbeEdge;
     params.hdr = hdr;
     NSError *error = nil;
-    id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"colourSkyMesh"] error:&error];
-    if (!pipeline) { NSLog(@"SpaceSky: mesh colours failed: %@", error); return self; }
+    id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithFunction:[library newFunctionWithName:@"bakeSky"] error:&error];
+    if (!pipeline) { NSLog(@"SpaceSky: sky bake failed: %@", error); return self; }
     id<MTLCommandQueue> queue = [device newCommandQueue];
     id<MTLCommandBuffer> commands = [queue commandBuffer];
     id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
     [encoder setComputePipelineState:pipeline];
-    [encoder setBuffer:directions offset:0 atIndex:0];
+    [encoder setTexture:field atIndex:0];
     [encoder setBuffer:colours offset:0 atIndex:1];
     [encoder setBytes:&params length:sizeof(params) atIndex:2];
-    RenderDispatchGrid(encoder, MTLSizeMake(count, 1, 1), MTLSizeMake(pipeline.threadExecutionWidth, 1, 1));
+    RenderDispatchGrid(encoder, MTLSizeMake(Edge, Edge, 6), MTLSizeMake(8, 8, 1));
     [encoder endEncoding];
     [commands commit];
     [commands waitUntilCompleted];
-    if (commands.error) NSLog(@"SpaceSky: mesh colours failed: %@", commands.error);
-    else _lightingEnvironment = SkyLightingEnvironment(colours.contents, side);
-    SCNGeometrySource *positionSource = [SCNGeometrySource geometrySourceWithBuffer:directions vertexFormat:MTLVertexFormatFloat3
-        semantic:SCNGeometrySourceSemanticVertex vertexCount:count dataOffset:0 dataStride:sizeof(simd_float3)];
-    SCNGeometrySource *colourSource = [SCNGeometrySource geometrySourceWithBuffer:colours vertexFormat:MTLVertexFormatHalf4
-        semantic:SCNGeometrySourceSemanticColor vertexCount:count dataOffset:0 dataStride:sizeof(simd_half4)];
-    SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
-        primitiveCount:indexCount / 3 bytesPerIndex:sizeof(uint32_t)];
-    SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[positionSource, colourSource] elements:@[element]];
-    geometry.materials = @[[self materialWithLibrary:library vertex:@"skyVertex" fragment:@"skyFragment" params:params additive:NO]];
+    if (commands.error) { NSLog(@"SpaceSky: sky bake failed: %@", commands.error); return self; }
+    _lightingEnvironment = SkyLightingEnvironment(colours.contents);
+    SCNGeometrySource *source = [SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:positions length:sizeof(positions)]
+        semantic:SCNGeometrySourceSemanticVertex vectorCount:Count floatComponents:YES componentsPerVector:3
+        bytesPerComponent:sizeof(float) dataOffset:0 dataStride:sizeof(simd_float3)];
+    SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices length:sizeof(indices)]
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:12 bytesPerIndex:sizeof(uint16_t)];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[source] elements:@[element]];
+    SCNMaterial *sky = [self materialWithLibrary:library vertex:@"skyVertex" fragment:@"skyFragment" params:params additive:NO];
+    [sky setValue:[SCNMaterialProperty materialPropertyWithContents:field] forKey:@"skyField"];
+    geometry.materials = @[sky];
     _node.geometry = geometry;
 
     // Point sprites have an angular size in the vertex shader. Their tiny
@@ -193,7 +189,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky, u
         float t = random.z;
         simd_float3 cool = simd_make_float3(1, 0.62f, 0.38f), mid = simd_make_float3(1, 0.94f, 0.88f), hot = simd_make_float3(0.66f, 0.78f, 1);
         simd_float3 colour = t < 0.55f ? simd_mix(cool, mid, t / 0.55f) : simd_mix(mid, hot, (t - 0.55f) / 0.45f);
-        float brightness = (0.015f + powf(random.y, 14)) * (i < 5600 ? 7 : i < 37200 ? 1.6f : 0.6f);
+        float brightness = (0.004f + powf(random.y, 22)) * (i < 5600 ? 4 : i < 37200 ? 0.85f : 0.27f);
         // A few dozen standouts, like the brightest named stars, so the sky
         // has landmarks beyond the sun.
         if (i < 48) brightness = 9 + 22 * random.y * random.y;
@@ -213,8 +209,6 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky, u
     starNode.castsShadow = NO;
     starNode.renderingOrder = -999;
     [_node addChildNode:starNode];
-    NSLog(@"SpaceSky: %u coloured vertices, %u shader stars, %.1f MiB buffers", count, starCount,
-          (directions.length + colours.length + indices.length + stars.length + starColours.length) / 1048576.0);
     return self;
 }
 

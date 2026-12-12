@@ -252,11 +252,10 @@ the world, registering and uploading models) runs on a background load queue
 while nothing is drawn; the hand-off points are marked in `Client.h` and
 `Refresh.h`. Audio runs on its own queue.
 
-The space sky uses a small vertex-coloured mesh for the nebula and galaxy.
-Their procedural colours are calculated once during loading; shader point
-sprites draw the stars, and a fragment shader draws the planet. The sky shader draws
-the sun’s disc and corona behind the ships.
-There are no sky textures or cubemap convolution passes. SceneKit's own HDR camera
+During level loading, Metal bakes the nebula and galaxy into a 512-pixel
+cube map and derives a 16-pixel lighting probe for the hulls. The sky fragment
+shader draws the planet, rings and sun. Shader point sprites draw the stars.
+SceneKit's own HDR camera
 and camera bloom stay off on every platform: measured on an M1 at 3200x1800 they cost
 2.4 ms of GPU time a frame and 84 MiB of Metal memory
 ([POST-REFERENCES.md](POST-REFERENCES.md)). The sky applies its own tone curve and

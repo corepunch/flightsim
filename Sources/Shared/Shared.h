@@ -301,7 +301,7 @@ typedef enum {
 // "ship:<name>"; the client dresses entities with that model from the same
 // definition. Example:
 //
-//   { "displayName": "Wasp", "mesh": "Spitfire", "texture": "Spitfire_Red", "radius": 5,
+//   { "displayName": "Wasp", "mesh": "Spitfire", "style": "skarn", "radius": 5,
 //     "guns": [[-1.2, -0.2, -3.5], [1.2, -0.2, -3.5]],
 //     "gun": { "speed": 900, "life": 1.6, "energy": 0.035, "recharge": 0.22, "interval": 0.11,
 //              "damage": 0.12, "capitalDamage": 0.12, "assist": 3 },     // assist: aim-assist cone, degrees
@@ -363,6 +363,7 @@ typedef struct {
     char name[SHIP_NAME_LENGTH];            // "wasp"
     char displayName[SHIP_NAME_LENGTH];     // "Wasp"
     char mesh[SHIP_NAME_LENGTH];            // Resources/Models/<mesh>.scn (OBJ space, +Z nose)
+    char style[SHIP_NAME_LENGTH];           // Optional hull style for a multi-material model
     char texture[SHIP_NAME_LENGTH];         // Resources/Models/<texture>.png or .jpg
     simd_float4 propellers[SHIP_MAX_PROPELLERS]; // ship-local hub xyz and blade radius
     int propellerCount, propellerBlades;

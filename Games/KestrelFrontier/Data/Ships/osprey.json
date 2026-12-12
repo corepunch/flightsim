@@ -1,7 +1,7 @@
 {
   "displayName": "Osprey",
   "mesh": "Hangar/Osprey",
-  "texture": "Osprey_Livery",
+  "style": "rescue",
   "radius": 6.1,
   "guns": [
     [

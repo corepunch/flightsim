@@ -115,9 +115,7 @@ typedef NSEdgeInsets HUDInsets;
 #endif
 @interface HUD : SKScene
 @property (atomic) HUDInsets contentInsets;
-@property (nonatomic) BOOL touchLayout;
-// For checks: the condition rows on the right, bottom up (hull, shield,
-// laser), then the secondary rack above them.
+// Hull, shield, laser and secondary ammo in the shared flight strip.
 @property (nonatomic, readonly) NSArray<SKNode *> *conditionRows;
 @property (nonatomic, readonly) SKLabelNode *scoreLabel;
 @property (nonatomic, readonly) SKNode *forwardScope, *rearScope;

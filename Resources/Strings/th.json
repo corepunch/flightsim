@@ -212,8 +212,6 @@
     "hud.thrust": "แรงขับ",
     "hud.destroyed": "ยานถูกทำลาย — กำลังเกิดใหม่",
     "hud.laser": "เลเซอร์",
-    "hud.throttle": "แรงขับ %3d%%",
-    "hud.throttle_boost": "แรงขับ %3d%% เร่ง",
     "hud.speed": "%4d ม./วิ",
     "hud.score": "ทำลาย %d   ตาย %d",
     "units.km1_short": "%.1fกม.",

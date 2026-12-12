@@ -1,7 +1,7 @@
 {
   "displayName": "Kite",
   "mesh": "Executioner",
-  "texture": "Executioner_Blue",
+  "style": "outrider",
   "radius": 5.0,
   "guns": [[-0.93, -0.46, -6.0], [0.93, -0.46, -6.0]],
   "gun": {

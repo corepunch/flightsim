@@ -212,8 +212,6 @@
     "hud.thrust": "DAYA",
     "hud.destroyed": "KAPAL HANCUR — muncul kembali",
     "hud.laser": "LASER",
-    "hud.throttle": "DAYA %3d%%",
-    "hud.throttle_boost": "DAYA %3d%% PENDORONG",
     "hud.speed": "%4d m/s",
     "hud.score": "JATUH %d   GUGUR %d",
     "units.km1_short": "%.1fkm",

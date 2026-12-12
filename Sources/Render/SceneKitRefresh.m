@@ -292,7 +292,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _sky = sky;
     _scene.background.contents = nil;
     _scene.lightingEnvironment.contents = sky.lightingEnvironment;
-    _scene.lightingEnvironment.intensity = 0.5;
+    _scene.lightingEnvironment.intensity = 1.05;
     [_scene.rootNode addChildNode:_sky.node];
     [_dust removeFromParentNode];
     _dust = dust ?: [sky makeDustNode];

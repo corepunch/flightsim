@@ -212,8 +212,6 @@
     "hud.thrust": "推力",
     "hud.destroyed": "機体撃破 — 復活中",
     "hud.laser": "レーザー",
-    "hud.throttle": "推力 %3d%%",
-    "hud.throttle_boost": "推力 %3d%% ブースト",
     "hud.speed": "%4d m/s",
     "hud.score": "撃破 %d   被撃破 %d",
     "units.km1_short": "%.1fkm",

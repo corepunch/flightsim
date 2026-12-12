@@ -1,0 +1,5 @@
+{
+  "Ceramic": {"textures": "industrial", "color": [0.3, 0.57, 0.6], "normal": 0.52, "metalness": 0.36},
+  "Inlay": {"color": [0.98, 0.88, 0.6], "roughness": 0.32, "metalness": 0.27},
+  "Glow": {"emissive": [0.12, 1, 0.76], "intensity": 3.2}
+}

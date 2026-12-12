@@ -24,7 +24,7 @@ class ContinuityChecks(unittest.TestCase):
     def test_shipped_campaign(self):
         self.validate()
 
-    def test_quaternius_hulls_appear_in_campaign(self):
+    def test_fleet_hulls_appear_in_campaign(self):
         levels = [json.loads((GAME / "Levels" / f"{entry['level']}.json").read_text()) for entry in self.entries]
         fighters = set()
         capitals = set()
@@ -36,7 +36,7 @@ class ContinuityChecks(unittest.TestCase):
             capitals.update(entity["asset"] for entity in level.get("entities", []))
         hulls = {json.loads((GAME / "Data/Ships" / f"{ship}.json").read_text())["mesh"]
                  for ship in fighters}
-        expected = {"Bob", "Dispatcher", "Executioner", "Insurgent", "Omen", "Pancake",
+        expected = {"Bob", "Dispatcher", "Executioner", "Insurgent", "Lighter", "Omen", "Pancake",
                     "Spitfire", "Hangar/Frontier", "Hangar/Kite", "Hangar/Osprey"}
         self.assertTrue(expected <= hulls, f"Missing campaign hulls: {expected - hulls}")
         self.assertIn("ImperialFreighter", capitals)

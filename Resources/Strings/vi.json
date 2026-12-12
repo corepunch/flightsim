@@ -212,8 +212,6 @@
     "hud.thrust": "LỰC ĐẨY",
     "hud.destroyed": "TÀU BỊ PHÁ HỦY — đang hồi sinh",
     "hud.laser": "LASER",
-    "hud.throttle": "LỰC %3d%%",
-    "hud.throttle_boost": "LỰC %3d%% TĂNG LỰC",
     "hud.speed": "%4d m/s",
     "hud.score": "HẠ GỤC %d   TỬ TRẬN %d",
     "units.km1_short": "%.1fkm",

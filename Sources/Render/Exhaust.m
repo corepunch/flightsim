@@ -156,10 +156,11 @@ static PlatformImage *LuminanceAlphaImage(NSURL *url) {
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 float u = (x + 0.5f) / w * 2 - 1, v = (y + 0.5f) / h * 2 - 1;
-                float across = (expf(-u * u * 7.0f) - expf(-7.0f)) / (1 - expf(-7.0f));   // 0 on the long edges
-                float along = fminf((1.0f - fabsf(v)) * 5.0f, 1);                        // flat, soft ends
-                float core = expf(-u * u * 60.0f) * 0.8f;                               // hot centre line
-                float a = fminf(fmaxf(across, 0) * along * (1 + core), 1);
+                // Give the leading end a bright knot and feather the wake.
+                float head = expf(-62 * (v + .72f) * (v + .72f));
+                float along = fminf((1 - fabsf(v)) * 8, 1) * (.72f - .28f * v);
+                float across = expf(-u * u * (12 - 6 * head + v * 4));
+                float a = fminf(across * along * (1.24f + head), 1);
                 uint8_t c = (uint8_t)lroundf(a * 255);
                 uint8_t *p = px + (y * w + x) * 4;
                 p[0] = p[1] = p[2] = p[3] = c;
@@ -436,7 +437,7 @@ static const NSUInteger kSmokeFrames = 25;    // a 5 x 5 sequence over 1.1 s: th
     ps.particleLifeSpan = 0.22;
     ps.particleLifeSpanVariation = 0.08;
     ps.emittingDirection = SCNVector3Make(0, 1, 0);
-    ps.spreadingAngle = 6;
+    ps.spreadingAngle = 2;
     ps.particleVelocity = 10;
     ps.particleVelocityVariation = 4;
     ps.particleSize = r * 1.1;
@@ -447,7 +448,7 @@ static const NSUInteger kSmokeFrames = 25;    // a 5 x 5 sequence over 1.1 s: th
     SKColor *mid = [SKColor colorWithRed:color.x green:color.y blue:color.z alpha:0.45];
     SKColor *end = [SKColor colorWithRed:color.x * 0.6 green:color.y * 0.3 blue:color.z * 0.8 alpha:0.0];
     LifeRamp ramp = { .colors = @[hot, mid, end], .colorTimes = @[@0, @0.35, @1],
-                      .sizes = @[@(r * 0.9), @(r * 1.6), @(r * 2.2)], .sizeTimes = @[@0, @0.5, @1] };
+                      .sizes = @[@(r * 0.9), @(r * 1.12), @(r * 1.43)], .sizeTimes = @[@0, @0.5, @1] };
     UseLifeRamp(ps, @"fire_01", ramp, kPlasmaFrames, 64);
     ps.sortingMode = SCNParticleSortingModeNone;
     return ps;
@@ -575,14 +576,14 @@ static const NSUInteger kSmokeFrames = 25;    // a 5 x 5 sequence over 1.1 s: th
         _cores[i].scale = SCNVector3Make(width * 0.45f, len * 0.45f, width * 0.45f);
 
         SCNParticleSystem *p = _plasma[i];
-        ParticleSet(p, @"birthRate", 12 + 160 * L);
-        ParticleSet(p, @"particleVelocity", r * (4 + 55 * L));
+        ParticleSet(p, @"birthRate", 8 + 92 * L);
+        ParticleSet(p, @"particleVelocity", r * (3 + 39 * L));
         ParticleSetLife(p, round((0.08 + 0.12 * fminf(L, 1.2f)) / 0.02) * 0.02, kPlasmaFrames);
     }
     for (NSUInteger i = 0; i < _smoke.count; i++) {
         float r = _radii[i].floatValue;
         SCNParticleSystem *s = _smoke[i];
-        ParticleSet(s, @"birthRate", L > 0.05f ? 30 + 270 * L : 0);
+        ParticleSet(s, @"birthRate", L > 0.05f ? 15 + 85 * L : 0);
         ParticleSet(s, @"particleVelocity", r * (2 + 20 * L));
     }
 }

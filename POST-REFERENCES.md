@@ -6,6 +6,16 @@ What the frame does after the scene is drawn (`Sources/Render/Post.m`,
 the Ace Combat look the two are measured against. The target is Ace Combat 5's
 pastel, hazy frame and Ace Combat 7's sky light that bleeds into everything.
 
+## Sci-fi city references for Arcline and Kestrel Frontier
+
+| Reference | What to look for |
+|---|---|
+| [Aftershock by @mattshumer on Spawn](https://www.spawn.co/@mattshumer/aftershock) | Look at how cracked façades, exposed interiors and smoke give a city block depth. From Arcline’s chase camera, check whether you can pick out individual buildings as you approach a turn. |
+| [Black Rain — Last District by @tokengremlin](https://blackrain-last-district-7gz.tokengremlin.chatgpt.site/) | Follow the lights from their sources into the reflections on wet streets. Check how much detail stays visible in the shadows and how clearly a vehicle stands out against the lights. |
+
+The original posts on X are from [@davis7](https://x.com/davis7/status/2131482130106773628?s=46)
+and [@tokengremlin](https://x.com/tokengremlin/status/2131546330287784256?s=46).
+
 ## What the current code does
 
 | Piece | What it is | Where it comes from |
@@ -79,7 +89,7 @@ Sources read for it:
   magnitude to luminance, splatting over 2x2 pixels against flicker, glare as a sum of
   Gaussians); [godot-starlight](https://github.com/tiffany352/godot-starlight);
   [Simon Schreibt on Homeworld 2's backgrounds](https://simonschreibt.de/gat/homeworld-2-backgrounds/)
-  (a vertex-coloured sphere, as the nebula here).
+  (a vertex-coloured sphere).
 - Tone curves: [Tone Mapping](https://64.github.io/tonemapping/) (Reinhard, Hable,
   ACES fits), [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/blob/main/PBR_Neutral/README.md).
 

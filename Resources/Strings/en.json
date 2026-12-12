@@ -212,8 +212,6 @@
     "hud.thrust": "THRUST",
     "hud.destroyed": "SHIP DESTROYED - respawning",
     "hud.laser": "LASER",
-    "hud.throttle": "THR %3d%%",
-    "hud.throttle_boost": "THR %3d%% BOOST",
     "hud.speed": "%4d m/s",
     "hud.score": "KILLS %d   DEATHS %d",
     "units.km1_short": "%.1fkm",

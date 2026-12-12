@@ -1,7 +1,7 @@
 {
   "displayName": "Frontier",
   "mesh": "Hangar/Frontier",
-  "texture": "Frontier_Livery",
+  "style": "concord",
   "radius": 5.4,
   "guns": [
     [

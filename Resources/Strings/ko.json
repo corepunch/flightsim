@@ -212,8 +212,6 @@
     "hud.thrust": "추력",
     "hud.destroyed": "기체 파괴 — 부활 중",
     "hud.laser": "레이저",
-    "hud.throttle": "추력 %3d%%",
-    "hud.throttle_boost": "추력 %3d%% 부스트",
     "hud.speed": "%4d m/s",
     "hud.score": "격추 %d   사망 %d",
     "units.km1_short": "%.1fkm",
