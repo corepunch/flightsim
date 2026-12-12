@@ -43,8 +43,10 @@ def shelf(size, scale, scene):
     art = ImageOps.fit(scene, size, Image.Resampling.LANCZOS, centering=(0.5, 0.47))
     font = ImageFont.truetype(str(ROOT / 'Resources/Fonts/Oxanium-Bold.ttf'), 90 * scale)
     title = ImageDraw.Draw(art)
+    # The wide image can be centered within a 1920-point screen.
+    title_x = (size[0] // scale - 1920) // 2 + 132
     for word, y in (('KESTREL', 260), ('FRONTIER', 356)):
-        title.text((132 * scale, y * scale), word, font=font, fill='#fff1db',
+        title.text((title_x * scale, y * scale), word, font=font, fill='#fff1db',
                    stroke_width=scale, stroke_fill='#171e26', anchor='lt')
     return art
 
