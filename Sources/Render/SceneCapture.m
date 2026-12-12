@@ -386,6 +386,14 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
         fprintf(stderr, "Invalid scene, size or frame range\n");
         return 2;
     }
+    return StreamCapture(size, ^BOOL(CaptureSink sink) {
+        return CaptureRender(d, size, firstFrame, count, sink) != nil;
+    });
+}
+@end
+
+int StreamCapture(CGSize size, BOOL (^produce)(CaptureSink sink)) {
+    if (!CaptureSizeValid(size)) return 2;
     // Keep diagnostics away from the raw frame stream, including engine logs.
     int output = dup(STDOUT_FILENO);
     if (output < 0) return 1;
@@ -399,13 +407,13 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
     CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, rowBytes, space,
                                                 kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(space);
-    NSImage *last = nil;
+    BOOL complete = NO;
     if (context) {
         CGRect rect = (CGRect){ .size = size };
         void *pixels = CGBitmapContextGetData(context);
         size_t bytes = height * rowBytes;
         CGContextSetBlendMode(context, kCGBlendModeCopy);
-        last = CaptureRender(d, size, firstFrame, count, ^BOOL(NSImage *image) {
+        complete = produce(^BOOL(NSImage *image) {
             CGImageRef frame = [image CGImageForProposedRect:NULL context:nil hints:nil];
             if (!frame) return NO;
             CGContextDrawImage(context, rect, frame);
@@ -414,9 +422,8 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
         CGContextRelease(context);
     }
     int closed = fclose(stream);
-    if (last && closed == 0) return 0;
+    if (complete && closed == 0) return 0;
     fprintf(stderr, "Cannot stream scene frames\n");
     return 1;
 }
-@end
 #endif

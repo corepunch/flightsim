@@ -121,3 +121,18 @@ quit
 ```
 
 Run it with `+set sv_cheats 1 +exec drive.cfg`.
+
+
+## Offline Mac gameplay capture
+
+Run the Mac executable with `--render-play width height first count` before
+the usual console arguments. It sends BGRA pixels at 30 fps to stdout, starting
+at the zero-based frame after loading. Both offsets and lengths are limited
+to 1,800 frames. Use `+set net_port 0 +set cl_autoStart 1` for a local take,
+then `+map 1`, `+briefing 1` or `+arena` for the solo dogfight arena.
+The offline host does not record campaign results.
+
+For repeatable steering, set `+set sv_cheats 1 +set cl_replay path`.
+Use one whitespace-separated row per 60 Hz simulation tick, including the
+lead-in. Each row gives pitch, yaw, roll, throttle, boost, fire and secondary.
+Axes range from −1 to 1, throttle from 0 to 1, and buttons are 0 or 1.

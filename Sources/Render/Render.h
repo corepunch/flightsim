@@ -156,6 +156,11 @@ static inline void ParticleSet(SCNParticleSystem *ps, NSString *key, CGFloat val
 
 // MARK: - SceneCapture
 
+#if TARGET_OS_OSX
+typedef BOOL (^CaptureSink)(NSImage *image);
+int StreamCapture(CGSize size, BOOL (^produce)(CaptureSink sink));
+#endif
+
 // Reproducible, staged images rendered through the game's normal backend.
 @interface SceneCapture : NSObject
 + (int)renderFile:(NSString *)definition toFile:(NSString *)path size:(CGSize)size;

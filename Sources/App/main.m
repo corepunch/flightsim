@@ -274,7 +274,7 @@ static ReportModel *PreviewReport(NSString *sample) {
         Briefing *campaign = [[Briefing alloc] initWithSize:rect.size];
         campaign.backgroundColor = UIColorWithOpacity(UIBackground, 1);
         [campaign showFriends:@[@[@"Wren"], @[], @[@"Tobin", @"Halcyon", @"Marisol Okonkwo-Lindqvist", @"Ash", @"Pike"]]];
-        if ([_sample isEqualToString:@"briefing"]) [campaign showBriefing:0 page:1];
+        if ([_sample isEqualToString:@"briefing"]) [campaign showBriefing:0 page:0];
         else [campaign showListSelecting:0];
         scene = campaign;
     } else if ([@[@"lobby", @"setup"] containsObject:_sample ?: @""]) {
@@ -337,6 +337,8 @@ int main(int argc, const char *argv[]) {
         [Cmd executeEarlyCommands];
         EngineRegisterPackages(EngineRegistry.shared);
         GameLoaderSelectGame();
+        if (argc >= 6 && !strcmp(argv[1], "--render-play"))
+            return [Host renderPlay:CGSizeMake(atoi(argv[2]), atoi(argv[3])) firstFrame:atoi(argv[4]) count:atoi(argv[5])];
         if (argc >= 4 && !strcmp(argv[1], "--render-scene"))
             return [SceneCapture renderFile:@(argv[2]) toFile:@(argv[3])
                                       size:argc >= 6 ? CGSizeMake(atoi(argv[4]), atoi(argv[5])) : CGSizeMake(2622, 1206)];
