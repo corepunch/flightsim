@@ -2,7 +2,7 @@
 #import <math.h>
 
 const float CarMeshAxleHeight = 0.42f;
-const simd_float3 CarMeshTailColor = {1, 0.13f, 0.37f};
+const simd_float3 CarMeshTailColor = {1, .054f, .016f};
 NSArray<NSNumber *> *CarMeshSlotAllCases(void) {
     return @[ @(CarMeshSlotPaint), @(CarMeshSlotAccent), @(CarMeshSlotMetal), @(CarMeshSlotGlass),
               @(CarMeshSlotGlow), @(CarMeshSlotStainless) ];
@@ -33,9 +33,9 @@ typedef struct {
     // Strength of the base coat's soft reflection and of the pigment's shift at grazing angles.
     float flake, pearl;
 } CarFinish;
-static const CarFinish CarFinishPaint = {0.07f, 0, 1, 0.22f, 0.7f},
+static const CarFinish CarFinishPaint = {.062f, .32f, 1.14f, .22f, .64f},
                        CarFinishTrim = {0.05f, 0, 1.5f, 0.15f, 0.4f}, CarFinishDecal = {0.07f, 0, 1, 0, 0},
-                       CarFinishGlass = {0.09f, 0, 0, 0, 0}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0},
+                       CarFinishGlass = {0.28f, .35f, .38f, .15f, .78f}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0},
                        CarFinishAlloy = {0.3f, 1, 3, 0, 0};
 // The studio probe is an eight-bit image whose light panels stop at white, so it is raised to
 // sit with the studios' key lights.
@@ -58,7 +58,7 @@ static NSString *const CarFinishShader =
      "float3 v = normalize(_surface.view);\n"
      "float grazing = 1.0 - saturate(dot(n, v));\n"
      "float3 pigment = _surface.diffuse.rgb;\n"
-     "float3 deep = mix(pigment, pigment.brg, 0.14) * 0.55;\n"
+     "float3 deep = mix(pigment, pigment.brg, 0.24) * 0.37;\n"
      "_surface.diffuse.rgb = mix(pigment, deep, pearl * grazing * (2.0 - grazing));\n"
      "float4x4 eye = scn_frame.inverseViewTransform;\n"
      "float3x3 turn = float3x3(eye[0].xyz, eye[1].xyz, eye[2].xyz);\n"
@@ -364,6 +364,15 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     plume.blendMode = SCNBlendModeAdd;
     plume.writesToDepthBuffer = NO;
     plume.doubleSided = YES;
+    plume.shaderModifiers = @{
+        SCNShaderModifierEntryPointGeometry :
+            @"#pragma varyings\nfloat plumeAge;\n#pragma body\n"
+             "out.plumeAge = saturate(_geometry.position.y + 0.5);\n",
+        SCNShaderModifierEntryPointFragment :
+            @"#pragma transparent\n#pragma body\n"
+             "float life = 1.0 - in.plumeAge;\n"
+             "_output.color.rgb *= life * life * (0.32 + 0.07*cos(in.plumeAge * 29.0));\n"
+    };
     for (NSValue *v in exhausts) {
         CarMeshExhaust e;
         [v getValue:&e size:sizeof(e)];
@@ -403,7 +412,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
 }
 + (void)setThrust:(float)amount on:(SCNNode *)car {
     SCNNode *flames = [car childNodeWithName:@"flames" recursively:NO];
-    float length = 0.12f + 1.15f * amount, girth = 0.75f + 0.3f * fminf(amount, 1.6f);
+    float length = .069f + 1.48f * amount, girth = 0.75f + 0.3f * fminf(amount, 1.6f);
     for (SCNNode *flame in flames.childNodes) flame.simdScale = (simd_float3){girth, length, girth};
 }
 + (void)setReflections:(UIImage *)image gain:(CGFloat)gain on:(SCNNode *)car {
@@ -438,7 +447,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelPhysicallyBased;
     m.diffuse.contents =
-        [self color:simd_mix((simd_float3){0.03, 0.045, 0.07}, light, (simd_float3){0.12, 0.12, 0.12})];
+        [self color:simd_mix((simd_float3){0.32, 0.46, 0.64}, light, (simd_float3){0.09, 0.09, 0.09})];
     m.multiply.contents = ProceduralTextures.canopy;
     m.multiply.mipFilter = SCNFilterModeLinear;
     m.metalness.contents = @0.25;
@@ -476,7 +485,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
             if (detailed) [detail overlayOn:m tile:ProceduralTexturesCarTile];
             return m;
         };
-    SCNMaterial *body = pbr(paint, 0.42, 0.23, YES, ProceduralTextures.carPanels);
+    SCNMaterial *body = pbr(paint, .41, .26, YES, ProceduralTextures.carPanels);
     if (detailed && livery)
         body.diffuse.contents = [ProceduralTextures carLiveryPaint:paint
                                                           graphics:livery->color

@@ -84,7 +84,7 @@ simd_float3 GaragePaintRGB(GaragePaint p) {
     return (simd_float3){(p.hex >> 16) & 255, (p.hex >> 8) & 255, p.hex & 255} / 255.0f;
 }
 GaragePaint CarSlotFactoryPaint(CarSlot s) {
-    static const uint32_t colors[] = {0x42BBD5, 0xC6DAE9, 0x777FBA, 0xE59253, 0xC8CEDC, 0x9C9CE9, 0xEC4B91};
+    static const uint32_t colors[] = {0xD4D3C9, 0xC1C3C2, 0x505664, 0xC07138, 0x454954, 0x242631, 0xC55223};
     return GaragePaintMake(colors[s]);
 }
 NSArray<NSNumber *> *CarPartAllCases(void) {

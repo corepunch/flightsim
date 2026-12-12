@@ -32,7 +32,7 @@ static NSValue *BoxNozzle(simd_float3 p, float r) {
 }
 static SCNNode *Node(NSString *name, CarMeshShell *shell, GaragePaint paint, BOOL detailed,
                      const CarLivery *livery, simd_float3 light) {
-    simd_float3 color = GaragePaintRGB(paint), trim = color * 0.67f + P(0.22, 0.25, 0.28);
+    simd_float3 color = GaragePaintRGB(paint), trim = color * .092f + P(.11, .13, .16);
     SCNNode *node = [shell nodeMaterials:[CarMesh materialsPaint:color
                                                           accent:trim
                                                            light:light
@@ -154,13 +154,13 @@ static NSArray<NSValue *> *FrontLights(CarPart part) {
 static NSArray<NSValue *> *TailLamps(CarPart part) {
     if (part == CarPartFlightDeck)
         return @[
-            BoxLight(P(-0.65, 0.487, 0.766), P(0.21, 0.041, 0.031)),
-            BoxLight(P(0.65, 0.487, 0.766), P(0.21, 0.041, 0.031))
+            BoxLight(P(-0.65, 0.487, 0.766), P(0.51, 0.038, 0.036)),
+            BoxLight(P(0.65, 0.487, 0.766), P(0.51, 0.038, 0.036))
         ];
     if (part == CarPartTwinTail)
         return @[
-            BoxLight(P(-0.76, 0.555, 0.87), P(0.33, 0.045, 0.031)),
-            BoxLight(P(0.76, 0.555, 0.87), P(0.33, 0.045, 0.031))
+            BoxLight(P(-0.76, 0.555, 0.87), P(0.48, 0.045, 0.042)),
+            BoxLight(P(0.76, 0.555, 0.87), P(0.48, 0.045, 0.042))
         ];
     return @[ BoxLight(P(0, 0.411, 0.398), P(0.37, 0.029, 0.026)) ];
 }
@@ -181,8 +181,83 @@ static void Pads(CarMeshShell *shell, simd_float3 mount, float span) {
         [shell box:CarMeshSlotAccent centre:pad + P(0, 0.047, 0) size:P(0.066, 0.018, 0.076)];
     }
 }
+// A continuous shoulder runs from the leading scoop to the rear light shelf.
+// The arch follows the rolling radius, leaving the steering assembly independent.
+static NSArray<NSValue *> *Shoulder(float side, float z, float inner, float outer, float base,
+                                    float crown, float drop) {
+    float x = side * inner, span = side * (outer - inner);
+    return @[ B(x, base, z), B(x, crown - drop, z),
+              B(x + span*.38, crown - drop*.21, z), B(x + span*.73, crown, z),
+              B(x + span*.94, crown - .025, z), B(x + span, crown - .083, z),
+              B(x + span, base, z) ];
+}
+
+static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassis) {
+    float a = size.axle, x = size.track, width = size.tyreWidth * .5f;
+    float outer = x + width + .047f, inner = size.bodyWidth * .47f;
+    float waist = chassis == CarPartSprint ? .081f : chassis == CarPartVector ? .18f : .039f;
+    float sill = size.deckHeight;
+    for (int side = -1; side <= 1; side += 2) {
+        NSMutableArray *rings = [NSMutableArray array];
+        for (int end = -1; end <= 1; end += 2) {
+            float r = end > 0 ? size.rearRadius : size.frontRadius;
+            float z = end * a, h = 2 * r + .112f;
+            for (int i = -5; i <= 5; i++) {
+                float t = i / 5.f;
+                float arch = r * (1 + sqrtf(fmaxf(0, 1 - t*t))) + .035f;
+                float crown = h - .18f * t*t + .035f * t;
+                [rings addObject:Shoulder(side, z + t*(r+.062f), inner, outer - .024f*t*t,
+                                          arch, crown, fminf(.16f, (crown - arch)*.66f))];
+            }
+            if (end < 0) {
+                [rings addObject:Shoulder(side, -.29f*a, inner, outer - waist, .22, sill + .165, .115)];
+                [rings addObject:Shoulder(side, .14f*a, inner, outer - waist, .20, sill + .18, .076)];
+            }
+            // Stacked daylight blades in a recessed graphite bezel.
+            float lip = z + end*(r + .062f), lamp = h - (end < 0 ? .307f : .237f);
+            float span = outer - inner;
+            [shell box:CarMeshSlotMetal centre:P(side*(inner + span*.55), lamp, lip)
+                  size:P(span*.81, .108, .032)];
+            if (end < 0) for (int i = 0; i < 2; i++)
+                [shell box:CarMeshSlotGlow centre:P(side*(inner + span*.55), lamp + .026 - .046*i, lip + end*.017)
+                      size:P(span*(.74 - .21*i), .019, .018)];
+            if (end > 0) for (int i = -1; i <= 1; i++)
+                [shell box:CarMeshSlotAccent centre:P(side*(outer - .19), h - .007 - i*i*.009, z + .077*i)
+                      size:P(.164, .021, .023)];
+        }
+        [shell loft:CarMeshSlotPaint rings:rings endCap:nil];
+        float f = size.frontRadius, r = size.rearRadius;
+        float cheek = side * (inner + .075f);
+        PANEL(shell, CarMeshSlotPaint, cheek, .61,
+              S(-a-.36, .141, .29, .45), S(-a, .236, .34, sill+.18),
+              S(-a*.4, .25, .41, sill+.22), S(.29*a, .29, .40, sill+.25),
+              S(a, .28, .365, sill+.19), S(a+.30, .184, .32, sill+.11));
+        // Dark wheel wells, a full-depth rocker and an inset intake.
+        [shell box:CarMeshSlotMetal centre:P(side*(x - width - .075), .415, 0)
+              size:P(.16, .40, a*1.98)];
+        PANEL(shell, CarMeshSlotAccent, side*(outer - waist - .17), .84,
+              S(-a+f+.074, .146, .135, .50), S(.14*a, .185, .129, sill+.062),
+              S(a-r-.074, .172, .14, .57));
+        [shell slab:CarMeshSlotMetal rootA:P(side*inner, .142, -a+f)
+              rootB:P(side*inner, .142, a-r) tipA:P(side*outer, .125, -a+f+.06)
+               tipB:P(side*outer, .125, a-r-.06) thickness:P(0, .048, 0)];
+        [shell slab:CarMeshSlotPaint rootA:P(side*(outer - waist), .20, -.35*a)
+              rootB:P(side*(outer - waist), .20, -.17*a)
+               tipA:P(side*(outer - waist), sill+.062, .12*a)
+               tipB:P(side*(outer - waist), sill+.062, .31*a) thickness:P(side*.043, 0, 0)];
+    }
+    float tail = a + size.rearRadius + .09f;
+    PANEL(shell, CarMeshSlotMetal, 0, .96,
+          S(a, inner*1.4, .26, sill), S(tail-.13, outer*.91, .21, sill+.008),
+          S(tail, outer*.88, .325, sill-.043));
+    for (int i = 0; i < 3; i++)
+        [shell box:CarMeshSlotAccent centre:P(0, sill - .058 - .037*i, tail)
+              size:P(outer*1.73, .021, .051)];
+}
+
 static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, CarMeshMarkings *markings,
                   simd_float3 ink, GaragePaint paint) {
+    AeroBody(shell, size, part);
     float w = size.bodyWidth, h = size.deckHeight, end = size.end;
     PANEL(shell, CarMeshSlotMetal, 0, 0.91f, S(-end - 0.05, w * 0.61, 0.25, 0.39),
           S(-end * 0.64, w, 0.24, 0.41), S(end * 0.67, w, 0.24, 0.41), S(end + 0.05, w * 0.62, 0.25, 0.39));
@@ -218,16 +293,20 @@ static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, Car
                     centre:P(x, h + 0.055, end * 0.10 + i * 0.083)
                       size:P(span, 0.041, 0.039)];
         }
-    float glassWidth = core * (part == CarPartAtlas ? 0.83f : 0.68f),
-          rise = part == CarPartSprint ? 0.30f : 0.40f, nose = -end * 0.62f, tail = end * 0.24f,
+    PANEL(shell, CarMeshSlotPaint, 0, .74,
+          S(-end-.16, w*.74, .34, h+.02), S(-end*.73, w*.93, .38, h+.14),
+          S(-end*.44, w*.72, .40, h+.18));
+    float glassWidth = core * (part == CarPartAtlas ? 1.04f : 1.01f),
+          rise = part == CarPartSprint ? 0.439f : 0.493f, nose = -end * 0.87f, tail = end * 0.67f,
           sill = h + 0.04f, crown = h + rise + 0.015f;
     shell.mapping = ^simd_float2(simd_float3 p, simd_float3 n, simd_float3 c) {
         return (simd_float2){(p.z - nose) / (tail - nose), (p.y - sill) / (crown - sill)};
     };
     NSArray *canopy =
-        PANEL(shell, CarMeshSlotGlass, 0, 0.56f, S(nose, glassWidth * 0.66, sill, h + 0.10),
+        PANEL(shell, CarMeshSlotGlass, 0, 0.34f, S(nose, glassWidth * 0.66, sill, h + 0.10),
               S(-end * 0.27, glassWidth, h + 0.09, h + rise),
-              S(-end * 0.02, glassWidth * 0.94, h + 0.09, crown), S(tail, glassWidth * 0.72, sill, h + 0.15));
+              S(-end * 0.02, glassWidth * 0.94, h + 0.09, crown),
+              S(end * .26, glassWidth * .77, sill, crown - .08), S(tail, glassWidth * .36, sill, h + .14));
     shell.mapping = nil;
     float bow = -end * 0.27f;
     NSMutableArray *bowRings = [NSMutableArray array];
@@ -268,6 +347,19 @@ static void Front(CarPart part, CarMeshShell *shell) {
               S(0.14, 0.37, 0.30, 0.52));
         [shell box:CarMeshSlotMetal centre:P(0, 0.29, -0.22) size:P(0.86, 0.099, 0.22)];
     }
+    for (int side = -1; side <= 1; side += 2) {
+        float reach = part == CarPartNeedle ? .40f : part == CarPartPlow ? .73f : .89f;
+        float edge = part == CarPartNeedle ? .77f : .95f;
+        [shell slab:CarMeshSlotMetal rootA:P(0, .235, -.03) rootB:P(0, .235, -reach)
+               tipA:P(side*edge, .19, -.04) tipB:P(side*edge, .19, -reach*.75)
+          thickness:P(0, .045, 0)];
+        [shell slab:CarMeshSlotAccent rootA:P(side*.16, .43, -.04) rootB:P(side*.17, .36, -reach*.74)
+               tipA:P(side*edge, .22, -.04) tipB:P(side*edge, .22, -reach*.71)
+          thickness:P(0, .065, 0)];
+        [shell slab:CarMeshSlotGlow rootA:P(side*.18, .39, -reach*.76) rootB:P(side*.18, .39, -reach*.72)
+               tipA:P(side*edge, .235, -reach*.74) tipB:P(side*edge, .235, -reach*.70)
+          thickness:P(0, .028, 0)];
+    }
     for (NSValue *v in FrontLights(part)) {
         CarMeshHeadlightMount m;
         [v getValue:&m size:sizeof(m)];
@@ -277,6 +369,16 @@ static void Front(CarPart part, CarMeshShell *shell) {
     if (CarPartAttachment(part, &attachment)) Pads(shell, AddonMount(part), 0.33f);
 }
 static void Rear(CarPart part, CarMeshShell *shell) {
+    float aft = part == CarPartCutTail ? .39f : part == CarPartFlightDeck ? .76f : .86f;
+    float span = part == CarPartCutTail ? .45f : .90f;
+    PANEL(shell, CarMeshSlotMetal, 0, .93, S(-.03, span * .74, .19, .37),
+          S(aft * .74, span, .19, .39), S(aft, span * .93, .265, .36));
+    for (int i = -3; i <= 3; i++) {
+        float x = i * span * .28f;
+        [shell slab:CarMeshSlotAccent rootA:P(x, .325, .05) rootB:P(x, .33, aft)
+               tipA:P(x * 1.09, .12, .17) tipB:P(x * 1.09, .13, aft + .025)
+          thickness:P(.032, 0, 0)];
+    }
     if (part == CarPartFlightDeck) {
         PANEL(shell, CarMeshSlotPaint, 0, 0.74f, S(-0.13, 0.35, 0.31, 0.50), S(0.19, 0.65, 0.26, 0.59),
               S(0.50, 1.04, 0.30, 0.65), S(0.76, 0.85, 0.37, 0.55));
@@ -319,7 +421,10 @@ static void Wing(CarPart part, CarMeshShell *shell, CarMeshMarkings *markings, G
                  tipA:P(side * 0.71, high, 0.06)
                  tipB:P(side * 0.71, high, 0.24)
             thickness:P(0.046, 0, 0)];
-        [shell box:CarMeshSlotAccent centre:P(side * span, high - 0.055, 0.18) size:P(0.075, 0.23, 0.46)];
+        [shell slab:CarMeshSlotAccent rootA:P(side * span * .94, high - .14, -.07)
+              rootB:P(side * span * .94, high - .14, .29)
+               tipA:P(side * span * 1.08, high + .17, .18)
+               tipB:P(side * span * 1.08, high + .17, .48) thickness:P(.058, 0, 0)];
     }
     NSArray *blade =
         PANEL(shell, CarMeshSlotPaint, 0, 1, S(-0.11, span * 0.82, high, high + 0.07),
@@ -477,6 +582,8 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
         Bore(shell, CarMeshSlotPaint, lip, well);
         [shell loft:CarMeshSlotPaint rings:@[ well, WheelRing(outer, radius * 0.31f, segments) ] endCap:nil];
         if (side == inboard) continue;
+        Bore(shell, CarMeshSlotGlow, WheelRing(outer + side * .012f, rim * .96f, segments),
+             WheelRing(outer + side * .013f, rim * .91f, segments));
         [shell loft:CarMeshSlotMetal
               rings:@[
                   WheelRing(outer, radius * 0.30f, segments),
@@ -489,17 +596,17 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
                   WheelRing(outer + side * 0.066f, radius * 0.12f, 6)
               ]
              endCap:nil];
-        int spokes = part == CarPartSlick ? 3 : 6;
+        int spokes = part == CarPartSlick ? 9 : part == CarPartAero ? 12 : 7;
         for (int i = 0; i < spokes; i++) {
             float angle = 2 * (float)M_PI * i / spokes;
             simd_float3 along = P(0, cosf(angle), sinf(angle)), across = P(0, -sinf(angle), cosf(angle)),
                         root = along * radius * 0.2f + P(outer + side * 0.022f, 0, 0),
-                        tip = along * rim * 0.93f + P(outer + side * 0.004f, 0, 0);
-            [shell slab:part == CarPartAero ? CarMeshSlotAccent : CarMeshSlotMetal
-                    rootA:root - across * radius * 0.085f
-                    rootB:root + across * radius * 0.085f
-                     tipA:tip - across * radius * 0.06f
-                     tipB:tip + across * radius * 0.06f
+                        tip = (along * .92f + across * .24f) * rim + P(outer + side * .009f, 0, 0);
+            [shell slab:CarMeshSlotStainless
+                    rootA:root - across * radius * .042f
+                    rootB:root + across * radius * .042f
+                     tipA:tip - across * radius * .085f
+                     tipB:tip + across * radius * .029f
                 thickness:P(0.012, 0, 0)];
         }
     }
@@ -604,6 +711,14 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
         CarMeshLamp l;
         [v getValue:&l size:sizeof(l)];
         [lamps addObject:BoxLight(l.centre + tailEnd, l.size)];
+    }
+    float inner = size.bodyWidth * .47f;
+    float span = size.track + size.tyreWidth * .5f + .047f - inner;
+    for (int side = -1; side <= 1; side += 2) {
+        float x = side * (inner + span * .55f), y = size.rearRadius * 2 - .125f - CarMeshAxleHeight;
+        float z = size.axle + size.rearRadius + .081f;
+        [lamps addObject:BoxLight(P(x, y, z), P(span * .76, .033, .018))];
+        [lamps addObject:BoxLight(P(x + side * span * .354, y - .026, z), P(.041, .05, .018))];
     }
     CarPart wing;
     if ([build partAt:CarSlotWing result:&wing]) {

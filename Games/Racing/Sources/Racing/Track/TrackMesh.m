@@ -166,6 +166,35 @@ static simd_float3 Make3(float x, float y, float z) {
 static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 uv) {
     return [m vertex:p normal:n uv:uv color:Make3(1, 1, 1) uv2:simd_make_float2(0, 0)];
 }
+// Intersect the reflected view with the illuminated rail on the banked
+// road. Derivatives recover the local metre scale even on widening corners.
+static void ReflectRails(SCNMaterial *deck, TrackTheme theme) {
+    deck.shaderModifiers = @{ SCNShaderModifierEntryPointSurface :
+        @"#pragma arguments\n"
+         "float3 railLight;\n"
+         "#pragma body\n"
+         "float2 uv = _surface.diffuseTexcoord;\n"
+         "float3 dpdx = dfdx(_surface.position), dpdy = dfdy(_surface.position);\n"
+         "float3 n = normalize(_surface.normal), v = normalize(_surface.view);\n"
+         "float3 across = dpdx * dfdy(uv.y) - dpdy * dfdx(uv.y);\n"
+         "float det = dfdx(uv.x) * dfdy(uv.y) - dfdy(uv.x) * dfdx(uv.y);\n"
+         "float span = max(length(across), 1e-8);\n"
+         "float3 right = across * (sign(det) / span);\n"
+         "float width = clamp(span / max(abs(det), 1e-9), 6.0, 60.0);\n"
+         "float pitch = max(dot(n,v), 0.035);\n"
+         "float slope = dot(reflect(-v, n), right) / pitch;\n"
+         "float distance = (uv.x - 0.5) * width;\n"
+         "float rough = saturate(_surface.roughness);\n"
+         "float scatter = 0.30 + rough * 2.8;\n"
+         "float edge = (abs(distance + slope * 1.06) - (0.5*width + 0.6)) / scatter;\n"
+         "float shelf = (abs(distance + slope * 6.3) - (0.5*width - 0.5)) / (scatter * 1.8);\n"
+         "float pool = 0.35 + 0.65 * pow(0.5 + 0.5*cos(uv.y * 6.283), 3.0);\n"
+         "float fresnel = (1.0 - pitch) * (1.0 - rough);\n"
+         "_surface.emission.rgb += fresnel * fresnel * (railLight * exp(-edge*edge) * 0.68\n"
+         "                          + float3(1.0,0.78,0.5) * exp(-shelf*shelf) * pool * 0.28);\n" };
+    [deck setValue:[NSValue valueWithSCNVector3:SCNVector3FromFloat3(theme.neonA)] forKey:@"railLight"];
+}
+
 @implementation TrackMeshBuilder
 + (SCNMaterial *)hullMaterialTheme:(TrackTheme)t seed:(uint64_t)s {
     return [[ProceduralTextures hullTheme:t seed:s + 60] materialName:@"hull"
@@ -362,6 +391,8 @@ static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 u
                              materialName:@"apron-boost"
                                      tile:simd_make_float2(1, 1)
                                      glow:3.2]];
+    for (NSNumber *pattern in DeckPatternAllCases()) ReflectRails(materials[pattern.integerValue], theme);
+    ReflectRails(materials[apronBoost], theme);
     SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
     node.name = @"trackMesh";
     node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;

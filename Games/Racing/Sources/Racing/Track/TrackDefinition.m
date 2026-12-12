@@ -322,12 +322,13 @@ TrackTheme TrackThemeStreetNight(TrackTheme t) {
     t.environment = .75;
     return t;
 }
-static TrackTheme MakeTheme(TrackThemeEdge edge, simd_float3 zen, simd_float3 hor, simd_float3 glow,
+static TrackTheme MakeTheme(TrackLandmark landmark, TrackThemeEdge edge, simd_float3 zen, simd_float3 hor, simd_float3 glow,
                             float stars, simd_float3 a, simd_float3 b, simd_float3 paint, simd_float3 metal,
                             simd_float3 hull, simd_float3 window, float rust,
                             simd_float3 sun, float intensity, simd_float2 angles, float ambient, float env,
                             float fs, float fe) {
     TrackTheme t = {0};
+    t.landmark = landmark;
     t.edge = edge;
     t.skyZenith = zen;
     t.skyHorizon = hor;
@@ -350,16 +351,16 @@ static TrackTheme MakeTheme(TrackThemeEdge edge, simd_float3 zen, simd_float3 ho
     return t;
 }
 TrackTheme TrackThemeNeonNight(void) {
-    return MakeTheme(TrackThemeEdgeKerb, simd_make_float3(.015f, .02f, .07f),
-                     simd_make_float3(.17f, .07f, .26f), simd_make_float3(.95f, .25f, .6f), 1,
-                     simd_make_float3(.1f, .9f, 1), simd_make_float3(1, .15f, .6f),
+    return MakeTheme(TrackLandmarkBeacon, TrackThemeEdgeKerb, simd_make_float3(.015f, .02f, .07f),
+                     simd_make_float3(.11f, .23f, .36f), simd_make_float3(.94f, .38f, .24f), 1,
+                     simd_make_float3(.08f, .82f, 1), simd_make_float3(1, .19f, .068f),
                      simd_make_float3(.78f, .14f, .14f),
                      simd_make_float3(.62f, .66f, .74f), simd_make_float3(.2f, .22f, .28f),
                      simd_make_float3(1, .8f, .5f), .5f, simd_make_float3(.62f, .7f, 1), 700,
                      simd_make_float2(-(float)M_PI / 3.2f, (float)M_PI / 5), 140, 1.6f, 140, 1100);
 }
 TrackTheme TrackThemeEmber(void) {
-    return MakeTheme(TrackThemeEdgeKerb, simd_make_float3(.1f, .09f, .26f), simd_make_float3(.78f, .36f, .2f),
+    return MakeTheme(TrackLandmarkRing, TrackThemeEdgeKerb, simd_make_float3(.1f, .09f, .26f), simd_make_float3(.78f, .36f, .2f),
                      simd_make_float3(1, .62f, .18f), .3f, simd_make_float3(1, .5f, .08f),
                      simd_make_float3(.1f, .92f, .78f), simd_make_float3(.8f, .16f, .12f),
                      simd_make_float3(.72f, .64f, .57f),
@@ -368,7 +369,7 @@ TrackTheme TrackThemeEmber(void) {
                      simd_make_float2(-(float)M_PI / 9, -(float)M_PI / 3), 220, 1.3f, 140, 1100);
 }
 TrackTheme TrackThemeCryo(void) {
-    TrackTheme t = MakeTheme(TrackThemeEdgeKerb, simd_make_float3(.2f, .42f, .74f),
+    TrackTheme t = MakeTheme(TrackLandmarkCableBridge, TrackThemeEdgeKerb, simd_make_float3(.2f, .42f, .74f),
                              simd_make_float3(.74f, .84f, .93f), simd_make_float3(1, .97f, .9f), 0,
                              simd_make_float3(.15f, .55f, 1), simd_make_float3(1, .3f, .08f),
                              simd_make_float3(.16f, .25f, .62f),
@@ -378,7 +379,7 @@ TrackTheme TrackThemeCryo(void) {
     return t;
 }
 TrackTheme TrackThemeAcid(void) {
-    return MakeTheme(TrackThemeEdgeSawtooth, simd_make_float3(.03f, .05f, .3f),
+    return MakeTheme(TrackLandmarkSpire, TrackThemeEdgeSawtooth, simd_make_float3(.03f, .05f, .3f),
                      simd_make_float3(.62f, .66f, .22f), simd_make_float3(1, .95f, .35f), .2f,
                      simd_make_float3(.2f, .85f, 1), simd_make_float3(.75f, .3f, 1),
                      simd_make_float3(.92f, .92f, .92f),

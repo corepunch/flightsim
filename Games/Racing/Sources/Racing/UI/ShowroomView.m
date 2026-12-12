@@ -9,7 +9,7 @@ static const float DeckSurface = 0.265f;
 static SCNNode *ShowroomReflectionDeck(void) {
     SCNFloor *floor = [SCNFloor floor];
     floor.width = floor.length = 2 * DeckRadius;
-    floor.reflectivity = 0.33;
+    floor.reflectivity = .47;
     floor.reflectionFalloffStart = 0.08;
     floor.reflectionFalloffEnd = 1.65;
     floor.reflectionResolutionScaleFactor = ShopReflectionResolutionScale;
@@ -17,7 +17,7 @@ static SCNNode *ShowroomReflectionDeck(void) {
 
     SCNMaterial *surface = [SCNMaterial material];
     surface.lightingModelName = SCNLightingModelBlinn;
-    surface.diffuse.contents = [UIColor colorWithRed:0.22 green:0.26 blue:0.34 alpha:1];
+    surface.diffuse.contents = [UIColor colorWithRed:0.087 green:0.114 blue:0.145 alpha:1];
     surface.specular.contents = [UIColor colorWithWhite:0.10 alpha:1];
     surface.shininess = 0.20;
     surface.shaderModifiers = @{ SCNShaderModifierEntryPointFragment : @(ShopReflectionDeckMask()) };
@@ -85,7 +85,7 @@ static SCNNode *ShowroomPodium(void) {
     SCNNode *topNode = [SCNNode nodeWithGeometry:top];
     topNode.simdPosition = (simd_float3){0, DeckSurface - DeckThickness / 2, 0};
     [stand addChildNode:topNode];
-    SCNTube *ring = [SCNTube tubeWithInnerRadius:2.57 outerRadius:2.64 height:0.05];
+    SCNTube *ring = [SCNTube tubeWithInnerRadius:2.565 outerRadius:2.595 height:0.025];
     ring.radialSegmentCount = 72;
     SCNMaterial *glow = [SCNMaterial material];
     glow.lightingModelName = SCNLightingModelConstant;
@@ -97,6 +97,18 @@ static SCNNode *ShowroomPodium(void) {
     ringNode.name = @"ring";
     ringNode.position = SCNVector3Make(0, 0.23, 0);
     [stand addChildNode:ringNode];
+    SCNBox *tooth = [SCNBox boxWithWidth:.043 height:.044 length:.104 chamferRadius:.008];
+    tooth.firstMaterial = metal;
+    SCNNode *detents = [SCNNode node];
+    for (int i = 0; i < 72; i++) {
+        float angle = i * (2 * M_PI / 72);
+        SCNNode *detent = [SCNNode nodeWithGeometry:tooth];
+        detent.simdPosition = (simd_float3){sinf(angle) * 2.527f, .259f, cosf(angle) * 2.527f};
+        detent.eulerAngles = SCNVector3Make(0, angle, 0);
+        if (i % 6 == 0) detent.scale = SCNVector3Make(3, 1, 1);
+        [detents addChildNode:detent];
+    }
+    [stand addChildNode:detents.flattenedClone];
     return stand;
 }
 @implementation ShowroomView {
@@ -144,7 +156,7 @@ static SCNNode *ShowroomPodium(void) {
         } else
             scene.background.contents = UIColor.clearColor;
         scene.lightingEnvironment.contents = ProceduralTextures.studio;
-        scene.lightingEnvironment.intensity = 0.15;
+        scene.lightingEnvironment.intensity = .73;
         self.scene = scene;
         NSArray *colors = @[ UIColor.whiteColor, [UIColor colorWithRed:0.35 green:0.7 blue:1 alpha:1] ];
         for (NSUInteger i = 0; i < 2; i++) {
@@ -152,10 +164,17 @@ static SCNNode *ShowroomPodium(void) {
             light.light = [SCNLight light];
             light.light.type = SCNLightTypeDirectional;
             light.light.color = colors[i];
-            light.light.intensity = i == 0 ? 1200 : 420;
+            light.light.intensity = i == 0 ? 925 : 625;
             light.eulerAngles = i == 0 ? SCNVector3Make(-0.85, 0.55, 0) : SCNVector3Make(-0.3, 2.6, 0);
             [_rig addChildNode:light];
         }
+        SCNNode *rim = [SCNNode node];
+        rim.light = [SCNLight light];
+        rim.light.type = SCNLightTypeDirectional;
+        rim.light.color = [UIColor colorWithRed:1 green:.53 blue:.24 alpha:1];
+        rim.light.intensity = 710;
+        rim.eulerAngles = SCNVector3Make(-.34, -2.05, 0);
+        [_rig addChildNode:rim];
         SCNLight *key = _rig.childNodes.firstObject.light;
         key.castsShadow = YES;
         key.shadowMode = SCNShadowModeForward;
@@ -174,7 +193,7 @@ static SCNNode *ShowroomPodium(void) {
         _cameraNode.camera.bloomBlurRadius = 8;
         _cameraNode.camera.vignettingIntensity = showsStudio ? 0.6 : 0;
         _cameraNode.camera.vignettingPower = 0.8;
-        _cameraNode.position = SCNVector3Make(0, 4.56, 10.42);
+        _cameraNode.position = SCNVector3Make(0, 3.78, 10.42);
         [_cameraNode lookAt:SCNVector3Make(0, 0.45, 0)];
         [_rig addChildNode:_cameraNode];
         [scene.rootNode addChildNode:_rig];

@@ -11,6 +11,7 @@ typedef NS_ENUM(NSInteger, CitySlot) {
     SlotLamp,
     SlotServicePaint,
     SlotTrim,
+    SlotDisplay,
     CitySlotCount
 };
 typedef struct {
@@ -49,10 +50,237 @@ static simd_float3x3 Basis(simd_float3 a, simd_float3 b, simd_float3 c) {
     m.columns[2] = c;
     return m;
 }
+// Build inclined spars in each section's banked plane, including their
+// lit inlays in the same city batch as the rest of the circuit.
+static void Spar(MeshBuilder *mesh, NSInteger slot, simd_float3 from, simd_float3 to,
+                 simd_float3 normal, float width, float depth) {
+    simd_float3 axis = simd_normalize(to - from);
+    simd_float3 across = simd_normalize(simd_cross(axis, normal));
+    Box(mesh, slot, from, Basis(across, axis, simd_cross(across, axis)),
+        V(width, simd_distance(from, to), depth), V(1, 1, 1), YES, nil);
+}
+
 static simd_float3x3 Upright(simd_float3 right) {
     simd_float3 up = V(0, 1, 0);
     return Basis(right, up, simd_cross(right, up));
 }
+// A storey between two elliptical footprints. The horizontal texture
+// coordinate runs around the perimeter so windows meet at each facet.
+static void Drum(MeshBuilder *mesh, NSInteger slot, simd_float3 base, simd_float3x3 basis,
+                 simd_float3 size, float topScale, simd_float3 color) {
+    const int count = 16;
+    float u = 0;
+    simd_float3 roof = base + V(0, size.y, 0);
+    simd_float3 last = basis.columns[0] * (size.x * .5f);
+    for (int i = 1; i <= count; i++) {
+        float a = -i * (2 * M_PI / count);
+        simd_float3 next = simd_mul(basis, V(cosf(a)*size.x*.5f, 0, sinf(a)*size.z*.5f));
+        simd_float3 p = roof + last * topScale, q = roof + next * topScale;
+        [mesh flatQuad:slot a:base+last b:base+next c:q d:p uvOrigin:simd_make_float2(u, base.y) color:color];
+        if (slot != SlotNeonA && slot != SlotNeonB) {
+            uint32_t v[3];
+            simd_float3 points[] = {roof, p, q};
+            for (int j = 0; j < 3; j++)
+                v[j] = Vert(mesh, points[j], V(0,1,0), points[j].xz * .125f);
+            [mesh triangle:SlotHull a:v[0] b:v[1] c:v[2]];
+        }
+        u += simd_distance(last, next);
+        last = next;
+    }
+}
+
+static void Observatory(MeshBuilder *mesh, simd_float3 o, simd_float3x3 b, simd_float3 s,
+                        NSInteger neon, simd_float3 color, float taper) {
+    float h = s.y;
+    Drum(mesh, SlotFacadeC, o, b, V(s.x*.73, h, s.z*.73), .51, color);
+    for (int i = 0; i < 3; i++) {
+        float y = h * (.56f + .178f*i);
+        float span = i == 2 ? 1.21f : .91f + .17f*taper;
+        simd_float3 edge = V(s.x*span, 0, s.z*span);
+        Drum(mesh, SlotTrim, o+V(0,y-h*.027,0), b, edge*.54f + V(0,h*.027,0), 1/.54f, color);
+        Drum(mesh, SlotFacadeB, o+V(0,y,0), b, edge + V(0,h*.06,0), .96, color);
+        Drum(mesh, neon, o+V(0,y+.42,0), b, edge*1.012f + V(0,.62,0), 1, color);
+        Drum(mesh, SlotTrim, o+V(0,y+h*.06,0), b, edge + V(0,1.22,0), .92, color);
+    }
+    Box(mesh, SlotHull, o + V(0,h,0), b, V(1.2, 33, 1.2), color, YES, nil);
+    Box(mesh, SlotNeonB, o + V(0,h+33,0), b, V(1.4, 1.5, 1.4), color, YES, nil);
+}
+
+// Three luminous abstract emblems share an atlas and a draw call.
+static SCNMaterial *DisplayMaterial(TrackTheme theme) {
+    UIImage *atlas = [ProceduralTextures imageWidth:768 height:512 shade:^simd_float3(float u, float v) {
+        float tile = u * 3, x = tile - floorf(tile) - .5f, y = 2*v - 1;
+        float radius = hypotf(x, y+.14f);
+        float signal;
+        if (tile < 1) {
+            float sun = 1 - smoothstep(.34f,.35f,radius);
+            float horizon = smoothstep(.37f,.40f,cosf(y*65)) * smoothstep(-.2f,.17f,y);
+            signal = sun * (1 - horizon);
+        } else if (tile < 2) {
+            float wave = y - .78f*fabsf(x) + .25f;
+            signal = (1 - smoothstep(.24f,.27f,fabsf(wave))) * smoothstep(-.15f,.08f,cosf(wave*38));
+        } else {
+            signal = 1 - smoothstep(.035f,.043f,fabsf(radius-.29f));
+            signal += 1 - smoothstep(.023f,.031f,fabsf(x+.44f*y));
+        }
+        float scan = .84f + .16f*cosf(v*402.124f);
+        simd_float3 ink = tile < 1 ? theme.neonB : tile < 2 ? theme.neonA : theme.window;
+        float bars = fabsf(y-.62f) < .044f && fabsf(x) < .28f && sinf(x*85) > -.34f ? .7f : 0;
+        return (.075f + scan*(.95f * signal + bars)) * ink +
+               V(.07f,.13f,.23f) * (1 + sinf(6*y + 4*x));
+    }];
+    SCNMaterial *mat = [SCNMaterial material];
+    mat.lightingModelName = SCNLightingModelConstant;
+    mat.diffuse.contents = UIColor.blackColor;
+    mat.emission.contents = atlas;
+    mat.emission.mipFilter = SCNFilterModeLinear;
+    mat.emission.intensity = 1.65;
+    mat.doubleSided = YES;
+    return mat;
+}
+
+static void Billboard(MeshBuilder *mesh, simd_float3 centre, simd_float3 right, float width, int tile) {
+    simd_float3 up = V(0, width, 0), half = right * (width*.5f), n = simd_cross(right,V(0,1,0));
+    float l = (tile+.01f)/3, r = (tile+.99f)/3;
+    uint32_t a = Vert(mesh, centre-half-up, n, simd_make_float2(l,1));
+    uint32_t b = Vert(mesh, centre+half-up, n, simd_make_float2(r,1));
+    uint32_t c = Vert(mesh, centre+half+up, n, simd_make_float2(r,0));
+    uint32_t d = Vert(mesh, centre-half+up, n, simd_make_float2(l,0));
+    [mesh quad:SlotDisplay a:a b:b c:c d:d];
+}
+
+static void SkyCourt(MeshBuilder *mesh, simd_float3 o, simd_float3x3 b, simd_float3 s,
+                     NSInteger neon, simd_float3 color, float split) {
+    simd_float3 lateral = b.columns[2], face = b.columns[0];
+    float roof = s.y * (.77f + .14f*split);
+    for (int side = -1; side <= 1; side += 2) {
+        float height = side < 0 ? s.y : roof;
+        simd_float3 core = o + lateral * (side * .34f * s.z);
+        Box(mesh, SlotFacadeB, core, b, V(s.x*.77, height, s.z*.32), color, YES, @(SlotHull));
+        Box(mesh, SlotTrim, core + lateral*(side*s.z*.105f), b,
+            V(s.x*.84, height+4, s.z*.064), color, YES, nil);
+        for (int f = -1; f <= 1; f += 2) {
+            simd_float3 edge = core + face * (f * .39f*s.x);
+            Box(mesh, neon, edge + V(0,height*.54,0), b, V(.4, height*.46, .71), color, YES, nil);
+        }
+    }
+    if (split > .21f) {
+        int tile = MIN(2, (int)(split*3));
+        simd_float3 centre = o - lateral*(.34f*s.z) + V(0, s.y*.79f, 0);
+        for (int side = -1; side <= 1; side += 2)
+            Billboard(mesh, centre + face*(side*(s.x*.46f+.32f)), lateral * side, s.z*.44f, tile);
+    }
+    for (int i = 0; i < 3; i++) {
+        float y = roof*(.48f + i*.227f);
+        Box(mesh, SlotHull, o + V(0,y,0), b, V(s.x*.92, 3.2, s.z*.95), color, YES, nil);
+        Box(mesh, SlotFacadeA, o + V(0,y+3.2,0), b, V(s.x*.86, 8, s.z*.91), color, YES, @(SlotTrim));
+        Box(mesh, neon, o + V(0,y+.34,0), b, V(s.x*.93, .57, s.z*.96), color, YES, nil);
+    }
+}
+
+static void Terraces(MeshBuilder *mesh, simd_float3 o, simd_float3x3 b, simd_float3 s,
+                     NSInteger neon, simd_float3 color, float stagger) {
+    float rise = s.y * .08f;
+    Box(mesh, SlotFacadeC, o, b, V(s.x*.88, s.y*.6, s.z*.87), color, YES, @(SlotHull));
+    for (int i = 0; i < 5; i++) {
+        float angle = (i-2) * (.075f + .19f*stagger);
+        simd_float3x3 tier = Upright(b.columns[0]*cosf(angle) + b.columns[2]*sinf(angle));
+        simd_float3 base = o + V(0, s.y*.6 + rise*i, 0);
+        float w = s.x*(1 - .085f*i), d = s.z*(1 - .045f*i);
+        Box(mesh, SlotFacadeA, base, tier, V(w, rise, d), color, YES, @(SlotHull));
+        Box(mesh, SlotTrim, base, tier, V(w+1.6, 2, d+1.6), color, YES, nil);
+        Box(mesh, i % 2 ? SlotLamp : neon, base + V(0,1.35,0), tier, V(w+1.7,.45,d+1.7), color, YES, nil);
+    }
+}
+
+// An elevated terminal spans the circuit at the end of the grid.
+// All members over the driving surface are above the gantry envelope.
+static void Terminal(MeshBuilder *mesh, PathSample s, float floorY, TrackLandmark landmark) {
+    simd_float3 right = simd_normalize(V(s.right.x,0,s.right.z));
+    simd_float3x3 b = Upright(right);
+    simd_float3 normal = b.columns[2], up = V(0,1,0), white = V(1,1,1);
+    float span = s.halfWidth + 26, height = 28;
+    simd_float3 deck = s.position + up*height;
+    for (int side = -1; side <= 1; side += 2) {
+        simd_float3 edge = s.position + right*(side*span);
+        float high = 58 + side * 9;
+        float leg = edge.y - floorY;
+        Box(mesh, SlotFacadeB, edge - up*leg, b, V(16, leg+high, 21), white, YES, @(SlotHull));
+        Box(mesh, SlotTrim, edge + up*16, b, V(20, 3.2, 26), white, YES, nil);
+        Box(mesh, SlotNeonA, edge + up*17, b, V(20.3, .49, 26.3), white, YES, nil);
+        Billboard(mesh, edge + normal*10.8f + up*29, right, 14, (landmark + (side > 0)) % 3);
+        Spar(mesh, SlotTrim, edge - up*13, deck + right*(side*span*.42f), normal, 3.5, 6);
+        Spar(mesh, SlotNeonB, edge - up*13, deck + right*(side*span*.42f), normal, .54, 6.2);
+        Box(mesh, SlotHull, edge + up*high, b, V(7, 17, 9), white, YES, nil);
+        Box(mesh, SlotLamp, edge + up*(high+17), b, V(7,.5,9), white, YES, nil);
+    }
+    Box(mesh, SlotHull, deck, b, V(span*2, 2, 14), white, YES, nil);
+    Box(mesh, SlotFacadeB, deck + up*2, b, V(span*2, 7, 12), white, YES, @(SlotTrim));
+    Box(mesh, SlotNeonA, deck + up*.35f, b, V(span*2, .5, 14.3), white, YES, nil);
+    simd_float3 base = deck + up*9;
+    if (landmark == TrackLandmarkBeacon) {
+        // The broadcast hall has a lit sign on both approaches and offset antennae.
+        Box(mesh, SlotFacadeC, base, b, V(29, 43, 16), white, YES, @(SlotHull));
+        for (int side = -1; side <= 1; side += 2) {
+            Billboard(mesh, base + normal*(side*8.15f) + up*22, right*side, 20, 0);
+            simd_float3 mast = base + right*(side*15.3f);
+            float h = 44 + side*8;
+            Box(mesh, SlotTrim, mast, b, V(4,h,19), white, YES, nil);
+            Box(mesh, SlotNeonA, mast + up*3, b, V(.83,h-3,19.1), white, YES, nil);
+            Box(mesh, SlotHull, mast + up*h, b, V(1,11,1), white, YES, nil);
+            Box(mesh, SlotNeonB, mast + up*(h+11), b, V(1.3,1.4,1.3), white, YES, nil);
+            for (int i = 0; i < 4; i++) {
+                simd_float3 wing = base + up*(5 + 6*i) + right*(side*(span+14)*.5f);
+                Box(mesh, SlotFacadeA, wing, b, V(span-14,4,9), white, YES, @(SlotHull));
+                Box(mesh, SlotLamp, wing, b, V(span-14,.38,9.3), white, YES, nil);
+            }
+        }
+        return;
+    }
+    if (landmark == TrackLandmarkCableBridge) {
+        // The two planes of stays converge at a split, swept-back pylon.
+        for (int side = -1; side <= 1; side += 2) {
+            simd_float3 foot = base + right*(side*span*.78f);
+            simd_float3 tip = base + right*(side*3) + up*57 - normal*10;
+            Spar(mesh, SlotServicePaint, foot, tip, normal, 4.7, 7);
+            Spar(mesh, SlotNeonB, foot, tip, normal, .9, 7.3);
+            for (int i = 1; i <= 8; i++) {
+                simd_float3 anchor = base + right*(side*span*(.8f-.085f*i));
+                simd_float3 head = simd_mix(foot, tip, V(1,1,1)*(.35f+.075f*i));
+                Spar(mesh, SlotLamp, anchor, head, normal, .42, .42);
+            }
+        }
+        return;
+    }
+    if (landmark == TrackLandmarkSpire) {
+        Drum(mesh, SlotFacadeC, base, b, V(17,63,17), .32, white);
+        for (int i = 0; i < 3; i++) {
+            simd_float3 floor = base + up*(3 + 15*i);
+            float width = span*(1.46f-.32f*i);
+            simd_float3 shell = V(width,0,width*.57f);
+            Drum(mesh, SlotTrim, floor, b, shell*.39f + up*6, 1/.39f, white);
+            Drum(mesh, SlotFacadeA, floor + up*6, b, shell + up*6, .84, white);
+            Drum(mesh, SlotNeonB, floor + up*6, b, shell*1.01f + up*.9f, 1, white);
+            Drum(mesh, SlotLamp, floor + up*12, b, shell*.85f + up*.42f, 1, white);
+        }
+        Drum(mesh, SlotNeonA, base + up*63, b, V(2,13,2), .1, white);
+        return;
+    }
+    // Inclined suspension hoop with paired luminous rails and radial tie struts.
+    const int segments = 48;
+    float radius = span*.81f;
+    simd_float3 centre = deck + up*(radius*.76f);
+    simd_float3 tilted = up*.94f - normal*.342f;
+    simd_float3 axis = simd_cross(right,tilted);
+    for (int i = 0; i < segments; i++) {
+        float a = i * (2*M_PI/segments), z = (i+1) * (2*M_PI/segments);
+        simd_float3 p = right*cosf(a) + tilted*sinf(a), q = right*cosf(z) + tilted*sinf(z);
+        Spar(mesh, SlotTrim, centre+p*radius, centre+q*radius, axis, 3.4, 5);
+        if (i%6) Spar(mesh, SlotNeonB, centre+p*radius, centre+q*radius, axis, .88, 5.2);
+        if (i%3 == 0) Spar(mesh, SlotLamp, centre+p*(radius-2), centre+p*(radius+2), axis, .49, 5.3);
+    }
+}
+
 static SCNMaterial *CityPaint(NSString *name, simd_float3 color, CGFloat roughness) {
     SCNMaterial *paint = [SCNMaterial material];
     paint.name = name;
@@ -155,6 +383,11 @@ static SCNMaterial *TurnChevronMaterial(void) {
     for (NSInteger i = 0; i < path.stepCount; i++) floorY = fminf(floorY, path.samples[i].position.y);
     floorY -= 190;
     NSMutableArray<NSData *> *placed = [NSMutableArray array];
+    NSInteger terminal = (NSInteger)(128 * path.stepCount / path.totalLength);
+    PathSample site = [path sampleAt:terminal];
+    Tower reservation = {site.position.x, site.position.z, site.halfWidth + 43};
+    [placed addObject:[NSData dataWithBytes:&reservation length:sizeof(reservation)]];
+    Terminal(mesh, site, floorY, theme.landmark);
     [self buildTowers:path floorY:floorY rng:&rng placed:placed mesh:mesh];
     [self buildPylons:path floorY:floorY mesh:mesh];
     NSArray<SCNNode *> *signs = [self buildGates:path rng:&rng mesh:mesh];
@@ -173,7 +406,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
         TextureSet *t = [ProceduralTextures facadeVariant:i theme:theme seed:seed + 70 + (uint64_t)i];
         [materials addObject:[t materialName:[NSString stringWithFormat:@"facade-%ld", (long)i]
                                         tile:simd_make_float2(48, 48)
-                                        glow:1.8]];
+                                        glow:2.55]];
     }
     SCNMaterial *hull = [TrackMeshBuilder hullMaterialTheme:theme seed:seed];
     for (SCNMaterialProperty *p in
@@ -189,6 +422,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
     [materials addObject:[TrackMeshBuilder neon:theme.window intensity:2]];
     [materials addObject:CityPaint(@"service paint", V(.62f, .34f, .09f), .66)];
     [materials addObject:CityPaint(@"city trim", V(.28f, .32f, .37f), .62)];
+    [materials addObject:DisplayMaterial(theme)];
     SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
     node.name = @"city";
     node.castsShadow = NO;
@@ -219,7 +453,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
              placed:(NSMutableArray<NSData *> *)placed
                mesh:(MeshBuilder *)mesh {
     float step = path.totalLength / (float)path.stepCount;
-    float spacing[][4] = {{34, 58, 26, 90}, {70, 120, 130, 360}}, sizes[][2] = {{18, 34}, {30, 60}},
+    float spacing[][4] = {{31, 51, 22, 89}, {57, 91, 112, 320}}, sizes[][2] = {{24, 44}, {39, 78}},
           rises[][2] = {{-35, 120}, {40, 260}};
     for (int ring = 0; ring < 2; ring++)
         for (int si = 0; si < 2; si++) {
@@ -239,6 +473,8 @@ static SCNMaterial *TurnChevronMaterial(void) {
                 float shade = FRange(rng, .7f, 1.1f), details[4];
                 for (int k = 0; k < 4; k++) details[k] = FRange(rng, 0, 1);
                 simd_float2 center = simd_make_float2(base.x, base.z);
+                // Allow for projecting balconies and the rotating floor plates.
+                radius = fmaxf(radius + 1.5f, .61f * fmaxf(width, depth));
                 if (![self freeCenter:center radius:radius path:path placed:placed]) continue;
                 Tower tower = {base.x, base.z, radius};
                 [placed addObject:[NSData dataWithBytes:&tower length:sizeof(tower)]];
@@ -246,6 +482,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
                            basis:Upright(right)
                             size:V(width, top - floorY, depth)
                            style:style
+                        district:(NSInteger)((path.definition.seed / 10 + (uint64_t)(arc / 380)) % 4)
                            shade:shade
                          details:details
                             mesh:mesh];
@@ -256,13 +493,41 @@ static SCNMaterial *TurnChevronMaterial(void) {
              basis:(simd_float3x3)b
               size:(simd_float3)s
              style:(NSInteger)style
+          district:(NSInteger)district
              shade:(float)shade
            details:(float *)d
               mesh:(MeshBuilder *)mesh {
     simd_float3 color = V(shade, shade, shade);
     NSInteger neon = d[0] < .5f ? SlotNeonA : SlotNeonB;
+    // Neighbouring lots share an architectural character, with other
+    // building types mixed in to keep each skyline irregular.
+    NSInteger type = d[2] < .56f ? district : (NSInteger)(d[1] * 4);
+    if (type == 0) {
+        Observatory(mesh, o, b, s, neon, color, d[3]);
+        return;
+    }
+    if (type == 1) {
+        SkyCourt(mesh, o, b, s, neon, color, d[3]);
+        return;
+    }
+    if (type == 2) {
+        Terraces(mesh, o, b, s, neon, color, d[3]);
+        return;
+    }
     float body = s.y * (.68f + d[1] * .2f);
     Box(mesh, style, o, b, V(s.x, body, s.z), color, YES, @(SlotHull));
+    // Broken vertical light runs and recessed sky lounges break up the
+    // facade grid. Stay inside the clearance used to place each building.
+    for (int side = -1; side <= 1; side += 2) {
+        simd_float3 edge = o + b.columns[0] * (side * .42f * s.x);
+        float rise = body * (side > 0 ? .98f : .71f);
+        Box(mesh, SlotTrim, edge, b, V(s.x * .078f, rise, s.z + .34f), color, YES, nil);
+        Box(mesh, neon, edge + V(0, rise * .57f, 0), b, V(.47f, rise * .42f, s.z + .51f),
+            V(1, 1, 1), YES, nil);
+    }
+    float deck = body * (.61f + .22f*d[3]);
+    Box(mesh, SlotHull, o + V(0, deck, 0), b, V(s.x + .68f, 3.9f, s.z + .7f), color, YES, nil);
+    Box(mesh, SlotLamp, o + V(0, deck + .72f, 0), b, V(s.x + .77f, .46f, s.z + .79f), color, YES, nil);
     if (d[2] > .72f)
         Box(mesh, neon, o + V(0, body - 4, 0), b, V(s.x + .8f, 1, s.z + .8f), V(1, 1, 1), YES, nil);
     float roof = body;
@@ -281,6 +546,12 @@ static SCNMaterial *TurnChevronMaterial(void) {
     }
     float roofWidth = s.x * (roof > body ? .55f : .89f);
     float roofDepth = s.z * (roof > body ? .55f : .89f);
+    if (d[1] > .32f) {
+        for (int side = -1; side <= 1; side += 2) {
+            simd_float3 centre = o + b.columns[0]*(side*(s.x*.5f+.63f)) + V(0,body*.84f,0);
+            Billboard(mesh, centre, b.columns[2] * side, fminf(s.z*.72f, body*.15f), (int)(d[0]*2.99f));
+        }
+    }
     if (style != SlotFacadeB) {
         float depth = roofDepth * .31f;
         for (int k = -1; k <= 1; k += 2) {
@@ -360,6 +631,22 @@ static SCNMaterial *TurnChevronMaterial(void) {
     NSData *sd = TrackSectionsPlan(path);
     const TrackSection *sections = sd.bytes;
     NSInteger per = TrackPathSectionSamples, section = 0, index = 0;
+    for (NSInteger i = 1; i < path.sectionCount; i += 2) {
+        if (sections[i].hasEnclosure) continue;
+        PathSample road = path.samples[i * per + per / 2];
+        simd_float3 normal = simd_cross(road.right, road.up);
+        for (int side = -1; side <= 1; side += 2) {
+            simd_float3 outward = road.right * side;
+            simd_float3 foot = road.position + outward * (road.halfWidth + TrackMeshBuilderShoulder + .86f);
+            float height = i % 6 == 1 ? 8.5f : 5.9f;
+            simd_float3 elbow = foot + outward * 1.25f + road.up * height;
+            simd_float3 tip = elbow + road.up * 1.8f - outward * (height * .69f);
+            Spar(mesh, SlotHull, foot - road.up * 1.2f, elbow, normal, .68f, 1.06f);
+            Spar(mesh, SlotTrim, elbow, tip, normal, .53f, 1.12f);
+            Spar(mesh, SlotLamp, elbow - road.up * .27f, tip - road.up * .27f, normal, .16f, 1.15f);
+            Spar(mesh, side < 0 ? SlotNeonB : SlotNeonA, foot + road.up, elbow, normal, .16f, 1.11f);
+        }
+    }
     while (section < path.sectionCount - 3) {
         if (sections[section].hasEnclosure) {
             section++;
@@ -374,6 +661,10 @@ static SCNMaterial *TurnChevronMaterial(void) {
         simd_float3 white = V(1.1f, 1.1f, 1.1f);
         for (int side = -1; side <= 1; side += 2) {
             simd_float3 foot = s.position + s.right * (side * reach) - s.up * 1.2f;
+            simd_float3 knee = foot + s.up * (height * .58f);
+            simd_float3 shoulder = foot + s.up * (height + 1.32f) - s.right * (side * reach * .48f);
+            Spar(mesh, SlotHull, knee, shoulder, frame.columns[2], 1.09f, 2.67f);
+            Spar(mesh, neon, knee, shoulder, frame.columns[2], .21f, 2.76f);
             Box(mesh, SlotHull, foot, frame, V(1.4f, height + 1.2f, 2.4f), white, NO, nil);
             Box(mesh, SlotServicePaint, foot, frame, V(1.62f, 2.25f, 2.62f), white, YES, nil);
             Box(mesh, SlotTrim, foot + s.up * 2.25f, frame, V(1.58f, .40f, 2.62f), white, YES, nil);

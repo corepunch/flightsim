@@ -24,7 +24,7 @@ BOOL CarSlotFromJSONObject(id _Nullable json, CarSlot *slot);
 NSArray<NSNumber *> *CarSlotAllCases(void);
 NSArray<NSNumber *> *CarSlotPrimary(void);
 NSString *CarSlotTitle(CarSlot slot);
-BOOL CarSlotParent(CarSlot slot, CarSlot *parent);
+BOOL CarSlotParent(CarSlot slot, CarSlot *_Nullable parent);
 
 // MARK: - WheelPosition
 // The four independently paintable wheels.
