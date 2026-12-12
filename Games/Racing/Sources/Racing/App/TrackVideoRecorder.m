@@ -89,6 +89,23 @@ static BOOL CleanFrame(GameScene *game) {
                                withIntermediateDirectories:YES
                                                 attributes:nil
                                                      error:nil];
+        if (stillsOnly && [defaults boolForKey:@"recordShowroom"]) {
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                ShowroomView *room = [[ShowroomView alloc] initWithShowsStudio:NO];
+                room.frame = (CGRect){CGPointZero, size};
+                [room setCars:@[Profile.shared.selectedCar.design] selected:0];
+                SCNRenderer *camera = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+                camera.scene = room.scene;
+                camera.pointOfView = room.pointOfView;
+                for (int i = 0; i < 2; i++) {
+                    UIImage *still = [camera snapshotAtTime:i * 7.0 withSize:size
+                                           antialiasingMode:SCNAntialiasingModeMultisampling4X];
+                    NSString *name = [NSString stringWithFormat:@"showroom-%d.png", i];
+                    if (![self writeImage:still name:name dir:out error:nil]) NSLog(@"[record] failed %@", name);
+                }
+                room.playing = NO;
+            });
+        }
         [library
             enumerateObjectsUsingBlock:^(TrackDefinition *definition, NSUInteger index, BOOL *stop) {
                 if (only && ![only containsObject:@(index)]) return;
@@ -110,7 +127,8 @@ static BOOL CleanFrame(GameScene *game) {
 }
 + (BOOL)writeImage:(UIImage *)image name:(NSString *)name dir:(NSURL *)dir error:(NSError **)error {
     NSData *png = UIImagePNGRepresentation(image);
-    return !png || [png writeToURL:[dir URLByAppendingPathComponent:name] options:0 error:error];
+    if (!png) return NO;
+    return [png writeToURL:[dir URLByAppendingPathComponent:name] options:0 error:error];
 }
 + (BOOL)record:(TrackDefinition *)definition
          index:(NSInteger)index

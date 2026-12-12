@@ -9,6 +9,8 @@ picks a library circuit, `-seed <n>` generates a new one, `-car <0...5>` picks t
 and `-laps <n>` the distance. `-autoDrive YES` runs the demo (the car glides round the centre line
 driver, no countdown). `-recordVideos <dir>` renders an overview, a start-line shot and a
 drive-through per circuit instead of starting the game (`-recordStillsOnly YES` for stills only).
+Use `-recordTracks 0` to capture a single circuit. Add `-recordShowroom YES` in stills
+mode to include two views of the selected car.
 
 ## Handling checks
 

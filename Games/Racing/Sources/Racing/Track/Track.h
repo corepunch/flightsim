@@ -69,7 +69,11 @@ typedef struct {
 // MARK: - TrackTheme
 // Colours drive every generated texture, the sky and the lighting.
 typedef NS_ENUM(NSInteger, TrackThemeEdge) { TrackThemeEdgeSawtooth, TrackThemeEdgeKerb };
+typedef NS_ENUM(NSInteger, TrackLandmark) {
+    TrackLandmarkBeacon, TrackLandmarkRing, TrackLandmarkCableBridge, TrackLandmarkSpire
+};
 typedef struct {
+    TrackLandmark landmark;
     TrackThemeEdge edge;
     simd_float3 skyZenith, skyHorizon, skyGlow;
     float stars;

@@ -237,7 +237,7 @@ static UIColor *SceneColor(simd_float3 c) {
     return [UIColor colorWithRed:c.x green:c.y blue:c.z alpha:1];
 }
 // Chase framing is independent of car geometry and track width.
-static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
+static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
 @implementation GameScene {
     NSMutableArray<SCNNode *> *_contactShadows;
     NSArray<NSString *> *_names;
@@ -344,10 +344,14 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
     _scene.background.wrapT = SCNWrapModeMirror;
     UIImage *reflections = [ProceduralTextures raceReflections:theme];
     _scene.lightingEnvironment.contents = reflections;
-    _scene.lightingEnvironment.intensity = theme.environment * .58;
-    _scene.fogStartDistance = theme.fogStart;
-    _scene.fogEndDistance = theme.fogEnd;
-    _scene.fogDensityExponent = 1.4;
+    _scene.lightingEnvironment.intensity = theme.environment * .85;
+    _scene.fogStartDistance = theme.fogStart * .36;
+    _scene.fogEndDistance = theme.fogEnd * .55;
+    _scene.fogDensityExponent = 1.08;
+    _scene.wantsScreenSpaceReflection = YES;
+    _scene.screenSpaceReflectionSampleCount = 12;
+    _scene.screenSpaceReflectionMaximumDistance = 32;
+    _scene.screenSpaceReflectionStride = 3;
     _scene.fogColor = SceneColor(theme.skyHorizon);
     [self addLighting:theme];
     _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode];
