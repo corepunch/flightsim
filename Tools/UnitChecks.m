@@ -1524,6 +1524,9 @@ static void CheckStory(void) {
         StoryRoom *room = StoryRoomNamed(mission.briefingRoom);
         CHECK(room && room.bezelCount >= 3 && room.size.x > 0 && room.size.y > 0);
         CHECK(StoryRoomNamed(mission.debriefRoom));
+        BriefingPage *orders = StoryLaunchBriefing(mission, 0);
+        CHECK(orders.text.length && orders.readout.count && !orders.dialogue);
+        CHECK((mission == CampaignMissionAt(0)) == (mission.briefing.launchDialogue == nil));
         CHECK(pages.count > mission.briefing.dialogue.lines.count);
         CHECK(pages.firstObject.dialogue);
         NSString *officer = mission.briefing.officer ?: defaults.officer;
@@ -1532,6 +1535,7 @@ static void CheckStory(void) {
     }
     // The campaign's first briefing and debrief are rendered in the active locale.
     CampaignMission *first = CampaignMissionAt(0);
+    CHECK([StoryLaunchBriefing(first, 0).text isEqualToString:L10n(@"campaign.01_first_watch.tactical.3.caption")]);
     BriefingPage *firstPage = StoryBriefingPages(first).firstObject;
     CHECK([firstPage.text isEqualToString:L10n(@"campaign.01_first_watch.briefing.dialogue.1")]);
     CHECK([first.briefing.steps.firstObject.caption isEqualToString:L10n(@"campaign.01_first_watch.tactical.1.caption")]);

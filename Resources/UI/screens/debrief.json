@@ -2,6 +2,7 @@
     { "type": "Toolbar", "title": "$title", "kicker": "$kicker", "children": [
         { "type": "Button", "action": "back", "title": "story.missions", "icon": "missions", "role": "back" },
         { "type": "Button", "action": "invite", "title": "$invite", "icon": "create", "visible": "$canInvite" },
+        { "type": "Button", "action": "story", "title": "$story", "icon": "missions", "visible": "$hasStory" },
         { "type": "Button", "action": "confirm", "title": "$confirm", "icon": "$confirmIcon", "role": "primary" }
     ] },
     { "type": "Report", "id": "report", "dataSource": "report" }
