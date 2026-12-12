@@ -14,6 +14,19 @@ mode to include two views of the selected car.
 
 ## Handling checks
 
+Physical sticks map to a speed-independent steering request; touch and keyboard
+keep their own input response. The car owns the one speed-dependent rack limit
+and actuator. The front wheel angles use the fitted car's wheelbase and offsets
+(Ackermann); tire forces turn the car. Arcade chassis damping, wall avoidance
+and track recovery are separate and do not write steering geometry.
+
+Run the steering math regression from the repo root:
+
+```sh
+clang -std=c17 -Wall -Wextra -Werror Games/Racing/Tools/gamepad-steering-test.c -o /tmp/arcline-steering-check
+/tmp/arcline-steering-check
+```
+
 `-driver <name>` replaces the player's thumb and prints race telemetry every two seconds
 (position, distance, speed, wall hits, seconds spent scraping). It is the quickest check of
 a handling or assist change:

@@ -12,14 +12,7 @@
 static inline CGPoint PointAdd(CGPoint a, CGPoint b) { return CGPointMake(a.x + b.x, a.y + b.y); }
 static inline CGPoint PointSub(CGPoint a, CGPoint b) { return CGPointMake(a.x - b.x, a.y - b.y); }
 static inline CGPoint PointScale(CGPoint p, CGFloat s) { return CGPointMake(p.x * s, p.y * s); }
-#if TARGET_OS_TV
-// Keep the game interface a consistent fraction of the TV at every output resolution.
-static inline CGFloat TVInterfaceScale(CGSize size) { return MAX(1, size.height / 600.0); }
-static inline CGSize TVInterfaceSize(CGSize size) {
-    CGFloat scale = TVInterfaceScale(size);
-    return CGSizeMake(size.width / scale, size.height / scale);
-}
-#endif
+#include "../Shared/ScreenTree/TVInterfaceMetrics.h"
 static inline CGFloat PointDot(CGPoint a, CGPoint b) { return a.x * b.x + a.y * b.y; }
 static inline CGFloat PointLength(CGPoint p) { return hypot(p.x, p.y); }
 static inline CGFloat PointDistance(CGPoint a, CGPoint b) { return PointLength(PointSub(b, a)); }

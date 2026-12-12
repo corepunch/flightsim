@@ -12,6 +12,8 @@ checked-in IDE projects or generation steps, and no build target uploads anythin
 | Kestrel Frontier, Apple TV device | `make tvos-device` | `build/tvOS/appletvos-arm64/KestrelFrontier.app` |
 | Arcline, iOS simulator | `make racing-simulator` | `Games/Racing/build/ios/iphonesimulator-<arch>/Racing.app` |
 | Arcline, iOS device | `make racing-ios` | `Games/Racing/build/ios/iphoneos-arm64/Racing.app` |
+| Arcline, Apple TV simulator | `make racing-tvos-simulator` | `Games/Racing/build/tvos/appletvsimulator-<arch>/Racing.app` |
+| Arcline, Apple TV device | `make racing-tvos` | `Games/Racing/build/tvos/appletvos-arm64/Racing.app` |
 
 | App Store package | Command | Output |
 | --- | --- | --- |
@@ -19,6 +21,7 @@ checked-in IDE projects or generation steps, and no build target uploads anythin
 | FlightSim, macOS (Apple silicon) | `make archive-macos` | `build/Archives/KestrelFrontier-macos-<version>-<build>/KestrelFrontier.pkg` |
 | Kestrel Frontier, Apple TV | `make archive-tvos` | `build/Archives/KestrelFrontier-tvos-<version>-<build>/KestrelFrontier.ipa` |
 | Arcline, iOS | `make racing-archive` | `build/Archives/Racing-ios-<version>-<build>/Racing.ipa` |
+| Arcline, Apple TV | `make racing-tvos-archive` | `build/Archives/Racing-tvos-<version>-<build>/Racing.ipa` |
 
 The default `make all` compiles and links the native flight targets. GitHub CI
 runs that target plus the headless unit suite on macOS. It does not sign,
@@ -101,6 +104,31 @@ In sandbox, purchase the pack and confirm the wallet receives 5,000 credits.
 Interrupt a purchase before delivery, relaunch, and confirm the wallet receives
 it once. A failed wallet save should leave the transaction queued for retry.
 Check that fitted ships and upgrades take effect on the next solo launch.
+
+## Arcline on Apple TV
+
+Use the same app record `6837744944` and bundle ID `com.corepunch.arcline` on
+`TV_OS`. The build number is in `Games/Racing/Resources/tvOS-build.txt`, independent
+of the iPhone build. The native TV edition uses an extended gamepad for racing:
+left stick to steer, right trigger for gas, left trigger for brake, A for
+handbrake and Menu to pause. The Siri Remote can navigate menus. Check focus,
+controller pairing and loss, confirm/back, finish and retry, and LAN compatibility
+before submitting. Disclose the controller requirement on the TV listing.
+
+Regenerate the TV icon and Top Shelf images with
+`python3 Games/Racing/Tools/make-tv-assets.py`. Use the original Arcline media
+recipes, with native 1920 × 1080 tvOS captures:
+
+```sh
+make racing-tvos-simulator
+python3 Tools/Capture/render-racing-preview.py --profile AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
+python3 Tools/Capture/render-racing-store.py --device AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
+```
+
+The `--tv-layout-draft-simulator` switch renders a 16:9 layout proof from
+iOS. Use a separate output directory ending in `-draft`. Do not submit a
+layout proof as a native Apple TV preview. Prefer recording gameplay from
+the target version for the submitted preview.
 
 ## Arcline iOS in-app purchases
 
