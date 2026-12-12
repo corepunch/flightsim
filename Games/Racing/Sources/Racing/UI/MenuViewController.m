@@ -80,12 +80,14 @@
         if (i >= 0 && i < (NSInteger)self.shown.count) [self.profile select:self.shown[i].id];
     };
     [self show:@"home"
-        values:@{@"destinations" : MenuViewController.destinations, @"selected" : @0}
+        values:@{@"destinations" : self.destinations, @"selected" : @0}
          views:@{@"showroom" : preview}];
 }
-+ (NSArray<ScreenMenuItem *> *)destinations {
+- (NSArray<ScreenMenuItem *> *)destinations {
     return @[
-        [[ScreenMenuItem alloc] initWithID:@"race" title:@"RACE" enabled:YES],
+        [[ScreenMenuItem alloc] initWithID:@"race"
+                                     title:self.profile.hasStartedRace ? @"CONTINUE" : @"RACE"
+                                   enabled:YES],
         [[ScreenMenuItem alloc] initWithID:@"garage" title:@"GARAGE" enabled:YES],
         [[ScreenMenuItem alloc] initWithID:@"shop" title:@"SHOP" enabled:YES],
         [[ScreenMenuItem alloc] initWithID:@"online" title:@"ONLINE" enabled:YES]
@@ -99,9 +101,13 @@
         [self presentViewController:[SettingsViewController new] animated:YES completion:nil];
 }
 - (void)screen:(ScreenTreeView *)screen choose:(NSInteger)index of:(NSString *)identifier {
-    NSArray<ScreenMenuItem *> *items = MenuViewController.destinations;
+    NSArray<ScreenMenuItem *> *items = self.destinations;
     if (index < 0 || index >= (NSInteger)items.count) return;
     NSString *choice = [items[index] id];
+    if ([choice isEqualToString:@"race"] && !self.profile.hasStartedRace && Events.all.count && self.profile.selectedCar) {
+        [RaceLauncher circuit:Events.all.firstObject car:self.profile.selectedCar from:self];
+        return;
+    }
     UIViewController *next = [choice isEqualToString:@"race"]     ? [EventsViewController new]
                              : [choice isEqualToString:@"garage"] ? [TuneViewController new]
                              : [choice isEqualToString:@"shop"]   ? [DealerViewController new]
@@ -136,6 +142,7 @@
         [self.showroom scrollTo:self.profile.selectedIndex animated:NO];
     [self showInfo:self.showroom.index animated:NO];
     NSMutableDictionary *values = [self.screen.values mutableCopy];
+    values[@"destinations"] = self.destinations;
     values[@"record"] = [NSString
         stringWithFormat:@"%ld WINS  ·  %ld RACES", (long)self.profile.wins, (long)self.profile.races];
     self.screen.values = values;

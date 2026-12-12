@@ -21,6 +21,7 @@ NSNotificationName const ProfileDidChange = @"ProfileDidChange";
 
 @implementation Profile {
     NSString *_driver;
+    BOOL _hasStartedRace;
     NSInteger _credits, _wins, _races, _earnings, _streetRound;
     BOOL _kingBeaten, _assist, _haptics;
     NSMutableArray<OwnedCar *> *_cars;
@@ -80,6 +81,7 @@ NSNotificationName const ProfileDidChange = @"ProfileDidChange";
     p->_driver = [d[@"driver"] copy];
     p->_credits = [d[@"credits"] integerValue];
     p->_wins = [d[@"wins"] integerValue];
+    p->_hasStartedRace = [d[@"hasStartedRace"] isEqual:@YES];
     p->_races = [d[@"races"] integerValue];
     p->_earnings = [d[@"earnings"] integerValue];
     p->_streetRound = [d[@"streetRound"] integerValue];
@@ -132,6 +134,7 @@ NSNotificationName const ProfileDidChange = @"ProfileDidChange";
         @"cars" : cars,
         @"parts" : parts,
         @"wins" : @(_wins),
+        @"hasStartedRace" : @(self.hasStartedRace),
         @"races" : @(_races),
         @"earnings" : @(_earnings),
         @"won" : _won.allObjects,
@@ -181,7 +184,16 @@ NSNotificationName const ProfileDidChange = @"ProfileDidChange";
 - (BOOL)hasCreditPurchases {
     return _creditTransactions.count > 0;
 }
+- (BOOL)hasStartedRace {
+    return _hasStartedRace || _races > 0;
+}
+- (void)markRaceStarted {
+    if (self.hasStartedRace) return;
+    _hasStartedRace = YES;
+    [self save];
+}
 - (void)reset {
+    _hasStartedRace = NO;
     if (self.hasCreditPurchases) {
         _wins = 0;
         _races = 0;
