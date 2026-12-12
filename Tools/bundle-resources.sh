@@ -65,7 +65,9 @@ for game in $games; do
     source_dir=Games/$game
     output_dir=$destination/Games/$game
     mkdir -p "$output_dir"
-    art_filters=()
+    # usdzip can leave private scratch directories beside its output. Hide
+    # them on the sender so incremental bundles also drop old copies.
+    art_filters=(--filter 'H (A Document Being Saved By usdzip*)/')
     for webp in "$source_dir"/Briefing/**/*.webp(N.); do
         relative=${webp#$source_dir/}
         # A sender-only filter keeps the master out of the bundle and prunes old copies.

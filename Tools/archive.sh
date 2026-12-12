@@ -57,6 +57,14 @@ for binary in $binaries; do
     xcrun strip "$binary"
 done
 
+if [[ $platform == macos ]]; then
+    private_entries=$(find "$staged" \( -type f ! -perm -004 -o -type d ! -perm -005 \) -print)
+    if [[ -n $private_entries ]]; then
+        print -u2 "Mac App Store package contains inaccessible files or directories"
+        print -u2 "$private_entries"
+        exit 1
+    fi
+fi
 python3 Tools/sign-distribution.py "$platform" "$staged" $entitlements
 
 if [[ $platform != macos ]]; then
