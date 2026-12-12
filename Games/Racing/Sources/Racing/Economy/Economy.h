@@ -229,6 +229,8 @@ typedef struct {
 @property(nonatomic, readonly) OwnedCar *selectedCar;
 - (BOOL)deliverPurchasedCredits:(NSInteger)amount transaction:(NSString *)transaction;
 - (void)reset;
+@property(nonatomic, readonly) BOOL hasStartedRace;
+- (void)markRaceStarted;
 - (void)select:(NSUUID *)identifier;
 - (BOOL)owns:(CarPart)part;
 - (BOOL)ownsBlueprint:(Blueprint)blueprint;

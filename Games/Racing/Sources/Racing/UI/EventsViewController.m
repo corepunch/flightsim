@@ -63,6 +63,8 @@
     };
     game.allowsRetry = YES;
     [game startIn:window];
+    // A missing controller on Apple TV can leave the player at the menu.
+    if (window.rootViewController == game) [profile markRaceStarted];
 }
 + (void)street:(Challenger *)challenger car:(OwnedCar *)car from:(UIViewController *)controller {
     UIWindow *window = controller.viewIfLoaded.window;
