@@ -345,7 +345,7 @@
                        alignment:UIStackViewAlignmentFill];
     row.distribution = UIStackViewDistributionFillEqually;
     for (NSInteger option = 1; option <= 5; option++) {
-        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+        UIButton *button = RaceMakeButton(UIButtonTypeCustom);
         BOOL on = option == s.laps;
         [button setTitle:[NSString stringWithFormat:@"%ld", (long)option] forState:UIControlStateNormal];
         button.titleLabel.font = [UI font:10 weight:UIFontWeightBlack wide:YES];
@@ -360,10 +360,10 @@
         button.accessibilityTraits = UIAccessibilityTraitButton | (on ? UIAccessibilityTraitSelected : 0);
         __weak typeof(self) weak = self;
         [button addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
-                    [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+                    [UI haptic:RaceFeedbackStyleLight intensity:nil];
                     [weak changeSettings:^(MatchSettings *settings) { settings->laps = option; }];
                 }]
-            forControlEvents:UIControlEventTouchUpInside];
+            forControlEvents:RacePrimaryAction];
         [row addArrangedSubview:button];
     }
     UIView *laps = [UI stack:@[ [UI caps:@"LAPS" size:9 color:UI.faint], row ]

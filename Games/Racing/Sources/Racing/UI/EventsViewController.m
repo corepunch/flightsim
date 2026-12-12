@@ -31,11 +31,10 @@
 + (NSString *)lockReason:(CircuitEvent *)event {
     return event.previous && ![Profile.shared hasWonID:event.previous] ? @"WIN THE PREVIOUS RACE" : nil;
 }
-+ (void)circuit:(CircuitEvent *)event from:(UIViewController *)controller {
++ (void)circuit:(CircuitEvent *)event car:(OwnedCar *)car from:(UIViewController *)controller {
     UIWindow *window = controller.viewIfLoaded.window;
     if ([self lockReason:event] || !window) return;
     Profile *profile = Profile.shared;
-    OwnedCar *car = profile.selectedCar;
     RaceConfig *config = [[RaceConfig alloc] initWithDefinition:[TrackMaps definition:event.track]
                                                          player:car.design
                                                           event:event];
@@ -65,11 +64,10 @@
     game.allowsRetry = YES;
     [game startIn:window];
 }
-+ (void)street:(Challenger *)challenger from:(UIViewController *)controller {
++ (void)street:(Challenger *)challenger car:(OwnedCar *)car from:(UIViewController *)controller {
     UIWindow *window = controller.viewIfLoaded.window;
     if (!window) return;
     Profile *profile = Profile.shared;
-    OwnedCar *car = profile.selectedCar;
     RaceConfig *config = [[RaceConfig alloc]
         initWithDefinition:[TrackMaps definition:challenger.track]
                     player:car.design
@@ -96,7 +94,7 @@
 }
 @end
 
-@interface EventCard : UIControl
+@interface EventCard : RaceFocusButton
 @property(nonatomic, copy) void (^onTap)(void);
 - (instancetype)initWithEvent:(CircuitEvent *)event;
 @end
@@ -187,10 +185,10 @@
     self.accessibilityValue = status;
     __weak typeof(self) weak = self;
     [self addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
-              [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+              [UI haptic:RaceFeedbackStyleLight intensity:nil];
               if (weak.onTap) weak.onTap();
           }]
-        forControlEvents:UIControlEventTouchUpInside];
+        forControlEvents:RacePrimaryAction];
     return self;
 }
 - (void)setHighlighted:(BOOL)highlighted {
@@ -276,6 +274,102 @@
 }
 @end
 
+// The final step owns its car choice. Back never changes the player's garage selection.
+@interface StartingGridController : ScreenController
+- (instancetype)initWithEvent:(CircuitEvent *)event rival:(Challenger *)rival;
+@end
+@implementation StartingGridController {
+    CircuitEvent *_event;
+    Challenger *_rival;
+    NSArray<OwnedCar *> *_cars;
+    NSInteger _index;
+    ShowroomView *_showroom;
+    UILabel *_carName;
+    ClassBadge *_badge;
+    StatBars *_stats;
+    GlowButton *_previous, *_next;
+}
+- (instancetype)initWithEvent:(CircuitEvent *)event rival:(Challenger *)rival {
+    if ((self = [super initWithNibName:nil bundle:nil])) {
+        _event = event;
+        _rival = rival;
+    }
+    return self;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    _cars = Profile.shared.cars;
+    _index = MIN(MAX(0, Profile.shared.selectedIndex), (NSInteger)_cars.count - 1);
+    _showroom = [[ShowroomView alloc] initWithShowsStudio:YES];
+    _carName = [UI label:@"" font:[UI font:24 weight:UIFontWeightBlack wide:YES]
+                  color:UIColor.whiteColor align:NSTextAlignmentCenter];
+    _badge = [ClassBadge new];
+    _stats = [[StatBars alloc] initWithCompact:YES showsComparison:NO];
+    NSMutableArray<CarDesign *> *designs = [NSMutableArray new];
+    for (OwnedCar *car in _cars) [designs addObject:car.design];
+    [_showroom setCars:designs selected:MAX(0, _index)];
+    __weak typeof(self) weak = self;
+    _showroom.onIndexChange = ^(NSInteger index) { [weak showCar:index]; };
+    _previous = [[GlowButton alloc] initWithTitle:@"‹  Previous" tint:UI.cyan filled:NO size:13];
+    _next = [[GlowButton alloc] initWithTitle:@"Next  ›" tint:UI.cyan filled:NO size:13];
+    _previous.accessibilityLabel = @"Previous car";
+    _next.accessibilityLabel = @"Next car";
+    _previous.onTap = ^{ [weak stepCar:-1]; };
+    _next.onTap = ^{ [weak stepCar:1]; };
+    UIStackView *buttons = [UI stack:@[_previous, _next] axis:UILayoutConstraintAxisHorizontal
+                             spacing:8 alignment:UIStackViewAlignmentFill];
+    buttons.distribution = UIStackViewDistributionFillEqually;
+    [buttons.heightAnchor constraintEqualToConstant:40].active = YES;
+    buttons.hidden = _cars.count < 2;
+    NSString *name = _event ? _event.name : _rival.driver;
+    NSInteger laps = _event ? _event.laps : 2;
+    NSInteger track = _event ? _event.track : _rival.track;
+    UILabel *details = [UI body:[NSString stringWithFormat:@"%@  ·  %ld LAPS",
+                             [TrackMaps definition:track].name.uppercaseString, (long)laps]
+                           size:13 color:UI.cyan];
+    details.textAlignment = NSTextAlignmentCenter;
+    UIStackView *info = [UI stack:@[[UI caps:@"YOUR CAR" size:11 color:UI.cyan], _carName, _badge,
+                                      _stats, details, buttons]
+                            axis:UILayoutConstraintAxisVertical spacing:10 alignment:UIStackViewAlignmentFill];
+    CardView *card = [[CardView alloc] initWithRaised:NO];
+    [card fillWith:info inset:14];
+    [self show:@"starting-grid"
+        values:@{@"event": name ?: @"", @"canRace": @(_cars.count > 0)}
+         views:@{@"showroom": _showroom, @"car": [UI scrollColumn:card centered:YES]}];
+    [self showCar:_index];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    _showroom.playing = YES;
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    _showroom.playing = NO;
+}
+- (void)showCar:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)_cars.count) return;
+    _index = index;
+    CarDesign *design = _cars[index].design;
+    _carName.text = design.name;
+    [_badge set:design.spec];
+    [_stats set:design.spec.ratings preview:nil comparison:nil tint:[UI color:design.primary] animated:NO];
+}
+- (void)stepCar:(NSInteger)direction {
+    NSInteger count = _cars.count;
+    if (count < 2) return;
+    NSInteger index = (_index + count + direction) % count;
+    [self showCar:index];
+    [_showroom scrollTo:index animated:NO];
+}
+- (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
+    if (![action isEqualToString:@"race"]) { [super screen:screen perform:action]; return; }
+    if (_index < 0 || _index >= (NSInteger)_cars.count || self.transitionCoordinator) return;
+    OwnedCar *car = _cars[_index];
+    if (_event) [RaceLauncher circuit:_event car:car from:self];
+    else if (_rival) [RaceLauncher street:_rival car:car from:self];
+}
+@end
+
 @interface CareerBriefingController : ScreenController
 - (instancetype)initWithEvent:(CircuitEvent *)event;
 @end
@@ -343,7 +437,7 @@
                                      size:13 color:UI.dim]];
     place.numberOfLines = 0;
     [self show:@"briefing"
-        values:@{@"title": event.name, @"kicker": problem ?: @"CAREER  ·  FREE ENTRY", @"canRace": @(!problem)}
+        values:@{@"title": event.name, @"kicker": problem ?: @"CAREER  ·  FREE ENTRY", @"canContinue": @(!problem)}
          views:@{
             @"dialogue": [UI scrollColumn:[UI stack:briefing axis:UILayoutConstraintAxisVertical
                                            spacing:9 alignment:UIStackViewAlignmentFill] centered:NO],
@@ -352,16 +446,10 @@
          }];
 }
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
-    if ([action isEqualToString:@"race"]) {
-        UINavigationController *navigation = self.navigationController;
-        if ([RaceLauncher lockReason:_event] || !self.viewIfLoaded.window || navigation.viewControllers.count < 2)
-            return;
-        UIViewController *events = navigation.viewControllers[navigation.viewControllers.count - 2];
-        [navigation popViewControllerAnimated:NO];
-        [RaceLauncher circuit:_event from:events];
-    } else {
-        [super screen:screen perform:action];
-    }
+    if (![action isEqualToString:@"next"]) { [super screen:screen perform:action]; return; }
+    if ([RaceLauncher lockReason:_event] || self.transitionCoordinator) return;
+    [self.navigationController pushViewController:[[StartingGridController alloc] initWithEvent:_event rival:nil]
+                                         animated:YES];
 }
 @end
 
@@ -372,6 +460,8 @@
 @property(nonatomic, strong) UIStackView *content;
 @property(nonatomic, strong) UILabel *carName;
 @property(nonatomic, strong) ClassBadge *carBadge;
+@property(nonatomic, strong) CircuitEvent *recommendedEvent;
+@property(nonatomic, strong) Challenger *recommendedRival;
 @end
 @implementation EventsViewController
 - (void)viewDidLoad {
@@ -409,7 +499,7 @@
                              axis:UILayoutConstraintAxisVertical
                           spacing:1
                         alignment:UIStackViewAlignmentFill];
-    UIButton *change = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *change = RaceMakeButton(UIButtonTypeSystem);
     [change setTitle:@"CHANGE" forState:UIControlStateNormal];
     change.titleLabel.font = [UI font:11 weight:UIFontWeightBlack wide:YES];
     change.tintColor = UI.cyan;
@@ -417,7 +507,7 @@
     [change addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
                 [weak.navigationController popViewControllerAnimated:YES];
             }]
-        forControlEvents:UIControlEventTouchUpInside];
+        forControlEvents:RacePrimaryAction];
     UIStackView *row = [UI stack:@[ text, self.carBadge, change ]
                             axis:UILayoutConstraintAxisHorizontal
                          spacing:10
@@ -438,11 +528,16 @@
     CarDesign *car = self.profile.selectedCar.design;
     self.carName.text = car.name;
     [self.carBadge set:car.spec];
+    self.recommendedEvent = nil;
+    self.recommendedRival = nil;
     for (UIView *view in self.content.arrangedSubviews) [view removeFromSuperview];
     if (self.switcher.selectedIndex == 0)
         [self buildCircuit];
     else
         [self buildStreet];
+    NSMutableDictionary *values = [self.screen.values mutableCopy];
+    values[@"canContinue"] = @(self.recommendedEvent != nil || self.recommendedRival != nil);
+    self.screen.values = values;
     if (animated) {
         self.content.alpha = 0;
         self.content.transform =
@@ -469,7 +564,19 @@
     [story.heightAnchor constraintEqualToConstant:134].active = YES;
     story.accessibilityLabel = @"Mara Voss in her workshop";
     story.isAccessibilityElement = YES;
+    if (self.recommendedEvent) {
+        CircuitEvent *event = self.recommendedEvent;
+        [self.content addArrangedSubview:[UI body:[NSString stringWithFormat:@"Up next: %@", event.name]
+                                              size:16 color:UI.cyan]];
+    }
     [self.content addArrangedSubview:story];
+    CircuitEvent *lastUnlocked = nil;
+    for (CircuitEvent *event in Events.all) {
+        if ([RaceLauncher lockReason:event]) continue;
+        lastUnlocked = event;
+        if (![self.profile hasWon:event]) { self.recommendedEvent = event; break; }
+    }
+    if (!self.recommendedEvent) self.recommendedEvent = lastUnlocked;
     NSArray *tiers = @[ @(CarClassC), @(CarClassB), @(CarClassA), @(CarClassS) ];
     for (NSUInteger chapter = 0; chapter < tiers.count; chapter++) {
         CarClass tier = [tiers[chapter] integerValue];
@@ -498,6 +605,7 @@
     }
 }
 - (void)openEvent:(CircuitEvent *)event {
+    if (self.transitionCoordinator) return;
     [self.navigationController pushViewController:[[CareerBriefingController alloc] initWithEvent:event]
                                          animated:YES];
 }
@@ -509,8 +617,13 @@
     [self.content addArrangedSubview:intro];
     [self.content setCustomSpacing:16 afterView:intro];
     __weak typeof(self) weak = self;
-    for (Challenger *challenger in [Street boardRound:self.profile.streetRound
-                                          playerIndex:self.profile.selectedCar.design.spec.index]) {
+    NSArray<Challenger *> *rivals = [Street boardRound:self.profile.streetRound
+                                        playerIndex:self.profile.selectedCar.design.spec.index];
+    self.recommendedRival = rivals.firstObject;
+    if (self.recommendedRival)
+        [self.content addArrangedSubview:[UI body:[NSString stringWithFormat:@"Up next: %@", self.recommendedRival.driver]
+                                              size:16 color:UI.cyan]];
+    for (Challenger *challenger in rivals) {
         ChallengeCard *card = [[ChallengeCard alloc] initWithChallenger:challenger profile:self.profile];
         card.onRace = ^{ [weak confirmStreet:challenger]; };
         [self.content addArrangedSubview:card];
@@ -545,22 +658,15 @@
         [self.content addArrangedSubview:card];
     }
 }
+- (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
+    if (![action isEqualToString:@"next"]) { [super screen:screen perform:action]; return; }
+    if (self.transitionCoordinator) return;
+    if (self.recommendedEvent) [self openEvent:self.recommendedEvent];
+    else if (self.recommendedRival) [self confirmStreet:self.recommendedRival];
+}
 - (void)confirmStreet:(Challenger *)challenger {
-    CarDesign *car = self.profile.selectedCar.design;
-    NSString *message =
-        [NSString stringWithFormat:@"%@ against %@'s %@. Free entry. Win %@.", car.name, challenger.driver,
-                                   challenger.design.name, EconomyCredits(challenger.victoryPrize)];
-    __weak typeof(self) weak = self;
-    SheetController *sheet =
-        [SheetController confirmTitle:challenger.isKing ? @"CHALLENGE THE KING?" : @"CHALLENGE THIS RIVAL?"
-                              message:message
-                              confirm:@"RACE"
-                                 tint:challenger.isKing ? UI.amber : UI.cyan
-                               cancel:@"CANCEL"
-                               action:^{
-                                   typeof(self) self = weak;
-                                   if (self) [RaceLauncher street:challenger from:self];
-                               }];
-    [self presentViewController:sheet animated:YES completion:nil];
+    if (self.transitionCoordinator) return;
+    [self.navigationController pushViewController:[[StartingGridController alloc] initWithEvent:nil rival:challenger]
+                                         animated:YES];
 }
 @end

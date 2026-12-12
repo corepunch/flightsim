@@ -15,9 +15,11 @@ spec.loader.exec_module(package_ios)
 
 
 class BundleContract(unittest.TestCase):
+    TV_SHELF = {"TVTopShelfPrimaryImage": "Top Shelf Image",
+                "TVTopShelfPrimaryImageWide": "Top Shelf Image Wide"}
     ICON_KEYS = {"CFBundleIcons": {"test": True}, "CFBundleIconName": "AppIcon"}
 
-    def test_both_sdks_keep_the_product_and_stay_unsigned(self):
+    def test_supported_sdks_keep_the_product_and_stay_unsigned(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
             executable = folder / "binary"
@@ -26,6 +28,7 @@ class BundleContract(unittest.TestCase):
             for sdk, platform in package_ios.PLATFORMS.items():
                 with self.subTest(sdk=sdk):
                     stamped = []
+                    tv = sdk in ("appletvos", "appletvsimulator")
 
                     def fake_tools(argv, *, check):
                         self.assertTrue(check)
@@ -34,9 +37,9 @@ class BundleContract(unittest.TestCase):
                             return
                         self.assertEqual(argv[:4], ["xcrun", "--sdk", sdk, "actool"])
                         self.assertEqual(argv[argv.index("--platform") + 1], sdk)
-                        self.assertEqual(argv.count("--target-device"), 2)
+                        self.assertEqual(argv.count("--target-device"), 1 if tv else 2)
                         partial = Path(argv[argv.index("--output-partial-info-plist") + 1])
-                        partial.write_bytes(plistlib.dumps({**self.ICON_KEYS, "CFBundleIdentifier": "untrusted"}))
+                        partial.write_bytes(plistlib.dumps({**self.ICON_KEYS, "CFBundleIdentifier": "untrusted", "TVTopShelfImage": self.TV_SHELF}))
                         Path(argv[argv.index("--compile") + 1], "Assets.car").touch()
 
                     app = folder / sdk / "Racing.app"
@@ -52,9 +55,13 @@ class BundleContract(unittest.TestCase):
                     info = plistlib.loads((app / "Info.plist").read_bytes())
                     self.assertEqual(info["CFBundleIdentifier"], "com.corepunch.arcline")
                     self.assertEqual(info["CFBundleDisplayName"], "Arcline")
-                    self.assertEqual(info["CFBundleVersion"], "5")
+                    expected = ((package_ios.RESOURCES / "tvOS-build.txt").read_text().strip() if tv else
+                                plistlib.loads((package_ios.RESOURCES / "Info.plist").read_bytes())["CFBundleVersion"])
+                    self.assertEqual(info["CFBundleVersion"], expected)
                     self.assertEqual(info["CFBundleSupportedPlatforms"], [platform])
-                    self.assertEqual(info["UIDeviceFamily"], [1, 2])
+                    self.assertEqual(info["UIDeviceFamily"], [3] if tv else [1, 2])
+                    self.assertNotIn("GCRequiresControllerUserInteraction", info)
+                    self.assertEqual(info.get("TVTopShelfImage"), self.TV_SHELF if tv else None)
                     self.assertEqual(info["NSBonjourServices"], ["_arcline._udp"])
                     self.assertEqual(info["CFBundleIcons"], self.ICON_KEYS["CFBundleIcons"])
                     self.assertNotIn(b"$(", (app / "Info.plist").read_bytes())

@@ -1,5 +1,6 @@
 #import "../Racing.h"
 #import <math.h>
+#include "SteeringModel.h"
 
 const NSInteger PhysicsCategoryCar = 1, PhysicsCategoryTrack = 2;
 const CGFloat CarMass = 1900;
@@ -47,6 +48,7 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
     __weak SCNPhysicsWorld *_world;
     BOOL _isDemo, _reversing, _airborne;
     NSInteger _sampleIndex;
+    float _wheelbase, _frontWheelOffset[2];
     float _rearSlip, _smoothSteer, _exhaust, _stuckTime, _flippedTime, _wrongWayTime, _stallTime, _stallMark,
         _wallImpactSeverity, _previousDescent;
 }
@@ -159,6 +161,13 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         w.frictionSlip = _design.spec.grip;
         [wheels addObject:w];
     }
+    SCNPhysicsVehicleWheel *fl = wheels[WheelPositionFrontLeft], *fr = wheels[WheelPositionFrontRight],
+                           *rl = wheels[WheelPositionRearLeft], *rr = wheels[WheelPositionRearRight];
+    float rearCenter = (rl.connectionPosition.x + rr.connectionPosition.x) * .5f;
+    _wheelbase = fabsf((rl.connectionPosition.z + rr.connectionPosition.z -
+                        fl.connectionPosition.z - fr.connectionPosition.z) * .5f);
+    _frontWheelOffset[WheelPositionFrontLeft] = fl.connectionPosition.x - rearCenter;
+    _frontWheelOffset[WheelPositionFrontRight] = fr.connectionPosition.x - rearCenter;
     _vehicle = [SCNPhysicsVehicle vehicleWithChassisBody:body wheels:wheels];
     [world addBehavior:_vehicle];
 }
@@ -416,10 +425,12 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
           time = room / fabsf(_lateralSpeed);
     return time < 0.55f ? -side * (1 - time / 0.55f) * 0.34f : 0;
 }
-- (void)stabilise:(SCNPhysicsBody *)body
-               up:(simd_float3)up
-        transform:(simd_float4x4)transform
-         steering:(float)steering {
+// Arcade chassis stability: resist excess yaw and slip; never drive yaw
+// toward the player's command. The wheels generate the turn.
+- (void)applyChassisStability:(SCNPhysicsBody *)body
+                           up:(simd_float3)up
+                    transform:(simd_float4x4)transform
+                    curvature:(float)curvature {
     if (_upright <= 0.5f) return;
     SCNVector4 av = body.angularVelocity;
     simd_float3 omega = (simd_float3){av.x, av.y, av.z} * av.w;
@@ -430,8 +441,7 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         simd_float3 axis = -tumble / rate;
         [body applyTorque:SCNVector4Make(axis.x, axis.y, axis.z, rate * 9000) impulse:NO];
     }
-    float expected = _speed * fabsf(tanf(steering)) / (_design.axle * 2),
-          excess = fabsf(yaw) - expected - 0.15f;
+    float expected = _speed * fabsf(curvature), excess = fabsf(yaw) - expected - 0.15f;
     if (excess > 0) {
         simd_float3 axis = up * (yaw > 0 ? -1 : 1);
         [body applyTorque:SCNVector4Make(axis.x, axis.y, axis.z, excess * 7000 * (1 - 0.8f * _rearSlip))
@@ -501,9 +511,9 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
                            : 0;
     float steer = Clamp(input.steer, -1, 1);
     if (wallGuard > 0) steer = Clamp(steer + [self guardSteer:frame] * wallGuard, -1, 1);
-    _smoothSteer += Clamp(steer - _smoothSteer, -5 * dt, 5 * dt);
-    float speedFactor = fmaxf(0.08f, 1 / (1 + _speed / 12)),
-          steering = -_smoothSteer * spec.steeringLock * speedFactor;
+    _smoothSteer = RaceSteeringAdvance(_smoothSteer, steer, dt);
+    float rack = RaceSteeringRackAngle(_smoothSteer, spec.steeringLock, _speed);
+    float curvature = RaceSteeringCurvature(rack, _wheelbase);
     simd_float4x4 transform = _node.presentationNode.simdWorldTransform;
     simd_float3 up = Col(transform.columns[1]), push = -up * (3.2f * _speed * _speed);
     [body applyForce:SCNV(push) impulse:NO];
@@ -514,7 +524,7 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         [body applyTorque:SCNVector4Make(axis.x, axis.y, axis.z, amount * (_scraping ? 105000 : 42000))
                   impulse:NO];
     }
-    [self stabilise:body up:up transform:transform steering:steering];
+    [self applyChassisStability:body up:up transform:transform curvature:curvature];
     if (_scraping && !hold) {
         float into = Clamp(_heading * side, 0, 0.7f);
         if (into > 0.01f) {
@@ -537,9 +547,11 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
     }
     CGFloat engine = CarMass * spec.thrust, brakeImpulse = CarMass * 11 * world.timeStep;
     for (NSInteger i = 0; i < 4; i++) {
-        BOOL front = i < 2;
+        BOOL front = WheelPositionIsFront(i);
         float service = braking * (front ? 0.3f : 0.2f), rear = handbrake && !front ? 0.35f : 0;
-        [vehicle setSteeringAngle:front ? steering : 0 forWheelAtIndex:i];
+        // SceneKit's sign is inverted relative to driver intent for this wheel axis.
+        float wheelAngle = front ? RaceSteeringWheelAngle(curvature, _wheelbase, _frontWheelOffset[i]) : 0;
+        [vehicle setSteeringAngle:-wheelAngle forWheelAtIndex:i];
         [vehicle applyEngineForce:engine * drive / 4 forWheelAtIndex:i];
         [vehicle applyBrakingForce:brakeImpulse * fmaxf(service, rear) forWheelAtIndex:i];
     }

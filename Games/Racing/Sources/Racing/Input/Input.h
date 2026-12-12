@@ -8,7 +8,7 @@ typedef struct CarInput CarInput;
 // Reads both the system touch controller and paired extended gamepads.
 @interface RaceControls : NSObject
 @property(nonatomic, readonly, copy) NSString *instruction;
-@property(nonatomic, readonly) BOOL menuPressed;
+@property(nonatomic, readonly) BOOL menuPressed, hasGamepad;
 @property(nonatomic, readonly) CarInput input;
 - (void)setActive:(BOOL)active;
 @end

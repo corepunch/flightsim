@@ -4,11 +4,12 @@
 PYTHON ?= python3
 BUILD_DIR ?= $(CURDIR)/build/ios
 IOS_MIN := 16.0
-IOS_ARCH = $(if $(filter iphoneos,$(IOS_SDK)),arm64,$(shell uname -m))
+IOS_ARCH = $(if $(filter iphoneos appletvos,$(IOS_SDK)),arm64,$(shell uname -m))
 OPTIMIZATION ?= -O2
+ARC_LIVE_CAPTURE ?= 0
 IOS_OUT = $(BUILD_DIR)/$(IOS_SDK)-$(IOS_ARCH)
 IOS_APP = $(IOS_OUT)/Racing.app
-IOS_TARGET = $(IOS_ARCH)-apple-ios$(IOS_MIN)$(if $(filter iphonesimulator,$(IOS_SDK)),-simulator)
+IOS_TARGET = $(IOS_ARCH)-apple-$(if $(filter appletvos appletvsimulator,$(IOS_SDK)),tvos,ios)$(IOS_MIN)$(if $(filter iphonesimulator appletvsimulator,$(IOS_SDK)),-simulator)
 WORLD_DIR := ../../Sources/World
 SHARED_NET := ../../Sources/Net/PacketCore
 SHARED_SHOP := ../../Sources/Shared/ShopCore
@@ -18,14 +19,20 @@ WORLD_SOURCES := $(WORLD_DIR)/World.m
 OBJC_SOURCES := $(sort $(shell find Sources/Racing -type f -name '*.m'))
 OBJC_HEADERS := $(sort $(shell find Sources/Racing -type f -name '*.h'))
 OBJC_INCLUDES := -I $(WORLD_DIR) -I $(SHARED_NET) -I $(SHARED_SHOP) -I $(SHARED_UI) $(addprefix -I,$(sort $(patsubst %/,%,$(dir $(OBJC_HEADERS)))))
-OBJC_FLAGS := -fobjc-arc -fmodules -g -Wall -Wno-unused-function -Werror=objc-method-access -Werror=incompatible-pointer-types $(OBJC_INCLUDES)
+OBJC_FLAGS := -DARCLINE_LIVE_CAPTURE=$(ARC_LIVE_CAPTURE) -fobjc-arc -fmodules -g -Wall -Wno-unused-function -Werror=objc-method-access -Werror=incompatible-pointer-types $(OBJC_INCLUDES)
 
-.PHONY: ios-build ios-simulator iphone ipad ios-devices ios-app objc-check FORCE
+.PHONY: ios-build ios-simulator tvos-build tvos-simulator iphone ipad ios-devices ios-app objc-check FORCE
 ios-build:
 	@$(MAKE) ios-app IOS_SDK=iphoneos
 
 ios-simulator:
 	@$(MAKE) ios-app IOS_SDK=iphonesimulator
+
+tvos-build:
+	@$(MAKE) ios-app IOS_SDK=appletvos BUILD_DIR="$(CURDIR)/build/tvos"
+
+tvos-simulator:
+	@$(MAKE) ios-app IOS_SDK=appletvsimulator BUILD_DIR="$(CURDIR)/build/tvos"
 
 # These opt-in targets sign a copy and install it to a paired device.
 # Normal builds stay unsigned and never invoke signing or publication.
@@ -44,8 +51,8 @@ ios-devices:
 	@xcrun devicectl list devices --timeout 15
 
 ifeq ($(filter ios-app,$(MAKECMDGOALS)),ios-app)
-ifeq ($(filter $(IOS_SDK),iphoneos iphonesimulator),)
-$(error ios-app requires IOS_SDK=iphoneos or iphonesimulator)
+ifeq ($(filter $(IOS_SDK),iphoneos iphonesimulator appletvos appletvsimulator),)
+$(error ios-app requires an iOS or tvOS SDK)
 endif
 
 # Build identity catches removed sources and tools changing after an SDK update.
@@ -53,7 +60,7 @@ $(IOS_OUT)/build-inputs: FORCE
 	@mkdir -p "$(@D)"
 	@{ xcrun --sdk "$(IOS_SDK)" --show-sdk-path && \
 	    xcrun --sdk "$(IOS_SDK)" clang --version && \
-	    printf '%s\n' "$(IOS_TARGET)" "$(OPTIMIZATION)" $(OBJC_SOURCES) $(WORLD_SOURCES); } > "$@.tmp"
+	    printf '%s\n' "$(IOS_TARGET)" "$(OPTIMIZATION)" "$(ARC_LIVE_CAPTURE)" $(OBJC_SOURCES) $(WORLD_SOURCES); } > "$@.tmp"
 	@if cmp -s "$@.tmp" "$@"; then rm "$@.tmp"; else mv "$@.tmp" "$@"; fi
 
 OBJC_OBJECTS := $(patsubst Sources/Racing/%.m,$(IOS_OUT)/objc/%.o,$(OBJC_SOURCES))

@@ -1,0 +1,11 @@
+{ "type": "Screen", "children": [
+    { "type": "Toolbar", "title": "STARTING GRID", "kicker": "$event", "children": [
+        { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
+        { "type": "Button", "action": "race", "title": "Race", "icon": "confirm", "role": "primary",
+          "enabled": "$canRace" }
+    ] },
+    { "type": "Grid", "columns": [3, 2], "children": [
+        { "type": "View", "id": "showroom" },
+        { "type": "View", "id": "car" }
+    ] }
+] }

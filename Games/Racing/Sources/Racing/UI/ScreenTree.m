@@ -233,7 +233,7 @@ static NSArray<TreeNode *> *TreeNamed(NSString *name) {
     return _id.hash ^ _title.hash ^ _enabled;
 }
 @end
-@interface ToolbarButton : UIControl
+@interface ToolbarButton : RaceFocusButton
 @property(nonatomic) BOOL collapsed;
 - (void)showTitle:(NSString *)title
              icon:(NSString *)icon
@@ -246,7 +246,7 @@ static NSArray<TreeNode *> *TreeNamed(NSString *name) {
     UIView *_plate;
     UIImageView *_symbol;
     UILabel *_label;
-    BOOL _primary, _chosen;
+    BOOL _primary, _chosen, _nextChevron;
 }
 + (double)labelWidth:(NSString *)title {
     return ceil([title.uppercaseString sizeWithAttributes:@{
@@ -256,16 +256,19 @@ static NSArray<TreeNode *> *TreeNamed(NSString *name) {
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
+        self.layer.cornerRadius = Skin.cornerRadius;
         _plate = [UIView new];
         _plate.userInteractionEnabled = NO;
         _plate.layer.cornerRadius = Skin.cornerRadius;
         _symbol = [UIImageView new];
         _symbol.contentMode = UIViewContentModeCenter;
+        _symbol.userInteractionEnabled = NO;
         _label = [UI label:@""
                       font:[UI font:ScreenToolbarButtonSize weight:UIFontWeightHeavy wide:YES]
                      color:UI.cyan
                      align:NSTextAlignmentLeft];
         _label.translatesAutoresizingMaskIntoConstraints = YES;
+        _label.userInteractionEnabled = NO;
         _label.adjustsFontSizeToFitWidth = NO;
         _label.lineBreakMode = NSLineBreakByTruncatingTail;
         [self addSubview:_plate];
@@ -283,7 +286,9 @@ static NSArray<TreeNode *> *TreeNamed(NSString *name) {
           enabled:(BOOL)enabled {
     _label.text = title.uppercaseString;
     self.accessibilityLabel = title;
-    _symbol.image = [UI symbol:[Skin symbol:icon] size:17 weight:UIImageSymbolWeightHeavy];
+    _nextChevron = [icon isEqualToString:@"next"];
+    _symbol.image = [UI symbol:[Skin symbol:icon] size:_nextChevron ? 12 : 17
+                        weight:UIImageSymbolWeightHeavy];
     _primary = primary;
     _chosen = selected;
     self.enabled = enabled;
@@ -301,7 +306,7 @@ static NSArray<TreeNode *> *TreeNamed(NSString *name) {
     UIColor *tint = filled ? UI.ink : _chosen ? UI.magenta : UI.cyan;
     _plate.hidden = !filled;
     _plate.backgroundColor = UI.magenta;
-    [Skin glow:_plate.layer color:UI.magenta on:filled];
+    [Skin glow:_plate.layer color:_plate.backgroundColor on:filled];
     _symbol.tintColor = tint;
     _label.textColor = tint;
     _label.hidden = _collapsed;
@@ -314,6 +319,16 @@ static NSArray<TreeNode *> *TreeNamed(NSString *name) {
     if (_collapsed || !_label.text.length) {
         _symbol.frame = CGRectMake(CGRectGetMidX(self.bounds) - icon / 2,
                                    CGRectGetMidY(self.bounds) - icon / 2, icon, icon);
+        return;
+    }
+    if (_nextChevron) {
+        CGFloat labelWidth = [ToolbarButton labelWidth:_label.text];
+        CGFloat symbolWidth = ceil(_symbol.image.size.width);
+        CGFloat gap = 4;
+        CGFloat x = CGRectGetMidX(self.bounds) - (labelWidth + gap + symbolWidth) / 2;
+        _label.frame = CGRectMake(x, 0, labelWidth, self.bounds.size.height);
+        _symbol.frame = CGRectMake(CGRectGetMaxX(_label.frame) + gap,
+                                   CGRectGetMidY(self.bounds) - icon / 2, symbolWidth, icon);
         return;
     }
     _symbol.frame = CGRectMake(padding, CGRectGetMidY(self.bounds) - icon / 2, icon, icon);
@@ -391,7 +406,7 @@ static CGRect TreeFrame(ScreenRect r) {
                 b.tag = i;
                 [b addTarget:self
                               action:@selector(buttonTapped:)
-                    forControlEvents:UIControlEventTouchUpInside];
+                    forControlEvents:RacePrimaryAction];
                 _buttons[key] = b;
                 [self addSubview:b];
             } else if (n.kind == ScreenNodeReadout) {
@@ -419,8 +434,24 @@ static CGRect TreeFrame(ScreenRect r) {
     }
     return self;
 }
+- (UIButton *)primaryButton {
+    for (NSUInteger i = 0; i < _tree.count; i++) {
+        ToolbarButton *b = _buttons[@(i)];
+        if (_tree[i].role == ScreenRolePrimary && b.enabled && !b.hidden) return b;
+    }
+    return nil;
+}
+- (UIButton *)buttonForMenu:(NSString *)identifier index:(NSInteger)index {
+    for (NSNumber *key in _menus) {
+        if (![_tree[key.unsignedIntegerValue].identifier isEqualToString:identifier] ||
+            [_containers[key] isHidden]) continue;
+        NSArray<GlowButton *> *buttons = _menus[key].buttons;
+        if (index >= 0 && index < (NSInteger)buttons.count && buttons[index].enabled) return buttons[index];
+    }
+    return nil;
+}
 - (void)buttonTapped:(ToolbarButton *)button {
-    [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+    [UI haptic:RaceFeedbackStyleLight intensity:nil];
     [self.delegate screen:self perform:_tree[button.tag].action ?: @""];
 }
 - (void)setValues:(NSDictionary<NSString *, id> *)values {
