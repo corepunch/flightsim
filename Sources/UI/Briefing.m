@@ -767,6 +767,7 @@ static CGPathRef CreatePartialRoute(NSArray<NSValue *> *points, CGFloat fraction
     NSUInteger _debriefBeat;
     struct { NSUInteger stars, points, credits; BOOL finale, hangar; } _debriefScore;
     CampaignMission *_mission;
+    BOOL _shortBriefing;
     NSArray<BriefingPage *> *_pages;
     NSUInteger _page;
     MissionList _list;
@@ -870,6 +871,9 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
         @"title": CampaignMissionAt(_index).title ?: @"",
         @"kicker": L10nFormat(@"briefing.kicker", (unsigned long)_index + 1),
         @"hasPrevious": @(_mode == ModeBriefing ? _page > 0 : _debriefBeat > 0),
+        @"hasDetails": @(_mode == ModeBriefing && _shortBriefing && _mission.briefing.launchDialogue != nil),
+        @"hasStory": @(_mode == ModeDebrief && _success && !_debriefBeat && CampaignMissionAt(_index).debrief.dialogue.count),
+        @"story": [self commandActionLabel:L10n(@"debrief.continue_story")],
         @"canInvite": @(_mode == ModeDebrief && self.inviteRetry != nil),
         @"invite": L10nFormat(@"invite.retry", InviteRetryTorpedoes),
         @"hasConfirm": @(action != nil), @"confirm": action ? [self commandActionLabel:action] : @"", @"confirmIcon": icon,
@@ -878,6 +882,13 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
 
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
     if ([action isEqualToString:@"invite"]) { if (self.inviteRetry) self.inviteRetry(); }
+    else if ([action isEqualToString:@"details"]) {
+        _shortBriefing = NO;
+        _pages = StoryBriefingPagesWithBonus(_mission, _bonusTorpedoes);
+        _page = 0;
+        _toolbarFocus = nil;
+        [self turnPage];
+    } else if ([action isEqualToString:@"story"]) _barInput |= InputActionRight;
     else _barInput |= [action isEqualToString:@"back"] ? InputActionBack
                     : [action isEqualToString:@"previous"] ? InputActionLeft : InputActionConfirm;
 }
@@ -1123,9 +1134,10 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
     _bonusTorpedoes = bonus;
     _index = MIN(index, CampaignMissions().count - 1);
     _mission = CampaignMissionAt(_index);
-    NSArray<BriefingPage *> *pages = StoryBriefingPagesWithBonus(_mission, bonus);
-    _pages = pages;
-    _page = MIN(startPage, pages.count - 1);
+    BriefingPage *orders = startPage == 0 || bonus ? StoryLaunchBriefing(_mission, bonus) : nil;
+    _shortBriefing = orders != nil;
+    _pages = orders ? @[orders] : StoryBriefingPagesWithBonus(_mission, bonus);
+    _page = MIN(startPage, _pages.count - 1);
     _mode = ModeBriefing;
     _autoplay = (Autoplay){0};
     _transition = UITransitionIntro;
@@ -1408,6 +1420,7 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
 - (void)buildBriefing {
     NSString *action = L10n([self hasNextBriefingPage] ? @"briefing.skip" : @"briefing.launch");
     [self buildStoryLine:_pages[_page] room:_mission.briefingRoom action:action];
+    if (_shortBriefing) UIMotionFinishTyping(_caption.speech);
 }
 
 // Before and after a mission, the conversation uses the same stage. Only the
@@ -1682,7 +1695,7 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
         return;
     }
 
-    NSString *action = conversation.count ? L10n(@"debrief.continue_story") : (_success ? next : L10n(@"debrief.retry"));
+    NSString *action = _success ? next : L10n(@"debrief.retry");
     NSMutableDictionary<NSString *, id> *values = [[self storyValues:action] mutableCopy];
     values[@"report"] = DebriefReport((DebriefFacts){
         .success = _success, .stars = _debriefScore.stars, .total = ProgressPilotScore(), .earned = _debriefScore.points, .credits = _debriefScore.credits,
@@ -1831,6 +1844,7 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
                     if (a & InputActionConfirm) return BriefingCommandLaunch;
                     break;
                 }
+                if (!_debriefBeat && (a & InputActionConfirm)) return BriefingCommandFinishDebrief;
                 NSArray *conversation = CampaignMissionAt(_index).debrief.dialogue;
                 if (UIMotionIsTyping(_caption.speech)) UIMotionFinishTyping(_caption.speech);
                 else if (_debriefBeat < conversation.count) {

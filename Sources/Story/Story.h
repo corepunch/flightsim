@@ -104,6 +104,8 @@
 @property (nonatomic, readonly) NSString *location, *stardate;
 @property (nonatomic, readonly) NSString *speaker;                       // the officer's title line
 @property (nonatomic, readonly) NSString *officer;                       // a cast id
+@property (nonatomic, readonly) StoryLine *launchDialogue;
+@property (nonatomic, readonly) NSString *launchCaption;
 @property (nonatomic, readonly) NSArray<NSString *> *pageKinds;          // nil: the campaign's default order
 @property (nonatomic, readonly) NSArray<NSString *> *text, *intel;
 @property (nonatomic, readonly) NSArray<BriefingStep *> *steps;
@@ -273,6 +275,8 @@ void StoryRegisterBriefingPages(NSString *kind, BriefingPageKind build);
 // The mission's pages, in the order its briefing (or storyDefaults) lists the
 // kinds. Unknown kinds are skipped with a log line; the level validator
 // rejects them.
+// A single page of orders for campaigns with a short introduction.
+BriefingPage *StoryLaunchBriefing(CampaignMission *mission, int bonusTorpedoes);
 NSArray<BriefingPage *> *StoryBriefingPages(CampaignMission *mission);
 NSArray<BriefingPage *> *StoryBriefingPagesWithBonus(CampaignMission *mission, int bonusTorpedoes);
 NSArray<BriefingPage *> *StoryBriefingPagesOfKinds(CampaignMission *mission, NSArray<NSString *> *kinds);

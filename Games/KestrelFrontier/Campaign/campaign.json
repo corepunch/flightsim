@@ -20,6 +20,7 @@
     {
       "level": "01-first-watch",
       "briefing": {
+        "launchCaption": "{#campaign.01_first_watch.tactical.3.caption}",
         "location": "{#campaign.01_first_watch.location}",
         "stardate": "2716.104",
         "dialogue": {
@@ -149,6 +150,7 @@
     {
       "level": "02-cargo-run",
       "briefing": {
+        "launchDialogue": 1,
         "location": "{#campaign.02_cargo_run.location}",
         "stardate": "2716.107",
         "dialogue": {
@@ -267,6 +269,7 @@
     {
       "level": "03-relay-silence",
       "briefing": {
+        "launchDialogue": 1,
         "location": "{#campaign.03_relay_silence.location}",
         "stardate": "2716.111",
         "dialogue": {
@@ -367,6 +370,7 @@
     {
       "level": "04-corvette-hunt",
       "briefing": {
+        "launchDialogue": 3,
         "location": "{#campaign.04_corvette_hunt.location}",
         "stardate": "2716.114",
         "dialogue": {
@@ -471,6 +475,7 @@
     {
       "level": "05-customs",
       "briefing": {
+        "launchDialogue": 1,
         "location": "{#campaign.05_customs.location}",
         "stardate": "2716.118",
         "dialogue": {
@@ -576,6 +581,7 @@
     {
       "level": "06-fuel-stop",
       "briefing": {
+        "launchDialogue": 4,
         "location": "{#campaign.06_fuel_stop.location}",
         "stardate": "2716.121",
         "dialogue": {
@@ -677,6 +683,7 @@
     {
       "level": "07-lifeline",
       "briefing": {
+        "launchDialogue": 5,
         "location": "{#campaign.07_lifeline.location}",
         "stardate": "2716.125",
         "dialogue": {
@@ -795,6 +802,7 @@
     {
       "level": "08-into-the-rocks",
       "briefing": {
+        "launchDialogue": 6,
         "location": "{#campaign.08_into_the_rocks.location}",
         "stardate": "2716.130",
         "dialogue": {
@@ -903,6 +911,7 @@
     {
       "level": "09-mine-sweep",
       "briefing": {
+        "launchDialogue": 1,
         "location": "{#campaign.09_mine_sweep.location}",
         "stardate": "2716.133",
         "dialogue": {
@@ -989,6 +998,7 @@
     {
       "level": "10-frigate-down",
       "briefing": {
+        "launchDialogue": 4,
         "location": "{#campaign.10_frigate_down.location}",
         "stardate": "2716.136",
         "dialogue": {
@@ -1097,6 +1107,7 @@
     {
       "level": "11-ring-defense",
       "briefing": {
+        "launchDialogue": 4,
         "location": "{#campaign.11_ring_defense.location}",
         "stardate": "2716.140",
         "dialogue": {
@@ -1197,6 +1208,7 @@
     {
       "level": "12-teeth-of-the-line",
       "briefing": {
+        "launchDialogue": 1,
         "location": "{#campaign.12_teeth_of_the_line.location}",
         "stardate": "2716.144",
         "dialogue": {
@@ -1312,6 +1324,7 @@
     {
       "level": "13-shipyard-recon",
       "briefing": {
+        "launchDialogue": 3,
         "location": "{#campaign.13_shipyard_recon.location}",
         "stardate": "2716.147",
         "dialogue": {
@@ -1420,6 +1433,7 @@
     {
       "level": "14-exodus",
       "briefing": {
+        "launchDialogue": 3,
         "location": "{#campaign.14_exodus.location}",
         "stardate": "2716.151",
         "dialogue": {
@@ -1535,6 +1549,7 @@
     {
       "level": "15-destroyer-ambush",
       "briefing": {
+        "launchDialogue": 4,
         "location": "{#campaign.15_destroyer_ambush.location}",
         "stardate": "2716.155",
         "dialogue": {
@@ -1657,6 +1672,7 @@
     {
       "level": "16-broken-chains",
       "briefing": {
+        "launchDialogue": 7,
         "location": "{#campaign.16_broken_chains.location}",
         "stardate": "2716.160",
         "dialogue": {
@@ -1772,6 +1788,7 @@
     {
       "level": "17-ghost",
       "briefing": {
+        "launchDialogue": 3,
         "location": "{#campaign.17_ghost.location}",
         "stardate": "2716.164",
         "dialogue": {
@@ -1887,6 +1904,7 @@
     {
       "level": "18-corsair-nest",
       "briefing": {
+        "launchDialogue": 3,
         "location": "{#campaign.18_corsair_nest.location}",
         "stardate": "2716.169",
         "dialogue": {
@@ -1992,6 +2010,7 @@
     {
       "level": "19-iron-wall",
       "briefing": {
+        "launchDialogue": 6,
         "location": "{#campaign.19_iron_wall.location}",
         "stardate": "2716.173",
         "dialogue": {
@@ -2145,6 +2164,7 @@
     {
       "level": "20-hammerfall",
       "briefing": {
+        "launchDialogue": 1,
         "location": "{#campaign.20_hammerfall.location}",
         "stardate": "2716.180",
         "dialogue": {

@@ -168,6 +168,10 @@ static NSArray<NSString *> *BriefingText(NSDictionary *json, NSString *key) {
     briefing->_intel = BriefingText(json, @"intel");
     briefing->_steps = ObjectsOf(json, @"steps", ^id(NSDictionary *step) { return [BriefingStep stepWithJSON:step]; });
     briefing->_dialogue = [BriefingScene sceneWithJSON:JSONObject(json, @"dialogue")];
+    NSUInteger line = JSONInt(json, @"launchDialogue", 0);
+    if (line && line <= briefing.dialogue.lines.count)
+        briefing->_launchDialogue = briefing.dialogue.lines[line - 1];
+    briefing->_launchCaption = L10nExpand(JSONString(json, @"launchCaption"));
     return briefing;
 }
 @end
@@ -538,6 +542,19 @@ static NSArray<BriefingPage *> *BuildBriefingPages(CampaignMission *mission, NSA
         [pages addObjectsFromArray:build(mission, officer, bonus)];
     }
     return pages;
+}
+
+BriefingPage *StoryLaunchBriefing(CampaignMission *mission, int bonus) {
+    MissionBriefing *brief = mission.briefing;
+    NSString *text = brief.launchCaption ?: brief.launchDialogue.text;
+    if (!text.length) return nil;
+    BriefingPage *orders = BuildBriefingPages(mission, @[@"objectives"], bonus).firstObject;
+    if (!orders) return nil;
+    NSArray *readout = orders.readout;
+    int torpedoes = mission.level->torpedoes;
+    if (torpedoes > 0 && bonus == InviteRetryTorpedoes)
+        readout = [readout arrayByAddingObject:L10nFormat(@"invite.loadout", torpedoes + bonus, bonus)];
+    return [BriefingPage pageBy:brief.launchDialogue ?: orders text:text channel:orders.channel step:nil readout:readout];
 }
 
 NSArray<BriefingPage *> *StoryBriefingPagesOfKinds(CampaignMission *mission, NSArray<NSString *> *order) {
