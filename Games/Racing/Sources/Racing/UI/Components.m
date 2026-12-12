@@ -1,5 +1,6 @@
 #import "UI.h"
 #import "ShopCore.h"
+#import "TVInterfaceMetrics.h"
 
 // A drag may start on a merchandise button after the touch has reached it.
 @interface ShopScrollView : UIScrollView
@@ -50,13 +51,19 @@
                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:size
                                                                                      weight:weight]];
 }
-+ (void)haptic:(UIImpactFeedbackStyle)style intensity:(NSNumber *)intensity {
++ (void)haptic:(RaceFeedbackStyle)style intensity:(NSNumber *)intensity {
+#if !TARGET_OS_TV
     if (!Profile.shared.haptics) return;
-    UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
+    const UIImpactFeedbackStyle styles[] = {
+        UIImpactFeedbackStyleLight, UIImpactFeedbackStyleMedium, UIImpactFeedbackStyleHeavy,
+        UIImpactFeedbackStyleSoft, UIImpactFeedbackStyleRigid,
+    };
+    UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:styles[style]];
     if (intensity)
         [g impactOccurredWithIntensity:intensity.doubleValue];
     else
         [g impactOccurred];
+#endif
 }
 + (UIStackView *)stack:(NSArray<UIView *> *)views
                   axis:(UILayoutConstraintAxis)axis
@@ -141,6 +148,15 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
     return self;
 }
 @end
+#if TARGET_OS_TV
+void RaceLayoutTVView(UIView *content, UIView *host) {
+    if (!content) return;
+    CGFloat scale = TVInterfaceScale(host.bounds.size);
+    content.bounds = (CGRect){CGPointZero, TVInterfaceSize(host.bounds.size)};
+    content.center = CGPointMake(CGRectGetMidX(host.bounds), CGRectGetMidY(host.bounds));
+    content.transform = CGAffineTransformMakeScale(scale, scale);
+}
+#endif
 @implementation ScreenController
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -155,7 +171,11 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
     if (!screen) return;
     screen.delegate = self;
     screen.frame = self.view.bounds;
+#if TARGET_OS_TV
+    RaceLayoutTVView(screen, self.view);
+#else
     screen.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+#endif
     [self.view addSubview:screen];
     _screen = screen;
     [NSNotificationCenter.defaultCenter addObserver:self
@@ -163,6 +183,27 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
                                                name:ProfileDidChange
                                              object:nil];
 }
+- (UIButton *)defaultActionButton {
+    return self.screen.primaryButton;
+}
+- (BOOL)activateDefaultAction {
+    UIButton *button = self.defaultActionButton;
+    if (!button.enabled || button.hidden || !button.window ||
+        self.navigationController.topViewController != self || self.transitionCoordinator ||
+        self.presentedViewController) return NO;
+    [button sendActionsForControlEvents:RacePrimaryAction];
+    return YES;
+}
+#if TARGET_OS_TV
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    RaceLayoutTVView(self.screen, self.view);
+}
+- (NSArray<id<UIFocusEnvironment>> *)preferredFocusEnvironments {
+    UIButton *button = self.defaultActionButton;
+    return button ? @[button] : [super preferredFocusEnvironments];
+}
+#endif
 - (void)walletChanged {
     NSMutableDictionary *values = [self.screen.values mutableCopy];
     values[@"credits"] = @(Profile.shared.credits);
@@ -196,12 +237,12 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
         self.layer.borderColor = UI.hairline.CGColor;
         [self.widthAnchor constraintEqualToConstant:size].active = YES;
         [self.heightAnchor constraintEqualToConstant:size].active = YES;
-        [self addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addTarget:self action:@selector(tapped) forControlEvents:RacePrimaryAction];
     }
     return self;
 }
 - (void)tapped {
-    [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+    [UI haptic:RaceFeedbackStyleLight intensity:nil];
     if (self.onTap) self.onTap();
 }
 - (void)setHighlighted:(BOOL)highlighted {
@@ -539,12 +580,12 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
         self.isAccessibilityElement = YES;
         self.accessibilityLabel = title;
         self.accessibilityTraits = UIAccessibilityTraitButton;
-        [self addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addTarget:self action:@selector(tapped) forControlEvents:RacePrimaryAction];
     }
     return self;
 }
 - (void)tapped {
-    [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+    [UI haptic:RaceFeedbackStyleLight intensity:nil];
     if (self.onTap) self.onTap();
 }
 - (void)setHighlighted:(BOOL)highlighted {
@@ -619,11 +660,12 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
         [self addSubview:_thumb];
         _buttons = [NSMutableArray new];
         for (NSString *title in titles) {
-            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            UIButton *b = RaceMakeButton(UIButtonTypeCustom);
+            b.layer.cornerRadius = 9;
             [b setTitle:title forState:UIControlStateNormal];
             b.titleLabel.font = [UI font:12 weight:UIFontWeightBlack wide:YES];
             b.tag = _buttons.count;
-            [b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+            [b addTarget:self action:@selector(tapped:) forControlEvents:RacePrimaryAction];
             [_buttons addObject:b];
         }
         UIStackView *row = [UI stack:_buttons
@@ -647,7 +689,7 @@ static UIScrollView *InstallScrollColumn(UIScrollView *scroll, UIView *content, 
     [self select:b.tag notify:YES];
 }
 - (void)select:(NSInteger)i notify:(BOOL)notify {
-    if (notify && i != _selectedIndex) [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+    if (notify && i != _selectedIndex) [UI haptic:RaceFeedbackStyleLight intensity:nil];
     _selectedIndex = i;
     for (NSUInteger k = 0; k < _buttons.count; k++) {
         UIButton *b = _buttons[k];

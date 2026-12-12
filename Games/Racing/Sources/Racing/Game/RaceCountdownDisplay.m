@@ -26,17 +26,20 @@ static SCNNode *CountdownGlyph(NSString *text, BOOL start) {
                 *back = CountdownMaterial(side, .06),
                 *bevel = CountdownMaterial(edge, .14);
     letters.materials = @[ front, back, back, bevel, bevel ];
-    SCNNode *node = [SCNNode nodeWithGeometry:letters];
+    SCNNode *node = [SCNNode node];
     node.name = [@"countdown-" stringByAppendingString:text];
-    node.castsShadow = NO;
+    SCNNode *mesh = [SCNNode nodeWithGeometry:letters];
+    mesh.castsShadow = NO;
     SCNVector3 lo, hi;
-    if ([node getBoundingBoxMin:&lo max:&hi]) {
-        node.pivot = SCNMatrix4MakeTranslation((lo.x + hi.x) * .5f,
-                                                (lo.y + hi.y) * .5f,
-                                                (lo.z + hi.z) * .5f);
+    if ([mesh getBoundingBoxMin:&lo max:&hi]) {
+        // Put the middle of the visible mesh at the parent's actual rotation origin.
+        mesh.position = SCNVector3Make(-(lo.x + hi.x) * .5f,
+                                       -(lo.y + hi.y) * .5f,
+                                       -(lo.z + hi.z) * .5f);
         CGFloat size = fmin(.86 / fmax(hi.y - lo.y, 1), 1.9 / fmax(hi.x - lo.x, 1));
         node.scale = SCNVector3Make(size, size, size);
     }
+    [node addChildNode:mesh];
     node.hidden = YES;
     return node;
 }
@@ -82,10 +85,9 @@ static SCNNode *CountdownGlyph(NSString *text, BOOL start) {
     float exit = fmaxf(0, (_age / _duration - .52f) / .48f);
     float travel = exit * exit;
     float pop = .76f + .24f * (1 - (1 - enter) * (1 - enter));
-    _rig.position = SCNVector3Make(.62f * travel, .48f + 1.65f * travel, -3.8f - 6.4f * travel);
-    _rig.eulerAngles = SCNVector3Make(-.12f + .72f * travel,
-                                     .38f * (1 - enter) + .43f * travel,
-                                     .17f * (1 - enter) - 2.45f * travel);
+    _rig.position = SCNVector3Make(0, .48f + .28f * travel, -3.8f - 6.4f * travel);
+    // The top edge tips away from the viewer; no yaw or sideways roll.
+    _visible.eulerAngles = SCNVector3Make(-.12f - 2.9f * travel, 0, 0);
     _rig.scale = SCNVector3Make(pop, pop, pop);
     _rig.opacity = 1 - travel;
 }

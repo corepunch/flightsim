@@ -136,7 +136,7 @@ ios-devices:
 
 # Signed App Store packages (Tools/archive.sh): an .ipa or a Mac .pkg ready for
 # `asc builds upload`, with the app's dSYMs, under build/Archives/. Nothing is uploaded.
-.PHONY: archive-ios archive-macos archive-tvos racing-archive
+.PHONY: archive-ios archive-macos archive-tvos racing-archive racing-tvos-archive
 archive-ios:
 	@Tools/archive.sh ios
 
@@ -149,17 +149,26 @@ archive-tvos:
 racing-archive:
 	@Tools/archive.sh racing-ios
 
+racing-tvos-archive:
+	@Tools/archive.sh racing-tvos
+
 ifneq ($(filter ios,$(MAKECMDGOALS)),)
 include Tools/iOS.mk
 endif
 
 # Arcline is a separately packaged product. Do not ship it inside the flight app.
-.PHONY: racing-ios racing-simulator racing-net-test racing-iphone racing-ipad
+.PHONY: racing-ios racing-simulator racing-tvos racing-tvos-simulator racing-net-test racing-iphone racing-ipad
 racing-ios:
 	$(MAKE) -C Games/Racing ios-build
 
 racing-simulator:
 	$(MAKE) -C Games/Racing ios-simulator
+
+racing-tvos:
+	$(MAKE) -C Games/Racing tvos-build
+
+racing-tvos-simulator:
+	$(MAKE) -C Games/Racing tvos-simulator
 
 racing-net-test:
 	Games/Racing/Tools/net-test.sh

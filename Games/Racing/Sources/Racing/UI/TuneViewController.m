@@ -255,7 +255,7 @@
     OwnedCar *car = self.current;
     if (!car) return;
     if ([self.profile upgrade:car.id kind:kind]) {
-        [UI haptic:UIImpactFeedbackStyleMedium intensity:nil];
+        [UI haptic:RaceFeedbackStyleMedium intensity:nil];
         [Toast show:[NSString stringWithFormat:@"%@ LEVEL %ld FITTED", UpgradeKindTitle(kind),
                                                (long)[car.loadout level:kind] + 1]
                  in:self.view
@@ -435,7 +435,7 @@
                   typeof(self) self = weak;
                   if (!self) return;
                   if ([self.profile buy:car]) {
-                      [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil];
+                      [UI haptic:RaceFeedbackStyleHeavy intensity:nil];
                       [Toast show:[design.name stringByAppendingString:@" IS YOURS"]
                                in:self.view
                             color:UI.green];
@@ -483,15 +483,19 @@
                  detail:@"Lifts for corners taken too fast and nudges you off barriers. Never steers for you."
                      on:self.profile.assist
                  change:^(BOOL on) { weak.profile.assist = on; }];
-    UIView *haptics = [self toggleRow:@"HAPTICS"
-                               detail:@"Taps for the countdown, hits and menus."
-                                   on:self.profile.haptics
-                               change:^(BOOL on) { weak.profile.haptics = on; }];
     GameAudio *audio = GameAudio.shared;
     UIView *sound = [self toggleRow:@"SOUND"
                              detail:@"Music and race sound effects."
                                  on:audio.isEnabled
                              change:^(BOOL on) { audio.isEnabled = on; }];
+    NSMutableArray<UIView *> *options = [NSMutableArray arrayWithArray:@[ assist, sound ]];
+#if !TARGET_OS_TV
+    UIView *haptics = [self toggleRow:@"HAPTICS"
+                               detail:@"Taps for the countdown, hits and menus."
+                                   on:self.profile.haptics
+                               change:^(BOOL on) { weak.profile.haptics = on; }];
+    [options addObject:haptics];
+#endif
     CardView *record = [[CardView alloc] initWithRaised:NO];
     NSArray *labels = @[ @"RACES", @"WINS", @"EARNINGS", @"CARS" ];
     NSArray *values = @[
@@ -526,7 +530,7 @@
                                             spacing:10
                                           alignment:UIStackViewAlignmentFill]
                              centered:NO];
-    UIView *preferences = [UI scrollColumn:[UI stack:@[ assist, sound, haptics ]
+    UIView *preferences = [UI scrollColumn:[UI stack:options
                                                     axis:UILayoutConstraintAxisVertical
                                                  spacing:10
                                                alignment:UIStackViewAlignmentFill]
@@ -543,6 +547,21 @@
 }
 - (UIView *)toggleRow:(NSString *)title detail:(NSString *)detail on:(BOOL)on change:(void (^)(BOOL))change {
     CardView *card = [[CardView alloc] initWithRaised:NO];
+#if TARGET_OS_TV
+    __block BOOL enabled = on;
+    GlowButton *toggle = [[GlowButton alloc] initWithTitle:enabled ? @"ON" : @"OFF"
+                                                     tint:UI.cyan filled:enabled size:19];
+    toggle.accessibilityLabel = title.capitalizedString;
+    [toggle.widthAnchor constraintEqualToConstant:94].active = YES;
+    [toggle.heightAnchor constraintEqualToConstant:54].active = YES;
+    __weak GlowButton *weakToggle = toggle;
+    toggle.onTap = ^{
+        enabled = !enabled;
+        [weakToggle setTitleText:enabled ? @"ON" : @"OFF"];
+        [weakToggle restyleTint:UI.cyan filled:enabled];
+        change(enabled);
+    };
+#else
     UISwitch *toggle = [UISwitch new];
     toggle.on = on;
     toggle.onTintColor = UI.cyan;
@@ -553,6 +572,7 @@
                 if (control) change(control.on);
             }]
         forControlEvents:UIControlEventValueChanged];
+#endif
     UIStackView *text = [UI stack:@[
         [UI label:title
              font:[UI font:13 weight:UIFontWeightBlack wide:YES]

@@ -1,9 +1,10 @@
 #!/bin/zsh
-# Builds a signed App Store package. Usage: Tools/archive.sh ios|tvos|macos|racing-ios
+# Builds a signed App Store package. Usage: Tools/archive.sh ios|tvos|macos|racing-ios|racing-tvos
 #
 # ios         build/Archives/<app>-ios-<version>-<build>/<app>.ipa
 # macos       build/Archives/<app>-macos-<version>-<build>/<app>.pkg (Apple silicon)
 # racing-ios  build/Archives/Racing-ios-<version>-<build>/Racing.ipa (Arcline)
+# racing-tvos build/Archives/Racing-tvos-<version>-<build>/Racing.ipa (Arcline)
 #
 # Each folder also holds the signed .app and its dSYMs. The version and build come
 # from the app's source Info.plist (Resources/Info-iOS.plist, Resources/Info.plist,
@@ -28,7 +29,8 @@ case $product in
     macos)      platform=macos; ./build.sh; app=build/${GAME:-KestrelFrontier}.app
                 entitlements=(Resources/KestrelFrontier-macOS.entitlements) ;;
     racing-ios) platform=ios; make -C Games/Racing ios-build; app=Games/Racing/build/ios/iphoneos-arm64/Racing.app ;;
-    *)          print -u2 "Usage: Tools/archive.sh ios|tvos|macos|racing-ios"; exit 2 ;;
+    racing-tvos) platform=tvos; make -C Games/Racing tvos-build; app=Games/Racing/build/tvos/appletvos-arm64/Racing.app ;;
+    *)          print -u2 "Usage: Tools/archive.sh ios|tvos|macos|racing-ios|racing-tvos"; exit 2 ;;
 esac
 info=$app/Info.plist
 [[ $platform == macos ]] && info=$app/Contents/Info.plist

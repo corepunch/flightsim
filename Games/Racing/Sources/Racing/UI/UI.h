@@ -40,12 +40,24 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 
 // MARK: - UI composition
 // Common menu colours and layout helpers.
+// A select press triggers the same action as a tap on iPhone.
+#if TARGET_OS_TV
+#define RacePrimaryAction UIControlEventPrimaryActionTriggered
+#else
+#define RacePrimaryAction UIControlEventTouchUpInside
+#endif
+
+typedef NS_ENUM(NSInteger, RaceFeedbackStyle) {
+    RaceFeedbackStyleLight, RaceFeedbackStyleMedium, RaceFeedbackStyleHeavy,
+    RaceFeedbackStyleSoft, RaceFeedbackStyleRigid,
+};
+
 @interface UI (Components)
 @property(class, nonatomic, readonly) UIColor *card, *cardRaised, *hairline, *faint, *green;
 + (UILabel *)caps:(NSString *)text size:(CGFloat)size color:(UIColor *)color;
 + (UILabel *)body:(NSString *)text size:(CGFloat)size color:(UIColor *)color;
 + (nullable UIImage *)symbol:(NSString *)name size:(CGFloat)size weight:(UIImageSymbolWeight)weight;
-+ (void)haptic:(UIImpactFeedbackStyle)style intensity:(nullable NSNumber *)intensity;
++ (void)haptic:(RaceFeedbackStyle)style intensity:(nullable NSNumber *)intensity;
 + (UIStackView *)stack:(NSArray<UIView *> *)views
                   axis:(UILayoutConstraintAxis)axis
                spacing:(CGFloat)spacing
@@ -77,9 +89,15 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 
 // MARK: - ScreenTreeView
 // Draws and binds a checked screen tree with UIKit.
+#if TARGET_OS_TV
+// Shared Kestrel couch-scale coordinates for UIKit chrome, not the 3D world.
+void RaceLayoutTVView(UIView *content, UIView *host);
+#endif
 @interface ScreenTreeView : UIView
 @property(nonatomic, weak, nullable) id<ScreenTreeDelegate> delegate;
 @property(nonatomic, copy) NSDictionary<NSString *, id> *values;
+- (nullable UIButton *)primaryButton;
+- (nullable UIButton *)buttonForMenu:(NSString *)identifier index:(NSInteger)index;
 - (nullable instancetype)initNamed:(NSString *)name
                             values:(NSDictionary<NSString *, id> *)values
                              views:(NSDictionary<NSString *, UIView *> *)views;
@@ -89,6 +107,8 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 // A menu screen binds a tree, takes its actions and supplies its view content.
 @interface ScreenController : UIViewController<ScreenTreeDelegate>
 @property(nonatomic, readonly, nullable) ScreenTreeView *screen;
+- (nullable UIButton *)defaultActionButton;
+- (BOOL)activateDefaultAction;
 - (void)show:(NSString *)name
       values:(NSDictionary<NSString *, id> *)values
        views:(NSDictionary<NSString *, UIView *> *)views;
@@ -99,9 +119,14 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 @interface BackdropView : UIView
 @end
 
+// Shared TV focus indicator. Selection and primary-action colors remain independent.
+@interface RaceFocusButton : UIButton
+@end
+UIButton *RaceMakeButton(UIButtonType type);
+
 // MARK: - GlowButton
 // A thumb-sized button, filled for the main action and outlined otherwise.
-@interface GlowButton : UIButton
+@interface GlowButton : RaceFocusButton
 @property(nonatomic, copy, nullable) void (^onTap)(void);
 - (instancetype)initWithTitle:(NSString *)title tint:(UIColor *)tint filled:(BOOL)filled size:(CGFloat)size;
 - (void)setTitleText:(NSString *)title;
@@ -118,7 +143,7 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 
 // MARK: - CircleButton
 // A round icon button for back, settings and close.
-@interface CircleButton : UIButton
+@interface CircleButton : RaceFocusButton
 @property(nonatomic, copy, nullable) void (^onTap)(void);
 - (instancetype)initWithSymbol:(NSString *)symbol size:(CGFloat)size;
 @end
@@ -158,7 +183,7 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 
 // MARK: - TileButton
 // An icon and title tile with a tap callback.
-@interface TileButton : UIControl
+@interface TileButton : RaceFocusButton
 @property(nonatomic, copy, nullable) void (^onTap)(void);
 - (instancetype)initWithTitle:(NSString *)title symbol:(NSString *)symbol tint:(UIColor *)tint;
 @end
@@ -257,10 +282,11 @@ UIImage * _Nullable ShopUpgradeArtwork(UpgradeKind kind);
 
 // MARK: - RaceLauncher
 // Starts circuit events and street challenges from a menu.
+@class OwnedCar;
 @interface RaceLauncher : NSObject
 + (nullable NSString *)lockReason:(CircuitEvent *)event;
-+ (void)circuit:(CircuitEvent *)event from:(UIViewController *)controller;
-+ (void)street:(Challenger *)challenger from:(UIViewController *)controller;
++ (void)circuit:(CircuitEvent *)event car:(OwnedCar *)car from:(UIViewController *)controller;
++ (void)street:(Challenger *)challenger car:(OwnedCar *)car from:(UIViewController *)controller;
 @end
 
 // MARK: - MenuViewController

@@ -1,7 +1,9 @@
 { "type": "Screen", "children": [
     { "type": "Toolbar", "title": "RACE", "children": [
         { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
-        { "type": "Readout", "dataSource": "credits" }
+        { "type": "Readout", "dataSource": "credits" },
+        { "type": "Button", "action": "next", "title": "Next", "icon": "next", "role": "primary",
+          "enabled": "$canContinue" }
     ] },
     { "type": "Grid", "columns": [1, 2], "children": [
         { "type": "View", "id": "selection" },

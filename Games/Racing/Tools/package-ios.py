@@ -10,7 +10,10 @@ import tempfile
 
 
 IDENTIFIER = "com.corepunch.arcline"
-PLATFORMS = {"iphoneos": "iPhoneOS", "iphonesimulator": "iPhoneSimulator"}
+PLATFORMS = {
+    "iphoneos": "iPhoneOS", "iphonesimulator": "iPhoneSimulator",
+    "appletvos": "AppleTVOS", "appletvsimulator": "AppleTVSimulator",
+}
 RESOURCES = Path(__file__).resolve().parents[1] / "Resources"
 STAMP = Path(__file__).resolve().parents[3] / "Tools" / "stamp-bundle.py"
 
@@ -22,6 +25,7 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         ["xcrun", "--sdk", sdk, "--show-sdk-version"], text=True
     ).strip()
     info = plistlib.loads((RESOURCES / "Info.plist").read_bytes())
+    tv = sdk in ("appletvos", "appletvsimulator")
     info.update(
         CFBundleExecutable="Racing",
         CFBundleIdentifier=IDENTIFIER,
@@ -30,8 +34,12 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         DTPlatformName=sdk,
         DTSDKName=sdk + version,
         MinimumOSVersion=minimum,
-        UIDeviceFamily=[1, 2],
+        UIDeviceFamily=[3] if tv else [1, 2],
     )
+    if tv:
+        for key in ("UIRequiresFullScreen", "UIStatusBarHidden", "UISupportedInterfaceOrientations"):
+            info.pop(key, None)
+        info["CFBundleVersion"] = (RESOURCES / "tvOS-build.txt").read_text().strip()
     scene = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
     scene["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"] = "AppSceneDelegate"
 
@@ -46,19 +54,26 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         shutil.copytree(RESOURCES / "UI", stage / "UI")
         shutil.copy2(RESOURCES / "PrivacyInfo.xcprivacy", stage / "PrivacyInfo.xcprivacy")
         icons = Path(work) / "AppIcon-Info.plist"
+        target_devices = ["--target-device", "tv"] if tv else ["--target-device", "iphone", "--target-device", "ipad"]
+        icon = "App Icon & Top Shelf Image" if tv else "AppIcon"
+        catalogs = [RESOURCES / "Assets.xcassets"]
+        if tv:
+            catalogs.append(RESOURCES / "TVAssets.xcassets")
         subprocess.run([
             "xcrun", "--sdk", sdk, "actool", "--compile", str(stage),
             "--platform", sdk, "--minimum-deployment-target", minimum,
-            "--target-device", "iphone", "--target-device", "ipad",
-            "--app-icon", "AppIcon", "--output-partial-info-plist", str(icons),
-            str(RESOURCES / "Assets.xcassets"),
+            *target_devices,
+            "--app-icon", icon, "--output-partial-info-plist", str(icons),
+            *(str(catalog) for catalog in catalogs),
         ], check=True)
         # actool owns the generated icon declarations; source owns app identity.
         for key, value in plistlib.loads(icons.read_bytes()).items():
-            if key.startswith("CFBundleIcons") or key == "CFBundleIconName":
+            if key.startswith("CFBundleIcons") or key == "CFBundleIconName" or (tv and key == "TVTopShelfImage"):
                 info[key] = value
         if "CFBundleIcons" not in info:
-            raise ValueError("actool did not produce iPhone icon declarations")
+            raise ValueError(f"actool did not produce {PLATFORMS[sdk]} icon declarations")
+        if tv and not info.get("TVTopShelfImage", {}).get("TVTopShelfPrimaryImageWide"):
+            raise ValueError("actool did not produce the required wide Top Shelf image declaration")
         (stage / "Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run(["python3", str(STAMP), str(stage), sdk], check=True)
         if destination.exists():

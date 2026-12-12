@@ -1,8 +1,8 @@
 { "type": "Screen", "children": [
     { "type": "Toolbar", "title": "$title", "kicker": "$kicker", "children": [
         { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
-        { "type": "Button", "action": "race", "title": "Race", "icon": "confirm", "role": "primary",
-          "enabled": "$canRace" }
+        { "type": "Button", "action": "next", "title": "Next", "icon": "next", "role": "primary",
+          "enabled": "$canContinue" }
     ] },
     { "type": "Grid", "columns": [3, 2], "children": [
         { "type": "View", "id": "dialogue" },

@@ -12,6 +12,7 @@
   },
   "icons": {
     "back": "chevron.left",
+    "next": "chevron.right",
     "settings": "gearshape.fill",
     "confirm": "checkmark",
     "privacy": "lock"
