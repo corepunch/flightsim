@@ -114,6 +114,10 @@ BOOL StoreRatingRequest(void);
 @interface Host : NSObject <SCNSceneRendererDelegate>
 
 - (instancetype)initWithView:(SCNView *)view input:(Input *)input;
+#if TARGET_OS_OSX
+// Render an ordinary local game at a fixed frame rate without a window.
++ (int)renderPlay:(CGSize)size firstFrame:(int)first count:(int)count;
+#endif
 - (void)applicationResignedActive;
 
 @end

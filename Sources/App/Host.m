@@ -140,7 +140,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     _Atomic int _loadStage;
     _Atomic bool _loadDone;
     double _loadStartedAt;
-    BOOL _booted, _revealing, _precaching;
+    BOOL _booted, _revealing, _precaching, _offscreen;
     struct { NSString *reason; BOOL lan, gameCenter; } _loadDisconnect;
 
     // The UDP socket accepts peers only during an explicit hosted session.
@@ -156,6 +156,10 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     // removed in the next frame update, where screens change their node trees.
     NSMutableArray<SKNode *> *_retiredCovers;
 
+#if TARGET_OS_OSX
+    ControlState _replayControls;
+    BOOL _replaying;
+#endif
     Cvar *_testInput, *_testHat, *_testFire, *_autoStart;
     InputAction _scriptActions;
     FrameTimings *_hostTimings, *_renderTimings;
@@ -287,6 +291,85 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     }
     return self;
 }
+
+#if TARGET_OS_OSX
+// MARK: - Offscreen gameplay
+
++ (int)renderPlay:(CGSize)size firstFrame:(int)first count:(int)count {
+    if (first < 0 || count < 1 || first > 1800 || count > 1800) return 2;
+    [NSApplication sharedApplication];
+    Cvar *path = [Cvar get:@"cl_replay" defaultValue:@"" flags:CVAR_CHEAT help:@"Flight inputs for --render-play"];
+    return StreamCapture(size, ^BOOL(CaptureSink sink) {
+        GameView *view = [[GameView alloc] initWithFrame:(CGRect){.size = size}
+                                                 options:@{ SCNPreferredRenderingAPIKey: @(SCNRenderingAPIMetal) }];
+        Host *host = [[Host alloc] initWithView:view input:[Input new]];
+        host->_offscreen = YES;
+        // A solo session on the LAN arena needs no advertisement or second process.
+        [Cmd add:@"arena" help:@"Preview the selected dogfight arena offline" handler:^(NSArray *args) {
+            LANMatchSettings settings = LANMatchSettingsCurrent();
+            const LevelDef *level = LevelNamed(settings.arena);
+            if (!level || !level->rules.deathmatch) return;
+            host->_server.matchSettings = settings;
+            [host loadDogfight:settings.arena];
+        }];
+        view.playing = NO;
+        view.rendersContinuously = NO;
+        view.delegate = nil;
+        SCNRenderer *renderer = [SCNRenderer rendererWithDevice:view.device options:nil];
+        FILE *inputs = path.string.length ? fopen(path.string.fileSystemRepresentation, "r") : NULL;
+        if (path.string.length && !inputs) {
+            [Cmd remove:@"arena"];
+            return NO;
+        }
+        BOOL ok = [host streamPlay:renderer size:size firstFrame:first count:count inputs:inputs sink:sink];
+        [Cmd remove:@"arena"];
+        if (inputs) fclose(inputs);
+        return ok;
+    });
+}
+
+- (BOOL)streamPlay:(SCNRenderer *)renderer size:(CGSize)size firstFrame:(int)first count:(int)count
+            inputs:(FILE *)inputs sink:(CaptureSink)sink {
+    // Keep the frame clock independent of encoder speed. Loading time is
+    // excluded so a cold asset cache cannot shift the pilot's first input.
+    int tick = 0;
+    for (int step = 0; step < (first + count) * 2 + 1800; step++) {
+        @autoreleasepool {
+            BOOL ready = _booted && _state != HostStateLoading;
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:ready ? 0.001 : 1.0 / 60]];
+            if (ready && inputs) {
+                int boost, fire, secondary;
+                ControlState c = {.hat = -1};
+                if (fscanf(inputs, "%f %f %f %f %d %d %d", &c.pitch, &c.yaw, &c.roll, &c.throttle,
+                           &boost, &fire, &secondary) != 7) return NO;
+                c.boost = boost != 0;
+                c.fire = fire != 0;
+                _replayControls = c;
+                _replaying = YES;
+                if (secondary) _scriptActions |= InputActionSecondary;
+            }
+            double now = 1 + step / 60.0;
+            [self updateFrameAtTime:now];
+            if (!ready) continue;
+            if (tick % 2 == 0) {
+                [_refresh.worldScene bakeWithQueue:renderer.commandQueue];
+                if (renderer.scene != _refresh.scene) {
+                    renderer.scene = _refresh.scene;
+                    renderer.pointOfView = _refresh.cameraNode;
+                    renderer.technique = _view.technique;
+                }
+                SKScene *screen = _screens.shown;
+                if (renderer.overlaySKScene != screen) renderer.overlaySKScene = screen;
+                NSImage *frame = [renderer snapshotAtTime:now withSize:size antialiasingMode:SCNAntialiasingModeNone];
+                if (!frame || (tick / 2 >= first && !sink(frame))) return NO;
+                if (tick / 2 + 1 == first + count) return YES;
+            }
+            tick++;
+        }
+    }
+    return NO;
+}
+#endif
 
 #pragma mark - Console
 
@@ -551,7 +634,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 #pragma mark - UIServices
 
-- (void)startGameCenter { [_gameCenter start]; }
+- (void)startGameCenter { if (!_offscreen) [_gameCenter start]; }
 - (void)showLeaderboards { [_gameCenter showLeaderboard]; }
 - (BOOL)hasGameCenterMultiplayer { return [_gameCenter available]; }
 - (void)showGameCenterMatchmaker {
@@ -1034,7 +1117,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     _precaching = NO;
     [_clientView attachMission];
     [_client begin];
-    if (!self.deathmatch && !_freeFlight) [_frontEnd levelStarted:_missionIndex remote:self.remote];
+    if (!_offscreen && !self.deathmatch && !_freeFlight) [_frontEnd levelStarted:_missionIndex remote:self.remote];
     [_frontEnd flightStarted];
     _state = HostStateFlying;
     [self reveal:0.6];
@@ -1089,7 +1172,7 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
 
 - (void)missionEnded:(BOOL)success results:(NSArray<NSString *> *)results outOfAmmo:(BOOL)outOfAmmo {
     if (self.deathmatch || ![self endFlight:success]) return;
-    if (_freeFlight) [self returnFromLocalFlight];
+    if (_freeFlight || _offscreen) [self returnFromLocalFlight];
     else [_frontEnd levelEnded:_missionIndex success:success results:results remote:self.remote outOfAmmo:outOfAmmo];
 }
 
@@ -1255,6 +1338,9 @@ static NSData *PNGFromTexture(id<MTLTexture> t, CGColorSpaceRef space) {
     const PointerEvent *events = pointer.bytes;
     for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); i++) ScreenInputDeliver(_screens.shown, events[i]);
     ControlState controls = [_input poll:dt];
+#if TARGET_OS_OSX
+    if (_replaying) controls = _replayControls;
+#endif
     if (_testInput.boolValue) {   // a pilot who weaves and fires, for testing prediction
         float t = (float)_worldTime;
         controls.pitch = sinf(t * 0.7f) * 0.8f;
