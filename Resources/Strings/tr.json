@@ -212,8 +212,6 @@
     "hud.thrust": "İTKİ",
     "hud.destroyed": "GEMİ YOK EDİLDİ — yeniden doğuluyor",
     "hud.laser": "LAZER",
-    "hud.throttle": "GAZ %3d%%",
-    "hud.throttle_boost": "GAZ %3d%% ART YAKICI",
     "hud.speed": "%4d m/s",
     "hud.score": "DÜŞÜRME %d   ÖLÜM %d",
     "units.km1_short": "%.1fkm",

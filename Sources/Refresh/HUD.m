@@ -7,13 +7,10 @@
 
 static SKColor *HUDColor(CGFloat a) { return UIColorWithOpacity(UIInk, a); }
 
-// The sensor scopes' scale: smaller on short screens, larger on touch phones
-// where the scopes are read at arm's length.
-static CGFloat ScannerScale(CGSize size, BOOL touchLayout) {
-    CGFloat scale = size.height < 550 ? 0.56 : 0.86;
-    BOOL phone = touchLayout && MIN(size.width, size.height) < 550 && MAX(size.width, size.height) < 1100;
-    return scale * (phone ? 1.5 : 1);
+static CGFloat ScannerScale(CGSize size) {
+    return MIN(1, MAX(.61, size.height / 755));
 }
+
 static SKColor *EnemyColor(CGFloat a) { return UIColorWithOpacity(UIRed, a); }
 static SKColor *FriendColor(CGFloat a) { return UIColorWithOpacity(UIFriendly, a); }
 static SKColor *NeutralColor(CGFloat a) { return UIColorWithOpacity(UIHUDNeutral, a); }
@@ -72,9 +69,6 @@ static CGAffineTransform SightTransform(HUDStation r, CGPoint centre, CGFloat ra
 
 // The ring and bead, in metres: a spoked ring near the nose, a bead on a post far ahead.
 static const CGFloat kRingRadius = 3.0, kBeadRadius = 1.2;
-// The crosshair, in view points: four ticks around a gap, and a dot.
-static const CGFloat kCrosshairGap = 6, kCrosshairReach = 15;
-
 // The chase view's gunsight, drawn each frame at the stations the client projects
 // along the line of fire. The crosshair is what a shooter draws: upright, one
 // size, standing at the farthest station, so it marks where the shots go even
@@ -141,10 +135,17 @@ static void SetPartPath(SKShapeNode *part, CGPathRef path) {
         sight->_parts = @[ring, bead];
     } else {
         // A dark edge under the lit lines keeps them readable over a bright sun or fire.
-        SKShapeNode *cross = [sight partWithColor:ReticleColor(0.95) width:2 backing:[SKColor colorWithWhite:0 alpha:0.45]];
+        SKShapeNode *cross = [sight partWithColor:[SKColor colorWithRed:.77 green:.98 blue:1 alpha:.98] width:1.55 backing:[SKColor colorWithWhite:0 alpha:0.45]];
         CGMutablePathRef shape = CGPathCreateMutable();
-        SightSpokes(shape, kCrosshairGap, kCrosshairReach);
-        SightCircle(shape, 1);
+        for (int i = 0; i < 3; i++) {
+            CGFloat theta = i * (2 * M_PI / 3) + M_PI_2;
+            SightArc(shape, 12, theta - .60, theta + .60, 16);
+        }
+        for (int sign = -1; sign <= 1; sign += 2) {
+            CGPathMoveToPoint(shape, NULL, sign * 11, 0);
+            CGPathAddLineToPoint(shape, NULL, sign * 23, 0);
+        }
+        SightCircle(shape, 1.5);
         SetPartPath(cross, shape);
         CGPathRelease(shape);
         sight->_parts = @[cross];
@@ -203,75 +204,77 @@ static SKShapeNode *Bracket(void) {
 // filling a dark track that shows the bar's full length even when empty.
 // What the next second of recharge adds is drawn just ahead of the fill in a
 // fainter shade of the same colour, so a fast-filling bar shows a long chunk.
-@interface ConditionBar : UIHorizontalStack
+// All instruments use the same local coordinates. Only the complete strip
+// scales to fit between the controller shoulders on short screens.
+static void InstrumentBar(SKShapeNode *node, CGFloat width, CGFloat height) {
+    CGFloat slant = MIN(width * .4, height * .38);
+    CGPoint corners[] = {{0, 0}, {width - slant, 0}, {width, height}, {slant, height}};
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathAddLines(path, NULL, corners, 4);
+    CGPathCloseSubpath(path);
+    node.path = path;
+    CGPathRelease(path);
+}
+
+static void FitInstrumentText(SKLabelNode *label, CGFloat width) {
+    label.xScale = 1;
+    label.xScale = MIN(1, width / MAX(1, CGRectGetWidth(label.frame)));
+}
+
+@interface ConditionBar : SKNode
 - (instancetype)initWithTitle:(NSString *)title;
-@property (nonatomic) CGFloat width;                // of a full bar, points
 - (void)setLevel:(float)level recharge:(float)perSecond color:(SKColor *)color;
-@property (nonatomic, readonly) CGFloat inkBottom;  // lowest visible point, from the position
-@property (nonatomic, readonly) CGFloat inkHeight;
 @end
 
+static const CGFloat GaugeWidth = 87;
 @implementation ConditionBar {
-    SKShapeNode *_track, *_fill, *_chunk;
-    SKNode *_bar;
+    SKShapeNode *_fill, *_chunk;
 }
 
 - (instancetype)initWithTitle:(NSString *)title {
     if ((self = [super init])) {
-        SKLabelNode *label = Label(12, SKLabelHorizontalAlignmentModeRight);
+        SKLabelNode *label = Label(13, SKLabelHorizontalAlignmentModeRight);
         label.text = title;
-        self.spacing = 10;
-        self.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
-        [self addArrangedNode:label];
-        _bar = [SKNode node];
-        [self addArrangedNode:_bar layoutBounds:CGRectMake(0, 0, 200, 6)];
-        _track = [SKShapeNode node];
-        _track.fillColor = HUDColor(0.2);
+        label.fontName = UIMonoBoldFont;
+        label.fontColor = [SKColor colorWithWhite:.96 alpha:1];
+        FitInstrumentText(label, 65);
+        label.position = CGPointMake(-8, 0);
+        [self addChild:label];
+        SKShapeNode *track = [SKShapeNode node];
+        track.fillColor = HUDColor(.18);
+        InstrumentBar(track, GaugeWidth, 6);
         _fill = [SKShapeNode node];
         _chunk = [SKShapeNode node];
-        for (SKShapeNode *n in @[_track, _fill, _chunk]) { n.strokeColor = SKColor.clearColor; [_bar addChild:n]; }
-        self.width = 200;
+        for (SKShapeNode *n in @[track, _fill, _chunk]) {
+            n.strokeColor = SKColor.clearColor;
+            n.position = CGPointMake(0, -3);
+            [self addChild:n];
+        }
     }
     return self;
-}
-
-- (void)setWidth:(CGFloat)width {
-    _width = width;
-    [self setLayoutBounds:CGRectMake(0, 0, width, 6) forArrangedNode:_bar];
-    UISetRoundedBar(_track, width, 6);
-    [self layout];
 }
 
 - (void)setLevel:(float)level recharge:(float)perSecond color:(SKColor *)color {
     level = clampf(level, 0, 1);
     float ahead = fminf(1 - level, fmaxf(perSecond, 0));
-    UISetRoundedBar(_fill, _width * level, 6);
+    InstrumentBar(_fill, GaugeWidth * level, 6);
     _fill.fillColor = color;
-    _chunk.hidden = ahead < 0.001f;
-    _chunk.position = CGPointMake(_width * level, 0);
-    UISetRoundedBar(_chunk, _width * ahead, 6);
-    _chunk.fillColor = [color colorWithAlphaComponent:CGColorGetAlpha(color.CGColor) * 0.35];
+    _chunk.hidden = ahead < .001f;
+    _chunk.position = CGPointMake(GaugeWidth * level, -3);
+    InstrumentBar(_chunk, GaugeWidth * ahead, 6);
+    _chunk.fillColor = [color colorWithAlphaComponent:.38];
 }
-
-// Fallback scripts can extend beyond the Latin font's capital height.
-- (CGFloat)inkBottom { return -self.contentSize.height / 2; }
-- (CGFloat)inkHeight { return self.contentSize.height; }
-
 @end
 
 @implementation HUD {
     SKNode *_root;
-    TargetReadout *_targetReadout;
     SensorScope *_forwardScope, *_rearScope;
-    ConditionBar *_hullBar, *_shieldBar, *_laserBar;     // bottom up, under the secondary rack
-    // Touch screens show the throttle as a bar under the hull instead of the
-    // gauge and the throttle and speed readouts in the left corner, which
-    // the on-screen controller's stick covers.
-    ConditionBar *_thrustBar;
+    ConditionBar *_hullBar, *_shieldBar, *_laserBar;
+    SKNode *_instruments;
     SKShapeNode *_boresight, *_cursor, *_cursorLine, *_ring;
     HUDGunsight *_gunsight;     // the chase view's, in the game's style
-    SKShapeNode *_throttleFrame, *_throttleFill, *_boostFill;
-    SKLabelNode *_speedLabel, *_throttleLabel, *_scoreLabel, *_inputLabel, *_deadLabel;
+    ConditionBar *_thrust, *_boost;
+    SKLabelNode *_scoreLabel, *_inputLabel, *_deadLabel;
     SKNode *_help;
     SKShapeNode *_damage;
     NSMutableArray<SKShapeNode *> *_brackets, *_arrows, *_leads;
@@ -288,12 +291,10 @@ static SKShapeNode *Bracket(void) {
     NSMutableArray<SKLabelNode *> *_messages;
     CGSize _laidOut;
     HUDInsets _laidOutInsets;
-    BOOL _laidOutTouch;
 }
 
 - (instancetype)initWithSize:(CGSize)size {
     if ((self = [super initWithSize:size])) {
-        _touchLayout = TARGET_OS_IOS;
         self.scaleMode = SKSceneScaleModeResizeFill;
         self.backgroundColor = [SKColor clearColor];
         _root = [SKNode node];
@@ -304,10 +305,9 @@ static SKShapeNode *Bracket(void) {
 }
 
 - (void)build {
-    _targetReadout = [[TargetReadout alloc] initWithPreview:NO];
     _forwardScope = [[SensorScope alloc] initRear:NO];
     _rearScope = [[SensorScope alloc] initRear:YES];
-    for (SKNode *instrument in @[_targetReadout, _forwardScope, _rearScope]) {
+    for (SKNode *instrument in @[_forwardScope, _rearScope]) {
         instrument.zPosition = 25; [_root addChild:instrument];
     }
 
@@ -358,30 +358,30 @@ static SKShapeNode *Bracket(void) {
     _cursor.lineWidth = 1.5;
     [_root addChild:_cursor];
 
-    // Throttle gauge: tall bar on the left with boost segment above it.
-    _throttleFrame = [SKShapeNode shapeNodeWithRect:CGRectMake(0, 0, 18, 220) cornerRadius:3];
-    _throttleFrame.strokeColor = HUDColor(0.6);
-    _throttleFrame.lineWidth = 1;
-    [_root addChild:_throttleFrame];
-    _throttleFill = [SKShapeNode shapeNodeWithRect:CGRectMake(0, 0, 12, 1)];
-    _throttleFill.fillColor = HUDColor(0.75);
-    _throttleFill.strokeColor = [SKColor clearColor];
-    [_throttleFrame addChild:_throttleFill];
-    _boostFill = [SKShapeNode shapeNodeWithRect:CGRectMake(0, 0, 4, 1)];
-    _boostFill.fillColor = UIColorWithOpacity(UIBoost, 0.9);
-    _boostFill.strokeColor = [SKColor clearColor];
-    [_throttleFrame addChild:_boostFill];
-    _throttleLabel = Label(13, SKLabelHorizontalAlignmentModeLeft);
-    [_root addChild:_throttleLabel];
-    _speedLabel = Label(22, SKLabelHorizontalAlignmentModeLeft);
-    _speedLabel.text = L10nFormat(@"hud.speed", 0);
-    [_root addChild:_speedLabel];
-
+    _instruments = [SKNode node];
+    _instruments.zPosition = 24;
+    [_root addChild:_instruments];
+    CGPoint rim[] = {{-287, 58}, {-263, 6}, {-99, 6}, {-88, 0}, {88, 0},
+                     {99, 6}, {263, 6}, {287, 58}, {99, 58}, {88, 64}, {-88, 64}, {-99, 58}};
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathAddLines(path, NULL, rim, sizeof(rim) / sizeof(*rim));
+    CGPathCloseSubpath(path);
+    SKShapeNode *face = [SKShapeNode shapeNodeWithPath:path];
+    CGPathRelease(path);
+    face.fillColor = [SKColor colorWithRed:.012 green:.042 blue:.075 alpha:.84];
+    face.strokeColor = HUDColor(.34);
+    [_instruments addChild:face];
+    _thrust = [[ConditionBar alloc] initWithTitle:L10n(@"hud.thrust")];
+    _boost = [[ConditionBar alloc] initWithTitle:L10n(@"cockpit.lamp.boost")];
+    _thrust.position = CGPointMake(-8, 43);
+    _boost.position = CGPointMake(-8, 22);
     _hullBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.hull")];
     _shieldBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.shield")];
     _laserBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.laser")];
-    _thrustBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.thrust")];
-    for (ConditionBar *bar in @[_thrustBar, _hullBar, _shieldBar, _laserBar]) [_root addChild:bar];
+    _hullBar.position = CGPointMake(-182, 22);
+    _shieldBar.position = CGPointMake(-182, 43);
+    _laserBar.position = CGPointMake(166, 22);
+    for (ConditionBar *bar in @[_hullBar, _shieldBar, _laserBar, _thrust, _boost]) [_instruments addChild:bar];
 
     _scoreLabel = Label(16, SKLabelHorizontalAlignmentModeRight);
     [_root addChild:_scoreLabel];
@@ -428,13 +428,15 @@ static SKShapeNode *Bracket(void) {
     _secondaryLabel = Label(12, SKLabelHorizontalAlignmentModeRight);
     _secondaryLabel.fontColor = UIColorWithOpacity(UIAmber, 0.9);
     _secondaryRow = [UIHorizontalStack node];
-    _secondaryRow.spacing = 10;
+    _secondaryLabel.fontName = UIMonoBoldFont;
+    _secondaryRow.spacing = 8;
     _secondaryRow.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
     [_secondaryRow addArrangedNode:_secondaryLabel];
     _secondaryRack = [SKNode node];
     [_secondaryRow addArrangedNode:_secondaryRack layoutBounds:CGRectMake(0, 0, 200, 6)];
     _secondarySegments = [NSMutableArray array];
-    [_root addChild:_secondaryRow];
+    _secondaryRow.position = CGPointMake(253, 43);
+    [_instruments addChild:_secondaryRow];
     _bannerLabel = Label(30, SKLabelHorizontalAlignmentModeCenter);
     _bannerLabel.fontName = UIMonoBoldFont;
     _bannerLabel.alpha = 0;
@@ -526,72 +528,26 @@ static SKShapeNode *Bracket(void) {
 - (void)layoutIfNeeded {
     CGSize s = self.size;
     HUDInsets insets = self.contentInsets;
-    if (CGSizeEqualToSize(s, _laidOut) && _touchLayout == _laidOutTouch &&
+    if (CGSizeEqualToSize(s, _laidOut) &&
         insets.left == _laidOutInsets.left && insets.right == _laidOutInsets.right &&
         insets.top == _laidOutInsets.top && insets.bottom == _laidOutInsets.bottom) return;
-    _laidOutInsets = insets; _laidOutTouch = _touchLayout;
+    _laidOutInsets = insets;
     _laidOut = s;
-    _throttleFrame.position = CGPointMake(20, 22);
-    _throttleLabel.position = CGPointMake(46, 32);
-    _speedLabel.position = CGPointMake(46, 62);
-    _hullBar.position = CGPointMake(s.width - 10, 29);
-    _shieldBar.position = CGPointMake(s.width - 10, 47);
-    _laserBar.position = CGPointMake(s.width - 10, 65);
-    _scoreLabel.position = CGPointMake(s.width - 40, s.height - 40);
-    _inputLabel.position = CGPointMake(40, 30);
+    CGFloat lane = MAX(1, s.width - MAX(376, insets.left + insets.right + 300));
+    CGFloat scale = MIN(1.35, MIN(lane / 574, MAX(.76, s.height / 710)));
+    [_instruments setScale:scale];
+    _instruments.position = CGPointMake(s.width / 2, MAX(10, insets.bottom + 5));
     _deadLabel.position = CGPointMake(s.width / 2, s.height / 2 + 80);
     _help.position = CGPointMake(40, s.height - 40);
     _messagePanel.position = CGPointMake(s.width / 2, s.height - 110);
     _bannerLabel.position = CGPointMake(s.width / 2, s.height * 0.68);
-    if (_touchLayout) {
-    // Corner readouts can sit below the central home-indicator inset. Keep
-    // their side insets so the rounded bottom corners remain clear.
-    CGFloat left = insets.left + 8, right = s.width - insets.right - 8;
-    CGFloat top = s.height - insets.top - 18;
-    CGFloat stats = s.width > s.height ? 10 : insets.bottom + 194;
-    CGFloat leftStats = left;
-    CGFloat rightStats = right;
-    _throttleLabel.position = CGPointMake(leftStats, stats + 19);
-    _speedLabel.position = CGPointMake(leftStats, stats);
-    _speedLabel.fontSize = 16;
-    _hullBar.position = CGPointMake(rightStats, stats + 4);
-    _shieldBar.position = CGPointMake(rightStats, stats + 20);
-    _laserBar.position = CGPointMake(rightStats, stats + 36);
-    _inputLabel.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
-    _inputLabel.position = CGPointMake(right - 100, top - 44);
-    }
-    BOOL phoneLayout = _touchLayout && MIN(s.width, s.height) < 550 && MAX(s.width, s.height) < 1100;
-    CGFloat edgeBottom = phoneLayout ? 2 : (_touchLayout ? insets.bottom + 24 : 40);
     BOOL compact = s.height < 550;
-    CGFloat scopeScale = ScannerScale(s, _touchLayout);
+    CGFloat scopeScale = ScannerScale(s);
     [_forwardScope setScale:scopeScale]; [_rearScope setScale:scopeScale];
-    // Landscape sensor housings sit mid-edge. The upper corners can use a
-    // uniform inset, with room above each disc for its label.
-    CGFloat scopeInset = 82 * scopeScale + (_touchLayout ? insets.top + 4 : 12);
-    _forwardScope.position = CGPointMake(scopeInset, s.height - scopeInset);
-    _rearScope.position = CGPointMake(s.width - scopeInset, s.height - scopeInset);
-    [_targetReadout setCompact:compact];
-    CGFloat panelWidth = MIN(compact ? 270 : 380, MAX(160, s.width - 380));
-    CGFloat panelScale = panelWidth / 608;
-    [_targetReadout setScale:panelScale];
-    _targetReadout.position = CGPointMake((s.width - panelWidth) / 2, edgeBottom);
-    // Match the actual text edge to the bottom of the target details.
-    CGFloat bottomMargin = edgeBottom + (compact ? 11 : 20) * panelScale;
-    CGFloat rowStep = _touchLayout ? 16 : 18;
-    for (ConditionBar *bar in @[_thrustBar, _hullBar, _shieldBar, _laserBar]) rowStep = MAX(rowStep, bar.inkHeight + 4);
-    if (phoneLayout && s.width > s.height) {
-        // The corner readouts end on the same line as the target details, so
-        // every bottom indicator keeps one distance from the screen edge.
-        CGFloat lift = bottomMargin - CGRectGetMinY(_speedLabel.frame);
-        _speedLabel.position = PointAdd(_speedLabel.position, CGPointMake(0, lift));
-        _throttleLabel.position = PointAdd(_throttleLabel.position, CGPointMake(0, lift));
-        lift = bottomMargin - _hullBar.inkBottom - _hullBar.position.y;
-        for (ConditionBar *bar in @[_hullBar, _shieldBar, _laserBar])
-            bar.position = PointAdd(bar.position, CGPointMake(0, lift));
-    }
-    _shieldBar.position = PointAdd(_hullBar.position, CGPointMake(0, rowStep));
-    _laserBar.position = PointAdd(_shieldBar.position, CGPointMake(0, rowStep));
-    CGFloat topMargin = phoneLayout ? MAX(insets.top, bottomMargin) : (_touchLayout ? insets.top + 30 : 36);
+    CGFloat scopeInset = 84 * scopeScale + 10;
+    _forwardScope.position = CGPointMake(insets.left + scopeInset, s.height - insets.top - scopeInset);
+    _rearScope.position = CGPointMake(s.width - insets.right - scopeInset, s.height - insets.top - scopeInset);
+    CGFloat topMargin = insets.top + (compact ? 12 : 28);
     // The objective rows hang from the top margin, clear of the forward
     // scope's drawn edge, whatever its scale.
     CGFloat objectivesLeft = CGRectGetMaxX(_forwardScope.discFrame) + (compact ? 20 : 28);
@@ -616,26 +572,6 @@ static SKShapeNode *Bracket(void) {
     [_help addChild:helpBackdrop];
     _help.position = CGPointMake(insets.left + (s.width - insets.left - insets.right - helpWidth) / 2,
         insets.bottom + (s.height - insets.top - insets.bottom + helpHeight) / 2);
-    _secondaryRow.position = PointAdd(_laserBar.position, CGPointMake(0, rowStep));
-    for (ConditionBar *bar in @[_thrustBar, _hullBar, _shieldBar, _laserBar]) bar.width = _touchLayout ? 80 : 200;
-    [self layoutSecondary];
-    if (_touchLayout) {
-        // The on-screen controller fills the bottom corners, so the thrust and
-        // condition bars stack at the bottom centre, as far from the bottom
-        // edge as the objectives list is from the top.
-        NSArray<SKNode *> *rows = @[_thrustBar, _hullBar, _shieldBar, _laserBar, _secondaryRow];
-        // The block's rows sit closer than the desktop's corner stack.
-        CGFloat blockStep = rowStep * 0.8;
-        CGPoint row = CGPointMake(0, topMargin - _thrustBar.inkBottom);
-        for (SKNode *node in rows) {
-            node.position = row;
-            row = PointAdd(row, CGPointMake(0, blockStep));
-        }
-        CGRect block = CGRectNull;
-        for (SKNode *node in rows) block = CGRectUnion(block, [node calculateAccumulatedFrame]);
-        CGPoint shift = CGPointMake(s.width / 2 - CGRectGetMidX(block), 0);
-        for (SKNode *node in rows) node.position = PointAdd(node.position, shift);
-    }
     CGPathRef dp = CGPathCreateWithRect(CGRectMake(0, 0, s.width, s.height), NULL);
     _damage.path = dp;
     CGPathRelease(dp);
@@ -645,7 +581,7 @@ static SKShapeNode *Bracket(void) {
 
 - (void)layoutMessages {
     CGSize size = self.size;
-    BOOL compact = _touchLayout && size.height < 550;
+    BOOL compact = size.height < 550;
     CGFloat width = compact ? MAX(160, size.width - _contentInsets.left - _contentInsets.right - 400)
                             : MIN(760, size.width - _contentInsets.left - _contentInsets.right - 48);
     CGRect objectives = [_objectivePanel calculateAccumulatedFrame];
@@ -669,7 +605,7 @@ static SKShapeNode *Bracket(void) {
 
 - (void)layoutSecondary {
     NSUInteger count = _secondarySegments.count;
-    CGFloat width = _touchLayout ? 80 : 200;
+    CGFloat width = GaugeWidth;
     [_secondaryRow setLayoutBounds:CGRectMake(0, 0, width, 6) forArrangedNode:_secondaryRack];
     [_secondaryRow layout];
     if (!count) return;
@@ -678,7 +614,7 @@ static SKShapeNode *Bracket(void) {
     for (NSUInteger i = 0; i < count; i++) {
         SKShapeNode *segment = _secondarySegments[i];
         segment.position = CGPointMake(i * (segmentWidth + gap), 0);
-        UISetRoundedBar(segment, segmentWidth, 6);
+        InstrumentBar(segment, segmentWidth, 6);
     }
 }
 
@@ -701,16 +637,16 @@ static SKShapeNode *Bracket(void) {
         _secondarySegments[i].fillColor = UIColorWithOpacity(UIAmber, loaded ? 0.9 : 0.04);
         _secondarySegments[i].strokeColor = UIColorWithOpacity(UIAmber, loaded ? 0.95 : 0.4);
     }
-    if (UISetLabelText(_secondaryLabel, name.length ? name : @"")) [_secondaryRow layout];
+    if (UISetLabelText(_secondaryLabel, name.length ? name : @"")) {
+        FitInstrumentText(_secondaryLabel, 65);
+        [_secondaryRow layout];
+    }
 }
 
 - (void)updateInstruments:(CockpitFrame)frame contacts:(const CockpitContact *)contacts count:(NSUInteger)count cockpit:(BOOL)cockpit {
     [self layoutIfNeeded];
     [_forwardScope updateFrame:frame contacts:contacts count:count];
     [_rearScope updateFrame:frame contacts:contacts count:count];
-    // The chase view leaves the target to its bracket and the scopes; the
-    // readout's preview would sit under the ship.
-    _targetReadout.hidden = YES;
     _hullBar.hidden = _laserBar.hidden = cockpit;
     _shieldBar.hidden = cockpit || frame.shieldRecharge <= 0;     // a ship with no shield shows none
     [_hullBar setLevel:frame.hull recharge:0 color:frame.hull < 0.3 ? EnemyColor(0.9) : HUDColor(0.8)];
@@ -770,12 +706,6 @@ static SKShapeNode *Bracket(void) {
     [_bannerLabel runAction:[SKAction sequence:@[[SKAction waitForDuration:2.5], [SKAction fadeOutWithDuration:1.0]]]];
 }
 
-static void SetBar(SKShapeNode *n, CGFloat w, CGFloat h) {
-    CGPathRef p = CGPathCreateWithRect(CGRectMake(0, 0, MAX(w, 0.01), MAX(h, 0.01)), NULL);
-    n.path = p;
-    CGPathRelease(p);
-}
-
 - (void)updateFrame:(HUDFrame)f targets:(const HUDTarget *)targets count:(NSUInteger)count {
     [self layoutIfNeeded];
     CGSize s = self.size;
@@ -799,17 +729,11 @@ static void SetBar(SKShapeNode *n, CGFloat w, CGFloat h) {
         CGPathRelease(lp);
     }
 
-    SetBar(_throttleFill, 12, 214 * MIN(f.throttle, 1.0f));
-    _throttleFill.position = CGPointMake(3, 3);
-    _throttleFill.fillColor = f.boosting ? UIColorWithOpacity(UIBoost, 0.9) : HUDColor(0.75);
-    SetBar(_boostFill, 3, 214 * f.boostEnergy);
-    _boostFill.position = CGPointMake(-7, 3);
-    UISetLabelText(_throttleLabel, L10nFormat(f.boosting ? @"hud.throttle_boost" : @"hud.throttle", (int)lroundf(f.throttle * 100)));
-    UISetLabelText(_speedLabel, L10nFormat(@"hud.speed", (int)lroundf(f.speed)));
+    _instruments.hidden = f.cockpit || f.playerDead;
+    [_thrust setLevel:f.throttle recharge:0 color:f.boosting ? UIColorWithOpacity(UIBoost, 1) : HUDColor(.95)];
+    [_boost setLevel:f.boostEnergy recharge:0 color:UIColorWithOpacity(UIBoost, .92)];
     UISetLabelText(_scoreLabel, L10nFormat(@"hud.score", f.kills, f.deaths));
     UISetLabelText(_deadLabel, L10n(f.respawning ? @"hud.destroyed" : @"hud.destroyed_campaign"));
-    for (SKNode *n in @[_throttleFrame, _throttleLabel, _speedLabel, _scoreLabel, _secondaryRow])
-        n.hidden = f.cockpit;
     _scoreLabel.hidden = !f.respawning || !_help.hidden;
     _scoreLabel.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _scoreLabel.fontSize = MIN(s.width, s.height) < 550 ? 12 : 16;
@@ -817,10 +741,6 @@ static void SetBar(SKShapeNode *n, CGFloat w, CGFloat h) {
     BOOL objectivesWereHidden = _objectivePanel.hidden;
     _objectivePanel.hidden = f.respawning || !_help.hidden || !_objectivePanel.items.count;
     if (objectivesWereHidden != _objectivePanel.hidden) [self layoutMessages];
-    if (_touchLayout) _throttleFrame.hidden = _throttleLabel.hidden = _speedLabel.hidden = YES;
-    _thrustBar.hidden = f.cockpit || !_touchLayout;
-    [_thrustBar setLevel:f.throttle recharge:0
-                   color:f.boosting ? UIColorWithOpacity(UIBoost, 0.9) : HUDColor(0.75)];
     [self updateSecondary:f.secondary capacity:f.secondaryCapacity name:f.secondaryName];
     _aimMark.hidden = !f.aimVisible || f.playerDead;
     _aimMark.position = f.aim;

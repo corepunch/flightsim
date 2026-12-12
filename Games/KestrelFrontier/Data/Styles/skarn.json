@@ -24,5 +24,7 @@
       0.12
     ],
     "intensity": 3.0
-  }
+  },
+  "Ceramic": {"textures": "industrial", "color": [0.44, 0.115, 0.08], "normal": 0.52, "metalness": 0.36},
+  "Inlay": {"color": [0.92, 0.68, 0.44], "roughness": 0.32, "metalness": 0.27}
 }

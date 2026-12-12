@@ -1,7 +1,7 @@
 {
   "displayName": "Kite",
   "mesh": "Hangar/Kite",
-  "texture": "Kite_Livery",
+  "style": "outrider",
   "radius": 4.5,
   "guns": [
     [

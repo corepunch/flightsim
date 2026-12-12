@@ -212,8 +212,6 @@
     "hud.thrust": "ТЯГА",
     "hud.destroyed": "КОРАБЛЬ УНИЧТОЖЕН — возрождение",
     "hud.laser": "ЛАЗЕР",
-    "hud.throttle": "ТЯГА %3d%%",
-    "hud.throttle_boost": "ТЯГА %3d%% ФОРСАЖ",
     "hud.speed": "%4d м/с",
     "hud.score": "СБИТО %d   ПОТЕРИ %d",
     "units.km1_short": "%.1fкм",

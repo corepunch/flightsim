@@ -193,7 +193,8 @@ static const CGFloat ScopeRadius = 64;
     if ((self = [super init])) {
         _rear = rear; self.name = rear ? @"Rear scanner" : @"Forward scanner";
         SKShapeNode *disc = [SKShapeNode shapeNodeWithCircleOfRadius:ScopeRadius];
-        disc.fillColor = UIColorWithOpacity(UIPanel, 0.9); disc.strokeColor = UIColorWithOpacity(UIInk, 0.65);
+        disc.fillColor = [SKColor colorWithRed:.012 green:.042 blue:.075 alpha:.74];
+        disc.strokeColor = UIColorWithOpacity(UIInk, .35);
         [self addChild:disc];
         for (int i = 1; i < 3; i++) {
             SKShapeNode *ring = [SKShapeNode shapeNodeWithCircleOfRadius:ScopeRadius * i / 3.0];
@@ -204,11 +205,24 @@ static const CGFloat ScopeRadius = 64;
         CGPathMoveToPoint(path, NULL, -62, 0); CGPathAddLineToPoint(path, NULL, 62, 0);
         CGPathMoveToPoint(path, NULL, 0, -62); CGPathAddLineToPoint(path, NULL, 0, 62);
         cross.path = path; CGPathRelease(path); cross.strokeColor = UIColorWithOpacity(UIInk, 0.18); [self addChild:cross];
-        Readout(self, L10n(rear ? @"cockpit.scanner_rear" : @"cockpit.scanner_forward"), 0, 76, 11, SKLabelHorizontalAlignmentModeCenter);
-        _range = Readout(self, L10nFormat(@"units.km0", 5.0), 0, -76, 10, SKLabelHorizontalAlignmentModeCenter);
+        CGMutablePathRef ticks = CGPathCreateMutable();
+        for (int i = 0; i < 48; i++) {
+            CGFloat a = M_PI * i / 24;
+            CGFloat inner = i % 4 ? 61 : 55;
+            CGPathMoveToPoint(ticks, NULL, inner*cos(a), inner*sin(a));
+            CGPathAddLineToPoint(ticks, NULL, 64*cos(a), 64*sin(a));
+        }
+        SKShapeNode *dial = [SKShapeNode shapeNodeWithPath:ticks];
+        CGPathRelease(ticks);
+        dial.strokeColor = UIColorWithOpacity(UIInk, .85);
+        dial.lineWidth = 1.5;
+        [self addChild:dial];
+        Readout(self, L10n(rear ? @"cockpit.scanner_rear" : @"cockpit.scanner_forward"), 0, 76, 14, SKLabelHorizontalAlignmentModeCenter);
+        _range = Readout(self, L10nFormat(@"units.km0", 5.0), 0, -76, 13, SKLabelHorizontalAlignmentModeCenter);
         _blips = [NSMutableArray array];
         for (NSUInteger i = 0; i < COCKPIT_MAX_CONTACTS; i++) {
-            SKShapeNode *blip = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(4, 4)];
+            SKShapeNode *blip = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(5, 5)];
+            blip.zRotation = M_PI_4;
             blip.lineWidth = 1; blip.hidden = YES;
             [self addChild:blip]; [_blips addObject:blip];
         }

@@ -38,10 +38,15 @@ typedef struct {
              "float2 uv = in.trailUV;\n"
              "float age = saturate(uv.y);\n"
              "float across = abs(uv.x * 2.0 - 1.0);\n"
-             "float edge = pow(max(1.0 - across * across, 0.0), 2.0);\n"
-             "float fade = pow(1.0 - age, 1.5);\n"
-             "float3 smoke = mix(float3(1.0, 0.88, 0.68), float3(0.62, 0.68, 0.76), saturate(age * 3.0));\n"
-             "_output.color = float4(smoke * edge * fade * 0.12, 1.0);\n" };
+             "float radial = across * across;\n"
+             "float edge = (1.0 - radial) * (1.0 - radial);\n"
+             "float fade = (1.0 - age) * (1.0 - age);\n"
+             "float heat = exp2(-23.0 * age);\n"
+             "float core = exp2(-radial * 21.0) * heat;\n"
+             "float eddies = 0.81 + 0.12 * sin(82.0 * age + 5.0 * across) + 0.07 * sin(157.0 * age);\n"
+             "float3 plume = mix(float3(0.39, 0.53, 0.73), float3(1.0, 0.46, 0.14), heat);\n"
+             "float3 light = plume * eddies * (0.32 + heat) + float3(1.9, 1.24, 0.63) * core;\n"
+             "_output.color = float4(light * edge * fade, 1.0);\n" };
         [parent addChildNode:_node];
     }
     return self;
@@ -85,7 +90,7 @@ typedef struct {
         else side = previousSide;
         if (simd_dot(side, previousSide) < 0) side = -side;
         previousSide = side;
-        simd_float3 halfWidth = side * _size * (0.025f + age * 0.18f);
+        simd_float3 halfWidth = side * _size * (.092f + sqrtf(age) * .46f);
         vertices[i * 2] = point.origin - halfWidth;
         vertices[i * 2 + 1] = point.origin + halfWidth;
         float fade = i ? age : 1;

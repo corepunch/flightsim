@@ -461,6 +461,10 @@ static ShipParams CheckShipDefinitions(void) {
         const ShipDef *def = ShipDefNamed(name);
         CHECK(def != NULL);
         if (!def) continue;
+        if (def->style[0]) {
+            CHECK(DefinitionJSON(@"Styles", @(def->style)) != nil);
+            CHECK(!def->texture[0]);
+        } else CHECK(def->texture[0]);
         CHECK(def->gunCount > 0 && def->nozzleCount > 0 && def->radius > 0);
         CHECK(def->gun.speed > 0 && def->gun.life > 0 && def->gun.interval > 0 && def->gun.energy > 0 && def->gun.recharge > 0);
         CHECK(def->params.maxSpeed > 0 && def->params.turnRate > 0 && def->params.agility > 0 && def->params.grip > 0);

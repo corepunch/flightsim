@@ -1,5 +1,4 @@
-// Soft sky colours live on a small mesh. Stars and the planet are shaded at
-// screen resolution; no cubemap is needed.
+// Dust and gas are baked at registration. Stars, rings and the globe are analytic.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -20,7 +19,7 @@ struct SCNSceneBuffer {
 
 struct SkyParams {
     float4 sunDir, galaxyNormal, galaxyCenter, planetDir, planetAxis;
-    uint seed, vertexCount;
+    uint seed, probeEdge;
     uint hdr, pad;      // hdr: the frame is post-processed, so the sun and stars are written brighter than white
 };
 static uint3 pcg3d(uint3 v) {
@@ -61,45 +60,36 @@ static float fbm(float3 p, int octaves, uint seed) {
 
 
 static float4 nebula(float3 d, constant SkyParams &P) {
-    // Large-scale envelope keeps the nebula to a few regions of the sky.
-    float env = smoothstep(0.02, 0.32, fbm(d * 1.1, 3, P.seed + 500u) + 0.08);
-    if (env < 0.001) {
-        return float4(0, 0, 0, 1);
-    }
-
-    const int STEPS = 28;
-    const float dt = 1.0 / float(STEPS);
-    float3 col = 0.0;
-    float T = 1.0;
-    for (int i = 0; i < STEPS; i++) {
-        float t = (float(i) + 0.5) * dt;
-        float3 p = d * (1.0 + t * 1.6);
-        // Domain warp (Inigo Quilez style): offset the lookup by another fbm.
-        float3 q = float3(fbm(p * 1.4,              2, P.seed + 1u),
-                          fbm(p * 1.4 + float3(5.2), 2, P.seed + 2u),
-                          fbm(p * 1.4 + float3(9.7), 2, P.seed + 3u));
-        float n = fbm(p * 2.6 + q * 2.2, 5, P.seed + 4u);
-        float dens = max(n * 1.7 + 0.08, 0.0) * env;
-        float dust = max(fbm(p * 5.0 + q * 1.5, 2, P.seed + 9u) + 0.05, 0.0) * env;
-
-        float3 hAlpha = float3(0.95, 0.22, 0.42);
-        float3 oIII   = float3(0.12, 0.58, 0.90);
-        float3 warm   = float3(1.00, 0.62, 0.30);
-        float3 em = mix(oIII, hAlpha, saturate(q.x * 1.8 + 0.5));
-        em = mix(em, warm, saturate(q.z * 2.5 - 0.3));
-
-        col += T * em * dens * dens * 2.4 * dt;
-        T *= exp(-(dust * dust * 10.0 + dens * 0.6) * dt);
-    }
-    return float4(col, T);
+    // Two emitting clouds behind a much closer, torn foreground dust sheet.
+    float lat = dot(d, P.galaxyNormal.xyz);
+    float3 q = d * 3.8;
+    float fold = fbm(q, 4, P.seed);
+    float spine = lat + .31 * fold + .055 * sin(d.x * 7.0);
+    float cloud = exp(-8.0 * spine * spine);
+    float3 warp = q + float3(fold, spine, -fold) * 1.1;
+    float gas = fbm(warp * 1.9, 6, P.seed + 8u);
+    float lane = fbm(warp * 3.7, 6, P.seed + 26u);
+    float dust = smoothstep(-.16, .15, lane - .35 * gas) * exp(-48.0 * spine * spine);
+    float heat = smoothstep(-.08, .28, gas + fold * .5);
+    float3 cold = mix(float3(.018,.052,.125), float3(.04,.31,.44), heat);
+    float3 fire = mix(float3(.28,.044,.017), float3(1.0,.62,.27), heat);
+    float3 light = mix(cold, fire, smoothstep(.10,.51,d.x + .68 * lane));
+    float filament = exp(-abs(spine + .16 * lane) * 30.0);
+    float3 radiance = light * cloud * (.10 + .54 * heat + filament * .41);
+    return float4(radiance * (1.0 - .88 * dust), 1.0 - .94 * dust);
 }
 
-kernel void colourSkyMesh(device const float3 *directions [[buffer(0)]],
-                          device half4 *colours [[buffer(1)]],
-                          constant SkyParams &P [[buffer(2)]],
-                          uint index [[thread_position_in_grid]]) {
-    if (index >= P.vertexCount) return;
-    float3 d = normalize(directions[index]);
+kernel void bakeSky(texturecube<float, access::write> field [[texture(0)]],
+                    device half4 *probe [[buffer(1)]],
+                    constant SkyParams &P [[buffer(2)]],
+                    uint3 gid [[thread_position_in_grid]]) {
+    uint edge = field.get_width();
+    if (gid.x >= edge || gid.y >= edge || gid.z >= 6) return;
+    float2 uv = (float2(gid.xy) + .5) * (2.0 / float(edge)) - 1.0;
+    float3 rays[] = {float3(1,-uv.y,-uv.x),float3(-1,-uv.y,uv.x),
+                     float3(uv.x,1,uv.y),float3(uv.x,-1,-uv.y),
+                     float3(uv.x,-uv.y,1),float3(-uv.x,-uv.y,-1)};
+    float3 d = normalize(rays[gid.z]);
     // Deep space base, slightly bluer away from the galactic plane.
     float lat = dot(d, P.galaxyNormal.xyz);
     float3 col = mix(float3(0.0020, 0.0022, 0.0035), float3(0.0010, 0.0016, 0.0040), abs(lat));
@@ -116,17 +106,19 @@ kernel void colourSkyMesh(device const float3 *directions [[buffer(0)]],
     col += galaxy;
 
     float4 nb = nebula(d, P);
-    colours[index] = half4(half3(col * nb.a + nb.rgb), 1);
+    col = col * nb.a + nb.rgb;
+    field.write(float4(sqrt(saturate(col)), 1.0), gid.xy, gid.z);
+    uint stride = edge / P.probeEdge;
+    if (all(gid.xy % stride == stride/2))
+        probe[(gid.z * P.probeEdge + gid.y/stride) * P.probeEdge + gid.x/stride] = half4(half3(col), 1);
 }
 
 struct SkyVertex {
     float3 position [[attribute(SCNVertexSemanticPosition)]];
-    half4 colour [[attribute(SCNVertexSemanticColor)]];
 };
 struct SkyVarying {
     float4 position [[position]];
     float3 direction;
-    half3 colour;
 };
 vertex SkyVarying skyVertex(SkyVertex in [[stage_in]],
                             constant SCNSceneBuffer &scn_frame [[buffer(0)]]) {
@@ -136,7 +128,6 @@ vertex SkyVarying skyVertex(SkyVertex in [[stage_in]],
     out.position = scn_frame.projectionTransform * view;
     out.position.z = out.position.w;
     out.direction = in.position;
-    out.colour = in.colour.rgb;
     return out;
 }
 
@@ -152,15 +143,32 @@ constant float kSunRadiance = 40.0;
 static float skyVignette(float2 pixel, constant SCNSceneBuffer &frame) {
     // Match the old camera's sky falloff without retaining its postprocess targets.
     float2 q = (pixel - frame.viewportSize.zw) / frame.viewportSize.xy * 2 - 1;
-    return clamp(1.045 - dot(q * q, float2(0.852, 0.534)), 0.2, 1.0);
+    return clamp(1.045 - dot(q * q, float2(0.44, 0.34)), 0.2, 1.0);
+}
+
+// The planet centre is one unit away. Solve in that space so the far arc
+// disappears behind the globe and the near arc can shadow the cloud tops.
+static float ringDensity(float r, float footprint) {
+    float bands = sin(r * 53.0) * .14 + sin(r * 103.0) * .09 + sin(r * 287.0) * .065;
+    float profile = smoothstep(1.18, 1.52, r) * (1.0 - smoothstep(1.82,1.86,r))
+                  + .51 * smoothstep(1.90,1.92,r) * (1.0 - smoothstep(2.12,2.18,r))
+                  + .32 * smoothstep(2.24,2.25,r) * (1.0 - smoothstep(2.26,2.275,r));
+    return profile * (.77 + bands * (1.0 - smoothstep(.01,.05,footprint)));
+}
+static float ringDistance(float3 d, constant SkyParams &P) {
+    float den = dot(d,P.planetAxis.xyz);
+    return abs(den) > .001 ? dot(P.planetDir.xyz,P.planetAxis.xyz) / den : -1.0;
 }
 
 fragment half4 skyFragment(SkyVarying in [[stage_in]],
+                           texturecube<float> skyField [[texture(0)]],
                            constant SCNSceneBuffer &scn_frame [[buffer(0)]],
                            constant SkyParams &P [[buffer(2)]]) {
     float3 d = normalize(in.direction);
     float pix = max(length(dfdx(d)), length(dfdy(d)));
-    float3 col = float3(in.colour);
+    constexpr sampler filtering(filter::linear);
+    float3 encoded = skyField.sample(filtering,d).rgb;
+    float3 col = encoded * encoded;
     float3 sun = 0.0;
     // The sun's disc and corona sit in the sky, so ships and the planet
     // occlude it like any other backdrop. sunDir.w is its angular radius.
@@ -183,12 +191,12 @@ fragment half4 skyFragment(SkyVarying in [[stage_in]],
     float b = dot(d, pc);
     float s = sqrt(max(1.0 - b * b, 0.0));             // sin of angle from planet centre
     if (b > 0.0) {
-        float3 sun = P.sunDir.xyz;
+        float3 light = P.sunDir.xyz;
         // Halo: scattering in the outer atmosphere, brighter toward the sun.
         float h = (s - pr) / pr;
         if (h > 0.0) {
             float3 hn = normalize(d * b - pc);
-            float lit = saturate(dot(hn, sun) * 0.9 + 0.25);
+            float lit = saturate(dot(hn, light) * 0.9 + 0.25);
             col += float3(0.35, 0.55, 1.0) * exp(-h * 22.0) * lit * 0.6;
         }
         float coverage = smoothstep(-pix, pix, pr - s);
@@ -198,19 +206,33 @@ fragment half4 skyFragment(SkyVarying in [[stage_in]],
             float3 N = normalize(hit - pc);
             float plat = dot(N, P.planetAxis.xyz);
             float warp = fbm(N * 3.0, 4, P.seed + 60u);
-            float bands = fbm(float3(plat * 9.0 + warp * 0.9, warp * 0.5, 0.0), 4, P.seed + 61u);
-            float3 surf = mix(float3(0.82, 0.70, 0.55), float3(0.48, 0.30, 0.20), smoothstep(-0.2, 0.25, bands));
+            float bands = fbm(float3(plat * 17.0 + warp * 1.15, warp * 0.5, 0.0), 4, P.seed + 61u);
+            float3 surf = mix(float3(.88,.77,.57), float3(.26,.12,.075), smoothstep(-0.2, 0.25, bands));
             surf = mix(surf, float3(0.92, 0.88, 0.80), smoothstep(0.25, 0.45, fbm(N * 14.0, 3, P.seed + 62u)) * 0.3);
-            float ndl = dot(N, sun);
+            float ndl = dot(N, light);
             float diff = smoothstep(-0.08, 0.35, ndl) * saturate(ndl * 0.8 + 0.2);
             float rim = pow(1.0 - saturate(dot(N, -d)), 3.0);
             float3 atm = float3(0.35, 0.55, 1.0) * rim * saturate(ndl + 0.35) * 0.9;
-            float3 planet = surf * diff * 0.55 + atm;
+            float crossing = -pr * plat / dot(light, P.planetAxis.xyz);
+            float shade = crossing > 0 ? ringDensity(length(N + light * crossing/pr), pix/pr) : 0;
+            float3 night = float3(.003,.011,.029) * (.5 + rim);
+            float3 planet = night + surf * diff * (1.0 - .69 * shade) + atm;
             col = mix(col, planet, coverage);
             sun *= 1.0 - coverage;
         }
     }
 
+    float t = ringDistance(d, P);
+    if (t > 0 && t < 1.7 && (b < 0 || s > pr || t < b - sqrt(max(pr*pr-s*s,0.0)))) {
+        float3 v = d*t - pc;
+        float r = length(v) / pr;
+        float opacity = ringDensity(r, t*pix/pr);
+        float night = step(dot(v,P.sunDir.xyz),0.0) *
+                      (1.0 - smoothstep(.97,1.03,length(cross(v,P.sunDir.xyz))/pr));
+        float3 ice = mix(float3(.54,.42,.29),float3(.87,.86,.78),smoothstep(1.5,2.1,r));
+        col = mix(col, ice * (.77 - .73*night), opacity);
+        sun *= 1.0 - opacity;
+    }
     float vignette = skyVignette(in.position.xy, scn_frame);
     // Post-processed, the disc is written as bright as it is, far above white, and
     // blooms in proportion; the rest of the sky looks the same either way.
@@ -240,6 +262,8 @@ vertex StarVarying starVertex(StarVertex in [[stage_in]],
     out.scale = clamp(sqrt(brightness * 0.5), 1.0, 4.0);
     out.size = max(1.0, 0.00092 * 3.0 * scn_frame.projectionTransform[1][1] * scn_frame.viewportSize.y) * out.scale;
     if (dot(in.position, P.planetDir.xyz) > cos(P.planetDir.w)) brightness = 0;
+    float t = ringDistance(in.position, P);
+    if (t > 0) brightness *= 1.0 - ringDensity(length(in.position*t-P.planetDir.xyz)/sin(P.planetDir.w), .01);
     out.colour = half3(in.colour.rgb * brightness);
     return out;
 }

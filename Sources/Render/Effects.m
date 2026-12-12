@@ -143,11 +143,11 @@ static SCNGeometry *BoltStreak(CGFloat width, CGFloat length, simd_float3 tint) 
         _scene = scene;
         _fireRadiance = 1;
         // A near-white core line inside a wider, coloured glow.
-        const simd_float3 cores[BOLT_STYLES] = { { 1.3f, 1.7f, 1.4f }, { 1.8f, 1.2f, 1.0f }, { 1.1f, 1.4f, 1.8f } };
-        const simd_float3 glows[BOLT_STYLES] = { { 0.2f, 1.1f, 0.4f }, { 1.1f, 0.2f, 0.1f }, { 0.3f, 0.6f, 1.1f } };
+        const simd_float3 cores[BOLT_STYLES] = { { 1.7f, 2.8f, 2.3f }, { 3.2f, 1.8f, 1.3f }, { 1.6f, 2.1f, 3.0f } };
+        const simd_float3 glows[BOLT_STYLES] = { { .04f, .97f, .46f }, { 1.18f, .095f, .028f }, { .16f, .39f, 1.2f } };
         for (int i = 0; i < BOLT_STYLES; i++) {
             _boltCore[i] = BoltStreak(0.4, BOLT_LENGTH, cores[i]);
-            _boltGlow[i] = BoltStreak(1.5, BOLT_LENGTH, glows[i]);
+            _boltGlow[i] = BoltStreak(2.15, BOLT_LENGTH, glows[i]);
         }
         _streakMaterials = [NSMutableDictionary dictionary];
         // Explosion lights live in the scene permanently at zero intensity:

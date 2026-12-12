@@ -175,6 +175,9 @@ static inline void ParticleSet(SCNParticleSystem *ps, NSString *key, CGFloat val
 
 // MARK: - ShipView
 
+// Bind the named surfaces on a baked hull to the game’s material palette.
+void ApplyHullStyle(SCNGeometry *geometry, NSString *style);
+
 // Soft-knee roll-off on a lit hull's reflected light (emission untouched),
 // so sun, engine glow and explosion flashes can't push the plating past the
 // display range and turn the ship into a featureless white shape.

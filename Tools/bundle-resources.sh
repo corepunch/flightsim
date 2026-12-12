@@ -92,6 +92,7 @@ for game in $games; do
         case "$relative" in
             Models/Cockpit.obj|Models/Hangar/*.obj) mode=() ;;
             Models/Capital/*) mode=(--packed); extension=meshpack ;;
+            Models/*.obj) if [[ $game == KestrelFrontier ]]; then mode=(); fi ;;
         esac
         scene=$cache/$game/${relative:r}.$extension
         mtl=${obj:r}.mtl

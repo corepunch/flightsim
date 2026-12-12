@@ -255,6 +255,16 @@ static HullStyle *StyleMaterials(NSString *style) {
     }
 }
 
+void ApplyHullStyle(SCNGeometry *geometry, NSString *style) {
+    HullStyle *palette = StyleMaterials(style);
+    @synchronized (palette) {
+        NSMutableArray *materials = [NSMutableArray array];
+        for (SCNMaterial *slot in geometry.materials)
+            [materials addObject:[palette materialForSlot:slot.name ?: @"Hull"]];
+        geometry.materials = materials;
+    }
+}
+
 @implementation CapitalView
 
 #pragma mark - Prototypes
@@ -270,12 +280,9 @@ static HullStyle *StyleMaterials(NSString *style) {
     @synchronized (cache) {
         if (cache[key]) return cache[key];
         SCNNode *root = [SCNNode node];
-        HullStyle *mats = StyleMaterials(style);
         for (SCNNode *src in [ModelInfo capitalAsset:asset].nodes) {
             SCNGeometry *g = [src.geometry copy];
-            NSMutableArray *ms = [NSMutableArray array];
-            for (SCNMaterial *m in src.geometry.materials) [ms addObject:[mats materialForSlot:m.name ?: @"Hull"]];
-            g.materials = ms;
+            ApplyHullStyle(g, style);
             SCNNode *n = [SCNNode nodeWithGeometry:g];
             n.name = src.name;
             n.simdTransform = src.simdTransform;

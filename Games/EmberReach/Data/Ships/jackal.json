@@ -1,7 +1,7 @@
 {
   "displayName": "Jackal",
   "mesh": "Spitfire",
-  "texture": "Spitfire_Red",
+  "style": "skarn",
   "radius": 5.0,
   "guns": [[-0.9, -0.39, -1.8], [0.9, -0.39, -1.8]],
   "gun": {

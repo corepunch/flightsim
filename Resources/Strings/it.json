@@ -212,8 +212,6 @@
     "hud.thrust": "SPINTA",
     "hud.destroyed": "NAVE DISTRUTTA – rientro",
     "hud.laser": "LASER",
-    "hud.throttle": "SPINTA %3d%%",
-    "hud.throttle_boost": "SPINTA %3d%% TURBO",
     "hud.speed": "%4d m/s",
     "hud.score": "ABBATTUTI %d   MORTI %d",
     "units.km1_short": "%.1fkm",

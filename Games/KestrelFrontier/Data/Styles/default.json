@@ -126,5 +126,10 @@
     ],
     "normal": 1.4,
     "metalness": 0
-  }
+  },
+  "Ceramic": {"textures": "industrial", "color": [0.81, 0.85, 0.86], "normal": 0.44, "metalness": 0.27},
+  "Inlay": {"color": [0.97, 0.29, 0.055], "roughness": 0.29, "metalness": 0.25},
+  "Carbon": {"textures": "ribbed", "color": [0.13, 0.16, 0.21], "normal": 0.65, "metalness": 0.48},
+  "Glass": {"color": [0.045, 0.16, 0.25], "roughness": 0.115, "metalness": 0.69},
+  "Beacon": {"emissive": [1, 0.23, 0.04], "intensity": 3.8}
 }

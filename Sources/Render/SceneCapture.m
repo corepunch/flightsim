@@ -217,7 +217,6 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
     renderer.autoenablesDefaultLighting = NO;
     HUD *hud = [[HUD alloc] initWithSize:points];
     hud.scaleMode = SKSceneScaleModeAspectFit;
-    hud.touchLayout = YES;
     [hud setHelpVisible:NO];
     if (d.objective.length)
         [hud setObjectives:@[[[ObjectiveReadout alloc] initWithText:L10nExpand(d.objective) status:ObjectiveOpen]]];

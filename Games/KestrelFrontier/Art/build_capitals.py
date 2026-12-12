@@ -813,6 +813,74 @@ def JumpGate(rng):
         box(b, (s * 150, 0, -205), (40, 40, 20), "Hull")
     return o
 
+def ImperialFreighter(rng):
+    # A cargo spine carries five separate pairs of pressurised holds.
+    b = Mesh("Body")
+    loft(b, [(-78, 42, 18, 0), (-56, 44, 26, 0), (-43, 22, 18, 0),
+             (53, 24, 21, 0), (72, 39, 23, 1), (88, 25, 12, 0)])
+    loft(b, [(57, 14, 6, 11), (69, 24, 8, 12), (82, 17, 3, 8)], "HullDark")
+    for side in (-1, 1):
+        for i in range(5):
+            y = -44 + i*21
+            x = side*21
+            loft(b, [(y-9, 20, 19, 0), (y-7, 24, 24, 0),
+                     (y+7, 24, 24, 0), (y+9, 20, 19, 0)], ("Cargo1", "Civil", "Cargo3")[i%3], x=x)
+            for dy in (-6, 6):
+                box(b, (x, y+dy, 0), (24.4, 1.3, 24.5), "Trim")
+            box(b, (side*33, y, 0), (.7, 9, 4), "HullDark")
+            box(b, (side*33.4, y, 1), (.4, 7, .45), "Glow")
+        windows(b, 61, 76, side*10, 12, h=1.6, side=side)
+        for x in (8, 25):
+            engine(b, (side*x, -76, 0), 6.7, 19)
+        box(b, (side*5, 0, 10), (2, 114, 3), "Trim")
+    return [b]
+
+
+# Broadside silhouette, mounting height, after and forward limits, beam of
+# each outrigger and number of overlapping heat shields. Units are metres.
+FAIRINGS = {
+    "Carrier": (48, -12, -136, 126, 16, 8),
+    "Frigate": (15, -3, -62, 66, 12, 5),
+    "Corvette": (6, -1, -24, 21, 5, 3),
+    "Destroyer": (25, -9, -76, 64, 16, 5),
+    "Cruiser": (45, -14, -152, 162, 34, 7),
+    "Dreadnought": (93, -20, -330, 274, 66, 11),
+    "CorsairCutter": (10, -3, -32, 24, 6, 3),
+    "Minelayer": (11, -3, -42, 38, 7, 4),
+    "PrisonBarge": (17, -2, -121, 119, 8, 10),
+    "Liner": (22, 0, -61, 52, 16, 6),
+    "Freighter": (10, -5, -85, 82, 7, 7),
+    "Tanker": (9, -4, -85, 78, 7, 5),
+    "ResearchVessel": (15, 4, -42, 44, 10, 4),
+    "HospitalShip": (20, 2, -67, 55, 12, 4),
+    "Prototype": (16, 0, -18, 7, 14, 3),
+    "EscapePod": (1.42, 0, -2.35, 2.45, .76, 2),
+}
+
+
+def broadside(body, x, z, aft, bow, width, count):
+    length = bow - aft
+    h = min(width * .86, length * .18)
+    pitch = length * .67 / count
+    for side in (-1, 1):
+        centre = side*x
+        # The long dark keel is visible through the gaps between shells.
+        loft(body, [(aft, width*.6, h*.61, z), (aft+.12*length, width, h, z),
+                    (aft+.76*length, width, h, z), (bow, width*.23, h*.17, z+h*.28)],
+             "HullDark", x=centre)
+        for i in range(count):
+            y = aft + (.105*length) + i*pitch
+            lift = z + h*.37
+            loft(body, [(y, width*.86, h*.39, lift), (y+.15*pitch, width*1.12, h*.51, lift),
+                        (y+.94*pitch, width*1.03, h*.34, lift)], "Hull", x=centre)
+            box(body, (centre + side*width*.5, y+pitch*.45, z), (width*.055, pitch*.73, h*.055),
+                "Windows" if i%3 else "Glow")
+            box(body, (centre, y+.23*pitch, lift+h*.25), (width*.59, .044*pitch, .034*h), "Trim")
+        for t in (.21, .5, .72):
+            box(body, (centre*.49, aft+length*t, z), (x, pitch*.48, h*.42), "HullDark")
+        engine(body, (centre, aft+.03*length, z), h*.31, min(length*.15, width*1.2))
+
+
 def Asteroid(seed, r, detail):
     def build(rng):
         # Keep the displaced silhouette while lighting the rock as one surface.
@@ -822,6 +890,7 @@ def Asteroid(seed, r, detail):
     return build
 
 ASSETS = {
+    "ImperialFreighter": ImperialFreighter,
     "Carrier": Carrier, "Frigate": Frigate, "Freighter": Freighter, "Tanker": Tanker, "Liner": Liner,
     "HospitalShip": HospitalShip, "ResearchVessel": ResearchVessel, "CommRelay": CommRelay,
     "RingStation": RingStation, "FuelDepot": FuelDepot, "Corvette": Corvette, "Destroyer": Destroyer,
@@ -864,8 +933,11 @@ def preview(name, objs):
 
 def build(name):
     clear()
-    rng = random.Random(hash(name) & 0xffff)
-    objs = [m.link(bpy.context.scene.collection) for m in ASSETS[name](rng)]
+    rng = random.Random(name)
+    meshes = ASSETS[name](rng)
+    if name in FAIRINGS:
+        broadside(next(m for m in meshes if m.name == "Body"), *FAIRINGS[name])
+    objs = [m.link(bpy.context.scene.collection) for m in meshes]
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.obj_export(filepath=os.path.join(OUT, name + ".obj"), export_selected_objects=False,
                           forward_axis='NEGATIVE_Z', up_axis='Y', export_uv=True, export_normals=True,

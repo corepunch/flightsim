@@ -212,8 +212,6 @@
     "hud.thrust": "EMPUJE",
     "hud.destroyed": "NAVE DESTRUIDA – reapareciendo",
     "hud.laser": "LÁSER",
-    "hud.throttle": "MOTOR %3d%%",
-    "hud.throttle_boost": "MOTOR %3d%% IMPULSO",
     "hud.speed": "%4d m/s",
     "hud.score": "BAJAS %d   MUERTES %d",
     "units.km1_short": "%.1fkm",
