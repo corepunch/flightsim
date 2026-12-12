@@ -36,6 +36,18 @@
     return _raceIsVisible && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
 }
 - (void)startIn:(UIWindow *)window {
+#if TARGET_OS_TV
+    if (!_config.online && !self.autoDrive && !self.debugDriver && !_controls.hasGamepad) {
+        UIViewController *presenter = window.rootViewController;
+        while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+        UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"Connect a Game Controller"
+            message:@"Pair a controller in Settings → Remotes and Devices → Bluetooth, then try again."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [notice addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [presenter presentViewController:notice animated:YES completion:nil];
+        return;
+    }
+#endif
     _menuRoot = window.rootViewController;
     window.rootViewController = self;
 }
@@ -71,9 +83,17 @@
                                                name:UIApplicationDidBecomeActiveNotification
                                              object:nil];
     _scnView = [[SCNView alloc] initWithFrame:self.view.bounds];
-    _scnView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // The track owns the entire window. Only the HUD uses display safe-area
+    // insets; those must never reduce the SceneKit render area.
+    _scnView.translatesAutoresizingMaskIntoConstraints = NO;
     _scnView.backgroundColor = UI.ink;
     [self.view addSubview:_scnView];
+    [NSLayoutConstraint activateConstraints:@[
+        [_scnView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [_scnView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [_scnView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_scnView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+    ]];
     UIView *cover = [[UIView alloc] initWithFrame:self.view.bounds];
     cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     cover.backgroundColor = UI.ink;
@@ -109,10 +129,22 @@
         GameScene *scene = [[GameScene alloc] initWithConfig:config];
         scene.autoDrive = autoDrive;
         scene.debugDriver = debugDriver;
+#if ARCLINE_LIVE_CAPTURE
+        if (debugDriver.integerValue == GameSceneDebugDriverFilming && debugDriver) [scene restart];
+#endif
         dispatch_async(dispatch_get_main_queue(), ^{ [weak installScene:scene]; });
     });
 }
+#if TARGET_OS_TV
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    RaceLayoutTVView(_hud, self.view);
+    RaceLayoutTVView(_panel, self.view);
+}
+#endif
 - (void)installScene:(GameScene *)scene {
+    // Resolve the root controller's final bounds before SceneKit starts drawing.
+    [self.view layoutIfNeeded];
     _gameScene = scene;
     _scnView.scene = scene.scene;
     _scnView.delegate = scene;
@@ -122,10 +154,14 @@
     _scnView.antialiasingMode = SCNAntialiasingModeNone;
     _scnView.rendersContinuously = YES;
     _hud = [[HUDView alloc] initWithFrame:self.view.bounds];
+#if TARGET_OS_TV
+    RaceLayoutTVView(_hud, self.view);
+#else
     _hud.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+#endif
     [_hud setTrack:scene.track];
     [self.view addSubview:_hud];
-    _pauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _pauseButton = RaceMakeButton(UIButtonTypeSystem);
     [_pauseButton setImage:[UIImage systemImageNamed:@"pause.fill"] forState:UIControlStateNormal];
     _pauseButton.tintColor = UIColor.whiteColor;
     _pauseButton.accessibilityLabel = @"Pause";
@@ -134,7 +170,7 @@
     _pauseButton.translatesAutoresizingMaskIntoConstraints = NO;
     [_pauseButton addTarget:self
                      action:@selector(pauseButtonPressed)
-           forControlEvents:UIControlEventTouchUpInside];
+           forControlEvents:RacePrimaryAction];
     [self.view addSubview:_pauseButton];
     [NSLayoutConstraint activateConstraints:@[
         [_pauseButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor
@@ -143,6 +179,12 @@
         [_pauseButton.widthAnchor constraintEqualToConstant:40],
         [_pauseButton.heightAnchor constraintEqualToConstant:40]
     ]];
+#if ARCLINE_LIVE_CAPTURE
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"captureCleanHUD"]) {
+        _hud.hidden = YES;
+        _pauseButton.hidden = YES;
+    }
+#endif
     if (_raceIsVisible && !self.raceIsForeground) [self appInactive];
     __weak typeof(self) weak = self;
     NSTimer *timer = [NSTimer timerWithTimeInterval:1.0 / 60
@@ -173,6 +215,11 @@
 - (void)poll {
     if (!_gameScene) return;
     BOOL foreground = self.raceIsForeground;
+#if TARGET_OS_TV
+    if (foreground && !_config.online && !_panel && !_paused && !self.autoDrive && !self.debugDriver &&
+        !_controls.hasGamepad && !_pauseButton.hidden)
+        [self pauseTapped];
+#endif
     BOOL pressed = foreground && _controls.menuPressed;
     if (pressed && !_menuWasPressed && !_pauseButton.hidden) {
         if (!_panel)
@@ -182,10 +229,10 @@
     }
     _menuWasPressed = pressed;
     if (_paused) return;
-    _gameScene.controls =
-        foreground && !_panel && !_pauseButton.hidden ? _controls.input : CarInputMake(0, 0, 0, NO);
-    [_hud setControlHint:_controls.instruction];
     HUDState *state = _gameScene.hud;
+    _gameScene.controls = foreground && !_panel && !_pauseButton.hidden
+                              ? _controls.input : CarInputMake(0, 0, 0, NO);
+    [_hud setControlHint:_controls.instruction];
     [_hud update:state];
     float speed = fminf(1, fabsf(state.speedKMH) / (3.6f * _config.player.spec.topSpeed));
     [_audio updateCarSpeed:speed
@@ -203,9 +250,9 @@
     switch (event.kind) {
     case RaceEventKindCountdown:
         if (event.countdown > 0) {
-            [UI haptic:UIImpactFeedbackStyleSoft intensity:nil];
+            [UI haptic:RaceFeedbackStyleSoft intensity:nil];
         } else {
-            [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil];
+            [UI haptic:RaceFeedbackStyleHeavy intensity:nil];
             __weak typeof(self) weak = self;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                 typeof(self) self = weak;
@@ -214,15 +261,15 @@
         }
         break;
     case RaceEventKindCollision:
-        [self impactFeedback:UIImpactFeedbackStyleRigid intensity:fminf(1, .35f + event.strength / 25)];
+        [self impactFeedback:RaceFeedbackStyleRigid intensity:fminf(1, .35f + event.strength / 25)];
         [_audio playImpactStrength:event.strength];
         break;
     case RaceEventKindHardLanding:
-        [self impactFeedback:UIImpactFeedbackStyleHeavy intensity:fminf(1, event.strength / 12)];
+        [self impactFeedback:RaceFeedbackStyleHeavy intensity:fminf(1, event.strength / 12)];
         break;
     case RaceEventKindBoost:
         [_hud announce:@"BOOST" color:UI.amber hold:.9];
-        [UI haptic:UIImpactFeedbackStyleSoft intensity:nil];
+        [UI haptic:RaceFeedbackStyleSoft intensity:nil];
         break;
     case RaceEventKindLap:
         if (event.lapsLeft > 0) {
@@ -242,7 +289,7 @@
         break;
     }
 }
-- (void)impactFeedback:(UIImpactFeedbackStyle)style intensity:(float)intensity {
+- (void)impactFeedback:(RaceFeedbackStyle)style intensity:(float)intensity {
     NSTimeInterval now = CACurrentMediaTime();
     if (_panel || now - _lastImpactFeedback < .18) return;
     _lastImpactFeedback = now;
@@ -257,7 +304,7 @@
     return b;
 }
 - (void)pauseButtonPressed {
-    [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+    [UI haptic:RaceFeedbackStyleLight intensity:nil];
     [self pauseTapped];
 }
 - (void)pauseTapped {
@@ -311,7 +358,7 @@
     return b;
 }
 - (void)showResults:(RaceResult *)result {
-    [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil];
+    [UI haptic:RaceFeedbackStyleHeavy intensity:nil];
     [_controls setActive:NO];
     _pauseButton.hidden = YES;
     [_hud setHintVisible:NO];
@@ -355,7 +402,7 @@
                    });
 }
 - (void)showWaiting:(RaceResult *)result {
-    [UI haptic:UIImpactFeedbackStyleHeavy intensity:nil];
+    [UI haptic:RaceFeedbackStyleHeavy intensity:nil];
     [_controls setActive:NO];
     _pauseButton.hidden = YES;
     [_hud setHintVisible:NO];
@@ -423,10 +470,18 @@
     [_controls setActive:NO];
     _gameScene.controls = CarInputMake(0, 0, 0, NO);
     panel.frame = self.view.bounds;
+#if TARGET_OS_TV
+    RaceLayoutTVView(panel, self.view);
+#endif
     panel.alpha = 0;
     [self.view addSubview:panel];
     _panel = panel;
-    [UIView animateWithDuration:.25 animations:^{ panel.alpha = 1; }];
+    [UIView animateWithDuration:.25 animations:^{ panel.alpha = 1; } completion:^(BOOL finished) {
+#if TARGET_OS_TV
+        [self setNeedsFocusUpdate];
+        [self updateFocusIfNeeded];
+#endif
+    }];
 }
 - (void)closePanel {
     [_panel removeFromSuperview];

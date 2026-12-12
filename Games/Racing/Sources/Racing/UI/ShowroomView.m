@@ -315,11 +315,11 @@ static SCNNode *ShowroomPodium(void) {
 - (void)tap:(UITapGestureRecognizer *)g {
     CGFloat x = [g locationInView:self].x;
     if (x < self.bounds.size.width * 0.22 && _index > 0) {
-        [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+        [UI haptic:RaceFeedbackStyleLight intensity:nil];
         [self scrollTo:_index - 1 animated:YES];
     }
     if (x > self.bounds.size.width * 0.78 && _index < (NSInteger)_stands.count - 1) {
-        [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+        [UI haptic:RaceFeedbackStyleLight intensity:nil];
         [self scrollTo:_index + 1 animated:YES];
     }
 }
@@ -361,7 +361,9 @@ static SCNNode *ShowroomPodium(void) {
     NSInteger nearest = (NSInteger)MIN(MAX(roundf(_offset), 0), (float)MAX((NSInteger)_stands.count - 1, 0));
     if (nearest == _index) return;
     _index = nearest;
+#if !TARGET_OS_TV
     if (Profile.shared.haptics) [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+#endif
     [self highlight];
     if (self.onIndexChange) self.onIndexChange(_index);
 }

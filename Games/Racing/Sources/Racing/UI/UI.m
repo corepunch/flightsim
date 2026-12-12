@@ -64,6 +64,67 @@
 }
 @end
 
+UIButton *RaceMakeButton(UIButtonType type) {
+#if TARGET_OS_TV
+    return [[RaceFocusButton alloc] initWithFrame:CGRectZero];
+#else
+    return [UIButton buttonWithType:type];
+#endif
+}
+
+@implementation RaceFocusButton {
+#if TARGET_OS_TV
+    CALayer *_focusOutline;
+    CAShapeLayer *_darkKeyline, *_whiteKeyline;
+#endif
+}
+#if TARGET_OS_TV
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (self.focused || _focusOutline) [self updateFocusOutline:self.focused];
+}
+- (void)updateFocusOutline:(BOOL)focused {
+    if (!focused) { _focusOutline.hidden = YES; return; }
+    if (!_focusOutline) {
+        _focusOutline = [CALayer layer];
+        _focusOutline.name = @"controller-focus";
+        _focusOutline.zPosition = 100;
+        _darkKeyline = [CAShapeLayer layer];
+        _darkKeyline.fillColor = nil;
+        _darkKeyline.strokeColor = UIColor.blackColor.CGColor;
+        _darkKeyline.lineWidth = 8;
+        _whiteKeyline = [CAShapeLayer layer];
+        _whiteKeyline.fillColor = nil;
+        _whiteKeyline.strokeColor = UIColor.whiteColor.CGColor;
+        _whiteKeyline.lineWidth = 4;
+        [_focusOutline addSublayer:_darkKeyline];
+        [_focusOutline addSublayer:_whiteKeyline];
+        [self.layer addSublayer:_focusOutline];
+    }
+    CGRect rect = CGRectInset((CGRect){CGPointZero, self.bounds.size}, 4, 4);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _focusOutline.frame = self.bounds;
+    _darkKeyline.frame = _focusOutline.bounds;
+    _whiteKeyline.frame = _focusOutline.bounds;
+    _focusOutline.hidden = CGRectIsEmpty(rect);
+    if (!_focusOutline.hidden) {
+        // Draw inside the item so scrolling columns do not clip the highlight.
+        CGFloat radius = MAX(4, self.layer.cornerRadius - 2);
+        CGPathRef path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius].CGPath;
+        _darkKeyline.path = path;
+        _whiteKeyline.path = path;
+    }
+    [CATransaction commit];
+}
+- (void)didUpdateFocusInContext:(UIFocusUpdateContext *)context
+      withAnimationCoordinator:(UIFocusAnimationCoordinator *)coordinator {
+    [super didUpdateFocusInContext:context withAnimationCoordinator:coordinator];
+    [self updateFocusOutline:context.nextFocusedItem == self];
+}
+#endif
+@end
+
 @implementation GlowButton
 - (instancetype)initWithTitle:(NSString *)title tint:(UIColor *)tint filled:(BOOL)filled size:(CGFloat)size {
     if ((self = [super initWithFrame:CGRectZero])) {
@@ -74,7 +135,7 @@
         self.titleLabel.minimumScaleFactor = 0.6;
         self.layer.cornerRadius = Skin.cornerRadius;
         [self restyleTint:tint filled:filled];
-        [self addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addTarget:self action:@selector(tapped) forControlEvents:RacePrimaryAction];
     }
     return self;
 }
@@ -102,7 +163,7 @@
     self.alpha = enabled ? 1 : ScreenSkinDisabledOpacity;
 }
 - (void)tapped {
-    [UI haptic:UIImpactFeedbackStyleLight intensity:nil];
+    [UI haptic:RaceFeedbackStyleLight intensity:nil];
     if (self.onTap) self.onTap();
 }
 @end

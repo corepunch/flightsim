@@ -91,6 +91,9 @@
         [[ScreenMenuItem alloc] initWithID:@"online" title:@"ONLINE" enabled:YES]
     ];
 }
+- (UIButton *)defaultActionButton {
+    return [self.screen buttonForMenu:@"destinations" index:0];
+}
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
     if ([action isEqualToString:@"settings"])
         [self presentViewController:[SettingsViewController new] animated:YES completion:nil];
@@ -186,6 +189,16 @@
     if (seed > 0) definition = [TrackLibrary generatedSeed:(uint64_t)seed];
     RaceConfig *config = [[RaceConfig alloc] initWithDefinition:definition
                                                        carIndex:[defaults integerForKey:@"car"]];
+#if ARCLINE_LIVE_CAPTURE
+    if ([defaults boolForKey:@"captureUseRecipe"]) {
+        NSInteger idx = [defaults integerForKey:@"track"] - (NSInteger)tracks.count;
+        if (idx >= 0 && idx < (NSInteger)TrackLibrary.career.count && idx < (NSInteger)Events.all.count) {
+            CircuitEvent *event = Events.all[idx];
+            CarDesign *player = BlueprintDesign(BlueprintMake(1401, 0, .54, CarClassBudget(event.carClass)));
+            config = [[RaceConfig alloc] initWithDefinition:TrackLibrary.career[idx] player:player event:event];
+        }
+    }
+#endif
     config.assist = self.profile.assist;
     NSInteger laps = [defaults integerForKey:@"laps"];
     if (laps > 0) config.laps = laps;

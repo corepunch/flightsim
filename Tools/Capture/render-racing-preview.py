@@ -19,8 +19,9 @@ CAPTURE = Path(__file__).resolve().parent
 ROOT = CAPTURE.parents[1]
 ARCLINE = CAPTURE / "ArclineStore"
 APP = ROOT / "Games/Racing/build/ios/iphonesimulator-arm64/Racing.app"
+TV_APP = ROOT / "Games/Racing/build/tvos/appletvsimulator-arm64/Racing.app"
 AUDIO = ROOT / "Games/Racing/Resources/Audio"
-PROFILES = {"iPhone": (1920, 886), "iPad": (1600, 1200)}
+PROFILES = {"iPhone": (1920, 886), "iPad": (1600, 1200), "AppleTV": (1920, 1080)}
 FPS = 30
 AUDIO_RATE = 48000
 
@@ -29,10 +30,10 @@ def source_file(plates, profile, clip):
     return plates / profile / clip["name"] / f"{clip['source']}.mp4"
 
 
-def record(plates, profile, clips, simulator, reuse):
+def record(plates, profile, clips, simulator, reuse, app):
     width, height = PROFILES[profile]
-    build = hashlib.sha256((APP / "Racing").read_bytes()).hexdigest()
-    subprocess.run(["xcrun", "simctl", "install", simulator, APP], check=True)
+    build = hashlib.sha256((app / "Racing").read_bytes()).hexdigest()
+    subprocess.run(["xcrun", "simctl", "install", simulator, app], check=True)
     for clip in clips:
         source = source_file(plates, profile, clip)
         telemetry = source.with_suffix(".json")
@@ -191,6 +192,8 @@ def main():
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--iphone-simulator", help="Record fresh iPhone clips on this booted Simulator")
     parser.add_argument("--ipad-simulator", help="Record fresh iPad clips on this booted Simulator")
+    parser.add_argument("--apple-tv-simulator", help="Capture native tvOS footage on this booted Simulator")
+    parser.add_argument("--tv-layout-draft-simulator", help="Draft the 16:9 cut using the shared iOS renderer")
     parser.add_argument("--reuse-clips", action="store_true", help="Keep complete captures from this cut when recording")
     parser.add_argument("--capture-only", action="store_true", help="Record the configured clips without compositing")
     args = parser.parse_args()
@@ -217,12 +220,19 @@ def main():
     if not any(clip["camera"] == "drone" for clip in edit):
         parser.error("The broadcast cut needs a drone shot")
     compositor = runpy.run_path(str(CAPTURE / "render-combat-store.py"))
-    simulators = {"iPhone": args.iphone_simulator, "iPad": args.ipad_simulator}
+    if args.apple_tv_simulator and args.tv_layout_draft_simulator:
+        parser.error("Choose native Apple TV capture or a shared-renderer layout draft, not both")
+    if args.tv_layout_draft_simulator and not output.name.endswith("-draft"):
+        parser.error("Use an output folder ending in -draft for iOS-rendered TV layouts")
+    simulators = {"iPhone": (args.iphone_simulator, APP), "iPad": (args.ipad_simulator, APP),
+                  "AppleTV": (args.apple_tv_simulator, TV_APP) if args.apple_tv_simulator
+                  else (args.tv_layout_draft_simulator, APP)}
     with TemporaryDirectory(dir=output) as temp:
         renderer = compositor["compile_headline_renderer"]([args.locale], Path(temp))
-        for profile in args.profile or PROFILES:
-            if simulators[profile]:
-                record(output / "plates", profile, recipe["clips"], simulators[profile], args.reuse_clips)
+        for profile in args.profile or ("iPhone", "iPad"):
+            simulator, app = simulators[profile]
+            if simulator:
+                record(output / "plates", profile, recipe["clips"], simulator, args.reuse_clips, app)
             if args.capture_only:
                 continue
             render(ffmpeg, output / "plates", localized, profile, edit,

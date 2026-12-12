@@ -187,7 +187,7 @@ static GaragePartState PartState(GarageBuild *build, Profile *profile, CarSlot s
     };
 }
 
-@interface GaragePartCard : UIButton
+@interface GaragePartCard : RaceFocusButton
 @property(nonatomic, readonly, copy) NSNumber *part;
 @property(nonatomic, readonly) CarSlot slot;
 - (instancetype)initWithPart:(NSNumber *)part slot:(CarSlot)slot action:(void (^)(void))action;
@@ -226,7 +226,7 @@ static GaragePartState PartState(GarageBuild *build, Profile *profile, CarSlot s
                         alignment:UIStackViewAlignmentFill];
     self.accessibilityLabel = title;
     [self addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { action(); }]
-        forControlEvents:UIControlEventTouchUpInside];
+        forControlEvents:RacePrimaryAction];
     [self addSubview:picture];
     [self addSubview:text];
     [NSLayoutConstraint activateConstraints:@[
@@ -270,7 +270,7 @@ static GaragePartState PartState(GarageBuild *build, Profile *profile, CarSlot s
 }
 @end
 
-@interface GarageSwatch : UIButton
+@interface GarageSwatch : RaceFocusButton
 @property(nonatomic) GaragePaint color;
 @property(nonatomic) BOOL active;
 - (instancetype)initWithColor:(GaragePaint)color action:(void (^)(void))action;
@@ -295,7 +295,7 @@ static GaragePartState PartState(GarageBuild *build, Profile *profile, CarSlot s
     ]];
     self.accessibilityLabel = [NSString stringWithFormat:@"Paint #%06X", color.hex];
     [self addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { action(); }]
-        forControlEvents:UIControlEventTouchUpInside];
+        forControlEvents:RacePrimaryAction];
     return self;
 }
 - (void)setActive:(BOOL)active {

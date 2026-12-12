@@ -30,13 +30,55 @@
 }
 @end
 
-@implementation MenuNavigationController
+@implementation MenuNavigationController {
+#if !TARGET_OS_TV
+    NSTimer *_gamepadMenuTimer;
+    BOOL _aWasPressed;
+#endif
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setNavigationBarHidden:YES animated:NO];
+#if !TARGET_OS_TV
     self.interactivePopGestureRecognizer.delegate = self;
+#endif
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 }
+#if !TARGET_OS_TV
+// UIKit routes Apple TV's focused controls. On touch platforms, a real pad's A
+// button also activates the same visible default action, once per press.
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    _aWasPressed = [self gamepadAPressed];
+    if (_gamepadMenuTimer) return;
+    __weak typeof(self) weak = self;
+    _gamepadMenuTimer = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES
+        block:^(__unused NSTimer *timer) { [weak updateGamepadMenu]; }];
+    [NSRunLoop.mainRunLoop addTimer:_gamepadMenuTimer forMode:NSRunLoopCommonModes];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [_gamepadMenuTimer invalidate];
+    _gamepadMenuTimer = nil;
+}
+- (void)dealloc {
+    [_gamepadMenuTimer invalidate];
+}
+- (BOOL)gamepadAPressed {
+    for (GCController *controller in GCController.controllers)
+        if (controller.extendedGamepad.buttonA.isPressed) return YES;
+    return NO;
+}
+- (void)updateGamepadMenu {
+    BOOL pressed = [self gamepadAPressed];
+    BOOL advanced = pressed && !_aWasPressed;
+    _aWasPressed = pressed;
+    if (!advanced || UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
+        !self.viewIfLoaded.window || self.presentedViewController) return;
+    UIViewController *top = self.topViewController;
+    if ([top isKindOfClass:ScreenController.class]) [(ScreenController *)top activateDefaultAction];
+}
+#endif
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
     return self.viewControllers.count > 1;
 }

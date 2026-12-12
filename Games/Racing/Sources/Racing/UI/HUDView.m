@@ -8,6 +8,8 @@
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
         self.userInteractionEnabled = NO;
+        self.opaque = NO;
+        self.backgroundColor = UIColor.clearColor;
         _position = [UI label:@""
                          font:[UI font:44 weight:UIFontWeightBlack wide:YES]
                         color:UIColor.whiteColor
@@ -61,7 +63,7 @@
         [NSLayoutConstraint activateConstraints:@[
             [_position.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
             [_position.topAnchor constraintEqualToAnchor:safe.topAnchor constant:2],
-            [_positionOf.leadingAnchor constraintEqualToAnchor:_position.trailingAnchor constant:4],
+            [_positionOf.leadingAnchor constraintEqualToAnchor:_position.trailingAnchor constant:7],
             [_positionOf.lastBaselineAnchor constraintEqualToAnchor:_position.lastBaselineAnchor],
             [_lap.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-64],
             [_lap.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
@@ -93,7 +95,7 @@
 }
 - (void)update:(HUDState *)state {
     _position.text = [NSString stringWithFormat:@"%ld", (long)state.position];
-    _positionOf.text = [NSString stringWithFormat:@"/%ld", (long)state.count];
+    _positionOf.text = [NSString stringWithFormat:@"/ %ld", (long)state.count];
     _lap.text = [NSString stringWithFormat:@"LAP %ld/%ld", (long)state.lap, (long)state.laps];
     _time.text = [UI time:@(state.raceTime)];
     _speed.text = [NSString stringWithFormat:@"%d", (int)state.speedKMH];

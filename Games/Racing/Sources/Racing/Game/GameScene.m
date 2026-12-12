@@ -1,6 +1,9 @@
 #import "../Racing.h"
 #import "World.h"
 #import "RaceCountdownDisplay.h"
+#if ARCLINE_LIVE_CAPTURE
+#import "TrackRecordingCamera.h"
+#endif
 
 @implementation Entrant
 - (instancetype)initWithName:(NSString *)name design:(CarDesign *)design {
@@ -247,6 +250,11 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
     SplitMix64 _rng;
     NSInteger _lastTick;
     SCNCamera *_camera;
+#if ARCLINE_LIVE_CAPTURE
+    TrackRecordingCamera _captureCamera;
+    BOOL _captureCameraStarted;
+    float _captureStart;
+#endif
     RaceCountdownDisplay *_countdownDisplay;
     simd_float3 _cameraForward;
     BOOL _hasCameraForward;
@@ -276,6 +284,13 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
         _track = [[TrackPath alloc] initWithDefinition:_config.definition spacing:2];
         _rng = SplitMix64Make(4242);
         _cameraFOV = ChaseBaseFOV;
+#if ARCLINE_LIVE_CAPTURE
+        NSUserDefaults *capture = NSUserDefaults.standardUserDefaults;
+        NSString *angle = [capture stringForKey:@"captureAngle"];
+        NSUInteger index = [@[ @"chase", @"left", @"right", @"trackside", @"drone" ] indexOfObject:angle ?: @"chase"];
+        _captureCamera = index == NSNotFound ? TrackCameraChase : (TrackRecordingCamera)index;
+        _captureStart = [capture floatForKey:@"captureStart"];
+#endif
         _demoSpeed = 30;
         _driverInput = CarInputMake(0, 0, 0, NO);
         _lock = [NSLock new];
@@ -424,6 +439,9 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
         [_laneTimers addObject:@(3 + i * 1.7f)];
     }
     _raceTime = 0;
+#if ARCLINE_LIVE_CAPTURE
+    _captureCameraStarted = NO;
+#endif
     [_steerHistory removeAllObjects];
     _hasCameraForward = NO;
     _cameraLead = 0;
@@ -903,6 +921,14 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 2.25f, ChaseBaseFOV = 84;
         runAction:[SCNAction sequence:@[ [SCNAction waitForDuration:1], [SCNAction removeFromParentNode] ]]];
 }
 - (void)updateCamera:(float)dt {
+#if ARCLINE_LIVE_CAPTURE
+    if (_captureCamera != TrackCameraChase && _phase == RaceRacing && _raceTime >= _captureStart) {
+        FollowBroadcast(_cameraNode, self, _captureCamera, !_captureCameraStarted);
+        _captureCameraStarted = YES;
+        _camera.fieldOfView = _captureCamera == TrackCameraDrone ? 68 : 61;
+        return;
+    }
+#endif
     Car *car = self.player;
     PathSample frame = [_track frameAt:car.s];
     float lead = fmaxf(-.5f, fminf(.5f, car.yawRate * .5f));
