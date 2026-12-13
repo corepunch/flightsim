@@ -65,7 +65,7 @@ setback, roof size, entrance and four elevations from the lot. A floor fits a
 whole number of window bays into its available width. A measured elevation
 supplies calibrated bay positions from the photograph. Both sources feed
 `WindowShell.opening` in metres. Only the surrounding wall UVs and layout
-inputs differ. The same opening builds its jambs, sash, concrete sill, glass
+inputs differ. The same opening builds its jambs, sash, plastered sill, glass
 and interior treatment. A solid doorway has `door: true` in the catalogue.
 
 [WindowRooms.swift](Swift/WindowRooms.swift) batches room geometry and
@@ -99,8 +99,9 @@ its radiance independently of the angle-dependent opacity. This approximates
 a dark opposite wall without a live reflected scene.
 
 The horizon bake reuses ray intersections up each wall column. Local recess
-and sill AO multiply this exposure. The sill wraps the same concrete photo
-over its top, front, ends and underside in metres. Contact shade tapers at the
+and sill AO multiply this exposure. Both detail levels use the fine wall
+plaster at its original brightness. The grain wraps over the top, front,
+ends and underside in metres. Contact shade tapers at the
 ends and fades within 1.6 times the projection. See [ground AO](STREETS.md#static-vertex-ao).
 
 ## Surface scale and contact shading
@@ -141,10 +142,10 @@ save it as `{id}.jpg`. Preserve the source photos unmodified.
 | --- | --- | --- |
 | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Rob Tuytel | Alley return and brick terraces, 2 m repeat |
 | [Brick Wall 001](https://polyhaven.com/a/brick_wall_001) | Dimitrios Savva, processed by Rob Tuytel | Chipped brick, 14 courses over 2 m |
-| [Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) | Charlotte Baglioni | Plaster, sash, reveals and cornice, 2 m |
+| [Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) | Charlotte Baglioni | Plaster, sash, reveals, window sills and cornice, 2 m |
 | [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004) | Charlotte Baglioni, processed by Dario Barresi | Painted block and ledges, 2 m |
 | [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006) | Charlotte Baglioni, processed by Dario Barresi | Cast wall, fascia and roof, 2 m |
-| [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck and window sills, 2 m |
+| [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck and interior floors, 2 m. Also supplies grain for wall weathering and roads. |
 | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel | Metalwork, 2 m |
 
 The remaining two JPGs are crops from Scouser's CC0 collection linked above.

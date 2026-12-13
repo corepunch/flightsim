@@ -189,6 +189,9 @@ import simd
             precondition(image.width == 512 && image.height == 512)
             precondition(CGFloat(image.width)*matrix.m11 == 256 && CGFloat(image.height)*matrix.m22 == 256)
         }
+        precondition(ArchitecturePhotos.sill.name?.hasSuffix("/plastered_wall_02.jpg") == true
+                     && ArchitecturePhotos.sill.shaderModifiers?[.surface] == nil,
+                     "Sills should use the fine plaster finish without a brightness boost")
         let ledge = HarborAOBox(low:[-2,0,-0.05],high:[2,0.16,0.12])
         func under(_ distance: Float, _ solids: [HarborAOBox]) -> Float {
             solids.withUnsafeBufferPointer {

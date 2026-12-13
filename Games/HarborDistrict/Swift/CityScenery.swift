@@ -213,15 +213,8 @@ enum ArchitecturePhotos {
     private static let painted = photo("concrete_wall_004")
     private static let cast = photo("concrete_wall_006")
     private static let deck = photo("concrete_floor_02")
-    static let sill: SCNMaterial = {
-        let m = deck.copy() as! SCNMaterial
-        // Keep the concrete pale without bleaching out the aggregate.
-        m.shaderModifiers = [.surface:"""
-        #pragma body
-        _surface.diffuse.rgb *= float3(2.6,2.52,2.4);
-        """]
-        return m
-    }()
+    // The thin lip picks up its contrast from the light and contact shade.
+    static let sill = plaster
     // Break up repeated courses at two scales using the actual staining and
     // mineral grain of the concrete photographs. All samples stay in wall space.
     private static func weathered(_ base: SCNMaterial, wear: Float) -> SCNMaterial {
