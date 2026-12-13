@@ -53,7 +53,7 @@
 - (void)flagsChanged:(NSEvent *)event { [self.input flagsChanged:event]; }
 
 - (void)setOverlaySKScene:(SKScene *)scene {
-    if (![scene isKindOfClass:HUD.class]) [self releaseMouse];
+    if (![scene isKindOfClass:HUD.class] && (!self.input.relativeMouseLook || !scene)) [self releaseMouse];
     [super setOverlaySKScene:scene];
     // A new screen learns where the pointer already rests.
     NSPoint p = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
@@ -118,6 +118,11 @@
 
 // A mouse press is a click straight away; screens act on press.
 - (void)mouseDown:(NSEvent *)event {
+    if (self.input.relativeMouseLook && self.overlaySKScene) {
+        if (!self.input.mouseCaptured) { [self captureMouse]; return; }
+        [self.input setMouseFire:YES];
+        return;
+    }
     if ([self screenShown]) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         [self push:PointerEventDown at:p delta:0];

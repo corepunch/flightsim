@@ -1,0 +1,350 @@
+import Foundation
+import SceneKit
+import CoreGraphics
+import ImageIO
+
+private enum VehicleMaterial: String, Decodable, Hashable {
+    case body, window, interior, rubber, grille, chrome, headlamp, amber, tail
+}
+
+private struct VehicleMesh: Decodable {
+    struct Part: Decodable {
+        let material: VehicleMaterial
+        let positions, normals: [Float]
+        let uvs: [Float]?
+        let indices: [UInt32]
+        let ambientOcclusion: [Float]?
+    }
+    let version: Int
+    let atlas: String
+    let wheelRadius, wheelWidth: Float
+    let wheelCenters: [[Float]]
+    let reflectionMap: String
+    let solidPanelFinish: Bool
+    let parts: [Part]
+    let farParts: [Part]
+}
+
+private enum VehicleArtError: Error {
+    case malformedMesh, missingAtlas
+}
+
+final class VehicleArt {
+    /// Styles select paint only. All actors share the same required, cooked LOD pair.
+    static func requiredSedan() -> VehicleArt {
+        let path = "Games/HarborDistrict/Data/Vehicles"
+        let base = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main.resourceURL! :
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let directory = base.appendingPathComponent(path, isDirectory:true)
+        do { return try VehicleArt(directory:directory) }
+        catch { fatalError("Invalid required vehicle at \(directory.path): \(error)") }
+    }
+
+    let radius, wheelbase: Float
+    fileprivate let wheelCenters: [SIMD3<Float>]
+    fileprivate let body, distantBody: [SCNGeometry]
+    fileprivate let wheel: SCNGeometry
+    private var paintedBodies: [UInt32: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
+
+    convenience init(directory: URL) throws {
+        let data = try Data(contentsOf:directory.appendingPathComponent("harbor-panel-sedan.json"))
+        try self.init(mesh:JSONDecoder().decode(VehicleMesh.self,from:data),directory:directory)
+    }
+
+    private init(mesh: VehicleMesh, directory: URL) throws {
+        guard mesh.version == 1, (0.18...0.6).contains(mesh.wheelRadius),
+              (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
+              mesh.solidPanelFinish,
+              !mesh.atlas.isEmpty, mesh.atlas == URL(fileURLWithPath: mesh.atlas).lastPathComponent,
+              mesh.wheelCenters.allSatisfy({ $0.count == 3 && $0.allSatisfy { $0.isFinite && abs($0) < 4 } }),
+              mesh.wheelCenters.filter({ $0[2] < 0 }).count == 2 else { throw VehicleArtError.malformedMesh }
+        radius = mesh.wheelRadius
+        let zs = mesh.wheelCenters.map { $0[2] }
+        wheelbase = zs.max()! - zs.min()!
+        wheelCenters = mesh.wheelCenters.map { [$0[0], $0[1], $0[2]] }
+        let url = directory.appendingPathComponent(mesh.atlas)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 1024, image.height == 256
+        else { throw VehicleArtError.missingAtlas }
+        let environment: [CGImage] = {
+            let name = mesh.reflectionMap
+            guard name == URL(fileURLWithPath:name).lastPathComponent,
+                  let probe = CGImageSourceCreateWithURL(directory.appendingPathComponent(name) as CFURL, nil),
+                  let strip = CGImageSourceCreateImageAtIndex(probe, 0, nil),
+                  strip.height == 64, strip.width == 6 * strip.height else { return [] }
+            return (0..<6).compactMap { strip.cropping(to:CGRect(x:$0*strip.height,y:0,width:strip.height,height:strip.height)) }
+        }()
+        guard environment.count == 6 else { throw VehicleArtError.missingAtlas }
+        var palette: [VehicleMaterial: SCNMaterial] = [:]
+        func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
+            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior]) else { throw VehicleArtError.malformedMesh }
+            return try parts.map { part in
+                let count = part.positions.count / 3
+                guard count > 0, count <= 65_536,
+                      part.positions.count == 3 * count, part.normals.count == 3 * count,
+                      (part.material == .interior ? part.uvs?.count == 2 * count : part.uvs == nil),
+                      part.material != .body || part.ambientOcclusion != nil,
+                      !part.indices.isEmpty, part.indices.count.isMultiple(of: 3), part.indices.count <= 196_608,
+                      part.indices.allSatisfy({ $0 < count }),
+                      part.positions.allSatisfy({ abs($0) < 12 }), part.normals.allSatisfy({ abs($0) <= 1.01 }),
+                      part.uvs?.allSatisfy({ (0...1).contains($0) }) ?? true else { throw VehicleArtError.malformedMesh }
+                func xyz(_ values: [Float], at i: Int) -> SCNVector3 {
+                    SCNVector3(SIMD3<Float>(values[3*i], values[3*i+1], values[3*i+2]))
+                }
+                let positions = (0..<count).map { xyz(part.positions, at: $0) }
+                let normals = (0..<count).map { xyz(part.normals, at: $0) }
+                let index = SCNGeometryElement(indices: part.indices.map(UInt16.init), primitiveType: .triangles)
+                var sources = [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals)]
+                if let uv = part.uvs {
+                    let tex = (0..<count).map { CGPoint(x:CGFloat(uv[2*$0]),y:CGFloat(uv[2*$0+1])) }
+                    sources.append(SCNGeometrySource(textureCoordinates:tex))
+                }
+                if let ao = part.ambientOcclusion {
+                    guard ao.count == count, ao.allSatisfy({ (0.88...1).contains($0) }) else {
+                        throw VehicleArtError.malformedMesh
+                    }
+                    // Store object-space contact shade at the vertices rather than
+                    // breaking the shared paint atlas into unique per-panel islands.
+                    let color = ao.map { SIMD4<Float>($0,$0,$0,1) }
+                    let data = color.withUnsafeBufferPointer { Data(buffer:$0) }
+                    sources.append(SCNGeometrySource(data:data, semantic:.color, vectorCount:count,
+                        usesFloatComponents:true, componentsPerVector:4, bytesPerComponent:4,
+                        dataOffset:0, dataStride:MemoryLayout<SIMD4<Float>>.stride))
+                }
+                let geometry = SCNGeometry(sources:sources,elements:[index])
+                let material = palette[part.material] ?? Self.surface(image, as: part.material, environment: environment)
+                palette[part.material] = material
+                geometry.firstMaterial = material
+                geometry.name = "Vehicle:\(part.material.rawValue)"
+                return geometry
+            }
+        }
+        body = try geometrySet(mesh.parts)
+        distantBody = try geometrySet(mesh.farParts)
+        let wheelMaps = [0,2,3,3].compactMap { x in
+            image.cropping(to:CGRect(x:x*256+8,y:8,width:240,height:240))
+        }
+        guard wheelMaps.count == 4 else { throw VehicleArtError.missingAtlas }
+        let nearWheel = Self.makeWheel(radius: mesh.wheelRadius, width: mesh.wheelWidth, detail: true, maps: wheelMaps)
+        nearWheel.levelsOfDetail = [SCNLevelOfDetail(geometry: Self.makeWheel(radius: mesh.wheelRadius,
+            width: mesh.wheelWidth, detail: false, maps: wheelMaps), worldSpaceDistance: 28)]
+        wheel = nearWheel
+    }
+
+    private static func surface(_ atlas: CGImage, as surface: VehicleMaterial, environment: [CGImage]) -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .blinn
+        if surface == .interior {
+            material.diffuse.contents = atlas
+            material.diffuse.mipFilter = .linear
+            material.diffuse.minificationFilter = .linear
+            material.diffuse.magnificationFilter = .linear
+            material.diffuse.maxAnisotropy = 4
+        } else {
+            let rgb: UInt32
+            switch surface {
+            case .body: rgb = Paint.defaultColor
+            case .window: rgb = 0xA7BEC7
+            case .headlamp: rgb = 0xDEE7E6
+            case .amber: rgb = 0xDB8A31
+            case .tail: rgb = 0xA92428
+            case .rubber: rgb = 0x31373B
+            case .grille: rgb = 0x24292B
+            case .chrome: rgb = 0xA4ADB2
+            case .interior: rgb = 0x707476
+            }
+            material.diffuse.contents = Paint.color(rgb)
+        }
+        let (level, tightness): (CGFloat, CGFloat)
+        switch surface {
+        case .body: (level, tightness) = (0.26, 0.60)
+        case .window:
+            (level, tightness) = (0.59, 0.89)
+            material.blendMode = .alpha
+            material.transparencyMode = .aOne
+            material.transparency = 0.19
+            material.writesToDepthBuffer = false
+            material.readsFromDepthBuffer = true
+        case .interior: (level, tightness) = (0.08, 0.23)
+        case .headlamp, .amber, .tail: (level, tightness) = (0.32, 0.67)
+        case .rubber, .grille: (level, tightness) = (0.11, 0.37)
+        case .chrome: (level, tightness) = (0.53, 0.82)
+        }
+        if environment.count == 6 && (surface == .body || surface == .window) {
+            material.reflective.contents = environment
+            material.reflective.intensity = surface == .window ? 0.075 : 0.16
+            material.reflective.mipFilter = .linear
+            material.fresnelExponent = surface == .window ? 2.8 : 1.45
+        }
+        material.specular.contents = CGColor(gray: level, alpha: 1)
+        material.shininess = tightness
+        return material
+    }
+
+    /// Rounded rubber, inset steel, machined lip, wheel spokes and center cap
+    /// form a single mesh with a few draw surfaces, shared by every wheel.
+    private static func makeWheel(radius: Float, width: Float, detail: Bool, maps: [CGImage]) -> SCNGeometry {
+        let h = width / 2
+        let n = detail ? 24 : 12
+        let tau = Float.pi * 2
+        var pos: [SCNVector3] = []
+        var norms: [SCNVector3] = []
+        var pieces = [[UInt16]](repeating: [], count: 4)
+        func add(_ p: SIMD3<Float>, normal: SIMD3<Float>) -> UInt16 {
+            let i = UInt16(pos.count)
+            pos.append(SCNVector3(p)); norms.append(SCNVector3(normal))
+            return i
+        }
+        func p(_ x: Float, _ radial: Float, _ a: Float) -> SIMD3<Float> { [x, cos(a)*radial, sin(a)*radial] }
+        // Each profile starts at the inboard edge of the tire and rolls
+        // over the shoulder to the outboard sidewall. Both faces are complete.
+        func surface(_ group: Int, _ profile: [(x: Float, scale: Float)], grooves: Bool = false) {
+            var rings: [[UInt16]] = []
+            for (j, ring) in profile.enumerated() {
+                let prev = profile[max(0,j-1)], next = profile[min(j+1,profile.count-1)]
+                let axial = -(next.scale-prev.scale)*radius
+                let radial = next.x-prev.x
+                let s = hypot(axial,radial)
+                guard s > 0.00001 else { return }
+                rings.append((0..<n).map { i in
+                    let a = tau*Float(i)/Float(n)
+                    let tread: Float = grooves && abs(ring.x) < h*0.82 && i%3 == 0 ? 0.006 : 0
+                    return add(p(ring.x,ring.scale*radius-tread,a), normal:[axial/s, radial/s*cos(a),radial/s*sin(a)])
+                })
+            }
+            for j in 0..<(rings.count-1) {
+                for i in 0..<n {
+                    let k = (i+1)%n, a = rings[j][i], b = rings[j][k], c = rings[j+1][i], d = rings[j+1][k]
+                    pieces[group] += [a,b,c,b,d,c]
+                }
+            }
+        }
+        let shoulder: Float = h * 0.76
+        let treadEdge: Float = h * 0.50
+        let coarseEdge: Float = h * 0.72
+        let smooth: [(x: Float, scale: Float)] = [(-h,0.64),(-h,0.88),(-shoulder,0.975),(-treadEdge,1),
+                                                 (treadEdge,1),(shoulder,0.975),(h,0.88),(h,0.64)]
+        let coarse: [(x: Float, scale: Float)] = [(-h,0.62),(-h,0.89),(-coarseEdge,1),
+                                                 (coarseEdge,1),(h,0.89),(h,0.62)]
+        let profile = detail ? smooth : coarse
+        surface(0, profile, grooves:detail)
+        for side: Float in [-1,1] {
+            func lip(_ group: Int, _ profile: [(Float,Float)]) {
+                let ring = profile.map { (x: $0.0*side, scale: $0.1) }
+                surface(group, side > 0 ? ring : ring.reversed())
+            }
+            lip(2, [(h*0.98,0.69),(h*1.025,0.63),(h*1.025,detail ? 0.57 : 0.001)])
+            lip(1, [(h*0.78,0.58),(h*0.78,0.04)])
+            lip(3, [(h*0.93,0.24),(h*1.035,0.19),(h*1.07,0.07),(h*1.07,0.001)])
+            for j in 0..<(detail ? 8 : 0) {
+                let a = tau*Float(j)/8
+                let x = h*0.94*side
+                let norm = SIMD3<Float>(side,0,0)
+                let q = [p(x,0.18*radius,a-0.21),p(x,0.55*radius,a-0.09),
+                         p(x,0.53*radius,a+0.15),p(x,0.18*radius,a+0.20)].map { add($0, normal:norm) }
+                pieces[2] += side > 0 ? [q[0],q[1],q[2],q[0],q[2],q[3]] : [q[0],q[2],q[1],q[0],q[3],q[2]]
+            }
+        }
+        var sources = [SCNGeometrySource(vertices:pos), SCNGeometrySource(normals:norms)]
+        let scale = 0.47/CGFloat(radius)
+        sources.append(SCNGeometrySource(textureCoordinates:pos.map {
+            CGPoint(x:0.5+CGFloat($0.z)*scale,y:0.5-CGFloat($0.y)*scale)
+        }))
+        let geometry = SCNGeometry(sources:sources,
+            elements:pieces.map { SCNGeometryElement(indices:$0,primitiveType:.triangles) })
+        geometry.materials = maps.enumerated().map { index,map in
+            let m = SCNMaterial()
+            m.lightingModel = .blinn
+            m.diffuse.contents = map
+            m.diffuse.mipFilter = .linear
+            m.diffuse.maxAnisotropy = 4
+            if index == 0 { m.multiply.contents = CGColor(gray:0.52,alpha:1) }
+            if index == 3 { m.multiply.contents = CGColor(gray:0.71,alpha:1) }
+            m.specular.contents = CGColor(gray:index == 2 ? 0.44 : 0.08,alpha:1)
+            m.shininess = index == 2 ? 0.62 : 0.28
+            return m
+        }
+        geometry.name = "Vehicle:wheel"
+        return geometry
+    }
+
+    enum Paint {
+        static let defaultColor: UInt32 = 0x407786
+        private static let traffic: [UInt32] = [defaultColor, 0x733E45, 0x898273, 0x445C6E, 0x667454]
+        static func trafficColor(style: Int) -> UInt32 {
+            traffic[(style % traffic.count + traffic.count) % traffic.count]
+        }
+        static func color(_ rgb: UInt32) -> CGColor {
+            CGColor(red:CGFloat((rgb >> 16) & 255)/255,
+                    green:CGFloat((rgb >> 8) & 255)/255,blue:CGFloat(rgb & 255)/255,alpha:1)
+        }
+    }
+
+    private func surfaces(paint rgb: UInt32) -> (near:[SCNGeometry], far:[SCNGeometry]) {
+        let color = rgb & 0xFFFFFF
+        if let pair = paintedBodies[color] { return pair }
+        func recolor(_ geometries: [SCNGeometry]) -> [SCNGeometry] {
+            geometries.map { src in
+                guard src.name == "Vehicle:body", let old = src.firstMaterial,
+                      let geometry = src.copy() as? SCNGeometry,
+                      let material = old.copy() as? SCNMaterial else { return src }
+                material.diffuse.contents = Paint.color(color)
+                geometry.name = src.name
+                geometry.firstMaterial = material
+                return geometry
+            }
+        }
+        let pair=(recolor(body),recolor(distantBody))
+        // Bound cached material variants even if someone scrubs a color picker.
+        if paintedBodies.count >= 24 { paintedBodies.removeAll(keepingCapacity:true) }
+        paintedBodies[color]=pair
+        return pair
+    }
+
+    /// Repaint an existing instance without moving it or rebuilding its mesh.
+    func repaint(_ mounted: Mounted, to rgb: UInt32) {
+        let pair = surfaces(paint:rgb)
+        for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
+            for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
+                node.geometry = geometry
+            }
+        }
+    }
+
+    struct Mounted {
+        let wheels: [(steer: SCNNode, spin: SCNNode, front: Bool)]
+        let near, far: SCNNode
+    }
+
+    /// Only nodes are instanced; spin and steering pivots are independent.
+    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor) -> Mounted {
+        func install(_ geo: [SCNGeometry], as name: String) -> SCNNode {
+            let group = SCNNode()
+            group.name = name
+            for geometry in geo {
+                let node = SCNNode(geometry:geometry)
+                if geometry.name == "Vehicle:window" {
+                    // Draw glass after the opaque cabin, without casting a solid shadow.
+                    node.renderingOrder = 8
+                    node.castsShadow = false
+                }
+                group.addChildNode(node)
+            }
+            root.addChildNode(group)
+            return group
+        }
+        let surfaces = surfaces(paint:paint)
+        let near = install(surfaces.near,as:"Vehicle:near")
+        let far = install(surfaces.far,as:"Vehicle:far")
+        far.isHidden = true
+        let wheels = wheelCenters.map { center -> (steer: SCNNode, spin: SCNNode, front: Bool) in
+            let pivot = SCNNode()
+            pivot.simdPosition = center
+            let spin = SCNNode(geometry: wheel)
+            pivot.addChildNode(spin)
+            root.addChildNode(pivot)
+            return (pivot,spin,center.z < 0)
+        }
+        return Mounted(wheels:wheels,near:near,far:far)
+    }
+}

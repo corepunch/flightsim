@@ -9,6 +9,15 @@ static float Deadzone(float value) {
     return copysignf(fmaxf(fabsf(value) - 0.06f, 0) / 0.94f, value);
 }
 
+static InputButtonEdges ButtonEdge(GCControllerElement *element, GCControllerElement *a,
+                                   GCControllerElement *b, GCControllerElement *x, GCControllerElement *y) {
+    if (element == a) return InputButtonEdgeA;
+    if (element == b) return InputButtonEdgeB;
+    if (element == x) return InputButtonEdgeX;
+    if (element == y) return InputButtonEdgeY;
+    return 0;
+}
+
 #if TARGET_OS_TV
 static BOOL ControllerSupported(GCController *controller) {
     if (controller.extendedGamepad) return YES;
@@ -30,9 +39,8 @@ static GCVirtualController *MakeVirtualController(InputTouchLayout layout) {
     GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
     NSMutableSet *elements = [NSMutableSet setWithArray:@[
         GCInputLeftThumbstick, GCInputRightThumbstick,
-        GCInputButtonA, GCInputButtonB, GCInputButtonY,
+        GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
     ]];
-    if (layout == InputTouchLayoutFlight) [elements addObject:GCInputButtonX];
     config.elements = elements;
     return [GCVirtualController virtualControllerWithConfiguration:config];
 }
@@ -70,6 +78,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     BOOL _boostPush;                    // the on-screen throttle stick is held fully forward
     BOOL _fireTapped, _flying, _active;
     InputAction _controllerActions;
+    InputButtonEdges _heldButtons;
 }
 
 - (instancetype)init {
@@ -211,6 +220,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     _padSource = source;
     os_unfair_lock_lock(&_lock);
     _pad = (ControlState){ .hat = -1 };
+    _heldButtons = 0;
     _throttleRate = 0;
     _boostPush = _fireTapped = NO;
     _controllerActions = 0;
@@ -282,6 +292,11 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     GCControllerButtonInput *menu = buttons[GCInputButtonMenu], *options = buttons[GCInputButtonOptions];
     BOOL roll = l.isPressed && r.isPressed;
     os_unfair_lock_lock(&_lock);
+    if ([element isKindOfClass:GCControllerButtonInput.class]) {
+        InputRecordButton(ButtonEdge(element, a, b, x, y), ((GCControllerButtonInput *)element).isPressed,
+                         _active, &_heldButtons, &_pad.buttonEdges);
+    }
+    _pad.controllerAvailable = YES;
     _pad.leftX = Deadzone(dpad.xAxis.value);
     _pad.leftY = Deadzone(dpad.yAxis.value);
     _pad.yaw = roll ? 0 : _pad.leftX;
@@ -328,10 +343,19 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     BOOL onScreen = _padSource != _controller;
     float pitchSign = onScreen ? 1 : -1;
     os_unfair_lock_lock(&_lock);
+    if ([element isKindOfClass:GCControllerButtonInput.class]) {
+        InputRecordButton(ButtonEdge(element, pad.buttonA, pad.buttonB, pad.buttonX, pad.buttonY),
+                         ((GCControllerButtonInput *)element).isPressed, _active,
+                         &_heldButtons, &_pad.buttonEdges);
+    }
     _pad.leftX = Deadzone(pad.leftThumbstick.xAxis.value);
     _pad.leftY = Deadzone(pad.leftThumbstick.yAxis.value);
     _pad.rightX = Deadzone(pad.rightThumbstick.xAxis.value);
     _pad.rightY = Deadzone(pad.rightThumbstick.yAxis.value);
+    _pad.controllerAvailable = YES;
+    _pad.triggersAvailable = !onScreen;
+    _pad.leftTrigger = pad.leftTrigger.value;
+    _pad.rightTrigger = pad.rightTrigger.value;
     _pad.yaw = _pad.leftX;
     _pad.pitch = Deadzone(pitchSign * pad.leftThumbstick.yAxis.value);
     _pad.roll = Deadzone(pad.rightThumbstick.xAxis.value);
@@ -407,6 +431,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     if (changed) {
         _flying = active;
         _controllerActions = 0;
+        if (!active) { _pad.buttonEdges = 0; _heldButtons = 0; }
     }
     os_unfair_lock_unlock(&_lock);
 #if TARGET_OS_IOS
@@ -417,7 +442,11 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
 - (void)setApplicationActive:(BOOL)active {
     os_unfair_lock_lock(&_lock);
     _active = active;
-    if (!active) _controllerActions = 0;
+    if (!active) {
+        _controllerActions = 0;
+        _pad.buttonEdges = 0;
+        _heldButtons = 0;
+    }
     os_unfair_lock_unlock(&_lock);
 #if TARGET_OS_IOS
     dispatch_async(dispatch_get_main_queue(), ^{ [self updateController]; });
@@ -440,12 +469,13 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     os_unfair_lock_lock(&_lock);
     if (_active && _flying) {
         state = _pad;
+        _pad.buttonEdges = 0;
         state.fire = _pad.fire || _fireTapped;
         _fireTapped = NO;
         _throttle = fminf(fmaxf(_throttle + _throttleRate * 0.75f * dt, 0), 1);
         // Pushing on past full throttle boosts.
         if (_boostPush && _throttle >= 1) state.boost = YES;
-    }
+    } else _pad.buttonEdges = 0;
     state = [[FlightControls shared] applyTo:state];
     state.throttle = _throttle;
     os_unfair_lock_unlock(&_lock);

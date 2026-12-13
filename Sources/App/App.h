@@ -104,6 +104,10 @@ BOOL StoreRatingRequest(void);
 #endif
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions;
 - (void)applicationResignedActive;
+#if TARGET_OS_OSX
+@optional
+@property(nonatomic, readonly) BOOL usesRelativeMouseLook;
+#endif
 @end
 
 // MARK: - Host

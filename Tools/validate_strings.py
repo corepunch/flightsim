@@ -109,6 +109,11 @@ def main():
         for source in (game / "Native").rglob("*.m"):
             # Mode-local keys also occur in ternaries and string arrays.
             content_used.update(re.findall(r'@"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"', source.read_text(encoding="utf-8")))
+        for source in (game / "Swift").rglob("*.swift"):
+            # Swift game modules resolve catalog keys through the typed localization bridge.
+            text = source.read_text(encoding="utf-8")
+            for call in ("L10nString", "notice"):
+                content_used.update(re.findall(r'\b' + call + r'\s*\(\s*"([^"]+)"', text))
         assert content_used <= game_english.keys(), f"{locale}: missing content keys {content_used - game_english.keys()}"
         strings = json.loads(path.read_text(encoding="utf-8")).get("strings")
         assert isinstance(strings, dict), f"{locale}: no strings"

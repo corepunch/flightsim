@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 
-NATIVE := build/Native
+NATIVE := build/Native$(if $(filter HarborDistrict,$(GAME)),/HarborDistrict)
 TOOLCHAIN := $(NATIVE)/toolchain
 # The Mac app ships for Apple silicon only.
 COMMON_FLAGS := -arch arm64 -fobjc-arc -O2 -g -Wall -Wno-unused-function -mmacosx-version-min=13.0
@@ -20,8 +20,14 @@ ENGINE_SOURCES = $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wi
 # name in a generated EngineRegisterPackages (Tools/packages.py). GAME is the
 # one the iOS app is built for.
 GAME_DIRS := $(sort $(patsubst %/game.json,%,$(wildcard Games/*/game.json)) $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
-GAMES := $(notdir $(GAME_DIRS))
 GAME ?= KestrelFrontier
+# Keep explicitly local prototypes out of ordinary product builds.
+ifeq ($(GAME),HarborDistrict)
+GAME_DIRS := Games/HarborDistrict
+else
+GAME_DIRS := $(filter-out Games/HarborDistrict,$(GAME_DIRS))
+endif
+GAMES := $(notdir $(GAME_DIRS))
 MANIFESTS := $(wildcard Games/*/game.json Packages/*/package.json)
 package_folders = $(shell Tools/packages.py folders $(1))
 # A package's Game/ folder runs on the server: it gets the game modules'
@@ -32,14 +38,14 @@ package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call p
 PACKAGES := $(call package_folders,$(GAMES))
 PACKAGE_INCLUDES := $(addprefix -IPackages/,$(PACKAGES))
 # Every game with a module, and the game whose module a game runs (its own, else its base's).
-MODULE_GAMES := $(notdir $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
+MODULE_GAMES := $(notdir $(patsubst %/Game/,%,$(wildcard $(addsuffix /Game/,$(GAME_DIRS)))))
 game_module_of = $(lastword $(shell Tools/packages.py modules $(1)))
 game_flags = -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES) -IGames/$(1)/Game
 MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
 
-ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES)
+ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES) $(if $(filter HarborDistrict,$(GAME)),-I$(NATIVE)/games)
 ENGINE_PCH := $(NATIVE)/engine.pch
-ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameKit StoreKit
+ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameKit GameController StoreKit
 REGISTRATION := $(NATIVE)/Packages.m
 ENGINE_OBJECTS := $(addprefix $(NATIVE)/engine/,$(addsuffix .o,$(ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(NATIVE)/engine/Packages.m.o
@@ -47,6 +53,12 @@ MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MISSION_SOURCES
 game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
+swift_sources = $(wildcard Games/$(1)/Swift/*.swift)
+swift_headers = $(wildcard Games/$(1)/Swift/*.h)
+swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)
+MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-swift.o)
+MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-Swift.h)
+MAC_SWIFT := xcrun --sdk macosx swiftc -sdk "$(shell xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos13.0
 
 .PHONY: all FORCE
 all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier
@@ -62,10 +74,22 @@ $(REGISTRATION): FORCE
 	@Tools/packages.py register "$@" $(GAMES)
 
 # Source directories also trigger relinking when a file or directory is removed.
-$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) Sources Sources/Shared $(ENGINE_DIRS) Packages $(MANIFESTS) Makefile
+$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) Sources Sources/Shared $(ENGINE_DIRS) Packages $(MANIFESTS) Makefile
 	@printf '  Linking %s\n' '$(@F)'
-	@clang $(COMMON_FLAGS) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
+	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
+
+$(NATIVE)/games/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) Sources/Shared/Shared.h Sources/World/World.h Makefile $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
+	@printf '  Compiling Swift game %s\n' '$(GAME)'
+	@mkdir -p "$(@D)"
+	@$(MAC_SWIFT) -O -whole-module-optimization -parse-as-library -module-name $(GAME) \
+		$(call swift_bridge,$(GAME)) -emit-module-path "$(@D)/$(GAME).swiftmodule" \
+		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -c $(call swift_sources,$(GAME)) -o "$@.tmp"
+	@mv "$@.tmp" "$@"
+
+ifeq ($(GAME),HarborDistrict)
+$(NATIVE)/engine/Games/HarborDistrict/Native/HarborMode.m.o: $(MAC_SWIFT_OBJECT)
+endif
 
 define compile
 	@printf '  Compiling %s (%s)\n' '$<' '$(1)'

@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "definitions": [
+    {
+      "id": "warehouse-hall-warehouse-30.8x13.4-h8.5-s5",
+      "kind": "warehouse",
+      "width": 30.8,
+      "depth": 13.4,
+      "height": 8.5,
+      "style": 5
+    },
+    {
+      "id": "warehouse-shed-warehouse-14.9x13.9-h7-s0",
+      "kind": "warehouse",
+      "width": 14.9,
+      "depth": 13.9,
+      "height": 7,
+      "style": 0
+    },
+    {
+      "id": "warehouse-office-office-9.4x8.8-h10-s3",
+      "kind": "office",
+      "width": 9.4,
+      "depth": 8.8,
+      "height": 10,
+      "style": 3
+    },
+    {
+      "id": "terrace-house-terrace-9x13-h9.6-s2",
+      "kind": "terrace",
+      "width": 9.0,
+      "depth": 13.0,
+      "height": 9.6,
+      "style": 2
+    },
+    {
+      "id": "terrace-house-terrace-9x11-h12.6-s0",
+      "kind": "terrace",
+      "width": 9.0,
+      "depth": 11.0,
+      "height": 12.6,
+      "style": 0
+    },
+    {
+      "id": "terrace-house-terrace-9x12-h9.6-s2",
+      "kind": "terrace",
+      "width": 9.0,
+      "depth": 12.0,
+      "height": 9.6,
+      "style": 2
+    },
+    {
+      "id": "terrace-house-terrace-9x13-h9.6-s4",
+      "kind": "terrace",
+      "width": 9.0,
+      "depth": 13.0,
+      "height": 9.6,
+      "style": 4
+    },
+    {
+      "id": "terrace-house-terrace-9x12-h9.6-s1",
+      "kind": "terrace",
+      "width": 9.0,
+      "depth": 12.0,
+      "height": 9.6,
+      "style": 1
+    },
+    {
+      "id": "apartment-court-apartment-9.7x30.8-h15.8-s2",
+      "kind": "apartment",
+      "width": 9.7,
+      "depth": 30.8,
+      "height": 15.8,
+      "style": 2
+    },
+    {
+      "id": "apartment-wing-apartment-18.7x8.8-h12.7-s0",
+      "kind": "apartment",
+      "width": 18.7,
+      "depth": 8.8,
+      "height": 12.7,
+      "style": 0
+    },
+    {
+      "id": "apartment-wing-apartment-16.3x8.8-h12.7-s1",
+      "kind": "apartment",
+      "width": 16.3,
+      "depth": 8.8,
+      "height": 12.7,
+      "style": 1
+    },
+    {
+      "id": "corner-shop-civic-13.2x13.2-h16-s5",
+      "kind": "civic",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 16,
+      "style": 5
+    },
+    {
+      "id": "clinic-annex-commercial-13.2x13.2-h7.5-s0",
+      "kind": "commercial",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 7.5,
+      "style": 0
+    },
+    {
+      "id": "clinic-apartment-apartment-13.4x30.8-h13-s1",
+      "kind": "apartment",
+      "width": 13.4,
+      "depth": 30.8,
+      "height": 13,
+      "style": 1
+    },
+    {
+      "id": "warehouse-hall-warehouse-30.8x16.4-h9.5-s5",
+      "kind": "warehouse",
+      "width": 30.8,
+      "depth": 16.4,
+      "height": 9.5,
+      "style": 5
+    },
+    {
+      "id": "warehouse-shed-warehouse-14.9x10.9-h7-s0",
+      "kind": "warehouse",
+      "width": 14.9,
+      "depth": 10.9,
+      "height": 7,
+      "style": 0
+    },
+    {
+      "id": "corner-shop",
+      "kind": "commercial",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 9.6,
+      "style": 0
+    },
+    {
+      "id": "exchange-office-office-14.8x18.4-h30-s3",
+      "kind": "office",
+      "width": 14.8,
+      "depth": 18.4,
+      "height": 30,
+      "style": 3
+    },
+    {
+      "id": "exchange-shop-commercial-10.9x15.2-h16-s4",
+      "kind": "commercial",
+      "width": 10.9,
+      "depth": 15.2,
+      "height": 16,
+      "style": 4
+    },
+    {
+      "id": "exchange-office-office-17.1x9.4-h19-s5",
+      "kind": "office",
+      "width": 17.1,
+      "depth": 9.4,
+      "height": 19,
+      "style": 5
+    },
+    {
+      "id": "corner-shop-civic-13.2x13.2-h13-s2",
+      "kind": "civic",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 13,
+      "style": 2
+    },
+    {
+      "id": "theatre-shop-commercial-14.8x11-h9.5-s4",
+      "kind": "commercial",
+      "width": 14.8,
+      "depth": 11.0,
+      "height": 9.5,
+      "style": 4
+    },
+    {
+      "id": "apartment-court-apartment-30.8x9.7-h15.8-s2",
+      "kind": "apartment",
+      "width": 30.8,
+      "depth": 9.7,
+      "height": 15.8,
+      "style": 2
+    },
+    {
+      "id": "apartment-wing-apartment-8.8x18.7-h12.7-s0",
+      "kind": "apartment",
+      "width": 8.8,
+      "depth": 18.7,
+      "height": 12.7,
+      "style": 0
+    },
+    {
+      "id": "apartment-wing-apartment-8.8x14.3-h12.7-s1",
+      "kind": "apartment",
+      "width": 8.8,
+      "depth": 14.3,
+      "height": 12.7,
+      "style": 1
+    },
+    {
+      "id": "apartment-wing-apartment-8.8x18.3-h12.7-s1",
+      "kind": "apartment",
+      "width": 8.8,
+      "depth": 18.3,
+      "height": 12.7,
+      "style": 1
+    },
+    {
+      "id": "corner-shop-apartment-13.2x13.2-h22.4-s2",
+      "kind": "apartment",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 22.4,
+      "style": 2
+    },
+    {
+      "id": "exchange-office-office-14.8x15.4-h24-s3",
+      "kind": "office",
+      "width": 14.8,
+      "depth": 15.4,
+      "height": 24,
+      "style": 3
+    },
+    {
+      "id": "exchange-shop-commercial-10.9x15.2-h13-s4",
+      "kind": "commercial",
+      "width": 10.9,
+      "depth": 15.2,
+      "height": 13,
+      "style": 4
+    },
+    {
+      "id": "exchange-office-office-17.1x9.4-h27-s5",
+      "kind": "office",
+      "width": 17.1,
+      "depth": 9.4,
+      "height": 27,
+      "style": 5
+    },
+    {
+      "id": "corner-shop-commercial-13.2x13.2-h10-s4",
+      "kind": "commercial",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 10,
+      "style": 4
+    },
+    {
+      "id": "market-shop-commercial-15.4x9.4-h7.4-s2",
+      "kind": "commercial",
+      "width": 15.4,
+      "depth": 9.4,
+      "height": 7.4,
+      "style": 2
+    },
+    {
+      "id": "market-apartment-apartment-10.4x14.9-h16-s0",
+      "kind": "apartment",
+      "width": 10.4,
+      "depth": 14.9,
+      "height": 16,
+      "style": 0
+    },
+    {
+      "id": "market-office-office-14.4x17.4-h21-s3",
+      "kind": "office",
+      "width": 14.4,
+      "depth": 17.4,
+      "height": 21,
+      "style": 3
+    },
+    {
+      "id": "corner-shop-warehouse-13.2x13.2-h7.5-s2",
+      "kind": "warehouse",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 7.5,
+      "style": 2
+    },
+    {
+      "id": "service-warehouse-warehouse-13.9x16.4-h10-s0",
+      "kind": "warehouse",
+      "width": 13.9,
+      "depth": 16.4,
+      "height": 10,
+      "style": 0
+    },
+    {
+      "id": "service-warehouse-warehouse-23.4x10.4-h8-s5",
+      "kind": "warehouse",
+      "width": 23.4,
+      "depth": 10.4,
+      "height": 8,
+      "style": 5
+    },
+    {
+      "id": "corner-shop-commercial-13.2x13.2-h7.5-s2",
+      "kind": "commercial",
+      "width": 13.2,
+      "depth": 13.2,
+      "height": 7.5,
+      "style": 2
+    },
+    {
+      "id": "service-warehouse-warehouse-30.4x10.4-h8-s5",
+      "kind": "warehouse",
+      "width": 30.4,
+      "depth": 10.4,
+      "height": 8,
+      "style": 5
+    },
+    {
+      "id": "terrace-house-terrace-13x9-h9.6-s4",
+      "kind": "terrace",
+      "width": 13.0,
+      "depth": 9.0,
+      "height": 9.6,
+      "style": 4
+    },
+    {
+      "id": "terrace-house-terrace-11x9-h12.6-s0",
+      "kind": "terrace",
+      "width": 11.0,
+      "depth": 9.0,
+      "height": 12.6,
+      "style": 0
+    },
+    {
+      "id": "terrace-house-terrace-12x9-h9.6-s1",
+      "kind": "terrace",
+      "width": 12.0,
+      "depth": 9.0,
+      "height": 9.6,
+      "style": 1
+    },
+    {
+      "id": "terrace-house-terrace-13x9-h9.6-s2",
+      "kind": "terrace",
+      "width": 13.0,
+      "depth": 9.0,
+      "height": 9.6,
+      "style": 2
+    },
+    {
+      "id": "terrace-house-terrace-12x9-h9.6-s2",
+      "kind": "terrace",
+      "width": 12.0,
+      "depth": 9.0,
+      "height": 9.6,
+      "style": 2
+    },
+    {
+      "id": "warehouse-hall-warehouse-30.8x15.4-h8.5-s5",
+      "kind": "warehouse",
+      "width": 30.8,
+      "depth": 15.4,
+      "height": 8.5,
+      "style": 5
+    },
+    {
+      "id": "warehouse-shed-warehouse-14.9x11.9-h7-s0",
+      "kind": "warehouse",
+      "width": 14.9,
+      "depth": 11.9,
+      "height": 7,
+      "style": 0
+    }
+  ]
+}

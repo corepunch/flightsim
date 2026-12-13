@@ -1,0 +1,748 @@
+{
+  "version": 1,
+  "blocks": [
+    {
+      "id": "mercer-exchange",
+      "column": 1,
+      "row": 1,
+      "surface": "merchant",
+      "plantings": [
+        {
+          "kind": "tree",
+          "x": -40.15,
+          "z": -28.3,
+          "seed": 903
+        },
+        {
+          "kind": "tree",
+          "x": -7.85,
+          "z": -22.75,
+          "seed": 2147
+        },
+        {
+          "kind": "tree",
+          "x": -23.1,
+          "z": -7.95,
+          "seed": 7567
+        },
+        {
+          "kind": "bush",
+          "x": -39.95,
+          "z": -32.1,
+          "seed": 708
+        },
+        {
+          "kind": "bush",
+          "x": -25.6,
+          "z": -7.95,
+          "seed": 8742
+        },
+        {
+          "kind": "bush",
+          "x": -22.1,
+          "z": -7.8,
+          "seed": 2406
+        }
+      ],
+      "furnishings": [
+        {
+          "kind": "bench",
+          "x": 40.3,
+          "z": 35.85,
+          "halfWidth": 0.25,
+          "halfDepth": 0.59,
+          "yaw": 1.57079632679,
+          "lift": 0
+        },
+        {
+          "kind": "bin",
+          "x": 40.3,
+          "z": 37.07,
+          "halfWidth": 0.28,
+          "halfDepth": 0.33,
+          "yaw": 1.57079632679,
+          "lift": 0
+        },
+        {
+          "kind": "stop",
+          "x": 42.14,
+          "z": 34.9,
+          "halfWidth": 0.095,
+          "halfDepth": 0.095,
+          "yaw": 0,
+          "lift": 0
+        },
+        {
+          "kind": "utility",
+          "x": 28.2,
+          "z": 40.23,
+          "halfWidth": 0.26,
+          "halfDepth": 0.22,
+          "yaw": 0,
+          "lift": 0
+        },
+        {
+          "kind": "crate",
+          "x": 17.55,
+          "z": 39.87,
+          "halfWidth": 0.42,
+          "halfDepth": 0.21,
+          "yaw": 0,
+          "lift": 0
+        },
+        {
+          "kind": "crate",
+          "x": 17.55,
+          "z": 39.87,
+          "halfWidth": 0.43,
+          "halfDepth": 0.24,
+          "yaw": 0.065,
+          "lift": 0.35
+        },
+        {
+          "kind": "crate",
+          "x": 18.47,
+          "z": 39.9,
+          "halfWidth": 0.44,
+          "halfDepth": 0.26,
+          "yaw": -0.12,
+          "lift": 0
+        }
+      ]
+    }
+  ],
+  "placements": [
+    {
+      "placementID": "r0c0.freight-hall",
+      "definitionID": "warehouse-hall-warehouse-30.8x13.4-h8.5-s5",
+      "x": -72.0,
+      "z": -80.7,
+      "yaw": 0,
+      "seed": 0
+    },
+    {
+      "placementID": "r0c0.sorting-shed",
+      "definitionID": "warehouse-shed-warehouse-14.9x13.9-h7-s0",
+      "x": -79.95,
+      "z": -63.55,
+      "yaw": 0,
+      "seed": 1
+    },
+    {
+      "placementID": "r0c0.street-office",
+      "definitionID": "warehouse-office-office-9.4x8.8-h10-s3",
+      "x": -61.3,
+      "z": -61.0,
+      "yaw": 0,
+      "seed": 2
+    },
+    {
+      "placementID": "r0c1.house-0-0",
+      "definitionID": "terrace-house-terrace-9x13-h9.6-s2",
+      "x": -34.9,
+      "z": -80.9,
+      "yaw": 0,
+      "seed": 3
+    },
+    {
+      "placementID": "r0c1.house-0-1",
+      "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
+      "x": -24.0,
+      "z": -81.9,
+      "yaw": 0,
+      "seed": 4
+    },
+    {
+      "placementID": "r0c1.house-0-2",
+      "definitionID": "terrace-house-terrace-9x12-h9.6-s2",
+      "x": -13.100000000000001,
+      "z": -81.4,
+      "yaw": 0,
+      "seed": 5
+    },
+    {
+      "muralSide": 3,
+      "placementID": "r0c1.house-1-0",
+      "definitionID": "terrace-house-terrace-9x13-h9.6-s4",
+      "x": -34.9,
+      "z": -63.1,
+      "yaw": 0,
+      "seed": 6
+    },
+    {
+      "placementID": "r0c1.house-1-1",
+      "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
+      "x": -24.0,
+      "z": -62.1,
+      "yaw": 0,
+      "seed": 7
+    },
+    {
+      "placementID": "r0c1.house-1-2",
+      "definitionID": "terrace-house-terrace-9x12-h9.6-s1",
+      "x": -13.100000000000001,
+      "z": -62.6,
+      "yaw": 0,
+      "seed": 8
+    },
+    {
+      "placementID": "r0c2.court-back",
+      "definitionID": "apartment-court-apartment-9.7x30.8-h15.8-s2",
+      "x": 13.45,
+      "z": -72.0,
+      "yaw": 0,
+      "seed": 9
+    },
+    {
+      "placementID": "r0c2.court-west",
+      "definitionID": "apartment-wing-apartment-18.7x8.8-h12.7-s0",
+      "x": 30.049999999999997,
+      "z": -83.0,
+      "yaw": 0,
+      "seed": 10
+    },
+    {
+      "placementID": "r0c2.court-east",
+      "definitionID": "apartment-wing-apartment-16.3x8.8-h12.7-s1",
+      "x": 28.85,
+      "z": -61.0,
+      "yaw": 0,
+      "seed": 11
+    },
+    {
+      "placementID": "r0c3.corner",
+      "definitionID": "corner-shop-civic-13.2x13.2-h16-s5",
+      "x": 62.8,
+      "z": -81.2,
+      "yaw": 0,
+      "seed": 12
+    },
+    {
+      "placementID": "r0c3.south-clinic",
+      "definitionID": "clinic-annex-commercial-13.2x13.2-h7.5-s0",
+      "x": 62.8,
+      "z": -62.8,
+      "yaw": 0,
+      "seed": 13
+    },
+    {
+      "placementID": "r0c3.east-apartment",
+      "definitionID": "clinic-apartment-apartment-13.4x30.8-h13-s1",
+      "x": 80.7,
+      "z": -72.0,
+      "yaw": 0,
+      "seed": 14
+    },
+    {
+      "placementID": "r1c0.freight-hall",
+      "definitionID": "warehouse-hall-warehouse-30.8x16.4-h9.5-s5",
+      "x": -72.0,
+      "z": -31.2,
+      "yaw": 0,
+      "seed": 15
+    },
+    {
+      "muralSide": 0,
+      "placementID": "r1c0.sorting-shed",
+      "definitionID": "warehouse-shed-warehouse-14.9x10.9-h7-s0",
+      "x": -79.95,
+      "z": -14.049999999999997,
+      "yaw": 0,
+      "seed": 16
+    },
+    {
+      "placementID": "r1c0.street-office",
+      "definitionID": "warehouse-office-office-9.4x8.8-h10-s3",
+      "x": -61.3,
+      "z": -13.0,
+      "yaw": 0,
+      "seed": 17
+    },
+    {
+      "placementID": "r1c1.corner",
+      "definitionID": "corner-shop",
+      "x": -14.8,
+      "z": -14.8,
+      "yaw": 0,
+      "seed": 18
+    },
+    {
+      "placementID": "r1c1.east-office",
+      "definitionID": "exchange-office-office-14.8x18.4-h30-s3",
+      "x": -32.0,
+      "z": -17.8,
+      "yaw": 0,
+      "seed": 19
+    },
+    {
+      "placementID": "r1c1.south-shop",
+      "definitionID": "exchange-shop-commercial-10.9x15.2-h16-s4",
+      "x": -14.05,
+      "z": -31.8,
+      "yaw": 0,
+      "seed": 20
+    },
+    {
+      "placementID": "r1c1.south-office",
+      "definitionID": "exchange-office-office-17.1x9.4-h19-s5",
+      "x": -30.85,
+      "z": -34.7,
+      "yaw": 0,
+      "seed": 21
+    },
+    {
+      "placementID": "r1c2.corner",
+      "definitionID": "corner-shop-civic-13.2x13.2-h13-s2",
+      "x": 14.8,
+      "z": -14.8,
+      "yaw": 0,
+      "seed": 22
+    },
+    {
+      "placementID": "r1c2.east-shop",
+      "definitionID": "theatre-shop-commercial-14.8x11-h9.5-s4",
+      "x": 32.0,
+      "z": -14.100000000000001,
+      "yaw": 0,
+      "seed": 23
+    },
+    {
+      "placementID": "r1c3.court-back",
+      "definitionID": "apartment-court-apartment-30.8x9.7-h15.8-s2",
+      "x": 72.0,
+      "z": -34.55,
+      "yaw": 0,
+      "seed": 24
+    },
+    {
+      "placementID": "r1c3.court-west",
+      "definitionID": "apartment-wing-apartment-8.8x18.7-h12.7-s0",
+      "x": 61.0,
+      "z": -17.950000000000003,
+      "yaw": 0,
+      "seed": 25
+    },
+    {
+      "muralSide": 0,
+      "placementID": "r1c3.court-east",
+      "definitionID": "apartment-wing-apartment-8.8x14.3-h12.7-s1",
+      "x": 83.0,
+      "z": -20.15,
+      "yaw": 0,
+      "seed": 26
+    },
+    {
+      "placementID": "r2c0.court-back",
+      "definitionID": "apartment-court-apartment-30.8x9.7-h15.8-s2",
+      "x": -72.0,
+      "z": 13.45,
+      "yaw": 0,
+      "seed": 27
+    },
+    {
+      "placementID": "r2c0.court-west",
+      "definitionID": "apartment-wing-apartment-8.8x18.7-h12.7-s0",
+      "x": -83.0,
+      "z": 30.049999999999997,
+      "yaw": 0,
+      "seed": 28
+    },
+    {
+      "placementID": "r2c0.court-east",
+      "definitionID": "apartment-wing-apartment-8.8x18.3-h12.7-s1",
+      "x": -61.0,
+      "z": 29.85,
+      "yaw": 0,
+      "seed": 29
+    },
+    {
+      "placementID": "r2c1.corner",
+      "definitionID": "corner-shop-apartment-13.2x13.2-h22.4-s2",
+      "x": -14.8,
+      "z": 14.8,
+      "yaw": 0,
+      "seed": 30
+    },
+    {
+      "placementID": "r2c1.east-office",
+      "definitionID": "exchange-office-office-14.8x15.4-h24-s3",
+      "x": -32.0,
+      "z": 16.3,
+      "yaw": 0,
+      "seed": 31
+    },
+    {
+      "placementID": "r2c1.south-shop",
+      "definitionID": "exchange-shop-commercial-10.9x15.2-h13-s4",
+      "x": -14.049999999999997,
+      "z": 31.799999999999997,
+      "yaw": 0,
+      "seed": 32
+    },
+    {
+      "placementID": "r2c1.south-office",
+      "definitionID": "exchange-office-office-17.1x9.4-h27-s5",
+      "x": -30.85,
+      "z": 34.7,
+      "yaw": 0,
+      "seed": 33
+    },
+    {
+      "muralSide": 2,
+      "placementID": "r2c2.corner",
+      "definitionID": "corner-shop-commercial-13.2x13.2-h10-s4",
+      "x": 14.8,
+      "z": 14.8,
+      "yaw": 0,
+      "seed": 34
+    },
+    {
+      "placementID": "r2c2.east-shop",
+      "definitionID": "market-shop-commercial-15.4x9.4-h7.4-s2",
+      "x": 31.7,
+      "z": 13.3,
+      "yaw": 0,
+      "seed": 35
+    },
+    {
+      "muralSide": 2,
+      "placementID": "r2c2.west-apartment",
+      "definitionID": "market-apartment-apartment-10.4x14.9-h16-s0",
+      "x": 13.8,
+      "z": 31.95,
+      "yaw": 0,
+      "seed": 36
+    },
+    {
+      "placementID": "r2c2.east-office",
+      "definitionID": "market-office-office-14.4x17.4-h21-s3",
+      "x": 32.2,
+      "z": 30.7,
+      "yaw": 0,
+      "seed": 37
+    },
+    {
+      "placementID": "r2c3.corner",
+      "definitionID": "corner-shop-warehouse-13.2x13.2-h7.5-s2",
+      "x": 81.2,
+      "z": 14.8,
+      "yaw": 0,
+      "seed": 38
+    },
+    {
+      "placementID": "r2c3.east-warehouse",
+      "definitionID": "service-warehouse-warehouse-13.9x16.4-h10-s0",
+      "x": 63.55,
+      "z": 16.8,
+      "yaw": 0,
+      "seed": 39
+    },
+    {
+      "placementID": "r2c3.rear-warehouse",
+      "definitionID": "service-warehouse-warehouse-23.4x10.4-h8-s5",
+      "x": 68.3,
+      "z": 34.2,
+      "yaw": 0,
+      "seed": 40
+    },
+    {
+      "placementID": "r3c0.corner",
+      "definitionID": "corner-shop-commercial-13.2x13.2-h7.5-s2",
+      "x": -62.8,
+      "z": 62.8,
+      "yaw": 0,
+      "seed": 41
+    },
+    {
+      "placementID": "r3c0.east-warehouse",
+      "definitionID": "service-warehouse-warehouse-13.9x16.4-h10-s0",
+      "x": -80.45,
+      "z": 64.8,
+      "yaw": 0,
+      "seed": 42
+    },
+    {
+      "placementID": "r3c0.rear-warehouse",
+      "definitionID": "service-warehouse-warehouse-30.4x10.4-h8-s5",
+      "x": -72.2,
+      "z": 82.2,
+      "yaw": 0,
+      "seed": 43
+    },
+    {
+      "placementID": "r3c1.house-0-0",
+      "definitionID": "terrace-house-terrace-13x9-h9.6-s4",
+      "x": -32.9,
+      "z": 61.1,
+      "yaw": 0,
+      "seed": 44
+    },
+    {
+      "placementID": "r3c1.house-0-1",
+      "definitionID": "terrace-house-terrace-11x9-h12.6-s0",
+      "x": -33.9,
+      "z": 72.0,
+      "yaw": 0,
+      "seed": 45
+    },
+    {
+      "placementID": "r3c1.house-0-2",
+      "definitionID": "terrace-house-terrace-12x9-h9.6-s1",
+      "x": -33.4,
+      "z": 82.9,
+      "yaw": 0,
+      "seed": 46
+    },
+    {
+      "placementID": "r3c1.house-1-0",
+      "definitionID": "terrace-house-terrace-13x9-h9.6-s2",
+      "x": -15.100000000000001,
+      "z": 61.1,
+      "yaw": 0,
+      "seed": 47
+    },
+    {
+      "placementID": "r3c1.house-1-1",
+      "definitionID": "terrace-house-terrace-11x9-h12.6-s0",
+      "x": -14.100000000000001,
+      "z": 72.0,
+      "yaw": 0,
+      "seed": 48
+    },
+    {
+      "placementID": "r3c1.house-1-2",
+      "definitionID": "terrace-house-terrace-12x9-h9.6-s2",
+      "x": -14.600000000000001,
+      "z": 82.9,
+      "yaw": 0,
+      "seed": 49
+    },
+    {
+      "muralSide": 3,
+      "placementID": "r3c2.house-0-0",
+      "definitionID": "terrace-house-terrace-9x12-h9.6-s2",
+      "x": 13.100000000000001,
+      "z": 62.6,
+      "yaw": 0,
+      "seed": 50
+    },
+    {
+      "placementID": "r3c2.house-0-1",
+      "definitionID": "terrace-house-terrace-9x13-h9.6-s4",
+      "x": 24.0,
+      "z": 63.1,
+      "yaw": 0,
+      "seed": 51
+    },
+    {
+      "placementID": "r3c2.house-0-2",
+      "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
+      "x": 34.9,
+      "z": 62.1,
+      "yaw": 0,
+      "seed": 52
+    },
+    {
+      "placementID": "r3c2.house-1-0",
+      "definitionID": "terrace-house-terrace-9x12-h9.6-s1",
+      "x": 13.100000000000001,
+      "z": 81.4,
+      "yaw": 0,
+      "seed": 53
+    },
+    {
+      "placementID": "r3c2.house-1-1",
+      "definitionID": "terrace-house-terrace-9x13-h9.6-s2",
+      "x": 24.0,
+      "z": 80.9,
+      "yaw": 0,
+      "seed": 54
+    },
+    {
+      "placementID": "r3c2.house-1-2",
+      "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
+      "x": 34.9,
+      "z": 81.9,
+      "yaw": 0,
+      "seed": 55
+    },
+    {
+      "muralSide": 2,
+      "placementID": "r3c3.freight-hall",
+      "definitionID": "warehouse-hall-warehouse-30.8x15.4-h8.5-s5",
+      "x": 72.0,
+      "z": 64.3,
+      "yaw": 0,
+      "seed": 56
+    },
+    {
+      "placementID": "r3c3.sorting-shed",
+      "definitionID": "warehouse-shed-warehouse-14.9x11.9-h7-s0",
+      "x": 64.05,
+      "z": 81.45,
+      "yaw": 0,
+      "seed": 57
+    },
+    {
+      "placementID": "r3c3.street-office",
+      "definitionID": "warehouse-office-office-9.4x8.8-h10-s3",
+      "x": 82.7,
+      "z": 83.0,
+      "yaw": 0,
+      "seed": 58
+    }
+  ],
+  "businesses": [
+    {
+      "placementID": "r1c2.east-shop",
+      "title": "HARBOR BANK",
+      "subtitle": "SAVINGS   ·   TRUST",
+      "color": 1005393,
+      "signSides": [
+        0
+      ],
+      "bank": true
+    },
+    {
+      "placementID": "r1c2.corner",
+      "title": "THE MARINER",
+      "subtitle": "PICTURE HOUSE",
+      "color": 14595191,
+      "cinema": true,
+      "signSides": [
+        0,
+        3
+      ]
+    },
+    {
+      "placementID": "r1c1.corner",
+      "title": "MERCER DELI",
+      "subtitle": "COFFEE   ·   SANDWICHES",
+      "color": 4028264,
+      "porch": {
+        "halfWidth": 2.2,
+        "depth": 1.55,
+        "ceiling": 2.58,
+        "overhang": 1
+      },
+      "signSides": [
+        0,
+        1
+      ]
+    },
+    {
+      "placementID": "r2c2.corner",
+      "title": "PORTLAND RECORDS",
+      "subtitle": "LPs   /   TAPES   /   CDs",
+      "color": 12283224,
+      "signSides": [
+        3
+      ]
+    },
+    {
+      "placementID": "r2c1.corner",
+      "title": "PARKSIDE HOTEL",
+      "subtitle": "ROOMS BY THE WEEK",
+      "color": 5537174,
+      "signSides": [
+        1
+      ]
+    },
+    {
+      "placementID": "r0c3.corner",
+      "title": "SWEENEY CLINIC",
+      "subtitle": "WALK-IN   ·   OPEN DAILY",
+      "color": 5406589,
+      "signSides": [
+        3
+      ]
+    },
+    {
+      "placementID": "r0c3.south-clinic",
+      "title": "HARBOUR SUPPLY",
+      "subtitle": "WORKWEAR   ·   HARDWARE",
+      "color": 12618327,
+      "signSides": [
+        3
+      ]
+    },
+    {
+      "placementID": "r3c0.corner",
+      "title": "FERRY MARKET",
+      "subtitle": "FRESH PRODUCE",
+      "color": 8160348,
+      "signSides": [
+        1
+      ]
+    },
+    {
+      "placementID": "r2c3.corner",
+      "title": "EAST PORT GARAGE",
+      "subtitle": "SERVICE   ·   TYRES",
+      "color": 9593438,
+      "signSides": [
+        2
+      ]
+    },
+    {
+      "placementID": "r0c2.court-west",
+      "title": "HOTEL MARIS",
+      "subtitle": "BEACHFRONT SUITES",
+      "color": 1455190,
+      "signSides": [
+        2
+      ],
+      "sign": "maris"
+    },
+    {
+      "placementID": "r0c1.house-0-1",
+      "title": "RED CLAW",
+      "subtitle": "SEAFOOD",
+      "color": 10825248,
+      "signSides": [
+        2
+      ],
+      "sign": "redClaw"
+    },
+    {
+      "placementID": "r0c1.house-0-2",
+      "title": "TIDEWAY REALTY",
+      "subtitle": "SALES AND RENTALS",
+      "color": 548956,
+      "signSides": [
+        2
+      ],
+      "sign": "tideway"
+    },
+    {
+      "placementID": "r2c0.court-west",
+      "title": "PALM COURT HOTEL",
+      "subtitle": "ROOMS AND SUITES",
+      "color": 744267,
+      "signSides": [
+        3
+      ],
+      "sign": "palmCourt"
+    },
+    {
+      "placementID": "r3c2.house-1-0",
+      "title": "LUNA PIZZA",
+      "subtitle": "PIZZERIA",
+      "color": 12008228,
+      "signSides": [
+        0
+      ],
+      "sign": "luna"
+    },
+    {
+      "placementID": "r3c2.house-1-1",
+      "title": "BAY REAL ESTATE",
+      "subtitle": "SALES AND LETTINGS",
+      "color": 1459596,
+      "signSides": [
+        0
+      ],
+      "sign": "bay"
+    }
+  ]
+}

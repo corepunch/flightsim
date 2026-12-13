@@ -6,7 +6,7 @@
 # Games/<name>/Game    a game module: all gameplay, behind GameAPI (Sources/Shared/Shared.h)
 # Games/<name>/...     that game's data, levels, campaign and art
 #
-# GAME picks the game the app starts with. iOS ships that game and tvOS ships Kestrel Frontier.
+# GAME picks the game the app starts with. Retail tvOS ships Kestrel Frontier; local prototypes can be built unsigned.
 set -e
 cd "$(dirname "$0")"
 
@@ -41,8 +41,8 @@ case "$1" in
 esac
 if [[ -n $platform ]]; then
     if [[ $platform == appletv* ]]; then
-        if [[ $GAME != KestrelFrontier ]]; then
-            print -u2 "The Apple TV target ships Kestrel Frontier."
+        if [[ $GAME != KestrelFrontier && $GAME != HarborDistrict ]]; then
+            print -u2 "The Apple TV target ships Kestrel Frontier or builds the local Harbor District prototype."
             exit 1
         fi
         mobile=build/tvOS/$platform-$arch
@@ -51,13 +51,15 @@ if [[ -n $platform ]]; then
         mobile=build/iOS/$platform-$arch
         device_family=(--target-device iphone --target-device ipad)
     fi
+    if [[ $GAME == HarborDistrict ]]; then mobile=$mobile/HarborDistrict; fi
     APP=$mobile/$GAME.app
     log "Building for $platform ($arch)"
     make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME"
     export GAMES=$GAME
 else
     log "Checking native targets ($jobs parallel jobs)"
-    make -j "$jobs" all
+    make -j "$jobs" all GAME="$GAME"
+    if [[ $GAME == HarborDistrict ]]; then export GAMES=$GAME; fi
 fi
 
 python3 Tools/terrain-assets.py ${=GAMES}
@@ -97,7 +99,9 @@ if [[ -n $platform ]]; then
 else
     bundle_resources=$APP/Contents/Resources
     mkdir -p "$APP/Contents/MacOS" "$bundle_resources"
-    cp build/Native/KestrelFrontier "$APP/Contents/MacOS/"
+    native=build/Native
+    if [[ $GAME == HarborDistrict ]]; then native=$native/HarborDistrict; fi
+    cp "$native/KestrelFrontier" "$APP/Contents/MacOS/"
     cp Resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
@@ -116,7 +120,11 @@ if [[ $GAME != KestrelFrontier ]]; then
     game_title=$(plutil -extract title raw -o - "Games/$GAME/game.json")
     plutil -replace CFBundleName -string "$game_title" "$info_plist"
     plutil -replace CFBundleDisplayName -string "$game_title" "$info_plist"
-    plutil -replace CFBundleIdentifier -string "com.corepunch.spacefight.${GAME:l}" "$info_plist"
+    if [[ $GAME == HarborDistrict ]]; then
+        plutil -replace CFBundleIdentifier -string "com.corepunch.harbor-prototype" "$info_plist"
+    else
+        plutil -replace CFBundleIdentifier -string "com.corepunch.spacefight.${GAME:l}" "$info_plist"
+    fi
 fi
 if [[ $1 == iphone || $1 == ipad || $1 == appletv ]]; then
     log "Signing and deploying $APP"

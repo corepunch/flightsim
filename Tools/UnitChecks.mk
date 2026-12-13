@@ -49,7 +49,8 @@ $(TOOLCHAIN): FORCE
 
 $(OUT)/Foundation.h: $(RULES)
 	@mkdir -p "$(@D)"
-	@printf '%s\n' '#import <Foundation/Foundation.h>' > "$@"
+	@printf '%s\n' '#import <Foundation/Foundation.h>' '#import <CoreGraphics/CoreGraphics.h>' \
+	    '#include <simd/simd.h>' > "$@"
 
 $(PCH): $(OUT)/Foundation.h $(TOOLCHAIN)
 	@clang $(FLAGS) -x objective-c-header "$<" -o "$@.tmp"

@@ -6,7 +6,7 @@ IOS_MIN := 16.0
 IOS_DEVICE_SDKS := iphoneos appletvos
 TVOS_SDKS := appletvos appletvsimulator
 IOS_ARCH := $(if $(filter $(IOS_DEVICE_SDKS),$(IOS_PLATFORM)),arm64,$(shell uname -m))
-IOS_BUILD := build/$(if $(filter $(TVOS_SDKS),$(IOS_PLATFORM)),tvOS,iOS)/$(IOS_PLATFORM)-$(IOS_ARCH)
+IOS_BUILD := build/$(if $(filter $(TVOS_SDKS),$(IOS_PLATFORM)),tvOS,iOS)/$(IOS_PLATFORM)-$(IOS_ARCH)$(if $(filter HarborDistrict,$(GAME)),/HarborDistrict)
 IOS_CC := xcrun --sdk $(IOS_PLATFORM) clang
 IOS_SYSROOT := $(shell xcrun --sdk $(IOS_PLATFORM) --show-sdk-path)
 ios_deploy_iphoneos := -miphoneos-version-min
@@ -14,7 +14,7 @@ ios_deploy_iphonesimulator := -mios-simulator-version-min
 ios_deploy_appletvos := -mtvos-version-min
 ios_deploy_appletvsimulator := -mtvos-simulator-version-min
 IOS_DEPLOY := $(ios_deploy_$(IOS_PLATFORM))=$(IOS_MIN)
-IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations
+IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations $(if $(filter HarborDistrict,$(GAME)),-I$(IOS_BUILD)/game)
 IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation GameKit StoreKit
 IOS_ENGINE_SOURCES := $(filter-out Games/% %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))     $(wildcard Games/$(GAME)/Native/*.m)
 IOS_PACKAGES := $(call package_folders,$(GAME))
@@ -25,12 +25,32 @@ IOS_ENGINE_OBJECTS := $(addprefix $(IOS_BUILD)/engine/,$(addsuffix .o,$(IOS_ENGI
 IOS_MODULE_OBJECTS := $(addprefix $(IOS_BUILD)/module/,$(addsuffix .o,$(MISSION_SOURCES) $(call package_game_sources,$(IOS_PACKAGES))))
 IOS_GAME_OBJECTS := $(addprefix $(IOS_BUILD)/game/,$(addsuffix .o,$(wildcard Games/$(IOS_MODULE)/Game/*.m)))
 
+ios_swift_target_iphoneos := ios$(IOS_MIN)
+ios_swift_target_iphonesimulator := ios$(IOS_MIN)-simulator
+ios_swift_target_appletvos := tvos$(IOS_MIN)
+ios_swift_target_appletvsimulator := tvos$(IOS_MIN)-simulator
+IOS_SWIFT := xcrun --sdk $(IOS_PLATFORM) swiftc -sdk "$(IOS_SYSROOT)" -target $(IOS_ARCH)-apple-$(ios_swift_target_$(IOS_PLATFORM))
+IOS_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(IOS_BUILD)/game/$(GAME)-swift.o)
+IOS_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(IOS_BUILD)/game/$(GAME)-Swift.h)
+
 .PHONY: ios
 ios: $(IOS_BUILD)/KestrelFrontier
 
-$(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(MANIFESTS) Makefile Tools/iOS.mk
+$(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(MANIFESTS) Makefile Tools/iOS.mk
 	@printf '  Linking %s (%s)\n' '$(@F)' '$(IOS_PLATFORM)'
-	@$(IOS_CC) $(IOS_FLAGS) $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(addprefix -framework ,$(IOS_FRAMEWORKS)) -o "$@"
+	@$(if $(IOS_SWIFT_OBJECT),$(IOS_SWIFT),$(IOS_CC) $(IOS_FLAGS)) $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(addprefix -framework ,$(IOS_FRAMEWORKS)) -o "$@"
+
+$(IOS_BUILD)/game/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/iOS.mk $(TOOLCHAIN) $(if $(wildcard $(IOS_SWIFT_HEADER)),,FORCE)
+	@printf '  Compiling Swift game %s (%s)\n' '$(GAME)' '$(IOS_PLATFORM)'
+	@mkdir -p "$(@D)"
+	@$(IOS_SWIFT) -O -whole-module-optimization -parse-as-library -module-name $(GAME) \
+		$(call swift_bridge,$(GAME)) -emit-module-path "$(@D)/$(GAME).swiftmodule" \
+		-emit-objc-header-path "$(IOS_SWIFT_HEADER)" -c $(call swift_sources,$(GAME)) -o "$@.tmp"
+	@mv "$@.tmp" "$@"
+
+ifeq ($(GAME),HarborDistrict)
+$(IOS_BUILD)/engine/Games/HarborDistrict/Native/HarborMode.m.o: $(IOS_SWIFT_OBJECT)
+endif
 
 $(IOS_REGISTRATION): FORCE
 	@Tools/packages.py register "$@" $(GAME)

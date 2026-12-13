@@ -23,7 +23,27 @@ typedef NS_OPTIONS(NSUInteger, InputAction) {
     InputActionMultiplayer  = 1 << 14,  // N: the LAN game browser
     InputActionPreviousControl = 1 << 15,
     InputActionNextControl  = 1 << 16,
+    InputActionSpace        = 1 << 17,  // Keyboard press, independent of held fire and mouse clicks
 };
+
+typedef NS_OPTIONS(NSUInteger, InputButtonEdges) {
+    InputButtonEdgeA = 1 << 0,
+    InputButtonEdgeB = 1 << 1,
+    InputButtonEdgeX = 1 << 2,
+    InputButtonEdgeY = 1 << 3,
+};
+
+// Latch a short tap until poll consumes it. Repeated value callbacks while
+// held must not enqueue another press, including across an inactive interval.
+static inline void InputRecordButton(InputButtonEdges button, BOOL down, BOOL active,
+                                     InputButtonEdges *held, InputButtonEdges *pending) {
+    if (down) {
+        if (active && !(*held & button)) *pending |= button;
+        *held |= button;
+    } else {
+        *held &= ~button;
+    }
+}
 
 // MARK: - ScreenInput
 
@@ -128,6 +148,9 @@ InputGuide *InputGuideMake(InputScheme scheme, NSString *name, InputPadSymbols s
 typedef struct {
     // Hardware-space twin sticks, before flight-specific remapping.
     float leftX, leftY, rightX, rightY; // +X right, +Y up
+    float leftTrigger, rightTrigger;    // independent analog triggers, 0..1
+    BOOL controllerAvailable, triggersAvailable;
+    InputButtonEdges buttonEdges;       // one-shot A/B/X/Y press edges
     float pitch;     // +1 nose up
     float yaw;       // +1 nose right
     float roll;      // +1 right wing down
@@ -135,6 +158,7 @@ typedef struct {
     BOOL boost;
     BOOL fire;
     int hat;         // -1 centred, 0..7 clockwise from up
+    float mouseLookX, mouseLookY; // one-shot relative deltas; +Y up
 } ControlState;
 
 // Engine-wide flight preferences, shared by every game and input device.
@@ -193,6 +217,7 @@ typedef NS_ENUM(NSInteger, InputTouchLayout) { InputTouchLayoutFlight, InputTouc
 @property (nonatomic, readonly) BOOL mouseCaptured;
 #else
 @property (nonatomic) BOOL mouseCaptured;
+@property (atomic) BOOL relativeMouseLook; // local mode consumes deltas, not the flight virtual stick
 @property (atomic, readonly, copy) NSString *axisDescription;
 @property (atomic, readonly) BOOL throttleFromJoystick;
 #endif

@@ -6,6 +6,7 @@
 #undef EventType
 #import "Input.h"
 #import "Common.h"
+#import <GameController/GameController.h>
 #import <IOKit/hid/IOHIDManager.h>
 #import <IOKit/hid/IOHIDUsageTables.h>
 #import <os/lock.h>
@@ -36,6 +37,8 @@ static float deadzone(float v, float dz) {
 - (void)hidValue:(IOHIDValueRef)value;
 - (void)hidAttached:(IOHIDDeviceRef)device;
 - (void)hidRemoved:(IOHIDDeviceRef)device;
+- (void)controllerChanged:(NSNotification *)note;
+- (void)controllerValueChanged:(GCExtendedGamepad *)pad element:(GCControllerElement *)element;
 @end
 
 static void HIDValueCallback(void *ctx, IOReturn result, void *sender, IOHIDValueRef value) {
@@ -52,12 +55,13 @@ static void HIDRemoveCallback(void *ctx, IOReturn result, void *sender, IOHIDDev
     os_unfair_lock _lock;
     NSMutableIndexSet *_keys;
     BOOL _shift, _mouseFire;
-    CGPoint _stick;
+    CGPoint _stick, _lookDelta;
     float _kbThrottle, _throttle;
     InputAction _actions;
 
     IOHIDManagerRef _hid;
     IOHIDDeviceRef _joystick;
+    GCController *_gameController;
     HIDAxis _axes[MAX_AXES];
     int _axisCount;
     uint32_t _throttleAxis, _rudderAxis;
@@ -66,6 +70,7 @@ static void HIDRemoveCallback(void *ctx, IOReturn result, void *sender, IOHIDDev
     BOOL _invertThrottle;
     BOOL _joyThrottleSeen;
     uint32_t _buttons;
+    InputButtonEdges _buttonEdges, _heldButtonEdges;
     int _hat;
     Cvar *_testFire;
 }
@@ -80,17 +85,64 @@ static void HIDRemoveCallback(void *ctx, IOReturn result, void *sender, IOHIDDev
         _hat = -1;
         _kbThrottle = _throttle = clampf([Cvar get:@"in_throttle" defaultValue:@"0" flags:0 help:@"Throttle at launch (0..1)"].value, 0, 1);
         _testFire = [Cvar get:@"cl_testFire" defaultValue:@"0" flags:CVAR_CHEAT help:@"Hold the trigger (test drives)"];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(controllerChanged:)
+            name:GCControllerDidConnectNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(controllerChanged:)
+            name:GCControllerDidDisconnectNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(controllerChanged:)
+            name:GCControllerDidBecomeCurrentNotification object:nil];
+        [self controllerChanged:nil];
         [self startHID];
     }
     return self;
 }
 
 - (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    _gameController.extendedGamepad.valueChangedHandler = nil;
     if (_hid) {
         IOHIDManagerUnscheduleFromRunLoop(_hid, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
         IOHIDManagerClose(_hid, kIOHIDOptionsTypeNone);
         CFRelease(_hid);
     }
+}
+
+- (void)controllerChanged:(NSNotification *)note {
+    NSArray<GCController *> *controllers = GCController.controllers;
+    GCController *next = GCController.current;
+    if (![controllers containsObject:next] || !next.extendedGamepad) {
+        next = nil;
+        for (GCController *controller in controllers) {
+            if (controller.extendedGamepad) { next = controller; break; }
+        }
+    }
+    os_unfair_lock_lock(&_lock);
+    GCController *previous = _gameController;
+    if (next == previous) { os_unfair_lock_unlock(&_lock); return; }
+    _gameController = next;
+    _buttonEdges = _heldButtonEdges = 0;
+    os_unfair_lock_unlock(&_lock);
+    previous.extendedGamepad.valueChangedHandler = nil;
+    next.handlerQueue = dispatch_get_main_queue();
+    __weak Input *weakSelf = self;
+    next.extendedGamepad.valueChangedHandler = ^(GCExtendedGamepad *pad, GCControllerElement *element) {
+        [weakSelf controllerValueChanged:pad element:element];
+    };
+}
+
+- (void)controllerValueChanged:(GCExtendedGamepad *)pad element:(GCControllerElement *)element {
+    if (![element isKindOfClass:GCControllerButtonInput.class]) return;
+    InputButtonEdges edge = 0;
+    if (element == pad.buttonA) edge = InputButtonEdgeA;
+    else if (element == pad.buttonB) edge = InputButtonEdgeB;
+    else if (element == pad.buttonX) edge = InputButtonEdgeX;
+    else if (element == pad.buttonY) edge = InputButtonEdgeY;
+    os_unfair_lock_lock(&_lock);
+    if (pad == _gameController.extendedGamepad && edge) {
+        BOOL pressed = ((GCControllerButtonInput *)element).isPressed;
+        InputRecordButton(edge,pressed,YES,&_heldButtonEdges,&_buttonEdges);
+    }
+    os_unfair_lock_unlock(&_lock);
 }
 
 #pragma mark - HID
@@ -270,6 +322,7 @@ static NSString *AxisName(uint32_t key) {
                 _actions |= event.modifierFlags & NSEventModifierFlagShift ? InputActionPreviousControl : InputActionNextControl;
                 break;
             case kVK_Return: case kVK_ANSI_KeypadEnter: _actions |= InputActionConfirm; break;
+            case kVK_Space: _actions |= InputActionSpace; break;
             case kVK_Escape: case kVK_ANSI_M: case kVK_Delete: _actions |= InputActionBack; break;
             case kVK_ANSI_T: _actions |= InputActionTarget; break;
             case kVK_ANSI_G: _actions |= InputActionSecondary; break;
@@ -297,14 +350,22 @@ static NSString *AxisName(uint32_t key) {
     _shift = NO;
     _mouseFire = NO;
     _actions = 0;
+    _buttonEdges = 0;
     _stick = CGPointZero;
+    _lookDelta = CGPointZero;
     self.mouseStick = _stick;
     os_unfair_lock_unlock(&_lock);
 }
 
 - (void)mouseMovedByX:(CGFloat)dx y:(CGFloat)dy {
-    if (!self.mouseCaptured) return;
+    if (!self.mouseCaptured || !isfinite(dx) || !isfinite(dy)) return;
     os_unfair_lock_lock(&_lock);
+    if (self.relativeMouseLook) {
+        _lookDelta.x = clampf((float)(_lookDelta.x + dx), -500, 500);
+        _lookDelta.y = clampf((float)(_lookDelta.y - dy), -500, 500);
+        os_unfair_lock_unlock(&_lock);
+        return;
+    }
     const CGFloat sens = 1.0 / 320.0;
     CGPoint move = CGPointMake(dx, -dy);
     _stick = PointClampLength(PointAdd(_stick, PointScale(move, sens)), 1);
@@ -337,6 +398,7 @@ static NSString *AxisName(uint32_t key) {
 - (void)recenterMouse {
     os_unfair_lock_lock(&_lock);
     _stick = CGPointZero;
+    _lookDelta = CGPointZero;
     self.mouseStick = _stick;
     os_unfair_lock_unlock(&_lock);
 }
@@ -375,6 +437,12 @@ static NSString *AxisName(uint32_t key) {
 - (ControlState)poll:(float)dt {
     ControlState c = {0};
     os_unfair_lock_lock(&_lock);
+    c.buttonEdges = _buttonEdges;
+    _buttonEdges = 0;
+
+    c.mouseLookX = (float)_lookDelta.x;
+    c.mouseLookY = (float)_lookDelta.y;
+    _lookDelta = CGPointZero;
 
     // Throttle: keyboard ramps it, a moved joystick throttle takes over.
     BOOL up = [self key:kVK_ANSI_W], down = [self key:kVK_ANSI_S];
@@ -434,6 +502,17 @@ static NSString *AxisName(uint32_t key) {
     c.fire = [self key:kVK_Space] || _mouseFire || (_buttons & 1u);
     c.hat = _hat;
     if (_testFire.boolValue) c.fire = YES;
+    GCExtendedGamepad *pad = _gameController.extendedGamepad;
+    if (pad) {
+        c.controllerAvailable = YES;
+        c.triggersAvailable = YES;
+        c.leftX = deadzone(pad.leftThumbstick.xAxis.value, 0.06f);
+        c.leftY = deadzone(pad.leftThumbstick.yAxis.value, 0.06f);
+        c.rightX = deadzone(pad.rightThumbstick.xAxis.value, 0.06f);
+        c.rightY = deadzone(pad.rightThumbstick.yAxis.value, 0.06f);
+        c.leftTrigger = pad.leftTrigger.value;
+        c.rightTrigger = pad.rightTrigger.value;
+    }
     os_unfair_lock_unlock(&_lock);
     return c;
 }

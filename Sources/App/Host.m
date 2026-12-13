@@ -188,6 +188,10 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
             ((GameView *)view).overlayScene = _localMode.overlay;
             ((GameView *)view).overlayView.delegate = self;
 #else
+#if TARGET_OS_OSX
+            _input.relativeMouseLook = [_localMode respondsToSelector:@selector(usesRelativeMouseLook)] &&
+                _localMode.usesRelativeMouseLook;
+#endif
             view.overlaySKScene = _localMode.overlay;
 #endif
             view.delegate = self;
@@ -335,7 +339,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
     int tick = 0;
     for (int step = 0; step < (first + count) * 2 + 1800; step++) {
         @autoreleasepool {
-            BOOL ready = _booted && _state != HostStateLoading;
+            BOOL ready = _localMode || (_booted && _state != HostStateLoading);
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:ready ? 0.001 : 1.0 / 60]];
             if (ready && inputs) {
                 int boost, fire, secondary;
@@ -358,7 +362,7 @@ static const double kMinMissionLoadSeconds = 1.2;   // long enough to read the t
                     renderer.pointOfView = _refresh.cameraNode;
                     renderer.technique = _view.technique;
                 }
-                SKScene *screen = _screens.shown;
+                SKScene *screen = _localMode ? _localMode.overlay : _screens.shown;
                 if (renderer.overlaySKScene != screen) renderer.overlaySKScene = screen;
                 NSImage *frame = [renderer snapshotAtTime:now withSize:size antialiasingMode:SCNAntialiasingModeNone];
                 if (!frame || (tick / 2 >= first && !sink(frame))) return NO;

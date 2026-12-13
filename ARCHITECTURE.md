@@ -1,38 +1,56 @@
-# Architecture
+# FlightSim engine architecture
 
-Kestrel Frontier is a space flight game for macOS, iOS and tvOS, and the engine under it is
-meant to carry a family of flight games: each game is a data folder plus, optionally,
-its own gameplay module. The engine is Objective-C on SceneKit and SpriteKit, laid
-out after Quake 2: a server that runs the game module, a client that predicts and
-draws, a renderer behind a narrow facade, and a console of cvars and commands.
+FlightSim is the shared application host and game engine for macOS, iOS and
+tvOS. A game can run through the flight client and server or supply a native
+local mode. Both paths use the same platform views, input system and SceneKit
+backend. The game decides what a tick means and which objects to draw.
 
-This file is the map. Each module's header (`Sources/<Module>/<Module>.h`) is the
-reference for what is inside it.
+| Product | Entry point | Who advances the game? | World presentation |
+| --- | --- | --- | --- |
+| Kestrel Frontier and the other flight games | [GameLoader](Sources/Server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](Sources/Render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
+| [Harbor District](Games/HarborDistrict/ARCHITECTURE.md) | [HarborMode](Games/HarborDistrict/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | CityScenery supplies static geometry. CityRenderer presents actors and controls the camera. |
+| Signal Breach | [BreachMode registration](Games/SignalBreach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
+| Arcline | [Separate application target](Games/Racing/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
+
+Arcline links selected engine code directly, including WorldScene, PacketCore,
+ShopCore and ScreenTree. It has its own application host. Within FlightSim,
+the size of a game's build and the choice of simulation are independent.
+A build containing only Harbor District still links the shared engine.
+
+## Startup and ownership
+
+1. The build resolves packages and game registrations with
+   [Tools/packages.py](Tools/packages.py). The platform entry point calls
+   `EngineRegisterPackages` to populate [EngineRegistry](Sources/Shared/EngineRegistry.m).
+2. [FSGame](Sources/Shared/FileSystem.m) resolves the active bundled game.
+   The bundle's `FSDefaultGame` selects the initial game when available.
+3. [Host](Sources/App/Host.m) looks up a local mode class for that name.
+   A match takes the local path immediately. The other path initializes
+   the flight front end, client and server infrastructure. Registering the
+   class is essential. A manifest entry alone cannot create a mode.
+
+The engine owns platform lifecycle, device polling, the view, scene and
+render callbacks. Game-specific input meanings, actor behavior, mission
+rules and art belong under `Games/<name>/`. Reusable gameplay features that
+multiple flight games select belong in [Packages](Packages/README.md).
+The module headers under `Sources/` define the interfaces.
 
 ## Layers
 
-```
-            ┌──────────────── App (Host, GameView) ────────────────┐
-            │  boots everything, runs the frame, owns the threads  │
-            └──────┬──────────────┬───────────────┬────────────────┘
-                   │              │               │
-          UI (front end)     Client ──────► Refresh (facade) ◄── Render (SceneKit)
-          Story, Progress       │               HUD, CockpitFrame
-                   │            │ snapshots, commands
-                   │            ▼
-                   │     Net (channel, msgs, transports: loopback / UDP / GameKit)
-                   │            │
-                   │            ▼
-                   │         Server ──► GameAPI (plain C) ──► game module
-                   │            │                              Games/<name>/Game
-                   │       Collision                           + Mission runtime
-                   │
-     Common (cvars, commands, strings, geometry)    Input    Audio
-     Shared (file system, protocol, definitions, levels, flight model)  ← everything
-```
+```text
+App / Host · GameView · Input
+  ├─ LocalGameMode ── game session ── local simulation
+  │                     ├─ actor views and camera ── SceneKitRefresh
+  │                     └─ SpriteKit overlay
+  └─ Flight front end ── Client ── Refresh ── SceneKitRefresh
+                           │
+                          Net
+                           │
+                         Server ── GameImport / GameExport ── game module
 
-Arrows point from user to provider. Shared is linked by every image; nothing in
-Shared depends on anything above it.
+SceneKitRefresh ── WorldScene ── active WorldRenderer
+Shared · Common · game data and asset lookup
+```
 
 ## Modules
 
@@ -42,7 +60,7 @@ headers only).
 
 | Folder | What it is |
 |---|---|
-| `Shared/` | Everything the engine and a game module agree on: the file system search path (`FSURL`, `FSJSON`), the wire protocol (`EntityState`, `PlayerState`, `UserCmd`, events, configstrings), the deterministic flight model (`ShipMove.c`), ship/capital/projectile definitions, levels (`LevelDef`), JSON readers and the `GameAPI` boundary. Plain C structs and functions only. |
+| `Shared/` | Everything the engine and a game module agree on: the file system search path (`FSURL`, `FSJSON`), the wire protocol (`EntityState`, `PlayerState`, `UserCmd`, events, configstrings), the deterministic flight model (`ShipMove.c`), ship/capital/projectile definitions, levels (`LevelDef`), JSON readers and the `GameAPI` boundary. The versioned game API uses C values and functions. Foundation clients also use typed Objective-C contracts. |
 | `Common/` | Engine services: `Cvar` and `Cmd` (the console), localisation (`L10n`), and the CGPoint/CGRect geometry helpers. |
 | `App/` | `Host`, the application loop and state machine (menus, loading, mission); the platform views; Game Center matchmaking and its GameKit datagram transport; `main`. |
 | `Server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
@@ -52,7 +70,7 @@ headers only).
 | `World/` | SceneKit scenery attachment, Quake II and III BSP drawing, and Quake III brush collision. |
 | `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship and capital views, hull styles, exhaust, effects, cockpit, flight instruments, sky, the FX recorder. |
 | `Collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
-| `Mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Linked into game modules, not the engine binary. |
+| `Mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |
 | `Shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `Shared/ShopCore` also serve Arcline's dealer, garage and tuning. |
 | `Story/` | Campaign content and the local progress record. Progress merges unlocks and best results by level name. `App/CloudSaves.m` syncs that record through GameKit, and `App/GameCenter.m` reports the Pilot Score and the campaign's achievements from it. |
 | `UI/` | SpriteKit screens: `FrontEnd` (which screen shows), main menu, mission list/briefing/debrief (`Briefing`), loading card, pause menu, server browser, `ScreenHost` (transitions), theme, skin and motion. Every screen is a tree in `Resources/UI/screens/<name>.json`, written in the layout language of `Shared/ScreenTree/ScreenTree.h` (see [Screens](#screens)): `UIScreenView` draws its toolbar, grids, lists, menus and reports, and a scene only binds values, takes actions as the delegate and fills the frames of `View` nodes. Controls are drawn by `UISkin` (`UISkinButton`, `UISkinCard`, `UISkinPill`) in the theme's style and accent. A screen's content is a model from `Common/ScreenModels.m` (`MenuModel`, `ListModel`, `ReportModel`), built by a function from plain facts and covered by the unit checks; a view draws it (`UIReportView` for debrief, campaign end and match results, `UIListView` for the server browser and lobby, `UIMissionRows` and `UIMonitorHeader` for mission select and the briefing monitor). `--preview-ui [debrief\|failed\|end\|match\|pause\|online\|menu\|browser\|lobby\|setup\|missions\|briefing\|hangar] [width height] [file.png]` opens a screen on sample data, or saves it to a PNG. Flight controls on touch screens, pause included, are the system `GCVirtualController` (see `Input/`). |
@@ -74,15 +92,29 @@ to inspect the production checklist and score controls in a resizable window.
 
 ## World renderers
 
-A SceneKit host owns a `WorldScene`. Assigning its `renderer` on the render thread
-detaches the outgoing scenery and attaches the incoming provider's root. The
-host keeps its camera, gameplay actors and collision. Providers can update for
-the camera or submit a GPU bake. Flight's `FlightEnvironment` prepares scenery
+[SceneKitRefresh](Sources/Render/SceneKitRefresh.m) owns the SceneKit scene
+and camera. [WorldScene](Sources/World/World.m) manages a replaceable scenery
+subtree. Assigning its `renderer` on the render thread detaches the old root
+and attaches the new one. The camera, gameplay actors and collision state
+survive a swap. A [WorldRenderer](Sources/World/World.h) supplies one node
+and may implement camera updates and a GPU bake. World coordinates use
+metres with +Y up and −Z forward.
+
+The backend draws the frame. The scenery provider chooses the static
+geometry to show. A game can supply a city, track or landscape without
+creating another SceneKit view or taking over the platform frame loop.
+
+Flight's `FlightEnvironment` prepares scenery
 from the typed level definition on the load queue and supplies presentation
 settings for fog, sky, lighting and colour grading. `SceneKitRefresh` attaches
 the result when registration ends. Arcline links `WorldScene` and uses
 `RaceTrackWorld` for the road and city. The race scene builds collision from
 the same `TrackPath`.
+
+[Harbor District](Games/HarborDistrict/ARCHITECTURE.md) installs
+[CityScenery](Games/HarborDistrict/Swift/CityScenery.swift) through the same
+interface. Its simulation and renderer share the game's immutable city layout.
+The engine has no knowledge of the building catalog or pedestrian states.
 
 `BSPWorld` reads the static world model in Quake III IBSP v46 and Quake II
 IBSP v38. The game resolves
@@ -112,7 +144,23 @@ such as the canals. The game supplies its movement, combat and dynamic actors.
 
 ## The game module boundary
 
-The engine and a game meet at `GetGameAPI` (`Sources/Shared/Shared.h`, "GameAPI"):
+### Native local modes
+
+A local game's `Game/` entry point calls `addLocalGame:modeClass:`. Its
+`Native/` adapter implements [LocalGameMode](Sources/App/App.h), which
+receives a `SceneKitRefresh` and the initial view size. The host calls
+`buildLocalWorld` first, so the adapter can use the scene, camera, parent
+node and WorldScene immediately. The mode supplies an overlay, declares
+the controls it needs and handles loss of application focus.
+
+The adapter can use native presentation APIs. Keeping the simulation
+independent of them lets a headless target exercise the same logic.
+For example, Harbor calls the shared [ShipMove](Sources/Shared/ShipMove.c)
+integrator from Swift while owning runway rules and city collision.
+
+### Server game modules
+
+The engine and a server game meet at `GetGameAPI` (`Sources/Shared/Shared.h`, "GameAPI"):
 the engine passes a table of services (`GameImport`: configstrings, model and string
 indices, collision traces, events, commands, cvars, printing) and gets back the
 game's entry points (`GameExport`: spawn a level, run one tick, client connect/
@@ -121,8 +169,9 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 
 - Every module is linked statically into the app and registers its entry point
   by game name in `EngineRegistry` (`<Game>Register`); `GameLoader` looks the
-  game up there, falling back to its base's module. The Mac app links every
-  game's module. The iOS and tvOS apps link the module for the game they ship.
+  game up there, falling back to its base's module. The standard Mac build links the
+  flight modules together. The iOS and tvOS builds select the modules
+  required by the game they ship.
 - Packages (`Packages/`, see [Packages/README.md](Packages/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers
@@ -181,7 +230,7 @@ Two things stay as JSON on purpose:
 
 ## Screens
 
-One layout language serves every game, the flight games in SpriteKit and Arcline
+One layout language serves the flight games in SpriteKit and Arcline
 in UIKit. `Sources/Shared/ScreenTree/ScreenTree.h` is the whole contract, in C so
 that both can share it:
 
@@ -231,7 +280,18 @@ published guidance the measurements follow.
 
 ## A frame
 
-The host runs one loop for menus and missions:
+### Local mode
+
+In `-[Host advanceFrame:]`, the host begins the frame, delivers queued pointer
+events to the overlay, polls controls and passes the snapshot and actions
+to `step:controls:actions:`. The mode decides how many simulation ticks to
+run, updates its presentation and returns. On iOS and tvOS the host also
+updates play controls when the mode's requirements change. This path
+bypasses the flight front end, network channel and snapshot loop.
+
+### Flight mode
+
+The host runs one loop for flight menus and missions.
 
 1. Platform views push input; the host drains the pointer queue and reads
    `Input` into a `ControlState`.
@@ -247,7 +307,9 @@ The host runs one loop for menus and missions:
    (`CockpitFrame`).
 5. In menus, `FrontEnd` and `ScreenHost` drive SpriteKit scenes over the 3D view.
 
-Threads: on macOS the render thread runs the frame. Loading a mission (building
+### Frame scheduling and flight rendering
+
+On macOS the render thread runs the frame. Loading a mission (building
 the world, registering and uploading models) runs on a background load queue
 while nothing is drawn; the hand-off points are marked in `Client.h` and
 `Refresh.h`. Audio runs on its own queue.
@@ -294,7 +356,7 @@ desktop overlay but can disappear from the separate transparent iOS view.
 
 ## Networking
 
-Client and server always talk through `NetChannel`, even for single player
+The flight client and server communicate through `NetChannel`, even for single player
 (in-process loopback), so the online and local paths use the same protocol. The protocol is
 versioned (`PROTOCOL_VERSION`); clients check the game data identity (`CS_GAME`,
 a hash of the ship definitions) before entering. [Tools/NETWORK.md](Tools/NETWORK.md)
@@ -325,6 +387,10 @@ Make builds and packages the apps with the installed Apple SDK tools:
 - `make macos`: macOS flight app at `build/KestrelFrontier.app`, with every
   flight game's packages and module linked in. Set `GAME=<name>` for another
   default flight pack.
+- `make macos GAME=HarborDistrict` builds the development-only local game in
+  `build/HarborDistrict.app`. [The Makefile](Makefile) selects its registration
+  and native sources explicitly. [The resource bundler](Tools/bundle-resources.sh)
+  excludes development-only games from ordinary product bundles.
 - `make ios-simulator` or `make ios-device`: local iOS test builds.
 - `make racing-simulator` or `make racing-ios`: separate Arcline test builds.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:
@@ -341,7 +407,9 @@ and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 ## Checks
 
 `./Tools/run-unit-checks.sh` compiles and runs the headless unit tests, string
-contracts and story-continuity unit tests within a hard 10-second total budget.
+contracts and story-continuity unit tests. The project target is five seconds
+including compilation. The runner has a separate ten-second safety timeout.
+[Harbor's headless checks](Games/HarborDistrict/Tests/check.sh) run separately.
 CI compiles the native flight targets, then runs only that test command. Local
 bundling, rendering, device connection checks and visual inspection are manual
 development work, not additional automated test jobs.

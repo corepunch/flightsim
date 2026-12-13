@@ -2119,8 +2119,25 @@ static void CheckProgressSaves(void) {
     CHECK(migrated.arenaScores[@"field"].unsignedIntegerValue == 200);
 }
 
+static void CheckInputButtonEdges(void) {
+    InputButtonEdges held = 0, pending = 0;
+    InputRecordButton(InputButtonEdgeA, YES, YES, &held, &pending);
+    InputRecordButton(InputButtonEdgeA, NO, YES, &held, &pending);
+    InputRecordButton(InputButtonEdgeX, YES, YES, &held, &pending);
+    CHECK(pending == (InputButtonEdgeA | InputButtonEdgeX) && held == InputButtonEdgeX);
+    pending = 0;
+    InputRecordButton(InputButtonEdgeX, YES, YES, &held, &pending);
+    InputRecordButton(InputButtonEdgeY, YES, NO, &held, &pending);
+    InputRecordButton(InputButtonEdgeY, YES, YES, &held, &pending);
+    CHECK(pending == 0);
+    InputRecordButton(InputButtonEdgeX, NO, YES, &held, &pending);
+    InputRecordButton(InputButtonEdgeX, YES, YES, &held, &pending);
+    CHECK(pending == InputButtonEdgeX);
+}
+
 int main(void) {
     @autoreleasepool {
+        CheckInputButtonEdges();
         CheckStoreReceipt();
         CheckProgressSaves();
         CheckShop();

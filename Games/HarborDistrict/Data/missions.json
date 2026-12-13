@@ -1,0 +1,18 @@
+[
+  {
+    "id": "give-me-liberty", "title": "GIVE ME LIBERTY",
+    "steps": [
+      { "kind": "drive", "objective": "Get in the Kuruma with 8-Ball.", "target": "kuruma", "boardOnComplete": "eight-ball" },
+      { "kind": "arrive", "objective": "Drive 8-Ball to the hideout and stop.", "zone": [3, -35], "radius": 6, "requireVehicle": true, "requirePassenger": "eight-ball", "stop": true },
+      { "kind": "arrive", "objective": "Drive to Luigi’s club and stop.", "zone": [41, -45], "radius": 6, "requireVehicle": true, "requirePassenger": "eight-ball", "dropOnComplete": "eight-ball", "stop": true }
+    ]
+  },
+  {
+    "id": "luigis-girls", "title": "LUIGI’S GIRLS",
+    "steps": [
+      { "kind": "talk", "objective": "Step out and talk to Luigi.", "target": "luigi" },
+      { "kind": "board", "objective": "Drive to the clinic. Stop beside Misty.", "target": "misty", "radius": 7 },
+      { "kind": "arrive", "objective": "Bring Misty back to Luigi’s club.", "zone": [41, -45], "radius": 6, "requireVehicle": true, "requirePassenger": "misty", "dropOnComplete": "misty", "stop": true }
+    ]
+  }
+]

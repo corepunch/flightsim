@@ -10,7 +10,10 @@ if [[ -n ${GAMES:-} ]]; then
     games=(${=GAMES})
 else
     for candidate in Games/*(N/); do
-        if is_flight_pack "$candidate"; then games+=("${candidate:t}"); fi
+        if is_flight_pack "$candidate" &&
+           [[ $(plutil -extract developmentOnly raw -o - "$candidate/game.json" 2>/dev/null || true) != true ]]; then
+            games+=("${candidate:t}")
+        fi
     done
 fi
 # A game also needs the games it builds on (game.json "base").
@@ -68,12 +71,17 @@ for game in $games; do
     # usdzip can leave private scratch directories beside its output. Hide
     # them on the sender so incremental bundles also drop old copies.
     art_filters=(--filter 'H (A Document Being Saved By usdzip*)/')
+    if [[ $game == HarborDistrict ]]; then
+        # The quest cooker and examples are desktop authoring tools, never
+        # runtime content. Sender-only filters also delete stale copies.
+        art_filters+=(--filter 'H /Examples/' --filter 'H /*.md')
+    fi
     for webp in "$source_dir"/Briefing/**/*.webp(N.); do
         relative=${webp#$source_dir/}
         # A sender-only filter keeps the master out of the bundle and prunes old copies.
         art_filters+=(--filter "H /${relative:r}.png")
     done
-    rsync -a --delete --exclude '/Game/' --exclude '/Native/' --exclude '/Tests/' --exclude '/Tools/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
+    rsync -a --delete --exclude '/Game/' --exclude '/Native/' --filter 'H /Swift/' --exclude '/Tests/' --exclude '/Tools/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
         --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
     if [[ -f $source_dir/Art/generate_textures.py ]]; then
         texture_cache=$working_dir/TextureCache/$game/textures
