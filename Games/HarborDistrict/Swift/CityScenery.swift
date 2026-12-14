@@ -667,7 +667,7 @@ final class CityScenery: NSObject, WorldRenderer {
     private let streetProps: StreetPropRenderer
 
     init(_ world: CityLayout, inspectFlatMesh: ((SCNNode) -> Void)? = nil) {
-        blockPlants = BlockPlantRenderer(district:world.district,roads:world.roadCenters,roadWidth:world.roadWidth)
+        blockPlants = BlockPlantRenderer(district:world.district)
         streetProps = StreetPropRenderer(placements:world.furnishings)
         super.init()
         node.name = "Harbor scenery"
@@ -1158,91 +1158,16 @@ private extension CityScenery {
 
     static func city(_ w: CityLayout, detail lod: inout [FacadeLOD], inspectFlatMesh: ((SCNNode)->Void)?) -> SCNNode {
         let root = SCNNode()
-        let asphalt = StreetBlockRenderer.cityAsphalt(extent:w.extent)
-        let earth = SCNPlane(width: CGFloat(w.extent*2), height: CGFloat(w.extent*2))
-        earth.firstMaterial = asphalt
-        let bed = SCNNode(geometry: earth)
-        bed.simdEulerAngles.x = -.pi/2
-        root.addChildNode(bed)
 
-        let cement = StreetBlockRenderer.concrete
-        let curb = StreetBlockRenderer.curb
-        let band = material(0x797A76)
-        let grating = material(0x454D51)
-        let opening = material(0x171C20)
-        func inlet(_ block: SCNNode, _ point: Vec) {
-            var grate = PanelMesh(maxStep:.infinity) { _,_ in 1 }
-            func strip(_ x: Float,_ z: Float,_ w: Float,_ d: Float,_ m: SCNMaterial) {
-                let y = HarborPavement.slab + (m === opening ? 0.003 : 0.009)
-                grate.panel(origin:[x-w/2,y,z+d/2],across:[w,0,0],up:[0,0,-d],material:m)
-            }
-            strip(0,0,0.37,0.62,opening)
-            for x: Float in [-0.17,0.17] { strip(x,0,0.03,0.62,grating) }
-            for i in -4...4 { strip(0,Float(i)*0.073,0.31,0.036,grating) }
-            let node = grate.node()
-            node.position = vec(point,0)
-            block.addChildNode(node)
-        }
         let roofs = ArchitecturePhotos.roofs
         let cornice = ArchitecturePhotos.cornice
         let steel = ArchitecturePhotos.steel
-        let roads = w.roadCenters.sorted()
-        let halfRoad = w.roadWidth/2
-
-        // Assemble each block as a static batch, and leave vehicles and pedestrians separate.
-        for ix in 0..<max(0,roads.count-1) {
-            for iz in 0..<max(0,roads.count-1) {
-                let a = roads[ix] + halfRoad
-                let b = roads[ix+1] - halfRoad
-                let c = roads[iz] + halfRoad
-                let d = roads[iz+1] - halfRoad
-                let z = (c+d)/2
-                let xSpan = b-a, zSpan = d-c
-                guard xSpan > 0 && zSpan > 0 else { continue }
-                let block = SCNNode()
-                let pavement = HarborPavement(low:Vec(a,c),high:Vec(b,d))
-                let authored = w.district.block(column:ix,row:iz)
-                let radius = HarborPavement.radius
-                if let authored {
-                    let sides = Set(HarborStreetSide.allCases.filter { w.district.owns(authored,side:$0) })
-                    let corners = Set(HarborStreetCorner.allCases.filter { w.district.owns(authored,corner:$0) })
-                    let transitions = Dictionary(uniqueKeysWithValues: corners.map {
-                        ($0,w.district.legacyArms(at:authored.junction($0)))
-                    })
-                    switch authored.surface {
-                    case .merchant:
-                        root.addChildNode(StreetBlockRenderer.make(low:authored.low,high:authored.high,roadWidth:w.roadWidth,
-                                                                  ownedSides:sides,ownedCorners:corners,legacyArms:transitions,
-                                                                  occluders:w.lots))
-                    }
-                } else {
-                    let nearby = HarborVertexAO.nearby(w.lots,low:Vec(a,c),high:Vec(b,d))
-                    let paving = pavement.geometry(cement:cement,curb:curb,lots:nearby)
-                    let floor = SCNNode(geometry:paving)
-                    floor.name = "StreetBlock:paving-and-curb"
-                    floor.castsShadow = false
-                    root.addChildNode(floor)
-                    for xx in [a+1.08,b-1.08] {
-                        for zz in stride(from: c+radius+1.4, to: d-radius, by: 2.8) {
-                            box(block,[xx,0.105,zz],[1.84,0.003,0.024],band)
-                        }
-                    }
-                    for zz in [c+1.08,d-1.08] {
-                        for xx in stride(from: a+radius+1.4, to: b-radius, by: 2.8) {
-                            box(block,[xx,0.105,zz],[0.024,0.003,1.84],band)
-                        }
-                    }
-                }
-                if authored == nil {
-                    for p in [Vec(a+0.46,c+radius+3.65),Vec(b-0.46,d-radius-3.65)] {
-                        if distance(p,HarborCircle.market.center) >= 12 { inlet(block,p) }
-                    }
-                    if ix == 1 || ix == 2 { inlet(block,[ix == 1 ? b-0.46 : a+0.46,z+1.6]) }
-                }
-                root.addChildNode(block.flattenedClone())
-            }
+        for block in w.district.roads.blocks {
+            root.addChildNode(BlockPavementRenderer.make(block,lots:w.lots))
         }
-        if roads.contains(0) && roads.contains(48) {
+
+        // The bank and the cinema share a pedestrian forecourt.
+        do {
             let plaza = SCNNode()
             let stone = material(0xA6A09A)
             let joints = material(0x938C84)
@@ -1258,6 +1183,7 @@ private extension CityScenery {
             plaque(root,Vec(39.1,-40.2),title:"LUIGI’S",subtitle:"SEX CLUB SEVEN",accent:0xEDA8D3,yaw:-.pi/4)
             plaque(root,Vec(57.7,-90.1),title:"SWEENEY CLINIC",subtitle:"PORTLAND VIEW",accent:0x7CE1C9,yaw:.pi)
         }
+        root.addChildNode(HarborRoadRenderer.make(w.district.roads))
         root.addChildNode(StreetBlockRenderer.details(w))
 
         let catalog = PhotoFacade.load(placements:w.lots)

@@ -3,16 +3,17 @@ game := Games/HarborDistrict
 build := build/HarborChecks
 rules := $(game)/Tests/Checks.mk
 bridge := $(game)/Swift/FlightBridge.h
-sources := $(addprefix $(game)/Swift/,Flight.swift Coast.swift Fleet.swift Interiors.swift World.swift MotionLibrary.swift Mission.swift DistrictDefinition.swift CitySectors.swift)
+sources := $(addprefix $(game)/Swift/,Flight.swift HarborRoads.swift Coast.swift Fleet.swift Interiors.swift World.swift MotionLibrary.swift Mission.swift DistrictDefinition.swift CitySectors.swift)
 checks := $(addprefix $(game)/Tests/,Checks.swift InteriorTests.swift FleetTests.swift Playthrough.swift FlightTests.swift DistrictTests.swift SectorTests.swift PlacementTests.swift PedestrianTests.swift)
 
 swift_inputs := $(sources) $(checks)
 swift_objects := $(addprefix $(build)/,$(notdir $(swift_inputs:.swift=.o)))
 
 .DELETE_ON_ERROR:
-.PHONY: check FORCE
-check: $(build)/checks
-	@$<
+.PHONY: check district playthrough FORCE
+check: district playthrough
+district playthrough: $(build)/checks
+	@$< $@
 
 $(build)/toolchain: FORCE
 	@mkdir -p $(@D)

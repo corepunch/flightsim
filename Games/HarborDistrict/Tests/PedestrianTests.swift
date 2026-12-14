@@ -155,8 +155,8 @@ struct PedestrianTests {
             }
         }
         let tables = Coast.furnishings.filter { $0.kind == .picnicTable }
-        let rings = Coast.furnishings.filter { $0.kind == .lifeRing }
-        precondition(tables.count == 6 && rings.count == Marina.piers.count)
+        let rings = Coast.furnishings.filter { $0.kind == .lifeRing && !Marina.onPier($0.center) }
+        precondition(tables.count == 8 && rings.count == Marina.piers.count)
         for table in tables {
             let side = Vec(-table.front.y,table.front.x)
             for sign: Float in [-1,1] {

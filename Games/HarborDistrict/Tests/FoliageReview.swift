@@ -51,14 +51,16 @@ import SceneKit
         let sites = roots[0].childNodes
         let trees = sites.filter { $0.name == "Street tree" }
         let shrubs = sites.filter { $0.name == "Planter shrub" }
-        precondition(trees.count == 28 && shrubs.count == 36)
-        let authored = w.district.blocks.flatMap(\.plantings)
+        let authored = BlockPlantRenderer.sites(district:w.district)
+        precondition(trees.count == authored.filter { $0.kind == .tree }.count)
+        precondition(shrubs.count == authored.filter { $0.kind == .bush }.count)
         precondition(authored.allSatisfy { p in
             sites.filter { $0.simdPosition.x == p.x && $0.simdPosition.z == p.z }.count == 1
         })
-        let avenue = trees.first { abs($0.simdPosition.x-6.19)<0.001 && abs($0.simdPosition.z-13.2)<0.001 }!
-        precondition(trees.contains { abs($0.simdPosition.x-41.81)<0.001 && abs($0.simdPosition.z-19)<0.001 },
-                     "Side-street planting missing")
+        let avenue = trees.first { length($0.simdPosition-[7.56,0,18.57])<0.2 }!
+        precondition(w.roads.blocks.allSatisfy { block in
+            !block.plantings.isEmpty || block.height(at:[-24,-24]) > 0
+        },"Side-street planting missing")
         let harbor = sites.filter { $0.name == "Harbor tree" }
         let coastal = sites.filter { $0.name == "Coastal shrub" }
         precondition(harbor.count == Coast.harborTrees.count && coastal.count == Coast.shrubs.count)

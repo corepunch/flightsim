@@ -14,46 +14,11 @@ final class BlockPlantRenderer {
     }
     private var detail: [Detail] = []
 
-    /// Authored cells own their entire planting schedule (including an
-    /// explicitly empty one). Elsewhere retain both the avenue pairs and
-    /// staggered side-street pockets. Keep trunks off the sidewalk patrol.
-    static func sites(district: HarborDistrictDefinition, roads: [Float], roadWidth: Float) -> [HarborPlanting] {
-        var result = [HarborPlanting]()
-        let half = roadWidth/2
-        for x in roads.indices.dropLast() {
-            for z in roads.indices.dropLast() {
-                if let block = district.block(column:x,row:z) {
-                    result += block.plantings
-                    continue
-                }
-                let left = roads[x]+half, right = roads[x+1]-half
-                let north = roads[z]+half, south = roads[z+1]-half
-                let mid = (north+south)/2
-                // Keep the 53 cm soil wells just inside the lip, clear of
-                // storefront awnings and on the curb side of the walking line.
-                let inset = HarborPavement.width + 0.55
-                let seed = UInt64(10000 + x*1024 + z*8)
-                // Group low planting at the outside curb, clear of the bench
-                // and phone bays along the central avenue.
-                let side = x < 2 ? left+inset : right-inset
-                if (x+z)%3 == 1 || x == 0 || x == 3 {
-                    result.append(.init(kind:.tree,x:side,z:mid-5,seed:seed))
-                    for j in 0..<3 {
-                        result.append(.init(kind:.bush,x:side,z:mid+5+Float(j)*1.12,seed:seed+4+UInt64(j)))
-                    }
-                }
-                if x == 1 || x == 2 {
-                    let avenue = x == 1 ? right-inset : left+inset
-                    let end = HarborPavement.radius + 5.25
-                    result.append(.init(kind:.tree,x:avenue,z:north+end,seed:seed+2))
-                    result.append(.init(kind:.tree,x:avenue,z:south-end,seed:seed+3))
-                }
-            }
-        }
-        return result
+    static func sites(district: HarborDistrictDefinition) -> [HarborPlanting] {
+        district.blocks.flatMap(\.plantings) + district.roads.blocks.flatMap(\.plantings)
     }
 
-    init(district: HarborDistrictDefinition, roads: [Float], roadWidth: Float) {
+    init(district: HarborDistrictDefinition) {
         root.name = "Plantings"
         let folder = "Games/HarborDistrict/Data/Foliage/"
         let barkImage = ArchitecturePhotos.require(folder+"street-bark.jpg")
@@ -100,7 +65,12 @@ final class BlockPlantRenderer {
         for (i,p) in Coast.shrubs.enumerated() {
             _ = place(shrubs,at:p,height:Coast.bed(p),seed:UInt64(22000+i),name:"Coastal shrub",parent:root)
         }
-        for item in Self.sites(district:district,roads:roads,roadWidth:roadWidth) {
+        for (i,p) in district.roads.verge.enumerated() {
+            let palm = i%4 != 1 && (p.y < -100 || (p.x > 98 && p.y < 110))
+            _ = place(palm ? beach : trees,at:p,height:-0.04,seed:UInt64(23000+i),
+                      name:"Promenade tree",parent:root)
+        }
+        for item in Self.sites(district:district) {
             let tree = item.kind == .tree
             let anchor = place(tree ? trees : shrubs,at:item.position,height:HarborPavement.slab,
                                seed:item.seed,name:tree ? "Street tree" : "Planter shrub",parent:root)

@@ -14,7 +14,7 @@ private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
     private let status = SKLabelNode(fontNamed:"AvenirNext-DemiBold")
     private let hint = SKLabelNode(fontNamed:"AvenirNext-DemiBold")
     private let mode = SKLabelNode(fontNamed:"AvenirNext-Heavy")
-    private let map = SKNode()
+    private let map = SKCropNode()
     private let district = SKNode()
     private let beaches = SKNode()
     private var vesselMarks = [SKShapeNode]()
@@ -28,6 +28,9 @@ private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
         super.init(size:CGSize(width:1920,height:1080))
         scaleMode = .aspectFit
         backgroundColor = .clear
+        let mapMask = SKShapeNode(rectOf:CGSize(width:254,height:286),cornerRadius:11)
+        mapMask.fillColor = .white; mapMask.strokeColor = .clear
+        map.maskNode = mapMask
         func plate(_ x: CGFloat,_ y:CGFloat,_ width:CGFloat,_ height:CGFloat) {
             let rect = SKShapeNode(rect:CGRect(x:x,y:y,width:width,height:height),cornerRadius:13)
             rect.fillColor = ink; rect.strokeColor = SKColor(white:0.88,alpha:0.14); rect.lineWidth = 2
@@ -48,16 +51,25 @@ private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
         map.position = CGPoint(x:1719,y:225)
         addChild(map)
         func point(_ p:Vec) -> CGPoint { CGPoint(x:Double(p.x)*0.82,y:Double(-p.y)*0.82) }
-        let water = SKShapeNode(rectOf:CGSize(width:204,height:204),cornerRadius:8)
+        let water = SKShapeNode(rectOf:CGSize(width:254,height:286),cornerRadius:10)
         water.fillColor = SKColor(red:0.07,green:0.29,blue:0.40,alpha:1)
         water.strokeColor = .clear
         map.addChild(water)
         map.addChild(district)
         district.addChild(beaches)
-        let sand = SKShapeNode(rectOf:CGSize(width:239,height:239),cornerRadius:22)
-        sand.fillColor = SKColor(red:0.70,green:0.58,blue:0.40,alpha:1)
-        sand.strokeColor = .clear
-        beaches.addChild(sand)
+        for outline in Coast.shores(low:world.roads.low,high:world.roads.high) {
+            let path = CGMutablePath()
+            if let first = outline.first {
+                path.move(to:point(first))
+                for p in outline.dropFirst() { path.addLine(to:point(p)) }
+                path.closeSubpath()
+            }
+            let land = SKShapeNode(path:path)
+            land.fillColor = SKColor(red:0.70,green:0.65,blue:0.54,alpha:0.94)
+            land.strokeColor = SKColor(red:0.88,green:0.82,blue:0.68,alpha:0.88)
+            land.lineWidth = 1.1
+            district.insertChild(land,at:0)
+        }
         for site in Coast.beaches {
             let mark = SKShapeNode(circleOfRadius:4)
             mark.fillColor = ivory
@@ -65,15 +77,35 @@ private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
             mark.position = point(site.center)
             beaches.addChild(mark)
         }
-        let bg = SKShapeNode(rectOf:CGSize(width:197,height:197))
-        bg.fillColor = SKColor(red:0.09,green:0.17,blue:0.18,alpha:1); bg.strokeColor = .clear; district.addChild(bg)
-        let path = CGMutablePath()
-        for road in world.roadCenters {
-            path.move(to:point(Vec(road,-118))); path.addLine(to:point(Vec(road,118)))
-            path.move(to:point(Vec(-118,road))); path.addLine(to:point(Vec(118,road)))
+        let blockPath = CGMutablePath()
+        for block in world.roads.blocks where block.outline.count >= 3 {
+            blockPath.move(to:point(block.outline[0]))
+            for corner in block.outline.dropFirst() { blockPath.addLine(to:point(corner)) }
+            blockPath.closeSubpath()
         }
-        let roads = SKShapeNode(path:path); roads.lineWidth = 6; roads.strokeColor = SKColor(white:0.55,alpha:0.44)
-        district.addChild(roads)
+        let blockShape = SKShapeNode(path:blockPath)
+        blockShape.fillColor = SKColor(red:0.15,green:0.23,blue:0.22,alpha:0.72)
+        blockShape.strokeColor = SKColor(red:0.54,green:0.65,blue:0.61,alpha:0.72)
+        blockShape.lineWidth = 0.8
+        district.addChild(blockShape)
+        for pier in Marina.piers {
+            let mark = SKShapeNode(rectOf:CGSize(width:CGFloat(pier.half.x)*1.64,height:CGFloat(pier.half.y)*1.64))
+            mark.fillColor = ivory
+            mark.strokeColor = .clear
+            mark.position = point(pier.center)
+            beaches.addChild(mark)
+        }
+        for coastal in [false,true] {
+            let path = CGMutablePath()
+            for road in world.roads.links where (road.surface == .bridge || road.low.x > world.extent) == coastal {
+                path.move(to:point(road.sections[0].center))
+                for row in road.sections.dropFirst() { path.addLine(to:point(row.center)) }
+            }
+            let roads = SKShapeNode(path:path)
+            roads.lineWidth = 6
+            roads.strokeColor = SKColor(white:0.65,alpha:coastal ? 1 : 0.60)
+            (coastal ? beaches : district).addChild(roads)
+        }
         let junction = HarborCircle.market
         let rim = SKShapeNode(circleOfRadius:CGFloat(junction.island)*0.82+2)
         rim.position = point(junction.center)
@@ -83,11 +115,18 @@ private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
         district.addChild(rim)
         let buildings = CGMutablePath()
         for lot in world.lots {
-            let p = point(Vec(lot.lower.x,lot.upper.y))
-            buildings.addRect(CGRect(x:p.x,y:p.y,width:Double(lot.footprint.x)*0.82,height:Double(lot.footprint.y)*0.82))
+            let h = lot.size/2
+            let corners = [Vec(-h.x,-h.y),Vec(h.x,-h.y),Vec(h.x,h.y),Vec(-h.x,h.y)]
+                .map { point(lot.center+lot.transform.rotate($0)) }
+            buildings.move(to:corners[0])
+            for corner in corners.dropFirst() { buildings.addLine(to:corner) }
+            buildings.closeSubpath()
         }
-        let blocks = SKShapeNode(path:buildings); blocks.fillColor = SKColor(white:0.73,alpha:0.28)
-        blocks.strokeColor = .clear; district.addChild(blocks)
+        let lotShape = SKShapeNode(path:buildings)
+        lotShape.fillColor = SKColor(white:0.73,alpha:0.28)
+        lotShape.strokeColor = SKColor(white:0.88,alpha:0.32)
+        lotShape.lineWidth = 0.7
+        district.addChild(lotShape)
         for boat in world.fleet.vessels {
             let mark = SKShapeNode(rectOf:CGSize(width:boat.large ? 6 : 4,height:boat.large ? 13 : 7),cornerRadius:2)
             mark.fillColor = SKColor(red:0.36,green:0.90,blue:1,alpha:1)
@@ -127,7 +166,7 @@ private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
         let p = world.player.position
         let range = max(abs(p.x),abs(p.y))
         let coastal = range > 100
-        let scale = coastal ? 95/Double(max(world.vessel == nil ? 190 : 288,range)) : 0.82
+        let scale = coastal ? 95/Double(max(world.vessel == nil ? 202 : 288,range)) : 0.82
         district.setScale(CGFloat(scale/0.82))
         beaches.isHidden = !coastal
         func point(_ p:Vec) -> CGPoint { CGPoint(x:Double(p.x)*scale,y:Double(-p.y)*scale) }

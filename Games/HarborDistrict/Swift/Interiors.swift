@@ -71,23 +71,7 @@ struct GroundFloor {
     init?(_ lot: Lot) {
         guard lot.southPorch == nil, lot.kind == .terrace || lot.kind == .apartment || lot.business?.bank == true else { return nil }
         self.lot = lot
-        if let front = lot.business?.signSides.first {
-            side = front
-        } else {
-            // Prefer a frontage facing the nearest road, including the end
-            // houses of a row that runs north to south.
-            var best = Float.infinity, choice = 0
-            let normals: [Vec] = [[0,1],[1,0],[0,-1],[-1,0]]
-            for (i,n) in normals.enumerated() where i != lot.transform.muralSide {
-                let outward = lot.transform.rotate(n)
-                let axis = outward.x == 0 ? 1 : 0
-                for road in HarborDistrictDefinition.centers {
-                    let d = (road-lot.center[axis])*outward[axis]-lot.footprint[axis]/2
-                    if d > 0 && d < best { best = d; choice = i }
-                }
-            }
-            side = choice
-        }
+        side = lot.transform.frontage ?? lot.business?.signSides.first ?? (lot.transform.muralSide == 0 ? 2 : 0)
     }
 
     /// The rectangular portion behind the turn can take rigid furniture and fittings.
@@ -131,9 +115,12 @@ struct GroundFloor {
 
     var solids: [BuildingSolid] {
         func box(_ a: Vec,_ b: Vec,base: Float = 0,top: Float? = nil) -> BuildingSolid {
-            let p = world(a), q = world(b)
-            return BuildingSolid(placementID:lot.placementID,lower:simd_min(p,q),upper:simd_max(p,q),
-                                 base:base,height:top ?? lot.height)
+            let halfSize: Vec = simd_abs(b-a)*0.5
+            let lateral: Vec = self.right
+            let facing: Vec = self.normal
+            return .oriented(placementID:lot.placementID,center:world((a+b)/2),
+                             half:halfSize,axisX:lateral,axisZ:facing,
+                             base:base,height:top ?? lot.height)
         }
         let h = half, w = Self.wall, door = Self.door
         let arc = lot.arc

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 struct Playthrough {
     static func check() throws {
@@ -19,21 +20,90 @@ struct Playthrough {
         for kind in LotKind.allCases {
             expect(world.lots.contains { $0.kind == kind }, "Missing neighbourhood type: \(kind)")
         }
-        let addresses: [Vec] = [Vec(14.8,-14.8), Vec(-14.8,-14.8), Vec(14.8,14.8), Vec(-14.8,14.8),
-                                Vec(62.8,-81.2), Vec(62.8,-62.8), Vec(-62.8,62.8), Vec(81.2,14.8)]
-        for p in addresses {
-            expect(world.lots.contains { distance($0.center,p) < 0.01 }, "Business lost at \(p)")
+        let businesses = ["r1c2.east-shop","r1c2.corner","r1c1.corner","r2c2.corner","r2c1.corner",
+                          "r0c3.corner","r0c3.south-clinic","r3c0.corner","r2c3.corner","r0c2.court-west",
+                          "r0c1.house-0-1","r0c1.house-0-2","r2c0.court-west","r3c2.house-1-0","r3c2.house-1-1"]
+        for id in businesses {
+            expect(world.lots.contains { $0.placementID == id && $0.business != nil },
+                   "Business lost at placement \(id)")
         }
-        for (i, lot) in world.lots.enumerated() {
-            expect(min(lot.footprint.x,lot.footprint.y) >= 8.4 && (7...30).contains(lot.height), "Invalid facade or skyline")
-            for r in world.roadCenters {
-                expect(abs(lot.center.x-r)-lot.footprint.x/2 > 8 && abs(lot.center.y-r)-lot.footprint.y/2 > 8,
-                       "Blocked sidewalk patrol near \(lot.center)")
+
+        func outline(_ lot: Lot) -> [Vec] {
+            let h = lot.size/2
+            let corners = [Vec(-h.x,-h.y),Vec(h.x,-h.y),Vec(h.x,h.y),Vec(-h.x,h.y)]
+            guard let arc = lot.arc else {
+                return corners.map { lot.center+lot.transform.rotate($0) }
             }
-            for other in world.lots.dropFirst(i+1) {
-                let separation = lot.center-other.center
-                let half = (lot.footprint+other.footprint)/2
-                expect(max(abs(separation.x)-half.x, abs(separation.y)-half.y) > 1.8,
+            return corners.enumerated().flatMap { index,corner -> [Vec] in
+                let previous = corners[(index+3)%corners.count]
+                let next = corners[(index+1)%corners.count]
+                if (corner.x > 0 ? 1 : -1) != Int(arc.sign.x) ||
+                   (corner.y > 0 ? 1 : -1) != Int(arc.sign.y) { return [corner] }
+                var curve = (0...12).map { arc.point(arc.boundary(Float($0)/12)) }
+                let before = length(curve[0]-previous)+length(curve.last!-next)
+                let after = length(curve.last!-previous)+length(curve[0]-next)
+                if after < before { curve.reverse() }
+                return curve
+            }.map { lot.center+lot.transform.rotate($0) }
+        }
+        func pointSegmentDistance(_ p: Vec, _ a: Vec, _ b: Vec) -> Float {
+            let d = b-a
+            let t = dot(p-a,d)/max(dot(d,d),0.000001)
+            return distance(p,a+d*clamp(t,0,1))
+        }
+        func orientation(_ a: Vec, _ b: Vec, _ c: Vec) -> Float {
+            let ab = b-a, ac = c-a
+            return ab.x*ac.y-ab.y*ac.x
+        }
+        func segmentsTouch(_ a: Vec, _ b: Vec, _ c: Vec, _ d: Vec) -> Bool {
+            let abC = orientation(a,b,c), abD = orientation(a,b,d)
+            let cdA = orientation(c,d,a), cdB = orientation(c,d,b)
+            func onSegment(_ p: Vec, _ x: Vec, _ y: Vec) -> Bool {
+                p.x >= min(x.x,y.x)-0.0001 && p.x <= max(x.x,y.x)+0.0001 &&
+                p.y >= min(x.y,y.y)-0.0001 && p.y <= max(x.y,y.y)+0.0001
+            }
+            if abC*abD < 0 && cdA*cdB < 0 { return true }
+            return (abs(abC)<0.0001 && onSegment(c,a,b)) || (abs(abD)<0.0001 && onSegment(d,a,b)) ||
+                   (abs(cdA)<0.0001 && onSegment(a,c,d)) || (abs(cdB)<0.0001 && onSegment(b,c,d))
+        }
+        func inside(_ p: Vec, polygon: [Vec]) -> Bool {
+            var result = false
+            for i in polygon.indices {
+                let a = polygon[i], b = polygon[(i+1)%polygon.count]
+                if (a.y > p.y) != (b.y > p.y) && p.x < (b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x { result.toggle() }
+            }
+            return result
+        }
+        func nearestDistance(_ a: [Vec], _ b: [Vec], boundaryOnly: Bool = false) -> Float {
+            for i in a.indices {
+                let p = a[i], q = a[(i+1)%a.count]
+                for j in b.indices {
+                    let r = b[j], s = b[(j+1)%b.count]
+                    if segmentsTouch(p,q,r,s) { return 0 }
+                }
+            }
+            if !boundaryOnly && (inside(a[0],polygon:b) || inside(b[0],polygon:a)) { return 0 }
+            var closest = Float.infinity
+            for p in a { for i in b.indices { closest=min(closest,pointSegmentDistance(p,b[i],b[(i+1)%b.count])) } }
+            for p in b { for i in a.indices { closest=min(closest,pointSegmentDistance(p,a[i],a[(i+1)%a.count])) } }
+            return closest
+        }
+        let footprints = world.lots.map(outline)
+        for (i, lot) in world.lots.enumerated() {
+            expect(min(lot.size.x,lot.size.y) >= 8.4 && (7...30).contains(lot.height), "Invalid facade or skyline")
+            let boundary = footprints[i]
+            guard let block = world.roads.blocks.first(where:{ inside(lot.center,polygon:$0.outline) }) else {
+                fatalError("Building off pavement at \(lot.center)")
+            }
+            let walkGap = nearestDistance(boundary,block.outline,boundaryOnly:true)
+            let blockClearance: Float = lot.arc == nil ? 2.45 : 1.81
+            expect(walkGap >= blockClearance,"Blocked sidewalk near \(lot.center): \(walkGap)m")
+            for j in world.lots.indices.dropFirst(i+1) {
+                let other = world.lots[j]
+                let bounds = simd_abs(lot.center-other.center)-(lot.footprint+other.footprint)/2
+                if simd_reduce_max(bounds) > 1.81 { continue }
+                let gap = nearestDistance(boundary,footprints[j])
+                expect(gap >= 1.81,
                        "Insufficient clearance between \(lot.center) and \(other.center)")
             }
         }

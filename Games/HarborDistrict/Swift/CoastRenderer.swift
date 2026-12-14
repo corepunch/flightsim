@@ -40,15 +40,18 @@ final class CoastRenderer {
         }
         let shades = [model(parasol.near,parasol.far!),model(blue(parasol.near),blue(parasol.far!))]
         let models = Dictionary(uniqueKeysWithValues: Coast.Furnishing.Kind.allCases.map { kind in
-            let mesh = StreetPropRenderer.Mesh(kind.rawValue)
+            let mesh = kind == .pierLight ? StreetPropRenderer.Mesh.pierLight() : StreetPropRenderer.Mesh(kind.rawValue)
             return (kind,model(mesh.near,mesh.far!))
         })
+        let decks = try! Marina.Decks.packaged.get() // Validated when creating the world.
         for prop in Coast.furnishings {
             let node = SCNNode(geometry:models[prop.kind])
-            node.name = "Beach:"+prop.kind.rawValue
-            node.position = vec(prop.center,Coast.bed(prop.center)-0.012)
+            let deck = decks.height(at:prop.center)
+            node.name = (deck == nil ? "Beach:" : "Pier:")+prop.kind.rawValue
+            node.position = vec(prop.center,(deck ?? Coast.bed(prop.center))-0.012)
             let yaw = simd_quatf(angle:atan2(prop.front.x,prop.front.y),axis:[0,1,0])
-            let up: SIMD3<Float> = prop.kind == .lifeRing ? [0,1,0] : Self.slope(at:prop.center)
+            let up: SIMD3<Float> = prop.kind == .lifeRing || prop.kind == .pierLight
+                ? [0,1,0] : Self.slope(at:prop.center, decks:decks)
             node.simdOrientation = simd_quatf(from:[0,1,0],to:up)*yaw
             root.addChildNode(node)
         }
@@ -72,9 +75,10 @@ final class CoastRenderer {
         }
     }
 
-    private static func slope(at p: Vec) -> SIMD3<Float> {
-        let dx = Coast.bed(p-[0.5,0])-Coast.bed(p+[0.5,0])
-        let dz = Coast.bed(p-[0,0.5])-Coast.bed(p+[0,0.5])
+    private static func slope(at p: Vec, decks: Marina.Decks? = nil) -> SIMD3<Float> {
+        func ground(_ point: Vec) -> Float { decks?.height(at:point) ?? Coast.bed(point) }
+        let dx = ground(p-[0.5,0])-ground(p+[0.5,0])
+        let dz = ground(p-[0,0.5])-ground(p+[0,0.5])
         return simd_normalize(SIMD3<Float>(dx,1,dz))
     }
 
@@ -90,15 +94,15 @@ final class CoastRenderer {
     // One metre per sample, linear values for the first two metres of water.
     private static func bathymetry() -> CGImage {
         var samples = [UInt8]()
-        samples.reserveCapacity(512*512)
-        for z in -256..<256 {
-            for x in -256..<256 {
+        samples.reserveCapacity(2048*1024)
+        for z in -512..<512 {
+            for x in -1024..<1024 {
                 let p = Vec(Float(x),Float(z))+0.5
                 samples.append(UInt8(min(1,Coast.depth(p)/2)*255))
             }
         }
         let source = CGDataProvider(data:Data(samples) as CFData)!
-        return CGImage(width:512,height:512,bitsPerComponent:8,bitsPerPixel:8,bytesPerRow:512,
+        return CGImage(width:2048,height:1024,bitsPerComponent:8,bitsPerPixel:8,bytesPerRow:2048,
                        space:CGColorSpace(name:CGColorSpace.linearGray)!,bitmapInfo:[],provider:source,
                        decode:nil,shouldInterpolate:true,intent:.defaultIntent)!
     }
@@ -116,7 +120,7 @@ final class CoastRenderer {
     float3 pos = (eye * float4(_surface.position,1.0)).xyz;
     float2 p = pos.xz;
     float3 v = normalize(eye[3].xyz-pos);
-    float d = depthMap.sample(coast, p/512.0+0.5).r;
+    float d = depthMap.sample(coast, p/float2(2048.0,1024.0)+0.5).r;
     float t = waveTime;
     float dist = length(pos-eye[3].xyz);
     float detail = 1.0-smoothstep(8.0,45.0,dist);
@@ -153,33 +157,81 @@ final class CoastRenderer {
         return m
     }
 
+    private static let inlandEarth: SCNMaterial = {
+        let m = material(0xFFFFFF)
+        m.name = "Coast:inland-grass"
+        m.diffuse.contents = ArchitecturePhotos.require("Games/HarborDistrict/Data/Coast/grass.jpg")
+        m.diffuse.wrapS = .repeat
+        m.diffuse.wrapT = .repeat
+        m.diffuse.mipFilter = .linear
+        SurfaceTile.apply(to:m)
+        m.setValue(photo("sand").diffuse,forKey:"beach")
+        m.setValue(SCNMaterialProperty(contents:m.diffuse.contents!),forKey:"grassMap")
+        m.shaderModifiers = [.surface:"""
+        #pragma arguments
+        texture2d<float> beach;
+        texture2d<float> grassMap;
+        #pragma body
+        constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
+        float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
+        float inland = min(p.y+120.0,max(120.0-p.x,p.x-265.0));
+        float fringe = 3.0+1.6*sin(p.x*0.17+p.y*0.11)+1.2*sin(p.x*0.07-p.y*0.21);
+        float3 sand = beach.sample(tiled,p/8.0).rgb*float3(1.22,1.10,0.93);
+        float2 rotated = float2(0.8*p.x+0.6*p.y,0.8*p.y-0.6*p.x);
+        float3 broad = grassMap.sample(tiled,rotated/23.0).rgb;
+        float3 grass = mix(_surface.diffuse.rgb,broad,0.36)*float3(0.77,1.05,0.76);
+        _surface.diffuse.rgb = mix(sand,grass,smoothstep(0.0,5.0,inland-fringe));
+
+        """]
+        return m
+    }()
+
     private static func sand() -> SCNNode {
         var vertices = [SCNVector3](), normals = [SCNVector3](), uv = [CGPoint]()
-        var indices = [UInt32]()
+        var landIndices = [UInt32](), indices = [UInt32]()
+        // Broad low terrain closes the inland horizon beneath the city. Keep
+        // the channel and ocean open by following the two mainland outlines.
+        func inland(_ low: Vec, _ high: Vec) {
+            let first = UInt32(vertices.count)
+            let points = [low,Vec(high.x,low.y),high,Vec(low.x,high.y)]
+            for point in points {
+                vertices.append(vec(point,0))
+                normals.append(SCNVector3(0,1,0))
+                uv.append(CGPoint(x:CGFloat(point.x),y:CGFloat(point.y)))
+            }
+            landIndices += [first,first+3,first+2,first,first+2,first+1]
+        }
+        inland([-8000,-120],[120,8000])
+        inland([Coast.eastlandWest,-120],[8000,8000])
         // Separate strips share the same samples at the city corners.
         func strip(_ x: Int,_ z: Int,_ width: Int,_ height: Int) {
-            let row = UInt32(width/2+1)
-            for j in stride(from:z,through:z+height,by:2) {
-                for i in stride(from:x,through:x+width,by:2) {
-                    let p = Vec(Float(i),Float(j))
+            let nx = max(1,(width+1)/2), nz = max(1,(height+1)/2)
+            let row = UInt32(nx+1)
+            for j in 0...nz {
+                for i in 0...nx {
+                    let p = Vec(Float(x)+Float(width)*Float(i)/Float(nx),
+                                Float(z)+Float(height)*Float(j)/Float(nz))
                     vertices.append(vec(p,Coast.bed(p)))
                     let dx = Coast.bed(p-[1,0])-Coast.bed(p+[1,0])
                     let dz = Coast.bed(p-[0,1])-Coast.bed(p+[0,1])
                     normals.append(SCNVector3(simd_normalize(SIMD3<Float>(dx,2,dz))))
-                    uv.append(CGPoint(x:i,y:j))
-                    if j == z || i == x { continue }
+                    uv.append(CGPoint(x:CGFloat(p.x),y:CGFloat(p.y)))
+                    if j == 0 || i == 0 { continue }
                     let n = UInt32(vertices.count)-1
                     indices += [n-row-1,n-1,n,n-row-1,n,n-row]
                 }
             }
         }
-        let edge = Int(CityLayout.limit)
-        for offset in [-edge-36,edge] {
-            strip(-edge-36,offset,2*edge+72,36)
-            strip(offset,-edge,36,2*edge)
-        }
+        // North and east beaches follow the main and far mainland shorelines.
+        strip(-750,-168,906,48)
+        strip(120,-120,36,510)
+        strip(217,-168,533,48)
+        strip(217,-120,48,510)
+        // Preserve the island's own beach and shallow seabed in the channel.
+        strip(156,-84,44,168)
         let mesh = SCNGeometry(sources:[.init(vertices:vertices),.init(normals:normals),.init(textureCoordinates:uv)],
-                               elements:[SCNGeometryElement(indices:indices,primitiveType:.triangles)])
+                               elements:[SCNGeometryElement(indices:landIndices,primitiveType:.triangles),
+                                         SCNGeometryElement(indices:indices,primitiveType:.triangles)])
         let sand = photo("sand")
         SurfaceTile.apply(to:sand)
         sand.shaderModifiers = [.surface:"""
@@ -187,7 +239,10 @@ final class CoastRenderer {
         float elevation = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).y;
         _surface.diffuse.rgb *= float3(1.22,1.10,0.93)*(0.57+0.43*smoothstep(\(Coast.seaLevel),-0.92,elevation));
         """]
-        mesh.firstMaterial = sand
-        return SCNNode(geometry:mesh)
+        mesh.materials = [inlandEarth,sand]
+        let node = SCNNode(geometry:mesh)
+        node.name = "Coast:land-and-beaches"
+        node.castsShadow = false
+        return node
     }
 }

@@ -82,7 +82,7 @@ struct DistrictTests {
         let placed = world.furnishings
         precondition(Set(placed.map(\.kind)) == Set(HarborStreetFurnishing.Kind.allCases))
         let benches = placed.filter { $0.kind.isBench }
-        precondition(benches.count == 8 && benches.allSatisfy { $0.half == Vec(0.31,0.92) })
+        precondition(benches.count == 8 && benches.allSatisfy { ($0.localHalf ?? Vec($0.half.y,$0.half.x)) == Vec(0.92,0.31) })
         for style in HarborStreetFurnishing.Kind.allCases where style.isBench {
             precondition(benches.filter { $0.kind == style }.count >= 2)
         }
@@ -99,17 +99,22 @@ struct DistrictTests {
                 precondition(max(gap.x,gap.y) >= 0,"Overlapping street furniture")
             }
         }
-        for column in 0..<4 {
-            for row in 0..<4 {
-                let path = HarborDistrictDefinition.loop(column:column,row:row,pedestrian:true)
-                for (p,q) in zip(path,path.dropFirst()+path.prefix(1)) {
-                    for item in placed where item.lift == 0 {
-                        let nearest = simd_clamp(item.center,simd_min(p,q),simd_max(p,q))
-                        precondition(!item.blocks(nearest,radius:0.38),"Blocked patrol at \(item.center)")
-                    }
+        for block in world.roads.blocks {
+            let path = block.walk
+            for (p,q) in zip(path,path.dropFirst()+path.prefix(1)) {
+                let v = q-p
+                precondition(block.height(at:p) == HarborPavement.slab)
+                for item in placed where item.lift == 0 {
+                    let nearest = p + v*clamp(dot(item.center-p,v)/dot(v,v),0,1)
+                    precondition(!item.blocks(nearest,radius:0.38),"Blocked patrol at \(item.center)")
+                }
+                for tree in block.plantings {
+                    let nearest = p + v*clamp(dot(tree.position-p,v)/dot(v,v),0,1)
+                    precondition(distance(tree.position,nearest) > 0.84, "Plant blocks sidewalk")
                 }
             }
         }
+        try checkRoads(world)
         checkTraffic(world)
         let circle = HarborCircle.market
         let arcs = world.lots.compactMap { $0.arc }
@@ -124,19 +129,13 @@ struct DistrictTests {
             }
         }
         precondition(!world.clear(circle.center,radius:1.04))
-        for column in 2...3 {
-            for row in 2...3 {
-                let lane = HarborDistrictDefinition.loop(column:column,row:row,pedestrian:false)
-                precondition(lane.count > 4)
-                for (p,q) in zip(lane,lane.dropFirst()+lane.prefix(1)) {
-                    for j in 0...10 {
-                        let at = p + (q-p)*(Float(j)/10)
-                        precondition(world.clear(at,radius:1.04),"Obstructed roundabout lane")
-                        precondition(distance(at,circle.center) >= circle.island+1.5)
-                    }
-                }
-            }
+        for i in 0..<72 {
+            let angle = Float(i)*Float.pi/36
+            let at = circle.center+Vec(cos(angle),sin(angle))*7.9
+            precondition(world.clear(at,radius:1.04),"Obstructed roundabout lane")
         }
+        let passing = world.roads.circuits.flatMap { $0 }.filter { distance($0,circle.center)<12 }
+        precondition(!passing.isEmpty && passing.allSatisfy { distance($0,circle.center) >= circle.island+1.5 })
         let reversed = try authored.replacingPlacements(authored.lots.reversed().map(\.transform))
         let reordered = try World(content:missions,district:reversed)
         precondition(world.lots == Array(reordered.lots.reversed()))
@@ -178,7 +177,95 @@ struct DistrictTests {
         tick(0.25)
         precondition(world.player.position.x > stopped.x && world.player.speed > 0)
         print("PASS: on-foot gait receives accepted walk/jog speed and idles against street furniture.")
-        print("PASS: Mercer definition, single ownership for shared roads/junctions, unchanged traffic and collision.")
+        print("PASS: Mercer definition, single ownership for shared roads/junctions, street furniture and collision.")
+    }
+
+    private static func checkRoads(_ world: World) throws {
+        let roads = world.roads, original = world.player.position
+        defer { world.player.position = original }
+        precondition(roads.links.count == 45 && roads.circuits.count == 5)
+        precondition(roads.blocks.count == 14 && world.lots.filter { !$0.transform.isAxisAligned }.count > 35)
+        let ends = roads.links.flatMap { [$0.sections.first!.center,$0.sections.last!.center] }
+        precondition(ends.contains { $0.x == -750 } && ends.contains { $0.x == 750 })
+        precondition(Dictionary(grouping:ends,by:{ $0 }).values.filter { $0.count == 3 }.count > 8)
+        let shores = Coast.shores(low:roads.low,high:roads.high)
+        precondition(shores.count == 3 && shores[1].allSatisfy {
+            abs($0.x-Coast.islandCenterX) < Coast.islandHalfWidth+8
+        })
+        for p in roads.verge {
+            precondition(!world.clear(p,radius:0.38))
+            precondition(roads.links.allSatisfy { $0.projection(p,margin:0.9) == nil },
+                         "Tree on road at \(p)")
+        }
+        let crossings = roads.links.filter { $0.surface == .bridge }
+        precondition(crossings.count == 3)
+        for link in crossings {
+            var overWater = false
+            for row in link.roadway {
+                let p = row.center
+                precondition(world.clear(p,radius:1.04))
+                world.player.position = p
+                precondition(!world.swimming && !world.canRest && abs(world.playerBase-row.height) < 0.001)
+                for prop in Coast.harborTrees+Coast.shrubs+Coast.palms {
+                    precondition(distance(p,prop) > link.halfWidth+0.6,"Plant on bridge approach")
+                }
+                if row.bridge && Coast.depth(p) > 1 {
+                    overWater = true
+                    precondition(roads.hitsRail(p+row.right*(link.halfWidth-0.18),radius:0.38))
+                    precondition(!world.clear(p+row.right*link.halfWidth,radius:0.38))
+                }
+            }
+            precondition(overWater)
+            let mid = link.roadway[link.roadway.count/2]
+            precondition(!Vessel(kind:.launch,position:mid.center,yaw:0).clearOfLand(in:roads))
+            if link.id != "estuary" {
+                precondition(roads.circuits.contains { $0.contains { distance($0,mid.center) < 3 } })
+            }
+        }
+        let url = try HarborDistrictDefinition.dataDirectory().appendingPathComponent("roads.json")
+        let data = try String(contentsOf:url,encoding:.utf8)
+        for (match,replacement) in [("\"version\":2","\"version\":0"),("\"headland\"","\"breakwater\""),
+                                    ("\"width\":11","\"width\":0"),("\"from\":\"apron\"","\"from\":\"missing\"")] {
+            let bad = data.replacingOccurrences(of:match,with:replacement)
+            do {
+                _ = try HarborRoads(data:Data(bad.utf8))
+                preconditionFailure("Accepted bad road definition")
+            } catch CocoaError.fileReadCorruptFile {}
+        }
+        let directory = try HarborDistrictDefinition.dataDirectory().appendingPathComponent("Traffic")
+        let cells = try [27,28].reduce(into:[Int:Data]()) { result,cell in
+            result[cell] = try Data(contentsOf:directory.appendingPathComponent("nodes\(cell).json"))
+        }
+        let mapData = Data(data.utf8)
+        let graph = try HarborRoads(data:mapData,trafficCells:cells)
+        guard let crossCell = graph.trafficPath(from:"westGate",to:"eastGate") else {
+            preconditionFailure("Traffic graph must connect both map boundaries")
+        }
+        precondition(crossCell.first?.x == -750 && crossCell.last?.x == 750 &&
+                     crossCell.contains { $0.x < 0 } && crossCell.contains { $0.x > 0 })
+        do {
+            _ = try HarborRoads(data:mapData,trafficCells:[27:cells[27]!])
+            preconditionFailure("Accepted missing neighboring traffic cell")
+        } catch CocoaError.fileReadCorruptFile {}
+        let westText = String(decoding:cells[27]!,as:UTF8.self)
+        let outside = westText.replacingOccurrences(of:"\"westGate\":[-750,16]",with:"\"westGate\":[-751,16]")
+        precondition(outside != westText)
+        do {
+            var malformed = cells
+            malformed[27] = Data(outside.utf8)
+            _ = try HarborRoads(data:mapData,trafficCells:malformed)
+            preconditionFailure("Accepted traffic node outside its cell bounds")
+        } catch CocoaError.fileReadCorruptFile {}
+        let eastText = String(decoding:cells[28]!,as:UTF8.self)
+        let moved = eastText.replacingOccurrences(of:"\"clinic\":[48,-101]",with:"\"clinic\":[48.5,-101]")
+        precondition(moved != eastText)
+        do {
+            var malformed = cells
+            malformed[28] = Data(moved.utf8)
+            _ = try HarborRoads(data:mapData,trafficCells:malformed)
+            preconditionFailure("Accepted a disconnected traffic edge endpoint")
+        } catch CocoaError.fileReadCorruptFile {}
+        print("PASS: curved road circuits, dry bridge decks, rail, plant and vessel clearance.")
     }
 
     private static func checkTraffic(_ world: World) {
@@ -187,21 +274,28 @@ struct DistrictTests {
             var car = start
             var heading: Float = 0
             var peak: Float = 0
-            for _ in 0..<1050 {
+            guard case .patrol(let patrol) = start.objective else { preconditionFailure() }
+            let metres = zip(patrol.route,patrol.route.dropFirst()).reduce(Float(0)) { $0 + distance($1.0,$1.1) }
+            for _ in 0..<Int(metres*10) {
                 let previous = car
                 car.driveTraffic(dt:dt,player:world.player.position,cars:world.cars)
                 let turn = shortAngle(car.yaw-previous.yaw)
                 heading += turn
                 peak = max(peak,car.speed)
-                precondition(car.speed > 0 && abs(car.speed-previous.speed) < 4*dt)
+                precondition(car.speed > 0 && abs(car.speed-previous.speed) < 4*dt,"speed \(car.id) \(car.position) \(car.speed) from \(previous.speed)")
                 precondition(abs(car.steering-previous.steering) <= 1.51*dt)
-                precondition(abs(turn) < 1.2*dt && abs(turn)*car.speed < 5*dt,"Turn too fast")
-                precondition(world.clear(car.position,radius:1.04),"Traffic left its lane")
-                if heading >= 2 * .pi - 0.01 { break }
+                precondition(abs(turn) < 1.2*dt && abs(turn)*car.speed < 5*dt,"Turn too fast \(car.id) \(car.position) @ \(car.speed) / \(turn/dt)")
+                precondition(world.clear(car.position,radius:1.04),"Traffic left its lane \(car.id) \(car.position)")
+                if heading >= 2 * .pi - 0.01 && distance(car.position,start.position) < 3 { break }
             }
-            precondition(heading >= 2 * .pi - 0.01 && peak > 7,"Traffic failed to complete a lap")
+            precondition(heading >= 2 * .pi - 0.01 && peak > 7 && distance(car.position,start.position) < 3,
+                         "Traffic failed to complete a lap \(start.id) \(car.position) \(heading) \(peak)")
 
-            car = start
+            // Test straight-line stopping independent of where the curved route starts.
+            var straight = start
+            straight.objective = .patrol(Patrol(route:[start.position,start.position+forward(start.yaw)*70],
+                                                 speed:patrol.speed,next:1))
+            car = straight
             let crossing = car.position + forward(car.yaw)*24
             var braking = false
             for _ in 0..<240 {
@@ -217,7 +311,7 @@ struct DistrictTests {
             car.driveTraffic(dt:dt,player:start.position,cars:[])
             precondition(car.speed > 0 && car.speed < 3*dt && car.position != stopped.position)
 
-            car = start
+            car = straight
             car.speed = 8
             let cutIn = car.position + forward(car.yaw)*4
             car.driveTraffic(dt:dt,player:cutIn,cars:[])

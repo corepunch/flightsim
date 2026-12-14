@@ -3,16 +3,30 @@ import SceneKit
 import CoreGraphics
 import simd
 
+private extension BuildingSolid {
+    func project(_ v: Vec) -> Vec {
+        guard let frame else { return v }
+        return Vec(dot(v,frame.axisX),dot(v,frame.axisZ))
+    }
+
+    func relativeBounds(_ origin: Vec) -> (Vec,Vec) {
+        guard let frame else { return (lower-origin,upper-origin) }
+        let delta = project(frame.center-origin)
+        return (delta-frame.half,delta+frame.half)
+    }
+}
+
 /// Static visibility, sampled when the block mesh is assembled. This is a
 /// bounded approximation to sky occlusion, not a directional shadow map.
 enum HarborVertexAO {
     static let reach: Float = 8
+    private static func awayFromZero(_ x: Float) -> Float { abs(x) > 1e-7 ? x : (x < 0 ? -1e-7 : 1e-7) }
 
     // Midpoints avoid axis-parallel rays. Integrate the elevation arc
     // analytically for each azimuth, clipping it to the local AO sphere.
-    private static let reciprocalRays: [Vec] = (0..<32).map { i in
+    private static let rays: [Vec] = (0..<32).map { i in
         let a = (Float(i)+0.5)*Float.pi/16
-        return Vec(1/cos(a),1/sin(a))
+        return Vec(cos(a),sin(a))
     }
 
     static func field(for lots: [Lot], excluding owner: Lot? = nil) -> (SIMD3<Float>) -> Float {
@@ -20,22 +34,32 @@ enum HarborVertexAO {
         // and its side walls separate so daylight reaches under the lintel.
         let obstacles = lots.filter { $0 != owner }.flatMap { lot -> [BuildingSolid] in
             if lot.southPorch != nil || lot.arc != nil { return lot.solids }
-            return [BuildingSolid(placementID:lot.placementID,lower:lot.lower,upper:lot.upper,
-                                  base:0,height:lot.height)]
+            return [.oriented(placementID:lot.placementID,center:lot.center,half:lot.size/2,
+                              axisX:lot.transform.rotate([1,0]),axisZ:lot.transform.rotate([0,1]),
+                              base:0,height:lot.height)]
+        }
+        let directions = obstacles.map { box in
+            rays.map { ray -> Vec in
+                let v = box.project(ray)
+                return Vec(1/awayFromZero(v.x),1/awayFromZero(v.y))
+            }
         }
         let radius2 = reach*reach
         return { point in
             let p = Vec(point.x,point.z)
-            let local = obstacles.filter {
-                $0.height > point.y && simd_length_squared(p-simd_clamp(p,$0.lower,$0.upper)) < radius2
+            let local = obstacles.indices.filter {
+                let box = obstacles[$0]
+                return box.height > point.y && simd_length_squared(p-simd_clamp(p,box.lower,box.upper)) < radius2
             }
             guard !local.isEmpty else { return 1 }
             var blocked: Float = 0
-            for inverse in reciprocalRays {
+            for i in rays.indices {
                 var horizon: Float = 0
                 var soffit: Float = 0, underside: Float = 1
-                for box in local {
-                    let a = (box.lower-p)*inverse, b = (box.upper-p)*inverse
+                for j in local {
+                    let box = obstacles[j], inverse = directions[j][i]
+                    let (lo,hi) = box.relativeBounds(p)
+                    let a = lo*inverse, b = hi*inverse
                     let near = max(0,simd_reduce_max(simd_min(a,b)))
                     let far = simd_reduce_min(simd_max(a,b))
                     guard far > near, near < reach else { continue }
@@ -57,7 +81,7 @@ enum HarborVertexAO {
                 blocked += horizon + max(0,soffit-max(horizon,underside))
             }
             // Match the diffuse bounce floor of the vertical receivers.
-            return 1-0.895*blocked/Float(reciprocalRays.count)
+            return 1-0.895*blocked/Float(rays.count)
         }
     }
 
@@ -112,9 +136,11 @@ enum HarborVertexAO {
                 var hits = [Hit]()
                 for solid in neighbors {
                     var enter: Float = 0, exit = wallReach
+                    let (lower,upper) = solid.relativeBounds(origin)
+                    let localRay = solid.project(ray)
                     for axis in 0..<2 {
-                        let p = origin[axis], v = ray[axis]
-                        let lo = solid.lower[axis], hi = solid.upper[axis]
+                        let p: Float = 0, v = localRay[axis]
+                        let lo = lower[axis], hi = upper[axis]
                         if abs(v) < 0.0001 {
                             if p < lo || p > hi { exit = -1; break }
                         } else {
@@ -330,14 +356,25 @@ enum StreetBlockRenderer {
 
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
-    private static func roadMaterial(fade: Bool = false) -> SCNMaterial {
+    private static func roadMaterial(fade: Bool = false, ribbon: Bool = false) -> SCNMaterial {
         let mat = material(fade ? "asphalt-fade" : "asphalt",file:"asphalt.jpg",
                            tilePixels:ArchitecturePhotos.tilePixels,transparent:fade)
-        let centers = HarborDistrictDefinition.centers
         let circle = HarborCircle.market
         let detail = SCNMaterialProperty(contents:aggregate)
         detail.mipFilter = .linear
         mat.setValue(detail,forKey:"aggregate")
+        // The first UV axis of a ribbon measures signed metres from its
+        // centre. Its tracks follow the bend, including on the bridge deck.
+        let trafficPattern = ribbon ? """
+        float across = abs(_surface.diffuseTexcoord.x) * 2.0;
+        float grit = smoothstep(3.55,4.35,across);
+        float track = abs(abs(across-2.7)-0.78);
+        float traffic = 1.0-smoothstep(0.04,0.52,track);
+        """ : """
+        float radial = distance(p,float2(\(circle.center.x),\(circle.center.y)));
+        float grit = 1.0-smoothstep(0.0,0.47+wear*0.65,radial-\(circle.island));
+        float traffic = 1.0-smoothstep(0.02,0.57,abs(abs(radial-7.9)-0.78));
+        """
         mat.shaderModifiers = [.surface:"""
         #pragma arguments
         texture2d<float> aggregate;
@@ -348,20 +385,7 @@ enum StreetBlockRenderer {
         float broad = aggregate.sample(tiled,uv/17.3).g;
         float fine = aggregate.sample(tiled,p.yx/5.73).g;
         float wear = smoothstep(0.065,0.29,0.65*broad+0.35*fine);
-        float grid = \(centers[1]-centers[0]);
-        float2 nearest = clamp(round(p/grid)*grid,float2(\(centers.first!)),float2(\(centers.last!)));
-        float2 d = abs(p-nearest);
-        float across = min(d.x,d.y), along = max(d.x,d.y);
-        float halfRoad = \(HarborDistrictDefinition.streetWidth/2);
-        float2 island = float2(\(circle.center.x),\(circle.center.y));
-        float radius = all(nearest==island) ? \(circle.curbRadius) : \(HarborPavement.radius);
-        float gutter = length(max(halfRoad+radius-d,float2(0.0)))-radius;
-        float radial = distance(p,island);
-        gutter = min(gutter,radial-\(circle.island));
-        float grit = 1.0-smoothstep(0.0,0.47+wear*0.65,gutter);
-        float track = abs(abs(across-\(HarborDistrictDefinition.laneOffset))-0.78);
-        float traffic = (1.0-smoothstep(0.04,0.52,track))*smoothstep(halfRoad,halfRoad+5.0,along);
-        traffic = max(traffic,1.0-smoothstep(0.02,0.57,abs(abs(radial-7.9)-0.78)));
+        \(trafficPattern)
         float grain = smoothstep(0.08,0.32,fine);
         float grade = (0.88+0.32*wear+0.14*grain)*(1.0-traffic*(0.09+0.19*grain));
         float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
@@ -370,7 +394,8 @@ enum StreetBlockRenderer {
         return mat
     }
 
-    private static let asphalt = roadMaterial()
+    static let ribbonAsphalt = roadMaterial(ribbon:true)
+    static let asphalt = roadMaterial()
     static func cityAsphalt(extent: Float) -> SCNMaterial {
         // SCNPlane has 0...1 UVs, unlike street meshes authored in metres.
         return SurfaceTile.fitted(asphalt,metresPerUV:Vec(repeating:2*extent))
@@ -433,87 +458,73 @@ enum StreetBlockRenderer {
     }()
     private static let drains=material("iron-drain",file:"drain.png",transparent:true)
 
-    /// Each grid span owns its repairs, drains and grime. Authored crossings
-    /// retain their own stop bars and paint layout.
+    /// Repairs, drains, paint and grime follow the sampled road tangents.
     static func details(_ city: CityLayout) -> SCNNode {
         let root = SCNNode()
         root.name = "StreetBlock:district"
         var white = Batch(), yellow = Batch(), dust = Batch(), patches = Batch(), drainsBatch = Batch()
-        let roads = city.roadCenters, half = city.roadWidth/2
         let circle = HarborCircle.market
-        for (line,r) in roads.enumerated() {
-            for span in 0..<(roads.count-1) {
-                for axis: HarborDistrictDefinition.Street.Axis in [.northSouth,.eastWest] {
-                    let ns = axis == .northSouth
-                    let along = ns ? Vec(0,1) : Vec(1,0)
-                    let across = Vec(along.y,along.x)
-                    let origin = across*r
-                    let street = HarborDistrictDefinition.Street(axis:axis,line:line,span:span)
-                    let seed = UInt64(line*256+span*2+(ns ? 1 : 0))
-                    var rng = SceneryRandom(seed)
-                    func point(_ d: Float, _ lateral: Float = 0) -> Vec {
-                        origin+along*d+across*lateral
+        for (index,link) in city.district.roads.links.enumerated() where link.surface != .bridge {
+            let first = link.sections[0], last = link.sections.last!
+            let start: Float = first.center == circle.center ? 13 : 8
+            let end = last.distance - (last.center == circle.center ? 13 : 8)
+            guard end > start+4 else { continue }
+            let avenue = link.surface == .avenue
+            let half = link.halfWidth - (avenue ? 1.17 : 0)
+            let base = first.height
+            var rng = SceneryRandom(UInt64(index+1))
+            func stamp(_ batch: inout Batch,_ d: Float,_ offset: Float,_ width: Float,_ run: Float,_ y: Float) {
+                let section = link.sample(d)
+                let across = section.right, along = Vec(across.y,-across.x)
+                batch.quad(section.center+across*offset,across:across*width,along:along*run,y:base+y)
+            }
+            let length = end-start
+            for sign: Float in [-1,1] {
+                for j in 0..<5 {
+                    let d = start+length*(Float(j)+0.3+0.4*rng.next())/5
+                    stamp(&dust,d,sign*(half-0.36),0.39+0.45*rng.next(),0.8+1.9*rng.next(),0.009)
+                }
+                let d = start+length*(sign < 0 ? 0.13 : 0.87)
+                stamp(&drainsBatch,d,sign*(half-0.225),0.212,0.30,0.011)
+            }
+            let count = 1+Int(rng.next()*2.99)
+            let cell = (length-4)/Float(count)
+            for i in 0..<count {
+                let d = start+2+cell*(Float(i)+0.36+0.28*rng.next())
+                let side: Float = rng.next() < 0.5 ? -1 : 1
+                let width = 0.48+0.78*rng.next()
+                let offset = side*(width+0.31+(half-2*width-0.98)*rng.next())
+                stamp(&patches,d,offset,width,min(cell*0.35,0.64+1.60*rng.next()),0.007)
+            }
+
+            if !avenue {
+                for sign: Float in [-1,1] {
+                    var a = link.sample(start)
+                    for d in stride(from:start,to:end,by:1.5) {
+                        let b = link.sample(min(d+1.5,end))
+                        let offset = sign*(half-0.43)
+                        let p = a.center+a.right*offset, q = b.center+b.right*offset
+                        white.quad((p+q)/2,across:a.right*0.048,along:(q-p)/2,y:0.012)
+                        a = b
                     }
-                    func inset(_ d: Float) -> Float {
-                        half+(point(d) == circle.center ? 7.5 : HarborPavement.radius)
-                    }
-                    let start = roads[span]+inset(roads[span])
-                    let end = roads[span+1]-inset(roads[span+1])
-                    let length = end-start
-                    let paint = city.district.owner(of:street) == nil
-                    for sign: Float in [-1,1] {
-                        let curb = sign*half
-                        for j in 0..<5 {
-                            let d = start+length*(Float(j)+0.3+0.4*rng.next())/5
-                            dust.quad(point(d,curb-sign*0.28),across:across*(0.39+0.45*rng.next()),
-                                      along:along*(0.8+1.9*rng.next()),y:0.009)
-                        }
-                        let roadSide = line != (sign < 0 ? 0 : roads.count-1)
-                        if roadSide {
-                            let d = start+length*(sign < 0 ? 0.13 : 0.87)
-                            dust.quad(point(d,curb-sign*0.49),across:across*0.83,along:along*1.14,y:0.009)
-                            drainsBatch.quad(point(d,curb-sign*0.225),across:across*0.212,along:along*0.30,y:0.011)
-                        }
-                        if paint {
-                            for d in stride(from:start,to:end,by:3.0) {
-                                let segment = min(3,end-d)
-                                white.quad(point(d+segment/2,curb-sign*0.43),across:across*0.048,
-                                           along:along*(segment/2),y:0.012)
-                            }
-                        }
-                    }
-                    // Jitter one utility cut within each selected section.
-                    // The exclusion zone keeps seals off the crossings.
-                    let count = 1+Int(rng.next()*2.99)
-                    let cell = (length-4)/Float(count)
-                    for i in 0..<count {
-                        let d = start+2+cell*(Float(i)+0.36+0.28*rng.next())
-                        let side: Float = rng.next() < 0.5 ? -1 : 1
-                        let width = 0.48+0.91*rng.next()
-                        let offset = side*(width+0.31+(half-2*width-0.98)*rng.next())
-                        let skew = (rng.next()-0.5)*0.13
-                        let run = min(cell*0.35,0.64+1.60*rng.next())
-                        patches.quad(point(d,offset),across:(across+along*skew)*width,
-                                     along:(along-across*skew)*run,y:0.007)
-                    }
-                    if rng.next() < 0.73 {
-                        let spot = point(start+length*(0.2+0.6*rng.next()),(rng.next()-0.5)*half*1.25)
-                        dust.quad(spot,across:across*(0.85+rng.next()),along:along*(0.54+1.6*rng.next()),y:0.009)
-                    }
-                    guard paint else { continue }
-                    for d in stride(from:start+3,to:end-2.6,by:4.7) {
-                        yellow.quad(point(d),across:across*0.066,along:along*1.175,y:0.012)
-                    }
-                    for d in [start+0.57,end-0.57] {
-                        for lateral in stride(from:-half+0.94,through:half-0.9,by:0.98) {
-                            white.quad(point(d,lateral),across:across*0.225,along:along*0.51,y:0.012)
-                        }
-                    }
+                }
+                for d in stride(from:start+3,to:end-2.6,by:4.7) {
+                    stamp(&yellow,d,0,0.066,1.175,0.012)
+                }
+            }
+            for d in [start+0.57,end-0.57] {
+                for lateral in stride(from:-half+0.94,through:half-0.9,by:0.98) {
+                    stamp(&white,d,lateral,0.225,0.51,0.012)
                 }
             }
         }
-        for i in 0..<4 {
-            let radial = [Vec(0,1),[1,0],[0,-1],[-1,0]][i]
+        for link in city.district.roads.links {
+            let radial: Vec
+            if link.sections.first!.center == circle.center {
+                radial = normalize(link.sample(10).center-circle.center)
+            } else if link.sections.last!.center == circle.center {
+                radial = normalize(link.sample(link.sections.last!.distance-10).center-circle.center)
+            } else { continue }
             let side = Vec(radial.y,-radial.x)
             for j in 0..<6 {
                 let p = circle.center+radial*10.7+side*(0.65+0.76*Float(j))

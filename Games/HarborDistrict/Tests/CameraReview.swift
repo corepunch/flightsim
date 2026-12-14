@@ -9,26 +9,35 @@ import simd
         let scenery = v.worldScene.renderer!
         let root = v.scene.rootNode
         precondition(scenery.node.parent === root)
+        let deck = scenery.node.childNode(withName:"HarborRoad:asphalt",recursively:true)!
+        for link in w.roads.links where link.surface == .bridge {
+            for i in stride(from:0,to:link.roadway.count-1,by:4) {
+                let p = (link.roadway[i].center+link.roadway[i+1].center)/2
+                let h = w.roads.surface(at:p)!.height
+                let hit = deck.hitTestWithSegment(from:vec(p,h+0.2),to:vec(p,h-0.2)).first!
+                precondition(abs(Float(hit.worldCoordinates.y)-h) < 0.01,"Bridge deck contact diverges")
+            }
+        }
         let streets = scenery.node.childNode(withName:"StreetBlock:district",recursively:true)!
-        let spans = 2*w.roadCenters.count*(w.roadCenters.count-1)
+        let spans = w.roads.links.filter { $0.surface != .bridge }.count
         for layer in ["repair","dust","drains","yellow-markings","white-markings"] {
             let g = streets.childNode(withName:"StreetBlock:"+layer,recursively:false)!.geometry!
             precondition(g.elements[0].primitiveCount >= 2*spans && !g.sources(for:.color).isEmpty)
             precondition(g.firstMaterial?.lightingModel == .lambert && !g.firstMaterial!.writesToDepthBuffer)
             if layer == "repair" {
                 let vertices = g.sources(for:.vertex)[0]
-                var covered = Set<HarborDistrictDefinition.Street>()
+                var covered = Set<String>()
                 for i in stride(from:0,to:vertices.vectorCount,by:4) {
                     let at = vertices.dataOffset+i*vertices.dataStride
                     let p = vertices.data.withUnsafeBytes { bytes in
-                        Vec(bytes.loadUnaligned(fromByteOffset:at,as:Float.self),
-                            bytes.loadUnaligned(fromByteOffset:at+8,as:Float.self))
-                    }
-                    for (line,r) in w.roadCenters.enumerated() {
-                        for k in 0...1 where abs(p[k]-r) < w.roadWidth/2 {
-                            let span = w.roadCenters.filter { $0 < p[1-k] }.count-1
-                            covered.insert(.init(axis:k == 0 ? .northSouth : .eastWest,line:line,span:span))
+                        func point(_ offset: Int) -> Vec {
+                            Vec(bytes.loadUnaligned(fromByteOffset:offset,as:Float.self),
+                                bytes.loadUnaligned(fromByteOffset:offset+8,as:Float.self))
                         }
+                        return (point(at)+point(at+3*vertices.dataStride))/2
+                    }
+                    for link in w.roads.links where link.surface != .bridge && link.projection(p) != nil {
+                        covered.insert(link.id)
                     }
                 }
                 precondition(covered.count == spans,"Road repairs missing outside Mercer")

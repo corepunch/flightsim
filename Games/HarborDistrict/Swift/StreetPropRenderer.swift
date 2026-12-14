@@ -81,6 +81,16 @@ final class StreetPropRenderer {
             self.init(path:"Games/HarborDistrict/Data/StreetProps/"+name,finishes:StreetPropRenderer.finishes)
         }
 
+        static func pierLight() -> Mesh {
+            var finishes = StreetPropRenderer.finishes
+            let index = finishes.firstIndex { $0.name == "cream" }!
+            let lens = finishes[index].copy() as! SCNMaterial
+            lens.name = "pierLens"
+            lens.emission.contents = paint(0xFFD58D)
+            finishes[index] = lens
+            return Mesh(path:"Games/HarborDistrict/Data/Waterfront/pierLight",finishes:finishes)
+        }
+
         init(path: String, finishes: [SCNMaterial]) {
             let roots = [Bundle.main.resourceURL,URL(fileURLWithPath:FileManager.default.currentDirectoryPath)]
             guard let data = roots.lazy.compactMap({ root -> Data? in
@@ -134,11 +144,11 @@ final class StreetPropRenderer {
     private static func contacts(_ placements: [Placement]) -> SCNNode {
         var points = [SCNVector3](), uv = [CGPoint](), colors = [SIMD4<Float>](), indices = [UInt16]()
         for item in placements where item.lift == 0 {
-            let size = item.half + 0.095
+            let size = (item.localHalf ?? item.half) + 0.095
             let start = UInt16(points.count)
             for j in 0...4 {
                 for i in 0...4 {
-                    let p = item.center + size * Vec(Float(i-2),Float(j-2))*0.5
+                    let p = item.center + item.worldOffset(size * Vec(Float(i-2),Float(j-2))*0.5)
                     points.append(SCNVector3(p.x,HarborPavement.slab+0.004,p.y))
                     uv.append(CGPoint(x:CGFloat(p.x),y:CGFloat(p.y)))
                     let alpha: Float = i*j == 0 || i == 4 || j == 4 ? 0 : (item.kind.isBench ? 0.37 : 0.64)

@@ -185,12 +185,11 @@ struct Car {
         let lock = clamp(atan(Self.wheelbase * curvature),-0.54,0.54)
         steering += clamp(lock-steering,-1.5*dt,1.5*dt)
 
-        // Brake on the straight to reach the bend at urban cornering speed.
-        // On the bend the closely spaced samples keep the same speed limit.
         let brake: Float = 3.5
-        let approach = max(0,distance(rear,path.route[path.next])-2)
-        let cornerSpeed: Float = 4.2
-        var goal = min(path.speed,sqrt(cornerSpeed*cornerSpeed + 2*brake*approach))
+        // The rear axle can leave a tightly curved waypoint while the
+        // wheels are still unwinding. Delay acceleration until they straighten.
+        let steeringLimit = sqrt(3.25*Self.wheelbase/max(0.001,abs(tan(steering))))
+        var goal = max(speed-brake*dt,min(steeringLimit,path.safeSpeed(from:rear,brake:brake)))
         var clearance = Float.infinity
         func yieldTo(_ point: Vec, width: Float, gap: Float, contact: Float) {
             let offset = point-position
@@ -250,6 +249,30 @@ struct Patrol: Equatable {
 
     mutating func advance() { next = (next+1) % route.count }
 
+    /// The turning radius at each waypoint determines the lateral speed limit.
+    /// Look ahead by stopping distance so resampling a straight never slows a car.
+    func safeSpeed(from point: Vec, brake: Float) -> Float {
+        var i = next
+        let start = route[(i+route.count-1)%route.count]
+        let delta = route[next]-start
+        var run = max(0,dot(route[next]-point,delta)/max(0.001,length(delta)))
+        var limit = speed*speed
+        for _ in route.indices {
+            let approach = max(0,run-2)*2*brake
+            if approach >= limit { break }
+            let a = route[(i+route.count-1)%route.count], b = route[i]
+            i = (i+1)%route.count
+            let c = route[i], u = b-a, v = c-b
+            let cross = abs(u.x*v.y-u.y*v.x)
+            if cross > 0.00001 {
+                let radius = length(u)*length(v)*length(c-a)/(2*cross)
+                limit = min(limit,max(9,3.25*radius)+approach)
+            }
+            run += length(v)
+        }
+        return sqrt(limit)
+    }
+
     /// Advance by passing a waypoint's tangent plane. A car can track the
     /// sampled curve without ever landing exactly on one of its vertices.
     mutating func lookAhead(from point: Vec, metres: Float) -> Vec {
@@ -282,8 +305,7 @@ struct Patrol: Equatable {
 final class World {
     let city: CityLayout
     var district: HarborDistrictDefinition { city.district }
-    var roadCenters: [Float] { city.roadCenters }
-    var roadWidth: Float { city.roadWidth }
+    var roads: HarborRoads { district.roads }
     var extent: Float { city.extent }
     var lots: [Lot] { city.lots }
     var furnishings: [HarborStreetFurnishing] { city.furnishings }
@@ -312,7 +334,7 @@ final class World {
             return lot.contains(p) && GroundFloor(lot) != nil
         }
     }
-    let fleet = Fleet()
+    let fleet: Fleet
     private let decks: Marina.Decks
     var captain: Int? {
         if case .sailing(let index) = player.activity { return index }
@@ -326,10 +348,12 @@ final class World {
     private var cameraManualHold: Float = 0
     var photoMode = false
     private(set) var resting = false
-    var swimming: Bool { player.activity == .onFoot && player.jump == nil && !Marina.onPier(player.position) && Coast.swimBlend(player.position) > 0 }
-    var canRest: Bool { player.activity == .onFoot && !Marina.onPier(player.position) && Coast.canRest(player.position) }
+    private var dryDeck: Bool { Marina.onPier(player.position) || roads.surface(at:player.position) != nil }
+    var swimming: Bool { player.activity == .onFoot && player.jump == nil && !dryDeck && Coast.swimBlend(player.position) > 0 }
+    var canRest: Bool { player.activity == .onFoot && !dryDeck && Coast.canRest(player.position) }
     var playerBase: Float {
         if let height = decks.height(at:player.position) { return height }
+        if let road = roads.surface(at:player.position) { return road.height }
         let bed = Coast.bed(player.position)
         if resting { return bed - 0.84 }
         if swimming { return max(bed,Coast.seaLevel-1.30) }
@@ -357,25 +381,22 @@ final class World {
     init(content: Data, district: HarborDistrictDefinition? = nil) throws {
         decks = try Marina.Decks.packaged.get()
         let district = try district ?? HarborDistrictDefinition.bundled()
+        fleet = Fleet(roads:district.roads)
         city = CityLayout(district:district)
         bank = city.interiors.first(where: { $0.bank }).map(BankScene.init)
         missions = MissionLog(definitions: try decodeMissions(content, actors:Self.questActorIDs,cars:Self.questCarIDs))
         let cast: [Appearance] = [.street,.local,.street,.woman,.local,.street,.woman]
-        let blocks = roadCenters.count-1
-        for row in 0..<blocks { for column in 0..<blocks {
-            let loop = HarborDistrictDefinition.loop(column:column,row:row,pedestrian:true)
-            let ix = npcs.count
-            npcs.append(Pedestrian(id:"walker-\(ix)",position:loop[ix % 4],appearance:cast[ix % cast.count]))
-            let pace = 1.25 + Float((row*blocks+column)%4)*0.17
-            npcs[ix].patrol(Patrol(route:loop,speed:pace,next:(ix+1)%loop.count))
-        }}
+        for (i,block) in district.roads.blocks.enumerated() {
+            let loop = block.walk
+            let ix = npcs.count, start = ix % loop.count
+            npcs.append(Pedestrian(id:"walker-\(ix)",position:loop[start],appearance:cast[ix % cast.count]))
+            let pace = 1.25 + Float(i%4)*0.17
+            npcs[ix].patrol(Patrol(route:loop,speed:pace,next:(start+1)%loop.count))
+        }
         npcs += Coast.visitors()
-        for (i,cell) in [(1,1),(3,2),(1,3),(3,0)].enumerated() {
-            let route = HarborDistrictDefinition.loop(column:cell.0,row:cell.1,pedestrian:false,turnRadius:5.5)
-            // Each quarter of the loop starts with one sampled bend. Spawn
-            // on its exit tangent, with the next bend straight ahead.
-            let next = (i+1)*(route.count/4) % route.count
-            let start = route[(next+route.count-1) % route.count]
+        for (i,route) in district.roads.circuits.enumerated() {
+            let next = 1
+            let start = route[0]
             let path = Patrol(route:route,speed:7.8+Float(i)*0.75,next:next)
             cars.append(Car(id:"traffic-\(i)",position:start,yaw:bearing(route[next]-start),
                             style:i+2,objective:.patrol(path)))
@@ -394,14 +415,20 @@ final class World {
     }
     func notice(_ key: String) { toast = key; toastTicks = 2.8 }
     func clear(_ p: Vec, radius: Float) -> Bool {
-        guard abs(p.x) < extent-0.8, abs(p.y) < extent-0.8 else { return false }
+        guard all(p .> roads.low), all(p .< roads.high) else { return false }
+        let inland = min(Coast.outsideCity(p),Coast.outsideEastland(p)) == 0
+        if !inland || (p.y < -119.2 || (p.x > 119.2 && p.x < Coast.eastlandWest+0.8)) {
+            guard Coast.islandDistance(p) == 0 || roads.surface(at:p,inset:radius+0.25) != nil else { return false }
+        }
         return unobstructed(p,radius:radius)
     }
     private func unobstructed(_ p: Vec, radius: Float) -> Bool {
-        if HarborCircle.market.blocks(p,radius:radius) { return false }
+        if roads.hitsRail(p,radius:radius) || HarborCircle.market.blocks(p,radius:radius) { return false }
+        if roads.verge.contains(where:{ distance(p,$0) < radius+0.22 }) { return false }
         if Coast.outsideCity(p) > radius { return Coast.open(p,radius:radius) && fleet.open(p) }
-        return !city.sectors.containsSolid(from:p,to:p,margin:radius) { $0.base == 0 && p.x > $0.lower.x-radius && p.y > $0.lower.y-radius
-                            && p.x < $0.upper.x+radius && p.y < $0.upper.y+radius }
+        return !city.sectors.containsSolid(from:p,to:p,margin:radius) {
+            $0.base == 0 && $0.contains(p,margin:radius)
+        }
             && !city.sectors.containsProp(near:p,margin:radius) { furnishings[$0].blocks(p,radius:radius) }
     }
     private func slide(_ p: Vec, _ d: Vec, radius: Float) -> Vec {
@@ -412,20 +439,7 @@ final class World {
     }
     private func canReach(_ a: Vec, _ b: Vec) -> Bool {
         !city.sectors.containsSolid(from:a,to:b,margin:0) { lot in
-            guard lot.base == 0 else { return false }
-            // Segment against the lot's XZ footprint. Keep portraits blocked by buildings, not by arbitrary distance samples.
-            var low: Float = 0, high: Float = 1
-            for axis in 0..<2 {
-                let delta = b[axis]-a[axis]
-                if abs(delta) < 0.0001 {
-                    if a[axis] < lot.lower[axis] || a[axis] > lot.upper[axis] { high = -1; break }
-                } else {
-                    let t0 = (lot.lower[axis]-a[axis])/delta, t1 = (lot.upper[axis]-a[axis])/delta
-                    low = max(low,min(t0,t1)); high = min(high,max(t0,t1))
-                    if low > high { break }
-                }
-            }
-            return low <= high
+            lot.base == 0 && lot.intersects(from:a,to:b)
         }
     }
     func photoTargets(aspect: Float) -> Set<String> {
@@ -585,7 +599,7 @@ final class World {
             }
         } else {
             if length(input.move) > 0.01 || input.jump { resting = false }
-            let depth = Marina.onPier(player.position) ? 0 : Coast.depth(player.position)
+            let depth = dryDeck ? 0 : Coast.depth(player.position)
             player.advanceJump(pressed:input.jump && depth < 0.35 && !photoMode && !input.interact && !input.togglePhoto,dt:dt)
             let f = forward(cameraYaw), r = Vec(-f.y,f.x)
             let move = f*input.move.y + r*input.move.x

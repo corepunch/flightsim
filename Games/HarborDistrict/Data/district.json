@@ -115,481 +115,540 @@
     {
       "placementID": "r0c0.freight-hall",
       "definitionID": "warehouse-hall-warehouse-30.8x13.4-h8.5-s5",
-      "x": -72.0,
-      "z": -80.7,
-      "yaw": 0,
-      "seed": 0
+      "x": -57.9173,
+      "z": 37.1966,
+      "yaw": -0.7022722,
+      "seed": 0,
+      "frontage": 0
     },
     {
       "placementID": "r0c0.sorting-shed",
       "definitionID": "warehouse-shed-warehouse-14.9x13.9-h7-s0",
-      "x": -79.95,
-      "z": -63.55,
-      "yaw": 0,
-      "seed": 1
+      "x": 57.5472,
+      "z": 133.8933,
+      "yaw": -0.7907606,
+      "seed": 1,
+      "frontage": 0
     },
     {
       "placementID": "r0c0.street-office",
       "definitionID": "warehouse-office-office-9.4x8.8-h10-s3",
-      "x": -61.3,
-      "z": -61.0,
-      "yaw": 0,
-      "seed": 2
+      "x": 89.5127,
+      "z": -12.7667,
+      "yaw": 2.6563779,
+      "seed": 2,
+      "frontage": 0
     },
     {
       "placementID": "r0c1.house-0-0",
       "definitionID": "terrace-house-terrace-9x13-h9.6-s2",
-      "x": -34.9,
-      "z": -80.9,
-      "yaw": 0,
-      "seed": 3
+      "x": 70.0553,
+      "z": 2.4445,
+      "yaw": -3.0396014,
+      "seed": 3,
+      "frontage": 1
     },
     {
       "placementID": "r0c1.house-0-1",
       "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
-      "x": -24.0,
-      "z": -81.9,
-      "yaw": 0,
-      "seed": 4
+      "x": -43.3268,
+      "z": -94.4672,
+      "yaw": -2.1296783,
+      "seed": 4,
+      "frontage": 2
     },
     {
       "placementID": "r0c1.house-0-2",
       "definitionID": "terrace-house-terrace-9x12-h9.6-s2",
-      "x": -13.100000000000001,
-      "z": -81.4,
-      "yaw": 0,
-      "seed": 5
+      "x": -12.3616,
+      "z": -88.9286,
+      "yaw": -0.2301298,
+      "seed": 5,
+      "frontage": 2
     },
     {
       "muralSide": 3,
       "placementID": "r0c1.house-1-0",
       "definitionID": "terrace-house-terrace-9x13-h9.6-s4",
-      "x": -34.9,
-      "z": -63.1,
-      "yaw": 0,
-      "seed": 6
+      "x": 51.5977,
+      "z": 83.0897,
+      "yaw": 2.8614883,
+      "seed": 6,
+      "frontage": 1
     },
     {
       "placementID": "r0c1.house-1-1",
       "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
-      "x": -24.0,
-      "z": -62.1,
-      "yaw": 0,
-      "seed": 7
+      "x": -11.6391,
+      "z": 21.4327,
+      "yaw": 0.1797376,
+      "seed": 7,
+      "frontage": 1
     },
     {
       "placementID": "r0c1.house-1-2",
       "definitionID": "terrace-house-terrace-9x12-h9.6-s1",
-      "x": -13.100000000000001,
-      "z": -62.6,
-      "yaw": 0,
-      "seed": 8
+      "x": -82.85,
+      "z": 78.505,
+      "yaw": -3.1415927,
+      "seed": 8,
+      "frontage": 1
     },
     {
       "placementID": "r0c2.court-back",
       "definitionID": "apartment-court-apartment-9.7x30.8-h15.8-s2",
-      "x": 13.45,
-      "z": -72.0,
-      "yaw": 0,
-      "seed": 9
+      "x": -1.76,
+      "z": 43.4726,
+      "yaw": 0.7840395,
+      "seed": 9,
+      "frontage": 1
     },
     {
       "placementID": "r0c2.court-west",
       "definitionID": "apartment-wing-apartment-18.7x8.8-h12.7-s0",
-      "x": 30.049999999999997,
-      "z": -83.0,
-      "yaw": 0,
-      "seed": 10
+      "x": 26.2304,
+      "z": -85.2117,
+      "yaw": -0.0062847,
+      "seed": 10,
+      "frontage": 2
     },
     {
       "placementID": "r0c2.court-east",
       "definitionID": "apartment-wing-apartment-16.3x8.8-h12.7-s1",
-      "x": 28.85,
-      "z": -61.0,
-      "yaw": 0,
-      "seed": 11
+      "x": -9.9601,
+      "z": 59.7859,
+      "yaw": -0.5720745,
+      "seed": 11,
+      "frontage": 0
     },
     {
       "placementID": "r0c3.corner",
       "definitionID": "corner-shop-civic-13.2x13.2-h16-s5",
       "x": 62.8,
       "z": -81.2,
-      "yaw": 0,
-      "seed": 12
+      "yaw": 0.0,
+      "seed": 12,
+      "frontage": 3
     },
     {
       "placementID": "r0c3.south-clinic",
       "definitionID": "clinic-annex-commercial-13.2x13.2-h7.5-s0",
-      "x": 62.8,
-      "z": -62.8,
-      "yaw": 0,
-      "seed": 13
+      "x": -56.8918,
+      "z": 109.7527,
+      "yaw": 1.3265288,
+      "seed": 13,
+      "frontage": 3
     },
     {
       "placementID": "r0c3.east-apartment",
       "definitionID": "clinic-apartment-apartment-13.4x30.8-h13-s1",
-      "x": 80.7,
-      "z": -72.0,
-      "yaw": 0,
-      "seed": 14
+      "x": -71.1361,
+      "z": 66.4884,
+      "yaw": 0.9064266,
+      "seed": 14,
+      "frontage": 1
     },
     {
       "placementID": "r1c0.freight-hall",
       "definitionID": "warehouse-hall-warehouse-30.8x16.4-h9.5-s5",
-      "x": -72.0,
-      "z": -31.2,
-      "yaw": 0,
-      "seed": 15
+      "x": -13.6734,
+      "z": 96.0662,
+      "yaw": 2.3664933,
+      "seed": 15,
+      "frontage": 0
     },
     {
       "muralSide": 0,
       "placementID": "r1c0.sorting-shed",
       "definitionID": "warehouse-shed-warehouse-14.9x10.9-h7-s0",
-      "x": -79.95,
-      "z": -14.049999999999997,
-      "yaw": 0,
-      "seed": 16
+      "x": 91.0002,
+      "z": 90.5066,
+      "yaw": -2.5424531,
+      "seed": 16,
+      "frontage": 2
     },
     {
       "placementID": "r1c0.street-office",
       "definitionID": "warehouse-office-office-9.4x8.8-h10-s3",
-      "x": -61.3,
-      "z": -13.0,
-      "yaw": 0,
-      "seed": 17
+      "x": 47.6976,
+      "z": 96.2858,
+      "yaw": -1.8509007,
+      "seed": 17,
+      "frontage": 0
     },
     {
       "placementID": "r1c1.corner",
       "definitionID": "corner-shop",
       "x": -14.8,
       "z": -14.8,
-      "yaw": 0,
-      "seed": 18
+      "yaw": 0.0,
+      "seed": 18,
+      "frontage": 0
     },
     {
       "placementID": "r1c1.east-office",
       "definitionID": "exchange-office-office-14.8x18.4-h30-s3",
       "x": -32.0,
       "z": -17.8,
-      "yaw": 0,
-      "seed": 19
+      "yaw": 0.0,
+      "seed": 19,
+      "frontage": 3
     },
     {
       "placementID": "r1c1.south-shop",
       "definitionID": "exchange-shop-commercial-10.9x15.2-h16-s4",
       "x": -14.05,
       "z": -31.8,
-      "yaw": 0,
-      "seed": 20
+      "yaw": 0.0,
+      "seed": 20,
+      "frontage": 1
     },
     {
       "placementID": "r1c1.south-office",
       "definitionID": "exchange-office-office-17.1x9.4-h19-s5",
       "x": -30.85,
       "z": -34.7,
-      "yaw": 0,
-      "seed": 21
+      "yaw": 0.0,
+      "seed": 21,
+      "frontage": 2
     },
     {
       "placementID": "r1c2.corner",
       "definitionID": "corner-shop-civic-13.2x13.2-h13-s2",
       "x": 14.8,
       "z": -14.8,
-      "yaw": 0,
-      "seed": 22
+      "yaw": 0.0,
+      "seed": 22,
+      "frontage": 0
     },
     {
       "placementID": "r1c2.east-shop",
       "definitionID": "theatre-shop-commercial-14.8x11-h9.5-s4",
       "x": 32.0,
-      "z": -14.100000000000001,
-      "yaw": 0,
-      "seed": 23
+      "z": -14.1,
+      "yaw": 0.0,
+      "seed": 23,
+      "frontage": 0
     },
     {
       "placementID": "r1c3.court-back",
       "definitionID": "apartment-court-apartment-30.8x9.7-h15.8-s2",
-      "x": 72.0,
-      "z": -34.55,
-      "yaw": 0,
-      "seed": 24
+      "x": 92.5947,
+      "z": 131.8685,
+      "yaw": 1.2116106,
+      "seed": 24,
+      "frontage": 0
     },
     {
       "placementID": "r1c3.court-west",
       "definitionID": "apartment-wing-apartment-8.8x18.7-h12.7-s0",
-      "x": 61.0,
-      "z": -17.950000000000003,
-      "yaw": 0,
-      "seed": 25
+      "x": 69.0579,
+      "z": 21.872,
+      "yaw": 2.9131342,
+      "seed": 25,
+      "frontage": 1
     },
     {
       "muralSide": 0,
       "placementID": "r1c3.court-east",
       "definitionID": "apartment-wing-apartment-8.8x14.3-h12.7-s1",
-      "x": 83.0,
-      "z": -20.15,
-      "yaw": 0,
-      "seed": 26
+      "x": 70.2011,
+      "z": 146.1564,
+      "yaw": -2.0047091,
+      "seed": 26,
+      "frontage": 1
     },
     {
       "placementID": "r2c0.court-back",
       "definitionID": "apartment-court-apartment-30.8x9.7-h15.8-s2",
-      "x": -72.0,
-      "z": 13.45,
-      "yaw": 0,
-      "seed": 27
+      "x": -54.7073,
+      "z": -75.2076,
+      "yaw": 1.1218689,
+      "seed": 27,
+      "frontage": 0
     },
     {
       "placementID": "r2c0.court-west",
       "definitionID": "apartment-wing-apartment-8.8x18.7-h12.7-s0",
-      "x": -83.0,
-      "z": 30.049999999999997,
-      "yaw": 0,
-      "seed": 28
+      "x": 95.161,
+      "z": 5.8954,
+      "yaw": -3.0992044,
+      "seed": 28,
+      "frontage": 3
     },
     {
       "placementID": "r2c0.court-east",
       "definitionID": "apartment-wing-apartment-8.8x18.3-h12.7-s1",
-      "x": -61.0,
-      "z": 29.85,
-      "yaw": 0,
-      "seed": 29
+      "x": 7.5739,
+      "z": 112.5097,
+      "yaw": 0.8004329,
+      "seed": 29,
+      "frontage": 1
     },
     {
       "placementID": "r2c1.corner",
       "definitionID": "corner-shop-apartment-13.2x13.2-h22.4-s2",
-      "x": -14.8,
-      "z": 14.8,
-      "yaw": 0,
-      "seed": 30
+      "x": 0.6344,
+      "z": -85.6213,
+      "yaw": 1.3934671,
+      "seed": 30,
+      "frontage": 1
     },
     {
       "placementID": "r2c1.east-office",
       "definitionID": "exchange-office-office-14.8x15.4-h24-s3",
-      "x": -32.0,
-      "z": 16.3,
-      "yaw": 0,
-      "seed": 31
+      "x": 74.5554,
+      "z": -18.0711,
+      "yaw": 0.9792523,
+      "seed": 31,
+      "frontage": 1
     },
     {
       "placementID": "r2c1.south-shop",
       "definitionID": "exchange-shop-commercial-10.9x15.2-h13-s4",
-      "x": -14.049999999999997,
-      "z": 31.799999999999997,
-      "yaw": 0,
-      "seed": 32
+      "x": -62.1,
+      "z": -28.082,
+      "yaw": 0.0,
+      "seed": 32,
+      "frontage": 1
     },
     {
       "placementID": "r2c1.south-office",
       "definitionID": "exchange-office-office-17.1x9.4-h27-s5",
-      "x": -30.85,
-      "z": 34.7,
-      "yaw": 0,
-      "seed": 33
+      "x": 18.4746,
+      "z": 85.9697,
+      "yaw": -0.8023821,
+      "seed": 33,
+      "frontage": 0
     },
     {
       "muralSide": 2,
       "placementID": "r2c2.corner",
       "definitionID": "corner-shop-commercial-13.2x13.2-h10-s4",
-      "x": 14.8,
-      "z": 14.8,
-      "yaw": 0,
-      "seed": 34
+      "x": 78.4003,
+      "z": -53.4666,
+      "yaw": 1.006803,
+      "seed": 34,
+      "frontage": 3
     },
     {
       "placementID": "r2c2.east-shop",
       "definitionID": "market-shop-commercial-15.4x9.4-h7.4-s2",
-      "x": 31.7,
-      "z": 13.3,
-      "yaw": 0,
-      "seed": 35
+      "x": -0.4223,
+      "z": -61.35,
+      "yaw": 0.0,
+      "seed": 35,
+      "frontage": 0
     },
     {
       "muralSide": 2,
       "placementID": "r2c2.west-apartment",
       "definitionID": "market-apartment-apartment-10.4x14.9-h16-s0",
-      "x": 13.8,
-      "z": 31.95,
-      "yaw": 0,
-      "seed": 36
+      "x": -54.6119,
+      "z": 87.6465,
+      "yaw": -0.077176,
+      "seed": 36,
+      "frontage": 1
     },
     {
       "placementID": "r2c2.east-office",
       "definitionID": "market-office-office-14.4x17.4-h21-s3",
-      "x": 32.2,
-      "z": 30.7,
-      "yaw": 0,
-      "seed": 37
+      "x": 37.5806,
+      "z": 27.0151,
+      "yaw": -0.2792527,
+      "seed": 37,
+      "frontage": 1
     },
     {
       "placementID": "r2c3.corner",
       "definitionID": "corner-shop-warehouse-13.2x13.2-h7.5-s2",
-      "x": 81.2,
-      "z": 14.8,
-      "yaw": 0,
-      "seed": 38
+      "x": 16.6647,
+      "z": 17.9944,
+      "yaw": 1.8147077,
+      "seed": 38,
+      "frontage": 2
     },
     {
       "placementID": "r2c3.east-warehouse",
       "definitionID": "service-warehouse-warehouse-13.9x16.4-h10-s0",
-      "x": 63.55,
-      "z": 16.8,
-      "yaw": 0,
-      "seed": 39
+      "x": -24.205,
+      "z": -69.4761,
+      "yaw": 2.5674429,
+      "seed": 39,
+      "frontage": 1
     },
     {
       "placementID": "r2c3.rear-warehouse",
       "definitionID": "service-warehouse-warehouse-23.4x10.4-h8-s5",
-      "x": 68.3,
-      "z": 34.2,
-      "yaw": 0,
-      "seed": 40
+      "x": 71.3174,
+      "z": 40.33,
+      "yaw": -0.2792527,
+      "seed": 40,
+      "frontage": 0
     },
     {
       "placementID": "r3c0.corner",
       "definitionID": "corner-shop-commercial-13.2x13.2-h7.5-s2",
-      "x": -62.8,
-      "z": 62.8,
-      "yaw": 0,
-      "seed": 41
+      "x": -66.7928,
+      "z": -88.0305,
+      "yaw": 1.929404,
+      "seed": 41,
+      "frontage": 1
     },
     {
       "placementID": "r3c0.east-warehouse",
       "definitionID": "service-warehouse-warehouse-13.9x16.4-h10-s0",
-      "x": -80.45,
-      "z": 64.8,
-      "yaw": 0,
-      "seed": 42
+      "x": 6.7772,
+      "z": 70.5979,
+      "yaw": -2.3471769,
+      "seed": 42,
+      "frontage": 1
     },
     {
       "placementID": "r3c0.rear-warehouse",
       "definitionID": "service-warehouse-warehouse-30.4x10.4-h8-s5",
-      "x": -72.2,
-      "z": 82.2,
-      "yaw": 0,
-      "seed": 43
+      "x": -72.2859,
+      "z": -5.5461,
+      "yaw": 0.5488551,
+      "seed": 43,
+      "frontage": 0
     },
     {
       "placementID": "r3c1.house-0-0",
       "definitionID": "terrace-house-terrace-13x9-h9.6-s4",
-      "x": -32.9,
-      "z": 61.1,
-      "yaw": 0,
-      "seed": 44
+      "x": 88.5331,
+      "z": -84.1479,
+      "yaw": 1.3795173,
+      "seed": 44,
+      "frontage": 0
     },
     {
       "placementID": "r3c1.house-0-1",
       "definitionID": "terrace-house-terrace-11x9-h12.6-s0",
-      "x": -33.9,
-      "z": 72.0,
-      "yaw": 0,
-      "seed": 45
+      "x": 63.3685,
+      "z": -58.6166,
+      "yaw": -0.3262562,
+      "seed": 45,
+      "frontage": 0
     },
     {
       "placementID": "r3c1.house-0-2",
       "definitionID": "terrace-house-terrace-12x9-h9.6-s1",
-      "x": -33.4,
-      "z": 82.9,
-      "yaw": 0,
-      "seed": 46
+      "x": -83.3075,
+      "z": -62.6205,
+      "yaw": -1.5277507,
+      "seed": 46,
+      "frontage": 0
     },
     {
       "placementID": "r3c1.house-1-0",
       "definitionID": "terrace-house-terrace-13x9-h9.6-s2",
-      "x": -15.100000000000001,
-      "z": 61.1,
-      "yaw": 0,
-      "seed": 47
+      "x": 15.9177,
+      "z": -61.15,
+      "yaw": 0.0,
+      "seed": 47,
+      "frontage": 0
     },
     {
       "placementID": "r3c1.house-1-1",
       "definitionID": "terrace-house-terrace-11x9-h12.6-s0",
-      "x": -14.100000000000001,
-      "z": 72.0,
-      "yaw": 0,
-      "seed": 48
+      "x": 30.5377,
+      "z": -61.15,
+      "yaw": 0.0,
+      "seed": 48,
+      "frontage": 0
     },
     {
       "placementID": "r3c1.house-1-2",
       "definitionID": "terrace-house-terrace-12x9-h9.6-s2",
-      "x": -14.600000000000001,
-      "z": 82.9,
-      "yaw": 0,
-      "seed": 49
+      "x": -75.4183,
+      "z": -34.85,
+      "yaw": 3.1415927,
+      "seed": 49,
+      "frontage": 0
     },
     {
       "muralSide": 3,
       "placementID": "r3c2.house-0-0",
       "definitionID": "terrace-house-terrace-9x12-h9.6-s2",
-      "x": 13.100000000000001,
-      "z": 62.6,
-      "yaw": 0,
-      "seed": 50
+      "x": 93.6173,
+      "z": 26.0479,
+      "yaw": -0.1243309,
+      "seed": 50,
+      "frontage": 1
     },
     {
       "placementID": "r3c2.house-0-1",
       "definitionID": "terrace-house-terrace-9x13-h9.6-s4",
-      "x": 24.0,
-      "z": 63.1,
-      "yaw": 0,
-      "seed": 51
+      "x": -18.6003,
+      "z": 123.781,
+      "yaw": -2.4362538,
+      "seed": 51,
+      "frontage": 1
     },
     {
       "placementID": "r3c2.house-0-2",
       "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
-      "x": 34.9,
-      "z": 62.1,
-      "yaw": 0,
-      "seed": 52
+      "x": 31.521,
+      "z": 57.9429,
+      "yaw": -0.2792527,
+      "seed": 52,
+      "frontage": 2
     },
     {
       "placementID": "r3c2.house-1-0",
       "definitionID": "terrace-house-terrace-9x12-h9.6-s1",
-      "x": 13.100000000000001,
-      "z": 81.4,
-      "yaw": 0,
-      "seed": 53
+      "x": 75.712,
+      "z": -93.0419,
+      "yaw": -3.0031295,
+      "seed": 53,
+      "frontage": 0
     },
     {
       "placementID": "r3c2.house-1-1",
       "definitionID": "terrace-house-terrace-9x13-h9.6-s2",
-      "x": 24.0,
-      "z": 80.9,
-      "yaw": 0,
-      "seed": 54
+      "x": 83.6902,
+      "z": -71.3805,
+      "yaw": 1.3484831,
+      "seed": 54,
+      "frontage": 0
     },
     {
       "placementID": "r3c2.house-1-2",
       "definitionID": "terrace-house-terrace-9x11-h12.6-s0",
-      "x": 34.9,
-      "z": 81.9,
-      "yaw": 0,
-      "seed": 55
+      "x": 80.9204,
+      "z": 123.7269,
+      "yaw": 1.7408495,
+      "seed": 55,
+      "frontage": 1
     },
     {
       "muralSide": 2,
       "placementID": "r3c3.freight-hall",
       "definitionID": "warehouse-hall-warehouse-30.8x15.4-h8.5-s5",
-      "x": 72.0,
-      "z": 64.3,
-      "yaw": 0,
-      "seed": 56
+      "x": 66.5774,
+      "z": 70.2839,
+      "yaw": -0.2792527,
+      "seed": 56,
+      "frontage": 3
     },
     {
       "placementID": "r3c3.sorting-shed",
       "definitionID": "warehouse-shed-warehouse-14.9x11.9-h7-s0",
-      "x": 64.05,
-      "z": 81.45,
-      "yaw": 0,
-      "seed": 57
+      "x": -26.2559,
+      "z": 21.7311,
+      "yaw": -1.1221037,
+      "seed": 57,
+      "frontage": 0
     },
     {
       "placementID": "r3c3.street-office",
       "definitionID": "warehouse-office-office-9.4x8.8-h10-s3",
-      "x": 82.7,
-      "z": 83.0,
-      "yaw": 0,
-      "seed": 58
+      "x": -71.105,
+      "z": 109.3928,
+      "yaw": -0.1092169,
+      "seed": 58,
+      "frontage": 0
     }
   ],
   "businesses": [

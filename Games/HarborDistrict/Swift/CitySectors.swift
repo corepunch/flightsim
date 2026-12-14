@@ -16,8 +16,7 @@ struct CitySectors {
     private var grid = [Cell:Sector]()
 
     private static func cell(_ p: Vec) -> Cell {
-        let roads = HarborDistrictDefinition.centers
-        let width = roads[1] - roads[0]
+        let width: Float = 48
         return Cell((p / width).rounded(.down))
     }
 
@@ -78,22 +77,10 @@ extension CityLayout {
     /// Sweep the camera boom against walls, including overhead porch slabs.
     func cameraScale(focus: SIMD3<Float>, boom: SIMD3<Float>) -> Float {
         let origin = Vec(focus.x,focus.z)
+        let destination = focus+boom
         var scale: Float = 1
         _ = sectors.containsSolid(from:origin,to:origin+Vec(boom.x,boom.z),margin:0.28) { solid in
-            let low = SIMD3<Float>(solid.lower.x,solid.base,solid.lower.y)-0.28
-            let high = SIMD3<Float>(solid.upper.x,solid.height,solid.upper.y)+0.28
-            var enter: Float = 0, exit: Float = 1
-            for axis in 0..<3 {
-                if abs(boom[axis]) < 0.0001 {
-                    if focus[axis] < low[axis] || focus[axis] > high[axis] { return false }
-                } else {
-                    let a = (low[axis]-focus[axis])/boom[axis]
-                    let b = (high[axis]-focus[axis])/boom[axis]
-                    enter = max(enter,min(a,b))
-                    exit = min(exit,max(a,b))
-                    if enter > exit { return false }
-                }
-            }
+            guard let enter = solid.rayEntry(from:focus,to:destination,margin:0.28) else { return false }
             scale = min(scale,max(0.1,enter-0.045))
             return scale == 0.1
         }
@@ -101,16 +88,9 @@ extension CityLayout {
     }
 
     func canFly(at position: Vec, height: Float) -> Bool {
-        (height > 0 || Coast.outsideCity(position) == 0) &&
-        !sectors.containsLot(from:position,to:position,margin:1.3) { slot in
-            let lot = lots[slot]
-            if let arc = lot.arc {
-                let p = arc.local(lot.transform.unrotate(position-lot.center))
-                if arc.outside(p,margin:1.3) { return false }
-            }
-            return height < lot.height + 1.8 && position.x > lot.lower.x - 1.3
-                && position.x < lot.upper.x + 1.3 && position.y > lot.lower.y - 1.3
-                && position.y < lot.upper.y + 1.3
+        (height > 0 || min(Coast.outsideCity(position),Coast.outsideEastland(position)) == 0) &&
+        !sectors.containsSolid(from:position,to:position,margin:1.3) { solid in
+            solid.base <= height+1.3 && height < solid.height+1.8 && solid.contains(position,margin:1.3)
         }
     }
 }

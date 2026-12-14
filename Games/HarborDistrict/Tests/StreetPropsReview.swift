@@ -85,7 +85,7 @@ import AppKit
                     finishes[name] = m
                     let image = m.diffuse.contents as! CGImage
                     let tiled = name != "books" && name != "signs"
-                    let small = ["black","brass","cream","glass","post"].contains(name)
+                    let small = ["black","brass","cream","pierLens","glass","post"].contains(name)
                     let edge = !tiled || name == "fabric" ? 256 : (small ? 64 : 128)
                     precondition(image.width == edge && image.height == edge)
                     precondition((m.diffuse.wrapS == .repeat) == tiled && (m.diffuse.wrapT == .repeat) == tiled)
@@ -168,6 +168,10 @@ import AppKit
             let delta=target-eye
             w.cameraYaw=bearing(Vec(delta.x,delta.z))
             v.update(world:w,dt:0)
+            if name == "Network" {
+                v.scene.fogStartDistance = 570
+                v.scene.fogEndDistance = 680
+            }
             v.camera.simdPosition=eye
             v.camera.simdLook(at:target,up:[0,1,0],localFront:[0,0,-1])
             v.worldScene.update(forCamera:v.camera,viewport:.zero,time:0)
@@ -207,6 +211,16 @@ import AppKit
             }
             print("\(name): \(total(mesh))/\(total(far)) triangles.")
         }
+        try shot("Bridges",[286,215,5],[90,0,0],74)
+        try shot("Breakwater",[177,5.1,81],[166,1.5,126],54)
+        try shot("Island",[179,2.4,-59],[180,0.94,-29],53)
+        try shot("Headland",[103,3.8,-118],[110,0.8,-150],55)
+        let startFog = v.scene.fogStartDistance, endFog = v.scene.fogEndDistance
+        try shot("Network",[12,362,0.1],[12,0,0],56)
+        v.scene.fogStartDistance = startFog
+        v.scene.fogEndDistance = endFog
+        try shot("Pier-Boarding",[-10,1.22,-139],[-9,-0.05,-150],49)
+        try shot("Pier-Promenade",[85,1.28,-143],[86,0,-154],51)
         try shot("Pier-Launch",[-6.3,1.05,-153],[-8.35,-0.5,-157.3],43)
         try shot("Pier-Liner",[89.3,1.12,-150],[87.1,-0.5,-154.9],42)
         try shot("Pier-Launch-Far",[24,12,-123],[-9,-0.5,-151],18)
@@ -231,11 +245,11 @@ import AppKit
         }
         try shot("Parasol-Top",[-1.2,4.1,-130],[-6,0.93,-133],35)
         try shot("Parasol-Under",[-5.65,0.75,-132.3],[-6.3,1.63,-133.7],67)
-        let beachNodes = v.scene.rootNode.childNodes(passingTest: { node,_ in node.name?.hasPrefix("Beach:") == true })
+        let beachNodes = v.scene.rootNode.childNodes(passingTest: { node,_ in node.name?.hasPrefix("Beach:") == true || node.name?.hasPrefix("Pier:") == true })
         for prop in Coast.furnishings {
             let item = beachNodes.first { node in
                 let pos = node.simdWorldPosition
-                return node.name == "Beach:"+prop.kind.rawValue && distance(Vec(pos.x,pos.z),prop.center) < 0.001
+                return node.name == (Marina.onPier(prop.center) ? "Pier:" : "Beach:")+prop.kind.rawValue && distance(Vec(pos.x,pos.z),prop.center) < 0.001
             }!
             let model = item.geometry!, lod = model.levelsOfDetail!.first!.geometry!
             checkBake(model,lod)
@@ -245,12 +259,19 @@ import AppKit
             case .lounger,.loungerRaised: contact = [0.30,0.75]
             case .picnicTable: contact = [0.65,0.51]
             case .lifeRing: contact = [0.045,0.04]
+            case .pierBench: contact = [0.63,0.19]
+            case .pierLight:
+                contact = [0.11,0.11]
+                for tier in [model,lod] {
+                    precondition(tier.materials.contains { $0.name == "pierLens" && $0.emission.contents != nil })
+                }
             }
             for x in [-contact.x,contact.x] {
                 for z in [-contact.y,contact.y] {
                     let foot = item.simdConvertPosition([x,0,z],to:nil)
-                    let sand = Coast.bed(Vec(foot.x,foot.z))
-                    precondition(foot.y <= sand && foot.y > sand-0.03)
+                    let p = Vec(foot.x,foot.z)
+                    let surface = decks.height(at:p) ?? Coast.bed(p)
+                    precondition(foot.y <= surface && foot.y > surface-0.03)
                 }
             }
         }

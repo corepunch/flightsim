@@ -39,7 +39,6 @@ struct BuildingCatalog {
     }
 }
 
-/// A quarter turn preserves axis-aligned sector bounds and porch cutouts.
 /// Positive yaw about +Y takes local +Z towards world +X.
 struct HarborPlacementTransform: Decodable, Equatable {
     let placementID: String
@@ -47,21 +46,30 @@ struct HarborPlacementTransform: Decodable, Equatable {
     var muralSide: Int? = nil
     let x, z, yaw: Float
     let seed: UInt32
+    var frontage: Int? = nil
     var position: Vec { Vec(x,z) }
-    var turns: Int { Int((yaw / (.pi/2)).rounded()) & 3 }
-    var angle: Float { Float(turns) * (.pi/2) }
+    var angle: Float { yaw }
+    var isAxisAligned: Bool {
+        let quarter = yaw / (.pi/2)
+        return abs(quarter-quarter.rounded()) < 0.00001
+    }
     func unrotate(_ p: Vec) -> Vec {
         let q = rotate(Vec(p.x,-p.y))
         return Vec(q.x,-q.y)
     }
 
     func rotate(_ p: Vec) -> Vec {
-        switch turns {
-        case 1: Vec(p.y,-p.x)
-        case 2: -p
-        case 3: Vec(-p.y,p.x)
-        default: p
+        let quarter = yaw / (.pi/2)
+        if abs(quarter-quarter.rounded()) < 0.00001 {
+            switch Int(quarter.rounded()) & 3 {
+            case 1: return Vec(p.y,-p.x)
+            case 2: return -p
+            case 3: return Vec(-p.y,p.x)
+            default: return p
+            }
         }
+        let c = cos(yaw), s = sin(yaw)
+        return Vec(c*p.x+s*p.y,-s*p.x+c*p.y)
     }
 }
 
@@ -87,8 +95,8 @@ struct HarborBusinessDefinition: Decodable, Equatable {
     let porch: Porch?
 }
 
-/// Stable references to the grid, not independent render meshes. Adjoining
-/// cells refer to the same edge and junction keys.
+/// Merchant-kit addresses are local to the original authored square.
+/// The district-wide streets and blocks live in HarborRoads.
 struct HarborDistrictDefinition {
     struct Point: Hashable {
         let column,row: Int
@@ -146,6 +154,7 @@ struct HarborDistrictDefinition {
         let placements: [HarborPlacementTransform]
         let businesses: [HarborBusinessDefinition]
     }
+    let roads: HarborRoads
     let blocks: [Block]
     let catalog: BuildingCatalog
     let lots: [Lot]
@@ -211,6 +220,7 @@ struct HarborDistrictDefinition {
 
     private init(blocks: [Block], catalog: BuildingCatalog, placements: [HarborPlacementTransform],
                  businesses: [HarborBusinessDefinition]) throws {
+        roads = try HarborRoads.packaged.get()
         self.blocks = blocks
         self.catalog = catalog
         furnishings = try blocks.flatMap { block in
@@ -226,15 +236,16 @@ struct HarborDistrictDefinition {
         else { throw DefinitionError.invalidPlacements }
         let tenants = Dictionary(uniqueKeysWithValues:businesses.map { ($0.placementID,$0) })
         lots = try placements.map { placement in
-            let turns = placement.yaw / (.pi/2)
-            guard placement.muralSide.map({ (0..<4).contains($0) }) ?? true, abs(turns) <= 4, abs(turns - turns.rounded()) < 0.00001,
+            guard placement.muralSide.map({ (0..<4).contains($0) }) ?? true,
+                  placement.frontage.map({ (0..<4).contains($0) }) ?? true,
+                  placement.yaw.isFinite, abs(placement.yaw) <= .pi*8,
                   let model = catalog.byID[placement.definitionID]
             else { throw DefinitionError.invalidPlacements }
             let business = tenants[placement.placementID]
             let lot = Lot(transform:placement,size:Vec(model.width,model.depth),height:model.height,
                           style:model.style,kind:model.kind,business:business)
-            guard abs(placement.x) + lot.footprint.x/2 <= CityLayout.limit,
-                  abs(placement.z) + lot.footprint.y/2 <= CityLayout.limit
+            guard lot.lower.x >= CityLayout.low.x, lot.lower.y >= CityLayout.low.y,
+                  lot.upper.x <= CityLayout.high.x, lot.upper.y <= CityLayout.high.y
             else { throw DefinitionError.invalidPlacements }
             if let business {
                 guard !business.title.isEmpty, !business.subtitle.isEmpty, !business.signSides.isEmpty,
@@ -282,7 +293,7 @@ struct HarborCircle {
     let center: Vec
     let island: Float
     let curbRadius: Float
-    static let market = HarborCircle(center:Vec(repeating:HarborDistrictDefinition.centers[3]),
+    static let market = HarborCircle(center:Vec(48,48),
                                      island:4.85,curbRadius:4.8)
     func route(_ corners: [Vec], inset: Float, turnRadius: Float) -> [Vec] {
         var path = [Vec]()
@@ -366,54 +377,21 @@ struct HarborStreetFurnishing {
     let kind: Kind
     let center, half: Vec
     let yaw, lift: Float
+    var localHalf: Vec? = nil
 
-    /// Keep a continuous walking lane behind the curb furniture. An authored
-    /// block supplies its own seating and service objects, but shares lighting.
+    func worldOffset(_ local: Vec) -> Vec {
+        guard localHalf != nil else { return local }
+        return Vec(cos(yaw),-sin(yaw))*local.x + Vec(sin(yaw),cos(yaw))*local.y
+    }
+
     static func streets(_ district: HarborDistrictDefinition) -> [Self] {
-        var result = district.furnishings
-        let roads = HarborDistrictDefinition.centers
-        let inset = HarborDistrictDefinition.streetWidth/2
-        for column in roads.indices.dropLast() {
-            for row in roads.indices.dropLast() {
-                let low = Vec(roads[column],roads[row])+inset
-                let high = Vec(roads[column+1],roads[row+1])-inset
-                let mid = (low+high)/2
-                func add(_ kind: Kind, _ position: Vec, _ half: Vec, _ yaw: Float) {
-                    if distance(position,HarborCircle.market.center) < 12 { return }
-                    result.append(Self(kind:kind,center:position,half:half,yaw:yaw,lift:0))
-                }
-                let end = HarborPavement.radius+2
-                add(.lamp,low+[0.47,end],[0.18,0.18],-.pi/2)
-                // Light the cross street and keep the east walk clear for the bank exit.
-                add(.lamp,high-[end,0.47],[0.18,0.18],0)
-                guard district.block(column:column,row:row) == nil else { continue }
-                if column == 1 || column == 2 {
-                    let east = column == 1
-                    let x = east ? high.x-0.49 : low.x+0.49
-                    let angle: Float = east ? .pi/2 : -.pi/2
-                    // Keep the 1.84 m bench bay on both walks. The end blocks
-                    // get open pier seating opposite the steel transit seats.
-                    let endBlock = row == 0 || row == roads.count-2
-                    let seat: Kind = endBlock ? (east ? .pierBench : .transitBench) : (east ? .transitBench : .bench)
-                    add(seat,[x,mid.y-2.7],[0.31,0.92],angle)
-                    add(seat == .pierBench ? .pierBin : .bin,[x,mid.y-1.10],[0.29,0.29],angle)
-                    if row.isMultiple(of:2) {
-                        add(.news,[x,mid.y+3.1],[0.24,0.29],-angle)
-                    } else {
-                        add(.phone,[x,mid.y+3.1],[0.24,0.30],-angle)
-                    }
-                }
-                if (column+row).isMultiple(of:2) {
-                    add(.hydrant,[low.x+6.6,high.y-0.48],[0.29,0.21],0)
-                }
-                if row == 1 || row == 2 {
-                    for offset: Float in [-5.5,0,5.5] {
-                        add(.meter,[mid.x+offset,low.y+0.42],[0.13,0.10],0)
-                    }
-                }
+        district.furnishings + district.roads.blocks.flatMap { block in
+            block.furniture.map { item in
+                let h = item.half
+                let bounds = h*abs(cos(item.yaw)) + Vec(h.y,h.x)*abs(sin(item.yaw))
+                return Self(kind:item.kind,center:item.center,half:bounds,yaw:item.yaw,lift:0,localHalf:h)
             }
         }
-        return result
     }
 
     /// Offsets are measured from the north-west road crossing. Half extents
@@ -439,8 +417,10 @@ struct HarborStreetFurnishing {
 
     func blocks(_ point: Vec, radius: Float) -> Bool {
         guard lift == 0 else { return false }
-        let lo=center-half-radius, hi=center+half+radius
-        return point.x > lo.x && point.x < hi.x && point.y > lo.y && point.y < hi.y
+        let d = point-center
+        guard let h = localHalf else { return all(simd_abs(d) .< half+radius) }
+        let local = Vec(dot(d,worldOffset([1,0])),dot(d,worldOffset([0,1])))
+        return all(simd_abs(local) .< h+radius)
     }
 }
 
@@ -449,9 +429,8 @@ struct HarborStreetFurnishing {
 /// Resolve placements once. Scenery, collision and camera queries share this value.
 struct CityLayout {
     let district: HarborDistrictDefinition
-    let roadCenters = HarborDistrictDefinition.centers
-    let roadWidth = HarborDistrictDefinition.streetWidth
     static let limit: Float = 120
+    static let low = Vec(-190,-120), high = Vec(120,190)
     let extent = limit
     let lots: [Lot]
     let furnishings: [HarborStreetFurnishing]
@@ -478,9 +457,88 @@ struct Porch: Decodable, Equatable {
 }
 
 struct BuildingSolid {
+    struct Frame: Equatable {
+        let center, half, axisX, axisZ: Vec
+    }
     let placementID: String
     let lower, upper: Vec
     let base, height: Float
+    let frame: Frame?
+
+    init(placementID: String, lower: Vec, upper: Vec, base: Float, height: Float, frame: Frame? = nil) {
+        self.placementID = placementID
+        self.lower = lower
+        self.upper = upper
+        self.base = base
+        self.height = height
+        self.frame = frame
+    }
+
+    static func oriented(placementID: String, center: Vec, half: Vec, axisX: Vec, axisZ: Vec,
+                         base: Float, height: Float) -> BuildingSolid {
+        let x = normalize(axisX), z = normalize(axisZ)
+        let extent = simd_abs(x)*half.x+simd_abs(z)*half.y
+        return BuildingSolid(placementID:placementID,lower:center-extent,upper:center+extent,
+                             base:base,height:height,frame:Frame(center:center,half:half,axisX:x,axisZ:z))
+    }
+
+    private var horizontalFrame: Frame {
+        frame ?? Frame(center:(lower+upper)/2,half:(upper-lower)/2,axisX:Vec(1,0),axisZ:Vec(0,1))
+    }
+
+    func contains(_ point: Vec, margin: Float = 0) -> Bool {
+        let f = horizontalFrame, d = point-f.center
+        let local = Vec(dot(d,f.axisX),dot(d,f.axisZ))
+        let outside = simd_max(simd_abs(local)-f.half,.zero)
+        return dot(outside,outside) <= margin*margin
+    }
+
+    /// Parametric segment hit in the oriented horizontal box frame.
+    func intersects(from a: Vec, to b: Vec, margin: Float = 0) -> Bool {
+        let f = horizontalFrame
+        let da = a-f.center, db = b-f.center
+        let origin = Vec(dot(da,f.axisX),dot(da,f.axisZ))
+        let finish = Vec(dot(db,f.axisX),dot(db,f.axisZ))
+        let delta = finish-origin
+        let half = f.half+margin
+        var enter: Float = 0, exit: Float = 1
+        for axis in 0..<2 {
+            if abs(delta[axis]) < 0.000001 {
+                if origin[axis] < -half[axis] || origin[axis] > half[axis] { return false }
+                continue
+            }
+            let a = (-half[axis]-origin[axis])/delta[axis]
+            let b = (half[axis]-origin[axis])/delta[axis]
+            enter = max(enter,min(a,b))
+            exit = min(exit,max(a,b))
+            if enter > exit { return false }
+        }
+        return true
+    }
+
+    func rayEntry(from a: SIMD3<Float>, to b: SIMD3<Float>, margin: Float) -> Float? {
+        let f = horizontalFrame
+        let middleY = (base+height)/2
+        let start = Vec(a.x-f.center.x,a.z-f.center.y)
+        let end = Vec(b.x-f.center.x,b.z-f.center.y)
+        let origin = SIMD3<Float>(dot(start,f.axisX),a.y-middleY,dot(start,f.axisZ))
+        let finish = SIMD3<Float>(dot(end,f.axisX),b.y-middleY,dot(end,f.axisZ))
+        let delta = finish-origin
+        let half = SIMD3<Float>(f.half.x+margin,(height-base)/2+margin,f.half.y+margin)
+        var enter: Float = 0, exit: Float = 1
+        for axis in 0..<3 {
+            if abs(delta[axis]) < 0.000001 {
+                if origin[axis] < -half[axis] || origin[axis] > half[axis] { return nil }
+                continue
+            }
+            let a = (-half[axis]-origin[axis])/delta[axis]
+            let b = (half[axis]-origin[axis])/delta[axis]
+            enter = max(enter,min(a,b))
+            exit = min(exit,max(a,b))
+            if enter > exit { return nil }
+        }
+        return exit >= 0 && enter <= 1 ? clamp(enter,0,1) : nil
+    }
 }
 
 /// Two adjoining elevations supply the frontage between two anchor points.
@@ -534,20 +592,25 @@ struct Lot: Equatable {
     var placementID: String { transform.placementID }
     var definitionID: String { transform.definitionID }
     var center: Vec { transform.position }
-    var footprint: Vec { transform.turns % 2 == 1 ? Vec(size.y,size.x) : size }
+    var footprint: Vec {
+        let x = simd_abs(transform.rotate([size.x/2,0]))
+        let z = simd_abs(transform.rotate([0,size.y/2]))
+        return (x+z)*2
+    }
     var lower: Vec { center-footprint/2 }
     var upper: Vec { center+footprint/2 }
     var southPorch: Porch? { business?.porch }
     /// Distance from the seaward edge of the footprint to the promenade.
     /// Use the actual placement so a reused model takes on its neighbourhood.
-    var inlandDistance: Float { CityLayout.limit-simd_reduce_max(simd_abs(center)+footprint/2) }
+    var inlandDistance: Float { CityLayout.limit-max(upper.x,-lower.y) }
     var arc: HarborCornerArc? {
         let circle = HarborCircle.market
         let delta = circle.center-center
-        let setback = simd_abs(delta)-footprint/2
+        let localDelta = transform.unrotate(delta)
+        let setback = simd_abs(localDelta)-size/2
         guard simd_reduce_min(setback) > 0, length(setback) < 14, southPorch == nil,
               kind == .warehouse || kind == .office || kind == .commercial || kind == .terrace else { return nil }
-        let sign = transform.unrotate(Vec(delta.x > 0 ? 1 : -1,delta.y > 0 ? 1 : -1))
+        let sign = Vec(localDelta.x > 0 ? 1 : -1,localDelta.y > 0 ? 1 : -1)
         // A symmetric setback gives an arc concentric with the road.
         let follow = (kind == .office || kind == .terrace) && abs(setback.x-setback.y) < 0.01
         var r = follow ? min(2*circle.curbRadius,simd_reduce_min(size)*0.72) :
@@ -558,13 +621,14 @@ struct Lot: Equatable {
             r = min(r,room.half.x-GroundFloor.door-0.40,room.half.y-GroundFloor.wall)
         }
         let pivot = size/2-r
-        return .init(sign:sign,pivot:pivot,radius:r,roadCenter:follow ? transform.unrotate(delta)*sign-pivot : nil)
+        return .init(sign:sign,pivot:pivot,radius:r,roadCenter:follow ? localDelta*sign-pivot : nil)
     }
 
     func contains(_ p: Vec) -> Bool {
-        guard simd_reduce_min(footprint/2-simd_abs(p-center)) > 0 else { return false }
+        let local = transform.unrotate(p-center)
+        guard simd_reduce_min(size/2-simd_abs(local)) > 0 else { return false }
         guard let arc else { return true }
-        return !arc.outside(arc.local(transform.unrotate(p-center)),margin:0)
+        return !arc.outside(arc.local(local),margin:0)
     }
 
     /// A walk-in building only fills the footprint above its ceiling.
@@ -572,9 +636,10 @@ struct Lot: Equatable {
     func curvedSolids(_ arc: HarborCornerArc, base: Float) -> [BuildingSolid] {
         let h = size/2
         func strip(_ a: Vec, _ b: Vec, _ bottom: Float) -> BuildingSolid {
-            let p = center + transform.rotate(arc.point(a)), q = center + transform.rotate(arc.point(b))
-            return BuildingSolid(placementID:placementID,lower:simd_min(p,q),upper:simd_max(p,q),
-                                 base:bottom,height:height)
+            let p = arc.point(a), q = arc.point(b)
+            return .oriented(placementID:placementID,center:center+transform.rotate((p+q)/2),
+                             half:simd_abs(q-p)/2,axisX:transform.rotate([1,0]),
+                             axisZ:transform.rotate([0,1]),base:bottom,height:height)
         }
         let low = -h-arc.pivot
         var parts = [strip(low,[0,arc.radius],base)]
@@ -594,9 +659,10 @@ struct Lot: Equatable {
     var solids: [BuildingSolid] {
         if let room = GroundFloor(self) { return room.solids }
         func wall(_ a: Vec, _ b: Vec, base: Float = 0) -> BuildingSolid {
-            let p = center + transform.rotate(a), q = center + transform.rotate(b)
-            return BuildingSolid(placementID:placementID,lower:simd_min(p,q),upper:simd_max(p,q),
-                                 base:base,height:height)
+            let localCenter = (a+b)/2
+            return .oriented(placementID:placementID,center:center+transform.rotate(localCenter),
+                             half:simd_abs(b-a)/2,axisX:transform.rotate([1,0]),
+                             axisZ:transform.rotate([0,1]),base:base,height:height)
         }
         let low = -size/2, high = size/2
         if let arc { return curvedSolids(arc,base:0) }

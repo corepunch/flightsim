@@ -112,12 +112,12 @@ final class CityRenderer {
         }
         for car in world.cars {
             if vehicles[car.id] == nil { addCar(car) }
-            vehicles[car.id]?.apply(car,dt:dt)
+            vehicles[car.id]?.apply(car,roads:world.roads,dt:dt)
         }
         for actor in actors {
             if people[actor.id] == nil { addPerson(actor) }
             people[actor.id]?.apply(actor,dt:dt)
-            people[actor.id]?.root.simdPosition.y = sidewalkHeight(actor.position, in: world)
+            people[actor.id]?.root.simdPosition.y = world.roads.surface(at:actor.position)?.height ?? sidewalkHeight(actor.position, in: world)
         }
         if let bank = world.bank {
             for (i,bundle) in bundles.enumerated() {
@@ -178,11 +178,11 @@ final class CityRenderer {
 
     private func sidewalkHeight(_ p: Vec, in w: World) -> Float {
         if Coast.outsideCity(p) > 0 { return Coast.bed(p) }
-        let roads = w.roadCenters, half = w.roadWidth/2
-        guard let i = roads.firstIndex(where: { $0 >= p.x }), i > 0,
-              let j = roads.firstIndex(where: { $0 >= p.y }), j > 0 else { return 0 }
-        return HarborPavement(low: Vec(roads[i-1],roads[j-1])+half,
-                              high: Vec(roads[i],roads[j])-half).height(at: p)
+        for block in w.roads.blocks {
+            let height = block.height(at:p)
+            if height > 0 { return height }
+        }
+        return 0
     }
 
     private func updateCamera(_ w: World, dt: Float) {
@@ -222,7 +222,8 @@ final class CityRenderer {
             camera.camera?.fieldOfView = mounted ? 60 : 56
         }
         // Direct pose prevents lag from moving the shot's view cone out of sync with photo objectives.
-        let floor = max(Coast.seaLevel,Coast.bed(Vec(desired.x,desired.z)))
+        let p = Vec(desired.x,desired.z)
+        let floor = max(Coast.seaLevel,w.roads.surface(at:p)?.height ?? Coast.bed(p))
         camera.simdPosition = SIMD3<Float>(desired.x,max(floor+0.27,desired.y),desired.z)
         // Do not inherit roll while orbiting: align to world up every frame.
         camera.simdLook(at:target,up:[0,1,0],localFront:[0,0,-1])
@@ -316,9 +317,12 @@ private final class Vehicle {
         farBody.isHidden = !next
     }
 
-    func apply(_ actor: Car, dt: Float) {
-        root.position = vec(actor.position, 0)
-        root.simdEulerAngles.y = -actor.yaw
+    func apply(_ actor: Car, roads: HarborRoads, dt: Float) {
+        let nose = forward(actor.yaw)*(wheelbase/2)
+        let front = roads.surface(at:actor.position+nose)?.height ?? 0
+        let back = roads.surface(at:actor.position-nose)?.height ?? 0
+        root.position = vec(actor.position,(front+back)/2)
+        root.simdEulerAngles = [atan2(front-back,wheelbase),-actor.yaw,0]
         roll = (roll - actor.speed*dt/wheelRadius).truncatingRemainder(dividingBy: 2 * .pi)
         // Traffic supplies the front wheel angle. The player's speed-sensitive
         // steering specifies a yaw rate, so infer its equivalent wheel angle.

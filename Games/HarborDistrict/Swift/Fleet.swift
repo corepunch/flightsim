@@ -95,28 +95,41 @@ struct Vessel {
     var hull: WaterFootprint { WaterFootprint(position,yaw:yaw,half:half) }
     var anchored: Bool { lane == nil && speed == 0 }
 
-    /// The four straights and tangent quarter circles have a common distance
-    /// parameter. Traffic can pause without drifting off the shipping lane.
+    /// A rounded east-west rectangle gives both traffic classes nested loops
+    /// in the northern sea. One distance parameter keeps pauses on the lane.
     struct Lane {
         let radius: Float
         let cruise: Float
+        let center: Vec
+        let straight: Vec
         var distance: Float
-        var leg: Float { 240 + radius*Float.pi/2 }
+        var lap: Float { 2 * (straight.x+straight.y) + 2 * radius * Float.pi }
 
         func pose() -> (Vec,Float) {
-            let side = Int(distance/leg)%4
-            let d = distance.truncatingRemainder(dividingBy:leg)
-            let turn = max(0,d-240)/radius
-            let x = -120 + min(240,d) + radius*sin(turn)
-            let z = -120 - radius*cos(turn)
-            let p: Vec
-            switch side {
-            case 0: p = [x,z]
-            case 1: p = [-z,x]
-            case 2: p = [-x,-z]
-            default: p = [z,-x]
+            var remaining = distance.truncatingRemainder(dividingBy:lap)
+            let arcLength = radius * Float.pi/2
+            // The opposite half of the shipping circuit is a half-turn
+            // of the first. Keep the tangent continuous through both bends.
+            let opposite = remaining >= lap/2
+            if opposite { remaining -= lap/2 }
+            let h = straight/2
+            let offset: Vec, yaw: Float
+            if remaining <= straight.x {
+                yaw = .pi/2
+                offset = Vec(remaining-h.x,-h.y-radius)
+            } else if remaining <= straight.x+arcLength {
+                let t = (remaining-straight.x)/radius
+                yaw = .pi/2+t
+                offset = Vec(h.x,-h.y)+Vec(sin(t),-cos(t))*radius
+            } else if remaining <= straight.x+arcLength+straight.y {
+                yaw = .pi
+                offset = Vec(h.x+radius,remaining-straight.x-arcLength-h.y)
+            } else {
+                let t = (remaining-straight.x-arcLength-straight.y)/radius
+                yaw = .pi+t
+                offset = h+Vec(cos(t),sin(t))*radius
             }
-            return (p,Float(side+1)*Float.pi/2 + turn)
+            return opposite ? (center-offset,shortAngle(yaw + .pi)) : (center+offset,shortAngle(yaw))
         }
     }
 
@@ -131,10 +144,11 @@ struct Vessel {
         position += forward(yaw)*speed*dt
     }
 
-    var clearOfLand: Bool {
+    func clearOfLand(in roads: HarborRoads) -> Bool {
         let box = hull
-        if Marina.piers.contains(where: { box.overlaps($0) }) { return false }
-        if Coast.outsideCity(position) > half.y+52 { return true }
+        if Marina.piers.contains(where: { box.overlaps($0) }) || roads.overlaps(box) { return false }
+        let shoreDistance = min(Coast.outsideCity(position),Coast.outsideEastland(position))
+        if shoreDistance > half.y+52 && Coast.islandDistance(position) > length(half)+12 { return true }
         let count = large ? 22 : 3
         for i in 0...count {
             let p = position + box.ahead*(half.y*(2*Float(i)/Float(count)-1))
@@ -150,9 +164,9 @@ final class Fleet {
     private(set) var vessels: [Vessel] = [
         Vessel(kind:.launch,position:[-13,-160],yaw:0),
         Vessel(kind:.liner,position:[72,-179],yaw:.pi/2),
-        Vessel(kind:.launch,position:[161,5],yaw:.pi/2),
-        Vessel(kind:.launch,position:[5,161],yaw:.pi),
-        Vessel(kind:.launch,position:[-161,52],yaw:-.pi/2)
+        Vessel(kind:.launch,position:[197,30],yaw:0),
+        Vessel(kind:.launch,position:[155,-180],yaw:0),
+        Vessel(kind:.launch,position:[-190,-185],yaw:0)
     ]
 
     // Separate one-way lanes never cross. Only the next hull in line can
@@ -160,13 +174,16 @@ final class Fleet {
     private var leader = [Int:Int]()
     private var independent = [Int]()
 
-    init() {
-        for (kind,radius,cruise,count) in [(Vessel.Kind.launch,Float(84),Float(8.5),16),(.liner,Float(145),Float(5.4),4)] {
-            var lane = Vessel.Lane(radius:radius,cruise:cruise,distance:0)
+    private let roads: HarborRoads
+
+    init(roads: HarborRoads) {
+        self.roads = roads
+        for (kind,radius,cruise,count) in [(Vessel.Kind.launch,Float(42),Float(8.5),16),(.liner,Float(72),Float(5.4),4)] {
+            var lane = Vessel.Lane(radius:radius,cruise:cruise,center:[-35,-330],straight:[250,20],distance:0)
             let start = vessels.count
             for i in 0..<count {
                 leader[start+i] = start+(i+1)%count
-                lane.distance = (Float(i)+0.4)*lane.leg*4/Float(count)
+                lane.distance = (Float(i)+0.4)*lane.lap/Float(count)
                 let (p,yaw) = lane.pose()
                 vessels.append(Vessel(kind:kind,position:p,yaw:yaw,speed:cruise,lane:lane))
             }
@@ -198,7 +215,7 @@ final class Fleet {
         let exits = Marina.piers.map { $0.nearest(ship.position,inset:0.62) }
             .filter { distance(box.nearest($0),$0) < 3.4 }
         let sides = [ship.position+box.across*(ship.half.x+1.3),ship.position-box.across*(ship.half.x+1.3)]
-        guard let p = (exits+sides).first(where:open) else { return nil }
+        guard let p = (exits+sides).first(where:{ open($0) && Coast.open($0) }) else { return nil }
         vessels[index].speed = 0
         vessels[index].helm = 0
         return p
@@ -211,9 +228,9 @@ final class Fleet {
                 next.drive(input,dt:dt)
                 // The rudder can still move when a quay blocks translation.
                 vessels[i].helm = next.helm
-                if !next.clearOfLand { vessels[i].speed = 0; continue }
+                if !next.clearOfLand(in:roads) { vessels[i].speed = 0; continue }
             } else if var lane = next.lane {
-                lane.distance = (lane.distance+lane.cruise*dt).truncatingRemainder(dividingBy:lane.leg*4)
+                lane.distance = (lane.distance+lane.cruise*dt).truncatingRemainder(dividingBy:lane.lap)
                 (next.position,next.yaw) = lane.pose()
                 next.speed = lane.cruise
                 next.lane = lane
