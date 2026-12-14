@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 using V = float __attribute__((ext_vector_type(3)));
@@ -123,8 +124,52 @@ static float noise(V p) {
     return value;
 }
 
+// Masks are already antialiased at the final texel size. Measure the two
+// binding axes in the packed chart so a rotated or leaning book reads the
+// same way without scaling its type.
+struct Label {
+    unsigned width,height;
+    std::vector<unsigned char> coverage;
+    float ink(const Face &face,float u,float down) const {
+        float across=0,length=0;
+        for(int i=0;i<3;i++) {
+            const auto &a=face.p[i],&b=face.p[(i+1)%3];
+            float pixels=std::hypot(a.s-b.s,a.t-b.t);
+            if(a.v==b.v) across=pixels/std::abs(a.u-b.u);
+            if(a.u==b.u) length=pixels/std::abs(a.v-b.v);
+        }
+        // The small distant mesh retains the bands and cloth colour.
+        if(length<width || across<height) return 0;
+        int x=std::lround((down-.45f)*length)+int(width/2);
+        int y=std::lround((.50f-u)*across)+int(height/2);
+        if(x<0 || y<0 || x>=int(width) || y>=int(height)) return 0;
+        return coverage[y*width+x]/255.f;
+    }
+};
+
+static V binding(const Face &face,const Label &label,int style,V cloth,float u,float down) {
+    V gold={.89f,.56f,.19f},ivory={.88f,.77f,.54f},ink={.016f,.008f,.005f};
+    float rim=min(u,1-u),end=min(down,1-down);
+    bool light=cloth.x>.5f;
+    V foil=light ? ink : style%2 ? ivory : gold;
+    V ground=cloth;
+    if(style==1 && down>.105f && down<.79f) {
+        ground=ivory;
+        foil=ink;
+    }
+    if(style==2 && down>.115f && down<.78f) ground*=.41f;
+    if(end<.022f || (style!=3 && std::abs(end-.065f)<.011f))
+        ground=light ? ink : gold;
+    if(style==2 && (std::abs(down-.11f)<.012f || std::abs(down-.79f)<.012f))
+        ground=gold;
+    if(style!=1 && std::abs(u-.5f)+4*std::abs(down-.858f)<.14f)
+        ground=light ? ink : ivory;
+    float coverage=label.ink(face,u,down);
+    return mix(ground,foil,coverage)*(.50f+.50f*sat(rim*5));
+}
+
 // All irregularities live in object space so a runoff streak crosses UV seams.
-static V finish(const Face &face,V weight,V p,float ao,float edge) {
+static V finish(const Face &face,V weight,V p,float ao,float edge,const std::vector<Label> &labels) {
     const auto &f=face.p[0];
     V color={f.r,f.g,f.b};
     float cloud=noise(p*5.9f),grain=noise(p*69.f),fleck=noise(p*144.f);
@@ -140,6 +185,23 @@ static V finish(const Face &face,V weight,V p,float ao,float edge) {
     } else if(f.material==1) {
         color*=.64f+.37f*cloud+.26f*grain+.125f*fleck;
         color=mix(color,V{.59f,.265f,.126f},edge*(.09f+.31f*abrasion));
+    } else if(f.material>=5) {
+        float u=0,v=0;
+        for(int i=0;i<3;i++) { u+=weight[i]*face.p[i].u; v+=weight[i]*face.p[i].v; }
+        if(f.material==5) {
+            // Cloth board with a pressed hinge and an inset border.
+            float margin=min(min(u,1-u),min(v,1-v));
+            color*=1-.47f*sat(1-std::abs(u-.07f)*19);
+            if(std::abs(margin-.14f)<.024f) color=mix(color,V{.85f,.565f,.17f},.56f);
+        } else if(f.material==6) {
+            float paper=sat((min(u,1-u)-.09f)*19)*sat((.97f-v)*24);
+            V pages=V{.81f,.686f,.475f}*(.85f+.25f*noise(V{u*23,0,0}));
+            color=mix(color,pages,paper);
+        } else {
+            unsigned id=unsigned(f.material)-7;
+            color=binding(face,labels.at(id),id%4,color,u,1-v);
+        }
+        color*=.81f+.12f*cloud+.15f*grain+.10f*fleck;
     } else if(f.material==4) {
         float nap=noise(p*V{11,16,12}+cloud*1.6f);
         float pile=.54f+.44f*cloud+.36f*nap+.22f*grain+.085f*fleck;
@@ -176,7 +238,7 @@ struct Pixel {
     V weights;
 };
 
-static void bake(std::vector<Face> &faces,int size,std::vector<unsigned char> &out) {
+static void bake(std::vector<Face> &faces,int size,std::vector<unsigned char> &out,const std::vector<Label> &labels) {
     Scene scene;
     std::vector<Pixel> pixels(size*size);
     for(int i=0;i<(int)faces.size();i++) {
@@ -230,7 +292,7 @@ static void bake(std::vector<Face> &faces,int size,std::vector<unsigned char> &o
             V a=f.p[(j+1)%3].pos(),b=f.p[(j+2)%3].pos(),h=cross(p-a,unit(b-a));
             edge=max(edge,f.wear[j]*sat(1-std::sqrt(dot(h,h))/.019f));
         }
-        V color=finish(f,pixel.weights,p,ao,edge);
+        V color=finish(f,pixel.weights,p,ao,edge,labels);
         for(int j=0;j<3;j++) out[i*3+j]=std::round(255*std::pow(sat(color[j]),1.f/2.2f));
     }
 }
@@ -239,11 +301,22 @@ int main() {
     unsigned header[3];
     if(fread(header,sizeof header,1,stdin)!=1 || (header[0]!=256 && header[0]!=512)) return 1;
     std::vector<unsigned char> out(header[0]*header[0]*3,60);
+    unsigned labelCount;
+    if(fread(&labelCount,sizeof labelCount,1,stdin)!=1 || labelCount>256) return 1;
+    std::vector<Label> labels(labelCount);
+    for(auto &label:labels) {
+        unsigned size[2];
+        if(fread(size,sizeof size,1,stdin)!=1 || size[0]>512 || size[1]>512) return 1;
+        label.width=size[0];
+        label.height=size[1];
+        label.coverage.resize(label.width*label.height);
+        if(fread(label.coverage.data(),1,label.coverage.size(),stdin)!=label.coverage.size()) return 1;
+    }
     for(unsigned count:{header[1],header[2]}) if(count) {
         if(count>65535) return 1;
         std::vector<Face> faces(count);
         if(fread(faces.data(),sizeof(Face),count,stdin)!=count) return 1;
-        bake(faces,header[0],out);
+        bake(faces,header[0],out,labels);
     }
     return fwrite(out.data(),1,out.size(),stdout)==out.size()?0:1;
 }

@@ -8,7 +8,7 @@ from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'Tools'))
-from prop_geometry import Mesh, sofa
+from prop_geometry import Mesh, CLOTH, SPINE, library, sofa, titles
 
 
 def levels(path):
@@ -74,6 +74,43 @@ def check_shelf(triangles,atlas):
         raise ValueError('Shelf has lost its depth gradient')
 
 
+def check_books(triangles,atlas,far):
+    # Recover the packed spines by position and normal, independent of atlas rotation.
+    source = Mesh(far)
+    library(source)
+    def key(v):
+        return struct.pack('<6f',*v[:6])
+    lookup = {key(v):v for v in source.vertices}
+    books = defaultdict(list)
+    for tri in triangles:
+        if key(tri[0]) in lookup:
+            books[lookup[key(tri[0])][12]].append(tri)
+    spines = {}
+    for book in books.values():
+        vertices = [v for tri in book for v in tri]
+        edges = Counter(tuple(sorted((v[:3],tri[j-1][:3]))) for tri in book for j,v in enumerate(tri))
+        if (len(book)!=12 or len({v[:3] for v in vertices})!=8 or
+                set(edges.values())!={2} or check_islands(book)!=1):
+            raise ValueError('Each book must be one closed box with one connected UV net')
+        # A connected net could still have a cut on a hinge. Both ends of
+        # each spine edge must have the same UVs on the adjoining board.
+        boards = {v[:3]:v[6:] for v in vertices if lookup[key(v)][11]==CLOTH}
+        binding = {v[:3]:v[6:] for v in vertices if lookup[key(v)][11]>=SPINE}
+        if len(binding)!=4 or any(boards.get(p)!=uv for p,uv in binding.items()):
+            raise ValueError('UV seam between spine and cover')
+        title = next(lookup[key(v)][11]-SPINE for v in vertices if lookup[key(v)][11]>=SPINE)
+        spines[title] = list(binding.values())
+    if len(books)!=len(titles) or set(spines)!=set(range(len(titles))):
+        raise ValueError('Missing bindings')
+    if far: return
+    for i,points in spines.items():
+        # Stay inside the title field, clear of the gilded rules and corners.
+        x,y = [int((min(axis)+max(axis))*atlas.width/2) for axis in zip(*points)]
+        ink = [atlas.getpixel((x+dx,y+dy)) for dx in range(-4,5) for dy in range(-4,5)]
+        if max(ink)-min(ink)<45:
+            raise ValueError(f'No legible print on {titles[i]}')
+
+
 def check_sofa(triangles,far):
     source = Mesh(far)
     sofa(source)
@@ -97,5 +134,7 @@ for path in paths:
         if path.stem=='sofa':
             check_sofa(triangles,bool(i))
         if path.stem=='cabinet':
-            check_shelf(triangles,Image.open(path.with_suffix('.jpg')).convert('L'))
+            atlas = Image.open(path.with_suffix('.jpg')).convert('L')
+            check_books(triangles,atlas,bool(i))
+            check_shelf(triangles,atlas)
 print(f'Checked {count} connected UV islands.')

@@ -173,6 +173,12 @@ import AppKit
             let eye = SIMD3<Float>(vec(room.world(item.center+offset),kind == .cabinet ? 1.94 : 1.35))
             let target = SIMD3<Float>(vec(room.world(item.center),kind == .cabinet ? 1.29 : 0.66))
             try shot(name,eye,target,48)
+            if kind == .cabinet {
+                let shelf = item.center+Vec(0,side*1.24)
+                let close = vec(room.world(shelf+Vec(side*1.22,-side*0.08)),1.28)
+                let spines = vec(room.world(shelf),1.14)
+                try shot(name+"-Titles",SIMD3<Float>(close),SIMD3<Float>(spines),40)
+            }
             node.geometry = far
             defer { node.geometry = model }
             try shot(name+"-LOD",eye,target,48)

@@ -4,7 +4,8 @@ from math import sqrt
 from pathlib import Path
 import struct
 import subprocess
-from PIL import Image
+from PIL import Image, ImageFont
+from prop_geometry import SPINE, titles
 
 
 def sub(a,b):
@@ -98,6 +99,29 @@ def charts(tool, vertices, indices, level):
         yield level,batch
 
 
+def type_labels(groups):
+    """Rasterize directly at print size. Preserve FreeType spacing and coverage."""
+    slots = {p[11] for _,batch in groups for tri,_ in batch for p in tri if p[11]>=SPINE}
+    if not slots:
+        return struct.pack('<I',0)
+    assert slots == set(range(SPINE,SPINE+len(titles)))
+    folder = Path('/System/Library/Fonts/Supplemental')
+    fonts = [ImageFont.truetype(str(folder/name),size)
+             for name in ('Georgia Bold.ttf','Arial Bold.ttf') for size in (11,10,9)]
+    result = bytearray(struct.pack('<I',len(titles)))
+    for i,title in enumerate(titles):
+        offset = 3 if i%4 in (0,3) else 0
+        for font in fonts[offset:offset+3]:
+            mask = font.getmask(title,mode='L')
+            if mask.size[0]<=37 and mask.size[1]<=10:
+                break
+        else:
+            raise ValueError(f'Title too large for the spine: {title}')
+        result.extend(struct.pack('<II',*mask.size))
+        result.extend(bytes(mask))
+    return result
+
+
 def bake(tool, meshes, name, out):
     groups = [chart for i,mesh in enumerate(meshes) for chart in charts(tool,*mesh,i)]
     def corners():
@@ -133,7 +157,7 @@ def bake(tool, meshes, name, out):
         used.update(ids)
     counts = [len(buf)//struct.calcsize('<45f') for buf in payloads]
     request = struct.pack('<3I',edge,counts[0],counts[1] if len(counts)>1 else 0)
-    rgb = subprocess.check_output([tool],input=request+b''.join(payloads))
+    rgb = subprocess.check_output([tool],input=request+type_labels(groups)+b''.join(payloads))
     atlas = Image.frombytes('RGB',(edge,edge),rgb)
     atlas.save(out/(name+'.jpg'),quality=94,subsampling=0)
     print(f'{name:9} {edge}² {density:3} px/m {len(groups):3} charts',end=' ')

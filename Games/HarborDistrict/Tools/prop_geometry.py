@@ -1,7 +1,7 @@
 """Parametric props in metres. +Y up, +Z towards the customer."""
 from math import cos, sin, pi, sqrt, dist
 
-WOOD, LEATHER, METAL, SATIN, VELVET = range(5)
+WOOD, LEATHER, METAL, SATIN, VELVET, CLOTH, PAPER, SPINE = range(8)
 
 # Linear reflectance of the finish, before light transport and weathering.
 oak = WOOD,(.39,.182,.065)
@@ -42,13 +42,14 @@ class Mesh:
         self.chart_count += 1
         return self.chart_count
 
-    def face(self,points,normals,surface,chart,unwrap,grain=None):
+    def face(self,points,normals,surface,chart,unwrap,grain=None,finish=None):
         # Chart UVs belong to corners, independent of hard normals and material
         # coordinates. The packer only splits runtime vertices on actual seams.
         slot,tint = surface
         ids = []
         for i,(p,n) in enumerate(zip(points,normals)):
             uv = (-1.,0.) if slot == VELVET else grain(p) if grain else (0,0)
+            if finish is not None: uv = finish[i]
             vertex = (*p,*n,*uv,*tint,slot,chart,*unwrap[i])
             if vertex not in self.lookup:
                 self.lookup[vertex] = len(self.vertices)
@@ -313,6 +314,88 @@ def sofa(m):
         cushion(m,(i*.9,.759-.013*(1-i*i),-.245),(.907,.554,.302),-.19+.035*i,i+4)
 
 
+# Each entry gives the board colour, thickness, height and page depth in metres.
+editions = [
+    ((.018,.132,.132),.052,.313,.222), ((.34,.039,.025),.046,.249,.174),
+    ((.044,.078,.172),.061,.286,.218), ((.58,.338,.095),.037,.233,.164),
+    ((.137,.042,.028),.064,.324,.238), ((.62,.49,.318),.042,.264,.198),
+    ((.064,.151,.088),.055,.292,.203), ((.237,.023,.047),.048,.252,.179),
+    ((.026,.061,.084),.067,.337,.244), ((.405,.112,.046),.039,.271,.194),
+    ((.166,.185,.092),.051,.235,.171), ((.065,.168,.236),.045,.279,.207),
+]
+
+
+# Keep titles in shelf order. Their material IDs only exist during the bake.
+titles = (
+    "OCEAN", "Ivory", "DUSK", "West", "PINES", "Atlas",
+    "TERRA", "Sun", "EDEN", "Tides", "Waves",
+    "ORBIT", "Bay", "FIELD", "North", "Frost", "NIGHT",
+    "Rivers", "RED", "Dawn", "PORT", "Ember",
+    "AIR", "Sail", "FERN", "Poems",
+    "Harbor", "Wild", "GOLD", "Echo", "Sky", "ROSE",
+)
+
+
+def book(m, title, edition, left, base, front, angle):
+    """Unfold a closed book as one box, with the cut along the fore edge."""
+    tint,width,height,depth = editions[edition]
+    c,s = cos(angle),sin(angle)
+    def rotate(x,y,z):
+        return c*x-s*y,s*x+c*y,z
+    def point(x,y,z):
+        dx,dy,_ = rotate(x*width,y*height,0)
+        return left+dx,base+dy,front-z*depth
+
+    # Reserve enough width for type on the visible spine. The two boards
+    # share its full vertical span, including on tilted and stacked copies.
+    chart = m.chart()
+    jacket = CLOTH,tint
+    paper = PAPER,tint
+    spine,length = (.30,.58) if m.far else (.50,1.94)
+    board = depth
+    fore = .16
+    edge = 2*board+spine
+
+    def panel(a,b,u0,u1,surface,normal,start,end):
+        points = [point(x,y,z) for (x,z),y in ((a,0),(b,0),(b,1),(a,1))]
+        uv = [(u0,0),(u1,0),(u1,length),(u0,length)]
+        m.face(points,[rotate(*normal)]*4,surface,chart,uv,
+               finish=[(start,0),(end,0),(end,1),(start,1)])
+
+    panel((0,1),(0,0),0,board,jacket,(-1,0,0),1,0)
+    panel((0,0),(1,0),board,board+spine,(SPINE+title,tint),(0,0,1),0,1)
+    panel((1,0),(1,1),board+spine,edge,jacket,(1,0,0),0,1)
+    panel((1,1),(0,1),edge,edge+fore,paper,(0,0,-1),1,0)
+    # Both paper flaps hinge on the fore edge. No UV cuts cross the jacket.
+    for top in (0,1):
+        sign = 2*top-1
+        rim = [(1,1),(0,1),(0,0),(1,0)][::sign]
+        m.face([point(x,top,z) for x,z in rim],[rotate(0,sign,0)]*4,paper,chart,
+               [(edge+(1-x)*fore,top*length+sign*(1-z)*board) for x,z in rim],
+               finish=[(x,1-z) for x,z in rim])
+
+
+def library(m):
+    labels = iter(range(len(titles)))
+    # The last volume leans against its neighbour with one corner on the shelf.
+    for left,base,row,lean in [(-1.48,.855,[8,5,9,1,6,2],.27),(-.42,1.3145,[4,3,7,0,11],.19),
+                               (.84,.855,[2,10,5,9,6,8],0),(-1.34,1.7995,[0,7,3,4,1],.32),
+                               (.59,1.3145,[11,1,6,5],0)]:
+        for i,k in enumerate(row):
+            _,width,height,_ = editions[k]
+            angle = lean if i==len(row)-1 else 0
+            front = .247-.009*((i+2*k)%5)
+            book(m,next(labels),k,left+sin(angle)*height,base,front,angle)
+            left += width+.002
+    # On a stack the same binding faces out and the page block faces left.
+    for x,base,stack in [(-1.04,1.3145,[8,6,3]),(1.09,1.7995,[4,11,7])]:
+        for i,k in enumerate(stack):
+            _,width,height,_ = editions[k]
+            book(m,next(labels),k,x+height/2+.011*sin(k),base,.226+.013*cos(k),pi/2)
+            base += width
+    assert next(labels,None) is None
+
+
 def cabinet(m):
     b = m.block
     b((0,.086,0),(3.06,.172,.56),ebony)
@@ -324,18 +407,13 @@ def cabinet(m):
         b(((i-1.5)*1.038,1.54,0),(.077,1.38,.615),walnut)
     for y in (1.29,1.775):
         b((0,y,.013),(3.161,.049,.551),oak)
+    library(m)
     if m.far: return
     for i in range(6):
         x = (i-2.5)*.527
         b((x,.464,.32),(.513,.609,.043),oak,phase=.16*i)
         b((x,.452,.342),(.422,.485,.014),walnut,phase=.13*i)
         b((x+(.17 if i%2==0 else -.17),.651,.348),(.108,.025,.025),brass)
-    # Uneven clusters of hardcovers, with empty space between sets.
-    for left,y,count in [(-1.41,.855,6),(-.39,1.3145,4),(.85,.855,7),(-1.23,1.7995,4),(.61,1.3145,3)]:
-        for i in range(count):
-            height = .243+((i*3+count)%5)*.03
-            b((left+.084*i,y+height/2,.095),(.081,height,.297),
-              (SATIN,[oxblood,cream,iron,walnut,enamel][(i+count)%5][1]))
 
 
 def desk(m):

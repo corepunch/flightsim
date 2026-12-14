@@ -92,6 +92,61 @@ shadows live. Check the cap lip, hose sockets, base bolts, sofa joints and
 shelf corners. If wear crosses a flat panel diagonally, inspect the welded
 edge normals. If distant details bleed, inspect chart padding.
 
+## Printed text on models
+
+Use a real font wherever ink, foil or paint forms letters on a model.
+Keep the wording, font face and size choices in the cooker so a rebuild
+reproduces the print. Keep localized interface text in the UI system.
+
+1. **Measure the packed surface.** Identify the baseline and the top of
+   the lettering in local coordinates. Measure their spans in texels after
+   packing. Leave room for the cover edges, trim and filtering. Work inside
+   the existing UV island and atlas budget.
+2. **Fit the words.** Choose a typeface and weight that suit the object.
+   Render the full string with FreeType using Pillow's `ImageFont.truetype`
+   and `font.getmask(text, mode="L")`. Check the mask width and height.
+   If it overflows, try a smaller font size or shorter wording. Never
+   stretch a 3 × 5 alphabet, scale glyphs independently or substitute
+   improvised marks when the font is missing.
+3. **Bake at native size.** Sample one mask pixel per atlas texel along the
+   two print axes. Use the grayscale coverage to blend ink with the surface
+   before applying wear and ambient visibility. A rotated chart or a book
+   laid flat should carry the type with it. Check the reading direction
+   from the visible side of the mesh.
+4. **Inspect the shipped result.** Check the compressed texture and a
+   close-up in the renderer for clipping, mirrored words and blurred strokes.
+   Check at gameplay distance and through the LOD switch. When the print
+   no longer fits, keep the binding colour and trim and omit the lettering.
+   Ship the baked texture without the font files.
+
+### Bookcase example
+
+Use one closed box per book at both detail levels. Its eight corners make
+twelve triangles. Keep the spine facing local +Z and rotate the whole box
+for leaning copies and stacks. Hard normals on the six sides can share UV
+edges even when they require separate vertices.
+
+[The book generator](prop_geometry.py) unfolds all six sides into one net.
+Run the main strip from back cover through spine and front cover to the
+exposed page edge. Attach the top and bottom page faces to that edge.
+This puts the long cut beside the pages and leaves both hinges continuous.
+Pass that net to [xatlas](unwrap_props.cpp) for packing. Reserve automatic
+chart generation for shapes such as the curved sofa cushions.
+
+The cabinet uses a single 512 × 512 sheet for both levels. The visible spine
+gets more space across its width than the mostly hidden covers. Each near
+spine spans about 16 × 62 texels. [`type_labels`](prop_bake.py) tries the macOS
+supplemental Georgia Bold or Arial Bold face at 11, 10 and 9 px until
+the title fits a 37 × 10 texel area along the spine. [`Label::ink`](bake_props.cpp)
+reads the resulting mask in the orientation of the packed strip.
+
+After changing [the book list](prop_geometry.py), run the [kit commands](#generate-the-kit).
+The [bake check](../Tests/check-prop-bakes.py) verifies each packed box,
+its single island and both hinge edges at each level. It also checks
+contrast inside each near title. Inspect
+`Harbor-Apartment-Bookcase-Titles.png` and `Harbor-Office-Bookcase-Titles.png`
+to verify the words themselves.
+
 ## Runtime contract
 
 HPR3 contains one or two consecutive meshes. Each has little-endian UInt32
@@ -115,7 +170,7 @@ restaurant, hotel, office and bank after changing the kit.
 | Bench | 612 | 156 | 512² |
 | Bin | 544 | 120 | 256² |
 | Table | 420 | 84 | 512² |
-| Cabinet | 652 | 132 | 512² |
+| Cabinet | 748 | 516 | 512² |
 | Desk | 572 | 132 | 512² |
 | Counter | 636 | 48 | 512² |
 | Booth | 968 | 192 | 512² |

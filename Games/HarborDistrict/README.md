@@ -76,15 +76,22 @@ states, motion sets, city placement, renderer ownership and priorities.
 - **Use scripts to build and convert assets.** Harbor's model pipeline
   must not require Blender or ship editable DCC assets. Keep source
   photos, reference models, and authoring scripts outside runtime data.
+- **Use real fonts for text printed on models.** For book titles, labels
+  and other surface lettering, rasterize the type at its final size inside
+  the existing UVs. Preserve the font's proportions and spacing. Never
+  enlarge a tiny bitmap alphabet to fill a panel. Follow the
+  [printed texture workflow](Tools/STREET_PROPS.md#printed-text-on-models)
+  and check the baked text in the game camera.
 - **Use verified CC0 photographic textures for environments.** No generated art, painted
   swatches, procedural bricks, fake window atlases, or texture generators
   in code, including for alley walls, generic buildings and distant LODs.
-  The approved 32-room projection sheet is the sole interior exception.
+  Exceptions cover the approved 32-room projection sheet and the procedural
+  finishes on the [street and furniture kit](Tools/STREET_PROPS.md).
   Missing photos are asset errors, not an invitation to draw a replacement.
   Record source, author and license in [FACADES.md](FACADES.md) or
   [STREETS.md](STREETS.md). Offline cropping, rectification, grading, UV
   wrapping and packing photos are fine. Shading, vertex AO and alpha masks
-  are separate from surface color. Ordinary lettering uses geometry. The six
+  are separate from surface color. Raised letters use geometry. The six
   [waterfront sign graphics](Art/Waterfront/README.md) use the requested
   original artwork on separate boards. Character faces and
   garments use the authored character atlases described in
