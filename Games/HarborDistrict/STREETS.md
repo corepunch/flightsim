@@ -83,11 +83,13 @@ Only ground-level entries block walkers. Existing plantings use absolute
 district coordinates. The [street review](Tests/StreetPropsReview.swift)
 checks the mesh poses at both detail levels and walks the patrol loop.
 
-Street trees use seeded tapered branches up close and grouped cutout cards
-for the canopy. Bushes are small grouped cards. Both simplify at distance.
-This follows the broad branch/card split described in [SpeedTree's generator reference](https://docs.unity.com/en-us/speedtree-modeler/10/generator-types),
-not SpeedTree code or assets. See [foliage sources](Tools/FOLIAGE.md) for
-CC0 photo provenance and the cooker. Add one adjoining cell next and check
+Street trees, palms and shrubs use shared Scener generator meshes.
+Tapered wood supports double-sided photo cutouts. Smooth crown normals
+keep the lighting continuous as the camera passes the cards. The cooker
+bakes sky visibility through the leaves. The same cutouts shape the
+silhouette and the sun shadow at both detail levels.
+See [foliage sources](Tools/FOLIAGE.md) for CC0 photo provenance,
+the cooker, placement and triangle counts. Add one adjoining cell next and check
 the crossing, curb elevations, and sightlines before expanding again.
 
 ## Moving actors and shadows
@@ -183,8 +185,8 @@ The coastal photographs in `Data/Coast` use the [Poly Haven CC0 license](https:/
 Coast supplies the walking surface, shore mesh samples and water depth.
 The ocean follows the camera beyond its far plane. Its shader samples the
 panorama using world-space reflections and varies the surf with water depth.
-The beach palms use the street foliage and bark photographs on curved
-trunks and paired leaflets. Both detail levels share the same crown profile.
+The beach palms use the street bark and a dedicated palm photograph.
+Both detail levels follow the same curved frond profiles.
 The parasol poles, boats, liners and pier fittings reuse the
 [Metal Plate 02 photograph documented in the facade catalog](FACADES.md).
 The wake ribbons sample the same sky panorama as the water.

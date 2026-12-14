@@ -397,7 +397,7 @@ final class World {
     }
     private func unobstructed(_ p: Vec, radius: Float) -> Bool {
         if HarborCircle.market.blocks(p,radius:radius) { return false }
-        if Coast.outsideCity(p) > radius { return Coast.open(p) && fleet.open(p) }
+        if Coast.outsideCity(p) > radius { return Coast.open(p,radius:radius) && fleet.open(p) }
         return !city.sectors.containsSolid(from:p,to:p,margin:radius) { $0.base == 0 && p.x > $0.lower.x-radius && p.y > $0.lower.y-radius
                             && p.x < $0.upper.x+radius && p.y < $0.upper.y+radius }
             && !city.sectors.containsProp(near:p,margin:radius) { furnishings[$0].blocks(p,radius:radius) }

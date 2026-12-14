@@ -181,6 +181,61 @@ import AppKit
                   let data=rep.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to:output.appendingPathComponent("Harbor-\(name).png"))
         }
+        let shades = v.scene.rootNode.childNodes(passingTest: { node,_ in node.name == "Beach parasol" })
+        precondition(shades.count == 24 && shades.count == Coast.umbrellas.count)
+        precondition(Set(shades.map { ObjectIdentifier($0.geometry!) }).count == 2)
+        for (i,shade) in Coast.umbrellas.enumerated() {
+            let item = shades.first { $0.simdWorldPosition == SIMD3<Float>(vec(shade.center,Coast.bed(shade.center))) }!
+            let near = item.geometry!, far = near.levelsOfDetail!.first!.geometry!
+            precondition(item.castsShadow && !Coast.open(shade.center))
+            precondition(total(near) == 72 && total(far) == 32)
+            for g in [near,far] {
+                precondition(g.elements.count == 2 && g.materials[0] === ArchitecturePhotos.steel)
+                let cloth = g.materials[1]
+                precondition(cloth === near.materials[1] && cloth.isDoubleSided)
+                precondition((cloth.shaderModifiers?[.surface] != nil) == ((i+i/3)%2 == 1))
+                precondition(!g.sources(for:.normal).isEmpty && !g.sources(for:.color).isEmpty)
+                let bounds = g.boundingBox
+                precondition(abs(bounds.max.y-2.49)<0.001 && abs(bounds.max.x-1.66)<0.001)
+            }
+        }
+        try shot("Parasol-Top",[-1.2,4.1,-130],[-6,0.93,-133],35)
+        try shot("Parasol-Under",[-5.65,0.75,-132.3],[-6.3,1.63,-133.7],67)
+        let beachNodes = v.scene.rootNode.childNodes(passingTest: { node,_ in node.name?.hasPrefix("Beach:") == true })
+        for prop in Coast.furnishings {
+            let item = beachNodes.first { node in
+                let pos = node.simdWorldPosition
+                return node.name == "Beach:"+prop.kind.rawValue && distance(Vec(pos.x,pos.z),prop.center) < 0.001
+            }!
+            let model = item.geometry!, lod = model.levelsOfDetail!.first!.geometry!
+            checkBake(model,lod)
+            precondition(total(lod) < total(model))
+            let contact: Vec
+            switch prop.kind {
+            case .lounger,.loungerRaised: contact = [0.30,0.75]
+            case .picnicTable: contact = [0.65,0.51]
+            case .lifeRing: contact = [0.045,0.04]
+            }
+            for x in [-contact.x,contact.x] {
+                for z in [-contact.y,contact.y] {
+                    let foot = item.simdConvertPosition([x,0,z],to:nil)
+                    let sand = Coast.bed(Vec(foot.x,foot.z))
+                    precondition(foot.y <= sand && foot.y > sand-0.03)
+                }
+            }
+        }
+        try shot("Picnic-North",[-53.8,1.3,-122.1],[-56,0.35,-124.7],37)
+        try shot("Picnic-East",[121.2,1.35,-10.4],[124.7,0.43,-8],37)
+        try shot("Picnic-North-Far",[-28,2.4,-121.4],[-56,0.2,-124.7],11)
+        try shot("Picnic-East-Far",[121.6,2.4,19],[124.7,0.2,-8],11)
+        try shot("Life-Ring",[90.5,0.58,-134.5],[88.95,0.12,-137.1],40)
+        try shot("Life-Ring-West",[-5.5,0.53,-134.1],[-6.45,0.12,-137.1],40)
+        try shot("Life-Ring-Far",[111,1.4,-125],[88.95,0.12,-137.1],11)
+        try shot("Life-Ring-West-Far",[-27,1.4,-123],[-6.45,0.12,-137.1],11)
+        try shot("Beach-Loungers",[-3.1,1.08,-136.95],[-6,0.59,-133.2],40)
+        try shot("Beach-Loungers-Far",[18,2.1,-142],[-6,0.32,-133.2],12)
+        try shot("Beach-East",[136.9,1.35,-8.9],[133.2,0.57,-6],45)
+        try shot("Beach-East-Far",[143,2.8,18],[133.2,0.43,-6],12)
         func withoutAO(_ model: SCNGeometry) -> SCNGeometry {
             let plain = SCNGeometry(sources:model.sources.filter { $0.semantic != .color },
                                     elements:model.elements)

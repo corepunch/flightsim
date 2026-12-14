@@ -130,6 +130,47 @@ struct PedestrianTests {
 
     private static func checkCoast(_ missions: Data) throws {
         let w = try World(content:missions)
+        let trunks = Coast.palms + Coast.harborTrees
+        for (i,p) in trunks.enumerated() {
+            precondition(!Coast.open(p) && Coast.depth(p) == 0 && Coast.outsideCity(p) > 2)
+            precondition(trunks.dropFirst(i+1).allSatisfy { distance(p,$0) > 3 })
+            precondition(Coast.umbrellas.allSatisfy { distance(p,$0.center) > 3 })
+        }
+        for p in trunks + Coast.shrubs {
+            precondition(Coast.outsideCity(p) > 1 && Coast.depth(p) == 0)
+            for pier in Marina.piers where p.y < -120 {
+                precondition(abs(p.x-pier.center.x) > pier.half.x+1)
+            }
+        }
+        let seats = Coast.umbrellas.flatMap(\.seats)
+        precondition(seats.count == 10 && seats.filter { $0.kind == .loungerRaised }.count == 5)
+        for seat in seats {
+            let side = Vec(-seat.front.y,seat.front.x)
+            precondition(!Coast.open(seat.center,radius:0))
+            for sign: Float in [-1,1] {
+                precondition(Coast.canRest(seat.center+seat.front*sign))
+                precondition(!Coast.open(seat.center+seat.front*sign*0.95))
+                precondition(Coast.open(seat.center+seat.front*sign*1.5))
+                precondition(!Coast.open(seat.center+side*sign*0.65))
+            }
+        }
+        let tables = Coast.furnishings.filter { $0.kind == .picnicTable }
+        let rings = Coast.furnishings.filter { $0.kind == .lifeRing }
+        precondition(tables.count == 6 && rings.count == Marina.piers.count)
+        for table in tables {
+            let side = Vec(-table.front.y,table.front.x)
+            for sign: Float in [-1,1] {
+                precondition(!Coast.open(table.center+table.front*sign*0.69,radius:0))
+                precondition(Coast.open(table.center+table.front*sign*1.35))
+                precondition(Coast.open(table.center+side*sign*1.45))
+            }
+        }
+        for (ring,pier) in zip(rings,Marina.piers) {
+            precondition(!Coast.open(ring.center,radius:0) && Coast.depth(ring.center)==0)
+            for x: Float in [-pier.half.x,0,pier.half.x] {
+                precondition(Coast.open(Vec(pier.center.x+x,ring.center.y)))
+            }
+        }
         for visitor in Coast.visitors() {
             precondition(Coast.depth(visitor.position) == 0)
             if case .patrol(let path) = visitor.objective {

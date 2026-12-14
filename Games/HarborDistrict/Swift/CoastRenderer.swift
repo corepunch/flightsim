@@ -26,24 +26,56 @@ final class CoastRenderer {
         #pragma body
         _surface.diffuse.rgb = _surface.diffuse.bgr * float3(0.75,1.3,1.15);
         """]
-        let shades = [Self.parasol(canvas),Self.parasol(marine)]
-        for (i,p) in Coast.umbrellas.enumerated() {
-            let item = shades[(i+i/3)%2].clone()
+        func model(_ near: SCNGeometry, _ far: SCNGeometry) -> SCNGeometry {
+            near.levelsOfDetail = [SCNLevelOfDetail(geometry:far,worldSpaceDistance:22)]
+            return near
+        }
+        let parasol = StreetPropRenderer.Mesh(path:"Games/HarborDistrict/Data/Coast/parasol",
+                                            finishes:[ArchitecturePhotos.steel,canvas])
+        // Recolour both tiers without duplicating buffers or modifying the red canvas.
+        func blue(_ g: SCNGeometry) -> SCNGeometry {
+            let copy = SCNGeometry(sources:g.sources,elements:g.elements)
+            copy.materials = [ArchitecturePhotos.steel,marine]
+            return copy
+        }
+        let shades = [model(parasol.near,parasol.far!),model(blue(parasol.near),blue(parasol.far!))]
+        let models = Dictionary(uniqueKeysWithValues: Coast.Furnishing.Kind.allCases.map { kind in
+            let mesh = StreetPropRenderer.Mesh(kind.rawValue)
+            return (kind,model(mesh.near,mesh.far!))
+        })
+        for prop in Coast.furnishings {
+            let node = SCNNode(geometry:models[prop.kind])
+            node.name = "Beach:"+prop.kind.rawValue
+            node.position = vec(prop.center,Coast.bed(prop.center)-0.012)
+            let yaw = simd_quatf(angle:atan2(prop.front.x,prop.front.y),axis:[0,1,0])
+            let up: SIMD3<Float> = prop.kind == .lifeRing ? [0,1,0] : Self.slope(at:prop.center)
+            node.simdOrientation = simd_quatf(from:[0,1,0],to:up)*yaw
+            root.addChildNode(node)
+        }
+        for (i,shade) in Coast.umbrellas.enumerated() {
+            let p = shade.center
+            let item = SCNNode(geometry:shades[(i+i/3)%2])
+            item.name = "Beach parasol"
             item.position = vec(p,Coast.bed(p))
             item.simdEulerAngles.y = Float(i)*2.4
             root.addChildNode(item)
+            guard shade.seats.isEmpty else { continue }
             let mat = SCNPlane(width:0.86,height:1.88)
             mat.firstMaterial = i.isMultiple(of:2) ? marine : canvas
             let towel = SCNNode(geometry:mat)
             let center = p + forward(Float(i)*2.4)*1.13
             towel.position = vec(center,Coast.bed(center)+0.018)
-            let dx = Coast.bed(center-[0.5,0])-Coast.bed(center+[0.5,0])
-            let dz = Coast.bed(center-[0,0.5])-Coast.bed(center+[0,0.5])
-            let up = simd_normalize(SIMD3<Float>(dx,1,dz))
+            let up = Self.slope(at:center)
             towel.simdOrientation = simd_quatf(angle:Float(i)*2.4,axis:up)*simd_quatf(from:[0,0,1],to:up)
             towel.castsShadow = false
             root.addChildNode(towel)
         }
+    }
+
+    private static func slope(at p: Vec) -> SIMD3<Float> {
+        let dx = Coast.bed(p-[0.5,0])-Coast.bed(p+[0.5,0])
+        let dz = Coast.bed(p-[0,0.5])-Coast.bed(p+[0,0.5])
+        return simd_normalize(SIMD3<Float>(dx,1,dz))
     }
 
     func setSwimmer(_ p: Vec?) {
@@ -157,33 +189,5 @@ final class CoastRenderer {
         """]
         mesh.firstMaterial = sand
         return SCNNode(geometry:mesh)
-    }
-
-    private static func parasol(_ canvas: SCNMaterial) -> SCNNode {
-        let pole = SCNCylinder(radius:0.035,height:2.55)
-        pole.radialSegmentCount = 8
-        SurfaceTile.cover(pole,with:ArchitecturePhotos.steel)
-        let base = SCNNode()
-        let mast = SCNNode(geometry:pole)
-        mast.simdPosition.y = 1.24
-        base.addChildNode(mast)
-        var vertices = [SCNVector3](), uv = [CGPoint](), faces = [UInt16]()
-        for i in 0...24 {
-            let angle = Float(i)*Float.pi/12
-            let direction = Vec(cos(angle),sin(angle))
-            let sag: Float = i.isMultiple(of:2) ? 0 : 0.08
-            for (j,pair) in [(0.01,2.49),(1.05,2.37),(1.66,2.08),(1.66,1.94)].enumerated() {
-                vertices.append(vec(direction*Float(pair.0),Float(pair.1)-(j == 0 ? 0 : sag)))
-                uv.append(CGPoint(x:CGFloat(i)/4,y:CGFloat(j)/3))
-                if i == 0 || j == 0 { continue }
-                let n = UInt16(vertices.count)-1
-                faces += [n-5,n-1,n,n-5,n,n-4]
-            }
-        }
-        let canopy = SCNGeometry(sources:[.init(vertices:vertices),.init(textureCoordinates:uv)],
-                                 elements:[SCNGeometryElement(indices:faces,primitiveType:.triangles)])
-        canopy.firstMaterial = canvas
-        base.addChildNode(SCNNode(geometry:canopy))
-        return base
     }
 }
