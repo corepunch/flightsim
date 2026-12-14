@@ -2,7 +2,7 @@ import Foundation
 import SceneKit
 import simd
 
-/// A few authored pockets, not a random scatter across the walking network.
+/// Authored pockets and generated curb furniture share meshes and collision.
 /// XZ half extents are the ground footprint (not the overhead bus flag).
 final class StreetPropRenderer {
     typealias Kind = HarborStreetFurnishing.Kind
@@ -11,17 +11,34 @@ final class StreetPropRenderer {
     let root = SCNNode()
     private var entries: [(node: SCNNode, mesh: Mesh)] = []
 
+    private static let lens: SCNGeometry = {
+        let glass = SCNSphere(radius:1)
+        glass.segmentCount = 8
+        let bulb = SCNMaterial()
+        bulb.lightingModel = .constant
+        bulb.diffuse.contents = paint(0xFFE0A4)
+        glass.firstMaterial = bulb
+        return glass
+    }()
+
     init(placements: [Placement]) {
         root.name = "Street furnishings"
         var cache = [Kind:Mesh]()
         for item in placements {
-            let mesh = cache[item.kind] ?? Mesh(item.kind)
+            let mesh = cache[item.kind] ?? Mesh(item.kind.rawValue)
             cache[item.kind] = mesh
             let node = SCNNode(geometry:mesh.near)
             node.name = "Street:" + item.kind.rawValue
             node.simdPosition = [item.center.x,HarborPavement.slab+item.lift,item.center.y]
             node.simdEulerAngles.y = item.yaw
             node.castsShadow = true
+            if item.kind == .lamp {
+                let lens = SCNNode(geometry:Self.lens)
+                lens.simdScale = [0.124,0.063,0.228]
+                lens.simdPosition = [0,3.682,1.085]
+                lens.castsShadow = false
+                node.addChildNode(lens)
+            }
             root.addChildNode(node)
             entries.append((node,mesh))
         }
@@ -39,34 +56,32 @@ final class StreetPropRenderer {
         root.isHidden = entries.allSatisfy { $0.node.isHidden }
     }
 
-    /// Interleaved position, normal, UV, baked AO/tint. Only the known packed
+    /// Interleaved position, normal and baked UV. Only the known packed
     /// mesh format reaches the client; no glTF import or texture conversion.
-    private struct Mesh {
+    struct Mesh {
         let near: SCNGeometry
         let far: SCNGeometry?
-        init(_ kind: Kind) {
-            let path = "Games/HarborDistrict/Data/StreetProps/" + kind.rawValue
+        init(_ name: String) {
+            let path = "Games/HarborDistrict/Data/StreetProps/" + name
             let roots = [Bundle.main.resourceURL,URL(fileURLWithPath:FileManager.default.currentDirectoryPath)]
             guard let data = roots.lazy.compactMap({ root -> Data? in
                 guard let url = root?.appendingPathComponent(path+".hprop") else { return nil }
                 return try? Data(contentsOf:url)
-            }).first, data.starts(with:"HPR1".utf8) else { fatalError("Missing or invalid prop: "+path) }
+            }).first, data.starts(with:"HPR3".utf8)
+            else { fatalError("Missing or invalid prop: "+path) }
             let material = SCNMaterial()
             material.name = path
             material.lightingModel = .lambert
             material.locksAmbientWithDiffuse = true
-            material.diffuse.contents = ArchitecturePhotos.require(kind == .stop ?
-                "Games/HarborDistrict/Data/Architecture/metal_plate_02.jpg" : path+".jpg")
+            material.diffuse.contents = ArchitecturePhotos.require(path+".jpg")
             material.diffuse.mipFilter = .linear
-            material.diffuse.wrapS = .repeat
-            material.diffuse.wrapT = .repeat
             var cursor = 4
             func read() -> SCNGeometry {
                 func count() -> Int {
                     defer { cursor += 4 }
                     return data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset:cursor,as:UInt32.self)) }
                 }
-                let vertices = count(), indices = count(), stride = 48
+                let vertices = count(), indices = count(), stride = 32
                 precondition(vertices <= 65536 && indices % 3 == 0 &&
                              cursor + stride*vertices + 2*indices <= data.count)
                 func source(_ semantic: SCNGeometrySource.Semantic, _ offset: Int, _ size: Int) -> SCNGeometrySource {
@@ -74,7 +89,7 @@ final class StreetPropRenderer {
                                       componentsPerVector:size, bytesPerComponent:4, dataOffset:cursor+offset,
                                       dataStride:stride)
                 }
-                let sources = [source(.vertex,0,3),source(.normal,12,3),source(.texcoord,24,2),source(.color,32,4)]
+                let sources = [source(.vertex,0,3),source(.normal,12,3),source(.texcoord,24,2)]
                 cursor += stride*vertices
                 let payload = data.subdata(in:cursor..<(cursor+indices*2))
                 cursor += indices*2

@@ -15,8 +15,19 @@ struct RoomRenderer {
     private static let green = tint(ArchitecturePhotos.cornice[2],0x1B655D)
     private static let brass = tint(ArchitecturePhotos.cornice[2],0xE2B064)
     private static let rug = tint(ArchitecturePhotos.cornice[2],0xA13F2B)
-    private static let fabric = tint(ArchitecturePhotos.cornice[2],0x447083)
-    private static let leather = tint(ArchitecturePhotos.cornice[2],0x8B3224)
+    private static let screen = tint(ArchitecturePhotos.cornice[2],0x36505C)
+    private static let furniture: [GroundFloor.Fixture:SCNGeometry] = {
+        var result = [GroundFloor.Fixture:SCNGeometry]()
+        for kind: GroundFloor.Fixture in [.sofa,.table,.cabinet,.counter,.bench,.desk,.booth] {
+            let mesh = StreetPropRenderer.Mesh(kind.rawValue)
+            if let far = mesh.far {
+                mesh.near.levelsOfDetail = [SCNLevelOfDetail(geometry:far,worldSpaceDistance:18)]
+            }
+            result[kind] = mesh.near
+        }
+        result[.reception] = result[.counter]
+        return result
+    }()
     private static let lamp: SCNMaterial = {
         let m = tint(ArchitecturePhotos.cornice[2],0xFFEAB3)
         m.emission.contents = paint(0xE0C89C)
@@ -43,7 +54,7 @@ struct RoomRenderer {
         let length = 2*h.y-2*w
         exteriorHalfWidth = h.x
         let x = h.x-w, d = h.y-w
-        let floor: Float = 0.115
+        let floor = GroundFloor.floor
         // The facade owns the perimeter. Single inward-facing surfaces
         // avoid exposed slab ends coplanar with the exterior brick.
         mesh.panel(origin:[-x,floor,d],across:[2*x,0,0],up:[0,0,-length],material:ArchitecturePhotos.roofs[1])
@@ -104,65 +115,59 @@ struct RoomRenderer {
             block([0,0.13,center],[4.4,0.025,rugLength],Self.rug)
             block([0,0.15,center],[4.05,0.02,rugLength-0.34],Self.oak)
         }
+        var furnishings = [SCNNode]()
         for item in room.fixtures {
             let x = item.center.x, z = item.center.y, width = item.size.x, depth = item.size.y
-            let sign: Float = x < 0 ? -1 : 1
+            let side: Float = x < 0 ? 1 : -1
+            let geometry = Self.furniture[item.kind]!
+            let bounds = geometry.boundingBox
+            let span = SIMD3<Float>(bounds.max)-SIMD3<Float>(bounds.min)
+            func place(_ center: Vec, _ length: Float, _ reach: Float, yaw: Float = 0) {
+                let part = SCNNode(geometry:geometry)
+                part.name = "Fixture:"+item.kind.rawValue
+                part.simdScale = SIMD3<Float>(length,item.height,reach)/span
+                part.simdEulerAngles.y = yaw
+                part.simdPosition = [center.x,floor-Float(bounds.min.y)*part.simdScale.y,center.y]
+                furnishings.append(part)
+            }
+            let extent = SIMD3<Float>(width,0,depth)*0.5
+            let base = SIMD3<Float>(x,floor,z)
+            mesh.solids.append(.init(low:base-extent,high:base+extent+[0,item.height,0]))
             switch item.kind {
-            case .reception, .desk:
-                let lobby = item.kind == .reception
-                let top = item.height
-                block([x,top/2+0.04,z],[width,top-0.15,depth],lobby ? Self.green : Self.oak)
-                block([x,top-0.05,z],[width+0.12,0.10,depth+0.10],lobby ? Self.brass : Self.dark)
-                for dx: Float in (lobby ? [-1.4,1.4] : [0]) {
-                    block([x+dx,top+0.12,z],[0.085,0.24,0.09],Self.brass)
-                    block([x+dx,top+0.32,z],[0.53,0.34,0.07],Self.dark)
-                    block([x+dx,top+0.32,z+0.04],[0.46,0.27,0.012],Self.fabric)
-                }
-            case .booth:
+            case .sofa,.table,.cabinet:
+                place(item.center,depth,width,yaw:side * .pi/2)
+            case .bench:
                 for end: Float in [-1,1] {
-                    let seat = z+end*(depth/2-0.26)
-                    block([x,0.3075,seat],[width-0.07,0.385,0.47],Self.dark)
-                    block([x,0.56,seat],[width,0.12,0.52],Self.leather)
-                    block([x,0.90,seat+end*0.19],[width,0.56,0.14],Self.leather)
+                    place(item.center+[0,end*depth/4],depth/2-0.045,width,yaw:side * .pi/2)
                 }
-                block([x,0.49,z],[0.13,0.75,0.13],Self.dark)
-                block([x,0.88,z],[width-0.28,0.095,0.76],Self.cream)
-                block([x+sign*0.6,1.0,z],[0.16,0.16,0.11],Self.brass)
-            case .counter:
-                block([x,0.61,z],[width,1,depth],Self.green)
-                block([x,1.16,z],[width+0.12,0.11,depth+0.08],Self.oak)
-                for post: Float in [-3.88,-0.01,3.88] {
-                    block([post,1.94,z],[0.085,1.53,0.085],Self.brass)
+            case .desk,.booth:
+                place(item.center,width,depth)
+            case .counter,.reception:
+                let top = floor+item.height
+                let count = max(1,Int(round(width/2)))
+                let step = width/Float(count)
+                for i in 0..<count {
+                    place([x-width/2+(Float(i)+0.5)*step,z],step,depth)
                 }
-                block([0,2.72,z],[width,0.10,0.12],Self.brass)
-                for side: Float in [-1,1] {
-                    block([side*2.7,1.38,z],[0.14,0.38,0.15],Self.dark)
-                    block([side*2.7,1.63,z],[0.75,0.48,0.09],Self.dark)
+                // Place registers on the actual counter height. A continuous
+                // brass rail separates teller windows on the bank run only.
+                if room.bank {
+                    for dx: Float in [-3.88,0,3.88] {
+                        block([x+dx,(top+2.72)/2,z],[0.085,2.72-top,0.085],Self.brass)
+                    }
+                    block([x,2.72,z],[width,0.10,0.12],Self.brass)
                 }
-            case .sofa,.bench:
-                let color = room.bank ? Self.green : Self.fabric
-                block([x,0.37,z],[width,0.44,depth],color)
-                block([x+sign*width*0.39,0.80,z],[width*0.22,0.68,depth],color)
-                for j in -1...1 {
-                    block([x-sign*0.065,0.62,z+Float(j)*(depth-0.42)/3],
-                          [width*0.76,0.14,(depth-0.48)/3],color)
+                for dx: Float in [-width*0.28,width*0.28] {
+                    block([x+dx,top+0.022,z],[0.34,0.044,0.24],Self.dark)
+                    block([x+dx,top+0.132,z],[0.095,0.18,0.08],Self.brass)
+                    block([x+dx,top+0.32,z],[0.52,0.33,0.095],Self.dark)
+                    block([x+dx,top+0.325,z+0.05],[0.46,0.265,0.008],Self.screen)
                 }
-                for end: Float in [-1,1] {
-                    block([x,0.61,z+end*(depth/2-0.12)],[width,0.48,0.24],color)
-                }
-            case .table:
-                block([x,0.60,z],[width,0.09,depth],Self.oak)
-                for a: Float in [-1,1] { for b: Float in [-1,1] {
-                    block([x+a*0.36,0.36,z+b*0.91],[0.09,0.48,0.09],Self.dark)
-                }}
-            case .cabinet:
-                block([x,1.27,z],[width,2.26,depth],Self.oak)
-                block([x-sign*0.36,1.52,z],[0.045,1.15,2.14],Self.dark)
-                for h: Float in [0.85,2.18] { block([x-sign*0.39,h,z],[0.17,0.09,depth],Self.cream) }
             }
         }
         mesh.bakeContacts()
         let root = mesh.node()
+        furnishings.forEach { root.addChildNode($0) }
         root.name = "Interior:"+room.lot.placementID
         root.simdEulerAngles.y = Float(room.side)*Float.pi/2
         if let shop = room.lot.business, let sign = shop.sign {

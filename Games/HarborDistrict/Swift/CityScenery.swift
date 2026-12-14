@@ -1169,9 +1169,20 @@ private extension CityScenery {
         let curb = StreetBlockRenderer.curb
         let band = material(0x797A76)
         let grating = material(0x454D51)
-        let poles = material(0x46525C)
-        let bulb = material(0xFFE0A4, flat: true)
-        let barrel = material(0x516D66)
+        let opening = material(0x171C20)
+        func inlet(_ block: SCNNode, _ point: Vec) {
+            var grate = PanelMesh(maxStep:.infinity) { _,_ in 1 }
+            func strip(_ x: Float,_ z: Float,_ w: Float,_ d: Float,_ m: SCNMaterial) {
+                let y = HarborPavement.slab + (m === opening ? 0.003 : 0.009)
+                grate.panel(origin:[x-w/2,y,z+d/2],across:[w,0,0],up:[0,0,-d],material:m)
+            }
+            strip(0,0,0.37,0.62,opening)
+            for x: Float in [-0.17,0.17] { strip(x,0,0.03,0.62,grating) }
+            for i in -4...4 { strip(0,Float(i)*0.073,0.31,0.036,grating) }
+            let node = grate.node()
+            node.position = vec(point,0)
+            block.addChildNode(node)
+        }
         let roofs = ArchitecturePhotos.roofs
         let cornice = ArchitecturePhotos.cornice
         let steel = ArchitecturePhotos.steel
@@ -1222,30 +1233,11 @@ private extension CityScenery {
                         }
                     }
                 }
-                for (j,p) in [Vec(a+0.47,c+radius+2),Vec(b-0.47,d-radius-2)].enumerated() {
-                    if distance(p,HarborCircle.market.center) < 12 { continue }
-                    let direction: Float = j == 0 ? -1 : 1
-                    box(block,[p.x,1.84,p.y],[0.11,3.54,0.11],poles)
-                    box(block,[p.x+direction*0.49,3.58,p.y],[0.98,0.095,0.103],poles,round:0.02)
-                    box(block,[p.x+direction*0.96,3.54,p.y],[0.31,0.14,0.24],poles,round:0.045)
-                    box(block,[p.x+direction*0.96,3.46,p.y],[0.20,0.022,0.15],bulb,round:0.009)
-                    if authored == nil { box(block,[p.x,0.105,p.y-direction*1.65],[0.48,0.012,0.66],grating) }
-                }
-                if ix == 1 || ix == 2 {
-                    let streetX = ix == 1 ? b : a
-                    let inward:Float = ix == 1 ? -1 : 1
-                    let planterX = streetX+1.45*inward
-                    // Bench, litter bin and kerb inlet visually punctuate the otherwise long pavement.
-                    let rail = material(0x34494E)
-                    let slats = material(0x906B49)
-                    let benchZ = z-2.7
-                    for dz:Float in [-0.62,0.62] {
-                        box(block,[planterX,0.36,benchZ+dz],[0.39,0.48,0.088],rail)
+                if authored == nil {
+                    for p in [Vec(a+0.46,c+radius+3.65),Vec(b-0.46,d-radius-3.65)] {
+                        if distance(p,HarborCircle.market.center) >= 12 { inlet(block,p) }
                     }
-                    box(block,[planterX,0.62,benchZ],[0.49,0.075,1.57],slats)
-                    box(block,[planterX+0.20*inward,0.86,benchZ],[0.067,0.17,1.57],slats)
-                    box(block,[streetX+0.75*inward,0.46,z+4.0],[0.48,0.68,0.48],barrel,round:0.07)
-                    if authored == nil { box(block,[streetX+0.20*inward,0.109,z+2.1],[0.34,0.015,0.54],grating) }
+                    if ix == 1 || ix == 2 { inlet(block,[ix == 1 ? b-0.46 : a+0.46,z+1.6]) }
                 }
                 root.addChildNode(block.flattenedClone())
             }

@@ -353,10 +353,57 @@ struct HarborPavement {
 
 /// Shared by rendering and collision; visual LOD never changes these footprints.
 struct HarborStreetFurnishing {
-    enum Kind: String, Decodable { case bench, bin, stop, utility, crate }
+    enum Kind: String, Decodable, CaseIterable {
+        case bench, bin, stop, utility, crate, lamp, hydrant, phone, meter, news
+    }
     let kind: Kind
     let center, half: Vec
     let yaw, lift: Float
+
+    /// Keep a continuous walking lane behind the curb furniture. An authored
+    /// block supplies its own seating and service objects, but shares lighting.
+    static func streets(_ district: HarborDistrictDefinition) -> [Self] {
+        var result = district.furnishings
+        let roads = HarborDistrictDefinition.centers
+        let inset = HarborDistrictDefinition.streetWidth/2
+        for column in roads.indices.dropLast() {
+            for row in roads.indices.dropLast() {
+                let low = Vec(roads[column],roads[row])+inset
+                let high = Vec(roads[column+1],roads[row+1])-inset
+                let mid = (low+high)/2
+                func add(_ kind: Kind, _ position: Vec, _ half: Vec, _ yaw: Float) {
+                    if distance(position,HarborCircle.market.center) < 12 { return }
+                    result.append(Self(kind:kind,center:position,half:half,yaw:yaw,lift:0))
+                }
+                let end = HarborPavement.radius+2
+                add(.lamp,low+[0.47,end],[0.18,0.18],-.pi/2)
+                // Light the cross street and keep the east walk clear for the bank exit.
+                add(.lamp,high-[end,0.47],[0.18,0.18],0)
+                guard district.block(column:column,row:row) == nil else { continue }
+                if column == 1 || column == 2 {
+                    let east = column == 1
+                    let x = east ? high.x-0.49 : low.x+0.49
+                    let angle: Float = east ? .pi/2 : -.pi/2
+                    add(.bench,[x,mid.y-2.7],[0.31,0.92],angle)
+                    add(.bin,[x,mid.y-1.10],[0.29,0.29],angle)
+                    if row.isMultiple(of:2) {
+                        add(.news,[x,mid.y+3.1],[0.24,0.29],-angle)
+                    } else {
+                        add(.phone,[x,mid.y+3.1],[0.24,0.30],-angle)
+                    }
+                }
+                if (column+row).isMultiple(of:2) {
+                    add(.hydrant,[low.x+6.6,high.y-0.48],[0.29,0.21],0)
+                }
+                if row == 1 || row == 2 {
+                    for offset: Float in [-5.5,0,5.5] {
+                        add(.meter,[mid.x+offset,low.y+0.42],[0.13,0.10],0)
+                    }
+                }
+            }
+        }
+        return result
+    }
 
     /// Offsets are measured from the north-west road crossing. Half extents
     /// describe the footprint along the street axes after orienting the mesh.
@@ -402,7 +449,7 @@ struct CityLayout {
 
     init(district: HarborDistrictDefinition) {
         self.district = district
-        furnishings = district.furnishings
+        furnishings = HarborStreetFurnishing.streets(district)
         lots = district.lots
         interiors = lots.compactMap(GroundFloor.init)
         sectors = CitySectors(lots:lots,furnishings:furnishings)

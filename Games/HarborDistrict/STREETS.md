@@ -73,7 +73,9 @@ Car and pedestrian patrol loops share the grid layout and defined offsets,
 not the appearance of the road paint. The rounded curb geometry also shares
 its outline with the pedestrian foot-height query.
 
-Each block lists its own `furnishings`. Measure `x` and `z` from the
+Authored blocks list their own `furnishings`. The [street prop guide](Tools/STREET_PROPS.md)
+describes the generated curb layout on other blocks and the shared lighting.
+Measure `x` and `z` from the
 north-west road crossing of that block. The `halfWidth` and `halfDepth`
 values describe the ground footprint along world X and Z after applying
 `yaw` in radians. A stacked object has a positive `lift` above the slab.

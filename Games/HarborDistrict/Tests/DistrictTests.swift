@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 struct DistrictTests {
     static func check() throws {
@@ -50,7 +51,7 @@ struct DistrictTests {
         {"version":1,"placements":[],"businesses":[],"blocks":[
           {"id":"mercer","column":1,"row":1,"surface":"merchant","plantings":[],"furnishings":[]},
           {"id":"east","column":2,"row":1,"surface":"merchant","plantings":[],
-           "furnishings":[{"kind":"bench","x":40.3,"z":35.85,"halfWidth":0.25,"halfDepth":0.59,"yaw":1.57,"lift":0}]}
+           "furnishings":[{"kind":"bench","x":40.3,"z":35.85,"halfWidth":0.31,"halfDepth":0.92,"yaw":1.57,"lift":0}]}
         ]}
         """.utf8)
         let test = try HarborDistrictDefinition.decode(adjacent,catalog:authored.catalog)
@@ -78,6 +79,27 @@ struct DistrictTests {
         precondition(route==[Vec(-45.2,-45.2),Vec(-2.8,-45.2),Vec(-2.8,-2.8),Vec(-45.2,-2.8)])
         let missions=try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
         let world=try World(content:missions,district:authored)
+        let placed = world.furnishings
+        precondition(Set(placed.map(\.kind)) == Set(HarborStreetFurnishing.Kind.allCases))
+        precondition(placed.filter { $0.kind == .bench }.count == 8)
+        for i in placed.indices where placed[i].lift == 0 {
+            let a = placed[i]
+            for b in placed[..<i] where b.lift == 0 {
+                let gap = simd_abs(a.center-b.center)-a.half-b.half
+                precondition(max(gap.x,gap.y) >= 0,"Overlapping street furniture")
+            }
+        }
+        for column in 0..<4 {
+            for row in 0..<4 {
+                let path = HarborDistrictDefinition.loop(column:column,row:row,pedestrian:true)
+                for (p,q) in zip(path,path.dropFirst()+path.prefix(1)) {
+                    for item in placed where item.lift == 0 {
+                        let nearest = simd_clamp(item.center,simd_min(p,q),simd_max(p,q))
+                        precondition(!item.blocks(nearest,radius:0.38),"Blocked patrol at \(item.center)")
+                    }
+                }
+            }
+        }
         checkTraffic(world)
         let circle = HarborCircle.market
         let arcs = world.lots.compactMap { $0.arc }

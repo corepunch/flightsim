@@ -4,7 +4,7 @@ import simd
 /// Local +Z points out the entrance. Furnishings, collision and occupants
 /// share the same frame, including on rotated placements.
 struct GroundFloor {
-    enum Fixture { case sofa, table, cabinet, counter, bench, reception, desk, booth }
+    enum Fixture: String { case sofa, table, cabinet, counter, bench, reception, desk, booth }
     struct Item {
         let kind: Fixture
         let center, size: Vec
@@ -16,6 +16,7 @@ struct GroundFloor {
     var half: Vec { (side%2 == 0 ? lot.size : Vec(lot.size.y,lot.size.x))/2 }
     static let door: Float = 0.88
     static let lintel: Float = 2.64
+    static let floor: Float = 0.115
     static let ceiling: Float = 3.21
     static let wall: Float = 0.29
     var normal: Vec { lot.transform.rotate([Vec(0,1),[1,0],[0,-1],[-1,0]][side]) }
@@ -73,8 +74,8 @@ struct GroundFloor {
                     }
                 }
             case .agency:
-                return [Item(kind:.desk,center:[-h.x+2.03,1.2],size:[2.50,0.94],height:0.91),
-                        Item(kind:.desk,center:[h.x-2.03,-1.2],size:[2.50,0.94],height:0.91),
+                return [Item(kind:.desk,center:[-h.x+2.03,1.2],size:[2.50,0.94],height:1.43),
+                        Item(kind:.desk,center:[h.x-2.03,-1.2],size:[2.50,0.94],height:1.43),
                         Item(kind:.cabinet,center:[-h.x+0.98,-h.y+2.35],size:[0.70,3.25],height:2.31)]
             }
         }
@@ -101,7 +102,9 @@ struct GroundFloor {
                      box([left-h.x,h.y-w],[-door,h.y]),box([door,h.y-w],[h.x-right,h.y]),
                      box([-door,h.y-w],[door,h.y],base:Self.lintel)]
         walls += arc.map { lot.curvedSolids($0,base:Self.ceiling) } ?? [box(-h,h,base:Self.ceiling)]
-        return walls + fixtures.map { box($0.center-$0.size/2,$0.center+$0.size/2,top:$0.height) }
+        return walls + fixtures.map {
+            box($0.center-$0.size/2,$0.center+$0.size/2,top:Self.floor+$0.height)
+        }
     }
 }
 

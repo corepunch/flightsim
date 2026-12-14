@@ -49,17 +49,17 @@
           "kind": "bench",
           "x": 40.3,
           "z": 35.85,
-          "halfWidth": 0.25,
-          "halfDepth": 0.59,
+          "halfWidth": 0.31,
+          "halfDepth": 0.92,
           "yaw": 1.57079632679,
           "lift": 0
         },
         {
           "kind": "bin",
           "x": 40.3,
-          "z": 37.07,
+          "z": 37.36,
           "halfWidth": 0.28,
-          "halfDepth": 0.33,
+          "halfDepth": 0.28,
           "yaw": 1.57079632679,
           "lift": 0
         },

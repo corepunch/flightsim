@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../../.."
 dir="$(mktemp -d /tmp/harbor-props.XXXXXX)"
 trap 'rm -rf "$dir"' EXIT
 base="Games/HarborDistrict"
+python3 -B "$base/Tests/check-prop-bakes.py"
 out="${1:-$dir}"
 mkdir -p "$out"
 bash "$base/Tests/build-review.sh" "$dir" StreetPropsReview

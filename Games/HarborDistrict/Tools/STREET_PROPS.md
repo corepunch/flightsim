@@ -1,55 +1,129 @@
-# Mercer street furnishings
+# Street and interior furnishings
 
-The eastern waiting area is a bench, an open litter bin and a two-sided bus
-flag near an existing lamp. The south side separates service equipment from
-a delivery of three crates. The references in Tessera suggested placing
-things in groups with a purpose, not sprinkling them at fixed intervals.
-No game geometry or textures from Aftermath or GTA are used.
+Mercer has an authored transit stop and delivery cluster. Other blocks share a
+curb layout in [HarborStreetFurnishing](../Swift/DistrictDefinition.swift).
+Lighting follows both street axes. Along the avenue, a bench faces the road
+and its bin sits just beyond the seat. A payphone or newspaper box faces the
+walking lane. Meters follow the shopping streets. Hydrants sit near corners,
+outside the curves. A single placement list feeds the renderer and sectors.
 
-## Rebuild
+The [San Andreas street catalog](https://citwiki.com/CITtools/Objects/category/street-things/)
+and [dynamic object list](https://citwiki.com/CITtools/Objects/category/street-objects/)
+are references for object roles and variety. No game meshes, textures or
+placement coordinates were taken from them. Harbor triangle budgets are local
+measurements. For another pass, consider traffic signals with vehicle behavior,
+street-name signs, post boxes, a covered transit stop, and service alleys with
+dumpsters and bagged refuse. Keep the primary walking line and sightlines clear.
 
-Only the cooked files under `Data/StreetProps` ship. To update them, use
-Python 3 with Pillow, Node, and the 1K glTF models from Tessera's CC0 model
-cache (see `tessera/tools/fetch_models.py`). In the HarborDistrict directory:
+## Generate the kit
 
-    tools=$(mktemp -d)
-    npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund meshoptimizer@0.25.0
-    NODE_PATH="$tools/node_modules" python3 Tools/pack_street_props.py ~/Developer/tessera/models
+All sixteen props use original geometry and procedural finishes from
+[prop_geometry.py](prop_geometry.py). The exception to the photo rule is
+limited to this kit. Other environment surfaces keep their own policies.
 
-The cooker intentionally accepts only these known, static, Y-up glTFs. It
-keeps original UVs, samples source AO into vertex colors, and simplifies
-geometry using position, normal and texture-coordinate error. Diffuse
-JPEGs are copied byte for byte. HPR1 contains one or two consecutive
-little-endian meshes: UInt32 vertex and index counts, Float32 XYZ normalXYZ
-UV RGBA (48 bytes/vertex), then UInt16 triangle indices. No generated bitmaps.
-The bus flag, its pole, pedestal and raised pictogram are original geometry,
-sampling the district's CC0 metal_plate_02 photo. Vertex tint separates
-the enamel and symbol; the symbol reads from both sides.
+Use Python 3, Pillow and Xcode command line tools from Games/HarborDistrict.
+Omit `--only` to rebuild every prop. The last command also runs the bake
+checks before launching the offscreen renderer.
 
-## Source and budget
+    python3 Tools/pack_street_props.py --only sofa cabinet
+    python3 -B Tests/check-prop-bakes.py
+    bash Tests/check-street-props-render.sh /path/to/review
 
-[Poly Haven CC0](https://polyhaven.com/license). Download metadata:
-`https://api.polyhaven.com/files/{id}` → glTF, 1k, gltf. All 23 cached
-source files matched the provider's MD5s on verification. Diffuse checksums
-are pinned in the cooker. The source models are Poly Haven models, not
-new scans or original Harbor sculpts.
+The cooker compiles temporary C++17 tools and removes them on exit. Only
+the packed meshes and JPEGs in Data/StreetProps ship. The [xatlas bridge](unwrap_props.cpp)
+uses [upstream source at f700c77](https://github.com/jpcy/xatlas/tree/f700c7790aaa030e794b52ba7791a05c085faf0c/source/xatlas)
+under the [MIT license](ThirdParty/xatlas/LICENSE). Keep the notices in the
+source files when updating the library.
 
-| Asset | Artist | Near / far triangles per placement |
-| --- | --- | ---: |
-| [Painted Wooden Bench](https://polyhaven.com/a/painted_wooden_bench) | Kirill Sannikov | 630 / 630 |
-| [Metal Trash Can](https://polyhaven.com/a/metal_trash_can), clean variant without loose lid | GurJas Studios | 1,559 / 440 |
-| [Utility Box 01](https://polyhaven.com/a/utility_box_01) | James Ray Cock | 1,100 / 270 |
-| [Wooden Crate 01](https://polyhaven.com/a/wooden_crate_01) | James Ray Cock | 1,235 / 330 |
-| Bus flag, [metal photo](https://polyhaven.com/a/metal_plate_02) | Harbor / Rob Tuytel | 144 / 144 |
+## Dimensions and finish
 
-All seven props total 7,138 triangles near or 2,474 distant, plus 192 for
-one shared contact-shadow mesh. Source geometry and material are shared by
-all three crates. Distances are measured from the eye: near to far at 24 m,
-back to near at 19 m; beyond 105 m props are culled. Check both oblique
-views and the sight line along the sidewalk, not just overhead views.
+Model in metres with +Z toward the viewer and the feet at Y = 0. Use a
+rounded footprint for the tabletop, a separate bevel for its edge and
+a turned profile for cast fittings. Author the distant shape in the same
+function. Preserve contact points, orientation and silhouette as small
+details drop out. Never bend fixtures when curving a frontage.
 
-Keep anchors and world-axis half extents together in `HarborStreetFurnishing`
-in `Swift/DistrictDefinition.swift`. The top crate is lifted 0.35 m above
-the lower one; it needs no second floor contact. Never extend a footprint
-onto the curb bend or through an NPC path. Run `Tests/check-street-props-render.sh`
-after changes.
+## Automatic UV layout
+
+Assign cuts while the generator still knows the shape. Each corner carries
+a chart ID and local coordinates in metres. A hard normal or a triangle
+diagonal alone should never create a UV seam.
+
+- Open each rectangular box into one net. The long axis runs through four
+  connected panels. Attach the end flaps to the wide face.
+- Unroll rounded edges by cumulative distance around the rim and across
+  its bevel. Split an oversized strip at the opposite corner when necessary.
+  Keep flat caps separate.
+- Cut a turned part at the back or underside. Carry arc length around the
+  body and slant distance along the profile. Split large radius transitions
+  to limit stretch. Put poles on planar islands.
+- For a soft cushion, give each closed shell a separate negative ID.
+  The [cooker](prop_bake.py) sends positions to xatlas for automatic chart
+  growth and parameterization, including its [LSCM](https://brunolevy.github.io/papers/LSCM_SIGGRAPH_2002.pdf)
+  solver for curved charts. The cloth seam is a separate surface coordinate.
+  It can cross chart boundaries without changing the upholstery.
+
+Pass the flattened cushions and the exact nets through the same xatlas
+UV packing pass. Preserve corner order so split UVs keep the original normals
+and finish. Keep both detail levels on one sheet per prop, with three texels
+of padding. Aim for 128 pixels per metre. Allow 112 to fit a 256² sheet and
+reduce density further only to fit the 512² limit. Distant charts use 32% of
+near density. World tiles retain the district's fixed density.
+
+The cooker checks winding, connectivity and chart identity across packing.
+The bake check reads the shipped meshes, joins shared UV edges across hard
+normals and rejects isolated triangles and quads. It compares both sofa
+meshes with the generator and samples the actual bookcase JPEG at the front
+and rear of the same shelf. Review the apartment, hotel and agency views
+with the distant mesh forced at the same camera angle.
+
+[Surface baking](bake_props.cpp) shades each chart in object space. Sample
+wood along the board, vary the leather grain and use vertical streaks on
+painted hardware. Mark convex creases for abrasion, excluding coplanar
+diagonals and shallow cylinder facets. Smooth finishes such as handset
+plastic and book covers do not chip like painted cast iron.
+
+For each texel, trace 96 cosine-weighted rays against a triangle hierarchy.
+Count nearby blockers fully through 60 cm and fade their contribution smoothly
+to zero at 1.65 m. This lets the next shelf and the back panel shade a whole
+bay. The floor contributes only within 42 cm. Take the stronger of the two
+along each ray. Bake visibility once, keeping directional light and moving
+shadows live. Check the cap lip, hose sockets, base bolts, sofa joints and
+shelf corners. If wear crosses a flat panel diagonally, inspect the welded
+edge normals. If distant details bleed, inspect chart padding.
+
+## Runtime contract
+
+HPR3 contains one or two consecutive meshes. Each has little-endian UInt32
+vertex and index counts, then eight Float32 values per vertex (position,
+normal, UV), then UInt16 triangle indices. The two levels share a single
+diffuse material. Meshes have no vertex tint or second AO multiplication.
+Interiors switch at 18 m. Street meshes switch out at 24 m and back at 19 m,
+and are culled beyond 105 m. A lamp has an extra luminous lens.
+
+The floor plan owns furniture dimensions, orientation and collision.
+Measure street half extents in world XZ after yaw, excluding overhead
+fittings. Stacked crates get one floor contact. Only the bottom box blocks
+movement. Check Mercer and the avenue at both distances, plus the apartment,
+restaurant, hotel, office and bank after changing the kit.
+
+## Cooked triangles per instance
+
+| Prop | Near | Far | Sheet |
+|---|---:|---:|---:|
+| Sofa | 920 | 440 | 512² |
+| Bench | 612 | 156 | 512² |
+| Bin | 544 | 120 | 256² |
+| Table | 420 | 84 | 512² |
+| Cabinet | 652 | 132 | 512² |
+| Desk | 572 | 132 | 512² |
+| Counter | 636 | 48 | 512² |
+| Booth | 968 | 192 | 512² |
+| Hydrant | 708 | 82 | 256² |
+| Phone | 716 | 156 | 512² |
+| Lamp | 296 | 144 | 512² |
+| Meter | 198 | 102 | 256² |
+| Newspaper box | 396 | 72 | 512² |
+| Bus stop | 144 | 144 | 256² |
+| Utility box | 348 | 60 | 512² |
+| Crate | 384 | 204 | 512² |
