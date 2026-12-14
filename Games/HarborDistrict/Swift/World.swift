@@ -313,6 +313,7 @@ final class World {
         }
     }
     let fleet = Fleet()
+    private let decks: Marina.Decks
     var captain: Int? {
         if case .sailing(let index) = player.activity { return index }
         return nil
@@ -328,7 +329,7 @@ final class World {
     var swimming: Bool { player.activity == .onFoot && player.jump == nil && !Marina.onPier(player.position) && Coast.swimBlend(player.position) > 0 }
     var canRest: Bool { player.activity == .onFoot && !Marina.onPier(player.position) && Coast.canRest(player.position) }
     var playerBase: Float {
-        if Marina.onPier(player.position) { return Marina.level }
+        if let height = decks.height(at:player.position) { return height }
         let bed = Coast.bed(player.position)
         if resting { return bed - 0.84 }
         if swimming { return max(bed,Coast.seaLevel-1.30) }
@@ -354,6 +355,7 @@ final class World {
     }
 
     init(content: Data, district: HarborDistrictDefinition? = nil) throws {
+        decks = try Marina.Decks.packaged.get()
         let district = try district ?? HarborDistrictDefinition.bundled()
         city = CityLayout(district:district)
         bank = city.interiors.first(where: { $0.bank }).map(BankScene.init)

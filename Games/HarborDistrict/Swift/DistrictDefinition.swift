@@ -259,12 +259,17 @@ struct HarborDistrictDefinition {
 
     enum DefinitionError: Error { case invalidBlocks, invalidPlantings, invalidFurnishings, invalidPlacements, invalidCatalog }
 
-    private static let packaged = Result<Self,Error> {
+    static func dataDirectory() throws -> URL {
         let relative = "Games/HarborDistrict/Data"
         let files = FileManager.default
         let roots = [Bundle.main.resourceURL,URL(fileURLWithPath:files.currentDirectoryPath)]
         guard let directory = roots.compactMap({ $0?.appendingPathComponent(relative) })
             .first(where:{ files.fileExists(atPath:$0.path) }) else { throw CocoaError(.fileNoSuchFile) }
+        return directory
+    }
+
+    private static let packaged = Result<Self,Error> {
+        let directory = try dataDirectory()
         let catalog = try BuildingCatalog.decode(Data(contentsOf:directory.appendingPathComponent("buildings.json")))
         return try decode(Data(contentsOf:directory.appendingPathComponent("district.json")),catalog:catalog)
     }

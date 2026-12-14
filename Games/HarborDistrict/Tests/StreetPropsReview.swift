@@ -181,6 +181,36 @@ import AppKit
                   let data=rep.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to:output.appendingPathComponent("Harbor-\(name).png"))
         }
+        let decks = try Marina.Decks.packaged.get()
+        for (name,pier) in Marina.landings {
+            let node = v.scene.rootNode.childNode(withName:name,recursively:true)!
+            precondition(node.simdWorldPosition == SIMD3<Float>(vec(pier.center,Marina.level)))
+            let mesh = node.geometry!, far = mesh.levelsOfDetail!.first!.geometry!
+            precondition(total(mesh) <= 270 && total(far) <= 140 && total(far) < total(mesh))
+            precondition(mesh.elements[0].primitiveCount <= 52 && far.elements[0].primitiveCount <= 20)
+            for geometry in [mesh,far] {
+                precondition(geometry.materials.count == 3 && geometry.materials[0] === mesh.materials[0])
+                let bounds = geometry.boundingBox
+                for corner in [bounds.min,bounds.max] {
+                    let extent = simd_abs(Vec(Float(corner.x),Float(corner.z)))
+                    precondition(distance(extent,pier.half)<0.001,"Deck edges must stay flush")
+                }
+            }
+            // Sample both halves of the diagonal splits and the uninterrupted edges.
+            for i in 0..<32 {
+                let z = pier.half.y*((Float(i)+0.5)/16-1)
+                for x in [-pier.half.x+0.01,0,pier.half.x-0.01] {
+                    let hit = node.hitTestWithSegment(from:SCNVector3(x,0.1,z),to:SCNVector3(x,-0.1,z)).first!
+                    let height = decks.height(at:pier.center+Vec(x,z))!
+                    precondition(abs(Float(hit.worldCoordinates.y)-height)<0.001,"Walking height diverges from \(name)")
+                }
+            }
+            print("\(name): \(total(mesh))/\(total(far)) triangles.")
+        }
+        try shot("Pier-Launch",[-6.3,1.05,-153],[-8.35,-0.5,-157.3],43)
+        try shot("Pier-Liner",[89.3,1.12,-150],[87.1,-0.5,-154.9],42)
+        try shot("Pier-Launch-Far",[24,12,-123],[-9,-0.5,-151],18)
+        try shot("Pier-Liner-Far",[126,12,-131],[86,-0.5,-154],20)
         let shades = v.scene.rootNode.childNodes(passingTest: { node,_ in node.name == "Beach parasol" })
         precondition(shades.count == 24 && shades.count == Coast.umbrellas.count)
         precondition(Set(shades.map { ObjectIdentifier($0.geometry!) }).count == 2)

@@ -29,13 +29,53 @@ struct WaterFootprint {
 
 enum Marina {
     static let level = Coast.seaLevel+0.65
-    static let piers = [
-        WaterFootprint([-9,-150],yaw:0,half:[1.6,11]),
-        WaterFootprint([86,-153.5],yaw:0,half:[2,14.5])
+    static let landings: [(model:String, footprint:WaterFootprint)] = [
+        ("launchPier",WaterFootprint([-9,-150],yaw:0,half:[1.6,11])),
+        ("linerPier",WaterFootprint([86,-153.5],yaw:0,half:[2,14.5]))
     ]
+    static let piers = landings.map(\.footprint)
 
-    static func onPier(_ p: Vec) -> Bool {
-        p.y < -138 && piers.contains { abs(p.x-$0.center.x) <= $0.half.x && abs(p.y-$0.center.y) <= $0.half.y }
+    private static func landingIndex(_ p: Vec) -> Int? {
+        guard p.y < -138 else { return nil }
+        return piers.firstIndex { abs(p.x-$0.center.x) <= $0.half.x && abs(p.y-$0.center.y) <= $0.half.y }
+    }
+
+    static func onPier(_ p: Vec) -> Bool { landingIndex(p) != nil }
+
+    /// The Scener cooker extracts the edges of the near deck. Foot height
+    /// follows the same triangles even when the camera switches models.
+    struct Decks {
+        private struct Section: Decodable {
+            let z,left,right: Float
+        }
+        private let profiles: [[Section]]
+
+        static let packaged = Result<Self,Error> {
+            let url = try HarborDistrictDefinition.dataDirectory().appendingPathComponent("Waterfront/decks.json")
+            let data = try JSONDecoder().decode([String:[Section]].self,from:Data(contentsOf:url))
+            return try Self(profiles:landings.map { name,pier in
+                guard let rows = data[name], rows.first?.z == -pier.half.y, rows.last?.z == pier.half.y,
+                      zip(rows,rows.dropFirst()).allSatisfy({ $0.z < $1.z })
+                else { throw CocoaError(.fileReadCorruptFile) }
+                return rows
+            })
+        }
+
+        func height(at point: Vec) -> Float? {
+            guard let index = landingIndex(point) else { return nil }
+            let pier = piers[index], p = point-pier.center
+            let u = (p.x/pier.half.x+1)*0.5
+            let rows = profiles[index]
+            for (a,b) in zip(rows,rows.dropFirst()) where p.y <= b.z {
+                let v = (p.y-a.z)/(b.z-a.z)
+                // Each diagonal joins the right end of a to the left end of b.
+                if u+v <= 1 {
+                    return level+a.left+u*(a.right-a.left)+v*(b.left-a.left)
+                }
+                return level+b.right+(1-u)*(b.left-b.right)+(1-v)*(a.right-b.right)
+            }
+            return nil
+        }
     }
 }
 

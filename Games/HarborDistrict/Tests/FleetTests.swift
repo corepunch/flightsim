@@ -11,11 +11,22 @@ enum FleetTests {
         let traffic = w.fleet.vessels.filter { $0.lane != nil }
         precondition(traffic.contains { $0.large } && traffic.contains { !$0.large })
         precondition(w.fleet.vessels.allSatisfy(\.clearOfLand))
+        let decks = try Marina.Decks.packaged.get()
         for (index,pier) in Marina.piers.enumerated() {
+            for end in [-pier.half.y,pier.half.y] {
+                w.player.position = pier.center+Vec(0,end)
+                precondition(w.playerBase == Marina.level && !w.swimming)
+            }
+            let heights = (-8...8).map { i in
+                w.player.position = pier.center+Vec(pier.half.x*0.8,Float(i)*pier.half.y/8)
+                return w.playerBase
+            }
+            precondition(heights.max()! - heights.min()! > 0.02)
+            precondition(heights.allSatisfy { abs($0-Marina.level) <= 0.041 })
             w.cameraYaw = 0
             w.player.position = [pier.center.x,-138]
             step(Intent(move:[0,1]),index == 0 ? 99 : 136)
-            precondition(!w.swimming && w.playerBase == Marina.level && w.boarding == index)
+            precondition(!w.swimming && w.playerBase == decks.height(at:w.player.position) && w.boarding == index)
             step(use)
             precondition(w.captain == index && !w.swimming)
             step(use)

@@ -46,25 +46,31 @@ private struct Shipyard {
         mesh.box(center:p,size:size,surfaces:Array(repeating:m,count:6))
     }
 
-    mutating func piers() -> SCNNode {
-        for pier in Marina.piers {
-            let width = pier.half.x*2
-            let count = Int(pier.half.y*2)*4
-            for board in 0..<count {
-                let z = pier.center.y-pier.half.y+Float(board)*0.25+0.125
-                block([pier.center.x,Marina.level-0.09,z],[width,0.18,0.24],teak)
-            }
-            for sign: Float in [-1,1] {
-                let x = pier.center.x+sign*(pier.half.x-0.15)
-                block([x,Marina.level-0.24,pier.center.y],[0.2,0.18,pier.half.y*2],dark)
-                for i in stride(from:0,to:count,by:16) {
-                    let z = pier.center.y-pier.half.y+0.28+Float(i)*0.25
-                    block([x,Marina.level-1.6,z],[0.23,4.2,0.23],teak)
-                    block([x,Marina.level+0.5,z],[0.27,0.1,0.27],white)
-                }
-            }
+    // The seams follow the broad spans. Filter them out as the
+    // courses approach pixel size, including at grazing angles.
+    private static let deckJoints = """
+
+    float course = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).z * 4.0;
+    float footprint = max(fwidth(course),0.0001);
+    float edge = abs(fract(course+0.5)-0.5);
+    float joint = saturate((0.018-edge)/footprint+0.5) * saturate(0.036/footprint);
+    _surface.diffuse.rgb *= 1.0-0.60*joint;
+    """
+
+    func piers() -> SCNNode {
+        let root = SCNNode()
+        let deck = teak.copy() as! SCNMaterial
+        deck.shaderModifiers?[.surface]?.append(Self.deckJoints)
+        for (name,pier) in Marina.landings {
+            let model = StreetPropRenderer.Mesh(path:"Games/HarborDistrict/Data/Waterfront/"+name,
+                                                finishes:[deck,teak,white])
+            model.near.levelsOfDetail = [SCNLevelOfDetail(geometry:model.far!,worldSpaceDistance:38)]
+            let node = SCNNode(geometry:model.near)
+            node.name = name
+            node.position = vec(pier.center,Marina.level)
+            root.addChildNode(node)
         }
-        return mesh.node()
+        return root
     }
 
     private mutating func hull(_ half: Vec,_ height: Float,_ color: SCNMaterial) {
@@ -229,7 +235,7 @@ final class FleetRenderer {
     private var used = [Appearance:Int]()
 
     init(_ fleet: Fleet) {
-        var yard = Shipyard()
+        let yard = Shipyard()
         root.addChildNode(yard.piers())
         let launches = [false,true].map { alt -> SCNNode in
             var yard = Shipyard()
