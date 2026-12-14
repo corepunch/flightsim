@@ -134,7 +134,7 @@ final class CoastRenderer {
                     let dx = Coast.bed(p-[1,0])-Coast.bed(p+[1,0])
                     let dz = Coast.bed(p-[0,1])-Coast.bed(p+[0,1])
                     normals.append(SCNVector3(simd_normalize(SIMD3<Float>(dx,2,dz))))
-                    uv.append(CGPoint(x:CGFloat(i)/6,y:CGFloat(j)/6))
+                    uv.append(CGPoint(x:i,y:j))
                     if j == z || i == x { continue }
                     let n = UInt32(vertices.count)-1
                     indices += [n-row-1,n-1,n,n-row-1,n,n-row]
@@ -149,6 +149,7 @@ final class CoastRenderer {
         let mesh = SCNGeometry(sources:[.init(vertices:vertices),.init(normals:normals),.init(textureCoordinates:uv)],
                                elements:[SCNGeometryElement(indices:indices,primitiveType:.triangles)])
         let sand = photo("sand")
+        SurfaceTile.apply(to:sand)
         sand.shaderModifiers = [.surface:"""
         #pragma body
         float elevation = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).y;
@@ -161,7 +162,7 @@ final class CoastRenderer {
     private static func parasol(_ canvas: SCNMaterial) -> SCNNode {
         let pole = SCNCylinder(radius:0.035,height:2.55)
         pole.radialSegmentCount = 8
-        pole.firstMaterial = ArchitecturePhotos.steel
+        SurfaceTile.cover(pole,with:ArchitecturePhotos.steel)
         let base = SCNNode()
         let mast = SCNNode(geometry:pole)
         mast.simdPosition.y = 1.24

@@ -183,12 +183,27 @@ import simd
                                      _ controls: [ObjectIdentifier:SCNGeometry]) {
         let tiles = ArchitecturePhotos.masonry + ArchitecturePhotos.roofs + ArchitecturePhotos.cornice
             + [ArchitecturePhotos.steel,ArchitecturePhotos.sill,ArchitecturePhotos.sash(.office)]
-        for material in tiles {
+        func checkTile(_ material: SCNMaterial, pixels: Int = 256, metresPerUV: CGFloat = 1) {
             let image = material.diffuse.contents as! CGImage
             let matrix = material.diffuse.contentsTransform
-            precondition(image.width == 512 && image.height == 512)
-            precondition(CGFloat(image.width)*matrix.m11 == 256 && CGFloat(image.height)*matrix.m22 == 256)
+            precondition(image.width == pixels && image.height == pixels)
+            precondition(abs(matrix.m11*CGFloat(image.width)-128*metresPerUV) < 0.0001)
+            precondition(abs(matrix.m22*CGFloat(image.height)-128*metresPerUV) < 0.0001)
         }
+        for material in tiles { checkTile(material) }
+        checkTile(StreetBlockRenderer.cityAsphalt(extent:120),metresPerUV:240)
+        checkTile(StreetBlockRenderer.concrete)
+        checkTile(StreetBlockRenderer.curb,pixels:128)
+        for pixels in [512,1024] {
+            let tile = SCNMaterial()
+            tile.diffuse.contents = ArchitecturePhotos.require("Games/HarborDistrict/Data/Coast/sand.jpg",tilePixels:pixels)
+            SurfaceTile.apply(to:tile)
+            checkTile(tile,pixels:pixels)
+        }
+        let entrance = scenery.node.childNode(withName:"Facade:entrance",recursively:true)!
+        let brick = entrance.geometry!.materials.first(where:SurfaceTile.isTiled)!.diffuse.contentsTransform
+        precondition(abs(brick.m11*144-128) < 0.0001 && abs(brick.m22*376-128) < 0.0001)
+        precondition(!SurfaceTile.isTiled(ArchitecturePhotos.glazing) && !SurfaceTile.isTiled(ArchitecturePhotos.storefrontDetail))
         precondition(ArchitecturePhotos.sill.name?.hasSuffix("/plastered_wall_02.jpg") == true
                      && ArchitecturePhotos.sill.shaderModifiers?[.surface] == nil,
                      "Sills should use the fine plaster finish without a brightness boost")
@@ -201,7 +216,7 @@ import simd
         let underLip = under(0.01,[ledge])
         precondition(underLip < 0.75 && under(0.4,[ledge]) > underLip && under(1,[ledge]) == 1)
         precondition(underLip == under(0.01,[ledge,ledge]))
-        print("PASS: 256 texels per metre, ambient visibility under projecting trim \(underLip).")
+        print("PASS: 128 texels per metre across tile sizes, ambient visibility under projecting trim \(underLip).")
         let sill = HarborVertexAO.Sill(left:-1,right:1,bottom:3,projection:0.15)
         let contact = sill.visibility(x:0,y:3), below = sill.visibility(x:0,y:2.92)
         precondition(contact < below && below < 1 && sill.visibility(x:0,y:2.7) == 1)

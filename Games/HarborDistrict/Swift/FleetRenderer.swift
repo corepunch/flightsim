@@ -11,7 +11,7 @@ private struct Shipyard {
         let surface = ArchitecturePhotos.steel.copy() as! SCNMaterial
         surface.lightingModel = .blinn
         surface.diffuse.contents = plate
-        surface.diffuse.contentsTransform = SCNMatrix4Identity
+        SurfaceTile.apply(to:surface)
         surface.multiply.contents = paint(tint)
         surface.specular.contents = paint(hull ? 0x7B898D : 0x4F5554)
         surface.shininess = hull ? 0.38 : 0.21
@@ -43,7 +43,7 @@ private struct Shipyard {
     private let trim = enamel(0xF57532), teak = enamel(0xBC9367)
     private var mesh = CityScenery.PanelMesh(maxStep:.infinity) { _,n in 0.88+0.12*n.y }
     private mutating func block(_ p: V3,_ size: V3,_ m: SCNMaterial) {
-        mesh.box(center:p,size:size,surfaces:Array(repeating:m,count:6),tileSize:[3,3])
+        mesh.box(center:p,size:size,surfaces:Array(repeating:m,count:6))
     }
 
     mutating func piers() -> SCNNode {
@@ -210,7 +210,7 @@ private extension CityScenery.PanelMesh {
             normals.append(SCNVector3(normal))
             let u = outward.z != 0 ? p.x : p.z
             let v = outward.y != 0 ? p.x : -p.y
-            uv.append(CGPoint(x:CGFloat(u/6),y:CGFloat(v/6)))
+            uv.append(CGPoint(x:CGFloat(u),y:CGFloat(v)))
             colors.append(0.96)
         }
         triangles[slots[key]!] += reverse ? [i,i+2,i+1,i,i+3,i+2] : [i,i+1,i+2,i,i+2,i+3]

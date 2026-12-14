@@ -107,8 +107,10 @@ ends and fades within 1.6 times the projection. See [ground AO](STREETS.md#stati
 ## Surface scale and contact shading
 
 The engine measures distances in metres. Decode the seven square source
-photos at 512 × 512 and map a tile over 2 × 2 m. One metre of generated
-wall, window trim, floor, ceiling, sill or furnishing gets 256 texels.
+photos at 256 × 256 and map a tile over 2 × 2 m. One metre of generated
+wall, window trim, floor, ceiling, sill or furnishing gets 128 texels.
+Larger tiles cover more metres at this same [texel density](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre).
+Mercer's 144 × 376 brick crop covers 1.125 × 2.9375 m.
 Derive the UVs from surface positions so splitting a wall at a window
 does not restart the pattern. Rectified elevations, shop photographs,
 lettering and projected room images have their own calibrated coordinates.

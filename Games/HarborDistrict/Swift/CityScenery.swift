@@ -128,12 +128,8 @@ extension HarborPavement {
 @discardableResult
 private func box(_ root: SCNNode, _ pos: SIMD3<Float>, _ size: SIMD3<Float>, _ m: SCNMaterial,
                  round: CGFloat = 0) -> SCNNode {
-    if round == 0 && ArchitecturePhotos.usesMetricBoxUV(m) {
-        // Preserve world-space texel density on slab tops, edges and returns.
-        // No AO subdivision on these simple boxes: six quads as with SCNBox.
-        var mesh = CityScenery.PanelMesh(maxStep:.infinity) { _,_ in 1 }
-        mesh.box(center:.zero,size:size,surfaces:Array(repeating:m,count:6),tileSize:[1,1])
-        let node = mesh.node()
+    if round == 0 && SurfaceTile.isTiled(m) {
+        let node = SurfaceTile.box(size,m)
         node.simdPosition = pos
         root.addChildNode(node)
         return node
@@ -158,6 +154,47 @@ struct SceneryRandom {
     }
 }
 
+/// Tiled meshes supply metres. One texel covers the same distance on each
+/// axis, even for rectangular images. Fitted artwork keeps its authored UVs.
+enum SurfaceTile {
+    static let texelsPerMetre: Float = 128
+
+    static func apply(to material: SCNMaterial, metresPerUV: Vec = [1,1]) {
+        let map = material.diffuse
+        let image = map.contents as! CGImage
+        let scale = metresPerUV * texelsPerMetre / Vec(Float(image.width),Float(image.height))
+        map.wrapS = .repeat
+        map.wrapT = .repeat
+        map.contentsTransform = SCNMatrix4(simd_float4x4(diagonal:[scale.x,scale.y,1,1]))
+    }
+
+    static func isTiled(_ material: SCNMaterial) -> Bool {
+        material.diffuse.wrapS == .repeat && material.diffuse.wrapT == .repeat
+    }
+
+    // SceneKit primitives use normalized UVs. Keep the shared material in metres.
+    static func fitted(_ source: SCNMaterial, metresPerUV: Vec) -> SCNMaterial {
+        let material = source.copy() as! SCNMaterial
+        apply(to:material,metresPerUV:metresPerUV)
+        return material
+    }
+
+    static func cover(_ cylinder: SCNCylinder, with material: SCNMaterial) {
+        let diameter = 2*Float(cylinder.radius)
+        let segments = Float(cylinder.radialSegmentCount)
+        let perimeter = segments*diameter*sin(.pi/segments)
+        let side = fitted(material,metresPerUV:[perimeter,Float(cylinder.height)])
+        let cap = fitted(material,metresPerUV:Vec(repeating:diameter))
+        cylinder.materials = [side,cap,cap]
+    }
+
+    static func box(_ size: SIMD3<Float>, _ material: SCNMaterial) -> SCNNode {
+        var mesh = CityScenery.PanelMesh(maxStep:.infinity) { _,_ in 1 }
+        mesh.box(center:.zero,size:size,surfaces:Array(repeating:material,count:6))
+        return mesh.node()
+    }
+}
+
 /// Shared photographic materials for exteriors and trim.
 /// All shared materials are immutable once constructed. UVs are in metres
 /// except for the storefront and pane atlas.
@@ -178,20 +215,16 @@ enum ArchitecturePhotos {
         return image
     }
 
-    static let texelsPerMetre: Float = 256
-    static let tilePixels = 512
-    private static func photo(_ name: String, tiled: Bool = true) -> SCNMaterial {
+    static let tilePixels = 256
+    private static func photo(_ name: String, tilePixels: Int? = tilePixels) -> SCNMaterial {
         let path = "Games/HarborDistrict/Data/Architecture/" + name + ".jpg"
-        let image = require(path,tilePixels:tiled ? tilePixels : nil)
+        let image = require(path,tilePixels:tilePixels)
         let m = SCNMaterial()
         m.name = path
         m.lightingModel = .lambert
         m.locksAmbientWithDiffuse = true
         m.diffuse.contents = image
-        m.diffuse.wrapS = .repeat
-        m.diffuse.wrapT = .repeat
-        let scale = tiled ? texelsPerMetre/Float(image.width) : 1
-        m.diffuse.contentsTransform = SCNMatrix4(simd_float4x4(diagonal:[scale,scale,1,1]))
+        if tilePixels != nil { SurfaceTile.apply(to:m) }
         m.diffuse.mipFilter = .linear
         m.diffuse.maxAnisotropy = 8
         return m
@@ -205,8 +238,8 @@ enum ArchitecturePhotos {
         return m
     }()
     static let steel = photo("metal_plate_02")
-    static let storefrontDetail = photo("display",tiled:false)
-    static let glazing = photo("panes",tiled:false)
+    static let storefrontDetail = photo("display",tilePixels:nil)
+    static let glazing = photo("panes",tilePixels:nil)
     private static let brick = photo("red_brick_03")
     private static let aged = photo("brick_wall_001")
     private static let plaster = photo("plastered_wall_02")
@@ -267,9 +300,6 @@ enum ArchitecturePhotos {
     }()
     static func sash(_ kind: LotKind) -> SCNMaterial {
         BuildingPlan.Pattern(kind).lightFrame ? plaster : darkSash
-    }
-    static func usesMetricBoxUV(_ m: SCNMaterial) -> Bool {
-        m.name?.hasPrefix("Games/HarborDistrict/Data/Architecture/") == true && m !== glazing && m !== storefrontDetail
     }
 }
 
@@ -736,7 +766,7 @@ extension CityScenery {
         var maxStep: Float = 0.55
         let shade: (V,V) -> Float
 
-        mutating func panel(origin: V, across: V, up: V, material: SCNMaterial, repeats: Vec = [1,1]) {
+        mutating func panel(origin: V, across: V, up: V, material: SCNMaterial) {
             let key=ObjectIdentifier(material)
             let slot: Int
             if let i=slots[key] { slot=i }
@@ -747,7 +777,7 @@ extension CityScenery {
                 triangles.append([])
             }
             let n=simd_normalize(simd_cross(across,up))
-            let metric = ArchitecturePhotos.usesMetricBoxUV(material)
+            let metric = SurfaceTile.isTiled(material)
             let uAxis = simd_normalize(across), vAxis = simd_normalize(up)
             let columns=max(1,Int(ceil(simd_length(across)/maxStep)))
             let rows=max(1,Int(ceil(simd_length(up)/maxStep)))
@@ -758,7 +788,7 @@ extension CityScenery {
                     let u=Float(col)/Float(columns)
                     let p=origin+across*u+up*v
                     points.append(SCNVector3(p)); normals.append(SCNVector3(n))
-                    let texel = metric ? Vec(dot(p,uAxis),-dot(p,vAxis)) : Vec(u*repeats.x,(1-v)*repeats.y)
+                    let texel = metric ? Vec(dot(p,uAxis),-dot(p,vAxis)) : Vec(u,1-v)
                     uv.append(CGPoint(x:CGFloat(texel.x),y:CGFloat(texel.y)))
                     colors.append(shade(p,n))
                 }
@@ -772,24 +802,21 @@ extension CityScenery {
             }
         }
 
-        mutating func box(center: V, size: V, surfaces: [SCNMaterial], tileSize: Vec? = nil,
+        mutating func box(center: V, size: V, surfaces: [SCNMaterial],
                           exteriorHalfWidth: Float? = nil) {
             let l=center-size/2, h=center+size/2
             solids.append(HarborAOBox(low:l,high:h))
             let x: V = [size.x,0,0], y: V = [0,size.y,0], z: V = [0,0,size.z]
-            func repeatUV(_ u: Float,_ v: Float) -> Vec {
-                tileSize.map { Vec(u,v)/$0 } ?? [1,1]
-            }
-            panel(origin:[l.x,l.y,h.z],across:x,up:y,material:surfaces[0],repeats:repeatUV(size.x,size.y)) // front
+            panel(origin:[l.x,l.y,h.z],across:x,up:y,material:surfaces[0]) // front
             if h.x < (exteriorHalfWidth ?? .infinity)-0.001 {
-                panel(origin:[h.x,l.y,h.z],across:-z,up:y,material:surfaces[1],repeats:repeatUV(size.z,size.y))
+                panel(origin:[h.x,l.y,h.z],across:-z,up:y,material:surfaces[1])
             }
-            panel(origin:[h.x,l.y,l.z],across:-x,up:y,material:surfaces[2],repeats:repeatUV(size.x,size.y))
+            panel(origin:[h.x,l.y,l.z],across:-x,up:y,material:surfaces[2])
             if l.x > -(exteriorHalfWidth ?? .infinity)+0.001 {
-                panel(origin:l,across:z,up:y,material:surfaces[3],repeats:repeatUV(size.z,size.y))
+                panel(origin:l,across:z,up:y,material:surfaces[3])
             }
-            panel(origin:[l.x,h.y,h.z],across:x,up:-z,material:surfaces[4],repeats:repeatUV(size.x,size.z))
-            panel(origin:l,across:x,up:z,material:surfaces[5],repeats:repeatUV(size.x,size.z))
+            panel(origin:[l.x,h.y,h.z],across:x,up:-z,material:surfaces[4])
+            panel(origin:l,across:x,up:z,material:surfaces[5])
         }
 
         mutating func bakeContacts() {
@@ -826,9 +853,7 @@ private extension CityScenery {
             mesh.box(center:at,size:size,surfaces:Array(repeating:material,count:6))
         }
         func mason(_ at: SIMD3<Float>, _ size: SIMD3<Float>) {
-            // The same photo covers 1.13 by 2.95 metres on every side. The
-            // brick aspect and mortar cadence don't depend on the face width.
-            mesh.box(center:at,size:size,surfaces:Array(repeating:art.brick,count:6),tileSize:[1.13,2.95])
+            frontBox(at,size,art.brick)
         }
         // The lintel is flush. No projecting fascia, cloth awning, or duplicated signage.
         mason([0,(band+low)/2,-0.05],[span,low-band,0.12])
@@ -881,8 +906,7 @@ private extension CityScenery {
                 return m
             }
             brick = texture("brick")
-            brick.diffuse.wrapS = .repeat
-            brick.diffuse.wrapT = .repeat
+            SurfaceTile.apply(to:brick)
             stone = texture("stone")
             door = texture("door")
             display = texture("display")
@@ -1026,12 +1050,12 @@ private extension CityScenery {
                 if band {
                     let width = faceWidth + (side%2 == 0 ? 0.12 : -0.12)
                     base.box(center:[0,low,0],size:[width,0.16,0.12],
-                             surfaces:Array(repeating:ArchitecturePhotos.cornice[lot.style],count:6),tileSize:[1,1])
+                             surfaces:Array(repeating:ArchitecturePhotos.cornice[lot.style],count:6))
                 }
                 if ground {
-                    base.box(center:[0,0.41,0.045],size:[faceWidth,0.47,0.10],surfaces:surfaces,tileSize:[1,1])
+                    base.box(center:[0,0.41,0.045],size:[faceWidth,0.47,0.10],surfaces:surfaces)
                     for x in [-faceWidth/2+0.15,faceWidth/2-0.15] {
-                        base.box(center:[x,low*0.5+0.16,0.044],size:[0.25,low-0.30,0.11],surfaces:surfaces,tileSize:[1,1])
+                        base.box(center:[x,low*0.5+0.16,0.044],size:[0.25,low-0.30,0.11],surfaces:surfaces)
                     }
                 }
                 shell.projections = base.solids
@@ -1115,7 +1139,7 @@ private extension CityScenery {
             let radius: CGFloat = 0.84
             let tank = SCNCylinder(radius:radius,height:1.55)
             tank.radialSegmentCount = 8
-            tank.firstMaterial = trim
+            SurfaceTile.cover(tank,with:trim)
             let vessel = SCNNode(geometry:tank)
             vessel.simdPosition = [size.x*0.19,h+1.41,-size.y*0.21]
             node.addChildNode(vessel)

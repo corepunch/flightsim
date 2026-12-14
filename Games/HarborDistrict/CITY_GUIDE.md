@@ -116,11 +116,26 @@ Check the inner and outer bends from above, from the sidewalk and through
 both windows. See [curved frontages](FACADE_WORKFLOW.md#curved-frontages)
 for the collision approximation and the exact aircraft clearance test.
 
+## Keep tiled textures at 128 texels per metre
+
+Use the decoded image size on each axis. A 256 × 256 tile covers 2 × 2 m,
+512 × 512 covers 4 × 4 m and 1024 × 1024 covers 8 × 8 m. A rectangular
+512 × 256 tile covers 4 × 2 m. Doubling both dimensions gives four times
+the area at the same density. To keep bricks the same size, a wider tile
+should contain more bricks.
+
+[SurfaceTile](Swift/CityScenery.swift) converts mesh coordinates in metres
+to repeats. For primitives with normalized UVs, supply the physical span of
+each axis. Use the circumference and height for cylinder sides and the
+diameter for caps. Apply the rule once to the base image. Room projections,
+fitted facade photos, signs, masks and model atlases keep their authored UVs.
+Mipmaps leave the physical repeat unchanged.
+
 ## Separate surface wear, ambient visibility and direct light
 
 | Symptom | First place to check |
 |---|---|
-| Tiny bricks, uneven sharpness or a seam under a window | Map tiled surfaces at 256 texels per metre. A 512 px tile spans 2 m. Use surface positions across cuts and unfold the sill around the front lip. Measured photos and atlas cells have their own calibrated UVs. |
+| Tiny bricks, uneven sharpness or a seam under a window | Check the decoded dimensions and the UV scale on both axes. Use surface positions across cuts and unfold the sill around the front lip. |
 | A building looks freshly painted | Use the existing concrete photo samples at different scales for streaks, mineral deposits and base dirt. Concentrate runoff under sill ends. Reserve separate stamps for discrete features like street repairs. |
 | The ground darkens but the alley wall stays bright | Check the receiver normal and the wall field. Ground samples 32 directions within 8 m. A wall integrates 15 directions facing outward, reusing skyline hits up each column. The owner must be excluded. |
 | A dark alley has bright blue mirrors | Check both endpoint exposures on the glass. Dimming the whole sky or increasing opacity also changes open streets and hides interiors. |

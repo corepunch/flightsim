@@ -9,8 +9,11 @@ of which block owns the seam. Lane paint is flush, separately batched and
 not a collision object. Repair patches, curb grit and iron drain stamps are
 separate layers. No original GTA assets are included.
 
-The whole district uses one asphalt grade. The 512 px worn asphalt
-photograph repeats every two metres. The street shader samples the CC0
+The whole district uses one asphalt grade. Asphalt and paving decode from
+512 px source tiles to 256 × 256 at runtime. Both repeat every 2 m.
+The 128 px curb repeats every metre and the 1024 px sand every 8 m.
+All follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
+as the building materials. The street shader samples the CC0
 Concrete Floor 02 photograph already used on [buildings](FACADES.md)
 at two larger scales for uneven fading and aggregate. Wheel wear follows
 the traffic lanes, fades at crossings and runs around Market Circle.

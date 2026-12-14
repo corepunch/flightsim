@@ -203,9 +203,7 @@ struct PhotoFacade {
             [(px-0.5)*width,top-py*height,depth]
         }
         func piece(_ at: SIMD3<Float>,_ size: SIMD3<Float>,_ material: SCNMaterial,_ roll: Float = 0) {
-            let geometry = SCNBox(width:CGFloat(size.x),height:CGFloat(size.y),length:CGFloat(size.z),chamferRadius:0)
-            geometry.firstMaterial = material
-            let part = SCNNode(geometry:geometry)
+            let part = SurfaceTile.box(size,material)
             part.simdPosition = at; part.simdEulerAngles.z = roll
             group.addChildNode(part)
         }

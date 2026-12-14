@@ -97,8 +97,9 @@ struct RoundedFacade {
 
     func apply(to parent: SCNNode, distant: SCNNode? = nil) {
         for node in parent.childNodes(passingTest: { node, _ in node.geometry != nil }) {
-            // Room partitions and doors already have their final floor plan.
-            if node.name == "Facade:rooms" || node.name == "Interior doors" { continue }
+            // Fixtures are placed in the straight part of the final floor plan.
+            if node.name == "Facade:rooms" || node.name == "Interior doors"
+                || node.name?.hasPrefix("Fixture:") == true { continue }
             guard let mesh = node.geometry else { continue }
             let other =
                 node.name == "Facade:openings"

@@ -1,7 +1,6 @@
 import Foundation
 import SceneKit
 import CoreGraphics
-import ImageIO
 import simd
 
 /// Static visibility, sampled when the block mesh is assembled. This is a
@@ -305,33 +304,18 @@ enum StreetBlockRenderer {
         }
     }
 
-    private static let rootPaths: [URL] = {
-        let path = "Games/HarborDistrict/Data/StreetBlock"
-        return [Bundle.main.resourceURL,URL(fileURLWithPath:FileManager.default.currentDirectoryPath)]
-            .compactMap { $0?.appendingPathComponent(path,isDirectory:true) }
-    }()
-
-    private static func material(_ name: String, file: String, sizing: (Float,Float)? = nil,
+    private static func material(_ name: String, file: String, tilePixels: Int? = nil,
                                  transparent: Bool = false) -> SCNMaterial {
         let mat=SCNMaterial()
         mat.name="StreetBlock:" + name
         mat.lightingModel = .lambert
-        let image=rootPaths.lazy.compactMap { url -> CGImage? in
-            guard let src=CGImageSourceCreateWithURL(url.appendingPathComponent(file) as CFURL,nil)
-            else { return nil }
-            return CGImageSourceCreateImageAtIndex(src,0,nil)
-        }.first
-        guard let image else { fatalError("Missing required street photo or decal: \(file)") }
-        mat.diffuse.contents = image
+        mat.diffuse.contents = ArchitecturePhotos.require("Games/HarborDistrict/Data/StreetBlock/"+file,
+                                                          tilePixels:tilePixels)
         mat.diffuse.minificationFilter = .linear
         mat.diffuse.magnificationFilter = .linear
         mat.diffuse.mipFilter = .linear
         mat.diffuse.maxAnisotropy = 8
-        if let (u,v)=sizing {
-            mat.diffuse.wrapS = .repeat
-            mat.diffuse.wrapT = .repeat
-            mat.diffuse.contentsTransform=SCNMatrix4(simd_float4x4(diagonal:SIMD4<Float>(1/u,1/v,1,1)))
-        }
+        if tilePixels != nil { SurfaceTile.apply(to:mat) }
         if transparent {
             mat.blendMode = .alpha
             mat.transparencyMode = .aOne
@@ -341,7 +325,6 @@ enum StreetBlockRenderer {
         return mat
     }
 
-    private static let repeatMetres = Float(ArchitecturePhotos.tilePixels)/ArchitecturePhotos.texelsPerMetre
     private static let aggregate = ArchitecturePhotos.require("Games/HarborDistrict/Data/Architecture/concrete_floor_02.jpg",
                                                              tilePixels:ArchitecturePhotos.tilePixels)
 
@@ -349,7 +332,7 @@ enum StreetBlockRenderer {
     // field. Grade the diffuse reflectance before the scene applies light.
     private static func roadMaterial(fade: Bool = false) -> SCNMaterial {
         let mat = material(fade ? "asphalt-fade" : "asphalt",file:"asphalt.jpg",
-                           sizing:(repeatMetres,repeatMetres),transparent:fade)
+                           tilePixels:ArchitecturePhotos.tilePixels,transparent:fade)
         let centers = HarborDistrictDefinition.centers
         let circle = HarborCircle.market
         let detail = SCNMaterialProperty(contents:aggregate)
@@ -390,10 +373,7 @@ enum StreetBlockRenderer {
     private static let asphalt = roadMaterial()
     static func cityAsphalt(extent: Float) -> SCNMaterial {
         // SCNPlane has 0...1 UVs, unlike street meshes authored in metres.
-        let mat = asphalt.copy() as! SCNMaterial
-        let repeats = 2*extent/repeatMetres
-        mat.diffuse.contentsTransform = SCNMatrix4(simd_float4x4(diagonal:[repeats,repeats,1,1]))
-        return mat
+        return SurfaceTile.fitted(asphalt,metresPerUV:Vec(repeating:2*extent))
     }
     private static let asphaltFade: SCNMaterial = {
         let mat=roadMaterial(fade:true)
@@ -417,8 +397,8 @@ enum StreetBlockRenderer {
         mat.transparent.minificationFilter = .linear
         return mat
     }()
-    static let concrete=material("paving",file:"pavement.jpg",sizing:(3.78,3.78))
-    static let curb=material("curb",file:"curb.jpg",sizing:(1.35,0.49))
+    static let concrete=material("paving",file:"pavement.jpg",tilePixels:ArchitecturePhotos.tilePixels)
+    static let curb=material("curb",file:"curb.jpg",tilePixels:128)
     private static let whitePaint=material("ivory-worn-marking",file:"white.png",transparent:true)
     private static let yellowPaint=material("yellow-worn-marking",file:"yellow.png",transparent:true)
     private static let dustStamp=material("gutter-grit",file:"dust.png",transparent:true)

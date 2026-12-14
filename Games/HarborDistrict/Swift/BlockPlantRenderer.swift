@@ -120,18 +120,14 @@ final class BlockPlantRenderer {
         func disk(_ radius: Float, _ low: Float, _ high: Float, _ material: SCNMaterial) {
             let shape = SCNCylinder(radius:CGFloat(radius),height:CGFloat(high-low))
             shape.radialSegmentCount = 72
-            shape.firstMaterial = material
+            SurfaceTile.cover(shape,with:material)
             let disk = SCNNode(geometry:shape)
             disk.simdPosition.y = (low+high)/2
             garden.addChildNode(disk)
         }
-        let soil = earth.copy() as! SCNMaterial
-        soil.diffuse.wrapS = .repeat
-        soil.diffuse.wrapT = .repeat
-        soil.diffuse.contentsTransform = SCNMatrix4MakeScale(5,5,1)
         disk(circle.island,0,0.16,StreetBlockRenderer.curb)
         disk(circle.island-0.18,0.16,0.19,StreetBlockRenderer.concrete)
-        disk(circle.island-0.64,0.19,0.27,soil)
+        disk(circle.island-0.64,0.19,0.27,earth)
         let close = SCNNode(), far = SCNNode()
         garden.addChildNode(close)
         garden.addChildNode(far)
