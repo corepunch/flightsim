@@ -1,30 +1,83 @@
-# Street block surfaces
+# Streets and bridges
 
-The renderer takes intersection centerlines in meters. Each block keeps its
-own rounded sidewalk, concrete curb and pedestrian ground height. The four
-road approaches and four square junctions are independently owned; an
-extension should assign exactly one owner to a shared edge or corner.
-Asphalt UVs are world-metric, so approaches and junctions align regardless
-of which block owns the seam. Lane paint is flush, separately batched and
-not a collision object. Repair patches, curb grit and iron drain stamps are
-separate layers. No original GTA assets are included.
+## Rebuild the waterfront
 
-The whole district uses one asphalt grade. Asphalt and paving decode from
-512 px source tiles to 256 × 256 at runtime. Both repeat every 2 m.
-The 128 px curb repeats every metre and the 1024 px sand every 8 m.
-All follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
-as the building materials. The street shader samples the CC0
-Concrete Floor 02 photograph already used on [buildings](FACADES.md)
-at two larger scales for uneven fading and aggregate. Wheel wear follows
-the traffic lanes, fades at crossings and runs around Market Circle.
-Gutter dirt follows the curb radii. All of these affect diffuse colour
-before lighting so the street retains its shadows.
+Run from the repository root with Python 3.9–3.12. The two packages below
+are offline authoring dependencies. The game and map exporter read JSON.
 
-`StreetBlockRenderer.details` visits each span once, seeding patch sizes,
-positions, edge wear and dirt from its line, axis and span. Five batches
-cover repairs, dust, drains and both paint colours. Mercer still owns its
-custom crossing and stop bars. The stamps use the same source photos
-and vertex visibility as the street, without changing collision.
+```sh
+python3 -m venv build/harbor-authoring
+build/harbor-authoring/bin/pip install numpy==1.26.4 shapely==2.0.7
+build/harbor-authoring/bin/python -B Games/HarborDistrict/Tools/build_roads.py
+build/harbor-authoring/bin/python -B Games/HarborDistrict/Tools/build_roads.py --check
+bash Games/HarborDistrict/Tests/check.sh
+make -f Games/HarborDistrict/Tests/Checks.mk map
+```
+
+[build_roads.py](Tools/build_roads.py) authors the original layout. Commit
+the script and its four outputs together. Use the [map workflow](Tools/WATERFRONT-MAPS.md)
+to check the street plan, frontage angles, piers and bridge approaches.
+
+### Streets and blocks
+
+In `network()`, add named junctions in metres, with east along +X and
+south along +Z. Join them with straight segments or cubic Bézier curves.
+Split a road at each connection, including the stem of a T junction.
+The runway needs an unobstructed north approach. The western highway
+passes south of it. Headland and Breakwater connect the market to the
+island. Estuary Bridge carries the through route to the eastern mainland.
+
+[roads.json](Data/roads.json) supplies the render and surface meshes.
+Samples carry X, Z, height and a bridge flag. A continuous join carries
+the same pavement through a change of surface. The flag marks the rail
+and support run between ramps. Streets, avenues and bridges use asphalt
+ribbons with longitudinal wear. StreetBlockRenderer batches painted
+markings, drains, dirt and repairs. Bridge decks and rails share samples
+with the driving, walking and vessel clearance queries.
+
+`parcels()` traces the closed faces of the street network. It offsets each
+edge by the carriageway half-width, rounds the corners, reserves the market
+circle and triangulates the resulting concave polygon. The outline, inner
+curb and inset walking loop share that geometry. Each face gets one patrol.
+`streetscape()` uses the curb direction to place Scener benches, lights,
+planters and service equipment, with space for the walking loop.
+
+`lots()` uses the IDs, building definitions, seeds and businesses in
+[district.json](Data/district.json) as inputs. It rewrites placement X, Z,
+yaw and local frontage. The old row and column strings in placement IDs
+are stable art references. Moving a building never requires renaming it.
+Edit the anchors for bespoke corners and mission sites in the script.
+Other lots use a chord as wide as the facade, a sidewalk setback and
+rotated footprint tests against neighbors. Yaw turns local +Z toward +X.
+The door, room furnishings, wall collision, camera and map use that pose.
+
+### Navigation cells
+
+Traffic loads [nodes27.json](Data/Traffic/nodes27.json) and
+[nodes28.json](Data/Traffic/nodes28.json) independently of the visible
+road samples. These are Harbor JSON files. They use an 8 × 8 address
+space with 750 m cells and row-major IDs. Local (0, 0) is halfway down
+row 3 on the boundary of columns 3 and 4. The two cells span X from
+−750 to 750 and Z from −375 to 375. The detailed district occupies the
+middle of this strip. The rest holds open terrain, water and through roads.
+
+The cooker emits a graph of named nodes and edges. An edge belongs to
+the cell of its starting node and may reference a node across the seam.
+A circuit lists edge IDs in traversal order. A minus sign reverses an edge.
+The driver offsets the path into the right lane and rounds the turns.
+Edit `navigation()` for traffic-only changes. Edit `network()` when
+the geometry and traffic should change together.
+
+### Street materials
+
+Asphalt and paving decode from 512 px source tiles to 256 × 256 at runtime.
+Both repeat every 2 m. The 128 px curb repeats every metre and the
+1024 px sand every 8 m. All follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
+as the building materials. The street shader samples the CC0 Concrete
+Floor 02 photograph already used on [buildings](FACADES.md) at two larger
+scales for uneven fading and aggregate. Wheel wear follows the traffic
+lanes and runs around Market Circle. These affect diffuse colour before
+lighting so the street retains its shadows.
 
 ## Reproduce the textures
 
@@ -60,18 +113,12 @@ IDE also has explicit car and pedestrian path definitions. AI does not
 follow asphalt pixels. [OpenRW's IDE loader](https://github.com/rwengine/openrw/blob/main/rwengine/src/loaders/LoaderIDE.cpp)
 is an independent implementation reference for that side of the format.
 
-## Extend Mercer without duplicating roads
+## Mercer Exchange
 
-`Data/district.json` opts block cells into the finished street kit. X points
-east, Z south, and positions are in meters. Mercer occupies the cell between
-the −48 m and 0 m road centers on both axes. Road spans reference an axis,
-grid line and span index; junctions reference a grid point. A stable block ID
-claims shared edges and junctions so adjacent upgraded blocks never
-double-paint an intersection. Legacy arms use a short asphalt feather.
-Render treatments do not change building collision or mission coordinates.
-Car and pedestrian patrol loops share the grid layout and defined offsets,
-not the appearance of the road paint. The rounded curb geometry also shares
-its outline with the pedestrian foot-height query.
+Mercer keeps its original authored furniture and planting offsets between
+the −48 m and 0 m crossings. Its pavement is generated from the same
+street network as the other blocks. The rectangular block fixture is
+still used for validating the local prop kit.
 
 Authored blocks list their own `furnishings`. The [street prop guide](Tools/STREET_PROPS.md)
 describes the generated curb layout on other blocks and the shared lighting.
@@ -178,6 +225,7 @@ The coastal photographs in `Data/Coast` use the [Poly Haven CC0 license](https:/
 
 | File | Source | Preparation |
 |---|---|---|
+| grass.jpg | [Leafy Grass](https://polyhaven.com/a/leafy_grass) by Charlotte Baglioni, CC0 | Original 1K diffuse JPEG on the inland verges and the shoulders of the through roads |
 | sand.jpg | [Aerial Beach 01](https://polyhaven.com/a/aerial_beach_01) by Rob Tuytel | Original 1K diffuse JPEG |
 | canvas.jpg | [Fabric Pattern 07](https://polyhaven.com/a/fabric_pattern_07) by Rob Tuytel | 1K col_1 JPEG reduced to 256 × 256 for the parasols and towels |
 | sky.jpg | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest | Equirectangular panorama reduced to 2048 × 1024, JPEG quality 89 |

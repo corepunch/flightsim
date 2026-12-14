@@ -30,3 +30,12 @@ $(build)/checks: $(swift_inputs) $(bridge) $(build)/ship.o $(rules)
 	@cd $(build) && swiftc -j6 -enable-batch-mode -driver-batch-count 6 -Onone \
 		-import-objc-header $(abspath $(bridge)) -module-name HarborChecks -c $(abspath $(swift_inputs))
 	@swiftc $(swift_objects) $(build)/ship.o -o $@
+
+# A manual map refresh reads the current data every time, independently of checks.
+.PHONY: map
+map: $(build)/harbor-map
+	@$< $(build)/harbor.json
+	@python3 -B $(game)/Tools/draw_waterfront.py $(build)/harbor.json $(build)/harbor.svg $(if $(reference),--reference "$(reference)")
+
+$(build)/harbor-map: $(sources) $(game)/Tools/HarborMap.swift $(bridge) $(build)/ship.o $(rules)
+	@swiftc -j4 -Onone -import-objc-header $(bridge) $(sources) $(game)/Tools/HarborMap.swift $(build)/ship.o -o $@

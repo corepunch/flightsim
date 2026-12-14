@@ -18,12 +18,17 @@ camera. In the trainer, W/S pitch, A/D turn, and ↑/↓ operate throttle/brake.
 RT/LT accelerate/brake, Y opens photo mode and X takes a picture. You must
 land and stop before stepping out of the aircraft.
 
-Drive north along the center street and stop at the end of the asphalt.
+Take Sweeney Street north and stop at the beach boulevard.
 Press Return (A on a controller) to leave the car. White circles on the
 coastal map mark six beaches and a white square marks your parked car.
 Walk into the sea to swim, release movement to float, and head back to
 shallow water to walk again. On dry sand, Return or A lets you sit or
 stand. Moving also gets you up. See [coastal art sources](STREETS.md#coast).
+
+Follow the north boulevard east to Headland Bridge. The route crosses
+the island between two picnic stops and returns to the quay over Breakwater
+Bridge. Turn east on the island for Estuary Bridge and the mainland highway. See the [road workflow](STREETS.md) and
+[waterfront comparison maps](Tools/WATERFRONT-MAPS.md).
 
 At the north beach the short pier west of the center street serves a
 motorboat. The longer pier to the east serves an 88 m passenger ship.
@@ -125,11 +130,12 @@ how to make the next building without repeating its photograph.
 model, and what the original GTA III road meshes actually do.
 
 [The district](Data/district.json) places 59 buildings from
-[46 reusable definitions](Data/buildings.json) across nine block layouts
+[46 reusable definitions](Data/buildings.json) across 14 street blocks
 and six building types. Terraces, apartment courts, the theatre plaza,
 the clinic, and freight yards have their own frontage and roof rhythm.
-Named businesses, mission routes, and the runway remain in place. The
-renderer, map and collision system share one resolved layout.
+Frontages follow the roads. The renderer, map and collision system share
+one resolved layout. Two adjacent 750 m navigation cells connect the
+waterfront to the through roads.
 
 [One plan](Swift/BuildingPlan.swift) supplies the roof and elevations of
 each building. Measured and regularly spaced windows share a single opening
