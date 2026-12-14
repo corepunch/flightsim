@@ -4,7 +4,47 @@ import simd
 /// Local +Z points out the entrance. Furnishings, collision and occupants
 /// share the same frame, including on rotated placements.
 struct GroundFloor {
-    enum Fixture: String { case sofa, table, cabinet, counter, bench, reception, desk, booth }
+    enum Fixture: String, CaseIterable {
+        case sofa, armchair, loungeSofa, loungeChair, clubSofa, clubChair
+        case table, ovalTable, tulipTable, sledTable, cabinet, counter, bench, reception, desk, booth
+    }
+
+    private struct CoffeeTable {
+        let kind: Fixture
+        let size: Vec
+        let height: Float
+        static let shelf = CoffeeTable(kind:.table,size:[0.93,2.1],height:0.53)
+        static let oval = CoffeeTable(kind:.ovalTable,size:[0.78,1.62],height:0.46)
+        static let tulip = CoffeeTable(kind:.tulipTable,size:[1.084,1.084],height:0.49)
+        static let sled = CoffeeTable(kind:.sledTable,size:[0.82,1.7],height:0.44)
+    }
+
+    /// The sofa follows the side wall. Its matching chair faces the entrance
+    /// from the far end of the coffee table, clear of the centre aisle.
+    private struct Seating {
+        let sofa, chair: Fixture
+        let table: CoffeeTable
+        let width, chairWidth, depth, height: Float
+        static let lounge = Seating(sofa:.loungeSofa,chair:.loungeChair,table:.oval,width:2.40,chairWidth:0.92,depth:0.89,height:0.98)
+        static let velvet = Seating(sofa:.sofa,chair:.armchair,table:.sled,width:3.26,chairWidth:1.39,depth:1.14,height:1.03)
+        static let club = Seating(sofa:.clubSofa,chair:.clubChair,table:.tulip,width:2.23,chairWidth:1.36,depth:0.96,height:0.91)
+        static let homes = [lounge,velvet,club]
+
+        func items(side: Float, halfWidth: Float, z: Float, backWall: Float, longShelf: Bool = false) -> [Item] {
+            let coffee = longShelf ? CoffeeTable.shelf : table
+            let tableX = side*(halfWidth-2.65)
+            var result = [
+                Item(kind:sofa,center:[side*(halfWidth-1.08),z],size:[depth,width],height:height),
+                Item(kind:coffee.kind,center:[tableX,z],size:coffee.size,height:coffee.height)
+            ]
+            let chairZ = z-coffee.size.y/2-0.46-depth/2
+            if chairZ-depth/2 >= backWall+0.12 {
+                result.append(Item(kind:chair,center:[tableX,chairZ],size:[chairWidth,depth],height:height))
+            }
+            return result
+        }
+    }
+
     struct Item {
         let kind: Fixture
         let center, size: Vec
@@ -64,9 +104,11 @@ struct GroundFloor {
         if let sign = lot.business?.sign {
             switch sign.use {
             case .hotel:
-                return [Item(kind:.reception,center:[0,-h.y+1.85],size:[min(6.4,h.x),0.94],height:1.16),
-                        Item(kind:.sofa,center:[-h.x+1.35,0.65],size:[1.14,3.26],height:1.03),
-                        Item(kind:.sofa,center:[h.x-1.35,0.65],size:[1.14,3.26],height:1.03)]
+                let suite: Seating = sign == .maris ? .club : .velvet
+                let reception = Item(kind:.reception,center:[0,-h.y+1.85],size:[min(6.4,h.x),0.94],height:1.16)
+                return [reception] + [Float(-1),1].flatMap {
+                    suite.items(side:$0,halfWidth:h.x,z:0.65,backWall:Self.wall-h.y)
+                }
             case .restaurant:
                 return [Float(-1),1].flatMap { side in
                     [Float(-0.49),0,0.49].map { row in
@@ -82,9 +124,9 @@ struct GroundFloor {
         let s: Float = lot.transform.seed.isMultiple(of:2) ? 1 : -1
         // Keep furniture on the straight walls, outside the bent part of the floor.
         let shift = furnishingCenter
-        return [Item(kind:.sofa,center:[s*(h.x-1.08),shift],size:[1.14,3.26],height:1.03),
-                Item(kind:.table,center:[s*(h.x-2.65),shift],size:[0.93,2.1],height:0.53),
-                Item(kind:.cabinet,center:[-s*(h.x-0.8),min(shift,-0.5)],size:[0.7,3.25],height:2.31)]
+        let suite = Seating.homes[Int(lot.transform.seed) % Seating.homes.count]
+        let cabinet = Item(kind:.cabinet,center:[-s*(h.x-0.8),min(shift,-0.5)],size:[0.7,3.25],height:2.31)
+        return suite.items(side:s,halfWidth:h.x,z:shift,backWall:Self.wall-h.y,longShelf:h.x >= 6.5) + [cabinet]
     }
 
     var solids: [BuildingSolid] {

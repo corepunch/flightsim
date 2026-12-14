@@ -1,0 +1,13 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_light/>
+  <use-wood_walnut/>
+  <use-wood_dark/>
+  <box name="oak_trim_part1" material="wood_light" pos="0 48.9 0" size="210 8.2 93"/>
+  <box name="ebony_trim_part2" material="wood_dark" pos="0 43.3 0" size="197.6 3.7 81"/>
+  <box name="walnut_part3" material="wood_walnut" pos="-82.7 21.8 -30.8" size="8.2 43.6 8.2"/>
+  <box name="walnut_part3" material="wood_walnut" pos="-82.7 21.8 30.8" size="8.2 43.6 8.2"/>
+  <box name="walnut_part3" material="wood_walnut" pos="82.7 21.8 -30.8" size="8.2 43.6 8.2"/>
+  <box name="walnut_part3" material="wood_walnut" pos="82.7 21.8 30.8" size="8.2 43.6 8.2"/>
+  <box name="walnut_trim_part4" material="wood_walnut" pos="0 17.3 0" size="180.3 4.7 74.1"/>
+</prefab>

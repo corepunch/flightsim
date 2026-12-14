@@ -1,0 +1,55 @@
+<library>
+  <!-- Local Y up, front +Z. The enclosing scene rotates to Z up. -->
+  <define name="support" doc="Cast iron pedestal and angled back stay">
+    <group>
+      <box color="0.215 0.247 0.265" name="iron_pedestal" pos="0 21.2 0" size="8.9 30.2 17.3"/>
+      <box color="0.215 0.247 0.265" name="iron_rail" pos="0 35.8 0" size="9.7 8.7 57"/>
+      <box color="0.215 0.247 0.265" name="iron_stay" pos="0 59.8 -24.5" size="7.6 54.6 6.9" rot="{-deg(.103)} 0 0"/>
+    </group>
+  </define>
+  <define name="detailed-support" doc="Full support with an armrest and two anchors">
+    <group>
+      <support/>
+      <rect color="0.215 0.247 0.265" name="iron_foot" pos="0 4.9 0" size="13.3 53" rot="-90 0 0">
+        <fillet radius="3.5" segments="1"/><extrude amount="9.8"/>
+      </rect>
+      <box color="0.215 0.247 0.265" name="iron_post" pos="0 49 19.6" size="4.9 27.8 5.5"/>
+      <rect color="0.215 0.247 0.265" name="iron_arm" pos="0 62.9 1.5" size="7.5 45.4" rot="-90 0 0">
+        <fillet radius="2.5" segments="1"/><extrude amount="4.9"/>
+      </rect>
+      <cylinder color="0.57 0.604 0.629" name="steel_anchor" pos="0 10.6 -18.4" radius="2.1" height="1.6" sides="6"/>
+      <cylinder color="0.57 0.604 0.629" name="steel_anchor" pos="0 10.6 18.4" radius="2.1" height="1.6" sides="6"/>
+    </group>
+  </define>
+  <!-- Centimetres. Hold the seat footprint and centre the raked back on the stays. -->
+  <define name="seat" doc="One of five spaced seat boards">
+    <param name="i"/>
+    <rect material="wood_light" name="oak_seat" pos="0 42.5 {5.55+(${i}-2)*10.42}" size="184 8.02" rot="-90 0 0">
+      <fillet radius="1.6" segments="1"/><extrude amount="6"/>
+    </rect>
+  </define>
+  <define name="simple-seat" doc="Keep all four open gaps at distance">
+    <param name="i"/>
+    <box material="wood_light" name="oak_seat" pos="0 42.5 {5.55+(${i}-2)*10.42}" size="184 6 8.02"/>
+  </define>
+  <define name="back" doc="Single raked plank and two hex bolt heads">
+    <param name="i"/>
+    <group pos="0 {67.8+14.4*(${i}-1)*cos(.103)} {-20.7-14.4*(${i}-1)*sin(.103)}">
+      <rect material="wood_light" name="oak_back" size="184 5.5" rot="{-90-deg(.103)} 0 0">
+        <fillet radius="1.6" segments="1"/><extrude amount="11.6"/>
+      </rect>
+      <cylinder color="0.57 0.604 0.629" name="steel_bolt" pos="-68.9 0 2.95" rot="90 0 0" radius="1.4" height="1.7" sides="6"/>
+      <cylinder color="0.57 0.604 0.629" name="steel_bolt" pos="68.9 0 2.95" rot="90 0 0" radius="1.4" height="1.7" sides="6"/>
+    </group>
+  </define>
+  <define name="simple-support" doc="Low detail pedestal">
+    <group>
+      <support/>
+      <box color="0.215 0.247 0.265" name="iron_foot" pos="0 4.9 0" size="13.3 9.8 53"/>
+    </group>
+  </define>
+  <define name="simple-back" doc="Low detail back board">
+    <param name="i"/>
+    <box material="wood_light" name="oak_back" size="184 11.6 5.5" pos="0 {67.8+14.4*(${i}-1)*cos(.103)} {-20.7-14.4*(${i}-1)*sin(.103)}" rot="{-deg(.103)} 0 0"/>
+  </define>
+</library>

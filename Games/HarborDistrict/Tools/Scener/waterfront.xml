@@ -1,0 +1,48 @@
+<library>
+  <!-- Shear the legs so both soles sit flush and their tops meet the table.
+       The shared saddle carries both seats on the inner side of the legs. -->
+  <define name="picnic-end">
+    <group>
+      <box name="enamel_trestle" color="0.165 0.4 0.386" pos="0 35 -51" size="9 70 5" rot="0 90 0">
+        <skew amount="-29"/>
+      </box>
+      <box name="enamel_trestle" color="0.165 0.4 0.386" pos="0 35 51" size="9 70 5" rot="0 90 0">
+        <skew amount="29"/>
+      </box>
+      <box name="enamel_saddle" color="0.165 0.4 0.386" pos="-5 35.5 0" size="5 9 162"/>
+    </group>
+  </define>
+  <define name="picnic-frame">
+    <group>
+      <picnic-end pos="-65 0 0" rot="0 180 0"/>
+      <picnic-end pos="65 0 0"/>
+      <box name="oak_bench" material="wood_light" pos="0 42.5 -69" size="192 5 28"/>
+      <box name="oak_bench" material="wood_light" pos="0 42.5 69" size="192 5 28"/>
+    </group>
+  </define>
+  <define name="picnic-board">
+    <param name="z"/>
+    <box name="oak_plank" material="wood_light" pos="0 72.5 ${z}" size="192 5 35.5"/>
+  </define>
+
+  <!-- Four pale sleeves overlap the red tube. The cross section follows
+       the outside diamond profile of the low-polygon ring. -->
+  <define name="sleeve">
+    <param name="angle"/>
+    <group rot="0 0 ${angle}">
+      <box name="cream_sleeve" color="0.877 0.849 0.768" pos="0 30 0" rot="45 0 0" size="12 12 12"/>
+    </group>
+  </define>
+  <define name="life-station">
+    <param name="sides"/>
+    <group>
+      <box name="cream_stand" color="0.877 0.849 0.768" pos="0 80 0" size="9 160 8"/>
+      <box name="cream_hook" color="0.877 0.849 0.768" pos="0 137 11" size="5 5 14"/>
+      <group pos="0 116 11.6">
+        <torus name="red_buoy" color="0.775 0.237 0.161" rot="90 0 0"
+               majorRadius="31" minorRadius="7.5" majorSegments="${sides}" minorSegments="4"/>
+        <sleeve angle="45"/><sleeve angle="135"/><sleeve angle="225"/><sleeve angle="315"/>
+      </group>
+    </group>
+  </define>
+</library>

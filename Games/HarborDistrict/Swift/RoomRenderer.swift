@@ -18,7 +18,7 @@ struct RoomRenderer {
     private static let screen = tint(ArchitecturePhotos.cornice[2],0x36505C)
     private static let furniture: [GroundFloor.Fixture:SCNGeometry] = {
         var result = [GroundFloor.Fixture:SCNGeometry]()
-        for kind: GroundFloor.Fixture in [.sofa,.table,.cabinet,.counter,.bench,.desk,.booth] {
+        for kind in GroundFloor.Fixture.allCases where kind != .reception {
             let mesh = StreetPropRenderer.Mesh(kind.rawValue)
             if let far = mesh.far {
                 mesh.near.levelsOfDetail = [SCNLevelOfDetail(geometry:far,worldSpaceDistance:18)]
@@ -112,8 +112,9 @@ struct RoomRenderer {
         block([0,0.128,h.y-1.11],[2.12,0.024,1.63],accent)
         if !room.bank && room.lot.business?.sign == nil {
             let rugLength = min(4.8,depth-0.60)
-            block([0,0.13,center],[4.4,0.025,rugLength],Self.rug)
-            block([0,0.15,center],[4.05,0.02,rugLength-0.34],Self.oak)
+            // A thin rug leaves the low sled runners and pedestal feet visible.
+            block([0,floor+0.002,center],[4.4,0.004,rugLength],Self.rug)
+            block([0,floor+0.006,center],[4.05,0.004,rugLength-0.34],Self.oak)
         }
         var furnishings = [SCNNode]()
         for item in room.fixtures {
@@ -134,13 +135,13 @@ struct RoomRenderer {
             let base = SIMD3<Float>(x,floor,z)
             mesh.solids.append(.init(low:base-extent,high:base+extent+[0,item.height,0]))
             switch item.kind {
-            case .sofa,.table,.cabinet:
+            case .sofa,.loungeSofa,.clubSofa,.table,.tulipTable,.ovalTable,.sledTable,.cabinet:
                 place(item.center,depth,width,yaw:side * .pi/2)
             case .bench:
                 for end: Float in [-1,1] {
                     place(item.center+[0,end*depth/4],depth/2-0.045,width,yaw:side * .pi/2)
                 }
-            case .desk,.booth:
+            case .armchair,.loungeChair,.clubChair,.desk,.booth:
                 place(item.center,width,depth)
             case .counter,.reception:
                 let top = floor+item.height

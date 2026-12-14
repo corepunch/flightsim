@@ -56,46 +56,71 @@ final class StreetPropRenderer {
         root.isHidden = entries.allSatisfy { $0.node.isHidden }
     }
 
-    /// Interleaved position, normal and baked UV. Only the known packed
-    /// mesh format reaches the client; no glTF import or texture conversion.
+    // HPR5 material slots are stable across the entire kit. Reuse the
+    // SceneKit material as well as the decoded image across streets and rooms.
+    private static let finishes: [SCNMaterial] = ["wood1","wood2","wood_dark","fabric","leather","iron","steel","black",
+        "brass","post","cream","enamel","gold","red","blue","coating","glass","books","signs","jacquard"].map { name in
+        let m = SCNMaterial()
+        m.name = name
+        m.lightingModel = .lambert
+        m.locksAmbientWithDiffuse = true
+        m.diffuse.contents = ArchitecturePhotos.require("Games/HarborDistrict/Data/StreetProps/"+name+".jpg")
+        m.diffuse.mipFilter = .linear
+        if name != "books" && name != "signs" {
+            m.diffuse.wrapS = .repeat
+            m.diffuse.wrapT = .repeat
+        }
+        return m
+    }
+
     struct Mesh {
         let near: SCNGeometry
         let far: SCNGeometry?
+
         init(_ name: String) {
-            let path = "Games/HarborDistrict/Data/StreetProps/" + name
+            self.init(path:"Games/HarborDistrict/Data/StreetProps/"+name,finishes:StreetPropRenderer.finishes)
+        }
+
+        init(path: String, finishes: [SCNMaterial]) {
             let roots = [Bundle.main.resourceURL,URL(fileURLWithPath:FileManager.default.currentDirectoryPath)]
             guard let data = roots.lazy.compactMap({ root -> Data? in
                 guard let url = root?.appendingPathComponent(path+".hprop") else { return nil }
                 return try? Data(contentsOf:url)
-            }).first, data.starts(with:"HPR3".utf8)
+            }).first, data.starts(with:"HPR5".utf8)
             else { fatalError("Missing or invalid prop: "+path) }
-            let material = SCNMaterial()
-            material.name = path
-            material.lightingModel = .lambert
-            material.locksAmbientWithDiffuse = true
-            material.diffuse.contents = ArchitecturePhotos.require(path+".jpg")
-            material.diffuse.mipFilter = .linear
             var cursor = 4
             func read() -> SCNGeometry {
                 func count() -> Int {
                     defer { cursor += 4 }
                     return data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset:cursor,as:UInt32.self)) }
                 }
-                let vertices = count(), indices = count(), stride = 32
-                precondition(vertices <= 65536 && indices % 3 == 0 &&
-                             cursor + stride*vertices + 2*indices <= data.count)
+                let vertices = count(), groups = count(), stride = 32
+                precondition(vertices > 0 && vertices <= 65536 && groups > 0 && groups <= finishes.count)
+                let sections = (0..<groups).map { _ in (slot:count(), indices:count()) }
+                let indexStart = cursor + stride*vertices
+                let colorStart = indexStart + sections.reduce(0) { $0 + 2*$1.indices }
+                let next = (colorStart + vertices + 3) & ~3
+                precondition(next <= data.count)
                 func source(_ semantic: SCNGeometrySource.Semantic, _ offset: Int, _ size: Int) -> SCNGeometrySource {
                     SCNGeometrySource(data:data, semantic:semantic, vectorCount:vertices, usesFloatComponents:true,
                                       componentsPerVector:size, bytesPerComponent:4, dataOffset:cursor+offset,
                                       dataStride:stride)
                 }
-                let sources = [source(.vertex,0,3),source(.normal,12,3),source(.texcoord,24,2)]
-                cursor += stride*vertices
-                let payload = data.subdata(in:cursor..<(cursor+indices*2))
-                cursor += indices*2
-                let element = SCNGeometryElement(data:payload,primitiveType:.triangles,primitiveCount:indices/3,bytesPerIndex:2)
-                let geometry = SCNGeometry(sources:sources,elements:[element])
-                geometry.firstMaterial = material
+                // Only linear visibility goes into vertex colour. All hues,
+                // including the grain and pores, belong to the diffuse maps.
+                let shade = HarborVertexAO.source(data[colorStart..<(colorStart+vertices)].map { Float($0)/255 })
+                let sources = [source(.vertex,0,3),source(.normal,12,3),source(.texcoord,24,2),shade]
+                var start = indexStart
+                let elements = sections.map { section -> SCNGeometryElement in
+                    precondition(section.indices > 0 && section.indices % 3 == 0)
+                    let end = start+2*section.indices
+                    defer { start = end }
+                    return SCNGeometryElement(data:data.subdata(in:start..<end),primitiveType:.triangles,
+                                              primitiveCount:section.indices/3,bytesPerIndex:2)
+                }
+                cursor = next
+                let geometry = SCNGeometry(sources:sources,elements:elements)
+                geometry.materials = sections.map { finishes[$0.slot] }
                 return geometry
             }
             near = read()
@@ -116,7 +141,7 @@ final class StreetPropRenderer {
                     let p = item.center + size * Vec(Float(i-2),Float(j-2))*0.5
                     points.append(SCNVector3(p.x,HarborPavement.slab+0.004,p.y))
                     uv.append(CGPoint(x:CGFloat(p.x),y:CGFloat(p.y)))
-                    let alpha: Float = i*j == 0 || i == 4 || j == 4 ? 0 : (item.kind == .bench ? 0.37 : 0.64)
+                    let alpha: Float = i*j == 0 || i == 4 || j == 4 ? 0 : (item.kind.isBench ? 0.37 : 0.64)
                     colors.append([0.06,0.07,0.09,alpha])
                     if i*j != 0 {
                         let k = start + UInt16(j*5+i)

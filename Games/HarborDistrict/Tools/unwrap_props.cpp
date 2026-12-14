@@ -55,20 +55,13 @@ int main() {
         mesh.indexFormat=IndexFormat::UInt32;
         if(AddUvMesh(atlas.get(),mesh)!=AddMeshError::Success) return 2;
         ComputeCharts(atlas.get());
-        // Fit one sheet without letting a fixed resolution shrink individual charts.
+        // A shared density keeps printed faces in scale with the repeating tiles.
         pack.padding=3;
-        for(density=128;density>=16;density-=4) {
-            pack.texelsPerUnit=density;
-            PackCharts(atlas.get(),pack);
-            uint32_t extent=std::max(atlas->width,atlas->height)+6;
-            if(extent>512) continue;
-            // Spend up to one eighth of the density budget to save a mip level.
-            if(extent<=256) { edge=256; break; }
-            if(density>112 && extent<=256*128/112) continue;
-            edge=512;
-            break;
-        }
-        if(!edge) return 3;
+        pack.bruteForce=true;
+        density=160;
+        pack.texelsPerUnit=density;
+        PackCharts(atlas.get(),pack);
+        edge=std::max(atlas->width,atlas->height)+6;
     }
     if(atlas->meshCount!=1 || atlas->atlasCount!=1) return 4;
     const auto &mesh=atlas->meshes[0];

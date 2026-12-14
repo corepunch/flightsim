@@ -1,0 +1,6 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_light/>
+  <include src="../../beach.xml"/>
+  <lounger angle="41"/>
+</prefab>

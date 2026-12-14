@@ -81,7 +81,17 @@ struct DistrictTests {
         let world=try World(content:missions,district:authored)
         let placed = world.furnishings
         precondition(Set(placed.map(\.kind)) == Set(HarborStreetFurnishing.Kind.allCases))
-        precondition(placed.filter { $0.kind == .bench }.count == 8)
+        let benches = placed.filter { $0.kind.isBench }
+        precondition(benches.count == 8 && benches.allSatisfy { $0.half == Vec(0.31,0.92) })
+        for style in HarborStreetFurnishing.Kind.allCases where style.isBench {
+            precondition(benches.filter { $0.kind == style }.count >= 2)
+        }
+        let bins = placed.filter { $0.kind == .bin || $0.kind == .pierBin }
+        precondition(bins.count == benches.count)
+        for seat in benches {
+            let adjacent = bins.filter { distance($0.center,seat.center)<2 }
+            precondition(adjacent.count == 1 && adjacent[0].kind == (seat.kind == .pierBench ? .pierBin : .bin))
+        }
         for i in placed.indices where placed[i].lift == 0 {
             let a = placed[i]
             for b in placed[..<i] where b.lift == 0 {

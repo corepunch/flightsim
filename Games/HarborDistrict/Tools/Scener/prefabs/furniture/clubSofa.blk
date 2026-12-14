@@ -1,0 +1,10 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_dark/>
+  <include src="../../seating.xml"/>
+  <club-frame width="219"/>
+  <club-arm pos="-98.5 0 0"/>
+  <club-arm pos="98.5 0 0"/>
+  <club-seat pos="-43.5 0 0"/>
+  <club-seat pos="43.5 0 0"/>
+</prefab>

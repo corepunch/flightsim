@@ -1,0 +1,22 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_light/>
+  <use-wood_walnut/>
+  <box name="walnut_part1" material="wood_walnut" pos="-36.4 17.3 -15.5" size="5.3 34.6 4.6"/>
+  <box name="walnut_part1" material="wood_walnut" pos="-36.4 17.3 15.5" size="5.3 34.6 4.6"/>
+  <box name="oak_part2" material="wood_light" pos="0 5.7 -19" size="82.4 10.6 2.7"/>
+  <box name="oak_part3" material="wood_light" pos="-39.9 5.7 0" size="2.6 10.6 34.9"/>
+  <box name="oak_part2" material="wood_light" pos="0 17.3 -19" size="82.4 10.6 2.7"/>
+  <box name="oak_part3" material="wood_light" pos="-39.9 17.3 0" size="2.6 10.6 34.9"/>
+  <box name="oak_part2" material="wood_light" pos="0 28.9 -19" size="82.4 10.6 2.7"/>
+  <box name="oak_part3" material="wood_light" pos="-39.9 28.9 0" size="2.6 10.6 34.9"/>
+  <box name="walnut_part1" material="wood_walnut" pos="36.4 17.3 -15.5" size="5.3 34.6 4.6"/>
+  <box name="walnut_part1" material="wood_walnut" pos="36.4 17.3 15.5" size="5.3 34.6 4.6"/>
+  <box name="oak_part2" material="wood_light" pos="0 5.7 19" size="82.4 10.6 2.7"/>
+  <box name="oak_part3" material="wood_light" pos="39.9 5.7 0" size="2.6 10.6 34.9"/>
+  <box name="oak_part2" material="wood_light" pos="0 17.3 19" size="82.4 10.6 2.7"/>
+  <box name="oak_part3" material="wood_light" pos="39.9 17.3 0" size="2.6 10.6 34.9"/>
+  <box name="oak_part2" material="wood_light" pos="0 28.9 19" size="82.4 10.6 2.7"/>
+  <box name="oak_part3" material="wood_light" pos="39.9 28.9 0" size="2.6 10.6 34.9"/>
+  <box name="walnut_part4" material="wood_walnut" pos="0 2.6 0" size="78 3.4 35"/>
+</prefab>

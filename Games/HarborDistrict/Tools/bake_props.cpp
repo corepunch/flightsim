@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 using V = float __attribute__((ext_vector_type(3)));
@@ -53,15 +54,14 @@ struct Scene {
         return index;
     }
 
-    float trace(int index,V origin,V dir,V inv,float distance) const {
+    bool blocked(int index,V origin,V dir,V inv) const {
         auto &node=nodes[index];
         V a=(node.lo-origin)*inv,b=(node.hi-origin)*inv;
         float enter=max(max(min(a.x,b.x),min(a.y,b.y)),max(0.f,min(a.z,b.z)));
-        float leave=min(min(max(a.x,b.x),max(a.y,b.y)),min(distance,max(a.z,b.z)));
-        if(enter>leave) return distance;
+        float leave=min(min(max(a.x,b.x),max(a.y,b.y)),max(a.z,b.z));
+        if(enter>leave) return false;
         if(node.left>=0) {
-            distance=trace(node.left,origin,dir,inv,distance);
-            return trace(node.right,origin,dir,inv,distance);
+            return blocked(node.left,origin,dir,inv) || blocked(node.right,origin,dir,inv);
         }
         for(int i=node.start;i<node.end;++i) {
             auto &t=triangles[i];
@@ -74,13 +74,13 @@ struct Scene {
             float v=dot(dir,q)/det;
             if(v<0 || u+v>1) continue;
             float d=dot(t.f,q)/det;
-            if(d>.0003f && d<distance) distance=d;
+            if(d>.0003f) return true;
         }
-        return distance;
+        return false;
     }
 
     float visibility(V p,V n) const {
-        constexpr int count=96;
+        constexpr int count=192;
         static const auto rays=[] {
             std::array<V,count> ray;
             for(int i=0;i<count;++i) {
@@ -91,18 +91,20 @@ struct Scene {
         }();
         V u=unit(cross(n,std::abs(n.y)<.89f?V{0,1,0}:V{1,0,0})),v=cross(n,u);
         V origin=p+n*.0012f;
-        float sum=0;
+        // A prop rests on an opaque horizontal plane. Downward rays always
+        // meet the plane, even under a tall desk. Keep their weight in the
+        // denominator so a vertical face sees half of an open hemisphere.
+        float open=0, total=0;
         for(V r:rays) {
             V d=u*r.x+v*r.y+n*r.z;
-            // A whole bay can block the sky. Only the supporting plane
-            // needs a short contact radius, or it darkens high shelves too.
-            constexpr float full=.6f, reach=1.65f;
-            float hit=trace(0,origin,d,1.f/(d+1e-12f),reach);
-            float t=sat((reach-hit)/(reach-full));
-            float floor=d.y<0 ? sat(1+origin.y/(d.y*.42f)) : 0;
-            sum+=max(t*t*(3-2*t),floor*floor);
+            // A broad overhead light field favours the zenith over grazing
+            // directions. Mirror its weights for the blocked lower hemisphere.
+            float weight=.2f+.8f*d.y*d.y;
+            total+=weight;
+            if(d.y<=0) continue;
+            if(!blocked(0,origin,d,1.f/(d+1e-12f))) open+=weight;
         }
-        return 1-sum/count;
+        return open/total;
     }
 };
 
@@ -128,9 +130,11 @@ static float noise(V p) {
 // binding axes in the packed chart so a rotated or leaning book reads the
 // same way without scaling its type.
 struct Label {
+    enum Design : unsigned { Book, News, Stop, Phone, Dial };
+    unsigned design;
     unsigned width,height;
     std::vector<unsigned char> coverage;
-    float ink(const Face &face,float u,float down) const {
+    float ink(const Face &face,float u,float down,float center=.45f) const {
         float across=0,length=0;
         for(int i=0;i<3;i++) {
             const auto &a=face.p[i],&b=face.p[(i+1)%3];
@@ -138,12 +142,51 @@ struct Label {
             if(a.v==b.v) across=pixels/std::abs(a.u-b.u);
             if(a.u==b.u) length=pixels/std::abs(a.v-b.v);
         }
-        // The small distant mesh retains the bands and cloth colour.
-        if(length<width || across<height) return 0;
-        int x=std::lround((down-.45f)*length)+int(width/2);
-        int y=std::lround((.50f-u)*across)+int(height/2);
+        // A book title runs down the spine. Other panels read across.
+        float dx=design==Book ? (down-center)*length : (u-.5f)*across;
+        float dy=design==Book ? (.5f-u)*across : (down-center)*length;
+        int x=std::lround(dx)+int(width/2);
+        int y=std::lround(dy)+int(height/2);
         if(x<0 || y<0 || x>=int(width) || y>=int(height)) return 0;
         return coverage[y*width+x]/255.f;
+    }
+    V print(const Face &face,V ground,float u,float v) const {
+        const V navy={.014f,.043f,.058f},paper={.90f,.83f,.68f},teal={.018f,.195f,.225f};
+        const float x=std::abs(u-.5f),y=1-v;
+        if(design==News) {
+            if(y<.26f) return mix(ground,navy,ink(face,u,y,.14f));
+            if(x>.45f || y>.95f) return ground;
+            if(y<.29f || (y>.62f && y<.65f)) return navy;
+            // Small halftone skyline, deck and four narrow columns.
+            if(y<.59f && u<.47f) {
+                float roof=.36f+.13f*hash(int(u*24),1,0);
+                return ground*(y<roof ? .58f : .07f+.21f*hash(int(u*48),int(y*40),2));
+            }
+            if(y<.36f && u>.5f) return navy;
+            float line=std::fmod(y,.064f);
+            return line<.029f && std::abs(std::fmod(u,.25f)-.125f)<.098f ? ground*.22f : ground;
+        }
+        if(design==Stop) {
+            if(x>.46f || y<.036f || y>.964f) return ground;
+            if(x>.43f || y<.058f || y>.942f) return paper;
+            if(y>.71f) return mix(teal,paper,ink(face,u,y,.82f));
+            bool tyre=std::abs(x-.212f)<.054f && y>.54f && y<.658f;
+            bool body=x<.31f && y>.135f && y<.60f && x+std::abs(y-.37f)<.48f;
+            if(!body && !tyre) return teal;
+            if((x<.255f && y>.235f && y<.414f) || (x<.13f && y>.165f && y<.2f)) return teal;
+            if(std::hypot(x-.217f,y-.505f)<.038f) return navy;
+            return paper;
+        }
+        if(design==Phone) {
+            if(x>.34f && x<.45f && std::abs(y-.5f)<.11f) return teal;
+            return mix(ground,navy,ink(face,u,y,.50f));
+        }
+        if(design==Dial) {
+            if(x>.42f || y<.105f || y>.68f) return ground;
+            if(std::abs(u-.51f-.32f*(y-.66f))<.055f) return {.8f,.04f,.012f};
+            return y<.32f && std::fmod(u*5,1.f)<.45f ? navy : paper;
+        }
+        std::abort();
     }
 };
 
@@ -169,23 +212,13 @@ static V binding(const Face &face,const Label &label,int style,V cloth,float u,f
 }
 
 // All irregularities live in object space so a runoff streak crosses UV seams.
-static V finish(const Face &face,V weight,V p,float ao,float edge,const std::vector<Label> &labels) {
+static V finish(const Face &face,V weight,V p,float edge,const std::vector<Label> &labels) {
     const auto &f=face.p[0];
     V color={f.r,f.g,f.b};
     float cloud=noise(p*5.9f),grain=noise(p*69.f),fleck=noise(p*144.f);
     float dirt=(1-sat(p.y*4.8f))*(.2f+.8f*cloud);
     float abrasion=sat((.53f*grain+.27f*cloud+.2f*fleck-.48f)*5.f);
-    if(f.material==0) {
-        float u=0,v=0;
-        for(int i=0;i<3;i++) { u+=weight[i]*face.p[i].u; v+=weight[i]*face.p[i].v; }
-        float wave=v+.023f*noise(V{u*2,v*6,1})+.004f*std::sin(u*8+v*15);
-        float rings=noise(V{u*1.6f,wave*65,3});
-        color*=.59f+.64f*rings+.26f*noise(V{u*5,wave*154,7})+.09f*fleck;
-        color=mix(color,V{.57f,.34f,.153f},edge*abrasion*.52f);
-    } else if(f.material==1) {
-        color*=.64f+.37f*cloud+.26f*grain+.125f*fleck;
-        color=mix(color,V{.59f,.265f,.126f},edge*(.09f+.31f*abrasion));
-    } else if(f.material>=5) {
+    if(f.material>=5) {
         float u=0,v=0;
         for(int i=0;i<3;i++) { u+=weight[i]*face.p[i].u; v+=weight[i]*face.p[i].v; }
         if(f.material==5) {
@@ -199,22 +232,11 @@ static V finish(const Face &face,V weight,V p,float ao,float edge,const std::vec
             color=mix(color,pages,paper);
         } else {
             unsigned id=unsigned(f.material)-7;
-            color=binding(face,labels.at(id),id%4,color,u,1-v);
+            const auto &label=labels.at(id);
+            color=label.design==Label::Book ? binding(face,label,id%4,color,u,1-v)
+                                            : label.print(face,color,u,v);
         }
         color*=.81f+.12f*cloud+.15f*grain+.10f*fleck;
-    } else if(f.material==4) {
-        float nap=noise(p*V{11,16,12}+cloud*1.6f);
-        float pile=.54f+.44f*cloud+.36f*nap+.22f*grain+.085f*fleck;
-        if(f.u>=0) {
-            float seam=0;
-            for(int i=0;i<3;i++) seam+=weight[i]*face.p[i].v;
-            float dist=std::abs(seam);
-            float folds=noise(p*V{32,24,31}+V{f.u,0,1}+seam*9.f);
-            float crease=sat(1.f-std::abs(folds-.53f)*8.f)*sat(1.f-dist*7.f);
-            pile*=1.f-.34f*crease-.32f*sat(1.f-dist*78.f);
-        }
-        color*=pile;
-        color+=V{.005f,.016f,.019f}*sat((nap-.35f)*2.f);
     } else if(f.material==3) {
         color*=.893f+.085f*cloud+.093f*grain+.045f*fleck;
         color+=edge*.009f;
@@ -228,8 +250,7 @@ static V finish(const Face &face,V weight,V p,float ao,float edge,const std::vec
         color=mix(color,exposed,chips*(.11f+.7f*contrast));
         color+=edge*V{.013f,.011f,.009f};
     }
-    float shade=(.10f+.90f*ao)*(1-.31f*dirt);
-    return color*shade;
+    return color*(1-.31f*dirt);
 }
 
 struct Pixel {
@@ -239,12 +260,10 @@ struct Pixel {
 };
 
 static void bake(std::vector<Face> &faces,int size,std::vector<unsigned char> &out,const std::vector<Label> &labels) {
-    Scene scene;
     std::vector<Pixel> pixels(size*size);
     for(int i=0;i<(int)faces.size();i++) {
         const auto &f=faces[i];
         auto &a=f.p[0],&b=f.p[1],&c=f.p[2];
-        scene.triangles.push_back({a.pos(),b.pos()-a.pos(),c.pos()-a.pos(),(a.pos()+b.pos()+c.pos())/3});
         float ds=b.s-a.s,dt=b.t-a.t,es=c.s-a.s,et=c.t-a.t;
         float det=ds*et-es*dt;
         if(std::abs(det)<1e-8f) std::abort();
@@ -274,49 +293,154 @@ static void bake(std::vector<Face> &faces,int size,std::vector<unsigned char> &o
             if(cost<=9 && cost<pixel.cost) pixel={cost,i,weights};
         }
     }
-    scene.build(0,scene.triangles.size());
     for(int i=0;i<size*size;++i) {
         const auto &pixel=pixels[i];
         if(pixel.face<0) continue;
         auto &f=faces[pixel.face];
-        V p=0.f,n=0.f;
+        V p=0.f;
         for(int j=0;j<3;j++) {
             auto &v=f.p[j];
             p+=pixel.weights[j]*v.pos();
-            n+=pixel.weights[j]*V{v.nx,v.ny,v.nz};
         }
-        n=unit(n);
-        float ao=scene.visibility(p,n);
         float edge=0;
         for(int j=0;j<3;j++) if(f.wear[j]>0) {
             V a=f.p[(j+1)%3].pos(),b=f.p[(j+2)%3].pos(),h=cross(p-a,unit(b-a));
             edge=max(edge,f.wear[j]*sat(1-std::sqrt(dot(h,h))/.019f));
         }
-        V color=finish(f,pixel.weights,p,ao,edge,labels);
+        V color=finish(f,pixel.weights,p,edge,labels);
         for(int j=0;j<3;j++) out[i*3+j]=std::round(255*std::pow(sat(color[j]),1.f/2.2f));
     }
 }
 
-int main() {
-    unsigned header[3];
-    if(fread(header,sizeof header,1,stdin)!=1 || (header[0]!=256 && header[0]!=512)) return 1;
+// Shared texels describe only the finish. Trace every physical copy against
+// the complete assembly, including copies that do not own an atlas island.
+static bool vertex_visibility(unsigned count) {
+    unsigned nf;
+    if(!count || count>65536 || fread(&nf,sizeof nf,1,stdin)!=1 || !nf || nf>65535) return false;
+    Scene scene;
+    for(unsigned i=0;i<nf;i++) {
+        float p[9];
+        if(fread(p,sizeof p,1,stdin)!=1) return false;
+        V a={p[0],p[1],p[2]},b={p[3],p[4],p[5]},c={p[6],p[7],p[8]};
+        scene.triangles.push_back({a,b-a,c-a,(a+b+c)/3});
+    }
+    scene.build(0,scene.triangles.size());
+    std::vector<unsigned char> shade(count);
+    for(auto &value:shade) {
+        float q[6];
+        if(fread(q,sizeof q,1,stdin)!=1) return false;
+        V p={q[0],q[1],q[2]},n={q[3],q[4],q[5]};
+        value=std::lround(255*scene.visibility(p,unit(n)));
+    }
+    return fwrite(shade.data(),1,count,stdout)==count;
+}
+
+// Lattice periods are integer numbers of cells. Wrapping the neighbours
+// before interpolation keeps the value and slope continuous at the UV seam.
+static float periodic(float u,float v,int nx,int ny,int seed) {
+    float x=u*nx,y=v*ny;
+    int i=int(std::floor(x)),j=int(std::floor(y));
+    x-=i; y-=j;
+    x=x*x*(3-2*x); y=y*y*(3-2*y);
+    auto row=[&](int k) {
+        k=(k%ny+ny)%ny;
+        int l=(i%nx+nx)%nx;
+        return hash(l,k,seed)*(1-x)+hash((l+1)%nx,k,seed)*x;
+    };
+    return row(j)*(1-y)+row(j+1)*y;
+}
+
+static V finishTile(unsigned kind,V base,float u,float v) {
+    float dust=periodic(u,v,128,128,11)-.5f;
+    float cloud=periodic(u,v,5,6,17)-.5f;
+    float grain=periodic(u,v,55,49,21)-.5f;
+    if(kind<=2) {
+        // Warm heartwood, cool pale fibres and dark open pores. Each
+        // finish has its own ring spacing, hue range and grain direction.
+        int seed=31+int(kind)*13;
+        bool coarse=kind==1;
+        float bend=(periodic(u,v,3,6,seed)-.5f)*(coarse?.064f:.031f);
+        float wave=v+bend+.009f*(periodic(u,v,9,13,seed+1)-.5f);
+        float streak=periodic(u,wave,coarse?4:7,coarse?29:49,seed+2)-.5f;
+        float pore=periodic(u,wave,19,100,seed+3)-.5f;
+        float rings=std::sin(6.2831853f*(wave*(coarse?13:24)+.4f*streak));
+        float fibre=(coarse?.73f:.41f)*streak+.38f*pore+.10f*dust+.12f*cloud+
+                    (coarse?.13f:.06f)*rings;
+        V sap=base*V{1.46f,1.79f,2.37f}+V{.013f,.009f,.004f};
+        V heart=base*V{.72f,.42f,.27f};
+        V tone=mix(base,sap,sat(fibre*1.9f));
+        tone=mix(tone,heart,sat(-fibre*2.35f));
+        return tone*(1-.38f*sat((-pore+.12f*grain-.31f)*8));
+    }
+    if(kind==3) {
+        // A 1.6 m repeat at 160 texels/m. Keep the thread pitch and
+        // introduce slower changes of pile direction across the larger tile.
+        float nap=periodic(u,v,10,12,22)-.5f;
+        float yarn=periodic(u,v,110,98,23)-.5f;
+        float lint=periodic(u,v,256,256,24)-.5f;
+        float weave=std::cos(6.2831853f*(u+v)*90);
+        return base*(1+.16f*cloud+.32f*nap+.35f*yarn+.23f*lint+.065f*weave)
+               +V{.004f,.012f,.02f}*sat(lint);
+    }
+    if(kind==19) {
+        // Woven stepped lozenges at 20 cm intervals with a smaller,
+        // contrasting centre. The staggered rows wrap on both axes.
+        auto diamond=[](float x,float y) {
+            return std::abs(x-std::round(x))+std::abs(y-std::round(y));
+        };
+        float a=diamond(4*u,4*v),b=diamond(4*u+.5f,4*v+.5f);
+        float d=min(a,b);
+        V linen={.51f,.37f,.19f},pine={.037f,.075f,.058f};
+        V yarn=mix(base,pine,sat((d-.32f)*9));
+        yarn=mix(yarn,linen,.69f*sat((.064f-std::abs(d-.31f))*21));
+        yarn=mix(yarn,a<b?V{.44f,.13f,.051f}:linen,sat((.185f-d)*14));
+        yarn=mix(yarn,pine,sat((.075f-d)*20));
+        return yarn*(1+.18f*cloud+.37f*dust+.27f*grain+.08f*std::cos(6.2831853f*54*(u-v)));
+    }
+    if(kind==4) return base*(1+.36f*cloud+.24f*grain+.11f*dust)+V{.009f,.004f,.003f}*sat(grain);
+    float scratches=sat((periodic(u,v,9,104,61)-.86f)*9.f);
+    float wear=sat((grain+.35f*dust-.41f)*10);
+    return mix(base*(1+.14f*cloud+.15f*grain+.12f*dust),V{.34f,.31f,.29f},.12f*wear+.14f*scratches);
+}
+
+static bool tile() {
+    unsigned kind,size;
+    float rgb[3];
+    if(fread(&kind,4,1,stdin)!=1 || fread(&size,4,1,stdin)!=1 ||
+       fread(rgb,4,3,stdin)!=3 || (size!=64 && size!=128 && size!=256)) return false;
+    std::vector<unsigned char> pixels(size*size*3);
+    for(unsigned y=0;y<size;y++) for(unsigned x=0;x<size;x++) {
+        V value=finishTile(kind,V{rgb[0],rgb[1],rgb[2]},(x+.5f)/size,(y+.5f)/size);
+        for(int i=0;i<3;i++) pixels[3*(y*size+x)+i]=std::lround(255*std::pow(sat(value[i]),1.f/2.2f));
+    }
+    return fwrite(pixels.data(),1,pixels.size(),stdout)==pixels.size();
+}
+
+int main(int argc,char **argv) {
+    if(argc==2 && !std::strcmp(argv[1],"--visibility")) {
+        unsigned count;
+        return fread(&count,sizeof count,1,stdin)==1 && vertex_visibility(count) ? 0 : 1;
+    }
+    if(argc==2 && !std::strcmp(argv[1],"--tile")) return tile() ? 0 : 1;
+    unsigned header[2];
+    if(fread(header,sizeof header,1,stdin)!=1 || (header[0]!=128 && header[0]!=256 && header[0]!=512)) return 1;
     std::vector<unsigned char> out(header[0]*header[0]*3,60);
     unsigned labelCount;
     if(fread(&labelCount,sizeof labelCount,1,stdin)!=1 || labelCount>256) return 1;
     std::vector<Label> labels(labelCount);
     for(auto &label:labels) {
+        if(fread(&label.design,sizeof(unsigned),1,stdin)!=1 || label.design>Label::Dial) return 1;
         unsigned size[2];
         if(fread(size,sizeof size,1,stdin)!=1 || size[0]>512 || size[1]>512) return 1;
         label.width=size[0];
         label.height=size[1];
         label.coverage.resize(label.width*label.height);
-        if(fread(label.coverage.data(),1,label.coverage.size(),stdin)!=label.coverage.size()) return 1;
+        if(!label.coverage.empty() && fread(label.coverage.data(),1,label.coverage.size(),stdin)!=label.coverage.size()) return 1;
     }
-    for(unsigned count:{header[1],header[2]}) if(count) {
-        if(count>65535) return 1;
-        std::vector<Face> faces(count);
-        if(fread(faces.data(),sizeof(Face),count,stdin)!=count) return 1;
-        bake(faces,header[0],out,labels);
-    }
-    return fwrite(out.data(),1,out.size(),stdout)==out.size()?0:1;
+    if(!header[1] || header[1]>65535) return 1;
+    std::vector<Face> faces(header[1]);
+    if(fread(faces.data(),sizeof(Face),faces.size(),stdin)!=faces.size()) return 1;
+    bake(faces,header[0],out,labels);
+    if(fwrite(out.data(),1,out.size(),stdout)!=out.size()) return 1;
+    return 0;
 }

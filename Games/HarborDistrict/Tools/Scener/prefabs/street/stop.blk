@@ -1,0 +1,6 @@
+<prefab up="y" front="+z">
+  <box name="post_part1" color="0.283 0.28 0.278" pos="0 2 0" size="19 4 19"/>
+  <box name="post_part2" color="0.283 0.28 0.278" pos="0 11 0" size="10.3 15 10.3"/>
+  <box name="post_part3" color="0.283 0.28 0.278" pos="0 100 0" size="6.1 197 6.1"/>
+  <box name="post_stop_12" color="0.283 0.28 0.278" pos="0 224 0" size="46 54 4.6"/>
+</prefab>

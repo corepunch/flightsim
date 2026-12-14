@@ -1,0 +1,93 @@
+<library>
+  <!-- All seat modules face +Z. Dimensions and pitches are in centimetres. -->
+  <define name="lounge-side">
+    <group>
+      <box name="walnut_frontLeg" material="wood_walnut" size="6 60 7" pos="0 30 33" rot="-7 0 0"/>
+      <box name="walnut_rearLeg" material="wood_walnut" size="6 60 7" pos="0 30 -33" rot="7 0 0"/>
+      <box name="walnut_side" material="wood_walnut" size="7 10 81" pos="0 26 0"/>
+      <rect name="walnut_arm" material="wood_walnut" size="10 85" pos="0 60 1" rot="-90 0 0">
+        <fillet radius="4" segments="2"/><extrude amount="5"/><bevel amount="0.9" bevelSegments="1"/>
+      </rect>
+    </group>
+  </define>
+  <define name="lounge-side-far">
+    <group>
+      <box name="walnut_frontLeg" material="wood_walnut" size="6 60 7" pos="0 30 33" rot="-7 0 0"/>
+      <box name="walnut_rearLeg" material="wood_walnut" size="6 60 7" pos="0 30 -33" rot="7 0 0"/>
+      <box name="walnut_arm" material="wood_walnut" size="10 5 85" pos="0 60 1"/>
+    </group>
+  </define>
+  <define name="lounge-frame">
+    <param name="width"/>
+    <group>
+      <box name="walnut_rail" material="wood_walnut" size="${width} 9 78" pos="0 26 1"/>
+      <box name="walnut_back" material="wood_walnut" size="{${width}-1} 57 5" pos="0 56 -36" rot="-12 0 0"/>
+    </group>
+  </define>
+  <define name="lounge-seat">
+    <group>
+      <rect name="jacquard_seat" color="0.33 0.427 0.34" size="73.6 72" pos="0 38 8" rot="-90 0 0">
+        <fillet radius="7" segments="2"/><extrude amount="17"/><bevel amount="3" bevelSegments="1"/>
+      </rect>
+      <rect name="jacquard_back" color="0.33 0.427 0.34" size="73.2 55" pos="0 70 -25.6" rot="-12 0 0">
+        <fillet radius="7" segments="2"/><extrude amount="19"/><bevel amount="4" bevelSegments="1"/>
+      </rect>
+    </group>
+  </define>
+  <define name="lounge-seat-far">
+    <group>
+      <box name="jacquard_seat" color="0.33 0.427 0.34" size="73.6 17 72" pos="0 38 8"/>
+      <box name="jacquard_back" color="0.33 0.427 0.34" size="73.2 55 19" pos="0 70 -25.6" rot="-12 0 0"/>
+    </group>
+  </define>
+
+  <!-- Rolled arms wrap the front corners. Three upholstered channels per place. -->
+  <define name="club-frame">
+    <param name="width"/>
+    <group>
+      <box name="ebony_plinth" material="wood_dark" pos="0 6 0" size="{${width}-12} 12 82"/>
+      <box name="oxblood_base" color="0.57 0.209 0.165" pos="0 20 0" size="${width} 19 92"/>
+      <box name="oxblood_backing" color="0.57 0.209 0.165" pos="0 48 -38" size="{${width}-42} 62 14"/>
+    </group>
+  </define>
+  <define name="club-arm">
+    <group>
+      <rect name="oxblood_arm" color="0.57 0.209 0.165" pos="0 46.5 0" size="22 45">
+        <fillet radius="8" segments="2"/><extrude amount="94"/><bevel amount="2" bevelSegments="1"/>
+      </rect>
+      <rect name="oxblood_roll" color="0.57 0.209 0.165" pos="0 64 0.5" size="26 21">
+        <fillet radius="10" segments="3"/><extrude amount="96"/><bevel amount="3" bevelSegments="1"/>
+      </rect>
+    </group>
+  </define>
+  <define name="club-arm-far">
+    <group>
+      <rect name="oxblood_arm" color="0.57 0.209 0.165" pos="0 49 0.5" size="26 51">
+        <fillet radius="9" segments="1"/><extrude amount="96"/>
+      </rect>
+    </group>
+  </define>
+  <define name="club-channel">
+    <group>
+      <rect name="oxblood_pad" color="0.57 0.209 0.165" pos="0 64 -26" size="28.8 51" rot="-9 0 0">
+        <fillet radius="5" segments="1"/><extrude amount="19"/><bevel amount="3" bevelSegments="1"/>
+      </rect>
+    </group>
+  </define>
+  <define name="club-seat">
+    <group>
+      <rect name="oxblood_seat" color="0.57 0.209 0.165" pos="0 38 12" size="86.4 71" rot="-90 0 0">
+        <fillet radius="6" segments="2"/><extrude amount="19"/><bevel amount="3.6" bevelSegments="1"/>
+      </rect>
+      <club-channel pos="-29 0 0"/><club-channel/><club-channel pos="29 0 0"/>
+    </group>
+  </define>
+  <define name="club-seat-far">
+    <group>
+      <box name="oxblood_seat" color="0.57 0.209 0.165" pos="0 38 12" size="86.4 19 71"/>
+      <rect name="oxblood_pad" color="0.57 0.209 0.165" pos="0 64 -26" size="86.6 51" rot="-9 0 0">
+        <fillet radius="5" segments="1"/><extrude amount="19"/>
+      </rect>
+    </group>
+  </define>
+</library>

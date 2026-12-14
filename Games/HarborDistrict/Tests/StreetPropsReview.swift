@@ -71,20 +71,52 @@ import AppKit
         }
         precondition(propNodes == 7 && triangles <= 9_000,"Street foreground budget exceeded: \(triangles)")
         print("Street kit: \(propNodes) placements / \(triangles) near triangles.")
+        var finishes = [String:SCNMaterial]()
+        func total(_ mesh: SCNGeometry) -> Int {
+            mesh.elements.reduce(0) { $0 + $1.primitiveCount }
+        }
         func checkBake(_ geometry: SCNGeometry, _ far: SCNGeometry?) {
-            let material = geometry.firstMaterial!
-            let atlas = material.diffuse.contents as! CGImage
-            precondition(atlas.width == atlas.height && [256,512].contains(atlas.width))
-            let inset: Float = 3 / Float(atlas.width)
-            if let far { precondition(far.firstMaterial === material) }
             for level in [geometry,far].compactMap({$0}) {
+                precondition(level.materials.count == level.elements.count)
+                precondition(Set(level.materials.map { $0.name! }).count == level.elements.count)
+                for m in level.materials {
+                    let name = m.name!
+                    if let seen = finishes[name] { precondition(seen === m) }
+                    finishes[name] = m
+                    let image = m.diffuse.contents as! CGImage
+                    let tiled = name != "books" && name != "signs"
+                    let small = ["black","brass","cream","glass","post"].contains(name)
+                    let edge = !tiled || name == "fabric" ? 256 : (small ? 64 : 128)
+                    precondition(image.width == edge && image.height == edge)
+                    precondition((m.diffuse.wrapS == .repeat) == tiled && (m.diffuse.wrapT == .repeat) == tiled)
+                }
                 let uv = level.sources(for:.texcoord)[0]
-                precondition(level.sources(for:.color).isEmpty,"AO and material color belong in the bake")
-                uv.data.withUnsafeBytes { bytes in
-                    for i in 0..<uv.vectorCount {
-                        for j in 0..<2 {
-                            let t = bytes.loadUnaligned(fromByteOffset:uv.dataOffset+i*uv.dataStride+4*j,as:Float.self)
-                            precondition(t >= inset && t <= 1-inset,"UV outside material bounds")
+                let colors = level.sources(for:.color)
+                precondition(colors.count == 1 && colors[0].vectorCount == uv.vectorCount)
+                let ao = colors[0]
+                precondition(ao.componentsPerVector == 4 && ao.bytesPerComponent == 4 && ao.usesFloatComponents)
+                ao.data.withUnsafeBytes { bytes in
+                    var low: Float = 1, high: Float = 0
+                    for i in 0..<ao.vectorCount {
+                        let v = bytes.loadUnaligned(fromByteOffset:ao.dataOffset+i*ao.dataStride,as:SIMD4<Float>.self)
+                        precondition(v.x == v.y && v.y == v.z && v.w == 1 && (0...1).contains(v.x))
+                        low = min(low,v.x)
+                        high = max(high,v.x)
+                    }
+                    precondition(low < high,"Missing vertex occlusion")
+                }
+                for (element,m) in zip(level.elements,level.materials) {
+                    let tiled = m.diffuse.wrapS == .repeat
+                    element.data.withUnsafeBytes { indices in
+                        uv.data.withUnsafeBytes { bytes in
+                            for k in 0..<(3*element.primitiveCount) {
+                                let i = Int(indices.loadUnaligned(fromByteOffset:2*k,as:UInt16.self))
+                                precondition(i < uv.vectorCount)
+                                for j in 0..<2 {
+                                    let t = bytes.loadUnaligned(fromByteOffset:uv.dataOffset+i*uv.dataStride+4*j,as:Float.self)
+                                    precondition(t.isFinite && (tiled || (t >= 3.0/256 && t <= 253.0/256)))
+                                }
+                            }
                         }
                     }
                 }
@@ -95,7 +127,7 @@ import AppKit
             checkBake(mesh.near,mesh.far)
         }
         let bench = v.scene.rootNode.childNode(withName:"Street:bench",recursively:true)!
-        let nearCount = bench.geometry!.elements[0].primitiveCount
+        let nearCount = total(bench.geometry!)
         var fixtures = 0
         for room in w.city.interiors {
             let root = v.scene.rootNode.childNode(withName:"Interior:"+room.lot.placementID,recursively:true)!
@@ -115,17 +147,23 @@ import AppKit
             }
             for part in pieces {
                 let model = part.geometry!, lod = model.levelsOfDetail!.first!.geometry!
-                precondition(lod.elements[0].primitiveCount < model.elements[0].primitiveCount)
+                precondition(total(lod) < total(model))
                 checkBake(model,lod)
                 fixtures += 1
             }
+        }
+        precondition(finishes.count == 20)
+        let cabinet = StreetPropRenderer.Mesh("cabinet").near
+        for mesh in [bench.geometry!,cabinet] {
+            precondition(mesh.materials.contains { $0 === finishes["wood2"] })
         }
         print("Checked \(fixtures) furniture meshes across \(w.city.interiors.count) walk-in interiors.")
         w.player.position = Vec(500,500)
         v.update(world:w,dt:0)
         checkPropTransforms("far")
-        precondition(bench.isHidden && bench.geometry!.elements[0].primitiveCount < nearCount)
-        func shot(_ name:String,_ eye:SIMD3<Float>,_ target:SIMD3<Float>,_ fov:CGFloat) throws {
+        precondition(bench.isHidden && total(bench.geometry!) < nearCount)
+        func shot(_ name:String,_ eye:SIMD3<Float>,_ target:SIMD3<Float>,_ fov:CGFloat,
+                  override: (SCNNode, SCNGeometry)? = nil) throws {
             w.player.position=Vec(eye.x,eye.z)
             let delta=target-eye
             w.cameraYaw=bearing(Vec(delta.x,delta.z))
@@ -134,11 +172,68 @@ import AppKit
             v.camera.simdLook(at:target,up:[0,1,0],localFront:[0,0,-1])
             v.worldScene.update(forCamera:v.camera,viewport:.zero,time:0)
             v.camera.camera?.fieldOfView=fov
+            // Hold the camera fixed across detail levels and lighting passes.
+            let selected = override?.0.geometry
+            if let (node,model) = override { node.geometry = model }
+            defer { override?.0.geometry = selected }
             let image=r.snapshot(atTime:0,with:CGSize(width:1360,height:768),antialiasingMode:.multisampling4X)
             guard let tiff=image.tiffRepresentation,let rep=NSBitmapImageRep(data:tiff),
                   let data=rep.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to:output.appendingPathComponent("Harbor-\(name).png"))
         }
+        func withoutAO(_ model: SCNGeometry) -> SCNGeometry {
+            let plain = SCNGeometry(sources:model.sources.filter { $0.semantic != .color },
+                                    elements:model.elements)
+            plain.materials = model.materials
+            return plain
+        }
+        var bins = [(SCNNode,SCNGeometry)]()
+        var seats = [(SCNNode,SCNGeometry)]()
+        v.scene.rootNode.enumerateChildNodes { node,_ in
+            if node.name == "Street:bin" || node.name == "Street:pierBin" {
+                bins.append((node,node.geometry!))
+            }
+            if node.name == "Street:pierBench" || node.name == "Street:transitBench" {
+                seats.append((node,node.geometry!))
+            }
+        }
+        // Anchor comparisons to the sites even when the bin model changes.
+        let mercerBin = w.city.district.furnishings.first { $0.kind == .bin }!.center
+        let pierSeats = w.furnishings.filter { $0.kind == .pierBench }
+        for (i,(bin,far)) in bins.enumerated() {
+            let p = bin.simdWorldPosition
+            let center = Vec(p.x,p.z)
+            let pier = pierSeats.contains { distance($0.center,center)<2 }
+            let mercer = distance(mercerBin,center)<0.001
+            let name = mercer ? "Bin-Mercer" : "Bin-\(i)"
+            let eye = bin.simdConvertPosition([0.89,1.21,1.52],to:nil)
+            let target = bin.simdConvertPosition([0,0.5,0],to:nil)
+            try shot(name,eye,target,36)
+            precondition(total(bin.geometry!)>total(far))
+            try shot(name+"-LOD",eye,target,36,override:(bin,far))
+            if mercer || pier {
+                let above = bin.simdConvertPosition([-0.25,1.91,0.64],to:nil)
+                try shot(name+"-Opening",above,bin.simdConvertPosition([0,0.82,0],to:nil),38)
+            }
+        }
+        for (i,(seat,far)) in seats.enumerated() {
+            let name = String(seat.name!.dropFirst(7))+"-\(i)"
+            let target = seat.simdConvertPosition([0,seat.name == "Street:pierBench" ? 0.26 : 0.44,0],to:nil)
+            let eye = seat.simdConvertPosition([-1.38,1.43,2.52],to:nil)
+            try shot(name,eye,target,28)
+            precondition(total(seat.geometry!)>total(far))
+            try shot(name+"-LOD",eye,target,28,override:(seat,far))
+        }
+        let benchTarget = bench.simdConvertPosition([0,0.44,0],to:nil)
+        let benchEye = bench.simdConvertPosition([-1.28,1.56,2.92],to:nil)
+        let distantBench = bench.geometry!
+        try shot("Bench",benchEye,benchTarget,28)
+        precondition(total(bench.geometry!) == nearCount)
+        try shot("Bench-LOD",benchEye,benchTarget,28,override:(bench,distantBench))
+        let closeEye = bench.simdConvertPosition([-0.53,1.22,0.86],to:nil)
+        let slats = bench.simdConvertPosition([0,0.48,0.01],to:nil)
+        try shot("Bench-Slats",closeEye,slats,38)
+        try shot("Bench-Slats-NoAO",closeEye,slats,38,override:(bench,withoutAO(bench.geometry!)))
         try shot("Mercer-Transit",[-2.15,1.85,-17],[-7.1,1.0,-11.85],52)
         try shot("Mercer-Distant",[0.5,2.4,14],[-6.4,1.15,-11.85],33)
         try shot("Mercer-Service",[-23,2.2,-0.05],[-24.7,1.15,-8.0],62)
@@ -156,8 +251,54 @@ import AppKit
             let target = vec(home.world(item.center),item.height/2+0.12)
             try shot(item.kind.rawValue,SIMD3<Float>(eye),SIMD3<Float>(target),57)
         }
+        let suites: [(GroundFloor.Fixture,GroundFloor.Fixture,String)] = [
+            (.sofa,.armchair,"Velvet"),(.clubSofa,.clubChair,"Club"),(.loungeSofa,.loungeChair,"Lounge")]
+        func reviewSeating(_ room: GroundFloor, _ sofa: GroundFloor.Fixture,
+                           _ chair: GroundFloor.Fixture, _ style: String) throws {
+            let item = room.fixtures.first { $0.kind == sofa }!
+            let side: Float = item.center.x < 0 ? 1 : -1
+            let eye = SIMD3<Float>(vec(room.world(item.center+Vec(side*4.05,2.15)),1.57))
+            let at = SIMD3<Float>(vec(room.world(item.center+Vec(side*0.8,-0.54)),0.64))
+            let root = v.scene.rootNode.childNode(withName:"Interior:"+room.lot.placementID,recursively:true)!
+            let table = room.fixtures.first { [.table,.tulipTable,.ovalTable,.sledTable].contains($0.kind) }!
+            let group = [sofa,chair,table.kind].map { kind in
+                root.childNodes.first { $0.name == "Fixture:"+kind.rawValue }!
+            }
+            let models = group.map { $0.geometry! }
+            let reach: Float = table.kind == .table ? 2.2 : 1.7
+            let close = SIMD3<Float>(vec(room.world(table.center+Vec(side*reach,1.03)),1.18))
+            let top = SIMD3<Float>(vec(room.world(table.center),0.44))
+            try shot("Table-"+style,close,top,37)
+            if table.kind == .tulipTable {
+                let node = group[2], model = models[2]
+                try shot("Table-"+style+"-NoAO",close,top,37,override:(node,withoutAO(model)))
+                // The seat-level shot exposes downward-facing brass and the foot.
+                let low = SIMD3<Float>(vec(room.world(table.center+Vec(side*1.25,0.65)),0.34))
+                let foot = SIMD3<Float>(vec(room.world(table.center),0.35))
+                try shot("Pedestal-"+style,low,foot,35)
+                try shot("Pedestal-"+style+"-NoAO",low,foot,35,override:(node,withoutAO(model)))
+            }
+            try shot("Seating-"+style,eye,at,43)
+            for (node,model) in zip(group,models) { node.geometry = model.levelsOfDetail!.first!.geometry! }
+            defer { for (node,model) in zip(group,models) { node.geometry = model } }
+            try shot("Table-"+style+"-LOD",close,top,37)
+            try shot("Seating-"+style+"-LOD",eye,at,43)
+        }
+        for (sofa,chair,style) in suites {
+            let places = w.city.interiors.filter { room in
+                room.fixtures.contains { $0.kind == chair } && !room.fixtures.contains { $0.kind == .table }
+            }
+            let home = places.first { $0.lot.business == nil }!
+            let other = places.first { $0.lot.business != nil } ?? places.last!
+            precondition(other.lot.placementID != home.lot.placementID)
+            try reviewSeating(home,sofa,chair,style)
+            try reviewSeating(other,sofa,chair,style+"-Second")
+        }
+        let wide = w.city.interiors.first { $0.fixtures.contains { $0.kind == .table } }!
+        let original = suites.first { suite in wide.fixtures.contains { $0.kind == suite.1 } }!
+        try reviewSeating(wide,original.0,original.1,"Shelf")
         // Review the distant silhouette at the same angle without a wall obscuring it.
-        let hotel = w.city.interiors.first { $0.lot.business?.sign?.use == .hotel }!
+        let hotel = w.city.interiors.first { $0.lot.business?.sign == .palmCourt }!
         let office = w.city.interiors.first { $0.lot.business?.sign?.use == .agency }!
         let views: [(GroundFloor, GroundFloor.Fixture, String)] = [
             (home,.sofa,"Apartment-Sofa"),(hotel,.sofa,"Lobby-Sofa"),
@@ -173,6 +314,12 @@ import AppKit
             let eye = SIMD3<Float>(vec(room.world(item.center+offset),kind == .cabinet ? 1.94 : 1.35))
             let target = SIMD3<Float>(vec(room.world(item.center),kind == .cabinet ? 1.29 : 0.66))
             try shot(name,eye,target,48)
+            if room.lot.placementID == home.lot.placementID {
+                // Hold material and camera fixed to isolate vertex visibility.
+                node.geometry = withoutAO(model)
+                try shot(name+"-NoAO",eye,target,48)
+                node.geometry = model
+            }
             if kind == .cabinet {
                 let shelf = item.center+Vec(0,side*1.24)
                 let close = vec(room.world(shelf+Vec(side*1.22,-side*0.08)),1.28)

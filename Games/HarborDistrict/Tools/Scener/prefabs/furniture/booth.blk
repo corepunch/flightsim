@@ -1,0 +1,27 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_light/>
+  <use-wood_dark/>
+  <box name="ebony_part1" material="wood_dark" pos="0 19.6 -71" size="218 39.2 49.2"/>
+  <rect name="oxblood_round2" color="0.57 0.209 0.165" pos="-57 42 -69.5" rot="-90 0 0" size="113.8 55"><fillet radius="7.2" segments="1"/><extrude amount="19.7"/><bevel amount="3.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round2" color="0.57 0.209 0.165" pos="57 42 -69.5" rot="-90 0 0" size="113.8 55"><fillet radius="7.2" segments="1"/><extrude amount="19.7"/><bevel amount="3.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="-85.5 82.3 -84.1" rot="-94.870141 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="-28.5 82.3 -84.1" rot="-94.870141 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="28.5 82.3 -84.1" rot="-94.870141 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="85.5 82.3 -84.1" rot="-94.870141 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <box name="brass_part4" color="0.768 0.587 0.343" pos="0 28.1 -45.6" size="218 2.2 2.1"/>
+  <box name="ebony_part1" material="wood_dark" pos="0 19.6 71" size="218 39.2 49.2"/>
+  <rect name="oxblood_round2" color="0.57 0.209 0.165" pos="-57 42 69.5" rot="-90 0 0" size="113.8 55"><fillet radius="7.2" segments="1"/><extrude amount="19.7"/><bevel amount="3.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round2" color="0.57 0.209 0.165" pos="57 42 69.5" rot="-90 0 0" size="113.8 55"><fillet radius="7.2" segments="1"/><extrude amount="19.7"/><bevel amount="3.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="-85.5 82.3 84.1" rot="-85.129859 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="-28.5 82.3 84.1" rot="-85.129859 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="28.5 82.3 84.1" rot="-85.129859 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <rect name="oxblood_round3" color="0.57 0.209 0.165" pos="85.5 82.3 84.1" rot="-85.129859 0 0" size="56.6 19"><fillet radius="4.7" segments="1"/><extrude amount="69.9"/><bevel amount="2.1" bevelSegments="1"/></rect>
+  <box name="brass_part4" color="0.768 0.587 0.343" pos="0 28.1 45.6" size="218 2.2 2.1"/>
+  <rect name="iron_round5" color="0.215 0.247 0.265" pos="-56.8 3.6 0" rot="-90 0 0" size="40 44"><fillet radius="6" segments="1"/><extrude amount="7.2"/></rect>
+  <rect name="steel_round6" color="0.57 0.604 0.629" pos="-56.8 38 0" rot="-90 0 0" size="10.4 10.4"><fillet radius="3.4" segments="1"/><extrude amount="68"/></rect>
+  <rect name="iron_round5" color="0.215 0.247 0.265" pos="56.8 3.6 0" rot="-90 0 0" size="40 44"><fillet radius="6" segments="1"/><extrude amount="7.2"/></rect>
+  <rect name="steel_round6" color="0.57 0.604 0.629" pos="56.8 38 0" rot="-90 0 0" size="10.4 10.4"><fillet radius="3.4" segments="1"/><extrude amount="68"/></rect>
+  <rect name="brass_round7" color="0.768 0.587 0.343" pos="0 71.9 0" rot="-90 0 0" size="199 73.5"><fillet radius="8" segments="1"/><extrude amount="6.2"/></rect>
+  <rect name="oak_round8" material="wood_light" pos="0 75.8 0" rot="-90 0 0" size="200 74.2"><fillet radius="8.4" segments="1"/><extrude amount="4.4"/><bevel amount="0.9" bevelSegments="1"/></rect>
+</prefab>

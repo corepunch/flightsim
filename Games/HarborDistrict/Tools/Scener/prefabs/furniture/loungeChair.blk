@@ -1,0 +1,9 @@
+<prefab up="y" front="+z">
+  <include src="../../wood.xml"/>
+  <use-wood_walnut/>
+  <include src="../../seating.xml"/>
+  <lounge-frame width="80"/>
+  <lounge-side pos="-41 0 0"/>
+  <lounge-side pos="41 0 0"/>
+  <lounge-seat pos="0 0 0"/>
+</prefab>

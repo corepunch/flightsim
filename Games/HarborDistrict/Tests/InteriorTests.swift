@@ -24,7 +24,29 @@ enum InteriorTests {
         }
         w.player.position = terrace.center
         precondition(w.indoors && w.clear(terrace.center,radius:0.38))
+        let chairs: [GroundFloor.Fixture:GroundFloor.Fixture] = [
+            .armchair:.sofa, .loungeChair:.loungeSofa, .clubChair:.clubSofa]
+        let tables: Set<GroundFloor.Fixture> = [.table,.tulipTable,.ovalTable,.sledTable]
+        var tableCounts = [GroundFloor.Fixture:Int]()
+        var seen = Set<GroundFloor.Fixture>()
         for room in w.city.interiors {
+            let items = room.fixtures
+            for (i,piece) in items.enumerated() where chairs[piece.kind] != nil || tables.contains(piece.kind) {
+                if tables.contains(piece.kind) { tableCounts[piece.kind,default:0] += 1 }
+                else {
+                    seen.insert(piece.kind)
+                    precondition(items.contains { $0.kind == chairs[piece.kind] && $0.center.x*piece.center.x > 0 })
+                }
+                let half = piece.size/2
+                precondition(abs(piece.center.x)+half.x <= room.half.x-GroundFloor.wall)
+                precondition(abs(piece.center.x)-half.x >= GroundFloor.door)
+                precondition(abs(piece.center.y-room.furnishingCenter)+half.y <= room.straightDepth/2)
+                for (j,other) in items.enumerated() where i != j {
+                    let span = (piece.size+other.size)/2
+                    let delta = other.center-piece.center
+                    precondition(abs(delta.x)>span.x || abs(delta.y)>span.y,"Furniture blocked at \(room.lot.placementID)")
+                }
+            }
             if let sign = room.lot.business?.sign {
                 precondition(room.lot.inlandDistance <= 40)
                 let fixture: GroundFloor.Fixture
@@ -47,6 +69,8 @@ enum InteriorTests {
             for _ in 0..<14 { _ = w.tick(Intent(move:[0,-1]),dt:dt) }
             precondition(!w.indoors && distance(w.player.position,door)<1.1)
         }
+        precondition(seen == Set(chairs.keys))
+        precondition(tables.allSatisfy { tableCounts[$0,default:0] >= 2 })
         var scene = BankScene(room:w.bank!.room)
         precondition(scene.cashAtBank)
         let witness = scene.room.entry+scene.room.normal*3

@@ -354,7 +354,9 @@ struct HarborPavement {
 /// Shared by rendering and collision; visual LOD never changes these footprints.
 struct HarborStreetFurnishing {
     enum Kind: String, Decodable, CaseIterable {
-        case bench, bin, stop, utility, crate, lamp, hydrant, phone, meter, news
+        case bench, pierBench, transitBench, bin, pierBin, stop, utility, crate, lamp, hydrant, phone, meter, news
+
+        var isBench: Bool { self == .bench || self == .pierBench || self == .transitBench }
     }
     let kind: Kind
     let center, half: Vec
@@ -384,8 +386,12 @@ struct HarborStreetFurnishing {
                     let east = column == 1
                     let x = east ? high.x-0.49 : low.x+0.49
                     let angle: Float = east ? .pi/2 : -.pi/2
-                    add(.bench,[x,mid.y-2.7],[0.31,0.92],angle)
-                    add(.bin,[x,mid.y-1.10],[0.29,0.29],angle)
+                    // Keep the 1.84 m bench bay on both walks. The end blocks
+                    // get open pier seating opposite the steel transit seats.
+                    let endBlock = row == 0 || row == roads.count-2
+                    let seat: Kind = endBlock ? (east ? .pierBench : .transitBench) : (east ? .transitBench : .bench)
+                    add(seat,[x,mid.y-2.7],[0.31,0.92],angle)
+                    add(seat == .pierBench ? .pierBin : .bin,[x,mid.y-1.10],[0.29,0.29],angle)
                     if row.isMultiple(of:2) {
                         add(.news,[x,mid.y+3.1],[0.24,0.29],-angle)
                     } else {

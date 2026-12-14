@@ -76,6 +76,11 @@ states, motion sets, city placement, renderer ownership and priorities.
 - **Use scripts to build and convert assets.** Harbor's model pipeline
   must not require Blender or ship editable DCC assets. Keep source
   photos, reference models, and authoring scripts outside runtime data.
+- **Build street props and furniture as [Scener prefabs](Tools/STREET_PROPS.md).**
+  Keep metric UVs for the entire model, including decorative lettering.
+  Map shared full-colour materials at 160 texels per metre. Repeat grain along
+  boards. Pack printed graphics once across both levels of detail. Reserve
+  vertex colour for grayscale visibility so copies can shade independently.
 - **Use real fonts for text printed on models.** For book titles, labels
   and other surface lettering, rasterize the type at its final size inside
   the existing UVs. Preserve the font's proportions and spacing. Never
