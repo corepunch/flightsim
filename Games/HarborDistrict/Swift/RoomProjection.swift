@@ -28,7 +28,8 @@ enum RoomProjection {
             float3 ray = (scn_frame.inverseViewTransform * float4(reflect(-v,n),0.0)).xyz;
             float3 city = streetMap.sample(env,float3(ray.x,ray.y,-ray.z),level(0.28)).rgb;
             float edge = 1.0-saturate(dot(v,n));
-            float alpha = 0.115 + 0.68*edge*edge*edge;
+            // In daylight the sky reflection veils even a head-on view of the room.
+            float alpha = 0.40 + 0.48*edge*edge*edge;
             float3 reflected = city*float3(0.92,1.02,1.09)+float3(0.009,0.016,0.025);
             // Integer UV components encode exposure and wear around each local pane.
             float2 code = _surface.diffuseTexcoord;

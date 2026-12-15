@@ -39,8 +39,10 @@ extension ElevationBuilder {
             side(batch,material,l,b,t,z,jamb)
             side(batch,material,r,b,t,jamb,z)
             slab(batch,material,l,r,t,rail,z)
-            if ground { slab(batch,material,l,r,b,z,rail) }
-            else { ledge(batch,l,r,b,0.08,0.06,inset) }
+            if layout != 0 { slab(batch,material,l,r,b,z,rail) }
+        }
+        if layout == 0 {
+            ledge(batch,l-0.065,r+0.065,b,0.16,0.105,inset)
         }
         frame(batch,l,r,b,t,pane,layout,material)
     }
@@ -71,7 +73,20 @@ extension ElevationBuilder {
             slab(batch,material,l,r,b+y,front,edge)
             slab(batch,material,l,r,b+y+height,edge,front)
         }
-        if layout==0 { stile(w/2); return }
+        if layout==0 {
+            let edge: Float = 0.055
+            panel(batch,material,l,l+edge,b,t,front)
+            panel(batch,material,r-edge,r,b,t,front)
+            panel(batch,material,l+edge,r-edge,b,b+edge,front)
+            if w>=1.5 && w>=h*0.7 {
+                let x = (l+r)/2
+                fin(batch,material,x-0.032,x+0.032,b+edge,t-edge,front,pane)
+            } else if h>1.65 {
+                rail(h*0.72)
+            }
+            panel(batch,material,l+edge,r-edge,t-edge,t,front)
+            return
+        }
         if layout==1 || layout==2 {
             let n = layout==1 ? 3 : 2
             for i in 1..<n { stile(w*Float(i)/Float(n)) }
