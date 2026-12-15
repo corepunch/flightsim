@@ -1,4 +1,6 @@
 [Bb]uild/
+/generated_images/
+/Website/kestrel-trailer.mp4
 /references/ace-combat-4/
 /references/ace-combat-5/
 /references/cannon-spike-usa/
