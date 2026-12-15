@@ -42,7 +42,9 @@ enum StreetBlockRenderer {
 
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
-    private static func roadMaterial(ribbon: Bool = false) -> SCNMaterial {
+    private enum Pattern { case circle, ribbon, lanes, marking, cycle }
+
+    private static func roadMaterial(_ pattern: Pattern) -> SCNMaterial {
         let mat = material("asphalt",file:"asphalt.jpg",
                            tilePixels:ArchitecturePhotos.tilePixels)
         let circle = HarborCircle.market
@@ -51,19 +53,57 @@ enum StreetBlockRenderer {
         mat.setValue(detail,forKey:"aggregate")
         // The first UV axis of a ribbon measures signed metres from its
         // centre. Its tracks follow the bend, including on the bridge deck.
-        let trafficPattern = ribbon ? """
+        let trafficPattern: String
+        var arguments = "", finish = ""
+        switch pattern {
+        case .ribbon:
+            trafficPattern = """
         float across = abs(_surface.diffuseTexcoord.x) * 2.0;
         float grit = smoothstep(3.55,4.35,across);
         float track = abs(abs(across-2.7)-0.78);
         float traffic = 1.0-smoothstep(0.04,0.52,track);
-        """ : """
+        """
+        case .circle:
+            trafficPattern = """
         float radial = distance(p,float2(\(circle.center.x),\(circle.center.y)));
         float grit = 1.0-smoothstep(0.0,0.47+wear*0.65,radial-\(circle.island));
         float traffic = 1.0-smoothstep(0.02,0.57,abs(abs(radial-7.9)-0.78));
         """
+        case .lanes, .marking, .cycle:
+            // City UVs measure signed lane widths from the centre and the
+            // lane count. Keep the aggregate continuous through intersections.
+            let tar = SCNMaterialProperty(contents:mat.diffuse.contents!)
+            tar.mipFilter = .linear
+            mat.setValue(tar,forKey:"tar")
+            mat.diffuse.contentsTransform = SCNMatrix4Identity
+            arguments = "texture2d<float> tar;"
+            trafficPattern = """
+        float2 lanes = _surface.diffuseTexcoord;
+        float edge = 0.5*lanes.y-abs(lanes.x);
+        float grit = smoothstep(-0.15,0.02,edge)*(1.0-smoothstep(0.02,0.24+0.12*wear,edge));
+        float tyre = abs(abs(fract(lanes.x+0.5*lanes.y)-0.5)-0.245);
+        float traffic = (1.0-smoothstep(0.02,0.155,tyre))*smoothstep(0.02,0.2,edge);
+        constexpr sampler roadTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
+        float3 rock = tar.sample(roadTile,p*0.5).rgb;
+        _surface.diffuse.rgb = rock*(0.78+0.26*wear);
+        """
+            if pattern == .marking {
+                mat.setValue(whitePaint.diffuse,forKey:"marking")
+                arguments += "\ntexture2d<float> marking;"
+                finish = """
+        float4 chips = marking.sample(roadTile,uv/1.82).rgba;
+        float coverage = saturate(chips.a*(1.15-0.32*traffic)*(0.76+0.32*wear));
+        float3 ivory = chips.rgb/max(0.1,chips.a);
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
+        """
+            } else if pattern == .cycle {
+                finish = "_surface.diffuse.rgb *= mix(float3(0.76,0.15,0.10),float3(0.9,0.42,0.29),wear);"
+            }
+        }
         mat.shaderModifiers = [.surface:"""
         #pragma arguments
         texture2d<float> aggregate;
+        \(arguments)
         #pragma body
         constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
@@ -76,12 +116,16 @@ enum StreetBlockRenderer {
         float grade = (0.88+0.32*wear+0.14*grain)*(1.0-traffic*(0.09+0.19*grain));
         float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
+        \(finish)
         """]
         return mat
     }
 
-    static let ribbonAsphalt = roadMaterial(ribbon:true)
-    static let asphalt = roadMaterial()
+    static let ribbonAsphalt = roadMaterial(.ribbon)
+    static let asphalt = roadMaterial(.circle)
+    static let cityLanes = roadMaterial(.lanes)
+    static let cityPaint = roadMaterial(.marking)
+    static let cycleLane = roadMaterial(.cycle)
     static func cityAsphalt(extent: Float) -> SCNMaterial {
         // SCNPlane has 0...1 UVs, unlike street meshes authored in metres.
         return SurfaceTile.fitted(asphalt,metresPerUV:Vec(repeating:2*extent))
