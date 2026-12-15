@@ -120,13 +120,17 @@ files take precedence, so a warm build works offline. A cold download uses
 the current IGN edition and can differ from a previously graded or imported
 tile. The game gets the prepared files in its bundle and runs offline.
 
-The cache covers IGN imagery for Dordogne, Falaise and Crosswind’s Amiens,
-building plans for Dordogne and Falaise, and Falaise’s forest masks. Amiens
-copies its aligned elevation and forest rasters from Dawn Patrol when absent.
-A cold forest or building import uses Pillow or Shapely 2.1 or later. Activate
-a Python environment with those dependencies or install `uv`, which resolves
-them into the ignored build cache on demand. The small curated Dordogne tree
-masks, elevation grids and Western Front bakes are source resources.
+Keep public terrain data and reproducible bakes out of Git. Commit the map
+recipes, credits and importers. The build checks ground images at 2048 × 2048
+and replaces stale sizes. It fetches IGN imagery and elevations, building
+plans and Falaise forest masks. Dawn Patrol’s Western Front sectors use
+Copernicus DEM and ESA WorldCover samples cached in `build/TerrainCache/western`.
+Crosswind copies its Amiens grids and masks from Dawn Patrol. Keep the two
+curated Dordogne woodland masks until their supplemental evidence is available
+to the importer.
+
+Install `uv` to resolve dependencies in the ignored build cache or provide
+Pillow 9.1+, NumPy 1.23+, Rasterio 1.4+ and Shapely 2.1+ in the build Python.
 
 The renderer builds the landscape mesh at load time from the rasters named by
 `environment.terrainMap`. The optional surround raster stores the outer rings,

@@ -13,7 +13,6 @@ from urllib.request import urlopen
 
 import numpy as np
 from PIL import Image, ImageEnhance
-from pyproj import Transformer
 
 GAME = Path(__file__).resolve().parents[1]
 ROOT = GAME.parents[1]
@@ -48,6 +47,10 @@ def request(center, width, size, elevation):
 
 def raster(directory, name, center, width, size, elevation):
     url, kind = request(center, width, size, elevation)
+    return read_raster(directory, name, url, kind, size), url
+
+
+def read_raster(directory, name, url, kind, size):
     with urlopen(url, timeout=90) as response:
         if response.headers.get_content_type() != kind:
             raise ValueError(f"IGN returned {response.headers.get_content_type()} for {name}")
@@ -57,20 +60,20 @@ def raster(directory, name, center, width, size, elevation):
     with Image.open(path) as image:
         if image.size != (size, size):
             raise ValueError(f"Unexpected raster size in {path}")
-        if elevation:
+        if kind == "image/geotiff":
             values = np.asarray(image, dtype=np.float64)
             if values.ndim != 2 or not np.isfinite(values).all() or values.min() < 0:
                 raise ValueError(f"Missing RGE ALTI coverage in {path}")
-            return values, url
-        return image.convert("RGB"), url
+            return values
+        return image.convert("RGB")
 
 
-def perimeter_heights(outer):
-    t = np.arange(CELLS) / CELLS
+def perimeter_heights(outer, width=WIDTH, surround=SURROUND, rings=RINGS, cells=CELLS):
+    t = np.arange(cells) / cells
     zero, one = np.zeros_like(t), np.ones_like(t)
     u = np.concatenate((t, one, 1 - t, zero)) - 0.5
     v = np.concatenate((zero, t, one, 1 - t)) - 0.5
-    radius = np.linspace(WIDTH, SURROUND, RINGS + 1)[1:, None] / SURROUND
+    radius = np.linspace(width, surround, rings + 1)[1:, None] / surround
     edge = outer.shape[0] - 1
     x, y = (u * radius + 0.5) * edge, (v * radius + 0.5) * edge
     col, row = np.minimum(x.astype(int), edge - 1), np.minimum(y.astype(int), edge - 1)
@@ -87,7 +90,25 @@ def save_elevations(directory, name, values, offset, unit):
     Image.fromarray(samples.astype(np.uint16)).save(directory / name, optimize=True)
 
 
+def heightmaps(metadata, output):
+    """Rebuild the two IGN grids without changing the map's authored vertical scale."""
+    data = json.loads(metadata.read_text())
+    center_url, outer_url = data["elevationSources"]
+    width = data["sideMetres"]
+    cells = round(width / data["elevationSampleSpacingMetres"])
+    unit = data["heightUnit"] / data.get("reliefScale", 1)
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output) as temp:
+        center = read_raster(Path(temp), "central.tif", center_url, "image/geotiff", data["heightmapSize"][0])
+        outer = read_raster(Path(temp), "surround.tif", outer_url, "image/geotiff", 1025)
+        rings = perimeter_heights(outer, width, data["surroundWidthMetres"], data.get("surroundRings", RINGS), cells)
+        save_elevations(output, data["heightmap"], center, data["heightOffsetMetres"], unit)
+        save_elevations(output, data["surroundHeightmap"], rings, data.get("surroundHeightOffsetMetres", 0), unit)
+
+
 def bake(output, relief_scale):
+    from pyproj import Transformer
+
     output.mkdir(parents=True, exist_ok=True)
     center = Transformer.from_crs("EPSG:4326", CRS, always_xy=True).transform(*CENTER)
     with TemporaryDirectory(prefix="falaise-ign-") as temp:
@@ -146,9 +167,13 @@ def bake(output, relief_scale):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", nargs="?", type=Path, default=GAME / "Terrain/Falaise")
+    parser.add_argument("--heightmaps-from", type=Path, help="Rebuild only the grids in an existing IGN map")
     parser.add_argument("--relief-scale", type=float, default=RELIEF_SCALE,
                         help="Height multiplier above the local elevation datum")
     args = parser.parse_args()
     if not 0 < args.relief_scale < float("inf"):
         parser.error("--relief-scale must be positive and finite")
-    bake(args.output, args.relief_scale)
+    if args.heightmaps_from:
+        heightmaps(args.heightmaps_from, args.output)
+    else:
+        bake(args.output, args.relief_scale)

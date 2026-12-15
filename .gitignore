@@ -10,8 +10,12 @@ fx/
 *.blend1
 Games/*/Art/kit/*.blend
 
-# Public IGN downloads and the scenery generated from them.
-/Games/DawnPatrol/Terrain/Map01/ground*.jpg
+# Public terrain downloads and the scenery generated from them.
+/Games/DawnPatrol/Terrain/*/ground*.jpg
+/Games/DawnPatrol/Terrain/*/heightmap*.png
+/Games/DawnPatrol/Terrain/*/trees*.png
+!/Games/DawnPatrol/Terrain/Map01/trees*.png
+/Games/Falaise/Terrain/Falaise/heightmap*.png
 /Games/DawnPatrol/Terrain/Map01/buildings.json
 /Games/Falaise/Terrain/Falaise/ground*.jpg
 /Games/Falaise/Terrain/Falaise/trees*.png

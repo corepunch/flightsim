@@ -1020,10 +1020,19 @@ static void CheckDawnPatrol(void) {
         NSURL *metadata = FSURL(map.stringByDeletingLastPathComponent, map.lastPathComponent, @"json");
         NSDictionary *data = FSJSON(metadata);
         CHECK(JSONFloat(data, @"surroundWidthMetres", 0) > JSONFloat(data, @"sideMetres", 0));
+        for (NSString *key in @[ @"elevationSources", @"landCoverSources" ]) {
+            NSArray *sources = JSONArray(data, key);
+            CHECK(sources.count > 0);
+            for (NSString *source in sources)
+                CHECK([source hasPrefix:@"https://"] && [source hasSuffix:@".tif"]);
+        }
         for (NSString *key in @[ @"heightmap", @"surroundHeightmap" ]) {
             NSString *file = JSONString(data, key);
             NSURL *url = file.length ? [metadata.URLByDeletingLastPathComponent URLByAppendingPathComponent:file] : nil;
-            NSData *png = url ? [NSData dataWithContentsOfURL:url] : nil;
+            CHECK(url && [file.pathExtension isEqualToString:@"png"]);
+            // A clean checkout has recipes only. Packaging validates every generated grid.
+            if (![url checkResourceIsReachableAndReturnError:NULL]) continue;
+            NSData *png = [NSData dataWithContentsOfURL:url];
             const uint8_t *header = png.bytes;
             CHECK(png.length >= 26 && !memcmp(header, "\x89PNG\r\n\x1a\n", 8) && header[24] == 16 && header[25] == 0);
         }

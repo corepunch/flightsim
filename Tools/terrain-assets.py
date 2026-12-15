@@ -19,6 +19,8 @@ CACHE = ROOT / "build" / "TerrainCache"
 MAP_IMAGES = ("ground.jpg", "ground-surround.jpg")
 TREE_MASKS = ("trees.png", "trees-surround.png")
 FOREST_IMPORTER = ROOT / "Tools/make-forest-masks.py"
+WESTERN_IMPORTER = ROOT / "Games/DawnPatrol/Art/build_western_front.py"
+IGN_IMPORTER = ROOT / "Games/Falaise/Art/build_terrain.py"
 BUILDING_IMPORTER = ROOT / "Games/DawnPatrol/Art/build_buildings.py"
 
 
@@ -33,21 +35,42 @@ def flight_packs(games):
     return dict.fromkeys(base for game in games for base in game_chain(game))
 
 
-def run_helper(package, minimum, *args):
+def installed(package, minimum):
     try:
         version = importlib.metadata.version(package)
-        installed = tuple(int(part) for part in version.split(".")[:2]) >= minimum
+        return tuple(int(part) for part in version.split(".")[:2]) >= minimum
     except (importlib.metadata.PackageNotFoundError, ValueError):
-        installed = False
+        return False
+
+
+def run_helper(requirements, *args):
     command = [sys.executable]
-    if not installed:
-        requirement = f"{package}>={minimum[0]}.{minimum[1]}"
+    if not all(installed(name, version) for name, version in requirements.items()):
+        packages = [f"{name}>={major}.{minor}" for name, (major, minor) in requirements.items()]
         uv = shutil.which("uv")
         if not uv:
-            raise RuntimeError(f"install {requirement} in your build Python environment or install uv")
-        command = [uv, "run", "--no-project", "--cache-dir", str(CACHE / "python"),
-                   "--python", "3.12", "--with", requirement, "--", "python"]
+            raise RuntimeError(f"install {', '.join(packages)} in your build Python environment or install uv")
+        command = [uv, "run", "--no-project", "--cache-dir", str(CACHE / "python"), "--python", "3.12"]
+        for package in packages:
+            command.extend(["--with", package])
+        command.extend(["--", "python"])
     subprocess.run([*command, *map(str, args)], check=True)
+
+
+def valid_raster(path):
+    from PIL import Image
+
+    if not ready(path):
+        return False
+    try:
+        with Image.open(path) as image:
+            if path.name in MAP_IMAGES:
+                return image.format == "JPEG" and image.size == (2048, 2048)
+            if path.name in TREE_MASKS:
+                return image.format == "PNG" and image.mode == "L"
+            return image.format == "PNG" and image.mode in ("I;16", "I")
+    except (OSError, ValueError):
+        return False
 
 
 def download_jpeg(url, output, scratch, saturation):
@@ -57,16 +80,16 @@ def download_jpeg(url, output, scratch, saturation):
             raise ValueError(f"IGN did not return a complete JPEG for {output.name}")
     original = scratch / output.name
     original.write_bytes(data)
-    if saturation is None:
-        original.replace(output)
-    else:
+    if not valid_raster(original):
+        raise ValueError(f"Expected a 2048 × 2048 JPEG for {output}")
+    if saturation is not None:
+        from PIL import Image, ImageEnhance
+
         graded = scratch / ("graded-" + output.name)
-        run_helper("Pillow", (9, 1), "-c",
-                   "from PIL import Image, ImageEnhance; import sys\n"
-                   "with Image.open(sys.argv[1]) as image:\n"
-                   "    ImageEnhance.Color(image.convert('RGB')).enhance(float(sys.argv[3])).save(sys.argv[2], quality=91)\n",
-                   original, graded, saturation)
-        graded.replace(output)
+        with Image.open(original) as image:
+            ImageEnhance.Color(image.convert("RGB")).enhance(saturation).save(graded, quality=91)
+        original = graded
+    original.replace(output)
 
 
 def prepare_map(map_file):
@@ -75,31 +98,41 @@ def prepare_map(map_file):
     sources = data.get("imagerySources", ())
     if sources and len(sources) != len(MAP_IMAGES):
         raise ValueError(f"{map_file}: add imagery URLs for both the central map and its surround")
-    missing_images = [(name, url) for name, url in zip(MAP_IMAGES, sources) if not ready(directory / name)]
+    raster_base = data.get("rasterBase")
+    if raster_base:
+        prepare_map((directory / raster_base / "map.json").resolve())
+    heights = (data["heightmap"], data["surroundHeightmap"])
+    missing = {name for name in (*MAP_IMAGES, *TREE_MASKS, *heights) if not valid_raster(directory / name)}
     building_file = data.get("buildings")
     build = data.get("buildingLayers") and building_file and not ready(directory / building_file)
-    forest = data.get("forestLayer") and any(not ready(directory / name) for name in TREE_MASKS)
-    raster_base = data.get("rasterBase")
-    inherited = [name for name in (*TREE_MASKS, data.get("heightmap"), data.get("surroundHeightmap"))
-                 if raster_base and name and not ready(directory / name)]
-    if not (missing_images or build or forest or inherited):
+    if not (missing or build):
         return
 
     print(f"Preparing terrain: {map_file.relative_to(ROOT)}", flush=True)
     with tempfile.TemporaryDirectory(dir=CACHE) as temporary:
         scratch = Path(temporary)
-        for name in inherited:
-            shutil.copyfile(directory / raster_base / name, scratch / name)
+        for name, url in zip(MAP_IMAGES, sources):
+            if name in missing:
+                download_jpeg(url, directory / name, scratch, data.get("imagerySaturation"))
+                missing.remove(name)
+        if raster_base:
+            for name in missing:
+                shutil.copyfile(directory / raster_base / name, scratch / name)
+        elif missing and data.get("landCoverSources"):
+            run_helper({"rasterio": (1, 4), "Pillow": (9, 1), "numpy": (1, 23)},
+                       WESTERN_IMPORTER, CACHE / "western", "--sector", directory.name, "--raster-output", scratch)
+        else:
+            if missing.intersection(heights):
+                run_helper({"Pillow": (9, 1), "numpy": (1, 23)}, IGN_IMPORTER, scratch, "--heightmaps-from", map_file)
+            if data.get("forestLayer") and missing.intersection(TREE_MASKS):
+                subprocess.run([sys.executable, FOREST_IMPORTER, map_file, "--output", scratch], check=True)
+        for name in missing:
+            if not valid_raster(scratch / name):
+                raise ValueError(f"Missing or invalid terrain raster: {name}")
+        for name in missing:
             (scratch / name).replace(directory / name)
-        for name, url in missing_images:
-            download_jpeg(url, directory / name, scratch, data.get("imagerySaturation"))
-        if forest:
-            run_helper("Pillow", (9, 1), FOREST_IMPORTER, map_file, "--output", scratch)
-            for name in TREE_MASKS:
-                if not ready(directory / name):
-                    (scratch / name).replace(directory / name)
         if build:
-            run_helper("Shapely", (2, 1), BUILDING_IMPORTER, "--map", map_file, "--output", scratch)
+            run_helper({"Shapely": (2, 1)}, BUILDING_IMPORTER, "--map", map_file, "--output", scratch)
             (scratch / building_file).replace(directory / building_file)
 
 
@@ -111,6 +144,9 @@ def main():
     if not maps:
         return
     CACHE.mkdir(parents=True, exist_ok=True)
+    if not installed("Pillow", (9, 1)):
+        run_helper({"Pillow": (9, 1)}, *sys.argv)
+        return
     with (CACHE / "prepare.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         for map_file in maps:

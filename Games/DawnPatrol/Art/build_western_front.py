@@ -128,12 +128,16 @@ def write_ground(directory, cover, suffix):
     mask.resize((512, 512), Image.Resampling.BOX).save(directory / f"trees{suffix}.png", optimize=True)
 
 
-def bake(key, cache, download_only):
+def bake(key, cache, download_only, raster_output):
     name, lon, lat = SECTORS[key]
     (x,), (y,) = transform("EPSG:4326", CRS, [lon], [lat])
     bounds = bounds_at(x, y, OUTER)
     dem_urls = list(tile_urls(bounds, True))
     cover_urls = list(tile_urls(bounds, False))
+    if raster_output:
+        layout = json.loads((TERRAIN / key / "map.json").read_text())
+        dem_urls = layout["elevationSources"]
+        cover_urls = layout["landCoverSources"]
     source = cache / f"{key}.npz"
     if not source.exists():
         with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY=2,
@@ -151,10 +155,13 @@ def bake(key, cache, download_only):
         return
     with np.load(source) as samples:
         outer, central, cover = (samples[name] for name in ("outer", "central", "cover"))
-    directory = TERRAIN / key
+    directory = raster_output or TERRAIN / key
     directory.mkdir(exist_ok=True)
     offset = floor(min(central.min(), outer.min()))
     height_unit = 0.01
+    if raster_output:
+        offset = layout["heightOffsetMetres"]
+        height_unit = layout["heightUnit"]
     for filename, raster in (("heightmap.png", central), ("heightmap-surround.png", perimeter_heights(outer))):
         encoded = np.rint((raster - offset) / height_unit)
         if encoded.min() < 0 or encoded.max() > 65535:
@@ -165,6 +172,8 @@ def bake(key, cache, download_only):
     middle = cover.shape[0] // 2
     write_ground(directory, cover[middle - radius:middle + radius, middle - radius:middle + radius], "")
     write_ground(directory, cover[1::2, 1::2], "-surround")
+    if raster_output:
+        return
     metadata = {
         "map": name,
         "centerLongitudeLatitude": [lon, lat],
@@ -200,10 +209,13 @@ def main():
     parser.add_argument("--sector", action="append", choices=SECTORS,
                         help="Select a sector. Repeat to select more than one. Defaults to all eight.")
     parser.add_argument("--download-only", action="store_true", help="Cache the cropped source rasters")
+    parser.add_argument("--raster-output", type=Path, help="Build one sector from its existing map into a staging directory")
     args = parser.parse_args()
+    if args.raster_output and (len(args.sector or []) != 1 or args.download_only):
+        parser.error("--raster-output needs one --sector and cannot be used with --download-only")
     args.cache.mkdir(parents=True, exist_ok=True)
     for key in args.sector or SECTORS:
-        bake(key, args.cache, args.download_only)
+        bake(key, args.cache, args.download_only, args.raster_output)
 
 
 if __name__ == "__main__":
