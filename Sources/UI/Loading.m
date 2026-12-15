@@ -60,7 +60,7 @@ static NSArray<NSString *> *Tips(InputGuide *guide) {
 // on screen and decodes it again the next time it is shown.
 - (SKTexture *)hangarTexture {
     if (!_hangarTexture) {
-        NSURL *hangar = FSURL(@"Menu", @"loading", @"png");
+        NSURL *hangar = FSURLWithFallbackExtension(@"Menu", @"loading", @"jpg", @"png");
         PlatformImage *image = hangar ? [[PlatformImage alloc] initWithContentsOfFile:hangar.path] : nil;
         if (image) _hangarTexture = [SKTexture textureWithImage:image];
     }

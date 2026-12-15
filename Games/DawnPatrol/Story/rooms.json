@@ -3,38 +3,38 @@
     "BriefingHut": {
       "image": "BriefingHut",
       "size": [
-        1672,
-        941
+        512,
+        288
       ],
       "board": {
         "style": "blackboard",
-        "bottom": 436,
-        "height": 345
+        "bottom": 133,
+        "height": 106
       },
       "bezel": [
         [
-          501,
-          500
+          153,
+          153
         ],
         [
-          1266,
-          500
+          388,
+          153
         ],
         [
-          1266,
-          164
+          388,
+          50
         ],
         [
-          501,
-          164
+          153,
+          50
         ]
       ]
     },
     "Aerodrome": {
       "image": "Aerodrome",
       "size": [
-        1672,
-        941
+        512,
+        288
       ]
     }
   }

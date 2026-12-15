@@ -8,7 +8,7 @@ static UIImage *ShopArtworkAtCell(NSUInteger cell) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSString *path = [NSBundle.mainBundle pathForResource:@"shop-atlas"
-                                                       ofType:@"png"
+                                                       ofType:@"jpg"
                                                   inDirectory:@"UI"];
         UIImage *atlas = path ? [UIImage imageWithContentsOfFile:path] : nil;
         CGImageRef source = atlas.CGImage;

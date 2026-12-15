@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Wave orders: verb -> what follows the colon (nothing, a unit, or navs).
 ORDERS = {'attack': None, 'attack-fighters': None, 'attack-capitals': None, 'evade': None, 'ignore': None,
-          'strike': 'unit', 'escort': 'unit', 'disable': 'unit', 'board': 'unit', 'patrol': 'navs'}
+          'strike': 'unit', 'escort': 'unit', 'disable': 'unit', 'board': 'unit', 'patrol': 'navs', 'transit': 'navs'}
 CHAIN = CAST = PLAYER = PORTRAITS = ROOMS = None   # per game, set by load_game
 
 
@@ -45,6 +45,23 @@ def load_game(game, illustrated):
     ROOMS = json.loads((game / "Story/rooms.json").read_text())["rooms"] if illustrated else {}
 # The page kinds the engine registers (Sources/Story/Story.m).
 PAGE_KINDS = {"dialogue", "situation", "tactical", "objectives", "intel"}
+
+
+def room_size(path):
+    # The isolated checks run without third-party image libraries. Read the
+    # frame header before the compressed JPEG scan, skipping metadata.
+    with path.open("rb") as image:
+        assert image.read(2) == b"\xff\xd8", path
+        while image.read(1) == b"\xff":
+            marker = image.read(1)
+            length = int.from_bytes(image.read(2), "big")
+            assert length >= 2, path
+            if marker in (b"\xc0", b"\xc1", b"\xc2"):
+                depth, height, width = struct.unpack(">BHH", image.read(5))
+                assert depth == 8 and 256 <= min(width, height) and max(width, height) <= 512, path
+                return width, height
+            image.seek(length - 2, 1)
+    raise AssertionError(f"Missing JPEG frame in {path}")
 
 
 def check_art(path, transparent=False):
@@ -333,7 +350,7 @@ def validate_game(game):
         assert defaults["officer"] in CAST["characters"] and defaults["room"] in ROOMS
     assert set(defaults["briefingPages"]) <= PAGE_KINDS
     for name, room in ROOMS.items():
-        width, height = check_art(art(f'{room["image"]}.png'))
+        width, height = room_size(art(f'{room["image"]}.jpg'))
         assert room["size"] == [width, height], f"Room {name}: size differs from its art"
         bezel = room.get("bezel", [])
         assert (not bezel and "board" not in room) or len(bezel) >= 3, name

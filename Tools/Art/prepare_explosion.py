@@ -27,7 +27,7 @@ def main():
         image.load()
     assert image.size == (1024, 1024) and image.mode == "RGBA"
     destination = ROOT / "Resources/Particles/explosion.png"
-    image.save(destination, optimize=True)
+    image.resize((512, 512), Image.Resampling.LANCZOS).save(destination, optimize=True)
     print(destination)
 
 

@@ -100,7 +100,7 @@ static SCNNode *DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float
 
 static NSURL *DepotImage(NSString *name) {
     NSString *directory=[@"textures" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
-    return FSURL(directory,name.lastPathComponent,@"png");
+    return FSURLWithFallbackExtension(directory,name.lastPathComponent,@"jpg",@"png");
 }
 
 static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t emission) {

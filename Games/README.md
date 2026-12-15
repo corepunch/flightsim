@@ -25,7 +25,7 @@ Games/<name>/
                  "achievements", each { "id", "earn": missions|perfect|matchPoints, "count" }
   Story/         characters.json (cast, player character), rooms.json (briefing rooms)
   Briefing/      portraits, Expressions/, Schematics/, room art
-  Menu/          background.jpg (main menu), loading.png (loading card)
+  Menu/          background.jpg (main menu), loading.jpg (loading card)
   Models/        .obj sources, baked to .meshpack under Capital/ and .scn elsewhere
   Textures/
   Strings/       <locale>.json: overrides and additions to the engine's catalog
@@ -42,7 +42,11 @@ A pack can supply `Art/generate_textures.py` to generate its world texture
 sets during packaging. The bundler passes `--out` and `--if-needed`, then
 copies the resulting set directories into `textures/` in the bundle.
 
-Briefing art can ship as WebP alongside a PNG master of the same name. The
+Use 256 px textures by default and up to 512 px for large objects. Use JPEG
+for opaque color, PNG for transparency and precise mask channels. Full-map
+ground imagery uses 2048 px. Keep platform artwork at its catalog sizes.
+
+Briefing rooms use JPEG. Portrait art can ship as WebP alongside a PNG master of the same name. The
 bundler copies the WebP into the app and leaves the master in the repository.
 Regenerate a Kestrel Frontier portrait or expression at its original size with
 `cwebp -q 88 -m 4 -alpha_q 100 -sharp_yuv -metadata icc source.png -o source.webp`.

@@ -87,7 +87,7 @@ for game in $games; do
         texture_cache=$working_dir/TextureCache/$game/textures
         python3 "$source_dir/Art/generate_textures.py" --out "$texture_cache" --if-needed
         mkdir -p "$output_dir/textures"
-        rsync -a --exclude '/.generator-sha256' "$texture_cache/" "$output_dir/textures/"
+        rsync -a --delete --exclude '/.generator-sha256' "$texture_cache/" "$output_dir/textures/"
     fi
     for existing in $output_dir/Models/**/*.scn(N) $output_dir/Terrain/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
         relative=${existing#$output_dir/}

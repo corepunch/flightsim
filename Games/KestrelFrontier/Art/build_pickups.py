@@ -1,5 +1,5 @@
 # Builds the pickups and exports each as Models/Capital/<Asset>.obj with one
-# material, "Painted", and its texture Textures/<asset>_baked.png.
+# material, "Painted", and its texture Textures/<asset>_baked.jpg.
 #
 #   Blender -b --factory-startup --python Games/KestrelFrontier/Art/build_pickups.py [-- Name ...]
 #   PICKUP_PREVIEW=<dir> also renders each one there.
@@ -207,8 +207,8 @@ def build(name):
         px[i + 3] = 1.0
     result = bpy.data.images.new(name + "_baked", SIZE, SIZE)
     result.pixels = px
-    result.filepath_raw = os.path.join(TEXTURES, name.lower() + "_baked.png")
-    result.file_format = 'PNG'
+    result.filepath_raw = os.path.join(TEXTURES, name.lower() + "_baked.jpg")
+    result.file_format = 'JPEG'
     result.save()
 
     nt.nodes.clear()

@@ -1,16 +1,6 @@
 # Generates tileable spaceship hull texture sets into Games/KestrelFrontier/Textures/:
-#   <set>_color.png  albedo (neutral, tinted per faction in game)
-#   <set>_normal.png OpenGL-convention normal map
-#   <set>_rough.png  roughness
-#   <set>_metal.png  metalness
-#   <set>_emit.png   lit windows and running lights
-#
+# Colour and normals ship at 512 px. Material and lighting masks use 256 px.
 #   Blender -b --factory-startup --python Games/KestrelFrontier/Art/build_hull_textures.py [-- set ...]
-#
-# With no set names it builds every set in SETS (bottom of the file). The
-# game loads <set>_<map>.jpg or .png, so the large colour and roughness maps
-# can be converted to JPEG afterwards to keep the repo small:
-#   sips -s format jpeg -s formatOptions 90 x_color.png --out x_color.jpg
 #
 # Runs inside Blender for its bundled numpy. Everything is generated on a
 # torus (FFT filters, wrapped rolls), so the sets tile seamlessly.
@@ -21,6 +11,7 @@ import os
 
 GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(GAME, "Textures")
+# The pattern coordinates below use an oversampled authoring grid.
 N = 2048
 
 
@@ -270,8 +261,11 @@ def finish(name, rng, H, A, R, M, E, grime_amount=1.0, streak_amount=1.0):
         img.colorspace_settings.name = 'Non-Color'
         # Blender's pixel rows start at the bottom.
         img.pixels.foreach_set(rgba[::-1].astype(np.float32).ravel())
-        img.filepath_raw = os.path.join(OUT, "%s_%s.png" % (name, suffix))
-        img.file_format = 'PNG'
+        side = 512 if suffix in ("color", "normal") else 256
+        img.scale(side, side)
+        jpeg = suffix in ("color", "rough")
+        img.filepath_raw = os.path.join(OUT, f"{name}_{suffix}.{'jpg' if jpeg else 'png'}")
+        img.file_format = 'JPEG' if jpeg else 'PNG'
         img.save()
         bpy.data.images.remove(img)
 

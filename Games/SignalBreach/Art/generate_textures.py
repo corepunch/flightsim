@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import hashlib
+import io
 import math
 import os
 import random
@@ -16,7 +17,16 @@ TAU = math.tau
 
 
 def save_texture(image, folder, name):
-    image.save(folder / f"{name}.png", optimize=True)
+    png = io.BytesIO()
+    image.save(png, format="PNG", optimize=True)
+    # Keep alpha and emission masks exact. Flat colour often compresses better as PNG.
+    if image.mode == "RGB" and not name.endswith("-emit"):
+        jpeg = io.BytesIO()
+        image.save(jpeg, format="JPEG", quality=88, optimize=True)
+        if jpeg.tell() < png.tell():
+            (folder / f"{name}.jpg").write_bytes(jpeg.getvalue())
+            return
+    (folder / f"{name}.png").write_bytes(png.getvalue())
 
 
 def mix(a, b, t):
@@ -321,7 +331,8 @@ def rail_wear(output):
             scuff(center + round(rng.gauss(0, 15)), rng.uniform(3, 37),
                   rng.uniform(.9, 5.5), rng.uniform(.4, 1))
 
-    save_texture(Image.frombytes("RGB", (length, height), bytes(pixels)), output, "rail-wear")
+    strip = Image.frombytes("RGB", (length, height), bytes(pixels))
+    save_texture(strip.resize((512, height), Image.Resampling.LANCZOS), output, "rail-wear")
 
 
 def emissive_fixtures(folder):
@@ -399,7 +410,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if (args.if_needed and marker.is_file() and marker.read_text().strip() == fingerprint
                 and all((output / group / f"{name}.png").is_file()
-                        and not (output / group / f"{name}.jpg").exists()
+                        != (output / group / f"{name}.jpg").is_file()
                         for group, names in SETS.items() for name in names)):
             return
 
@@ -430,8 +441,11 @@ def main():
                 (output / group).mkdir(exist_ok=True)
                 for name in names:
                     source = stage / group / f"{name}.png"
+                    if not source.exists():
+                        source = source.with_suffix(".jpg")
                     os.replace(source, output / group / source.name)
-                    (output / group / f"{name}.jpg").unlink(missing_ok=True)
+                    obsolete = ".png" if source.suffix == ".jpg" else ".jpg"
+                    (output / group / (name + obsolete)).unlink(missing_ok=True)
             (stage / ".generator-sha256").write_text(fingerprint + "\n")
             os.replace(stage / ".generator-sha256", marker)
 

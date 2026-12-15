@@ -845,7 +845,7 @@ static void CheckPickups(void) {
         CHECK(style != nil);
         for (NSString *slot in style) {
             NSString *baked = [style[slot] isKindOfClass:NSDictionary.class] ? style[slot][@"baked"] : nil;
-            if (baked) CHECK(FSURL(@"Textures", baked, @"png") != nil);
+            if (baked) CHECK(FSURLWithFallbackExtension(@"Textures", baked, @"jpg", @"png") != nil);
         }
         CHECK(FSURL(@"Models/Capital", @(def->asset), @"obj") != nil);
         CHECK(PickupDefForModel(PickupModelName(name)) == def);

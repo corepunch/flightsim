@@ -1148,7 +1148,8 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
     SKTexture *texture = _art[name];
     if (!texture) {
         NSString *subdirectory = [@"Briefing" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
-        NSURL *url = FSURLWithFallbackExtension(subdirectory, name.lastPathComponent, @"webp", @"png");
+        NSURL *url = FSURLWithFallbackExtension(subdirectory, name.lastPathComponent, @"webp", @"png") ?:
+                     FSURL(subdirectory, name.lastPathComponent, @"jpg");
         CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
         if (!source) return nil;
         CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
