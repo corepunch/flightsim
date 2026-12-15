@@ -37,6 +37,26 @@ BLOCKS = (
 )
 
 
+# The district rotates and relocates lots independently of the recipe grid.
+# Group low homes by their actual neighbours, keeping the shop row tall.
+BUNGALOWS = {
+    # Airstrip and western approach
+    "r0c1.house-0-0": (2, "seafoam"),
+    "r3c1.house-0-1": (0, "redBrick"),
+    "r3c1.house-0-2": (1, "sandStucco"),
+    # North of the market
+    "r3c1.house-0-0": (1, "sandStucco"),
+    "r3c1.house-1-1": (4, "apricot"),
+    "r3c1.house-1-2": (2, "seafoam"),
+    # Promenade and south beach
+    "r3c1.house-1-0": (0, "redBrick"),
+    "r0c1.house-1-2": (4, "apricot"),
+    "r3c2.house-1-2": (2, "seafoam"),
+    # Overlooking the first intersection
+    "r3c2.house-0-1": (4, "apricot"),
+}
+
+
 def generate_lots() -> list[Lot]:
     lots: list[Lot] = []
     for row, blocks in enumerate(BLOCKS):
@@ -75,10 +95,12 @@ def generate_lots() -> list[Lot]:
                         x = 8.6 + i * 10.9
                         depth = 11 + n % 3
                         z = 8.6 if side == 0 else 39.4 - depth
-                        style, finish = terraces[n % len(terraces)]
-                        parcel("terrace", x, z, x + 9, z + depth,
-                               12.6 if n % 3 == 0 else 9.6, style,
-                               f"house-{side}-{i}", "terrace-house", finish)
+                        address = f"house-{side}-{i}"
+                        house = BUNGALOWS.get(f"r{row}c{column}.{address}")
+                        style, finish = house or terraces[n % len(terraces)]
+                        height = 3.4 if house else (12.6 if n % 3 == 0 else 9.6)
+                        parcel("terrace", x, z, x + 9, z + depth, height, style,
+                               address, "bungalow" if house else "terrace-house", finish)
             elif block == "court":
                 back = 19 if variant % 3 == 0 else 15.8
                 parcel("apartment", 8.6, 8.6, 39.4, 18.3, back, 2,
@@ -111,13 +133,15 @@ def generate_lots() -> list[Lot]:
                        "east-shop", "theatre-shop", "ivoryPlaster")
             elif block == "clinic":
                 corner("civic", 16, 5, "whiteRender")
-                parcel("commercial", 8.2, 26.6, 21.4, 39.8, 7.5, 0,
-                       "south-clinic", "clinic-annex", "redBrick")
+                parcel("commercial", 8.2, 26.6, 21.4, 39.8, 3.4, 0,
+                       "south-clinic", "supply-store", "oldBrick")
                 parcel("apartment", 26, 8.6, 39.4, 39.4, 13, 1,
                        "east-apartment", "clinic-apartment", "whiteRender")
             elif block in ("garage", "market"):
-                corner("warehouse" if block == "garage" else "commercial", 7.5, 2,
-                       "oldBrick" if block == "garage" else "paintedBlock")
+                if block == "garage":
+                    corner("warehouse", 7.5, 2, "oldBrick")
+                else:
+                    corner("commercial", 3.4, 2, "weatheredBlock")
                 parcel("warehouse", 25.5, 8.6, 39.4, 25, 10, 0,
                        "east-warehouse", "service-warehouse", "redBrick")
                 parcel("warehouse", 9 if block == "market" else 16, 29, 39.4, 39.4,

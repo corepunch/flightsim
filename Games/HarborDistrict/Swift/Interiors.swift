@@ -59,6 +59,24 @@ struct GroundFloor {
     static let lintel: Float = 2.64
     static let floor: Float = 0.115
     static let ceiling: Float = 3.21
+    static let storey: Float = 3.4
+
+    /// The ridge runs back from the entrance. A hip slopes away from
+    /// both ends of the ridge, while a gable reaches the front wall.
+    struct Roof {
+        let half: Vec
+        let eave, peak, ridge: Float
+        var hip: Bool { ridge < half.y }
+    }
+
+    var roof: Roof? {
+        guard lot.kind == .terrace, lot.height == Self.storey else { return nil }
+        let span = half + 0.34
+        let hip = lot.style == 0 || lot.style == 4
+        let eave = lot.height+0.15
+        return Roof(half:span,eave:eave,peak:eave+span.x*(hip ? 0.28 : 0.39),
+                    ridge:hip ? span.y*0.42 : span.y)
+    }
     static let wall: Float = 0.29
     var normal: Vec { lot.transform.rotate([Vec(0,1),[1,0],[0,-1],[-1,0]][side]) }
     var right: Vec { Vec(normal.y,-normal.x) }
@@ -164,6 +182,16 @@ struct GroundFloor {
                      box([left-h.x,h.y-w],[-door,h.y]),box([door,h.y-w],[h.x-right,h.y]),
                      box([-door,h.y-w],[door,h.y],base:Self.lintel)]
         walls += arc.map { lot.curvedSolids($0,base:Self.ceiling) } ?? [box(-h,h,base:Self.ceiling)]
+        if let roof {
+            // Bound the slopes with narrowing slabs for camera and flight traces.
+            let taper = Vec(roof.half.x,roof.half.y-roof.ridge)
+            let rise = (roof.peak-roof.eave)/6
+            for i in 0..<6 {
+                let edge = roof.half-taper*(Float(i)/6)
+                let base = i == 0 ? lot.height : roof.eave+Float(i)*rise
+                walls.append(box(-edge,edge,base:base,top:roof.eave+Float(i+1)*rise))
+            }
+        }
         if let structure {
             for part in structure.piers + structure.columns + [structure.core] {
                 walls.append(box(part.center-part.size/2,part.center+part.size/2,top:Self.ceiling))

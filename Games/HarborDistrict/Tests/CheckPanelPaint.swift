@@ -49,14 +49,15 @@ import CoreGraphics
         let roots = renderer.scene.rootNode.childNodes(passingTest: { node,_ in
             node.name == "Vehicle:near"
         }).compactMap { $0.parent }
-        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + world.roads.circuits.count)
+        let parked = world.lots.compactMap(\.parking).count
+        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + world.roads.circuits.count + parked)
         for car in world.cars {
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
             }!
             let nose = forward(car.yaw)*(Car.wheelbase/2)
-            let front = world.roads.surface(at:car.position+nose)?.height ?? 0
-            let rear = world.roads.surface(at:car.position-nose)?.height ?? 0
+            let front = world.roads.surface(at:car.position+nose)?.height ?? world.roads.sidewalkHeight(car.position+nose)
+            let rear = world.roads.surface(at:car.position-nose)?.height ?? world.roads.sidewalkHeight(car.position-nose)
             precondition(abs(root.simdPosition.y-(front+rear)/2) < 0.02)
             let near = root.childNode(withName:"Vehicle:near",recursively:false)!
             let far = root.childNode(withName:"Vehicle:far",recursively:false)!
