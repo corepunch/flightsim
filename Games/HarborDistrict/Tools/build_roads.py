@@ -1,6 +1,6 @@
 """Compile original Harbor street meshes, parcels and independent traffic cells.
 
-Offline dependencies: Shapely 2.0.7 and NumPy 1.26.4. The game reads only JSON.
+Offline dependencies: Shapely 2.0.7 and NumPy 2.0.2. The terminal graph and lots use JSON.
 """
 import argparse
 import json
@@ -31,15 +31,14 @@ def curve(start, end, handles):
 
 
 def network():
-    # Landmarks and junctions in metres. Only the old merchant square is orthogonal.
-    nodes = dict(hangar=(-96,-48), apron=(-96,31), freight=(-96,124), depot=(-167,142),
-                 cove=(-94,-96), strand=(-24,-107), clinic=(48,-101), bluff=(104,-106),
+    # The quay has two pier approaches, a freight loop around the airstrip
+    # and two links to the public waterfront at the west end of the basin.
+    nodes = dict(hangar=(-96,-48), apron=(-96,14), freight=(-96,133),
+                 cove=(-96,-116), strand=(-47,-99), clinic=(48,-101), bluff=(105,-98),
                  exchange=(-48,-48), inn=(0,-48), club=(48,-48), yards=(-48,0),
-                 arcade=(0,0), bank=(56,0), fishmarket=(101,-22), ferry=(105,64),
-                 quay=(109,94), circus=(48,48), gardens=(-35,66), orchard=(-18,141),
-                 hillside=(29,114), ridge=(97,158), westGate=(-750,16), southGate=(-77,375),
-                 northPark=(179,-64), island=(179,0), southPark=(179,64),
-                 eastBank=(290,0), eastGate=(750,102), valley=(427,54), upland=(299,375))
+                 arcade=(0,0), bank=(56,0), fishmarket=(108,-42), ferry=(99,63),
+                 quay=(107,126), circus=(48,48), gardens=(-50,61), orchard=(-53,120),
+                 hillside=(28,131), wharf=(-270,-5), beach=(-395,45), port=(-605,-8))
     links, lines = [], []
 
     def road(name, start, end, *handles, surface='street', via=()):
@@ -57,84 +56,63 @@ def network():
                    for (x,z),y,r in zip(points,heights,run)]
         links.append(dict(id=name, **{'from':start}, to=end, surface=surface, width=11, samples=samples))
 
-    # The crescent follows the strand. The jetty access forks off at an angle.
-    road('slipway','hangar','cove',(-96,-65),(-99,-81))
-    road('strandWest','cove','strand',(-73,-98),(-56,-116))
-    road('strandEast','strand','clinic',(-5,-102),(24,-94))
-    road('marine','clinic','bluff',(67,-107),(80,-111))
-    road('customs','strand','exchange',(-25,-85),(-48,-75))
+    road('slipway','hangar','cove')
+    road('strandWest','cove','strand',(-72,-116),(-66,-99))
+    road('strandEast','strand','clinic',(-16,-99),(21,-108))
+    road('marine','clinic','bluff')
+    road('customs','strand','exchange')
     road('sweeney','clinic','club')
-    road('cliff','bluff','fishmarket',(104,-69),(86,-51))
-    road('netmakers','club','fishmarket',(69,-48),(79,-30))
+    road('cliff','bluff','fishmarket')
+    road('netmakers','club','fishmarket')
     road('terminal','hangar','exchange')
     road('mercer','exchange','inn')
     road('innRow','inn','club')
     road('oldYard','exchange','yards')
     road('arcade','inn','arcade')
     road('shops','yards','arcade')
-    road('theatre','arcade','bank',(23,0),(39,0))
+    road('theatre','arcade','bank')
     road('clubRow','club','bank',(48,-27),(60,-18))
     road('airport','hangar','apron')
     road('apronRoad','apron','freight')
-    road('workers','apron','yards',(-75,17),(-69,3))
-    road('green','yards','gardens',(-48,26),(-23,40))
-    road('grove','apron','gardens',(-73,35),(-60,67))
-    road('mill','gardens','orchard',(-47,91),(-41,129))
-    road('freightRoad','freight','orchard',(-70,117),(-45,129))
-    road('orchardHill','orchard','hillside',(3,148),(20,137))
-    road('quarry','gardens','hillside',(-14,62),(4,95))
-    road('bankHill','bank','circus',(57,5),(59,8),
-         via=[(market(0,-33),())])
-    road('marketWest','arcade','circus',(0,22),(3,35),
-         via=[(market(-33,0),())])
-    road('marketEast','circus','ferry',market(16,0),market(37,0))
+    road('workers','apron','yards')
+    road('green','yards','gardens',(-48,24),(-41,40))
+    road('grove','apron','gardens',(-81,31),(-70,59))
+    road('mill','gardens','orchard')
+    road('freightRoad','freight','orchard')
+    road('orchardHill','orchard','hillside',(-21,108),(1,132))
+    road('quarry','gardens','hillside',(-21,62),(4,95))
+    road('bankHill','bank','circus',(57,5),(59,8),via=[(market(0,-33),())])
+    road('marketWest','arcade','circus',(0,22),(3,35),via=[(market(-33,0),())])
+    road('marketEast','circus','ferry')
     road('southHill','circus','hillside',market(0,22),market(0,44))
-    road('promenade','fishmarket','ferry',(117,8),(101,34))
+    road('promenade','fishmarket','ferry',(107,4),(96,29))
     road('port','ferry','quay')
-    road('bypass','hillside','quay',(59,103),(76,125))
-    road('terraces','hillside','ridge',(36,146),(74,173))
-    road('rim','quay','ridge',(118,119),(104,135))
-
-    # The airport approach passes the end of the runway. Trunks continue to
-    # the next cells. They do not close a face around the detailed district.
-    road('cargo','depot','freight',(-141,133),(-128,129),surface='avenue')
-    road('western','westGate','depot',(-578,32),(-392,226),surface='avenue')
-    road('inland','orchard','southGate',(24,211),(-123,262),surface='avenue')
-    road('headland','bluff','northPark',(104,-134),(107,-157),surface='bridge',
-         via=[((133,-157),((174,-157),(179,-116)))])
-    road('parkNorth','northPark','island',(179,-31),(182,-25),surface='avenue')
-    road('parkSouth','island','southPark',(176,25),(179,31),surface='avenue')
-    road('breakwater','southPark','quay',(179,103),(168,129),surface='bridge',
-         via=[((147,129),((129,129),(125,106)))])
-    road('estuary','island','eastBank',surface='bridge')
-    road('coastHighway','eastBank','valley',(346,0),(372,28),surface='avenue')
-    road('eastern','valley','eastGate',(551,101),(618,32),surface='avenue')
-    road('valleyRoad','valley','upland',(436,191),(290,193),surface='avenue')
-
+    road('bypass','hillside','quay',(59,132),(77,115))
+    road('northSpan','wharf','cove',(-224,-74),(-186,-117),surface='bridge')
+    road('southSpan','freight','beach',(-240,148),(-390,127),surface='bridge')
+    road('basin','beach','wharf',(-393,-3),(-333,-5),surface='avenue')
+    road('waterfront','port','beach',(-523,-5),(-448,-3),surface='avenue')
     circuits = [
         ['strandWest','customs','-terminal','slipway'],
         ['strandEast','sweeney','-innRow','-mercer','-customs'],
         ['terminal','oldYard','-workers','-airport'],
         ['bankHill','southHill','-quarry','-green','-oldYard','mercer','innRow','clubRow'],
-        ['headland','parkNorth','parkSouth','breakwater','-port','-promenade','-cliff'],
+        ['northSpan','-slipway','airport','apronRoad','southSpan','basin'],
     ]
     return nodes, links, list(polygonize(lines)), circuits
 
 
 def promenade():
-    # Footways connect the boulevard to the two landing approaches. They
-    # appear in the surface file only and never become routing shortcuts.
     paths = [
-        ((-94,-101.5),(-78,-117),(-55,-119),(-24,-117)),
-        ((-24,-117),(9,-115),(64,-118),(99,-117)),
-        ((-24,-112.5),(-22,-114),(-19,-116),(-14,-116.6)),
-        ((48,-106.5),(48,-112),(45,-114),(39,-116.8)),
+        ((-77,-117),(-56,-117),(29,-115),(97,-116)),
+        ((-47,-104),(-47,-110),(-45,-112),(-45,-116)),
+        ((48,-106),(48,-112),(45,-114),(39,-116)),
         ((-9,-116),(-9,-117),(-9,-119),(-9,-120)),
-        ((86,-117),(86,-118),(86,-119),(86,-120)),
-        ((108,-105),(122,-91),(115,-52),(115,-20)),
-        ((115,-20),(115,11),(121,66),(111,90)),
-        ((106,-22),(110,-22),(112,-21),(115,-20)),
-        ((108,64),(110,64),(113,65),(116,65)),
+        ((86,-116),(86,-117),(86,-119),(86,-120)),
+        ((97,-116),(116,-116),(118,-87),(117,-42)),
+        ((117,-42),(116,11),(110,66),(117,119)),
+        ((112,-42),(113,-42),(115,-42),(117,-42)),
+        ((104,63),(108,63),(110,63),(114,63)),
     ]
     return [curve(a,d,(b,c)).round(4).tolist() for a,b,c,d in paths]
 
@@ -156,9 +134,7 @@ def verge(links, walks):
                 if roadway.distance(geo.Point(p))>6.6 and paths.distance(geo.Point(p))>2.25:
                     trees.append(p.tolist())
                     break
-    # Short windbreaks along the inland approaches. Keep the runway open.
-    for x,z in [(-143,-55),(-166,38),(-205,124),(-188,156),(-65,148),(-29,172),
-                (49,167),(106,181),(289,-36),(319,25),(283,89)]:
+    for x,z in [(-66,150),(-29,148),(49,147),(105,151)]:
         for dx,dz in [(-7,1),(-2,-3),(1,4),(4,0),(9,2)]:
             p = [x+dx,z+dz]
             if roadway.distance(geo.Point(p))>10:
@@ -403,7 +379,7 @@ def main():
     lots(blocks,district)
     streetscape(blocks)
     walks = promenade()
-    roads = dict(version=2,cells=list(cells),nodes=nodes,continuous=['northPark','southPark','eastBank'],
+    roads = dict(version=2,cells=list(cells),nodes=nodes,continuous=[],
                  links=links,blocks=blocks,walks=walks,verge=verge(links,walks))
     outputs = {'roads.json':roads,'district.json':district}
     outputs.update({f'Traffic/nodes{i}.json':cell for i,cell in cells.items()})

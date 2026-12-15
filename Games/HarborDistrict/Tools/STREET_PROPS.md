@@ -537,7 +537,7 @@ binding. Inspect `Harbor-Apartment-Bookcase-Titles.png` after edits.
    the placement with collision, sectors and [StreetPropRenderer](../Swift/StreetPropRenderer.swift).
 4. **Room** — add the raw value to `GroundFloor.Fixture` and place `Item`s
    in [Interiors.swift](../Swift/Interiors.swift). Map the case in
-   [RoomRenderer.swift](../Swift/RoomRenderer.swift). The renderer scales
+   [RoomRenderer.swift](../Tools/Buildings/RoomRenderer.swift). The renderer scales
    from the mesh bounds to the requested dimensions, then rotates. Swap
    width and depth for quarter turns. Check clearance in the local room
    frame, including on rotated lots. The reception counter shows how to

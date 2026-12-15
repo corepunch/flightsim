@@ -9,9 +9,9 @@ enum SectorTests {
         let points = HarborDistrictDefinition.centers.flatMap { road in
             [Vec(road,0),Vec(road-0.01,-48),Vec(road+0.01,48)]
         } + city.lots.flatMap { [$0.lower,$0.center,$0.upper] }
-          + city.furnishings.map(\.center) + [Vec(-116,26),Vec(-178,104)]
+          + city.furnishings.map(\.center) + [Vec(-116,26),Vec(-118,104),Vec(-178,104)]
         for p in points {
-            let blocked = walls.contains {
+            let blocked = (Coast.bed(p) < 0 && world.roads.surface(at:p) == nil) || walls.contains {
                 $0.base == 0 && $0.contains(p,margin:0.38)
             } || city.furnishings.contains { $0.blocks(p,radius:0.38) }
                 || distance(p,HarborCircle.market.center) < HarborCircle.market.island+0.38

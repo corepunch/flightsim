@@ -132,12 +132,12 @@ struct PedestrianTests {
         let w = try World(content:missions)
         let trunks = Coast.palms + Coast.harborTrees
         for (i,p) in trunks.enumerated() {
-            precondition(!Coast.open(p) && Coast.depth(p) == 0 && Coast.outsideCity(p) > 2)
+            precondition(!Coast.open(p) && Coast.depth(p) == 0 && Coast.onSand(p))
             precondition(trunks.dropFirst(i+1).allSatisfy { distance(p,$0) > 3 })
             precondition(Coast.umbrellas.allSatisfy { distance(p,$0.center) > 3 })
         }
         for p in trunks + Coast.shrubs {
-            precondition(Coast.outsideCity(p) > 1 && Coast.depth(p) == 0)
+            precondition(Coast.onSand(p) && Coast.depth(p) == 0,"Invalid coastal planting at \(p)")
             for pier in Marina.piers where p.y < -120 {
                 precondition(abs(p.x-pier.center.x) > pier.half.x+1)
             }
@@ -219,10 +219,10 @@ struct PedestrianTests {
         step(use)
         precondition(w.currentCar?.id == car.id)
         step(use)
-        w.player.position = Vec(0,-5000)
+        w.player.position = Vec(500,-2000)
         step(seaward,30)
-        precondition(w.swimming && w.player.position.y < -5001.9)
+        precondition(w.swimming && w.player.position.y < -2001.9)
         precondition(w.city.canFly(at:w.player.position,height:50) && !w.city.canFly(at:w.player.position,height:0))
-        print("PASS: park, walk to sand, sit, swim between beaches and continue beyond the old ocean edge.")
+        print("PASS: park, walk to sand, sit, swim between beaches and swim in open water.")
     }
 }

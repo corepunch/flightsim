@@ -10,7 +10,7 @@ enum FleetTests {
         }
         let traffic = w.fleet.vessels.filter { $0.lane != nil }
         precondition(traffic.contains { $0.large } && traffic.contains { !$0.large })
-        precondition(traffic.allSatisfy { $0.position.y < -200 })
+        precondition(traffic.allSatisfy { $0.position.y > 500 })
         precondition(traffic.filter { !$0.large }.allSatisfy { $0.lane?.radius == 42 })
         precondition(traffic.filter { $0.large }.allSatisfy { $0.lane?.radius == 72 })
         precondition(w.fleet.vessels[0].position == Vec(-13,-160) &&
@@ -86,8 +86,8 @@ enum FleetTests {
         precondition(fleet.vessels[i].lane == nil)
         let shallow = Vessel(kind:.liner,position:[0,-158],yaw:.pi/2)
         precondition(!shallow.clearOfLand(in:w.roads))
-        let eastMainland = Vessel(kind:.launch,position:[300,0],yaw:0)
-        precondition(!eastMainland.clearOfLand(in:w.roads))
+        let inland = Vessel(kind:.launch,position:[-900,0],yaw:0)
+        precondition(!inland.clearOfLand(in:w.roads))
         let dock = Vessel(kind:.launch,position:[-9,-160],yaw:0)
         precondition(!dock.clearOfLand(in:w.roads))
         print("PASS: traffic, pier boarding, steering both hull sizes, braking, disembarking and swimmer clearance.")

@@ -78,6 +78,19 @@ final class BlockPlantRenderer {
         }
     }
 
+    private static let streetTrees: [SCNGeometry] = {
+        let folder = "Games/HarborDistrict/Data/Foliage/"
+        let bark = material(ArchitecturePhotos.require(folder+"street-bark.jpg"))
+        bark.diffuse.wrapT = .repeat
+        let leaves = cutout(ArchitecturePhotos.require(folder+"street-foliage.png"))
+        return Kit(.tree,bark,leaves).models.map { model in
+            model.near.levelsOfDetail = [SCNLevelOfDetail(geometry:model.far,worldSpaceDistance:28)]
+            return model.near
+        }
+    }()
+
+    static func streetTree(_ seed: Int) -> SCNGeometry { streetTrees[seed % streetTrees.count] }
+
     private struct Kit {
         struct Model {
             let near, far: SCNGeometry
