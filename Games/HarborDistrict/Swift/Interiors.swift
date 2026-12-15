@@ -55,6 +55,7 @@ struct GroundFloor {
     var bank: Bool { lot.business?.bank == true }
     var half: Vec { (side%2 == 0 ? lot.size : Vec(lot.size.y,lot.size.x))/2 }
     static let door: Float = 0.88
+    static let jamb: Float = 0.172
     static let lintel: Float = 2.64
     static let floor: Float = 0.115
     static let ceiling: Float = 3.21
@@ -78,6 +79,39 @@ struct GroundFloor {
     var straightDepth: Float { 2*half.y-Self.wall*2-(lot.arc?.radius ?? 0) }
     var furnishingCenter: Float { -(lot.arc?.radius ?? 0)/2 }
 
+    /// The same footprints cut the ground-floor glazing and block movement.
+    struct Footprint {
+        let center, size: Vec
+        var front: Float { center.y+size.y/2 }
+    }
+    struct Structure {
+        let core: Footprint
+        let piers, columns: [Footprint]
+
+        init(half: Vec) {
+            // Reserve a through passage behind the enclosed stair and lift.
+            core = Footprint(center:[0,-0.90],size:[4.8,3.8])
+            let width: Float = 0.52
+            let first = GroundFloor.door+GroundFloor.jamb+width/2
+            let span = half.x-0.265-first
+            let count = max(1,Int(ceil(span/5)))
+            var front = [Footprint](), inner = [Footprint]()
+            for side: Float in [-1,1] {
+                for i in 0..<count {
+                    let x = side*(first+span*Float(i)/Float(count))
+                    front.append(Footprint(center:[x,half.y-GroundFloor.wall/2],size:[width,0.51]))
+                    // The core supports the centre. Leave the furnished ends clear.
+                    if i > 0 && half.x-abs(x) > 4.4 {
+                        inner.append(Footprint(center:[x,0],size:[0.46,0.46]))
+                    }
+                }
+            }
+            piers = front
+            columns = inner
+        }
+    }
+    var structure: Structure? { lot.kind == .apartment ? Structure(half:half) : nil }
+
     var fixtures: [Item] {
         let h = half
         if bank {
@@ -89,10 +123,9 @@ struct GroundFloor {
             switch sign.use {
             case .hotel:
                 let suite: Seating = sign == .maris ? .club : .velvet
-                let reception = Item(kind:.reception,center:[0,-h.y+1.85],size:[min(6.4,h.x),0.94],height:1.16)
-                return [reception] + [Float(-1),1].flatMap {
-                    suite.items(side:$0,halfWidth:h.x,z:0.65,backWall:Self.wall-h.y)
-                }
+                // Face the entrance from the left wing, clear of the lift lobby.
+                let reception = Item(kind:.reception,center:[-h.x+3.6,0.65],size:[4.4,0.94],height:1.16)
+                return [reception] + suite.items(side:1,halfWidth:h.x,z:0.65,backWall:Self.wall-h.y)
             case .restaurant:
                 return [Float(-1),1].flatMap { side in
                     [Float(-0.49),0,0.49].map { row in
@@ -131,6 +164,11 @@ struct GroundFloor {
                      box([left-h.x,h.y-w],[-door,h.y]),box([door,h.y-w],[h.x-right,h.y]),
                      box([-door,h.y-w],[door,h.y],base:Self.lintel)]
         walls += arc.map { lot.curvedSolids($0,base:Self.ceiling) } ?? [box(-h,h,base:Self.ceiling)]
+        if let structure {
+            for part in structure.piers + structure.columns + [structure.core] {
+                walls.append(box(part.center-part.size/2,part.center+part.size/2,top:Self.ceiling))
+            }
+        }
         return walls + fixtures.map {
             box($0.center-$0.size/2,$0.center+$0.size/2,top:Self.floor+$0.height)
         }
