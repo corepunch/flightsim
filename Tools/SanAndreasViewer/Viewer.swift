@@ -67,7 +67,7 @@ final class Viewer: SCNView {
         if event.modifierFlags.contains(.shift) { keys.insert(56) } else { keys.remove(56) }
     }
     override func mouseDragged(with event: NSEvent) {
-        yaw -= Float(event.deltaX) * 0.004
+        yaw += Float(event.deltaX) * 0.004
         pitch = max(-1.5, min(1.5, pitch - Float(event.deltaY) * 0.004))
         updateCamera()
     }
