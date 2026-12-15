@@ -484,7 +484,7 @@ def render_mesh(lod):
 def cook(out):
     near,far=render_mesh(False),render_mesh(True)
     bake_ao(near,far)
-    asset=dict(version=1,atlas="harbor-panel-sedan.png",solidPanelFinish=True,reflectionMap="harbor-car-reflection.png",
+    asset=dict(version=1,atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
                wheelCenters=[[s*.8,RADIUS,z] for z in WHEEL_Z for s in (-1,1)],
                wheelRadius=RADIUS,wheelWidth=.215,parts=near,farParts=far)
     out.mkdir(parents=True,exist_ok=True)

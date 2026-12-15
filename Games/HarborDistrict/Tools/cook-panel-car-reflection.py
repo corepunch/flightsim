@@ -32,7 +32,7 @@ def bake(source,dest):
                 val=[field.getpixel((i,j)) for i,j in ((ix,iy),((ix+1)%field.width,iy),(ix,min(iy+1,field.height-1)),((ix+1)%field.width,min(iy+1,field.height-1)))]
                 data[x,y]=tuple(round((val[0][c]*(1-tx)+val[1][c]*tx)*(1-ty)+(val[2][c]*(1-tx)+val[3][c]*tx)*ty) for c in range(3))
         strip.paste(tile,(k*SIZE,0))
-    strip.save(dest,optimize=True)
+    strip.save(dest,quality=93,subsampling=0,optimize=True)
 
 if __name__=="__main__":
     p=ArgumentParser(description=__doc__)

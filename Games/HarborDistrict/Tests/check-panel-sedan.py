@@ -50,7 +50,7 @@ class PanelSedan(unittest.TestCase):
             atlas_cooker.cook(ROOT/"Tools/VehicleSource/PanelMaterials",rebake)
             self.assertEqual(rebake.read_bytes(),atlas_target.read_bytes())
         with Image.open(atlas_target) as atlas:
-            self.assertEqual(atlas.size,(1024,256))
+            self.assertEqual(atlas.size,(512,128))
         with Image.open(target.with_name(spec["reflectionMap"])) as probe:
             self.assertEqual(probe.size,(384,64))
         self.assertTrue(spec["solidPanelFinish"])

@@ -64,7 +64,7 @@ final class VehicleArt {
         wheelCenters = mesh.wheelCenters.map { [$0[0], $0[1], $0[2]] }
         let url = directory.appendingPathComponent(mesh.atlas)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 1024, image.height == 256
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 128
         else { throw VehicleArtError.missingAtlas }
         let environment: [CGImage] = {
             let name = mesh.reflectionMap
@@ -122,7 +122,7 @@ final class VehicleArt {
         body = try geometrySet(mesh.parts)
         distantBody = try geometrySet(mesh.farParts)
         let wheelMaps = [0,2,3,3].compactMap { x in
-            image.cropping(to:CGRect(x:x*256+8,y:8,width:240,height:240))
+            image.cropping(to:CGRect(x:x*128+4,y:4,width:120,height:120))
         }
         guard wheelMaps.count == 4 else { throw VehicleArtError.missingAtlas }
         let nearWheel = Self.makeWheel(radius: mesh.wheelRadius, width: mesh.wheelWidth, detail: true, maps: wheelMaps)

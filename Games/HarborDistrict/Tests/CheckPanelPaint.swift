@@ -28,7 +28,7 @@ import CoreGraphics
         precondition(paint(body(blue.far)).components! == rgb(0x6C7541))
         precondition(paint(body(red.near)).components! == rgb(0x8B303A))
         let base = "Games/HarborDistrict/Data/"
-        let expected = Set(["harbor-panel-sedan.json","harbor-panel-sedan.png","harbor-car-reflection.png"])
+        let expected = Set(["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"])
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)

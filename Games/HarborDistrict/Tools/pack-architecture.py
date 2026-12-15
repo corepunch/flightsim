@@ -26,8 +26,8 @@ tiles = [(office,(44,80,62,115)), (office,(110,80,125,114)),
          (office,(237,145,254,178)), (office,(66,80,84,115)),
          (timber,(173,132,202,150)), (timber,(227,132,248,149)),
          (exchange,(13,53,54,60)), (exchange,(16,6,43,14))]
-atlas = Image.new('RGB',(5*128,2*128))
+atlas = Image.new('RGB',(5*96,2*96))
 for i,(image,bounds) in enumerate(tiles):
-    atlas.paste(crop(image,bounds).resize((128,128),Image.Resampling.LANCZOS),
-                (i%5*128,i//5*128))
+    atlas.paste(crop(image,bounds).resize((96,96),Image.Resampling.LANCZOS),
+                (i%5*96,i//5*96))
 atlas.save(out/'panes.jpg',quality=95,subsampling=0)

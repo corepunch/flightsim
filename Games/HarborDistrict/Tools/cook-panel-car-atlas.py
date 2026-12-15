@@ -4,7 +4,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps
 
-SIZE, GUTTER = 256, 8
+SIZE, GUTTER = 128, 4
 CORE = SIZE - 2*GUTTER
 
 def crop(source, x0, y0, x1, y1):
@@ -43,7 +43,7 @@ def cook(source,output):
     for i,tile in enumerate((rubber,seats,wheel_inner,alloy)):
         place(atlas,tile,i,0)
     output.parent.mkdir(parents=True,exist_ok=True)
-    atlas.save(output,optimize=True)
+    atlas.save(output,quality=92,subsampling=0,optimize=True)
 
 if __name__=="__main__":
     cli=ArgumentParser(description=__doc__)

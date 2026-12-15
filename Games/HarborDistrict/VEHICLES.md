@@ -50,17 +50,17 @@ photo atlas is for wheels and upholstery only.
 python3 Games/HarborDistrict/Tools/cook-panel-sedan.py Games/HarborDistrict/Data/Vehicles
 python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
   Games/HarborDistrict/Tools/VehicleSource/PanelMaterials \
-  Games/HarborDistrict/Data/Vehicles/harbor-panel-sedan.png
+  Games/HarborDistrict/Data/Vehicles/harbor-panel-sedan.jpg
 python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
-The texture strip has four 256-pixel tiles: tire, upholstery, dark wheel
+The texture strip has four 128-pixel tiles: tire, upholstery, dark wheel
 interior, and alloy. Source crops use Poly Haven’s CC0
 [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) and
 [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05). A separate shared 6×64 environment probe controls material reflections and
 is never sampled as body color. It comes from Andreas Mischok’s CC0
 [Urban Street 01](https://polyhaven.com/a/urban_street_01). Rebuild it with
-`cook-panel-car-reflection.py urban_street_01.jpg Data/Vehicles/harbor-car-reflection.png`
+`cook-panel-car-reflection.py urban_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
 using Poly Haven’s tonemapped 8K JPG. It is a static probe, not a live mirror
 of Harbor’s buildings.
 
