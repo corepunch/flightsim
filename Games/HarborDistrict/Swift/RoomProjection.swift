@@ -14,10 +14,12 @@ enum RoomProjection {
         let map = SCNMaterialProperty(contents: images)
         map.mipFilter = .linear
         m.setValue(map, forKey: "streetMap")
+        m.setValue(ArchitecturePhotos.cast.diffuse, forKey: "paneStains")
         m.shaderModifiers = [
             .fragment: """
             #pragma arguments
             texturecube<float> streetMap;
+            texture2d<float> paneStains;
             #pragma transparent
             #pragma body
             constexpr sampler env(filter::linear, mip_filter::linear);
@@ -28,11 +30,28 @@ enum RoomProjection {
             float edge = 1.0-saturate(dot(v,n));
             float alpha = 0.115 + 0.68*edge*edge*edge;
             float3 reflected = city*float3(0.92,1.02,1.09)+float3(0.009,0.016,0.025);
-            // Window mesh stores its local sky exposure in the first UV component.
-            // Keep Fresnel opacity while replacing bright sky radiance with dark wall bounce.
-            float exposure = saturate(_surface.diffuseTexcoord.x);
+            // The port interpolates exposure directly. City panes encode a
+            // percentage and a wear code around the local pane coordinates.
+            float2 code = _surface.diffuseTexcoord;
+            float exposure = code.x <= 1.0 ? code.x : floor(code.x)*0.01;
             float3 wall = float3(0.055,0.062,0.075)*exposure;
             float3 radiance = mix(wall,reflected,exposure*exposure);
+            float wear = fmod(floor(code.y),4.0)/3.0;
+            if (wear > 0.0) {
+                constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
+                float2 uv = saturate((fract(code)-0.125)/0.75);
+                float2 shift = floor(code.y*0.25)*float2(0.381,0.239);
+                float film = paneStains.sample(tiled,uv*0.83+shift).g;
+                float runs = paneStains.sample(tiled,uv*float2(1.7,0.21)+shift).g;
+                float dust = 1.0-smoothstep(0.045,0.108,film);
+                float streak = 1.0-smoothstep(0.05,0.092,runs);
+                float rim = min(min(uv.x,1.0-uv.x),min(uv.y,(1.0-uv.y)*0.52));
+                float deposit = 1.0-smoothstep(0.0,0.11,rim);
+                float cover = wear*min(0.94,0.34+0.38*dust+0.23*streak+0.28*deposit);
+                float3 residue = float3(0.117,0.109,0.092)*(0.4+exposure)*(1.12-0.42*streak);
+                radiance = mix(radiance,residue,cover);
+                alpha += (1.0-alpha)*cover;
+            }
             _output.color = float4(alpha*radiance,alpha);
             """
         ]
