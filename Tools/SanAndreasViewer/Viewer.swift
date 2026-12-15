@@ -72,15 +72,14 @@ final class Viewer: SCNView {
         updateCamera()
     }
     override func rightMouseDragged(with event: NSEvent) { mouseDragged(with: event) }
+    var forward: SIMD3<Float> { SIMD3(sin(yaw) * cos(pitch), cos(yaw) * cos(pitch), sin(pitch)) }
     func updateCamera() {
         cameraNode.simdPosition = location
-        let direction = SIMD3<Float>(sin(yaw) * cos(pitch), cos(yaw) * cos(pitch), sin(pitch))
-        cameraNode.simdLook(at: location + direction, up: SIMD3(0, 0, 1), localFront: SIMD3(0, 0, -1))
+        cameraNode.simdLook(at: location + forward, up: SIMD3(0, 0, 1), localFront: SIMD3(0, 0, -1))
     }
     func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         let dt = Float(min(now - lastTime, 0.1)); lastTime = now
-        let forward = SIMD3<Float>(sin(yaw), cos(yaw), 0)
         let right = SIMD3<Float>(cos(yaw), -sin(yaw), 0)
         var motion = SIMD3<Float>.zero
         if keys.contains(13) { motion += forward }; if keys.contains(1) { motion -= forward }
