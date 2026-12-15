@@ -60,6 +60,7 @@ final class Viewer: SCNView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     override var acceptsFirstResponder: Bool { true }
+    override func resignFirstResponder() -> Bool { keys.removeAll(); return super.resignFirstResponder() }
     override func keyDown(with event: NSEvent) { keys.insert(event.keyCode) }
     override func keyUp(with event: NSEvent) { keys.remove(event.keyCode) }
     override func flagsChanged(with event: NSEvent) {
@@ -106,6 +107,10 @@ final class Viewer: SCNView {
             node.simdOrientation = item.rotation
             scene?.rootNode.addChildNode(node)
             shown[i] = node
+        }
+        if models.count > 800 {
+            let nearby = Set(wanted.map { placements[$0].model + ":" + placements[$0].dictionary })
+            models = models.filter { nearby.contains($0.key) }
         }
         window?.subtitle = String(format: "%.0f, %.0f, %.0f  •  %d objects", location.x, location.y, location.z, shown.count)
     }
