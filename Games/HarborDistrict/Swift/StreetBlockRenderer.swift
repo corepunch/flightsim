@@ -65,8 +65,8 @@ enum StreetBlockRenderer {
         float2 lanes = _surface.diffuseTexcoord;
         float edge = 0.5*lanes.y-abs(lanes.x);
         float grit = step(0.5,lanes.y)*smoothstep(-0.15,0.02,edge)*(1.0-smoothstep(0.02,0.24+0.12*wear,edge));
-        float tyre = abs(abs(fract(lanes.x+0.5*lanes.y)-0.5)-0.245);
-        float traffic = (1.0-smoothstep(0.02,0.155,tyre))*smoothstep(0.02,0.2,edge);
+        float laneCenter = abs(fract(lanes.x+0.5*lanes.y)-0.5);
+        float traffic = (1.0-smoothstep(0.18,0.42,laneCenter))*smoothstep(0.02,0.2,edge);
         constexpr sampler roadTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
         float3 rock = tar.sample(roadTile,p*0.5).rgb;
         _surface.diffuse.rgb = rock*(0.78+0.26*wear);
@@ -105,7 +105,7 @@ enum StreetBlockRenderer {
         float wear = smoothstep(0.065,0.29,0.65*broad+0.35*fine);
         \(trafficPattern)
         float grain = smoothstep(0.08,0.32,fine);
-        float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.34);
+        float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.44);
         float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
         \(finish)
