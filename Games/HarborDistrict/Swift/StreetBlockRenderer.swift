@@ -42,7 +42,7 @@ enum StreetBlockRenderer {
 
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
-    private enum Pattern { case lanes, marking, yellow, cycle }
+    private enum Pattern { case lanes, marking, yellow, cycle, lot, asphaltLot }
 
     private static func roadMaterial(_ pattern: Pattern) -> SCNMaterial {
         let mat = material("asphalt",file:"asphalt.jpg",
@@ -53,7 +53,7 @@ enum StreetBlockRenderer {
         let trafficPattern: String
         var arguments = "", finish = ""
         switch pattern {
-        case .lanes, .marking, .yellow, .cycle:
+        case .lanes, .marking, .yellow, .cycle, .lot, .asphaltLot:
             // City UVs measure signed lane widths from the centre and the
             // lane count. Keep the aggregate continuous through intersections.
             let tar = SCNMaterialProperty(contents:mat.diffuse.contents!)
@@ -64,7 +64,7 @@ enum StreetBlockRenderer {
             trafficPattern = """
         float2 lanes = _surface.diffuseTexcoord;
         float edge = 0.5*lanes.y-abs(lanes.x);
-        float grit = smoothstep(-0.15,0.02,edge)*(1.0-smoothstep(0.02,0.24+0.12*wear,edge));
+        float grit = step(0.5,lanes.y)*smoothstep(-0.15,0.02,edge)*(1.0-smoothstep(0.02,0.24+0.12*wear,edge));
         float tyre = abs(abs(fract(lanes.x+0.5*lanes.y)-0.5)-0.245);
         float traffic = (1.0-smoothstep(0.02,0.155,tyre))*smoothstep(0.02,0.2,edge);
         constexpr sampler roadTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
@@ -80,6 +80,14 @@ enum StreetBlockRenderer {
         float3 ivory = chips.rgb/max(0.1,chips.a) * \(pattern == .yellow ? "float3(1.0,0.62,0.035)" : "float3(1.0)");
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
         """
+            } else if pattern == .lot || pattern == .asphaltLot {
+                // Both finishes follow only the clipped aisle axes. The
+                // generic paved class mixes the two shared mineral photos.
+                finish = """
+                float3 coarse = aggregate.sample(tiled,uv/4.0).rgb;
+                float neutral = dot(coarse,float3(0.2126,0.7152,0.0722))*0.40+0.155;
+                _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(neutral)*grade,\(pattern == .lot ? "0.72" : "0.12"));
+                """
             } else if pattern == .cycle {
                 finish = "_surface.diffuse.rgb *= mix(float3(0.76,0.15,0.10),float3(0.9,0.42,0.29),wear);"
             }
@@ -106,6 +114,8 @@ enum StreetBlockRenderer {
     }
 
     static let asphalt = material("asphalt",file:"asphalt.jpg",tilePixels:ArchitecturePhotos.tilePixels)
+    static let pavedLot = roadMaterial(.lot)
+    static let asphaltLot = roadMaterial(.asphaltLot)
     static let cityLanes = roadMaterial(.lanes)
     static let yellowPaint = roadMaterial(.yellow)
     static let cityPaint = roadMaterial(.marking)
