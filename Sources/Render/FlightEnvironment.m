@@ -1,4 +1,5 @@
 #import "Render.h"
+#import "SkyPanorama.h"
 #import "../World/BSPWorld.h"
 #import <ImageIO/ImageIO.h>
 
@@ -139,7 +140,11 @@ static SCNNode *EnvironmentModel(NSString *name) {
     if (!definition.terrain && !definition.terrainMap.length && !definition.bsp.length && !definition.model.length) return nil;
     if (!(self = [super init])) return nil;
 
-    NSURL *sky = EnvironmentAsset(definition.sky, @"Textures", @"jpg");
+    NSURL *url = EnvironmentAsset(definition.sky, @"Textures", @"jpg");
+    CGImageRef panorama = url ? SkyPanoramaCreateFromURL((__bridge CFURLRef)url) : NULL;
+    PlatformImage *sky = panorama ? PlatformImageFromCGImage(panorama) : nil;
+    if (panorama) CGImageRelease(panorama);
+    if (definition.sky.length && !sky) NSLog(@"Could not load upper sky %@", definition.sky);
     _presentation = (FlightEnvironmentPresentation){
         .background = definition.terrain ? nil : sky,
         .lightingEnvironment = sky,

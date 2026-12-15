@@ -54,7 +54,7 @@ game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
 swift_sources = $(wildcard Games/$(1)/Swift/*.swift)
-swift_headers = $(wildcard Games/$(1)/Swift/*.h)
+swift_headers = $(wildcard Games/$(1)/Swift/*.h) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)
 MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-swift.o)
 MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-Swift.h)
@@ -133,7 +133,7 @@ $(foreach game,$(MODULE_GAMES),$(eval $(call game_module,$(game))))
 
 # Renders the procedural landscape to PNGs without starting the game (Tools/TerrainPreview.m).
 TERRAIN_PREVIEW_SOURCES := Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/TerrainMap.m Sources/Render/Post.m
-build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h Sources/Shared/Shared.h Makefile
+build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h Sources/Render/SkyPanorama.h Sources/Shared/Shared.h Makefile
 	@printf '  Linking %s\n' '$(@F)'
 	@mkdir -p "$(@D)"
 	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) \

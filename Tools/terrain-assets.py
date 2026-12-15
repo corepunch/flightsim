@@ -140,7 +140,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("games", metavar="GAME", nargs="*", help="Flight packs (defaults to all)")
     args = parser.parse_args()
-    maps = [path for game in flight_packs(args.games) for path in sorted((ROOT / "Games" / game / "Terrain").glob("*/map.json"))]
+    packs = flight_packs(args.games)
+    # The default macOS bundle excludes development-only packs.
+    if args.games and "HarborDistrict" in packs:
+        tools = ROOT / "Games/HarborDistrict/Tools"
+        CACHE.mkdir(parents=True, exist_ok=True)
+        run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py")
+    maps = [path for game in packs for path in sorted((ROOT / "Games" / game / "Terrain").glob("*/map.json"))]
     if not maps:
         return
     CACHE.mkdir(parents=True, exist_ok=True)

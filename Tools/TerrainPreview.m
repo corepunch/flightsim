@@ -16,6 +16,7 @@
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
 #import "Render.h"
+#import "SkyPanorama.h"
 
 typedef struct {
     const char *name;
@@ -463,7 +464,10 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     scene.fogStartDistance = 1300;
     scene.fogEndDistance = fogEnd;
     scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];
-    NSImage *sky = [[NSImage alloc] initWithContentsOfFile:@"Games/DawnPatrol/Textures/Skies/Dordogne.jpg"];
+    NSURL *skyURL = [NSURL fileURLWithPath:@"Games/DawnPatrol/Textures/Skies/Dordogne.jpg"];
+    CGImageRef panorama = SkyPanoramaCreateFromURL((__bridge CFURLRef)skyURL);
+    NSImage *sky = panorama ? PlatformImageFromCGImage(panorama) : nil;
+    if (panorama) CGImageRelease(panorama);
     scene.background.contents = sky;
     scene.lightingEnvironment.contents = sky;
     scene.lightingEnvironment.intensity = 0.8;

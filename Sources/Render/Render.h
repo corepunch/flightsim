@@ -332,7 +332,7 @@ typedef struct {
 } FlightTerrainSettings;
 
 typedef struct {
-    NSURL *background, *lightingEnvironment;
+    PlatformImage *background, *lightingEnvironment;
     simd_float3 fogColor, sunDirection;
     float fogStart, fogEnd, sunStrength;
     BOOL grade;

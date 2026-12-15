@@ -24,6 +24,8 @@ Games/*/Art/kit/*.blend
 /Games/Crosswind1944/Terrain/Amiens/heightmap*.png
 /Games/Crosswind1944/Terrain/Amiens/trees*.png
 
+/Games/HarborDistrict/Data/Coast/sky.jpg
+
 # Ignore any local IDE settings; build targets do not use an IDE project.
 xcuserdata/
 *.xcuserstate

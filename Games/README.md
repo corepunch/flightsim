@@ -43,8 +43,9 @@ sets during packaging. The bundler passes `--out` and `--if-needed`, then
 copies the resulting set directories into `textures/` in the bundle.
 
 Use 256 px textures by default and up to 512 px for large objects. Use JPEG
-for opaque color, PNG for transparency and precise mask channels. Full-map
-ground imagery uses 2048 px. Keep platform artwork at its catalog sizes.
+for opaque color, PNG for transparency and precise mask channels. Environment
+textures can use up to 2048 px when detail calls for it, including photographic
+skies, ground imagery and minimaps. Keep platform artwork at its catalog sizes.
 
 Briefing rooms use JPEG. Portrait art can ship as WebP alongside a PNG master of the same name. The
 bundler copies the WebP into the app and leaves the master in the repository.
@@ -195,6 +196,9 @@ and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,
 and boost is unavailable. Ground impact at y=0 is fatal for player and AI aircraft.
 Landscape buildings and trees are visual scenery in this first slice.
 `environment` on a level names the authored landscape, sky panorama and fog.
+Store the upper hemisphere as a 4:1 JPEG, with the zenith at the top and the
+horizon at the bottom. The loader mirrors it vertically to make the 2:1
+panorama used for both the background and environment lighting.
 `environment.sunStrength` scales direct lighting for that backdrop (default 1).
 Optional `environment.clouds` entries name textures in `Textures/Clouds/` and
 set their world `position`, `width` and `height` in metres. Entries with

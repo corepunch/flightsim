@@ -14,6 +14,7 @@
 #import "Collision.h"
 #import "../Sources/World/BSPWorld.h"
 #import "../Sources/World/BSPCollision.h"
+#import "../Sources/Render/SkyPanorama.h"
 #import "App.h"
 
 static int failures;
@@ -999,9 +1000,31 @@ static void Run(FakeWorld *w, float seconds) {
     for (float t = 0; t < seconds && !w.ended; t += 0.05f) [w.runner update:0.05f];
 }
 
+static void CheckFlightSky(NSString *name) {
+    NSURL *url = FSURL(@"Textures/Skies", name, @"jpg");
+    CGImageRef sky = url ? SkyPanoramaCreateFromURL((__bridge CFURLRef)url) : NULL;
+    CHECK(sky != NULL);
+    if (!sky) return;
+    size_t width = CGImageGetWidth(sky), height = CGImageGetHeight(sky);
+    CHECK(width == 512 && height == 256);
+    size_t stride = CGImageGetBytesPerRow(sky);
+    CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(sky));
+    const UInt8 *pixels = CFDataGetBytePtr(data);
+    // Both flight skies have a bluer zenith than horizon. Check orientation
+    // as well as symmetry so an upside-down pair cannot pass.
+    const UInt8 *horizon = pixels + (height / 2 - 1) * stride;
+    CHECK(pixels[2] - pixels[0] > horizon[2] - horizon[0]);
+    for (size_t y = 0; y < height / 2; y++) {
+        CHECK(memcmp(pixels + y * stride, pixels + (height - 1 - y) * stride, width * 4) == 0);
+    }
+    CFRelease(data);
+    CGImageRelease(sky);
+}
+
 static void CheckDawnPatrol(void) {
     NSString *saved = FSGame();
     FSSetGame(@"DawnPatrol");
+    CheckFlightSky(@"Dordogne");
     NSArray *missions = JSONArray(FSJSON(FSURL(@"Campaign", @"campaign", @"json")), @"missions");
     CHECK(missions.count == 21 && [JSONString(missions.firstObject, @"level") isEqualToString:@"02-dordogne"]);
     NSMutableSet<NSString *> *battlefields = [NSMutableSet set];
@@ -1088,6 +1111,7 @@ static void CheckDawnPatrol(void) {
 static void CheckFalaise(void) {
     NSString *saved = FSGame();
     FSSetGame(@"Falaise");
+    CheckFlightSky(@"Falaise");
     NSDictionary *campaign = FSJSON(FSURL(@"Campaign", @"campaign", @"json"));
     NSArray<NSString *> *practice = JSONStrings(campaign, @"freeFlights");
     CHECK(JSONArray(campaign, @"missions").count == 1 && practice.count == 2);
