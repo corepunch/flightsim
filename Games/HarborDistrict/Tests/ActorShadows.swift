@@ -13,12 +13,12 @@ import AppKit
         r.pointOfView=v.camera
         w.npcs.removeAll()
         w.cars.removeSubrange(1..<w.cars.count)
-        w.cars[0].position=Vec(-2406,394.5)
+        w.cars[0].position=Vec(588.6,651.5)
         w.cars[0].yaw = .pi/2
-        w.player.position=Vec(-2404.2,396.3)
+        w.player.position=Vec(590.4,653.3)
         w.photoMode=false
         v.update(world:w,dt:0)
-        let eye=SIMD3<Float>(-2404,2.4,401.1), focus=SIMD3<Float>(-2406.4,0.82,394.5)
+        let eye=SIMD3<Float>(590.6,5.9,658.1), focus=SIMD3<Float>(588.2,4.32,651.5)
         v.camera.simdPosition=eye
         v.camera.simdLook(at:focus,up:[0,1,0],localFront:[0,0,-1])
         v.camera.camera?.fieldOfView=47

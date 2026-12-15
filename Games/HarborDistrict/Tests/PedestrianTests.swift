@@ -139,19 +139,19 @@ struct PedestrianTests {
             for _ in 0..<times { _ = w.tick(intent,dt:1/30) }
         }
         precondition(!w.canRest && !w.swimming)
-        w.player.position = [-2384.5305,-2687.4722]
+        w.player.position = HarborRunway.start + HarborRunway.along*15
         precondition(w.canRest)
         step(use)
         precondition(w.resting)
         step(Intent(move:[0,1]))
         precondition(!w.resting)
-        w.player.position = .zero
+        w.player.position = [2700,0]
         w.cameraYaw = 0
         step(Intent(jump:true))
         precondition(w.player.jump == nil && w.swimming)
         step(Intent(move:[1,0]),90)
-        precondition(abs(w.player.position.x-6)<0.02 && w.swimming)
-        precondition(!w.clear(.zero,radius:1) && !w.canRest)
+        precondition(abs(w.player.position.x-2706)<0.02 && w.swimming)
+        precondition(!w.clear([2700,0],radius:1) && !w.canRest)
         print("PASS: dry foot patrols, mapped sand, swimming and submerged driving exclusion.")
     }
 }

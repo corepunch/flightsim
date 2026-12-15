@@ -123,7 +123,7 @@ exposed tips. The sun map filters detail smaller than a shadow texel.
 ## Placement
 
 [StreetFurniture](city_streets.py) reads mapped trees, samples green areas
-and checks water, roadway, runway and building clearance. The runtime
+and checks water, paving and building clearance. The runtime
 shares three tree and three palm variants. [FoliageReview](../Tests/FoliageReview.swift)
 checks placement, detail levels and the frond shadow. Shrub studies and the soil
 sample are kept with the art sources outside the app.

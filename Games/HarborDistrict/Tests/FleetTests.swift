@@ -52,6 +52,6 @@ enum FleetTests {
         for kind in [Vessel.Kind.liner,.launch] {
             precondition(!Vessel(kind:kind,position:HarborRunway.start,yaw:0).clearOfLand())
         }
-        print("PASS: bay traffic, boarding, steering both hull sizes, braking, disembarking and swimmer clearance.")
+        print("PASS: coastal traffic, boarding, steering both hull sizes, braking, disembarking and swimmer clearance.")
     }
 }
