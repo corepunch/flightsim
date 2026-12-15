@@ -12,13 +12,16 @@ once, including models that have two levels of detail.
 | Area | Distinct designs and current use |
 |---|---|
 | Six [beaches](../Swift/Coast.swift) | One parasol in two canvas colours, 16 red and eight blue. Nineteen have towels. Five have a pair of loungers, one low and one raised. The west beach keeps its towels. |
-| Picnic areas | One uncovered table with integrated benches, three on the northwest beach, three on the east beach and two on the east promenade. |
+| Picnic areas | One uncovered table with integrated benches, three on the northwest beach, three on the east beach and two at the island stops. |
 | [Pier approaches](../Swift/Fleet.swift) | Two [Scener piers](#pier-decks) with capped posts and a life ring beside each approach. A launch and a liner start next to the piers. |
-| Shore planting | Three variants each of palms, trees and shrubs. The terminal has 27 palms, 12 broad trees and 63 shrubs. |
-| [Street furniture](../Swift/DistrictDefinition.swift) | The terminal combines hand-placed Mercer furniture and generated benches, bins, lamps and planters along the other curb loops. |
+| Shore planting | Three variants each of palms, trees and shrubs. The mainland and island have 27 palms, 16 broad trees and 75 shrubs. |
+| [Street furniture](../Swift/DistrictDefinition.swift) | Eight benches across three designs, eight bins across two designs and 30 lamps. All sit inside the street grid. The two pier-style benches are on the avenue at (−5.99, −74.70) and (−5.99, 69.30) metres. |
 | Signed waterfront businesses | Two hotels, two restaurants and two real estate offices. The shop signs face the approach streets. |
 
-The terminal beaches start 120 m north and east of the origin. The
+The sand starts at the city boundary, 120 m from the centre on either
+axis. The outermost streetlamp centre is at 90.03 m. The closest street
+bench to the sand is 45.3 m inland. The picnic seats serve two local
+groups, leaving long stretches without a seaward-facing bench. The
 western runway occupies x = −115.5 to −102.5 m for z = −108 to 108 m.
 Keep that approach clear.
 

@@ -12,8 +12,8 @@ make -f Games/HarborDistrict/Tests/Checks.mk map
 
 Open `build/HarborChecks/harbor.svg`. Select **Two cells** in a browser
 or open `build/HarborChecks/harbor-overview.svg` in a static viewer.
-The highlighted line comes from the shortest path between the port and
-bluff junctions in the two navigation files. Its length is measured along the
+The highlighted line comes from the shortest path between westGate and
+eastGate in the two navigation files. Its length is measured along the
 graph centerlines. The dashed seam separates cells 27 and 28.
 The two detail panels in the core view show the launch
 and liner decks at a common magnification. [HarborMap.swift](HarborMap.swift)

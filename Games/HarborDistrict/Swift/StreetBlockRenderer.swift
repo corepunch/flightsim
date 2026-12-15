@@ -42,33 +42,17 @@ enum StreetBlockRenderer {
 
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
-    private enum Pattern { case circle, ribbon, lanes, marking, cycle }
+    private enum Pattern { case lanes, marking, cycle }
 
     private static func roadMaterial(_ pattern: Pattern) -> SCNMaterial {
         let mat = material("asphalt",file:"asphalt.jpg",
                            tilePixels:ArchitecturePhotos.tilePixels)
-        let circle = HarborCircle.market
         let detail = SCNMaterialProperty(contents:aggregate)
         detail.mipFilter = .linear
         mat.setValue(detail,forKey:"aggregate")
-        // The first UV axis of a ribbon measures signed metres from its
-        // centre. Its tracks follow the bend, including on the bridge deck.
         let trafficPattern: String
         var arguments = "", finish = ""
         switch pattern {
-        case .ribbon:
-            trafficPattern = """
-        float across = abs(_surface.diffuseTexcoord.x) * 2.0;
-        float grit = smoothstep(3.55,4.35,across);
-        float track = abs(abs(across-2.7)-0.78);
-        float traffic = 1.0-smoothstep(0.04,0.52,track);
-        """
-        case .circle:
-            trafficPattern = """
-        float radial = distance(p,float2(\(circle.center.x),\(circle.center.y)));
-        float grit = 1.0-smoothstep(0.0,0.47+wear*0.65,radial-\(circle.island));
-        float traffic = 1.0-smoothstep(0.02,0.57,abs(abs(radial-7.9)-0.78));
-        """
         case .lanes, .marking, .cycle:
             // City UVs measure signed lane widths from the centre and the
             // lane count. Keep the aggregate continuous through intersections.
@@ -121,19 +105,13 @@ enum StreetBlockRenderer {
         return mat
     }
 
-    static let ribbonAsphalt = roadMaterial(.ribbon)
-    static let asphalt = roadMaterial(.circle)
+    static let asphalt = material("asphalt",file:"asphalt.jpg",tilePixels:ArchitecturePhotos.tilePixels)
     static let cityLanes = roadMaterial(.lanes)
     static let cityPaint = roadMaterial(.marking)
     static let cycleLane = roadMaterial(.cycle)
-    static func cityAsphalt(extent: Float) -> SCNMaterial {
-        // SCNPlane has 0...1 UVs, unlike street meshes authored in metres.
-        return SurfaceTile.fitted(asphalt,metresPerUV:Vec(repeating:2*extent))
-    }
     static let concrete=material("paving",file:"pavement.jpg",tilePixels:ArchitecturePhotos.tilePixels)
     static let curb=material("curb",file:"curb.jpg",tilePixels:128)
     static let whitePaint=material("ivory-worn-marking",file:"white.png",transparent:true)
-    static let yellowPaint=material("yellow-worn-marking",file:"yellow.png",transparent:true)
     static let dustStamp=material("gutter-grit",file:"dust.png",transparent:true)
     // The local mask supplies broken edges. Sample the infill in metres so
     // narrow trench repairs and wide resurfaced panels keep the same grain.

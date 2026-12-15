@@ -6,7 +6,15 @@ from tempfile import TemporaryDirectory
 from prop_geometry import FURNITURE, STREET, build
 from prop_bake import MATERIALS, bake, compile_baker
 
-OUT = Path(__file__).resolve().parents[1] / 'Data/StreetProps'
+GAME = Path(__file__).resolve().parents[1]
+# Preserve the complete shared kit for art checks, ship only the survey fixtures.
+MODELS = {'bench','bin','lamp','hydrant','meter','news','stop','phone'}
+FINISHES = {'wood2','iron','steel','black','brass','post','cream','enamel','gold','red','blue','signs'}
+
+
+def destination(name):
+    folder = 'Data' if Path(name).stem in MODELS | FINISHES else 'Art'
+    return GAME / folder / 'StreetProps' / name
 
 
 def cook(vertices,indices):
@@ -44,10 +52,11 @@ def main():
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         generate(compile_baker(work),args.scener,work,work)
-        OUT.mkdir(exist_ok=True)
         # Repacking can move every chart, even when only one prefab changed.
         for name in [m+'.jpg' for m in MATERIALS]+[kind+'.hprop' for kind in FURNITURE+STREET]:
-            (OUT/name).write_bytes((work/name).read_bytes())
+            path = destination(name)
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes((work/name).read_bytes())
 
 
 if __name__ == '__main__':

@@ -256,7 +256,7 @@ def check_bin(name,triangles,far):
     if len(triangles)>budget[far]:
         raise ValueError(f'{name} exceeds its triangle budget')
     if any(v[0]**2+v[2]**2>.28**2 for v in vertices):
-        raise ValueError(f'{name} extends beyond the Mercer footprint')
+        raise ValueError(f'{name} extends beyond the reference footprint')
     if abs(max(v[1] for v in vertices)-(1.03 if hood else .74))>.001:
         raise ValueError(f'{name} lost its silhouette')
     if any(.201<v[1]<.929 and v[0]**2+v[2]**2<.17**2 for v in vertices):
@@ -491,13 +491,16 @@ def check_repeat(image):
 
 check_compaction()
 audit = '--audit' in sys.argv
-props = root/'Data/StreetProps'
-paths = sorted(props.glob('*.hprop'))
-if {p.stem for p in props.glob('*.jpg')}!=set(MATERIALS):
+from pack_street_props import destination
+files = [p for folder in ('Data','Art') for p in (root/folder/'StreetProps').iterdir()]
+if any(p != destination(p.name) for p in files):
+    raise ValueError('Street fixture in the wrong package')
+paths = sorted(p for p in files if p.suffix=='.hprop')
+if {p.stem for p in files if p.suffix=='.jpg'}!=set(MATERIALS):
     raise ValueError('Unexpected diffuse textures')
 atlases = {}
 for name in MATERIALS:
-    image = Image.open(props/(name+'.jpg'))
+    image = Image.open(destination(name+'.jpg'))
     edge = 256 if name in ('books','signs','fabric') else 64 if name in SMALL else 128
     if image.size!=(edge,edge) or image.mode!='RGB':
         raise ValueError(f'Invalid map for {name}')

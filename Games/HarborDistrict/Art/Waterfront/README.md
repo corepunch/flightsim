@@ -1,14 +1,13 @@
 # Waterfront business signs
 
 The built-in ImageGen tool generated the sign sheet for Harbor District.
-It supplies lettering and emblems only. Walls, awnings, frames and road
-surfaces retain their photographic materials. Sign IDs in district.json
-select a strip of this sheet. Each strip is cropped before mipmapping.
+This is a stand-alone art study. The runtime street survey uses no
+placement data or graphics from this sheet.
 
-Encode the shipping atlas from the full-size master in this directory.
+Encode the reference atlas beside its full-size master.
 
 ```sh
-sips -s format jpeg -s formatOptions 92 signs.png --out ../../Data/Waterfront/signs.jpg
+sips -s format jpeg -s formatOptions 92 signs.png --out signs.jpg
 ```
 
 ## Generation prompt

@@ -24,16 +24,16 @@ def cook(source,out):
     grain=ImageOps.autocontrast(ImageOps.grayscale(asphalt.resize((192,192))),cutoff=2)
     blurred=grain.filter(ImageFilter.GaussianBlur(2.4))
     stamp=Image.new('RGBA',(192,192))
-    for name,color in [('white',(218,216,197)),('yellow',(216,168,75))]:
-        for y in range(192):
-            for x in range(192):
-                intensity=grain.getpixel((x,y))
-                # Flush road paint: mostly intact, with pinholes and scuffed ends.
-                edge=min(x,191-x,y,191-y)
-                alpha=max(0,min(250,int((intensity-26)*1.75+90),int(edge*72)))
-                delta=(blurred.getpixel((x,y))-128)*.19
-                stamp.putpixel((x,y),tuple(round(c+delta) for c in color)+(alpha,))
-        stamp.save(out/(name+'.png'),optimize=True)
+    color=(218,216,197)
+    for y in range(192):
+        for x in range(192):
+            intensity=grain.getpixel((x,y))
+            # Flush road paint: mostly intact, with pinholes and scuffed ends.
+            edge=min(x,191-x,y,191-y)
+            alpha=max(0,min(250,int((intensity-26)*1.75+90),int(edge*72)))
+            delta=(blurred.getpixel((x,y))-128)*.19
+            stamp.putpixel((x,y),tuple(round(c+delta) for c in color)+(alpha,))
+    stamp.save(out/'white.png',optimize=True)
     grate=Image.new("RGBA",(192,192))
     for y in range(192):
         for x in range(192):

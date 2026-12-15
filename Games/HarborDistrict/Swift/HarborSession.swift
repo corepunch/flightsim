@@ -47,7 +47,7 @@ final class HarborSession: NSObject {
         guard world.elapsed == 0 else { return }
         demo = true
         world.player.position = world.aircraft.position + Vec(2.4,1)
-        world.cameraYaw = -0.75
+        world.cameraYaw = world.aircraft.yaw
     }
 
     @objc(tick:moveX:moveY:lookX:lookY:deltaX:deltaY:gas:brake:interact:photo:shutter:jump:viewport:)
@@ -76,7 +76,7 @@ final class HarborSession: NSObject {
                 } else {
                     let altitude = world.aircraft.height
                     let pitch = clamp((19-altitude)*0.13,0,0.64)
-                    let heading: Float = world.aircraft.grounded || altitude < 8 ? 0 : 0.26
+                    let heading: Float = world.aircraft.grounded || altitude < 8 ? HarborRunway.heading : HarborRunway.heading+0.26
                     frameIntent = Intent(move:Vec(clamp(shortAngle(heading-world.aircraft.yaw)*2.5,-1,1),pitch),gas:1)
                 }
                 demoTime += fixedStep

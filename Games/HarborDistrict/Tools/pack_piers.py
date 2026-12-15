@@ -10,7 +10,7 @@ from prop_bake import Level, compile_visibility
 from prop_geometry import PREFABS, objects
 
 
-OUT = Path(__file__).resolve().parents[1]/'Data/Waterfront'
+OUT = Path(__file__).resolve().parents[1]/'Art/Waterfront'
 FINISHES = ('deck','post','cap')
 
 

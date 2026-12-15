@@ -75,8 +75,5 @@ def main():
     with Image.open(args.sources/"tree_bark_03.jpg") as source:
         bark=ImageEnhance.Brightness(ImageEnhance.Color(source.convert("RGB")).enhance(.50)).enhance(.84)
         bark.resize((256,256),Image.Resampling.LANCZOS).save(args.output/"street-bark.jpg",quality=88,optimize=True)
-        soil=ImageOps.colorize(ImageOps.grayscale(source.resize((128,128),Image.Resampling.BILINEAR)),
-                              (42,31,24),(96,78,61))
-        soil.save(args.output/"street-tree-soil.jpg",quality=86,optimize=True)
 if __name__=="__main__":
     main()

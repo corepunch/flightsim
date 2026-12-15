@@ -122,6 +122,7 @@ struct PedestrianTests {
         _ = world.tick(Intent(togglePhoto:true),dt:dt)
         precondition(world.tick(tap,dt:dt).photoTaken && world.player.jump == nil)
         _ = world.tick(Intent(togglePhoto:true),dt:dt)
+        world.player.position = start
         _ = world.tick(Intent(interact:true),dt:dt)
         _ = world.tick(tap,dt:dt)
         precondition(world.occupiedCar == "kuruma" && world.player.jump == nil)
@@ -130,99 +131,27 @@ struct PedestrianTests {
 
     private static func checkCoast(_ missions: Data) throws {
         let w = try World(content:missions)
-        let trunks = Coast.palms + Coast.harborTrees
-        for (i,p) in trunks.enumerated() {
-            precondition(!Coast.open(p) && Coast.depth(p) == 0 && Coast.onSand(p))
-            precondition(trunks.dropFirst(i+1).allSatisfy { distance(p,$0) > 3 })
-            precondition(Coast.umbrellas.allSatisfy { distance(p,$0.center) > 3 })
-        }
-        for p in trunks + Coast.shrubs {
-            precondition(Coast.onSand(p) && Coast.depth(p) == 0,"Invalid coastal planting at \(p)")
-            for pier in Marina.piers where p.y < -120 {
-                precondition(abs(p.x-pier.center.x) > pier.half.x+1)
-            }
-        }
-        let seats = Coast.umbrellas.flatMap(\.seats)
-        precondition(seats.count == 10 && seats.filter { $0.kind == .loungerRaised }.count == 5)
-        for seat in seats {
-            let side = Vec(-seat.front.y,seat.front.x)
-            precondition(!Coast.open(seat.center,radius:0))
-            for sign: Float in [-1,1] {
-                precondition(Coast.canRest(seat.center+seat.front*sign))
-                precondition(!Coast.open(seat.center+seat.front*sign*0.95))
-                precondition(Coast.open(seat.center+seat.front*sign*1.5))
-                precondition(!Coast.open(seat.center+side*sign*0.65))
-            }
-        }
-        let tables = Coast.furnishings.filter { $0.kind == .picnicTable }
-        let rings = Coast.furnishings.filter { $0.kind == .lifeRing && !Marina.onPier($0.center) }
-        precondition(tables.count == 8 && rings.count == Marina.piers.count)
-        for table in tables {
-            let side = Vec(-table.front.y,table.front.x)
-            for sign: Float in [-1,1] {
-                precondition(!Coast.open(table.center+table.front*sign*0.69,radius:0))
-                precondition(Coast.open(table.center+table.front*sign*1.35))
-                precondition(Coast.open(table.center+side*sign*1.45))
-            }
-        }
-        for (ring,pier) in zip(rings,Marina.piers) {
-            precondition(!Coast.open(ring.center,radius:0) && Coast.depth(ring.center)==0)
-            for x: Float in [-pier.half.x,0,pier.half.x] {
-                precondition(Coast.open(Vec(pier.center.x+x,ring.center.y)))
-            }
-        }
-        for visitor in Coast.visitors() {
-            precondition(Coast.depth(visitor.position) == 0)
-            if case .patrol(let path) = visitor.objective {
-                precondition(path.route.allSatisfy { Coast.depth($0) == 0 && Coast.open($0) })
-            }
+        for route in w.city.routes.walks {
+            precondition(route.allSatisfy { w.clear($0,radius:0.38) })
         }
         let use = Intent(interact:true)
         func step(_ intent:Intent,_ times:Int = 1) {
             for _ in 0..<times { _ = w.tick(intent,dt:1/30) }
         }
-        w.cars[0].position = Vec(0,-110)
-        w.player.position = Vec(-2,-110)
-        step(use)
-        step(Intent(gas:1),60)
-        step(Intent(),30)
-        guard let car = w.currentCar else { preconditionFailure("Missing car") }
-        precondition(car.position.y < -115 && car.position.y > -120)
-        step(use)
-        precondition(w.currentCar == nil && w.lastCar == car.id)
-        let seaward = Intent(move:Vec(0,1))
-        step(seaward,50)
+        precondition(!w.canRest && !w.swimming)
+        w.player.position = [-2384.5305,-2687.4722]
         precondition(w.canRest)
         step(use)
         precondition(w.resting)
-        step(seaward,250)
-        precondition(!w.resting && w.swimming)
-        let afloat = w.player.position
-        step(Intent(jump:true))
-        precondition(w.player.jump == nil && w.player.position == afloat && w.swimming)
-        step(Intent(move:Vec(1,0)),720)
-        precondition(abs(w.player.position.x-afloat.x-48)<0.2 && w.swimming)
-        let shoreward = Intent(move:Vec(0,-1))
-        for _ in 0..<500 {
-            if w.canRest { break }
-            step(shoreward)
-        }
-        step(use)
-        precondition(w.resting && !w.swimming && distance(w.player.position,Coast.beaches[2].center)<8)
-        step(use)
+        step(Intent(move:[0,1]))
         precondition(!w.resting)
-        step(Intent(move:Vec(-1,0)),222)
-        for _ in 0..<140 {
-            if distance(w.player.position,car.position)<3 { break }
-            step(shoreward)
-        }
-        step(use)
-        precondition(w.currentCar?.id == car.id)
-        step(use)
-        w.player.position = Vec(500,-2000)
-        step(seaward,30)
-        precondition(w.swimming && w.player.position.y < -2001.9)
-        precondition(w.city.canFly(at:w.player.position,height:50) && !w.city.canFly(at:w.player.position,height:0))
-        print("PASS: park, walk to sand, sit, swim between beaches and swim in open water.")
+        w.player.position = .zero
+        w.cameraYaw = 0
+        step(Intent(jump:true))
+        precondition(w.player.jump == nil && w.swimming)
+        step(Intent(move:[1,0]),90)
+        precondition(abs(w.player.position.x-6)<0.02 && w.swimming)
+        precondition(!w.clear(.zero,radius:1) && !w.canRest)
+        print("PASS: dry foot patrols, mapped sand, swimming and submerged driving exclusion.")
     }
 }

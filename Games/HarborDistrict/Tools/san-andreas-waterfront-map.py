@@ -122,27 +122,6 @@ def read_streamed_ipl(image, entries):
                    name.split("_stream", 1)[0], index, name)
 
 
-def load_harbor_roads(path):
-    """Read the optional authored Harbor road overlay without changing its source."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("version") != 1 or not isinstance(data.get("nodes"), dict):
-        raise ValueError(f"Unsupported Harbor road data in {path}")
-    if not isinstance(data.get("links"), list):
-        raise ValueError(f"Harbor road links must be a list in {path}")
-    nodes = data["nodes"]
-    for link in data["links"]:
-        if link.get("from") not in nodes or link.get("to") not in nodes:
-            raise ValueError(f"Road link {link.get('id')} refers to a missing node")
-        if link.get("surface") not in {"street", "avenue", "bridge"}:
-            raise ValueError(f"Road link {link.get('id')} has an unknown surface")
-        samples = link.get("samples")
-        if not isinstance(samples, list) or not samples:
-            raise ValueError(f"Road link {link.get('id')} has no samples")
-        if any(not isinstance(sample, list) or len(sample) != 4 for sample in samples):
-            raise ValueError(f"Road link {link.get('id')} has malformed samples")
-    return data
-
-
 def placements(root, with_surfaces=False):
     root = Path(root)
     data_dir = root / "data"
@@ -208,9 +187,7 @@ def main():
                         help="directory with data/info.zon, data/*.ide, data/*.ipl, and models/gta3.img")
     parser.add_argument("output", type=Path, help="destination CSV for primary placements in SMB and VERO")
     parser.add_argument("--map-json", type=Path,
-                        help="also write map-ready placement JSON and optional Harbor roads.json overlay")
-    parser.add_argument("--harbor-roads", type=Path,
-                        help="Harbor Data/roads.json; defaults to this game's Data/roads.json when present")
+                        help="also write map-ready placement JSON")
     args = parser.parse_args()
     rows, surfaces = placements(args.game_root, with_surfaces=True)
     rows.sort(key=lambda row: (
@@ -227,16 +204,12 @@ def main():
         writer.writeheader()
         writer.writerows({field: row.get(field, "") for field in fields} for row in rows)
     if args.map_json:
-        road_path = args.harbor_roads or (Path(__file__).parent.parent / "Data" / "roads.json")
-        roads = load_harbor_roads(road_path) if road_path.is_file() else None
         payload = {
             "schema": 1,
             "coordinates": {
                 "sanAndreas": "x=X, y=gameY, z=gameZ; map north-up Y=-gameY",
-                "harbor": "x=X, y=Z (north is -Z in game space)",
             },
             "placements": rows,
-            "harborRoads": roads,
             "pierSurfaces": {str(model): faces for model, faces in surfaces.items()},
         }
         args.map_json.parent.mkdir(parents=True, exist_ok=True)
@@ -244,8 +217,7 @@ def main():
     counts = Counter(row["Zone"] for row in rows)
     print(f"Wrote {len(rows)} primary placements to {args.output}")
     if args.map_json:
-        suffix = " with Harbor road overlay" if payload["harborRoads"] is not None else " (no Harbor roads.json found)"
-        print(f"Wrote map data to {args.map_json}{suffix}")
+        print(f"Wrote map data to {args.map_json}")
     for zone, district in ZONES.items():
         print(f"{district}: {counts[zone]} placements")
     category_counts = Counter(

@@ -24,15 +24,13 @@ and current placements before starting each batch.
 
 ### First restaurant pass
 
-[GroundFloor](../Swift/Interiors.swift) currently places six fixed booths
-in a restaurant, three along each side. Each reserves 2.28 × 1.94 m.
+The stand-alone booth model reserves 2.28 × 1.94 m.
 The existing free-standing tables are coffee tables, 44–53 cm high.
 Start the dining set at roughly 45 cm seat height and 74 cm tabletop
 height. These are suggested Harbor dimensions. Check seat width, knee
 space under the apron and the pulled-out chair footprint in the actual room.
 
-Try a mixed arrangement at Red Claw and keep Luna as a comparison
-during review. Make two- and four-seat layouts from the
+Make two- and four-seat layouts from the
 same parts. Choose a fixed assembly when chairs always stay in place and
 need shadows from the tabletop. A separately placed chair has its own AO
 and receives no baked occlusion from a separate table. Use the same
@@ -41,8 +39,8 @@ the back, window view, seated eye level and far LOD before expanding.
 
 ### First flowerbed pass
 
-[BlockPlantRenderer](../Swift/BlockPlantRenderer.swift) already supplies
-photo-textured soil wells, shrubs and a ring of flowers at the roundabout.
+[BlockPlantRenderer](../Swift/BlockPlantRenderer.swift) supplies
+photo-textured trees and palms.
 Start with a raised border around existing planting. Choose a single owner
 for the soil surface and plant anchors so two soil meshes never overlap.
 Use square-edged sides for a trough and a revolved rim for a pot. Join

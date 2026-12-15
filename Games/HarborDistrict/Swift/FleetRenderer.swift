@@ -57,22 +57,6 @@ private struct Shipyard {
     _surface.diffuse.rgb *= 1.0-0.60*joint;
     """
 
-    func piers() -> SCNNode {
-        let root = SCNNode()
-        let deck = teak.copy() as! SCNMaterial
-        deck.shaderModifiers?[.surface]?.append(Self.deckJoints)
-        for (name,pier) in Marina.landings {
-            let model = StreetPropRenderer.Mesh(path:"Games/HarborDistrict/Data/Waterfront/"+name,
-                                                finishes:[deck,teak,white])
-            model.near.levelsOfDetail = [SCNLevelOfDetail(geometry:model.far!,worldSpaceDistance:38)]
-            let node = SCNNode(geometry:model.near)
-            node.name = name
-            node.position = vec(pier.center,Marina.level)
-            root.addChildNode(node)
-        }
-        return root
-    }
-
     private mutating func hull(_ half: Vec,_ height: Float,_ color: SCNMaterial) {
         // Bow flare, full midships section and a tapered transom.
         let stations: [(Float,Float)] = [(-1,0.012),(-0.95,0.32),(-0.84,0.68),(-0.66,0.93),
@@ -235,8 +219,6 @@ final class FleetRenderer {
     private var used = [Appearance:Int]()
 
     init(_ fleet: Fleet) {
-        let yard = Shipyard()
-        root.addChildNode(yard.piers())
         let launches = [false,true].map { alt -> SCNNode in
             var yard = Shipyard()
             return yard.launch(half:Vessel.Kind.launch.half,alternate:alt)

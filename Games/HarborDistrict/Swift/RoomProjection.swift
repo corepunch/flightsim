@@ -1,6 +1,6 @@
 import SceneKit
 
-/// The port and the regional compiler encode the same room index and face UVs.
+/// Regional windows encode the room index and face within the texture coordinates.
 enum RoomProjection {
     static let glass: SCNMaterial = {
         let m = SCNMaterial()
@@ -30,10 +30,9 @@ enum RoomProjection {
             float edge = 1.0-saturate(dot(v,n));
             float alpha = 0.115 + 0.68*edge*edge*edge;
             float3 reflected = city*float3(0.92,1.02,1.09)+float3(0.009,0.016,0.025);
-            // Clear port panes interpolate exposure directly. Other panes encode a
-            // percentage and a wear code around the local pane coordinates.
+            // Integer UV components encode exposure and wear around each local pane.
             float2 code = _surface.diffuseTexcoord;
-            float exposure = code.x <= 1.0 ? code.x : floor(code.x)*0.01;
+            float exposure = floor(code.x)*0.01;
             float3 wall = float3(0.055,0.062,0.075)*exposure;
             float3 radiance = mix(wall,reflected,exposure*exposure);
             float wear = fmod(floor(code.y),4.0)/3.0;
