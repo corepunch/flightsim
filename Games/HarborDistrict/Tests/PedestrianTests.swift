@@ -3,6 +3,7 @@ import Foundation
 struct PedestrianTests {
     static func check() throws {
         let missions = try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
+        checkVisibility()
         checkTurns()
         try checkJump(missions)
         try checkCoast(missions)
@@ -66,6 +67,16 @@ struct PedestrianTests {
         _ = bumpWorld.tick(run,dt:1.0/30)
         precondition(bumpWorld.npcs[contactIndex].reaction!.elapsed > elapsed,"Sustained contact restarted the reaction")
         print("PASS: pedestrian objectives survive reactions and array reordering; talk and run-in reactions resolve in simulation.")
+    }
+
+    private static func checkVisibility() {
+        var walker = Pedestrian(id:"walker",position:[4,7],appearance:.local)
+        func unexpectedHeight() -> Float { preconditionFailure("Hidden actor queried terrain") }
+        precondition(walker.visiblePosition(from:[4,2,71],height:unexpectedHeight()) == nil)
+        precondition(walker.visiblePosition(from:[4,66,7],height:2) == nil)
+        precondition(walker.visiblePosition(from:[4,2,70],height:2) == [4,2,7])
+        walker.enter(.riding("kuruma"),at:.zero)
+        precondition(walker.visiblePosition(from:.zero,height:unexpectedHeight()) == nil)
     }
 
     private static func checkTurns() {
