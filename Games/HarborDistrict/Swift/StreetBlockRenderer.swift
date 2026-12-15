@@ -166,5 +166,4 @@ enum StreetBlockRenderer {
     }()
     static let drains=material("iron-drain",file:"drain.png",transparent:true)
 
-    static let finishes = [repairStamp,dustStamp,drains,whitePaint,yellowPaint]
 }

@@ -3,7 +3,7 @@ import simd
 
 extension ElevationBuilder {
     /// One aperture drives the distant photograph, close glass and its backing.
-    func window(_ batch: BuildingBatch,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
+    func window(_ batch: CityBatch,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
                 _ z: Float,_ depth: Float,_ room: Int,_ tile: Int,_ layout: Int,
                 ground: Bool = false,privacy: Bool = false) {
         let seed = plan.seed+Int(round(l*13))+Int(round(b*17))
@@ -46,7 +46,7 @@ extension ElevationBuilder {
     }
 
     /// The room shader unpacks the face number and room index from UVs.
-    private func interior(_ batch: BuildingBatch,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
+    private func interior(_ batch: CityBatch,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
                           _ z: Float,_ end: Float,_ room: Int) {
         let size = Vec(repeating:Float(0.75))
         let cell = Vec(Float(room)+0.125,0.125)
@@ -59,7 +59,7 @@ extension ElevationBuilder {
         face(batch,28,[r,b,end],[r,t,end],[r,t,z],[r,b,z],[-1,0,0],[-0.75,0.75],cell+[0.75,4])
     }
 
-    private func frame(_ batch: BuildingBatch,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
+    private func frame(_ batch: CityBatch,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
                        _ pane: Float,_ layout: Int,_ material: Int) {
         let w = r-l, h = t-b, front = pane-0.035
         func stile(_ x: Float,_ width: Float = 0.064,_ low: Float = 0) {

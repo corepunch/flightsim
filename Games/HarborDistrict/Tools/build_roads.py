@@ -168,28 +168,6 @@ def ring(polygon):
     return np.array(orient(polygon,sign=1).exterior.coords[:-1]).round(4)
 
 
-def triangulate(points):
-    # Clip ears to preserve concave corners and all boundary vertices.
-    pending = list(range(len(points)))
-    def side(a,b,p):
-        u,v = points[b]-points[a], p-points[a]
-        return u[0]*v[...,1]-u[1]*v[...,0]
-    while len(pending) > 3:
-        for i,b in enumerate(pending):
-            a,c = pending[i-1], pending[(i+1)%len(pending)]
-            if side(a,b,points[c]) < 1e-7:
-                continue
-            other = points[[j for j in pending if j not in (a,b,c)]]
-            if np.any((side(a,b,other)>=0) & (side(b,c,other)>=0) & (side(c,a,other)>=0)):
-                continue
-            yield [a,b,c]
-            pending.pop(i)
-            break
-        else:
-            raise ValueError('Non-simple curb')
-    yield pending
-
-
 def parcels(faces):
     blocks = []
     for face in faces:
@@ -205,7 +183,7 @@ def parcels(faces):
         mercer = face.contains(geo.Point(-24,-24))
         walk = ring(poly.buffer(-(.99 if mercer else 1.68)).simplify(.12))
         blocks.append(dict(outline=outline.tolist(),inner=inner.tolist(),walk=walk.tolist(),
-                           triangles=list(triangulate(inner)),plantings=[],furniture=[]))
+                           plantings=[],furniture=[]))
     return blocks
 
 
