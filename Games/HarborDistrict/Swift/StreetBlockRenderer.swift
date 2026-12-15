@@ -42,7 +42,7 @@ enum StreetBlockRenderer {
 
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
-    private enum Pattern { case lanes, marking, cycle }
+    private enum Pattern { case lanes, marking, yellow, cycle }
 
     private static func roadMaterial(_ pattern: Pattern) -> SCNMaterial {
         let mat = material("asphalt",file:"asphalt.jpg",
@@ -53,7 +53,7 @@ enum StreetBlockRenderer {
         let trafficPattern: String
         var arguments = "", finish = ""
         switch pattern {
-        case .lanes, .marking, .cycle:
+        case .lanes, .marking, .yellow, .cycle:
             // City UVs measure signed lane widths from the centre and the
             // lane count. Keep the aggregate continuous through intersections.
             let tar = SCNMaterialProperty(contents:mat.diffuse.contents!)
@@ -71,13 +71,13 @@ enum StreetBlockRenderer {
         float3 rock = tar.sample(roadTile,p*0.5).rgb;
         _surface.diffuse.rgb = rock*(0.78+0.26*wear);
         """
-            if pattern == .marking {
+            if pattern == .marking || pattern == .yellow {
                 mat.setValue(whitePaint.diffuse,forKey:"marking")
                 arguments += "\ntexture2d<float> marking;"
                 finish = """
         float4 chips = marking.sample(roadTile,uv/1.82).rgba;
         float coverage = saturate(chips.a*(1.15-0.32*traffic)*(0.76+0.32*wear));
-        float3 ivory = chips.rgb/max(0.1,chips.a);
+        float3 ivory = chips.rgb/max(0.1,chips.a) * \(pattern == .yellow ? "float3(1.0,0.62,0.035)" : "float3(1.0)");
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
         """
             } else if pattern == .cycle {
@@ -107,6 +107,7 @@ enum StreetBlockRenderer {
 
     static let asphalt = material("asphalt",file:"asphalt.jpg",tilePixels:ArchitecturePhotos.tilePixels)
     static let cityLanes = roadMaterial(.lanes)
+    static let yellowPaint = roadMaterial(.yellow)
     static let cityPaint = roadMaterial(.marking)
     static let cycleLane = roadMaterial(.cycle)
     static let concrete=material("paving",file:"pavement.jpg",tilePixels:ArchitecturePhotos.tilePixels)
