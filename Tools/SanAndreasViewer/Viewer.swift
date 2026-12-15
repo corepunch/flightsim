@@ -15,6 +15,7 @@ final class Viewer: SCNView {
     var shown: [Int: SCNNode] = [:]
     var models: [String: SCNNode] = [:]
     var keys = Set<UInt16>()
+    var wireframe = false
     var yaw: Float = 0, pitch: Float = -0.15
     var location = SIMD3<Float>(2495, -1685, 35)
     var lastTime = ProcessInfo.processInfo.systemUptime
@@ -61,7 +62,22 @@ final class Viewer: SCNView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     override var acceptsFirstResponder: Bool { true }
     override func resignFirstResponder() -> Bool { keys.removeAll(); return super.resignFirstResponder() }
-    override func keyDown(with event: NSEvent) { keys.insert(event.keyCode) }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 48 {
+            if !event.isARepeat { toggleWireframe() }
+        } else {
+            keys.insert(event.keyCode)
+        }
+    }
+    func toggleWireframe() {
+        wireframe.toggle()
+        let mode: SCNFillMode = wireframe ? .lines : .fill
+        for root in Array(models.values) + Array(shown.values) {
+            root.enumerateChildNodes { node, _ in
+                node.geometry?.materials.forEach { $0.fillMode = mode }
+            }
+        }
+    }
     override func keyUp(with event: NSEvent) { keys.remove(event.keyCode) }
     override func flagsChanged(with event: NSEvent) {
         if event.modifierFlags.contains(.shift) { keys.insert(56) } else { keys.remove(56) }
@@ -139,6 +155,7 @@ final class Viewer: SCNView {
             let element = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: indices.count / 12, bytesPerIndex: 4)
             let geometry = SCNGeometry(sources: sources, elements: [element])
             let material = SCNMaterial(); material.lightingModel = .constant; material.isDoubleSided = true
+            material.fillMode = wireframe ? .lines : .fill
             if let texture = mesh["texture"] as? String, !texture.isEmpty {
                 let file = directory.appendingPathComponent("textures/\(txd)/\(texture).png")
                 if FileManager.default.fileExists(atPath: file.path) { material.diffuse.contents = NSImage(contentsOf: file) }

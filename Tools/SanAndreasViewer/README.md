@@ -9,7 +9,8 @@ implemented.
 Open `build/SanAndreasViewer.app`. If `build/SanAndreasWorld` exists, the app
 opens it automatically; otherwise select a prepared viewer folder. Drag the
 mouse to look, use **W A S D** to move, **E** or **Space** to rise, **Q** to
-descend, and hold **Shift** to move faster. Choose **File → Save Screenshot**
+descend, and hold **Shift** to move faster. Press **Tab** to toggle wireframe.
+Choose **File → Save Screenshot**
 or press **Command-S** to save a PNG at the view's current pixel dimensions.
 The window subtitle shows the current game coordinates.
 
