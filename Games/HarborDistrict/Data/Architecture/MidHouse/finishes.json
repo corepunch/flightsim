@@ -38,25 +38,5 @@
     "windows": "green",
     "doors": "pine",
     "glazing": "dusty"
-  },
-  {
-    "id": "seafoam",
-    "wall": "plaster",
-    "tint": "A6E1CE",
-    "whitewash": 0.25,
-    "wear": 0.12,
-    "windows": "white",
-    "doors": "teal",
-    "glazing": "clear"
-  },
-  {
-    "id": "apricot",
-    "wall": "plaster",
-    "tint": "FFBC8F",
-    "whitewash": 0.25,
-    "wear": 0.18,
-    "windows": "green",
-    "doors": "walnut",
-    "glazing": "clear"
   }
 ]
