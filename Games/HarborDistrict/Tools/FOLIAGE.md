@@ -122,8 +122,9 @@ exposed tips. The sun map filters detail smaller than a shadow texel.
 
 ## Placement
 
-[StreetFurniture](city_streets.py) reads mapped trees, samples green areas
-and checks water, paving and building clearance. The runtime
-shares three tree and three palm variants. [FoliageReview](../Tests/FoliageReview.swift)
-checks placement, detail levels and the frond shadow. Shrub studies and the soil
-sample are kept with the art sources outside the app.
+Mercer keeps its authored plantings. The avenue and residential curbs
+together with Mercer have 28 trees and 36 shrubs. [Coast](../Swift/Coast.swift)
+places 27 palms around six beaches, four spreading trees by the harbor
+and 39 shrubs in groups. It uses the trunk locations for collision and
+keeps the pier approaches open. Low foliage remains passable. Market Circle
+uses the same meshes for its centre tree, palms, hedge and tinted flower ring.
