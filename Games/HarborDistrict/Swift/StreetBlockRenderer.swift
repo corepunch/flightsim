@@ -68,19 +68,7 @@ enum StreetBlockRenderer {
         float tyre = abs(abs(fract(lanes.x+0.5*lanes.y)-0.5)-0.245);
         float traffic = (1.0-smoothstep(0.02,0.155,tyre))*smoothstep(0.02,0.2,edge);
         constexpr sampler roadTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
-        // The lateral lane coordinate is affine on each road triangle. Its
-        // world-space gradient recovers the road's crosswise direction.
-        float2 px = dfdx(p), py = dfdy(p);
-        float lx = dfdx(lanes.x), ly = dfdy(lanes.x);
-        float determinant = px.x*py.y-px.y*py.x;
-        float2 gradient = float2(lx*py.y-ly*px.y,ly*px.x-lx*py.x);
-        gradient *= determinant < 0.0 ? -1.0 : 1.0;
-        float magnitude = length(gradient);
-        float2 across = magnitude > 1e-8 ? gradient/magnitude : float2(1.0,0.0);
-        if (across.x < 0.0 || (abs(across.x) < 0.0001 && across.y < 0.0)) across = -across;
-        float2 roadUV = float2(dot(p,across),dot(p,float2(-across.y,across.x)));
-        float3 rock = tar.sample(roadTile,roadUV*0.5).rgb;
-        float longitudinal = aggregate.sample(roadTile,roadUV*float2(0.43,0.035)).g;
+        float3 rock = tar.sample(roadTile,p*0.5).rgb;
         _surface.diffuse.rgb = rock*(0.78+0.26*wear);
         """
             if pattern == .marking || pattern == .yellow {
@@ -117,8 +105,7 @@ enum StreetBlockRenderer {
         float wear = smoothstep(0.065,0.29,0.65*broad+0.35*fine);
         \(trafficPattern)
         float grain = smoothstep(0.08,0.32,fine);
-        float grade = (0.88+0.32*wear+0.14*grain)*(1.0-traffic*(0.09+0.19*grain));
-        grade *= mix(0.90,1.08,smoothstep(0.06,0.30,longitudinal));
+        float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.34);
         float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
         \(finish)
