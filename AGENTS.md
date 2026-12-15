@@ -186,10 +186,12 @@ or anything platform-conditional.
 
 ## Commits
 
+Always commit your changes before finishing a task. Leave unrelated work untouched.
+
 One logical change per commit, subject in the imperative, sentence case, no prefix
 convention ("Typed data contracts: levels, campaign, story and game rules",
 "Respect campaign safe areas and expose iPad touch navigation"). The body says what
-changed and why. Commit only when asked.
+changed and why.
 
 ## Other docs
 
