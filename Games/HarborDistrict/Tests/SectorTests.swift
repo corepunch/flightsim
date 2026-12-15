@@ -22,7 +22,7 @@ enum SectorTests {
             precondition(city.canFly(at:p,height:12) == !occupied)
         }
         let placement = HarborPlacementTransform(placementID:"span",definitionID:"test",x:0,z:0,yaw:0,seed:0)
-        let span = Lot(transform:placement,size:[16,16],height:10,style:0,kind:.commercial,business:nil)
+        let span = Lot(transform:placement,size:[16,16],height:10,style:0,finish:.redBrick,kind:.commercial,business:nil)
         let grid = CitySectors(lots:[span],furnishings:[])
         for p in [Vec(-1,-1), Vec(-1,1), Vec(1,-1), Vec(1,1), .zero] {
             precondition(grid.containsLot(from:p,to:p,margin:0) { $0 == 0 })

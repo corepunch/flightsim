@@ -24,6 +24,7 @@ class Lot:
     depth: float
     height: float
     style: int
+    finish: str
     x: float
     z: float
 
@@ -46,7 +47,7 @@ def generate_lots() -> list[Lot]:
             transpose = block in ("terraces", "sheds", "court") and (column + row // 2) % 2 == 0
 
             def parcel(kind: str, x0: float, z0: float, x1: float, z1: float,
-                       height: float, style: int, local_id: str, recipe_id: str) -> None:
+                       height: float, style: int, local_id: str, recipe_id: str, finish: str) -> None:
                 x, z = (x0 + x1) / 2, (z0 + z1) / 2
                 width, depth = x1 - x0, z1 - z0
                 if mirror_x:
@@ -58,74 +59,77 @@ def generate_lots() -> list[Lot]:
                     width, depth = depth, width
                 lots.append(Lot(
                     f"r{row}c{column}.{local_id}", recipe_id, kind,
-                    round(width, 6), round(depth, 6), round(height, 6), style,
+                    round(width, 6), round(depth, 6), round(height, 6), style, finish,
                     round(ROADS[column] + x, 6), round(ROADS[row] + z, 6),
                 ))
 
-            def corner(kind: str, height: float, style: int) -> None:
-                parcel(kind, 8.2, 8.2, 21.4, 21.4, height, style, "corner", "corner-shop")
+            def corner(kind: str, height: float, style: int, finish: str) -> None:
+                parcel(kind, 8.2, 8.2, 21.4, 21.4, height, style, "corner", "corner-shop", finish)
 
             if block == "terraces":
-                brick = (0, 2, 4, 0, 1, 2)
+                terraces = ((0, "redBrick"), (2, "paintedBlock"), (4, "oldBrick"),
+                            (0, "redBrick"), (1, "sandStucco"), (2, "whiteRender"))
                 for side in range(2):
                     for i in range(3):
                         n = variant + side * 3 + i
                         x = 8.6 + i * 10.9
                         depth = 11 + n % 3
                         z = 8.6 if side == 0 else 39.4 - depth
+                        style, finish = terraces[n % len(terraces)]
                         parcel("terrace", x, z, x + 9, z + depth,
-                               12.6 if n % 3 == 0 else 9.6, brick[n % 6],
-                               f"house-{side}-{i}", "terrace-house")
+                               12.6 if n % 3 == 0 else 9.6, style,
+                               f"house-{side}-{i}", "terrace-house", finish)
             elif block == "court":
                 back = 19 if variant % 3 == 0 else 15.8
                 parcel("apartment", 8.6, 8.6, 39.4, 18.3, back, 2,
-                       "court-back", "apartment-court")
+                       "court-back", "apartment-court", "paintedBlock")
                 parcel("apartment", 8.6, 20.7, 17.4, 39.4, back - 3.1, 0,
-                       "court-west", "apartment-wing")
+                       "court-west", "apartment-wing", "redBrick")
                 parcel("apartment", 30.6, 20.7, 39.4, 35 + variant % 5, 12.7, 1,
-                       "court-east", "apartment-wing")
+                       "court-east", "apartment-wing", "sandStucco")
             elif block == "sheds":
                 end = 22 + variant % 4
                 parcel("warehouse", 8.6, 8.6, end, 39.4, 8.5 + variant % 3, 5,
-                       "freight-hall", "warehouse-hall")
+                       "freight-hall", "warehouse-hall", "weatheredBlock")
                 parcel("warehouse", end + 3.5, 8.6, 39.4, 23.5, 7, 0,
-                       "sorting-shed", "warehouse-shed")
+                       "sorting-shed", "warehouse-shed", "oldBrick")
                 parcel("office", 30.6, 30, 39.4, 39.4, 10, 3,
-                       "street-office", "warehouse-office")
+                       "street-office", "warehouse-office", "factoryConcrete")
             elif block == "exchange":
                 hotel = row == 2
                 corner("apartment" if hotel else "commercial", 22.4 if hotel else 9.6,
-                       2 if hotel else 0)
+                       2 if hotel else 0, "agedStucco" if hotel else "redBrick")
                 parcel("office", 24.6, 8.6, 39.4, 24 if hotel else 27,
-                       24 if hotel else 30, 3, "east-office", "exchange-office")
+                       24 if hotel else 30, 3, "east-office", "exchange-office", "whiteRender")
                 parcel("commercial", 8.6, 24.2, 19.5, 39.4,
-                       13 if hotel else 16, 4, "south-shop", "exchange-shop")
+                       13 if hotel else 16, 4, "south-shop", "exchange-shop", "limewashedBrick")
                 parcel("office", 22.3, 30, 39.4, 39.4,
-                       27 if hotel else 19, 5, "south-office", "exchange-office")
+                       27 if hotel else 19, 5, "south-office", "exchange-office", "paintedBlock")
             elif block == "theatre":
-                corner("civic", 13, 2)
+                corner("civic", 13, 2, "ivoryPlaster")
                 parcel("commercial", 24.6, 8.6, 39.4, 19.6, 9.5, 4,
-                       "east-shop", "theatre-shop")
+                       "east-shop", "theatre-shop", "ivoryPlaster")
             elif block == "clinic":
-                corner("civic", 16, 5)
+                corner("civic", 16, 5, "whiteRender")
                 parcel("commercial", 8.2, 26.6, 21.4, 39.8, 7.5, 0,
-                       "south-clinic", "clinic-annex")
+                       "south-clinic", "clinic-annex", "redBrick")
                 parcel("apartment", 26, 8.6, 39.4, 39.4, 13, 1,
-                       "east-apartment", "clinic-apartment")
+                       "east-apartment", "clinic-apartment", "whiteRender")
             elif block in ("garage", "market"):
-                corner("warehouse" if block == "garage" else "commercial", 7.5, 2)
+                corner("warehouse" if block == "garage" else "commercial", 7.5, 2,
+                       "oldBrick" if block == "garage" else "paintedBlock")
                 parcel("warehouse", 25.5, 8.6, 39.4, 25, 10, 0,
-                       "east-warehouse", "service-warehouse")
+                       "east-warehouse", "service-warehouse", "redBrick")
                 parcel("warehouse", 9 if block == "market" else 16, 29, 39.4, 39.4,
-                       8, 5, "rear-warehouse", "service-warehouse")
+                       8, 5, "rear-warehouse", "service-warehouse", "factoryConcrete")
             elif block == "shops":
-                corner("commercial", 10, 4)
+                corner("commercial", 10, 4, "oldBrick")
                 parcel("commercial", 24, 8.6, 39.4, 18, 7.4, 2,
-                       "east-shop", "market-shop")
+                       "east-shop", "market-shop", "paintedBlock")
                 parcel("apartment", 8.6, 24.5, 19, 39.4, 16, 0,
-                       "west-apartment", "market-apartment")
+                       "west-apartment", "market-apartment", "limewashedBrick")
                 parcel("office", 25, 22, 39.4, 39.4, 21, 3,
-                       "east-office", "market-office")
+                       "east-office", "market-office", "whiteRender")
     return lots
 
 
@@ -168,6 +172,7 @@ def cook() -> tuple[dict, dict]:
             "depth": lot.depth,
             "height": lot.height,
             "style": lot.style,
+            "finish": lot.finish,
         }
         if def_id in definitions and definitions[def_id] != definition:
             raise ValueError(f"definition ID collision: {def_id}")

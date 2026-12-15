@@ -30,7 +30,7 @@ enum RoomProjection {
             float edge = 1.0-saturate(dot(v,n));
             float alpha = 0.115 + 0.68*edge*edge*edge;
             float3 reflected = city*float3(0.92,1.02,1.09)+float3(0.009,0.016,0.025);
-            // The port interpolates exposure directly. City panes encode a
+            // Clear port panes interpolate exposure directly. Other panes encode a
             // percentage and a wear code around the local pane coordinates.
             float2 code = _surface.diffuseTexcoord;
             float exposure = code.x <= 1.0 ? code.x : floor(code.x)*0.01;
