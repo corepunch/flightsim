@@ -23,8 +23,9 @@ def imageset(path, variants):
     records = []
     path.mkdir(parents=True, exist_ok=True)
     for scale, image in variants:
-        name = f"Art@{scale}x.png"
-        image.save(path / name, optimize=True)
+        extension = "png" if "A" in image.getbands() else "jpg"
+        name = f"Art@{scale}x.{extension}"
+        image.save(path / name, quality=91, optimize=True)
         records.append(dict(idiom="tv", filename=name, scale=f"{scale}x"))
     entry(path, images=records)
 

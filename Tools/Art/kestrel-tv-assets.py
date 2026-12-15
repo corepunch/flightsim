@@ -25,7 +25,7 @@ def image_set(folder, variants):
     for scale, picture in variants:
         extension = 'png' if picture.mode == 'RGBA' else 'jpg'
         name = f'Art@{scale}x.{extension}'
-        picture.save(folder / name, optimize=True, quality=91)
+        picture.save(folder / name, optimize=True, quality=86)
         entries.append({'idiom': 'tv', 'filename': name, 'scale': f'{scale}x'})
     catalog_item(folder, images=entries)
 
@@ -35,7 +35,7 @@ def icon(size, pilot, scene):
     portrait = ImageOps.contain(pilot, (round(width * 0.6), round(height * 0.9)), Image.Resampling.LANCZOS)
     foreground = Image.new('RGBA', size)
     foreground.alpha_composite(portrait, (round(width * 0.26) - portrait.width // 2, height - portrait.height))
-    background = ImageOps.fit(scene, size, Image.Resampling.LANCZOS).convert('RGBA')
+    background = ImageOps.fit(scene, size, Image.Resampling.LANCZOS).convert('RGB')
     return foreground, background
 
 
