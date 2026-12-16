@@ -4,7 +4,9 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, window, interior, rubber, grille, chrome, headlamp, amber, tail
+    case body, window, interior, rubber, dashboard, chrome, fascia, tail
+
+    var textured: Bool { self == .interior || self == .fascia }
 }
 
 private struct VehicleMesh: Decodable {
@@ -76,14 +78,20 @@ final class VehicleArt {
             return (0..<6).compactMap { strip.cropping(to:CGRect(x:$0*strip.height,y:0,width:strip.height,height:strip.height)) }
         }()
         guard environment.count == 6 else { throw VehicleArtError.missingAtlas }
+        // Crop before mip generation so the signal lenses stay amber at distance.
+        guard let fascia = image.cropping(to:CGRect(x:260,y:4,width:248,height:40)),
+              let tire = image.cropping(to:CGRect(x:4,y:4,width:120,height:120)),
+              let wheelInner = image.cropping(to:CGRect(x:260,y:52,width:120,height:72)),
+              let alloy = image.cropping(to:CGRect(x:388,y:52,width:120,height:72))
+        else { throw VehicleArtError.missingAtlas }
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
-            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior]) else { throw VehicleArtError.malformedMesh }
+            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.fascia]) else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
                 guard count > 0, count <= 65_536,
                       part.positions.count == 3 * count, part.normals.count == 3 * count,
-                      (part.material == .interior ? part.uvs?.count == 2 * count : part.uvs == nil),
+                      (part.material.textured ? part.uvs?.count == 2 * count : part.uvs == nil),
                       part.material != .body || part.ambientOcclusion != nil,
                       !part.indices.isEmpty, part.indices.count.isMultiple(of: 3), part.indices.count <= 196_608,
                       part.indices.allSatisfy({ $0 < count }),
@@ -113,7 +121,8 @@ final class VehicleArt {
                         dataOffset:0, dataStride:MemoryLayout<SIMD4<Float>>.stride))
                 }
                 let geometry = SCNGeometry(sources:sources,elements:[index])
-                let material = palette[part.material] ?? Self.surface(image, as: part.material, environment: environment)
+                let material = palette[part.material] ?? Self.surface(part.material, atlas:image,
+                                                                     fascia:fascia, environment:environment)
                 palette[part.material] = material
                 geometry.firstMaterial = material
                 geometry.name = "Vehicle:\(part.material.rawValue)"
@@ -122,39 +131,30 @@ final class VehicleArt {
         }
         body = try geometrySet(mesh.parts)
         distantBody = try geometrySet(mesh.farParts)
-        let wheelMaps = [0,2,3,3].compactMap { x in
-            image.cropping(to:CGRect(x:x*128+4,y:4,width:120,height:120))
-        }
-        guard wheelMaps.count == 4 else { throw VehicleArtError.missingAtlas }
+        let wheelMaps = [tire,wheelInner,alloy,alloy]
         let nearWheel = Self.makeWheel(radius: mesh.wheelRadius, width: mesh.wheelWidth, detail: true, maps: wheelMaps)
         nearWheel.levelsOfDetail = [SCNLevelOfDetail(geometry: Self.makeWheel(radius: mesh.wheelRadius,
             width: mesh.wheelWidth, detail: false, maps: wheelMaps), worldSpaceDistance: 28)]
         wheel = nearWheel
     }
 
-    private static func surface(_ atlas: CGImage, as surface: VehicleMaterial, environment: [CGImage]) -> SCNMaterial {
+    private static func surface(_ surface: VehicleMaterial, atlas: CGImage, fascia: CGImage, environment: [CGImage]) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .blinn
-        if surface == .interior {
-            material.diffuse.contents = atlas
-            material.diffuse.mipFilter = .linear
-            material.diffuse.minificationFilter = .linear
-            material.diffuse.magnificationFilter = .linear
-            material.diffuse.maxAnisotropy = 4
-        } else {
-            let rgb: UInt32
-            switch surface {
-            case .body: rgb = Paint.defaultColor
-            case .window: rgb = 0xA7BEC7
-            case .headlamp: rgb = 0xDEE7E6
-            case .amber: rgb = 0xDB8A31
-            case .tail: rgb = 0xA92428
-            case .rubber: rgb = 0x31373B
-            case .grille: rgb = 0x24292B
-            case .chrome: rgb = 0xA4ADB2
-            case .interior: rgb = 0x707476
-            }
-            material.diffuse.contents = Paint.color(rgb)
+        let diffuse = material.diffuse
+        switch surface {
+        case .body: diffuse.contents = Paint.color(Paint.defaultColor)
+        case .window: diffuse.contents = Paint.color(0xA7BEC7)
+        case .tail: diffuse.contents = Paint.color(0xA92428)
+        case .rubber: diffuse.contents = Paint.color(0x31373B)
+        case .dashboard: diffuse.contents = Paint.color(0x24292B)
+        case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
+        case .interior, .fascia:
+            diffuse.contents = surface == .fascia ? fascia : atlas
+            diffuse.mipFilter = .linear
+            diffuse.minificationFilter = .linear
+            diffuse.magnificationFilter = .linear
+            diffuse.maxAnisotropy = 4
         }
         let (level, tightness): (CGFloat, CGFloat)
         switch surface {
@@ -167,8 +167,8 @@ final class VehicleArt {
             material.writesToDepthBuffer = false
             material.readsFromDepthBuffer = true
         case .interior: (level, tightness) = (0.08, 0.23)
-        case .headlamp, .amber, .tail: (level, tightness) = (0.32, 0.67)
-        case .rubber, .grille: (level, tightness) = (0.11, 0.37)
+        case .fascia, .tail: (level, tightness) = (0.32, 0.67)
+        case .rubber, .dashboard: (level, tightness) = (0.11, 0.37)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
         if environment.count == 6 && (surface == .body || surface == .window) {

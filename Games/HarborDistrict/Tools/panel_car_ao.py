@@ -3,8 +3,8 @@ import math
 
 BOUND, NEAR = .135, .001
 ADD=lambda a,b: tuple(x+y for x,y in zip(a,b))
-SUB=lambda a,b: tuple(x-y for x,y in zip(a,b))
-DOT=lambda a,b: sum(x*y for x,y in zip(a,b))
+SUB=lambda a,b: (a[0]-b[0],a[1]-b[1],a[2]-b[2])
+DOT=lambda a,b: a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
 SCALE=lambda a,f: tuple(x*f for x in a)
 def cross(a,b):
     return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
@@ -16,19 +16,31 @@ def unit(v):
 def vectors(v):
     return [tuple(v[i:i+3]) for i in range(0,len(v),3)]
 
-def prepare(parts):
-    triangles=[]
+def tire_shells(centers,radius,width):
+    # The renderer mounts the rotating wheels separately. Use their swept
+    # volume at rest to shade the returns inside both pairs of arches.
+    for x,y,z in centers:
+        def rim(side):
+            return [(x+side*width/2,y+radius*math.cos(i*math.tau/16),
+                     z+radius*math.sin(i*math.tau/16)) for i in range(16)]
+        left,right=rim(-1),rim(1)
+        for i in range(16):
+            yield left[i-1],right[i-1],right[i]
+            yield left[i-1],right[i],left[i]
+        for face in (left,right):
+            for i in range(2,16):
+                yield face[0],face[i-1],face[i]
+
+def prepare(parts,tires):
+    triangles=list(tires)
     for part in parts:
         if part["material"]=="window":
             continue
         p=vectors(part["positions"])
         for i,j,k in vectors(part["indices"]):
-            a,b,c=p[i],p[j],p[k]
-            es=(SUB(b,a),SUB(c,a))
-            lo=tuple(min(ax) for ax in zip(a,b,c))
-            hi=tuple(max(ax) for ax in zip(a,b,c))
-            triangles.append((a,*es,lo,hi))
-    return triangles
+            triangles.append((p[i],p[j],p[k]))
+    return [(a,SUB(b,a),SUB(c,a),tuple(map(min,zip(a,b,c))),tuple(map(max,zip(a,b,c))))
+            for a,b,c in triangles]
 
 class BVH:
     def __init__(self,triangles):
@@ -49,7 +61,9 @@ class BVH:
                 if not lo<=o<=hi: return cap
             else:
                 x,y=(lo-o)*inv_d,(hi-o)*inv_d
-                enter,exit=max(enter,min(x,y)),min(exit,max(x,y))
+                if x>y: x,y=y,x
+                if x>enter: enter=x
+                if y<exit: exit=y
                 if exit<enter: return cap
         if self.children:
             for node in self.children:
@@ -66,8 +80,8 @@ class BVH:
             if NEAR<t<cap: cap=t
         return cap
 
-def bake(near,far):
-    geometry=BVH(prepare(near))
+def bake(parts,centers,radius,width):
+    geometry=BVH(prepare(parts,tire_shells(centers,radius,width)))
     rays=[]
     for i in range(12):
         # Cosine-weighted hemisphere, low-discrepancy azimuth.
@@ -75,8 +89,8 @@ def bake(near,far):
         r=math.sqrt((i+.5)/12)
         rays.append((r*math.cos(a),r*math.sin(a),math.sqrt(1-r*r)))
     cache={}
-    for part in near+far:
-        if part["material"] in ("window","headlamp","amber","tail"):
+    for part in parts:
+        if part["material"] in ("window","fascia","tail"):
             continue
         values=[]
         for p,n in zip(vectors(part["positions"]),vectors(part["normals"])):
@@ -90,7 +104,8 @@ def bake(near,far):
                 for x,y,z in rays:
                     ray=ADD(ADD(SCALE(tangent,x),SCALE(bitangent,y)),SCALE(n,z))
                     inv=tuple(1/a if abs(a)>1e-8 else None for a in ray)
-                    d=geometry.hit(origin,ray,inv,BOUND)
+                    floor=-origin[1]/ray[1] if ray[1]<0 else BOUND
+                    d=geometry.hit(origin,ray,inv,min(BOUND,floor))
                     total+=(1-d/BOUND)**1.4
                 # AO is contact shading, never a black outline; clamp to 12%.
                 cache[key]=round(1-.12*total/len(rays),3)

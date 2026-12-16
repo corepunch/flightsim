@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a metric, panel-modeled use of Harbor's 4x2 surface-material atlas."""
+"""Cook both detail levels of Harbor's panel sedan in metres."""
 import argparse
 import json
 import math
@@ -8,7 +8,7 @@ from panel_car_ao import bake as bake_ao
 
 SURFACE = {
     "paint":"body", "window":"window", "rubber":"rubber", "fabric":"interior",
-    "headlamp":"headlamp", "amber":"amber", "tail":"tail", "grille":"grille", "chrome":"chrome",
+    "fascia":"fascia", "tail":"tail", "dashboard":"dashboard", "chrome":"chrome",
 }
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
@@ -49,7 +49,7 @@ def clamp(t):
 
 
 def fitted_uv(u,v):
-    # The only UV-mapped body geometry is upholstery (second tile).
+    # Upholstery occupies the second tile.
     return ((256+8+239*clamp(u))/1024,(8+239*clamp(v))/256)
 
 
@@ -60,11 +60,14 @@ class Mesh:
 
     def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None):
         p = list(p)
-        if recipe is None:
-            recipe = ((0,1),(1,1),(1,0),(0,0))
-        left, top, right, bottom = crop
-        tex = ([fitted_uv(left+u*(right-left),top+v*(bottom-top)) for u,v in recipe]
-               if tile=="fabric" else None)
+        tex = None
+        if tile in ("fabric","fascia"):
+            if recipe is None:
+                recipe = ((0,1),(1,1),(1,0),(0,0))
+            left, top, right, bottom = crop
+            tex = [(left+u*(right-left),top+v*(bottom-top)) for u,v in recipe]
+            if tile=="fabric":
+                tex = [fitted_uv(u,v) for u,v in tex]
         assert tex is None or len(p) == len(tex)
         mat = SURFACE[tile]
         part = self.parts.setdefault(mat,dict(material=mat,positions=[],normals=[],indices=[]))
@@ -163,13 +166,15 @@ def arch(z):
 
 def side(z, s):
     w,b=section(z)
-    y=arch(z)
-    wheel_lip=.037*clamp((y-.262)/.30)
-    # Continuous sheet metal past the shoulder. The crease is a change in
-    # slope, not a dark outline or an applied rub strip.
-    return [(s*(w-.139+wheel_lip),y,z),(s*(w-.044),y+(b-y)*.28,z),
-            (s*(w-.011),y+(b-y)*.64,z),(s*(w-.003),b-.158,z),
-            (s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
+    # Cut the opening out of a continuous curved flank. Every row below
+    # the shoulder samples the same cross-section, even at the arch crown.
+    low,shoulder=arch(z),b-.158
+    flank=[]
+    for f in (0,.33,.67,1):
+        y=low+(shoulder-low)*f
+        inset=.094*((shoulder-y)/(shoulder-.262))**2
+        flank.append((s*(w-.003-inset),y,z))
+    return flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
 
 
 def side_x_at(z,y):
@@ -180,34 +185,48 @@ def side_x_at(z,y):
     return profile[-1][0]
 
 
-def bumper(mesh,z,s,lod):
-    # Wraps with the fender; the thick fascia lives level with the corner body
-    # rather than on a forward-projecting rectangular box.
-    def ring(y,front,taper=0):
-        edge=.75*(1-taper)
-        p=[(0,y,z+s*front),(.57*(1-taper),y,z+s*front),
-           (edge,y,z+s*(front*.69+.007)),(.783*(1-taper),y,z+s*.015)]
-        for setback in (.072,.168):
-            q=z-s*setback
-            p.append((side_x_at(q,y)+.012-taper*.043,y,q))
-        return [(-x,yy,zz) for x,yy,zz in reversed(p[1:])]+p
-    sections=[("paint",ring(.420,.020,.073),ring(.460,.064,.023)),
-              ("paint",ring(.460,.064,.023),ring(.491,.089)),
-              ("rubber",ring(.491,.089),ring(.533,.091)),
-              ("paint",ring(.533,.091),ring(.597,.060,.013)),
-              ("paint",ring(.597,.060,.013),ring(.630,.015,.045))]
-    for tile,low,hi in sections:
-        for i in range(len(low)-1):
-            j=i+1
-            q=(low[i],low[j],hi[j],hi[i])
-            outer=(1 if low[i][0]+low[j][0]>0 else -1,0,s) if i in (0,1,len(low)-3,len(low)-2) else (0,0,s)
-            mesh.polygon(tile,q,outer,recipe=[(x/1.76+.5,(.63-y)/.22) for x,y,_ in q])
-    # Thin trim sits on the same curved rubber face rather than floating off its corners.
-    if not lod:
-        low=ring(.526,.0932); hi=ring(.532,.0938,.001)
-        for i in range(1,len(low)-2):
-            j=i+1
-            mesh.polygon("chrome",(low[i],low[j],hi[j],hi[i]),(0,0,s))
+def end_panels(mesh,sign):
+    """Continue the bumper and valance around each corner into the fender."""
+    front=sign<0
+    z,bend,join=[row[0] for row in (SECTIONS[:3] if front else SECTIONS[:-4:-1])]
+    for s in (-1,1):
+        edge,turn,flank=(side(t,s) for t in (z,bend,join))
+        # Bring the bumper back into the side profile at the last station.
+        # The rub strip ends square at the bend, clear of the wheel opening.
+        rows=[]
+        for y,projection,overhang,index in (
+                (.262,-.045,0,0),(.407,.010,.008,1),(.465,.050,.016,2),
+                (.497,.055,.017,2),(.532,.055,.017,2),(.585,.049,.015,2),
+                (.622,.008,.003,2)):
+            x=side_x_at(z,y)+overhang
+            rows.append([(0,y,z+sign*projection),
+                         (s*(x-.091),y,z+sign*projection),
+                         (s*x,y,z+sign*(projection*.58-.009)),
+                         (s*(side_x_at(bend,y)+overhang),y,bend),flank[index]])
+        shoulder=len(rows)
+        for i in range(3,6):
+            x,y,_=edge[i]
+            rows.append([(0,y,z),(x-s*.091,y,z),edge[i],turn[i],flank[i]])
+        for i,(low,high) in enumerate(zip(rows,rows[1:])):
+            for j in range(len(low)-1):
+                face=(low[j],low[j+1],high[j+1],high[j])
+                out=(0,0,sign) if j<2 else (s,0,0)
+                if front and i==0 and j==0:
+                    # Reuse a dark section of the grille for the lower air inlet.
+                    a,b,c,d=face
+                    p,q=lerp(a,d,.28),lerp(a,d,.82)
+                    r,t=lerp(p,lerp(b,c,.28),.64),lerp(q,lerp(b,c,.82),.70)
+                    mesh.polygon("paint",(a,b,r,p),out)
+                    mesh.polygon("paint",(b,c,t,r),out)
+                    mesh.polygon("paint",(q,t,c,d),out)
+                    mesh.polygon("fascia",(p,r,t,q),out,crop=(.06,.10,.35,.47))
+                elif front and i==shoulder and j<3:
+                    # Mirror one half across the badge. The indicator wraps
+                    # onto the fender in the same UV strip as the headlamps.
+                    u,v=(0,.69,.79,1)[j:j+2]
+                    mesh.polygon("fascia",face,out,crop=(u,0,v,1))
+                else:
+                    mesh.polygon("rubber" if i==3 and j<3 else "paint",face,out)
 
 
 def bilinear(quad,u,v):
@@ -215,7 +234,7 @@ def bilinear(quad,u,v):
     return lerp(lerp(a,b,u),lerp(d,c,u),v)
 
 
-def framed_glass(mesh, poly, out, gaps, shift, lod):
+def framed_glass(mesh, poly, out, gaps, shift):
     """Four exterior frame faces and an independently inset glazing plane.
 
     The perimeter joins neighboring stations; the frame owns the opening and
@@ -234,9 +253,9 @@ def framed_glass(mesh, poly, out, gaps, shift, lod):
 
 def shell(mesh,lod):
     z0=SECTIONS[0][0]; z1=SECTIONS[-1][0]
-    stations=[s[0] for s in SECTIONS]
+    stations=[s[0] for s in SECTIONS[2:-2]]
     if lod:
-        stations=stations[::2]+[z1]
+        stations=stations[::2]+[stations[-1]]
     arch_stations=[a+off for a in WHEEL_Z for off in
                    ((-.385,-.347,-.235,0,.235,.347,.385) if lod else
                     (-.385,-.370,-.347,-.30,-.215,-.112,0,.112,.215,.30,.347,.37,.385))]
@@ -249,19 +268,17 @@ def shell(mesh,lod):
             slit=not lod and any(abs((z+q)*.5-k)<seam for k in DOOR_CUTS)
             for i in range(len(a)-1):
                 points=(a[i],b[i],b[i+1],a[i+1])
-                def side_uv(vertices):
-                    return [((pt[2]-z0)/(z1-z0),clamp((1.10-pt[1])/.85)) for pt in vertices]
                 if slit:
                     # Same paint inside the shallow door shut line. Only the
                     # millimetric paint returns darken from their true normals.
                     k=.004*s
                     inner=[(p[0]-k,p[1],p[2]) for p in points]
-                    mesh.polygon("paint",inner,(s,0,0),recipe=side_uv(inner))
+                    mesh.polygon("paint",inner,(s,0,0))
                     for f,g,n in ((0,3,(0,0,1)),(2,1,(0,0,-1))):
                         edge=(points[f],points[g],inner[g],inner[f])
-                        mesh.polygon("paint",edge,n,recipe=side_uv(edge))
+                        mesh.polygon("paint",edge,n)
                 else:
-                    mesh.polygon("paint",points,(s,0,0),recipe=side_uv(points))
+                    mesh.polygon("paint",points,(s,0,0))
             # Curved rolled fender edge as a narrow normal-facing reveal. It
             # follows the wheel cutout and catches light without an extra outline.
             if max(a[0][1],b[0][1])>.27:
@@ -274,17 +291,11 @@ def shell(mesh,lod):
             mesh.polygon("rubber",(ap,bp,underside[1],underside[0]),(0,-1,0))
     # Narrow floor is below the glazing and inside the wheel wells.
     mesh.prism("rubber",0,.43,0,1.35,.20,4.14,.11)
-    # Front and rear cap, with full rectangular bumper and tapered returns.
-    for z,sign in ((z0,-1),(z1,1)):
-        lo,hi=side(z,-1),side(z,1)
-        for i in range(len(lo)-1):
-            mesh.polygon("paint",(lo[i],hi[i],hi[i+1],lo[i+1]),(0,0,sign))
-        bumper(mesh,z,sign,lod)
-    # Crowned hood and trunk, with a precise edge seam and perimeter return.
-    for a,b,is_hood in ((z0,-.872,True),(1.15,z1,False)):
-        intervals=[a]+[z for z in stations if a<z<b]+[b]
-        if lod and len(intervals)>6:
-            intervals=intervals[::2]+([] if intervals[-1]==b else [b])
+    for sign in (-1,1):
+        end_panels(mesh,sign)
+    # The arch cutouts do not change the deck profile.
+    for a,b in ((z0,-.872),(1.15,z1)):
+        intervals=[a]+[z for z,_,_ in SECTIONS if a<z<b]+[b]
         for z,q in zip(intervals,intervals[1:]):
             rings=[]
             for t in (z,q):
@@ -297,11 +308,10 @@ def shell(mesh,lod):
             inner_r=[(h[0]*.990,h[1]+.004,h[2]) for h in r]
             for i in range(6):
                 surface=(inner_p[i],inner_r[i],inner_r[i+1],inner_p[i+1])
-                uv=[((x/1.82)+.5,(zz-a)/(b-a)) for x,_,zz in surface]
-                mesh.polygon("paint",surface,(0,1,0),recipe=uv)
+                mesh.polygon("paint",surface,(0,1,0))
             for i in (0,-1):
                 edge=(p[i],r[i],inner_r[i],inner_p[i])
-                mesh.polygon("paint",edge,(0,1,0),recipe=[(x/1.82+.5,(zz-a)/(b-a)) for x,_,zz in edge])
+                mesh.polygon("paint",edge,(0,1,0))
         # Close front or rear transition into the existing fascia, not through the cabin.
         for t in (a,b):
             w,y=section(t)
@@ -309,7 +319,7 @@ def shell(mesh,lod):
             ridge=[(width*f,y+c+.004,t) for f,c in
                    ((-1,0),(-.93,.017),(-.55,.034),(0,.043),(.55,.034),(.93,.017),(1,0))]
             for p,q in zip(ridge,ridge[1:]):
-                mesh.polygon("paint",((p[0],y-.008,t),(q[0],y-.008,t),q,p),
+                mesh.polygon("paint",((p[0],y,t),(q[0],y,t),q,p),
                              (0,.6,-1 if t==a else 1))
     # The canopy is independent from the body deck, but the cowl and rear parcel deck close the body below glass.
     for z,y,l in ((-.86,1.005,.125),(1.12,1.014,.16)):
@@ -319,42 +329,43 @@ def shell(mesh,lod):
 def cabin(mesh,lod):
     # Four corner rails define the roof and the glass planes. Same rail vertex
     # shared by the neighboring side, windshield and roof panels.
-    low_z=(-.890,1.191); high_z=(-.345,.75)
+    sill_front,sill_rear=(.842,1.02,-.890),(.851,1.033,1.191)
+    roof_front,roof_rear=(.656,1.446,-.345),(.674,1.443,.75)
+    def reflect(p):
+        return (-p[0],p[1],p[2])
     for s in (-1,1):
-        a=(s*.842,1.02,low_z[0]); b=(s*.851,1.033,low_z[1])
-        d=(s*.656,1.446,high_z[0]); c=(s*.674,1.443,high_z[1])
-        side_quad=(a,b,c,d)
+        side_quad=(sill_front,sill_rear,roof_rear,roof_front)
+        if s<0:
+            side_quad=tuple(map(reflect,side_quad))
+        # Bridge the sill to the actual beltline below the side windows.
+        a,b=side_quad[:2]
+        rail=[a[2]]+[z for z,_,_ in SECTIONS if a[2]<z<b[2]]+[b[2]]
+        for z,q in zip(rail,rail[1:]):
+            p,r=(lerp(a,b,(t-a[2])/(b[2]-a[2])) for t in (z,q))
+            mesh.polygon("paint",(side(z,s)[-1],side(q,s)[-1],r,p),(0,1,0))
         # Separate front/rear openings leave a true solid B-pillar.
         for u,v in ((0,.487),(.487,1)):
             poly=(bilinear(side_quad,u,0),bilinear(side_quad,v,0),
                   bilinear(side_quad,v,1),bilinear(side_quad,u,1))
-            framed_glass(mesh,poly,(s,.25,0),(.05 if u==0 else .046,.089),.012,lod)
-    for data,sign in (((low_z[0],high_z[0],1.02,1.446,.842,.656),-1),
-                      ((low_z[1],high_z[1],1.033,1.443,.851,.674),1)):
-        bottom,top,ly,hy,r,k=data
-        poly=((-r,ly,bottom),(r,ly,bottom),(k,hy,top),(-k,hy,top))
-        framed_glass(mesh,poly,(0,.55,sign),(.055,.105),.013,lod)
-    # Carved crown and a thin drip edge; dark underside only when viewed through glass.
+            framed_glass(mesh,poly,(s,.25,0),(.05 if u==0 else .046,.089),.012)
+    for bottom,top,sign in ((sill_front,roof_front,-1),(sill_rear,roof_rear,1)):
+        poly=(reflect(bottom),bottom,top,reflect(top))
+        framed_glass(mesh,poly,(0,.55,sign),(.055,.105),.013)
+    # Loft from one glass rail to the other. The crown grows behind the
+    # windshield and rolls down to the rear glass with no vertical end caps.
     curves=[]
-    for z in (-.348,.02,.40,.753):
-        width=.659+(z+.348)*.015
-        curves.append([(width*f,1.445+r,z) for f,r in
-                       ((-1,0),(-.92,.025),(-.6,.044),(0,.053),(.6,.044),(.92,.025),(1,0))])
+    profile=((0,0),(.09,.031),(.34,.051),(.64,.051),(.91,.031),(1,0))
+    if lod:
+        profile=((0,0),(.21,.045),(.79,.045),(1,0))
+    for t,rise in profile:
+        width,y,z=lerp(roof_front,roof_rear,t)
+        curves.append([(width*f,y+rise*h,z) for f,h in
+                       ((-1,0),(-.92,.47),(-.6,.83),(0,1),(.6,.83),(.92,.47),(1,0))])
     for a,b in zip(curves,curves[1:]):
-        for i in range(6):
-            mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0),
-                         recipe=[(x/1.37+.5,(z+.35)/1.104) for x,y,z in (a[i],b[i],b[i+1],a[i+1])])
-        for i in (0,-1):
-            p,q=a[i],b[i]; p0=(p[0],p[1]-.022,p[2]); q0=(q[0],q[1]-.022,q[2])
-            mesh.polygon("paint",(p,q,q0,p0),(-1 if i==0 else 1,0,0))
-        inner=[(x,y-.025,z) for x,y,z in (a[0],b[0],b[-1],a[-1])]
-        mesh.polygon("fabric",inner,(0,-1,0),crop=(.25,.25,.72,.72))
-    # Close the crown to the windshield/rear rails. Matching the true roof
-    # profile here prevents an open slit or coplanar trim on a glancing camera.
-    for ring,z,y,sign in ((curves[0],-.345,1.442,-1),(curves[-1],.75,1.438,1)):
-        for p,q in zip(ring,ring[1:]):
-            p0=(p[0],y,z-sign*.004); q0=(q[0],y,z-sign*.004)
-            mesh.polygon("paint",(p0,q0,q,p),(0,0,sign))
+        for i in range(len(a)-1):
+            mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
+    mesh.polygon("fabric",(curves[0][0],curves[0][-1],curves[-1][-1],curves[-1][0]),
+                 (0,-1,0),crop=(.25,.25,.72,.72))
 
 
 def interior(mesh,lod):
@@ -362,7 +373,7 @@ def interior(mesh,lod):
     mesh.prism("fabric",0,.666,.165,1.57,.065,1.92,.10)
     mesh.prism("rubber",0,.897,-.658,1.55,.19,.31,.06)
     mesh.prism("rubber",0,1.004,-.680,1.51,.075,.29,.076)
-    mesh.prism("grille",-.411,1.036,-.567,.416,.072,.126,.021)
+    mesh.prism("dashboard",-.411,1.036,-.567,.416,.072,.126,.021)
     mesh.prism("fabric",0,.76,0, .195,.125,1.01,.038)
     mesh.prism("rubber",0,.839,.085,.157,.028,.49,.019)
     for s in (-1,1):
@@ -384,7 +395,7 @@ def interior(mesh,lod):
         mesh.prism("fabric",s*.761,.849,.238,.055,.32,1.57,.042)
     mesh.prism("fabric",0,.795,.752,1.43,.148,.49,.055)
     mesh.prism("fabric",0,.962,.974,1.44,.32,.185,.054)
-    mesh.prism("rubber",0,1.078,1.087,1.52,.045,.268,.035)
+    mesh.prism("rubber",0,1.054,1.043,1.52,.045,.158,.035)
     for x in (-.444,.444):
         mesh.prism("fabric",x,1.142,.992,.236,.13,.115,.033)
     if not lod:
@@ -398,54 +409,25 @@ def interior(mesh,lod):
         mesh.prism("rubber",.075,.967,-.06,.045,.029,.045,.01)
 
 
-def lens(mesh,tile,x,z,sign,w,y,h,crop,depth):
-    """A lens inset into a rubber border, with bevel facets and inset glass."""
-    x0,x1=x-w/2,x+w/2
-    y0,y1=y-h/2,y+h/2
-    outline=((x0,y0,z),(x1,y0,z),(x1,y1,z),(x0,y1,z))
-    d=.013
-    o=.010
-    center=((x0+d,y0+d,z+sign*depth),(x1-d,y0+d,z+sign*depth),
-            (x1-d,y1-o,z+sign*depth),(x0+d,y1-o,z+sign*depth))
-    for i in range(4):
-        j=(i+1)%4
-        mesh.polygon("rubber",(outline[i],outline[j],center[j],center[i]),(0,0,sign))
-    mesh.polygon(tile,center,(0,0,sign),crop=crop)
-    return center
-
-
-def fascia(mesh,lod):
+def exterior_trim(mesh,lod):
     for s in (-1,1):
-        for tile,z,sign,width,y,height,uv in (
-                ("headlamp",-2.287,-1,.400,.790,.154,(.06,.06,.748,.78)),
-                ("tail",2.248,1,.400,.877,.158,(.025,.10,.95,.91))):
-            inner=lens(mesh,tile,s*.576,z,sign,width,y,height,uv,.014)
-            bottom,top=(inner[1],inner[2]) if s>0 else (inner[0],inner[3])
-            # Use the actual front lens edge as the start of the corner lens.
-            # No overlapping amber block or detached little rear corner patch.
-            kind=(.81,.20,.975,.68) if sign==-1 else (.04,.28,.36,.78)
-            rows=[bottom,lerp(bottom,top,.36),lerp(bottom,top,.68),top]
-            for depth,t in ((.004,.03),(.043,.18),(.083,.42),(.132,.67),(.187,1)):
-                end=z-sign*depth
-                yl=y-height/2+.013+.014*t; yh=y+height/2-.010+.002*t
-                next_rows=[]
-                for mix_y in (0,.36,.68,1):
-                    yy=yl+(yh-yl)*mix_y
-                    next_rows.append((s*(side_x_at(end,yy)+.013),yy,end))
-                for i in range(len(rows)-1):
-                    j=i+1
-                    xmin,ymin,xmax,ymax=kind
-                    row_uv=(xmin,ymin+(ymax-ymin)*i/3,xmax,ymin+(ymax-ymin)*j/3)
-                    mesh.polygon("amber" if sign==-1 else "tail",(rows[i],next_rows[i],next_rows[j],rows[j]),(s,0,sign*.55),crop=row_uv)
-                rows=next_rows
-    grille=[(-.36,.708,-2.306),(.36,.708,-2.306),(.36,.856,-2.306),(-.36,.856,-2.306)]
-    mesh.polygon("grille",grille,(0,0,-1))
-    for y in (.744,.809):
-        mesh.prism("chrome",0,y,-2.319,.731,.018,.021,.007)
-    mesh.prism("rubber",0,.717,2.294,.345,.162,.034,.023)
-    mesh.prism("chrome",0,.724,2.314,.291,.109,.011,.008)
+        outline=[(s*x,y,2.24) for x,y in ((.376,.798),(.776,.798),(.776,.956),(.376,.956))]
+        center=[(s*x,y,2.262) for x,y in ((.389,.811),(.763,.811),(.763,.946),(.389,.946))]
+        for i in range(4):
+            j=(i+1)%4
+            mesh.polygon("rubber",(outline[i],outline[j],center[j],center[i]),(0,0,1))
+        mesh.polygon("tail",center,(0,0,1))
+        # Return the tail lens around the rear quarter.
+        bottom,top=center[1:3]
+        for z,t in ((2.244,.03),(2.205,.18),(2.165,.42),(2.116,.67),(2.061,1)):
+            def point(y):
+                return (s*(side_x_at(z,y)+.013),y,z)
+            low,high=point(.811+.014*t),point(.946+.002*t)
+            mesh.polygon("tail",(bottom,low,high,top),(s,0,.55))
+            bottom,top=low,high
+    mesh.prism("rubber",0,.717,2.254,.345,.162,.034,.023)
+    mesh.prism("chrome",0,.724,2.274,.291,.109,.011,.008)
     if not lod:
-        mesh.prism("chrome",0,.883,-2.324,.080,.028,.018,.006)
         for s in (-1,1):
             # Real small flush handles and molded mirror mounts.
             for z in (-.096,.776):
@@ -476,17 +458,20 @@ def render_mesh(lod):
     shell(m,lod)
     cabin(m,lod)
     interior(m,lod)
-    fascia(m,lod)
+    exterior_trim(m,lod)
     smooth_paint(m.parts["body"])
     return list(m.parts.values())
 
 
 def cook(out):
     near,far=render_mesh(False),render_mesh(True)
-    bake_ao(near,far)
+    centers=[[s*.8,RADIUS,z] for z in WHEEL_Z for s in (-1,1)]
+    width=.215
+    for parts in (near,far):
+        bake_ao(parts,centers,RADIUS,width)
     asset=dict(version=1,atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
-               wheelCenters=[[s*.8,RADIUS,z] for z in WHEEL_Z for s in (-1,1)],
-               wheelRadius=RADIUS,wheelWidth=.215,parts=near,farParts=far)
+               wheelCenters=centers,wheelRadius=RADIUS,wheelWidth=width,
+               parts=near,farParts=far)
     out.mkdir(parents=True,exist_ok=True)
     (out/"harbor-panel-sedan.json").write_text(json.dumps(asset,separators=(",",":"))+"\n")
     for name,lod in (("near",near),("far",far)):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the geometry-first sedan bakes and the cabin is not painted glass."""
+"""Verify the shipped sedan, its continuous body panels and open cabin."""
 import importlib.util
 import json
 import math
@@ -37,7 +37,37 @@ def trace_x(parts, y, z):
                 hits.append((p[0]+u*(q[0]-p[0])+v*(r[0]-p[0]),part["material"]))
     return sorted(hits)
 
+def triples(values):
+    return list(zip(values[0::3],values[1::3],values[2::3]))
+
 class PanelSedan(unittest.TestCase):
+    def check_panels(self,parts):
+        by_name={part["material"]:part for part in parts}
+        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","dashboard"})
+        body=by_name["body"]
+        points=triples(body["positions"])
+        normals=triples(body["normals"])
+        # A vertical closing strip creates a dark ledge above the glass.
+        roof=[]
+        for i,j,k in triples(body["indices"]):
+            a,b,c=points[i],points[j],points[k]
+            if min(a[1],b[1],c[1])>1.43:
+                roof.append(cooker.unit(cooker.cross(cooker.sub(b,a),cooker.sub(c,a))))
+        self.assertTrue(roof and all(n[1]>.75 for n in roof))
+        for s in (-1,1):
+            for axle in cooker.WHEEL_Z:
+                # Check the outer sheet above the rolled edge, on both flanks.
+                arch=[(s*x,s*nx) for (x,y,z),(nx,ny,nz) in zip(points,normals)
+                      if s*x>0 and abs(z-axle)<.24 and .73<y<.90]
+                self.assertTrue(arch and all(x>.88 and nx>.97 for x,nx in arch))
+        # No raised lamp boxes, horizontal grille bars or second bumper skin.
+        trim=by_name["fascia"]
+        self.assertLessEqual(len(trim["indices"])//3,16)
+        self.assertTrue({0,1}.issubset(trim["uvs"][::2]))
+        self.assertTrue(all(z>=-2.28 for x,y,z in triples(trim["positions"]) if y>.65))
+        self.assertTrue(all(z>=-2.34 for x,y,z in points))
+        self.assertFalse(any(z<-2 for x,y,z in triples(by_name["chrome"]["positions"])))
+
     def test_art_and_open_cabin(self):
         target=ROOT/"Data/Vehicles/harbor-panel-sedan.json"
         with tempfile.TemporaryDirectory() as dest:
@@ -51,23 +81,34 @@ class PanelSedan(unittest.TestCase):
             self.assertEqual(rebake.read_bytes(),atlas_target.read_bytes())
         with Image.open(atlas_target) as atlas:
             self.assertEqual(atlas.size,(512,128))
+            # Match the crop used by VehicleArt. The two reflectors should
+            # read brighter than the grille, with amber at the outboard end.
+            trim=atlas.crop((260,4,508,44))
+            def average(x):
+                return trim.crop((x-8,8,x+8,32)).resize((1,1),Image.Resampling.BOX).getpixel((0,0))
+            self.assertGreater(min(average(119)[1],average(168)[1]),average(54)[1]+80)
+            red,green,blue=average(218)
+            self.assertTrue(red>green>blue and red-blue>100)
         with Image.open(target.with_name(spec["reflectionMap"])) as probe:
             self.assertEqual(probe.size,(384,64))
         self.assertTrue(spec["solidPanelFinish"])
         for lod in ("parts","farParts"):
             parts=spec[lod]
-            self.assertTrue({"body","window","interior","headlamp","amber","tail","rubber","chrome","grille"} <= {p["material"] for p in parts})
+            self.check_panels(parts)
             for part in parts:
                 n=len(part["positions"])//3
                 self.assertEqual(len(part["normals"]),3*n)
-                if part["material"]=="interior":
+                if part["material"] in ("interior","fascia"):
                     self.assertEqual(len(part["uvs"]),2*n)
-                    self.assertTrue(all(0<u<1 for u in part["uvs"]))
+                    if part["material"]=="fascia":
+                        self.assertTrue(all(0<=u<=1 for u in part["uvs"]))
+                    else:
+                        self.assertTrue(all(0<u<1 for u in part["uvs"]))
                 else:
                     self.assertNotIn("uvs",part)
                 self.assertTrue(all(0<=i<n for i in part["indices"]))
                 self.assertTrue(all(math.isfinite(x) for x in part["positions"]))
-                if part["material"] not in ("window","headlamp","amber","tail"):
+                if part["material"] not in ("window","fascia","tail"):
                     ao=part["ambientOcclusion"]
                     self.assertEqual(len(ao),n)
                     self.assertTrue(all(.88<=a<=1 for a in ao))

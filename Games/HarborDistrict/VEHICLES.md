@@ -1,8 +1,7 @@
 # Harbor vehicle art
 
-All six spawns (two parked cars and four traffic cars) use one shared
-geometry-first sedan. A style selects paint, never a mesh filename. Entering
-a car keeps that same instance. Require both cooked LODs, the material strip
+Parked cars and moving traffic use one shared sedan. A style selects its
+paint. Entering a car keeps that same instance. Require both cooked LODs, the material strip
 and the reflection probe; do not silently substitute another model. The wheel
 pivots also determine wheelbase and steering. Shadowing comes from the actual
 vehicle geometry under the scene light, not projected tire or underbody blobs.
@@ -17,12 +16,18 @@ the roof and glass. Pane borders are part of the cabin structure; each actual
 window is an independent inset, translucent surface. The cabin behind it
 contains modeled seats, headrests, dashboard, wheel, floor and door cards.
 
-Verify the silhouette with a neutral inspection material first. No exterior
-panel uses an albedo texture or texture UVs. The paint is a tintable solid
-color with material highlights, and short-range contact AO is ray-baked
-into vertex colors against the near shell for both LODs. Glass, lenses,
-chrome and trim have distinct untextured materials. The remaining small
-photo atlas is for wheels and upholstery only.
+The roof starts and ends on the glass rails. Each arch cuts through the same
+curved flank as the doors. The bumper wraps into the fender as one continuous
+surface with a thin rubber strip. The hood, roof, fenders and other painted
+panels have a solid, tintable finish. One mirrored texture supplies the grille,
+badge, twin headlights, amber indicators and lower inlet. Keep these details
+flush with the front panel. Glass, rear lenses, chrome and trim have separate
+materials. Bake contact AO for each detail level with its own shell, the tire
+volumes and an opaque floor.
+
+The near shell including its interior has 3,278 triangles. The distant shell
+has 1,966. Both share the same 16 front texture triangles. The four moving
+wheels are separate.
 
 ### What to look for
 
@@ -54,8 +59,12 @@ python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
 python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
-The texture strip has four 128-pixel tiles: tire, upholstery, dark wheel
-interior, and alloy. Source crops use Poly Haven’s CC0
+The 512 × 128 sheet keeps the two 128-pixel tire and upholstery tiles on
+the left. The right half packs a 256 × 48 fascia above two 128 × 80 wheel
+finishes. Each region has a four-pixel gutter. VehicleArt crops the original
+lamp and grille artwork to 248 × 40 before mipmapping. The strip spans
+about 0.9 × 0.13 m from the centre badge around one corner, with no repeats.
+The remaining materials use Poly Haven’s CC0
 [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) and
 [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05). A separate shared 6×64 environment probe controls material reflections and
 is never sampled as body color. It comes from Andreas Mischok’s CC0
@@ -65,9 +74,8 @@ using Poly Haven’s tonemapped 8K JPG. It is a static probe, not a live mirror
 of Harbor’s buildings.
 
 Use `art.mount(on: root, paint: 0x407786)` to choose a color and
-`art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime. Both LODs share
-the shape, contact shading and glass; repainting one instance changes only
-its paint and does not affect other cars, their interior, or wheel textures.
+`art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime.
+Repainting changes only the selected vehicle’s paint on both LODs and preserves the fascia, interior, glass and wheel textures.
 Paint variants share geometry buffers with a bounded material cache.
 
 ### Verification
