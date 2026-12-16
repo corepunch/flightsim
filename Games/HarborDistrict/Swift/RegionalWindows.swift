@@ -9,6 +9,34 @@ extension ElevationBuilder {
         let seed = plan.seed+Int(round(l*13))+Int(round(b*17))
         let wear = privacy ? 3 : max(0,plan.wear-(seed%6==0 ? 1 : 0)-(ground && layout != 0 ? 1 : 0))
         let damage = broken.isEmpty ? nil : broken[bay.id(wall)]
+        // The printed display sits inside the existing reveal and frame.
+        // Leave the door and broken panes to their normal geometry.
+        if ground, layout<12, damage==nil, let shop = wall.frontage?.shop,
+           let front = wall.front {
+            // Use one photographed display on either side of the door.
+            // Alternate with the original glazed rooms on long storefronts.
+            let display = front.openings.lazy.filter { $0.layout<12 && $0.left<l-0.1 }.count
+            if display%2==0 {
+                let inset: Float = close ? min(0.12,bay.depth) : 0
+                let back = close ? z+inset : 0
+                if inset>0 {
+                    side(batch,11,l,b,t,z,back)
+                    side(batch,11,r,b,t,back,z)
+                    slab(batch,11,l,r,t,back,z)
+                    slab(batch,7,l,r,b,z,back)
+                }
+                let column = shop.photo%4
+                let row = shop.photo/4
+                // Crop the door leaf from the red and green window photos.
+                let span = shop.photo==3 || shop.photo==0 ? 168 : 252
+                let uv = Vec(Float(column*256+2+span),Float(row*256+2))/1024
+                panel(batch,CityMesh.storefront,l,r,b,t,back,[-Float(span)/1024,252.0/1024],uv)
+                if close {
+                    bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,z-0.012) }
+                }
+                return
+            }
+        }
         if !close {
             let cell = Vec(Float(tile%8+8*(wear%2)),Float(tile/8+16*(wear/2)))
             let grid = Vec(16,32)
