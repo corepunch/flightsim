@@ -16,6 +16,7 @@ SURFACE = {
 }
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
+ARCH_RADIUS = .385
 DOOR_CUTS=(-.89,.11,1.19)
 # Last beltline station under the rear glass in the reference chassis.
 CABIN_END={"sedan":1.19,"fastback":1.72,"hatch":1.89,"wagon":2.09,"van":2.09,"jeep":2.09}
@@ -113,7 +114,6 @@ class BodyStyle:
     def cuts(self):
         if self.body=="van":
             # The cab starts on the forward shoulder of the wheel opening.
-            # Use an arch sample so the hinged skin shares the wheel lip.
             cowl=WHEEL_Z[0]-.215
             return (cowl,-.18,DOOR_CUTS[-1]) if self.doors==4 else (cowl,-.04)
         return DOOR_CUTS if self.doors==4 else (DOOR_CUTS[0],.45)
@@ -154,21 +154,37 @@ class BodyStyle:
             run=.41*scale+(d-.41)*(length-.41*scale)/(.59 if rear else .55)
         return -.04+direction*(span/2+run)
 
+    def lift(self,z):
+        """Start height, blend length and rise of the lower body in metres."""
+        if self.body=="van":
+            return .45,.52,.18*clamp((self.roof_height-1.45)/.42)
+        if self.body=="jeep":
+            # Fill out just the rolled lip of the hood.
+            front=clamp((DOOR_CUTS[0]-z)/(DOOR_CUTS[0]-SECTIONS[1][0]))
+            return .60,.23,.05*front**3
+        return 0,1,0
+
     def fit(self,point):
         x,y,z=point
         if self.body in ("van","jeep"):
             x*=1+.066*clamp((-z-.89)/1.39)
-        if self.body=="jeep":
-            # Fill out just the rolled lip of the hood. Keep both ends of
-            # the indicator level and leave the bumper at the belt height.
-            front=clamp((DOOR_CUTS[0]-z)/(DOOR_CUTS[0]-SECTIONS[1][0]))
-            y+=.05*front**3*clamp((y-.60)/.23)
-        if self.body=="van":
-            # Lift the cab floor, seats and beltline together. Taper to the
-            # roof above and keep the wheel openings clear below.
-            rise=.18*clamp((self.roof_height-1.45)/.42)
-            y+=rise*clamp((y-.45)/.52)*clamp((self.roof_height-y)/(self.roof_height-1.03))
+            base,run,rise=self.lift(z)
+            if self.body=="van":
+                rise*=clamp((self.roof_height-y)/(self.roof_height-1.03))
+            y+=rise*clamp((y-base)/run)
         return (x*self.width/1.868,y+2*(self.tire_radius-RADIUS),self.longitudinal(z))
+
+    def arch(self,z):
+        d=wheel_distance(z)
+        if d>=ARCH_RADIUS:
+            return .262
+        # The longitudinal map scales the well with the tire. Match that
+        # scale vertically about the actual hub, then undo the body lift
+        # so fit() places the lip on the circle even on a raised cab.
+        height=self.tire_radius+math.sqrt(ARCH_RADIUS**2-d*d)*self.tire_radius/RADIUS
+        y=height-2*(self.tire_radius-RADIUS)
+        base,run,rise=self.lift(z)
+        return y-rise*clamp((y-base)/(run+rise))
 
     def roof_ends(self):
         w=self.roof_width*.5*1.868/self.width
@@ -302,22 +318,15 @@ def section(z):
     return SECTIONS[-1][1:]
 
 
-def arch(z):
-    # Profile wheel openings in the body proper so wheels don't pierce a box.
-    d=min(abs(z-a) for a in WHEEL_Z)
-    if d >= .384:
-        return .262
-    v=RADIUS+math.sqrt(max(0,.387**2-d*d))
-    if d < .36:
-        return v
-    return .262+(v-.262)*clamp((.384-d)/.024)
+def wheel_distance(z):
+    return min(abs(z-a) for a in WHEEL_Z)
 
 
-def side(z, s):
+def side(z,s,low=.262):
     w,b=section(z)
     # Cut the opening out of a continuous curved flank. Every row below
     # the shoulder samples the same cross-section, even at the arch crown.
-    low,shoulder=arch(z),b-.158
+    shoulder=b-.158
     flank=[]
     for f in (0,.33,.67,1):
         y=low+(shoulder-low)*f
@@ -342,14 +351,14 @@ def floor_panel(mesh,face):
 
 
 def trimmed_side(style,z,s):
-    profile=side(z,s)
+    low=style.arch(z)
+    profile=side(z,s,low)
     # Merge the extra rows into a single flank vertex above the wheels.
     # A full-height end on each side of the arch keeps the molding square.
-    if arch(z)>.262:
+    if low>.262:
         trim=[profile[1]]*len(style.trim_rows())
     else:
-        end=min(abs(z-a) for a in WHEEL_Z)
-        taper=clamp((end-.385)/.024)
+        taper=clamp((wheel_distance(z)-ARCH_RADIUS)/.024)
         trim=[(s*(side_x_at(z,y)+d*taper),y,z) for y,d in style.trim_rows()]
     return [profile[0],*trim,*profile[2:]]
 
@@ -542,20 +551,29 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
 
 
 def flank(mesh,s,a,b,z,q):
+    on_sill=min(wheel_distance(z),wheel_distance(q))>=ARCH_RADIUS
     for i in range(len(a)-1):
-        band=2<=i<=4 and arch(z)==arch(q)==.262
+        band=2<=i<=4 and on_sill
         mesh.polygon("molding" if band else "paint",(a[i],b[i],b[i+1],a[i+1]),(s,0,0))
 
 
 def shell(mesh,lod):
     # Every neighboring surface consumes the same station edges. Even the
     # underside follows the wheel openings instead of intersecting a box.
-    offsets=((-.385,-.347,-.235,0,.235,.347,.385) if lod else
-             (-.385,-.37,-.347,-.30,-.215,-.112,0,.112,.215,.30,.347,.37,.385))
     style=mesh.style
     front,rear=style.cuts[0],style.rear
-    stations=sorted(set([z for z,_,_ in SECTIONS[2:-2]]+list(style.cuts)+[rear]+
-                        [a+off for a in WHEEL_Z for off in offsets]))
+    stations={z for z,_,_ in SECTIONS[2:-2]} | set(style.cuts) | {rear}
+    for axle in WHEEL_Z:
+        # Keep the existing door and fender seams. Split only long arcs,
+        # evenly by angle, then run almost vertically down to the sill.
+        edge=ARCH_RADIUS*math.cos(math.radians(5))
+        stations.update((axle-ARCH_RADIUS,axle-edge,axle,axle+edge,axle+ARCH_RADIUS))
+        angles=sorted(math.asin((z-axle)/ARCH_RADIUS) for z in stations if abs(z-axle)<ARCH_RADIUS)
+        for a,b in zip(angles,angles[1:]):
+            steps=math.ceil((b-a)/math.radians(22 if lod else 12))
+            for i in range(1,steps):
+                stations.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
+    stations=sorted(stations)
     for s in (-1,1):
         for z,q in zip(stations,stations[1:]):
             if q>SECTIONS[-3][0]:
@@ -567,7 +585,7 @@ def shell(mesh,lod):
             right=[b[0],(s*.64,b[0][1],q),(s*.64,.262,q),(0,.262,q)]
             for i in range(3):
                 face=(left[i],right[i],right[i+1],left[i+1])
-                if i==2 or (i==0 and arch(z)==arch(q)==.262):
+                if i==2 or (i==0 and a[0][1]==b[0][1]==.262):
                     floor_panel(mesh,face)
                 else:
                     mesh.polygon("rubber",face,(s,0,0) if i==1 else (0,-1,0))
@@ -732,7 +750,7 @@ def interior(mesh,lod):
                 cuts[1:1]=[WHEEL_Z[0],-1.08,-.92]
             for a,b in zip(cuts,cuts[1:]):
                 def hem(t):
-                    return (s*.79,max(.49,arch(t)+.05),t)
+                    return (s*.79,max(.49,style.arch(t)+.05),t)
                 mesh.polygon("fabric",(hem(a),hem(b),(s*.79,.996,b),(s*.79,.996,a)),(-s,0,0))
         mesh.panel=None
     if style.rear>1.19:

@@ -253,6 +253,29 @@ class PanelSedan(unittest.TestCase):
             self.assertTrue(heights.issubset({y for x,y,z in belt if z<nose}))
             self.assertEqual(len(set(by_name["fascia"]["positions"][1::3])),2)
 
+    def check_arches(self,style,rubber,lod):
+        # The transverse edges of the well run from the liner to the lip.
+        # Measure the actual cooked opening, including sections under doors.
+        points=triples(rubber["positions"])
+        lip=set()
+        for i,j,k in triples(rubber["indices"][:rubber["shellIndexCount"]]):
+            for a,b in ((i,j),(j,k),(k,i)):
+                p,q=points[a],points[b]
+                if p[1:]==q[1:] and .60<abs(p[0])<.75 and abs(q[0])>.75 and p[1]>style.tire_radius:
+                    lip.add(q)
+        radius=style.tire_radius
+        for axle in cooker.WHEEL_Z:
+            center=style.longitudinal(axle)
+            for sign in (-1,1):
+                arc=sorted((z-center,y-radius) for x,y,z in lip if sign*x>0 and abs(z-center)<.6)
+                self.assertTrue(arc)
+                for dz,dy in arc:
+                    self.assertAlmostEqual(math.hypot(dz,dy),radius*.385/.34,delta=.00002)
+                angles=[math.degrees(math.atan2(dz,dy)) for dz,dy in arc]
+                self.assertLess(angles[0],-84)
+                self.assertGreater(angles[-1],84)
+                self.assertLess(max(b-a for a,b in zip(angles,angles[1:])),22.01 if lod else 12.01)
+
     def test_lineup(self):
         styles=dict(cooker.lineup())
         self.assertEqual(len(styles),10)
@@ -280,9 +303,7 @@ class PanelSedan(unittest.TestCase):
                         hits=trace_x(parts,height,depth)
                         for x,material in (hits[0],hits[-1]):
                             self.assertEqual(material,"body" if style.cargo else "window")
-                    for axle in cooker.WHEEL_Z:
-                        x,y,z=style.fit((0,cooker.arch(axle),axle))
-                        self.assertGreater(y,2*style.tire_radius)
+                    self.check_arches(style,by_name["rubber"],lod)
                     self.assertAlmostEqual(style.longitudinal(cooker.WHEEL_Z[1])-
                                            style.longitudinal(cooker.WHEEL_Z[0]),style.wheelbase)
 

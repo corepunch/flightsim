@@ -17,7 +17,9 @@ window is an independent inset, translucent surface. The cabin behind it
 contains modeled seats, headrests, dashboard, wheel, floor and door cards.
 
 The roof starts and ends on the glass rails. Each arch cuts through the same
-curved flank as the doors. The chrome bumper wraps into the fender with a raised
+curved flank as the doors. The lip follows the wheel centre with 45 mm
+of radial clearance on a 340 mm tire, scaling with tire size. The cabin
+and hood rise independently of the wheel wells. The chrome bumper wraps into the fender with a raised
 black insert. The same profile continues along the flanks, interrupted
 by wheel openings and door seals. The hood, roof, fenders and other painted
 panels have a solid, tintable finish. One mirrored texture supplies the grille,
@@ -26,7 +28,7 @@ stay level with the headlights around the corners. A full-width rear texture con
 banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 4,228 triangles and the distant model has 2,938, plus
+The near model has 4,574 triangles and the distant model has 3,234, plus
 four rotating wheels. Both use a closed exterior with one angle-weighted
 normal per position across the material boundaries. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
@@ -128,8 +130,8 @@ bash Games/HarborDistrict/Tests/build-review.sh "$dir" VehicleLineup
 
 The four sheets show the front, side, rear and open driver door. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,470–4,620 body triangles up close and 2,466–3,248
-at distance. The default sedan and the traffic physics stay unchanged.
+The profiles produce 3,808–4,946 body triangles up close and 2,682–3,534
+at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
 Lengths, wheelbase and tire radius are in metres. The roof height and glass
