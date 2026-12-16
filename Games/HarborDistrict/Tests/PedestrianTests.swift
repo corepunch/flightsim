@@ -113,18 +113,24 @@ struct PedestrianTests {
         let tracks = try CarTransition.tracks.get()
         var camera = FollowCamera()
         var yaw: Float = 0
+        let start = SIMD3<Float>(tracks.stance.x,0,tracks.stance.y)
+        let walkingView = camera.frame(player:start,forward:[1,0,0],pitch:0)
         for (index,sample) in (tracks.entry + tracks.exit).enumerated() {
             let player = SIMD3<Float>(sample.offset.x,Float(index)*0.01,sample.offset.y)
             let previous = yaw
             if index < tracks.entry.count {
-                camera.enter(player:player,car:.zero,yaw:&yaw,alignTo:.pi/2,dt:1.0/15)
+                camera.enter(player:player,car:.zero,seated:index >= 21,yaw:&yaw,alignTo:.pi/2,dt:1.0/15)
             } else {
                 camera.followCar(at:.zero)
             }
             let frame = camera.frame(player:player,forward:[1,0,0],pitch:0)
             let pullback = (-frame.boom.x-5.2)/3.5
             precondition(yaw >= previous && abs(yaw - pullback * .pi/2) < 0.0001)
-            if sample.opening > 0 {
+            if index < 21 {
+                precondition(frame.focus == walkingView.focus && frame.boom == walkingView.boom && yaw == 0)
+            } else if index < 27 {
+                precondition(yaw > previous && frame.boom.x < walkingView.boom.x)
+            } else {
                 let eye = frame.focus + frame.boom
                 precondition(frame.focus.xz == .zero && eye.x < -8.6 && abs(eye.y-4.7) < 0.0001)
             }
