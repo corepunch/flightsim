@@ -17,15 +17,16 @@ window is an independent inset, translucent surface. The cabin behind it
 contains modeled seats, headrests, dashboard, wheel, floor and door cards.
 
 The roof starts and ends on the glass rails. Each arch cuts through the same
-curved flank as the doors. The bumper wraps into the fender as one continuous
-painted surface. The hood, roof, fenders and other painted
+curved flank as the doors. The chrome bumper wraps into the fender with a raised
+black insert. The same profile continues along the flanks, interrupted
+by wheel openings and door seals. The hood, roof, fenders and other painted
 panels have a solid, tintable finish. One mirrored texture supplies the grille,
 badge, twin headlights and amber indicators. Both edges of the indicators
-stay level with the headlights around the corners. The rear lenses have a second mirrored
-strip with red, reversing and turn lamps. Bake contact AO for each detail
+stay level with the headlights around the corners. A full-width rear texture contains both
+banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 3,492 triangles and the distant model has 2,314, plus
+The near model has 3,992 triangles and the distant model has 2,794, plus
 four rotating wheels. Both use a closed exterior with one angle-weighted
 normal per position across the material boundaries. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
@@ -59,8 +60,9 @@ past this limit.
   clay before splitting anything. Use broad surfaces with smooth shared
   normals; preserve hard normals only at genuine creases and returns.
 - Add panel splits only between real panels. At driving distance a door
-  gap should all but disappear, not turn into a black belt around the car.
-  The door edges share vertices with the surrounding paint when closed.
+  gap should read as a fine line. A recessed rubber seal joins each door
+  to the body around the full perimeter. The centre pillar splits the
+  gap between the two doors. The seals stay fixed when the doors open.
 - Keep AO local and subtle near physical contacts. It must not replace
   headlights, reflectors, color variation, or light direction. Inspect
   broad moving highlights at front and rear three-quarter angles and in
@@ -82,12 +84,27 @@ python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
 python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
+To cook a variant on the same wheelbase, pass a JSON profile to the cooker.
+For example, save the following as `build/long-tail.json` and run
+`python3 Games/HarborDistrict/Tools/cook-panel-sedan.py build/Vehicles --profile build/long-tail.json`.
+This creates `build/Vehicles/long-tail.json`. The game still loads
+`harbor-panel-sedan.json`. Variants share the atlas, probe and mechanical maps.
+
+```json
+{"tail_length":1.18,"roof_height":1.46,"backlight_run":0.51,"bumper_depth":0.095,"door_gap":0.008}
+```
+
+All dimensions are metres. See `BodyStyle` for defaults and limits on
+body width, overhangs, roof, glass runs, lighting strips, bumpers, molding
+and door gaps. The default gap is 9 mm. The rear seat is fitted to the
+inside plane of the rear window with 32 mm clearance for the headrests.
+
 The 512 × 128 sedan sheet has four-pixel gutters. VehicleArt reads it
-without resizing. The front crop is 248 × 40 pixels across about 0.9 × 0.21 m
-from the badge to the corner. The rear lens is 120 × 32. Each is cropped
-before mip generation and mirrored across the vehicle. The front uses
-one continuous strip down to the bumper. The dashboard uses untextured
-dark trim with vertex AO along the recess and lip.
+without resizing and crops both 248 × 40 strips before mip generation.
+The front spans about 0.9 × 0.21 m from the badge to the corner and is
+mirrored. The rear spans about 1.6 × 0.20 m once so the plate stays legible.
+Two 120 × 24 swatches below it supply wheel steel and alloy. The dashboard
+uses untextured dark trim with vertex AO along the recess and lip.
 
 ### Shared vehicle maps
 

@@ -44,7 +44,7 @@ import CoreGraphics
             precondition([blue.near,blue.far].map { $0.childNodes.count } == closed)
         }
         for root in [blue.near,blue.far] {
-            for (name,width,height) in [("fascia",248,40),("tail",120,32),("engine",256,256),("underbody",128,256)] {
+            for (name,width,height) in [("fascia",248,40),("tail",248,40),("engine",256,256),("underbody",128,256)] {
                 let section = root.childNodes.first { $0.geometry?.name == "Vehicle:\(name)" }!.geometry!
                 precondition(!section.sources(for:.texcoord).isEmpty)
                 let map = section.firstMaterial!.diffuse.contents as! CGImage

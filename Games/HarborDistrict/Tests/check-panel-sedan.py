@@ -81,7 +81,7 @@ class PanelSedan(unittest.TestCase):
 
     def check_panels(self,parts):
         by_name={part["material"]:part for part in parts}
-        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","engine","underbody"})
+        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","molding","engine","underbody"})
         body=by_name["body"]
         points=triples(body["positions"])
         normals=triples(body["normals"])
@@ -136,7 +136,58 @@ class PanelSedan(unittest.TestCase):
         self.assertTrue({0,1}.issubset(trim["uvs"][::2]))
         self.assertTrue(all(z>=-2.28 for x,y,z in triples(trim["positions"]) if y>.65))
         self.assertTrue(all(z>=-2.34 for x,y,z in points))
-        self.assertFalse(any(z<-2 for x,y,z in triples(by_name["chrome"]["positions"])))
+        blade=[y for x,y,z in triples(by_name["chrome"]["positions"]) if z<-2]
+        self.assertTrue(blade and max(blade)<min(heights)+.001)
+        tail=by_name["tail"]
+        self.assertEqual(len(tail["indices"]),36)
+        for (x,y,z),u in zip(triples(tail["positions"]),tail["uvs"][::2]):
+            self.assertEqual(z,2.24)
+            self.assertAlmostEqual(u,.5+.5*x/cooker.side_x_at(z,y),delta=.00001)
+        self.check_clearance(by_name)
+
+    def check_clearance(self,by_name):
+        # Measure from the actual rear pane, including its recessed border.
+        glass=by_name["window"]
+        points=triples(glass["positions"])
+        for i,j,k in triples(glass["indices"]):
+            a,b,c=points[i],points[j],points[k]
+            if min(a[2],b[2],c[2])>0 and min(a[0],b[0],c[0])<0<max(a[0],b[0],c[0]):
+                normal=cooker.unit(cooker.cross(cooker.sub(b,a),cooker.sub(c,a)))
+                break
+        else:
+            self.fail("Missing rear pane")
+        seats=[p for p in triples(by_name["interior"]["positions"]) if p[1]>1.1 and p[2]>.5]
+        self.assertTrue(any(y>1.19 for x,y,z in seats))
+        self.assertGreaterEqual(min(cooker.dot(normal,cooker.sub(a,p)) for p in seats),.0319)
+
+    def test_profiles(self):
+        with self.assertRaises(ValueError):
+            cooker.BodyStyle(door_gap=0)
+        low=cooker.BodyStyle(roof_height=1.40,backlight_run=.56,width=1.82,nose_length=.78,
+                             door_gap=.012,bumper_depth=.05,molding_width=.085)
+        high=cooker.BodyStyle(roof_height=1.66,roof_width=1.49,width=2.02,tail_length=1.29,
+                              door_gap=.004,taillamp_height=.225,molding_height=.535)
+        for style in (low,high):
+            for lod in (False,True):
+                parts=cooker.render_mesh(lod,style)
+                self.check_shell(parts)
+                self.check_clearance({p["material"]:p for p in parts})
+                self.check_gaps(parts,style)
+
+    def check_gaps(self,parts,style):
+        # Rays on either side of each cut must hit the same sheet again
+        # after crossing the seal, even where it splits the black trim.
+        front,middle,rear=cooker.DOOR_CUTS
+        gap=style.door_gap
+        for z in (front+gap/2,middle,rear-gap/2):
+            for y,material in ((.837,"body"),(style.molding_height,"molding")):
+                if z>1 and material=="molding":
+                    continue  # Wheel opening
+                for cut,expected in ((z,"rubber"),(z-gap,material),(z+gap,material)):
+                    hits=trace_x(parts,y,cut)
+                    for x,surface in (hits[0],hits[-1]):
+                        self.assertGreater(abs(x),.83)
+                        self.assertEqual(surface,expected)
 
     def test_art_and_open_cabin(self):
         target=ROOT/"Data/Vehicles/harbor-panel-sedan.json"
@@ -159,10 +210,12 @@ class PanelSedan(unittest.TestCase):
             self.assertGreater(min(average(119)[1],average(168)[1]),average(54)[1]+80)
             red,green,blue=average(218)
             self.assertTrue(red>green>blue and red-blue>100)
-            rear=atlas.crop((260,52,380,84))
-            self.assertGreater(rear.getpixel((14,10))[2],130)
-            self.assertGreater(rear.getpixel((93,10))[1],70)
-            self.assertLess(rear.getpixel((93,22))[1],50)
+            rear=atlas.crop((260,52,508,92))
+            for x in (16,50,82,164,197,231):
+                red,green,blue=rear.getpixel((x,10))
+                self.assertGreater(red-green,100)
+                self.assertEqual(rear.getpixel((x,28))[2]>135,x in (50,197))
+            self.assertGreater(rear.getpixel((124,14))[2],150)
         for name,width in (("engine-bay.jpg",256),("underbody.jpg",128)):
             with Image.open(target.parent/"Shared"/name) as shared:
                 self.assertEqual(shared.size,(width,256))
@@ -173,6 +226,7 @@ class PanelSedan(unittest.TestCase):
             parts=spec[lod]
             self.check_shell(parts)
             self.check_panels(parts)
+            self.check_gaps(parts,cooker.BodyStyle())
             for part in parts:
                 n=len(part["positions"])//3
                 self.assertEqual(len(part["normals"]),3*n)

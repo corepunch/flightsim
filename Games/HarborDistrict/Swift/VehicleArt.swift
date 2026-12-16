@@ -4,7 +4,7 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, window, interior, rubber, engine, underbody, chrome, fascia, tail
+    case body, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail
 
     var textured: Bool { self == .interior || self == .engine || self == .underbody || self == .fascia || self == .tail }
 }
@@ -102,9 +102,9 @@ final class VehicleArt {
         // Crop before mip generation so the signal lenses stay amber at distance.
         guard let fascia = image.cropping(to:CGRect(x:260,y:4,width:248,height:40)),
               let tire = image.cropping(to:CGRect(x:4,y:4,width:120,height:120)),
-              let tail = image.cropping(to:CGRect(x:260,y:52,width:120,height:32)),
-              let wheelInner = image.cropping(to:CGRect(x:260,y:92,width:120,height:32)),
-              let alloy = image.cropping(to:CGRect(x:388,y:52,width:120,height:72))
+              let tail = image.cropping(to:CGRect(x:260,y:52,width:248,height:40)),
+              let wheelInner = image.cropping(to:CGRect(x:260,y:100,width:120,height:24)),
+              let alloy = image.cropping(to:CGRect(x:388,y:100,width:120,height:24))
         else { throw VehicleArtError.missingAtlas }
         // Load once for every paint, panel and level of detail in the fleet.
         let shared = directory.appendingPathComponent("Shared")
@@ -216,6 +216,7 @@ final class VehicleArt {
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
+        case .molding: diffuse.contents = Paint.color(0x070709)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
         case .interior, .engine, .underbody, .fascia, .tail:
             diffuse.contents = textures[surface]
@@ -237,9 +238,10 @@ final class VehicleArt {
         case .interior: (level, tightness) = (0.08, 0.23)
         case .fascia, .tail: (level, tightness) = (0.32, 0.67)
         case .rubber, .engine, .underbody: (level, tightness) = (0.11, 0.37)
+        case .molding: (level, tightness) = (0.012, 0.25)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
-        if surface == .body || surface == .window {
+        if surface == .body || surface == .window || surface == .chrome {
             // SceneKit samples this cube by reflected direction, so the
             // painted shell stays independent of texture coordinates.
             material.reflective.contents = environment
@@ -247,6 +249,11 @@ final class VehicleArt {
             if surface == .window {
                 material.reflective.intensity = 0.075
                 material.fresnelExponent = 2.8
+            } else if surface == .chrome {
+                material.shaderModifiers?[.fragment] = """
+                #pragma body
+                _output.color.rgb = _output.color.rgb*0.19 + 0.60*_surface.reflective.rgb;
+                """
             } else {
                 // Composite the clear coat after lighting. Reflect less of
                 // the pavement than the skyline to preserve the shaded sills.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Pack the sedan’s photo materials and mirrored front fascia."""
+"""Pack the sedan’s photo materials and front and rear fascias."""
 from argparse import ArgumentParser
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 SIZE, GUTTER = 128, 4
 CORE = SIZE - 2*GUTTER
@@ -49,26 +49,37 @@ def front_trim():
         draw.line((left+4,5,right-4,5),fill="#ffd378" if amber else "#f2fbff")
     return trim
 
-def rear_lens():
-    """Reflector, reversing light and amber lens, from the trunk outwards."""
-    image=Image.new("RGB",(120,32),"#241f23")
+def rear_trim():
+    """Both banks of stop and reverse lenses share a single recessed plate."""
+    image=Image.new("RGB",(248,40),"#111319")
     draw=ImageDraw.Draw(image)
-    draw.rounded_rectangle((1,1,118,30),radius=3,outline="#8d7370",fill="#421820")
-    for x in range(4,116):
-        for y in range(4,28):
-            rgb=(187,23,29)
-            if y<15:
-                if x<32:
-                    rgb=(189,186,174)
-                elif x>69:
-                    rgb=(218,100,16)
-            gain=(.8,1,.96,1.08)[x%4]*(.84,.96,1.03,1.08)[y%4]
-            if y in (5,17):
-                gain=1.27
-            if y==15:
-                gain=.42
-            image.putpixel((x,y),tuple(min(255,round(value*gain)) for value in rgb))
+    for top in (2,21):
+        for left,right in ((2,34),(35,65),(66,97)):
+            clear=top==21 and left==35
+            draw.rounded_rectangle((left,top,right,top+16),radius=2,
+                                   fill="#51484a" if clear else "#560915")
+            for y in range(1,16):
+                for x in range(left+1,right):
+                    # Fluted lens over a brighter central reflector.
+                    u=(2*x-left-right)/(right-left)
+                    gain=(1-.26*u*u-.26*((y-9)/8)**2)
+                    gain*=(.92,1.08,1,.96)[x%4]*(1,.93,1.05)[y%3]
+                    color=(212,214,204) if clear else (208,16,30)
+                    image.putpixel((x,top+y),tuple(round(c*gain) for c in color))
+            draw.line((left+2,top+2,right-2,top+2),fill="#edece5" if clear else "#d44a49")
+    draw.line((1,19,98,19),fill="#d0d5d6")
+    draw.line((1,20,98,20),fill="#666778")
+    image.paste(ImageOps.mirror(image.crop((0,0,100,40))),(148,0))
+    draw.rounded_rectangle((100,4,147,35),radius=3,fill="#414447",outline="#070b0e")
+    draw.rounded_rectangle((102,6,145,33),radius=2,fill="#e1e2d5",outline="#8b9b9d")
+    draw.rectangle((103,7,144,11),fill="#30745d")
+    draw.line((105,30,142,30),fill="#51917c")
+    draw.text((124,20),"HBR 046",font=ImageFont.load_default(size=10),anchor="mm",fill="#1a2945")
+    for x in (108,139):
+        for y in (10,29):
+            draw.rectangle((x,y,x+1,y+1),fill="#4b5051")
     return image
+
 
 def place(atlas,tile,x,y):
     width,height=tile.size
@@ -100,9 +111,9 @@ def cook(source,output):
     place(atlas,rubber,0,0)
     place(atlas,seats,SIZE,0)
     place(atlas,front_trim(),2*SIZE,0)
-    place(atlas,rear_lens(),2*SIZE,48)
-    place(atlas,wheel_inner.resize((CORE,32),Image.Resampling.LANCZOS),2*SIZE,88)
-    place(atlas,alloy.resize((CORE,72),Image.Resampling.LANCZOS),3*SIZE,48)
+    place(atlas,rear_trim(),2*SIZE,48)
+    place(atlas,wheel_inner.resize((CORE,24),Image.Resampling.LANCZOS),2*SIZE,96)
+    place(atlas,alloy.resize((CORE,24),Image.Resampling.LANCZOS),3*SIZE,96)
     output.parent.mkdir(parents=True,exist_ok=True)
     atlas.save(output,quality=92,subsampling=0,optimize=True)
 
