@@ -360,12 +360,22 @@ class PanelSedan(unittest.TestCase):
                         self.check_clearance(by_name,style)
                     # In a long cabin the rear quarter is fixed glass or a
                     # solid cargo panel. Neither can hinge with the door.
-                    if style.rear>style.cuts[-1]:
+                    if style.body=="sedan" and style.doors==4:
+                        self.assertGreater(style.rear-style.cuts[-1],.18)
+                    else:
                         z=(style.cuts[-1]+style.rear-style.backlight_run)*.5
                         _,height,depth=style.fit((0,(1.02+style.roof_height)*.5,z))
                         hits=trace_x(parts,height,depth)
                         for x,material in (hits[0],hits[-1]):
                             self.assertEqual(material,"body" if style.cargo else "window")
+                    # At mid-height both sides have solid metal ahead of
+                    # the rear windshield, even with the near mesh hidden.
+                    _,rail=style.roof_ends()
+                    belt=cooker.side(style.rear,1)[-1]
+                    _,y,z=style.fit(cooker.lerp(belt,rail,.5))
+                    hits=trace_x(parts,y,z-.12)
+                    for x,material in (hits[0],hits[-1]):
+                        self.assertEqual(material,"ivory" if style.body=="van" and not style.cargo else "body")
                     self.check_arches(style,by_name["rubber"],lod)
                     self.check_seals(style,by_name)
                     self.assertAlmostEqual(style.longitudinal(cooker.WHEEL_Z[1])-

@@ -17,7 +17,11 @@ the roof and glass. Pane borders are part of the cabin structure; each actual
 window is an independent inset, translucent surface. The cabin behind it
 contains modeled seats, headrests, dashboard, wheel, floor and door cards.
 
-The roof starts and ends on the glass rails. Each arch cuts through the same
+The roof starts and ends on the glass rails. A fixed C-pillar bridges
+the rear door and backlight on the sedan. The `rear_pillar` dimension
+defaults to 22 cm at the beltline. Extended cabins set the rear edge
+of the quarter glass from the same width, preserving at least 60% of
+the opening on short coupes. Each arch cuts through the same
 curved flank as the doors. The lip follows the wheel centre with 45 mm
 of radial clearance on a 340 mm tire, scaling with tire size. The cabin
 and hood rise independently of the wheel wells. The chrome bumper wraps into the fender with a raised
@@ -29,7 +33,7 @@ stay level with the headlights around the corners. A full-width rear texture con
 banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 4,682 triangles and the distant model has 3,314, plus
+The near model has 4,732 triangles and the distant model has 3,374, plus
 four rotating wheels. Both use a closed exterior with shared normals
 across material boundaries. The curved sides use surface tangents so
 wheel cutouts and trim cannot distort the door highlights. Elsewhere,

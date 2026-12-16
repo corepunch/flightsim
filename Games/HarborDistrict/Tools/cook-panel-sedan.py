@@ -82,6 +82,7 @@ class BodyStyle:
     roof_height: float = metres(1.50,1.40,2.30)
     roof_width: float = metres(1.312,1.21,1.61)
     windshield_run: float = metres(.545,.13,.68)
+    rear_pillar: float = metres(.22,.14,.29)
     backlight_run: float = metres(.44,.04,.90)
     headlamp_height: float = metres(.213,.14,.226)
     taillamp_height: float = metres(.196,.13,.225)
@@ -107,9 +108,12 @@ class BodyStyle:
             if type(value) not in (float,int) or not low<=value<=high:
                 raise ValueError(f"{dimension.name} must be between {low} and {high} metres")
 
-        if self.rear-self.backlight_run < self.cuts[1]+.28:
+        door_end=self.rear-self.backlight_run
+        if self.body=="sedan" and self.doors==4:
+            door_end=self.sedan_post_start()
+        if door_end < self.cuts[1]+.28:
             raise ValueError("Rear glass must leave space for the centre pillar")
-        if self.doors==4 and self.rear>self.cuts[-1] and self.rear-self.backlight_run < self.cuts[-1]+.24:
+        if self.doors==4 and self.body!="sedan" and self.rear-self.backlight_run < self.cuts[-1]+.24:
             raise ValueError("Rear glass would cross the rear door")
 
     @property
@@ -120,15 +124,7 @@ class BodyStyle:
             # Measure from the cab in finished metres. Invert the chassis
             # mapping at each pillar so wheelbase changes go into cargo space.
             def pillar(width):
-                z=self.longitudinal(cowl)+width
-                scale=self.tire_radius/RADIUS
-                front=self.longitudinal(WHEEL_Z[0])
-                if z<=front+.41*scale:
-                    return WHEEL_Z[0]+(z-front)/scale
-                rear=self.longitudinal(WHEEL_Z[1])
-                if z>=rear-.41*scale:
-                    return WHEEL_Z[1]+(z-rear)/scale
-                return -.04+(z+.04)*(2.56-.82)/(self.wheelbase-.82*scale)
+                return self.station(self.longitudinal(cowl)+width)
             front=(cowl,pillar(self.van_front_door))
             return front if self.cargo else (*front,pillar(self.van_front_door+self.van_rear_door))
         return DOOR_CUTS if self.doors==4 else (DOOR_CUTS[0],.45)
@@ -140,6 +136,10 @@ class BodyStyle:
 
     @property
     def rear(self):
+        # Extend the fixed roof behind the sedan door without moving
+        # its latch, wheel cutout or shoulder seam.
+        if self.body=="sedan" and self.doors==4:
+            return self.station(self.longitudinal(self.cuts[-1])+self.rear_pillar)
         return CABIN_END[self.body]
 
     @property
@@ -195,6 +195,21 @@ class BodyStyle:
             run=.41*scale+(d-.41)*(length-.41*scale)/(.59 if rear else .55)
         return -.04+direction*(span/2+run)
 
+    def station(self,z):
+        """Invert longitudinal() for dimensions measured on the finished body."""
+        scale=self.tire_radius/RADIUS
+        rear=z>-.04
+        axle=WHEEL_Z[int(rear)]
+        direction=1 if rear else -1
+        d=(z-self.longitudinal(axle))*direction
+        if d<-.41*scale:
+            return -.04+(z+.04)*(2.56-.82)/(self.wheelbase-.82*scale)
+        if d<=.41*scale:
+            return axle+direction*d/scale
+        overhang=self.tail_length if rear else self.nose_length
+        outer=(d-.41*scale)*(.59 if rear else .55)/(overhang-.41*scale)
+        return axle+direction*(.41+outer)
+
     def lift(self,z):
         """Start height, blend length and rise of the lower body in metres."""
         if self.body=="van":
@@ -228,6 +243,10 @@ class BodyStyle:
         y=height-2*(self.tire_radius-RADIUS)
         base,run,rise=self.lift(z)
         return y-rise*clamp((y-base)/(run+rise))
+
+    def sedan_post_start(self):
+        rear=self.rear-self.backlight_run
+        return self.station(self.longitudinal(rear)-.78*self.rear_pillar)
 
     def roof_ends(self):
         w=self.roof_width*.5*1.868/self.width
@@ -520,7 +539,16 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
     """The windshield and backlight share their outer posts with the doors."""
     poly=(bottom[0],bottom[-1],top[-1],top[0])
     margin=.09 if mesh.style.body=="van" and out[0] else .15
-    inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(.945,margin),(.945,1-margin),(.055,1-margin))]
+    def trailing(u):
+        if not out[0] or solid:
+            return .945
+        left,right=lerp(poly[0],poly[3],u),lerp(poly[1],poly[2],u)
+        # Keep a viable quarter light on short coupes with a raked roof.
+        rear=mesh.style.longitudinal(right[2])
+        edge=mesh.style.station(rear-mesh.style.rear_pillar)
+        return max(.60,(edge-left[2])/(right[2]-left[2]))
+    inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(trailing(margin),margin),
+                                           (trailing(1-margin),1-margin),(.055,1-margin))]
     edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
@@ -724,6 +752,10 @@ def shell(mesh,lod):
     for a,b in zip(trunk,trunk[1:]):
         strip(mesh,"paint",a,b,(0,1,0))
 
+    # All cabin paint follows the deck indices in the same welded mesh.
+    # A two-tone finish can split the draw here without cutting the skin.
+    body=mesh.parts["body"]
+    body["cabinStart"]=len(body["indices"])
     # Each opening shares its post and roof vertices with its neighbours.
     start,end=style.roof_ends()
     middle=style.cuts[1]
@@ -735,16 +767,22 @@ def shell(mesh,lod):
     lean=.19*(start[1]-side(middle,1)[-1][1])
     joint=max((middle-lean-start[2])/span,min(.48,(middle+lean-start[2])/span))
     extended=rear>style.cuts[-1]
-    if extended:
+    sedan_post=style.body=="sedan" and style.doors==4
+    if extended and not sedan_post:
         joint=(middle-start[2])/span
     profile=[(0,0),(run,.034),(joint-run/2,.053),(joint,.054)]
     if style.doors==4:
-        last=(style.cuts[-1]-start[2])/span if extended else 1
+        door_end=style.cuts[-1]
+        if sedan_post:
+            door_end=style.sedan_post_start()
+        last=(door_end-start[2])/span
         profile.extend([(joint+run/2,.053),(last-run,.042 if extended else .034),
                         (last,.041 if extended else 0)])
     split=len(profile)-1
     if extended:
-        profile.extend([((profile[-1][0]+1)/2,.035),(1,0)])
+        if not sedan_post:
+            profile.append(((profile[-1][0]+1)/2,.035))
+        profile.append((1,0))
     roof=[crown(*lerp(start,end,t),rise) for t,rise in profile]
     # Roll the metal inward above each post. Keep the original intersection
     # as a tangent control point so the seal flows into the straight rail.
@@ -770,7 +808,7 @@ def shell(mesh,lod):
             header=[r[0 if s<0 else -1] for r in roof[split:]]
             posts=[along(corners[split,s],sill[0],style.door_corner_run),
                    along(header[-1],sill[-1],style.door_corner_run)]
-            framed_glass(mesh,sill,header,(s,.25,0),posts,solid=style.cargo)
+            framed_glass(mesh,sill,header,(s,.25,0),posts,solid=style.cargo or sedan_post)
 
 
 def engine_bay(mesh):
