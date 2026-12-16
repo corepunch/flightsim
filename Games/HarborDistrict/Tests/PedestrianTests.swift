@@ -5,6 +5,7 @@ struct PedestrianTests {
         let missions = try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
         checkVisibility()
         checkTurns()
+        try checkCarCamera()
         try checkJump(missions)
         try checkApproach()
         try checkCoast(missions)
@@ -106,6 +107,21 @@ struct PedestrianTests {
             if step == 40 { precondition(abs(contact.yaw + 1.5) < 0.001) }
         }
         precondition(contact.reaction == nil && abs(contact.yaw-3) < 0.001)
+    }
+
+    private static func checkCarCamera() throws {
+        let tracks = try CarTransition.tracks.get()
+        var camera = FollowCamera()
+        for sample in tracks.entry + tracks.exit {
+            let player = SIMD3<Float>(sample.offset.x,0,sample.offset.y)
+            let frame = camera.frame(player:player,car:.zero,forward:[1,0,0],pitch:0,dt:1.0/15)
+            if sample.opening > 0 {
+                let eye = frame.focus + frame.boom
+                precondition(frame.focus.xz == .zero && eye.x < -8.6 && eye.y > 4.6)
+            }
+        }
+        let walking = camera.frame(player:.zero,car:nil,forward:[1,0,0],pitch:0,dt:0.5)
+        precondition(walking.boom.x == -5.2)
     }
 
     private static func checkApproach() throws {

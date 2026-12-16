@@ -107,8 +107,8 @@ struct CarTransition {
     /// Keep the car in the solver after lift-off so its springs can settle.
     var needsSuspension: Bool { direction == .entry ? onSeat : progress != 1 }
 
-    /// Begin pulling back to chase distance once the driver is inside.
-    var chaseBlend: Float {
+    /// Turn from the driver's side to the road once the driver is inside.
+    var headingBlend: Float {
         let t = clamp((seatProgress-0.66)/0.34,0,1)
         return t*t*(3-2*t)
     }
