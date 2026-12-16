@@ -1,4 +1,4 @@
-"""Fit PoliceQuest's paired cop1 and car1 getin tracks to Harbor's panel sedan."""
+"""Cook entry and exit for Harbor’s panel sedan from the paired PoliceQuest getin tracks."""
 import argparse
 import ast
 from hashlib import sha256
@@ -201,9 +201,13 @@ def main():
         position = pose(actor[i], i, handle, rig, r[i], t[i])
         samples.append(dict(offset=np.round(position, 4).tolist(), opening=round(float(fraction), 4)))
     np.testing.assert_allclose(r @ r.swapaxes(-1, -2), np.broadcast_to(np.eye(3), r.shape), atol=1e-6)
-    scene = usd.skeleton(rig.paths, rig.bind, rig.rest, (t, usd.quaternions(r)))
-    usd.cook("\n".join(scene + ["}", ""]), "car-entry.usdz", out)
-    (out/"car-entry.json").write_text(json.dumps(samples, separators=(",", ":"))+"\n")
+    # Reverse the completed fit so hand contact, foot placement and the door
+    # stay on the same frame. Both takes play from time zero in the game.
+    q = usd.quaternions(r)
+    for name, step in (("car-entry", 1), ("car-exit", -1)):
+        scene = usd.skeleton(rig.paths, rig.bind, rig.rest, (t[::step], q[::step]))
+        usd.cook("\n".join(scene + ["}", ""]), name+".usdz", out)
+        (out/(name+".json")).write_text(json.dumps(samples[::step], separators=(",", ":"))+"\n")
 
 
 if __name__ == "__main__":

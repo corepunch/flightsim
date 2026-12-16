@@ -260,8 +260,12 @@ clips = {"mixamo-idle-male":133,"mixamo-walk-male":37,"mixamo-idle-female":300,
          "mixamo-run-male":22,"mixamo-walk":41,"mixamo-run-female":77,"mixamo-jump":27}
 sources = (data/"animation-sources.txt").read_text().splitlines()
 assert {"mixamo-"+line.split(":",1)[0] for line in sources} == set(clips)
-clips["car-entry"] = 35
-expected = {f"{key}.usdz" for key in (*models,*clips)} | {"animation-sources.txt","motions.json","car-entry.json"}
+clips["car-entry"] = clips["car-exit"] = 35
+entry = json.loads((data/"car-entry.json").read_text())
+exit_track = json.loads((data/"car-exit.json").read_text())
+assert len(entry) == 36 and exit_track == entry[::-1], "Driver and door tracks must retrace entry"
+driver_keys = {}
+expected = {f"{key}.usdz" for key in (*models,*clips)} | {"animation-sources.txt","motions.json","car-entry.json","car-exit.json"}
 assert {p.name for p in data.iterdir()} == expected, "Missing or obsolete character assets"
 textures = set()
 rigs = set()
@@ -333,6 +337,14 @@ for key in (*models,*clips):
             assert end == clips[key], key
             assert 'timeCodesPerSecond = 30' in scene and 'def SkelAnimation "Motion"' in scene
             assert 'def Mesh ' not in scene
+            if key in ("car-entry","car-exit"):
+                for channel in ("rotations","translations"):
+                    block = scene.split(channel+".timeSamples = {",1)[1].split("}",1)[0]
+                    rows = re.findall(r"^\s*(\d+): (\[.*\]),",block,re.M)
+                    assert [int(t) for t,_ in rows] == list(range(36)), (key,channel)
+                    driver_keys[key,channel] = [row for _,row in rows]
+for channel in ("rotations","translations"):
+    assert driver_keys["car-exit",channel] == driver_keys["car-entry",channel][::-1], channel
 assert len(textures) == len(models), "Every character needs its own front/back texture"
 assert len(rigs) == 1, "The mesh and clip bind matrices must match exactly"
 print(f"PASS: four textured {CAST_TRIANGLES}-triangle meshes and {len(clips)} motion takes use the pinned Mixamo bind rig.")

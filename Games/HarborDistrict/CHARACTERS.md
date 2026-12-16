@@ -214,9 +214,9 @@ run measures 4.42 m/s before scaling. At player scale the 6.5 m/s maximum
 takes about 1.50× playback. A 1.6× run limit keeps the shorter female jog
 within its intended cadence if an actor exceeds patrol speed.
 
-## Driver entry
+## Driver entry and exit
 
-[CarEntry](Swift/CarEntry.swift) routes the player to the front-left door,
+[CarTransition](Swift/CarTransition.swift) routes the player to the front-left door,
 including from the passenger side. The first sample puts the player 1.66 m
 left and 0.04 m aft of the car origin, facing across the car. The sampled
 horizontal position and door fraction in [car-entry.json](Data/People/car-entry.json)
@@ -224,6 +224,13 @@ share a clock with the player's joint rotations and hip height in
 `car-entry.usdz`. The 35 intervals take 2.33 seconds. The seated pose
 follows the chassis through suspension travel. Driving and the mission entry
 event start after the last sample.
+
+The cooker reverses the fitted rotations, translations, horizontal offsets
+and hinge samples together to produce `car-exit.usdz` and
+[car-exit.json](Data/People/car-exit.json). Both takes play forward. Exit
+starts in the driving pose and ends at the original door stance. If the
+driver's door or stance is blocked, the driver stays seated. Walking
+controls resume when the driver has closed the door and released the handle.
 
 [The cooker](Tools/cook-car-entry.py) reads all 36 paired `getin` frames from
 PoliceQuest revision `ecfcaee` under `Resources/models/actors/cop1/tris.md2`

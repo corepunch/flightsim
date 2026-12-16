@@ -44,7 +44,8 @@ final class HarborPeople {
 
     private func clip(_ motion: Take, in directory: URL) throws -> SCNAnimation {
         if let clip = clips[motion] { return clip }
-        let prefix = motion == .carEntry ? "" : "mixamo-"
+        let driving = motion == .carEntry || motion == .carExit
+        let prefix = driving ? "" : "mixamo-"
         let world = try SCNScene(url:directory.appendingPathComponent("\(prefix)\(motion.rawValue).usdz"),options:[
             .animationImportPolicy:SCNSceneSource.AnimationImportPolicy.playUsingSceneTimeBase.rawValue
         ])
@@ -53,8 +54,8 @@ final class HarborPeople {
               let clip = rig.animationPlayer(forKey:key)?.animation, clip.duration > 0 else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        clip.repeatCount = motion == .jump || motion == .carEntry ? 1 : .infinity
-        if motion == .carEntry {
+        clip.repeatCount = motion == .jump || driving ? 1 : .infinity
+        if driving {
             clip.isRemovedOnCompletion = false
             clip.fillsForward = true
         }
@@ -80,6 +81,7 @@ final class HarborPeople {
         if appearance == .player {
             imported[.jump] = try clip(library.jump,in:directory)
             imported[.carEntry] = try clip(.carEntry,in:directory)
+            imported[.carExit] = try clip(.carExit,in:directory)
         }
         let model = directory.appendingPathComponent("\(appearance.rawValue).usdz")
         let template = try SCNScene(url:model).rootNode
@@ -176,7 +178,7 @@ final class HarborPedestrian {
     private var shorePose: ShorePose?
 
     func apply(gait: Pedestrian.Gait, speed: Float, jump: Pedestrian.Jump? = nil,
-               swing: Pedestrian.Swing? = nil, carEntry: Float? = nil, dt: Float = 0,
+               swing: Pedestrian.Swing? = nil, driver: CarTransition.Pose? = nil, dt: Float = 0,
                swim: Float = 0, sitting: Bool = false, time: Float = 0, helm: Float? = nil) {
         if swim > 0 || sitting || helm != nil || swing != nil {
             if shorePose == nil {
@@ -194,12 +196,12 @@ final class HarborPedestrian {
             self.shorePose = nil
         }
         let (ground,rate) = motions.playback(for:gait,speed:speed,scale:node.simdScale.x)
-        let motion: Motion = carEntry != nil ? .carEntry : (jump == nil ? ground : .jump)
+        let motion: Motion = driver.map { $0.direction == .entry ? .carEntry : .carExit } ?? (jump == nil ? ground : .jump)
         if current != motion { transition(to:motion) }
         if fadeElapsed < Self.fadeDuration { advanceBlend(dt:dt,motion:motion) }
         guard visible else { return }
-        if let carEntry, let player = players[.carEntry] {
-            player.animation.timeOffset = Double(carEntry) * player.animation.duration
+        if let driver, let player = players[motion] {
+            player.animation.timeOffset = Double(driver.progress) * player.animation.duration
         } else if let jump, let player = players[.jump] {
             player.animation.timeOffset = Double(jump.progress) * player.animation.duration
         } else if let movement = motions.movement(motion), let clip = clips[motion] {

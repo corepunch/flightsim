@@ -20,6 +20,7 @@ private final class Sedan {
     let vehicle: SCNPhysicsVehicle
     let body: SCNPhysicsBody
     let hubs: [SCNNode]
+    let hasDriver: Bool
     private let massOffset: SIMD3<Float>
     var index: Int?
     var controls = CarControls(steering:0,drive:0,brake:0)
@@ -28,7 +29,8 @@ private final class Sedan {
     private static let height: Float = 0.52
     private static let curbMass: Float = 1450
 
-    init(_ car: Car, scene: SCNScene, driver: CarPhysics.Driver?) {
+    init(_ car: Car, scene: SCNScene, driver: CarPhysics.Driver?, replacing previous: Sedan?) {
+        hasDriver = driver != nil
         let box = SCNBox(width:1.82,height:0.68,length:4.42,chamferRadius:0.12)
         body = SCNPhysicsBody(type:.dynamic,shape:SCNPhysicsShape(geometry:box,options:nil))
         let mass = Self.curbMass + (driver?.mass ?? 0)
@@ -66,7 +68,21 @@ private final class Sedan {
         }
         vehicle = SCNPhysicsVehicle(chassisBody:body,wheels:wheels)
         scene.physicsWorld.addBehavior(vehicle)
-        place(car)
+        if let previous {
+            // The new mass and wheel mounts need the same compressed chassis
+            // pose. The springs release their stored energy as the driver rises.
+            position = car.position
+            yaw = car.yaw
+            speed = car.speed
+            node.simdTransform = previous.node.presentation.simdWorldTransform
+            node.simdPosition += node.simdOrientation.act(massOffset)
+            body.resetTransform()
+            body.velocity = previous.body.velocity
+            body.angularVelocity = previous.body.angularVelocity
+            previous.remove(from:scene)
+        } else {
+            place(car)
+        }
         if let driver, driver.sittingDown {
             // Apply the seat impulse once. The lever arm runs from the
             // combined center of mass to the driver in world axes.
@@ -74,6 +90,11 @@ private final class Sedan {
             let impulse = SIMD3<Float>(0,-driver.mass*driver.landingSpeed,0)
             body.applyForce(SCNVector3(impulse),at:SCNVector3(arm),asImpulse:true)
         }
+    }
+
+    func remove(from scene: SCNScene) {
+        scene.physicsWorld.removeBehavior(vehicle)
+        node.removeFromParentNode()
     }
 
     func place(_ car: Car) {
@@ -87,6 +108,13 @@ private final class Sedan {
         body.resetTransform()
         let velocity = forward(yaw)*speed
         body.velocity = SCNVector3(SIMD3<Float>(velocity.x,0,velocity.y))
+        body.angularVelocity = SCNVector4Zero
+    }
+
+    func stop() {
+        // Parking from a slow roll must preserve the loaded ride height.
+        speed = 0
+        body.velocity = SCNVector3(0,body.velocity.y,0)
         body.angularVelocity = SCNVector4Zero
     }
 
@@ -190,14 +218,18 @@ final class CarPhysics: NSObject, SCNSceneRendererDelegate {
             guard let input = controls(&cars[i]) else { continue }
             let car = cars[i]
             let sedan: Sedan
-            if let active = sedans[car.id] {
+            let load = driver?.carID == car.id ? driver : nil
+            let active = sedans[car.id]
+            if let active, active.hasDriver == (load != nil) {
                 sedan = active
-                if sedan.position != car.position || sedan.speed != car.speed || sedan.yaw != car.yaw {
-                    sedan.place(car)
+                let moved = sedan.position != car.position || sedan.yaw != car.yaw
+                if moved || sedan.speed != car.speed {
+                    if !moved && car.speed == 0 { sedan.stop() }
+                    else { sedan.place(car) }
                     changed = true
                 }
             } else {
-                sedan = Sedan(car,scene:scene,driver:driver?.carID == car.id ? driver : nil)
+                sedan = Sedan(car,scene:scene,driver:load,replacing:active)
                 sedans[car.id] = sedan
                 changed = true
             }
@@ -205,8 +237,7 @@ final class CarPhysics: NSObject, SCNSceneRendererDelegate {
             sedan.index = i
         }
         for (id,sedan) in sedans where sedan.index == nil {
-            scene.physicsWorld.removeBehavior(sedan.vehicle)
-            sedan.node.removeFromParentNode()
+            sedan.remove(from:scene)
             sedans.removeValue(forKey:id)
             changed = true
         }

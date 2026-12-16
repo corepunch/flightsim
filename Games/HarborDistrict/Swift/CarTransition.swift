@@ -50,42 +50,86 @@ extension Car {
 
 /// The paired PoliceQuest tracks share a sample number. Only horizontal
 /// travel and panel opening belong here. The USDZ owns joint motion and height.
-struct CarEntry {
-    struct Sample: Decodable {
+struct CarTransition {
+    static let openDoor: Vec = [-1.8,-0.45]
+    enum Direction { case entry, exit }
+    struct Sample: Decodable, Equatable {
         let offset: Vec
         let opening: Float
     }
-    static let track = Result<[Sample],Error> {
-        let url = try HarborData.dataDirectory().appendingPathComponent("People/car-entry.json")
-        let frames = try JSONDecoder().decode([Sample].self,from:Data(contentsOf:url))
-        guard frames.count == 36, frames.first?.opening == 0, frames.last?.opening == 0,
-              frames.allSatisfy({ (0...1).contains($0.opening) && length($0.offset)<2.5 })
+    struct Pose {
+        let id: String
+        let direction: Direction
+        let sample: Sample
+        let progress: Float
+    }
+
+    struct Tracks {
+        let entry, exit: [Sample]
+        var seat: Sample { exit[0] }
+        var stance: Vec { entry[0].offset }
+    }
+
+    static let tracks = Result<Tracks,Error> {
+        let directory = try HarborData.dataDirectory().appendingPathComponent("People")
+        func load(_ take: MotionLibrary.Take) throws -> [Sample] {
+            let url = directory.appendingPathComponent(take.rawValue+".json")
+            let frames = try JSONDecoder().decode([Sample].self,from:Data(contentsOf:url))
+            guard frames.count == 36, frames.first?.opening == 0, frames.last?.opening == 0,
+                  frames.allSatisfy({ (0...1).contains($0.opening) && length($0.offset)<2.5 })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            return frames
+        }
+        let tracks = try Tracks(entry:load(.carEntry),exit:load(.carExit))
+        guard tracks.entry.last == tracks.exit.first, tracks.entry.first == tracks.exit.last
         else { throw CocoaError(.fileReadCorruptFile) }
-        return frames
+        return tracks
     }
 
     let id: String
+    let direction: Direction
+    private let frames: [Sample]
     private let route: [Vec]
     private var next = 0
     private(set) var progress: Float?
     private(set) var sample: Sample?
     private static let duration: Float = 35/15
 
-    /// The hips reach the cushion at sample 21, before the door shuts.
-    var onSeat: Bool { (progress ?? 0) >= 21.0/35 }
+    /// Camera and cushion contact depend on where the driver is between
+    /// the pavement and the seat. Both clips advance on a forward clock.
+    var seatProgress: Float {
+        let t = progress ?? 0
+        return direction == .entry ? t : 1-t
+    }
+
+    var onSeat: Bool { seatProgress >= 21.0/35 }
+
+    /// Keep the car in the solver after lift-off so its springs can settle.
+    var needsSuspension: Bool { direction == .entry ? onSeat : progress != 1 }
 
     /// Begin pulling back to chase distance once the driver is inside.
     var chaseBlend: Float {
-        let t = clamp(((progress ?? 0)-0.66)/0.34,0,1)
+        let t = clamp((seatProgress-0.66)/0.34,0,1)
         return t*t*(3-2*t)
     }
 
-    init(id: String, route: [Vec]) {
+    init(entering id: String, route: [Vec], tracks: Tracks) {
+        direction = .entry
+        frames = tracks.entry
         self.id = id
         self.route = route
     }
 
-    mutating func step(_ player: inout Pedestrian, car: Car, frames: [Sample], dt: Float) {
+    init(exiting id: String, tracks: Tracks) {
+        direction = .exit
+        self.id = id
+        route = []
+        frames = tracks.exit
+        progress = 0
+        sample = tracks.seat
+    }
+
+    mutating func step(_ player: inout Pedestrian, car: Car, dt: Float) {
         guard dt > 0 else { return }
         if next < route.count {
             let delta = route[next]-player.position
@@ -102,8 +146,12 @@ struct CarEntry {
         }
         player.speed = 0
         let facing = shortAngle(car.yaw + .pi/2)
-        player.turn(toward:facing,dt:dt)
-        guard abs(shortAngle(facing-player.yaw)) < 0.001 else { return }
+        if direction == .entry {
+            player.turn(toward:facing,dt:dt)
+            guard abs(shortAngle(facing-player.yaw)) < 0.001 else { return }
+        } else {
+            player.yaw = facing
+        }
         let t = min(1,(progress ?? 0)+dt/Self.duration)
         progress = t
         let frame = t*Float(frames.count-1)
