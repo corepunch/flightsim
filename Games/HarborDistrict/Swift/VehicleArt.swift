@@ -30,6 +30,7 @@ private struct VehicleMesh: Decodable {
     }
     let version: Int
     let atlas: String
+    let frontStrip: Int?
     let wheelRadius, wheelWidth: Float
     let wheelCenters: [[Float]]
     let reflectionMap: String
@@ -67,13 +68,22 @@ final class VehicleArt {
     private var paintedBodies: [UInt32: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
 
     convenience init(directory: URL) throws {
-        let data = try Data(contentsOf:directory.appendingPathComponent("harbor-panel-sedan.json"))
-        try self.init(mesh:JSONDecoder().decode(VehicleMesh.self,from:data),directory:directory)
+        try self.init(model:directory.appendingPathComponent("harbor-panel-sedan.json"),materials:directory)
+        // Traffic currently drives on the sedan's physical chassis.
+        guard radius == Car.radius, wheelCenters == Car.centers, hinges.count == Panel.allCases.count
+        else { throw VehicleArtError.malformedMesh }
     }
 
-    private init(mesh: VehicleMesh, directory: URL) throws {
-        guard mesh.version == 3, Set(mesh.hinges.map(\.name)) == Set(Panel.allCases),
-              mesh.hinges.count == Panel.allCases.count,
+    /// Independent body profiles reuse the same material library.
+    convenience init(model: URL, materials: URL) throws {
+        let data = try Data(contentsOf:model)
+        try self.init(mesh:JSONDecoder().decode(VehicleMesh.self,from:data),directory:materials,modelFolder:model.deletingLastPathComponent())
+    }
+
+    private init(mesh: VehicleMesh, directory: URL, modelFolder: URL) throws {
+        let panels = Set(mesh.hinges.map(\.name))
+        guard mesh.version == 3, panels == Set(Panel.allCases) || panels == [.hood,.frontLeft,.frontRight],
+              mesh.hinges.count == panels.count,
               mesh.hinges.allSatisfy({ simd_length($0.pivot) < 3 && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
               (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
               mesh.solidPanelFinish,
@@ -85,7 +95,6 @@ final class VehicleArt {
         let zs = mesh.wheelCenters.map { $0[2] }
         wheelbase = zs.max()! - zs.min()!
         wheelCenters = mesh.wheelCenters.map { [$0[0], $0[1], $0[2]] }
-        guard radius == Car.radius, wheelCenters == Car.centers else { throw VehicleArtError.malformedMesh }
         let url = directory.appendingPathComponent(mesh.atlas)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 128
@@ -100,8 +109,17 @@ final class VehicleArt {
         }()
         guard environment.count == 6 else { throw VehicleArtError.missingAtlas }
         // Crop before mip generation so the signal lenses stay amber at distance.
-        guard let fascia = image.cropping(to:CGRect(x:260,y:4,width:248,height:40)),
-              let tire = image.cropping(to:CGRect(x:4,y:4,width:120,height:120)),
+        let front: CGImage?
+        if let row = mesh.frontStrip {
+            let path = modelFolder.appendingPathComponent("harbor-fronts.jpg")
+            guard (0..<5).contains(row), let source = CGImageSourceCreateWithURL(path as CFURL,nil),
+                  let sheet = CGImageSourceCreateImageAtIndex(source,0,nil),
+                  sheet.width == 256, sheet.height == 256 else { throw VehicleArtError.missingAtlas }
+            front = sheet.cropping(to:CGRect(x:4,y:4+48*row,width:248,height:40))
+        } else {
+            front = image.cropping(to:CGRect(x:260,y:4,width:248,height:40))
+        }
+        guard let fascia = front, let tire = image.cropping(to:CGRect(x:4,y:4,width:120,height:120)),
               let tail = image.cropping(to:CGRect(x:260,y:52,width:248,height:40)),
               let wheelInner = image.cropping(to:CGRect(x:260,y:100,width:120,height:24)),
               let alloy = image.cropping(to:CGRect(x:388,y:100,width:120,height:24))
@@ -122,7 +140,8 @@ final class VehicleArt {
         ]
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
-            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.engine,.underbody,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
+            let moving = Set(parts.flatMap { $0.panels?.map(\.name) ?? [] })
+            guard moving == panels, parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.engine,.underbody,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
                 guard count > 0, count <= 65_536,
@@ -196,7 +215,7 @@ final class VehicleArt {
     private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage]) -> SCNMaterial {
         let material = vehicleMaterial()
         // The cabin must also see the inner surface when looking out.
-        material.isDoubleSided = surface == .body || surface == .window
+        material.isDoubleSided = surface == .body || surface == .window || surface == .rubber
         // Open sky lights the crown. Near the road less light reaches the
         // rocker panels, including when the car is already in cast shadow.
         if surface == .body || surface == .fascia || surface == .tail {

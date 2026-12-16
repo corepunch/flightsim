@@ -111,3 +111,4 @@ def bake(parts,centers,radius,width):
                 cache[key]=round(1-.12*total/len(rays),3)
             values.append(cache[key])
         part["ambientOcclusion"]=values
+    return parts

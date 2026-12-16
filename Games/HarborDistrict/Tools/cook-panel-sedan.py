@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Cook both detail levels of Harbor's panel sedan in metres."""
+"""Cook Harbor vehicle bodies and their distant meshes in metres."""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, fields
 import json
 import math
 from pathlib import Path
 from panel_car_ao import bake as bake_ao
+from panel_car_lamps import FACES, cook_fronts
 
 SURFACE = {
     "paint":"body", "window":"window", "rubber":"rubber", "fabric":"interior",
@@ -14,6 +16,9 @@ SURFACE = {
 }
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
+DOOR_CUTS=(-.89,.11,1.19)
+# Last beltline station under the rear glass in the reference chassis.
+CABIN_END={"sedan":1.19,"fastback":1.72,"hatch":1.89,"wagon":2.09,"van":2.09,"jeep":2.09}
 
 
 def add(a, b):
@@ -64,14 +69,19 @@ def metres(default,low,high):
 
 @dataclass(frozen=True)
 class BodyStyle:
-    """Measurements in metres on the shared four-door chassis."""
+    """Dimensions and cabin layout on the common indexed body shell."""
+    body: str = "sedan"
+    doors: int = 4
+    front: str = "standard"
+    wheelbase: float = metres(2.56,2.1,3.25)
+    tire_radius: float = metres(.34,.31,.42)
     width: float = metres(1.868,1.82,2.02)
-    nose_length: float = metres(.96,.78,1.22)
-    tail_length: float = metres(1.00,.76,1.29)
-    roof_height: float = metres(1.50,1.40,1.66)
-    roof_width: float = metres(1.312,1.21,1.49)
-    windshield_run: float = metres(.545,.36,.68)
-    backlight_run: float = metres(.44,.24,.56)
+    nose_length: float = metres(.96,.56,1.22)
+    tail_length: float = metres(1.00,.58,1.29)
+    roof_height: float = metres(1.50,1.40,2.30)
+    roof_width: float = metres(1.312,1.21,1.61)
+    windshield_run: float = metres(.545,.13,.68)
+    backlight_run: float = metres(.44,.04,.90)
     headlamp_height: float = metres(.213,.14,.226)
     taillamp_height: float = metres(.196,.13,.225)
     bumper_depth: float = metres(.080,.05,.12)
@@ -82,27 +92,78 @@ class BodyStyle:
     door_corner_run: float = metres(.135,.09,.17)
 
     def __post_init__(self):
+        if self.body not in CABIN_END or type(self.doors)!=int or self.doors not in (2,4):
+            raise ValueError("Expected a supported body and 2 or 4 side doors")
+        if self.front!="standard" and self.front not in FACES:
+            raise ValueError(f"Unknown front {self.front}")
         for dimension in fields(self):
+            if "range" not in dimension.metadata:
+                continue
             low,high=dimension.metadata["range"]
             value=getattr(self,dimension.name)
             if type(value) not in (float,int) or not low<=value<=high:
                 raise ValueError(f"{dimension.name} must be between {low} and {high} metres")
 
+        if self.rear-self.backlight_run < self.cuts[1]+.28:
+            raise ValueError("Rear glass must leave space for the centre pillar")
+        if self.doors==4 and self.rear>self.cuts[-1] and self.rear-self.backlight_run < self.cuts[-1]+.24:
+            raise ValueError("Rear glass would cross the rear door")
+
+    @property
+    def cuts(self):
+        if self.doors==4:
+            return DOOR_CUTS
+        return (DOOR_CUTS[0],.26 if self.body=="van" else .45)
+
+    @property
+    def rear(self):
+        return CABIN_END[self.body]
+
+    @property
+    def cargo(self):
+        return self.body=="van" and self.doors==2
+
+    def door(self,s,z):
+        if self.cuts[0]<=z<self.cuts[-1]:
+            return ("front" if z<self.cuts[1] else "rear")+("Left" if s<0 else "Right")
+
+    def longitudinal(self,z):
+        # Alter the passenger compartment between the wells and the two
+        # overhangs beyond them. Keep each well concentric with its tire.
+        span=self.wheelbase
+        scale=self.tire_radius/RADIUS
+        rear=z>-.04
+        axle=WHEEL_Z[int(rear)]
+        direction=1 if rear else -1
+        d=(z-axle)*direction
+        if span==2.56 and scale==1 and d<=.41:
+            return z
+        if d<-.41:
+            return -.04+(z+.04)*(span-.82*scale)/(2.56-.82)
+        run=d*scale
+        if d>.41:
+            length=self.tail_length if rear else self.nose_length
+            run=.41*scale+(d-.41)*(length-.41*scale)/(.59 if rear else .55)
+        return -.04+direction*(span/2+run)
+
     def fit(self,point):
-        # Keep the axles and circular wells fixed. Only the overhangs change
-        # length. Apply the same dimensions to fittings and hinge pivots.
         x,y,z=point
-        nose,rear=WHEEL_Z[0]-.41,WHEEL_Z[1]+.41
-        if z<nose:
-            z=nose+(z-nose)*(self.nose_length-.41)/(.96-.41)
-        if z>rear:
-            z=rear+(z-rear)*(self.tail_length-.41)/(1.00-.41)
-        return (x*self.width/1.868,y,z)
+        # Utility vehicles have a level hood and a squarer front valance.
+        if self.body in ("van","jeep"):
+            nose=clamp((-z-.89)/1.39)
+            y+=nose*clamp((y-.4)/.43)*(.19 if self.body=="jeep" else .125)
+            x*=1+.066*nose
+        if self.body=="van":
+            # Lift the cab floor, seats and beltline together. Taper to the
+            # roof above and keep the wheel openings clear below.
+            rise=.18*clamp((self.roof_height-1.45)/.42)
+            y+=rise*clamp((y-.45)/.52)*clamp((self.roof_height-y)/(self.roof_height-1.03))
+        return (x*self.width/1.868,y+2*(self.tire_radius-RADIUS),self.longitudinal(z))
 
     def roof_ends(self):
         w=self.roof_width*.5*1.868/self.width
         h=self.roof_height-.054
-        return (w,h,DOOR_CUTS[0]+self.windshield_run),(w+.018,h-.003,DOOR_CUTS[2]-self.backlight_run)
+        return (w,h,DOOR_CUTS[0]+self.windshield_run),(w+.018,h-.003,self.rear-self.backlight_run)
 
     def trim_rows(self):
         # A rolled metal blade below a projecting black insert. The two
@@ -213,14 +274,8 @@ SECTIONS = [
     (.63,.929,1.026),(1.04,.924,1.031),(1.5,.922,1.037),
     (1.89,.895,1.045),(2.09,.864,1.037),(2.24,.810,1.012),
 ]
-DOOR_CUTS=(-.89,.11,1.19)
 # The same fractions join both end panels, decks, windows and roof.
 CROWN=((0,1),(.5,.83),(.89,.46),(1,0))
-
-
-def door(s,z):
-    if DOOR_CUTS[0]<=z<DOOR_CUTS[-1]:
-        return ("front" if z<DOOR_CUTS[1] else "rear")+("Left" if s<0 else "Right")
 
 
 def crown(width,y,z,rise):
@@ -338,7 +393,8 @@ def end_panels(mesh,sign):
                 elif 2<=i<=4:
                     mesh.polygon("molding",face,out)
                 elif i in (1,5,6) and j<5:
-                    mesh.polygon("chrome",face,out)
+                    finish="molding" if style.body in ("van","jeep","hatch") else "chrome"
+                    mesh.polygon(finish,face,out)
                 else:
                     mesh.polygon("paint",face,out)
         border=rows[0]+[(s*.64,.262,join),(0,.262,join)]
@@ -371,14 +427,17 @@ def pane(mesh,inside,out,shift):
     mesh.polygon("window",inset,out)
 
 
-def framed_glass(mesh,bottom,top,out,posts):
+def framed_glass(mesh,bottom,top,out,posts,solid=False):
     """The windshield and backlight share their outer posts with the doors."""
     poly=(bottom[0],bottom[-1],top[-1],top[0])
     inside=[bilinear(poly,a,b) for a,b in ((.055,.15),(.945,.15),(.945,.85),(.055,.85))]
     edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
-    pane(mesh,inside,out,.013)
+    if solid:
+        mesh.polygon("paint",inside,out)
+    else:
+        pane(mesh,inside,out,.013)
 
 
 def arc(start,corner,end,steps):
@@ -465,7 +524,7 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
     strip(mesh,"rubber",outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
     for row,point in zip(sides,bottom):
         row[0]=point
-    mesh.panel=door(s,start)
+    mesh.panel=mesh.style.door(s,start)
     for a,b,z,q in zip(sides,sides[1:],cuts,cuts[1:]):
         flank(mesh,s,a,b,z,q)
     door_glass(mesh,s,[row[-1] for row in sides],inner_peaks,header,steps)
@@ -483,12 +542,16 @@ def shell(mesh,lod):
     # underside follows the wheel openings instead of intersecting a box.
     offsets=((-.385,-.347,-.235,0,.235,.347,.385) if lod else
              (-.385,-.37,-.347,-.30,-.215,-.112,0,.112,.215,.30,.347,.37,.385))
-    stations=sorted(set([z for z,_,_ in SECTIONS[2:-2]]+list(DOOR_CUTS)+
+    style=mesh.style
+    front,rear=style.cuts[0],style.rear
+    stations=sorted(set([z for z,_,_ in SECTIONS[2:-2]]+list(style.cuts)+[rear]+
                         [a+off for a in WHEEL_Z for off in offsets]))
     for s in (-1,1):
         for z,q in zip(stations,stations[1:]):
+            if q>SECTIONS[-3][0]:
+                continue  # The rear corner already belongs to end_panels.
             a,b=trimmed_side(mesh.style,z,s),trimmed_side(mesh.style,q,s)
-            if not door(s,z):
+            if not mesh.style.door(s,z):
                 flank(mesh,s,a,b,z,q)
             left=[a[0],(s*.64,a[0][1],z),(s*.64,.262,z),(0,.262,z)]
             right=[b[0],(s*.64,b[0][1],q),(s*.64,.262,q),(0,.262,q)]
@@ -507,7 +570,6 @@ def shell(mesh,lod):
         distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
         return crown(x,y,z,.041*clamp(distance/.26))
 
-    front,middle,rear=DOOR_CUTS
     for start,end,panel in ((SECTIONS[0][0],front,"hood"),(rear,SECTIONS[-1][0],None)):
         mesh.panel=panel
         rings=[deck(z) for z in [start]+[z for z in [SECTIONS[1][0],*stations,SECTIONS[-2][0]]
@@ -517,7 +579,9 @@ def shell(mesh,lod):
                 mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
     mesh.panel=None
 
-    start,end=mesh.style.roof_ends()
+    # Each opening shares its post and roof vertices with its neighbours.
+    start,end=style.roof_ends()
+    middle=style.cuts[1]
     # Reserve straight sections between the bends even on a short roof.
     span=end[2]-start[2]
     run=min(.17,mesh.style.door_corner_run/span)
@@ -525,27 +589,43 @@ def shell(mesh,lod):
     # the door cut. Limit the centre post lean to keep both bends gradual.
     lean=.19*(start[1]-side(middle,1)[-1][1])
     joint=max((middle-lean-start[2])/span,min(.48,(middle+lean-start[2])/span))
-    profile=((0,0),(run,.034),(joint-run/2,.053),(joint,.054),
-             (joint+run/2,.053),(1-run,.034),(1,0))
+    extended=rear>style.cuts[-1]
+    if extended:
+        joint=(middle-start[2])/span
+    profile=[(0,0),(run,.034),(joint-run/2,.053),(joint,.054)]
+    if style.doors==4:
+        last=(style.cuts[-1]-start[2])/span if extended else 1
+        profile.extend([(joint+run/2,.053),(last-run,.042 if extended else .034),
+                        (last,.041 if extended else 0)])
+    split=len(profile)-1
+    if extended:
+        profile.extend([((profile[-1][0]+1)/2,.035),(1,0)])
     roof=[crown(*lerp(start,end,t),rise) for t,rise in profile]
-    split=len(roof)//2
     # Roll the metal inward above each post. Keep the original intersection
     # as a tangent control point so the seal flows into the straight rail.
     corners={}
-    for i in (0,split,-1):
+    for i in range(0,split+1,3):
         for s,j in ((-1,0),(1,-1)):
             corners[i,s]=roof[i][j]
             roof[i][j]=add(roof[i][j],(-s*.030,0,0))
     for a,b in zip(roof,roof[1:]):
         for i in range(len(a)-1):
             mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
-    for z,index,sign in ((front,0,-1),(rear,-1,1)):
+    for z,index,sign in ((front,0,-1),(rear,len(roof)-1,1)):
         base=deck(z)
-        posts=[along(corners[index,s],base[i],mesh.style.door_corner_run) for i,s in ((0,-1),(-1,1))]
+        posts=[along(corners.get((index,s),roof[index][i]),base[i],style.door_corner_run)
+               for i,s in ((0,-1),(-1,1))]
         framed_glass(mesh,base,roof[index],(0,.55,sign),posts)
     for s in (-1,1):
-        door_skin(mesh,s,stations,roof[:split+1],front,middle,lod,(corners[0,s],corners[split,s]))
-        door_skin(mesh,s,stations,roof[split:],middle,rear,lod,(corners[split,s],corners[-1,s]))
+        for n,(z,q) in enumerate(zip(style.cuts,style.cuts[1:])):
+            i=n*3
+            door_skin(mesh,s,stations,roof[i:i+4],z,q,lod,(corners[i,s],corners[i+3,s]))
+        if extended:
+            sill=[side(z,s)[-1] for z in stations if style.cuts[-1]<=z<=rear]
+            header=[r[0 if s<0 else -1] for r in roof[split:]]
+            posts=[along(corners[split,s],sill[0],style.door_corner_run),
+                   along(header[-1],sill[-1],style.door_corner_run)]
+            framed_glass(mesh,sill,header,(s,.25,0),posts,solid=style.cargo)
 
 
 def engine_bay(mesh):
@@ -596,9 +676,10 @@ def interior(mesh,lod):
     # Sills below the open windows, with no solid cabin volumes.
     mesh.prism("rubber",0,.365,.124,1.646,.123,1.97)
     mesh.prism("rubber",0,.708,1.116,1.581,.657,.102)
+    style=mesh.style
     for s in (-1,1):
         mesh.prism("rubber",s*.768,.351,.015,.095,.14,1.716)
-        mesh.prism("rubber",s*.803,.702,.11,.049,.606,.045)
+        mesh.prism("rubber",s*.803,.702,style.cuts[1],.049,.606,.045)
     dashboard(mesh)
     mesh.prism("fabric",0,.76,0, .195,.125,1.01,.038)
     mesh.prism("rubber",0,.839,.085,.157,.028,.49,.019)
@@ -618,8 +699,8 @@ def interior(mesh,lod):
             for k in (-.07,.07):
                 mesh.prism("chrome",x+k,1.146,.382,.022,.081,.022)
         mesh.prism("fabric",x,1.212,.394,.261,.142,.126,.04)
-        for z,q in zip(DOOR_CUTS,DOOR_CUTS[1:]):
-            mesh.panel=door(s,z)
+        for z,q in zip(style.cuts,style.cuts[1:]):
+            mesh.panel=mesh.style.door(s,z)
             # Let the liner rise over the tire and swing with its own door.
             cuts=[z+.04,q-.04] if q<1 else [z+.04,.86,.98,q-.04]
             for a,b in zip(cuts,cuts[1:]):
@@ -627,21 +708,24 @@ def interior(mesh,lod):
                     return (s*.79,max(.49,arch(t)+.05),t)
                 mesh.polygon("fabric",(hem(a),hem(b),(s*.79,.996,b),(s*.79,.996,a)),(-s,0,0))
         mesh.panel=None
-    mesh.prism("rubber",0,.57,.745,1.41,.32,.45)
-    mesh.prism("fabric",0,.795,.752,1.43,.148,.49,.055)
-    # Place the entire backrest and both headrests below the inside
-    # plane of the rear glass. Reserve 32 mm measured normal to the pane.
-    _,rail=mesh.style.roof_ends()
-    _,belt,z=side(DOOR_CUTS[-1],1)[-1]
-    slope=(z-rail[2])/(rail[1]-belt)
-    def limit(height):
-        return z-.013-slope*(height+.55*.013-belt)-.032*math.hypot(1,slope)
-    head=min(.92,limit(1.194)-.053)
-    back=min(.969,limit(1.108)-.09,head+.048)
-    mesh.prism("fabric",0,.948,back,1.44,.32,.18,.054)
-    mesh.prism("rubber",0,1.035,1.045,1.52,.038,.15,.035)
-    for x in (-.444,.444):
-        mesh.prism("fabric",x,1.14,head,.236,.108,.106,.033)
+    if style.rear>1.19:
+        mesh.prism("rubber",0,.722,1.52,1.44,.062,1.11)
+    if not style.cargo:
+        mesh.prism("rubber",0,.57,.745,1.41,.32,.45)
+        mesh.prism("fabric",0,.795,.752,1.43,.148,.49,.055)
+        # Place the entire backrest and both headrests below the inside
+        # plane of the rear glass. Reserve 32 mm measured normal to the pane.
+        _,rail=mesh.style.roof_ends()
+        _,belt,z=side(style.rear,1)[-1]
+        slope=(z-rail[2])/(rail[1]-belt)
+        def limit(height):
+            return z-.013-slope*(height+.55*.013-belt)-.032*math.hypot(1,slope)
+        head=min(.92,limit(1.194)-.053)
+        back=min(.969,limit(1.108)-.09,head+.048)
+        mesh.prism("fabric",0,.948,back,1.44,.32,.18,.054)
+        mesh.prism("rubber",0,1.035,1.045,1.52,.038,.15,.035)
+        for x in (-.444,.444):
+            mesh.prism("fabric",x,1.14,head,.236,.108,.106,.033)
     if not lod:
         wheel=(-.408,.981,-.381)
         radial_y=unit((0,.85,-.52))
@@ -653,16 +737,53 @@ def interior(mesh,lod):
         mesh.prism("rubber",.075,.967,-.06,.045,.029,.045,.01)
 
 
+def utility_trim(mesh,lod):
+    style=mesh.style
+    if style.body=="wagon" or (style.body=="jeep" and style.doors==4):
+        # Put the two runners on feet just inside the rolled roof edges.
+        start,end=style.roof_ends()
+        a,b=start[2]+.16,end[2]-.16
+        for s in (-1,1):
+            x=s*start[0]*.78
+            mesh.prism("molding",x,style.roof_height+.062,(a+b)/2,.046,.048,b-a)
+            for z in (a+.06,b-.06):
+                mesh.prism("rubber",x,style.roof_height-.002,z,.061,.092,.117)
+    if style.body!="jeep":
+        return
+    for s in (-1,1):
+        mesh.prism("molding",s*.923,.308,-.04,.148,.074,1.605,.06)
+
+    # A spare mounted on the fixed back panel. Compensate for overhang
+    # scaling so the tire keeps its width on a short wheelbase.
+    n=12 if lod else 20
+    depth=.59/(style.tail_length-.41*style.tire_radius/RADIUS)
+    def circle(r,d):
+        return [(r*math.cos(i*math.tau/n)*1.868/style.width,
+                 1.255+r*math.sin(i*math.tau/n),2.24+d*depth) for i in range(n)]
+    mesh.prism("molding",0,1.24,2.18,.24,.22,.21)
+    back=circle(.348,.015)
+    mesh.polygon("rubber",back,(0,0,-1))
+    for material,r,z in (("rubber",.37,.05),("rubber",.37,.19),("rubber",.33,.225),
+                          ("rubber",.214,.225),("chrome",.195,.214),("molding",.12,.214)):
+        front=circle(r,z)
+        for i in range(n):
+            mesh.polygon(material,(back[i-1],back[i],front[i],front[i-1]),
+                         (front[i][0],front[i][1]-1.255,1))
+        back=front
+    mesh.polygon("chrome",back,(0,0,1))
+
+
 def exterior_trim(mesh,lod):
+    utility_trim(mesh,lod)
     if not lod:
         for s in (-1,1):
             # Real small flush handles and molded mirror mounts.
-            for z in (-.096,.776):
-                mesh.panel=door(s,z)
+            for z in ([-.096,.776] if mesh.style.doors==4 else [mesh.style.cuts[1]-.17]):
+                mesh.panel=mesh.style.door(s,z)
                 w,y=section(z)
                 mesh.prism("rubber",s*(w+.002),.892,z,.013,.031,.131,.006)
                 mesh.prism("chrome",s*(w+.011),.898,z,.016,.024,.123,.007)
-            mesh.panel=door(s,-.715)
+            mesh.panel=mesh.style.door(s,-.715)
             mesh.prism("rubber",s*.833,1.074,-.715,.141,.064,.125,.02)
             mesh.prism("paint",s*.971,1.088,-.719,.232,.102,.164,.033)
             mesh.prism("chrome",s*.973,1.095,-.631,.181,.068,.018,.009)
@@ -723,32 +844,62 @@ def render_mesh(lod,style=BodyStyle()):
     return list(m.parts.values())
 
 
-def cook(out,style=BodyStyle(),name="harbor-panel-sedan"):
+def cook(out,style=BodyStyle(),name="harbor-panel-sedan",*,parallel=True):
     near,far=render_mesh(False,style),render_mesh(True,style)
-    centers=[[s*.8,RADIUS,z] for z in WHEEL_Z for s in (-1,1)]
-    width=.215
-    for parts in (near,far):
-        bake_ao(parts,centers,RADIUS,width)
-    hinges=[dict(name="hood",pivot=[0,1.05,DOOR_CUTS[0]],axis=[1,0,0],radians=1.04)]
+    centers=[[round(s*.8*style.width/1.868,5),style.tire_radius,round(style.longitudinal(z),5)]
+             for z in WHEEL_Z for s in (-1,1)]
+    width=round(.215*style.tire_radius/RADIUS,5)
+    # Batch mode parallelizes cars instead of nesting pools for their LODs.
+    if parallel:
+        with ProcessPoolExecutor(max_workers=1) as pool:
+            result=pool.submit(bake_ao,near,centers,style.tire_radius,width)
+            bake_ao(far,centers,style.tire_radius,width)
+            near=result.result()
+    else:
+        for parts in (near,far):
+            bake_ao(parts,centers,style.tire_radius,width)
+    hinges=[dict(name="hood",pivot=[0,*style.fit((0,1.05,DOOR_CUTS[0]))[1:]],axis=[1,0,0],radians=1.04)]
     for s in (-1,1):
-        for z in DOOR_CUTS[:2]:
-            hinges.append(dict(name=door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))
+        for z in style.cuts[:-1]:
+            hinges.append(dict(name=style.door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))
     asset=dict(version=3,hinges=hinges,atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
-               wheelCenters=centers,wheelRadius=RADIUS,wheelWidth=width,
+               wheelCenters=centers,wheelRadius=style.tire_radius,wheelWidth=width,
                parts=near,farParts=far)
+    if style.front!="standard":
+        asset["frontStrip"]=FACES.index(style.front)
     out.mkdir(parents=True,exist_ok=True)
     (out/(name+".json")).write_text(json.dumps(asset,separators=(",",":"))+"\n")
-    for name,lod in (("near",near),("far",far)):
-        stats={p["material"]:len(p["indices"])//3 for p in lod}
-        print(name,sum(stats.values()),stats)
+    print(name,*(sum(len(p["indices"]) for p in level)//3 for level in (near,far)),flush=True)
+
+
+def lineup():
+    path=Path(__file__).parent/"VehicleSource/Lineup.json"
+    return [(entry["id"],BodyStyle(**entry["profile"])) for entry in json.loads(path.read_text())]
+
+
+def cook_lineup(out):
+    variants=lineup()
+    out.mkdir(parents=True,exist_ok=True)
+    cook_fronts(out/"harbor-fronts.jpg")
+    with ProcessPoolExecutor(max_workers=3) as pool:
+        jobs=[pool.submit(cook,out,style,name,parallel=False) for name,style in variants]
+        for job in jobs:
+            job.result()
 
 
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("output",type=Path)
-    p.add_argument("--profile",type=Path,help="JSON overrides for BodyStyle, in metres")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--profile",type=Path,help="JSON overrides for BodyStyle, in metres")
+    mode.add_argument("--lineup",action="store_true",help="Cook the ten example bodies")
     args=p.parse_args()
-    if args.profile:
-        cook(args.output,BodyStyle(**json.loads(args.profile.read_text())),args.profile.stem)
+    if args.lineup:
+        cook_lineup(args.output)
+    elif args.profile:
+        style=BodyStyle(**json.loads(args.profile.read_text()))
+        cook(args.output,style,args.profile.stem)
+        if style.front!="standard":
+            cook_fronts(args.output/"harbor-fronts.jpg")
     else:
         cook(args.output)

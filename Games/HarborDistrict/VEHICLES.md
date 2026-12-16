@@ -84,7 +84,7 @@ python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
 python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
-To cook a variant on the same wheelbase, pass a JSON profile to the cooker.
+To cook one variant, pass a JSON profile to the cooker.
 For example, save the following as `build/long-tail.json` and run
 `python3 Games/HarborDistrict/Tools/cook-panel-sedan.py build/Vehicles --profile build/long-tail.json`.
 This creates `build/Vehicles/long-tail.json`. The game still loads
@@ -111,6 +111,49 @@ The front spans about 0.9 × 0.21 m from the badge to the corner and is
 mirrored. The rear spans about 1.6 × 0.20 m once so the plate stays legible.
 Two 120 × 24 swatches below it supply wheel steel and alloy. The dashboard
 uses untextured dark trim with vertex AO along the recess and lip.
+
+### Ten-body lineup
+
+[Lineup.json](Tools/VehicleSource/Lineup.json) defines the body measurements,
+paint and display order. To generate the pack and its one-row comparison sheets
+from the repository root, use the manual studio renderer on macOS.
+
+```sh
+dir=build/HarborLineup
+mkdir -p "$dir"
+python3 -B Games/HarborDistrict/Tools/cook-panel-sedan.py "$dir/Models" --lineup
+bash Games/HarborDistrict/Tests/build-review.sh "$dir" VehicleLineup
+"$dir/review" "$dir/Models" "$dir/Views"
+```
+
+The four sheets show the front, side, rear and open driver door. The renderer
+also exercises all hinges on both meshes and saves individual distant views.
+The profiles produce 3,572–4,620 body triangles up close and 2,500–3,248
+at distance. The default sedan and the traffic physics stay unchanged.
+
+Use an entry's `profile` object alone with `--profile` to make a variation.
+Lengths, wheelbase and tire radius are in metres. The roof height and glass
+runs use the reference chassis before tire lift and wheelbase adjustments.
+The two-door option extends the front doors and replaces the rear doors
+with fixed quarters. The hood opens on every model. The rear stays fixed.
+
+| Body | Two side doors | Four side doors |
+|---|---|---|
+| `sedan` | Coupe | Sedan |
+| `fastback` or `hatch` | Sloping back or compact hatch | Keep the glass clear of the rear door |
+| `wagon` | Shooting brake | Station wagon |
+| `van` | Solid cargo sides and front seats | Glazed passenger cabin |
+| `jeep` | Short off-roader | Utility body with roof rails |
+
+`front` selects `standard` from the sedan atlas or `touring`, `sport`, `city`,
+`utility` or `trail` from the generated 256 × 256 sheet. Five 248 × 40
+strips fit with four-pixel margins. Each covers half the nose up to the
+turn signal. The loader crops it before generating mips, like the sedan.
+Keep `harbor-fronts.jpg` beside the model JSON. Load a body with
+`VehicleArt(model: modelURL, materials: vehicleDirectory)` and point
+`vehicleDirectory` at the common atlas, probe and `Shared` folder. This
+loader uses the model's axle positions. In-game traffic still requires the
+default sedan wheel positions and four doors.
 
 ### Shared vehicle maps
 

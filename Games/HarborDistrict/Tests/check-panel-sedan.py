@@ -41,7 +41,7 @@ def triples(values):
     return list(zip(values[0::3],values[1::3],values[2::3]))
 
 class PanelSedan(unittest.TestCase):
-    def check_shell(self,parts):
+    def check_shell(self,parts,doors=4):
         # Trace the actual cooked triangles across draw materials, including
         # the glass and floor. Each directed edge must have exactly one twin.
         normals={}
@@ -77,7 +77,10 @@ class PanelSedan(unittest.TestCase):
                 pending.extend(neighbors[p]-reached)
         self.assertEqual(len(reached),len(neighbors))
         self.assertEqual(len(reached)-len(edges)//2+len(edges)//3,2)
-        self.assertEqual(panels,{"frontLeft","frontRight","rearLeft","rearRight","hood"})
+        expected={"frontLeft","frontRight","hood"}
+        if doors==4:
+            expected.update(("rearLeft","rearRight"))
+        self.assertEqual(panels,expected)
 
     def check_panels(self,parts):
         by_name={part["material"]:part for part in parts}
@@ -145,7 +148,7 @@ class PanelSedan(unittest.TestCase):
             self.assertAlmostEqual(u,.5+.5*x/cooker.side_x_at(z,y),delta=.00001)
         self.check_clearance(by_name)
 
-    def check_clearance(self,by_name):
+    def check_clearance(self,by_name,style=cooker.BodyStyle()):
         # Measure from the actual rear pane, including its recessed border.
         glass=by_name["window"]
         points=triples(glass["positions"])
@@ -156,8 +159,10 @@ class PanelSedan(unittest.TestCase):
                 break
         else:
             self.fail("Missing rear pane")
-        seats=[p for p in triples(by_name["interior"]["positions"]) if p[1]>1.1 and p[2]>.5]
-        self.assertTrue(any(y>1.19 for x,y,z in seats))
+        base=style.fit((0,1.10,.7))[1]
+        top=style.fit((0,1.19,.7))[1]
+        seats=[p for p in triples(by_name["interior"]["positions"]) if p[1]>base and p[2]>.5]
+        self.assertTrue(any(y>top for x,y,z in seats))
         self.assertGreaterEqual(min(cooker.dot(normal,cooker.sub(a,p)) for p in seats),.0319)
 
     def check_corners(self,parts,style,lod):
@@ -185,7 +190,10 @@ class PanelSedan(unittest.TestCase):
                 if turns:
                     self.assertGreater(min(turns),math.cos(math.radians(70 if lod else 42)))
                     rounded.add(panel["name"])
-            self.assertEqual(rounded,{"frontLeft","frontRight","rearLeft","rearRight"})
+            expected={"frontLeft","frontRight"}
+            if style.doors==4:
+                expected.update(("rearLeft","rearRight"))
+            self.assertEqual(rounded,expected)
 
     def test_profiles(self):
         with self.assertRaises(ValueError):
@@ -217,6 +225,37 @@ class PanelSedan(unittest.TestCase):
                     for x,surface in (hits[0],hits[-1]):
                         self.assertGreater(abs(x),.83)
                         self.assertEqual(surface,expected)
+
+    def test_lineup(self):
+        styles=dict(cooker.lineup())
+        self.assertEqual(len(styles),10)
+        self.assertEqual(len(set(styles.values())),10)
+        self.assertEqual({s.body for s in styles.values()},set(cooker.CABIN_END))
+        self.assertEqual({s.doors for s in styles.values()},{2,4})
+        with self.assertRaises(ValueError):
+            cooker.BodyStyle(doors=3)
+        for name,style in styles.items():
+            for lod in (False,True):
+                with self.subTest(model=name,far=lod):
+                    parts=cooker.render_mesh(lod,style)
+                    self.check_shell(parts,style.doors)
+                    self.check_corners(parts,style,lod)
+                    by_name={part["material"]:part for part in parts}
+                    if not style.cargo:
+                        self.check_clearance(by_name,style)
+                    # In a long cabin the rear quarter is fixed glass or a
+                    # solid cargo panel. Neither can hinge with the door.
+                    if style.rear>style.cuts[-1]:
+                        z=(style.cuts[-1]+style.rear-style.backlight_run)*.5
+                        _,height,depth=style.fit((0,(1.02+style.roof_height)*.5,z))
+                        hits=trace_x(parts,height,depth)
+                        for x,material in (hits[0],hits[-1]):
+                            self.assertEqual(material,"body" if style.cargo else "window")
+                    for axle in cooker.WHEEL_Z:
+                        x,y,z=style.fit((0,cooker.arch(axle),axle))
+                        self.assertGreater(y,2*style.tire_radius)
+                    self.assertAlmostEqual(style.longitudinal(cooker.WHEEL_Z[1])-
+                                           style.longitudinal(cooker.WHEEL_Z[0]),style.wheelbase)
 
     def test_art_and_open_cabin(self):
         target=ROOT/"Data/Vehicles/harbor-panel-sedan.json"
