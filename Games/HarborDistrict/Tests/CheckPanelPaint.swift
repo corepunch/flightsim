@@ -27,6 +27,23 @@ import CoreGraphics
         precondition(paint(body(blue.near)).components! == rgb(0x6C7541))
         precondition(paint(body(blue.far)).components! == rgb(0x6C7541))
         precondition(paint(body(red.near)).components! == rgb(0x8B303A))
+        let closed = [blue.near,blue.far].map { $0.childNodes.count }
+        for panel in VehicleArt.Panel.allCases {
+            p.setOpening(0.75,for:panel,on:blue)
+            for root in [blue.near,blue.far] {
+                precondition(root.childNodes.contains { $0.simdOrientation.angle > 0.1 })
+            }
+            p.setOpening(0,for:panel,on:blue)
+            precondition([blue.near,blue.far].map { $0.childNodes.count } == closed)
+        }
+        for root in [blue.near,blue.far] {
+            for (name,width,height) in [("fascia",248,40),("tail",120,32)] {
+                let lens = root.childNodes.first { $0.geometry?.name == "Vehicle:\(name)" }!.geometry!
+                precondition(!lens.sources(for:.texcoord).isEmpty)
+                let map = lens.firstMaterial!.diffuse.contents as! CGImage
+                precondition(map.width == width && map.height == height)
+            }
+        }
         let base = "Games/HarborDistrict/Data/"
         let expected = Set(["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"])
         let source = URL(fileURLWithPath:base + "Vehicles")

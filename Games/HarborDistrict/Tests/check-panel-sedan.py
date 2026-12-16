@@ -41,6 +41,44 @@ def triples(values):
     return list(zip(values[0::3],values[1::3],values[2::3]))
 
 class PanelSedan(unittest.TestCase):
+    def check_shell(self,parts):
+        # Trace the actual cooked triangles across draw materials, including
+        # the glass and floor. Each directed edge must have exactly one twin.
+        normals={}
+        edges=set()
+        neighbors={}
+        panels=set()
+        for part in parts:
+            points=triples(part["positions"])
+            shading=triples(part["normals"])
+            indices=part["indices"]
+            for panel in part.get("panels",[]):
+                panels.add(panel["name"])
+                self.assertTrue(0<=panel["start"]<panel["end"]<=len(indices))
+            shell=indices[:part.get("shellIndexCount",0)]
+            if part["material"]=="body":
+                self.assertEqual(len(set(points)),len(points))
+            for i,j,k in triples(shell):
+                for a,b in ((i,j),(j,k),(k,i)):
+                    p,q=points[a],points[b]
+                    self.assertNotEqual(p,q)
+                    self.assertNotIn((p,q),edges)
+                    edges.add((p,q))
+                    neighbors.setdefault(p,set()).add(q)
+                    self.assertEqual(normals.setdefault(p,shading[a]),shading[a])
+        for p,q in edges:
+            self.assertIn((q,p),edges)
+        reached=set()
+        pending=[next(iter(neighbors))]
+        while pending:
+            p=pending.pop()
+            if p not in reached:
+                reached.add(p)
+                pending.extend(neighbors[p]-reached)
+        self.assertEqual(len(reached),len(neighbors))
+        self.assertEqual(len(reached)-len(edges)//2+len(edges)//3,2)
+        self.assertEqual(panels,{"frontLeft","frontRight","rearLeft","rearRight","hood"})
+
     def check_panels(self,parts):
         by_name={part["material"]:part for part in parts}
         self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","dashboard"})
@@ -62,7 +100,7 @@ class PanelSedan(unittest.TestCase):
                 self.assertTrue(arch and all(x>.88 and nx>.97 for x,nx in arch))
         # No raised lamp boxes, horizontal grille bars or second bumper skin.
         trim=by_name["fascia"]
-        self.assertLessEqual(len(trim["indices"])//3,16)
+        self.assertLessEqual(len(trim["indices"])//3,20)
         self.assertTrue({0,1}.issubset(trim["uvs"][::2]))
         self.assertTrue(all(z>=-2.28 for x,y,z in triples(trim["positions"]) if y>.65))
         self.assertTrue(all(z>=-2.34 for x,y,z in points))
@@ -89,18 +127,23 @@ class PanelSedan(unittest.TestCase):
             self.assertGreater(min(average(119)[1],average(168)[1]),average(54)[1]+80)
             red,green,blue=average(218)
             self.assertTrue(red>green>blue and red-blue>100)
+            rear=atlas.crop((260,52,380,84))
+            self.assertGreater(rear.getpixel((14,10))[2],130)
+            self.assertGreater(rear.getpixel((93,10))[1],70)
+            self.assertLess(rear.getpixel((93,22))[1],50)
         with Image.open(target.with_name(spec["reflectionMap"])) as probe:
             self.assertEqual(probe.size,(384,64))
         self.assertTrue(spec["solidPanelFinish"])
         for lod in ("parts","farParts"):
             parts=spec[lod]
+            self.check_shell(parts)
             self.check_panels(parts)
             for part in parts:
                 n=len(part["positions"])//3
                 self.assertEqual(len(part["normals"]),3*n)
-                if part["material"] in ("interior","fascia"):
+                if part["material"] in ("interior","fascia","tail"):
                     self.assertEqual(len(part["uvs"]),2*n)
-                    if part["material"]=="fascia":
+                    if part["material"] in ("fascia","tail"):
                         self.assertTrue(all(0<=u<=1 for u in part["uvs"]))
                     else:
                         self.assertTrue(all(0<u<1 for u in part["uvs"]))

@@ -21,13 +21,27 @@ curved flank as the doors. The bumper wraps into the fender as one continuous
 surface with a thin rubber strip. The hood, roof, fenders and other painted
 panels have a solid, tintable finish. One mirrored texture supplies the grille,
 badge, twin headlights, amber indicators and lower inlet. Keep these details
-flush with the front panel. Glass, rear lenses, chrome and trim have separate
-materials. Bake contact AO for each detail level with its own shell, the tire
+flush with the front panel. The rear lenses have a second mirrored
+strip with red, reversing and turn lamps. Bake contact AO for each detail level with its own shell, the tire
 volumes and an opaque floor.
 
-The near shell including its interior has 3,278 triangles. The distant shell
-has 1,966. Both share the same 16 front texture triangles. The four moving
-wheels are separate.
+The near model has 3,622 triangles and the distant model has 2,236, plus
+four rotating wheels. Both use a closed exterior with one angle-weighted
+normal per position across the material boundaries. The cooker records the
+exterior index count before adding cabin fittings and trim. The geometry
+check verifies opposite edge pairs and connectivity through the floor,
+wheel wells, door sills and glass.
+
+Use `art.setOpening(0.8, for: .frontLeft, on: mounted)` to pose a panel.
+Only the four doors and hood have hinges. Opening a panel separates its
+indices from the shared draw batches without copying the vertex buffers.
+Closing the last one restores the original batches. This is a model API.
+
+For daylight the reference is the sunny Los Santos midday object tint and
+shadow strength from the local PC edition’s lighting table. SceneKit sums
+ambient sources even across light masks, so one sky fill supplies the
+street and the vehicle materials apply the warmer object response. The
+directional light casts shadows from the geometry.
 
 ### What to look for
 
@@ -36,8 +50,7 @@ wheels are separate.
   normals; preserve hard normals only at genuine creases and returns.
 - Add panel splits only between real panels. At driving distance a door
   gap should all but disappear, not turn into a black belt around the car.
-  This sedan uses a shallow 7 mm-wide recessed shut line with the same paint;
-  note that this is a Harbor art choice, not a production tolerance spec.
+  The door edges share vertices with the surrounding paint when closed.
 - Keep AO local and subtle near physical contacts. It must not replace
   headlights, reflectors, color variation, or light direction. Inspect
   broad moving highlights at front and rear three-quarter angles and in
@@ -60,8 +73,8 @@ python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
 The 512 × 128 sheet keeps the two 128-pixel tire and upholstery tiles on
-the left. The right half packs a 256 × 48 fascia above two 128 × 80 wheel
-finishes. Each region has a four-pixel gutter. VehicleArt crops the original
+the left. The right half packs a 256 × 48 fascia above the tail lens,
+wheel interior and alloy. Each region has a four-pixel gutter. VehicleArt crops the original
 lamp and grille artwork to 248 × 40 before mipmapping. The strip spans
 about 0.9 × 0.13 m from the centre badge around one corner, with no repeats.
 The remaining materials use Poly Haven’s CC0

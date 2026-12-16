@@ -6,12 +6,23 @@ import ImageIO
 private enum VehicleMaterial: String, Decodable, Hashable {
     case body, window, interior, rubber, dashboard, chrome, fascia, tail
 
-    var textured: Bool { self == .interior || self == .fascia }
+    var textured: Bool { self == .interior || self == .fascia || self == .tail }
 }
 
 private struct VehicleMesh: Decodable {
+    struct PanelRange: Decodable {
+        let name: VehicleArt.Panel
+        let start, end: Int
+    }
+    struct Hinge: Decodable {
+        let name: VehicleArt.Panel
+        let pivot, axis: SIMD3<Float>
+        let radians: Float
+    }
+    let hinges: [Hinge]
     struct Part: Decodable {
         let material: VehicleMaterial
+        let panels: [PanelRange]?
         let positions, normals: [Float]
         let uvs: [Float]?
         let indices: [UInt32]
@@ -42,6 +53,12 @@ final class VehicleArt {
         catch { fatalError("Invalid required vehicle at \(directory.path): \(error)") }
     }
 
+    enum Panel: String, Decodable, CaseIterable {
+        case hood, frontLeft, frontRight, rearLeft, rearRight
+    }
+
+    private let hinges: [Panel:VehicleMesh.Hinge]
+    private let nearCuts, farCuts: [PanelCut?]
     let radius, wheelbase: Float
     fileprivate let wheelCenters: [SIMD3<Float>]
     fileprivate let body, distantBody: [SCNGeometry]
@@ -54,12 +71,15 @@ final class VehicleArt {
     }
 
     private init(mesh: VehicleMesh, directory: URL) throws {
-        guard mesh.version == 1, (0.18...0.6).contains(mesh.wheelRadius),
+        guard mesh.version == 2, Set(mesh.hinges.map(\.name)) == Set(Panel.allCases),
+              mesh.hinges.count == Panel.allCases.count,
+              mesh.hinges.allSatisfy({ simd_length($0.pivot) < 3 && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
               (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
               mesh.solidPanelFinish,
               !mesh.atlas.isEmpty, mesh.atlas == URL(fileURLWithPath: mesh.atlas).lastPathComponent,
               mesh.wheelCenters.allSatisfy({ $0.count == 3 && $0.allSatisfy { $0.isFinite && abs($0) < 4 } }),
               mesh.wheelCenters.filter({ $0[2] < 0 }).count == 2 else { throw VehicleArtError.malformedMesh }
+        hinges = Dictionary(uniqueKeysWithValues:mesh.hinges.map { ($0.name,$0) })
         radius = mesh.wheelRadius
         let zs = mesh.wheelCenters.map { $0[2] }
         wheelbase = zs.max()! - zs.min()!
@@ -81,12 +101,14 @@ final class VehicleArt {
         // Crop before mip generation so the signal lenses stay amber at distance.
         guard let fascia = image.cropping(to:CGRect(x:260,y:4,width:248,height:40)),
               let tire = image.cropping(to:CGRect(x:4,y:4,width:120,height:120)),
-              let wheelInner = image.cropping(to:CGRect(x:260,y:52,width:120,height:72)),
+              let tail = image.cropping(to:CGRect(x:260,y:52,width:120,height:32)),
+              let wheelInner = image.cropping(to:CGRect(x:260,y:92,width:120,height:32)),
               let alloy = image.cropping(to:CGRect(x:388,y:52,width:120,height:72))
         else { throw VehicleArtError.missingAtlas }
+        let textures: [VehicleMaterial:CGImage] = [.interior:image, .fascia:fascia, .tail:tail]
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
-            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.fascia]) else { throw VehicleArtError.malformedMesh }
+            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
                 guard count > 0, count <= 65_536,
@@ -121,8 +143,7 @@ final class VehicleArt {
                         dataOffset:0, dataStride:MemoryLayout<SIMD4<Float>>.stride))
                 }
                 let geometry = SCNGeometry(sources:sources,elements:[index])
-                let material = palette[part.material] ?? Self.surface(part.material, atlas:image,
-                                                                     fascia:fascia, environment:environment)
+                let material = palette[part.material] ?? Self.surface(part.material, textures:textures, environment:environment)
                 palette[part.material] = material
                 geometry.firstMaterial = material
                 geometry.name = "Vehicle:\(part.material.rawValue)"
@@ -131,6 +152,8 @@ final class VehicleArt {
         }
         body = try geometrySet(mesh.parts)
         distantBody = try geometrySet(mesh.farParts)
+        nearCuts = try mesh.parts.map { try PanelCut($0) }
+        farCuts = try mesh.farParts.map { try PanelCut($0) }
         let wheelMaps = [tire,wheelInner,alloy,alloy]
         let nearWheel = Self.makeWheel(radius: mesh.wheelRadius, width: mesh.wheelWidth, detail: true, maps: wheelMaps)
         nearWheel.levelsOfDetail = [SCNLevelOfDetail(geometry: Self.makeWheel(radius: mesh.wheelRadius,
@@ -138,19 +161,31 @@ final class VehicleArt {
         wheel = nearWheel
     }
 
-    private static func surface(_ surface: VehicleMaterial, atlas: CGImage, fascia: CGImage, environment: [CGImage]) -> SCNMaterial {
+    // Sunny midday object fill is warmer than the ambient sky. Keep this
+    // response separate from the direct sun and the paint reflection.
+    private static func vehicleMaterial() -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .blinn
+        material.locksAmbientWithDiffuse = false
+        material.ambient.contents = CGColor(gray:1,alpha:1)
+        material.shaderModifiers = [.surface:"""
+        #pragma body
+        _surface.ambient.rgb = _surface.diffuse.rgb * float3(0.824, 0.761, 0.714);
+        """]
+        return material
+    }
+
+    private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage]) -> SCNMaterial {
+        let material = vehicleMaterial()
         let diffuse = material.diffuse
         switch surface {
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
-        case .tail: diffuse.contents = Paint.color(0xA92428)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
         case .dashboard: diffuse.contents = Paint.color(0x24292B)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
-        case .interior, .fascia:
-            diffuse.contents = surface == .fascia ? fascia : atlas
+        case .interior, .fascia, .tail:
+            diffuse.contents = textures[surface]
             diffuse.mipFilter = .linear
             diffuse.minificationFilter = .linear
             diffuse.magnificationFilter = .linear
@@ -254,8 +289,7 @@ final class VehicleArt {
         let geometry = SCNGeometry(sources:sources,
             elements:pieces.map { SCNGeometryElement(indices:$0,primitiveType:.triangles) })
         geometry.materials = maps.enumerated().map { index,map in
-            let m = SCNMaterial()
-            m.lightingModel = .blinn
+            let m = vehicleMaterial()
             m.diffuse.contents = map
             m.diffuse.mipFilter = .linear
             m.diffuse.maxAnisotropy = 4
@@ -302,19 +336,105 @@ final class VehicleArt {
         return pair
     }
 
-    /// Repaint an existing instance without moving it or rebuilding its mesh.
+    /// Index ranges reference the welded surface. Leave every parked and
+    /// traffic car batched until a panel actually needs its own transform.
+    private struct PanelCut {
+        let elements: [Panel?:SCNGeometryElement]
+
+        init?(_ part: VehicleMesh.Part) throws {
+            guard let ranges = part.panels else { return nil }
+            var groups: [Panel?:[UInt16]] = [:]
+            var cursor = 0
+            let indices = part.indices.map(UInt16.init)
+            for range in ranges {
+                guard range.start >= cursor, range.end > range.start, range.end <= indices.count,
+                      range.start.isMultiple(of:3), range.end.isMultiple(of:3) else {
+                    throw VehicleArtError.malformedMesh
+                }
+                if cursor < range.start {
+                    groups[nil, default:[]] += indices[cursor..<range.start]
+                }
+                groups[range.name, default:[]] += indices[range.start..<range.end]
+                cursor = range.end
+            }
+            if cursor < indices.count { groups[nil, default:[]] += indices[cursor...] }
+            elements = groups.mapValues { SCNGeometryElement(indices:$0,primitiveType:.triangles) }
+        }
+    }
+
+    final class Mounted {
+        let wheels: [SCNNode]
+        let near, far: SCNNode
+        fileprivate var panels: [Panel:[SCNNode]] = [:]
+        fileprivate var open: Set<Panel> = []
+
+        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode) {
+            self.wheels = wheels
+            self.near = near
+            self.far = far
+        }
+    }
+
+    /// The closed node retains its geometry so closing the last panel
+    /// restores the original batch without copying any vertex data.
+    private func separate(_ mounted: Mounted) {
+        for (root,cuts) in [(mounted.near,nearCuts),(mounted.far,farCuts)] {
+            for (node,cut) in zip(root.childNodes,cuts) {
+                guard let cut, let source = node.geometry else { continue }
+                node.isHidden = true
+                for (panel,element) in cut.elements {
+                    let geometry = SCNGeometry(sources:source.sources,elements:[element])
+                    geometry.name = source.name
+                    let material = source.firstMaterial?.copy() as? SCNMaterial
+                    material?.isDoubleSided = true
+                    geometry.firstMaterial = material
+                    let piece = SCNNode(geometry:geometry)
+                    piece.renderingOrder = node.renderingOrder
+                    piece.castsShadow = node.castsShadow
+                    if let panel, let hinge = hinges[panel] {
+                        var pivot = matrix_identity_float4x4
+                        pivot.columns.3 = SIMD4<Float>(hinge.pivot,1)
+                        piece.simdPivot = pivot
+                        piece.simdPosition = hinge.pivot
+                        mounted.panels[panel, default:[]].append(piece)
+                    }
+                    root.addChildNode(piece)
+                }
+            }
+        }
+    }
+
+    func setOpening(_ fraction: Float, for panel: Panel, on mounted: Mounted) {
+        guard let hinge = hinges[panel], fraction.isFinite else { return }
+        let amount = min(1,max(0,fraction))
+        if amount > 0 {
+            if mounted.open.isEmpty { separate(mounted) }
+            mounted.open.insert(panel)
+        } else {
+            guard mounted.open.remove(panel) != nil else { return }
+            if mounted.open.isEmpty {
+                for (root,cuts) in [(mounted.near,nearCuts),(mounted.far,farCuts)] {
+                    for node in root.childNodes.dropFirst(cuts.count) { node.removeFromParentNode() }
+                    for node in root.childNodes { node.isHidden = false }
+                }
+                mounted.panels.removeAll()
+                return
+            }
+        }
+        let rotation = simd_quatf(angle:hinge.radians*amount,axis:hinge.axis)
+        for node in mounted.panels[panel] ?? [] { node.simdOrientation = rotation }
+    }
+
     func repaint(_ mounted: Mounted, to rgb: UInt32) {
         let pair = surfaces(paint:rgb)
         for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
             for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
                 node.geometry = geometry
+                for piece in root.childNodes.dropFirst(geometries.count) where piece.geometry?.name == geometry.name {
+                    piece.geometry?.firstMaterial?.diffuse.contents = geometry.firstMaterial?.diffuse.contents
+                }
             }
         }
-    }
-
-    struct Mounted {
-        let wheels: [SCNNode]
-        let near, far: SCNNode
     }
 
     /// Each wheel receives its complete transform from the vehicle solver.

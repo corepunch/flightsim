@@ -49,6 +49,27 @@ def front_trim():
         draw.line((left+4,5,right-4,5),fill="#ffd378" if amber else "#f2fbff")
     return trim
 
+def rear_lens():
+    """Reflector, reversing light and amber lens, from the trunk outwards."""
+    image=Image.new("RGB",(120,32),"#241f23")
+    draw=ImageDraw.Draw(image)
+    draw.rounded_rectangle((1,1,118,30),radius=3,outline="#8d7370",fill="#421820")
+    for x in range(4,116):
+        for y in range(4,28):
+            rgb=(187,23,29)
+            if y<15:
+                if x<32:
+                    rgb=(189,186,174)
+                elif x>69:
+                    rgb=(218,100,16)
+            gain=(.8,1,.96,1.08)[x%4]*(.84,.96,1.03,1.08)[y%4]
+            if y in (5,17):
+                gain=1.27
+            if y==15:
+                gain=.42
+            image.putpixel((x,y),tuple(min(255,round(value*gain)) for value in rgb))
+    return image
+
 def place(atlas,tile,x,y):
     width,height=tile.size
     atlas.paste(tile,(x+GUTTER,y+GUTTER))
@@ -73,8 +94,9 @@ def cook(source,output):
     place(atlas,rubber,0,0)
     place(atlas,seats,SIZE,0)
     place(atlas,front_trim(),2*SIZE,0)
-    for i,tile in enumerate((wheel_inner,alloy),2):
-        place(atlas,tile.resize((CORE,CORE-48),Image.Resampling.LANCZOS),i*SIZE,48)
+    place(atlas,rear_lens(),2*SIZE,48)
+    place(atlas,wheel_inner.resize((CORE,32),Image.Resampling.LANCZOS),2*SIZE,88)
+    place(atlas,alloy.resize((CORE,72),Image.Resampling.LANCZOS),3*SIZE,48)
     output.parent.mkdir(parents=True,exist_ok=True)
     atlas.save(output,quality=92,subsampling=0,optimize=True)
 
