@@ -71,7 +71,7 @@ final class VehicleArt {
     private let roofCrown: SIMD3<Float>
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
-    let radius, wheelbase: Float
+    let radius, wheelbase, wheelWidth: Float
     let nearTrim, farTrim: Int
     let floorPan: VehicleOcclusion.Pan
     fileprivate let wheelCenters: [SIMD3<Float>]
@@ -124,6 +124,7 @@ final class VehicleArt {
         nearTrim = mesh.parts.reduce(0) { $0 + ($1.trimIndexCount ?? 0)/3 }
         farTrim = mesh.farParts.reduce(0) { $0 + ($1.trimIndexCount ?? 0)/3 }
         radius = mesh.wheelRadius
+        wheelWidth = mesh.wheelWidth
         let zs = mesh.wheelCenters.map { $0[2] }
         wheelbase = zs.max()! - zs.min()!
         wheelCenters = mesh.wheelCenters.map { [$0[0], $0[1], $0[2]] }

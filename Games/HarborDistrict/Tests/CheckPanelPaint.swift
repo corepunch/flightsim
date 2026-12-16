@@ -220,6 +220,25 @@ import CoreGraphics
             }
         }
 
+        // Raised left, raised right and a single wheel crossing a curb.
+        let parked = Car(id:"curb",position:[34,-37],yaw:1.22,style:0)
+        let nose = forward(parked.yaw)
+        for side: Float in [-1,1] {
+            for diagonal in [false,true] {
+                func height(_ p: Vec) -> Float {
+                    let delta = p-parked.position
+                    let raised = side*dot(delta,Vec(-nose.y,nose.x))>0.4 && (!diagonal || dot(delta,nose)>0)
+                    return raised ? 1.13 : 1
+                }
+                let road = CarGround(parked,wheelWidth:p.wheelWidth,surface:height)
+                precondition(road.pose.columns.0.y*side>0.035)
+                for (i,wheel) in parked.model.centers.enumerated() {
+                    let contact = road.pose * SIMD4<Float>(wheel.x,road.travel[i],wheel.z,1)
+                    precondition(abs(contact.y-height(Vec(contact.x,contact.z)))<0.001)
+                }
+            }
+        }
+
         let world = try World(content: Data(contentsOf:URL(fileURLWithPath:base + "missions.json")))
         let renderer = CityRenderer(world:world)
         world.photoMode = true
@@ -236,14 +255,17 @@ import CoreGraphics
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
             }!
-            let nose = forward(car.yaw)*(CarModel.sedan.wheelbase/2)
-            let front = world.city.surface(car.position+nose,from:car.travelHeight)
-            let rear = world.city.surface(car.position-nose,from:car.travelHeight)
-            precondition(abs(root.simdPosition.y-(front+rear)/2) < 0.02)
+            let road = CarGround(car,wheelWidth:p.wheelWidth) { world.city.surface($0,from:car.travelHeight) }
+            precondition(simd_distance(root.simdTransform.columns.3,road.pose.columns.3)<0.001)
+            precondition(simd_distance(root.simdTransform.columns.0,road.pose.columns.0)<0.001)
             let near = root.childNode(withName:"Vehicle:near",recursively:false)!
             let far = root.childNode(withName:"Vehicle:far",recursively:false)!
             let wheels = root.childNodes(passingTest: { node,_ in node.geometry?.name == "Vehicle:wheel" })
-            precondition(wheels.map { $0.parent!.simdPosition } == teal.wheels.map { $0.simdPosition })
+            precondition(wheels.count == teal.wheels.count)
+            for (i,wheel) in wheels.enumerated() {
+                let hub = teal.wheels[i].simdPosition + SIMD3<Float>(0,road.travel[i],0)
+                precondition(simd_distance(wheel.parent!.simdPosition,hub)<0.001)
+            }
             precondition(wheels.allSatisfy { $0.geometry?.levelsOfDetail?.count == 1 })
             precondition(root.childNode(withName:"Vehicle:contact:road",recursively:false) == nil)
             let finish = VehicleArt.Finish(car:car)
