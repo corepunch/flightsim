@@ -134,7 +134,8 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
              transforms:@[ [NSValue valueWithSCNMatrix4:SCNMatrix4MakeTranslation(0, 0.5, midpoint)] ]];
     SCNPhysicsBody *body = [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeDynamic shape:shape];
     body.mass = CarMass;
-    body.centerOfMassOffset = SCNVector3Make(0, -0.35, 0);
+    // Allow room for static sag and wheel travel under the generated arches.
+    body.centerOfMassOffset = SCNVector3Make(0, -0.14, 0);
     body.categoryBitMask = PhysicsCategoryCar;
     body.collisionBitMask = PhysicsCategoryTrack | PhysicsCategoryCar;
     body.friction = 0.35 - 0.27 * _design.spec.armor;
@@ -154,9 +155,10 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         w.radius = _model.radii[i].floatValue;
         w.suspensionRestLength = 0.28;
         w.maximumSuspensionTravel = 20;
-        w.suspensionStiffness = 55;
-        w.suspensionCompression = 6.5;
-        w.suspensionDamping = 8;
+        // Short wheelbases need firmer springs for the same axle load transfer.
+        w.suspensionStiffness = 50 / _design.axle;
+        w.suspensionCompression = 2.8;
+        w.suspensionDamping = 3.8;
         w.maximumSuspensionForce = 40000;
         w.frictionSlip = _design.spec.grip;
         [wheels addObject:w];
@@ -517,6 +519,21 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
     simd_float4x4 transform = _node.presentationNode.simdWorldTransform;
     simd_float3 up = Col(transform.columns[1]), push = -up * (3.2f * _speed * _speed);
     [body applyForce:SCNV(push) impulse:NO];
+    const float brakeDeceleration = 11;
+    // The low racing chassis has little leverage on the springs. Transfer
+    // load through the rigid body, keeping the wheel contacts in SceneKit.
+    if (!hold && !_airborne && !_scraping && _upright > 0.9f && height < CarMeshAxleHeight + 0.25f) {
+        simd_float3 right = Col(transform.columns[0]), back = Col(transform.columns[2]);
+        float speed = -simd_dot(V3(v), back);
+        float lateral = Clamp(-_yawRate * speed, -20, 20);
+        float deceleration = braking * brakeDeceleration * Clamp(speed / 3, -1, 1);
+        simd_float3 moment = (back * (lateral * 0.24f) - right * (deceleration * 0.34f)) * (float)CarMass;
+        float magnitude = simd_length(moment);
+        if (magnitude > 1e-4f) {
+            simd_float3 axis = moment / magnitude;
+            [body applyTorque:SCNVector4Make(axis.x, axis.y, axis.z, magnitude) impulse:NO];
+        }
+    }
     simd_float3 tilt = simd_cross(up, frame.up);
     float amount = simd_length(tilt);
     if (amount > 1e-4f) {
@@ -545,7 +562,7 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         simd_float3 friction = -frame.forward * (simd_dot(velocity, frame.forward) * drag);
         [body applyForce:SCNV(friction) impulse:NO];
     }
-    CGFloat engine = CarMass * spec.thrust, brakeImpulse = CarMass * 11 * world.timeStep;
+    CGFloat engine = CarMass * spec.thrust, brakeImpulse = CarMass * brakeDeceleration * world.timeStep;
     for (NSInteger i = 0; i < 4; i++) {
         BOOL front = WheelPositionIsFront(i);
         float service = braking * (front ? 0.3f : 0.2f), rear = handbrake && !front ? 0.35f : 0;
