@@ -3,10 +3,10 @@ import Foundation
 /// A motion set translates simulation gait into playback slots. The cooker
 /// records the source distance and stride markers before stripping root travel.
 struct MotionLibrary: Decodable {
-    enum Motion: String { case idle, walk, run, jump }
+    enum Motion: String { case idle, walk, run, jump, carEntry }
     enum Take: String, Decodable {
         case idleMale = "idle-male", idleFemale = "idle-female"
-        case jump
+        case jump, carEntry = "car-entry"
         case walk, walkMale = "walk-male", runFemale = "run-female", runMale = "run-male"
     }
 
@@ -28,7 +28,7 @@ struct MotionLibrary: Decodable {
 
         func movement(_ motion: Motion) -> Movement? {
             switch motion {
-            case .idle, .jump: nil
+            case .idle, .jump, .carEntry: nil
             case .walk: walk
             case .run: run
             }

@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 import re
 import struct
+import shutil
+import subprocess
+import tempfile
 
 import numpy as np
 
@@ -167,3 +170,51 @@ def values(value, f=vector):
 def matrix(m):
     # Our matrices use column vectors; Gf.Matrix4d uses row vectors.
     return "(" + ",".join(map(vector,m.T)) + ")"
+
+
+def skeleton(paths, bind, rest, clip=None):
+    """Emit the shared skeleton and optional joint tracks before any mesh."""
+    array = values
+    joint_paths = array(paths,json.dumps)
+    end = len(clip[0])-1 if clip is not None else 0
+    lines = [f'''#usda 1.0
+(
+    defaultPrim = "Actor"
+    upAxis = "Y"
+    metersPerUnit = 1
+    timeCodesPerSecond = 30
+    startTimeCode = 0
+    endTimeCode = {end}
+)
+def SkelRoot "Actor" {{
+    def Skeleton "Armature" (prepend apiSchemas = ["SkelBindingAPI"]) {{
+        uniform token[] joints = {joint_paths}
+        uniform matrix4d[] bindTransforms = {array(bind,matrix)}
+        uniform matrix4d[] restTransforms = {array(rest,matrix)}''']
+    if clip is not None:
+        lines += ['        rel skel:animationSource = </Actor/Motion>']
+    lines += ['    }']
+    if clip is not None:
+        t, q = clip
+        lines += [f'''    def SkelAnimation "Motion" {{
+        uniform token[] joints = {joint_paths}
+        half3[] scales = {array([(1,1,1)]*len(paths))}
+        float3[] translations.timeSamples = {{''']
+        lines += [f'            {i}: {array(row)},' for i,row in enumerate(t)]
+        lines += ['        }','        quatf[] rotations.timeSamples = {']
+        lines += [f'            {i}: {array(row)},' for i,row in enumerate(q)]
+        lines += ['        }','    }']
+    return lines
+
+
+def cook(usda, name, out, texture=None):
+    with tempfile.TemporaryDirectory() as temp:
+        temp = Path(temp)
+        (temp/"Actor.usda").write_text(usda)
+        subprocess.run(["usdcat","Actor.usda","-o","Actor.usdc"], cwd=temp,check=True)
+        members = ["Actor.usdc"]
+        if texture:
+            (temp/"Body.jpg").write_bytes(texture.read_bytes())
+            members.append("Body.jpg")
+        subprocess.run(["usdzip",name,*members],cwd=temp,check=True)
+        shutil.copyfile(temp/name,out/name)

@@ -44,7 +44,8 @@ final class HarborPeople {
 
     private func clip(_ motion: Take, in directory: URL) throws -> SCNAnimation {
         if let clip = clips[motion] { return clip }
-        let world = try SCNScene(url:directory.appendingPathComponent("mixamo-\(motion.rawValue).usdz"),options:[
+        let prefix = motion == .carEntry ? "" : "mixamo-"
+        let world = try SCNScene(url:directory.appendingPathComponent("\(prefix)\(motion.rawValue).usdz"),options:[
             .animationImportPolicy:SCNSceneSource.AnimationImportPolicy.playUsingSceneTimeBase.rawValue
         ])
         guard let rig = world.rootNode.childNode(withName:"Armature",recursively:true),
@@ -52,7 +53,11 @@ final class HarborPeople {
               let clip = rig.animationPlayer(forKey:key)?.animation, clip.duration > 0 else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        clip.repeatCount = motion == .jump ? 1 : .infinity
+        clip.repeatCount = motion == .jump || motion == .carEntry ? 1 : .infinity
+        if motion == .carEntry {
+            clip.isRemovedOnCompletion = false
+            clip.fillsForward = true
+        }
         // Blend complete independently clocked players ourselves. An
         // animation's built-in fade can blend against the bind T-pose.
         clip.blendInDuration = 0
@@ -72,7 +77,10 @@ final class HarborPeople {
         imported[.idle] = try clip(motions.idle,in:directory)
         imported[.walk] = try clip(motions.walk.take,in:directory)
         imported[.run] = try clip(motions.run.take,in:directory)
-        if appearance == .player { imported[.jump] = try clip(library.jump,in:directory) }
+        if appearance == .player {
+            imported[.jump] = try clip(library.jump,in:directory)
+            imported[.carEntry] = try clip(.carEntry,in:directory)
+        }
         let model = directory.appendingPathComponent("\(appearance.rawValue).usdz")
         let template = try SCNScene(url:model).rootNode
         guard let skeleton = template.childNode(withName:"Armature",recursively:true),
@@ -168,7 +176,7 @@ final class HarborPedestrian {
     private var shorePose: ShorePose?
 
     func apply(gait: Pedestrian.Gait, speed: Float, jump: Pedestrian.Jump? = nil,
-               swing: Pedestrian.Swing? = nil, dt: Float = 0,
+               swing: Pedestrian.Swing? = nil, carEntry: Float? = nil, dt: Float = 0,
                swim: Float = 0, sitting: Bool = false, time: Float = 0, helm: Float? = nil) {
         if swim > 0 || sitting || helm != nil || swing != nil {
             if shorePose == nil {
@@ -186,11 +194,13 @@ final class HarborPedestrian {
             self.shorePose = nil
         }
         let (ground,rate) = motions.playback(for:gait,speed:speed,scale:node.simdScale.x)
-        let motion: Motion = jump == nil ? ground : .jump
+        let motion: Motion = carEntry != nil ? .carEntry : (jump == nil ? ground : .jump)
         if current != motion { transition(to:motion) }
         if fadeElapsed < Self.fadeDuration { advanceBlend(dt:dt,motion:motion) }
         guard visible else { return }
-        if let jump, let player = players[.jump] {
+        if let carEntry, let player = players[.carEntry] {
+            player.animation.timeOffset = Double(carEntry) * player.animation.duration
+        } else if let jump, let player = players[.jump] {
             player.animation.timeOffset = Double(jump.progress) * player.animation.duration
         } else if let movement = motions.movement(motion), let clip = clips[motion] {
             let strides = Double(rate) * Double(movement.strides) * Double(max(0,dt)) / clip.duration

@@ -6,6 +6,7 @@ struct PedestrianTests {
         checkVisibility()
         checkTurns()
         try checkJump(missions)
+        try checkApproach()
         try checkCoast(missions)
         let world = try World(content:missions)
         let walkerIndex = world.npcs.firstIndex { $0.objective != .wait }!
@@ -107,6 +108,19 @@ struct PedestrianTests {
         precondition(contact.reaction == nil && abs(contact.yaw-3) < 0.001)
     }
 
+    private static func checkApproach() throws {
+        let stance = try CarEntry.track.get()[0].offset
+        let car = Car(id:"sedan",position:[17,-24],yaw:1.9,style:1)
+        let start = car.worldPoint([2,0])
+        let door = car.worldPoint(stance)
+        let route = car.approach(from:start,to:stance) { _ in true }
+        precondition(route?.last == door && route?.count == 3)
+        let alternate = car.approach(from:start,to:stance) { distance($0,route![0])>0.6 }
+        precondition(alternate?.last == door && alternate?.first != route?.first)
+        precondition(car.approach(from:start,to:stance) { distance($0,door)>0.2 } == nil)
+        precondition(car.approach(from:door,to:stance) { _ in true } == [door])
+    }
+
     private static func checkJump(_ missions: Data) throws {
         let world = try World(content:missions)
         let dt: Float = 1/60
@@ -135,6 +149,24 @@ struct PedestrianTests {
         _ = world.tick(Intent(togglePhoto:true),dt:dt)
         world.player.position = start
         _ = world.tick(Intent(interact:true),dt:dt)
+        precondition(world.carEntry?.id == "kuruma" && world.occupiedCar == nil)
+        let car = world.cars[0]
+        world.cars.reverse()
+        var opened = false, closed = false
+        for _ in 0..<420 {
+            guard let entry = world.carEntry else { break }
+            precondition(world.player.jump == nil && !world.photoMode && world.occupiedCar == nil)
+            precondition(world.missions.stepIndex == 0 && world.ridersInCurrentCar.isEmpty)
+            if let sample = entry.sample {
+                precondition(distance(world.player.position,car.worldPoint(sample.offset))<0.001)
+                precondition(abs(shortAngle(world.player.yaw-car.yaw - .pi/2))<0.001)
+                if sample.opening == 1 { opened = true }
+                if opened && sample.opening == 0 { closed = true }
+            }
+            _ = world.tick(Intent(move:[1,1],gas:1,interact:true,togglePhoto:true,shutter:true,jump:true),dt:dt)
+        }
+        precondition(opened && closed && world.currentCar?.position == car.position)
+        precondition(world.driverPose?.progress == 1 && world.driverPose?.sample.opening == 0)
         _ = world.tick(tap,dt:dt)
         precondition(world.occupiedCar == "kuruma" && world.player.jump == nil)
         print("PASS: stationary and moving jumps land once, retain collision and preserve the photo shutter.")

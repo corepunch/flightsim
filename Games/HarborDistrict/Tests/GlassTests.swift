@@ -109,8 +109,7 @@ enum GlassTests {
         let car = Car(id:"kuruma",position:axle,yaw:bearing(-normal),style:0)
         let other = try World(content:missions)
         other.cars = [car]
-        other.player.position = axle
-        _ = other.tick(Intent(interact:true),dt:dt)
+        other.player.enter(.driving(car.id),at:axle)
         other.cars[0].speed = 2
         for _ in 0..<4 { _ = other.tick(Intent(),dt:dt) }
         precondition(other.windows.hits.isEmpty)

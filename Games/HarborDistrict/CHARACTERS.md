@@ -213,3 +213,30 @@ The player, local, and street appearances share the male walk and run. The
 run measures 4.42 m/s before scaling. At player scale the 6.5 m/s maximum
 takes about 1.50× playback. A 1.6× run limit keeps the shorter female jog
 within its intended cadence if an actor exceeds patrol speed.
+
+## Driver entry
+
+[CarEntry](Swift/CarEntry.swift) routes the player to the front-left door,
+including from the passenger side. The first sample puts the player 1.66 m
+left and 0.04 m aft of the car origin, facing across the car. The sampled
+horizontal position and door fraction in [car-entry.json](Data/People/car-entry.json)
+share a clock with the player's joint rotations and hip height in
+`car-entry.usdz`. The 35 intervals take 2.33 seconds. The seated pose
+follows the chassis through suspension travel. Driving and the mission entry
+event start after the last sample.
+
+[The cooker](Tools/cook-car-entry.py) reads all 36 paired `getin` frames from
+PoliceQuest revision `ecfcaee` under `Resources/models/actors/cop1/tris.md2`
+and `Resources/models/cars/car1/tris.md2`. These store vertex positions.
+The cooker measures body landmarks, solves the arms and legs at Harbor's
+bind lengths and fits the moving panel's angle to the sedan hinge.
+The checksums pin the vertex numbering. Recheck the grip, seat and footwell
+if the sedan dimensions or the player scale change.
+
+Run from the repository root with NumPy and Apple's USD tools installed.
+The package check also uses Pillow.
+
+```sh
+python3 -B Games/HarborDistrict/Tools/cook-car-entry.py ../PoliceQuest
+python3 -B Games/HarborDistrict/Tests/check-mixamo-package.py
+```

@@ -260,7 +260,8 @@ clips = {"mixamo-idle-male":133,"mixamo-walk-male":37,"mixamo-idle-female":300,
          "mixamo-run-male":22,"mixamo-walk":41,"mixamo-run-female":77,"mixamo-jump":27}
 sources = (data/"animation-sources.txt").read_text().splitlines()
 assert {"mixamo-"+line.split(":",1)[0] for line in sources} == set(clips)
-expected = {f"{key}.usdz" for key in (*models,*clips)} | {"animation-sources.txt","motions.json"}
+clips["car-entry"] = 35
+expected = {f"{key}.usdz" for key in (*models,*clips)} | {"animation-sources.txt","motions.json","car-entry.json"}
 assert {p.name for p in data.iterdir()} == expected, "Missing or obsolete character assets"
 textures = set()
 rigs = set()

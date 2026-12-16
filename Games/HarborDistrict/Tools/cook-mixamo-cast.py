@@ -6,8 +6,6 @@ and the original mesh profiles in harbor_character_art.py. Output is Apple USDZ.
 import argparse
 import json
 from pathlib import Path
-import shutil
-import subprocess
 import tempfile
 
 import numpy as np
@@ -103,35 +101,7 @@ class Rig:
 
     def usd(self, clip=None, mesh=None):
         array, matrix = usd.values, usd.matrix
-        paths = array(self.paths,json.dumps)
-        end = len(clip[0])-1 if clip is not None else 0
-        lines = [f'''#usda 1.0
-(
-    defaultPrim = "Actor"
-    upAxis = "Y"
-    metersPerUnit = 1
-    timeCodesPerSecond = 30
-    startTimeCode = 0
-    endTimeCode = {end}
-)
-def SkelRoot "Actor" {{
-    def Skeleton "Armature" (prepend apiSchemas = ["SkelBindingAPI"]) {{
-        uniform token[] joints = {paths}
-        uniform matrix4d[] bindTransforms = {array(self.bind,matrix)}
-        uniform matrix4d[] restTransforms = {array(self.rest,matrix)}''']
-        if clip is not None:
-            lines += ['        rel skel:animationSource = </Actor/Motion>']
-        lines += ['    }']
-        if clip is not None:
-            t, q = clip
-            lines += [f'''    def SkelAnimation "Motion" {{
-        uniform token[] joints = {paths}
-        half3[] scales = {array([(1,1,1)]*len(self.names))}
-        float3[] translations.timeSamples = {{''']
-            lines += [f'            {i}: {array(row)},' for i,row in enumerate(t)]
-            lines += ['        }','        quatf[] rotations.timeSamples = {']
-            lines += [f'            {i}: {array(row)},' for i,row in enumerate(q)]
-            lines += ['        }','    }']
+        lines = usd.skeleton(self.paths,self.bind,self.rest,clip)
         if mesh is not None:
             p,n,idx,uv,bones,w = mesh
             p,n,idx,uv,w = map(np.asarray,(p,n,idx,uv,w))
@@ -185,18 +155,6 @@ def SkelRoot "Actor" {{
     }}''']
         return "\n".join(lines + ['}',''])
 
-def cook(usda, name, out, texture=None):
-    with tempfile.TemporaryDirectory() as temp:
-        temp = Path(temp)
-        (temp/"Actor.usda").write_text(usda)
-        subprocess.run(["usdcat","Actor.usda","-o","Actor.usdc"], cwd=temp,check=True)
-        members = ["Actor.usdc"]
-        if texture:
-            (temp/"Body.jpg").write_bytes(texture.read_bytes())
-            members.append("Body.jpg")
-        subprocess.run(["usdzip",name,*members],cwd=temp,check=True)
-        shutil.copyfile(temp/name,out/name)
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bvh",type=Path)
@@ -215,21 +173,21 @@ def main():
             with tempfile.TemporaryDirectory() as temp:
                 temp = Path(temp)
                 mesh = make(look,rig.points,temp)
-                cook(rig.usd(mesh=mesh),f"{look}.usdz",out,temp/"Body.jpg")
+                usd.cook(rig.usd(mesh=mesh),f"{look}.usdz",out,temp/"Body.jpg")
                 print(f"{look}: {np.asarray(mesh[2]).size//3} triangles, front/back atlas",flush=True)
     if args.meshes_only:
         return
 
     def take(name, moving=False):
         clip, metadata = rig.animation(args.bvh/f"{name}.bvh",moving)
-        cook(rig.usd(clip=clip),f"mixamo-{name}.usdz",out)
+        usd.cook(rig.usd(clip=clip),f"mixamo-{name}.usdz",out)
         print(f"{name}: {len(clip[0])} frames, {len(rig.names)} joints with original rotations", flush=True)
         return {"take":name, **metadata}
 
     for idle in ("idle-male","idle-female"):
         take(idle)
     jump = usd.read_jump(args.bvh/"Unarmed_Jump.glb",rig)
-    cook(rig.usd(clip=jump),"mixamo-jump.usdz",out)
+    usd.cook(rig.usd(clip=jump),"mixamo-jump.usdz",out)
     sets = {
         "male": {"idle":"idle-male", "walk":take("walk-male",True), "run":take("run-male",True)},
         "female": {"idle":"idle-female", "walk":take("walk",True), "run":take("run-female",True)},
