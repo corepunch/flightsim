@@ -16,7 +16,8 @@ trap 'rm -rf "$scratch"' EXIT
 # Neither quest source nor output is a compile dependency.
 runtime=($(make -s -C "$root" -f Games/HarborDistrict/Tests/Checks.mk sources))
 sources=("${runtime[@]}"
-    "$game/Tools/CookQuests.swift" "$game/Swift/FlightBridge.h"
+    "$game/Tools/CookQuests.swift" "$game/Swift/SimulationBridge.h"
+    "$game/Swift/FlightBridge.h" "$game/Swift/BuildingAO.h"
     "$root/Sources/Shared/ShipMove.c" "$root/Sources/Shared/Shared.h" "$game/Tools/cook-quests.sh")
 key="$({
     xcrun swiftc --version 2>&1
@@ -26,7 +27,7 @@ key="$({
 tool="$cache/cook-$key"
 if [[ ! -x "$tool" ]]; then
     xcrun clang -O2 -c "$root/Sources/Shared/ShipMove.c" -I "$root/Sources/Shared" -o "$scratch/flight.o"
-    xcrun swiftc -module-cache-path "$cache/ModuleCache" -j4 -Onone -framework JavaScriptCore -import-objc-header "$game/Swift/FlightBridge.h" \
+    xcrun swiftc -module-cache-path "$cache/ModuleCache" -j4 -Onone -framework JavaScriptCore -import-objc-header "$game/Swift/SimulationBridge.h" \
         "${runtime[@]}" \
         "$game/Tools/CookQuests.swift" "$scratch/flight.o" -o "$scratch/cook"
     mv -f "$scratch/cook" "$tool"

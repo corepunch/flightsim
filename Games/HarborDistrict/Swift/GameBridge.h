@@ -1,8 +1,6 @@
 #pragma once
 
-// Headless simulation and quest tools import only FlightBridge.h.
-#import "FlightBridge.h"
-#import "BuildingAO.h"
+#import "SimulationBridge.h"
 #import "../../../Sources/Render/SkyPanorama.h"
 #import "../../../Sources/World/World.h"
 

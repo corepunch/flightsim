@@ -5,13 +5,15 @@
 // Axis-aligned solids in the local frame of one room or elevation.
 typedef struct { simd_float3 low, high; } HarborAOBox;
 
+static const float HarborContactRadius = 0.72f;
+
 // Project nearby solids onto the cosine-weighted hemisphere. For each
 // azimuth the tangential slab gives an interval of elevations. Integrate
 // sin²(elevation) analytically, keeping the strongest occluder per sector
 // so meeting walls and overlapping trim cannot double-darken the contact.
 static inline float HarborContactVisibility(simd_float3 point, simd_float3 normal,
                                             const HarborAOBox * _Nullable solids, int count) {
-    const float radius = 0.72f;
+    const float radius = HarborContactRadius;
     const float radius2 = radius*radius;
     static const float invCos[] = {1.035276f,1.414214f,3.863703f,-3.863703f,-1.414214f,-1.035276f,
                                   -1.035276f,-1.414214f,-3.863703f,3.863703f,1.414214f,1.035276f};
