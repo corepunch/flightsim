@@ -17,11 +17,9 @@ extension ElevationBuilder {
         let deep = plan.style == .historic || plan.style == .office || plan.style == .tenement
         let inset = z+(depth==0 ? 0 : ground ? 0.14 : deep ? 0.22 : 0.16)
         let pane = inset-0.008
-        if privacy || wear==3 || layout>=12 {
-            panel(batch,31,l,r,b,t,inset,[1,1])
-        } else {
-            interior(batch,l,r,b,t,inset,z+depth,room)
-        }
+        // Interior projection is disabled until large showcase windows need it.
+        // interior(batch,l,r,b,t,inset,z+depth,room)
+        panel(batch,31,l,r,b,t,inset,[1,1])
         let exposure = ground ? (arcade ? 32 : 64) : privacy ? 58 : 45+10*(room%5)
         let shift = (plan.seed+Int(round(l*7))+Int(round(t*11))) & 7
         panel(batch,45,l,r,b,t,pane,[0.75,0.75],[Float(exposure)+0.125,Float(shift*4+wear)+0.125])
