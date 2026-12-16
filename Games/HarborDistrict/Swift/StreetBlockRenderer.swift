@@ -54,30 +54,39 @@ enum StreetBlockRenderer {
         var arguments = "", finish = ""
         switch pattern {
         case .lanes, .marking, .yellow, .cycle, .lot, .asphaltLot:
-            // City UVs measure signed lane widths from the centre and the
-            // lane count. Keep the aggregate continuous through intersections.
+            // Mirror alternate lanes so both sides of each boundary sample
+            // the same edge. Crossings fade back to the shared mineral bed.
             let tar = SCNMaterialProperty(contents:mat.diffuse.contents!)
             tar.mipFilter = .linear
             mat.setValue(tar,forKey:"tar")
             mat.diffuse.contentsTransform = SCNMatrix4Identity
             arguments = "texture2d<float> tar;"
             trafficPattern = """
-        float2 lanes = _surface.diffuseTexcoord;
+        \(SurfaceTile.stripSampler)
+        float2 street = _surface.diffuseTexcoord;
+        float2 lanes = float2(street.y,in.profile);
         float edge = 0.5*lanes.y-abs(lanes.x);
         float grit = step(0.5,lanes.y)*smoothstep(-0.15,0.02,edge)*(1.0-smoothstep(0.02,0.24+0.12*wear,edge));
-        float laneCenter = abs(fract(lanes.x+0.5*lanes.y)-0.5);
+        float across = abs(fract((lanes.x+0.5*lanes.y)*0.5)*2.0-1.0);
+        float laneCenter = abs(across-0.5);
         float traffic = (1.0-smoothstep(0.18,0.42,laneCenter))*smoothstep(0.02,0.2,edge);
         traffic = mix(0.55,traffic,in.laneWeight);
         grit *= in.laneWeight;
         constexpr sampler roadTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
-        float3 rock = tar.sample(roadTile,p*0.5).rgb;
+        float3 bed = tar.sample(roadTile,p*0.5).rgb;
+        float2 ribbon = float2(street.x*0.5,across);
+        float3 paving = tar.sample(stripTile,ribbon).rgb;
+        float3 rock = mix(bed,paving,0.72*in.laneWeight*step(0.5,lanes.y));
         _surface.diffuse.rgb = rock*(0.78+0.26*wear);
         """
             if pattern == .marking || pattern == .yellow {
                 mat.setValue(whitePaint.diffuse,forKey:"marking")
                 arguments += "\ntexture2d<float> marking;"
                 finish = """
-        float4 chips = marking.sample(roadTile,uv/1.82).rgba;
+        // The paint photo has transparent margins. Mirror its interior so a
+        // divider centred on the lane boundary stays a single solid stroke.
+        float along = abs(fract(0.5*ribbon.x)*2.0-1.0);
+        float4 chips = marking.sample(stripTile,0.08+0.84*float2(along,across)).rgba;
         float coverage = saturate(chips.a*(1.15-0.32*traffic)*(0.76+0.32*wear));
         float3 ivory = chips.rgb/max(0.1,chips.a) * \(pattern == .yellow ? "float3(1.0,0.62,0.035)" : "float3(1.0)");
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
@@ -94,13 +103,7 @@ enum StreetBlockRenderer {
                 finish = "_surface.diffuse.rgb *= mix(float3(0.76,0.15,0.10),float3(0.9,0.42,0.29),wear);"
             }
         }
-        mat.shaderModifiers = [.geometry:"""
-        #pragma varyings
-        float laneWeight;
-        #pragma body
-        out.laneWeight = _geometry.color.a;
-        _geometry.color.a = 1.0;
-        """,.surface:"""
+        mat.shaderModifiers = [.geometry:SurfaceTile.stripGeometry,.surface:"""
         #pragma arguments
         texture2d<float> aggregate;
         \(arguments)
@@ -128,7 +131,19 @@ enum StreetBlockRenderer {
     static let yellowPaint = roadMaterial(.yellow)
     static let cityPaint = roadMaterial(.marking)
     static let cycleLane = roadMaterial(.cycle)
-    static let curb=material("curb",file:"curb.jpg",tilePixels:128)
+    static let curb: SCNMaterial = {
+        let m = material("curb",file:"curb.jpg",tilePixels:128)
+        m.diffuse.wrapT = .clamp
+        m.shaderModifiers = [.surface:"""
+        #pragma body
+        float2 uv = _surface.diffuseTexcoord;
+        \(SurfaceTile.slabJoint)
+        float lip = 1.0-smoothstep(0.006,0.025,abs(uv.y-0.148));
+        float shade = smoothstep(0.0,0.09,uv.y)*(1.0-smoothstep(0.267,0.308,uv.y));
+        _surface.diffuse.rgb *= (0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut);
+        """]
+        return m
+    }()
     static let whitePaint=material("ivory-worn-marking",file:"white.png",transparent:true)
     static let dustStamp=material("gutter-grit",file:"dust.png",transparent:true)
     // The local mask supplies broken edges. Sample the infill in metres so
