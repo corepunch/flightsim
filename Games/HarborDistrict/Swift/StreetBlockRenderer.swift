@@ -17,11 +17,24 @@ enum HarborVertexAO {
 /// Neighbouring road, curb and footway triangles sample the same deposits.
 /// Rotate the broad stains against the fine pitting so their repeats separate.
 enum StreetWeather {
+    private static let fractures: SCNMaterialProperty = {
+        let photo = ArchitecturePhotos.require("Games/HarborDistrict/Data/StreetBlock/fractures.png")
+        let masks = SCNMaterialProperty(contents:photo)
+        masks.mipFilter = .linear
+        return masks
+    }()
+
     static func bind(_ material: SCNMaterial) {
         material.setValue(ArchitecturePhotos.deck.diffuse,forKey:"aggregate")
+        material.setValue(fractures,forKey:"fractures")
     }
 
-    static let field = """
+    static let arguments = """
+    texture2d<float> aggregate;
+    texture2d<float> fractures;
+    """
+
+    private static let field = """
     float2 washUV = float2(0.8*p.x+0.6*p.y,0.8*p.y-0.6*p.x);
     float wash = aggregate.sample(tiled,washUV/17.3).g;
     float flecks = aggregate.sample(tiled,p.yx/5.73).g;
@@ -30,7 +43,27 @@ enum StreetWeather {
     float silt = 1.0-smoothstep(0.105,0.149,0.52*wash+0.31*flecks+0.17*pores);
     float pits = 1.0-smoothstep(0.073,0.112,0.7*pores+0.3*flecks);
     float chalk = smoothstep(0.194,0.258,0.40*wash+0.60*flecks);
-    float3 weather = 1.0+0.12*chalk-float3(0.18,0.21,0.24)*silt-0.24*pits;
+    float3 weather = 1.0+0.14*chalk-float3(0.21,0.26,0.32)*silt-0.31*pits;
+    // Keep fractures in map space through junctions and painted triangles.
+    // Separate the two scans in scale and direction. Larger stains control
+    // where sections break up instead of repeating an entire broken tile.
+    constexpr sampler crackTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
+    float fatigue = 1.0-smoothstep(0.113,0.177,0.72*wash+0.28*flecks);
+    """
+
+    static let asphalt = field + """
+    float3 broken = fractures.sample(crackTile,p/3.67).rgb;
+    float split = fractures.sample(crackTile,washUV.yx/float2(5.31,7.23)).g;
+    float breakage = fatigue*smoothstep(0.015,0.37,broken.r);
+    float crack = max(breakage,smoothstep(0.025,0.51,split)*smoothstep(0.13,0.22,flecks));
+    float chip = fatigue*broken.b*(1.0-crack);
+    """
+
+    // A poured slab cracks independently of the adjacent carriageway.
+    static let concrete = field + """
+    float3 broken = fractures.sample(crackTile,washUV/2.81).rgb;
+    float crack = fatigue*smoothstep(0.015,0.37,broken.r);
+    float chip = fatigue*broken.b*(1.0-crack);
     """
 }
 
@@ -102,8 +135,11 @@ enum StreetBlockRenderer {
         // divider centred on the lane boundary stays a single solid stroke.
         float along = abs(fract(0.5*ribbon.x)*2.0-1.0);
         float4 chips = marking.sample(stripTile,0.08+0.84*float2(along,across)).rgba;
-        float flake = saturate(0.55*silt+0.80*pits);
-        float coverage = saturate(chips.a*(1.15-0.32*traffic)*(0.76+0.32*wear))*(1.0-0.64*flake);
+        // Worn paint exposes the exact bed underneath, even where an
+        // old crosswalk crosses wheel paths or a split in the asphalt.
+        float scuff = saturate(0.52*silt+0.80*pits+0.36*traffic+0.28*fatigue+0.19*wheels);
+        float flake = smoothstep(0.42,0.78,scuff+1.6*(0.15-pores));
+        float coverage = chips.a*(0.51+0.42*wear)*(1.0-0.84*flake)*(1.0-0.95*crack);
         float3 ivory = chips.rgb/max(0.1,chips.a) * \(pattern == .yellow ? "float3(1.0,0.62,0.035)" : "float3(1.0)");
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
         """
@@ -119,25 +155,41 @@ enum StreetBlockRenderer {
         }
         mat.shaderModifiers = [.geometry:SurfaceTile.stripGeometry,.surface:"""
         #pragma arguments
-        texture2d<float> aggregate;
+        \(StreetWeather.arguments)
         \(arguments)
         #pragma body
         constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
-        \(StreetWeather.field)
+        \(StreetWeather.asphalt)
         \(trafficPattern)
         float grain = smoothstep(0.08,0.32,flecks);
         float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.44);
         float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
+        // A cleaner pair of wheel tracks borders a less travelled centre.
+        float wheels = (1.0-smoothstep(0.035,0.145,abs(laneCenter-0.23)))*in.laneWeight*step(0.5,lanes.y);
+        float deposit = saturate(grit*(0.24+0.61*silt+0.38*pits)+0.13*fatigue);
+        _surface.diffuse.rgb *= (1.0-0.13*wheels)*(1.0-float3(0.37,0.49,0.60)*deposit);
         \(finish)
-        // Traffic sweeps the lane interiors. The gutter collects loose grit.
-        _surface.diffuse.rgb *= mix(float3(1.0),weather,0.52+0.48*grit)*(1.0-0.24*grit*silt);
+        _surface.diffuse.rgb *= mix(float3(1.0),weather,0.63+0.37*grit)*(1.0-0.80*crack-0.29*chip);
         """]
         return mat
     }
 
-    static let asphalt = material("asphalt",file:"asphalt.jpg",tilePixels:ArchitecturePhotos.tilePixels)
+    static let asphaltWalk: SCNMaterial = {
+        let m = material("asphalt",file:"asphalt.jpg",tilePixels:ArchitecturePhotos.tilePixels)
+        StreetWeather.bind(m)
+        m.shaderModifiers = [.surface:"""
+        #pragma arguments
+        \(StreetWeather.arguments)
+        #pragma body
+        constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
+        float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
+        \(StreetWeather.asphalt)
+        _surface.diffuse.rgb *= weather*(1.0-0.70*crack-0.24*chip);
+        """]
+        return m
+    }()
     static let pavedLot = roadMaterial(.lot)
     static let asphaltLot = roadMaterial(.asphaltLot)
     static let cityLanes = roadMaterial(.lanes)
@@ -149,18 +201,19 @@ enum StreetBlockRenderer {
         StreetWeather.bind(m)
         m.shaderModifiers = [.surface:"""
         #pragma arguments
-        texture2d<float> aggregate;
+        \(StreetWeather.arguments)
         #pragma body
         constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
-        \(StreetWeather.field)
+        \(StreetWeather.concrete)
         float2 uv = _surface.diffuseTexcoord;
         \(SurfaceTile.slabJoint)
         float lip = 1.0-smoothstep(0.006,0.025,abs(uv.y-0.148));
         float shade = smoothstep(0.0,0.09,uv.y)*(1.0-smoothstep(0.267,0.308,uv.y));
         float wick = 1.0-smoothstep(0.0,0.045+0.12*silt,uv.y);
-        float dirt = max(wick,1.0-shade)*saturate(0.6*silt+0.4*pits);
-        _surface.diffuse.rgb *= weather*(0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut)*(1.0-0.54*dirt);
+        float dirt = max(wick,1.0-shade)*saturate(0.30+0.6*silt+0.4*pits);
+        _surface.diffuse.rgb *= weather*(0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut);
+        _surface.diffuse.rgb *= (1.0-0.54*dirt)*(1.0-0.48*crack-0.22*chip);
         """]
         return m
     }()
@@ -171,7 +224,13 @@ enum StreetBlockRenderer {
     static let repairStamp: SCNMaterial = {
         let m = material("asphalt-repair",file:"repair.png",transparent:true)
         m.setValue(ArchitecturePhotos.deck.diffuse,forKey:"stone")
-        m.shaderModifiers = [.surface:"""
+        m.shaderModifiers = [.geometry:"""
+        #pragma varyings
+        float2 repairSize;
+        #pragma body
+        out.repairSize = _geometry.color.gb;
+        _geometry.color = float4(_geometry.color.rrr,1.0);
+        """,.surface:"""
         #pragma arguments
         texture2d<float> stone;
         #pragma transparent
@@ -180,16 +239,21 @@ enum StreetBlockRenderer {
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
         float grain = stone.sample(tile,p.yx/2.0).g;
         float blotch = stone.sample(tile,p/8.31).g;
-        float2 q = abs(_surface.diffuseTexcoord*2.0-1.0);
-        float aged = 1.0-smoothstep(0.10,0.22,blotch);
-        float edge = mix(max(q.x,q.y),length(q),0.38*aged)
-                   + (0.18+0.20*aged)*(grain-0.18)+0.25*(blotch-0.18);
-        float band = abs(edge-0.83);
-        float seal = (1.0-smoothstep(0.012,0.052,band))*smoothstep(0.055,0.22,blotch);
-        float fill = 0.093+0.29*grain+0.19*blotch;
-        _surface.diffuse.a = (1.0-smoothstep(0.86,0.99,edge))*
-                             saturate(0.32+0.68*_surface.diffuse.a+0.38*seal);
-        _surface.diffuse.rgb = float3(0.95,1.0,1.03)*fill*(1.0-0.48*seal)*_surface.diffuse.a;
+        float aged = 1.0-smoothstep(0.11,0.21,blotch);
+        // Long utility cuts have sawn corners. Squarer fills can follow
+        // a ragged pothole. Distances are in metres, including the seal.
+        float2 size = in.repairSize;
+        float shortSide = min(size.x,size.y);
+        float roundness = smoothstep(0.34,0.90,shortSide/max(size.x,size.y));
+        float radius = 0.025+0.36*shortSide*roundness;
+        float2 q = (abs(_surface.diffuseTexcoord-0.5)-0.5)*size+radius+0.085;
+        float edge = length(max(q,0.0))+min(max(q.x,q.y),0.0)-radius;
+        edge += clamp((0.13+0.30*roundness)*(grain-0.16)+0.20*(blotch-0.16),-0.045,0.095);
+        float seal = (1.0-smoothstep(0.009,0.036,abs(edge)))*(1.0-0.55*roundness);
+        float fill = (0.034+0.16*grain+0.036*aged)*(1.0-0.64*seal);
+        _surface.diffuse.a = (1.0-smoothstep(0.01,0.039,edge))*
+                             saturate(0.86-0.27*aged+0.32*_surface.diffuse.a+0.38*seal);
+        _surface.diffuse.rgb = float3(0.90,0.95,1.0)*fill*_surface.diffuse.a;
         """]
         return m
     }()
