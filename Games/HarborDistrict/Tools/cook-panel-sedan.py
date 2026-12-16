@@ -77,8 +77,7 @@ class BodyStyle:
     wheelbase: float = metres(2.56,2.1,3.25)
     tire_radius: float = metres(.34,.31,.42)
     width: float = metres(1.868,1.82,2.02)
-    nose_length: float = metres(.96,.56,1.22)
-    tail_length: float = metres(1.00,.58,1.29)
+    overhang: float = metres(.98,.58,1.29)
     roof_height: float = metres(1.50,1.40,2.30)
     roof_width: float = metres(1.312,1.21,1.61)
     windshield_run: float = metres(.545,.13,.68)
@@ -191,8 +190,13 @@ class BodyStyle:
             return -.04+(z+.04)*(span-.82*scale)/(2.56-.82)
         run=d*scale
         if d>.41:
-            length=self.tail_length if rear else self.nose_length
-            run=.41*scale+(d-.41)*(length-.41*scale)/(.59 if rear else .55)
+            # Stretch only the sheet metal between the arch and the
+            # lamp plane. Each bumper projects by the same real depth.
+            end=abs(SECTIONS[-1 if rear else 0][0]-axle)
+            if d>=end:
+                run=self.overhang+(d-end)
+            else:
+                run=.41*scale+(d-.41)*(self.overhang-.41*scale)/(end-.41)
         return -.04+direction*(span/2+run)
 
     def station(self,z):
@@ -206,8 +210,10 @@ class BodyStyle:
             return -.04+(z+.04)*(2.56-.82)/(self.wheelbase-.82*scale)
         if d<=.41*scale:
             return axle+direction*d/scale
-        overhang=self.tail_length if rear else self.nose_length
-        outer=(d-.41*scale)*(.59 if rear else .55)/(overhang-.41*scale)
+        end=abs(SECTIONS[-1 if rear else 0][0]-axle)
+        if d>=self.overhang:
+            return axle+direction*(end+d-self.overhang)
+        outer=(d-.41*scale)*(end-.41)/(self.overhang-.41*scale)
         return axle+direction*(.41+outer)
 
     def lift(self,z):
@@ -973,13 +979,11 @@ def utility_trim(mesh,lod):
     for s in (-1,1):
         mesh.prism("molding",s*.923,.308,-.04,.148,.074,1.605,.06)
 
-    # A spare mounted on the fixed back panel. Compensate for overhang
-    # scaling so the tire keeps its width on a short wheelbase.
+    # The spare sits outside the rear lamp plane at full depth.
     n=12 if lod else 20
-    depth=.59/(style.tail_length-.41*style.tire_radius/RADIUS)
     def circle(r,d):
         return [(r*math.cos(i*math.tau/n)*1.868/style.width,
-                 1.255+r*math.sin(i*math.tau/n),2.24+d*depth) for i in range(n)]
+                 1.255+r*math.sin(i*math.tau/n),2.24+d) for i in range(n)]
     mesh.prism("molding",0,1.24,2.18,.24,.22,.21)
     back=circle(.348,.015)
     mesh.polygon("rubber",back,(0,0,-1))

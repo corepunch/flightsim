@@ -94,18 +94,20 @@ python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
 To cook one variant, pass a JSON profile to the cooker.
-For example, save the following as `build/long-tail.json` and run
-`python3 Games/HarborDistrict/Tools/cook-panel-sedan.py build/Vehicles --profile build/long-tail.json`.
-This creates `build/Vehicles/long-tail.json`. The game still loads
+For example, save the following as `build/long-body.json` and run
+`python3 Games/HarborDistrict/Tools/cook-panel-sedan.py build/Vehicles --profile build/long-body.json`.
+This creates `build/Vehicles/long-body.json`. The game still loads
 `harbor-panel-sedan.json`. Variants share the atlas, probe and mechanical maps.
 
 ```json
-{"tail_length":1.18,"roof_height":1.46,"backlight_run":0.51,"bumper_depth":0.095,"door_gap":0.008}
+{"overhang":1.18,"roof_height":1.46,"backlight_run":0.51,"bumper_depth":0.095,"door_gap":0.008}
 ```
 
 All dimensions are metres. See `BodyStyle` for defaults and limits on
-body width, overhangs, roof, glass runs, lighting strips, bumpers, molding
-and door gaps. The hood and doors share the 9 mm default
+body width, overhang, roof, glass runs, lighting strips, bumpers, molding
+and door gaps. A single `overhang` sets the distance from each axle to
+its lamp plane. Each bumper projects by the same depth beyond that plane.
+The spare tire on a 4×4 is outside this measurement. The hood and doors share the 9 mm default
 gap. The outer fenders and seals stay fixed when the lid swings open.
 Paired vertices on either side of a seal share a shading normal. The upper door corners and side
 glass follow quadratic curves with four segments up close and two at
@@ -141,7 +143,7 @@ The renderer independently shuffles the paint and wheel palettes and saves
 the assignments to `finishes.json`. Five sheets show the front, side, rear,
 open driver door and open hood. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,750–5,054 body triangles up close and 2,630–3,614
+The profiles produce 3,754–5,054 body triangles up close and 2,600–3,614
 at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
@@ -157,8 +159,8 @@ fits between the front wheel wells.
 `van_front_door` and `van_rear_door` specify the pillar spacing in
 finished metres. Extra wheelbase goes into cargo space. Muelle has
 a 1.04 m door and an ivory roof. Bahia has 1.22 m and 1.30 m doors
-and ivory window frames. The front axles sit 1.03 and 0.90 m from
-the nose. The outer sidewalls sit 6 cm inboard of the body width.
+and ivory window frames. Both axles sit 0.965 m from their respective lamp
+planes on Muelle and 0.88 m on Bahia. The outer sidewalls sit 6 cm inboard of the body width.
 
 On the 4×4s
 the hood falls toward the grille and the bumper follows the side molding.

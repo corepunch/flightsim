@@ -109,12 +109,15 @@ class PanelSedan(unittest.TestCase):
             edges=[abs(nz) for (x,y,z),(_,_,nz) in zip(points,normals)
                    if abs(x)>.82 and .72<y<1.02 and abs(z-seam)<.012]
             self.assertTrue(edges and max(edges)<.05)
+        style=cooker.BodyStyle()
         # Confirm both LODs actually sample each new tile at its intended
         # location, including the floor on either side of the wheel wells.
         for name,width in (("engine",256),("underbody",128)):
             part=by_name[name]
             uv=part["uvs"]
             for i,(x,y,z) in enumerate(triples(part["positions"])):
+                # UVs are attached before the body is fitted to the axles.
+                z=style.station(z)
                 u,v=uv[2*i]*width,uv[2*i+1]*256
                 if name=="engine":
                     self.assertTrue(-2.23<z<-.91 and .77<y<.9)
@@ -139,15 +142,16 @@ class PanelSedan(unittest.TestCase):
         self.assertEqual(heights,{.622,.835})
         self.assertFalse(any(abs(z)>2 and y<.62 for x,y,z in triples(by_name["rubber"]["positions"])))
         self.assertTrue({0,1}.issubset(trim["uvs"][::2]))
-        self.assertTrue(all(z>=-2.28 for x,y,z in triples(trim["positions"]) if y>.65))
-        self.assertTrue(all(z>=-2.34 for x,y,z in points))
+        self.assertTrue(all(z>=-2.30 for x,y,z in triples(trim["positions"]) if y>.65))
+        self.assertTrue(all(z>=-2.36 for x,y,z in points))
         blade=[y for x,y,z in triples(by_name["chrome"]["positions"]) if z<-2]
         self.assertTrue(blade and max(blade)<min(heights)+.001)
         tail=by_name["tail"]
         self.assertEqual(len(tail["indices"]),36)
         for (x,y,z),u in zip(triples(tail["positions"]),tail["uvs"][::2]):
-            self.assertEqual(z,2.24)
-            self.assertAlmostEqual(u,.5+.5*x/cooker.side_x_at(z,y),delta=.00001)
+            self.assertEqual(z,2.22)
+            self.assertAlmostEqual(u,.5+.5*x/cooker.side_x_at(style.station(z),y),delta=.00001)
+        self.check_overhang(by_name,style)
         self.check_clearance(by_name)
         self.check_rear_pillar(by_name["window"])
 
@@ -201,10 +205,10 @@ class PanelSedan(unittest.TestCase):
     def test_profiles(self):
         with self.assertRaises(ValueError):
             cooker.BodyStyle(door_gap=0)
-        low=cooker.BodyStyle(roof_height=1.40,windshield_run=.36,backlight_run=.56,width=1.82,nose_length=.78,
+        low=cooker.BodyStyle(roof_height=1.40,windshield_run=.36,backlight_run=.56,width=1.82,overhang=.78,
                              door_gap=.012,door_corner_run=.09,bumper_depth=.05,molding_width=.085)
         high=cooker.BodyStyle(roof_height=1.66,windshield_run=.68,backlight_run=.24,
-                              roof_width=1.49,width=2.02,tail_length=1.29,
+                              roof_width=1.49,width=2.02,overhang=1.29,
                               door_gap=.004,door_corner_run=.17,taillamp_height=.225,molding_height=.535)
         for style in (low,high):
             for lod in (False,True):
@@ -355,6 +359,17 @@ class PanelSedan(unittest.TestCase):
                 self.assertGreater(angles[-1],84)
                 self.assertLess(max(b-a for a,b in zip(angles,angles[1:])),22.01 if lod else 12.01)
 
+    def check_overhang(self,by_name,style):
+        centers,_=style.wheels()
+        front,rear=centers[0][2],centers[2][2]
+        self.assertAlmostEqual(front-min(by_name["fascia"]["positions"][2::3]),style.overhang,places=4)
+        self.assertAlmostEqual(max(by_name["tail"]["positions"][2::3])-rear,style.overhang,places=4)
+        # Compare actual bumper ends, excluding the externally mounted spare.
+        trim=by_name["molding"]
+        edge=[trim["positions"][3*i+2] for i in trim["indices"][:trim["shellIndexCount"]]]
+        self.assertAlmostEqual(front-min(edge),max(edge)-rear,places=4)
+        self.assertAlmostEqual(front-min(edge),style.overhang+style.bumper_depth+style.molding_depth,places=4)
+
     def check_rear_pillar(self,glass):
         # Exclude the rear windshield by its face direction. The rear
         # side pane may lean slightly, but must not follow the roof rake.
@@ -410,6 +425,7 @@ class PanelSedan(unittest.TestCase):
                     hits=trace_x(parts,y,z-.12)
                     for x,material in (hits[0],hits[-1]):
                         self.assertEqual(material,"ivory" if style.body=="van" and not style.cargo else "body")
+                    self.check_overhang(by_name,style)
                     self.check_arches(style,by_name["rubber"],lod)
                     self.check_seals(style,by_name)
                     self.assertAlmostEqual(style.longitudinal(cooker.WHEEL_Z[1])-
