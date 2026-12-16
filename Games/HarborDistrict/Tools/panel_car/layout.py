@@ -9,6 +9,7 @@ from .vectors import add, clamp, lerp
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
 ARCH_RADIUS = .385
+UPPER_SCALE = .90
 DOOR_CUTS=(-.89,.11,1.19)
 # Last beltline station under the rear glass in the reference chassis.
 CABIN_END={"sedan":1.19,"fastback":1.72,"hatch":1.89,"wagon":2.09,"van":2.09,"jeep":2.09}
@@ -186,7 +187,12 @@ class BodyStyle:
             if self.body=="van":
                 rise*=clamp((self.roof_height-y)/(self.roof_height-1.03))
             y+=rise*clamp((y-base)/run)
-        return (x*self.width/1.868,y+2*(self.tire_radius-RADIUS),self.longitudinal(z))
+        # Scale the greenhouse, decks and cabin as one assembly above
+        # the fitted arch crown. Hub height and radial clearance stay fixed.
+        y+=2*(self.tire_radius-RADIUS)
+        crown=self.tire_radius*(1+ARCH_RADIUS/RADIUS)
+        y-=max(0,y-crown)*(1-UPPER_SCALE)
+        return (x*self.width/1.868,y,self.longitudinal(z))
 
     def arch(self,z):
         d=wheel_distance(z)
@@ -199,6 +205,10 @@ class BodyStyle:
         y=height-2*(self.tire_radius-RADIUS)
         base,run,rise=self.lift(z)
         return y-rise*clamp((y-base)/(run+rise))
+
+    def sill(self,z):
+        """Keep 105 mm of fixed rocker beneath the moving door."""
+        return max(.367,self.arch(z))
 
     def sedan_post_start(self):
         rear=self.rear-self.backlight_run
@@ -221,10 +231,10 @@ class BodyStyle:
 # Body half-width and beltline read as broad planar facets with a modest
 # tuck, not a chamfered cuboid. z<0 is the front.
 SECTIONS = [
-    (-2.28,.779,.867),(-2.16,.850,.915),(-1.89,.883,.967),(-1.61,.91,.995),
-    (-1.08,.928,1.013),(-.86,.932,1.024),(-.64,.934,1.026),(.03,.931,1.022),
-    (.63,.929,1.026),(1.04,.924,1.031),(1.5,.922,1.037),
-    (1.89,.895,1.045),(2.09,.864,1.037),(2.24,.810,1.012),
+    (-2.28,.779,.867),(-2.16,.850,.899),(-1.89,.883,.931),(-1.61,.91,.948),
+    (-1.08,.928,.959),(-.86,.932,.965),(-.64,.934,.968),(.03,.931,.967),
+    (.63,.929,.962),(1.04,.924,.959),(1.5,.922,.955),
+    (1.89,.885,.944),(2.09,.842,.926),(2.24,.777,.901),
 ]
 # The same fractions join both end panels, decks, windows and roof.
 CROWN=((0,1),(.5,.83),(.89,.46),(1,0))
@@ -250,7 +260,7 @@ def wheel_distance(z):
 
 def flank_x(z,y):
     width,belt=section(z)
-    shoulder=belt-.158
+    shoulder=belt-.136
     return width-.003-.094*((shoulder-y)/(shoulder-.262))**2
 
 
@@ -258,12 +268,22 @@ def side(z,s,low=.262):
     w,b=section(z)
     # Cut the opening out of a continuous curved flank. Every row below
     # the shoulder samples the same cross-section, even at the arch crown.
-    shoulder=b-.158
+    shoulder=b-.136
     flank=[]
     for f in (0,.33,.67,1):
         y=low+(shoulder-low)*f
         flank.append((s*flank_x(z,y),y,z))
     return flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
+
+
+def deck(z):
+    x,y,_=side(z,1)[-1]
+    distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
+    row=crown(x,y,z,.041*clamp(distance/.26))
+    if distance>0:
+        row[2]=row[3]
+        row[4]=row[3]
+    return row
 
 
 def side_x_at(z,y):
@@ -274,16 +294,32 @@ def side_x_at(z,y):
     return profile[-1][0]
 
 
-def trimmed_side(style,z,s):
+def trimmed_side(style,z,s,lod=False):
     low=style.arch(z)
     profile=side(z,s,low)
     # Merge the extra rows into a single flank vertex above the wheels.
     # A full-height end on each side of the arch keeps the molding square.
     if low>.262:
-        trim=[profile[1]]*len(style.trim_rows())
+        trim=[profile[3]]*len(style.trim_rows())
     else:
         taper=0 if style.body=="van" else clamp((wheel_distance(z)-ARCH_RADIUS)/.024)
         trim=[(s*(flank_x(z,y)+d*taper),y,z) for y,d in style.trim_rows()]
+    # The bevel reads on the heavy 4x4 molding. Elsewhere two edges
+    # suffice. Coincident rows share a vertex in the indexed skin.
+    if style.body!="jeep" or abs(z)>.6:
+        trim[1]=trim[2]
+        trim[4]=trim[3]
+    if style.body=="van":
+        trim=[trim[0]]*6
+    if style.body!="van":
+        trim[0]=trim[1]
+        trim[5]=trim[4]
+    profile[2]=profile[3]
+    if lod:
+        profile[4]=profile[5]
+    if style.cuts[0]<=z<=style.cuts[-1]:
+        y=style.sill(z)
+        trim[0]=(s*flank_x(z,y),y,z)
     return [profile[0],*trim,*profile[2:]]
 
 
@@ -315,21 +351,18 @@ def resolve(style):
     # Reserve straight sections between the bends even on a short roof.
     span=end[2]-start[2]
     run=min(.17,style.door_corner_run/span)
-    # Changing the windshield slopes can put the roof midpoint far from
-    # the door cut. Limit the centre post lean to keep both bends gradual.
-    lean=.19*(start[1]-side(middle,1)[-1][1])
-    joint=max((middle-lean-start[2])/span,min(.48,(middle+lean-start[2])/span))
+    # The post sits on the latch line from sill to roof. Both doors
+    # meet the same straight rail at right angles.
+    joint=(middle-start[2])/span
     extended=rear>style.cuts[-1]
     sedan_post=style.body=="sedan" and style.doors==4
-    if extended and not sedan_post:
-        joint=(middle-start[2])/span
-    profile=[(0,0),(run,.034),(joint-run/2,.053),(joint,.054)]
+    profile=[(0,0),(run,.034),(joint-run/2,.054),(joint,.054)]
     if style.doors==4:
         door_end=style.cuts[-1]
         if sedan_post:
             door_end=style.sedan_post_start()
         last=(door_end-start[2])/span
-        profile.extend([(joint+run/2,.053),(last-run,.042 if extended else .034),
+        profile.extend([(joint+run/2,.054),(last-run,.042 if extended else .034),
                         (last,.041 if extended else 0)])
     split=len(profile)-1
     if extended:
@@ -343,12 +376,14 @@ def resolve(style):
     for i in range(0,split+1,3):
         for s,j in ((-1,0),(1,-1)):
             corners[i,s]=roof[i][j]
+            if i not in (0,split):
+                continue
             roof[i][j]=add(roof[i][j],(-s*.030,0,0))
 
     cowl=style.cuts[0]
     hinges=[]
     if style.body!="van":
-        hinges.append(dict(name="hood",pivot=[0,*style.fit((0,1.05,cowl))[1:]],axis=[1,0,0],radians=1.04))
+        hinges.append(dict(name="hood",pivot=[0,*style.fit(deck(cowl)[3])[1:]],axis=[1,0,0],radians=1.04))
     for s in (-1,1):
         for z in style.cuts[:-1]:
             hinges.append(dict(name=style.door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))
@@ -356,18 +391,38 @@ def resolve(style):
     return Layout(style,roof,corners,split,hinges,style.wheels(),style.sign())
 
 
+@dataclass(frozen=True)
+class Stations:
+    # Only the arch lip needs the full curve. The upper flank, glass and
+    # decks share sparse columns at changes of shape and panel boundaries.
+    belt: tuple
+    lip: tuple
+    lod: bool
+
+    def rows(self,style,s):
+        columns={z:trimmed_side(style,z,s,self.lod) for z in self.belt}
+        for z in self.lip:
+            if z in columns:
+                continue
+            axle=min(WHEEL_Z,key=lambda a:abs(a-z))
+            anchor=min((a for a in self.belt if abs(a-axle)<=ARCH_RADIUS+1e-6),key=lambda a:abs(a-z))
+            foot=side(z,s,style.arch(z))[0]
+            shoulder=columns[anchor][8]
+            columns[z]=[foot]*8+[shoulder,*columns[anchor][9:]]
+        return columns
+
+
 def sample_stations(style,lod):
-    rear=style.rear
-    stations={z for z,_,_ in SECTIONS[2:-2]} | set(style.cuts) | {rear}
+    belt={min(SECTIONS[2][0],style.cuts[0]),SECTIONS[-3][0],*style.cuts,style.rear}
     for axle in WHEEL_Z:
-        # Keep the existing door and fender seams. Split only long arcs,
-        # evenly by angle, then run almost vertically down to the sill.
+        belt.update((axle-ARCH_RADIUS,axle,axle+ARCH_RADIUS))
+    lip=set(belt)
+    for axle in WHEEL_Z:
         edge=ARCH_RADIUS*math.cos(math.radians(5))
-        stations.update((axle-ARCH_RADIUS,axle-edge,axle,axle+edge,axle+ARCH_RADIUS))
-        angles=sorted(math.asin((z-axle)/ARCH_RADIUS) for z in stations if abs(z-axle)<ARCH_RADIUS)
+        lip.update((axle-edge,axle+edge))
+        angles=sorted(math.asin((z-axle)/ARCH_RADIUS) for z in lip if abs(z-axle)<ARCH_RADIUS)
         for a,b in zip(angles,angles[1:]):
             steps=math.ceil((b-a)/math.radians(22 if lod else 12))
             for i in range(1,steps):
-                stations.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
-
-    return sorted(stations)
+                lip.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
+    return Stations(tuple(sorted(belt)),tuple(sorted(lip)),lod)

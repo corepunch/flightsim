@@ -18,7 +18,8 @@ def fitted_uv(tile,u,v):
 
 
 class Mesh:
-    def __init__(self,style):
+    def __init__(self,style,distant=False):
+        self.distant = distant
         self.style = style
         self.parts = {}
         self.lookup = {}
@@ -100,28 +101,6 @@ class Mesh:
         capuv = [(a/width+.5,b/length+.5) for a,b in corners]
         for face, face_normal in ((floor,(0,-1,0)),(cap,(0,1,0))):
             self.polygon(tile,face,face_normal,recipe=capuv)
-
-    def ring(self,tile,center,radial_x,radial_y,radius,tube,sides=12,segments=5):
-        """Open toroidal rim, usable for a genuine steering wheel."""
-        axis=unit(cross(radial_x,radial_y))
-        r=[]
-        for i in range(sides):
-            a=math.tau*i/sides
-            d=add(scale(radial_x,math.cos(a)),scale(radial_y,math.sin(a)))
-            row=[]
-            for j in range(segments):
-                b=math.tau*j/segments
-                n=add(scale(d,math.cos(b)),scale(axis,math.sin(b)))
-                row.append((add(add(center,scale(d,radius)),scale(n,tube)),n))
-            r.append(row)
-        for i in range(sides):
-            for j in range(segments):
-                a,normal=r[i][j]
-                b=r[(i+1)%sides][j][0]
-                c=r[(i+1)%sides][(j+1)%segments][0]
-                d=r[i][(j+1)%segments][0]
-                self.polygon(tile,(a,b,c,d),normal)
-
 
 def strip(mesh,tile,outer,inner,out):
     for a,b,c,d in zip(outer,outer[1:],inner[1:],inner):

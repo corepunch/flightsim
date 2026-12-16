@@ -1,5 +1,5 @@
 """The connected exterior and its wheel wells."""
-from .layout import SECTIONS, CROWN, side, side_x_at, trimmed_side, flank_x, crown, sample_stations
+from .layout import WHEEL_Z, SECTIONS, CROWN, section, side, side_x_at, trimmed_side, flank_x, deck, sample_stations
 from .panels import door_skin, framed_glass, hood_skin, flank, along
 from .mesh import strip
 from .vectors import scale, cross, sub, lerp, clamp
@@ -11,7 +11,7 @@ def floor_panel(mesh,face):
     mesh.polygon("floor",face,(0,-1,0),recipe=[(.5-x/1.68,(tail-z)/(tail-nose)) for x,y,z in face])
 
 
-def end_panels(mesh,sign):
+def end_panels(mesh,sign,lod):
     """Continue the bumper and valance around each corner into the fender."""
     style=mesh.style
     front=sign<0
@@ -20,8 +20,8 @@ def end_panels(mesh,sign):
         join=min(join,style.cuts[0])
     for s in (-1,1):
         edge,turn=side(z,s),side(bend,s)
-        flank=trimmed_side(style,join,s)
-        top=edge[4][1] if front else .834
+        flank=trimmed_side(style,join,s,lod)
+        top=edge[4][1] if front else max(.806,style.trim_rows()[-1][0]+style.taillamp_height+.008)
         bottom=top-(style.headlamp_height if front else style.taillamp_height)
         rows=[]
         # The bumper profile has identical heights at the corners and
@@ -36,6 +36,19 @@ def end_panels(mesh,sign):
             outer=(s*(side_x_at(bend,y)+overhang),y,bend)
             rows.append([(0,y,z+sign*projection),(s*x*.6,y,z+sign*projection),
                          flat,lerp(corner,flat,.32),lerp(corner,outer,.21),outer,flank[index]])
+        # No intermediate samples on a straight bumper run. Keep both
+        # chrome returns close up and reduce the distant corner to a bend.
+        for row in rows:
+            row[1]=row[0]
+            row[3]=row[2]
+            if lod:
+                row[4]=row[5]
+        for i,j in ((2,3),(5,4)):
+            rows[i][3:-1]=rows[j][3:-1]
+        # Raise only the exposed apron. The flat floor still meets the
+        # chassis at the same height and the bumper stays level.
+        if not front:
+            rows[0]=[(x,y+.093*clamp((q-join)/.305),q) for x,y,q in rows[0]]
         lamp=len(rows)
         for y,index in ((bottom,7),(top,8)):
             x=s*side_x_at(z,y)
@@ -67,7 +80,7 @@ def end_panels(mesh,sign):
                 else:
                     mesh.polygon("paint",face,out)
         border=rows[0]+[(s*.64,.262,join),(0,.262,join)]
-        middle=(s*.38,.262,bend)
+        middle=(s*.38,rows[0][-2][1],bend)
         for a,b in zip(border,border[1:]+border[:1]):
             floor_panel(mesh,(middle,a,b))
 
@@ -78,6 +91,11 @@ def shade_flank(mesh,s,row):
     # actual bevel normals on the projecting black molding.
     def sample(y,z):
         return mesh.style.fit((s*flank_x(z,y),y,z))
+    # The upper crease belongs to the side sheet even where the cowl
+    # crosses it. Its tangent must not turn along a door cut.
+    rail=row[-1]
+    slope=(section(rail[2]+.001)[0]-section(rail[2]-.001)[0])/.002
+    mesh.flank_normals[mesh.position(rail)]=(s,.85,-slope)
     for i,point in enumerate(row[:-3]):
         x,y,z=point
         if 2<=i<=5 and abs(x)>flank_x(z,y)+1e-6:
@@ -96,33 +114,36 @@ def shell(mesh,layout,lod):
     style=mesh.style
     front,rear=style.cuts[0],style.rear
 
-    stations=sample_stations(style,lod)
-    for s in (-1,1):
-        for z in stations:
-            if min(front,SECTIONS[2][0])<z<SECTIONS[-3][0]:
-                shade_flank(mesh,s,trimmed_side(style,z,s))
-        for z,q in zip(stations,stations[1:]):
+    grid=sample_stations(style,lod)
+    stations=grid.belt
+    flanks={s:grid.rows(style,s) for s in (-1,1)}
+    for s,rows in flanks.items():
+        for z in stations[1:]:
+            if z>=SECTIONS[-3][0]:
+                break
+            shade_flank(mesh,s,rows[z])
+        for z,q in zip(grid.lip,grid.lip[1:]):
             if q>SECTIONS[-3][0]:
-                continue  # The rear corner already belongs to end_panels.
-            a,b=trimmed_side(mesh.style,z,s),trimmed_side(mesh.style,q,s)
-            if not mesh.style.door(s,z):
+                break
+            a,b=rows[z],rows[q]
+            if not style.door(s,z):
                 flank(mesh,s,a,b,z,q)
-            left=[a[0],(s*.64,a[0][1],z),(s*.64,.262,z),(0,.262,z)]
-            right=[b[0],(s*.64,b[0][1],q),(s*.64,.262,q),(0,.262,q)]
-            for i in range(3):
-                face=(left[i],right[i],right[i+1],left[i+1])
-                if i==2 or (i==0 and a[0][1]==b[0][1]==.262):
-                    floor_panel(mesh,face)
-                else:
-                    mesh.polygon("rubber",face,(s,0,0) if i==1 else (0,-1,0))
+            left,right=(s*.64,a[0][1],z),(s*.64,b[0][1],q)
+            face=(a[0],b[0],right,left)
+            if a[0][1]==b[0][1]==.262:
+                floor_panel(mesh,face)
+            else:
+                mesh.polygon("rubber",face,(0,-1,0))
+                # Fan the inboard liner to the floor at the hub instead
+                # of continuing every arch edge across the underbody.
+                axle=min(WHEEL_Z,key=lambda t:abs(t-z))
+                mesh.polygon("rubber",(left,right,(s*.64,.262,axle)),(s,0,0))
+        floor=[z for z in grid.lip if z<=SECTIONS[-3][0] and (rows[z][0][1]==.262 or z in WHEEL_Z)]
+        for z,q in zip(floor,floor[1:]):
+            floor_panel(mesh,[(s*.64,.262,z),(s*.64,.262,q),(0,.262,q),(0,.262,z)])
 
     for sign in (-1,1):
-        end_panels(mesh,sign)
-
-    def deck(z):
-        x,y,_=side(z,1)[-1]
-        distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
-        return crown(x,y,z,.041*clamp(distance/.26))
+        end_panels(mesh,sign,lod)
 
     decks=[SECTIONS[0][0],SECTIONS[1][0],*stations,SECTIONS[-2][0],SECTIONS[-1][0]]
     nose=[deck(z) for z in decks if z<=front]
@@ -141,6 +162,10 @@ def shell(mesh,layout,lod):
     body["cabinStart"]=len(body["indices"])
 
     roof,corners,split=layout.roof,layout.corners,layout.split
+    if lod:
+        roof=[[r[0],r[0],r[0],r[3],r[-1],r[-1],r[-1]] for r in roof]
+    else:
+        roof=[[r[0],r[1],r[3],r[3],r[3],r[-2],r[-1]] for r in roof]
     for a,b in zip(roof,roof[1:]):
         for i in range(len(a)-1):
             mesh.polygon(mesh.roof,(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
@@ -152,7 +177,7 @@ def shell(mesh,layout,lod):
     for s in (-1,1):
         for n,(z,q) in enumerate(zip(style.cuts,style.cuts[1:])):
             i=n*3
-            door_skin(mesh,s,stations,roof[i:i+4],z,q,lod,(corners[i,s],corners[i+3,s]))
+            door_skin(mesh,s,grid,flanks[s],roof[i:i+4],z,q,lod,(corners[i,s],corners[i+3,s]))
         if layout.extended:
             sill=[side(z,s)[-1] for z in stations if style.cuts[-1]<=z<=rear]
             header=[r[0 if s<0 else -1] for r in roof[split:]]

@@ -1,6 +1,6 @@
 """Door contours, glass and hood reveals."""
 import math
-from .layout import trimmed_side, wheel_distance, ARCH_RADIUS
+from .layout import wheel_distance, ARCH_RADIUS
 from .mesh import strip
 from .vectors import add, sub, scale, unit, cross, dot, lerp
 
@@ -17,18 +17,23 @@ def frame_edge(mesh,edge,a,b,out):
 
 
 def pane(mesh,inside,out,shift):
+    if mesh.distant or mesh.style.body=="jeep":
+        mesh.polygon("window",inside,out)
+        return
+    center=tuple(sum(v)/len(inside) for v in zip(*inside))
     if mesh.style.body=="van":
         # A visible rubber gasket wraps the side glass and windscreens.
-        center=tuple(sum(v)/len(inside) for v in zip(*inside))
         gasket=[lerp(p,center,.032) for p in inside]
-        strip(mesh,"rubber",[*inside,inside[0]],[*gasket,gasket[0]],out)
-        inside=gasket
+        inset=[sub(p,scale(out,shift)) for p in gasket]
+        strip(mesh,"rubber",[*inside,inside[0]],[*inset,inset[0]],out)
+        mesh.polygon("window",inset,out)
+        return
     inset=[sub(p,scale(out,shift)) for p in inside]
     for i,a in enumerate(inside):
         j=(i+1)%len(inside)
         edge=sub(inside[j],a)
         lip=cross(edge,out)
-        if dot(lip,sub(inside[(j+1)%len(inside)],a))<0:
+        if dot(lip,sub(center,a))<0:
             lip=scale(lip,-1)
         mesh.polygon("rubber",(a,inside[j],inset[j],inset[i]),lip)
     mesh.polygon("window",inset,out)
@@ -45,9 +50,23 @@ def rear_glass_foot(style,left,foot,head):
 def framed_glass(mesh,bottom,top,out,posts,solid=False):
     """The windshield and backlight share their outer posts with the doors."""
     poly=(bottom[0],bottom[-1],top[-1],top[0])
-    margin=.09 if mesh.style.body=="van" and out[0] else .15
+    if out[2]:
+        # Follow the deck crown at the centre so the dashboard stays
+        # below the recessed glass. Fan the pane from this same point.
+        mid=len(bottom)//2
+        foot=lerp(bottom[mid],top[len(top)//2],.075)
+        base_left,base_right=[bilinear(poly,u,.075) for u in (.03,.97)]
+        right,left=[bilinear(poly,u,.94) for u in (.97,.03)]
+        frame_edge(mesh,bottom[:mid+1],base_left,foot,out)
+        frame_edge(mesh,bottom[mid:],foot,base_right,out)
+        frame_edge(mesh,(poly[1],posts[1],poly[2]),base_right,right,out)
+        frame_edge(mesh,top[::-1],right,left,out)
+        frame_edge(mesh,(poly[3],posts[0],poly[0]),left,base_left,out)
+        pane(mesh,[foot,base_right,right,left,base_left],out,.013)
+        return
+    margin=.09 if mesh.style.body=="van" else .15
     def trailing(u):
-        if not out[0] or solid:
+        if solid:
             return .945
         left,right=lerp(poly[0],poly[3],u),lerp(poly[1],poly[2],u)
         # Keep a viable quarter light on short coupes with a raked roof.
@@ -56,7 +75,7 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
         return max(.60,(edge-left[2])/(right[2]-left[2]))
     inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(trailing(margin),margin),
                                            (trailing(1-margin),1-margin),(.055,1-margin))]
-    if out[0] and not solid:
+    if not solid:
         inside[1]=rear_glass_foot(mesh.style,inside[0],inside[1],inside[2])
     edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
@@ -80,11 +99,6 @@ def along(origin,target,run):
     return add(origin,scale(unit(sub(target,origin)),run))
 
 
-def strip(mesh,tile,outer,inner,out):
-    for a,b,c,d in zip(outer,outer[1:],inner[1:],inner):
-        mesh.polygon(tile,(a,b,c,d),out)
-
-
 def door_glass(mesh,s,bottom,peaks,header,steps):
     # The glass follows the door contour with a smaller inner bend. Pair
     # the samples so each painted corner stays the same width around it.
@@ -96,6 +110,9 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
         foot[-1]=rear_glass_foot(mesh.style,foot[0],foot[1],head[1])
     curves=[]
     for i,j in ((0,-1),(-1,0)):
+        if header[i]==peaks[i]:
+            curves.append([head[i],along(head[i],head[j],mesh.style.door_corner_run/2)])
+            continue
         run=.65*math.dist(header[i],peaks[i])
         start=along(head[i],foot[i],run)
         end=along(head[i],head[j],run)
@@ -122,17 +139,23 @@ def door_offset(style,s,z,start,end):
     return (s*.0015,0,dz*.5 if z in style.cuts[1:-1] else dz)
 
 
-def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
-    cuts=[z for z in stations if start<=z<=end]
+def door_skin(mesh,s,grid,rows,rails,start,end,lod,peaks):
+    cuts=[z for z in grid.lip if start<=z<=end]
     gap=mesh.style.door_gap
-    sides=[trimmed_side(mesh.style,z,s) for z in cuts]
+    sides=[rows[z][:] for z in cuts]
+    # The rocker belongs to the chassis. Above the tire the sill and
+    # wheel opening meet, so there is no vertical strip to draw there.
+    for a,b in zip(sides,sides[1:]):
+        mesh.polygon("paint",(a[0],b[0],b[1],a[1]),(s,0,0))
+    for row in sides:
+        row[0]=row[1]
     offsets=[door_offset(mesh.style,s,z,start,end) for z in cuts]
     top=[rail[0 if s<0 else -1] for rail in rails]
     # The reveal follows the wheel opening, both pillars and the roof.
     # The edges coincide at their corners, including the molding bevels.
     # A cab door begins on the steep forward arc. Shift its bottom
     # corner along the opening as well as across the panel gap.
-    hem=[(dx,gap+mesh.style.arch(z+dz)-mesh.style.arch(z),dz)
+    hem=[(dx,gap+mesh.style.sill(z+dz)-mesh.style.sill(z),dz)
          for z,(dx,_,dz) in zip(cuts,offsets)]
     bottom=door_rim(mesh,s,[row[0] for row in sides],hem)
     steps=2 if lod else 4
@@ -142,25 +165,37 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
     for i,j,z in ((0,1,start),(-1,-2,end)):
         row=sides[i]
         move=offsets[i]
-        run=mesh.style.door_corner_run*(.5 if z in mesh.style.cuts[1:-1] else 1)
-        tip=along(peaks[i],row[-1],run)
-        sides[i]=door_rim(mesh,s,row,[hem[i]]+[move]*(len(row)-1))
-        outer=arc(tip,peaks[i],top[j],steps)
-        mesh.polygon(mesh.frame,[top[i],*outer],(s,0,0))
+        center=z in mesh.style.cuts[1:-1]
+        tip=peaks[i] if center else along(peaks[i],row[-1],mesh.style.door_corner_run)
+        sides[i]=door_rim(mesh,s,row,[hem[i]]*2+[move]*(len(row)-2))
+        # Samples on the arch share the upper part of the pillar column.
+        for nearby in sides[1:-1]:
+            if nearby[-1]==row[-1]:
+                nearby[8:]=sides[i][8:]
         peak=add(peaks[i],add(move,(0,-gap,0)))
         inner_peaks.append(peak)
-        inner=arc(add(tip,move),peak,add(top[j],(s*.0015,-gap,0)),steps)
+        rail=add(top[j],(s*.0015,-gap,0))
+        if center:
+            outer=[tip,top[j]]
+            inner=[peak,rail]
+        else:
+            outer=arc(tip,peaks[i],top[j],steps)
+            inner=arc(add(tip,move),peak,rail,steps)
+            mesh.polygon(mesh.frame,[top[i],*outer],(s,0,0))
         outer_curves.append(outer)
         inner_curves.append(inner)
         mesh.polygon("rubber",(row[-1],tip,inner[0],sides[i][-1]),(s,0,0))
     header=inner_curves[0]+inner_curves[1][::-1]
     mesh.panel_seal(outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
     for row,point in zip(sides,bottom):
-        row[0]=point
+        if row[0]==row[7]:
+            row[:8]=[point]*8
+        else:
+            row[0]=row[1]=point
     mesh.panel=mesh.style.door(s,start)
     for a,b,z,q in zip(sides,sides[1:],cuts,cuts[1:]):
         flank(mesh,s,a,b,z,q)
-    door_glass(mesh,s,[row[-1] for row in sides],inner_peaks,header,steps)
+    door_glass(mesh,s,[row[-1] for z,row in zip(cuts,sides) if z in grid.belt],inner_peaks,header,steps)
     mesh.panel=None
 
 
@@ -168,7 +203,8 @@ def flank(mesh,s,a,b,z,q):
     on_sill=mesh.style.body!="van" and min(wheel_distance(z),wheel_distance(q))>=ARCH_RADIUS
     for i in range(len(a)-1):
         band=2<=i<=4 and on_sill
-        mesh.polygon("molding" if band else "paint",(a[i],b[i],b[i+1],a[i+1]),(s,0,0))
+        face=(a[i],b[i],b[i+1],a[i+1])
+        mesh.polygon("molding" if band else "paint",face,(s,0,0))
 
 
 def hood_skin(mesh,rings):

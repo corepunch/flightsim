@@ -20,7 +20,7 @@ def render_mesh(lod,style=BodyStyle()):
 
 def tessellate(layout,lod):
     style=layout.style
-    m=Mesh(style)
+    m=Mesh(style,lod)
     shell(m,layout,lod)
     for part in m.parts.values():
         part["shellIndexCount"]=len(part["indices"])
