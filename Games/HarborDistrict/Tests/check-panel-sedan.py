@@ -483,6 +483,17 @@ class PanelSedan(unittest.TestCase):
     def test_lineup(self):
         styles=dict(cooker.lineup())
         self.assertEqual(len(styles),10)
+        directory=ROOT/"Data/Vehicles/Lineup"
+        fleet=json.loads((directory/"fleet.json").read_text())
+        self.assertEqual([model["id"] for model in fleet],list(styles))
+        for model in fleet:
+            name=model["id"]
+            body=json.loads((directory/(name+".json")).read_text())
+            self.assertEqual(model["centers"],body["wheelCenters"])
+            self.assertEqual(model["radius"],styles[name].tire_radius)
+            self.assertEqual(model["halfSize"][0],styles[name].width/2)
+            self.assertEqual(model["halfSize"][1],max(abs(z) for part in body["farParts"]
+                                                       for z in part["positions"][2::3]))
         self.assertEqual(len(set(styles.values())),10)
         self.assertEqual({s.body for s in styles.values()},set(layout.CABIN_END))
         self.assertEqual({s.doors for s in styles.values()},{2,4})

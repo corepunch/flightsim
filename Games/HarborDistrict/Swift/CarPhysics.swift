@@ -15,7 +15,7 @@ struct CarControls {
     var clearance: Float = .infinity
 }
 
-private final class Sedan {
+private final class Chassis {
     let node = SCNNode()
     let vehicle: SCNPhysicsVehicle
     let body: SCNPhysicsBody
@@ -26,16 +26,24 @@ private final class Sedan {
     var controls = CarControls(steering:0,drive:0,brake:0)
     var position = Vec.zero
     var yaw: Float = 0, speed: Float = 0
-    private static let height: Float = 0.52
+    private let height: Float
+    private let model: CarModel
     private static let curbMass: Float = 1450
 
-    init(_ car: Car, scene: SCNScene, driver: CarPhysics.Driver?, replacing previous: Sedan?) {
+    init(_ car: Car, scene: SCNScene, driver: CarPhysics.Driver?, replacing previous: Chassis?) {
         hasDriver = driver != nil
-        let box = SCNBox(width:1.82,height:0.68,length:4.42,chamferRadius:0.12)
+        model = car.model
+        height = 0.52+model.lift
+        let box = SCNBox(width:CGFloat(2*model.halfSize.x-0.08),height:0.68,
+                         length:CGFloat(2*model.halfSize.y-0.38),chamferRadius:0.12)
         body = SCNPhysicsBody(type:.dynamic,shape:SCNPhysicsShape(geometry:box,options:nil))
         let mass = Self.curbMass + (driver?.mass ?? 0)
         body.mass = CGFloat(mass)
-        massOffset = driver.map { ($0.center - [0,Self.height,0])*($0.mass/mass) } ?? .zero
+        if let driver {
+            massOffset = (driver.center - [0,height,0])*(driver.mass/mass)
+        } else {
+            massOffset = .zero
+        }
         body.centerOfMassOffset = SCNVector3(massOffset)
         body.damping = 0.02
         body.angularDamping = 0.6
@@ -44,19 +52,19 @@ private final class Sedan {
         body.collisionBitMask = 1
         node.physicsBody = body
         scene.rootNode.addChildNode(node)
-        hubs = Car.centers.map { _ in SCNNode() }
+        hubs = model.centers.map { _ in SCNNode() }
         var wheels: [SCNPhysicsVehicleWheel] = []
         let stiffness: Float = 32
         // SceneKit normalizes spring and damper rates by chassis mass.
         // Keep the actual springs and their unloaded geometry unchanged.
         let rateScale = Self.curbMass/mass
         let sag = 9.81 / (4*stiffness)
-        for (center,hub) in zip(Car.centers,hubs) {
-            hub.simdPosition = center - [0,Self.height,0]
+        for (center,hub) in zip(model.centers,hubs) {
+            hub.simdPosition = center - [0,height,0]
             node.addChildNode(hub)
             let wheel = SCNPhysicsVehicleWheel(node:hub)
             wheel.connectionPosition = SCNVector3(hub.simdPosition - massOffset + [0,0.28-sag,0])
-            wheel.radius = CGFloat(Car.radius)
+            wheel.radius = CGFloat(model.radius)
             wheel.suspensionRestLength = 0.28
             wheel.maximumSuspensionTravel = 18
             wheel.suspensionStiffness = CGFloat(stiffness*rateScale)
@@ -86,7 +94,7 @@ private final class Sedan {
         if let driver, driver.sittingDown {
             // Apply the seat impulse once. The lever arm runs from the
             // combined center of mass to the driver in world axes.
-            let arm = node.simdOrientation.act(driver.center - [0,Self.height,0] - massOffset)
+            let arm = node.simdOrientation.act(driver.center - [0,height,0] - massOffset)
             let impulse = SIMD3<Float>(0,-driver.mass*driver.landingSpeed,0)
             body.applyForce(SCNVector3(impulse),at:SCNVector3(arm),asImpulse:true)
         }
@@ -104,7 +112,7 @@ private final class Sedan {
         node.simdEulerAngles = [0,-yaw,0]
         // The solver positions the mass center. The surveyed position
         // and wheel mounts stay fixed relative to the unloaded chassis.
-        node.simdPosition = SIMD3<Float>(position.x,Self.height,position.y) + node.simdOrientation.act(massOffset)
+        node.simdPosition = SIMD3<Float>(position.x,height,position.y) + node.simdOrientation.act(massOffset)
         body.resetTransform()
         let velocity = forward(yaw)*speed
         body.velocity = SCNVector3(SIMD3<Float>(velocity.x,0,velocity.y))
@@ -121,7 +129,7 @@ private final class Sedan {
     func apply(step: Float) {
         // Adding a driver does not increase engine or brake force.
         for i in hubs.indices {
-            let front = Car.centers[i].z < 0
+            let front = model.centers[i].z < 0
             vehicle.setSteeringAngle(front ? -CGFloat(controls.steering) : 0,forWheelAt:i)
             vehicle.applyEngineForce(CGFloat(-Self.curbMass*controls.drive/4),forWheelAt:i)
             let bias: Float = front ? 0.3 : 0.2
@@ -163,7 +171,7 @@ private final class Sedan {
         root.columns.3 = [position.x,0,position.y,1]
         let inverse = simd_inverse(root)
         var local = inverse * node.presentation.simdWorldTransform
-        local.columns.3 -= local.columns.1 * Self.height
+        local.columns.3 -= local.columns.1 * height
         return CarRide(body:local,wheels:hubs.map { inverse * $0.presentation.simdWorldTransform })
     }
 }
@@ -175,19 +183,19 @@ final class CarPhysics: NSObject, SCNSceneRendererDelegate {
     /// body through the handoff to driving until the player parks again.
     struct Driver {
         let carID: String
-        let seat: Vec
+        let seat: SIMD3<Float>
         let sittingDown: Bool
         let mass: Float = 120
         let landingSpeed: Float = 1.35
-        var center: SIMD3<Float> { [seat.x,0.84,seat.y] }
+        var center: SIMD3<Float> { seat + [0,0.14,0] }
     }
 
     private let scene = SCNScene()
     private let renderer = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
-    private var sedans: [String:Sedan] = [:]
+    private var chassisByID: [String:Chassis] = [:]
     private var time: Double = 1
 
-    func ride(for id: String) -> CarRide? { sedans[id]?.ride }
+    func ride(for id: String) -> CarRide? { chassisByID[id]?.ride }
 
     override init() {
         super.init()
@@ -204,11 +212,11 @@ final class CarPhysics: NSObject, SCNSceneRendererDelegate {
 
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         let step = Float(scene.physicsWorld.timeStep)
-        for sedan in sedans.values { sedan.apply(step:step) }
+        for chassis in chassisByID.values { chassis.apply(step:step) }
     }
 
     func renderer(_ renderer: SCNSceneRenderer, didSimulatePhysicsAtTime time: TimeInterval) {
-        for sedan in sedans.values { sedan.read() }
+        for chassis in chassisByID.values { chassis.read() }
     }
 
     func step(_ cars: inout [Car], dt: Float, driver: Driver? = nil, controls: (inout Car) -> CarControls?) {
@@ -217,37 +225,37 @@ final class CarPhysics: NSObject, SCNSceneRendererDelegate {
         for i in cars.indices {
             guard let input = controls(&cars[i]) else { continue }
             let car = cars[i]
-            let sedan: Sedan
+            let chassis: Chassis
             let load = driver?.carID == car.id ? driver : nil
-            let active = sedans[car.id]
+            let active = chassisByID[car.id]
             if let active, active.hasDriver == (load != nil) {
-                sedan = active
-                let moved = sedan.position != car.position || sedan.yaw != car.yaw
-                if moved || sedan.speed != car.speed {
-                    if !moved && car.speed == 0 { sedan.stop() }
-                    else { sedan.place(car) }
+                chassis = active
+                let moved = chassis.position != car.position || chassis.yaw != car.yaw
+                if moved || chassis.speed != car.speed {
+                    if !moved && car.speed == 0 { chassis.stop() }
+                    else { chassis.place(car) }
                     changed = true
                 }
             } else {
-                sedan = Sedan(car,scene:scene,driver:load,replacing:active)
-                sedans[car.id] = sedan
+                chassis = Chassis(car,scene:scene,driver:load,replacing:active)
+                chassisByID[car.id] = chassis
                 changed = true
             }
-            sedan.controls = input
-            sedan.index = i
+            chassis.controls = input
+            chassis.index = i
         }
-        for (id,sedan) in sedans where sedan.index == nil {
-            sedan.remove(from:scene)
-            sedans.removeValue(forKey:id)
+        for (id,chassis) in chassisByID where chassis.index == nil {
+            chassis.remove(from:scene)
+            chassisByID.removeValue(forKey:id)
             changed = true
         }
         // Publish new bodies and collision corrections before the wheel rays run.
         if changed { SCNTransaction.flush() }
         time += Double(dt)
         renderer.update(atTime:time)
-        for sedan in sedans.values {
-            if let i = sedan.index { sedan.update(&cars[i]) }
-            sedan.index = nil
+        for chassis in chassisByID.values {
+            if let i = chassis.index { chassis.update(&cars[i]) }
+            chassis.index = nil
         }
     }
 }

@@ -37,17 +37,17 @@ final class VehicleOcclusion {
         }
     }
 
-    func update(poses: [simd_float4x4], pan: Pan, eye: SIMD3<Float>) {
-        let nearby = poses.compactMap { pose -> (Float,simd_float4x4)? in
+    func update(poses: [(simd_float4x4,Pan)], eye: SIMD3<Float>) {
+        let nearby = poses.compactMap { pose,pan -> (Float,simd_float4x4,Pan)? in
             let d = simd_distance(pose.columns.3, SIMD4(eye,1))
-            return d < 42 ? (d,pose) : nil
+            return d < 42 ? (d,pose,pan) : nil
         }.sorted { $0.0 < $1.0 }
         // Fade before the next car takes a slot in dense traffic.
         let range = nearby.count > Self.limit ? nearby[Self.limit].0 : 42
         for i in 0..<Self.limit {
             var transform = simd_float4x4(diagonal:.zero)
             if i < nearby.count {
-                let (distance,pose) = nearby[i]
+                let (distance,pose,pan) = nearby[i]
                 transform = simd_inverse(pose)
                 transform.columns.3 -= SIMD4(pan.center,0)
                 // Pack the extent and fade into the unused last row of

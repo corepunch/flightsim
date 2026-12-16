@@ -47,14 +47,21 @@ private enum VehicleArtError: Error {
 }
 
 final class VehicleArt {
-    /// All traffic shares the same cooked body and set of interchangeable wheels.
-    static func requiredSedan() -> VehicleArt {
-        let path = "Games/HarborDistrict/Data/Vehicles"
-        let base = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main.resourceURL! :
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let directory = base.appendingPathComponent(path, isDirectory:true)
-        do { return try VehicleArt(directory:directory) }
-        catch { fatalError("Invalid required vehicle at \(directory.path): \(error)") }
+    /// Streamed cars share one mesh per body and one set of source maps.
+    final class Library {
+        private var models = [String:VehicleArt]()
+        fileprivate var images = [URL:CGImage]()
+        fileprivate var signs: [SCNMaterialProperty]?
+
+        func required(_ model: CarModel) -> VehicleArt {
+            if let art = models[model.id] { return art }
+            do {
+                let directory = try HarborData.dataDirectory().appendingPathComponent("Vehicles")
+                let art = try VehicleArt(directory:directory,profile:model,library:self)
+                models[model.id] = art
+                return art
+            } catch { fatalError("Invalid vehicle \(model.id): \(error)") }
+        }
     }
 
     enum Panel: String, Decodable, CaseIterable {
@@ -81,20 +88,23 @@ final class VehicleArt {
     }
     private var paintedBodies: [FinishKey: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
 
-    convenience init(directory: URL) throws {
-        try self.init(model:directory.appendingPathComponent("harbor-panel-sedan.json"),materials:directory)
-        // Traffic currently drives on the sedan's physical chassis.
-        guard radius == Car.radius, wheelCenters == Car.centers, hinges.count == Panel.allCases.count
+    convenience init(directory: URL, profile: CarModel = .sedan, library: Library = Library()) throws {
+        let sedan = profile.id == CarModel.sedan.id
+        let folder = sedan ? directory : directory.appendingPathComponent("Lineup")
+        try self.init(model:folder.appendingPathComponent(profile.id+".json"),materials:directory,library:library)
+        guard radius == profile.radius, wheelCenters == profile.centers,
+              let pivot = hinges[.frontLeft]?.pivot, distance(Vec(pivot.x,pivot.z),profile.hinge)<0.001,
+              !sedan || hinges.count == Panel.allCases.count
         else { throw VehicleArtError.malformedMesh }
     }
 
     /// Independent body profiles reuse the same material library.
-    convenience init(model: URL, materials: URL) throws {
+    convenience init(model: URL, materials: URL, library: Library = Library()) throws {
         let data = try Data(contentsOf:model)
-        try self.init(mesh:JSONDecoder().decode(VehicleMesh.self,from:data),directory:materials,modelFolder:model.deletingLastPathComponent())
+        try self.init(mesh:JSONDecoder().decode(VehicleMesh.self,from:data),directory:materials,modelFolder:model.deletingLastPathComponent(),library:library)
     }
 
-    private init(mesh: VehicleMesh, directory: URL, modelFolder: URL) throws {
+    private init(mesh: VehicleMesh, directory: URL, modelFolder: URL, library: Library) throws {
         let panels = Set(mesh.hinges.map(\.name))
         let doors = panels.subtracting([.hood])
         guard mesh.version == 3, doors == [.frontLeft,.frontRight] || doors == [.frontLeft,.frontRight,.rearLeft,.rearRight],
@@ -147,9 +157,11 @@ final class VehicleArt {
         let shared = directory.appendingPathComponent("Shared")
         func sharedMap(_ name: String, width: Int, height: Int = 256) throws -> CGImage {
             let path = shared.appendingPathComponent(name)
+            if let map = library.images[path] { return map }
             guard let source = CGImageSourceCreateWithURL(path as CFURL, nil),
                   let map = CGImageSourceCreateImageAtIndex(source, 0, nil),
                   map.width == width, map.height == height else { throw VehicleArtError.missingAtlas }
+            library.images[path] = map
             return map
         }
         sideGraphic = mesh.sideGraphic
@@ -158,7 +170,7 @@ final class VehicleArt {
             else { throw VehicleArtError.malformedMesh }
         }
         let sheet = try sharedMap("Logos.png",width:512,height:1024)
-        signs = try Livery.allCases.map { livery in
+        signs = try library.signs ?? Livery.allCases.map { livery in
             let i = livery.rawValue
             let cell = CGRect(x:i%2*256,y:i/2*128,width:256,height:128)
             guard let image = sheet.cropping(to:cell) else { throw VehicleArtError.missingAtlas }
@@ -166,6 +178,7 @@ final class VehicleArt {
             map.mipFilter = .linear
             return map
         }
+        library.signs = signs
         var textures: [VehicleMaterial:CGImage] = [
             .interior:try sharedMap("upholstery.jpg",width:128,height:128), .fascia:fascia, .tail:tail,
             .underbody:try sharedMap("underbody.jpg",width:128)
@@ -485,7 +498,7 @@ final class VehicleArt {
 
     private func apply(_ finish: FinishKey, to material: SCNMaterial) {
         var uniforms = ""
-        var layers = ""
+        var logo = ""
         if let livery = finish.livery, var rect = sideGraphic {
             if livery == .police { rect.z = min(rect.z,0.42) }
             // Reverse the far side so both signs read left to right.
@@ -496,16 +509,17 @@ final class VehicleArt {
             float3 signRect;
 
             """
-            layers += """
+            logo = """
             float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;
             constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
             float4 ink = companySign.sample(signSampler,signUV);
             if (abs(panelPoint.x)>0.68) {
-                _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a);
+                _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a*printOpacity);
             }
 
             """
         }
+        var layers = ""
         if finish.wear != .clean {
             // Use the same fine mineral grain as the street materials.
             // One model-space sample field follows the hinges and both LODs.
@@ -519,7 +533,7 @@ final class VehicleArt {
             float4 roadProfile;
 
             """
-            layers += """
+            layers = """
             constexpr sampler roadSampler(filter::linear,mip_filter::linear,address::repeat);
             float age = roadProfile.w;
             float r = roadProfile.z;
@@ -528,29 +542,37 @@ final class VehicleArt {
             float sill = panelPoint.y-(2.0*r-0.418);
             float lip = length(float2(nearest,max(0.0,panelPoint.y-r)))-1.13235*r;
             float side = smoothstep(0.65,0.82,abs(panelPoint.x));
-            float arch = side*(1.0-smoothstep(0.02,0.19,abs(lip)));
-            float low = 1.0-smoothstep(0.06,0.78,sill);
-            float edge = max(arch,1.0-smoothstep(0.04,0.24,sill));
+            float arch = side*(1.0-smoothstep(0.0,0.11,abs(lip)));
+            float low = 1.0-smoothstep(0.0,0.55,sill);
+            float edge = max(arch,1.0-smoothstep(0.0,0.10,sill));
             float2 uv = float2(panelPoint.z + 0.63*panelPoint.x,panelPoint.y);
             uv += float2(0.73,0.39)*age;
-            float broad = roadGrain.sample(roadSampler,uv*float2(0.68,0.94)).g;
-            float fine = roadGrain.sample(roadSampler,uv*2.7).g;
+            // Cross the grain at different angles so the mineral streaks
+            // cannot line up into stripes on long, flat doors.
+            float2 coarseUV = float2(0.8*uv.x-0.6*uv.y,0.6*uv.x+0.8*uv.y);
+            float2 fineUV = float2(0.6*uv.x+0.8*uv.y,0.6*uv.y-0.8*uv.x);
+            float broad = roadGrain.sample(roadSampler,coarseUV*1.35).g;
+            float fine = roadGrain.sample(roadSampler,fineUV*3.1).g;
             float grit = saturate(0.5+3.0*(broad-fine)/max(0.08,broad+fine));
+            float flakes = roadGrain.sample(roadSampler,uv.yx*float2(6.7,5.3)).g;
+            float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));
+            float chips = smoothstep(0.56,0.80,0.6*pits+0.4*grit);
+            printOpacity = 1.0-smoothstep(0.15,1.0,age)*(0.28+0.72*chips);
+            \(logo)
             float spray = side*(1.0-smoothstep(0.0,0.34,abs(lip)));
-            // Retain a layer of road film when distant mip levels average out the grain.
-            float dirt = age*saturate(0.15+0.83*low+0.46*spray+0.24*edge)*(0.36+0.64*grit);
+            float dirt = age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
             float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,dust,dirt);
-            float flakes = roadGrain.sample(roadSampler,uv*float2(6.7,5.3)).g;
-            float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));
-            float corrosion = smoothstep(0.48,1.0,age)*smoothstep(0.55,0.85,grit*0.36+edge*0.57+pits*0.22+low*0.12);
-            float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.47,0.105,0.018),pits);
+            float corrosion = edge*smoothstep(0.48,1.0,age)*smoothstep(0.62,0.91,grit*0.40+edge*0.47+pits*0.18);
+            float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.34,0.078,0.015),pits);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,oxide,corrosion);
             float polish = (1.0-0.72*age)*(1.0-saturate(dirt+corrosion));
             _surface.specular.rgb *= polish;
             _surface.reflective.rgb *= polish;
 
             """
+        } else {
+            layers = logo
         }
         guard !layers.isEmpty else { return }
         material.shaderModifiers?[.surface] = material.shaderModifiers?[.surface]?.replacingOccurrences(
@@ -560,11 +582,25 @@ final class VehicleArt {
             #pragma body
             float3 panelPoint = float3((scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).x,
                                        _surface.diffuseTexcoord.yx);
+            float printOpacity = 1.0;
             \(layers)
             """)
     }
 
     struct Finish {
+        private static func services(for model: CarModel) -> [Livery] {
+            switch model.id {
+            case "regent": return [.taxi,.police,.radio,.news]
+            case "marlin","sirocco": return [.radio,.pizza,.news]
+            case "pico","coral": return [.florist,.pizza,.courier]
+            case "estero": return [.news,.courier,.florist,.transport]
+            case "muelle": return [.transport,.plumbing,.electric,.laundry,.ice]
+            case "bahia": return [.shuttle,.hotel,.transport,.courier]
+            case "cayo","sierra": return [.repair,.tow,.electric]
+            default: return Livery.allCases
+            }
+        }
+
         let paint: UInt32
         let disc: Int
         let livery: Livery?
@@ -573,7 +609,7 @@ final class VehicleArt {
         // Keep a mix of private and service finishes even on a short block.
         private static let mix: [(wear: Wear, marked: Bool)] = [
             (.rusty,false), (.worn,true), (.dusty,false), (.clean,false),
-            (.dusty,true), (.worn,false), (.rusty,false), (.clean,true)
+            (.dusty,false), (.worn,false), (.rusty,true), (.clean,true)
         ]
 
         // Swift seeds its hash per process. A streamed car recovers the
@@ -588,8 +624,13 @@ final class VehicleArt {
                 wear = car.style==0 ? .dusty : .worn
             } else {
                 let slot = Self.mix[(car.style-2) % Self.mix.count]
-                livery = slot.marked ? Livery.allCases[Int((seed >> 16) % UInt(Livery.allCases.count))] : nil
-                wear = slot.wear.allowed(for:livery)
+                wear = slot.wear
+                if slot.marked {
+                    let jobs = Self.services(for:car.model).filter { slot.wear.allowed(for:$0) == slot.wear }
+                    livery = jobs[Int((seed >> 16) % UInt(jobs.count))]
+                } else {
+                    livery = nil
+                }
             }
             paint = livery?.paint ?? Paint.traffic[Int(seed % UInt(Paint.traffic.count))]
             disc = Int((seed / UInt(Paint.traffic.count)) % UInt(VehicleArt.discCount))

@@ -199,7 +199,7 @@ struct PedestrianTests {
                     deepest = left.y
                     precondition(left.y < right.y)
                 }
-                for (hub,center) in zip(ride.wheels,Car.centers) {
+                for (hub,center) in zip(ride.wheels,CarModel.sedan.centers) {
                     precondition(simd_distance(hub.columns.3,SIMD4<Float>(center,1))<0.01)
                 }
             } else {

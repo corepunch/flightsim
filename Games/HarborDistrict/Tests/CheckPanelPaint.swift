@@ -3,7 +3,7 @@ import CoreGraphics
 
 @main struct CheckPanelPaint {
     static func main() throws {
-        let p = VehicleArt.requiredSedan()
+        let p = VehicleArt.Library().required(.sedan)
         precondition(abs(p.floorPan.center.y-0.262)<0.001)
         precondition(abs(p.floorPan.extent.x-0.83445)<0.001 && abs(p.floorPan.extent.y-2.21495)<0.001)
         let teal = p.mount(on:SCNNode())
@@ -135,6 +135,8 @@ import CoreGraphics
         }
         precondition(block.filter { $0.livery != nil }.count==3)
         precondition(block.filter { $0.wear == .rusty }.count==2)
+        precondition(block.contains { $0.wear == .rusty && $0.livery != nil })
+        precondition(block.contains { $0.wear == .clean && $0.livery != nil })
         precondition(Set(block.map(\.wear)) == Set(VehicleArt.Wear.allCases))
         let liveries = VehicleArt.Livery.allCases
         precondition(liveries.count == 16 && Set(liveries.map(\.paint)).count == liveries.count)
@@ -186,18 +188,33 @@ import CoreGraphics
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)
             let names = try FileManager.default.contentsOfDirectory(atPath:path)
-            precondition(Set(names) == Set(files + ["Shared"]), "Unexpected vehicle resources in \(path): \(names)")
+            precondition(Set(names) == Set(files + ["Shared","Lineup"]), "Unexpected vehicle resources in \(path): \(names)")
+            let profiles = try CarModel.lineup(in:directory)
+            precondition(profiles.count == 11)
+            let lineup = profiles.dropLast().map { $0.id+".json" } + ["fleet.json","harbor-fronts.jpg"]
+            let resources = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Lineup").path)
+            precondition(Set(resources) == Set(lineup))
             let maps = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared").path)
             precondition(Set(maps) == Set(shared + ["Wheels"]))
             let discs = (0..<VehicleArt.discCount).map { "Wheels/\($0).png" }
             let faces = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared/Wheels").path)
             precondition(Set(faces.map { "Wheels/" + $0 }) == Set(discs))
-            for name in files + (shared + discs).map({ "Shared/" + $0 }) {
+            for name in files + lineup.map({ "Lineup/" + $0 }) + (shared + discs).map({ "Shared/" + $0 }) {
                 let built = try Data(contentsOf:directory.appendingPathComponent(name))
                 let original = try Data(contentsOf:source.appendingPathComponent(name))
                 precondition(built == original, "Stale vehicle resource: \(name)")
             }
-            _ = try VehicleArt(directory:directory)
+            let library = VehicleArt.Library()
+            for model in profiles {
+                let art = try VehicleArt(directory:directory,profile:model,library:library)
+                let mounted = art.mount(on:SCNNode(),livery:.plumbing,wear:.rusty)
+                art.setOpening(1,for:.frontLeft,on:mounted)
+                for group in [mounted.near,mounted.far] {
+                    let shader = body(group).firstMaterial!.shaderModifiers![.surface]!
+                    precondition(shader.contains("ink.a*printOpacity") && shader.contains("corrosion = edge*"))
+                    precondition(group.childNodes.contains { $0.simdOrientation.angle>0.1 })
+                }
+            }
         }
 
         let world = try World(content: Data(contentsOf:URL(fileURLWithPath:base + "missions.json")))
@@ -216,7 +233,7 @@ import CoreGraphics
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
             }!
-            let nose = forward(car.yaw)*(Car.wheelbase/2)
+            let nose = forward(car.yaw)*(CarModel.sedan.wheelbase/2)
             let front = world.city.surface(car.position+nose,from:car.travelHeight)
             let rear = world.city.surface(car.position-nose,from:car.travelHeight)
             precondition(abs(root.simdPosition.y-(front+rear)/2) < 0.02)

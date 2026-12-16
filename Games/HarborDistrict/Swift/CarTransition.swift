@@ -1,7 +1,7 @@
 import Foundation
 
 extension Car {
-    /// Sedan coordinates use +X to the driver's right and -Z toward the hood.
+    /// Vehicle coordinates use +X to the driver's right and -Z toward the hood.
     func worldPoint(_ offset: Vec) -> Vec {
         let nose = forward(yaw)
         return position + Vec(-nose.y,nose.x)*offset.x - nose*offset.y
@@ -16,7 +16,9 @@ extension Car {
     /// then the shorter clear route around either bumper.
     func approach(from start: Vec, to stance: Vec, clear: (Vec) -> Bool) -> [Vec]? {
         let origin = localPoint(start)
-        let corners: [Vec] = [[1.48,-2.86],[-1.48,-2.86],[1.48,2.86],[-1.48,2.86]]
+        let extent = model.halfSize + Vec(0.53,0.46)
+        let bounds = model.halfSize + Vec(0.35,0.29)
+        let corners = [extent*Vec(1,-1),-extent,extent,extent*Vec(-1,1)]
         var paths = [[stance]]
         for i in [0,2] {
             paths.append([corners[i+1],stance])
@@ -27,7 +29,7 @@ extension Car {
         }
         // Walking collision allows a foot position inside a bumper's
         // rectangle. In that case only allow movement out of the footprint.
-        func clearance(_ p: Vec) -> Float { max(abs(p.x)-1.30,abs(p.y)-2.69) }
+        func clearance(_ p: Vec) -> Float { max(abs(p.x)-bounds.x,abs(p.y)-bounds.y) }
         for path in paths.sorted(by:{ lengthOfPath($0)<lengthOfPath($1) }) {
             var a = origin
             var free = true
@@ -48,14 +50,16 @@ extension Car {
     }
 }
 
-/// The paired PoliceQuest tracks share a sample number. Only horizontal
-/// travel and panel opening belong here. The USDZ owns joint motion and height.
+/// The paired PoliceQuest tracks share a sample number. The USDZ owns joint
+/// motion. Adjust its anchor for the sill and seat of each body.
 struct CarTransition {
     static let openDoor: Vec = [-1.8,-0.45]
     enum Direction { case entry, exit }
     struct Sample: Decodable, Equatable {
         let offset: Vec
         let opening: Float
+        var lift: Float = 0
+        enum CodingKeys: String, CodingKey { case offset, opening }
     }
     struct Pose {
         let id: String
@@ -68,6 +72,17 @@ struct CarTransition {
         let entry, exit: [Sample]
         var seat: Sample { exit[0] }
         var stance: Vec { entry[0].offset }
+
+        func fitted(to model: CarModel) -> Tracks {
+            let doorDelta = model.hinge - CarModel.sedan.hinge
+            let seatDelta = Vec(model.seat.x,model.seat.z) - seat.offset
+            func fit(_ sample: Sample) -> Sample {
+                let t = clamp((sample.offset.x-stance.x)/(seat.offset.x-stance.x),0,1)
+                let shift = doorDelta + (seatDelta-doorDelta)*t
+                return Sample(offset:sample.offset+shift,opening:sample.opening,lift:t*model.lift)
+            }
+            return Tracks(entry:entry.map(fit),exit:exit.map(fit))
+        }
     }
 
     static let tracks = Result<Tracks,Error> {
@@ -151,7 +166,7 @@ struct CarTransition {
         let i = min(Int(frame),frames.count-2)
         let a = frames[i], b = frames[i+1], f = frame-Float(i)
         let offset = a.offset+(b.offset-a.offset)*f
-        sample = Sample(offset:offset,opening:a.opening+(b.opening-a.opening)*f)
+        sample = Sample(offset:offset,opening:a.opening+(b.opening-a.opening)*f,lift:a.lift+(b.lift-a.lift)*f)
         player.position = car.worldPoint(offset)
     }
 }
