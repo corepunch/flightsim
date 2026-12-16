@@ -3,7 +3,8 @@ import CoreGraphics
 
 @main struct CheckPanelPaint {
     static func main() throws {
-        let p = VehicleArt.Library().required(.sedan)
+        let fleet = VehicleArt.Library()
+        let p = fleet.required(.sedan)
         precondition(abs(p.floorPan.center.y-0.262)<0.001)
         precondition(abs(p.floorPan.extent.x-0.83445)<0.001 && abs(p.floorPan.extent.y-2.21495)<0.001)
         let teal = p.mount(on:SCNNode())
@@ -194,7 +195,8 @@ import CoreGraphics
             precondition(Set(names) == Set(files + ["Shared","Lineup"]), "Unexpected vehicle resources in \(path): \(names)")
             let profiles = try CarModel.lineup(in:directory)
             precondition(profiles.count == 11)
-            let lineup = profiles.dropLast().map { $0.id+".json" } + ["fleet.json","harbor-fronts.jpg"]
+            let buses = try CarModel.buses(in:directory)
+            let lineup = (profiles.dropLast() + buses).map { $0.id+".json" } + ["fleet.json","buses.json","harbor-fronts.jpg"]
             let resources = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Lineup").path)
             precondition(Set(resources) == Set(lineup))
             let maps = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared").path)
@@ -208,6 +210,15 @@ import CoreGraphics
                 precondition(built == original, "Stale vehicle resource: \(name)")
             }
             let library = VehicleArt.Library()
+            for model in buses {
+                let art = try VehicleArt(directory:directory,profile:model,library:library)
+                let mounted = art.mount(on:SCNNode())
+                art.setOpening(1,for:.frontRight,on:mounted)
+                for group in [mounted.near,mounted.far] {
+                    precondition(group.childNodes.contains { $0.geometry?.name == "Vehicle:amber" })
+                    precondition(group.childNodes.contains { abs($0.simdOrientation.angle)>1 })
+                }
+            }
             for model in profiles {
                 let art = try VehicleArt(directory:directory,profile:model,library:library)
                 let mounted = art.mount(on:SCNNode(),livery:.plumbing,wear:.rusty)
@@ -247,7 +258,7 @@ import CoreGraphics
             node.name == "Vehicle:near"
         }).compactMap { $0.parent }
         let routes = world.city.routes
-        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + routes.drives.count + routes.parked.count)
+        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + routes.drives.count + routes.parked.count + world.city.buses.count)
         // The scene and vehicle nodes are mounted. Moving the test
         // camera between spawns only needs the dynamic vehicle pass.
         renderer.worldScene.renderer = nil
@@ -255,7 +266,7 @@ import CoreGraphics
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
             }!
-            let road = CarGround(car,wheelWidth:p.wheelWidth) { world.city.surface($0,from:car.travelHeight) }
+            let road = CarGround(car,wheelWidth:fleet.required(car.model).wheelWidth) { world.city.surface($0,from:car.travelHeight) }
             precondition(simd_distance(root.simdTransform.columns.3,road.pose.columns.3)<0.001)
             precondition(simd_distance(root.simdTransform.columns.0,road.pose.columns.0)<0.001)
             let near = root.childNode(withName:"Vehicle:near",recursively:false)!
@@ -263,7 +274,7 @@ import CoreGraphics
             let wheels = root.childNodes(passingTest: { node,_ in node.geometry?.name == "Vehicle:wheel" })
             precondition(wheels.count == teal.wheels.count)
             for (i,wheel) in wheels.enumerated() {
-                let hub = teal.wheels[i].simdPosition + SIMD3<Float>(0,road.travel[i],0)
+                let hub = car.model.centers[i] + SIMD3<Float>(0,road.travel[i],0)
                 precondition(simd_distance(wheel.parent!.simdPosition,hub)<0.001)
             }
             precondition(wheels.allSatisfy { $0.geometry?.levelsOfDetail?.count == 1 })

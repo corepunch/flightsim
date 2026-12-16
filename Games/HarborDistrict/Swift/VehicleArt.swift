@@ -4,7 +4,7 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, ivory, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail
+    case body, ivory, amber, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail
 
     var textured: Bool { self == .interior || self == .engine || self == .underbody || self == .fascia || self == .tail }
 }
@@ -93,7 +93,7 @@ final class VehicleArt {
         let folder = sedan ? directory : directory.appendingPathComponent("Lineup")
         try self.init(model:folder.appendingPathComponent(profile.id+".json"),materials:directory,library:library)
         guard radius == profile.radius, wheelCenters == profile.centers,
-              let pivot = hinges[.frontLeft]?.pivot, distance(Vec(pivot.x,pivot.z),profile.hinge)<0.001,
+              let pivot = hinges[profile.hinge.x>0 ? .frontRight : .frontLeft]?.pivot, distance(Vec(pivot.x,pivot.z),profile.hinge)<0.001,
               !sedan || hinges.count == Panel.allCases.count
         else { throw VehicleArtError.malformedMesh }
     }
@@ -107,9 +107,10 @@ final class VehicleArt {
     private init(mesh: VehicleMesh, directory: URL, modelFolder: URL, library: Library) throws {
         let panels = Set(mesh.hinges.map(\.name))
         let doors = panels.subtracting([.hood])
-        guard mesh.version == 3, doors == [.frontLeft,.frontRight] || doors == [.frontLeft,.frontRight,.rearLeft,.rearRight],
+        let bus = panels == [.frontRight]
+        guard mesh.version == 3, bus || doors == [.frontLeft,.frontRight] || doors == [.frontLeft,.frontRight,.rearLeft,.rearRight],
               mesh.hinges.count == panels.count,
-              mesh.hinges.allSatisfy({ simd_length($0.pivot) < 3 && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
+              mesh.hinges.allSatisfy({ simd_length($0.pivot) < (bus ? 4.5 : 3) && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
               (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
               mesh.solidPanelFinish,
               !mesh.atlas.isEmpty, mesh.atlas == URL(fileURLWithPath: mesh.atlas).lastPathComponent,
@@ -307,6 +308,9 @@ final class VehicleArt {
         }
         let diffuse = material.diffuse
         switch surface {
+        case .amber:
+            diffuse.contents = Paint.color(0xFFAB32)
+            material.emission.contents = Paint.color(0xFF951B)
         case .ivory: diffuse.contents = Paint.color(0xE8E3D4)
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
@@ -332,7 +336,7 @@ final class VehicleArt {
             material.readsFromDepthBuffer = true
         case .interior: (level, tightness) = (0.08, 0.23)
         case .fascia, .tail: (level, tightness) = (0.32, 0.67)
-        case .rubber, .engine, .underbody: (level, tightness) = (0.11, 0.37)
+        case .amber, .rubber, .engine, .underbody: (level, tightness) = (0.11, 0.37)
         case .molding: (level, tightness) = (0.012, 0.25)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
@@ -626,6 +630,13 @@ final class VehicleArt {
         // Swift seeds its hash per process. A streamed car recovers the
         // same finish for this session, even after leaving view.
         init(car: Car) {
+            if car.bus != nil {
+                paint = car.style == 1 ? 0x008C94 : 0xD54D2C
+                disc = 6
+                livery = nil
+                wear = .clean
+                return
+            }
             var hash = Hasher()
             hash.combine(car.id)
             hash.combine(car.style)

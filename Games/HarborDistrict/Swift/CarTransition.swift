@@ -12,6 +12,10 @@ extension Car {
         return Vec(dot(delta,Vec(-nose.y,nose.x)),-dot(delta,nose))
     }
 
+    func bodyDistance(to point: Vec) -> Float {
+        length(simd_max(.zero,simd_abs(localPoint(point))-model.halfSize))
+    }
+
     /// The player can use the car from either side. Try the straight approach,
     /// then the shorter clear route around either bumper.
     func approach(from start: Vec, to stance: Vec, clear: (Vec) -> Bool) -> [Vec]? {

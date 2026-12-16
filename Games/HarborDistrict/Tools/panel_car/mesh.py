@@ -5,7 +5,7 @@ from .vectors import add, sub, scale, unit, dot, cross, clamp
 SURFACE = {
     "paint":"body", "ivory":"ivory", "window":"window", "rubber":"rubber", "fabric":"interior",
     "fascia":"fascia", "tail":"tail", "chrome":"chrome", "molding":"molding",
-    "engine":"engine", "floor":"underbody",
+    "engine":"engine", "floor":"underbody", "amber":"amber",
 }
 
 
