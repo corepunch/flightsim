@@ -262,6 +262,10 @@ width in metres. The side coordinates travel with the original panel
 vertices and reverse on the opposite side to keep lettering legible.
 
 Each `VehicleArt.Livery` selects a fixed paint color and an atlas cell.
+Police cars use black decks and fenders, a white cabin, a 42 cm door
+graphic and a fixed red roof beacon. The body index at `cabinStart`
+separates the two finishes on the welded skin. Both retain their paint
+when a door or the hood opens.
 Pass `livery: .taxi` to `mount` for a yellow cab. A later repaint only
 affects unmarked cars. The studio renderer accepts `--fleet` to show all
 sixteen assignments on a selection of bodies. It writes the model, color,
@@ -279,5 +283,5 @@ The material takes its grain from the existing 256 px runtime tile
 [Concrete Wall 006](FACADES.md), sampled in panel metres. The wheel
 centres, tire size and sill height govern spray and corrosion. A worn
 body has weaker highlights and reflections, with additional attenuation
-under grit. The graphic is applied under the road film. Neither the
-finish nor the logo adds faces, extra draw calls or new panel cuts.
+under grit. The graphic is applied under the road film. Road wear and signs share the paint pass. The police variant draws the
+white cabin separately and adds the beacon above the roof crown.

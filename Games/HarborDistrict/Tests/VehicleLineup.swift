@@ -92,7 +92,7 @@ private struct Example: Decodable {
                                                .clean,.dusty,.rusty,.dusty,.clean,.worn,.rusty,.dusty]
             let wear = comparison ? VehicleArt.Wear.allCases[i] : fleet ? example[i] : .clean
             return Finish(id:comparison ? String(describing:wear) : livery.map { String(describing:$0) } ?? cars[i].id,model:cars[i].id,
-                          paint:color,disc:comparison ? 6 : discs[i],logo:livery?.rawValue,wear:wear.rawValue)
+                          paint:color,disc:comparison ? 6 : livery == .police ? 0 : discs[i],logo:livery?.rawValue,wear:wear.rawValue)
         }
         try JSONEncoder().encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
         for (car,finish) in zip(cars,finishes) {

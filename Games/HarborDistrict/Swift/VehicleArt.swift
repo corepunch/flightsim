@@ -23,6 +23,7 @@ private struct VehicleMesh: Decodable {
     struct Part: Decodable {
         let material: VehicleMaterial
         let panels: [PanelRange]?
+        let cabinStart: Int?
         let positions, normals: [Float]
         let uvs: [Float]?
         let indices: [UInt32]
@@ -59,6 +60,7 @@ final class VehicleArt {
         case hood, frontLeft, frontRight, rearLeft, rearRight
     }
 
+    private let roofCrown: SIMD3<Float>
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
     let radius, wheelbase: Float
@@ -101,6 +103,11 @@ final class VehicleArt {
               !mesh.atlas.isEmpty, mesh.atlas == URL(fileURLWithPath: mesh.atlas).lastPathComponent,
               mesh.wheelCenters.allSatisfy({ $0.count == 3 && $0.allSatisfy { $0.isFinite && abs($0) < 4 } }),
               mesh.wheelCenters.filter({ $0[2] < 0 }).count == 2 else { throw VehicleArtError.malformedMesh }
+        guard let roof = mesh.parts.first(where:{ $0.material == .ivory }) ?? mesh.parts.first(where:{ $0.material == .body }),
+              roof.positions.count.isMultiple(of:3),
+              let crown = stride(from:0,to:roof.positions.count,by:3).filter({ roof.positions[$0] == 0 })
+                .max(by:{ roof.positions[$0+1] < roof.positions[$1+1] }) else { throw VehicleArtError.malformedMesh }
+        roofCrown = [0,roof.positions[crown+1],roof.positions[crown+2]]
         hinges = Dictionary(uniqueKeysWithValues:mesh.hinges.map { ($0.name,$0) })
         radius = mesh.wheelRadius
         let zs = mesh.wheelCenters.map { $0[2] }
@@ -442,7 +449,7 @@ final class VehicleArt {
             case .plumbing: return 0x8AC6CE
             case .pizza: return 0xBE352B
             case .shuttle: return 0xF0B61D
-            case .police: return 0x172D50
+            case .police: return 0x0B0D11
             case .taxi: return 0xFFCA12
             case .electric: return 0xCB602B
             case .courier: return 0x287562
@@ -472,7 +479,8 @@ final class VehicleArt {
     private func apply(_ finish: FinishKey, to material: SCNMaterial) {
         var uniforms = ""
         var layers = ""
-        if let livery = finish.livery, let rect = sideGraphic {
+        if let livery = finish.livery, var rect = sideGraphic {
+            if livery == .police { rect.z = min(rect.z,0.42) }
             // Reverse the far side so both signs read left to right.
             material.setValue(signs[livery.rawValue],forKey:"companySign")
             material.setValue(NSValue(scnVector3:SCNVector3(rect)),forKey:"signRect")
@@ -588,21 +596,29 @@ final class VehicleArt {
         let color = livery?.paint ?? (rgb & 0xFFFFFF)
         let key = FinishKey(color:color,livery:livery,wear:wear)
         if let pair = paintedBodies[key] { return pair }
-        func recolor(_ geometries: [SCNGeometry], uv: SCNGeometrySource) -> [SCNGeometry] {
-            geometries.map { src in
+        func recolor(_ geometries: [SCNGeometry], cuts: [PanelCut?], uv: SCNGeometrySource) -> [SCNGeometry] {
+            zip(geometries,cuts).map { src,cut in
                 guard src.name == "Vehicle:body", let old = src.firstMaterial,
                       let material = old.copy() as? SCNMaterial else { return src }
                 var sources = src.sources
                 if livery != nil || wear != .clean { sources.append(uv) }
-                let geometry = SCNGeometry(sources:sources,elements:src.elements)
+                let patrol = livery == .police ? cut?.twoTone : nil
+                let geometry = SCNGeometry(sources:sources,elements:patrol ?? src.elements)
                 material.diffuse.contents = Paint.color(color)
-                apply(key,to:material)
                 geometry.name = src.name
-                geometry.firstMaterial = material
+                if patrol != nil {
+                    let cabin = old.copy() as! SCNMaterial
+                    cabin.diffuse.contents = Paint.color(0xF5F6F5)
+                    apply(key,to:cabin)
+                    geometry.materials = [material,cabin]
+                } else {
+                    apply(key,to:material)
+                    geometry.firstMaterial = material
+                }
                 return geometry
             }
         }
-        let pair=(recolor(body,uv:panelUV[0]),recolor(distantBody,uv:panelUV[1]))
+        let pair=(recolor(body,cuts:nearCuts,uv:panelUV[0]),recolor(distantBody,cuts:farCuts,uv:panelUV[1]))
         // Bound cached material variants even if someone scrubs a color picker.
         if paintedBodies.count >= 32 { paintedBodies.removeAll(keepingCapacity:true) }
         paintedBodies[key]=pair
@@ -612,25 +628,49 @@ final class VehicleArt {
     /// Index ranges reference the welded surface. Leave every parked and
     /// traffic car batched until a panel actually needs its own transform.
     private struct PanelCut {
-        let elements: [Panel?:SCNGeometryElement]
+        struct Group: Hashable {
+            let panel: Panel?
+            let cabin: Bool
+        }
+        let elements: [Group:SCNGeometryElement]
+        let twoTone: [SCNGeometryElement]?
 
         init?(_ part: VehicleMesh.Part) throws {
             guard let ranges = part.panels else { return nil }
-            var groups: [Panel?:[UInt16]] = [:]
+            var groups: [Group:[UInt16]] = [:]
             var cursor = 0
             let indices = part.indices.map(UInt16.init)
+            let split = part.cabinStart ?? indices.count
+            if part.material == .body {
+                guard split > 0, split < indices.count, split.isMultiple(of:3) else {
+                    throw VehicleArtError.malformedMesh
+                }
+                twoTone = [indices[..<split],indices[split...]].map {
+                    SCNGeometryElement(indices:Array($0),primitiveType:.triangles)
+                }
+            } else {
+                twoTone = nil
+            }
+            // The fixed roof and the decks have no hinge, but retain
+            // different paint even when the moving panels are detached.
+            func append(_ start: Int,_ end: Int,_ panel: Panel?) {
+                if start < min(end,split) {
+                    groups[Group(panel:panel,cabin:false),default:[]] += indices[start..<min(end,split)]
+                }
+                if max(start,split) < end {
+                    groups[Group(panel:panel,cabin:true),default:[]] += indices[max(start,split)..<end]
+                }
+            }
             for range in ranges {
                 guard range.start >= cursor, range.end > range.start, range.end <= indices.count,
                       range.start.isMultiple(of:3), range.end.isMultiple(of:3) else {
                     throw VehicleArtError.malformedMesh
                 }
-                if cursor < range.start {
-                    groups[nil, default:[]] += indices[cursor..<range.start]
-                }
-                groups[range.name, default:[]] += indices[range.start..<range.end]
+                append(cursor,range.start,nil)
+                append(range.start,range.end,range.name)
                 cursor = range.end
             }
-            if cursor < indices.count { groups[nil, default:[]] += indices[cursor...] }
+            append(cursor,indices.count,nil)
             elements = groups.mapValues { SCNGeometryElement(indices:$0,primitiveType:.triangles) }
         }
     }
@@ -659,16 +699,16 @@ final class VehicleArt {
             for (node,cut) in zip(root.childNodes,cuts) {
                 guard let cut, let source = node.geometry else { continue }
                 node.isHidden = true
-                for (panel,element) in cut.elements {
+                for (group,element) in cut.elements {
                     let geometry = SCNGeometry(sources:source.sources,elements:[element])
                     geometry.name = source.name
-                    let material = source.firstMaterial?.copy() as? SCNMaterial
+                    let material = (group.cabin ? source.materials.last : source.firstMaterial)?.copy() as? SCNMaterial
                     material?.isDoubleSided = true
                     geometry.firstMaterial = material
                     let piece = SCNNode(geometry:geometry)
                     piece.renderingOrder = node.renderingOrder
                     piece.castsShadow = node.castsShadow
-                    if let panel, let hinge = hinges[panel] {
+                    if let panel = group.panel, let hinge = hinges[panel] {
                         var pivot = matrix_identity_float4x4
                         pivot.columns.3 = SIMD4<Float>(hinge.pivot,1)
                         piece.simdPivot = pivot
@@ -715,6 +755,33 @@ final class VehicleArt {
         }
     }
 
+    // A compact revolving-light housing on the actual crown of the roof.
+    // The same mount stays visible across the body LOD switch.
+    private lazy var beacon: SCNNode = {
+        let assembly = SCNNode()
+        assembly.name = "Vehicle:beacon"
+        assembly.simdPosition = roofCrown
+        func fit(_ shape: SCNGeometry,_ y: Float,_ color: UInt32,_ scaleY: Float = 1) {
+            let material = Self.vehicleMaterial()
+            material.diffuse.contents = Paint.color(color)
+            material.specular.contents = CGColor(gray:0.65,alpha:1)
+            material.shininess = 0.65
+            shape.firstMaterial = material
+            let node = SCNNode(geometry:shape)
+            node.simdPosition.y = y
+            node.simdScale.y = scaleY
+            assembly.addChildNode(node)
+        }
+        let base = SCNCylinder(radius:0.131,height:0.047)
+        base.radialSegmentCount = 10
+        fit(base,0.016,0x24262A)
+        let dome = SCNCapsule(capRadius:0.126,height:0.36)
+        dome.radialSegmentCount = 10
+        dome.capSegmentCount = 2
+        fit(dome,0.087,0xD50916,0.4)
+        return assembly
+    }()
+
     /// Each wheel receives its complete transform from the vehicle solver.
     func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor, disc: Int = 0, livery: Livery? = nil, wear: Wear = .clean) -> Mounted {
         func install(_ geo: [SCNGeometry], as name: String) -> SCNNode {
@@ -737,6 +804,7 @@ final class VehicleArt {
         let near = install(surfaces.near,as:"Vehicle:near")
         let far = install(surfaces.far,as:"Vehicle:far")
         far.isHidden = true
+        if livery == .police { root.addChildNode(beacon.clone()) }
         let wheel = wheelStyles[disc]
         let wheels = wheelCenters.map { center in
             let pivot = SCNNode()

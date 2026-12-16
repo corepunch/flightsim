@@ -71,17 +71,34 @@ import CoreGraphics
         let liveries = VehicleArt.Livery.allCases
         precondition(liveries.count == 16 && Set(liveries.map(\.paint)).count == liveries.count)
         for livery in liveries {
-            let marked = p.mount(on:SCNNode(),paint:0,livery:livery,wear:.rusty)
+            let root = SCNNode()
+            let marked = p.mount(on:root,paint:0,livery:livery,wear:.rusty)
+            let beacon = root.childNode(withName:"Vehicle:beacon",recursively:false)
+            precondition((beacon != nil) == (livery == .police))
             let clean = [VehicleArt.Livery.police,.taxi,.hotel,.shuttle].contains(livery)
             precondition(marked.wear == (clean ? .clean : .rusty))
             p.repaint(marked,to:0xFFFFFF)
             for group in [marked.near,marked.far] {
                 precondition(paint(body(group)).components! == rgb(livery.paint))
-                let shader = body(group).firstMaterial!.shaderModifiers![.surface]!
+                let geometry = body(group)
+                precondition(geometry.materials.count == (livery == .police ? 2 : 1))
+                let panel = geometry.materials.last!
+                let shader = panel.shaderModifiers![.surface]!
                 precondition(shader.contains("roadGrain") == !clean)
-                let sign = body(group).firstMaterial!.value(forKey:"companySign") as! SCNMaterialProperty
+                let sign = panel.value(forKey:"companySign") as! SCNMaterialProperty
                 let cell = sign.contents as! CGImage
                 precondition(cell.width==256 && cell.height==128)
+            }
+            if livery == .police {
+                precondition(abs(beacon!.simdPosition.y-1.5)<0.01)
+                for hinge in VehicleArt.Panel.allCases {
+                    p.setOpening(0.7,for:hinge,on:marked)
+                    for group in [marked.near,marked.far] {
+                        let piece = group.childNodes.first { $0.geometry?.name == "Vehicle:body" && $0.simdOrientation.angle>0.1 }!
+                        precondition(paint(piece.geometry!).components! == rgb(hinge == .hood ? livery.paint : 0xF5F6F5))
+                    }
+                    p.setOpening(0,for:hinge,on:marked)
+                }
             }
         }
         for wear in VehicleArt.Wear.allCases {
