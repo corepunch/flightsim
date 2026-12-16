@@ -169,7 +169,7 @@ class PanelSedan(unittest.TestCase):
         # Trace the exposed edges of each moving frame and pane in profile.
         # A square corner concentrates the whole turn at one vertex.
         for part in parts:
-            if part["material"] not in ("window","body"):
+            if part["material"] not in ("window","ivory" if style.body=="van" and not style.cargo else "body"):
                 continue
             rounded=set()
             points=triples(part["positions"])
@@ -240,13 +240,24 @@ class PanelSedan(unittest.TestCase):
         self.assertTrue(all(nose<z<cowl and y<line[-1][1] for x,y,z in bay))
         if style.body=="van":
             axle=style.longitudinal(cooker.WHEEL_Z[0])
+            cuts=[style.longitudinal(z) for z in style.cuts]
+            self.assertAlmostEqual(cuts[1]-cuts[0],style.van_front_door)
+            if style.doors==4:
+                self.assertAlmostEqual(cuts[2]-cuts[1],style.van_rear_door)
+            handles=by_name["chrome"]
+            positions=triples(handles["positions"])
+            for part in handles.get("panels",[]):
+                if not part["name"].startswith("rear"):
+                    continue
+                indices=handles["indices"][part["start"]:part["end"]]
+                self.assertTrue(all(cuts[1]<positions[i][2]<cuts[2] for i in indices))
             wheels,width=style.wheels()
             for x,y,z in wheels:
                 self.assertAlmostEqual(abs(x)+width/2,style.width/2-.06,places=4)
                 self.assertGreater(abs(x)-width/2,.64*style.width/1.868+.01)
             self.assertGreater(axle-nose,2*style.tire_radius)
-            self.assertGreater(axle-cowl,.9*style.tire_radius)
-            self.assertLess(cowl-nose,.5)
+            self.assertGreater(axle-cowl,1.8*style.tire_radius)
+            self.assertLess(cowl-nose,.26)
             self.assertLess(min(by_name["window"]["positions"][2::3]),axle)
         else:
             # The black belt continues level through both front corners.

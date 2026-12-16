@@ -59,8 +59,12 @@ private struct Example: Decodable {
             ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("far",[-32,6,-18])
         ]
         // Draw without replacement so the review covers every finish.
-        let paints = cars.map(\.paint).shuffled()
-        let discs = Array(0..<VehicleArt.discCount).shuffled()
+        var paints = cars.map(\.paint)
+        var discs = Array(0..<VehicleArt.discCount)
+        if !CommandLine.arguments.contains("--catalog") {
+            paints.shuffle()
+            discs.shuffle()
+        }
         precondition(cars.count == discs.count)
         struct Finish: Encodable { let id, paint: String; let disc: Int }
         let finishes = cars.indices.map { Finish(id:cars[$0].id,paint:paints[$0],disc:discs[$0]) }

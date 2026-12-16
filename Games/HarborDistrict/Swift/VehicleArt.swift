@@ -4,7 +4,7 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail
+    case body, ivory, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail
 
     var textured: Bool { self == .interior || self == .engine || self == .underbody || self == .fascia || self == .tail }
 }
@@ -228,10 +228,11 @@ final class VehicleArt {
     private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage]) -> SCNMaterial {
         let material = vehicleMaterial()
         // The cabin must also see the inner surface when looking out.
-        material.isDoubleSided = surface == .body || surface == .window || surface == .rubber
+        let painted = surface == .body || surface == .ivory
+        material.isDoubleSided = painted || surface == .window || surface == .rubber
         // Open sky lights the crown. Near the road less light reaches the
         // rocker panels, including when the car is already in cast shadow.
-        if surface == .body || surface == .fascia || surface == .tail {
+        if painted || surface == .fascia || surface == .tail {
             material.shaderModifiers?[.surface]?.append("""
 
             float up = (scn_frame.inverseViewTransform * float4(_surface.normal,0.0)).y;
@@ -245,6 +246,7 @@ final class VehicleArt {
         }
         let diffuse = material.diffuse
         switch surface {
+        case .ivory: diffuse.contents = Paint.color(0xE8E3D4)
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
@@ -259,7 +261,7 @@ final class VehicleArt {
         }
         let (level, tightness): (CGFloat, CGFloat)
         switch surface {
-        case .body: (level, tightness) = (0.26, 0.60)
+        case .body, .ivory: (level, tightness) = (0.26, 0.60)
         case .window:
             (level, tightness) = (0.59, 0.89)
             material.blendMode = .alpha
@@ -273,7 +275,7 @@ final class VehicleArt {
         case .molding: (level, tightness) = (0.012, 0.25)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
-        if surface == .body || surface == .window || surface == .chrome {
+        if painted || surface == .window || surface == .chrome {
             // SceneKit samples this cube by reflected direction, so the
             // painted shell stays independent of texture coordinates.
             material.reflective.contents = environment

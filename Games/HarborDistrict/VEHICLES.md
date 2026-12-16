@@ -137,7 +137,7 @@ The renderer independently shuffles the paint and wheel palettes and saves
 the assignments to `finishes.json`. Five sheets show the front, side, rear,
 open driver door and open hood. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,824–5,054 body triangles up close and 2,754–3,614
+The profiles produce 3,850–5,054 body triangles up close and 2,730–3,614
 at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
@@ -146,12 +146,15 @@ runs use the reference chassis before tire lift and wheelbase adjustments.
 The two-door option extends the front doors and replaces the rear doors
 with fixed quarters. The hood opens on every model. The rear stays fixed.
 
-On vans the windshield base and hood hinge sit ahead of the front axle.
-The front door follows the wheel opening. The bay ends at the firewall
-and the dash, controls and front seats follow the cab forward. The Muelle
-and Bahia hoods measure 42 and 45 cm along the chassis. Their front
-axles sit 78 and 80 cm behind the nose. The outer sidewalls sit 6 cm
-inboard of the body width. On the 4×4s
+For a fixed comparison, pass `--catalog` after the output directory.
+Vans have a short service lid and the cab sits over the front axle.
+`van_front_door` and `van_rear_door` specify the pillar spacing in
+finished metres. Extra wheelbase goes into cargo space. Muelle has
+a 1.04 m door and an ivory roof. Bahia has 1.22 m and 1.30 m doors
+and ivory window frames. The front axles sit 1.03 and 0.90 m from
+the nose. The outer sidewalls sit 6 cm inboard of the body width.
+
+On the 4×4s
 the hood falls toward the grille and the bumper follows the side molding.
 
 | Body | Two side doors | Four side doors |

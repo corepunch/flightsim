@@ -10,7 +10,7 @@ from panel_car_ao import bake as bake_ao
 from panel_car_lamps import FACES, cook_fronts
 
 SURFACE = {
-    "paint":"body", "window":"window", "rubber":"rubber", "fabric":"interior",
+    "paint":"body", "ivory":"ivory", "window":"window", "rubber":"rubber", "fabric":"interior",
     "fascia":"fascia", "tail":"tail", "chrome":"chrome", "molding":"molding",
     "engine":"engine", "floor":"underbody",
 }
@@ -89,6 +89,8 @@ class BodyStyle:
     molding_height: float = metres(.519,.49,.535)
     molding_width: float = metres(.071,.045,.085)
     molding_depth: float = metres(.019,.008,.028)
+    van_front_door: float = metres(1.22,1.00,1.35)
+    van_rear_door: float = metres(1.24,1.00,1.35)
     door_gap: float = metres(.009,.004,.012)
     door_corner_run: float = metres(.135,.09,.17)
 
@@ -113,15 +115,28 @@ class BodyStyle:
     @property
     def cuts(self):
         if self.body=="van":
-            # The cab starts on the forward shoulder of the wheel opening.
-            cowl=WHEEL_Z[0]-.34
-            return (cowl,-.18,DOOR_CUTS[-1]) if self.doors==4 else (cowl,-.04)
+            # Cab-over vans have a short service lid ahead of the glass.
+            cowl=-2.055
+            # Measure from the cab in finished metres. Invert the chassis
+            # mapping at each pillar so wheelbase changes go into cargo space.
+            def pillar(width):
+                z=self.longitudinal(cowl)+width
+                scale=self.tire_radius/RADIUS
+                front=self.longitudinal(WHEEL_Z[0])
+                if z<=front+.41*scale:
+                    return WHEEL_Z[0]+(z-front)/scale
+                rear=self.longitudinal(WHEEL_Z[1])
+                if z>=rear-.41*scale:
+                    return WHEEL_Z[1]+(z-rear)/scale
+                return -.04+(z+.04)*(2.56-.82)/(self.wheelbase-.82*scale)
+            front=(cowl,pillar(self.van_front_door))
+            return front if self.cargo else (*front,pillar(self.van_front_door+self.van_rear_door))
         return DOOR_CUTS if self.doors==4 else (DOOR_CUTS[0],.45)
 
     @property
     def cab_shift(self):
-        # The longer dash spans the front axle. Leave legroom behind it.
-        return (self.cuts[0]-DOOR_CUTS[0])*.5
+        # Keep the driver just ahead of the centre pillar.
+        return max(-1.16,self.cuts[1]-.11) if self.body=="van" else 0
 
     @property
     def rear(self):
@@ -167,7 +182,9 @@ class BodyStyle:
     def lift(self,z):
         """Start height, blend length and rise of the lower body in metres."""
         if self.body=="van":
-            return .45,.52,.18*clamp((self.roof_height-1.45)/.42)
+            # A level window sill runs from the windshield to the tail.
+            belt=section(max(z,self.cuts[0]))[1]
+            return .45,.47,(1.365-belt)*clamp((self.roof_height-1.45)/.45)
         if self.body=="jeep":
             # Fill out just the rolled lip of the hood.
             front=clamp((DOOR_CUTS[0]-z)/(DOOR_CUTS[0]-SECTIONS[1][0]))
@@ -218,6 +235,8 @@ class Mesh:
         self.panel = None
         self.panel_seams = {}
         self.flank_normals = {}
+        self.roof = "ivory" if style.body=="van" else "paint"
+        self.frame = self.roof if not style.cargo else "paint"
 
     def position(self,p):
         return tuple(round(v,5) for v in self.style.fit(p))
@@ -385,7 +404,7 @@ def trimmed_side(style,z,s):
     if low>.262:
         trim=[profile[1]]*len(style.trim_rows())
     else:
-        taper=clamp((wheel_distance(z)-ARCH_RADIUS)/.024)
+        taper=0 if style.body=="van" else clamp((wheel_distance(z)-ARCH_RADIUS)/.024)
         trim=[(s*(flank_x(z,y)+d*taper),y,z) for y,d in style.trim_rows()]
     return [profile[0],*trim,*profile[2:]]
 
@@ -395,6 +414,8 @@ def end_panels(mesh,sign):
     style=mesh.style
     front=sign<0
     z,bend,join=[row[0] for row in (SECTIONS[:3] if front else SECTIONS[:-4:-1])]
+    if front:
+        join=min(join,style.cuts[0])
     for s in (-1,1):
         edge,turn=side(z,s),side(bend,s)
         flank=trimmed_side(style,join,s)
@@ -438,8 +459,8 @@ def end_panels(mesh,sign):
                     mesh.polygon("tail",face,out,crop=(u,0,v,1))
                 elif 2<=i<=4:
                     mesh.polygon("molding",face,out)
-                elif i in (1,5,6) and j<5:
-                    finish="molding" if style.body in ("van","jeep","hatch") else "chrome"
+                elif i in (1,5,6) and j<5 and (style.body!="van" or i!=6):
+                    finish="molding" if style.body in ("jeep","hatch") else "chrome"
                     mesh.polygon(finish,face,out)
                 else:
                     mesh.polygon("paint",face,out)
@@ -457,11 +478,17 @@ def bilinear(quad,u,v):
 def frame_edge(mesh,edge,a,b,out):
     mid=len(edge)//2
     for k,(p,q) in enumerate(zip(edge,edge[1:])):
-        mesh.polygon("paint",(p,q,a if k<mid else b),out)
-    mesh.polygon("paint",(edge[mid],b,a),out)
+        mesh.polygon(mesh.frame,(p,q,a if k<mid else b),out)
+    mesh.polygon(mesh.frame,(edge[mid],b,a),out)
 
 
 def pane(mesh,inside,out,shift):
+    if mesh.style.body=="van":
+        # A visible rubber gasket wraps the side glass and windscreens.
+        center=tuple(sum(v)/len(inside) for v in zip(*inside))
+        gasket=[lerp(p,center,.032) for p in inside]
+        strip(mesh,"rubber",[*inside,inside[0]],[*gasket,gasket[0]],out)
+        inside=gasket
     inset=[sub(p,scale(out,shift)) for p in inside]
     for i,a in enumerate(inside):
         j=(i+1)%len(inside)
@@ -476,12 +503,13 @@ def pane(mesh,inside,out,shift):
 def framed_glass(mesh,bottom,top,out,posts,solid=False):
     """The windshield and backlight share their outer posts with the doors."""
     poly=(bottom[0],bottom[-1],top[-1],top[0])
-    inside=[bilinear(poly,a,b) for a,b in ((.055,.15),(.945,.15),(.945,.85),(.055,.85))]
+    margin=.09 if mesh.style.body=="van" and out[0] else .15
+    inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(.945,margin),(.945,1-margin),(.055,1-margin))]
     edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
     if solid:
-        mesh.polygon("paint",inside,out)
+        mesh.polygon(mesh.frame,inside,out)
     else:
         pane(mesh,inside,out,.013)
 
@@ -520,8 +548,8 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
     inside=curves[0]+curves[1][::-1]
     frame_edge(mesh,bottom,*foot,out)
     for i in (0,-1):
-        mesh.polygon("paint",(bottom[i],header[i],inside[i],foot[i]),out)
-    strip(mesh,"paint",header,inside,out)
+        mesh.polygon(mesh.frame,(bottom[i],header[i],inside[i],foot[i]),out)
+    strip(mesh,mesh.frame,header,inside,out)
     pane(mesh,[*foot,*inside[::-1]],out,.012)
 
 
@@ -563,7 +591,7 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
         tip=along(peaks[i],row[-1],run)
         sides[i]=door_rim(mesh,s,row,[hem[i]]+[move]*(len(row)-1))
         outer=arc(tip,peaks[i],top[j],steps)
-        mesh.polygon("paint",[top[i],*outer],(s,0,0))
+        mesh.polygon(mesh.frame,[top[i],*outer],(s,0,0))
         peak=add(peaks[i],add(move,(0,-gap,0)))
         inner_peaks.append(peak)
         inner=arc(add(tip,move),peak,add(top[j],(s*.0015,-gap,0)),steps)
@@ -582,7 +610,7 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
 
 
 def flank(mesh,s,a,b,z,q):
-    on_sill=min(wheel_distance(z),wheel_distance(q))>=ARCH_RADIUS
+    on_sill=mesh.style.body!="van" and min(wheel_distance(z),wheel_distance(q))>=ARCH_RADIUS
     for i in range(len(a)-1):
         band=2<=i<=4 and on_sill
         mesh.polygon("molding" if band else "paint",(a[i],b[i],b[i+1],a[i+1]),(s,0,0))
@@ -649,7 +677,7 @@ def shell(mesh,lod):
     stations=sorted(stations)
     for s in (-1,1):
         for z in stations:
-            if SECTIONS[2][0]<z<SECTIONS[-3][0]:
+            if min(front,SECTIONS[2][0])<z<SECTIONS[-3][0]:
                 shade_flank(mesh,s,trimmed_side(style,z,s))
         for z,q in zip(stations,stations[1:]):
             if q>SECTIONS[-3][0]:
@@ -711,7 +739,7 @@ def shell(mesh,lod):
             roof[i][j]=add(roof[i][j],(-s*.030,0,0))
     for a,b in zip(roof,roof[1:]):
         for i in range(len(a)-1):
-            mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
+            mesh.polygon(mesh.roof,(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
     for z,index,sign in ((front,0,-1),(rear,len(roof)-1,1)):
         base=deck(z)
         posts=[along(corners.get((index,s),roof[index][i]),base[i],style.door_corner_run)
@@ -751,7 +779,8 @@ def engine_bay(mesh):
     if mesh.style.body=="van":
         # Close the bay above the tire, with a narrower footwell between
         # the two wheel wells. Keep the floor out of the tires' swept space.
-        mesh.prism("rubber",0,.861,cowl+.023,1.61,.25,.15)
+        top=section(cowl-.052)[1]-.02
+        mesh.prism("rubber",0,(top+.736)/2,cowl+.023,1.56,top-.736,.15)
         mesh.prism("rubber",0,.56,cowl+.023,1.24,.39,.15)
         mesh.prism("rubber",0,.365,(cowl-.85)/2,1.24,.123,-.85-cowl)
     else:
@@ -765,7 +794,7 @@ def dashboard(mesh):
     z=mesh.style.cuts[0]
     shift=mesh.style.cab_shift
     x,y,_=side(z,1)[-1]
-    row=crown(x,y,z,.041)
+    row=crown(x,y,z,.041*clamp((z-SECTIONS[0][0])/.26))
     first=row
     for height,depth,rise in ((1.024,-.66,.018),(1.022,-.55,.018),
                               (1.001,-.518,.018),(.976,-.518,.018),
@@ -792,7 +821,9 @@ def interior(mesh,lod):
     style=mesh.style
     for s in (-1,1):
         mesh.prism("rubber",s*.768,.351,.015,.095,.14,1.716)
-        mesh.prism("rubber",s*.803,.702,style.cuts[1],.049,.606,.045)
+        post=style.cuts[1]
+        lower=max(.399,style.arch(post)+.025)
+        mesh.prism("rubber",s*.803,(1.005+lower)/2,post,.049,1.005-lower,.045)
     dashboard(mesh)
     shift=style.cab_shift
     mesh.prism("fabric",0,.76,shift, .195,.125,1.01,.038)
@@ -818,9 +849,7 @@ def interior(mesh,lod):
         for z,q in zip(style.cuts,style.cuts[1:]):
             mesh.panel=mesh.style.door(s,z)
             # Let the liner rise over the tire and swing with its own door.
-            cuts=[z+.04,q-.04] if q<1 else [z+.04,.86,.98,q-.04]
-            if z<WHEEL_Z[0]:
-                cuts[1:1]=[WHEEL_Z[0],-1.08,-.92]
+            cuts=[z+.04]+[t for t in (WHEEL_Z[0],-1.08,-.92,.86,.98) if z+.04<t<q-.04]+[q-.04]
             for a,b in zip(cuts,cuts[1:]):
                 def hem(t):
                     return (s*.79,max(.49,style.arch(t)+.05),t)
@@ -829,8 +858,9 @@ def interior(mesh,lod):
     if style.rear>1.19:
         mesh.prism("rubber",0,.722,1.52,1.44,.062,1.11)
     if not style.cargo:
-        mesh.prism("rubber",0,.57,.745,1.41,.32,.45)
-        mesh.prism("fabric",0,.795,.752,1.43,.148,.49,.055)
+        bench=style.cuts[-1]-.94 if style.body=="van" else 0
+        mesh.prism("rubber",0,.57,.745+bench,1.41,.32,.45)
+        mesh.prism("fabric",0,.795,.752+bench,1.43,.148,.49,.055)
         # Place the entire backrest and both headrests below the inside
         # plane of the rear glass. Reserve 32 mm measured normal to the pane.
         _,rail=mesh.style.roof_ends()
@@ -838,10 +868,10 @@ def interior(mesh,lod):
         slope=(z-rail[2])/(rail[1]-belt)
         def limit(height):
             return z-.013-slope*(height+.55*.013-belt)-.032*math.hypot(1,slope)
-        head=min(.92,limit(1.194)-.053)
-        back=min(.969,limit(1.108)-.09,head+.048)
+        head=min(.92+bench,limit(1.194)-.053)
+        back=min(.969+bench,limit(1.108)-.09,head+.048)
         mesh.prism("fabric",0,.948,back,1.44,.32,.18,.054)
-        mesh.prism("rubber",0,1.035,1.045,1.52,.038,.15,.035)
+        mesh.prism("rubber",0,1.035,1.045+bench,1.52,.038,.15,.035)
         for x in (-.444,.444):
             mesh.prism("fabric",x,1.14,head,.236,.108,.106,.033)
     if not lod:
@@ -897,13 +927,16 @@ def exterior_trim(mesh,lod):
         for s in (-1,1):
             # Real small flush handles and molded mirror mounts.
             cuts=mesh.style.cuts
-            handles=(round(cuts[1]-.206,5),.776) if mesh.style.doors==4 else (cuts[1]-.17,)
+            if mesh.style.body=="van":
+                handles=[end-.16 for end in cuts[1:]]
+            else:
+                handles=(round(cuts[1]-.206,5),.776) if mesh.style.doors==4 else (cuts[1]-.17,)
             for z in handles:
                 mesh.panel=mesh.style.door(s,z)
                 w,y=section(z)
                 mesh.prism("rubber",s*(w+.002),.892,z,.013,.031,.131,.006)
                 mesh.prism("chrome",s*(w+.011),.898,z,.016,.024,.123,.007)
-            mirror=cuts[0]+.175
+            mirror=cuts[0]+(.29 if mesh.style.body=="van" else .175)
             mesh.panel=mesh.style.door(s,mirror)
             mesh.prism("rubber",s*.833,1.074,mirror,.141,.064,.125,.02)
             mesh.prism("paint",s*.971,1.088,mirror-.004,.232,.102,.164,.033)
@@ -979,7 +1012,7 @@ def cook(out,style=BodyStyle(),name="harbor-panel-sedan",*,parallel=True):
         for parts in (near,far):
             bake_ao(parts,centers,style.tire_radius,width)
     cowl=style.cuts[0]
-    height=section(cowl)[1]+.041 if style.body=="van" else 1.05
+    height=section(cowl)[1]+.041*clamp((cowl-SECTIONS[0][0])/.26) if style.body=="van" else 1.05
     hinges=[dict(name="hood",pivot=[0,*style.fit((0,height,cowl))[1:]],axis=[1,0,0],radians=1.04)]
     for s in (-1,1):
         for z in style.cuts[:-1]:
