@@ -248,7 +248,9 @@ is not measured on hardware.
 [ImageGen source sheets](Tools/VehicleSource/Logos/Prompts.md) into
 `Shared/Logos.png`. Sixteen 256 × 128 cells sit in two columns and eight
 rows. VehicleArt crops each cell before building mip levels. A sedan
-door carries a 66 cm sign and a cargo panel can carry a 1.76 m print.
+door carries a 66 cm sign and the solid cargo panel carries a 1.84 m print
+centred between the cab door and rear pillar below the roof. Passenger
+vans use the lower door panel to leave the side glass clear.
 The optional `sideGraphic` field gives longitudinal centre, height and
 width in metres. The side coordinates travel with the original panel
 vertices and reverse on the opposite side to keep lettering legible.

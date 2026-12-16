@@ -153,7 +153,12 @@ class BodyStyle:
     def sign(self):
         """Longitudinal centre, height and width for a 2:1 side graphic."""
         if self.cargo:
-            return (-.04,.89,min(1.76,self.wheelbase-2*ARCH_RADIUS*self.tire_radius/RADIUS))
+            # Centre the sign on the solid quarter behind the cab. Allow
+            # room for the D-pillar rake and keep the ink below the roof.
+            front=self.longitudinal(self.cuts[-1])
+            _,rail,rear=self.fit(self.roof_ends()[1])
+            width=min(1.84,.78*(rear-front),rail-.12)
+            return ((front+rear)/2,rail-.025-width/4,width)
         cuts=[self.longitudinal(z) for z in self.cuts]
         if self.body=="van":
             return ((cuts[1]+cuts[2])/2,.84,self.van_rear_door-.18)

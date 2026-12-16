@@ -242,8 +242,19 @@ class PanelSedan(unittest.TestCase):
             axle=style.longitudinal(cooker.WHEEL_Z[0])
             cuts=[style.longitudinal(z) for z in style.cuts]
             self.assertAlmostEqual(cuts[1]-cuts[0],style.van_front_door)
-            if style.doors==4:
+            z,y,width=style.sign()
+            if style.cargo:
+                _,rail,rear=style.fit(style.roof_ends()[1])
+                self.assertGreater(z-width/2,cuts[-1])
+                self.assertLess(z+width/2,rear)
+                self.assertLess(y+width/4,rail)
+                self.assertGreater(y-width/4,2*style.tire_radius)
+                self.assertGreater(y,style.fit((0,1.03,0))[1])
+            else:
                 self.assertAlmostEqual(cuts[2]-cuts[1],style.van_rear_door)
+                self.assertGreater(z-width/2,cuts[1])
+                self.assertLess(z+width/2,cuts[2])
+                self.assertLess(y+width/4,style.fit((0,1.03,0))[1])
             handles=by_name["chrome"]
             positions=triples(handles["positions"])
             for part in handles.get("panels",[]):
