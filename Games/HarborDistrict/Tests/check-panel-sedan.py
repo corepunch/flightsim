@@ -226,6 +226,33 @@ class PanelSedan(unittest.TestCase):
                         self.assertGreater(abs(x),.83)
                         self.assertEqual(surface,expected)
 
+    def check_utility_nose(self,style,by_name):
+        # Trace the centre of the moving hood, from the grille to the cowl.
+        body=by_name["body"]
+        points=triples(body["positions"])
+        hood=next(panel for panel in body["panels"] if panel["name"]=="hood")
+        indices=body["indices"][hood["start"]:hood["end"]]
+        line=sorted({(points[i][2],points[i][1]) for i in indices if points[i][0]==0})
+        nose,cowl=line[0][0],line[-1][0]
+        for (_,front),(_,back) in zip(line,line[1:]):
+            self.assertLessEqual(front,back+.001)
+        bay=triples(by_name["engine"]["positions"])
+        self.assertTrue(all(nose<z<cowl and y<line[-1][1] for x,y,z in bay))
+        if style.body=="van":
+            axle=style.longitudinal(cooker.WHEEL_Z[0])
+            self.assertLess(cowl,axle)
+            self.assertLess(cowl-nose,.5)
+            self.assertLess(min(by_name["window"]["positions"][2::3]),axle)
+        else:
+            # The black belt continues level through both front corners.
+            trim=by_name["molding"]
+            points=triples(trim["positions"])
+            belt=[points[i] for i in trim["indices"][:trim["shellIndexCount"]]]
+            heights={y for x,y,z in belt if abs(z)<.5}
+            self.assertEqual(len(heights),4)
+            self.assertTrue(heights.issubset({y for x,y,z in belt if z<nose}))
+            self.assertEqual(len(set(by_name["fascia"]["positions"][1::3])),2)
+
     def test_lineup(self):
         styles=dict(cooker.lineup())
         self.assertEqual(len(styles),10)
@@ -241,6 +268,8 @@ class PanelSedan(unittest.TestCase):
                     self.check_shell(parts,style.doors)
                     self.check_corners(parts,style,lod)
                     by_name={part["material"]:part for part in parts}
+                    if style.body in ("van","jeep"):
+                        self.check_utility_nose(style,by_name)
                     if not style.cargo:
                         self.check_clearance(by_name,style)
                     # In a long cabin the rear quarter is fixed glass or a

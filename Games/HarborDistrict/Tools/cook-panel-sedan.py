@@ -111,9 +111,17 @@ class BodyStyle:
 
     @property
     def cuts(self):
-        if self.doors==4:
-            return DOOR_CUTS
-        return (DOOR_CUTS[0],.26 if self.body=="van" else .45)
+        if self.body=="van":
+            # The cab starts on the forward shoulder of the wheel opening.
+            # Use an arch sample so the hinged skin shares the wheel lip.
+            cowl=WHEEL_Z[0]-.215
+            return (cowl,-.18,DOOR_CUTS[-1]) if self.doors==4 else (cowl,-.04)
+        return DOOR_CUTS if self.doors==4 else (DOOR_CUTS[0],.45)
+
+    @property
+    def cab_shift(self):
+        # The longer dash spans the front axle. Leave legroom behind it.
+        return (self.cuts[0]-DOOR_CUTS[0])*.5
 
     @property
     def rear(self):
@@ -148,11 +156,13 @@ class BodyStyle:
 
     def fit(self,point):
         x,y,z=point
-        # Utility vehicles have a level hood and a squarer front valance.
         if self.body in ("van","jeep"):
-            nose=clamp((-z-.89)/1.39)
-            y+=nose*clamp((y-.4)/.43)*(.19 if self.body=="jeep" else .125)
-            x*=1+.066*nose
+            x*=1+.066*clamp((-z-.89)/1.39)
+        if self.body=="jeep":
+            # Fill out just the rolled lip of the hood. Keep both ends of
+            # the indicator level and leave the bumper at the belt height.
+            front=clamp((DOOR_CUTS[0]-z)/(DOOR_CUTS[0]-SECTIONS[1][0]))
+            y+=.05*front**3*clamp((y-.60)/.23)
         if self.body=="van":
             # Lift the cab floor, seats and beltline together. Taper to the
             # roof above and keep the wheel openings clear below.
@@ -163,7 +173,7 @@ class BodyStyle:
     def roof_ends(self):
         w=self.roof_width*.5*1.868/self.width
         h=self.roof_height-.054
-        return (w,h,DOOR_CUTS[0]+self.windshield_run),(w+.018,h-.003,self.rear-self.backlight_run)
+        return (w,h,self.cuts[0]+self.windshield_run),(w+.018,h-.003,self.rear-self.backlight_run)
 
     def trim_rows(self):
         # A rolled metal blade below a projecting black insert. The two
@@ -490,7 +500,7 @@ def door_offset(style,s,z,start,end):
     # The two leaves share a single reveal at the centre pillar.
     gap=style.door_gap
     dz=gap if z==start else -gap if z==end else 0
-    return (s*.0015,0,dz*.5 if z==DOOR_CUTS[1] else dz)
+    return (s*.0015,0,dz*.5 if z in style.cuts[1:-1] else dz)
 
 
 def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
@@ -509,7 +519,7 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
     for i,j,z in ((0,1,start),(-1,-2,end)):
         row=sides[i]
         move=offsets[i]
-        run=mesh.style.door_corner_run*(.5 if z==DOOR_CUTS[1] else 1)
+        run=mesh.style.door_corner_run*(.5 if z in mesh.style.cuts[1:-1] else 1)
         tip=along(peaks[i],row[-1],run)
         sides[i]=door_rim(mesh,s,row,[add(move,(0,gap,0))]+[move]*(len(row)-1))
         outer=arc(tip,peaks[i],top[j],steps)
@@ -631,9 +641,11 @@ def shell(mesh,lod):
 def engine_bay(mesh):
     # The bay texture follows the raised cam cover and the lower side trays.
     # Orient its radiator edge toward the nose and its firewall toward the cab.
+    cowl=mesh.style.cuts[0]
+    rear=cowl-.038
     def bay(u,v):
         lift=.105 if .33<=u<=.75 and .10<=v<=.80 else 0
-        return (1.45*(.5-u),.778+lift,-.928-1.272*v)
+        return (1.45*(.5-u),.778+lift,rear-(rear+2.2)*v)
     us=(0,.29,.4,.69,.8,1)
     vs=(0,.13,.69,.89,1)
     for u,r in zip(us,us[1:]):
@@ -642,16 +654,25 @@ def engine_bay(mesh):
     # Box in the radiator, inner fenders and firewall, including the cowl
     # beneath the windshield. Neither footwell opens onto the engine bay.
     mesh.prism("rubber",0,.772,-2.208,1.47,.116,.096)
+    rail_front,rail_end=-2.199,cowl-.027
     for s in (-1,1):
-        mesh.prism("rubber",s*.75,.772,-1.558,.104,.102,1.282)
-    mesh.prism("rubber",0,.699,-.867,1.636,.664,.15)
+        mesh.prism("rubber",s*.75,.772,(rail_front+rail_end)/2,.104,.102,rail_end-rail_front)
+    if mesh.style.body=="van":
+        # Close the bay above the tire, with a narrower footwell between
+        # the two wheel wells. Keep the floor out of the tires' swept space.
+        mesh.prism("rubber",0,.861,cowl+.023,1.61,.25,.15)
+        mesh.prism("rubber",0,.56,cowl+.023,1.24,.39,.15)
+        mesh.prism("rubber",0,.365,(cowl-.85)/2,1.24,.123,-.85-cowl)
+    else:
+        mesh.prism("rubber",0,.699,-.867,1.636,.664,.15)
 
 
 def dashboard(mesh):
     # Begin on the windshield seam so no sightline from the cabin passes
     # above the firewall and below the hood. Roll the pad over a recessed
     # fascia, with rows along the lip and reveal for contact AO.
-    z=DOOR_CUTS[0]
+    z=mesh.style.cuts[0]
+    shift=mesh.style.cab_shift
     x,y,_=side(z,1)[-1]
     row=crown(x,y,z,.041)
     first=row
@@ -659,17 +680,18 @@ def dashboard(mesh):
                               (1.001,-.518,.018),(.976,-.518,.018),
                               (.963,-.558,.014),(.901,-.558,.01),
                               (.878,-.522,.008),(.814,-.534,0),(.775,-.805,0)):
+        depth+=shift
         nxt=crown(.773,height,depth,rise)
         out=(0,depth-row[0][2],row[0][1]-height)
         for i in range(len(row)-1):
             mesh.polygon("rubber",(row[i],nxt[i],nxt[i+1],row[i+1]),out)
         # Cap the ends exposed when either front door is open.
         for s,index in ((-1,0),(1,-1)):
-            center=(s*.773,.93,-.755)
+            center=(s*.773,.93,-.755+shift)
             mesh.polygon("rubber",(center,row[index],nxt[index]),(s,0,0))
         row=nxt
     for s,index in ((-1,0),(1,-1)):
-        mesh.polygon("rubber",((s*.773,.93,-.755),row[index],first[index]),(s,0,0))
+        mesh.polygon("rubber",((s*.773,.93,-.755+shift),row[index],first[index]),(s,0,0))
 
 
 def interior(mesh,lod):
@@ -681,15 +703,18 @@ def interior(mesh,lod):
         mesh.prism("rubber",s*.768,.351,.015,.095,.14,1.716)
         mesh.prism("rubber",s*.803,.702,style.cuts[1],.049,.606,.045)
     dashboard(mesh)
-    mesh.prism("fabric",0,.76,0, .195,.125,1.01,.038)
-    mesh.prism("rubber",0,.839,.085,.157,.028,.49,.019)
+    shift=style.cab_shift
+    mesh.prism("fabric",0,.76,shift, .195,.125,1.01,.038)
+    mesh.prism("rubber",0,.839,.085+shift,.157,.028,.49,.019)
     for s in (-1,1):
         x=s*.405
-        mesh.prism("rubber",x,.565,.025,.423,.304,.46)
-        mesh.prism("fabric",x,.789,.005,.435,.145,.49,.061)
+        mesh.prism("rubber",x,.565,.025+shift,.423,.304,.46)
+        mesh.prism("fabric",x,.789,.005+shift,.435,.145,.49,.061)
         # Lean backrest, formed from two shaped trapezoid surfaces and proper sides.
         base=[(x-.226,.764,.20),(x+.226,.764,.20),(x+.217,.785,.40),(x-.217,.785,.40)]
         top=[(x-.174,1.128,.30),(x+.174,1.128,.30),(x+.169,1.141,.435),(x-.169,1.141,.435)]
+        base=[add(p,(0,0,shift)) for p in base]
+        top=[add(p,(0,0,shift)) for p in top]
         for i in range(4):
             j=(i+1)%4
             toward=((0,0,-1),(1,0,0),(0,0,1),(-1,0,0))[i]
@@ -697,12 +722,14 @@ def interior(mesh,lod):
         mesh.polygon("fabric",top,(0,1,0))
         if not lod:
             for k in (-.07,.07):
-                mesh.prism("chrome",x+k,1.146,.382,.022,.081,.022)
-        mesh.prism("fabric",x,1.212,.394,.261,.142,.126,.04)
+                mesh.prism("chrome",x+k,1.146,.382+shift,.022,.081,.022)
+        mesh.prism("fabric",x,1.212,.394+shift,.261,.142,.126,.04)
         for z,q in zip(style.cuts,style.cuts[1:]):
             mesh.panel=mesh.style.door(s,z)
             # Let the liner rise over the tire and swing with its own door.
             cuts=[z+.04,q-.04] if q<1 else [z+.04,.86,.98,q-.04]
+            if z<WHEEL_Z[0]:
+                cuts[1:1]=[WHEEL_Z[0],-1.08,-.92]
             for a,b in zip(cuts,cuts[1:]):
                 def hem(t):
                     return (s*.79,max(.49,arch(t)+.05),t)
@@ -727,14 +754,14 @@ def interior(mesh,lod):
         for x in (-.444,.444):
             mesh.prism("fabric",x,1.14,head,.236,.108,.106,.033)
     if not lod:
-        wheel=(-.408,.981,-.381)
+        wheel=(-.408,.981,-.381+shift)
         radial_y=unit((0,.85,-.52))
         mesh.ring("rubber",wheel,(1,0,0),radial_y,.146,.015)
         mesh.prism("rubber",*wheel,.087,.067,.053,.015)
         for s in (-1,1):
             mesh.prism("rubber",wheel[0]+s*.077,wheel[1]+.005,wheel[2],.109,.029,.028)
-        mesh.prism("chrome",.075,.901,-.06,.023,.132,.027)
-        mesh.prism("rubber",.075,.967,-.06,.045,.029,.045,.01)
+        mesh.prism("chrome",.075,.901,-.06+shift,.023,.132,.027)
+        mesh.prism("rubber",.075,.967,-.06+shift,.045,.029,.045,.01)
 
 
 def utility_trim(mesh,lod):
@@ -778,15 +805,18 @@ def exterior_trim(mesh,lod):
     if not lod:
         for s in (-1,1):
             # Real small flush handles and molded mirror mounts.
-            for z in ([-.096,.776] if mesh.style.doors==4 else [mesh.style.cuts[1]-.17]):
+            cuts=mesh.style.cuts
+            handles=(round(cuts[1]-.206,5),.776) if mesh.style.doors==4 else (cuts[1]-.17,)
+            for z in handles:
                 mesh.panel=mesh.style.door(s,z)
                 w,y=section(z)
                 mesh.prism("rubber",s*(w+.002),.892,z,.013,.031,.131,.006)
                 mesh.prism("chrome",s*(w+.011),.898,z,.016,.024,.123,.007)
-            mesh.panel=mesh.style.door(s,-.715)
-            mesh.prism("rubber",s*.833,1.074,-.715,.141,.064,.125,.02)
-            mesh.prism("paint",s*.971,1.088,-.719,.232,.102,.164,.033)
-            mesh.prism("chrome",s*.973,1.095,-.631,.181,.068,.018,.009)
+            mirror=cuts[0]+.175
+            mesh.panel=mesh.style.door(s,mirror)
+            mesh.prism("rubber",s*.833,1.074,mirror,.141,.064,.125,.02)
+            mesh.prism("paint",s*.971,1.088,mirror-.004,.232,.102,.164,.033)
+            mesh.prism("chrome",s*.973,1.095,mirror+.084,.181,.068,.018,.009)
             mesh.panel=None
 
 
@@ -858,7 +888,9 @@ def cook(out,style=BodyStyle(),name="harbor-panel-sedan",*,parallel=True):
     else:
         for parts in (near,far):
             bake_ao(parts,centers,style.tire_radius,width)
-    hinges=[dict(name="hood",pivot=[0,*style.fit((0,1.05,DOOR_CUTS[0]))[1:]],axis=[1,0,0],radians=1.04)]
+    cowl=style.cuts[0]
+    height=section(cowl)[1]+.041 if style.body=="van" else 1.05
+    hinges=[dict(name="hood",pivot=[0,*style.fit((0,height,cowl))[1:]],axis=[1,0,0],radians=1.04)]
     for s in (-1,1):
         for z in style.cuts[:-1]:
             hinges.append(dict(name=style.door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))
