@@ -92,7 +92,8 @@ final class VehicleArt {
 
     private init(mesh: VehicleMesh, directory: URL, modelFolder: URL) throws {
         let panels = Set(mesh.hinges.map(\.name))
-        guard mesh.version == 3, panels == Set(Panel.allCases) || panels == [.hood,.frontLeft,.frontRight],
+        let doors = panels.subtracting([.hood])
+        guard mesh.version == 3, doors == [.frontLeft,.frontRight] || doors == [.frontLeft,.frontRight,.rearLeft,.rearRight],
               mesh.hinges.count == panels.count,
               mesh.hinges.allSatisfy({ simd_length($0.pivot) < 3 && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
               (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
@@ -157,15 +158,20 @@ final class VehicleArt {
             map.mipFilter = .linear
             return map
         }
-        let textures: [VehicleMaterial:CGImage] = [
+        var textures: [VehicleMaterial:CGImage] = [
             .interior:image, .fascia:fascia, .tail:tail,
-            .engine:try sharedMap("engine-bay.jpg",width:256),
             .underbody:try sharedMap("underbody.jpg",width:128)
         ]
+        if panels.contains(.hood) {
+            textures[.engine] = try sharedMap("engine-bay.jpg",width:256)
+        }
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
             let moving = Set(parts.flatMap { $0.panels?.map(\.name) ?? [] })
-            guard moving == panels, parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.engine,.underbody,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
+            let materials = Set(parts.map(\.material))
+            guard moving == panels, parts.count <= 16, materials.contains(.engine) == panels.contains(.hood),
+                  materials.isSuperset(of:[.body,.window,.interior,.underbody,.fascia,.tail])
+            else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
                 guard count > 0, count <= 65_536,

@@ -119,7 +119,7 @@ class BodyStyle:
     @property
     def cuts(self):
         if self.body=="van":
-            # Cab-over vans have a short service lid ahead of the glass.
+            # The cab-over windshield meets the fixed nose above the grille.
             cowl=-2.055
             # Measure from the cab in finished metres. Invert the chassis
             # mapping at each pillar so wheelbase changes go into cargo space.
@@ -747,7 +747,12 @@ def shell(mesh,lod):
         return crown(x,y,z,.041*clamp(distance/.26))
 
     decks=[SECTIONS[0][0],SECTIONS[1][0],*stations,SECTIONS[-2][0],SECTIONS[-1][0]]
-    hood_skin(mesh,[deck(z) for z in decks if z<=front])
+    nose=[deck(z) for z in decks if z<=front]
+    if style.body=="van":
+        for a,b in zip(nose,nose[1:]):
+            strip(mesh,"paint",a,b,(0,1,0))
+    else:
+        hood_skin(mesh,nose)
     trunk=[deck(z) for z in decks if z>=rear]
     for a,b in zip(trunk,trunk[1:]):
         strip(mesh,"paint",a,b,(0,1,0))
@@ -830,15 +835,16 @@ def engine_bay(mesh):
     rail_front,rail_end=-2.199,cowl-.027
     for s in (-1,1):
         mesh.prism("rubber",s*.75,.772,(rail_front+rail_end)/2,.104,.102,rail_end-rail_front)
-    if mesh.style.body=="van":
-        # Close the bay above the tire, with a narrower footwell between
-        # the two wheel wells. Keep the floor out of the tires' swept space.
-        top=section(cowl-.052)[1]-.02
-        mesh.prism("rubber",0,(top+.736)/2,cowl+.023,1.56,top-.736,.15)
-        mesh.prism("rubber",0,.56,cowl+.023,1.24,.39,.15)
-        mesh.prism("rubber",0,.365,(cowl-.85)/2,1.24,.123,-.85-cowl)
-    else:
-        mesh.prism("rubber",0,.699,-.867,1.636,.664,.15)
+    mesh.prism("rubber",0,.699,-.867,1.636,.664,.15)
+
+
+def van_footwell(mesh):
+    # Keep the cab floor between the front wheel wells.
+    cowl=mesh.style.cuts[0]
+    top=section(cowl-.052)[1]-.02
+    mesh.prism("rubber",0,(top+.736)/2,cowl+.023,1.56,top-.736,.15)
+    mesh.prism("rubber",0,.56,cowl+.023,1.24,.39,.15)
+    mesh.prism("rubber",0,.365,(cowl-.85)/2,1.24,.123,-.85-cowl)
 
 
 def dashboard(mesh):
@@ -1046,7 +1052,10 @@ def render_mesh(lod,style=BodyStyle()):
     shell(m,lod)
     for part in m.parts.values():
         part["shellIndexCount"]=len(part["indices"])
-    engine_bay(m)
+    if style.body=="van":
+        van_footwell(m)
+    else:
+        engine_bay(m)
     interior(m,lod)
     exterior_trim(m,lod)
     weld_shell(m)
@@ -1066,8 +1075,9 @@ def cook(out,style=BodyStyle(),name="harbor-panel-sedan",*,parallel=True):
         for parts in (near,far):
             bake_ao(parts,centers,style.tire_radius,width)
     cowl=style.cuts[0]
-    height=section(cowl)[1]+.041*clamp((cowl-SECTIONS[0][0])/.26) if style.body=="van" else 1.05
-    hinges=[dict(name="hood",pivot=[0,*style.fit((0,height,cowl))[1:]],axis=[1,0,0],radians=1.04)]
+    hinges=[]
+    if style.body!="van":
+        hinges.append(dict(name="hood",pivot=[0,*style.fit((0,1.05,cowl))[1:]],axis=[1,0,0],radians=1.04))
     for s in (-1,1):
         for z in style.cuts[:-1]:
             hinges.append(dict(name=style.door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))

@@ -41,7 +41,7 @@ def triples(values):
     return list(zip(values[0::3],values[1::3],values[2::3]))
 
 class PanelSedan(unittest.TestCase):
-    def check_shell(self,parts,doors=4):
+    def check_shell(self,parts,doors=4,hood=True):
         # Trace the actual cooked triangles across draw materials, including
         # the glass and floor. Each directed edge must have exactly one twin.
         normals={}
@@ -77,7 +77,9 @@ class PanelSedan(unittest.TestCase):
                 pending.extend(neighbors[p]-reached)
         self.assertEqual(len(reached),len(neighbors))
         self.assertEqual(len(reached)-len(edges)//2+len(edges)//3,2)
-        expected={"frontLeft","frontRight","hood"}
+        expected={"frontLeft","frontRight"}
+        if hood:
+            expected.add("hood")
         if doors==4:
             expected.update(("rearLeft","rearRight"))
         self.assertEqual(panels,expected)
@@ -227,17 +229,27 @@ class PanelSedan(unittest.TestCase):
                         self.assertEqual(surface,expected)
 
     def check_utility_nose(self,style,by_name):
-        # Trace the centre of the moving hood, from the grille to the cowl.
+        # Trace the centre of the nose, from the grille to the cowl.
         body=by_name["body"]
         points=triples(body["positions"])
-        hood=next(panel for panel in body["panels"] if panel["name"]=="hood")
-        indices=body["indices"][hood["start"]:hood["end"]]
+        if style.body=="van":
+            self.assertNotIn("engine",by_name)
+            cowl=style.longitudinal(style.cuts[0])
+            indices=[i for i in body["indices"] if points[i][1]>1 and points[i][2]<=cowl+.00001]
+            trim=by_name["rubber"]
+            rubber=triples(trim["positions"])
+            self.assertFalse(any(y>1 and abs(x)<.7 and z<cowl-.001
+                                 for x,y,z in (rubber[i] for i in trim["indices"][:trim["shellIndexCount"]])))
+        else:
+            hood=next(panel for panel in body["panels"] if panel["name"]=="hood")
+            indices=body["indices"][hood["start"]:hood["end"]]
         line=sorted({(points[i][2],points[i][1]) for i in indices if points[i][0]==0})
         nose,cowl=line[0][0],line[-1][0]
         for (_,front),(_,back) in zip(line,line[1:]):
             self.assertLessEqual(front,back+.001)
-        bay=triples(by_name["engine"]["positions"])
-        self.assertTrue(all(nose<z<cowl and y<line[-1][1] for x,y,z in bay))
+        if style.body!="van":
+            bay=triples(by_name["engine"]["positions"])
+            self.assertTrue(all(nose<z<cowl and y<line[-1][1] for x,y,z in bay))
         if style.body=="van":
             axle=style.longitudinal(cooker.WHEEL_Z[0])
             cuts=[style.longitudinal(z) for z in style.cuts]
@@ -281,6 +293,20 @@ class PanelSedan(unittest.TestCase):
             self.assertEqual(len(set(by_name["fascia"]["positions"][1::3])),2)
 
     def check_seals(self,style,by_name):
+        normals={}
+        for part in by_name.values():
+            normals.update(zip(triples(part["positions"]),triples(part["normals"])))
+        def normal(p):
+            return normals[tuple(round(v,5) for v in style.fit(p))]
+        for s in (-1,1):
+            for start,end in zip(style.cuts,style.cuts[1:]):
+                for z in (start,end):
+                    move=cooker.door_offset(style,s,z,start,end)
+                    for p in cooker.trimmed_side(style,z,s)[1:]:
+                        self.assertEqual(normal(p),normal(cooker.add(p,move)))
+        if style.body=="van":
+            return
+
         # The lid must have a fixed seam on every boundary edge, including
         # the two short runs across the nose and windshield.
         body=by_name["body"]
@@ -300,17 +326,6 @@ class PanelSedan(unittest.TestCase):
         for p,q in rim:
             self.assertIn(p,links[q])
 
-        normals={}
-        for part in by_name.values():
-            normals.update(zip(triples(part["positions"]),triples(part["normals"])))
-        def normal(p):
-            return normals[tuple(round(v,5) for v in style.fit(p))]
-        for s in (-1,1):
-            for start,end in zip(style.cuts,style.cuts[1:]):
-                for z in (start,end):
-                    move=cooker.door_offset(style,s,z,start,end)
-                    for p in cooker.trimmed_side(style,z,s)[1:]:
-                        self.assertEqual(normal(p),normal(cooker.add(p,move)))
         for p,q in rim:
             # Follow the short link from each lid sample to its fixed mate.
             self.assertTrue(any(v!=q and math.dist(p,v)<style.door_gap*1.6 and
@@ -351,7 +366,7 @@ class PanelSedan(unittest.TestCase):
             for lod in (False,True):
                 with self.subTest(model=name,far=lod):
                     parts=cooker.render_mesh(lod,style)
-                    self.check_shell(parts,style.doors)
+                    self.check_shell(parts,style.doors,style.body!="van")
                     self.check_corners(parts,style,lod)
                     by_name={part["material"]:part for part in parts}
                     if style.body in ("van","jeep"):

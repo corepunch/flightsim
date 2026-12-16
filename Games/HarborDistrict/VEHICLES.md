@@ -141,17 +141,19 @@ The renderer independently shuffles the paint and wheel palettes and saves
 the assignments to `finishes.json`. Five sheets show the front, side, rear,
 open driver door and open hood. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,850–5,054 body triangles up close and 2,730–3,614
+The profiles produce 3,750–5,054 body triangles up close and 2,630–3,614
 at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
 Lengths, wheelbase and tire radius are in metres. The roof height and glass
 runs use the reference chassis before tire lift and wheelbase adjustments.
 The two-door option extends the front doors and replaces the rear doors
-with fixed quarters. The hood opens on every model. The rear stays fixed.
+with fixed quarters. The hood opens on all models except vans. The rear stays fixed.
 
 For a fixed comparison, pass `--catalog` after the output directory.
-Vans have a short service lid and the cab sits over the front axle.
+Both vans have a continuous painted nose from grille to windshield.
+The cooker omits the hood, hinge, seam and engine bay. The cab floor
+fits between the front wheel wells.
 `van_front_door` and `van_rear_door` specify the pillar spacing in
 finished metres. Extra wheelbase goes into cargo space. Muelle has
 a 1.04 m door and an ivory roof. Bahia has 1.22 m and 1.30 m doors

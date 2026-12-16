@@ -5,7 +5,7 @@ import SceneKit
 
 private struct Example: Decodable {
     let id, name, type, paint: String
-    struct Profile: Decodable { let doors: Int? }
+    struct Profile: Decodable { let doors: Int?, body: String? }
     let profile: Profile
     var doors: Int { profile.doors ?? 4 }
 }
@@ -106,7 +106,7 @@ private struct Example: Decodable {
                 scene.rootNode.addChildNode(root)
                 defer { root.removeFromParentNode() }
                 for panel in VehicleArt.Panel.allCases {
-                    let exists = car.doors==4 || (panel != .rearLeft && panel != .rearRight)
+                    let exists = panel == .hood ? car.profile.body != "van" : car.doors==4 || (panel != .rearLeft && panel != .rearRight)
                     art.setOpening(0.7,for:panel,on:mounted)
                     for group in [mounted.near,mounted.far] {
                         precondition(group.childNodes.contains { $0.simdOrientation.angle>0.1 } == exists)
