@@ -8,25 +8,83 @@ private struct Example: Decodable {
     struct Profile: Decodable { let doors: Int?, body: String? }
     let profile: Profile
     var doors: Int { profile.doors ?? 4 }
+    static let traffic = Example(id:"harbor-panel-sedan",name:"Traffic sedan",type:"In game",
+                                 paint:"488D9B",profile:Profile(doors:4,body:"sedan"))
+}
+
+private struct Finish: Encodable {
+    let id, model, name, type, paint: String
+    let disc: Int
+    let logo: Int?
+    let wear: Int
+}
+
+private struct Review: Encodable {
+    let finish: Finish
+    let wheelbase, radius: Float
+    let doors: Int
+    let costs: [String:VehicleBudget]
+}
+
+private enum Inspection: String, CaseIterable {
+    case clay, wire, normals
+
+    func apply(to root: SCNNode) {
+        root.enumerateChildNodes { node,_ in
+            guard let geometry = node.geometry else { return }
+            let copy = SCNGeometry(sources:geometry.sources,elements:geometry.elements)
+            copy.name = geometry.name
+            let material = SCNMaterial()
+            material.isDoubleSided = true
+            switch self {
+            case .clay:
+                material.diffuse.contents = NSColor(white:0.68,alpha:1)
+            case .wire:
+                material.fillMode = .lines
+                material.diffuse.contents = NSColor(white:0.07,alpha:1)
+                material.lightingModel = .constant
+                material.isDoubleSided = false
+            case .normals:
+                material.shaderModifiers = [.fragment:"""
+                    #pragma body
+                    _output.color = float4(normalize(_surface.normal)*0.5+0.5,1.0);
+                    """]
+            }
+            copy.firstMaterial = material
+            node.geometry = copy
+        }
+    }
 }
 
 @main private struct VehicleLineup {
     static func main() throws {
-        let models = URL(fileURLWithPath:CommandLine.arguments[1])
-        let output = URL(fileURLWithPath:CommandLine.arguments[2])
+        let args = CommandLine.arguments
+        let modes = ["--fleet","--wear","--catalog","--shuffle"]
+        guard args.count >= 3, args.count <= 4, args.count == 3 || modes.contains(args[3]) else {
+            throw NSError(domain:"VehicleLineup",code:1,userInfo:[NSLocalizedDescriptionKey:
+                "Usage: review Models Views [--fleet | --wear | --catalog | --shuffle]"])
+        }
+        let models = URL(fileURLWithPath:args[1])
+        let output = URL(fileURLWithPath:args[2])
         try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
         let base = URL(fileURLWithPath:"Games/HarborDistrict")
+        let materials = base.appendingPathComponent("Data/Vehicles")
         let data = try Data(contentsOf:base.appendingPathComponent("Tools/VehicleSource/Lineup.json"))
         let catalog = try JSONDecoder().decode([Example].self,from:data)
-        let comparison = CommandLine.arguments.contains("--wear")
-        let fleet = CommandLine.arguments.contains("--fleet")
+        let comparison = args.contains("--wear"), fleet = args.contains("--fleet")
         let examples = ["muelle","muelle","pico","bahia","regent","regent","muelle","estero",
                         "coral","muelle","sierra","muelle","bahia","marlin","cayo","estero"]
+        func example(_ id: String) throws -> Example {
+            guard let car = catalog.first(where: { $0.id == id }) else {
+                throw NSError(domain:"VehicleLineup",code:2,userInfo:[NSLocalizedDescriptionKey:"Missing model \(id)"])
+            }
+            return car
+        }
         let cars: [Example]
         if comparison {
-            cars = Array(repeating:catalog.first { $0.id == "muelle" }!,count:VehicleArt.Wear.allCases.count)
+            cars = Array(repeating:try example("muelle"),count:VehicleArt.Wear.allCases.count)
         } else {
-            cars = fleet ? examples.map { id in catalog.first { $0.id == id }! } : catalog
+            cars = try fleet ? examples.map(example) : [.traffic] + catalog
         }
         let scene = SCNScene()
         let renderer = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
@@ -64,41 +122,36 @@ private struct Example: Decodable {
         sun.simdPosition = [-4,9,-3]
         sun.simdLook(at:.zero)
         let size = CGSize(width:1100,height:620)
-        let views: [(String,SIMD3<Float>)] = fleet ? [
-            ("side",[-15.7,3.05,0]),("opposite",[15.7,3.05,0]),("front",[-12.4,4.3,-9.6]),
-            ("open",[-12.6,5,-8.2]),("far",[-32,6,-18])
-        ] : [
-            ("front",[-12.4,4.3,-9.6]),("side",[-15.7,3.05,0]),("rear",[-12.4,4.3,9.6]),
-            ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("far",[-32,6,-18])
+        let views: [(String,SIMD3<Float>)] = [
+            ("side",[-15.7,3.05,0]),("front",[-12.4,4.3,-9.6]),("rear",[-12.4,4.3,9.6]),
+            ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("opposite",[15.7,3.05,0]),
+            ("street",[-32,6,-18])
         ]
-        // Draw without replacement so the review covers every finish.
+        let matched = args.count == 3
         var paints = cars.map(\.paint)
-        var discs = cars.indices.map { $0 % VehicleArt.discCount }
-        if !CommandLine.arguments.contains("--catalog") {
+        var discs = cars.indices.map { max(0,$0 - (fleet ? 0 : 1)) % VehicleArt.discCount }
+        if args.contains("--shuffle") {
             paints.shuffle()
             discs.shuffle()
         }
         precondition(!fleet || cars.count == VehicleArt.Livery.allCases.count)
-        struct Finish: Encodable {
-            let id, model, paint: String
-            let disc: Int
-            let logo: Int?
-            let wear: Int
-        }
         let finishes = cars.indices.map { i -> Finish in
             let livery = comparison ? .plumbing : fleet ? VehicleArt.Livery(rawValue:i) : nil
-            let color = livery.map { String(format:"%06X",$0.paint) } ?? paints[i]
+            let color = livery.map { String(format:"%06X",$0.paint) } ?? (matched ? Example.traffic.paint : paints[i])
             let example: [VehicleArt.Wear] = [.worn,.rusty,.dusty,.clean,.clean,.clean,.worn,.dusty,
                                                .clean,.dusty,.rusty,.dusty,.clean,.worn,.rusty,.dusty]
             let wear = comparison ? VehicleArt.Wear.allCases[i] : fleet ? example[i] : .clean
-            return Finish(id:comparison ? String(describing:wear) : livery.map { String(describing:$0) } ?? cars[i].id,model:cars[i].id,
-                          paint:color,disc:comparison ? 6 : livery == .police ? 0 : discs[i],logo:livery?.rawValue,wear:wear.rawValue)
+            let id = comparison ? String(describing:wear) : livery.map { String(describing:$0) } ?? cars[i].id
+            return Finish(id:id,model:cars[i].id,name:fleet || comparison ? id.capitalized : cars[i].name,
+                          type:fleet || comparison ? cars[i].name : cars[i].type,paint:color,
+                          disc:comparison ? 6 : matched || livery == .police ? 0 : discs[i],
+                          logo:livery?.rawValue,wear:wear.rawValue)
         }
-        try JSONEncoder().encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
+        var reviews = [Review]()
         for (car,finish) in zip(cars,finishes) {
             try autoreleasepool {
-                let art = try VehicleArt(model:models.appendingPathComponent(car.id+".json"),
-                                         materials:base.appendingPathComponent("Data/Vehicles"))
+                let folder = car.id == Example.traffic.id ? materials : models
+                let art = try VehicleArt(model:folder.appendingPathComponent(car.id+".json"),materials:materials)
                 let root = SCNNode()
                 let mounted = art.mount(on:root,paint:UInt32(finish.paint,radix:16)!,disc:finish.disc,
                                         livery:finish.logo.flatMap(VehicleArt.Livery.init(rawValue:)),
@@ -113,44 +166,70 @@ private struct Example: Decodable {
                     }
                     art.setOpening(0,for:panel,on:mounted)
                 }
-                for (name,eye) in views {
+                let wheels = mounted.wheels.map { $0.childNodes[0] }
+                let near = wheels.map { $0.geometry! }
+                let far = near.map { $0.levelsOfDetail!.first!.geometry! }
+                var costs = [String:VehicleBudget]()
+                func snapshot(_ name: String,_ eye: SIMD3<Float>) throws {
                     try autoreleasepool {
-                        mounted.near.isHidden = name=="far"
-                        mounted.far.isHidden = name != "far"
-                        art.setOpening(name=="open" ? 0.9 : 0,for:.frontLeft,on:mounted)
-                        art.setOpening(name=="hood" ? 0.85 : 0,for:.hood,on:mounted)
                         camera.simdPosition = eye
                         camera.simdLook(at:[0,0.93,0],up:[0,1,0],localFront:[0,0,-1])
                         let shot = renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling4X)
-                        let image = NSBitmapImageRep(data:shot.tiffRepresentation!)!
-                        try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(finish.id+"-"+name+".png"))
+                        guard let raw = shot.tiffRepresentation, let image = NSBitmapImageRep(data:raw),
+                              let png = image.representation(using:.png,properties:[:]) else {
+                            throw NSError(domain:"VehicleLineup",code:3,userInfo:[NSLocalizedDescriptionKey:"No Metal snapshot for \(name)"])
+                        }
+                        try png.write(to:output.appendingPathComponent(finish.id+"-"+name+".png"))
                     }
                 }
-                print("Verified",car.id,car.doors,"doors")
+                for distant in [false,true] {
+                    let suffix = distant ? "-far" : "-near"
+                    mounted.near.isHidden = distant
+                    mounted.far.isHidden = !distant
+                    for (node,geo) in zip(wheels,distant ? far : near) {
+                        node.geometry = SCNGeometry(sources:geo.sources,elements:geo.elements)
+                        node.geometry?.materials = geo.materials
+                        node.geometry?.name = geo.name
+                    }
+                    for (name,eye) in views {
+                        if name == "hood" && car.profile.body == "van" { continue }
+                        art.setOpening(name=="open" ? 0.9 : 0,for:.frontLeft,on:mounted)
+                        art.setOpening(name=="hood" ? 0.85 : 0,for:.hood,on:mounted)
+                        costs[name+suffix] = VehicleBudget(root)
+                        try snapshot(name+suffix,eye)
+                    }
+                    if matched {
+                        for mode in Inspection.allCases {
+                            costs[mode.rawValue+suffix] = VehicleBudget(root)
+                            let clone = root.clone()
+                            mode.apply(to:clone)
+                            root.isHidden = true
+                            scene.rootNode.addChildNode(clone)
+                            defer { clone.removeFromParentNode(); root.isHidden = false }
+                            try snapshot(mode.rawValue+suffix,views[1].1)
+                        }
+                    }
+                }
+                reviews.append(Review(finish:finish,wheelbase:art.wheelbase,radius:art.radius,doors:car.doors,costs:costs))
+                print(finish.id,costs["side-near"]!.total,costs["side-far"]!.total)
             }
         }
-        if fleet || comparison { return }
-        for (name,_) in views where name != "far" {
-            let cell = Int(size.width), height = Int(size.height)
-            let sheet = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:cell*cars.count,pixelsHigh:height+142,
-                                         bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,
-                                         colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep:sheet)
-            NSColor.white.setFill()
-            NSRect(x:0,y:0,width:cell*cars.count,height:height+142).fill()
-            for (i,car) in cars.enumerated() {
-                let finish = finishes[i]
-                let shot = NSImage(contentsOf:output.appendingPathComponent(finish.id+"-"+name+".png"))!
-                shot.draw(in:NSRect(x:i*cell,y:142,width:cell,height:height))
-                let text = "\(car.name)   /   \(car.type)   /   \(car.doors) doors" as NSString
-                let style: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:39,weight:.medium),
-                                                           .foregroundColor:NSColor(white:0.13,alpha:1)]
-                let width = text.size(withAttributes:style).width
-                text.draw(at:NSPoint(x:CGFloat(i*cell)+(CGFloat(cell)-width)/2,y:48),withAttributes:style)
+        let encoder = JSONEncoder()
+        try encoder.encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
+        let report = try encoder.encode(reviews)
+        try report.write(to:output.appendingPathComponent("review.json"))
+        var collections = [String:String]()
+        for folder in ["Before","Catalog","Fleet","Wear"] {
+            let path = output.appendingPathComponent(folder+"/review.json")
+            if FileManager.default.fileExists(atPath:path.path) {
+                collections[folder] = try String(contentsOf:path,encoding:.utf8)
             }
-            NSGraphicsContext.restoreGraphicsState()
-            try sheet.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("lineup-"+name+".png"))
         }
+        let sets = collections.sorted { $0.key < $1.key }.map { $0.key+":"+$0.value }.joined(separator:",")
+        let template = try String(contentsOf:base.appendingPathComponent("Tests/VehicleReview.html"),encoding:.utf8)
+        let page = template.replacingOccurrences(of:"__REVIEWS__",with:String(decoding:report,as:UTF8.self))
+            .replacingOccurrences(of:"__COLLECTIONS__",with:"{"+sets+"}")
+            .replacingOccurrences(of:"__LIMITS__",with:"[\(VehicleBudget.nearLimit),\(VehicleBudget.farLimit),\(VehicleBudget.sectionLimit)]")
+        try page.write(to:output.appendingPathComponent("index.html"),atomically:true,encoding:.utf8)
     }
 }

@@ -9,5 +9,9 @@ clang -fobjc-arc -ISources/Common -ISources/Shared -c Sources/Common/Localizatio
 clang -fobjc-arc -c Sources/Shared/FileSystem.m -o "$dir/filesystem.o"
 optimization=-Onone
 if [[ "$2" == "CityProfile" ]]; then optimization=-O; fi
-swiftc "$optimization" -j 4 -import-objc-header "$base/Swift/GameBridge.h" "$base"/Swift/*.swift \
-    "$base/Tests/$2.swift" "$dir/ship.o" "$dir/world.o" "$dir/localization.o" "$dir/filesystem.o" -o "$dir/review"
+sources=("$base/Tests/$2.swift")
+case "$2" in
+    VehicleLineup|CheckPanelPaint) sources+=("$base/Tests/VehicleBudget.swift") ;;
+esac
+swiftc -module-cache-path build/HarborChecks/ModuleCache "$optimization" -j 4 -import-objc-header "$base/Swift/GameBridge.h" "$base"/Swift/*.swift \
+    "${sources[@]}" "$dir/ship.o" "$dir/world.o" "$dir/localization.o" "$dir/filesystem.o" -o "$dir/review"
