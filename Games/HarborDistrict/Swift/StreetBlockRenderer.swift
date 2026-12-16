@@ -67,6 +67,8 @@ enum StreetBlockRenderer {
         float grit = step(0.5,lanes.y)*smoothstep(-0.15,0.02,edge)*(1.0-smoothstep(0.02,0.24+0.12*wear,edge));
         float laneCenter = abs(fract(lanes.x+0.5*lanes.y)-0.5);
         float traffic = (1.0-smoothstep(0.18,0.42,laneCenter))*smoothstep(0.02,0.2,edge);
+        traffic = mix(0.55,traffic,in.laneWeight);
+        grit *= in.laneWeight;
         constexpr sampler roadTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
         float3 rock = tar.sample(roadTile,p*0.5).rgb;
         _surface.diffuse.rgb = rock*(0.78+0.26*wear);
@@ -92,7 +94,13 @@ enum StreetBlockRenderer {
                 finish = "_surface.diffuse.rgb *= mix(float3(0.76,0.15,0.10),float3(0.9,0.42,0.29),wear);"
             }
         }
-        mat.shaderModifiers = [.surface:"""
+        mat.shaderModifiers = [.geometry:"""
+        #pragma varyings
+        float laneWeight;
+        #pragma body
+        out.laneWeight = _geometry.color.a;
+        _geometry.color.a = 1.0;
+        """,.surface:"""
         #pragma arguments
         texture2d<float> aggregate;
         \(arguments)
