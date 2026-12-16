@@ -68,9 +68,21 @@ import CoreGraphics
             return geo
         }
         precondition(Set(styles.map { ObjectIdentifier($0.materials.last!) }).count == 10)
+        let liveries = VehicleArt.Livery.allCases
+        precondition(liveries.count == 16 && Set(liveries.map(\.paint)).count == liveries.count)
+        for livery in liveries {
+            let marked = p.mount(on:SCNNode(),paint:0,livery:livery)
+            p.repaint(marked,to:0xFFFFFF)
+            for group in [marked.near,marked.far] {
+                precondition(paint(body(group)).components! == rgb(livery.paint))
+                let sign = body(group).firstMaterial!.value(forKey:"companySign") as! SCNMaterialProperty
+                let cell = sign.contents as! CGImage
+                precondition(cell.width==256 && cell.height==128)
+            }
+        }
         let base = "Games/HarborDistrict/Data/"
         let files = ["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
-        let shared = ["engine-bay.jpg","underbody.jpg"]
+        let shared = ["engine-bay.jpg","underbody.jpg","Logos.png"]
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)
@@ -126,7 +138,8 @@ import CoreGraphics
                 precondition(!lod.isHidden && near.isHidden != far.isHidden)
                 let mesh = body(lod)
                 precondition(paint(mesh).components! == rgb(finish.paint))
-                precondition(mesh.sources(for:.texcoord).isEmpty && !mesh.sources(for:.color).isEmpty)
+                precondition(mesh.sources(for:.texcoord).count == (finish.livery == nil ? 0 : 1))
+                precondition(!mesh.sources(for:.color).isEmpty)
                 precondition(lod.childNodes.contains { $0.geometry?.name == "Vehicle:interior" })
                 let glass = lod.childNodes.first { $0.geometry?.name == "Vehicle:window" }!
                 precondition(glass.geometry!.firstMaterial!.transparency < 1)

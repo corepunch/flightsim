@@ -31,6 +31,7 @@ private struct VehicleMesh: Decodable {
     let version: Int
     let atlas: String
     let frontStrip: Int?
+    let sideGraphic: SIMD3<Float>?
     let wheelRadius, wheelWidth: Float
     let wheelCenters: [[Float]]
     let reflectionMap: String
@@ -66,7 +67,14 @@ final class VehicleArt {
     fileprivate let body, distantBody: [SCNGeometry]
     static let discCount = 10
     private let wheelStyles: [SCNGeometry]
-    private var paintedBodies: [UInt32: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
+    private let panelUV: [SCNGeometrySource]
+    private let signs: [SCNMaterialProperty]
+    private let sideGraphic: SIMD3<Float>?
+    private struct FinishKey: Hashable {
+        let color: UInt32
+        let livery: Livery?
+    }
+    private var paintedBodies: [FinishKey: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
 
     convenience init(directory: URL) throws {
         try self.init(model:directory.appendingPathComponent("harbor-panel-sedan.json"),materials:directory)
@@ -134,6 +142,20 @@ final class VehicleArt {
                   map.width == width, map.height == height else { throw VehicleArtError.missingAtlas }
             return map
         }
+        sideGraphic = mesh.sideGraphic
+        if let rect = mesh.sideGraphic {
+            guard abs(rect.x)<3, (0...2).contains(rect.y), (0.25...3).contains(rect.z)
+            else { throw VehicleArtError.malformedMesh }
+        }
+        let sheet = try sharedMap("Logos.png",width:512,height:1024)
+        signs = try Livery.allCases.map { livery in
+            let i = livery.rawValue
+            let cell = CGRect(x:i%2*256,y:i/2*128,width:256,height:128)
+            guard let image = sheet.cropping(to:cell) else { throw VehicleArtError.missingAtlas }
+            let map = SCNMaterialProperty(contents:image)
+            map.mipFilter = .linear
+            return map
+        }
         let textures: [VehicleMaterial:CGImage] = [
             .interior:image, .fascia:fascia, .tail:tail,
             .engine:try sharedMap("engine-bay.jpg",width:256),
@@ -186,6 +208,16 @@ final class VehicleArt {
         }
         body = try geometrySet(mesh.parts)
         distantBody = try geometrySet(mesh.farParts)
+        // The extra channel is shared only by finishes that sample maps.
+        // Coordinates in panel metres survive splitting the door batches.
+        panelUV = try [mesh.parts,mesh.farParts].map { parts in
+            guard let p = parts.first(where:{ $0.material == .body })?.positions else {
+                throw VehicleArtError.malformedMesh
+            }
+            return SCNGeometrySource(textureCoordinates:stride(from:0,to:p.count,by:3).map {
+                CGPoint(x:CGFloat(p[$0+2]),y:CGFloat(p[$0+1]))
+            })
+        }
         guard let floor = body.first(where: { $0.name == "Vehicle:underbody" }) else {
             throw VehicleArtError.malformedMesh
         }
@@ -391,9 +423,60 @@ final class VehicleArt {
         }
     }
 
+    /// Row-major slots in Shared/Logos.png. A company owns its paint
+    /// independently of the wheel style and the vehicle model.
+    enum Livery: Int, CaseIterable {
+        case transport, plumbing, pizza, shuttle, police, taxi, electric, courier
+        case florist, laundry, tow, ice, hotel, radio, repair, news
+
+        var paint: UInt32 {
+            switch self {
+            case .transport: return 0x22658B
+            case .plumbing: return 0x8AC6CE
+            case .pizza: return 0xBE352B
+            case .shuttle: return 0xF0B61D
+            case .police: return 0x172D50
+            case .taxi: return 0xFFCA12
+            case .electric: return 0xCB602B
+            case .courier: return 0x287562
+            case .florist: return 0x9E3D59
+            case .laundry: return 0x307FA7
+            case .tow: return 0x8D2728
+            case .ice: return 0x52B9B0
+            case .hotel: return 0x254E3E
+            case .radio: return 0x653E76
+            case .repair: return 0x42495B
+            case .news: return 0xC0C6C5
+            }
+        }
+    }
+
+    private func apply(_ livery: Livery, to material: SCNMaterial) {
+        guard let rect = sideGraphic else { return }
+        // Project in the original panel coordinates, before its hinge
+        // transform. Reverse the far side so both signs read left to right.
+        material.setValue(signs[livery.rawValue],forKey:"companySign")
+        material.setValue(NSValue(scnVector3:SCNVector3(rect)),forKey:"signRect")
+        material.shaderModifiers?[.surface] = material.shaderModifiers?[.surface]?.replacingOccurrences(
+            of:"#pragma body",with:"""
+            #pragma arguments
+            texture2d<float> companySign;
+            float3 signRect;
+            #pragma body
+            float3 localPoint = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).xyz;
+            float2 signUV = (_surface.diffuseTexcoord-signRect.xy)*float2(-sign(localPoint.x),-2.0)/signRect.z + 0.5;
+            constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
+            float4 ink = companySign.sample(signSampler,signUV);
+            if (abs(localPoint.x)>0.68) {
+                _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a);
+            }
+            """)
+    }
+
     struct Finish {
         let paint: UInt32
         let disc: Int
+        let livery: Livery?
 
         // Swift seeds its hash per process. A streamed car recovers the
         // same two draws for this session, even after leaving view.
@@ -402,7 +485,11 @@ final class VehicleArt {
             hash.combine(car.id)
             hash.combine(car.style)
             let seed = UInt(bitPattern:hash.finalize())
-            paint = Paint.traffic[Int(seed % UInt(Paint.traffic.count))]
+            // Leave quest cars unmarked. One in four civilian vehicles
+            // advertises a service, with wheels drawn independently.
+            let roll = Int((seed >> 16) % UInt(4*Livery.allCases.count))
+            livery = car.style>=2 ? Livery(rawValue:roll) : nil
+            paint = livery?.paint ?? Paint.traffic[Int(seed % UInt(Paint.traffic.count))]
             disc = Int((seed / UInt(Paint.traffic.count)) % UInt(VehicleArt.discCount))
         }
     }
@@ -419,24 +506,28 @@ final class VehicleArt {
         }
     }
 
-    private func surfaces(paint rgb: UInt32) -> (near:[SCNGeometry], far:[SCNGeometry]) {
-        let color = rgb & 0xFFFFFF
-        if let pair = paintedBodies[color] { return pair }
-        func recolor(_ geometries: [SCNGeometry]) -> [SCNGeometry] {
+    private func surfaces(paint rgb: UInt32, livery: Livery? = nil) -> (near:[SCNGeometry], far:[SCNGeometry]) {
+        let color = livery?.paint ?? (rgb & 0xFFFFFF)
+        let key = FinishKey(color:color,livery:livery)
+        if let pair = paintedBodies[key] { return pair }
+        func recolor(_ geometries: [SCNGeometry], uv: SCNGeometrySource) -> [SCNGeometry] {
             geometries.map { src in
                 guard src.name == "Vehicle:body", let old = src.firstMaterial,
-                      let geometry = src.copy() as? SCNGeometry,
                       let material = old.copy() as? SCNMaterial else { return src }
+                var sources = src.sources
+                if livery != nil { sources.append(uv) }
+                let geometry = SCNGeometry(sources:sources,elements:src.elements)
                 material.diffuse.contents = Paint.color(color)
+                if let livery { apply(livery,to:material) }
                 geometry.name = src.name
                 geometry.firstMaterial = material
                 return geometry
             }
         }
-        let pair=(recolor(body),recolor(distantBody))
+        let pair=(recolor(body,uv:panelUV[0]),recolor(distantBody,uv:panelUV[1]))
         // Bound cached material variants even if someone scrubs a color picker.
-        if paintedBodies.count >= 24 { paintedBodies.removeAll(keepingCapacity:true) }
-        paintedBodies[color]=pair
+        if paintedBodies.count >= 32 { paintedBodies.removeAll(keepingCapacity:true) }
+        paintedBodies[key]=pair
         return pair
     }
 
@@ -469,10 +560,12 @@ final class VehicleArt {
     final class Mounted {
         let wheels: [SCNNode]
         let near, far: SCNNode
+        let livery: Livery?
         fileprivate var panels: [Panel:[SCNNode]] = [:]
         fileprivate var open: Set<Panel> = []
 
-        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode) {
+        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode, livery: Livery?) {
+            self.livery = livery
             self.wheels = wheels
             self.near = near
             self.far = far
@@ -530,6 +623,7 @@ final class VehicleArt {
     }
 
     func repaint(_ mounted: Mounted, to rgb: UInt32) {
+        guard mounted.livery == nil else { return }
         let pair = surfaces(paint:rgb)
         for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
             for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
@@ -542,7 +636,7 @@ final class VehicleArt {
     }
 
     /// Each wheel receives its complete transform from the vehicle solver.
-    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor, disc: Int = 0) -> Mounted {
+    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor, disc: Int = 0, livery: Livery? = nil) -> Mounted {
         func install(_ geo: [SCNGeometry], as name: String) -> SCNNode {
             let group = SCNNode()
             group.name = name
@@ -558,7 +652,7 @@ final class VehicleArt {
             root.addChildNode(group)
             return group
         }
-        let surfaces = surfaces(paint:paint)
+        let surfaces = surfaces(paint:paint,livery:livery)
         let near = install(surfaces.near,as:"Vehicle:near")
         let far = install(surfaces.far,as:"Vehicle:far")
         far.isHidden = true
@@ -570,6 +664,6 @@ final class VehicleArt {
             root.addChildNode(pivot)
             return pivot
         }
-        return Mounted(wheels:wheels,near:near,far:far)
+        return Mounted(wheels:wheels,near:near,far:far,livery:livery)
     }
 }

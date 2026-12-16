@@ -17,7 +17,11 @@ private struct Example: Decodable {
         try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
         let base = URL(fileURLWithPath:"Games/HarborDistrict")
         let data = try Data(contentsOf:base.appendingPathComponent("Tools/VehicleSource/Lineup.json"))
-        let cars = try JSONDecoder().decode([Example].self,from:data)
+        let catalog = try JSONDecoder().decode([Example].self,from:data)
+        let fleet = CommandLine.arguments.contains("--fleet")
+        let examples = ["muelle","muelle","pico","bahia","regent","regent","muelle","estero",
+                        "coral","muelle","sierra","muelle","bahia","marlin","cayo","estero"]
+        let cars = fleet ? examples.map { id in catalog.first { $0.id == id }! } : catalog
         let scene = SCNScene()
         let renderer = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
         renderer.scene = scene
@@ -54,27 +58,40 @@ private struct Example: Decodable {
         sun.simdPosition = [-4,9,-3]
         sun.simdLook(at:.zero)
         let size = CGSize(width:1100,height:620)
-        let views: [(String,SIMD3<Float>)] = [
+        let views: [(String,SIMD3<Float>)] = fleet ? [
+            ("side",[-15.7,3.05,0]),("opposite",[15.7,3.05,0]),("front",[-12.4,4.3,-9.6]),
+            ("open",[-12.6,5,-8.2]),("far",[-32,6,-18])
+        ] : [
             ("front",[-12.4,4.3,-9.6]),("side",[-15.7,3.05,0]),("rear",[-12.4,4.3,9.6]),
             ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("far",[-32,6,-18])
         ]
         // Draw without replacement so the review covers every finish.
         var paints = cars.map(\.paint)
-        var discs = Array(0..<VehicleArt.discCount)
+        var discs = cars.indices.map { $0 % VehicleArt.discCount }
         if !CommandLine.arguments.contains("--catalog") {
             paints.shuffle()
             discs.shuffle()
         }
-        precondition(cars.count == discs.count)
-        struct Finish: Encodable { let id, paint: String; let disc: Int }
-        let finishes = cars.indices.map { Finish(id:cars[$0].id,paint:paints[$0],disc:discs[$0]) }
+        precondition(!fleet || cars.count == VehicleArt.Livery.allCases.count)
+        struct Finish: Encodable {
+            let id, model, paint: String
+            let disc: Int
+            let logo: Int?
+        }
+        let finishes = cars.indices.map { i -> Finish in
+            let livery = fleet ? VehicleArt.Livery(rawValue:i) : nil
+            let color = livery.map { String(format:"%06X",$0.paint) } ?? paints[i]
+            return Finish(id:livery.map { String(describing:$0) } ?? cars[i].id,model:cars[i].id,
+                          paint:color,disc:discs[i],logo:livery?.rawValue)
+        }
         try JSONEncoder().encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
         for (car,finish) in zip(cars,finishes) {
             try autoreleasepool {
                 let art = try VehicleArt(model:models.appendingPathComponent(car.id+".json"),
                                          materials:base.appendingPathComponent("Data/Vehicles"))
                 let root = SCNNode()
-                let mounted = art.mount(on:root,paint:UInt32(finish.paint,radix:16)!,disc:finish.disc)
+                let mounted = art.mount(on:root,paint:UInt32(finish.paint,radix:16)!,disc:finish.disc,
+                                        livery:finish.logo.flatMap(VehicleArt.Livery.init(rawValue:)))
                 scene.rootNode.addChildNode(root)
                 defer { root.removeFromParentNode() }
                 for panel in VehicleArt.Panel.allCases {
@@ -95,12 +112,13 @@ private struct Example: Decodable {
                         camera.simdLook(at:[0,0.93,0],up:[0,1,0],localFront:[0,0,-1])
                         let shot = renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling4X)
                         let image = NSBitmapImageRep(data:shot.tiffRepresentation!)!
-                        try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(car.id+"-"+name+".png"))
+                        try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(finish.id+"-"+name+".png"))
                     }
                 }
                 print("Verified",car.id,car.doors,"doors")
             }
         }
+        if fleet { return }
         for (name,_) in views where name != "far" {
             let cell = Int(size.width), height = Int(size.height)
             let sheet = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:cell*cars.count,pixelsHigh:height+142,
@@ -111,7 +129,8 @@ private struct Example: Decodable {
             NSColor.white.setFill()
             NSRect(x:0,y:0,width:cell*cars.count,height:height+142).fill()
             for (i,car) in cars.enumerated() {
-                let shot = NSImage(contentsOf:output.appendingPathComponent(car.id+"-"+name+".png"))!
+                let finish = finishes[i]
+                let shot = NSImage(contentsOf:output.appendingPathComponent(finish.id+"-"+name+".png"))!
                 shot.draw(in:NSRect(x:i*cell,y:142,width:cell,height:height))
                 let text = "\(car.name)   /   \(car.type)   /   \(car.doors) doors" as NSString
                 let style: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:39,weight:.medium),

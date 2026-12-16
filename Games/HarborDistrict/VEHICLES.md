@@ -241,3 +241,20 @@ is not measured on hardware.
 - [GTA III model viewer by X-Seti](https://github.com/X-Seti/Model-Viewer)
   documents the independent wheel model and shared vehicle texture dictionary
   handling in its loader. The game is a visual floor, not a polygon-count spec.
+
+### Side graphics
+
+`swift Games/HarborDistrict/Tools/cook-vehicle-logos.swift` packs the two
+[ImageGen source sheets](Tools/VehicleSource/Logos/Prompts.md) into
+`Shared/Logos.png`. Sixteen 256 × 128 cells sit in two columns and eight
+rows. VehicleArt crops each cell before building mip levels. A sedan
+door carries a 66 cm sign and a cargo panel can carry a 1.76 m print.
+The optional `sideGraphic` field gives longitudinal centre, height and
+width in metres. The side coordinates travel with the original panel
+vertices and reverse on the opposite side to keep lettering legible.
+
+Each `VehicleArt.Livery` selects a fixed paint color and an atlas cell.
+Pass `livery: .taxi` to `mount` for a yellow cab. A later repaint only
+affects unmarked cars. The studio renderer accepts `--fleet` to show all
+sixteen assignments on a selection of bodies. It writes the model, color,
+wheel and cell index to `finishes.json`.

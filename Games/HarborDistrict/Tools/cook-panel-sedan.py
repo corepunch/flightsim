@@ -150,6 +150,17 @@ class BodyStyle:
         if self.cuts[0]<=z<self.cuts[-1]:
             return ("front" if z<self.cuts[1] else "rear")+("Left" if s<0 else "Right")
 
+    def sign(self):
+        """Longitudinal centre, height and width for a 2:1 side graphic."""
+        if self.cargo:
+            return (-.04,.89,min(1.76,self.wheelbase-2*ARCH_RADIUS*self.tire_radius/RADIUS))
+        cuts=[self.longitudinal(z) for z in self.cuts]
+        if self.body=="van":
+            return ((cuts[1]+cuts[2])/2,.84,self.van_rear_door-.18)
+        # Clear the molding below and the chromed door handle above.
+        y=(self.molding_height+self.molding_width/2+.88)/2
+        return ((cuts[0]+cuts[1])/2,self.fit((0,y,0))[1],min(.66,cuts[1]-cuts[0]-.10))
+
     def wheels(self):
         width=round(.215*self.tire_radius/RADIUS,5)
         track=.8*self.width/1.868
@@ -1017,7 +1028,7 @@ def cook(out,style=BodyStyle(),name="harbor-panel-sedan",*,parallel=True):
     for s in (-1,1):
         for z in style.cuts[:-1]:
             hinges.append(dict(name=style.door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))
-    asset=dict(version=3,hinges=hinges,atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
+    asset=dict(version=3,hinges=hinges,sideGraphic=style.sign(),atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
                wheelCenters=centers,wheelRadius=style.tire_radius,wheelWidth=width,
                parts=near,farParts=far)
     if style.front!="standard":
