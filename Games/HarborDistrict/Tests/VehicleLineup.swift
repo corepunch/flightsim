@@ -29,6 +29,44 @@ private struct Review: Encodable {
 private enum Inspection: String, CaseIterable {
     case clay, wire, normals
 
+    // Give each triangle its own corner coordinates in the inspection
+    // copy. Solid faces hide edges on the far side of the car, and the
+    // screen-space derivatives keep lines legible at varying distances.
+    private func wireframe(_ source: SCNGeometry, material: SCNMaterial) -> SCNGeometry {
+        let vertices = source.sources(for:.vertex)[0]
+        let bytes = vertices.data
+        var positions = Data()
+        var uv = [CGPoint]()
+        let corners = [CGPoint.zero,CGPoint(x:1,y:0),CGPoint(x:0,y:1)]
+        for element in source.elements {
+            precondition(element.primitiveType == .triangles && element.bytesPerIndex == 2)
+            element.data.withUnsafeBytes { indices in
+                for i in 0..<(element.primitiveCount*3) {
+                    let index = Int(indices.loadUnaligned(fromByteOffset:i*2,as:UInt16.self))
+                    let start = vertices.dataOffset + vertices.dataStride*index
+                    positions.append(bytes[start..<(start+vertices.bytesPerComponent*3)])
+                    uv.append(corners[i%3])
+                }
+            }
+        }
+        let points = SCNGeometrySource(data:positions,semantic:.vertex,vectorCount:uv.count,
+            usesFloatComponents:true,componentsPerVector:3,bytesPerComponent:vertices.bytesPerComponent,
+            dataOffset:0,dataStride:vertices.bytesPerComponent*3)
+        let triangles = SCNGeometryElement(indices:(0..<uv.count).map(UInt16.init),primitiveType:.triangles)
+        let geometry = SCNGeometry(sources:[points,SCNGeometrySource(textureCoordinates:uv)],elements:[triangles])
+        material.lightingModel = .constant
+        material.shaderModifiers = [.fragment:"""
+            #pragma body
+            float2 uv = _surface.diffuseTexcoord;
+            float3 bary = float3(uv,1.0-uv.x-uv.y);
+            float3 pixels = bary/max(fwidth(bary),float3(0.00001));
+            float fill = smoothstep(0.0,0.88,min(pixels.x,min(pixels.y,pixels.z)));
+            _output.color = float4(mix(float3(0.40,0.78,0.91),float3(0.014,0.046,0.068),fill),1.0);
+            """]
+        geometry.firstMaterial = material
+        return geometry
+    }
+
     func apply(to root: SCNNode) {
         root.enumerateChildNodes { node,_ in
             guard let geometry = node.geometry else { return }
@@ -40,10 +78,8 @@ private enum Inspection: String, CaseIterable {
             case .clay:
                 material.diffuse.contents = NSColor(white:0.68,alpha:1)
             case .wire:
-                material.fillMode = .lines
-                material.diffuse.contents = NSColor(white:0.07,alpha:1)
-                material.lightingModel = .constant
-                material.isDoubleSided = false
+                node.geometry = wireframe(geometry,material:material)
+                return
             case .normals:
                 material.shaderModifiers = [.fragment:"""
                     #pragma body
@@ -125,7 +161,7 @@ private enum Inspection: String, CaseIterable {
         let views: [(String,SIMD3<Float>)] = [
             ("side",[-15.7,3.05,0]),("front",[-12.4,4.3,-9.6]),("rear",[-12.4,4.3,9.6]),
             ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("opposite",[15.7,3.05,0]),
-            ("street",[-32,6,-18])
+            ("street",[-32,6,-18]),("windshield",[0,3,-12]),("backlight",[0,3,12])
         ]
         let matched = args.count == 3
         var paints = cars.map(\.paint)
@@ -207,6 +243,10 @@ private enum Inspection: String, CaseIterable {
                             scene.rootNode.addChildNode(clone)
                             defer { clone.removeFromParentNode(); root.isHidden = false }
                             try snapshot(mode.rawValue+suffix,views[1].1)
+                            if mode == .wire {
+                                costs["profile"+suffix] = costs["wire"+suffix]
+                                try snapshot("profile"+suffix,views[0].1)
+                            }
                         }
                     }
                 }

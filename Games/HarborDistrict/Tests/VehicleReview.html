@@ -32,8 +32,8 @@ const cars=__REVIEWS__, limits=__LIMITS__, sets=__COLLECTIONS__;
 const byId=id=>document.getElementById(id);
 const pose=byId('pose'),detail=byId('detail'),left=byId('left'),right=byId('right'),collection=byId('collection');
 const grid=byId('grid'),summary=byId('summary');
-const poses={side:'Side',front:'Front',rear:'Rear',opposite:'Passenger side',open:'Driver door',hood:'Hood',street:'Street distance'};
-const diagnostics={clay:'Clay',wire:'Wireframe',normals:'Normals'};
+const poses={side:'Side',front:'Front',rear:'Rear',windshield:'Windshield',backlight:'Rear window',opposite:'Passenger side',open:'Driver door',hood:'Hood',street:'Street distance'};
+const diagnostics={clay:'Clay',wire:'Wireframe',profile:'Side wireframe',normals:'Normals'};
 let mode='Lineup';
 const tabs=['Lineup','Compare'];
 if(cars[0].costs['wire-near']) tabs.push('Geometry');
@@ -41,7 +41,7 @@ const finishes=Object.keys(sets).filter(k=>k!=='Before');
 if(finishes.length) tabs.push('Finishes');
 for(const title of tabs){
  const b=document.createElement('button'); b.textContent=title;
- b.onclick=()=>{mode=title;render()}; document.querySelector('nav').append(b);
+ b.onclick=()=>{mode=title;if(mode==='Geometry')pose.value='wire';render()}; document.querySelector('nav').append(b);
 }
 for(const [id,title] of Object.entries({...poses,...diagnostics})) pose.add(new Option(title,id));
 for(const key of finishes) collection.add(new Option(key,key));
@@ -53,7 +53,11 @@ function render(){
  const comparison=mode==='Compare', geometry=mode==='Geometry', finish=mode==='Finishes';
  const pair=comparison||geometry, both=geometry||(comparison&&right.value==='lod');
  for(const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed',String(b.textContent===mode));
- for(const o of pose.options)o.hidden=!geometry&&o.value in diagnostics;
+ const baseline=comparison&&right.value==='before'&&sets.Before.find(c=>c.finish.id===left.value);
+ for(const o of pose.options){
+  const key=o.value+'-'+detail.value;
+  o.hidden=(!geometry&&o.value in diagnostics)||(baseline&&!baseline.costs[key]&&o.value!=='hood');
+ }
  if(pose.selectedOptions[0].hidden)pose.value='side';
  detail.parentElement.hidden=both; left.parentElement.hidden=!pair; right.parentElement.hidden=!comparison;collection.parentElement.hidden=!finish;
  grid.className=pair?'pair':'';grid.replaceChildren();
@@ -79,6 +83,8 @@ function render(){
   if(cost.sections>limits[2]&&!['open','hood'].includes(view))s.className='over';line.append(s);
   const row=document.createElement('div');row.className='row';article.append(row);
   const tags=['Body '+cost.body,'Wheels '+cost.wheels,car.wheelbase.toFixed(2)+' m wheelbase',car.doors+' doors'];
+  const door=car.costs['open-'+lod]?.moving;
+  if(door)tags.splice(2,0,'Driver door '+door+' (in body)');
   if(finish)tags.push('#'+f.paint,'Disc '+f.disc,['Clean','Dusty','Worn','Rusty'][f.wear]);
   for(const text of tags){const el=document.createElement('span');el.textContent=text;row.append(el)}
   if(!pair&&!finish){

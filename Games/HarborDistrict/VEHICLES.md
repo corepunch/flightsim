@@ -33,8 +33,21 @@ stay level with the headlights around the corners. A full-width rear texture con
 banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 4,732 triangles and the distant model has 3,374, plus
-four rotating wheels. Both use a closed exterior with shared normals
+Count a complete closed car with its four rotating wheels. The limits
+are 2,300 triangles near, 1,500 far and 16 visible geometry sections.
+Sections count SceneKit elements before any renderer batching or extra passes.
+
+| Traffic sedan | Body | Four wheels | Total | Sections |
+|---|---:|---:|---:|---:|
+| Near | 1,828 | 384 | 2,212 | 13 |
+| Far | 1,206 | 160 | 1,366 | 13 |
+
+Opening the hood adds the engine tray (18 triangles near, 2 far).
+The driver door accounts for 99 of the near body triangles. Opening
+it splits six material batches. The police finish adds a separate
+cabin section and a 72-triangle, two-section roof light.
+
+Both detail levels use a closed exterior with shared normals
 across material boundaries. The curved sides use surface tangents so
 wheel cutouts and trim cannot distort the door highlights. Elsewhere,
 face angles weight the contributions to each normal. The cooker records the
@@ -103,17 +116,30 @@ This creates `build/Vehicles/long-body.json`. The game still loads
 {"overhang":1.18,"roof_height":1.46,"backlight_run":0.51,"bumper_depth":0.095,"door_gap":0.008}
 ```
 
-All dimensions are metres. See `BodyStyle` for defaults and limits on
+The [layout module](Tools/panel_car/layout.py) resolves the roof, cuts,
+axles, sign and pivots once for both meshes. The shell uses separate
+sampling for arches and upper panels so lip vertices stop at the shoulder.
+The panels module builds the moving surfaces and glass. Trim and interior
+add fittings before the mesh module welds and shades each assembly.
+
+All dimensions are metres. See `BodyStyle` in the layout module for defaults and limits on
 body width, overhang, roof, glass runs, lighting strips, bumpers, molding
 and door gaps. A single `overhang` sets the distance from each axle to
 its lamp plane. Each bumper projects by the same depth beyond that plane.
 The spare tire on a 4×4 is outside this measurement. The hood and doors share the 9 mm default
 gap. The outer fenders and seals stay fixed when the lid swings open.
-Paired vertices on either side of a seal share a shading normal. The upper door corners and side
-glass follow quadratic curves with four segments up close and two at
-distance. `door_corner_run` controls how far the outer bend extends along
-each post (135 mm by default, half that at the centre pillar). The fixed
-roof rolls into the seal while the curved frame and glass move together.
+Paired vertices on either side of a seal share a shading normal. The outer door
+corners and glass follow quadratic curves with four segments up close and
+two at distance. The default `door_corner_run` is 135 mm. On four-door
+bodies the centre seam meets the roof rail in a T. Leave 105 mm of
+fixed rocker beneath the door plus its gap. The mirrors attach to the
+painted front door shoulder and swing with it.
+
+The body and interior above the arch crown scale vertically by 0.90
+together. The rear apron rises by 93 mm while the main floor stays flat.
+The windshield and backlight span 94% of the post spacing and reach
+from 7.5% to 94% up the posts before the seals. Their lower edges follow
+the deck crown. The dashboard shares the cowl vertices with the hood.
 
 The rear seat is fitted to the inside plane of the rear window with
 32 mm clearance for the headrests.
@@ -128,23 +154,29 @@ uses untextured dark trim with vertex AO along the recess and lip.
 ### Ten-body lineup
 
 [Lineup.json](Tools/VehicleSource/Lineup.json) defines the body measurements,
-paint palette and display order. To generate the pack and its one-row comparison sheets
-from the repository root, use the manual studio renderer on macOS.
+paint palette and display order. Run the manual macOS reviewer from the
+repository root and open `build/HarborLineup/index.html`.
 
 ```sh
-dir=build/HarborLineup
-mkdir -p "$dir"
-python3 -B Games/HarborDistrict/Tools/cook-panel-sedan.py "$dir/Models" --lineup
-bash Games/HarborDistrict/Tests/build-review.sh "$dir" VehicleLineup
-"$dir/review" "$dir/Models" "$dir/Views"
+bash Games/HarborDistrict/Tests/review-vehicles.sh
 ```
 
-The renderer independently shuffles the paint and wheel palettes and saves
-the assignments to `finishes.json`. Five sheets show the front, side, rear,
-open driver door and open hood. The renderer
-also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,754–5,054 body triangles up close and 2,600–3,614
-at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
+- **Lineup** shows the shipped sedan and ten examples in matching paint,
+  with the same wheels, lights and cameras. Start with the side view.
+- **Compare** pairs bodies or detail levels. To compare a revision, render
+  the reference into `build/HarborLineup/Before` using the same manual
+  renderer before changing the model. The page detects its `review.json`
+  and offers **Before vs now** for the available views.
+- **Geometry** pairs near and far wireframes, clay or normals. Check the
+  front and rear glass straight on, then the open door and hood. Click
+  any image to inspect it at full resolution.
+- **Finishes** isolates catalogue paint and wheels, all sixteen liveries
+  and four stages of wear. Each folder records the assignments in
+  `finishes.json`. The renderer also accepts `--shuffle` for a random mix.
+
+The ten example bodies with wheels span 1,864–2,240 triangles near and
+1,062–1,438 far. Their dimensions apply to the reviewer. Traffic uses
+the shipped sedan and its original wheel positions.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
 Lengths, wheelbase and tire radius are in metres. The roof height and glass
@@ -187,9 +219,10 @@ default sedan wheel positions and four doors.
 
 Run `python3 -B Games/HarborDistrict/Tools/panel_car_wheels.py` to redraw
 the ten 128 × 128 wheel faces under `Data/Vehicles/Shared/Wheels`. Each
-face maps once across the 40 cm inset disc of the sedan. Both detail levels
+face maps once across the 40 cm disc of the sedan. Both detail levels
 share the same texture with linear mip filtering. Tire, barrel and lip use
-the original swatches. The disc replaces the fixed spokes and centre cap.
+the original swatches in the same shader pass. Each wheel has one element,
+with a 16-sided beveled profile near and a 10-sided profile far.
 
 The two original ImageGen maps in `Data/Vehicles/Shared` are sampled directly
 by all paint variants and both detail levels. Use the same materials on
