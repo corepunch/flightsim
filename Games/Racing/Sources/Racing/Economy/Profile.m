@@ -28,6 +28,7 @@ NSNotificationName const ProfileDidChange = @"ProfileDidChange";
     NSUUID *_selected;
     NSMutableSet<NSNumber *> *_parts;
     NSMutableSet<NSString *> *_won;
+    // Keep legacy transaction IDs so previously credited profiles retain reset protection.
     NSMutableSet<NSString *> *_creditTransactions;
 }
 + (NSURL *)url {
@@ -165,21 +166,6 @@ NSNotificationName const ProfileDidChange = @"ProfileDidChange";
     NSError *error = nil;
     if (![self persist:&error]) NSLog(@"Arcline profile write failed: %@", error.localizedDescription);
     [self notify];
-}
-- (BOOL)deliverPurchasedCredits:(NSInteger)amount transaction:(NSString *)transaction {
-    if ([_creditTransactions containsObject:transaction]) return YES;
-    NSInteger before = _credits;
-    NSMutableSet *previous = [_creditTransactions mutableCopy];
-    _credits += amount;
-    if (!_creditTransactions) _creditTransactions = [NSMutableSet set];
-    [_creditTransactions addObject:transaction];
-    if (![self persist:nil]) {
-        _credits = before;
-        _creditTransactions = previous;
-        return NO;
-    }
-    [self notify];
-    return YES;
 }
 - (BOOL)hasCreditPurchases {
     return _creditTransactions.count > 0;

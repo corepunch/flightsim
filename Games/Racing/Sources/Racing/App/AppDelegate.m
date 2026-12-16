@@ -15,7 +15,6 @@
         window.rootViewController = [UIViewController new];
     } else {
         _audio = GameAudio.shared;
-        [ArclineStore.shared start];
         window.rootViewController =
             [[MenuNavigationController alloc] initWithRootViewController:[MenuViewController new]];
     }

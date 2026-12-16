@@ -410,7 +410,6 @@
 }
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
     if ([action isEqualToString:@"buy"]) [self confirmBuy];
-    else if ([action isEqualToString:@"wallet"]) [ArclineStore.shared buyCreditsFrom:self completion:^{}];
     else [super screen:screen perform:action];
 }
 - (void)confirmBuy {

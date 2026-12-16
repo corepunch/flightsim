@@ -227,7 +227,6 @@ typedef struct {
 @property(nonatomic) BOOL assist, haptics;
 @property(nonatomic, readonly, copy) NSArray<OwnedCar *> *cars;
 @property(nonatomic, readonly) OwnedCar *selectedCar;
-- (BOOL)deliverPurchasedCredits:(NSInteger)amount transaction:(NSString *)transaction;
 - (void)reset;
 @property(nonatomic, readonly) BOOL hasStartedRace;
 - (void)markRaceStarted;
@@ -248,13 +247,5 @@ typedef struct {
 - (NSInteger)recordOnlinePosition:(NSInteger)position finished:(BOOL)finished;
 @end
 extern NSNotificationName const ProfileDidChange;
-
-// MARK: - ArclineStore
-// Purchases credit packs and delivers StoreKit transactions to the profile.
-@interface ArclineStore : NSObject
-@property(class, nonatomic, readonly) ArclineStore *shared;
-- (void)start;
-- (void)buyCreditsFrom:(UIViewController *)presenter completion:(void (^)(void))completion;
-@end
 
 NS_ASSUME_NONNULL_END

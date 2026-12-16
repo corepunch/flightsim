@@ -21,8 +21,8 @@ repository, so one toolchain and one house style cover every game. The port
 keeps the Swift type and member names, and it keeps everything a player or a
 peer can observe: the saved profile (`profile.v1`) and garage builds
 (`garage.build.v1`) read the same, the LAN wire format is bit-identical, and a
-track seed generates the same circuit. Purchases use StoreKit's original
-transaction queue.
+track seed generates the same circuit. Previously credited balances and legacy
+transaction IDs are preserved; Arcline does not offer real-money purchases.
 
 ## Boundary
 

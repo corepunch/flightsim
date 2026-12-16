@@ -130,16 +130,11 @@ iOS. Use a separate output directory ending in `-draft`. Do not submit a
 layout proof as a native Apple TV preview. Prefer recording gameplay from
 the target version for the submitted preview.
 
-## Arcline iOS in-app purchases
+## Arcline credits
 
-Use the original iOS record for [Arcline: Neon Racing](https://appstoreconnect.apple.com/apps/6837744944/distribution).
-The campaign and LAN multiplayer are free. The only purchase is the
-consumable 5,000-credit pack, `com.corepunch.arcline.credits_5000`,
-with a German base price of €0.99.
-
-All circuit races have free entry and open after the previous race is won.
-Every circuit finish pays credits, with higher prizes for podium places and
-a first-win bonus. The Ion Core upgrade extends boost from pads in solo races.
-Credit purchases and spending are recorded locally with the career save. In sandbox, verify
-that winning the sixth race opens the next chapter, an upgraded Ion Core makes
-boost last longer, and each credit transaction grants credits once.
+Arcline offers no in-app purchases on iOS or tvOS. Do not attach a credit pack
+to either submission. The Shop uses credits from play; old balances and garage
+data remain readable. All circuit races have free entry and open after the
+previous race is won. Every circuit finish pays credits, with higher prizes for
+podium places and a first-win bonus. The Ion Core upgrade extends boost from
+pads in solo races.

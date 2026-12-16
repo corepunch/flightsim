@@ -270,7 +270,6 @@ final class DealerViewController: ScreenController {
     override func screen(_ screen: ScreenTreeView, perform action: String) {
         switch action {
         case "buy": confirmBuy()
-        case "wallet": Task { await ArclineStore.shared.buyCredits(from: self) }
         default: super.screen(screen, perform: action)
         }
     }
