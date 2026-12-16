@@ -90,7 +90,12 @@ final class HarborSession: NSObject {
             accumulator -= fixedStep
             elapsed += fixedStep
         }
+        // Keep the visual transaction outside the fixed physics steps so
+        // freshly occupied cars enter SceneKit before their first tick.
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         renderer.update(world:world,dt:elapsed,viewport:viewport)
+        SCNTransaction.commit()
         if capture {
             if savePhoto() { world.notice("harbor.notice.photo_saved") }
             else { world.notice("harbor.notice.photo_save_failed") }

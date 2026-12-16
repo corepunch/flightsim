@@ -1,0 +1,195 @@
+import SceneKit
+import Metal
+
+/// The road frame follows the surveyed street or bridge in CityRenderer.
+/// SceneKit supplies chassis travel and all four wheel poses in that frame.
+struct CarRide {
+    let body: simd_float4x4
+    let wheels: [simd_float4x4]
+}
+
+struct CarControls {
+    var steering: Float
+    var drive: Float
+    var brake: Float
+    var clearance: Float = .infinity
+}
+
+private final class Sedan {
+    let node = SCNNode()
+    let vehicle: SCNPhysicsVehicle
+    let body: SCNPhysicsBody
+    let hubs: [SCNNode]
+    var index: Int?
+    var controls = CarControls(steering:0,drive:0,brake:0)
+    var position = Vec.zero
+    var yaw: Float = 0, speed: Float = 0
+    private static let height: Float = 0.52
+    private static let mass: Float = 1450
+
+    init(_ car: Car, scene: SCNScene) {
+        let box = SCNBox(width:1.82,height:0.68,length:4.42,chamferRadius:0.12)
+        body = SCNPhysicsBody(type:.dynamic,shape:SCNPhysicsShape(geometry:box,options:nil))
+        body.mass = CGFloat(Self.mass)
+        body.damping = 0.02
+        body.angularDamping = 0.6
+        body.allowsResting = false
+        body.categoryBitMask = 2
+        body.collisionBitMask = 1
+        node.physicsBody = body
+        scene.rootNode.addChildNode(node)
+        hubs = Car.centers.map { _ in SCNNode() }
+        var wheels: [SCNPhysicsVehicleWheel] = []
+        let stiffness: Float = 32
+        // At rest each spring supports a quarter of the car's weight.
+        let sag = 9.81 / (4*stiffness)
+        for (center,hub) in zip(Car.centers,hubs) {
+            hub.simdPosition = center - [0,Self.height,0]
+            node.addChildNode(hub)
+            let wheel = SCNPhysicsVehicleWheel(node:hub)
+            wheel.connectionPosition = SCNVector3(hub.simdPosition + [0,0.28-sag,0])
+            wheel.radius = CGFloat(Car.radius)
+            wheel.suspensionRestLength = 0.28
+            wheel.maximumSuspensionTravel = 18
+            wheel.suspensionStiffness = CGFloat(stiffness)
+            wheel.suspensionCompression = 2.8
+            wheel.suspensionDamping = 3.8
+            wheel.maximumSuspensionForce = 24_000
+            wheel.frictionSlip = 3.2
+            wheels.append(wheel)
+        }
+        vehicle = SCNPhysicsVehicle(chassisBody:body,wheels:wheels)
+        scene.physicsWorld.addBehavior(vehicle)
+        place(car)
+    }
+
+    func place(_ car: Car) {
+        position = car.position
+        yaw = car.yaw
+        speed = car.speed
+        node.simdPosition = [position.x,Self.height,position.y]
+        node.simdEulerAngles = [0,-yaw,0]
+        body.resetTransform()
+        let velocity = forward(yaw)*speed
+        body.velocity = SCNVector3(SIMD3<Float>(velocity.x,0,velocity.y))
+        body.angularVelocity = SCNVector4Zero
+    }
+
+    func apply(step: Float) {
+        for i in hubs.indices {
+            let front = Car.centers[i].z < 0
+            vehicle.setSteeringAngle(front ? -CGFloat(controls.steering) : 0,forWheelAt:i)
+            vehicle.applyEngineForce(CGFloat(-Self.mass*controls.drive/4),forWheelAt:i)
+            let bias: Float = front ? 0.3 : 0.2
+            vehicle.applyBrakingForce(CGFloat(Self.mass*controls.brake*step*bias),forWheelAt:i)
+        }
+    }
+
+    func read() {
+        let pose = node.presentation.simdWorldTransform
+        position = [pose.columns.3.x,pose.columns.3.z]
+        let nose = -pose.columns.2
+        yaw = atan2(nose.x,-nose.z)
+        let v = body.velocity
+        speed = dot(Vec(Float(v.x),Float(v.z)),forward(yaw))
+    }
+
+    func update(_ car: inout Car) {
+        // Ignore small changes in velocity as the brakes settle at rest.
+        if controls.drive == 0 && abs(speed) < 0.015 {
+            if car.speed == 0 {
+                position = car.position
+                yaw = car.yaw
+            }
+            speed = 0
+        }
+        // A cut-in inside the stopping distance can still reach the bumper.
+        if controls.clearance.isFinite && distance(position,car.position) >= controls.clearance {
+            car.position += forward(car.yaw)*controls.clearance
+            car.speed = 0
+            return
+        }
+        car.position = position
+        car.speed = speed
+        car.yaw = yaw
+    }
+
+    var ride: CarRide {
+        var root = simd_float4x4(simd_quatf(angle:-yaw,axis:[0,1,0]))
+        root.columns.3 = [position.x,0,position.y,1]
+        let inverse = simd_inverse(root)
+        var local = inverse * node.presentation.simdWorldTransform
+        local.columns.3 -= local.columns.1 * Self.height
+        return CarRide(body:local,wheels:hubs.map { inverse * $0.presentation.simdWorldTransform })
+    }
+}
+
+/// One physics-only scene advances on the same clock as the mission. Camera
+/// renders, pauses and photo snapshots never step the cars a second time.
+final class CarPhysics: NSObject, SCNSceneRendererDelegate {
+    private let scene = SCNScene()
+    private let renderer = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
+    private var sedans: [String:Sedan] = [:]
+    private var time: Double = 1
+
+    func ride(for id: String) -> CarRide? { sedans[id]?.ride }
+
+    override init() {
+        super.init()
+        let road = SCNNode(geometry:SCNFloor())
+        road.physicsBody = .static()
+        scene.rootNode.addChildNode(road)
+        scene.physicsWorld.timeStep = 1/60
+        renderer.scene = scene
+        renderer.delegate = self
+        renderer.isPlaying = true
+        SCNTransaction.flush()
+        renderer.update(atTime:time)
+    }
+
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        let step = Float(scene.physicsWorld.timeStep)
+        for sedan in sedans.values { sedan.apply(step:step) }
+    }
+
+    func renderer(_ renderer: SCNSceneRenderer, didSimulatePhysicsAtTime time: TimeInterval) {
+        for sedan in sedans.values { sedan.read() }
+    }
+
+    func step(_ cars: inout [Car], dt: Float, controls: (inout Car) -> CarControls?) {
+        guard dt > 0 else { return }
+        var changed = false
+        for i in cars.indices {
+            guard let input = controls(&cars[i]) else { continue }
+            let car = cars[i]
+            let sedan: Sedan
+            if let active = sedans[car.id] {
+                sedan = active
+                if sedan.position != car.position || sedan.speed != car.speed || sedan.yaw != car.yaw {
+                    sedan.place(car)
+                    changed = true
+                }
+            } else {
+                sedan = Sedan(car,scene:scene)
+                sedans[car.id] = sedan
+                changed = true
+            }
+            sedan.controls = input
+            sedan.index = i
+        }
+        for (id,sedan) in sedans where sedan.index == nil {
+            scene.physicsWorld.removeBehavior(sedan.vehicle)
+            sedan.node.removeFromParentNode()
+            sedans.removeValue(forKey:id)
+            changed = true
+        }
+        // Publish new bodies and collision corrections before the wheel rays run.
+        if changed { SCNTransaction.flush() }
+        time += Double(dt)
+        renderer.update(atTime:time)
+        for sedan in sedans.values {
+            if let i = sedan.index { sedan.update(&cars[i]) }
+            sedan.index = nil
+        }
+    }
+}

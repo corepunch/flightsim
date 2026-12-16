@@ -61,7 +61,7 @@ import CoreGraphics
             let near = root.childNode(withName:"Vehicle:near",recursively:false)!
             let far = root.childNode(withName:"Vehicle:far",recursively:false)!
             let wheels = root.childNodes(passingTest: { node,_ in node.geometry?.name == "Vehicle:wheel" })
-            precondition(wheels.map { $0.parent!.simdPosition } == teal.wheels.map { $0.steer.simdPosition })
+            precondition(wheels.map { $0.parent!.simdPosition } == teal.wheels.map { $0.simdPosition })
             precondition(wheels.allSatisfy { $0.geometry?.levelsOfDetail?.count == 1 })
             precondition(root.childNode(withName:"Vehicle:contact:road",recursively:false) == nil)
             for (lod,offset) in [(near,Float(5)),(far,Float(50))] {

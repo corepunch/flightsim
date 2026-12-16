@@ -62,6 +62,7 @@ final class VehicleArt {
         let zs = mesh.wheelCenters.map { $0[2] }
         wheelbase = zs.max()! - zs.min()!
         wheelCenters = mesh.wheelCenters.map { [$0[0], $0[1], $0[2]] }
+        guard radius == Car.radius, wheelCenters == Car.centers else { throw VehicleArtError.malformedMesh }
         let url = directory.appendingPathComponent(mesh.atlas)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 128
@@ -312,11 +313,11 @@ final class VehicleArt {
     }
 
     struct Mounted {
-        let wheels: [(steer: SCNNode, spin: SCNNode, front: Bool)]
+        let wheels: [SCNNode]
         let near, far: SCNNode
     }
 
-    /// Only nodes are instanced; spin and steering pivots are independent.
+    /// Each wheel receives its complete transform from the vehicle solver.
     func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor) -> Mounted {
         func install(_ geo: [SCNGeometry], as name: String) -> SCNNode {
             let group = SCNNode()
@@ -337,13 +338,12 @@ final class VehicleArt {
         let near = install(surfaces.near,as:"Vehicle:near")
         let far = install(surfaces.far,as:"Vehicle:far")
         far.isHidden = true
-        let wheels = wheelCenters.map { center -> (steer: SCNNode, spin: SCNNode, front: Bool) in
+        let wheels = wheelCenters.map { center in
             let pivot = SCNNode()
             pivot.simdPosition = center
-            let spin = SCNNode(geometry: wheel)
-            pivot.addChildNode(spin)
+            pivot.addChildNode(SCNNode(geometry:wheel))
             root.addChildNode(pivot)
-            return (pivot,spin,center.z < 0)
+            return pivot
         }
         return Mounted(wheels:wheels,near:near,far:far)
     }
