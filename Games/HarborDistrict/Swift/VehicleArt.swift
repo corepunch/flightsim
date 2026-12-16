@@ -24,6 +24,7 @@ private struct VehicleMesh: Decodable {
         let material: VehicleMaterial
         let panels: [PanelRange]?
         let cabinStart: Int?
+        let trimIndexCount: Int?
         let positions, normals: [Float]
         let uvs: [Float]?
         let indices: [UInt32]
@@ -64,6 +65,7 @@ final class VehicleArt {
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
     let radius, wheelbase: Float
+    let nearTrim, farTrim: Int
     let floorPan: VehicleOcclusion.Pan
     fileprivate let wheelCenters: [SIMD3<Float>]
     fileprivate let body, distantBody: [SCNGeometry]
@@ -109,13 +111,15 @@ final class VehicleArt {
                 .max(by:{ roof.positions[$0+1] < roof.positions[$1+1] }) else { throw VehicleArtError.malformedMesh }
         roofCrown = [0,roof.positions[crown+1],roof.positions[crown+2]]
         hinges = Dictionary(uniqueKeysWithValues:mesh.hinges.map { ($0.name,$0) })
+        nearTrim = mesh.parts.reduce(0) { $0 + ($1.trimIndexCount ?? 0)/3 }
+        farTrim = mesh.farParts.reduce(0) { $0 + ($1.trimIndexCount ?? 0)/3 }
         radius = mesh.wheelRadius
         let zs = mesh.wheelCenters.map { $0[2] }
         wheelbase = zs.max()! - zs.min()!
         wheelCenters = mesh.wheelCenters.map { [$0[0], $0[1], $0[2]] }
         let url = directory.appendingPathComponent(mesh.atlas)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 128
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 256, image.height == 128
         else { throw VehicleArtError.missingAtlas }
         let environment: [CGImage] = {
             let name = mesh.reflectionMap
@@ -135,9 +139,9 @@ final class VehicleArt {
                   sheet.width == 256, sheet.height == 256 else { throw VehicleArtError.missingAtlas }
             front = sheet.cropping(to:CGRect(x:4,y:4+48*row,width:248,height:40))
         } else {
-            front = image.cropping(to:CGRect(x:260,y:4,width:248,height:40))
+            front = image.cropping(to:CGRect(x:4,y:4,width:248,height:40))
         }
-        guard let fascia = front, let tail = image.cropping(to:CGRect(x:260,y:52,width:248,height:40))
+        guard let fascia = front, let tail = image.cropping(to:CGRect(x:4,y:52,width:248,height:40))
         else { throw VehicleArtError.missingAtlas }
         // Load once for every paint, panel and level of detail in the fleet.
         let shared = directory.appendingPathComponent("Shared")
@@ -163,7 +167,7 @@ final class VehicleArt {
             return map
         }
         var textures: [VehicleMaterial:CGImage] = [
-            .interior:image, .fascia:fascia, .tail:tail,
+            .interior:try sharedMap("upholstery.jpg",width:128,height:128), .fascia:fascia, .tail:tail,
             .underbody:try sharedMap("underbody.jpg",width:128)
         ]
         if panels.contains(.hood) {
@@ -236,9 +240,16 @@ final class VehicleArt {
         nearCuts = try mesh.parts.map { try PanelCut($0) }
         farCuts = try mesh.farParts.map { try PanelCut($0) }
         let discs = try (0..<Self.discCount).map { try sharedMap("Wheels/\($0).png",width:128,height:128) }
-        let wheelAtlas = SCNMaterialProperty(contents:image)
-        wheelAtlas.mipFilter = .linear
-        let materials = discs.map { Self.wheelMaterial($0,atlas:wheelAtlas) }
+        let materials = discs.map { image in
+            let material = Self.vehicleMaterial()
+            material.diffuse.contents = image
+            material.diffuse.mipFilter = .linear
+            material.diffuse.wrapS = .clamp
+            material.diffuse.wrapT = .clamp
+            material.specular.contents = CGColor(gray:0.10,alpha:1)
+            material.shininess = 0.35
+            return material
+        }
         let near = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:true,materials:materials)
         let far = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:false,materials:materials)
         for (wheel,distant) in zip(near,far) {
@@ -350,65 +361,48 @@ final class VehicleArt {
         return material
     }
 
-    // The disc occupies 58.5% of the tire diameter. Sample the shared tire,
-    // barrel and bright lip from the atlas in the same pass as the hub.
-    private static func wheelMaterial(_ disc: CGImage, atlas: SCNMaterialProperty) -> SCNMaterial {
-        let material = vehicleMaterial()
-        material.diffuse.contents = disc
-        material.diffuse.mipFilter = .linear
-        material.diffuse.wrapS = .clamp
-        material.diffuse.wrapT = .clamp
-        material.setValue(atlas,forKey:"wheelAtlas")
-        material.shaderModifiers = [.surface:"""
-        #pragma arguments
-        texture2d<float> wheelAtlas;
-        #pragma body
-        constexpr sampler atlasSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);
-        float2 radial = (_surface.diffuseTexcoord-0.5)*1.17;
-        float r = length(radial);
-        float fade = clamp(fwidth(r)*0.55,0.002,0.08);
-        float hub = 1.0-smoothstep(0.585-fade,0.585+fade,r);
-        float lip = smoothstep(0.60-fade,0.60+fade,r)*(1.0-smoothstep(0.66-fade,0.66+fade,r));
-        float2 tile = float2(64.0)+radial*56.0;
-        float2 metal = float2(320.0,112.0)+radial*float2(56.0,10.0);
-        float2 uv = (r < 0.60 ? metal : r < 0.66 ? metal+float2(128.0,0.0) : tile);
-        // Differentiate the continuous disc coordinates, not the boundaries
-        // between atlas cells. Otherwise the rim samples unrelated lamps.
-        float2 footprint = radial*float2(56.0/512.0,56.0/128.0);
-        float3 rubber = wheelAtlas.sample(atlasSampler,uv/float2(512.0,128.0),
-                                         gradient2d(dfdx(footprint),dfdy(footprint))).rgb;
-        rubber *= (r < 0.66 ? 1.0 : 0.52);
-        _surface.diffuse.rgb = mix(rubber,_surface.diffuse.rgb,hub);
-        _surface.ambient.rgb = _surface.diffuse.rgb * float3(0.824,0.761,0.714);
-        _surface.specular.rgb = float3(0.08+0.36*lip);
-        """]
-        return material
-    }
-
-    /// One shared index buffer per detail level. The outer shoulder is
-    /// beveled up close, with the inner edge tucked inside the well.
+    /// Spend the near wheel's extra bands on a pressed cover. The tire,
+    /// sloped rubber bead and inset disc still share one material and draw.
     private static func makeWheels(radius: Float, width: Float, detail: Bool, materials: [SCNMaterial]) -> [SCNGeometry] {
         let h = width / 2
-        let n = detail ? 16 : 10
+        let n = detail ? 13 : 10
         var pos: [SCNVector3] = [], norms: [SCNVector3] = [], uv: [CGPoint] = []
         var indices: [UInt16] = []
-        func add(_ point: SIMD3<Float>, _ normal: SIMD3<Float>) -> UInt16 {
+        func add(_ point: SIMD3<Float>, _ normal: SIMD3<Float>, texel: CGPoint? = nil) -> UInt16 {
             let index = UInt16(pos.count)
             pos.append(SCNVector3(point))
             norms.append(SCNVector3(normal))
-            uv.append(CGPoint(x:CGFloat(0.5+point.z/(radius*1.17)),y:CGFloat(0.5-point.y/(radius*1.17))))
+            let pixel = texel ?? CGPoint(x:64+CGFloat(point.z/radius)*62,y:64-CGFloat(point.y/radius)*62)
+            uv.append(CGPoint(x:pixel.x/128,y:pixel.y/128))
             return index
         }
-        func ring(_ x: Float, _ scale: Float, _ axial: Float) -> [UInt16] {
+        func ring(_ x: Float, _ scale: Float, _ axial: Float, inward: Bool = false, uvRadius: Float? = nil) -> [UInt16] {
             (0..<n).map { i in
                 let a = 2*Float.pi*Float(i)/Float(n)
-                let radial = SIMD3<Float>(0,cos(a),sin(a))
-                let normal = SIMD3<Float>(axial,0,0) + radial*sqrt(1-axial*axial)
-                return add(SIMD3<Float>(x,0,0)+radial*(radius*scale),normal)
+                let radial = SIMD3<Float>(0,-cos(a),-sin(a))
+                let normal = SIMD3<Float>(axial,0,0) + radial*(inward ? -1 : 1)*sqrt(1-axial*axial)
+                let texel = uvRadius.map { r in
+                    CGPoint(x:64+CGFloat(radial.z*r)*62,y:64-CGFloat(radial.y*r)*62)
+                }
+                return add(SIMD3<Float>(x,0,0)+radial*(radius*scale),normal,texel:texel)
             }
         }
-        let edge: Float = detail ? 0.91 : 1
-        var previous = ring(-h,1,-0.23)
+        // The narrow tread uses the corner of the same map. Duplicate
+        // only its UV seams. A full face uses the central 124 px disc.
+        let shoulder: Float = detail ? h*0.74 : h
+        func tread(_ i: Int,_ v: CGFloat,_ outside: Bool) -> UInt16 {
+            let a = 2*Float.pi*Float(i%n)/Float(n)
+            let radial = SIMD3<Float>(0,-cos(a),-sin(a))
+            let axial: Float = outside ? 0.30 : -0.23
+            return add([outside ? shoulder : -h,0,0]+radial*radius,
+                       [axial,0,0]+radial*sqrt(1-axial*axial),texel:CGPoint(x:outside ? 17 : 2,y:v))
+        }
+        for i in 0..<n {
+            let a = tread(i,2,false), b = tread(i+1,18,false)
+            let c = tread(i,2,true), d = tread(i+1,18,true)
+            indices += [a,b,c,b,d,c]
+        }
+        var previous = [UInt16]()
         func band(_ next: [UInt16]) {
             for i in 0..<n {
                 let j = (i+1)%n
@@ -416,11 +410,24 @@ final class VehicleArt {
             }
             previous = next
         }
-        if detail { band(ring(h*0.73,1,0.26)) }
-        band(ring(h,edge,detail ? 0.94 : 0.23))
+        let cover: Float = 0.62
+        let recess = h*0.68
+        if detail {
+            previous = ring(shoulder,1,0.3)
+            band(ring(h,0.90,0.91))
+            // Roll the rubber in toward the recessed face. Stop its UVs
+            // inside the dark bead, clear of the silver rim even at mid-chord.
+            let bead: Float = 0.73
+            let slope = simd_normalize(SIMD2<Float>((bead-cover)*radius,h-recess))
+            let roll = simd_normalize(slope + SIMD2<Float>(1,0))
+            band(ring(h,bead,roll.x,inward:true))
+            band(ring(recess,cover,slope.x,inward:true,uvRadius:0.67))
+        }
         for side: Float in [-1,1] {
-            let center = add([h*side,0,0],[side,0,0])
-            let rim = ring(h*side,side>0 ? edge : 1,side)
+            let dish = detail && side > 0
+            let x = dish ? recess : h*side
+            let center = add([x,0,0],[side,0,0])
+            let rim = ring(x,dish ? cover : 1,side)
             for i in 0..<n {
                 let j = (i+1)%n
                 indices += side>0 ? [center,rim[i],rim[j]] : [center,rim[j],rim[i]]
@@ -766,13 +773,11 @@ final class VehicleArt {
     // A compact revolving-light housing on the actual crown of the roof.
     // The same mount stays visible across the body LOD switch.
     private lazy var beacon: SCNNode = {
-        // A shared eight-sided profile keeps SceneKit from tessellating
-        // a cylinder and a complete capsule, much of it inside the roof.
+        // The light has a straight base and a domed cap above the roof.
         let profile: [(radius: Float, y: Float, slope: Float)] = [
-            (0.131,-0.009,0), (0.131,0.038,0), (0.125,0.040,0),
-            (0.125,0.108,0.22), (0.093,0.157,0.81)
+            (0.131,-0.009,0), (0.131,0.038,0), (0.119,0.132,0.52)
         ]
-        let sides = 8
+        let sides = 6
         var points = [SCNVector3](), normals = [SCNVector3]()
         var bands = [[UInt16](),[UInt16]()]
         for (row,ring) in profile.enumerated() {
@@ -784,7 +789,7 @@ final class VehicleArt {
                 guard row > 0 else { continue }
                 let a = UInt16((row-1)*sides+i), b = UInt16((row-1)*sides+(i+1)%sides)
                 let n = UInt16(sides)
-                bands[row <= 2 ? 0 : 1] += [a,a+n,b,b,a+n,b+n]
+                bands[row == 1 ? 0 : 1] += [a,a+n,b,b,a+n,b+n]
             }
         }
         let top = UInt16(points.count)

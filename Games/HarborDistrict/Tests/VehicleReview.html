@@ -33,7 +33,7 @@ const byId=id=>document.getElementById(id);
 const pose=byId('pose'),detail=byId('detail'),left=byId('left'),right=byId('right'),collection=byId('collection');
 const grid=byId('grid'),summary=byId('summary');
 const poses={side:'Side',front:'Front',rear:'Rear',windshield:'Windshield',backlight:'Rear window',opposite:'Passenger side',open:'Driver door',hood:'Hood',street:'Street distance'};
-const diagnostics={clay:'Clay',wire:'Wireframe',profile:'Side wireframe',normals:'Normals'};
+const diagnostics={clay:'Clay',roof:'Roof',overhead:'Roof in clay',wheel:'Wheel close-up',wire:'Wireframe',profile:'Side wireframe',normals:'Front normals',rearNormals:'Rear normals'};
 let mode='Lineup';
 const tabs=['Lineup','Compare'];
 if(cars[0].costs['wire-near']) tabs.push('Geometry');
@@ -78,13 +78,15 @@ function render(){
   const total=cost.body+cost.wheels;entries.push({car,total});
   const line=document.createElement('div');line.className='caption';article.append(line);
   const n=document.createElement('strong');n.textContent=total.toLocaleString('en-US')+' triangles';
-  if(total>limits[Number(lod==='far')])n.className='over';line.append(n);
+  line.append(n);
   const s=document.createElement('span');s.textContent=cost.sections+' sections';
   if(cost.sections>limits[2]&&!['open','hood'].includes(view))s.className='over';line.append(s);
   const row=document.createElement('div');row.className='row';article.append(row);
-  const tags=['Body '+cost.body,'Wheels '+cost.wheels,car.wheelbase.toFixed(2)+' m wheelbase',car.doors+' doors'];
+  const parts=cost.trim==null?['Body '+cost.body]:['Base '+(cost.body-cost.trim),'Equipment '+cost.trim];
+  const tags=[...parts,'Wheels '+cost.wheels,car.wheelbase.toFixed(2)+' m wheelbase',car.doors+' doors'];
   const door=car.costs['open-'+lod]?.moving;
-  if(door)tags.splice(2,0,'Driver door '+door+' (in body)');
+  if(view==='wheel')tags.splice(parts.length+1,0,(cost.wheels/4)+' per wheel');
+  if(door)tags.splice(parts.length+1,0,'Driver door '+door+' (included)');
   if(finish)tags.push('#'+f.paint,'Disc '+f.disc,['Clean','Dusty','Worn','Rusty'][f.wear]);
   for(const text of tags){const el=document.createElement('span');el.textContent=text;row.append(el)}
   if(!pair&&!finish){
@@ -97,7 +99,7 @@ function render(){
  }else if(comparison){card(chosen,level);card(cars.find(c=>c.finish.id===right.value),level)}
  else if(finish){for(const c of sets[collection.value])card(c,level,collection.value+'/')}
  else for(const c of cars)card(c,level);
- let note='Closed car limits · '+limits[0]+' near / '+limits[1]+' far · '+limits[2]+' geometry sections. Includes all four wheels.';
+ let note='Base targets · '+limits[0]+' near / '+limits[1]+' far · '+limits[2]+' sections max when closed. Totals include equipment and all four wheels.';
  if(pair&&entries.length===2){
   const [a,b]=entries, diff=b.total-a.total;
   const changes=[(diff>0?'+':'')+diff+' triangles'];

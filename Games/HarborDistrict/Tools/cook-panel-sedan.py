@@ -29,7 +29,12 @@ def tessellate(layout,lod):
     else:
         engine_bay(m)
     interior(m,lod)
+    base={mat:len(p["indices"]) for mat,p in m.parts.items()}
     exterior_trim(m,lod)
+    for mat,p in m.parts.items():
+        extra=len(p["indices"])-base.get(mat,0)
+        if extra:
+            p["trimIndexCount"]=extra
     weld_shell(m)
     return list(m.parts.values())
 

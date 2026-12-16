@@ -1,4 +1,4 @@
-"""Draw the ten shared wheel faces at 4x, then filter to a 128 px disc."""
+"""Draw ten complete 128 px wheel maps with a tread repeat in the corner."""
 import math
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -13,7 +13,7 @@ def polar(angle,r,offset=0):
     return (CENTER+AA*(r*c-offset*s),CENTER+AA*(r*s+offset*c))
 
 
-def wheel(index):
+def cover(index):
     # A height field gives every opening, bolt and spoke the same bevel.
     height=Image.new("L",(SIZE*AA,SIZE*AA),40)
     draw=ImageDraw.Draw(height)
@@ -39,7 +39,7 @@ def wheel(index):
         disc(r,value)
     if index==0:  # pressed steel
         disc(54,128)
-        vents(12,44,6)
+        vents(8,44,6.6)
         disc(33,99)
     elif index==1:  # five broad cast spokes
         for a in angles(5):
@@ -85,7 +85,7 @@ def wheel(index):
             blade(a,[(12,-14),(51,-20),(55,4),(15,14)],177)
             blade(a,[(20,1),(52,-8),(52,-3)],75)
 
-    if index!=6:
+    if index not in (0,6):
         disc(21,109)
         for a in angles(6 if index in (4,8) else 5):
             disc(4.1,28,polar(a,15))
@@ -98,7 +98,39 @@ def wheel(index):
     light=ImageChops.add(height,shade,1,-128)
     tint={2:(1.25,.93,.53),6:(1,.98,.93),8:(.75,.78,.81)}.get(index,(.98,1,1.03))
     face=Image.merge("RGB",[light.point(lambda v:round(v*k)) for k in tint])
-    return face.resize((SIZE,SIZE),Image.Resampling.LANCZOS)
+    return face
+
+
+def wheel(index):
+    # 62 px from axle to tread. The recessed edge of the steel cover
+    # lands at 62% of tire radius on both levels of detail.
+    tire=Image.new("RGB",(SIZE*AA,SIZE*AA),(29,30,32))
+    draw=ImageDraw.Draw(tire)
+    def ring(r,value):
+        lo,hi=round(CENTER-r*AA),round(CENTER+r*AA)-1
+        draw.ellipse((lo,lo,hi,hi),fill=(value,value+1,value+3))
+    # Moulded shoulder, smooth sidewall, twin ridges and a dark bead.
+    for r,value in ((62,32),(60,35),(58,39),(57,33),(56,44),(55,37),
+                    (53,41),(52,37),(50,36),(47,35),(44,33),(43,46),
+                    (42,31),(41,19),(39,58),(38,164)):
+        ring(r,value)
+    for i in range(60):
+        a=math.tau*i/60
+        draw.line((polar(a,57),polar(a,61,1.3)),fill=(22,23,25),width=AA*2)
+    diameter=74*AA
+    mask=Image.new("L",(diameter,diameter))
+    ImageDraw.Draw(mask).ellipse((0,0,diameter-1,diameter-1),fill=255)
+    tire.paste(cover(index).resize(mask.size,Image.Resampling.LANCZOS),(27*AA,27*AA),mask)
+
+    # Across the axle, then around the circumference. Each tread quad
+    # covers the same repeat, with a gutter inside the unused corner.
+    draw.rectangle((0,0,19*AA,19*AA),fill=(34,35,37))
+    for x in (4,8,11,15):
+        draw.line((x*AA,0,x*AA,19*AA),fill=(15,16,18),width=AA)
+    for y in range(0,20,4):
+        for a,b in ((1,4),(4,8),(11,15),(15,18)):
+            draw.line((a*AA,y*AA,b*AA,(y+(1 if a<9 else -1))*AA),fill=(21,22,24),width=AA)
+    return tire.resize((SIZE,SIZE),Image.Resampling.LANCZOS)
 
 
 def cook(directory):

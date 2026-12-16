@@ -33,22 +33,28 @@ stay level with the headlights around the corners. A full-width rear texture con
 banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-Count a complete closed car with its four rotating wheels. The limits
-are 2,300 triangles near, 1,500 far and 16 visible geometry sections.
-Sections count SceneKit elements before any renderer batching or extra passes.
+Aim for about 1,000 triangles for the near shell and cabin, or 800
+at distance. Count mirrors, pulls, roof equipment, running boards,
+spare and all four rotating wheels separately. The complete near car
+target is about 1,500 triangles. Cost grows with the fitted features.
+Keep closed cars within 16 visible geometry sections. Sections count
+SceneKit elements before any renderer batching or extra passes.
 
-| Traffic sedan | Body | Four wheels | Total | Sections |
-|---|---:|---:|---:|---:|
-| Near | 1,828 | 384 | 2,212 | 13 |
-| Far | 1,206 | 160 | 1,366 | 13 |
+| Traffic sedan | Base | Equipment | Four wheels | Total | Sections |
+|---|---:|---:|---:|---:|---:|
+| Near | 1,005 | 56 | 520 | 1,581 | 13 |
+| Far | 799 | 0 | 160 | 959 | 13 |
 
 Opening the hood adds the engine tray (18 triangles near, 2 far).
-The driver door accounts for 99 of the near body triangles. Opening
+The driver door accounts for 54 of the near body triangles. Opening
 it splits six material batches. The police finish adds a separate
-cabin section and a 72-triangle, two-section roof light.
+cabin section and a 30-triangle, two-section roof light.
 
-Both detail levels use a closed exterior with shared normals
-across material boundaries. The curved sides use surface tangents so
+Both detail levels have a closed exterior. Each bumper has its own
+smoothing group so highlights stop at the seam below the lamps.
+The blades still batch with other parts of the same material.
+The molding ends intersect the actual wheel openings.
+The curved sides use surface tangents so
 wheel cutouts and trim cannot distort the door highlights. Elsewhere,
 face angles weight the contributions to each normal. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
@@ -133,22 +139,26 @@ corners and glass follow quadratic curves with four segments up close and
 two at distance. The default `door_corner_run` is 135 mm. On four-door
 bodies the centre seam meets the roof rail in a T. Leave 105 mm of
 fixed rocker beneath the door plus its gap. The mirrors attach to the
-painted front door shoulder and swing with it.
+painted front door shoulder and swing with it. Each near door carries
+a six-triangle pull about 50 mm from its latch edge with 30 mm of relief.
 
 The body and interior above the arch crown scale vertically by 0.90
 together. The rear apron rises by 93 mm while the main floor stays flat.
 The windshield and backlight span 94% of the post spacing and reach
 from 7.5% to 94% up the posts before the seals. Their lower edges follow
-the deck crown. The dashboard shares the cowl vertices with the hood.
+the deck crown. Three broad facets bow each pane out about 33 mm
+along the centre. The roof keeps its own tangent at the header.
+The dashboard shares the cowl vertices with the hood.
 
 The rear seat is fitted to the inside plane of the rear window with
 32 mm clearance for the headrests.
 
-The 512 × 128 sedan sheet has four-pixel gutters. VehicleArt reads it
+The 256 × 128 sedan sheet has four-pixel gutters. VehicleArt reads it
 without resizing and crops both 248 × 40 strips before mip generation.
 The front spans about 0.9 × 0.21 m from the badge to the corner and is
 mirrored. The rear spans about 1.6 × 0.20 m once so the plate stays legible.
-Two 120 × 24 swatches below it supply wheel steel and alloy. The dashboard
+The 128 × 128 Shared/upholstery.jpg tile keeps a four-pixel gutter around
+the seat and door fabric. The dashboard
 uses untextured dark trim with vertex AO along the recess and lip.
 
 ### Ten-body lineup
@@ -168,14 +178,14 @@ bash Games/HarborDistrict/Tests/review-vehicles.sh
   renderer before changing the model. The page detects its `review.json`
   and offers **Before vs now** for the available views.
 - **Geometry** pairs near and far wireframes, clay or normals. Check the
-  front and rear glass straight on, then the open door and hood. Click
+  front and rear bumper normals, the glass and the wheel close-up. Click
   any image to inspect it at full resolution.
 - **Finishes** isolates catalogue paint and wheels, all sixteen liveries
   and four stages of wear. Each folder records the assignments in
   `finishes.json`. The renderer also accepts `--shuffle` for a random mix.
 
-The ten example bodies with wheels span 1,864–2,240 triangles near and
-1,062–1,438 far. Their dimensions apply to the reviewer. Traffic uses
+The ten example bodies with wheels span 1,351–1,747 triangles near and
+777–1,089 far. Their dimensions apply to the reviewer. Traffic uses
 the shipped sedan and its original wheel positions.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
@@ -219,16 +229,19 @@ default sedan wheel positions and four doors.
 
 Run `python3 -B Games/HarborDistrict/Tools/panel_car_wheels.py` to redraw
 the ten 128 × 128 wheel faces under `Data/Vehicles/Shared/Wheels`. Each
-face maps once across the 40 cm disc of the sedan. Both detail levels
-share the same texture with linear mip filtering. Tire, barrel and lip use
-the original swatches in the same shader pass. Each wheel has one element,
-with a 16-sided beveled profile near and a 10-sided profile far.
+face spans the whole 68 cm sedan tire using 124 pixels across the diameter.
+A 15 × 16 pixel strip in the corner repeats once per tread segment. Both
+detail levels share a single texture with linear mip filtering and one
+geometry section per wheel. Near wheels use 13 segments and 130 triangles.
+The rubber slopes from 73% to 62% of tire radius and ends at the metal
+cover, 34 mm inside the sidewall. The slope samples only dark rubber.
+Distant wheels use 10 segments and 40 triangles with a flat face.
 
 The two original ImageGen maps in `Data/Vehicles/Shared` are sampled directly
 by all paint variants and both detail levels. Use the same materials on
 other car models. Each image spans its surface once, without tiling.
 
-- `engine-bay.jpg` is 256 × 256 across the 1.45 × 1.27 m tray. The ribbed
+- `engine-bay.jpg` is 256 × 256 across the 1.45 × 1.24 m tray. The ribbed
   cover follows the raised centre and the radiator faces the nose.
 - `underbody.jpg` is 128 × 256 across 1.68 × 4.44 m. The muffler is at
   the top of the image. The floor continues around the wheel wells
@@ -242,8 +255,6 @@ The compact inputs in `Tools/VehicleSource/PanelMaterials` use the following
 | Input | Source | Use |
 |---|---|---|
 | `leather.jpg` | [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) by Rob Tuytel | Stitched seat panels and inner doors |
-| `blue_metal_plate.jpg` | [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) | Wheel recesses and alloy |
-| `denim_fabric_05.jpg` | [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05) | Tire grain |
 
 The clear coat samples a world-space cubemap using the reflected view
 direction. A Fresnel term increases the contribution at grazing angles,

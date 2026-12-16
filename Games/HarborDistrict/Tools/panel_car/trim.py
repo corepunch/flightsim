@@ -53,40 +53,50 @@ def mirror(mesh,s):
     x=side_x_at(z,belt-.018)
     def point(dx,dy,dz):
         return (s*(x+dx),belt+dy,style.station(style.longitudinal(z)+dz))
-    mount=[point(-.027,y,t) for y,t in ((-.041,-.033),(-.041,.033),(.004,.033),(.004,-.033))]
-    tip=[point(.074,y,t) for y,t in ((.021,-.021),(.021,.021),(.052,.021),(.052,-.021))]
-    for i,normal in enumerate(((0,-1,0),(0,0,1),(0,1,0),(0,0,-1))):
-        j=(i+1)%4
-        mesh.polygon("rubber",(mount[i],mount[j],tip[j],tip[i]),normal)
-
-    # A tapered cap and a narrow painted lip share the same six corners.
-    outline=[(-.100,-.043),(.074,-.043),(.100,-.023),(.100,.020),(.078,.043),(-.100,.043)]
+    mount=[point(-.027,-.03,t) for t in (-.033,.033)]
+    tip=[point(.074,.042,t) for t in (-.021,.021)]
+    mesh.polygon("rubber",(*mount,*tip[::-1]),(0,1,0))
+    mesh.polygon("rubber",[point(a,b,0) for a,b in
+                 ((-.027,-.041),(.074,.021),(.074,.052),(-.027,.004))],(0,0,1))
+    outline=[(-.100,-.043),(.092,-.038),(.092,.038),(-.100,.043)]
     cap=[point(.141+a*.78,.057+b*.69,-.045) for a,b in outline]
     rim=[point(.141+a,.057+b,.045) for a,b in outline]
-    face=[point(.141+a*.93,.057+b*.83,.042) for a,b in outline]
     mesh.polygon("paint",cap,(0,0,-1))
     for i,(a,b) in enumerate(outline):
         c,d=outline[i-1]
         mesh.polygon("paint",(cap[i-1],cap[i],rim[i],rim[i-1]),(s*(b-d),c-a,0))
-        mesh.polygon("paint",(rim[i-1],rim[i],face[i],face[i-1]),(0,0,1))
-    mesh.polygon("chrome",face,(0,0,1))
+    mesh.polygon("chrome",rim,(0,0,1))
+    mesh.panel=None
+
+
+def handle(mesh,s,start,end):
+    """A raised chrome pull, measured from the latch in fitted metres."""
+    style=mesh.style
+    mesh.panel=style.door(s,start)
+    latch=style.longitudinal(end)-style.door_gap
+    def point(inset,height,depth):
+        z=style.station(latch-inset)
+        width,belt=section(z)
+        # Match the door's shoulder-to-belt facet, including its rake.
+        x=width-.052+.049*height/.136+.0015
+        return (s*(x+depth*1.868/style.width),belt-height,z)
+    # The mounting edge sinks into the skin. A dark return catches
+    # the shadow under the grip without an extra floating decal.
+    lower=[point(t,.092,-.008) for t in (.205,.050)]
+    upper=[point(t,.052,-.008) for t in (.205,.050)]
+    lip=[point(t,.067,.030) for t in (.193,.062)]
+    mesh.polygon("chrome",(*upper,*lip[::-1]),(s,1,0))
+    mesh.polygon("rubber",(*lower,*lip[::-1]),(s,-1,0))
+    for i,sign in enumerate((-1,1)):
+        mesh.polygon("chrome",(lower[i],upper[i],lip[i]),(0,0,sign))
     mesh.panel=None
 
 
 def exterior_trim(mesh,lod):
     utility_trim(mesh,lod)
     if not lod:
+        cuts=mesh.style.cuts
         for s in (-1,1):
-            # Real small flush handles and molded mirror mounts.
-            cuts=mesh.style.cuts
-            if mesh.style.body=="van":
-                handles=[end-.16 for end in cuts[1:]]
-            else:
-                handles=(round(cuts[1]-.206,5),.776) if mesh.style.doors==4 else (cuts[1]-.17,)
-            for z in handles:
-                mesh.panel=mesh.style.door(s,z)
-                w,y=section(z)
-                for material,y,x in (("rubber",.886,w+.004),("chrome",.896,w+.012)):
-                    mesh.polygon(material,[(s*x,y,z-.065),(s*x,y,z+.065),
-                                           (s*x,y+.024,z+.065),(s*x,y+.024,z-.065)],(s,0,0))
+            for start,end in zip(cuts,cuts[1:]):
+                handle(mesh,s,start,end)
             mirror(mesh,s)

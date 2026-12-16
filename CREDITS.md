@@ -173,4 +173,3 @@ The following sources are [CC0](https://creativecommons.org/publicdomain/zero/1.
 
 - Sergej Majboroda, [Wide Street 01](https://polyhaven.com/a/wide_street_01), via Poly Haven.
 - Rob Tuytel, [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01), via Poly Haven.
-- Poly Haven, [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) and [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05).

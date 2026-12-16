@@ -1,7 +1,7 @@
 """Small-radius mesh AO, deterministically baked into the car's vertices."""
 import math
 
-BOUND, NEAR = .135, .001
+NEAR = .001
 ADD=lambda a,b: tuple(x+y for x,y in zip(a,b))
 SUB=lambda a,b: (a[0]-b[0],a[1]-b[1],a[2]-b[2])
 DOT=lambda a,b: a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
@@ -81,6 +81,8 @@ class BVH:
         return cap
 
 def bake(parts,centers,radius,width):
+    # One tire diameter includes the road beneath the floor pan.
+    reach=2*radius
     geometry=BVH(prepare(parts,tire_shells(centers,radius,width)))
     rays=[]
     for i in range(12):
@@ -104,9 +106,9 @@ def bake(parts,centers,radius,width):
                 for x,y,z in rays:
                     ray=ADD(ADD(SCALE(tangent,x),SCALE(bitangent,y)),SCALE(n,z))
                     inv=tuple(1/a if abs(a)>1e-8 else None for a in ray)
-                    floor=-origin[1]/ray[1] if ray[1]<0 else BOUND
-                    d=geometry.hit(origin,ray,inv,min(BOUND,floor))
-                    total+=(1-d/BOUND)**1.4
+                    floor=-origin[1]/ray[1] if ray[1]<0 else reach
+                    d=geometry.hit(origin,ray,inv,min(reach,floor))
+                    total+=(1-d/reach)**1.4
                 # AO is contact shading, never a black outline; clamp to 12%.
                 cache[key]=round(1-.12*total/len(rays),3)
             values.append(cache[key])

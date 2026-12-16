@@ -12,7 +12,7 @@ SURFACE = {
 # Pixel centres on the fabric tile or the two shared mechanical maps.
 def fitted_uv(tile,u,v):
     if tile=="fabric":
-        return ((132.5+119*clamp(u))/512,(4.5+119*clamp(v))/128)
+        return ((4.5+119*clamp(u))/128,(4.5+119*clamp(v))/128)
     width=256 if tile=="engine" else 128
     return ((.5+(width-1)*clamp(u))/width,(.5+255*clamp(v))/256)
 
@@ -25,7 +25,7 @@ class Mesh:
         self.lookup = {}
         self.panel = None
         self.panel_seams = {}
-        self.flank_normals = {}
+        self.surface_normals = {}
         self.roof = "ivory" if style.body=="van" else "paint"
         self.frame = self.roof if not style.cargo else "paint"
 
@@ -39,7 +39,7 @@ class Mesh:
             self.panel_seams[self.position(inner)]=self.position(outer)
         strip(self,"rubber",fixed,moving,out)
 
-    def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None):
+    def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None, group=None):
         p = [self.style.fit(point) for point in p]
         tex = None
         if tile in ("fabric","engine","floor","fascia","tail"):
@@ -76,7 +76,7 @@ class Mesh:
             for j in order:
                 pos = tuple(round(v,5) for v in p[j])
                 uv = tuple(round(v,6) for v in tex[j]) if tex is not None else ()
-                key = (pos,n,uv)
+                key = (pos,n,uv,group)
                 if key not in idx:
                     idx[key] = len(idx)
                     part["positions"].extend(pos)
@@ -109,6 +109,10 @@ def strip(mesh,tile,outer,inner,out):
 
 def weld_shell(mesh):
     """One indexed skin with shared angle-weighted normals across material cuts."""
+    # Smooth each component independently before batching by material.
+    # A bumper meets the shell at the same points but turns away sharply.
+    keys={mat:[(group,mesh.panel_seams.get(p,p)) for p,n,uv,group in lookup]
+          for mat,lookup in mesh.lookup.items()}
     sums={}
     returns={}
     for part in mesh.parts.values():
@@ -116,6 +120,7 @@ def weld_shell(mesh):
         positions=list(zip(ps[::3],ps[1::3],ps[2::3]))
         limit=part.get("shellIndexCount",0) if part["material"]!="body" else len(indices)
         indices=indices[:limit]
+        samples=keys[part["material"]]
         for i,j,k in zip(indices[::3],indices[1::3],indices[2::3]):
             a,b,c=positions[i],positions[j],positions[k]
             # Returns share the outer edge normal but must not pull the
@@ -123,24 +128,24 @@ def weld_shell(mesh):
             seal=part["material"] in ("underbody","rubber")
             target=returns if seal else sums
             normal=unit(cross(sub(b,a),sub(c,a)))
-            for p,q,r in ((a,b,c),(b,c,a),(c,a,b)):
+            for index,p,q,r in ((i,a,b,c),(j,b,c,a),(k,c,a,b)):
                 cosine=dot(unit(sub(q,p)),unit(sub(r,p)))
                 angle=math.acos(max(-1,min(1,cosine)))
-                key=mesh.panel_seams.get(p,p)
+                key=samples[index]
                 target[key]=add(target.get(key,(0,0,0)),scale(normal,angle))
-    sums={**returns,**sums,**mesh.flank_normals}
+    sums={**returns,**sums,**{(None,p):n for p,n in mesh.surface_normals.items()}}
     normals={p:tuple(round(v,5) for v in unit(n)) for p,n in sums.items()}
     for part in mesh.parts.values():
         if "shellIndexCount" not in part:
             continue
         # Keep distinct UVs at the mirrored texture seam. Both samples get
-        # the same normal, including the painted edge of a lens or bumper.
+        # the same normal, within the same component.
         lookup={}
         ps,ns,uv=part["positions"],part["normals"],part.get("uvs",[])
         remap=[]
         for i in range(len(ps)//3):
             p=tuple(ps[i*3:i*3+3])
-            n=normals.get(mesh.panel_seams.get(p,p),tuple(ns[i*3:i*3+3]))
+            n=normals.get(keys[part["material"]][i],tuple(ns[i*3:i*3+3]))
             key=(p,n,tuple(uv[i*2:i*2+2]))
             remap.append(lookup.setdefault(key,len(lookup)))
         part["positions"]=[v for p,n,t in lookup for v in p]

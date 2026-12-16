@@ -206,10 +206,10 @@ private enum Inspection: String, CaseIterable {
                 let near = wheels.map { $0.geometry! }
                 let far = near.map { $0.levelsOfDetail!.first!.geometry! }
                 var costs = [String:VehicleBudget]()
-                func snapshot(_ name: String,_ eye: SIMD3<Float>) throws {
+                func snapshot(_ name: String,_ eye: SIMD3<Float>,target: SIMD3<Float> = [0,0.93,0]) throws {
                     try autoreleasepool {
                         camera.simdPosition = eye
-                        camera.simdLook(at:[0,0.93,0],up:[0,1,0],localFront:[0,0,-1])
+                        camera.simdLook(at:target,up:[0,1,0],localFront:[0,0,-1])
                         let shot = renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling4X)
                         guard let raw = shot.tiffRepresentation, let image = NSBitmapImageRep(data:raw),
                               let png = image.representation(using:.png,properties:[:]) else {
@@ -219,6 +219,7 @@ private enum Inspection: String, CaseIterable {
                     }
                 }
                 for distant in [false,true] {
+                    let trim = distant ? art.farTrim : art.nearTrim
                     let suffix = distant ? "-far" : "-near"
                     mounted.near.isHidden = distant
                     mounted.far.isHidden = !distant
@@ -231,18 +232,31 @@ private enum Inspection: String, CaseIterable {
                         if name == "hood" && car.profile.body == "van" { continue }
                         art.setOpening(name=="open" ? 0.9 : 0,for:.frontLeft,on:mounted)
                         art.setOpening(name=="hood" ? 0.85 : 0,for:.hood,on:mounted)
-                        costs[name+suffix] = VehicleBudget(root)
+                        costs[name+suffix] = VehicleBudget(root,trim:trim)
                         try snapshot(name+suffix,eye)
                     }
                     if matched {
+                        let hub = mounted.wheels[0].simdPosition
+                        costs["wheel"+suffix] = VehicleBudget(root,trim:trim)
+                        try snapshot("wheel"+suffix,hub+[-3.65,0.67,-2.36],target:hub)
+                        costs["roof"+suffix] = VehicleBudget(root,trim:trim)
+                        try snapshot("roof"+suffix,[0,22,10])
                         for mode in Inspection.allCases {
-                            costs[mode.rawValue+suffix] = VehicleBudget(root)
+                            costs[mode.rawValue+suffix] = VehicleBudget(root,trim:trim)
                             let clone = root.clone()
                             mode.apply(to:clone)
                             root.isHidden = true
                             scene.rootNode.addChildNode(clone)
                             defer { clone.removeFromParentNode(); root.isHidden = false }
                             try snapshot(mode.rawValue+suffix,views[1].1)
+                            if mode == .normals {
+                                costs["rearNormals"+suffix] = costs["normals"+suffix]
+                                try snapshot("rearNormals"+suffix,views[2].1)
+                            }
+                            if mode == .clay {
+                                costs["overhead"+suffix] = costs["clay"+suffix]
+                                try snapshot("overhead"+suffix,[0,22,10])
+                            }
                             if mode == .wire {
                                 costs["profile"+suffix] = costs["wire"+suffix]
                                 try snapshot("profile"+suffix,views[0].1)
@@ -269,7 +283,7 @@ private enum Inspection: String, CaseIterable {
         let template = try String(contentsOf:base.appendingPathComponent("Tests/VehicleReview.html"),encoding:.utf8)
         let page = template.replacingOccurrences(of:"__REVIEWS__",with:String(decoding:report,as:UTF8.self))
             .replacingOccurrences(of:"__COLLECTIONS__",with:"{"+sets+"}")
-            .replacingOccurrences(of:"__LIMITS__",with:"[\(VehicleBudget.nearLimit),\(VehicleBudget.farLimit),\(VehicleBudget.sectionLimit)]")
+            .replacingOccurrences(of:"__LIMITS__",with:"[\(VehicleBudget.nearTarget),\(VehicleBudget.farTarget),\(VehicleBudget.sectionLimit)]")
         try page.write(to:output.appendingPathComponent("index.html"),atomically:true,encoding:.utf8)
     }
 }

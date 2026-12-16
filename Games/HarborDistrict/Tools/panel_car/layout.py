@@ -276,6 +276,12 @@ def side(z,s,low=.262):
     return flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
 
 
+def bowed(row,reach):
+    """Sweep the centre of a transverse section out towards the bumper."""
+    width=abs(row[0][0])
+    return [(x,y,z+reach*(1-(x/width)**2)) for x,y,z in row]
+
+
 def deck(z):
     x,y,_=side(z,1)[-1]
     distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
@@ -283,7 +289,7 @@ def deck(z):
     if distance>0:
         row[2]=row[3]
         row[4]=row[3]
-    return row
+    return bowed(row,math.copysign(.035*clamp(distance/.32),z))
 
 
 def side_x_at(z,y):
@@ -297,6 +303,8 @@ def side_x_at(z,y):
 def trimmed_side(style,z,s,lod=False):
     low=style.arch(z)
     profile=side(z,s,low)
+    if lod:
+        profile[3]=profile[5]
     # Merge the extra rows into a single flank vertex above the wheels.
     # A full-height end on each side of the arch keeps the molding square.
     if low>.262:
@@ -315,8 +323,7 @@ def trimmed_side(style,z,s,lod=False):
         trim[0]=trim[1]
         trim[5]=trim[4]
     profile[2]=profile[3]
-    if lod:
-        profile[4]=profile[5]
+    profile[4]=profile[5]
     if style.cuts[0]<=z<=style.cuts[-1]:
         y=style.sill(z)
         trim[0]=(s*flank_x(z,y),y,z)
@@ -356,7 +363,7 @@ def resolve(style):
     joint=(middle-start[2])/span
     extended=rear>style.cuts[-1]
     sedan_post=style.body=="sedan" and style.doors==4
-    profile=[(0,0),(run,.034),(joint-run/2,.054),(joint,.054)]
+    profile=[(0,.022),(run,.034),(joint-run/2,.054),(joint,.054)]
     if style.doors==4:
         door_end=style.cuts[-1]
         if sedan_post:
@@ -364,12 +371,16 @@ def resolve(style):
         last=(door_end-start[2])/span
         profile.extend([(joint+run/2,.054),(last-run,.042 if extended else .034),
                         (last,.041 if extended else 0)])
+    if style.doors==4:
+        profile[2]=profile[4]=profile[3]
     split=len(profile)-1
     if extended:
         if not sedan_post:
             profile.append(((profile[-1][0]+1)/2,.035))
-        profile.append((1,0))
+        profile.append((1,.022))
     roof=[crown(*lerp(start,end,t),rise) for t,rise in profile]
+    roof[0]=bowed(roof[0],-.032)
+    roof[-1]=bowed(roof[-1],.032)
     # Roll the metal inward above each post. Keep the original intersection
     # as a tangent control point so the seal flows into the straight rail.
     corners={}
@@ -399,6 +410,9 @@ class Stations:
     lip: tuple
     lod: bool
 
+    # At each end of a well, the two molding edges land on the lip.
+    trim: tuple
+
     def rows(self,style,s):
         columns={z:trimmed_side(style,z,s,self.lod) for z in self.belt}
         for z in self.lip:
@@ -407,8 +421,15 @@ class Stations:
             axle=min(WHEEL_Z,key=lambda a:abs(a-z))
             anchor=min((a for a in self.belt if abs(a-axle)<=ARCH_RADIUS+1e-6),key=lambda a:abs(a-z))
             foot=side(z,s,style.arch(z))[0]
-            shoulder=columns[anchor][8]
-            columns[z]=[foot]*8+[shoulder,*columns[anchor][9:]]
+            columns[z]=[foot]*8+columns[anchor][8:]
+        for edge,lower,upper in self.trim:
+            for z in self.lip:
+                if not min(edge,upper)<z<max(edge,upper):
+                    continue
+                row=columns[z]
+                if abs(z-edge)<abs(lower-edge):
+                    row[2:4]=columns[edge][2:4]
+                row[4:8]=[columns[edge][4]]*4
         return columns
 
 
@@ -417,12 +438,26 @@ def sample_stations(style,lod):
     for axle in WHEEL_Z:
         belt.update((axle-ARCH_RADIUS,axle,axle+ARCH_RADIUS))
     lip=set(belt)
+    trim=[]
     for axle in WHEEL_Z:
-        edge=ARCH_RADIUS*math.cos(math.radians(5))
-        lip.update((axle-edge,axle+edge))
+        for sign in (-1,1):
+            edge=axle+sign*ARCH_RADIUS
+            lip.add(axle+sign*ARCH_RADIUS*math.cos(math.radians(5)))
+            if style.body=="van":
+                continue
+            # Intersect the actual strip with the scaled wheel circle.
+            # The door hem moves up by a seal width at the rear wheel.
+            gap=style.door_gap if style.door(1,edge) else 0
+            def crossing(y):
+                rise=y-gap+style.tire_radius-2*RADIUS
+                sine=rise*RADIUS/(style.tire_radius*ARCH_RADIUS)
+                return axle+sign*ARCH_RADIUS*math.sqrt(1-sine*sine)
+            lower,upper=[crossing(style.trim_rows()[i][0]) for i in (2,3)]
+            trim.append((edge,lower,upper))
+            lip.update((lower,upper))
         angles=sorted(math.asin((z-axle)/ARCH_RADIUS) for z in lip if abs(z-axle)<ARCH_RADIUS)
         for a,b in zip(angles,angles[1:]):
-            steps=math.ceil((b-a)/math.radians(22 if lod else 12))
+            steps=math.ceil((b-a)/math.radians(32 if lod else 22))
             for i in range(1,steps):
                 lip.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
-    return Stations(tuple(sorted(belt)),tuple(sorted(lip)),lod)
+    return Stations(tuple(sorted(belt)),tuple(sorted(lip)),lod,tuple(trim))

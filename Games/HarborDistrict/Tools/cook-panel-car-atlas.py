@@ -2,7 +2,7 @@
 """Pack the sedan’s photo materials and front and rear fascias."""
 from argparse import ArgumentParser
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 SIZE, GUTTER = 128, 4
 CORE = SIZE - 2*GUTTER
@@ -10,14 +10,6 @@ CORE = SIZE - 2*GUTTER
 def crop(source, x0, y0, x1, y1):
     return source.crop((round(x0*source.width),round(y0*source.height),
                         round(x1*source.width),round(y1*source.height)))
-
-def detail(source, rgb, strength, blur=0):
-    field = ImageOps.grayscale(source.resize((CORE,CORE), Image.Resampling.LANCZOS))
-    if blur:
-        field = field.filter(ImageFilter.GaussianBlur(blur))
-    field = ImageOps.autocontrast(field,cutoff=2)
-    return Image.merge("RGB",[field.point(lambda lum: max(0,min(255,round(value+(lum-128)*strength))))
-                              for value in rgb])
 
 def front_trim():
     """One half, from the badge centre to the indicator around the corner."""
@@ -95,9 +87,6 @@ def cook(source,output):
     def load(name):
         with Image.open(source/name) as image:
             return image.convert("RGB")
-    metal=crop(load("blue_metal_plate.jpg"),.32,.16,.71,.60)
-    fabric=crop(load("denim_fabric_05.jpg"),.12,.12,.88,.88)
-    rubber=detail(fabric,(56,59,61),.065,.6)
     hide=load("leather.jpg")
     # Keep one stitched seam down each outside bolster.
     half=crop(hide,.10,0,.68,1).resize((60,120),Image.Resampling.LANCZOS)
@@ -105,16 +94,14 @@ def cook(source,output):
     seats.paste(half)
     seats.paste(ImageOps.mirror(half),(60,0))
     seats=ImageEnhance.Color(seats).enhance(.58)
-    wheel_inner=detail(metal,(35,41,43),.09,.55)
-    alloy=detail(metal,(175,181,182),.16,.5)
-    atlas=Image.new("RGB",(4*SIZE,SIZE))
-    place(atlas,rubber,0,0)
-    place(atlas,seats,SIZE,0)
-    place(atlas,front_trim(),2*SIZE,0)
-    place(atlas,rear_trim(),2*SIZE,48)
-    place(atlas,wheel_inner.resize((CORE,24),Image.Resampling.LANCZOS),2*SIZE,96)
-    place(atlas,alloy.resize((CORE,24),Image.Resampling.LANCZOS),3*SIZE,96)
-    output.parent.mkdir(parents=True,exist_ok=True)
+    upholstery=Image.new("RGB",(SIZE,SIZE))
+    place(upholstery,seats,0,0)
+    shared=output.parent/"Shared"
+    shared.mkdir(parents=True,exist_ok=True)
+    upholstery.save(shared/"upholstery.jpg",quality=92,subsampling=0,optimize=True)
+    atlas=Image.new("RGB",(2*SIZE,SIZE))
+    place(atlas,front_trim(),0,0)
+    place(atlas,rear_trim(),0,48)
     atlas.save(output,quality=92,subsampling=0,optimize=True)
 
 if __name__=="__main__":

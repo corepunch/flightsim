@@ -1,8 +1,7 @@
 """Door contours, glass and hood reveals."""
 import math
-from .layout import wheel_distance, ARCH_RADIUS
 from .mesh import strip
-from .vectors import add, sub, scale, unit, cross, dot, lerp
+from .vectors import add, sub, scale, unit, lerp
 
 def bilinear(quad,u,v):
     a,b,c,d=quad
@@ -16,27 +15,22 @@ def frame_edge(mesh,edge,a,b,out):
     mesh.polygon(mesh.frame,(edge[mid],b,a),out)
 
 
-def pane(mesh,inside,out,shift):
-    if mesh.distant or mesh.style.body=="jeep":
-        mesh.polygon("window",inside,out)
-        return
-    center=tuple(sum(v)/len(inside) for v in zip(*inside))
-    if mesh.style.body=="van":
-        # A visible rubber gasket wraps the side glass and windscreens.
-        gasket=[lerp(p,center,.032) for p in inside]
-        inset=[sub(p,scale(out,shift)) for p in gasket]
-        strip(mesh,"rubber",[*inside,inside[0]],[*inset,inset[0]],out)
-        mesh.polygon("window",inset,out)
-        return
-    inset=[sub(p,scale(out,shift)) for p in inside]
-    for i,a in enumerate(inside):
-        j=(i+1)%len(inside)
-        edge=sub(inside[j],a)
-        lip=cross(edge,out)
-        if dot(lip,sub(center,a))<0:
-            lip=scale(lip,-1)
-        mesh.polygon("rubber",(a,inside[j],inset[j],inset[i]),lip)
-    mesh.polygon("window",inset,out)
+def screen(mesh,bottom,top,out,posts):
+    """Three broad facets follow the cowl and the bowed roof header."""
+    poly=(bottom[0],bottom[-1],top[-1],top[0])
+    def rail(t):
+        ends=[bilinear(poly,u,t) for u in (.03,.97)]
+        _,y,z=lerp(bottom[3],top[3],t)
+        x=ends[1][0]*.32
+        return [ends[0],(-x,y,z),(x,y,z),ends[1]]
+    base,head=rail(.075),rail(.94)
+    # Share the deck and header vertices, without extending their
+    # intermediate samples all the way through the glass.
+    for outer,inner in ((bottom,base),(top,head)):
+        strip(mesh,mesh.frame,outer,[inner[i] for i in (0,0,1,1,2,3,3)],out)
+    for i,post in zip((0,-1),posts):
+        frame_edge(mesh,(bottom[i],post,top[i]),base[i],head[i],out)
+    strip(mesh,"window",base,head,out)
 
 
 def rear_glass_foot(style,left,foot,head):
@@ -51,23 +45,17 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
     """The windshield and backlight share their outer posts with the doors."""
     poly=(bottom[0],bottom[-1],top[-1],top[0])
     if out[2]:
-        # Follow the deck crown at the centre so the dashboard stays
-        # below the recessed glass. Fan the pane from this same point.
-        mid=len(bottom)//2
-        foot=lerp(bottom[mid],top[len(top)//2],.075)
-        base_left,base_right=[bilinear(poly,u,.075) for u in (.03,.97)]
-        right,left=[bilinear(poly,u,.94) for u in (.97,.03)]
-        frame_edge(mesh,bottom[:mid+1],base_left,foot,out)
-        frame_edge(mesh,bottom[mid:],foot,base_right,out)
-        frame_edge(mesh,(poly[1],posts[1],poly[2]),base_right,right,out)
-        frame_edge(mesh,top[::-1],right,left,out)
-        frame_edge(mesh,(poly[3],posts[0],poly[0]),left,base_left,out)
-        pane(mesh,[foot,base_right,right,left,base_left],out,.013)
+        screen(mesh,bottom,top,out,posts)
+        return
+    if solid:
+        # The fixed rear pillar is one continuous sheet.
+        edge=[*bottom,posts[1],*top[::-1],posts[0]]
+        center=bilinear(poly,.5,.5)
+        for a,b in zip(edge,edge[1:]+edge[:1]):
+            mesh.polygon(mesh.frame,(center,a,b),out)
         return
     margin=.09 if mesh.style.body=="van" else .15
     def trailing(u):
-        if solid:
-            return .945
         left,right=lerp(poly[0],poly[3],u),lerp(poly[1],poly[2],u)
         # Keep a viable quarter light on short coupes with a raked roof.
         rear=mesh.style.longitudinal(right[2])
@@ -75,15 +63,11 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
         return max(.60,(edge-left[2])/(right[2]-left[2]))
     inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(trailing(margin),margin),
                                            (trailing(1-margin),1-margin),(.055,1-margin))]
-    if not solid:
-        inside[1]=rear_glass_foot(mesh.style,inside[0],inside[1],inside[2])
+    inside[1]=rear_glass_foot(mesh.style,inside[0],inside[1],inside[2])
     edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
-    if solid:
-        mesh.polygon(mesh.frame,inside,out)
-    else:
-        pane(mesh,inside,out,.013)
+    mesh.polygon("window",inside,out)
 
 
 def arc(start,corner,end,steps):
@@ -111,7 +95,7 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
     curves=[]
     for i,j in ((0,-1),(-1,0)):
         if header[i]==peaks[i]:
-            curves.append([head[i],along(head[i],head[j],mesh.style.door_corner_run/2)])
+            curves.append([head[i]])
             continue
         run=.65*math.dist(header[i],peaks[i])
         start=along(head[i],foot[i],run)
@@ -122,7 +106,7 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
     for i in (0,-1):
         mesh.polygon(mesh.frame,(bottom[i],header[i],inside[i],foot[i]),out)
     strip(mesh,mesh.frame,header,inside,out)
-    pane(mesh,[*foot,*inside[::-1]],out,.012)
+    mesh.polygon("window",[*foot,*inside[::-1]],out)
 
 
 def door_rim(mesh,s,edge,offset):
@@ -176,34 +160,38 @@ def door_skin(mesh,s,grid,rows,rails,start,end,lod,peaks):
         inner_peaks.append(peak)
         rail=add(top[j],(s*.0015,-gap,0))
         if center:
-            outer=[tip,top[j]]
-            inner=[peak,rail]
+            outer=[tip]
+            inner=[peak]
         else:
             outer=arc(tip,peaks[i],top[j],steps)
-            inner=arc(add(tip,move),peak,rail,steps)
+            # At distance the narrow reveal ends where the corner starts.
+            inner=outer if lod else arc(add(tip,move),peak,rail,steps)
             mesh.polygon(mesh.frame,[top[i],*outer],(s,0,0))
         outer_curves.append(outer)
         inner_curves.append(inner)
         mesh.polygon("rubber",(row[-1],tip,inner[0],sides[i][-1]),(s,0,0))
     header=inner_curves[0]+inner_curves[1][::-1]
     mesh.panel_seal(outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
+    # The molding terminates at the same moving lip as the door hem.
+    moving={row[0]:point for row,point in zip(sides,bottom)}
     for row,point in zip(sides,bottom):
-        if row[0]==row[7]:
-            row[:8]=[point]*8
-        else:
-            row[0]=row[1]=point
+        row[0]=row[1]=point
+        row[2:8]=[moving.get(p,p) for p in row[2:8]]
     mesh.panel=mesh.style.door(s,start)
-    for a,b,z,q in zip(sides,sides[1:],cuts,cuts[1:]):
-        flank(mesh,s,a,b,z,q)
+    for a,b in zip(sides,sides[1:]):
+        flank(mesh,s,a,b)
     door_glass(mesh,s,[row[-1] for z,row in zip(cuts,sides) if z in grid.belt],inner_peaks,header,steps)
     mesh.panel=None
 
 
-def flank(mesh,s,a,b,z,q):
-    on_sill=mesh.style.body!="van" and min(wheel_distance(z),wheel_distance(q))>=ARCH_RADIUS
+def flank(mesh,s,a,b):
     for i in range(len(a)-1):
-        band=2<=i<=4 and on_sill
+        band=2<=i<=4 and mesh.style.body!="van"
         face=(a[i],b[i],b[i+1],a[i+1])
+        # Run the diagonal to the shoulder on the low side of the
+        # arch. The opposite diagonal can cut through a steep lip.
+        if i==7 and a[i][1]<b[i][1]:
+            face=face[1:]+face[:1]
         mesh.polygon("molding" if band else "paint",face,(s,0,0))
 
 
@@ -212,12 +200,23 @@ def hood_skin(mesh,rings):
     # the fitted surface so a short nose still has the same panel gap.
     up=(0,1,0)
     def inset(p,q):
-        return lerp(p,q,mesh.style.door_gap/math.dist(mesh.style.fit(p),mesh.style.fit(q)))
+        style=mesh.style
+        a,b=style.fit(p),style.fit(q)
+        t=style.door_gap/math.dist(a,b)
+        x,y,_=lerp(p,q,t)
+        # A long hood can span several different longitudinal scales.
+        return (x,y,style.station(lerp(a,b,t)[2]))
 
-    fixed=[row[1:-1] for row in rings]
+    # Keep one bend behind the lamps. All the intermediate arch
+    # stations terminate on the fenders, clear of the moving hood.
+    control=[0,len(rings)-1] if mesh.distant else [0,1,len(rings)-1]
+    fixed=[rings[i][1:-1] for i in control]
     lid=[row[:] for row in fixed]
     for i,j in ((0,1),(-1,-2)):
-        strip(mesh,"paint",[row[i] for row in rings],[row[j] for row in rings],up)
+        for a,b in zip(control,control[1:]):
+            flank=[r[i] for r in rings[a:b+1]]
+            frame_edge_points=[rings[a][j],*flank,rings[b][j]]
+            mesh.polygon("paint",frame_edge_points,up)
         lid[i]=[inset(p,q) for p,q in zip(fixed[i],fixed[j])]
     for row in lid:
         row[0]=inset(row[0],row[1])

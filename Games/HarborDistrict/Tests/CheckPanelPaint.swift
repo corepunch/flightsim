@@ -44,7 +44,7 @@ import CoreGraphics
             precondition([blue.near,blue.far].map { $0.childNodes.count } == closed)
         }
         for root in [blue.near,blue.far] {
-            for (name,width,height) in [("fascia",248,40),("tail",248,40),("engine",256,256),("underbody",128,256)] {
+            for (name,width,height) in [("fascia",248,40),("tail",248,40),("engine",256,256),("underbody",128,256),("interior",128,128)] {
                 let section = root.childNodes.first { $0.geometry?.name == "Vehicle:\(name)" }!.geometry!
                 precondition(!section.sources(for:.texcoord).isEmpty)
                 let map = section.firstMaterial!.diffuse.contents as! CGImage
@@ -65,11 +65,37 @@ import CoreGraphics
             precondition(face.width == 128 && face.height == 128)
             precondition(far.materials.last === geo.materials.last)
             precondition(geo.elements.count == 1 && far.elements.count == 1)
-            precondition(geo.elements[0].primitiveCount == 96 && far.elements[0].primitiveCount == 40)
-            precondition(geo.firstMaterial?.value(forKey:"wheelAtlas") is SCNMaterialProperty)
+            precondition(geo.elements[0].primitiveCount == 130 && far.elements[0].primitiveCount == 40)
+            precondition(geo.firstMaterial?.shaderModifiers?[.surface]?.contains("wheelAtlas") == false)
             return geo
         }
         precondition(Set(styles.map { ObjectIdentifier($0.materials.last!) }).count == 10)
+        // Probe the mounted profile. The outer rubber must slope inward
+        // before it meets the smaller, recessed metal disc.
+        let wheelSource = styles[0].sources(for:.vertex)[0]
+        let vertices = wheelSource.data.withUnsafeBytes { bytes in
+            (0..<wheelSource.vectorCount).map { i -> SIMD3<Float> in
+                let base = wheelSource.dataOffset + i*wheelSource.dataStride
+                func component(_ offset: Int) -> Float {
+                    let index = base + offset*wheelSource.bytesPerComponent
+                    if wheelSource.bytesPerComponent == 8 {
+                        return Float(bytes.loadUnaligned(fromByteOffset:index,as:Double.self))
+                    }
+                    return bytes.loadUnaligned(fromByteOffset:index,as:Float.self)
+                }
+                return [component(0),component(1),component(2)]
+            }
+        }
+        let hub = vertices.first { $0.x > 0 && $0.y == 0 && $0.z == 0 }!
+        let face = vertices.filter { $0.x == hub.x && $0 != hub }
+        let outer = vertices.map(\.x).max()!
+        precondition(outer-hub.x > 0.02 && Set(face.map { SIMD2<Float>($0.y,$0.z) }).count == 13)
+        func radius(_ point: SIMD3<Float>) -> Float {
+            simd_length(SIMD2<Float>(point.y,point.z))
+        }
+        let bead = vertices.filter { $0.x == outer }.map(radius).min()!
+        let run = bead - radius(face[0])
+        precondition((0.7...1.5).contains(run/(outer-hub.x)))
         let testRoot = SCNNode()
         let sedan = p.mount(on:testRoot)
         func checkBudget(_ car: VehicleArt.Mounted, _ root: SCNNode) {
@@ -81,10 +107,11 @@ import CoreGraphics
                 for (wheel,geo) in zip(wheels,originals) {
                     wheel.geometry = far ? geo.levelsOfDetail!.first!.geometry : geo
                 }
-                let cost = VehicleBudget(root)
+                let cost = VehicleBudget(root,trim:far ? p.farTrim : p.nearTrim)
                 print("Closed",car.livery as Any,far,cost.total,cost.sections)
-                precondition(cost.wheels == (far ? 160 : 384))
-                precondition(cost.total <= (far ? VehicleBudget.farLimit : VehicleBudget.nearLimit))
+                precondition(cost.wheels == (far ? 160 : 520))
+                precondition(cost.base <= (far ? 800 : 1050))
+                precondition(cost.trim == (far ? 0 : 56) + (car.livery == .police ? 30 : 0))
                 precondition(cost.sections <= VehicleBudget.sectionLimit)
             }
             car.near.isHidden = false
@@ -148,7 +175,7 @@ import CoreGraphics
         }
         let base = "Games/HarborDistrict/Data/"
         let files = ["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
-        let shared = ["engine-bay.jpg","underbody.jpg","Logos.png"]
+        let shared = ["engine-bay.jpg","underbody.jpg","upholstery.jpg","Logos.png"]
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)
