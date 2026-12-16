@@ -49,7 +49,8 @@ import CoreGraphics
         let roots = renderer.scene.rootNode.childNodes(passingTest: { node,_ in
             node.name == "Vehicle:near"
         }).compactMap { $0.parent }
-        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + world.city.routes.drives.count)
+        let routes = world.city.routes
+        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + routes.drives.count + routes.parked.count)
         for car in world.cars {
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
