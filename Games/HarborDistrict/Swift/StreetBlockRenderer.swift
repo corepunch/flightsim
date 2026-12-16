@@ -120,7 +120,6 @@ enum StreetBlockRenderer {
     static let yellowPaint = roadMaterial(.yellow)
     static let cityPaint = roadMaterial(.marking)
     static let cycleLane = roadMaterial(.cycle)
-    static let concrete=material("paving",file:"pavement.jpg",tilePixels:ArchitecturePhotos.tilePixels)
     static let curb=material("curb",file:"curb.jpg",tilePixels:128)
     static let whitePaint=material("ivory-worn-marking",file:"white.png",transparent:true)
     static let dustStamp=material("gutter-grit",file:"dust.png",transparent:true)
