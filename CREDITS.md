@@ -165,3 +165,13 @@ Original Dawn Patrol content:
 - Original P-38J and Bf 109 G-6 meshes and the fictional interception are part of
   the prototype. The historical setting draws on the [US Air Force account of
   Allied air power in Normandy](https://www.maxwell.af.mil/News/Display/Article/1859844/key-to-success-allied-airpower-at-normandy/).
+
+## Harbor District sedan
+
+These sources are dedicated to the public domain under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- TTTNIS, [engine compartment](https://commons.wikimedia.org/wiki/File:Toyota_Corolla_Sedan_GT_TE71_engine_room.jpg), via Wikimedia Commons.
+- qubodup, [Bottom under side view of car](https://opengameart.org/content/bottom-under-side-view-of-car-public-domain-texture), via OpenGameArt.
+- Rob Tuytel, [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01), via Poly Haven.
+- Poly Haven, [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate), [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05) and [Urban Street 01](https://polyhaven.com/a/urban_street_01).

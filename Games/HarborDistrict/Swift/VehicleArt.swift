@@ -4,9 +4,9 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, window, interior, rubber, dashboard, chrome, fascia, tail
+    case body, window, interior, rubber, mechanical, chrome, fascia, tail
 
-    var textured: Bool { self == .interior || self == .fascia || self == .tail }
+    var textured: Bool { self == .interior || self == .mechanical || self == .fascia || self == .tail }
 }
 
 private struct VehicleMesh: Decodable {
@@ -87,7 +87,7 @@ final class VehicleArt {
         guard radius == Car.radius, wheelCenters == Car.centers else { throw VehicleArtError.malformedMesh }
         let url = directory.appendingPathComponent(mesh.atlas)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 128
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 256
         else { throw VehicleArtError.missingAtlas }
         let environment: [CGImage] = {
             let name = mesh.reflectionMap
@@ -105,10 +105,10 @@ final class VehicleArt {
               let wheelInner = image.cropping(to:CGRect(x:260,y:92,width:120,height:32)),
               let alloy = image.cropping(to:CGRect(x:388,y:52,width:120,height:72))
         else { throw VehicleArtError.missingAtlas }
-        let textures: [VehicleMaterial:CGImage] = [.interior:image, .fascia:fascia, .tail:tail]
+        let textures: [VehicleMaterial:CGImage] = [.interior:image, .mechanical:image, .fascia:fascia, .tail:tail]
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
-            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
+            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.mechanical,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
                 guard count > 0, count <= 65_536,
@@ -177,14 +177,15 @@ final class VehicleArt {
 
     private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage]) -> SCNMaterial {
         let material = vehicleMaterial()
+        // The cabin must also see the inner surface when looking out.
+        material.isDoubleSided = surface == .body || surface == .window
         let diffuse = material.diffuse
         switch surface {
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
-        case .dashboard: diffuse.contents = Paint.color(0x24292B)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
-        case .interior, .fascia, .tail:
+        case .interior, .mechanical, .fascia, .tail:
             diffuse.contents = textures[surface]
             diffuse.mipFilter = .linear
             diffuse.minificationFilter = .linear
@@ -203,7 +204,7 @@ final class VehicleArt {
             material.readsFromDepthBuffer = true
         case .interior: (level, tightness) = (0.08, 0.23)
         case .fascia, .tail: (level, tightness) = (0.32, 0.67)
-        case .rubber, .dashboard: (level, tightness) = (0.11, 0.37)
+        case .rubber, .mechanical: (level, tightness) = (0.11, 0.37)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
         if environment.count == 6 && (surface == .body || surface == .window) {

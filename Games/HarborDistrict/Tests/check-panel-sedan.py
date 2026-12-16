@@ -81,7 +81,7 @@ class PanelSedan(unittest.TestCase):
 
     def check_panels(self,parts):
         by_name={part["material"]:part for part in parts}
-        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","dashboard"})
+        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","mechanical"})
         body=by_name["body"]
         points=triples(body["positions"])
         normals=triples(body["normals"])
@@ -98,6 +98,36 @@ class PanelSedan(unittest.TestCase):
                 arch=[(s*x,s*nx) for (x,y,z),(nx,ny,nz) in zip(points,normals)
                       if s*x>0 and abs(z-axle)<.24 and .73<y<.90]
                 self.assertTrue(arch and all(x>.88 and nx>.97 for x,nx in arch))
+        # Narrow grooves at the door cuts used to turn these normals
+        # along the car, despite both adjoining panels being nearly flat.
+        for seam in cooker.DOOR_CUTS:
+            edges=[abs(nz) for (x,y,z),(_,_,nz) in zip(points,normals)
+                   if abs(x)>.82 and .72<y<1.02 and abs(z-seam)<.012]
+            self.assertTrue(edges and max(edges)<.05)
+        # Confirm both LODs actually sample each new tile at its intended
+        # location, including the floor on either side of the wheel wells.
+        hardware=by_name["mechanical"]
+        uv=hardware["uvs"]
+        tiles=set()
+        for i,(x,y,z) in enumerate(triples(hardware["positions"])):
+            u,v=uv[2*i]*512,uv[2*i+1]*256
+            if u<256:
+                self.assertTrue(-2.23<z<-.91 and .77<y<.9)
+                tiles.add("engine")
+            else:
+                self.assertEqual(y,.262)
+                self.assertAlmostEqual(u,260.5+247*(2.205-z)/4.45,delta=.001)
+                self.assertAlmostEqual(v,132.5+119*(.5+x/1.68),delta=.001)
+                tiles.add("floor")
+        self.assertEqual(tiles,{"engine","floor"})
+        # The molded dash takes its depth from AO inside the recess.
+        trim=by_name["rubber"]
+        samples=list(zip(triples(trim["positions"]),trim["ambientOcclusion"]))
+        recess=[ao for (x,y,z),ao in samples if z==-.558 and y>.9]
+        pad=[ao for (x,y,z),ao in samples if z==-.66 and y>1.02]
+        self.assertTrue(recess and pad)
+        self.assertLess(sum(recess)/len(recess),sum(pad)/len(pad)-.01)
+        self.assertTrue(all(y>=.262 for part in parts for y in part["positions"][1::3]))
         # No raised lamp boxes, horizontal grille bars or second bumper skin.
         trim=by_name["fascia"]
         self.assertLessEqual(len(trim["indices"])//3,20)
@@ -118,7 +148,7 @@ class PanelSedan(unittest.TestCase):
             atlas_cooker.cook(ROOT/"Tools/VehicleSource/PanelMaterials",rebake)
             self.assertEqual(rebake.read_bytes(),atlas_target.read_bytes())
         with Image.open(atlas_target) as atlas:
-            self.assertEqual(atlas.size,(512,128))
+            self.assertEqual(atlas.size,(512,256))
             # Match the crop used by VehicleArt. The two reflectors should
             # read brighter than the grille, with amber at the outboard end.
             trim=atlas.crop((260,4,508,44))
@@ -141,7 +171,7 @@ class PanelSedan(unittest.TestCase):
             for part in parts:
                 n=len(part["positions"])//3
                 self.assertEqual(len(part["normals"]),3*n)
-                if part["material"] in ("interior","fascia","tail"):
+                if part["material"] in ("interior","mechanical","fascia","tail"):
                     self.assertEqual(len(part["uvs"]),2*n)
                     if part["material"] in ("fascia","tail"):
                         self.assertTrue(all(0<=u<=1 for u in part["uvs"]))

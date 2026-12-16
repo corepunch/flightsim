@@ -8,7 +8,8 @@ from panel_car_ao import bake as bake_ao
 
 SURFACE = {
     "paint":"body", "window":"window", "rubber":"rubber", "fabric":"interior",
-    "fascia":"fascia", "tail":"tail", "dashboard":"dashboard", "chrome":"chrome",
+    "fascia":"fascia", "tail":"tail", "chrome":"chrome",
+    "engine":"mechanical", "floor":"mechanical",
 }
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
@@ -48,9 +49,13 @@ def clamp(t):
     return max(0, min(1, t))
 
 
-def fitted_uv(u,v):
-    # Upholstery occupies the second tile.
-    return ((256+8+239*clamp(u))/1024,(8+239*clamp(v))/256)
+# Pixel centres inside the four-pixel gutters of the shared sheet.
+TILES={"fabric":(132,4,120,120), "engine":(4,132,248,120), "floor":(260,132,248,120)}
+
+
+def fitted_uv(tile,u,v):
+    x,y,w,h=TILES[tile]
+    return ((x+.5+(w-1)*clamp(u))/512,(y+.5+(h-1)*clamp(v))/256)
 
 
 class Mesh:
@@ -62,13 +67,13 @@ class Mesh:
     def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None):
         p = list(p)
         tex = None
-        if tile in ("fabric","fascia","tail"):
+        if tile in TILES or tile in ("fascia","tail"):
             if recipe is None:
                 recipe = ((0,1),(1,1),(1,0),(0,0))
             left, top, right, bottom = crop
             tex = [(left+u*(right-left),top+v*(bottom-top)) for u,v in recipe]
-            if tile=="fabric":
-                tex = [fitted_uv(u,v) for u,v in tex]
+            if tile in TILES:
+                tex = [fitted_uv(tile,u,v) for u,v in tex]
         assert tex is None or len(p) == len(tex)
         mat = SURFACE[tile]
         part = self.parts.setdefault(mat,dict(material=mat,positions=[],normals=[],indices=[]))
@@ -197,11 +202,7 @@ def side(z, s):
         y=low+(shoulder-low)*f
         inset=.094*((shoulder-y)/(shoulder-.262))**2
         flank.append((s*(w-.003-inset),y,z))
-    profile=flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
-    if z in DOOR_CUTS:
-        # Keep the shallow door crease in the skin, without open returns.
-        profile=[(x-s*.0025,y,z) for x,y,z in profile]
-    return profile
+    return flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
 
 
 def side_x_at(z,y):
@@ -210,6 +211,13 @@ def side_x_at(z,y):
         if y <= b[1]:
             return a[0]+(b[0]-a[0])*clamp((y-a[1])/max(.001,b[1]-a[1]))
     return profile[-1][0]
+
+
+def floor_panel(mesh,face):
+    # The transaxle is at the right edge of the rotated image. Use one
+    # mapping across both halves, including the returns below the bumpers.
+    nose,tail=SECTIONS[0][0]+.035,SECTIONS[-1][0]-.035
+    mesh.polygon("floor",face,(0,-1,0),recipe=[((tail-z)/(tail-nose),.5+x/1.68) for x,y,z in face])
 
 
 def end_panels(mesh,sign):
@@ -224,16 +232,21 @@ def end_panels(mesh,sign):
                 (.497,.055,.017,2),(.532,.055,.017,2),(.585,.049,.015,2),
                 (.622,.008,.003,2)):
             x=side_x_at(z,y)+overhang
-            rows.append([(0,y,z+sign*projection),
-                         (s*x*.6,y,z+sign*projection),
-                         (s*x*.89,y,z+sign*projection),
-                         (s*x,y,z+sign*(projection*.58-.009)),
-                         (s*(side_x_at(bend,y)+overhang),y,bend),flank[index]])
+            # Roll the bumper into the fender with two tangency points.
+            # The rub strip follows this same cross-section all the way round.
+            flat=(s*x*.89,y,z+sign*projection)
+            corner=(s*x,y,z+sign*(projection*.58-.009))
+            outer=(s*(side_x_at(bend,y)+overhang),y,bend)
+            rows.append([(0,y,z+sign*projection),(s*x*.6,y,z+sign*projection),
+                         flat,lerp(corner,flat,.32),lerp(corner,outer,.21),outer,flank[index]])
         shoulder=len(rows)
         for i in range(3,6):
             x,y,_=edge[i]
             rows.append([(x*f,y,z) for f,_ in CROWN]+[turn[i],flank[i]])
         for i,(low,high) in enumerate(zip(rows,rows[1:])):
+            # The last bevel converges into the single lamp corner.
+            if i==shoulder-1:
+                high=high[:3]+[high[3]]+high[3:]
             for j in range(len(low)-1):
                 face=(low[j],low[j+1],high[j+1],high[j])
                 out=(0,0,sign) if j<3 else (s,0,0)
@@ -252,12 +265,12 @@ def end_panels(mesh,sign):
                     u,v=(0,.56,.74,1)[j-1:j+1]
                     mesh.polygon("tail",face,out,crop=(u,0,v,1))
                 else:
-                    mesh.polygon("rubber" if i==3 and j<4 else "paint",face,out)
+                    mesh.polygon("rubber" if i==3 and j<5 else "paint",face,out)
         # Close the underside up to the first full chassis section.
         border=rows[0]+[(s*.64,.262,join),(0,.262,join)]
         middle=(s*.38,.262,bend)
         for a,b in zip(border,border[1:]+border[:1]):
-            mesh.polygon("rubber",(middle,a,b),(0,-1,0))
+            floor_panel(mesh,(middle,a,b))
 
 
 def bilinear(quad,u,v):
@@ -289,8 +302,6 @@ def shell(mesh,lod):
              (-.385,-.37,-.347,-.30,-.215,-.112,0,.112,.215,.30,.347,.37,.385))
     stations=sorted(set([z for z,_,_ in SECTIONS[2:-2]]+list(DOOR_CUTS)+
                         [a+off for a in WHEEL_Z for off in offsets]))
-    if not lod:
-        stations=sorted(stations+[z+d for z in DOOR_CUTS for d in (-.006,.006)])
     for s in (-1,1):
         for z,q in zip(stations,stations[1:]):
             a,b=side(z,s),side(q,s)
@@ -301,8 +312,11 @@ def shell(mesh,lod):
             left=[a[0],(s*.64,a[0][1],z),(s*.64,.262,z),(0,.262,z)]
             right=[b[0],(s*.64,b[0][1],q),(s*.64,.262,q),(0,.262,q)]
             for i in range(3):
-                mesh.polygon("rubber",(left[i],right[i],right[i+1],left[i+1]),
-                             (s,0,0) if i==1 else (0,-1,0))
+                face=(left[i],right[i],right[i+1],left[i+1])
+                if i==2 or (i==0 and arch(z)==arch(q)==.262):
+                    floor_panel(mesh,face)
+                else:
+                    mesh.polygon("rubber",face,(s,0,0) if i==1 else (0,-1,0))
 
     for sign in (-1,1):
         end_panels(mesh,sign)
@@ -341,20 +355,63 @@ def shell(mesh,lod):
     mesh.panel=None
 
 
+def engine_bay(mesh):
+    # The bay photo follows the raised cam cover and the lower side trays.
+    # Orient its radiator edge toward the nose and its firewall toward the cab.
+    def bay(u,v):
+        lift=.105 if .33<=u<=.75 and .10<=v<=.80 else 0
+        return (1.45*(.5-u),.778+lift,-.928-1.272*v)
+    us=(0,.29,.4,.69,.8,1)
+    vs=(0,.13,.69,.89,1)
+    for u,r in zip(us,us[1:]):
+        for v,b in zip(vs,vs[1:]):
+            mesh.polygon("engine",(bay(u,b),bay(r,b),bay(r,v),bay(u,v)),(0,1,0),crop=(u,v,r,b))
+    # Box in the radiator, inner fenders and firewall, including the cowl
+    # beneath the windshield. Neither footwell opens onto the engine bay.
+    mesh.prism("rubber",0,.772,-2.208,1.47,.116,.096)
+    for s in (-1,1):
+        mesh.prism("rubber",s*.75,.772,-1.558,.104,.102,1.282)
+    mesh.prism("rubber",0,.699,-.867,1.636,.664,.15)
+
+
+def dashboard(mesh):
+    # Begin on the windshield seam so no sightline from the cabin passes
+    # above the firewall and below the hood. Roll the pad over a recessed
+    # fascia, with rows along the lip and reveal for contact AO.
+    z=DOOR_CUTS[0]
+    x,y,_=side(z,1)[-1]
+    row=crown(x,y,z,.041)
+    first=row
+    for height,depth,rise in ((1.024,-.66,.018),(1.022,-.55,.018),
+                              (1.001,-.518,.018),(.976,-.518,.018),
+                              (.963,-.558,.014),(.901,-.558,.01),
+                              (.878,-.522,.008),(.814,-.534,0),(.775,-.805,0)):
+        nxt=crown(.773,height,depth,rise)
+        out=(0,depth-row[0][2],row[0][1]-height)
+        for i in range(len(row)-1):
+            mesh.polygon("rubber",(row[i],nxt[i],nxt[i+1],row[i+1]),out)
+        # Cap the ends exposed when either front door is open.
+        for s,index in ((-1,0),(1,-1)):
+            center=(s*.773,.93,-.755)
+            mesh.polygon("rubber",(center,row[index],nxt[index]),(s,0,0))
+        row=nxt
+    for s,index in ((-1,0),(1,-1)):
+        mesh.polygon("rubber",((s*.773,.93,-.755),row[index],first[index]),(s,0,0))
+
+
 def interior(mesh,lod):
-    # The bulkhead and engine cover sit below the moving hood.
-    mesh.prism("rubber",0,.635,-1.55,1.25,.36,1.20,.06)
-    mesh.prism("dashboard",0,.825,-1.52,.83,.14,.76,.08)
     # Sills below the open windows, with no solid cabin volumes.
-    mesh.prism("fabric",0,.666,.165,1.57,.065,1.92,.10)
-    mesh.prism("rubber",0,.897,-.658,1.55,.19,.31,.06)
-    mesh.prism("rubber",0,1.004,-.680,1.51,.075,.29,.076)
-    mesh.prism("dashboard",-.411,1.036,-.567,.416,.072,.126,.021)
+    mesh.prism("rubber",0,.365,.124,1.646,.123,1.97)
+    mesh.prism("rubber",0,.708,1.116,1.581,.657,.102)
+    for s in (-1,1):
+        mesh.prism("rubber",s*.768,.351,.015,.095,.14,1.716)
+        mesh.prism("rubber",s*.803,.702,.11,.049,.606,.045)
+    dashboard(mesh)
     mesh.prism("fabric",0,.76,0, .195,.125,1.01,.038)
     mesh.prism("rubber",0,.839,.085,.157,.028,.49,.019)
     for s in (-1,1):
         x=s*.405
-        mesh.prism("rubber",x,.726,.025,.456,.082,.48,.055)
+        mesh.prism("rubber",x,.565,.025,.423,.304,.46)
         mesh.prism("fabric",x,.789,.005,.435,.145,.49,.061)
         # Lean backrest, formed from two shaped trapezoid surfaces and proper sides.
         base=[(x-.226,.764,.20),(x+.226,.764,.20),(x+.217,.785,.40),(x-.217,.785,.40)]
@@ -377,13 +434,14 @@ def interior(mesh,lod):
                     return (s*.79,max(.49,arch(t)+.05),t)
                 mesh.polygon("fabric",(hem(a),hem(b),(s*.79,.996,b),(s*.79,.996,a)),(-s,0,0))
         mesh.panel=None
+    mesh.prism("rubber",0,.57,.745,1.41,.32,.45)
     mesh.prism("fabric",0,.795,.752,1.43,.148,.49,.055)
     mesh.prism("fabric",0,.962,.974,1.44,.32,.185,.054)
     mesh.prism("rubber",0,1.054,1.043,1.52,.045,.158,.035)
     for x in (-.444,.444):
         mesh.prism("fabric",x,1.142,.992,.236,.13,.115,.033)
     if not lod:
-        wheel=(-.408,1.034,-.437)
+        wheel=(-.408,.981,-.381)
         radial_y=unit((0,.85,-.52))
         mesh.ring("rubber",wheel,(1,0,0),radial_y,.146,.015)
         mesh.prism("rubber",*wheel,.087,.067,.053,.015)
@@ -424,7 +482,8 @@ def weld_shell(mesh):
             a,b,c=positions[i],positions[j],positions[k]
             # Returns share the outer edge normal but must not pull the
             # surrounding sheet metal down into the wheel wells or seals.
-            seal=part["material"]=="rubber" and not all(.49<y<.54 and abs(z)>2 for _,y,z in (a,b,c))
+            seal=part["material"]=="mechanical" or (part["material"]=="rubber" and
+                    not all(.49<y<.54 and abs(z)>2 for _,y,z in (a,b,c)))
             target=returns if seal else sums
             normal=unit(cross(sub(b,a),sub(c,a)))
             for p,q,r in ((a,b,c),(b,c,a),(c,a,b)):
@@ -458,6 +517,7 @@ def render_mesh(lod):
     shell(m,lod)
     for part in m.parts.values():
         part["shellIndexCount"]=len(part["indices"])
+    engine_bay(m)
     interior(m,lod)
     exterior_trim(m,lod)
     weld_shell(m)

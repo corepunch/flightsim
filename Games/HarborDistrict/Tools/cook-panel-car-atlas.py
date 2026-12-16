@@ -2,7 +2,7 @@
 """Pack the sedan’s photo materials and mirrored front fascia."""
 from argparse import ArgumentParser
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 SIZE, GUTTER = 128, 4
 CORE = SIZE - 2*GUTTER
@@ -87,16 +87,26 @@ def cook(source,output):
     metal=crop(load("blue_metal_plate.jpg"),.32,.16,.71,.60)
     fabric=crop(load("denim_fabric_05.jpg"),.12,.12,.88,.88)
     rubber=detail(fabric,(56,59,61),.065,.6)
-    seats=detail(fabric,(110,116,116),.16,.22)
+    hide=load("leather.jpg")
+    # Keep one stitched seam down each outside bolster.
+    half=crop(hide,.10,0,.68,1).resize((60,120),Image.Resampling.LANCZOS)
+    seats=Image.new("RGB",(CORE,CORE))
+    seats.paste(half)
+    seats.paste(ImageOps.mirror(half),(60,0))
+    seats=ImageEnhance.Color(seats).enhance(.58)
     wheel_inner=detail(metal,(35,41,43),.09,.55)
     alloy=detail(metal,(175,181,182),.16,.5)
-    atlas=Image.new("RGB",(4*SIZE,SIZE))
+    atlas=Image.new("RGB",(4*SIZE,2*SIZE))
     place(atlas,rubber,0,0)
     place(atlas,seats,SIZE,0)
     place(atlas,front_trim(),2*SIZE,0)
     place(atlas,rear_lens(),2*SIZE,48)
     place(atlas,wheel_inner.resize((CORE,32),Image.Resampling.LANCZOS),2*SIZE,88)
     place(atlas,alloy.resize((CORE,72),Image.Resampling.LANCZOS),3*SIZE,48)
+    engine=crop(load("engine.jpg"),.16,.22,.85,.77)
+    floor=load("underside.png").transpose(Image.Transpose.ROTATE_90)
+    place(atlas,engine.resize((248,120),Image.Resampling.LANCZOS),0,128)
+    place(atlas,floor.resize((248,120),Image.Resampling.LANCZOS),256,128)
     output.parent.mkdir(parents=True,exist_ok=True)
     atlas.save(output,quality=92,subsampling=0,optimize=True)
 

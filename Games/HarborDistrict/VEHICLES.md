@@ -11,7 +11,7 @@ No Gran Turismo or Grand Theft Auto assets are used.
 
 Start from dimensions and reference photos, not four full-vehicle texture
 projections. Model the silhouette, arch openings, roof crown, roof pillars,
-and separate hood/trunk/door/fascia panels. Reuse shared model-space edges at
+and a continuous skin from nose to trunk. Reuse shared model-space edges at
 the roof and glass. Pane borders are part of the cabin structure; each actual
 window is an independent inset, translucent surface. The cabin behind it
 contains modeled seats, headrests, dashboard, wheel, floor and door cards.
@@ -22,10 +22,10 @@ surface with a thin rubber strip. The hood, roof, fenders and other painted
 panels have a solid, tintable finish. One mirrored texture supplies the grille,
 badge, twin headlights, amber indicators and lower inlet. Keep these details
 flush with the front panel. The rear lenses have a second mirrored
-strip with red, reversing and turn lamps. Bake contact AO for each detail level with its own shell, the tire
-volumes and an opaque floor.
+strip with red, reversing and turn lamps. Bake contact AO for each detail
+level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 3,622 triangles and the distant model has 2,236, plus
+The near model has 3,570 triangles and the distant model has 2,392, plus
 four rotating wheels. Both use a closed exterior with one angle-weighted
 normal per position across the material boundaries. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
@@ -72,14 +72,37 @@ python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
 python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
-The 512 × 128 sheet keeps the two 128-pixel tire and upholstery tiles on
-the left. The right half packs a 256 × 48 fascia above the tail lens,
-wheel interior and alloy. Each region has a four-pixel gutter. VehicleArt crops the original
-lamp and grille artwork to 248 × 40 before mipmapping. The strip spans
-about 0.9 × 0.13 m from the centre badge around one corner, with no repeats.
-The remaining materials use Poly Haven’s CC0
-[Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) and
-[Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05). A separate shared 6×64 environment probe controls material reflections and
+The shared 512 × 256 sheet has four-pixel gutters. VehicleArt reads it
+without resizing. The top half holds the tire, seats, wheel finishes and
+both lamp strips. The front crop is 248 × 40 pixels across about 0.9 × 0.13 m
+from the badge to the corner. The rear lens is 120 × 32. Each is cropped
+before mip generation and mirrored across the vehicle.
+
+The bottom half holds two 248 × 120 images. One covers the 1.45 × 1.27 m
+engine tray and its raised cover. The other spans the full 4.45 × 1.68 m
+underside once, with the transaxle toward the front. It follows the floor
+around the wheel wells without extra hardware geometry. This second row
+keeps both views legible up close without enlarging the trim or wheel tiles.
+The dashboard runs from the windshield seam to a recessed front face.
+It uses untextured dark trim with vertex AO along the recess and lip.
+
+### Source photographs
+
+The compact inputs in `Tools/VehicleSource/PanelMaterials` use the following
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/) sources.
+The engine and leather inputs are reduced to 512 pixels on the long edge.
+The underside uses the 303 × 579 colour variant without tires
+(`car_underside_ed1.png`). Only the cooked sheet ships.
+
+| Input | Source | Use |
+|---|---|---|
+| `engine.jpg` | [Toyota Corolla Sedan GT TE71 engine room](https://commons.wikimedia.org/wiki/File:Toyota_Corolla_Sedan_GT_TE71_engine_room.jpg) by TTTNIS | Top of engine bay, radiator toward the nose |
+| `underside.png` | [Bottom under side view of car](https://opengameart.org/content/bottom-under-side-view-of-car-public-domain-texture) by qubodup | Full underbody, rotated into the long axis of the sheet |
+| `leather.jpg` | [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) by Rob Tuytel | Stitched seat panels and inner doors |
+| `blue_metal_plate.jpg` | [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) | Wheel recesses and alloy |
+| `denim_fabric_05.jpg` | [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05) | Tire grain |
+
+A separate shared 6×64 environment probe controls material reflections and
 is never sampled as body color. It comes from Andreas Mischok’s CC0
 [Urban Street 01](https://polyhaven.com/a/urban_street_01). Rebuild it with
 `cook-panel-car-reflection.py urban_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
