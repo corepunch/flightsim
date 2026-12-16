@@ -134,7 +134,7 @@ bash Games/HarborDistrict/Tests/build-review.sh "$dir" VehicleLineup
 
 The four sheets show the front, side, rear and open driver door. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,864–5,054 body triangles up close and 2,726–3,614
+The profiles produce 3,824–5,054 body triangles up close and 2,754–3,614
 at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
@@ -146,7 +146,9 @@ with fixed quarters. The hood opens on every model. The rear stays fixed.
 On vans the windshield base and hood hinge sit ahead of the front axle.
 The front door follows the wheel opening. The bay ends at the firewall
 and the dash, controls and front seats follow the cab forward. The Muelle
-and Bahia hoods measure 40 and 46 cm along the chassis. On the 4×4s
+and Bahia hoods measure 42 and 45 cm along the chassis. Their front
+axles sit 78 and 80 cm behind the nose. The outer sidewalls sit 6 cm
+inboard of the body width. On the 4×4s
 the hood falls toward the grille and the bumper follows the side molding.
 
 | Body | Two side doors | Four side doors |

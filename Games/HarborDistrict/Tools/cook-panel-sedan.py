@@ -114,7 +114,7 @@ class BodyStyle:
     def cuts(self):
         if self.body=="van":
             # The cab starts on the forward shoulder of the wheel opening.
-            cowl=WHEEL_Z[0]-.215
+            cowl=WHEEL_Z[0]-.34
             return (cowl,-.18,DOOR_CUTS[-1]) if self.doors==4 else (cowl,-.04)
         return DOOR_CUTS if self.doors==4 else (DOOR_CUTS[0],.45)
 
@@ -134,6 +134,16 @@ class BodyStyle:
     def door(self,s,z):
         if self.cuts[0]<=z<self.cuts[-1]:
             return ("front" if z<self.cuts[1] else "rear")+("Left" if s<0 else "Right")
+
+    def wheels(self):
+        width=round(.215*self.tire_radius/RADIUS,5)
+        track=.8*self.width/1.868
+        if self.body=="van":
+            # Set the outside face below the shoulder, leaving room
+            # between the inboard sidewall and the wheel well liner.
+            track=max(self.width/2-.06-width/2,.64*self.width/1.868+width/2+.015)
+        return [[round(s*track,5),self.tire_radius,round(self.longitudinal(z),5)]
+                for z in WHEEL_Z for s in (-1,1)],width
 
     def longitudinal(self,z):
         # Alter the passenger compartment between the wells and the two
@@ -537,7 +547,11 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
     top=[rail[0 if s<0 else -1] for rail in rails]
     # The reveal follows the wheel opening, both pillars and the roof.
     # The edges coincide at their corners, including the molding bevels.
-    bottom=door_rim(mesh,s,[row[0] for row in sides],[add(d,(0,gap,0)) for d in offsets])
+    # A cab door begins on the steep forward arc. Shift its bottom
+    # corner along the opening as well as across the panel gap.
+    hem=[(dx,gap+mesh.style.arch(z+dz)-mesh.style.arch(z),dz)
+         for z,(dx,_,dz) in zip(cuts,offsets)]
+    bottom=door_rim(mesh,s,[row[0] for row in sides],hem)
     steps=2 if lod else 4
     outer_curves=[]
     inner_curves=[]
@@ -547,7 +561,7 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
         move=offsets[i]
         run=mesh.style.door_corner_run*(.5 if z in mesh.style.cuts[1:-1] else 1)
         tip=along(peaks[i],row[-1],run)
-        sides[i]=door_rim(mesh,s,row,[add(move,(0,gap,0))]+[move]*(len(row)-1))
+        sides[i]=door_rim(mesh,s,row,[hem[i]]+[move]*(len(row)-1))
         outer=arc(tip,peaks[i],top[j],steps)
         mesh.polygon("paint",[top[i],*outer],(s,0,0))
         peak=add(peaks[i],add(move,(0,-gap,0)))
@@ -954,9 +968,7 @@ def render_mesh(lod,style=BodyStyle()):
 
 def cook(out,style=BodyStyle(),name="harbor-panel-sedan",*,parallel=True):
     near,far=render_mesh(False,style),render_mesh(True,style)
-    centers=[[round(s*.8*style.width/1.868,5),style.tire_radius,round(style.longitudinal(z),5)]
-             for z in WHEEL_Z for s in (-1,1)]
-    width=round(.215*style.tire_radius/RADIUS,5)
+    centers,width=style.wheels()
     # Batch mode parallelizes cars instead of nesting pools for their LODs.
     if parallel:
         with ProcessPoolExecutor(max_workers=1) as pool:

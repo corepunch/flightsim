@@ -240,7 +240,12 @@ class PanelSedan(unittest.TestCase):
         self.assertTrue(all(nose<z<cowl and y<line[-1][1] for x,y,z in bay))
         if style.body=="van":
             axle=style.longitudinal(cooker.WHEEL_Z[0])
-            self.assertLess(cowl,axle)
+            wheels,width=style.wheels()
+            for x,y,z in wheels:
+                self.assertAlmostEqual(abs(x)+width/2,style.width/2-.06,places=4)
+                self.assertGreater(abs(x)-width/2,.64*style.width/1.868+.01)
+            self.assertGreater(axle-nose,2*style.tire_radius)
+            self.assertGreater(axle-cowl,.9*style.tire_radius)
             self.assertLess(cowl-nose,.5)
             self.assertLess(min(by_name["window"]["positions"][2::3]),axle)
         else:
