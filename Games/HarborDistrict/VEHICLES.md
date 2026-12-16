@@ -19,9 +19,9 @@ contains modeled seats, headrests, dashboard, wheel, floor and door cards.
 
 The roof starts and ends on the glass rails. A fixed C-pillar bridges
 the rear door and backlight on the sedan. The `rear_pillar` dimension
-defaults to 22 cm at the beltline. Extended cabins set the rear edge
-of the quarter glass from the same width, preserving at least 60% of
-the opening on short coupes. Each arch cuts through the same
+defaults to 22 cm. The last side window ends nearly upright, with
+at most 45 mm of additional run at its foot. The fixed quarter glass
+on short coupes retains at least 60% of the upper opening. Each arch cuts through the same
 curved flank as the doors. The lip follows the wheel centre with 45 mm
 of radial clearance on a 340 mm tire, scaling with tire size. The cabin
 and hood rise independently of the wheel wells. The chrome bumper wraps into the fender with a raised

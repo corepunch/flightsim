@@ -535,6 +535,14 @@ def pane(mesh,inside,out,shift):
     mesh.polygon("window",inset,out)
 
 
+def rear_glass_foot(style,left,foot,head):
+    # The outer post follows the backlight. Keep the inner edge nearly
+    # upright, leaving a broad wedge of sheet metal at the beltline.
+    # Work in finished metres even where the tail changes scale.
+    z=min(style.longitudinal(foot[2]),style.longitudinal(head[2])+.045)
+    return lerp(left,foot,(style.station(z)-left[2])/(foot[2]-left[2]))
+
+
 def framed_glass(mesh,bottom,top,out,posts,solid=False):
     """The windshield and backlight share their outer posts with the doors."""
     poly=(bottom[0],bottom[-1],top[-1],top[0])
@@ -549,6 +557,8 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
         return max(.60,(edge-left[2])/(right[2]-left[2]))
     inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(trailing(margin),margin),
                                            (trailing(1-margin),1-margin),(.055,1-margin))]
+    if out[0] and not solid:
+        inside[1]=rear_glass_foot(mesh.style,inside[0],inside[1],inside[2])
     edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
@@ -583,6 +593,8 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
     poly=(bottom[0],bottom[-1],peaks[-1],peaks[0])
     foot=[bilinear(poly,u,.089) for u in (.05,.95)]
     head=[bilinear(poly,u,.911) for u in (.05,.95)]
+    if mesh.style.body=="sedan" and mesh.panel in ("rearLeft","rearRight"):
+        foot[-1]=rear_glass_foot(mesh.style,foot[0],foot[1],head[1])
     curves=[]
     for i,j in ((0,-1),(-1,0)):
         run=.65*math.dist(header[i],peaks[i])

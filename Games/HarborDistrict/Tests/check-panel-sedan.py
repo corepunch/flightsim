@@ -149,6 +149,7 @@ class PanelSedan(unittest.TestCase):
             self.assertEqual(z,2.24)
             self.assertAlmostEqual(u,.5+.5*x/cooker.side_x_at(z,y),delta=.00001)
         self.check_clearance(by_name)
+        self.check_rear_pillar(by_name["window"])
 
     def check_clearance(self,by_name,style=cooker.BodyStyle()):
         # Measure from the actual rear pane, including its recessed border.
@@ -354,6 +355,23 @@ class PanelSedan(unittest.TestCase):
                 self.assertGreater(angles[-1],84)
                 self.assertLess(max(b-a for a,b in zip(angles,angles[1:])),22.01 if lod else 12.01)
 
+    def check_rear_pillar(self,glass):
+        # Exclude the rear windshield by its face direction. The rear
+        # side pane may lean slightly, but must not follow the roof rake.
+        points=triples(glass["positions"])
+        sides={-1:set(),1:set()}
+        for i,j,k in triples(glass["indices"]):
+            a,b,c=points[i],points[j],points[k]
+            nx,ny,nz=cooker.cross(cooker.sub(b,a),cooker.sub(c,a))
+            if abs(nx)>max(abs(ny),abs(nz)):
+                sides[1 if a[0]>0 else -1].update([a,b,c])
+        for pane in sides.values():
+            low=min(y for x,y,z in pane)
+            high=max(y for x,y,z in pane)
+            base=max(z for x,y,z in pane if y<low+.25*(high-low))
+            top=max(z for x,y,z in pane if y>high-.25*(high-low))
+            self.assertLess(base-top,.08)
+
     def test_lineup(self):
         styles=dict(cooker.lineup())
         self.assertEqual(len(styles),10)
@@ -373,6 +391,7 @@ class PanelSedan(unittest.TestCase):
                         self.check_utility_nose(style,by_name)
                     if not style.cargo:
                         self.check_clearance(by_name,style)
+                        self.check_rear_pillar(by_name["window"])
                     # In a long cabin the rear quarter is fixed glass or a
                     # solid cargo panel. Neither can hinge with the door.
                     if style.body=="sedan" and style.doors==4:
