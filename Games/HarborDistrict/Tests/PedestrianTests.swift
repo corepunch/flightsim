@@ -112,16 +112,26 @@ struct PedestrianTests {
     private static func checkCarCamera() throws {
         let tracks = try CarTransition.tracks.get()
         var camera = FollowCamera()
-        for sample in tracks.entry + tracks.exit {
-            let player = SIMD3<Float>(sample.offset.x,0,sample.offset.y)
-            let frame = camera.frame(player:player,car:.zero,forward:[1,0,0],pitch:0,dt:1.0/15)
+        var yaw: Float = 0
+        for (index,sample) in (tracks.entry + tracks.exit).enumerated() {
+            let player = SIMD3<Float>(sample.offset.x,Float(index)*0.01,sample.offset.y)
+            let previous = yaw
+            if index < tracks.entry.count {
+                camera.enter(player:player,car:.zero,yaw:&yaw,alignTo:.pi/2,dt:1.0/15)
+            } else {
+                camera.followCar(at:.zero)
+            }
+            let frame = camera.frame(player:player,forward:[1,0,0],pitch:0)
+            let pullback = (-frame.boom.x-5.2)/3.5
+            precondition(yaw >= previous && abs(yaw - pullback * .pi/2) < 0.0001)
             if sample.opening > 0 {
                 let eye = frame.focus + frame.boom
-                precondition(frame.focus.xz == .zero && eye.x < -8.6 && eye.y > 4.6)
+                precondition(frame.focus.xz == .zero && eye.x < -8.6 && abs(eye.y-4.7) < 0.0001)
             }
         }
-        let walking = camera.frame(player:.zero,car:nil,forward:[1,0,0],pitch:0,dt:0.5)
-        precondition(walking.boom.x == -5.2)
+        camera.walk(dt:0.5)
+        let walking = camera.frame(player:.zero,forward:[1,0,0],pitch:0)
+        precondition(walking.boom.x == -5.2 && abs(yaw - .pi/2) < 0.0001)
     }
 
     private static func checkApproach() throws {

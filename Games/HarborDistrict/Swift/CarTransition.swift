@@ -95,9 +95,8 @@ struct CarTransition {
     private(set) var sample: Sample?
     private static let duration: Float = 35/15
 
-    /// Camera and cushion contact depend on where the driver is between
-    /// the pavement and the seat. Both clips advance on a forward clock.
-    var seatProgress: Float {
+    /// Both clips advance on a forward clock, with opposite seat travel.
+    private var seatProgress: Float {
         let t = progress ?? 0
         return direction == .entry ? t : 1-t
     }
@@ -106,12 +105,6 @@ struct CarTransition {
 
     /// Keep the car in the solver after lift-off so its springs can settle.
     var needsSuspension: Bool { direction == .entry ? onSeat : progress != 1 }
-
-    /// Turn from the driver's side to the road once the driver is inside.
-    var headingBlend: Float {
-        let t = clamp((seatProgress-0.66)/0.34,0,1)
-        return t*t*(3-2*t)
-    }
 
     init(entering id: String, route: [Vec], tracks: Tracks) {
         direction = .entry
