@@ -4,6 +4,8 @@ import CoreGraphics
 @main struct CheckPanelPaint {
     static func main() throws {
         let p = VehicleArt.requiredSedan()
+        precondition(abs(p.floorPan.center.y-0.262)<0.001)
+        precondition(abs(p.floorPan.extent.x-0.837)<0.001 && abs(p.floorPan.extent.y-2.22173)<0.001)
         let teal = p.mount(on:SCNNode())
         let blue = p.mount(on:SCNNode(),paint:0x344D86)
         let red = p.mount(on:SCNNode(),paint:0x8B303A)
@@ -22,7 +24,12 @@ import CoreGraphics
         precondition(body(red.near).sources(for:.texcoord).isEmpty)
         let ao = body(teal.near).sources(for:.color).first!
         precondition(ao.data == body(red.near).sources(for:.color).first!.data)
-        precondition(body(red.near).firstMaterial!.reflective.intensity > 0)
+        for lod in [red.near,red.far,blue.near,blue.far] {
+            let paint = body(lod).firstMaterial!
+            let faces = paint.reflective.contents as! [CGImage]
+            precondition(faces.count == 6 && faces.allSatisfy { $0.width == 64 && $0.height == 64 })
+            precondition(paint.reflective.intensity > 0 && paint.shaderModifiers?[.fragment] != nil)
+        }
         p.repaint(blue,to:0x6C7541)
         precondition(paint(body(blue.near)).components! == rgb(0x6C7541))
         precondition(paint(body(blue.far)).components! == rgb(0x6C7541))
@@ -37,21 +44,26 @@ import CoreGraphics
             precondition([blue.near,blue.far].map { $0.childNodes.count } == closed)
         }
         for root in [blue.near,blue.far] {
-            for (name,width,height) in [("fascia",248,40),("tail",120,32)] {
-                let lens = root.childNodes.first { $0.geometry?.name == "Vehicle:\(name)" }!.geometry!
-                precondition(!lens.sources(for:.texcoord).isEmpty)
-                let map = lens.firstMaterial!.diffuse.contents as! CGImage
+            for (name,width,height) in [("fascia",248,40),("tail",120,32),("engine",256,256),("underbody",128,256)] {
+                let section = root.childNodes.first { $0.geometry?.name == "Vehicle:\(name)" }!.geometry!
+                precondition(!section.sources(for:.texcoord).isEmpty)
+                let map = section.firstMaterial!.diffuse.contents as! CGImage
                 precondition(map.width == width && map.height == height)
+                let other = red.near.childNodes.first { $0.geometry?.name == section.name }!
+                precondition(other.geometry?.firstMaterial === section.firstMaterial)
             }
         }
         let base = "Games/HarborDistrict/Data/"
-        let expected = Set(["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"])
+        let files = ["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
+        let shared = ["engine-bay.jpg","underbody.jpg"]
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)
             let names = try FileManager.default.contentsOfDirectory(atPath:path)
-            precondition(Set(names) == expected, "Unexpected vehicle resources in \(path): \(names)")
-            for name in expected {
+            precondition(Set(names) == Set(files + ["Shared"]), "Unexpected vehicle resources in \(path): \(names)")
+            let maps = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared").path)
+            precondition(Set(maps) == Set(shared))
+            for name in files + shared.map({ "Shared/" + $0 }) {
                 let built = try Data(contentsOf:directory.appendingPathComponent(name))
                 let original = try Data(contentsOf:source.appendingPathComponent(name))
                 precondition(built == original, "Stale vehicle resource: \(name)")

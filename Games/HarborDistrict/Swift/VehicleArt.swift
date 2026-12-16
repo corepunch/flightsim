@@ -4,9 +4,9 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, window, interior, rubber, mechanical, chrome, fascia, tail
+    case body, window, interior, rubber, engine, underbody, chrome, fascia, tail
 
-    var textured: Bool { self == .interior || self == .mechanical || self == .fascia || self == .tail }
+    var textured: Bool { self == .interior || self == .engine || self == .underbody || self == .fascia || self == .tail }
 }
 
 private struct VehicleMesh: Decodable {
@@ -60,6 +60,7 @@ final class VehicleArt {
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
     let radius, wheelbase: Float
+    let floorPan: VehicleOcclusion.Pan
     fileprivate let wheelCenters: [SIMD3<Float>]
     fileprivate let body, distantBody: [SCNGeometry]
     fileprivate let wheel: SCNGeometry
@@ -71,7 +72,7 @@ final class VehicleArt {
     }
 
     private init(mesh: VehicleMesh, directory: URL) throws {
-        guard mesh.version == 2, Set(mesh.hinges.map(\.name)) == Set(Panel.allCases),
+        guard mesh.version == 3, Set(mesh.hinges.map(\.name)) == Set(Panel.allCases),
               mesh.hinges.count == Panel.allCases.count,
               mesh.hinges.allSatisfy({ simd_length($0.pivot) < 3 && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
               (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
@@ -87,7 +88,7 @@ final class VehicleArt {
         guard radius == Car.radius, wheelCenters == Car.centers else { throw VehicleArtError.malformedMesh }
         let url = directory.appendingPathComponent(mesh.atlas)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 256
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == 512, image.height == 128
         else { throw VehicleArtError.missingAtlas }
         let environment: [CGImage] = {
             let name = mesh.reflectionMap
@@ -105,10 +106,23 @@ final class VehicleArt {
               let wheelInner = image.cropping(to:CGRect(x:260,y:92,width:120,height:32)),
               let alloy = image.cropping(to:CGRect(x:388,y:52,width:120,height:72))
         else { throw VehicleArtError.missingAtlas }
-        let textures: [VehicleMaterial:CGImage] = [.interior:image, .mechanical:image, .fascia:fascia, .tail:tail]
+        // Load once for every paint, panel and level of detail in the fleet.
+        let shared = directory.appendingPathComponent("Shared")
+        func sharedMap(_ name: String, width: Int) throws -> CGImage {
+            let path = shared.appendingPathComponent(name)
+            guard let source = CGImageSourceCreateWithURL(path as CFURL, nil),
+                  let map = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  map.width == width, map.height == 256 else { throw VehicleArtError.missingAtlas }
+            return map
+        }
+        let textures: [VehicleMaterial:CGImage] = [
+            .interior:image, .fascia:fascia, .tail:tail,
+            .engine:try sharedMap("engine-bay.jpg",width:256),
+            .underbody:try sharedMap("underbody.jpg",width:128)
+        ]
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
-            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.mechanical,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
+            guard parts.count <= 16, Set(parts.map(\.material)).isSuperset(of:[.body,.window,.interior,.engine,.underbody,.fascia,.tail]) else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
                 guard count > 0, count <= 65_536,
@@ -152,6 +166,10 @@ final class VehicleArt {
         }
         body = try geometrySet(mesh.parts)
         distantBody = try geometrySet(mesh.farParts)
+        guard let floor = body.first(where: { $0.name == "Vehicle:underbody" }) else {
+            throw VehicleArtError.malformedMesh
+        }
+        floorPan = VehicleOcclusion.Pan(bounds:floor.boundingBox)
         nearCuts = try mesh.parts.map { try PanelCut($0) }
         farCuts = try mesh.farParts.map { try PanelCut($0) }
         let wheelMaps = [tire,wheelInner,alloy,alloy]
@@ -179,13 +197,27 @@ final class VehicleArt {
         let material = vehicleMaterial()
         // The cabin must also see the inner surface when looking out.
         material.isDoubleSided = surface == .body || surface == .window
+        // Open sky lights the crown. Near the road less light reaches the
+        // rocker panels, including when the car is already in cast shadow.
+        if surface == .body || surface == .fascia || surface == .tail {
+            material.shaderModifiers?[.surface]?.append("""
+
+            float up = (scn_frame.inverseViewTransform * float4(_surface.normal,0.0)).y;
+            float height = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).y;
+            float sky = smoothstep(-0.15,1.0,up);
+            float clearance = smoothstep(0.19,1.13,height);
+            float exposure = mix(0.40,0.94,clearance) + 0.30*sky;
+            _surface.diffuse.rgb *= exposure;
+            _surface.ambient.rgb *= exposure * (0.78+0.65*sky);
+            """)
+        }
         let diffuse = material.diffuse
         switch surface {
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
-        case .interior, .mechanical, .fascia, .tail:
+        case .interior, .engine, .underbody, .fascia, .tail:
             diffuse.contents = textures[surface]
             diffuse.mipFilter = .linear
             diffuse.minificationFilter = .linear
@@ -204,14 +236,37 @@ final class VehicleArt {
             material.readsFromDepthBuffer = true
         case .interior: (level, tightness) = (0.08, 0.23)
         case .fascia, .tail: (level, tightness) = (0.32, 0.67)
-        case .rubber, .mechanical: (level, tightness) = (0.11, 0.37)
+        case .rubber, .engine, .underbody: (level, tightness) = (0.11, 0.37)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
-        if environment.count == 6 && (surface == .body || surface == .window) {
+        if surface == .body || surface == .window {
+            // SceneKit samples this cube by reflected direction, so the
+            // painted shell stays independent of texture coordinates.
             material.reflective.contents = environment
-            material.reflective.intensity = surface == .window ? 0.075 : 0.16
             material.reflective.mipFilter = .linear
-            material.fresnelExponent = surface == .window ? 2.8 : 1.45
+            if surface == .window {
+                material.reflective.intensity = 0.075
+                material.fresnelExponent = 2.8
+            } else {
+                // Composite the clear coat after lighting. Reflect less of
+                // the pavement than the skyline to preserve the shaded sills.
+                material.shaderModifiers?[.surface]?.append("""
+
+                _surface.reflective.rgb *= mix(0.08,1.0,clearance);
+                """)
+                material.shaderModifiers?[.fragment] = """
+                #pragma body
+                float3 eyeDir = normalize(_surface.view);
+                float3 coatNormal = normalize(_surface.normal);
+                float3 ray = reflect(-eyeDir,coatNormal);
+                float elevation = (scn_frame.inverseViewTransform * float4(ray,0.0)).y;
+                float skyWeight = smoothstep(-0.32,0.12,elevation);
+                float grazing = 1.0-saturate(dot(eyeDir,coatNormal));
+                float fresnel = 0.065 + 0.48*pow(grazing,5.0);
+                float gloss = fresnel*mix(0.13,1.0,skyWeight);
+                _output.color.rgb = mix(_output.color.rgb,_surface.reflective.rgb,gloss);
+                """
+            }
         }
         material.specular.contents = CGColor(gray: level, alpha: 1)
         material.shininess = tightness

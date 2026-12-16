@@ -9,7 +9,7 @@ from panel_car_ao import bake as bake_ao
 SURFACE = {
     "paint":"body", "window":"window", "rubber":"rubber", "fabric":"interior",
     "fascia":"fascia", "tail":"tail", "chrome":"chrome",
-    "engine":"mechanical", "floor":"mechanical",
+    "engine":"engine", "floor":"underbody",
 }
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
@@ -49,13 +49,12 @@ def clamp(t):
     return max(0, min(1, t))
 
 
-# Pixel centres inside the four-pixel gutters of the shared sheet.
-TILES={"fabric":(132,4,120,120), "engine":(4,132,248,120), "floor":(260,132,248,120)}
-
-
+# Pixel centres on the fabric tile or the two shared mechanical maps.
 def fitted_uv(tile,u,v):
-    x,y,w,h=TILES[tile]
-    return ((x+.5+(w-1)*clamp(u))/512,(y+.5+(h-1)*clamp(v))/256)
+    if tile=="fabric":
+        return ((132.5+119*clamp(u))/512,(4.5+119*clamp(v))/128)
+    width=256 if tile=="engine" else 128
+    return ((.5+(width-1)*clamp(u))/width,(.5+255*clamp(v))/256)
 
 
 class Mesh:
@@ -67,12 +66,12 @@ class Mesh:
     def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None):
         p = list(p)
         tex = None
-        if tile in TILES or tile in ("fascia","tail"):
+        if tile in ("fabric","engine","floor","fascia","tail"):
             if recipe is None:
                 recipe = ((0,1),(1,1),(1,0),(0,0))
             left, top, right, bottom = crop
             tex = [(left+u*(right-left),top+v*(bottom-top)) for u,v in recipe]
-            if tile in TILES:
+            if tile in ("fabric","engine","floor"):
                 tex = [fitted_uv(tile,u,v) for u,v in tex]
         assert tex is None or len(p) == len(tex)
         mat = SURFACE[tile]
@@ -214,10 +213,10 @@ def side_x_at(z,y):
 
 
 def floor_panel(mesh,face):
-    # The transaxle is at the right edge of the rotated image. Use one
-    # mapping across both halves, including the returns below the bumpers.
+    # The muffler is at the top and the front crossmember at the bottom.
+    # Keep one mapping through the returns below both bumpers.
     nose,tail=SECTIONS[0][0]+.035,SECTIONS[-1][0]-.035
-    mesh.polygon("floor",face,(0,-1,0),recipe=[((tail-z)/(tail-nose),.5+x/1.68) for x,y,z in face])
+    mesh.polygon("floor",face,(0,-1,0),recipe=[(.5-x/1.68,(tail-z)/(tail-nose)) for x,y,z in face])
 
 
 def end_panels(mesh,sign):
@@ -227,13 +226,22 @@ def end_panels(mesh,sign):
     for s in (-1,1):
         edge,turn,flank=(side(t,s) for t in (z,bend,join))
         rows=[]
-        for y,projection,overhang,index in (
+        bumper=[
                 (.262,-.045,0,0),(.407,.010,.008,1),(.465,.050,.016,2),
-                (.497,.055,.017,2),(.532,.055,.017,2),(.585,.049,.015,2),
-                (.622,.008,.003,2)):
+                (.515,.055,.017,2),(.585,.049,.015,2)]
+        if front:
+            # One continuous panel from the hood down to the bumper ledge.
+            # Keep both edges of the turn signal level with the headlights
+            # while the hood rises above the lamp on its way to the fender.
+            top=edge[4][1]
+            for profile,t in ((edge,z),(turn,bend)):
+                for index,height in ((3,top-.213),(4,top)):
+                    profile[index]=(s*side_x_at(t,height),height,t)
+        else:
+            bumper.append((.622,.008,.003,2))
+        for y,projection,overhang,index in bumper:
             x=side_x_at(z,y)+overhang
             # Roll the bumper into the fender with two tangency points.
-            # The rub strip follows this same cross-section all the way round.
             flat=(s*x*.89,y,z+sign*projection)
             corner=(s*x,y,z+sign*(projection*.58-.009))
             outer=(s*(side_x_at(bend,y)+overhang),y,bend)
@@ -250,22 +258,14 @@ def end_panels(mesh,sign):
             for j in range(len(low)-1):
                 face=(low[j],low[j+1],high[j+1],high[j])
                 out=(0,0,sign) if j<3 else (s,0,0)
-                if front and i==0 and j==0:
-                    a,b,c,d=face
-                    p,q=lerp(a,d,.28),lerp(a,d,.82)
-                    r,t=lerp(p,lerp(b,c,.28),.90),lerp(q,lerp(b,c,.82),.99)
-                    mesh.polygon("paint",(a,b,r,p),out)
-                    mesh.polygon("paint",(b,c,t,r),out)
-                    mesh.polygon("paint",(q,t,c,d),out)
-                    mesh.polygon("fascia",(p,r,t,q),out,crop=(.06,.10,.35,.47))
-                elif front and i==shoulder and j<4:
+                if front and i==shoulder and j<4:
                     u,v=(0,.395,.703,.79,1)[j:j+2]
                     mesh.polygon("fascia",face,out,crop=(u,0,v,1))
                 elif not front and i==shoulder and 1<=j<4:
                     u,v=(0,.56,.74,1)[j-1:j+1]
                     mesh.polygon("tail",face,out,crop=(u,0,v,1))
                 else:
-                    mesh.polygon("rubber" if i==3 and j<5 else "paint",face,out)
+                    mesh.polygon("paint",face,out)
         # Close the underside up to the first full chassis section.
         border=rows[0]+[(s*.64,.262,join),(0,.262,join)]
         middle=(s*.38,.262,bend)
@@ -356,7 +356,7 @@ def shell(mesh,lod):
 
 
 def engine_bay(mesh):
-    # The bay photo follows the raised cam cover and the lower side trays.
+    # The bay texture follows the raised cam cover and the lower side trays.
     # Orient its radiator edge toward the nose and its firewall toward the cab.
     def bay(u,v):
         lift=.105 if .33<=u<=.75 and .10<=v<=.80 else 0
@@ -482,8 +482,7 @@ def weld_shell(mesh):
             a,b,c=positions[i],positions[j],positions[k]
             # Returns share the outer edge normal but must not pull the
             # surrounding sheet metal down into the wheel wells or seals.
-            seal=part["material"]=="mechanical" or (part["material"]=="rubber" and
-                    not all(.49<y<.54 and abs(z)>2 for _,y,z in (a,b,c)))
+            seal=part["material"] in ("underbody","rubber")
             target=returns if seal else sums
             normal=unit(cross(sub(b,a),sub(c,a)))
             for p,q,r in ((a,b,c),(b,c,a),(c,a,b)):
@@ -534,7 +533,7 @@ def cook(out):
     for s in (-1,1):
         for z in DOOR_CUTS[:2]:
             hinges.append(dict(name=door(s,z),pivot=[s*.898,.8,z],axis=[0,1,0],radians=s*1.08))
-    asset=dict(version=2,hinges=hinges,atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
+    asset=dict(version=3,hinges=hinges,atlas="harbor-panel-sedan.jpg",solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
                wheelCenters=centers,wheelRadius=RADIUS,wheelWidth=width,
                parts=near,farParts=far)
     out.mkdir(parents=True,exist_ok=True)

@@ -81,7 +81,7 @@ class PanelSedan(unittest.TestCase):
 
     def check_panels(self,parts):
         by_name={part["material"]:part for part in parts}
-        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","mechanical"})
+        self.assertEqual(set(by_name),{"body","window","interior","fascia","tail","rubber","chrome","engine","underbody"})
         body=by_name["body"]
         points=triples(body["positions"])
         normals=triples(body["normals"])
@@ -106,20 +106,19 @@ class PanelSedan(unittest.TestCase):
             self.assertTrue(edges and max(edges)<.05)
         # Confirm both LODs actually sample each new tile at its intended
         # location, including the floor on either side of the wheel wells.
-        hardware=by_name["mechanical"]
-        uv=hardware["uvs"]
-        tiles=set()
-        for i,(x,y,z) in enumerate(triples(hardware["positions"])):
-            u,v=uv[2*i]*512,uv[2*i+1]*256
-            if u<256:
-                self.assertTrue(-2.23<z<-.91 and .77<y<.9)
-                tiles.add("engine")
-            else:
-                self.assertEqual(y,.262)
-                self.assertAlmostEqual(u,260.5+247*(2.205-z)/4.45,delta=.001)
-                self.assertAlmostEqual(v,132.5+119*(.5+x/1.68),delta=.001)
-                tiles.add("floor")
-        self.assertEqual(tiles,{"engine","floor"})
+        for name,width in (("engine",256),("underbody",128)):
+            part=by_name[name]
+            uv=part["uvs"]
+            for i,(x,y,z) in enumerate(triples(part["positions"])):
+                u,v=uv[2*i]*width,uv[2*i+1]*256
+                if name=="engine":
+                    self.assertTrue(-2.23<z<-.91 and .77<y<.9)
+                    self.assertAlmostEqual(u,.5+255*(.5-x/1.45),delta=.002)
+                    self.assertAlmostEqual(v,.5+255*(-.928-z)/1.272,delta=.002)
+                else:
+                    self.assertEqual(y,.262)
+                    self.assertAlmostEqual(u,.5+127*(.5-x/1.68),delta=.001)
+                    self.assertAlmostEqual(v,.5+255*(2.205-z)/4.45,delta=.001)
         # The molded dash takes its depth from AO inside the recess.
         trim=by_name["rubber"]
         samples=list(zip(triples(trim["positions"]),trim["ambientOcclusion"]))
@@ -130,7 +129,10 @@ class PanelSedan(unittest.TestCase):
         self.assertTrue(all(y>=.262 for part in parts for y in part["positions"][1::3]))
         # No raised lamp boxes, horizontal grille bars or second bumper skin.
         trim=by_name["fascia"]
-        self.assertLessEqual(len(trim["indices"])//3,20)
+        self.assertEqual(len(trim["indices"])//3,16)
+        heights={y for x,y,z in triples(trim["positions"])}
+        self.assertEqual(heights,{.622,.835})
+        self.assertFalse(any(abs(z)>2 and y<.62 for x,y,z in triples(by_name["rubber"]["positions"])))
         self.assertTrue({0,1}.issubset(trim["uvs"][::2]))
         self.assertTrue(all(z>=-2.28 for x,y,z in triples(trim["positions"]) if y>.65))
         self.assertTrue(all(z>=-2.34 for x,y,z in points))
@@ -148,7 +150,7 @@ class PanelSedan(unittest.TestCase):
             atlas_cooker.cook(ROOT/"Tools/VehicleSource/PanelMaterials",rebake)
             self.assertEqual(rebake.read_bytes(),atlas_target.read_bytes())
         with Image.open(atlas_target) as atlas:
-            self.assertEqual(atlas.size,(512,256))
+            self.assertEqual(atlas.size,(512,128))
             # Match the crop used by VehicleArt. The two reflectors should
             # read brighter than the grille, with amber at the outboard end.
             trim=atlas.crop((260,4,508,44))
@@ -161,6 +163,9 @@ class PanelSedan(unittest.TestCase):
             self.assertGreater(rear.getpixel((14,10))[2],130)
             self.assertGreater(rear.getpixel((93,10))[1],70)
             self.assertLess(rear.getpixel((93,22))[1],50)
+        for name,width in (("engine-bay.jpg",256),("underbody.jpg",128)):
+            with Image.open(target.parent/"Shared"/name) as shared:
+                self.assertEqual(shared.size,(width,256))
         with Image.open(target.with_name(spec["reflectionMap"])) as probe:
             self.assertEqual(probe.size,(384,64))
         self.assertTrue(spec["solidPanelFinish"])
@@ -171,7 +176,7 @@ class PanelSedan(unittest.TestCase):
             for part in parts:
                 n=len(part["positions"])//3
                 self.assertEqual(len(part["normals"]),3*n)
-                if part["material"] in ("interior","mechanical","fascia","tail"):
+                if part["material"] in ("interior","engine","underbody","fascia","tail"):
                     self.assertEqual(len(part["uvs"]),2*n)
                     if part["material"] in ("fascia","tail"):
                         self.assertTrue(all(0<=u<=1 for u in part["uvs"]))

@@ -168,10 +168,9 @@ Original Dawn Patrol content:
 
 ## Harbor District sedan
 
-These sources are dedicated to the public domain under
-[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The shared engine bay and underside are original ImageGen artwork.
+The following sources are [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
-- TTTNIS, [engine compartment](https://commons.wikimedia.org/wiki/File:Toyota_Corolla_Sedan_GT_TE71_engine_room.jpg), via Wikimedia Commons.
-- qubodup, [Bottom under side view of car](https://opengameart.org/content/bottom-under-side-view-of-car-public-domain-texture), via OpenGameArt.
+- Sergej Majboroda, [Wide Street 01](https://polyhaven.com/a/wide_street_01), via Poly Haven.
 - Rob Tuytel, [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01), via Poly Haven.
-- Poly Haven, [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate), [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05) and [Urban Street 01](https://polyhaven.com/a/urban_street_01).
+- Poly Haven, [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) and [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05).

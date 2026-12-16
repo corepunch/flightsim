@@ -18,14 +18,14 @@ contains modeled seats, headrests, dashboard, wheel, floor and door cards.
 
 The roof starts and ends on the glass rails. Each arch cuts through the same
 curved flank as the doors. The bumper wraps into the fender as one continuous
-surface with a thin rubber strip. The hood, roof, fenders and other painted
+painted surface. The hood, roof, fenders and other painted
 panels have a solid, tintable finish. One mirrored texture supplies the grille,
-badge, twin headlights, amber indicators and lower inlet. Keep these details
-flush with the front panel. The rear lenses have a second mirrored
+badge, twin headlights and amber indicators. Both edges of the indicators
+stay level with the headlights around the corners. The rear lenses have a second mirrored
 strip with red, reversing and turn lamps. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 3,570 triangles and the distant model has 2,392, plus
+The near model has 3,492 triangles and the distant model has 2,314, plus
 four rotating wheels. Both use a closed exterior with one angle-weighted
 normal per position across the material boundaries. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
@@ -41,7 +41,17 @@ For daylight the reference is the sunny Los Santos midday object tint and
 shadow strength from the local PC edition’s lighting table. SceneKit sums
 ambient sources even across light masks, so one sky fill supplies the
 street and the vehicle materials apply the warmer object response. The
-directional light casts shadows from the geometry.
+directional light casts shadows from the geometry. The paint and lamp
+materials vary sky exposure with normal direction and height above the
+sills. Contact AO baked into the vertices still shades seams and arches.
+
+The road shader estimates how much sky the floor pan blocks at each
+fragment from its apparent width and length. It uses the underbody mesh
+bounds and the chassis transform including suspension travel. Increased
+clearance softens the edges and fades the contact shade out at 1.3 m.
+The closest four cars within 42 m contribute, fading at the range limit
+or before a nearer car takes their place. Ordinary sun shadows continue
+past this limit.
 
 ### What to look for
 
@@ -72,42 +82,44 @@ python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
 python3 Games/HarborDistrict/Tests/check-panel-sedan.py
 ```
 
-The shared 512 × 256 sheet has four-pixel gutters. VehicleArt reads it
-without resizing. The top half holds the tire, seats, wheel finishes and
-both lamp strips. The front crop is 248 × 40 pixels across about 0.9 × 0.13 m
+The 512 × 128 sedan sheet has four-pixel gutters. VehicleArt reads it
+without resizing. The front crop is 248 × 40 pixels across about 0.9 × 0.21 m
 from the badge to the corner. The rear lens is 120 × 32. Each is cropped
-before mip generation and mirrored across the vehicle.
+before mip generation and mirrored across the vehicle. The front uses
+one continuous strip down to the bumper. The dashboard uses untextured
+dark trim with vertex AO along the recess and lip.
 
-The bottom half holds two 248 × 120 images. One covers the 1.45 × 1.27 m
-engine tray and its raised cover. The other spans the full 4.45 × 1.68 m
-underside once, with the transaxle toward the front. It follows the floor
-around the wheel wells without extra hardware geometry. This second row
-keeps both views legible up close without enlarging the trim or wheel tiles.
-The dashboard runs from the windshield seam to a recessed front face.
-It uses untextured dark trim with vertex AO along the recess and lip.
+### Shared vehicle maps
+
+The original ImageGen artwork in `Data/Vehicles/Shared` is sampled directly
+by all paint variants and both detail levels. Use the same materials on
+other car models. Each image spans its surface once, without tiling.
+
+- `engine-bay.jpg` is 256 × 256 across the 1.45 × 1.27 m tray. The ribbed
+  cover follows the raised centre and the radiator faces the nose.
+- `underbody.jpg` is 128 × 256 across 1.68 × 4.44 m. The muffler is at
+  the top of the image. The floor continues around the wheel wells
+  without extra exhaust or frame geometry.
 
 ### Source photographs
 
 The compact inputs in `Tools/VehicleSource/PanelMaterials` use the following
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) sources.
-The engine and leather inputs are reduced to 512 pixels on the long edge.
-The underside uses the 303 × 579 colour variant without tires
-(`car_underside_ed1.png`). Only the cooked sheet ships.
 
 | Input | Source | Use |
 |---|---|---|
-| `engine.jpg` | [Toyota Corolla Sedan GT TE71 engine room](https://commons.wikimedia.org/wiki/File:Toyota_Corolla_Sedan_GT_TE71_engine_room.jpg) by TTTNIS | Top of engine bay, radiator toward the nose |
-| `underside.png` | [Bottom under side view of car](https://opengameart.org/content/bottom-under-side-view-of-car-public-domain-texture) by qubodup | Full underbody, rotated into the long axis of the sheet |
 | `leather.jpg` | [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) by Rob Tuytel | Stitched seat panels and inner doors |
 | `blue_metal_plate.jpg` | [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) | Wheel recesses and alloy |
 | `denim_fabric_05.jpg` | [Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05) | Tire grain |
 
-A separate shared 6×64 environment probe controls material reflections and
-is never sampled as body color. It comes from Andreas Mischok’s CC0
-[Urban Street 01](https://polyhaven.com/a/urban_street_01). Rebuild it with
-`cook-panel-car-reflection.py urban_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
-using Poly Haven’s tonemapped 8K JPG. It is a static probe, not a live mirror
-of Harbor’s buildings.
+The clear coat samples a world-space cubemap using the reflected view
+direction. A Fresnel term increases the contribution at grazing angles,
+with less reflection close to the road. Six 64 × 64 faces capture a
+soft skyline from Sergej Majboroda’s CC0
+[Wide Street 01](https://polyhaven.com/a/wide_street_01). This is a fixed
+daylight environment. It does not reflect passing traffic or local landmarks.
+Rebuild it with `cook-panel-car-reflection.py wide_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
+using Poly Haven’s tonemapped 8K JPG.
 
 Use `art.mount(on: root, paint: 0x407786)` to choose a color and
 `art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime.
