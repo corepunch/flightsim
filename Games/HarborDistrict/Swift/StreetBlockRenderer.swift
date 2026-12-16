@@ -14,6 +14,26 @@ enum HarborVertexAO {
     }
 }
 
+/// Neighbouring road, curb and footway triangles sample the same deposits.
+/// Rotate the broad stains against the fine pitting so their repeats separate.
+enum StreetWeather {
+    static func bind(_ material: SCNMaterial) {
+        material.setValue(ArchitecturePhotos.deck.diffuse,forKey:"aggregate")
+    }
+
+    static let field = """
+    float2 washUV = float2(0.8*p.x+0.6*p.y,0.8*p.y-0.6*p.x);
+    float wash = aggregate.sample(tiled,washUV/17.3).g;
+    float flecks = aggregate.sample(tiled,p.yx/5.73).g;
+    float pores = aggregate.sample(tiled,float2(washUV.y,-washUV.x)/1.37).g;
+    float wear = smoothstep(0.065,0.29,0.65*wash+0.35*flecks);
+    float silt = 1.0-smoothstep(0.105,0.149,0.52*wash+0.31*flecks+0.17*pores);
+    float pits = 1.0-smoothstep(0.073,0.112,0.7*pores+0.3*flecks);
+    float chalk = smoothstep(0.194,0.258,0.40*wash+0.60*flecks);
+    float3 weather = 1.0+0.12*chalk-float3(0.18,0.21,0.24)*silt-0.24*pits;
+    """
+}
+
 /// Authored surface art for one district tile. This layer has no collision.
 enum StreetBlockRenderer {
     private static func material(_ name: String, file: String, tilePixels: Int? = nil,
@@ -37,9 +57,6 @@ enum StreetBlockRenderer {
         return mat
     }
 
-    private static let aggregate = ArchitecturePhotos.require("Games/HarborDistrict/Data/Architecture/concrete_floor_02.jpg",
-                                                             tilePixels:ArchitecturePhotos.tilePixels)
-
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
     private enum Pattern { case lanes, marking, yellow, cycle, lot, asphaltLot }
@@ -47,9 +64,7 @@ enum StreetBlockRenderer {
     private static func roadMaterial(_ pattern: Pattern) -> SCNMaterial {
         let mat = material("asphalt",file:"asphalt.jpg",
                            tilePixels:ArchitecturePhotos.tilePixels)
-        let detail = SCNMaterialProperty(contents:aggregate)
-        detail.mipFilter = .linear
-        mat.setValue(detail,forKey:"aggregate")
+        StreetWeather.bind(mat)
         let trafficPattern: String
         var arguments = "", finish = ""
         switch pattern {
@@ -87,7 +102,8 @@ enum StreetBlockRenderer {
         // divider centred on the lane boundary stays a single solid stroke.
         float along = abs(fract(0.5*ribbon.x)*2.0-1.0);
         float4 chips = marking.sample(stripTile,0.08+0.84*float2(along,across)).rgba;
-        float coverage = saturate(chips.a*(1.15-0.32*traffic)*(0.76+0.32*wear));
+        float flake = saturate(0.55*silt+0.80*pits);
+        float coverage = saturate(chips.a*(1.15-0.32*traffic)*(0.76+0.32*wear))*(1.0-0.64*flake);
         float3 ivory = chips.rgb/max(0.1,chips.a) * \(pattern == .yellow ? "float3(1.0,0.62,0.035)" : "float3(1.0)");
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
         """
@@ -95,7 +111,7 @@ enum StreetBlockRenderer {
                 // Both finishes follow only the clipped aisle axes. The
                 // generic paved class mixes the two shared mineral photos.
                 finish = """
-                float3 coarse = aggregate.sample(tiled,uv/4.0).rgb;
+                float3 coarse = aggregate.sample(tiled,washUV/4.0).rgb;
                 float neutral = dot(coarse,float3(0.2126,0.7152,0.0722))*0.40+0.155;
                 _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(neutral)*grade,\(pattern == .lot ? "0.72" : "0.12"));
                 """
@@ -110,16 +126,15 @@ enum StreetBlockRenderer {
         #pragma body
         constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
-        float2 uv = float2(0.8*p.x+0.6*p.y,0.8*p.y-0.6*p.x);
-        float broad = aggregate.sample(tiled,uv/17.3).g;
-        float fine = aggregate.sample(tiled,p.yx/5.73).g;
-        float wear = smoothstep(0.065,0.29,0.65*broad+0.35*fine);
+        \(StreetWeather.field)
         \(trafficPattern)
-        float grain = smoothstep(0.08,0.32,fine);
+        float grain = smoothstep(0.08,0.32,flecks);
         float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.44);
         float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
         \(finish)
+        // Traffic sweeps the lane interiors. The gutter collects loose grit.
+        _surface.diffuse.rgb *= mix(float3(1.0),weather,0.52+0.48*grit)*(1.0-0.24*grit*silt);
         """]
         return mat
     }
@@ -134,13 +149,21 @@ enum StreetBlockRenderer {
     static let curb: SCNMaterial = {
         let m = material("curb",file:"curb.jpg",tilePixels:128)
         m.diffuse.wrapT = .clamp
+        StreetWeather.bind(m)
         m.shaderModifiers = [.surface:"""
+        #pragma arguments
+        texture2d<float> aggregate;
         #pragma body
+        constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
+        float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
+        \(StreetWeather.field)
         float2 uv = _surface.diffuseTexcoord;
         \(SurfaceTile.slabJoint)
         float lip = 1.0-smoothstep(0.006,0.025,abs(uv.y-0.148));
         float shade = smoothstep(0.0,0.09,uv.y)*(1.0-smoothstep(0.267,0.308,uv.y));
-        _surface.diffuse.rgb *= (0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut);
+        float wick = 1.0-smoothstep(0.0,0.045+0.12*silt,uv.y);
+        float dirt = max(wick,1.0-shade)*saturate(0.6*silt+0.4*pits);
+        _surface.diffuse.rgb *= weather*(0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut)*(1.0-0.54*dirt);
         """]
         return m
     }()
@@ -150,9 +173,7 @@ enum StreetBlockRenderer {
     // narrow trench repairs and wide resurfaced panels keep the same grain.
     static let repairStamp: SCNMaterial = {
         let m = material("asphalt-repair",file:"repair.png",transparent:true)
-        let stone = SCNMaterialProperty(contents:aggregate)
-        stone.mipFilter = .linear
-        m.setValue(stone,forKey:"stone")
+        m.setValue(ArchitecturePhotos.deck.diffuse,forKey:"stone")
         m.shaderModifiers = [.surface:"""
         #pragma arguments
         texture2d<float> stone;
