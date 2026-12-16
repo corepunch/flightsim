@@ -342,12 +342,34 @@ class PanelSedan(unittest.TestCase):
             bay=triples(by_name["engine"]["positions"])
             self.assertTrue(all(nose<z<cowl and y<line[-1][1] for x,y,z in bay))
         if style.body=="van":
+            # A van has no belt down the side. The black blades must
+            # terminate as full quads at the four bumper corners.
+            trim=by_name["molding"]
+            blade=triples(trim["positions"])
+            ends=[style.longitudinal(layout.SECTIONS[i][0]) for i in (1,-2)]
+            for i in trim["indices"][:trim["shellIndexCount"]]:
+                z=blade[i][2]
+                self.assertTrue(z<=ends[0]+.00001 or z>=ends[1]-.00001)
+            for z in ends:
+                for side in (-1,1):
+                    edge={y for x,y,q in blade if side*x>0 and abs(q-z)<.00001}
+                    self.assertEqual(len(edge),2)
             axle=style.longitudinal(layout.WHEEL_Z[0])
             cuts=[style.longitudinal(z) for z in style.cuts]
             self.assertAlmostEqual(cuts[1]-cuts[0],style.van_front_door)
             z,y,width=style.sign()
             if style.cargo:
                 _,rail,rear=style.fit(style.roof_ends()[1])
+                # The broad painted side has a common tangent under the
+                # lettering, independent of the roof and the shoulder.
+                shoulder=style.fit(layout.side(style.cuts[-1],1)[-1])[1]
+                normals=triples(body["normals"])
+                for side in (-1,1):
+                    field=[n for (x,h,q),n in zip(points,normals)
+                           if side*x>.7 and cuts[-1]+.05<q<rear
+                           and shoulder+.02<h<rail-.02]
+                    self.assertEqual(len(field),4)
+                    self.assertEqual(len(set(field)),1)
                 self.assertGreater(z-width/2,cuts[-1])
                 self.assertLess(z+width/2,rear)
                 self.assertLess(y+width/4,rail)

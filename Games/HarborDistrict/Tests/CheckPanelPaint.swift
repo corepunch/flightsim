@@ -172,10 +172,13 @@ import CoreGraphics
                 }
             }
         }
+        let trimColors: [UInt32] = [0x070709,0x303134,0x545557,0x737475]
         for wear in VehicleArt.Wear.allCases {
             let model = p.mount(on:SCNNode(),wear:wear)
             p.repaint(model,to:0xAF5432)
             for group in [model.near,model.far] {
+                let trim = group.childNodes.first { $0.geometry?.name == "Vehicle:molding" }!.geometry!
+                precondition(paint(trim).components! == rgb(trimColors[wear.rawValue]))
                 let mesh = body(group)
                 precondition(mesh.sources(for:.texcoord).isEmpty == (wear == .clean))
                 precondition(mesh.firstMaterial!.shaderModifiers![.surface]!.contains("roadGrain") == (wear != .clean))

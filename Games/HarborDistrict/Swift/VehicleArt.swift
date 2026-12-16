@@ -310,7 +310,7 @@ final class VehicleArt {
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
         case .window: diffuse.contents = Paint.color(0xA7BEC7)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
-        case .molding: diffuse.contents = Paint.color(0x070709)
+        case .molding: diffuse.contents = Paint.color(Wear.clean.molding)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
         case .interior, .engine, .underbody, .fascia, .tail:
             diffuse.contents = textures[surface]
@@ -488,6 +488,16 @@ final class VehicleArt {
     enum Wear: Int, CaseIterable {
         case clean, dusty, worn, rusty
 
+        // Unpainted plastic chalks in the sun, independently of the tires.
+        var molding: UInt32 {
+            switch self {
+            case .clean: return 0x070709
+            case .dusty: return 0x303134
+            case .worn: return 0x545557
+            case .rusty: return 0x737475
+            }
+        }
+
         func allowed(for livery: Livery?) -> Wear {
             switch livery {
             case .taxi, .police, .hotel, .shuttle: return .clean
@@ -554,7 +564,7 @@ final class VehicleArt {
             float broad = roadGrain.sample(roadSampler,coarseUV*1.35).g;
             float fine = roadGrain.sample(roadSampler,fineUV*3.1).g;
             float grit = saturate(0.5+3.0*(broad-fine)/max(0.08,broad+fine));
-            float flakes = roadGrain.sample(roadSampler,uv.yx*float2(6.7,5.3)).g;
+            float flakes = roadGrain.sample(roadSampler,uv*float2(6.7,5.3)).g;
             float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));
             float chips = smoothstep(0.56,0.80,0.6*pits+0.4*grit);
             printOpacity = 1.0-smoothstep(0.15,1.0,age)*(0.28+0.72*chips);
@@ -655,8 +665,15 @@ final class VehicleArt {
         if let pair = paintedBodies[key] { return pair }
         func recolor(_ geometries: [SCNGeometry], cuts: [PanelCut?], uv: SCNGeometrySource) -> [SCNGeometry] {
             zip(geometries,cuts).map { src,cut in
-                guard src.name == "Vehicle:body", let old = src.firstMaterial,
+                let faded = src.name == "Vehicle:molding" && wear != .clean
+                guard faded || src.name == "Vehicle:body", let old = src.firstMaterial,
                       let material = old.copy() as? SCNMaterial else { return src }
+                if faded {
+                    let trim = src.copy() as! SCNGeometry
+                    material.diffuse.contents = Paint.color(wear.molding)
+                    trim.firstMaterial = material
+                    return trim
+                }
                 var sources = src.sources
                 if livery != nil || wear != .clean { sources.append(uv) }
                 let patrol = livery == .police ? cut?.twoTone : nil

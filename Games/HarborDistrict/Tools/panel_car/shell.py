@@ -68,7 +68,9 @@ def end_panels(mesh,sign,lod):
                     # Both halves share the plate centre, without mirroring.
                     u,v=(.5+.5*s*f for f,_ in CROWN[j:j+2])
                     mesh.polygon("tail",face,out,crop=(u,0,v,1))
-                elif 2<=i<=4:
+                # Vans have no side molding. End the blade at the bend
+                # and close the taper to the fender with body paint.
+                elif 2<=i<=4 and (j<5 or style.body!="van"):
                     mesh.polygon("molding",face,out,group=bumper if j<5 else None)
                 elif i in (1,5,6) and j<5 and (style.body!="van" or i!=6):
                     finish="molding" if style.body in ("jeep","hatch") else "chrome"

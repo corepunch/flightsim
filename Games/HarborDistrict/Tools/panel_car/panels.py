@@ -47,6 +47,18 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
     if out[2]:
         screen(mesh,bottom,top,out,posts)
         return
+    edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
+    if mesh.style.cargo:
+        # Roll into the roof and belt over a narrow perimeter. A fan
+        # through the centre would pull both highlights across the sign.
+        panel=[bilinear(poly,u,v) for u,v in ((.035,.065),(.94,.065),(.94,.93),(.035,.93))]
+        lower,upper=[mesh.style.fit(lerp(a,b,.5)) for a,b in (panel[:2],panel[2:])]
+        rake=(abs(lower[0])-abs(upper[0]))/(upper[1]-lower[1])
+        for i,edge in enumerate(edges):
+            mesh.surface_normals[mesh.position(panel[i])]=(out[0],rake,0)
+            frame_edge(mesh,edge,panel[i],panel[(i+1)%4],out)
+        mesh.polygon(mesh.frame,panel,out)
+        return
     if solid:
         # The fixed rear pillar is one continuous sheet.
         edge=[*bottom,posts[1],*top[::-1],posts[0]]
@@ -64,7 +76,6 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
     inside=[bilinear(poly,a,b) for a,b in ((.055,margin),(trailing(margin),margin),
                                            (trailing(1-margin),1-margin),(.055,1-margin))]
     inside[1]=rear_glass_foot(mesh.style,inside[0],inside[1],inside[2])
-    edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
     mesh.polygon("window",inside,out)
