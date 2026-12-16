@@ -471,7 +471,7 @@ class Level:
             shade = self.refine_visibility(tool,shade,far)
         return list(zip(self.lookup,shade)),self.indices
 
-    def probes(self):
+    def probes(self,face_insets=None):
         data = bytearray(struct.pack('<II',len(self.lookup),len(self.blockers)//36))
         data.extend(self.blockers)
         for v in self.lookup:
@@ -487,6 +487,8 @@ class Level:
             d = sub(delta,tuple(depth*x for x in normal))
             scale = min(.1,.004/max(1e-8,sqrt(dot(d,d))))
             p = tuple(x+scale*t for x,t in zip(v,d))
+            if face_insets and v in face_insets:
+                p = face_insets[v]
             data.extend(struct.pack('<6f',*p,*v[3:6]))
         return data
 
