@@ -258,3 +258,18 @@ Pass `livery: .taxi` to `mount` for a yellow cab. A later repaint only
 affects unmarked cars. The studio renderer accepts `--fleet` to show all
 sixteen assignments on a selection of bodies. It writes the model, color,
 wheel and cell index to `finishes.json`.
+
+### Road wear
+
+`VehicleArt.Wear` selects clean, dusty, worn or rusty paint. The session
+seed gives unprotected cars a 25%, 37.5%, 25% or 12.5% chance of each
+condition respectively. Police, taxi, hotel and airport shuttle liveries
+always use a clean finish. Pass `--wear` to the lineup renderer for
+a four-way comparison on the same van.
+
+The material takes its grain from the existing 256 px runtime tile
+[Concrete Wall 006](FACADES.md), sampled in panel metres. The wheel
+centres, tire size and sill height govern spray and corrosion. A worn
+body has weaker highlights and reflections, with additional attenuation
+under grit. The graphic is applied under the road film. Neither the
+finish nor the logo adds faces, extra draw calls or new panel cuts.

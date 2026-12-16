@@ -71,13 +71,26 @@ import CoreGraphics
         let liveries = VehicleArt.Livery.allCases
         precondition(liveries.count == 16 && Set(liveries.map(\.paint)).count == liveries.count)
         for livery in liveries {
-            let marked = p.mount(on:SCNNode(),paint:0,livery:livery)
+            let marked = p.mount(on:SCNNode(),paint:0,livery:livery,wear:.rusty)
+            let clean = [VehicleArt.Livery.police,.taxi,.hotel,.shuttle].contains(livery)
+            precondition(marked.wear == (clean ? .clean : .rusty))
             p.repaint(marked,to:0xFFFFFF)
             for group in [marked.near,marked.far] {
                 precondition(paint(body(group)).components! == rgb(livery.paint))
+                let shader = body(group).firstMaterial!.shaderModifiers![.surface]!
+                precondition(shader.contains("roadGrain") == !clean)
                 let sign = body(group).firstMaterial!.value(forKey:"companySign") as! SCNMaterialProperty
                 let cell = sign.contents as! CGImage
                 precondition(cell.width==256 && cell.height==128)
+            }
+        }
+        for wear in VehicleArt.Wear.allCases {
+            let model = p.mount(on:SCNNode(),wear:wear)
+            p.repaint(model,to:0xAF5432)
+            for group in [model.near,model.far] {
+                let mesh = body(group)
+                precondition(mesh.sources(for:.texcoord).isEmpty == (wear == .clean))
+                precondition(mesh.firstMaterial!.shaderModifiers![.surface]!.contains("roadGrain") == (wear != .clean))
             }
         }
         let base = "Games/HarborDistrict/Data/"
@@ -138,7 +151,7 @@ import CoreGraphics
                 precondition(!lod.isHidden && near.isHidden != far.isHidden)
                 let mesh = body(lod)
                 precondition(paint(mesh).components! == rgb(finish.paint))
-                precondition(mesh.sources(for:.texcoord).count == (finish.livery == nil ? 0 : 1))
+                precondition(mesh.sources(for:.texcoord).count == (finish.livery == nil && finish.wear == .clean ? 0 : 1))
                 precondition(!mesh.sources(for:.color).isEmpty)
                 precondition(lod.childNodes.contains { $0.geometry?.name == "Vehicle:interior" })
                 let glass = lod.childNodes.first { $0.geometry?.name == "Vehicle:window" }!
@@ -146,6 +159,6 @@ import CoreGraphics
             }
             print("PASS: \(car.id) style \(car.style) near/far, paint, AO, glass, wheel pivots and no blob shadow.")
         }
-        print("PASS: body has no texture UVs; two LODs repaint independently with unchanged baked AO.")
+        print("PASS: Solid paint, fixed liveries and wear verified on both LODs with unchanged baked AO.")
     }
 }

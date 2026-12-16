@@ -18,10 +18,16 @@ private struct Example: Decodable {
         let base = URL(fileURLWithPath:"Games/HarborDistrict")
         let data = try Data(contentsOf:base.appendingPathComponent("Tools/VehicleSource/Lineup.json"))
         let catalog = try JSONDecoder().decode([Example].self,from:data)
+        let comparison = CommandLine.arguments.contains("--wear")
         let fleet = CommandLine.arguments.contains("--fleet")
         let examples = ["muelle","muelle","pico","bahia","regent","regent","muelle","estero",
                         "coral","muelle","sierra","muelle","bahia","marlin","cayo","estero"]
-        let cars = fleet ? examples.map { id in catalog.first { $0.id == id }! } : catalog
+        let cars: [Example]
+        if comparison {
+            cars = Array(repeating:catalog.first { $0.id == "muelle" }!,count:VehicleArt.Wear.allCases.count)
+        } else {
+            cars = fleet ? examples.map { id in catalog.first { $0.id == id }! } : catalog
+        }
         let scene = SCNScene()
         let renderer = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
         renderer.scene = scene
@@ -77,12 +83,16 @@ private struct Example: Decodable {
             let id, model, paint: String
             let disc: Int
             let logo: Int?
+            let wear: Int
         }
         let finishes = cars.indices.map { i -> Finish in
-            let livery = fleet ? VehicleArt.Livery(rawValue:i) : nil
+            let livery = comparison ? .plumbing : fleet ? VehicleArt.Livery(rawValue:i) : nil
             let color = livery.map { String(format:"%06X",$0.paint) } ?? paints[i]
-            return Finish(id:livery.map { String(describing:$0) } ?? cars[i].id,model:cars[i].id,
-                          paint:color,disc:discs[i],logo:livery?.rawValue)
+            let example: [VehicleArt.Wear] = [.worn,.rusty,.dusty,.clean,.clean,.clean,.worn,.dusty,
+                                               .clean,.dusty,.rusty,.dusty,.clean,.worn,.rusty,.dusty]
+            let wear = comparison ? VehicleArt.Wear.allCases[i] : fleet ? example[i] : .clean
+            return Finish(id:comparison ? String(describing:wear) : livery.map { String(describing:$0) } ?? cars[i].id,model:cars[i].id,
+                          paint:color,disc:comparison ? 6 : discs[i],logo:livery?.rawValue,wear:wear.rawValue)
         }
         try JSONEncoder().encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
         for (car,finish) in zip(cars,finishes) {
@@ -91,7 +101,8 @@ private struct Example: Decodable {
                                          materials:base.appendingPathComponent("Data/Vehicles"))
                 let root = SCNNode()
                 let mounted = art.mount(on:root,paint:UInt32(finish.paint,radix:16)!,disc:finish.disc,
-                                        livery:finish.logo.flatMap(VehicleArt.Livery.init(rawValue:)))
+                                        livery:finish.logo.flatMap(VehicleArt.Livery.init(rawValue:)),
+                                        wear:VehicleArt.Wear(rawValue:finish.wear)!)
                 scene.rootNode.addChildNode(root)
                 defer { root.removeFromParentNode() }
                 for panel in VehicleArt.Panel.allCases {
@@ -118,7 +129,7 @@ private struct Example: Decodable {
                 print("Verified",car.id,car.doors,"doors")
             }
         }
-        if fleet { return }
+        if fleet || comparison { return }
         for (name,_) in views where name != "far" {
             let cell = Int(size.width), height = Int(size.height)
             let sheet = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:cell*cars.count,pixelsHigh:height+142,

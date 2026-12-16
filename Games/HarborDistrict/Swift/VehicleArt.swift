@@ -73,6 +73,7 @@ final class VehicleArt {
     private struct FinishKey: Hashable {
         let color: UInt32
         let livery: Livery?
+        let wear: Wear
     }
     private var paintedBodies: [FinishKey: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
 
@@ -451,25 +452,93 @@ final class VehicleArt {
         }
     }
 
-    private func apply(_ livery: Livery, to material: SCNMaterial) {
-        guard let rect = sideGraphic else { return }
-        // Project in the original panel coordinates, before its hinge
-        // transform. Reverse the far side so both signs read left to right.
-        material.setValue(signs[livery.rawValue],forKey:"companySign")
-        material.setValue(NSValue(scnVector3:SCNVector3(rect)),forKey:"signRect")
+    enum Wear: Int, CaseIterable {
+        case clean, dusty, worn, rusty
+
+        func allowed(for livery: Livery?) -> Wear {
+            switch livery {
+            case .taxi, .police, .hotel, .shuttle: return .clean
+            default: return self
+            }
+        }
+    }
+
+    private func apply(_ finish: FinishKey, to material: SCNMaterial) {
+        var uniforms = ""
+        var layers = ""
+        if let livery = finish.livery, let rect = sideGraphic {
+            // Reverse the far side so both signs read left to right.
+            material.setValue(signs[livery.rawValue],forKey:"companySign")
+            material.setValue(NSValue(scnVector3:SCNVector3(rect)),forKey:"signRect")
+            uniforms += """
+            texture2d<float> companySign;
+            float3 signRect;
+
+            """
+            layers += """
+            float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;
+            constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
+            float4 ink = companySign.sample(signSampler,signUV);
+            if (abs(panelPoint.x)>0.68) {
+                _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a);
+            }
+
+            """
+        }
+        if finish.wear != .clean {
+            // Use the same fine mineral grain as the street materials.
+            // One model-space sample field follows the hinges and both LODs.
+            let axles = wheelCenters.map(\.z)
+            let age = Float(finish.wear.rawValue)/3
+            let profile = SIMD4<Float>(axles.min()!,axles.max()!,radius,age)
+            material.setValue(NSValue(scnVector4:SCNVector4(profile)),forKey:"roadProfile")
+            material.setValue(ArchitecturePhotos.cast.diffuse,forKey:"roadGrain")
+            uniforms += """
+            texture2d<float> roadGrain;
+            float4 roadProfile;
+
+            """
+            layers += """
+            constexpr sampler roadSampler(filter::linear,mip_filter::linear,address::repeat);
+            float age = roadProfile.w;
+            float r = roadProfile.z;
+            float2 offsets = abs(panelPoint.z-roadProfile.xy);
+            float nearest = min(offsets.x,offsets.y);
+            float sill = panelPoint.y-(2.0*r-0.418);
+            float lip = length(float2(nearest,max(0.0,panelPoint.y-r)))-1.13235*r;
+            float side = smoothstep(0.65,0.82,abs(panelPoint.x));
+            float arch = side*(1.0-smoothstep(0.0,0.11,abs(lip)));
+            float low = 1.0-smoothstep(0.0,0.55,sill);
+            float edge = max(arch,1.0-smoothstep(0.0,0.10,sill));
+            float2 uv = float2(panelPoint.z + 0.63*panelPoint.x,panelPoint.y);
+            uv += float2(0.73,0.39)*age;
+            float broad = roadGrain.sample(roadSampler,uv*float2(0.68,0.94)).g;
+            float fine = roadGrain.sample(roadSampler,uv*2.7).g;
+            float grit = saturate(0.5+3.0*(broad-fine)/max(0.08,broad+fine));
+            float spray = side*(1.0-smoothstep(0.0,0.34,abs(lip)));
+            float dirt = age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
+            float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb,dust,dirt);
+            float flakes = roadGrain.sample(roadSampler,uv*float2(6.7,5.3)).g;
+            float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));
+            float corrosion = smoothstep(0.48,1.0,age)*smoothstep(0.68,0.94,grit*0.40+edge*0.47+pits*0.18);
+            float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.34,0.078,0.015),pits);
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb,oxide,corrosion);
+            float polish = (1.0-0.72*age)*(1.0-saturate(dirt+corrosion));
+            _surface.specular.rgb *= polish;
+            _surface.reflective.rgb *= polish;
+
+            """
+        }
+        guard !layers.isEmpty else { return }
         material.shaderModifiers?[.surface] = material.shaderModifiers?[.surface]?.replacingOccurrences(
             of:"#pragma body",with:"""
             #pragma arguments
-            texture2d<float> companySign;
-            float3 signRect;
+            \(uniforms)
             #pragma body
-            float3 localPoint = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).xyz;
-            float2 signUV = (_surface.diffuseTexcoord-signRect.xy)*float2(-sign(localPoint.x),-2.0)/signRect.z + 0.5;
-            constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
-            float4 ink = companySign.sample(signSampler,signUV);
-            if (abs(localPoint.x)>0.68) {
-                _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a);
-            }
+            float3 panelPoint = float3((scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).x,
+                                       _surface.diffuseTexcoord.yx);
+            \(layers)
             """)
     }
 
@@ -477,9 +546,10 @@ final class VehicleArt {
         let paint: UInt32
         let disc: Int
         let livery: Livery?
+        let wear: Wear
 
         // Swift seeds its hash per process. A streamed car recovers the
-        // same two draws for this session, even after leaving view.
+        // same finish for this session, even after leaving view.
         init(car: Car) {
             var hash = Hasher()
             hash.combine(car.id)
@@ -489,6 +559,8 @@ final class VehicleArt {
             // advertises a service, with wheels drawn independently.
             let roll = Int((seed >> 16) % UInt(4*Livery.allCases.count))
             livery = car.style>=2 ? Livery(rawValue:roll) : nil
+            let conditions: [Wear] = [.clean,.clean,.dusty,.dusty,.dusty,.worn,.worn,.rusty]
+            wear = conditions[Int((seed >> 24) % UInt(conditions.count))].allowed(for:livery)
             paint = livery?.paint ?? Paint.traffic[Int(seed % UInt(Paint.traffic.count))]
             disc = Int((seed / UInt(Paint.traffic.count)) % UInt(VehicleArt.discCount))
         }
@@ -506,19 +578,19 @@ final class VehicleArt {
         }
     }
 
-    private func surfaces(paint rgb: UInt32, livery: Livery? = nil) -> (near:[SCNGeometry], far:[SCNGeometry]) {
+    private func surfaces(paint rgb: UInt32, livery: Livery? = nil, wear: Wear) -> (near:[SCNGeometry], far:[SCNGeometry]) {
         let color = livery?.paint ?? (rgb & 0xFFFFFF)
-        let key = FinishKey(color:color,livery:livery)
+        let key = FinishKey(color:color,livery:livery,wear:wear)
         if let pair = paintedBodies[key] { return pair }
         func recolor(_ geometries: [SCNGeometry], uv: SCNGeometrySource) -> [SCNGeometry] {
             geometries.map { src in
                 guard src.name == "Vehicle:body", let old = src.firstMaterial,
                       let material = old.copy() as? SCNMaterial else { return src }
                 var sources = src.sources
-                if livery != nil { sources.append(uv) }
+                if livery != nil || wear != .clean { sources.append(uv) }
                 let geometry = SCNGeometry(sources:sources,elements:src.elements)
                 material.diffuse.contents = Paint.color(color)
-                if let livery { apply(livery,to:material) }
+                apply(key,to:material)
                 geometry.name = src.name
                 geometry.firstMaterial = material
                 return geometry
@@ -561,10 +633,12 @@ final class VehicleArt {
         let wheels: [SCNNode]
         let near, far: SCNNode
         let livery: Livery?
+        let wear: Wear
         fileprivate var panels: [Panel:[SCNNode]] = [:]
         fileprivate var open: Set<Panel> = []
 
-        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode, livery: Livery?) {
+        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode, livery: Livery?, wear: Wear) {
+            self.wear = wear
             self.livery = livery
             self.wheels = wheels
             self.near = near
@@ -624,7 +698,7 @@ final class VehicleArt {
 
     func repaint(_ mounted: Mounted, to rgb: UInt32) {
         guard mounted.livery == nil else { return }
-        let pair = surfaces(paint:rgb)
+        let pair = surfaces(paint:rgb,wear:mounted.wear)
         for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
             for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
                 node.geometry = geometry
@@ -636,7 +710,7 @@ final class VehicleArt {
     }
 
     /// Each wheel receives its complete transform from the vehicle solver.
-    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor, disc: Int = 0, livery: Livery? = nil) -> Mounted {
+    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor, disc: Int = 0, livery: Livery? = nil, wear: Wear = .clean) -> Mounted {
         func install(_ geo: [SCNGeometry], as name: String) -> SCNNode {
             let group = SCNNode()
             group.name = name
@@ -652,7 +726,8 @@ final class VehicleArt {
             root.addChildNode(group)
             return group
         }
-        let surfaces = surfaces(paint:paint,livery:livery)
+        let condition = wear.allowed(for:livery)
+        let surfaces = surfaces(paint:paint,livery:livery,wear:condition)
         let near = install(surfaces.near,as:"Vehicle:near")
         let far = install(surfaces.far,as:"Vehicle:far")
         far.isHidden = true
@@ -664,6 +739,6 @@ final class VehicleArt {
             root.addChildNode(pivot)
             return pivot
         }
-        return Mounted(wheels:wheels,near:near,far:far,livery:livery)
+        return Mounted(wheels:wheels,near:near,far:far,livery:livery,wear:condition)
     }
 }
