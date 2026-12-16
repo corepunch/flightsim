@@ -44,7 +44,7 @@ private enum VehicleArtError: Error {
 }
 
 final class VehicleArt {
-    /// Styles select paint only. All actors share the same required, cooked LOD pair.
+    /// All traffic shares the same cooked body and set of interchangeable wheels.
     static func requiredSedan() -> VehicleArt {
         let path = "Games/HarborDistrict/Data/Vehicles"
         let base = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main.resourceURL! :
@@ -64,7 +64,8 @@ final class VehicleArt {
     let floorPan: VehicleOcclusion.Pan
     fileprivate let wheelCenters: [SIMD3<Float>]
     fileprivate let body, distantBody: [SCNGeometry]
-    fileprivate let wheel: SCNGeometry
+    static let discCount = 10
+    private let wheelStyles: [SCNGeometry]
     private var paintedBodies: [UInt32: (near:[SCNGeometry], far:[SCNGeometry])] = [:]
 
     convenience init(directory: URL) throws {
@@ -126,11 +127,11 @@ final class VehicleArt {
         else { throw VehicleArtError.missingAtlas }
         // Load once for every paint, panel and level of detail in the fleet.
         let shared = directory.appendingPathComponent("Shared")
-        func sharedMap(_ name: String, width: Int) throws -> CGImage {
+        func sharedMap(_ name: String, width: Int, height: Int = 256) throws -> CGImage {
             let path = shared.appendingPathComponent(name)
             guard let source = CGImageSourceCreateWithURL(path as CFURL, nil),
                   let map = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  map.width == width, map.height == 256 else { throw VehicleArtError.missingAtlas }
+                  map.width == width, map.height == height else { throw VehicleArtError.missingAtlas }
             return map
         }
         let textures: [VehicleMaterial:CGImage] = [
@@ -191,11 +192,23 @@ final class VehicleArt {
         floorPan = VehicleOcclusion.Pan(bounds:floor.boundingBox)
         nearCuts = try mesh.parts.map { try PanelCut($0) }
         farCuts = try mesh.farParts.map { try PanelCut($0) }
-        let wheelMaps = [tire,wheelInner,alloy,alloy]
-        let nearWheel = Self.makeWheel(radius: mesh.wheelRadius, width: mesh.wheelWidth, detail: true, maps: wheelMaps)
-        nearWheel.levelsOfDetail = [SCNLevelOfDetail(geometry: Self.makeWheel(radius: mesh.wheelRadius,
-            width: mesh.wheelWidth, detail: false, maps: wheelMaps), worldSpaceDistance: 28)]
-        wheel = nearWheel
+        let discs = try (0..<Self.discCount).map { try sharedMap("Wheels/\($0).png",width:128,height:128) }
+        let materials = ([tire,wheelInner,alloy] + discs).enumerated().map { index,map in
+            let m = Self.vehicleMaterial()
+            m.diffuse.contents = map
+            m.diffuse.mipFilter = .linear
+            m.diffuse.maxAnisotropy = 4
+            if index == 0 { m.multiply.contents = CGColor(gray:0.52,alpha:1) }
+            m.specular.contents = CGColor(gray:index == 2 ? 0.44 : 0.08,alpha:1)
+            m.shininess = index == 2 ? 0.62 : 0.28
+            return m
+        }
+        let near = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:true,materials:materials)
+        let far = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:false,materials:materials)
+        for (wheel,distant) in zip(near,far) {
+            wheel.levelsOfDetail = [SCNLevelOfDetail(geometry:distant,worldSpaceDistance:28)]
+        }
+        wheelStyles = near
     }
 
     // Sunny midday object fill is warmer than the ambient sky. Keep this
@@ -299,18 +312,20 @@ final class VehicleArt {
         return material
     }
 
-    /// Rounded rubber, inset steel, machined lip, wheel spokes and center cap
-    /// form a single mesh with a few draw surfaces, shared by every wheel.
-    private static func makeWheel(radius: Float, width: Float, detail: Bool, maps: [CGImage]) -> SCNGeometry {
+    /// All finishes share vertex and index buffers. Only the last material varies.
+    private static func makeWheels(radius: Float, width: Float, detail: Bool, materials: [SCNMaterial]) -> [SCNGeometry] {
         let h = width / 2
         let n = detail ? 24 : 12
         let tau = Float.pi * 2
         var pos: [SCNVector3] = []
         var norms: [SCNVector3] = []
+        var uv: [CGPoint] = []
         var pieces = [[UInt16]](repeating: [], count: 4)
-        func add(_ p: SIMD3<Float>, normal: SIMD3<Float>) -> UInt16 {
+        func add(_ p: SIMD3<Float>, normal: SIMD3<Float>, disc: Bool = false) -> UInt16 {
             let i = UInt16(pos.count)
             pos.append(SCNVector3(p)); norms.append(SCNVector3(normal))
+            let scale: CGFloat = (disc ? 0.5/0.585 : 0.47)/CGFloat(radius)
+            uv.append(CGPoint(x:0.5+CGFloat(p.z)*scale,y:0.5-CGFloat(p.y)*scale))
             return i
         }
         func p(_ x: Float, _ radial: Float, _ a: Float) -> SIMD3<Float> { [x, cos(a)*radial, sin(a)*radial] }
@@ -351,46 +366,51 @@ final class VehicleArt {
                 let ring = profile.map { (x: $0.0*side, scale: $0.1) }
                 surface(group, side > 0 ? ring : ring.reversed())
             }
-            lip(2, [(h*0.98,0.69),(h*1.025,0.63),(h*1.025,detail ? 0.57 : 0.001)])
-            lip(1, [(h*0.78,0.58),(h*0.78,0.04)])
-            lip(3, [(h*0.93,0.24),(h*1.035,0.19),(h*1.07,0.07),(h*1.07,0.001)])
-            for j in 0..<(detail ? 8 : 0) {
-                let a = tau*Float(j)/8
-                let x = h*0.94*side
-                let norm = SIMD3<Float>(side,0,0)
-                let q = [p(x,0.18*radius,a-0.21),p(x,0.55*radius,a-0.09),
-                         p(x,0.53*radius,a+0.15),p(x,0.18*radius,a+0.20)].map { add($0, normal:norm) }
-                pieces[2] += side > 0 ? [q[0],q[1],q[2],q[0],q[2],q[3]] : [q[0],q[2],q[1],q[0],q[3],q[2]]
+            lip(2, [(h*0.98,0.69),(h*1.025,0.63),(h*1.025,0.60)])
+            lip(1, [(h*1.025,0.60),(h*0.95,0.585)])
+            let normal = SIMD3<Float>(side,0,0)
+            let center = add([h*0.95*side,0,0],normal:normal,disc:true)
+            let rim = (0..<n).map { i in
+                add(p(h*0.95*side,0.585*radius,tau*Float(i)/Float(n)),normal:normal,disc:true)
+            }
+            for i in 0..<n {
+                let a = rim[i], b = rim[(i+1)%n]
+                pieces[3] += side > 0 ? [center,a,b] : [center,b,a]
             }
         }
-        var sources = [SCNGeometrySource(vertices:pos), SCNGeometrySource(normals:norms)]
-        let scale = 0.47/CGFloat(radius)
-        sources.append(SCNGeometrySource(textureCoordinates:pos.map {
-            CGPoint(x:0.5+CGFloat($0.z)*scale,y:0.5-CGFloat($0.y)*scale)
-        }))
-        let geometry = SCNGeometry(sources:sources,
-            elements:pieces.map { SCNGeometryElement(indices:$0,primitiveType:.triangles) })
-        geometry.materials = maps.enumerated().map { index,map in
-            let m = vehicleMaterial()
-            m.diffuse.contents = map
-            m.diffuse.mipFilter = .linear
-            m.diffuse.maxAnisotropy = 4
-            if index == 0 { m.multiply.contents = CGColor(gray:0.52,alpha:1) }
-            if index == 3 { m.multiply.contents = CGColor(gray:0.71,alpha:1) }
-            m.specular.contents = CGColor(gray:index == 2 ? 0.44 : 0.08,alpha:1)
-            m.shininess = index == 2 ? 0.62 : 0.28
-            return m
+        let sources = [SCNGeometrySource(vertices:pos),SCNGeometrySource(normals:norms),
+                       SCNGeometrySource(textureCoordinates:uv)]
+        let elements = pieces.map { SCNGeometryElement(indices:$0,primitiveType:.triangles) }
+        return materials.dropFirst(3).map { disc in
+            let geometry = SCNGeometry(sources:sources,elements:elements)
+            geometry.materials = Array(materials.prefix(3)) + [disc]
+            geometry.name = "Vehicle:wheel"
+            return geometry
         }
-        geometry.name = "Vehicle:wheel"
-        return geometry
+    }
+
+    struct Finish {
+        let paint: UInt32
+        let disc: Int
+
+        // Swift seeds its hash per process. A streamed car recovers the
+        // same two draws for this session, even after leaving view.
+        init(car: Car) {
+            var hash = Hasher()
+            hash.combine(car.id)
+            hash.combine(car.style)
+            let seed = UInt(bitPattern:hash.finalize())
+            paint = Paint.traffic[Int(seed % UInt(Paint.traffic.count))]
+            disc = Int((seed / UInt(Paint.traffic.count)) % UInt(VehicleArt.discCount))
+        }
     }
 
     enum Paint {
         static let defaultColor: UInt32 = 0x407786
-        private static let traffic: [UInt32] = [defaultColor, 0x733E45, 0x898273, 0x445C6E, 0x667454]
-        static func trafficColor(style: Int) -> UInt32 {
-            traffic[(style % traffic.count + traffic.count) % traffic.count]
-        }
+        fileprivate static let traffic: [UInt32] = [
+            defaultColor, 0x733E45, 0x898273, 0x445C6E, 0x667454, 0xBF4B39,
+            0xD6CAAC, 0x267B78, 0xD58B32, 0x35415B, 0x343338, 0xA7B4B8
+        ]
         static func color(_ rgb: UInt32) -> CGColor {
             CGColor(red:CGFloat((rgb >> 16) & 255)/255,
                     green:CGFloat((rgb >> 8) & 255)/255,blue:CGFloat(rgb & 255)/255,alpha:1)
@@ -520,7 +540,7 @@ final class VehicleArt {
     }
 
     /// Each wheel receives its complete transform from the vehicle solver.
-    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor) -> Mounted {
+    func mount(on root: SCNNode, paint: UInt32 = Paint.defaultColor, disc: Int = 0) -> Mounted {
         func install(_ geo: [SCNGeometry], as name: String) -> SCNNode {
             let group = SCNNode()
             group.name = name
@@ -540,6 +560,7 @@ final class VehicleArt {
         let near = install(surfaces.near,as:"Vehicle:near")
         let far = install(surfaces.far,as:"Vehicle:far")
         far.isHidden = true
+        let wheel = wheelStyles[disc]
         let wheels = wheelCenters.map { center in
             let pivot = SCNNode()
             pivot.simdPosition = center

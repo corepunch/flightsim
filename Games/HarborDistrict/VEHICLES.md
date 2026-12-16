@@ -1,7 +1,8 @@
 # Harbor vehicle art
 
-Parked cars and moving traffic use one shared sedan. A style selects its
-paint. Entering a car keeps that same instance. Require both cooked LODs, the material strip
+Parked cars and moving traffic use one shared sedan. Each car draws
+a paint and a wheel face from its ID and style using the process seed.
+It keeps both through streaming, entering the car and LOD changes. Require both cooked LODs, the material strip
 and the reflection probe; do not silently substitute another model. The wheel
 pivots also determine wheelbase and steering. Shadowing comes from the actual
 vehicle geometry under the scene light, not projected tire or underbody blobs.
@@ -121,7 +122,7 @@ uses untextured dark trim with vertex AO along the recess and lip.
 ### Ten-body lineup
 
 [Lineup.json](Tools/VehicleSource/Lineup.json) defines the body measurements,
-paint and display order. To generate the pack and its one-row comparison sheets
+paint palette and display order. To generate the pack and its one-row comparison sheets
 from the repository root, use the manual studio renderer on macOS.
 
 ```sh
@@ -132,7 +133,9 @@ bash Games/HarborDistrict/Tests/build-review.sh "$dir" VehicleLineup
 "$dir/review" "$dir/Models" "$dir/Views"
 ```
 
-The four sheets show the front, side, rear and open driver door. The renderer
+The renderer independently shuffles the paint and wheel palettes and saves
+the assignments to `finishes.json`. Five sheets show the front, side, rear,
+open driver door and open hood. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
 The profiles produce 3,824–5,054 body triangles up close and 2,754–3,614
 at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
@@ -171,7 +174,13 @@ default sedan wheel positions and four doors.
 
 ### Shared vehicle maps
 
-The original ImageGen artwork in `Data/Vehicles/Shared` is sampled directly
+Run `python3 -B Games/HarborDistrict/Tools/panel_car_wheels.py` to redraw
+the ten 128 × 128 wheel faces under `Data/Vehicles/Shared/Wheels`. Each
+face maps once across the 40 cm inset disc of the sedan. Both detail levels
+share the same texture with linear mip filtering. Tire, barrel and lip use
+the original swatches. The disc replaces the fixed spokes and centre cap.
+
+The two original ImageGen maps in `Data/Vehicles/Shared` are sampled directly
 by all paint variants and both detail levels. Use the same materials on
 other car models. Each image spans its surface once, without tiling.
 
@@ -201,7 +210,7 @@ daylight environment. It does not reflect passing traffic or local landmarks.
 Rebuild it with `cook-panel-car-reflection.py wide_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
 using Poly Haven’s tonemapped 8K JPG.
 
-Use `art.mount(on: root, paint: 0x407786)` to choose a color and
+Use `art.mount(on: root, paint: 0x407786, disc: 3)` to choose a color and wheel design (0–9) and
 `art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime.
 Repainting changes only the selected vehicle’s paint on both LODs and preserves the fascia, interior, glass and wheel textures.
 Paint variants share geometry buffers with a bounded material cache.
@@ -210,7 +219,7 @@ Paint variants share geometry buffers with a bounded material cache.
 
 From the repository root, run `bash Games/HarborDistrict/Tests/check-vehicles.sh`.
 Pass built `Data/Vehicles` directories as additional arguments to check exact
-inventory and bytes. The headless test moves the camera to 5 m and 50 m from
+inventory and bytes. The headless test verifies the ten discs and moves the camera to 5 m and 50 m from
 each spawn and checks the visible geometry, tint, transparent glass, interior,
 vertex shading, wheel pivots and absence of legacy blob shadows. The shell switches to far
 beyond 30 m and back at 26 m; wheels switch at 28 m. Apple TV performance

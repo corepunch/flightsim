@@ -56,14 +56,21 @@ private struct Example: Decodable {
         let size = CGSize(width:1100,height:620)
         let views: [(String,SIMD3<Float>)] = [
             ("front",[-12.4,4.3,-9.6]),("side",[-15.7,3.05,0]),("rear",[-12.4,4.3,9.6]),
-            ("open",[-12.6,5,-8.2]),("far",[-32,6,-18])
+            ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("far",[-32,6,-18])
         ]
-        for car in cars {
+        // Draw without replacement so the review covers every finish.
+        let paints = cars.map(\.paint).shuffled()
+        let discs = Array(0..<VehicleArt.discCount).shuffled()
+        precondition(cars.count == discs.count)
+        struct Finish: Encodable { let id, paint: String; let disc: Int }
+        let finishes = cars.indices.map { Finish(id:cars[$0].id,paint:paints[$0],disc:discs[$0]) }
+        try JSONEncoder().encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
+        for (car,finish) in zip(cars,finishes) {
             try autoreleasepool {
                 let art = try VehicleArt(model:models.appendingPathComponent(car.id+".json"),
                                          materials:base.appendingPathComponent("Data/Vehicles"))
                 let root = SCNNode()
-                let mounted = art.mount(on:root,paint:UInt32(car.paint,radix:16)!)
+                let mounted = art.mount(on:root,paint:UInt32(finish.paint,radix:16)!,disc:finish.disc)
                 scene.rootNode.addChildNode(root)
                 defer { root.removeFromParentNode() }
                 for panel in VehicleArt.Panel.allCases {
@@ -79,6 +86,7 @@ private struct Example: Decodable {
                         mounted.near.isHidden = name=="far"
                         mounted.far.isHidden = name != "far"
                         art.setOpening(name=="open" ? 0.9 : 0,for:.frontLeft,on:mounted)
+                        art.setOpening(name=="hood" ? 0.85 : 0,for:.hood,on:mounted)
                         camera.simdPosition = eye
                         camera.simdLook(at:[0,0.93,0],up:[0,1,0],localFront:[0,0,-1])
                         let shot = renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling4X)

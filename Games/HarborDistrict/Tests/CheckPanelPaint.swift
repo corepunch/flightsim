@@ -53,6 +53,21 @@ import CoreGraphics
                 precondition(other.geometry?.firstMaterial === section.firstMaterial)
             }
         }
+        func wheel(_ node: SCNNode) -> SCNGeometry {
+            node.childNodes[0].geometry!
+        }
+        let styles = (0..<VehicleArt.discCount).map { disc in
+            let mounted = p.mount(on:SCNNode(),disc:disc)
+            let geo = wheel(mounted.wheels[0])
+            precondition(mounted.wheels.allSatisfy { wheel($0) === geo })
+            let face = geo.materials.last!.diffuse.contents as! CGImage
+            let far = geo.levelsOfDetail!.first!.geometry!
+            precondition(face.width == 128 && face.height == 128)
+            precondition(far.materials.last === geo.materials.last)
+            precondition(geo.elements.last!.primitiveCount == 48 && far.elements.last!.primitiveCount == 24)
+            return geo
+        }
+        precondition(Set(styles.map { ObjectIdentifier($0.materials.last!) }).count == 10)
         let base = "Games/HarborDistrict/Data/"
         let files = ["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
         let shared = ["engine-bay.jpg","underbody.jpg"]
@@ -62,8 +77,11 @@ import CoreGraphics
             let names = try FileManager.default.contentsOfDirectory(atPath:path)
             precondition(Set(names) == Set(files + ["Shared"]), "Unexpected vehicle resources in \(path): \(names)")
             let maps = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared").path)
-            precondition(Set(maps) == Set(shared))
-            for name in files + shared.map({ "Shared/" + $0 }) {
+            precondition(Set(maps) == Set(shared + ["Wheels"]))
+            let discs = (0..<VehicleArt.discCount).map { "Wheels/\($0).png" }
+            let faces = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared/Wheels").path)
+            precondition(Set(faces.map { "Wheels/" + $0 }) == Set(discs))
+            for name in files + (shared + discs).map({ "Shared/" + $0 }) {
                 let built = try Data(contentsOf:directory.appendingPathComponent(name))
                 let original = try Data(contentsOf:source.appendingPathComponent(name))
                 precondition(built == original, "Stale vehicle resource: \(name)")
@@ -80,6 +98,9 @@ import CoreGraphics
         }).compactMap { $0.parent }
         let routes = world.city.routes
         precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + routes.drives.count + routes.parked.count)
+        // The scene and vehicle nodes are mounted. Moving the test
+        // camera between spawns only needs the dynamic vehicle pass.
+        renderer.worldScene.renderer = nil
         for car in world.cars {
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
@@ -94,12 +115,17 @@ import CoreGraphics
             precondition(wheels.map { $0.parent!.simdPosition } == teal.wheels.map { $0.simdPosition })
             precondition(wheels.allSatisfy { $0.geometry?.levelsOfDetail?.count == 1 })
             precondition(root.childNode(withName:"Vehicle:contact:road",recursively:false) == nil)
+            let finish = VehicleArt.Finish(car:car)
+            let face = wheels[0].geometry!.materials.last!.diffuse.contents as! CGImage
+            let expected = styles[finish.disc].materials.last!.diffuse.contents as! CGImage
+            precondition(wheels.allSatisfy { $0.geometry === wheels[0].geometry })
+            precondition((face.dataProvider!.data! as Data) == (expected.dataProvider!.data! as Data))
             for (lod,offset) in [(near,Float(5)),(far,Float(50))] {
                 world.player.position = car.position + Vec(0,offset)
                 renderer.update(world:world,dt:0)
                 precondition(!lod.isHidden && near.isHidden != far.isHidden)
                 let mesh = body(lod)
-                precondition(paint(mesh).components! == rgb(VehicleArt.Paint.trafficColor(style:car.style)))
+                precondition(paint(mesh).components! == rgb(finish.paint))
                 precondition(mesh.sources(for:.texcoord).isEmpty && !mesh.sources(for:.color).isEmpty)
                 precondition(lod.childNodes.contains { $0.geometry?.name == "Vehicle:interior" })
                 let glass = lod.childNodes.first { $0.geometry?.name == "Vehicle:window" }!
