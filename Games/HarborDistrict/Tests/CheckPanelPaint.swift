@@ -5,7 +5,7 @@ import CoreGraphics
     static func main() throws {
         let p = VehicleArt.requiredSedan()
         precondition(abs(p.floorPan.center.y-0.262)<0.001)
-        precondition(abs(p.floorPan.extent.x-0.837)<0.001 && abs(p.floorPan.extent.y-2.22173)<0.001)
+        precondition(abs(p.floorPan.extent.x-0.83445)<0.001 && abs(p.floorPan.extent.y-2.21495)<0.001)
         let teal = p.mount(on:SCNNode())
         let blue = p.mount(on:SCNNode(),paint:0x344D86)
         let red = p.mount(on:SCNNode(),paint:0x8B303A)
@@ -64,10 +64,45 @@ import CoreGraphics
             let far = geo.levelsOfDetail!.first!.geometry!
             precondition(face.width == 128 && face.height == 128)
             precondition(far.materials.last === geo.materials.last)
-            precondition(geo.elements.last!.primitiveCount == 48 && far.elements.last!.primitiveCount == 24)
+            precondition(geo.elements.count == 1 && far.elements.count == 1)
+            precondition(geo.elements[0].primitiveCount == 96 && far.elements[0].primitiveCount == 40)
+            precondition(geo.firstMaterial?.value(forKey:"wheelAtlas") is SCNMaterialProperty)
             return geo
         }
         precondition(Set(styles.map { ObjectIdentifier($0.materials.last!) }).count == 10)
+        let testRoot = SCNNode()
+        let sedan = p.mount(on:testRoot)
+        func checkBudget(_ car: VehicleArt.Mounted, _ root: SCNNode) {
+            let wheels = car.wheels.map { $0.childNodes[0] }
+            let originals = wheels.map { $0.geometry! }
+            for far in [false,true] {
+                car.near.isHidden = far
+                car.far.isHidden = !far
+                for (wheel,geo) in zip(wheels,originals) {
+                    wheel.geometry = far ? geo.levelsOfDetail!.first!.geometry : geo
+                }
+                let cost = VehicleBudget(root)
+                print("Closed",car.livery as Any,far,cost.total,cost.sections)
+                precondition(cost.wheels == (far ? 160 : 384))
+                precondition(cost.total <= (far ? VehicleBudget.farLimit : VehicleBudget.nearLimit))
+                precondition(cost.sections <= VehicleBudget.sectionLimit)
+            }
+            car.near.isHidden = false
+            car.far.isHidden = true
+            for (wheel,geo) in zip(wheels,originals) { wheel.geometry = geo }
+        }
+        checkBudget(sedan,testRoot)
+        let cost = VehicleBudget(testRoot)
+        p.setOpening(0.7,for:.frontLeft,on:sedan)
+        let open = VehicleBudget(testRoot)
+        precondition(open.total == cost.total && open.sections <= cost.sections+6)
+        precondition((1...137).contains(open.moving))
+        p.setOpening(0.8,for:.hood,on:sedan)
+        precondition(VehicleBudget(testRoot).total == cost.total+18)
+        p.setOpening(0,for:.frontLeft,on:sedan)
+        precondition(sedan.near.childNodes.contains { $0.simdOrientation.angle > 0.1 })
+        p.setOpening(0,for:.hood,on:sedan)
+        precondition(VehicleBudget(testRoot).sections == cost.sections)
         let liveries = VehicleArt.Livery.allCases
         precondition(liveries.count == 16 && Set(liveries.map(\.paint)).count == liveries.count)
         for livery in liveries {
@@ -90,7 +125,8 @@ import CoreGraphics
                 precondition(cell.width==256 && cell.height==128)
             }
             if livery == .police {
-                precondition(abs(beacon!.simdPosition.y-1.5)<0.01)
+                checkBudget(marked,root)
+                precondition(abs(beacon!.simdPosition.y-1.42138)<0.01)
                 for hinge in VehicleArt.Panel.allCases {
                     p.setOpening(0.7,for:hinge,on:marked)
                     for group in [marked.near,marked.far] {

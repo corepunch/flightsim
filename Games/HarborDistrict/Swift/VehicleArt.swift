@@ -137,10 +137,7 @@ final class VehicleArt {
         } else {
             front = image.cropping(to:CGRect(x:260,y:4,width:248,height:40))
         }
-        guard let fascia = front, let tire = image.cropping(to:CGRect(x:4,y:4,width:120,height:120)),
-              let tail = image.cropping(to:CGRect(x:260,y:52,width:248,height:40)),
-              let wheelInner = image.cropping(to:CGRect(x:260,y:100,width:120,height:24)),
-              let alloy = image.cropping(to:CGRect(x:388,y:100,width:120,height:24))
+        guard let fascia = front, let tail = image.cropping(to:CGRect(x:260,y:52,width:248,height:40))
         else { throw VehicleArtError.missingAtlas }
         // Load once for every paint, panel and level of detail in the fleet.
         let shared = directory.appendingPathComponent("Shared")
@@ -239,16 +236,9 @@ final class VehicleArt {
         nearCuts = try mesh.parts.map { try PanelCut($0) }
         farCuts = try mesh.farParts.map { try PanelCut($0) }
         let discs = try (0..<Self.discCount).map { try sharedMap("Wheels/\($0).png",width:128,height:128) }
-        let materials = ([tire,wheelInner,alloy] + discs).enumerated().map { index,map in
-            let m = Self.vehicleMaterial()
-            m.diffuse.contents = map
-            m.diffuse.mipFilter = .linear
-            m.diffuse.maxAnisotropy = 4
-            if index == 0 { m.multiply.contents = CGColor(gray:0.52,alpha:1) }
-            m.specular.contents = CGColor(gray:index == 2 ? 0.44 : 0.08,alpha:1)
-            m.shininess = index == 2 ? 0.62 : 0.28
-            return m
-        }
+        let wheelAtlas = SCNMaterialProperty(contents:image)
+        wheelAtlas.mipFilter = .linear
+        let materials = discs.map { Self.wheelMaterial($0,atlas:wheelAtlas) }
         let near = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:true,materials:materials)
         let far = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:false,materials:materials)
         for (wheel,distant) in zip(near,far) {
@@ -360,78 +350,88 @@ final class VehicleArt {
         return material
     }
 
-    /// All finishes share vertex and index buffers. Only the last material varies.
+    // The disc occupies 58.5% of the tire diameter. Sample the shared tire,
+    // barrel and bright lip from the atlas in the same pass as the hub.
+    private static func wheelMaterial(_ disc: CGImage, atlas: SCNMaterialProperty) -> SCNMaterial {
+        let material = vehicleMaterial()
+        material.diffuse.contents = disc
+        material.diffuse.mipFilter = .linear
+        material.diffuse.wrapS = .clamp
+        material.diffuse.wrapT = .clamp
+        material.setValue(atlas,forKey:"wheelAtlas")
+        material.shaderModifiers = [.surface:"""
+        #pragma arguments
+        texture2d<float> wheelAtlas;
+        #pragma body
+        constexpr sampler atlasSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);
+        float2 radial = (_surface.diffuseTexcoord-0.5)*1.17;
+        float r = length(radial);
+        float fade = clamp(fwidth(r)*0.55,0.002,0.08);
+        float hub = 1.0-smoothstep(0.585-fade,0.585+fade,r);
+        float lip = smoothstep(0.60-fade,0.60+fade,r)*(1.0-smoothstep(0.66-fade,0.66+fade,r));
+        float2 tile = float2(64.0)+radial*56.0;
+        float2 metal = float2(320.0,112.0)+radial*float2(56.0,10.0);
+        float2 uv = (r < 0.60 ? metal : r < 0.66 ? metal+float2(128.0,0.0) : tile);
+        // Differentiate the continuous disc coordinates, not the boundaries
+        // between atlas cells. Otherwise the rim samples unrelated lamps.
+        float2 footprint = radial*float2(56.0/512.0,56.0/128.0);
+        float3 rubber = wheelAtlas.sample(atlasSampler,uv/float2(512.0,128.0),
+                                         gradient2d(dfdx(footprint),dfdy(footprint))).rgb;
+        rubber *= (r < 0.66 ? 1.0 : 0.52);
+        _surface.diffuse.rgb = mix(rubber,_surface.diffuse.rgb,hub);
+        _surface.ambient.rgb = _surface.diffuse.rgb * float3(0.824,0.761,0.714);
+        _surface.specular.rgb = float3(0.08+0.36*lip);
+        """]
+        return material
+    }
+
+    /// One shared index buffer per detail level. The outer shoulder is
+    /// beveled up close, with the inner edge tucked inside the well.
     private static func makeWheels(radius: Float, width: Float, detail: Bool, materials: [SCNMaterial]) -> [SCNGeometry] {
         let h = width / 2
-        let n = detail ? 24 : 12
-        let tau = Float.pi * 2
-        var pos: [SCNVector3] = []
-        var norms: [SCNVector3] = []
-        var uv: [CGPoint] = []
-        var pieces = [[UInt16]](repeating: [], count: 4)
-        func add(_ p: SIMD3<Float>, normal: SIMD3<Float>, disc: Bool = false) -> UInt16 {
-            let i = UInt16(pos.count)
-            pos.append(SCNVector3(p)); norms.append(SCNVector3(normal))
-            let scale: CGFloat = (disc ? 0.5/0.585 : 0.47)/CGFloat(radius)
-            uv.append(CGPoint(x:0.5+CGFloat(p.z)*scale,y:0.5-CGFloat(p.y)*scale))
-            return i
+        let n = detail ? 16 : 10
+        var pos: [SCNVector3] = [], norms: [SCNVector3] = [], uv: [CGPoint] = []
+        var indices: [UInt16] = []
+        func add(_ point: SIMD3<Float>, _ normal: SIMD3<Float>) -> UInt16 {
+            let index = UInt16(pos.count)
+            pos.append(SCNVector3(point))
+            norms.append(SCNVector3(normal))
+            uv.append(CGPoint(x:CGFloat(0.5+point.z/(radius*1.17)),y:CGFloat(0.5-point.y/(radius*1.17))))
+            return index
         }
-        func p(_ x: Float, _ radial: Float, _ a: Float) -> SIMD3<Float> { [x, cos(a)*radial, sin(a)*radial] }
-        // Each profile starts at the inboard edge of the tire and rolls
-        // over the shoulder to the outboard sidewall. Both faces are complete.
-        func surface(_ group: Int, _ profile: [(x: Float, scale: Float)], grooves: Bool = false) {
-            var rings: [[UInt16]] = []
-            for (j, ring) in profile.enumerated() {
-                let prev = profile[max(0,j-1)], next = profile[min(j+1,profile.count-1)]
-                let axial = -(next.scale-prev.scale)*radius
-                let radial = next.x-prev.x
-                let s = hypot(axial,radial)
-                guard s > 0.00001 else { return }
-                rings.append((0..<n).map { i in
-                    let a = tau*Float(i)/Float(n)
-                    let tread: Float = grooves && abs(ring.x) < h*0.82 && i%3 == 0 ? 0.006 : 0
-                    return add(p(ring.x,ring.scale*radius-tread,a), normal:[axial/s, radial/s*cos(a),radial/s*sin(a)])
-                })
-            }
-            for j in 0..<(rings.count-1) {
-                for i in 0..<n {
-                    let k = (i+1)%n, a = rings[j][i], b = rings[j][k], c = rings[j+1][i], d = rings[j+1][k]
-                    pieces[group] += [a,b,c,b,d,c]
-                }
+        func ring(_ x: Float, _ scale: Float, _ axial: Float) -> [UInt16] {
+            (0..<n).map { i in
+                let a = 2*Float.pi*Float(i)/Float(n)
+                let radial = SIMD3<Float>(0,cos(a),sin(a))
+                let normal = SIMD3<Float>(axial,0,0) + radial*sqrt(1-axial*axial)
+                return add(SIMD3<Float>(x,0,0)+radial*(radius*scale),normal)
             }
         }
-        let shoulder: Float = h * 0.76
-        let treadEdge: Float = h * 0.50
-        let coarseEdge: Float = h * 0.72
-        let smooth: [(x: Float, scale: Float)] = [(-h,0.64),(-h,0.88),(-shoulder,0.975),(-treadEdge,1),
-                                                 (treadEdge,1),(shoulder,0.975),(h,0.88),(h,0.64)]
-        let coarse: [(x: Float, scale: Float)] = [(-h,0.62),(-h,0.89),(-coarseEdge,1),
-                                                 (coarseEdge,1),(h,0.89),(h,0.62)]
-        let profile = detail ? smooth : coarse
-        surface(0, profile, grooves:detail)
-        for side: Float in [-1,1] {
-            func lip(_ group: Int, _ profile: [(Float,Float)]) {
-                let ring = profile.map { (x: $0.0*side, scale: $0.1) }
-                surface(group, side > 0 ? ring : ring.reversed())
-            }
-            lip(2, [(h*0.98,0.69),(h*1.025,0.63),(h*1.025,0.60)])
-            lip(1, [(h*1.025,0.60),(h*0.95,0.585)])
-            let normal = SIMD3<Float>(side,0,0)
-            let center = add([h*0.95*side,0,0],normal:normal,disc:true)
-            let rim = (0..<n).map { i in
-                add(p(h*0.95*side,0.585*radius,tau*Float(i)/Float(n)),normal:normal,disc:true)
-            }
+        let edge: Float = detail ? 0.91 : 1
+        var previous = ring(-h,1,-0.23)
+        func band(_ next: [UInt16]) {
             for i in 0..<n {
-                let a = rim[i], b = rim[(i+1)%n]
-                pieces[3] += side > 0 ? [center,a,b] : [center,b,a]
+                let j = (i+1)%n
+                indices += [previous[i],previous[j],next[i],previous[j],next[j],next[i]]
+            }
+            previous = next
+        }
+        if detail { band(ring(h*0.73,1,0.26)) }
+        band(ring(h,edge,detail ? 0.94 : 0.23))
+        for side: Float in [-1,1] {
+            let center = add([h*side,0,0],[side,0,0])
+            let rim = ring(h*side,side>0 ? edge : 1,side)
+            for i in 0..<n {
+                let j = (i+1)%n
+                indices += side>0 ? [center,rim[i],rim[j]] : [center,rim[j],rim[i]]
             }
         }
         let sources = [SCNGeometrySource(vertices:pos),SCNGeometrySource(normals:norms),
                        SCNGeometrySource(textureCoordinates:uv)]
-        let elements = pieces.map { SCNGeometryElement(indices:$0,primitiveType:.triangles) }
-        return materials.dropFirst(3).map { disc in
-            let geometry = SCNGeometry(sources:sources,elements:elements)
-            geometry.materials = Array(materials.prefix(3)) + [disc]
+        let element = SCNGeometryElement(indices:indices,primitiveType:.triangles)
+        return materials.map { finish in
+            let geometry = SCNGeometry(sources:sources,elements:[element])
+            geometry.firstMaterial = finish
             geometry.name = "Vehicle:wheel"
             return geometry
         }
@@ -632,7 +632,7 @@ final class VehicleArt {
             let panel: Panel?
             let cabin: Bool
         }
-        let elements: [Group:SCNGeometryElement]
+        let triangles: [Group:[UInt16]]
         let twoTone: [SCNGeometryElement]?
 
         init?(_ part: VehicleMesh.Part) throws {
@@ -671,7 +671,17 @@ final class VehicleArt {
                 cursor = range.end
             }
             append(cursor,indices.count,nil)
-            elements = groups.mapValues { SCNGeometryElement(indices:$0,primitiveType:.triangles) }
+            triangles = groups
+        }
+
+        func split(for open: [Panel:Float], twoTone: Bool) -> [Group:[UInt16]]? {
+            guard triangles.keys.contains(where: { key in key.panel.map { open[$0] != nil } ?? false }) else { return nil }
+            var batches: [Group:[UInt16]] = [:]
+            for (group,indices) in triangles {
+                let panel = group.panel.flatMap { open[$0] != nil ? $0 : nil }
+                batches[Group(panel:panel,cabin:twoTone && group.cabin),default:[]] += indices
+            }
+            return batches
         }
     }
 
@@ -681,7 +691,7 @@ final class VehicleArt {
         let livery: Livery?
         let wear: Wear
         fileprivate var panels: [Panel:[SCNNode]] = [:]
-        fileprivate var open: Set<Panel> = []
+        fileprivate var open: [Panel:Float] = [:]
 
         fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode, livery: Livery?, wear: Wear) {
             self.wear = wear
@@ -692,14 +702,19 @@ final class VehicleArt {
         }
     }
 
-    /// The closed node retains its geometry so closing the last panel
-    /// restores the original batch without copying any vertex data.
+    /// Rebuild the index groups only when a hinge starts or stops moving.
+    /// The rest of the car stays batched and the vertices are shared.
     private func separate(_ mounted: Mounted) {
+        mounted.panels.removeAll(keepingCapacity:true)
         for (root,cuts) in [(mounted.near,nearCuts),(mounted.far,farCuts)] {
+            for node in root.childNodes.dropFirst(cuts.count) { node.removeFromParentNode() }
             for (node,cut) in zip(root.childNodes,cuts) {
-                guard let cut, let source = node.geometry else { continue }
+                guard let source = node.geometry else { continue }
+                node.isHidden = source.name == "Vehicle:engine" && mounted.open[.hood] == nil
+                guard let cut, let groups = cut.split(for:mounted.open,twoTone:source.materials.count == 2) else { continue }
                 node.isHidden = true
-                for (group,element) in cut.elements {
+                for (group,indices) in groups {
+                    let element = SCNGeometryElement(indices:indices,primitiveType:.triangles)
                     let geometry = SCNGeometry(sources:source.sources,elements:[element])
                     geometry.name = source.name
                     let material = (group.cabin ? source.materials.last : source.firstMaterial)?.copy() as? SCNMaterial
@@ -722,24 +737,17 @@ final class VehicleArt {
     }
 
     func setOpening(_ fraction: Float, for panel: Panel, on mounted: Mounted) {
-        guard let hinge = hinges[panel], fraction.isFinite else { return }
+        guard hinges[panel] != nil, fraction.isFinite else { return }
         let amount = min(1,max(0,fraction))
-        if amount > 0 {
-            if mounted.open.isEmpty { separate(mounted) }
-            mounted.open.insert(panel)
-        } else {
-            guard mounted.open.remove(panel) != nil else { return }
-            if mounted.open.isEmpty {
-                for (root,cuts) in [(mounted.near,nearCuts),(mounted.far,farCuts)] {
-                    for node in root.childNodes.dropFirst(cuts.count) { node.removeFromParentNode() }
-                    for node in root.childNodes { node.isHidden = false }
-                }
-                mounted.panels.removeAll()
-                return
-            }
+        let previous = mounted.open[panel] ?? 0
+        guard previous != amount else { return }
+        mounted.open[panel] = amount > 0 ? amount : nil
+        if previous == 0 || amount == 0 { separate(mounted) }
+        for (part,value) in mounted.open {
+            guard let hinge = hinges[part] else { continue }
+            let rotation = simd_quatf(angle:hinge.radians*value,axis:hinge.axis)
+            for node in mounted.panels[part] ?? [] { node.simdOrientation = rotation }
         }
-        let rotation = simd_quatf(angle:hinge.radians*amount,axis:hinge.axis)
-        for node in mounted.panels[panel] ?? [] { node.simdOrientation = rotation }
     }
 
     func repaint(_ mounted: Mounted, to rgb: UInt32) {
@@ -758,27 +766,46 @@ final class VehicleArt {
     // A compact revolving-light housing on the actual crown of the roof.
     // The same mount stays visible across the body LOD switch.
     private lazy var beacon: SCNNode = {
-        let assembly = SCNNode()
-        assembly.name = "Vehicle:beacon"
-        assembly.simdPosition = roofCrown
-        func fit(_ shape: SCNGeometry,_ y: Float,_ color: UInt32,_ scaleY: Float = 1) {
+        // A shared eight-sided profile keeps SceneKit from tessellating
+        // a cylinder and a complete capsule, much of it inside the roof.
+        let profile: [(radius: Float, y: Float, slope: Float)] = [
+            (0.131,-0.009,0), (0.131,0.038,0), (0.125,0.040,0),
+            (0.125,0.108,0.22), (0.093,0.157,0.81)
+        ]
+        let sides = 8
+        var points = [SCNVector3](), normals = [SCNVector3]()
+        var bands = [[UInt16](),[UInt16]()]
+        for (row,ring) in profile.enumerated() {
+            for i in 0..<sides {
+                let angle = Float(i)*2*Float.pi/Float(sides)
+                let radial = SIMD3<Float>(cos(angle),0,sin(angle))
+                points.append(SCNVector3(radial*ring.radius + [0,ring.y,0]))
+                normals.append(SCNVector3(radial*sqrt(1-ring.slope*ring.slope) + [0,ring.slope,0]))
+                guard row > 0 else { continue }
+                let a = UInt16((row-1)*sides+i), b = UInt16((row-1)*sides+(i+1)%sides)
+                let n = UInt16(sides)
+                bands[row <= 2 ? 0 : 1] += [a,a+n,b,b,a+n,b+n]
+            }
+        }
+        let top = UInt16(points.count)
+        points.append(SCNVector3(0,0.176,0))
+        normals.append(SCNVector3(0,1,0))
+        for i in 0..<sides {
+            let start = top-UInt16(sides)
+            bands[1] += [top,start+UInt16((i+1)%sides),start+UInt16(i)]
+        }
+        let geometry = SCNGeometry(sources:[SCNGeometrySource(vertices:points),SCNGeometrySource(normals:normals)],
+                                   elements:bands.map { SCNGeometryElement(indices:$0,primitiveType:.triangles) })
+        geometry.materials = [UInt32(0x24262A),0xD50916].map { color in
             let material = Self.vehicleMaterial()
             material.diffuse.contents = Paint.color(color)
             material.specular.contents = CGColor(gray:0.65,alpha:1)
             material.shininess = 0.65
-            shape.firstMaterial = material
-            let node = SCNNode(geometry:shape)
-            node.simdPosition.y = y
-            node.simdScale.y = scaleY
-            assembly.addChildNode(node)
+            return material
         }
-        let base = SCNCylinder(radius:0.131,height:0.047)
-        base.radialSegmentCount = 10
-        fit(base,0.016,0x24262A)
-        let dome = SCNCapsule(capRadius:0.126,height:0.36)
-        dome.radialSegmentCount = 10
-        dome.capSegmentCount = 2
-        fit(dome,0.087,0xD50916,0.4)
+        let assembly = SCNNode(geometry:geometry)
+        assembly.name = "Vehicle:beacon"
+        assembly.simdPosition = roofCrown
         return assembly
     }()
 
@@ -789,6 +816,7 @@ final class VehicleArt {
             group.name = name
             for geometry in geo {
                 let node = SCNNode(geometry:geometry)
+                if geometry.name == "Vehicle:engine" { node.isHidden = true }
                 if geometry.name == "Vehicle:window" {
                     // Draw glass after the opaque cabin, without casting a solid shadow.
                     node.renderingOrder = 8
@@ -809,7 +837,9 @@ final class VehicleArt {
         let wheels = wheelCenters.map { center in
             let pivot = SCNNode()
             pivot.simdPosition = center
-            pivot.addChildNode(SCNNode(geometry:wheel))
+            let tire = SCNNode(geometry:wheel)
+            if center.x < 0 { tire.simdEulerAngles.y = .pi }
+            pivot.addChildNode(tire)
             root.addChildNode(pivot)
             return pivot
         }

@@ -10,7 +10,9 @@ final class VehicleOcclusion {
 
         init(bounds: (min: SCNVector3, max: SCNVector3)) {
             let low = SIMD3<Float>(bounds.min), high = SIMD3<Float>(bounds.max)
-            center = (low+high)*0.5
+            // The rear apron kicks up above the flat underside.
+            let midpoint = (low+high)*0.5
+            center = SIMD3(midpoint.x,low.y,midpoint.z)
             extent = (high-low).xz*0.5
         }
     }
