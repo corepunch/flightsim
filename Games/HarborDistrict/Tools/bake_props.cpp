@@ -54,14 +54,14 @@ struct Scene {
         return index;
     }
 
-    bool blocked(int index,V origin,V dir,V inv) const {
+    bool blocked(int index,V origin,V dir,V inv,float reach) const {
         auto &node=nodes[index];
         V a=(node.lo-origin)*inv,b=(node.hi-origin)*inv;
         float enter=max(max(min(a.x,b.x),min(a.y,b.y)),max(0.f,min(a.z,b.z)));
         float leave=min(min(max(a.x,b.x),max(a.y,b.y)),max(a.z,b.z));
-        if(enter>leave) return false;
+        if(enter>leave || enter>=reach) return false;
         if(node.left>=0) {
-            return blocked(node.left,origin,dir,inv) || blocked(node.right,origin,dir,inv);
+            return blocked(node.left,origin,dir,inv,reach) || blocked(node.right,origin,dir,inv,reach);
         }
         for(int i=node.start;i<node.end;++i) {
             auto &t=triangles[i];
@@ -74,12 +74,12 @@ struct Scene {
             float v=dot(dir,q)/det;
             if(v<0 || u+v>1) continue;
             float d=dot(t.f,q)/det;
-            if(d>.0003f) return true;
+            if(d>.0003f && d<reach) return true;
         }
         return false;
     }
 
-    float visibility(V p,V n) const {
+    float visibility(V p,V n,bool local) const {
         constexpr int count=192;
         static const auto rays=[] {
             std::array<V,count> ray;
@@ -91,9 +91,10 @@ struct Scene {
         }();
         V u=unit(cross(n,std::abs(n.y)<.89f?V{0,1,0}:V{1,0,0})),v=cross(n,u);
         V origin=p+n*.0012f;
-        // A prop rests on an opaque horizontal plane. Downward rays always
-        // meet the plane, even under a tall desk. Keep their weight in the
-        // denominator so a vertical face sees half of an open hemisphere.
+        // The ground at y=0 is opaque in both modes. Buildings also get
+        // diffuse bounce from distant surfaces. Sample the ray length
+        // independently of direction for a soft three-metre falloff.
+        int sample=0;
         float open=0, total=0;
         for(V r:rays) {
             V d=u*r.x+v*r.y+n*r.z;
@@ -101,8 +102,9 @@ struct Scene {
             // directions. Mirror its weights for the blocked lower hemisphere.
             float weight=.2f+.8f*d.y*d.y;
             total+=weight;
-            if(d.y<=0) continue;
-            if(!blocked(0,origin,d,1.f/(d+1e-12f))) open+=weight;
+            float reach=local ? 3.f*((sample++*73)%count+.5f)/count : INFINITY;
+            if(d.y<=0 && (!local || origin.y+d.y*reach<=0)) continue;
+            if(!blocked(0,origin,d,1.f/(d+1e-12f),reach)) open+=weight;
         }
         return open/total;
     }
@@ -314,7 +316,7 @@ static void bake(std::vector<Face> &faces,int size,std::vector<unsigned char> &o
 
 // Shared texels describe only the finish. Trace every physical copy against
 // the complete assembly, including copies that do not own an atlas island.
-static bool vertex_visibility(unsigned count) {
+static bool vertex_visibility(unsigned count,bool local) {
     unsigned nf;
     if(!count || count>65536 || fread(&nf,sizeof nf,1,stdin)!=1 || !nf || nf>65535) return false;
     Scene scene;
@@ -330,7 +332,7 @@ static bool vertex_visibility(unsigned count) {
         float q[6];
         if(fread(q,sizeof q,1,stdin)!=1) return false;
         V p={q[0],q[1],q[2]},n={q[3],q[4],q[5]};
-        value=std::lround(255*scene.visibility(p,unit(n)));
+        value=std::lround(255*scene.visibility(p,unit(n),local));
     }
     return fwrite(shade.data(),1,count,stdout)==count;
 }
@@ -417,9 +419,10 @@ static bool tile() {
 }
 
 int main(int argc,char **argv) {
-    if(argc==2 && !std::strcmp(argv[1],"--visibility")) {
+    bool local=argc==2 && !std::strcmp(argv[1],"--building-visibility");
+    if(local || (argc==2 && !std::strcmp(argv[1],"--visibility"))) {
         unsigned count;
-        return fread(&count,sizeof count,1,stdin)==1 && vertex_visibility(count) ? 0 : 1;
+        return fread(&count,sizeof count,1,stdin)==1 && vertex_visibility(count,local) ? 0 : 1;
     }
     if(argc==2 && !std::strcmp(argv[1],"--tile")) return tile() ? 0 : 1;
     unsigned header[2];

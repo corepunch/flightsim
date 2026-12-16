@@ -7,6 +7,15 @@ and how the pieces share materials. Build original Harbor geometry,
 textures, graphics and arrangements. No reference game files are needed
 to build or run Harbor.
 
+## Filling stations
+
+The local world catalogue places each of `laepetrol1a`, `sw_gas01`,
+`ce_roadsidegas`, `nt_gasstation` and `des_ngassta` once. Their meshes span
+405–1,128 triangles. The separate `petrolpumpnew` has 328 triangles and
+40 placements. This supports fitting a station to its lot and reusing
+parts like dispensers within it. These counts describe the sampled models
+only. See [Bahía](../STREETS.md#bahía-filling-station) for the Harbor site.
+
 ## Next Harbor sets
 
 These are proposed first batches. The reference observations below guide
