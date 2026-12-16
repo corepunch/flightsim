@@ -206,6 +206,18 @@ class Mesh:
         self.parts = {}
         self.lookup = {}
         self.panel = None
+        self.panel_seams = {}
+        self.flank_normals = {}
+
+    def position(self,p):
+        return tuple(round(v,5) for v in self.style.fit(p))
+
+    def panel_seal(self,fixed,moving,out):
+        # Record the correspondence before articulation. The two leaves
+        # of a four-door body both refer to the same centre post.
+        for outer,inner in zip(fixed,moving):
+            self.panel_seams[self.position(inner)]=self.position(outer)
+        strip(self,"rubber",fixed,moving,out)
 
     def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None):
         p = [self.style.fit(point) for point in p]
@@ -322,6 +334,12 @@ def wheel_distance(z):
     return min(abs(z-a) for a in WHEEL_Z)
 
 
+def flank_x(z,y):
+    width,belt=section(z)
+    shoulder=belt-.158
+    return width-.003-.094*((shoulder-y)/(shoulder-.262))**2
+
+
 def side(z,s,low=.262):
     w,b=section(z)
     # Cut the opening out of a continuous curved flank. Every row below
@@ -330,8 +348,7 @@ def side(z,s,low=.262):
     flank=[]
     for f in (0,.33,.67,1):
         y=low+(shoulder-low)*f
-        inset=.094*((shoulder-y)/(shoulder-.262))**2
-        flank.append((s*(w-.003-inset),y,z))
+        flank.append((s*flank_x(z,y),y,z))
     return flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
 
 
@@ -359,7 +376,7 @@ def trimmed_side(style,z,s):
         trim=[profile[1]]*len(style.trim_rows())
     else:
         taper=clamp((wheel_distance(z)-ARCH_RADIUS)/.024)
-        trim=[(s*(side_x_at(z,y)+d*taper),y,z) for y,d in style.trim_rows()]
+        trim=[(s*(flank_x(z,y)+d*taper),y,z) for y,d in style.trim_rows()]
     return [profile[0],*trim,*profile[2:]]
 
 
@@ -501,7 +518,7 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
 def door_rim(mesh,s,edge,offset):
     """Leave a fixed rubber reveal between the body and the moving edge."""
     inner=[add(point,delta) for point,delta in zip(edge,offset)]
-    strip(mesh,"rubber",edge,inner,(s,0,0))
+    mesh.panel_seal(edge,inner,(s,0,0))
     return inner
 
 
@@ -540,7 +557,7 @@ def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
         inner_curves.append(inner)
         mesh.polygon("rubber",(row[-1],tip,inner[0],sides[i][-1]),(s,0,0))
     header=inner_curves[0]+inner_curves[1][::-1]
-    strip(mesh,"rubber",outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
+    mesh.panel_seal(outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
     for row,point in zip(sides,bottom):
         row[0]=point
     mesh.panel=mesh.style.door(s,start)
@@ -555,6 +572,48 @@ def flank(mesh,s,a,b,z,q):
     for i in range(len(a)-1):
         band=2<=i<=4 and on_sill
         mesh.polygon("molding" if band else "paint",(a[i],b[i],b[i+1],a[i+1]),(s,0,0))
+
+
+def shade_flank(mesh,s,row):
+    # Cutting the arch through the trim produces long, skinny triangles.
+    # Take tangents on the uninterrupted curved panel instead. Keep the
+    # actual bevel normals on the projecting black molding.
+    def sample(y,z):
+        return mesh.style.fit((s*flank_x(z,y),y,z))
+    for i,point in enumerate(row[:-3]):
+        x,y,z=point
+        if 2<=i<=5 and abs(x)>flank_x(z,y)+1e-6:
+            continue
+        key=mesh.position(point)
+        if key in mesh.flank_normals:
+            continue
+        dy=sub(sample(y+.001,z),sample(y-.001,z))
+        dz=sub(sample(y,z+.001),sample(y,z-.001))
+        mesh.flank_normals[key]=scale(cross(dy,dz),s)
+
+
+def hood_skin(mesh,rings):
+    # Keep the outer crown facets on the fenders. Inset the lid along
+    # the fitted surface so a short nose still has the same panel gap.
+    up=(0,1,0)
+    def inset(p,q):
+        return lerp(p,q,mesh.style.door_gap/math.dist(mesh.style.fit(p),mesh.style.fit(q)))
+
+    fixed=[row[1:-1] for row in rings]
+    lid=[row[:] for row in fixed]
+    for i,j in ((0,1),(-1,-2)):
+        strip(mesh,"paint",[row[i] for row in rings],[row[j] for row in rings],up)
+        lid[i]=[inset(p,q) for p,q in zip(fixed[i],fixed[j])]
+    for row in lid:
+        row[0]=inset(row[0],row[1])
+        row[-1]=inset(row[-1],row[-2])
+    for i in (0,-1):
+        mesh.panel_seal(fixed[i],lid[i],up)
+        mesh.panel_seal([row[i] for row in fixed],[row[i] for row in lid],up)
+    mesh.panel="hood"
+    for a,b in zip(lid,lid[1:]):
+        strip(mesh,"paint",a,b,up)
+    mesh.panel=None
 
 
 def shell(mesh,lod):
@@ -575,6 +634,9 @@ def shell(mesh,lod):
                 stations.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
     stations=sorted(stations)
     for s in (-1,1):
+        for z in stations:
+            if SECTIONS[2][0]<z<SECTIONS[-3][0]:
+                shade_flank(mesh,s,trimmed_side(style,z,s))
         for z,q in zip(stations,stations[1:]):
             if q>SECTIONS[-3][0]:
                 continue  # The rear corner already belongs to end_panels.
@@ -598,14 +660,11 @@ def shell(mesh,lod):
         distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
         return crown(x,y,z,.041*clamp(distance/.26))
 
-    for start,end,panel in ((SECTIONS[0][0],front,"hood"),(rear,SECTIONS[-1][0],None)):
-        mesh.panel=panel
-        rings=[deck(z) for z in [start]+[z for z in [SECTIONS[1][0],*stations,SECTIONS[-2][0]]
-                                        if start<z<end]+[end]]
-        for a,b in zip(rings,rings[1:]):
-            for i in range(len(a)-1):
-                mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
-    mesh.panel=None
+    decks=[SECTIONS[0][0],SECTIONS[1][0],*stations,SECTIONS[-2][0],SECTIONS[-1][0]]
+    hood_skin(mesh,[deck(z) for z in decks if z<=front])
+    trunk=[deck(z) for z in decks if z>=rear]
+    for a,b in zip(trunk,trunk[1:]):
+        strip(mesh,"paint",a,b,(0,1,0))
 
     # Each opening shares its post and roof vertices with its neighbours.
     start,end=style.roof_ends()
@@ -857,8 +916,9 @@ def weld_shell(mesh):
             for p,q,r in ((a,b,c),(b,c,a),(c,a,b)):
                 cosine=dot(unit(sub(q,p)),unit(sub(r,p)))
                 angle=math.acos(max(-1,min(1,cosine)))
-                target[p]=add(target.get(p,(0,0,0)),scale(normal,angle))
-    sums={**returns,**sums}
+                key=mesh.panel_seams.get(p,p)
+                target[key]=add(target.get(key,(0,0,0)),scale(normal,angle))
+    sums={**returns,**sums,**mesh.flank_normals}
     normals={p:tuple(round(v,5) for v in unit(n)) for p,n in sums.items()}
     for part in mesh.parts.values():
         if "shellIndexCount" not in part:
@@ -870,7 +930,7 @@ def weld_shell(mesh):
         remap=[]
         for i in range(len(ps)//3):
             p=tuple(ps[i*3:i*3+3])
-            n=normals.get(p,tuple(ns[i*3:i*3+3]))
+            n=normals.get(mesh.panel_seams.get(p,p),tuple(ns[i*3:i*3+3]))
             key=(p,n,tuple(uv[i*2:i*2+2]))
             remap.append(lookup.setdefault(key,len(lookup)))
         part["positions"]=[v for p,n,t in lookup for v in p]

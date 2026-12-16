@@ -253,6 +253,42 @@ class PanelSedan(unittest.TestCase):
             self.assertTrue(heights.issubset({y for x,y,z in belt if z<nose}))
             self.assertEqual(len(set(by_name["fascia"]["positions"][1::3])),2)
 
+    def check_seals(self,style,by_name):
+        # The lid must have a fixed seam on every boundary edge, including
+        # the two short runs across the nose and windshield.
+        body=by_name["body"]
+        hood=next(r for r in body["panels"] if r["name"]=="hood")
+        points=triples(body["positions"])
+        triangles=triples(body["indices"][hood["start"]:hood["end"]])
+        edges={(points[i],points[j]) for a,b,c in triangles for i,j in ((a,b),(b,c),(c,a))}
+        rim={(p,q) for p,q in edges if (q,p) not in edges}
+        rubber=by_name["rubber"]
+        fixed=triples(rubber["positions"])
+        seals=triples(rubber["indices"][:rubber["shellIndexCount"]])
+        self.assertTrue(rim)
+        links={}
+        for a,b,c in seals:
+            for i,j in ((a,b),(b,c),(c,a)):
+                links.setdefault(fixed[i],set()).add(fixed[j])
+        for p,q in rim:
+            self.assertIn(p,links[q])
+
+        normals={}
+        for part in by_name.values():
+            normals.update(zip(triples(part["positions"]),triples(part["normals"])))
+        def normal(p):
+            return normals[tuple(round(v,5) for v in style.fit(p))]
+        for s in (-1,1):
+            for start,end in zip(style.cuts,style.cuts[1:]):
+                for z in (start,end):
+                    move=cooker.door_offset(style,s,z,start,end)
+                    for p in cooker.trimmed_side(style,z,s)[1:]:
+                        self.assertEqual(normal(p),normal(cooker.add(p,move)))
+        for p,q in rim:
+            # Follow the short link from each lid sample to its fixed mate.
+            self.assertTrue(any(v!=q and math.dist(p,v)<style.door_gap*1.6 and
+                                normals[p]==normals[v] for v in links[p]))
+
     def check_arches(self,style,rubber,lod):
         # The transverse edges of the well run from the liner to the lip.
         # Measure the actual cooked opening, including sections under doors.
@@ -304,6 +340,7 @@ class PanelSedan(unittest.TestCase):
                         for x,material in (hits[0],hits[-1]):
                             self.assertEqual(material,"body" if style.cargo else "window")
                     self.check_arches(style,by_name["rubber"],lod)
+                    self.check_seals(style,by_name)
                     self.assertAlmostEqual(style.longitudinal(cooker.WHEEL_Z[1])-
                                            style.longitudinal(cooker.WHEEL_Z[0]),style.wheelbase)
 

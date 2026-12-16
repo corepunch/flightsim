@@ -28,9 +28,11 @@ stay level with the headlights around the corners. A full-width rear texture con
 banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 4,574 triangles and the distant model has 3,234, plus
-four rotating wheels. Both use a closed exterior with one angle-weighted
-normal per position across the material boundaries. The cooker records the
+The near model has 4,682 triangles and the distant model has 3,314, plus
+four rotating wheels. Both use a closed exterior with shared normals
+across material boundaries. The curved sides use surface tangents so
+wheel cutouts and trim cannot distort the door highlights. Elsewhere,
+face angles weight the contributions to each normal. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
 check verifies opposite edge pairs and connectivity through the floor,
 wheel wells, door sills and glass.
@@ -98,7 +100,9 @@ This creates `build/Vehicles/long-tail.json`. The game still loads
 
 All dimensions are metres. See `BodyStyle` for defaults and limits on
 body width, overhangs, roof, glass runs, lighting strips, bumpers, molding
-and door gaps. The default gap is 9 mm. The upper door corners and side
+and door gaps. The hood and doors share the 9 mm default
+gap. The outer fenders and seals stay fixed when the lid swings open.
+Paired vertices on either side of a seal share a shading normal. The upper door corners and side
 glass follow quadratic curves with four segments up close and two at
 distance. `door_corner_run` controls how far the outer bend extends along
 each post (135 mm by default, half that at the centre pillar). The fixed
@@ -130,7 +134,7 @@ bash Games/HarborDistrict/Tests/build-review.sh "$dir" VehicleLineup
 
 The four sheets show the front, side, rear and open driver door. The renderer
 also exercises all hinges on both meshes and saves individual distant views.
-The profiles produce 3,808–4,946 body triangles up close and 2,682–3,534
+The profiles produce 3,864–5,054 body triangles up close and 2,726–3,614
 at distance. All ten profiles use the stock sedan’s mesh format. Traffic physics stay unchanged.
 
 Use an entry's `profile` object alone with `--profile` to make a variation.
