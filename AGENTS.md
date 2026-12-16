@@ -63,9 +63,14 @@ tokens over the wire and expand them on each client.
   Content is data in `Games/<name>/` (see [Games/README.md](Games/README.md)).
 - Always delete unused assets when removing or replacing their last use.
   Check game data, tools, and reference projects before deleting shared assets.
-- Size textures for their in-game scale. Prefer the smallest image that preserves
-  the needed detail, and aim for power-of-two dimensions. For example, 256 × 512
-  is appropriate for the Dordogne 4 × 4 tree sheet.
+- **Check texture usage and size before adding or changing art.** Inspect the
+  UVs, repeat direction, area covered in metres and detail visible at gameplay
+  distance. Reuse shared textures and choose the smallest power-of-two dimensions
+  that preserve that detail. For example, 256 × 512 is appropriate for the
+  Dordogne 4 × 4 tree sheet. For a narrow strip, consider 64 × 256 with the
+  long axis following the strip. Use square tiles for surfaces that repeat equally
+  in both directions. Check the source, packaged and decoded dimensions, including
+  any loader resizing, and inspect the result up close and at a distance.
 - Configuration is cvars and commands ([CONSOLE.md](CONSOLE.md)), never
   environment variables or compile-time switches.
 - User-facing text goes through `L10n` and `Resources/Strings/<locale>.json`
