@@ -1,0 +1,123 @@
+import Foundation
+import simd
+
+enum GlassTests {
+    struct Site {
+        let key: Int
+        let plan: RegionalBuilding
+        let wall: RegionalBuilding.Wall
+        let bay: WindowBay
+        let piece: WindowBay.Rect
+        let near,axle,normal: Vec
+    }
+
+    static func site(_ world: World) throws -> Site {
+        let map = world.city
+        let cell = map.archive.cell(world.player.position)
+        // Find an accessible, subdivided opening in the actual starting district.
+        for dz in -1...1 {
+            for dx in -1...1 {
+                let key = (cell.y+dz)*60+cell.x+dx
+                for plan in try map.architecture.plans(key) {
+                    for wall in plan.walls {
+                        guard let front = wall.front, !front.arcade else { continue }
+                        let normal = Vec(wall.along.y,-wall.along.x)
+                        for opening in front.openings where opening.layout<12 {
+                            let bay = WindowBay.front(opening,front.lintel)
+                            let pieces = bay.panes()
+                            guard pieces.count>1 else { continue }
+                            for piece in pieces where piece.width>0.35 {
+                                let contact = wall.start+wall.along*piece.center.x
+                                let near = contact+normal*0.57
+                                let shoulder = map.bed(near)+1.32
+                                let axle = contact+normal*2.39
+                                guard world.clear(near,radius:0.38), world.clear(axle,radius:1.04),
+                                      world.clear(axle-normal*1.43,radius:0.9),
+                                      world.clear(axle+normal*1.43,radius:0.9),
+                                      piece.contains([piece.center.x,shoulder]),
+                                      piece.contains([piece.center.x,map.bed(axle)+1.05]) else { continue }
+                                return Site(key:key,plan:plan,wall:wall,bay:bay,piece:piece,
+                                            near:near,axle:axle,normal:normal)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        preconditionFailure("Missing accessible split window")
+    }
+
+    static func check(_ missions: Data) throws {
+        let world = try World(content:missions)
+        let site = try site(world)
+        let key = site.key, plan = site.plan, wall = site.wall, bay = site.bay, piece = site.piece
+        let near = site.near, axle = site.axle, normal = site.normal
+        let dt: Float = 1/60
+        func tap(_ intent: Intent) {
+            _ = world.tick(intent,dt:dt)
+            for _ in 0..<26 { _ = world.tick(Intent(),dt:dt) }
+        }
+        let split = WindowBay(rect:.init(l:0,r:2,b:0,t:1.6),depth:1)
+        let panes = split.panes()
+        precondition(panes.count==2 && !panes.contains { $0.contains([1,0.8]) })
+        world.player.position = axle
+        world.cameraYaw = bearing(-normal)
+        tap(Intent(shutter:true))
+        precondition(world.windows.hits.isEmpty)
+        world.player.position = near
+        world.cameraYaw = bearing(normal)
+        tap(Intent(shutter:true))
+        world.cameraYaw = bearing(-normal)
+        world.photoMode = true
+        precondition(world.tick(Intent(shutter:true),dt:dt).photoTaken)
+        world.photoMode = false
+        tap(Intent(shutter:true,jump:true))
+        for _ in 0..<36 { _ = world.tick(Intent(),dt:dt) }
+        precondition(world.windows.hits.isEmpty)
+        _ = world.tick(Intent(shutter:true),dt:dt)
+        precondition(world.player.swing != nil && world.windows.hits.isEmpty)
+        for _ in 0..<26 { _ = world.tick(Intent(),dt:dt) }
+        let id = bay.id(wall)
+        guard let damage = world.windows.cells[key] else { fatalError("Miss at \(near)") }
+        precondition(damage[id]==[piece] && world.windows.hits.count==1)
+        tap(Intent(shutter:true))
+        precondition(world.windows.hits.count==1 && world.player.swing==nil)
+        let hit = world.windows.hits[0]
+        let chips = CityBatch()
+        hit.debris(chips,age:0.16)
+        precondition(chips.mesh()?.groups.first?.indices.count == 24*2*12)
+        for level in [BuildingDetail.close,.flat] {
+            let intact = RegionalGeometry([plan],level)
+            let broken = RegionalGeometry([plan],levels:[level],broken:damage)
+            let groups = broken.street!.groups
+            precondition(groups.contains { $0.slot==CityMesh.windowRecess })
+            precondition(groups.contains { $0.slot==(level == .flat ? CityMesh.streetWindow : 45) })
+            precondition(broken.street!.vertices != intact.street!.vertices)
+        }
+        // Break a second pane in the same frame and check that both holes
+        // survive a fresh decode from the map archive.
+        let adjacent = bay.panes().first { $0 != piece && $0.width>0.05 && $0.height>0.05 }!
+        let start = wall.start+wall.along*adjacent.center.x+normal*0.57
+        var accumulated = world.windows
+        accumulated.strike(city:world.city,origin:start,direction:-normal,reach:0.95,
+                           height:adjacent.center.y,time:world.elapsed)
+        precondition(accumulated.cells[key]?[id] == [piece,adjacent])
+        let reloaded = try world.city.architecture.plans(key)
+        let reload = RegionalGeometry(reloaded,levels:Array(repeating:.close,count:reloaded.count),
+                                      broken:accumulated.cells[key]!)
+        precondition(reload.street!.groups.contains { $0.slot==CityMesh.windowRecess })
+        let car = Car(id:"kuruma",position:axle,yaw:bearing(-normal),style:0)
+        let other = try World(content:missions)
+        other.cars = [car]
+        other.player.position = axle
+        _ = other.tick(Intent(interact:true),dt:dt)
+        other.cars[0].speed = 2
+        for _ in 0..<4 { _ = other.tick(Intent(),dt:dt) }
+        precondition(other.windows.hits.isEmpty)
+        other.cars[0].position = axle
+        other.cars[0].speed = 9
+        _ = other.tick(Intent(),dt:dt)
+        precondition(other.cars[0].speed<0 && other.windows.cells[key]?[id]==[piece])
+        print("PASS: range, frame, two panes, repeat, photo, jump, LODs, reload and car at \(near)")
+    }
+}

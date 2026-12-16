@@ -167,9 +167,10 @@ final class HarborPedestrian {
 
     private var shorePose: ShorePose?
 
-    func apply(gait: Pedestrian.Gait, speed: Float, jump: Pedestrian.Jump? = nil, dt: Float = 0,
+    func apply(gait: Pedestrian.Gait, speed: Float, jump: Pedestrian.Jump? = nil,
+               swing: Pedestrian.Swing? = nil, dt: Float = 0,
                swim: Float = 0, sitting: Bool = false, time: Float = 0, helm: Float? = nil) {
-        if swim > 0 || sitting || helm != nil {
+        if swim > 0 || sitting || helm != nil || swing != nil {
             if shorePose == nil {
                 for motion in players.keys { skeleton.removeAnimation(forKey:key(motion)) }
                 players.removeAll()
@@ -177,7 +178,7 @@ final class HarborPedestrian {
                 current = nil
                 shorePose = ShorePose(skeleton)
             }
-            shorePose?.pose(swim:swim,moving:min(1,speed/2),sitting:sitting,time:time,helm:helm)
+            shorePose?.pose(swim:swim,moving:min(1,speed/2),sitting:sitting,time:time,helm:helm,swing:swing)
             return
         }
         if let shorePose {
@@ -218,6 +219,7 @@ final class HarborPedestrian {
 /// water as the hips pitch forward and the arms sweep out and recover.
 private final class ShorePose {
     private var joints = [String:(node:SCNNode,rest:simd_quatf)]()
+    private var punching = false
 
     init(_ skeleton: SCNNode) {
         skeleton.enumerateChildNodes { node,_ in
@@ -229,9 +231,37 @@ private final class ShorePose {
         for joint in joints.values { joint.node.simdOrientation = joint.rest }
     }
 
-    func pose(swim: Float, moving: Float, sitting: Bool, time: Float, helm: Float?) {
+    func pose(swim: Float, moving: Float, sitting: Bool, time: Float, helm: Float?, swing: Pedestrian.Swing?) {
         func bend(_ name: String,_ angle: Float) {
             joints[name]?.node.simdOrientation = simd_quatf(angle:angle,axis:[1,0,0])
+        }
+        if punching != (swing != nil) {
+            restore()
+            punching = swing != nil
+        }
+        if let swing {
+            let reach = swing.extensionRatio
+            let turn = 0.48*reach
+            let twist = simd_quatf(angle:turn,axis:[0,1,0])
+            joints["Spine"]?.node.simdOrientation = twist * simd_quatf(angle:0.16*reach,axis:[1,0,0])
+            joints["Head"]?.node.simdOrientation = twist.inverse
+            for (prefix,side) in [("Left",Float(1)),("Right",Float(-1))] {
+                let t: Float = side<0 ? reach : 0
+                let aim = SIMD3<Float>(0.22*side,-0.83+0.78*t,0.22+0.78*t)
+                let arm = simd_quatf(from:SIMD3<Float>(side,0,0),to:simd_normalize(aim))
+                let bend = simd_quatf(angle:-1.22*(1-t),axis:[1,0,0])
+                joints[prefix+"Arm"]?.node.simdOrientation = twist.inverse * arm
+                joints[prefix+"ForeArm"]?.node.simdOrientation = arm.inverse * bend * arm
+                for finger in ["Index","Middle","Ring","Pinky"] {
+                    for i in 1...3 {
+                        let name = prefix+"Hand"+finger+String(i)
+                        if let joint = joints[name] {
+                            joint.node.simdOrientation = joint.rest * simd_quatf(angle:-side*1.1,axis:[0,0,1])
+                        }
+                    }
+                }
+            }
+            return
         }
         let cycle = time*4.5
         let reach = (1+cos(cycle))*0.5
