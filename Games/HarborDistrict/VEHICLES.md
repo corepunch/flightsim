@@ -319,11 +319,12 @@ wheel and cell index to `finishes.json`.
 
 ### Road wear
 
-`VehicleArt.Wear` selects clean, dusty, worn or rusty paint. The session
-seed gives unprotected cars a 25%, 37.5%, 25% or 12.5% chance of each
-condition respectively. Police, taxi, hotel and airport shuttle liveries
-always use a clean finish. Pass `--wear` to the lineup renderer for
-a four-way comparison on the same van.
+`VehicleArt.Wear` selects clean, dusty, worn or rusty paint. Each group
+of eight ambient styles has two rusty private cars, three other private
+cars and three service cars. The session seed selects the company, paint
+and wheels. Police, taxi, hotel and airport shuttle liveries stay clean.
+The two mission cars are unmarked, one dusty and one worn. Pass `--wear`
+to the lineup renderer for a four-way comparison on the same van.
 
 The material takes its grain from the existing 256 px runtime tile
 [Concrete Wall 006](FACADES.md), sampled in panel metres. The wheel

@@ -130,6 +130,12 @@ import CoreGraphics
         precondition(sedan.near.childNodes.contains { $0.simdOrientation.angle > 0.1 })
         p.setOpening(0,for:.hood,on:sedan)
         precondition(VehicleBudget(testRoot).sections == cost.sections)
+        let block = (0..<8).map { i in
+            VehicleArt.Finish(car:Car(id:"parked-\(i)",position:.zero,style:i+2))
+        }
+        precondition(block.filter { $0.livery != nil }.count==3)
+        precondition(block.filter { $0.wear == .rusty }.count==2)
+        precondition(Set(block.map(\.wear)) == Set(VehicleArt.Wear.allCases))
         let liveries = VehicleArt.Livery.allCases
         precondition(liveries.count == 16 && Set(liveries.map(\.paint)).count == liveries.count)
         for livery in liveries {

@@ -528,22 +528,23 @@ final class VehicleArt {
             float sill = panelPoint.y-(2.0*r-0.418);
             float lip = length(float2(nearest,max(0.0,panelPoint.y-r)))-1.13235*r;
             float side = smoothstep(0.65,0.82,abs(panelPoint.x));
-            float arch = side*(1.0-smoothstep(0.0,0.11,abs(lip)));
-            float low = 1.0-smoothstep(0.0,0.55,sill);
-            float edge = max(arch,1.0-smoothstep(0.0,0.10,sill));
+            float arch = side*(1.0-smoothstep(0.02,0.19,abs(lip)));
+            float low = 1.0-smoothstep(0.06,0.78,sill);
+            float edge = max(arch,1.0-smoothstep(0.04,0.24,sill));
             float2 uv = float2(panelPoint.z + 0.63*panelPoint.x,panelPoint.y);
             uv += float2(0.73,0.39)*age;
             float broad = roadGrain.sample(roadSampler,uv*float2(0.68,0.94)).g;
             float fine = roadGrain.sample(roadSampler,uv*2.7).g;
             float grit = saturate(0.5+3.0*(broad-fine)/max(0.08,broad+fine));
             float spray = side*(1.0-smoothstep(0.0,0.34,abs(lip)));
-            float dirt = age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
+            // Retain a layer of road film when distant mip levels average out the grain.
+            float dirt = age*saturate(0.15+0.83*low+0.46*spray+0.24*edge)*(0.36+0.64*grit);
             float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,dust,dirt);
             float flakes = roadGrain.sample(roadSampler,uv*float2(6.7,5.3)).g;
             float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));
-            float corrosion = smoothstep(0.48,1.0,age)*smoothstep(0.68,0.94,grit*0.40+edge*0.47+pits*0.18);
-            float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.34,0.078,0.015),pits);
+            float corrosion = smoothstep(0.48,1.0,age)*smoothstep(0.55,0.85,grit*0.36+edge*0.57+pits*0.22+low*0.12);
+            float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.47,0.105,0.018),pits);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,oxide,corrosion);
             float polish = (1.0-0.72*age)*(1.0-saturate(dirt+corrosion));
             _surface.specular.rgb *= polish;
@@ -569,6 +570,12 @@ final class VehicleArt {
         let livery: Livery?
         let wear: Wear
 
+        // Keep a mix of private and service finishes even on a short block.
+        private static let mix: [(wear: Wear, marked: Bool)] = [
+            (.rusty,false), (.worn,true), (.dusty,false), (.clean,false),
+            (.dusty,true), (.worn,false), (.rusty,false), (.clean,true)
+        ]
+
         // Swift seeds its hash per process. A streamed car recovers the
         // same finish for this session, even after leaving view.
         init(car: Car) {
@@ -576,12 +583,14 @@ final class VehicleArt {
             hash.combine(car.id)
             hash.combine(car.style)
             let seed = UInt(bitPattern:hash.finalize())
-            // Leave quest cars unmarked. One in four civilian vehicles
-            // advertises a service, with wheels drawn independently.
-            let roll = Int((seed >> 16) % UInt(4*Livery.allCases.count))
-            livery = car.style>=2 ? Livery(rawValue:roll) : nil
-            let conditions: [Wear] = [.clean,.clean,.dusty,.dusty,.dusty,.worn,.worn,.rusty]
-            wear = conditions[Int((seed >> 24) % UInt(conditions.count))].allowed(for:livery)
+            if car.style<2 {
+                livery = nil
+                wear = car.style==0 ? .dusty : .worn
+            } else {
+                let slot = Self.mix[(car.style-2) % Self.mix.count]
+                livery = slot.marked ? Livery.allCases[Int((seed >> 16) % UInt(Livery.allCases.count))] : nil
+                wear = slot.wear.allowed(for:livery)
+            }
             paint = livery?.paint ?? Paint.traffic[Int(seed % UInt(Paint.traffic.count))]
             disc = Int((seed / UInt(Paint.traffic.count)) % UInt(VehicleArt.discCount))
         }
