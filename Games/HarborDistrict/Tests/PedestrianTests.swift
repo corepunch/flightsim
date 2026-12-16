@@ -153,10 +153,26 @@ struct PedestrianTests {
         let car = world.cars[0]
         world.cars.reverse()
         var opened = false, closed = false
+        var deepest: Float = 0
         for _ in 0..<420 {
             guard let entry = world.carEntry else { break }
             precondition(world.player.jump == nil && !world.photoMode && world.occupiedCar == nil)
             precondition(world.missions.stepIndex == 0 && world.ridersInCurrentCar.isEmpty)
+            let ride = world.physics.ride(for:car.id)
+            if let ride {
+                precondition((entry.progress ?? 0) >= 0.6)
+                let left = ride.body * SIMD4<Float>(-0.8,0,0,1)
+                let right = ride.body * SIMD4<Float>(0.8,0,0,1)
+                if left.y < deepest {
+                    deepest = left.y
+                    precondition(left.y < right.y)
+                }
+                for (hub,center) in zip(ride.wheels,Car.centers) {
+                    precondition(simd_distance(hub.columns.3,SIMD4<Float>(center,1))<0.01)
+                }
+            } else {
+                precondition((entry.progress ?? 0) < 0.6)
+            }
             if let sample = entry.sample {
                 precondition(distance(world.player.position,car.worldPoint(sample.offset))<0.001)
                 precondition(abs(shortAngle(world.player.yaw-car.yaw - .pi/2))<0.001)
@@ -168,6 +184,12 @@ struct PedestrianTests {
         precondition(opened && closed && world.currentCar?.position == car.position)
         precondition(world.driverPose?.progress == 1 && world.driverPose?.sample.opening == 0)
         _ = world.tick(tap,dt:dt)
+        let settled = world.physics.ride(for:car.id)!.body
+        let left = (settled * SIMD4<Float>(-0.8,0,0,1)).y
+        let right = (settled * SIMD4<Float>(0.8,0,0,1)).y
+        precondition(deepest < left-0.005 && left < right-0.003 && right < 0)
+        // 120 kg on four 46.4 kN/m springs gives 6.34 mm mean compression.
+        precondition(abs(settled.columns.3.y + 0.00634)<0.002)
         precondition(world.occupiedCar == "kuruma" && world.player.jump == nil)
         print("PASS: stationary and moving jumps land once, retain collision and preserve the photo shutter.")
     }

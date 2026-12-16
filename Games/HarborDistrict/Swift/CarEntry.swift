@@ -71,6 +71,9 @@ struct CarEntry {
     private(set) var sample: Sample?
     private static let duration: Float = 35/15
 
+    /// The hips reach the cushion at sample 21, before the door shuts.
+    var onSeat: Bool { (progress ?? 0) >= 21.0/35 }
+
     /// Begin pulling back to chase distance once the driver is inside.
     var chaseBlend: Float {
         let t = clamp(((progress ?? 0)-0.66)/0.34,0,1)
