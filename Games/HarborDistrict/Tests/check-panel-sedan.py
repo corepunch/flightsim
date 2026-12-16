@@ -160,19 +160,48 @@ class PanelSedan(unittest.TestCase):
         self.assertTrue(any(y>1.19 for x,y,z in seats))
         self.assertGreaterEqual(min(cooker.dot(normal,cooker.sub(a,p)) for p in seats),.0319)
 
+    def check_corners(self,parts,style,lod):
+        # Trace the exposed edges of each moving frame and pane in profile.
+        # A square corner concentrates the whole turn at one vertex.
+        for part in parts:
+            if part["material"] not in ("window","body"):
+                continue
+            rounded=set()
+            points=triples(part["positions"])
+            for panel in part["panels"]:
+                if panel["name"]=="hood":
+                    continue
+                indices=part["indices"][panel["start"]:panel["end"]]
+                edges={(a,b) for i,j,k in triples(indices) for a,b in ((i,j),(j,k),(k,i))}
+                boundary={a:b for a,b in edges if (b,a) not in edges}
+                turns=[]
+                for a,b in boundary.items():
+                    if points[b][1]<style.roof_height-.22:
+                        continue
+                    c=boundary[b]
+                    u=cooker.unit(cooker.sub(points[b],points[a]))
+                    v=cooker.unit(cooker.sub(points[c],points[b]))
+                    turns.append(cooker.dot(u,v))
+                if turns:
+                    self.assertGreater(min(turns),math.cos(math.radians(70 if lod else 42)))
+                    rounded.add(panel["name"])
+            self.assertEqual(rounded,{"frontLeft","frontRight","rearLeft","rearRight"})
+
     def test_profiles(self):
         with self.assertRaises(ValueError):
             cooker.BodyStyle(door_gap=0)
-        low=cooker.BodyStyle(roof_height=1.40,backlight_run=.56,width=1.82,nose_length=.78,
-                             door_gap=.012,bumper_depth=.05,molding_width=.085)
-        high=cooker.BodyStyle(roof_height=1.66,roof_width=1.49,width=2.02,tail_length=1.29,
-                              door_gap=.004,taillamp_height=.225,molding_height=.535)
+        low=cooker.BodyStyle(roof_height=1.40,windshield_run=.36,backlight_run=.56,width=1.82,nose_length=.78,
+                             door_gap=.012,door_corner_run=.09,bumper_depth=.05,molding_width=.085)
+        high=cooker.BodyStyle(roof_height=1.66,windshield_run=.68,backlight_run=.24,
+                              roof_width=1.49,width=2.02,tail_length=1.29,
+                              door_gap=.004,door_corner_run=.17,taillamp_height=.225,molding_height=.535)
         for style in (low,high):
             for lod in (False,True):
                 parts=cooker.render_mesh(lod,style)
                 self.check_shell(parts)
                 self.check_clearance({p["material"]:p for p in parts})
                 self.check_gaps(parts,style)
+                self.check_corners(parts,style,lod)
 
     def check_gaps(self,parts,style):
         # Rays on either side of each cut must hit the same sheet again
@@ -227,6 +256,7 @@ class PanelSedan(unittest.TestCase):
             self.check_shell(parts)
             self.check_panels(parts)
             self.check_gaps(parts,cooker.BodyStyle())
+            self.check_corners(parts,cooker.BodyStyle(),lod=="farParts")
             for part in parts:
                 n=len(part["positions"])//3
                 self.assertEqual(len(part["normals"]),3*n)

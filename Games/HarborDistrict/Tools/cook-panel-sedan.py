@@ -79,6 +79,7 @@ class BodyStyle:
     molding_width: float = metres(.071,.045,.085)
     molding_depth: float = metres(.019,.008,.028)
     door_gap: float = metres(.009,.004,.012)
+    door_corner_run: float = metres(.135,.09,.17)
 
     def __post_init__(self):
         for dimension in fields(self):
@@ -351,28 +352,78 @@ def bilinear(quad,u,v):
     return lerp(lerp(a,b,u),lerp(d,c,u),v)
 
 
-def framed_glass(mesh, bottom, top, out, gaps, shift):
-    """Bridge every deck and roof vertex to the four corners of an inset pane."""
-    poly=(bottom[0],bottom[-1],top[-1],top[0])
-    u,v=gaps
-    inside=[bilinear(poly,a,b) for a,b in ((u,v),(1-u,v),(1-u,1-v),(u,1-v))]
+def frame_edge(mesh,edge,a,b,out):
+    mid=len(edge)//2
+    for k,(p,q) in enumerate(zip(edge,edge[1:])):
+        mesh.polygon("paint",(p,q,a if k<mid else b),out)
+    mesh.polygon("paint",(edge[mid],b,a),out)
+
+
+def pane(mesh,inside,out,shift):
     inset=[sub(p,scale(out,shift)) for p in inside]
-    for i,edge in enumerate((bottom,poly[1:3],top[::-1],(poly[3],poly[0]))):
-        j=(i+1)%4
-        mid=len(edge)//2
-        for k,(a,b) in enumerate(zip(edge,edge[1:])):
-            mesh.polygon("paint",(a,b,inside[i if k<mid else j]),out)
-        mesh.polygon("paint",(edge[mid],inside[j],inside[i]),out)
-        lip=scale(add(sub(inside[i],poly[i]),sub(inside[j],poly[j])),.5)
-        mesh.polygon("rubber",(inside[i],inside[j],inset[j],inset[i]),lip)
+    for i,a in enumerate(inside):
+        j=(i+1)%len(inside)
+        edge=sub(inside[j],a)
+        lip=cross(edge,out)
+        if dot(lip,sub(inside[(j+1)%len(inside)],a))<0:
+            lip=scale(lip,-1)
+        mesh.polygon("rubber",(a,inside[j],inset[j],inset[i]),lip)
     mesh.polygon("window",inset,out)
+
+
+def framed_glass(mesh,bottom,top,out,posts):
+    """The windshield and backlight share their outer posts with the doors."""
+    poly=(bottom[0],bottom[-1],top[-1],top[0])
+    inside=[bilinear(poly,a,b) for a,b in ((.055,.15),(.945,.15),(.945,.85),(.055,.85))]
+    edges=(bottom,(poly[1],posts[1],poly[2]),top[::-1],(poly[3],posts[0],poly[0]))
+    for i,edge in enumerate(edges):
+        frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
+    pane(mesh,inside,out,.013)
+
+
+def arc(start,corner,end,steps):
+    """Quadratic fillet tangent to the post and the roof rail."""
+    points=[]
+    for i in range(steps+1):
+        t=i/steps
+        points.append(lerp(lerp(start,corner,t),lerp(corner,end,t),t))
+    return points
+
+
+def along(origin,target,run):
+    return add(origin,scale(unit(sub(target,origin)),run))
+
+
+def strip(mesh,tile,outer,inner,out):
+    for a,b,c,d in zip(outer,outer[1:],inner[1:],inner):
+        mesh.polygon(tile,(a,b,c,d),out)
+
+
+def door_glass(mesh,s,bottom,peaks,header,steps):
+    # The glass follows the door contour with a smaller inner bend. Pair
+    # the samples so each painted corner stays the same width around it.
+    out=(s,.25,0)
+    poly=(bottom[0],bottom[-1],peaks[-1],peaks[0])
+    foot=[bilinear(poly,u,.089) for u in (.05,.95)]
+    head=[bilinear(poly,u,.911) for u in (.05,.95)]
+    curves=[]
+    for i,j in ((0,-1),(-1,0)):
+        run=.65*math.dist(header[i],peaks[i])
+        start=along(head[i],foot[i],run)
+        end=along(head[i],head[j],run)
+        curves.append(arc(start,head[i],end,steps))
+    inside=curves[0]+curves[1][::-1]
+    frame_edge(mesh,bottom,*foot,out)
+    for i in (0,-1):
+        mesh.polygon("paint",(bottom[i],header[i],inside[i],foot[i]),out)
+    strip(mesh,"paint",header,inside,out)
+    pane(mesh,[*foot,*inside[::-1]],out,.012)
 
 
 def door_rim(mesh,s,edge,offset):
     """Leave a fixed rubber reveal between the body and the moving edge."""
     inner=[add(point,delta) for point,delta in zip(edge,offset)]
-    for a,b,c,d in zip(edge,edge[1:],inner[1:],inner):
-        mesh.polygon("rubber",(a,b,c,d),(s,0,0))
+    strip(mesh,"rubber",edge,inner,(s,0,0))
     return inner
 
 
@@ -383,7 +434,7 @@ def door_offset(style,s,z,start,end):
     return (s*.0015,0,dz*.5 if z==DOOR_CUTS[1] else dz)
 
 
-def door_skin(mesh,s,stations,rails,start,end):
+def door_skin(mesh,s,stations,rails,start,end,lod,peaks):
     cuts=[z for z in stations if start<=z<=end]
     gap=mesh.style.door_gap
     sides=[trimmed_side(mesh.style,z,s) for z in cuts]
@@ -392,19 +443,32 @@ def door_skin(mesh,s,stations,rails,start,end):
     # The reveal follows the wheel opening, both pillars and the roof.
     # The edges coincide at their corners, including the molding bevels.
     bottom=door_rim(mesh,s,[row[0] for row in sides],[add(d,(0,gap,0)) for d in offsets])
-    rail_offsets=[offsets[0]]+[(s*.0015,0,0)]*(len(top)-2)+[offsets[-1]]
-    header=door_rim(mesh,s,top,[add(d,(0,-gap,0)) for d in rail_offsets])
-    for i in (0,-1):
+    steps=2 if lod else 4
+    outer_curves=[]
+    inner_curves=[]
+    inner_peaks=[]
+    for i,j,z in ((0,1,start),(-1,-2,end)):
         row=sides[i]
         move=offsets[i]
-        sides[i]=door_rim(mesh,s,row+[top[i]],[add(move,(0,gap,0))]+[move]*(len(row)-1)+
-                          [add(move,(0,-gap,0))])[:-1]
+        run=mesh.style.door_corner_run*(.5 if z==DOOR_CUTS[1] else 1)
+        tip=along(peaks[i],row[-1],run)
+        sides[i]=door_rim(mesh,s,row,[add(move,(0,gap,0))]+[move]*(len(row)-1))
+        outer=arc(tip,peaks[i],top[j],steps)
+        mesh.polygon("paint",[top[i],*outer],(s,0,0))
+        peak=add(peaks[i],add(move,(0,-gap,0)))
+        inner_peaks.append(peak)
+        inner=arc(add(tip,move),peak,add(top[j],(s*.0015,-gap,0)),steps)
+        outer_curves.append(outer)
+        inner_curves.append(inner)
+        mesh.polygon("rubber",(row[-1],tip,inner[0],sides[i][-1]),(s,0,0))
+    header=inner_curves[0]+inner_curves[1][::-1]
+    strip(mesh,"rubber",outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
     for row,point in zip(sides,bottom):
         row[0]=point
     mesh.panel=door(s,start)
     for a,b,z,q in zip(sides,sides[1:],cuts,cuts[1:]):
         flank(mesh,s,a,b,z,q)
-    framed_glass(mesh,[row[-1] for row in sides],header,(s,.25,0),(.05,.089),.012)
+    door_glass(mesh,s,[row[-1] for row in sides],inner_peaks,header,steps)
     mesh.panel=None
 
 
@@ -453,20 +517,35 @@ def shell(mesh,lod):
                 mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
     mesh.panel=None
 
-    profile=((0,0),(.09,.031),(.34,.051),(.48,.054),(.68,.051),(.91,.031),(1,0))
-    if lod:
-        profile=((0,0),(.21,.045),(.48,.054),(.79,.045),(1,0))
     start,end=mesh.style.roof_ends()
+    # Reserve straight sections between the bends even on a short roof.
+    span=end[2]-start[2]
+    run=min(.17,mesh.style.door_corner_run/span)
+    # Changing the windshield slopes can put the roof midpoint far from
+    # the door cut. Limit the centre post lean to keep both bends gradual.
+    lean=.19*(start[1]-side(middle,1)[-1][1])
+    joint=max((middle-lean-start[2])/span,min(.48,(middle+lean-start[2])/span))
+    profile=((0,0),(run,.034),(joint-run/2,.053),(joint,.054),
+             (joint+run/2,.053),(1-run,.034),(1,0))
     roof=[crown(*lerp(start,end,t),rise) for t,rise in profile]
+    split=len(roof)//2
+    # Roll the metal inward above each post. Keep the original intersection
+    # as a tangent control point so the seal flows into the straight rail.
+    corners={}
+    for i in (0,split,-1):
+        for s,j in ((-1,0),(1,-1)):
+            corners[i,s]=roof[i][j]
+            roof[i][j]=add(roof[i][j],(-s*.030,0,0))
     for a,b in zip(roof,roof[1:]):
         for i in range(len(a)-1):
             mesh.polygon("paint",(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
-    for z,rail,sign in ((front,roof[0],-1),(rear,roof[-1],1)):
-        framed_glass(mesh,deck(z),rail,(0,.55,sign),(.055,.15),.013)
-    split=len(roof)//2
+    for z,index,sign in ((front,0,-1),(rear,-1,1)):
+        base=deck(z)
+        posts=[along(corners[index,s],base[i],mesh.style.door_corner_run) for i,s in ((0,-1),(-1,1))]
+        framed_glass(mesh,base,roof[index],(0,.55,sign),posts)
     for s in (-1,1):
-        for start,end,rails in ((front,middle,roof[:split+1]),(middle,rear,roof[split:])):
-            door_skin(mesh,s,stations,rails,start,end)
+        door_skin(mesh,s,stations,roof[:split+1],front,middle,lod,(corners[0,s],corners[split,s]))
+        door_skin(mesh,s,stations,roof[split:],middle,rear,lod,(corners[split,s],corners[-1,s]))
 
 
 def engine_bay(mesh):

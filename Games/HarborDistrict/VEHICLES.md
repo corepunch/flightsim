@@ -26,7 +26,7 @@ stay level with the headlights around the corners. A full-width rear texture con
 banks of red lenses, reversing lamps, divider and recessed plate. Bake contact AO for each detail
 level with its own shell, the tire volumes and an opaque floor.
 
-The near model has 3,992 triangles and the distant model has 2,794, plus
+The near model has 4,228 triangles and the distant model has 2,938, plus
 four rotating wheels. Both use a closed exterior with one angle-weighted
 normal per position across the material boundaries. The cooker records the
 exterior index count before adding cabin fittings and trim. The geometry
@@ -96,8 +96,14 @@ This creates `build/Vehicles/long-tail.json`. The game still loads
 
 All dimensions are metres. See `BodyStyle` for defaults and limits on
 body width, overhangs, roof, glass runs, lighting strips, bumpers, molding
-and door gaps. The default gap is 9 mm. The rear seat is fitted to the
-inside plane of the rear window with 32 mm clearance for the headrests.
+and door gaps. The default gap is 9 mm. The upper door corners and side
+glass follow quadratic curves with four segments up close and two at
+distance. `door_corner_run` controls how far the outer bend extends along
+each post (135 mm by default, half that at the centre pillar). The fixed
+roof rolls into the seal while the curved frame and glass move together.
+
+The rear seat is fitted to the inside plane of the rear window with
+32 mm clearance for the headrests.
 
 The 512 × 128 sedan sheet has four-pixel gutters. VehicleArt reads it
 without resizing and crops both 248 × 40 strips before mip generation.
