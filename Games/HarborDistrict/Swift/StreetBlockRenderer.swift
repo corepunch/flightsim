@@ -59,7 +59,7 @@ enum StreetBlockRenderer {
 
     // Both the city bed and authored road overlays sample the same weather
     // field. Grade the diffuse reflectance before the scene applies light.
-    private enum Pattern { case lanes, marking, yellow, cycle, lot, asphaltLot }
+    private enum Pattern { case lanes, marking, yellow, lot, asphaltLot }
 
     private static func roadMaterial(_ pattern: Pattern) -> SCNMaterial {
         let mat = material("asphalt",file:"asphalt.jpg",
@@ -68,7 +68,7 @@ enum StreetBlockRenderer {
         let trafficPattern: String
         var arguments = "", finish = ""
         switch pattern {
-        case .lanes, .marking, .yellow, .cycle, .lot, .asphaltLot:
+        case .lanes, .marking, .yellow, .lot, .asphaltLot:
             // Mirror alternate lanes so both sides of each boundary sample
             // the same edge. Crossings fade back to the shared mineral bed.
             let tar = SCNMaterialProperty(contents:mat.diffuse.contents!)
@@ -115,8 +115,6 @@ enum StreetBlockRenderer {
                 float neutral = dot(coarse,float3(0.2126,0.7152,0.0722))*0.40+0.155;
                 _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(neutral)*grade,\(pattern == .lot ? "0.72" : "0.12"));
                 """
-            } else if pattern == .cycle {
-                finish = "_surface.diffuse.rgb *= mix(float3(0.76,0.15,0.10),float3(0.9,0.42,0.29),wear);"
             }
         }
         mat.shaderModifiers = [.geometry:SurfaceTile.stripGeometry,.surface:"""
@@ -145,7 +143,6 @@ enum StreetBlockRenderer {
     static let cityLanes = roadMaterial(.lanes)
     static let yellowPaint = roadMaterial(.yellow)
     static let cityPaint = roadMaterial(.marking)
-    static let cycleLane = roadMaterial(.cycle)
     static let curb: SCNMaterial = {
         let m = material("curb",file:"curb.jpg",tilePixels:128)
         m.diffuse.wrapT = .clamp
