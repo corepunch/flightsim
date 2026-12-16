@@ -669,7 +669,8 @@ final class VehicleArt {
                 guard faded || src.name == "Vehicle:body", let old = src.firstMaterial,
                       let material = old.copy() as? SCNMaterial else { return src }
                 if faded {
-                    let trim = src.copy() as! SCNGeometry
+                    let trim = SCNGeometry(sources:src.sources,elements:src.elements)
+                    trim.name = src.name
                     material.diffuse.contents = Paint.color(wear.molding)
                     trim.firstMaterial = material
                     return trim
