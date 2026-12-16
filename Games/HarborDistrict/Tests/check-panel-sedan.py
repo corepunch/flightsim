@@ -502,6 +502,30 @@ class PanelSedan(unittest.TestCase):
             top=max(z for x,y,z in pane if y>high-.25*(high-low))
             self.assertLess(base-top,.08)
 
+    def test_bus_coachwork(self):
+        directory = ROOT/"Data/Vehicles/Lineup"
+        fleet = json.loads((directory/"buses.json").read_text())
+        budgets = {"bus1":(1796,684),"bus2":(2380,820)}
+        self.assertEqual({car["id"] for car in fleet},set(budgets))
+        for car in fleet:
+            name = car["id"]
+            body = json.loads((directory/(name+".json")).read_text())
+            self.assertEqual(body["wheelCenters"],car["centers"])
+            self.assertEqual((body["wheelRadius"],body["wheelWidth"]),(.43,.25))
+            for lod,limit in zip(("parts","farParts"),budgets[name]):
+                with self.subTest(model=name,lod=lod):
+                    parts = body[lod]
+                    self.assertLessEqual(sum(len(p["indices"])//3 for p in parts),limit)
+                    roof = next(p for p in parts if p["material"]=="ivory")
+                    vertices = list(zip(triples(roof["positions"]),triples(roof["normals"])))
+                    # Check all four rolls away from the rooftop air conditioner.
+                    for axis in (0,2):
+                        for sign in (-1,1):
+                            heights = {p[1] for p,n in vertices if abs(p[2])>2 and
+                                       sign*n[axis]>.25 and .1<n[1]<.99}
+                            self.assertGreaterEqual(len(heights),4 if lod=="parts" else 2)
+                            self.assertGreater(max(heights)-min(heights),.09)
+
     def test_lineup(self):
         styles=dict(cooker.lineup())
         self.assertEqual(len(styles),10)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the two Harbor transit bodies in the panel vehicle format."""
 import json
+import math
 from pathlib import Path
 from panel_car.mesh import Mesh
 from panel_car_ao import bake
@@ -20,17 +21,127 @@ class Bus:
         self.axle = axle
         self.bays = bays
         self.centers = [[s*round(self.side-.17,3),self.radius,z] for z in (-axle,axle) for s in (-1,1)]
-        self.hinge = [self.side,0,round(-self.end+.16,3)]
+        self.hinge = [self.side,0,round(-self.end+self.corner,3)]
 
     @staticmethod
     def fit(point):
         return point
 
+    # The front door hinge is tangent to the corner of the coachwork.
+    corner = .16
+
+    @staticmethod
+    def rim(w,e,y,radius,steps,angle=0,center=0):
+        """Four tangent arcs in plan, with normals rolled up toward the crown."""
+        row = []
+        for j,(sx,sz) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1))):
+            for i in range(steps+1):
+                a = (j+i/steps)*math.pi*.5
+                u,v = math.cos(a),math.sin(a)
+                point = (sx*(w-radius)+u*radius,y,center+sz*(e-radius)+v*radius)
+                normal = (u*math.cos(angle),math.sin(angle),v*math.cos(angle))
+                row.append((point,normal))
+        return row
+
+    @staticmethod
+    def band(m,low,high,tile,edges):
+        for i in edges:
+            j = (i+1)%len(low)
+            points,normals = zip(low[i],low[j],high[j],high[i])
+            m.polygon(tile,points,normals[0],normals=normals)
+
+    @staticmethod
+    def cap(m,row,center):
+        for i,(p,_) in enumerate(row):
+            m.polygon('ivory',[center,row[i-1][0],p],(0,1,0))
+
+    def coachwork(self,m,glass):
+        w,e,h,r = self.side,self.end,self.top,self.corner
+        steps = 2 if m.distant else 4
+        last = self.rim(w,e,.29,r,steps)
+        edges = range(len(last))
+        corners = [i for i in edges if (i+1)%(steps+1)]
+        sides = corners + [2*steps+1,4*steps+3]
+
+        # Wrap the belt line around the pillars, leaving the ends above
+        # the windshield free for the destination boxes.
+        for y,tile in [(1,'paint'),(1.10,'ivory'),(1.17,'paint'),(glass,'ivory'),
+                       (glass+.06,'ivory'),(glass+.14,'paint'),(h-.32,'ivory')]:
+            row = self.rim(w,e,y,r,steps)
+            self.band(m,last,row,tile,corners if y<=glass else sides)
+            last = row
+
+        # The cap rolls over on all four sides. Keep the corner radius
+        # through the bend so the highlight sweeps around the whole body.
+        segments = 3 if m.distant else 6
+        for j in range(1,segments+1):
+            a = j*math.pi*.5/segments
+            inset = 1-math.cos(a)
+            row = self.rim(w-.42*inset,e-.42*inset,h-.32+.32*math.sin(a),r,steps,a)
+            self.band(m,last,row,'ivory',edges)
+            last = row
+        self.cap(m,last,(0,h,0))
+
+    def condenser(self,m):
+        h = self.top
+        last = self.rim(.82,1.35,h-.01,.16,2,center=.6)
+        for degrees in ([45,90] if m.distant else [30,60,90]):
+            a = math.radians(degrees)
+            inset = .18*(1-math.cos(a))
+            row = self.rim(.82-inset,1.35-inset,h+.18*math.sin(a),.16,2,a,.6)
+            self.band(m,last,row,'ivory',range(len(last)))
+            last = row
+        self.cap(m,last,(0,h+.18,.6))
+        if not m.distant:
+            for z in (.05,1.15):
+                cover = self.rim(.54,.39,h+.184,.25,3,center=z)
+                m.polygon('rubber',[p for p,_ in cover],(0,1,0))
+                for i in range(-2,3):
+                    x = .15*i
+                    m.polygon('chrome',[(x+dx,h+.19,z+dz) for dx,dz in
+                              [(-.015,-.39),(.015,-.39),(.015,.39),(-.015,.39)]],(0,1,0))
+
+    def floor(self,m,door):
+        # The floor follows the inside of the wheel housings and the
+        # stairwell. Keep the underbody UVs continuous across the cuts.
+        w,e = self.side,self.end
+        a = self.axle
+        def slab(left,right,start,end):
+            corners = [(left,start),(right,start),(right,end),(left,end)]
+            m.polygon('floor',[(x,.30,z) for x,z in corners],(0,-1,0),
+                      recipe=[(.5+x/(2*w),.5+z/(2*e)) for x,z in corners])
+            m.polygon('rubber',[(x,.61,z) for x,z in corners],(0,1,0))
+        inside = w-.43
+        slab(-inside,inside,-e,e)
+        slab(-w,-inside,-e+self.corner,-a-.51)
+        slab(inside,w,door,-a-.51)
+        for left,right in ((-w,-inside),(inside,w)):
+            slab(left,right,-a+.51,a-.51)
+            slab(left,right,a+.51,e-self.corner)
+
+    @staticmethod
+    def pane(m,point,out,left,right,bottom,top,radius):
+        """Fill the rectangular opening around a curved rubber window seal."""
+        outline = []
+        steps = 1 if m.distant else 2
+        for i,(x,y) in enumerate(((left,bottom),(right,bottom),(right,top),(left,top))):
+            cx = x+radius if x==left else x-radius
+            cy = y+radius if y==bottom else y-radius
+            arc = []
+            for j in range(steps+1):
+                a = (i+2+j/steps)*math.pi*.5
+                arc.append(point(cx+radius*math.cos(a),cy+radius*math.sin(a)))
+            m.polygon('rubber',[point(x,y)]+arc,out)
+            outline.extend(arc)
+        m.polygon('window',outline,out)
+
     def shell(self, distant):
         m = Mesh(self,distant)
         w,e,h = self.side,self.end,self.top
         sill = 1.17
-        glass = h-.43
+        glass = h-.62
+        self.coachwork(m,glass)
+        corner = self.corner
         door = self.hinge[2]+1
         for sign in (-1,1):
             x = w*sign
@@ -38,10 +149,16 @@ class Bus:
                 m.polygon(tile,[(x,y0,z0),(x,y0,z1),(x,y1,z1),(x,y1,z0)],(sign,0,0))
 
             # Cut the sill round each tire and return the skin into the well.
-            start = door if sign==1 else -e+.12
+            start = door if sign==1 else -e+corner
             edge = start
             for z in (-self.axle,self.axle):
-                arch = [(-.51,.29),(-.51,.55),(-.36,.81),(0,.96),(.36,.81),(.51,.55),(.51,.29)]
+                # A rolled edge in the body panel follows the tire opening.
+                steps = 4 if distant else 8
+                arch = [(-.51,.29)]
+                for i in range(steps+1):
+                    a = math.pi*i/steps
+                    arch.append((-.51*math.cos(a),.46+.50*math.sin(a)))
+                arch.append((.51,.29))
                 side('paint',edge,z-.51,.29,1)
                 for (a,y),(b,v) in zip(arch,arch[1:]):
                     if a!=b:
@@ -50,34 +167,45 @@ class Bus:
                         m.polygon('rubber',[(x,y,z+a),(x,v,z+b),(.76*x,v,z+b),(.76*x,y,z+a)],
                                   (0,.43-(v+y)/2,-(a+b)/2))
                 edge = z+.51
-            side('paint',edge,e-.12,.29,1)
-            side('ivory',start,e-.12,1,1.10)
-            side('paint',start,e-.12,1.10,sill)
-            side('rubber',start,e-.12,sill,sill+.055)
-            side('rubber',start,e-.12,glass-.05,glass)
-            side('ivory',-e+.12,e-.12,glass,h-.08)
+            side('paint',edge,e-corner,.29,1)
+            side('ivory',start,e-corner,1,1.10)
+            side('paint',start,e-corner,1.10,sill)
+            side('rubber',start,e-corner,sill,sill+.055)
+            side('rubber',start,e-corner,glass-.05,glass)
             count = self.bays + (sign<0)
-            step = (e-.12-start)/count
+            step = (e-corner-.05-start)/count
+            side('rubber',e-corner-.05,e-corner,sill+.055,glass-.05)
             for i in range(count):
                 a = start+i*step
                 side('rubber',a,a+.066,sill+.055,glass-.05)
-                side('window',a+.066,a+step,sill+.055,glass-.05)
+                self.pane(m,lambda z,y:(x,y,z),(sign,0,0),a+.066,a+step,sill+.055,glass-.05,.105)
                 if not distant:
-                    m.prism('rubber',x,glass-.28,a+step/2,.022,.035,step)
+                    rail = glass-.29
+                    side('rubber',a+.066,a+step,rail-.025,rail+.025)
+                    side('chrome',a+.066,a+step,rail+.025,rail+.045)
+                    side('rubber',a+step*.52,a+step*.52+.035,rail+.045,glass-.05)
             if sign==1:
-                side('ivory',-e+.12,-e+.16,.29,glass)
                 m.panel = 'frontRight'
                 side('rubber',door-1,door,.29,.50)
                 side('rubber',door-1,door,glass-.08,glass)
                 for a in (door-1,door-.5):
                     side('rubber',a,a+.05,.50,glass-.08)
-                    side('window',a+.05,a+.45,.50,glass-.08)
+                    self.pane(m,lambda z,y:(x,y,z),(sign,0,0),a+.05,a+.45,.50,glass-.08,.075)
                     side('rubber',a+.45,a+.50,.50,glass-.08)
                 side('rubber',door-1,door,sill,sill+.06)
                 m.panel = None
                 if not distant:
                     for j in range(2):
                         m.prism('rubber',w-.14-.23*j,.32+.14*j,door-.5,.25,.06,1)
+                        m.prism('chrome',w-.018-.23*j,.345+.14*j,door-.5,.02,.025,.97)
+            # Keep the aluminium panels visible as the silhouette simplifies.
+            span = self.axle-.56
+            for i in range(5):
+                y = .4+i*.074
+                slopes = [(.01,.06,.012,.012)] if distant else [(0,.024,0,.017),(.024,.066,.017,0)]
+                for y0,y1,d0,d1 in slopes:
+                    m.polygon('chrome',[(x+sign*d,y+v,z) for d,v,z in
+                              [(d0,y0,-span),(d0,y0,span),(d1,y1,span),(d1,y1,-span)]],(sign,0,0))
             if not distant:
                 m.prism('chrome',x*1.08,glass-.06,-e+.22,.25,.04,.05)
                 m.prism('rubber',x*1.16,glass-.20,-e+.22,.16,.34,.09)
@@ -92,20 +220,32 @@ class Bus:
                 def end(tile,a,b,y0,y1,depth=0):
                     m.polygon(tile,[(sign*u,v,z+direction*depth) for u,v in
                               [(a,y0),(b,y0),(b,y1),(a,y1)]],(0,0,direction))
-                m.polygon('ivory',[(x,y,z-direction*.12) if outer else (x-sign*.12,y,z)
-                          for y,outer in [(.29,True),(.29,False),(h-.08,False),(h-.08,True)]],
-                          (sign,0,direction))
-                end('paint',0,w-.12,.29,.61)
-                end('fascia' if direction<0 else 'tail',0,w-.12,.61,.86)
-                end('paint',0,w-.12,.86,sill)
-                end('rubber',0,w-.12,sill,sill+.07)
-                end('window',0,w-.12,sill+.07,glass)
-                end('rubber',0,w-.12,glass,h-.14)
-                end('ivory',0,w-.12,h-.14,h-.08)
+                width = w-corner
+                end('paint',0,width,.29,.61)
+                if direction<0:
+                    end('fascia',0,width,.61,.86)
+                elif sign==1:
+                    end('tail',-width,width,.61,.86)
+                end('paint',0,width,.86,1)
+                end('ivory',0,width,1,1.10)
+                end('paint',0,width,1.10,sill)
+                end('rubber',0,width,sill,sill+.06)
+                end('rubber',0,.025,sill+.06,glass)
+                end('rubber',width-.045,width,sill+.06,glass)
+                end('rubber',.025,width-.045,glass-.04,glass)
+                self.pane(m,lambda u,y:(sign*u,y,z),(0,0,direction),
+                          .025,width-.045,sill+.06,glass-.04,.135)
+                end('rubber',0,width-.20,glass,glass+.30)
+                end('ivory',width-.20,width,glass,glass+.30)
                 if not distant:
-                    end('rubber',0,.025,sill+.07,glass,.012)
                     end('chrome',.42,w-.21,.46,.49,.073)
-                    end('chrome',w-.32,w-.22,h-.13,h-.08,.018)
+                    end('rubber',width-.17,width-.03,glass+.10,glass+.20,.007)
+                    end('amber',width-.15,width-.05,glass+.12,glass+.18,.011)
+                    if direction<0:
+                        # Two wipers resting diagonally against the split glass.
+                        for a,b,y0,y1 in [(.15,.55,sill+.025,sill+.16),(.27,.83,sill+.095,sill+.24)]:
+                            m.polygon('rubber',[(sign*u,v,z-.015) for u,v in
+                                      [(a,y0),(b,y1),(b,y1+.026),(a,y0+.026)]],(0,0,-1))
                 # Amber segment display reads from the street on either end.
                 def segment(a,b,c,d):
                     end('amber',direction*sign*a,direction*sign*b,glass+c,glass+d,.01)
@@ -123,12 +263,8 @@ class Bus:
                     segment(.21,.24,.16,.225)
 
         for s in (-1,1):
-            m.prism('rubber',0,.44,s*e,w*2-.12,.18,.14,.03)
-        m.prism('ivory',0,h-.04,0,2*w,.08,e*2,.12)
+            m.prism('rubber',0,.44,s*e,w*2-.12,.18,.14,0 if distant else .03)
         for side in (-1,1):
-            x = side*(w+.003)
-            m.polygon('paint',[(x,y,z) for z,y in [(-e+.12,h-.21),(e-.12,h-.21),
-                       (e-.12,h-.13),(-e+.12,h-.13)]],(side,0,0))
             # The wheel housings close off the wells above the cabin floor.
             for axle in (-self.axle,self.axle):
                 inside = side*(w-.43)
@@ -137,12 +273,8 @@ class Bus:
                 m.polygon('rubber',[(a,.96,axle+z) for a,z in
                           [(inside,-.51),(inside,.51),(w*side,.51),(w*side,-.51)]],(0,1,0))
         if self.number==2:
-            m.prism('ivory',0,h+.09,.60,1.68,.18,2.7,.16)
-            if not distant:
-                for z in (0,1.2):
-                    m.prism('rubber',0,h+.19,z,1.18,.025,.78,.28)
-        m.polygon('floor',[(-w,.30,-e),(w,.30,-e),(w,.30,e),(-w,.30,e)],(0,-1,0))
-        m.polygon('rubber',[(-w,.61,-e),(w,.61,-e),(w,.61,e),(-w,.61,e)],(0,1,0))
+            self.condenser(m)
+        self.floor(m,door)
         m.prism('rubber',-.45,1.17,-e+.23,1.14,.20,.43)
         for s in (-1,1):
             for i in range(self.bays+1):

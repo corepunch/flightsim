@@ -39,7 +39,7 @@ class Mesh:
             self.panel_seams[self.position(inner)]=self.position(outer)
         strip(self,"rubber",fixed,moving,out)
 
-    def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None, group=None):
+    def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None, group=None, normals=None):
         p = [self.style.fit(point) for point in p]
         tex = None
         if tile in ("fabric","engine","floor","fascia","tail"):
@@ -63,7 +63,7 @@ class Mesh:
             if dot(raw,toward) < 0:
                 raw = scale(raw,-1)
                 order = (0,i+1,i)
-            n = tuple(round(v,5) for v in unit(raw))
+            face = tuple(round(v,5) for v in unit(raw))
             if self.panel:
                 # A closed car draws from one index buffer per material. Only
                 # moving panels need to know their ranges within that buffer.
@@ -76,6 +76,7 @@ class Mesh:
             for j in order:
                 pos = tuple(round(v,5) for v in p[j])
                 uv = tuple(round(v,6) for v in tex[j]) if tex is not None else ()
+                n = face if normals is None else tuple(round(v,5) for v in unit(normals[j]))
                 key = (pos,n,uv,group)
                 if key not in idx:
                     idx[key] = len(idx)
