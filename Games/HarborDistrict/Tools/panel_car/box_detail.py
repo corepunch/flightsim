@@ -63,10 +63,12 @@ def details(paint, tile):
         strip = Lines([((left, y), (right, y))]).trim(width)
         yield finish, strip.emboss(.014, .012)
 
-    left, right, bottom, _ = paint.bounds[tile]
-    if tile == "side":
+    left, right, bottom, _ = paint.bounds["side" if tile == "frames" else tile]
+    if tile in ("side", "frames"):
         glass = select("glass.frontDoor", "glass.rearDoor", "glass.quarter")
-        yield "#adb4b5", glass.outer().trim(.034).emboss(.009, .011)
+        yield "#8a949d", glass.outer().trim(.031).emboss(.008, .009)
+        if tile == "frames":
+            return
         yield from band(paint.style.fit((0, paint.style.molding_height, 0))[1],
                         paint.style.molding_width, "#37383c")
         for i, cut in enumerate(paint.style.cuts):
@@ -83,6 +85,3 @@ def details(paint, tile):
         outline = select("hood", "deck").outer()
         outside = Lines([(a, b) for a, b in outline.lines if a[1] or b[1]])
         yield "#383639", outside.trim(.018).emboss(-.005, .006)
-    else:
-        yield from band(bottom+.14, .108, "#33373a")
-        yield from band(bottom+.194, .034, "#c8ccca")

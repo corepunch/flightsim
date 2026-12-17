@@ -8,7 +8,7 @@ import runpy
 
 from panel_car.box import car, edges, triangles
 from panel_car.box_detail import Selection
-from panel_car.box_paint import PAINTS, Paint
+from panel_car.box_paint import PAINTS, Paint, SIZE
 from panel_car.layout import BodyStyle
 from panel_car.vectors import cross, dot
 
@@ -27,7 +27,12 @@ def export(vertices, faces, paint):
     for (name, side), indices in faces.items():
         if side < 0:
             continue
-        cuts = list(triangles([vertices[i] for i in indices]))
+        points = [vertices[i] for i in indices]
+        # Keep the header cuts connected to the pane instead of triangulating
+        # along the crown, where all samples share a single texture row.
+        if name in ("windshield.rim1", "backlight.rim1"):
+            points = [(x, 0, z) for x, y, z in points]
+        cuts = list(triangles(points))
         for sign in (1, -1):
             loop = faces[name, sign]
             n = len(loop)
@@ -62,20 +67,33 @@ def check(mesh):
     assert all(a != b and count == counts[b, a] == 1 for (a, b), count in counts.items())
     assert len(points) - len(counts)//2 + len(counts)//3 == 2
 
+    for end, sign in (("front", -1), ("rear", 1)):
+        def reach(panel):
+            return max(sign*points[i][2] for face in mesh["polygons"]
+                       if face["name"].startswith(panel+".") for i in face["vertices"])
+        assert reach(end+"Bumper") - reach(end) > .08
+
     # Check each crown against its own chord, including very short van decks.
     for panel in ("hood", "roof", "deck"):
-        rows = {}
+        rows, shoulders = {}, {}
         for face in mesh["polygons"]:
             if face["name"].startswith(panel+".") and face["side"] == 1:
-                for i in face["vertices"]:
+                row = int(face["name"].split(".")[1])
+                indices = face["vertices"]
+                if face["name"].endswith(".0"):
+                    shoulders[row] = points[indices[0]][1]
+                    shoulders[row+1] = points[indices[3]][1]
+                for j, i in ((row, indices[1]), (row+1, indices[2])):
                     x, y, z = points[i]
-                    rows.setdefault(z, {})[x] = y
-        assert all(row[0] > row[max(row)] for row in rows.values())
-        start, end = min(rows), max(rows)
-        assert len(rows) >= 3
-        for z in sorted(rows)[1:-1]:
-            t = (z-start)/(end-start)
-            assert rows[z][0] > (1-t)*rows[start][0] + t*rows[end][0]
+                    if x == 0:
+                        rows[j] = (z, y)
+        assert len(rows) >= 3 and rows.keys() == shoulders.keys()
+        assert all(y > shoulders[i] for i, (_, y) in rows.items())
+        start, end = rows[0], rows[len(rows)-1]
+        for j in range(1, len(rows)-1):
+            z, y = rows[j]
+            t = (z-start[0])/(end[0]-start[0])
+            assert y > (1-t)*start[1] + t*end[1]
     return len(counts)//3
 
 
@@ -84,7 +102,7 @@ def prove(name, style, output):
     paint = Paint(style, *near)
     meshes = [export(*level, paint) for level in (near, car(style, distant=True))]
     counts = [check(mesh) for mesh in meshes]
-    assert counts[0] > counts[1]
+    assert counts[1] < counts[0] <= 1500
     if output:
         folder = output/name
         folder.mkdir(parents=True, exist_ok=True)
@@ -93,7 +111,7 @@ def prove(name, style, output):
         finishes[method] = []
         for rgb in PAINTS:
             image = paint.bake(rgb, imagegen=method == "imagegen")
-            assert image.size == (128, 128)
+            assert image.size == (SIZE, SIZE)
             textures.add(image.tobytes())
             filename = f"{method}-{rgb}.png"
             finishes[method].append(filename)
