@@ -123,7 +123,14 @@ def screen(mesh,bottom,top,out,posts):
     # Share the deck and header vertices, without extending their
     # intermediate samples all the way through the glass.
     for outer,inner in ((bottom,base),(top,head)):
-        strip(mesh,mesh.frame,outer,[inner[i] for i in (0,0,1,1,2,3,3)],out)
+        if outer is bottom and mesh.style.passenger and not mesh.distant and out[2]<0:
+            # Join each high shoulder to the near corner of the glass.
+            for edge,pane in ((outer,inner),(outer[::-1],inner[::-1])):
+                mesh.polygon(mesh.frame,(pane[0],*edge[:3],pane[1]),out)
+                mesh.polygon(mesh.frame,(edge[2],edge[3],pane[1]),out)
+            mesh.polygon(mesh.frame,(outer[3],inner[1],inner[2]),out)
+        else:
+            strip(mesh,mesh.frame,outer,[inner[i] for i in (0,0,1,1,2,3,3)],out)
     for i,post in zip((0,-1),posts):
         frame_edge(mesh,(bottom[i],post,top[i]),base[i],head[i],out)
     if out[2]<0 and mesh.style.body!="van" and not mesh.distant:

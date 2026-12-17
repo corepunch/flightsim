@@ -10,6 +10,7 @@ from .circles import arc_step
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
 ARCH_RADIUS = .385
+ARCH_EDGES = tuple(z+s*ARCH_RADIUS for z in WHEEL_Z for s in (-1,1))
 UPPER_SCALE = .90
 DOOR_CUTS=(-.89,.11,1.19)
 # Last beltline station under the rear glass in the reference chassis.
@@ -96,6 +97,10 @@ class BodyStyle:
     @cached_property
     def cargo(self):
         return self.body=="van" and self.doors==2
+
+    @property
+    def passenger(self):
+        return self.body in ("sedan","fastback","hatch","wagon")
 
     @property
     def short_4x4(self):
@@ -287,11 +292,18 @@ def bowed(row,reach):
     return [(x,y,z+reach*(1-(x/width)**2)) for x,y,z in row]
 
 
-def deck(z):
+def deck(z,sculpt=False):
     x,y,_=side(z,1)[-1]
     distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
     row=crown(x,y,z,.041*clamp(distance/.26))
-    if distance>0:
+    if sculpt and distance>0:
+        # Draw the bonnet pressing wider as it runs back to the cowl.
+        f=clamp(distance/1.39)
+        for i,s in ((2,-1),(4,1)):
+            row[i]=(s*x*(.51+.20*f),row[3][1]-.002,z)
+        for i in (1,5):
+            row[i]=(row[i][0],y+.003,z)
+    elif distance>0:
         row[2]=row[3]
         row[4]=row[3]
     return bowed(row,math.copysign(.035*clamp(distance/.32),z))
@@ -332,6 +344,16 @@ def trimmed_side(style,z,s,lod=False):
     if style.cuts[0]<=z<=style.cuts[-1]:
         y=style.sill(z)
         trim[0]=(s*flank_x(z,y),y,z)
+    if style.passenger and not lod:
+        # Return the side sheet under a rolled shoulder between the wheels.
+        # The two rows coincide at the ends of the car.
+        shoulder=profile[3]
+        profile[4]=shoulder
+        if WHEEL_Z[0]<=z<=WHEEL_Z[1]:
+            x,y,_=shoulder
+            lower=(x-s*.014,y-.043,z)
+            trim=[lower if p==shoulder else p for p in trim]
+            profile[2]=profile[3]=lower
     return [profile[0],*trim,*profile[2:]]
 
 
@@ -392,7 +414,7 @@ def resolve(style):
     for i in range(0,split+1,3):
         for s,j in ((-1,0),(1,-1)):
             corners[i,s]=roof[i][j]
-            if i not in (0,split):
+            if i not in (0,split) or (style.passenger and i==split and extended):
                 continue
             roof[i][j]=add(roof[i][j],(-s*.030,0,0))
 
@@ -420,6 +442,16 @@ class Stations:
 
     def rows(self,style,s):
         columns={z:trimmed_side(style,z,s,self.lod) for z in self.belt}
+        if style.passenger and not self.lod:
+            # Very short runs between a wheel station and a pillar add
+            # no curvature. Stop them below the shoulder, at the liner.
+            for z in WHEEL_Z+ARCH_EDGES:
+                row=columns[z]
+                cut=min(style.cuts,key=lambda q:abs(q-z))
+                if 0<abs(cut-z)<.065:
+                    old=row[8]
+                    row[:9]=[columns[cut][8] if p==old else p for p in row[:9]]
+                    row[9]=columns[cut][9]
         for z in self.lip:
             if z in columns:
                 continue
@@ -440,8 +472,7 @@ class Stations:
 
 def sample_stations(style,lod):
     belt={min(SECTIONS[2][0],style.cuts[0]),SECTIONS[-3][0],*style.cuts,style.rear}
-    for axle in WHEEL_Z:
-        belt.update((axle-ARCH_RADIUS,axle,axle+ARCH_RADIUS))
+    belt.update(WHEEL_Z+ARCH_EDGES)
     lip=set(belt)
     step=arc_step(style.tire_radius*ARCH_RADIUS/RADIUS,lod)
     trim=[]

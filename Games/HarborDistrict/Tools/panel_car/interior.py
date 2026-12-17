@@ -45,7 +45,7 @@ def dashboard(mesh):
     # fascia, with rows along the lip and reveal for contact AO.
     z=mesh.style.cuts[0]
     shift=mesh.style.cab_shift
-    row=deck(z)
+    row=deck(z,mesh.style.passenger and not mesh.distant)
     contours=[row]
     profile=((1.010,-.66,.018),(.976,-.518,.018),(.963,-.558,.014),(.775,-.805,0))
     for height,depth,rise in profile:

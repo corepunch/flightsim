@@ -633,6 +633,16 @@ class PanelSedan(unittest.TestCase):
                             self.assertGreaterEqual(len(heights),4 if lod=="parts" else 2)
                             self.assertGreater(max(heights)-min(heights),.09)
 
+    def check_passenger_shoulder(self,parts,style):
+        # A horizontal highlight needs a real return on both sides of
+        # the shoulder, even where the door centre is a single quad.
+        z=sum(style.cuts[:2])/2
+        shoulder=layout.side(z,1)[3][1]
+        def extent(offset):
+            _,y,depth=style.fit((0,shoulder+offset,z))
+            return max(x for x,material in trace_x(parts,y,depth) if material=="body")
+        self.assertGreater(extent(0),max(extent(-.05),extent(.05))+.008)
+
     def test_lineup(self):
         styles=dict(cooker.lineup())
         self.assertEqual(len(styles),10)
@@ -673,6 +683,8 @@ class PanelSedan(unittest.TestCase):
                                             for p in shipped["farParts" if lod else "parts"]])
                     self.check_corners(parts,style,lod)
                     by_name={part["material"]:part for part in parts}
+                    if style.passenger and not lod:
+                        self.check_passenger_shoulder(parts,style)
                     if style.short_4x4:
                         self.check_trail(style,by_name,lod)
                         self.check_vent(parts,style,lod)

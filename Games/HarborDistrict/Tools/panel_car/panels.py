@@ -82,7 +82,7 @@ def door_skin(mesh,s,grid,rows,rails,start,end,lod,peaks):
 
 
 def door_pressing(mesh,s,face):
-    """Crown passenger doors gently. Fold a recess into utility doors."""
+    """Crown van doors gently. Fold a recess into 4×4 doors."""
     a,b,c,d=face
     out=(s,0,0)
     if mesh.style.body!="jeep":
@@ -116,7 +116,8 @@ def door_pressing(mesh,s,face):
 def flank(mesh,s,a,b):
     # An arch can divide the lower door into narrow wedges. Shape only
     # uninterrupted sheets with room for both returns above the trim.
-    pressing=(mesh.panel and not mesh.distant and min(row[7][1]-row[6][1] for row in (a,b))>.20
+    pressing=(mesh.panel and not mesh.style.passenger and not mesh.distant
+              and min(row[7][1]-row[6][1] for row in (a,b))>.20
               and mesh.style.longitudinal(b[6][2])-mesh.style.longitudinal(a[6][2])>.50)
     for i in range(len(a)-1):
         band=2<=i<=4 and mesh.style.body!="van"
@@ -160,6 +161,13 @@ def hood_skin(mesh,rings):
     for i in (0,-1):
         mesh.panel_seal(fixed[i],lid[i],up)
         mesh.panel_seal([row[i] for row in fixed],[row[i] for row in lid],up)
+    if mesh.style.passenger and not mesh.distant:
+        # Blend the nose into the hood across the three control rows.
+        for row,tilt in zip(fixed,(-.65,-.19,-.045)):
+            for i,j,s in ((0,1,-1),(-1,-2,1)):
+                mesh.surface_normals[mesh.position(row[i])]=(s*.36,1,tilt)
+                mesh.surface_normals[mesh.position(row[j])]=(s*.01,1,tilt)
+            mesh.surface_normals[mesh.position(row[2])]=(0,1,tilt)
     mesh.panel="hood"
     for a,b in zip(lid,lid[1:]):
         strip(mesh,"paint",a,b,up)

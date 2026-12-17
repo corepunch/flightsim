@@ -1,5 +1,6 @@
 """The connected exterior and its wheel wells."""
-from .layout import WHEEL_Z, ARCH_RADIUS, SECTIONS, CROWN, section, side, side_x_at, trimmed_side, flank_x, deck, sample_stations
+from .layout import (WHEEL_Z, ARCH_RADIUS, ARCH_EDGES, SECTIONS, CROWN, section,
+                     side, side_x_at, trimmed_side, flank_x, deck, sample_stations)
 from .glazing import framed_glass
 from .panels import door_skin, hood_skin, flank
 from .mesh import strip
@@ -56,6 +57,11 @@ def end_panels(mesh,sign,lod):
             x=s*side_x_at(z,y)
             fractions=(0,.61,.89,1) if front and style.short_4x4 else [f for f,_ in CROWN]
             rows.append([(x*f,y,z) for f in fractions]+[(s*side_x_at(bend,y),y,bend),flank[index]])
+        if style.passenger:
+            # Keep the lamp wrap from pulling a diagonal specular streak
+            # across the rear quarter and front fender.
+            for row,tilt in ((rows[lamp],-.08),(rows[lamp+1],.12)):
+                mesh.surface_normals[mesh.position(row[4])]=(s,tilt,sign*.36)
         rows.append(rows[-1][:-1]+[flank[9]])
         rows.append([(edge[5][0]*f,edge[5][1],z) for f,_ in CROWN]+[turn[5],flank[10]])
         for i,(low,high) in enumerate(zip(rows,rows[1:])):
@@ -84,7 +90,10 @@ def end_panels(mesh,sign,lod):
                     mesh.polygon(finish,face,out,group=bumper)
                 else:
                     mesh.polygon("paint",face,out)
-        border=rows[0]+[(s*.64,.262,join),(0,.262,join)]
+        border=list(rows[0])
+        if not style.passenger:
+            border.append((s*.64,.262,join))
+        border.append((0,.262,join))
         floor_panel(mesh,border)
 
 
@@ -108,6 +117,17 @@ def shade_flank(mesh,s,row):
         dz=sub(sample(y,z+.001),sample(y,z-.001))
         return unit(scale(cross(dy,dz),s))
     mesh.surface_normals[mesh.position(rail)]=belt_normal(rail[2])
+    if mesh.style.passenger and not mesh.distant:
+        def turn(point,rake):
+            mesh.surface_normals[mesh.position(point)]=(s,rake,belt_normal(point[2])[2])
+        if row[9]!=row[8]:
+            turn(row[8],-.22)
+            turn(row[9],.22)
+        # Keep the lower edge in shade and turn the exposed top of
+        # the rub strip up toward the light along the entire flank.
+        if row[3]!=row[4]:
+            turn(row[3],-.50)
+            turn(row[4],.23)
     trim=mesh.style.trim_rows()[3][0]
     for i,point in enumerate(row[:-3]):
         x,y,z=point
@@ -142,6 +162,21 @@ def underbody(mesh,s,grid,rows):
             mesh.polygon("rubber",(u,v,anchor),(0,u[2]-v[2],v[1]-u[1]))
         mesh.polygon("rubber",(left,right,rows[axle][0]),(0,-1,0))
 
+    if mesh.style.passenger:
+        # The pan is flat between wells. Stop the door and rocker
+        # subdivisions on its perimeter instead of cutting through it.
+        def inner(z):
+            return (0,.262,z) if z in (floor[0],floor[-1]) else foot(z)
+        breaks=[0,*(floor.index(z) for z in ARCH_EDGES),len(floor)-1]
+        for i,j in zip(breaks,breaks[1:]):
+            a,b=floor[i],floor[j]
+            if not any(a<axle<b for axle in WHEEL_Z):
+                floor_panel(mesh,[inner(a),*[rows[z][0] for z in floor[i:j+1]],inner(b)])
+            if s<0:
+                u,v=inner(a),inner(b)
+                floor_panel(mesh,(u,v,(-v[0],v[1],b),(-u[0],u[1],a)))
+        return
+
     # Span the straight sections at full width. Only split at the two
     # bumper joins and the four well returns.
     for z,q in zip(floor,floor[1:]):
@@ -159,6 +194,39 @@ def underbody(mesh,s,grid,rows):
                 floor_panel(mesh,(rear,c,d,a,b))
             else:
                 floor_panel(mesh,(a,b,c,d))
+
+
+def passenger_roof(mesh,roof):
+    # Three broad crowns span the cabin. The intermediate door and
+    # quarter-window stations end at the rolled edge of the roof.
+    up=(0,1,0)
+    a,b=roof[0],roof[-1]
+    center=lerp(a[3],b[3],.5)
+    peak=(0,mesh.style.roof_height,center[2])
+    for s,i in ((-1,0),(1,-1)):
+        def shoulder(edge,crown):
+            x,y,z=lerp(edge,crown,.16)
+            return (x,crown[1]-.009,z)
+        start=shoulder(a[i],a[3])
+        end=shoulder(b[i],b[3])
+        middle=shoulder(lerp(a[i],b[i],.5),peak)
+        rail=(start,middle,end)
+        # Match the header edge shared with the windshield and backlight.
+        for r,p in ((a,start),(b,end)):
+            r[3+s]=r[3+2*s]=p
+        for p in rail:
+            mesh.surface_normals[mesh.position(p)]=(s*.13,1,0)
+        strip(mesh,"paint",rail,(a[3],peak,b[3]),up)
+        outer=[r[i] for r in roof]
+        j=0
+        for p,q in zip(outer,outer[1:]):
+            while j<2 and p[2]+q[2]>=rail[j][2]+rail[j+1][2]:
+                mesh.polygon("paint",(p,rail[j],rail[j+1]),up)
+                j+=1
+            mesh.polygon("paint",(p,q,rail[j]),up)
+        while j<2:
+            mesh.polygon("paint",(outer[-1],rail[j],rail[j+1]),up)
+            j+=1
 
 
 def shell(mesh,layout,lod):
@@ -188,16 +256,24 @@ def shell(mesh,layout,lod):
         end_panels(mesh,sign,lod)
 
     decks=[SECTIONS[0][0],SECTIONS[1][0],*stations,SECTIONS[-2][0],SECTIONS[-1][0]]
-    nose=[deck(z) for z in decks if z<=front]
+    sculpt=style.passenger and not lod
+    nose=[deck(z,sculpt) for z in decks if z<=front]
     if style.body=="van":
         for a,b in zip(nose,nose[1:]):
             strip(mesh,"paint",a,b,(0,1,0))
     else:
         hood_skin(mesh,nose)
     trunk=[deck(z) for z in decks if z>=rear]
+    long_deck=sculpt and style.longitudinal(SECTIONS[-1][0])-style.longitudinal(rear)>.45
     for row in trunk[1:-1]:
-        for j in range(1,len(row)-1):
-            row[j]=trunk[0][j]
+        if long_deck and row is trunk[-2]:
+            # Crown the rear edge before it drops to the lamp panel.
+            for j in range(1,6):
+                x,y,z=row[j]
+                row[j]=(x,y+.027,z)
+                mesh.surface_normals[mesh.position(row[j])]=(x*.28,1,.28)
+        else:
+            row[1:-1]=trunk[0][1:-1]
     for a,b in zip(trunk,trunk[1:]):
         strip(mesh,"paint",a,b,(0,1,0))
 
@@ -208,7 +284,13 @@ def shell(mesh,layout,lod):
 
     roof,corners,split=layout.roof,layout.corners,layout.split
     roof=[[r[0],r[0],r[0],r[3],r[-1],r[-1],r[-1]] for r in roof]
-    if style.short_4x4:
+    if style.passenger:
+        for row in roof:
+            for i,s in ((0,-1),(-1,1)):
+                mesh.surface_normals[mesh.position(row[i])]=(s*(.87 if sculpt else .59),1,0)
+    if sculpt:
+        passenger_roof(mesh,roof)
+    elif style.short_4x4:
         trail.hardtop(mesh,roof)
     else:
         for a,b in zip(roof,roof[1:]):
@@ -221,7 +303,7 @@ def shell(mesh,layout,lod):
         adjacent=roof[index-sign][3]
         slope=sub(style.fit(adjacent),style.fit(rail))
         mesh.surface_normals[mesh.position(rail)]=(0,1,-slope[1]/slope[2])
-        base=deck(z)
+        base=deck(z,sculpt and z==front)
         posts=[along(corners.get((index,s),roof[index][i]),base[i],style.door_corner_run)
                for i,s in ((0,-1),(-1,1))]
         framed_glass(mesh,base,roof[index],(0,.55,sign),posts)
