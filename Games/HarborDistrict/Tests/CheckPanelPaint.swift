@@ -106,6 +106,8 @@ import CoreGraphics
             precondition(detail(original) === factory && factory.height == 256)
         }
         damage.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:6,model:.sedan)
+        p.setDamage(damage,model:.sedan,on:wreck) { _,_ in preconditionFailure("Hood detached on a minor follow-up") }
+        damage.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:12,model:.sedan)
         damage.strike(at:[-1,-0.4],normal:[1,0],deltaSpeed:12,model:.sedan)
         var lost = [VehicleArt.Panel]()
         for _ in 0..<2 {

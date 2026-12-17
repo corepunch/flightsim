@@ -23,8 +23,8 @@ struct CarDamage: RawRepresentable, Codable, Equatable {
         rawValue += UInt32(min(3-roof,steps)) << 30
     }
 
-    /// The hood spans the whole nose. A bent wing can pop the latch too.
-    var hood: Int { max(self[.nose],self[.leftFront],self[.rightFront]) }
+    /// A crushed fender can lift the latch but leaves the cowl hinges intact.
+    var hood: Int { max(self[.nose],min(6,max(self[.leftFront],self[.rightFront]))) }
     var driverDoorGone: Bool { self[.frontLeftDoor] == 7 }
 
     // The driver's seat is just ahead of the center pillar, even on vans.
@@ -50,7 +50,10 @@ struct CarDamage: RawRepresentable, Codable, Equatable {
             zone = left ? .leftRear : .rightRear
         }
         let steps = 1 + Int(min(6,(deltaSpeed-2.7)/1.15))
-        let increase = min(7-self[zone],steps)
+        // Reserve the last nose level for another heavy frontal impact
+        // after the hood has already buckled. Keep the four-byte save format.
+        let limit = zone == .nose && (self[zone] < 5 || deltaSpeed < 9.6) ? 6 : 7
+        let increase = min(max(0,limit-self[zone]),steps)
         rawValue += UInt32(increase) << zone.rawValue
     }
 }
