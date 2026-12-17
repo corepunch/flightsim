@@ -114,6 +114,8 @@ def weld_shell(mesh):
           for mat,lookup in mesh.lookup.items()}
     sums={}
     returns={}
+    flank={}
+    half_width=round(mesh.style.width/2,5)
     for part in mesh.parts.values():
         ps,indices=part["positions"],part["indices"]
         positions=list(zip(ps[::3],ps[1::3],ps[2::3]))
@@ -122,6 +124,13 @@ def weld_shell(mesh):
         samples=keys[part["material"]]
         for i,j,k in zip(indices[::3],indices[1::3],indices[2::3]):
             a,b,c=positions[i],positions[j],positions[k]
+            # Keep the broad side panels planar right up to their borders.
+            # The shoulder and wheel lips turn away from this tangent, so
+            # their normals must not spread across the long door triangles.
+            if a[0]==b[0]==c[0] and abs(a[0])==half_width:
+                for index in (i,j,k):
+                    flank[samples[index]]=(math.copysign(1,a[0]),0,0)
+                continue
             # Returns share the outer edge normal but must not pull the
             # surrounding sheet metal down into the wheel wells or seals.
             seal=part["material"] in ("underbody","rubber")
@@ -132,7 +141,7 @@ def weld_shell(mesh):
                 angle=math.acos(max(-1,min(1,cosine)))
                 key=samples[index]
                 target[key]=add(target.get(key,(0,0,0)),scale(normal,angle))
-    sums={**returns,**sums}
+    sums={**returns,**sums,**flank}
     normals={p:tuple(round(v,5) for v in unit(n)) for p,n in sums.items()}
     for part in mesh.parts.values():
         if "shellIndexCount" not in part:

@@ -45,6 +45,8 @@ class PanelSedan(unittest.TestCase):
         # Check the final quantized vertices across material and UV seams.
         normals, neighbors, moving = {}, {}, {}
         edges, panels = set(), set()
+        flank = round(style.width/2,5)
+        sides = set()
         for part in parts:
             points = triples(part["positions"])
             shading = triples(part["normals"])
@@ -76,6 +78,12 @@ class PanelSedan(unittest.TestCase):
                 a,b,c = (points[t] for t in (i,j,k))
                 normal=vectors.cross(vectors.sub(b,a),vectors.sub(c,a))
                 self.assertGreater(vectors.dot(normal,normal),0)
+                if a[0]==b[0]==c[0] and abs(a[0])==flank:
+                    # The rim of a wheel opening shares vertices with the
+                    # door. A tilted corner creates a diagonal reflection.
+                    sides.add(a[0])
+                    for t in (i,j,k):
+                        self.assertEqual(shading[t],(math.copysign(1,a[0]),0,0),points[t])
                 for u,v in ((i,j),(j,k),(k,i)):
                     p,q=points[u],points[v]
                     self.assertNotEqual(p,q)
@@ -83,6 +91,7 @@ class PanelSedan(unittest.TestCase):
                     edges.add((p,q))
                     neighbors.setdefault(p,set()).add(q)
                     self.assertEqual(normals.setdefault(p,shading[u]),shading[u])
+        self.assertEqual(sides,{-flank,flank})
         for p,q in edges:
             self.assertIn((q,p),edges)
         reached=set()
