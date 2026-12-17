@@ -24,9 +24,12 @@ TOOLS = Path(__file__).resolve().parents[1]
 def lights(style):
     atlas = runpy.run_path(str(TOOLS / "cook-panel-car-atlas.py"))
     half = atlas["front_trim"]() if style.front == "standard" else lamps(style.front)
-    front = Image.new("RGB", (496, 40))
+    # Both Harbor recipes end their white lamps before the indicator at x=195.
+    # The box shell has its own markers on the flat sides.
+    half = half.crop((0, 0, 195, half.height))
+    front = Image.new("RGB", (2*half.width, half.height))
     front.paste(ImageOps.mirror(half))
-    front.paste(half, (248, 0))
+    front.paste(half, (half.width, 0))
     return front, atlas["rear_trim"]()
 
 
@@ -36,7 +39,7 @@ def project(name, point):
     panel = name.split(".")[0]
     if panel in ("front", "rear", "frontBumper", "rearBumper"):
         return panel.removesuffix("Bumper"), (x if panel.startswith("rear") else -x, y)
-    if panel in ("hood", "roof", "deck"):
+    if panel in ("hood", "roof", "deck", "aPillar"):
         return "top", (z, -abs(x))
     return "side", (z, y)
 
@@ -63,9 +66,10 @@ class Paint:
         w = style.width/2
         self.bounds = {"side": (nose, tail, floor, roof), "top": (nose, tail, -w, 0)}
         for end in ("front", "rear"):
-            high = max(y for name, loop in self.loops.items() if name.startswith(end+".")
-                       for _, y in loop)
-            self.bounds[end] = (-w, w, floor, high)
+            panel = [p for name, loop in self.loops.items() if name.startswith(end+".")
+                     for p in loop]
+            extent = max(abs(x) for x, _ in panel) if end == "front" else w
+            self.bounds[end] = (-extent, extent, floor, max(y for _, y in panel))
         self.relief = Image.new("RGBA", (SIZE, SIZE))
         self.panel_shading = Image.new("L", (SIZE, SIZE), 128)
         for tile in ("side", "top"):
@@ -194,7 +198,7 @@ class Paint:
         height = self.style.taillamp_height if rear else self.style.headlamp_height
         lamp_base = cap+.012
         strip = row(lamp_base)-row(lamp_base+height)
-        inset = round(shade.width*.09)
+        inset = round(shade.width*.09) if rear else 0
         lamp = self.lamps[rear].resize((shade.width-2*inset, strip), Image.Resampling.LANCZOS)
         hardware.paste(lamp, (inset, row(lamp_base+height)))
         pack(self.relief, tile, hardware)

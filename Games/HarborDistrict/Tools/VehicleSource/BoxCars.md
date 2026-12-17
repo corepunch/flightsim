@@ -2,7 +2,7 @@
 
 Run `python3 -B Games/HarborDistrict/Tools/prove-box-cars.py` from the repository root.
 It checks all eleven profiles in memory and prints triangle and finish counts.
-Add `--output build/BoxCarsSeals` to keep the experimental meshes and maps.
+Add `--output build/BoxCarsPosts` to keep the experimental meshes and maps.
 Pillow is the only dependency beyond the existing car tools. No scene or renderer runs.
 
 ## Shape
@@ -14,7 +14,9 @@ Crown the hood, roof and rear deck in both directions before insetting the
 panes. The windshield follows the cowl and roof samples. Each door uses the
 same roof rail as its opening. Clip the upper corners and inset the side
 glass a second time to form an 18 mm surround with a 6 mm recess.
-The windshield and rear glass use the first inset for their surrounds.
+Cut an 84 mm painted A-pillar from each edge of the windshield opening
+before fitting its rubber seal. The windshield and rear glass use the
+first inset for their surrounds.
 Bow the cowl, roof ends and rear shelf across the car, then bridge the top
 and bottom with quads. At the centre of each pane, bow the middle row
 outward another 36 mm along the surface normal, tapering to zero at the posts.
@@ -49,7 +51,9 @@ shell with its tires and the ground. It skips transparent glass. A bright
 shoulder and dark sill shape the paint. Relief normals supply highlights and
 shadows at four samples per axis. The baker discards the relief polygons
 after downsampling. It draws the front and rear lamps with the Harbor lamp
-routines and overlays the hardware on the shaded paint. All 16 finishes
+routines and overlays the hardware on the shaded paint. The grille and
+one or two headlight pairs span the nose through the rounded corners.
+The amber indicators sit on the flat sides. All 16 finishes
 share these layers. Burgundy adds a cream stripe across the three crowns.
 
 Each finished map is 256 × 256 RGB. The side uses 252 × 92 texels along the
@@ -70,8 +74,8 @@ Each profile has one `body.json` with `near`, `far` and `paints`. Each polygon
 lists indices into `positions` in metres. Its triangles index that polygon's own
 corners. Body UVs use the same corner order, with the origin at top left.
 Each level's `meshes` groups polygon indices into `body`, `windowTrim`, `molding`, `glass`
-and `liner` for separate draws. Only the body samples the paint atlas. Trim
-uses opaque matte black rubber and shares boundary vertices with the panels and glass.
+and `liner`. Only the body samples the paint atlas. Window seals share the
+`molding` material with the rub strips and remain separately selectable.
 
 The [cabin adapter](../panel_car/box_cabin.py) runs the existing Harbor
 interior recipe for each profile and detail level. It fits the dashboard

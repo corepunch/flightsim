@@ -53,7 +53,8 @@ class HalfBox:
         for label, (p, q), (r, s) in zip(names, [(a, b)] + cuts, cuts + [(d, c)]):
             self.faces[label] = [p, q, s, r]
 
-    def inset(self, name, cap, *, top_gap, base_gap, margin=.055, bevel=0, sill_count=2, rim=None):
+    def inset(self, name, cap, *, top_gap, base_gap, margin=.055, bevel=0, sill_count=2,
+              rim=None, pillar_width=0):
         """Follow both crowned edges, leaving the mirror seam open."""
         # Crown inserts its extra samples between the two posts. The sill
         # runs backwards round the loop, ending at the first corner.
@@ -62,6 +63,17 @@ class HalfBox:
         split = len(loop)-sill_count+1
         header = loop[1:split]
         sill = [loop[0], *loop[split:][::-1]]
+        if pillar_width:
+            # Cut painted metal from the outboard edge before fitting the seal.
+            def at_width(p, q):
+                return lerp(p, q, pillar_width/(p[0]-q[0]))
+
+            head = at_width(header[-1], header[-2])
+            foot = at_width(sill[-1], sill[-2])
+            self.replace_edge(header[-1], header[-2], [head])
+            self.replace_edge(sill[-2], sill[-1], [foot])
+            self.faces["aPillar"] = [foot, head, header[-1], sill[-1]]
+            header[-1], sill[-1] = head, foot
         a, b, c, d = sill[0], header[0], header[-1], sill[-1]
         normal = unit(cross(sub(b, a), sub(d, a)))
         # Both halves share the same centre line through the recessed glass.
@@ -167,9 +179,15 @@ class HalfBox:
             t = (z-a[2]) / span
             rise = min(along, .05*span) * 4*t*(1-t)
             level = y + rise - drops[0]*(1-t) - drops[1]*t
-            fractions = (1, .65, 0) if self.distant else (1, .90, .57, 0)
-            if name != "roof" and not self.distant:
+            if self.distant:
+                fractions = (1, .65, 0)
+            elif name != "roof":
                 fractions = (1, .70, .38, 0)
+            elif t == 0:
+                # Leave room for the pillar and seal before the first glass cell.
+                fractions = (1, .78, .46, 0)
+            else:
+                fractions = (1, .90, .57, 0)
             roll = .023 if name == "roof" else 0
             bow = (1-t)*bows[0] + t*bows[1]
             row = [(u*x, level + across*(1-u*u) + roll*(1-u**16), z + bow*(1-u*u))
@@ -198,8 +216,10 @@ class HalfBox:
         # Leave enough straight rail under a steep backlight for its inset.
         run = min(.235, style.overhang - style.tire_radius*ARCH_RADIUS/RADIUS - .055,
                   1.8*(tail-style.longitudinal(style.rear)))
-        corners = (.22, 1) if self.distant else (.13, .52, 1)
+        fascia = .67
         for end, sign in ((nose, -1), (tail, 1)):
+            bend = fascia if sign < 0 else (.22 if self.distant else .52)
+            corners = (bend, 1) if self.distant else (.13, bend, 1)
             for u in corners:
                 z = end - sign*run*u
                 if any(abs(p[2]-z) < .006 for p in rail):
@@ -273,7 +293,8 @@ class HalfBox:
                     key = "molding"
                 elif name != "side" and j < 5:
                     key += "Bumper"
-                elif len(ends[0])-1 <= i < len(perimeter)-len(ends[1]):
+                elif nose+fascia*run-.006 <= perimeter[i][2] and i < len(perimeter)-len(ends[1]):
+                    # The front atlas wraps around the forward-facing bend.
                     key = "side"
                 self.faces[f"{key}.{i}.{j}"] = [a[j], a[j+1], b[j+1], b[j]]
 
@@ -370,7 +391,7 @@ def car(style, distant=False):
     deck = body.crown("deck", .024, .018, drops=(0, min(.102, .36*(tail-rear))),
                       bows=(.082, .084))
     body.inset("windshield", "glass.windshield", top_gap=.015, base_gap=.013,
-               margin=.032, sill_count=cowl, rim="trim.windshield")
+               margin=.032, sill_count=cowl, rim="trim.windshield", pillar_width=.084)
     body.inset("backlight", "glass.backlight", top_gap=.029, base_gap=.038,
                margin=.032, sill_count=deck, rim="trim.backlight")
     for name in windows:

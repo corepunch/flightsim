@@ -104,7 +104,8 @@ def details(paint, tile):
         yield None, Lines(seams).seam(paint.style.door_gap)
         centers, _ = paint.style.wheels()
         for axle, sign, color in ((centers[0], -1, "#ff9b24"), (centers[2], 1, "#ec3824")):
-            z = axle[2]+sign*(paint.style.overhang-.18)
+            setback = .35 if sign < 0 else .18
+            z = axle[2]+sign*(paint.style.overhang-setback)
             y = paint.belt-.18
             lamp = Lines([((z-.068, y), (z+.068, y))])
             yield "#24242a", lamp.trim(.069).emboss(-.005, .012)

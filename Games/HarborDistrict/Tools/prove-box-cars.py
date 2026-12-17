@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import runpy
 
+from PIL import ImageChops
+
 from panel_car.box import car, edges, triangles
 from panel_car.box_cabin import Cabin
 from panel_car.box_detail import Selection
@@ -15,7 +17,7 @@ from panel_car.layout import BodyStyle
 from panel_car.vectors import cross, dot
 
 
-def material(name):
+def mesh_group(name):
     if name.startswith("molding."):
         return "molding"
     if name.startswith("trim."):
@@ -30,23 +32,24 @@ def material(name):
 def export(vertices, faces, paint):
     """Keep polygon names and per-corner UVs. Reflect the same diagonals on both sides."""
     polygons = []
+    meshes = {}
     for (name, side), indices in faces.items():
         if side < 0:
             continue
         points = [vertices[i] for i in indices]
         cuts = list(triangles(points))
+        group = mesh_group(name)
+        # Keep the seals independently selectable while sharing the rub strip material.
+        material = "molding" if group == "windowTrim" else group
         for sign in (1, -1):
             loop = faces[name, sign]
             n = len(loop)
             tris = cuts if sign > 0 else [(n-1-k, n-1-j, n-1-i) for i, j, k in cuts]
-            face = dict(name=name, side=sign, material=material(name), vertices=loop, triangles=tris)
+            face = dict(name=name, side=sign, material=material, vertices=loop, triangles=tris)
             if face["material"] == "body":
                 face["uv"] = [paint.uv(name, vertices[i]) for i in loop]
+            meshes.setdefault(group, []).append(len(polygons))
             polygons.append(face)
-    # Each material can be drawn separately while the topology stays welded.
-    meshes = {}
-    for i, face in enumerate(polygons):
-        meshes.setdefault(face["material"], []).append(i)
     return dict(positions=vertices, polygons=polygons, meshes=meshes)
 
 
@@ -73,16 +76,26 @@ def check(mesh):
     assert all(a != b and count == counts[b, a] == 1 for (a, b), count in counts.items())
     assert len(points) - len(counts)//2 + len(counts)//3 == 2
 
+    for group in ("windowTrim", "molding"):
+        assert all(mesh["polygons"][i]["material"] == "molding" for i in mesh["meshes"][group])
     # Interior edges of a curved pane join its own cells. Only the seal
     # may border the outside of a pane.
-    neighbors = {edge: face["material"] for face in mesh["polygons"]
-                 for edge in edges(face["vertices"])}
+    neighbors = {edge: group for group, indices in mesh["meshes"].items() for i in indices
+                 for edge in edges(mesh["polygons"][i]["vertices"])}
     for index in mesh["meshes"]["glass"]:
         for a, b in edges(mesh["polygons"][index]["vertices"]):
             if points[a][0] == points[b][0] == 0:
                 assert neighbors[b, a] == "glass"
             else:
                 assert neighbors[b, a] in ("glass", "windowTrim")
+
+    posts = [f for f in mesh["polygons"] if f["name"] == "aPillar"]
+    assert len(posts) == 2
+    for post in posts:
+        assert post["material"] == "body"
+        a, b, c, d = post["vertices"]
+        assert "windowTrim" in (neighbors[b, a], neighbors[d, c])
+        assert min(abs(points[i][0]-points[j][0]) for i, j in ((a, d), (b, c))) > .075
 
     # The centre of each pane projects beyond both the jambs and the
     # straight chord from its sill to its header.
@@ -123,12 +136,15 @@ def check(mesh):
         assert reach(end+"Bumper") - reach(end) > .08
 
     # Check each crown against its own chord, including very short van decks.
+    # Ignore the extra cuts for the inner edge of the A-pillar when
+    # indexing the original crown corners.
+    inner = next(f["vertices"][:2] for f in posts if f["side"] == 1)
     for panel in ("hood", "roof", "deck"):
         rows, shoulders = {}, {}
         for face in mesh["polygons"]:
             if face["name"].startswith(panel+".") and face["side"] == 1:
                 row = int(face["name"].split(".")[1])
-                indices = face["vertices"]
+                indices = [i for i in face["vertices"] if i not in inner]
                 if face["name"].endswith(".0"):
                     shoulders[row] = points[indices[0]][1]
                     shoulders[row+1] = points[indices[3]][1]
@@ -149,10 +165,16 @@ def check(mesh):
 def prove(name, style, output):
     near = car(style)
     paint = Paint(style, *near)
+    # Amber lenses belong on the side. The grille and beams stay cool or neutral.
+    red, green, _ = paint.lamps[0].split()
+    assert ImageChops.subtract(red, green).getextrema()[1] < 16
     meshes = [export(*level, paint) for level in (near, car(style, distant=True))]
     counts = [check(mesh) for mesh in meshes]
     cabin_counts = []
     for distant, mesh in zip((False, True), meshes):
+        front = [mesh["positions"][i][0] for face in mesh["polygons"]
+                 if face["name"].startswith("front.") for i in face["vertices"]]
+        assert max(front)-min(front) > .99*style.width
         parts = list(Cabin(style, distant).parts.values())
         assert {p["material"] for p in parts} == {"rubber", "interior"}
         for part in parts:
@@ -184,7 +206,6 @@ def prove(name, style, output):
     if output:
         data = dict(near=meshes[0], far=meshes[1], paints=finishes, materials={
             "glass": dict(color="#4A7290", opacity=.32, doubleSided=True),
-            "windowTrim": dict(color="#08090A", roughness=.9, opacity=1),
             "molding": dict(color="#242429"),
             "interior": dict(texture="Shared/upholstery.jpg", doubleSided=True),
             "rubber": dict(color="#27282D", doubleSided=True),
