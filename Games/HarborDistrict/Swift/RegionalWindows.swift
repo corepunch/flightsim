@@ -3,7 +3,7 @@ import simd
 
 extension ElevationBuilder {
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
-                ground: Bool = false,privacy: Bool = false) {
+                ground: Bool = false,privacy: Bool = false,balcony: Bool = false) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         let seed = plan.seed+Int(round(l*13))+Int(round(b*17))
@@ -72,7 +72,7 @@ extension ElevationBuilder {
             side(batch,material,l,b,t,z,reveal)
             side(batch,material,r,b,t,reveal,z)
             slab(batch,material,l,r,t,reveal,z)
-            if layout != 0 { slab(batch,material,l,r,b,z,reveal) }
+            if layout != 0 || balcony { slab(batch,material,l,r,b,z,reveal) }
         }
         if let damage {
             // Light the sill and the inner returns separately from the back wall.
@@ -102,7 +102,7 @@ extension ElevationBuilder {
             panel(batch,31,l,r,b,t,back,[1,1])
             panel(batch,45,l,r,b,t,pane,[0.75,0.75],code)
         }
-        if layout == 0 {
+        if layout == 0 && !balcony {
             if ground, !arcade, let finish = wall.frontage, finish.shop == nil {
                 residentialFrame(rect,reveal,finish)
             } else {
