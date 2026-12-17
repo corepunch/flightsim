@@ -85,6 +85,8 @@ def place(atlas,tile,x,y):
         atlas.paste(strip.resize((width+2*GUTTER,GUTTER)),(x,dst))
 
 def cook(source,output):
+    from panel_car.damage import impact_mask
+
     def load(name):
         with Image.open(source/name) as image:
             return image.convert("RGB")
@@ -100,6 +102,7 @@ def cook(source,output):
     shared=output.parent/"Shared"
     shared.mkdir(parents=True,exist_ok=True)
     window_trim(shared/"window-trim.png")
+    impact_mask().save(shared/"impact.png",optimize=True)
     upholstery.save(shared/"upholstery.jpg",quality=92,subsampling=0,optimize=True)
     atlas=Image.new("RGB",(2*SIZE,SIZE))
     place(atlas,front_trim(),0,0)

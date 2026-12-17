@@ -77,6 +77,7 @@ final class VehicleArt {
         case hood, frontLeft, frontRight, rearLeft, rearRight
     }
 
+    private let impact: SCNMaterialProperty
     private let roofCrown: SIMD3<Float>
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
@@ -177,6 +178,8 @@ final class VehicleArt {
             guard abs(rect.x)<3, (0...2).contains(rect.y), (0.25...3).contains(rect.z)
             else { throw VehicleArtError.malformedMesh }
         }
+        impact = SCNMaterialProperty(contents:try sharedMap("impact.png",width:256,height:128))
+        impact.mipFilter = .linear
         let sheet = try sharedMap("Logos.png",width:512,height:1024)
         signs = try library.signs ?? Livery.allCases.map { livery in
             let i = livery.rawValue
@@ -234,6 +237,8 @@ final class VehicleArt {
                 if let uv = part.uvs {
                     let tex = (0..<count).map { CGPoint(x:CGFloat(uv[2*$0]),y:CGFloat(uv[2*$0+1])) }
                     sources.append(SCNGeometrySource(textureCoordinates:tex))
+                } else if part.material == .window {
+                    sources.append(VehicleDent.glassCoordinates(positions,normals))
                 } else if bus && part.material == .body {
                     sources.append(SCNGeometrySource(textureCoordinates:positions.map {
                         CGPoint(x:CGFloat($0.z),y:CGFloat($0.y))
@@ -866,11 +871,21 @@ final class VehicleArt {
                    release: ((Panel,SCNNode) -> Void)? = nil) {
         let old = mounted.dent?.damage ?? CarDamage()
         guard old != damage else { return }
-        mounted.dent = damage.rawValue == 0 ? nil : VehicleDent(damage:damage,model:model)
+        mounted.dent = damage.rawValue == 0 ? nil : VehicleDent(damage:damage,model:model,crown:roofCrown.y)
+        if mounted.livery == .police {
+            let beacon = mounted.near.parent?.childNode(withName:"Vehicle:beacon",recursively:false)
+            beacon?.simdPosition = mounted.dent?.point(roofCrown) ?? roofCrown
+        }
         let pair = surfaces(paint:mounted.paint,livery:mounted.livery,wear:mounted.wear)
         for (root,skins,base) in [(mounted.near,nearSkin,pair.near),(mounted.far,farSkin,pair.far)] {
             for (node,(skin,original)) in zip(root.childNodes,zip(skins,base)) {
-                node.geometry = mounted.dent.map { skin.bent(original,by:$0) } ?? original
+                if let dent = mounted.dent {
+                    let bent = skin.bent(original,by:dent)
+                    bent.materials = dent.materials(for:original,mask:impact)
+                    node.geometry = bent
+                } else {
+                    node.geometry = original
+                }
             }
         }
         var departing = [Panel:SCNNode]()
@@ -949,7 +964,7 @@ final class VehicleArt {
         let damage = mounted.dent?.damage ?? CarDamage()
         for (part,nodes) in mounted.panels {
             guard let hinge = hinges[part] else { continue }
-            let loose = Float(max(0,part.level(damage)-3)) * (part == .hood ? 0.095 : 0.13)
+            let loose = Float(max(0,part.level(damage)-3)) * (part == .hood ? 0.055 : 0.13)
             let value = max(loose,mounted.open[part] ?? 0)
             let rotation = simd_quatf(angle:hinge.radians*value,axis:hinge.axis)
             for node in nodes { node.simdOrientation = rotation }
@@ -962,8 +977,8 @@ final class VehicleArt {
         let pair = surfaces(paint:rgb,wear:mounted.wear)
         for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
             for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
-                if mounted.dent == nil { node.geometry = geometry }
-                else { node.geometry?.materials = geometry.materials }
+                if let dent = mounted.dent { node.geometry?.materials = dent.materials(for:geometry,mask:impact) }
+                else { node.geometry = geometry }
             }
         }
         separate(mounted)

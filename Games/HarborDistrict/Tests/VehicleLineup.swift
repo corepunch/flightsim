@@ -96,9 +96,10 @@ private enum Inspection: String, CaseIterable {
     static func main() throws {
         let args = CommandLine.arguments
         let modes = ["--fleet","--wear","--catalog","--shuffle","--buses"]
-        guard args.count >= 3, args.count <= 4, args.count == 3 || modes.contains(args[3]) else {
+        let damage = args.count == 5 && args[3] == "--damage" ? UInt32(args[4]).map(CarDamage.init(rawValue:)) : nil
+        guard damage != nil || (args.count == 3 || (args.count == 4 && modes.contains(args[3]))) else {
             throw NSError(domain:"VehicleLineup",code:1,userInfo:[NSLocalizedDescriptionKey:
-                "Usage: review Models Views [--fleet | --wear | --catalog | --shuffle | --buses]"])
+                "Usage: review Models Views [--fleet | --wear | --catalog | --shuffle | --buses | --damage UInt32]"])
         }
         let models = URL(fileURLWithPath:args[1])
         let output = URL(fileURLWithPath:args[2])
@@ -118,7 +119,9 @@ private enum Inspection: String, CaseIterable {
         }
         let buses = args.contains("--buses")
         let cars: [Example]
-        if buses {
+        if damage != nil {
+            cars = [.traffic]
+        } else if buses {
             cars = try CarModel.buses(in:models.deletingLastPathComponent()).map {
                 Example(id:$0.id,name:$0.id,type:"Bus",paint:$0.id=="bus1" ? "008C94" : "D54D2C",
                         profile:Example.Profile(doors:1,body:"bus"))
@@ -225,6 +228,9 @@ private enum Inspection: String, CaseIterable {
                         try png.write(to:output.appendingPathComponent(finish.id+"-"+name+".png"))
                     }
                 }
+                if let damage {
+                    art.setDamage(damage,model:.sedan,on:mounted)
+                }
                 for distant in [false,true] {
                     let trim = distant ? art.farTrim : art.nearTrim
                     let suffix = distant ? "-far" : "-near"
@@ -234,6 +240,14 @@ private enum Inspection: String, CaseIterable {
                         node.geometry = SCNGeometry(sources:geo.sources,elements:geo.elements)
                         node.geometry?.materials = geo.materials
                         node.geometry?.name = geo.name
+                    }
+                    if damage != nil {
+                        let eye = SIMD3<Float>(-8.2,5.75,-12.7) * (distant ? 2.2 : 1)
+                        for (name,position) in [("front",eye),("rear",eye * [1,1,-1])] {
+                            try snapshot(name+suffix,position)
+                            print(name+suffix,VehicleBudget(root,trim:trim).total)
+                        }
+                        continue
                     }
                     for (name,eye) in views {
                         if name == "hood" && (buses || car.profile.body == "van") { continue }
@@ -272,10 +286,12 @@ private enum Inspection: String, CaseIterable {
                         }
                     }
                 }
+                if damage != nil { return }
                 reviews.append(Review(finish:finish,wheelbase:art.wheelbase,radius:art.radius,doors:car.doors,costs:costs))
                 print(finish.id,costs["side-near"]!.total,costs["side-far"]!.total)
             }
         }
+        if damage != nil { return }
         let encoder = JSONEncoder()
         try encoder.encode(finishes).write(to:output.appendingPathComponent("finishes.json"))
         let report = try encoder.encode(reviews)

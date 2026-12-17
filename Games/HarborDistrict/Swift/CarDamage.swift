@@ -1,6 +1,6 @@
 import Foundation
 
-/// Three bits per zone, in wire order. Zero is factory condition. The
+/// Three bits per perimeter zone and two for the roof. Zero is intact. The
 /// RawRepresentable Codable conformance encodes just the unsigned integer.
 struct CarDamage: RawRepresentable, Codable, Equatable {
     enum Zone: Int {
@@ -14,6 +14,14 @@ struct CarDamage: RawRepresentable, Codable, Equatable {
     init(rawValue: UInt32 = 0) { self.rawValue = rawValue }
 
     subscript(zone: Zone) -> Int { Int(rawValue >> zone.rawValue & 7) }
+
+    var roof: Int { Int(rawValue >> 30) }
+
+    mutating func strikeRoof(deltaSpeed: Float) {
+        guard deltaSpeed >= 2.7 else { return }
+        let steps = 1 + Int(min(2,(deltaSpeed-2.7)/2.3))
+        rawValue += UInt32(min(3-roof,steps)) << 30
+    }
 
     /// The hood spans the whole nose. A bent wing can pop the latch too.
     var hood: Int { max(self[.nose],self[.leftFront],self[.rightFront]) }

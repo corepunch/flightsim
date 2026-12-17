@@ -75,6 +75,9 @@ import CoreGraphics
         }
         // A parked twin must retain the shared factory mesh. A remount
         // from the word alone must reproduce the live wreck at both LODs.
+        func glass(_ root: SCNNode) -> SCNGeometry {
+            root.childNodes.first { $0.geometry?.name == "Vehicle:window" }!.geometry!
+        }
         let wreck = p.mount(on:SCNNode())
         let restored = p.mount(on:SCNNode())
         var damage = CarDamage()
@@ -83,6 +86,16 @@ import CoreGraphics
         for (root,original) in [(wreck.near,teal.near),(wreck.far,teal.far)] {
             precondition(root.childNodes.contains { $0.simdOrientation.angle > 0.1 })
             precondition(positions(body(root)) != positions(body(original)))
+            precondition(glass(root).sources(for:.texcoord).count == 1)
+            for surface in [body(root),glass(root)] {
+                let finish = surface.firstMaterial!
+                let map = finish.value(forKey:"impactMask") as! SCNMaterialProperty
+                let pixels = map.contents as! CGImage
+                precondition(pixels.width == 256 && pixels.height == 128 && map.mipFilter == .linear)
+                precondition(finish.shaderModifiers?[.fragment]?.contains("impactMask.sample") == true)
+            }
+            precondition(glass(original).firstMaterial!.shaderModifiers?[.fragment] == nil)
+            precondition(body(original).firstMaterial!.shaderModifiers?[.fragment]?.contains("impactMask") == false)
         }
         damage.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:6,model:.sedan)
         damage.strike(at:[-1,-0.4],normal:[1,0],deltaSpeed:12,model:.sedan)
@@ -104,6 +117,7 @@ import CoreGraphics
             copy.isHidden = false
             original.isHidden = false
             precondition(positions(body(root)) == positions(body(copy)))
+            precondition(body(root).firstMaterial!.shaderModifiers?[.fragment] == body(copy).firstMaterial!.shaderModifiers?[.fragment])
             precondition(VehicleBudget(root).body == VehicleBudget(copy).body)
             precondition(VehicleBudget(root).body < VehicleBudget(original).body)
             precondition(VehicleBudget(root).moving == 0)
@@ -112,6 +126,14 @@ import CoreGraphics
         teal.far.isHidden = true
         p.setDamage(CarDamage(),model:.sedan,on:restored)
         precondition(positions(body(restored.near)) == positions(body(teal.near)))
+        precondition(glass(restored.near).firstMaterial === glass(teal.near).firstMaterial)
+        var roof = CarDamage()
+        roof.strikeRoof(deltaSpeed:10)
+        p.setDamage(roof,model:.sedan,on:restored)
+        for (root,original) in [(restored.near,teal.near),(restored.far,teal.far)] {
+            precondition(body(root).boundingBox.max.y < body(original).boundingBox.max.y-0.1)
+            precondition(body(root).boundingBox.min.y == body(original).boundingBox.min.y)
+        }
 
         func checkSilhouette(_ mounted: VehicleArt.Mounted, radius: Float) {
             let near = wheel(mounted.wheels[0])
@@ -244,7 +266,7 @@ import CoreGraphics
         }
         let base = "Games/HarborDistrict/Data/"
         let files = ["harbor-panel-sedan.json","harbor-panel-sedan-shade.png","harbor-panel-sedan-detail.png","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
-        let shared = ["window-trim.png","engine-bay.jpg","underbody.jpg","upholstery.jpg","Logos.png"]
+        let shared = ["impact.png","window-trim.png","engine-bay.jpg","underbody.jpg","upholstery.jpg","Logos.png"]
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)

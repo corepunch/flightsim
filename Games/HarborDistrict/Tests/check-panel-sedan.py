@@ -301,7 +301,7 @@ class PanelSedan(unittest.TestCase):
             rebake=Path(dest)/atlas_target.name
             atlas_cooker.cook(ROOT/"Tools/VehicleSource/PanelMaterials",rebake)
             self.assertEqual(rebake.read_bytes(),atlas_target.read_bytes())
-            for name in ("Shared/upholstery.jpg","Shared/window-trim.png"):
+            for name in ("Shared/upholstery.jpg","Shared/window-trim.png","Shared/impact.png"):
                 self.assertEqual((Path(dest)/name).read_bytes(),(target.parent/name).read_bytes())
             for i in range(10):
                 with Image.open(target.parent/f"Shared/Wheels/{i}.png") as wheel:

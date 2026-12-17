@@ -5,6 +5,7 @@ import SceneKit
 struct VehicleDent {
     let damage: CarDamage
     let model: CarModel
+    let crown: Float
 
     func point(_ p: SIMD3<Float>) -> SIMD3<Float> {
         let front = p.z < 0, left = p.x < 0
@@ -36,7 +37,9 @@ struct VehicleDent {
         let belt = max(0,1-abs(p.y-model.lift-0.76)*1.15)
         let push = max(dent(leading,door),dent(pillar+0.54,rear))
         let inset = side*side*belt*(0.32*push+0.18*t*Float(corner)/7)
-        return p + SIMD3(left ? inset : -inset,lift,shorten)
+        let header = clamp(1-(crown-p.y)/0.42,0,1)
+        let collapse = 0.075*Float(damage.roof)*header*(1-0.44*side)
+        return p + SIMD3(left ? inset : -inset,lift-collapse,shorten)
     }
 
     struct Skin {
@@ -63,7 +66,6 @@ struct VehicleDent {
             sources += [SCNGeometrySource(vertices:points),SCNGeometrySource(normals:directions)]
             let geometry = SCNGeometry(sources:sources,elements:source.elements)
             geometry.name = source.name
-            geometry.materials = source.materials
             return geometry
         }
     }
@@ -134,4 +136,107 @@ final class PanelDebris {
     func update(dt: Float) {
         for i in pieces.indices.reversed() where !pieces[i].advance(dt) { pieces.remove(at:i) }
     }
+}
+
+// MARK: - Impact marks
+
+extension VehicleDent {
+    /// Glass has no paint UVs. Fit each screen to its own undeformed bounds.
+    /// The second interval identifies the rear pane within the same draw call.
+    static func glassCoordinates(_ points: [SCNVector3], _ normals: [SCNVector3]) -> SCNGeometrySource {
+        var uv = Array(repeating:CGPoint(x:-1,y:-1),count:points.count)
+        for rear in [false,true] {
+            let pane = normals.indices.filter { abs(normals[$0].x)<0.6 && (normals[$0].z>0) == rear }
+            guard let first = pane.first else { continue }
+            var low = SIMD3<Float>(points[first]), high = low
+            for i in pane {
+                let p = SIMD3<Float>(points[i])
+                low = simd_min(low,p)
+                high = simd_max(high,p)
+            }
+            let size = simd_max(high-low,SIMD3<Float>(repeating:0.001))
+            for i in pane {
+                let t = (SIMD3<Float>(points[i])-low)/size
+                uv[i] = CGPoint(x:CGFloat(t.x)+(rear ? 2 : 0),y:CGFloat(1-t.y))
+            }
+        }
+        return SCNGeometrySource(textureCoordinates:uv)
+    }
+
+    /// Keep library finishes immutable. The fragment pass follows paint,
+    /// livery, weathering and reflections, including on separated panels.
+    func materials(for source: SCNGeometry, mask: SCNMaterialProperty) -> [SCNMaterial] {
+        let glass = source.name == "Vehicle:window"
+        switch source.name {
+        case "Vehicle:window","Vehicle:body","Vehicle:fascia","Vehicle:tail": break
+        default: return source.materials
+        }
+        let front = SIMD4<Float>(Float(damage[.leftFront]),Float(damage[.nose]),Float(damage[.rightFront]),Float(damage.roof))
+        let rear = SIMD4<Float>(Float(damage[.leftRear]),Float(damage[.tail]),Float(damage[.rightRear]),Float(damage.roof))
+        return source.materials.map { base in
+            let material = base.copy() as! SCNMaterial
+            func bind(_ v: SIMD4<Float>, _ name: String) {
+                material.setValue(NSValue(scnVector4:SCNVector4(v)),forKey:name)
+            }
+            material.setValue(mask,forKey:"impactMask")
+            bind(front,"frontHit")
+            bind(rear,"rearHit")
+            var parameters = """
+            #pragma arguments
+            texture2d<float> impactMask;
+            float4 frontHit;
+            float4 rearHit;
+
+            """
+            if !glass {
+                bind([Float(damage[.frontLeftDoor]),Float(damage[.rearLeftDoor]),
+                      Float(damage[.frontRightDoor]),Float(damage[.rearRightDoor])],"doorHit")
+                bind([model.halfSize.x,model.halfSize.y,CarDamage.pillar(model),crown],"shellSize")
+                parameters += "float4 doorHit;\nfloat4 shellSize;\n"
+            }
+            let finish = material.shaderModifiers?[.fragment] ?? "#pragma body"
+            material.shaderModifiers?[.fragment] = parameters + finish + "\n" + (glass ? Self.cracks : Self.scrapes)
+            return material
+        }
+    }
+
+    private static let cracks = """
+    float2 pane = _surface.diffuseTexcoord;
+    if (pane.x >= 0.0) {
+        bool back = pane.x > 1.5;
+        pane.x -= back ? 2.0 : 0.0;
+        float4 load = back ? rearHit : frontHit;
+        float corner = mix(load.x,load.z,smoothstep(0.39,0.61,pane.x));
+        float stress = max(max(corner,load.y),2.0*load.w);
+        constexpr sampler laminated(filter::linear,mip_filter::linear,address::clamp_to_edge);
+        float fissure = impactMask.sample(laminated,pane).r;
+        float coverage = smoothstep(2.0,5.0,stress)*saturate(fissure*2.15);
+        _output.color.rgb = mix(_output.color.rgb,float3(0.77,0.86,0.89),coverage);
+        _output.color.a = mix(_output.color.a,1.0,coverage);
+    }
+    """
+
+    private static let scrapes = """
+    float3 pos = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).xyz;
+    float4 load = pos.z < 0.0 ? frontHit : rearHit;
+    float lateral = pos.x / shellSize.x;
+    float corner = mix(load.x,load.z,smoothstep(-0.65,0.65,lateral));
+    float depth = shellSize.y-abs(pos.z);
+    float endHit = max(corner,load.y*(1.0-0.36*abs(lateral)))*(1.0-smoothstep(0.67,1.56,depth));
+    float2 door = pos.x < 0.0 ? doorHit.xy : doorHit.zw;
+    float2 sideHit = door*(1.0-smoothstep(0.18,0.85,abs(pos.z-shellSize.z+float2(0.54,-0.54))));
+    float sideLoad = max(sideHit.x,sideHit.y)*smoothstep(0.41,0.76,abs(lateral));
+    float roofLoad = load.w*2.0*smoothstep(shellSize.w-0.42,shellSize.w-0.19,pos.y);
+    float damage = max(max(endHit,sideLoad),roofLoad)/7.0;
+    // Keep chips attached to the original paint through every stage of a
+    // dent. Offset the sample on the second half of the mirrored paint UVs.
+    float2 markUV = _surface.diffuseTexcoord*float2(2.45,3.3);
+    if (pos.x > 0.0) { markUV.y = 0.57-markUV.y; }
+    constexpr sampler enamel(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));
+    float2 marks = impactMask.sample(enamel,markUV).gb;
+    float rub = smoothstep(0.028,0.54,marks.x*damage);
+    float metal = smoothstep(0.06,0.54,marks.y*damage);
+    _output.color.rgb *= 1.0-0.80*rub;
+    _output.color.rgb = mix(_output.color.rgb,float3(0.46,0.49,0.51),metal);
+    """
 }
