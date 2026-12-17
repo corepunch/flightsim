@@ -18,7 +18,7 @@ extension ElevationBuilder {
             let display = front.openings.lazy.filter { $0.layout<12 && $0.left<l-0.1 }.count
             if display%2==0 {
                 let inset: Float = close ? min(0.12,bay.depth) : 0
-                let back = close ? z+inset : 0
+                let back = z+inset
                 if inset>0 {
                     side(batch,11,l,b,t,z,back)
                     side(batch,11,r,b,t,back,z)
@@ -43,17 +43,17 @@ extension ElevationBuilder {
             if let damage {
                 for piece in bay.panes() {
                     let slot = damage.contains(piece) ? CityMesh.windowRecess : CityMesh.streetWindow
-                    panel(batch,slot,piece.l,piece.r,piece.b,piece.t,0,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                    panel(batch,slot,piece.l,piece.r,piece.b,piece.t,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
                 }
-                bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,-0.01) }
+                bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,z-0.01) }
             } else {
-                panel(batch,CityMesh.streetWindow,l,r,b,t,0,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                panel(batch,CityMesh.streetWindow,l,r,b,t,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
             }
             return
         }
         let inset = z+bay.inset(plan.style,ground:ground)
         let pane = inset-0.008
-        let exposure = ground ? (arcade ? 32 : 64) : privacy ? 58 : 45+10*(room%5)
+        let exposure = ground ? (recessed ? 32 : 64) : privacy ? 58 : 45+10*(room%5)
         let shift = (plan.seed+Int(round(l*7))+Int(round(t*11))) & 7
         let code = Vec(Float(exposure)+0.125,Float(shift*4+wear)+0.125)
         let material: Int
@@ -103,7 +103,11 @@ extension ElevationBuilder {
             panel(batch,45,l,r,b,t,pane,[0.75,0.75],code)
         }
         if layout == 0 && !balcony {
-            if ground, !arcade, let finish = wall.frontage, finish.shop == nil {
+            if ground && recessed {
+                // Keep the sill with the glazing behind the overhang.
+                slab(batch,CityMesh.stone,l-0.065,r+0.065,b,z-0.16,reveal)
+                fin(batch,CityMesh.stone,l-0.065,r+0.065,b-0.105,b,z-0.16,z)
+            } else if ground, let finish = wall.frontage, finish.shop == nil {
                 residentialFrame(rect,reveal,finish)
             } else {
                 ledge(batch,l-0.065,r+0.065,b,0.16,0.105,reveal)

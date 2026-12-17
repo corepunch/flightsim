@@ -17,17 +17,17 @@ enum GlassTests {
         // Find an accessible, subdivided opening in the actual starting district.
         for dz in -1...1 {
             for dx in -1...1 {
-                let key = (cell.y+dz)*60+cell.x+dx
+                let key = map.archive.grid.key(cell.x+dx,cell.y+dz)
                 for plan in try map.architecture.plans(key) {
                     for wall in plan.walls {
-                        guard let front = wall.front, !front.arcade else { continue }
+                        guard let front = wall.front, front.recess != .arcade else { continue }
                         let normal = Vec(wall.along.y,-wall.along.x)
                         for opening in front.openings where opening.layout<12 {
                             let bay = WindowBay.front(opening,front.lintel)
                             let pieces = bay.panes()
                             guard pieces.count>1 else { continue }
                             for piece in pieces where piece.width>0.35 {
-                                let contact = wall.start+wall.along*piece.center.x
+                                let contact = wall.start+wall.along*piece.center.x-normal*front.recess.depth
                                 let near = contact+normal*0.57
                                 let shoulder = map.bed(near)+1.32
                                 let axle = contact+normal*2.39
@@ -97,7 +97,7 @@ enum GlassTests {
         // Break a second pane in the same frame and check that both holes
         // survive a fresh decode from the map archive.
         let adjacent = bay.panes().first { $0 != piece && $0.width>0.05 && $0.height>0.05 }!
-        let start = wall.start+wall.along*adjacent.center.x+normal*0.57
+        let start = near+wall.along*(adjacent.center.x-piece.center.x)
         var accumulated = world.windows
         accumulated.strike(city:world.city,origin:start,direction:-normal,reach:0.95,
                            height:adjacent.center.y,time:world.elapsed)
