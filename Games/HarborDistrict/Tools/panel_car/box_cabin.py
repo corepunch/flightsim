@@ -1,14 +1,16 @@
 """Fit the Harbor cabin fittings to the half-box shell in reference space."""
 import math
 
+from .box import belt_lift
 from .interior import interior, van_footwell
-from .layout import deck
+from .layout import UPPER_SCALE, deck
 from .mesh import Mesh
 
 
 class Cabin(Mesh):
     def __init__(self, style, distant):
         super().__init__(style, distant)
+        self.lift = belt_lift(style) / UPPER_SCALE
         self.cowl = set(deck(style.cuts[0], style.passenger and not distant))
         centers, width = style.wheels()
         self.inside = centers[1][0] - width/2 - .035
@@ -29,7 +31,7 @@ class Cabin(Mesh):
             # Keep the footwell and the rear bulkhead inside the wheel liners.
             width = self.style.fit((1, y, z))[0]
             x = math.copysign(min(abs(x), self.inside/width), x)
-        return x, y, z
+        return x, y+self.lift, z
 
     def polygon(self, tile, p, toward, **kwargs):
         low = tile == "rubber" and min(y for _, y, _ in p) < .75

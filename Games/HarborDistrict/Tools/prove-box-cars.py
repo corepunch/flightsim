@@ -53,7 +53,7 @@ def export(vertices, faces, paint):
     return dict(positions=vertices, polygons=polygons, meshes=meshes)
 
 
-def check(mesh):
+def check(mesh, distant):
     points = mesh["positions"]
     counts = Counter()
     volume = 0
@@ -89,13 +89,18 @@ def check(mesh):
             else:
                 assert neighbors[b, a] in ("glass", "windowTrim")
 
-    posts = [f for f in mesh["polygons"] if f["name"] == "aPillar"]
-    assert len(posts) == 2
+    posts = [f for f in mesh["polygons"] if f["name"] in ("aPillar", "rearPillar")]
+    assert Counter(f["name"] for f in posts) == {"aPillar": 2, "rearPillar": 2}
     for post in posts:
         assert post["material"] == "body"
         a, b, c, d = post["vertices"]
         assert "windowTrim" in (neighbors[b, a], neighbors[d, c])
         assert min(abs(points[i][0]-points[j][0]) for i, j in ((a, d), (b, c))) > .075
+
+    # Check the painted side of the rear post at both sill and roof height.
+    side = {f["name"]: f["vertices"] for f in mesh["polygons"] if f["side"] == 1}
+    for i, minimum in enumerate((.20, .14)):
+        assert points[side["rearPillar"][i]][2] - points[side["pillar"][i]][2] > minimum
 
     # The centre of each pane projects beyond both the jambs and the
     # straight chord from its sill to its header.
@@ -136,9 +141,10 @@ def check(mesh):
         assert reach(end+"Bumper") - reach(end) > .08
 
     # Check each crown against its own chord, including very short van decks.
-    # Ignore the extra cuts for the inner edge of the A-pillar when
-    # indexing the original crown corners.
-    inner = next(f["vertices"][:2] for f in posts if f["side"] == 1)
+    # Ignore extra pillar cuts. The near rear post uses a crown station.
+    inner = side["aPillar"][:2]
+    if distant:
+        inner += side["rearPillar"][2:]
     for panel in ("hood", "roof", "deck"):
         rows, shoulders = {}, {}
         for face in mesh["polygons"]:
@@ -165,11 +171,14 @@ def check(mesh):
 def prove(name, style, output):
     near = car(style)
     paint = Paint(style, *near)
+    if style.body == "jeep":
+        floor = paint.bounds["side"][2]
+        assert floor > .27 and paint.belt-floor > .88
     # Amber lenses belong on the side. The grille and beams stay cool or neutral.
     red, green, _ = paint.lamps[0].split()
     assert ImageChops.subtract(red, green).getextrema()[1] < 16
     meshes = [export(*level, paint) for level in (near, car(style, distant=True))]
-    counts = [check(mesh) for mesh in meshes]
+    counts = [check(mesh, distant) for distant, mesh in zip((False, True), meshes)]
     cabin_counts = []
     for distant, mesh in zip((False, True), meshes):
         front = [mesh["positions"][i][0] for face in mesh["polygons"]

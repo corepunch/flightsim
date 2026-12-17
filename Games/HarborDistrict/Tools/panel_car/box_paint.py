@@ -39,7 +39,7 @@ def project(name, point):
     panel = name.split(".")[0]
     if panel in ("front", "rear", "frontBumper", "rearBumper"):
         return panel.removesuffix("Bumper"), (x if panel.startswith("rear") else -x, y)
-    if panel in ("hood", "roof", "deck", "aPillar"):
+    if panel in ("hood", "roof", "deck", "aPillar", "rearPillar"):
         return "top", (z, -abs(x))
     return "side", (z, y)
 
@@ -62,7 +62,7 @@ class Paint:
                       for (name, side), loop in faces.items() if side > 0}
         nose, tail = (min(p[2] for p in vertices), max(p[2] for p in vertices))
         floor, roof = min(p[1] for p in vertices), max(p[1] for p in vertices)
-        self.belt = style.fit((0, .965, style.cuts[0]))[1]
+        self.belt = self.loops["frontDoor.rim3.0"][0][1]
         w = style.width/2
         self.bounds = {"side": (nose, tail, floor, roof), "top": (nose, tail, -w, 0)}
         for end in ("front", "rear"):

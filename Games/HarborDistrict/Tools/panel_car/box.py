@@ -3,11 +3,18 @@ import math
 
 from .circles import segments
 from .layout import ARCH_RADIUS, RADIUS, WHEEL_Z
-from .vectors import add, cross, dot, lerp, scale, sub, unit
+from .vectors import add, along, cross, dot, lerp, scale, sub, unit
+
+
+REAR_POST = .094
 
 
 def edges(loop):
     return zip(loop, loop[1:] + loop[:1])
+
+
+def belt_lift(style):
+    return .135 if style.body == "jeep" else 0
 
 
 class HalfBox:
@@ -53,8 +60,32 @@ class HalfBox:
         for label, (p, q), (r, s) in zip(names, [(a, b)] + cuts, cuts + [(d, c)]):
             self.faces[label] = [p, q, s, r]
 
+    def cut_pillar(self, header, sill, width):
+        """Reserve painted metal at the outboard edge before fitting the seal."""
+        rear = header[0][0] != 0
+        i, j = (0, 1) if rear else (-1, -2)
+
+        def cut(row, reverse):
+            outer, inner = row[i], row[j]
+            span = outer[0]-inner[0]
+            # The near crown already has a station on the rear post.
+            if math.isclose(span, width):
+                row.pop(i)
+            else:
+                row[i] = lerp(outer, inner, width/span)
+                start, end = (inner, outer) if reverse else (outer, inner)
+                self.replace_edge(start, end, [row[i]])
+            return outer
+
+        head = cut(header, rear)
+        foot = cut(sill, not rear)
+        if rear:
+            self.faces["rearPillar"] = [foot, head, header[i], sill[i]]
+        else:
+            self.faces["aPillar"] = [sill[i], header[i], head, foot]
+
     def inset(self, name, cap, *, top_gap, base_gap, margin=.055, bevel=0, sill_count=2,
-              rim=None, pillar_width=0):
+              rim=None, pillar_width=0, sill_bevel=0):
         """Follow both crowned edges, leaving the mirror seam open."""
         # Crown inserts its extra samples between the two posts. The sill
         # runs backwards round the loop, ending at the first corner.
@@ -64,16 +95,7 @@ class HalfBox:
         header = loop[1:split]
         sill = [loop[0], *loop[split:][::-1]]
         if pillar_width:
-            # Cut painted metal from the outboard edge before fitting the seal.
-            def at_width(p, q):
-                return lerp(p, q, pillar_width/(p[0]-q[0]))
-
-            head = at_width(header[-1], header[-2])
-            foot = at_width(sill[-1], sill[-2])
-            self.replace_edge(header[-1], header[-2], [head])
-            self.replace_edge(sill[-2], sill[-1], [foot])
-            self.faces["aPillar"] = [foot, head, header[-1], sill[-1]]
-            header[-1], sill[-1] = head, foot
+            self.cut_pillar(header, sill, pillar_width)
         a, b, c, d = sill[0], header[0], header[-1], sill[-1]
         normal = unit(cross(sub(b, a), sub(d, a)))
         # Both halves share the same centre line through the recessed glass.
@@ -110,23 +132,33 @@ class HalfBox:
             tip, neighbor = top[i], top[j]
             if bevel and post[0] and not self.distant:
                 run = min(bevel, .28*math.dist(tip, neighbor))
-                upper = lerp(tip, neighbor, run/math.dist(tip, neighbor))
-                lower = lerp(tip, base[i], run/math.dist(tip, base[i]))
+                upper = along(tip, neighbor, run)
+                lower = along(tip, base[i], run)
                 top[i] = upper
                 self.faces[f"{rim}.corner{i}"] = ([post, upper, lower] if i == 0
                                                     else [post, lower, upper])
                 corners[i] = [lower]
+        # Shorten the lower corner against the rear post before applying
+        # the rubber surround. The seal follows the clipped edge as well.
+        heel = []
+        if sill_bevel and not self.distant:
+            tip = base[-1]
+            post = (corners[-1] or top)[-1]
+            run = min(sill_bevel, .25*math.dist(tip, post), .25*math.dist(tip, base[-2]))
+            heel = [along(tip, post, run)]
+            base[-1] = along(tip, base[-2], run)
+            self.faces[rim+".heel"] = [d, base[-1], heel[0]]
         if left:
             self.faces[rim+".rim0"] = [b, (corners[0] or top)[0], base[0], a]
         if right < 1:
-            self.faces[rim+".rim2"] = [d, base[-1], (corners[-1] or top)[-1], c]
+            self.faces[rim+".rim2"] = [d, (heel or base)[-1], (corners[-1] or top)[-1], c]
         for label, outer, inner in (("rim1", header, top), ("rim3", sill[::-1], base[::-1])):
             for i in range(len(outer)-1):
                 self.faces[f"{rim}.{label}.{i}"] = [outer[i], outer[i+1], inner[i+1], inner[i]]
         if a[0] == 0 or d[0] == 0:
             self.curve_glass(cap, top, base, normal)
         else:
-            self.faces[cap] = corners[0] + top + corners[1] + base[::-1]
+            self.faces[cap] = corners[0] + top + corners[1] + heel + base[::-1]
 
     def curve_glass(self, cap, top, base, normal):
         """Join corresponding crown samples. Bow the middle row out from the posts."""
@@ -181,6 +213,8 @@ class HalfBox:
             level = y + rise - drops[0]*(1-t) - drops[1]*t
             if self.distant:
                 fractions = (1, .65, 0)
+            elif (name == "roof" and t == 1) or (name == "deck" and t == 0):
+                fractions = (1, 1-REAR_POST/x, .50, 0)
             elif name != "roof":
                 fractions = (1, .70, .38, 0)
             elif t == 0:
@@ -249,7 +283,7 @@ class HalfBox:
         # Register the grille, both bumper blades and the rubbing strip to
         # one height. The tall cab keeps the strip below the wheel crowns.
         grille = ends[0][0][1] - .064 - style.headlamp_height
-        cap = min(grille-.012, floor+.385)
+        cap = min(grille-.012, floor+.385+belt_lift(style))
         lower = max(floor+.045, cap-.225)
         middle = (cap+lower)/2
         self.band = (middle-style.molding_width/2, middle+style.molding_width/2)
@@ -370,6 +404,9 @@ def car(style, distant=False):
     front, rear = map(z, (style.cuts[0], style.rear))
     nose, tail = z(WHEEL_Z[0]) - style.overhang, z(WHEEL_Z[1]) + style.overhang
     floor, belt = (style.fit((0, y, style.cuts[0]))[1] for y in (.262, .965))
+    if style.body == "jeep":
+        floor -= .08
+    belt += belt_lift(style)
     body = HalfBox(style.width/2, nose, tail, floor, belt, distant)
     body.cut("top", [(front, front), (rear, rear)], ["hood", "roof", "deck"])
     a, b = map(style.fit, style.roof_ends())
@@ -383,8 +420,17 @@ def car(style, distant=False):
         windows.append("rearDoor")
     if style.cuts[-1] < style.rear:
         sedan = style.body == "sedan" and style.doors == 4
-        posts.append((z(style.cuts[-1]), z(style.sedan_post_start() if sedan else style.cuts[-1])))
-        windows.append("pillar" if sedan or style.cargo else "quarter")
+        latch = z(style.cuts[-1])
+        posts.append((latch, b[2]-style.rear_pillar if sedan else latch))
+        if not sedan and not style.cargo:
+            # Keep a generous foot under a sloping rear rail, while leaving
+            # a useful opening at the top of a short coupe quarter window.
+            rake = rear-b[2]
+            foot = min(style.rear_pillar + .34*rake, .48*(rear-latch))
+            head = min(.85*style.rear_pillar, .42*(b[2]-latch))
+            posts.append((rear-foot, b[2]-head))
+            windows.append("quarter")
+        windows.append("pillar")
     body.cut("cabin", posts, windows)
     cowl = body.crown("hood", .030, .018, drops=(.119, 0), bows=(-.084, -.092))
     body.crown("roof", .040, .028, bows=(-.066, .062))
@@ -393,10 +439,11 @@ def car(style, distant=False):
     body.inset("windshield", "glass.windshield", top_gap=.015, base_gap=.013,
                margin=.032, sill_count=cowl, rim="trim.windshield", pillar_width=.084)
     body.inset("backlight", "glass.backlight", top_gap=.029, base_gap=.038,
-               margin=.032, sill_count=deck, rim="trim.backlight")
+               margin=.032, sill_count=deck, rim="trim.backlight", pillar_width=REAR_POST)
     for name in windows:
         if name != "pillar":
-            body.inset(name, "glass."+name, top_gap=.020, base_gap=.026, bevel=.044)
+            body.inset(name, "glass."+name, top_gap=.020, base_gap=.026, bevel=.044,
+                       sill_bevel=.079 if name == "quarter" else 0)
             body.trim("glass."+name, "trim."+name, width=.018, depth=.006)
 
     body.bevel_body(style)

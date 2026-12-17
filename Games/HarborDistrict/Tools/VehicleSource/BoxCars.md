@@ -2,7 +2,7 @@
 
 Run `python3 -B Games/HarborDistrict/Tools/prove-box-cars.py` from the repository root.
 It checks all eleven profiles in memory and prints triangle and finish counts.
-Add `--output build/BoxCarsPosts` to keep the experimental meshes and maps.
+Add `--output build/BoxCarsQuarters` to keep the experimental meshes and maps.
 Pillow is the only dependency beyond the existing car tools. No scene or renderer runs.
 
 ## Shape
@@ -10,13 +10,17 @@ Pillow is the only dependency beyond the existing car tools. No scene or rendere
 The [car recipe](../panel_car/box.py) uses the existing fitted dimensions and
 wheel sampling tolerance. Cut the top of a half-box at the cowl and rear glass,
 extrude the middle to the roof and cut the cabin at its pillars.
+For the SUVs, lower the rocker panels 80 mm and lift the beltline and cabin
+fittings 135 mm. Keep the roof, wheel centres and tire radii in place.
 Crown the hood, roof and rear deck in both directions before insetting the
 panes. The windshield follows the cowl and roof samples. Each door uses the
 same roof rail as its opening. Clip the upper corners and inset the side
 glass a second time to form an 18 mm surround with a 6 mm recess.
-Cut an 84 mm painted A-pillar from each edge of the windshield opening
-before fitting its rubber seal. The windshield and rear glass use the
-first inset for their surrounds.
+Leave 84 mm of paint at each edge of the windshield and 94 mm at each
+edge of the rear glass before fitting the seals. Widen the base of each
+quarter window's rear pillar with the slope of the rear glass. Clip the
+lower rear corner of the near window before insetting its seal.
+The windshield and rear glass use the first inset for their surrounds.
 Bow the cowl, roof ends and rear shelf across the car, then bridge the top
 and bottom with quads. At the centre of each pane, bow the middle row
 outward another 36 mm along the surface normal, tapering to zero at the posts.
