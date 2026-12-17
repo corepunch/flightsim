@@ -67,8 +67,9 @@ class Paint:
                        for _, y in loop)
             self.bounds[end] = (-w, w, floor, high)
         self.relief = Image.new("RGBA", (SIZE, SIZE))
+        self.panel_shading = Image.new("L", (SIZE, SIZE), 128)
         for tile in ("side", "top"):
-            pack(self.relief, tile, self.bake_relief(tile))
+            self.bake_relief(tile)
 
     def pixel(self, tile, x, y):
         left, right, bottom, top = self.bounds[tile]
@@ -91,15 +92,22 @@ class Paint:
         a, b, c, d = TILES[tile]
         layer = Image.new("RGBA", ((c-a)*SCALE, (d-b)*SCALE))
         draw = ImageDraw.Draw(layer)
+        shading = Image.new("L", layer.size, 128)
+        panels = ImageDraw.Draw(shading)
         for color, polygons in details(self, tile):
             for face in polygons:
                 p, q, r = face[:3]
                 normal = unit(cross(sub(q, p), sub(r, p)))
+                points = [self.pixel(tile, x, y) for x, y, _ in face]
+                if color is None:
+                    # Preserve the underlying finish. Only the slopes catch light.
+                    panels.polygon(points, round(128 + dot(normal, (-96, 96, 0))))
+                    continue
                 gain = .88 + dot(normal, (-.24, .67, .12))
                 rgb = bytes.fromhex(color[1:])
-                shade = tuple(min(255, round(k*gain)) for k in rgb[:3]) + tuple(rgb[3:])
-                draw.polygon([self.pixel(tile, x, y) for x, y, _ in face], shade)
-        return layer
+                draw.polygon(points, tuple(min(255, round(k*gain)) for k in rgb))
+        pack(self.relief, tile, layer)
+        pack(self.panel_shading, tile, shading)
 
     def bake_shading(self, mesh):
         """Trace the near shell with its tires and the ground once for all finishes."""
@@ -149,7 +157,8 @@ class Paint:
         pack(shade, "top", top)
         for end in ("front", "rear"):
             pack(shade, end, self.end_plate(end))
-        self.base = ImageChops.multiply(shade, self.occlusion)
+        self.base = ImageChops.add(ImageChops.multiply(shade, self.occlusion),
+                                   self.panel_shading, offset=-128)
 
     def ramp(self, tile, levels):
         x, y, right, bottom = TILES[tile]

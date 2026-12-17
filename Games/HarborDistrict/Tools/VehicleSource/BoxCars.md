@@ -2,7 +2,7 @@
 
 Run `python3 -B Games/HarborDistrict/Tools/prove-box-cars.py` from the repository root.
 It checks all eleven profiles in memory and prints triangle and finish counts.
-Add `--output build/BoxCarsCabin` to keep the experimental meshes and maps.
+Add `--output build/BoxCarsSeals` to keep the experimental meshes and maps.
 Pillow is the only dependency beyond the existing car tools. No scene or renderer runs.
 
 ## Shape
@@ -38,7 +38,9 @@ The wheel openings use the known axle locations and radii directly.
 [Details](../panel_car/box_detail.py) work in metres on the unwrapped surfaces.
 For example, `select("hood", "deck").outer()` removes internal edges before
 applying trim. The door cuts and handle positions come from the actual
-door sills. The seams stop at the wheel lips. The axles and overhangs locate
+door sills. The seams stop at the wheel lips. The door, hood and deck seams
+use a 3 mm recess with 14 mm bevels. Bake their highlights and shadows
+into the paint shading before tinting the body. The axles and overhangs locate
 the amber and red markers. Negative emboss depth presses a recess.
 The bevel operation expects convex faces. A strip is a set of rectangular faces.
 
@@ -69,7 +71,7 @@ lists indices into `positions` in metres. Its triangles index that polygon's own
 corners. Body UVs use the same corner order, with the origin at top left.
 Each level's `meshes` groups polygon indices into `body`, `windowTrim`, `molding`, `glass`
 and `liner` for separate draws. Only the body samples the paint atlas. Trim
-is opaque and shares boundary vertices with the surrounding panels and glass.
+uses opaque matte black rubber and shares boundary vertices with the panels and glass.
 
 The [cabin adapter](../panel_car/box_cabin.py) runs the existing Harbor
 interior recipe for each profile and detail level. It fits the dashboard

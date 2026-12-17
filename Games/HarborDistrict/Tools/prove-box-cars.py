@@ -10,7 +10,7 @@ import runpy
 from panel_car.box import car, edges, triangles
 from panel_car.box_cabin import Cabin
 from panel_car.box_detail import Selection
-from panel_car.box_paint import PAINTS, Paint, SIZE
+from panel_car.box_paint import PAINTS, Paint, SIZE, TILES
 from panel_car.layout import BodyStyle
 from panel_car.vectors import cross, dot
 
@@ -168,6 +168,9 @@ def prove(name, style, output):
         folder.mkdir(parents=True, exist_ok=True)
     paint.bake_shading(meshes[0])
     assert paint.occlusion.getextrema()[0] < 255
+    for tile in ("side", "top"):
+        shadow, highlight = paint.panel_shading.crop(TILES[tile]).getextrema()
+        assert 96 <= shadow < 128 < highlight <= 160
     finishes, textures = {"procedural": []}, set()
     for rgb in PAINTS:
         image = paint.bake(rgb)
@@ -181,6 +184,7 @@ def prove(name, style, output):
     if output:
         data = dict(near=meshes[0], far=meshes[1], paints=finishes, materials={
             "glass": dict(color="#4A7290", opacity=.32, doubleSided=True),
+            "windowTrim": dict(color="#08090A", roughness=.9, opacity=1),
             "molding": dict(color="#242429"),
             "interior": dict(texture="Shared/upholstery.jpg", doubleSided=True),
             "rubber": dict(color="#27282D", doubleSided=True),

@@ -52,6 +52,16 @@ class Lines:
             bands.append([sub(a, offset), sub(b, offset), add(b, offset), add(a, offset)])
         return Selection(bands)
 
+    def seam(self, gap):
+        """Press a channel without end caps at each hood or door edge split."""
+        for a, b in self.lines:
+            for p, q in ((a, b), (b, a)):
+                normal = left_normal(p, q)
+                inner = scale(normal, gap/2)
+                outer = scale(normal, gap/2 + .014)
+                yield [(*add(p, inner), -.003), (*add(q, inner), -.003),
+                       (*add(q, outer), 0), (*add(p, outer), 0)]
+
 
 def details(paint, tile):
     """Select the actual shell polygons before adding fine metalwork."""
@@ -91,7 +101,7 @@ def details(paint, tile):
             yield "#bcc1bf", pull.trim(.035).emboss(.014, .012)
 
         seams.extend(((z, clearance(z)), (z, y)) for z, y in sorted(cuts))
-        yield "#15171ba0", Lines(seams).trim(paint.style.door_gap).emboss(-.003, .003)
+        yield None, Lines(seams).seam(paint.style.door_gap)
         centers, _ = paint.style.wheels()
         for axle, sign, color in ((centers[0], -1, "#ff9b24"), (centers[2], 1, "#ec3824")):
             z = axle[2]+sign*(paint.style.overhang-.18)
@@ -103,4 +113,4 @@ def details(paint, tile):
         # The half-box centre line disappears under Mirror.
         outline = select("hood", "deck").outer()
         outside = Lines([(a, b) for a, b in outline.lines if a[1] or b[1]])
-        yield "#383639", outside.trim(.018).emboss(-.005, .006)
+        yield None, outside.seam(paint.style.door_gap)
