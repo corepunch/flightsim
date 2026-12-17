@@ -14,7 +14,7 @@ The local world catalogue places each of `laepetrol1a`, `sw_gas01`,
 405–1,128 triangles. The separate `petrolpumpnew` has 328 triangles and
 40 placements. This supports fitting a station to its lot and reusing
 parts like dispensers within it. These counts describe the sampled models
-only. See [Bahía](../STREETS.md#bahía-filling-station) for the Harbor site.
+only.
 
 ## Next Harbor sets
 
