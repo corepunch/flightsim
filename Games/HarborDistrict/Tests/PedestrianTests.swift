@@ -6,6 +6,7 @@ struct PedestrianTests {
         checkVisibility()
         checkTurns()
         checkThroughTraffic()
+        checkSignals()
         try checkCarCamera()
         try checkJump(missions)
         try checkApproach()
@@ -70,6 +71,35 @@ struct PedestrianTests {
         _ = bumpWorld.tick(run,dt:1.0/30)
         precondition(bumpWorld.npcs[contactIndex].reaction!.elapsed > elapsed,"Sustained contact restarted the reaction")
         print("PASS: pedestrian objectives survive reactions and array reordering; talk and run-in reactions resolve in simulation.")
+    }
+
+    private static func checkSignals() {
+        let clock = SignalCycle(stages:2,offset:0,clearance:10)
+        let gate = CityRoutes.Gate(at:20,cycle:clock,stage:0)
+        precondition(gate.limit(front:12,speed:5,time:0) == nil)
+        precondition(clock.aspect(stage:0,at:16) == .amber)
+        precondition(gate.limit(front:12,speed:5,time:17) != nil)
+        precondition(gate.limit(front:19,speed:5,time:17) == nil)
+        precondition(gate.limit(front:19.8,speed:0,time:20) == 0)
+        precondition(gate.limit(front:21,speed:3,time:20) == nil)
+        precondition(clock.aspect(stage:1,at:20) == .red)
+        precondition(clock.aspect(stage:1,at:22) == .green)
+        precondition(clock.aspect(stage:0,at:clock.period) == .green)
+
+        var person = Pedestrian(id:"crossing",position:.zero,appearance:.local)
+        person.patrol(Patrol(route:[[0,0],[0,-3],[0,-6],[0,-3]],speed:1.5,next:1,
+                             crossing:clock,waiting:true))
+        person.followObjective(dt:0.1,time:25)
+        precondition(person.position == .zero && person.speed == 0)
+        // The last permitted entry must clear even after the walk light goes out.
+        for tick in 0..<55 { person.followObjective(dt:0.1,time:50.9+Float(tick)*0.1) }
+        precondition(person.position.y < -5.6 && person.speed == 0)
+        precondition(clock.aspect(stage:0,at:56) == .red && clock.aspect(stage:-1,at:56) == .red)
+        let curb = person.position
+        person.followObjective(dt:0.1,time:clock.period+1)
+        precondition(person.position == curb)
+        person.followObjective(dt:0.1,time:clock.period+45)
+        precondition(person.position.y > curb.y)
     }
 
     private static func checkThroughTraffic() {
