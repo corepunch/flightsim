@@ -73,6 +73,46 @@ import CoreGraphics
                 }
             }
         }
+        // A parked twin must retain the shared factory mesh. A remount
+        // from the word alone must reproduce the live wreck at both LODs.
+        let wreck = p.mount(on:SCNNode())
+        let restored = p.mount(on:SCNNode())
+        var damage = CarDamage()
+        damage.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:8,model:.sedan)
+        p.setDamage(damage,model:.sedan,on:wreck)
+        for (root,original) in [(wreck.near,teal.near),(wreck.far,teal.far)] {
+            precondition(root.childNodes.contains { $0.simdOrientation.angle > 0.1 })
+            precondition(positions(body(root)) != positions(body(original)))
+        }
+        damage.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:6,model:.sedan)
+        damage.strike(at:[-1,-0.4],normal:[1,0],deltaSpeed:12,model:.sedan)
+        var lost = [VehicleArt.Panel]()
+        for _ in 0..<2 {
+            p.setDamage(damage,model:.sedan,on:wreck) { panel,piece in
+                precondition(VehicleBudget(piece).body > 0)
+                lost.append(panel)
+            }
+        }
+        precondition(lost.count == 2 && Set(lost) == [.hood,.frontLeft])
+        p.setDamage(CarDamage(rawValue:damage.rawValue),model:.sedan,on:restored)
+        p.repaint(wreck,to:0x344D86)
+        p.setOpening(1,for:.frontLeft,on:wreck)
+        p.setOpening(1,for:.rearRight,on:wreck)
+        p.setOpening(0,for:.rearRight,on:wreck)
+        for (root,copy,original) in [(wreck.near,restored.near,teal.near),(wreck.far,restored.far,teal.far)] {
+            root.isHidden = false
+            copy.isHidden = false
+            original.isHidden = false
+            precondition(positions(body(root)) == positions(body(copy)))
+            precondition(VehicleBudget(root).body == VehicleBudget(copy).body)
+            precondition(VehicleBudget(root).body < VehicleBudget(original).body)
+            precondition(VehicleBudget(root).moving == 0)
+            precondition(root.childNodes.contains { !$0.isHidden && $0.geometry?.name == "Vehicle:engine" })
+        }
+        teal.far.isHidden = true
+        p.setDamage(CarDamage(),model:.sedan,on:restored)
+        precondition(positions(body(restored.near)) == positions(body(teal.near)))
+
         func checkSilhouette(_ mounted: VehicleArt.Mounted, radius: Float) {
             let near = wheel(mounted.wheels[0])
             let far = near.levelsOfDetail!.first!.geometry!

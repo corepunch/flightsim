@@ -80,6 +80,7 @@ final class VehicleArt {
     private let roofCrown: SIMD3<Float>
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
+    private let nearSkin, farSkin: [VehicleDent.Skin]
     let radius, wheelbase, wheelWidth: Float
     let nearTrim, farTrim: Int
     let floorPan: VehicleOcclusion.Pan
@@ -264,6 +265,8 @@ final class VehicleArt {
             throw VehicleArtError.malformedMesh
         }
         floorPan = VehicleOcclusion.Pan(bounds:floor.boundingBox)
+        nearSkin = mesh.parts.map { VehicleDent.Skin(positions:$0.positions,normals:$0.normals) }
+        farSkin = mesh.farParts.map { VehicleDent.Skin(positions:$0.positions,normals:$0.normals) }
         nearCuts = try mesh.parts.map { try PanelCut($0) }
         farCuts = try mesh.farParts.map { try PanelCut($0) }
         let discs = try (0..<Self.discCount).map { try sharedMap("Wheels/\($0).png",width:128,height:128) }
@@ -304,7 +307,7 @@ final class VehicleArt {
         // The cabin must also see the inner surface when looking out.
         let painted = surface == .body || surface == .ivory
         let hasTrim = textures[.rubber] != nil
-        material.isDoubleSided = painted || surface == .window || surface == .rubber
+        material.isDoubleSided = painted || surface == .window || surface == .rubber || surface == .underbody
         // Open sky lights the crown. Near the road less light reaches the
         // rocker panels, including when the car is already in cast shadow.
         if painted || surface == .fascia || surface == .tail {
@@ -826,11 +829,11 @@ final class VehicleArt {
             triangles = groups
         }
 
-        func split(for open: [Panel:Float], twoTone: Bool) -> [Group:[UInt16]]? {
-            guard triangles.keys.contains(where: { key in key.panel.map { open[$0] != nil } ?? false }) else { return nil }
+        func split(for open: Set<Panel>, twoTone: Bool) -> [Group:[UInt16]]? {
+            guard triangles.keys.contains(where: { key in key.panel.map { open.contains($0) } ?? false }) else { return nil }
             var batches: [Group:[UInt16]] = [:]
             for (group,indices) in triangles {
-                let panel = group.panel.flatMap { open[$0] != nil ? $0 : nil }
+                let panel = group.panel.flatMap { open.contains($0) ? $0 : nil }
                 batches[Group(panel:panel,cabin:twoTone && group.cabin),default:[]] += indices
             }
             return batches
@@ -842,30 +845,68 @@ final class VehicleArt {
         let near, far: SCNNode
         let livery: Livery?
         let wear: Wear
+        fileprivate var dent: VehicleDent?
+        fileprivate var paint: UInt32
         fileprivate var panels: [Panel:[SCNNode]] = [:]
         fileprivate var open: [Panel:Float] = [:]
 
-        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode, livery: Livery?, wear: Wear) {
+        fileprivate init(wheels: [SCNNode], near: SCNNode, far: SCNNode, paint: UInt32, livery: Livery?, wear: Wear) {
             self.wear = wear
             self.livery = livery
             self.wheels = wheels
+            self.paint = paint
             self.near = near
             self.far = far
         }
     }
 
-    /// Rebuild the index groups only when a hinge starts or stops moving.
-    /// The rest of the car stays batched and the vertices are shared.
-    private func separate(_ mounted: Mounted) {
+    /// A restored or newly streamed car starts in its saved shape. Only
+    /// live transitions hand the departing panel to the debris effect.
+    func setDamage(_ damage: CarDamage, model: CarModel, on mounted: Mounted,
+                   release: ((Panel,SCNNode) -> Void)? = nil) {
+        let old = mounted.dent?.damage ?? CarDamage()
+        guard old != damage else { return }
+        mounted.dent = damage.rawValue == 0 ? nil : VehicleDent(damage:damage,model:model)
+        let pair = surfaces(paint:mounted.paint,livery:mounted.livery,wear:mounted.wear)
+        for (root,skins,base) in [(mounted.near,nearSkin,pair.near),(mounted.far,farSkin,pair.far)] {
+            for (node,(skin,original)) in zip(root.childNodes,zip(skins,base)) {
+                node.geometry = mounted.dent.map { skin.bent(original,by:$0) } ?? original
+            }
+        }
+        var departing = [Panel:SCNNode]()
+        if release != nil, let dent = mounted.dent {
+            for (panel,hinge) in hinges where panel.level(old)<7 && panel.level(damage)==7 {
+                let piece = SCNNode()
+                let offset: SIMD3<Float> = panel == .hood ? [0,0,-0.65] : [0,0,0.52]
+                let center = dent.point(hinge.pivot+offset)
+                var pivot = matrix_identity_float4x4
+                pivot.columns.3 = SIMD4(center,1)
+                piece.simdPivot = pivot
+                piece.simdPosition = center
+                departing[panel] = piece
+            }
+        }
+        separate(mounted,departing:departing)
+        for (panel,node) in departing { release?(panel,node) }
+    }
+
+    /// Keep closed panels batched. A missing panel contributes no indices
+    /// to either body, even when another door starts or stops moving.
+    private func separate(_ mounted: Mounted, departing: [Panel:SCNNode] = [:]) {
+        let damage = mounted.dent?.damage ?? CarDamage()
+        let split = Set(hinges.keys.filter { mounted.open[$0] != nil || $0.level(damage) >= 4 })
         mounted.panels.removeAll(keepingCapacity:true)
         for (root,cuts) in [(mounted.near,nearCuts),(mounted.far,farCuts)] {
             for node in root.childNodes.dropFirst(cuts.count) { node.removeFromParentNode() }
             for (node,cut) in zip(root.childNodes,cuts) {
                 guard let source = node.geometry else { continue }
-                node.isHidden = source.name == "Vehicle:engine" && mounted.open[.hood] == nil
-                guard let cut, let groups = cut.split(for:mounted.open,twoTone:source.materials.count == 2) else { continue }
+                node.isHidden = source.name == "Vehicle:engine" && !split.contains(.hood)
+                guard let cut, let groups = cut.split(for:split,twoTone:source.materials.count == 2) else { continue }
                 node.isHidden = true
                 for (group,indices) in groups {
+                    let missing = group.panel.map { $0.level(damage) == 7 } ?? false
+                    let debris = group.panel.flatMap { departing[$0] }
+                    if missing && (root !== mounted.near || debris == nil) { continue }
                     let element = SCNGeometryElement(indices:indices,primitiveType:.triangles)
                     let geometry = SCNGeometry(sources:source.sources,elements:[element])
                     geometry.name = source.name
@@ -875,17 +916,23 @@ final class VehicleArt {
                     let piece = SCNNode(geometry:geometry)
                     piece.renderingOrder = node.renderingOrder
                     piece.castsShadow = node.castsShadow
+                    if let debris {
+                        debris.addChildNode(piece)
+                        continue
+                    }
                     if let panel = group.panel, let hinge = hinges[panel] {
                         var pivot = matrix_identity_float4x4
-                        pivot.columns.3 = SIMD4<Float>(hinge.pivot,1)
+                        let anchor = mounted.dent?.point(hinge.pivot) ?? hinge.pivot
+                        pivot.columns.3 = SIMD4<Float>(anchor,1)
                         piece.simdPivot = pivot
-                        piece.simdPosition = hinge.pivot
+                        piece.simdPosition = anchor
                         mounted.panels[panel, default:[]].append(piece)
                     }
                     root.addChildNode(piece)
                 }
             }
         }
+        pose(mounted)
     }
 
     func setOpening(_ fraction: Float, for panel: Panel, on mounted: Mounted) {
@@ -895,24 +942,31 @@ final class VehicleArt {
         guard previous != amount else { return }
         mounted.open[panel] = amount > 0 ? amount : nil
         if previous == 0 || amount == 0 { separate(mounted) }
-        for (part,value) in mounted.open {
+        else { pose(mounted) }
+    }
+
+    private func pose(_ mounted: Mounted) {
+        let damage = mounted.dent?.damage ?? CarDamage()
+        for (part,nodes) in mounted.panels {
             guard let hinge = hinges[part] else { continue }
+            let loose = Float(max(0,part.level(damage)-3)) * (part == .hood ? 0.095 : 0.13)
+            let value = max(loose,mounted.open[part] ?? 0)
             let rotation = simd_quatf(angle:hinge.radians*value,axis:hinge.axis)
-            for node in mounted.panels[part] ?? [] { node.simdOrientation = rotation }
+            for node in nodes { node.simdOrientation = rotation }
         }
     }
 
     func repaint(_ mounted: Mounted, to rgb: UInt32) {
         guard mounted.livery == nil else { return }
+        mounted.paint = rgb
         let pair = surfaces(paint:rgb,wear:mounted.wear)
         for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
             for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
-                node.geometry = geometry
-                for piece in root.childNodes.dropFirst(geometries.count) where piece.geometry?.name == geometry.name {
-                    piece.geometry?.firstMaterial?.diffuse.contents = geometry.firstMaterial?.diffuse.contents
-                }
+                if mounted.dent == nil { node.geometry = geometry }
+                else { node.geometry?.materials = geometry.materials }
             }
         }
+        separate(mounted)
     }
 
     // A compact revolving-light housing on the actual crown of the roof.
@@ -993,6 +1047,6 @@ final class VehicleArt {
             root.addChildNode(pivot)
             return pivot
         }
-        return Mounted(wheels:wheels,near:near,far:far,livery:livery,wear:condition)
+        return Mounted(wheels:wheels,near:near,far:far,paint:paint,livery:livery,wear:condition)
     }
 }
