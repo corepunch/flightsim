@@ -1,0 +1,109 @@
+import SceneKit
+import simd
+
+/// Bake AO from the assembled steel volumes into metre-mapped mesh sections.
+final class RailSteelwork {
+    private struct Member {
+        let center, size: SIMD3<Float>
+        let axes: simd_float3x3
+        let divisions: SIMD3<Int>
+        let slot: Int
+        let capped: Bool
+
+        var occluder: HarborRailOccluder {
+            HarborRailOccluder(center:center,half:size/2,worldToMember:axes.transpose)
+        }
+
+        var extent: SIMD3<Float> {
+            let (x,y,z) = axes.columns
+            return (simd_abs(x)*size.x+simd_abs(y)*size.y+simd_abs(z)*size.z)/2
+        }
+
+        func draw(_ batch: CityBatch,visibility: (SIMD3<Float>,SIMD3<Float>) -> Float) {
+            let (x,y,z) = axes.columns
+            // Use opposite winding on the paired faces and preserve metric
+            // UVs through the AO subdivisions.
+            for (n,u,v,depth,width,height,columns,rows) in [
+                (x,y,z,size.x,size.y,size.z,divisions.y,divisions.z),
+                (-x,-y,z,size.x,size.y,size.z,divisions.y,divisions.z),
+                (y,z,x,size.y,size.z,size.x,divisions.z,divisions.x),
+                (-y,-z,x,size.y,size.z,size.x,divisions.z,divisions.x),
+                (z,x,y,size.z,size.x,size.y,divisions.x,divisions.y),
+                (-z,-x,y,size.z,size.x,size.y,divisions.x,divisions.y),
+            ] {
+                if !capped && abs(simd_dot(n,z))>0.99 { continue }
+                let origin = center+(n*depth-u*width-v*height)/2
+                let stride = UInt32(columns+1)
+                var start: UInt32 = 0
+                for row in 0...rows {
+                    let b = Float(row)*height/Float(rows)
+                    for column in 0...columns {
+                        let a = Float(column)*width/Float(columns)
+                        let p = origin+u*a+v*b
+                        let index = batch.vertex(p,n,[a,b],visibility(p,n))
+                        if row==0 && column==0 { start=index }
+                    }
+                }
+                for row in 0..<rows {
+                    for column in 0..<columns {
+                        let a = start+UInt32(row)*stride+UInt32(column)
+                        batch.triangle(slot,a,a+1,a+stride+1)
+                        batch.triangle(slot,a,a+stride+1,a+stride)
+                    }
+                }
+            }
+        }
+    }
+
+    private var members = [Member]()
+
+    func box(_ center: SIMD3<Float>,along forward: SIMD3<Float>,size: SIMD3<Float>,
+             slot: Int,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true) {
+        let z = simd_normalize(forward)
+        let x = simd_normalize(simd_cross(SIMD3<Float>(0,1,0),z))
+        let axes = simd_float3x3(x,simd_cross(z,x),z)
+        members.append(Member(center:center,size:size,axes:axes,divisions:divisions,slot:slot,capped:capped))
+    }
+
+    func beam(_ a: SIMD3<Float>,_ b: SIMD3<Float>,width: Float,depth: Float,slot: Int = 11,
+              segments: Int = 1,capped: Bool = true) {
+        guard distance(a,b)>0.01 else { return }
+        box((a+b)/2,along:b-a,size:[width,depth,distance(a,b)],slot:slot,divisions:[1,1,segments],capped:capped)
+    }
+
+    func node(_ palette: [SCNMaterial]) -> SCNNode {
+        func cell(_ p: SIMD3<Float>,pitch: Float) -> SIMD2<Int> {
+            SIMD2(Int(floor(p.x/pitch)),Int(floor(p.z/pitch)))
+        }
+        // A sample can only reach members whose expanded bounds reach its cell.
+        let pitch: Float = 2
+        var neighbors = [SIMD2<Int>:[HarborRailOccluder]]()
+        var sections = [SIMD2<Int>:[Member]]()
+        for member in members {
+            let extent = member.extent+HarborRailContactRadius
+            let low = cell(member.center-extent,pitch:pitch)
+            let high = cell(member.center+extent,pitch:pitch)
+            let volume = member.occluder
+            for x in low.x...high.x {
+                for z in low.y...high.y {
+                    neighbors[[x,z],default:[]].append(volume)
+                }
+            }
+            sections[cell(member.center,pitch:40),default:[]].append(member)
+        }
+        let root = SCNNode()
+        root.name = "Elevated steelwork"
+        for section in sections.values {
+            let batch = CityBatch()
+            for member in section {
+                member.draw(batch) { p,n in
+                    (neighbors[cell(p,pitch:pitch)] ?? []).withUnsafeBufferPointer { boxes in
+                        HarborRailVisibility(p,n,boxes.baseAddress,Int32(boxes.count))
+                    }
+                }
+            }
+            if let mesh = batch.mesh() { root.addChildNode(mesh.node(palette)) }
+        }
+        return root
+    }
+}

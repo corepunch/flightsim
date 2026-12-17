@@ -62,17 +62,17 @@ final class ElevatedRailRenderer {
         height = rail.height
         let art = try! RailCoachArt.loaded.get()
         lines = rail.tracks.map { Line($0,art:art,parent:parent) }
-        let batch = CityBatch()
-        for line in lines { drawTrack(line,batch) }
-        for portal in rail.portals { drawPortal(portal,batch) }
-        if let mesh = batch.mesh() { root.addChildNode(mesh.node(palette)) }
+        let steel = RailSteelwork()
+        for line in lines { drawTrack(line,steel) }
+        for portal in rail.portals { drawPortal(portal,steel) }
+        root.addChildNode(steel.node(palette))
     }
 
     func update(time: Float) {
         for line in lines { line.update(time,height:height) }
     }
 
-    private func drawTrack(_ line: Line,_ batch: CityBatch) {
+    private func drawTrack(_ line: Line,_ steel: RailSteelwork) {
         func point(_ p: Vec,_ y: Float) -> SIMD3<Float> { [p.x,y,p.y] }
         // Cross-section offsets are transported along the measured curves.
         let stations = line.stations
@@ -82,57 +82,67 @@ final class ElevatedRailRenderer {
         }
         for (a,b) in zip(stations,stations.dropFirst()) {
             for side: Float in [-1,1] {
-                batch.member(point(offset(a,side*0.718),height-0.035),
-                             point(offset(b,side*0.718),height-0.035),0.042,11)
+                steel.beam(point(offset(a,side*0.718),height-0.035),
+                           point(offset(b,side*0.718),height-0.035),width:0.084,depth:0.084,capped:false)
                 let p = offset(a,side*1.03), q = offset(b,side*1.03)
-                let u = simd_normalize(q-p)
-                batch.railBox((p+q)/2,along:u,base:height-0.92,
-                              size:[0.18,0.72,distance(p,q)+0.04],slot:11)
-                for y in [height-0.92,height-0.25] {
-                    batch.railBox((p+q)/2,along:u,base:y,size:[0.42,0.08,distance(p,q)+0.04],slot:11)
+                let samples = max(1,Int(ceil(distance(p,q)/3.6)))
+                steel.beam(point(p,height-0.57),point(q,height-0.57),
+                           width:0.15,depth:0.68,segments:samples,capped:false)
+                for y in [height-0.93,height-0.24] {
+                    steel.beam(point(p,y),point(q,y),width:0.48,depth:0.09,segments:samples,capped:false)
                 }
             }
         }
         for d in stride(from:Float(0.35),to:line.length,by:0.72) {
             let u = simd_normalize(line.point(d+0.35)-line.point(d-0.35))
-            batch.railBox(line.point(d),along:u,base:height-0.24,size:[2.68,0.18,0.20],slot:7)
+            steel.box(point(line.point(d),height-0.13),along:[u.x,0,u.y],
+                      size:[2.68,0.18,0.20],slot:7)
+        }
+        // The channel braces tie the two stringers together under the
+        // sleepers. A staggered diagonal leaves daylight between members.
+        for d in stride(from:Float(1.44),to:line.length-2.9,by:4.32) {
+            let left = point(offset(d,-1.03),height-0.66)
+            let right = point(offset(d,1.03),height-0.66)
+            steel.beam(left,right,width:0.23,depth:0.24,segments:2)
+            steel.beam(left,point(offset(d+2.88,1.03),height-0.66),width:0.16,depth:0.19,segments:2)
         }
     }
 
-    private func drawPortal(_ portal: [Vec],_ batch: CityBatch) {
+    private func drawPortal(_ portal: [Vec],_ steel: RailSteelwork) {
         let a = portal[0], b = portal[1], across = simd_normalize(b-a)
         let forward = Vec(-across.y,across.x)
-        for foot in portal {
-            batch.railBox(foot,along:forward,base:0,size:[0.52,0.29,0.64],slot:8)
-            batch.railBox(foot,along:forward,base:0.29,size:[0.22,height-0.94,0.54],slot:11)
+        func point(_ p: Vec,_ y: Float) -> SIMD3<Float> { [p.x,y,p.y] }
+        let axis = SIMD3<Float>(forward.x,0,forward.y)
+        let cap = height-1.42
+        for (i,foot) in portal.enumerated() {
+            let inward = across*(i==0 ? 1 : -1)
+            steel.box(point(foot,0.10),along:axis,size:[0.52,0.20,0.64],slot:8)
+            steel.box(point(foot,0.24),along:axis,size:[0.47,0.085,0.57],slot:8)
+            steel.box(point(foot,0.33),along:axis,size:[0.50,0.10,0.62],slot:11)
+            let columnHeight = cap-0.28
+            steel.box(point(foot,0.28+columnHeight/2),along:axis,size:[0.20,columnHeight,0.51],
+                      slot:11,divisions:[1,4,1])
             for side: Float in [-1,1] {
-                batch.railBox(foot+across*(0.21*side),along:forward,base:0.29,
-                              size:[0.10,height-0.94,0.64],slot:11)
+                steel.box(point(foot+across*(0.21*side),0.28+columnHeight/2),along:axis,
+                          size:[0.10,columnHeight,0.64],slot:11,divisions:[1,4,1])
+            }
+            // Seat plates and diagonal knees transfer load into the
+            // columns. Their overlaps form the shadow pockets at each bent.
+            steel.box(point(foot,cap-0.10),along:axis,size:[0.66,0.20,0.75],slot:11,divisions:[2,1,2])
+            let lower = point(foot+inward*0.21,cap-1.16)
+            let upper = point(foot+inward*1.47,cap+0.03)
+            steel.beam(lower,upper,width:0.16,depth:0.26,segments:4)
+            for offset: Float in [-0.13,0.13] {
+                let side = axis*offset
+                steel.beam(lower+side,upper+side,width:0.065,depth:0.34,segments:4)
+                steel.box(point(foot+inward*0.12,cap-1.13)+side,along:axis,size:[0.46,0.44,0.078],slot:11)
             }
         }
-        let span = distance(a,b)+0.52
-        batch.railBox((a+b)/2,along:across,base:height-1.42,size:[0.19,0.78,span],slot:11)
-        for y in [height-1.42,height-0.70] {
-            batch.railBox((a+b)/2,along:across,base:y,size:[0.66,0.08,span],slot:11)
-        }
-    }
-}
-
-private extension CityBatch {
-    // Generate metric UVs on each face so the same steel and concrete tiles
-    // run along both a short flange and a full span without stretching.
-    func railBox(_ p: Vec,along u: Vec,base: Float,size: SIMD3<Float>,slot: Int) {
-        let w = Vec(-u.y,u.x)
-        let center = SIMD3<Float>(p.x,base+size.y/2,p.y)
-        let x = SIMD3<Float>(w.x,0,w.y), y = SIMD3<Float>(0,1,0), z = SIMD3<Float>(u.x,0,u.y)
-        for (n,a,b,depth,width,height) in [(x,z,y,size.x,size.z,size.y),(-x,-z,y,size.x,size.z,size.y),
-                                           (z,-x,y,size.z,size.x,size.y),(-z,x,y,size.z,size.x,size.y),
-                                           (y,x,z,size.y,size.x,size.z),(-y,-x,z,size.y,size.x,size.z)] {
-            let o = center+(n*depth-a*width-b*height)/2
-            for uv: Vec in [[0,0],[width,0],[width,height],[0,height]] {
-                vertex(o+a*uv.x+b*uv.y,n,uv,1)
-            }
-            quad(slot)
+        let left = a-across*0.26, right = b+across*0.26
+        let segments = max(2,Int(ceil(distance(left,right)/2.1)))
+        steel.beam(point(left,cap+0.39),point(right,cap+0.39),width:0.19,depth:0.78,segments:segments)
+        for y in [cap+0.03,cap+0.76] {
+            steel.beam(point(left,y),point(right,y),width:0.70,depth:0.10,segments:segments)
         }
     }
 }

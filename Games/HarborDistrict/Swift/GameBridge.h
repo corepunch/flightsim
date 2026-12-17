@@ -1,6 +1,7 @@
 #pragma once
 
 #import "SimulationBridge.h"
+#import "RailAO.h"
 #import "../../../Sources/Render/SkyPanorama.h"
 #import "../../../Sources/World/World.h"
 
