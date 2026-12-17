@@ -649,13 +649,13 @@ final class VehicleArt {
             printOpacity = 1.0-smoothstep(0.15,1.0,age)*(0.28+0.72*chips);
             \(graphics)
             float spray = side*(1.0-smoothstep(0.0,0.34,abs(lip)));
-            float dirt = age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
+            float dirt = 0.30*age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
             float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,dust,dirt);
-            float corrosion = edge*smoothstep(0.48,1.0,age)*smoothstep(0.62,0.91,grit*0.40+edge*0.47+pits*0.18);
+            float corrosion = 0.32*edge*smoothstep(0.48,1.0,age)*smoothstep(0.62,0.91,grit*0.40+edge*0.47+pits*0.18);
             float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.34,0.078,0.015),pits);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,oxide,corrosion);
-            float polish = (1.0-0.72*age)*(1.0-saturate(dirt+corrosion));
+            float polish = (1.0-0.32*age)*(1.0-saturate(dirt+corrosion));
             _surface.specular.rgb *= polish;
             _surface.reflective.rgb *= polish;
 

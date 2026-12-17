@@ -47,7 +47,7 @@ enum RoomProjection {
                 float streak = 1.0-smoothstep(0.05,0.092,runs);
                 float rim = min(min(uv.x,1.0-uv.x),min(uv.y,(1.0-uv.y)*0.52));
                 float deposit = 1.0-smoothstep(0.0,0.11,rim);
-                float cover = wear*min(0.94,0.34+0.38*dust+0.23*streak+0.28*deposit);
+                float cover = wear*(0.03+0.08*dust+0.06*streak+0.14*deposit);
                 float3 residue = float3(0.117,0.109,0.092)*(0.4+exposure)*(1.12-0.42*streak);
                 radiance = mix(radiance,residue,cover);
                 alpha += (1.0-alpha)*cover;

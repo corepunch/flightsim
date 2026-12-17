@@ -43,19 +43,19 @@ enum StreetWeather {
     float silt = 1.0-smoothstep(0.105,0.149,0.52*wash+0.31*flecks+0.17*pores);
     float pits = 1.0-smoothstep(0.073,0.112,0.7*pores+0.3*flecks);
     float chalk = smoothstep(0.194,0.258,0.40*wash+0.60*flecks);
-    float3 weather = 1.0+0.14*chalk-float3(0.21,0.26,0.32)*silt-0.31*pits;
+    float3 weather = 1.0+0.06*chalk-float3(0.06,0.08,0.10)*silt-0.09*pits;
     // Keep fractures in map space through junctions and painted triangles.
     // Separate the two scans in scale and direction. Larger stains control
     // where sections break up instead of repeating an entire broken tile.
     constexpr sampler crackTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
-    float fatigue = 1.0-smoothstep(0.113,0.177,0.72*wash+0.28*flecks);
+    float fatigue = 0.35*(1.0-smoothstep(0.095,0.145,0.72*wash+0.28*flecks));
     """
 
     static let asphalt = field + """
     float3 broken = fractures.sample(crackTile,p/3.67).rgb;
     float split = fractures.sample(crackTile,washUV.yx/float2(5.31,7.23)).g;
     float breakage = fatigue*smoothstep(0.015,0.37,broken.r);
-    float crack = max(breakage,smoothstep(0.025,0.51,split)*smoothstep(0.13,0.22,flecks));
+    float crack = max(breakage,0.35*smoothstep(0.1,0.65,split)*smoothstep(0.13,0.22,flecks));
     float chip = fatigue*broken.b*(1.0-crack);
     """
 
@@ -125,7 +125,7 @@ enum StreetBlockRenderer {
         float2 ribbon = float2(street.x*0.5,across);
         float3 paving = tar.sample(stripTile,ribbon).rgb;
         float3 rock = mix(bed,paving,0.72*in.laneWeight*step(0.5,lanes.y));
-        _surface.diffuse.rgb = rock*(0.78+0.26*wear);
+        _surface.diffuse.rgb = rock*(0.91+0.12*wear);
         """
             if pattern == .marking || pattern == .yellow {
                 mat.setValue(whitePaint.diffuse,forKey:"marking")
@@ -139,7 +139,7 @@ enum StreetBlockRenderer {
         // old crosswalk crosses wheel paths or a split in the asphalt.
         float scuff = saturate(0.52*silt+0.80*pits+0.36*traffic+0.28*fatigue+0.19*wheels);
         float flake = smoothstep(0.42,0.78,scuff+1.6*(0.15-pores));
-        float coverage = chips.a*(0.51+0.42*wear)*(1.0-0.84*flake)*(1.0-0.95*crack);
+        float coverage = chips.a*(0.78+0.19*wear)*(1.0-0.24*flake)*(1.0-0.95*crack);
         float3 ivory = chips.rgb/max(0.1,chips.a) * \(pattern == .yellow ? "float3(1.0,0.62,0.035)" : "float3(1.0)");
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);
         """
@@ -163,12 +163,12 @@ enum StreetBlockRenderer {
         \(StreetWeather.asphalt)
         \(trafficPattern)
         float grain = smoothstep(0.08,0.32,flecks);
-        float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.44);
-        float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(1.0-0.6*grain));
+        float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.22);
+        float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(0.32-0.16*grain));
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
         // A cleaner pair of wheel tracks borders a less travelled centre.
         float wheels = (1.0-smoothstep(0.035,0.145,abs(laneCenter-0.23)))*in.laneWeight*step(0.5,lanes.y);
-        float deposit = saturate(grit*(0.24+0.61*silt+0.38*pits)+0.13*fatigue);
+        float deposit = saturate(grit*(0.08+0.16*silt+0.12*pits)+0.08*fatigue);
         _surface.diffuse.rgb *= (1.0-0.13*wheels)*(1.0-float3(0.37,0.49,0.60)*deposit);
         \(finish)
         _surface.diffuse.rgb *= mix(float3(1.0),weather,0.63+0.37*grit)*(1.0-0.80*crack-0.29*chip);
@@ -213,12 +213,16 @@ enum StreetBlockRenderer {
         float wick = 1.0-smoothstep(0.0,0.045+0.12*silt,uv.y);
         float dirt = max(wick,1.0-shade)*saturate(0.30+0.6*silt+0.4*pits);
         _surface.diffuse.rgb *= weather*(0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut);
-        _surface.diffuse.rgb *= (1.0-0.54*dirt)*(1.0-0.48*crack-0.22*chip);
+        _surface.diffuse.rgb *= (1.0-0.18*dirt)*(1.0-0.48*crack-0.22*chip);
         """]
         return m
     }()
     static let whitePaint=material("ivory-worn-marking",file:"white.png",transparent:true)
-    static let dustStamp=material("gutter-grit",file:"dust.png",transparent:true)
+    static let dustStamp: SCNMaterial = {
+        let dust = material("gutter-grit",file:"dust.png",transparent:true)
+        dust.transparency = 0.25
+        return dust
+    }()
     // The local mask supplies broken edges. Sample the infill in metres so
     // narrow trench repairs and wide resurfaced panels keep the same grain.
     static let repairStamp: SCNMaterial = {
