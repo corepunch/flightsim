@@ -6,7 +6,7 @@ from .vectors import add, sub, scale, unit, dot, cross, clamp
 SURFACE = {
     "paint":"body", "ivory":"ivory", "window":"window", "rubber":"rubber", "fabric":"interior",
     "fascia":"fascia", "tail":"tail", "chrome":"chrome", "molding":"molding",
-    "spare":"spare", "engine":"engine", "floor":"underbody", "amber":"amber",
+    "spare":"spare", "engine":"engine", "floor":"underbody", "amber":"amber", "atlas":"atlas",
 }
 
 
@@ -38,7 +38,7 @@ class Mesh:
         if not fitted:
             p = [self.style.fit(point) for point in p]
         tex = recipe if tile == "paint" else None
-        if tile in ("fabric","engine","floor","fascia","tail","spare"):
+        if tile in ("fabric","engine","floor","fascia","tail","spare","atlas"):
             if recipe is None:
                 recipe = ((0,1),(1,1),(1,0),(0,0))
             left, top, right, bottom = crop

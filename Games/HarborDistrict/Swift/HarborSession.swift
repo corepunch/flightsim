@@ -26,6 +26,7 @@ final class HarborSession: NSObject {
             try HarborData.selectMap(mapDirectory)
             _ = try ArchitecturePhotos.mapImages.get()
             world = try World(content:missionData)
+            if world.city.elevatedRail != nil { _ = try RailCoachArt.loaded.get() }
         }
         catch {
             NSLog("Harbor District: could not load city or mission data: %@", String(describing:error))

@@ -106,7 +106,9 @@ def bake(parts,centers,radius,width):
                 for x,y,z in rays:
                     ray=ADD(ADD(SCALE(tangent,x),SCALE(bitangent,y)),SCALE(n,z))
                     inv=tuple(1/a if abs(a)>1e-8 else None for a in ray)
-                    floor=-origin[1]/ray[1] if ray[1]<0 else reach
+                    # A contact vertex can be on the floor while its normal
+                    # bias puts the ray origin just beneath it.
+                    floor=max(NEAR,-origin[1]/ray[1]) if ray[1]<0 else reach
                     d=geometry.hit(origin,ray,inv,min(reach,floor))
                     total+=(1-d/reach)**1.4
                 # AO is contact shading, never a black outline; clamp to 12%.

@@ -8,6 +8,7 @@ from pathlib import Path
 from panel_car.box_asset import cook, lineup
 from panel_car.bus import buses
 from panel_car.layout import BodyStyle
+from panel_car.rail import rail_coach
 
 
 def fleet(folder, cars):
@@ -24,9 +25,12 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--profile", type=Path)
     mode.add_argument("--lineup", action="store_true")
+    mode.add_argument("--rail", action="store_true",help="cook the rail coach to the output directory")
     args = parser.parse_args()
     if args.profile:
         cook(args.output, BodyStyle(**json.loads(args.profile.read_text())), args.profile.stem)
+    elif args.rail:
+        rail_coach(args.output)
     elif args.lineup:
         fleet(args.output, lineup())
         buses(args.output)
@@ -34,3 +38,4 @@ if __name__ == "__main__":
         cook(args.output)
         fleet(args.output/"Lineup", lineup())
         buses(args.output/"Lineup")
+        rail_coach(args.output/"Rail")

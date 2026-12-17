@@ -1,8 +1,9 @@
 """Transit variants with asymmetric boarding bays and shared inset seals."""
 import json
 import math
-from .box import HalfBox, inset_loop, edges, triangles
-from .vectors import cross, dot, sub
+from .box import HalfBox, triangles
+from .coachwork import pane, rim
+from .vectors import cross, sub
 from .mesh import Mesh, vehicle_asset
 from panel_car_ao import bake
 
@@ -31,19 +32,6 @@ class Bus:
     corner = .16
 
     @staticmethod
-    def rim(w,e,y,radius,steps,angle=0,center=0):
-        """Four tangent arcs in plan, with normals rolled up toward the crown."""
-        row = []
-        for j,(sx,sz) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1))):
-            for i in range(steps+1):
-                a = (j+i/steps)*math.pi*.5
-                u,v = math.cos(a),math.sin(a)
-                point = (sx*(w-radius)+u*radius,y,center+sz*(e-radius)+v*radius)
-                normal = (u*math.cos(angle),math.sin(angle),v*math.cos(angle))
-                row.append((point,normal))
-        return row
-
-    @staticmethod
     def band(m,low,high,tile,edges):
         for i in edges:
             j = (i+1)%len(low)
@@ -58,7 +46,7 @@ class Bus:
     def coachwork(self,m,glass):
         w,e,h,r = self.side,self.end,self.top,self.corner
         steps = 2 if m.distant else 3
-        last = self.rim(w,e,.29,r,steps)
+        last = rim(w,e,.29,r,steps)
         edges = range(len(last))
         corners = [i for i in edges if (i+1)%(steps+1)]
         sides = corners + [2*steps+1,4*steps+3]
@@ -67,7 +55,7 @@ class Bus:
         # the windshield free for the destination boxes.
         for y,tile in [(1,'paint'),(1.10,'ivory'),(1.17,'paint'),(glass,'ivory'),
                        (glass+.06,'ivory'),(glass+.14,'paint'),(h-.32,'ivory')]:
-            row = self.rim(w,e,y,r,steps)
+            row = rim(w,e,y,r,steps)
             self.band(m,last,row,tile,corners if y<=glass else sides)
             last = row
 
@@ -77,24 +65,24 @@ class Bus:
         for j in range(1,segments+1):
             a = j*math.pi*.5/segments
             inset = 1-math.cos(a)
-            row = self.rim(w-.42*inset,e-.42*inset,h-.32+.32*math.sin(a),r,steps,a)
+            row = rim(w-.42*inset,e-.42*inset,h-.32+.32*math.sin(a),r,steps,a)
             self.band(m,last,row,'ivory',edges)
             last = row
         self.cap(m,last,(0,h+.075,0))
 
     def condenser(self,m):
         h = self.top
-        last = self.rim(.82,1.35,h-.01,.16,2,center=.6)
+        last = rim(.82,1.35,h-.01,.16,2,center=.6)
         for degrees in ([45,90] if m.distant else [30,60,90]):
             a = math.radians(degrees)
             inset = .18*(1-math.cos(a))
-            row = self.rim(.82-inset,1.35-inset,h+.18*math.sin(a),.16,2,a,.6)
+            row = rim(.82-inset,1.35-inset,h+.18*math.sin(a),.16,2,a,.6)
             self.band(m,last,row,'ivory',range(len(last)))
             last = row
         self.cap(m,last,(0,h+.18,.6))
         if not m.distant:
             for z in (.05,1.15):
-                cover = self.rim(.54,.39,h+.184,.25,3,center=z)
+                cover = rim(.54,.39,h+.184,.25,3,center=z)
                 m.polygon('rubber',[p for p,_ in cover],(0,1,0))
                 for i in range(-2,3):
                     x = .15*i
@@ -118,30 +106,6 @@ class Bus:
         for left,right in ((-w,-inside),(inside,w)):
             slab(left,right,-a+.51,a-.51)
             slab(left,right,a+.51,e-self.corner)
-
-    @staticmethod
-    def pane(m,point,out,left,right,bottom,top,radius):
-        """Fill the rectangular opening around a curved rubber window seal."""
-        outline = []
-        steps = 1
-        for i,(x,y) in enumerate(((left,bottom),(right,bottom),(right,top),(left,top))):
-            cx = x+radius if x==left else x-radius
-            cy = y+radius if y==bottom else y-radius
-            arc = []
-            for j in range(steps+1):
-                a = (i+2+j/steps)*math.pi*.5
-                arc.append(point(cx+radius*math.cos(a),cy+radius*math.sin(a)))
-            m.polygon('rubber',[point(x,y)]+arc,out)
-            outline.extend(arc)
-        # Keep the seal and pane on the same hinge in the boarding bay.
-        if dot(cross(sub(outline[1],outline[0]),sub(outline[2],outline[0])),out)<0:
-            outline.reverse()
-        if not m.distant:
-            glass = inset_loop(outline,.024,.016)
-            for (p,q),(a,b) in zip(edges(outline),edges(glass)):
-                m.polygon('rubber',[p,q,b,a],out)
-            outline = glass
-        m.polygon('window',outline,out)
 
     def skirt(self, mesh, sign, start):
         """Cut the same half-box as a car, stopping short of the entry steps."""
@@ -187,7 +151,7 @@ class Bus:
             for i in range(count):
                 a = start+i*step
                 side('rubber',a,a+.066,sill+.055,glass-.05)
-                self.pane(m,lambda z,y:(x,y,z),(sign,0,0),a+.066,a+step,sill+.055,glass-.05,.105)
+                pane(m,lambda z,y:(x,y,z),(sign,0,0),a+.066,a+step,sill+.055,glass-.05,.105)
                 if not distant:
                     rail = glass-.29
                     side('rubber',a+.066,a+step,rail-.025,rail+.025)
@@ -199,7 +163,7 @@ class Bus:
                 side('rubber',door-1,door,glass-.08,glass)
                 for a in (door-1,door-.5):
                     side('rubber',a,a+.05,.50,glass-.08)
-                    self.pane(m,lambda z,y:(x,y,z),(sign,0,0),a+.05,a+.45,.50,glass-.08,.075)
+                    pane(m,lambda z,y:(x,y,z),(sign,0,0),a+.05,a+.45,.50,glass-.08,.075)
                     side('rubber',a+.45,a+.50,.50,glass-.08)
                 side('rubber',door-1,door,sill,sill+.06)
                 m.panel = None
@@ -242,7 +206,7 @@ class Bus:
                 end('rubber',0,.025,sill+.06,glass)
                 end('rubber',width-.045,width,sill+.06,glass)
                 end('rubber',.025,width-.045,glass-.04,glass)
-                self.pane(m,lambda u,y:(sign*u,y,z),(0,0,direction),
+                pane(m,lambda u,y:(sign*u,y,z),(0,0,direction),
                           .025,width-.045,sill+.06,glass-.04,.135)
                 end('rubber',0,width-.20,glass,glass+.30)
                 end('ivory',width-.20,width,glass,glass+.30)

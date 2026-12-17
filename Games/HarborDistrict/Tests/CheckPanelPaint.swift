@@ -294,11 +294,15 @@ import CoreGraphics
         let base = "Games/HarborDistrict/Data/"
         let files = ["harbor-panel-sedan.json","harbor-panel-sedan-shade.png","harbor-panel-sedan-detail.png","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
         let shared = ["impact.png","window-trim.png","engine-bay.jpg","underbody.jpg","upholstery.jpg","Logos.png"]
+        let rail = ["loop-coach.json","loop-coach.png"]
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)
             let names = try FileManager.default.contentsOfDirectory(atPath:path)
-            precondition(Set(names) == Set(files + ["Shared","Lineup"]), "Unexpected vehicle resources in \(path): \(names)")
+            precondition(Set(names) == Set(files + ["Shared","Lineup","Rail"]), "Unexpected vehicle resources in \(path): \(names)")
+            let railFolder = directory.appendingPathComponent("Rail")
+            let railFiles = try FileManager.default.contentsOfDirectory(atPath:railFolder.path)
+            precondition(Set(railFiles) == Set(rail))
             let profiles = try CarModel.lineup(in:directory)
             precondition(profiles.count == 11)
             let buses = try CarModel.buses(in:directory)
@@ -311,7 +315,7 @@ import CoreGraphics
             let discs = (0..<VehicleArt.discCount).map { "Wheels/\($0).png" }
             let faces = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared/Wheels").path)
             precondition(Set(faces.map { "Wheels/" + $0 }) == Set(discs))
-            for name in files + lineup.map({ "Lineup/" + $0 }) + (shared + discs).map({ "Shared/" + $0 }) {
+            for name in files + lineup.map({ "Lineup/" + $0 }) + (shared + discs).map({ "Shared/" + $0 }) + rail.map({ "Rail/" + $0 }) {
                 let built = try Data(contentsOf:directory.appendingPathComponent(name))
                 let original = try Data(contentsOf:source.appendingPathComponent(name))
                 precondition(built == original, "Stale vehicle resource: \(name)")
