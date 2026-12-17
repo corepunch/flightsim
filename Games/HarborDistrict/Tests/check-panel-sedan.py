@@ -45,6 +45,8 @@ def triples(values):
 class PanelSedan(unittest.TestCase):
     def check_shell(self,parts,style=layout.BodyStyle()):
         nose,tail=[style.longitudinal(layout.SECTIONS[i][0]) for i in (1,-2)]
+        fascia=next(p for p in parts if p["material"]=="fascia")
+        lamp_base=min(fascia["positions"][1::3])
         # Trace the actual cooked triangles across draw materials, including
         # the glass and floor. Each directed edge must have exactly one twin.
         normals={}
@@ -67,6 +69,9 @@ class PanelSedan(unittest.TestCase):
                 zs=[points[t][2] for t in (i,j,k)]
                 blade=part["material"] in ("chrome","molding") and (
                     max(zs)<=nose+.00001 or min(zs)>=tail-.00001)
+                if style.short_4x4 and part["material"]=="chrome" and min(zs)<nose:
+                    # The headlight rim above the bumper belongs to the lamp.
+                    blade=all(points[t][1]<=lamp_base for t in (i,j,k))
                 for a,b in ((i,j),(j,k),(k,i)):
                     p,q=points[a],points[b]
                     self.assertNotEqual(p,q)
@@ -84,7 +89,12 @@ class PanelSedan(unittest.TestCase):
         if style.body!="van":
             for face in ("fascia","tail"):
                 lamps=next(p for p in parts if p["material"]==face)
-                line=[p for p in triples(lamps["positions"]) if abs(p[0])<.6 and (p,True) in normals]
+                # On a recessed grille the painted surround meets the blade.
+                if style.short_4x4 and face=="fascia":
+                    line=[p for p,blade in normals if not blade and (p,True) in normals
+                          and abs(p[0])<.6 and p[1]==lamp_base and p[2]<nose]
+                else:
+                    line=[p for p in triples(lamps["positions"]) if abs(p[0])<.6 and (p,True) in normals]
                 self.assertGreaterEqual(len(line),3,face)
                 for p in line:
                     self.assertLess(vectors.dot(normals[p,True],normals[p,False]),.90,face)
@@ -403,7 +413,32 @@ class PanelSedan(unittest.TestCase):
             heights={y for x,y,z in belt if abs(z)<.5}
             self.assertEqual(len(heights),4)
             self.assertTrue(heights.issubset({y for x,y,z in belt if z<nose}))
-            self.assertEqual(len(set(by_name["fascia"]["positions"][1::3])),2)
+            if not style.short_4x4:
+                self.assertEqual(len(set(by_name["fascia"]["positions"][1::3])),2)
+
+    def check_trail(self,style,parts,lod):
+        fascia=triples(parts["fascia"]["positions"])
+        nose=min(z for x,y,z in fascia)
+        grille=[(y,z) for x,y,z in fascia if z>nose+.01 and abs(x)<.6]
+        self.assertEqual(len({y for y,z in grille}),2)
+        for y,z in grille:
+            self.assertAlmostEqual(z-nose,.017,places=4)
+        # A flat lamp strip cannot supply a rim on both sides of the grille.
+        if not lod:
+            rims=triples(parts["chrome"]["positions"])
+            for s in (-1,1):
+                rim=[p for p in rims if s*p[0]>.5 and p[1]>.76 and nose<=p[2]<nose+.02]
+                self.assertEqual(len(set(rim)),16)
+        for panel in parts["window"]["panels"]:
+            self.assertLessEqual((panel["end"]-panel["start"])//3,6 if lod else 8)
+        # At each crown the lip projects beyond the tire's outer sidewall.
+        points=triples(parts["rubber"]["positions"])
+        centers,width=style.wheels()
+        for x,y,z in centers:
+            crown=y+style.tire_radius*layout.ARCH_RADIUS/layout.RADIUS
+            self.assertTrue(any(a*x>0 and abs(a)>abs(x)+width/2+.06 and abs(c-z)<.001
+                                and abs(b-crown)<.001 for a,b,c in points))
+        self.assertTrue(all(0<u<1 for u in parts["spare"]["uvs"]))
 
     def check_seals(self,style,by_name,lod):
         normals={}
@@ -556,6 +591,12 @@ class PanelSedan(unittest.TestCase):
                     self.assertLessEqual(body+(160 if lod else 520),1100 if lod else 1750)
                     self.check_corners(parts,style,lod)
                     by_name={part["material"]:part for part in parts}
+                    if name=="cayo":
+                        self.check_trail(style,by_name,lod)
+                        shipped=json.loads((directory/"cayo.json").read_text())
+                        self.assertTrue(shipped["smokedGlass"])
+                        self.assertEqual(parts,[{k:v for k,v in p.items() if k!="ambientOcclusion"}
+                                                for p in shipped["farParts" if lod else "parts"]])
                     if style.body in ("van","jeep"):
                         self.check_utility_nose(style,by_name)
                     if not style.cargo:

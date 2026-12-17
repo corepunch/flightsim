@@ -1,5 +1,6 @@
 """Body-specific trim, handles and mirrors."""
 import math
+from . import trail
 from .layout import section, side_x_at
 
 def utility_trim(mesh,lod):
@@ -22,8 +23,21 @@ def utility_trim(mesh,lod):
             for face,out in [(((.849,.345),(.997,.345)),(0,1,0)),
                              (((.997,.345),(.997,.271)),(s,0,0))]:
                 a,b=face
-                mesh.polygon("molding",[(s*x,y,z) for (x,y),z in
+                finish="molding"
+                if style.short_4x4:
+                    finish="rubber" if out[1] else "chrome"
+                mesh.polygon(finish,[(s*x,y,z) for (x,y),z in
                              ((a,-.8425),(b,-.8425),(b,.7625),(a,.7625))],out)
+            if style.short_4x4:
+                for z,sign in ((-.8425,-1),(.7625,1)):
+                    mesh.polygon("rubber",[(s*x,y,z) for x,y in
+                                 ((.849,.345),(.997,.345),(.997,.271))],(0,0,sign))
+
+    if style.short_4x4:
+        trail.spare(mesh)
+        if not lod:
+            trail.hardware(mesh)
+        return
 
     # The spare sits outside the rear lamp plane at full depth.
     n=8 if lod else 12

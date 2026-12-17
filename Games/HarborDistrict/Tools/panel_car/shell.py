@@ -2,6 +2,7 @@
 from .layout import WHEEL_Z, ARCH_RADIUS, SECTIONS, CROWN, section, side, side_x_at, trimmed_side, flank_x, deck, sample_stations
 from .panels import door_skin, framed_glass, hood_skin, flank, along
 from .mesh import strip
+from . import trail
 from .vectors import scale, cross, sub, clamp, unit, lerp
 
 def floor_panel(mesh,face):
@@ -52,7 +53,8 @@ def end_panels(mesh,sign,lod):
         lamp=len(rows)
         for y,index in ((bottom,7),(top,8)):
             x=s*side_x_at(z,y)
-            rows.append([(x*f,y,z) for f,_ in CROWN]+[(s*side_x_at(bend,y),y,bend),flank[index]])
+            fractions=(0,.61,.89,1) if front and style.short_4x4 else [f for f,_ in CROWN]
+            rows.append([(x*f,y,z) for f in fractions]+[(s*side_x_at(bend,y),y,bend),flank[index]])
         rows.append(rows[-1][:-1]+[flank[9]])
         rows.append([(edge[5][0]*f,edge[5][1],z) for f,_ in CROWN]+[turn[5],flank[10]])
         for i,(low,high) in enumerate(zip(rows,rows[1:])):
@@ -61,7 +63,9 @@ def end_panels(mesh,sign,lod):
             for j in range(len(low)-1):
                 face=(low[j],low[j+1],high[j+1],high[j])
                 out=(0,0,sign) if j<3 else (s,0,0)
-                if front and i==lamp and j<4:
+                if front and i==lamp and j<4 and style.short_4x4:
+                    trail.nose(mesh,face,j)
+                elif front and i==lamp and j<4:
                     u,v=(0,.395,.703,.79,1)[j:j+2]
                     mesh.polygon("fascia",face,out,crop=(u,0,v,1))
                 elif not front and i==lamp and j<3:
@@ -74,6 +78,8 @@ def end_panels(mesh,sign,lod):
                     mesh.polygon("molding",face,out,group=bumper if j<5 else None)
                 elif i in (1,5,6) and j<5 and (style.body!="van" or i!=6):
                     finish="molding" if style.body in ("jeep","hatch") else "chrome"
+                    if style.short_4x4 and i==6:
+                        finish="chrome"
                     mesh.polygon(finish,face,out,group=bumper)
                 else:
                     mesh.polygon("paint",face,out)
@@ -164,6 +170,7 @@ def shell(mesh,layout,lod):
     stations=grid.belt
     flanks={s:grid.rows(style,s) for s in (-1,1)}
     for s,rows in flanks.items():
+        liner=trail.flares(mesh,s,grid,rows) if style.short_4x4 else rows
         for z in grid.lip:
             if z>SECTIONS[-3][0]:
                 break
@@ -174,7 +181,7 @@ def shell(mesh,layout,lod):
             a,b=rows[z],rows[q]
             if not style.door(s,z):
                 flank(mesh,s,a,b)
-        underbody(mesh,s,grid,rows)
+        underbody(mesh,s,grid,liner)
 
     for sign in (-1,1):
         end_panels(mesh,sign,lod)
@@ -200,9 +207,12 @@ def shell(mesh,layout,lod):
 
     roof,corners,split=layout.roof,layout.corners,layout.split
     roof=[[r[0],r[0],r[0],r[3],r[-1],r[-1],r[-1]] for r in roof]
-    for a,b in zip(roof,roof[1:]):
-        for i in range(len(a)-1):
-            mesh.polygon(mesh.roof,(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
+    if style.short_4x4:
+        trail.hardtop(mesh,roof)
+    else:
+        for a,b in zip(roof,roof[1:]):
+            for i in range(len(a)-1):
+                mesh.polygon(mesh.roof,(a[i],b[i],b[i+1],a[i+1]),(0,1,0))
     for z,index,sign in ((front,0,-1),(rear,len(roof)-1,1)):
         # The roof highlight stops at the header. Let the narrow
         # painted surround turn down to the glass over its own width.

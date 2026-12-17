@@ -1,6 +1,7 @@
 """Door contours, glass and hood reveals."""
 import math
 from .mesh import strip
+from . import trail
 from .vectors import add, sub, scale, unit, lerp
 
 def bilinear(quad,u,v):
@@ -30,6 +31,9 @@ def screen(mesh,bottom,top,out,posts):
         strip(mesh,mesh.frame,outer,[inner[i] for i in (0,0,1,1,2,3,3)],out)
     for i,post in zip((0,-1),posts):
         frame_edge(mesh,(bottom[i],post,top[i]),base[i],head[i],out)
+    if mesh.style.short_4x4 and out[2]<0 and not mesh.distant:
+        pane=trail.gasket(mesh,base+head[::-1],out)
+        base,head=pane[:4],pane[4:][::-1]
     strip(mesh,"window",base,head,out)
 
 
@@ -78,6 +82,8 @@ def framed_glass(mesh,bottom,top,out,posts,solid=False):
     inside[1]=rear_glass_foot(mesh.style,inside[0],inside[1],inside[2])
     for i,edge in enumerate(edges):
         frame_edge(mesh,edge,inside[i],inside[(i+1)%4],out)
+    if mesh.style.short_4x4 and not mesh.distant:
+        inside=trail.gasket(mesh,inside,out)
     mesh.polygon("window",inside,out)
 
 
@@ -117,7 +123,15 @@ def door_glass(mesh,s,bottom,peaks,header,steps):
     for i in (0,-1):
         mesh.polygon(mesh.frame,(bottom[i],header[i],inside[i],foot[i]),out)
     strip(mesh,mesh.frame,header,inside,out)
-    mesh.polygon("window",[*foot,*inside[::-1]],out)
+    if mesh.style.short_4x4:
+        # Keep the corner triangles local. Only one diagonal crosses the pane.
+        a,b=curves
+        mesh.polygon("window",[*foot,b[0],a[0]],out)
+        mesh.polygon("window",[a[0],b[0],b[-1],a[-1]],out)
+        for corner in curves:
+            mesh.polygon("window",corner,out)
+    else:
+        mesh.polygon("window",[*foot,*inside[::-1]],out)
 
 
 def door_rim(mesh,s,edge,offset):
@@ -153,7 +167,7 @@ def door_skin(mesh,s,grid,rows,rails,start,end,lod,peaks):
     hem=[(dx,gap+mesh.style.sill(z+dz)-mesh.style.sill(z),dz)
          for z,(dx,_,dz) in zip(cuts,offsets)]
     bottom=door_rim(mesh,s,[row[0] for row in sides],hem)
-    steps=2 if lod else 4
+    steps=2 if lod else (3 if mesh.style.short_4x4 else 4)
     outer_curves=[]
     inner_curves=[]
     inner_peaks=[]

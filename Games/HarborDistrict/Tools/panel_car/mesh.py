@@ -5,7 +5,7 @@ from .vectors import add, sub, scale, unit, dot, cross, clamp
 SURFACE = {
     "paint":"body", "ivory":"ivory", "window":"window", "rubber":"rubber", "fabric":"interior",
     "fascia":"fascia", "tail":"tail", "chrome":"chrome", "molding":"molding",
-    "engine":"engine", "floor":"underbody", "amber":"amber",
+    "spare":"spare", "engine":"engine", "floor":"underbody", "amber":"amber",
 }
 
 
@@ -42,7 +42,7 @@ class Mesh:
     def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None, group=None, normals=None):
         p = [self.style.fit(point) for point in p]
         tex = None
-        if tile in ("fabric","engine","floor","fascia","tail"):
+        if tile in ("fabric","engine","floor","fascia","tail","spare"):
             if recipe is None:
                 recipe = ((0,1),(1,1),(1,0),(0,0))
             left, top, right, bottom = crop

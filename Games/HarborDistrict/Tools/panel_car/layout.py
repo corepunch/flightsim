@@ -96,6 +96,10 @@ class BodyStyle:
     def cargo(self):
         return self.body=="van" and self.doors==2
 
+    @property
+    def short_4x4(self):
+        return self.body=="jeep" and self.doors==2 and self.front=="trail"
+
     def door(self,s,z):
         if self.cuts[0]<=z<self.cuts[-1]:
             return ("front" if z<self.cuts[1] else "rear")+("Left" if s<0 else "Right")

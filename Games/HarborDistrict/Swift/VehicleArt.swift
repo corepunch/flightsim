@@ -4,9 +4,9 @@ import CoreGraphics
 import ImageIO
 
 private enum VehicleMaterial: String, Decodable, Hashable {
-    case body, ivory, amber, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail
+    case body, ivory, amber, window, interior, rubber, engine, underbody, chrome, molding, fascia, tail, spare
 
-    var textured: Bool { self == .interior || self == .engine || self == .underbody || self == .fascia || self == .tail }
+    var textured: Bool { self == .interior || self == .engine || self == .underbody || self == .fascia || self == .tail || self == .spare }
 }
 
 private struct VehicleMesh: Decodable {
@@ -33,6 +33,7 @@ private struct VehicleMesh: Decodable {
     let version: Int
     let atlas: String
     let frontStrip: Int?
+    let smokedGlass: Bool?
     let sideGraphic: SIMD3<Float>?
     let wheelRadius, wheelWidth: Float
     let wheelCenters: [[Float]]
@@ -188,6 +189,10 @@ final class VehicleArt {
         if panels.contains(.hood) {
             textures[.engine] = try sharedMap("engine-bay.jpg",width:256)
         }
+        if mesh.parts.contains(where: { $0.material == .spare }) {
+            // The tailgate carries a factory steel spare even on alloy wheels.
+            textures[.spare] = try sharedMap("Wheels/0.png",width:128,height:128)
+        }
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
             let moving = Set(parts.flatMap { $0.panels?.map(\.name) ?? [] })
@@ -229,7 +234,7 @@ final class VehicleArt {
                         dataOffset:0, dataStride:MemoryLayout<SIMD4<Float>>.stride))
                 }
                 let geometry = SCNGeometry(sources:sources,elements:[index])
-                let material = palette[part.material] ?? Self.surface(part.material, textures:textures, environment:environment)
+                let material = palette[part.material] ?? Self.surface(part.material, textures:textures, environment:environment, smoked:mesh.smokedGlass == true)
                 palette[part.material] = material
                 geometry.firstMaterial = material
                 geometry.name = "Vehicle:\(part.material.rawValue)"
@@ -287,7 +292,7 @@ final class VehicleArt {
         return material
     }
 
-    private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage]) -> SCNMaterial {
+    private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage], smoked: Bool) -> SCNMaterial {
         let material = vehicleMaterial()
         // The cabin must also see the inner surface when looking out.
         let painted = surface == .body || surface == .ivory
@@ -313,11 +318,11 @@ final class VehicleArt {
             material.emission.contents = Paint.color(0xFF951B)
         case .ivory: diffuse.contents = Paint.color(0xE8E3D4)
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
-        case .window: diffuse.contents = Paint.color(0xA7BEC7)
+        case .window: diffuse.contents = Paint.color(smoked ? 0x304352 : 0xA7BEC7)
         case .rubber: diffuse.contents = Paint.color(0x31373B)
         case .molding: diffuse.contents = Paint.color(Wear.clean.molding)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
-        case .interior, .engine, .underbody, .fascia, .tail:
+        case .interior, .engine, .underbody, .fascia, .tail, .spare:
             diffuse.contents = textures[surface]
             diffuse.mipFilter = .linear
             diffuse.minificationFilter = .linear
@@ -331,12 +336,12 @@ final class VehicleArt {
             (level, tightness) = (0.59, 0.89)
             material.blendMode = .alpha
             material.transparencyMode = .aOne
-            material.transparency = 0.19
+            material.transparency = smoked ? 0.43 : 0.19
             material.writesToDepthBuffer = false
             material.readsFromDepthBuffer = true
         case .interior: (level, tightness) = (0.08, 0.23)
         case .fascia, .tail: (level, tightness) = (0.32, 0.67)
-        case .amber, .rubber, .engine, .underbody: (level, tightness) = (0.11, 0.37)
+        case .amber, .rubber, .engine, .underbody, .spare: (level, tightness) = (0.11, 0.37)
         case .molding: (level, tightness) = (0.012, 0.25)
         case .chrome: (level, tightness) = (0.53, 0.82)
         }
@@ -346,7 +351,7 @@ final class VehicleArt {
             material.reflective.contents = environment
             material.reflective.mipFilter = .linear
             if surface == .window {
-                material.reflective.intensity = 0.075
+                material.reflective.intensity = smoked ? 0.24 : 0.075
                 material.fresnelExponent = 2.8
             } else if surface == .chrome {
                 material.shaderModifiers?[.fragment] = """
