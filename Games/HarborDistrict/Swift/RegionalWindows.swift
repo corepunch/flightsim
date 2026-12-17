@@ -102,7 +102,13 @@ extension ElevationBuilder {
             panel(batch,31,l,r,b,t,back,[1,1])
             panel(batch,45,l,r,b,t,pane,[0.75,0.75],code)
         }
-        if layout == 0 { ledge(batch,l-0.065,r+0.065,b,0.16,0.105,reveal) }
+        if layout == 0 {
+            if ground, !arcade, let finish = wall.frontage, finish.shop == nil {
+                residentialFrame(rect,reveal,finish)
+            } else {
+                ledge(batch,l-0.065,r+0.065,b,0.16,0.105,reveal)
+            }
+        }
         let front = pane-0.035
         bay.bars { bar,vertical in
             if layout == 0 && (vertical ? bar.width<0.06 : bar.height<0.06) {
