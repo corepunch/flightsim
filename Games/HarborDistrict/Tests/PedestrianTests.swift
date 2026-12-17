@@ -5,6 +5,7 @@ struct PedestrianTests {
         let missions = try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
         checkVisibility()
         checkTurns()
+        checkThroughTraffic()
         try checkCarCamera()
         try checkJump(missions)
         try checkApproach()
@@ -69,6 +70,22 @@ struct PedestrianTests {
         _ = bumpWorld.tick(run,dt:1.0/30)
         precondition(bumpWorld.npcs[contactIndex].reaction!.elapsed > elapsed,"Sustained contact restarted the reaction")
         print("PASS: pedestrian objectives survive reactions and array reordering; talk and run-in reactions resolve in simulation.")
+    }
+
+    private static func checkThroughTraffic() {
+        var path = Patrol(route:[[-10,0],[0,0],[10,0]],speed:8,next:1,flow:0)
+        precondition(path.lookAhead(from:[9,0],metres:4) == Vec(10,0) && path.lastLeg)
+        path.next = 1
+        let car = Car(id:"a",position:[-8,0],yaw:.pi/2,style:0,objective:.patrol(path))
+        let cross = Patrol(route:[[0,-10],[0,0],[0,10]],speed:8,next:1,flow:1)
+        let other = Car(id:"b",position:[0,-6],yaw:.pi,style:1,objective:.patrol(cross))
+        let limits = Car.approachLimits([car,other])
+        precondition(limits["a"] != nil && limits["b"] == nil)
+        precondition(limits == Car.approachLimits([other,car]))
+        var moving = other
+        moving.speed = 6
+        let controls = moving.trafficControls(dt:1/60,player:[50,50],cars:[],walkers:[[0,-2]])
+        precondition(controls.brake>0 && controls.clearance.isFinite)
     }
 
     private static func checkVisibility() {
