@@ -618,10 +618,14 @@ final class VehicleArt {
         \(finishMaps == nil ? "" : "_surface.diffuse.rgb *= panelShade.sample(paintSampler,paintUV).r*1.35;")
         // The lower copy only supplies the right side and right half-decks.
         float2 detailUV = paintUV;
-        if (panelDetail.get_height() == 512) {
-            detailUV.y = (paintUV.y + (paintUV.y < 0.625 && panelPoint.x > 0.0 ? 1.0 : 0.0))*0.5;
+        if (panelDetail.get_height() == 512) { detailUV.y *= 0.5; }
+        // Take derivatives before switching halves. A discontinuity would
+        // select the smallest mip and draw a line down the car's center.
+        auto footprint = gradient2d(dfdx(detailUV),dfdy(detailUV));
+        if (panelDetail.get_height() == 512 && paintUV.y < 0.625 && panelPoint.x > 0.0) {
+            detailUV.y += 0.5;
         }
-        float4 hardware = panelDetail.sample(paintSampler,detailUV);
+        float4 hardware = panelDetail.sample(paintSampler,detailUV,footprint);
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,hardware.rgb,hardware.a);
 
         """

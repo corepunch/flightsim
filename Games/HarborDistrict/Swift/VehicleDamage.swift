@@ -187,8 +187,8 @@ struct ImpactStamps {
             let fissure = Int(p[k])
             let x = Float(i%w)*2/Float(w)-1, y = Float(i/w)*2/Float(h)-1
             let feather = clamp((1-x*x-y*y)*2,0,1)
-            let rub = Int(Float(p[k+1])*0.76*feather)
-            let primer = 24+Int(p[k+2])*108/255
+            let rub = Int(Float(p[k+1])*0.91*feather)
+            let primer = 16+Int(p[k+2])*149/255
             for channel in 0..<3 {
                 p[k+channel] = UInt8(primer*rub/255)
                 g[k+channel] = UInt8(225*fissure/255)
@@ -228,6 +228,7 @@ final class ImpactFinish {
         canvas.saveGState()
         canvas.clip(to:flipped(clip))
         canvas.setAlpha(opacity)
+        canvas.interpolationQuality = .none
         canvas.draw(image,in:flipped(rect))
         canvas.restoreGState()
     }
