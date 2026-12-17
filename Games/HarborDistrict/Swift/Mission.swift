@@ -56,9 +56,9 @@ struct MissionLog {
     }
 }
 enum MissionContentError: Error { case duplicateOrEmpty, invalidStep(String) }
-func decodeMissions(_ data: Data, actors: Set<String>, cars: Set<String>) throws -> [MissionDefinition] {
+func decodeMissions(_ data: Data, actors: Set<String>, cars: Set<String>, allowEmpty: Bool = false) throws -> [MissionDefinition] {
     let missions = try JSONDecoder().decode([MissionDefinition].self, from: data)
-    guard !missions.isEmpty, Set(missions.map(\.id)).count == missions.count,
+    guard allowEmpty || !missions.isEmpty, Set(missions.map(\.id)).count == missions.count,
           missions.allSatisfy({ !$0.id.isEmpty && !$0.title.isEmpty && !$0.steps.isEmpty })
     else { throw MissionContentError.duplicateOrEmpty }
     for mission in missions {
