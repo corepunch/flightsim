@@ -22,7 +22,7 @@ import CoreGraphics
         precondition(paint(body(teal.near)).components! == rgb(VehicleArt.Paint.defaultColor))
         precondition(paint(body(blue.near)).components! == rgb(0x344D86))
         precondition(paint(body(red.far)).components! == rgb(0x8B303A))
-        precondition(body(red.near).sources(for:.texcoord).isEmpty)
+        precondition(body(red.near).sources(for:.texcoord).count == 1)
         let ao = body(teal.near).sources(for:.color).first!
         precondition(ao.data == body(red.near).sources(for:.color).first!.data)
         for lod in [red.near,red.far,blue.near,blue.far] {
@@ -45,7 +45,7 @@ import CoreGraphics
             precondition([blue.near,blue.far].map { $0.childNodes.count } == closed)
         }
         for root in [blue.near,blue.far] {
-            for (name,width,height) in [("fascia",248,40),("tail",248,40),("engine",256,256),("underbody",128,256),("interior",128,128)] {
+            for (name,width,height) in [("rubber",32,4),("fascia",248,40),("tail",248,40),("engine",256,256),("underbody",128,256),("interior",128,128)] {
                 let section = root.childNodes.first { $0.geometry?.name == "Vehicle:\(name)" }!.geometry!
                 precondition(!section.sources(for:.texcoord).isEmpty)
                 let map = section.firstMaterial!.diffuse.contents as! CGImage
@@ -129,7 +129,7 @@ import CoreGraphics
                 print("Closed",car.livery as Any,far,cost.total,cost.sections)
                 precondition(cost.wheels == (far ? 160 : 720))
                 precondition(cost.base <= (far ? 800 : 1100))
-                precondition(cost.trim == (far ? 0 : 88) + (car.livery == .police ? 30 : 0))
+                precondition(cost.trim == (far ? 0 : 32) + (car.livery == .police ? 30 : 0))
                 precondition(cost.sections <= VehicleBudget.sectionLimit)
             }
             car.near.isHidden = false
@@ -198,13 +198,13 @@ import CoreGraphics
                 let trim = group.childNodes.first { $0.geometry?.name == "Vehicle:molding" }!.geometry!
                 precondition(paint(trim).components! == rgb(trimColors[wear.rawValue]))
                 let mesh = body(group)
-                precondition(mesh.sources(for:.texcoord).isEmpty == (wear == .clean))
+                precondition(mesh.sources(for:.texcoord).count == 1)
                 precondition(mesh.firstMaterial!.shaderModifiers![.surface]!.contains("roadGrain") == (wear != .clean))
             }
         }
         let base = "Games/HarborDistrict/Data/"
-        let files = ["harbor-panel-sedan.json","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
-        let shared = ["engine-bay.jpg","underbody.jpg","upholstery.jpg","Logos.png"]
+        let files = ["harbor-panel-sedan.json","harbor-panel-sedan-doors.png","harbor-panel-sedan.jpg","harbor-car-reflection.jpg"]
+        let shared = ["window-trim.png","engine-bay.jpg","underbody.jpg","upholstery.jpg","Logos.png"]
         let source = URL(fileURLWithPath:base + "Vehicles")
         for path in [source.path] + CommandLine.arguments.dropFirst() {
             let directory = URL(fileURLWithPath:path)
@@ -214,6 +214,7 @@ import CoreGraphics
             precondition(profiles.count == 11)
             let buses = try CarModel.buses(in:directory)
             let lineup = (profiles.dropLast() + buses).map { $0.id+".json" } + ["fleet.json","buses.json","harbor-fronts.jpg"]
+                + profiles.dropLast().map { $0.id+"-doors.png" }
             let resources = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Lineup").path)
             precondition(Set(resources) == Set(lineup))
             let maps = try FileManager.default.contentsOfDirectory(atPath:directory.appendingPathComponent("Shared").path)
@@ -244,6 +245,9 @@ import CoreGraphics
                 art.setOpening(1,for:.frontLeft,on:mounted)
                 for group in [mounted.near,mounted.far] {
                     let shader = body(group).firstMaterial!.shaderModifiers![.surface]!
+                    let property = body(group).firstMaterial!.value(forKey:"doorDetails") as! SCNMaterialProperty
+                    let image = property.contents as! CGImage
+                    precondition(image.width == 512 && image.height == 256 && shader.contains("doorDetails.sample"))
                     precondition(shader.contains("ink.a*printOpacity") && shader.contains("corrosion = edge*"))
                     precondition(group.childNodes.contains { $0.simdOrientation.angle>0.1 })
                 }
@@ -309,7 +313,7 @@ import CoreGraphics
                 precondition(!lod.isHidden && near.isHidden != far.isHidden)
                 let mesh = body(lod)
                 precondition(paint(mesh).components! == rgb(finish.paint))
-                precondition(mesh.sources(for:.texcoord).count == (finish.livery == nil && finish.wear == .clean ? 0 : 1))
+                precondition(mesh.sources(for:.texcoord).count == 1)
                 precondition(!mesh.sources(for:.color).isEmpty)
                 precondition(lod.childNodes.contains { $0.geometry?.name == "Vehicle:interior" })
                 let glass = lod.childNodes.first { $0.geometry?.name == "Vehicle:window" }!

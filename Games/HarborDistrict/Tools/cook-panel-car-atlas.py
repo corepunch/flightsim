@@ -2,6 +2,7 @@
 """Pack the sedan’s photo materials and front and rear fascias."""
 from argparse import ArgumentParser
 from pathlib import Path
+from panel_car.details import window_trim
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 SIZE, GUTTER = 128, 4
@@ -98,6 +99,7 @@ def cook(source,output):
     place(upholstery,seats,0,0)
     shared=output.parent/"Shared"
     shared.mkdir(parents=True,exist_ok=True)
+    window_trim(shared/"window-trim.png")
     upholstery.save(shared/"upholstery.jpg",quality=92,subsampling=0,optimize=True)
     atlas=Image.new("RGB",(2*SIZE,SIZE))
     place(atlas,front_trim(),0,0)

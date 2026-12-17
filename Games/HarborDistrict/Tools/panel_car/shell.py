@@ -117,21 +117,15 @@ def shade_flank(mesh,s,row):
         dz=sub(sample(y,z+.001),sample(y,z-.001))
         return unit(scale(cross(dy,dz),s))
     mesh.surface_normals[mesh.position(rail)]=belt_normal(rail[2])
-    if mesh.style.passenger and not mesh.distant:
-        def turn(point,rake):
+    if mesh.style.passenger and not mesh.distant and row[8]!=row[9]:
+        # Only the rolled shoulder turns upward. The strip ends and the
+        # whole arch lip sample the same uninterrupted fender tangent.
+        for point,rake in ((row[8],-.10),(row[9],.22)):
             mesh.surface_normals[mesh.position(point)]=(s,rake,belt_normal(point[2])[2])
-        if row[9]!=row[8]:
-            turn(row[8],-.22)
-            turn(row[9],.22)
-        # Keep the lower edge in shade and turn the exposed top of
-        # the rub strip up toward the light along the entire flank.
-        if row[3]!=row[4]:
-            turn(row[3],-.50)
-            turn(row[4],.23)
     trim=mesh.style.trim_rows()[3][0]
     for i,point in enumerate(row[:-3]):
         x,y,z=point
-        if 2<=i<=5 and abs(x)>flank_x(z,y)+1e-6:
+        if not mesh.style.passenger and 2<=i<=5 and abs(x)>flank_x(z,y)+1e-6:
             continue
         key=mesh.position(point)
         if key in mesh.surface_normals:
@@ -206,7 +200,7 @@ def passenger_roof(mesh,roof):
     for s,i in ((-1,0),(1,-1)):
         def shoulder(edge,crown):
             x,y,z=lerp(edge,crown,.16)
-            return (x,crown[1]-.009,z)
+            return (x,crown[1]-.019,z)
         start=shoulder(a[i],a[3])
         end=shoulder(b[i],b[3])
         middle=shoulder(lerp(a[i],b[i],.5),peak)
@@ -215,7 +209,7 @@ def passenger_roof(mesh,roof):
         for r,p in ((a,start),(b,end)):
             r[3+s]=r[3+2*s]=p
         for p in rail:
-            mesh.surface_normals[mesh.position(p)]=(s*.13,1,0)
+            mesh.surface_normals[mesh.position(p)]=(s*.16,1,0)
         strip(mesh,"paint",rail,(a[3],peak,b[3]),up)
         outer=[r[i] for r in roof]
         j=0
@@ -270,7 +264,7 @@ def shell(mesh,layout,lod):
             # Crown the rear edge before it drops to the lamp panel.
             for j in range(1,6):
                 x,y,z=row[j]
-                row[j]=(x,y+.027,z)
+                row[j]=(x,y+.030-.014*x*x,z)
                 mesh.surface_normals[mesh.position(row[j])]=(x*.28,1,.28)
         else:
             row[1:-1]=trunk[0][1:-1]

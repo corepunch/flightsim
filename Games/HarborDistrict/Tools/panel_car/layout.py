@@ -300,7 +300,7 @@ def deck(z,sculpt=False):
         # Draw the bonnet pressing wider as it runs back to the cowl.
         f=clamp(distance/1.39)
         for i,s in ((2,-1),(4,1)):
-            row[i]=(s*x*(.51+.20*f),row[3][1]-.002,z)
+            row[i]=(s*x*(.51+.20*f),row[3][1]-.014,z)
         for i in (1,5):
             row[i]=(row[i][0],y+.003,z)
     elif distance>0:
@@ -406,6 +406,12 @@ def resolve(style):
             profile.append(((profile[-1][0]+1)/2,.035))
         profile.append((1,.022))
     roof=[crown(*lerp(start,end,t),rise) for t,rise in profile]
+    if style.passenger:
+        # The roof rails follow the same gentle arc as the centre line.
+        for row,(t,_) in zip(roof,profile):
+            for i in (0,-1):
+                x,y,z=row[i]
+                row[i]=(x,y+.016*4*t*(1-t),z)
     roof[0]=bowed(roof[0],-.032)
     roof[-1]=bowed(roof[-1],.032)
     # Roll the metal inward above each post. Keep the original intersection
@@ -483,10 +489,8 @@ def sample_stations(style,lod):
             if style.body=="van":
                 continue
             # Intersect the actual strip with the scaled wheel circle.
-            # The door hem moves up by a seal width at the rear wheel.
-            gap=style.door_gap if style.door(1,edge) else 0
             def crossing(y):
-                rise=y-gap+style.tire_radius-2*RADIUS
+                rise=y+style.tire_radius-2*RADIUS
                 sine=rise*RADIUS/(style.tire_radius*ARCH_RADIUS)
                 return axle+sign*ARCH_RADIUS*math.sqrt(1-sine*sine)
             lower,upper=[crossing(style.trim_rows()[i][0]) for i in (2,3)]

@@ -10,6 +10,8 @@ def recess_glass(mesh,outline,out,center):
     inner=[]
     for p in outline:
         x,y,z=lerp(p,center,.047)
+        # Leave room for a bright sill strip above the inner rubber.
+        y=lerp(p,center,.078)[1]
         if out[0]:
             x-=out[0]*.013
         else:
@@ -31,7 +33,8 @@ def gasket(mesh,outline,out,center=None):
 def seal(mesh,outline,inner,out,joints):
     # Walk back along the glass edge through any vent post junctions.
     for i,p in enumerate(outline):
-        mesh.polygon("rubber",[outline[i-1],p,inner[i],*joints.get(i,()),inner[i-1]],out)
+        edge=[outline[i-1],p,inner[i],*joints.get(i,()),inner[i-1]]
+        mesh.polygon("rubber",edge,out,recipe=[(.26,.5)]*2+[(.96,.5)]*(len(edge)-2))
 
 
 def vent_post(style,foot,front,rear):

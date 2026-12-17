@@ -37,6 +37,11 @@ private struct VehicleMesh: Decodable {
     let atlas: String
     let frontStrip: Int?
     let smokedGlass: Bool?
+    struct DoorMap: Decodable {
+        let file: String
+        let rect: SIMD4<Float>
+    }
+    let doorMap: DoorMap?
     let sideGraphic: SIMD3<Float>?
     let wheelRadius, wheelWidth: Float
     let wheelSegments: WheelSegments
@@ -83,7 +88,7 @@ final class VehicleArt {
     fileprivate let body, distantBody: [SCNGeometry]
     static let discCount = 10
     private let wheelStyles: [SCNGeometry]
-    private let panelUV: [SCNGeometrySource]
+    private let doorDetail: DoorDetail?
     private let signs: [SCNMaterialProperty]
     private let sideGraphic: SIMD3<Float>?
     private struct FinishKey: Hashable {
@@ -174,6 +179,8 @@ final class VehicleArt {
             library.images[path] = map
             return map
         }
+        guard bus == (mesh.doorMap == nil) else { throw VehicleArtError.malformedMesh }
+        doorDetail = try mesh.doorMap.map { try DoorDetail($0, folder:modelFolder) }
         sideGraphic = mesh.sideGraphic
         if let rect = mesh.sideGraphic {
             guard abs(rect.x)<3, (0...2).contains(rect.y), (0.25...3).contains(rect.z)
@@ -193,6 +200,9 @@ final class VehicleArt {
             .interior:try sharedMap("upholstery.jpg",width:128,height:128), .fascia:fascia, .tail:tail,
             .underbody:try sharedMap("underbody.jpg",width:128)
         ]
+        if !bus {
+            textures[.rubber] = try sharedMap("window-trim.png",width:32,height:4)
+        }
         if panels.contains(.hood) {
             textures[.engine] = try sharedMap("engine-bay.jpg",width:256)
         }
@@ -209,9 +219,10 @@ final class VehicleArt {
             else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
+                let textured = part.material.textured || (part.material == .rubber && !bus)
                 guard count > 0, count <= 65_536,
                       part.positions.count == 3 * count, part.normals.count == 3 * count,
-                      (part.material.textured ? part.uvs?.count == 2 * count : part.uvs == nil),
+                      (textured ? part.uvs?.count == 2 * count : part.uvs == nil),
                       part.material != .body || part.ambientOcclusion != nil,
                       !part.indices.isEmpty, part.indices.count.isMultiple(of: 3), part.indices.count <= 196_608,
                       part.indices.allSatisfy({ $0 < count }),
@@ -227,6 +238,11 @@ final class VehicleArt {
                 if let uv = part.uvs {
                     let tex = (0..<count).map { CGPoint(x:CGFloat(uv[2*$0]),y:CGFloat(uv[2*$0+1])) }
                     sources.append(SCNGeometrySource(textureCoordinates:tex))
+                } else if part.material == .body || (!bus && (part.material == .ivory || part.material == .molding)) {
+                    // Rest-pose metres stay attached when a door rotates.
+                    sources.append(SCNGeometrySource(textureCoordinates:positions.map {
+                        CGPoint(x:CGFloat($0.z),y:CGFloat($0.y))
+                    }))
                 }
                 if let ao = part.ambientOcclusion {
                     guard ao.count == count, ao.allSatisfy({ (0.88...1).contains($0) }) else {
@@ -250,16 +266,6 @@ final class VehicleArt {
         }
         body = try geometrySet(mesh.parts)
         distantBody = try geometrySet(mesh.farParts)
-        // The extra channel is shared only by finishes that sample maps.
-        // Coordinates in panel metres survive splitting the door batches.
-        panelUV = try [mesh.parts,mesh.farParts].map { parts in
-            guard let p = parts.first(where:{ $0.material == .body })?.positions else {
-                throw VehicleArtError.malformedMesh
-            }
-            return SCNGeometrySource(textureCoordinates:stride(from:0,to:p.count,by:3).map {
-                CGPoint(x:CGFloat(p[$0+2]),y:CGFloat(p[$0+1]))
-            })
-        }
         guard let floor = body.first(where: { $0.name == "Vehicle:underbody" }) else {
             throw VehicleArtError.malformedMesh
         }
@@ -303,6 +309,7 @@ final class VehicleArt {
         let material = vehicleMaterial()
         // The cabin must also see the inner surface when looking out.
         let painted = surface == .body || surface == .ivory
+        let hasTrim = textures[.rubber] != nil
         material.isDoubleSided = painted || surface == .window || surface == .rubber
         // Open sky lights the crown. Near the road less light reaches the
         // rocker panels, including when the car is already in cast shadow.
@@ -325,8 +332,14 @@ final class VehicleArt {
             material.emission.contents = Paint.color(0xFF951B)
         case .ivory: diffuse.contents = Paint.color(0xE8E3D4)
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
-        case .window: diffuse.contents = Paint.color(smoked ? 0x304352 : 0xA7BEC7)
-        case .rubber: diffuse.contents = Paint.color(0x31373B)
+        case .window: diffuse.contents = Paint.color(smoked ? 0x304352 : (hasTrim ? 0x637F91 : 0xA7BEC7))
+        case .rubber:
+            if let trim = textures[.rubber] {
+                diffuse.contents = trim
+                diffuse.mipFilter = .linear
+            } else {
+                diffuse.contents = Paint.color(0x31373B)
+            }
         case .molding: diffuse.contents = Paint.color(Wear.clean.molding)
         case .chrome: diffuse.contents = Paint.color(0xA4ADB2)
         case .interior, .engine, .underbody, .fascia, .tail, .spare:
@@ -343,7 +356,7 @@ final class VehicleArt {
             (level, tightness) = (0.59, 0.89)
             material.blendMode = .alpha
             material.transparencyMode = .aOne
-            material.transparency = smoked ? 0.43 : 0.19
+            material.transparency = smoked ? 0.43 : (hasTrim ? 0.32 : 0.19)
             material.writesToDepthBuffer = false
             material.readsFromDepthBuffer = true
         case .interior: (level, tightness) = (0.08, 0.23)
@@ -526,10 +539,46 @@ final class VehicleArt {
         }
     }
 
-    private func apply(_ finish: FinishKey, to material: SCNMaterial) {
+    /// One packed map per model. The same side projection works for both doors,
+    /// both levels of detail and every paint or wear variant.
+    private struct DoorDetail {
+        let map: SCNMaterialProperty
+        let rect: SIMD4<Float>
+
+        init(_ spec: VehicleMesh.DoorMap, folder: URL) throws {
+            let path = folder.appendingPathComponent(spec.file)
+            rect = spec.rect
+            guard path.lastPathComponent == spec.file, rect.z > 0, rect.w > 0,
+                  let source = CGImageSourceCreateWithURL(path as CFURL,nil),
+                  let image = CGImageSourceCreateImageAtIndex(source,0,nil),
+                  image.width == 512, image.height == 256 else { throw VehicleArtError.missingAtlas }
+            map = SCNMaterialProperty(contents:image)
+            map.mipFilter = .linear
+        }
+
+        func bind(to material: SCNMaterial) {
+            material.setValue(map,forKey:"doorDetails")
+            material.setValue(NSValue(scnVector4:SCNVector4(rect)),forKey:"doorRect")
+        }
+
+        static let shader = """
+        float2 doorUV = (panelPoint.zy-doorRect.xy)*float2(1.0,-1.0)/doorRect.zw;
+        constexpr sampler doorSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
+        // Do not stretch the upper door line across the roof or hood.
+        float3 localNormal = (float4(_surface.normal,0.0) * scn_node.modelViewTransform).xyz;
+        float3 trim = doorDetails.sample(doorSampler,doorUV).rgb * smoothstep(0.32,0.64,abs(localNormal.x));
+        _surface.diffuse.rgb *= 1.0 - 0.90*trim.r;
+        _surface.diffuse.rgb = _surface.diffuse.rgb*(1.0-trim.b) + trim.g*float3(0.86,0.92,1.0);
+        _surface.reflective.rgb *= 1.0 - 0.85*trim.r;
+        _surface.specular.rgb *= 1.0 + trim.b - trim.r;
+
+        """
+    }
+
+    private func apply(_ finish: FinishKey, to material: SCNMaterial, trimOnly: Bool = false) {
         var uniforms = ""
-        var logo = ""
-        if let livery = finish.livery, var rect = sideGraphic {
+        var graphics = ""
+        if !trimOnly, let livery = finish.livery, var rect = sideGraphic {
             if livery == .police { rect.z = min(rect.z,0.42) }
             // Reverse the far side so both signs read left to right.
             material.setValue(signs[livery.rawValue],forKey:"companySign")
@@ -539,7 +588,7 @@ final class VehicleArt {
             float3 signRect;
 
             """
-            logo = """
+            graphics = """
             float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;
             constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
             float4 ink = companySign.sample(signSampler,signUV);
@@ -549,8 +598,18 @@ final class VehicleArt {
 
             """
         }
+        // Print first so seams cut through decals. Dust and oxide settle on top.
+        if let doorDetail {
+            doorDetail.bind(to:material)
+            uniforms += """
+            texture2d<float> doorDetails;
+            float4 doorRect;
+
+            """
+            graphics += DoorDetail.shader
+        }
         var layers = ""
-        if finish.wear != .clean {
+        if !trimOnly && finish.wear != .clean {
             // Use the same fine mineral grain as the street materials.
             // One model-space sample field follows the hinges and both LODs.
             let axles = wheelCenters.map(\.z)
@@ -588,7 +647,7 @@ final class VehicleArt {
             float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));
             float chips = smoothstep(0.56,0.80,0.6*pits+0.4*grit);
             printOpacity = 1.0-smoothstep(0.15,1.0,age)*(0.28+0.72*chips);
-            \(logo)
+            \(graphics)
             float spray = side*(1.0-smoothstep(0.0,0.34,abs(lip)));
             float dirt = age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
             float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);
@@ -602,7 +661,7 @@ final class VehicleArt {
 
             """
         } else {
-            layers = logo
+            layers = graphics
         }
         guard !layers.isEmpty else { return }
         material.shaderModifiers?[.surface] = material.shaderModifiers?[.surface]?.replacingOccurrences(
@@ -690,25 +749,26 @@ final class VehicleArt {
         let color = livery?.paint ?? (rgb & 0xFFFFFF)
         let key = FinishKey(color:color,livery:livery,wear:wear)
         if let pair = paintedBodies[key] { return pair }
-        func recolor(_ geometries: [SCNGeometry], cuts: [PanelCut?], uv: SCNGeometrySource) -> [SCNGeometry] {
+        func recolor(_ geometries: [SCNGeometry], cuts: [PanelCut?]) -> [SCNGeometry] {
             zip(geometries,cuts).map { src,cut in
                 let faded = src.name == "Vehicle:molding" && wear != .clean
-                guard faded || src.name == "Vehicle:body", let old = src.firstMaterial,
+                let detailed = doorDetail != nil && (src.name == "Vehicle:ivory" || src.name == "Vehicle:molding")
+                guard faded || detailed || src.name == "Vehicle:body", let old = src.firstMaterial,
                       let material = old.copy() as? SCNMaterial else { return src }
-                if faded {
+                if faded || detailed {
                     let trim = SCNGeometry(sources:src.sources,elements:src.elements)
                     trim.name = src.name
-                    material.diffuse.contents = Paint.color(wear.molding)
+                    if faded { material.diffuse.contents = Paint.color(wear.molding) }
+                    apply(key,to:material,trimOnly:true)
                     trim.firstMaterial = material
                     return trim
                 }
-                var sources = src.sources
-                if livery != nil || wear != .clean { sources.append(uv) }
                 let patrol = livery == .police ? cut?.twoTone : nil
-                let geometry = SCNGeometry(sources:sources,elements:patrol ?? src.elements)
+                let geometry = SCNGeometry(sources:src.sources,elements:patrol ?? src.elements)
                 material.diffuse.contents = Paint.color(color)
                 geometry.name = src.name
                 if patrol != nil {
+                    apply(key,to:material,trimOnly:true)
                     let cabin = old.copy() as! SCNMaterial
                     cabin.diffuse.contents = Paint.color(0xF5F6F5)
                     apply(key,to:cabin)
@@ -720,7 +780,7 @@ final class VehicleArt {
                 return geometry
             }
         }
-        let pair=(recolor(body,cuts:nearCuts,uv:panelUV[0]),recolor(distantBody,cuts:farCuts,uv:panelUV[1]))
+        let pair=(recolor(body,cuts:nearCuts),recolor(distantBody,cuts:farCuts))
         // Bound cached material variants even if someone scrubs a color picker.
         if paintedBodies.count >= 32 { paintedBodies.removeAll(keepingCapacity:true) }
         paintedBodies[key]=pair

@@ -5,79 +5,31 @@ from .mesh import strip
 from .vectors import add, along, arc, bilinear, lerp
 
 
-def door_rim(mesh,s,edge,offset):
-    """Leave a fixed rubber reveal between the body and the moving edge."""
-    inner=[add(point,delta) for point,delta in zip(edge,offset)]
-    mesh.panel_seal(edge,inner,(s,0,0))
-    return inner
-
-
-def door_offset(style,s,z,start,end):
-    # The two leaves share a single reveal at the centre pillar.
-    gap=style.door_gap
-    dz=gap if z==start else -gap if z==end else 0
-    return (s*.0015,0,dz*.5 if z in style.cuts[1:-1] else dz)
-
-
 def door_skin(mesh,s,grid,rows,rails,start,end,lod,peaks):
-    cuts=[z for z in grid.lip if start<=z<=end]
-    gap=mesh.style.door_gap
-    sides=[rows[z][:] for z in cuts]
-    # The rocker belongs to the chassis. Above the tire the sill and
-    # wheel opening meet, so there is no vertical strip to draw there.
+    # Closed leaves share the exact body perimeter. Panel ranges let the
+    # renderer split them at the hinge without a ring of filler triangles.
+    sides=[rows[z][:] for z in grid.lip if start<=z<=end]
     for a,b in zip(sides,sides[1:]):
         mesh.polygon("paint",(a[0],b[0],b[1],a[1]),(s,0,0))
     for row in sides:
         row[0]=row[1]
-    offsets=[door_offset(mesh.style,s,z,start,end) for z in cuts]
     top=[rail[0 if s<0 else -1] for rail in rails]
-    # The reveal follows the wheel opening, both pillars and the roof.
-    # The edges coincide at their corners, including the molding bevels.
-    # A cab door begins on the steep forward arc. Shift its bottom
-    # corner along the opening as well as across the panel gap.
-    hem=[(dx,gap+mesh.style.sill(z+dz)-mesh.style.sill(z),dz)
-         for z,(dx,_,dz) in zip(cuts,offsets)]
-    bottom=door_rim(mesh,s,[row[0] for row in sides],hem)
-    # Cab corners cross the stretched wheel stations on their way to the roof.
     steps=2 if lod else (4 if mesh.style.body=="van" else 3)
-    outer_curves=[]
-    inner_curves=[]
-    inner_peaks=[]
+    curves=[]
     for i,j,z in ((0,1,start),(-1,-2,end)):
-        row=sides[i]
-        move=offsets[i]
-        center=z in mesh.style.cuts[1:-1]
-        tip=peaks[i] if center else along(peaks[i],row[-1],mesh.style.door_corner_run)
-        sides[i]=door_rim(mesh,s,row,[hem[i]]*2+[move]*(len(row)-2))
-        # Samples on the arch share the upper part of the pillar column.
-        for nearby in sides[1:-1]:
-            if nearby[-1]==row[-1]:
-                nearby[8:]=sides[i][8:]
-        peak=add(peaks[i],add(move,(0,-gap,0)))
-        inner_peaks.append(peak)
-        rail=add(top[j],(s*.0015,-gap,0))
-        if center:
-            outer=[tip]
-            inner=[peak]
+        if z in mesh.style.cuts[1:-1]:
+            curves.append([peaks[i]])
         else:
-            outer=arc(tip,peaks[i],top[j],steps)
-            # At distance the narrow reveal ends where the corner starts.
-            inner=outer if lod else arc(add(tip,move),peak,rail,steps)
-            mesh.polygon(mesh.frame,[top[i],*outer],(s,0,0))
-        outer_curves.append(outer)
-        inner_curves.append(inner)
-        mesh.polygon("rubber",(row[-1],tip,inner[0],sides[i][-1]),(s,0,0))
-    header=inner_curves[0]+inner_curves[1][::-1]
-    mesh.panel_seal(outer_curves[0]+outer_curves[1][::-1],header,(s,0,0))
-    # The molding terminates at the same moving lip as the door hem.
-    moving={row[0]:point for row,point in zip(sides,bottom)}
-    for row,point in zip(sides,bottom):
-        row[0]=row[1]=point
-        row[2:8]=[moving.get(p,p) for p in row[2:8]]
+            tip=along(peaks[i],sides[i][-1],mesh.style.door_corner_run)
+            bend=arc(tip,peaks[i],top[j],steps)
+            mesh.polygon(mesh.frame,[top[i],*bend],(s,0,0))
+            curves.append(bend)
+    header=curves[0]+curves[1][::-1]
     mesh.panel=mesh.style.door(s,start)
     for a,b in zip(sides,sides[1:]):
         flank(mesh,s,a,b)
-    door_glass(mesh,s,[row[-1] for z,row in zip(cuts,sides) if z in grid.belt],inner_peaks,header,steps)
+    sill=[rows[z][-1] for z in grid.belt if start<=z<=end]
+    door_glass(mesh,s,sill,peaks,header,steps)
     mesh.panel=None
 
 
@@ -144,9 +96,16 @@ def hood_skin(mesh,rings):
         # A long hood can span several different longitudinal scales.
         return (x,y,style.station(lerp(a,b,t)[2]))
 
-    # Keep one bend behind the lamps. All the intermediate arch
-    # stations terminate on the fenders, clear of the moving hood.
+    # Keep the bend behind the lamps. Unused arch subdivisions end
+    # at the fenders instead of extending across the hood.
     control=[0,len(rings)-1] if mesh.distant else [0,1,len(rings)-1]
+    if mesh.style.passenger and not mesh.distant:
+        # One transverse control row gives the long hood a convex side view.
+        target=(rings[1][3][2]+rings[-1][3][2])/2
+        middle=min(range(2,len(rings)-1),key=lambda i:abs(rings[i][3][2]-target))
+        control.insert(2,middle)
+        row=rings[middle]
+        row[1:-1]=[(x,y+.024*(1-.5*abs(x)),z) for x,y,z in row[1:-1]]
     fixed=[rings[i][1:-1] for i in control]
     lid=[row[:] for row in fixed]
     for i,j in ((0,1),(-1,-2)):
@@ -162,8 +121,8 @@ def hood_skin(mesh,rings):
         mesh.panel_seal(fixed[i],lid[i],up)
         mesh.panel_seal([row[i] for row in fixed],[row[i] for row in lid],up)
     if mesh.style.passenger and not mesh.distant:
-        # Blend the nose into the hood across the three control rows.
-        for row,tilt in zip(fixed,(-.65,-.19,-.045)):
+        # Blend the nose into the hood across the hood crown.
+        for row,tilt in zip(fixed,(-.65,-.24,-.065,.045)):
             for i,j,s in ((0,1,-1),(-1,-2,1)):
                 mesh.surface_normals[mesh.position(row[i])]=(s*.36,1,tilt)
                 mesh.surface_normals[mesh.position(row[j])]=(s*.01,1,tilt)

@@ -1,4 +1,4 @@
-"""Body-specific trim, handles and mirrors."""
+"""Body-specific trim and mirrors."""
 import math
 from . import trail
 from .circles import segments
@@ -92,38 +92,8 @@ def mirror(mesh,s):
     mesh.panel=None
 
 
-def handle(mesh,s,start,end):
-    """A raised chrome pull, measured from the latch in fitted metres."""
-    style=mesh.style
-    mesh.panel=style.door(s,start)
-    latch=style.longitudinal(end)-style.door_gap
-    def point(inset,height,depth):
-        z=style.station(latch-inset)
-        width,belt=section(z)
-        # Match the door's shoulder-to-belt facet, including its rake.
-        x=width-.052+.049*height/.136+.0015
-        return (s*(x+depth*1.868/style.width),belt-height,z)
-    # A bright grip bridges two dark feet. Leave the space under the
-    # bar open so the highlight stays distinct from the shoulder.
-    ends=[]
-    for inset,sign in ((.205,-1),(.050,1)):
-        low,high=point(inset,.085,.030),point(inset,.065,.030)
-        ends.append((low,high))
-        anchor=inset+sign*.026
-        mesh.polygon("rubber",(point(inset,.101,-.01),point(inset,.052,-.01),high,low),(0,0,sign))
-        mesh.polygon("rubber",(point(anchor,.101,-.01),point(anchor,.052,-.01),high,low),(s,0,-sign))
-    (a,b),(c,d)=ends
-    mesh.polygon("chrome",(a,c,d,b),(s,0,0))
-    mesh.polygon("chrome",(b,d,point(.05,.057,.014),point(.205,.057,.014)),(s,1,0))
-    mesh.polygon("rubber",(a,c,point(.05,.098,.014),point(.205,.098,.014)),(s,-1,0))
-    mesh.panel=None
-
-
 def exterior_trim(mesh,lod):
     utility_trim(mesh,lod)
     if not lod:
-        cuts=mesh.style.cuts
         for s in (-1,1):
-            for start,end in zip(cuts,cuts[1:]):
-                handle(mesh,s,start,end)
             mirror(mesh,s)

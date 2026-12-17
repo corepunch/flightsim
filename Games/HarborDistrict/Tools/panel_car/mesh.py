@@ -42,8 +42,7 @@ class Mesh:
         return tuple(round(v,5) for v in self.style.fit(p))
 
     def panel_seal(self,fixed,moving,out):
-        # Record the correspondence before articulation. The two leaves
-        # of a four-door body both refer to the same centre post.
+        # Keep the hood normal continuous across the fixed reveal.
         for outer,inner in zip(fixed,moving):
             self.panel_seams[self.position(inner)]=self.position(outer)
         strip(self,"rubber",fixed,moving,out)
@@ -58,6 +57,8 @@ class Mesh:
             tex = [(left+u*(right-left),top+v*(bottom-top)) for u,v in recipe]
             if tile in ("fabric","engine","floor"):
                 tex = [fitted_uv(tile,u,v) for u,v in tex]
+        if tile=="rubber" and self.style.body!="bus":
+            tex=recipe if recipe is not None else [(.08,.5)]*len(p)
         assert tex is None or len(p) == len(tex)
         mat = SURFACE[tile]
         part = self.parts.setdefault(mat,dict(material=mat,positions=[],normals=[],indices=[]))
