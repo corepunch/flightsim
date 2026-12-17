@@ -44,6 +44,31 @@ import AppKit
         guard let tiff=frame.tiffRepresentation,let bmp=NSBitmapImageRep(data:tiff),
               let data=bmp.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to:out.appendingPathComponent("Harbor-No-Blob-Shadows.png"))
+        try checkRoad(w,v,r,vehicle)
         print("PASS: character and car retain mesh casters without any blob geometry.")
+    }
+
+    static func checkRoad(_ world: World,_ view: CityRenderer,_ renderer: SCNRenderer,_ vehicle: SCNNode) throws {
+        // Expose the road under the fifth car without changing its floor pan.
+        // Compare the same pixel after removing the car from the simulation.
+        vehicle.isHidden = true
+        let target = vehicle.simdWorldPosition
+        for i in 1...4 {
+            world.cars.append(Car(id:"closer-\(i)",position:world.cars[0].position+Vec(6,Float(i*6)),yaw:0,style:0))
+        }
+        view.camera.simdPosition = target + SIMD3(0,48,36)
+        view.camera.simdLook(at:target,up:[0,1,0],localFront:[0,0,-1])
+        let pose = view.camera.simdTransform
+        func road() throws -> CGFloat {
+            view.update(world:world,dt:0,cameraPose:pose)
+            let frame = renderer.snapshot(atTime:1,with:CGSize(width:256,height:256),antialiasingMode:.none)
+            guard let tiff = frame.tiffRepresentation, let bmp = NSBitmapImageRep(data:tiff),
+                  let pixel = bmp.colorAt(x:128,y:128) else { throw CocoaError(.fileReadUnknown) }
+            return pixel.greenComponent
+        }
+        let shaded = try road()
+        world.cars.removeFirst()
+        let clear = try road()
+        precondition(shaded < clear*0.65,"Missing floor pan shade beyond four cars and 42 m")
     }
 }

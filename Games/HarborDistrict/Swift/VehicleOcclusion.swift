@@ -1,3 +1,4 @@
+import Metal
 import SceneKit
 import simd
 
@@ -17,9 +18,13 @@ final class VehicleOcclusion {
         }
     }
 
-    private static let limit = 4
+    private static let cellSize: Float = 8
+    private static let side = 32
+    private static let margin: Float = 1.1
+    private static let clearance: Float = 1.3
+    private let device = MTLCreateSystemDefaultDevice()
     private var receivers = [SCNMaterial]()
-    private var previous = [simd_float4x4]()
+    private var previous = [SIMD4<Float>]()
 
     func bind(to palette: inout [SCNMaterial]) {
         // Keep per-scene uniforms off the shared source materials. Include
@@ -37,55 +42,86 @@ final class VehicleOcclusion {
         }
     }
 
-    func update(poses: [(simd_float4x4,Pan)], eye: SIMD3<Float>) {
-        let nearby = poses.compactMap { pose,pan -> (Float,simd_float4x4,Pan)? in
-            let d = simd_distance(pose.columns.3, SIMD4(eye,1))
-            return d < 42 ? (d,pose,pan) : nil
-        }.sorted { $0.0 < $1.0 }
-        // Fade before the next car takes a slot in dense traffic.
-        let range = nearby.count > Self.limit ? nearby[Self.limit].0 : 42
-        for i in 0..<Self.limit {
-            var transform = simd_float4x4(diagonal:.zero)
-            if i < nearby.count {
-                let (distance,pose,pan) = nearby[i]
-                transform = simd_inverse(pose)
-                transform.columns.3 -= SIMD4(pan.center,0)
-                // Pack the extent and fade into the unused last row of
-                // the affine matrix. Each receiver needs one uniform per car.
-                transform.columns.0.w = pan.extent.x
-                transform.columns.2.w = pan.extent.y
-                transform.columns.3.w = min(1,(range-distance)/max(0.1,min(range*0.15,6)))
+    // Each 8 m square lists only the floor pans that can shade it. Distant
+    // squares can share a bucket because the shader checks exact pan bounds.
+    // The first side² floats are list heads, four per vector. Zero ends a list.
+    private static func grid(_ poses: [(simd_float4x4,Pan)]) -> [SIMD4<Float>] {
+        var data = [SIMD4<Float>](repeating:.zero,count:side*side/4)
+        data.reserveCapacity(data.count + poses.count*12)
+        for (pose,pan) in poses {
+            let center = pose * SIMD4(pan.center,1)
+            let reach = pan.extent + margin
+            let radius = abs(pose.columns.0)*reach.x + abs(pose.columns.2)*reach.y + abs(pose.columns.1)*clearance
+            let low = SIMD4<Int32>(floor((center-radius)/cellSize))
+            let high = SIMD4<Int32>(floor((center+radius)/cellSize))
+            var local = simd_inverse(pose)
+            local.columns.3 -= SIMD4(pan.center,0)
+            // The affine transform's last row holds extents and the next link.
+            local.columns.0.w = pan.extent.x
+            local.columns.2.w = pan.extent.y
+            for z in Int(low.z)...Int(high.z) {
+                for x in Int(low.x)...Int(high.x) {
+                    let bucket = (z & (side-1))*side + (x & (side-1))
+                    local.columns.1.w = data[bucket/4][bucket%4]
+                    data[bucket/4][bucket%4] = Float(data.count)
+                    data.append(local.columns.0)
+                    data.append(local.columns.1)
+                    data.append(local.columns.2)
+                    data.append(local.columns.3)
+                }
             }
-            if previous.count == i { previous.append(transform) }
-            else if simd_equal(previous[i],transform) { continue }
-            else { previous[i] = transform }
-            let value = NSValue(scnMatrix4:SCNMatrix4(transform))
-            for receiver in receivers { receiver.setValue(value,forKey:"floorPan\(i)") }
         }
+        // Pad the final row for the texture upload.
+        data.append(contentsOf:repeatElement(.zero,count:(-data.count) & (side-1)))
+        return data
+    }
+
+    func update(poses: [(simd_float4x4,Pan)]) {
+        let data = Self.grid(poses)
+        guard data != previous else { return }
+        // Share one immutable snapshot across road materials. SceneKit can
+        // still be drawing the previous frame when traffic moves.
+        let width = Self.side, height = data.count/width
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba32Float,width:width,height:height,mipmapped:false)
+        descriptor.usage = .shaderRead
+        guard let texture = device?.makeTexture(descriptor:descriptor) else { return }
+        data.withUnsafeBytes { bytes in
+            texture.replace(region:MTLRegionMake2D(0,0,width,height),mipmapLevel:0,
+                            withBytes:bytes.baseAddress!,bytesPerRow:width*MemoryLayout<SIMD4<Float>>.stride)
+        }
+        let map = SCNMaterialProperty(contents:texture)
+        for receiver in receivers { receiver.setValue(map,forKey:"floorPans") }
+        previous = data
     }
 
     // Integrate the projected widths of the pan along its two axes. The
     // opening angle shrinks as clearance increases and softens both edges.
     private static let occlusion = """
     #pragma arguments
-    \((0..<limit).map { "float4x4 floorPan\($0);" }.joined(separator:"\n"))
+    texture2d<float> floorPans;
     #pragma body
     float4 roadPoint = scn_frame.inverseViewTransform * float4(_surface.position,1.0);
+    uint2 cell = uint2(int2(floor(roadPoint.xz / \(cellSize)))) & \(side-1)u;
+    uint bucket = cell.y * \(side)u + cell.x;
+    uint2 head = uint2((bucket/4) % \(side)u, (bucket/4) / \(side)u);
+    uint link = uint(floorPans.read(head)[bucket%4]);
     float visibility = 1.0;
-    \((0..<limit).map { i in """
-    if (floorPan\(i)[3].w > 0.0) {
-        float4 local = floorPan\(i) * roadPoint;
+    while (link >= \(side*side/4)u) {
+        uint2 at = uint2(link % \(side)u, link / \(side)u);
+        float4x4 pan = float4x4(floorPans.read(at),floorPans.read(at+uint2(1,0)),
+                                floorPans.read(at+uint2(2,0)),floorPans.read(at+uint2(3,0)));
+        link = uint(pan[1].w);
+        float4 local = pan * roadPoint;
         float gap = -local.y;
-        float2 halfPan = float2(floorPan\(i)[0].w,floorPan\(i)[2].w);
-        if (gap > 0.0 && gap < 1.3 && all(abs(local.xz) < halfPan+1.1)) {
+        float2 halfPan = float2(pan[0].w,pan[2].w);
+        if (gap > 0.0 && gap < \(clearance) && all(abs(local.xz) < halfPan+\(margin))) {
             float4 edge = float4(halfPan-local.xz,halfPan+local.xz);
             float4 span = edge * rsqrt(edge*edge + max(0.004,gap*gap));
             float2 cover = 0.5 * (span.xy + span.zw);
-            float blocked = cover.x * cover.y * (1.0-smoothstep(0.3,1.3,gap));
-            visibility *= 1.0-floorPan\(i)[3].w*(1.0-pow(1.0-saturate(blocked),1.6));
+            float blocked = cover.x * cover.y * (1.0-smoothstep(0.3,\(clearance),gap));
+            visibility *= pow(1.0-saturate(blocked),1.6);
         }
     }
-    """ }.joined(separator:"\n"))
     _output.color.rgb *= max(0.025,visibility);
     """
 }
