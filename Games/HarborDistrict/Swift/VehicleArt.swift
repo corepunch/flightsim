@@ -60,6 +60,7 @@ final class VehicleArt {
     final class Library {
         private var models = [String:VehicleArt]()
         fileprivate var images = [URL:CGImage]()
+        fileprivate var stamps: ImpactStamps?
         fileprivate var signs: [SCNMaterialProperty]?
 
         func required(_ model: CarModel) -> VehicleArt {
@@ -77,7 +78,8 @@ final class VehicleArt {
         case hood, frontLeft, frontRight, rearLeft, rearRight
     }
 
-    private let impact: SCNMaterialProperty
+    private let impact: ImpactStamps
+    private let glassTint: CGColor
     private let roofCrown: SIMD3<Float>
     private let hinges: [Panel:VehicleMesh.Hinge]
     private let nearCuts, farCuts: [PanelCut?]
@@ -178,8 +180,8 @@ final class VehicleArt {
             guard abs(rect.x)<3, (0...2).contains(rect.y), (0.25...3).contains(rect.z)
             else { throw VehicleArtError.malformedMesh }
         }
-        impact = SCNMaterialProperty(contents:try sharedMap("impact.png",width:256,height:128))
-        impact.mipFilter = .linear
+        impact = try library.stamps ?? ImpactStamps(sharedMap("impact.png",width:256,height:128))
+        library.stamps = impact
         let sheet = try sharedMap("Logos.png",width:512,height:1024)
         signs = try library.signs ?? Livery.allCases.map { livery in
             let i = livery.rawValue
@@ -208,6 +210,8 @@ final class VehicleArt {
             // The tailgate carries a factory steel spare even on alloy wheels.
             textures[.spare] = try sharedMap("Wheels/0.png",width:128,height:128)
         }
+        let tint = Paint.color(mesh.smokedGlass == true ? 0x304352 : (bus ? 0xA7BEC7 : 0x637F91))
+        glassTint = tint
         var palette: [VehicleMaterial: SCNMaterial] = [:]
         func geometrySet(_ parts: [VehicleMesh.Part]) throws -> [SCNGeometry] {
             let moving = Set(parts.flatMap { $0.panels?.map(\.name) ?? [] })
@@ -240,9 +244,21 @@ final class VehicleArt {
                 } else if part.material == .window {
                     sources.append(VehicleDent.glassCoordinates(positions,normals))
                 } else if bus && part.material == .body {
-                    sources.append(SCNGeometrySource(textureCoordinates:positions.map {
-                        CGPoint(x:CGFloat($0.z),y:CGFloat($0.y))
-                    }))
+                    // Coaches have a solid base color. Project the same side
+                    // and end charts as the painted cars onto the factory mesh.
+                    let bounds = positions.map { SIMD3<Float>($0) }
+                    let low = bounds.reduce(bounds[0],simd_min)
+                    let high = bounds.reduce(bounds[0],simd_max)
+                    let uv = zip(bounds,normals).map { point,normal -> CGPoint in
+                        let t = (point-low)/simd_max(high-low,SIMD3<Float>(repeating:0.001))
+                        let v = 2+92*CGFloat(1-t.y)
+                        if abs(normal.z)>0.7 {
+                            let u = normal.z>0 ? 130+124*CGFloat(t.x) : 2+124*CGFloat(1-t.x)
+                            return CGPoint(x:u/256,y:(160+v)/256)
+                        }
+                        return CGPoint(x:(2+252*CGFloat(t.z))/256,y:v/256)
+                    }
+                    sources.append(SCNGeometrySource(textureCoordinates:uv))
                 }
                 if let ao = part.ambientOcclusion {
                     guard ao.count == count, ao.allSatisfy({ (0.88...1).contains($0) }) else {
@@ -257,7 +273,7 @@ final class VehicleArt {
                         dataOffset:0, dataStride:MemoryLayout<SIMD4<Float>>.stride))
                 }
                 let geometry = SCNGeometry(sources:sources,elements:[index])
-                let material = palette[part.material] ?? Self.surface(part.material, textures:textures, environment:environment, smoked:mesh.smokedGlass == true)
+                let material = palette[part.material] ?? Self.surface(part.material, textures:textures, environment:environment, tint:tint, smoked:mesh.smokedGlass == true)
                 palette[part.material] = material
                 geometry.firstMaterial = material
                 geometry.name = "Vehicle:\(part.material.rawValue)"
@@ -307,7 +323,7 @@ final class VehicleArt {
         return material
     }
 
-    private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage], smoked: Bool) -> SCNMaterial {
+    private static func surface(_ surface: VehicleMaterial, textures: [VehicleMaterial:CGImage], environment: [CGImage], tint: CGColor, smoked: Bool) -> SCNMaterial {
         let material = vehicleMaterial()
         // The cabin must also see the inner surface when looking out.
         let painted = surface == .body || surface == .ivory
@@ -334,7 +350,7 @@ final class VehicleArt {
             material.emission.contents = Paint.color(0xFF951B)
         case .ivory: diffuse.contents = Paint.color(0xE8E3D4)
         case .body: diffuse.contents = Paint.color(Paint.defaultColor)
-        case .window: diffuse.contents = Paint.color(smoked ? 0x304352 : (hasTrim ? 0x637F91 : 0xA7BEC7))
+        case .window: diffuse.contents = tint
         case .rubber:
             if let trim = textures[.rubber] {
                 diffuse.contents = trim
@@ -591,22 +607,24 @@ final class VehicleArt {
         // above it and weathering is applied last.
         if let maps = finishMaps {
             material.setValue(maps.shade,forKey:"panelShade")
-            material.setValue(maps.detail,forKey:"panelDetail")
-            uniforms += """
-            texture2d<float> panelShade;
-            texture2d<float> panelDetail;
-
-            """
-            graphics += """
-            constexpr sampler paintSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);
-            float2 paintUV = _surface.diffuseTexcoord;
-            float light = panelShade.sample(paintSampler,paintUV).r;
-            float4 hardware = panelDetail.sample(paintSampler,paintUV);
-            _surface.diffuse.rgb *= light*1.35;
-            _surface.diffuse.rgb = mix(_surface.diffuse.rgb,hardware.rgb,hardware.a);
-
-            """
+            uniforms += "texture2d<float> panelShade;\n"
         }
+        let detail = finishMaps?.detail ?? SCNMaterialProperty(contents:ImpactStamps.canvas(1,1).makeImage()!)
+        material.setValue(detail,forKey:"panelDetail")
+        uniforms += "texture2d<float> panelDetail;\n"
+        graphics += """
+        constexpr sampler paintSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);
+        float2 paintUV = _surface.diffuseTexcoord;
+        \(finishMaps == nil ? "" : "_surface.diffuse.rgb *= panelShade.sample(paintSampler,paintUV).r*1.35;")
+        // The lower copy only supplies the right side and right half-decks.
+        float2 detailUV = paintUV;
+        if (panelDetail.get_height() == 512) {
+            detailUV.y = (paintUV.y + (paintUV.y < 0.625 && panelPoint.x > 0.0 ? 1.0 : 0.0))*0.5;
+        }
+        float4 hardware = panelDetail.sample(paintSampler,detailUV);
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,hardware.rgb,hardware.a);
+
+        """
         var layers = ""
         if !trimOnly && finish.wear != .clean {
             // Use the same fine mineral grain as the street materials.
@@ -871,7 +889,9 @@ final class VehicleArt {
                    release: ((Panel,SCNNode) -> Void)? = nil) {
         let old = mounted.dent?.damage ?? CarDamage()
         guard old != damage else { return }
-        mounted.dent = damage.rawValue == 0 ? nil : VehicleDent(damage:damage,model:model,crown:roofCrown.y)
+        mounted.dent = damage.rawValue == 0 ? nil : VehicleDent(
+            damage:damage,model:model,crown:roofCrown.y,
+            finish:ImpactFinish(impact,damage:damage,model:model,tint:glassTint))
         if mounted.livery == .police {
             let beacon = mounted.near.parent?.childNode(withName:"Vehicle:beacon",recursively:false)
             beacon?.simdPosition = mounted.dent?.point(roofCrown) ?? roofCrown
@@ -881,7 +901,7 @@ final class VehicleArt {
             for (node,(skin,original)) in zip(root.childNodes,zip(skins,base)) {
                 if let dent = mounted.dent {
                     let bent = skin.bent(original,by:dent)
-                    bent.materials = dent.materials(for:original,mask:impact)
+                    bent.materials = dent.finish.materials(for:original)
                     node.geometry = bent
                 } else {
                     node.geometry = original
@@ -977,7 +997,7 @@ final class VehicleArt {
         let pair = surfaces(paint:rgb,wear:mounted.wear)
         for (root,geometries) in [(mounted.near,pair.near),(mounted.far,pair.far)] {
             for (node,geometry) in zip(root.childNodes,geometries) where geometry.name == "Vehicle:body" {
-                if let dent = mounted.dent { node.geometry?.materials = dent.materials(for:geometry,mask:impact) }
+                if let dent = mounted.dent { node.geometry?.materials = dent.finish.materials(for:geometry) }
                 else { node.geometry = geometry }
             }
         }

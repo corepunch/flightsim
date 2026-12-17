@@ -78,6 +78,13 @@ import CoreGraphics
         func glass(_ root: SCNNode) -> SCNGeometry {
             root.childNodes.first { $0.geometry?.name == "Vehicle:window" }!.geometry!
         }
+        func detail(_ root: SCNNode) -> CGImage {
+            let map = body(root).firstMaterial!.value(forKey:"panelDetail") as! SCNMaterialProperty
+            precondition(map.mipFilter == .linear)
+            return map.contents as! CGImage
+        }
+        func pixels(_ image: CGImage) -> Data { image.dataProvider!.data! as Data }
+        let factory = detail(teal.near)
         let wreck = p.mount(on:SCNNode())
         let restored = p.mount(on:SCNNode())
         var damage = CarDamage()
@@ -87,15 +94,16 @@ import CoreGraphics
             precondition(root.childNodes.contains { $0.simdOrientation.angle > 0.1 })
             precondition(positions(body(root)) != positions(body(original)))
             precondition(glass(root).sources(for:.texcoord).count == 1)
-            for surface in [body(root),glass(root)] {
-                let finish = surface.firstMaterial!
-                let map = finish.value(forKey:"impactMask") as! SCNMaterialProperty
-                let pixels = map.contents as! CGImage
-                precondition(pixels.width == 256 && pixels.height == 128 && map.mipFilter == .linear)
-                precondition(finish.shaderModifiers?[.fragment]?.contains("impactMask.sample") == true)
+            let map = detail(root)
+            precondition(map === detail(wreck.near) && map.width == 256 && map.height == 512)
+            let pane = glass(root).firstMaterial!.diffuse.contents as! CGImage
+            precondition(pane === (glass(wreck.near).firstMaterial!.diffuse.contents as! CGImage))
+            let glassPixels = pixels(pane)
+            precondition(glassPixels.prefix(glassPixels.count/2) != glassPixels.suffix(glassPixels.count/2))
+            for (hit,clean) in [(body(root),body(original)),(glass(root),glass(original))] {
+                precondition(hit.firstMaterial!.shaderModifiers?[.fragment] == clean.firstMaterial!.shaderModifiers?[.fragment])
             }
-            precondition(glass(original).firstMaterial!.shaderModifiers?[.fragment] == nil)
-            precondition(body(original).firstMaterial!.shaderModifiers?[.fragment]?.contains("impactMask") == false)
+            precondition(detail(original) === factory && factory.height == 256)
         }
         damage.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:6,model:.sedan)
         damage.strike(at:[-1,-0.4],normal:[1,0],deltaSpeed:12,model:.sedan)
@@ -108,7 +116,10 @@ import CoreGraphics
         }
         precondition(lost.count == 2 && Set(lost) == [.hood,.frontLeft])
         p.setDamage(CarDamage(rawValue:damage.rawValue),model:.sedan,on:restored)
+        let damaged = detail(wreck.near)
         p.repaint(wreck,to:0x344D86)
+        precondition(detail(wreck.near) === damaged)
+        precondition(pixels(damaged) == pixels(detail(restored.near)))
         p.setOpening(1,for:.frontLeft,on:wreck)
         p.setOpening(1,for:.rearRight,on:wreck)
         p.setOpening(0,for:.rearRight,on:wreck)
@@ -126,6 +137,14 @@ import CoreGraphics
         teal.far.isHidden = true
         p.setDamage(CarDamage(),model:.sedan,on:restored)
         precondition(positions(body(restored.near)) == positions(body(teal.near)))
+        precondition(glass(restored.near).firstMaterial === glass(teal.near).firstMaterial)
+        precondition(detail(restored.near) === factory)
+        // The two doors share paint UVs. Only the struck half should change.
+        p.setDamage(CarDamage(rawValue:5 << CarDamage.Zone.frontLeftDoor.rawValue),model:.sedan,on:restored)
+        let doors = detail(restored.near)
+        let bytes = pixels(doors)
+        let side = 96*doors.bytesPerRow
+        precondition(bytes.prefix(side) != bytes.dropFirst(256*doors.bytesPerRow).prefix(side))
         precondition(glass(restored.near).firstMaterial === glass(teal.near).firstMaterial)
         var roof = CarDamage()
         roof.strikeRoof(deltaSpeed:10)

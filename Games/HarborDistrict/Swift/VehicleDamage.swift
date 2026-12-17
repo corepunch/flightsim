@@ -6,6 +6,7 @@ struct VehicleDent {
     let damage: CarDamage
     let model: CarModel
     let crown: Float
+    let finish: ImpactFinish
 
     func point(_ p: SIMD3<Float>) -> SIMD3<Float> {
         let front = p.z < 0, left = p.x < 0
@@ -142,9 +143,9 @@ final class PanelDebris {
 
 extension VehicleDent {
     /// Glass has no paint UVs. Fit each screen to its own undeformed bounds.
-    /// The second interval identifies the rear pane within the same draw call.
+    /// Stack the rear pane below the front. Side windows sample clear glass.
     static func glassCoordinates(_ points: [SCNVector3], _ normals: [SCNVector3]) -> SCNGeometrySource {
-        var uv = Array(repeating:CGPoint(x:-1,y:-1),count:points.count)
+        var uv = Array(repeating:CGPoint.zero,count:points.count)
         for rear in [false,true] {
             let pane = normals.indices.filter { abs(normals[$0].x)<0.6 && (normals[$0].z>0) == rear }
             guard let first = pane.first else { continue }
@@ -157,86 +158,174 @@ extension VehicleDent {
             let size = simd_max(high-low,SIMD3<Float>(repeating:0.001))
             for i in pane {
                 let t = (SIMD3<Float>(points[i])-low)/size
-                uv[i] = CGPoint(x:CGFloat(t.x)+(rear ? 2 : 0),y:CGFloat(1-t.y))
+                uv[i] = CGPoint(x:CGFloat(t.x),y:(CGFloat(1-t.y)+(rear ? 1 : 0))*0.5)
             }
         }
         return SCNGeometrySource(textureCoordinates:uv)
     }
+}
 
-    /// Keep library finishes immutable. The fragment pass follows paint,
-    /// livery, weathering and reflections, including on separated panels.
-    func materials(for source: SCNGeometry, mask: SCNMaterialProperty) -> [SCNMaterial] {
-        let glass = source.name == "Vehicle:window"
-        switch source.name {
-        case "Vehicle:window","Vehicle:body","Vehicle:fascia","Vehicle:tail": break
-        default: return source.materials
-        }
-        let front = SIMD4<Float>(Float(damage[.leftFront]),Float(damage[.nose]),Float(damage[.rightFront]),Float(damage.roof))
-        let rear = SIMD4<Float>(Float(damage[.leftRear]),Float(damage[.tail]),Float(damage[.rightRear]),Float(damage.roof))
-        return source.materials.map { base in
-            let material = base.copy() as! SCNMaterial
-            func bind(_ v: SIMD4<Float>, _ name: String) {
-                material.setValue(NSValue(scnVector4:SCNVector4(v)),forKey:name)
-            }
-            material.setValue(mask,forKey:"impactMask")
-            bind(front,"frontHit")
-            bind(rear,"rearHit")
-            var parameters = """
-            #pragma arguments
-            texture2d<float> impactMask;
-            float4 frontHit;
-            float4 rearHit;
+/// Decode the shared control map once. The rub and the exposed primer are
+/// translucent pigments, so even the deepest scratch retains some local color.
+struct ImpactStamps {
+    let scrape, crack: CGImage
 
-            """
-            if !glass {
-                bind([Float(damage[.frontLeftDoor]),Float(damage[.rearLeftDoor]),
-                      Float(damage[.frontRightDoor]),Float(damage[.rearRightDoor])],"doorHit")
-                bind([model.halfSize.x,model.halfSize.y,CarDamage.pillar(model),crown],"shellSize")
-                parameters += "float4 doorHit;\nfloat4 shellSize;\n"
-            }
-            let finish = material.shaderModifiers?[.fragment] ?? "#pragma body"
-            material.shaderModifiers?[.fragment] = parameters + finish + "\n" + (glass ? Self.cracks : Self.scrapes)
-            return material
-        }
+    static func canvas(_ width: Int, _ height: Int) -> CGContext {
+        CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:4*width,
+                  space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                  bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
     }
 
-    private static let cracks = """
-    float2 pane = _surface.diffuseTexcoord;
-    if (pane.x >= 0.0) {
-        bool back = pane.x > 1.5;
-        pane.x -= back ? 2.0 : 0.0;
-        float4 load = back ? rearHit : frontHit;
-        float corner = mix(load.x,load.z,smoothstep(0.39,0.61,pane.x));
-        float stress = max(max(corner,load.y),2.0*load.w);
-        constexpr sampler laminated(filter::linear,mip_filter::linear,address::clamp_to_edge);
-        float fissure = impactMask.sample(laminated,pane).r;
-        float coverage = smoothstep(2.0,5.0,stress)*saturate(fissure*2.15);
-        _output.color.rgb = mix(_output.color.rgb,float3(0.77,0.86,0.89),coverage);
-        _output.color.a = mix(_output.color.a,1.0,coverage);
+    init(_ mask: CGImage) {
+        let w = mask.width, h = mask.height
+        let paint = Self.canvas(w,h), glass = Self.canvas(w,h)
+        paint.draw(mask,in:CGRect(x:0,y:0,width:w,height:h))
+        let p = paint.data!.assumingMemoryBound(to:UInt8.self)
+        let g = glass.data!.assumingMemoryBound(to:UInt8.self)
+        for i in 0..<w*h {
+            let k = 4*i
+            let fissure = Int(p[k])
+            let x = Float(i%w)*2/Float(w)-1, y = Float(i/w)*2/Float(h)-1
+            let feather = clamp((1-x*x-y*y)*2,0,1)
+            let rub = Int(Float(p[k+1])*0.76*feather)
+            let primer = 24+Int(p[k+2])*108/255
+            for channel in 0..<3 {
+                p[k+channel] = UInt8(primer*rub/255)
+                g[k+channel] = UInt8(225*fissure/255)
+            }
+            p[k+3] = UInt8(rub)
+            g[k+3] = UInt8(fissure)
+        }
+        scrape = paint.makeImage()!
+        crack = glass.makeImage()!
     }
-    """
+}
 
-    private static let scrapes = """
-    float3 pos = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).xyz;
-    float4 load = pos.z < 0.0 ? frontHit : rearHit;
-    float lateral = pos.x / shellSize.x;
-    float corner = mix(load.x,load.z,smoothstep(-0.65,0.65,lateral));
-    float depth = shellSize.y-abs(pos.z);
-    float endHit = max(corner,load.y*(1.0-0.36*abs(lateral)))*(1.0-smoothstep(0.67,1.56,depth));
-    float2 door = pos.x < 0.0 ? doorHit.xy : doorHit.zw;
-    float2 sideHit = door*(1.0-smoothstep(0.18,0.85,abs(pos.z-shellSize.z+float2(0.54,-0.54))));
-    float sideLoad = max(sideHit.x,sideHit.y)*smoothstep(0.41,0.76,abs(lateral));
-    float roofLoad = load.w*2.0*smoothstep(shellSize.w-0.42,shellSize.w-0.19,pos.y);
-    float damage = max(max(endHit,sideLoad),roofLoad)/7.0;
-    // Keep chips attached to the original paint through every stage of a
-    // dent. Offset the sample on the second half of the mirrored paint UVs.
-    float2 markUV = _surface.diffuseTexcoord*float2(2.45,3.3);
-    if (pos.x > 0.0) { markUV.y = 0.57-markUV.y; }
-    constexpr sampler enamel(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));
-    float2 marks = impactMask.sample(enamel,markUV).gb;
-    float rub = smoothstep(0.028,0.54,marks.x*damage);
-    float metal = smoothstep(0.06,0.54,marks.y*damage);
-    _output.color.rgb *= 1.0-0.80*rub;
-    _output.color.rgb = mix(_output.color.rgb,float3(0.46,0.49,0.51),metal);
-    """
+/// One private finish per damaged car. Both meshes, detached panels and
+/// subsequent paint colors use the same baked detail map.
+final class ImpactFinish {
+    private let stamps: ImpactStamps
+    private let damage: CarDamage
+    private let model: CarModel
+    private var detail: SCNMaterialProperty?
+    private let tint: CGColor
+    private lazy var glass = screens(tint)
+    private var strips = [String:CGImage]()
+
+    init(_ stamps: ImpactStamps, damage: CarDamage, model: CarModel, tint: CGColor) {
+        self.tint = tint
+        self.stamps = stamps
+        self.damage = damage
+        self.model = model
+    }
+
+    // Chart coordinates follow the cooker's top-left origin.
+    private func stamp(_ image: CGImage, on canvas: CGContext, in rect: CGRect, opacity: CGFloat, clip: CGRect) {
+        guard opacity > 0 else { return }
+        func flipped(_ rect: CGRect) -> CGRect {
+            CGRect(x:rect.minX,y:CGFloat(canvas.height)-rect.maxY,width:rect.width,height:rect.height)
+        }
+        canvas.saveGState()
+        canvas.clip(to:flipped(clip))
+        canvas.setAlpha(opacity)
+        canvas.draw(image,in:flipped(rect))
+        canvas.restoreGState()
+    }
+
+    private func screens(_ tint: CGColor) -> CGImage {
+        let canvas = ImpactStamps.canvas(256,256)
+        canvas.setFillColor(tint)
+        canvas.fill(CGRect(x:0,y:0,width:256,height:256))
+        for rear in [false,true] {
+            let y = rear ? 128 : 0
+            let middle = damage[rear ? .tail : .nose]
+            for right in [false,true] {
+                let corner = rear ? damage[right ? .rightRear : .leftRear] : damage[right ? .rightFront : .leftFront]
+                let stress = max(middle,corner,2*damage.roof)
+                stamp(stamps.crack,on:canvas,in:CGRect(x:0,y:y,width:256,height:128),
+                      opacity:min(1,CGFloat(stress-2)/3),
+                      clip:CGRect(x:right ? 128 : 0,y:y,width:128,height:128))
+            }
+        }
+        return canvas.makeImage()!
+    }
+
+    private func end(_ canvas: CGContext, rear: Bool, chart: CGRect) {
+        let middle = damage[rear ? .tail : .nose]
+        let left = damage[rear ? .leftRear : .leftFront], right = damage[rear ? .rightRear : .rightFront]
+        func mark(_ level: Int, _ x: CGFloat, _ width: CGFloat) {
+            let rect = CGRect(x:chart.minX+(x-width/2)*chart.width,y:chart.minY+chart.height*0.12,
+                              width:chart.width*width,height:chart.height)
+            stamp(stamps.scrape,on:canvas,in:rect,opacity:CGFloat(level)/7,clip:chart)
+        }
+        mark(middle,0.5,1.18)
+        mark(left,rear ? 0.13 : 0.87,0.78)
+        mark(right,rear ? 0.87 : 0.13,0.78)
+    }
+
+    /// The factory atlas mirrors the sides and decks. Give each side a
+    /// separate copy at the original resolution, keeping both ends continuous.
+    private func panels(_ factory: CGImage) -> SCNMaterialProperty {
+        let canvas = ImpactStamps.canvas(256,512)
+        for y in [0,256] { canvas.draw(factory,in:CGRect(x:0,y:y,width:256,height:256)) }
+        for right in [false,true] {
+            let offset: CGFloat = right ? 256 : 0
+            let side = CGRect(x:0,y:offset,width:256,height:96)
+            let top = CGRect(x:0,y:offset+96,width:256,height:64)
+            func mark(_ level: Int, _ chart: CGRect, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+                let rect = CGRect(x:x-w/2,y:chart.minY+y-h/2,width:w,height:h)
+                stamp(stamps.scrape,on:canvas,in:rect,opacity:CGFloat(level)/7,clip:chart)
+            }
+            for rear in [false,true] {
+                let middle = damage[rear ? .tail : .nose]
+                let corner = rear ? damage[right ? .rightRear : .leftRear] : damage[right ? .rightFront : .leftFront]
+                mark(max(corner,middle/2),side,rear ? 240 : 16,65,68,46)
+                mark(max(corner,middle),top,rear ? 231 : 25,corner > middle ? 52 : 18,74,78)
+                let door = rear ? damage[right ? .rearRightDoor : .rearLeftDoor] : damage[right ? .frontRightDoor : .frontLeftDoor]
+                let z = CarDamage.pillar(model)+(rear ? 0.54 : -0.54)
+                mark(door,side,128+126*CGFloat(z/model.halfSize.y),61,82,52)
+            }
+            mark(2*damage.roof,top,128,26,118,86)
+        }
+        end(canvas,rear:false,chart:CGRect(x:0,y:160,width:128,height:96))
+        end(canvas,rear:true,chart:CGRect(x:128,y:160,width:128,height:96))
+        let map = SCNMaterialProperty(contents:canvas.makeImage()!)
+        map.mipFilter = .linear
+        return map
+    }
+
+    func materials(for source: SCNGeometry) -> [SCNMaterial] {
+        source.materials.map { base in
+            switch source.name {
+            case "Vehicle:body":
+                if detail == nil {
+                    let factory = base.value(forKey:"panelDetail") as! SCNMaterialProperty
+                    detail = panels(factory.contents as! CGImage)
+                }
+                let material = base.copy() as! SCNMaterial
+                material.setValue(detail,forKey:"panelDetail")
+                return material
+            case "Vehicle:window":
+                guard max(damage.hood,damage[.tail],damage[.leftRear],damage[.rightRear],2*damage.roof)>2 else { return base }
+                let material = base.copy() as! SCNMaterial
+                material.diffuse.contents = glass
+                material.diffuse.mipFilter = .linear
+                return material
+            case "Vehicle:fascia","Vehicle:tail":
+                let key = source.name!
+                if strips[key] == nil {
+                    let original = base.diffuse.contents as! CGImage
+                    let canvas = ImpactStamps.canvas(original.width,original.height)
+                    let chart = CGRect(x:0,y:0,width:original.width,height:original.height)
+                    canvas.draw(original,in:chart)
+                    end(canvas,rear:key == "Vehicle:tail",chart:chart)
+                    strips[key] = canvas.makeImage()
+                }
+                let material = base.copy() as! SCNMaterial
+                material.diffuse.contents = strips[key]
+                return material
+            default: return base
+            }
+        }
+    }
 }
