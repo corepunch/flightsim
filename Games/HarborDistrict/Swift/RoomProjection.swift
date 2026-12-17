@@ -2,6 +2,27 @@ import SceneKit
 
 /// Regional windows encode the room index and face within the texture coordinates.
 enum RoomProjection {
+    static let windowGeometry = """
+    #pragma varyings
+    float3 windowLight;
+    #pragma body
+    out.windowLight = _geometry.color.rgb;
+    _geometry.color = float4(1.0);
+    """
+
+    // A perpendicular return blocks half the cosine-weighted hemisphere at
+    // contact. Combine the nearest jamb and horizontal return at each pixel.
+    static let aperture = """
+    float2 visible = 0.5+0.5*d*rsqrt(1.0+d*d);
+    float contact = visible.x*visible.y;
+    """
+
+    static let windowVisibility = """
+    float2 d = min(pane,1.0-pane)*in.windowLight.yz;
+    \(aperture)
+    float visibility = in.windowLight.x*(in.windowLight.y > 0.0 ? contact : 1.0);
+    """
+
     static let glass: SCNMaterial = {
         let m = SCNMaterial()
         m.lightingModel = .constant
@@ -16,6 +37,7 @@ enum RoomProjection {
         m.setValue(map, forKey: "streetMap")
         m.setValue(ArchitecturePhotos.cast.diffuse, forKey: "paneStains")
         m.shaderModifiers = [
+            .geometry: windowGeometry,
             .fragment: """
             #pragma arguments
             texturecube<float> streetMap;
@@ -36,16 +58,16 @@ enum RoomProjection {
             float exposure = floor(code.x)*0.01;
             float3 wall = float3(0.055,0.062,0.075)*exposure;
             float3 radiance = mix(wall,reflected,exposure*exposure);
+            float2 pane = saturate((fract(code)-0.125)/0.75);
             float wear = fmod(floor(code.y),4.0)/3.0;
             if (wear > 0.0) {
                 constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
-                float2 uv = saturate((fract(code)-0.125)/0.75);
                 float2 shift = floor(code.y*0.25)*float2(0.381,0.239);
-                float film = paneStains.sample(tiled,uv*0.83+shift).g;
-                float runs = paneStains.sample(tiled,uv*float2(1.7,0.21)+shift).g;
+                float film = paneStains.sample(tiled,pane*0.83+shift).g;
+                float runs = paneStains.sample(tiled,pane*float2(1.7,0.21)+shift).g;
                 float dust = 1.0-smoothstep(0.045,0.108,film);
                 float streak = 1.0-smoothstep(0.05,0.092,runs);
-                float rim = min(min(uv.x,1.0-uv.x),min(uv.y,(1.0-uv.y)*0.52));
+                float rim = min(min(pane.x,1.0-pane.x),min(pane.y,(1.0-pane.y)*0.52));
                 float deposit = 1.0-smoothstep(0.0,0.11,rim);
                 float cover = wear*(0.03+0.08*dust+0.06*streak+0.14*deposit);
                 float3 residue = float3(0.117,0.109,0.092)*(0.4+exposure)*(1.12-0.42*streak);
@@ -60,6 +82,9 @@ enum RoomProjection {
                 float rim = smoothstep(1.0-clamp(fwidth(code.y)*1.6,0.022,0.6),1.0,code.y);
                 radiance = reflected*0.9+float3(0.07,0.13,0.16)+rim*0.72;
                 alpha = 0.62+0.38*rim;
+            } else {
+                \(windowVisibility)
+                radiance *= visibility;
             }
             _output.color = float4(alpha*radiance,alpha);
             """

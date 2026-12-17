@@ -47,10 +47,46 @@ enum GlassTests {
         preconditionFailure("Missing accessible split window")
     }
 
+    // Isolate one upper window so both jambs have the same wall light at
+    // their front and back edges. Only local occlusion should change it.
+    private static func checkRecess(_ plan: RegionalBuilding,_ wall: RegionalBuilding.Wall) {
+        let b = plan.street+plan.storey+0.2
+        let rect = WindowBay.Rect(l:0,r:1.2,b:b,t:b+2)
+        for depth: Float in [0,1] {
+            let bay = WindowBay(rect:rect,depth:depth,french:true)
+            let inset = bay.inset(plan.style,ground:false)
+            let span = inset>0 ? Vec(rect.width,rect.height)/inset : .zero
+            for level in [BuildingDetail.close,.flat] {
+                let batch = CityBatch()
+                let builder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:level,
+                    shell:CityBatch(),upper:batch,street:CityBatch(),broken:[:],contacts:nil)
+                builder.window(batch,bay,0,0,0)
+                let mesh = batch.mesh()!
+                let colors = mesh.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
+                for slot in level == .close ? [31,45] : [CityMesh.streetWindow] {
+                    let group = mesh.groups.first { $0.slot==slot }!
+                    group.indices.withUnsafeBytes { bytes in
+                        let ids = bytes.bindMemory(to:UInt32.self)
+                        precondition(ids.count==6)
+                        for i in ids {
+                            let c = colors[Int(i)]
+                            precondition(Vec(c.y,c.z)==span && (0...1).contains(c.x))
+                        }
+                    }
+                }
+                if level == .close && inset>0 {
+                    // Opposite winding puts the inner vertices last on the left and first on the right.
+                    precondition(colors[3].x < colors[0].x && colors[4].x < colors[7].x)
+                }
+            }
+        }
+    }
+
     static func check(_ missions: Data) throws {
         let world = try World(content:missions)
         let site = try site(world)
         let key = site.key, plan = site.plan, wall = site.wall, bay = site.bay, piece = site.piece
+        checkRecess(plan,wall)
         let near = site.near, axle = site.axle, normal = site.normal
         let dt: Float = 1/60
         func tap(_ intent: Intent) {

@@ -6,9 +6,44 @@ extension ElevationBuilder {
                 ground: Bool = false,privacy: Bool = false,balcony: Bool = false) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
+        guard rect.width>0.0001, rect.height>0.0001 else { return }
         let seed = plan.seed+Int(round(l*13))+Int(round(b*17))
         let wear = privacy ? 3 : max(0,plan.wear-(seed%6==0 ? 1 : 0)-(ground && layout != 0 ? 1 : 0))
         let damage = broken.isEmpty ? nil : broken[bay.id(wall)]
+        let depth = bay.inset(plan.style,ground:ground)
+        // Keep the original opening coordinates when damage splits the sheet.
+        // Green and blue carry the span in units of reveal depth, so the same
+        // contact falloff fits a narrow casement and a wide shop window.
+        func glazing(_ slot: Int,_ piece: WindowBay.Rect,_ at: Float,_ size: Vec,_ origin: Vec = .zero) {
+            let span = Vec(rect.width,rect.height)
+            let scale = depth>0 ? span/depth : .zero
+            let offset = Point(wall.start.x,0,wall.start.y)
+            let normal = Point(0,0,-1)
+            let outward = world(normal)
+            func corner(_ x: Float,_ y: Float) {
+                let p = Point(x,y,at)
+                let uv = Vec(x-l,t-y)/span
+                let color = SIMD4(shade(p,normal),scale.x,scale.y,1)
+                batch.vertex(offset+world(p),outward,origin+uv*size,color)
+            }
+            corner(piece.l,piece.b)
+            corner(piece.l,piece.t)
+            corner(piece.r,piece.t)
+            corner(piece.r,piece.b)
+            batch.quad(slot)
+        }
+
+        // At the mouth each return sees the street. At the back the frame
+        // and the return meet in a corner. Interpolate along the existing quad.
+        func returns(_ slot: Int,_ end: Float,_ sill: Int?) {
+            guard end>z else { return }
+            let contact: Float = 0.28
+            side(batch,slot,l,b,t,z,end,light:[1,contact])
+            side(batch,slot,r,b,t,end,z,light:[contact,1])
+            slab(batch,slot,l,r,t,end,z,light:[contact,bay.french ? Self.lintelLight : 1])
+            if let sill { slab(batch,sill,l,r,b,z,end,light:[1,contact]) }
+        }
+
         // The printed display sits inside the existing reveal and frame.
         // Leave the door and broken panes to their normal geometry.
         if ground, layout<12, damage==nil, let shop = wall.frontage?.shop,
@@ -19,12 +54,7 @@ extension ElevationBuilder {
             if display%2==0 {
                 let inset: Float = close ? min(0.12,bay.depth) : 0
                 let back = z+inset
-                if inset>0 {
-                    side(batch,11,l,b,t,z,back)
-                    side(batch,11,r,b,t,back,z)
-                    slab(batch,11,l,r,t,back,z)
-                    slab(batch,7,l,r,b,z,back)
-                }
+                returns(11,back,7)
                 let column = shop.photo%4
                 let row = shop.photo/4
                 // Crop the door leaf from the red and green window photos.
@@ -42,16 +72,19 @@ extension ElevationBuilder {
             let grid = Vec(16,32)
             if let damage {
                 for piece in bay.panes() {
-                    let slot = damage.contains(piece) ? CityMesh.windowRecess : CityMesh.streetWindow
-                    panel(batch,slot,piece.l,piece.r,piece.b,piece.t,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                    if damage.contains(piece) {
+                        panel(batch,CityMesh.windowRecess,piece.l,piece.r,piece.b,piece.t,z)
+                    } else {
+                        glazing(CityMesh.streetWindow,piece,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                    }
                 }
                 bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,z-0.01) }
             } else {
-                panel(batch,CityMesh.streetWindow,l,r,b,t,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                glazing(CityMesh.streetWindow,rect,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
             }
             return
         }
-        let inset = z+bay.inset(plan.style,ground:ground)
+        let inset = z+depth
         let pane = inset-0.008
         let exposure = ground ? (recessed ? 32 : 64) : privacy ? 58 : 45+10*(room%5)
         let shift = (plan.seed+Int(round(l*7))+Int(round(t*11))) & 7
@@ -68,12 +101,7 @@ extension ElevationBuilder {
         // Leave the photographic backing in shadow behind the reflective sheet.
         let back = min(z+bay.depth,inset+(damage == nil ? 0.24 : 1.65))
         let reveal = damage == nil ? back : inset
-        if reveal>z {
-            side(batch,material,l,b,t,z,reveal)
-            side(batch,material,r,b,t,reveal,z)
-            slab(batch,material,l,r,t,reveal,z)
-            if layout != 0 || balcony { slab(batch,material,l,r,b,z,reveal) }
-        }
+        returns(material,reveal,layout != 0 || balcony ? material : nil)
         if let damage {
             // Light the sill and the inner returns separately from the back wall.
             if back>inset {
@@ -94,13 +122,13 @@ extension ElevationBuilder {
                 if damage.contains(piece) {
                     splinters(batch,piece,pane,seed)
                 } else {
-                    if back>inset { panel(batch,31,piece.l,piece.r,piece.b,piece.t,inset,[1,1]) }
-                    panel(batch,45,piece.l,piece.r,piece.b,piece.t,pane,[0.75,0.75],code)
+                    if back>inset { glazing(31,piece,inset,[1,1]) }
+                    glazing(45,piece,pane,[0.75,0.75],code)
                 }
             }
         } else {
-            panel(batch,31,l,r,b,t,back,[1,1])
-            panel(batch,45,l,r,b,t,pane,[0.75,0.75],code)
+            glazing(31,rect,back,[1,1])
+            glazing(45,rect,pane,[0.75,0.75],code)
         }
         if layout == 0 && !balcony {
             if ground && recessed {
@@ -114,16 +142,17 @@ extension ElevationBuilder {
             }
         }
         let front = pane-0.035
+        let contact: Float = 0.45
         bay.bars { bar,vertical in
             if layout == 0 && (vertical ? bar.width<0.06 : bar.height<0.06) {
-                panel(batch,material,bar.l,bar.r,bar.b,bar.t,front)
+                panel(batch,material,bar.l,bar.r,bar.b,bar.t,front,light:depth>0 ? 0.52 : 1)
             } else if vertical {
-                fin(batch,material,bar.l,bar.r,bar.b,bar.t,front,pane)
+                fin(batch,material,bar.l,bar.r,bar.b,bar.t,front,pane,contact:contact)
             } else {
                 let edge = front-0.025
                 panel(batch,material,l,r,bar.b,bar.t,edge)
-                slab(batch,material,l,r,bar.b,pane,edge)
-                slab(batch,material,l,r,bar.t,edge,pane)
+                slab(batch,material,l,r,bar.b,pane,edge,light:[contact,1])
+                slab(batch,material,l,r,bar.t,edge,pane,light:[1,contact])
             }
         }
         if layout>=12 {
