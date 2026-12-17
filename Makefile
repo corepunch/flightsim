@@ -59,9 +59,10 @@ swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-heade
 MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-swift.o)
 MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-Swift.h)
 MAC_SWIFT := xcrun --sdk macosx swiftc -sdk "$(shell xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos13.0
+MAC_LAUNCHER := $(if $(filter HarborDistrict,$(GAME)),$(NATIVE)/LaunchHarborDistrict)
 
 .PHONY: all FORCE
-all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier
+all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(MAC_LAUNCHER)
 
 # Reuse objects only while the selected compiler and SDK match.
 $(TOOLCHAIN): FORCE
@@ -79,16 +80,21 @@ $(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $
 	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
-$(NATIVE)/games/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) Sources/Shared/Shared.h Sources/World/World.h Makefile $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
+$(NATIVE)/games/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) $(wildcard Games/$(GAME)/Swift) Sources/Shared/Shared.h Sources/World/World.h Makefile $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
 	@printf '  Compiling Swift game %s\n' '$(GAME)'
 	@mkdir -p "$(@D)"
-	@$(MAC_SWIFT) -O -whole-module-optimization -parse-as-library -module-name $(GAME) \
+	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -whole-module-optimization -parse-as-library -module-name $(GAME) \
 		$(call swift_bridge,$(GAME)) -emit-module-path "$(@D)/$(GAME).swiftmodule" \
 		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -c $(call swift_sources,$(GAME)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
 ifeq ($(GAME),HarborDistrict)
 $(NATIVE)/engine/Games/HarborDistrict/Native/HarborMode.m.o: $(MAC_SWIFT_OBJECT)
+
+$(MAC_LAUNCHER): Games/HarborDistrict/Tools/LaunchHarborDistrict.m Makefile $(TOOLCHAIN)
+	@printf '  Linking %s\n' '$(@F)'
+	@clang $(COMMON_FLAGS) -framework Cocoa "$<" -o "$@.tmp"
+	@mv "$@.tmp" "$@"
 endif
 
 define compile

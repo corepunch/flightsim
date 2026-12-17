@@ -29,6 +29,7 @@ if ! zsystem flock -t 0 -f build_lock build/.lock 2>/dev/null; then
 fi
 
 APP=build/$GAME.app
+installed_app=
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || jobs=1
 platform=
 platform_name=
@@ -63,6 +64,14 @@ else
 fi
 
 python3 Tools/terrain-assets.py ${=GAMES}
+if [[ -z $platform && $GAME == HarborDistrict ]]; then
+    installed_app=$APP
+    staging=$(mktemp -d build/.harbor-bundle.XXXXXXXX)
+    trap 'rm -rf -- "$staging"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    APP=$staging/$GAME.app
+fi
 log "Assembling $APP"
 rm -rf "$APP"
 if [[ -n $platform ]]; then
@@ -105,6 +114,10 @@ else
     cp Resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
+    if [[ $GAME == HarborDistrict ]]; then
+        cp "$native/LaunchHarborDistrict" "$APP/Contents/MacOS/"
+        plutil -replace CFBundleExecutable -string LaunchHarborDistrict "$info_plist"
+    fi
     game_icon="Games/$GAME/Art/AppIcon.icns"
     [[ -f "$game_icon" ]] || game_icon=Resources/AppIcon.icns
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
@@ -133,13 +146,39 @@ elif [[ $platform == iphoneos || $platform == appletvos ]]; then
     log "Built an unsigned device app; sign with an Apple Development identity and provisioning profile before installing."
 else
     log "Signing the app bundle"
-    if [[ $platform == *simulator ]]; then
+    if [[ -n $installed_app ]]; then
+        codesign --force --sign - --identifier com.corepunch.harbor-prototype "$APP/Contents/MacOS/KestrelFrontier"
+    fi
+    if [[ $platform == *simulator || -n $installed_app ]]; then
         codesign --force --sign - "$APP"
     else
         codesign --force --sign - "$APP" || log "Code signing failed, continuing"
     fi
 fi
 
+if [[ -n $installed_app ]]; then
+    # Keep the desktop shortcut usable if packaging fails or another launch starts.
+    codesign --verify --deep --strict "$APP"
+    python3 - "$APP" "$installed_app" <<'PY'
+import ctypes
+import os
+import sys
+
+staged, installed = map(os.fsencode, sys.argv[1:])
+if os.path.exists(installed):
+    rename_swap = 0x00000002  # RENAME_SWAP from the macOS SDK
+    rename = ctypes.CDLL(None, use_errno=True).renamex_np
+    rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    if rename(staged, installed, rename_swap):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), os.fsdecode(installed))
+else:
+    os.rename(staged, installed)
+PY
+    APP=$installed_app
+    rm -rf -- "$staging"
+    trap - EXIT INT TERM
+fi
 log "Built $APP"
 zsystem flock -u "$build_lock"
 if [[ "$1" == "run" ]]; then
