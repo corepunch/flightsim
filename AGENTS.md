@@ -76,6 +76,26 @@ tokens over the wire and expand them on each client.
 - User-facing text goes through `L10n` and `Resources/Strings/<locale>.json`
   (games add theirs in `Games/<name>/Strings/`).
 
+## Procedural mesh generation
+
+- Start with one representative model. Trace the visible problem to the shared
+  generator and make the smallest change that fixes it across the affected
+  family. Avoid per-model patches and unrelated refactors.
+- Check vertex placement, normals and redundant faces before adding triangles.
+  Keep extra geometry only when a matched view shows a visible improvement at
+  the intended viewing distance. Compare triangle counts at each affected LOD.
+- Iterate with the existing preview tools and one or two fixed camera angles
+  that expose the problem. Keep the same lighting, framing and scale. Use a
+  wireframe when it helps explain the topology. Add another model only to
+  check a distinct shape or failure case.
+- Keep review output small. Inspect focused diffs, count summaries and cropped
+  or reduced previews. Avoid dumping generated meshes, full logs or batches
+  of full-resolution images into the conversation.
+- Once the fix is visible, regenerate the affected assets and run the required
+  checks. Render the requested comparison views once across the requested
+  lineup. Reuse unchanged views. Do not build a new gallery or capture
+  pipeline for a routine mesh edit.
+
 ## Placing things on a ship
 
 A ship's attachment points (`guns`, `nozzles`, `cockpitEye`, `propellerHub`) are
