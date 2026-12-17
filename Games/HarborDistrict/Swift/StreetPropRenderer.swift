@@ -21,12 +21,29 @@ enum StreetPropRenderer {
         return m
     }
 
+    // The reflector behind the diffuser keeps the glass visible even where
+    // the downward-facing surface receives no sky light. Share the tile with
+    // the phone casing but give only the lamps an emissive material.
+    private static let lampFinishes: [Int:SCNMaterial] = {
+        var palette = finishes
+        let lens = finishes[10]!.copy() as! SCNMaterial
+        lens.name = "lampLens"
+        lens.emission.contents = lens.diffuse.contents
+        lens.emission.wrapS = .repeat
+        lens.emission.wrapT = .repeat
+        lens.emission.mipFilter = .linear
+        lens.emission.intensity = 0.55
+        palette[10] = lens
+        return palette
+    }()
+
     struct Mesh {
         let near: SCNGeometry
         let far: SCNGeometry?
 
         init(_ name: String) {
-            self.init(path:"Games/HarborDistrict/Data/StreetProps/"+name,finishes:StreetPropRenderer.finishes)
+            let palette = name.hasPrefix("lamp") ? StreetPropRenderer.lampFinishes : StreetPropRenderer.finishes
+            self.init(path:"Games/HarborDistrict/Data/StreetProps/"+name,finishes:palette)
         }
 
         init(path: String, finishes: [Int:SCNMaterial]) {

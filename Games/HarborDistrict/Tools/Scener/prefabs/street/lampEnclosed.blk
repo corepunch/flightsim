@@ -1,0 +1,7 @@
+<prefab up="y" front="+z">
+  <include src="../../lighting.xml"/>
+  <road-mast/>
+  <sleeve/>
+  <outreach sides="6"/>
+  <cutoff drop="14" sides="8"/>
+</prefab>

@@ -11,7 +11,7 @@ from PIL import Image
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'Tools'))
 from prop_bake import compact_sheet, MATERIALS, DENSITY, SMALL
-from prop_geometry import FURNITURE, STREET, PREFABS, cross, sub
+from prop_geometry import FURNITURE, LAMPS, STREET, PREFABS, cross, sub
 
 
 def levels(path):
@@ -532,6 +532,14 @@ for path in paths:
         groups = defaultdict(list)
         for tri in triangles:
             groups[tri[0][9]].append(tri)
+        if path.stem in LAMPS:
+            vertices = [v for tri in triangles for v in tri]
+            tall = path.stem in ('lampEnclosed','lampFlat','lampCobra','lampBox','lampFlood')
+            height = max(v[1] for v in vertices)
+            if (len(triangles) > (180 if i else 360) or abs(min(v[1] for v in vertices))>.001 or
+                    not ((7.3 < height < 7.7) if tall else (3.8 < height < 4.9)) or
+                    not groups['cream'] or min(v[1] for tri in groups['cream'] for v in tri)<height-.8):
+                raise ValueError(f'{path} lost its lamp profile, ground contact, lens or triangle budget')
         if path.stem in two_materials:
             if set(groups)!=two_materials[path.stem]:
                 raise ValueError(f'{path} lost the shared finish pair')

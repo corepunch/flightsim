@@ -3,12 +3,12 @@ import argparse
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
-from prop_geometry import FURNITURE, STREET, build
+from prop_geometry import FURNITURE, LAMPS, STREET, build
 from prop_bake import MATERIALS, bake, compile_baker
 
 GAME = Path(__file__).resolve().parents[1]
 # Preserve the complete shared kit for art checks, ship only the survey fixtures.
-MODELS = {'bench','bin','lamp','hydrant','meter','news','stop','phone'}
+MODELS = {'bench','bin','hydrant','meter','news','stop','phone',*LAMPS}
 FINISHES = {'wood2','iron','steel','black','brass','post','cream','enamel','gold','red','blue','signs'}
 
 

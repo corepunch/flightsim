@@ -11,7 +11,9 @@ PREFABS = Path(__file__).with_name('Scener') / 'prefabs'
 FURNITURE = ('sofa','armchair','loungeSofa','loungeChair','clubSofa','clubChair',
              'bench','pierBench','transitBench','lounger','loungerRaised','picnicTable','table','ovalTable','tulipTable','sledTable',
              'cabinet','desk','counter','booth')
-STREET = ('bin','pierBin','lifeRing','hydrant','phone','utility','crate','meter','lamp','news','stop')
+LAMPS = ('lamp','lampEnclosed','lampFlat','lampCobra','lampBox','lampColonial',
+         'lampAcorn','lampVertical','lampModern','lampFlood')
+STREET = ('bin','pierBin','lifeRing','hydrant','phone','utility','crate','meter','news','stop') + LAMPS
 SLOTS = {
     WOOD: 'oak walnut ebony',
     LEATHER: 'oxblood',
