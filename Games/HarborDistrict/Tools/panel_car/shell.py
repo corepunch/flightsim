@@ -1,9 +1,10 @@
 """The connected exterior and its wheel wells."""
 from .layout import WHEEL_Z, ARCH_RADIUS, SECTIONS, CROWN, section, side, side_x_at, trimmed_side, flank_x, deck, sample_stations
-from .panels import door_skin, framed_glass, hood_skin, flank, along
+from .glazing import framed_glass
+from .panels import door_skin, hood_skin, flank
 from .mesh import strip
 from . import trail
-from .vectors import scale, cross, sub, clamp, unit, lerp
+from .vectors import along, scale, cross, sub, clamp, unit, lerp
 
 def floor_panel(mesh,face):
     # The muffler is at the top and the front crossmember at the bottom.

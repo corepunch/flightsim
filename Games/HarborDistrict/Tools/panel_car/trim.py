@@ -1,7 +1,9 @@
 """Body-specific trim, handles and mirrors."""
 import math
 from . import trail
-from .layout import section, side_x_at
+from .circles import segments
+from .layout import SECTIONS, UPPER_SCALE, section, side_x_at
+
 
 def utility_trim(mesh,lod):
     style=mesh.style
@@ -19,41 +21,48 @@ def utility_trim(mesh,lod):
         return
     if not lod:
         for s in (-1,1):
-            # The sill closes the inner face of the running board.
-            for face,out in [(((.849,.345),(.997,.345)),(0,1,0)),
-                             (((.997,.345),(.997,.271)),(s,0,0))]:
-                a,b=face
-                finish="molding"
-                if style.short_4x4:
-                    finish="rubber" if out[1] else "chrome"
-                mesh.polygon(finish,[(s*x,y,z) for (x,y),z in
-                             ((a,-.8425),(b,-.8425),(b,.7625),(a,.7625))],out)
-            if style.short_4x4:
-                for z,sign in ((-.8425,-1),(.7625,1)):
-                    mesh.polygon("rubber",[(s*x,y,z) for x,y in
-                                 ((.849,.345),(.997,.345),(.997,.271))],(0,0,sign))
+            running_board(mesh,s)
+    spare(mesh)
+    if style.short_4x4 and not lod:
+        trail.hardware(mesh)
 
-    if style.short_4x4:
-        trail.spare(mesh)
-        if not lod:
-            trail.hardware(mesh)
-        return
 
-    # The spare sits outside the rear lamp plane at full depth.
-    n=8 if lod else 12
-    def circle(r,d):
-        return [(r*math.cos(i*math.tau/n)*1.868/style.width,
-                 1.255+r*math.sin(i*math.tau/n),2.24+d) for i in range(n)]
+def running_board(mesh,s):
+    # Tuck the ends in towards the sill, leaving a bright rolled edge
+    # below the rubber step and a recessed black skirt underneath it.
+    profile=[(.849,.345),(.981,.345),(.999,.326),(.988,.282),(.855,.272)]
+    rails=[]
+    for z,sign in ((-.8425,-1),(.7625,1)):
+        rail=[(s*x,y,z-sign*max(x-.86,0)*.62) for x,y in profile]
+        mesh.polygon("rubber",rail,(0,0,sign))
+        rails.append(rail)
+    a,b=rails
+    for i,finish in enumerate(("rubber","chrome","molding","rubber")):
+        x,y=profile[i]
+        u,v=profile[i+1]
+        mesh.polygon(finish,(a[i],a[i+1],b[i+1],b[i]),(s*(y-v),u-x,0))
 
-    back=circle(.348,.015)
-    mesh.polygon("rubber",back,(0,0,-1))
-    for material,r,z in (("rubber",.37,.205),("rubber",.195,.214)):
-        front=circle(r,z)
-        for i in range(n):
-            mesh.polygon(material,(back[i-1],back[i],front[i],front[i-1]),
-                         (front[i][0],front[i][1]-1.255,1))
-        back=front
-    mesh.polygon("chrome",back,(0,0,1))
+
+def spare(mesh):
+    # Use the same 124 texels across a steel wheel as on the rolling tires.
+    n=segments(mesh.style.tire_radius,mesh.distant)
+    def point(i,front):
+        angle=i*math.tau/n
+        u,v=math.cos(angle),math.sin(angle)
+        # Undo the upper body's vertical compression to keep the rim round.
+        radius=.353 if front else .34
+        return (radius*u*1.868/mesh.style.width,1.255+radius*v/UPPER_SCALE,
+                SECTIONS[-1][0]+(.214 if front else .015))
+    rear=[point(i,False) for i in range(n)]
+    face=[point(i,True) for i in range(n)]
+    mesh.polygon("rubber",rear,(0,0,-1))
+    normals=[(math.cos(i*math.tau/n),math.sin(i*math.tau/n),-.065) for i in range(n)]
+    for i in range(n):
+        mesh.polygon("spare",(rear[i-1],rear[i],face[i],face[i-1]),normals[i],
+                     normals=[normals[t] for t in (i-1,i,i,i-1)],
+                     recipe=[(u/128,v/128) for u,v in ((2,2),(2,18),(17,18),(17,2))])
+    uv=[(.5+62/128*math.cos(i*math.tau/n),.5-62/128*math.sin(i*math.tau/n)) for i in range(n)]
+    mesh.polygon("spare",face,(0,0,1),recipe=uv)
 
 
 def mirror(mesh,s):
@@ -94,15 +103,19 @@ def handle(mesh,s,start,end):
         # Match the door's shoulder-to-belt facet, including its rake.
         x=width-.052+.049*height/.136+.0015
         return (s*(x+depth*1.868/style.width),belt-height,z)
-    # The mounting edge sinks into the skin. A dark return catches
-    # the shadow under the grip without an extra floating decal.
-    lower=[point(t,.092,-.008) for t in (.205,.050)]
-    upper=[point(t,.052,-.008) for t in (.205,.050)]
-    lip=[point(t,.067,.030) for t in (.193,.062)]
-    mesh.polygon("chrome",(*upper,*lip[::-1]),(s,1,0))
-    mesh.polygon("rubber",(*lower,*lip[::-1]),(s,-1,0))
-    for i,sign in enumerate((-1,1)):
-        mesh.polygon("chrome",(lower[i],upper[i],lip[i]),(0,0,sign))
+    # A bright grip bridges two dark feet. Leave the space under the
+    # bar open so the highlight stays distinct from the shoulder.
+    ends=[]
+    for inset,sign in ((.205,-1),(.050,1)):
+        low,high=point(inset,.085,.030),point(inset,.065,.030)
+        ends.append((low,high))
+        anchor=inset+sign*.026
+        mesh.polygon("rubber",(point(inset,.101,-.01),point(inset,.052,-.01),high,low),(0,0,sign))
+        mesh.polygon("rubber",(point(anchor,.101,-.01),point(anchor,.052,-.01),high,low),(s,0,-sign))
+    (a,b),(c,d)=ends
+    mesh.polygon("chrome",(a,c,d,b),(s,0,0))
+    mesh.polygon("chrome",(b,d,point(.05,.057,.014),point(.205,.057,.014)),(s,1,0))
+    mesh.polygon("rubber",(a,c,point(.05,.098,.014),point(.205,.098,.014)),(s,-1,0))
     mesh.panel=None
 
 

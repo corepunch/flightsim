@@ -57,6 +57,36 @@ import CoreGraphics
         func wheel(_ node: SCNNode) -> SCNGeometry {
             node.childNodes[0].geometry!
         }
+        func positions(_ geometry: SCNGeometry) -> [SIMD3<Float>] {
+            let wheelSource = geometry.sources(for:.vertex)[0]
+            return wheelSource.data.withUnsafeBytes { bytes in
+                (0..<wheelSource.vectorCount).map { i -> SIMD3<Float> in
+                    let base = wheelSource.dataOffset + i*wheelSource.dataStride
+                    func component(_ offset: Int) -> Float {
+                        let index = base + offset*wheelSource.bytesPerComponent
+                        if wheelSource.bytesPerComponent == 8 {
+                            return Float(bytes.loadUnaligned(fromByteOffset:index,as:Double.self))
+                        }
+                        return bytes.loadUnaligned(fromByteOffset:index,as:Float.self)
+                    }
+                    return [component(0),component(1),component(2)]
+                }
+            }
+        }
+        func checkSilhouette(_ mounted: VehicleArt.Mounted, radius: Float) {
+            let near = wheel(mounted.wheels[0])
+            let far = near.levelsOfDetail!.first!.geometry!
+            for geometry in [near,far] {
+                let tread = Set(positions(geometry).map { SIMD2<Float>($0.y,$0.z) }
+                    .filter { abs(simd_length($0)-radius) < 0.00001 })
+                let bottom = tread.map(\.x).min()!
+                let contact = tread.filter { abs($0.x-bottom)<0.00001 }
+                precondition(contact.count == 2 && abs(contact.map(\.y).reduce(0,+))<0.00001)
+                precondition(radius+bottom <= (geometry === near ? 0.00551 : 0.01701))
+                precondition(geometry.elements.count == 1)
+                precondition(geometry.elements[0].primitiveCount == tread.count * (geometry === near ? 10 : 4))
+            }
+        }
         let styles = (0..<VehicleArt.discCount).map { disc in
             let mounted = p.mount(on:SCNNode(),disc:disc)
             let geo = wheel(mounted.wheels[0])
@@ -66,31 +96,18 @@ import CoreGraphics
             precondition(face.width == 128 && face.height == 128)
             precondition(far.materials.last === geo.materials.last)
             precondition(geo.elements.count == 1 && far.elements.count == 1)
-            precondition(geo.elements[0].primitiveCount == 130 && far.elements[0].primitiveCount == 40)
+            precondition(geo.elements[0].primitiveCount == 180 && far.elements[0].primitiveCount == 40)
             precondition(geo.firstMaterial?.shaderModifiers?[.surface]?.contains("wheelAtlas") == false)
             return geo
         }
         precondition(Set(styles.map { ObjectIdentifier($0.materials.last!) }).count == 10)
         // Probe the mounted profile. The outer rubber must slope inward
         // before it meets the smaller, recessed metal disc.
-        let wheelSource = styles[0].sources(for:.vertex)[0]
-        let vertices = wheelSource.data.withUnsafeBytes { bytes in
-            (0..<wheelSource.vectorCount).map { i -> SIMD3<Float> in
-                let base = wheelSource.dataOffset + i*wheelSource.dataStride
-                func component(_ offset: Int) -> Float {
-                    let index = base + offset*wheelSource.bytesPerComponent
-                    if wheelSource.bytesPerComponent == 8 {
-                        return Float(bytes.loadUnaligned(fromByteOffset:index,as:Double.self))
-                    }
-                    return bytes.loadUnaligned(fromByteOffset:index,as:Float.self)
-                }
-                return [component(0),component(1),component(2)]
-            }
-        }
+        let vertices = positions(styles[0])
         let hub = vertices.first { $0.x > 0 && $0.y == 0 && $0.z == 0 }!
         let face = vertices.filter { $0.x == hub.x && $0 != hub }
         let outer = vertices.map(\.x).max()!
-        precondition(outer-hub.x > 0.02 && Set(face.map { SIMD2<Float>($0.y,$0.z) }).count == 13)
+        precondition(outer-hub.x > 0.02 && Set(face.map { SIMD2<Float>($0.y,$0.z) }).count == 18)
         func radius(_ point: SIMD3<Float>) -> Float {
             simd_length(SIMD2<Float>(point.y,point.z))
         }
@@ -110,9 +127,9 @@ import CoreGraphics
                 }
                 let cost = VehicleBudget(root,trim:far ? p.farTrim : p.nearTrim)
                 print("Closed",car.livery as Any,far,cost.total,cost.sections)
-                precondition(cost.wheels == (far ? 160 : 520))
-                precondition(cost.base <= (far ? 800 : 1050))
-                precondition(cost.trim == (far ? 0 : 56) + (car.livery == .police ? 30 : 0))
+                precondition(cost.wheels == (far ? 160 : 720))
+                precondition(cost.base <= (far ? 800 : 1100))
+                precondition(cost.trim == (far ? 0 : 88) + (car.livery == .police ? 30 : 0))
                 precondition(cost.sections <= VehicleBudget.sectionLimit)
             }
             car.near.isHidden = false
@@ -213,6 +230,7 @@ import CoreGraphics
             for model in buses {
                 let art = try VehicleArt(directory:directory,profile:model,library:library)
                 let mounted = art.mount(on:SCNNode())
+                checkSilhouette(mounted,radius:art.radius)
                 art.setOpening(1,for:.frontRight,on:mounted)
                 for group in [mounted.near,mounted.far] {
                     precondition(group.childNodes.contains { $0.geometry?.name == "Vehicle:amber" })
@@ -222,6 +240,7 @@ import CoreGraphics
             for model in profiles {
                 let art = try VehicleArt(directory:directory,profile:model,library:library)
                 let mounted = art.mount(on:SCNNode(),livery:.plumbing,wear:.rusty)
+                checkSilhouette(mounted,radius:art.radius)
                 art.setOpening(1,for:.frontLeft,on:mounted)
                 for group in [mounted.near,mounted.far] {
                     let shader = body(group).firstMaterial!.shaderModifiers![.surface]!

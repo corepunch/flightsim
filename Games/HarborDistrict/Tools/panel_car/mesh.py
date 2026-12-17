@@ -1,5 +1,6 @@
 """Material batches, panel index ranges and seam-aware shading."""
 import math
+from .circles import wheel_segments
 from .vectors import add, sub, scale, unit, dot, cross, clamp
 
 SURFACE = {
@@ -7,6 +8,14 @@ SURFACE = {
     "fascia":"fascia", "tail":"tail", "chrome":"chrome", "molding":"molding",
     "spare":"spare", "engine":"engine", "floor":"underbody", "amber":"amber",
 }
+
+
+def vehicle_asset(hinges,centers,radius,width,near,far):
+    """The common VehicleMesh contract for panel bodies and coaches."""
+    return dict(version=4,hinges=hinges,atlas="harbor-panel-sedan.jpg",
+                solidPanelFinish=True,reflectionMap="harbor-car-reflection.jpg",
+                wheelCenters=centers,wheelRadius=radius,wheelSegments=wheel_segments(radius),
+                wheelWidth=width,parts=near,farParts=far)
 
 
 # Pixel centres on the fabric tile or the two shared mechanical maps.

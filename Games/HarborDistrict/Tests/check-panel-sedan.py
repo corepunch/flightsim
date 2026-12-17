@@ -269,6 +269,20 @@ class PanelSedan(unittest.TestCase):
                 indices=part["indices"][panel["start"]:panel["end"]]
                 edges={(a,b) for i,j,k in triples(indices) for a,b in ((i,j),(j,k),(k,i))}
                 boundary={a:b for a,b in edges if (b,a) not in edges}
+                # A vent creates two extra right angles at the roof. Require
+                # a matched pair of upright edges on either side of the post.
+                post=set()
+                if part["material"]=="window" and panel["name"].startswith("front"):
+                    uprights=[max((i,j),key=lambda k:points[k][1]) for i,j in boundary.items()
+                              if abs(points[i][1]-points[j][1])>.25 and abs(points[i][2]-points[j][2])<.0001]
+                    post={i for i in uprights if any(abs(abs(points[i][2]-points[j][2])-.028)<.0001
+                                                     for j in uprights)}
+                    self.assertIn(len(post),(0,2))
+                    if post:
+                        self.assertLessEqual(len(indices)//3,8 if lod else 10)
+                        center=sum(points[i][2] for i in post)/2
+                        for tri in triples(indices):
+                            self.assertEqual(len({points[i][2]<center for i in tri}),1)
                 turns=[]
                 square=[]
                 joint=style.longitudinal(style.cuts[1])
@@ -279,7 +293,9 @@ class PanelSedan(unittest.TestCase):
                     u=vectors.unit(vectors.sub(points[b],points[a]))
                     v=vectors.unit(vectors.sub(points[c],points[b]))
                     turn=vectors.dot(u,v)
-                    if style.doors==4 and abs(points[b][2]-joint)<.12 and turn<.30:
+                    if b in post:
+                        self.assertLess(abs(turn),.1)
+                    elif style.doors==4 and abs(points[b][2]-joint)<.12 and turn<.30:
                         square.append(points[b])
                         self.assertLess(abs(turn),.25)
                     else:
@@ -297,6 +313,51 @@ class PanelSedan(unittest.TestCase):
             if style.doors==4:
                 expected.update(("rearLeft","rearRight"))
             self.assertEqual(rounded,expected)
+
+    def test_upright_doors(self):
+        # A new body with an ordinary grille must inherit the same window,
+        # vent and pressing as the short trail body without an ID lookup.
+        style=layout.BodyStyle(body="jeep",doors=2,windshield_run=.18,roof_height=1.72,
+                               door_corner_run=.095,backlight_run=.11,tire_radius=.39)
+        for lod in (False,True):
+            parts=cooker.render_mesh(lod,style)
+            self.check_shell(parts,style)
+            self.check_corners(parts,style,lod)
+            self.check_vent(parts,style,lod)
+
+    def check_vent(self,parts,style,lod):
+        glass=next(p for p in parts if p["material"]=="window")
+        vertices=triples(glass["positions"])
+        # Intersect the actual opaque post and both clear openings on
+        # each side. The two vertical edges must span the glass height.
+        centers=set()
+        for panel in glass["panels"]:
+            indices=glass["indices"][panel["start"]:panel["end"]]
+            self.assertEqual(len(indices)//3,8 if lod else 10)
+            levels={}
+            for i in indices:
+                _,y,z=vertices[i]
+                levels.setdefault(z,set()).add(y)
+            upright=[z for z,ys in levels.items() if max(ys)-min(ys)>.25]
+            pair=[z+.014 for z in upright if any(abs(q-z-.028)<.0001 for q in upright)]
+            self.assertEqual(len(pair),1)
+            centers.update(pair)
+        self.assertEqual(len(centers),1)
+        center=centers.pop()
+        y=style.fit((0,1.3,0))[1]
+        for dz,tile in ((-.04,"window"),(0,"rubber"),(.04,"window")):
+            hits=trace_x(parts,y,center+dz)
+            self.assertEqual((hits[0][1],hits[-1][1]),(tile,tile))
+        if not lod:
+            # At the centre of the pressed door the skin sits inboard
+            # of the surrounding lip, with equal depth on both sides.
+            y=style.fit((0,.69,0))[1]
+            a,b=map(style.longitudinal,style.cuts)
+            def surface(fraction):
+                hits=trace_x(parts,y,a+(b-a)*fraction)
+                return (-hits[0][0],hits[-1][0])
+            for lip,center in zip(surface(.07),surface(.5)):
+                self.assertGreater(lip-center,.01)
 
     def test_profiles(self):
         with self.assertRaises(ValueError):
@@ -429,8 +490,6 @@ class PanelSedan(unittest.TestCase):
             for s in (-1,1):
                 rim=[p for p in rims if s*p[0]>.5 and p[1]>.76 and nose<=p[2]<nose+.02]
                 self.assertEqual(len(set(rim)),16)
-        for panel in parts["window"]["panels"]:
-            self.assertLessEqual((panel["end"]-panel["start"])//3,6 if lod else 8)
         # At each crown the lip projects beyond the tire's outer sidewall.
         points=triples(parts["rubber"]["positions"])
         centers,width=style.wheels()
@@ -507,6 +566,8 @@ class PanelSedan(unittest.TestCase):
                 self.assertGreater(angles[-1],84)
                 step=max(b-a for a,b in zip(angles,angles[1:]))
                 self.assertLess(step,32.01 if lod else 22.01)
+                error=radius*layout.ARCH_RADIUS/layout.RADIUS*(1-math.cos(math.radians(step)/2))
+                self.assertLessEqual(error,.01703 if lod else .00553)
                 self.assertGreater(radius*.385/.34*math.cos(math.radians(step)/2),radius+.021)
 
     def check_overhang(self,by_name,style):
@@ -537,6 +598,16 @@ class PanelSedan(unittest.TestCase):
             top=max(z for x,y,z in pane if y>high-.25*(high-low))
             self.assertLess(base-top,.08)
 
+    def check_wheels(self,asset):
+        self.assertEqual(asset["version"],4)
+        radius=asset["wheelRadius"]
+        for level,error in (("near",.0055),("far",.017)):
+            n=asset["wheelSegments"][level]
+            self.assertEqual(n%2,0)
+            # Use the coarsest even ring that meets the silhouette target.
+            self.assertLessEqual(radius*(1-math.cos(math.pi/n)),error)
+            self.assertGreater(radius*(1-math.cos(math.pi/(n-2))),error)
+
     def test_bus_coachwork(self):
         directory = ROOT/"Data/Vehicles/Lineup"
         fleet = json.loads((directory/"buses.json").read_text())
@@ -545,6 +616,7 @@ class PanelSedan(unittest.TestCase):
         for car in fleet:
             name = car["id"]
             body = json.loads((directory/(name+".json")).read_text())
+            self.check_wheels(body)
             self.assertEqual(body["wheelCenters"],car["centers"])
             self.assertEqual((body["wheelRadius"],body["wheelWidth"]),(.43,.25))
             for lod,limit in zip(("parts","farParts"),budgets[name]):
@@ -567,36 +639,44 @@ class PanelSedan(unittest.TestCase):
         directory=ROOT/"Data/Vehicles/Lineup"
         fleet=json.loads((directory/"fleet.json").read_text())
         self.assertEqual([model["id"] for model in fleet],list(styles))
-        for model in fleet:
-            name=model["id"]
-            body=json.loads((directory/(name+".json")).read_text())
-            self.assertEqual(model["centers"],body["wheelCenters"])
-            self.assertEqual(model["radius"],styles[name].tire_radius)
-            self.assertEqual(model["halfSize"][0],styles[name].width/2)
-            self.assertEqual(model["halfSize"][1],max(abs(z) for part in body["farParts"]
-                                                       for z in part["positions"][2::3]))
         self.assertEqual(len(set(styles.values())),10)
         self.assertEqual({s.body for s in styles.values()},set(layout.CABIN_END))
         self.assertEqual({s.doors for s in styles.values()},{2,4})
         with self.assertRaises(ValueError):
             layout.BodyStyle(doors=3)
-        for name,style in styles.items():
+        for model in fleet:
+            name=model["id"]
+            style=styles[name]
+            shipped=json.loads((directory/(name+".json")).read_text())
+            self.check_wheels(shipped)
+            self.assertEqual(model["centers"],shipped["wheelCenters"])
+            self.assertEqual(model["radius"],style.tire_radius)
+            self.assertEqual(model["halfSize"][0],style.width/2)
+            self.assertEqual(model["halfSize"][1],max(abs(z) for part in shipped["farParts"]
+                                                       for z in part["positions"][2::3]))
             for lod in (False,True):
                 with self.subTest(model=name,far=lod):
                     parts=cooker.render_mesh(lod,style)
                     self.check_shell(parts,style)
                     body=sum(len(part["indices"])//3 for part in parts if part["material"]!="engine")
                     trim=sum(p.get("trimIndexCount",0) for p in parts)//3
-                    self.assertLessEqual(body-trim,880 if lod else 1100)
-                    self.assertLessEqual(body+(160 if lod else 520),1100 if lod else 1750)
+                    # Count all four mounted wheels. Utility bodies include a
+                    # fifth tire, the running boards and pressed side panels.
+                    if style.body=="jeep":
+                        base_limit,total_limit=(880,1130) if lod else (1280,2300)
+                    else:
+                        base_limit,total_limit=(880,1100) if lod else (1120,1950)
+                    segments=shipped["wheelSegments"]["far" if lod else "near"]
+                    self.assertLessEqual(body-trim,base_limit)
+                    self.assertLessEqual(body+4*segments*(4 if lod else 10),total_limit)
+                    self.assertEqual(parts,[{k:v for k,v in p.items() if k!="ambientOcclusion"}
+                                            for p in shipped["farParts" if lod else "parts"]])
                     self.check_corners(parts,style,lod)
                     by_name={part["material"]:part for part in parts}
-                    if name=="cayo":
+                    if style.short_4x4:
                         self.check_trail(style,by_name,lod)
-                        shipped=json.loads((directory/"cayo.json").read_text())
+                        self.check_vent(parts,style,lod)
                         self.assertTrue(shipped["smokedGlass"])
-                        self.assertEqual(parts,[{k:v for k,v in p.items() if k!="ambientOcclusion"}
-                                                for p in shipped["farParts" if lod else "parts"]])
                     if style.body in ("van","jeep"):
                         self.check_utility_nose(style,by_name)
                     if not style.cargo:

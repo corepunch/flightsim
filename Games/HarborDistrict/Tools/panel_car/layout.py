@@ -5,6 +5,7 @@ import math
 
 from panel_car_lamps import FACES
 from .vectors import add, clamp, lerp
+from .circles import arc_step
 
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
@@ -442,6 +443,7 @@ def sample_stations(style,lod):
     for axle in WHEEL_Z:
         belt.update((axle-ARCH_RADIUS,axle,axle+ARCH_RADIUS))
     lip=set(belt)
+    step=arc_step(style.tire_radius*ARCH_RADIUS/RADIUS,lod)
     trim=[]
     for axle in WHEEL_Z:
         for sign in (-1,1):
@@ -461,7 +463,7 @@ def sample_stations(style,lod):
             lip.update((lower,upper))
         angles=sorted(math.asin((z-axle)/ARCH_RADIUS) for z in lip if abs(z-axle)<ARCH_RADIUS)
         for a,b in zip(angles,angles[1:]):
-            steps=math.ceil((b-a)/math.radians(32 if lod else 22))
+            steps=math.ceil((b-a)/step)
             for i in range(1,steps):
                 lip.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
     return Stations(tuple(sorted(belt)),tuple(sorted(lip)),lod,tuple(trim))

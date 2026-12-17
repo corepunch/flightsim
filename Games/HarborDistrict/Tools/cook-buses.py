@@ -3,7 +3,7 @@
 import json
 import math
 from pathlib import Path
-from panel_car.mesh import Mesh
+from panel_car.mesh import Mesh, vehicle_asset
 from panel_car_ao import bake
 
 
@@ -298,9 +298,8 @@ class Bus:
     def cook(self, folder):
         name = 'bus'+str(self.number)
         near,far = self.shell(False),self.shell(True)
-        asset = dict(version=3,hinges=[dict(name='frontRight',pivot=self.hinge,axis=[0,1,0],radians=-1.52)],
-                     atlas='harbor-panel-sedan.jpg',solidPanelFinish=True,reflectionMap='harbor-car-reflection.jpg',
-                     wheelCenters=self.centers,wheelRadius=self.radius,wheelWidth=self.tire,parts=near,farParts=far)
+        hinge = dict(name='frontRight',pivot=self.hinge,axis=[0,1,0],radians=-1.52)
+        asset = vehicle_asset([hinge],self.centers,self.radius,self.tire,near,far)
         (folder/(name+'.json')).write_text(json.dumps(asset,separators=(',',':'))+'\n')
         print(name,*(sum(len(p['indices']) for p in lod)//3 for lod in (near,far)))
         return dict(id=name,centers=self.centers,radius=self.radius,halfSize=[self.side,round(self.end+.07,3)],

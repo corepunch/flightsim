@@ -10,6 +10,9 @@ private enum VehicleMaterial: String, Decodable, Hashable {
 }
 
 private struct VehicleMesh: Decodable {
+    struct WheelSegments: Decodable {
+        let near, far: Int
+    }
     struct PanelRange: Decodable {
         let name: VehicleArt.Panel
         let start, end: Int
@@ -36,6 +39,7 @@ private struct VehicleMesh: Decodable {
     let smokedGlass: Bool?
     let sideGraphic: SIMD3<Float>?
     let wheelRadius, wheelWidth: Float
+    let wheelSegments: WheelSegments
     let wheelCenters: [[Float]]
     let reflectionMap: String
     let solidPanelFinish: Bool
@@ -109,7 +113,10 @@ final class VehicleArt {
         let panels = Set(mesh.hinges.map(\.name))
         let doors = panels.subtracting([.hood])
         let bus = panels == [.frontRight]
-        guard mesh.version == 3, bus || doors == [.frontLeft,.frontRight] || doors == [.frontLeft,.frontRight,.rearLeft,.rearRight],
+        let segments = mesh.wheelSegments
+        guard (10...24).contains(segments.near), (8...segments.near).contains(segments.far),
+              segments.near.isMultiple(of:2), segments.far.isMultiple(of:2),
+              mesh.version == 4, bus || doors == [.frontLeft,.frontRight] || doors == [.frontLeft,.frontRight,.rearLeft,.rearRight],
               mesh.hinges.count == panels.count,
               mesh.hinges.allSatisfy({ simd_length($0.pivot) < (bus ? 4.5 : 3) && abs(simd_length($0.axis)-1) < 0.001 && abs($0.radians) < .pi }), (0.18...0.6).contains(mesh.wheelRadius),
               (0.1...0.44).contains(mesh.wheelWidth), mesh.wheelCenters.count == 4,
@@ -270,8 +277,8 @@ final class VehicleArt {
             material.shininess = 0.35
             return material
         }
-        let near = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:true,materials:materials)
-        let far = Self.makeWheels(radius:mesh.wheelRadius,width:mesh.wheelWidth,detail:false,materials:materials)
+        let near = Self.makeWheels(mesh,detail:true,materials:materials)
+        let far = Self.makeWheels(mesh,detail:false,materials:materials)
         for (wheel,distant) in zip(near,far) {
             wheel.levelsOfDetail = [SCNLevelOfDetail(geometry:distant,worldSpaceDistance:28)]
         }
@@ -386,9 +393,15 @@ final class VehicleArt {
 
     /// Spend the near wheel's extra bands on a pressed cover. The tire,
     /// sloped rubber bead and inset disc still share one material and draw.
-    private static func makeWheels(radius: Float, width: Float, detail: Bool, materials: [SCNMaterial]) -> [SCNGeometry] {
-        let h = width / 2
-        let n = detail ? 13 : 10
+    private static func makeWheels(_ mesh: VehicleMesh, detail: Bool, materials: [SCNMaterial]) -> [SCNGeometry] {
+        let radius = mesh.wheelRadius, h = mesh.wheelWidth / 2
+        let n = detail ? mesh.wheelSegments.near : mesh.wheelSegments.far
+        // Centre a tread segment over the contact patch at rest. The tread
+        // and every ring use exactly the same samples at their shared edges.
+        let directions = (0..<n).map { i -> SIMD3<Float> in
+            let a = 2*Float.pi*(Float(i)+0.5)/Float(n)
+            return [0,-cos(a),-sin(a)]
+        }
         var pos: [SCNVector3] = [], norms: [SCNVector3] = [], uv: [CGPoint] = []
         var indices: [UInt16] = []
         func add(_ point: SIMD3<Float>, _ normal: SIMD3<Float>, texel: CGPoint? = nil) -> UInt16 {
@@ -400,9 +413,7 @@ final class VehicleArt {
             return index
         }
         func ring(_ x: Float, _ scale: Float, _ axial: Float, inward: Bool = false, uvRadius: Float? = nil) -> [UInt16] {
-            (0..<n).map { i in
-                let a = 2*Float.pi*Float(i)/Float(n)
-                let radial = SIMD3<Float>(0,-cos(a),-sin(a))
+            directions.map { radial in
                 let normal = SIMD3<Float>(axial,0,0) + radial*(inward ? -1 : 1)*sqrt(1-axial*axial)
                 let texel = uvRadius.map { r in
                     CGPoint(x:64+CGFloat(radial.z*r)*62,y:64-CGFloat(radial.y*r)*62)
@@ -414,8 +425,7 @@ final class VehicleArt {
         // only its UV seams. A full face uses the central 124 px disc.
         let shoulder: Float = detail ? h*0.74 : h
         func tread(_ i: Int,_ v: CGFloat,_ outside: Bool) -> UInt16 {
-            let a = 2*Float.pi*Float(i%n)/Float(n)
-            let radial = SIMD3<Float>(0,-cos(a),-sin(a))
+            let radial = directions[i%n]
             let axial: Float = outside ? 0.30 : -0.23
             return add([outside ? shoulder : -h,0,0]+radial*radius,
                        [axial,0,0]+radial*sqrt(1-axial*axial),texel:CGPoint(x:outside ? 17 : 2,y:v))

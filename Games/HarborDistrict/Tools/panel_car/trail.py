@@ -1,6 +1,6 @@
 """Hardtop, nose and bolt-on equipment for the short trail 4×4."""
 import math
-from .layout import WHEEL_Z, ARCH_RADIUS, SECTIONS, UPPER_SCALE, deck
+from .layout import WHEEL_Z, ARCH_RADIUS, SECTIONS, deck
 from .vectors import lerp
 
 
@@ -96,44 +96,6 @@ def flares(mesh,s,grid,rows):
             mesh.surface_normals[mesh.position(lip)]=(s,.55*rise,.55*(z-axle)/ARCH_RADIUS)
     return liner
 
-
-def gasket(mesh,outline,out):
-    # The outer edge stays welded to the painted surround. The glass sits
-    # just inboard of the black reveal so reflections stop at the seal.
-    center=tuple(sum(values)/len(outline) for values in zip(*outline))
-    inner=[]
-    for p in outline:
-        x,y,z=lerp(p,center,.047)
-        if out[0]:
-            x-=out[0]*.013
-        else:
-            z=mesh.style.station(mesh.style.longitudinal(z)-out[2]*.013)
-        inner.append((x,y,z))
-    for i,p in enumerate(outline):
-        mesh.polygon("rubber",(outline[i-1],p,inner[i],inner[i-1]),out)
-    return inner
-
-
-def spare(mesh):
-    # Use the same 124 texels across a steel wheel as on the rolling tires.
-    n=10 if mesh.distant else 13
-    def point(i,front):
-        angle=i*math.tau/n
-        u,v=math.cos(angle),math.sin(angle)
-        # Undo the upper body's vertical compression to keep the rim round.
-        radius=.353 if front else .34
-        return (radius*u*1.868/mesh.style.width,1.255+radius*v/UPPER_SCALE,
-                SECTIONS[-1][0]+(.214 if front else .015))
-    rear=[point(i,False) for i in range(n)]
-    face=[point(i,True) for i in range(n)]
-    mesh.polygon("rubber",rear,(0,0,-1))
-    normals=[(math.cos(i*math.tau/n),math.sin(i*math.tau/n),-.065) for i in range(n)]
-    for i in range(n):
-        mesh.polygon("spare",(rear[i-1],rear[i],face[i],face[i-1]),normals[i],
-                     normals=[normals[t] for t in (i-1,i,i,i-1)],
-                     recipe=[(u/128,v/128) for u,v in ((2,2),(2,18),(17,18),(17,2))])
-    uv=[(.5+62/128*math.cos(i*math.tau/n),.5-62/128*math.sin(i*math.tau/n)) for i in range(n)]
-    mesh.polygon("spare",face,(0,0,1),recipe=uv)
 
 def hardware(mesh):
     style=mesh.style
