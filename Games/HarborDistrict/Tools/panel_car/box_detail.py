@@ -63,23 +63,48 @@ def details(paint, tile):
         strip = Lines([((left, y), (right, y))]).trim(width)
         yield finish, strip.emboss(.014, .012)
 
-    left, right, bottom, _ = paint.bounds["side" if tile == "frames" else tile]
-    if tile in ("side", "frames"):
-        glass = select("glass.frontDoor", "glass.rearDoor", "glass.quarter")
-        yield "#8a949d", glass.outer().trim(.031).emboss(.008, .009)
-        if tile == "frames":
-            return
+    left, right, bottom, _ = paint.bounds[tile]
+    if tile == "side":
+        # The outer lip is the limit for the door cuts.
+        arches = [select("lip."+well+".1").outer() for well in ("frontWell", "rearWell")]
+
+        def clearance(z):
+            return max([bottom+.09] + [y+(z-x)*(v-y)/(u-x)
+                       for arch in arches for (x, y), (u, v) in arch.lines
+                       if min(x, u) <= z <= max(x, u) and x != u])
+
+        cuts, seams = set(), []
+        for door in ("frontDoor", "rearDoor"):
+            sill = paint.loops.get(door+".rim3.0")
+            if not sill:
+                continue
+            latch, hinge = sill[:2]
+            cuts.update((hinge, latch))
+            # Intersect the sill with the straight rocker segments between wells.
+            for (x, y), (u, v) in edges(paint.loops["side"]):
+                if y == v == bottom:
+                    a, b = max(hinge[0], min(x, u)), min(latch[0], max(x, u))
+                    if b > a:
+                        seams.append(((a, bottom+.09), (b, bottom+.09)))
+            post = paint.loops[door+".rim2"]
+            seams.append((latch, post[-1]))
+            z, y = latch
+            y = max(y-.085, clearance(z-.135)+.045)
+            pull = Lines([((z-.215, y), (z-.055, y))])
+            yield "#383639", pull.trim(.068).emboss(-.012, .018)
+            yield "#bcc1bf", pull.trim(.035).emboss(.014, .012)
+
+        seams.extend(((z, clearance(z)), (z, y)) for z, y in sorted(cuts))
+        yield "#15171ba0", Lines(seams).trim(paint.style.door_gap).emboss(-.003, .003)
         yield from band(paint.style.fit((0, paint.style.molding_height, 0))[1],
                         paint.style.molding_width, "#37383c")
-        for i, cut in enumerate(paint.style.cuts):
-            z = paint.style.longitudinal(cut)
-            seam = Lines([((z, bottom+.10), (z, paint.belt))])
-            yield "#24242a", seam.trim(.018).emboss(-.006, .006)
-            if i:
-                y = paint.belt-.085
-                pull = Lines([((z-.215, y), (z-.055, y))])
-                yield "#383639", pull.trim(.068).emboss(-.012, .018)
-                yield "#bcc1bf", pull.trim(.035).emboss(.014, .012)
+        centers, _ = paint.style.wheels()
+        for axle, sign, color in ((centers[0], -1, "#ff9b24"), (centers[2], 1, "#ec3824")):
+            z = axle[2]+sign*(paint.style.overhang-.18)
+            y = paint.belt-.18
+            lamp = Lines([((z-.068, y), (z+.068, y))])
+            yield "#24242a", lamp.trim(.069).emboss(-.005, .012)
+            yield color, lamp.trim(.045).emboss(.009, .008)
     elif tile == "top":
         # The half-box centre line disappears under Mirror.
         outline = select("hood", "deck").outer()

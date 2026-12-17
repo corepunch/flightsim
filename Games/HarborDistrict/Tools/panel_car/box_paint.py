@@ -1,20 +1,20 @@
 """One clamped body atlas per finish, shared by both box-car detail levels."""
-from functools import lru_cache
 import math
+import runpy
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
-from panel_car_lamps import FACES
+from panel_car_lamps import lamps
+from panel_car_ao import bake as bake_ao
 from .box_detail import details
-from .layout import ARCH_RADIUS, RADIUS
-from .vectors import cross, dot, sub, unit
+from .vectors import add, cross, dot, sub, unit
 
 # The four patches have two texels of bleed on each side.
 SIZE = 256
 TILES = {"side": (2, 2, 254, 94), "top": (2, 98, 254, 158),
          "front": (2, 162, 126, 254), "rear": (130, 162, 254, 254)}
-SCALE = 2
+SCALE = 4
 PAINTS = ("407786", "733E45", "898273", "445C6E", "667454", "BF4B39",
           "D6CAAC", "267B78", "D58B32", "35415B", "343338", "A7B4B8",
           "22658B", "BE352B", "FFCA12", "254E3E")
@@ -22,30 +22,12 @@ TOOLS = Path(__file__).resolve().parents[1]
 
 
 def lights(style):
-    source = TOOLS.parent / "Data/Vehicles"
-    with Image.open(source / "harbor-panel-sedan.jpg") as atlas:
-        rear = atlas.crop((4, 52, 252, 92))
-        half = atlas.crop((4, 4, 252, 44))
-    if style.front != "standard":
-        with Image.open(source / "Lineup/harbor-fronts.jpg") as sheet:
-            y = 4 + FACES.index(style.front)*48
-            half = sheet.crop((4, y, 252, y+40))
+    atlas = runpy.run_path(str(TOOLS / "cook-panel-car-atlas.py"))
+    half = atlas["front_trim"]() if style.front == "standard" else lamps(style.front)
     front = Image.new("RGB", (496, 40))
     front.paste(ImageOps.mirror(half))
     front.paste(half, (248, 0))
-    return front, rear
-
-
-@lru_cache(maxsize=1)
-def generated():
-    """Keep the full side plate and the shared upper paint and lamp strips."""
-    source = TOOLS / "VehicleSource/PanelMaterials"
-    with Image.open(source/"BoxFinish.png") as sheet:
-        top = sheet.crop((8, 322, 1246, 470)).convert("L")
-        lamps = sheet.crop((2, 703, 1252, 866)), sheet.crop((2, 1000, 1252, 1227))
-    with Image.open(source/"BoxSide.png") as sheet:
-        side = sheet.convert("RGB")
-    return side, top, lamps
+    return front, atlas["rear_trim"]()
 
 
 def project(name, point):
@@ -54,7 +36,7 @@ def project(name, point):
     panel = name.split(".")[0]
     if panel in ("front", "rear", "frontBumper", "rearBumper"):
         return panel.removesuffix("Bumper"), (x if panel.startswith("rear") else -x, y)
-    if panel in ("hood", "roof", "deck", "windshield", "backlight"):
+    if panel in ("hood", "roof", "deck"):
         return "top", (z, -abs(x))
     return "side", (z, y)
 
@@ -84,11 +66,9 @@ class Paint:
             high = max(y for name, loop in self.loops.items() if name.startswith(end+".")
                        for _, y in loop)
             self.bounds[end] = (-w, w, floor, high)
-        self.relief = {tile: self.bake_relief(tile) for tile in TILES}
-        self.frames = self.bake_relief("frames")
-        self.side = self.fit_side()
-        self.top = generated()[1].resize(self.relief["top"].size, Image.Resampling.LANCZOS)
-        self.ends = {k: self.end_plate(k) for k in ("front", "rear")}
+        self.relief = Image.new("RGBA", (SIZE, SIZE))
+        for tile in ("side", "top"):
+            pack(self.relief, tile, self.bake_relief(tile))
 
     def pixel(self, tile, x, y):
         left, right, bottom, top = self.bounds[tile]
@@ -108,8 +88,7 @@ class Paint:
 
     def bake_relief(self, tile):
         """Bake the bevel normals once. The relief never enters a driving mesh."""
-        surface = "side" if tile == "frames" else tile
-        a, b, c, d = TILES[surface]
+        a, b, c, d = TILES[tile]
         layer = Image.new("RGBA", ((c-a)*SCALE, (d-b)*SCALE))
         draw = ImageDraw.Draw(layer)
         for color, polygons in details(self, tile):
@@ -118,108 +97,104 @@ class Paint:
                 normal = unit(cross(sub(q, p), sub(r, p)))
                 gain = .88 + dot(normal, (-.24, .67, .12))
                 rgb = bytes.fromhex(color[1:])
-                shade = tuple(min(255, round(k*gain)) for k in rgb)
-                draw.polygon([self.pixel(surface, x, y) for x, y, _ in face], shade)
+                shade = tuple(min(255, round(k*gain)) for k in rgb[:3]) + tuple(rgb[3:])
+                draw.polygon([self.pixel(tile, x, y) for x, y, _ in face], shade)
         return layer
 
-    def fit_side(self):
-        """Match both wheel openings before sampling the continuous side plate."""
-        size = self.relief["side"].size
-        width, height = (n*3 for n in size)
-        left, right, floor, roof = self.bounds["side"]
-        r = self.style.tire_radius
-        opening = r*ARCH_RADIUS/RADIUS
-        a, b = [p[2] for p in self.style.wheels()[0][1::2]]
-        stations = [(left, 0), (a-self.style.overhang, 35), (a-opening, 188),
-                    (a, 375), (a+opening, 562), (b-opening, 1575), (b, 1753),
-                    (b+opening, 1934), (b+self.style.overhang, 2130), (right, 2171)]
-        joint = self.style.longitudinal(self.style.cuts[1])
-        if self.style.doors == 4 and a+opening < joint < b-opening:
-            stations.insert(5, (joint, 1196))
-        levels = [(floor, 684), (r, 630), (r+opening, 435), (self.belt, 293), (roof, 23)]
-        mesh = []
-        for (z, u), (q, v) in zip(stations, stations[1:]):
-            if z == q:
+    def bake_shading(self, mesh):
+        """Trace the near shell with its tires and the ground once for all finishes."""
+        points = mesh["positions"]
+        normals = [(0, 0, 0)] * len(points)
+        indices = []
+        for face in mesh["polygons"]:
+            if face["material"] == "glass":
                 continue
-            for (low, bottom), (high, top) in zip(levels, levels[1:]):
-                x0 = round(width*(z-left)/(right-left))
-                x1 = round(width*(q-left)/(right-left))
-                y0 = round(height*(roof-high)/(roof-floor))
-                y1 = round(height*(roof-low)/(roof-floor))
-                if x0 < x1 and y0 < y1:
-                    mesh.append(((x0, y0, x1, y1), (u, top, u, bottom, v, bottom, v, top)))
-        source = generated()[0]
-        if self.style.doors == 2:
-            # Stretch the front door above the rubbing strip, keeping the
-            # quarter and rear wheel opening in place below the window.
-            source = source.copy()
-            source.paste(source.crop((652, 290, 1206, 398)).resize((1048, 108)), (652, 290))
-        plate = source.transform((width, height), Image.Transform.MESH, mesh,
-                                 Image.Resampling.BICUBIC)
-        # Keep the source seams intact. The actual glass openings and pillars
-        # have their own fitted frames above the belt.
-        neutral = Image.new("RGB", plate.size, (198, 202, 205))
-        mask = plate.convert("L").point(lambda k: min(255, k*48))
-        header = (0, 0, width, round(height*(roof-self.belt)/(roof-floor)))
-        upper = plate.crop(header).convert("L").point(lambda k: (k-146)*3)
-        mask.paste(upper, header)
-        plate = Image.composite(plate, neutral, mask).resize(size, Image.Resampling.LANCZOS)
-        red, _, blue = plate.split()
-        gray = plate.convert("L")
-        markers = ImageChops.subtract(red, blue).point(lambda k: (k-30)*8)
-        return plate, gray, markers
+            for tri in face["triangles"]:
+                ids = [face["vertices"][i] for i in tri]
+                a, b, c = (points[i] for i in ids)
+                n = unit(cross(sub(b, a), sub(c, a)))
+                for i in ids:
+                    normals[i] = add(normals[i], n)
+                indices.extend(ids)
+        part = dict(material="body", indices=indices,
+                    positions=[c for p in points for c in p],
+                    normals=[c for n in normals for c in (n if dot(n, n) else (0, 1, 0))])
+        centers, width = self.style.wheels()
+        bake_ao([part], centers, self.style.tire_radius, width)
+        ao = part["ambientOcclusion"]
+        mask = Image.new("L", (SIZE, SIZE), 255)
+        draw = ImageDraw.Draw(mask)
+        for face in mesh["polygons"]:
+            if "uv" not in face:
+                continue
+            uv = [(u*SIZE, v*SIZE) for u, v in face["uv"]]
+            for tri in face["triangles"]:
+                shade = sum(ao[face["vertices"][i]] for i in tri) / 3
+                draw.polygon([uv[i] for i in tri], round(255*shade))
+        self.occlusion = mask.filter(ImageFilter.GaussianBlur(1.2))
+
+        # Carry the shoulder highlight around the sides and darken the sill.
+        _, _, floor, roof = self.bounds["side"]
+        belt = self.belt
+        side = self.ramp("side", [(floor, 84), (floor+.08, 135),
+            (belt-.155, 186), (belt-.085, 205), (belt-.063, 248),
+            (belt-.036, 219), (belt, 170), (roof-.08, 198), (roof, 224)])
+        w = self.style.width/2
+        top = self.ramp("top", [(-w, 149), (-.89*w, 206), (-.72*w, 225),
+                                     (-.62*w, 192), (-.53*w, 202), (0, 216)])
+
+        # Downsample the common layers once. Only the paint tint varies.
+        shade = Image.new("L", (SIZE, SIZE))
+        pack(shade, "side", side)
+        pack(shade, "top", top)
+        for end in ("front", "rear"):
+            pack(shade, end, self.end_plate(end))
+        self.base = ImageChops.multiply(shade, self.occlusion)
+
+    def ramp(self, tile, levels):
+        x, y, right, bottom = TILES[tile]
+        mask = Image.new("L", ((right-x)*SCALE, (bottom-y)*SCALE), levels[0][1])
+        draw = ImageDraw.Draw(mask)
+        for (y, a), (q, b) in zip(levels, levels[1:]):
+            i, j = (round(self.pixel(tile, 0, n)[1]) for n in (y, q))
+            for k in range(j, i):
+                draw.line((0, k, mask.width, k), round(b+(a-b)*(k-j)/(i-j)))
+        # Extend the last stop through the half texel at the mirror seam.
+        draw.rectangle((0, 0, mask.width, j), fill=levels[-1][1])
+        return mask
 
     def end_plate(self, tile):
         """The diffuse follows the same blade, lamp and lower apron as the mesh."""
-        size = self.relief[tile].size
-        mask = Image.new("L", size)
-        draw = ImageDraw.Draw(mask)
         _, _, floor, top = self.bounds[tile]
         levels = [(0, 98), (.076, 176), (.09, 90), (.11, 233), (.128, 178),
                   (.139, 43), (.191, 30), (.201, 88), (.211, 221), (.23, 151),
                   (.25, 82), (.285, 194), (top-floor, 236)]
-        for (y, a), (q, b) in zip(levels, levels[1:]):
-            i, j = (round(self.pixel(tile, 0, floor+h)[1]) for h in (y, q))
-            for k in range(j, i):
-                draw.line((0, k, size[0], k), round(b+(a-b)*(k-j)/(i-j)))
-        return mask
+        shade = self.ramp(tile, [(floor+y, level) for y, level in levels])
+        hardware = Image.new("RGBA", shade.size)
 
-    def bake(self, rgb, imagegen):
-        atlas = Image.new("RGB", (SIZE, SIZE))
-        lamps = generated()[2] if imagegen else self.lamps
-        def tint(gray):
-            return Image.merge("RGB", [gray.point(lambda k: k*channel/205 + max(0,k-212)*.65)
-                                       for channel in bytes.fromhex(rgb)])
+        def row(y):
+            return round(self.pixel(tile, 0, y)[1])
 
-        for tile, relief in self.relief.items():
-            source = Image.new("RGB", relief.size, "#"+rgb)
-            if tile == "side" and imagegen:
-                plate, gray, mask = self.side
-                source = Image.composite(plate, tint(gray), mask)
-                source.paste(self.frames, (0, 0), self.frames)
-            elif tile == "top" and imagegen:
-                source = tint(self.top)
-            elif tile in self.ends:
-                rear = tile == "rear"
-                _, _, floor, top = self.bounds[tile]
-                shade = self.ends[tile]
-                source = tint(shade)
-                def row(y):
-                    return round(self.pixel(tile, 0, y)[1])
-                y0, y1 = row(floor+.238), row(floor+.09)
-                metal = ImageOps.colorize(shade, "#06080a", "#fbfcff")
-                source.paste(metal.crop((0, y0, source.width, y1)), (0, y0))
-                height = self.style.taillamp_height if rear else self.style.headlamp_height
-                strip = row(top-.078-height)-row(top-.078)
-                inset = round(source.width*.09)
-                lamp = lamps[rear].resize((source.width-2*inset, strip), Image.Resampling.LANCZOS)
-                source.paste(lamp, (inset, row(top-.078)))
-            if tile == "top" and rgb == "733E45":
-                # A single broad stripe follows the mirror seam over all three crowns.
-                edge = round(self.pixel(tile, 0, -.215)[1])
-                stripe = ImageOps.colorize(self.top, "#544e44", "#faf5e8")
-                source.paste(stripe.crop((0, 0, source.width, edge)), (0, 0))
-            if tile == "top" or (tile == "side" and not imagegen):
-                source.paste(relief, (0, 0), relief)
-            pack(atlas, tile, source)
+        y0, y1 = row(floor+.238), row(floor+.09)
+        metal = ImageOps.colorize(shade, "#06080a", "#fbfcff")
+        hardware.paste(metal.crop((0, y0, shade.width, y1)), (0, y0))
+        rear = tile == "rear"
+        height = self.style.taillamp_height if rear else self.style.headlamp_height
+        strip = row(top-.078-height)-row(top-.078)
+        inset = round(shade.width*.09)
+        lamp = self.lamps[rear].resize((shade.width-2*inset, strip), Image.Resampling.LANCZOS)
+        hardware.paste(lamp, (inset, row(top-.078)))
+        pack(self.relief, tile, hardware)
+        return shade
+
+    def bake(self, rgb):
+        atlas = Image.merge("RGB", [self.base.point(lambda k: k*channel/205 + max(0, k-212)*.65)
+                                    for channel in bytes.fromhex(rgb)])
+        if rgb == "733E45":
+            # A single broad stripe follows the mirror seam over all three crowns.
+            x, y, right, _ = TILES["top"]
+            edge = y+round(self.pixel("top", 0, -.215)[1]/SCALE)
+            box = (x-2, y-2, right+2, edge)
+            atlas.paste(ImageOps.colorize(self.base.crop(box), "#544e44", "#faf5e8"), box)
+        atlas.paste(self.relief, (0, 0), self.relief)
         return atlas

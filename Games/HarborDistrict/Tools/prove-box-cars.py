@@ -2,6 +2,7 @@
 """Check the half-box experiment headlessly. Optionally write meshes and paint maps."""
 import argparse
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 import json
 from pathlib import Path
 import runpy
@@ -14,6 +15,8 @@ from panel_car.vectors import cross, dot
 
 
 def material(name):
+    if name.startswith("trim."):
+        return "windowTrim"
     if name.startswith("glass."):
         return "glass"
     if name == "floor" or name.startswith(("frontWell", "rearWell")):
@@ -28,10 +31,6 @@ def export(vertices, faces, paint):
         if side < 0:
             continue
         points = [vertices[i] for i in indices]
-        # Keep the header cuts connected to the pane instead of triangulating
-        # along the crown, where all samples share a single texture row.
-        if name in ("windshield.rim1", "backlight.rim1"):
-            points = [(x, 0, z) for x, y, z in points]
         cuts = list(triangles(points))
         for sign in (1, -1):
             loop = faces[name, sign]
@@ -41,14 +40,18 @@ def export(vertices, faces, paint):
             if face["material"] == "body":
                 face["uv"] = [paint.uv(name, vertices[i]) for i in loop]
             polygons.append(face)
-    return dict(positions=vertices, polygons=polygons)
+    # Each material can be drawn separately while the topology stays welded.
+    meshes = {}
+    for i, face in enumerate(polygons):
+        meshes.setdefault(face["material"], []).append(i)
+    return dict(positions=vertices, polygons=polygons, meshes=meshes)
 
 
 def check(mesh):
     points = mesh["positions"]
     counts = Counter()
     volume = 0
-    assert {face["material"] for face in mesh["polygons"]} == {"body", "glass", "liner"}
+    assert set(mesh["meshes"]) == {"body", "glass", "windowTrim", "liner"}
     for face in mesh["polygons"]:
         loop = face["vertices"]
         assert len(face["triangles"]) == len(loop)-2
@@ -66,6 +69,28 @@ def check(mesh):
     assert volume > 0 and len(points) == len(set(points))
     assert all(a != b and count == counts[b, a] == 1 for (a, b), count in counts.items())
     assert len(points) - len(counts)//2 + len(counts)//3 == 2
+
+    # Glass borders only the trim or its mirrored half across the centre.
+    neighbors = {edge: face["material"] for face in mesh["polygons"]
+                 for edge in edges(face["vertices"])}
+    for index in mesh["meshes"]["glass"]:
+        for a, b in edges(mesh["polygons"][index]["vertices"]):
+            center = points[a][0] == points[b][0] == 0
+            assert neighbors[b, a] == ("glass" if center else "windowTrim")
+
+    for face in mesh["polygons"]:
+        name = face["name"]
+        if face["side"] < 0 or len(face["vertices"]) != 4:
+            continue
+        a, b, c, d = (points[i] for i in face["vertices"])
+        if name.startswith("trim.windshield.rim1."):
+            assert 0 < a[1]-d[1] < .027
+        if name.startswith("trim.windshield.rim3."):
+            assert 0 < d[1]-a[1] < .016
+        if name.startswith(("frontDoor.rim1.", "rearDoor.rim1.")):
+            i, j, k, l = face["vertices"]
+            assert neighbors[j, i] == "body" and neighbors[l, k] == "windowTrim"
+            assert all(.006 < outer[1]-inner[1] < .05 for outer, inner in ((a, d), (b, c)))
 
     for end, sign in (("front", -1), ("rear", 1)):
         def reach(panel):
@@ -106,22 +131,22 @@ def prove(name, style, output):
     if output:
         folder = output/name
         folder.mkdir(parents=True, exist_ok=True)
-    finishes, textures = {}, set()
-    for method in ("procedural", "imagegen"):
-        finishes[method] = []
-        for rgb in PAINTS:
-            image = paint.bake(rgb, imagegen=method == "imagegen")
-            assert image.size == (SIZE, SIZE)
-            textures.add(image.tobytes())
-            filename = f"{method}-{rgb}.png"
-            finishes[method].append(filename)
-            if output:
-                image.save(folder/filename)
-    assert len(textures) == 32
+    paint.bake_shading(meshes[0])
+    assert paint.occlusion.getextrema()[0] < 255
+    finishes, textures = {"procedural": []}, set()
+    for rgb in PAINTS:
+        image = paint.bake(rgb)
+        assert image.size == (SIZE, SIZE)
+        textures.add(image.tobytes())
+        filename = f"procedural-{rgb}.png"
+        finishes["procedural"].append(filename)
+        if output:
+            image.save(folder/filename)
+    assert len(textures) == 16
     if output:
         data = dict(near=meshes[0], far=meshes[1], paints=finishes)
         (folder/"body.json").write_text(json.dumps(data, separators=(",", ":"))+"\n")
-    print(name, *counts, *(len(group) for group in finishes.values()))
+    return name, *counts, len(textures)
 
 
 def check_modifiers():
@@ -141,7 +166,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     lineup = runpy.run_path(str(Path(__file__).with_name("cook-panel-sedan.py")))["lineup"]
     check_modifiers()
-    print("Body near far procedural imagegen")
-    prove("harbor-panel-sedan", BodyStyle(), args.output)
-    for name, style in lineup():
-        prove(name, style, args.output)
+    print("Body near far procedural")
+    profiles = [("harbor-panel-sedan", BodyStyle()), *lineup()]
+    with ProcessPoolExecutor(max_workers=3) as pool:
+        jobs = [pool.submit(prove, name, style, args.output) for name, style in profiles]
+        for job in jobs:
+            print(*job.result())

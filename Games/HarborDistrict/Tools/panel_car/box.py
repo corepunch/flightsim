@@ -3,7 +3,7 @@ import math
 
 from .circles import segments
 from .layout import ARCH_RADIUS, RADIUS, WHEEL_Z
-from .vectors import add, bilinear, cross, dot, lerp, scale, sub, unit
+from .vectors import add, cross, dot, lerp, scale, sub, unit
 
 
 def edges(loop):
@@ -53,17 +53,80 @@ class HalfBox:
         for label, (p, q), (r, s) in zip(names, [(a, b)] + cuts, cuts + [(d, c)]):
             self.faces[label] = [p, q, s, r]
 
-    def inset(self, name, height, margin, depth):
-        """Inset and recess a quad, keeping the centre of a full-width pane open."""
-        face = self.faces[name]
-        normal = unit(cross(sub(face[1], face[0]), sub(face[3], face[0])))
-        rim = [None if a[0] == b[0] == 0 else f"{name}.rim{i}"
-               for i, (a, b) in enumerate(edges(face))]
-        left = 0 if rim[0] is None else margin
-        right = 1 if rim[2] is None else 1-margin
-        cap = [add(bilinear(face, u, v), scale(normal, -depth))
-               for v in (left, right) for u in (height, 1-height)]
-        self.extrude(name, [cap[0], cap[1], cap[3], cap[2]], rim)
+    def inset(self, name, cap, *, top_gap, base_gap, margin=.055, bevel=0, sill_count=2, rim=None):
+        """Follow both crowned edges, leaving the mirror seam open."""
+        # Crown inserts its extra samples between the two posts. The sill
+        # runs backwards round the loop, ending at the first corner.
+        loop = self.faces.pop(name)
+        rim = rim or name
+        split = len(loop)-sill_count+1
+        header = loop[1:split]
+        sill = [loop[0], *loop[split:][::-1]]
+        a, b, c, d = sill[0], header[0], header[-1], sill[-1]
+        normal = unit(cross(sub(b, a), sub(d, a)))
+        # Both halves share the same centre line through the recessed glass.
+        if a[0] == 0 or d[0] == 0:
+            normal = unit((0, normal[1], normal[2]))
+        recess = scale(normal, 0 if self.distant else -.009)
+        left = 0 if a[0] == 0 else margin
+        right = 1 if d[0] == 0 else 1-margin
+
+        def fit(edge, opposite, gap):
+            # Keep each interior sample on its roof station. Trim the ends
+            # along their own segments, so the frame follows the rolled lip.
+            axis = 0 if sill_count > 2 else 2
+            start = edge[0][axis]
+            span = edge[-1][axis] - start
+            inner = []
+            for i, p in enumerate(edge):
+                t = (p[axis]-start)/span
+                if i == 0 or i == len(edge)-1:
+                    q = edge[1] if i == 0 else edge[-2]
+                    target = left if i == 0 else right
+                    p = lerp(p, q, (target-t)*span/(q[axis]-p[axis]))
+                    t = target
+                q = lerp(opposite[0], opposite[-1], t)
+                inner.append(add(lerp(p, q, gap/abs(q[1]-p[1])), recess))
+            return inner
+
+        top = fit(header, sill, top_gap)
+        base = fit(sill, header, base_gap)
+        corners = [[], []]
+        # Clip only the outside corners of the inset. Intermediate roof
+        # samples and the uncut centre of a mirrored pane stay in place.
+        for i, j, post in ((0, 1, b), (-1, -2, c)):
+            tip, neighbor = top[i], top[j]
+            if bevel and post[0] and not self.distant:
+                run = min(bevel, .28*math.dist(tip, neighbor))
+                upper = lerp(tip, neighbor, run/math.dist(tip, neighbor))
+                lower = lerp(tip, base[i], run/math.dist(tip, base[i]))
+                top[i] = upper
+                self.faces[f"{rim}.corner{i}"] = ([post, upper, lower] if i == 0
+                                                    else [post, lower, upper])
+                corners[i] = [lower]
+        if left:
+            self.faces[rim+".rim0"] = [b, (corners[0] or top)[0], base[0], a]
+        if right < 1:
+            self.faces[rim+".rim2"] = [d, base[-1], (corners[-1] or top)[-1], c]
+        for label, outer, inner in (("rim1", header, top), ("rim3", sill[::-1], base[::-1])):
+            for i in range(len(outer)-1):
+                self.faces[f"{rim}.{label}.{i}"] = [outer[i], outer[i+1], inner[i+1], inner[i]]
+        self.faces[cap] = corners[0] + top + corners[1] + base[::-1]
+
+    def trim(self, name, rim, width, depth):
+        """Inset a closed pane by a constant distance in its local surface."""
+        loop = self.faces[name]
+        normal = (0, 0, 0)
+        for a, b in edges(loop):
+            normal = add(normal, cross(a, b))
+        normal = unit(normal)
+        inward = [unit(cross(normal, sub(b, a))) for a, b in edges(loop)]
+        cap = []
+        for i, point in enumerate(loop):
+            a, b = inward[i-1], inward[i]
+            offset = scale(add(a, b), width/(1+dot(a, b)))
+            cap.append(add(point, sub(offset, scale(normal, depth))))
+        self.extrude(name, cap, [f"{rim}.{i}" for i in range(len(loop))])
 
     def crown(self, name, along, across, drops=(0, 0)):
         """Arch the shared edges and centre line. Keep any existing pillar cuts."""
@@ -86,7 +149,7 @@ class HalfBox:
             t = (z-a[2]) / span
             rise = min(along, .05*span) * 4*t*(1-t)
             level = y + rise - drops[0]*(1-t) - drops[1]*t
-            fractions = (1, .65, 0) if self.distant else (1, .93, .76, .47, 0)
+            fractions = (1, .65, 0) if self.distant else (1, .90, .57, 0)
             if name != "roof" and not self.distant:
                 fractions = (1, .70, .38, 0)
             roll = .023 if name == "roof" else 0
@@ -101,6 +164,8 @@ class HalfBox:
         for i, (start, end) in enumerate(zip(rows, rows[1:])):
             for j in range(len(start)-1):
                 self.faces[f"{name}.{i}.{j}"] = [start[j], start[j+1], end[j+1], end[j]]
+
+        return len(rows[0])
 
     def bevel_body(self, style):
         """Sweep the shoulder and bumper profiles around both ends of the box."""
@@ -161,9 +226,8 @@ class HalfBox:
             profile = [(0, .068, -.06), (.079, .032, -.014), (.104, -.012, depth),
                        (.222, -.012, depth), (.249, .012, 0)]
             if not self.distant:
-                profile[2:4] = [(.092, 0, depth-.022), (.112, -.012, depth),
-                                (.199, -.012, depth), (.220, -.006, depth-.012),
-                                (.235, 0, .022)]
+                profile[2:4] = [(.112, -.012, depth),
+                                (.199, -.012, depth), (.220, -.006, depth-.012)]
             points = [offset(floor+h, tuck*t, reach*t) for h, tuck, reach in profile]
             if not self.distant:
                 points.append(offset(y-.102, .006*t, -.009*t))
@@ -183,7 +247,7 @@ class HalfBox:
                 name = "front" if i < start else "rear"
             for j in range(len(a)-1):
                 key = name
-                if name != "side" and 1 <= j < (4 if self.distant else 7):
+                if name != "side" and 1 <= j < (4 if self.distant else 5):
                     key += "Bumper"
                 elif len(ends[0])-1 <= i < len(perimeter)-len(ends[1]):
                     key = "side"
@@ -252,14 +316,17 @@ def car(style, distant=False):
         posts.append((z(style.cuts[-1]), z(style.sedan_post_start() if sedan else style.cuts[-1])))
         windows.append("pillar" if sedan or style.cargo else "quarter")
     body.cut("cabin", posts, windows)
-    for name in ["windshield", "backlight", *windows]:
-        if name != "pillar":
-            body.inset(name, .09, .055, 0 if distant else .013)
-            body.faces["glass." + name] = body.faces.pop(name)
-
-    body.crown("hood", .030, .018, drops=(.073, 0))
+    cowl = body.crown("hood", .030, .018, drops=(.073, 0))
     body.crown("roof", .040, .028)
-    body.crown("deck", .024, .018, drops=(0, min(.045, .12*(tail-rear))))
+    deck = body.crown("deck", .024, .018, drops=(0, min(.045, .12*(tail-rear))))
+    body.inset("windshield", "glass.windshield", top_gap=.015, base_gap=.013,
+               margin=.032, sill_count=cowl, rim="trim.windshield")
+    body.inset("backlight", "glass.backlight", top_gap=.029, base_gap=.038,
+               margin=.032, sill_count=deck, rim="trim.backlight")
+    for name in windows:
+        if name != "pillar":
+            body.inset(name, "glass."+name, top_gap=.020, base_gap=.026, bevel=.044)
+            body.trim("glass."+name, "trim."+name, width=.018, depth=.006)
 
     body.bevel_body(style)
     steps = segments(style.tire_radius * ARCH_RADIUS / RADIUS, distant) // 2
