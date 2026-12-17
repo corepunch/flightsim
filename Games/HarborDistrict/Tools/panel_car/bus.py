@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
-"""Build the two Harbor transit bodies in the panel vehicle format."""
+"""Transit variants with asymmetric boarding bays and shared inset seals."""
 import json
 import math
-from pathlib import Path
-from panel_car.mesh import Mesh, vehicle_asset
+from .box import HalfBox, inset_loop, edges, triangles
+from .vectors import cross, dot, sub
+from .mesh import Mesh, vehicle_asset
 from panel_car_ao import bake
 
 
@@ -57,7 +57,7 @@ class Bus:
 
     def coachwork(self,m,glass):
         w,e,h,r = self.side,self.end,self.top,self.corner
-        steps = 2 if m.distant else 4
+        steps = 2 if m.distant else 3
         last = self.rim(w,e,.29,r,steps)
         edges = range(len(last))
         corners = [i for i in edges if (i+1)%(steps+1)]
@@ -80,7 +80,7 @@ class Bus:
             row = self.rim(w-.42*inset,e-.42*inset,h-.32+.32*math.sin(a),r,steps,a)
             self.band(m,last,row,'ivory',edges)
             last = row
-        self.cap(m,last,(0,h,0))
+        self.cap(m,last,(0,h+.075,0))
 
     def condenser(self,m):
         h = self.top
@@ -109,7 +109,7 @@ class Bus:
         def slab(left,right,start,end):
             corners = [(left,start),(right,start),(right,end),(left,end)]
             m.polygon('floor',[(x,.30,z) for x,z in corners],(0,-1,0),
-                      recipe=[(.5+x/(2*w),.5+z/(2*e)) for x,z in corners])
+                      recipe=[(.5-x/(2*w),.5-z/(2*e)) for x,z in corners])
             m.polygon('rubber',[(x,.61,z) for x,z in corners],(0,1,0))
         inside = w-.43
         slab(-inside,inside,-e,e)
@@ -123,7 +123,7 @@ class Bus:
     def pane(m,point,out,left,right,bottom,top,radius):
         """Fill the rectangular opening around a curved rubber window seal."""
         outline = []
-        steps = 1 if m.distant else 2
+        steps = 1
         for i,(x,y) in enumerate(((left,bottom),(right,bottom),(right,top),(left,top))):
             cx = x+radius if x==left else x-radius
             cy = y+radius if y==bottom else y-radius
@@ -133,7 +133,33 @@ class Bus:
                 arc.append(point(cx+radius*math.cos(a),cy+radius*math.sin(a)))
             m.polygon('rubber',[point(x,y)]+arc,out)
             outline.extend(arc)
+        # Keep the seal and pane on the same hinge in the boarding bay.
+        if dot(cross(sub(outline[1],outline[0]),sub(outline[2],outline[0])),out)<0:
+            outline.reverse()
+        if not m.distant:
+            glass = inset_loop(outline,.024,.016)
+            for (p,q),(a,b) in zip(edges(outline),edges(glass)):
+                m.polygon('rubber',[p,q,b,a],out)
+            outline = glass
         m.polygon('window',outline,out)
+
+    def skirt(self, mesh, sign, start):
+        """Cut the same half-box as a car, stopping short of the entry steps."""
+        box = HalfBox(self.side, start, self.end-self.corner, .29, 1, mesh.distant, tuck=0)
+        for label, z in (("frontWell",-self.axle),("rearWell",self.axle)):
+            box.wheel_well(label,z,self.radius,self.side-.43,4 if mesh.distant else 8,
+                           opening=.51,flare=False)
+        for name, polygon in box.faces.items():
+            if name == "side":
+                tile = "paint"
+            elif not mesh.distant and "Well." in name:
+                tile = "rubber"
+            else:
+                continue
+            for tri in triangles(polygon):
+                a,b,c = [(sign*x,y,z) for x,y,z in (polygon[i] for i in tri)]
+                normal = cross(sub(b,a),sub(c,a))
+                mesh.polygon(tile,[a,b,c],tuple(sign*v for v in normal))
 
     def shell(self, distant):
         m = Mesh(self,distant)
@@ -150,24 +176,7 @@ class Bus:
 
             # Cut the sill round each tire and return the skin into the well.
             start = door if sign==1 else -e+corner
-            edge = start
-            for z in (-self.axle,self.axle):
-                # A rolled edge in the body panel follows the tire opening.
-                steps = 4 if distant else 8
-                arch = [(-.51,.29)]
-                for i in range(steps+1):
-                    a = math.pi*i/steps
-                    arch.append((-.51*math.cos(a),.46+.50*math.sin(a)))
-                arch.append((.51,.29))
-                side('paint',edge,z-.51,.29,1)
-                for (a,y),(b,v) in zip(arch,arch[1:]):
-                    if a!=b:
-                        m.polygon('paint',[(x,y,z+a),(x,v,z+b),(x,1,z+b),(x,1,z+a)],(sign,0,0))
-                    if not distant:
-                        m.polygon('rubber',[(x,y,z+a),(x,v,z+b),(.76*x,v,z+b),(.76*x,y,z+a)],
-                                  (0,.43-(v+y)/2,-(a+b)/2))
-                edge = z+.51
-            side('paint',edge,e-corner,.29,1)
+            self.skirt(m, sign, start)
             side('ivory',start,e-corner,1,1.10)
             side('paint',start,e-corner,1.10,sill)
             side('rubber',start,e-corner,sill,sill+.055)
@@ -306,7 +315,6 @@ class Bus:
                     seat=[-.62,1.02,round(-self.end+1,3)],hinge=self.hinge[::2])
 
 
-if __name__=='__main__':
-    folder = Path(__file__).resolve().parents[1]/'Data/Vehicles/Lineup'
+def buses(folder):
     fleet = [Bus(1,6.8,2.22,2.82,1.59,4),Bus(2,8.2,2.42,3.04,2.08,6)]
     (folder/'buses.json').write_text(json.dumps([bus.cook(folder) for bus in fleet],indent=2)+'\n')

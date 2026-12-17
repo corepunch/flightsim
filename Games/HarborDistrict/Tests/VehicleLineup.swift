@@ -95,10 +95,10 @@ private enum Inspection: String, CaseIterable {
 @main private struct VehicleLineup {
     static func main() throws {
         let args = CommandLine.arguments
-        let modes = ["--fleet","--wear","--catalog","--shuffle"]
+        let modes = ["--fleet","--wear","--catalog","--shuffle","--buses"]
         guard args.count >= 3, args.count <= 4, args.count == 3 || modes.contains(args[3]) else {
             throw NSError(domain:"VehicleLineup",code:1,userInfo:[NSLocalizedDescriptionKey:
-                "Usage: review Models Views [--fleet | --wear | --catalog | --shuffle]"])
+                "Usage: review Models Views [--fleet | --wear | --catalog | --shuffle | --buses]"])
         }
         let models = URL(fileURLWithPath:args[1])
         let output = URL(fileURLWithPath:args[2])
@@ -116,8 +116,14 @@ private enum Inspection: String, CaseIterable {
             }
             return car
         }
+        let buses = args.contains("--buses")
         let cars: [Example]
-        if comparison {
+        if buses {
+            cars = try CarModel.buses(in:models.deletingLastPathComponent()).map {
+                Example(id:$0.id,name:$0.id,type:"Bus",paint:$0.id=="bus1" ? "008C94" : "D54D2C",
+                        profile:Example.Profile(doors:1,body:"bus"))
+            }
+        } else if comparison {
             cars = Array(repeating:try example("muelle"),count:VehicleArt.Wear.allCases.count)
         } else {
             cars = try fleet ? examples.map(example) : [.traffic] + catalog
@@ -128,7 +134,7 @@ private enum Inspection: String, CaseIterable {
         let camera = SCNNode()
         camera.camera = SCNCamera()
         camera.camera!.projectionDirection = .vertical
-        camera.camera!.fieldOfView = 12.5
+        camera.camera!.fieldOfView = buses ? 21 : 12.5
         scene.rootNode.addChildNode(camera)
         renderer.pointOfView = camera
         let floor = SCNFloor()
@@ -136,7 +142,8 @@ private enum Inspection: String, CaseIterable {
         floor.firstMaterial = SCNMaterial()
         floor.firstMaterial!.diffuse.contents = VehicleArt.Paint.color(0xDFE4E9)
         floor.firstMaterial!.specular.contents = NSColor.black
-        scene.rootNode.addChildNode(SCNNode(geometry:floor))
+        let floorNode = SCNNode(geometry:floor)
+        scene.rootNode.addChildNode(floorNode)
         scene.background.contents = VehicleArt.Paint.color(0xDFE4E9)
         func light(_ type: SCNLight.LightType,_ rgb: UInt32,_ intensity: CGFloat) -> SCNNode {
             let node = SCNNode()
@@ -160,8 +167,8 @@ private enum Inspection: String, CaseIterable {
         let size = CGSize(width:1100,height:620)
         let views: [(String,SIMD3<Float>)] = [
             ("side",[-15.7,3.05,0]),("front",[-12.4,4.3,-9.6]),("rear",[-12.4,4.3,9.6]),
-            ("open",[-12.6,5,-8.2]),("hood",[-9,12,-14]),("opposite",[15.7,3.05,0]),
-            ("street",[-32,6,-18]),("windshield",[0,3,-12]),("backlight",[0,3,12])
+            ("open",[buses ? 12.6 : -12.6,5,-8.2]),("hood",[-9,12,-14]),("opposite",[15.7,3.05,0]),
+            ("underbody",[-1,-23,-0.5]),("street",[-32,6,-18]),("windshield",[0,3,-12]),("backlight",[0,3,12])
         ]
         let matched = args.count == 3
         var paints = cars.map(\.paint)
@@ -180,7 +187,7 @@ private enum Inspection: String, CaseIterable {
             let id = comparison ? String(describing:wear) : livery.map { String(describing:$0) } ?? cars[i].id
             return Finish(id:id,model:cars[i].id,name:fleet || comparison ? id.capitalized : cars[i].name,
                           type:fleet || comparison ? cars[i].name : cars[i].type,paint:color,
-                          disc:comparison ? 6 : matched || livery == .police ? 0 : discs[i],
+                          disc:comparison || buses ? 6 : matched || livery == .police ? 0 : discs[i],
                           logo:livery?.rawValue,wear:wear.rawValue)
         }
         var reviews = [Review]()
@@ -195,7 +202,7 @@ private enum Inspection: String, CaseIterable {
                 scene.rootNode.addChildNode(root)
                 defer { root.removeFromParentNode() }
                 for panel in VehicleArt.Panel.allCases {
-                    let exists = panel == .hood ? car.profile.body != "van" : car.doors==4 || (panel != .rearLeft && panel != .rearRight)
+                    let exists = buses ? panel == .frontRight : panel == .hood ? car.profile.body != "van" : car.doors==4 || (panel != .rearLeft && panel != .rearRight)
                     art.setOpening(0.7,for:panel,on:mounted)
                     for group in [mounted.near,mounted.far] {
                         precondition(group.childNodes.contains { $0.simdOrientation.angle>0.1 } == exists)
@@ -229,8 +236,9 @@ private enum Inspection: String, CaseIterable {
                         node.geometry?.name = geo.name
                     }
                     for (name,eye) in views {
-                        if name == "hood" && car.profile.body == "van" { continue }
-                        art.setOpening(name=="open" ? 0.9 : 0,for:.frontLeft,on:mounted)
+                        if name == "hood" && (buses || car.profile.body == "van") { continue }
+                        floorNode.isHidden = name == "underbody"
+                        art.setOpening(name=="open" ? 0.9 : 0,for:buses ? .frontRight : .frontLeft,on:mounted)
                         art.setOpening(name=="hood" ? 0.85 : 0,for:.hood,on:mounted)
                         costs[name+suffix] = VehicleBudget(root,trim:trim)
                         try snapshot(name+suffix,eye)
@@ -273,7 +281,7 @@ private enum Inspection: String, CaseIterable {
         let report = try encoder.encode(reviews)
         try report.write(to:output.appendingPathComponent("review.json"))
         var collections = [String:String]()
-        for folder in ["Before","Catalog","Fleet","Wear"] {
+        for folder in ["Before","Catalog","Fleet","Wear","Buses"] {
             let path = output.appendingPathComponent(folder+"/review.json")
             if FileManager.default.fileExists(atPath:path.path) {
                 collections[folder] = try String(contentsOf:path,encoding:.utf8)

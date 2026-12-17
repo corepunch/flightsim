@@ -1,8 +1,8 @@
-# Half-box car experiment
+# Half-box vehicle generator
 
 Run `python3 -B Games/HarborDistrict/Tools/prove-box-cars.py` from the repository root.
 It checks all eleven profiles in memory and prints triangle and finish counts.
-Add `--output build/BoxCarsQuarters` to keep the experimental meshes and maps.
+Add `--output build/BoxCars` to keep the editable meshes and preview maps.
 Pillow is the only dependency beyond the existing car tools. No scene or renderer runs.
 
 ## Shape
@@ -70,9 +70,9 @@ and Glendale reference shared 256 × 256 generic and grunge maps and a 128 × 12
 light map. Their own texture dictionaries contain interior and wheel maps.
 The Savanna also has a 128 × 128 remappable body map. The
 [Multi Theft Auto modding notes](https://forum.multitheftauto.com/topic/118473-knowledgebase-modding-faq-and-help-thread/)
-describe how the shared dirt map is used. This experiment uses clean paint throughout.
+describe how the shared dirt map is used. The proof shows clean paint. The game applies wear and company graphics at runtime.
 
-## Output
+## Proof output
 
 Each profile has one `body.json` with `near`, `far` and `paints`. Each polygon
 lists indices into `positions` in metres. Its triangles index that polygon's own
@@ -89,5 +89,11 @@ are counted separately. The `materials` table references upholstery relative
 to `Data/Vehicles`. Draw the opaque shell and cabin first, then blend the
 double-sided glass at 32% opacity, back faces before front faces.
 
-Wheels, engine, hinges and runtime shading remain outside this experiment.
-The game still uses its existing version 4 assets and cooker.
+## Game output
+
+The [fleet cooker](../cook-vehicles.py) uses these same polygons and
+adds hinged panels, an engine tray for cars with opening hoods and
+continuous underbody UVs. Vehicles share mechanical maps. The game
+keeps one shade map and one transparent detail map per car for all
+paint and wear variants. See [vehicle art](../../VEHICLES.md) for
+build and review commands.

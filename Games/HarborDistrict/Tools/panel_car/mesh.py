@@ -33,23 +33,11 @@ class Mesh:
         self.parts = {}
         self.lookup = {}
         self.panel = None
-        self.panel_seams = {}
-        self.surface_normals = {}
-        self.roof = "ivory" if style.body=="van" else "paint"
-        self.frame = self.roof if not style.cargo else "paint"
 
-    def position(self,p):
-        return tuple(round(v,5) for v in self.style.fit(p))
-
-    def panel_seal(self,fixed,moving,out):
-        # Keep the hood normal continuous across the fixed reveal.
-        for outer,inner in zip(fixed,moving):
-            self.panel_seams[self.position(inner)]=self.position(outer)
-        strip(self,"rubber",fixed,moving,out)
-
-    def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None, group=None, normals=None):
-        p = [self.style.fit(point) for point in p]
-        tex = None
+    def polygon(self, tile, p, toward, crop=(0,0,1,1), recipe=None, group=None, normals=None, fitted=False):
+        if not fitted:
+            p = [self.style.fit(point) for point in p]
+        tex = recipe if tile == "paint" else None
         if tile in ("fabric","engine","floor","fascia","tail","spare"):
             if recipe is None:
                 recipe = ((0,1),(1,1),(1,0),(0,0))
@@ -122,14 +110,14 @@ def weld_shell(mesh):
     """One indexed skin with shared angle-weighted normals across material cuts."""
     # Smooth each component independently before batching by material.
     # A bumper meets the shell at the same points but turns away sharply.
-    keys={mat:[(group,mesh.panel_seams.get(p,p)) for p,n,uv,group in lookup]
+    keys={mat:[(group,p) for p,n,uv,group in lookup]
           for mat,lookup in mesh.lookup.items()}
     sums={}
     returns={}
     for part in mesh.parts.values():
         ps,indices=part["positions"],part["indices"]
         positions=list(zip(ps[::3],ps[1::3],ps[2::3]))
-        limit=part.get("shellIndexCount",0) if part["material"]!="body" else len(indices)
+        limit=part.get("shellIndexCount",0)
         indices=indices[:limit]
         samples=keys[part["material"]]
         for i,j,k in zip(indices[::3],indices[1::3],indices[2::3]):
@@ -144,7 +132,7 @@ def weld_shell(mesh):
                 angle=math.acos(max(-1,min(1,cosine)))
                 key=samples[index]
                 target[key]=add(target.get(key,(0,0,0)),scale(normal,angle))
-    sums={**returns,**sums,**{(None,p):n for p,n in mesh.surface_normals.items()}}
+    sums={**returns,**sums}
     normals={p:tuple(round(v,5) for v in unit(n)) for p,n in sums.items()}
     for part in mesh.parts.values():
         if "shellIndexCount" not in part:

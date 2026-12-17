@@ -35,13 +35,12 @@ private struct VehicleMesh: Decodable {
     }
     let version: Int
     let atlas: String
-    let frontStrip: Int?
     let smokedGlass: Bool?
-    struct DoorMap: Decodable {
-        let file: String
-        let rect: SIMD4<Float>
+    struct Finish: Decodable {
+        let shade, detail: String
+        let floor: Float
     }
-    let doorMap: DoorMap?
+    let finish: Finish?
     let sideGraphic: SIMD3<Float>?
     let wheelRadius, wheelWidth: Float
     let wheelSegments: WheelSegments
@@ -88,7 +87,7 @@ final class VehicleArt {
     fileprivate let body, distantBody: [SCNGeometry]
     static let discCount = 10
     private let wheelStyles: [SCNGeometry]
-    private let doorDetail: DoorDetail?
+    private let finishMaps: FinishMaps?
     private let signs: [SCNMaterialProperty]
     private let sideGraphic: SIMD3<Float>?
     private struct FinishKey: Hashable {
@@ -155,19 +154,10 @@ final class VehicleArt {
             return (0..<6).compactMap { strip.cropping(to:CGRect(x:$0*strip.height,y:0,width:strip.height,height:strip.height)) }
         }()
         guard environment.count == 6 else { throw VehicleArtError.missingAtlas }
-        // Crop before mip generation so the signal lenses stay amber at distance.
-        let front: CGImage?
-        if let row = mesh.frontStrip {
-            let path = modelFolder.appendingPathComponent("harbor-fronts.jpg")
-            guard (0..<5).contains(row), let source = CGImageSourceCreateWithURL(path as CFURL,nil),
-                  let sheet = CGImageSourceCreateImageAtIndex(source,0,nil),
-                  sheet.width == 256, sheet.height == 256 else { throw VehicleArtError.missingAtlas }
-            front = sheet.cropping(to:CGRect(x:4,y:4+48*row,width:248,height:40))
-        } else {
-            front = image.cropping(to:CGRect(x:4,y:4,width:248,height:40))
-        }
-        guard let fascia = front, let tail = image.cropping(to:CGRect(x:4,y:52,width:248,height:40))
-        else { throw VehicleArtError.missingAtlas }
+        // Coaches retain their separate lamp strips. The car maps wrap
+        // their lamps around the corners of the painted shell.
+        let fascia = image.cropping(to:CGRect(x:4,y:4,width:248,height:40))
+        let tail = image.cropping(to:CGRect(x:4,y:52,width:248,height:40))
         // Load once for every paint, panel and level of detail in the fleet.
         let shared = directory.appendingPathComponent("Shared")
         func sharedMap(_ name: String, width: Int, height: Int = 256) throws -> CGImage {
@@ -179,8 +169,8 @@ final class VehicleArt {
             library.images[path] = map
             return map
         }
-        guard bus == (mesh.doorMap == nil) else { throw VehicleArtError.malformedMesh }
-        doorDetail = try mesh.doorMap.map { try DoorDetail($0, folder:modelFolder) }
+        guard bus == (mesh.finish == nil) else { throw VehicleArtError.malformedMesh }
+        finishMaps = try mesh.finish.map { try FinishMaps($0, folder:modelFolder) }
         sideGraphic = mesh.sideGraphic
         if let rect = mesh.sideGraphic {
             guard abs(rect.x)<3, (0...2).contains(rect.y), (0.25...3).contains(rect.z)
@@ -197,10 +187,14 @@ final class VehicleArt {
         }
         library.signs = signs
         var textures: [VehicleMaterial:CGImage] = [
-            .interior:try sharedMap("upholstery.jpg",width:128,height:128), .fascia:fascia, .tail:tail,
+            .interior:try sharedMap("upholstery.jpg",width:128,height:128),
             .underbody:try sharedMap("underbody.jpg",width:128)
         ]
-        if !bus {
+        if bus {
+            guard let fascia, let tail else { throw VehicleArtError.missingAtlas }
+            textures[.fascia] = fascia
+            textures[.tail] = tail
+        } else {
             textures[.rubber] = try sharedMap("window-trim.png",width:32,height:4)
         }
         if panels.contains(.hood) {
@@ -215,11 +209,12 @@ final class VehicleArt {
             let moving = Set(parts.flatMap { $0.panels?.map(\.name) ?? [] })
             let materials = Set(parts.map(\.material))
             guard moving == panels, parts.count <= 16, materials.contains(.engine) == panels.contains(.hood),
-                  materials.isSuperset(of:[.body,.window,.interior,.underbody,.fascia,.tail])
+                  materials.isSuperset(of:[.body,.window,.interior,.underbody]),
+                  bus ? materials.isSuperset(of:[.fascia,.tail]) : materials.isSuperset(of:[.molding,.rubber])
             else { throw VehicleArtError.malformedMesh }
             return try parts.map { part in
                 let count = part.positions.count / 3
-                let textured = part.material.textured || (part.material == .rubber && !bus)
+                let textured = part.material.textured || (!bus && (part.material == .rubber || part.material == .body))
                 guard count > 0, count <= 65_536,
                       part.positions.count == 3 * count, part.normals.count == 3 * count,
                       (textured ? part.uvs?.count == 2 * count : part.uvs == nil),
@@ -238,8 +233,7 @@ final class VehicleArt {
                 if let uv = part.uvs {
                     let tex = (0..<count).map { CGPoint(x:CGFloat(uv[2*$0]),y:CGFloat(uv[2*$0+1])) }
                     sources.append(SCNGeometrySource(textureCoordinates:tex))
-                } else if part.material == .body || (!bus && (part.material == .ivory || part.material == .molding)) {
-                    // Rest-pose metres stay attached when a door rotates.
+                } else if bus && part.material == .body {
                     sources.append(SCNGeometrySource(textureCoordinates:positions.map {
                         CGPoint(x:CGFloat($0.z),y:CGFloat($0.y))
                     }))
@@ -539,40 +533,27 @@ final class VehicleArt {
         }
     }
 
-    /// One packed map per model. The same side projection works for both doors,
-    /// both levels of detail and every paint or wear variant.
-    private struct DoorDetail {
-        let map: SCNMaterialProperty
-        let rect: SIMD4<Float>
+    /// Both LODs and all finishes share the relief and untinted lighting.
+    private struct FinishMaps {
+        let shade, detail: SCNMaterialProperty
+        let floor: Float
 
-        init(_ spec: VehicleMesh.DoorMap, folder: URL) throws {
-            let path = folder.appendingPathComponent(spec.file)
-            rect = spec.rect
-            guard path.lastPathComponent == spec.file, rect.z > 0, rect.w > 0,
-                  let source = CGImageSourceCreateWithURL(path as CFURL,nil),
-                  let image = CGImageSourceCreateImageAtIndex(source,0,nil),
-                  image.width == 512, image.height == 256 else { throw VehicleArtError.missingAtlas }
-            map = SCNMaterialProperty(contents:image)
-            map.mipFilter = .linear
+        init(_ spec: VehicleMesh.Finish, folder: URL) throws {
+            func map(_ file: String) throws -> SCNMaterialProperty {
+                let url = folder.appendingPathComponent(file)
+                guard url.lastPathComponent == file,
+                      let source = CGImageSourceCreateWithURL(url as CFURL,nil),
+                      let image = CGImageSourceCreateImageAtIndex(source,0,nil),
+                      image.width == 256, image.height == 256 else { throw VehicleArtError.missingAtlas }
+                let result = SCNMaterialProperty(contents:image)
+                result.mipFilter = .linear
+                return result
+            }
+            shade = try map(spec.shade)
+            detail = try map(spec.detail)
+            guard (0.1...0.6).contains(spec.floor) else { throw VehicleArtError.malformedMesh }
+            floor = spec.floor
         }
-
-        func bind(to material: SCNMaterial) {
-            material.setValue(map,forKey:"doorDetails")
-            material.setValue(NSValue(scnVector4:SCNVector4(rect)),forKey:"doorRect")
-        }
-
-        static let shader = """
-        float2 doorUV = (panelPoint.zy-doorRect.xy)*float2(1.0,-1.0)/doorRect.zw;
-        constexpr sampler doorSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);
-        // Do not stretch the upper door line across the roof or hood.
-        float3 localNormal = (float4(_surface.normal,0.0) * scn_node.modelViewTransform).xyz;
-        float3 trim = doorDetails.sample(doorSampler,doorUV).rgb * smoothstep(0.32,0.64,abs(localNormal.x));
-        _surface.diffuse.rgb *= 1.0 - 0.90*trim.r;
-        _surface.diffuse.rgb = _surface.diffuse.rgb*(1.0-trim.b) + trim.g*float3(0.86,0.92,1.0);
-        _surface.reflective.rgb *= 1.0 - 0.85*trim.r;
-        _surface.specular.rgb *= 1.0 + trim.b - trim.r;
-
-        """
     }
 
     private func apply(_ finish: FinishKey, to material: SCNMaterial, trimOnly: Bool = false) {
@@ -598,15 +579,25 @@ final class VehicleArt {
 
             """
         }
-        // Print first so seams cut through decals. Dust and oxide settle on top.
-        if let doorDetail {
-            doorDetail.bind(to:material)
+        // The print receives the same relief as the paint. Hardware sits
+        // above it and weathering is applied last.
+        if let maps = finishMaps {
+            material.setValue(maps.shade,forKey:"panelShade")
+            material.setValue(maps.detail,forKey:"panelDetail")
             uniforms += """
-            texture2d<float> doorDetails;
-            float4 doorRect;
+            texture2d<float> panelShade;
+            texture2d<float> panelDetail;
 
             """
-            graphics += DoorDetail.shader
+            graphics += """
+            constexpr sampler paintSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);
+            float2 paintUV = _surface.diffuseTexcoord;
+            float light = panelShade.sample(paintSampler,paintUV).r;
+            float4 hardware = panelDetail.sample(paintSampler,paintUV);
+            _surface.diffuse.rgb *= light*1.35;
+            _surface.diffuse.rgb = mix(_surface.diffuse.rgb,hardware.rgb,hardware.a);
+
+            """
         }
         var layers = ""
         if !trimOnly && finish.wear != .clean {
@@ -614,12 +605,14 @@ final class VehicleArt {
             // One model-space sample field follows the hinges and both LODs.
             let axles = wheelCenters.map(\.z)
             let age = Float(finish.wear.rawValue)/3
+            material.setValue(NSNumber(value:finishMaps?.floor ?? floorPan.center.y),forKey:"sillHeight")
             let profile = SIMD4<Float>(axles.min()!,axles.max()!,radius,age)
             material.setValue(NSValue(scnVector4:SCNVector4(profile)),forKey:"roadProfile")
             material.setValue(ArchitecturePhotos.cast.diffuse,forKey:"roadGrain")
             uniforms += """
             texture2d<float> roadGrain;
             float4 roadProfile;
+            float sillHeight;
 
             """
             layers = """
@@ -628,14 +621,13 @@ final class VehicleArt {
             float r = roadProfile.z;
             float2 offsets = abs(panelPoint.z-roadProfile.xy);
             float nearest = min(offsets.x,offsets.y);
-            float sill = panelPoint.y-(2.0*r-0.418);
+            float sill = panelPoint.y-sillHeight;
             float lip = length(float2(nearest,max(0.0,panelPoint.y-r)))-1.13235*r;
             float side = smoothstep(0.65,0.82,abs(panelPoint.x));
             float arch = side*(1.0-smoothstep(0.0,0.11,abs(lip)));
             float low = 1.0-smoothstep(0.0,0.55,sill);
             float edge = max(arch,1.0-smoothstep(0.0,0.10,sill));
             float2 uv = float2(panelPoint.z + 0.63*panelPoint.x,panelPoint.y);
-            uv += float2(0.73,0.39)*age;
             // Cross the grain at different angles so the mineral streaks
             // cannot line up into stripes on long, flat doors.
             float2 coarseUV = float2(0.8*uv.x-0.6*uv.y,0.6*uv.x+0.8*uv.y);
@@ -652,7 +644,7 @@ final class VehicleArt {
             float dirt = 0.30*age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);
             float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,dust,dirt);
-            float corrosion = 0.32*edge*smoothstep(0.48,1.0,age)*smoothstep(0.62,0.91,grit*0.40+edge*0.47+pits*0.18);
+            float corrosion = edge*0.55*smoothstep(0.48,1.0,age)*smoothstep(0.69,0.92,grit*0.40+edge*0.47+pits*0.18);
             float3 oxide = mix(float3(0.052,0.016,0.006),float3(0.34,0.078,0.015),pits);
             _surface.diffuse.rgb = mix(_surface.diffuse.rgb,oxide,corrosion);
             float polish = (1.0-0.32*age)*(1.0-saturate(dirt+corrosion));
@@ -669,8 +661,7 @@ final class VehicleArt {
             #pragma arguments
             \(uniforms)
             #pragma body
-            float3 panelPoint = float3((scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).x,
-                                       _surface.diffuseTexcoord.yx);
+            float3 panelPoint = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).xyz;
             float printOpacity = 1.0;
             \(layers)
             """)
@@ -737,7 +728,8 @@ final class VehicleArt {
         static let defaultColor: UInt32 = 0x407786
         fileprivate static let traffic: [UInt32] = [
             defaultColor, 0x733E45, 0x898273, 0x445C6E, 0x667454, 0xBF4B39,
-            0xD6CAAC, 0x267B78, 0xD58B32, 0x35415B, 0x343338, 0xA7B4B8
+            0xD6CAAC, 0x267B78, 0xD58B32, 0x35415B, 0x343338, 0xA7B4B8,
+            0x22658B, 0xBE352B, 0xFFCA12, 0x254E3E
         ]
         static func color(_ rgb: UInt32) -> CGColor {
             CGColor(red:CGFloat((rgb >> 16) & 255)/255,
@@ -752,14 +744,12 @@ final class VehicleArt {
         func recolor(_ geometries: [SCNGeometry], cuts: [PanelCut?]) -> [SCNGeometry] {
             zip(geometries,cuts).map { src,cut in
                 let faded = src.name == "Vehicle:molding" && wear != .clean
-                let detailed = doorDetail != nil && (src.name == "Vehicle:ivory" || src.name == "Vehicle:molding")
-                guard faded || detailed || src.name == "Vehicle:body", let old = src.firstMaterial,
+                guard faded || src.name == "Vehicle:body", let old = src.firstMaterial,
                       let material = old.copy() as? SCNMaterial else { return src }
-                if faded || detailed {
+                if faded {
                     let trim = SCNGeometry(sources:src.sources,elements:src.elements)
                     trim.name = src.name
-                    if faded { material.diffuse.contents = Paint.color(wear.molding) }
-                    apply(key,to:material,trimOnly:true)
+                    material.diffuse.contents = Paint.color(wear.molding)
                     trim.firstMaterial = material
                     return trim
                 }

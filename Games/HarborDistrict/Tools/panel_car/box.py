@@ -1,4 +1,4 @@
-"""Editable half-box experiment. All points are in finished vehicle metres."""
+"""Mirrored vehicle body. All points are in finished vehicle metres."""
 import math
 
 from .circles import segments
@@ -17,14 +17,29 @@ def belt_lift(style):
     return .135 if style.body == "jeep" else 0
 
 
+def inset_loop(loop, width, depth):
+    """Inset a closed polygon by a constant distance in its local surface."""
+    normal = (0, 0, 0)
+    for a, b in edges(loop):
+        normal = add(normal, cross(a, b))
+    normal = unit(normal)
+    inward = [unit(cross(normal, sub(b, a))) for a, b in edges(loop)]
+    cap = []
+    for i, point in enumerate(loop):
+        a, b = inward[i-1], inward[i]
+        offset = scale(add(a, b), width/(1+dot(a, b)))
+        cap.append(add(point, sub(offset, scale(normal, depth))))
+    return cap
+
+
 class HalfBox:
     """Named polygon loops share points by value. Leave X=0 open until mirror."""
 
-    def __init__(self, width, nose, tail, floor, belt, distant):
+    def __init__(self, width, nose, tail, floor, belt, distant, tuck=.066):
         self.distant = distant
         base = [(width, floor, nose), (0, floor, nose), (0, floor, tail), (width, floor, tail)]
         self.faces = {"floor": base[::-1], "top": base}
-        self.extrude("top", [(max(0, x-.066), belt, z) for x, _, z in base], ["front", None, "rear", "side"])
+        self.extrude("top", [(max(0, x-tuck), belt, z) for x, _, z in base], ["front", None, "rear", "side"])
 
     def extrude(self, name, cap, walls):
         loop = self.faces[name]
@@ -178,16 +193,7 @@ class HalfBox:
     def trim(self, name, rim, width, depth):
         """Inset a closed pane by a constant distance in its local surface."""
         loop = self.faces[name]
-        normal = (0, 0, 0)
-        for a, b in edges(loop):
-            normal = add(normal, cross(a, b))
-        normal = unit(normal)
-        inward = [unit(cross(normal, sub(b, a))) for a, b in edges(loop)]
-        cap = []
-        for i, point in enumerate(loop):
-            a, b = inward[i-1], inward[i]
-            offset = scale(add(a, b), width/(1+dot(a, b)))
-            cap.append(add(point, sub(offset, scale(normal, depth))))
+        cap = inset_loop(loop, width, depth)
         self.extrude(name, cap, [f"{rim}.{i}" for i in range(len(loop))])
 
     def crown(self, name, along, across, drops=(0, 0), bows=(0, 0)):
@@ -195,7 +201,7 @@ class HalfBox:
         a, b, c, d, *posts = self.faces.pop(name)
         rail = [a, *reversed(posts), d]
         span = d[2] - a[2]
-        cuts = (.5,) if self.distant or span < .36 else (.12, .5, .88)
+        cuts = (.5,) if self.distant or name == "deck" or span < .36 else (.12, .5, .88)
         for t in cuts:
             middle = a[2] + span*t
             if any(abs(p[2]-middle) < .07*span for p in rail):
@@ -252,8 +258,10 @@ class HalfBox:
                   1.8*(tail-style.longitudinal(style.rear)))
         fascia = .67
         for end, sign in ((nose, -1), (tail, 1)):
-            bend = fascia if sign < 0 else (.22 if self.distant else .52)
-            corners = (bend, 1) if self.distant else (.13, bend, 1)
+            if sign < 0:
+                corners = (fascia, 1) if self.distant else (.13, fascia, 1)
+            else:
+                corners = (1,) if self.distant else (.52, 1)
             for u in corners:
                 z = end - sign*run*u
                 if any(abs(p[2]-z) < .006 for p in rail):
@@ -307,6 +315,8 @@ class HalfBox:
             profile = [(floor, .086, -.035), (lower, .004, .81*depth),
                        (lo, -.022, depth), (hi, -.022, depth),
                        (cap-.026, -.012, depth-.024), (cap, .018, 0)]
+            if self.distant:
+                profile.pop(-2)
             return [offset(h, tuck*t, reach*t*(2-t)) for h, tuck, reach in profile] + shoulder
 
         columns = [column(p) for p in perimeter]
@@ -325,19 +335,19 @@ class HalfBox:
                 key = name
                 if name != "side" and j == 2:
                     key = "molding"
-                elif name != "side" and j < 5:
+                elif name != "side" and j < (4 if self.distant else 5):
                     key += "Bumper"
                 elif nose+fascia*run-.006 <= perimeter[i][2] and i < len(perimeter)-len(ends[1]):
                     # The front atlas wraps around the forward-facing bend.
                     key = "side"
                 self.faces[f"{key}.{i}.{j}"] = [a[j], a[j+1], b[j+1], b[j]]
 
-    def wheel_well(self, name, axle, radius, inside, steps):
+    def wheel_well(self, name, axle, radius, inside, steps, *, opening=None, flare=True):
         """Replace one shared rocker edge with a round lip and a floor notch."""
         x, floor, _ = self.faces["side"][0]
         a, b = next((a, b) for a, b in edges(self.faces["floor"])
                     if a[0] == b[0] == x and a[2] < axle < b[2])
-        r = radius * ARCH_RADIUS / RADIUS
+        r = opening or radius * ARCH_RADIUS / RADIUS
         start, end = (x, floor, axle-r), (x, floor, axle+r)
         lip = [start]
         for i in range(steps+1):
@@ -347,7 +357,7 @@ class HalfBox:
         liner = [(inside, y, z) for _, y, z in lip]
         outer = lip
         feet = [start, liner[0], liner[-1], end]
-        if not self.distant:
+        if flare and not self.distant:
             for j, (dr, dx) in enumerate(((.017, .014), (.046, 0))):
                 ring = [(x+dx, floor if y == floor else radius+(y-radius)*(1+dr/r),
                          axle+(z-axle)*(1+dr/r)) for _, y, z in lip]
@@ -387,6 +397,36 @@ class HalfBox:
                 loop = loop[:k+1]
             side = loop
         self.faces["side"] = side
+
+    def split(self, name, axis, station, before):
+        """Divide a panel across two edges, sharing both cuts with its neighbours."""
+        loop = self.faces.pop(name)
+        station = next((p[axis] for p in loop if math.isclose(p[axis], station)), station)
+        low, high = [], []
+        for a, b in edges(loop):
+            if a[axis] <= station:
+                low.append(a)
+            if a[axis] >= station:
+                high.append(a)
+            if min(a[axis], b[axis]) < station < max(a[axis], b[axis]):
+                point = list(lerp(a, b, (station-a[axis])/(b[axis]-a[axis])))
+                point[axis] = station
+                point = tuple(point)
+                self.replace_edge(b, a, [point])
+                low.append(point)
+                high.append(point)
+        if len(low) >= 3:
+            self.faces[before] = low
+        if len(high) >= 3:
+            self.faces[name] = high
+
+    def doors(self, style, floor):
+        """Carry the window posts down the skin to the wheel lips and fixed sill."""
+        self.split("rocker.side.1", 1, floor+.09, "rocker.fixed")
+        for i, cut in enumerate(style.cuts):
+            for name in ("side", "molding.side.0", "molding.side.1", "rocker.side.0", "rocker.side.1"):
+                if name in self.faces:
+                    self.split(name, 2, style.longitudinal(cut), f"{name}.cut{i}")
 
     def mirror(self):
         """Index the seam once and reverse the reflected face winding."""
@@ -452,6 +492,7 @@ def car(style, distant=False):
     for name, (track, radius, axle) in zip(("frontWell", "rearWell"), centers[1::2]):
         body.wheel_well(name, axle, radius, track - width/2 - .025, steps)
     body.molding()
+    body.doors(style, floor)
     return body.mirror()
 
 

@@ -4,13 +4,11 @@ from functools import cached_property
 import math
 
 from panel_car_lamps import FACES
-from .vectors import add, clamp, lerp
-from .circles import arc_step
+from .vectors import clamp
 
 WHEEL_Z = (-1.32, 1.24)
 RADIUS = .34
 ARCH_RADIUS = .385
-ARCH_EDGES = tuple(z+s*ARCH_RADIUS for z in WHEEL_Z for s in (-1,1))
 UPPER_SCALE = .90
 DOOR_CUTS=(-.89,.11,1.19)
 # Last beltline station under the rear glass in the reference chassis.
@@ -216,10 +214,6 @@ class BodyStyle:
         base,run,rise=self.lift(z)
         return y-rise*clamp((y-base)/(run+rise))
 
-    def sill(self,z):
-        """Keep 105 mm of fixed rocker beneath the moving door."""
-        return max(.367,self.arch(z))
-
     def sedan_post_start(self):
         rear=self.rear-self.backlight_run
         return self.station(self.longitudinal(rear)-.78*self.rear_pillar)
@@ -228,15 +222,6 @@ class BodyStyle:
         w=self.roof_width*.5*1.868/self.width
         h=self.roof_height-.054
         return (w,h,self.cuts[0]+self.windshield_run),(w+.018,h-.003,self.rear-self.backlight_run)
-
-    def trim_rows(self):
-        # A rolled metal blade below a projecting black insert. The two
-        # bevels return into the paint along the doors and wheel openings.
-        lo=self.molding_height-self.molding_width*.5
-        hi=self.molding_height+self.molding_width*.5
-        return ((lo-.077,0),(lo,0),(lo+.009,self.molding_depth),
-                (hi-.009,self.molding_depth),(hi,0),(hi+.019,0))
-
 
 # Body half-width and beltline read as broad planar facets with a modest
 # tuck, not a chamfered cuboid. z<0 is the front.
@@ -268,24 +253,6 @@ def wheel_distance(z):
     return min(abs(z-a) for a in WHEEL_Z)
 
 
-def flank_x(z,y):
-    width,belt=section(z)
-    shoulder=belt-.136
-    return width-.003-.094*((shoulder-y)/(shoulder-.262))**2
-
-
-def side(z,s,low=.262):
-    w,b=section(z)
-    # Cut the opening out of a continuous curved flank. Every row below
-    # the shoulder samples the same cross-section, even at the arch crown.
-    shoulder=b-.136
-    flank=[]
-    for f in (0,.33,.67,1):
-        y=low+(shoulder-low)*f
-        flank.append((s*flank_x(z,y),y,z))
-    return flank+[(s*(w-.014),b-.032,z),(s*(w-.052),b,z)]
-
-
 def bowed(row,reach):
     """Sweep the centre of a transverse section out towards the bumper."""
     width=abs(row[0][0])
@@ -293,7 +260,8 @@ def bowed(row,reach):
 
 
 def deck(z,sculpt=False):
-    x,y,_=side(z,1)[-1]
+    width,y=section(z)
+    x=width-.052
     distance=min(z-SECTIONS[0][0],SECTIONS[-1][0]-z)
     row=crown(x,y,z,.041*clamp(distance/.26))
     if sculpt and distance>0:
@@ -307,198 +275,3 @@ def deck(z,sculpt=False):
         row[2]=row[3]
         row[4]=row[3]
     return bowed(row,math.copysign(.035*clamp(distance/.32),z))
-
-
-def side_x_at(z,y):
-    profile=side(z,1)
-    for a,b in zip(profile,profile[1:]):
-        if y <= b[1]:
-            return a[0]+(b[0]-a[0])*clamp((y-a[1])/max(.001,b[1]-a[1]))
-    return profile[-1][0]
-
-
-def trimmed_side(style,z,s,lod=False):
-    low=style.arch(z)
-    profile=side(z,s,low)
-    if lod:
-        profile[3]=profile[5]
-    # Merge the extra rows into a single flank vertex above the wheels.
-    # A full-height end on each side of the arch keeps the molding square.
-    if low>.262:
-        trim=[profile[3]]*len(style.trim_rows())
-    else:
-        taper=0 if style.body=="van" else clamp((wheel_distance(z)-ARCH_RADIUS)/.024)
-        trim=[(s*(flank_x(z,y)+d*taper),y,z) for y,d in style.trim_rows()]
-    # The bevel reads on the heavy 4x4 molding. Elsewhere two edges
-    # suffice. Coincident rows share a vertex in the indexed skin.
-    if style.body!="jeep" or abs(z)>.6:
-        trim[1]=trim[2]
-        trim[4]=trim[3]
-    if style.body=="van":
-        trim=[trim[0]]*6
-    if style.body!="van":
-        trim[0]=trim[1]
-        trim[5]=trim[4]
-    profile[2]=profile[3]
-    profile[4]=profile[5]
-    if style.cuts[0]<=z<=style.cuts[-1]:
-        y=style.sill(z)
-        trim[0]=(s*flank_x(z,y),y,z)
-    if style.passenger and not lod:
-        # Return the side sheet under a rolled shoulder between the wheels.
-        # The two rows coincide at the ends of the car.
-        shoulder=profile[3]
-        profile[4]=shoulder
-        if WHEEL_Z[0]<=z<=WHEEL_Z[1]:
-            x,y,_=shoulder
-            lower=(x-s*.014,y-.043,z)
-            trim=[lower if p==shoulder else p for p in trim]
-            profile[2]=profile[3]=lower
-    return [profile[0],*trim,*profile[2:]]
-
-
-
-@dataclass(frozen=True)
-class Layout:
-    style: BodyStyle
-    roof: list
-    corners: dict
-    split: int
-    hinges: list
-    wheels: tuple
-    graphic: tuple
-
-    @property
-    def extended(self):
-        return self.split < len(self.roof)-1
-
-    @property
-    def solid_quarter(self):
-        return self.style.cargo or (self.style.body=="sedan" and self.style.doors==4)
-
-
-def resolve(style):
-    rear=style.rear
-    # Each opening shares its post and roof vertices with its neighbours.
-    start,end=style.roof_ends()
-    middle=style.cuts[1]
-    # Reserve straight sections between the bends even on a short roof.
-    span=end[2]-start[2]
-    run=min(.17,style.door_corner_run/span)
-    # The post sits on the latch line from sill to roof. Both doors
-    # meet the same straight rail at right angles.
-    joint=(middle-start[2])/span
-    extended=rear>style.cuts[-1]
-    sedan_post=style.body=="sedan" and style.doors==4
-    profile=[(0,.022),(run,.034),(joint-run/2,.054),(joint,.054)]
-    if style.doors==4:
-        door_end=style.cuts[-1]
-        if sedan_post:
-            door_end=style.sedan_post_start()
-        last=(door_end-start[2])/span
-        profile.extend([(joint+run/2,.054),(last-run,.042 if extended else .034),
-                        (last,.041 if extended else 0)])
-    if style.doors==4:
-        profile[2]=profile[4]=profile[3]
-    split=len(profile)-1
-    if extended:
-        if not sedan_post:
-            profile.append(((profile[-1][0]+1)/2,.035))
-        profile.append((1,.022))
-    roof=[crown(*lerp(start,end,t),rise) for t,rise in profile]
-    if style.passenger:
-        # The roof rails follow the same gentle arc as the centre line.
-        for row,(t,_) in zip(roof,profile):
-            for i in (0,-1):
-                x,y,z=row[i]
-                row[i]=(x,y+.016*4*t*(1-t),z)
-    roof[0]=bowed(roof[0],-.032)
-    roof[-1]=bowed(roof[-1],.032)
-    # Roll the metal inward above each post. Keep the original intersection
-    # as a tangent control point so the seal flows into the straight rail.
-    corners={}
-    for i in range(0,split+1,3):
-        for s,j in ((-1,0),(1,-1)):
-            corners[i,s]=roof[i][j]
-            if i not in (0,split) or (style.passenger and i==split and extended):
-                continue
-            roof[i][j]=add(roof[i][j],(-s*.030,0,0))
-
-    cowl=style.cuts[0]
-    hinges=[]
-    if style.body!="van":
-        hinges.append(dict(name="hood",pivot=[0,*style.fit(deck(cowl)[3])[1:]],axis=[1,0,0],radians=1.04))
-    for s in (-1,1):
-        for z in style.cuts[:-1]:
-            hinges.append(dict(name=style.door(s,z),pivot=style.fit((s*.898,.8,z)),axis=[0,1,0],radians=s*1.08))
-
-    return Layout(style,roof,corners,split,hinges,style.wheels(),style.sign())
-
-
-@dataclass(frozen=True)
-class Stations:
-    # Only the arch lip needs the full curve. The upper flank, glass and
-    # decks share sparse columns at changes of shape and panel boundaries.
-    belt: tuple
-    lip: tuple
-    lod: bool
-
-    # At each end of a well, the two molding edges land on the lip.
-    trim: tuple
-
-    def rows(self,style,s):
-        columns={z:trimmed_side(style,z,s,self.lod) for z in self.belt}
-        if style.passenger and not self.lod:
-            # Very short runs between a wheel station and a pillar add
-            # no curvature. Stop them below the shoulder, at the liner.
-            for z in WHEEL_Z+ARCH_EDGES:
-                row=columns[z]
-                cut=min(style.cuts,key=lambda q:abs(q-z))
-                if 0<abs(cut-z)<.065:
-                    old=row[8]
-                    row[:9]=[columns[cut][8] if p==old else p for p in row[:9]]
-                    row[9]=columns[cut][9]
-        for z in self.lip:
-            if z in columns:
-                continue
-            axle=min(WHEEL_Z,key=lambda a:abs(a-z))
-            anchor=min((a for a in self.belt if abs(a-axle)<=ARCH_RADIUS+1e-6),key=lambda a:abs(a-z))
-            foot=side(z,s,style.arch(z))[0]
-            columns[z]=[foot]*8+columns[anchor][8:]
-        for edge,lower,upper in self.trim:
-            for z in self.lip:
-                if not min(edge,upper)<z<max(edge,upper):
-                    continue
-                row=columns[z]
-                if abs(z-edge)<abs(lower-edge):
-                    row[2:4]=columns[edge][2:4]
-                row[4:8]=[columns[edge][4]]*4
-        return columns
-
-
-def sample_stations(style,lod):
-    belt={min(SECTIONS[2][0],style.cuts[0]),SECTIONS[-3][0],*style.cuts,style.rear}
-    belt.update(WHEEL_Z+ARCH_EDGES)
-    lip=set(belt)
-    step=arc_step(style.tire_radius*ARCH_RADIUS/RADIUS,lod)
-    trim=[]
-    for axle in WHEEL_Z:
-        for sign in (-1,1):
-            edge=axle+sign*ARCH_RADIUS
-            lip.add(axle+sign*ARCH_RADIUS*math.cos(math.radians(5)))
-            if style.body=="van":
-                continue
-            # Intersect the actual strip with the scaled wheel circle.
-            def crossing(y):
-                rise=y+style.tire_radius-2*RADIUS
-                sine=rise*RADIUS/(style.tire_radius*ARCH_RADIUS)
-                return axle+sign*ARCH_RADIUS*math.sqrt(1-sine*sine)
-            lower,upper=[crossing(style.trim_rows()[i][0]) for i in (2,3)]
-            trim.append((edge,lower,upper))
-            lip.update((lower,upper))
-        angles=sorted(math.asin((z-axle)/ARCH_RADIUS) for z in lip if abs(z-axle)<ARCH_RADIUS)
-        for a,b in zip(angles,angles[1:]):
-            steps=math.ceil((b-a)/step)
-            for i in range(1,steps):
-                lip.add(axle+ARCH_RADIUS*math.sin(a+(b-a)*i/steps))
-    return Stations(tuple(sorted(belt)),tuple(sorted(lip)),lod,tuple(trim))

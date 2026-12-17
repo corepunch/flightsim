@@ -1,8 +1,9 @@
 """Body-specific trim and mirrors."""
 import math
-from . import trail
+from .box import belt_lift
+from .vectors import lerp
 from .circles import segments
-from .layout import SECTIONS, UPPER_SCALE, section, side_x_at
+from .layout import SECTIONS, UPPER_SCALE, deck
 
 
 def utility_trim(mesh,lod):
@@ -24,7 +25,7 @@ def utility_trim(mesh,lod):
             running_board(mesh,s)
     spare(mesh)
     if style.short_4x4 and not lod:
-        trail.hardware(mesh)
+        hardware(mesh)
 
 
 def running_board(mesh,s):
@@ -72,8 +73,8 @@ def mirror(mesh,s):
     cowl=style.longitudinal(style.cuts[0])
     z=style.station(cowl+(.29 if style.body=="van" else .22))
     mesh.panel=style.door(s,z)
-    belt=section(z)[1]
-    x=side_x_at(z,belt-.018)
+    belt=.965+belt_lift(style)/UPPER_SCALE
+    x=.895
     def point(dx,dy,dz):
         return (s*(x+dx),belt+dy,style.station(style.longitudinal(z)+dz))
     mount=[point(-.027,-.03,t) for t in (-.033,.033)]
@@ -84,10 +85,10 @@ def mirror(mesh,s):
     outline=[(-.100,-.043),(.092,-.038),(.092,.038),(-.100,.043)]
     cap=[point(.141+a*.78,.057+b*.69,-.045) for a,b in outline]
     rim=[point(.141+a,.057+b,.045) for a,b in outline]
-    mesh.polygon("paint",cap,(0,0,-1))
+    mesh.polygon("molding",cap,(0,0,-1))
     for i,(a,b) in enumerate(outline):
         c,d=outline[i-1]
-        mesh.polygon("paint",(cap[i-1],cap[i],rim[i],rim[i-1]),(s*(b-d),c-a,0))
+        mesh.polygon("molding",(cap[i-1],cap[i],rim[i],rim[i-1]),(s*(b-d),c-a,0))
     mesh.polygon("chrome",rim,(0,0,1))
     mesh.panel=None
 
@@ -97,3 +98,28 @@ def exterior_trim(mesh,lod):
     if not lod:
         for s in (-1,1):
             mirror(mesh,s)
+
+
+def hardware(mesh):
+    style=mesh.style
+    nose=SECTIONS[0][0]-style.bumper_depth
+    cowl=deck(style.cuts[0])
+    for s in (-1,1):
+        # The back of each rubber guard sits inside the blade.
+        profile=[(.45,nose+.046),(.464,nose-.047),(.622,nose-.04),(.58,nose+.065)]
+        sides=[]
+        for sign in (-1,1):
+            side=[(s*.384+sign*.046,y,z) for y,z in profile]
+            mesh.polygon("rubber",side,(sign,0,0))
+            sides.append(side)
+        left,right=sides
+        for i,out in enumerate(((0,-1,0),(0,0,-1),(0,1,0))):
+            mesh.polygon("rubber",(left[i],right[i],right[i+1],left[i+1]),out)
+
+        # Park the blades above the moving lid. Follow the bowed cowl so
+        # both spindles enter the painted strip below the windshield.
+        def wiper(x,h):
+            origin=lerp(cowl[3],cowl[0 if s<0 else -1],x)
+            return (origin[0],origin[1]+h,origin[2]+h*.19-.012)
+        for a,b,y,h,width in ((.81,.41,.023,.14,.018),(.09,.74,.145,.12,.021)):
+            mesh.polygon("rubber",(wiper(a,y),wiper(b,h),wiper(b,h+width),wiper(a,y+width)),(0,0,-1))

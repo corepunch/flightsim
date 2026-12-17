@@ -1,29 +1,8 @@
 """Cabin fittings and mechanical surfaces behind the moving panels."""
 import math
-from .layout import UPPER_SCALE, WHEEL_Z, crown, deck, section, side
+from .layout import UPPER_SCALE, WHEEL_Z, crown, deck, section
 from .vectors import add, unit
 from .mesh import strip
-
-def engine_bay(mesh):
-    # The bay texture follows the raised cam cover and the lower side trays.
-    # Orient its radiator edge toward the nose and its firewall toward the cab.
-    cowl=mesh.style.cuts[0]
-    rear=deck(cowl)[3][2]-.038
-    def bay(u,v):
-        lift=.105 if .33<=u<=.75 and .10<=v<=.80 else 0
-        return (1.45*(.5-u),.778+lift,rear-(rear+2.2)*v)
-    us=vs=(0,1) if mesh.distant else (0,.4,.69,1)
-    for u,r in zip(us,us[1:]):
-        for v,b in zip(vs,vs[1:]):
-            mesh.polygon("engine",(bay(u,b),bay(r,b),bay(r,v),bay(u,v)),(0,1,0),crop=(u,v,r,b))
-    # Box in the radiator, inner fenders and firewall, including the cowl
-    # beneath the windshield. Neither footwell opens onto the engine bay.
-    for s in (-1,1):
-        x=s*.725
-        mesh.polygon("rubber",[(x,.778,-2.2),(x,.778,rear),(s*.82,.844,rear),(s*.82,.844,-2.2)],(0,1,0))
-    mesh.polygon("rubber",[(-.82,.844,-2.2),(.82,.844,-2.2),(.725,.778,-2.2),(-.725,.778,-2.2)],(0,0,1))
-    wall(mesh,rear,.425,section(rear)[1]-.010,.82)
-
 
 def wall(mesh,z,low,high,x):
     mesh.polygon("rubber",[(-x,low,z),(x,low,z),(x,high,z),(-x,high,z)],(0,0,1))
@@ -100,7 +79,8 @@ def interior(mesh,lod):
         # Fit the seats behind the chord between the posts. The bow of
         # the glass adds clearance towards the centre of the car.
         _,rail=mesh.style.roof_ends()
-        _,belt,z=side(style.rear,1)[-1]
+        z=style.rear
+        belt=section(z)[1]
         slope=(z-rail[2])/(rail[1]-belt)
         def limit(height):
             return z-.013-slope*(height+.55*.013-belt)-.032/UPPER_SCALE*math.hypot(1,slope)

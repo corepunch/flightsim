@@ -5,52 +5,16 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import json
 from pathlib import Path
-import runpy
 
 from PIL import ImageChops
 
-from panel_car.box import car, edges, triangles
+from panel_car.box import car, edges
+from panel_car.box_asset import export, lineup
 from panel_car.box_cabin import Cabin
 from panel_car.box_detail import Selection
 from panel_car.box_paint import PAINTS, Paint, SIZE, TILES
 from panel_car.layout import BodyStyle
 from panel_car.vectors import cross, dot
-
-
-def mesh_group(name):
-    if name.startswith("molding."):
-        return "molding"
-    if name.startswith("trim."):
-        return "windowTrim"
-    if name.startswith("glass."):
-        return "glass"
-    if name == "floor" or name.startswith(("frontWell", "rearWell")):
-        return "liner"
-    return "body"
-
-
-def export(vertices, faces, paint):
-    """Keep polygon names and per-corner UVs. Reflect the same diagonals on both sides."""
-    polygons = []
-    meshes = {}
-    for (name, side), indices in faces.items():
-        if side < 0:
-            continue
-        points = [vertices[i] for i in indices]
-        cuts = list(triangles(points))
-        group = mesh_group(name)
-        # Keep the seals independently selectable while sharing the rub strip material.
-        material = "molding" if group == "windowTrim" else group
-        for sign in (1, -1):
-            loop = faces[name, sign]
-            n = len(loop)
-            tris = cuts if sign > 0 else [(n-1-k, n-1-j, n-1-i) for i, j, k in cuts]
-            face = dict(name=name, side=sign, material=material, vertices=loop, triangles=tris)
-            if face["material"] == "body":
-                face["uv"] = [paint.uv(name, vertices[i]) for i in loop]
-            meshes.setdefault(group, []).append(len(polygons))
-            polygons.append(face)
-    return dict(positions=vertices, polygons=polygons, meshes=meshes)
 
 
 def check(mesh, distant):
@@ -118,7 +82,7 @@ def check(mesh, distant):
     heights = [(min(points[i][1] for i in f["vertices"]),
                 max(points[i][1] for i in f["vertices"])) for f in strips]
     assert len(set(heights)) == 1
-    assert sum(f["name"].startswith("molding.side.") for f in strips) == 6
+    assert {f["name"].split(".")[2] for f in strips if f["name"].startswith("molding.side.")} == {"0", "1", "2"}
 
     for face in mesh["polygons"]:
         name = face["name"]
@@ -238,7 +202,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Optional directory for experimental JSON and PNG files")
     args = parser.parse_args()
-    lineup = runpy.run_path(str(Path(__file__).with_name("cook-panel-sedan.py")))["lineup"]
     check_modifiers()
     print("Profile body-near body-far cabin-near cabin-far procedural")
     profiles = [("harbor-panel-sedan", BodyStyle()), *lineup()]

@@ -35,19 +35,5 @@ def clamp(t):
     return max(0, min(1, t))
 
 
-def arc(start,corner,end,steps):
-    """Quadratic fillet tangent to the post and the roof rail."""
-    points=[]
-    for i in range(steps+1):
-        t=i/steps
-        points.append(lerp(lerp(start,corner,t),lerp(corner,end,t),t))
-    return points
-
-
 def along(origin,target,run):
     return add(origin,scale(unit(sub(target,origin)),run))
-
-
-def bilinear(quad,u,v):
-    a,b,c,d=quad
-    return lerp(lerp(a,b,u),lerp(d,c,u),v)

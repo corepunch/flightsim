@@ -1,4 +1,4 @@
-"""Additional mirrored lamp strips for the optional Harbor vehicle pack."""
+"""Mirrored lamp strips for the Harbor vehicle atlas."""
 from PIL import Image, ImageDraw
 
 FACES=("touring","sport","city","utility","trail")
@@ -49,10 +49,3 @@ def lamps(face):
                 color=(1.34,.66,.12) if amber and d<=.88 else (.94,.99,1.04)
                 image.putpixel((x,y),tuple(min(255,round(value*c)) for c in color))
     return image
-
-
-def cook_fronts(path):
-    atlas=Image.new("RGB",(256,256),"#11161b")
-    for row,face in enumerate(FACES):
-        atlas.paste(lamps(face),(4,4+48*row))
-    atlas.save(path,quality=94,subsampling=0,optimize=True)
