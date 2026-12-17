@@ -141,10 +141,16 @@ import CoreGraphics
         precondition(detail(restored.near) === factory)
         // The two doors share paint UVs. Only the struck half should change.
         p.setDamage(CarDamage(rawValue:5 << CarDamage.Zone.frontLeftDoor.rawValue),model:.sedan,on:restored)
-        let doors = detail(restored.near)
-        let bytes = pixels(doors)
-        let side = 96*doors.bytesPerRow
-        precondition(bytes.prefix(side) != bytes.dropFirst(256*doors.bytesPerRow).prefix(side))
+        func sides(_ root: SCNNode) -> (left: Data, right: Data) {
+            let map = detail(root), stride = map.bytesPerRow
+            let bytes = pixels(map)
+            return (bytes.subdata(in:0..<96*stride),bytes.subdata(in:256*stride..<352*stride))
+        }
+        let leftHit = sides(restored.near)
+        p.setDamage(CarDamage(rawValue:5 << CarDamage.Zone.frontRightDoor.rawValue),model:.sedan,on:restored)
+        let rightHit = sides(restored.near)
+        precondition(leftHit.left != leftHit.right && rightHit.left != rightHit.right)
+        precondition(leftHit.right == rightHit.left)
         precondition(glass(restored.near).firstMaterial === glass(teal.near).firstMaterial)
         var roof = CarDamage()
         roof.strikeRoof(deltaSpeed:10)
@@ -318,6 +324,11 @@ import CoreGraphics
                     precondition(group.childNodes.contains { $0.geometry?.name == "Vehicle:amber" })
                     precondition(group.childNodes.contains { abs($0.simdOrientation.angle)>1 })
                 }
+                art.setDamage(damage,model:model,on:mounted)
+                precondition(detail(mounted.near) === detail(mounted.far))
+                let strip = mounted.near.childNodes.first { $0.geometry?.name == "Vehicle:fascia" }!
+                let lamps = strip.geometry!.firstMaterial!.diffuse.contents as! CGImage
+                precondition(lamps.width == 248 && lamps.height == 40)
             }
             for model in profiles {
                 let art = try VehicleArt(directory:directory,profile:model,library:library)

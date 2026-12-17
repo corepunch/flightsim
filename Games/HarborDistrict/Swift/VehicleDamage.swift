@@ -219,8 +219,14 @@ final class ImpactFinish {
         self.model = model
     }
 
+    private func hits(rear: Bool) -> (middle: Int, left: Int, right: Int) {
+        rear ? (damage[.tail],damage[.leftRear],damage[.rightRear])
+             : (damage[.nose],damage[.leftFront],damage[.rightFront])
+    }
+
     // Chart coordinates follow the cooker's top-left origin.
-    private func stamp(_ image: CGImage, on canvas: CGContext, in rect: CGRect, opacity: CGFloat, clip: CGRect) {
+    private func stamp(_ image: CGImage, on canvas: CGContext, in rect: CGRect,
+                       opacity: CGFloat, clip: CGRect, reverse: Bool = false) {
         guard opacity > 0 else { return }
         func flipped(_ rect: CGRect) -> CGRect {
             CGRect(x:rect.minX,y:CGFloat(canvas.height)-rect.maxY,width:rect.width,height:rect.height)
@@ -229,7 +235,12 @@ final class ImpactFinish {
         canvas.clip(to:flipped(clip))
         canvas.setAlpha(opacity)
         canvas.interpolationQuality = .none
-        canvas.draw(image,in:flipped(rect))
+        let target = flipped(rect)
+        if reverse {
+            canvas.translateBy(x:0,y:2*target.midY)
+            canvas.scaleBy(x:1,y:-1)
+        }
+        canvas.draw(image,in:target)
         canvas.restoreGState()
     }
 
@@ -239,10 +250,10 @@ final class ImpactFinish {
         canvas.fill(CGRect(x:0,y:0,width:256,height:256))
         for rear in [false,true] {
             let y = rear ? 128 : 0
-            let middle = damage[rear ? .tail : .nose]
+            let hit = hits(rear:rear)
             for right in [false,true] {
-                let corner = rear ? damage[right ? .rightRear : .leftRear] : damage[right ? .rightFront : .leftFront]
-                let stress = max(middle,corner,2*damage.roof)
+                let corner = right ? hit.right : hit.left
+                let stress = max(hit.middle,corner,2*damage.roof)
                 stamp(stamps.crack,on:canvas,in:CGRect(x:0,y:y,width:256,height:128),
                       opacity:min(1,CGFloat(stress-2)/3),
                       clip:CGRect(x:right ? 128 : 0,y:y,width:128,height:128))
@@ -252,8 +263,7 @@ final class ImpactFinish {
     }
 
     private func end(_ canvas: CGContext, rear: Bool, chart: CGRect) {
-        let middle = damage[rear ? .tail : .nose]
-        let left = damage[rear ? .leftRear : .leftFront], right = damage[rear ? .rightRear : .rightFront]
+        let (middle,left,right) = hits(rear:rear)
         func mark(_ level: Int, _ x: CGFloat, _ width: CGFloat) {
             let rect = CGRect(x:chart.minX+(x-width/2)*chart.width,y:chart.minY+chart.height*0.12,
                               width:chart.width*width,height:chart.height)
@@ -275,18 +285,21 @@ final class ImpactFinish {
             let top = CGRect(x:0,y:offset+96,width:256,height:64)
             func mark(_ level: Int, _ chart: CGRect, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
                 let rect = CGRect(x:x-w/2,y:chart.minY+y-h/2,width:w,height:h)
-                stamp(stamps.scrape,on:canvas,in:rect,opacity:CGFloat(level)/7,clip:chart)
+                // Unfold a single stroke across the centerline of a mirrored
+                // deck so a head-on impact doesn't leave twin patterns.
+                stamp(stamps.scrape,on:canvas,in:rect,opacity:CGFloat(level)/7,clip:chart,reverse:right)
             }
             for rear in [false,true] {
-                let middle = damage[rear ? .tail : .nose]
-                let corner = rear ? damage[right ? .rightRear : .leftRear] : damage[right ? .rightFront : .leftFront]
-                mark(max(corner,middle/2),side,rear ? 240 : 16,65,68,46)
-                mark(max(corner,middle),top,rear ? 231 : 25,corner > middle ? 52 : 18,74,78)
+                let hit = hits(rear:rear)
+                let corner = right ? hit.right : hit.left
+                mark(max(corner,hit.middle/2),side,rear ? 240 : 16,65,68,46)
+                mark(hit.middle,top,rear ? 231 : 25,2,76,122)
+                mark(corner,top,rear ? 236 : 20,52,68,76)
                 let door = rear ? damage[right ? .rearRightDoor : .rearLeftDoor] : damage[right ? .frontRightDoor : .frontLeftDoor]
                 let z = CarDamage.pillar(model)+(rear ? 0.54 : -0.54)
                 mark(door,side,128+126*CGFloat(z/model.halfSize.y),61,82,52)
             }
-            mark(2*damage.roof,top,128,26,118,86)
+            mark(2*damage.roof,top,128,2,118,132)
         }
         end(canvas,rear:false,chart:CGRect(x:0,y:160,width:128,height:96))
         end(canvas,rear:true,chart:CGRect(x:128,y:160,width:128,height:96))
