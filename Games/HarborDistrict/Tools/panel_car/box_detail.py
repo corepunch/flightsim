@@ -59,11 +59,7 @@ def details(paint, tile):
         return Selection(loop for name, loop in paint.loops.items()
                          if any(name == n or name.startswith(n+".") for n in names))
 
-    def band(y, width, finish):
-        strip = Lines([((left, y), (right, y))]).trim(width)
-        yield finish, strip.emboss(.014, .012)
-
-    left, right, bottom, _ = paint.bounds[tile]
+    _, _, bottom, _ = paint.bounds[tile]
     if tile == "side":
         # The outer lip is the limit for the door cuts.
         arches = [select("lip."+well+".1").outer() for well in ("frontWell", "rearWell")]
@@ -81,7 +77,7 @@ def details(paint, tile):
             latch, hinge = sill[:2]
             cuts.update((hinge, latch))
             # Intersect the sill with the straight rocker segments between wells.
-            for (x, y), (u, v) in edges(paint.loops["side"]):
+            for (x, y), (u, v) in select("rocker").outer().lines:
                 if y == v == bottom:
                     a, b = max(hinge[0], min(x, u)), min(latch[0], max(x, u))
                     if b > a:
@@ -96,8 +92,6 @@ def details(paint, tile):
 
         seams.extend(((z, clearance(z)), (z, y)) for z, y in sorted(cuts))
         yield "#15171ba0", Lines(seams).trim(paint.style.door_gap).emboss(-.003, .003)
-        yield from band(paint.style.fit((0, paint.style.molding_height, 0))[1],
-                        paint.style.molding_width, "#37383c")
         centers, _ = paint.style.wheels()
         for axle, sign, color in ((centers[0], -1, "#ff9b24"), (centers[2], 1, "#ec3824")):
             z = axle[2]+sign*(paint.style.overhang-.18)

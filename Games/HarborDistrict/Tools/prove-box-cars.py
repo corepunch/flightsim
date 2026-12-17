@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 
 from panel_car.box import car, edges, triangles
+from panel_car.box_cabin import Cabin
 from panel_car.box_detail import Selection
 from panel_car.box_paint import PAINTS, Paint, SIZE
 from panel_car.layout import BodyStyle
@@ -15,6 +16,8 @@ from panel_car.vectors import cross, dot
 
 
 def material(name):
+    if name.startswith("molding."):
+        return "molding"
     if name.startswith("trim."):
         return "windowTrim"
     if name.startswith("glass."):
@@ -51,7 +54,7 @@ def check(mesh):
     points = mesh["positions"]
     counts = Counter()
     volume = 0
-    assert set(mesh["meshes"]) == {"body", "glass", "windowTrim", "liner"}
+    assert set(mesh["meshes"]) == {"body", "glass", "windowTrim", "liner", "molding"}
     for face in mesh["polygons"]:
         loop = face["vertices"]
         assert len(face["triangles"]) == len(loop)-2
@@ -70,13 +73,34 @@ def check(mesh):
     assert all(a != b and count == counts[b, a] == 1 for (a, b), count in counts.items())
     assert len(points) - len(counts)//2 + len(counts)//3 == 2
 
-    # Glass borders only the trim or its mirrored half across the centre.
+    # Interior edges of a curved pane join its own cells. Only the seal
+    # may border the outside of a pane.
     neighbors = {edge: face["material"] for face in mesh["polygons"]
                  for edge in edges(face["vertices"])}
     for index in mesh["meshes"]["glass"]:
         for a, b in edges(mesh["polygons"][index]["vertices"]):
-            center = points[a][0] == points[b][0] == 0
-            assert neighbors[b, a] == ("glass" if center else "windowTrim")
+            if points[a][0] == points[b][0] == 0:
+                assert neighbors[b, a] == "glass"
+            else:
+                assert neighbors[b, a] in ("glass", "windowTrim")
+
+    # The centre of each pane projects beyond both the jambs and the
+    # straight chord from its sill to its header.
+    for pane, sign in (("windshield", -1), ("backlight", 1)):
+        cells = [f for f in mesh["polygons"] if f["name"].startswith("glass."+pane+".")]
+        vertices = {points[i] for face in cells for i in face["vertices"]}
+        bottom, mid, top = sorted((y, z) for x, y, z in vertices if x == 0)
+        t = (mid[0]-bottom[0])/(top[0]-bottom[0])
+        assert sign*(mid[1] - ((1-t)*bottom[1] + t*top[1])) > .025
+        middle = {points[i] for f in cells if f["name"].split(".")[2] == "0"
+                  for i in f["vertices"][2:]}
+        assert sign*mid[1] - min(sign*z for _, _, z in middle) > .05
+
+    strips = [mesh["polygons"][i] for i in mesh["meshes"]["molding"]]
+    heights = [(min(points[i][1] for i in f["vertices"]),
+                max(points[i][1] for i in f["vertices"])) for f in strips]
+    assert len(set(heights)) == 1
+    assert sum(f["name"].startswith("molding.side.") for f in strips) == 6
 
     for face in mesh["polygons"]:
         name = face["name"]
@@ -127,6 +151,17 @@ def prove(name, style, output):
     paint = Paint(style, *near)
     meshes = [export(*level, paint) for level in (near, car(style, distant=True))]
     counts = [check(mesh) for mesh in meshes]
+    cabin_counts = []
+    for distant, mesh in zip((False, True), meshes):
+        parts = list(Cabin(style, distant).parts.values())
+        assert {p["material"] for p in parts} == {"rubber", "interior"}
+        for part in parts:
+            assert len(part["normals"]) == len(part["positions"])
+            assert 3*len(part["uvs"]) == 2*len(part["positions"])
+            assert 0 <= min(part["indices"]) <= max(part["indices"]) < len(part["positions"])//3
+        mesh["cabin"] = parts
+        cabin_counts.append(sum(len(p["indices"])//3 for p in parts))
+    assert 0 < cabin_counts[1] < cabin_counts[0]
     assert counts[1] < counts[0] <= 1500
     if output:
         folder = output/name
@@ -144,9 +179,14 @@ def prove(name, style, output):
             image.save(folder/filename)
     assert len(textures) == 16
     if output:
-        data = dict(near=meshes[0], far=meshes[1], paints=finishes)
+        data = dict(near=meshes[0], far=meshes[1], paints=finishes, materials={
+            "glass": dict(color="#4A7290", opacity=.32, doubleSided=True),
+            "molding": dict(color="#242429"),
+            "interior": dict(texture="Shared/upholstery.jpg", doubleSided=True),
+            "rubber": dict(color="#27282D", doubleSided=True),
+        })
         (folder/"body.json").write_text(json.dumps(data, separators=(",", ":"))+"\n")
-    return name, *counts, len(textures)
+    return name, *counts, *cabin_counts, len(textures)
 
 
 def check_modifiers():
@@ -166,7 +206,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     lineup = runpy.run_path(str(Path(__file__).with_name("cook-panel-sedan.py")))["lineup"]
     check_modifiers()
-    print("Body near far procedural")
+    print("Profile body-near body-far cabin-near cabin-far procedural")
     profiles = [("harbor-panel-sedan", BodyStyle()), *lineup()]
     with ProcessPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(prove, name, style, args.output) for name, style in profiles]

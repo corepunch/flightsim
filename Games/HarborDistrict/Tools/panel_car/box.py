@@ -111,7 +111,25 @@ class HalfBox:
         for label, outer, inner in (("rim1", header, top), ("rim3", sill[::-1], base[::-1])):
             for i in range(len(outer)-1):
                 self.faces[f"{rim}.{label}.{i}"] = [outer[i], outer[i+1], inner[i+1], inner[i]]
-        self.faces[cap] = corners[0] + top + corners[1] + base[::-1]
+        if a[0] == 0 or d[0] == 0:
+            self.curve_glass(cap, top, base, normal)
+        else:
+            self.faces[cap] = corners[0] + top + corners[1] + base[::-1]
+
+    def curve_glass(self, cap, top, base, normal):
+        """Join corresponding crown samples. Bow the middle row out from the posts."""
+        mid = [lerp(p, q, .5) for p, q in zip(top, base)]
+        width = max(mid[0][0], mid[-1][0])
+        mid = [add(p, scale(normal, .036*(1-(p[0]/width)**2))) for p in mid]
+        # Split the jamb at the same vertex so the seal remains welded.
+        if top[0][0]:
+            self.replace_edge(top[0], base[0], [mid[0]])
+        else:
+            self.replace_edge(base[-1], top[-1], [mid[-1]])
+        rows = [top, mid, base]
+        for i, (a, b) in enumerate(zip(rows, rows[1:])):
+            for j in range(len(a)-1):
+                self.faces[f"{cap}.{i}.{j}"] = [a[j], a[j+1], b[j+1], b[j]]
 
     def trim(self, name, rim, width, depth):
         """Inset a closed pane by a constant distance in its local surface."""
@@ -128,7 +146,7 @@ class HalfBox:
             cap.append(add(point, sub(offset, scale(normal, depth))))
         self.extrude(name, cap, [f"{rim}.{i}" for i in range(len(loop))])
 
-    def crown(self, name, along, across, drops=(0, 0)):
+    def crown(self, name, along, across, drops=(0, 0), bows=(0, 0)):
         """Arch the shared edges and centre line. Keep any existing pillar cuts."""
         a, b, c, d, *posts = self.faces.pop(name)
         rail = [a, *reversed(posts), d]
@@ -153,7 +171,9 @@ class HalfBox:
             if name != "roof" and not self.distant:
                 fractions = (1, .70, .38, 0)
             roll = .023 if name == "roof" else 0
-            row = [(u*x, level + across*(1-u*u) + roll*(1-u**16), z) for u in fractions]
+            bow = (1-t)*bows[0] + t*bows[1]
+            row = [(u*x, level + across*(1-u*u) + roll*(1-u**16), z + bow*(1-u*u))
+                   for u in fractions]
             moved[x, y, z] = row[0]
             rows.append(row)
         moved[b], moved[c] = rows[0][-1], rows[-1][-1]
@@ -191,15 +211,13 @@ class HalfBox:
                 rail.insert(i, point)
 
         def distance(z):
-            return min(z-nose, tail-z)
+            return max(0, min(z-nose, tail-z))
 
         def corner(p, inset=0):
             x, y, z = p
             x *= width/(width-.066)
             t = max(0, 1-distance(z)/run)
-            # Round the plan corners and bow the lamp faces toward the centre.
-            bow = .05*(1-(x/width)**3)*t
-            return (x*(1-(inset+.155*t**3)/width), y, z + (-bow if z < 0 else bow))
+            return (x*(1-(inset+.155*t**3)/width), y, z)
 
         ends = [self.faces.pop(key)[1:-1] for key in ("front", "rear")]
         perimeter = ends[0][:-1] + rail + ends[1][1:]
@@ -207,6 +225,14 @@ class HalfBox:
         # Tuck the pillars in with the belt, preserving the shared cowl edge.
         for loop in self.faces.values():
             loop[:] = [moved.get(p, p) for p in loop]
+
+        # Register the grille, both bumper blades and the rubbing strip to
+        # one height. The tall cab keeps the strip below the wheel crowns.
+        grille = ends[0][0][1] - .064 - style.headlamp_height
+        cap = min(grille-.012, floor+.385)
+        lower = max(floor+.045, cap-.225)
+        middle = (cap+lower)/2
+        self.band = (middle-style.molding_width/2, middle+style.molding_width/2)
 
         def column(p):
             x, y, z = corner(p)
@@ -222,16 +248,12 @@ class HalfBox:
                 return shoulder
             # The blade projects forward, wraps around the bend and dies
             # into the flank. The valance tucks in below it.
-            depth = style.bumper_depth + .042
-            profile = [(0, .068, -.06), (.079, .032, -.014), (.104, -.012, depth),
-                       (.222, -.012, depth), (.249, .012, 0)]
-            if not self.distant:
-                profile[2:4] = [(.112, -.012, depth),
-                                (.199, -.012, depth), (.220, -.006, depth-.012)]
-            points = [offset(floor+h, tuck*t, reach*t) for h, tuck, reach in profile]
-            if not self.distant:
-                points.append(offset(y-.102, .006*t, -.009*t))
-            return points + shoulder
+            depth = style.bumper_depth + .072
+            lo, hi = self.band
+            profile = [(floor, .086, -.035), (lower, .004, .81*depth),
+                       (lo, -.022, depth), (hi, -.022, depth),
+                       (cap-.026, -.012, depth-.024), (cap, .018, 0)]
+            return [offset(h, tuck*t, reach*t*(2-t)) for h, tuck, reach in profile] + shoulder
 
         columns = [column(p) for p in perimeter]
         start = max(i for i, p in enumerate(perimeter) if p[2] <= nose+run+.006)
@@ -247,7 +269,9 @@ class HalfBox:
                 name = "front" if i < start else "rear"
             for j in range(len(a)-1):
                 key = name
-                if name != "side" and 1 <= j < (4 if self.distant else 5):
+                if name != "side" and j == 2:
+                    key = "molding"
+                elif name != "side" and j < 5:
                     key += "Bumper"
                 elif len(ends[0])-1 <= i < len(perimeter)-len(ends[1]):
                     key = "side"
@@ -284,6 +308,31 @@ class HalfBox:
         self.faces[name] = lip
         self.extrude(name, liner, [f"{name}.{i}" for i in range(len(lip)-1)] + [None])
 
+    def molding(self):
+        """Continue the bumper rubber across the three stretches of solid flank."""
+        side = self.faces.pop("side")
+        for row, height in zip(("rocker", "molding"), self.band):
+            # Insert the same cuts in the lip polygons beside the openings.
+            loop = []
+            for a, b in edges(side):
+                loop.append(a)
+                if min(a[1], b[1]) < height < max(a[1], b[1]):
+                    x, _, z = lerp(a, b, (height-a[1])/(b[1]-a[1]))
+                    point = (x, height, z)
+                    self.replace_edge(b, a, [point])
+                    loop.append(point)
+            crossings = sorted((p for p in loop if p[1] == height), key=lambda p: p[2])
+            for i, (start, end) in enumerate(zip(crossings[::2], crossings[1::2])):
+                # Rotate to the forward cut. The arc back to it bounds the
+                # lower panel, leaving a straight edge in the upper panel.
+                j = loop.index(start)
+                loop = loop[j:] + loop[:j]
+                k = loop.index(end)
+                self.faces[f"{row}.side.{i}"] = [start] + loop[k:]
+                loop = loop[:k+1]
+            side = loop
+        self.faces["side"] = side
+
     def mirror(self):
         """Index the seam once and reverse the reflected face winding."""
         indices, faces = {}, {}
@@ -316,9 +365,10 @@ def car(style, distant=False):
         posts.append((z(style.cuts[-1]), z(style.sedan_post_start() if sedan else style.cuts[-1])))
         windows.append("pillar" if sedan or style.cargo else "quarter")
     body.cut("cabin", posts, windows)
-    cowl = body.crown("hood", .030, .018, drops=(.073, 0))
-    body.crown("roof", .040, .028)
-    deck = body.crown("deck", .024, .018, drops=(0, min(.045, .12*(tail-rear))))
+    cowl = body.crown("hood", .030, .018, drops=(.119, 0), bows=(-.084, -.092))
+    body.crown("roof", .040, .028, bows=(-.066, .062))
+    deck = body.crown("deck", .024, .018, drops=(0, min(.102, .36*(tail-rear))),
+                      bows=(.082, .084))
     body.inset("windshield", "glass.windshield", top_gap=.015, base_gap=.013,
                margin=.032, sill_count=cowl, rim="trim.windshield")
     body.inset("backlight", "glass.backlight", top_gap=.029, base_gap=.038,
@@ -333,6 +383,7 @@ def car(style, distant=False):
     centers, width = style.wheels()
     for name, (track, radius, axle) in zip(("frontWell", "rearWell"), centers[1::2]):
         body.wheel_well(name, axle, radius, track - width/2 - .025, steps)
+    body.molding()
     return body.mirror()
 
 

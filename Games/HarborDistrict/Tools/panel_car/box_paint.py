@@ -166,24 +166,28 @@ class Paint:
     def end_plate(self, tile):
         """The diffuse follows the same blade, lamp and lower apron as the mesh."""
         _, _, floor, top = self.bounds[tile]
-        levels = [(0, 98), (.076, 176), (.09, 90), (.11, 233), (.128, 178),
-                  (.139, 43), (.191, 30), (.201, 88), (.211, 221), (.23, 151),
-                  (.25, 82), (.285, 194), (top-floor, 236)]
-        shade = self.ramp(tile, [(floor+y, level) for y, level in levels])
+        # Follow the actual blade and return heights, including the raised cab.
+        heights = sorted({y for name, loop in self.loops.items()
+                          if name.startswith(tile+"Bumper.") for _, y in loop})
+        _, lower, lo, hi, bevel, cap = heights
+        levels = [(floor, 84), (lower, 98), (lo-.016, 232), (lo, 132),
+                  (hi, 114), (bevel, 248), (cap, 96), (cap+.018, 183), (top, 225)]
+        shade = self.ramp(tile, levels)
         hardware = Image.new("RGBA", shade.size)
 
         def row(y):
             return round(self.pixel(tile, 0, y)[1])
 
-        y0, y1 = row(floor+.238), row(floor+.09)
+        y0, y1 = row(cap), row(lower)
         metal = ImageOps.colorize(shade, "#06080a", "#fbfcff")
         hardware.paste(metal.crop((0, y0, shade.width, y1)), (0, y0))
         rear = tile == "rear"
         height = self.style.taillamp_height if rear else self.style.headlamp_height
-        strip = row(top-.078-height)-row(top-.078)
+        lamp_base = cap+.012
+        strip = row(lamp_base)-row(lamp_base+height)
         inset = round(shade.width*.09)
         lamp = self.lamps[rear].resize((shade.width-2*inset, strip), Image.Resampling.LANCZOS)
-        hardware.paste(lamp, (inset, row(top-.078)))
+        hardware.paste(lamp, (inset, row(lamp_base+height)))
         pack(self.relief, tile, hardware)
         return shade
 

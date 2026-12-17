@@ -2,7 +2,7 @@
 
 Run `python3 -B Games/HarborDistrict/Tools/prove-box-cars.py` from the repository root.
 It checks all eleven profiles in memory and prints triangle and finish counts.
-Add `--output build/BoxCarsProcedural` to keep the experimental meshes and maps.
+Add `--output build/BoxCarsCabin` to keep the experimental meshes and maps.
 Pillow is the only dependency beyond the existing car tools. No scene or renderer runs.
 
 ## Shape
@@ -14,14 +14,17 @@ Crown the hood, roof and rear deck in both directions before insetting the
 panes. The windshield follows the cowl and roof samples. Each door uses the
 same roof rail as its opening. Clip the upper corners and inset the side
 glass a second time to form an 18 mm surround with a 6 mm recess.
-The windshield and backlight use the first inset for their surrounds.
+The windshield and rear glass use the first inset for their surrounds.
+Bow the cowl, roof ends and rear shelf across the car, then bridge the top
+and bottom with quads. At the centre of each pane, bow the middle row
+outward another 36 mm along the surface normal, tapering to zero at the posts.
 Leave the mirror seam open so there is no vertical bar through either pane.
 
-Sweep the rounded
-shoulder and bumper profiles around the corners. The near mesh has a raised
-lip around each wheel and a rolled return above and below each bumper.
-Both levels have projecting bumpers. The near shell budget is 1,500 triangles,
-including glazing, window trim, liners and floor. Each arch replaces an
+Sweep the shoulder and bumper profiles around the corners. Place the lamp
+strips 12 mm above the bumper caps. Split the flanks and wheel lips at the
+heights of the upper and lower rubber edges so the side molding meets the
+bumper returns. Both levels have projecting bumpers. The near shell budget
+is 1,500 triangles, including glazing, trim, molding, liners and floor. Each arch replaces an
 edge shared by the floor and flank, so the recess closes against the wheel liner.
 Mirror once across X = 0. Keep named polygons until export so a concave flank
 can be triangulated around the openings.
@@ -64,9 +67,17 @@ describe how the shared dirt map is used. This experiment uses clean paint throu
 Each profile has one `body.json` with `near`, `far` and `paints`. Each polygon
 lists indices into `positions` in metres. Its triangles index that polygon's own
 corners. Body UVs use the same corner order, with the origin at top left.
-Each level's `meshes` groups polygon indices into `body`, `windowTrim`, `glass`
+Each level's `meshes` groups polygon indices into `body`, `windowTrim`, `molding`, `glass`
 and `liner` for separate draws. Only the body samples the paint atlas. Trim
 is opaque and shares boundary vertices with the surrounding panels and glass.
-Wheels, engine, interior, hinges
-and runtime shading are outside this shell experiment. The game still uses
-its existing version 4 assets and cooker.
+
+The [cabin adapter](../panel_car/box_cabin.py) runs the existing Harbor
+interior recipe for each profile and detail level. It fits the dashboard
+lip, door cards and footwells to this shell. Each level's `cabin` contains
+separate indexed parts with positions, normals and UVs. Cabin triangles
+are counted separately. The `materials` table references upholstery relative
+to `Data/Vehicles`. Draw the opaque shell and cabin first, then blend the
+double-sided glass at 32% opacity, back faces before front faces.
+
+Wheels, engine, hinges and runtime shading remain outside this experiment.
+The game still uses its existing version 4 assets and cooker.
