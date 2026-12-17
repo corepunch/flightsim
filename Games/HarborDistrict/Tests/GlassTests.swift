@@ -117,6 +117,13 @@ enum GlassTests {
         other.cars[0].speed = 9
         _ = other.tick(Intent(),dt:dt)
         precondition(other.cars[0].speed<0 && other.windows.cells[key]?[id]==[piece])
+        let along = wall.along, scrape = near+normal*0.49
+        other.cars[0].position = scrape
+        other.cars[0].yaw = bearing(along-normal*0.1)
+        other.cars[0].speed = 12
+        for _ in 0..<9 { _ = other.tick(Intent(),dt:dt) }
+        let travel = other.cars[0].position-scrape
+        precondition(dot(travel,along)>1.5 && dot(travel,normal) > -0.025 && other.cars[0].speed>10)
         print("PASS: range, frame, two panes, repeat, photo, jump, LODs, reload and car at \(near)")
     }
 }
