@@ -38,7 +38,7 @@ extension ElevationBuilder {
         // contact falloff fits a narrow casement and a wide shop window.
         let span = Vec(rect.width,rect.height)
         let scale = depth>0 ? span/depth : .zero
-        let offset = Point(wall.start.x,0,wall.start.y)
+        let offset = self.origin
         let normal = Point(0,0,-1)
         let outward = world(normal)
         func glazingVertex(_ point: Vec,_ at: Float,_ size: Vec,_ origin: Vec) {

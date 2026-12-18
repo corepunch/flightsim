@@ -85,7 +85,7 @@ extension ElevationBuilder {
         band.subtract(cut) { rect,below in
             panel(shell,below ? footing ?? masonry : masonry,rect.l,rect.r,rect.b,rect.t,z)
         } spandrel: { a,b,top in
-            let normal = Point(0,0,-1), offset = Point(wall.start.x,0,wall.start.y)
+            let normal = Point(0,0,-1), offset = self.origin
             func point(_ v: Vec) {
                 let p = Point(v.x,v.y,z)
                 shell.vertex(offset+world(p),world(normal),[v.x,-v.y],wallColor(v.y,shade(p,normal)))
