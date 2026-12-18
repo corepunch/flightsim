@@ -163,7 +163,7 @@ at it:
 
 ```sh
 build/KestrelFrontier.app/Contents/MacOS/KestrelFrontier --preview-ship executioner
-build/DawnPatrol.app/Contents/MacOS/KestrelFrontier --preview-ship se5a DawnPatrol
+build/KestrelFrontier.app/Contents/MacOS/KestrelFrontier --preview-ship p38j Crosswind1944
 ```
 
 The preview opens one ship in the studio scene, flying its exhaust through

@@ -19,7 +19,7 @@ Packages/<Name>/
 A game names packages in `game.json`, and inherits its base's:
 
 ```json
-{ "title": "Dawn Patrol", "base": "KestrelFrontier", "packages": ["terrain"] }
+{ "title": "Crosswind 1944", "base": "KestrelFrontier", "packages": ["terrain"] }
 ```
 
 `Tools/packages.py` resolves the list. It walks each game's `base` chain,
@@ -36,4 +36,4 @@ the Mac app gets every game's packages, the iOS app its default game's.
 | space | flight | Kestrel Frontier |
 | mission | | Kestrel Frontier |
 | campaign | mission | Kestrel Frontier |
-| terrain | | Dawn Patrol |
+| terrain | | Crosswind 1944 |

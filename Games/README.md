@@ -86,32 +86,7 @@ so a generic engine translation cannot replace game-specific wording. Kestrel
 Frontier also uses catalog tokens for its briefing and debrief text, including
 dialogue, tactical captions, intel, and mission results.
 
-## Dawn Patrol
-
-`DawnPatrol` is a First World War flight game using the Kestrel Frontier module
-and its own campaign, aircraft, landscape, theme, art, sound and string catalogs.
-Build with `make macos GAME=DawnPatrol` to produce `build/DawnPatrol.app`.
-The Dordogne sortie starts airborne over a 5.12 km IGN terrain sample and
-ends after three checkpoints. Its map recipe and 16-bit elevation rasters
-live in `Games/DawnPatrol/Terrain/Map01/`. Launch it directly with
-`+set fs_game DawnPatrol +map 02-dordogne`.
-
-After Dordogne, the campaign follows fictional Lark Flight through 20 sorties
-from Vimy Ridge in April 1917 to the final Meuse-Argonne offensive in November
-1918. The missions share eight battlefield maps: Arras, Ypres, Cambrai,
-Saint-Quentin, the Somme, Amiens, Saint-Mihiel and Meuse-Argonne. Each has a
-12.288 km central tile with a 32.768 km surround. The sorties use real battle
-dates and landmarks with fictional flights, compressed engagements and the
-S.E.5a and Fokker D.VII models standing in for other period aircraft.
-See the [National Army Museum’s account of the 1917 battles](https://www.nam.ac.uk/explore/1917-year-stalemate),
-the [Australian War Memorial’s account of Hamel](https://www.awm.gov.au/visit/exhibitions/1918/battles/hamel),
-and the [US Army’s campaign histories](https://history.army.mil/Research/Reference-Topics/Army-Campaigns/Brief-Summaries/World-War-I/).
-
-The current Western Front maps use the Copernicus and WorldCover bake. To
-regenerate those assets with NumPy, Pillow and Rasterio installed, run
-`python3 Games/DawnPatrol/Art/build_western_front.py <scratch-directory>`.
-The scratch directory caches cropped source rasters. Each map's metadata
-records its bounds, source tiles and credits.
+## Terrain in flight games
 
 For French terrain, follow the Dordogne workflow. Use IGN BD ORTHO® for aerial
 imagery, RGE ALTI® for bare-earth elevations, BD Forêt® v2 for woodland polygons,
@@ -128,9 +103,9 @@ tile. The game gets the prepared files in its bundle and runs offline.
 Keep public terrain data and reproducible bakes out of Git. Commit the map
 recipes, credits and importers. The build checks ground images at 2048 × 2048
 and replaces stale sizes. It fetches IGN imagery and elevations, building
-plans and Falaise forest masks. Dawn Patrol’s Western Front sectors use
+plans and Falaise forest masks. Crosswind's Western Front sectors use
 Copernicus DEM and ESA WorldCover samples cached in `build/TerrainCache/western`.
-Crosswind copies its Amiens grids and masks from Dawn Patrol. Keep the two
+Amiens uses those samples for its height grids and woodland masks. Keep the two
 curated Dordogne woodland masks until their supplemental evidence is available
 to the importer.
 
@@ -162,7 +137,7 @@ RPG exclude those additions. To regenerate the hybrid with Pillow installed,
 pass the complete BD TOPO vegetation response pages and the aligned evidence rasters:
 
 ```sh
-python3 Tools/make-forest-masks.py Games/DawnPatrol/Terrain/Map01/map.json \
+python3 Tools/make-forest-masks.py Games/Crosswind1944/Terrain/Dordogne/map.json \
   --vegetation vegetation-0.json vegetation-5000.json --evidence-dir path/to/evidence
 ```
 
@@ -176,7 +151,7 @@ both supplement arguments generates the BD Forêt masks alone.
 
 Dordogne and Falaise name `buildings.json` in the map's `buildings` entry.
 With Shapely 2.1 or later installed, run
-`python3 Games/DawnPatrol/Art/build_buildings.py` to regenerate Dordogne's file.
+`python3 Games/Crosswind1944/Art/build_buildings.py` to regenerate Dordogne's file.
 Use `--map` for another tile, or `--geojson` and `--roads` to reuse saved WFS
 responses in the map's CRS. The importer clips and repairs present-day
 building footprints from `BDTOPO_V3:batiment`, triangulates their roof plans,
@@ -205,23 +180,9 @@ set their world `position`, `width` and `height` in metres. Entries with
 `depth` use a baked volume. Its `.rg8` atlas stacks 48 slices of 64 × 32
 texels and stores density and sun transmittance in the red and green channels.
 Entries without depth use camera-facing PNG sprites for distant clouds.
-Run `python3 Games/DawnPatrol/Art/build_clouds.py` to rebake the Dordogne
+Run `python3 Games/Crosswind1944/Art/build_clouds.py` to rebake the Dordogne
 volumes after changing their shapes or dimensions. The bake uses the fixed
 backdrop sun direction in `SceneKitRefresh.m`.
-
-`Art/build_models.py` runs in Blender with `--background --factory-startup
---disable-autoexec --python` and reproduces the OBJ/MTL files from the preserved
-CC0 source archive. `python3 Games/DawnPatrol/Art/build_audio.py` reproduces the
-original synthesized sounds. Asset provenance and art prompts are in `Art/`.
-
-Rooms select the typed `StoryBoardStyle` enum with `board.style` in
-`Story/rooms.json`: `holographic` (the default) keeps the signal shader, grid and
-animated readouts; `blackboard` draws static content directly inside the painted
-board's `bezel` polygon, without those effects. Dawn Patrol uses `blackboard`.
-
-A game may ship `default.cfg` for its initial cvars. Explicit `+set` launch
-arguments override these defaults. Dawn Patrol starts the throttle at 80 percent
-so its airborne start has flying speed.
 
 A procedural terrain level can set `environment.terrainImage` to the stem
 of a satellite JPEG under its `Data/Terrain/` directory.
@@ -233,8 +194,8 @@ across that footprint. Height, trees, and sky still use the terrain system.
 
 `make macos GAME=Crosswind1944` builds an original late-war flight campaign.
 Choose Campaign for five fictional sorties over Normandy and the Somme, or
-Free Flight to practice in any of the six fighters. The B-17G appears as a
-bomber formation to escort.
+Free Flight to practice in any of the six fighters or explore eight more
+sectors in a P-38J. The B-17G appears as a bomber formation to escort.
 
 See the [Crosswind 1944 architecture guide](Crosswind1944/ARCHITECTURE.md)
 for the campaign data, aircraft, and terrain and sky generators.

@@ -28,7 +28,7 @@
   "surroundHeightmap": "heightmap-surround.png",
   "surroundWidthMetres": 32768,
   "surroundHeightOffsetMetres": 18,
-  "treeSprite": "../../../DawnPatrol/Textures/Terrain/dordogne-trees.png",
+  "treeSprite": "../../Textures/Terrain/dordogne-trees.png",
   "treeSpriteRows": 4,
   "treeSpacingMetres": 18,
   "surroundTreeSpacingMetres": 42,
@@ -42,7 +42,6 @@
     "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N48E000_Map.tif"
   ],
   "imageryCredit": "IGN — BD ORTHO® — Licence Ouverte Etalab 2.0",
-  "rasterBase": "../../../DawnPatrol/Terrain/Amiens",
   "imagerySources": [
     "https://data.geopf.fr/wms-r?service=WMS&version=1.3.0&request=GetMap&layers=ORTHOIMAGERY.ORTHOPHOTOS&styles=&format=image%2Fjpeg&crs=EPSG%3A32631&bbox=463399.93%2C5520342.7%2C475687.93%2C5532630.7&width=2048&height=2048",
     "https://data.geopf.fr/wms-r?service=WMS&version=1.3.0&request=GetMap&layers=ORTHOIMAGERY.ORTHOPHOTOS&styles=&format=image%2Fjpeg&crs=EPSG%3A32631&bbox=453159.93%2C5510102.7%2C485927.93%2C5542870.7&width=2048&height=2048"

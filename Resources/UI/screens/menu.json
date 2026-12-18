@@ -2,6 +2,10 @@
     { "type": "Toolbar", "kicker": "$unit", "style": "clear", "children": [
         { "type": "Button", "action": "back", "title": "browser.back", "icon": "back", "role": "back",
           "visible": "$freeFlightMenu", "selected": "$backSelected" },
+        { "type": "Button", "action": "previous-page", "title": "menu.previous_page", "icon": "previous",
+          "visible": "$previousPage" },
+        { "type": "Button", "action": "next-page", "title": "menu.next_page", "icon": "next",
+          "visible": "$nextPage" },
         { "type": "Button", "action": "free-flight", "title": "menu.free_flight", "icon": "next",
           "visible": "$freeFlight", "selected": "$freeFlightSelected" },
         { "type": "Button", "action": "hangar", "title": "hangar.title", "icon": "home",

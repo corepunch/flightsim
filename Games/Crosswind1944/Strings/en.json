@@ -10,6 +10,10 @@
       "1944"
     ],
     "briefing.map_player": "YOUR AIRCRAFT",
+    "briefing.location": "%@ / %@",
+    "loading.location_stardate": "%@ / %@",
+    "hud.laser": "GUNS",
+    "combat.no_secondary": "No secondary weapon fitted",
     "loading.charting_starfield": "Normandy and the Somme",
     "loading.plotting_capital_ships": "Allied and German aircraft",
     "loading.tips": [
@@ -77,6 +81,14 @@
     "crosswind.practice.p51d": "P-51D Mustang",
     "crosswind.practice.bf109g6": "Bf 109 G-6",
     "crosswind.practice.fw190a8": "Fw 190 A-8",
-    "crosswind.practice.me262a1": "Me 262 A-1a Schwalbe"
+    "crosswind.practice.me262a1": "Me 262 A-1a Schwalbe",
+    "crosswind.practice.dordogne": "Dordogne",
+    "crosswind.practice.arras": "Arras",
+    "crosswind.practice.cambrai": "Cambrai",
+    "crosswind.practice.meuse_argonne": "Meuse–Argonne",
+    "crosswind.practice.saint_mihiel": "Saint-Mihiel",
+    "crosswind.practice.saint_quentin": "Saint-Quentin",
+    "crosswind.practice.somme": "Somme Valley",
+    "crosswind.practice.ypres": "Ypres"
   }
 }

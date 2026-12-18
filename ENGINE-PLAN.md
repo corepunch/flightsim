@@ -58,7 +58,7 @@ Packages/
   Tracks/                    track definitions, paths, meshes, procedural scenery
 Games/
   KestrelFrontier/           packages: flight, space, mission, campaign; Game/ module
-  DawnPatrol/                base KestrelFrontier; adds terrain
+  Crosswind1944/             base KestrelFrontier; adds terrain
   EmberReach/                base KestrelFrontier
   Arcline/                   packages: vehicle, tracks; Game/ module (race rules, AI, economy)
 ```
@@ -90,7 +90,7 @@ manifest; the build refuses a cycle or a missing package.
 packages and may add more:
 
 ```json
-{ "title": "Dawn Patrol", "base": "KestrelFrontier", "packages": ["terrain"] }
+{ "title": "Crosswind 1944", "base": "KestrelFrontier", "packages": ["terrain"] }
 ```
 
 ### Registration
@@ -177,7 +177,7 @@ the phase before.
 | 0 | **Package plumbing.** Manifest format, `packages` in `game.json`, Makefile composes sources and generates registration; game modules link statically on macOS. Nothing moves yet. | S | Identical apps, identical screenshots. |
 | 1 | **Carve out Flight.** Move flight code into `Packages/Flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `Sources/` to `Engine/`. | L | An empty `Games/Sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
 | 2 | **Generic snapshot.** Field tables; core plus component `EntityState`, `PlayerState`, `UserCmd`, `GameEvent`; tick rate from packages. | L | Round-trip checks for every table; a LAN match between two devices. |
-| 3 | **Space, Terrain, Mission, Campaign** become packages. | M | Ember Reach and Dawn Patrol run with exactly their packages. |
+| 3 | **Space, Terrain, Mission, Campaign** become packages. | M | Ember Reach and Crosswind 1944 run with exactly their packages. |
 | 4 | **Arcline joins as a game folder.** `Games/Racing` becomes `Games/Arcline` with `Packages/Vehicle` and `Packages/Tracks`; it adopts engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
 | 5 | **Arcline's screens** on the SpriteKit renderer. | M | Every Arcline screen side by side with today's. |
 | 6 | **Arcline's race** on Host, Server and Client; Arcline's own net code is deleted. | L | `-driver rival` lap times match today within tolerance; a LAN race between two devices. |

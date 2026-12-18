@@ -158,6 +158,8 @@
     "menu.wordmark": [
       "飞行"
     ],
+    "menu.previous_page": "上一页",
+    "menu.next_page": "下一页",
     "menu.free_flight": "自由飞行",
     "menu.missions": "选择任务",
     "menu.lan": "多人游戏",

@@ -5,7 +5,7 @@
 #import "Common.h"
 #import <ImageIO/ImageIO.h>
 
-// The rows the menu View draws; choices past them are toolbar buttons.
+// The menu shows one page of rows at a time.
 #define MenuRowLimit 6
 
 // The menu View's own measurements, for a short screen and for a regular one.
@@ -28,7 +28,7 @@ static const CGFloat MinimumRowHeight = 30;
     CGRect _rows[MenuRowLimit];
     CGSize _laidOut;
     MainMenuInsets _usedInsets;
-    NSUInteger _selected;
+    NSUInteger _selected, _firstRow;
     BOOL _controls;
     CGPoint _pendingPoint;
     BOOL _hasPendingPoint;
@@ -95,7 +95,7 @@ static const CGFloat MinimumRowHeight = 30;
 - (void)showFacts:(MainMenuFacts)facts {
     _facts = facts;
     _freeFlightMenu = nil;
-    _selected = 0;
+    _selected = _firstRow = 0;
     _controls = NO;
     _controlsPanel = nil;
     _hasPendingPoint = NO;
@@ -105,7 +105,7 @@ static const CGFloat MinimumRowHeight = 30;
 
 - (void)showFreeFlights:(MenuModel *)menu {
     _freeFlightMenu = menu;
-    _selected = 0;
+    _selected = _firstRow = 0;
     _transition = UITransitionPage;
     [self rebuild];
 }
@@ -127,9 +127,18 @@ static const CGFloat MinimumRowHeight = 30;
     [self rebuild];
 }
 
-- (NSUInteger)rowCount {
+- (NSUInteger)rowChoiceCount {
     NSUInteger shortcuts = _freeFlightMenu ? 1 : _facts.hangar + _facts.gameCenterMultiplayer + _facts.freeFlight;
-    return MIN(_menu.choices.count - shortcuts, (NSUInteger)MenuRowLimit);
+    return _menu.choices.count - shortcuts;
+}
+
+- (NSUInteger)rowCount {
+    return MIN(self.rowChoiceCount - _firstRow, (NSUInteger)MenuRowLimit);
+}
+
+- (NSUInteger)selectedRow {
+    NSRange rows = NSMakeRange(_firstRow, self.rowCount);
+    return NSLocationInRange(_selected, rows) ? _selected - rows.location : NSNotFound;
 }
 
 // The toolbar holds the choices that are not rows; choosing one highlights it.
@@ -141,10 +150,14 @@ static const CGFloat MinimumRowHeight = 30;
         @"gameCenter": @(!_freeFlightMenu && _facts.gameCenterMultiplayer), @"gameCenterSelected": @([chosen isEqualToString:@"gamecenter"]),
         @"freeFlight": @(!_freeFlightMenu && _facts.freeFlight), @"freeFlightSelected": @([chosen isEqualToString:@"free-flight"]),
         @"freeFlightMenu": @(_freeFlightMenu != nil), @"backSelected": @([chosen isEqualToString:@"back"]),
+        @"previousPage": @(_firstRow > 0),
+        @"nextPage": @(_firstRow + self.rowCount < self.rowChoiceCount),
     } delegate:self];
 }
 
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
+    if ([action isEqualToString:@"previous-page"]) { _selected = _firstRow - MenuRowLimit; return; }
+    if ([action isEqualToString:@"next-page"]) { _selected = _firstRow + MenuRowLimit; return; }
     NSUInteger index = [_menu indexOfChoice:action];
     if (index != NSNotFound) _selected = index;
 }
@@ -243,6 +256,7 @@ static const CGFloat MinimumRowHeight = 30;
     }
     [self loadLayout];
     if (_selected >= _menu.choices.count) _selected = 0;
+    if (_selected < self.rowChoiceCount) _firstRow = _selected / MenuRowLimit * MenuRowLimit;
     [_root removeAllChildren];
     _shortcuts = nil;
     [_hover reset];
@@ -337,8 +351,10 @@ static const CGFloat MinimumRowHeight = 30;
     for (NSUInteger i = 0; i < [self rowCount]; i++) {
         CGFloat y = stackTop - (i + 1) * rowHeight - i * gap;
         _rows[i] = CGRectMake(left, y, width, rowHeight);
-        _rowNodes[i] = [self drawButton:_menu.choices[i].title detail:_menu.choices[i].detail rect:_rows[i]
-                               selected:i == _selected compact:compact labels:_rowLabels[i]];
+        NSUInteger choice = _firstRow + i;
+        MenuChoice *item = _menu.choices[choice];
+        _rowNodes[i] = [self drawButton:item.title detail:item.detail rect:_rows[i]
+                               selected:choice == _selected compact:compact labels:_rowLabels[i]];
     }
     if (_shortcuts) [_root addChild:_shortcuts];
     [_shortcuts registerHover:_hover];
@@ -393,12 +409,14 @@ static const CGFloat MinimumRowHeight = 30;
 
 // The newly highlighted button kicks forward and a glint runs across it.
 - (void)animateSelection {
-    SKNode *row = _selected < [self rowCount] ? _rowNodes[_selected] : nil;
-    if (!row || UIMotionReduced()) return;
+    NSUInteger index = self.selectedRow;
+    if (index == NSNotFound || UIMotionReduced()) return;
+    SKNode *row = _rowNodes[index];
+    if (!row) return;
     CGPoint home = row.position;
     row.position = PointAdd(home, CGPointMake(9, 0));
     [row runAction:UIEased([SKAction moveTo:home duration:0.26], UICurveOutBack)];
-    CGRect rect = _rows[_selected];
+    CGRect rect = _rows[index];
     SKSpriteNode *glint = [SKSpriteNode spriteNodeWithColor:UIColorWithOpacity(UIAmber, 1)
                                                        size:CGSizeMake(18, rect.size.height * 0.92)];
     glint.blendMode = SKBlendModeAdd;
@@ -412,7 +430,7 @@ static const CGFloat MinimumRowHeight = 30;
         ]],
         [SKAction removeFromParent],
     ]]];
-    SKLabelNode *title = _rowLabels[_selected].firstObject;
+    SKLabelNode *title = _rowLabels[index].firstObject;
     if (title) UIMotionGlitchBurst(title, 0.18, 0.5, UIColorWithOpacity(UIRed, 1));
 }
 
@@ -424,7 +442,8 @@ static const CGFloat MinimumRowHeight = 30;
 // and the wordmark takes an occasional hit of interference.
 - (void)startIdle {
     if (UIMotionReduced() || _controls) return;
-    SKNode *chevron = _selected < [self rowCount] ? [_rowNodes[_selected] childNodeWithName:@"//chevron"] : nil;
+    NSUInteger index = self.selectedRow;
+    SKNode *chevron = index == NSNotFound ? nil : [_rowNodes[index] childNodeWithName:@"//chevron"];
     [chevron runAction:[SKAction repeatActionForever:[SKAction sequence:@[
         UIEased([SKAction moveByX:5 y:0 duration:0.45], UICurveInOut),
         UIEased([SKAction moveByX:-5 y:0 duration:0.45], UICurveInOut),
@@ -575,16 +594,22 @@ static const CGFloat MinimumRowHeight = 30;
         return MainMenuCommandNone;
     }
 
-    NSUInteger count = [self rowCount];
     if (actions & (InputActionUp | InputActionDown)) [[GameAudio shared] play:@"ui-hover"];
     NSInteger step = (actions & (InputActionDown | InputActionNextControl) ? 1 : 0)
                    - (actions & (InputActionUp | InputActionPreviousControl) ? 1 : 0);
     if (step && _menu.choices.count) { _selected = [_menu indexByMoving:step from:_selected]; [self reselect]; }
     BOOL shortcut = [_shortcuts activateAt:click];
+    if (shortcut && _selected < self.rowChoiceCount) {
+        [[GameAudio shared] play:@"ui-hover"];
+        [self reselect];
+        return MainMenuCommandNone;
+    }
     if (shortcut) actions |= InputActionConfirm;
+    NSUInteger count = self.rowCount;
     for (NSUInteger i = 0; !shortcut && i < count; i++) {
         if (CGRectContainsPoint(_rows[i], click)) {
-            if (_selected != i) { _selected = i; [self reselect]; }
+            NSUInteger choice = _firstRow + i;
+            if (_selected != choice) { _selected = choice; [self reselect]; }
             actions |= InputActionConfirm;
             break;
         }

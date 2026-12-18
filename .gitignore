@@ -11,18 +11,11 @@ fx/
 Games/*/Art/kit/*.blend
 
 # Public terrain downloads and the scenery generated from them.
-/Games/DawnPatrol/Terrain/*/ground*.jpg
-/Games/DawnPatrol/Terrain/*/heightmap*.png
-/Games/DawnPatrol/Terrain/*/trees*.png
-!/Games/DawnPatrol/Terrain/Map01/trees*.png
-/Games/DawnPatrol/Terrain/Map01/buildings.json
-/Games/Crosswind1944/Terrain/Amiens/ground*.jpg
-/Games/Crosswind1944/Terrain/Amiens/heightmap*.png
-/Games/Crosswind1944/Terrain/Amiens/trees*.png
-/Games/Crosswind1944/Terrain/Falaise/ground*.jpg
-/Games/Crosswind1944/Terrain/Falaise/heightmap*.png
-/Games/Crosswind1944/Terrain/Falaise/trees*.png
-/Games/Crosswind1944/Terrain/Falaise/buildings.json
+/Games/Crosswind1944/Terrain/*/ground*.jpg
+/Games/Crosswind1944/Terrain/*/heightmap*.png
+/Games/Crosswind1944/Terrain/*/trees*.png
+!/Games/Crosswind1944/Terrain/Dordogne/trees*.png
+/Games/Crosswind1944/Terrain/*/buildings.json
 
 /Games/HarborDistrict/Data/Coast/sky.jpg
 

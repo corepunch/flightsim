@@ -145,7 +145,7 @@ def bake(output, relief_scale):
         "surroundHeightmap": "heightmap-surround.png",
         "surroundWidthMetres": SURROUND,
         "surroundHeightOffsetMetres": offset,
-        "treeSprite": "../../../DawnPatrol/Textures/Terrain/dordogne-trees.png",
+        "treeSprite": "../../Textures/Terrain/dordogne-trees.png",
         "treeSpriteRows": 4,
         "treeSpacingMetres": 14,
         "surroundTreeSpacingMetres": 36,
@@ -161,7 +161,7 @@ def bake(output, relief_scale):
     metadata.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     print(f"Falaise elevation: {source_range} m measured, {data['elevationRangeMetres']} m in game", flush=True)
     subprocess.run([sys.executable, str(ROOT / "Tools/make-forest-masks.py"), str(metadata)], check=True)
-    subprocess.run([sys.executable, str(ROOT / "Games/DawnPatrol/Art/build_buildings.py"), "--map", str(metadata)], check=True)
+    subprocess.run([sys.executable, str(GAME / "Art/build_buildings.py"), "--map", str(metadata)], check=True)
 
 
 if __name__ == "__main__":

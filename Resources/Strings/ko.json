@@ -158,6 +158,8 @@
     "menu.wordmark": [
       "비행"
     ],
+    "menu.previous_page": "이전 페이지",
+    "menu.next_page": "다음 페이지",
     "menu.free_flight": "자유 비행",
     "menu.missions": "임무 선택",
     "menu.lan": "멀티플레이",

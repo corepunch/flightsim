@@ -158,6 +158,8 @@
     "menu.wordmark": [
       "フライト"
     ],
+    "menu.previous_page": "前のページ",
+    "menu.next_page": "次のページ",
     "menu.free_flight": "フリーフライト",
     "menu.missions": "ミッション選択",
     "menu.lan": "マルチプレイ",

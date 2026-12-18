@@ -1,6 +1,7 @@
 {
   "title": "Crosswind 1944",
-  "base": "DawnPatrol",
+  "base": "KestrelFrontier",
+  "packages": ["terrain"],
   "locales": [
     "en"
   ]

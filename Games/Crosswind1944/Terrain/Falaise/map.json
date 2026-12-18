@@ -33,7 +33,7 @@
   "surroundHeightmap": "heightmap-surround.png",
   "surroundWidthMetres": 24576,
   "surroundHeightOffsetMetres": 27,
-  "treeSprite": "../../../DawnPatrol/Textures/Terrain/dordogne-trees.png",
+  "treeSprite": "../../Textures/Terrain/dordogne-trees.png",
   "treeSpriteRows": 4,
   "treeSpacingMetres": 14,
   "surroundTreeSpacingMetres": 36,

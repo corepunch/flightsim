@@ -19,9 +19,10 @@ CACHE = ROOT / "build" / "TerrainCache"
 MAP_IMAGES = ("ground.jpg", "ground-surround.jpg")
 TREE_MASKS = ("trees.png", "trees-surround.png")
 FOREST_IMPORTER = ROOT / "Tools/make-forest-masks.py"
-WESTERN_IMPORTER = ROOT / "Games/DawnPatrol/Art/build_western_front.py"
-IGN_IMPORTER = ROOT / "Games/Crosswind1944/Art/build_terrain.py"
-BUILDING_IMPORTER = ROOT / "Games/DawnPatrol/Art/build_buildings.py"
+CROSSWIND_ART = ROOT / "Games/Crosswind1944/Art"
+WESTERN_IMPORTER = CROSSWIND_ART / "build_western_front.py"
+IGN_IMPORTER = CROSSWIND_ART / "build_terrain.py"
+BUILDING_IMPORTER = CROSSWIND_ART / "build_buildings.py"
 
 
 def ready(path):
@@ -98,9 +99,6 @@ def prepare_map(map_file):
     sources = data.get("imagerySources", ())
     if sources and len(sources) != len(MAP_IMAGES):
         raise ValueError(f"{map_file}: add imagery URLs for both the central map and its surround")
-    raster_base = data.get("rasterBase")
-    if raster_base:
-        prepare_map((directory / raster_base / "map.json").resolve())
     heights = (data["heightmap"], data["surroundHeightmap"])
     missing = {name for name in (*MAP_IMAGES, *TREE_MASKS, *heights) if not valid_raster(directory / name)}
     building_file = data.get("buildings")
@@ -115,12 +113,9 @@ def prepare_map(map_file):
             if name in missing:
                 download_jpeg(url, directory / name, scratch, data.get("imagerySaturation"))
                 missing.remove(name)
-        if raster_base:
-            for name in missing:
-                shutil.copyfile(directory / raster_base / name, scratch / name)
-        elif missing and data.get("landCoverSources"):
+        if missing and data.get("landCoverSources"):
             run_helper({"rasterio": (1, 4), "Pillow": (9, 1), "numpy": (1, 23)},
-                       WESTERN_IMPORTER, CACHE / "western", "--sector", directory.name, "--raster-output", scratch)
+                       WESTERN_IMPORTER, CACHE / "western", map_file, "--output", scratch)
         else:
             if missing.intersection(heights):
                 run_helper({"Pillow": (9, 1), "numpy": (1, 23)}, IGN_IMPORTER, scratch, "--heightmaps-from", map_file)

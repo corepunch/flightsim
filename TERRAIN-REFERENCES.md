@@ -160,7 +160,8 @@ when a map calls for it. [IGN imagery and downloads](https://www.data.gouv.fr/da
 
 The prototype generated a single 4096 × 4096 ground image with continuous
 colour variation. The measurements below compare that experiment with
-Map 001. Dawn Patrol’s playable Dordogne map uses IGN data.
+Map 001. Crosswind 1944's playable Dordogne map uses IGN data and 2048 × 2048
+ground textures.
 
 ### How the tiles are reused
 

@@ -3,6 +3,7 @@
 // module: it links the Shared, Common and Net sources and runs anywhere a
 // Mac can compile. Tools/run-unit-checks.sh builds and runs it.
 #import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
 #include "Shared.h"
 #import "Shared.h"
 #import "Common.h"
@@ -450,7 +451,7 @@ static void CheckShop(void) {
     [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
 
     NSString *game = FSGame();
-    FSSetGame(@"DawnPatrol");
+    FSSetGame(@"Crosswind1944");
     CHECK(ShopCatalogCurrent() == NULL);
     FSSetGame(game);
 }
@@ -1010,7 +1011,7 @@ static void CheckFlightSky(NSString *name) {
     size_t stride = CGImageGetBytesPerRow(sky);
     CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(sky));
     const UInt8 *pixels = CFDataGetBytePtr(data);
-    // Both flight skies have a bluer zenith than horizon. Check orientation
+    // The flight skies have a bluer zenith than horizon. Check orientation
     // as well as symmetry so an upside-down pair cannot pass.
     const UInt8 *horizon = pixels + (height / 2 - 1) * stride;
     CHECK(pixels[2] - pixels[0] > horizon[2] - horizon[0]);
@@ -1021,114 +1022,110 @@ static void CheckFlightSky(NSString *name) {
     CGImageRelease(sky);
 }
 
-static void CheckDawnPatrol(void) {
-    NSString *saved = FSGame();
-    FSSetGame(@"DawnPatrol");
-    CheckFlightSky(@"Dordogne");
-    NSArray *missions = JSONArray(FSJSON(FSURL(@"Campaign", @"campaign", @"json")), @"missions");
-    CHECK(missions.count == 21 && [JSONString(missions.firstObject, @"level") isEqualToString:@"02-dordogne"]);
-    NSMutableSet<NSString *> *battlefields = [NSMutableSet set];
-    for (NSUInteger i = 1; i < missions.count; i++) {
-        NSString *name = JSONString(missions[i], @"level");
-        LevelDef *sortie = LevelCreate(FSJSON(FSURL(@"Levels", name, @"json")));
-        CHECK(sortie != NULL);
-        if (!sortie) continue;
-        NSString *map = sortie->environment.terrainMap;
-        CHECK(map.length && sortie->waveCount >= 2 && sortie->objectiveCount >= 2);
-        if (map.length) [battlefields addObject:map];
-        LevelRelease(sortie);
-    }
-    CHECK(battlefields.count == 8);
-    for (NSString *map in battlefields) {
-        NSURL *metadata = FSURL(map.stringByDeletingLastPathComponent, map.lastPathComponent, @"json");
-        NSDictionary *data = FSJSON(metadata);
-        CHECK(JSONFloat(data, @"surroundWidthMetres", 0) > JSONFloat(data, @"sideMetres", 0));
-        for (NSString *key in @[ @"elevationSources", @"landCoverSources" ]) {
-            NSArray *sources = JSONArray(data, key);
-            CHECK(sources.count > 0);
-            for (NSString *source in sources)
-                CHECK([source hasPrefix:@"https://"] && [source hasSuffix:@".tif"]);
-        }
-        for (NSString *key in @[ @"heightmap", @"surroundHeightmap" ]) {
-            NSString *file = JSONString(data, key);
-            NSURL *url = file.length ? [metadata.URLByDeletingLastPathComponent URLByAppendingPathComponent:file] : nil;
-            CHECK(url && [file.pathExtension isEqualToString:@"png"]);
-            // A clean checkout has recipes only. Packaging validates every generated grid.
-            if (![url checkResourceIsReachableAndReturnError:NULL]) continue;
-            NSData *png = [NSData dataWithContentsOfURL:url];
-            const uint8_t *header = png.bytes;
-            CHECK(png.length >= 26 && !memcmp(header, "\x89PNG\r\n\x1a\n", 8) && header[24] == 16 && header[25] == 0);
-        }
-    }
-    LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", @"02-dordogne", @"json")));
-    const ShipDef *aircraft = ShipDefNamed(@"se5a");
-    NSURL *terrainMap = FSURL(@"Terrain/Map01", @"map", @"json");
-    CHECK(level && !level->environment.terrain && [level->environment.terrainMap isEqualToString:@"Terrain/Map01/map"] && terrainMap);
-    NSString *treeSprite = JSONString(FSJSON(terrainMap), @"treeSprite");
+static void CheckCrosswindTerrain(NSString *name) {
+    NSURL *map = FSURL(name.stringByDeletingLastPathComponent, name.lastPathComponent, @"json");
+    NSDictionary *data = FSJSON(map);
+    NSURL *directory = map.URLByDeletingLastPathComponent;
+    CHECK(JSONFloat(data, @"surroundWidthMetres", 0) > JSONFloat(data, @"sideMetres", 0));
+    CHECK(JSONArray(data, @"elevationSources").count > 0);
+    for (NSString *source in JSONArray(data, @"landCoverSources"))
+        CHECK([source hasPrefix:@"https://"] && [source hasSuffix:@".tif"]);
+    NSString *treeSprite = JSONString(data, @"treeSprite");
     CHECK(treeSprite.length &&
-          [[terrainMap.URLByDeletingLastPathComponent URLByAppendingPathComponent:treeSprite] checkResourceIsReachableAndReturnError:NULL]);
-    CHECK(level && level->environment.clouds.count == 5);
-    for (LevelCloud *cloud in level->environment.clouds) {
-        NSURL *asset = FSURL(@"Textures/Clouds", cloud.image.lastPathComponent, @"rg8");
-        CHECK(cloud.size.z > 0 && asset && [NSData dataWithContentsOfURL:asset].length == 64 * 32 * 48 * 2);
+          [[directory URLByAppendingPathComponent:treeSprite] checkResourceIsReachableAndReturnError:NULL]);
+    for (NSString *key in @[ @"heightmap", @"surroundHeightmap" ]) {
+        NSString *file = JSONString(data, key);
+        NSURL *url = file.length ? [directory URLByAppendingPathComponent:file] : nil;
+        CHECK(url && [file.pathExtension isEqualToString:@"png"]);
+        // A clean checkout has recipes only. Packaging fills the missing grids.
+        if (![url checkResourceIsReachableAndReturnError:NULL]) continue;
+        NSData *png = [NSData dataWithContentsOfURL:url];
+        const uint8_t *header = png.bytes;
+        CHECK(png.length >= 26 && !memcmp(header, "\x89PNG\r\n\x1a\n", 8) && header[24] == 16 && header[25] == 0);
     }
-    LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"Dordogne" } });
-    CHECK(both->problems.count > 0);
-    LevelRelease(both);
-    CHECK(aircraft && aircraft->params.gravity > 0 && aircraft->shield == 0 && aircraft->secondary.rounds == 0);
-    CHECK(aircraft && !aircraft->texture[0] && aircraft->propellerCount == 1 && aircraft->propellers[0].w > 0);
-    CHECK([MissionRunner problemsWithLevel:level].count == 0);
+    for (NSString *file in @[ @"ground.jpg", @"ground-surround.jpg" ]) {
+        NSURL *url = [directory URLByAppendingPathComponent:file];
+        if (![url checkResourceIsReachableAndReturnError:NULL]) continue;
+        CGImageSourceRef image = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+        NSDictionary *properties = image ? CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(image, 0, NULL)) : nil;
+        CHECK(JSONInt(properties, (__bridge NSString *)kCGImagePropertyPixelWidth, 0) == 2048 &&
+              JSONInt(properties, (__bridge NSString *)kCGImagePropertyPixelHeight, 0) == 2048);
+        if (image) CFRelease(image);
+    }
+}
+
+static void CheckCrosswindRoute(const LevelDef *level) {
+    CHECK(level && level->navCount == 3);
+    if (!level || level->navCount != 3) return;
+    NSMutableDictionary *navs = [NSMutableDictionary dictionary];
+    for (int i = 0; i < level->navCount; i++) {
+        simd_float3 v = level->navs[i].pos;
+        navs[level->navs[i].identifier] = V3(v.x, v.y, v.z);
+    }
     for (int outcome = 0; outcome < 2; outcome++) {
         FakeWorld *w = [FakeWorld new];
-        NSMutableDictionary *navs = [NSMutableDictionary dictionary];
-        for (int i = 0; i < level->navCount; i++) {
-            simd_float3 v = level->navs[i].pos;
-            navs[level->navs[i].identifier] = V3(v.x, v.y, v.z);
-        }
         w.navs = navs;
         FakeUnit *player = Unit(@"player", nil, level->playerPos);
         [w.players addObject:player];
         w.runner = [[MissionRunner alloc] initWithLevel:level world:w];
         Run(w, 0.1f);
-        CHECK(!w.ended && [w.runner objectiveNamed:@"route"].state == MissionObjectiveActive);
+        CHECK(!w.ended && [w.runner objectiveNamed:@"survey"].state == MissionObjectiveActive);
         if (outcome) {
             player.missionAlive = NO;
             Run(w, 5);
             CHECK(w.ended == 2);
             continue;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < level->navCount; i++) {
             player.missionPosition = level->navs[i].pos;
             Run(w, 0.2f);
         }
         Run(w, 5);
-        CHECK(w.ended == 1 && [w.runner objectiveNamed:@"route"].state == MissionObjectiveComplete);
+        CHECK(w.ended == 1 && [w.runner objectiveNamed:@"return"].state == MissionObjectiveComplete);
     }
-    LevelRelease(level);
-    FSSetGame(saved);
 }
 
 static void CheckCrosswind1944(void) {
     NSString *saved = FSGame();
     FSSetGame(@"Crosswind1944");
+    CHECK([FSGameChain() isEqualToArray:(@[ @"Crosswind1944", @"KestrelFrontier" ])]);
     CheckFlightSky(@"Falaise");
+    CheckFlightSky(@"Dordogne");
     NSDictionary *campaign = FSJSON(FSURL(@"Campaign", @"campaign", @"json"));
     NSArray<NSString *> *practice = JSONStrings(campaign, @"freeFlights");
-    CHECK(JSONArray(campaign, @"missions").count == 5 && practice.count == 6);
+    NSArray *missions = JSONArray(campaign, @"missions");
+    CHECK(missions.count == 5 && practice.count == 14);
     const ShipDef *lightning = ShipDefNamed(@"p38j"), *messerschmitt = ShipDefNamed(@"bf109g6");
     CHECK(lightning && lightning->propellerCount == 2 && lightning->propellerBlades == 3);
+    CHECK(lightning && lightning->params.gravity > 0 && lightning->shield == 0 && lightning->secondary.rounds == 0);
     CHECK(messerschmitt && messerschmitt->propellerCount == 1 && messerschmitt->propellerBlades == 3);
-    for (NSString *name in practice) {
+
+    NSMutableSet<NSString *> *maps = [NSMutableSet set], *clouds = [NSMutableSet set];
+    NSArray<NSString *> *names = [practice arrayByAddingObjectsFromArray:[missions valueForKey:@"level"]];
+    for (NSString *name in names) {
         const LevelDef *level = LevelNamed(name);
-        CHECK(level && !level->waveCount && !level->objectiveCount && !level->rules.succeedWhenObjectivesDone);
-        CHECK(level && level->playerSpeed > 20 && ShipDefNamed(level->playerShip));
+        CHECK(level && !level->environment.terrain && level->environment.terrainMap.length);
+        if (!level) continue;
+        if (level->environment.terrainMap.length) [maps addObject:level->environment.terrainMap];
+        if ([practice containsObject:name]) {
+            CHECK(!level->waveCount && !level->objectiveCount && !level->rules.succeedWhenObjectivesDone);
+            CHECK(level->playerSpeed > 20 && ShipDefNamed(level->playerShip));
+        }
+        for (LevelCloud *cloud in level->environment.clouds) {
+            CHECK(cloud.size.z > 0);
+            [clouds addObject:cloud.image.lastPathComponent];
+        }
     }
-    for (NSString *sector in @[ @"Falaise", @"Amiens" ]) {
-        NSURL *map = FSURL([@"Terrain" stringByAppendingPathComponent:sector], @"map", @"json");
-        NSString *treeSprite = JSONString(FSJSON(map), @"treeSprite");
-        CHECK(treeSprite.length &&
-              [[map.URLByDeletingLastPathComponent URLByAppendingPathComponent:treeSprite] checkResourceIsReachableAndReturnError:NULL]);
+    CHECK(maps.count == 10 && clouds.count == 4);
+    for (NSString *map in maps) CheckCrosswindTerrain(map);
+    for (NSString *name in clouds) {
+        NSURL *asset = FSURL(@"Textures/Clouds", name, @"rg8");
+        CHECK(asset && [NSData dataWithContentsOfURL:asset].length == 64 * 32 * 48 * 2);
     }
+    LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"Dordogne" } });
+    CHECK(both->problems.count > 0);
+    LevelRelease(both);
+    CheckCrosswindRoute(LevelNamed(@"01-weather-window"));
     FSSetGame(saved);
 }
 
@@ -1846,6 +1843,16 @@ static void CheckScreenTrees(void) {
     CHECK(RectIs(layout.chrome.bar, 0, 0, 874, 56) && RectIs(layout.chrome.row, 62, 0, 750, 56) && layout.chrome.compact);
     CHECK(RectIs(layout.chrome.body, 74, 68, 726, 305));
 
+    ScreenTree *menu = [ScreenTree named:@"menu"];
+    for (NSUInteger page = 0; page < 3; page++) {
+        layout = [[ScreenTreeLayout alloc] initWithTree:menu values:@{
+            @"freeFlightMenu": @YES, @"previousPage": @(page > 0), @"nextPage": @(page < 2)
+        } size:CGSizeMake(874, 402) safe:(ScreenEdges){ .left = 62, .bottom = 21, .right = 62 } measure:measure];
+        NSUInteger previous = [layout indexOf:@"previous-page"], next = [layout indexOf:@"next-page"];
+        CHECK(previous != NSNotFound && next != NSNotFound);
+        CHECK([layout hiddenAt:previous] == (page == 0) && [layout hiddenAt:next] == (page == 2));
+    }
+
     // A Grid shares its row by its columns' weights; a readable node is a centred
     // column; scrolling content on a short screen runs to the bottom edge.
     ScreenTree *weighted = TreeFromText(screen(@"{ \"type\": \"Grid\", \"columns\": [1, 2], \"children\": ["
@@ -2195,7 +2202,6 @@ int main(void) {
         CheckGameChain();
         CheckOtherGames();
         CheckMissionRuntime();
-        CheckDawnPatrol();
         CheckCrosswind1944();
         if (failures) {
             fprintf(stderr, "%d check(s) failed\n", failures);

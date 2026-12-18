@@ -158,6 +158,8 @@
     "menu.wordmark": [
       "VOLO"
     ],
+    "menu.previous_page": "Pagina precedente",
+    "menu.next_page": "Pagina successiva",
     "menu.free_flight": "Volo libero",
     "menu.missions": "SELEZIONE MISSIONE",
     "menu.lan": "MULTIGIOCATORE",

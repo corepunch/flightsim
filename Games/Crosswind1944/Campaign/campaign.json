@@ -1,6 +1,9 @@
 {
   "campaign": "Crosswind 1944",
-  "freeFlights": ["free-p38j", "free-p47d", "free-p51d", "free-bf109g6", "free-fw190a8", "free-me262a1"],
+  "freeFlights": [
+    "free-p38j", "free-p47d", "free-p51d", "free-bf109g6", "free-fw190a8", "free-me262a1",
+    "free-dordogne", "free-arras", "free-cambrai", "free-meuse-argonne", "free-saint-mihiel", "free-saint-quentin", "free-somme", "free-ypres"
+  ],
   "storyDefaults": {
     "briefingPages": ["situation", "tactical", "objectives"]
   },

@@ -113,24 +113,14 @@ They build on these published techniques:
 - Unmodified Regular, Medium and Bold TTFs are bundled for front-end text,
   briefing/debriefing dialogue, readouts, and loading screens.
 
-## Dawn Patrol
+## Crosswind 1944
 
-**WW1 aircraft #1** by **Captain_Ahab_62**
-- Source: https://opengameart.org/content/ww1-aircraft-1
-- License: CC0 1.0, as declared on the source page
-- Used: the S.E.5a and Fokker D.VII meshes and their assigned material colors.
-  `Games/DawnPatrol/Art/Sources/` preserves the source archive and provenance;
-  `Games/DawnPatrol/Art/build_models.py` exports the selected airframes without
-  unrelated reference-image or terrain datablocks. Propeller blades are original.
-
-Original Dawn Patrol content:
-- Mercer, Bennett and Reed portraits, briefing hut and aerodrome paintings,
-  generated with built-in ImageGen on 2026-11-07. The full prompts and original
-  output references are recorded in `Games/DawnPatrol/Art/story-art.json`.
-  Generated illustrations are separate from the CC0 third-party assets above.
-- Dordogne sortie and fictional squadron story.
-- Compact synthesized piston-engine, machine-gun, impact and instrumental audio;
-  `Games/DawnPatrol/Art/build_audio.py` reproduces the WAV files without samples.
+- Original aircraft meshes and fictional sorties. The historical setting draws on the
+  [US Air Force account of Allied air power in Normandy](https://www.maxwell.af.mil/News/Display/Article/1859844/key-to-success-allied-airpower-at-normandy/).
+- The menu and loading screen reuse the aerodrome painting generated with built-in ImageGen
+  on 2026-11-07. The [source and prompt](Games/Crosswind1944/Art/Sources/aerodrome.json) are in the art directory.
+- Original synthesized piston-engine, machine-gun, impact and instrumental audio.
+  [build_audio.py](Games/Crosswind1944/Art/build_audio.py) reproduces the WAV files.
 
 **Dordogne terrain** by **IGN**
 - Sources: BD ORTHO® imagery, RGE ALTI® elevations, BD Forêt® v2 woodland boundaries and BD TOPO® building footprints and heights via Géoplateforme.
@@ -150,13 +140,8 @@ Original Dawn Patrol content:
   ESA WorldCover consortium. [Source dataset](https://doi.org/10.5281/zenodo.7254221)
   under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-**Crosswind 1944**
-
-- Original aircraft meshes and fictional sorties. The historical setting draws on the
-  [US Air Force account of Allied air power in Normandy](https://www.maxwell.af.mil/News/Display/Article/1859844/key-to-success-allied-airpower-at-normandy/).
-- Amiens combines IGN BD ORTHO® imagery under
-  Licence Ouverte Etalab 2.0 with the Western Front elevation grid and
-  woodland masks credited above.
+- Amiens combines IGN BD ORTHO® imagery under Licence Ouverte Etalab 2.0
+  with the Western Front elevation grid and woodland masks.
 
 **Falaise terrain** by **IGN**
 

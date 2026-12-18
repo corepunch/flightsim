@@ -1,4 +1,4 @@
-// Renders DawnPatrol terrain to PNGs without starting the game, from the same cameras:
+// Renders terrain to PNGs without starting the game, from the same cameras:
 // the shipped heightmap landscape through SceneKit (current), the raymarched reference of
 // Resources/Shaders/TerrainCommon.metal (procedural) and the game's geometry clipmap
 // built by Sources/Render/Terrain.m (engine).
@@ -9,7 +9,7 @@
 //   build/tools/TerrainPreview reference [outdir] [width] [height] <exported-terrain.glb> [scenery-directory] [look.json]
 //
 // bench prints GPU milliseconds per frame of the engine clipmap at the given size instead
-// of writing a gallery. Compare captures both Dawn Patrol terrain modes and times them.
+// of writing a gallery. Compare captures and times both procedural terrain modes.
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
@@ -400,9 +400,9 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
         fprintf(stderr, "Cannot save extracted terrain preview: %s\n", scn.fileSystemRepresentation);
         return NO;
     }
-    NSURL *aircraftURL = [NSURL fileURLWithPath:@"build/ModelCache/DawnPatrol/Models/SE5a.scn"];
+    NSURL *aircraftURL = [NSURL fileURLWithPath:@"build/ModelCache/Crosswind1944/Models/P38Lightning.scn"];
     SCNScene *aircraft = [SCNScene sceneWithURL:aircraftURL options:nil error:nil];
-    if (!aircraft) { fprintf(stderr, "Build Dawn Patrol to bake the SE5a.\n"); return NO; }
+    if (!aircraft) { fprintf(stderr, "Build Crosswind 1944 to bake the P-38J.\n"); return NO; }
     SCNNode *plane = [aircraft.rootNode clone];
     [groundScene.rootNode addChildNode:plane];
     SCNNode *eye = MakeCamera();
@@ -454,7 +454,7 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 // MARK: - Shipped landscape
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
-    NSURL *map = [NSURL fileURLWithPath:@"Games/DawnPatrol/Terrain/Map01/map.json"];
+    NSURL *map = [NSURL fileURLWithPath:@"Games/Crosswind1944/Terrain/Dordogne/map.json"];
     const float fogEnd = 5300;
     NSURL *buildingTextures = [NSURL fileURLWithPath:@"Resources/Terrain/Buildings" isDirectory:YES];
     SCNNode *ground = TerrainMapNode(map, buildingTextures, YES, fogEnd, simd_normalize(kSun), device);
@@ -464,7 +464,7 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     scene.fogStartDistance = 1300;
     scene.fogEndDistance = fogEnd;
     scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];
-    NSURL *skyURL = [NSURL fileURLWithPath:@"Games/DawnPatrol/Textures/Skies/Dordogne.jpg"];
+    NSURL *skyURL = [NSURL fileURLWithPath:@"Games/Crosswind1944/Textures/Skies/Dordogne.jpg"];
     CGImageRef panorama = SkyPanoramaCreateFromURL((__bridge CFURLRef)skyURL);
     NSImage *sky = panorama ? PlatformImageFromCGImage(panorama) : nil;
     if (panorama) CGImageRelease(panorama);
@@ -614,7 +614,7 @@ static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOO
     pass.depthAttachment.clearDepth = 1;
     id<MTLCommandQueue> queue = [device newCommandQueue];
     struct { const char *name; NSUInteger cells, trees; BOOL hideTerrain, hideSky; } cases[] = {
-        { "current Dawn Patrol", 128, 96, NO, NO },
+        { "procedural ground and trees", 128, 96, NO, NO },
         { "fixed ground and tree cards", 128, 96, NO, NO },
         { "no trees", 128, 0, NO, NO },
         { "16 cells, no trees", 16, 0, NO, NO },
