@@ -30,3 +30,15 @@ with Image.open(source/'building_15.jpg') as image:
     fragment = image.convert('RGB').crop((42, 266, 664, 876))
     fragment.resize((512, 512), Image.Resampling.LANCZOS).save(
         output/'brick-facade.jpg', quality=92, subsampling=0)
+
+# Additional rectified multi-window sections from Scouser's urban textures.
+variants = [
+    ('scouser__building_l2.png', 'stone-office-facade', (0, 0, 682, 661), (512, 512)),
+    ('scouser__building_office12.png', 'brick-office-facade', (47, 0, 762, 358), (512, 256)),
+    ('scouser__building_dock2.png', 'factory-brick-facade', (45, 0, 490, 222), (512, 256)),
+    ('scouser__building_office7.png', 'pale-office-facade', (45, 50, 245, 150), (512, 256)),
+]
+for filename, name, crop, size in variants:
+    with Image.open(source/filename) as image:
+        image.convert('RGB').crop(crop).resize(size, Image.Resampling.LANCZOS).save(
+            output/(name+'.jpg'), quality=92, subsampling=0)
