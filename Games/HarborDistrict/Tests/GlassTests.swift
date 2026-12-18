@@ -32,6 +32,10 @@ enum GlassTests {
                             let pieces = bay.panes()
                             guard pieces.count>1 else { continue }
                             for piece in pieces where piece.width>0.35 {
+                                // The side scrape needs a straight wall under both bumpers
+                                // for the full nine frames of travel at 12 m/s.
+                                let half = CarModel.sedan.halfSize.y
+                                guard piece.center.x>=half, wall.width-piece.center.x>=half+12*9/60 else { continue }
                                 let contact = wall.start+wall.along*piece.center.x-normal*front.recess.depth
                                 let near = contact+normal*0.57
                                 let shoulder = map.bed(near)+1.32
