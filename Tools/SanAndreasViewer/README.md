@@ -16,6 +16,35 @@ Choose **File → Save Screenshot**
 or press **Command-S** to save a PNG at the view's current pixel dimensions.
 The window subtitle shows the current game coordinates.
 
+## Inspect a model
+
+Click a surface to inspect the placed model under the pointer. The panel
+opens on the opposite side of the view. A model can span several buildings
+or cover just one part of a building. The total counts triangles in all its
+rendered mesh parts, including untextured ones. Repeated uses of the same
+texture are grouped into one row. Select a row to highlight those parts on
+this instance. Turn off **Highlight in city** to see the original colours.
+
+* **Texture** shows one copy of the PNG.
+* **UV layout** shows indexed triangles over the repeating image. The
+  original U and V ranges include negative coordinates and multiple tiles.
+  Cyan outlines show the selected texture's triangles. Yellow marks the hit.
+* **Picked face** fits just the clicked triangle and is available on its
+  original texture row. Scroll over the preview to zoom, drag to pan and
+  double-click to fit again.
+
+Press **Esc**, click empty sky or use the close button to dismiss the panel.
+**Command-S** includes the panel in the screenshot. Both existing world
+caches work without conversion. [Viewer.inspect](Viewer.swift) picks a mesh
+and [TextureUsage.collect](Inspector.swift) reads the same triangle lists
+and UV buffers used to draw it. To check a building at the Liberty City
+starting view, supply a point in view coordinates measured from bottom left.
+
+```sh
+build/SanAndreasViewer.app/Contents/MacOS/SanAndreasViewer build/GTAIIIWorld \
+  --capture "$PWD/build/Liberty-Inspector.png" 930 518
+```
+
 ## Build and prepare
 
 ```sh

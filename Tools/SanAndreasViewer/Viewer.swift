@@ -18,6 +18,8 @@ final class Viewer: SCNView {
     var models: [String: SCNNode] = [:]
     var keys = Set<UInt16>()
     var wireframe = false
+    private var clickStart: NSPoint?
+    private var inspection: (index: Int, panel: Inspector)?
     var yaw: Float = 0, pitch: Float = -0.15
     var location = SIMD3<Float>(2495, -1685, 35)
     var lastTime = ProcessInfo.processInfo.systemUptime
@@ -68,7 +70,9 @@ final class Viewer: SCNView {
     override var acceptsFirstResponder: Bool { true }
     override func resignFirstResponder() -> Bool { keys.removeAll(); return super.resignFirstResponder() }
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 48 {
+        if event.keyCode == 53 {
+            dismissInspector()
+        } else if event.keyCode == 48 {
             if !event.isARepeat { toggleWireframe() }
         } else {
             keys.insert(event.keyCode)
@@ -87,7 +91,44 @@ final class Viewer: SCNView {
     override func flagsChanged(with event: NSEvent) {
         if event.modifierFlags.contains(.shift) { keys.insert(56) } else { keys.remove(56) }
     }
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        clickStart = event.locationInWindow
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard clickStart != nil else { return }
+        clickStart = nil
+        inspect(at:convert(event.locationInWindow, from:nil))
+    }
+    func dismissInspector() {
+        inspection?.panel.clearHighlight()
+        inspection?.panel.removeFromSuperview()
+        inspection = nil
+    }
+    func inspect(at point: NSPoint) {
+        dismissInspector()
+        guard let hit = hitTest(point, options:[.backFaceCulling:false,
+            .searchMode:SCNHitTestSearchMode.closest.rawValue]).first,
+              let root = hit.node.parent,
+              let index = shown.first(where:{ $0.value === root })?.key else { return }
+        let panel = Inspector(placement:placements[index], root:root, hit:hit)
+        inspection = (index,panel)
+        addSubview(panel)
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            panel.topAnchor.constraint(equalTo:topAnchor,constant:12),
+            panel.bottomAnchor.constraint(equalTo:bottomAnchor,constant:-12),
+            panel.widthAnchor.constraint(equalToConstant:380),
+            point.x > bounds.midX ? panel.leadingAnchor.constraint(equalTo:leadingAnchor,constant:12)
+                                  : panel.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-12)
+        ])
+    }
     override func mouseDragged(with event: NSEvent) {
+        if let start = clickStart {
+            let p = event.locationInWindow
+            if hypot(p.x-start.x,p.y-start.y) < 3 { return }
+            clickStart = nil
+        }
         yaw += Float(event.deltaX) * 0.004
         pitch = max(-1.5, min(1.5, pitch - Float(event.deltaY) * 0.004))
         updateCamera()
@@ -118,6 +159,7 @@ final class Viewer: SCNView {
             let delta = placements[i].position - location
             return delta.x * delta.x + delta.y * delta.y < radius * radius && abs(delta.z) < 400
         })
+        if let inspection, !wanted.contains(inspection.index) { dismissInspector() }
         for (i, node) in shown where !wanted.contains(i) { node.removeFromParentNode(); shown.removeValue(forKey: i) }
         for i in wanted where shown[i] == nil {
             let item = placements[i]
@@ -168,6 +210,7 @@ final class Viewer: SCNView {
             let material = SCNMaterial(); material.lightingModel = .constant; material.isDoubleSided = true
             material.fillMode = wireframe ? .lines : .fill
             if let texture = mesh["texture"] as? String, !texture.isEmpty {
+                material.name = texture
                 for dictionary in [txd, "_shared"] {
                     let file = directory.appendingPathComponent("textures/\(dictionary)/\(texture).png")
                     if let image = NSImage(contentsOf: file) {
@@ -190,11 +233,25 @@ final class Viewer: SCNView {
         models[key] = root
         return root
     }
+    // SceneKit snapshots omit AppKit subviews. Include the current inspection
+    // at its on-screen position so a saved view still identifies the material.
+    func capture() -> Data? {
+        let scene = snapshot()
+        guard let bitmap = NSBitmapImageRep(data:scene.tiffRepresentation ?? Data()) else { return nil }
+        if let panel = inspection?.panel, let overlay = panel.bitmapImageRepForCachingDisplay(in:panel.bounds),
+           let context = NSGraphicsContext(bitmapImageRep:bitmap) {
+            panel.cacheDisplay(in:panel.bounds,to:overlay)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.cgContext.scaleBy(x:CGFloat(bitmap.pixelsWide)/bounds.width,y:CGFloat(bitmap.pixelsHigh)/bounds.height)
+            overlay.draw(in:panel.frame)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        return bitmap.representation(using:.png,properties:[:])
+    }
     func screenshot() {
         let panel = NSSavePanel(); panel.nameFieldStringValue = city + ".png"; panel.allowedContentTypes = [.png]
-        guard panel.runModal() == .OK, let url = panel.url,
-              let bitmap = NSBitmapImageRep(data: snapshot().tiffRepresentation ?? Data()),
-              let png = bitmap.representation(using: .png, properties: [:]) else { return }
+        guard panel.runModal() == .OK, let url = panel.url, let png = capture() else { return }
         do { try png.write(to: url) } catch { NSAlert(error: error).runModal() }
     }
 }
@@ -203,68 +260,3 @@ enum ViewerError: LocalizedError {
     case invalidWorld
     var errorDescription: String? { "The selected folder does not contain a valid viewer world." }
 }
-
-final class App: NSObject, NSApplicationDelegate {
-    var window: NSWindow?
-    var viewer: Viewer?
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        let main = NSMenu()
-        let appItem = NSMenuItem(); main.addItem(appItem); let appMenu = NSMenu(); appItem.submenu = appMenu
-        appMenu.addItem(withTitle: "Quit San Andreas Viewer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let fileItem = NSMenuItem(); main.addItem(fileItem); let fileMenu = NSMenu(title: "File"); fileItem.submenu = fileMenu
-        let build = Bundle.main.bundleURL.deletingLastPathComponent()
-        var worlds = [URL]()
-        for (city, folder, key) in [("San Andreas","SanAndreasWorld","1"), ("Liberty City","GTAIIIWorld","2")] {
-            let url = build.appendingPathComponent(folder)
-            if FileManager.default.fileExists(atPath:url.appendingPathComponent("world.plist").path) {
-                let item = fileMenu.addItem(withTitle:city, action:#selector(switchCity(_:)), keyEquivalent:key)
-                item.representedObject = url
-                worlds.append(url)
-            }
-        }
-        fileMenu.addItem(withTitle: "Save Screenshot…", action: #selector(saveScreenshot), keyEquivalent: "s")
-        NSApplication.shared.mainMenu = main
-        let directory: URL
-        if CommandLine.arguments.count > 1 { directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) }
-        else if let first = worlds.first { directory = first }
-        else {
-            let panel = NSOpenPanel(); panel.message = "Select a prepared viewer folder"; panel.canChooseDirectories = true; panel.canChooseFiles = false
-            guard panel.runModal() == .OK, let url = panel.url else { NSApp.terminate(nil); return }; directory = url
-        }
-        do {
-            let view = try Viewer(directory: directory); viewer = view
-            let w = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            w.title = view.city; w.contentView = view; w.center(); w.makeKeyAndOrderFront(nil); w.makeFirstResponder(view); window = w
-            NSApp.activate(ignoringOtherApps: true)
-            if CommandLine.arguments.count == 4 && CommandLine.arguments[2] == "--capture" {
-                let output = URL(fileURLWithPath: CommandLine.arguments[3])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    if let image = view.snapshot().tiffRepresentation,
-                       let bitmap = NSBitmapImageRep(data: image),
-                       let data = bitmap.representation(using: .png, properties: [:]) {
-                        try? data.write(to: output)
-                    }
-                    NSApp.terminate(nil)
-                }
-            }
-        } catch { NSAlert(error: error).runModal(); NSApp.terminate(nil) }
-    }
-    @objc func switchCity(_ item: NSMenuItem) {
-        guard let url = item.representedObject as? URL, let window, let current = viewer,
-              current.directory.standardizedFileURL != url.standardizedFileURL else { return }
-        do {
-            let next = try Viewer(directory:url)
-            current.timer?.invalidate()
-            next.frame = current.frame
-            window.contentView = next
-            window.title = next.city
-            window.makeFirstResponder(next)
-            viewer = next
-        } catch { NSAlert(error:error).runModal() }
-    }
-    @objc func saveScreenshot() { viewer?.screenshot() }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-}
-
-let app = NSApplication.shared
-let delegate = App(); app.delegate = delegate; app.setActivationPolicy(.regular); app.run()
