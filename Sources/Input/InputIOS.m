@@ -29,19 +29,14 @@ static BOOL ControllerSupported(GCController *controller) {
 #endif
 
 #if TARGET_OS_IOS
-// The on-screen pad shown while flying without a physical controller. The
-// left stick steers. The right stick works the throttle up and down and
-// rolls left and right; held fully forward at full throttle it boosts. X
-// fires the guns, A launches the secondary weapon and Y picks the next
-// target. B, the corner the thumb reaches least, pauses: the system has no
-// menu button, and a pause should not be hit by accident.
+// The flight layout uses the right stick for throttle and roll.
+// Single-stick play uses the shoulder button to cycle weapons.
 static GCVirtualController *MakeVirtualController(InputTouchLayout layout) {
     GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
-    NSMutableSet *elements = [NSMutableSet setWithArray:@[
-        GCInputLeftThumbstick, GCInputRightThumbstick,
-        GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
+    config.elements = [NSSet setWithArray:@[
+        GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
+        layout == InputTouchLayoutSingleStick ? GCInputRightShoulder : GCInputRightThumbstick,
     ]];
-    config.elements = elements;
     return [GCVirtualController virtualControllerWithConfiguration:config];
 }
 
@@ -344,7 +339,9 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     float pitchSign = onScreen ? 1 : -1;
     os_unfair_lock_lock(&_lock);
     if ([element isKindOfClass:GCControllerButtonInput.class]) {
-        InputRecordButton(ButtonEdge(element, pad.buttonA, pad.buttonB, pad.buttonX, pad.buttonY),
+        InputButtonEdges edge = element == pad.rightShoulder ? InputButtonEdgeRightShoulder :
+                                ButtonEdge(element, pad.buttonA, pad.buttonB, pad.buttonX, pad.buttonY);
+        InputRecordButton(edge,
                          ((GCControllerButtonInput *)element).isPressed, _active,
                          &_heldButtons, &_pad.buttonEdges);
     }
@@ -361,7 +358,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     _pad.roll = Deadzone(pad.rightThumbstick.xAxis.value);
     BOOL fire = pad.rightTrigger.isPressed;
 #if TARGET_OS_IOS
-    if (onScreen) fire = _touchLayout == InputTouchLayoutFlight && pad.buttonX.isPressed;
+    if (onScreen) fire = _touchLayout != InputTouchLayoutTwinStick && pad.buttonX.isPressed;
 #endif
     // A tap shorter than a frame still fires once.
     if (fire && !_pad.fire) _fireTapped = YES;

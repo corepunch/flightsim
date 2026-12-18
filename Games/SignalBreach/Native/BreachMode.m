@@ -11,7 +11,7 @@
 #import "BreachFlyingInsect.h"
 #import "BreachRollingMonster.h"
 
-// One oblique camera basis drives both framing and screen-relative sticks.
+// One oblique camera basis drives both framing and screen-relative movement.
 static const simd_float3 CameraOffset = { 5.4f, 11.9f, 10.15f };
 static const simd_float3 CameraLead = { -0.65f, .52f, -2.05f };
 
@@ -27,7 +27,17 @@ static SKColor *BreachColor(uint32_t color) {
 
 @interface BreachMode : NSObject <LocalGameMode>
 @property(nonatomic, readonly) SKScene<ScreenInput> *overlay;
+- (BOOL)projectTarget:(const BreachEnemy *)enemy to:(CGPoint *)point;
 @end
+
+static simd_float3 TargetCentre(const BreachEnemy *enemy) {
+    return (simd_float3){enemy->x, BreachEnemyTypes[enemy->type].height * .6f, enemy->z};
+}
+
+static bool TargetVisible(void *context, const BreachEnemy *enemy) {
+    CGPoint point;
+    return [(__bridge BreachMode *)context projectTarget:enemy to:&point];
+}
 
 @implementation BreachMode {
     SceneKitRefresh *_refresh;
@@ -101,7 +111,7 @@ static SKColor *BreachColor(uint32_t color) {
 }
 - (BOOL)requiresPlayControls { return _hud.page == BreachAction; }
 #if TARGET_OS_IOS
-- (InputTouchLayout)touchLayout { return InputTouchLayoutTwinStick; }
+- (InputTouchLayout)touchLayout { return InputTouchLayoutSingleStick; }
 #endif
 
 - (void)reset {
@@ -139,20 +149,35 @@ static SKColor *BreachColor(uint32_t color) {
     const float c = CameraOffset.z*inv, s = CameraOffset.x*inv;
     input.dx=controls.leftX*c-controls.leftY*s;
     input.dz=-controls.leftX*s-controls.leftY*c;
-    if (hypotf(controls.rightX, controls.rightY) > .18f) {
-        input.aim = BreachAimDirection;
-        input.aimX = controls.rightX*c - controls.rightY*s;
-        input.aimZ = -controls.rightX*s - controls.rightY*c;
-    }
-#if TARGET_OS_IOS
-    input.fire = input.aim == BreachAimDirection || controls.fire;
-#else
-    input.fire=controls.fire;
+    input.aim = BreachAimAutomatic;
+    input.fire = controls.fire || (actions & InputActionSpace);
+#if TARGET_OS_OSX
+    input.fire |= controls.rightTrigger > .1f;
 #endif
-    input.reload=(actions & InputActionSecondary)!=0;
-    if(actions & InputActionTarget) input.switchTo=(_game.player.weapon+1)%BreachWeaponCount;
-    if (_testDrive.boolValue) return BreachRouteDemoInput(&_game);
+    input.reload = (actions & InputActionSecondary) || (controls.buttonEdges & InputButtonEdgeB);
+    input.nextTarget = (actions & InputActionTarget) || (controls.buttonEdges & InputButtonEdgeY);
+    if ((actions & InputActionCycleWeapon) || (controls.buttonEdges & InputButtonEdgeRightShoulder))
+        input.switchTo = (_game.player.weapon + 1) % BreachWeaponCount;
+    if (_testDrive.boolValue) input = BreachRouteDemoInput(&_game);
+    input.targetVisible = TargetVisible;
+    input.targetContext = (__bridge void *)self;
     return input;
+}
+
+- (BOOL)projectTarget:(const BreachEnemy *)enemy to:(CGPoint *)point {
+    return [_refresh projectPoint:TargetCentre(enemy) to:point] &&
+           CGRectContainsPoint(RectWithSize(_hud.size), *point);
+}
+
+- (BreachAimReadout)aimReadout {
+    const BreachEnemy *target = BreachAimTarget(&_game);
+    CGPoint centre;
+    if (!target || ![self projectTarget:target to:&centre]) return (BreachAimReadout){0};
+    const simd_float3 right = simd_normalize(simd_cross((simd_float3){0,1,0}, CameraOffset));
+    const float extent = BreachEnemyTypes[target->type].radius * 1.4f;
+    CGPoint edge = centre;
+    [_refresh projectPoint:TargetCentre(target) + right * extent to:&edge];
+    return (BreachAimReadout){target->id, centre, clampf(PointDistance(centre, edge), 16, 43)};
 }
 - (void)playEvents {
     for (int i=0;i<_game.eventCount;++i) {
@@ -289,12 +314,6 @@ static SKColor *BreachColor(uint32_t color) {
     } else [self updateCamera:dt];
     if (_hud.page != BreachPause) [_shotEffects advance:dt camera:_focus + CameraOffset];
     [_hud updateGame:&_game];
-    if (_hud.page == BreachAction) {
-        const BreachPoint aim = BreachAimGuide(&_game, 4.f);
-        const float height = _player.muzzle.simdWorldPosition.y;
-        CGPoint point = CGPointZero;
-        const BOOL visible = [_refresh projectPoint:(simd_float3){aim.x, height, aim.z} to:&point];
-        [_hud showAimAt:point visible:visible];
-    }
+    [_hud showAim:_hud.page == BreachAction ? [self aimReadout] : (BreachAimReadout){0} dt:dt];
 }
 @end

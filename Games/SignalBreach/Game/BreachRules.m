@@ -260,6 +260,56 @@ BreachPoint BreachRouteWaypoint(const BreachGame *g, BreachPoint from, BreachPoi
     return Waypoint(g, &g->navigation[BreachScout], from, toward);
 }
 
+typedef struct { const BreachEnemy *enemy; float distance; } AimCandidate;
+
+const BreachEnemy *BreachAimTarget(const BreachGame *g) {
+    if (g->target.id) {
+        for (int i = 0; i < g->enemyCount; ++i) {
+            const BreachEnemy *enemy = &g->enemies[i];
+            if (enemy->id == g->target.id && enemy->hp > 0) return enemy;
+        }
+    }
+    return NULL;
+}
+
+static AimCandidate AimCandidateFor(const BreachGame *g, BreachInput input, const BreachEnemy *enemy, float range) {
+    if (!enemy || enemy->hp <= 0) return (AimCandidate){0};
+    const BreachPoint from = PlayerAt(&g->player), to = EnemyAt(enemy);
+    const float distance = Distance(from, to);
+    if (distance > range || (input.targetVisible && !input.targetVisible(input.targetContext, enemy)) ||
+        Blocked(g, from, to, 0, BreachTraceWeapon)) return (AimCandidate){0};
+    return (AimCandidate){enemy, distance};
+}
+
+static bool AimBefore(AimCandidate a, AimCandidate b) {
+    return !b.enemy || a.distance < b.distance || (a.distance == b.distance && a.enemy->id < b.enemy->id);
+}
+
+static AimCandidate FindAimTarget(const BreachGame *g, BreachInput input, float range, AimCandidate after) {
+    AimCandidate nearest = {0}, next = {0};
+    for (int i = 0; i < g->enemyCount; ++i) {
+        const AimCandidate candidate = AimCandidateFor(g, input, &g->enemies[i], range);
+        if (!candidate.enemy) continue;
+        if (AimBefore(candidate, nearest)) nearest = candidate;
+        if (after.enemy && AimBefore(after, candidate) && AimBefore(candidate, next)) next = candidate;
+    }
+    return next.enemy ? next : nearest;
+}
+
+static const BreachEnemy *SelectAimTarget(BreachGame *g, BreachInput input) {
+    const float range = BreachWeapons[g->player.weapon].range;
+    AimCandidate current = {0};
+    if (g->target.manual || input.nextTarget)
+        current = AimCandidateFor(g, input, BreachAimTarget(g), range);
+    const AimCandidate target = current.enemy && !input.nextTarget ? current :
+                                FindAimTarget(g, input, range, current);
+    g->target = (BreachTargetLock){
+        .id = target.enemy ? target.enemy->id : 0,
+        .manual = current.enemy && (g->target.manual || current.enemy != target.enemy),
+    };
+    return target.enemy;
+}
+
 BreachInput BreachRouteDemoInput(const BreachGame *g) {
     BreachInput input = BreachInputMake();
     const BreachPoint at = PlayerAt(&g->player);
@@ -268,18 +318,12 @@ BreachInput BreachRouteDemoInput(const BreachGame *g) {
     const BreachPoint stick = Scale(Sub(next,at), 1 / fmaxf(.1f, Distance(next,at)));
     input.dx = stick.x;
     input.dz = stick.z;
-    float nearest = 22;
-    for (int i=0; i<g->enemyCount; i++) {
-        const BreachEnemy e = g->enemies[i];
-        const BreachPoint target = EnemyAt(&e);
-        const float range = Distance(at,target);
-        if (range >= nearest || Blocked(g, at,target,0, BreachTraceWeapon)) continue;
-        nearest = range;
-        input.aim = BreachAimPoint;
+    input.aim = BreachAimAutomatic;
+    const AimCandidate target = FindAimTarget(g, input, 22, (AimCandidate){0});
+    if (target.enemy) {
         input.fire = true;
-        input.aimX = e.x;
-        input.aimZ = e.z;
-        input.switchTo = e.type == BreachTitanKind ? BreachArc : range < 9 ? BreachScatter : BreachPulse;
+        input.switchTo = target.enemy->type == BreachTitanKind ? BreachArc :
+                         target.distance < 9 ? BreachScatter : BreachPulse;
     }
     return input;
 }
@@ -449,6 +493,11 @@ static void StepPlayer(BreachGame *g, BreachInput input) {
     const BreachPoint travel = Sub(after, before);
     p->x = after.x; p->z = after.z;
     p->moving = Length(travel) > Eps;
+    if (input.aim == BreachAimAutomatic) {
+        const BreachEnemy *target = SelectAimTarget(g, input);
+        input.aim = target ? BreachAimPoint : BreachAimNone;
+        if (target) { input.aimX = target->x; input.aimZ = target->z; }
+    } else g->target = (BreachTargetLock){0};
     if (input.aim == BreachAimNone) {
         if (p->moving) p->angle = atan2f(travel.x, travel.z);
     } else if (isfinite(input.aimX) && isfinite(input.aimZ)) {
@@ -680,10 +729,16 @@ static void StepWave(BreachGame *g) {
 void BreachUpdate(BreachGame *g, BreachInput input, float dt) {
     g->eventCount = 0;
     if (g->phase != BreachPlaying) return;
+    g->nextTargetPending |= input.nextTarget;
+    g->firePending |= input.fire;
     g->accumulator += Clamp(finiteOr(dt, 0), 0, .15f);
+    const bool fireHeld = input.fire;
     while (g->accumulator + Eps >= Step && g->phase == BreachPlaying) {
         g->accumulator = fmax(0, g->accumulator - Step);
         g->elapsed += (float)Step;
+        input.nextTarget = g->nextTargetPending;
+        input.fire = fireHeld || g->firePending;
+        g->nextTargetPending = g->firePending = false;
         StepPlayer(g, input);
         int kept = 0;
         for (int i = 0; i < g->enemyCount; i++)

@@ -26,30 +26,79 @@ static NSString *SectorObjective(const BreachGame *game) {
     return L10n(game->waveState == BreachClear ? @"breach.clear" : @"breach.action");
 }
 
-static SKNode *AimReticle(void) {
-    CGMutablePathRef path = CGPathCreateMutable();
-    CGPathMoveToPoint(path, NULL, -10, 0); CGPathAddLineToPoint(path, NULL, -4, 0);
-    CGPathMoveToPoint(path, NULL, 4, 0); CGPathAddLineToPoint(path, NULL, 10, 0);
-    CGPathMoveToPoint(path, NULL, 0, -10); CGPathAddLineToPoint(path, NULL, 0, -4);
-    CGPathMoveToPoint(path, NULL, 0, 4); CGPathAddLineToPoint(path, NULL, 0, 10);
-    SKShapeNode *outline = [SKShapeNode shapeNodeWithPath:path];
-    outline.strokeColor = [SKColor colorWithWhite:0 alpha:.85];
-    outline.lineWidth = 4;
-    SKShapeNode *cross = [SKShapeNode shapeNodeWithPath:path];
-    cross.strokeColor = SKColor.whiteColor;
-    cross.lineWidth = 1.5;
-    [outline addChild:cross];
-    CGPathRelease(path);
-    outline.zPosition = 1;
-    outline.hidden = YES;
-    return outline;
+// The inner ring closes around a newly acquired hostile as the outer arcs orbit.
+@interface BreachReticle : SKNode
+- (void)showAim:(BreachAimReadout)aim dt:(float)dt;
+@end
+
+@implementation BreachReticle {
+    SKNode *_ring;
+    SKShapeNode *_sweep;
+    uint32_t _targetID;
+    float _age;
 }
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        SKColor *lockTint = [SKColor colorWithRed:.55 green:1 blue:.91 alpha:1];
+        _ring = [SKNode node];
+        [self addChild:_ring];
+        CGMutablePathRef segments = CGPathCreateMutable();
+        for (int i = 0; i < 4; ++i) {
+            const CGFloat angle = i * M_PI_2;
+            const CGAffineTransform rotation = CGAffineTransformMakeRotation(angle);
+            CGPathMoveToPoint(segments, &rotation, 15 * cos(.15), 15 * sin(.15));
+            CGPathAddArc(segments, &rotation, 0, 0, 15, .15, M_PI_2 - .15, false);
+            CGPathMoveToPoint(segments, &rotation, 12, 0);
+            CGPathAddLineToPoint(segments, &rotation, 16, 0);
+        }
+        SKShapeNode *edge = [SKShapeNode shapeNodeWithPath:segments];
+        edge.strokeColor = [SKColor colorWithWhite:0 alpha:.85];
+        edge.lineWidth = 3.5;
+        [_ring addChild:edge];
+        SKShapeNode *face = [SKShapeNode shapeNodeWithPath:segments];
+        face.strokeColor = lockTint;
+        face.lineWidth = 1.5;
+        face.zPosition = 1;
+        [_ring addChild:face];
+        CGPathRelease(segments);
+
+        CGMutablePathRef arcs = CGPathCreateMutable();
+        CGPathAddArc(arcs, NULL, 0, 0, 19, .2, 1.3, false);
+        CGPathMoveToPoint(arcs, NULL, -19 * cos(.2), -19 * sin(.2));
+        CGPathAddArc(arcs, NULL, 0, 0, 19, M_PI + .2, M_PI + 1.3, false);
+        _sweep = [SKShapeNode shapeNodeWithPath:arcs];
+        _sweep.strokeColor = lockTint;
+        _sweep.lineWidth = 1.2;
+        [self addChild:_sweep];
+        CGPathRelease(arcs);
+        self.zPosition = 1;
+        self.hidden = YES;
+    }
+    return self;
+}
+
+- (void)showAim:(BreachAimReadout)aim dt:(float)dt {
+    self.hidden = aim.targetID == 0;
+    _age = _targetID == aim.targetID ? _age + dt : 0;
+    _targetID = aim.targetID;
+    if (self.hidden) return;
+    const float settling = powf(fmaxf(0, 1 - _age / .24f), 3);
+    const float pulse = .5f + .5f * sinf(_age * 5);
+    const CGFloat scale = aim.radius / 15;
+    self.position = aim.centre;
+    [_ring setScale:scale * (1 + .58f * settling + .045f * pulse)];
+    [_sweep setScale:scale * (1 + .32f * settling)];
+    _sweep.zRotation = -.5f - _age * 2.2f - (1 - settling) * .8f;
+    _sweep.alpha = .44f + .18f * pulse + .35f * settling;
+}
+@end
 
 @implementation BreachHUD {
     UIScreenView *_screen;
     SKLabelNode *_title, *_detail, *_controls;
     BreachCombatHUD *_combatHUD;
-    SKNode *_reticle;
+    BreachReticle *_reticle;
     ScreenInsets _lastInsets;
     BOOL _reloadLayout;
 }
@@ -59,7 +108,7 @@ static SKNode *AimReticle(void) {
         self.scaleMode = SKSceneScaleModeResizeFill;
         self.backgroundColor = SKColor.clearColor;
         _combatHUD = [BreachCombatHUD new];
-        _reticle = AimReticle();
+        _reticle = [BreachReticle new];
         _reloadLayout = YES;
     }
     return self;
@@ -71,10 +120,7 @@ static SKNode *AimReticle(void) {
 }
 - (void)didChangeSize:(CGSize)oldSize { _reloadLayout = YES; }
 - (void)clearRequest { _deployRequested = NO; }
-- (void)showAimAt:(CGPoint)point visible:(BOOL)visible {
-    _reticle.hidden = !visible;
-    if (visible) _reticle.position = point;
-}
+- (void)showAim:(BreachAimReadout)aim dt:(float)dt { [_reticle showAim:aim dt:dt]; }
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
     if ([action isEqualToString:@"deploy"] && self.page != BreachAction && self.page != BreachUnavailable) _deployRequested = YES;
 }
@@ -128,14 +174,19 @@ static SKNode *AimReticle(void) {
     } else {
         BOOL unavailable = self.page == BreachUnavailable;
         BOOL title = unavailable || self.page == BreachTitle;
+#if TARGET_OS_IOS
+        NSString *controls = L10n(@"breach.controls");
+#else
+        NSString *controls = L10n(@"breach.controls.keyboard");
+#endif
         _title.text = L10n(title ? @"breach.title" : self.page == BreachPause ? @"breach.paused"
                           : self.page == BreachVictory ? @"breach.won" : @"breach.lost");
         _detail.text = unavailable ? L10n(@"breach.unavailable")
                      : self.page == BreachPause ? SectorName(game->sector)
                      : title ? L10n(@"breach.hold") : L10nFormat(@"breach.report", game->kills, game->score);
         _controls.text = unavailable ? @""
-                       : self.page == BreachPause ? [NSString stringWithFormat:@"%@\n%@", SectorObjective(game), L10n(@"breach.controls")]
-                       : L10n(@"breach.controls");
+                       : self.page == BreachPause ? [NSString stringWithFormat:@"%@\n%@", SectorObjective(game), controls]
+                       : controls;
     }
 }
 @end

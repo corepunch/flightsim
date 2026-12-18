@@ -137,6 +137,7 @@ static void HIDRemoveCallback(void *ctx, IOReturn result, void *sender, IOHIDDev
     else if (element == pad.buttonB) edge = InputButtonEdgeB;
     else if (element == pad.buttonX) edge = InputButtonEdgeX;
     else if (element == pad.buttonY) edge = InputButtonEdgeY;
+    else if (element == pad.rightShoulder) edge = InputButtonEdgeRightShoulder;
     os_unfair_lock_lock(&_lock);
     if (pad == _gameController.extendedGamepad && edge) {
         BOOL pressed = ((GCControllerButtonInput *)element).isPressed;
@@ -326,6 +327,7 @@ static NSString *AxisName(uint32_t key) {
             case kVK_Escape: case kVK_ANSI_M: case kVK_Delete: _actions |= InputActionBack; break;
             case kVK_ANSI_T: _actions |= InputActionTarget; break;
             case kVK_ANSI_G: _actions |= InputActionSecondary; break;
+            case kVK_ANSI_V: _actions |= InputActionCycleWeapon; break;
             case kVK_ANSI_N: _actions |= InputActionMultiplayer; break;
         }
     }

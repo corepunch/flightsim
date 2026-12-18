@@ -77,12 +77,16 @@ extern const BreachSector BreachSectors[BreachSectorCount];
 extern const BreachWeaponSpec BreachWeapons[BreachWeaponCount];
 extern const BreachEnemySpec BreachEnemyTypes[BreachEnemyTypeCount];
 
-typedef enum { BreachAimNone, BreachAimPoint, BreachAimDirection } BreachAimMode;
+typedef enum { BreachAimNone, BreachAimPoint, BreachAimDirection, BreachAimAutomatic } BreachAimMode;
+struct BreachEnemy;
 typedef struct {
     float dx, dz, aimX, aimZ;
     BreachAimMode aim;
-    bool fire, reload;
+    bool fire, reload, nextTarget;
     int switchTo; // -1 leaves the current weapon selected.
+    // Presentation may limit automatic aim to hostiles in the playfield.
+    bool (*targetVisible)(void *context, const struct BreachEnemy *enemy);
+    void *targetContext;
 } BreachInput;
 static inline BreachInput BreachInputMake(void) { return (BreachInput){ .switchTo = -1 }; }
 
@@ -94,7 +98,7 @@ typedef struct {
     bool moving;
     BreachMagazine magazines[BreachWeaponCount];
 } BreachPlayer;
-typedef struct {
+typedef struct BreachEnemy {
     uint32_t id;
     BreachEnemyKind type;
     float x, z, hp, maxHp, angle, windup, cooldown;
@@ -119,6 +123,7 @@ typedef struct {
     int count;
     float radius;
 } BreachNavigation;
+typedef struct { uint32_t id; bool manual; } BreachTargetLock;
 typedef struct {
     BreachWorld world;
     BreachPlayer player;
@@ -132,6 +137,8 @@ typedef struct {
     BreachPhase phase;
     BreachWaveState waveState;
     uint32_t nextID, randomState;
+    BreachTargetLock target;
+    bool nextTargetPending, firePending;
     double accumulator;
     BreachEnemyKind spawnQueue[BreachMaxEnemies];
     int spawnIndex, spawnCount;
@@ -145,6 +152,9 @@ BreachInput BreachRouteDemoInput(const BreachGame *game);
 void BreachInit(BreachGame *game, uint32_t seed);
 void BreachInitWithWorld(BreachGame *game, uint32_t seed, BreachWorld world);
 void BreachUpdate(BreachGame *game, BreachInput input, float dt);
+
+// The live automatic target in this snapshot, if any.
+const BreachEnemy *BreachAimTarget(const BreachGame *game);
 
 // Follow the centre of the current weapon's aim up to the first target or cover.
 BreachPoint BreachAimGuide(const BreachGame *game, float distance);

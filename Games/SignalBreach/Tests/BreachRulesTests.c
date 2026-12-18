@@ -61,6 +61,65 @@ static void InjectedWorld(void) {
     assert(g.player.x < 1);
 }
 
+static bool TargetInView(void *context, const BreachEnemy *enemy) {
+    return enemy->z < *(const float *)context;
+}
+
+static void AutomaticAim(void) {
+    TestWorld world = {0};
+    BreachGame g;
+    BreachInitWithWorld(&g, 1, (BreachWorld){&world, TestSweep, NoCorners});
+    g.waveTimer = 999;
+    Spawn(&g, BreachScout, 0, 12);   // Behind the camera's view boundary.
+    Spawn(&g, BreachScout, 2, 10);   // Closer, but behind the wall at x = 1.
+    const uint32_t first = Spawn(&g, BreachScout, 0, 7)->id;
+    const uint32_t second = Spawn(&g, BreachScout, -5, 10)->id;
+    const uint32_t third = Spawn(&g, BreachScout, 0, 2)->id;
+    Spawn(&g, BreachScout, 0, -30);  // Beyond the carbine's reach.
+    float viewEdge = 11;
+    BreachInput input = BreachInputMake();
+    input.aim = BreachAimAutomatic;
+    input.targetVisible = TargetInView;
+    input.targetContext = &viewEdge;
+    Tick(&g, input, 1);
+    assert(g.target.id == first && !Find(&g, BreachEventShot));
+    assert(fabsf(g.player.angle) > 3);
+
+    input.nextTarget = true;
+    BreachUpdate(&g, input, .001f);
+    assert(g.target.id == first);
+    input.nextTarget = false;
+    BreachUpdate(&g, input, 1.0f / 30);
+    assert(g.target.id == second && g.target.manual);
+    Tick(&g, input, 1);
+    assert(g.target.id == second && !Find(&g, BreachEventShot));
+
+    input.nextTarget = true;
+    Tick(&g, input, 1);
+    assert(g.target.id == third);
+    Tick(&g, input, 1);
+    assert(g.target.id == first);
+    input.nextTarget = false;
+
+    for (int i = 0; i < g.enemyCount; ++i)
+        if (g.enemies[i].id == first) g.enemies[i].hp = 1;
+    input.fire = true;
+    BreachUpdate(&g, input, .001f);
+    input.fire = false;
+    Tick(&g, input, 1);
+    const BreachEvent *kill = Find(&g, BreachEventKill);
+    assert(kill && kill->id == first && Find(&g, BreachEventShot));
+    assert(g.target.id == second && !g.target.manual);
+
+    viewEdge = 5;
+    Tick(&g, input, 1);
+    assert(g.target.id == third);
+    viewEdge = 0;
+    input.dx = -1;
+    Tick(&g, input, 1);
+    assert(!BreachAimTarget(&g) && fabsf(g.player.angle + 1.5708f) < .001f);
+}
+
 static void FramePacing(void) {
     BreachGame a, b;
     BreachInit(&a, 101); BreachInit(&b, 101);
@@ -339,6 +398,7 @@ static void FullRun(void) {
 
 int main(void) {
     InjectedWorld();
+    AutomaticAim();
     FramePacing();
     AimAndSolidCover();
     DirectionalAimWhileMoving();
@@ -347,6 +407,6 @@ int main(void) {
     CrossingsAndRoute();
     RunToExtraction();
     FullRun();
-    puts("PASS: fixed step, movement, cover, weapons, reload, pickups, AI, loss, four linked sectors and physical extraction.");
+    puts("PASS: fixed step, movement, automatic aim, cover, weapons, reload, pickups, AI and four linked sectors.");
     return 0;
 }

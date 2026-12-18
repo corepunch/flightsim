@@ -1,0 +1,25 @@
+# Signal Breach architecture
+
+[BreachMode](Native/BreachMode.m) implements the engine's local game mode.
+It loads the depot, advances the Foundation-free [combat rules](Game/BreachRules.m),
+and draws the player, enemies, effects and HUD from the resulting game state.
+The [game guide](README.md) covers controls, the depot and character assets.
+
+## Targeting and input
+
+- [BreachRules](Game/BreachRules.m) selects the nearest live enemy in weapon
+  range with a clear BSP weapon trace in `SelectAimTarget`. Target swap walks
+  candidates from nearest to farthest, with enemy ID breaking distance ties.
+  An explicit selection stays locked by ID while it qualifies.
+- [BreachMode](Native/BreachMode.m) supplies the camera visibility check in
+  `projectTarget:to:` and projects `BreachAimTarget` into a reticle readout.
+  [BreachHUD](Native/BreachHUD.m) draws the lock ring and orbiting arcs.
+  It restarts the acquisition animation when the target ID changes.
+- [Input](../../Sources/Input/InputIOS.m) builds the single-stick virtual
+  controller for this mode. `BreachMode` maps Shoot, target swap, reload,
+  weapon cycle and movement to `BreachInput`.
+
+Run `make -f Tools/UnitChecks.mk check-breach-rules` for lock selection,
+cover, swapping and shooting. Launch the normal simulator build with
+`+set cl_breachTestDrive 1 +set in_touchOnly 1` to see the touch layout and
+watch the reticle acquire enemies as the demo crosses the depot.

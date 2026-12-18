@@ -24,6 +24,7 @@ typedef NS_OPTIONS(NSUInteger, InputAction) {
     InputActionPreviousControl = 1 << 15,
     InputActionNextControl  = 1 << 16,
     InputActionSpace        = 1 << 17,  // Keyboard press, independent of held fire and mouse clicks
+    InputActionCycleWeapon  = 1 << 18,  // V
 };
 
 typedef NS_OPTIONS(NSUInteger, InputButtonEdges) {
@@ -31,6 +32,7 @@ typedef NS_OPTIONS(NSUInteger, InputButtonEdges) {
     InputButtonEdgeB = 1 << 1,
     InputButtonEdgeX = 1 << 2,
     InputButtonEdgeY = 1 << 3,
+    InputButtonEdgeRightShoulder = 1 << 4,
 };
 
 // Latch a short tap until poll consumes it. Repeated value callbacks while
@@ -177,7 +179,9 @@ typedef struct {
 @end
 
 #if TARGET_OS_IOS
-typedef NS_ENUM(NSInteger, InputTouchLayout) { InputTouchLayoutFlight, InputTouchLayoutTwinStick };
+typedef NS_ENUM(NSInteger, InputTouchLayout) {
+    InputTouchLayoutFlight, InputTouchLayoutTwinStick, InputTouchLayoutSingleStick,
+};
 #endif
 
 // Desktop HID/keyboard/mouse, or on iOS a GameController pad: a physical one

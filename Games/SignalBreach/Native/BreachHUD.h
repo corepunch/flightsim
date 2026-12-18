@@ -4,10 +4,12 @@
 #import "../Game/BreachRules.h"
 
 typedef NS_ENUM(int, BreachPage) { BreachTitle, BreachAction, BreachPause, BreachVictory, BreachDefeat, BreachUnavailable };
+typedef struct { uint32_t targetID; CGPoint centre; CGFloat radius; } BreachAimReadout;
+
 @interface BreachHUD : SKScene <ScreenInput>
 @property(nonatomic) BreachPage page;
 @property(nonatomic, readonly) BOOL deployRequested;
 - (void)updateGame:(const BreachGame *)game;
-- (void)showAimAt:(CGPoint)point visible:(BOOL)visible;
+- (void)showAim:(BreachAimReadout)aim dt:(float)dt;
 - (void)clearRequest;
 @end

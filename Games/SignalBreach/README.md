@@ -10,15 +10,15 @@ make ios-simulator GAME=SignalBreach
 
 Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone simulator. The prototype uses an independent bundle ID, `com.corepunch.spacefight.signalbreach`. No browser runtime, dependency, or server.
 
-- **Touch:** left stick moves. Right stick aims and fires. **A** reloads, **Y** cycles weapons, and **B** pauses.
-- **Physical extended controller:** same sticks; **right trigger** also fires, **B** reloads, **Y** cycles, and **Menu** pauses.
-- **Mac development:** WASD moves, arrows aim, Space fires, T cycles weapons and G reloads.
+- **Touch.** Left stick moves, **X** shoots, **Y** swaps targets, **A** reloads, the button beside the stick cycles weapons, and **B** pauses.
+- **Physical extended controller on iOS.** Left stick moves, **right trigger** shoots, **Y** swaps targets, **B** reloads, **RB** cycles weapons and **Menu** pauses.
+- **Mac keyboard.** **WASD** moves, **Space** shoots, **T** swaps targets, **G** reloads, **V** cycles weapons and **Esc** pauses.
 
-The crosshair follows the centre of the weapon's aim and stops at nearby cover or a robot. With the right stick idle, the soldier faces the direction of travel. At rest, the soldier keeps the last heading.
+The animated reticle tracks the nearest on-screen robot within weapon range and with a clear line of fire. A target chosen with the swap button stays selected while available. When no target is available, the soldier faces the direction of travel and can fire along the last heading. See [targeting and input](ARCHITECTURE.md#targeting-and-input).
 
 ## iPhone gameplay references
 
-- **Xenowerk** is the closest match for twin-stick touch controls, an oblique camera, and fast combat in dark industrial rooms. [German App Store](https://apps.apple.com/de/app/xenowerk/id969447496)
+- **Xenowerk** is a reference for the oblique camera and fast combat in dark industrial rooms. [German App Store](https://apps.apple.com/de/app/xenowerk/id969447496)
 - **Neon Chrome** is a reference for cyberpunk combat, destructible rooms, and mechanical bosses. [German App Store](https://apps.apple.com/de/app/neon-chrome/id981035758)
 - **Space Marshals 2** is a reference for cover, flanking, and mission layouts tuned for touch controls. [German App Store](https://apps.apple.com/de/app/space-marshals-2/id1072737282)
 
@@ -80,7 +80,7 @@ The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Me
 
 The [enemy production guide](Models/README.md#enemy-design-and-production) covers reference study, modeling, UV paint and rebaking, rigging, runtime integration, and verification.
 
-The animated [CC0 soldier](Models/README.md#usdz-export-for-the-soldier) uses USDZ and one skinned armature. Directional movement and aim input are independent. Weapons follow the wrist position.
+The animated [CC0 soldier](Models/README.md#usdz-export-for-the-soldier) uses USDZ and one skinned armature. The soldier can move while facing a locked target. Weapons follow the wrist position.
 
 `Native/BreachEffects.m` draws weapon-colored streaks with Kestrel Frontier’s procedural bolt texture. Muzzle and impact flashes pair `star_06` with `flare_01` from the CC0 [Kenney Particle Pack](https://kenney.nl/assets/particle-pack). Robot explosions play the same fire-to-smoke flipbook as Kestrel Frontier, sized for the arena and the robot. The [art preparation script](../../Tools/Art/prepare_explosion.py) converts Unity Labs’ 25-frame Houdini render to `Resources/Particles/explosion.png` while preserving the original color and alpha.
 

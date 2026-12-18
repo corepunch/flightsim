@@ -9,7 +9,7 @@ backend. The game decides what a tick means and which objects to draw.
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](Sources/Server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](Sources/Render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](Games/HarborDistrict/ARCHITECTURE.md) | [HarborMode](Games/HarborDistrict/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | CityScenery supplies static geometry. CityRenderer presents actors and controls the camera. |
-| Signal Breach | [BreachMode registration](Games/SignalBreach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
+| [Signal Breach](Games/SignalBreach/ARCHITECTURE.md) | [BreachMode registration](Games/SignalBreach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
 | Arcline | [Separate application target](Games/Racing/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
 
 Arcline links selected engine code directly, including WorldScene, PacketCore,
@@ -22,6 +22,7 @@ A build containing only Harbor District still links the shared engine.
 | Looking for | Owner and entry point |
 | --- | --- |
 | Game selection and startup | [Host](Sources/App/Host.m) chooses a [local mode](#local-mode) or [flight](#flight-mode) using the registry and `FSGame()`. |
+| Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](Games/SignalBreach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
 | Harbor District tools | [Authoring tools](Games/HarborDistrict/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
 | GTA III / Liberty City and San Andreas reference maps | [Local viewer](Tools/SanAndreasViewer/README.md) covers PC disc extraction, free flight and wireframe. [Model inspector](Tools/SanAndreasViewer/README.md#inspect-a-model) shows textures, triangle counts and UV layouts. |
