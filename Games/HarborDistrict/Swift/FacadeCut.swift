@@ -107,8 +107,7 @@ extension ElevationBuilder {
         return FacadeBand(.init(l:l,r:r,b:sill,t:head))
     }
 
-    /// Recesses share the same winding and metre-scale UVs. The projecting
-    /// stone ledge on some windows supplies its own sill.
+    /// Recesses share the same winding and metre-scale UVs.
     func lining(_ cut: FacadeCut,_ batch: CityBatch,_ slot: Int, at z: Float = 0,
                 sill: Int? = nil, contact: Float = 1, headLight: Float = 1) {
         cut.reveals { surface in

@@ -143,7 +143,7 @@ extension ElevationBuilder {
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         lining(bay.cut(depth:reveal-z),batch,material,at:z,
-               sill:layout>=12 ? CityMesh.stone : (layout != 0 || balcony ? material : nil),contact:0.28,
+               sill:layout>=12 ? CityMesh.stone : material,contact:0.28,
                headLight:bay.french ? Self.lintelLight : 1)
         if let damage {
             // Light the sill and the inner returns separately from the back wall.
@@ -168,16 +168,9 @@ extension ElevationBuilder {
             photo(rect,back)
             glazing(45,rect,pane,glassScale,code)
         }
-        if layout == 0 && !balcony {
-            if ground && recessed {
-                // Keep the sill with the glazing behind the overhang.
-                slab(batch,CityMesh.stone,l-0.065,r+0.065,b,z-0.16,reveal)
-                fin(batch,CityMesh.stone,l-0.065,r+0.065,b-0.105,b,z-0.16,z)
-            } else if ground, let finish = wall.frontage, finish.shop == nil {
-                residentialFrame(rect,reveal,finish)
-            } else {
-                ledge(batch,l-0.065,r+0.065,b,0.16,0.105,reveal)
-            }
+        if layout == 0 && !balcony && ground && !recessed,
+           let finish = wall.frontage, finish.shop == nil {
+            residentialFrame(rect,finish)
         }
         // Upper windows read as a single photographed sheet. Keep physical
         // dividers at street level and wherever a broken pane exposes them.

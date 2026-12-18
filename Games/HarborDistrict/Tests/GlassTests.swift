@@ -107,10 +107,10 @@ enum GlassTests {
                     shell:CityBatch(),upper:batch,street:CityBatch(),broken:[:],contacts:nil)
                 builder.window(batch,bay,0,4,4)
                 let mesh = batch.mesh()!
-                // Two sheets, three returns and the five faces of the ledge.
+                // Two sheets and four returns form the recessed window.
                 // The distant window needs only its photo.
                 let triangles = mesh.groups.reduce(0) { $0 + $1.indices.count/12 }
-                precondition(triangles == (level == .flat ? 2 : depth>0 ? 20 : 14))
+                precondition(triangles == (level == .flat ? 2 : depth>0 ? 12 : 4))
                 let photo = mesh.groups.first { $0.slot == builder.windowPhoto(bay.layout) }!
                 precondition(CityMesh.isFittedWindow(photo.slot))
                 mesh.vertices.withUnsafeBytes { bytes in
