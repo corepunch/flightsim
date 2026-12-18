@@ -38,7 +38,6 @@ variants = [
     ('scouser__building_l2.png', 'stone-office-facade', (0, 0, 682, 661), (512, 512)),
     ('scouser__building_office.png', 'brick-office-facade', (335, 140, 835, 340), (512, 256)),
     ('scouser__building_dks-1.png', 'factory-brick-facade', (20, 0, 1004, 480), (512, 256)),
-    ('scouser__building_office2.png', 'pale-office-facade', (0, 0, 512, 410), (512, 512)),
 ]
 for filename, name, crop, size in variants:
     with Image.open(source/filename) as image:
