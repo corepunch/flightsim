@@ -125,18 +125,24 @@ final class CityMapRenderer {
             let node = SCNNode(geometry:model)
             node.simdPosition = p.position
             node.simdEulerAngles.y = p.yaw
-            node.simdScale = SIMD3(repeating:p.kind == .tree ? BlockPlantRenderer.treeScale(p.scale) : p.scale)
+            node.simdScale = SIMD3(repeating:p.scale)
             parent.addChildNode(node)
         }
+        let furniture = CityBatch()
         for i in props[key] ?? [] {
             let p = CityMap.shared.fixtures[i]
             switch p.kind {
             case .post: continue
-            case .tree,.palm: place(p,BlockPlantRenderer.streetTree(i%3 + (p.kind == .palm ? 3 : 0)))
+            case .bollard: furniture.member(p.position,p.position+[0,0.9,0],0.1*p.scale,7,capped:true)
+            case .shelter: furniture.transitShelter(p)
+            case .bench where p.seat != nil: furniture.streetBench(p)
+            case .tree: place(p,BlockPlantRenderer.streetTree(p.treeModel))
+            case .palm: place(p,BlockPlantRenderer.streetTree(i%3+3))
             case .lamp: place(p,prop(p.lamp.prefab))
             default: place(p,prop(String(describing:p.kind)))
             }
         }
+        if let mesh = furniture.mesh() { parent.addChildNode(mesh.node(palette)) }
         for lamp in try archive.streetlights(key) { place(lamp,prop(lamp.lamp.prefab)) }
     }
 
@@ -403,5 +409,60 @@ private final class HousingStream {
             }
         }
         pending.removeAll { !$0.dirty && $0.job == nil && $0.levels == $0.requested }
+    }
+}
+
+private extension CityMap.Fixture {
+    func local(_ x: Float,_ y: Float,_ z: Float) -> SIMD3<Float> {
+        position + SIMD3(x*cos(yaw)+z*sin(yaw),y,z*cos(yaw)-x*sin(yaw))
+    }
+}
+
+private extension CityBatch {
+    func streetBench(_ p: CityMap.Fixture) {
+        guard let seat = p.seat else { return }
+        let finish: Int
+        switch seat.finish {
+        case .wood: finish = CityMesh.woodWalk
+        case .stone: finish = CityMesh.stone
+        case .concrete: finish = 8
+        }
+        let support = seat.finish == .wood ? 7 : finish
+        for x: Float in [-0.69,0.69] {
+            member(p.local(x,0,0),p.local(x,0.4,0),0.08,support,capped:true)
+            if seat.backrest {
+                member(p.local(x,0.4,-0.2),p.local(x,0.9,-0.2),0.04,support,capped:true)
+            }
+        }
+        func slat(_ y: Float,_ z: Float) {
+            member(p.local(-0.94,y,z),p.local(0.94,y,z),0.05,finish,capped:true)
+        }
+        let pitch: Float = seat.finish == .wood ? 0.115 : 0.1
+        for i in -2...2 { slat(0.44,Float(i)*pitch) }
+        if seat.backrest {
+            for i in 0..<3 { slat(0.63+Float(i)*pitch,-0.14) }
+        }
+    }
+
+    func transitShelter(_ p: CityMap.Fixture) {
+        guard let size = p.canopy else { return }
+        let w = size.x/2
+        for x in [-w+0.06,w-0.06] {
+            member(p.local(x,0,0),p.local(x,2.4,0),0.06,7,capped:true)
+        }
+        func sheet(_ points: [SIMD3<Float>],_ normal: SIMD3<Float>,_ slot: Int) {
+            for n in [normal,-normal] {
+                for i in points.indices {
+                    let v = points[n == normal ? i : 3-i]
+                    vertex(v,n,v.xz+Vec(0,v.y),1)
+                }
+                quad(slot)
+            }
+        }
+        let front = size.y-0.06
+        sheet([p.local(-w,2.4,-0.06),p.local(-w,2.4,front),p.local(w,2.4,front),p.local(w,2.4,-0.06)],
+              [0,1,0],7)
+        sheet([p.local(-w,0.15,0),p.local(-w,2.4,0),p.local(w,2.4,0),p.local(w,0.15,0)],
+              [-sin(p.yaw),0,-cos(p.yaw)],5)
     }
 }

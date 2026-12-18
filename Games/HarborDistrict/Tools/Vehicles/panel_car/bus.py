@@ -276,6 +276,7 @@ class Bus:
         (folder/(name+'.json')).write_text(json.dumps(asset,separators=(',',':'))+'\n')
         print(name,*(sum(len(p['indices']) for p in lod)//3 for lod in (near,far)))
         return dict(id=name,centers=self.centers,radius=self.radius,halfSize=[self.side,round(self.end+.07,3)],
+                    height=max(max(p["positions"][1::3]) for p in near),
                     seat=[-.62,1.02,round(-self.end+1,3)],hinge=self.hinge[::2])
 
 

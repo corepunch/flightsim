@@ -209,4 +209,5 @@ def cook(out, style=BodyStyle(), name="harbor-panel-sedan"):
     hinge = next(h["pivot"] for h in hinges if h["name"]=="frontLeft")
     length = max(abs(z) for part in distant for z in part["positions"][2::3])
     return dict(id=name, centers=centers, radius=style.tire_radius, halfSize=[style.width/2,length],
+                height=max(max(p["positions"][1::3]) for p in parts),
                 seat=[round(x,5) for x in seat], hinge=[round(hinge[i],5) for i in (0,2)])

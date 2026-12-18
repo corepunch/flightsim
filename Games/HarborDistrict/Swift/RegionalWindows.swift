@@ -80,7 +80,18 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        let printUV = display.map { ShopDisplay.fit(rect,kind:$0.kind,seed:plan.seed+tile) }
+        let printUV = display.map { shop -> (Vec,Vec) in
+            // A compact storefront has one interior behind its doors and
+            // windows. Long walls retain separate photos to preserve detail.
+            let height = t-plan.street
+            if shop.left<=l && r<=shop.right && b>=plan.street && shop.right-shop.left<=height*3.5 {
+                let whole = WindowBay.Rect(l:shop.left,r:shop.right,b:plan.street,t:t)
+                let (size,origin) = ShopDisplay.fit(whole,kind:shop.kind,seed:plan.seed+Int(shop.left.rounded()))
+                let scale = size/Vec(whole.width,whole.height)
+                return (span*scale,origin+Vec(l-whole.l,0)*scale)
+            }
+            return ShopDisplay.fit(rect,kind:shop.kind,seed:seed+tile)
+        }
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
             if let (size,origin) = printUV {
                 // The photo uses plain vertex lighting. Only the reflective

@@ -379,7 +379,9 @@ final class CarPhysics: NSObject, SCNSceneRendererDelegate, SCNPhysicsContactDel
             if colliding, let street {
                 let ground = street.city.surface(car.position,from:street.reference(for:car))
                 street.city.barriers(near:car.position,radius:6,level:ground,into:&solids)
-                for gate in gates where gate.clearance < 2 && distance(car.position,gate.bay.center)<6 {
+                for gate in gates where distance(car.position,gate.bay.center)<6 {
+                    let outside = dot(car.position-gate.bay.center,gate.bay.inward)<0
+                    guard gate.clearance < car.model.height || (outside && !gate.admits(car.model)) else { continue }
                     let bay = gate.bay
                     solids.insert(.init(center:bay.center,half:[bay.width/2,0.07],
                                         yaw:atan2(-bay.across.y,bay.across.x)))

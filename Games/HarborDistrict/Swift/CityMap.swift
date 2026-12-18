@@ -65,16 +65,25 @@ final class CityMap {
     }
 
     struct Fixture {
-        enum Kind: Int { case lamp, bin, bench, hydrant, meter, news, tree, post, stop, phone, palm }
+        enum Kind: Int { case lamp, bin, bench, hydrant, meter, news, tree, post, stop, phone, palm, bollard, shelter }
         let kind: Kind
         let lamp: LampStyle
+        var treeModel: Int = 0
+        var seat: Seat?
+        var canopy: Vec?
+        struct Seat {
+            enum Finish: UInt8 { case wood, stone, concrete }
+            let finish: Finish
+            let backrest: Bool
+        }
         let position: SIMD3<Float>
         let yaw: Float
         let scale: Float
         var center: Vec { Vec(position.x,position.z) }
         var halfSize: Vec {
+            if let canopy { return [canopy.x/2,0.06] }
             let reaches: [Vec] = [[0.13,0.13],[0.29,0.29],[0.94,0.32],[0.21,0.21],
-                                  [0.13,0.13],[0.36,0.32],[0.25,0.25],[0.06,0.06],[0.13,0.13],[0.35,0.28],[0.25,0.25]]
+                                  [0.13,0.13],[0.36,0.32],[0.25,0.25],[0.06,0.06],[0.13,0.13],[0.35,0.28],[0.25,0.25],[0.10,0.10]]
             return reaches[kind.rawValue]*scale
         }
         func blocks(_ p: Vec, radius: Float) -> Bool {
@@ -134,7 +143,8 @@ final class CityMap {
         var region = MeshReader(data:data)
         let invalid = CocoaError(.fileReadCorruptFile)
         let version = try region.read(UInt32.self)
-        let surveyed = version == 0x354c4956
+        let variants = version == 0x364c4956
+        let surveyed = variants || version == 0x354c4956
         guard archive.low == architecture.low,
               try reader.read(UInt32.self)==0x32444c42, surveyed || version==0x344c4956 else { throw invalid }
         let count = try Int(reader.read(UInt32.self)), spans = try Int(region.read(UInt32.self))
@@ -186,8 +196,22 @@ final class CityMap {
         fixtures = try (0..<props).map { _ in
             guard let kind = try Fixture.Kind(rawValue:Int(reader.read(UInt32.self))) else { throw invalid }
             let point = try reader.point(), yaw = try reader.read(Float.self), scale = try reader.read(Float.self)
-            guard (0.5...4).contains(scale), yaw.isFinite else { throw invalid }
+            guard (kind == .tree ? (0.01...12) : (0.5...4)).contains(scale), yaw.isFinite else { throw invalid }
+            if kind == .shelter {
+                let size = try reader.position()
+                guard variants, size.x>=size.y, size.y>0, size.x<100 else { throw invalid }
+                return Fixture(kind:kind,lamp:.standard,canopy:size,position:point,yaw:yaw,scale:scale)
+            }
             let code = surveyed ? try reader.read(UInt8.self) : 0
+            if variants && kind == .bench && code != 0 {
+                guard code<8, let finish = Fixture.Seat.Finish(rawValue:code & 3) else { throw invalid }
+                let seat = Fixture.Seat(finish:finish,backrest:code & 4 == 0)
+                return Fixture(kind:kind,lamp:.standard,seat:seat,position:point,yaw:yaw,scale:scale)
+            }
+            if variants && kind == .tree {
+                guard code < 3 else { throw invalid }
+                return Fixture(kind:kind,lamp:.standard,treeModel:Int(code),position:point,yaw:yaw,scale:scale)
+            }
             guard let lamp = LampStyle(rawValue:code), kind == .lamp || lamp == .standard else { throw invalid }
             return Fixture(kind:kind,lamp:lamp,position:point,yaw:yaw,scale:scale)
         }
@@ -240,7 +264,10 @@ final class CityMap {
         for (i,r) in rails.enumerated() {
             index(simd_min(r.start,r.end)-r.radius,simd_max(r.start,r.end)+r.radius) { $0.rails.append(i) }
         }
-        for (i,f) in fixtures.enumerated() { index(f.center-1,f.center+1) { $0.fixtures.append(i) } }
+        for (i,f) in fixtures.enumerated() {
+            let reach = max(1,length(f.halfSize))
+            index(f.center-reach,f.center+reach) { $0.fixtures.append(i) }
+        }
     }
 
     private func index(_ low: Vec,_ high: Vec, append: (inout Block) -> Void) {

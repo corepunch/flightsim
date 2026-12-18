@@ -210,6 +210,7 @@ class PanelSedan(unittest.TestCase):
             name = car["id"]
             body = json.loads((directory/(name+".json")).read_text())
             self.check_wheels(body)
+            self.assertEqual(car["height"],max(max(p["positions"][1::3]) for p in body["parts"]))
             self.assertEqual(body["wheelCenters"],car["centers"])
             self.assertEqual((body["wheelRadius"],body["wheelWidth"]),(.43,.25))
             for lod,limit in zip(("parts","farParts"),budgets[name]):
@@ -242,6 +243,7 @@ class PanelSedan(unittest.TestCase):
             style=styles[name]
             shipped=json.loads((directory/(name+".json")).read_text())
             self.check_wheels(shipped)
+            self.assertEqual(model["height"],max(max(p["positions"][1::3]) for p in shipped["parts"]))
             self.check_finish(directory,shipped,style)
             self.assertEqual(model["centers"],shipped["wheelCenters"])
             self.assertEqual(model["radius"],style.tire_radius)

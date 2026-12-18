@@ -57,9 +57,9 @@ struct BuildingLight {
     static func palette(_ materials: [SCNMaterial], city: CityMap) -> [SCNMaterial] {
         let low = city.low, high = city.high
         var field = BuildingLight(low:low,high:high)
-        for (i,p) in city.fixtures.enumerated() where p.kind == .tree {
-            let model = BlockPlantRenderer.streetTree(i%3)
-            field.addTree(at:p.position,height:Float(model.boundingBox.max.y)*BlockPlantRenderer.treeScale(p.scale))
+        for p in city.fixtures where p.kind == .tree {
+            let model = BlockPlantRenderer.streetTree(p.treeModel)
+            field.addTree(at:p.position,height:Float(model.boundingBox.max.y)*p.scale)
         }
         guard let volume = field.volume() else { return materials }
         // Both surveys use street level Y = 0. Keep the gradient independent

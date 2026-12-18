@@ -20,11 +20,6 @@ enum BlockPlantRenderer {
 
     static func streetTree(_ seed: Int) -> SCNGeometry { streetTrees[seed % streetTrees.count] }
 
-    // Let smaller street trees mature without enlarging tall surveyed specimens.
-    static func treeScale(_ scale: Float) -> Float {
-        max(scale, min(1.4, scale * 1.4))
-    }
-
     private struct Kit {
         struct Model {
             let near, far: SCNGeometry
