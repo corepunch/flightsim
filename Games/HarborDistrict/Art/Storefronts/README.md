@@ -18,11 +18,26 @@ python3 -B Games/HarborDistrict/Tools/Textures/pack_storefronts.py \
   build/TextureCache/HarborDistrict/buildings-apartments-shopfronts-shutters.zip
 ```
 
-Omit the ZIP argument to repack the checked-in photos into
-[`shop-windows.jpg`](../../Data/Architecture/shop-windows.jpg).
-The 1024 × 512 sheet holds two wide and four square source cells at their
-original packed size. [ShopDisplay](../../Swift/RegionalWindows.swift)
-uses the glass rectangles and the source ratios from `sizes.csv`.
-Keep the original business names outside the sampled area. Run
-`Tests/check-storefronts.py` and `Tests/check-architecture.py` from the game
-directory to check both the source library and shipping textures.
+## Interior views for surveyed shops
+
+The game uses the following [CC0](https://polyhaven.com/license) photographic
+panoramas from Poly Haven inside shop windows. These are separate from the
+Scouser library of complete exterior fronts.
+
+| Panorama | Atlas cells, numbered from zero |
+| --- | --- |
+| [Comfy Cafe](https://polyhaven.com/a/comfy_cafe) | 0–2 |
+| [Warm Restaurant](https://polyhaven.com/a/warm_restaurant) | 3–4 |
+| [Witsand Woolshop](https://polyhaven.com/a/witsand_woolshop) | 5–8 |
+| [Decor Shop](https://polyhaven.com/a/decor_shop) | 9–12 |
+| [Phone Shop](https://polyhaven.com/a/phone_shop) | 13–15 |
+
+Keep the tonemapped JPEGs from
+`https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/<name>.jpg`
+under `build/TextureCache/HarborDistrict/Interiors`. The packer checks each
+source against its Poly Haven digest. Omit the ZIP argument to rebuild just
+[shop-windows.jpg](../../Data/Architecture/shop-windows.jpg). Each square
+perspective view occupies 256 × 256 pixels in the 1024 × 1024 sheet.
+[ShopDisplay.fit](../../Swift/RegionalWindows.swift) crops each view to the
+opening with a margin for mip filtering. Run `Tests/check-storefronts.py`
+and `Tests/check-architecture.py` from the game directory.

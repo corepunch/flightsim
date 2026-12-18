@@ -2,11 +2,12 @@
 from pathlib import Path
 import argparse
 import hashlib
+import math
 import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 GAME = Path(__file__).resolve().parents[2]
 OUT = GAME/'Art/Storefronts'
@@ -49,25 +50,57 @@ def pack(archive):
         (OUT/'sizes.csv').write_text('\n'.join(records)+'\n')
 
 
-def display_atlas():
-    # Keep the source cells intact. ShopDisplay selects just the glass
-    # inside each frame, leaving the lettering to the mapped tenant.
-    sheet = Image.new("RGB",(1024,512))
-    for row,names in enumerate([("shop_front9","shop_front11"),
-                                ("shopfront_neon","shop_front12","shop_front14","shop_front15")]):
-        width = sheet.width//len(names)
-        for i,name in enumerate(names):
-            with Image.open(OUT/(name+'.jpg')) as photo:
-                if photo.size != (width,256):
-                    raise ValueError(f'Unexpected storefront dimensions for {name}')
-                sheet.paste(photo,(i*width,row*256))
+# CC0 tonemapped panoramas. Each view is a perspective projection, not
+# a strip of the equirectangular image stretched across a shop window.
+INTERIORS = {
+    'comfy_cafe': ('9981ecb566d95af141af43f07910b008', [(0,.35), (1,.61), (2,.18)]),
+    'warm_restaurant': ('8b09508cfac91b9c1291c5130e02c603', [(3,.913), (4,.055)]),
+    'witsand_woolshop': ('2233c92c4a651410e8280651492aa1e6', [(5,.26), (6,.47), (7,.79), (8,.926)]),
+    'decor_shop': ('4cdd31d27cbb47e802afe0e119d63a94', [(9,.18), (10,.47), (11,.708), (12,.928)]),
+    'phone_shop': ('ce767bfe0be2f97bed5c874958fc8749', [(13,.15), (14,.736), (15,.88)])
+}
+
+
+def interior(photo, heading):
+    # A horizontal camera keeps the verticals parallel to the shop jambs.
+    # Wrap the two ends of the panorama before sampling across the seam.
+    w, h = photo.size
+    turn = round((0.5-heading)*w)
+    source = ImageChops.offset(photo,turn,0)
+
+    def point(x,y):
+        u, v = (x-256)/310, (y-232)/310
+        return (w*(0.5+math.atan(u)/math.tau),
+                h*(0.5+math.atan2(v,math.hypot(u,1))/math.pi))
+
+    cells = []
+    for y in range(0,512,16):
+        for x in range(0,512,16):
+            quad = point(x,y)+point(x,y+16)+point(x+16,y+16)+point(x+16,y)
+            cells.append(((x,y,x+16,y+16),quad))
+    view = source.transform((512,512),Image.Transform.MESH,cells,Image.Resampling.BICUBIC)
+    return view.resize((256,256),Image.Resampling.LANCZOS)
+
+
+def display_atlas(folder):
+    sheet = Image.new("RGB",(1024,1024))
+    for name,(digest,views) in INTERIORS.items():
+        path = folder/(name+'.jpg')
+        with path.open('rb') as stream:
+            if hashlib.file_digest(stream,'md5').hexdigest()!=digest:
+                raise ValueError(f'Unexpected panorama {name}')
+        with Image.open(path) as photo:
+            photo.draft('RGB',(2048,1024))
+            for cell,heading in views:
+                sheet.paste(interior(photo,heading),(cell%4*256,cell//4*256))
     return sheet
 
 
 if __name__=='__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('archive',type=Path,nargs='?',help='Refresh the source library before packing')
+    cli.add_argument('--interiors',type=Path,default=GAME.parents[1]/'build/TextureCache/HarborDistrict/Interiors')
     args = cli.parse_args()
     if args.archive:
         pack(args.archive)
-    display_atlas().save(GAME/'Data/Architecture/shop-windows.jpg',quality=93,subsampling=0)
+    display_atlas(args.interiors).save(GAME/'Data/Architecture/shop-windows.jpg',quality=93,subsampling=0)

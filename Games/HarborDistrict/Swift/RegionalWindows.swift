@@ -1,45 +1,30 @@
 import Foundation
 import simd
 
-/// Window-only regions of shop-windows.jpg in pixels. The aspect ratio
-/// restores the source proportions before fitting the glass to the opening.
-private struct ShopDisplay {
-    let origin, span: Vec
-    let aspect: Float
-
-    init(_ x: Float,_ y: Float,_ width: Float,_ height: Float,_ sourceRatio: Float) {
-        origin = [x,y]
-        span = [width,height]
-        aspect = width/height*sourceRatio
-    }
-
-    private static let photos = [
-        ShopDisplay(32,99,149,148,1024/455/2), ShopDisplay(292,98,181,149,1024/455/2),
-        ShopDisplay(678,96,98,144,1024/523/2), ShopDisplay(807,95,165,141,1024/523/2),
-        ShopDisplay(46,386,175,114,1024/803), ShopDisplay(281,333,146,147,1024/735),
-        ShopDisplay(539,356,133,91,1024/870), ShopDisplay(875,364,118,73,1024/822)
-    ]
-
+/// Square perspective views from the CC0 panoramas in pack_storefronts.py.
+/// The border gives the mip filter room before it reaches the next room.
+private enum ShopDisplay {
     static func fit(_ rect: WindowBay.Rect,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
         let options: [Int]
         switch kind {
-        case .dining, .bakery: options = [6,4,7,5]
-        case .services: options = [0,2,1,3]
-        case .hotel: options = [5,7]
-        case .retail: options = [1,4,0,3,5]
+        case .dining: options = [0,3,2,4,1]
+        case .bakery: options = [9,0,1]
+        case .retail: options = [5,6,7,8]
+        case .hotel: options = [10,11,12]
+        case .services: options = [12,13,9,15,14]
         }
-        let photo = photos[options[seed % options.count]]
-        let ratio = rect.width/rect.height/photo.aspect
-        let span = photo.span*Vec(min(1,ratio),min(1,1/ratio))
-        let atlas = Vec(1024,512)
-        let origin = photo.origin+(photo.span-span)*0.5
-        return (Vec(-span.x,span.y)/atlas,(origin+Vec(span.x,0))/atlas)
+        let cell = options[seed%options.count]
+        let ratio = rect.width/rect.height
+        let span = Vec(min(1,ratio),min(1,1/ratio))*0.24
+        let center = (Vec(Float(cell%4),Float(cell/4))+0.5)/4
+        let size = Vec(-span.x,span.y)
+        return (size,center-size*0.5)
     }
 }
 
 extension ElevationBuilder {
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
-                ground: Bool = false,display: RegionalBuilding.Shop.Kind? = nil,privacy: Bool = false,balcony: Bool = false) {
+                ground: Bool = false,display: ShopFront? = nil,privacy: Bool = false,balcony: Bool = false) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         guard rect.width>0.0001, rect.height>0.0001 else { return }
@@ -95,7 +80,7 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        let printUV = display.map { ShopDisplay.fit(rect,kind:$0,seed:plan.seed+tile) }
+        let printUV = display.map { ShopDisplay.fit(rect,kind:$0.kind,seed:plan.seed+tile) }
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
             if let (size,origin) = printUV {
                 // The photo uses plain vertex lighting. Only the reflective
@@ -128,11 +113,15 @@ extension ElevationBuilder {
         let shift = (plan.seed+Int(round(l*7))+Int(round(t*11))) & 7
         let code = WindowBay.glassCode(exposure:exposure,shift:shift,wear:wear)
         let material: Int
-        switch layout {
-        case 0,5,14: material = 7
-        case 6,12: material = 50
-        case 4: material = 6
-        default: material = 11
+        if let display {
+            material = display.frame
+        } else {
+            switch layout {
+            case 0,5,14: material = 7
+            case 6,12: material = 50
+            case 4: material = 6
+            default: material = 11
+            }
         }
 
         // Respect surveyed clearance on thin walls and on adjacent corners.
