@@ -5,6 +5,13 @@ modules and how a frame runs. This file covers building, checking and the house 
 
 ## Match the work to the request
 
+- For a bug fix, identify the reported failure, the behavior to preserve
+  and the smallest check that distinguishes them. Keep adjacent improvements
+  out of the change unless they are needed to meet that goal.
+- Iterate on a small example before running expensive generation or review.
+  Once the requested result and required checks pass, commit and stop.
+  Repeat an expensive step only if a relevant input changed, the step
+  failed or a specific part of the request remains unverified.
 - **For a parameter-only edit, change the value, inspect the focused diff,
   run `git diff --check -- <paths>`, commit just that change and stop.**
   Leave adjacent settings alone. If a value has a specific contract, check it.
