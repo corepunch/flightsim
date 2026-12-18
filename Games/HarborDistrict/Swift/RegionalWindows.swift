@@ -1,30 +1,31 @@
 import Foundation
 import simd
 
-/// Square perspective views from the CC0 panoramas in pack_storefronts.py.
-/// The border gives the mip filter room before it reaches the next room.
+/// Street-facing glass crops from pack_storefronts.py. Keep signs and
+/// reflections upright with a margin between neighbouring mip samples.
 private enum ShopDisplay {
-    static func fit(_ rect: WindowBay.Rect,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
+    static func fit(_ bay: WindowBay,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
         let options: [Int]
         switch kind {
-        case .dining: options = [0,3,2,4,1]
-        case .bakery: options = [9,0,1]
-        case .retail: options = [5,6,7,8]
-        case .hotel: options = [10,11,12]
-        case .services: options = [12,13,9,15,14]
+        case .dining: options = [0,1,2,4]
+        case .bakery: options = [0,2,1]
+        case .retail: options = [3,4,2]
+        case .hotel: options = [6,7]
+        case .services: options = [7,4,3]
         }
-        let cell = options[seed%options.count]
-        let ratio = rect.width/rect.height
-        let span = Vec(min(1,ratio),min(1,1/ratio))*0.24
-        let center = (Vec(Float(cell%4),Float(cell/4))+0.5)/4
-        let size = Vec(-span.x,span.y)
+        let cell = bay.layout>=12 ? 5 : options[seed%options.count]
+        let ratio = bay.rect.width/bay.rect.height
+        let grid = Vec(4,2)
+        let size = Vec(-min(1,ratio),min(1,1/ratio))*0.96/grid
+        let center = (Vec(Float(cell%4),Float(cell/4))+0.5)/grid
         return (size,center-size*0.5)
     }
 }
 
 extension ElevationBuilder {
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
-                ground: Bool = false,display: ShopFront? = nil,privacy: Bool = false,balcony: Bool = false) {
+                ground: Bool = false,display: ShopFront? = nil,displayIndex: Int = 0,
+                privacy: Bool = false,balcony: Bool = false) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         guard rect.width>0.0001, rect.height>0.0001 else { return }
@@ -80,17 +81,10 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        let printUV = display.map { shop -> (Vec,Vec) in
-            // A compact storefront has one interior behind its doors and
-            // windows. Long walls retain separate photos to preserve detail.
-            let height = t-plan.street
-            if shop.left<=l && r<=shop.right && b>=plan.street && shop.right-shop.left<=height*3.5 {
-                let whole = WindowBay.Rect(l:shop.left,r:shop.right,b:plan.street,t:t)
-                let (size,origin) = ShopDisplay.fit(whole,kind:shop.kind,seed:plan.seed+Int(shop.left.rounded()))
-                let scale = size/Vec(whole.width,whole.height)
-                return (span*scale,origin+Vec(l-whole.l,0)*scale)
-            }
-            return ShopDisplay.fit(rect,kind:shop.kind,seed:seed+tile)
+        let printUV = display.map { shop in
+            // Advance through related panes in street order, independently
+            // of the interior atlas and the tessellation of the glass.
+            ShopDisplay.fit(bay,kind:shop.kind,seed:plan.seed+displayIndex)
         }
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
             if let (size,origin) = printUV {
@@ -115,6 +109,9 @@ extension ElevationBuilder {
                 bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,z-0.01) }
             } else {
                 photo(rect,z)
+                if layout>=12, let display {
+                    bay.bars { bar,_ in panel(batch,display.frame,bar.l,bar.r,bar.b,bar.t,z-0.01) }
+                }
             }
             return
         }
@@ -137,10 +134,11 @@ extension ElevationBuilder {
 
         // Respect surveyed clearance on thin walls and on adjacent corners.
         // Leave the photographic backing in shadow behind the reflective sheet.
-        let back = min(z+bay.depth,inset+(damage == nil ? 0.24 : 1.65))
+        let gap: Float = display == nil ? 0.24 : 0.025
+        let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         lining(bay.cut(depth:reveal-z),batch,material,at:z,
-               sill:layout != 0 || balcony ? material : nil,contact:0.28,
+               sill:layout>=12 ? CityMesh.stone : (layout != 0 || balcony ? material : nil),contact:0.28,
                headLight:bay.french ? Self.lintelLight : 1)
         if let damage {
             // Light the sill and the inner returns separately from the back wall.
@@ -194,12 +192,16 @@ extension ElevationBuilder {
             }
         }
         if layout>=12 {
-            let offsets: [Float] = layout==13 ? [-0.025,0.025] : [layout==14 ? 0.025 : -0.04]
+            let offsets: [Float] = layout==13 ? [-0.105,0.105] : [layout==14 ? 0.11 : -0.115]
+            let metal = display == nil ? (material == 7 ? 11 : 7) : 39
             for offset in offsets {
-                let x = l+bay.meeting+offset, finish = material==7 ? 11 : 7
-                fin(batch,finish,x-0.014,x+0.014,b+0.82,b+1.23,front-0.055,front)
-                slab(batch,finish,x-0.014,x+0.014,b+0.82,front,front-0.055)
-                slab(batch,finish,x-0.014,x+0.014,b+1.23,front,front-0.055)
+                let x = l+bay.meeting+offset
+                let bottom = b+0.78, top = b+1.39
+                let grip = front-0.087
+                fin(batch,metal,x-0.023,x+0.023,bottom,top,grip,grip+0.037,contact:0.65)
+                for y in [bottom,top-0.045] {
+                    fin(batch,metal,x-0.023,x+0.023,y,y+0.045,grip+0.037,front,contact:0.55)
+                }
             }
         }
     }
