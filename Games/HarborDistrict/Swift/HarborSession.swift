@@ -19,8 +19,8 @@ final class HarborSession: NSObject {
     private var demoTime: Float = 0
     private let fixedStep: Float = 1/60
 
-    @objc(initWithMissionData:mapDirectory:scene:camera:parent:worldScene:post:)
-    init?(missionData: Data, mapDirectory: URL?, scene: SCNScene, camera: SCNNode, parent: SCNNode, worldScene: WorldScene, post: Bool) {
+    @objc(initWithMissionData:mapDirectory:scene:camera:parent:worldScene:)
+    init?(missionData: Data, mapDirectory: URL?, scene: SCNScene, camera: SCNNode, parent: SCNNode, worldScene: WorldScene) {
         do {
             try HarborData.selectMap(mapDirectory)
             _ = try ArchitecturePhotos.mapImages.get()
@@ -31,7 +31,7 @@ final class HarborSession: NSObject {
             NSLog("Harbor District: could not load city or mission data: %@", String(describing:error))
             return nil
         }
-        renderer = CityRenderer(world:world,scene:scene,camera:camera,parent:parent,worldScene:worldScene,post:post)
+        renderer = CityRenderer(world:world,scene:scene,camera:camera,parent:parent,worldScene:worldScene)
         overlay = HUD(world:world)
         overlay.update(world:world,viewport:CGSize(width:1280,height:720),aspect:16/9)
         super.init()

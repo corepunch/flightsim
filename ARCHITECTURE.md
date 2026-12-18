@@ -23,7 +23,7 @@ A build containing only Harbor District still links the shared engine.
 | --- | --- |
 | Game selection and startup | [Host](Sources/App/Host.m) chooses a [local mode](#local-mode) or [flight](#flight-mode) using the registry and `FSGame()`. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
-| Harbor colour correction, color grading, post-processing and fog | [City camera and lighting](Games/HarborDistrict/ARCHITECTURE.md#city-camera-and-lighting). The final blend in [CityGrade.swift](Games/HarborDistrict/Swift/CityGrade.swift) sets filter strength. |
+| Harbor colour correction, color grading, post-processing and fog | [City camera and lighting](Games/HarborDistrict/ARCHITECTURE.md#city-camera-and-lighting). Gameplay and photos use the same unfiltered camera. |
 | Flight bloom, exposure and colour grading | [SceneKitRefresh.applyPost](Sources/Render/SceneKitRefresh.m) selects the [passes](Sources/Render/Post.m) and [Metal shader](Resources/Shaders/Post.metal). See [flight rendering](#frame-scheduling-and-flight-rendering). |
 | Menus and screen layout | [Screens](#screens) covers JSON trees, data bindings and the two renderers. |
 | Compile, package, test or preview | [Building](#building) lists outputs and build rules. [Checks](#checks) explains which code each suite exercises. |
