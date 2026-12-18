@@ -70,30 +70,43 @@ final class RailSteelwork {
     }
 
     private var members = [Member]()
+    private(set) var cameraCover = [RailCameraClearance.Cover]()
 
     func box(_ center: SIMD3<Float>,along forward: SIMD3<Float>,size: SIMD3<Float>,
-             slot: Int,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true) {
+             slot: Int,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true,overhead: Bool = false) {
         let z = simd_normalize(forward)
         let x = simd_normalize(simd_cross(SIMD3<Float>(0,1,0),z))
         let axes = simd_float3x3(x,simd_cross(z,x),z)
         members.append(Member(center:center,size:size,axes:axes,divisions:divisions,slot:slot,capped:capped,ends:nil))
+        if overhead {
+            cameraCover.append(.init(center:center.xz,along:z.xz,half:Vec(size.x,size.z)/2,
+                                     underside:center.y-size.y/2))
+        }
     }
 
     func beam(_ a: SIMD3<Float>,_ b: SIMD3<Float>,width: Float,depth: Float,slot: Int = 11,
-              segments: Int = 1,capped: Bool = true) {
+              segments: Int = 1,capped: Bool = true,overhead: Bool = false) {
         guard distance(a,b)>0.01 else { return }
-        box((a+b)/2,along:b-a,size:[width,depth,distance(a,b)],slot:slot,divisions:[1,1,segments],capped:capped)
+        box((a+b)/2,along:b-a,size:[width,depth,distance(a,b)],slot:slot,divisions:[1,1,segments],
+            capped:capped,overhead:overhead)
     }
 
     /// Extrude to a shared cross-section at each bend so adjacent plates meet.
     func strip(_ a: SIMD3<Float>,_ b: SIMD3<Float>,startAcross: SIMD3<Float>,endAcross: SIMD3<Float>,
-               width: Float,depth: Float) {
+               width: Float,depth: Float,overhead: Bool = false) {
         let length = distance(a,b)
         guard length>0.01 else { return }
         let z = (b-a)/length, y = SIMD3<Float>(0,1,0)
         let axes = simd_float3x3(simd_cross(y,z),y,z)
         members.append(Member(center:(a+b)/2,size:[width,depth,length],axes:axes,divisions:[1,1,1],
                               slot:11,capped:false,ends:Ends(startAcross:startAcross,endAcross:endAcross)))
+        if overhead {
+            let x = axes.columns.0
+            let side = max(abs(simd_dot(x,startAcross)),abs(simd_dot(x,endAcross)))
+            let end = max(abs(simd_dot(z,startAcross)),abs(simd_dot(z,endAcross)))
+            cameraCover.append(.init(center:(a.xz+b.xz)/2,along:z.xz,half:[side*width/2,(length+end*width)/2],
+                                     underside:a.y-depth/2))
+        }
     }
 
     func node(_ palette: [SCNMaterial]) -> SCNNode {

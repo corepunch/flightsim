@@ -4,6 +4,7 @@ import simd
 /// One static steel assembly and scheduled trains use the same surveyed centerlines.
 final class ElevatedRailRenderer {
     let root: SCNNode
+    private(set) var cameraClearance = RailCameraClearance([])
     private let height: Float
     private let lines: [Line]
     private static let carsPerTrain = 4
@@ -67,6 +68,7 @@ final class ElevatedRailRenderer {
             RailStationArt(station:station,railHeight:height).assemble(steel,signs)
             if let mesh = signs.mesh() { root.addChildNode(mesh.node(palette)) }
         }
+        cameraClearance = RailCameraClearance(steel.cameraCover)
         root.addChildNode(steel.node(palette))
     }
 
@@ -92,13 +94,13 @@ final class ElevatedRailRenderer {
         for i in across.indices {
             let a = points[i], b = points[i+1], mid = (a+b)/2
             let left = miters[i], right = miters[i+1]
-            func plate(_ offset: Float,_ deckLevel: Float,_ width: Float,_ depth: Float) {
+            func plate(_ offset: Float,_ deckLevel: Float,_ width: Float,_ depth: Float,overhead: Bool = false) {
                 steel.strip(point(a+left*offset,deckLevel),point(b+right*offset,deckLevel),
-                            startAcross:point(left,0),endAcross:point(right,0),width:width,depth:depth)
+                            startAcross:point(left,0),endAcross:point(right,0),width:width,depth:depth,overhead:overhead)
             }
             // The deck closes the view through the sleeper bays and rests
             // on the stringer flanges just below them.
-            plate(0,height-0.18,2.88,0.12)
+            plate(0,height-0.18,2.88,0.12,overhead:true)
             var inner: Float = 0, nearest: Float = 5.5
             for (p,q) in adjacent {
                 let edge = q-p
@@ -138,7 +140,8 @@ final class ElevatedRailRenderer {
                 steel.beam(point(p,height-0.57),point(q,height-0.57),
                            width:0.15,depth:0.68,segments:samples,capped:false)
                 for y in [height-0.93,height-0.24] {
-                    steel.beam(point(p,y),point(q,y),width:0.48,depth:0.09,segments:samples,capped:false)
+                    steel.beam(point(p,y),point(q,y),width:0.48,depth:0.09,segments:samples,capped:false,
+                               overhead:y<height-0.5)
                 }
             }
         }
@@ -191,7 +194,7 @@ final class ElevatedRailRenderer {
         let segments = max(2,Int(ceil(distance(left,right)/2.1)))
         steel.beam(point(left,cap+0.39),point(right,cap+0.39),width:0.19,depth:0.78,segments:segments)
         for y in [cap+0.03,cap+0.76] {
-            steel.beam(point(left,y),point(right,y),width:0.70,depth:0.10,segments:segments)
+            steel.beam(point(left,y),point(right,y),width:0.70,depth:0.10,segments:segments,overhead:y<cap+0.4)
         }
     }
 }

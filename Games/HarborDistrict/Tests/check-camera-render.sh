@@ -5,4 +5,4 @@ dir="$(mktemp -d /tmp/harbor-camera.XXXXXX)"
 trap 'rm -rf "$dir"' EXIT
 base="Games/HarborDistrict"
 bash "$base/Tests/build-review.sh" "$dir" CameraReview
-"$dir/review"
+"$dir/review" "$@"
