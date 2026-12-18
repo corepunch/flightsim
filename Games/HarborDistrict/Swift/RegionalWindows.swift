@@ -30,7 +30,7 @@ extension ElevationBuilder {
 
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
                 ground: Bool = false,display: ShopFront? = nil,displayIndex: Int = 0,
-                privacy: Bool = false,balcony: Bool = false) {
+                privacy: Bool = false,balcony: Bool = false,photoCell: Vec? = nil) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         guard rect.width>0.0001, rect.height>0.0001 else { return }
@@ -99,7 +99,7 @@ extension ElevationBuilder {
                 panel(batch,CityMesh.shopGlass,piece.l,piece.r,piece.b,piece.t,
                       at,Vec(piece.width,piece.height)*size/span,uv)
             } else {
-                glazing(windowPhoto(layout),piece,at,glassScale,Vec(Float(tile%6),0)+0.125)
+                glazing(windowPhoto(layout),piece,at,glassScale,(photoCell ?? Vec(Float(tile%6),0))+0.125)
             }
         }
         if !close {
