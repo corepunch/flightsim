@@ -22,6 +22,7 @@ A build containing only Harbor District still links the shared engine.
 | Looking for | Owner and entry point |
 | --- | --- |
 | Game selection and startup | [Host](Sources/App/Host.m) chooses a [local mode](#local-mode) or [flight](#flight-mode) using the registry and `FSGame()`. |
+| Ember Reach campaign and Kestrel Frontier dependency | [Ember Reach](Games/EmberReach/ARCHITECTURE.md) lists its two missions and explains what it inherits. |
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](Games/Crosswind1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
 | Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](Games/SignalBreach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
