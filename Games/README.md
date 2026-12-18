@@ -229,25 +229,6 @@ of a satellite JPEG under its `Data/Terrain/` directory.
 on the world origin (default 5,120). The image supplies ground colour
 across that footprint. Height, trees, and sky still use the terrain system.
 
-## Falaise
-
-`Falaise` is a one-sortie WWII prototype based on Dawn Patrol. Build with
-`make macos GAME=Falaise`. Start **Interception over Falaise** from Campaign or
-launch the executable with `+map 01-falaise`. The P-38J starts airborne with a
-wingman and two Bf 109s already inbound. Another flight joins during the fight.
-The main menu's **Free Flight** button lets you fly the S.E.5a and Fokker D.VII
-over the same terrain without enemies, a timer, or campaign progress.
-
-With NumPy, Pillow, PyProj and Shapely 2.1 or later installed, run
-`python3 Games/Falaise/Art/build_terrain.py` to rebake the IGN scenery. The bake
-uses BD ORTHO and RGE ALTI for the 8.192 km central tile and 24.576 km surround,
-the shared BD Forêt mask bake, and the shared BD TOPO building plan importer.
-The central tile's woods and buildings use present-day IGN survey data.
-Falaise renders its measured relief at 1.6× above the local elevation datum.
-Buildings use that same terrain for placement. Pass `--relief-scale 1`
-when rebaking to use the surveyed relief.
-`python3 Games/Falaise/Art/build_aircraft.py` regenerates both aircraft meshes.
-
 ## Crosswind 1944
 
 `make macos GAME=Crosswind1944` builds an original late-war flight campaign.
@@ -255,16 +236,8 @@ Choose Campaign for five fictional sorties over Normandy and the Somme, or
 Free Flight to practice in any of the six fighters. The B-17G appears as a
 bomber formation to escort.
 
-Each aircraft and spacecraft has one `Data/Ships/<id>.json` definition. It
-names the mesh and keeps flight tuning, AI overrides, and visual attachment
-points together. Crosswind inherits the P-38J, Bf 109 G-6, and Falaise map
-through its base game. Each sortie has a `Levels/<id>.json` for the map,
-player aircraft, formations, and objectives. `Campaign/campaign.json`
-orders the sorties and points to their briefings and debriefs.
-
-Run `python3 Games/Crosswind1944/Art/build_aircraft.py` to regenerate the five
-original aircraft meshes. Run `python3 Games/Crosswind1944/Art/build_amiens.py`
-to refresh the IGN aerial imagery over the shared Amiens height grid.
+See the [Crosswind 1944 architecture guide](Crosswind1944/ARCHITECTURE.md)
+for the campaign data, aircraft, and terrain and sky generators.
 
 ## Arcline (Racing)
 

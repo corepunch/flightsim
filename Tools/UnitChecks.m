@@ -1108,28 +1108,26 @@ static void CheckDawnPatrol(void) {
     FSSetGame(saved);
 }
 
-static void CheckFalaise(void) {
+static void CheckCrosswind1944(void) {
     NSString *saved = FSGame();
-    FSSetGame(@"Falaise");
+    FSSetGame(@"Crosswind1944");
     CheckFlightSky(@"Falaise");
     NSDictionary *campaign = FSJSON(FSURL(@"Campaign", @"campaign", @"json"));
     NSArray<NSString *> *practice = JSONStrings(campaign, @"freeFlights");
-    CHECK(JSONArray(campaign, @"missions").count == 1 && practice.count == 2);
+    CHECK(JSONArray(campaign, @"missions").count == 5 && practice.count == 6);
     const ShipDef *lightning = ShipDefNamed(@"p38j"), *messerschmitt = ShipDefNamed(@"bf109g6");
     CHECK(lightning && lightning->propellerCount == 2 && lightning->propellerBlades == 3);
     CHECK(messerschmitt && messerschmitt->propellerCount == 1 && messerschmitt->propellerBlades == 3);
-    const LevelDef *sortie = LevelNamed(@"01-falaise");
-    const LevelWave *opening = sortie ? LevelWaveNamed(sortie, @"front") : NULL;
-    CHECK(sortie && opening && !opening->hold && opening->count == 2);
-    if (sortie && opening && messerschmitt) {
-        float closingSpeed = sortie->playerSpeed + messerschmitt->aiParams.maxSpeed * 0.8f;
-        CHECK(sortie->playerSpeed > 140 && simd_distance(sortie->playerPos, opening->pos) / closingSpeed < 8);
-    }
     for (NSString *name in practice) {
         const LevelDef *level = LevelNamed(name);
         CHECK(level && !level->waveCount && !level->objectiveCount && !level->rules.succeedWhenObjectivesDone);
-        CHECK(level && level->playerSpeed > 20 &&
-              ([level->playerShip isEqualToString:@"se5a"] || [level->playerShip isEqualToString:@"fokker-d7"]));
+        CHECK(level && level->playerSpeed > 20 && ShipDefNamed(level->playerShip));
+    }
+    for (NSString *sector in @[ @"Falaise", @"Amiens" ]) {
+        NSURL *map = FSURL([@"Terrain" stringByAppendingPathComponent:sector], @"map", @"json");
+        NSString *treeSprite = JSONString(FSJSON(map), @"treeSprite");
+        CHECK(treeSprite.length &&
+              [[map.URLByDeletingLastPathComponent URLByAppendingPathComponent:treeSprite] checkResourceIsReachableAndReturnError:NULL]);
     }
     FSSetGame(saved);
 }
@@ -2198,7 +2196,7 @@ int main(void) {
         CheckOtherGames();
         CheckMissionRuntime();
         CheckDawnPatrol();
-        CheckFalaise();
+        CheckCrosswind1944();
         if (failures) {
             fprintf(stderr, "%d check(s) failed\n", failures);
             return 1;

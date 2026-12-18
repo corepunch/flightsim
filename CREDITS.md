@@ -152,8 +152,9 @@ Original Dawn Patrol content:
 
 **Crosswind 1944**
 
-- Original aircraft meshes and fictional sorties. Falaise reuses the IGN
-  terrain credited below. Amiens combines IGN BD ORTHO® imagery under
+- Original aircraft meshes and fictional sorties. The historical setting draws on the
+  [US Air Force account of Allied air power in Normandy](https://www.maxwell.af.mil/News/Display/Article/1859844/key-to-success-allied-airpower-at-normandy/).
+- Amiens combines IGN BD ORTHO® imagery under
   Licence Ouverte Etalab 2.0 with the Western Front elevation grid and
   woodland masks credited above.
 
@@ -161,10 +162,8 @@ Original Dawn Patrol content:
 
 - BD ORTHO® imagery, RGE ALTI® elevations, BD Forêt® v2 woodland boundaries and
   BD TOPO® building footprints, heights and road centerlines via Géoplateforme, under the
-  Licence Ouverte Etalab 2.0. The import tools and request provenance are in `Games/Falaise/`.
-- Original P-38J and Bf 109 G-6 meshes and the fictional interception are part of
-  the prototype. The historical setting draws on the [US Air Force account of
-  Allied air power in Normandy](https://www.maxwell.af.mil/News/Display/Article/1859844/key-to-success-allied-airpower-at-normandy/).
+  Licence Ouverte Etalab 2.0. See the [Crosswind terrain guide](Games/Crosswind1944/ARCHITECTURE.md#terrain-and-sky)
+  for the import tools and request provenance.
 
 ## Harbor District sedan
 

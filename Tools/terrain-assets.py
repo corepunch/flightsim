@@ -20,7 +20,7 @@ MAP_IMAGES = ("ground.jpg", "ground-surround.jpg")
 TREE_MASKS = ("trees.png", "trees-surround.png")
 FOREST_IMPORTER = ROOT / "Tools/make-forest-masks.py"
 WESTERN_IMPORTER = ROOT / "Games/DawnPatrol/Art/build_western_front.py"
-IGN_IMPORTER = ROOT / "Games/Falaise/Art/build_terrain.py"
+IGN_IMPORTER = ROOT / "Games/Crosswind1944/Art/build_terrain.py"
 BUILDING_IMPORTER = ROOT / "Games/DawnPatrol/Art/build_buildings.py"
 
 

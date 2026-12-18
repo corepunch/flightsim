@@ -2,6 +2,7 @@
   "strings": {
     "game.title": "Crosswind 1944",
     "game.kicker": "1944",
+    "game.weapon.none": "None",
     "game.unit": "WESTERN EUROPE / FLIGHT OPERATIONS",
     "menu.unit": "WESTERN EUROPE / FLIGHT OPERATIONS",
     "menu.wordmark": [
@@ -20,6 +21,8 @@
     "missions.kicker": "WESTERN EUROPE / 1944",
     "controls.kicker": "CROSSWIND / FLIGHT CONTROLS",
     "browser.kicker": "CROSSWIND / LAN",
+    "crosswind.aircraft.friendly": "Allied fighter",
+    "crosswind.aircraft.enemy": "German fighter",
     "crosswind.story.logline": "Five fictional sorties follow fighter and bomber crews over Normandy and the Somme in the summer of 1944.",
     "crosswind.story.normandy": "Normandy",
     "crosswind.story.somme": "The Somme",
