@@ -10,35 +10,20 @@ final class ElevatedRailRenderer {
 
     private final class Line {
         let track: ElevatedRail.Track
-        let stations: [Float]
-        let cars: [SCNNode]
+        let path: RailTrackPath
+        let cars: [RailCoachArt.Mounted]
         let art: RailCoachArt
-        var length: Float { stations.last! }
 
         init(_ track: ElevatedRail.Track,art: RailCoachArt,parent: SCNNode) {
             self.track = track
             self.art = art
-            var distances: [Float] = [0]
-            for (p,q) in zip(track.points,track.points.dropFirst()) {
-                distances.append(distances.last!+distance(p,q))
-            }
-            stations = distances
-            let count = (Int(ceil(distances.last!/(track.speed*track.headway)))+1)*carsPerTrain
+            path = RailTrackPath(track.points,halfGauge:art.halfGauge)
+            let count = (Int(ceil(path.length/(track.speed*track.headway)))+1)*carsPerTrain
             cars = (0..<count).map { _ in
-                let coach = art.node()
-                parent.addChildNode(coach)
+                let coach = art.mount()
+                parent.addChildNode(coach.root)
                 return coach
             }
-        }
-
-        func point(_ station: Float) -> Vec {
-            var a = 0, b = stations.count-1
-            while b-a>1 {
-                let m = (a+b)/2
-                if stations[m]<=station { a=m } else { b=m }
-            }
-            let t = (station-stations[a])/(stations[b]-stations[a])
-            return track.points[a]+(track.points[b]-track.points[a])*t
         }
 
         func update(_ time: Float,height: Float) {
@@ -47,11 +32,19 @@ final class ElevatedRailRenderer {
             let first = phase-spacing*floor(phase/spacing)
             for (i,car) in cars.enumerated() {
                 let d = first+Float(i/carsPerTrain)*spacing-Float(i%carsPerTrain)*art.pitch
-                car.isHidden = d < -art.pitch/2 || d > length+art.pitch/2
-                guard !car.isHidden else { continue }
-                let a = point(d-art.lastBogie), b = point(d-art.firstBogie), p = (a+b)/2
-                car.simdPosition = [p.x,height,p.y]
-                car.simdEulerAngles.y = atan2(a.x-b.x,a.y-b.y)
+                car.root.isHidden = d < -art.pitch/2 || d > path.length+art.pitch/2
+                guard !car.root.isHidden else { continue }
+                let first = path.truck(d-art.firstBogie,axleSpacing:art.axleSpacing)
+                let last = path.truck(d-art.lastBogie,axleSpacing:art.axleSpacing)
+                let p = (first.center+last.center)/2
+                let axis = first.center-last.center
+                let yaw = atan2(axis.x,-axis.y)
+                car.root.simdPosition = [p.x,height,p.y]
+                car.root.simdEulerAngles.y = yaw
+                for (truck,pose) in zip(car.trucks,[first,last]) {
+                    truck.simdPosition = car.root.simdConvertPosition([pose.center.x,height,pose.center.y],from:nil)
+                    truck.simdEulerAngles.y = pose.yaw-yaw
+                }
             }
         }
     }
@@ -63,7 +56,7 @@ final class ElevatedRailRenderer {
         let art = try! RailCoachArt.loaded.get()
         lines = rail.tracks.map { Line($0,art:art,parent:parent) }
         let steel = RailSteelwork()
-        for line in lines { drawTrack(line,steel) }
+        for line in lines { drawTrack(line.path,steel) }
         for portal in rail.portals { drawPortal(portal,steel) }
         root.addChildNode(steel.node(palette))
     }
@@ -72,7 +65,7 @@ final class ElevatedRailRenderer {
         for line in lines { line.update(time,height:height) }
     }
 
-    private func drawTrack(_ line: Line,_ steel: RailSteelwork) {
+    private func drawTrack(_ line: RailTrackPath,_ steel: RailSteelwork) {
         func point(_ p: Vec,_ y: Float) -> SIMD3<Float> { [p.x,y,p.y] }
         // Cross-section offsets are transported along the measured curves.
         let stations = line.stations
@@ -81,9 +74,10 @@ final class ElevatedRailRenderer {
             return line.point(d)+Vec(-u.y,u.x)*x
         }
         for (a,b) in zip(stations,stations.dropFirst()) {
-            for side: Float in [-1,1] {
-                steel.beam(point(offset(a,side*0.718),height-0.035),
-                           point(offset(b,side*0.718),height-0.035),width:0.084,depth:0.084,capped:false)
+            let headDepth: Float = 0.084
+            for (index,side) in [Float(-1),1].enumerated() {
+                steel.beam(point(line.head(a,side:index),height-headDepth/2),
+                           point(line.head(b,side:index),height-headDepth/2),width:0.084,depth:headDepth,capped:false)
                 let p = offset(a,side*1.03), q = offset(b,side*1.03)
                 let samples = max(1,Int(ceil(distance(p,q)/3.6)))
                 steel.beam(point(p,height-0.57),point(q,height-0.57),

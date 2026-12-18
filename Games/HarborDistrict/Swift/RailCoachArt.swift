@@ -19,27 +19,36 @@ final class RailCoachArt {
 
     private struct Profile: Decodable {
         let version: Int
-        let pitch: Float
+        let pitch, axleSpacing, halfGauge: Float
         let bogies: [Float]
         let parts, farParts: [Part]
+        let bogieParts, farBogieParts: [Part]
+    }
+
+    struct Mounted {
+        let root: SCNNode
+        let trucks: [SCNNode]
     }
 
     static let loaded = Result {
         try RailCoachArt(vehicles:HarborData.dataDirectory().appendingPathComponent("Vehicles"))
     }
 
-    let pitch: Float
+    let pitch, axleSpacing, halfGauge: Float
     let firstBogie, lastBogie: Float
-    private let geometry: [SCNGeometry]
+    private let geometry, truck: [SCNGeometry]
 
     private init(vehicles: URL) throws {
         let invalid = CocoaError(.fileReadCorruptFile)
         let folder = vehicles.appendingPathComponent("Rail")
         let profile = try JSONDecoder().decode(Profile.self,from:Data(contentsOf:folder.appendingPathComponent("loop-coach.json")))
-        guard profile.version==1, (12...19).contains(profile.pitch), profile.bogies.count==2,
+        guard profile.version==2, (12...19).contains(profile.pitch), (1...3).contains(profile.axleSpacing),
+              (0.65...0.8).contains(profile.halfGauge), profile.bogies.count==2,
               (-profile.pitch/2 ... -2).contains(profile.bogies[0]),
               (2 ... profile.pitch/2).contains(profile.bogies[1]) else { throw invalid }
         pitch = profile.pitch
+        axleSpacing = profile.axleSpacing
+        halfGauge = profile.halfGauge
         firstBogie = profile.bogies[0]
         lastBogie = profile.bogies[1]
 
@@ -60,9 +69,9 @@ final class RailCoachArt {
         let reflections = (0..<6).compactMap { probe.cropping(to:CGRect(x:$0*64,y:0,width:64,height:64)) }
         guard reflections.count==6 else { throw invalid }
 
-        func build(_ parts: [Part]) throws -> [Surface:SCNGeometry] {
+        func build(_ parts: [Part],surfaces: Set<Surface>) throws -> [Surface:SCNGeometry] {
             let slots = Set(parts.map(\.material))
-            guard parts.count==Surface.allCases.count, slots==Set(Surface.allCases) else { throw invalid }
+            guard parts.count==surfaces.count, slots==surfaces else { throw invalid }
             var result: [Surface:SCNGeometry] = [:]
             for part in parts {
                 let count = part.positions.count/3
@@ -100,10 +109,7 @@ final class RailCoachArt {
             return result
         }
 
-        let near = try build(profile.parts)
-        let far = try build(profile.farParts)
-        geometry = Surface.allCases.compactMap { surface in
-            guard let detailed = near[surface], let distant = far[surface] else { return nil }
+        let materials = Dictionary(uniqueKeysWithValues:Surface.allCases.map { surface in
             let paint = material(surface == .window ? 0x637D83 : 0x797F81)
             paint.lightingModel = .blinn
             if let map = maps[surface] { paint.diffuse.contents = map }
@@ -121,14 +127,24 @@ final class RailCoachArt {
                 paint.transparency = 0.38
                 paint.writesToDepthBuffer = false
             }
-            detailed.firstMaterial = paint
-            distant.firstMaterial = paint
-            detailed.levelsOfDetail = [SCNLevelOfDetail(geometry:distant,worldSpaceDistance:42)]
-            return detailed
+            return (surface,paint)
+        })
+        func lod(_ detailed: [Part],_ distant: [Part],surfaces: Set<Surface>) throws -> [SCNGeometry] {
+            let near = try build(detailed,surfaces:surfaces)
+            let far = try build(distant,surfaces:surfaces)
+            return Surface.allCases.filter { surfaces.contains($0) }.map { surface in
+                let base = near[surface]!, fallback = far[surface]!
+                base.firstMaterial = materials[surface]
+                fallback.firstMaterial = materials[surface]
+                base.levelsOfDetail = [SCNLevelOfDetail(geometry:fallback,worldSpaceDistance:42)]
+                return base
+            }
         }
+        geometry = try lod(profile.parts,profile.farParts,surfaces:Set(Surface.allCases))
+        truck = try lod(profile.bogieParts,profile.farBogieParts,surfaces:[.rubber,.chrome])
     }
 
-    func node() -> SCNNode {
+    func mount() -> Mounted {
         let coach = SCNNode()
         coach.name = "Loop coach"
         for section in geometry {
@@ -139,6 +155,13 @@ final class RailCoachArt {
             }
             coach.addChildNode(node)
         }
-        return coach
+        let trucks = (0..<2).map { _ in
+            let node = SCNNode()
+            node.name = "Loop coach truck"
+            for section in truck { node.addChildNode(SCNNode(geometry:section)) }
+            coach.addChildNode(node)
+            return node
+        }
+        return Mounted(root:coach,trucks:trucks)
     }
 }

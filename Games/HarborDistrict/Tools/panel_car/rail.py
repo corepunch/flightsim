@@ -15,6 +15,8 @@ class Coach:
     corner = .26
     shoulder = 2.95
     bogies = (-4.94,4.94)
+    axle_spacing = 1.58
+    half_gauge = .718
 
     @staticmethod
     def fit(point):
@@ -130,25 +132,25 @@ class Coach:
         for z in (-2.72,2.72):
             cage(z)
         mesh.prism("rubber",0,.55,0,1.7,.34,4.9,.12)
-        for z in self.bogies:
-            mesh.prism("rubber",0,.36,z,1.93,.36,2.33,.12)
-            for s in (-1,1):
-                for delta in (-.79,.79):
-                    axle = z+delta
-                    steps = 8 if mesh.distant else 12
-                    # The tread sits at railhead height. A smaller exposed
-                    # metal hub reads between the side frames at street level.
-                    def circle(x,r):
-                        return [(s*x,.38+r*math.cos(i*math.tau/steps),axle+r*math.sin(i*math.tau/steps))
-                                for i in range(steps)]
-                    inner,outer = circle(.63,.38),circle(.815,.38)
-                    for i in range(steps):
-                        j = (i+1)%steps
-                        face = (inner[i],inner[j],outer[j],outer[i])
-                        mesh.polygon("rubber",face,(0,outer[i][1]-.38,outer[i][2]-axle))
-                    mesh.polygon("chrome",outer,(s,0,0))
-                    if not mesh.distant:
-                        mesh.polygon("rubber",circle(.823,.195),(s,0,0))
+
+    def bogie(self,mesh):
+        mesh.prism("rubber",0,.41,0,1.23,.29,2.27,.09)
+        for side in (-1,1):
+            # The side beam fits between the exposed wheels.
+            mesh.prism("rubber",side*.82,.49,0,.18,.26,.92,0 if mesh.distant else .07)
+            for axle in (-self.axle_spacing/2,self.axle_spacing/2):
+                steps = 8 if mesh.distant else 12
+                def circle(x,r):
+                    return [(side*x,.38+r*math.cos(i*math.tau/steps),axle+r*math.sin(i*math.tau/steps))
+                            for i in range(steps)]
+                inner,outer = circle(self.half_gauge-.095,.38),circle(self.half_gauge+.095,.38)
+                for i in range(steps):
+                    j = (i+1)%steps
+                    face = (inner[i],inner[j],outer[j],outer[i])
+                    mesh.polygon("rubber",face,(0,outer[i][1]-.38,outer[i][2]-axle))
+                mesh.polygon("chrome",outer,(side,0,0))
+                if not mesh.distant:
+                    mesh.polygon("rubber",circle(self.half_gauge+.106,.22),(side,0,0))
 
     @staticmethod
     def cabin(mesh):
@@ -175,18 +177,30 @@ class Coach:
         self.equipment(mesh)
         self.cabin(mesh)
         parts = list(mesh.parts.values())
-        # The AO solver shades against the fitted floor and the railhead
-        # plane. Rail wheels are already part of the assembly.
-        return bake(parts,[],.38,0)
+        truck = Mesh(self,distant)
+        self.bogie(truck)
+        bogie = list(truck.parts.values())
+        mounted = [[dict(p,positions=[v+z if i%3==2 else v for i,v in enumerate(p["positions"])])
+                    for p in bogie] for z in self.bogies]
+        # Bake against the complete car and the railhead plane, then reuse
+        # the two trucks' mean shade on their shared pivoting geometry.
+        bake(parts+mounted[0]+mounted[1],[],.38,0)
+        for part,front,rear in zip(bogie,*mounted):
+            part["ambientOcclusion"] = [round((a+b)/2,3) for a,b in
+                                        zip(front["ambientOcclusion"],rear["ambientOcclusion"])]
+        return parts,bogie
 
 
 def rail_coach(folder):
     folder.mkdir(parents=True,exist_ok=True)
     coach = Coach()
-    near,far = coach.cook_lod(False),coach.cook_lod(True)
-    data = dict(version=1,pitch=15.1,bogies=Coach.bogies,parts=near,farParts=far)
+    near,near_bogie = coach.cook_lod(False)
+    far,far_bogie = coach.cook_lod(True)
+    data = dict(version=2,pitch=15.1,bogies=Coach.bogies,axleSpacing=Coach.axle_spacing,
+                halfGauge=Coach.half_gauge,parts=near,farParts=far,bogieParts=near_bogie,farBogieParts=far_bogie)
     path = folder/"loop-coach.json"
     path.write_text(json.dumps(data,separators=(",",":"))+"\n")
     photo = Path(__file__).resolve().parents[2]/"Data/Architecture/metal_plate_02.jpg"
     bake_finish(photo,folder/"loop-coach.png")
-    print("loop-coach",*(sum(len(p["indices"]) for p in lod)//3 for lod in (near,far)))
+    print("loop-coach",*(sum(len(p["indices"]) for p in body+2*truck)//3
+                         for body,truck in ((near,near_bogie),(far,far_bogie))))
