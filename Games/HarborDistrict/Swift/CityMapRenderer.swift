@@ -100,10 +100,8 @@ final class CityMapRenderer {
 
     init(earth: SCNMaterial) {
         var materials = CityMaterials.palette(earth:earth)
-        let light = BuildingLight(city:CityMap.shared)
-        buildingPalette = light.palette(materials)
+        buildingPalette = BuildingLight.palette(materials,city:CityMap.shared)
         vehicleOcclusion.bind(to:&materials)
-        light.bindGround(to:vehicleOcclusion.receivers)
         palette = materials
         signals = SignalDisplay(city:CityMap.shared,palette:materials,parent:root)
         for (i,p) in CityMap.shared.fixtures.enumerated() {
