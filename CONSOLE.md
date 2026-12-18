@@ -71,7 +71,7 @@ Flags: **archive** persists in the user's defaults, **cheat** needs
 | `r_terrainGrid` | 96 iOS, 128 macOS | archive | Cells per edge of each procedural terrain ring, a multiple of 4 from 16 to 252; applies on the next level |
 | `r_terrainTrees` | 64 iOS, 96 macOS | archive | Tree slots per edge of the near procedural tree ring (5 m apart, ray-cast trees), up to 256; the three far rings (5, 10 and 20 m apart, one triangle a tree) have twice as many; 0 draws none; applies on the next level |
 | `r_terrainFixed` | 0 | — | Use fixed ground maps and cutout tree cards for the terrain comparison; applies on the next level |
-| `r_post` | 1 | archive | Post-processes the frame through the SceneKit technique in `Post.metal`. In space: a half-float scene whose sun, stars, engines, bolts and fire bloom, mapped to the display. On terrain: bloom from the bright sky and a colour filter. 0 draws straight to the screen; applies on the next level |
+| `r_post` | 1 | archive | Enables post-processing. Flight uses `Post.metal` for HDR and bloom in space or sky bloom and colour grading on terrain. Harbor District applies its city colour filter to gameplay and photos at startup. Set to 0 to bypass the filter on the next launch or level load. |
 | `r_bloom` | 0.3 | archive | Bloom intensity in terrain levels, the share of blurred sky light added back; 0 draws none; applies on the next level |
 | `r_vignette` | 0.3 | archive | Darkening of the frame's corners in terrain levels, 0 to 1; applies on the next level |
 | `r_spaceBloom` | 0.8 | archive | Bloom intensity in space, the share of blurred light above white added back; 0 draws none; applies on the next level |
