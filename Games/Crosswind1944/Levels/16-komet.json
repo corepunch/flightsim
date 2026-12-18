@@ -1,0 +1,41 @@
+{
+  "name": "16-komet",
+  "title": "{#crosswind.komet.title}",
+  "seed": 19440502,
+  "environment": {
+    "terrainMap": "Terrain/SaintQuentin/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.47, 0.50, 0.57],
+    "fogStart": 4000,
+    "fogEnd": 14000,
+    "sunStrength": 0.75,
+    "clouds": [{"image": "Textures/Clouds/HighVapor", "position": [0, 2680, -2800], "width": 4000, "height": 320, "depth": 1600}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "me163b",
+    "speed": 210,
+    "pos": [2800, 1200, 2500],
+    "facing": [-0.84, 0.15, -0.52]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "stream", "name": "Bomber stream", "pos": [-400, 2050, -600]},
+    {"id": "field", "name": "Landing field", "pos": [2600, 850, 2300]}
+  ],
+  "waves": [
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "enemy", "count": 4, "pos": [-3600, 2050, -2000], "order": "transit:stream", "skill": "regular", "formation": "line-abreast"},
+    {"id": "close", "name": "Lark", "ship": "p51d", "team": "enemy", "count": 2, "pos": [-3300, 2200, -1800], "order": "escort:bombers", "skill": "regular", "formation": "vic"},
+    {"id": "high", "name": "Rook", "ship": "p51d", "team": "enemy", "count": 2, "pos": [-2500, 2500, -1000], "order": "attack-fighters", "skill": "veteran", "formation": "line-abreast", "arrival": {"when": {"time": 10}}},
+    {"id": "low", "name": "Hawk", "ship": "p47d", "team": "enemy", "count": 2, "pos": [1500, 1300, 1000], "order": "attack-fighters", "skill": "veteran", "formation": "vic", "arrival": {"when": {"time": 42}}}
+  ],
+  "objectives": [
+    {"id": "intercept", "type": "destroy", "text": "{#crosswind.komet.intercept}", "targets": ["bombers"], "percent": 50},
+    {"id": "field", "type": "reach", "text": "{#crosswind.komet.field}", "navs": ["field"], "range": 650, "after": ["intercept"]}
+  ],
+  "events": [
+    {"when": {"time": 1}, "do": [{"radio": {"from": "Adler", "text": "{#crosswind.komet.launch}"}}]},
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Adler", "text": "{#crosswind.komet.fighters}"}}]},
+    {"when": {"spawned": "low"}, "do": [{"radio": {"from": "Adler", "text": "{#crosswind.komet.low}"}}]}
+  ]
+}

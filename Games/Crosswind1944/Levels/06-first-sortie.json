@@ -1,0 +1,41 @@
+{
+  "name": "06-first-sortie",
+  "title": "{#crosswind.first_sortie.title}",
+  "seed": 19430801,
+  "environment": {
+    "terrainMap": "Terrain/Arras/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.44, 0.48, 0.55],
+    "fogStart": 4200,
+    "fogEnd": 13800,
+    "sunStrength": 0.74,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [2200, 1980, -2100], "width": 2400, "height": 520, "depth": 1300}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p47d",
+    "speed": 155,
+    "pos": [-3200, 1140, 2650],
+    "facing": [0.85, 0, -0.53]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "ridge", "name": "Vimy Ridge", "pos": [-1050, 1120, 850]},
+    {"id": "valley", "name": "Scarpe Valley", "pos": [1300, 1050, -450]},
+    {"id": "rally", "name": "Western rally", "pos": [-2800, 1200, -100]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Rook", "ship": "p47d", "team": "friend", "count": 1, "pos": [-3310, 1180, 2740], "order": "attack-fighters", "skill": "rookie", "formation": "vic"},
+    {"id": "patrol", "name": "Slate", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [780, 1260, 100], "order": "attack-fighters", "skill": "rookie", "formation": "line-abreast", "arrival": {"when": {"objective": "survey"}}},
+    {"id": "high", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 1, "pos": [1950, 1580, -1400], "order": "attack-fighters", "skill": "rookie", "formation": "vic", "arrival": {"when": {"time": 38}}}
+  ],
+  "objectives": [
+    {"id": "survey", "type": "reach", "text": "{#crosswind.first_sortie.survey}", "navs": ["ridge", "valley"], "range": 460},
+    {"id": "rally", "type": "reach", "text": "{#crosswind.first_sortie.rally}", "navs": ["rally"], "range": 500, "after": ["survey"]},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.first_sortie.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"spawned": "patrol"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.first_sortie.contact}"}}]},
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.first_sortie.high}"}}]}
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "name": "18-beachhead-cover",
+  "title": "{#crosswind.beachhead_cover.title}",
+  "seed": 19440601,
+  "environment": {
+    "terrainMap": "Terrain/Falaise/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.40, 0.44, 0.52],
+    "fogStart": 2600,
+    "fogEnd": 9200,
+    "sunStrength": 0.55,
+    "clouds": [{"image": "Textures/Clouds/LowBank", "position": [1200, 920, -2300], "width": 2500, "height": 580, "depth": 1200}, {"image": "Textures/Clouds/BrokenBank", "position": [-2600, 1380, 2200], "width": 2200, "height": 460, "depth": 1050}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p47d",
+    "speed": 158,
+    "pos": [-2600, 920, 2400],
+    "facing": [0.82, 0, -0.57]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "beach", "name": "Beachhead", "pos": [-700, 850, 800]},
+    {"id": "inland", "name": "Inland crossroad", "pos": [800, 900, -600]},
+    {"id": "rally", "name": "Coastal rally", "pos": [-2400, 950, -400]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Rook", "ship": "p47d", "team": "friend", "count": 1, "pos": [-2710, 960, 2470], "order": "attack-fighters", "skill": "regular", "formation": "vic"},
+    {"id": "pair", "name": "Lark", "ship": "p51d", "team": "friend", "count": 1, "pos": [-2490, 950, 2320], "order": "attack-fighters", "skill": "regular", "formation": "vic"},
+    {"id": "raid", "name": "Adler", "ship": "fw190a8", "team": "enemy", "count": 3, "pos": [2600, 1180, -1800], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 6}}},
+    {"id": "fast", "name": "Falke", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [1800, 1450, 1900], "order": "attack-fighters", "skill": "regular", "formation": "line-abreast", "arrival": {"when": {"time": 22}}},
+    {"id": "jet", "name": "Blitz", "ship": "me262a1", "team": "enemy", "count": 1, "pos": [3000, 1700, -800], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 42}}}
+  ],
+  "objectives": [
+    {"id": "patrol", "type": "reach", "text": "{#crosswind.beachhead_cover.patrol}", "navs": ["beach", "inland"], "range": 500},
+    {"id": "repel", "type": "destroy", "text": "{#crosswind.beachhead_cover.repel}", "targets": ["raid"], "percent": 66},
+    {"id": "rally", "type": "reach", "text": "{#crosswind.beachhead_cover.rally}", "navs": ["rally"], "range": 520, "after": ["patrol", "repel"]}
+  ],
+  "events": [
+    {"when": {"spawned": "raid"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.beachhead_cover.contact}"}}]},
+    {"when": {"spawned": "fast"}, "do": [{"radio": {"from": "Lark", "text": "{#crosswind.beachhead_cover.fast}"}}]},
+    {"when": {"spawned": "jet"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.beachhead_cover.jet}"}}]}
+  ]
+}

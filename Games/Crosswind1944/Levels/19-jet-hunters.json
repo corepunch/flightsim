@@ -1,0 +1,41 @@
+{
+  "name": "19-jet-hunters",
+  "title": "{#crosswind.jet_hunters.title}",
+  "seed": 19440701,
+  "environment": {
+    "terrainMap": "Terrain/Somme/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.48, 0.50, 0.56],
+    "fogStart": 3600,
+    "fogEnd": 12800,
+    "sunStrength": 0.73,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [-2800, 1880, -2000], "width": 2300, "height": 490, "depth": 1150}, {"image": "Textures/Clouds/BrokenBank", "position": [3000, 2200, 1800], "width": 2600, "height": 580, "depth": 1350}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p51d",
+    "speed": 170,
+    "pos": [-3000, 1550, 1200],
+    "facing": [0.90, 0, -0.44]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "cap", "name": "Patrol station", "pos": [0, 1550, -300]},
+    {"id": "exit", "name": "Western exit", "pos": [-3200, 1600, -600]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Rook", "ship": "p51d", "team": "friend", "count": 1, "pos": [-3110, 1600, 1280], "order": "attack-fighters", "skill": "regular", "formation": "vic"},
+    {"id": "jets", "name": "Blitz", "ship": "me262a1", "team": "enemy", "count": 2, "pos": [2800, 1700, -1200], "order": "attack-fighters", "skill": "regular", "formation": "line-abreast", "departure": {"when": {"time": 55}}},
+    {"id": "cover", "name": "Falke", "ship": "fw190a8", "team": "enemy", "count": 2, "pos": [3100, 1350, 500], "order": "escort:jets", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 12}}},
+    {"id": "late", "name": "Adler", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [1500, 1900, -2200], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 28}}}
+  ],
+  "objectives": [
+    {"id": "intercept", "type": "destroy", "text": "{#crosswind.jet_hunters.intercept}", "targets": ["jets"], "percent": 50},
+    {"id": "exit", "type": "reach", "text": "{#crosswind.jet_hunters.exit}", "navs": ["exit"], "range": 560, "after": ["intercept"]}
+  ],
+  "events": [
+    {"when": {"time": 2}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.jet_hunters.contact}"}}]},
+    {"when": {"spawned": "cover"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.jet_hunters.cover}"}}]},
+    {"when": {"time": 45}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.jet_hunters.hurry}"}}]}
+  ]
+}

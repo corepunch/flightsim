@@ -1,0 +1,40 @@
+{
+  "name": "12-noball",
+  "title": "{#crosswind.noball.title}",
+  "seed": 19440101,
+  "environment": {
+    "terrainMap": "Terrain/SaintMihiel/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.39, 0.43, 0.51],
+    "fogStart": 3100,
+    "fogEnd": 10800,
+    "sunStrength": 0.56,
+    "clouds": [{"image": "Textures/Clouds/BrokenBank", "position": [2100, 1780, -2300], "width": 2300, "height": 520, "depth": 1200}, {"image": "Textures/Clouds/LowBank", "position": [-2800, 1250, 2600], "width": 2200, "height": 480, "depth": 1000}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p38j",
+    "speed": 148,
+    "pos": [3200, 1650, 1400],
+    "facing": [-0.90, 0, -0.44]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "target", "name": "Target site", "pos": [-600, 1510, -750]},
+    {"id": "rally", "name": "Rally south", "pos": [-2600, 1600, 1400]}
+  ],
+  "waves": [
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "friend", "count": 3, "pos": [2850, 1510, 1250], "order": "transit:target,rally", "skill": "regular", "formation": "line-abreast"},
+    {"id": "wing", "name": "Lark", "ship": "p38j", "team": "friend", "count": 1, "pos": [3090, 1700, 1280], "order": "escort:bombers", "skill": "regular", "formation": "vic"},
+    {"id": "front", "name": "Slate", "ship": "fw190a8", "team": "enemy", "count": 3, "pos": [-1800, 1280, -2100], "order": "strike:bombers", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 10}}},
+    {"id": "top", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [500, 2150, -1800], "order": "strike:bombers", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 25}}}
+  ],
+  "objectives": [
+    {"id": "escort", "type": "escort", "text": "{#crosswind.noball.escort}", "targets": ["bombers"], "navs": ["rally"], "range": 600, "depart": true},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.noball.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"spawned": "front"}, "do": [{"radio": {"from": "Lark", "text": "{#crosswind.noball.contact}"}}]},
+    {"when": {"spawned": "top"}, "do": [{"radio": {"from": "Harbor", "text": "{#crosswind.noball.top}"}}]}
+  ]
+}

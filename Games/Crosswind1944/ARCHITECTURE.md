@@ -8,15 +8,54 @@ and HUD contact labels.
 
 ## Campaign and aircraft
 
-[Campaign/campaign.json](Campaign/campaign.json) orders the five sorties and
-lists the Free Flight levels. The first page lists six aircraft to practice in.
-Use **Next page** to explore Dordogne, Arras, Cambrai, Meuse–Argonne,
+[Campaign/campaign.json](Campaign/campaign.json) orders eighteen sorties
+across six chapters and lists the Free Flight levels. The campaign follows the
+air war over France from 1943 through 1944, inspired by *Secret Weapons of the
+Luftwaffe*. It alternates between Allied and German perspectives:
+
+| Chapter | Side | Missions | Theme |
+|---|---|---|---|
+| Pointblank | Allied | 06–08 | First bomber offensive over France |
+| Festung Europa | German | 09–11 | Defending occupied France |
+| Crossbow | Allied | 12–14 | V-weapon sites and Big Week |
+| Geheimwaffen | German | 15–17 | Secret weapons enter service |
+| Overlord | Allied | 18–20 | D-Day and jet hunters |
+| Rückzug | German | 21–23 | The retreat from France |
+
+The first Free Flight page lists eleven aircraft to practice in. Use
+**Next page** to explore Dordogne, Arras, Cambrai, Meuse–Argonne,
 Saint-Mihiel, Saint-Quentin, the Somme Valley, and Ypres in a P-38J.
+
 [Levels/](Levels) defines maps, player aircraft, formations, and objectives.
 Each aircraft has a [Data/Ships/](Data/Ships)
 definition with its mesh, flight tuning, AI overrides, and attachment points.
-Run `python3 Games/Crosswind1944/Art/build_aircraft.py` to regenerate the seven
-original aircraft meshes in [Models/](Models), including the P-38J and Bf 109 G-6.
+
+### Aircraft
+
+| ID | Name | Type | Side |
+|---|---|---|---|
+| p38j | P-38J Lightning | Twin-engine fighter | Allied |
+| p47d | P-47D Thunderbolt | Fighter-bomber | Allied |
+| p51d | P-51D Mustang | Long-range fighter | Allied |
+| p80a | P-80A Shooting Star | Jet fighter | Allied |
+| b17g | B-17G Flying Fortress | Heavy bomber | Allied |
+| bf109g6 | Bf 109 G-6 | Fighter | German |
+| fw190a8 | Fw 190 A-8 | Fighter-bomber | German |
+| me262a1 | Me 262 A-1a Schwalbe | Jet fighter | German |
+| me163b | Me 163B Komet | Rocket interceptor | German |
+| ho229 | Ho 229 | Flying-wing jet | German |
+| he162a | He 162A Salamander | Light jet fighter | German |
+| do335a | Do 335A Pfeil | Twin-engine fighter | German |
+
+The five secret weapon aircraft (Me 262, Me 163, Ho 229, He 162, Do 335)
+appear in the Geheimwaffen and Rückzug chapters and their Free Flight levels.
+The P-80 Shooting Star is the Allied jet response, introduced in the Overlord
+chapter.
+
+Run `python3 Games/Crosswind1944/Art/build_aircraft.py` to regenerate the
+aircraft meshes in [Models/](Models). The builder needs entries for the five
+new aircraft (Me 163B, Ho 229, He 162A, P-80A, Do 335A) alongside the seven
+originals.
 
 ## Terrain and sky
 

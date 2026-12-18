@@ -1,0 +1,43 @@
+{
+  "name": "13-deep-penetration",
+  "title": "{#crosswind.deep_penetration.title}",
+  "seed": 19440201,
+  "environment": {
+    "terrainMap": "Terrain/MeuseArgonne/map",
+    "sky": "Textures/Skies/Falaise",
+    "fogColor": [0.42, 0.46, 0.54],
+    "fogStart": 3500,
+    "fogEnd": 12200,
+    "sunStrength": 0.62,
+    "clouds": [{"image": "Textures/Clouds/HighVapor", "position": [-1500, 2550, -3500], "width": 3800, "height": 340, "depth": 1500}, {"image": "Textures/Clouds/BrokenBank", "position": [2800, 1920, 1600], "width": 2300, "height": 500, "depth": 1150}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p51d",
+    "speed": 165,
+    "pos": [-3100, 1740, 2200],
+    "facing": [0.86, 0, -0.51]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "sweep", "name": "Sweep line", "pos": [-300, 1700, 400]},
+    {"id": "clear", "name": "Eastern clearing", "pos": [2500, 1700, -900]},
+    {"id": "exit", "name": "Western exit", "pos": [-3300, 1750, -400]}
+  ],
+  "waves": [
+    {"id": "wing", "name": "Rook", "ship": "p51d", "team": "friend", "count": 1, "pos": [-3210, 1790, 2280], "order": "attack-fighters", "skill": "regular", "formation": "vic"},
+    {"id": "patrol", "name": "Adler", "ship": "fw190a8", "team": "enemy", "count": 2, "pos": [800, 1480, -600], "order": "attack-fighters", "skill": "regular", "formation": "line-abreast"},
+    {"id": "reserve", "name": "Slate", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [2800, 1950, -1900], "order": "attack-fighters", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 20}}},
+    {"id": "top", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [-1200, 2200, -2100], "order": "attack-fighters", "skill": "veteran", "formation": "vic", "arrival": {"when": {"time": 38}}}
+  ],
+  "objectives": [
+    {"id": "sweep", "type": "reach", "text": "{#crosswind.deep_penetration.sweep}", "navs": ["sweep", "clear"], "range": 500},
+    {"id": "destroy", "type": "destroy", "text": "{#crosswind.deep_penetration.destroy}", "targets": ["patrol", "reserve"], "percent": 50},
+    {"id": "exit", "type": "reach", "text": "{#crosswind.deep_penetration.exit}", "navs": ["exit"], "range": 560, "after": ["sweep"]}
+  ],
+  "events": [
+    {"when": {"time": 2}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.deep_penetration.start}"}}]},
+    {"when": {"spawned": "reserve"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.deep_penetration.reserve}"}}]},
+    {"when": {"spawned": "top"}, "do": [{"radio": {"from": "Rook", "text": "{#crosswind.deep_penetration.top}"}}]}
+  ]
+}
