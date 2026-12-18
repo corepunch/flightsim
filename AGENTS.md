@@ -1,7 +1,25 @@
 # Agent guide
 
 How to work in this repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the map of
-modules and how a frame runs; this file covers building, checking and the house style.
+modules and how a frame runs. This file covers building, checking and the house style.
+
+## Match the work to the request
+
+- **For a parameter-only edit, change the value, inspect the focused diff,
+  run `git diff --check -- <paths>`, commit just that change and stop.**
+  Leave adjacent settings alone. If a value has a specific contract, check it.
+  Follow the same short workflow for comment and documentation edits.
+- Skip test suites, builds, packaging, asset preparation, previews and
+  captures for these edits unless the user requests them. A previous
+  preview alone does not make every follow-up a preview request.
+  Changes to logic, interfaces, assets or platform behavior follow the
+  relevant checks below.
+- Build or render when the requested result requires it. Use one path to
+  verify the change. Avoid compiling a review tool and packaging the app
+  for the same check. Reuse valid outputs. Leave other builds alone.
+- Keep routine checks quiet. Use the job's completion status instead of
+  repeatedly listing files, processes, logs and Git state. Investigate a
+  blocker when it affects required work. Only clean up resources you created.
 
 ## Build
 
@@ -28,8 +46,12 @@ Build and CI targets never upload or submit an app; see [PUBLISHING.md](PUBLISHI
 
 ## Check
 
-Run only the headless unit suite. Its total compile-and-test budget is **10 seconds**;
-the runner terminates the process group if that limit is exceeded.
+Choose checks by what they exercise. For shared engine and flight changes
+covered by the default headless suite, run it once before finishing. Keep
+the complete run within **five seconds** including setup, compilation and
+fixtures. The runner's ten-second cutoff is a safety limit. For game-local
+work use the relevant game's checks. Run both only when the change crosses
+both boundaries. See [Harbor District](Games/HarborDistrict/AGENTS.md).
 
 ```sh
 ./Tools/run-unit-checks.sh
