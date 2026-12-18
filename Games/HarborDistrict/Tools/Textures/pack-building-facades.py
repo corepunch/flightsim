@@ -36,6 +36,7 @@ variants = [
     ('scouser__building_house1.png', 'render-house-facade', (158, 0, 888, 410), (512, 256)),
     ('urbanjungle__building_12.jpg', 'aged-brick-facade', (80, 180, 400, 830), (256, 512)),
     ('scouser__building_l2.png', 'stone-office-facade', (0, 0, 682, 661), (512, 512)),
+    ('scouser__building_mirrored.png', 'mirrored-facade', (126, 52, 899, 947), (512, 512)),
     ('scouser__building_office.png', 'brick-office-facade', (335, 140, 835, 340), (512, 256)),
     ('scouser__building_dks-1.png', 'factory-brick-facade', (20, 0, 1004, 480), (512, 256)),
 ]
