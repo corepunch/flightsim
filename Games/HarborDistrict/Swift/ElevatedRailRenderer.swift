@@ -62,6 +62,11 @@ final class ElevatedRailRenderer {
             drawDeck(line.path,beside:neighbors,into:steel)
         }
         for portal in rail.portals { drawPortal(portal,steel) }
+        if let station = rail.station {
+            let signs = CityBatch()
+            RailStationArt(station:station,railHeight:height).assemble(steel,signs)
+            if let mesh = signs.mesh() { root.addChildNode(mesh.node(palette)) }
+        }
         root.addChildNode(steel.node(palette))
     }
 
