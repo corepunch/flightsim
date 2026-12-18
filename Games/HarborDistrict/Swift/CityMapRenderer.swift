@@ -277,6 +277,7 @@ private final class StreetStream {
 /// Generate value buffers off the render thread. A job owns no SceneKit
 /// objects. The previous cell remains visible until its replacement is ready.
 private final class HousingStream {
+    private static let garages = try! HarborData.survey.get().layout.garages ?? []
     private final class Cell {
         let key: Int
         let plans: [RegionalBuilding]
@@ -324,7 +325,7 @@ private final class HousingStream {
         }
 
         override func main() {
-            if !isCancelled { result = RegionalGeometry(plans,levels:levels,broken:broken) }
+            if !isCancelled { result = RegionalGeometry(plans,levels:levels,broken:broken,garages:HousingStream.garages) }
         }
     }
 
@@ -358,7 +359,7 @@ private final class HousingStream {
         // skyline textures while a second copy queues on the workers.
         cell.measure(eye)
         if cell.requested.contains(.close) { cell.levels = cell.requested }
-        cell.install(RegionalGeometry(plans,levels:cell.levels,broken:broken[key] ?? [:]),palette)
+        cell.install(RegionalGeometry(plans,levels:cell.levels,broken:broken[key] ?? [:],garages:Self.garages),palette)
         parent.addChildNode(cell.node)
         cells[key] = cell
         lastEye = nil
