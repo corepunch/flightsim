@@ -3,7 +3,10 @@
 #import "Input.h"
 #import "../Game/BreachRules.h"
 
-typedef NS_ENUM(int, BreachPage) { BreachTitle, BreachAction, BreachPause, BreachVictory, BreachDefeat, BreachUnavailable };
+typedef NS_ENUM(int, BreachPage) {
+    BreachTitle, BreachAction, BreachPause, BreachUpgrades, BreachVictory, BreachDefeat, BreachUnavailable,
+};
+static inline BOOL BreachPageIsPaused(BreachPage page) { return page == BreachPause || page == BreachUpgrades; }
 typedef struct { uint32_t targetID; CGPoint centre; CGFloat radius; } BreachAimReadout;
 
 @interface BreachHUD : SKScene <ScreenInput>

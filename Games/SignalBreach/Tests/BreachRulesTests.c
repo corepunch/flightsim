@@ -159,6 +159,61 @@ static void LootAndShop(void) {
     assert(Find(&g, BreachEventClear) && g.pickupCount == 1 && g.pickups[0].type == BreachAmmo);
 }
 
+static void WeaponUpgrades(void) {
+    TestWorld world = {0};
+    BreachGame g;
+    BreachInitWithWorld(&g, BreachDefaultSeed, (BreachWorld){&world, TestSweep, NoCorners});
+    g.waveTimer = 999;
+    const BreachWeaponSpec pulse = BreachWeapons[BreachPulse];
+    BreachEnemy *enemy = Spawn(&g, BreachSentry, 0, g.player.z - pulse.range - 3);
+    const uint32_t target = enemy->id;
+    const float hp = enemy->hp;
+    BreachInput input = BreachInputMake();
+    input.aim = BreachAimAutomatic;
+    input.fire = true;
+    Tick(&g, input, 1);
+    const BreachEvent *shot = Find(&g, BreachEventShot);
+    assert(shot && !shot->segments[0].hit && !BreachAimTarget(&g) && enemy->hp == hp);
+
+    const BreachShopReadout base = BreachShopReadoutMake(&g);
+    g.player.coins = base.prices[BreachBuyRange] - 1;
+    assert(!BreachPurchase(&g, BreachBuyRange) && g.player.coins == base.prices[BreachBuyRange] - 1);
+    g.player.coins = 40;
+    assert(BreachPurchase(&g, BreachBuyRange) && BreachPurchase(&g, BreachBuyDamage));
+    const BreachShopReadout improved = BreachShopReadoutMake(&g);
+    assert(g.player.coins == 40 - base.prices[BreachBuyRange] - base.prices[BreachBuyDamage]);
+    assert(improved.range.tier == 1 && improved.damage.tier == 1);
+    assert(improved.range.current == base.range.next && improved.damage.current == base.damage.next);
+
+    input.fire = false;
+    Tick(&g, input, 9);
+    assert(g.target.id == target);
+    input.fire = true;
+    Tick(&g, input, 1);
+    const BreachEvent *hit = Find(&g, BreachEventHit);
+    assert(hit && hit->id == target && fabsf(hit->damage - pulse.damage * 1.2f) < .001f);
+    assert(fabsf(enemy->hp - (hp - hit->damage)) < .001f);
+
+    assert(BreachPurchase(&g, BreachBuyRange) && BreachPurchase(&g, BreachBuyDamage));
+    const BreachShopReadout topped = BreachShopReadoutMake(&g);
+    assert(!topped.available[BreachBuyRange] && !topped.available[BreachBuyDamage]);
+    assert(!BreachPurchase(&g, BreachBuyRange) && !BreachPurchase(&g, BreachBuyDamage));
+    assert(g.player.coins == topped.coins);
+
+    input.fire = false;
+    input.switchTo = BreachArc;
+    Tick(&g, input, 1);
+    const BreachShopReadout arc = BreachShopReadoutMake(&g);
+    assert(arc.weapon == BreachArc && arc.range.current == BreachWeapons[BreachArc].range &&
+           arc.damage.current == BreachWeapons[BreachArc].damage);
+    input.switchTo = BreachPulse;
+    Tick(&g, input, 1);
+    assert(BreachShopReadoutMake(&g).range.current == topped.range.current);
+    BreachInit(&g, BreachDefaultSeed);
+    const BreachShopReadout redeployed = BreachShopReadoutMake(&g);
+    assert(redeployed.range.current == pulse.range && redeployed.damage.current == pulse.damage);
+}
+
 static void FramePacing(void) {
     BreachGame a, b;
     BreachInit(&a, 101); BreachInit(&b, 101);
@@ -481,6 +536,7 @@ int main(void) {
     InjectedWorld();
     AutomaticAim();
     LootAndShop();
+    WeaponUpgrades();
     FramePacing();
     AimAndSolidCover();
     DirectionalAimWhileMoving();

@@ -4,6 +4,10 @@ Native landscape iPhone action shooter in the FlightSim engine. Cross four linke
 
 Destroyed robots drop rotating gold coins. Each sector has one ivory-and-cobalt Skitter that drops a heart. Collect loot by moving over it and spend coins on ammo or repairs in the pause menu. Coins carry across the four sectors of a run.
 
+Open **Weapon upgrades** from the pause shop to tune the equipped weapon.
+Range costs 5 then 9 coins. Damage costs 7 then 11 coins. Each tier adds 20%
+of the weapon's base stat. Upgrades stay with that weapon throughout the run.
+
 From the FlightSim root:
 
 ```sh

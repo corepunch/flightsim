@@ -266,9 +266,11 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         return;
     }
     BOOL wasPlaying=_hud.page==BreachAction;
-    if (_hud.page == BreachPause && BreachPurchase(&_game, _hud.purchaseRequested))
+    if (BreachPageIsPaused(_hud.page) && BreachPurchase(&_game, _hud.purchaseRequested))
         [[GameAudio shared] play:@"ui-confirm"];
-    if (_hud.page==BreachAction && (actions & InputActionBack)) _hud.page=BreachPause;
+    if (_hud.page == BreachUpgrades) {
+        if (actions & InputActionBack) _hud.page = BreachPause;
+    } else if (_hud.page==BreachAction && (actions & InputActionBack)) _hud.page=BreachPause;
     else if (!wasPlaying && (_hud.deployRequested ||
                             (actions & InputActionConfirm) || (_hud.page==BreachPause && (actions & InputActionBack)))) {
         if (_hud.page!=BreachPause) [self reset];
@@ -277,7 +279,8 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     }
     [_hud clearRequest];
     BOOL action=_hud.page==BreachAction;
-    _refresh.localWorld.paused=_hud.page==BreachPause;
+    const BOOL paused = BreachPageIsPaused(_hud.page);
+    _refresh.localWorld.paused=paused;
     if(action&&wasPlaying) {
         _clock+=dt;
         _flash=fmaxf(0,_flash-dt);
@@ -289,7 +292,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         if(_game.phase!=BreachPlaying)
             _hud.page=_game.phase==BreachWon?BreachVictory:BreachDefeat;
     } else [self updateCamera:dt];
-    if (_hud.page != BreachPause) [_shotEffects advance:dt camera:_focus + CameraOffset];
+    if (!paused) [_shotEffects advance:dt camera:_focus + CameraOffset];
     [_hud updateGame:&_game];
     [_hud showAim:_hud.page == BreachAction ? [self aimReadout] : (BreachAimReadout){0} dt:dt];
 }

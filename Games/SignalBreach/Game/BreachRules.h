@@ -25,7 +25,8 @@ typedef enum { BreachPulse, BreachScatter, BreachArc } BreachWeapon;
 typedef enum { BreachScout, BreachSentry, BreachTitanKind, BreachRollerKind } BreachEnemyKind;
 typedef enum { BreachAttackContact, BreachAttackPulse } BreachEnemyAttack;
 typedef enum { BreachAmmo, BreachRepair, BreachCoin, BreachPickupKindCount } BreachPickupKind;
-typedef enum { BreachBuyAmmo, BreachBuyRepair, BreachOfferCount } BreachOffer;
+typedef enum { BreachBuyAmmo, BreachBuyRepair, BreachBuyRange, BreachBuyDamage, BreachOfferCount } BreachOffer;
+enum { BreachUpgradeTierCount = 2 };
 typedef enum { BreachPlaying, BreachWon, BreachLost } BreachPhase;
 typedef enum { BreachIncoming, BreachActive, BreachClear } BreachWaveState;
 typedef enum {
@@ -92,12 +93,14 @@ typedef struct {
 static inline BreachInput BreachInputMake(void) { return (BreachInput){ .switchTo = -1 }; }
 
 typedef struct { int ammo, reserve; } BreachMagazine;
+typedef struct { int range, damage; } BreachWeaponTuning;
 typedef struct {
     float x, z, hp, maxHp, angle, reload, cooldown, invulnerable;
     BreachWeapon weapon;
     int ammo, reserve, coins;
     bool moving;
     BreachMagazine magazines[BreachWeaponCount];
+    BreachWeaponTuning tuning[BreachWeaponCount];
 } BreachPlayer;
 typedef struct BreachEnemy {
     uint32_t id;
@@ -126,9 +129,12 @@ typedef struct {
     float radius;
 } BreachNavigation;
 typedef struct { uint32_t id; bool manual; } BreachTargetLock;
+typedef struct { int tier; float current, next; } BreachUpgradeReadout;
 typedef struct {
     int coins, prices[BreachOfferCount];
     bool available[BreachOfferCount];
+    BreachWeapon weapon;
+    BreachUpgradeReadout range, damage;
 } BreachShopReadout;
 typedef struct {
     BreachWorld world;
@@ -156,7 +162,7 @@ void BreachInit(BreachGame *game, uint32_t seed);
 void BreachInitWithWorld(BreachGame *game, uint32_t seed, BreachWorld world);
 void BreachUpdate(BreachGame *game, BreachInput input, float dt);
 
-// Supplies share their effects with the corresponding arena pickups.
+// Supplies share pickup effects. Upgrades belong to the equipped weapon for this run.
 BreachShopReadout BreachShopReadoutMake(const BreachGame *game);
 bool BreachPurchase(BreachGame *game, BreachOffer offer);
 

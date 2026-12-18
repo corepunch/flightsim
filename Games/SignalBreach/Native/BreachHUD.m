@@ -26,6 +26,26 @@ static NSString *SectorObjective(const BreachGame *game) {
     return L10n(game->waveState == BreachClear ? @"breach.clear" : @"breach.action");
 }
 
+static ReportModel *UpgradeReport(BreachShopReadout shop) {
+    NSArray<NSString *> *weapons = @[@"breach.weapon.pulse", @"breach.weapon.scatter", @"breach.weapon.arc"];
+    const BreachUpgradeReadout range = shop.range, damage = shop.damage;
+    NSString *rangeLine = range.tier == BreachUpgradeTierCount
+        ? L10nFormat(@"breach.upgrade.range.max", range.current)
+        : L10nFormat(@"breach.upgrade.range.stats", range.current, range.next, range.tier, BreachUpgradeTierCount);
+    NSString *damageLine = damage.tier == BreachUpgradeTierCount
+        ? L10nFormat(@"breach.upgrade.damage.max", damage.current)
+        : L10nFormat(@"breach.upgrade.damage.stats", damage.current, damage.next, damage.tier, BreachUpgradeTierCount);
+    return [[ReportModel alloc] initWithBlocks:@[
+        [ReportBlock headline:L10n(weapons[shop.weapon]) tone:ReportToneEmphasis],
+        [ReportBlock note:rangeLine],
+        [ReportBlock note:damageLine],
+    ]];
+}
+
+static NSString *UpgradeButton(NSString *label, int price) {
+    return price > 0 ? L10nFormat(@"breach.upgrade.offer", label, price) : L10nFormat(@"breach.upgrade.max", label);
+}
+
 // The inner ring closes around a newly acquired hostile as the outer arcs orbit.
 @interface BreachReticle : SKNode
 - (void)showAim:(BreachAimReadout)aim dt:(float)dt;
@@ -126,10 +146,19 @@ static NSString *SectorObjective(const BreachGame *game) {
 }
 - (void)showAim:(BreachAimReadout)aim dt:(float)dt { [_reticle showAim:aim dt:dt]; }
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
-    if ([action isEqualToString:@"deploy"] && self.page != BreachAction && self.page != BreachUnavailable) _deployRequested = YES;
-    if (self.page != BreachPause) return;
-    if ([action isEqualToString:@"buy-ammo"]) _purchaseRequested = BreachBuyAmmo;
-    else if ([action isEqualToString:@"buy-repair"]) _purchaseRequested = BreachBuyRepair;
+    if (self.page == BreachUpgrades) {
+        if ([action isEqualToString:@"back"]) self.page = BreachPause;
+        else if ([action isEqualToString:@"buy-range"]) _purchaseRequested = BreachBuyRange;
+        else if ([action isEqualToString:@"buy-damage"]) _purchaseRequested = BreachBuyDamage;
+    } else {
+        if ([action isEqualToString:@"deploy"] && self.page != BreachAction && self.page != BreachUnavailable)
+            _deployRequested = YES;
+        if (self.page == BreachPause) {
+            if ([action isEqualToString:@"upgrades"]) self.page = BreachUpgrades;
+            else if ([action isEqualToString:@"buy-ammo"]) _purchaseRequested = BreachBuyAmmo;
+            else if ([action isEqualToString:@"buy-repair"]) _purchaseRequested = BreachBuyRepair;
+        }
+    }
     if (_purchaseRequested != BreachOfferCount) _reloadLayout = YES;
 }
 - (void)pointerClick:(CGPoint)at { [_screen activateAt:PointMultiply(at, self.size)]; }
@@ -145,6 +174,23 @@ static NSString *SectorObjective(const BreachGame *game) {
         _screen = nil;
         return;
     }
+    SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:[SKColor colorWithRed:.02 green:.03 blue:.07 alpha:.67] size:self.size];
+    shade.anchorPoint = CGPointZero;
+    [self addChild:shade];
+    const BreachShopReadout shop = BreachShopReadoutMake(game);
+    NSString *wallet = L10nFormat(@"breach.coins", shop.coins);
+    if (self.page == BreachUpgrades) {
+        _screen = [UIScreenView screenNamed:@"breach-upgrades" size:self.size insets:safe values:@{
+            @"wallet": wallet,
+            @"report": UpgradeReport(shop),
+            @"rangeOffer": UpgradeButton(L10n(@"breach.upgrade.range"), shop.prices[BreachBuyRange]),
+            @"damageOffer": UpgradeButton(L10n(@"breach.upgrade.damage"), shop.prices[BreachBuyDamage]),
+            @"canBuyRange": @(shop.available[BreachBuyRange]),
+            @"canBuyDamage": @(shop.available[BreachBuyDamage]),
+        } delegate:self];
+        if (_screen) [self addChild:_screen];
+        return;
+    }
     const CGFloat mid = self.size.width * .5;
     const CGFloat centreY = (self.size.height + safe.bottom - safe.top) * .5;
     _title = BreachLabel(MIN(56, self.size.width * .08), SKLabelHorizontalAlignmentModeCenter);
@@ -155,17 +201,12 @@ static NSString *SectorObjective(const BreachGame *game) {
     _controls = BreachLabel(11, SKLabelHorizontalAlignmentModeCenter);
     _controls.numberOfLines = 2; _controls.preferredMaxLayoutWidth = MAX(200, self.size.width - safe.left - safe.right - 32);
     _controls.position = CGPointMake(mid, centreY - 49);
-    SKSpriteNode *shade = [SKSpriteNode spriteNodeWithColor:[SKColor colorWithRed:.02 green:.03 blue:.07 alpha:.67] size:self.size];
-    shade.anchorPoint = CGPointZero;
-    shade.position = CGPointZero;
-    [self addChild:shade];
     for (SKNode *label in @[_title, _detail, _controls]) [self addChild:label];
     NSString *button = self.page == BreachPause ? L10n(@"breach.resume")
                        : self.page == BreachTitle ? L10n(@"breach.ready") : L10n(@"breach.retry");
-    const BreachShopReadout shop = BreachShopReadoutMake(game);
     const BOOL showShop = self.page == BreachPause;
     _screen = [UIScreenView screenNamed:@"breach" size:self.size insets:safe values:@{
-        @"status": showShop ? L10nFormat(@"breach.coins", shop.coins) : L10n(@"breach.location"),
+        @"status": showShop ? wallet : L10n(@"breach.location"),
         @"action": button, @"showAction": @(self.page != BreachUnavailable),
         @"showShop": @(showShop),
         @"ammoOffer": L10nFormat(@"breach.buy.ammo", shop.prices[BreachBuyAmmo]),
@@ -186,7 +227,7 @@ static NSString *SectorObjective(const BreachGame *game) {
     }
     if (self.page == BreachAction) {
         [_combatHUD showReadout:BreachCombatReadoutMake(&game->player)];
-    } else {
+    } else if (self.page != BreachUpgrades) {
         BOOL unavailable = self.page == BreachUnavailable;
         BOOL title = unavailable || self.page == BreachTitle;
 #if TARGET_OS_IOS

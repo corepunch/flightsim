@@ -7,7 +7,9 @@ static const float Eps = 0.000001f;
 static const float PlayerRadius = 0.48f;
 static const float PlayerSpeed = 7.2f;
 static const float Pi = 3.14159265358979323846f;
-static const int ShopPrices[BreachOfferCount] = { [BreachBuyAmmo] = 4, [BreachBuyRepair] = 6 };
+typedef struct { int prices[BreachUpgradeTierCount]; float gain; } UpgradeSpec;
+static const UpgradeSpec RangeUpgrade = {{5, 9}, .20f};
+static const UpgradeSpec DamageUpgrade = {{7, 11}, .20f};
 
 // Footprint edges are quarter-metre grid coordinates. Midpoints can fall on half a cell.
 #define Grid(cells) ((cells) * BreachGridMeters)
@@ -286,6 +288,15 @@ static bool AimBefore(AimCandidate a, AimCandidate b) {
     return !b.enemy || a.distance < b.distance || (a.distance == b.distance && a.enemy->id < b.enemy->id);
 }
 
+static float UpgradedValue(float base, float gain, int tier) {
+    return base * (1 + gain * tier);
+}
+
+static float WeaponRange(const BreachPlayer *player) {
+    return UpgradedValue(BreachWeapons[player->weapon].range, RangeUpgrade.gain,
+                         player->tuning[player->weapon].range);
+}
+
 static AimCandidate FindAimTarget(const BreachGame *g, BreachInput input, float range, AimCandidate after) {
     AimCandidate nearest = {0}, next = {0};
     for (int i = 0; i < g->enemyCount; ++i) {
@@ -298,7 +309,7 @@ static AimCandidate FindAimTarget(const BreachGame *g, BreachInput input, float 
 }
 
 static const BreachEnemy *SelectAimTarget(BreachGame *g, BreachInput input) {
-    const float range = BreachWeapons[g->player.weapon].range;
+    const float range = WeaponRange(&g->player);
     AimCandidate current = {0};
     if (g->target.manual || input.nextTarget)
         current = AimCandidateFor(g, input, BreachAimTarget(g), range);
@@ -385,16 +396,38 @@ static void ApplyPickup(BreachPlayer *p, BreachPickupKind type) {
     }
 }
 
-static BreachPickupKind OfferPickup(BreachOffer offer) {
-    return offer == BreachBuyAmmo ? BreachAmmo : BreachRepair;
+static BreachUpgradeReadout UpgradeReadout(UpgradeSpec upgrade, float base, int tier) {
+    const int next = tier < BreachUpgradeTierCount ? tier + 1 : tier;
+    return (BreachUpgradeReadout){tier, UpgradedValue(base, upgrade.gain, tier),
+                                      UpgradedValue(base, upgrade.gain, next)};
 }
 
 BreachShopReadout BreachShopReadoutMake(const BreachGame *g) {
-    BreachShopReadout shop = {.coins = g->player.coins};
+    const BreachPlayer *player = &g->player;
+    const BreachWeaponSpec weapon = BreachWeapons[player->weapon];
+    const BreachWeaponTuning tuning = player->tuning[player->weapon];
+    const bool canUpgradeRange = tuning.range < BreachUpgradeTierCount;
+    const bool canUpgradeDamage = tuning.damage < BreachUpgradeTierCount;
+    BreachShopReadout shop = {
+        .coins = player->coins,
+        .weapon = player->weapon,
+        .range = UpgradeReadout(RangeUpgrade, weapon.range, tuning.range),
+        .damage = UpgradeReadout(DamageUpgrade, weapon.damage, tuning.damage),
+        .prices = {
+            [BreachBuyAmmo] = 4,
+            [BreachBuyRepair] = 6,
+            [BreachBuyRange] = canUpgradeRange ? RangeUpgrade.prices[tuning.range] : 0,
+            [BreachBuyDamage] = canUpgradeDamage ? DamageUpgrade.prices[tuning.damage] : 0,
+        },
+        .available = {
+            [BreachBuyAmmo] = SuppliesUseful(player, BreachAmmo),
+            [BreachBuyRepair] = SuppliesUseful(player, BreachRepair),
+            [BreachBuyRange] = canUpgradeRange,
+            [BreachBuyDamage] = canUpgradeDamage,
+        },
+    };
     for (int i = 0; i < BreachOfferCount; ++i) {
-        shop.prices[i] = ShopPrices[i];
-        shop.available[i] = g->phase == BreachPlaying && shop.coins >= shop.prices[i] &&
-                            SuppliesUseful(&g->player, OfferPickup((BreachOffer)i));
+        shop.available[i] = shop.available[i] && g->phase == BreachPlaying && shop.coins >= shop.prices[i];
     }
     return shop;
 }
@@ -403,8 +436,16 @@ bool BreachPurchase(BreachGame *g, BreachOffer offer) {
     if ((unsigned)offer >= BreachOfferCount) return false;
     const BreachShopReadout shop = BreachShopReadoutMake(g);
     if (!shop.available[offer]) return false;
-    g->player.coins -= shop.prices[offer];
-    ApplyPickup(&g->player, OfferPickup(offer));
+    BreachPlayer *player = &g->player;
+    BreachWeaponTuning *tuning = &player->tuning[player->weapon];
+    player->coins -= shop.prices[offer];
+    switch (offer) {
+        case BreachBuyAmmo: ApplyPickup(player, BreachAmmo); break;
+        case BreachBuyRepair: ApplyPickup(player, BreachRepair); break;
+        case BreachBuyRange: ++tuning->range; break;
+        case BreachBuyDamage: ++tuning->damage; break;
+        case BreachOfferCount: break;
+    }
     return true;
 }
 
@@ -445,7 +486,7 @@ static WeaponReach TraceWeapon(const BreachGame *g, BreachPoint from, BreachPoin
 BreachPoint BreachAimGuide(const BreachGame *g, float distance) {
     const BreachPoint origin = PlayerAt(&g->player);
     const BreachPoint direction = AimDirection(g->player.angle);
-    float reach = TraceWeapon(g, origin, direction, fminf(distance, BreachWeapons[g->player.weapon].range)).distance;
+    float reach = TraceWeapon(g, origin, direction, fminf(distance, WeaponRange(&g->player))).distance;
     for (int i = 0; i < g->enemyCount; ++i) {
         const BreachEnemy *enemy = &g->enemies[i];
         if (enemy->hp > 0)
@@ -458,6 +499,8 @@ static void Fire(BreachGame *g) {
     BreachPlayer *p = &g->player;
     if (p->ammo <= 0) { BeginReload(g); return; }
     const BreachWeaponSpec w = BreachWeapons[p->weapon];
+    const float range = WeaponRange(p);
+    const float damage = UpgradedValue(w.damage, DamageUpgrade.gain, p->tuning[p->weapon].damage);
     const BreachPoint origin = PlayerAt(p);
     p->magazines[p->weapon].ammo--;
     SyncMagazine(p);
@@ -468,7 +511,7 @@ static void Fire(BreachGame *g) {
         const float spread = w.pellets == 1 ? (Random(g) - .5f) * w.spread :
             ((float)shot / (float)(w.pellets - 1) - .5f) * 2 * w.spread;
         const BreachPoint dir = AimDirection(p->angle + spread);
-        const WeaponReach reach = TraceWeapon(g, origin, dir, w.range);
+        const WeaponReach reach = TraceWeapon(g, origin, dir, range);
         typedef struct { float t; int index; } Hit;
         Hit hits[BreachMaxEnemies];
         int hitCount = 0;
@@ -482,7 +525,7 @@ static void Fire(BreachGame *g) {
             hits[at] = (Hit){t, i};
         }
         for (int i = 0; i < hitCount && i < w.pierce; i++)
-            DamageEnemy(g, &g->enemies[hits[i].index], w.damage);
+            DamageEnemy(g, &g->enemies[hits[i].index], damage);
         const float far = hitCount >= w.pierce ? hits[w.pierce - 1].t : reach.distance;
         const BreachPoint end = Add(origin, Scale(dir, far));
         fired.segments[shot] = (BreachSegment){

@@ -32,13 +32,17 @@ cover, swapping, shooting and routes through live encounters.
 as a repair carrier. `DamageEnemy` drops a coin from every robot and a heart
 from the carrier. Clearing a patrol supplies ammo. `StepPickups` checks distance
 and cover before collection. `BreachPurchase` uses the same repair and ammo effects
-and owns the wallet and eligibility rules.
+and owns the wallet and eligibility rules. Range and damage upgrades bought there
+stay with the equipped weapon for the run. `WeaponRange` drives auto-aim and the
+shot trace, and `Fire` applies the damage tier to each hit.
 
 [BreachPickupArt](Native/BreachPickupArt.m) draws a rotating coin with a stamped
 64 × 64 cap texture and an extruded heart. [BreachMode](Native/BreachMode.m)
 loads the [repair Skitter variant](Models/README.md#repair-skitter) through the
 same rig path as other Skitters. [The pause screen tree](UI/screens/breach.json)
-binds the wallet and prices from `BreachShopReadoutMake`.
+and the [weapon upgrade tree](UI/screens/breach-upgrades.json) bind prices,
+availability and the equipped weapon's stats from `BreachShopReadoutMake`.
 
 The Signal Breach rules check covers normal and special drops, collection,
-empty-wallet rejection and successful ammo and repair purchases.
+empty-wallet rejection, successful purchases, and the effect of upgrades on
+lock range and hit damage.
