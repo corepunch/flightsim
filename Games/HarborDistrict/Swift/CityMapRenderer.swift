@@ -92,6 +92,7 @@ final class CityMapRenderer {
     private var last: SIMD2<Int>?
     let vehicleOcclusion = VehicleOcclusion()
     let palette: [SCNMaterial]
+    private let buildingPalette: [SCNMaterial]
     private var props = [Int:[Int]]()
     private var kit = [String:SCNGeometry]()
     let root = SCNNode()
@@ -99,6 +100,7 @@ final class CityMapRenderer {
 
     init(earth: SCNMaterial) {
         var materials = CityMaterials.palette(earth:earth)
+        buildingPalette = BuildingLight.palette(materials,city:CityMap.shared)
         vehicleOcclusion.bind(to:&materials)
         palette = materials
         signals = SignalDisplay(city:CityMap.shared,palette:materials,parent:root)
@@ -123,7 +125,7 @@ final class CityMapRenderer {
             let node = SCNNode(geometry:model)
             node.simdPosition = p.position
             node.simdEulerAngles.y = p.yaw
-            node.simdScale = SIMD3(repeating:p.scale)
+            node.simdScale = SIMD3(repeating:p.kind == .tree ? BlockPlantRenderer.treeScale(p.scale) : p.scale)
             parent.addChildNode(node)
         }
         for i in props[key] ?? [] {
@@ -158,7 +160,7 @@ final class CityMapRenderer {
     }
 
     func update(_ eye: SIMD3<Float>) {
-        defer { housing.update(eye,palette) }
+        defer { housing.update(eye,buildingPalette) }
         let center = archive.cell([eye.x,eye.z])
         guard center != last else { return }
         last = center
@@ -184,7 +186,7 @@ final class CityMapRenderer {
                             spans.name = "CityMap:bridges"
                             node.addChildNode(spans)
                         }
-                        try housing.load(key,plans:buildings.plans(key),parent:node,palette:palette,eye:eye)
+                        try housing.load(key,plans:buildings.plans(key),parent:node,palette:buildingPalette,eye:eye)
                         root.addChildNode(node)
                         loaded[key] = node
                     }
