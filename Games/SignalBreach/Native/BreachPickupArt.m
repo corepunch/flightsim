@@ -47,25 +47,6 @@ static SCNMaterial *CoinFace(void) {
     return face;
 }
 
-static SCNMaterial *CarrierPaint(void) {
-    SCNMaterial *armor = Finish([SKColor colorWithRed:.91 green:.25 blue:.24 alpha:1],
-                                [SKColor colorWithRed:.28 green:.07 blue:.05 alpha:1]);
-    CGContextRef context = PaintContext();
-    if (!context) return armor;
-    CGContextSetRGBFillColor(context, .74, .10, .14, 1);
-    CGContextFillRect(context, CGRectMake(0, 0, PaintSize, PaintSize));
-    CGContextSetRGBStrokeColor(context, 1, .83, .67, 1);
-    CGContextSetLineWidth(context, 8);
-    for (int corner = -1; corner <= 1; ++corner) {
-        const CGFloat offset = corner * PaintSize;
-        CGContextMoveToPoint(context, offset, 0);
-        CGContextAddLineToPoint(context, offset + PaintSize, PaintSize);
-        CGContextStrokePath(context);
-    }
-    SetPaint(armor, context);
-    return armor;
-}
-
 static SCNGeometry *Heart(void) {
     CGPoint outline[] = {
         {0,-.34}, {.27,-.11}, {.39,.06}, {.39,.22}, {.31,.32}, {.17,.35}, {.07,.30}, {0,.22},
@@ -105,7 +86,6 @@ static SCNGeometry *Heart(void) {
         _meshes[BreachCoin] = coin;
         _meshes[BreachRepair] = Heart();
         _meshes[BreachAmmo] = ammo;
-        _repairArmor = CarrierPaint();
     }
     return self;
 }

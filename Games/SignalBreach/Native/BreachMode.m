@@ -37,7 +37,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     BreachCollision *_collision;
     BreachGame _game;
     BreachActorArt *_soldierArt;
-    BreachInsectArt *_dragonflyArt, *_beetleArt;
+    BreachInsectArt *_dragonflyArt, *_repairArt, *_beetleArt;
     BreachSpiderArt *_spiderArt;
     BreachRollingArt *_rollerArt;
     BreachActor *_player;
@@ -77,6 +77,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         refresh.worldScene.renderer=_depot;
         _soldierArt = [[BreachActorArt alloc] initWithName:@"soldier"];
         _dragonflyArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"Skitter", @"usdz") kind:BreachScout];
+        _repairArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"SkitterRepair", @"usdz") kind:BreachScout];
         _beetleArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"Sentry", @"usdz") kind:BreachSentry];
         _spiderArt = [[BreachSpiderArt alloc] initWithURL:FSURL(@"Models", @"Titan", @"usdz")];
         _rollerArt = [[BreachRollingArt alloc] initWithURL:FSURL(@"Models", @"Roller", @"usdz")];
@@ -209,19 +210,18 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         if (!actor) {
             const BreachEnemySpec *spec=&BreachEnemyTypes[e->type];
             const simd_float3 light = _depot.keyLightDirection;
+            BreachInsectArt *skitterArt = e->repairCarrier ? _repairArt : _dragonflyArt;
             if (e->type == BreachTitanKind && _spiderArt)
                 actor = [[BreachTitan alloc] initWithArt:_spiderArt radius:spec->radius lightDirection:light];
-            else if (e->type == BreachScout && _dragonflyArt)
-                actor = [[BreachDragonfly alloc] initWithArt:_dragonflyArt radius:spec->radius lightDirection:light];
+            else if (e->type == BreachScout && skitterArt)
+                actor = [[BreachDragonfly alloc] initWithArt:skitterArt radius:spec->radius lightDirection:light];
             else if (e->type == BreachSentry && _beetleArt)
                 actor = [[BreachBeetle alloc] initWithArt:_beetleArt radius:spec->radius lightDirection:light];
             else if (e->type == BreachRollerKind && _rollerArt)
                 actor = [[BreachRoller alloc] initWithArt:_rollerArt radius:spec->radius lightDirection:light];
             else
-                actor = [[BreachActor alloc] initWithArt:nil height:spec->height color:e->repairCarrier ? 0xf64355 : spec->color soldier:NO
+                actor = [[BreachActor alloc] initWithArt:nil height:spec->height color:e->repairCarrier ? 0xffe6be : spec->color soldier:NO
                                          lightDirection:light];
-            if (e->repairCarrier && [actor isKindOfClass:BreachMonster.class])
-                [(BreachMonster *)actor applyArmorPaint:_pickupArt.repairArmor];
             _actors[key]=actor;[_refresh.localWorld addChildNode:actor.node];
         }
         [actor poseX:e->x z:e->z angle:e->angle moving:e->moving attack:e->windup>0 dt:dt];

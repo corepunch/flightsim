@@ -2,7 +2,6 @@
 
 @implementation BreachMonster {
     BreachActorShadow *_shadow;
-    SCNNode *_armor;
 }
 
 - (instancetype)initWithName:(NSString *)name radius:(float)radius lightDirection:(simd_float3)direction {
@@ -31,17 +30,8 @@
     skin.baseGeometryBindTransform = source.baseGeometryBindTransform;
     if (source.skeleton.name) skin.skeleton = [rig childNodeWithName:source.skeleton.name recursively:YES];
     armor.skinner = skin;
-    _armor = armor;
     [_node addChildNode:rig];
     return rig;
-}
-
-- (void)applyArmorPaint:(SCNMaterial *)paint {
-    SCNSkinner *skin = _armor.skinner;
-    SCNGeometry *geometry = [skin.baseGeometry copy];
-    geometry.firstMaterial = paint;
-    _armor.geometry = geometry;
-    skin.baseGeometry = geometry;
 }
 
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {

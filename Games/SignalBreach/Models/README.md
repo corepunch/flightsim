@@ -78,6 +78,18 @@ python3 Tools/build-insects.py roller --paint Art/RollerPaint.png \
   --atlas-output Art/RollerAtlas.png --guide Art/RollerUV.png --model Models/Roller.usdz
 ```
 
+## Repair Skitter
+
+[SkitterRepairPaint.png](../Art/SkitterRepairPaint.png) is the ImageGen-painted
+ivory-and-cobalt variant with cyan optics. It uses the original Skitter paint
+layout. The builder packs it at 256 × 256 with the same UVs, mesh and five-joint
+rig as the original Skitter. From the Signal Breach folder:
+
+```sh
+python3 Tools/build-insects.py skitter --paint Art/SkitterRepairPaint.png \
+  --model Models/SkitterRepair.usdz
+```
+
 ## Explosion debris
 
 [`BreachDebris.m`](../Native/BreachDebris.m) builds rigid, vertex-colored wing,

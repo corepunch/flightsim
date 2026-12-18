@@ -132,7 +132,7 @@ static void LootAndShop(void) {
     Tick(&g, BreachInputMake(), 10);
     assert(g.pickupCount == 0 && g.player.coins == 1);
 
-    BreachEnemy *carrier = Spawn(&g, BreachSentry, 0, 4);
+    BreachEnemy *carrier = Spawn(&g, BreachScout, 0, 4);
     carrier->hp = 1;
     carrier->repairCarrier = true;
     Tick(&g, Aim(0, 4), 1);
@@ -153,6 +153,10 @@ static void LootAndShop(void) {
            g.player.coins == shop.prices[BreachBuyRepair]);
     assert(BreachPurchase(&g, BreachBuyRepair) && g.player.hp == g.player.maxHp && g.player.coins == 0);
     assert(!BreachPurchase(&g, BreachOfferCount));
+
+    g.waveState = BreachActive;
+    BreachUpdate(&g, BreachInputMake(), 1.0f / 120);
+    assert(Find(&g, BreachEventClear) && g.pickupCount == 1 && g.pickups[0].type == BreachAmmo);
 }
 
 static void FramePacing(void) {
@@ -376,7 +380,22 @@ static void RunToExtraction(void) {
 static BreachInput ChooseInput(const BreachGame *g) {
     const BreachPlayer p = g->player;
     const BreachSector sector = BreachSectors[g->sector];
-    if (g->waveState == BreachClear) return Toward(g, (BreachPoint){sector.gateX, sector.exitZ-1.1f});
+    if (g->waveState == BreachClear) {
+        BreachPoint goal = {sector.gateX, sector.exitZ - 1.1f};
+        const int repairPrice = BreachShopReadoutMake(g).prices[BreachBuyRepair];
+        float distance = INFINITY;
+        if (p.coins < repairPrice * 2) {
+            for (int i = 0; i < g->pickupCount; ++i) {
+                const BreachPickup coin = g->pickups[i];
+                const float range = Dist(p.x, p.z, coin.x, coin.z);
+                if (coin.type != BreachCoin || coin.z <= sector.exitZ || coin.z > sector.entryZ || range >= distance)
+                    continue;
+                goal = (BreachPoint){coin.x, coin.z};
+                distance = range;
+            }
+        }
+        return Toward(g, goal);
+    }
     const BreachEnemy *nearest = 0, *visible = 0;
     float nearestDistance = INFINITY, visibleDistance = INFINITY;
     for (int i = 0; i < g->enemyCount; i++) {
@@ -432,19 +451,29 @@ static void FullRun(void) {
     BreachGame g;
     BreachInit(&g, BreachDefaultSeed);
     BreachInput input = BreachInputMake();
-    int fired = 0, started = 0;
+    int fired = 0, started = 0, repairs = 0;
     for (int frame = 0; frame < 60 * 195 && g.phase == BreachPlaying; frame++) {
+        if (g.player.hp <= g.player.maxHp - 34 && BreachPurchase(&g, BreachBuyRepair)) ++repairs;
         if (frame % 6 == 0) input = ChooseInput(&g);
         Tick(&g, input, 1);
         for (int i = 0; i < g.eventCount; i++) {
             const BreachEvent e = g.events[i];
             if (e.type == BreachEventShot) fired |= 1 << e.weapon;
-            if (e.type == BreachEventWave) started |= 1 << (e.wave - 1);
+            if (e.type == BreachEventWave) {
+                started |= 1 << (e.wave - 1);
+                int carriers = 0;
+                for (int j = 0; j < g.spawnCount; ++j) {
+                    if (!g.spawnQueue[j].repairCarrier) continue;
+                    assert(g.spawnQueue[j].type == BreachScout);
+                    ++carriers;
+                }
+                assert(carriers == 1);
+            }
         }
     }
     printf("Input-only run: wave %d, kills %d, HP %.0f, %.1f seconds, score %d\n",
            g.wave, g.kills, g.player.hp, g.elapsed, g.score);
-    assert(g.phase == BreachWon && g.kills == 62 && fired == 7 && started == 15);
+    assert(g.phase == BreachWon && g.kills == 62 && fired == 7 && started == 15 && repairs > 0);
     assert(g.sector == BreachSectorCount - 1 && g.player.z < BreachSectors[g.sector].exitZ);
 }
 

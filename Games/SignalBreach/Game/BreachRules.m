@@ -7,7 +7,6 @@ static const float Eps = 0.000001f;
 static const float PlayerRadius = 0.48f;
 static const float PlayerSpeed = 7.2f;
 static const float Pi = 3.14159265358979323846f;
-static const int RepairCarrierInterval = 4;
 static const int ShopPrices[BreachOfferCount] = { [BreachBuyAmmo] = 4, [BreachBuyRepair] = 6 };
 
 // Footprint edges are quarter-metre grid coordinates. Midpoints can fall on half a cell.
@@ -546,8 +545,9 @@ static void StepPlayer(BreachGame *g, BreachInput input) {
     if (input.fire && p->cooldown <= Eps && p->reload <= 0) Fire(g);
 }
 
-static bool SpawnEnemy(BreachGame *g, BreachEnemyKind type) {
+static bool SpawnEnemy(BreachGame *g, BreachSpawn spawn) {
     if (g->enemyCount >= BreachMaxEnemies) return false;
+    const BreachEnemyKind type = spawn.type;
     const BreachPoint p = PlayerAt(&g->player);
     const BreachEnemySpec spec = BreachEnemyTypes[type];
     const BreachSector *sector = &BreachSectors[g->sector];
@@ -569,7 +569,7 @@ static bool SpawnEnemy(BreachGame *g, BreachEnemyKind type) {
     const BreachPoint aim = Sub(p, gate);
     const BreachEnemy e = {.id = g->nextID++, .type = type, .x = gate.x, .z = gate.z,
         .hp = spec.hp, .maxHp = spec.hp, .angle = atan2f(aim.x, aim.z), .cooldown = .78f,
-        .repairCarrier = (g->spawnIndex + 1) % RepairCarrierInterval == 0};
+        .repairCarrier = spawn.repairCarrier};
     g->enemies[g->enemyCount++] = e;
     Emit(g, (BreachEvent){.type = BreachEventSpawn, .id = e.id, .enemyType = type, .x = e.x, .z = e.z});
     return true;
@@ -690,14 +690,22 @@ static void StartWave(BreachGame *g) {
     const WaveSpec spec = Waves[g->wave - 1];
     g->spawnCount = g->spawnIndex = 0;
     for (int type = 0; type < BreachEnemyTypeCount; type++)
-        for (int n = 0; n < spec.enemies[type]; n++) g->spawnQueue[g->spawnCount++] = (BreachEnemyKind)type;
+        for (int n = 0; n < spec.enemies[type]; n++)
+            g->spawnQueue[g->spawnCount++] = (BreachSpawn){.type = (BreachEnemyKind)type};
     for (int i = g->spawnCount - 1; i > 0; i--) {
         const int j = (int)(Random(g) * (i + 1));
-        const BreachEnemyKind tmp = g->spawnQueue[i];
+        const BreachSpawn tmp = g->spawnQueue[i];
         g->spawnQueue[i] = g->spawnQueue[j]; g->spawnQueue[j] = tmp;
     }
-    for (int i = 0; i < g->spawnCount; i++) if (g->spawnQueue[i] == BreachScout) {
-        g->spawnQueue[i] = g->spawnQueue[0]; g->spawnQueue[0] = BreachScout; break;
+    for (int i = 0; i < g->spawnCount; i++) if (g->spawnQueue[i].type == BreachScout) {
+        g->spawnQueue[i] = g->spawnQueue[0]; g->spawnQueue[0] = (BreachSpawn){.type = BreachScout}; break;
+    }
+    // Hide one repair Skitter among the reinforcements without changing the patrol's mix.
+    for (int i = 0; i < g->spawnCount; ++i) {
+        const int slot = (g->spawnCount / 2 + i) % g->spawnCount;
+        if (g->spawnQueue[slot].type != BreachScout) continue;
+        g->spawnQueue[slot].repairCarrier = true;
+        break;
     }
     g->spawnTimer = 0;
     g->waveState = BreachActive;
@@ -743,15 +751,7 @@ static void StepWave(BreachGame *g) {
     g->score += g->wave * 350;
     g->waveState = BreachClear;
     Emit(g, (BreachEvent){.type = BreachEventClear, .wave = g->wave});
-    const BreachPoint p = PlayerAt(&g->player);
-    AddPickup(g, BreachAmmo, p);
-    static const BreachPoint nearby[] = {{2.3f, 0}, {-2.3f, 0}, {0, 2.3f}, {0, -2.3f}};
-    BreachPoint repair = p;
-    for (int i = 0; i < 4; i++) {
-        const BreachPoint at = Add(p, nearby[i]);
-        if (FreeAt(g, at, PlayerRadius) && !Blocked(g, p, at, 0, BreachTraceWeapon)) { repair = at; break; }
-    }
-    AddPickup(g, BreachRepair, repair);
+    AddPickup(g, BreachAmmo, PlayerAt(&g->player));
 }
 
 void BreachUpdate(BreachGame *g, BreachInput input, float dt) {

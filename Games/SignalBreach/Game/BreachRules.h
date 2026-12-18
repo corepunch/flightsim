@@ -105,6 +105,7 @@ typedef struct BreachEnemy {
     float x, z, hp, maxHp, angle, windup, cooldown;
     bool moving, repairCarrier;
 } BreachEnemy;
+typedef struct { BreachEnemyKind type; bool repairCarrier; } BreachSpawn;
 typedef struct { uint32_t id; float x, z, vx, vz, radius, life, damage; } BreachProjectile;
 typedef struct { uint32_t id; BreachPickupKind type; float x, z, life; } BreachPickup;
 typedef struct { float x, z, endX, endZ; bool hit, hitCover; } BreachSegment;
@@ -145,7 +146,7 @@ typedef struct {
     BreachTargetLock target;
     bool nextTargetPending, firePending;
     double accumulator;
-    BreachEnemyKind spawnQueue[BreachMaxEnemies];
+    BreachSpawn spawnQueue[BreachMaxEnemies];
     int spawnIndex, spawnCount;
     float spawnTimer;
     BreachNavigation navigation[BreachEnemyTypeCount];

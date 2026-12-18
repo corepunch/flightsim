@@ -2,7 +2,7 @@
 
 Native landscape iPhone action shooter in the FlightSim engine. Cross four linked Relay 07 sectors: Spillway, Pump Works, Foundry and Lift Head. Cross the spillway bridge, turn through the pump yard, traverse the foundry and reach the extraction lift on foot. Each crossing activates the next encounter. Surviving robots continue their pursuit, and clearing a patrol earns supplies. The camera tracks the player at a close, fixed oblique angle. The pulse carbine, scatter lance and arc driver trade range, spread and penetration. Cover stops both sides’ fire.
 
-Destroyed robots drop rotating gold coins. Red-and-cream repair carriers also drop a heart that restores health. Collect loot by moving over it and spend coins on ammo or repairs in the pause menu. Coins are shared across the four sectors of a run.
+Destroyed robots drop rotating gold coins. Each sector has one ivory-and-cobalt Skitter that drops a heart. Collect loot by moving over it and spend coins on ammo or repairs in the pause menu. Coins carry across the four sectors of a run.
 
 From the FlightSim root:
 
@@ -20,6 +20,7 @@ The animated reticle tracks the nearest on-screen robot within weapon range and 
 
 ## iPhone gameplay references
 
+- **The Lone Ranger (NES)** is the reference for frequent currency drops, rare hearts from identifiable enemies, and paying for healing or ammo. [Konami's manual](https://www.digitpress.com/library/manuals/nes/Lone%20Ranger.pdf#page=4) · [NES Library playthrough](https://takeontheneslibrary.com/finished/163-the-lone-ranger/)
 - **Xenowerk** is a reference for the oblique camera and fast combat in dark industrial rooms. [German App Store](https://apps.apple.com/de/app/xenowerk/id969447496)
 - **Neon Chrome** is a reference for cyberpunk combat, destructible rooms, and mechanical bosses. [German App Store](https://apps.apple.com/de/app/neon-chrome/id981035758)
 - **Space Marshals 2** is a reference for cover, flanking, and mission layouts tuned for touch controls. [German App Store](https://apps.apple.com/de/app/space-marshals-2/id1072737282)
