@@ -6,10 +6,12 @@ struct Placement {
     let model: String, dictionary: String
     let position: SIMD3<Float>
     let rotation: simd_quatf
+    let scale: SIMD3<Float>
 }
 
 final class Viewer: SCNView {
     let directory: URL
+    private(set) var city = "San Andreas"
     let cameraNode = SCNNode()
     var placements: [Placement] = []
     var shown: [Int: SCNNode] = [:]
@@ -30,12 +32,15 @@ final class Viewer: SCNView {
         guard let world = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let raw = world["instances"] as? [[Any]] else { throw ViewerError.invalidWorld }
         placements = raw.compactMap { row in
-            guard row.count == 9, let name = row[0] as? String, let txd = row[1] as? String else { return nil }
+            guard row.count == 9 || row.count == 12, let name = row[0] as? String, let txd = row[1] as? String else { return nil }
             let n = row.dropFirst(2).compactMap { ($0 as? NSNumber)?.floatValue }
-            guard n.count == 7 else { return nil }
+            guard n.count == row.count-2 else { return nil }
             return Placement(model: name, dictionary: txd, position: SIMD3(n[0], n[1], n[2]),
-                             rotation: simd_quatf(ix: -n[3], iy: -n[4], iz: -n[5], r: n[6]))
+                             rotation: simd_quatf(ix: -n[3], iy: -n[4], iz: -n[5], r: n[6]),
+                             scale: n.count == 10 ? SIMD3(n[7], n[8], n[9]) : SIMD3(repeating:1))
         }
+        guard !placements.isEmpty else { throw ViewerError.invalidWorld }
+        city = world["city"] as? String ?? city
         if let spawn = world["spawn"] as? [NSNumber], spawn.count == 3 {
             location = SIMD3(spawn[0].floatValue, spawn[1].floatValue, spawn[2].floatValue)
         } else if let area = world["area"] as? Int, area != 0, let first = placements.first {
@@ -120,6 +125,7 @@ final class Viewer: SCNView {
             let node = template.clone()
             node.simdPosition = item.position
             node.simdOrientation = item.rotation
+            node.simdScale = item.scale
             scene?.rootNode.addChildNode(node)
             shown[i] = node
         }
@@ -148,7 +154,12 @@ final class Viewer: SCNView {
                 sources.append(SCNGeometrySource(data: uv, semantic: .texcoord, vectorCount: count, usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0, dataStride: 8))
             }
             if let colors = mesh["colors"] as? Data, colors.count == count * 4 {
-                let values = colors.map { Float($0) / 255 }
+                // Liberty City's prelights are additive. Supply a neutral
+                // daylight base for inspection and preserve vertex opacity.
+                let ambient: Float = city == "Liberty City" ? 0.62 : 0
+                let values = colors.enumerated().map { i, byte in
+                    min(1, Float(byte)/255 + (i%4 == 3 ? 0 : ambient))
+                }
                 let floatColors = values.withUnsafeBufferPointer { Data(buffer: $0) }
                 sources.append(SCNGeometrySource(data: floatColors, semantic: .color, vectorCount: count, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16))
             }
@@ -157,8 +168,13 @@ final class Viewer: SCNView {
             let material = SCNMaterial(); material.lightingModel = .constant; material.isDoubleSided = true
             material.fillMode = wireframe ? .lines : .fill
             if let texture = mesh["texture"] as? String, !texture.isEmpty {
-                let file = directory.appendingPathComponent("textures/\(txd)/\(texture).png")
-                if FileManager.default.fileExists(atPath: file.path) { material.diffuse.contents = NSImage(contentsOf: file) }
+                for dictionary in [txd, "_shared"] {
+                    let file = directory.appendingPathComponent("textures/\(dictionary)/\(texture).png")
+                    if let image = NSImage(contentsOf: file) {
+                        material.diffuse.contents = image
+                        break
+                    }
+                }
             }
             material.diffuse.wrapS = .repeat; material.diffuse.wrapT = .repeat
             if material.diffuse.contents == nil, let color = mesh["color"] as? [NSNumber], color.count == 4 {
@@ -175,7 +191,7 @@ final class Viewer: SCNView {
         return root
     }
     func screenshot() {
-        let panel = NSSavePanel(); panel.nameFieldStringValue = "San Andreas.png"; panel.allowedContentTypes = [.png]
+        let panel = NSSavePanel(); panel.nameFieldStringValue = city + ".png"; panel.allowedContentTypes = [.png]
         guard panel.runModal() == .OK, let url = panel.url,
               let bitmap = NSBitmapImageRep(data: snapshot().tiffRepresentation ?? Data()),
               let png = bitmap.representation(using: .png, properties: [:]) else { return }
@@ -196,20 +212,29 @@ final class App: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem(); main.addItem(appItem); let appMenu = NSMenu(); appItem.submenu = appMenu
         appMenu.addItem(withTitle: "Quit San Andreas Viewer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let fileItem = NSMenuItem(); main.addItem(fileItem); let fileMenu = NSMenu(title: "File"); fileItem.submenu = fileMenu
+        let build = Bundle.main.bundleURL.deletingLastPathComponent()
+        var worlds = [URL]()
+        for (city, folder, key) in [("San Andreas","SanAndreasWorld","1"), ("Liberty City","GTAIIIWorld","2")] {
+            let url = build.appendingPathComponent(folder)
+            if FileManager.default.fileExists(atPath:url.appendingPathComponent("world.plist").path) {
+                let item = fileMenu.addItem(withTitle:city, action:#selector(switchCity(_:)), keyEquivalent:key)
+                item.representedObject = url
+                worlds.append(url)
+            }
+        }
         fileMenu.addItem(withTitle: "Save Screenshot…", action: #selector(saveScreenshot), keyEquivalent: "s")
         NSApplication.shared.mainMenu = main
         let directory: URL
-        let adjacentWorld = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("SanAndreasWorld")
         if CommandLine.arguments.count > 1 { directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) }
-        else if FileManager.default.fileExists(atPath: adjacentWorld.appendingPathComponent("world.plist").path) { directory = adjacentWorld }
+        else if let first = worlds.first { directory = first }
         else {
-            let panel = NSOpenPanel(); panel.message = "Select a prepared San Andreas viewer folder"; panel.canChooseDirectories = true; panel.canChooseFiles = false
+            let panel = NSOpenPanel(); panel.message = "Select a prepared viewer folder"; panel.canChooseDirectories = true; panel.canChooseFiles = false
             guard panel.runModal() == .OK, let url = panel.url else { NSApp.terminate(nil); return }; directory = url
         }
         do {
             let view = try Viewer(directory: directory); viewer = view
             let w = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            w.title = "San Andreas Viewer"; w.contentView = view; w.center(); w.makeKeyAndOrderFront(nil); w.makeFirstResponder(view); window = w
+            w.title = view.city; w.contentView = view; w.center(); w.makeKeyAndOrderFront(nil); w.makeFirstResponder(view); window = w
             NSApp.activate(ignoringOtherApps: true)
             if CommandLine.arguments.count == 4 && CommandLine.arguments[2] == "--capture" {
                 let output = URL(fileURLWithPath: CommandLine.arguments[3])
@@ -223,6 +248,19 @@ final class App: NSObject, NSApplicationDelegate {
                 }
             }
         } catch { NSAlert(error: error).runModal(); NSApp.terminate(nil) }
+    }
+    @objc func switchCity(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL, let window, let current = viewer,
+              current.directory.standardizedFileURL != url.standardizedFileURL else { return }
+        do {
+            let next = try Viewer(directory:url)
+            current.timer?.invalidate()
+            next.frame = current.frame
+            window.contentView = next
+            window.title = next.city
+            window.makeFirstResponder(next)
+            viewer = next
+        } catch { NSAlert(error:error).runModal() }
     }
     @objc func saveScreenshot() { viewer?.screenshot() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
