@@ -57,7 +57,7 @@ macOS with Xcode's command-line tools. Everything builds from the shell:
 ```sh
 make macos                      # macOS app: build/KestrelFrontier.app (engine + every game module)
 make ios-simulator              # iOS simulator app under build/iOS/
-make macos GAME=EmberReach      # another default game
+make macos GAME=Crosswind1944   # another default game
 make racing-simulator           # unsigned iOS simulator build of Arcline
 make archive-ios                # signed App Store packages (also archive-macos, racing-archive); see PUBLISHING.md
 make -j8                        # just compile and link the native targets (faster while iterating)

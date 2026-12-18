@@ -30,7 +30,7 @@ phone with a safe area.
 ## Two skins, one layout
 
 `ScreenSkinStyle` has two members. `neon` is Arcline's look carried to Kestrel
-Frontier and Ember Reach: a filled, glowing main action, outlines tinted with
+Frontier, with a filled, glowing main action, outlines tinted with
 the ink, dark cards with a hairline edge. Crosswind 1944 uses `heritage`, with the same
 shapes with squarer corners, no glow, and a keyline inside the filled button,
 as a painted plate would have. A game chooses a style and an accent colour and

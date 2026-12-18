@@ -1,5 +1,6 @@
 {
   "campaign": "Kestrel Frontier",
+  "freeFlights": ["free-ash-patrol", "free-ore-convoy"],
   "storyDefaults": {
     "officer": "Varn",
     "room": "Bastion",

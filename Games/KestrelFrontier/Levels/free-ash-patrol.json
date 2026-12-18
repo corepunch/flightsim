@@ -1,0 +1,30 @@
+{
+  "name": "free-ash-patrol",
+  "seed": 101,
+  "title": "{#level.title.free_ash_patrol}",
+  "loadout": { "torpedoes": 0 },
+  "player": { "ship": "kite", "pos": [0, 0, 500], "facing": [0, 0, -1] },
+  "entities": [
+    {
+      "id": "hearth",
+      "asset": "RingStation",
+      "team": "friend",
+      "name": "Hearth Station",
+      "pos": [0, -80, 1400],
+      "facing": [0, 0, -1]
+    }
+  ],
+  "navs": [
+    { "id": "nav1", "name": "NAV 1", "pos": [-900, 100, -1500] },
+    { "id": "nav2", "name": "NAV 2", "pos": [400, -200, -2800] },
+    { "id": "nav3", "name": "NAV 3", "pos": [2000, 150, -1800] },
+    { "id": "home", "name": "HEARTH", "pos": [200, 0, 800] }
+  ],
+  "fields": [
+    { "type": "buoys", "navs": ["nav1", "nav2", "nav3"] }
+  ],
+  "events": [
+    {"when": {"time": 2}, "do": [{"radio": {"from": "Hearth Control", "text": "{#radio.mission.ash_patrol.line_1}"}}]}
+  ],
+  "rules": { "succeedWhenObjectivesDone": false }
+}

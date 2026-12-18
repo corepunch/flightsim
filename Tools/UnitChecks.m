@@ -830,6 +830,20 @@ static void CheckCampaign(void) {
     CHECK([CapitalModelName(@"Carrier", @"skarn") isEqualToString:@"cap:Carrier:skarn"]);
 }
 
+static void CheckKestrelFreeFlights(void) {
+    NSArray<NSString *> *names = FreeFlightLevels();
+    CHECK([names isEqualToArray:(@[ @"free-ash-patrol", @"free-ore-convoy" ])]);
+    for (NSString *name in names) {
+        const LevelDef *level = LevelNamed(name);
+        CHECK(level && level->entityCount > 0 && level->navCount > 0);
+        if (!level) continue;
+        CHECK(!level->objectiveCount && !level->rules.succeedWhenObjectivesDone);
+        CHECK(ShipDefNamed(level->playerShip) && [MissionRunner problemsWithLevel:level].count == 0);
+        for (int i = 0; i < level->entityCount; i++) CHECK(CapitalDefNamed(level->entities[i].asset));
+        CHECK(CampaignIndexOfLevel(name) == NSNotFound);
+    }
+}
+
 // Every capital definition is complete and names a hull style that exists;
 // the default style covers every material slot the models use; the
 // projectile the game fires is defined.
@@ -2196,6 +2210,7 @@ int main(void) {
         CheckRating();
         CheckConsole();
         CheckCampaign();
+        CheckKestrelFreeFlights();
         CheckDefinitions();
         CheckLocalization();
         CheckStory();
