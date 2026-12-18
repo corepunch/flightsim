@@ -44,7 +44,7 @@ final class HarborPeople {
 
     private func clip(_ motion: Take, in directory: URL) throws -> SCNAnimation {
         if let clip = clips[motion] { return clip }
-        let driving = motion == .carEntry || motion == .carExit
+        let driving = motion.isCarTransition
         let prefix = driving ? "" : "mixamo-"
         let world = try SCNScene(url:directory.appendingPathComponent("\(prefix)\(motion.rawValue).usdz"),options:[
             .animationImportPolicy:SCNSceneSource.AnimationImportPolicy.playUsingSceneTimeBase.rawValue
@@ -80,8 +80,10 @@ final class HarborPeople {
         imported[.run] = try clip(motions.run.take,in:directory)
         if appearance == .player {
             imported[.jump] = try clip(library.jump,in:directory)
-            imported[.carEntry] = try clip(.carEntry,in:directory)
-            imported[.carExit] = try clip(.carExit,in:directory)
+            for side in CarTransition.Side.allCases {
+                imported[.car(side,.entry)] = try clip(side.entryTake,in:directory)
+                imported[.car(side,.exit)] = try clip(side.exitTake,in:directory)
+            }
         }
         let model = directory.appendingPathComponent("\(appearance.rawValue).usdz")
         let template = try SCNScene(url:model).rootNode
@@ -130,11 +132,19 @@ final class HarborPedestrian {
         apply(gait:.idle,speed:0)
     }
 
-    private func key(_ motion: Motion) -> String { "Harbor:locomotion:" + motion.rawValue }
+    private func key(_ motion: Motion) -> String { "Harbor:locomotion:" + motion.name }
 
     private func transition(to motion: Motion) {
         guard let clip = clips[motion] else { return }
-        let first = current == nil
+        if case .car(let nextSide,_) = motion,
+           case .car(let previousSide,_) = current, nextSide != previousSide {
+            // Both clips meet in the same world pose. Their inward-facing
+            // door frames differ, so blending joint rotations here would twist the driver.
+            for state in players.keys { skeleton.removeAnimation(forKey:key(state)) }
+            players.removeAll()
+            weights.removeAll()
+        }
+        let first = players.isEmpty
         if players[motion] == nil {
             // The library is shared. Only this instance should inherit the
             // outgoing foot contact, including during an interrupted fade.
@@ -196,7 +206,7 @@ final class HarborPedestrian {
             self.shorePose = nil
         }
         let (ground,rate) = motions.playback(for:gait,speed:speed,scale:node.simdScale.x)
-        let motion: Motion = driver.map { $0.direction == .entry ? .carEntry : .carExit } ?? (jump == nil ? ground : .jump)
+        let motion: Motion = driver.map { .car($0.side,$0.direction) } ?? (jump == nil ? ground : .jump)
         if current != motion { transition(to:motion) }
         if fadeElapsed < Self.fadeDuration { advanceBlend(dt:dt,motion:motion) }
         guard visible else { return }

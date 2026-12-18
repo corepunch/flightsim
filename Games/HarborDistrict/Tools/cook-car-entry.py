@@ -1,4 +1,4 @@
-"""Cook entry and exit for Harbor’s panel sedan from the paired PoliceQuest getin tracks."""
+"""Cook both door sides and their exits from the paired PoliceQuest getin tracks."""
 import argparse
 import ast
 from hashlib import sha256
@@ -88,7 +88,7 @@ def mix(a, b, weight):
     return a + (b-a)*np.clip(weight, 0, 1)
 
 
-def pose(mesh, i, handle, rig, rotations, translations):
+def pose(mesh, i, handle, rig, rotations, translations, *, passenger=False):
     # Express all landmarks in the player's bind axes. Facing the door,
     # +X points toward the hood and +Z points into the cabin.
     def point(*indices):
@@ -133,8 +133,10 @@ def pose(mesh, i, handle, rig, rotations, translations):
             wrist = mix(wrist, handle+.10*unit(shoulder-handle), grip)
         else:
             wrist = mix(wrist, np.array([-.04, 1.12, -1.05]), min((i-4)/4, (19-i)/3))
-        wheel = np.array([.32, 1.01, -.408-sign*.14])
-        wrist = mix(wrist, wheel, (i-(30 if sign == 1 else 20))/5)
+        # On the passenger side, bring the free hand into the lap while
+        # the hand on the door finishes pulling it shut.
+        hold = [.29, .80, -.405-sign*.16] if passenger else [.32, 1.01, -.408-sign*.14]
+        wrist = mix(wrist, hold, (i-(30 if sign == 1 else 20))/5)
         upper, lower = rest[side+"ForeArm"], rest[side+"Hand"]
         bend = elbow-shoulder + chest @ [sign*.14, -.18, -.12]
         u, v = limb(shoulder, (np.linalg.norm(upper), np.linalg.norm(lower)), wrist, bend)
@@ -164,6 +166,48 @@ def pose(mesh, i, handle, rig, rotations, translations):
     return [root[2], -root[0]]
 
 
+def passenger_track(rig, t, r, samples, driver_pose):
+    swapped = [rig.names.index("Right"+name[4:] if name.startswith("Left") else
+                               "Left"+name[5:] if name.startswith("Right") else name)
+               for name in rig.names]
+    reflect = np.diag([-1, 1, 1])
+    r = reflect @ r[:, swapped] @ reflect
+    rest = rig.rest[:, :3, 3]
+    # Keep the original bind lengths even where the rig is slightly asymmetric.
+    t = rest + (t-rest)[:, swapped] @ reflect
+    samples = [dict(offset=[-s["offset"][0], s["offset"][1]], opening=s["opening"]) for s in samples]
+
+    # Both takes settle in the same driving pose. Express it in the right
+    # door's inward-facing frame before baking the slide across the cabin.
+    seated = driver_pose.copy()
+    seated[0] = np.diag([-1, 1, -1]) @ seated[0]
+    q = usd.quaternions(np.concatenate((r, seated[None])))
+    passenger, driver = q[-2:]
+    seat = np.array(samples[-1]["offset"])
+    slide_t, slide_q = [], []
+    for frame in range(1, 13):
+        x = frame/12
+        weight = x*x*(3-2*x)
+        slide = t[-1].copy()
+        slide[0, 1] += .065*4*weight*(1-weight)/SCALE
+        rotation = mix(passenger, driver, weight)
+        slide_t.append(slide)
+        slide_q.append(rotation / np.linalg.norm(rotation, axis=-1, keepdims=True))
+        offset = mix(seat, seat*[-1, 1], weight)
+        samples.append(dict(offset=np.round(offset, 4).tolist(), opening=0.0))
+    return np.concatenate((t, slide_t)), np.concatenate((q[:-1], slide_q)), samples
+
+
+def bake(rig, t, q, samples, out, suffix=""):
+    # Reverse the completed fit so hand contact, foot placement and the door
+    # stay on the same frame. Both takes play from time zero in the game.
+    for name, step in (("car-entry", 1), ("car-exit", -1)):
+        name += suffix
+        scene = usd.skeleton(rig.paths, rig.bind, rig.rest, (t[::step], q[::step]))
+        usd.cook("\n".join(scene + ["}", ""]), name+".usdz", out)
+    (out/("car-entry"+suffix+".json")).write_text(json.dumps(samples, separators=(",", ":"))+"\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("policequest", type=Path)
@@ -188,6 +232,7 @@ def main():
     rig = PlayerRig.load(out)
     t = np.tile(rig.rest[:, :3, 3], (len(actor), 1, 1))
     r = np.tile(np.eye(3), (len(actor), len(rig.names), 1, 1))
+    right_t, right_r = t.copy(), r.copy()
     samples = []
     for i, fraction in enumerate(opening):
         angle = fraction * hinge["radians"]
@@ -199,15 +244,14 @@ def main():
         handle = np.array([-z-along*np.cos(angle)+across*np.sin(angle), .898+.095*inside,
                            x+along*np.sin(angle)+across*np.cos(angle)])
         position = pose(actor[i], i, handle, rig, r[i], t[i])
+        pose(actor[i], i, handle, rig, right_r[i], right_t[i], passenger=True)
         samples.append(dict(offset=np.round(position, 4).tolist(), opening=round(float(fraction), 4)))
-    np.testing.assert_allclose(r @ r.swapaxes(-1, -2), np.broadcast_to(np.eye(3), r.shape), atol=1e-6)
-    # Reverse the completed fit so hand contact, foot placement and the door
-    # stay on the same frame. Both takes play from time zero in the game.
-    q = usd.quaternions(r)
-    for name, step in (("car-entry", 1), ("car-exit", -1)):
-        scene = usd.skeleton(rig.paths, rig.bind, rig.rest, (t[::step], q[::step]))
-        usd.cook("\n".join(scene + ["}", ""]), name+".usdz", out)
-        (out/(name+".json")).write_text(json.dumps(samples[::step], separators=(",", ":"))+"\n")
+    for rotations in (r, right_r):
+        product = rotations @ rotations.swapaxes(-1, -2)
+        np.testing.assert_allclose(product, np.broadcast_to(np.eye(3), rotations.shape), atol=1e-6)
+    right_t, right_q, right_samples = passenger_track(rig, right_t, right_r, samples, r[-1])
+    bake(rig, t, usd.quaternions(r), samples, out)
+    bake(rig, right_t, right_q, right_samples, out, "-right")
 
 
 if __name__ == "__main__":

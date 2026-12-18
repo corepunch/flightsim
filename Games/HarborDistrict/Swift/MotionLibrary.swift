@@ -3,11 +3,32 @@ import Foundation
 /// A motion set translates simulation gait into playback slots. The cooker
 /// records the source distance and stride markers before stripping root travel.
 struct MotionLibrary: Decodable {
-    enum Motion: String { case idle, walk, run, jump, carEntry, carExit }
+    enum Motion: Hashable {
+        case idle, walk, run, jump
+        case car(CarTransition.Side, CarTransition.Direction)
+
+        var name: String {
+            switch self {
+            case .idle: "idle"
+            case .walk: "walk"
+            case .run: "run"
+            case .jump: "jump"
+            case let .car(side,direction): (direction == .entry ? side.entryTake : side.exitTake).rawValue
+            }
+        }
+    }
     enum Take: String, Decodable {
         case idleMale = "idle-male", idleFemale = "idle-female"
         case jump, carEntry = "car-entry", carExit = "car-exit"
+        case carEntryRight = "car-entry-right", carExitRight = "car-exit-right"
         case walk, walkMale = "walk-male", runFemale = "run-female", runMale = "run-male"
+
+        var isCarTransition: Bool {
+            switch self {
+            case .carEntry, .carExit, .carEntryRight, .carExitRight: true
+            default: false
+            }
+        }
     }
 
     struct Movement: Decodable {
@@ -28,7 +49,7 @@ struct MotionLibrary: Decodable {
 
         func movement(_ motion: Motion) -> Movement? {
             switch motion {
-            case .idle, .jump, .carEntry, .carExit: nil
+            case .idle, .jump, .car: nil
             case .walk: walk
             case .run: run
             }

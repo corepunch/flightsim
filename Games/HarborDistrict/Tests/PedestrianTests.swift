@@ -157,12 +157,12 @@ struct PedestrianTests {
     }
 
     private static func checkCarCamera() throws {
-        let tracks = try CarTransition.tracks.get()
+        let tracks = try CarTransition.tracks.get()[.left]!
         var camera = FollowCamera()
         var yaw: Float = 0
         let start = SIMD3<Float>(tracks.stance.x,0,tracks.stance.y)
         let walkingView = camera.frame(player:start,forward:[1,0,0],pitch:0)
-        for (index,sample) in (tracks.entry + tracks.exit).enumerated() {
+        for (index,sample) in (tracks.entry + tracks.entry.reversed()).enumerated() {
             let player = SIMD3<Float>(sample.offset.x,Float(index)*0.01,sample.offset.y)
             let previous = yaw
             if index < tracks.entry.count {
@@ -188,7 +188,8 @@ struct PedestrianTests {
     }
 
     private static func checkApproach() throws {
-        let stance = try CarTransition.tracks.get().stance
+        let tracks = try CarTransition.tracks.get()
+        let stance = tracks[.left]!.stance
         let car = Car(id:"sedan",position:[17,-24],yaw:1.9,style:1)
         let start = car.worldPoint([2,0])
         let door = car.worldPoint(stance)
@@ -198,6 +199,11 @@ struct PedestrianTests {
         precondition(alternate?.last == door && alternate?.first != route?.first)
         precondition(car.approach(from:start,to:stance) { distance($0,door)>0.2 } == nil)
         precondition(car.approach(from:door,to:stance) { _ in true } == [door])
+        let right = tracks[.right]!.stance
+        let rightDoor = car.worldPoint(right)
+        precondition(car.approach(from:start,to:right) { _ in true } == [rightDoor])
+        let around = car.approach(from:door,to:right) { _ in true }
+        precondition(around?.last == rightDoor && around?.count == 3)
     }
 
     private static func checkJump(_ missions: Data) throws {
@@ -226,7 +232,8 @@ struct PedestrianTests {
         _ = world.tick(Intent(togglePhoto:true),dt:dt)
         precondition(world.tick(tap,dt:dt).photoTaken && world.player.jump == nil)
         _ = world.tick(Intent(togglePhoto:true),dt:dt)
-        world.player.position = start
+        let tracks = try CarTransition.tracks.get()
+        world.player.position = world.cars[0].worldPoint(tracks[.left]!.stance)
         _ = world.tick(Intent(interact:true),dt:dt)
         precondition(world.carTransition?.id == "kuruma" && world.occupiedCar == nil)
         let car = world.cars[0]
@@ -270,12 +277,14 @@ struct PedestrianTests {
         // 120 kg on four 46.4 kN/m springs gives 6.34 mm mean compression.
         precondition(abs(settled.columns.3.y + 0.00634)<0.002)
         precondition(world.occupiedCar == "kuruma" && world.player.jump == nil)
-        let stance = car.worldPoint(try CarTransition.tracks.get().stance)
-        world.cars.append(Car(id:"blocker",position:stance,style:1))
+        let stance = car.worldPoint(tracks[.left]!.stance)
+        let rightStance = car.worldPoint(tracks[.right]!.stance)
+        world.cars.append(Car(id:"left-blocker",position:stance,style:1))
+        world.cars.append(Car(id:"right-blocker",position:rightStance,style:1))
         _ = world.tick(Intent(interact:true),dt:dt)
         precondition(world.carTransition == nil && world.occupiedCar == car.id)
         precondition(world.toast == "harbor.notice.no_room_to_exit")
-        world.cars.removeAll { $0.id == "blocker" }
+        world.cars.removeAll { $0.id.hasSuffix("-blocker") }
 
         var elapsed: Float = 0, highest: Float = -.infinity
         opened = false
@@ -303,6 +312,31 @@ struct PedestrianTests {
         precondition(elapsed > 0.98 && opened && closed && highest > 0)
         precondition(world.player.activity == .onFoot && world.driverPose == nil)
         precondition(distance(world.player.position,stance)<0.001 && world.physics.ride(for:car.id) == nil)
+        world.player.position = rightStance
+        _ = world.tick(Intent(interact:true),dt:dt)
+        precondition(world.carTransition?.side == .right && world.occupiedCar == nil)
+        var passengerOpened = false
+        for _ in 0..<240 {
+            guard world.carTransition != nil else { break }
+            if let pose = world.driverPose {
+                precondition(pose.side == .right && pose.direction == .entry)
+                precondition(abs(shortAngle(world.player.yaw-car.yaw + .pi/2))<0.001)
+                if pose.sample.opening == 1 { passengerOpened = true }
+            }
+            _ = world.tick(Intent(),dt:dt)
+        }
+        precondition(passengerOpened && world.occupiedCar == car.id)
+        precondition(world.driverPose?.sample == tracks[.left]!.seat)
+        world.cars.append(Car(id:"left-blocker",position:stance,style:1))
+        _ = world.tick(Intent(interact:true),dt:dt)
+        precondition(world.carTransition?.side == .right && world.carTransition?.direction == .exit)
+        for _ in 0..<210 {
+            guard world.carTransition != nil else { break }
+            _ = world.tick(Intent(),dt:dt)
+        }
+        precondition(world.player.activity == .onFoot && world.driverPose == nil)
+        precondition(distance(world.player.position,rightStance)<0.001)
+        print("PASS: Passenger-side entry reaches the driver's seat and provides an exit when the left door is blocked.")
         print("PASS: Driver exits through the hinged door and the unloaded suspension settles.")
         print("PASS: stationary and moving jumps land once, retain collision and preserve the photo shutter.")
     }

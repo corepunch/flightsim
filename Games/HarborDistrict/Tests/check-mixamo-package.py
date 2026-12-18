@@ -260,12 +260,20 @@ clips = {"mixamo-idle-male":133,"mixamo-walk-male":37,"mixamo-idle-female":300,
          "mixamo-run-male":22,"mixamo-walk":41,"mixamo-run-female":77,"mixamo-jump":27}
 sources = (data/"animation-sources.txt").read_text().splitlines()
 assert {"mixamo-"+line.split(":",1)[0] for line in sources} == set(clips)
-clips["car-entry"] = clips["car-exit"] = 35
+car_takes = {"car-entry":35, "car-exit":35, "car-entry-right":47, "car-exit-right":47}
+clips.update(car_takes)
 entry = json.loads((data/"car-entry.json").read_text())
-exit_track = json.loads((data/"car-exit.json").read_text())
-assert len(entry) == 36 and exit_track == entry[::-1], "Driver and door tracks must retrace entry"
+right = json.loads((data/"car-entry-right.json").read_text())
+assert len(entry) == 36 and len(right) == 48
+assert right[:len(entry)] == [
+    {"offset":[-s["offset"][0],s["offset"][1]],"opening":s["opening"]} for s in entry
+], "Passenger entry must mirror the left door and the approach to the seat"
+assert right[-1] == entry[-1] and all(s["opening"] == 0 for s in right[len(entry):])
+assert all(a["offset"][0] > b["offset"][0] for a,b in zip(right[35:],right[36:]))
 driver_keys = {}
-expected = {f"{key}.usdz" for key in (*models,*clips)} | {"animation-sources.txt","motions.json","car-entry.json","car-exit.json"}
+expected = {f"{key}.usdz" for key in (*models,*clips)} | {
+    "animation-sources.txt","motions.json","car-entry.json","car-entry-right.json"
+}
 assert {p.name for p in data.iterdir()} == expected, "Missing or obsolete character assets"
 textures = set()
 rigs = set()
@@ -337,14 +345,27 @@ for key in (*models,*clips):
             assert end == clips[key], key
             assert 'timeCodesPerSecond = 30' in scene and 'def SkelAnimation "Motion"' in scene
             assert 'def Mesh ' not in scene
-            if key in ("car-entry","car-exit"):
+            if key in car_takes:
                 for channel in ("rotations","translations"):
                     block = scene.split(channel+".timeSamples = {",1)[1].split("}",1)[0]
                     rows = re.findall(r"^\s*(\d+): (\[.*\]),",block,re.M)
-                    assert [int(t) for t,_ in rows] == list(range(36)), (key,channel)
+                    assert [int(t) for t,_ in rows] == list(range(end+1)), (key,channel)
                     driver_keys[key,channel] = [row for _,row in rows]
-for channel in ("rotations","translations"):
-    assert driver_keys["car-exit",channel] == driver_keys["car-entry",channel][::-1], channel
+for side in ("","-right"):
+    for channel in ("rotations","translations"):
+        assert driver_keys["car-exit"+side,channel] == driver_keys["car-entry"+side,channel][::-1], (side,channel)
+
+# The takes use opposite inward-facing frames. After turning the right
+# hips by 180 degrees in that frame, the whole driving pose must match.
+left_joints = usd_numbers(driver_keys["car-entry","rotations"][-1])
+right_joints = usd_numbers(driver_keys["car-entry-right","rotations"][-1])
+w,x,y,z = left_joints[:4]
+left_joints[:4] = [-y,z,w,-x]
+for i in range(0,len(left_joints),4):
+    a,b = left_joints[i:i+4],right_joints[i:i+4]
+    sign = 1 if sum(u*v for u,v in zip(a,b)) >= 0 else -1
+    assert all(abs(u-sign*v) < 1e-6 for u,v in zip(a,b)), "Driving pose changes with door side"
+assert driver_keys["car-entry","translations"][-1] == driver_keys["car-entry-right","translations"][-1]
 assert len(textures) == len(models), "Every character needs its own front/back texture"
 assert len(rigs) == 1, "The mesh and clip bind matrices must match exactly"
 print(f"PASS: four textured {CAST_TRIANGLES}-triangle meshes and {len(clips)} motion takes use the pinned Mixamo bind rig.")

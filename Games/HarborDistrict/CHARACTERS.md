@@ -216,21 +216,13 @@ within its intended cadence if an actor exceeds patrol speed.
 
 ## Driver entry and exit
 
-[CarTransition](Swift/CarTransition.swift) routes the player to the front-left door,
-including from the passenger side. The first sample puts the player 1.66 m
-left and 0.04 m aft of the car origin, facing across the car. The sampled
-horizontal position and door fraction in [car-entry.json](Data/People/car-entry.json)
-share a clock with the player's joint rotations and hip height in
-`car-entry.usdz`. The 35 intervals take 2.33 seconds. The seated pose
-follows the chassis through suspension travel. Driving and the mission entry
-event start after the last sample.
-
-The cooker reverses the fitted rotations, translations, horizontal offsets
-and hinge samples together to produce `car-exit.usdz` and
-[car-exit.json](Data/People/car-exit.json). Both takes play forward. Exit
-starts in the driving pose and ends at the original door stance. If the
-driver's door or stance is blocked, the driver stays seated. Walking
-controls resume when the driver has closed the door and released the handle.
+[CarTransition](Swift/CarTransition.swift) takes the shortest clear approach to either
+front door. The horizontal position and door fraction in the [left](Data/People/car-entry.json)
+and [right](Data/People/car-entry-right.json) tracks share a sample clock with
+the baked joint motion. The left entry takes 2.33 seconds. The right entry
+adds 0.8 seconds to slide from the passenger seat to the wheel. Both takes
+finish in the same driving pose. Driving and the mission entry event start
+after the last sample.
 
 [The cooker](Tools/cook-car-entry.py) reads all 36 paired `getin` frames from
 PoliceQuest revision `ecfcaee` under `Resources/models/actors/cop1/tris.md2`
@@ -239,6 +231,14 @@ The cooker measures body landmarks, solves the arms and legs at Harbor's
 bind lengths and fits the moving panel's angle to the sedan hinge.
 The checksums pin the vertex numbering. Recheck the grip, seat and footwell
 if the sedan dimensions or the player scale change.
+
+The right take swaps left and right joints and reflects their motion in the
+rig's inward-facing door frame. The cooker fits the passenger-side hand
+placement and bakes the slide to the wheel. It reverses each finished pose
+sequence into a forward-playing exit clip. The simulation reads the same
+position and door samples in reverse. Exit prefers the driver's door and uses
+the passenger door when the driver's side is blocked. Walking controls resume
+after the door closes.
 
 Run from the repository root with NumPy and Apple's USD tools installed.
 The package check also uses Pillow.

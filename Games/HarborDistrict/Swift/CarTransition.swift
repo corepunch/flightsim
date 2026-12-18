@@ -16,17 +16,17 @@ extension Car {
         length(simd_max(.zero,simd_abs(localPoint(point))-model.halfSize))
     }
 
-    /// The player can use the car from either side. Try the straight approach,
-    /// then the shorter clear route around either bumper.
+    /// Try the straight approach, then the shorter clear route around either bumper.
     func approach(from start: Vec, to stance: Vec, clear: (Vec) -> Bool) -> [Vec]? {
         let origin = localPoint(start)
         let extent = model.halfSize + Vec(0.53,0.46)
         let bounds = model.halfSize + Vec(0.35,0.29)
-        let corners = [extent*Vec(1,-1),-extent,extent,extent*Vec(-1,1)]
+        let side: Float = stance.x < 0 ? -1 : 1
         var paths = [[stance]]
-        for i in [0,2] {
-            paths.append([corners[i+1],stance])
-            paths.append([corners[i],corners[i+1],stance])
+        for end: Float in [-1,1] {
+            let near = extent*Vec(side,end), far = extent*Vec(-side,end)
+            paths.append([near,stance])
+            paths.append([far,near,stance])
         }
         func lengthOfPath(_ path: [Vec]) -> Float {
             zip([origin]+path,path).reduce(0) { $0 + distance($1.0,$1.1) }
@@ -57,8 +57,24 @@ extension Car {
 /// The paired PoliceQuest tracks share a sample number. The USDZ owns joint
 /// motion. Adjust its anchor for the sill and seat of each body.
 struct CarTransition {
-    static let openDoor: Vec = [-1.8,-0.45]
-    enum Direction { case entry, exit }
+    enum Side: CaseIterable, Hashable {
+        case left, right
+
+        var facing: Float { self == .left ? .pi/2 : -.pi/2 }
+        var damageZone: CarDamage.Zone { self == .left ? .frontLeftDoor : .frontRightDoor }
+        var entryTake: MotionLibrary.Take { self == .left ? .carEntry : .carEntryRight }
+        var exitTake: MotionLibrary.Take { self == .left ? .carExit : .carExitRight }
+
+        func fromLeft(_ point: Vec) -> Vec {
+            self == .left ? point : point*Vec(-1,1)
+        }
+
+        func openDoor(on model: CarModel) -> Vec {
+            fromLeft(Vec(-1.8,-0.45) + model.hinge - CarModel.sedan.hinge)
+        }
+    }
+
+    enum Direction: Hashable { case entry, exit }
     struct Sample: Decodable, Equatable {
         let offset: Vec
         let opening: Float
@@ -67,76 +83,101 @@ struct CarTransition {
     }
     struct Pose {
         let id: String
+        let side: Side
         let direction: Direction
         let sample: Sample
         let progress: Float
     }
 
     struct Tracks {
-        let entry, exit: [Sample]
-        var seat: Sample { exit[0] }
+        let side: Side
+        let entry: [Sample]
+        var seat: Sample { entry[entry.count-1] }
         var stance: Vec { entry[0].offset }
 
         func fitted(to model: CarModel) -> Tracks {
-            let doorDelta = model.hinge - CarModel.sedan.hinge
+            let doorDelta = side.fromLeft(model.hinge - CarModel.sedan.hinge)
             let seatDelta = Vec(model.seat.x,model.seat.z) - seat.offset
-            func fit(_ sample: Sample) -> Sample {
-                let t = clamp((sample.offset.x-stance.x)/(seat.offset.x-stance.x),0,1)
-                let shift = doorDelta + (seatDelta-doorDelta)*t
+            let doorSeat = side.fromLeft(seat.offset)
+            let doorSeatDelta = side.fromLeft(seatDelta)
+            let frames = entry.enumerated().map { index,sample in
+                if index >= Self.doorSamples {
+                    let t = (sample.offset.x-doorSeat.x)/(seat.offset.x-doorSeat.x)
+                    let shift = doorSeatDelta + (seatDelta-doorSeatDelta)*t
+                    return Sample(offset:sample.offset+shift,opening:sample.opening,lift:model.lift)
+                }
+                let t = clamp((sample.offset.x-stance.x)/(doorSeat.x-stance.x),0,1)
+                let shift = doorDelta + (doorSeatDelta-doorDelta)*t
                 return Sample(offset:sample.offset+shift,opening:sample.opening,lift:t*model.lift)
             }
-            return Tracks(entry:entry.map(fit),exit:exit.map(fit))
+            return Tracks(side:side,entry:frames)
+        }
+
+        static let doorSamples = 36
+        var contactFrame: Float { side == .left ? 21 : Float(entry.count-2) }
+
+        func doorClear(on car: Car, free: (Vec) -> Bool) -> Bool {
+            car.damage[side.damageZone] == 7 || free(car.worldPoint(side.openDoor(on:car.model)))
         }
     }
 
-    static let tracks = Result<Tracks,Error> {
+    static let tracks = Result<[Side:Tracks],Error> {
         let directory = try HarborData.dataDirectory().appendingPathComponent("People")
-        func load(_ take: MotionLibrary.Take) throws -> [Sample] {
-            let url = directory.appendingPathComponent(take.rawValue+".json")
+        let pairs = try Side.allCases.map { side in
+            let url = directory.appendingPathComponent(side.entryTake.rawValue+".json")
             let frames = try JSONDecoder().decode([Sample].self,from:Data(contentsOf:url))
-            guard frames.count == 36, frames.first?.opening == 0, frames.last?.opening == 0,
+            let count = side == .left ? Tracks.doorSamples : Tracks.doorSamples+12
+            guard frames.count == count, frames.first?.opening == 0, frames.last?.opening == 0,
                   frames.allSatisfy({ (0...1).contains($0.opening) && length($0.offset)<2.5 })
             else { throw CocoaError(.fileReadCorruptFile) }
-            return frames
+            return (side,Tracks(side:side,entry:frames))
         }
-        let tracks = try Tracks(entry:load(.carEntry),exit:load(.carExit))
-        guard tracks.entry.last == tracks.exit.first, tracks.entry.first == tracks.exit.last
+        let tracks = Dictionary(uniqueKeysWithValues:pairs)
+        guard tracks[.left]!.seat == tracks[.right]!.seat,
+              tracks[.left]!.seat.offset.x < 0, tracks[.left]!.stance.x < tracks[.left]!.seat.offset.x,
+              tracks[.right]!.stance.x > -tracks[.right]!.seat.offset.x
         else { throw CocoaError(.fileReadCorruptFile) }
         return tracks
     }
 
     let id: String
+    let side: Side
     let direction: Direction
     private let frames: [Sample]
+    private let contactFrame: Float
     private let route: [Vec]
     private var next = 0
     private(set) var progress: Float?
     private(set) var sample: Sample?
-    private static let duration: Float = 35/15
+    private var duration: Float { Float(frames.count-1)/15 }
+    var stance: Vec { (direction == .entry ? frames.first! : frames.last!).offset }
 
     /// Both clips advance on a forward clock, with opposite seat travel.
-    private var seatProgress: Float {
+    var onSeat: Bool {
         let t = progress ?? 0
-        return direction == .entry ? t : 1-t
+        let entryProgress = direction == .entry ? t : 1-t
+        return entryProgress >= contactFrame/Float(frames.count-1)
     }
-
-    var onSeat: Bool { seatProgress >= 21.0/35 }
 
     /// Keep the car in the solver after lift-off so its springs can settle.
     var needsSuspension: Bool { direction == .entry ? onSeat : progress != 1 }
 
     init(entering id: String, route: [Vec], tracks: Tracks) {
+        side = tracks.side
         direction = .entry
         frames = tracks.entry
+        contactFrame = tracks.contactFrame
         self.id = id
         self.route = route
     }
 
     init(exiting id: String, tracks: Tracks) {
+        side = tracks.side
         direction = .exit
         self.id = id
         route = []
-        frames = tracks.exit
+        frames = Array(tracks.entry.reversed())
+        contactFrame = tracks.contactFrame
         progress = 0
         sample = tracks.seat
     }
@@ -157,14 +198,14 @@ struct CarTransition {
             if next < route.count { player.speed = 0; return }
         }
         player.speed = 0
-        let facing = shortAngle(car.yaw + .pi/2)
+        let facing = shortAngle(car.yaw + side.facing)
         if direction == .entry {
             player.turn(toward:facing,dt:dt)
             guard abs(shortAngle(facing-player.yaw)) < 0.001 else { return }
         } else {
             player.yaw = facing
         }
-        let t = min(1,(progress ?? 0)+dt/Self.duration)
+        let t = min(1,(progress ?? 0)+dt/duration)
         progress = t
         let frame = t*Float(frames.count-1)
         let i = min(Int(frame),frames.count-2)
