@@ -67,7 +67,7 @@ struct BuildingLight {
         let lighting = """
 
         float3 facadePoint = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xyz;
-        float streetLight = mix(0.52,1.0,smoothstep(0.0,24.0,facadePoint.y));
+        float streetLight = mix(0.74,1.0,smoothstep(0.0,24.0,facadePoint.y));
         float2 footprint = (facadePoint.xz-float2(\(low.x),\(low.y))) / float2(\(high.x-low.x),\(high.y-low.y));
         float levelY = (facadePoint.y/\(step)+0.5)/\(Float(layers));
         constexpr sampler treeSampler(filter::linear,address::clamp_to_zero);

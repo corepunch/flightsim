@@ -145,7 +145,7 @@ enum StreetBlockRenderer {
         """
             } else if pattern == .bikeLane {
                 finish = """
-                _surface.diffuse.rgb *= float3(0.23,0.87,0.52);
+                _surface.diffuse.rgb *= mix(float3(0.31,0.72,0.46),float3(0.62,0.76,0.64),silt);
                 """
             } else if pattern == .lot || pattern == .asphaltLot {
                 // Both finishes follow only the clipped aisle axes. The
@@ -167,13 +167,13 @@ enum StreetBlockRenderer {
         \(StreetWeather.asphalt)
         \(trafficPattern)
         float grain = smoothstep(0.08,0.32,flecks);
-        float grade = (0.96+0.10*wear+0.04*grain)*(1.0-traffic*0.22);
-        float3 tint = mix(float3(3.90,4.35,4.55),float3(2.84,2.67,2.32),grit*(0.32-0.16*grain));
-        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.23)*grade*tint;
+        float grade = (0.89+0.24*wear+0.12*grain)*(1.0-traffic*0.18);
+        float3 tint = mix(float3(4.59,4.03,3.83),float3(3.10,2.44,2.07),grit*(0.96-0.32*grain));
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(0.056),0.15)*grade*tint;
         // A cleaner pair of wheel tracks borders a less travelled centre.
         float wheels = (1.0-smoothstep(0.035,0.145,abs(laneCenter-0.23)))*in.laneWeight*step(0.5,lanes.y);
         float deposit = saturate(grit*(0.08+0.16*silt+0.12*pits)+0.08*fatigue);
-        _surface.diffuse.rgb *= (1.0-0.13*wheels)*(1.0-float3(0.37,0.49,0.60)*deposit);
+        _surface.diffuse.rgb *= (1.0-0.20*wheels)*(1.0-float3(0.37,0.49,0.60)*deposit);
         \(finish)
         _surface.diffuse.rgb *= mix(float3(1.0),weather,0.63+0.37*grit)*(1.0-0.80*crack-0.29*chip);
         """]
@@ -217,7 +217,7 @@ enum StreetBlockRenderer {
         float shade = smoothstep(0.0,0.09,uv.y)*(1.0-smoothstep(0.267,0.308,uv.y));
         float wick = 1.0-smoothstep(0.0,0.045+0.12*silt,uv.y);
         float dirt = max(wick,1.0-shade)*saturate(0.30+0.6*silt+0.4*pits);
-        _surface.diffuse.rgb *= weather*(0.46+0.58*shade+0.22*lip)*(1.0-0.64*cut);
+        _surface.diffuse.rgb *= weather*(0.50+0.95*shade+0.32*lip)*(1.0-0.64*cut);
         _surface.diffuse.rgb *= (1.0-0.18*dirt)*(1.0-0.48*crack-0.22*chip);
         """]
         return m
