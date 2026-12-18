@@ -30,7 +30,7 @@ extension ElevationBuilder {
 
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
                 ground: Bool = false,display: ShopFront? = nil,displayIndex: Int = 0,
-                privacy: Bool = false,balcony: Bool = false,photoCell: Vec? = nil) {
+                privacy: Bool = false,photoCell: Vec? = nil) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         guard rect.width>0.0001, rect.height>0.0001 else { return }
@@ -168,7 +168,7 @@ extension ElevationBuilder {
             photo(rect,back)
             glazing(45,rect,pane,glassScale,code)
         }
-        if layout == 0 && !balcony && ground && !recessed,
+        if layout == 0 && ground && !recessed,
            let finish = wall.frontage, finish.shop == nil {
             residentialFrame(rect,finish)
         }

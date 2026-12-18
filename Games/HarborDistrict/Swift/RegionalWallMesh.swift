@@ -1,8 +1,7 @@
 import Foundation
 import simd
 
-/// A balcony is built with the floor above the wall it shades. Keep the
-/// receivers and projecting solids together until the whole elevation exists.
+/// Keep receivers and projecting solids together until the whole elevation exists.
 /// Each wall and detail level gets its own list, even in a shared cell batch.
 final class WallContacts {
     struct Panel {
@@ -118,7 +117,7 @@ extension ElevationBuilder {
             var xs: Set<Float> = [l,r], ys: Set<Float> = [b,t]
             for box in nearby {
                 // A shallow sill loses most of its influence within two
-                // depths. A deep balcony needs a sample halfway out as well.
+                // depths. Deep projections need a midpoint sample too.
                 let reach = min(radius,-2.4*box.low.z)
                 let step = min(0.30,-box.low.z)
                 for x in [box.low.x,box.high.x] {
@@ -130,7 +129,7 @@ extension ElevationBuilder {
                 }
             }
             // Keep the same columns through the falloff. A long diagonal
-            // from a balcony corner to a bare wall smears AO past the railing.
+            // from a ledge corner to a bare wall spreads shadow past its edge.
             let columns = xs.sorted(), stride = UInt32(columns.count)
             let uvScale = panel.uvSize/Vec(r-l,t-b)
             nearby.withUnsafeBufferPointer { boxes in
@@ -232,7 +231,6 @@ extension ElevationBuilder {
                _ thickness: Float,_ back: Float = 0,_ slot: Int = CityMesh.stone,print: ShopPrint? = nil) {
         let b = y-thickness
         // Only the part in front of the wall blocks its outward hemisphere.
-        // Register it here so balconies use their real spans.
         contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,y,0]))
         // Unfold the nose and returns between the top and underside.
         let v = slot == CityMesh.stone ? depth+back : -y
