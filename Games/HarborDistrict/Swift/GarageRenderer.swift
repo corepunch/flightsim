@@ -39,12 +39,23 @@ final class GarageRenderer {
             block([sign*(r+0.09),h/2,0.06],[0.18,h,0.36],concrete)
             block([sign*(r-0.035),h/2,0.025],[0.07,h,0.15],trim)
         }
-        block([0,h+0.11,0.12],[w+0.36,0.22,0.24],concrete)
+        let enamel = material(0x246AA5), lipPaint = material(0xDFD8C6)
+        block([0,h+0.11,0.36],[w+0.36,0.22,0.72],enamel)
+        block([0,h+0.24,0.37],[w+0.38,0.04,0.74],lipPaint)
         block([0,h-0.075,0.045],[w,0.15,0.18],trim)
         // The symbol indicates vehicle access without claiming public use.
         if let exit = bay.exit {
             let paint = material(exit ? 0xA63120 : 0x23614D)
             block([0,h-0.069,0.15],[0.38,0.078,0.035],paint)
+        }
+        // Mount the sign on the jamb, clear of the rolling door. The
+        // paired exit keeps its direction marker and no second sign.
+        let parking = bay.exit != true
+        let x = r+0.09, y = h-0.49
+        if parking {
+            block([x,y,0.70],[0.16,0.90,0.92],enamel)
+            block([x,y+0.46,0.70],[0.18,0.035,0.95],lipPaint)
+            block([x,y-0.46,0.70],[0.18,0.035,0.95],lipPaint)
         }
         var solids = blocks.map { center,size,_ in HarborAOBox(low:center-size/2,high:center+size/2) }
         solids.append(HarborAOBox(low:[-r-1,-1,-d],high:[r+1,0,1]))
@@ -55,6 +66,12 @@ final class GarageRenderer {
         var mesh = CityScenery.PanelMesh(maxStep:0.72,shade:shade)
         for (center,size,finish) in blocks {
             mesh.box(center:center,size:size,surfaces:Array(repeating:finish,count:6))
+        }
+        if parking {
+            for sign: Float in [-1,1] {
+                mesh.panel(origin:[x+sign*0.09,y-0.43,0.70+sign*0.43],
+                           across:[0,0,-sign*0.86],up:[0,0.86,0],material:CityMaterials.parkingLetter)
+            }
         }
         root.addChildNode(mesh.node())
 

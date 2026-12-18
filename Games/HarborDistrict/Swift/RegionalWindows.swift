@@ -1,9 +1,45 @@
 import Foundation
 import simd
 
+/// Window-only regions of shop-windows.jpg in pixels. The aspect ratio
+/// restores the source proportions before fitting the glass to the opening.
+private struct ShopDisplay {
+    let origin, span: Vec
+    let aspect: Float
+
+    init(_ x: Float,_ y: Float,_ width: Float,_ height: Float,_ sourceRatio: Float) {
+        origin = [x,y]
+        span = [width,height]
+        aspect = width/height*sourceRatio
+    }
+
+    private static let photos = [
+        ShopDisplay(32,99,149,148,1024/455/2), ShopDisplay(292,98,181,149,1024/455/2),
+        ShopDisplay(678,96,98,144,1024/523/2), ShopDisplay(807,95,165,141,1024/523/2),
+        ShopDisplay(46,386,175,114,1024/803), ShopDisplay(281,333,146,147,1024/735),
+        ShopDisplay(539,356,133,91,1024/870), ShopDisplay(875,364,118,73,1024/822)
+    ]
+
+    static func fit(_ rect: WindowBay.Rect,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
+        let options: [Int]
+        switch kind {
+        case .dining, .bakery: options = [6,4,7,5]
+        case .services: options = [0,2,1,3]
+        case .hotel: options = [5,7]
+        case .retail: options = [1,4,0,3,5]
+        }
+        let photo = photos[options[seed % options.count]]
+        let ratio = rect.width/rect.height/photo.aspect
+        let span = photo.span*Vec(min(1,ratio),min(1,1/ratio))
+        let atlas = Vec(1024,512)
+        let origin = photo.origin+(photo.span-span)*0.5
+        return (Vec(-span.x,span.y)/atlas,(origin+Vec(span.x,0))/atlas)
+    }
+}
+
 extension ElevationBuilder {
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
-                ground: Bool = false,privacy: Bool = false,balcony: Bool = false) {
+                ground: Bool = false,display: RegionalBuilding.Shop.Kind? = nil,privacy: Bool = false,balcony: Bool = false) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         guard rect.width>0.0001, rect.height>0.0001 else { return }
@@ -59,8 +95,17 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
+        let printUV = display.map { ShopDisplay.fit(rect,kind:$0,seed:plan.seed+tile) }
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
-            glazing(close ? 31 : CityMesh.streetWindow,piece,at,glassScale,Vec(Float(tile%6),0)+0.125)
+            if let (size,origin) = printUV {
+                // The photo uses plain vertex lighting. Only the reflective
+                // pane above it decodes reveal dimensions from green and blue.
+                let uv = origin+Vec(piece.l-l,t-piece.t)*size/span
+                panel(batch,CityMesh.shopGlass,piece.l,piece.r,piece.b,piece.t,
+                      at,Vec(piece.width,piece.height)*size/span,uv)
+            } else {
+                glazing(close ? 31 : CityMesh.streetWindow,piece,at,glassScale,Vec(Float(tile%6),0)+0.125)
+            }
         }
         if !close {
             if let damage {

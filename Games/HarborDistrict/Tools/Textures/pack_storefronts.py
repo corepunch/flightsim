@@ -49,7 +49,25 @@ def pack(archive):
         (OUT/'sizes.csv').write_text('\n'.join(records)+'\n')
 
 
+def display_atlas():
+    # Keep the source cells intact. ShopDisplay selects just the glass
+    # inside each frame, leaving the lettering to the mapped tenant.
+    sheet = Image.new("RGB",(1024,512))
+    for row,names in enumerate([("shop_front9","shop_front11"),
+                                ("shopfront_neon","shop_front12","shop_front14","shop_front15")]):
+        width = sheet.width//len(names)
+        for i,name in enumerate(names):
+            with Image.open(OUT/(name+'.jpg')) as photo:
+                if photo.size != (width,256):
+                    raise ValueError(f'Unexpected storefront dimensions for {name}')
+                sheet.paste(photo,(i*width,row*256))
+    return sheet
+
+
 if __name__=='__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('archive',type=Path)
-    pack(cli.parse_args().archive)
+    cli.add_argument('archive',type=Path,nargs='?',help='Refresh the source library before packing')
+    args = cli.parse_args()
+    if args.archive:
+        pack(args.archive)
+    display_atlas().save(GAME/'Data/Architecture/shop-windows.jpg',quality=93,subsampling=0)
