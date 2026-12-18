@@ -1,5 +1,14 @@
 # Agent guide
 
+## Never add one-off exceptions
+
+Never add exceptions for individual cases in code, data, configuration,
+or tests. Fix the shared rule for every case with the same inputs. Never
+key a workaround to a name, ID, address, coordinate, or asset. Use source
+data for factual details and leave missing information unknown. A screenshot
+can illustrate a failure, but it does not authorize an override. Verify the
+fix on the reported case and another case that exercises the same rule.
+
 ## Keep the architecture map current
 
 Start with [ARCHITECTURE.md](ARCHITECTURE.md) and follow its links to the
