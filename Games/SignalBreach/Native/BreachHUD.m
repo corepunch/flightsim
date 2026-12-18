@@ -109,6 +109,7 @@ static NSString *SectorObjective(const BreachGame *game) {
         self.backgroundColor = SKColor.clearColor;
         _combatHUD = [BreachCombatHUD new];
         _reticle = [BreachReticle new];
+        _purchaseRequested = BreachOfferCount;
         _reloadLayout = YES;
     }
     return self;
@@ -119,16 +120,23 @@ static NSString *SectorObjective(const BreachGame *game) {
     _reloadLayout = YES;
 }
 - (void)didChangeSize:(CGSize)oldSize { _reloadLayout = YES; }
-- (void)clearRequest { _deployRequested = NO; }
+- (void)clearRequest {
+    _deployRequested = NO;
+    _purchaseRequested = BreachOfferCount;
+}
 - (void)showAim:(BreachAimReadout)aim dt:(float)dt { [_reticle showAim:aim dt:dt]; }
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action {
     if ([action isEqualToString:@"deploy"] && self.page != BreachAction && self.page != BreachUnavailable) _deployRequested = YES;
+    if (self.page != BreachPause) return;
+    if ([action isEqualToString:@"buy-ammo"]) _purchaseRequested = BreachBuyAmmo;
+    else if ([action isEqualToString:@"buy-repair"]) _purchaseRequested = BreachBuyRepair;
+    if (_purchaseRequested != BreachOfferCount) _reloadLayout = YES;
 }
 - (void)pointerClick:(CGPoint)at { [_screen activateAt:PointMultiply(at, self.size)]; }
 - (void)pointerDown:(CGPoint)at { [_screen beginAt:PointMultiply(at, self.size)]; }
 - (void)pointerCancel { [_screen endPress]; }
 - (void)pointerUp:(CGPoint)at { [_screen endPress]; }
-- (void)rebuildWithInsets:(ScreenInsets)safe {
+- (void)rebuildWithInsets:(ScreenInsets)safe game:(const BreachGame *)game {
     [self removeAllChildren];
     if (self.page == BreachAction) {
         [_combatHUD layoutIn:RectWithSize(self.size)];
@@ -154,9 +162,16 @@ static NSString *SectorObjective(const BreachGame *game) {
     for (SKNode *label in @[_title, _detail, _controls]) [self addChild:label];
     NSString *button = self.page == BreachPause ? L10n(@"breach.resume")
                        : self.page == BreachTitle ? L10n(@"breach.ready") : L10n(@"breach.retry");
-    _screen = [UIScreenView screenNamed:@"breach" size:self.size insets:safe
-                                values:@{@"status": L10n(@"breach.location"), @"action": button,
-                                         @"showAction": @(self.page != BreachUnavailable)} delegate:self];
+    const BreachShopReadout shop = BreachShopReadoutMake(game);
+    const BOOL showShop = self.page == BreachPause;
+    _screen = [UIScreenView screenNamed:@"breach" size:self.size insets:safe values:@{
+        @"status": showShop ? L10nFormat(@"breach.coins", shop.coins) : L10n(@"breach.location"),
+        @"action": button, @"showAction": @(self.page != BreachUnavailable),
+        @"showShop": @(showShop),
+        @"ammoOffer": L10nFormat(@"breach.buy.ammo", shop.prices[BreachBuyAmmo]),
+        @"repairOffer": L10nFormat(@"breach.buy.repair", shop.prices[BreachBuyRepair]),
+        @"canBuyAmmo": @(shop.available[BreachBuyAmmo]), @"canBuyRepair": @(shop.available[BreachBuyRepair]),
+    } delegate:self];
     if (_screen) [self addChild:_screen];
 }
 - (void)updateGame:(const BreachGame *)game {
@@ -167,7 +182,7 @@ static NSString *SectorObjective(const BreachGame *game) {
     if (_reloadLayout || memcmp(&_lastInsets, &safe, sizeof safe)) {
         _lastInsets = safe;
         _reloadLayout = NO;
-        [self rebuildWithInsets:safe];
+        [self rebuildWithInsets:safe game:game];
     }
     if (self.page == BreachAction) {
         [_combatHUD showReadout:BreachCombatReadoutMake(&game->player)];

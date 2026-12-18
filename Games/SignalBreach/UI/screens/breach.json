@@ -3,6 +3,8 @@
   "children":[
     {"type":"Toolbar","title":"breach.title","kicker":"breach.location","children":[
       {"type":"Readout","dataSource":"status"},
+      {"type":"Button","action":"buy-ammo","title":"$ammoOffer","icon":"confirm","visible":"$showShop","enabled":"$canBuyAmmo"},
+      {"type":"Button","action":"buy-repair","title":"$repairOffer","icon":"create","visible":"$showShop","enabled":"$canBuyRepair"},
       {"type":"Button","action":"deploy","title":"$action","icon":"start","role":"primary","visible":"$showAction"}
     ]},
     {"type":"View","id":"arena"}

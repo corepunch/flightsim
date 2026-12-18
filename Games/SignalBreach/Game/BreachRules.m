@@ -7,6 +7,8 @@ static const float Eps = 0.000001f;
 static const float PlayerRadius = 0.48f;
 static const float PlayerSpeed = 7.2f;
 static const float Pi = 3.14159265358979323846f;
+static const int RepairCarrierInterval = 4;
+static const int ShopPrices[BreachOfferCount] = { [BreachBuyAmmo] = 4, [BreachBuyRepair] = 6 };
 
 // Footprint edges are quarter-metre grid coordinates. Midpoints can fall on half a cell.
 #define Grid(cells) ((cells) * BreachGridMeters)
@@ -310,24 +312,6 @@ static const BreachEnemy *SelectAimTarget(BreachGame *g, BreachInput input) {
     return target.enemy;
 }
 
-BreachInput BreachRouteDemoInput(const BreachGame *g) {
-    BreachInput input = BreachInputMake();
-    const BreachPoint at = PlayerAt(&g->player);
-    const BreachSector sector = BreachSectors[g->sector];
-    const BreachPoint next = BreachRouteWaypoint(g, at, BreachPointMake(sector.gateX, sector.exitZ-1.25f));
-    const BreachPoint stick = Scale(Sub(next,at), 1 / fmaxf(.1f, Distance(next,at)));
-    input.dx = stick.x;
-    input.dz = stick.z;
-    input.aim = BreachAimAutomatic;
-    const AimCandidate target = FindAimTarget(g, input, 22, (AimCandidate){0});
-    if (target.enemy) {
-        input.fire = true;
-        input.switchTo = target.enemy->type == BreachTitanKind ? BreachArc :
-                         target.distance < 9 ? BreachScatter : BreachPulse;
-    }
-    return input;
-}
-
 static void SyncMagazine(BreachPlayer *p) {
     BreachMagazine m = p->magazines[p->weapon];
     p->ammo = m.ammo;
@@ -371,6 +355,60 @@ static void FinishReload(BreachPlayer *p) {
     SyncMagazine(p);
 }
 
+static bool SuppliesUseful(const BreachPlayer *player, BreachPickupKind kind) {
+    if (kind == BreachRepair) return player->hp < player->maxHp;
+    for (int i = 0; i < BreachWeaponCount; ++i)
+        if (player->magazines[i].reserve < BreachWeapons[i].startingReserve) return true;
+    return false;
+}
+
+static void ApplyPickup(BreachPlayer *p, BreachPickupKind type) {
+    switch (type) {
+        case BreachCoin:
+            p->coins++;
+            break;
+        case BreachRepair:
+            p->hp = fminf(p->maxHp, p->hp + 34);
+            break;
+        case BreachAmmo: {
+            static const int resupply[BreachWeaponCount] = {38, 12, 9};
+            for (int i = 0; i < BreachWeaponCount; ++i) {
+                BreachMagazine *m = &p->magazines[i];
+                const int cap = BreachWeapons[i].startingReserve;
+                const int rounds = m->reserve + resupply[i];
+                m->reserve = rounds < cap ? rounds : cap;
+            }
+            SyncMagazine(p);
+            break;
+        }
+        case BreachPickupKindCount:
+            break;
+    }
+}
+
+static BreachPickupKind OfferPickup(BreachOffer offer) {
+    return offer == BreachBuyAmmo ? BreachAmmo : BreachRepair;
+}
+
+BreachShopReadout BreachShopReadoutMake(const BreachGame *g) {
+    BreachShopReadout shop = {.coins = g->player.coins};
+    for (int i = 0; i < BreachOfferCount; ++i) {
+        shop.prices[i] = ShopPrices[i];
+        shop.available[i] = g->phase == BreachPlaying && shop.coins >= shop.prices[i] &&
+                            SuppliesUseful(&g->player, OfferPickup((BreachOffer)i));
+    }
+    return shop;
+}
+
+bool BreachPurchase(BreachGame *g, BreachOffer offer) {
+    if ((unsigned)offer >= BreachOfferCount) return false;
+    const BreachShopReadout shop = BreachShopReadoutMake(g);
+    if (!shop.available[offer]) return false;
+    g->player.coins -= shop.prices[offer];
+    ApplyPickup(&g->player, OfferPickup(offer));
+    return true;
+}
+
 static void AddPickup(BreachGame *g, BreachPickupKind type, BreachPoint at) {
     if (g->pickupCount >= BreachMaxPickups) return;
     g->pickups[g->pickupCount++] = (BreachPickup){
@@ -386,10 +424,9 @@ static void DamageEnemy(BreachGame *g, BreachEnemy *e, float amount) {
     g->score += BreachEnemyTypes[e->type].score;
     g->kills++;
     Emit(g, (BreachEvent){.type = BreachEventKill, .id = e->id, .enemyType = e->type, .x = e->x, .z = e->z});
-    if (g->kills % 5 == 0 || e->type == BreachTitanKind) {
-        const BreachPickupKind kind = g->kills % 10 == 0 || e->type == BreachTitanKind ? BreachRepair : BreachAmmo;
-        AddPickup(g, kind, EnemyAt(e));
-    }
+    const BreachPoint at = EnemyAt(e);
+    AddPickup(g, BreachCoin, at);
+    if (e->repairCarrier) AddPickup(g, BreachRepair, at);
 }
 
 typedef struct { float distance; bool cover; } WeaponReach;
@@ -531,7 +568,8 @@ static bool SpawnEnemy(BreachGame *g, BreachEnemyKind type) {
     const BreachPoint gate = sector->spawns[safe[(int)(Random(g) * safeCount)]];
     const BreachPoint aim = Sub(p, gate);
     const BreachEnemy e = {.id = g->nextID++, .type = type, .x = gate.x, .z = gate.z,
-        .hp = spec.hp, .maxHp = spec.hp, .angle = atan2f(aim.x, aim.z), .cooldown = .78f};
+        .hp = spec.hp, .maxHp = spec.hp, .angle = atan2f(aim.x, aim.z), .cooldown = .78f,
+        .repairCarrier = (g->spawnIndex + 1) % RepairCarrierInterval == 0};
     g->enemies[g->enemyCount++] = e;
     Emit(g, (BreachEvent){.type = BreachEventSpawn, .id = e.id, .enemyType = type, .x = e.x, .z = e.z});
     return true;
@@ -642,17 +680,7 @@ static void StepPickups(BreachGame *g) {
             g->pickups[kept++] = item;
             continue;
         }
-        if (item.type == BreachRepair) {
-            p->hp = fminf(p->maxHp, p->hp + 34);
-        } else {
-            static const int resupply[BreachWeaponCount] = {38, 12, 9};
-            for (int j = 0; j < BreachWeaponCount; j++) {
-                BreachMagazine *m = &p->magazines[j];
-                const int cap = BreachWeapons[j].startingReserve, rounds = m->reserve + resupply[j];
-                m->reserve = rounds < cap ? rounds : cap;
-            }
-            SyncMagazine(p);
-        }
+        ApplyPickup(p, item.type);
         Emit(g, (BreachEvent){.type = BreachEventPickup, .id = item.id, .pickupType = item.type, .x = item.x, .z = item.z});
     }
     g->pickupCount = kept;

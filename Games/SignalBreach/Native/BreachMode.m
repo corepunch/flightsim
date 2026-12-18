@@ -10,20 +10,11 @@
 #import "BreachArachnid.h"
 #import "BreachFlyingInsect.h"
 #import "BreachRollingMonster.h"
+#import "BreachPickupArt.h"
 
 // One oblique camera basis drives both framing and screen-relative movement.
 static const simd_float3 CameraOffset = { 5.4f, 11.9f, 10.15f };
 static const simd_float3 CameraLead = { -0.65f, .52f, -2.05f };
-
-static SCNMaterial *Illuminated(SKColor *c) {
-    SCNMaterial *m = [SCNMaterial material];
-    m.diffuse.contents = c;
-    m.lightingModelName = SCNLightingModelConstant;
-    return m;
-}
-static SKColor *BreachColor(uint32_t color) {
-    return [SKColor colorWithRed:(color >> 16 & 255) / 255.0 green:(color >> 8 & 255) / 255.0 blue:(color & 255) / 255.0 alpha:1];
-}
 
 @interface BreachMode : NSObject <LocalGameMode>
 @property(nonatomic, readonly) SKScene<ScreenInput> *overlay;
@@ -52,14 +43,10 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     BreachActor *_player;
     NSMutableDictionary<NSNumber *, id<BreachActorView>> *_actors;
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
-    SCNGeometry *_pickupGeometry[2];
+    BreachPickupArt *_pickupArt;
     BreachEffects *_shotEffects;
     simd_float3 _focus;
     float _flash, _clock;
-    BOOL _autodeploy;
-    Cvar *_testDrive;
-
-    BOOL _testReportedResult;
 }
 @synthesize overlay = _hud;
 
@@ -84,9 +71,6 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         _actors = [NSMutableDictionary dictionary];
         _bolts = [NSMutableDictionary dictionary];
         _pickups = [NSMutableDictionary dictionary];
-        _testDrive = [Cvar get:@"cl_breachTestDrive" defaultValue:@"0" flags:0
-                            help:@"Deploy and exercise route movement, weapons and effects without an input device"];
-        _autodeploy = [Cvar get:@"cl_breachDeploy" defaultValue:@"0" flags:0 help:@"Deploy on launch (automation)"].boolValue || _testDrive.boolValue;
         refresh.scene.background.contents = [SKColor colorWithRed:.026 green:.045 blue:.074 alpha:1];
         refresh.scene.fogColor = [SKColor colorWithRed:.028 green:.058 blue:.095 alpha:1];
         refresh.scene.fogStartDistance = 28; refresh.scene.fogEndDistance = 58; refresh.scene.fogDensityExponent = 1.15;
@@ -96,11 +80,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         _beetleArt = [[BreachInsectArt alloc] initWithURL:FSURL(@"Models", @"Sentry", @"usdz") kind:BreachSentry];
         _spiderArt = [[BreachSpiderArt alloc] initWithURL:FSURL(@"Models", @"Titan", @"usdz")];
         _rollerArt = [[BreachRollingArt alloc] initWithURL:FSURL(@"Models", @"Roller", @"usdz")];
-        for (int i=0;i<2;++i) {
-            SCNBox *g = [SCNBox boxWithWidth:.34 height:.34 length:.34 chamferRadius:.063];
-            g.materials = @[Illuminated(BreachColor(i == BreachRepair ? 0x54fbd3 : 0xfabd6b))];
-            _pickupGeometry[i] = g;
-        }
+        _pickupArt = [BreachPickupArt new];
         _shotEffects = [[BreachEffects alloc] initWithParent:refresh.localWorld effects:refresh.localEffects collision:collision];
         [self reset];
         [_hud updateGame:&_game];
@@ -158,7 +138,6 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     input.nextTarget = (actions & InputActionTarget) || (controls.buttonEdges & InputButtonEdgeY);
     if ((actions & InputActionCycleWeapon) || (controls.buttonEdges & InputButtonEdgeRightShoulder))
         input.switchTo = (_game.player.weapon + 1) % BreachWeaponCount;
-    if (_testDrive.boolValue) input = BreachRouteDemoInput(&_game);
     input.targetVisible = TargetVisible;
     input.targetContext = (__bridge void *)self;
     return input;
@@ -210,10 +189,8 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
             case BreachEventPickup:
                 [[GameAudio shared] play:@"ui-confirm"];break;
             case BreachEventWave:
-                if (_testDrive.boolValue) NSLog(@"SignalBreach route QA: sector %d began",e->wave);
                 [[GameAudio shared] play:@"ui-alert"];break;
             case BreachEventClear:
-                if (_testDrive.boolValue) NSLog(@"SignalBreach route QA: sector %d clear, advancing",e->wave);
                 [[GameAudio shared] play:@"ui-confirm"];break;
             case BreachEventPlayerHit:
                 [[GameAudio shared] play:@"impact"];break;
@@ -241,8 +218,10 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
             else if (e->type == BreachRollerKind && _rollerArt)
                 actor = [[BreachRoller alloc] initWithArt:_rollerArt radius:spec->radius lightDirection:light];
             else
-                actor = [[BreachActor alloc] initWithArt:nil height:spec->height color:spec->color soldier:NO
+                actor = [[BreachActor alloc] initWithArt:nil height:spec->height color:e->repairCarrier ? 0xf64355 : spec->color soldier:NO
                                          lightDirection:light];
+            if (e->repairCarrier && [actor isKindOfClass:BreachMonster.class])
+                [(BreachMonster *)actor applyArmorPaint:_pickupArt.repairArmor];
             _actors[key]=actor;[_refresh.localWorld addChildNode:actor.node];
         }
         [actor poseX:e->x z:e->z angle:e->angle moving:e->moving attack:e->windup>0 dt:dt];
@@ -270,9 +249,12 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     for (int i=0;i<_game.pickupCount;++i) {
         const BreachPickup *p=&_game.pickups[i]; NSNumber *key=@(p->id); [seen addObject:key];
         SCNNode *node=_pickups[key];
-        if (!node) { node=[SCNNode nodeWithGeometry:_pickupGeometry[p->type]]; _pickups[key]=node; [_refresh.localWorld addChildNode:node]; }
-        node.simdPosition=simd_make_float3(p->x,.43f+sinf(_clock*4+i)*.14f,p->z);
-        node.simdEulerAngles=simd_make_float3(.42,_clock*2,.24);
+        if (!node) {
+            node = [_pickupArt nodeForKind:p->type];
+            _pickups[key] = node;
+            [_refresh.localWorld addChildNode:node];
+        }
+        [_pickupArt pose:node pickup:p time:_clock];
     }
     for (NSNumber *key in _pickups.allKeys) if (![seen containsObject:key]) {
         [_pickups[key] removeFromParentNode]; [_pickups removeObjectForKey:key];
@@ -284,12 +266,12 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         return;
     }
     BOOL wasPlaying=_hud.page==BreachAction;
+    if (_hud.page == BreachPause && BreachPurchase(&_game, _hud.purchaseRequested))
+        [[GameAudio shared] play:@"ui-confirm"];
     if (_hud.page==BreachAction && (actions & InputActionBack)) _hud.page=BreachPause;
-    else if (!wasPlaying && (_autodeploy || _hud.deployRequested ||
+    else if (!wasPlaying && (_hud.deployRequested ||
                             (actions & InputActionConfirm) || (_hud.page==BreachPause && (actions & InputActionBack)))) {
         if (_hud.page!=BreachPause) [self reset];
-        _autodeploy=NO;
-        _testReportedResult=NO;
         _hud.page=BreachAction;
         [[GameAudio shared] play:@"ui-confirm"];
     }
@@ -304,13 +286,8 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         [_depot updateSector:_game.sector];
         [self drawActors:dt];
         [self playEvents];
-        if(_game.phase!=BreachPlaying) {
+        if(_game.phase!=BreachPlaying)
             _hud.page=_game.phase==BreachWon?BreachVictory:BreachDefeat;
-            if(_testDrive.boolValue&&!_testReportedResult){
-                _testReportedResult=YES;
-                NSLog(@"SignalBreach controls QA ended: wave=%d, kills=%d, elapsed=%.1f, outcome=%d",_game.wave,_game.kills,_game.elapsed,_game.phase);
-            }
-        }
     } else [self updateCamera:dt];
     if (_hud.page != BreachPause) [_shotEffects advance:dt camera:_focus + CameraOffset];
     [_hud updateGame:&_game];

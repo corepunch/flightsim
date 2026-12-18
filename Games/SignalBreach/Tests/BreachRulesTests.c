@@ -120,6 +120,41 @@ static void AutomaticAim(void) {
     assert(!BreachAimTarget(&g) && fabsf(g.player.angle + 1.5708f) < .001f);
 }
 
+static void LootAndShop(void) {
+    BreachGame g;
+    BreachInit(&g, BreachDefaultSeed);
+    g.waveTimer = 999;
+    BreachEnemy *regular = Spawn(&g, BreachScout, 0, 7);
+    regular->hp = 1;
+    Tick(&g, Aim(0, 7), 1);
+    assert(g.pickupCount == 1 && g.pickups[0].type == BreachCoin && g.player.coins == 0);
+    g.player.z = 7;
+    Tick(&g, BreachInputMake(), 10);
+    assert(g.pickupCount == 0 && g.player.coins == 1);
+
+    BreachEnemy *carrier = Spawn(&g, BreachSentry, 0, 4);
+    carrier->hp = 1;
+    carrier->repairCarrier = true;
+    Tick(&g, Aim(0, 4), 1);
+    assert(g.pickupCount == 2 && g.pickups[0].type == BreachCoin && g.pickups[1].type == BreachRepair);
+    g.player.z = 4;
+    Tick(&g, BreachInputMake(), 1);
+    assert(g.player.coins == 2 && g.pickupCount == 1 && g.pickups[0].type == BreachRepair);
+    g.player.hp = 60;
+    Tick(&g, BreachInputMake(), 1);
+    assert(g.player.hp == 94 && g.pickupCount == 0);
+
+    assert(!BreachPurchase(&g, BreachBuyRepair) && g.player.hp == 94 && g.player.coins == 2);
+    const BreachShopReadout shop = BreachShopReadoutMake(&g);
+    g.player.coins = shop.prices[BreachBuyAmmo] + shop.prices[BreachBuyRepair];
+    assert(!BreachPurchase(&g, BreachBuyAmmo));
+    g.player.magazines[BreachPulse].reserve = 10;
+    assert(BreachPurchase(&g, BreachBuyAmmo) && g.player.reserve > 10 &&
+           g.player.coins == shop.prices[BreachBuyRepair]);
+    assert(BreachPurchase(&g, BreachBuyRepair) && g.player.hp == g.player.maxHp && g.player.coins == 0);
+    assert(!BreachPurchase(&g, BreachOfferCount));
+}
+
 static void FramePacing(void) {
     BreachGame a, b;
     BreachInit(&a, 101); BreachInit(&b, 101);
@@ -307,14 +342,31 @@ static void CrossingsAndRoute(void) {
     assert(g.phase==BreachWon && g.player.z < last.exitZ);
 }
 
-// The demo crosses live encounters on its way to extraction.
+static BreachInput ThroughRouteInput(const BreachGame *g) {
+    const BreachPlayer p = g->player;
+    const BreachSector sector = BreachSectors[g->sector];
+    BreachInput input = Toward(g, (BreachPoint){sector.gateX, sector.exitZ - 1.25f});
+    input.aim = BreachAimAutomatic;
+    float nearest = 22;
+    for (int i = 0; i < g->enemyCount; ++i) {
+        const BreachEnemy e = g->enemies[i];
+        const float distance = Dist(p.x, p.z, e.x, e.z);
+        if (e.hp <= 0 || distance >= nearest || !Clear(g, p.x, p.z, e.x, e.z, 0)) continue;
+        nearest = distance;
+        input.fire = true;
+        input.switchTo = e.type == BreachTitanKind ? BreachArc : distance < 9 ? BreachScatter : BreachPulse;
+    }
+    return input;
+}
+
+// Verify that the player can cross live encounters on the way to extraction.
 static void RunToExtraction(void) {
     BreachGame g;
     BreachInit(&g, BreachDefaultSeed);
     unsigned crossed=0;
     for (int frame=0; frame<60*50 && g.phase==BreachPlaying; frame++) {
         const int sector=g.sector;
-        Tick(&g,BreachRouteDemoInput(&g),1);
+        Tick(&g, ThroughRouteInput(&g), 1);
         if (g.sector!=sector && g.enemyCount>0) crossed |= 1u<<sector;
     }
     printf("Through-route: %d kills, %.1f seconds, HP %.0f\n",g.kills,g.elapsed,g.player.hp);
@@ -399,6 +451,7 @@ static void FullRun(void) {
 int main(void) {
     InjectedWorld();
     AutomaticAim();
+    LootAndShop();
     FramePacing();
     AimAndSolidCover();
     DirectionalAimWhileMoving();
@@ -407,6 +460,6 @@ int main(void) {
     CrossingsAndRoute();
     RunToExtraction();
     FullRun();
-    puts("PASS: fixed step, movement, automatic aim, cover, weapons, reload, pickups, AI and four linked sectors.");
+    puts("PASS: movement, automatic aim, cover, weapons, loot, purchases, AI and four linked sectors.");
     return 0;
 }

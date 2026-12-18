@@ -9,7 +9,7 @@ enum {
     BreachWeaponCount = 3, BreachEnemyTypeCount = 4, BreachSectorCount = 4,
     BreachWaveCount = BreachSectorCount, BreachSectorSpawnCount = 3,
     BreachObstacleCount = 27, BreachMaxPellets = 7,
-    BreachMaxEnemies = 32, BreachMaxProjectiles = 64, BreachMaxPickups = 32,
+    BreachMaxEnemies = 32, BreachMaxProjectiles = 64, BreachMaxPickups = 96,
     BreachMaxEvents = 192, BreachMaxCorners = BreachObstacleCount * 4,
 };
 #define BreachGridMeters .25f
@@ -24,7 +24,8 @@ enum { BreachRouteHalfCells = 52 };
 typedef enum { BreachPulse, BreachScatter, BreachArc } BreachWeapon;
 typedef enum { BreachScout, BreachSentry, BreachTitanKind, BreachRollerKind } BreachEnemyKind;
 typedef enum { BreachAttackContact, BreachAttackPulse } BreachEnemyAttack;
-typedef enum { BreachAmmo, BreachRepair } BreachPickupKind;
+typedef enum { BreachAmmo, BreachRepair, BreachCoin, BreachPickupKindCount } BreachPickupKind;
+typedef enum { BreachBuyAmmo, BreachBuyRepair, BreachOfferCount } BreachOffer;
 typedef enum { BreachPlaying, BreachWon, BreachLost } BreachPhase;
 typedef enum { BreachIncoming, BreachActive, BreachClear } BreachWaveState;
 typedef enum {
@@ -94,7 +95,7 @@ typedef struct { int ammo, reserve; } BreachMagazine;
 typedef struct {
     float x, z, hp, maxHp, angle, reload, cooldown, invulnerable;
     BreachWeapon weapon;
-    int ammo, reserve;
+    int ammo, reserve, coins;
     bool moving;
     BreachMagazine magazines[BreachWeaponCount];
 } BreachPlayer;
@@ -102,7 +103,7 @@ typedef struct BreachEnemy {
     uint32_t id;
     BreachEnemyKind type;
     float x, z, hp, maxHp, angle, windup, cooldown;
-    bool moving;
+    bool moving, repairCarrier;
 } BreachEnemy;
 typedef struct { uint32_t id; float x, z, vx, vz, radius, life, damage; } BreachProjectile;
 typedef struct { uint32_t id; BreachPickupKind type; float x, z, life; } BreachPickup;
@@ -125,6 +126,10 @@ typedef struct {
 } BreachNavigation;
 typedef struct { uint32_t id; bool manual; } BreachTargetLock;
 typedef struct {
+    int coins, prices[BreachOfferCount];
+    bool available[BreachOfferCount];
+} BreachShopReadout;
+typedef struct {
     BreachWorld world;
     BreachPlayer player;
     BreachEnemy enemies[BreachMaxEnemies];
@@ -146,12 +151,13 @@ typedef struct {
     BreachNavigation navigation[BreachEnemyTypeCount];
 } BreachGame;
 
-// The demo advances on the lift while aiming at visible hostiles.
-BreachInput BreachRouteDemoInput(const BreachGame *game);
-
 void BreachInit(BreachGame *game, uint32_t seed);
 void BreachInitWithWorld(BreachGame *game, uint32_t seed, BreachWorld world);
 void BreachUpdate(BreachGame *game, BreachInput input, float dt);
+
+// Supplies share their effects with the corresponding arena pickups.
+BreachShopReadout BreachShopReadoutMake(const BreachGame *game);
+bool BreachPurchase(BreachGame *game, BreachOffer offer);
 
 // The live automatic target in this snapshot, if any.
 const BreachEnemy *BreachAimTarget(const BreachGame *game);

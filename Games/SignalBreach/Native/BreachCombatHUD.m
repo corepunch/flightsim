@@ -11,6 +11,7 @@ BreachCombatReadout BreachCombatReadoutMake(const BreachPlayer *player) {
     return (BreachCombatReadout){
         .health = (int)ceilf(player->hp),
         .ammo = player->ammo,
+        .coins = player->coins,
         .healthFraction = player->hp / player->maxHp,
         .weaponFraction = reloading ? 1 - player->reload / weapon.reloadTime : (float)player->ammo / weapon.capacity,
         .weapon = player->weapon,
@@ -108,6 +109,7 @@ static SKShapeNode *FilledGlyph(const CGPoint *points, size_t count) {
 
 @implementation BreachCombatHUD {
     BreachBadge *_health, *_weapon;
+    SKLabelNode *_coins;
     SKShapeNode *_cross;
     NSArray<SKShapeNode *> *_guns;
     NSArray<SKColor *> *_weaponTints;
@@ -122,6 +124,10 @@ static SKShapeNode *FilledGlyph(const CGPoint *points, size_t count) {
         _weapon = [BreachBadge new];
         [self addChild:_health];
         [self addChild:_weapon];
+        _coins = [SKLabelNode labelNodeWithFontNamed:UIMonoBoldFont];
+        _coins.fontColor = UIColorWithOpacity(UIAmber, 1);
+        _coins.fontSize = 14;
+        [self addChild:_coins];
         _cross = FilledGlyph(HealthCross, sizeof HealthCross / sizeof *HealthCross);
         [_health.glyph addChild:_cross];
         _guns = @[FilledGlyph(Carbine, sizeof Carbine / sizeof *Carbine),
@@ -150,6 +156,7 @@ static SKShapeNode *FilledGlyph(const CGPoint *points, size_t count) {
     const CGFloat y = CGRectGetMaxY(playfield) - offset;
     _health.position = CGPointMake(CGRectGetMinX(playfield) + offset, y);
     _weapon.position = CGPointMake(CGRectGetMaxX(playfield) - offset, y);
+    _coins.position = CGPointMake(CGRectGetMidX(playfield), y);
 }
 
 - (void)showReadout:(BreachCombatReadout)readout {
@@ -157,6 +164,8 @@ static SKShapeNode *FilledGlyph(const CGPoint *points, size_t count) {
         _health.value.text = L10nFormat(@"breach.health", readout.health);
     if (!_hasReadout || readout.ammo != _shown.ammo)
         _weapon.value.text = L10nFormat(@"breach.ammo", readout.ammo);
+    if (!_hasReadout || readout.coins != _shown.coins)
+        _coins.text = L10nFormat(@"breach.coins", readout.coins);
     if (!_hasReadout || readout.weapon != _shown.weapon)
         for (int i = 0; i < BreachWeaponCount; i++) _guns[i].hidden = i != readout.weapon;
 

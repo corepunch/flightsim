@@ -1,6 +1,8 @@
 # Signal Breach
 
-Native landscape iPhone action shooter in the FlightSim engine. Cross four linked Relay 07 sectors: Spillway, Pump Works, Foundry and Lift Head. Cross the spillway bridge, turn through the pump yard, traverse the foundry and reach the extraction lift on foot. Each crossing activates the next encounter. Surviving robots continue their pursuit, and clearing a patrol earns supplies. The camera tracks the player at a close, fixed oblique angle. The pulse carbine, scatter lance and arc driver trade range, spread and penetration. Cover stops both sides’ fire; destroyed robots drop ammo and repair pickups.
+Native landscape iPhone action shooter in the FlightSim engine. Cross four linked Relay 07 sectors: Spillway, Pump Works, Foundry and Lift Head. Cross the spillway bridge, turn through the pump yard, traverse the foundry and reach the extraction lift on foot. Each crossing activates the next encounter. Surviving robots continue their pursuit, and clearing a patrol earns supplies. The camera tracks the player at a close, fixed oblique angle. The pulse carbine, scatter lance and arc driver trade range, spread and penetration. Cover stops both sides’ fire.
+
+Destroyed robots drop rotating gold coins. Red-and-cream repair carriers also drop a heart that restores health. Collect loot by moving over it and spend coins on ammo or repairs in the pause menu. Coins are shared across the four sectors of a run.
 
 From the FlightSim root:
 
@@ -89,10 +91,5 @@ The [robot lineup](Models/README.md#robot-lineup) uses original skinned USDZ mod
 `Native/BreachActorShadow.m` projects character and robot shadows along the depot key light onto the floor. Each actor supplies volumes from its current pose.
 
 ```sh
-clang -std=c17 -O2 -Wall -Wextra -Werror -pedantic -x c \
-  Games/SignalBreach/Game/BreachRules.m Games/SignalBreach/Tests/BreachRulesTests.c \
-  -I Games/SignalBreach/Game -o /tmp/breach-rules-test
-/tmp/breach-rules-test
+make -f Tools/UnitChecks.mk check-breach-rules
 ```
-
-For simulator smoke tests, `+set cl_breachDeploy 1` starts a normal run at launch. `+set cl_breachTestDrive 1` injects test controls for hardware-independent rendering QA. Neither setting is saved.
