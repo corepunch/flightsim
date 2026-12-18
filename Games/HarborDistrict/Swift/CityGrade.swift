@@ -39,7 +39,8 @@ enum CityGrade {
             half4 pixel = frame.read(uint2(position.xy));
             half3 gain = half3(pow(float3(\(gain.x), \(gain.y), \(gain.z)), 2.2));
             half3 shade = half3(0.002, 0.013, 0.006);
-            return half4(pixel.rgb * gain + shade, pixel.a);
+            half3 graded = pixel.rgb * gain + shade;
+            return half4(mix(pixel.rgb, graded, 0.5h), pixel.a);
         }
         """
         do {
