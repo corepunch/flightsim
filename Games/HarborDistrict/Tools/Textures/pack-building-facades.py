@@ -33,10 +33,11 @@ with Image.open(source/'building_15.jpg') as image:
 
 # Additional rectified multi-window sections from Scouser's urban textures.
 variants = [
+    ('urbanjungle__building_12.jpg', 'aged-brick-facade', (80, 180, 400, 830), (256, 512)),
     ('scouser__building_l2.png', 'stone-office-facade', (0, 0, 682, 661), (512, 512)),
-    ('scouser__building_office12.png', 'brick-office-facade', (47, 0, 762, 358), (512, 256)),
-    ('scouser__building_dock2.png', 'factory-brick-facade', (45, 0, 490, 222), (512, 256)),
-    ('scouser__building_office7.png', 'pale-office-facade', (45, 50, 245, 150), (512, 256)),
+    ('scouser__building_office.png', 'brick-office-facade', (335, 140, 835, 340), (512, 256)),
+    ('scouser__building_dks-1.png', 'factory-brick-facade', (0, 0, 1024, 480), (512, 256)),
+    ('scouser__building_office2.png', 'pale-office-facade', (0, 0, 512, 410), (512, 512)),
 ]
 for filename, name, crop, size in variants:
     with Image.open(source/filename) as image:
