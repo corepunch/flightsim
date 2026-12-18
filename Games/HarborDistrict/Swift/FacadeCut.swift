@@ -101,9 +101,9 @@ extension ElevationBuilder {
         }
     }
 
-    func windowBand(_ l: Float,_ r: Float,_ y: Float,_ sill: Float,_ head: Float) -> FacadeBand {
+    func windowBand(_ l: Float,_ r: Float,_ y: Float,_ sill: Float,_ head: Float, belt: Bool = false) -> FacadeBand {
         panel(shell,masonry,l,r,y,sill)
-        panel(shell,masonry,l,r,head,y+floorHeight)
+        panel(shell,belt ? CityMesh.baseStone : masonry,l,r,head,y+floorHeight)
         return FacadeBand(.init(l:l,r:r,b:sill,t:head))
     }
 

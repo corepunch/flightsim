@@ -86,7 +86,7 @@ extension ElevationBuilder {
             }
             return SIMD4(tint,light)
         }
-        return slot == masonry || slot == skyline || CityMesh.isFittedFacade(slot) ?
+        return slot == masonry || CityMesh.isFittedFacade(slot) ?
             wallColor(y,light) : SIMD4(light,light,light,1)
     }
 
@@ -188,13 +188,14 @@ extension ElevationBuilder {
         guard r-l>0.0001, t-b>0.0001 else { return }
         let base = batch === shell && slot == masonry && wall.hasBase(plan) && t<=plan.street+floorHeight+0.001
         var finish = base ? CityMesh.baseStone : slot
-        let start = slot == CityMesh.stone ? Vec(l,0) : slot == masonry ? Vec(l,-t) : .zero
+        let courses = slot == masonry || slot == CityMesh.baseStone
+        let start = slot == CityMesh.stone ? Vec(l,0) : courses ? Vec(l,-t) : .zero
         var uvOrigin = origin ?? start
         var uvSize = size ?? Vec(r-l,t-b)
         if let bay = facadeBay, slot == masonry, !base {
-            finish = bay.slot
-            uvOrigin = (Vec(l,-t)-bay.origin)*bay.scale+bay.offset
-            uvSize *= bay.scale
+            finish = plan.facadeImage.wallSlot
+            uvOrigin = bay.uv(l,t)
+            uvSize = bay.uv(r,b)-uvOrigin
         }
         // The recessed entrance already integrates its ceiling, jambs and floor.
         if let contacts, batch === shell, z==0, slot == masonry || (plan.use == .garage && slot==7),

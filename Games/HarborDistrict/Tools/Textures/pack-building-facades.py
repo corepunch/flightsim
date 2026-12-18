@@ -1,46 +1,53 @@
 #!/usr/bin/env python3
-"""Fit OpenGameArt photographs to the shared window aperture and cut facade fragments."""
-import sys
+"""Pack whole CC0 facade grids. See FACADES.md for the source archives."""
 from pathlib import Path
+import sys
+from PIL import Image, ImageChops
 
-from PIL import Image
-
-source, output = map(Path, sys.argv[1:])
-with Image.open(source/'mixazzz__my16wins5.png') as image:
-    fragment = image.convert('RGB').crop((256, 0, 768, 512))
-    fragment.resize((512, 512), Image.Resampling.LANCZOS).save(
-        output/'urban-render-facade.jpg', quality=92, subsampling=0)
-
-# Six columns and six storeys preserve the photographed blinds and glazing.
-with Image.open(source/'rubberduck__building_windows_01.png') as image:
-    fragment = image.convert('RGB')
-    fragment.resize((1024, 1024), Image.Resampling.LANCZOS).save(
-        output/'office-facade.jpg', quality=92, subsampling=0)
-
-with Image.open(source/'building_side2.png') as image:
-    fragment = image.convert('RGB').crop((44, 512, 980, 834))
-    fragment.resize((512, 256), Image.Resampling.LANCZOS).save(
-        output/'factory-facade.jpg', quality=92, subsampling=0)
-
-# A fragment keeps its photographed proportions. Crop whole bays and storeys
-# from the 700 x 915 building_15.jpg, between pier centres and from one
-# brick course above a lintel to the same course two storeys below.
-# FacadeFit.brick in RegionalFacades.swift records where its windows sit.
-with Image.open(source/'building_15.jpg') as image:
-    fragment = image.convert('RGB').crop((42, 266, 664, 876))
-    fragment.resize((512, 512), Image.Resampling.LANCZOS).save(
-        output/'brick-facade.jpg', quality=92, subsampling=0)
-
-# Additional rectified multi-window sections from Scouser's urban textures.
-variants = [
-    ('scouser__building_house1.png', 'render-house-facade', (158, 0, 888, 410), (512, 256)),
-    ('urbanjungle__building_12.jpg', 'aged-brick-facade', (80, 180, 400, 830), (256, 512)),
-    ('scouser__building_l2.png', 'stone-office-facade', (0, 0, 682, 661), (512, 512)),
-    ('scouser__building_mirrored.png', 'mirrored-facade', (126, 52, 899, 947), (512, 512)),
-    ('scouser__building_office.png', 'brick-office-facade', (335, 140, 835, 340), (512, 256)),
-    ('scouser__building_dks-1.png', 'factory-brick-facade', (20, 0, 1004, 480), (512, 256)),
+# Source bounds follow pier and floor centres. Negative coordinates wrap
+# an already periodic texture to put the first seam between openings.
+tiles = [
+    ('dock', 'building_dock_apartments', (19, 97, 1581, 960), (1024, 512)),
+    ('buff', 'building_office7', (24, 28, 994, 748), (512, 512)),
+    ('ribbon', 'building_office8', (-1, -8, 511, 504), (512, 512)),
+    ('steel', 'building_office9', (0, 0, 1024, 617), (1024, 512)),
+    ('mill', 'building_office11', (9, -18, 1015, 841), (512, 512)),
+    ('bronze', 'building_mirrored', (126, 52, 899, 1395), (512, 1024)),
+    ('claret', 'apartments2-2', (375, 14, 649, 728), (256, 512)),
+    ('pebble', 'apartments4', (171, 53, 853, 863), (512, 512)),
+    ('terrace', 'apartments5', (0, 83, 1024, 1167), (512, 1024)),
+    ('gallery', 'apartments7', (55, 119, 969, 1463), (512, 1024)),
+    ('balcony', 'apartments8', (27, 105, 997, 889), (512, 1024)),
+    ('inlay', 'apartments9', (197, 10, 871, 719), (512, 512)),
+    ('blinds', 'building_windows_01', (-15, -47, 1009, 1243), (1024, 1024)),
+    ('cream', 'my16wins5', (0, -20, 1024, 1004), (512, 512)),
+    ('loggia', 'balkons1', (0, -32, 1024, 992), (512, 512)),
 ]
-for filename, name, crop, size in variants:
-    with Image.open(source/filename) as image:
-        image.convert('RGB').crop(crop).resize(size, Image.Resampling.LANCZOS).save(
-            output/(name+'.jpg'), quality=92, subsampling=0)
+
+
+def join_edges(tile):
+    # Equalize the two outer texels, fading out within the mortar joint.
+    for _ in range(2):
+        for i in range(4):
+            x = tile.width - 1 - i
+            left = tile.crop((i, 0, i+1, tile.height))
+            right = tile.crop((x, 0, x+1, tile.height))
+            weight = 0.5 * (1-i/4)
+            tile.paste(Image.blend(left, right, weight), (i, 0))
+            tile.paste(Image.blend(right, left, weight), (x, 0))
+        tile = tile.transpose(Image.Transpose.TRANSPOSE)
+    return tile
+
+
+def pack(source, output):
+    for name, file, bounds, size in tiles:
+        with Image.open(source / (file+'.png')) as image:
+            left, top, right, bottom = bounds
+            assert right-left <= image.width and bottom-top <= image.height
+            tile = ImageChops.offset(image.convert('RGB'), -left, -top)
+            tile = tile.crop((0, 0, right-left, bottom-top)).resize(size, Image.Resampling.LANCZOS)
+            join_edges(tile).save(output / (name+'-facade.jpg'), quality=93, subsampling=0)
+
+
+if __name__ == '__main__':
+    pack(*map(Path, sys.argv[1:]))

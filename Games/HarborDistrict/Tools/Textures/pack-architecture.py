@@ -14,10 +14,7 @@ def crop(im, bounds):
 
 office = source_photo('building_office5')
 exchange = source_photo('building_office2')
-factory = source_photo('building_side2')
 timber = source_photo('shop_front5')
-
-crop(factory,(13,141,161,258)).save(out/'display.jpg',quality=94,subsampling=0)
 
 # Six panes + dark sash, reveal, sill and light frame. Sample inside
 # each crop at runtime; the photo perimeter itself is the mip gutter.
