@@ -5,6 +5,10 @@ It loads the depot, advances the Foundation-free [combat rules](Game/BreachRules
 and draws the player, enemies, effects and HUD from the resulting game state.
 The [game guide](README.md) covers controls, the depot and character assets.
 
+The iOS app icon comes from the [AppIcon asset set](Art/Assets.xcassets/AppIcon.appiconset).
+`make ios-simulator GAME=SignalBreach` compiles it into the app's asset catalog
+and emits the iPhone icon PNG.
+
 ## Targeting and input
 
 - [BreachRules](Game/BreachRules.m) selects the nearest live enemy in weapon
