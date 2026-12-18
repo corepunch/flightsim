@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack whole storeys and bays of the supplied hotel fronts into regular grids."""
+"""Pack whole storeys and bays of the supplied apartment fronts into regular grids."""
 from pathlib import Path
 from PIL import Image
 
@@ -26,7 +26,7 @@ def pack(name, floors, top, bottom):
         grid = source.convert('RGB').transform((width*64, height*64), Image.Transform.MESH,
                                                mesh, Image.Resampling.BICUBIC)
         grid.resize((512, 512), Image.Resampling.LANCZOS).save(
-            game / 'Data/Architecture' / ('hotel-' + name + '-facade.jpg'), quality=94, subsampling=0)
+            game / 'Data/Architecture' / ('residential-' + name + '-facade.jpg'), quality=94, subsampling=0)
 
 
 pack('concrete', [46, 83, 120, 157, 194, 231, 268, 304, 341, 378, 415, 452, 489, 526, 563],
