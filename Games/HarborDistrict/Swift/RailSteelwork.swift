@@ -3,12 +3,17 @@ import simd
 
 /// Bake AO from the assembled steel volumes into metre-mapped mesh sections.
 final class RailSteelwork {
+    private struct Ends {
+        let startAcross, endAcross: SIMD3<Float>
+    }
+
     private struct Member {
         let center, size: SIMD3<Float>
         let axes: simd_float3x3
         let divisions: SIMD3<Int>
         let slot: Int
         let capped: Bool
+        let ends: Ends?
 
         var occluder: HarborRailOccluder {
             HarborRailOccluder(center:center,half:size/2,worldToMember:axes.transpose)
@@ -39,7 +44,16 @@ final class RailSteelwork {
                     let b = Float(row)*height/Float(rows)
                     for column in 0...columns {
                         let a = Float(column)*width/Float(columns)
-                        let p = origin+u*a+v*b
+                        let q = origin+u*a+v*b
+                        let p: SIMD3<Float>
+                        if let ends {
+                            let local = q-center
+                            let t = simd_dot(local,z)/size.z+0.5
+                            let across = ends.startAcross+(ends.endAcross-ends.startAcross)*t
+                            p = q+(across-x)*simd_dot(local,x)
+                        } else {
+                            p = q
+                        }
                         let index = batch.vertex(p,n,[a,b],visibility(p,n))
                         if row==0 && column==0 { start=index }
                     }
@@ -62,13 +76,24 @@ final class RailSteelwork {
         let z = simd_normalize(forward)
         let x = simd_normalize(simd_cross(SIMD3<Float>(0,1,0),z))
         let axes = simd_float3x3(x,simd_cross(z,x),z)
-        members.append(Member(center:center,size:size,axes:axes,divisions:divisions,slot:slot,capped:capped))
+        members.append(Member(center:center,size:size,axes:axes,divisions:divisions,slot:slot,capped:capped,ends:nil))
     }
 
     func beam(_ a: SIMD3<Float>,_ b: SIMD3<Float>,width: Float,depth: Float,slot: Int = 11,
               segments: Int = 1,capped: Bool = true) {
         guard distance(a,b)>0.01 else { return }
         box((a+b)/2,along:b-a,size:[width,depth,distance(a,b)],slot:slot,divisions:[1,1,segments],capped:capped)
+    }
+
+    /// Extrude to a shared cross-section at each bend so adjacent plates meet.
+    func strip(_ a: SIMD3<Float>,_ b: SIMD3<Float>,startAcross: SIMD3<Float>,endAcross: SIMD3<Float>,
+               width: Float,depth: Float) {
+        let length = distance(a,b)
+        guard length>0.01 else { return }
+        let z = (b-a)/length, y = SIMD3<Float>(0,1,0)
+        let axes = simd_float3x3(simd_cross(y,z),y,z)
+        members.append(Member(center:(a+b)/2,size:[width,depth,length],axes:axes,divisions:[1,1,1],
+                              slot:11,capped:false,ends:Ends(startAcross:startAcross,endAcross:endAcross)))
     }
 
     func node(_ palette: [SCNMaterial]) -> SCNNode {

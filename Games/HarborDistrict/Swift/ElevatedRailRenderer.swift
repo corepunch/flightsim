@@ -56,13 +56,63 @@ final class ElevatedRailRenderer {
         let art = try! RailCoachArt.loaded.get()
         lines = rail.tracks.map { Line($0,art:art,parent:parent) }
         let steel = RailSteelwork()
-        for line in lines { drawTrack(line.path,steel) }
+        for (i,line) in lines.enumerated() {
+            drawTrack(line.path,steel)
+            let neighbors = lines.indices.filter { $0 != i }.map { lines[$0].path }
+            drawDeck(line.path,beside:neighbors,into:steel)
+        }
         for portal in rail.portals { drawPortal(portal,steel) }
         root.addChildNode(steel.node(palette))
     }
 
     func update(time: Float) {
         for line in lines { line.update(time,height:height) }
+    }
+
+    private func drawDeck(_ path: RailTrackPath,beside neighbors: [RailTrackPath],into steel: RailSteelwork) {
+        let points = path.points
+        let across = zip(points,points.dropFirst()).map { a,b -> Vec in
+            let u = simd_normalize(b-a)
+            return [u.y,-u.x]
+        }
+        let miters = [across.first!] + zip(across,across.dropFirst()).map { a,b in
+            // Both spans use the same cross-section, including its width
+            // along the bisector of the bend.
+            if simd_dot(a,b)<0 { return b }
+            let u = simd_normalize(a+b)
+            return u/simd_dot(u,b)
+        } + [across.last!]
+        func point(_ p: Vec,_ y: Float) -> SIMD3<Float> { [p.x,y,p.y] }
+        let adjacent = neighbors.flatMap { zip($0.points,$0.points.dropFirst()).map { ($0,$1) } }
+        for i in across.indices {
+            let a = points[i], b = points[i+1], mid = (a+b)/2
+            let left = miters[i], right = miters[i+1]
+            func plate(_ offset: Float,_ deckLevel: Float,_ width: Float,_ depth: Float) {
+                steel.strip(point(a+left*offset,deckLevel),point(b+right*offset,deckLevel),
+                            startAcross:point(left,0),endAcross:point(right,0),width:width,depth:depth)
+            }
+            // The deck closes the view through the sleeper bays and rests
+            // on the stringer flanges just below them.
+            plate(0,height-0.18,2.88,0.12)
+            var inner: Float = 0, nearest: Float = 5.5
+            for (p,q) in adjacent {
+                let edge = q-p
+                let t = clamp(simd_dot(mid-p,edge)/simd_length_squared(edge),0,1)
+                let delta = p+edge*t-mid
+                let gap = simd_length(delta)
+                let side = simd_dot(delta,across[i])
+                if gap<nearest && abs(side)>2.5 {
+                    nearest = gap
+                    inner = side<0 ? -1 : 1
+                }
+            }
+            // The raised edge channels run along the outside of the
+            // guideway. Keep the space between parallel lines clear.
+            for side: Float in [-1,1] where side != inner {
+                plate(side*1.43,height+0.18,0.14,0.68)
+                plate(side*1.43,height+0.52,0.27,0.07)
+            }
+        }
     }
 
     private func drawTrack(_ line: RailTrackPath,_ steel: RailSteelwork) {
