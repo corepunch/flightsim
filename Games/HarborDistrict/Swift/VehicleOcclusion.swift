@@ -31,7 +31,7 @@ final class VehicleOcclusion {
         // paint and repairs so lane markings take the same shade as asphalt.
         let ground = [0,1,2,3,9,10,CityMesh.pavers,CityMesh.cycleway,46,47,48,
                       CityMesh.groundConcrete,CityMesh.yellowPaint,CityMesh.warning,CityMesh.soil]
-        for slot in ground + Array(CityMesh.brickWalk...CityMesh.verge) {
+        for slot in ground + Array(CityMesh.paverWalk...CityMesh.verge) {
             let surface = palette[slot].copy() as! SCNMaterial
             var modifiers = surface.shaderModifiers ?? [:]
             precondition(modifiers[.fragment] == nil)

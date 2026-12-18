@@ -180,8 +180,11 @@ enum StreetBlockRenderer {
         return mat
     }
 
-    static let asphaltWalk: SCNMaterial = {
-        let m = material("asphalt",file:"asphalt.jpg",tilePixels:ArchitecturePhotos.tilePixels)
+    static let asphaltWalk = walkMaterial("asphalt",weather:StreetWeather.asphalt)
+    static let paverWalk = walkMaterial("paving-stones",weather:StreetWeather.concrete)
+
+    private static func walkMaterial(_ name: String,weather: String) -> SCNMaterial {
+        let m = material(name,file:name+".jpg",tilePixels:ArchitecturePhotos.tilePixels)
         StreetWeather.bind(m)
         m.shaderModifiers = [.surface:"""
         #pragma arguments
@@ -189,11 +192,12 @@ enum StreetBlockRenderer {
         #pragma body
         constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;
-        \(StreetWeather.asphalt)
+        \(weather)
         _surface.diffuse.rgb *= weather*(1.0-0.70*crack-0.24*chip);
         """]
         return m
-    }()
+    }
+
     static let pavedLot = roadMaterial(.lot)
     static let asphaltLot = roadMaterial(.asphaltLot)
     static let bikeLane = roadMaterial(.bikeLane)

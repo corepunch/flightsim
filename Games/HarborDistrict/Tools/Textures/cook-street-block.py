@@ -11,19 +11,27 @@ def surface(source,tint,contrast):
     g=ImageEnhance.Contrast(g).enhance(contrast)
     return Image.blend(ImageOps.colorize(g,black=tint[0],white=tint[1]),rgb,.10)
 
+def scan(source,name,digest,mode):
+    path = source/name
+    if sha256(path.read_bytes()).hexdigest() != digest:
+        raise ValueError(f'Unexpected Poly Haven source: {name}')
+    with Image.open(path) as image:
+        return image.convert(mode).resize((256,256),Image.Resampling.LANCZOS)
+
+
+def paving_stones(source):
+    tile = scan(source,'concrete_pavement_diff_1k.jpg',
+                '70d3ff969a7421c7ae057b5d16386d11f5e59c6740db643352e1039413f419c4','RGB')
+    # Preserve the shallow joints when the scan is reduced to street scale.
+    return ImageEnhance.Contrast(ImageEnhance.Color(tile).enhance(.5)).enhance(1.35)
+
+
 def fractures(source):
     """Pack two scanned fissure patterns and the broken concrete shoulders."""
-    def scan(name, digest):
-        path = source/name
-        if sha256(path.read_bytes()).hexdigest() != digest:
-            raise ValueError(f'Unexpected Poly Haven source: {name}')
-        with Image.open(path) as image:
-            return image.convert('L').resize((256,256), Image.Resampling.LANCZOS)
-
-    concrete = scan('cracked_concrete_ao.jpg',
-                    '7cdcea592ec69129757c74549a20abdedd0a8ba7e2720e474d5376465477e274')
-    tar = scan('asphalt_02.jpg',
-               '1aa5ce99f58a625c71d48cfc3e68b65ca85ccb00f39e045c0a928608a0ea25ed')
+    concrete = scan(source,'cracked_concrete_ao.jpg',
+                    '7cdcea592ec69129757c74549a20abdedd0a8ba7e2720e474d5376465477e274','L')
+    tar = scan(source,'asphalt_02.jpg',
+               '1aa5ce99f58a625c71d48cfc3e68b65ca85ccb00f39e045c0a928608a0ea25ed','L')
     # Separate deep cuts from the wider, chipped lip. Set the thresholds
     # after reduction so hairline splits survive filtering at street level.
     def cut(image, deep, shallow):
@@ -34,6 +42,7 @@ def fractures(source):
 
 def cook(source,out):
     out.mkdir(parents=True,exist_ok=True)
+    paving_stones(source).save(out/'paving-stones.jpg',quality=92,optimize=True)
     fractures(source).save(out/'fractures.png',optimize=True)
     asphalt=surface(source/'worn_asphalt.jpg',((40,42,45),(163,163,160)),.95)
     asphalt.save(out/'asphalt.jpg',quality=92,optimize=True)
