@@ -6,7 +6,7 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image, ImageOps
 
-from city_doors import Door, GRID, GUTTER, TILE
+from city.buildings.doors import Door, GRID, GUTTER, TILE
 
 
 # Fractions of the upright photograph. Omit steps and neighbouring panels.
