@@ -16,7 +16,7 @@ jacket, trouser, neck, hand and footwear patterns. See the [ImageGen prompts](Ar
 for the source designs. The cooker packs one 512 × 512 `Body.jpg` atlas
 into each appearance USDZ. The four meshes share the same clip bank.
 
-The [jacket builder](Tools/Characters/harbor_character_art.py) mirrors one half of the
+The [jacket builder](Tools/Characters/character_art.py) mirrors one half of the
 torso, collar and sleeve across the centre seam. The two sides share centre
 vertices and sample their own halves of the artwork. The edges follow the
 fastener, shirt opening and collar points before turning over the raised rim.
@@ -78,7 +78,7 @@ fingers form a single surface that blends their three Mixamo joint chains.
 1. Compare the source tile, packed atlas and rendered head under the same
    framing. Mark each face's eye centres, brow height, nose tip, nostrils,
    lip seam and chin. Measure the finished paint. Even faces on one sheet
-   have different spacing. Update [the landmark table](Tools/Characters/harbor_heads.py)
+   have different spacing. Update [the landmark table](Tools/Characters/heads.py)
    when a tile changes.
 2. Protect the lids, nose bridge, wings, lip corners and centre line during
    mesh reduction. Inspect both profiles for a pointed nose, deep sockets,
@@ -93,7 +93,7 @@ fingers form a single surface that blends their three Mixamo joint chains.
    Look for flipped triangles, brows stretched over an edge, a mouth painted
    across a single flat triangle and a visible colour step at the neck.
 4. Give the eyes and mouth enough pixels at the shipped resolution.
-   [The packer](Tools/Characters/harbor_head_paint.py) maps the central 220 × 232 source
+   [The packer](Tools/Characters/head_paint.py) maps the central 220 × 232 source
    pixels to 128 × 114 pixels inside the 256 × 192 head island. Use the same
    mapping for the UVs and the art. Check the ear and rear hair seam after
    redistributing space.

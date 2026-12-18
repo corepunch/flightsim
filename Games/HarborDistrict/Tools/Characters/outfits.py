@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from harbor_atlas import PAD, PANELS, SIZE
-from harbor_head_paint import ORDER, SOURCE, paint_head
+from atlas import PAD, PANELS, SIZE
+from head_paint import ORDER, SOURCE, paint_head
 
 
 @lru_cache(maxsize=5)

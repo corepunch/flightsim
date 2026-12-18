@@ -1,7 +1,7 @@
 """Cook original Harbor meshes and one shared Mixamo clip bank without retargeting.
 
 Inputs are 30 Hz BVHs exported from Mixamo FBX by Scener, Unarmed_Jump.glb
-and the original mesh profiles in harbor_character_art.py. Output is Apple USDZ.
+and the original mesh profiles in character_art.py. Output is Apple USDZ.
 """
 import argparse
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 
 import numpy as np
-import harbor_mixamo_format as usd
+import mixamo_format as usd
 
 
 APPEARANCES = ("player", "street", "woman", "local")
@@ -168,7 +168,7 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     rig = Rig(args.bvh/"idle-male.bvh")
     if not args.motions_only:
-        from harbor_character_art import make
+        from character_art import make
         for look in APPEARANCES:
             with tempfile.TemporaryDirectory() as temp:
                 temp = Path(temp)

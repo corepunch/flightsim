@@ -4,7 +4,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from harbor_head_paint import COLUMNS, ROWS, face_coords
+from head_paint import COLUMNS, ROWS, face_coords
 
 SOURCE = Path(__file__).resolve().parents[2] / "Art" / "CharacterHeads"
 BUDGET = 300

@@ -14,7 +14,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Tools/Characters"))
-from harbor_atlas import PAD, PANELS, SIZE
+from atlas import PAD, PANELS, SIZE
 
 
 def check_patterns(model, points, uv, indices, joints, weights, joint_paths):

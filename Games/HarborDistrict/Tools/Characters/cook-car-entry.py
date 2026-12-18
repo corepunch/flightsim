@@ -10,7 +10,7 @@ import struct
 import subprocess
 
 import numpy as np
-import harbor_mixamo_format as usd
+import mixamo_format as usd
 
 SCALE = 1.79 / 1.82
 UP = np.array([0., 1., 0.])

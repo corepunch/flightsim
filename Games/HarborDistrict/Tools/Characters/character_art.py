@@ -3,11 +3,11 @@ from math import sin, cos, pi
 
 import numpy as np
 
-from harbor_hands import hands
-from harbor_heads import NECK_CUT, fitted
-from harbor_atlas import packed
-from harbor_outfits import paint
-from harbor_shoes import shoes
+from hands import hands
+from heads import NECK_CUT, fitted
+from atlas import packed
+from outfits import paint
+from shoes import shoes
 
 
 def mix(a, b, t):

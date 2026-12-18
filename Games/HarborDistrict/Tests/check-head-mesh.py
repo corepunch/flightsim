@@ -4,8 +4,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Tools/Characters"))
-from harbor_heads import BUDGET, NECK_CUT, edges, fitted, source_obj, template
-from harbor_head_paint import HEIGHT, WIDTH, PAD, ORDER, paint_head
+from heads import BUDGET, NECK_CUT, edges, fitted, source_obj, template
+from head_paint import HEIGHT, WIDTH, PAD, ORDER, paint_head
 
 for sex, expected in (("male",776),("female",760)):
     source, triangles=source_obj(sex)

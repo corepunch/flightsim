@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image,ImageDraw
 
-from harbor_character_art import make
-from harbor_atlas import PANELS, SIZE
-from harbor_mixamo_format import read_samples
+from character_art import make
+from atlas import PANELS, SIZE
+from mixamo_format import read_samples
 
 NOTE={
     "face":"Back seam / profile / FRONT (eyes, lips) / profile / back seam",
