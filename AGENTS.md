@@ -38,9 +38,14 @@ guide searchable and leave out task history and routine value changes.
   preview alone does not make every follow-up a preview request.
   Changes to logic, interfaces, assets or platform behavior follow the
   relevant checks below.
-- Build or render when the requested result requires it. Use one path to
-  verify the change. Avoid compiling a review tool and packaging the app
-  for the same check. Reuse valid outputs. Leave other builds alone.
+- Verify changes with unit tests by default. Run the smallest relevant
+  checks while iterating and the required suite once before committing.
+  Build bundles, launch apps or simulators, render previews, and capture
+  media only when the user requests that work or the deliverable requires it.
+  Reuse valid outputs. Leave other builds alone.
+- When the user picks a variant from a review sheet, use the selected art.
+  Extract it and adapt it to the asset's format and dimensions. Regenerate
+  only for a requested visual change or if it fails at the intended size.
 - Keep routine checks quiet. Use the job's completion status instead of
   repeatedly listing files, processes, logs and Git state. Investigate a
   blocker when it affects required work. Only clean up resources you created.
@@ -84,7 +89,7 @@ both boundaries. See [Harbor District](Games/HarborDistrict/AGENTS.md).
 GitHub Actions compiles and links the native targets in Build and runs this
 command in Test. Do not add GUI, network, stress, audio, simulator-build,
 screenshot-catalogue or localization-render jobs. Check appearance and real-device
-LAN behavior manually when needed; they are not automated merge gates.
+LAN behavior manually on request.
 
 The suite covers flight math, wire serialization, typed data, console behavior,
 mission/story logic, continuity and string catalogue contracts. Every shipped
@@ -130,10 +135,10 @@ tokens over the wire and expand them on each client.
 - Check vertex placement, normals and redundant faces before adding triangles.
   Keep extra geometry only when a matched view shows a visible improvement at
   the intended viewing distance. Compare triangle counts at each affected LOD.
-- Iterate with the existing preview tools and one or two fixed camera angles
-  that expose the problem. Keep the same lighting, framing and scale. Use a
-  wireframe when it helps explain the topology. Add another model only to
-  check a distinct shape or failure case.
+- When visual review is requested, use the existing preview tools and one or
+  two fixed camera angles that expose the problem. Keep the same lighting,
+  framing and scale. Use a wireframe when it helps explain the topology.
+  Add another model only to check a distinct shape or failure case.
 - Keep review output small. Inspect focused diffs, count summaries and cropped
   or reduced previews. Avoid dumping generated meshes, full logs or batches
   of full-resolution images into the conversation.
@@ -252,8 +257,9 @@ sentences. Each header section opens with what the thing is for. No commented-ou
 code, no change logs in comments.
 
 **Platforms.** Code runs on macOS and iOS (`TARGET_OS_IOS`); `Sources/Prefix.h`
-pulls in UIKit or Cocoa. Build the iOS simulator app when you touch `App/`, `Input/`
-or anything platform-conditional.
+pulls in UIKit or Cocoa. When a build is requested for changes to `App/`,
+`Input/` or platform-conditional code, use the iOS simulator target unless
+the user requests a different destination.
 
 ## Commits
 
