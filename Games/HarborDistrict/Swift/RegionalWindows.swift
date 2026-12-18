@@ -56,20 +56,24 @@ extension ElevationBuilder {
                 return
             }
         }
+        // The integer U selects the photo. Keep the fractional UVs inside
+        // the cell, including the outer vertices of a shattered window.
+        let glassScale = Vec(repeating:0.75)
+        func photo(_ piece: WindowBay.Rect,_ at: Float) {
+            glazing(close ? 31 : CityMesh.streetWindow,piece,at,glassScale,Vec(Float(tile%6),0)+0.125)
+        }
         if !close {
-            let cell = Vec(Float(tile%8+8*(wear%2)),Float(tile/8+16*(wear/2)))
-            let grid = Vec(16,32)
             if let damage {
                 for piece in bay.panes() {
                     if damage.contains(piece) {
                         panel(batch,CityMesh.windowRecess,piece.l,piece.r,piece.b,piece.t,z)
                     } else {
-                        glazing(CityMesh.streetWindow,piece,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                        photo(piece,z)
                     }
                 }
                 bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,z-0.01) }
             } else {
-                glazing(CityMesh.streetWindow,rect,z,Vec(repeating:0.8125)/grid,(cell+0.09375)/grid)
+                photo(rect,z)
             }
             return
         }
@@ -77,7 +81,6 @@ extension ElevationBuilder {
         let pane = inset-0.008
         let exposure = ground ? (recessed ? 32 : 64) : privacy ? 58 : 45+10*(room%5)
         let shift = (plan.seed+Int(round(l*7))+Int(round(t*11))) & 7
-        let glassScale = Vec(repeating:0.75)
         let code = WindowBay.glassCode(exposure:exposure,shift:shift,wear:wear)
         let material: Int
         switch layout {
@@ -109,12 +112,12 @@ extension ElevationBuilder {
                 if damage.contains(piece) {
                     Self.splinters(batch,piece,seed) { glazingVertex($0,pane,glassScale,code) }
                 } else {
-                    if back>inset { glazing(31,piece,inset,[1,1]) }
+                    if back>inset { photo(piece,inset) }
                     glazing(45,piece,pane,glassScale,code)
                 }
             }
         } else {
-            glazing(31,rect,back,[1,1])
+            photo(rect,back)
             glazing(45,rect,pane,glassScale,code)
         }
         if layout == 0 && !balcony {
@@ -128,6 +131,9 @@ extension ElevationBuilder {
                 ledge(batch,l-0.065,r+0.065,b,0.16,0.105,reveal)
             }
         }
+        // Upper windows read as a single photographed sheet. Keep physical
+        // dividers at street level and wherever a broken pane exposes them.
+        if layout == 0 && !ground && b >= plan.street+floorHeight && damage == nil { return }
         let front = pane-0.035
         let contact: Float = 0.45
         bay.bars { bar,vertical in

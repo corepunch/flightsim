@@ -101,8 +101,21 @@ enum GlassTests {
                 let batch = CityBatch()
                 let builder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:level,
                     shell:CityBatch(),upper:batch,street:CityBatch(),broken:[:],contacts:nil)
-                builder.window(batch,bay,0,0,0)
+                builder.window(batch,bay,0,4,4)
                 let mesh = batch.mesh()!
+                // Two sheets, three returns and the five faces of the ledge.
+                // The distant window needs only its photo.
+                let triangles = mesh.groups.reduce(0) { $0 + $1.indices.count/12 }
+                precondition(triangles == (level == .flat ? 2 : depth>0 ? 20 : 14))
+                let photo = mesh.groups.first { $0.slot == (level == .flat ? CityMesh.streetWindow : 31) }!
+                mesh.vertices.withUnsafeBytes { bytes in
+                    let vertices = bytes.bindMemory(to:SIMD8<Float>.self)
+                    photo.indices.withUnsafeBytes { indices in
+                        for i in indices.bindMemory(to:UInt32.self) {
+                            precondition(Int(vertices[Int(i)][6]) == 4)
+                        }
+                    }
+                }
                 let colors = mesh.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
                 for slot in level == .close ? [31,45] : [CityMesh.streetWindow] {
                     let group = mesh.groups.first { $0.slot==slot }!
@@ -133,7 +146,7 @@ enum GlassTests {
                 let damagedBuilder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:level,
                     shell:CityBatch(),upper:damaged,street:CityBatch(),
                     broken:[bay.id(wall):[panes[0]]],contacts:nil)
-                damagedBuilder.window(damaged,bay,0,0,0)
+                damagedBuilder.window(damaged,bay,0,4,4)
                 let remaining = damaged.mesh()!
                 let vertices = remaining.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 let lighting = remaining.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
