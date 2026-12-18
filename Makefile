@@ -56,7 +56,7 @@ GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
 swift_sources = $(wildcard Games/$(1)/Swift/*.swift)
 swift_headers = $(wildcard Games/$(1)/Swift/*.h) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)
-MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-swift.o)
+MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/lib$(GAME).a)
 MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-Swift.h)
 MAC_SWIFT := xcrun --sdk macosx swiftc -sdk "$(shell xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos13.0
 MAC_LAUNCHER := $(if $(filter HarborDistrict,$(GAME)),$(NATIVE)/LaunchHarborDistrict)
@@ -67,7 +67,7 @@ all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(MAC_LAUNCHER)
 # Reuse objects only while the selected compiler and SDK match.
 $(TOOLCHAIN): FORCE
 	@mkdir -p "$(@D)"
-	@{ clang --version && xcrun --show-sdk-path; } > "$@.tmp"
+	@{ clang --version && xcrun --show-sdk-path $(if $(MAC_SWIFT_OBJECT),&& swiftc --version 2>&1); } > "$@.tmp"
 	@if cmp -s "$@.tmp" "$@"; then rm "$@.tmp"; else mv "$@.tmp" "$@"; fi
 
 # Rewritten only when the resolved packages change.
@@ -80,12 +80,15 @@ $(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $
 	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
-$(NATIVE)/games/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) $(wildcard Games/$(GAME)/Swift) Sources/Shared/Shared.h Sources/World/World.h Makefile $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
+# Keep the module intact for Swift dependency tracking. The driver batches
+# changed files, then archives exactly the current source list for the linker.
+$(NATIVE)/games/lib$(GAME).a: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) $(wildcard Games/$(GAME)/Swift) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
 	@printf '  Compiling Swift game %s\n' '$(GAME)'
-	@mkdir -p "$(@D)"
-	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -whole-module-optimization -parse-as-library -module-name $(GAME) \
+	@python3 Tools/swift-output-map.py "$(@D)/Swift" $(call swift_sources,$(GAME))
+	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -parse-as-library -module-name $(GAME) \
+		-incremental -enable-batch-mode -j 8 -emit-dependencies -output-file-map "$(@D)/Swift/outputs.json" \
 		$(call swift_bridge,$(GAME)) -emit-module-path "$(@D)/$(GAME).swiftmodule" \
-		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -c $(call swift_sources,$(GAME)) -o "$@.tmp"
+		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -emit-library -static $(call swift_sources,$(GAME)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
 ifeq ($(GAME),HarborDistrict)
