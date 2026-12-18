@@ -1,4 +1,5 @@
 import Foundation
+@testable import HarborSimulation
 
 enum FleetTests {
     static func check() throws {

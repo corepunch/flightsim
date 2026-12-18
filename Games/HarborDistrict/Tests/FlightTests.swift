@@ -1,4 +1,5 @@
 import Foundation
+@testable import HarborSimulation
 
 struct FlightChecks {
     static func check() {

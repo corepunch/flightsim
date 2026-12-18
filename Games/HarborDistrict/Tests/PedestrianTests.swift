@@ -1,4 +1,5 @@
 import Foundation
+@testable import HarborSimulation
 
 struct PedestrianTests {
     static func check() throws {

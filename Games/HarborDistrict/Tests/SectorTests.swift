@@ -1,5 +1,5 @@
 import Foundation
-import simd
+@testable import HarborSimulation
 
 enum SectorTests {
     static func check(_ world: World) {

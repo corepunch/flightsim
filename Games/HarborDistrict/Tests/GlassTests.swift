@@ -1,5 +1,5 @@
 import Foundation
-import simd
+@testable import HarborSimulation
 
 enum GlassTests {
     struct Site {
