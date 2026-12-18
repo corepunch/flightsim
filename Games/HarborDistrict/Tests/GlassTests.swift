@@ -17,6 +17,8 @@ enum GlassTests {
         // Find an accessible, subdivided opening in the actual starting district.
         for dz in -1...1 {
             for dx in -1...1 {
+                guard (0..<map.archive.grid.columns).contains(cell.x+dx),
+                      (0..<map.archive.grid.rows).contains(cell.y+dz) else { continue }
                 let key = map.archive.grid.key(cell.x+dx,cell.y+dz)
                 for plan in try map.architecture.plans(key) {
                     for wall in plan.walls {

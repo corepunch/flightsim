@@ -47,17 +47,8 @@ private final class HarborMinimap: SKNode {
     private let objective = SKShapeNode(rectOf:CGSize(width:10,height:10),cornerRadius:1)
     private let parked = SKShapeNode(rectOf:CGSize(width:7,height:7),cornerRadius:1)
     private let north = HUDLabel(size:14,weight:.heavy)
-    private let vesselMarks: [SKShapeNode]
 
     init(world: World) {
-        vesselMarks = world.fleet.vessels.map { boat in
-            let size = boat.large ? CGSize(width:5,height:11) : CGSize(width:4,height:7)
-            let mark = SKShapeNode(rectOf:size,cornerRadius:2)
-            mark.fillColor = SKColor(red:0.54,green:0.92,blue:1,alpha:1)
-            mark.strokeColor = ink
-            mark.alpha = boat.lane == nil ? 1 : 0.62
-            return mark
-        }
         super.init()
         let radius = Self.radius
         let mask = SKShapeNode(circleOfRadius:radius)
@@ -79,10 +70,6 @@ private final class HarborMinimap: SKNode {
         district.addChild(chart)
         crop.addChild(district)
 
-        for mark in vesselMarks {
-            mark.zPosition = 2
-            crop.addChild(mark)
-        }
         let arrow = CGMutablePath()
         arrow.addLines(between:[CGPoint(x:0,y:9),CGPoint(x:-6,y:-6),CGPoint(x:0,y:-3),CGPoint(x:6,y:-6)])
         arrow.closeSubpath()
@@ -109,7 +96,7 @@ private final class HarborMinimap: SKNode {
 
     func update(world: World) {
         let position = world.player.position
-        let scale: Float = world.aircraftOccupied ? 0.052 : world.vessel != nil ? 0.17 : world.currentCar != nil ? 0.32 : 0.57
+        let scale: Float = world.currentCar != nil ? 0.32 : 0.57
         let yaw = world.cameraYaw
         let ahead = forward(yaw)
         let right = Vec(-ahead.y,ahead.x)
@@ -123,23 +110,13 @@ private final class HarborMinimap: SKNode {
         north.position = point(Vec(0,-Float(Self.radius)))
 
         let visibleRadius = Float(Self.radius - 9)
-        for (index,boat) in world.fleet.vessels.enumerated() {
-            let offset = (boat.position - position) * scale
-            let mark = vesselMarks[index]
-            let show = world.captain != index && (boat.lane == nil || world.vessel != nil) && length(offset) <= visibleRadius
-            mark.isHidden = !show
-            if show {
-                mark.position = point(offset)
-                mark.zRotation = CGFloat(yaw - boat.yaw)
-            }
-        }
         parked.isHidden = true
         if world.player.activity == .onFoot, let car = world.cars.first(where:{ $0.id == world.lastCar }) {
             let offset = (car.position - position) * scale
             parked.isHidden = length(offset) > visibleRadius
             parked.position = point(offset)
         }
-        let target = world.target ?? (world.aircraftOccupied ? world.aircraft?.position : nil)
+        let target = world.target
         objective.isHidden = target == nil
         if let target {
             let offset = (target - position) * scale
@@ -203,7 +180,7 @@ private final class MissionPromptView: SKNode {
         backgroundColor = .clear
         clock.horizontalAlignmentMode = .right
         credit.horizontalAlignmentMode = .left
-        credit.show(world.layout?.credit ?? L10nString("harbor.hud.map_credit"))
+        credit.show(world.layout.credit)
         message.numberOfLines = 2
         message.lineBreakMode = .byTruncatingTail
         for node in [minimap,credit,clock,message,prompt,cameraIcon,bracket,flash] { addChild(node) }

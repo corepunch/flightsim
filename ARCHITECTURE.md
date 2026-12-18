@@ -166,8 +166,8 @@ the controls it needs and handles loss of application focus.
 
 The adapter can use native presentation APIs. Keeping the simulation
 independent of them lets a headless target exercise the same logic.
-For example, Harbor calls the shared [ShipMove](Sources/Shared/ShipMove.c)
-integrator from Swift while owning runway rules and city collision.
+Harbor exercises [street traffic and collision](Games/HarborDistrict/ARCHITECTURE.md#cars-and-street-traffic)
+through its headless simulation checks.
 
 ### Server game modules
 

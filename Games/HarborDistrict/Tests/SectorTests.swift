@@ -5,7 +5,7 @@ enum SectorTests {
     static func check(_ world: World) {
         let map = world.city
         // At this height the only possible obstruction in these cells is a building.
-        for point in [Vec(600,680),[599.99,705],[600.01,705],[530,672],[2700,0]] {
+        for point in [Vec(0,0),[99.99,205],[100.01,205],[-230,172],[310,0]] {
             let atRoof = map.buildings.contains { b in
                 b.bottom <= 13.3 && b.top + 1.3 > 12 && b.blocks(point,radius:1.3)
             }

@@ -2,27 +2,21 @@ import Foundation
 @testable import HarborSimulation
 
 enum TrafficTests {
-    private static func checkBus(_ start: Car, in world: World, dt: Float) {
+    private static func checkBus(_ start: Car, dt: Float) {
         let physics = CarPhysics()
         var vehicles = [start]
-        let obstacles = world.cars.map(\.obstacle)
         let stops = start.bus!.stops
         precondition(stops.count == 3)
         for stop in stops {
-            precondition(world.city.fixtures.contains { $0.kind == .stop && $0.center == stop.sign })
-            precondition(world.city.blocks(stop.sign,radius:0.1,travelHeight:nil))
-            let curb = Vec(-stop.direction.y,stop.direction.x)
-            precondition(world.city.bed(stop.sign)-world.city.bed(stop.sign-curb*1.1)>0.08)
             precondition(stop.reserves([stop.sign.x,stop.sign.y,bearing(stop.direction)]))
         }
         var arrivals = 0, paused = 0, opened = false
         for _ in 0..<3800 {
             let previous = vehicles[0]
             physics.step(&vehicles,dt:dt) {
-                $0.trafficControls(dt:dt,player:world.player.position,cars:obstacles)
+                $0.trafficControls(dt:dt,player:[100,100],cars:[])
             }
             let car = vehicles[0], run = car.bus!
-            precondition(world.clear(car.position,radius:car.model.halfSize.x))
             if run.dwell > 0 {
                 precondition(car.speed == 0 && car.position == previous.position)
                 if paused == 0 {
@@ -59,22 +53,30 @@ enum TrafficTests {
             moving.position = [parked.model.halfSize.x+moving.model.halfSize.y+0.15,0]
             precondition(!moving.overlaps(parked))
         }
-        let data = try Data(contentsOf:HarborData.dataDirectory().appendingPathComponent("missions.json"))
+        let data = try HarborData.missions()
         let world = try World(content:data)
         let dt: Float = 1/30
         let physics = CarPhysics()
-        precondition(world.city.buses.count == 2)
-        for (i,bus) in world.city.buses.enumerated() where i%count == shard {
-            precondition(world.cars.contains { $0.id == bus.id && $0.bus != nil })
-            checkBus(bus,in:world,dt:dt)
+        let moving = world.cars.filter { $0.flow != nil }
+        precondition(!moving.isEmpty)
+        for car in moving {
+            guard case .patrol(let path) = car.objective, let flow = path.flow else { preconditionFailure() }
+            precondition(path.route == world.city.routes.flows[flow].points)
+            precondition(world.city.contains(car.position,margin:0))
         }
-        let obstacles = world.cars.map(\.obstacle)
-        let starts = world.cars.enumerated().compactMap { i,car in
-            car.bus == nil && car.objective != .wait && i%count == shard ? car : nil
+        // Open through routes terminate at the map boundary. Use a closed
+        // circular fixture for a complete lap and repeated bus stops.
+        let route = (0..<64).map { forward(Float($0)*Float.pi/32)*32 }
+        let nose = normalize(route[1]-route[0])
+        let models = try CarModel.buses(in:HarborData.dataDirectory().appendingPathComponent("Vehicles"))
+        for (i,model) in models.enumerated() where i%count == shard {
+            let run = try BusRun(route:route,signs:[8,28,48].map { route[$0]*0.92 },model:model)
+            checkBus(Car(id:model.id,position:route[0]+nose*model.rearOffset,yaw:bearing(nose),
+                         style:i,model:model,objective:.patrol(Patrol(route:route,speed:8.5,next:1)),bus:run),dt:dt)
         }
+        let starts = [Car(id:"lap",position:route[0]+nose*CarModel.sedan.rearOffset,yaw:bearing(nose),
+                          style:shard,objective:.patrol(Patrol(route:route,speed:8+Float(shard),next:1)))]
 
-        // Step the independent laps in a single scene. Each driver sees the
-        // original parked obstacles, regardless of the other drivers' progress.
         struct Lap {
             let start: Car
             var remaining: Int
@@ -90,7 +92,7 @@ enum TrafficTests {
         while !running.isEmpty {
             let before = running
             physics.step(&running,dt:dt) {
-                $0.trafficControls(dt:dt,player:world.player.position,cars:obstacles)
+                $0.trafficControls(dt:dt,player:[100,100],cars:[])
             }
             for i in running.indices.reversed() {
                 let previous = before[i], car = running[i]
@@ -101,7 +103,7 @@ enum TrafficTests {
                 precondition(car.speed > 0 && abs(car.speed-previous.speed) < 4*dt,"speed \(car.id) \(car.position) \(car.speed) from \(previous.speed)")
                 precondition(abs(car.steering-previous.steering) <= 1.51*dt)
                 precondition(abs(turn) < 1.2*dt && abs(turn)*car.speed < 5*dt,"Turn too fast \(car.id) \(car.position) @ \(car.speed) / \(turn/dt)")
-                precondition(world.clear(car.position,radius:1.04),"Traffic left its lane \(car.id) \(car.position)")
+                precondition(abs(length(car.position)-32)<1.04,"Traffic left its lane")
                 let lap = laps[i]
                 if abs(lap.heading) >= 2 * .pi - 0.01 && distance(car.position,lap.start.position) < 3 {
                     precondition(lap.peak > 7)

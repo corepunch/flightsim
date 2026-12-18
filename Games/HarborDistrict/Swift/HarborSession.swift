@@ -15,16 +15,14 @@ final class HarborSession: NSObject {
     private let overlay: HUD
     private var accumulator: Float = 0
     private var pending = Intent()
-    private var demo = false
-    private var demoTime: Float = 0
     private let fixedStep: Float = 1/60
 
-    @objc(initWithMissionData:mapDirectory:scene:camera:parent:worldScene:)
-    init?(missionData: Data, mapDirectory: URL?, scene: SCNScene, camera: SCNNode, parent: SCNNode, worldScene: WorldScene) {
+    @objc(initWithMapDirectory:scene:camera:parent:worldScene:)
+    init?(mapDirectory: URL?, scene: SCNScene, camera: SCNNode, parent: SCNNode, worldScene: WorldScene) {
         do {
             try HarborData.selectMap(mapDirectory)
             _ = try ArchitecturePhotos.mapImages.get()
-            world = try World(content:missionData)
+            world = try World(content:HarborData.missions())
             if world.city.elevatedRail != nil { _ = try RailCoachArt.loaded.get() }
         }
         catch {
@@ -38,7 +36,6 @@ final class HarborSession: NSObject {
     }
 
     @objc var hud: SKScene { overlay }
-    @objc var aircraftOccupied: Bool { world.aircraftOccupied }
     @objc func loadQuestPack(_ data: Data) -> Bool {
         do { try world.installQuestPack(data); return true }
         catch {
@@ -46,13 +43,6 @@ final class HarborSession: NSObject {
             return false
         }
     }
-    @objc func enableDemo() {
-        guard world.elapsed == 0, let aircraft = world.aircraft else { return }
-        demo = true
-        world.player.position = aircraft.position + Vec(2.4,1)
-        world.cameraYaw = aircraft.yaw
-    }
-
     @objc(tick:moveX:moveY:lookX:lookY:deltaX:deltaY:gas:brake:interact:photo:shutter:jump:viewport:)
     func tick(_ dt: Float,moveX: Float,moveY: Float,lookX: Float,lookY: Float,
               deltaX: Float,deltaY: Float,gas: Float,brake: Float,interact: Bool,photo: Bool,shutter: Bool,
@@ -72,19 +62,7 @@ final class HarborSession: NSObject {
         pending.brake = brake
         var elapsed: Float = 0
         while accumulator >= fixedStep {
-            var frameIntent = pending.consume()
-            if demo, let aircraft = world.aircraft {
-                if demoTime == 0 {
-                    frameIntent = Intent(interact:true)
-                } else {
-                    let altitude = aircraft.height
-                    let pitch = clamp((19-altitude)*0.13,0,0.64)
-                    let heading: Float = aircraft.grounded || altitude < 8 ? HarborRunway.heading : HarborRunway.heading+0.26
-                    frameIntent = Intent(move:Vec(clamp(shortAngle(heading-aircraft.yaw)*2.5,-1,1),pitch),gas:1)
-                }
-                demoTime += fixedStep
-            }
-            let effect = world.tick(frameIntent,dt:fixedStep,aspect:aspect)
+            let effect = world.tick(pending.consume(),dt:fixedStep,aspect:aspect)
             capture = capture || effect.photoTaken
             accumulator -= fixedStep
             elapsed += fixedStep

@@ -14,10 +14,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 # Cache the standalone authoring tool by compiler and source content.
 # Neither quest source nor output is a compile dependency.
-runtime=($(make -s -C "$root" -f Games/HarborDistrict/Tests/Checks.mk sources))
-sources=("${runtime[@]}"
-    "$game/Tools/CookQuests.swift" "$game/Swift/SimulationBridge.h"
-    "$game/Swift/FlightBridge.h" "$game/Swift/BuildingAO.h"
+sources=("$game/Swift/Mission.swift" "$game/Swift/World.swift" "$game/Swift/Flight.swift" "$game/Swift/DistrictDefinition.swift"
+    "$game/Tools/CookQuests.swift" "$game/Swift/FlightBridge.h"
     "$root/Sources/Shared/ShipMove.c" "$root/Sources/Shared/Shared.h" "$game/Tools/cook-quests.sh")
 key="$({
     xcrun swiftc --version 2>&1
@@ -27,8 +25,8 @@ key="$({
 tool="$cache/cook-$key"
 if [[ ! -x "$tool" ]]; then
     xcrun clang -O2 -c "$root/Sources/Shared/ShipMove.c" -I "$root/Sources/Shared" -o "$scratch/flight.o"
-    xcrun swiftc -module-cache-path "$cache/ModuleCache" -j4 -Onone -framework JavaScriptCore -import-objc-header "$game/Swift/SimulationBridge.h" \
-        "${runtime[@]}" \
+    xcrun swiftc -O -framework JavaScriptCore -import-objc-header "$game/Swift/FlightBridge.h" \
+        "$game/Swift/Mission.swift" "$game/Swift/World.swift" "$game/Swift/Flight.swift" "$game/Swift/DistrictDefinition.swift" \
         "$game/Tools/CookQuests.swift" "$scratch/flight.o" -o "$scratch/cook"
     mv -f "$scratch/cook" "$tool"
 fi
@@ -46,7 +44,7 @@ out = Path(destination)
 if out.resolve() in (Path(source).resolve(), Path(stock).resolve()):
     sys.exit("Quest pack: output may not replace its script or the stock campaign")
 try:
-    result = subprocess.run([tool, str(Path(source).resolve()), stock], cwd=Path(stock).parents[3], stdout=subprocess.PIPE, timeout=3, check=False)
+    result = subprocess.run([tool, source, stock], stdout=subprocess.PIPE, timeout=3, check=False)
 except subprocess.TimeoutExpired:
     sys.exit("Quest pack: JavaScript did not finish in three seconds")
 if result.returncode:

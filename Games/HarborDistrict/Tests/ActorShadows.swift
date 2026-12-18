@@ -6,19 +6,19 @@ import AppKit
 @main struct ReviewActorShadows {
     static func main() throws {
         let out = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
-        let w = try World(content: Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json")))
+        let w = try World(content: HarborData.missions())
         let v = CityRenderer(world:w)
         let r = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
         r.scene=v.scene
         r.pointOfView=v.camera
         w.npcs.removeAll()
         w.cars.removeSubrange(1..<w.cars.count)
-        w.cars[0].position=Vec(588.6,651.5)
+        w.cars[0].position=Vec(437.6,62)
         w.cars[0].yaw = .pi/2
-        w.player.position=Vec(590.4,653.3)
+        w.player.position=Vec(439.4,63.8)
         w.photoMode=false
         v.update(world:w,dt:0)
-        let eye=SIMD3<Float>(590.6,5.9,658.1), focus=SIMD3<Float>(588.2,4.32,651.5)
+        let eye=SIMD3<Float>(439.6,2.9,68.6), focus=SIMD3<Float>(437.2,1.32,62)
         v.camera.simdPosition=eye
         v.camera.simdLook(at:focus,up:[0,1,0],localFront:[0,0,-1])
         v.camera.camera?.fieldOfView=47

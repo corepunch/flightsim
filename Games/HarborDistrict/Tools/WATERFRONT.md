@@ -1,51 +1,7 @@
-# Harbor waterfront inventory
+# Waterfront art studies
 
-Use the [map workflow](WATERFRONT-MAPS.md) to compare Harbor with the two
-Los Santos beaches at one scale. Run the [road generator](../STREETS.md)
-when adjusting the access routes.
-
-## What is on the map
-
-Counts describe the resolved starting layout. Each placed object counts
-once, including models that have two levels of detail.
-
-| Area | Distinct designs and current use |
-|---|---|
-| Six [beaches](../Swift/Coast.swift) | One parasol in two canvas colours, 16 red and eight blue. Nineteen have towels. Five have a pair of loungers, one low and one raised. The west beach keeps its towels. |
-| Picnic areas | One uncovered table with integrated benches, three on the northwest beach, three on the east beach and two at the island stops. |
-| [Pier approaches](../Swift/Fleet.swift) | Two [Scener piers](#pier-decks) with capped posts and a life ring beside each approach. A launch and a liner start next to the piers. |
-| Shore planting | Three variants each of palms, trees and shrubs. The mainland and island have 27 palms, 16 broad trees and 75 shrubs. |
-| [Street furniture](../Swift/DistrictDefinition.swift) | Eight benches across three designs, eight bins across two designs and 30 lamps. All sit inside the street grid. The two pier-style benches are on the avenue at (−5.99, −74.70) and (−5.99, 69.30) metres. |
-| Signed waterfront businesses | Two hotels, two restaurants and two real estate offices. The shop signs face the approach streets. |
-
-The sand starts at the city boundary, 120 m from the centre on either
-axis. The outermost streetlamp centre is at 90.03 m. The closest street
-bench to the sand is 45.3 m inland. The picnic seats serve two local
-groups, leaving long stretches without a seaward-facing bench. The
-western runway occupies x = −115.5 to −102.5 m for z = −108 to 108 m.
-Keep that approach clear.
-
-## Pier furniture
-
-The launch and liner serve as boarding jetties. Their dimensions follow
-the small jetty references below. Santa Maria and Verona are large public
-piers whose approaches alone occupy much of a Harbor street block. Use
-their furniture mix and keep the boarding areas clear.
-
-| Location | Benches | Lights | Life rings |
-|---|---:|---:|---:|
-| Santa Maria deck | 15 | 43 | 5 |
-| Verona deck | 27 | 26 | 19 |
-| Harbor launch, 22 × 3.2 m | 1 | 2 | 1 |
-| Harbor liner, 29 × 4 m | 2 | 3 | 1 |
-
-The two additional rings on sand belong to the approaches. The decks
-reuse the Scener pier bench and life ring from the street kit. The new
-[bollard light](PIER-LIGHT.md) uses 56 triangles nearby and 26 at distance.
-Each placement uses a distance along the pier and an offset from the edge.
-The deck profile supplies its height. Foot collision follows the model's
-oriented footprint. Test walking down the centre and getting off both
-ships after moving a prop.
+The following stand-alone Scener studies live in the art library outside
+the app. They have no world placement, collision or boarding role.
 
 ## Pier decks
 
@@ -69,9 +25,8 @@ close and 232 at distance.
 
 Run `python3 -B Tools/pack_piers.py` from Games/HarborDistrict after editing.
 The cooker writes both meshes and extracts the walking surface from the
-near decks into [decks.json](../Data/Waterfront/decks.json). Add `--check`
-to verify all three files. The street prop review compares foot heights to
-the rendered triangles and captures both approaches at both distances.
+near decks into [decks.json](../Art/Waterfront/decks.json). Add `--check`
+to verify all three files.
 
 ### San Andreas jetty reference
 

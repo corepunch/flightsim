@@ -373,19 +373,19 @@ import CoreGraphics
             }
         }
 
-        let world = try World(content: Data(contentsOf:URL(fileURLWithPath:base + "missions.json")))
+        let world = try World(content: HarborData.missions())
         let renderer = CityRenderer(world:world)
         world.photoMode = true
         renderer.update(world:world,dt:0)
-        let roots = renderer.scene.rootNode.childNodes(passingTest: { node,_ in
-            node.name == "Vehicle:near"
-        }).compactMap { $0.parent }
-        let routes = world.city.routes
-        precondition(roots.count == world.cars.count && roots.count == World.questCarIDs.count + routes.drives.count + routes.parked.count + world.city.buses.count)
-        // The scene and vehicle nodes are mounted. Moving the test
-        // camera between spawns only needs the dynamic vehicle pass.
+        precondition(world.cars.contains { $0.flow != nil } && world.cars.contains { $0.id == "parked-0" })
+        // Through traffic outside the camera radius has no mounted model.
         renderer.worldScene.renderer = nil
         for car in world.cars {
+            world.player.position = car.position + Vec(0,5)
+            renderer.update(world:world,dt:0)
+            let roots = renderer.scene.rootNode.childNodes(passingTest: { node,_ in
+                node.name == "Vehicle:near"
+            }).compactMap { $0.parent }
             let root = roots.first {
                 Vec($0.simdPosition.x,$0.simdPosition.z) == car.position
             }!

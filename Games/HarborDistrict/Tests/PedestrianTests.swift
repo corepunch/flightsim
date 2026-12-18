@@ -3,7 +3,7 @@ import Foundation
 
 struct PedestrianTests {
     static func check() throws {
-        let missions = try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
+        let missions = try HarborData.missions()
         checkVisibility()
         checkTurns()
         checkThroughTraffic()
@@ -11,9 +11,11 @@ struct PedestrianTests {
         try checkCarCamera()
         try checkJump(missions)
         try checkApproach()
-        try checkCoast(missions)
         let world = try World(content:missions)
-        let walkerIndex = world.npcs.firstIndex { $0.objective != .wait }!
+        let walkerIndex = world.npcs.firstIndex {
+            if case .patrol(let path) = $0.objective { return !path.waiting }
+            return false
+        }!
         let walkerID = world.npcs[walkerIndex].id
         let startingObjective = world.npcs[walkerIndex].objective
         guard case .patrol = startingObjective else { preconditionFailure("Missing patrol") }
@@ -41,7 +43,7 @@ struct PedestrianTests {
         precondition(world.npcs[reorderedIndex].objective == startingObjective)
 
         world.npcs[reorderedIndex].react(.talking)
-        world.npcs[reorderedIndex].enter(.riding("kuruma"),at:.zero)
+        world.npcs[reorderedIndex].enter(.riding("parked-0"),at:.zero)
         precondition(world.npcs[reorderedIndex].reaction == nil && world.npcs[reorderedIndex].gait == .idle)
 
         let talkContent = Data("""
@@ -50,6 +52,7 @@ struct PedestrianTests {
         ]}]
         """.utf8)
         let talkWorld = try World(content:missions)
+        talkWorld.npcs = [Pedestrian(id:"eight-ball",position:[437.6,58],appearance:.local)]
         try talkWorld.installQuestPack(talkContent)
         let eightBall = talkWorld.npcs.first { $0.id == "eight-ball" }!
         talkWorld.player.position = eightBall.position+Vec(1,0)
@@ -60,6 +63,8 @@ struct PedestrianTests {
         precondition(talkWorld.npcs.first { $0.id == "eight-ball" }?.reaction?.kind == .talking)
 
         let bumpWorld = try World(content:missions)
+        bumpWorld.npcs = [Pedestrian(id:"eight-ball",position:[437.6,58],appearance:.local)]
+        bumpWorld.cars.removeAll()
         let contactIndex = bumpWorld.npcs.firstIndex { $0.id == "eight-ball" }!
         let contactPosition = bumpWorld.npcs[contactIndex].position
         bumpWorld.cameraYaw = .pi
@@ -125,7 +130,7 @@ struct PedestrianTests {
         precondition(walker.visiblePosition(from:[4,2,71],height:unexpectedHeight()) == nil)
         precondition(walker.visiblePosition(from:[4,66,7],height:2) == nil)
         precondition(walker.visiblePosition(from:[4,2,70],height:2) == [4,2,7])
-        walker.enter(.riding("kuruma"),at:.zero)
+        walker.enter(.riding("parked-0"),at:.zero)
         precondition(walker.visiblePosition(from:.zero,height:unexpectedHeight()) == nil)
     }
 
@@ -210,7 +215,11 @@ struct PedestrianTests {
     private static func checkJump(_ missions: Data) throws {
         let world = try World(content:missions)
         let dt: Float = 1/60
-        let start = world.player.position
+        let start = Vec(437.6,58)
+        world.player.position = start
+        world.cameraYaw = 0
+        world.cars = [Car(id:"parked-0",position:[437.6,64],style:1),
+                      Car(id:"other",position:[437.6,76],style:2)]
         var space = Intent(shutter:true,jump:true)
         let tap = space.consume()
         precondition(!space.consume().jump && !space.shutter)
@@ -236,7 +245,7 @@ struct PedestrianTests {
         let tracks = try CarTransition.tracks.get()
         world.player.position = world.cars[0].worldPoint(tracks[.left]!.stance)
         _ = world.tick(Intent(interact:true),dt:dt)
-        precondition(world.carTransition?.id == "kuruma" && world.occupiedCar == nil)
+        precondition(world.carTransition?.id == "parked-0" && world.occupiedCar == nil)
         let car = world.cars[0]
         world.cars.reverse()
         var opened = false, closed = false
@@ -277,7 +286,7 @@ struct PedestrianTests {
         precondition(deepest < left-0.005 && left < right-0.003 && right < 0)
         // 120 kg on four 46.4 kN/m springs gives 6.34 mm mean compression.
         precondition(abs(settled.columns.3.y + 0.00634)<0.002)
-        precondition(world.occupiedCar == "kuruma" && world.player.jump == nil)
+        precondition(world.occupiedCar == "parked-0" && world.player.jump == nil)
         let stance = car.worldPoint(tracks[.left]!.stance)
         let rightStance = car.worldPoint(tracks[.right]!.stance)
         world.cars.append(Car(id:"left-blocker",position:stance,style:1))
@@ -340,31 +349,5 @@ struct PedestrianTests {
         print("PASS: Passenger-side entry reaches the driver's seat and provides an exit when the left door is blocked.")
         print("PASS: Driver exits through the hinged door and the unloaded suspension settles.")
         print("PASS: stationary and moving jumps land once, retain collision and preserve the photo shutter.")
-    }
-
-    private static func checkCoast(_ missions: Data) throws {
-        let w = try World(content:missions)
-        for route in w.city.routes.walks {
-            precondition(route.allSatisfy { w.clear($0,radius:0.38) })
-        }
-        let use = Intent(interact:true)
-        func step(_ intent:Intent,_ times:Int = 1) {
-            for _ in 0..<times { _ = w.tick(intent,dt:1/30) }
-        }
-        precondition(!w.canRest && !w.swimming)
-        w.player.position = HarborRunway.start + HarborRunway.along*15
-        precondition(w.canRest)
-        step(use)
-        precondition(w.resting)
-        step(Intent(move:[0,1]))
-        precondition(!w.resting)
-        w.player.position = [2700,0]
-        w.cameraYaw = 0
-        step(Intent(jump:true))
-        precondition(w.player.jump == nil && w.swimming)
-        step(Intent(move:[1,0]),90)
-        precondition(abs(w.player.position.x-2706)<0.02 && w.swimming)
-        precondition(!w.clear([2700,0],radius:1) && !w.canRest)
-        print("PASS: dry foot patrols, mapped sand, swimming and submerged driving exclusion.")
     }
 }

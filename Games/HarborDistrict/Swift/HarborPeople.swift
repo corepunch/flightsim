@@ -185,25 +185,24 @@ final class HarborPedestrian {
         }
     }
 
-    private var shorePose: ShorePose?
+    private var punchPose: PunchPose?
 
     func apply(gait: Pedestrian.Gait, speed: Float, jump: Pedestrian.Jump? = nil,
-               swing: Pedestrian.Swing? = nil, driver: CarTransition.Pose? = nil, dt: Float = 0,
-               swim: Float = 0, sitting: Bool = false, time: Float = 0, helm: Float? = nil) {
-        if swim > 0 || sitting || helm != nil || swing != nil {
-            if shorePose == nil {
+               swing: Pedestrian.Swing? = nil, driver: CarTransition.Pose? = nil, dt: Float = 0) {
+        if let swing {
+            if punchPose == nil {
                 for motion in players.keys { skeleton.removeAnimation(forKey:key(motion)) }
                 players.removeAll()
                 weights.removeAll()
                 current = nil
-                shorePose = ShorePose(skeleton)
+                punchPose = PunchPose(skeleton)
             }
-            shorePose?.pose(swim:swim,moving:min(1,speed/2),sitting:sitting,time:time,helm:helm,swing:swing)
+            punchPose?.pose(swing)
             return
         }
-        if let shorePose {
-            shorePose.restore()
-            self.shorePose = nil
+        if let punchPose {
+            punchPose.restore()
+            self.punchPose = nil
         }
         let (ground,rate) = motions.playback(for:gait,speed:speed,scale:node.simdScale.x)
         let motion: Motion = driver.map { .car($0.side,$0.direction) } ?? (jump == nil ? ground : .jump)
@@ -237,11 +236,9 @@ final class HarborPedestrian {
     }
 }
 
-/// The imported rig faces +Z, with straight arms along ±X. Keep the head above
-/// water as the hips pitch forward and the arms sweep out and recover.
-private final class ShorePose {
+/// Temporarily override locomotion while throwing a punch.
+private final class PunchPose {
     private var joints = [String:(node:SCNNode,rest:simd_quatf)]()
-    private var punching = false
 
     init(_ skeleton: SCNNode) {
         skeleton.enumerateChildNodes { node,_ in
@@ -253,66 +250,27 @@ private final class ShorePose {
         for joint in joints.values { joint.node.simdOrientation = joint.rest }
     }
 
-    func pose(swim: Float, moving: Float, sitting: Bool, time: Float, helm: Float?, swing: Pedestrian.Swing?) {
-        func bend(_ name: String,_ angle: Float) {
-            joints[name]?.node.simdOrientation = simd_quatf(angle:angle,axis:[1,0,0])
-        }
-        if punching != (swing != nil) {
-            restore()
-            punching = swing != nil
-        }
-        if let swing {
-            let reach = swing.extensionRatio
-            let turn = 0.48*reach
-            let twist = simd_quatf(angle:turn,axis:[0,1,0])
-            joints["Spine"]?.node.simdOrientation = twist * simd_quatf(angle:0.16*reach,axis:[1,0,0])
-            joints["Head"]?.node.simdOrientation = twist.inverse
-            for (prefix,side) in [("Left",Float(1)),("Right",Float(-1))] {
-                let t: Float = side<0 ? reach : 0
-                let aim = SIMD3<Float>(0.22*side,-0.83+0.78*t,0.22+0.78*t)
-                let arm = simd_quatf(from:SIMD3<Float>(side,0,0),to:simd_normalize(aim))
-                let bend = simd_quatf(angle:-1.22*(1-t),axis:[1,0,0])
-                joints[prefix+"Arm"]?.node.simdOrientation = twist.inverse * arm
-                joints[prefix+"ForeArm"]?.node.simdOrientation = arm.inverse * bend * arm
-                for finger in ["Index","Middle","Ring","Pinky"] {
-                    for i in 1...3 {
-                        let name = prefix+"Hand"+finger+String(i)
-                        if let joint = joints[name] {
-                            joint.node.simdOrientation = joint.rest * simd_quatf(angle:-side*1.1,axis:[0,0,1])
-                        }
+    func pose(_ swing: Pedestrian.Swing) {
+        let reach = swing.extensionRatio
+        let turn = 0.48*reach
+        let twist = simd_quatf(angle:turn,axis:[0,1,0])
+        joints["Spine"]?.node.simdOrientation = twist * simd_quatf(angle:0.16*reach,axis:[1,0,0])
+        joints["Head"]?.node.simdOrientation = twist.inverse
+        for (prefix,side) in [("Left",Float(1)),("Right",Float(-1))] {
+            let t: Float = side<0 ? reach : 0
+            let aim = SIMD3<Float>(0.22*side,-0.83+0.78*t,0.22+0.78*t)
+            let arm = simd_quatf(from:SIMD3<Float>(side,0,0),to:simd_normalize(aim))
+            let bend = simd_quatf(angle:-1.22*(1-t),axis:[1,0,0])
+            joints[prefix+"Arm"]?.node.simdOrientation = twist.inverse * arm
+            joints[prefix+"ForeArm"]?.node.simdOrientation = arm.inverse * bend * arm
+            for finger in ["Index","Middle","Ring","Pinky"] {
+                for i in 1...3 {
+                    let name = prefix+"Hand"+finger+String(i)
+                    if let joint = joints[name] {
+                        joint.node.simdOrientation = joint.rest * simd_quatf(angle:-side*1.1,axis:[0,0,1])
                     }
                 }
             }
-            return
-        }
-        let cycle = time*4.5
-        let reach = (1+cos(cycle))*0.5
-        let stroke = swim*moving
-        let pitch: Float = sitting ? -0.15 : swim*0.14 + stroke*(0.95+0.12*reach)
-        bend("Hips",pitch)
-        bend("Spine",sitting ? 0.13 : -pitch*0.18)
-        bend("Neck",sitting ? 0.08 : -pitch*0.63)
-        bend("Head",sitting ? 0 : -pitch*0.12)
-        for (prefix,side) in [("Left",Float(1)),("Right",Float(-1))] {
-            let kick = side*sin(cycle*2)*stroke
-            bend(prefix+"UpLeg",sitting ? -1.97 : -0.27*swim+kick*0.27)
-            bend(prefix+"Leg",sitting ? 0.84 : 0.34*swim-kick*0.26)
-            bend(prefix+"Foot",sitting ? -0.32 : swim*0.52)
-            if let helm {
-                let grip = SIMD3<Float>(side*0.08,-0.36+side*helm*0.14,0.52)
-                joints[prefix+"Arm"]?.node.simdOrientation = simd_quatf(from:[side,0,0],to:simd_normalize(grip))
-                joints[prefix+"ForeArm"]?.node.simdOrientation = simd_quatf(angle:-side*0.36,axis:[0,1,0])
-                continue
-            }
-            let spread = 0.72 - 0.59*cos(cycle) + 0.21*sin(cycle)
-            let idle = SIMD3<Float>(side*0.76,-0.36+0.11*sin(cycle),0.28)
-            let pull = SIMD3<Float>(side*spread,-0.18-0.18*sin(cycle),reach*1.6-0.46)
-            let arm: SIMD3<Float> = sitting ? [0.19*side,-1,-0.38] :
-                simd_mix([side*0.17,-1,0],simd_mix(idle,pull,SIMD3(repeating:moving)),SIMD3(repeating:swim))
-            let local = simd_quatf(angle:-pitch*0.82,axis:[1,0,0]).act(simd_normalize(arm))
-            joints[prefix+"Arm"]?.node.simdOrientation = simd_quatf(from:[side,0,0],to:local)
-            let flex: Float = sitting ? 0.17 : 0.27+stroke*(1-reach)*1.02
-            joints[prefix+"ForeArm"]?.node.simdOrientation = simd_quatf(angle:-side*flex,axis:[0,1,0])
         }
     }
 }
