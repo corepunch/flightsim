@@ -17,7 +17,7 @@ The cooker reads these sources offline. Only the packed atlas ships with each me
 - [`jackets.jpg`](jackets.jpg) has one column per appearance. Its three rows
   provide the coat front, coat back, and sleeves. Align the zip or button
   strip, opening and collar with the UV guide. When the cut changes, move
-  the matching landmarks in `COLLARS` in the [jacket builder](../../Tools/harbor_character_art.py).
+  the matching landmarks in `COLLARS` in the [jacket builder](../../Tools/Characters/harbor_character_art.py).
 - [`trousers.jpg`](trousers.jpg) has one column per appearance. Each row
   covers a pair of legs. The fly and the seam between the rear pockets
   mark the centre of the front and back panels respectively.
@@ -45,13 +45,13 @@ Each count includes a 300-triangle head and two
 share normals and weights at the UV seam. The shoes mirror the side
 profile across the tongue and share vertices along the sole.
 
-The UV guides in [`UV/`](UV/) show the head and body islands at twice
+The UV guides in [`UV/`](UV) show the head and body islands at twice
 the packed resolution. Regenerate them
 from the canonical Mixamo bind skeleton when its geometry or UV layout
 changes.
 
 ```sh
-python3 Games/HarborDistrict/Tools/harbor_uv_guide.py \
+python3 Games/HarborDistrict/Tools/Characters/harbor_uv_guide.py \
   /path/to/idle-male.bvh Games/HarborDistrict/Art/CharacterPortraits/UV
 ```
 

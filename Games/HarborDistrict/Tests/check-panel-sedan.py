@@ -11,12 +11,12 @@ import unittest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/"Tools"))
+sys.path.insert(0,str(ROOT/"Tools/Vehicles"))
 from panel_car import box_asset as cooker, layout, vectors
 from panel_car.box import belt_lift
 from panel_car.box_paint import TILES
 import panel_car_wheels
-atlas_module = importlib.util.spec_from_file_location("atlas_cooker",ROOT/"Tools/cook-panel-car-atlas.py")
+atlas_module = importlib.util.spec_from_file_location("atlas_cooker",ROOT/"Tools/Vehicles/cook-panel-car-atlas.py")
 atlas_cooker = importlib.util.module_from_spec(atlas_module)
 atlas_module.loader.exec_module(atlas_cooker)
 
@@ -308,7 +308,7 @@ class PanelSedan(unittest.TestCase):
         atlas_target=target.with_name(spec["atlas"])
         with tempfile.TemporaryDirectory() as dest:
             rebake=Path(dest)/atlas_target.name
-            atlas_cooker.cook(ROOT/"Tools/VehicleSource/PanelMaterials",rebake)
+            atlas_cooker.cook(ROOT/"Tools/Vehicles/VehicleSource/PanelMaterials",rebake)
             self.assertEqual(rebake.read_bytes(),atlas_target.read_bytes())
             for name in ("Shared/upholstery.jpg","Shared/window-trim.png","Shared/impact.png"):
                 self.assertEqual((Path(dest)/name).read_bytes(),(target.parent/name).read_bytes())

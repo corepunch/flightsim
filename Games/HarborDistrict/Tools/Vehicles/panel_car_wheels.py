@@ -140,4 +140,4 @@ def cook(directory):
 
 
 if __name__=="__main__":
-    cook(Path(__file__).resolve().parents[1]/"Data/Vehicles/Shared/Wheels")
+    cook(Path(__file__).resolve().parents[2]/"Data/Vehicles/Shared/Wheels")

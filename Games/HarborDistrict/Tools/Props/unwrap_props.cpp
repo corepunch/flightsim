@@ -1,6 +1,6 @@
 // Offline xatlas bridge. The caller retains shading splits and material attributes
 // so we return one chart and one coordinate per input triangle corner.
-#include "ThirdParty/xatlas/xatlas.h"
+#include "../ThirdParty/xatlas/xatlas.h"
 #include <algorithm>
 #include <cstdio>
 #include <memory>

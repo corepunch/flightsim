@@ -5,8 +5,8 @@ the app. They have no world placement, collision or boarding role.
 
 ## Pier decks
 
-The [launch](Scener/prefabs/coast/launchPier.blk) and
-[liner](Scener/prefabs/coast/linerPier.blk) each use one continuous deck.
+The [launch](../Scener/prefabs/coast/launchPier.blk) and
+[liner](../Scener/prefabs/coast/linerPier.blk) each use one continuous deck.
 The top is a strip of triangles between two straight edges in plan.
 Vary the left and right heights independently by up to 4 cm and keep both
 ends level. Each diagonal goes from the right corner of the seaward row
@@ -18,14 +18,14 @@ the 25 cm joints and fades them as they approach pixel size.
 | Launch | 4 | 6 / 2 | 172 / 92 |
 | Liner | 6 | 12 / 4 | 268 / 140 |
 
-At 38 m the [posts](Scener/piers.xml) keep their positions and height.
+At 38 m the [posts](../Scener/piers.xml) keep their positions and height.
 A painted top face replaces each cap. Both levels share three material
 sections and the same photo. Together the piers use 440 triangles up
 close and 232 at distance.
 
-Run `python3 -B Tools/pack_piers.py` from Games/HarborDistrict after editing.
+Run `python3 -B Tools/Props/pack_piers.py` from Games/HarborDistrict after editing.
 The cooker writes both meshes and extracts the walking surface from the
-near decks into [decks.json](../Art/Waterfront/decks.json). Add `--check`
+near decks into [decks.json](../../Art/Waterfront/decks.json). Add `--check`
 to verify all three files.
 
 ### San Andreas jetty reference

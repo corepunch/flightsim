@@ -4,13 +4,14 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-let base = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+let tools = URL(fileURLWithPath:#filePath).deletingLastPathComponent()
+let base = tools.deletingLastPathComponent().deletingLastPathComponent()
 let atlas = CGContext(data:nil,width:512,height:1024,bitsPerComponent:8,bytesPerRow:0,
                       space:CGColorSpace(name:CGColorSpace.sRGB)!,
                       bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
 atlas.interpolationQuality = .high
 func place(_ name:String,_ start:Int,_ rows:[Int],_ split:[Int]) {
-    let source = base.appendingPathComponent("Tools/VehicleSource/Logos/\(name).png")
+    let source = tools.appendingPathComponent("VehicleSource/Logos/\(name).png")
     let sheet = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(source as CFURL,nil)!,0,nil)!
     for r in split.indices {
         for col in 0...1 {

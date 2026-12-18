@@ -13,7 +13,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Tools"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Tools/Characters"))
 from harbor_atlas import PAD, PANELS, SIZE
 
 

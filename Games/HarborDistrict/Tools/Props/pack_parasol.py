@@ -9,7 +9,7 @@ from prop_geometry import PREFABS, cross, dot, objects, sub
 from prop_bake import DENSITY, Level, compile_visibility
 from pack_street_props import cook
 
-OUT = Path(__file__).resolve().parents[1]/'Art/Coast/parasol.hprop'
+OUT = Path(__file__).resolve().parents[2]/'Art/Coast/parasol.hprop'
 
 
 def surface(name, faces):

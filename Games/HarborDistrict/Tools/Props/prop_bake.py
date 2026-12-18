@@ -147,7 +147,7 @@ def compile_baker(folder):
     src = Path(__file__).parent
     flags = ['clang++','-std=c++17','-O3']
     subprocess.run(flags+['-DXA_MULTITHREADED=0',src/'unwrap_props.cpp',
-                          src/'ThirdParty/xatlas/xatlas.cpp','-o',exe.with_name('unwrap-props')],check=True)
+                          src.parent/'ThirdParty/xatlas/xatlas.cpp','-o',exe.with_name('unwrap-props')],check=True)
     return exe
 
 

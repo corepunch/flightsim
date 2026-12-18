@@ -9,7 +9,7 @@ import sys
 from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(root/'Tools'))
+sys.path.insert(0,str(root/'Tools/Props'))
 from prop_bake import compact_sheet, MATERIALS, DENSITY, SMALL
 from prop_geometry import FURNITURE, LAMPS, STREET, PREFABS, cross, sub
 

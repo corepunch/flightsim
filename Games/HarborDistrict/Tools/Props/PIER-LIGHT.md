@@ -1,12 +1,12 @@
 # Pier bollard light
 
-The [near Scener prefab](Scener/prefabs/coast/pierLight.blk) uses 56
-triangles. The [distant prefab](Scener/prefabs/coast/pierLight-far.blk)
+The [near Scener prefab](../Scener/prefabs/coast/pierLight.blk) uses 56
+triangles. The [distant prefab](../Scener/prefabs/coast/pierLight-far.blk)
 uses 26. A tapered pedestal replaces the foot and stem at distance. Both
 versions keep the 22 cm square footprint, four diffuser faces and 62 cm
 height.
 
-Run `python3 -B Tools/pack_pier_light.py` from `Games/HarborDistrict`
+Run `python3 -B Tools/Props/pack_pier_light.py` from `Games/HarborDistrict`
 to check both Scener prefabs, bake vertex AO, validate bounds and winding
 and write `Art/Waterfront/pierLight.hprop`. Add `--check` to reproduce
 and compare the resource without writing it.

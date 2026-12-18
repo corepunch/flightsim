@@ -7,7 +7,7 @@ from PIL import Image
 
 from harbor_atlas import PAD, PANELS
 
-SOURCE=Path(__file__).resolve().parents[1]/"Art"/"CharacterPortraits"
+SOURCE=Path(__file__).resolve().parents[2]/"Art"/"CharacterPortraits"
 ORDER=("player","street","woman","local")
 X,Y,RIGHT,BOTTOM=PANELS["face"]
 WIDTH,HEIGHT=RIGHT-X,BOTTOM-Y

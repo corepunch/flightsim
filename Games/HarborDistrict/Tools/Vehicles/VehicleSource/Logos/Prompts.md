@@ -1,7 +1,7 @@
 # Vehicle door signs
 
 The two transparent source sheets were drawn with built-in ImageGen.
-Run `swift Tools/cook-vehicle-logos.swift` from Games/HarborDistrict to pack them.
+Run `swift Tools/Vehicles/cook-vehicle-logos.swift` from Games/HarborDistrict to pack them.
 
 ## Fleet.png
 

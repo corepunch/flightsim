@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import numpy as np
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Tools"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"Tools/Characters"))
 from harbor_heads import BUDGET, NECK_CUT, edges, fitted, source_obj, template
 from harbor_head_paint import HEIGHT, WIDTH, PAD, ORDER, paint_head
 

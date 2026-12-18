@@ -17,7 +17,7 @@ Keep the review files outside game resources.
   unar -D -q -o "$work" "$iso" data1.cab data1.hdr data2.cab data3.cab data4.cab
   mkdir "$work/game"
   unshield -L -R -d "$work/game" x "$work/data1.cab" '*.ide' '*.ipl' info.zon gta3.img
-  python3 -B Games/HarborDistrict/Tools/san-andreas-waterfront-map.py \
+  python3 -B Games/HarborDistrict/Tools/Props/san-andreas-waterfront-map.py \
     "$work/game" build/HarborChecks/santa-maria-verona.csv \
     --map-json build/HarborChecks/santa-maria-verona.map.json
 )

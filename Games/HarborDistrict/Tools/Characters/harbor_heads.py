@@ -6,7 +6,7 @@ import numpy as np
 
 from harbor_head_paint import COLUMNS, ROWS, face_coords
 
-SOURCE = Path(__file__).resolve().parents[1] / "Art" / "CharacterHeads"
+SOURCE = Path(__file__).resolve().parents[2] / "Art" / "CharacterHeads"
 BUDGET = 300
 NECK_CUT = 1.569
 

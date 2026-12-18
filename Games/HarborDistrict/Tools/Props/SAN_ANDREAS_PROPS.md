@@ -48,7 +48,7 @@ the back, window view, seated eye level and far LOD before expanding.
 
 ### First flowerbed pass
 
-[BlockPlantRenderer](../Swift/BlockPlantRenderer.swift) supplies
+[BlockPlantRenderer](../../Swift/BlockPlantRenderer.swift) supplies
 photo-textured trees and palms.
 Start with a raised border around existing planting. Choose a single owner
 for the soil surface and plant anchors so two soil meshes never overlap.
@@ -56,7 +56,7 @@ Use square-edged sides for a trough and a revolved rim for a pot. Join
 adjacent segments without duplicate end caps. Keep the far rim visible.
 Give the opaque base a footprint and keep leaves out of pedestrian collision.
 The prop baker handles opaque RGB surfaces. Keep foliage cutouts in the
-plant renderer and follow the [environment texture rules](../README.md).
+plant renderer and follow the [environment texture rules](../../README.md).
 
 ## What repeats by district
 

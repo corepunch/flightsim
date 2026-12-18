@@ -106,7 +106,7 @@ private enum Inspection: String, CaseIterable {
         try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
         let base = URL(fileURLWithPath:"Games/HarborDistrict")
         let materials = base.appendingPathComponent("Data/Vehicles")
-        let data = try Data(contentsOf:base.appendingPathComponent("Tools/VehicleSource/Lineup.json"))
+        let data = try Data(contentsOf:base.appendingPathComponent("Tools/Vehicles/VehicleSource/Lineup.json"))
         let catalog = try JSONDecoder().decode([Example].self,from:data)
         let comparison = args.contains("--wear"), fleet = args.contains("--fleet")
         let examples = ["muelle","muelle","pico","bahia","regent","regent","muelle","estero",

@@ -225,7 +225,7 @@ def main():
     opening = np.clip(angle/angle[16], 0, 1)
     opening[opening < .01] = 0
 
-    data = Path(__file__).resolve().parents[1]/"Data"
+    data = Path(__file__).resolve().parents[2]/"Data"
     sedan = json.loads((data/"Vehicles/harbor-panel-sedan.json").read_text())
     hinge = next(h for h in sedan["hinges"] if h["name"] == "frontLeft")
     out = data/"People"

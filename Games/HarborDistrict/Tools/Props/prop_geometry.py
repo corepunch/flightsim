@@ -7,7 +7,7 @@ import subprocess
 WOOD, LEATHER, METAL, SATIN, VELVET, CLOTH, PAPER, LABEL = range(8)
 
 
-PREFABS = Path(__file__).with_name('Scener') / 'prefabs'
+PREFABS = Path(__file__).resolve().parents[1] / 'Scener' / 'prefabs'
 FURNITURE = ('sofa','armchair','loungeSofa','loungeChair','clubSofa','clubChair',
              'bench','pierBench','transitBench','lounger','loungerRaised','picnicTable','table','ovalTable','tulipTable','sledTable',
              'cabinet','desk','counter','booth')

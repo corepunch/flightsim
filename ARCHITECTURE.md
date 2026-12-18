@@ -23,6 +23,7 @@ A build containing only Harbor District still links the shared engine.
 | --- | --- |
 | Game selection and startup | [Host](Sources/App/Host.m) chooses a [local mode](#local-mode) or [flight](#flight-mode) using the registry and `FSGame()`. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
+| Harbor District tools | [Authoring tools](Games/HarborDistrict/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
 | GTA III / Liberty City and San Andreas reference maps | [Local viewer](Tools/SanAndreasViewer/README.md) covers PC disc extraction, free flight and wireframe. [Model inspector](Tools/SanAndreasViewer/README.md#inspect-a-model) shows textures, triangle counts and UV layouts. |
 | Harbor static ambient occlusion (AO), sky visibility, colour correction, color grading, post-processing and fog | [City camera and lighting](Games/HarborDistrict/ARCHITECTURE.md#city-camera-and-lighting). Gameplay and photos use the same unfiltered camera. |
 | Flight bloom, exposure and colour grading | [SceneKitRefresh.applyPost](Sources/Render/SceneKitRefresh.m) selects the [passes](Sources/Render/Post.m) and [Metal shader](Resources/Shaders/Post.metal). See [flight rendering](#frame-scheduling-and-flight-rendering). |

@@ -1,6 +1,6 @@
 # Half-box vehicle generator
 
-Run `python3 -B Games/HarborDistrict/Tools/prove-box-cars.py` from the repository root.
+Run `python3 -B Games/HarborDistrict/Tools/Vehicles/prove-box-cars.py` from the repository root.
 It checks all eleven profiles in memory and prints triangle and finish counts.
 Add `--output build/BoxCars` to keep the editable meshes and preview maps.
 Pillow is the only dependency beyond the existing car tools. No scene or renderer runs.
@@ -95,5 +95,5 @@ The [fleet cooker](../cook-vehicles.py) uses these same polygons and
 adds hinged panels, an engine tray for cars with opening hoods and
 continuous underbody UVs. Vehicles share mechanical maps. The game
 keeps one shade map and one transparent detail map per car for all
-paint and wear variants. See [vehicle art](../../VEHICLES.md) for
+paint and wear variants. See [vehicle art](../../../VEHICLES.md) for
 build and review commands.
