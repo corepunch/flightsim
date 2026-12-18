@@ -23,14 +23,14 @@ final class VehicleOcclusion {
     private static let margin: Float = 1.1
     private static let clearance: Float = 1.3
     private let device = MTLCreateSystemDefaultDevice()
-    private var receivers = [SCNMaterial]()
+    private(set) var receivers = [SCNMaterial]()
     private var previous = [SIMD4<Float>]()
 
     func bind(to palette: inout [SCNMaterial]) {
         // Keep per-scene uniforms off the shared source materials. Include
         // paint and repairs so lane markings take the same shade as asphalt.
-        let ground = [0,1,2,3,9,10,CityMesh.pavers,CityMesh.cycleway,46,47,48,
-                      CityMesh.groundConcrete,CityMesh.yellowPaint,CityMesh.warning,CityMesh.soil]
+        let ground = [0,1,2,3,9,10,CityMesh.pavers,36,CityMesh.cycleway,46,47,48,
+                      CityMesh.groundConcrete,CityMesh.yellowPaint,CityMesh.warning,CityMesh.soil,CityMesh.bikeLane,CityMesh.brick]
         for slot in ground + Array(CityMesh.brickWalk...CityMesh.verge) {
             let surface = palette[slot].copy() as! SCNMaterial
             var modifiers = surface.shaderModifiers ?? [:]
