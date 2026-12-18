@@ -11,6 +11,7 @@ struct MissionDefinition: Codable {
 struct MissionStep: Codable {
     let kind: MissionKind
     let objective: String
+    var showPrompt: Bool?
     var target: String?
     var zone: Vec?
     var radius: Float?
@@ -31,9 +32,16 @@ struct MissionLog {
     let definitions: [MissionDefinition]
     private(set) var missionIndex = 0
     private(set) var stepIndex = 0
+    private(set) var stepBeganAt: Float = 0
     var mission: MissionDefinition? { definitions.indices.contains(missionIndex) ? definitions[missionIndex] : nil }
     var step: MissionStep? { mission.flatMap { $0.steps.indices.contains(stepIndex) ? $0.steps[stepIndex] : nil } }
-    mutating func record(_ event: WorldEvent) -> Bool {
+
+    func prompt(at time: Float) -> String? {
+        guard let step, step.showPrompt == true, time - stepBeganAt < 4 else { return nil }
+        return step.objective
+    }
+
+    mutating func record(_ event: WorldEvent, at time: Float) -> Bool {
         guard let step else { return false }
         let matches: Bool
         switch (step.kind, event) {
@@ -50,6 +58,7 @@ struct MissionLog {
         default: matches = false
         }
         guard matches else { return false }
+        stepBeganAt = time
         stepIndex += 1
         if let mission, stepIndex == mission.steps.count { stepIndex = 0; missionIndex += 1 }
         return true

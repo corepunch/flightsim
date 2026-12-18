@@ -15,7 +15,6 @@ final class HarborSession: NSObject {
     private let overlay: HUD
     private var accumulator: Float = 0
     private var pending = Intent()
-    private var keyboard = false
     private var demo = false
     private var demoTime: Float = 0
     private let fixedStep: Float = 1/60
@@ -34,13 +33,12 @@ final class HarborSession: NSObject {
         }
         renderer = CityRenderer(world:world,scene:scene,camera:camera,parent:parent,worldScene:worldScene)
         overlay = HUD(world:world)
-        overlay.update(world:world,hint:"",aspect:16/9)
+        overlay.update(world:world,viewport:CGSize(width:1280,height:720),aspect:16/9)
         super.init()
     }
 
     @objc var hud: SKScene { overlay }
     @objc var aircraftOccupied: Bool { world.aircraftOccupied }
-    @objc func setKeyboardHints(_ keyboard: Bool) { self.keyboard = keyboard }
     @objc func loadQuestPack(_ data: Data) -> Bool {
         do { try world.installQuestPack(data); return true }
         catch {
@@ -102,31 +100,7 @@ final class HarborSession: NSObject {
             else { world.notice("harbor.notice.photo_save_failed") }
             overlay.shutter()
         }
-        overlay.update(world:world,hint:controlHints,aspect:aspect)
-    }
-    private var controlHints: String {
-        if world.aircraftOccupied {
-            return keyboard
-                ? L10nString("harbor.hint.aircraft_keyboard")
-                : L10nString("harbor.hint.aircraft_controller")
-        }
-        if world.vessel != nil {
-            return keyboard ? L10nString("harbor.hint.helm_keyboard") : L10nString("harbor.hint.helm_controller")
-        }
-        if !world.photoMode && world.boarding != nil {
-            return keyboard ? L10nString("harbor.hint.board_keyboard") : L10nString("harbor.hint.board_controller")
-        }
-        if keyboard && world.photoMode { return L10nString("harbor.hint.photo_keyboard") }
-        if !world.photoMode && world.swimming {
-            return keyboard ? L10nString("harbor.hint.swim_keyboard") : L10nString("harbor.hint.swim_controller")
-        }
-        if !world.photoMode && world.canRest {
-            return keyboard ? L10nString("harbor.hint.beach_keyboard") : L10nString("harbor.hint.beach_controller")
-        }
-        if keyboard && world.occupiedCar != nil { return L10nString("harbor.hint.car_keyboard") }
-        return keyboard
-            ? L10nString("harbor.hint.on_foot_keyboard")
-            : L10nString("harbor.hint.on_foot_controller")
+        overlay.update(world:world,viewport:viewport,aspect:aspect)
     }
     private func savePhoto() -> Bool {
         guard let device = MTLCreateSystemDefaultDevice() else { return false }

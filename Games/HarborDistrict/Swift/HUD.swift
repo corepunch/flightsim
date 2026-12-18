@@ -1,229 +1,291 @@
 import SpriteKit
+#if os(macOS)
+import AppKit
+private typealias HarborHUDFont = NSFont
+#else
+import UIKit
+private typealias HarborHUDFont = UIFont
+#endif
 
 private let ivory = SKColor(red:0.98,green:0.94,blue:0.83,alpha:1)
 private let mint = SKColor(red:0.45,green:0.96,blue:0.77,alpha:1)
-private let gold = SKColor(red:1,green:0.70,blue:0.30,alpha:1)
-private let muted = SKColor(red:0.68,green:0.78,blue:0.80,alpha:1)
-private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:0.95)
+private let gold = SKColor(red:1,green:0.76,blue:0.38,alpha:1)
+private let ink = SKColor(red:0.034,green:0.083,blue:0.10,alpha:1)
 
-@objc(HarborHUD) final class HUD: SKScene {
-    private let title = SKLabelNode(fontNamed:"AvenirNext-Heavy")
-    private let objective = SKLabelNode(fontNamed:"AvenirNext-DemiBold")
-    private let distanceText = SKLabelNode(fontNamed:"AvenirNext-Medium")
-    private let place = SKLabelNode(fontNamed:"AvenirNext-Heavy")
-    private let status = SKLabelNode(fontNamed:"AvenirNext-DemiBold")
-    private let hint = SKLabelNode(fontNamed:"AvenirNext-DemiBold")
-    private let mode = SKLabelNode(fontNamed:"AvenirNext-Heavy")
-    private let map = SKCropNode()
-    private let district = SKNode()
-    private let beaches = SKNode()
-    private var vesselMarks = [SKShapeNode]()
-    private let parked = SKShapeNode(rectOf:CGSize(width:7,height:7),cornerRadius:1)
-    private let playerDot = SKShapeNode(circleOfRadius:6)
-    private let objectiveDot = SKShapeNode(circleOfRadius:5)
-    private let bracket = SKShapeNode()
-    private let flash = SKSpriteNode(color:.white,size:CGSize(width:1920,height:1080))
+private final class HUDLabel: SKLabelNode {
+    private var displayed: String?
+    private let face: HarborHUDFont
+    private let tint: SKColor
 
-    init(world:World) {
-        super.init(size:CGSize(width:1920,height:1080))
-        scaleMode = .aspectFit
-        backgroundColor = .clear
-        let mapMask = SKShapeNode(rectOf:CGSize(width:254,height:286),cornerRadius:11)
-        mapMask.fillColor = .white; mapMask.strokeColor = .clear
-        map.maskNode = mapMask
-        func plate(_ x: CGFloat,_ y:CGFloat,_ width:CGFloat,_ height:CGFloat) {
-            let rect = SKShapeNode(rect:CGRect(x:x,y:y,width:width,height:height),cornerRadius:13)
-            rect.fillColor = ink; rect.strokeColor = SKColor(white:0.88,alpha:0.14); rect.lineWidth = 2
-            addChild(rect)
-        }
-        func label(_ node:SKLabelNode,_ x:CGFloat,_ y:CGFloat,_ point:CGFloat,_ color:SKColor, align:SKLabelHorizontalAlignmentMode = .left) {
-            node.fontSize = point; node.fontColor = color; node.position = CGPoint(x:x,y:y)
-            node.horizontalAlignmentMode = align; node.verticalAlignmentMode = .center
-            addChild(node)
-        }
-        plate(70,884,674,134); plate(1592,86,254,286)
-        plate(70,67,1395,56)
-        label(title,96,984,28,gold); label(objective,96,940,29,ivory); label(distanceText,96,902,19,muted)
-        label(place,1719,346,19,mint,align:.center); place.text = L10nString("game.title").uppercased()
-        label(hint,96,95,20,ivory)
-        label(status,960,158,29,mint,align:.center)
-        label(mode,1719,111,19,ivory,align:.center)
-        map.position = CGPoint(x:1719,y:225)
-        addChild(map)
-        func point(_ p:Vec) -> CGPoint { CGPoint(x:Double(p.x)*0.82,y:Double(-p.y)*0.82) }
-        let water = SKShapeNode(rectOf:CGSize(width:254,height:286),cornerRadius:10)
-        water.fillColor = SKColor(red:0.07,green:0.29,blue:0.40,alpha:1)
-        water.strokeColor = .clear
-        map.addChild(water)
-        map.addChild(district)
-        district.addChild(beaches)
-        for outline in Coast.shores(low:world.roads.low,high:world.roads.high) {
-            let path = CGMutablePath()
-            if let first = outline.first {
-                path.move(to:point(first))
-                for p in outline.dropFirst() { path.addLine(to:point(p)) }
-                path.closeSubpath()
-            }
-            let land = SKShapeNode(path:path)
-            land.fillColor = SKColor(red:0.70,green:0.65,blue:0.54,alpha:0.94)
-            land.strokeColor = SKColor(red:0.88,green:0.82,blue:0.68,alpha:0.88)
-            land.lineWidth = 1.1
-            district.insertChild(land,at:0)
-        }
-        for site in Coast.beaches {
-            let mark = SKShapeNode(circleOfRadius:4)
-            mark.fillColor = ivory
-            mark.strokeColor = .black
-            mark.position = point(site.center)
-            beaches.addChild(mark)
-        }
-        let blockPath = CGMutablePath()
-        for block in world.roads.blocks where block.outline.count >= 3 {
-            blockPath.move(to:point(block.outline[0]))
-            for corner in block.outline.dropFirst() { blockPath.addLine(to:point(corner)) }
-            blockPath.closeSubpath()
-        }
-        let blockShape = SKShapeNode(path:blockPath)
-        blockShape.fillColor = SKColor(red:0.15,green:0.23,blue:0.22,alpha:0.72)
-        blockShape.strokeColor = SKColor(red:0.54,green:0.65,blue:0.61,alpha:0.72)
-        blockShape.lineWidth = 0.8
-        district.addChild(blockShape)
-        for pier in Marina.piers {
-            let mark = SKShapeNode(rectOf:CGSize(width:CGFloat(pier.half.x)*1.64,height:CGFloat(pier.half.y)*1.64))
-            mark.fillColor = ivory
-            mark.strokeColor = .clear
-            mark.position = point(pier.center)
-            beaches.addChild(mark)
-        }
-        for coastal in [false,true] {
-            let path = CGMutablePath()
-            for road in world.roads.links where (road.surface == .bridge || road.low.x > world.extent) == coastal {
-                path.move(to:point(road.sections[0].center))
-                for row in road.sections.dropFirst() { path.addLine(to:point(row.center)) }
-            }
-            let roads = SKShapeNode(path:path)
-            roads.lineWidth = 6
-            roads.strokeColor = SKColor(white:0.65,alpha:coastal ? 1 : 0.60)
-            (coastal ? beaches : district).addChild(roads)
-        }
-        let junction = HarborCircle.market
-        let rim = SKShapeNode(circleOfRadius:CGFloat(junction.island)*0.82+2)
-        rim.position = point(junction.center)
-        rim.strokeColor = SKColor(white:0.65,alpha:0.7)
-        rim.lineWidth = 3.5
-        rim.fillColor = SKColor(red:0.15,green:0.38,blue:0.26,alpha:1)
-        district.addChild(rim)
-        let buildings = CGMutablePath()
-        for lot in world.lots {
-            let h = lot.size/2
-            let corners = [Vec(-h.x,-h.y),Vec(h.x,-h.y),Vec(h.x,h.y),Vec(-h.x,h.y)]
-                .map { point(lot.center+lot.transform.rotate($0)) }
-            buildings.move(to:corners[0])
-            for corner in corners.dropFirst() { buildings.addLine(to:corner) }
-            buildings.closeSubpath()
-        }
-        let lotShape = SKShapeNode(path:buildings)
-        lotShape.fillColor = SKColor(white:0.73,alpha:0.28)
-        lotShape.strokeColor = SKColor(white:0.88,alpha:0.32)
-        lotShape.lineWidth = 0.7
-        district.addChild(lotShape)
-        for boat in world.fleet.vessels {
-            let mark = SKShapeNode(rectOf:CGSize(width:boat.large ? 6 : 4,height:boat.large ? 13 : 7),cornerRadius:2)
-            mark.fillColor = SKColor(red:0.36,green:0.90,blue:1,alpha:1)
-            mark.strokeColor = ink
-            map.addChild(mark)
-            vesselMarks.append(mark)
-        }
-        if let bank = world.bank {
-            let mark = SKShapeNode(rectOf:CGSize(width:11,height:11),cornerRadius:2)
-            mark.position = point(bank.room.lot.center)
-            mark.fillColor = SKColor(red:0.11,green:0.51,blue:0.29,alpha:1)
-            mark.strokeColor = ivory
-            let sign = SKLabelNode(text:"$")
-            sign.fontName = "AvenirNext-Heavy"
-            sign.fontSize = 10
-            sign.verticalAlignmentMode = .center
-            mark.addChild(sign)
-            district.addChild(mark)
-        }
-        for (dot,c) in [(objectiveDot,gold),(parked,ivory),(playerDot,mint)] {
-            dot.fillColor = c; dot.strokeColor = .black; dot.lineWidth = 2; map.addChild(dot)
-        }
-        let frame = CGMutablePath()
-        for x:CGFloat in [-152,152] { for y:CGFloat in [-93,93] {
-            frame.move(to:CGPoint(x:x*0.78,y:y)); frame.addLine(to:CGPoint(x:x,y:y)); frame.addLine(to:CGPoint(x:x,y:y*0.65))
-        }}
-        frame.move(to:CGPoint(x:-8,y:0)); frame.addLine(to:CGPoint(x:8,y:0))
-        frame.move(to:CGPoint(x:0,y:-8)); frame.addLine(to:CGPoint(x:0,y:8))
-        bracket.path = frame; bracket.strokeColor = ivory; bracket.lineWidth = 4
-        bracket.position = CGPoint(x:960,y:540); addChild(bracket)
-        flash.position = CGPoint(x:960,y:540); flash.alpha = 0; flash.zPosition = 40; addChild(flash)
+    init(size: CGFloat, weight: HarborHUDFont.Weight, color: SKColor = ivory) {
+        face = .systemFont(ofSize:size,weight:weight)
+        tint = color
+        super.init()
+        verticalAlignmentMode = .center
     }
-    required init?(coder:NSCoder) { nil }
-    func update(world:World,hint controls:String,aspect:Float) {
-        title.text = world.missions.mission?.title ?? L10nString("harbor.hud.assignment_complete")
-        objective.text = world.missions.step?.objective ?? L10nString("harbor.hud.free_roam_objective")
-        let p = world.player.position
-        let range = max(abs(p.x),abs(p.y))
-        let coastal = range > 100
-        let scale = coastal ? 95/Double(max(world.vessel == nil ? 202 : 288,range)) : 0.82
-        district.setScale(CGFloat(scale/0.82))
-        beaches.isHidden = !coastal
-        func point(_ p:Vec) -> CGPoint { CGPoint(x:Double(p.x)*scale,y:Double(-p.y)*scale) }
-        for (i,boat) in world.fleet.vessels.enumerated() {
-            let mark = vesselMarks[i]
-            mark.isHidden = !coastal || world.captain == i || (boat.lane != nil && world.vessel == nil)
-            if !mark.isHidden {
-                mark.position = point(boat.position)
-                mark.isHidden = max(abs(mark.position.x),abs(mark.position.y)) > 96
-                mark.zRotation = CGFloat(-boat.yaw)
-                mark.alpha = boat.lane == nil ? 1 : 0.55
+
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ value: String?) {
+        guard displayed != value else { return }
+        displayed = value
+        attributedText = value.map {
+            NSAttributedString(string:$0,attributes:[
+                .font:face, .foregroundColor:tint, .strokeColor:ink, .strokeWidth:-5
+            ])
+        }
+    }
+}
+
+/// The chart moves under a fixed player marker. Blips use the same camera-up
+/// projection, with the current destination pinned to the rim when offscreen.
+private final class HarborMinimap: SKNode {
+    static let radius: CGFloat = 66
+    private let chart = SKSpriteNode(texture:SKTexture(cgImage:ArchitecturePhotos.map.chart))
+    private let district = SKNode()
+    private let player = SKShapeNode()
+    private let objective = SKShapeNode(rectOf:CGSize(width:10,height:10),cornerRadius:1)
+    private let parked = SKShapeNode(rectOf:CGSize(width:7,height:7),cornerRadius:1)
+    private let north = HUDLabel(size:14,weight:.heavy)
+    private let vesselMarks: [SKShapeNode]
+
+    init(world: World) {
+        vesselMarks = world.fleet.vessels.map { boat in
+            let size = boat.large ? CGSize(width:5,height:11) : CGSize(width:4,height:7)
+            let mark = SKShapeNode(rectOf:size,cornerRadius:2)
+            mark.fillColor = SKColor(red:0.54,green:0.92,blue:1,alpha:1)
+            mark.strokeColor = ink
+            mark.alpha = boat.lane == nil ? 1 : 0.62
+            return mark
+        }
+        super.init()
+        let radius = Self.radius
+        let mask = SKShapeNode(circleOfRadius:radius)
+        mask.fillColor = .white
+        mask.strokeColor = .clear
+        let crop = SKCropNode()
+        crop.maskNode = mask
+        addChild(crop)
+
+        let sea = SKShapeNode(circleOfRadius:radius)
+        sea.fillColor = SKColor(red:0.07,green:0.29,blue:0.40,alpha:1)
+        sea.strokeColor = .clear
+        crop.addChild(sea)
+        let bounds = world.city.high - world.city.low
+        let center = (world.city.high + world.city.low) / 2
+        chart.size = CGSize(width:CGFloat(bounds.x),height:CGFloat(bounds.y))
+        chart.position = CGPoint(x:CGFloat(center.x),y:CGFloat(-center.y))
+        district.zPosition = 1
+        district.addChild(chart)
+        crop.addChild(district)
+
+        for mark in vesselMarks {
+            mark.zPosition = 2
+            crop.addChild(mark)
+        }
+        let arrow = CGMutablePath()
+        arrow.addLines(between:[CGPoint(x:0,y:9),CGPoint(x:-6,y:-6),CGPoint(x:0,y:-3),CGPoint(x:6,y:-6)])
+        arrow.closeSubpath()
+        player.path = arrow
+        objective.zRotation = .pi / 4
+        for (marker,color,layer) in [(parked,ivory,3.0),(objective,gold,4.0),(player,mint,5.0)] {
+            marker.fillColor = color
+            marker.strokeColor = ink
+            marker.lineWidth = 2
+            marker.zPosition = layer
+            crop.addChild(marker)
+        }
+        let rim = SKShapeNode(circleOfRadius:radius)
+        rim.strokeColor = ink
+        rim.lineWidth = 4
+        rim.zPosition = 6
+        addChild(rim)
+        north.show(L10nString("harbor.hud.north"))
+        north.zPosition = 7
+        addChild(north)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(world: World) {
+        let position = world.player.position
+        let scale: Float = world.aircraftOccupied ? 0.052 : world.vessel != nil ? 0.17 : world.currentCar != nil ? 0.32 : 0.57
+        let yaw = world.cameraYaw
+        let ahead = forward(yaw)
+        let right = Vec(-ahead.y,ahead.x)
+        func point(_ offset: Vec) -> CGPoint {
+            CGPoint(x:CGFloat(dot(offset,right)),y:CGFloat(dot(offset,ahead)))
+        }
+        district.position = point(-position * scale)
+        district.setScale(CGFloat(scale))
+        district.zRotation = CGFloat(yaw)
+        player.zRotation = CGFloat(yaw - world.player.yaw)
+        north.position = point(Vec(0,-Float(Self.radius)))
+
+        let visibleRadius = Float(Self.radius - 9)
+        for (index,boat) in world.fleet.vessels.enumerated() {
+            let offset = (boat.position - position) * scale
+            let mark = vesselMarks[index]
+            let show = world.captain != index && (boat.lane == nil || world.vessel != nil) && length(offset) <= visibleRadius
+            mark.isHidden = !show
+            if show {
+                mark.position = point(offset)
+                mark.zRotation = CGFloat(yaw - boat.yaw)
             }
         }
         parked.isHidden = true
-        if coastal && world.player.activity == .onFoot,
-           let car = world.cars.first(where:{ $0.id == world.lastCar }) {
-            parked.isHidden = false
-            parked.position = point(car.position)
+        if world.player.activity == .onFoot, let car = world.cars.first(where:{ $0.id == world.lastCar }) {
+            let offset = (car.position - position) * scale
+            parked.isHidden = length(offset) > visibleRadius
+            parked.position = point(offset)
         }
-        if let target = world.target {
-            let steps = world.missions.mission?.steps.count ?? 1
-            distanceText.text = String(format:L10nString("harbor.hud.objective_distance"),
-                                       world.missions.stepIndex+1,steps,Int(distance(world.player.position,target)))
-            objectiveDot.position = point(target)
-            objectiveDot.isHidden = false
-        } else {
-            let airport = world.aircraft.position
-            distanceText.text = world.aircraftOccupied
-                ? L10nString("harbor.hud.free_flight")
-                : String(format:L10nString("harbor.hud.free_roam_distance"),
-                         Int(distance(world.player.position,airport)))
-            objectiveDot.position = point(airport)
-            objectiveDot.isHidden = world.aircraftOccupied
+        let target = world.target ?? (world.aircraftOccupied ? world.aircraft?.position : nil)
+        objective.isHidden = target == nil
+        if let target {
+            let offset = (target - position) * scale
+            objective.position = point(offset * (visibleRadius / max(visibleRadius,length(offset))))
         }
-        playerDot.position = point(p)
+    }
+}
+
+private final class MissionPromptView: SKNode {
+    private let backdrop = SKShapeNode()
+    private let instruction = HUDLabel(size:20,weight:.semibold)
+    private var displayed: String?
+    private let padding: CGFloat = 12
+
+    override init() {
+        super.init()
+        backdrop.strokeColor = .clear
+        backdrop.fillColor = ink.withAlphaComponent(0.88)
+        addChild(backdrop)
+        instruction.horizontalAlignmentMode = .left
+        instruction.verticalAlignmentMode = .top
+        instruction.numberOfLines = 0
+        instruction.lineBreakMode = .byWordWrapping
+        instruction.position = CGPoint(x:padding,y:-padding)
+        instruction.zPosition = 1
+        addChild(instruction)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ text: String?, width: CGFloat) {
+        let lineWidth = max(1,width - 2 * padding)
+        guard displayed != text || instruction.preferredMaxLayoutWidth != lineWidth else { return }
+        displayed = text
+        instruction.preferredMaxLayoutWidth = lineWidth
+        isHidden = text == nil
+        guard let text else { return }
+        instruction.show(text)
+        let bounds = instruction.frame.insetBy(dx:-padding,dy:-padding)
+        backdrop.path = CGPath(roundedRect:bounds,cornerWidth:6,cornerHeight:6,transform:nil)
+    }
+}
+
+@objc(HarborHUD) final class HUD: SKScene {
+    private let minimap: HarborMinimap
+    private let credit = HUDLabel(size:11,weight:.medium)
+    private let clock = HUDLabel(size:27,weight:.heavy,color:gold)
+    private let message = HUDLabel(size:23,weight:.semibold)
+    private let prompt = MissionPromptView()
+    private let cameraIcon = SKShapeNode()
+    private let bracket = SKShapeNode()
+    private let flash = SKSpriteNode(color:.white,size:.zero)
+    private var safeFrame = CGRect.null
+    private var clockSecond = -1
+
+    init(world: World) {
+        minimap = HarborMinimap(world:world)
+        super.init(size:CGSize(width:1280,height:720))
+        scaleMode = .aspectFit
+        backgroundColor = .clear
+        clock.horizontalAlignmentMode = .right
+        credit.horizontalAlignmentMode = .left
+        credit.show(world.layout?.credit ?? L10nString("harbor.hud.map_credit"))
+        message.numberOfLines = 2
+        message.lineBreakMode = .byTruncatingTail
+        for node in [minimap,credit,clock,message,prompt,cameraIcon,bracket,flash] { addChild(node) }
+
+        let cameraPath = CGMutablePath()
+        cameraPath.addRoundedRect(in:CGRect(x:-15,y:-10,width:30,height:20),cornerWidth:3,cornerHeight:3)
+        cameraPath.addEllipse(in:CGRect(x:-5,y:-5,width:10,height:10))
+        cameraPath.addLines(between:[CGPoint(x:-8,y:10),CGPoint(x:-5,y:14),CGPoint(x:5,y:14),CGPoint(x:8,y:10)])
+        cameraIcon.path = cameraPath
+        cameraIcon.strokeColor = ink
+        cameraIcon.lineWidth = 5
+        let cameraFace = SKShapeNode(path:cameraPath)
+        cameraFace.strokeColor = ivory
+        cameraFace.lineWidth = 2
+        cameraIcon.addChild(cameraFace)
+
+        let frame = CGMutablePath()
+        for x: CGFloat in [-104,104] { for y: CGFloat in [-62,62] {
+            frame.addLines(between:[CGPoint(x:x*0.78,y:y),CGPoint(x:x,y:y),CGPoint(x:x,y:y*0.65)])
+        }}
+        frame.addLines(between:[CGPoint(x:-5,y:0),CGPoint(x:5,y:0)])
+        frame.addLines(between:[CGPoint(x:0,y:-5),CGPoint(x:0,y:5)])
+        bracket.path = frame
+        bracket.lineWidth = 2
+        flash.alpha = 0
+        flash.zPosition = 40
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func layout(viewport: CGSize) {
+        guard viewport.width > 0, viewport.height > 0 else { return }
+        let height: CGFloat = 720
+        let newSize = CGSize(width:viewport.width * height / viewport.height,height:height)
+        var safe = CGRect(origin:.zero,size:newSize)
+        #if !os(macOS)
+        if let view, view.bounds.height > 0 {
+            let insets = view.safeAreaInsets
+            let scale = height / view.bounds.height
+            safe.origin = CGPoint(x:insets.left*scale,y:insets.bottom*scale)
+            safe.size.width -= (insets.left + insets.right) * scale
+            safe.size.height -= (insets.top + insets.bottom) * scale
+        }
+        #endif
+        guard size != newSize || safeFrame != safe else { return }
+        if size != newSize { size = newSize }
+        safeFrame = safe
+        let margin: CGFloat = 26
+        let radius = HarborMinimap.radius
+        minimap.position = CGPoint(x:safe.minX + margin + radius,y:safe.minY + 36 + radius)
+        credit.position = CGPoint(x:safe.minX + margin,y:safe.minY + 13)
+        credit.setScale(1)
+        credit.setScale(min(1,max(1,safe.width - 2 * margin) / max(1,credit.frame.width)))
+        prompt.position = CGPoint(x:safe.minX + margin,y:safe.maxY - margin)
+        cameraIcon.position = CGPoint(x:safe.maxX - margin - 15,y:safe.maxY - 38)
+        message.position = CGPoint(x:safe.midX,y:safe.minY + 82)
+        message.preferredMaxLayoutWidth = max(1,safe.width - 2 * (margin + 2 * radius + 16))
+        bracket.position = CGPoint(x:size.width / 2,y:size.height / 2)
+        flash.size = size
+        flash.position = bracket.position
+    }
+
+    func update(world: World, viewport: CGSize, aspect: Float) {
+        layout(viewport:viewport)
+        minimap.update(world:world)
+        let seconds = Int(world.elapsed)
+        if seconds != clockSecond {
+            clockSecond = seconds
+            clock.show(String(format:"%02d:%02d",seconds / 60,seconds % 60))
+        }
+        clock.position = CGPoint(x:cameraIcon.position.x + (world.photoMode ? -26 : 15),y:cameraIcon.position.y)
+        cameraIcon.isHidden = !world.photoMode
         bracket.isHidden = !world.photoMode
         let shotReady = world.photoMode && world.targetID.map { world.photoTargets(aspect:aspect).contains($0) } == true
         bracket.strokeColor = shotReady ? mint : ivory
-        status.text = world.toast.isEmpty ? "" : L10nString(world.toast)
-        mode.text = world.photoMode ? L10nString("harbor.hud.viewfinder") : world.currentCar.map {
-            String(format:L10nString("harbor.hud.speed_kmh"),Int(abs($0.speed)*3.6))
-        } ?? L10nString("harbor.hud.on_foot")
-        if !world.photoMode && world.resting { mode.text = L10nString("harbor.hud.resting") }
-        if !world.photoMode && world.swimming { mode.text = L10nString("harbor.hud.swimming") }
-        if let boat = world.vessel {
-            let format = boat.large ? L10nString("harbor.hud.liner") : L10nString("harbor.hud.launch")
-            mode.text = String(format:format,Int(abs(boat.speed)*1.944))
-        }
-        if world.aircraftOccupied {
-            let plane = world.aircraft
-            mode.text = String(format:L10nString("harbor.hud.aircraft_readout"),
-                               Int(abs(plane.speed)*3.6),Int(plane.height))
-        }
-        hint.text = controls
+        message.show(world.toast.isEmpty ? nil : L10nString(world.toast))
+        prompt.show(world.missions.prompt(at:world.elapsed),width:min(360,safeFrame.width * 0.41))
     }
+
     func shutter() {
         flash.removeAllActions()
-        flash.alpha = 0.68; flash.run(.fadeOut(withDuration:0.23))
+        flash.alpha = 0.68
+        flash.run(.fadeOut(withDuration:0.23))
     }
 }

@@ -36,7 +36,7 @@ struct CookQuests {
                 throw QuestCookError("A quest pack needs 1–32 quests")
             }
             let missionKeys: Set<String> = ["id", "title", "steps"]
-            let stepKeys: Set<String> = ["kind", "objective", "target", "zone", "radius",
+            let stepKeys: Set<String> = ["kind", "objective", "showPrompt", "target", "zone", "radius",
                 "requireVehicle", "requirePassenger", "stop", "boardOnComplete", "dropOnComplete"]
             for mission in custom {
                 let id = (mission["id"] as? String) ?? "<missing id>"
