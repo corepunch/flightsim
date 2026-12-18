@@ -33,17 +33,6 @@ extension ElevationBuilder {
             batch.quad(slot)
         }
 
-        // At the mouth each return sees the street. At the back the frame
-        // and the return meet in a corner. Interpolate along the existing quad.
-        func returns(_ slot: Int,_ end: Float,_ sill: Int?) {
-            guard end>z else { return }
-            let contact: Float = 0.28
-            side(batch,slot,l,b,t,z,end,light:[1,contact])
-            side(batch,slot,r,b,t,end,z,light:[contact,1])
-            slab(batch,slot,l,r,t,end,z,light:[contact,bay.french ? Self.lintelLight : 1])
-            if let sill { slab(batch,sill,l,r,b,z,end,light:[1,contact]) }
-        }
-
         // The printed display sits inside the existing reveal and frame.
         // Leave the door and broken panes to their normal geometry.
         if ground, layout<12, damage==nil, let shop = wall.frontage?.shop,
@@ -54,7 +43,7 @@ extension ElevationBuilder {
             if display%2==0 {
                 let inset: Float = close ? min(0.12,bay.depth) : 0
                 let back = z+inset
-                returns(11,back,7)
+                lining(bay.cut(depth:inset),batch,11,at:z,sill:7,contact:0.28)
                 let column = shop.photo%4
                 let row = shop.photo/4
                 // Crop the door leaf from the red and green window photos.
@@ -102,15 +91,12 @@ extension ElevationBuilder {
         // Leave the photographic backing in shadow behind the reflective sheet.
         let back = min(z+bay.depth,inset+(damage == nil ? 0.24 : 1.65))
         let reveal = damage == nil ? back : inset
-        returns(material,reveal,layout != 0 || balcony ? material : nil)
+        lining(bay.cut(depth:reveal-z),batch,material,at:z,
+               sill:layout != 0 || balcony ? material : nil,contact:0.28,
+               headLight:bay.french ? Self.lintelLight : 1)
         if let damage {
             // Light the sill and the inner returns separately from the back wall.
-            if back>inset {
-                side(batch,CityMesh.windowRecess,l,b,t,inset,back)
-                side(batch,CityMesh.windowRecess,r,b,t,back,inset)
-                slab(batch,8,l,r,b,inset,back)
-                slab(batch,CityMesh.windowRecess,l,r,t,back,inset)
-            }
+            lining(bay.cut(depth:back-inset),batch,CityMesh.windowRecess,at:inset,sill:8)
             panel(batch,CityMesh.windowRecess,l,r,b,t,back)
             if back-inset>0.42 {
                 // A partially lowered blind casts a dark strip across the top.

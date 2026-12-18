@@ -20,15 +20,22 @@ final class GarageRenderer {
         func block(_ center: V,_ size: V,_ finish: SCNMaterial) {
             blocks.append((center,size,finish))
         }
-        // The cooked pavement continues under the door to the back wall.
+        // Open parking decks expose the outside of the bay through adjacent
+        // spans. Thicken each rectangular return away from the clear opening.
+        // Garage local Z faces the street and the map supplies the floor.
+        let cut = FacadeCut(rect:.init(l:-r,r:r,b:0,t:h),depth:d)
+        cut.reveals { face in
+            guard face.edge != .sill else { return }
+            let thickness: Float = face.edge == .head ? 0.22 : 0.18
+            let diagonal = face.across+face.up-face.normal*thickness
+            block((face.origin+diagonal/2)*V(1,1,-1),simd_abs(diagonal),concrete)
+        }
         block([0,h/2,-d-0.09],[w,h,0.18],concrete)
-        block([0,h+0.11,-d/2],[w,0.22,d],concrete)
         for z in stride(from:Float(-1.6),to:-d,by:-3.6) {
             block([0,h-0.065,z],[1.72,0.13,0.29],trim)
             block([0,h-0.14,z],[1.6,0.03,0.21],light)
         }
         for sign: Float in [-1,1] {
-            block([sign*(r+0.09),h/2,-d/2],[0.18,h,d],concrete)
             block([sign*(r+0.09),h/2,0.06],[0.18,h,0.36],concrete)
             block([sign*(r-0.035),h/2,0.025],[0.07,h,0.15],trim)
         }

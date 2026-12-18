@@ -1,4 +1,7 @@
 import Foundation
+import func simd.simd_cross
+import func simd.simd_dot
+import func simd.simd_length
 @testable import HarborSimulation
 
 enum GlassTests {
@@ -49,6 +52,45 @@ enum GlassTests {
         preconditionFailure("Missing accessible split window")
     }
 
+    // One wall with a window, an open arch and a garage. Measure the actual
+    // triangles so a covered aperture or a reversed reveal fails the check.
+    private static func checkCuts(_ plan: RegionalBuilding,_ wall: RegionalBuilding.Wall) {
+        let batch = CityBatch()
+        let builder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:.close,
+            shell:batch,upper:batch,street:batch,broken:[:],contacts:nil)
+        var band = FacadeBand(.init(l:0,r:10,b:0,t:4))
+        let cuts = [FacadeCut(rect:.init(l:0,r:1,b:1,t:3),depth:0.22),
+                    FacadeCut(rect:.init(l:2,r:4,b:0,t:3),depth:2.55,arched:true),
+                    FacadeCut(rect:.init(l:5,r:9,b:0,t:3),depth:11.5)]
+        for cut in cuts {
+            builder.subtract(cut,from:&band)
+            builder.lining(cut,batch,8,sill:8)
+        }
+        builder.masonryPanel(band.remaining)
+        let mesh = batch.mesh()!
+        let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+        func p(_ index: UInt32) -> SIMD3<Float> {
+            let v = vertices[Int(index)]
+            return [v[0],v[1],v[2]]
+        }
+        var front: Float = 0, lining: Float = 0
+        for group in mesh.groups {
+            let ids = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+            for i in stride(from:0,to:ids.count,by:3) {
+                let v = vertices[Int(ids[i])], a = p(ids[i])
+                let cross = simd_cross(p(ids[i+1])-a,p(ids[i+2])-a)
+                precondition(simd_dot(cross,[v[3],v[4],v[5]])>0)
+                if group.slot == builder.masonry { front += simd_length(cross)/2 }
+                else { lining += simd_length(cross)/2 }
+            }
+        }
+        // Twelve chords span the unit semicircle.
+        let archArea = 6*sin(Float.pi/12)
+        let archLength = 24*sin(Float.pi/24)
+        precondition(abs(front-(40-2-4-archArea-12))<0.003)
+        precondition(abs(lining-(6*0.22+(6+archLength)*2.55+14*11.5))<0.01)
+    }
+
     // Isolate one upper window so both jambs have the same wall light at
     // their front and back edges. Only local occlusion should change it.
     private static func checkRecess(_ plan: RegionalBuilding,_ wall: RegionalBuilding.Wall) {
@@ -80,6 +122,9 @@ enum GlassTests {
                 if inset>0 {
                     // Opposite winding puts the inner vertices last on the left and first on the right.
                     precondition(colors[3].x < colors[0].x && colors[4].x < colors[7].x)
+                    let front = builder.shade([rect.l,rect.t,0],[0,-1,0])
+                    precondition(abs(colors[9].x-front*ElevationBuilder.lintelLight)<0.0001)
+                    precondition(colors[8].x < colors[9].x)
                 }
                 // Every remaining fragment samples the original sheet at its wall position.
                 let intact = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -115,6 +160,7 @@ enum GlassTests {
         let world = try World(content:missions)
         let site = try site(world)
         let key = site.key, plan = site.plan, wall = site.wall, bay = site.bay, piece = site.piece
+        checkCuts(plan,wall)
         checkRecess(plan,wall)
         let near = site.near, axle = site.axle, normal = site.normal
         let dt: Float = 1/60
