@@ -1,6 +1,6 @@
 import SceneKit
 
-/// Regional windows encode the room index and face within the texture coordinates.
+/// Shared window lighting, reflections and room projection.
 enum RoomProjection {
     static let windowGeometry = """
     #pragma varyings
@@ -74,18 +74,8 @@ enum RoomProjection {
                 radiance = mix(radiance,residue,cover);
                 alpha += (1.0-alpha)*cover;
             }
-            // Broken edges catch more sky than a polished, intact pane.
-            if (exposure > 1.1) {
-                radiance = reflected*0.94+float3(0.32,0.49,0.56);
-                alpha = 0.84;
-            } else if (exposure > 1.0) {
-                float rim = smoothstep(1.0-clamp(fwidth(code.y)*1.6,0.022,0.6),1.0,code.y);
-                radiance = reflected*0.9+float3(0.07,0.13,0.16)+rim*0.72;
-                alpha = 0.62+0.38*rim;
-            } else {
-                \(windowVisibility)
-                radiance *= visibility;
-            }
+            \(windowVisibility)
+            radiance *= visibility;
             _output.color = float4(alpha*radiance,alpha);
             """
         ]

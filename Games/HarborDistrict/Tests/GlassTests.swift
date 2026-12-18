@@ -74,9 +74,36 @@ enum GlassTests {
                         }
                     }
                 }
-                if level == .close && inset>0 {
+                guard level == .close else { continue }
+                if inset>0 {
                     // Opposite winding puts the inner vertices last on the left and first on the right.
                     precondition(colors[3].x < colors[0].x && colors[4].x < colors[7].x)
+                }
+                // Every remaining fragment samples the original sheet at its wall position.
+                let intact = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let intactGlass = mesh.groups.first { $0.slot==45 }!
+                let topLeft = intactGlass.indices.withUnsafeBytes { intact[Int($0.bindMemory(to:UInt32.self)[1])] }
+                let origin = Vec(topLeft[6],topLeft[7])
+                let damaged = CityBatch()
+                let panes = bay.panes()
+                let damagedBuilder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:level,
+                    shell:CityBatch(),upper:damaged,street:CityBatch(),
+                    broken:[bay.id(wall):[panes[0]]],contacts:nil)
+                damagedBuilder.window(damaged,bay,0,0,0)
+                let remaining = damaged.mesh()!
+                let vertices = remaining.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let lighting = remaining.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
+                remaining.groups.first { $0.slot==45 }!.indices.withUnsafeBytes { bytes in
+                    let ids = bytes.bindMemory(to:UInt32.self)
+                    precondition(ids.count>panes.count*6)
+                    for id in ids {
+                        let point = vertices[Int(id)], color = lighting[Int(id)]
+                        let x = dot(Vec(point[0],point[2])-wall.start,wall.along)
+                        let uv = origin+Vec(x-rect.l,rect.t-point[1])/Vec(rect.width,rect.height)*0.75
+                        let light = builder.shade([x,point[1],inset-0.008],[0,0,-1])
+                        precondition(length(Vec(point[6],point[7])-uv)<0.0002)
+                        precondition(Vec(color.y,color.z)==span && abs(color.x-light)<0.0002)
+                    }
                 }
             }
         }

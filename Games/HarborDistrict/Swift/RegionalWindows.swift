@@ -14,22 +14,22 @@ extension ElevationBuilder {
         // Keep the original opening coordinates when damage splits the sheet.
         // Green and blue carry the span in units of reveal depth, so the same
         // contact falloff fits a narrow casement and a wide shop window.
+        let span = Vec(rect.width,rect.height)
+        let scale = depth>0 ? span/depth : .zero
+        let offset = Point(wall.start.x,0,wall.start.y)
+        let normal = Point(0,0,-1)
+        let outward = world(normal)
+        func glazingVertex(_ point: Vec,_ at: Float,_ size: Vec,_ origin: Vec) {
+            let p = Point(point.x,point.y,at)
+            let uv = Vec(point.x-l,t-point.y)/span
+            let color = SIMD4(shade(p,normal),scale.x,scale.y,1)
+            batch.vertex(offset+world(p),outward,origin+uv*size,color)
+        }
         func glazing(_ slot: Int,_ piece: WindowBay.Rect,_ at: Float,_ size: Vec,_ origin: Vec = .zero) {
-            let span = Vec(rect.width,rect.height)
-            let scale = depth>0 ? span/depth : .zero
-            let offset = Point(wall.start.x,0,wall.start.y)
-            let normal = Point(0,0,-1)
-            let outward = world(normal)
-            func corner(_ x: Float,_ y: Float) {
-                let p = Point(x,y,at)
-                let uv = Vec(x-l,t-y)/span
-                let color = SIMD4(shade(p,normal),scale.x,scale.y,1)
-                batch.vertex(offset+world(p),outward,origin+uv*size,color)
-            }
-            corner(piece.l,piece.b)
-            corner(piece.l,piece.t)
-            corner(piece.r,piece.t)
-            corner(piece.r,piece.b)
+            glazingVertex([piece.l,piece.b],at,size,origin)
+            glazingVertex([piece.l,piece.t],at,size,origin)
+            glazingVertex([piece.r,piece.t],at,size,origin)
+            glazingVertex([piece.r,piece.b],at,size,origin)
             batch.quad(slot)
         }
 
@@ -88,7 +88,8 @@ extension ElevationBuilder {
         let pane = inset-0.008
         let exposure = ground ? (recessed ? 32 : 64) : privacy ? 58 : 45+10*(room%5)
         let shift = (plan.seed+Int(round(l*7))+Int(round(t*11))) & 7
-        let code = Vec(Float(exposure)+0.125,Float(shift*4+wear)+0.125)
+        let glassScale = Vec(repeating:0.75)
+        let code = WindowBay.glassCode(exposure:exposure,shift:shift,wear:wear)
         let material: Int
         switch layout {
         case 0,5,14: material = 7
@@ -120,15 +121,15 @@ extension ElevationBuilder {
             }
             for piece in bay.panes() {
                 if damage.contains(piece) {
-                    splinters(batch,piece,pane,seed)
+                    Self.splinters(batch,piece,seed) { glazingVertex($0,pane,glassScale,code) }
                 } else {
                     if back>inset { glazing(31,piece,inset,[1,1]) }
-                    glazing(45,piece,pane,[0.75,0.75],code)
+                    glazing(45,piece,pane,glassScale,code)
                 }
             }
         } else {
             glazing(31,rect,back,[1,1])
-            glazing(45,rect,pane,[0.75,0.75],code)
+            glazing(45,rect,pane,glassScale,code)
         }
         if layout == 0 && !balcony {
             if ground && recessed {
@@ -167,12 +168,10 @@ extension ElevationBuilder {
     }
 
     /// Keep a jagged edge anchored to all four sides after the loose glass falls.
-    private func splinters(_ batch: CityBatch,_ rect: WindowBay.Rect,_ z: Float,_ seed: Int) {
+    private static func splinters(_ batch: CityBatch,_ rect: WindowBay.Rect,_ seed: Int,
+                                  vertex: (Vec) -> Void) {
         let corners: [Vec] = [[rect.l,rect.b],[rect.l,rect.t],[rect.r,rect.t],[rect.r,rect.b]]
-        let offset = Point(wall.start.x,0,wall.start.y)
-        let normal = world([0,0,-1])
-        // A shared corner inset joins the two strips on the diagonal. V runs
-        // from the frame to the raw edge, where the shader catches a glint.
+        // A shared corner inset joins the two strips on the diagonal.
         let span = min(0.24,min(rect.width,rect.height)*0.25)
         var state = UInt32(truncatingIfNeeded:seed)
         func random() -> Float {
@@ -192,13 +191,10 @@ extension ElevationBuilder {
                 let depth = span*(0.025+random()*random())
                 let next = k==count ? end+(inward-tangent)*pads[j] :
                     a+tangent*(pads[i]+(length(edge)-pads[i]-pads[j])*t)+inward*depth
-                func add(_ p: Vec,_ v: Float) {
-                    batch.vertex(offset+world([p.x,p.y,z]),normal,[110.5,v],1)
-                }
-                add(last,0)
-                add(end,0)
-                add(next,1)
-                add(tip,1)
+                vertex(last)
+                vertex(end)
+                vertex(next)
+                vertex(tip)
                 batch.quad(45)
                 last = end
                 tip = next
