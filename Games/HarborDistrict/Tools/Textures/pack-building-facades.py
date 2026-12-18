@@ -7,8 +7,8 @@ from PIL import Image
 
 source, output = map(Path, sys.argv[1:])
 with Image.open(source/'mixazzz__my16wins5.png') as image:
-    fragment = image.convert('RGB').crop((256, 0, 768, 1024))
-    fragment.resize((512, 1024), Image.Resampling.LANCZOS).save(
+    fragment = image.convert('RGB').crop((256, 0, 768, 512))
+    fragment.resize((512, 512), Image.Resampling.LANCZOS).save(
         output/'urban-render-facade.jpg', quality=92, subsampling=0)
 
 # Six columns and six storeys preserve the photographed blinds and glazing.
@@ -33,10 +33,11 @@ with Image.open(source/'building_15.jpg') as image:
 
 # Additional rectified multi-window sections from Scouser's urban textures.
 variants = [
+    ('scouser__building_house1.png', 'render-house-facade', (158, 0, 888, 410), (512, 256)),
     ('urbanjungle__building_12.jpg', 'aged-brick-facade', (80, 180, 400, 830), (256, 512)),
     ('scouser__building_l2.png', 'stone-office-facade', (0, 0, 682, 661), (512, 512)),
     ('scouser__building_office.png', 'brick-office-facade', (335, 140, 835, 340), (512, 256)),
-    ('scouser__building_dks-1.png', 'factory-brick-facade', (0, 0, 1024, 480), (512, 256)),
+    ('scouser__building_dks-1.png', 'factory-brick-facade', (20, 0, 1004, 480), (512, 256)),
     ('scouser__building_office2.png', 'pale-office-facade', (0, 0, 512, 410), (512, 512)),
 ]
 for filename, name, crop, size in variants:
