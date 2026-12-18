@@ -58,11 +58,8 @@ enum GlassTests {
         let batch = CityBatch()
         let builder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:.close,
             shell:batch,upper:batch,street:batch,broken:[:],contacts:nil)
-        var band = FacadeBand(.init(l:0,r:10,b:0,t:4))
-        let cuts = [FacadeCut(rect:.init(l:0,r:1,b:1,t:3),depth:0.22),
-                    FacadeCut(rect:.init(l:2,r:4,b:0,t:3),depth:2.55,arched:true),
-                    FacadeCut(rect:.init(l:5,r:9,b:0,t:3),depth:11.5)]
-        for cut in cuts {
+        var band = FacadeBand(FacadeCutFixture.wall)
+        for cut in FacadeCutFixture.cuts {
             builder.subtract(cut,from:&band)
             builder.lining(cut,batch,8,sill:8)
         }
