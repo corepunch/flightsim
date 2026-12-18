@@ -17,6 +17,17 @@ ShopCore and ScreenTree. It has its own application host. Within FlightSim,
 the size of a game's build and the choice of simulation are independent.
 A build containing only Harbor District still links the shared engine.
 
+## Where to start
+
+| Looking for | Owner and entry point |
+| --- | --- |
+| Game selection and startup | [Host](Sources/App/Host.m) chooses a [local mode](#local-mode) or [flight](#flight-mode) using the registry and `FSGame()`. |
+| Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
+| Harbor colour correction, color grading, post-processing and fog | [City camera and lighting](Games/HarborDistrict/ARCHITECTURE.md#city-camera-and-lighting). The final blend in [CityGrade.swift](Games/HarborDistrict/Swift/CityGrade.swift) sets filter strength. |
+| Flight bloom, exposure and colour grading | [SceneKitRefresh.applyPost](Sources/Render/SceneKitRefresh.m) selects the [passes](Sources/Render/Post.m) and [Metal shader](Resources/Shaders/Post.metal). See [flight rendering](#frame-scheduling-and-flight-rendering). |
+| Menus and screen layout | [Screens](#screens) covers JSON trees, data bindings and the two renderers. |
+| Compile, package, test or preview | [Building](#building) lists outputs and build rules. [Checks](#checks) explains which code each suite exercises. |
+
 ## Startup and ownership
 
 1. The build resolves packages and game registrations with
@@ -382,15 +393,22 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 
 ## Building
 
-Make builds and packages the apps with the installed Apple SDK tools:
+### Compile or package
+
+| Goal | Command or source | What it does |
+| --- | --- | --- |
+| Compile and link Harbor on Mac | `make -j8 GAME=HarborDistrict` | [Makefile](Makefile) builds `build/Native/HarborDistrict/KestrelFrontier`. No map generation, app packaging or signing. |
+| Change one Swift file | [Swift output map](Tools/swift-output-map.py) | The Mac compiler keeps objects and Swift dependencies in `games/Swift` under the native build directory. It recompiles affected files, archives the current objects into `games/libHarborDistrict.a` and emits `HarborDistrict-Swift.h` for Objective-C. |
+| Produce the Mac app | `make macos GAME=HarborDistrict` | [build.sh](build.sh) serializes bundle builds on `build/.lock`, invokes the native build, prepares resources, signs and swaps in the finished bundle. Time waiting for the lock is separate from compilation. |
+
+### Products
 
 - `make macos`: macOS flight app at `build/KestrelFrontier.app`, with every
   flight game's packages and module linked in. Set `GAME=<name>` for another
   default flight pack.
-- `make macos GAME=HarborDistrict` builds the development-only local game in
-  `build/HarborDistrict.app`. [The Makefile](Makefile) selects its registration
-  and native sources explicitly. [The resource bundler](Tools/bundle-resources.sh)
-  excludes development-only games from ordinary product bundles.
+- Harbor District is a development-only game in `build/HarborDistrict.app`.
+  [The resource bundler](Tools/bundle-resources.sh) excludes it from ordinary
+  product bundles.
 - `make ios-simulator` or `make ios-device`: local iOS test builds.
 - `make racing-simulator` or `make racing-ios`: separate Arcline test builds.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:
@@ -406,10 +424,12 @@ and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 
 ## Checks
 
-`./Tools/run-unit-checks.sh` compiles and runs the headless unit tests, string
-contracts and story-continuity unit tests. The project target is five seconds
-including compilation. The runner has a separate ten-second safety timeout.
-[Harbor's headless checks](Games/HarborDistrict/Tests/check.sh) run separately.
-CI compiles the native flight targets, then runs only that test command. Local
-bundling, rendering, device connection checks and visual inspection are manual
-development work, not additional automated test jobs.
+[CI](.github/workflows/ci.yml) builds native flight targets then runs
+[`./Tools/run-unit-checks.sh`](Tools/run-unit-checks.sh). [UnitChecks.mk](Tools/UnitChecks.mk)
+caches objects under `build/UnitChecks` and runs engine, Signal Breach,
+localization, ship and story checks. The budget is five seconds including
+compilation. The runner has a separate ten-second safety timeout.
+
+[Harbor simulation tests and manual render reviews](Games/HarborDistrict/ARCHITECTURE.md#checks-and-previews)
+have their own targets. For a camera filter parameter change, inspect the
+diff. Neither headless suite executes that shader.

@@ -1,7 +1,15 @@
 # Agent guide
 
-How to work in this repository. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the map of
-modules and how a frame runs. This file covers building, checking and the house style.
+## Keep the architecture map current
+
+Start with [ARCHITECTURE.md](ARCHITECTURE.md) and follow its links to the
+relevant game guide. When you add, move or remove a feature, update its
+entry in the same change. **If the guide didn't answer a question and you
+found the answer in code, add that answer before finishing.** Use the words
+you looked for, link the owning file, name the entry point or setting and
+explain how to check it. Put game details in the game's `ARCHITECTURE.md`
+and link there from the root. Correct stale entries in place. Keep the
+guide searchable and leave out task history and routine value changes.
 
 ## Match the work to the request
 
