@@ -23,6 +23,11 @@ private enum ShopDisplay {
 }
 
 extension ElevationBuilder {
+    func windowPhoto(_ layout: Int) -> Int {
+        if layout<12 { return CityMesh.fittedWindowStart+facadeIndex }
+        return close ? 31 : CityMesh.streetWindow
+    }
+
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
                 ground: Bool = false,display: ShopFront? = nil,displayIndex: Int = 0,
                 privacy: Bool = false,balcony: Bool = false) {
@@ -94,7 +99,7 @@ extension ElevationBuilder {
                 panel(batch,CityMesh.shopGlass,piece.l,piece.r,piece.b,piece.t,
                       at,Vec(piece.width,piece.height)*size/span,uv)
             } else {
-                glazing(close ? 31 : CityMesh.streetWindow,piece,at,glassScale,Vec(Float(tile%6),0)+0.125)
+                glazing(windowPhoto(layout),piece,at,glassScale,Vec(Float(tile%6),0)+0.125)
             }
         }
         if !close {

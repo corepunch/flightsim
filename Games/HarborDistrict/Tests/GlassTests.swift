@@ -111,7 +111,8 @@ enum GlassTests {
                 // The distant window needs only its photo.
                 let triangles = mesh.groups.reduce(0) { $0 + $1.indices.count/12 }
                 precondition(triangles == (level == .flat ? 2 : depth>0 ? 20 : 14))
-                let photo = mesh.groups.first { $0.slot == (level == .flat ? CityMesh.streetWindow : 31) }!
+                let photo = mesh.groups.first { $0.slot == builder.windowPhoto(bay.layout) }!
+                precondition(CityMesh.isFittedWindow(photo.slot))
                 mesh.vertices.withUnsafeBytes { bytes in
                     let vertices = bytes.bindMemory(to:SIMD8<Float>.self)
                     photo.indices.withUnsafeBytes { indices in
@@ -121,7 +122,7 @@ enum GlassTests {
                     }
                 }
                 let colors = mesh.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
-                for slot in level == .close ? [31,45] : [CityMesh.streetWindow] {
+                for slot in level == .close ? [photo.slot,45] : [photo.slot] {
                     let group = mesh.groups.first { $0.slot==slot }!
                     group.indices.withUnsafeBytes { bytes in
                         let ids = bytes.bindMemory(to:UInt32.self)
@@ -216,7 +217,9 @@ enum GlassTests {
             let broken = RegionalGeometry([plan],levels:[level],broken:damage)
             let groups = broken.street!.groups
             precondition(groups.contains { $0.slot==CityMesh.windowRecess })
-            precondition(groups.contains { $0.slot==(level == .flat ? CityMesh.streetWindow : 45) })
+            precondition(groups.contains {
+                level == .flat ? CityMesh.isFittedWindow($0.slot) || $0.slot==CityMesh.streetWindow : $0.slot==45
+            })
             precondition(broken.street!.vertices != intact.street!.vertices)
         }
         // Break a second pane in the same frame and check that both holes
