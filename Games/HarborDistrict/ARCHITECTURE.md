@@ -408,8 +408,10 @@ chords with the vault. The district compiler currently selects rectangular cuts.
 [ElevationBuilder.window](../../Plugins/Buildings/src/RegionalWindows.swift) keeps dividers for
 street-level and damaged windows. It uses the façade photograph for the
 window backing at both street detail levels. The close mesh adds reveals
-and reflective glass. Upper openings use the wall material throughout the
-recess. [RoomProjection.windowVisibility](Swift/RoomProjection.swift)
+and reflective glass. [ElevationBuilder.lining](../../Plugins/Buildings/src/FacadeCut.swift)
+folds the adjacent photograph into each upper jamb, head and sill. The UVs
+meet the wall at the opening edge and stay within the adjoining masonry.
+[RoomProjection.windowVisibility](Swift/RoomProjection.swift)
 shades glass along the jambs and head. The bottom face closes the cut with
 ordinary wall lighting. [pack_courses](Tools/Textures/pack-building-facades.py)
 fits the glazing above a continuous band of masonry for all three detail
@@ -431,8 +433,12 @@ For **mapping windows on a façade**, [elevations](Tools/Textures/import-buildin
 aligns [measured openings](Tools/Textures/elevations.csv) to 128 px cells.
 [upper_floors](Tools/Textures/pack-building-facades.py) splits each sheet
 into eight 2 × 4 grids and joins the edges within the outer piers.
-[CityMaterials.glazing](Swift/CityMaterials.swift) varies repeated windows
-at close and flat detail using the family's 16 cells in the 8 × 8 atlas.
+[FacadeFit.windowCell](../../Plugins/Buildings/src/RegionalFacades.swift)
+uses the complete 2 × 4 photo grid before assigning the next two grids
+the family's 16 cells from the 8 × 8 window sheet. The expanded layout
+provides 24 different backings without widening the stored textures.
+[CityMaterials.glazing](Swift/CityMaterials.swift) decodes these addresses
+at close and flat detail. The skyline keeps the original photograph.
 [WindowAtlas.bake](Tools/city/buildings/architecture.py) uses the same
 sheet for street layouts. Run `Tests/check.sh assets` to verify the catalogue,
 padding, seams and source coverage. See [building sheets](FACADES.md#harbor-district-building-sheets)
@@ -442,10 +448,11 @@ For **building façade texture coverage**, [FacadeImage](../../Plugins/Buildings
 maps each catalogue entry to its wall and glazing slots.
 [CityMaterials.palette](Swift/CityMaterials.swift) binds the same repeating
 texture for the fitted wall and glazing. The building seed chooses the tile
-and a whole-cell offset (`facadeOrigin`). [ElevationBuilder.upperFloors and row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
+and a whole-cell offset (`facadeOrigin`). Tall façades align the bottom
+of the source photo with the storefront. [ElevationBuilder.upperFloors and row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
 start at that offset on the top floor and advance one cell per bay and
 storey. [facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) maps the cut wall through
-`FacadeBay.uv`. The window backing takes the same cell in `photoCell`.
+`FacadeBay.uv`. A damaged window retains its selected `photoCell`.
 Each VBP6 window wall carries one continuous run, including above the
 entrance. The skyline spans each uninterrupted set of rows with one quad.
 [NearbyRoofs.facing](Tools/city/buildings/compiler.py) checks the finished
@@ -484,8 +491,12 @@ garage panels and [vertical gables](../../Plugins/Buildings/src/BuildingRoofs.sw
 [blindUV](../../Plugins/Buildings/src/RegionalWallMesh.swift) projects metres along the wall
 and down from the roof. [SurfaceTile](Swift/CityScenery.swift) sets the repeat
 to two metres on each axis. [ArchitecturePhotos.panels](Swift/CityScenery.swift)
-uses the same physical repeat for the imported cladding on metal, modern
-and industrial blind walls. Check the UV spans with `Tests/check.sh buildings`.
+uses the same physical repeat for the imported cladding.
+[The panel catalogue](Tools/Textures/urban-street.csv) separates industrial
+metal panels from mineral finishes on ordinary commercial walls.
+Check the UV spans with `Tests/check.sh buildings`. For an approved visual
+review, `review <map-directory> --facades <output-directory>` in [SurveyReview](Tests/SurveyReview.swift)
+frames the station shops and upper floors.
 
 For **oblique façade and arch previews**, run [SurveyReview](Tests/SurveyReview.swift)
 with `Games/HarborDistrict/Data/Maps/Smena --facade-cuts <output-directory>`.

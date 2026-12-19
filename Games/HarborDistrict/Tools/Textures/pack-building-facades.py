@@ -143,7 +143,7 @@ def wall_panels(output, source):
                 panel = image.convert('RGB').resize((256,256),Image.Resampling.LANCZOS,box=box)
                 save(panel,output,name)
         with Image.open(output/(name+'.jpg')) as image:
-            yield dict(name=name,size=image.size,quality=quality,kind='panel')
+            yield dict(name=name,size=image.size,quality=quality,kind='panel',finish=row['finish'])
 
 
 # Separate cookers supply these sheets and tiled finishes. The five material

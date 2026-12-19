@@ -181,7 +181,7 @@ enum BuildingTests {
                       floors: UInt8 = 2, seed: UInt8 = 1, wear: UInt8 = 0,
                       profile: UInt8? = nil, blank: Bool = false, opening: UInt8 = 3,
                       openingWidth: Float = 2, coreWidth: Float = 0, seedHigh: UInt8 = 0,
-                      row: [UInt8] = [], facingRoof: Float? = nil) throws -> RegionalBuilding {
+                      row: [UInt8] = [], facingRoof: Float? = nil, bays: UInt8 = 2) throws -> RegionalBuilding {
             var data = Data()
             func floats(_ values: Float...) { values.withUnsafeBytes { data.append(contentsOf:$0) } }
             func bytes(_ values: UInt8...) { data.append(contentsOf:values) }
@@ -220,9 +220,60 @@ enum BuildingTests {
                 }
             }
             floats(0,12)
-            bytes(2,0,212,212)
+            bytes(bays,0)
+            data.append(Data(repeating:212,count:Int(bays)))
             var reader = MeshReader(data:data)
             return try RegionalBuilding(&reader)
+        }
+        // Check the emitted cells and the folded photo edges on both ordinary
+        // and height-limited openings, including a nonzero starting column.
+        for use in [RegionalBuilding.Use.enclosed,.hotel] {
+            let block = try building(.modern,use,floors:5,seed:1,bays:6)
+            let image = block.facadeImage, fit = image.fit
+            let panel = block.storefrontWallSlot-CityMesh.panelStart
+            precondition(ArchitectureCatalog.shared.panels[panel].finish == .mineral)
+            let start = block.facadeOrigin(for:image)
+            let wall = block.walls[0], run = wall.runs[0]
+            var closeCells = [Vec]()
+            for detail in [BuildingDetail.close,.flat] {
+                let upper = LCBuildingGenerator.generate([block],detail:detail).upper!
+                let points = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                func vertices(_ slot: Int) -> [SIMD8<Float>] {
+                    guard let group = upper.groups.first(where:{ $0.slot==slot }) else { return [] }
+                    return group.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
+                }
+                let windows = vertices(image.windowSlot)
+                let cells = stride(from:0,to:windows.count,by:6).map { i in
+                    Vec(floor(windows[i][6]),floor(windows[i][7]))
+                }
+                precondition(cells.count==24 && Set(cells).count==24)
+                for y in 0..<fit.rows {
+                    for x in 0..<fit.columns {
+                        precondition(cells.contains(Vec(Float(x),Float(y))))
+                    }
+                }
+                for i in fit.family.firstWindow..<(fit.family.firstWindow+16) {
+                    precondition(cells.contains(Vec(Float(i%8),Float(fit.rows+i/8))))
+                }
+                let lining = vertices(image.wallSlot)
+                if detail == .flat {
+                    precondition(lining.isEmpty && closeCells==cells)
+                    continue
+                }
+                closeCells = cells
+                precondition(lining.count==24*4*6)
+                for v in lining {
+                    let floor = block.floorIndex(at:v[1])
+                    let row = WindowBay.Row(block,run,floor,secondary:false)
+                    let cell = start+Vec(0,Float(block.floors-1-floor))
+                    let bay = ElevationBuilder.FacadeBay(image:image,cell:cell,left:0,pitch:row.pitch,
+                        bottom:block.floorBase(floor),top:block.floorBase(floor+1),sill:row.sill,head:row.head)
+                    let uv = Vec(v[6],v[7])
+                    let edge = bay.uv(v[0],v[1])
+                    if v[2]==0 { precondition(length(uv-edge)<0.0001) }
+                    else { precondition(simd_dot(uv-edge,Vec(v[3],-v[4]))<0) }
+                }
+            }
         }
         // A roof aligned with a sill and one crossing a storey boundary.
         // Keep shop prints and the rows above and below the paint at every LOD.
@@ -413,6 +464,7 @@ enum BuildingTests {
                 let finish = blank.blindWallSlot
                 if profile == 1 {
                     precondition((CityMesh.panelStart..<CityMesh.materialCount).contains(finish))
+                    precondition(ArchitectureCatalog.shared.panels[finish-CityMesh.panelStart].finish == .metal)
                 } else { precondition(finish == CityMesh.brick) }
                 precondition(surveyed.storefrontWallSlot == finish)
                 let panel = blind.groups.first { $0.slot==finish }!
@@ -655,6 +707,11 @@ enum BuildingTests {
         func checkFacade(_ example: RegionalBuilding,_ image: FacadeImage) {
             precondition(example.facadeImage == image)
             precondition(CityMesh.isFittedFacade(image.wallSlot) && CityMesh.isFittedWindow(image.windowSlot))
+            let fit = image.fit
+            if example.floors-1>fit.rows {
+                let row = Int(example.facadeOrigin(for:image).y)
+                precondition((row+example.floors-1)%fit.rows==0)
+            }
             for detail in [BuildingDetail.close,.flat,.skyline] {
                 let geometry = LCBuildingGenerator.generate([example],detail:detail)
                 let mesh = geometry.shell!

@@ -128,16 +128,16 @@
     {"name": "rusted", "size": [512, 256], "quality": 96, "kind": "shutter", "opening": [20, 28, 492, 235], "source": "docks.png"}
   ],
   "panels": [
-    {"name": "building_modern_side", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "building_side4", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "building_side6", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "wall_steel_corrugated_2tone", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "photo_brick", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "photo_tan", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "photo_concrete", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "photo_stucco", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "photo_stone", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "photo_corrugated", "size": [256, 256], "quality": 96, "kind": "panel"}
+    {"name": "building_modern_side", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral"},
+    {"name": "building_side4", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal"},
+    {"name": "building_side6", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal"},
+    {"name": "wall_steel_corrugated_2tone", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal"},
+    {"name": "photo_brick", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral"},
+    {"name": "photo_tan", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral"},
+    {"name": "photo_concrete", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral"},
+    {"name": "photo_stucco", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral"},
+    {"name": "photo_stone", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral"},
+    {"name": "photo_corrugated", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal"}
   ],
   "shared": [
     {"name": "concrete_floor_02", "size": [512, 512], "quality": 90, "loadedSize": [256, 256]},

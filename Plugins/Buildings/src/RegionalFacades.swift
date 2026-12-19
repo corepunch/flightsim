@@ -24,6 +24,25 @@ struct FacadeFit: Decodable {
     let left, head, sill: Float
     var right: Float { 1-left }
     var grid: Vec { [Float(columns),Float(rows)] }
+
+    /// Two complete repetitions can borrow the family's sixteen photographed
+    /// sashes. Rows below the fitted grid address the separate 8 × 8 sheet.
+    /// Count repetitions in wall space so a seeded start midway through the
+    /// photo never drops a window from the first complete grid.
+    func windowCell(origin: Vec, column: Int, row: Int) -> Vec {
+        let x = (column+Int(origin.x)) % columns
+        let y = (row+Int(origin.y)) % rows
+        let across = column/columns, down = row/rows
+        let group = (across+2*down)%3
+        // Rotate within each set of eight, keeping the three sets disjoint
+        // on a tall two-bay wall as well as a wide four-storey wall.
+        let count = columns*rows
+        let local = (y*columns+x+3*down+across/3)%count
+        if group == 0 { return Vec(Float(local%columns),Float(local/columns)) }
+        let ordinal = (group-1)*count+local
+        let index = family.firstWindow + (7*ordinal)%16
+        return Vec(Float(index%8),Float(rows+index/8))
+    }
 }
 
 /// The catalogue and all building photographs share one fixed directory.
@@ -48,7 +67,15 @@ struct ArchitectureCatalog: Decodable {
         let names: [String]
     }
     let choices: [Choice]
-    struct Panel: Decodable { let name: String }
+    struct Panel: Decodable {
+        enum Finish: String, Decodable { case mineral, metal }
+        let name: String
+        let finish: Finish
+
+        static let groups = Dictionary(grouping:ArchitectureCatalog.shared.panels.indices) {
+            ArchitectureCatalog.shared.panels[$0].finish
+        }
+    }
     let facades: [FacadeFit]
     let bays: [Bay]
     let panels: [Panel]
@@ -175,7 +202,9 @@ extension RegionalBuilding {
     }
 
     private var panelSlot: Int {
-        CityMesh.panelStart+(seed >> 8)%ArchitectureCatalog.shared.panels.count
+        let industrial = facade?.profile == .metal || style == .factory
+        let options = ArchitectureCatalog.Panel.groups[industrial ? .metal : .mineral]!
+        return CityMesh.panelStart+options[(seed >> 8)%options.count]
     }
 
     var facadeImage: FacadeImage {
@@ -184,12 +213,14 @@ extension RegionalBuilding {
     }
     var facadeFit: FacadeFit { facadeImage.fit }
 
-    // Shift by whole cells. Mix the seed so neighbouring parcels, whose
-    // low bits match, do not also share a window phase.
+    // On tall walls, end the last course at the photograph's bottom edge.
+    // The full sill above the storefront replaces a repeated mid-floor cornice.
     func facadeOrigin(for image: FacadeImage) -> Vec {
         let fit = image.fit
         let code = FacadeImage.mix(seed ^ 0x51ed15ed)
-        return [Float(Int(code) % fit.columns),Float(Int(code >> 8) % fit.rows)]
+        let courses = floors-1
+        let row = courses>fit.rows ? (fit.rows-courses%fit.rows)%fit.rows : Int(code >> 8)%fit.rows
+        return [Float(Int(code) % fit.columns),Float(row)]
     }
 }
 

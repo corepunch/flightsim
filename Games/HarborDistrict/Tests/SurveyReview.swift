@@ -46,7 +46,7 @@ import SceneKit
             try checkGarages(world) { name,eye,target in
                 try shot(game,world,View(name,eye,target,44),save)
             }
-        case "--stations","--murals","--storefronts":
+        case "--stations","--murals","--storefronts","--facades":
             let game = CityRenderer(world:world)
             renderer.scene = game.scene
             renderer.pointOfView = game.camera
@@ -62,9 +62,13 @@ import SceneKit
                 try shot(game,world,View("Overview",platform(-15,12,deck.start-13),
                                         platform(0,0,-8),48),save)
             }
-            if args[2]=="--storefronts" {
+            if args[2]=="--storefronts" || args[2]=="--facades" {
                 try shot(game,world,View("Shops",platform(-9,0,deck.start-5),
                                         platform(-17,-4,deck.start+12),48),save)
+                if args[2]=="--facades" {
+                    try shot(game,world,View("Upper",platform(-7.5,2,-20),platform(-17,2,0),43),save)
+                    return
+                }
                 try shot(game,world,View("Row",platform(-9.5,-2,deck.start-76),
                                         platform(-17,-3,deck.start-53),46),save)
                 return

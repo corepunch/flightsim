@@ -243,14 +243,16 @@ extension ElevationBuilder {
         let batch = wall.front == nil ? street : upper
         var wallBuilder = self
         let image = plan.facadeImage
-        let cell = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-1-floor))
+        let start = plan.facadeOrigin(for:image), course = plan.floors-1-floor
+        let cell = start+Vec(0,Float(course))
         wallBuilder.facadeBay = FacadeBay(image:image,cell:cell,left:l,pitch:pitch,
                                            bottom:y,top:top,sill:sill,head:head)
         var plate = LCPlate()
         for j in 0..<n {
             guard let bay = row.bay(j) else { continue }
             let seed = plan.seed+17*floor+5*j
-            plate.openings.append(.init(bay:bay,finish:.glazing(index:j,seed:seed,cell:cell+Vec(Float(j),0))))
+            let backing = image.fit.windowCell(origin:start,column:j,row:course)
+            plate.openings.append(.init(bay:bay,finish:.glazing(index:j,seed:seed,cell:backing)))
         }
         wallBuilder.surface(plate,area:.init(l:l,r:r,b:y,t:top),batch:batch,course:[sill,head])
     }

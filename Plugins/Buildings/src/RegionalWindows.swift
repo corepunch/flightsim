@@ -95,7 +95,8 @@ extension ElevationBuilder {
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         // The wall continues into upper openings. Only street frames use painted trim.
-        lining(bay.cut(depth:reveal-z),batch,ground ? material : masonrySlot,at:z,contact:0.28)
+        lining(bay.cut(depth:reveal-z),batch,ground ? material : masonrySlot,
+               at:z,contact:0.28,fitted:ground ? nil : facadeBay)
         if let damage {
             lining(bay.cut(depth:back-inset),batch,CityMesh.windowRecess,at:inset)
             panel(batch,CityMesh.windowRecess,l,r,b,t,back)

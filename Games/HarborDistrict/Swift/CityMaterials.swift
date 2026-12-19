@@ -20,24 +20,22 @@ enum CityMaterials {
         constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
         float2 code = _surface.diffuseTexcoord;
         float2 pane = saturate((fract(code)-0.125)/0.75);
-        float2 uv = (floor(code)+mix(openingBounds.xy,openingBounds.zw,pane))/bayGrid.xy;
         \(RoomProjection.windowVisibility)
-        // Break up the repeat across long walls while keeping the first tile intact.
-        int2 bay = int2(floor(code));
-        int repeatIndex = bay.x/int(bayGrid.x) + bay.y/int(bayGrid.y);
-        float3 backing = facadePhoto.sample(tiled,uv).rgb;
-        if (repeatIndex > 0 && (bay.x+2*bay.y+repeatIndex)%3 == 0) {
-            int cell = int(bayGrid.z) + (7*bay.x+11*bay.y+repeatIndex)%16;
-            float2 atlasUV = (float2(cell%8,cell/8)+0.04+0.92*pane)/8.0;
-            backing = panes.sample(tiled,atlasUV).rgb;
+        float2 bay = floor(code);
+        float3 backing;
+        if (bay.y < bayGrid.y) {
+            float2 uv = (bay+mix(openingBounds.xy,openingBounds.zw,pane))/bayGrid.xy;
+            backing = facadePhoto.sample(tiled,uv).rgb;
+        } else {
+            bay.y -= bayGrid.y;
+            backing = panes.sample(tiled,(bay+0.04+0.92*pane)/bayGrid.z).rgb;
         }
         _surface.diffuse.rgb = backing*visibility;
         """]
         // Uniforms let every building reuse the same compiled Metal shader.
         let bounds = SIMD4(fit.left,fit.head,fit.right,fit.sill)
         surface.setValue(NSValue(scnVector4:SCNVector4(bounds)),forKey:"openingBounds")
-        let grid = SIMD3(fit.grid,Float(fit.family.firstWindow))
-        surface.setValue(NSValue(scnVector3:SCNVector3(grid)),forKey:"bayGrid")
+        surface.setValue(NSValue(scnVector3:SCNVector3(SIMD3(fit.grid,8))),forKey:"bayGrid")
         surface.setValue(windowSheet,forKey:"panes")
         surface.setValue(ArchitecturePhotos.facades[image.rawValue].diffuse,forKey:"facadePhoto")
         return surface

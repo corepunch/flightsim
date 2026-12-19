@@ -99,6 +99,8 @@ for row,fit in zip(fits,facades):
     assert glass == fit['windowPixels'] and min(glass)>=32, fit
 
 assert [p['name'] for p in catalog['panels']] == [r['file'] for r in street]
+assert [p['finish'] for p in catalog['panels']] == [r['finish'] for r in street]
+assert {r['finish'] for r in street} == {'metal','mineral'}
 assert all(p['size']==[256,256] for p in catalog['panels'])
 bays = []
 signs = set()
