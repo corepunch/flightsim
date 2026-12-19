@@ -176,24 +176,39 @@ class Axis:
         return result.transpose(Image.Transpose.TRANSPOSE)
 
 
-def street_photo(image, row, reference, output):
-    kind = row['kind']
-    def rect(field):
+def storefront_sizes():
+    return {Path(p['file']).stem:(int(p['width']),int(p['height']))
+            for p in records(game/'Art/Storefronts/sizes.csv')
+            if Path(p['file']).parent.name=='Shopfronts'}
+
+
+def street_photo(image, row, reference, output, storefronts):
+    name,kind = row['file'],row['kind']
+    def rect(field, size):
         x,y,r,b = map(int,row[field].split(':'))
-        sx,sy = image.width/reference[0],image.height/reference[1]
+        sx,sy = size[0]/reference[0],size[1]/reference[1]
         return x*sx,y*sy,r*sx,b*sy
-    box = rect('outer' if kind in ('shop','panel') else 'opening')
-    x,y,r,b = box
-    aspect = (r-x)/(b-y)
-    width = 512 if kind=='shop' and aspect>=1.4 else 256
-    tile = image.resize((width,256),Image.Resampling.LANCZOS,box=box)
-    entry = save(tile,output,row['file'])
+
+    # Keep every shopfront intact. Only individual mesh parts use the
+    # measured rectangles, including shutters cut into a larger shop.
+    if name in storefronts:
+        size = storefronts[name]
+        tile = image.resize(size,Image.Resampling.LANCZOS)
+        entry = save(tile,output,name)
+        a,t,c,d = rect('opening',size)
+        opening = [math.floor(a),math.floor(t),math.ceil(c),math.ceil(d)]
+        if kind=='shop':
+            x,y,r,b = rect('outer',size)
+            assert x<a<c<r and y<t<d<b
+            entry.update(aspect=image.width/image.height,glass=opening,frame=[x,y,r,b])
+        else:
+            entry['opening'] = opening
+    else:
+        assert kind!='shop'
+        box = rect('outer' if kind=='panel' else 'opening',image.size)
+        tile = image.resize((256,256),Image.Resampling.LANCZOS,box=box)
+        entry = save(tile,output,name)
     entry['kind'] = kind
-    if kind=='shop':
-        a,t,c,d = rect('opening')
-        assert x<a<c<r and y<t<d<b
-        entry.update(aspect=aspect,glass=[math.floor((a-x)*width/(r-x)),math.floor((t-y)*256/(b-y)),
-                                       math.ceil((c-x)*width/(r-x)),math.ceil((d-y)*256/(b-y))])
     return entry
 
 
@@ -248,12 +263,13 @@ def pack(source, output, extra):
         with Image.open(source/(name+'.png')) as image:
             tile = y.resize(x.resize(image.convert('RGB'),width),height)
         facades.append(dict(facade(tile,output,name,fit),style=row['style'],source=name))
+    storefronts = storefront_sizes()
     for row in records(tools/'urban-street.csv'):
         if row['kind']=='reference':
             continue
         name = row['file']
         with Image.open(source/(name+'.png')) as image:
-            entry = street_photo(image.convert('RGB'),row,refs[name],output)
+            entry = street_photo(image.convert('RGB'),row,refs[name],output,storefronts)
         (panels if row['kind']=='panel' else bays).append(entry)
     write_catalog(output,facades,bays,panels)
 
