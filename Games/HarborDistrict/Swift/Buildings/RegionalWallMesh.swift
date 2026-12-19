@@ -216,18 +216,20 @@ extension ElevationBuilder {
     }
 
     func ledge(_ batch: CityBatch,_ l: Float,_ r: Float,_ y: Float,_ depth: Float,
-               _ thickness: Float,_ back: Float = 0,_ slot: Int = CityMesh.stone,print: ShopPrint? = nil) {
+               _ thickness: Float,_ back: Float = 0,_ slot: Int = CityMesh.stone,
+               front: (() -> Void)? = nil) {
         let b = y-thickness
-        // Only the part in front of the wall blocks its outward hemisphere.
-        contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,y,0]))
+        // Keep the solid silhouette at street distance without subdividing
+        // the wall behind it for close contact shadows.
+        if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,y,0])) }
         // Unfold the nose and returns between the top and underside.
         let v = slot == CityMesh.stone ? depth+back : -y
         face(batch,slot,[l,y,-depth],[l,y,back],[r,y,back],[r,y,-depth],[0,1,0],
              [r-l,depth+back],[l,v-depth-back],[1,0.48,0.48,1])
         face(batch,slot,[l,b,0],[l,b,-depth],[r,b,-depth],[r,b,0],[0,-1,0],
              [r-l,depth],[l,v+thickness],[0.46,0.86,0.86,0.46])
-        if let print {
-            printSign(print,[l,-depth],[r,-depth],b,y)
+        if let front {
+            front()
         } else {
             panel(batch,slot,l,r,b,y,-depth,[r-l,thickness],[l,v])
         }
