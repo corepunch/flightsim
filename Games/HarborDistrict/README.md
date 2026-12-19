@@ -4,8 +4,7 @@ A local-only prototype running in the FlightSim host, in its own mode and
 bundle. It does not modify the Kestrel or Arcline game modes or releases.
 
 ```sh
-make macos GAME=HarborDistrict
-open build/HarborDistrict.app
+make run-HarborDistrict
 make tvos-device GAME=HarborDistrict
 ```
 

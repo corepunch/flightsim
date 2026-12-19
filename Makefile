@@ -23,6 +23,7 @@ ENGINE_SOURCES = $(buildings)/Flight/FlightBuildings.m $(SHARED) $(filter-out So
 # name in a generated EngineRegisterPackages (Tools/packages.py). GAME is the
 # one the iOS app is built for.
 GAME_DIRS := $(sort $(patsubst %/game.json,%,$(wildcard Games/*/game.json)) $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
+RUN_TARGETS := $(addprefix run-,$(notdir $(GAME_DIRS)))
 GAME ?= KestrelFrontier
 # Keep explicitly local prototypes out of ordinary product builds.
 ifeq ($(GAME),HarborDistrict)
@@ -160,6 +161,10 @@ terrain-assets:
 
 macos:
 	@./build.sh
+
+.PHONY: $(RUN_TARGETS)
+$(RUN_TARGETS): run-%:
+	@GAME="$*" ./build.sh run
 
 ios-simulator ios-device tvos-simulator tvos-device appletv:
 	@./build.sh "$@"

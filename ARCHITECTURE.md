@@ -409,6 +409,7 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 | Compile and link Harbor on Mac | `make -j8 GAME=HarborDistrict` | [Makefile](Makefile) builds `build/Native/HarborDistrict/KestrelFrontier`. No map generation, app packaging or signing. |
 | Change one Swift file | [Swift output map](Tools/swift-output-map.py) | The Mac compiler keeps objects and Swift dependencies in `games/Swift` under the native build directory. It recompiles affected files, archives the current objects into `games/libHarborDistrict.a` and emits `HarborDistrict-Swift.h` for Objective-C. |
 | Produce the Mac app | `make macos GAME=HarborDistrict` | [build.sh](build.sh) serializes bundle builds on `build/.lock`, invokes the native build, prepares resources, signs and swaps in the finished bundle. Time waiting for the lock is separate from compilation. |
+| Build and run a Mac game | `make run-HarborDistrict` | The [Makefile](Makefile) provides `run-<game>` for each flight pack. [build.sh](build.sh) starts the game after releasing the build lock. |
 | Trace a slow map rebuild | [terrain-assets.py](Tools/terrain-assets.py) and [prepare_cities.py](Games/HarborDistrict/Tools/prepare_cities.py) | [Harbor District](Games/HarborDistrict/ARCHITECTURE.md#city-data-and-rendering) packages Port Fortune. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
 
 ### Products

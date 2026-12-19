@@ -30,6 +30,7 @@ fi
 
 APP=build/$GAME.app
 installed_app=
+launcher=
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || jobs=1
 platform=
 platform_name=
@@ -115,8 +116,9 @@ else
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
     if [[ $GAME == HarborDistrict ]]; then
-        cp "$native/LaunchHarborDistrict" "$APP/Contents/MacOS/"
-        plutil -replace CFBundleExecutable -string LaunchHarborDistrict "$info_plist"
+        launcher=LaunchHarborDistrict
+        cp "$native/$launcher" "$APP/Contents/MacOS/"
+        plutil -replace CFBundleExecutable -string "$launcher" "$info_plist"
     fi
     game_icon="Games/$GAME/Art/AppIcon.icns"
     [[ -f "$game_icon" ]] || game_icon=Resources/AppIcon.icns
@@ -182,9 +184,13 @@ fi
 log "Built $APP"
 zsystem flock -u "$build_lock"
 if [[ "$1" == "run" ]]; then
-    log "Launching KestrelFrontier through macOS Launch Services"
+    # The Finder launcher would build the bundle a second time.
+    if [[ -n $launcher ]]; then
+        exec "$APP/Contents/MacOS/KestrelFrontier"
+    fi
+    log "Launching $GAME through macOS Launch Services"
     if ! /usr/bin/open -n -W "$PWD/$APP"; then
-        print -u2 "Could not open KestrelFrontier.app. Run from your macOS desktop session or open the app in Finder."
+        print -u2 "Could not open $APP. Run from your macOS desktop session or open the app in Finder."
         exit 1
     fi
 fi
