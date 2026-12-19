@@ -2,28 +2,29 @@
 
 ## Tactics prototype
 
-On the tactics prototype branch, Signal Breach opens a single turn-based
-mission in Relay 07. Tap a marine, then tap a highlighted square or a robot to
-preview the order and its AP cost. Tap again or use the confirmation button to
-commit. End the turn to see the robots move and return fire. Reach the aqua
-extraction square with any marine or disable all three robots. There is no
-virtual stick in this mode.
+Cold Return's private development build opens the original service deck in
+turn-based tactics mode. Its pressure lock, switchbacks, machinery bays,
+reactor bridge, and extraction lift are the same scene the real-time mode
+loads. There is no separate demonstration board. The only 3D additions in
+tactics are overlays, unit markers, and actors.
 
-The two decks occupy a 10 × 10 raster per floor. Cells are 1.5 m
-(48 Quake units at 32 units per metre), and the upper deck is 2.4 m above the
-lower one. Walls and open edges stop movement; each deck has separate
-walkable cells. The marked elevator connects the two landings for 1 AP.
-It works in both directions, for marines and robots, and cannot move into an
-occupied landing. Reach the upper deck to access the extraction square. The
-[original Blue Byte manual](https://www.manualslib.de/manual/99798/Blue-Byte-Incubation.html)
-describes the grid, action points and oblique views; it does not establish a
-verified real-world tile size. The prototype uses an original board and retains
-unspent AP when the player switches marines, rather than copying the
-original's selection penalty.
+Tap a marine, then tap a highlighted square or a robot to preview the order
+and its action-point cost. Tap again or use the confirmation button to
+commit. Follow the numbered destination cells from the airlock to the
+extraction lift. Passing through a marked cell completes the checkpoint;
+clearing the robots alone does not finish the mission. End the turn to see
+enemy orders. Drag the board to look ahead and choose **Next marine** to
+return to the squad. No virtual stick is needed.
 
-See [the rules and presentation architecture](ARCHITECTURE.md#tactics-prototype)
-and [the original armored soldier asset](Models/TACTICS-SOLDIER.md). The old
-real-time mode remains available using the launch argument `--breach-realtime`.
+Tiles are 1.5 m, or 48 Quake units using the importer's 32 units per metre.
+The real level already has a reactor pit below the bridge; the pit is
+scenery, not a second walkable deck. The existing lift remains the
+extraction endpoint. There are no additional platforms or imaginary links.
+
+[Architecture and private staging](ARCHITECTURE.md#tactics-prototype) ·
+[Original armored soldiers](Models/TACTICS-SOLDIER.md). An ordinary build
+still opens real-time Relay 07. The private Cold Return build can open the
+old real-time controls with the launch argument `--breach-realtime`.
 
 ## Real-time mode reference
 

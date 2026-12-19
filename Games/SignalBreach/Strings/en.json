@@ -1,9 +1,13 @@
 {
   "strings":{
     "tactics.title":"SIGNAL BREACH: TACTICS",
-    "tactics.mission":"UPPER EXIT OR DISABLE ROBOTS",
+    "tactics.mission":"COLD RETURN · REACH EXTRACTION",
+    "tactics.missing":"Cold Return tactics data is unavailable",
+    "tactics.squad":"Next marine",
+    "tactics.destination":"◆ %d/%d",
+    "tactics.destination.offscreen":"◆ TO %d/%d",
     "tactics.select":"Tap a squad member",
-    "tactics.readout":"Turn %d · Marine %d · %d AP · %d HP · Deck %d",
+    "tactics.readout":"Turn %d · Marine %d · %d AP · %d HP",
     "tactics.won":"MISSION COMPLETE",
     "tactics.lost":"SQUAD LOST",
     "tactics.move":"Move · %d AP",

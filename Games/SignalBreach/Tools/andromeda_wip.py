@@ -12,6 +12,7 @@ from PIL import Image, ImageOps
 import cold_return
 from cold_return_floor import TRIMS
 from cold_return_radiosity import bake
+from cold_return_tactics import compile_grid
 
 GAME = Path(__file__).resolve().parents[1]
 LOCAL = GAME / "Art/LocalWIP"
@@ -108,6 +109,7 @@ def stage(pack, output):
         mapping = {k:names[p] for k,p in roles.items()}
         mapping["industrial/service-panels"]="service-panels.png"
         level=cold_return.load()
+        level["tactics"]=compile_grid(level)
         bake(level,tmp,mapping)
         (tmp/"cold-return.json").write_text(json.dumps(level,separators=(",",":")))
         (tmp/"materials.json").write_text(json.dumps(mapping, sort_keys=True))

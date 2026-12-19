@@ -3,13 +3,43 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+enum { FixtureWidth=10, FixtureHeight=10, FixtureLevels=2 };
+static const BreachTacticsMap Fixture = {
+    .width=FixtureWidth,.height=FixtureHeight,.levels=FixtureLevels,
+    .tiles="          "
+           "          "
+           "          "
+           "          "
+           "          "
+           "###.L#####"
+           "###....###"
+           "#.C......#"
+           "#....C...#"
+           "##########"
+           "####E#####"
+           "#..C.....#"
+           "#........#"
+           "##.###.###"
+           "##....C.##"
+           "    L     "
+           "          "
+           "          "
+           "          "
+           "          ",
+    .starts={
+        {{4,8,0},5,6,false}, {{3,8,0},5,6,false}, {{6,8,0},5,6,false},
+        {{6,6,0},3,0,true}, {{2,2,1},3,0,true}, {{7,2,1},3,0,true},
+    },
+    .unitCount=6,.exit={4,0,1},
+};
+
 static int Manhattan(BreachTacticsCell a, BreachTacticsCell b) {
     return abs(a.x-b.x)+abs(a.z-b.z)+abs(a.level-b.level);
 }
 
 static void PathAndAP(void) {
     BreachTactics game;
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     BreachTacticsCell path[BreachTacticsMaxPath];
     assert(game.turn==1 && game.status==BreachTacticsPlaying && game.unitCount==6);
     assert(BreachTacticsPath(&game,0,(BreachTacticsCell){3,8,0},path)==-1); // Ally.
@@ -36,15 +66,15 @@ static void PathAndAP(void) {
 
 static void SightAndCover(void) {
     const BreachTacticsCell blockedA={4,4,1}, blockedB={4,2,1}, openA={2,4,1}, openB={2,2,1};
-    assert(!BreachTacticsHasSight(blockedA,blockedB));
-    assert(BreachTacticsHasSight(openA,openB));
-    for (int level=0;level<BreachTacticsLevels;++level)
-    for (int z=0;z<BreachTacticsHeight;++z) for (int x=0;x<BreachTacticsWidth;++x)
-        for (int Z=0;Z<BreachTacticsHeight;++Z) for (int X=0;X<BreachTacticsWidth;++X)
-            assert(BreachTacticsHasSight((BreachTacticsCell){x,z,level},(BreachTacticsCell){X,Z,level})==
-                   BreachTacticsHasSight((BreachTacticsCell){X,Z,level},(BreachTacticsCell){x,z,level}));
+    assert(!BreachTacticsHasSight(&Fixture,blockedA,blockedB));
+    assert(BreachTacticsHasSight(&Fixture,openA,openB));
+    for (int level=0;level<FixtureLevels;++level)
+    for (int z=0;z<FixtureHeight;++z) for (int x=0;x<FixtureWidth;++x)
+        for (int Z=0;Z<FixtureHeight;++Z) for (int X=0;X<FixtureWidth;++X)
+            assert(BreachTacticsHasSight(&Fixture,(BreachTacticsCell){x,z,level},(BreachTacticsCell){X,Z,level})==
+                   BreachTacticsHasSight(&Fixture,(BreachTacticsCell){X,Z,level},(BreachTacticsCell){x,z,level}));
     BreachTactics game;
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[2].cell=(BreachTacticsCell){6,7,0};
     game.units[3].cell=(BreachTacticsCell){6,8,0}; // Cover at {5,8,0}.
     assert(BreachTacticsCanAttack(&game,0,3));
@@ -60,26 +90,26 @@ static void SightAndCover(void) {
 
 static void TurnsAndEndStates(void) {
     BreachTactics game;
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[0].ap=0;
     const BreachTacticsCell point=game.units[4].cell;
     BreachTacticsEndTurn(&game);
     assert(game.turn==2 && game.units[0].ap==BreachTacticsMaxAP);
     assert(Manhattan(game.units[4].cell,point)>0);
 
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[0].cell=(BreachTacticsCell){4,1,1};
     assert(BreachTacticsMove(&game,0,game.exit) && game.status==BreachTacticsWon);
     assert(!BreachTacticsMove(&game,0,(BreachTacticsCell){4,1,1}));
     BreachTacticsEndTurn(&game);
     assert(game.turn==1 && game.status==BreachTacticsWon);
 
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[0].cell=(BreachTacticsCell){4,7,0};
     game.units[3].hp=2; game.units[4].hp=game.units[5].hp=0;
     assert(BreachTacticsAttack(&game,0,3) && game.status==BreachTacticsWon);
 
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[0].cell=(BreachTacticsCell){4,7,0};
     game.units[0].hp=1; game.units[1].hp=game.units[2].hp=0;
     BreachTacticsEndTurn(&game);
@@ -88,14 +118,14 @@ static void TurnsAndEndStates(void) {
 
 static void FloorsAndElevator(void) {
     BreachTactics game;
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     const BreachTacticsCell lower={4,5,0}, upper={4,5,1}, arrival={4,4,1};
-    assert(BreachTacticsTileAt(lower)==BreachTacticsLift && BreachTacticsTileAt(upper)==BreachTacticsLift);
-    assert(BreachTacticsTileAt((BreachTacticsCell){4,4,0})==BreachTacticsVoid);
-    assert(BreachTacticsTileAt((BreachTacticsCell){4,5,2})==BreachTacticsVoid);
-    assert(BreachTacticsTileAt((BreachTacticsCell){-1,5,0})==BreachTacticsVoid);
-    assert(BreachTacticsTileAt((BreachTacticsCell){4,6,1})==BreachTacticsVoid);
-    assert(BreachTacticsTileAt((BreachTacticsCell){2,5,0})==BreachTacticsWall);
+    assert(BreachTacticsTileAt(game.map,lower)==BreachTacticsLift && BreachTacticsTileAt(game.map,upper)==BreachTacticsLift);
+    assert(BreachTacticsTileAt(game.map,(BreachTacticsCell){4,4,0})==BreachTacticsVoid);
+    assert(BreachTacticsTileAt(game.map,(BreachTacticsCell){4,5,2})==BreachTacticsVoid);
+    assert(BreachTacticsTileAt(game.map,(BreachTacticsCell){-1,5,0})==BreachTacticsVoid);
+    assert(BreachTacticsTileAt(game.map,(BreachTacticsCell){4,6,1})==BreachTacticsVoid);
+    assert(BreachTacticsTileAt(game.map,(BreachTacticsCell){2,5,0})==BreachTacticsWall);
     assert(BreachTacticsPath(&game,0,(BreachTacticsCell){4,4,0},NULL)==-1);
     assert(BreachTacticsPath(&game,0,game.exit,NULL)==-1); // Not within this turn.
     BreachTacticsCell path[BreachTacticsMaxPath];
@@ -105,8 +135,8 @@ static void FloorsAndElevator(void) {
     assert(game.units[0].cell.level==1 && game.status==BreachTacticsPlaying);
     assert(BreachTacticsMove(&game,0,upper) && game.units[0].ap==0);
     assert(!BreachTacticsMove(&game,0,lower));
-    assert(!BreachTacticsHasSight(upper,lower));
-    assert(!BreachTacticsHasSight(arrival,(BreachTacticsCell){4,6,0}));
+    assert(!BreachTacticsHasSight(game.map,upper,lower));
+    assert(!BreachTacticsHasSight(game.map,arrival,(BreachTacticsCell){4,6,0}));
     // Adjacent decks are independent, but an occupied lift landing blocks only travel.
     game.units[1].cell=lower;
     game.units[0].ap=1;
@@ -132,7 +162,7 @@ static void FloorsAndElevator(void) {
 
 static void EnemyPresentationEvents(void) {
     BreachTactics game;
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     BreachTactics before=game, withoutEvents=game;
     BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
     const int count=BreachTacticsResolveTurn(&game,actions);
@@ -144,16 +174,16 @@ static void EnemyPresentationEvents(void) {
         assert(e.pathCount<=BreachTacticsEnemyAP && before.units[e.unit].enemy);
         for (int j=0; j<e.pathCount; ++j) {
             assert(Manhattan(here,e.path[j])==1);
-            const BreachTacticsTile tile=BreachTacticsTileAt(e.path[j]);
+            const BreachTacticsTile tile=BreachTacticsTileAt(game.map,e.path[j]);
             assert(tile==BreachTacticsFloor || tile==BreachTacticsLift || tile==BreachTacticsExit);
             if (here.level!=e.path[j].level)
-                assert(tile==BreachTacticsLift && BreachTacticsTileAt(here)==BreachTacticsLift);
+                assert(tile==BreachTacticsLift && BreachTacticsTileAt(game.map,here)==BreachTacticsLift);
             assert(BreachTacticsUnitAt(&before,e.path[j])==-1);
             before.units[e.unit].cell=here=e.path[j];
         }
         if (e.target>=0) {
             assert(e.damage>0 && !before.units[e.target].enemy);
-            assert(BreachTacticsHasSight(here,before.units[e.target].cell));
+            assert(BreachTacticsHasSight(game.map,here,before.units[e.target].cell));
             before.units[e.target].hp-=e.damage;
             if (before.units[e.target].hp<0) before.units[e.target].hp=0;
         }
@@ -169,7 +199,7 @@ static void EnemyPresentationEvents(void) {
 static void EnemyElevatorPresentation(void) {
     BreachTactics game;
     const BreachTacticsCell lower={4,5,0}, upper={4,5,1};
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[3].hp=game.units[5].hp=0;
     game.units[4].cell=upper;
     BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
@@ -179,12 +209,103 @@ static void EnemyElevatorPresentation(void) {
     assert(game.units[4].cell.level==0 && actions[0].target>=0);
     assert(actions[0].pathCount+BreachTacticsAttackCost<=BreachTacticsEnemyAP);
 
-    BreachTacticsInit(&game);
+    assert(BreachTacticsInit(&game,&Fixture));
     game.units[3].hp=game.units[5].hp=0;
     game.units[4].cell=upper;
     game.units[0].cell=lower;
     assert(BreachTacticsResolveTurn(&game,actions)==0);
     assert(game.units[0].hp==BreachTacticsMaxHP && game.units[4].cell.level==1);
+}
+
+static void ImportedEdgeContracts(void) {
+    enum { W=4, H=3 };
+    uint8_t move[W*H]={0}, shot[W*H]={0};
+    BreachTacticsMap map={
+        .width=W,.height=H,.levels=1,.originX=-14.5f,.originZ=12,
+        .tiles="    "
+               "...E"
+               "....",
+        .edgeMask=move,.sightMask=shot,
+        .starts={{{0,1,0},5,6,false},{{2,1,0},2,0,true}},
+        .unitCount=2,.exit={3,1,0},.requireExtraction=true,
+    };
+    BreachTactics game;
+    const BreachTacticsCell from={0,1,0}, next={1,1,0}, diagonal={1,2,0};
+    move[W] = 1u<<1; // One-sided east; path detours through the second row.
+    assert(BreachTacticsInit(&game,&map));
+    assert(game.map==&map && BreachTacticsPath(&game,0,next,NULL)==3);
+    assert(BreachTacticsHasSight(&map,from,next) && BreachTacticsHasSight(&map,next,from));
+    assert(BreachTacticsCanAttack(&game,0,1));
+    shot[W+1] = 1u<<3; // One-sided west on the other endpoint blocks both directions.
+    assert(!BreachTacticsHasSight(&map,from,next) && !BreachTacticsHasSight(&map,next,from));
+    assert(BreachTacticsHasSight(&map,from,diagonal) && BreachTacticsHasSight(&map,diagonal,from));
+    shot[W] = 1u<<2;
+    assert(!BreachTacticsHasSight(&map,from,diagonal) && !BreachTacticsHasSight(&map,diagonal,from));
+    assert(!BreachTacticsCanAttack(&game,0,1));
+    map.sightMask=NULL;
+    assert(!BreachTacticsHasSight(&map,from,next));
+    move[W]=0;
+    assert(BreachTacticsAttack(&game,0,1) && game.status==BreachTacticsPlaying); // Must reach exit.
+    assert(BreachTacticsMove(&game,0,game.exit) && game.status==BreachTacticsWon);
+
+    map.width=BreachTacticsMaxWidth+1;
+    assert(!BreachTacticsInit(&game,&map) && game.status==BreachTacticsLost && game.map==NULL);
+    map.width=W; map.exit=from;
+    assert(!BreachTacticsInit(&game,&map));
+    map.exit=(BreachTacticsCell){3,1,0};
+    map.starts[1].cell=from;
+    assert(!BreachTacticsInit(&game,&map));
+    map.starts[1].cell=(BreachTacticsCell){2,1,0};
+    map.tiles="    ...E...L";
+    assert(!BreachTacticsInit(&game,&map)); // No invented vertical connection.
+}
+
+static void OrderedDestinations(void) {
+    BreachTacticsMap map={
+        .width=8,.height=2,.levels=1,.tiles="        "
+                                            "..E.....",
+        .starts={{{0,1,0},5,6,false},{{7,1,0},2,0,true}},
+        .unitCount=2,.exit={2,1,0},
+        .destinations={{5,1,0},{4,1,0},{2,1,0}},.destinationCount=3,
+    };
+    BreachTactics game;
+    const BreachTacticsCell beforeExit={1,1,0}, beyond={6,1,0};
+    assert(BreachTacticsInit(&game,&map));
+    assert(Manhattan(BreachTacticsDestination(&game),map.destinations[0])==0);
+    assert(BreachTacticsMove(&game,0,game.exit));
+    assert(game.destinationIndex==0 && game.status==BreachTacticsPlaying); // Premature extraction.
+    assert(BreachTacticsMove(&game,0,beyond));
+    assert(game.destinationIndex==1 && game.status==BreachTacticsPlaying); // x=4 crossed out of order.
+    assert(Manhattan(BreachTacticsDestination(&game),map.destinations[1])==0);
+    game.units[0].ap=BreachTacticsMaxAP;
+    assert(BreachTacticsMove(&game,0,beforeExit)); // Cross x=4 and the exit; do not extract until landing.
+    assert(game.destinationIndex==2 && game.status==BreachTacticsPlaying);
+    assert(BreachTacticsMove(&game,0,game.exit));
+    assert(game.destinationIndex==3 && game.status==BreachTacticsWon);
+
+    assert(BreachTacticsInit(&game,&map));
+    BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].pathCount==2 && Manhattan(events[0].path[1],map.destinations[0])==0);
+    assert(game.destinationIndex==0); // Enemy crossing isn't squad progress.
+    assert(BreachTacticsAttack(&game,0,1)); // Last enemy defeated without touching any waypoint.
+    assert(game.status==BreachTacticsPlaying && game.destinationIndex==0);
+
+    // One move can complete multiple intermediate waypoints when passed in order.
+    map.destinations[0]=(BreachTacticsCell){3,1,0};
+    assert(BreachTacticsInit(&game,&map));
+    assert(BreachTacticsMove(&game,0,beyond));
+    assert(game.destinationIndex==2 && game.status==BreachTacticsPlaying);
+
+    map.destinationCount=2; // Must terminate in the exact exit cell.
+    assert(!BreachTacticsInit(&game,&map));
+    map.destinationCount=3;
+    map.destinations[0]=map.destinations[1]; // A later step must be distinct.
+    assert(!BreachTacticsInit(&game,&map));
+    map.destinations[0]=(BreachTacticsCell){3,0,0}; // Void can't be a destination.
+    assert(!BreachTacticsInit(&game,&map));
+    map.destinationCount=BreachTacticsMaxDestinations+1;
+    assert(!BreachTacticsInit(&game,&map));
 }
 
 int main(void) {
@@ -194,6 +315,8 @@ int main(void) {
     FloorsAndElevator();
     EnemyPresentationEvents();
     EnemyElevatorPresentation();
-    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns and all end states passed");
+    ImportedEdgeContracts();
+    OrderedDestinations();
+    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations and all end states passed");
     return 0;
 }

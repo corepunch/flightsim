@@ -2,11 +2,12 @@
 #define BREACH_TACTICS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 enum {
-    BreachTacticsWidth = 10, BreachTacticsHeight = 10, BreachTacticsLevels = 2,
-    BreachTacticsMaxPath = BreachTacticsWidth * BreachTacticsHeight * BreachTacticsLevels,
-    BreachTacticsMaxUnits = 8, BreachTacticsMaxAP = 6, BreachTacticsAttackCost = 2,
+    BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 40, BreachTacticsMaxLevels = 2,
+    BreachTacticsMaxPath = BreachTacticsMaxWidth * BreachTacticsMaxHeight * BreachTacticsMaxLevels,
+    BreachTacticsMaxUnits = 8, BreachTacticsMaxDestinations = 16, BreachTacticsMaxAP = 6, BreachTacticsAttackCost = 2,
     BreachTacticsMaxHP = 5, BreachTacticsRange = 5, BreachTacticsEnemyAP = 4,
 };
 
@@ -25,23 +26,46 @@ typedef struct {
     bool enemy;
 } BreachTacticsUnit;
 
+// Level-major cells. originX/Z are the world coordinates of the center of (0,0).
+// Arrays contain width * height * levels entries. Tiles: " .#CEL".
+// Edge bits block north (-z), east (+x), south (+z), west (-x), respectively.
+// Either endpoint can block an edge. A null sightMask reuses the movement mask.
 typedef struct {
+    int width, height, levels;
+    float originX, originZ;
+    const char *tiles;
+    const uint8_t *edgeMask, *sightMask;
+    BreachTacticsUnit starts[BreachTacticsMaxUnits];
+    int unitCount;
+    BreachTacticsCell exit;
+    // Optional ordered squad waypoints; the last cell must be the exit.
+    BreachTacticsCell destinations[BreachTacticsMaxDestinations];
+    int destinationCount;
+    bool requireExtraction;
+} BreachTacticsMap;
+
+typedef struct {
+    const BreachTacticsMap *map;
     BreachTacticsUnit units[BreachTacticsMaxUnits];
-    int unitCount, turn;
+    int unitCount, turn, destinationIndex;
     BreachTacticsStatus status;
     BreachTacticsCell exit;
 } BreachTactics;
 
-void BreachTacticsInit(BreachTactics *game);
-BreachTacticsTile BreachTacticsTileAt(BreachTacticsCell cell); // Outside is void.
+// The caller retains the immutable map and its arrays for the lifetime of the game.
+bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map);
+// The next required waypoint, or the exit if omitted or completed.
+BreachTacticsCell BreachTacticsDestination(const BreachTactics *game);
+BreachTacticsTile BreachTacticsTileAt(const BreachTacticsMap *map, BreachTacticsCell cell); // Outside is void.
 int BreachTacticsUnitAt(const BreachTactics *game, BreachTacticsCell cell); // -1 when empty.
 // The preview excludes the origin, honors AP and occupancy, and returns -1 if invalid.
 // Deck changes occur only between the two matching lift cells and cost one AP.
-// Pass NULL for out to obtain only the cost. The selected unit's cell costs 0.
+// Pass NULL for out to obtain only the cost, or provide enough room for the unit's AP.
+// The selected unit's cell costs 0.
 int BreachTacticsPath(const BreachTactics *game, int unitIndex, BreachTacticsCell destination,
-                     BreachTacticsCell out[BreachTacticsMaxPath]);
+                     BreachTacticsCell *out);
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
-bool BreachTacticsHasSight(BreachTacticsCell from, BreachTacticsCell to);
+bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);
 int BreachTacticsAttackDamage(const BreachTactics *game, int unitIndex, int targetIndex);
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex);

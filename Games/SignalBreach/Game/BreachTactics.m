@@ -1,75 +1,93 @@
 #include "BreachTactics.h"
 #include <stddef.h>
+#include <math.h>
 
 const float BreachTacticsCellMeters = 1.5f, BreachTacticsLevelMeters = 2.4f;
 
-// Rows increase along world +Z. The decks meet at one lift column.
-static const char Board[BreachTacticsLevels][BreachTacticsHeight][BreachTacticsWidth + 1] = {
-    {
-        "          ",
-        "          ",
-        "          ",
-        "          ",
-        "          ",
-        "###.L#####",
-        "###....###",
-        "#.C......#",
-        "#....C...#",
-        "##########",
-    },
-    {
-        "####E#####",
-        "#..C.....#",
-        "#........#",
-        "##.###.###",
-        "##....C.##",
-        "    L     ",
-        "          ",
-        "          ",
-        "          ",
-        "          ",
-    },
-};
-
-static const BreachTacticsUnit Squad[] = {
-    {{4,8,0},5,6,false}, {{3,8,0},5,6,false}, {{6,8,0},5,6,false},
-    {{6,6,0},3,0,true}, {{2,2,1},3,0,true}, {{7,2,1},3,0,true},
-};
-
 static const BreachTacticsCell Neighbors[] = {{0,-1,0},{1,0,0},{0,1,0},{-1,0,0}};
-static const int DeckCells = BreachTacticsWidth * BreachTacticsHeight;
 
-static bool Inside(BreachTacticsCell c) {
-    return c.x >= 0 && c.x < BreachTacticsWidth && c.z >= 0 && c.z < BreachTacticsHeight &&
-           c.level >= 0 && c.level < BreachTacticsLevels;
+static bool Inside(const BreachTacticsMap *map, BreachTacticsCell c) {
+    return map && c.x >= 0 && c.x < map->width && c.z >= 0 && c.z < map->height &&
+           c.level >= 0 && c.level < map->levels;
 }
 
 static bool Same(BreachTacticsCell a, BreachTacticsCell b) {
     return a.x == b.x && a.z == b.z && a.level == b.level;
 }
 
-static int Index(BreachTacticsCell c) { return c.level * DeckCells + c.z * BreachTacticsWidth + c.x; }
-static BreachTacticsCell Cell(int i) {
-    return (BreachTacticsCell){i % BreachTacticsWidth, (i % DeckCells) / BreachTacticsWidth, i / DeckCells};
+static int DeckCells(const BreachTacticsMap *map) { return map->width * map->height; }
+
+static int Index(const BreachTacticsMap *map, BreachTacticsCell c) {
+    return c.level * DeckCells(map) + c.z * map->width + c.x;
 }
 
-BreachTacticsTile BreachTacticsTileAt(BreachTacticsCell cell) {
-    if (!Inside(cell)) return BreachTacticsVoid;
-    switch (Board[cell.level][cell.z][cell.x]) {
+static BreachTacticsCell Cell(const BreachTacticsMap *map, int i) {
+    return (BreachTacticsCell){i % map->width, (i % DeckCells(map)) / map->width, i / DeckCells(map)};
+}
+
+BreachTacticsTile BreachTacticsTileAt(const BreachTacticsMap *map, BreachTacticsCell cell) {
+    if (!Inside(map,cell) || !map->tiles) return BreachTacticsVoid;
+    switch (map->tiles[Index(map,cell)]) {
         case '#': return BreachTacticsWall;
         case 'C': return BreachTacticsCover;
         case 'E': return BreachTacticsExit;
         case 'L': return BreachTacticsLift;
-        case ' ': return BreachTacticsVoid;
-        default: return BreachTacticsFloor;
+        case '.': return BreachTacticsFloor;
+        default: return BreachTacticsVoid;
     }
 }
 
-void BreachTacticsInit(BreachTactics *game) {
-    *game = (BreachTactics){.turn=1,.unitCount=sizeof(Squad)/sizeof(*Squad)};
-    for (int i=0; i<game->unitCount; ++i) game->units[i] = Squad[i];
-    for (int i=0; i<BreachTacticsMaxPath; ++i)
-        if (BreachTacticsTileAt(Cell(i)) == BreachTacticsExit) game->exit = Cell(i);
+static bool Walkable(BreachTacticsTile tile) {
+    return tile==BreachTacticsFloor || tile==BreachTacticsExit || tile==BreachTacticsLift;
+}
+
+bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
+    if (!game) return false;
+    *game=(BreachTactics){.status=BreachTacticsLost};
+    if (!map || !map->tiles || map->width<1 || map->width>BreachTacticsMaxWidth ||
+        map->height<1 || map->height>BreachTacticsMaxHeight ||
+        map->levels<1 || map->levels>BreachTacticsMaxLevels ||
+        map->unitCount<1 || map->unitCount>BreachTacticsMaxUnits ||
+        !isfinite(map->originX) || !isfinite(map->originZ) ||
+        BreachTacticsTileAt(map,map->exit)!=BreachTacticsExit) return false;
+    for (int i=0; i<DeckCells(map)*map->levels; ++i) {
+        const BreachTacticsCell cell=Cell(map,i);
+        switch (map->tiles[i]) {
+            case ' ': case '.': case '#': case 'C': break;
+            case 'E': if (!Same(cell,map->exit)) return false; break;
+            case 'L':
+                if (BreachTacticsTileAt(map,(BreachTacticsCell){cell.x,cell.z,cell.level+1})!=BreachTacticsLift &&
+                    BreachTacticsTileAt(map,(BreachTacticsCell){cell.x,cell.z,cell.level-1})!=BreachTacticsLift) return false;
+                break;
+            default: return false;
+        }
+        if ((map->edgeMask && map->edgeMask[i]>15) || (map->sightMask && map->sightMask[i]>15)) return false;
+    }
+    if (map->destinationCount<0 || map->destinationCount>BreachTacticsMaxDestinations ||
+        (map->destinationCount && !Same(map->destinations[map->destinationCount-1],map->exit))) return false;
+    for (int i=0; i<map->destinationCount; ++i) {
+        const BreachTacticsCell waypoint=map->destinations[i];
+        if (!Walkable(BreachTacticsTileAt(map,waypoint))) return false;
+        for (int j=0; j<i; ++j) if (Same(waypoint,map->destinations[j])) return false;
+    }
+    bool hasSquad=false;
+    for (int i=0; i<map->unitCount; ++i) {
+        const BreachTacticsUnit unit=map->starts[i];
+        if (!Walkable(BreachTacticsTileAt(map,unit.cell)) || Same(unit.cell,map->exit) ||
+            unit.hp<=0 || unit.hp>BreachTacticsMaxHP || unit.ap<0 || unit.ap>BreachTacticsMaxAP) return false;
+        for (int j=0; j<i; ++j) if (Same(unit.cell,map->starts[j].cell)) return false;
+        hasSquad|=!unit.enemy;
+    }
+    if (!hasSquad) return false;
+    *game=(BreachTactics){.map=map,.exit=map->exit,.turn=1,.unitCount=map->unitCount};
+    for (int i=0; i<map->unitCount; ++i) game->units[i]=map->starts[i];
+    return true;
+}
+
+static bool EdgeBlocked(const BreachTacticsMap *map, const uint8_t *mask,
+                        BreachTacticsCell from, BreachTacticsCell to, int direction) {
+    if (!mask) return false;
+    return (mask[Index(map,from)] & (1u<<direction)) || (mask[Index(map,to)] & (1u<<((direction+2)%4)));
 }
 
 static bool Live(const BreachTactics *game, int index) {
@@ -86,65 +104,103 @@ typedef struct {
     int distance[BreachTacticsMaxPath], preceding[BreachTacticsMaxPath];
 } Paths;
 
-static Paths Search(const BreachTactics *game, BreachTacticsCell origin, int limit) {
-    Paths paths;
+static void Search(const BreachTactics *game, BreachTacticsCell origin, int limit, Paths *paths) {
+    const BreachTacticsMap *map=game->map;
     int queue[BreachTacticsMaxPath], count=0;
-    for (int i=0; i<BreachTacticsMaxPath; ++i) paths.distance[i]=paths.preceding[i]=-1;
-    const int first=Index(origin);
-    paths.distance[first]=0;
+    for (int i=0; i<DeckCells(map)*map->levels; ++i) paths->distance[i]=paths->preceding[i]=-1;
+    const int first=Index(map,origin);
+    paths->distance[first]=0;
     queue[count++]=first;
     for (int j=0; j<count; ++j) {
-        const int from=queue[j], distance=paths.distance[from]+1;
+        const int from=queue[j], distance=paths->distance[from]+1;
         if (distance>limit) break; // The queue is ordered by distance.
-        const BreachTacticsCell at=Cell(from);
-        const bool atLift=BreachTacticsTileAt(at)==BreachTacticsLift;
+        const BreachTacticsCell at=Cell(map,from);
+        const bool atLift=BreachTacticsTileAt(map,at)==BreachTacticsLift;
         for (int k=0; k<(atLift?6:4); ++k) {
             const BreachTacticsCell next=k<4
                 ? (BreachTacticsCell){at.x+Neighbors[k].x,at.z+Neighbors[k].z,at.level}
                 : (BreachTacticsCell){at.x,at.z,at.level+(k==4?1:-1)};
-            const BreachTacticsTile tile=BreachTacticsTileAt(next);
-            if (k>=4 && tile!=BreachTacticsLift) continue;
-            if (tile!=BreachTacticsFloor && tile!=BreachTacticsExit && tile!=BreachTacticsLift) continue;
-            const int to=Index(next);
-            if (paths.distance[to]>=0 || BreachTacticsUnitAt(game,next)>=0) continue;
-            paths.distance[to]=distance;
-            paths.preceding[to]=from;
+            const BreachTacticsTile tile=BreachTacticsTileAt(map,next);
+            if (!Walkable(tile) || (k>=4 && tile!=BreachTacticsLift)) continue;
+            if (k<4 && EdgeBlocked(map,map->edgeMask,at,next,k)) continue;
+            const int to=Index(map,next);
+            if (paths->distance[to]>=0 || BreachTacticsUnitAt(game,next)>=0) continue;
+            paths->distance[to]=distance;
+            paths->preceding[to]=from;
             queue[count++]=to;
         }
     }
-    return paths;
+}
+
+static int FindPath(const BreachTactics *game, int unitIndex, BreachTacticsCell destination, Paths *paths) {
+    const BreachTacticsMap *map=game->map;
+    if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) ||
+        game->units[unitIndex].enemy || !Inside(map,destination)) return -1;
+    const BreachTacticsUnit unit=game->units[unitIndex];
+    Search(game,unit.cell,unit.ap,paths);
+    return paths->distance[Index(map,destination)];
 }
 
 int BreachTacticsPath(const BreachTactics *game, int unitIndex, BreachTacticsCell destination,
-                     BreachTacticsCell out[BreachTacticsMaxPath]) {
-    if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) ||
-        game->units[unitIndex].enemy || !Inside(destination)) return -1;
-    const BreachTacticsUnit unit=game->units[unitIndex];
-    const Paths p=Search(game,unit.cell,unit.ap);
-    int end=Index(destination), steps=p.distance[end];
-    if (out) for (int i=steps-1; i>=0; --i) {
-        out[i]=Cell(end);
-        end=p.preceding[end];
+                     BreachTacticsCell *out) {
+    Paths paths;
+    const int steps=FindPath(game,unitIndex,destination,&paths);
+    if (out && steps>0) {
+        int end=Index(game->map,destination);
+        for (int i=steps-1; i>=0; --i) {
+            out[i]=Cell(game->map,end);
+            end=paths.preceding[end];
+        }
     }
     return steps;
 }
 
+BreachTacticsCell BreachTacticsDestination(const BreachTactics *game) {
+    return game->map && game->destinationIndex<game->map->destinationCount
+        ? game->map->destinations[game->destinationIndex] : game->exit;
+}
+
 static void Evaluate(BreachTactics *game) {
+    const int checkpoints=game->map->destinationCount;
+    if (checkpoints && game->destinationIndex==checkpoints) { game->status=BreachTacticsWon; return; }
     bool someone=false, opposition=false;
     for (int i=0; i<game->unitCount; ++i)
         if (Live(game,i)) {
             const BreachTacticsUnit unit=game->units[i];
             if (unit.enemy) opposition=true;
-            else if (Same(unit.cell,game->exit)) { game->status=BreachTacticsWon; return; }
+            else if (!checkpoints && Same(unit.cell,game->exit)) { game->status=BreachTacticsWon; return; }
             else someone=true;
         }
     if (!someone) game->status=BreachTacticsLost;
-    else if (!opposition) game->status=BreachTacticsWon;
+    else if (!opposition && !checkpoints && !game->map->requireExtraction) game->status=BreachTacticsWon;
+}
+
+static void AdvanceDestinations(BreachTactics *game, const Paths *paths, BreachTacticsCell destination) {
+    const BreachTacticsMap *map=game->map;
+    if (!map->destinationCount) return;
+    int crossed[BreachTacticsMaxDestinations]={0};
+    const int endpoint=Index(map,destination);
+    for (int i=endpoint; paths->distance[i]>0; i=paths->preceding[i]) {
+        const BreachTacticsCell at=Cell(map,i);
+        for (int checkpoint=game->destinationIndex; checkpoint<map->destinationCount; ++checkpoint) {
+            if (Same(at,map->destinations[checkpoint])) {
+                // Extraction ends the movement; ordinary waypoints can be passed along the path.
+                if (checkpoint<map->destinationCount-1 || i==endpoint)
+                    crossed[checkpoint]=paths->distance[i];
+                break;
+            }
+        }
+    }
+    int previous=0;
+    while (game->destinationIndex<map->destinationCount && crossed[game->destinationIndex]>previous)
+        previous=crossed[game->destinationIndex++];
 }
 
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination) {
-    const int steps=BreachTacticsPath(game,unitIndex,destination,NULL);
+    Paths paths;
+    const int steps=FindPath(game,unitIndex,destination,&paths);
     if (steps<=0) return false;
+    AdvanceDestinations(game,&paths,destination);
     game->units[unitIndex].cell=destination;
     game->units[unitIndex].ap-=steps;
     Evaluate(game);
@@ -153,25 +209,38 @@ bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell des
 
 static int Absolute(int x) { return x < 0 ? -x : x; }
 
-static bool Opaque(BreachTacticsCell cell) {
-    const BreachTacticsTile tile=BreachTacticsTileAt(cell);
+static bool Opaque(const BreachTacticsMap *map, BreachTacticsCell cell) {
+    const BreachTacticsTile tile=BreachTacticsTileAt(map,cell);
     return tile==BreachTacticsWall || tile==BreachTacticsVoid;
 }
 
-bool BreachTacticsHasSight(BreachTacticsCell from, BreachTacticsCell to) {
-    if (from.level!=to.level || Opaque(from) || Opaque(to)) return false;
+static bool SightStep(const BreachTacticsMap *map, BreachTacticsCell from,
+                      BreachTacticsCell to, int direction) {
+    const uint8_t *mask=map->sightMask?map->sightMask:map->edgeMask;
+    return !Opaque(map,to) && !EdgeBlocked(map,mask,from,to,direction);
+}
+
+bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to) {
+    if (from.level!=to.level || Opaque(map,from) || Opaque(map,to)) return false;
     const int dx=Absolute(to.x-from.x), dz=Absolute(to.z-from.z);
     const int sx=to.x>from.x?1:-1, sz=to.z>from.z?1:-1;
+    const int horizontal=sx>0?1:3, vertical=sz>0?2:0;
     for (int crossedX=0,crossedZ=0; crossedX<dx || crossedZ<dz;) {
         const int x=(1+2*crossedX)*dz, z=(1+2*crossedZ)*dx;
+        const BreachTacticsCell side={from.x+sx,from.z,from.level}, end={from.x,from.z+sz,from.level};
         if (x==z) {
-            // A diagonal can graze one wall corner but cannot see between two touching walls.
-            if (Opaque((BreachTacticsCell){from.x+sx,from.z,from.level}) &&
-                Opaque((BreachTacticsCell){from.x,from.z+sz,from.level})) return false;
-            from.x+=sx; from.z+=sz; ++crossedX; ++crossedZ;
-        } else if (x<z) { from.x+=sx; ++crossedX; }
-        else { from.z+=sz; ++crossedZ; }
-        if (Opaque(from)) return false;
+            // Grazing a corner is legal only if at least one pair of edges is open.
+            const BreachTacticsCell diagonal={side.x,end.z,from.level};
+            if (!(SightStep(map,from,side,horizontal) && SightStep(map,side,diagonal,vertical)) &&
+                !(SightStep(map,from,end,vertical) && SightStep(map,end,diagonal,horizontal))) return false;
+            from=diagonal; ++crossedX; ++crossedZ;
+        } else if (x<z) {
+            if (!SightStep(map,from,side,horizontal)) return false;
+            from=side; ++crossedX;
+        } else {
+            if (!SightStep(map,from,end,vertical)) return false;
+            from=end; ++crossedZ;
+        }
     }
     return true;
 }
@@ -180,20 +249,20 @@ static int Distance(BreachTacticsCell a, BreachTacticsCell b) {
     return Absolute(a.x-b.x)+Absolute(a.z-b.z);
 }
 
-static bool InRange(BreachTacticsCell from, BreachTacticsCell to) {
-    return Distance(from,to)<=BreachTacticsRange && BreachTacticsHasSight(from,to);
+static bool InRange(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to) {
+    return Distance(from,to)<=BreachTacticsRange && BreachTacticsHasSight(map,from,to);
 }
 
 static int AttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
     if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) || !Live(game,targetIndex)) return 0;
     const BreachTacticsUnit from=game->units[unitIndex], to=game->units[targetIndex];
-    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost || !InRange(from.cell,to.cell)) return 0;
+    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost || !InRange(game->map,from.cell,to.cell)) return 0;
     // Low cover protects only the neighbor immediately between the two cells.
     const int dx=from.cell.x-to.cell.x, dz=from.cell.z-to.cell.z;
     for (int k=0; k<4; ++k) {
         const BreachTacticsCell step=Neighbors[k];
         if (step.x*dx+step.z*dz>0 &&
-            BreachTacticsTileAt((BreachTacticsCell){to.cell.x+step.x,to.cell.z+step.z,to.cell.level})==BreachTacticsCover)
+            BreachTacticsTileAt(game->map,(BreachTacticsCell){to.cell.x+step.x,to.cell.z+step.z,to.cell.level})==BreachTacticsCover)
             return 1;
     }
     return 2;
@@ -232,14 +301,16 @@ static int EnemyTarget(const BreachTactics *game, int enemy) {
 
 static void EnemyMove(BreachTactics *game, int enemy, BreachTacticsEnemyAction *action) {
     BreachTacticsUnit *unit=&game->units[enemy];
-    const int origin=Index(unit->cell);
-    const Paths p=Search(game,unit->cell,BreachTacticsMaxPath);
+    const BreachTacticsMap *map=game->map;
+    const int origin=Index(map,unit->cell);
+    Paths p;
+    Search(game,unit->cell,BreachTacticsMaxPath,&p);
     int goal=-1;
     // Find the closest reachable attack position, including those beyond this turn.
-    for (int i=0; i<BreachTacticsMaxPath; ++i) {
+    for (int i=0; i<DeckCells(map)*map->levels; ++i) {
         if (p.distance[i]<=0 || (goal>=0 && p.distance[i]>=p.distance[goal])) continue;
         for (int j=0; j<game->unitCount; ++j)
-            if (Live(game,j) && !game->units[j].enemy && InRange(Cell(i),game->units[j].cell)) {
+            if (Live(game,j) && !game->units[j].enemy && InRange(map,Cell(map,i),game->units[j].cell)) {
                 goal=i;
                 break;
             }
@@ -249,11 +320,11 @@ static void EnemyMove(BreachTactics *game, int enemy, BreachTacticsEnemyAction *
     const int budget=p.distance[goal]<=aimBudget?aimBudget:unit->ap;
     while (p.distance[goal]>budget) goal=p.preceding[goal];
     if (goal!=origin) {
-        unit->cell=Cell(goal);
+        unit->cell=Cell(map,goal);
         unit->ap-=p.distance[goal];
         action->pathCount=p.distance[goal];
         for (int i=action->pathCount-1; i>=0; --i) {
-            action->path[i]=Cell(goal);
+            action->path[i]=Cell(map,goal);
             goal=p.preceding[goal];
         }
     }

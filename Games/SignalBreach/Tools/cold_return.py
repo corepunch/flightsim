@@ -390,9 +390,9 @@ def expand(plan):
             for x in (a+.24,b-.24):
                 pipe("conduit",(x,h+.07,z+.12),(x,h+.07,Z-.12),.065)
 
-    for island in plan["islands"]:
+    def equipment_island(island, spans):
         a,z,b,Z=island["rect"]
-        if not any(L<a<b<R and F<z<Z<N for L,F,R,N in floor_deck):
+        if not any(L<a<b<R and F<z<Z<N for L,F,R,N in spans):
             raise ValueError(f"Equipment island outside deck: {island['name']}")
         x,t=(a+b)*.5,(z+Z)*.5
         h={"compressor":1.55,"pallet":1.0,"rack":1.85}[island["kind"]]
@@ -401,8 +401,13 @@ def expand(plan):
         box("rib",(a,z,b,Z),0,.19)
         box("trim",(a+.05,z+.05,b-.05,Z-.05),.19,.28)
         collision([a,0,z,b,h,Z])
-        build_machine(dict(island,at=(x,t),base=.28),box,pipe,drum,machine_light,mats)
+        modules=island.get("modules",(0,))
+        for module in modules:
+            build_machine(dict(island,at=(x+module,t),base=.28),box,pipe,drum,machine_light,mats)
         labels.append({"name":island["name"],"at":[x,.28,t]})
+
+    for island in plan["islands"]:
+        equipment_island(island,floor_deck)
 
     for f in plan["fixtures"]:
         x,z=f["at"]; tx,tz=f["aim"]; h=f["height"]
@@ -429,10 +434,20 @@ def expand(plan):
         box("orange",(a+k*.30-.14,F+.17,a+k*.30+.14,F+.45),.10,2.62)
     for a in (x-1.63,x+1.47):
         box("coolLamp",(a,z-.67,a+.16,z+.67),.028,.06,fit=True)
-    return folded(plan,{"schema":2,"location":plan["location"],"briefing":plan["briefing"],
+    level=folded(plan,{"schema":2,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
             "art":art,"deck":floor_deck,"solids":solid,"navBoxes":nav_boxes,
             "spots":spots,"emitters":emitters,"liveOnly":live_only,"machines":labels,"shadowSpots":shadow_spots,"signs":signs})
+    # Turn landings exist only in folded world space. Add their equipment
+    # after folding, with the same visual, lighting and collision contract.
+    art,solid=level["art"],level["solids"]
+    turn_spans=level["deck"][-len(plan["switchbacks"]):]
+    for island in plan.get("turnIslands",()):
+        index=island["turn"]
+        if not 0<=index<len(turn_spans):
+            raise ValueError(f"Unknown switchback for {island['name']}")
+        equipment_island(island,[turn_spans[index]])
+    return level
 
 
 def load():

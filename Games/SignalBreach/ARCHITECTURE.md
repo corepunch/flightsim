@@ -11,38 +11,40 @@ and emits the iPhone icon PNG.
 
 ## Tactics prototype
 
-[Mode registration](Game/SignalBreachRegister.m) defaults the prototype branch
-to [BreachTacticsMode](Native/BreachTacticsMode.m). Both modes use the native
-host and the same bundle; the real-time path is retained under the
-`--breach-realtime` launch argument. The private Cold Return work is not a
-dependency of this branch.
+[Mode registration](Game/SignalBreachRegister.m) selects
+[BreachTacticsMode](Native/BreachTacticsMode.m) only for the opted-in Cold
+Return simulator process or dedicated iPhone development target. The regular
+real-time product is unchanged. Set `--breach-realtime` to play the same
+staged Cold Return scene with the real-time rules.
 
-[The grid rules](Game/BreachTactics.m) are the sole owner of the authored
-10 × 10 × 2 map, occupancy, tile AP cost, line of sight, low cover, and turn order.
-Coordinates carry their deck. Void cannot be entered. The explicit pair of
-lift cells is the only link between decks, at a cost of 1 AP when the other
-landing is free. Sight never projects through a deck. The platform and
-occupant follow the resolved vertical segment; there is no real-time elevator
-timer or independent rendering-only route.
-The UI queries the same path search for reachability and previews; committed
-player movement follows the returned cell path. Robot turns report the exact
-paths and attacks in simulation order, so the presentation does not tween a
-straight line through walls. Cover reduces shot damage; full walls block
-sight. The UI derives board geometry and touch selection from the same
-integer coordinates and projects the visible squares through the current
-camera. [The overlay's screen tree](UI/screens/breach-tactics.json) owns the
-toolbar; the mode uses the pointer path without activating flight controls.
+[The grid compiler](Tools/cold_return_tactics.py) reads the same expanded
+and folded Cold Return plan that the depot renderer reads. It discretizes the
+walkable deck, tests edges against the actual collision boxes, and snaps
+arrival, encounters, directed gate destinations and extraction. Art, lightmaps
+and level elevation remain owned by [BreachDepot](Native/BreachDepot.m);
+the tactics presentation draws only aim and cell markers, the moving squad
+and robots, and the toolbar. All generated geometry, image files and grid data
+stay in the existing private per-app stage, not the bundle. Densification is
+authored as real scenery and collision in the existing open bays, not as
+untextured tactical blocks.
 
-[Soldier assets](Models/TACTICS-SOLDIER.md) reuse the robot mesh/UV pipeline
-and shared Breach actor loader. The unarmed Mixamo idle and walk stow the
-weapon; an original short recoil supplies the attack clip. The mission uses
-the existing original depot material set, not any Cold Return study textures.
+[The grid rules](Game/BreachTactics.m) load the same immutable tile and edge
+data for AP, sight, cover, occupancy, and ordered destinations. Friendlies
+can advance the destination by walking through its cell. An early visit to
+the extraction cell or clearing all enemies does not skip the route.
+Robot turns report the exact ordered paths and attacks to the renderer.
+The existing reactor pit is scenery below the bridge, and the existing lift
+is the objective rather than a second walkable layer. The generic rules
+only allow vertical travel when a level supplies an explicit pair of lift
+cells.
 
-Run `make -f Tools/UnitChecks.mk check-breach-tactics` for the map, AP,
-cover and sight, all mission endings, and enemy playback parity, including a
-robot lift ride. For replayable app captures use `--breach-tactics-preview-lift`
-to preview a legal route across the decks or `--breach-tactics-demo-lift` to
-issue that same order.
+Run `make -f Tools/UnitChecks.mk check-breach-tactics` for the rules and
+`python3 Games/SignalBreach/Tests/test_cold_return_tactics.py` for raster,
+connectivity and original-route checks. The simulator uses the private
+Andromeda staging and opt-in instructions below. Its
+`--breach-tactics-preview-route` and `--breach-tactics-demo-route` capture
+entries use the real preview and move commands, while
+`--breach-tactics-inspect-core` only pans the camera to the existing bridge.
 
 ## Depot service fixtures
 

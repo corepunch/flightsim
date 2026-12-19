@@ -70,6 +70,7 @@ class AndromedaWIP(unittest.TestCase):
             self.assertEqual(roles,len(manifest))
             level=json.loads((output/"cold-return.json").read_text())
             self.assertEqual(level["schema"],2)
+            self.assertEqual(level["tactics"],kit.compile_grid(kit.cold_return.load()))
             self.assertLess({row[0] for row in level["art"]},set(manifest))
             baked=level["radiosity"]
             self.assertEqual(len(baked["charts"]),len(level["art"]))
