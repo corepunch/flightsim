@@ -18,7 +18,12 @@ host and the same bundle; the real-time path is retained under the
 dependency of this branch.
 
 [The grid rules](Game/BreachTactics.m) are the sole owner of the authored
-10 × 10 map, occupancy, tile AP cost, line of sight, low cover, and turn order.
+10 × 10 × 2 map, occupancy, tile AP cost, line of sight, low cover, and turn order.
+Coordinates carry their deck. Void cannot be entered. The explicit pair of
+lift cells is the only link between decks, at a cost of 1 AP when the other
+landing is free. Sight never projects through a deck. The platform and
+occupant follow the resolved vertical segment; there is no real-time elevator
+timer or independent rendering-only route.
 The UI queries the same path search for reachability and previews; committed
 player movement follows the returned cell path. Robot turns report the exact
 paths and attacks in simulation order, so the presentation does not tween a
@@ -34,7 +39,10 @@ weapon; an original short recoil supplies the attack clip. The mission uses
 the existing original depot material set, not any Cold Return study textures.
 
 Run `make -f Tools/UnitChecks.mk check-breach-tactics` for the map, AP,
-cover and sight, all mission endings, and enemy playback parity.
+cover and sight, all mission endings, and enemy playback parity, including a
+robot lift ride. For replayable app captures use `--breach-tactics-preview-lift`
+to preview a legal route across the decks or `--breach-tactics-demo-lift` to
+issue that same order.
 
 ## Depot service fixtures
 

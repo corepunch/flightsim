@@ -1,9 +1,9 @@
 {
   "strings":{
     "tactics.title":"SIGNAL BREACH: TACTICS",
-    "tactics.mission":"REACH LIFT OR DISABLE ROBOTS",
+    "tactics.mission":"UPPER EXIT OR DISABLE ROBOTS",
     "tactics.select":"Tap a squad member",
-    "tactics.readout":"Turn %d · Marine %d · %d AP · %d HP",
+    "tactics.readout":"Turn %d · Marine %d · %d AP · %d HP · Deck %d",
     "tactics.won":"MISSION COMPLETE",
     "tactics.lost":"SQUAD LOST",
     "tactics.move":"Move · %d AP",

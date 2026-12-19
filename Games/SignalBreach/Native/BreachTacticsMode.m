@@ -26,8 +26,9 @@ static SCNNode *Box(SCNNode *root,simd_float3 p,simd_float3 size,SCNMaterial *ma
 }
 static simd_float3 Center(BreachTacticsCell cell,float y) {
     float s=BreachTacticsCellMeters;
-    return (simd_float3){(cell.x-(BreachTacticsWidth-1)*.5f)*s,y,(cell.z-(BreachTacticsHeight-1)*.5f)*s};
+    return (simd_float3){(cell.x-(BreachTacticsWidth-1)*.5f)*s,cell.level*BreachTacticsLevelMeters+y,(cell.z-(BreachTacticsHeight-1)*.5f)*s};
 }
+static BOOL SameCell(BreachTacticsCell a,BreachTacticsCell b) { return a.x==b.x && a.z==b.z && a.level==b.level; }
 static CGPoint Pixels(CGPoint at,CGSize size) { return CGPointMake(at.x*size.width,at.y*size.height); }
 static BOOL ContainsQuad(CGPoint p,const CGPoint q[4]) {
     int pos=0,neg=0;
@@ -80,8 +81,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     SceneKitRefresh *_refresh;
     BreachTacticsOverlay *_hud;
     BreachTactics _game;
-    SCNNode *_board;
-    SCNNode *_marks[BreachTacticsHeight][BreachTacticsWidth];
+    SCNNode *_board,*_lift;
+    SCNNode *_carriers[BreachTacticsMaxUnits];
+    SCNNode *_marks[BreachTacticsLevels][BreachTacticsHeight][BreachTacticsWidth];
     SCNNode *_beacons[BreachTacticsMaxUnits];
     SCNNode *_flash;
     SCNMaterial *_range,*_pathMark,*_selection,*_targetMark,*_red;
@@ -119,6 +121,23 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [self makeBoard];
     [self reset];
     [self layout];
+    NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
+    BOOL demo=[args containsObject:@"--breach-tactics-demo-lift"];
+    if (demo || [args containsObject:@"--breach-tactics-preview-lift"]) {
+        // This capture entry uses the same legal path and command as a tap.
+        int nearest=BreachTacticsMaxPath;
+        BreachTacticsCell dest={0};
+        for (int z=0;z<BreachTacticsHeight;z++) for (int x=0;x<BreachTacticsWidth;x++) {
+            BreachTacticsCell c={x,z,BreachTacticsLevels-1};
+            if (BreachTacticsTileAt(c)!=BreachTacticsFloor) continue;
+            int n=BreachTacticsPath(&_game,_selected,c,NULL);
+            if (n>0 && n<nearest) { nearest=n; dest=c; }
+        }
+        if (nearest<BreachTacticsMaxPath) {
+            [self previewCell:dest];
+            if (demo) [self command:@"execute"];
+        }
+    }
     return self;
 }
 - (void)makeBoard {
@@ -134,12 +153,43 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _selection=Finish(nil,0xf6d977,YES);
     _targetMark=Finish(nil,0xf78375,YES);
     _red=Finish(nil,0xec8073,YES);
-    Box(_board,(simd_float3){0,-.32f,0},(simd_float3){s*BreachTacticsWidth+.28,.5,s*BreachTacticsHeight+.28},rim,.09);
+    SCNMaterial *safety=Finish(@"hazard",0xa58043,NO), *liftLamp=Finish(nil,0xefbc70,YES);
+    for (int level=0;level<BreachTacticsLevels;level++)
     for (int z=0;z<BreachTacticsHeight;z++) for (int x=0;x<BreachTacticsWidth;x++) {
-        BreachTacticsCell cell={x,z};
+        BreachTacticsCell cell={x,z,level};
         BreachTacticsTile tile=BreachTacticsTileAt(cell);
+        if (tile==BreachTacticsVoid) continue;
         simd_float3 p=Center(cell,-.084);
-        Box(_board,p,(simd_float3){s-.038,.17,s-.038},tile==BreachTacticsExit?exit:x%4==0?grate:deck,.025);
+        if (tile==BreachTacticsLift) {
+            for (int dir=-1;dir<=1;dir+=2) {
+                Box(_board,p+(simd_float3){dir*s*.437f,0,0},(simd_float3){s*.115f,.17,s-.02},safety,.022);
+                // Open cage rails give the moving platform a readable vertical track.
+                if (level==0) for(int side=-1;side<=1;side+=2)
+                    Box(_board,Center(cell,BreachTacticsLevelMeters*.57f)
+                        +(simd_float3){dir*s*.458f,0,side*s*.32f},
+                        (simd_float3){.087,BreachTacticsLevelMeters*1.14f,.087},rim,.018);
+                Box(_board,Center(cell,.13)+(simd_float3){dir*s*.46f,0,0},
+                    (simd_float3){.04,.055,s*.48f},liftLamp,.013);
+            }
+            if (level==0) {
+                _lift=Box(_board,p,(simd_float3){s*.77f,.15,s*.91f},grate,.04);
+            }
+        } else {
+            Box(_board,p,(simd_float3){s-.038,.17,s-.038},tile==BreachTacticsExit?exit:x%4==0?grate:deck,.025);
+            // Walkable decks have separate physical boundaries, visible from
+            // the oblique camera where the cell raster ends at open space.
+            const BreachTacticsCell neighbors[]={{-1,0,0},{1,0,0},{0,-1,0},{0,1,0}};
+            for (int k=0;k<4;k++) {
+                BreachTacticsCell n={x+neighbors[k].x,z+neighbors[k].z,level};
+                if (BreachTacticsTileAt(n)!=BreachTacticsVoid) continue;
+                BOOL alongZ=neighbors[k].x!=0;
+                simd_float3 edge=Center(cell,-.19)+(simd_float3){neighbors[k].x*s*.45f,0,neighbors[k].z*s*.45f};
+                Box(_board,edge,(simd_float3){alongZ?.12:s,.24,alongZ?s:.12},rim,.025);
+                if (tile!=BreachTacticsWall)
+                    Box(_board,edge+(simd_float3){0,.26f,0},
+                        (simd_float3){alongZ?.09:s,.105,alongZ?s:.09},safety,.019);
+            }
+        }
         if (tile==BreachTacticsWall || tile==BreachTacticsCover) {
             BOOL full=tile==BreachTacticsWall;
             float w=full?s-.034:s*.70, height=full?.94:.48, depth=full?w:s*.61;
@@ -150,9 +200,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
                     (simd_float3){.12,.035,depth*.8f},lamp,.012);
         }
         // An inset marker leaves the actual tile boundary visible.
-        if (tile==BreachTacticsFloor || tile==BreachTacticsExit) {
-            _marks[z][x]=Box(_board,Center(cell,.021),(simd_float3){s*.56,.027,s*.56},_range,.045);
-            _marks[z][x].hidden=YES;
+        if (tile==BreachTacticsFloor || tile==BreachTacticsExit || tile==BreachTacticsLift) {
+            _marks[level][z][x]=Box(_board,Center(cell,.021),(simd_float3){s*.56,.027,s*.56},_range,.045);
+            _marks[level][z][x].hidden=YES;
         }
     }
     SCNNode *ambient=[SCNNode node];
@@ -177,12 +227,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _selected=0; _notice=nil;
     const simd_float3 light={.4,-.78,-.2};
     for (int i=0;i<_game.unitCount;i++) {
-        [_actors[i].node removeFromParentNode]; [_beacons[i] removeFromParentNode];
+        [_carriers[i] removeFromParentNode]; [_beacons[i] removeFromParentNode];
         BreachTacticsUnit u=_game.units[i];
         _actors[i]=u.enemy ? (id<BreachActorView>)[[BreachBeetle alloc] initWithArt:_robot radius:.37 lightDirection:light]
           : [[BreachActor alloc] initWithArt:_soldier height:1.82 color:0x9fe5dc soldier:YES lightDirection:light];
-        [_refresh.localWorld addChildNode:_actors[i].node];
-        _drawAt[i]=Center(u.cell,0); _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
+        _carriers[i]=[SCNNode node];
+        [_refresh.localWorld addChildNode:_carriers[i]];
+        [_carriers[i] addChildNode:_actors[i].node];
+        _drawAt[i]=Center(u.cell,0);
+        _carriers[i].simdPosition=(simd_float3){0,_drawAt[i].y,0}; _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
         [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
         _beacons[i]=nil;
         if (u.enemy) {
@@ -196,17 +249,20 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
             ((BreachActor *)_actors[i]).slingsWeaponBetweenAttacks=YES;
         }
     }
+    if (_lift) { simd_float3 p=_lift.simdPosition; p.y=-.084; _lift.simdPosition=p; }
     [self highlight];
 }
 - (void)mark:(BreachTacticsCell)c material:(SCNMaterial *)m {
-    SCNNode *node=_marks[c.z][c.x];
+    SCNNode *node=_marks[c.level][c.z][c.x];
     node.geometry.firstMaterial=m; node.hidden=NO;
 }
 - (void)highlight {
-    for (int z=0;z<BreachTacticsHeight;z++) for (int x=0;x<BreachTacticsWidth;x++) _marks[z][x].hidden=YES;
+    for (int level=0;level<BreachTacticsLevels;level++)
+    for (int z=0;z<BreachTacticsHeight;z++) for (int x=0;x<BreachTacticsWidth;x++) _marks[level][z][x].hidden=YES;
     if (_selected<0 || _game.status!=BreachTacticsPlaying || [self busy]) return;
+    for (int level=0;level<BreachTacticsLevels;level++)
     for (int z=0;z<BreachTacticsHeight;z++) for (int x=0;x<BreachTacticsWidth;x++) {
-        BreachTacticsCell cell={x,z};
+        BreachTacticsCell cell={x,z,level};
         if (BreachTacticsPath(&_game,_selected,cell,NULL)>0) [self mark:cell material:_range];
     }
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
@@ -228,18 +284,24 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     simd_float3 right=simd_normalize(simd_cross((simd_float3){0,1,0},back));
     simd_float3 up=simd_cross(back,right);
     simd_quatf orientation=simd_quaternion(simd_matrix(right,up,back));
-    float fov=35, tanHalf=tanf(fov*M_PI/360), halfW=BreachTacticsWidth*BreachTacticsCellMeters*.52,
-          halfD=BreachTacticsHeight*BreachTacticsCellMeters*.52;
+    float fov=35, tanHalf=tanf(fov*M_PI/360);
     float focal=.5f*size.height/tanHalf;
     float padX=MAX(10,CGRectGetWidth(body)*.06), padY=MAX(8,CGRectGetHeight(body)*.09);
     float availX=MAX(20,CGRectGetWidth(body)*.5-padX), availY=MAX(20,CGRectGetHeight(body)*.5-padY);
     float distance=10;
-    for(int x=-1;x<=1;x+=2) for(int z=-1;z<=1;z+=2) for(int y=0;y<2;y++) {
-        simd_float3 p={halfW*x,y*1.95f,halfD*z};
-        distance=fmaxf(distance,simd_dot(p,back)+fmaxf(fabsf(simd_dot(p,right))*focal/availX,
-                                                    fabsf(simd_dot(p,up))*focal/availY));
+    simd_float3 anchor={0,BreachTacticsLevelMeters*.45f,0};
+    float edge=BreachTacticsCellMeters*.52f;
+    for (int l=0;l<BreachTacticsLevels;l++) for (int z=0;z<BreachTacticsHeight;z++)
+    for (int x=0;x<BreachTacticsWidth;x++) {
+        BreachTacticsCell tile={x,z,l};
+        if (BreachTacticsTileAt(tile)==BreachTacticsVoid) continue;
+        for(int dx=-1;dx<=1;dx+=2) for(int dz=-1;dz<=1;dz+=2) for(int y=0;y<2;y++) {
+            simd_float3 p=Center(tile,y*1.92f)-anchor+(simd_float3){edge*dx,0,edge*dz};
+            distance=fmaxf(distance,simd_dot(p,back)+fmaxf(fabsf(simd_dot(p,right))*focal/availX,
+                                                        fabsf(simd_dot(p,up))*focal/availY));
+        }
     }
-    simd_float3 focus=right*((size.width*.5f-CGRectGetMidX(body))*distance/focal)
+    simd_float3 focus=anchor+right*((size.width*.5f-CGRectGetMidX(body))*distance/focal)
                     +up*((size.height*.5f-CGRectGetMidY(body))*distance/focal);
     [_refresh setCamera:(RefCamera){.origin=focus+back*distance,.orientation=orientation,.focus=focus,.fov=fov,.zNear=.10}];
 }
@@ -250,7 +312,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     NSString *status = _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
                         _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
         _notice ?: (_selected<0 ? L10n(@"tactics.select") :
-        L10nFormat(@"tactics.readout",_game.turn,_selected+1,_game.units[_selected].ap,_game.units[_selected].hp));
+        L10nFormat(@"tactics.readout",_game.turn,_selected+1,_game.units[_selected].ap,_game.units[_selected].hp,_game.units[_selected].cell.level+1));
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
     NSString *action=_order==TacticsWalk ? L10nFormat(@"tactics.move",_count) :
@@ -261,8 +323,11 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
     float r=BreachTacticsCellMeters*.5f;
     const simd_float3 c[4]={{-r,0,-r},{r,0,-r},{r,0,r},{-r,0,r}};
+    for (int level=BreachTacticsLevels-1;level>=0;level--)
     for (int z=0;z<BreachTacticsHeight;z++) for (int x=0;x<BreachTacticsWidth;x++) {
-        BreachTacticsCell a={x,z}; CGPoint q[4]; BOOL valid=YES;
+        BreachTacticsCell a={x,z,level};
+        if (BreachTacticsTileAt(a)==BreachTacticsVoid) continue;
+        CGPoint q[4]; BOOL valid=YES;
         for (int k=0;k<4;k++) valid &= [_refresh projectPoint:Center(a,0)+c[k] to:&q[k]];
         if (valid && ContainsQuad(p,q)) { *cell=a; return YES; }
     }
@@ -282,6 +347,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     }
     if (tapped>=0) dest=_game.units[tapped].cell;
     else if (![self cellAt:p into:&dest]) return;
+    [self previewCell:dest];
+}
+- (void)previewCell:(BreachTacticsCell)dest {
     int i=BreachTacticsUnitAt(&_game,dest);
     if (i>=0 && !_game.units[i].enemy) {
         _selected=i; [self clearOrder];
@@ -289,7 +357,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         [self command:@"execute"]; return;
     } else if (i>=0 && BreachTacticsCanAttack(&_game,_selected,i)) {
         [self clearOrder]; _order=TacticsPulse; _target=i;
-    } else if (i<0 && _order==TacticsWalk && _count>0 && _path[_count-1].x==dest.x && _path[_count-1].z==dest.z) {
+    } else if (i<0 && _order==TacticsWalk && _count>0 && SameCell(_path[_count-1],dest)) {
         [self command:@"execute"]; return;
     } else {
         [self clearOrder];
@@ -355,7 +423,6 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _flash.opacity=fminf(1,fmaxf(0,(_attackTime-.10f)*11));
     if (_attackTime==0) { [_flash removeFromParentNode]; _flash=nil; _attacker=-1; }
     for (int i=0;i<_game.unitCount;i++) {
-        BreachTacticsUnit u=_game.units[i];
         BOOL alive=_shownHP[i]>0, moving=NO;
         BreachTacticsEnemyAction *enemy=_enemyIndex<_enemyCount ? &_enemyActions[_enemyIndex] : NULL;
         BOOL enemyMoving=enemy && enemy->unit==i && _cursor<enemy->pathCount;
@@ -364,10 +431,17 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         else if (enemyMoving) target=Center(enemy->path[_cursor],0);
         simd_float3 vector=target-_drawAt[i]; float length=simd_length(vector);
         if (length>.001f) {
-            _yaw[i]=atan2f(vector.x,vector.z);
-            _drawAt[i]+=vector*fminf(1,dt*7.2f/length);
-            moving=YES;
+            BOOL lifting=fabsf(vector.y)>.001f;
+            if (!lifting) _yaw[i]=atan2f(vector.x,vector.z);
+            _drawAt[i]+=vector*fminf(1,dt*(lifting?4.6f:5.7f)/length);
+            if (lifting && _lift) {
+                simd_float3 p=_lift.simdPosition;
+                p.y=_drawAt[i].y-.084f;
+                _lift.simdPosition=p;
+            }
+            moving=!lifting;
         }
+        _carriers[i].simdPosition=(simd_float3){0,_drawAt[i].y,0};
         if (i==_moving && simd_length_squared(target-_drawAt[i])<.0001f) {
             if (++_cursor>=_count) { _moving=-1; [self clearOrder]; }
         }

@@ -1,49 +1,66 @@
 #include "BreachTactics.h"
 #include <stddef.h>
 
-const float BreachTacticsCellMeters = 1.5f;
+const float BreachTacticsCellMeters = 1.5f, BreachTacticsLevelMeters = 2.4f;
 
-// Rows increase along world +Z. One northern exit, alternating wall apertures,
-// and isolated equipment blocks create broad rooms joined by single-file lanes.
-static const char Board[BreachTacticsHeight][BreachTacticsWidth + 1] = {
-    "####E#####",
-    "#..C.....#",
-    "#.....C..#",
-    "##.###.###",
-    "#...C....#",
-    "#....C...#",
-    "###.###.##",
-    "#.C......#",
-    "#....C...#",
-    "##########",
+// Rows increase along world +Z. The decks meet at one lift column.
+static const char Board[BreachTacticsLevels][BreachTacticsHeight][BreachTacticsWidth + 1] = {
+    {
+        "          ",
+        "          ",
+        "          ",
+        "          ",
+        "          ",
+        "###.L#####",
+        "###....###",
+        "#.C......#",
+        "#....C...#",
+        "##########",
+    },
+    {
+        "####E#####",
+        "#..C.....#",
+        "#........#",
+        "##.###.###",
+        "##....C.##",
+        "    L     ",
+        "          ",
+        "          ",
+        "          ",
+        "          ",
+    },
 };
 
 static const BreachTacticsUnit Squad[] = {
-    {{4,8},5,6,false}, {{3,8},5,6,false}, {{6,8},5,6,false},
-    {{2,4},3,0,true}, {{7,4},3,0,true}, {{6,1},3,0,true},
+    {{4,8,0},5,6,false}, {{3,8,0},5,6,false}, {{6,8,0},5,6,false},
+    {{6,6,0},3,0,true}, {{2,2,1},3,0,true}, {{7,2,1},3,0,true},
 };
 
-static const BreachTacticsCell Neighbors[] = {{0,-1},{1,0},{0,1},{-1,0}};
+static const BreachTacticsCell Neighbors[] = {{0,-1,0},{1,0,0},{0,1,0},{-1,0,0}};
+static const int DeckCells = BreachTacticsWidth * BreachTacticsHeight;
 
 static bool Inside(BreachTacticsCell c) {
-    return c.x >= 0 && c.x < BreachTacticsWidth && c.z >= 0 && c.z < BreachTacticsHeight;
+    return c.x >= 0 && c.x < BreachTacticsWidth && c.z >= 0 && c.z < BreachTacticsHeight &&
+           c.level >= 0 && c.level < BreachTacticsLevels;
 }
 
 static bool Same(BreachTacticsCell a, BreachTacticsCell b) {
-    return a.x == b.x && a.z == b.z;
+    return a.x == b.x && a.z == b.z && a.level == b.level;
 }
 
-static int Index(BreachTacticsCell c) { return c.z * BreachTacticsWidth + c.x; }
+static int Index(BreachTacticsCell c) { return c.level * DeckCells + c.z * BreachTacticsWidth + c.x; }
 static BreachTacticsCell Cell(int i) {
-    return (BreachTacticsCell){i % BreachTacticsWidth, i / BreachTacticsWidth};
+    return (BreachTacticsCell){i % BreachTacticsWidth, (i % DeckCells) / BreachTacticsWidth, i / DeckCells};
 }
 
 BreachTacticsTile BreachTacticsTileAt(BreachTacticsCell cell) {
-    if (!Inside(cell)) return BreachTacticsWall;
-    switch (Board[cell.z][cell.x]) {
+    if (!Inside(cell)) return BreachTacticsVoid;
+    switch (Board[cell.level][cell.z][cell.x]) {
         case '#': return BreachTacticsWall;
         case 'C': return BreachTacticsCover;
         case 'E': return BreachTacticsExit;
+        case 'L': return BreachTacticsLift;
+        case ' ': return BreachTacticsVoid;
         default: return BreachTacticsFloor;
     }
 }
@@ -80,10 +97,14 @@ static Paths Search(const BreachTactics *game, BreachTacticsCell origin, int lim
         const int from=queue[j], distance=paths.distance[from]+1;
         if (distance>limit) break; // The queue is ordered by distance.
         const BreachTacticsCell at=Cell(from);
-        for (int k=0; k<4; ++k) {
-            const BreachTacticsCell next={at.x+Neighbors[k].x, at.z+Neighbors[k].z};
+        const bool atLift=BreachTacticsTileAt(at)==BreachTacticsLift;
+        for (int k=0; k<(atLift?6:4); ++k) {
+            const BreachTacticsCell next=k<4
+                ? (BreachTacticsCell){at.x+Neighbors[k].x,at.z+Neighbors[k].z,at.level}
+                : (BreachTacticsCell){at.x,at.z,at.level+(k==4?1:-1)};
             const BreachTacticsTile tile=BreachTacticsTileAt(next);
-            if (tile!=BreachTacticsFloor && tile!=BreachTacticsExit) continue;
+            if (k>=4 && tile!=BreachTacticsLift) continue;
+            if (tile!=BreachTacticsFloor && tile!=BreachTacticsExit && tile!=BreachTacticsLift) continue;
             const int to=Index(next);
             if (paths.distance[to]>=0 || BreachTacticsUnitAt(game,next)>=0) continue;
             paths.distance[to]=distance;
@@ -132,20 +153,25 @@ bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell des
 
 static int Absolute(int x) { return x < 0 ? -x : x; }
 
+static bool Opaque(BreachTacticsCell cell) {
+    const BreachTacticsTile tile=BreachTacticsTileAt(cell);
+    return tile==BreachTacticsWall || tile==BreachTacticsVoid;
+}
+
 bool BreachTacticsHasSight(BreachTacticsCell from, BreachTacticsCell to) {
-    if (BreachTacticsTileAt(from)==BreachTacticsWall || BreachTacticsTileAt(to)==BreachTacticsWall) return false;
+    if (from.level!=to.level || Opaque(from) || Opaque(to)) return false;
     const int dx=Absolute(to.x-from.x), dz=Absolute(to.z-from.z);
     const int sx=to.x>from.x?1:-1, sz=to.z>from.z?1:-1;
     for (int crossedX=0,crossedZ=0; crossedX<dx || crossedZ<dz;) {
         const int x=(1+2*crossedX)*dz, z=(1+2*crossedZ)*dx;
         if (x==z) {
             // A diagonal can graze one wall corner but cannot see between two touching walls.
-            if (BreachTacticsTileAt((BreachTacticsCell){from.x+sx,from.z})==BreachTacticsWall &&
-                BreachTacticsTileAt((BreachTacticsCell){from.x,from.z+sz})==BreachTacticsWall) return false;
+            if (Opaque((BreachTacticsCell){from.x+sx,from.z,from.level}) &&
+                Opaque((BreachTacticsCell){from.x,from.z+sz,from.level})) return false;
             from.x+=sx; from.z+=sz; ++crossedX; ++crossedZ;
         } else if (x<z) { from.x+=sx; ++crossedX; }
         else { from.z+=sz; ++crossedZ; }
-        if (BreachTacticsTileAt(from)==BreachTacticsWall) return false;
+        if (Opaque(from)) return false;
     }
     return true;
 }
@@ -167,7 +193,7 @@ static int AttackDamage(const BreachTactics *game, int unitIndex, int targetInde
     for (int k=0; k<4; ++k) {
         const BreachTacticsCell step=Neighbors[k];
         if (step.x*dx+step.z*dz>0 &&
-            BreachTacticsTileAt((BreachTacticsCell){to.cell.x+step.x,to.cell.z+step.z})==BreachTacticsCover)
+            BreachTacticsTileAt((BreachTacticsCell){to.cell.x+step.x,to.cell.z+step.z,to.cell.level})==BreachTacticsCover)
             return 1;
     }
     return 2;

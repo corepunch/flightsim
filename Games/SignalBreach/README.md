@@ -9,8 +9,12 @@ commit. End the turn to see the robots move and return fire. Reach the aqua
 extraction square with any marine or disable all three robots. There is no
 virtual stick in this mode.
 
-The board is 10 × 10 with 1.5 m square cells and a 1.82 m marine. This makes a
-one-cell passage single-file and gives the rooms space for flanking. The
+The two decks occupy a 10 × 10 raster per floor. Cells are 1.5 m
+(48 Quake units at 32 units per metre), and the upper deck is 2.4 m above the
+lower one. Walls and open edges stop movement; each deck has separate
+walkable cells. The marked elevator connects the two landings for 1 AP.
+It works in both directions, for marines and robots, and cannot move into an
+occupied landing. Reach the upper deck to access the extraction square. The
 [original Blue Byte manual](https://www.manualslib.de/manual/99798/Blue-Byte-Incubation.html)
 describes the grid, action points and oblique views; it does not establish a
 verified real-world tile size. The prototype uses an original board and retains
