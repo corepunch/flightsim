@@ -64,9 +64,10 @@ lock range and hit damage.
 [The Andromeda importer](Tools/andromeda_wip.py) binds an explicit list of
 local source tiles to the existing Relay 07 material keys. The baked
 geometry, lightmaps, UVs, four service bays, collision and encounters stay
-unchanged. The study replaces all four painted swatches and the machinery
-atlas rather than layering them under the borrowed art. It also replaces
-the remaining solid deck, wall, trim and fixture textures; coolant, wear
+unchanged. This branch removes the four painted swatches and the prior
+machinery atlas. A normal build here uses procedural stock surfaces and
+the existing stock grate material for the service-bay inserts. The local
+study replaces solid deck, wall, trim and fixture textures; coolant, wear
 masks, signs and actor materials stay native. Emission uses the pack's
 individual light maps. Grille cells preserve the GE128 cutout.
 
@@ -86,5 +87,5 @@ Launch a fresh process. With the flag absent, the game never looks in the
 data container. Device builds omit the selector. An opted-in simulator
 with a missing or incomplete pack opens the unavailable page and logs a
 staging error rather than showing the old depot look. To revert, relaunch
-without the flag. Run `python3 Games/SignalBreach/Tests/test_andromeda_wip.py`
+without the flag to return to the stock procedural surfaces. Run `python3 Games/SignalBreach/Tests/test_andromeda_wip.py`
 for the headless staging/manifest contract.

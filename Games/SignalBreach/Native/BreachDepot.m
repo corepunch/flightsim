@@ -160,17 +160,17 @@ static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t
     return material;
 }
 
-static SCNMaterial *DepotServiceSheet(NSURL *image, BOOL cutout) {
+static SCNMaterial *DepotServiceSheet(NSURL *image) {
     SCNMaterial *material=DepotMaterial(0x51585a,0);
     material.diffuse.contents=image;
     material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
     // The inserts sample atlas sub-rectangles, not repeating tiles.
     material.diffuse.mipFilter=SCNFilterModeNone;
     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-        [NSString stringWithFormat:@"#pragma body\n%@\n"
+        @"#pragma body\n"
+         "if (_surface.diffuse.a < 0.5) discard_fragment();\n"
          // Soft bounce keeps the weathering legible outside the existing work-light cones.
-         "_surface.emission.rgb += _surface.diffuse.rgb * float3(.13,.18,.19);",
-          cutout ? @"if (_surface.diffuse.a < 0.5) discard_fragment();" : @""]};
+         "_surface.emission.rgb += _surface.diffuse.rgb * float3(.13,.18,.19);"};
     return material;
 }
 
@@ -558,13 +558,14 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         }];
         for (int i=0;i<BreachSectorCount;i++) addBeacon(i);
         _keyLightDirection = DepotFixtures(_node,nil);
-        NSURL *sheet=study[@"industrial/service-panels"] ?: DepotImage(@"industrial/service-panels");
+        NSURL *sheet=study[@"industrial/service-panels"];
         NSURL *placements=FSURL(@"Environment",@"service-bays",@"json");
-        if (sheet && placements) {
+        if (placements) {
             SCNMaterial *trim=[materials[DepotRail] copy];
             trim.shaderModifiers=nil;
             trim.multiply.contents=nil;
-            [_node addChildNode:BreachDepotServices(placements,DepotServiceSheet(sheet,study!=nil),trim,
+            SCNMaterial *inserts=sheet ? DepotServiceSheet(sheet) : materials[DepotGrate];
+            [_node addChildNode:BreachDepotServices(placements,inserts,sheet!=nil,trim,
                                                     materials[DepotVoid],materials[DepotCyan],materials[DepotAmber])];
         }
         return self;

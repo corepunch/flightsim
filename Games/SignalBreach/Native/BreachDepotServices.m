@@ -10,7 +10,7 @@ static const float MaxProjection = .56f;
 // A textured insert sits at the back of a real metal frame. Borders pick up
 // the same 3D key light as the joints; no new light is needed per bay.
 static void Insert(DepotBatch *sheet, DepotBatch *recess, DepotBatch *metal,
-                   simd_float3 mount, simd_float2 size, ServiceCell cell) {
+                   simd_float3 mount, simd_float2 size, ServiceCell cell, BOOL atlas) {
     const simd_float3 up = {0,1,0}, across = {0,0,-1}, normal = {1,0,0};
     const float rim = .045f;
     const simd_float3 u = across*size.x*.5f, v = up*size.y*.5f;
@@ -19,8 +19,8 @@ static void Insert(DepotBatch *sheet, DepotBatch *recess, DepotBatch *metal,
     const simd_float3 p[] = {center-u-v,center+u-v,center+u+v,center-u+v};
     // The atlas is a 2×2 sheet (top row grille/manifold, bottom row hatch/catwalk).
     // Stay three texels inside a cell so filtering does not pull in the neighbor.
-    const float pad = 3.f/512, left = (cell%2)*.5f+pad, top = (cell/2)*.5f+pad;
-    const float right = left+.5f-2*pad, bottom = top+.5f-2*pad;
+    const float pad = 3.f/512, left = atlas ? (cell%2)*.5f+pad : 0, top = atlas ? (cell/2)*.5f+pad : 0;
+    const float right = atlas ? left+.5f-2*pad : 1, bottom = atlas ? top+.5f-2*pad : 1;
     const simd_float2 uv[] = {{left,bottom},{right,bottom},{right,top},{left,top}};
     [sheet quad:p textureCoordinates:uv];
     const simd_float3 lip = mount+normal*.086f;
@@ -63,17 +63,17 @@ static void Run(DepotBatch *metal, DepotBatch *joints, simd_float3 origin,
     }
 }
 
-static SCNNode *BayNode(ServiceBay bay, SCNMaterial *sheet, SCNMaterial *metal,
+static SCNNode *BayNode(ServiceBay bay, SCNMaterial *inserts, BOOL atlas, SCNMaterial *metal,
                          SCNMaterial *recess, SCNMaterial *signal) {
     DepotBatch *art=[DepotBatch new], *trim=[DepotBatch new];
     DepotBatch *dark=[DepotBatch new], *lamp=[DepotBatch new];
     const simd_float3 p=bay.face;
     Insert(art,dark,trim,p+(simd_float3){0,.01f,1.12f},(simd_float2){.86f,.83f},
-           bay.warm ? ServiceHatch : ServiceManifold);
+           bay.warm ? ServiceHatch : ServiceManifold,atlas);
     Insert(art,dark,trim,p+(simd_float3){0,0,0},(simd_float2){.96f,.86f},
-           bay.warm ? ServiceGrille : ServiceHatch);
+           bay.warm ? ServiceGrille : ServiceHatch,atlas);
     Insert(art,dark,trim,p+(simd_float3){0,.015f,-1.13f},(simd_float2){.87f,.82f},
-           bay.warm ? ServiceManifold : ServiceCatwalk);
+           bay.warm ? ServiceManifold : ServiceCatwalk,atlas);
     // Real louvers in their own slim exhaust gaps, separate from the illustrated cartridges.
     for (int side=-1; side<=1; side+=2) {
         const simd_float3 at=p+(simd_float3){.038f,.04f,side*.579f};
@@ -88,7 +88,7 @@ static SCNNode *BayNode(ServiceBay bay, SCNMaterial *sheet, SCNMaterial *metal,
     [dark boxAt:p+(simd_float3){.14f,-.21f,-1.83f} size:(simd_float3){.28f,.22f,.19f}];
     [lamp boxAt:p+(simd_float3){.290f,-.21f,-1.83f} size:(simd_float3){.024f,.085f,.097f}];
     SCNNode *node=[SCNNode node];
-    NSArray<SCNMaterial *> *materials=@[sheet,metal,recess,signal];
+    NSArray<SCNMaterial *> *materials=@[inserts,metal,recess,signal];
     NSArray<DepotBatch *> *batches=@[art,trim,dark,lamp];
     for (int i=0; i<4; i++) {
         SCNNode *mesh=[batches[i] nodeWithMaterial:materials[i]];
@@ -98,7 +98,7 @@ static SCNNode *BayNode(ServiceBay bay, SCNMaterial *sheet, SCNMaterial *metal,
     return node;
 }
 
-SCNNode *BreachDepotServices(NSURL *placements, SCNMaterial *sheet, SCNMaterial *metal,
+SCNNode *BreachDepotServices(NSURL *placements, SCNMaterial *inserts, BOOL atlas, SCNMaterial *metal,
                             SCNMaterial *recess, SCNMaterial *cool, SCNMaterial *warm) {
     SCNNode *root=[SCNNode node];
     root.name=@"Depot wall services";
@@ -111,7 +111,7 @@ SCNNode *BreachDepotServices(NSURL *placements, SCNMaterial *sheet, SCNMaterial 
         const ServiceBay bay={JSONVec3(row,@"face",(simd_float3){NAN,NAN,NAN}),JSONBool(row,@"warm",NO)};
         if (!isfinite(bay.face.x) || !isfinite(bay.face.y) || !isfinite(bay.face.z) ||
             bay.face.x+MaxProjection >= -BreachRouteHalfX) continue;
-        [root addChildNode:BayNode(bay,sheet,metal,recess,bay.warm?warm:cool)];
+        [root addChildNode:BayNode(bay,inserts,atlas,metal,recess,bay.warm?warm:cool)];
     }
     return root;
 }
