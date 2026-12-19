@@ -1,5 +1,6 @@
 #include "../Game/BreachTactics.h"
 #include "../Game/BreachTacticsGesture.h"
+#include "../Game/BreachTacticsPan.h"
 #include "../Game/BreachTacticsShot.h"
 #include <assert.h>
 #include <stdio.h>
@@ -383,6 +384,44 @@ static void ShotCamera(void) {
     assert(frame.camera==1 && !frame.fire && !frame.done);
 }
 
+static void InertialMapPan(void) {
+    const float lower=0,upper=30,reach=3,dt=1.f/60.f;
+    assert(BreachPanRubber(15,lower,upper,reach)==15);
+    const float low=BreachPanRubber(-4,lower,upper,reach);
+    const float high=BreachPanRubber(34,lower,upper,reach);
+    assert(low<0 && low>-reach && high>30 && high<30+reach);
+    assert(fabsf(BreachPanUnrubber(low,lower,upper,reach)+4)<1e-5f);
+    assert(fabsf(BreachPanUnrubber(high,lower,upper,reach)-34)<1e-5f);
+    assert(BreachPanRubber(100,lower,upper,reach)-high < high-upper);
+
+    BreachPanAxis release={12,18};
+    BreachPanAxis one=BreachPanAdvance(release,lower,upper,reach,dt);
+    assert(one.position>release.position && one.velocity<release.velocity);
+    BreachPanAxis two=BreachPanAdvance(one,lower,upper,reach,dt);
+    BreachPanAxis doubleStep=BreachPanAdvance(release,lower,upper,reach,2*dt);
+    assert(fabsf(two.position-doubleStep.position)<1e-5f);
+    assert(fabsf(two.velocity-doubleStep.velocity)<1e-5f);
+    for (int i=0;i<180;i++) one=BreachPanAdvance(one,lower,upper,reach,dt);
+    assert(one.position>release.position && one.position<16 && one.velocity==0);
+
+    // In-bounds flick may pass the rim, but the spring returns to the edge.
+    BreachPanAxis rim={29.96f,20};
+    rim=BreachPanAdvance(rim,lower,upper,reach,dt);
+    assert(rim.position>upper && rim.position<upper+reach);
+    for (int i=0;i<180;i++) {
+        rim=BreachPanAdvance(rim,lower,upper,reach,dt);
+        assert(rim.position>=upper && rim.position<upper+reach);
+    }
+    assert(rim.position==upper && rim.velocity==0);
+    BreachPanAxis cancelled={low,0};
+    for (int i=0;i<180;i++) {
+        BreachPanAxis next=BreachPanAdvance(cancelled,lower,upper,reach,dt);
+        assert(next.position>=cancelled.position && next.position<=lower);
+        cancelled=next;
+    }
+    assert(cancelled.position==lower && cancelled.velocity==0);
+}
+
 int main(void) {
     PathAndAP();
     SightAndCover();
@@ -393,7 +432,8 @@ int main(void) {
     ImportedEdgeContracts();
     OrderedDestinations();
     Gestures();
+    InertialMapPan();
     ShotCamera();
-    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, shot camera and all end states passed");
+    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, shot camera and all end states passed");
     return 0;
 }

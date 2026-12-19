@@ -32,9 +32,11 @@ board point under the gesture's center fixed while zooming or orbiting.
 Taking a second touch cancels any in-progress single-finger order. A drag
 from a reachable destination previews a cardinal facing in the current
 camera projection, and release issues the move. Only arrival applies that
-facing. A drag from the rest of the board pans. Camera gestures and order
-previews never spend AP; enemy turns and cover do not depend on presentation
-facing.
+facing. A drag from the rest of the board pans with release momentum and
+resistance past the map bounds. The camera springs back on release; a new
+touch, a pinch or a unit selection stops the old coast. Camera gestures
+and order previews never spend AP; enemy turns and cover do not depend on
+presentation facing.
 
 A reachable destination shows the selected marine's remaining AP in a
 depth-tested circled number. The displayed value comes from the same

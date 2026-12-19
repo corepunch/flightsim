@@ -8,6 +8,8 @@
 #import "BreachFlyingInsect.h"
 #import "../Game/BreachTactics.h"
 #import "../Game/BreachTacticsShot.h"
+#import "../Game/BreachTacticsPan.h"
+#import <QuartzCore/QuartzCore.h>
 #import "../Game/BreachTacticsGesture.h"
 #include <limits.h>
 
@@ -71,6 +73,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 @property(nonatomic,readonly) SKScene<ScreenInput> *overlay;
 - (void)boardClick:(CGPoint)p;
 - (void)panBy:(CGPoint)delta;
+- (void)endPanWithMomentum:(BOOL)momentum;
 - (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p;
 - (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell;
 - (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish;
@@ -104,6 +107,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _pressAt=_dragAt=Pixels(at,self.size);
     _dragged=NO;
     _dragBoard=!self.toolbar || CGRectContainsPoint(self.toolbar.body,_pressAt);
+    if (_dragBoard) [self.mode endPanWithMomentum:NO];
     _faceUnit=_dragBoard ? [self.mode facingUnitAt:_pressAt cell:&_faceCell] : -1;
     [self.toolbar beginAt:_pressAt];
 }
@@ -119,12 +123,17 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 - (void)pointerUp:(CGPoint)at {
     if (_dragBoard && _dragged && _faceUnit>=0 && PointerInside(at))
         [self.mode dragFacingFrom:_pressAt to:Pixels(at,self.size) cell:_faceCell unit:_faceUnit finish:YES];
-    [self pointerCancel];
+    if (_dragBoard && _faceUnit<0) [self.mode endPanWithMomentum:PointerInside(at)];
+    [self clearPointer];
 }
-- (void)pointerCancel {
+- (void)clearPointer {
     _dragBoard=_dragged=NO; _faceUnit=-1;
     [self.mode hideFacingArrow];
     [self.toolbar endPress];
+}
+- (void)pointerCancel {
+    [self.mode endPanWithMomentum:NO];
+    [self clearPointer];
 }
 - (void)transformBoardAt:(CGPoint)at orbit:(CGFloat)radians zoom:(CGFloat)pinchLog {
     [self pointerCancel];
@@ -175,6 +184,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     TacticsOrder _order;
     BOOL _refreshHUD,_available,_pan,_hasArrivalFacing;
     simd_float3 _focus,_cameraRight,_cameraUp;
+    simd_float2 _rawPan,_panVelocity;
+    double _lastPanEvent;
+    BOOL _draggingMap;
     float _metresPerPoint,_zoomDistanceScale,_orbitYaw,_arrivalYaw;
     CGSize _lastSize;
     ScreenInsets _lastInsets;
@@ -336,6 +348,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 }
 - (void)selectUnit:(int)unit {
     _selected=unit;
+    [self endPanWithMomentum:NO];
     _pan=NO;
     [self clearOrder];
     // Selection changes the tracking target, not the current camera position.
@@ -376,7 +389,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
             _beacons[i].simdPosition=_drawAt[i]+(simd_float3){0,.032,0};
         }
     }
-    _focus=[self followPointForUnit:_selected]; _pan=NO;
+    _focus=[self followPointForUnit:_selected];
+    [self endPanWithMomentum:NO]; _pan=NO;
     [self highlight]; [self placeCamera];
 }
 - (void)mark:(BreachTacticsCell)c material:(SCNMaterial *)m {
@@ -490,16 +504,52 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _goalHint.position=CGPointMake(clampf(point.x,CGRectGetMinX(safe),CGRectGetMaxX(safe)),
                                    clampf(point.y+12,CGRectGetMinY(safe),CGRectGetMaxY(safe)));
 }
-- (void)clampCameraFocus {
-    _focus.x=clampf(_focus.x,_map.originX,_map.originX+BreachTacticsCellMeters*(_map.width-1));
-    _focus.z=clampf(_focus.z,_map.originZ,_map.originZ+BreachTacticsCellMeters*(_map.height-1));
+- (simd_float2)panMinimum {
+    return (simd_float2){_map.originX,_map.originZ};
 }
+- (simd_float2)panMaximum {
+    return [self panMinimum]+BreachTacticsCellMeters*(simd_float2){_map.width-1,_map.height-1};
+}
+- (float)panStretch { return clampf(_metresPerPoint*105,1.2f,4.8f); }
 - (void)panBy:(CGPoint)delta {
     if (!_available || [self busy]) return;
+    const simd_float2 lo=[self panMinimum], hi=[self panMaximum];
+    const float reach=[self panStretch];
+    const double now=CACurrentMediaTime();
+    if (!_draggingMap) {
+        _rawPan=(simd_float2){BreachPanUnrubber(_focus.x,lo.x,hi.x,reach),BreachPanUnrubber(_focus.z,lo.y,hi.y,reach)};
+        _panVelocity=0; _lastPanEvent=now-1./60.;
+        _draggingMap=YES;
+    }
     _pan=YES;
     simd_float3 flatUp=simd_normalize((simd_float3){_cameraUp.x,0,_cameraUp.z});
-    _focus-=(_cameraRight*delta.x+flatUp*delta.y)*_metresPerPoint;
-    [self clampCameraFocus];
+    simd_float3 shift=-(_cameraRight*delta.x+flatUp*delta.y)*_metresPerPoint;
+    _rawPan+=(simd_float2){shift.x,shift.z};
+    const simd_float2 next={BreachPanRubber(_rawPan.x,lo.x,hi.x,reach),BreachPanRubber(_rawPan.y,lo.y,hi.y,reach)};
+    const simd_float2 before={_focus.x,_focus.z};
+    const double interval=now-_lastPanEvent;
+    simd_float2 velocity=(next-before)/clampf((float)interval,1.f/120,.08f);
+    const float cap=_metresPerPoint*1600;
+    const float speed=simd_length(velocity);
+    if (speed>cap && speed>0) velocity*=cap/speed;
+    _panVelocity=interval>.09 ? velocity : simd_mix(_panVelocity,velocity,(simd_float2){.6f,.6f});
+    _lastPanEvent=now;
+    _focus.x=next.x; _focus.z=next.y;
+    [self placeCamera];
+}
+- (void)endPanWithMomentum:(BOOL)momentum {
+    if (!momentum || !_draggingMap || CACurrentMediaTime()-_lastPanEvent>.09) _panVelocity=0;
+    _draggingMap=NO;
+}
+- (void)advanceMapPan:(float)dt {
+    if (_draggingMap || [self busy]) return;
+    const simd_float2 lo=[self panMinimum], hi=[self panMaximum];
+    const float reach=[self panStretch];
+    const BreachPanAxis x=BreachPanAdvance((BreachPanAxis){_focus.x,_panVelocity.x},lo.x,hi.x,reach,dt);
+    const BreachPanAxis z=BreachPanAdvance((BreachPanAxis){_focus.z,_panVelocity.y},lo.y,hi.y,reach,dt);
+    _panVelocity=(simd_float2){x.velocity,z.velocity};
+    if (x.position==_focus.x && z.position==_focus.z) return;
+    _focus.x=x.position; _focus.z=z.position;
     [self placeCamera];
 }
 static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_float3 *out) {
@@ -517,6 +567,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     const float yaw=BreachOrbitYaw(_orbitYaw,(float)radians);
     if (zoom==_zoomDistanceScale && yaw==_orbitYaw) return;
     const RefCamera before=[self cameraForSize:size metresPerPoint:NULL];
+    const simd_float3 previousFocus=_focus;
     _zoomDistanceScale=zoom; _orbitYaw=yaw;
     const RefCamera after=[self cameraForSize:size metresPerPoint:NULL];
     simd_float3 oldAnchor,newAnchor;
@@ -525,7 +576,11 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         _focus+=(simd_float3){offset.x,0,offset.z};
     }
     _pan=YES;
-    [self clampCameraFocus];
+    // Taking over with two fingers must not snap back an already stretched edge.
+    // The spring owns that return; the transform cannot extend the overscroll.
+    const simd_float2 lo=[self panMinimum], hi=[self panMaximum];
+    _focus.x=clampf(_focus.x,fminf(lo.x,previousFocus.x),fmaxf(hi.x,previousFocus.x));
+    _focus.z=clampf(_focus.z,fminf(lo.y,previousFocus.z),fmaxf(hi.y,previousFocus.z));
     [self placeCamera];
 }
 - (void)updateHUD {
@@ -731,6 +786,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([action isEqualToString:@"retry"] && _game.status!=BreachTacticsPlaying) { [self reset]; return; }
     if (_game.status!=BreachTacticsPlaying) return;
     if ([action isEqualToString:@"end"]) {
+        [self endPanWithMomentum:NO];
         [self clearOrder];
         _enemyCount=BreachTacticsResolveTurn(&_game,_enemyActions);
         _enemyIndex=0; _cursor=0;
@@ -739,6 +795,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             for (int i=0;i<_game.unitCount;i++) if (!_game.units[i].enemy && _game.units[i].hp>0) { _selected=i; break; }
         }
     } else if ([action isEqualToString:@"execute"]) {
+        [self endPanWithMomentum:NO];
         if (_order==TacticsWalk && _count>0 && BreachTacticsMove(&_game,_selected,_path[_count-1])) {
             _moving=_selected; _cursor=0; _order=TacticsNoOrder;
         } else if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
@@ -825,7 +882,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         }
     }
     if (_shot.clock.phase!=BreachShotIdle) [self advanceShot:dt];
-    else if (!_pan && _selected>=0) {
+    else if (_pan) [self advanceMapPan:dt];
+    else if (_selected>=0) {
         simd_float3 delta=[self followPointForUnit:_selected]-_focus;
         float blend=BreachCameraFollowBlend(dt);
         if (blend>0 && simd_length_squared(delta)>1e-6f) {
