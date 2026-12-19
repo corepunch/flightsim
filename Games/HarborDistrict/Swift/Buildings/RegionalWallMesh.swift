@@ -237,8 +237,8 @@ extension ElevationBuilder {
         face(batch,slot,[r,b,-depth],[r,y,-depth],[r,y,0],[r,b,0],[1,0,0],[depth,thickness],[r,v])
     }
 
-    func post(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float,_ end: Float) {
-        fin(shell,8,l,r,b,t,z,end)
-        face(shell,8,[r,b,end],[r,t,end],[l,t,end],[l,b,end],[0,0,1],[r-l,t-b])
+    func post(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float,_ end: Float,slot: Int = 8) {
+        fin(shell,slot,l,r,b,t,z,end)
+        face(shell,slot,[r,b,end],[r,t,end],[l,t,end],[l,b,end],[0,0,1],[r-l,t-b])
     }
 }
