@@ -306,7 +306,6 @@ void ApplyHullRolloff(SCNMaterial *m);
 // Space registers both renderers at engine startup. The scene does not link
 // against the implementations when a product has no Space package.
 @protocol FlightSkyRenderer <NSObject>
-- (instancetype)initWithDevice:(id<MTLDevice>)device seed:(uint32_t)seed hdr:(BOOL)hdr;
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) BOOL hdr;
 @property (nonatomic, readonly) simd_float3 sunDirection;
@@ -316,14 +315,17 @@ void ApplyHullRolloff(SCNMaterial *m);
 @end
 
 @protocol FlightCapitalRenderer <NSObject>
-- (instancetype)initWithAsset:(NSString *)asset style:(NSString *)style;
-+ (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style;
-+ (void)updateSharedMaterials:(double)time;
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic) uint64_t deadParts;
 @end
 
-void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapitalRenderer> capital);
+// A space provider owns the related renderers and shared animation ticks.
+@protocol FlightSpaceV1 <NSObject>
+- (id<FlightSkyRenderer>)makeSkyWithDevice:(id<MTLDevice>)device seed:(uint32_t)seed hdr:(BOOL)hdr;
+- (id<FlightCapitalRenderer>)makeCapitalForAsset:(NSString *)asset style:(NSString *)style;
+- (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style;
+- (void)updateSharedMaterials:(double)time;
+@end
 
 // MARK: - FlightEnvironment
 
@@ -340,9 +342,10 @@ typedef struct {
 @property (nonatomic, readonly) NSString *stats;
 @end
 
-typedef id<FlightTerrainRenderer> (*FlightTerrainFactory)(LevelEnvironment definition, id<MTLDevice> device,
-                                                          FlightTerrainSettings settings, simd_float3 sun);
-void FlightRegisterTerrainRenderer(FlightTerrainFactory factory);
+@protocol FlightTerrainV1 <NSObject>
+- (id<FlightTerrainRenderer>)makeTerrain:(LevelEnvironment)definition device:(id<MTLDevice>)device
+                              settings:(FlightTerrainSettings)settings sun:(simd_float3)sun;
+@end
 
 typedef struct {
     PlatformImage *background, *lightingEnvironment;

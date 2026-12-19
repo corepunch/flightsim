@@ -14,8 +14,12 @@
 }
 @end
 
-static id<FlightTerrainRenderer> MakeTerrain(LevelEnvironment definition, id<MTLDevice> device,
-                                              FlightTerrainSettings settings, simd_float3 sun) {
+@interface FlightTerrainProvider : NSObject <FlightTerrainV1>
+@end
+
+@implementation FlightTerrainProvider
+- (id<FlightTerrainRenderer>)makeTerrain:(LevelEnvironment)definition device:(id<MTLDevice>)device
+                              settings:(FlightTerrainSettings)settings sun:(simd_float3)sun {
     if (definition.terrain) {
         NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal"
                                                  subdirectory:@"Plugins/Terrain/Shaders"] URLByDeletingLastPathComponent];
@@ -43,7 +47,11 @@ static id<FlightTerrainRenderer> MakeTerrain(LevelEnvironment definition, id<MTL
     return [[SurveyedTerrain alloc] initWithNode:TerrainMapNode(map, buildingTextures, settings.treeCells > 0, fogEnd, sun, device)];
 }
 
+@end
+
 void TerrainRegister(EngineRegistry *registry) {
-    FlightRegisterTerrainRenderer(MakeTerrain);
-    [registry addPackage:@"terrain"];
+    if ([registry registerProvider:[FlightTerrainProvider new] identifier:@"corepunch.terrain"
+                           interface:@protocol(FlightTerrainV1) version:PluginInterfaceV1])
+        [registry addPackage:@"terrain"];
+    else NSLog(@"Could not register the corepunch.terrain renderer");
 }

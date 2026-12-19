@@ -80,19 +80,24 @@ static void CheckDepotBSP(BSPWorld *world, NSData *file) {
 @end
 
 static void CheckWorldLoader(void) {
-    WorldLoaderRegistry *registry = [WorldLoaderRegistry new];
+    EngineRegistry *registry = [EngineRegistry new];
     TestWorldProvider *provider = [TestWorldProvider new];
     NSString *name = @"test.world";
+    Protocol *loaderInterface = @protocol(WorldLoaderV1);
+    Protocol *collisionInterface = @protocol(WorldCollisionV1);
     NSError *error = nil;
-    CHECK(![registry loaderWithIdentifier:nil version:WorldLoaderVersion1 error:&error] && error);
+    CHECK(![registry providerWithIdentifier:nil interface:loaderInterface version:PluginInterfaceV1 error:&error] && error);
     error = nil;
-    CHECK(![registry loaderWithIdentifier:name version:WorldLoaderVersion1 error:&error] && error);
-    CHECK([registry registerLoader:provider identifier:name version:WorldLoaderVersion1]);
-    CHECK(![registry registerLoader:[TestWorldProvider new] identifier:name version:WorldLoaderVersion1]);
+    CHECK(![registry providerWithIdentifier:name interface:loaderInterface version:PluginInterfaceV1 error:&error] && error);
+    CHECK(![registry registerProvider:[NSObject new] identifier:name interface:loaderInterface version:PluginInterfaceV1]);
+    CHECK([registry registerProvider:provider identifier:name interface:loaderInterface version:PluginInterfaceV1]);
+    CHECK(![registry registerProvider:[TestWorldProvider new] identifier:name interface:loaderInterface version:PluginInterfaceV1]);
+    CHECK([registry registerProvider:provider identifier:name interface:collisionInterface version:PluginInterfaceV1]);
+    CHECK([registry providerWithIdentifier:name interface:collisionInterface version:PluginInterfaceV1 error:NULL] == provider);
     error = nil;
-    CHECK(![registry loaderWithIdentifier:name version:WorldLoaderVersion1+1 error:&error] && error);
+    CHECK(![registry providerWithIdentifier:name interface:loaderInterface version:PluginInterfaceV1+1 error:&error] && error);
     error = nil;
-    id<WorldLoaderV1> loader = [registry loaderWithIdentifier:name version:WorldLoaderVersion1 error:&error];
+    id<WorldLoaderV1> loader = [registry providerWithIdentifier:name interface:loaderInterface version:PluginInterfaceV1 error:&error];
     CHECK(loader == provider && !error);
     id<WorldAssetV1> asset = [loader loadWorldAtURL:[NSURL fileURLWithPath:@"test.world"] unitsPerMeter:24 error:&error];
     CHECK(provider.scale == 24);
@@ -101,8 +106,8 @@ static void CheckWorldLoader(void) {
     CHECK(trace.hit && trace.fraction == .25f);
 
     // Check the real plugin via the same interface, including its purpose mapping.
-    BSPRegister([EngineRegistry new]);
-    loader = [WorldLoaderRegistry.shared loaderWithIdentifier:@"corepunch.bsp" version:WorldLoaderVersion1 error:&error];
+    BSPRegister(registry);
+    loader = [registry providerWithIdentifier:@"corepunch.bsp" interface:loaderInterface version:PluginInterfaceV1 error:&error];
     NSURL *url = [NSURL fileURLWithPath:@"Games/SignalBreach/Environment/depot.bsp"];
     asset = [loader loadWorldAtURL:url unitsPerMeter:32 error:&error];
     CHECK(asset && !error);
@@ -115,6 +120,21 @@ static void CheckWorldLoader(void) {
     const simd_float3 extent = {.48f,0,.48f};
     CHECK([asset.collision traceFrom:canal to:canal mins:-extent maxs:extent purpose:WorldTraceMovement].startSolid);
     CHECK(![asset.collision traceFrom:canal to:canal mins:0 maxs:0 purpose:WorldTraceSolid].hit);
+}
+
+static void CheckPluginSelection(void) {
+    NSString *game = FSGame();
+    FSSetGame(@"Crosswind1944");
+    CHECK([FSGameProviderIdentifier(@"space") isEqualToString:@"corepunch.space"]);
+    CHECK([FSGameProviderIdentifier(@"terrain") isEqualToString:@"corepunch.terrain"]);
+    CHECK(!FSGameProviderIdentifier(@"world"));
+    FSSetGame(@"KestrelFrontier");
+    CHECK([FSGameProviderIdentifier(@"space") isEqualToString:@"corepunch.space"]);
+    CHECK(!FSGameProviderIdentifier(@"terrain"));
+    FSSetGame(@"SignalBreach");
+    CHECK([FSGameProviderIdentifier(@"world") isEqualToString:@"corepunch.bsp"]);
+    CHECK(!FSGameProviderIdentifier(@"space"));
+    FSSetGame(game);
 }
 
 // A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
@@ -2247,6 +2267,7 @@ int main(void) {
         CheckHangarShelfModel();
         CheckShipMove();
         CheckHullTrace();
+        CheckPluginSelection();
         CheckWorldLoader();
         CheckWorldRenderer();
         CheckAtmosphericFlight();

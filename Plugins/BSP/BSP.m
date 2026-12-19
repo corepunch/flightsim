@@ -56,7 +56,8 @@
 @end
 
 void BSPRegister(EngineRegistry *registry) {
-    if ([WorldLoaderRegistry.shared registerLoader:[BSPWorldLoader new] identifier:@"corepunch.bsp" version:WorldLoaderVersion1])
+    if ([registry registerProvider:[BSPWorldLoader new] identifier:@"corepunch.bsp"
+                           interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1])
         [registry addPackage:@"bsp"];
     else NSLog(@"Could not register the corepunch.bsp world loader");
 }

@@ -12,7 +12,7 @@ and emits the iPhone icon PNG.
 ## Depot service fixtures
 
 The [BSP plugin](../../Plugins/BSP) is linked through [game.json](game.json).
-`BreachMode` resolves that manifest’s `worldLoader` provider at version 1.
+`BreachMode` resolves that manifest’s `providers.world` entry as `WorldLoaderV1`.
 It passes the returned asset’s collision interface to `BreachCollision` and
 the asset to `BreachDepot` for rendering with the game’s materials.
 

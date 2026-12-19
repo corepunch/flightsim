@@ -46,6 +46,14 @@ NSArray<NSString *> *FSGameChain(void) {
     return chain;
 }
 
+NSString *FSGameProviderIdentifier(NSString *role) {
+    for (NSString *game in FSGameChain()) {
+        NSString *identifier = JSONString(JSONObject(FSGameManifest(game), @"providers"), role);
+        if (identifier.length) return identifier;
+    }
+    return nil;
+}
+
 static NSArray<NSString *> *SearchPath(NSString *subdirectory) {
     NSString *relative = subdirectory.length ? subdirectory : @"";
     NSMutableArray<NSString *> *path = [NSMutableArray array];
