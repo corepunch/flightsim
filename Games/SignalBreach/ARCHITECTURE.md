@@ -126,6 +126,19 @@ the existing rules. Cold Return supplies four explicit directed gate planes
 and world-space spawn points. The existing linear gate behavior, original
 BSP, and default Relay 07 layout stay unchanged.
 
+The staging command also calculates `cold-return-lightmap.png` in the
+ignored local study folder. Fifteen wall/bridge practicals use the
+Andromeda lamp3 blue and amber image pairs, with the original shader's
+matched `_blend` masks. [The offline solver](Tools/cold_return_radiosity.py)
+uses cosine-weighted finite emitters, box visibility, and one diffuse
+transfer from directly lit surface patches. Linear RGB lightmap charts
+are attached to the existing mesh UV channel; baked static surfaces use
+constant lighting and an independent emission term. Small pipes, rings
+and inserts get a single chart sample instead of per-face texels. Lower
+intensity scene lights still light moving actors. The display curve adds
+a small toe for silhouettes, not an extra bounce. No public game bundle
+contains the staged atlas or imported surfaces.
+
 Run `python3 Games/SignalBreach/Tests/test_cold_return.py` to check layout
 reachability, both bypass arms, widest-enemy clearances, the extraction
 trigger and authored kit geometry. This is a source/data check, not a

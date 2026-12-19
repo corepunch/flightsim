@@ -14,6 +14,9 @@ DepotQuadratic DepotCurveMoved(DepotQuadratic curve, simd_float3 offset);
 @property(nonatomic, copy) void (^recordSolid)(NSArray *faces);
 @property(nonatomic, copy) void (^recordPatch)(NSArray *rows);
 - (void)finishSolid;
+// Optional per-primitive lightmap charts. Each row is {u0,v0,u1,v1};
+// a single chart is a constant sample for pipes, drums and inserts.
+@property(nonatomic,copy) NSArray<NSArray<NSNumber *> *> *bakedCharts;
 @property(nonatomic) BOOL wearsAtEdges;
 // Authored lamp lenses and panels use one UV rectangle per box face.
 @property(nonatomic) BOOL fitsTextureToBoxFaces;

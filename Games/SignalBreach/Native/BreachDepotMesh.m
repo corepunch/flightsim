@@ -21,7 +21,9 @@ typedef struct {
     NSMutableArray *_solidFaces;
     simd_float3 _signTop;
     simd_float2 _signSize;
+    NSUInteger _bakedChartIndex;
 }
+@synthesize bakedCharts=_bakedCharts;
 - (instancetype)init {
     if ((self = [super init])) {
         _vertices = [NSMutableData data];
@@ -35,11 +37,28 @@ typedef struct {
 }
 - (BOOL)empty { return _vertices.length == 0; }
 
+- (void)setBakedCharts:(NSArray<NSArray<NSNumber *> *> *)charts {
+    _bakedCharts=[charts copy];
+    _bakedChartIndex=0;
+}
+
+- (simd_float4)takeBakedChart {
+    const NSUInteger index=MIN(_bakedChartIndex,_bakedCharts.count-1);
+    ++_bakedChartIndex;
+    NSArray *r=_bakedCharts[index];
+    return (simd_float4){[r[0] floatValue],[r[1] floatValue],[r[2] floatValue],[r[3] floatValue]};
+}
+
+static simd_float2 ChartCorner(simd_float4 chart, int i) {
+    return (simd_float2){ (i==1 || i==2) ? chart.z : chart.x, i<2 ? chart.w : chart.y };
+}
+
 - (void)quad:(const simd_float3[4])p textureCoordinates:(const simd_float2[4])uv {
     const simd_float3 n = simd_normalize(simd_cross(p[1]-p[0],p[3]-p[0]));
     const uint32_t first = (uint32_t)(_vertices.length / sizeof(DepotVertex));
+    const simd_float4 chart=self.bakedCharts.count ? [self takeBakedChart] : (simd_float4){0,1,0,1};
     for (int i=0; i<4; i++) {
-        const DepotVertex v = {p[i],n,uv[i],{0,1}};
+        const DepotVertex v={p[i],n,uv[i],ChartCorner(chart,i)};
         [_vertices appendBytes:&v length:sizeof v];
     }
     const uint32_t indices[] = {first,first+1,first+2,first,first+2,first+3};
@@ -54,13 +73,14 @@ typedef struct {
     const uint32_t first = (uint32_t)(_vertices.length / sizeof(DepotVertex));
     const simd_float3 back={-1,0,0};
     float length=0;
+    const simd_float4 chart=self.bakedCharts.count ? [self takeBakedChart] : (simd_float4){0,1,0,1};
     for (int i=0; i<count; i++) {
         if (i) length+=simd_distance(p[i],p[i-1]);
         const simd_float3 second=simd_cross(t[i],back);
         for (int j=0; j<Ring; j++) {
             const float a=2*M_PI*(j%Sides)/Sides;
             const simd_float3 n=back*cosf(a)+second*sinf(a);
-            const DepotVertex v={p[i]+radius*n,n,{(float)j/Sides,length*.75f},{0,1}};
+            const DepotVertex v={p[i]+radius*n,n,{(float)j/Sides,length*.75f},chart.xy};
             [_vertices appendBytes:&v length:sizeof v];
         }
         if (!i) continue;
@@ -98,11 +118,13 @@ typedef struct {
     }
     const uint32_t first = (uint32_t)(_vertices.length / sizeof(DepotVertex));
     NSMutableArray *face=self.recordSolid ? [NSMutableArray arrayWithCapacity:count] : nil;
+    const simd_float4 chart=self.bakedCharts.count ? [self takeBakedChart] : (simd_float4){0,1,0,1};
     for (int i=0; i<count; i++) {
         const simd_float2 meters = {simd_dot(p[i],u) + shift, simd_dot(p[i],v)};
         const float distance = edge < 0 ? strip : fabsf(simd_dot(p[i]-p[edge],inward));
         DepotVertex vertex = {p[i], n, meters/tile,
             {(simd_dot(p[i],along)+wearShift)/wearRepeat, .5f + distance/strip}};
+        if (self.bakedCharts.count) vertex.wear=ChartCorner(chart,i);
         if (self.fitsTextureToBoxFaces) {
             const simd_float2 quadUV[]={{0,1},{1,1},{1,0},{0,0}};
             vertex.uv=quadUV[i];

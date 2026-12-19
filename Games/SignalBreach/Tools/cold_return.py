@@ -10,7 +10,7 @@ PLAN = Path(__file__).with_name("cold-return.json")
 def expand(plan):
     """Emit the geometry, collision and lighting for the same authored world."""
     mats = plan["materials"]
-    art, solid, spots, signs, shadow_spots, nav_boxes = [], [], [], [], [], []
+    art, solid, spots, signs, shadow_spots, nav_boxes, emitters, live_only = [], [], [], [], [], [], [], []
     def collision(bounds, corners=True):
         if corners: nav_boxes.append(len(solid))
         solid.append(bounds)
@@ -172,6 +172,35 @@ def expand(plan):
     for x in (bl+.26,br-.30):
         for t in (bf+.32,bf+2.55,bn-.42):
             box("coolLamp",(x-.095,t-.122,x+.095,t+.122),.006,.032,fit=True)
+
+    def mount_lamp(z,face,sign,y,warm,watts,reach):
+        role="amberWallLamp" if warm else "blueWallLamp"
+        # The same bulb housing can mount to either inward-facing bulkhead.
+        shell=sorted((face,face+sign*.16))
+        trim=sorted((face+sign*.145,face+sign*.219))
+        lens=sorted((face+sign*.218,face+sign*.267))
+        box("rib",(shell[0],z-.51,shell[1],z+.51),y-.27,y+.27)
+        box("trim",(trim[0],z-.47,trim[1],z+.47),y-.24,y+.24)
+        box(role,(lens[0],z-.405,lens[1],z+.405),y-.181,y+.181,fit=True)
+        for t in (z-.53,z+.53):
+            pipe("trim",(face+sign*.084,y-.54,t),(face+sign*.084,y+.53,t),.057)
+        # Position just in front of lens; the lower tilt keeps its light pool
+        # on the traversal deck rather than on the overhead camera.
+        emitters.append({"material":mats[role],"at":[face+sign*.305,y,z],
+                         "normal":[sign*.91,-.415,0],"watts":watts,"range":reach})
+        live_only.append(len(spots))
+        aimed(face+sign*.34,y,z,face+sign*3.2,z-.8,warm,580,6.6)
+
+    for z,side,warm in plan["wallFixtures"]:
+        L,_,R,_=band(z)
+        sign=1 if side=="left" else -1
+        face=L if sign==1 else R
+        mount_lamp(z,face,sign,1.38 if side=="left" else .91,warm,30,11.25)
+    # Three smaller pools run along the bridge inside the side guards;
+    # the main room's far wall fixtures can't illuminate its upper span.
+    mount_lamp(bf+.31,bl-.16,1,1.02,False,22,6.1)
+    mount_lamp(bf+3.40,br+.16,-1,1.02,True,24,6.3)
+    mount_lamp(bn-.25,bl-.16,1,1.02,False,24,6.1)
 
     for sector in plan["sectors"]:
         a,b,z=sector["gate"]
@@ -355,7 +384,7 @@ def expand(plan):
     return folded(plan,{"schema":2,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
             "art":art,"deck":floor_deck,"solids":solid,"navBoxes":nav_boxes,
-            "spots":spots,"shadowSpots":shadow_spots,"signs":signs})
+            "spots":spots,"emitters":emitters,"liveOnly":live_only,"shadowSpots":shadow_spots,"signs":signs})
 
 
 def load():

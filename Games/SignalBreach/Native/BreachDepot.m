@@ -6,6 +6,7 @@
 #import "Shared.h"
 #import <SpriteKit/SpriteKit.h>
 #import <CoreText/CoreText.h>
+#import <ImageIO/ImageIO.h>
 #import <simd/simd.h>
 
 NSURL *BreachDepotBSPURL(void) {
@@ -142,7 +143,11 @@ static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *til
     for (id row in art) {
         if (![row isKindOfClass:NSArray.class] || ![row count]) continue;
         id name=row[0];
-        if ([name isKindOfClass:NSString.class] && [name hasPrefix:@"andromeda-floor/"]) [required addObject:name];
+        if ([name isKindOfClass:NSString.class] &&
+            ([name hasPrefix:@"andromeda-floor/"] || [name hasPrefix:@"andromeda-lamp/"])) {
+            [required addObject:name];
+            if ([name hasPrefix:@"andromeda-lamp/"]) [required addObject:[name stringByAppendingString:@"-emit"]];
+        }
     }
     NSMutableDictionary *urls=[NSMutableDictionary dictionary];
     for (NSString *role in required) {
@@ -448,9 +453,24 @@ static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
 
 static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette) {
     NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
-    if (art.count<1 || art.count>1024 || spots.count>32 || signs.count!=BreachSectorCount) return NO;
+    NSArray *charts=JSONArray(plan[@"radiosity"],@"charts");
+    if (art.count<1 || art.count>1024 || spots.count>48 || signs.count!=BreachSectorCount ||
+        charts.count!=art.count || ![plan[@"radiosity"][@"version"] isEqual:@1]) return NO;
+    NSURL *url=[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return-lightmap.png"];
+    CGImageSourceRef imageSource=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+    if (!imageSource) return NO;
+    CGImageRef image=CGImageSourceCreateImageAtIndex(imageSource,0,NULL);
+    CFRelease(imageSource);
+    if (!image) return NO;
+    CGColorSpaceRef linear=CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+    CGImageRef tagged=CGImageCreateCopyWithColorSpace(image,linear);
+    CGImageRelease(image);
+    CGColorSpaceRelease(linear);
+    if (!tagged) return NO;
+    id atlas=(__bridge_transfer id)tagged;
     NSMutableDictionary<NSString *,DepotBatch *> *batches=[NSMutableDictionary dictionary];
-    for (id row in art) {
+    for (NSUInteger i=0;i<art.count;++i) {
+        id row=art[i];
         if (![row isKindOfClass:NSArray.class] || [row count]<2) return NO;
         NSString *name=row[0], *shape=row[1];
         if (![name isKindOfClass:NSString.class] || ![shape isKindOfClass:NSString.class] || !palette[name]) return NO;
@@ -462,6 +482,15 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
             batch.fitsTextureToBoxFaces=fit;
             // This preview uses the installed textures directly without BSP wear UVs.
         }
+        BOOL faces=[@[@"box",@"fit",@"slope",@"yawFit"] containsObject:shape];
+        id faceCharts=charts[i];
+        if (![faceCharts isKindOfClass:NSArray.class] || [faceCharts count]!=(faces ? 6 : 1)) return NO;
+        for (id c in faceCharts) {
+            float uv[4];
+            if (!StudyNumbers(c,0,4,uv) || uv[0]<0 || uv[1]<0 || uv[2]>1 || uv[3]>1 ||
+                uv[0]>uv[2] || uv[1]>uv[3]) return NO;
+        }
+        batch.bakedCharts=faceCharts;
         float f[7];
         if ([shape isEqualToString:@"box"] || [shape isEqualToString:@"fit"]) {
             if (!StudyNumbers(row,2,6,f)) return NO;
@@ -497,9 +526,19 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     for (NSString *key in batches) {
         NSString *name=[key componentsSeparatedByString:@"|"].firstObject;
         SCNMaterial *material=[palette[name] copy];
-        if (![name isEqualToString:@"industrial/service-panels"]) material.shaderModifiers=nil;
+        material.lightingModelName=SCNLightingModelConstant;
+        material.multiply.contents=atlas;
+        material.multiply.mappingChannel=1;
+        material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
+        material.multiply.minificationFilter=material.multiply.magnificationFilter=SCNFilterModeLinear;
+        material.multiply.mipFilter=SCNFilterModeNone;
         if ([name isEqualToString:@"lights/panel-cyan"]) material.emission.intensity=2.1;
-        material.multiply.contents=nil;
+        BOOL grille=[name isEqualToString:@"industrial/service-panels"];
+        material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+            [NSString stringWithFormat:@"#pragma body\n%@"
+             "_surface.diffuse.rgb *= _surface.multiply.rgb;\n"
+             "_surface.multiply = float4(1);",
+             grille ? @"if (_surface.diffuse.a < 0.5) discard_fragment();\n" : @""]};
         [root addChildNode:[batches[key] nodeWithMaterial:material]];
     }
     NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
@@ -507,7 +546,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     for (NSUInteger i=0;i<spots.count;++i) {
         float f[9];
         if (!StudyNumbers(spots[i],0,9,f) || f[6]<0 || f[6]>0xffffff || f[7]<=0 || f[8]<=0) return NO;
-        SCNNode *fixture=DepotLight(root,SCNLightTypeSpot,(uint32_t)f[6],f[7],
+        SCNNode *fixture=DepotLight(root,SCNLightTypeSpot,(uint32_t)f[6],f[7]*.45f,
                                     (simd_float3){f[0],f[1],f[2]},(simd_float3){0,0,0},f[8]);
         fixture.light.spotInnerAngle=33;
         fixture.light.spotOuterAngle=76;
@@ -658,7 +697,8 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     if (plan) {
         palette[@"industrial/service-panels"]=DepotServiceSheet(study[@"industrial/service-panels"]);
         for (NSString *role in study)
-            if ([role hasPrefix:@"andromeda-floor/"]) palette[role]=DepotTextureMaterial(role,0x34434a,0,study);
+            if (([role hasPrefix:@"andromeda-floor/"] || [role hasPrefix:@"andromeda-lamp/"]) &&
+                ![role hasSuffix:@"-emit"]) palette[role]=DepotTextureMaterial(role,0x34434a,0,study);
         if (!DepotBuildStudy(_node,plan,palette)) return nil;
         _node.name=@"Cold Return / Service deck";
         NSArray *gates=JSONArray(plan[@"route"],@"gates");

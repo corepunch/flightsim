@@ -35,10 +35,17 @@ class AndromedaWIP(unittest.TestCase):
         tiles=re.search(r'NSArray \*tiles\s*=\s*@\[(.*?)\];',source,re.S)[1]
         aliases=set(re.findall(r'@"([^"]+)"',tiles))-{"liquids/coolant"}
         aliases.update(k+"-emit" for k in list(aliases) if k.startswith("lights/"))
-        self.assertEqual(aliases,set(kit.files())-set(kit.DECKS))
+        self.assertEqual(aliases,set(kit.files())-set(kit.DECKS)-set(kit.WALL_LAMPS)-{k+"-emit" for k in kit.WALL_LAMPS})
         self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
         self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
-        self.assertIn('if ([role hasPrefix:@"andromeda-floor/"]) palette[role]=DepotTextureMaterial',source)
+        self.assertIn('[role hasPrefix:@"andromeda-floor/"]',source)
+        self.assertIn('[role hasPrefix:@"andromeda-lamp/"]',source)
+        self.assertIn('material.multiply.mappingChannel=1;',source)
+        self.assertIn('material.lightingModelName=SCNLightingModelConstant;',source)
+        self.assertEqual(kit.WALL_LAMPS, {
+            "andromeda-lamp/blue":("u_lamp3_blue","u_lamp3_blue_blend"),
+            "andromeda-lamp/amber":("u_lamp3_or","u_lamp3_or_blend"),
+        })
 
     def test_allowlisted_tiles_emission_and_cutouts_publish_together(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -57,6 +64,13 @@ class AndromedaWIP(unittest.TestCase):
             level=json.loads((output/"cold-return.json").read_text())
             self.assertEqual(level["schema"],2)
             self.assertLess({row[0] for row in level["art"]},set(manifest))
+            baked=level["radiosity"]
+            self.assertEqual(len(baked["charts"]),len(level["art"]))
+            self.assertGreater(baked["bounceMean"],0)
+            with Image.open(output/baked["atlas"]) as lightmap:
+                self.assertEqual(lightmap.size,tuple(baked["size"]))
+            self.assertEqual({e["material"] for e in level["emitters"]},set(kit.WALL_LAMPS))
+            self.assertEqual(len(level["emitters"]),len(level["liveOnly"]))
             self.assertEqual(count,len(set(kit.files().values())|set(kit.CELLS)))
             for key,src in kit.files().items():
                 self.assertEqual((output/manifest[key]).read_bytes(),(pack/"textures"/("andromeda_"+src)).read_bytes())

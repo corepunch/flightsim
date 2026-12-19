@@ -37,6 +37,8 @@
     "coolLamp": "lights/strip-cyan",
     "reactorSlot": "lights/panel-cyan",
     "warmLamp": "lights/strip-amber",
+    "blueWallLamp": "andromeda-lamp/blue",
+    "amberWallLamp": "andromeda-lamp/amber",
     "rib": "masonry/basalt",
     "tread": "masonry/paving",
     "conduit": "industrial/skirting",
@@ -75,6 +77,12 @@
   "passages": [
     {"name": "airlock throat", "interval": [3.95, 10.1], "opening": [-2.78, 2.69], "ribs": [4.1, 7.1, 10.0], "warm": false},
     {"name": "warm bypass", "interval": [-22.4, -15.0], "opening": [-0.95, 4.12], "ribs": [-21.9, -19.4, -16.3], "warm": true, "floor": "warmFloor"}
+  ],
+  "wallFixtures": [
+    [9.4, "left", false], [1.8, "right", false], [-7.95, "left", true],
+    [-13.4, "right", true], [-22.3, "left", true], [-31.3, "right", false],
+    [-38.15, "left", false], [-45.9, "right", false], [-52.25, "left", true],
+    [-57.7, "right", false], [-64.7, "left", true], [-74.8, "right", false]
   ],
   "fixtures": [
     {"at": [-2.67, 7], "aim": [0.5, 5], "height": 1.08, "warm": false},

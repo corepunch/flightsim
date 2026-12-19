@@ -58,6 +58,10 @@ def folded(plan, level):
         n=leg(spot[2])
         spot[0],spot[2]=transform(spot[0],spot[2],n)
         spot[3],spot[5]=transform(spot[3],spot[5],n)
+    for e in level["emitters"]:
+        at=e["at"]; n=leg(at[2])
+        at[0],at[2]=transform(at[0],at[2],n)
+        if n==1: e["normal"][0]*=-1; e["normal"][2]*=-1
     for sign in level["signs"]:
         n=leg(sign[3])
         sign[1],sign[3]=transform(sign[1],sign[3],n)

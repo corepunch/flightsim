@@ -10,6 +10,7 @@ import uuid
 from PIL import Image, ImageOps
 
 import cold_return
+from cold_return_radiosity import bake
 
 GAME = Path(__file__).resolve().parents[1]
 LOCAL = GAME / "Art/LocalWIP"
@@ -50,6 +51,10 @@ LIGHTS = {
     "strip-cyan": ("u_lamplong1_blue", "u_lamplong1_blue_blend"),
     "strip-amber": ("u_thinline1_or", "u_thinline1_or_blend"),
 }
+WALL_LAMPS = {
+    "andromeda-lamp/blue": ("u_lamp3_blue", "u_lamp3_blue_blend"),
+    "andromeda-lamp/amber": ("u_lamp3_or", "u_lamp3_or_blend"),
+}
 # Same cell order as BreachDepotServices.Insert. The two TGA masks use GE128.
 CELLS = ("grates/u_gr8_13.tga", "grates/u_gr8_4.tga",
          "walls/u_pan_x3.jpg", "floors/u_floor_gr8_1b.jpg")
@@ -60,6 +65,9 @@ def files():
     for role, (base, mask) in LIGHTS.items():
         roles["lights/"+role] = "lights/"+base+".jpg"
         roles["lights/"+role+"-emit"] = "lights/"+mask+".jpg"
+    for key,(base,mask) in WALL_LAMPS.items():
+        roles[key]="lights/"+base+".jpg"
+        roles[key+"-emit"]="lights/"+mask+".jpg"
     return roles
 
 
@@ -87,13 +95,16 @@ def stage(pack, output):
                     cell.putalpha(cell.getchannel("A").point(lambda x: 255 if x >= 128 else 0))
                 atlas.paste(cell, (256*(i%2),256*(i//2)))
         atlas.save(tmp/"service-panels.png")
-        (tmp/"cold-return.json").write_text(json.dumps(cold_return.load(),separators=(",",":")))
         mapping = {k:names[p] for k,p in roles.items()}
         mapping["industrial/service-panels"]="service-panels.png"
+        level=cold_return.load()
+        bake(level,tmp,mapping)
+        (tmp/"cold-return.json").write_text(json.dumps(level,separators=(",",":")))
         (tmp/"materials.json").write_text(json.dumps(mapping, sort_keys=True))
         # Publish manifest last; an incomplete set cannot be opted into.
         (output/"materials.json").unlink(missing_ok=True)
         for dst in sorted(set(mapping.values())): (tmp/dst).replace(output/dst)
+        (tmp/"cold-return-lightmap.png").replace(output/"cold-return-lightmap.png")
         (tmp/"cold-return.json").replace(output/"cold-return.json")
         (tmp/"materials.json").replace(output/"materials.json")
     return len(inputs),len(mapping)
