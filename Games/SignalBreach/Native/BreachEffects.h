@@ -5,8 +5,13 @@
 @class Effects;
 @class BreachCollision;
 
+#import "BreachEffectLight.h"
+
 // Arena-scale shot sprites, impacts, and robot explosions with mechanical debris.
 @interface BreachEffects : NSObject
+@property(nonatomic) BOOL worldLighting;
+- (NSUInteger)readLightsForGame:(const BreachGame *)game near:(simd_float3)focus
+                            out:(BreachEffectLight *)lights;
 - (instancetype)initWithParent:(SCNNode *)parent effects:(Effects *)effects collision:(BreachCollision *)collision;
 - (void)reset;
 - (void)fire:(const BreachEvent *)shot fromMuzzle:(simd_float3)muzzle;

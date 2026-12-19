@@ -4,6 +4,8 @@
 #import "../../../Sources/World/World.h"
 
 NSURL *BreachDepotBSPURL(void);
+#import "BreachEffectLight.h"
+
 #if BREACH_STUDY_ENABLED
 BOOL BreachDepotStudyRequested(void);
 NSDictionary *BreachDepotStudyPlan(void);
@@ -13,6 +15,9 @@ NSDictionary *BreachDepotStudyPlan(void);
 @interface BreachDepot : NSObject <WorldRenderer>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) simd_float3 keyLightDirection;
+@property(nonatomic, readonly) BOOL usesStudyLighting;
+- (void)updateEffectLights:(const BreachEffectLight *)lights count:(NSUInteger)count
+                     camera:(simd_float3)camera orientation:(simd_quatf)orientation;
 - (instancetype)initWithBSPFile:(NSData *)file;
 #if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudyPlan:(NSDictionary *)plan;

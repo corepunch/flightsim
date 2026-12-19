@@ -30,7 +30,7 @@ class AndromedaWIP(unittest.TestCase):
         self.assertIn('NSApplicationSupportDirectory',source)
         self.assertIn('DepotServiceSheet(study[@"industrial/service-panels"])',source)
         self.assertNotIn('DepotImage(@"industrial/service-panels")',source)
-        self.assertIn("discard_fragment()",source)
+        self.assertIn("discard_fragment()",(GAME/"Native/BreachEffectLight.m").read_text())
         bundler=(ROOT/"Tools/bundle-resources.sh").read_text()
         self.assertIn("--exclude '/Art/'",bundler)
         ignored=kit.LOCAL/kit.STUDY/"materials.json"

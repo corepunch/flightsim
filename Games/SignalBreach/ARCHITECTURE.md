@@ -176,6 +176,15 @@ Use `Tools/cold_return_readability.py <stage>` from the game directory to
 measure dark-area fractions on the actual baked top faces, by room band and
 floor role. It reports linear lightmap bytes rather than screen brightness.
 
+Cold Return's static-world shader also accepts up to six transient lights.
+It follows the existing visible tracer (one per discharge), active enemy
+bolts, and decaying explosion centers, with two slots reserved when blasts
+are active. Lights are converted from the same world-to-view camera
+transform as the geometry, use bounded Lambertian falloff, and add to the
+non-emissive surface before material modulation. At zero active effects the
+multiplier is exactly the baked atlas. This adds no light nodes, shadow
+maps or render passes, and does not change the default Relay 07 renderer.
+
 Run `python3 Games/SignalBreach/Tests/test_cold_return.py` to check layout
 reachability, both bypass arms, widest-enemy clearances, the extraction
 trigger and authored kit geometry. This is a source/data check, not a

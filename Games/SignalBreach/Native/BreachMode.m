@@ -46,6 +46,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     BreachPickupArt *_pickupArt;
     BreachEffects *_shotEffects;
     simd_float3 _focus, _routeLead, _routePrevious;
+    simd_quatf _lightingCameraOrientation;
     float _flash, _clock;
 }
 @synthesize overlay = _hud;
@@ -101,6 +102,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         _rollerArt = [[BreachRollingArt alloc] initWithURL:FSURL(@"Models", @"Roller", @"usdz")];
         _pickupArt = [BreachPickupArt new];
         _shotEffects = [[BreachEffects alloc] initWithParent:refresh.localWorld effects:refresh.localEffects collision:collision];
+        _shotEffects.worldLighting=_depot.usesStudyLighting;
         [self reset];
         [_hud updateGame:&_game];
         [self updateCamera:1.f];
@@ -151,6 +153,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     simd_float3 up=simd_cross(backward,right);
     RefCamera cam = {.origin=_focus+CameraOffset,.orientation=simd_quaternion(simd_matrix(right,up,backward)),
                      .focus=_focus,.fov=37,.zNear=.18};
+    _lightingCameraOrientation=cam.orientation;
     [_refresh setCamera:cam];
 }
 - (BreachInput)input:(ControlState)controls actions:(InputAction)actions {
@@ -322,6 +325,12 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
             _hud.page=_game.phase==BreachWon?BreachVictory:BreachDefeat;
     } else [self updateCamera:dt];
     if (!paused) [_shotEffects advance:dt camera:_focus + CameraOffset];
+    if (_shotEffects.worldLighting) {
+        BreachEffectLight lights[BreachEffectLightLimit];
+        NSUInteger count=[_shotEffects readLightsForGame:&_game near:_focus out:lights];
+        [_depot updateEffectLights:lights count:count camera:_focus+CameraOffset
+                       orientation:_lightingCameraOrientation];
+    }
     [_hud updateGame:&_game];
     [_hud showAim:_hud.page == BreachAction ? [self aimReadout] : (BreachAimReadout){0} dt:dt];
 }

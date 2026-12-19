@@ -473,7 +473,8 @@ static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
     return YES;
 }
 
-static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette) {
+static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette,
+                            NSMutableArray<SCNMaterial *> *activeMaterials) {
     NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
     NSArray *charts=JSONArray(plan[@"radiosity"],@"charts");
     if (art.count<1 || art.count>2304 || spots.count>48 || signs.count!=BreachSectorCount ||
@@ -561,11 +562,13 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         material.multiply.mipFilter=SCNFilterModeNone;
         if ([name isEqualToString:@"lights/panel-cyan"]) material.emission.intensity=2.1;
         BOOL grille=[name isEqualToString:@"industrial/service-panels"];
-        material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-            [NSString stringWithFormat:@"#pragma body\n%@"
-             "_surface.diffuse.rgb *= _surface.multiply.rgb;\n"
-             "_surface.multiply = float4(1);",
-             grille ? @"if (_surface.diffuse.a < 0.5) discard_fragment();\n" : @""]};
+        material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:BreachBakedSurfaceShader(grille)};
+        NSValue *off=[NSValue valueWithSCNVector4:SCNVector4Make(0,0,0,0)];
+        for (NSUInteger i=0;i<BreachEffectLightLimit;++i) {
+            [material setValue:off forKey:BreachEffectLightPositionKey(i)];
+            [material setValue:off forKey:BreachEffectLightColorKey(i)];
+        }
+        [activeMaterials addObject:material];
         [root addChildNode:[batches[key] nodeWithMaterial:material]];
     }
     NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
@@ -613,6 +616,8 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
 
 @implementation BreachDepot {
     NSMutableArray<SCNNode *> *_beacons[BreachSectorCount];
+    NSArray<SCNMaterial *> *_studyEffectMaterials;
+    NSUInteger _activeEffectLights;
     BSPWorld *_world;
 }
 - (instancetype)initWithBSPFile:(NSData *)file {
@@ -727,7 +732,9 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
             if (([role hasPrefix:@"andromeda-floor/"] || [role hasPrefix:@"andromeda-lamp/"] ||
                  [role hasPrefix:@"andromeda-trim/"]) &&
                 ![role hasSuffix:@"-emit"]) palette[role]=DepotTextureMaterial(role,0x34434a,0,study);
-        if (!DepotBuildStudy(_node,plan,palette)) return nil;
+        NSMutableArray<SCNMaterial *> *materialsWithEffects=[NSMutableArray array];
+        if (!DepotBuildStudy(_node,plan,palette,materialsWithEffects)) return nil;
+        _studyEffectMaterials=[materialsWithEffects copy];
         _node.name=@"Cold Return / Service deck";
         NSArray *gates=JSONArray(plan[@"route"],@"gates");
         if (gates.count!=BreachSectorCount) return nil;
@@ -995,6 +1002,35 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     [_world updateForCamera:camera viewport:viewport time:time];
 }
+- (BOOL)usesStudyLighting {
+    return _studyEffectMaterials.count>0;
+}
+
+- (void)updateEffectLights:(const BreachEffectLight *)lights count:(NSUInteger)count
+                     camera:(simd_float3)camera orientation:(simd_quatf)orientation {
+    if (!self.usesStudyLighting) return;
+    count=MIN(count,BreachEffectLightLimit);
+    const NSUInteger slots=MAX(count,_activeEffectLights);
+    if (!slots) return;
+    const simd_quatf view=simd_inverse(orientation);
+    for (NSUInteger i=0;i<slots;++i) {
+        SCNVector4 pos=SCNVector4Make(0,0,0,0), color=pos;
+        if (i<count) {
+            const BreachEffectLight light=lights[i];
+            const simd_float3 eye=simd_act(view,light.position-camera), rgb=light.color*light.energy;
+            pos=SCNVector4Make(eye.x,eye.y,eye.z,light.radius);
+            color=SCNVector4Make(rgb.x,rgb.y,rgb.z,0);
+        }
+        NSString *p=BreachEffectLightPositionKey(i), *c=BreachEffectLightColorKey(i);
+        NSValue *position=[NSValue valueWithSCNVector4:pos], *intensity=[NSValue valueWithSCNVector4:color];
+        for (SCNMaterial *m in _studyEffectMaterials) {
+            [m setValue:position forKey:p];
+            [m setValue:intensity forKey:c];
+        }
+    }
+    _activeEffectLights=count;
+}
+
 - (void)updateSector:(int)sector {
     for (int i=0;i<BreachSectorCount;i++)
         for (SCNNode *beacon in _beacons[i]) beacon.opacity=i==sector ? 1 : .25;

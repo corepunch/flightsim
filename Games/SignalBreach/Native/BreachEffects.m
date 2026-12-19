@@ -2,15 +2,20 @@
 #import "BreachDebris.h"
 #import "Render.h"
 
-enum { TraceCount = 56, FlashCount = 40, EnemyPulse = BreachWeaponCount, ShotStyleCount };
+enum { TraceCount = 56, FlashCount = 40, EnemyPulse = BreachWeaponCount, ShotStyleCount, BlastPoolCount=12 };
 
 typedef struct {
     simd_float3 start, end;
     float length, travel, age;
     float streak, width, linger;
     BreachWeapon weapon;
-    BOOL active, hitCover;
+    BOOL active, hitCover, primary;
 } TraceMotion;
+
+typedef struct {
+    BreachEffectLight light;
+    float age, duration;
+} BreachEffectBlast;
 
 typedef struct {
     SCNNode *node;
@@ -89,7 +94,8 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
     ShotStyle _styles[ShotStyleCount];
     BreachTrace _traces[TraceCount];
     BreachFlash _flashes[FlashCount];
-    NSUInteger _nextTrace, _nextFlash;
+    NSUInteger _nextTrace, _nextFlash, _nextBlast;
+    BreachEffectBlast _blasts[BlastPoolCount];
 }
 
 - (instancetype)initWithParent:(SCNNode *)parent effects:(Effects *)effects collision:(BreachCollision *)collision {
@@ -133,7 +139,8 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
     }
     for (SCNNode *node in _billows.childNodes) [node removeFromParentNode];
     [_debris reset];
-    _nextTrace = _nextFlash = 0;
+    _nextTrace = _nextFlash = _nextBlast = 0;
+    memset(_blasts,0,sizeof(_blasts));
 }
 
 - (void)flashAt:(simd_float3)point material:(SCNMaterial *)material size:(float)size duration:(float)duration {
@@ -156,6 +163,7 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
     [self flashAt:start material:style.flash size:weapon == BreachScatter ? .95f : .76f duration:.072f];
     [self flashAt:start material:style.halo size:1.12f duration:.095f];
 
+    BOOL primary=YES;
     for (int i = 0; i < shot->segmentCount; ++i) {
         const BreachSegment segment = shot->segments[i];
         const simd_float3 end = {segment.endX, start.y, segment.endZ};
@@ -172,8 +180,9 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
             .streak = weapon == BreachArc ? length : weapon == BreachScatter ? 1.05f : 1.85f,
             .width = weapon == BreachArc ? .27f : weapon == BreachScatter ? .16f : .25f,
             .linger = weapon == BreachArc ? .08f : .042f,
-            .weapon = weapon, .active = YES, .hitCover = segment.hitCover,
+            .weapon = weapon, .active = YES, .hitCover = segment.hitCover, .primary = primary,
         };
+        primary=NO;
         StyleStreak(trace->node, style);
         trace->node.opacity = 1;
         trace->node.hidden = YES;
@@ -203,6 +212,11 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
     [self flashAt:point material:_styles[BreachPulse].halo size:diameter*.74f duration:.13f];
     const simd_float3 center = point + (simd_float3){0, diameter * .15f, 0};
     [_effects explosionBillowAt:center parent:_billows diameter:diameter duration:duration];
+    if (self.worldLighting) {
+        BreachEffectLight light={.position=center,.color=BreachLightRGB(0xff9a55),
+                                  .radius=3.4f+diameter*.75f,.energy=1.75f+diameter*.41f};
+        _blasts[_nextBlast++%BlastPoolCount]=(BreachEffectBlast){.light=light,.duration=kind==BreachTitanKind ? .49f : .38f};
+    }
     [_debris burstAt:point enemy:kind];
 }
 
@@ -218,8 +232,65 @@ static void PlaceStreak(SCNNode *node, simd_float3 start, simd_float3 end, float
     PlaceStreak(node, tail, point, .42f, camera);
 }
 
+static void PickLight(BreachEffectLight light, simd_float3 focus,
+                      BreachEffectLight *out, float *scores, NSUInteger slots) {
+    float score=BreachLightRelevance(light,focus);
+    for (NSUInteger i=0;i<slots && score>0;++i) {
+        if (score<=scores[i]) continue;
+        BreachEffectLight previous=out[i];
+        float previousScore=scores[i];
+        out[i]=light;
+        scores[i]=score;
+        light=previous;
+        score=previousScore;
+    }
+}
+
+- (NSUInteger)readLightsForGame:(const BreachGame *)game near:(simd_float3)focus
+                            out:(BreachEffectLight *)lights {
+    memset(lights,0,BreachEffectLightLimit*sizeof(*lights));
+    if (!self.worldLighting) return 0;
+    float scores[BreachEffectLightLimit]={0};
+    for (NSUInteger i=0;i<BlastPoolCount;++i) {
+        const BreachEffectBlast b=_blasts[i];
+        if (b.duration<=0 || b.age>=b.duration) continue;
+        const float envelope=1-b.age/b.duration;
+        BreachEffectLight e=b.light;
+        e.energy*=envelope*envelope;
+        PickLight(e,focus,lights,scores,BreachEffectBlastLimit);
+    }
+    NSUInteger reserved=0;
+    while (reserved<BreachEffectBlastLimit && scores[reserved]>0) ++reserved;
+    BreachEffectLight *out=lights+reserved;
+    float *priority=scores+reserved;
+    const NSUInteger slots=BreachEffectLightLimit-reserved;
+    const float radii[]={3.4f,2.7f,4.4f}, energy[]={.78f,.65f,1.02f};
+    for (NSUInteger i=0;i<TraceCount;++i) {
+        const TraceMotion t=_traces[i].motion;
+        if (!t.active || !t.primary) continue;
+        const float head=fminf(1,t.age/t.travel);
+        const float decay=1-fmaxf(0,t.age-t.travel)/t.linger;
+        BreachEffectLight e={.position=simd_mix(t.start,t.end,head),
+                             .color=BreachLightRGB(BreachWeapons[t.weapon].color),
+                             .radius=radii[t.weapon],.energy=energy[t.weapon]*decay};
+        PickLight(e,focus,out,priority,slots);
+    }
+    for (int i=0;i<game->projectileCount;++i) {
+        const BreachProjectile *p=&game->projectiles[i];
+        BreachEffectLight e={.position={p->x,.95f,p->z},.color=BreachLightRGB(0xff8750),
+                             .radius=3.2f,.energy=.68f};
+        PickLight(e,focus,out,priority,slots);
+    }
+    NSUInteger count=reserved;
+    while (count<BreachEffectLightLimit && scores[count]>0) ++count;
+    return count;
+}
+
 - (void)advance:(float)dt camera:(simd_float3)camera {
     [_debris advance:dt];
+    if (self.worldLighting)
+        for (NSUInteger i=0;i<BlastPoolCount;++i)
+            if (_blasts[i].age<_blasts[i].duration) _blasts[i].age+=dt;
     for (int i = 0; i < FlashCount; ++i) {
         BreachFlash *flash = &_flashes[i];
         if (flash->remaining <= 0) continue;
