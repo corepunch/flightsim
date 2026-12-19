@@ -13,8 +13,7 @@
 #import "Shop.h"
 #import "ShopCore/ShopCore.h"
 #import "Collision.h"
-#import "../Sources/World/BSPWorld.h"
-#import "../Sources/World/BSPCollision.h"
+#import "BSP.h"
 #import "../Sources/Render/SkyPanorama.h"
 #import "App.h"
 
@@ -115,12 +114,6 @@ static void CheckWorldRenderer(void) {
     CHECK(!world.node.parentNode && actor.parentNode==root);
     NSURL *invalid=[NSURL fileURLWithPath:@"Games/SignalBreach/game.json"];
     CHECK(![[BSPWorld alloc] initWithURL:invalid unitsPerMeter:32 materialFor:material error:&error] && error);
-    LevelDef *level=LevelCreate(@{@"environment":@{@"bsp":@"Maps/depot"}});
-    CHECK([level->environment.bsp isEqual:@"Maps/depot"] && !level->problems.count);
-    LevelRelease(level);
-    level=LevelCreate(@{@"environment":@{@"bsp":@"depot", @"terrain":@YES}});
-    CHECK(level->problems.count);
-    LevelRelease(level);
 }
 
 #pragma mark - Capital collision

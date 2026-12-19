@@ -25,6 +25,9 @@ if ! is_flight_pack "Games/$GAME"; then
     print -u2 "Not a flight pack: $GAME. For Arcline, run make racing-ios or make racing-simulator."
     exit 1
 fi
+export GAMES=$GAME
+game_suffix=
+if [[ $GAME != KestrelFrontier ]]; then game_suffix=/$GAME; fi
 mkdir -p build
 zmodload zsh/system
 : >> build/.lock
@@ -57,8 +60,10 @@ if [[ -n $platform ]]; then
         mobile=build/iOS/$platform-$arch
         device_family=(--target-device iphone --target-device ipad)
     fi
+    mobile_native=$mobile$game_suffix
     if [[ $GAME == HarborDistrict ]]; then mobile=$mobile/HarborDistrict; fi
     if (( cold_return )); then
+        mobile_native=$mobile_native/ColdReturn
         mobile=$mobile/ColdReturn
         APP=$mobile/ColdReturn.app
         device_family=(--target-device iphone)
@@ -67,11 +72,9 @@ if [[ -n $platform ]]; then
     fi
     log "Building for $platform ($arch)"
     make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME" COLD_RETURN_DEVICE="$cold_return"
-    export GAMES=$GAME
 else
     log "Checking native targets ($jobs parallel jobs)"
     make -j "$jobs" all GAME="$GAME"
-    if [[ $GAME == HarborDistrict ]]; then export GAMES=$GAME; fi
 fi
 
 python3 Tools/terrain-assets.py ${=GAMES}
@@ -88,7 +91,7 @@ rm -rf "$APP"
 if [[ -n $platform ]]; then
     bundle_resources=$APP
     mkdir -p "$APP"
-    cp "$mobile/KestrelFrontier" "$APP/"
+    cp "$mobile_native/KestrelFrontier" "$APP/"
     cp Resources/Info-iOS.plist "$APP/Info.plist"
     info_plist=$APP/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json "[\"$platform_name\"]" "$info_plist"
@@ -119,8 +122,7 @@ if [[ -n $platform ]]; then
 else
     bundle_resources=$APP/Contents/Resources
     mkdir -p "$APP/Contents/MacOS" "$bundle_resources"
-    native=build/Native
-    if [[ $GAME == HarborDistrict ]]; then native=$native/HarborDistrict; fi
+    native=build/Native$game_suffix
     cp "$native/KestrelFrontier" "$APP/Contents/MacOS/"
     cp Resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist

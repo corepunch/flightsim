@@ -728,7 +728,7 @@ BOOL LANLobbyDecode(NSString *text, LANLobbyInfo *lobby);
 
 // Optional scenery for a model, a heightmap landscape or procedural terrain, with sky and haze.
 typedef struct {
-    NSString *model, *sky, *terrainImage, *terrainMap, *bsp;
+    NSString *model, *sky, *terrainImage, *terrainMap;
     float terrainImageSize;
     bool terrain;
     simd_float3 fogColor;

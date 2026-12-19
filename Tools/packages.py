@@ -2,6 +2,7 @@
 """Resolves the packages a product links (Packages/README.md).
 
   packages.py folders GAME...          package folders, dependencies first
+  packages.py chain GAME               game and its bases (game first)
   packages.py modules GAME...          game modules, bases first
   packages.py register OUT.m GAME...   writes EngineRegisterPackages
 
@@ -41,7 +42,9 @@ def manifests():
 
 def game_chain(game):
     chain = []
-    while game and game not in chain:
+    while game:
+        if game in chain:
+            fail("game base cycle: " + " -> ".join(chain + [game]))
         path = ROOT / "Games" / game / "game.json"
         if not (ROOT / "Games" / game).is_dir():
             fail(f"no game named {game}")
@@ -79,7 +82,9 @@ def resolve(games):
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] == "folders":
+    if len(argv) == 2 and argv[0] == "chain":
+        print(" ".join(game_chain(argv[1])))
+    elif len(argv) >= 2 and argv[0] == "folders":
         print(" ".join(resolve(argv[1:])[0]))
     elif len(argv) >= 2 and argv[0] == "modules":
         print(" ".join(resolve(argv[1:])[1]))

@@ -1,12 +1,11 @@
 # Build the mobile executable for one game (GAME, default KestrelFrontier): the
-# packages it and its base name, and its module. The Mac app links every game;
-# both use the same SceneKit assets baked by the Mac tools.
+# same game chain and package selection as the Mac app.
 IOS_PLATFORM ?= iphonesimulator
 IOS_MIN := 16.0
 IOS_DEVICE_SDKS := iphoneos appletvos
 TVOS_SDKS := appletvos appletvsimulator
 IOS_ARCH := $(if $(filter $(IOS_DEVICE_SDKS),$(IOS_PLATFORM)),arm64,$(shell uname -m))
-IOS_BUILD := build/$(if $(filter $(TVOS_SDKS),$(IOS_PLATFORM)),tvOS,iOS)/$(IOS_PLATFORM)-$(IOS_ARCH)$(if $(filter HarborDistrict,$(GAME)),/HarborDistrict)
+IOS_BUILD := build/$(if $(filter $(TVOS_SDKS),$(IOS_PLATFORM)),tvOS,iOS)/$(IOS_PLATFORM)-$(IOS_ARCH)$(GAME_SUFFIX)
 ifeq ($(COLD_RETURN_DEVICE),1)
 ifneq ($(GAME):$(IOS_PLATFORM),SignalBreach:iphoneos)
 $(error Cold Return development builds require SignalBreach and iphoneos)
@@ -24,15 +23,14 @@ IOS_DEPLOY := $(ios_deploy_$(IOS_PLATFORM))=$(IOS_MIN)
 IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations $(COLD_RETURN_FLAGS) $(if $(filter HarborDistrict,$(GAME)),-I$(IOS_BUILD)/game)
 IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation GameKit StoreKit
 $(eval $(call buildings_library,$(IOS_BUILD),$(IOS_CC),$(IOS_FLAGS),Makefile Tools/iOS.mk))
-IOS_BUILDINGS := $(IOS_BUILD)/libLibertyBuildings.a
-IOS_ENGINE_SOURCES := $(filter-out Games/% %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))     $(wildcard Games/$(GAME)/Native/*.m)
-IOS_PACKAGES := $(call package_folders,$(GAME))
-IOS_MODULE := $(call game_module_of,$(GAME))
+IOS_BUILDINGS := $(if $(USES_BUILDINGS),$(IOS_BUILD)/libLibertyBuildings.a)
+IOS_ENGINE_SOURCES := $(filter-out %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))
 IOS_REGISTRATION := $(IOS_BUILD)/Packages.m
-IOS_ENGINE_OBJECTS := $(addprefix $(IOS_BUILD)/engine/,$(addsuffix .o,$(IOS_ENGINE_SOURCES) $(call package_engine_sources,$(IOS_PACKAGES)))) \
+IOS_ENGINE_OBJECTS := $(addprefix $(IOS_BUILD)/engine/,$(addsuffix .o,$(IOS_ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(IOS_BUILD)/engine/Packages.m.o
-IOS_MODULE_OBJECTS := $(addprefix $(IOS_BUILD)/module/,$(addsuffix .o,$(MISSION_SOURCES) $(call package_game_sources,$(IOS_PACKAGES))))
-IOS_GAME_OBJECTS := $(addprefix $(IOS_BUILD)/game/,$(addsuffix .o,$(wildcard Games/$(IOS_MODULE)/Game/*.m)))
+IOS_MODULE_OBJECTS := $(addprefix $(IOS_BUILD)/module/,$(addsuffix .o,$(MISSION_SOURCES) $(call package_game_sources,$(PACKAGES))))
+ios_game_objects = $(addprefix $(IOS_BUILD)/game/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
+IOS_GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call ios_game_objects,$(g)))
 
 ios_swift_target_iphoneos := ios$(IOS_MIN)
 ios_swift_target_iphonesimulator := ios$(IOS_MIN)-simulator
@@ -80,8 +78,11 @@ $(IOS_BUILD)/module/%.m.o: %.m Makefile Tools/iOS.mk
 	@mkdir -p "$(@D)"
 	@$(IOS_CC) $(IOS_FLAGS) $(MODULE_FLAGS) -MMD -MP -c "$<" -o "$@"
 
-$(IOS_BUILD)/game/%.m.o: %.m Makefile Tools/iOS.mk
-	@mkdir -p "$(@D)"
-	@$(IOS_CC) $(IOS_FLAGS) $(call game_flags,$(IOS_MODULE)) -include Games/$(IOS_MODULE)/Game/Prefix.h -MMD -MP -c "$<" -o "$@"
+define ios_game_module
+$(IOS_BUILD)/game/$(1)/%.m.o: %.m Games/$(1)/Game/Prefix.h Makefile Tools/iOS.mk
+	@mkdir -p "$$(@D)"
+	@$$(IOS_CC) $$(IOS_FLAGS) $$(call game_flags,$(1)) -include Games/$(1)/Game/Prefix.h -MMD -MP -c "$$<" -o "$$@"
+endef
+$(foreach game,$(MODULE_GAMES),$(eval $(call ios_game_module,$(game))))
 
 -include $(addsuffix .d,$(basename $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS)))

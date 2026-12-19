@@ -1,7 +1,5 @@
 #import "Render.h"
 #import "SkyPanorama.h"
-#import "../World/BSPWorld.h"
-#import <ImageIO/ImageIO.h>
 
 // A path can keep all the assets for a landscape in its own directory.
 static NSURL *EnvironmentAsset(NSString *name, NSString *folder, NSString *extension) {
@@ -90,30 +88,6 @@ static SCNNode *EnvironmentCloud(LevelCloud *definition) {
     return cloud;
 }
 
-static SCNMaterial *EnvironmentBSPMaterial(NSString *name, CGSize *size) {
-    BOOL quake3 = [name hasPrefix:@"textures/"];
-    NSString *asset = quake3 ? [name substringFromIndex:@"textures/".length] : name;
-    NSArray<NSString *> *roots = quake3 ? @[@"textures", @"Textures"] : @[@"Textures", @"textures"];
-    NSURL *texture = nil;
-    for (NSString *root in roots) {
-        NSString *directory = [root stringByAppendingPathComponent:asset.stringByDeletingLastPathComponent];
-        texture = FSURLWithFallbackExtension(directory, asset.lastPathComponent, @"jpg", @"png") ?:
-                  FSURL(directory, asset.lastPathComponent, @"tga");
-        if (texture) break;
-    }
-    CGImageSourceRef source = texture ? CGImageSourceCreateWithURL((__bridge CFURLRef)texture, NULL) : NULL;
-    NSDictionary *info = source ? CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL)) : nil;
-    if (source) CFRelease(source);
-    SCNMaterial *material = [SCNMaterial material];
-    material.lightingModelName = SCNLightingModelConstant;
-    material.diffuse.contents = texture ?: [SKColor grayColor];
-    material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
-    material.diffuse.mipFilter = SCNFilterModeLinear;
-    *size = info ? CGSizeMake([info[(__bridge id)kCGImagePropertyPixelWidth] doubleValue],
-                              [info[(__bridge id)kCGImagePropertyPixelHeight] doubleValue]) : CGSizeMake(1, 1);
-    return material;
-}
-
 static SCNNode *EnvironmentModel(NSString *name) {
     NSURL *url = EnvironmentAsset(name, @"Models", @"scn");
     SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:nil] : nil;
@@ -130,14 +104,17 @@ static SCNNode *EnvironmentModel(NSString *name) {
     return node;
 }
 
+static FlightTerrainFactory terrainRenderer;
+
+void FlightRegisterTerrainRenderer(FlightTerrainFactory factory) { terrainRenderer = factory; }
+
 @implementation FlightEnvironment {
-    ProceduralTerrain *_terrain;
-    BSPWorld *_bspWorld;
+    id<FlightTerrainRenderer> _terrain;
 }
 
 - (instancetype)initWithDefinition:(LevelEnvironment)definition device:(id<MTLDevice>)device
                    terrainSettings:(FlightTerrainSettings)settings {
-    if (!definition.terrain && !definition.terrainMap.length && !definition.bsp.length && !definition.model.length) return nil;
+    if (!definition.terrain && !definition.terrainMap.length && !definition.model.length) return nil;
     if (!(self = [super init])) return nil;
 
     NSURL *url = EnvironmentAsset(definition.sky, @"Textures", @"jpg");
@@ -157,33 +134,10 @@ static SCNNode *EnvironmentModel(NSString *name) {
     };
 
     SCNNode *scenery = nil;
-    if (definition.terrain) {
-        NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal" subdirectory:@"Shaders"] URLByDeletingLastPathComponent];
-        id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:shaders];
-        _terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:settings.cells treeCells:settings.treeCells
-                                                   mapTexels:settings.mapTexels hdr:settings.hdr fixedTerrain:settings.fixedTerrain];
-        _terrain.environment = definition;
-        _terrain.sunDirection = _presentation.sunDirection;
-        if (definition.terrainImage.length) {
-            NSURL *image = FSURL(@"Data/Terrain", definition.terrainImage, @"jpg");
-            if (!image) NSLog(@"Could not load terrain image %@", definition.terrainImage);
-            [_terrain setSatelliteImage:image width:definition.terrainImageSize];
-        }
+    if (definition.terrain || definition.terrainMap.length) {
+        if (terrainRenderer) _terrain = terrainRenderer(definition, device, settings, _presentation.sunDirection);
+        else NSLog(@"This game does not include the Terrain package");
         scenery = _terrain.node;
-    } else if (definition.terrainMap.length) {
-        NSURL *map = EnvironmentAsset(definition.terrainMap, @"Terrain", @"json");
-        NSURL *buildingTextures = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"Terrain/Buildings" isDirectory:YES];
-        float fogEnd = definition.fogEnd > definition.fogStart ? definition.fogEnd : 0;
-        if (map) scenery = TerrainMapNode(map, buildingTextures, settings.treeCells > 0, fogEnd, _presentation.sunDirection, device);
-        else NSLog(@"Could not load terrain map %@", definition.terrainMap);
-    } else if (definition.bsp.length) {
-        NSURL *url = EnvironmentAsset(definition.bsp, @"Maps", @"bsp");
-        NSError *error = nil;
-        if (url) _bspWorld = [[BSPWorld alloc] initWithURL:url unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
-            return EnvironmentBSPMaterial(name, size);
-        } error:&error];
-        if (!_bspWorld) NSLog(@"Could not load BSP world %@: %@", definition.bsp, error.localizedDescription ?: @"file missing");
-        scenery = _bspWorld.node;
     } else {
         scenery = EnvironmentModel(definition.model);
     }
@@ -194,15 +148,16 @@ static SCNNode *EnvironmentModel(NSString *name) {
         SCNNode *cloud = placement.size.z > 0 ? EnvironmentCloudVolume(placement, definition, device) : EnvironmentCloud(placement);
         if (cloud) [_node addChildNode:cloud];
     }
-    if (_terrain) [_node addChildNode:_terrain.skyNode];
+    if ([_terrain respondsToSelector:@selector(skyNode)] && _terrain.skyNode) [_node addChildNode:_terrain.skyNode];
     return self;
 }
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
-    [_terrain updateForCamera:camera viewport:viewport time:time];
-    [_bspWorld updateForCamera:camera viewport:viewport time:time];
+    if ([_terrain respondsToSelector:_cmd]) [_terrain updateForCamera:camera viewport:viewport time:time];
 }
 
-- (void)bakeWithQueue:(id<MTLCommandQueue>)queue { [_terrain bakeWithQueue:queue]; }
-- (NSString *)stats { return _terrain.stats; }
+- (void)bakeWithQueue:(id<MTLCommandQueue>)queue {
+    if ([_terrain respondsToSelector:_cmd]) [_terrain bakeWithQueue:queue];
+}
+- (NSString *)stats { return [_terrain respondsToSelector:_cmd] ? _terrain.stats : nil; }
 @end

@@ -2,7 +2,9 @@
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 
-NATIVE := build/Native$(if $(filter HarborDistrict,$(GAME)),/HarborDistrict)
+GAME ?= KestrelFrontier
+GAME_SUFFIX := $(if $(filter-out KestrelFrontier,$(GAME)),/$(GAME))
+NATIVE := build/Native$(GAME_SUFFIX)
 TOOLCHAIN := $(NATIVE)/toolchain
 # The Mac app ships for Apple silicon only.
 COMMON_FLAGS := -arch arm64 -fobjc-arc -O2 -g -Wall -Wno-unused-function -mmacosx-version-min=13.0
@@ -13,36 +15,27 @@ ENGINE_DIRS := $(filter-out Sources/Shared/,$(wildcard Sources/*/))
 MISSION_SOURCES := $(wildcard Sources/Mission/*.m)
 include Plugins/Buildings/Buildings.mk
 $(eval $(call buildings_library,$(NATIVE),clang,$(COMMON_FLAGS),$(TOOLCHAIN) Makefile))
-MAC_BUILDINGS := $(NATIVE)/libLibertyBuildings.a
-ENGINE_SOURCES = $(buildings)/Flight/FlightBuildings.m $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m)) $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
+MAC_BUILDINGS = $(if $(USES_BUILDINGS),$(NATIVE)/libLibertyBuildings.a)
+ENGINE_SOURCES = $(if $(filter Terrain,$(PACKAGES)),$(buildings)/Flight/FlightBuildings.m) $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m)) $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
 
-# A folder in Games/ with a Game/ module or a game.json is a game; everything
-# else in it is data (Tools/bundle-resources.sh). game.json "packages" (plus
-# its base's) name the packages in Packages/ the game needs. The Mac app links
-# every game's packages and Game/ module statically, and registers them by
-# name in a generated EngineRegisterPackages (Tools/packages.py). GAME is the
-# one the iOS app is built for.
-GAME_DIRS := $(sort $(patsubst %/game.json,%,$(wildcard Games/*/game.json)) $(patsubst %/Game/,%,$(wildcard Games/*/Game/)))
-GAME ?= KestrelFrontier
-# Keep explicitly local prototypes out of ordinary product builds.
-ifeq ($(GAME),HarborDistrict)
-GAME_DIRS := Games/HarborDistrict
-else
-GAME_DIRS := $(filter-out Games/HarborDistrict,$(GAME_DIRS))
-endif
-GAMES := $(notdir $(GAME_DIRS))
+# Each product links just the selected game, its bases and their packages.
+DISCOVERED_GAMES := $(sort $(patsubst Games/%/game.json,%,$(wildcard Games/*/game.json)) $(patsubst Games/%/Game/,%,$(wildcard Games/*/Game/)))
+RUN_TARGETS := $(addprefix run-,$(DISCOVERED_GAMES))
 MANIFESTS := $(wildcard Games/*/game.json Packages/*/package.json)
-package_folders = $(shell Tools/packages.py folders $(1))
+resolve = $(strip $(shell Tools/packages.py $(1) $(2) || echo :manifest-error:))
+checked = $(if $(filter :manifest-error:,$(1)),$(error Could not resolve $(GAME)'s build manifest),$(1))
+GAMES := $(call checked,$(call resolve,chain,$(GAME)))
+GAME_DIRS := $(addprefix Games/,$(GAMES))
 # A package's Game/ folder runs on the server: it gets the game modules'
 # flags. The rest of the package (Client/, Render/, UI/) is engine code.
 package_sources = $(wildcard $(foreach p,$(1),Packages/$(p)/*.m Packages/$(p)/*/*.m Packages/$(p)/*.c Packages/$(p)/*/*.c))
 package_game_sources = $(filter $(addprefix Packages/,$(addsuffix /Game/%,$(1))),$(call package_sources,$(1)))
 package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call package_sources,$(1)))
-PACKAGES := $(call package_folders,$(GAMES))
+PACKAGES := $(call checked,$(call resolve,folders,$(GAME)))
+USES_BUILDINGS := $(filter Terrain HarborDistrict,$(PACKAGES) $(GAMES))
 PACKAGE_INCLUDES := $(addprefix -IPackages/,$(PACKAGES))
 # Every game with a module, and the game whose module a game runs (its own, else its base's).
-MODULE_GAMES := $(notdir $(patsubst %/Game/,%,$(wildcard $(addsuffix /Game/,$(GAME_DIRS)))))
-game_module_of = $(lastword $(shell Tools/packages.py modules $(1)))
+MODULE_GAMES := $(call checked,$(call resolve,modules,$(GAME)))
 game_flags = -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES) -IGames/$(1)/Game
 MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
 
@@ -145,11 +138,11 @@ endef
 $(foreach game,$(MODULE_GAMES),$(eval $(call game_module,$(game))))
 
 # Renders the procedural landscape to PNGs without starting the game (Tools/TerrainPreview.m).
-TERRAIN_PREVIEW_SOURCES := $(buildings)/Flight/FlightBuildings.m Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/TerrainMap.m Sources/Render/Post.m
-build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) $(MAC_BUILDINGS) $(buildings)/Flight/FlightBuildings.h Sources/Render/Render.h Sources/Render/SkyPanorama.h Sources/Shared/Shared.h Makefile
+TERRAIN_PREVIEW_SOURCES := $(buildings)/Flight/FlightBuildings.m Tools/TerrainPreview.m Packages/Terrain/Render/Terrain.m Packages/Terrain/Render/TerrainMap.m Sources/Render/Post.m
+build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) $(NATIVE)/libLibertyBuildings.a $(buildings)/Flight/FlightBuildings.h Sources/Render/Render.h Packages/Terrain/Render/TerrainRender.h Sources/Render/SkyPanorama.h Sources/Shared/Shared.h Makefile
 	@printf '  Linking %s\n' '$(@F)'
 	@mkdir -p "$(@D)"
-	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) $(MAC_BUILDINGS) \
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) $(NATIVE)/libLibertyBuildings.a \
 		-framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework MetalKit -framework QuartzCore -framework ImageIO -o "$@"
 
 
@@ -160,6 +153,10 @@ terrain-assets:
 
 macos:
 	@./build.sh
+
+.PHONY: $(RUN_TARGETS)
+$(RUN_TARGETS): run-%:
+	@GAME="$*" ./build.sh run
 
 ios-simulator ios-device tvos-simulator tvos-device appletv:
 	@./build.sh "$@"

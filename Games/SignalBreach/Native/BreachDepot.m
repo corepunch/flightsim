@@ -1,5 +1,5 @@
 #import "BreachDepot.h"
-#import "../../../Sources/World/BSPWorld.h"
+#import "BSP.h"
 #import "BreachDepotMesh.h"
 #import "BreachDepotServices.h"
 #import "../Game/BreachRules.h"

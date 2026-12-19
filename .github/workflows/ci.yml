@@ -14,6 +14,9 @@ jobs:
     name: Build and test
     runs-on: macos-15
     timeout-minutes: 5
+    strategy:
+      matrix:
+        game: [KestrelFrontier, Crosswind1944, SignalBreach]
     steps:
       - name: Build
         run: |
@@ -21,6 +24,9 @@ jobs:
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           jobs=$(getconf _NPROCESSORS_ONLN) || jobs=1
-          make -j "$jobs" all
+          make -j "$jobs" all GAME="${{ matrix.game }}"
       - name: Test
-        run: ./Tools/run-unit-checks.sh
+        if: matrix.game == 'KestrelFrontier'
+        run: |
+          python3 -I Tools/test_package_selection.py
+          ./Tools/run-unit-checks.sh

@@ -64,7 +64,7 @@ Routine asset and value edits need no architecture write-up.
 macOS with Xcode's command-line tools. Everything builds from the shell:
 
 ```sh
-make macos                      # macOS app: build/KestrelFrontier.app (engine + every game module)
+make macos                      # macOS app: build/KestrelFrontier.app (engine + the selected game and packages)
 make ios-simulator              # iOS simulator app under build/iOS/
 make macos GAME=Crosswind1944   # another default game
 make racing-simulator           # unsigned iOS simulator build of Arcline
@@ -78,7 +78,8 @@ dependency files in `build/Native` can name the old paths; delete the `.d` files
 that mention them (or all of `build/Native`).
 
 The build uses Make and Apple SDK command-line tools, not an IDE project.
-The flight Makefile picks up `Sources/*/*.m` and `Games/*/Game/*.m` by wildcard.
+The flight Makefile picks up `Sources/*/*.m` and the selected game chain’s `Game/` and
+`Native/` sources. Package sources come from the same manifest as the app.
 Arcline discovers Objective-C sources under `Games/Racing/Sources/Racing/`.
 Build and CI targets never upload or submit an app; see [PUBLISHING.md](PUBLISHING.md).
 
@@ -173,15 +174,14 @@ For an explicitly requested visual review use the ship preview.
 
 ```sh
 build/KestrelFrontier.app/Contents/MacOS/KestrelFrontier --preview-ship executioner
-build/KestrelFrontier.app/Contents/MacOS/KestrelFrontier --preview-ship p38j Crosswind1944
+build/Crosswind1944.app/Contents/MacOS/KestrelFrontier --preview-ship p38j
 ```
 
 The preview opens one ship in the studio scene, flying its exhaust through
 idle, full throttle and boost and firing from each gun in turn, with the
 camera circling. **M** shows the attachment points (green guns, orange
-nozzles, white cockpit eye), **Space** holds the camera, **Q** quits. Ships from
-a game that builds on another (`game.json` "base") are previewed from the base
-game's app with the game named as the second argument.
+nozzles, white cockpit eye), **Space** holds the camera, **Q** quits. Build the selected game
+with `GAME=<name>` before previewing it; its bundle includes its base assets.
 
 ## House style
 

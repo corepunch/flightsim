@@ -87,8 +87,8 @@ headers only).
 | `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
 | `Net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `Refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). Also the HUD and `CockpitFrame`. No renderer types cross it. |
-| `World/` | SceneKit scenery attachment, Quake II and III BSP drawing, and Quake III brush collision. |
-| `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship and capital views, hull styles, exhaust, effects, cockpit, flight instruments, sky, the FX recorder. |
+| `World/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
+| `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit, flight instruments and the FX recorder. Optional Space and Terrain renderers register here. |
 | `Collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `Mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |
 | `Shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `Shared/ShopCore` also serve Arcline's dealer, garage and tuning. |
@@ -136,16 +136,13 @@ the same `TrackPath`.
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
-`BSPWorld` reads the static world model in Quake III IBSP v46 and Quake II
+Signal Breach opts into the [BSP plugin](Packages/BSP). `BSPWorld` reads the
+static world model in Quake III IBSP v46 and Quake II
 IBSP v38. The game resolves
 material names and supplies map scale. The loader batches geometry by
 material, lightmap page and spatial cell. It uses BSP leaves and cluster PVS
 to filter batches, then SceneKit tests their bounds against the camera
 frustum. A camera outside valid visibility leaves uses the full scene.
-A flight level can select `"environment": {"bsp": "Maps/depot"}` and put its
-materials under `textures/` or `Textures/`. For a Quake III shader named
-`textures/industrial/zinc`, the generic resolver first looks for
-`textures/industrial/zinc.jpg`, `.png`, or `.tga`. This entry uses 32 map units per metre.
 
 Quake III supplies indexed surfaces, quadratic patch control grids,
 per-vertex colors, and embedded 128 × 128 RGB lightmap pages. The loader
@@ -189,13 +186,15 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 
 - Every module is linked statically into the app and registers its entry point
   by game name in `EngineRegistry` (`<Game>Register`); `GameLoader` looks the
-  game up there, falling back to its base's module. The standard Mac build links the
-  flight modules together. The iOS and tvOS builds select the modules
-  required by the game they ship.
+  game up there, falling back to its base's module. Mac, iOS and tvOS all
+  link only the selected game and its bases, along with their declared packages.
 - Packages (`Packages/`, see [Packages/README.md](Packages/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers
-  each package, then each game module, before the engine starts.
+  each package, then each game module, before the engine starts. `SpaceRegister`
+  installs the sky and capital/pickup providers. `TerrainRegister` installs the
+  optional landscape factory. `BSPRegister` declares only the package; Signal
+  Breach passes its own map, material resolver and collision data to it.
 - Module code (a game's `Game/`, a package's `Game/` and the mission runtime
   in `Sources/Mission`) compiles with Foundation-only flags, so server code
   cannot reach rendering; the module supplies the world to the mission runtime
@@ -413,9 +412,9 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 
 ### Products
 
-- `make macos`: macOS flight app at `build/KestrelFrontier.app`, with every
-  flight game's packages and module linked in. Set `GAME=<name>` for another
-  default flight pack.
+- `make macos`: Kestrel Frontier at `build/KestrelFrontier.app`. Set
+  `GAME=<name>` for another app. Each executable includes only the selected
+  game, its bases and their packages.
 - Harbor District is a development-only game in `build/HarborDistrict.app`.
   [The resource bundler](Tools/bundle-resources.sh) excludes it from ordinary
   product bundles.
