@@ -48,6 +48,7 @@ struct LCPlate {
     let photo: Photo
     var doorPrint, signPrint: Photo?
     var openings = [Opening]()
+    var balconies = [(door: FacadeRect,depth: Float)]()
     var signs = [(rect: FacadeRect,depth: Float,finish: Sign)]()
 }
 
@@ -57,7 +58,7 @@ extension LCPhotoRecord {
     func plate(in area: FacadeRect, slot: Int, lining: Int, row: Int = 0,
                reserved: [FacadeRect] = [], replaceDoors: Bool = false,
                replaceSigns: Bool = false, replaceGarage: Bool = false,
-               tile: Float = 1, canopy: Int = 3) -> LCPlate {
+               tile: Float = 1, canopy: Int = 3, skyline: Bool = false) -> LCPlate {
         let count = Float(rows), v0 = 1-Float(row+1)/count
         let photo = LCPlate.Photo(slot:slot,origin:[1,Float(row)/count],size:[-1,1/count])
         var plate = LCPlate(photo:photo)
@@ -65,10 +66,15 @@ extension LCPhotoRecord {
             let mark = feature(at:i)
             let kind = LCFeatureKind(rawValue:mark.kind)
             let mid = (mark.v0+mark.v1)/2
-            guard mid>=v0, mid<v0+1/count, kind != .balcony else { continue }
+            guard mid>=v0, mid<v0+1/count, !skyline || kind == .balcony else { continue }
             let box = FacadeRect(l:area.l+area.width*(1-mark.u1),r:area.l+area.width*(1-mark.u0),
                                  b:area.b+area.height*(mark.v0-v0)*count,t:area.b+area.height*(mark.v1-v0)*count)
             guard box.width>0.2, box.height>0.1 else { continue }
+            if kind == .balcony {
+                // A balcony mark spans the slab width from threshold to lintel.
+                plate.balconies.append((box,mark.depth))
+                continue
+            }
             let crop = photo.crop(box,within:area)
             if kind == .door { plate.doorPrint = crop }
             if kind == .marquee { plate.signPrint = crop }
@@ -141,6 +147,7 @@ extension ElevationBuilder {
             let crop = plate.photo.crop(rect,within:area)
             panel(shell,crop.slot,rect.l,rect.r,rect.b,rect.t,0,crop.size,crop.origin)
         }
+        for (door,depth) in plate.balconies { balcony(door,depth:depth) }
         for (r,depth,finish) in plate.signs { marquee(r.l,r.r,r.b,r.t,depth,finish) }
     }
 }

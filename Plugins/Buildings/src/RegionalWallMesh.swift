@@ -225,11 +225,11 @@ extension ElevationBuilder {
 
     func ledge(_ batch: CityBatch,_ l: Float,_ r: Float,_ y: Float,_ depth: Float,
                _ thickness: Float,_ back: Float = 0,_ slot: Int = CityMesh.stone,
-               front: (() -> Void)? = nil) {
+               bakedShadow: Bool = false, front: (() -> Void)? = nil) {
         let b = y-thickness
         // Keep the solid silhouette at street distance without subdividing
         // the wall behind it for close contact shadows.
-        if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,y,0])) }
+        if close && !bakedShadow { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,y,0])) }
         // Unfold the nose and returns between the top and underside.
         let v = slot == CityMesh.stone ? depth+back : -y
         face(batch,slot,[l,y,-depth],[l,y,back],[r,y,back],[r,y,-depth],[0,1,0],

@@ -18,7 +18,7 @@ enum BuildingDetail: Int {
 @objc(LCBuildingGenerator) final class LCBuildingGenerator: NSObject {
     typealias Damage = [WindowBay.ID:Set<WindowBay.Rect>]
     struct Output {
-        let shell,upper,street: CityMesh?
+        let shell,upper,street,balconies: CityMesh?
     }
 
     static func generate(_ plans: [RegionalBuilding],detail: BuildingDetail,
@@ -29,7 +29,7 @@ enum BuildingDetail: Int {
     static func generate(_ plans: [RegionalBuilding],levels: [BuildingDetail],
                          broken: Damage = [:],garages: [LCGarage] = []) -> Output {
         precondition(levels.count == plans.count)
-        let shell = CityBatch(), upper = CityBatch(), street = CityBatch()
+        let shell = CityBatch(), upper = CityBatch(), street = CityBatch(), balconies = CityBatch()
         for (plan,detail) in zip(plans,levels) {
             shell.roof(plan)
             if plan.use == .garage { shell.parkingColumns(plan,detail,garages) }
@@ -38,12 +38,13 @@ enum BuildingDetail: Int {
             for wall in plan.walls {
                 let builder = ElevationBuilder(plan:plan,wall:wall,detail:detail,
                                                shell:shell,upper:upper,street:street,broken:broken,
-                                               contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal)
+                                               contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal,
+                                               balconies:balconies)
                 builder.build()
                 if wall.front != nil { ordinal += max(1,builder.tenants.count) }
             }
         }
-        return Output(shell:shell.mesh(),upper:upper.mesh(),street:street.mesh())
+        return Output(shell:shell.mesh(),upper:upper.mesh(),street:street.mesh(),balconies:balconies.mesh())
     }
 }
 
@@ -120,6 +121,7 @@ struct ElevationBuilder {
     let broken: LCBuildingGenerator.Damage
     var contacts: WallContacts?
     var shopOffset = 0
+    var balconies = CityBatch()
     var projection: Float = 0
     var origin: Point { Point(wall.start.x,0,wall.start.y)+world([0,0,-projection]) }
     private(set) var storefront: StorefrontPhoto?

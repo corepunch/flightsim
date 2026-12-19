@@ -57,7 +57,6 @@ struct PhotoElevation {
     }
 
     func plate(_ detail: BuildingDetail = .close) -> LCPlate {
-        if detail == .skyline { return LCPlate(photo:.init(slot:source.slot)) }
-        return source.record.plate(in:area,slot:source.slot,lining:lining)
+        source.record.plate(in:area,slot:source.slot,lining:lining,skyline:detail == .skyline)
     }
 }

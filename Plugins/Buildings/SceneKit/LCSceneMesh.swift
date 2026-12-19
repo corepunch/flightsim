@@ -22,3 +22,33 @@ extension CityMesh {
         return SCNNode(geometry:geometry)
     }
 }
+
+extension LCBuildingGenerator.Output {
+    /// Keep the balcony batch independent of each application's wall palette.
+    private static let balconyMaterials = BalconyFinish.allCases.map { finish -> SCNMaterial in
+        let file = finish == .concrete ? "concrete_floor_02.jpg" : "metal_plate_02.jpg"
+        let url = LCBuildingResources.architecture(containing:file).appendingPathComponent(file)
+        let material = SCNMaterial()
+        material.lightingModel = .lambert
+        material.locksAmbientWithDiffuse = true
+        material.diffuse.contents = url
+        material.diffuse.wrapS = .repeat
+        material.diffuse.wrapT = .repeat
+        material.diffuse.mipFilter = .linear
+        material.diffuse.maxAnisotropy = 4
+        if finish == .concrete { material.diffuse.contentsTransform = SCNMatrix4MakeScale(0.5,0.5,1) }
+        return material
+    }
+
+    func install(in root: SCNNode,materials: [SCNMaterial]) {
+        func add(_ name: String,_ node: SCNNode?) {
+            guard let node else { return }
+            node.name = name
+            root.addChildNode(node)
+        }
+        add("shell",shell?.node(materials))
+        add("features",upper?.node(materials))
+        add("street",street?.node(materials))
+        add("balconies",balconies?.node(Self.balconyMaterials))
+    }
+}

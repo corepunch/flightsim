@@ -285,9 +285,7 @@ private final class HousingStream {
 
         func install(_ geometry: LCBuildingGenerator.Output,_ palette: [SCNMaterial]) {
             node.childNodes.forEach { $0.removeFromParentNode() }
-            for mesh in [geometry.shell,geometry.upper,geometry.street].compactMap({ $0 }) {
-                node.addChildNode(mesh.node(palette))
-            }
+            geometry.install(in:node,materials:palette)
         }
 
         func measure(_ eye: SIMD3<Float>) {

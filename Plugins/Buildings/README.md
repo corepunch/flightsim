@@ -4,9 +4,9 @@ The standalone viewer and Harbor District compile the same kit from this
 directory. [LCBuildingGenerator.generate](src/LCBuildingGenerator.swift)
 takes an array of [RegionalBuilding](src/RegionalPlans.swift) plans, a detail
 level per plan or per batch, and optional damage and garage data. It returns
-shell, upper and street meshes. Each [CityMesh](src/LCMesh.swift) carries
+shell, upper, street and balcony meshes. Each [CityMesh](src/LCMesh.swift) carries
 positions, normals, UVs, colors and indices grouped by material slot.
-[CityMesh.node](SceneKit/LCSceneMesh.swift) binds the host's materials after
+[Output.install](SceneKit/LCSceneMesh.swift) binds materials after
 generation, keeping streaming workers independent of SceneKit.
 
 - The [standalone caller](src/LCBuilding.m) selects a photo catalogue and
@@ -26,6 +26,12 @@ generation, keeping streaming workers independent of SceneKit.
   [LCPlate.Sign.boardDepth](src/LCPlate.swift) sizes ordinary shop boards.
   [LCMarqueeDimensions](src/LCFacade.h) varies the size within the available
   bay. [LCRollingShutter](src/LCRollingShutter.m) clips slats at the lintel.
+- [ElevationBuilder.balcony](src/LCBalcony.swift) reads the slab width,
+  door threshold, lintel and projection from each balcony mark. Leave the
+  wall shadow and doors in the photo. The separate mesh uses the concrete
+  and metal photographs from [Architecture](Textures/Architecture). Nearby
+  railings include individual bars. The middle distance keeps corner posts
+  and handrails. The skyline keeps the projecting slabs.
 - [FlightBuildings](Flight/FlightBuildings.m) supplies contours and terrain
   texture scale to [LCBuildFootprint](src/LCFootprint.m) for flight terrain.
 

@@ -1,5 +1,6 @@
 import Foundation
 import func simd.simd_dot
+import func simd.simd_cross
 @testable import HarborSimulation
 
 enum BuildingTests {
@@ -226,12 +227,40 @@ enum BuildingTests {
             var reader = MeshReader(data:data)
             return try RegionalBuilding(&reader)
         }
+        func checkBalconies(_ batch: CityMesh?,_ plate: LCPlate,_ level: BuildingDetail) {
+            guard let batch else { precondition(plate.balconies.isEmpty); return }
+            let vertices = batch.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+            var corners = Set<SIMD3<Float>>()
+            for group in batch.groups {
+                let finish = BalconyFinish(rawValue:group.slot)!
+                let ids = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                if finish == .concrete { precondition(ids.count==30*plate.balconies.count) }
+                for i in stride(from:0,to:ids.count,by:3) {
+                    let a = vertices[Int(ids[i])], b = vertices[Int(ids[i+1])], c = vertices[Int(ids[i+2])]
+                    func xyz(_ v: SIMD8<Float>) -> SIMD3<Float> { [v[0],v[1],v[2]] }
+                    let n = simd_cross(xyz(b)-xyz(a),xyz(c)-xyz(a))
+                    precondition(simd_dot(n,[a[3],a[4],a[5]])>0 && a[2]<=0)
+                    precondition(abs((b[6]-a[6])*(c[7]-a[7])-(b[7]-a[7])*(c[6]-a[6]))>0)
+                    if finish == .concrete && a[4]==1 { corners.formUnion([xyz(a),xyz(b),xyz(c)]) }
+                }
+            }
+            precondition(batch.groups.count==(level == .skyline ? 1 : 2))
+            for (door,depth) in plate.balconies {
+                for x in [door.l,door.r] {
+                    precondition(corners.contains([x,door.b,0]) && corners.contains([x,door.b,-depth]))
+                }
+                precondition(plate.openings.allSatisfy { !LCPanelValid(LCOverlap(door.panel,$0.bay.rect.panel)) })
+            }
+        }
         // A complete plate has one continuous UV transform, even through
         // recessed sashes. The same marks must also locate the damage panes.
         func checkPlate(_ block: RegionalBuilding,_ elevation: PhotoElevation) {
             let wall = block.walls[0], plate = elevation.plate()
             let face = elevation.area, slot = elevation.source.slot
             precondition(!plate.openings.isEmpty)
+            let record = elevation.source.record
+            let count = (0..<record.featureCount).filter { record.feature(at:$0).kind==LCFeatureKind.balcony.rawValue }.count
+            precondition(plate.balconies.count==count)
             for opening in plate.openings {
                 let box = opening.bay.rect
                 precondition(wall.window(at:box.center,plan:block)?.rect == box)
@@ -257,6 +286,7 @@ enum BuildingTests {
                 let mesh = LCBuildingGenerator.generate([block],detail:level)
                 let shell = mesh.shell!
                 precondition(!shell.groups.contains { CityMesh.isFittedFacade($0.slot) })
+                checkBalconies(mesh.balconies,plate,level)
                 let count = checkUV(shell,0,shell:true)
                 if level == .skyline { precondition(count==6) }
                 else {

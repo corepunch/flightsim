@@ -84,12 +84,7 @@ extension LCBuildingGenerator {
                          side?.material ?? palette.concrete,palette.canopy,palette.tar,palette.door]
         if layout.awning >= 0 { materials.append(palette.awnings[Int(layout.awning)]) }
         let root = SCNNode()
-        for (name,part) in [("shell",mesh.shell),("features",mesh.upper),("street",mesh.street)] {
-            if let node = part?.node(materials) {
-                node.name = name
-                root.addChildNode(node)
-            }
-        }
+        mesh.install(in:root,materials:materials)
         return root
     }
 }

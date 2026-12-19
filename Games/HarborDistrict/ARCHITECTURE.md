@@ -228,7 +228,7 @@ Start with the row for the requested change. The Python compiler decides what ex
 headless building mesh API. Pass decoded [RegionalBuilding](../../Plugins/Buildings/src/RegionalPlans.swift)
 plans and either `detail:` for the whole batch or `levels:` with one detail
 per plan. Optional `broken:` and `garages:` inputs describe damaged panes
-and garage clearance. The output contains optional shell, upper and street
+and garage clearance. The output contains optional shell, upper, street and balcony
 meshes. [BuildingTests](Tests/BuildingTests.swift) exercises the same API as
 [CityMapRenderer](Swift/CityMapRenderer.swift) without loading SceneKit.
 The standalone catalogue and the district both call this generator.
@@ -248,6 +248,7 @@ fraction to [LCRollingShutter.setOpen](../../Plugins/Buildings/src/LCRollingShut
 | First floor, entrances, shutters | [ground](../../Plugins/Buildings/src/RegionalEntrances.swift) |
 | Signs, awnings, marquees | [storefronts](../../Plugins/Buildings/src/RegionalStorefronts.swift) handles both tenant signs and photographed shops. [ShopPrint](../../Plugins/Buildings/src/RegionalFacades.swift) selects artwork. |
 | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](Tools/city/buildings/compiler.py) |
+| Balcony decks and rails | [ElevationBuilder.balcony](../../Plugins/Buildings/src/LCBalcony.swift) uses measured door thresholds. [Output.install](../../Plugins/Buildings/SceneKit/LCSceneMesh.swift) binds concrete and metal in a separate node. Check with `Tests/check.sh geometry`. |
 | Upper floors, hotel façades, LOD | [upperFloors](../../Plugins/Buildings/src/LCBuildingGenerator.swift), [PhotoElevation](../../Plugins/Buildings/src/PhotoElevation.swift), [LCPhotoRecord.plate](../../Plugins/Buildings/src/LCPlate.swift) |
 | Tileable façade selection and window alignment | [FacadeImage and FacadeFit](../../Plugins/Buildings/src/RegionalFacades.swift), [StorefrontPhoto](../../Plugins/Buildings/src/StorefrontPhoto.swift), [window](../../Plugins/Buildings/src/RegionalWindows.swift), [façade workflow](FACADE_WORKFLOW.md) |
 | Shared panels and contact shading | [facadePanel, shade, finishWall](../../Plugins/Buildings/src/RegionalWallMesh.swift) |
