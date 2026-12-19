@@ -68,6 +68,28 @@ class EntranceGround:
         return float(self.city.elevation(point)) + (FLOOR if raised else 0)
 
 
+class NearbyRoofs:
+    """Match a long run of opposite roofline, even across a narrow service alley."""
+    def __init__(self, roofs):
+        self.tree = geo.STRtree([shape for shape,_ in roofs])
+        self.heights = [height for _,height in roofs]
+
+    def facing(self,a,b,base,top):
+        delta = b-a
+        width = np.linalg.norm(delta)
+        if width<4.6:
+            return None
+        # The winding of both exterior and courtyard rings puts air on the right.
+        offset = np.array([delta[1],-delta[0]])*(2.5/width)
+        probe = geo.LineString([a+offset,b+offset])
+        covered = []
+        for i in self.tree.query(probe):
+            height = self.heights[i]
+            if base<=height<=top-2.7 and self.tree.geometries[i].intersection(probe).length>=width*.8:
+                covered.append(height)
+        return max(covered,default=None)
+
+
 class BuildingCompiler:
     storey = STOREY_HEIGHT
 
@@ -88,6 +110,7 @@ class BuildingCompiler:
         self.solids = 0
         self.arcades = []
         self.skyline = []
+        self.roofs,self.roof_checks = [],[]
         self.overhead = geo.STRtree([])
         self.covered = [(line,Recess.ARCADE if t['covered']=='arcade' else Recess.INSET)
                         for _,line,t in survey.ways if t.get('highway')=='footway'
@@ -663,9 +686,15 @@ class BuildingCompiler:
             data.append({'orange':1,'blue':2,'red':3}.get(colour,0))
         if shelter:
             data.extend(self.supports(poly,bottom,use==FUEL))
+        at_grade = not raised and not shelter and use!=GARAGE
+        if at_grade:
+            self.roofs.append((poly,top+rise))
+
         def wall(a,b,base,crest,kind):
             u,v = (b-a)/np.linalg.norm(b-a)
             data.extend(struct.pack('<6fB',*a,*b,base,crest,kind))
+            if at_grade and kind in (0,1,2,3,8,9) and crest==top:
+                self.roof_checks.append((key,len(data)-1,a,b,base,crest))
             self.shades.append((key,len(data)))
             data.extend(bytes(4))
             for x,z,y in ((*a,base),(*b,base),(*a,crest),(*b,crest)):
@@ -732,11 +761,21 @@ class BuildingCompiler:
             self.build(i,*row)
         # Terrain and façade ambient light share the final roof heights.
         buildings[:] = self.skyline
-        print(dict(self.counts),flush=True)
         light = Skyline(self.city.low,buildings)
         samples = light.samples(np.asarray(self.probes,dtype='<f4'),self.city)
         for (key,offset),shade in zip(self.shades,np.rint(samples[:,0]*255).astype('u1').reshape(-1,4)):
             self.cells[key][offset:offset+4] = shade.tobytes()
+        # Only the finished lots know the heights of stepped roofs. Work
+        # backwards after shading so inserting a datum preserves earlier offsets.
+        roofs = NearbyRoofs(self.roofs)
+        for key,offset,a,b,base,crest in reversed(self.roof_checks):
+            height = roofs.facing(a,b,base,crest)
+            if height is not None:
+                cell = self.cells[key]
+                cell[offset] |= 128
+                cell[offset+5:offset+5] = struct.pack('<f',height)
+                self.counts['walls facing lower roofs'] += 1
+        print(dict(self.counts),flush=True)
         packets = [pack(self.cells[k]) if k in self.cells else b'' for k in range(int(np.prod(-self.city.low//50)))]
         with (output/'buildings.plan').open('wb') as f:
             f.write(struct.pack(f'<4sii{len(packets)}I',b'VBP6',*self.city.low,*map(len,packets)))

@@ -433,7 +433,18 @@ start at that offset on the top floor and advance one cell per bay and
 storey. [facadePanel](Swift/Buildings/RegionalWallMesh.swift) maps the cut wall through
 `FacadeBay.uv`. The window backing takes the same cell in `photoCell`.
 Each VBP6 window wall carries one continuous run, including above the
-entrance. The skyline spans that run with one quad. The stairwell core
+entrance. The skyline spans each uninterrupted set of rows with one quad.
+[NearbyRoofs.facing](Tools/city/buildings/compiler.py) checks the finished
+lots across narrow alleys. Bit 7 of the wall kind marks a float roof height
+immediately after the four light samples. [Wall.roofBand](Swift/Buildings/RegionalPlans.swift)
+reserves the same masonry rows for rendering and window hits at every detail level.
+[Wall.mural](Swift/Buildings/RegionalFacades.swift) fits a single 4–6 m print to
+a blank wall or roof band. [ElevationBuilder.streetArt](Swift/Buildings/BuildingGenerator.swift)
+draws it over the original wall finish. The [print packer](Tools/Textures/pack-street-art.py)
+sets original lettering in macOS fonts, with eight transparent 512 × 256 cells
+in a 1024 × 1024 atlas. [SurveyReview](Tests/SurveyReview.swift) checks placement
+and frames both sides of the building with `--murals`.
+The stairwell core
 reserves lobby space and locates the rooftop enclosure. Run
 `Tests/check.sh buildings` to check the window grid, glass hits and façade
 material across detail levels.

@@ -170,7 +170,7 @@ enum BuildingTests {
                       floors: UInt8 = 2, seed: UInt8 = 1, wear: UInt8 = 0,
                       profile: UInt8? = nil, blank: Bool = false, opening: UInt8 = 3,
                       openingWidth: Float = 2, coreWidth: Float = 0, seedHigh: UInt8 = 0,
-                      row: [UInt8] = []) throws -> RegionalBuilding {
+                      row: [UInt8] = [], facingRoof: Float? = nil) throws -> RegionalBuilding {
             var data = Data()
             func floats(_ values: Float...) { values.withUnsafeBytes { data.append(contentsOf:$0) } }
             func bytes(_ values: UInt8...) { data.append(contentsOf:values) }
@@ -186,7 +186,8 @@ enum BuildingTests {
             bytes(4,0)
             floats(0,0, 12,0, 12,5, 0,5)
             floats(0,0,12,0,-1,Float(floors)*4)
-            bytes(blank ? 0 : 1,255,255,255,255)
+            bytes((blank ? 0 : 1) | (facingRoof == nil ? 0 : 128),255,255,255,255)
+            if let roof = facingRoof { floats(roof) }
             if blank {
                 var reader = MeshReader(data:data)
                 return try RegionalBuilding(&reader)
@@ -211,6 +212,37 @@ enum BuildingTests {
             bytes(2,0,212,212)
             var reader = MeshReader(data:data)
             return try RegionalBuilding(&reader)
+        }
+        // A roof aligned with a sill and one crossing a storey boundary.
+        // Keep shop prints and the rows above and below the paint at every LOD.
+        for roof: Float in [12,13.5] {
+            var painted = 0
+            for seed in UInt8(0)..<12 {
+                let block = try building(.stucco,.retail,floors:6,seed:seed,facingRoof:roof)
+                let wall = block.walls[0]
+                let band = wall.roofBand(block)!
+                precondition(band == (roof==12 ? 2..<4 : 3..<5))
+                precondition(wall.window(at:[3,6],plan:block) != nil)
+                precondition(wall.window(at:[3,14],plan:block) == nil)
+                precondition(wall.window(at:[3,22],plan:block) != nil)
+                guard let art = wall.mural(block) else { continue }
+                painted += 1
+                precondition(art.bottom>roof && art.bottom+art.height<block.floorBase(band.upperBound))
+                precondition(art.left>0 && art.left+art.width<wall.width && (4...6).contains(art.width))
+                let finish = block.blindWallSlot
+                precondition(finish == CityMesh.weatheredPlaster)
+                for level in [BuildingDetail.close,.flat,.skyline] {
+                    let mesh = BuildingGenerator.generate([block],detail:level).shell!
+                    precondition(mesh.groups.contains { CityMesh.isStorefront($0.slot) })
+                    precondition(mesh.groups.contains { $0.slot==finish })
+                    let print = mesh.groups.first { $0.slot==CityMesh.streetArt }!
+                    let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                    let corners = print.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
+                    precondition(corners.count==6 && corners[0][6]>corners[2][6])
+                    precondition(corners.allSatisfy { $0[2]<0 && $0[1]>roof && $0[1]<block.floorBase(band.upperBound) })
+                }
+            }
+            precondition(painted>0 && painted<12)
         }
         let empty = BuildingGenerator.generate([],detail:.close)
         precondition(empty.shell == nil && empty.upper == nil && empty.street == nil)

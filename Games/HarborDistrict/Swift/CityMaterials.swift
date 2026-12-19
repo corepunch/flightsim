@@ -341,7 +341,11 @@ enum CityMaterials {
             prints.diffuse.contents = image
             prints.diffuse.mipFilter = .linear
             prints.diffuse.maxAnisotropy = 4
-            if slots.count == CityMesh.streetArt || slots.count == CityMesh.streetTags {
+            if slots.count == CityMesh.streetArt {
+                // Leave the actual masonry, its joints and contact shade visible through the paint.
+                prints.transparency = 0.83
+                prints.writesToDepthBuffer = false
+            } else if slots.count == CityMesh.streetTags {
                 // Keep bare stucco and depth visible through gaps in the spray.
                 prints.shaderModifiers = [.surface:"""
                 #pragma body
@@ -381,6 +385,22 @@ enum CityMaterials {
         slots += FacadeImage.allCases.map(glazing)
         slots += ArchitecturePhotos.bays
         slots += ArchitecturePhotos.panels
+        // Break up the long horizontal water stain in the photographed stucco.
+        // Keep the fine grain in metres, independent of the height of the blank band.
+        let plaster = ArchitecturePhotos.plaster.copy() as! SCNMaterial
+        let stucco = ArchitectureCatalog.shared.panels.firstIndex { $0.name=="photo_stucco" }!
+        plaster.setValue(ArchitecturePhotos.panels[stucco].diffuse,forKey:"weathering")
+        plaster.shaderModifiers = [.surface:"""
+        #pragma arguments
+        texture2d<float> weathering;
+        #pragma body
+        constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(4));
+        float2 uv = _surface.diffuseTexcoord;
+        float3 grain = weathering.sample(tiled,uv*0.68).rgb;
+        float3 patches = weathering.sample(tiled,float2(uv.y,-uv.x)*0.43).rgb;
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,grain,0.44)+0.26*(patches-0.42);
+        """]
+        slots.append(plaster)
         precondition(slots.count==CityMesh.materialCount)
         return slots
     }

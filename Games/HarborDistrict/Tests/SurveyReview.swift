@@ -46,13 +46,26 @@ import SceneKit
             try checkGarages(world) { name,eye,target in
                 try shot(game,world,View(name,eye,target,44),save)
             }
-        case "--stations":
+        case "--stations","--murals":
             let game = CityRenderer(world:world)
             renderer.scene = game.scene
             renderer.pointOfView = game.camera
             guard let rail = world.city.elevatedRail, let first = rail.stations.first,
                   let stair = first.stairs.first else { throw CocoaError(.fileReadCorruptFile) }
             try checkSteel(game,rail)
+            let station = rail.stations[rail.stations.count/2], deck = station.platforms[0]
+            func platform(_ x: Float,_ y: Float,_ z: Float) -> SIMD3<Float> {
+                let p = station.center+station.along*z+Vec(station.along.y,-station.along.x)*x
+                return [p.x,rail.height+1.02+y,p.y]
+            }
+            if args[2]=="--murals" {
+                try shot(game,world,View("Overview",platform(-15,12,deck.start-13),
+                                        platform(0,0,-8),48),save)
+                for view in try muralViews(world.city,near:station.center) {
+                    try shot(game,world,view,save)
+                }
+                return
+            }
             let axis = normalize(stair.high-stair.low)
             func entrance(_ x: Float,_ y: Float,_ z: Float) -> SIMD3<Float> {
                 let p = stair.low+axis*z+Vec(axis.y,-axis.x)*x
@@ -60,11 +73,6 @@ import SceneKit
             }
             try shot(game,world,View("Entrance",entrance(0.55,1.64,-3.85),entrance(0,2.03,1.2),56),save)
             try shot(game,world,View("Tile",entrance(-7.3,1.68,3.1),entrance(0,2.52,5.1),50),save)
-            let station = rail.stations[rail.stations.count/2], deck = station.platforms[0]
-            func platform(_ x: Float,_ y: Float,_ z: Float) -> SIMD3<Float> {
-                let p = station.center+station.along*z+Vec(station.along.y,-station.along.x)*x
-                return [p.x,rail.height+1.02+y,p.y]
-            }
             try shot(game,world,View("Platform",platform(deck.offset,1.62,deck.start+13),
                                     platform(0,1.32,deck.start-3),49),save)
             try shot(game,world,View("Canopy",platform(deck.offset,1.6,-7),
@@ -112,6 +120,39 @@ import SceneKit
         default:
             throw CocoaError(.fileReadUnknown)
         }
+    }
+
+    private static func muralViews(_ city: CityMap,near center: Vec) throws -> [View] {
+        let buildings = city.architecture
+        var sites = [View](), entrances = [SIMD3<Float>:View](), roofs = 0, streets = 0, pieces = Set<Int>()
+        for key in 0..<(try SurveyGrid(origin:buildings.low)).count {
+            for plan in try buildings.plans(key) {
+                for wall in plan.walls {
+                    guard let art = wall.mural(plan) else { continue }
+                    let roof = art.bottom>plan.street+1
+                    if roof { roofs += 1 } else { streets += 1 }
+                    pieces.insert(art.index)
+                    let p = wall.start+wall.along*(art.left+art.width/2)
+                    let n = Vec(wall.along.y,-wall.along.x)
+                    let eye = p+n*8+wall.along*2
+                    if !roof && (1...12).contains(where:{ city.blocks(p+n*Float($0),radius:0.6) }) { continue }
+                    let y = roof ? art.bottom+2.7 : city.bed(eye)+1.7
+                    let target = SIMD3<Float>(p.x,art.bottom+art.height/2,p.y)
+                    sites.append(View(roof ? "Roof" : "Street",[eye.x,y,eye.y],target,42))
+                    if roof, let front = plan.walls.first(where: { $0.mainFront }) {
+                        let door = front.start+front.along*(front.width/2)
+                        let q = door+Vec(front.along.y,-front.along.x)*7+front.along*2
+                        entrances[target] = View("Ground",[q.x,city.bed(q)+1.70,q.y],[door.x,plan.street+2.5,door.y],56)
+                    }
+                }
+            }
+        }
+        print("Street pieces \(streets), roofs \(roofs), prints \(pieces.count)")
+        let sorted = sites.sorted { distance($0.target.xz,center)<distance($1.target.xz,center) }
+        guard let street = sorted.first(where:{ $0.name=="Street" }),
+              let roof = sorted.first(where:{ $0.name=="Roof" }) else { throw CocoaError(.fileReadCorruptFile) }
+        print("Street \(street.target), roof \(roof.target)")
+        return [street,roof]+[entrances[roof.target]].compactMap { $0 }
     }
 
     private static func shot(_ game: CityRenderer,_ world: World,_ pose: View,

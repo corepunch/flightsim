@@ -165,6 +165,7 @@ extension RegionalBuilding.Wall {
         let floor = plan.floorIndex(at:point.y)
         if plan.use == .garage && (floor != 0 || front == nil) { return nil }
         guard floor<plan.floors, front != nil || floor>=firstFloor(plan) else { return nil }
+        if roofBand(plan)?.contains(floor)==true { return nil }
         if let front, floor==0 {
             for opening in front.openings where opening.layout<16 {
                 let bay = WindowBay.front(opening,front.lintel)

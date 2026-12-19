@@ -119,12 +119,12 @@ extension RegionalBuilding {
         switch facade?.profile {
         case .metal: return panelSlot
         case .masonry: return CityMesh.brick
-        case .paint: return 7
+        case .paint: return CityMesh.weatheredPlaster
         case .standard, nil:
             if style == .factory || style == .modern { return panelSlot }
             if use == .garage { return 8 }
             if usesHistoricBrick { return CityMesh.brick }
-            if style == .stucco || style == .villa { return 7 }
+            if style == .stucco || style == .villa { return CityMesh.weatheredPlaster }
             return 8
         }
     }
@@ -157,6 +157,40 @@ extension RegionalBuilding {
 }
 
 extension RegionalBuilding.Wall {
+    struct Mural {
+        let index: Int
+        let left, bottom, width, height: Float
+    }
+
+    /// Keep a full piece on one uninterrupted wall, at the same position
+    /// and scale across streaming boundaries and changes of detail.
+    func mural(_ plan: RegionalBuilding) -> Mural? {
+        guard !plan.use.open, plan.use != .garage, plan.use != .skybridge,
+              !utilityWall, advertising == nil, width>=4.6 else { return nil }
+        let roof = facingRoof ?? (base>plan.street+1 && top==plan.top ? base : nil)
+        let band = roofBand(plan)
+        guard runs.isEmpty || band != nil else { return nil }
+        let floor = max(roof ?? plan.street,base)
+        let ceiling = band.map { plan.floorBase($0.upperBound) } ?? top
+        let bottom = floor + (roof == nil ? 0.30 : 0.22)
+        let height = min(3.35,plan.storey,ceiling-bottom-0.10)
+        guard height>=2.35, !hasBase(plan) || bottom>=plan.floorBase(1) else { return nil }
+
+        // Mix the building seed with the wall bearing. Aligned grid lots
+        // otherwise share low bits and produce long rows of identical art.
+        let bearing = Int((atan2(along.y,along.x)+Float.pi)*100)
+        var code = UInt32(plan.seed) ^ (UInt32(bearing) &* 0x9e3779b9)
+        code = (code ^ (code >> 16)) &* 0x7feb352d
+        code = (code ^ (code >> 15)) &* 0x846ca68b
+        code ^= code >> 16
+        let chance = roof == nil ? 48 : (top-floor>=6 ? 42 : 12)
+        guard Int(code%100)<chance else { return nil }
+        let span = min(width-0.6,4.6+Float((code >> 10)%15)*0.1)
+        let fraction = 0.22+Float((code >> 16)%57)*0.01
+        let left = 0.3+(width-span-0.6)*fraction
+        return Mural(index:Int(code >> 29),left:left,bottom:bottom,width:span,height:height)
+    }
+
     func hasBase(_ plan: RegionalBuilding) -> Bool {
         !runs.isEmpty && base<=plan.street && top==plan.top && (front != nil || plan.bottom<plan.street) &&
             plan.use != .skybridge && plan.use != .garage && !plan.use.open

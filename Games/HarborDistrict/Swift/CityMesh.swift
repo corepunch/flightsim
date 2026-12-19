@@ -101,7 +101,8 @@ struct CityMesh {
     static let fittedWindowStart = fittedFacadeStart+FacadeImage.allCases.count
     static let bayStart = fittedWindowStart+FacadeImage.allCases.count
     static let panelStart = bayStart+ArchitectureCatalog.shared.bays.count
-    static let materialCount = panelStart+ArchitectureCatalog.shared.panels.count
+    static let weatheredPlaster = panelStart+ArchitectureCatalog.shared.panels.count
+    static let materialCount = weatheredPlaster+1
 
     static func isFittedFacade(_ slot: Int) -> Bool { (fittedFacadeStart..<fittedWindowStart).contains(slot) }
     static func isFittedWindow(_ slot: Int) -> Bool { (fittedWindowStart..<bayStart).contains(slot) }

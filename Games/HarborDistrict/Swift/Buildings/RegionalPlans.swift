@@ -139,6 +139,7 @@ struct RegionalBuilding {
         enum Advertising { case mapped, streetFacing }
         let start,along: Vec
         let width,base,top: Float
+        let facingRoof: Float?
         let light: SIMD4<Float>
         let serviceWall, utilityWall, mainFront: Bool
         let advertising: Advertising?
@@ -156,13 +157,22 @@ struct RegionalBuilding {
             return min(plan.floors,level + (base>plan.floorBase(level)+0.001 ? 1 : 0))
         }
 
+        /// Leave a storey for paint above the parapet and cover the row
+        /// immediately against its lower lip. Never displace the street floor.
+        func roofBand(_ plan: RegionalBuilding) -> Range<Int>? {
+            guard let roof = facingRoof else { return nil }
+            let start = max(1,firstFloor(plan),plan.floorIndex(at:roof-0.75))
+            let end = min(plan.floors,plan.floorIndex(at:roof+min(3.2,plan.storey)-0.001)+1)
+            return start<end ? start..<end : nil
+        }
+
         init(_ reader: inout MeshReader) throws {
             start = try reader.position()
             let delta = try reader.position()-start
             width = simd_length(delta)
             base = try reader.meters()
             top = try reader.meters()
-            let kind = try reader.byte()
+            let flags = try reader.byte(), kind = flags & 127
             guard width>0, top>base, kind<=9 else { throw corruptPlan }
             serviceWall = kind==4
             utilityWall = (4...7).contains(kind)
@@ -171,6 +181,8 @@ struct RegionalBuilding {
             advertising = kind==6 ? .mapped : (kind==7 ? .streetFacing : nil)
             along = delta/width
             light = try SIMD4<Float>(reader.read(SIMD4<UInt8>.self))/255
+            facingRoof = flags & 128 != 0 ? try reader.meters() : nil
+            if let roof = facingRoof, roof<base || roof>=top { throw corruptPlan }
             frontage = kind==3 ? try Frontage(&reader) : nil
             let count = kind==9 ? try reader.byte() : 0
             shops = try (0..<count).map { _ in try Shop(&reader) }

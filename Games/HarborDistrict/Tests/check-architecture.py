@@ -90,8 +90,19 @@ assert {item['name'] for item in catalog['shared']} == assets
 for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
-expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json'}
+expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','street-art.png'}
 assert {p.name for p in folder.iterdir() if not p.name.startswith('.')} == expected, "Unexpected or missing architecture photos"
+with Image.open(folder/'street-art.png') as im:
+    assert im.size == (1024,1024) and im.mode == 'RGBA'
+    pieces = set()
+    for x in (0,512):
+        for y in range(0,1024,256):
+            alpha = im.crop((x,y,x+512,y+256)).getchannel("A")
+            l,t,r,b = alpha.getbbox()
+            assert 4<=l<40 and 4<=t<40 and 472<r<=508 and 216<b<=252
+            pieces.add(alpha.tobytes())
+    assert len(pieces)==8
+
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()

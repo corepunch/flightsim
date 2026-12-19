@@ -10,6 +10,7 @@ from types import SimpleNamespace
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'Tools'))
 import numpy as np
 import shapely as geo
+from city.buildings.compiler import NearbyRoofs
 from city.buildings.garages import Bay, garage_bays, open_walls
 from city.buildings.premises import Premises, premises, storefront
 from city.buildings.facades import DistrictBuildings
@@ -34,6 +35,17 @@ def sample(*,roads=(),walks=(),crossings=(),parking=()):
 
 
 class DistrictChecks(unittest.TestCase):
+    def test_roof_across_alley(self):
+        a,b = np.array([0.,0.]),np.array([16.,0.])
+        roofs = NearbyRoofs([(geo.box(0,-14,16,-2),10.),(geo.box(0,0,16,15),18.)])
+        self.assertEqual(roofs.facing(a,b,0,18),10)
+        self.assertIsNone(roofs.facing(b,a,0,18))
+        self.assertIsNone(roofs.facing(a,b,0,12))
+        for footprint in (geo.box(0,-20,16,-5),geo.box(0,-14,5,-2)):
+            self.assertIsNone(NearbyRoofs([(footprint,10.)]).facing(a,b,0,18))
+        across = NearbyRoofs([(geo.box(0,-16,10,0),8.)])
+        self.assertEqual(across.facing(np.array([0.,-16.]),a,8,15),8)
+
     def test_retail_uses_the_door_wall(self):
         road = geo.box(-100,-5,100,5)
         walk = geo.box(-100,5,100,10)

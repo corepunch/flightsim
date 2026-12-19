@@ -174,6 +174,7 @@ struct ElevationBuilder {
         }
         guard !wall.runs.isEmpty else {
             facadePanel(0,width,wall.base,wall.top)
+            streetArt()
             return
         }
         let streetFloor = wall.hasBase(plan)
@@ -196,31 +197,53 @@ struct ElevationBuilder {
             facadePanel(0,width,wall.base,base)
         }
         guard first<plan.floors else { return }
-        upperFloors(first,base)
+        upperFloors(first)
     }
 
-    private func upperFloors(_ first: Int,_ base: Float) {
+    private func streetArt() {
+        guard let print = wall.mural(plan) else { return }
+        let cell = Vec(Float(print.index%2),Float(print.index/2))
+        // Viewed from outside, the boundary runs from right to left.
+        panel(shell,CityMesh.streetArt,print.left,print.left+print.width,print.bottom,
+              print.bottom+print.height,-0.024,[-0.5,0.25],(cell+[1,0])/[2,4])
+    }
+
+    private func upperFloors(_ first: Int) {
         if close, let front = wall.front, front.hasCore { roofAccess(front.core) }
         if detail != .skyline, let front = wall.front, let roof = plan.roofDetails,
            !roof.vertices.isEmpty, roof.finish != .glass, roof.finish != .planted {
             roofFittings(roof,front)
         }
+        if let band = wall.roofBand(plan) {
+            rows(first..<band.lowerBound)
+            facadePanel(0,width,plan.floorBase(band.lowerBound),plan.floorBase(band.upperBound))
+            streetArt()
+            rows(band.upperBound..<plan.floors)
+        } else {
+            rows(first..<plan.floors)
+        }
+    }
+
+    private func rows(_ range: Range<Int>) {
+        guard !range.isEmpty else { return }
+        let first = range.lowerBound, end = range.upperBound
+        let base = plan.floorBase(first), top = plan.floorBase(end)
         for run in wall.runs {
             let l = run.left, r = run.right, n = run.count
             if n==0 {
-                facadePanel(l,r,base,plan.top)
+                facadePanel(l,r,base,top)
             } else if detail == .skyline {
                 let image = plan.facadeImage, grid = image.fit.grid
-                let origin = plan.facadeOrigin(for:image)
+                let origin = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-end))
                 let split = first == 0 && plan.streetHeight != plan.storey
-                let rows = Float(plan.floors - (split ? 1 : first))
+                let rows = Float(end - (split ? 1 : first))
                 let bottom = split ? plan.floorBase(1) : base
-                panel(shell,image.wallSlot,l,r,bottom,plan.top,0,Vec(Float(n),rows)/grid,origin/grid)
+                panel(shell,image.wallSlot,l,r,bottom,top,0,Vec(Float(n),rows)/grid,origin/grid)
                 if split {
                     panel(shell,image.wallSlot,l,r,base,bottom,0,Vec(Float(n),1)/grid,(origin+Vec(0,rows))/grid)
                 }
             } else {
-                for floor in first..<plan.floors { row(run,floor) }
+                for floor in range { row(run,floor) }
             }
         }
     }
