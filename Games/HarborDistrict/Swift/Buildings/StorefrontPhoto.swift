@@ -11,11 +11,6 @@ struct StorefrontPhoto: Equatable {
     var printed: ShopPrint.Face? = nil
     var pixelAspect: Float { sourceAspect*size.y/size.x }
 
-    static let arcade = Self(name:"restaurant_window",slot:CityMesh.storefrontStart,
-                             frame:[2,3,254,254],glass:[28,104,228,246],sourceAspect:512/733.0,size:[256,256])
-    static let white = Self(name:"shop_front3",slot:CityMesh.storefrontStart+2,
-                            frame:[153,128,254,254],glass:[176,147,244,225],sourceAspect:1024/762.0,size:[256,256])
-    static let standalone: [Self] = [.arcade,.white]
     static let street = ArchitectureCatalog.shared.bays.enumerated().compactMap { i,bay -> Self? in
         guard bay.kind == .shop else { return nil }
         return Self(name:bay.name,slot:CityMesh.bayStart+i,frame:bay.frame!,glass:bay.glass!,
@@ -98,7 +93,7 @@ extension RegionalBuilding {
     func storefrontPhoto(at index: Int, trade: String = "") -> StorefrontPhoto {
         let photos: [StorefrontPhoto]
         if use == .hotel || style == .villa {
-            photos = StorefrontPhoto.standalone
+            photos = StorefrontPhoto.byTrade["entrance"]!
         } else {
             photos = StorefrontPhoto.byTrade[trade.lowercased()] ?? StorefrontPhoto.street
         }

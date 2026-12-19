@@ -1,28 +1,46 @@
-"""Verify the shared shop photo library and its source proportions."""
+"""Verify the mapping from measured source pixels to complete street bays."""
 import csv
 from pathlib import Path
-import sys
 from PIL import Image
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'Tools/Textures'))
-from pack_storefronts import OUT, FRAMES, BAYS, LIBRARY, size
+root = Path(__file__).resolve().parents[1]
+sheets = root/'Art/BuildingSheets'
+tools = root/'Tools/Textures'
+
+
+def rows(path):
+    with path.open() as stream:
+        return list(csv.DictReader(stream))
 
 
 def check_photos():
-    with (OUT/'sizes.csv').open() as stream:
-        rows = list(csv.DictReader(stream))
-    paths = {Path(row['file']) for row in rows}
-    assert len(paths) == len(rows)
-    assert paths == {Path(group)/(Path(name).stem+'.jpg') for group,names in LIBRARY.items() for name in names}
-    assert all((FRAMES/(name+'.jpg')).is_file() for name in BAYS)
-    assert {p for p in paths if p.stem not in BAYS} == {p.relative_to(OUT) for p in OUT.rglob('*.jpg')}
-    for row in rows:
-        path = Path(row['file'])
-        file = FRAMES/path.name if path.stem in BAYS else OUT/path
-        with Image.open(file) as image:
-            image.load()
-            assert image.size == (int(row['width']),int(row['height']))
-            assert image.size == size(int(row['source_width']),int(row['source_height']))
+    names = set()
+    for name in ('street','shops','narrow','wide'):
+        source = 'ground-floors' if name=='street' else name
+        raw = rows(tools/(source+'.csv'))
+        cells = rows(sheets/(name+'.csv'))
+        assert len(raw)==len(cells)
+        for row,cell in zip(raw,cells):
+            key = row['file']
+            assert key not in names
+            names.add(key)
+            for field in ('file','kind','trades','sign'):
+                assert row.get(field,'')==cell[field], key
+            with Image.open(root/'Data/Architecture'/(key+'.jpg')) as image:
+                image.load()
+                w,h = image.size
+            l,t,r,b = map(int,row['bounds'].split(':'))
+            assert 0<=l<r and 0<=t<b
+            if row.get('sign'):
+                assert (w,h) in ((256,256),(512,256))
+                assert abs((r-l)/(b-t)-w/h)<0.05, key
+            for field in ('outer','opening'):
+                coords = []
+                for i,value in enumerate(filter(None,row[field].split(':'))):
+                    start,end,span = (l,r,w) if i%2==0 else (t,b,h)
+                    assert start<=int(value)<=end, key
+                    coords.append(str(round((int(value)-start)*(span/(end-start)))))
+                assert ':'.join(coords)==cell[field], key
 
 
 if __name__=='__main__':

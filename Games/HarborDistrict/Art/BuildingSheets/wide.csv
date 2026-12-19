@@ -1,0 +1,17 @@
+file,kind,outer,opening,trades,sign
+jacks,shop,183:2:505:255,199:99:489:187,restaurant|diner,0:2
+bite,shop,7:2:394:255,23:124:378:195,fast food|burger,1:8
+freshmart,shop,2:2:149:255,19:89:133:247,market|supermarket,4:6
+basket,shop,101:2:309:255,118:75:293:193,market|supermarket|greengrocer,4:7
+copyquick,shop,1:2:419:255,16:94:403:235,copy center,4:0
+uniontap,shop,104:2:407:255,120:65:391:177,bar|pub,5:6
+breadbox,shop,314:2:500:255,330:73:484:202,bakery,5:2
+careplus,shop,160:2:510:255,176:110:493:228,pharmacy,4:5
+hollis,shop,90:2:414:255,106:75:398:194,music,2:8
+arcade,shop,119:2:505:255,135:72:489:217,video|video rental,2:10
+fulton,shop,19:2:267:255,35:76:251:199,hardware,2:9
+bennys,shop,307:2:496:255,323:79:479:213,bicycle,2:13
+wexlers,shop,95:2:490:255,112:81:474:222,clothes|second hand,2:4
+blueplate,shop,5:2:420:255,21:84:404:203,diner|restaurant,0:13
+subcity,shop,2:2:245:255,19:92:229:177,sandwich|deli,5:13
+pats,shop,238:2:337:255,254:95:321:184,pub|bar,5:8

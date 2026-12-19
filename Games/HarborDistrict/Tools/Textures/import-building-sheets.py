@@ -61,10 +61,9 @@ def elevations(files):
         writer.writerows(fits)
 
 
-def ground(paths, name, measurements, columns, rows):
-    images = [Image.open(path).convert('RGB') for path in paths]
-    sheet = Image.new('RGB',(1024,1024))
-    width,height = sheet.width//columns,sheet.height//rows
+def ground(path, name, measurements, columns, rows, width, height):
+    image = Image.open(path).convert('RGB')
+    sheet = Image.new('RGB',(columns*width,rows*height))
     entries = records(measurements)
     assert len(entries)==columns*rows
     with (output/(name+'.csv')).open('w',newline='') as stream:
@@ -72,7 +71,6 @@ def ground(paths, name, measurements, columns, rows):
         writer.writerow(('file','kind','outer','opening','trades','sign'))
         for i,row in enumerate(entries):
             box = tuple(map(int,row['bounds'].split(':')))
-            image = images[int(row.get('source',0))]
             assert 0<=box[0]<box[2]<=image.width and 0<=box[1]<box[3]<=image.height
             tile = image.crop(box)
             def local(field):
@@ -101,10 +99,11 @@ def windows(path):
 
 if __name__=='__main__':
     if len(sys.argv)!=10:
-        sys.exit('Usage: import-building-sheets.py poor mid rich industrial street windows shops named extra')
+        sys.exit('Usage: import-building-sheets.py poor mid rich industrial street windows shops narrow wide')
     output.mkdir(parents=True,exist_ok=True)
     elevations(sys.argv[1:5])
-    ground(sys.argv[5:6],'street','ground-floors.csv',2,4)
+    ground(sys.argv[5],'street','ground-floors.csv',2,4,512,256)
     windows(sys.argv[6])
-    ground(sys.argv[7:8],'shops','shops.csv',4,8)
-    ground(sys.argv[8:10],'named','named.csv',4,8)
+    ground(sys.argv[7],'shops','shops.csv',4,8,256,128)
+    ground(sys.argv[8],'narrow','narrow.csv',4,4,256,256)
+    ground(sys.argv[9],'wide','wide.csv',4,4,512,256)

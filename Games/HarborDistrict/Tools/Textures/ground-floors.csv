@@ -3,7 +3,7 @@ market,shop,1:1:626:316,50:10:470:313,68:85:450:267,market|supermarket
 bakery,shop,628:1:1253:316,676:10:1106:313,692:87:1085:270,bakery|pastry|coffee
 retail,shop,1:320:626:627,44:324:476:625,56:396:461:588,department store|variety store
 books,shop,628:320:1253:627,668:324:1105:625,683:396:1086:582,books
-boutique,shop,1:629:626:937,42:637:473:935,61:709:452:895,clothes|jewelry|watches
-lobby,shop,628:629:1253:937,670:638:1097:935,684:705:1081:913,real estate|bank
+boutique,shop,1:629:626:937,42:637:473:935,61:709:452:895,clothes|jewelry|watches|entrance
+lobby,shop,628:629:1253:937,670:638:1097:935,684:705:1081:913,real estate|bank|entrance
 loading,shutter,1:942:626:1253,,60:1012:564:1250,
 service,service,628:940:1253:1253,,795:1012:1088:1250,

@@ -72,7 +72,7 @@ def facade(image, output, name, fit):
 
 def split_sheet(name, columns, rows, entries):
     with Image.open(sheets/(name+'.png')) as image:
-        assert image.size==(1024,1024) and len(entries)==columns*rows
+        assert image.width%columns==image.height%rows==0 and len(entries)==columns*rows
         w,h = image.width//columns,image.height//rows
         for i,entry in enumerate(entries):
             x,y = i%columns*w,i//columns*h
@@ -90,39 +90,29 @@ def upper_floors(output):
             yield dict(entry,family=family,source=family+'.png')
 
 
-def storefront_sizes():
-    return {Path(p['file']).stem:(int(p['width']),int(p['height']))
-            for p in records(game/'Art/Storefronts/sizes.csv')
-            if Path(p['file']).parent.name=='Shopfronts'}
-
-
-def street_photo(image, row, reference, output, size):
-    name,kind = row['file'],row['kind']
-    def rect(field, size):
-        x,y,r,b = map(int,row[field].split(':'))
-        sx,sy = size[0]/reference[0],size[1]/reference[1]
-        return x*sx,y*sy,r*sx,b*sy
-
-    # Keep every shopfront intact. Only individual mesh parts use the
-    # measured rectangles, including shutters cut into a larger shop.
-    if size:
-        tile = image.resize(size,Image.Resampling.LANCZOS)
-        entry = save(tile,output,name)
-        a,t,c,d = rect('opening',size)
-        opening = [math.floor(a),math.floor(t),math.ceil(c),math.ceil(d)]
-        if kind=='shop':
-            x,y,r,b = rect('outer',size)
-            assert x<a<c<r and y<t<d<b
-            entry.update(aspect=image.width/image.height,glass=opening,frame=[x,y,r,b])
-        else:
-            entry['opening'] = opening
+def street_photo(tile, row, output):
+    entry = save(tile,output,row['file'])
+    entry['kind'] = row['kind']
+    opening = list(map(int,row['opening'].split(':')))
+    if row['kind']=='shop':
+        frame = list(map(int,row['outer'].split(':')))
+        entry.update(aspect=tile.width/tile.height,glass=opening,frame=frame)
     else:
-        assert kind!='shop'
-        box = rect('outer' if kind=='panel' else 'opening',image.size)
-        tile = image.resize((256,256),Image.Resampling.LANCZOS,box=box)
-        entry = save(tile,output,name)
-    entry['kind'] = kind
+        entry['opening'] = opening
     return entry
+
+
+def wall_panels(output, source):
+    # Measurements use a 128 px reference square for the full source image.
+    for row in records(tools/'urban-street.csv'):
+        name = row['file']
+        if source:
+            with Image.open(source/(name+'.png')) as image:
+                box = tuple(int(v)*image.size[i%2]/128 for i,v in enumerate(row['outer'].split(':')))
+                panel = image.convert('RGB').resize((256,256),Image.Resampling.LANCZOS,box=box)
+                save(panel,output,name)
+        with Image.open(output/(name+'.jpg')) as image:
+            yield dict(name=name,size=image.size,quality=quality,kind='panel')
 
 
 # Separate cookers supply these sheets and tiled finishes. The five material
@@ -131,8 +121,6 @@ shared = [
     dict(name=name, size=[512,512], quality=90, loadedSize=[256,256])
     for name in ('concrete_floor_02','concrete_wall_006','metal_plate_02','plastered_wall_02','red_brick_03')
 ] + [
-    dict(name='restaurant_window', size=[256,256], quality=93),
-    dict(name='shop_front3', size=[256,256], quality=93),
     dict(name='doors', size=[256,512], quality=94, cells=16),
     dict(name='panes', size=[512,512], quality=95, cells=64),
     dict(name='rooms', size=[512,512], cells=32),
@@ -153,26 +141,11 @@ def write_catalog(output, facades, bays, panels):
 def pack(output, source=None):
     output.mkdir(parents=True,exist_ok=True)
     facades = list(upper_floors(output))
-    if source is None:
-        # Updating the original art needs no external photo cache.
-        catalog = json.loads((output/'catalog.json').read_text())
-        bays = [bay for bay in catalog['bays'] if 'source' not in bay]
-        panels = catalog['panels']
-    else:
-        storefronts = storefront_sizes()
-        photos = records(game/'Art/UrbanTextures/sizes.csv')
-        refs = {Path(p['file']).stem:(int(p['width']),int(p['height'])) for p in photos}
-        bays,panels = [],[]
-        for row in records(tools/'urban-street.csv'):
-            if row['kind']=='reference':
-                continue
-            name = row['file']
-            with Image.open(source/(name+'.png')) as image:
-                entry = street_photo(image.convert('RGB'),row,refs[name],output,storefronts.get(name))
-            (panels if row['kind']=='panel' else bays).append(entry)
-    for name,cols,rows in [('street',2,4),('shops',4,8),('named',4,8)]:
+    panels = list(wall_panels(output,source))
+    bays = []
+    for name,cols,rows in [('street',2,4),('shops',4,8),('narrow',4,4),('wide',4,4)]:
         for row,tile in split_sheet(name,cols,rows,records(sheets/(name+'.csv'))):
-            entry = street_photo(tile,row,tile.size,output,tile.size)
+            entry = street_photo(tile,row,output)
             if row['trades']:
                 entry['trades'] = row['trades'].split('|')
             if row['sign']:
