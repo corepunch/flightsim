@@ -1,24 +1,38 @@
 import Foundation
 import simd
 
-/// Street-facing glass crops from pack_storefronts.py. Keep signs and
-/// reflections upright with a margin between neighbouring mip samples.
-private enum ShopDisplay {
-    static func fit(_ bay: WindowBay,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
-        let options: [Int]
-        switch kind {
-        case .dining: options = [0,1,2,4]
-        case .bakery: options = [0,2,1]
-        case .retail: options = [3,4,2]
-        case .hotel: options = [6,7]
-        case .services: options = [7,4,3]
-        }
-        let cell = bay.layout>=12 ? 5 : options[seed%options.count]
-        let ratio = bay.rect.width/bay.rect.height
-        let grid = Vec(4,2)
-        let size = Vec(-min(1,ratio),min(1,1/ratio))*0.96/grid
+/// The first wall vertex is on the viewer's right. Keep all samples
+/// inside their cell so adjacent signs stay out of the filtered image.
+enum ShopDisplay {
+    static let darkGlass = 17
+
+    static func uv(_ cell: Int, crop: Vec = .one) -> (size: Vec,origin: Vec) {
+        let grid = Vec(4,8)
+        let size = Vec(-1,1)*crop*0.96/grid
         let center = (Vec(Float(cell%4),Float(cell/4))+0.5)/grid
         return (size,center-size*0.5)
+    }
+
+    static func fit(_ bay: WindowBay,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
+        let options: [Int]
+        if bay.layout>=12 {
+            // Preserve the full threshold and transom. Side doors include a sidelight.
+            switch bay.layout {
+            case 12: options = kind == .hotel ? [22,6] : [5,6,13,14]
+            case 13: options = kind == .hotel ? [21,23,15] : [7,15,21]
+            default: options = [23,15]
+            }
+            return uv(options[seed%options.count])
+        }
+        switch kind {
+        case .dining: options = [0,1,2,4,16]
+        case .bakery: options = [0,2,1,4,12]
+        case .retail: options = [3,8,10,11,4]
+        case .hotel: options = [18,19,20,12]
+        case .services: options = [9,3,8,12,11]
+        }
+        let ratio = bay.rect.width/bay.rect.height
+        return uv(options[seed%options.count],crop:[min(1,ratio),min(1,1/ratio)])
     }
 }
 
@@ -86,11 +100,10 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        let printUV = display.map { shop in
-            // Advance through related panes in street order, independently
-            // of the interior atlas and the tessellation of the glass.
-            ShopDisplay.fit(bay,kind:shop.kind,seed:plan.seed+displayIndex)
-        }
+        // A surveyed hotel lobby can have glazed openings without a named tenant.
+        let lobby = ground && plan.use == .hotel && (1...14).contains(layout)
+        let kind = display?.kind ?? (lobby ? .hotel : nil)
+        let printUV = kind.map { ShopDisplay.fit(bay,kind:$0,seed:plan.seed+displayIndex) }
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
             if let (size,origin) = printUV {
                 // The photo uses plain vertex lighting. Only the reflective
@@ -139,7 +152,7 @@ extension ElevationBuilder {
 
         // Respect surveyed clearance on thin walls and on adjacent corners.
         // Leave the photographic backing in shadow behind the reflective sheet.
-        let gap: Float = display == nil ? 0.24 : 0.025
+        let gap: Float = printUV == nil ? 0.24 : 0.025
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         lining(bay.cut(depth:reveal-z),batch,material,at:z,

@@ -2,7 +2,6 @@
 from pathlib import Path
 import argparse
 import hashlib
-from io import BytesIO
 import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -53,25 +52,48 @@ def pack(archive):
         (OUT/'sizes.csv').write_text('\n'.join(records)+'\n')
 
 
-# Glass only, excluding fascia, masonry and door frames. Coordinates use
-# the sizes.csv review images. Sample the full-resolution originals once.
+# Two rows per finish in ShopDisplay order. Source rectangles are in PNG
+# pixels. Fit glazing to a square and preserve whole door leaves and shutters.
 DISPLAYS = (
-    (11,(164,91,265,239)), (11,(295,91,464,239)), (9,(40,169,141,248)),
-    (9,(292,100,465,246)), (14,(27,99,82,191)), (8,(127,153,158,198)),
-    (10,(329,80,463,212)), (12,(26,78,171,226)),
+    # Poor: lunch counters, reflected shop glass and older shop doors.
+    ('shop_front11',(328,186,530,488)), ('shop_front11',(590,186,928,488)),
+    ('shop_front14',(108,336,328,649)), ('shop_front12',(104,224,684,649)),
+    ('shop_front15',(410,251,931,648)), ('shop_front15',(124,249,316,802)),
+    ('shop_front12',(762,210,957,725)), ('shop_front5',(337,140,677,555)),
+    # Mid: merchandise, service notices and painted doors.
+    ('shop_front9',(584,178,930,437)), ('shop_front3',(711,440,966,668)),
+    ('shop_front2',(266,303,569,605)), ('shop_front2',(608,300,910,605)),
+    ('shop_front10',(658,126,926,333)), ('door_shop',None),
+    ('shop_front2',(74,298,246,767)), ('shop_front10',(355,151,628,402)),
+    # Rich: arched windows, stone lobbies and glazed entrances.
+    ('restaurant_window',(55,285,449,704)), ('shop_front8',(508,588,632,761)),
+    ('building_lb1',(98,267,420,766)), ('building_lb1',(594,267,915,766)),
+    ('shopfront_neon',(387,389,704,771)), ('doors_multi',(266,28,758,675)),
+    ('door_iron_curly_bars',None), ('doors_multi',None),
+    # Industrial: roll-up and sliding garage doors, then service entries.
+    ('shutters_large1',None), ('shutters_large3',None),
+    ('shutters_large4',None), ('shutters_large_dirty',None),
+    ('doors_metal_sliding',None), ('building_front8',(184,431,1227,1516)),
+    ('doors_rough_stone',None), ('door_wood_keypad',None),
 )
 
 
 def display_atlas(archive):
-    sheet = Image.new("RGB",(1024,512))
+    sheet = Image.new("RGB",(1024,2048))
     with ZipFile(archive) as source:
-        for cell,(number,rect) in enumerate(DISPLAYS):
-            path = f'buildings-apartments-shopfronts-shutters/shop_front{number}.png'
-            with Image.open(BytesIO(source.read(path))) as photo:
-                scale = tuple(a/b for a,b in zip(photo.size,size(*photo.size)))
-                box = tuple(round(v*s) for v,s in zip(rect,scale*2))
-                pane = ImageOps.fit(photo.crop(box).convert("RGB"),(256,256),Image.Resampling.LANCZOS)
-                sheet.paste(pane,(cell%4*256,cell//4*256))
+        for cell,(name,rect) in enumerate(DISPLAYS):
+            path = f'buildings-apartments-shopfronts-shutters/{name}.png'
+            file = (source.open(path) if path in source.namelist() else
+                    (archive.parent/'Facades/Entrances'/(name+'.png')).open('rb'))
+            with file, Image.open(file) as photo:
+                if rect:
+                    assert 0<=rect[0]<rect[2]<=photo.width and 0<=rect[1]<rect[3]<=photo.height, name
+                crop = photo.crop(rect).convert("RGB")
+                if cell%8<5 and cell<24:
+                    tile = ImageOps.fit(crop,(256,256),Image.Resampling.LANCZOS)
+                else:
+                    tile = crop.resize((256,256),Image.Resampling.LANCZOS)
+                sheet.paste(tile,(cell%4*256,cell//4*256))
     return sheet
 
 

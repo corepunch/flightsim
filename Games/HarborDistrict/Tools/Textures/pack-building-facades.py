@@ -7,21 +7,27 @@ from PIL import Image, ImageChops
 # Source bounds follow pier and floor centres. Negative coordinates wrap
 # an already periodic texture to put the first seam between openings.
 tiles = [
-    ('dock', 'building_dock_apartments', (19, 97, 1581, 960), (1024, 512)),
-    ('buff', 'building_office7', (24, 28, 994, 748), (512, 512)),
-    ('ribbon', 'building_office8', (-1, -8, 511, 504), (512, 512)),
-    ('steel', 'building_office9', (0, 0, 1024, 617), (1024, 512)),
-    ('mill', 'building_office11', (9, -18, 1015, 841), (512, 512)),
-    ('bronze', 'building_mirrored', (126, 52, 899, 1395), (512, 1024)),
-    ('claret', 'apartments2-2', (375, 14, 649, 728), (256, 512)),
-    ('pebble', 'apartments4', (171, 53, 853, 863), (512, 512)),
-    ('terrace', 'apartments5', (0, 83, 1024, 1167), (512, 1024)),
-    ('gallery', 'apartments7', (55, 119, 969, 1463), (512, 1024)),
-    ('balcony', 'apartments8', (27, 105, 997, 889), (512, 1024)),
-    ('inlay', 'apartments9', (197, 10, 871, 719), (512, 512)),
-    ('blinds', 'building_windows_01', (-15, -47, 1009, 1243), (1024, 1024)),
-    ('cream', 'my16wins5', (0, -20, 1024, 1004), (512, 512)),
-    ('loggia', 'balkons1', (0, -32, 1024, 992), (512, 512)),
+    ('PoorHouse/concrete', 'building_office10', (0, 10, 1024, 1169), (512, 512)),
+    ('PoorHouse/gallery', 'apartments7', (55, 119, 969, 1463), (512, 1024)),
+    ('PoorHouse/loggia', 'balkons1', (0, -32, 1024, 992), (512, 512)),
+    ('PoorHouse/pebble', 'apartments4', (171, 53, 853, 863), (512, 512)),
+    ('PoorHouse/slate', 'apartment_block6', (198, 93, 411, 932), (256, 1024)),
+    ('MidHouse/balcony', 'apartments8', (27, 105, 997, 889), (512, 1024)),
+    ('MidHouse/blinds', 'building_windows_01', (-15, -47, 1009, 1243), (1024, 1024)),
+    ('MidHouse/buff', 'building_office7', (24, 28, 994, 748), (512, 512)),
+    ('MidHouse/claret', 'apartments2-2', (375, 14, 649, 728), (256, 512)),
+    ('MidHouse/court', 'apartments1', (0, -17, 415, 644), (512, 512)),
+    ('MidHouse/cream', 'my16wins5', (0, -20, 1024, 1004), (512, 512)),
+    ('MidHouse/inlay', 'apartments9', (197, 10, 871, 719), (512, 512)),
+    ('MidHouse/jade', 'building_office3', (0, 127, 1024, 967), (512, 512)),
+    ('MidHouse/terrace', 'apartments5', (0, 83, 1024, 1167), (512, 1024)),
+    ('RichHouse/bronze', 'building_mirrored', (126, 52, 899, 1395), (512, 1024)),
+    ('RichHouse/dock', 'building_dock_apartments', (19, 97, 1581, 960), (1024, 512)),
+    ('RichHouse/limestone', 'building_liver', (0, 195, 512, 809), (512, 512)),
+    ('RichHouse/ribbon', 'building_office8', (-1, -8, 511, 504), (512, 512)),
+    ('Industrial/graphite', 'building_jmu2', (177, -11, 848, 556), (512, 512)),
+    ('Industrial/mill', 'building_office11', (9, -18, 1015, 841), (512, 512)),
+    ('Industrial/steel', 'building_office9', (0, 0, 1024, 617), (1024, 512)),
 ]
 
 
@@ -46,7 +52,9 @@ def pack(source, output):
             assert right-left <= image.width and bottom-top <= image.height
             tile = ImageChops.offset(image.convert('RGB'), -left, -top)
             tile = tile.crop((0, 0, right-left, bottom-top)).resize(size, Image.Resampling.LANCZOS)
-            join_edges(tile).save(output / (name+'-facade.jpg'), quality=93, subsampling=0)
+            path = output / (name+'-facade.jpg')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            join_edges(tile).save(path, quality=93, subsampling=0)
 
 
 if __name__ == '__main__':
