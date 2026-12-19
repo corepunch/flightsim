@@ -15,7 +15,18 @@ import andromeda_wip as kit
 
 
 class AndromedaWIP(unittest.TestCase):
-    def test_only_simulator_or_physical_development_variant_can_select_pack(self):
+    def test_mac_requires_an_explicit_external_study_directory(self):
+        registration = (GAME/"Game/SignalBreachRegister.m").read_text()
+        depot = (GAME/"Native/BreachDepot.m").read_text()
+        path = (GAME/"Game/BreachStudyPath.h").read_text()
+        self.assertIn('indexOfObject:@"--breach-study"', path)
+        self.assertIn('index == NSNotFound || index + 1 >= args.count', path)
+        self.assertIn('study = BreachMacStudyRoot() != nil', registration)
+        self.assertIn('return BreachMacStudyRoot() != nil', depot)
+        self.assertIn('return BreachMacStudyRoot();', depot)
+        self.assertIn('BreachEffectLight.m', (GAME/"Tools/bake-depot.py").read_text())
+
+    def test_ios_study_requires_simulator_or_physical_development_variant(self):
         source = (GAME/"Native/BreachDepot.m").read_text()
         mode=(GAME/"Native/BreachMode.m").read_text()
         self.assertRegex(source, r'#if BREACH_STUDY_ENABLED\s+BOOL BreachDepotStudyRequested')

@@ -12,8 +12,8 @@ and emits the iPhone icon PNG.
 ## Tactics prototype
 
 [Mode registration](Game/SignalBreachRegister.m) selects
-[BreachTacticsMode](Native/BreachTacticsMode.m) only for the opted-in Cold
-Return simulator process or dedicated iPhone development target. The regular
+[BreachTacticsMode](Native/BreachTacticsMode.m) for an opted-in Cold Return
+Mac or simulator process or the dedicated iPhone development target. The regular
 real-time product is unchanged. Set `--breach-realtime` to play the same
 staged Cold Return scene with the real-time rules.
 
@@ -149,7 +149,22 @@ The Signal Breach rules check covers normal and special drops, collection,
 empty-wallet rejection, successful purchases, and the effect of upgrades on
 lock range and hit damage.
 
-## Local simulator material study
+## Local Mac and simulator material study
+
+On macOS, [`BreachMacStudyRoot()`](Game/BreachStudyPath.h) reads the staged
+directory from `--breach-study <directory>`. Omit the option for the stock game.
+Run `make macos GAME=SignalBreach` and use the [offline gameplay capture](../../CONSOLE.md#offline-mac-gameplay-capture)
+with the existing local pack to review the squad.
+
+```sh
+build/SignalBreach.app/Contents/MacOS/KestrelFrontier --render-play 1350 2160 8 1 \
+  --breach-study Games/SignalBreach/Art/LocalWIP/Andromeda-v1 > squad.bgra
+```
+
+For the shoulder camera, append `--breach-tactics-inspect-shot <marine> <enemy>`
+before the redirect. [`initWithRefresh:size:`](Native/BreachTacticsMode.m)
+uses one-based unit numbers in map order and calls `shotViewFrom:to:board:`
+without spending AP. An obstructed shot keeps the board view.
 
 [The Andromeda importer](Tools/andromeda_wip.py) binds an explicit list of
 local source tiles to the shared Signal Breach material keys. This branch

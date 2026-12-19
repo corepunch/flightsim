@@ -2,6 +2,7 @@
 #import "BreachDepotMesh.h"
 #import "BreachDepotServices.h"
 #import "../Game/BreachRules.h"
+#import "../Game/BreachStudyPath.h"
 #import "Shared.h"
 #import <SpriteKit/SpriteKit.h>
 #import <CoreText/CoreText.h>
@@ -108,7 +109,9 @@ static NSURL *DepotImage(NSString *name) {
 // Never inspect the filesystem for the study unless the developer opted in.
 #if BREACH_STUDY_ENABLED
 BOOL BreachDepotStudyRequested(void) {
-#if defined(COLD_RETURN_DEVICE_DEVELOPMENT)
+#if TARGET_OS_OSX
+    return BreachMacStudyRoot() != nil;
+#elif defined(COLD_RETURN_DEVICE_DEVELOPMENT)
     // An incorrectly signed/private binary must show unavailable, not Relay.
     return YES;
 #else
@@ -117,6 +120,9 @@ BOOL BreachDepotStudyRequested(void) {
 }
 
 static NSURL *DepotStudyRoot(void) {
+#if TARGET_OS_OSX
+    return BreachMacStudyRoot();
+#else
 #if defined(COLD_RETURN_DEVICE_DEVELOPMENT)
     const NSSearchPathDirectory directory=NSLibraryDirectory;
 #else
@@ -124,6 +130,7 @@ static NSURL *DepotStudyRoot(void) {
 #endif
     NSURL *support=[NSFileManager.defaultManager URLsForDirectory:directory inDomains:NSUserDomainMask].firstObject;
     return [support URLByAppendingPathComponent:@"Andromeda-v1" isDirectory:YES];
+#endif
 }
 
 NSDictionary *BreachDepotStudyPlan(void) {

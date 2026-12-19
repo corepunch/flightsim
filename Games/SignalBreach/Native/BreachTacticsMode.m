@@ -255,6 +255,22 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
             [self placeCamera];
         }
     }
+#if TARGET_OS_OSX
+    // Use the combat camera for a still without firing or advancing a turn.
+    NSUInteger shot=[args indexOfObject:@"--breach-tactics-inspect-shot"];
+    if ([args containsObject:@"--render-play"] && shot!=NSNotFound && shot+2<args.count) {
+        NSInteger marine=[args[shot+1] integerValue], target=[args[shot+2] integerValue];
+        if (marine>0 && marine<=_game.unitCount && !_game.units[marine-1].enemy &&
+            target>0 && target<=_game.unitCount && _game.units[target-1].enemy) {
+            [self selectUnit:(int)marine-1];
+            _focus=[self followPointForUnit:_selected];
+            [self highlight];
+            [self layout];
+            _shownCamera=[self shotViewFrom:_selected to:(int)target-1 board:_shownCamera];
+            [_refresh setCamera:_shownCamera];
+        }
+    }
+#endif
 #endif
     return self;
 }
