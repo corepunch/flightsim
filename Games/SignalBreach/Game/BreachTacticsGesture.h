@@ -1,0 +1,27 @@
+#ifndef BREACH_TACTICS_GESTURE_H
+#define BREACH_TACTICS_GESTURE_H
+
+#include <math.h>
+
+typedef enum {
+    BreachFacingNone=-1, BreachFacingSouth, BreachFacingEast, BreachFacingNorth, BreachFacingWest,
+} BreachTacticsFacing;
+
+// Resolve the drag in the projected +X/+Z basis, not in screen axes. Grid
+// directions stay usable when the camera rotates or foreshortens the deck.
+static inline BreachTacticsFacing BreachFacingFromDrag(float dx,float dy,float xx,float xy,float zx,float zy) {
+    const float det=xx*zy-xy*zx;
+    if (hypotf(dx,dy)<8 || !isfinite(det) || fabsf(det)<.001f) return BreachFacingNone;
+    const float x=(dx*zy-dy*zx)/det, z=(xx*dy-xy*dx)/det;
+    if (!isfinite(x) || !isfinite(z)) return BreachFacingNone;
+    return fabsf(x)>fabsf(z) ? (x>0?BreachFacingEast:BreachFacingWest) :
+                              (z>0?BreachFacingSouth:BreachFacingNorth);
+}
+
+static inline float BreachZoomDistanceScale(float current,float pinchLog) {
+    if (!isfinite(pinchLog)) return current;
+    // Spreading fingers zooms in. Clamp each event to accommodate a coalesced gesture.
+    return fminf(1.65f,fmaxf(.62f,current*expf(-fminf(1,fmaxf(-1,pinchLog)))));
+}
+
+#endif

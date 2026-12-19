@@ -12,6 +12,9 @@
     UITouch *_screenTouch;
     CGPoint _touchStart, _touchLast;
     BOOL _touchDragged;
+    UIPinchGestureRecognizer *_screenPinch;
+    CGFloat _pinchScale;
+    BOOL _pinching;
 #endif
 }
 
@@ -83,8 +86,8 @@
 
 #if TARGET_OS_IOS
 - (void)resignActive:(NSNotification *)note {
-    if (_screenTouch) [_input.pointer push:(PointerEvent){ .kind = PointerEventCancel }];
-    _screenTouch = nil;
+    if (_screenTouch || _pinching) [_input.pointer push:(PointerEvent){ .kind = PointerEventCancel }];
+    _screenTouch = nil; _pinching = NO;
     [_input setApplicationActive:NO];
 }
 
@@ -95,7 +98,8 @@
 
 - (void)setOverlayScene:(SKScene *)scene {
 #if TARGET_OS_IOS
-    _screenTouch = nil;
+    _screenTouch = nil; _pinching = NO;
+    [self configureScreenPinch:scene];
 #else
     [self sizeOverlayScene:scene];
 #endif
@@ -164,12 +168,40 @@
     [_input.pointer push:(PointerEvent){ kind, [self fractionForPoint:point], delta }];
 }
 
+- (void)configureScreenPinch:(SKScene *)scene {
+    BOOL enabled = [scene conformsToProtocol:@protocol(ScreenInput)] &&
+        [scene respondsToSelector:@selector(pointerMagnify:at:)];
+    if (!_screenPinch && enabled) {
+        _screenPinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(screenPinch:)];
+        _screenPinch.cancelsTouchesInView = YES;
+        [self addGestureRecognizer:_screenPinch];
+    }
+    _screenPinch.enabled = enabled;
+    self.multipleTouchEnabled = enabled;
+}
+- (void)screenPinch:(UIPinchGestureRecognizer *)pinch {
+    switch (pinch.state) {
+        case UIGestureRecognizerStateBegan:
+            if (_screenTouch) [_input.pointer push:(PointerEvent){.kind=PointerEventCancel}];
+            _screenTouch=nil; _pinching=YES; _pinchScale=1;
+            break;
+        case UIGestureRecognizerStateChanged:
+            if (!_pinching) return;
+            break;
+        default: _pinching=NO; return;
+    }
+    if (!isfinite(pinch.scale) || pinch.scale<=0) return;
+    const CGFloat delta=log(pinch.scale/_pinchScale);
+    _pinchScale=pinch.scale;
+    [self push:PointerEventMagnify at:[pinch locationInView:self] delta:delta];
+}
+
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (![self screenShown]) {
         [super touchesBegan:touches withEvent:event];
         return;
     }
-    if (_screenTouch) return;
+    if (_screenTouch || _pinching) return;
     _screenTouch = touches.anyObject;
     _touchStart = _touchLast = [_screenTouch locationInView:self];
     _touchDragged = NO;
@@ -199,7 +231,8 @@
     _screenTouch = nil;
     CGPoint point = [touch locationInView:self];
     [self push:PointerEventUp at:point delta:0];
-    if (_touchDragged || ![self screenShown] || !CGRectContainsPoint(self.bounds, point)) return;
+    if (_touchDragged || (_screenPinch.enabled && PointDistance(point,_touchStart)>=8) ||
+        ![self screenShown] || !CGRectContainsPoint(self.bounds, point)) return;
     [self push:PointerEventClick at:point delta:0];
 }
 

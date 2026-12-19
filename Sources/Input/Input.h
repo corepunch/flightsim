@@ -66,6 +66,7 @@ typedef NS_ENUM(int, PointerEventKind) {
     PointerEventUp,
     PointerEventCancel,
     PointerEventScrollHorizontal, // + scrolls content left
+    PointerEventMagnify,          // delta is the log of the incremental pinch scale
 };
 
 typedef struct {
@@ -82,6 +83,9 @@ typedef struct {
 - (void)pointerClick:(CGPoint)at;
 - (void)pointerScroll:(CGFloat)delta at:(CGPoint)at;
 - (void)pointerScrollHorizontally:(CGFloat)delta at:(CGPoint)at;
+- (void)pointerMagnify:(CGFloat)delta at:(CGPoint)at;
+// The default Mac policy clicks on mouse-down; drag-sensitive screens opt into release.
+- (BOOL)pointerDefersClickUntilRelease;
 - (void)pointerDrag:(CGPoint)at;
 - (void)pointerUp:(CGPoint)at;
 - (void)pointerCancel;
@@ -100,6 +104,9 @@ static inline void ScreenInputDeliver(id screen, PointerEvent e) {
         case PointerEventUp: if ([s respondsToSelector:@selector(pointerUp:)]) [s pointerUp:e.at]; break;
         case PointerEventScrollHorizontal:
             if ([s respondsToSelector:@selector(pointerScrollHorizontally:at:)]) [s pointerScrollHorizontally:e.delta at:e.at];
+            break;
+        case PointerEventMagnify:
+            if ([s respondsToSelector:@selector(pointerMagnify:at:)]) [s pointerMagnify:e.delta at:e.at];
             break;
         case PointerEventCancel: if ([s respondsToSelector:@selector(pointerCancel)]) [s pointerCancel]; break;
     }

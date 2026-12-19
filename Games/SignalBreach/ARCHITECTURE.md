@@ -27,6 +27,12 @@ stride. Presentation spends the remainder of each frame across cell
 boundaries without skipping cell centers, and the actor uses separate
 SceneKit animation keys for the incoming and outgoing poses.
 
+Pinch zooms around the point between the fingers. A drag from a reachable
+destination previews a cardinal facing and issues the move on release.
+Only the final cell applies the new yaw; preview and pinch never spend AP.
+A drag from the rest of the board pans. Enemy turns and cover rules do not
+depend on the presentation facing.
+
 [The grid compiler](Tools/cold_return_tactics.py) reads the same expanded
 and folded Cold Return plan that the depot renderer reads. It discretizes the
 walkable deck, tests edges against the actual collision boxes, and snaps

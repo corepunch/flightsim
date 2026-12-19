@@ -7,7 +7,10 @@
 #import <Carbon/Carbon.h>
 #undef EventType
 
-@implementation GameView
+@implementation GameView {
+    NSPoint _deferredClickStart;
+    BOOL _deferredClick, _deferredDrag;
+}
 
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
@@ -21,6 +24,7 @@
 }
 
 - (void)windowLostFocus:(NSNotification *)n {
+    _deferredClick = _deferredDrag = NO;
     if ([self screenShown]) [self.input.pointer push:(PointerEvent){ .kind = PointerEventCancel }];
     [self releaseMouse];
     [self.input releaseAllKeys];
@@ -53,6 +57,7 @@
 - (void)flagsChanged:(NSEvent *)event { [self.input flagsChanged:event]; }
 
 - (void)setOverlaySKScene:(SKScene *)scene {
+    _deferredClick = _deferredDrag = NO;
     if (![scene isKindOfClass:HUD.class] && (!self.input.relativeMouseLook || !scene)) [self releaseMouse];
     [super setOverlaySKScene:scene];
     // A new screen learns where the pointer already rests.
@@ -116,7 +121,19 @@
             delta:-delta * (event.hasPreciseScrollingDeltas ? 1 : 12)];
 }
 
-// A mouse press is a click straight away; screens act on press.
+- (void)magnifyWithEvent:(NSEvent *)event {
+    if (![self screenShown] || ![self.overlaySKScene respondsToSelector:@selector(pointerMagnify:at:)]) {
+        [super magnifyWithEvent:event];
+        return;
+    }
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (CGRectContainsPoint(self.bounds,point) && isfinite(event.magnification) && event.magnification>-1) {
+        if (_deferredClick) _deferredDrag=YES;
+        [self push:PointerEventMagnify at:point delta:log1p(event.magnification)];
+    }
+}
+
+// Most screens click straight away. Drag-sensitive screens defer until mouse-up.
 - (void)mouseDown:(NSEvent *)event {
     if (self.input.relativeMouseLook && self.overlaySKScene) {
         if (!self.input.mouseCaptured) { [self captureMouse]; return; }
@@ -125,8 +142,12 @@
     }
     if ([self screenShown]) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        id<ScreenInput> screen = (id<ScreenInput>)self.overlaySKScene;
+        _deferredClick = [screen respondsToSelector:@selector(pointerDefersClickUntilRelease)] &&
+                         [screen pointerDefersClickUntilRelease];
+        _deferredDrag = NO; _deferredClickStart = p;
         [self push:PointerEventDown at:p delta:0];
-        [self push:PointerEventClick at:p delta:0];
+        if (!_deferredClick) [self push:PointerEventClick at:p delta:0];
         return;
     }
     if (![self.overlaySKScene isKindOfClass:HUD.class]) return;
@@ -135,7 +156,13 @@
 }
 - (void)mouseUp:(NSEvent *)event {
     [self.input setMouseFire:NO];
-    if ([self screenShown]) [self push:PointerEventUp at:[self convertPoint:event.locationInWindow fromView:nil] delta:0];
+    if ([self screenShown]) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        [self push:PointerEventUp at:p delta:0];
+        if (_deferredClick && !_deferredDrag && hypot(p.x-_deferredClickStart.x,p.y-_deferredClickStart.y)<8 &&
+            CGRectContainsPoint(self.bounds,p)) [self push:PointerEventClick at:p delta:0];
+    }
+    _deferredClick = _deferredDrag = NO;
 }
 - (void)rightMouseDown:(NSEvent *)event {
     if ([self.overlaySKScene isKindOfClass:HUD.class]) [self.input queueMouseAction:InputActionSecondary];
@@ -149,7 +176,12 @@
     [self.input mouseMovedByX:event.deltaX y:event.deltaY];
 }
 - (void)mouseDragged:(NSEvent *)event {
-    if ([self screenShown]) [self push:PointerEventDrag at:[self convertPoint:event.locationInWindow fromView:nil] delta:0];
+    if ([self screenShown]) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        if (_deferredClick && !_deferredDrag)
+            _deferredDrag = hypot(p.x-_deferredClickStart.x,p.y-_deferredClickStart.y)>=8;
+        if (!_deferredClick || _deferredDrag) [self push:PointerEventDrag at:p delta:0];
+    }
     [self reportHover:event];
     [self.input mouseMovedByX:event.deltaX y:event.deltaY];
 }

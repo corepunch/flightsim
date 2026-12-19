@@ -1,4 +1,5 @@
 #include "../Game/BreachTactics.h"
+#include "../Game/BreachTacticsGesture.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -308,6 +309,24 @@ static void OrderedDestinations(void) {
     assert(!BreachTacticsInit(&game,&map));
 }
 
+static void Gestures(void) {
+    // A foreshortened, rotated +X/+Z basis as seen from the overhead camera.
+    const float xx=38, xy=5, zx=-12, zy=-24;
+    assert(BreachFacingFromDrag(xx,xy,xx,xy,zx,zy)==BreachFacingEast);
+    assert(BreachFacingFromDrag(-xx,-xy,xx,xy,zx,zy)==BreachFacingWest);
+    assert(BreachFacingFromDrag(zx,zy,xx,xy,zx,zy)==BreachFacingSouth);
+    assert(BreachFacingFromDrag(-zx,-zy,xx,xy,zx,zy)==BreachFacingNorth);
+    assert(BreachFacingFromDrag(.6f*xx+zx,.6f*xy+zy,xx,xy,zx,zy)==BreachFacingSouth);
+    assert(BreachFacingFromDrag(5,-3,xx,xy,zx,zy)==BreachFacingNone);
+    assert(BreachFacingFromDrag(27,-20,xx,xy,2*xx,2*xy)==BreachFacingNone);
+    float closer=BreachZoomDistanceScale(1,logf(1.25f));
+    assert(fabsf(closer-.80f)<.00001f);
+    assert(fabsf(BreachZoomDistanceScale(closer,-logf(1.25f))-1)<.00001f);
+    assert(BreachZoomDistanceScale(.62f,.9f)==.62f);
+    assert(BreachZoomDistanceScale(1.65f,-.9f)==1.65f);
+    assert(BreachZoomDistanceScale(1,NAN)==1);
+}
+
 int main(void) {
     PathAndAP();
     SightAndCover();
@@ -317,6 +336,7 @@ int main(void) {
     EnemyElevatorPresentation();
     ImportedEdgeContracts();
     OrderedDestinations();
-    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations and all end states passed");
+    Gestures();
+    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures and all end states passed");
     return 0;
 }

@@ -6,6 +6,7 @@
 #import "BreachDepot.h"
 #import "BreachFlyingInsect.h"
 #import "../Game/BreachTactics.h"
+#import "../Game/BreachTacticsGesture.h"
 #include <limits.h>
 
 static SKColor *Tint(uint32_t rgb) {
@@ -44,6 +45,7 @@ static BOOL GridMask(id rows,int count,uint8_t *bytes) {
 }
 static BOOL SameCell(BreachTacticsCell a,BreachTacticsCell b) { return a.x==b.x && a.z==b.z && a.level==b.level; }
 static CGPoint Pixels(CGPoint at,CGSize size) { return CGPointMake(at.x*size.width,at.y*size.height); }
+static BOOL PointerInside(CGPoint at) { return at.x>=0 && at.x<=1 && at.y>=0 && at.y<=1; }
 static BOOL ContainsQuad(CGPoint p,const CGPoint q[4]) {
     int pos=0,neg=0;
     for (int i=0;i<4;i++) {
@@ -67,10 +69,19 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 @property(nonatomic,readonly) SKScene<ScreenInput> *overlay;
 - (void)boardClick:(CGPoint)p;
 - (void)panBy:(CGPoint)delta;
+- (void)zoomBy:(CGFloat)delta about:(CGPoint)p;
+- (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell;
+- (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish;
+- (void)hideFacingArrow;
 - (void)command:(NSString *)action;
 @end
 
-@implementation BreachTacticsOverlay { CGPoint _dragAt; BOOL _dragBoard; }
+@implementation BreachTacticsOverlay {
+    CGPoint _pressAt, _dragAt;
+    BreachTacticsCell _faceCell;
+    int _faceUnit;
+    BOOL _dragBoard, _dragged;
+}
 - (void)show:(NSDictionary *)values {
     ScreenInsets insets={};
 #if TARGET_OS_IOS || TARGET_OS_TV
@@ -86,19 +97,38 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     else if (![self.toolbar activateAt:p] && CGRectContainsPoint(self.toolbar.body,p))
         [self.mode boardClick:p];
 }
+- (BOOL)pointerDefersClickUntilRelease { return YES; }
 - (void)pointerDown:(CGPoint)at {
-    _dragAt=Pixels(at,self.size);
-    _dragBoard=self.toolbar && CGRectContainsPoint(self.toolbar.body,_dragAt);
-    [self.toolbar beginAt:_dragAt];
+    _pressAt=_dragAt=Pixels(at,self.size);
+    _dragged=NO;
+    _dragBoard=!self.toolbar || CGRectContainsPoint(self.toolbar.body,_pressAt);
+    _faceUnit=_dragBoard ? [self.mode facingUnitAt:_pressAt cell:&_faceCell] : -1;
+    [self.toolbar beginAt:_pressAt];
 }
 - (void)pointerDrag:(CGPoint)at {
     if (!_dragBoard) return;
+    _dragged=YES;
+    if (!PointerInside(at)) { [self.mode hideFacingArrow]; return; }
     CGPoint p=Pixels(at,self.size);
-    [self.mode panBy:CGPointMake(p.x-_dragAt.x,p.y-_dragAt.y)];
+    if (_faceUnit>=0) [self.mode dragFacingFrom:_pressAt to:p cell:_faceCell unit:_faceUnit finish:NO];
+    else [self.mode panBy:CGPointMake(p.x-_dragAt.x,p.y-_dragAt.y)];
     _dragAt=p;
 }
-- (void)pointerUp:(CGPoint)at { _dragBoard=NO; [self.toolbar endPress]; }
-- (void)pointerCancel { _dragBoard=NO; [self.toolbar endPress]; }
+- (void)pointerUp:(CGPoint)at {
+    if (_dragBoard && _dragged && _faceUnit>=0 && PointerInside(at))
+        [self.mode dragFacingFrom:_pressAt to:Pixels(at,self.size) cell:_faceCell unit:_faceUnit finish:YES];
+    [self pointerCancel];
+}
+- (void)pointerCancel {
+    _dragBoard=_dragged=NO; _faceUnit=-1;
+    [self.mode hideFacingArrow];
+    [self.toolbar endPress];
+}
+- (void)pointerMagnify:(CGFloat)delta at:(CGPoint)at {
+    [self pointerCancel];
+    CGPoint p=Pixels(at,self.size);
+    if (!self.toolbar || CGRectContainsPoint(self.toolbar.body,p)) [self.mode zoomBy:delta about:p];
+}
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action { [self.mode command:action]; }
 @end
 
@@ -110,7 +140,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     char _tiles[BreachTacticsMaxPath];
     uint8_t _edges[BreachTacticsMaxPath], _sightEdges[BreachTacticsMaxPath];
     BreachDepot *_depot;
-    SCNNode *_board,*_grid,*_objective;
+    SCNNode *_board,*_grid,*_objective,*_facingArrow;
     SKLabelNode *_goalHint;
     SCNGeometry *_markGeometry;
     NSMutableSet<NSNumber *> *_litMarks;
@@ -123,15 +153,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     BreachInsectArt *_robot;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
     simd_float3 _drawAt[BreachTacticsMaxUnits];
-    float _yaw[BreachTacticsMaxUnits], _attackTime;
+    float _yaw[BreachTacticsMaxUnits], _attackTime, _flashTime;
     BreachTacticsEnemyAction _enemyActions[BreachTacticsMaxUnits];
     int _enemyCount, _enemyIndex, _shownHP[BreachTacticsMaxUnits];
     int _selected,_target,_moving,_attacker,_cursor,_count;
     BreachTacticsCell _path[BreachTacticsMaxAP];
     TacticsOrder _order;
-    BOOL _refreshHUD,_available,_pan;
+    BOOL _refreshHUD,_available,_pan,_hasArrivalFacing;
     simd_float3 _focus,_cameraRight,_cameraUp;
-    float _metresPerPoint;
+    float _metresPerPoint,_zoomDistanceScale,_arrivalYaw;
     CGSize _lastSize;
     ScreenInsets _lastInsets;
     NSString *_notice;
@@ -143,7 +173,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 #endif
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if (!(self=[super init])) return nil;
-    _refresh=refresh;
+    _refresh=refresh; _zoomDistanceScale=1;
     _hud=[[BreachTacticsOverlay alloc] initWithSize:size];
     _hud.mode=self;
     _hud.scaleMode=SKSceneScaleModeResizeFill;
@@ -252,6 +282,19 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     SCNGeometryElement *element=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices length:sizeof indices]
                     primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:8 bytesPerIndex:sizeof(uint16_t)];
     _markGeometry=[SCNGeometry geometryWithSources:@[source] elements:@[element]];
+    // A flat, high-contrast arrow pointing along +Z before rotating it.
+    const SCNVector3 arrow[]={{-.065,0,-.38},{.065,0,-.38},{.065,0,.13},{-.065,0,.13},
+                              {-.24,0,.11},{.24,0,.11},{0,0,.49}};
+    const uint16_t arrowIndices[]={0,1,2,0,2,3,4,5,6};
+    SCNGeometrySource *arrowSource=[SCNGeometrySource geometrySourceWithVertices:arrow count:7];
+    SCNGeometryElement *arrowElement=[SCNGeometryElement geometryElementWithData:
+        [NSData dataWithBytes:arrowIndices length:sizeof arrowIndices]
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:3 bytesPerIndex:sizeof(uint16_t)];
+    SCNGeometry *arrowGeometry=[SCNGeometry geometryWithSources:@[arrowSource] elements:@[arrowElement]];
+    arrowGeometry.firstMaterial=_selection;
+    _facingArrow=[SCNNode nodeWithGeometry:arrowGeometry];
+    _facingArrow.hidden=YES; _facingArrow.castsShadow=NO;
+    [_board addChildNode:_facingArrow];
     SCNTorus *ring=[SCNTorus torusWithRingRadius:.40 pipeRadius:.065];
     ring.ringSegmentCount=32; ring.pipeSegmentCount=6;
     ring.firstMaterial=_selection;
@@ -264,12 +307,12 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [_hud addChild:_goalHint];
 }
 - (void)clearOrder {
-    _order=TacticsNoOrder; _target=-1; _count=0;
+    _order=TacticsNoOrder; _target=-1; _count=0; _hasArrivalFacing=NO;
     _refreshHUD=YES;
 }
 - (void)reset {
     BreachTacticsInit(&_game,&_map);
-    _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=0;
+    _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=_flashTime=0;
     [_flash removeFromParentNode]; _flash=nil;
     [self clearOrder];
     _selected=0; _notice=nil;
@@ -279,6 +322,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         BreachTacticsUnit u=_game.units[i];
         _actors[i]=u.enemy ? (id<BreachActorView>)[[BreachBeetle alloc] initWithArt:_robot radius:.37 lightDirection:light]
           : [[BreachActor alloc] initWithArt:_soldier height:1.82 color:0x9fe5dc soldier:YES lightDirection:light];
+        if (!u.enemy) ((BreachActor *)_actors[i]).usesTacticsPoses=YES;
         _carriers[i]=[SCNNode node];
         [_refresh.localWorld addChildNode:_carriers[i]];
         [_carriers[i] addChildNode:_actors[i].node];
@@ -293,8 +337,6 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
             _beacons[i]=[SCNNode nodeWithGeometry:ring];
             [_board addChildNode:_beacons[i]];
             _beacons[i].simdPosition=_drawAt[i]+(simd_float3){0,.032,0};
-        } else {
-            ((BreachActor *)_actors[i]).slingsWeaponBetweenAttacks=YES;
         }
     }
     _focus=_drawAt[_selected]; _pan=NO;
@@ -341,23 +383,30 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [self updateHUD];
     if (_available) [self placeCamera];
 }
-- (void)placeCamera {
-    CGSize size=_hud.size;
-    if (size.width<1 || size.height<1) return;
+- (RefCamera)cameraForSize:(CGSize)size metresPerPoint:(float *)scale {
     CGRect body=_hud.toolbar ? _hud.toolbar.body : CGRectMake(0,0,size.width,size.height-60);
     simd_float3 back=simd_normalize((simd_float3){.13,1,.62});
     simd_float3 right=simd_normalize(simd_cross((simd_float3){0,1,0},back)), up=simd_cross(back,right);
     const float fov=38;
     const float focal=.5f*size.height/tanf(fov*M_PI/360);
-    // Keep at least five cell widths available across a portrait viewport.
+    // Keep at least five cell widths across the portrait viewport at default zoom.
     // Aim through the HUD's board frame rather than the center of the glass.
     const float horizontalSpan=MAX(1, CGRectGetWidth(body));
-    const float distance=MAX(20, focal*(5*BreachTacticsCellMeters)/horizontalSpan);
-    _cameraRight=right; _cameraUp=up; _metresPerPoint=distance/focal;
-    simd_float3 focus=_focus+right*((size.width*.5f-CGRectGetMidX(body))*_metresPerPoint)
-                    +up*((size.height*.5f-CGRectGetMidY(body))*_metresPerPoint);
-    [_refresh setCamera:(RefCamera){.origin=focus+back*distance,.orientation=simd_quaternion(simd_matrix(right,up,back)),
-                                   .focus=focus,.fov=fov,.zNear=.10}];
+    const float distance=MAX(20, focal*(5*BreachTacticsCellMeters)/horizontalSpan)*_zoomDistanceScale;
+    const float metresPerPoint=distance/focal;
+    if (scale) *scale=metresPerPoint;
+    simd_float3 focus=_focus+right*((size.width*.5f-CGRectGetMidX(body))*metresPerPoint)
+                    +up*((size.height*.5f-CGRectGetMidY(body))*metresPerPoint);
+    return (RefCamera){.origin=focus+back*distance,.orientation=simd_quaternion(simd_matrix(right,up,back)),
+                       .focus=focus,.fov=fov,.zNear=.10};
+}
+- (void)placeCamera {
+    CGSize size=_hud.size;
+    if (size.width<1 || size.height<1) return;
+    RefCamera cam=[self cameraForSize:size metresPerPoint:&_metresPerPoint];
+    _cameraRight=simd_act(cam.orientation,(simd_float3){1,0,0});
+    _cameraUp=simd_act(cam.orientation,(simd_float3){0,1,0});
+    [_refresh setCamera:cam];
     [self updateObjective];
 }
 - (void)updateObjective {
@@ -382,13 +431,41 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _goalHint.position=CGPointMake(clampf(point.x,CGRectGetMinX(safe),CGRectGetMaxX(safe)),
                                    clampf(point.y+12,CGRectGetMinY(safe),CGRectGetMaxY(safe)));
 }
+- (void)clampCameraFocus {
+    _focus.x=clampf(_focus.x,_map.originX,_map.originX+BreachTacticsCellMeters*(_map.width-1));
+    _focus.z=clampf(_focus.z,_map.originZ,_map.originZ+BreachTacticsCellMeters*(_map.height-1));
+}
 - (void)panBy:(CGPoint)delta {
     if (!_available || [self busy]) return;
     _pan=YES;
     simd_float3 flatUp=simd_normalize((simd_float3){_cameraUp.x,0,_cameraUp.z});
     _focus-=(_cameraRight*delta.x+flatUp*delta.y)*_metresPerPoint;
-    _focus.x=clampf(_focus.x,_map.originX,_map.originX+BreachTacticsCellMeters*(_map.width-1));
-    _focus.z=clampf(_focus.z,_map.originZ,_map.originZ+BreachTacticsCellMeters*(_map.height-1));
+    [self clampCameraFocus];
+    [self placeCamera];
+}
+static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_float3 *out) {
+    const float focal=.5f*size.height/tanf(cam.fov*M_PI/360);
+    const simd_float3 local={(p.x-size.width*.5f)/focal,(p.y-size.height*.5f)/focal,-1};
+    const simd_float3 ray=simd_act(cam.orientation,local);
+    if (ray.y>=-.001f || cam.origin.y<=plane) return NO;
+    *out=cam.origin+ray*((plane-cam.origin.y)/ray.y);
+    return YES;
+}
+- (void)zoomBy:(CGFloat)delta about:(CGPoint)p {
+    CGSize size=_hud.size;
+    if (!_available || size.width<1 || size.height<1) return;
+    const float zoom=BreachZoomDistanceScale(_zoomDistanceScale,(float)delta);
+    if (zoom==_zoomDistanceScale) return;
+    const RefCamera before=[self cameraForSize:size metresPerPoint:NULL];
+    _zoomDistanceScale=zoom;
+    const RefCamera after=[self cameraForSize:size metresPerPoint:NULL];
+    simd_float3 oldAnchor,newAnchor;
+    if (DeckPointAt(before,size,p,_focus.y,&oldAnchor) && DeckPointAt(after,size,p,_focus.y,&newAnchor)) {
+        const simd_float3 offset=oldAnchor-newAnchor;
+        _focus+=(simd_float3){offset.x,0,offset.z};
+    }
+    _pan=YES;
+    [self clampCameraFocus];
     [self placeCamera];
 }
 - (void)updateHUD {
@@ -419,10 +496,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     }
     return NO;
 }
-- (void)boardClick:(CGPoint)p {
-    if (!_available || [self busy] || _game.status!=BreachTacticsPlaying) return;
-    _notice=nil;
-    BreachTacticsCell dest;
+- (BOOL)pointedCellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
     int tapped=-1;
     CGFloat distance=15;
     for (int i=0;i<_game.unitCount;i++) if (_game.units[i].hp>0) {
@@ -431,9 +505,47 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         CGFloat d=hypot(center.x-p.x,center.y-p.y);
         if (d<distance) { tapped=i; distance=d; }
     }
-    if (tapped>=0) dest=_game.units[tapped].cell;
-    else if (![self cellAt:p into:&dest]) return;
-    [self previewCell:dest];
+    if (tapped<0) return [self cellAt:p into:cell];
+    *cell=_game.units[tapped].cell;
+    return YES;
+}
+- (void)boardClick:(CGPoint)p {
+    if (!_available || [self busy] || _game.status!=BreachTacticsPlaying) return;
+    _notice=nil;
+    BreachTacticsCell cell;
+    if ([self pointedCellAt:p into:&cell]) [self previewCell:cell];
+}
+- (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell {
+    if (!_available || [self busy] || _selected<0 || _game.status!=BreachTacticsPlaying) return -1;
+    if (![self pointedCellAt:p into:cell] || BreachTacticsPath(&_game,_selected,*cell,NULL)<=0) return -1;
+    return _selected;
+}
+- (void)hideFacingArrow { _facingArrow.hidden=YES; }
+- (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish {
+    [self hideFacingArrow];
+    if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying) return;
+    const simd_float3 center=Center(&_map,c,0);
+    CGPoint o,x,z;
+    if (![_refresh projectPoint:center to:&o] ||
+        ![_refresh projectPoint:center+(simd_float3){1,0,0} to:&x] ||
+        ![_refresh projectPoint:center+(simd_float3){0,0,1} to:&z]) return;
+    BreachTacticsFacing heading=BreachFacingFromDrag(p.x-start.x,p.y-start.y,x.x-o.x,x.y-o.y,z.x-o.x,z.y-o.y);
+    if (heading==BreachFacingNone) return;
+    const float yaw=(float)heading*M_PI_2;
+    if (!finish) {
+        _facingArrow.simdPosition=Center(&_map,c,.092);
+        _facingArrow.simdEulerAngles=(simd_float3){0,yaw,0};
+        _facingArrow.hidden=NO;
+        return;
+    }
+    BreachTacticsCell path[BreachTacticsMaxAP];
+    const int steps=BreachTacticsPath(&_game,unit,c,path);
+    if (steps<=0) return;
+    [self clearOrder]; _notice=nil;
+    memcpy(_path,path,(size_t)steps*sizeof(*path));
+    _order=TacticsWalk; _count=steps;
+    _hasArrivalFacing=YES; _arrivalYaw=yaw;
+    [self command:@"execute"];
 }
 - (void)previewCell:(BreachTacticsCell)dest {
     int i=BreachTacticsUnitAt(&_game,dest);
@@ -462,10 +574,17 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     if (simd_length_squared(delta)<.01f) return;
     SCNCylinder *line=[SCNCylinder cylinderWithRadius:.038 height:simd_length(delta)];
     line.firstMaterial=Highlight(_game.units[attacker].enemy?0xf9a66c:0xa6ecff);
-    [_flash removeFromParentNode]; _flash=[SCNNode nodeWithGeometry:line];
+    [_flash removeFromParentNode]; _flash=[SCNNode nodeWithGeometry:line]; _flashTime=.19f;
     _flash.simdPosition=(start+end)*.5f;
     _flash.simdOrientation=simd_quaternion((simd_float3){0,1,0},simd_normalize(delta));
     [_board addChildNode:_flash];
+}
+- (void)showHitOn:(int)unit health:(int)health {
+    if (health >= _shownHP[unit]) return;
+    _shownHP[unit]=health;
+    id<BreachActorView> view=_actors[unit];
+    if ([view isKindOfClass:BreachActor.class]) [(BreachActor *)view reactToHit:health==0];
+    _refreshHUD=YES;
 }
 - (void)command:(NSString *)action {
     if (!_available || [self busy]) return;
@@ -495,13 +614,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         if (_order==TacticsWalk && _count>0 && BreachTacticsMove(&_game,_selected,_path[_count-1])) {
             _moving=_selected; _cursor=0; _order=TacticsNoOrder;
         } else if (_order==TacticsPulse && _target>=0 && BreachTacticsAttack(&_game,_selected,_target)) {
-            _attacker=_selected; _attackTime=.31;
+            _attacker=_selected;
+            BreachActor *marine=(BreachActor *)_actors[_selected];
+            _attackTime=(float)marine.shotDuration;
             simd_float3 d=_drawAt[_target]-_drawAt[_selected];
             _yaw[_selected]=atan2f(d.x,d.z);
             [_actors[_selected] poseX:_drawAt[_selected].x z:_drawAt[_selected].z angle:_yaw[_selected]
                                moving:NO attack:YES dt:0];
             [self pulseFrom:_selected to:_target];
-            _shownHP[_target]=_game.units[_target].hp;
+            [self showHitOn:_target health:_game.units[_target].hp];
             [self clearOrder];
         }
     }
@@ -518,8 +639,10 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     if (actions&InputActionSpace) [self command:_order==TacticsNoOrder?@"end":@"execute"];
     BOOL wasBusy=[self busy];
     _attackTime=fmaxf(0,_attackTime-dt);
-    _flash.opacity=fminf(1,fmaxf(0,(_attackTime-.10f)*11));
-    if (_attackTime==0) { [_flash removeFromParentNode]; _flash=nil; _attacker=-1; }
+    _flashTime=fmaxf(0,_flashTime-dt);
+    _flash.opacity=fminf(1,_flashTime*11);
+    if (_flashTime==0 && _flash) { [_flash removeFromParentNode]; _flash=nil; }
+    if (_attackTime==0) _attacker=-1;
     for (int i=0;i<_game.unitCount;i++) {
         BOOL alive=_shownHP[i]>0, moving=NO;
         BreachTacticsEnemyAction *enemy=_enemyIndex<_enemyCount ? &_enemyActions[_enemyIndex] : NULL;
@@ -553,10 +676,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
             remaining-=seconds;
             ++_cursor;
         }
-        if (playerRoute && _cursor>=steps) { _moving=-1; [self clearOrder]; }
+        if (playerRoute && _cursor>=steps) {
+            if (_hasArrivalFacing) _yaw[i]=_arrivalYaw;
+            moving=NO; _moving=-1; [self clearOrder];
+        }
         _carriers[i].simdPosition=(simd_float3){0,_drawAt[i].y,0};
-        _actors[i].node.hidden=!alive; _beacons[i].hidden=!alive;
-        if (alive) [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
+        id<BreachActorView> actor=_actors[i];
+        BOOL falling=[actor isKindOfClass:BreachActor.class] && [(BreachActor *)actor keepsFallPose];
+        actor.node.hidden=!alive && !falling; _beacons[i].hidden=!alive;
+        if (alive || falling) [actor poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
                               moving:moving attack:i==_attacker dt:dt];
         _beacons[i].simdPosition=_drawAt[i]+(simd_float3){0,.032,0};
     }
@@ -568,7 +696,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
                 simd_float3 d=_drawAt[enemy->target]-_drawAt[enemy->unit];
                 _yaw[enemy->unit]=atan2f(d.x,d.z);
                 [self pulseFrom:enemy->unit to:enemy->target];
-                _shownHP[enemy->target]=MAX(0,_shownHP[enemy->target]-enemy->damage);
+                [self showHitOn:enemy->target health:MAX(0,_shownHP[enemy->target]-enemy->damage)];
                 enemy->target=-1;
             } else { ++_enemyIndex; _cursor=0; _refreshHUD=YES; }
         }
