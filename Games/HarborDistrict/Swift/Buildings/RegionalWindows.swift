@@ -1,34 +1,6 @@
 import Foundation
 import simd
 
-/// Indoor panoramas fill the upper two rows. The lower two rows contain
-/// opaque garage and service doors. Wall X increases towards the left.
-enum ShopDisplay {
-    static let garageDoors = [16,17,18,19,20,21,24,25,26,27,28]
-    static let serviceDoors = [22,23,29,30,31]
-
-    static func uv(_ cell: Int, aspect: Float? = nil) -> (size: Vec,origin: Vec) {
-        let width: Float = cell<16 ? 2 : 1
-        let ratio = (aspect ?? width)/width
-        let crop = Vec(min(1,ratio),min(1,1/ratio))
-        let grid = Vec(8,4)
-        let size = Vec(-width,1)*crop*0.96/grid
-        let center = Vec(Float(cell%8)+width/2,Float(cell/8)+0.5)/grid
-        return (size,center-size*0.5)
-    }
-
-    static func fit(_ bay: WindowBay,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
-        let options: [Int]
-        switch kind {
-        case .dining, .bakery: options = [0,2]
-        case .hotel: options = [4,6]
-        case .retail: options = [8,10,12,14]
-        case .services: options = [12,14]
-        }
-        return uv(options[seed%options.count],aspect:bay.rect.width/bay.rect.height)
-    }
-}
-
 extension ElevationBuilder {
     func windowPhoto(_ layout: Int) -> Int {
         if layout<12 { return (facadeBay?.image ?? plan.facadeImage).windowSlot }
@@ -36,7 +8,7 @@ extension ElevationBuilder {
     }
 
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
-                ground: Bool = false,display: ShopFront? = nil,displayIndex: Int = 0,
+                ground: Bool = false,display: ShopFront? = nil,
                 privacy: Bool = false,photoCell: Vec? = nil) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
@@ -70,15 +42,13 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        // All storefronts, including unnamed bays and doors, use the same glass.
-        let kind = display?.kind ?? (plan.use == .hotel ? .hotel : .retail)
-        let interior = ground ? ShopDisplay.fit(bay,kind:kind,seed:plan.seed+displayIndex) : nil
+        let shopPhoto = ground ? storefront : nil
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
-            if let (size,origin) = interior {
+            if let shopPhoto, let (size,origin) = shopPhoto.uv(.glass,span:span) {
                 // The photo uses plain vertex lighting. Only the reflective
                 // pane above it decodes reveal dimensions from green and blue.
                 let uv = origin+Vec(piece.l-l,t-piece.t)*size/span
-                panel(batch,CityMesh.shopGlass,piece.l,piece.r,piece.b,piece.t,
+                panel(batch,shopPhoto.slot,piece.l,piece.r,piece.b,piece.t,
                       at,Vec(piece.width,piece.height)*size/span,uv)
             } else {
                 glazing(windowPhoto(layout),piece,at,glassScale,(photoCell ?? Vec(Float(tile),0))+0.125)
@@ -121,7 +91,7 @@ extension ElevationBuilder {
 
         // Respect surveyed clearance on thin walls and on adjacent corners.
         // Leave the photographic backing in shadow behind the reflective sheet.
-        let gap: Float = interior == nil ? 0.24 : 0.025
+        let gap: Float = shopPhoto == nil ? 0.24 : 0.025
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         lining(bay.cut(depth:reveal-z),batch,material,at:z,

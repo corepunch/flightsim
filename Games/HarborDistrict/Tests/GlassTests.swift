@@ -220,7 +220,7 @@ enum GlassTests {
             let groups = broken.street!.groups
             precondition(groups.contains { $0.slot==CityMesh.windowRecess })
             precondition(groups.contains {
-                level == .flat ? $0.slot==CityMesh.shopGlass : $0.slot==45
+                level == .flat ? $0.slot==plan.storefrontPhoto.slot : $0.slot==45
             })
             precondition(broken.street!.vertices != intact.street!.vertices)
         }

@@ -132,10 +132,11 @@ func rect(_ text: String) -> CGRect {
 }
 
 let atlas = canvas(2048,1024)
-let displays = read(URL(fileURLWithPath:"Data/Architecture/shop-windows.jpg"))
 var panels = [String](), bays = [[String:Any]]()
 for row in try records("street") {
-    let name = row[0], kind = row[1], photo = imported(name)
+    let name = row[0], kind = row[1]
+    guard kind != "reference" else { continue }
+    let photo = imported(name)
     let outer = rect(row[2])
     if kind == "panel" {
         let panel = canvas(photo.width,photo.height)
@@ -154,19 +155,16 @@ for row in try records("street") {
     precondition(index<32 && outer.contains(opening))
     let frame = CGRect(x:(index%8)*256,y:768-index/8*256,width:256,height:256)
     let bounds = shop ? outer : opening
-    atlas.draw(original.cropping(to:bounds.applying(source))!,in:frame)
+    let sourceBounds = bounds.applying(source)
+    atlas.draw(original.cropping(to:sourceBounds)!,in:frame)
     var entry: [String:Any] = ["name":name,"kind":kind]
     if shop {
         let l = (opening.minX-outer.minX)*256/outer.width
         let t = (opening.minY-outer.minY)*256/outer.height
         let w = opening.width*256/outer.width, h = opening.height*256/outer.height
         let glass = CGRect(x:l,y:t,width:w,height:h).integral
-        let view = CGRect(x:index%4*512,y:index%8/4*256,width:512,height:256)
-        let aspect = glass.width/glass.height
-        let crop = view.insetBy(dx:max(0,(512-256*aspect)/2),dy:max(0,(256-512/aspect)/2))
-        atlas.draw(displays.cropping(to:crop)!,in:CGRect(x:frame.minX+glass.minX,y:frame.maxY-glass.maxY,
-                                                       width:glass.width,height:glass.height))
         entry["glass"] = [glass.minX,glass.minY,glass.maxX,glass.maxY]
+        entry["aspect"] = sourceBounds.width/sourceBounds.height
     }
     bays.append(entry)
 }

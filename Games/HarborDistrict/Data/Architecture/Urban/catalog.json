@@ -1,6 +1,7 @@
 {
   "bays" : [
     {
+      "aspect" : 1.8980094078066103,
       "glass" : [
         25,
         32,
@@ -15,13 +16,7 @@
       "name" : "building_garage"
     },
     {
-      "glass" : [
-        39,
-        38,
-        217,
-        221
-      ],
-      "kind" : "shop",
+      "kind" : "shutter",
       "name" : "building_pub_old"
     },
     {
@@ -37,6 +32,7 @@
       "name" : "loading_bays"
     },
     {
+      "aspect" : 1.1176769215148745,
       "glass" : [
         17,
         26,
@@ -47,65 +43,19 @@
       "name" : "shop_front10"
     },
     {
-      "glass" : [
-        21,
-        12,
-        235,
-        241
-      ],
-      "kind" : "shop",
-      "name" : "shop_front11"
-    },
-    {
       "kind" : "shutter",
       "name" : "shop_front13"
-    },
-    {
-      "glass" : [
-        24,
-        42,
-        241,
-        181
-      ],
-      "kind" : "shop",
-      "name" : "shop_front14"
-    },
-    {
-      "glass" : [
-        15,
-        5,
-        241,
-        178
-      ],
-      "kind" : "shop",
-      "name" : "shop_front16"
     },
     {
       "kind" : "service",
       "name" : "shop_front17_derelict"
     },
     {
-      "glass" : [
-        29,
-        10,
-        238,
-        207
-      ],
-      "kind" : "shop",
-      "name" : "shop_front2"
-    },
-    {
       "kind" : "shutter",
       "name" : "shop_front4"
     },
     {
-      "glass" : [
-        46,
-        17,
-        215,
-        150
-      ],
-      "kind" : "shop",
+      "kind" : "service",
       "name" : "shop_front5"
     },
     {
@@ -113,26 +63,7 @@
       "name" : "shop_front6"
     },
     {
-      "glass" : [
-        25,
-        31,
-        233,
-        175
-      ],
-      "kind" : "shop",
-      "name" : "shop_front7"
-    },
-    {
-      "glass" : [
-        13,
-        60,
-        244,
-        189
-      ],
-      "kind" : "shop",
-      "name" : "shop_front8"
-    },
-    {
+      "aspect" : 1.4467817896389326,
       "glass" : [
         23,
         12,
@@ -141,16 +72,6 @@
       ],
       "kind" : "shop",
       "name" : "shop_front9"
-    },
-    {
-      "glass" : [
-        15,
-        9,
-        242,
-        243
-      ],
-      "kind" : "shop",
-      "name" : "shopfront_neon"
     },
     {
       "kind" : "shutter",

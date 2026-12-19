@@ -2,12 +2,11 @@
 from pathlib import Path
 import argparse
 import hashlib
-import math
 import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 GAME = Path(__file__).resolve().parents[2]
 OUT = GAME/'Art/Storefronts'
@@ -18,7 +17,7 @@ DIGEST = 'bca2e357732ab4794aac39ed52f7ba5600ddd0450b7aac49ef970a12cc81cfdd'
 # PNG stems are Scouser textures. The JPEG names are Urban Jungle members.
 LIBRARY = {
     'Poor/Shopfronts': ('building_pub_old','building_showroom_vacant','shop_front4','shop_front7',
-                        'shop_front11','shop_front12','shop_front14','shop_front15','shop_front16','shop_front17_derelict'),
+                        'shop_front11','shop_front14','shop_front16','shop_front17_derelict'),
     'Poor/ShopDoors': ('door_05.jpg','door_21.jpg','door_front_defaced3'),
     'Poor/GarageDoors': ('door_garage3','door_garage4','door_garage7','door_garage8','door_garage9',
                          'doors_garage3','doors_garage6','door_30.jpg','door_32.jpg'),
@@ -90,82 +89,18 @@ def pack(archive):
     (OUT/'sizes.csv').write_text('\n'.join(records)+'\n')
 
 
-# Facing directions are fractions of a turn from the left edge of an
-# indoor panorama. Keep exterior doors and street views outside each crop.
-INTERIORS = (
-    ('comfy_cafe', (0.32, 0.59)),
-    ('decor_shop', (0.12, 0.42)),
-    ('witsand_woolshop', (0.28, 0.81)),
-    ('phone_shop', (0.73, 0.87)),
-)
-
-# At skyline distance a single quad includes the glazing. Fit the same
-# indoor views inside the photographed frames, before mipmaps are made.
-# Bounds are in the packed 256 px photographs (StorefrontPhoto.glass).
-BAYS = {
-    'restaurant_window': ((28,104,228,246), 0),
-    'shop_front12': ((22,73,174,230), 4),
-    'shop_front3': ((176,147,244,225), 2),
-    'shop_front15': ((101,109,232,204), 6),
-}
-
-DOORS = (
-    # Industrial
-    ('shutters_large1',None,1), ('shutters_large3',None,1),
-    ('shutters_large4',None,1), ('shutters_large_dirty',None,1),
-    ('doors_metal_sliding',None,1), ('building_front8',(184,431,1227,1516),1),
-    ('doors_rough_stone',None,1), ('door_wood_keypad',None,1),
-    ('door_loading_bay',None,1), ('doors_fire_station_garage2',None,1),
-    ('doors_steel_sliding2',None,1), ('doors_steel_warehouse',None,1),
-    ('door_16.jpg',None,1), ('door_metal_porthole',None,1),
-    ('door_wood_lattice_concrete',None,1), ('door_24.jpg',None,1),
-)
+# These complete frames have their measured glass bounds in StorefrontPhoto.
+BAYS = ('restaurant_window','shop_front3')
 
 
-def interior(photo, facing):
-    # Project a level, rectilinear view through the display instead of
-    # stretching the curved horizon of the equirectangular photograph.
-    width, height = 512, 256
-    def point(x, y):
-        u, v = (x-width/2)/270, (y-height/2)/270
-        return (photo.width*(facing+math.atan(u)/math.tau),
-                photo.height*(0.5+math.atan2(v,math.hypot(u,1))/math.pi))
-
-    mesh = []
-    step = 16
-    for y in range(0,height,step):
-        for x in range(0,width,step):
-            a,b = x+step,y+step
-            quad = point(x,y)+point(x,b)+point(a,b)+point(a,y)
-            mesh.append(((x,y,a,b),quad))
-    return photo.transform((width,height),Image.Transform.MESH,mesh,Image.Resampling.BICUBIC)
-
-
-def display_atlas(archive):
-    sheet = Image.new("RGB",(2048,1024))
-    views = []
-    for name,directions in INTERIORS:
-        with Image.open(archive.parent/'Interiors'/(name+'.jpg')) as photo:
-            # At half resolution even the corners exceed the target density.
-            photo.draft('RGB',(4096,2048))
-            for facing in directions:
-                view = interior(photo,facing)
-                sheet.paste(view,(len(views)%4*512,len(views)//4*256))
-                views.append(view)
-    assert len(views)==8 and len(DOORS)==16
-    cache = archive.parent/'Facades'
-    with ZipFile(archive) as source, ZipFile(cache/'Archives/UrbanJungle_0.zip') as urban:
-        for cell,(name,rect,width) in enumerate(DOORS,16):
-            with open_texture(name,source,urban,cache) as file, Image.open(file) as photo:
-                tile = photo.crop(rect).convert('RGB').resize((256*width,256),Image.Resampling.LANCZOS)
-                sheet.paste(tile,(cell%8*256,cell//8*256))
-        for name,(box,index) in BAYS.items():
-            with open_texture(name,source,urban,cache) as file, Image.open(file) as source_photo:
-                frame = source_photo.convert('RGB').resize((256,256),Image.Resampling.LANCZOS)
-            l,t,r,b = box
-            frame.paste(ImageOps.fit(views[index],(r-l,b-t),Image.Resampling.LANCZOS),box)
-            frame.save(FRAMES/(name+'.jpg'),quality=93,subsampling=0)
-    return sheet
+def pack_frames(archive, output):
+    output.mkdir(parents=True,exist_ok=True)
+    with ZipFile(archive) as source:
+        for name in BAYS:
+            path = f'buildings-apartments-shopfronts-shutters/{name}.png'
+            with source.open(path) as file, Image.open(file) as photo:
+                frame = photo.convert('RGB').resize((256,256),Image.Resampling.LANCZOS)
+            frame.save(output/(name+'.jpg'),quality=93,subsampling=0)
 
 
 if __name__=='__main__':
@@ -176,4 +111,4 @@ if __name__=='__main__':
     verify(archive)
     if args.archive:
         pack(archive)
-    display_atlas(archive).save(GAME/'Data/Architecture/shop-windows.jpg',quality=93,subsampling=0)
+    pack_frames(archive, FRAMES)

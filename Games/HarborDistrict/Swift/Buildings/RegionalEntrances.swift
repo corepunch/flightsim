@@ -101,13 +101,10 @@ extension ElevationBuilder {
             if k>=16 {
                 if k==32 || k==RegionalBuilding.Opening.service {
                     let seed = plan.seed+index
-                    let street = seed.isMultiple(of:2)
-                    let doors = street ? (k==32 ? StreetBay.shutters : StreetBay.services)
-                                       : (k==32 ? ShopDisplay.garageDoors : ShopDisplay.serviceDoors)
+                    let doors = k==32 ? StreetBay.shutters : StreetBay.services
                     let cell = doors[(seed >> 1)%doors.count]
-                    let tile = street ? StreetBay.uv(cell) : ShopDisplay.uv(cell)
-                    panel(shell,street ? CityMesh.streetAtlas : CityMesh.shopGlass,
-                          a,b,low,lintel,z,tile.size,tile.origin)
+                    let tile = StreetBay.uv(cell)
+                    panel(shell,CityMesh.streetAtlas,a,b,low,lintel,z,tile.size,tile.origin)
                 } else {
                     let tile = k-16
                     let origin = Vec(Float(tile%4)+0.03125,Float(tile/4)+0.015625)/4
@@ -121,7 +118,7 @@ extension ElevationBuilder {
             }
             let glazedShop = (1...14).contains(k)
             let display = glazedShop ? tenants.first { (a+b)*0.5 <= $0.right } : nil
-            window(street,bay,z,opening.room,opening.tile,ground:true,display:display,displayIndex:index)
+            window(street,bay,z,opening.room,opening.tile,ground:true,display:display)
         }
         masonryPanel(band.remaining,at:z)
     }
