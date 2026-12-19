@@ -308,22 +308,28 @@ def bake_atlas(charts, paint_indices, painted, source, target, paint_path):
         paint = file.convert("RGB")
     atlas = Image.new("RGB", (ATLAS_SIZE, ATLAS_SIZE), "#292930")
     scale_x, scale_y = (n / ATLAS_SIZE for n in paint.size)
-    ratio = source.density / target.density
     samples = 4
     for chart, paint_index, new in zip(charts, paint_indices, target.islands):
         original, old = painted[paint_index], source.islands[paint_index]
-        offset = scale(sub(chart.bounds[:2], original.bounds[:2]), source.density)
-        old_x, old_y = add((old.x, old.y), offset)
-        w, h = (n * target.density for n in chart.bounds[2:])
+        u, v, width, height = chart.bounds
+        w, h = width * target.density, height * target.density
         origin = (new.x - BLEED, new.y - BLEED)
+
+        def from_patch(x, y):
+            # Undo destination packing in chart space, then redo the
+            # original packing, including its independent quarter-turn.
+            i, j = ((x / samples - BLEED) / target.density,
+                    (y / samples - BLEED) / target.density)
+            uv = (u + j, v + height - i) if new.turned else (u + i, v + j)
+            (px, py), = old.coordinates(original, [uv], source.density)
+            return px * scale_x, py * scale_y
+
+        x0, y0 = from_patch(0, 0)
+        x1, y1 = from_patch(1, 0)
+        x2, y2 = from_patch(0, 1)
+        affine = (x1-x0, x2-x0, x0, y1-y0, y2-y0, y0)
         if new.turned:
-            # Invert the quarter-turn to find the point on the source UV island.
-            affine = (0, scale_x*ratio/samples, scale_x*(old_x - BLEED*ratio),
-                      -scale_y*ratio/samples, 0, scale_y*(old_y + (h + BLEED)*ratio))
             w, h = h, w
-        else:
-            affine = (scale_x*ratio/samples, 0, scale_x*(old_x - BLEED*ratio),
-                      0, scale_y*ratio/samples, scale_y*(old_y - BLEED*ratio))
         size = (math.ceil(w) + 2*BLEED, math.ceil(h) + 2*BLEED)
         patch = paint.transform(tuple(n*samples for n in size), Image.Transform.AFFINE,
                                 affine, resample=Image.Resampling.BICUBIC)
