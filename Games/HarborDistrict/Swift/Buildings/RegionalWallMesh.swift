@@ -87,7 +87,7 @@ extension ElevationBuilder {
             // halfway up a panel or spread its shadow across a whole storey.
             var xs: Set<Float> = [l,r], ys: Set<Float> = [b,t]
             for box in nearby {
-                // A shallow sill loses most of its influence within two
+                // Shallow trim loses most of its influence within two
                 // depths. Deep projections need a midpoint sample too.
                 let reach = min(radius,-2.4*box.low.z)
                 let step = min(0.30,-box.low.z)

@@ -25,7 +25,7 @@ final class GarageRenderer {
         // Garage local Z faces the street and the map supplies the floor.
         let cut = FacadeCut(rect:.init(l:-r,r:r,b:0,t:h),depth:d)
         cut.reveals { face in
-            guard face.edge != .sill else { return }
+            guard face.edge != .base else { return }
             let thickness: Float = face.edge == .head ? 0.22 : 0.18
             let diagonal = face.across+face.up-face.normal*thickness
             block((face.origin+diagonal/2)*V(1,1,-1),simd_abs(diagonal),concrete)

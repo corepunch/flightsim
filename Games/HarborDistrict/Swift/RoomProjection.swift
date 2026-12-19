@@ -11,14 +11,14 @@ enum RoomProjection {
     """
 
     // A perpendicular return blocks half the cosine-weighted hemisphere at
-    // contact. Combine the nearest jamb and horizontal return at each pixel.
+    // contact. Combine the nearest jamb and the head at each pixel.
     static let aperture = """
     float2 visible = 0.5+0.5*d*rsqrt(1.0+d*d);
     float contact = visible.x*visible.y;
     """
 
     static let windowVisibility = """
-    float2 d = min(pane,1.0-pane)*in.windowLight.yz;
+    float2 d = float2(min(pane.x,1.0-pane.x),pane.y)*in.windowLight.yz;
     \(aperture)
     float visibility = in.windowLight.x*(in.windowLight.y > 0.0 ? contact : 1.0);
     """

@@ -77,13 +77,45 @@ def split_sheet(name, columns, rows, entries):
             yield entry,image.crop((x,y,x+w,y+h))
 
 
+def pack_courses(tile, head, rows):
+    """Fit the photographed opening and continue plain masonry down to the storey seam."""
+    spans = [tuple(map(int, interval.split(':'))) for interval in rows.split()]
+    height = 128
+    count = tile.height//height
+    assert len(spans) in (1,count) and tile.height==count*height
+    result = tile.copy()
+    for i in range(count):
+        bottom, seam, l, t, r, b = spans[i%len(spans)]
+        assert head<bottom<=seam<=height and height-head<=seam
+        assert 0<=l<r<=tile.width and 0<=t<b<=height
+        y = i*height
+        # The glazing and skyline share the calibrated lower edge. The raw
+        # photo may have a shorter opening or an uneven gap between floors.
+        edge = height-head
+        if bottom!=edge:
+            opening = tile.crop((0,y+head,tile.width,y+bottom))
+            result.paste(opening.resize((tile.width,edge-head),Image.Resampling.LANCZOS),(0,y+head))
+        # Sample a course below the opening or a pier alongside it. Tile
+        # at the original scale so mortar joints keep the same spacing.
+        if seam>edge:
+            patch = tile.crop((l,y+t,r,y+b))
+            wall = Image.new(tile.mode,(tile.width,seam-edge))
+            for x in range(l%patch.width-patch.width,wall.width,patch.width):
+                for v in range(wall.height-patch.height,-patch.height,-patch.height):
+                    wall.paste(patch,(x,v))
+            result.paste(wall,(0,y+edge))
+    return result
+
+
 def upper_floors(output):
+    courses = {row['name']:row['rows'] for row in records(sheets/'courses.csv')}
     fits = records(sheets/'fits.csv')
     for family in dict.fromkeys(row['family'] for row in fits):
         family_fits = [row for row in fits if row['family']==family]
         for row,tile in split_sheet(family,4,2,family_fits):
             left,head = int(row['left'])/128,int(row['head'])/128
             fit = (2,4,left,head,1-head)
+            tile = pack_courses(tile,int(row['head']),courses[row['name']])
             entry = facade(tile,output,row['name'],fit)
             yield dict(entry,family=family,source=family+'.png')
 

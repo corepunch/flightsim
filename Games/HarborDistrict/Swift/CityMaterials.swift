@@ -217,7 +217,7 @@ enum CityMaterials {
 
     static func palette(earth: SCNMaterial) -> [SCNMaterial] {
         let concrete = tint(ArchitecturePhotos.cast,0xE2DFD1)
-        let trim = tint(ArchitecturePhotos.sill,0xFFF9E6)
+        let trim = tint(ArchitecturePhotos.plaster,0xFFF9E6)
         let door = material(0xFFFFFF)
         door.diffuse.contents = ArchitecturePhotos.building("doors.jpg")
         door.diffuse.mipFilter = .linear
@@ -312,7 +312,7 @@ enum CityMaterials {
         slots.append(tint(trim,0xFF7324))
         slots.append(groundConcrete)
         slots.append(StreetBlockRenderer.yellowPaint)
-        let warning = tint(ArchitecturePhotos.sill,0xF5BD53)
+        let warning = tint(ArchitecturePhotos.plaster,0xF5BD53)
         warning.shaderModifiers = [.surface:"""
         #pragma body
         float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz*20.0;

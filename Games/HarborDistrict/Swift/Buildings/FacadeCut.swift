@@ -16,7 +16,7 @@ struct FacadeCut {
     let depth: Float
     var arched = false
 
-    enum Edge { case left, right, head, sill }
+    enum Edge { case left, right, head, base }
     typealias Point = SIMD3<Float>
     struct Surface {
         let edge: Edge
@@ -52,7 +52,7 @@ struct FacadeCut {
         crown { a,b in
             emit(Surface(edge:.head,origin:[a.x,a.y,depth],across:[b.x-a.x,b.y-a.y,0],up:-inward))
         }
-        emit(Surface(edge:.sill,origin:[rect.l,rect.b,0],across:[rect.width,0,0],up:inward))
+        emit(Surface(edge:.base,origin:[rect.l,rect.b,0],across:[rect.width,0,0],up:inward))
     }
 }
 
@@ -109,21 +109,17 @@ extension ElevationBuilder {
     }
 
     /// Recesses share the same winding and metre-scale UVs.
-    func lining(_ cut: FacadeCut,_ batch: CityBatch,_ slot: Int, at z: Float = 0,
-                sill: Int? = nil, contact: Float = 1) {
+    func lining(_ cut: FacadeCut,_ batch: CityBatch,_ slot: Int, at z: Float = 0, contact: Float = 1) {
         cut.reveals { surface in
-            let material: Int, tint: SIMD4<Float>
+            let tint: SIMD4<Float>
             switch surface.edge {
-            case .left: material = slot; tint = [1,1,contact,contact]
-            case .right: material = slot; tint = [contact,contact,1,1]
-            case .head:
-                material = slot; tint = [contact,1,1,contact]
-            case .sill:
-                guard let sill else { return }
-                material = sill; tint = [1,contact,contact,1]
+            case .left: tint = [1,1,contact,contact]
+            case .right: tint = [contact,contact,1,1]
+            case .head: tint = [contact,1,1,contact]
+            case .base: tint = .one
             }
             let a = surface.origin+Point(0,0,z), d = a+surface.across
-            face(batch,material,a,a+surface.up,d+surface.up,d,surface.normal,
+            face(batch,slot,a,a+surface.up,d+surface.up,d,surface.normal,
                  [simd_length(surface.across),simd_length(surface.up)],.zero,tint)
         }
     }

@@ -62,9 +62,9 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 | Photo | Artist | Use |
 | --- | --- | --- |
 | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Rob Tuytel | Alley return and brick terraces, 2 m repeat |
-| [Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) | Charlotte Baglioni | Plaster, sash, reveals, window sills and cornice, 2 m |
+| [Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) | Charlotte Baglioni | Plaster, sash, reveals and cornice, 2 m |
 | [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006) | Charlotte Baglioni, processed by Dario Barresi | Structural trim and roof, 2 m. |
-| [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck, interior floors, regional sills and cornices, 2 m. Also supplies grain for roads. |
+| [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck, interior floors, and cornices, 2 m. Also supplies grain for roads. |
 | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel | Metalwork, 2 m |
 
 ## Harbor District building sheets
@@ -83,6 +83,16 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 | [Docks](Art/BuildingSheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
 
 [photo.png](Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Generated walls still repeat that bay. A church, a civic front and a full tower plate are one composition rather than a repeating cell, so they are not in the catalogue. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
+
+The [packer](Tools/Textures/pack-building-facades.py) reads
+[courses.csv](Art/BuildingSheets/courses.csv) alongside [fits.csv](Art/BuildingSheets/fits.csv).
+Measure each 256 × 128 storey from its top left. Record
+`openingBottom:wallStart:left:top:right:bottom` once for uniform rows or
+four times from top to bottom. End the opening at the lower frame and start
+the wall below any projecting trim and shadow. The last four values select
+plain masonry from below or beside the opening. The packer fits the opening
+to the glass bounds and repeats the masonry at its original scale up to the
+frame. The source sheets stay intact.
 
 The [importer](Tools/Textures/import-building-sheets.py) takes the raw
 images in poor, mid, rich, industrial, street, windows, shops, narrow and

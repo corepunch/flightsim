@@ -65,7 +65,7 @@ enum GlassTests {
         var band = FacadeBand(FacadeCutFixture.wall)
         for cut in FacadeCutFixture.cuts {
             builder.subtract(cut,from:&band)
-            builder.lining(cut,batch,8,sill:8)
+            builder.lining(cut,batch,8)
         }
         builder.masonryPanel(band.remaining)
         let mesh = batch.mesh()!
@@ -137,11 +137,20 @@ enum GlassTests {
                 }
                 guard level == .close else { continue }
                 if inset>0 {
+                    let returns = mesh.groups.first { $0.slot==builder.masonrySlot }!
+                    precondition(returns.indices.count==8*3*MemoryLayout<UInt32>.stride)
                     // Opposite winding puts the inner vertices last on the left and first on the right.
                     precondition(colors[3].x < colors[0].x && colors[4].x < colors[7].x)
                     let front = builder.shade([rect.l,rect.t,0],[0,-1,0])
                     precondition(abs(colors[9].x-front)<0.0001)
                     precondition(colors[8].x < colors[9].x)
+                    // The base closes the recess with ordinary wall lighting.
+                    for (i,x) in [rect.l,rect.r].enumerated() {
+                        let light = builder.shade([x,rect.b,0],[0,1,0])
+                        for c in colors[12+i*2 ..< 14+i*2] {
+                            precondition(abs(c.x-light)<0.0001)
+                        }
+                    }
                 }
                 // Every remaining fragment samples the original sheet at its wall position.
                 let intact = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }

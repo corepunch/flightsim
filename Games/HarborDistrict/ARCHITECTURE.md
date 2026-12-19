@@ -332,8 +332,8 @@ walls with [check-building-parts.py](Tests/check-building-parts.py).
 
 For **ground-floor storefronts, awnings and shop signs**, [ShopFront.layout](Swift/Buildings/RegionalStorefronts.swift)
 snaps tenant boundaries to piers. The sign and its window frames share the same
-span. `ElevationBuilder.shopSigns` fits thick marquees below the first window
-sill. The customer door anchors the canopy.
+span. `ElevationBuilder.shopSigns` fits thick marquees below the first row
+of windows. The customer door anchors the canopy.
 [SurveyBuildings.facade_record](Tools/city/buildings/premises.py) stores cladding
 and tenants. [RegionalBuilding.Facade](Swift/Buildings/RegionalPlans.swift) skips
 legacy building labels in existing VBP6 plans. Long marquees
@@ -386,21 +386,24 @@ shop follows the shutter UVs.
 Run `Tests/check.sh buildings` here for the shop fixture.
 
 For **façade panels and recessed windows**, [ElevationBuilder.row](Swift/Buildings/BuildingGenerator.swift)
-splits a storey at the sill and head. [FacadeBand.subtract](Swift/Buildings/FacadeCut.swift)
+splits a storey at the window bounds. [FacadeBand.subtract](Swift/Buildings/FacadeCut.swift)
 emits the strips between openings from left to right when building a mesh.
 Each `FacadeCut` describes a profile in wall coordinates and a depth along
 local +Z. `ElevationBuilder.subtract` emits
 the remaining masonry. `lining` uses the same
-profile for the jambs, head and optional sill. An arched head shares its
+profile for all four interior faces. An arched head shares its
 chords with the vault. The district compiler currently selects rectangular cuts.
 [WindowBay.inset](Swift/Buildings/WindowGlass.swift) sets the glazing setback.
 [ElevationBuilder.window](Swift/Buildings/RegionalWindows.swift) keeps dividers for
 street-level and damaged windows. It uses the façade photograph for the
 window backing at both street detail levels. The close mesh adds reveals
-and reflective glass. Window sills come from the façade photograph, while
-the opening retains its recessed inner lining. The skyline shows the complete
-façade bay with its baked glazing. Vertex colors carry only light and
-contact shadows on the wall photographs. Run `Games/HarborDistrict/Tests/check.sh buildings`
+and reflective glass. Upper openings use the wall material throughout the
+recess. [RoomProjection.windowVisibility](Swift/RoomProjection.swift)
+shades glass along the jambs and head. The bottom face closes the cut with
+ordinary wall lighting. [pack_courses](Tools/Textures/pack-building-facades.py)
+fits the glazing above a continuous band of masonry for all three detail
+levels. The skyline shows the complete façade bay with its baked glazing.
+Vertex colors carry only light and contact shadows on the wall photographs. Run `Games/HarborDistrict/Tests/check.sh buildings`
 for the mixed opening, triangle winding and shading checks in
 [GlassTests](Tests/GlassTests.swift).
 

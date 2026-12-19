@@ -33,7 +33,10 @@ for row in street:
 
 facades = catalog['facades']
 fits = packer['records'](sheets/'fits.csv')
-assert len(facades)==len(fits)
+courses = packer['records'](sheets/'courses.csv')
+assert [row['name'] for row in courses]==[row['name'] for row in fits]
+measurements = {row['name']+'-facade':row['rows'] for row in courses}
+assert len(facades)==len(fits)==len(measurements)
 assert catalog['choices'] == packer['selections'](facades)
 choices = {item['use']:item['names'] for item in catalog['choices']}
 assert len(choices)==len(catalog['choices'])
@@ -60,10 +63,24 @@ def check_sheet(name, columns, rows, entries, size=(1024,1024)):
             x,y = i%columns*w,i//columns*h
             tile = image.crop((x,y,x+w,y+h))
             assert entry['source']==name+'.png' and entry['size']==[w,h]
+            if 'family' in entry:
+                tile = packer['pack_courses'](tile,round(128*entry['head']),measurements[entry['name']])
             with Image.open(architecture/(entry['name']+'.jpg')) as packed:
                 diff = ImageChops.difference(tile.resize((32,32)),packed.resize((32,32)))
                 assert max(ImageStat.Stat(diff).mean)<3, entry
 
+
+# An opening retains its frame. A projecting band and its dark contact
+# stripe must disappear across the full width, including outside the jambs.
+for sample in ('106:120:0:120:256:128', '106:120:120:106:136:120'):
+    source = Image.new('L',(256,128),80)
+    for x in (0,128):
+        source.paste(40,(x+20,22,x+108,106))
+        source.paste(230,(x+12,106,x+116,114))
+        source.paste(5,(x+12,114,x+116,120))
+    packed = packer['pack_courses'](source,22,sample)
+    assert packed.crop((0,106,256,128)).getextrema()==(80,80)
+    assert packed.crop((0,0,256,106))==source.crop((0,0,256,106))
 
 for family in ('poor','mid','rich','industrial','photo'):
     group = [f for f in facades if f['family']==family]

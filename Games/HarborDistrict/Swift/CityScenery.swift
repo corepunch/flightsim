@@ -167,8 +167,6 @@ enum ArchitecturePhotos {
     static let plaster = photo("plastered_wall_02")
     static let cast = photo("concrete_wall_006")
     static let deck = photo("concrete_floor_02")
-    // The thin lip picks up its contrast from the light and contact shade.
-    static let sill = plaster
     static let roofs = [cast,deck,cast]
 
 }

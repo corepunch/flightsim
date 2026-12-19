@@ -192,9 +192,9 @@ import SceneKit
                 for cut in FacadeCutFixture.cuts { b.subtract(cut,from:&band) }
                 b.masonryPanel(band.remaining)
                 window(FacadeCutFixture.window,3)
-                b.lining(FacadeCutFixture.arch,batch,8,sill:8)
+                b.lining(FacadeCutFixture.arch,batch,8)
                 let garage = FacadeCutFixture.garage
-                b.lining(garage,batch,8,sill:8,contact:0.28)
+                b.lining(garage,batch,8,contact:0.28)
                 b.panel(batch,8,garage.rect.l,garage.rect.r,0,garage.rect.t,garage.depth)
                 b.facadePanel(-5,0,0,4)
                 b.facadePanel(10,16,0,4)

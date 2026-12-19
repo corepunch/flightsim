@@ -94,11 +94,10 @@ extension ElevationBuilder {
         let gap: Float = shopPhoto == nil ? 0.24 : 0.025
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
-        lining(bay.cut(depth:reveal-z),batch,material,at:z,
-               sill:layout>=12 ? CityMesh.stone : material,contact:0.28)
+        // The wall continues into upper openings. Only street frames use painted trim.
+        lining(bay.cut(depth:reveal-z),batch,ground ? material : masonrySlot,at:z,contact:0.28)
         if let damage {
-            // Light the sill and the inner returns separately from the back wall.
-            lining(bay.cut(depth:back-inset),batch,CityMesh.windowRecess,at:inset,sill:8)
+            lining(bay.cut(depth:back-inset),batch,CityMesh.windowRecess,at:inset)
             panel(batch,CityMesh.windowRecess,l,r,b,t,back)
             if back-inset>0.42 {
                 // A partially lowered blind casts a dark strip across the top.

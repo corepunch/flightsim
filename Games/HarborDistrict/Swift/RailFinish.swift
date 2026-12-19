@@ -32,7 +32,7 @@ enum RailFinish: Int, CaseIterable {
             case .concrete, .tread: return city[8]
             case .girder: return city[11]
             case .green: return photo("steel",1)
-            case .cream: return tint(ArchitecturePhotos.sill,0xF5F1D1)
+            case .cream: return tint(ArchitecturePhotos.plaster,0xF5F1D1)
             case .roof: return photo("roof",2)
             case .boards: return photo("deck",2)
             case .tactile: return tint(city[CityMesh.warning],0x25C6FF)
