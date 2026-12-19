@@ -1,5 +1,6 @@
 """Small offline geometry checks for authored districts."""
 from pathlib import Path
+import json
 import struct
 import sys
 import zlib
@@ -73,7 +74,8 @@ class DistrictChecks(unittest.TestCase):
 
     def test_roads_paths_and_stations(self):
         profile = dict(width=12,speed=40,lanes=2,sidewalks=[4,6])
-        metro = dict(road='A',height=7,headway=60,speed=9,stations=[dict(name='West',at=50)])
+        metro = dict(road='A',height=7,headway=60,speed=9,
+                     stations=[dict(name='West',at=50),dict(name='East',at=190)])
         plan = dict(profiles={'main':profile},metro=metro,
                     roads=[dict(name='A',profile='main',points=[[-120,0],[120,0]]),
                            dict(name='B',profile='main',points=[[0,-80],[0,80]])],
@@ -88,7 +90,14 @@ class DistrictChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tracks,feet,_ = elevated_line(Path(tmp),rail,road,walk,[],[])
             self.assertEqual(len(tracks),2)
-            self.assertTrue(len(feet)>4 and all(foot.disjoint(road) for foot in feet))
+            stations = json.loads((Path(tmp)/'elevated-rail.json').read_text())['stations']
+            self.assertEqual(len(stations),2)
+            for station in stations:
+                self.assertNotIn('bridges',station)
+                self.assertEqual(len(station['stairs']),4)
+                self.assertEqual(len(station['platforms']),2)
+                self.assertTrue(all(deck['shelter'] for deck in station['platforms']))
+            self.assertTrue(len(feet)>8 and all(foot.disjoint(road) for foot in feet))
             # A stair may miss the shutter itself but obstruct the car at the curb.
             for x in (-76,-64):
                 bay = Bay(np.array([x,12]),np.array([0,1]),False)

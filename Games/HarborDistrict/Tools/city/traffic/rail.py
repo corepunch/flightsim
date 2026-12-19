@@ -79,7 +79,7 @@ def elevated_line(output,metro,road,walk,solids,bays):
                 stairs.append(dict(low=low.tolist(),high=high.tolist(),width=2))
             platforms.append(dict(start=-36,end=36,offset=side*5,width=3,shelter=True,tactile=True))
         stations.append(dict(center=p.tolist(),along=u.tolist(),name=stop['name'],stairs=stairs,
-                             platforms=platforms,bridges=[dict(offset=0,width=10,covered=True)]))
+                             platforms=platforms))
     if not stations:
         raise ValueError('The elevated line needs a station')
     supports = list(portals(tracks,road,geo.STRtree(solids+feet),bays))

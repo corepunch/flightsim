@@ -8,7 +8,8 @@ final class RailSteelwork {
     }
 
     private struct Member {
-        let center, size: SIMD3<Float>
+        var center: SIMD3<Float>
+        let size: SIMD3<Float>
         let axes: simd_float3x3
         let divisions: SIMD3<Int>
         let slot: RailFinish
@@ -88,6 +89,27 @@ final class RailSteelwork {
 
     private var members = [Member]()
     private(set) var overheadCover = [RailCameraClearance.Cover]()
+
+    /// Repeat a group before spatial partitioning so each copy gets local AO and camera clearance.
+    func array(count: Int,translation: SIMD3<Float>,_ build: () -> Void) {
+        guard count>0 else { return }
+        let first = members.count, firstCover = overheadCover.count
+        build()
+        let group = first..<members.count, covers = firstCover..<overheadCover.count
+        for i in 1..<count {
+            let delta = translation*Float(i)
+            for index in group {
+                var copy = members[index]
+                copy.center += delta
+                members.append(copy)
+            }
+            for index in covers {
+                let cover = overheadCover[index]
+                overheadCover.append(.init(center:cover.center+delta.xz,along:cover.along,half:cover.half,
+                                           underside:cover.underside+delta.y))
+            }
+        }
+    }
 
     func box(_ center: SIMD3<Float>,along forward: SIMD3<Float>,size: SIMD3<Float>,
              slot: RailFinish,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true,overhead: Bool = false) {

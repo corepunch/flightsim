@@ -16,12 +16,7 @@ struct ElevatedRail: Decodable {
             let start, end, offset, width: Float
             let shelter, tactile: Bool
         }
-        struct Bridge: Decodable {
-            let offset, width: Float
-            let covered: Bool
-        }
         let platforms: [Platform]
-        let bridges: [Bridge]
         let name: String
         let center, along: Vec
         let stairs: [Stair]
@@ -53,8 +48,6 @@ struct ElevatedRail: Decodable {
                   station.platforms.count==2, station.platforms.allSatisfy({
                       $0.start<0 && $0.end>0 && $0.end-$0.start<=length(high-low) &&
                       $0.width>=1 && abs($0.offset)>$0.width/2
-                  }), station.bridges.allSatisfy({ bridge in
-                      bridge.width>0 && station.platforms.allSatisfy { $0.start<bridge.offset && bridge.offset<$0.end }
                   }),
                   (2...8).contains(station.stairs.count), station.stairs.allSatisfy({
                       inside($0.low) && inside($0.high) && (1.5...2.6).contains($0.width) &&
