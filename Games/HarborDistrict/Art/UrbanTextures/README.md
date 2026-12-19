@@ -3,7 +3,7 @@
 These are all 111 photographs from Scouser’s CC0 [Free Urban Textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts).
 The JPEGs keep the original filename stems and full image bounds.
 
-## Texture sizes
+## Measurement library sizes
 
 Choose the `subject` in [sizes.csv](sizes.csv) by inspecting what the photograph
 covers. The packer reads the filename and subject, measures the original PNG
@@ -31,20 +31,17 @@ For example, the width of a full photo at a given height is
 
 ## Building materials
 
-The app loads the fitted photographs in [Data/Architecture](../../Data/Architecture).
-The 111 originals supply 69 upper façades, 16 shop frames, 22 shutters
-and doors, and four cladding panels. The [window intervals](../../Tools/Textures/urban-windows.csv)
-and [street rectangles](../../Tools/Textures/urban-street.csv) use the
-pixel coordinates of these JPEGs. Keep the [full-grid](../../Tools/Textures/pack-building-facades.py)
-and [storefront](../Storefronts/README.md) calibrations for photos measured
-in the original PNGs. See [building textures](../../FACADES.md#opengameart-building-textures)
-for the full workflow. Repack the street sheet after changing the indoor views.
+[Data/Architecture](../../Data/Architecture) holds the runtime photos.
+The [packer](../../Tools/Textures/pack-building-facades.py) uses these JPEG
+dimensions as a coordinate system for the [window intervals](../../Tools/Textures/urban-windows.csv)
+and [street rectangles](../../Tools/Textures/urban-street.csv). It samples
+the original PNGs directly. The [catalogue](../../Data/Architecture/catalog.json)
+lists runtime dimensions, quality and pixels per window. Of the 111 photos,
+69 supply upper floors, five supply shop frames, 19 supply shutters and doors,
+four supply cladding and 14 remain references.
 
-To rebuild from the extracted [source pack](../Storefronts/README.md#cc0-inputs),
-run these commands from the game directory on macOS.
-
-```sh
-Tools/Textures/pack-urban-textures.sh /path/to/buildings-apartments-shopfronts-shutters
-swift Tools/Textures/pack-urban.swift /path/to/buildings-apartments-shopfronts-shutters
-python3 -B Tests/check-facade-catalog.py
-```
+Run `Tools/Textures/pack-urban-textures.sh /path/to/buildings-apartments-shopfronts-shutters`
+from the game directory to refresh the measurement library. See
+[building textures](../../FACADES.md#opengameart-building-textures) for
+the runtime packing commands and [shop frames](../Storefronts/README.md)
+for standalone storefronts.

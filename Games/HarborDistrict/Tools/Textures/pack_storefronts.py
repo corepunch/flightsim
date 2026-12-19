@@ -10,7 +10,7 @@ from PIL import Image
 
 GAME = Path(__file__).resolve().parents[2]
 OUT = GAME/'Art/Storefronts'
-FRAMES = GAME/'Data/Architecture/Storefronts'
+FRAMES = GAME/'Data/Architecture'
 DIGEST = 'bca2e357732ab4794aac39ed52f7ba5600ddd0450b7aac49ef970a12cc81cfdd'
 
 

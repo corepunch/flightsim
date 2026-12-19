@@ -30,7 +30,7 @@ enum RoomProjection {
         m.transparencyMode = .aOne
         m.writesToDepthBuffer = false
         let images = ["px", "nx", "py", "ny", "pz", "nz"].map {
-            ArchitecturePhotos.require("Games/HarborDistrict/Data/Interiors/\($0).png")
+            ArchitecturePhotos.require("Games/HarborDistrict/Data/Environment/\($0).png")
         }
         let map = SCNMaterialProperty(contents: images)
         map.mipFilter = .linear
@@ -85,7 +85,7 @@ enum RoomProjection {
     static let atlas: SCNMaterial = {
         let m = SCNMaterial()
         m.lightingModel = .constant
-        let photo = ArchitecturePhotos.require("Games/HarborDistrict/Data/Interiors/rooms.jpg")
+        let photo = ArchitecturePhotos.building("rooms.jpg")
         let sheet = SCNMaterialProperty(contents: photo)
         sheet.mipFilter = .linear
         sheet.maxAnisotropy = 4

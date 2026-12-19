@@ -14,7 +14,7 @@ def check_photos():
     paths = {Path(row['file']) for row in rows}
     assert len(paths) == len(rows)
     assert paths == {Path(group)/(Path(name).stem+'.jpg') for group,names in LIBRARY.items() for name in names}
-    assert {p.stem for p in FRAMES.glob('*.jpg')} == set(BAYS)
+    assert all((FRAMES/(name+'.jpg')).is_file() for name in BAYS)
     assert {p for p in paths if p.stem not in BAYS} == {p.relative_to(OUT) for p in OUT.rglob('*.jpg')}
     for row in rows:
         path = Path(row['file'])
