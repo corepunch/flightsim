@@ -7,8 +7,8 @@ RULES := Tools/UnitChecks.mk
 TOOLCHAIN := $(OUT)/toolchain
 PCH := $(OUT)/Foundation.pch
 FLAGS := -fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0 \
-         $(addprefix -ISources/,App Input Shared Common Net Mission Story Collision Shop)
-CORE_DIRS := Sources/World Sources/Shared Sources/Common Sources/Mission Sources/Story Sources/Shop
+         -IPackages/BSP -ISources/World $(addprefix -ISources/,App Input Shared Common Net Mission Story Collision Shop)
+CORE_DIRS := Sources/World Packages/BSP/Render Sources/Shared Sources/Common Sources/Mission Sources/Story Sources/Shop
 CORE_OBJC := Tools/UnitChecks.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) Sources/App/StoreReceipt.m \
              $(addprefix Sources/Net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) Sources/Collision/HullPartTrace.m
 CORE_C := $(wildcard Sources/Shared/*.c)

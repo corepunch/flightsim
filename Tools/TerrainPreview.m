@@ -1,7 +1,7 @@
 // Renders terrain to PNGs without starting the game, from the same cameras:
 // the shipped heightmap landscape through SceneKit (current), the raymarched reference of
-// Resources/Shaders/TerrainCommon.metal (procedural) and the game's geometry clipmap
-// built by Sources/Render/Terrain.m (engine).
+// Packages/Terrain/Shaders/TerrainCommon.metal (procedural) and the game's geometry clipmap
+// built by Packages/Terrain/Render/Terrain.m (engine).
 //
 //   make build/tools/TerrainPreview
 //   build/tools/TerrainPreview [current|procedural|engine|all|bench|compare] [outdir] [width] [height]
@@ -16,6 +16,7 @@
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
 #import "Render.h"
+#import "../Packages/Terrain/Render/TerrainRender.h"
 #import "SkyPanorama.h"
 
 typedef struct {
@@ -493,7 +494,7 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
 // MARK: - Game clipmap
 
 static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOOL fixedTerrain, NSURL *satellite) {
-    id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Resources/Shaders"]];
+    id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Packages/Terrain/Shaders"]];
     if (!library) return;
     ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library cells:128 treeCells:96
                                                                mapTexels:1024 hdr:NO fixedTerrain:fixedTerrain];
@@ -525,7 +526,7 @@ static void RenderEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BO
 
 static void RenderProcedural(id<MTLDevice> device, NSString *outDir, CGSize size) {
     NSError *error = nil;
-    NSString *common = [NSString stringWithContentsOfFile:@"Resources/Shaders/TerrainCommon.metal" encoding:NSUTF8StringEncoding error:&error];
+    NSString *common = [NSString stringWithContentsOfFile:@"Packages/Terrain/Shaders/TerrainCommon.metal" encoding:NSUTF8StringEncoding error:&error];
     NSString *preview = common ? [NSString stringWithContentsOfFile:@"Tools/TerrainPreview.metal" encoding:NSUTF8StringEncoding error:&error] : nil;
     if (!preview) { fprintf(stderr, "%s\n", error.description.UTF8String); return; }
     NSString *source = [NSString stringWithFormat:@"%@\n%@", common, preview];
@@ -595,7 +596,7 @@ static int CompareTime(const void *left, const void *right) {
 }
 
 static void BenchEngine(id<MTLDevice> device, NSString *outDir, CGSize size, BOOL compare) {
-    id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Resources/Shaders"]];
+    id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:[NSURL fileURLWithPath:@"Packages/Terrain/Shaders"]];
     if (!library) return;
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                                                                  width:(NSUInteger)size.width height:(NSUInteger)size.height mipmapped:NO];

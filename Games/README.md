@@ -2,8 +2,9 @@
 
 A flight pack declares a `Game/` module or a `game.json` manifest and runs
 on the engine in `Sources/`. Standalone game targets also live here but
-are not packed into the flight app. `fs_game <name>` picks the flight pack;
-the default is the app's `FSDefaultGame` (build with `make macos GAME=<name>`).
+are not packed into the flight app. Build a pack with `make macos GAME=<name>`.
+The bundle includes that game and its bases, not other packs; `fs_game <name>`
+can only select bundled content. The default is the app's `FSDefaultGame`.
 
 ```
 Games/<name>/

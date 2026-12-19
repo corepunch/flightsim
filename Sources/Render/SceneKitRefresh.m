@@ -22,13 +22,22 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @implementation RefModelEntry
 @end
 
+// Installed once, before the refresh backend starts.
+static Class<FlightSkyRenderer> skyRenderer;
+static Class<FlightCapitalRenderer> capitalRenderer;
+
+void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapitalRenderer> capital) {
+    skyRenderer = sky;
+    capitalRenderer = capital;
+}
+
 // The nodes drawing one entity.
 @interface RefEntityNode : NSObject
 @property (nonatomic) RefModel model;
 @property (nonatomic) uint8_t kind;
 @property (nonatomic, strong) SCNNode *node;
 @property (nonatomic, strong) ShipView *ship;
-@property (nonatomic, strong) CapitalView *capital;
+@property (nonatomic, strong) id<FlightCapitalRenderer> capital;
 @property (nonatomic, strong) ProjectileTrail *trail;
 @property (nonatomic, strong) SCNNode *spinner;     // pickups: the mesh, turned about its up axis each frame
 @property (nonatomic, strong) SCNNode *halo;        // pickups: the glow, pulsing with the mesh
@@ -54,7 +63,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     NSMutableDictionary<NSString *, NSNumber *> *_handles;
     NSMutableArray *_pending;                           // built, not yet uploaded
 
-    SpaceSky *_sky, *_nextSky;
+    id<FlightSkyRenderer> _sky, _nextSky;
     FlightEnvironment *_environment, *_nextEnvironment;
     SCNNode *_sunLight, *_dust, *_nextDust, *_world;
     Effects *_fx;
@@ -169,7 +178,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 #endif
 }
 
-- (simd_float3)sunDirection { return _environment ? _environment.presentation.sunDirection : _sky.sunDirection; }
+- (simd_float3)sunDirection { return _environment ? _environment.presentation.sunDirection :
+        (_sky ? _sky.sunDirection : simd_normalize(simd_make_float3(-0.4f, 0.7f, -0.5f))); }
 
 #pragma mark - World
 
@@ -220,7 +230,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     [SCNTransaction begin];
     [SCNTransaction setDisableActions:YES];
     _scene = [SCNScene scene];
-    [self applySky:[[SpaceSky alloc] initWithDevice:_device seed:1337 hdr:self.spaceHDR] dust:nil];
+    [self applySky:[[skyRenderer alloc] initWithDevice:_device seed:1337 hdr:self.spaceHDR] dust:nil];
 
     SCNLight *sun = [SCNLight light];
     sun.type = SCNLightTypeDirectional;
@@ -287,25 +297,28 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _postPending = YES;
 }
 
-- (void)applySky:(SpaceSky *)sky dust:(SCNNode *)dust {
+- (void)applySky:(id<FlightSkyRenderer>)sky dust:(SCNNode *)dust {
     [_sky.node removeFromParentNode];
     _sky = sky;
     _scene.background.contents = nil;
     _scene.lightingEnvironment.contents = sky.lightingEnvironment;
     _scene.lightingEnvironment.intensity = 1.05;
-    [_scene.rootNode addChildNode:_sky.node];
+    if (_sky.node) [_scene.rootNode addChildNode:_sky.node];
     [_dust removeFromParentNode];
     _dust = dust ?: [sky makeDustNode];
-    [_scene.rootNode addChildNode:_dust];
+    if (_dust) [_scene.rootNode addChildNode:_dust];
 }
 
 #pragma mark - Registration
 
 - (void)beginRegistration:(uint32_t)skySeed {
     _nextEnvironment = nil;
-    _nextSky = [[SpaceSky alloc] initWithDevice:_device seed:skySeed ?: 1337 hdr:self.spaceHDR];
+    _nextSky = [[skyRenderer alloc] initWithDevice:_device seed:skySeed ?: 1337 hdr:self.spaceHDR];
     _nextDust = [_nextSky makeDustNode];
-    @synchronized (_pending) { [_pending addObject:_nextSky.node]; [_pending addObject:_nextDust]; }
+    @synchronized (_pending) {
+        if (_nextSky.node) [_pending addObject:_nextSky.node];
+        if (_nextDust) [_pending addObject:_nextDust];
+    }
 }
 
 - (void)registerEnvironment:(LevelEnvironment)environment {
@@ -350,7 +363,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
             m.asset = @(m.pickup->asset);
             m.style = @(m.pickup->style);
             m.info = [ModelInfo capitalAsset:m.asset];
-            m.prototype = [CapitalView prototypeForAsset:m.asset style:m.style];
+            m.prototype = [capitalRenderer prototypeForAsset:m.asset style:m.style];
         }
     } else if ([name hasPrefix:@"cap:"]) {
         NSArray *f = [name componentsSeparatedByString:@":"];
@@ -359,7 +372,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
             m.asset = f[1];
             m.style = f[2];
             m.info = [ModelInfo capitalAsset:m.asset];
-            m.prototype = [CapitalView prototypeForAsset:m.asset style:m.style];
+            m.prototype = [capitalRenderer prototypeForAsset:m.asset style:m.style];
         }
     }
     [SCNTransaction commit];
@@ -442,7 +455,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 - (void)applyPost {
     if (![(id)_renderer conformsToProtocol:@protocol(SCNTechniqueSupport)]) return;
     id<SCNTechniqueSupport> target = (id<SCNTechniqueSupport>)_renderer;
-    BOOL space = !_environment && (_sky ? _sky.hdr : self.spaceHDR);
+    BOOL space = !_environment && skyRenderer && (_sky ? _sky.hdr : self.spaceHDR);
     BOOL grade = _environment && _environment.presentation.grade && _post.integer;
     PostSettings settings = {0};
     _fx.fireRadiance = space ? 1.7f : 1;
@@ -488,10 +501,10 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         // The mesh turning inside a camera-facing glow, both from the pickup definition.
         const PickupDef *p = m.pickup;
         SCNNode *n = [SCNNode node];
-        v.capital = [[CapitalView alloc] initWithAsset:m.asset style:m.style];
+        v.capital = [[capitalRenderer alloc] initWithAsset:m.asset style:m.style];
         v.spinner = v.capital.node;
         v.spin = p->spin * (float)M_PI / 180;
-        [n addChildNode:v.spinner];
+        if (v.spinner) [n addChildNode:v.spinner];
         SCNPlane *glow = [SCNPlane planeWithWidth:p->size height:p->size];
         glow.firstMaterial = [Effects additiveTextureMaterial:@(p->glow) tint:p->tint];
         SCNNode *g = [SCNNode nodeWithGeometry:glow];
@@ -519,7 +532,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         v.ship = [ShipView shipWithDefinition:m.ship smoke:YES];
         v.node = v.ship.node ?: [SCNNode node];
     } else {
-        if (m.kind == RefKindCapital) v.capital = [[CapitalView alloc] initWithAsset:m.asset style:m.style];
+        if (m.kind == RefKindCapital) v.capital = [[capitalRenderer alloc] initWithAsset:m.asset style:m.style];
         v.node = v.capital.node ?: [SCNNode node];
     }
     [_world addChildNode:v.node];
@@ -529,7 +542,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 - (void)beginFrame:(double)time {
     _dt = _time > 0 ? (float)fmin(fmax(time - _time, 0.0005), 1.0 / 20.0) : 1.0f / 60.0f;
     _time = time;
-    [CapitalView updateSharedMaterials:time];
+    [capitalRenderer updateSharedMaterials:time];
     for (RefEntityNode *v in _entities.allValues) v.seen = NO;
 }
 
@@ -638,7 +651,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         _sunLight.simdPosition = c.focus + self.sunDirection * 250.0f;
         [_sunLight simdLookAt:c.focus];
     }
-    _sky.node.simdPosition = c.origin;
+    if (_sky) _sky.node.simdPosition = c.origin;
     if (_dust) [_sky updateDust:_dust cameraPosition:c.origin velocity:c.velocity];
     [_worldScene updateForCamera:_cameraNode viewport:self.drawableSize time:_time];
 }

@@ -1,8 +1,8 @@
 # Packages
 
-A package adds one kind of play to the engine: flight, space, terrain,
-missions, a campaign. The engine in `Sources/` knows none of them; a game
-in `Games/` lists the packages it needs, and the build links only those.
+Packages are statically linked game plugins. A game in `Games/` lists the
+features it needs; shared engine code owns the interfaces, not the optional
+implementations.
 [ENGINE-PLAN.md](../ENGINE-PLAN.md) describes where this is going.
 
 ```
@@ -12,6 +12,7 @@ Packages/<Name>/
   <Name>.m       <Name>Register(EngineRegistry *): what the package adds
   Game/          server-side code: compiled with the game modules' Foundation-only
                  flags, so it cannot reach rendering
+  Shaders/       optional shaders, bundled under Packages/<Name>/Shaders
   Client/ Render/ UI/
                  engine-side code: compiled with the engine's flags
 ```
@@ -24,16 +25,24 @@ A game names packages in `game.json`, and inherits its base's:
 
 `Tools/packages.py` resolves the list. It walks each game's `base` chain,
 adds every package's `depends`, and rejects a missing package or a cycle.
-It then writes `EngineRegisterPackages` (`build/Native/Packages.m`, and
-`Packages.m` under `build/iOS/` for the iOS app). That function calls each
-package's `<Name>Register`, dependencies first, then each game module's
-`<Game>Register`, before the engine starts. Everything links statically:
-the Mac app gets every game's packages, the iOS app its default game's.
+It then writes `EngineRegisterPackages`. That function calls each package's
+`<Name>Register`, dependencies first, then each game module's `<Game>Register`.
+On Mac, iOS and tvOS the executable and bundle use the same selected game
+and its base chain. Use `make run-<Game>` for another Mac game; it is not
+silently included in the default Kestrel Frontier app.
 
 | Package | Depends on | Used by |
 |---|---|---|
-| flight | | Kestrel Frontier and the games built on it |
-| space | flight | Kestrel Frontier |
-| mission | | Kestrel Frontier |
-| campaign | mission | Kestrel Frontier |
-| terrain | | Crosswind 1944 |
+| flight | | Kestrel Frontier and games built on it |
+| space | flight | Kestrel Frontier and derived packs; owns star sky, dust and capital/pickup rendering |
+| mission | | Kestrel Frontier and derived packs |
+| campaign | mission | Kestrel Frontier and derived packs |
+| terrain | | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
+| bsp | | Signal Breach; owns Quake II/III rendering and Quake III brush collision |
+
+[Arcline](../Games/Racing) is a standalone product. It already keeps the road,
+track rules and city scenery out of all flight binaries. If another game ever
+uses that track generator, extract the reusable part behind `WorldRenderer`.
+
+Run `python3 Tools/test_package_selection.py` on macOS to check per-game link
+inputs, registration and shader copying without building an app.

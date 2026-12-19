@@ -4,27 +4,21 @@ set -e
 destination=${1:?Expected a bundle resource directory}
 working_dir=${2:?Expected a build directory}
 source Tools/flight-packs.sh
-# Resolve flight packs before writing to the application bundle.
-games=()
-if [[ -n ${GAMES:-} ]]; then
-    games=(${=GAMES})
-else
-    for candidate in Games/*(N/); do
-        if is_flight_pack "$candidate" &&
-           [[ $(plutil -extract developmentOnly raw -o - "$candidate/game.json" 2>/dev/null || true) != true ]]; then
-            games+=("${candidate:t}")
-        fi
-    done
-fi
-# A game also needs the games it builds on (game.json "base").
-for (( i = 1; i <= $#games; i++ )); do
-    if ! is_flight_pack "Games/$games[i]"; then
-        print -u2 "Not a flight pack: $games[i]. See Games/README.md for standalone targets."
+# Resolve exactly the same game and package closure as the executable.
+games=(${=${GAMES:-KestrelFrontier}})
+selected=()
+for game in $games; do
+    if ! is_flight_pack "Games/$game"; then
+        print -u2 "Not a flight pack: $game. See Games/README.md for standalone targets."
         exit 1
     fi
-    base=$(plutil -extract base raw -o - "Games/$games[i]/game.json" 2>/dev/null || true)
-    if [[ -n $base ]] && (( ! ${games[(Ie)$base]} )); then games+=($base); fi
+    chain=$(Tools/packages.py chain "$game")
+    for member in ${=chain}; do
+        if (( ! ${selected[(Ie)$member]} )); then selected+=($member); fi
+    done
 done
+packages=$(Tools/packages.py folders "${games[@]}")
+games=("${selected[@]}")
 
 python3 Tools/terrain-assets.py "${games[@]}"
 baker=$working_dir/tools/BakeModels
@@ -52,14 +46,21 @@ for directory in Audio Fonts Shaders Particles Strings UI; do
         cp -cR "Resources/$directory" "$destination/"
     fi
 done
-# Harbor reads the viewer catalogue in its original plugin directory.
-# The flight renderer continues to resolve tiles under Terrain.
+bundle_package_shaders "$destination" ${=packages}
+
+# Harbor and Terrain use different parts of the Buildings catalogue.
 textures=Plugins/Buildings/Textures
-mkdir -p "$destination/Terrain/Buildings"
-rsync -a --delete "$textures/Flight/" "$destination/Terrain/Buildings/"
+if [[ " $packages " == *" Terrain "* ]]; then
+    mkdir -p "$destination/Terrain/Buildings"
+    rsync -a --delete "$textures/Flight/" "$destination/Terrain/Buildings/"
+else
+    rm -rf -- "$destination/Terrain/Buildings"
+fi
 if (( ${games[(Ie)HarborDistrict]} )); then
     mkdir -p "$destination/$textures"
     rsync -a --delete "$textures/Architecture" "$textures/Environment" "$textures/Facades" "$destination/$textures/"
+else
+    rm -rf -- "$destination/$textures"
 fi
 for localized in Resources/Localizations/*.lproj(N/); do
     mkdir -p "$destination/${localized:t}"

@@ -1,6 +1,6 @@
 # Terrain rendering references
 
-Sources behind the procedural terrain in `Sources/Render/Terrain.m` and
+Sources behind the procedural terrain in `Packages/Terrain/Render/Terrain.m` and
 `Resources/Shaders/Terrain*.metal`, and what shipped flight and air-combat games
 have published about their own terrain. The Dawn Patrol flyover experiments at
 the end record what we measured and how to reproduce the comparisons.

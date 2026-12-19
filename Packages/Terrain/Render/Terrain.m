@@ -1,4 +1,4 @@
-#import "Render.h"
+#import "TerrainRender.h"
 #import <MetalKit/MetalKit.h>
 
 enum { kMaxMapLevels = 10 };
@@ -50,8 +50,8 @@ static NSUInteger TextureBytes(id<MTLTexture> t) {
 
 SCNMaterial *TerrainMapTreeMaterial(NSURL *sprite, id<MTLDevice> device) {
     if (!device || !sprite) return nil;
-    NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal" subdirectory:@"Shaders"] URLByDeletingLastPathComponent];
-    if (!shaders) shaders = [NSURL fileURLWithPath:@"Resources/Shaders" isDirectory:YES];
+    NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal" subdirectory:@"Packages/Terrain/Shaders"] URLByDeletingLastPathComponent];
+    if (!shaders) shaders = [NSURL fileURLWithPath:@"Packages/Terrain/Shaders" isDirectory:YES];
     id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:shaders];
     if (!library) return nil;
     NSError *error = nil;

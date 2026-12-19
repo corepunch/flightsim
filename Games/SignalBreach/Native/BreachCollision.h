@@ -1,6 +1,6 @@
 #pragma once
 #import "../Game/BreachRules.h"
-#import "../../../Sources/World/BSPCollision.h"
+#import "BSP.h"
 
 @interface BreachCollision : NSObject
 - (instancetype)initWithBSPFile:(NSData *)file;
