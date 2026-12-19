@@ -6,7 +6,7 @@
 // runs once per texel when it comes into view, not once per pixel per frame; the ring
 // shaders only sample. The cloud sky is marched once per frame into a quarter-size
 // screen texture (skyBake) that the dome spreads over the screen. Hosted by
-// Packages/Terrain/Render/Terrain.m, which prepends TerrainCommon.metal.
+// Plugins/Terrain/Render/Terrain.m, which prepends TerrainCommon.metal.
 
 // Runtime Metal compilation cannot resolve SDK framework headers on devices.
 // These are the public SceneKit frame and node buffer layouts.

@@ -920,7 +920,7 @@ typedef GameExport *(*GetGameAPIFunc)(const GameImport *import);
 // base's), resolves package.json "depends", and generates
 // EngineRegisterPackages, which calls each package's <Package>Register and
 // each game module's <Game>Register in dependency order before the engine
-// starts (Tools/packages.py, Packages/README.md).
+// starts (Tools/packages.py, Plugins/README.md).
 #ifdef __OBJC__
 @interface EngineRegistry : NSObject
 @property (class, nonatomic, readonly) EngineRegistry *shared;

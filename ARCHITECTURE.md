@@ -52,7 +52,7 @@ A build containing only Harbor District still links the shared engine.
 The engine owns platform lifecycle, device polling, the view, scene and
 render callbacks. Game-specific input meanings, actor behavior, mission
 rules and art belong under `Games/<name>/`. Reusable gameplay features that
-multiple flight games select belong in [Packages](Packages/README.md).
+multiple flight games select belong in [Plugins](Plugins/README.md).
 The module headers under `Sources/` define the interfaces.
 
 ## Layers
@@ -136,7 +136,7 @@ the same `TrackPath`.
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
-Signal Breach opts into the [BSP plugin](Packages/BSP). `BSPWorld` reads the
+Signal Breach opts into the [BSP plugin](Plugins/BSP). `BSPWorld` reads the
 static world model in Quake III IBSP v46 and Quake II
 IBSP v38. The game resolves
 material names and supplies map scale. The loader batches geometry by
@@ -188,7 +188,7 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
   by game name in `EngineRegistry` (`<Game>Register`); `GameLoader` looks the
   game up there, falling back to its base's module. Mac, iOS and tvOS all
   link only the selected game and its bases, along with their declared packages.
-- Packages (`Packages/`, see [Packages/README.md](Packages/README.md)) add a
+- Plugins (`Plugins/`, see [Plugins/README.md](Plugins/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers
   each package, then each game module, before the engine starts. `SpaceRegister`
