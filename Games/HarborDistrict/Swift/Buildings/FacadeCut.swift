@@ -76,34 +76,36 @@ struct FacadeBand {
 
 extension ElevationBuilder {
     func masonryPanel(_ rect: FacadeRect, at z: Float = 0) {
-        panel(shell,masonry,rect.l,rect.r,rect.b,rect.t,z)
+        facadePanel(rect.l,rect.r,rect.b,rect.t,z)
     }
 
     /// Keep rectangular remnants in the wall contact pass. At a curved
     /// head the triangles follow the same chords as the vaulted ceiling.
-    func subtract(_ cut: FacadeCut, from band: inout FacadeBand, at z: Float = 0, footing: Int? = nil) {
+    func subtract(_ cut: FacadeCut, from band: inout FacadeBand, at z: Float = 0) {
         band.subtract(cut) { rect,below in
-            panel(shell,below ? footing ?? masonry : masonry,rect.l,rect.r,rect.b,rect.t,z)
+            facadePanel(rect.l,rect.r,rect.b,rect.t,z,part:below ? .foot : .pier)
         } spandrel: { a,b,top in
             let normal = Point(0,0,-1), offset = self.origin
             func point(_ v: Vec) {
                 let p = Point(v.x,v.y,z)
-                shell.vertex(offset+world(p),world(normal),[v.x,-v.y],wallColor(v.y,shade(p,normal)))
+                let u = (v.x-cut.rect.l)/cut.rect.width
+                let uv = plan.facadeFit.pierUV(u,(plan.top-v.y)/floorHeight)
+                shell.vertex(offset+world(p),world(normal),uv,shade(p,normal))
             }
             if a.y<top {
                 point(a); point([a.x,top]); point([b.x,top])
-                shell.triangle(masonry)
+                shell.triangle(plan.facadeImage.wallSlot)
             }
             if b.y<top {
                 point(a); point([b.x,top]); point(b)
-                shell.triangle(masonry)
+                shell.triangle(plan.facadeImage.wallSlot)
             }
         }
     }
 
-    func windowBand(_ l: Float,_ r: Float,_ y: Float,_ sill: Float,_ head: Float, belt: Bool = false) -> FacadeBand {
-        panel(shell,masonry,l,r,y,sill)
-        panel(shell,belt ? CityMesh.baseStone : masonry,l,r,head,y+floorHeight)
+    func windowBand(_ l: Float,_ r: Float,_ y: Float,_ sill: Float,_ head: Float) -> FacadeBand {
+        facadePanel(l,r,y,sill,part:.foot)
+        facadePanel(l,r,head,y+floorHeight,part:.head)
         return FacadeBand(.init(l:l,r:r,b:sill,t:head))
     }
 

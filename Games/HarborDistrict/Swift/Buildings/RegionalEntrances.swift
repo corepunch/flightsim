@@ -30,14 +30,25 @@ extension ElevationBuilder {
     }
 
     func ground(_ front: RegionalBuilding.Front,_ head: Float) {
+        if detail == .skyline { shopBuilder.shopBays(head) }
+        else { shopBuilder.shopOpenings(front,head) }
+    }
+
+    func shopBays(_ head: Float) {
+        facadePanel(0,width,wall.base,plan.street,part:.foot)
+        facadePanel(0,width,plan.street,head,part:.bay)
+    }
+
+    private func shopOpenings(_ front: RegionalBuilding.Front,_ head: Float) {
         let z: Float = recessed ? front.recess.depth : 0
         let l: Float = recessed ? 0.4 : 0, r = width-l
         let base = wall.base, lintel = front.lintel
         if recessed {
-            panel(shell,masonry,0,l,base,head)
-            panel(shell,masonry,r,width,base,head)
-            side(shell,masonry,l,base,head,0,z)
-            side(shell,masonry,r,base,head,z,0)
+            facadePanel(0,l,base,head)
+            facadePanel(r,width,base,head)
+            let photo = plan.storefrontPhoto, pier = photo.uv(.pier)
+            face(shell,photo.slot,[l,base,0],[l,head,0],[l,head,z],[l,base,z],[1,0,0],pier.size,pier.origin)
+            face(shell,photo.slot,[r,base,z],[r,head,z],[r,head,0],[r,base,0],[-1,0,0],pier.size,pier.origin)
             // The sign band hangs from the slab over a recessed shop.
             let ceiling = wall.frontage?.shop == nil ? head : lintel
             slab(shell,8,l,r,ceiling,z,0)
@@ -51,17 +62,12 @@ extension ElevationBuilder {
             if close { ledge(shell,0.03,width-0.03,head+0.16,0.27,0.16) }
         }
         let tenants = storefronts(front,head)
-        panel(shell,masonry,l,r,lintel,head,wall.frontage?.shop == nil ? z : 0)
+        facadePanel(l,r,lintel,head,wall.frontage?.shop == nil ? z : 0,part:.head)
         var band = FacadeBand(.init(l:l,r:r,b:base,t:lintel))
-        var footing = l
         for (index,opening) in front.openings.enumerated() {
             let a = opening.left, b = opening.right, low = opening.sill, k = opening.layout
             let cut = FacadeCut(rect:.init(l:a,r:b,b:low,t:lintel),depth:opening.depth)
-            subtract(cut,from:&band,at:z,footing:k>=12 ? 8 : masonry)
-            if k>=12 || low<plan.street+0.4 {
-                plinth(footing,a)
-                footing = b
-            }
+            subtract(cut,from:&band,at:z)
             if k == RegionalBuilding.Opening.revolving {
                 revolvingDoor(a,b,low,lintel,z)
                 continue
@@ -122,7 +128,6 @@ extension ElevationBuilder {
             window(street,.front(opening,lintel),z,opening.room,opening.tile,ground:true,display:display,displayIndex:index)
         }
         masonryPanel(band.remaining,at:z)
-        plinth(footing,r)
     }
 }
 

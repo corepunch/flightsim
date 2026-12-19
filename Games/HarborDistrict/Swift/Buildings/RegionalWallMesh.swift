@@ -61,35 +61,6 @@ extension ElevationBuilder {
         return light*sky*(0.16+0.84*visible/total)
     }
 
-    // Wall materials unpack alpha as visibility in ArchitecturePhotos.weathered.
-    // Other materials pass a grayscale vertex colour straight to SceneKit.
-    func wallColor(_ y: Float,_ light: Float) -> SIMD4<Float> {
-        if let facade = plan.facade, facade.profile != .standard {
-            // Seven bits per channel and two wear bits fit exactly in a Float.
-            let rgb = SIMD3<Int32>((facade.color*127).rounded(.toNearestOrAwayFromZero))
-            let value = Int(rgb.x) | (Int(rgb.y)<<7) | (Int(rgb.z)<<14) | (plan.wear<<21)
-            return SIMD4(-Float(value+1),y-plan.street,wall.top-y,light)
-        }
-        return SIMD4(paint,y-plan.street,wall.top-y,light)
-    }
-
-    func surfaceColor(_ slot: Int,_ y: Float,_ light: Float) -> SIMD4<Float> {
-        if slot == CityMesh.baseStone {
-            // Limestone, brownstone and dark polished stone use the same
-            // ashlar courses. Keep the finish continuous around corners.
-            let tint: Point
-            switch (plan.seed >> 9)%4 {
-            case 0: tint = [0.74,0.61,0.45]
-            case 1: tint = [0.20,0.24,0.26]
-            case 2: tint = [0.34,0.20,0.15]
-            default: tint = [0.47,0.48,0.45]
-            }
-            return SIMD4(tint,light)
-        }
-        return slot == masonry || CityMesh.isFittedFacade(slot) ?
-            wallColor(y,light) : SIMD4(light,light,light,1)
-    }
-
     func finishWall() {
         guard let contacts, !contacts.panels.isEmpty else { return }
         let radius = HarborContactRadius
@@ -138,8 +109,7 @@ extension ElevationBuilder {
                         let p = Point(x,y,0)
                         let visibility = HarborContactVisibility(p,normal,boxes.baseAddress,Int32(boxes.count))
                         let light = shade(p,normal)*visibility
-                        let color = surfaceColor(slot,y,light)
-                        let i = shell.vertex(offset+world(p),outward,origin+Vec(x-l,t-y)*uvScale,color)
+                        let i = shell.vertex(offset+world(p),outward,origin+Vec(x-l,t-y)*uvScale,light)
                         if x>l && y>b {
                             shell.triangle(slot,i-stride-1,i-1,i)
                             shell.triangle(slot,i-stride-1,i,i-stride)
@@ -157,10 +127,7 @@ extension ElevationBuilder {
         let offset = self.origin
         func add(_ p: Point,_ uv: Vec,_ factor: Float) {
             let light = factor*shade(p,normal)
-            // The bay atlas changes with detail. Keep splash and runoff
-            // distances in metres on the same vertices as the paint index.
-            let color = surfaceColor(slot,p.y,light)
-            batch.vertex(offset+world(p),normalWorld,origin+uv*size,color)
+            batch.vertex(offset+world(p),normalWorld,origin+uv*size,light)
         }
         if close && subdivide && recessed {
             let nx = max(1,Int(ceil(simd_length(d-a)/0.55)))
@@ -183,27 +150,44 @@ extension ElevationBuilder {
         }
     }
 
+    /// Every elevation comes from a photograph. Trim and structural geometry
+    /// use panel directly and cannot select the wall finish.
+    func facadePanel(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float = 0,
+                     part: StorefrontPhoto.Part = .pier) {
+        guard r-l>0.0001, t-b>0.0001 else { return }
+        if let shop = storefront {
+            let uv = shop.uv(part)
+            // Bound the stretch of the photographed header and sill on long streets.
+            let repeatPhoto = part == .bay || part == .head || (part == .foot && t>plan.street)
+            let count = repeatPhoto ? max(1,Int(((r-l)/floorHeight).rounded())) : 1
+            let pitch = (r-l)/Float(count)
+            for i in 0..<count {
+                panel(shell,shop.slot,l+Float(i)*pitch,l+Float(i+1)*pitch,b,t,z,uv.size,uv.origin)
+            }
+        } else if let bay = facadeBay {
+            let origin = bay.uv(l,t)
+            panel(shell,bay.image.wallSlot,l,r,b,t,z,bay.uv(r,b)-origin,origin)
+        } else {
+            // Blind walls cannot invent windows. Use the continuous pier
+            // between the last and first bays of the building photograph.
+            let image = plan.facadeImage, fit = image.fit
+            let start = fit.pierUV(0,(plan.top-t)/floorHeight)
+            panel(shell,image.wallSlot,l,r,b,t,z,fit.pierUV(1,(plan.top-b)/floorHeight)-start,start)
+        }
+    }
+
     func panel(_ batch: CityBatch,_ slot: Int,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
                _ z: Float = 0,_ size: Vec? = nil,_ origin: Vec? = nil,light: Float = 1) {
         guard r-l>0.0001, t-b>0.0001 else { return }
-        let base = batch === shell && slot == masonry && wall.hasBase(plan) && t<=plan.street+floorHeight+0.001
-        var finish = base ? CityMesh.baseStone : slot
-        let courses = slot == masonry || slot == CityMesh.baseStone
-        let start = slot == CityMesh.stone ? Vec(l,0) : courses ? Vec(l,-t) : .zero
-        var uvOrigin = origin ?? start
-        var uvSize = size ?? Vec(r-l,t-b)
-        if let bay = facadeBay, slot == masonry, !base {
-            finish = bay.image.wallSlot
-            uvOrigin = bay.uv(l,t)
-            uvSize = bay.uv(r,b)-uvOrigin
-        }
+        let uvOrigin = origin ?? (slot == CityMesh.stone ? Vec(l,0) : .zero)
+        let uvSize = size ?? Vec(r-l,t-b)
         // The recessed entrance already integrates its ceiling, jambs and floor.
-        if let contacts, batch === shell, z==0, slot == masonry || (plan.use == .garage && slot==7),
+        if let contacts, batch === shell, z==0, CityMesh.isFittedFacade(slot) || CityMesh.isStorefront(slot),
            !recessed || b>=plan.street+floorHeight-0.001 {
-            contacts.panels.append(.init(slot:finish,l:l,r:r,b:b,t:t,uvOrigin:uvOrigin,uvSize:uvSize))
+            contacts.panels.append(.init(slot:slot,l:l,r:r,b:b,t:t,uvOrigin:uvOrigin,uvSize:uvSize))
             return
         }
-        face(batch,finish,[l,b,z],[l,t,z],[r,t,z],[r,b,z],[0,0,-1],
+        face(batch,slot,[l,b,z],[l,t,z],[r,t,z],[r,b,z],[0,0,-1],
              uvSize,uvOrigin,SIMD4(repeating:light),
              subdivide:batch === shell && t<=plan.street+floorHeight+0.001)
     }

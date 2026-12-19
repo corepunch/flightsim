@@ -4,7 +4,6 @@ import simd
 /// Regional plans and physical surfaces share a metric frame.
 final class CityMap {
     static let packaged = Result<CityMap,Error> {
-        _ = try BuildingFinish.library.get()
         let directory = try HarborData.survey.get().directory
         func read(_ name: String) throws -> Data {
             try Data(contentsOf:directory.appendingPathComponent(name),options:.mappedIfSafe)

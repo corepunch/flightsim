@@ -10,6 +10,8 @@ from PIL import Image, ImageOps
 
 GAME = Path(__file__).resolve().parents[2]
 OUT = GAME/'Art/Storefronts'
+FRAMES = GAME/'Data/Architecture/Storefronts'
+FRAME_NAMES = {'restaurant_window','shop_front12','shop_front3','shop_front15'}
 DIGEST = 'bca2e357732ab4794aac39ed52f7ba5600ddd0450b7aac49ef970a12cc81cfdd'
 
 
@@ -61,6 +63,7 @@ def verify(archive):
 
 def pack(archive):
     OUT.mkdir(parents=True,exist_ok=True)
+    FRAMES.mkdir(parents=True,exist_ok=True)
     records = ['file,source_width,source_height,width,height']
     cache = archive.parent/'Facades'
     with ZipFile(archive) as source, ZipFile(cache/'Archives/UrbanJungle_0.zip') as urban, TemporaryDirectory() as tmp:
@@ -73,7 +76,8 @@ def pack(archive):
                 with Image.open(photo) as image:
                     w,h = image.size
                 width,height = size(w,h)
-                target = OUT/group/photo.with_suffix('.jpg').name
+                folder = FRAMES if photo.stem in FRAME_NAMES else OUT/group
+                target = folder/photo.with_suffix('.jpg').name
                 subprocess.run(['sips','-s','format','jpeg','-s','formatOptions','91',
                                 '-z',str(height),str(width),photo,'--out',target],
                                check=True,stdout=subprocess.DEVNULL)

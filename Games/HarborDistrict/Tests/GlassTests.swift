@@ -60,7 +60,7 @@ enum GlassTests {
     // triangles so a covered aperture or a reversed reveal fails the check.
     private static func checkCuts(_ plan: RegionalBuilding,_ wall: RegionalBuilding.Wall) {
         let batch = CityBatch()
-        let builder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:.close,
+        let builder = ElevationBuilder(plan:plan,wall:wall,detail:.close,
             shell:batch,upper:batch,street:batch,broken:[:],contacts:nil)
         var band = FacadeBand(FacadeCutFixture.wall)
         for cut in FacadeCutFixture.cuts {
@@ -81,7 +81,7 @@ enum GlassTests {
                 let v = vertices[Int(ids[i])], a = p(ids[i])
                 let cross = simd_cross(p(ids[i+1])-a,p(ids[i+2])-a)
                 precondition(simd_dot(cross,[v[3],v[4],v[5]])>0)
-                if group.slot == builder.masonry { front += simd_length(cross)/2 }
+                if group.slot == builder.plan.facadeImage.wallSlot { front += simd_length(cross)/2 }
                 else { lining += simd_length(cross)/2 }
             }
         }
@@ -103,7 +103,7 @@ enum GlassTests {
             let span = inset>0 ? Vec(rect.width,rect.height)/inset : .zero
             for level in [BuildingDetail.close,.flat] {
                 let batch = CityBatch()
-                let builder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:level,
+                let builder = ElevationBuilder(plan:plan,wall:wall,detail:level,
                     shell:CityBatch(),upper:batch,street:CityBatch(),broken:[:],contacts:nil)
                 builder.window(batch,bay,0,4,4)
                 let mesh = batch.mesh()!
@@ -148,7 +148,7 @@ enum GlassTests {
                 let origin = Vec(topLeft[6],topLeft[7])
                 let damaged = CityBatch()
                 let panes = bay.panes()
-                let damagedBuilder = ElevationBuilder(plan:plan,wall:wall,paint:0,detail:level,
+                let damagedBuilder = ElevationBuilder(plan:plan,wall:wall,detail:level,
                     shell:CityBatch(),upper:damaged,street:CityBatch(),
                     broken:[bay.id(wall):[panes[0]]],contacts:nil)
                 damagedBuilder.window(damaged,bay,0,4,4)
@@ -218,7 +218,7 @@ enum GlassTests {
             let groups = broken.street!.groups
             precondition(groups.contains { $0.slot==CityMesh.windowRecess })
             precondition(groups.contains {
-                level == .flat ? CityMesh.isFittedWindow($0.slot) || $0.slot==CityMesh.streetWindow : $0.slot==45
+                level == .flat ? $0.slot==CityMesh.shopGlass : $0.slot==45
             })
             precondition(broken.street!.vertices != intact.street!.vertices)
         }

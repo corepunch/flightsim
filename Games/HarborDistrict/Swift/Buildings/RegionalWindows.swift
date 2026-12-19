@@ -107,10 +107,10 @@ extension ElevationBuilder {
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        // A surveyed hotel lobby can have glazed openings without a named tenant.
-        let lobby = ground && plan.use == .hotel && (1...14).contains(layout)
-        let kind = display?.kind ?? (lobby ? .hotel : nil)
-        let printUV = kind.map { ShopDisplay.fit(bay,kind:$0,seed:plan.seed+displayIndex) }
+        // A missing tenant name still has a photographic display. Do not
+        // assign a sign or a business to an unlabelled ground-floor bay.
+        let kind = display?.kind ?? (plan.use == .hotel ? .hotel : .retail)
+        let printUV = ground ? ShopDisplay.fit(bay,kind:kind,seed:plan.seed+displayIndex) : nil
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
             if let (size,origin) = printUV {
                 // The photo uses plain vertex lighting. Only the reflective

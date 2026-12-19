@@ -82,11 +82,11 @@ extension CityBatch {
 
 extension ElevationBuilder {
     func parkingBays() {
-        let front = detail == .skyline ? nil : wall.front
+        let front = wall.front
         if let front {
             ground(front,plan.street+floorHeight)
         } else {
-            panel(shell,7,0,width,wall.base,min(wall.top,plan.street))
+            facadePanel(0,width,wall.base,min(wall.top,plan.street))
         }
         let count = max(1,Int((width/7).rounded()))
         let step = width/Float(count), pier = min(step/2,0.26)
@@ -104,19 +104,16 @@ extension ElevationBuilder {
             let sill = max(base,y+min(floor == 0 ? 1.32 : 0.98,floorHeight*0.46))
             let beam = min(top,y+floorHeight-0.32)
             guard beam>sill, width>1.6 else {
-                panel(shell,7,0,width,base,top)
+                facadePanel(0,width,base,top)
                 continue
             }
-            panel(shell,7,0,width,base,sill)
-            if top>beam {
-                face(shell,7,[0,beam,0],[0,top,0],[width,top,0],[width,beam,0],
-                     [0,0,-1],[width,top-beam],[0,-top],[0.65,0.92,0.92,0.65])
-            }
+            facadePanel(0,width,base,sill)
+            facadePanel(0,width,beam,top)
             // Share the pier between neighbouring bays. Leave the space
             // between posts open even when the narrow returns drop away.
             for i in 0...count {
                 let x = Float(i)*step
-                panel(shell,7,max(0,x-pier),min(width,x+pier),sill,beam)
+                facadePanel(max(0,x-pier),min(width,x+pier),sill,beam)
             }
             if detail == .skyline { continue }
             // The diffuser folds down from the ceiling so it remains visible
