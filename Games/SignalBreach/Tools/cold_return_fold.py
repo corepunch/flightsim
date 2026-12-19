@@ -4,6 +4,7 @@ The middle leg is a 180° rigid rotation; it isn't a camera flip or portal.
 Turn landings are ordinary deck rectangles bounded by the same swept walls.
 """
 import math
+from cold_return_machines import build_machine
 
 
 def folded(plan, level):
@@ -62,16 +63,19 @@ def folded(plan, level):
         at=e["at"]; n=leg(at[2])
         at[0],at[2]=transform(at[0],at[2],n)
         if n==1: e["normal"][0]*=-1; e["normal"][2]*=-1
+    for room in level["machines"]:
+        at=room["at"]
+        at[0],at[2]=transform(at[0],at[2],leg(at[2]))
     for sign in level["signs"]:
         n=leg(sign[3])
         sign[1],sign[3]=transform(sign[1],sign[3],n)
         sign.append(math.pi if n==1 else 0)
 
     mats=plan["materials"]
-    def landing_box(name,x,z,X,Z,y,Y,solid=False,nav=False):
+    def landing_box(name,x,z,X,Z,y,Y,solid=False,nav=False,fit=False):
         if not (x<X and z<Z and y<Y): raise ValueError("Invalid switchback geometry")
         vol=[x,y,z,X,Y,Z]
-        level["art"].append([mats[name],"box",*vol])
+        level["art"].append([mats[name],"fit" if fit else "box",*vol])
         if solid:
             if nav: level["navBoxes"].append(len(level["solids"]))
             level["solids"].append(vol)
@@ -98,13 +102,33 @@ def folded(plan, level):
         landing_box("orange",left[2],s0,right[0],s1,1.54,1.68)
         mid=(z+Z)*.5
         landing_box("warning",left[0]+.22,mid-.095,right[2]-.22,mid+.095,0,.019)
+        # Actual metal power banks along the U-turn shell, not a budget-
+        # conditional spot that can disappear when practical counts change.
+        # Units sit high and mostly outboard of the pre-existing hull collider.
+        def rack_box(role,rect,y,Y,fit=False):
+            landing_box(role,*rect,y,Y,fit=fit)
+        def rack_pipe(role,p,q,radius):
+            level["art"].append([mats[role],"pipe",*p,*q,radius])
+        def rack_light(material,at,normal,watts,reach,warm,actor):
+            level["emitters"].append({"material":material,"at":list(at),"normal":list(normal),
+                                      "watts":watts,"range":reach})
+            if actor:
+                level["liveOnly"].append(len(level["spots"]))
+                x,y,t=at
+                c=0xffaa64 if warm else 0x86c8f7
+                level["spots"].append([x,y,t,x,.02,t+normal[2]*4,c,680,8.2])
+        for j,k in enumerate(range(math.ceil(left[0]+3),math.floor(right[2]-2),8)):
+            q=z-.28 if side<0 else Z+.28
+            assembly={"name":("North" if i==0 else "South")+f" switchback power bank {j+1}",
+                      "kind":"rack","at":[k,q],"base":1.02,"side":-side,
+                      "warm":(j+i)%3!=2,"watts":84,"range":13.6,"actor":j==1}
+            build_machine(assembly,rack_box,rack_pipe,None,rack_light,mats)
+            level["machines"].append({"name":assembly["name"],"at":[k,1.02,q]})
         for k in range(math.ceil(left[0]+2),math.floor(right[2]-1),4):
             edge=(z-.015) if side<0 else (Z-.058)
             landing_box("trim",k-.19,edge,k+.19,edge+.11,.55,2.43)
             landing_box("coolLamp" if i else "warmLamp",k-.45,mid+.18,k+.45,mid+.27,.02,.055)
-            if len(level["spots"])<30 and k%8==2:
-                pz=z+.14 if side<0 else Z-.14
-                level["spots"].append([k,2.36,pz,k+1.6,.02,mid,0x88cffb if i else 0xfaaa6c,1020,7.4])
+
     gates=[]
     for sector in plan["sectors"]:
         a,b,z=sector["gate"]

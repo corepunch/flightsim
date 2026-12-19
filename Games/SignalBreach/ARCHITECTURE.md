@@ -148,7 +148,7 @@ and world-space spawn points. The existing linear gate behavior, original
 BSP, and default Relay 07 layout stay unchanged.
 
 The staging command also calculates `cold-return-lightmap.png` in the
-ignored local study folder. Fifteen wall/bridge practicals use the
+ignored local study folder. Wall and bridge practicals use the
 Andromeda lamp3 blue and amber image pairs, with the original shader's
 matched `_blend` masks. [The offline solver](Tools/cold_return_radiosity.py)
 uses cosine-weighted finite emitters, box visibility, and one diffuse
@@ -159,6 +159,15 @@ and inserts get a single chart sample instead of per-face texels. Lower
 intensity scene lights still light moving actors. The display curve adds
 a small toe for silhouettes, not an extra bounce. No public game bundle
 contains the staged atlas or imported surfaces.
+
+The expanded lighting study includes pressure-bus gantries, a twin intake
+compressor, recovery racks, and illuminated service banks along both U-turns.
+They are mounted on existing walls, cover footprints, or overhead, not
+added as new motion barriers. Their lenses feed the bake; only a few
+additional practicals light actors, and the static-shadow budget is unchanged.
+Use `Tools/cold_return_readability.py <stage>` from the game directory to
+measure dark-area fractions on the actual baked top faces, by room band and
+floor role. It reports linear lightmap bytes rather than screen brightness.
 
 Run `python3 Games/SignalBreach/Tests/test_cold_return.py` to check layout
 reachability, both bypass arms, widest-enemy clearances, the extraction

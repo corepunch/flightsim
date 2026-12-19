@@ -3,6 +3,7 @@ import json
 import math
 from pathlib import Path
 from cold_return_fold import folded
+from cold_return_machines import build_machine
 
 PLAN = Path(__file__).with_name("cold-return.json")
 
@@ -202,6 +203,19 @@ def expand(plan):
     mount_lamp(bf+3.40,br+.16,-1,1.02,True,24,6.3)
     mount_lamp(bn-.25,bl-.16,1,1.02,False,24,6.1)
 
+    def machine_light(material,at,normal,watts,reach,warm,actor):
+        emitters.append({"material":material,"at":list(at),"normal":list(normal),
+                         "watts":watts,"range":reach})
+        if actor:
+            live_only.append(len(spots))
+            x,y,z=at
+            aimed(x,y,z,x+normal[0]*2,z+normal[2]*2,warm,660,7.8)
+
+    labels=[]
+    for machine in plan["machines"]:
+        build_machine(machine,box,pipe,drum,machine_light,mats)
+        labels.append({"name":machine["name"],"at":[machine["at"][0],machine["base"],machine["at"][1]]})
+
     for sector in plan["sectors"]:
         a,b,z=sector["gate"]
         L,_,R,_=band(z)
@@ -384,7 +398,7 @@ def expand(plan):
     return folded(plan,{"schema":2,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
             "art":art,"deck":floor_deck,"solids":solid,"navBoxes":nav_boxes,
-            "spots":spots,"emitters":emitters,"liveOnly":live_only,"shadowSpots":shadow_spots,"signs":signs})
+            "spots":spots,"emitters":emitters,"liveOnly":live_only,"machines":labels,"shadowSpots":shadow_spots,"signs":signs})
 
 
 def load():

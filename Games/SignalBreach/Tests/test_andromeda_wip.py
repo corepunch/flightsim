@@ -75,7 +75,8 @@ class AndromedaWIP(unittest.TestCase):
             with Image.open(output/baked["atlas"]) as lightmap:
                 self.assertEqual(lightmap.size,tuple(baked["size"]))
             self.assertEqual({e["material"] for e in level["emitters"]},set(kit.WALL_LAMPS))
-            self.assertEqual(len(level["emitters"]),len(level["liveOnly"]))
+            self.assertGreater(len(level["emitters"]),len(level["liveOnly"]))  # most machinery is bake-only
+            self.assertLessEqual(len(level["spots"]),48)
             self.assertEqual(count,len(set(kit.files().values())|set(kit.CELLS)))
             for key,src in kit.files().items():
                 self.assertEqual((output/manifest[key]).read_bytes(),(pack/"textures"/("andromeda_"+src)).read_bytes())

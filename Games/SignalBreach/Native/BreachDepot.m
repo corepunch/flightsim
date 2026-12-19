@@ -475,7 +475,7 @@ static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
 static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette) {
     NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
     NSArray *charts=JSONArray(plan[@"radiosity"],@"charts");
-    if (art.count<1 || art.count>1024 || spots.count>48 || signs.count!=BreachSectorCount ||
+    if (art.count<1 || art.count>1536 || spots.count>48 || signs.count!=BreachSectorCount ||
         charts.count!=art.count || ![plan[@"radiosity"][@"version"] isEqual:@1]) return NO;
     NSURL *url=[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return-lightmap.png"];
     CGImageSourceRef imageSource=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);

@@ -261,8 +261,26 @@ class ColdReturn(unittest.TestCase):
         self.assertAlmostEqual(target[5]-target[2],target[7]-target[4])
         self.assertAlmostEqual(target[6],.028)
 
+    def test_service_machines_light_both_turns_without_new_shadows(self):
+        names={r["name"] for r in world["machines"]}
+        self.assertIn("Main intake compressor pair",names)
+        self.assertIn("Recovery bank cyan",names)
+        self.assertIn("Recovery bank amber",names)
+        self.assertGreaterEqual(sum("switchback power bank" in n for n in names),9)
+        self.assertEqual(len(world["machines"]),len(names))
+        for i,(L,F,R,N) in enumerate(world["deck"][-2:]):
+            services=[e for e in world["emitters"] if L<e["at"][0]<R
+                      and abs(e["at"][2]-(F if i==0 else N))<1.2]
+            self.assertGreaterEqual(len(services),4)
+            self.assertEqual({e["material"] for e in services},{"andromeda-lamp/blue","andromeda-lamp/amber"})
+            self.assertTrue(all(e["normal"][2]*(1 if i==0 else -1)>.55 for e in services))
+        self.assertEqual(len(world["shadowSpots"]),2)
+        self.assertLessEqual(len(world["spots"]),48)
+        self.assertEqual(len(world["liveOnly"]),len(set(world["liveOnly"])))
+        self.assertTrue(all(0<=i<len(world["spots"]) for i in world["liveOnly"]))
+
     def test_art_envelope_signs_and_grate_voids(self):
-        self.assertLess(len(world["art"]),1024)
+        self.assertLess(len(world["art"]),1536)
         self.assertTrue(all(row[5]>row[3] and row[6]>0 for row in world["art"] if row[1]=="drum"))
         self.assertEqual(len(world["signs"]),4)
         for id_,_,_,_,width,h,yaw in world["signs"]:
