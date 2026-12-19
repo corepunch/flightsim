@@ -155,6 +155,7 @@ fi
 if (( cold_return )); then
     plutil -replace CFBundleVersion -string 90 "$info_plist"
     plutil -replace UIDeviceFamily -json '[1]' "$info_plist"
+    plutil -replace UISupportedInterfaceOrientations -json '["UIInterfaceOrientationPortrait"]' "$info_plist"
     plutil -insert ColdReturnDevelopment -bool true "$info_plist"
 fi
 if [[ $1 == iphone || $1 == ipad || $1 == appletv ]]; then

@@ -2,6 +2,7 @@
 """Build original tactics armor with the robot loft/UV tools and Harbor's Mixamo bind."""
 import argparse
 import ast
+import json
 import math
 from pathlib import Path
 import random
@@ -155,6 +156,44 @@ def qapply(q,p):
     return add(p,scale(cross(q[1:],add(cross(q[1:],p),scale(p,q[0]))),2))
 
 
+def run_contract(source, paths):
+    """Check that the original gait repeats in place and preserves stance phase."""
+    def samples(key):
+        body=re.search(rf'{key}\.timeSamples\s*=\s*\{{([^}}]*)\}}',source)[1]
+        return [ast.literal_eval(row) for row in re.findall(r'(?m)^\s+\d+: (\[.*\]),\s*$',body)]
+
+    def multiply(a,b):
+        u,v=a[1:],b[1:]
+        return (a[0]*b[0]-dot(u,v),*add(add(scale(v,a[0]),scale(u,b[0])),cross(u,v)))
+
+    rotations,translations=map(samples,("rotations","translations"))
+    stride=json.loads((HARBOR/"motions.json").read_text())["male"]["run"]
+    parents=[paths.index(p.rsplit("/",1)[0]) if "/" in p else -1 for p in paths]
+    ids={p.rsplit("/",1)[-1]:i for i,p in enumerate(paths)}
+    if len(rotations)!=23 or len(translations)!=len(rotations) or any(
+        len(row)!=len(paths) for row in rotations+translations
+    ):
+        raise ValueError("Running take has mismatched joint samples")
+    stance=[]
+    for qs,ts in zip(rotations,translations):
+        world_p,world_q=[],[]
+        for q,p,parent in zip(qs,ts,parents):
+            world_p.append(p if parent<0 else add(world_p[parent],qapply(world_q[parent],p)))
+            world_q.append(q if parent<0 else multiply(world_q[parent],q))
+        stance.append((world_p[ids["LeftFoot"]][2]-world_p[0][2],world_p[ids["LeftToeBase"]][1]))
+    crossings=[i for i,((q,h),(Q,_)) in enumerate(zip(stance,stance[1:]))
+               if q>=0>Q and h<=.06]
+    if len(crossings)!=stride["strides"] or not crossings:
+        raise ValueError("Running stride lacks its expected planted-foot passage")
+    i=crossings[0]
+    phase=(i+stance[i][0]/(stance[i][0]-stance[i+1][0]))/(len(stance)-1)
+    if (math.dist(translations[0][0],translations[-1][0])>.001
+        or any(1-abs(dot(unit(q),unit(Q)))>1e-5 for q,Q in zip(rotations[0],rotations[-1]))
+        or not math.isclose(phase,stride["leftStance"],abs_tol=.001)):
+        raise ValueError("Running take does not preserve the source loop/stance")
+    print(f"Standard Run: {len(rotations)} samples, phase {phase:.5f}, {stride['metresPerSecond']:g} m/s source pace")
+
+
 def attack(idle, paths):
     # Original short shouldered recoil, not advertised as an Adobe take.
     # Preserve the canonical leg offsets; constrain the arms to the forward
@@ -193,12 +232,13 @@ def main():
     opts.out.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory(prefix="tactics-soldier-") as directory:
         tmp=Path(directory)
-        idle, move=(from_package(HARBOR/f"mixamo-{n}.usdz",tmp) for n in ("idle-male","walk-male"))
+        idle, move=(from_package(HARBOR/f"mixamo-{n}.usdz",tmp) for n in ("idle-male","run-male"))
         paths=attribute(idle,"joints")
         matrices=attribute(idle,"bindTransforms")
         for field in ("joints","bindTransforms","restTransforms"):
             if attribute(idle,field)!=attribute(move,field):
                 raise ValueError(f"Cannot share a bind: {field} differs")
+        run_contract(move,paths)
         model=armor(paths,matrices)
         for chart in model.charts:
             chart.measure()

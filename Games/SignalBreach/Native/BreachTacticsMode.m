@@ -347,7 +347,12 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     CGRect body=_hud.toolbar ? _hud.toolbar.body : CGRectMake(0,0,size.width,size.height-60);
     simd_float3 back=simd_normalize((simd_float3){.13,1,.62});
     simd_float3 right=simd_normalize(simd_cross((simd_float3){0,1,0},back)), up=simd_cross(back,right);
-    float fov=38, distance=20, focal=.5f*size.height/tanf(fov*M_PI/360);
+    const float fov=38;
+    const float focal=.5f*size.height/tanf(fov*M_PI/360);
+    // Keep at least five cell widths available across a portrait viewport.
+    // Aim through the HUD's board frame rather than the center of the glass.
+    const float horizontalSpan=MAX(1, CGRectGetWidth(body));
+    const float distance=MAX(20, focal*(5*BreachTacticsCellMeters)/horizontalSpan);
     _cameraRight=right; _cameraUp=up; _metresPerPoint=distance/focal;
     simd_float3 focus=_focus+right*((size.width*.5f-CGRectGetMidX(body))*_metresPerPoint)
                     +up*((size.height*.5f-CGRectGetMidY(body))*_metresPerPoint);
@@ -518,22 +523,38 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     for (int i=0;i<_game.unitCount;i++) {
         BOOL alive=_shownHP[i]>0, moving=NO;
         BreachTacticsEnemyAction *enemy=_enemyIndex<_enemyCount ? &_enemyActions[_enemyIndex] : NULL;
-        BOOL enemyMoving=enemy && enemy->unit==i && _cursor<enemy->pathCount;
-        simd_float3 target=_drawAt[i];
-        if (i==_moving && _cursor<_count) target=Center(&_map,_path[_cursor],0);
-        else if (enemyMoving) target=Center(&_map,enemy->path[_cursor],0);
-        simd_float3 vector=target-_drawAt[i]; float length=simd_length(vector);
-        if (length>.001f) {
-            BOOL lifting=fabsf(vector.y)>.001f;
+        const BOOL playerRoute = i==_moving;
+        const BOOL enemyRoute = enemy && enemy->unit==i;
+        const int steps = playerRoute ? _count : enemyRoute ? enemy->pathCount : 0;
+        float remaining = dt;
+        // Spend the whole frame along the route, including the remainder after a corner.
+        // Each segment still ends exactly at the resolved cell center.
+        while (_cursor<steps && remaining>0) {
+            BreachTacticsCell cell = playerRoute ? _path[_cursor] : enemy->path[_cursor];
+            simd_float3 target = Center(&_map,cell,0);
+            simd_float3 vector = target-_drawAt[i];
+            float length = simd_length(vector);
+            if (length<=.001f) {
+                _drawAt[i]=target;
+                ++_cursor;
+                continue;
+            }
+            BOOL lifting = fabsf(vector.y)>.001f;
+            // Match the unscaled Mixamo run stride; robots retain their own pace.
+            const float pace = lifting ? 4.6f : playerRoute ? 4.42f : 5.7f;
             if (!lifting) _yaw[i]=atan2f(vector.x,vector.z);
-            _drawAt[i]+=vector*fminf(1,dt*(lifting?4.6f:5.7f)/length);
-            moving=!lifting;
+            const float seconds = length/pace;
+            moving = !lifting;
+            if (remaining<seconds) {
+                _drawAt[i]+=vector*(remaining/seconds);
+                break;
+            }
+            _drawAt[i]=target;
+            remaining-=seconds;
+            ++_cursor;
         }
+        if (playerRoute && _cursor>=steps) { _moving=-1; [self clearOrder]; }
         _carriers[i].simdPosition=(simd_float3){0,_drawAt[i].y,0};
-        if (i==_moving && simd_length_squared(target-_drawAt[i])<.0001f) {
-            if (++_cursor>=_count) { _moving=-1; [self clearOrder]; }
-        }
-        if (enemyMoving && simd_length_squared(target-_drawAt[i])<.0001f) ++_cursor;
         _actors[i].node.hidden=!alive; _beacons[i].hidden=!alive;
         if (alive) [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
                               moving:moving attack:i==_attacker dt:dt];

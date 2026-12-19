@@ -8,7 +8,9 @@ edge highlights and fabric weave. The separate movement packages carry only the
 armature and tracks; the idle package supplies the shared textured mesh.
 
 - `idle`: Adobe Mixamo, **Catwalk Idle 01** (Male Standing Idle 01).
-- `move`: Adobe Mixamo, **Walking** (Male Standard Walk).
+- `move`: Adobe Mixamo, **Standard Run** (Standard Running). The 23
+  samples form one in-place stride at 30 Hz (0.733 s); the original pace is
+  4.416632 m/s and the left mid-stance phase is 0.39692.
 - `attack`: original short recoil animation on the same bind. No licensed rifle
   take was available in the local clip bank. The swap-in target is a 30 Hz X Bot
   rifle-fire take on the same bind, without skin.

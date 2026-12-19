@@ -106,7 +106,12 @@
 #endif
 #if TARGET_OS_IOS
 - (BOOL)prefersStatusBarHidden { return YES; }
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    // Match the bundle's declared orientation, including its initial launch.
+    NSArray *orientations = [NSBundle.mainBundle objectForInfoDictionaryKey:@"UISupportedInterfaceOrientations"];
+    if ([orientations isEqual:@[@"UIInterfaceOrientationPortrait"]]) return UIInterfaceOrientationMaskPortrait;
+    return UIInterfaceOrientationMaskLandscape;
+}
 #endif
 @end
 

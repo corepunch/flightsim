@@ -17,6 +17,16 @@ Return simulator process or dedicated iPhone development target. The regular
 real-time product is unchanged. Set `--breach-realtime` to play the same
 staged Cold Return scene with the real-time rules.
 
+The private iPhone build declares portrait orientation in its bundle; the
+platform controller honors that declaration. The other FlightSim products
+remain landscape. The tactics camera frames the actual board area and keeps
+a minimum of five cells across in portrait.
+
+The squad runs at 4.42 m/s, matched to the in-place Mixamo Standard Run
+stride. Presentation spends the remainder of each frame across cell
+boundaries without skipping cell centers, and the actor uses separate
+SceneKit animation keys for the incoming and outgoing poses.
+
 [The grid compiler](Tools/cold_return_tactics.py) reads the same expanded
 and folded Cold Return plan that the depot renderer reads. It discretizes the
 walkable deck, tests edges against the actual collision boxes, and snaps

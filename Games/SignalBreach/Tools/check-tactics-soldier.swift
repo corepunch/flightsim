@@ -22,6 +22,9 @@ for pose in ["idle", "move", "attack"] {
         fatalError("Invalid Armature or motion in \(pose)")
     }
     precondition(descendants(rig).count == 66, "Inconsistent clip hierarchy")
+    if pose == "move" {
+        precondition(abs(animation.duration - 22.0 / 30.0) < 0.001, "Expected the Standard Run cycle")
+    }
     if pose == "idle" {
         for root in [source.rootNode, source.rootNode.clone()] {
             let ids = Set(descendants(root).map(ObjectIdentifier.init))

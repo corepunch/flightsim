@@ -208,14 +208,17 @@ static const ShadowJointSpec SoldierShadow[] = {
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
     _node.simdPosition = simd_make_float3(x,0,z);
     // The soldier's weapon and its hitscan use the same heading on the firing frame.
-    if (_muzzle) _yaw = angle;
+    if (_muzzle && (!self.slingsWeaponBetweenAttacks || attack || _pose<0)) _yaw = angle;
     else _yaw += remainderf(angle-_yaw, (float)(M_PI*2)) * (1-expf(-dt*22));
     _node.simdEulerAngles = simd_make_float3(0,_yaw,0);
     int pose = attack && !moving ? 2 : moving ? 1 : 0;
     if (_rigged && _pose != pose) {
-        [_rig removeAnimationForKey:@"arena-motion" blendOutDuration:.09];
+        // A different key lets the outgoing clip finish its blend instead of
+        // being replaced by the incoming player in the same animation slot.
+        NSString *keys[] = {@"arena-idle", @"arena-locomotion", @"arena-attack"};
+        if (_pose >= 0) [_rig removeAnimationForKey:keys[_pose] blendOutDuration:.09];
         _playing = [SCNAnimationPlayer animationPlayerWithAnimation:_art.clips[pose]];
-        [_rig addAnimationPlayer:_playing forKey:@"arena-motion"];
+        [_rig addAnimationPlayer:_playing forKey:keys[pose]];
         [_playing play];
         _pose = pose;
     }
