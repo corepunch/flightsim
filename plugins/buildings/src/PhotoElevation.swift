@@ -2,9 +2,11 @@ import Foundation
 
 /// Each plate is used once, at its pixel aspect, before the next plate in
 /// the same series. A series is one finish: `facade_office_b` joins
-/// `facade_office`, and a photograph with no siblings stands alone. A short
-/// remainder is cropped. A wall narrower than one photograph keeps that crop
-/// over the windows. Marks stay in the photograph's frame.
+/// `facade_office`. When those plates change the bay spacing, the wall uses
+/// them instead of copying the full source grid. A photograph with no such
+/// plates stands alone. A short remainder is cropped. A wall narrower than
+/// one photograph keeps that crop over the windows. Marks stay in the
+/// photograph's frame.
 struct PhotoElevation {
     struct Source {
         let record: LCPhotoRecord
@@ -73,16 +75,60 @@ struct PhotoElevation {
         let primary = matched[Int(mixed)%matched.count]
         let series = Self.series(primary.record.name)
         let siblings = matched.filter { Self.series($0.record.name)==series }
-        choices = siblings.isEmpty ? [primary] : siblings
+        choices = Self.rhythm(siblings.isEmpty ? [primary] : siblings)
         mix = mixed == 0 ? 1 : mixed
         area = face
     }
 
     /// `facade_office_b` is another plate of `facade_office`. Anything else
     /// is its own series, so brick and stucco are not mixed along one wall.
-    private static func series(_ name: String) -> String {
+    static func series(_ name: String) -> String {
         guard let suffix = name.range(of:#"_[a-z]$"#,options:.regularExpression) else { return name }
         return String(name[..<suffix.lowerBound])
+    }
+
+    /// Bay gaps as a fraction of plate height, from the fullest window row.
+    /// A crop of one photograph keeps its pixel gap. A widened pier does not.
+    static func columnGaps(_ source: Source) -> [Float] {
+        var rows = [[(u0: Float, u1: Float, v0: Float)]]()
+        let record = source.record
+        for index in 0..<record.featureCount {
+            let mark = record.feature(at:index)
+            guard mark.kind == LCFeatureKind.window.rawValue else { continue }
+            let window = (u0:mark.u0, u1:mark.u1, v0:mark.v0)
+            if let row = rows.firstIndex(where: { abs($0[0].v0-mark.v0)<0.04 }) {
+                rows[row].append(window)
+            } else {
+                rows.append([window])
+            }
+        }
+        guard let row = rows.max(by: { $0.count<$1.count }) else { return [] }
+        let ordered = row.sorted { $0.u0<$1.u0 }
+        return zip(ordered, ordered.dropFirst()).map { left, right in (right.u0-left.u1)*source.aspect }
+    }
+
+    /// Plates whose bays are spaced differently from the source photograph.
+    /// A crop that keeps the photographed gap stays with that photograph.
+    static func rhythm(_ family: [Source]) -> [Source] {
+        guard let donor = family.first(where: { series($0.record.name)==$0.record.name }) else { return family }
+        let donorGaps = columnGaps(donor)
+        guard let donorPitch = median(donorGaps), donorPitch>0 else { return family }
+        let limit = max(0.012, donorPitch*0.2)
+        let varied = family.filter { source in
+            guard source.record.name != donor.record.name else { return false }
+            let gaps = columnGaps(source)
+            guard let lo = gaps.min(), let hi = gaps.max() else { return false }
+            return hi-donorPitch>limit || donorPitch-lo>limit
+        }
+        return varied.isEmpty ? family : varied
+    }
+
+    private static func median(_ values: [Float]) -> Float? {
+        guard !values.isEmpty else { return nil }
+        let sorted = values.sorted()
+        let mid = sorted.count/2
+        if sorted.count%2==1 { return sorted[mid] }
+        return (sorted[mid-1]+sorted[mid])/2
     }
 
     private func choice(_ index: Int) -> Source {

@@ -385,7 +385,11 @@ enum BuildingTests {
             let face = PhotoElevation(block,run:block.walls[0].runs[0],floors:1..<block.floors)
             plates.formUnion(face.tiles.map(\.source.slot))
         }
-        precondition(plates==Set(PhotoElevation.catalog.map(\.slot)))
+        var expected = Set<Int>()
+        for family in Dictionary(grouping:PhotoElevation.catalog, by:{ PhotoElevation.series($0.record.name) }).values {
+            expected.formUnion(PhotoElevation.rhythm(family).map(\.slot))
+        }
+        precondition(plates==expected)
 
         // Break one pane and verify the remaining patches stay in that tile's UV frame.
         for use in [RegionalBuilding.Use.enclosed,.hotel] {
