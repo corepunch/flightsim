@@ -24,7 +24,7 @@ private enum ShopDisplay {
 
 extension ElevationBuilder {
     func windowPhoto(_ layout: Int) -> Int {
-        if layout<12 { return plan.facadeImage.windowSlot }
+        if layout<12 { return (facadeBay?.image ?? plan.facadeImage).windowSlot }
         return close ? 31 : CityMesh.streetWindow
     }
 

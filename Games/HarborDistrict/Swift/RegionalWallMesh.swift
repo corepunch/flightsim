@@ -193,7 +193,7 @@ extension ElevationBuilder {
         var uvOrigin = origin ?? start
         var uvSize = size ?? Vec(r-l,t-b)
         if let bay = facadeBay, slot == masonry, !base {
-            finish = plan.facadeImage.wallSlot
+            finish = bay.image.wallSlot
             uvOrigin = bay.uv(l,t)
             uvSize = bay.uv(r,b)-uvOrigin
         }
