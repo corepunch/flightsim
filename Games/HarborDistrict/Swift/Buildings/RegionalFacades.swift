@@ -83,25 +83,60 @@ struct FacadeImage: Hashable, CaseIterable {
         (choice.use,choice.names.map { byName[$0]! })
     })
 
-    static func choices(_ skyline: Int, floors: Int = 0) -> [FacadeImage] {
-        let use: ArchitectureCatalog.Choice.Use
+    static func use(_ skyline: Int, floors: Int) -> ArchitectureCatalog.Choice.Use {
         switch skyline {
-        case CityMesh.hotelSkyline: use = floors >= 8 ? .tower : .hotel
-        case CityMesh.apartmentSkyline: use = .apartments
-        case CityMesh.historicBrickSkyline: use = .brick
+        case CityMesh.hotelSkyline: return floors >= 8 ? .tower : .hotel
+        case CityMesh.apartmentSkyline: return .apartments
+        case CityMesh.historicBrickSkyline: return .brick
         default:
             switch RegionalBuilding.Style(rawValue:skyline-12)! {
-            case .tenement: use = .mid
-            case .weathered: use = .poor
-            case .historic: use = .historic
-            case .stucco: use = .stucco
-            case .villa: use = .rich
-            case .office: use = .office
-            case .modern: use = .modern
-            case .factory: use = .industrial
+            case .tenement: return .mid
+            case .weathered: return .poor
+            case .historic: return .historic
+            case .stucco: return .stucco
+            case .villa: return .rich
+            case .office: return .office
+            case .modern: return .modern
+            case .factory: return .industrial
             }
         }
-        return groups[use]!
+    }
+
+    static func choices(_ skyline: Int, floors: Int = 0) -> [FacadeImage] {
+        groups[use(skyline,floors:floors)]!
+    }
+
+    /// The parcel seed is a product of grid coordinates. Along a straight
+    /// street those products share their low bits, so `seed >> 1` selects
+    /// one photo for the whole block.
+    static func mix(_ seed: Int) -> UInt32 {
+        var code = UInt32(truncatingIfNeeded:seed)
+        code = (code ^ (code >> 16)) &* 0x7feb352d
+        code = (code ^ (code >> 15)) &* 0x846ca68b
+        code ^= code >> 16
+        return code
+    }
+
+    /// Houses, tenements and stucco blocks share one compiled finish.
+    /// Keep offices and hotels on their own lists, and let a residential
+    /// street draw brick, concrete and darker stone as well as its plaster.
+    static func row(_ skyline: Int, floors: Int = 0) -> [FacadeImage] {
+        let primary = choices(skyline,floors:floors)
+        switch use(skyline,floors:floors) {
+        case .office, .modern, .industrial, .tower, .hotel:
+            return primary
+        default:
+            break
+        }
+        let breaks = ["course-facade","pier-facade","shaft-facade","claret-facade",
+                      "dock-facade","concrete-facade","oxide-facade","slate-facade"]
+        var seen = Set(primary.map(\.fit.name))
+        var mixed = primary
+        for name in breaks {
+            guard let image = byName[name], seen.insert(name).inserted else { continue }
+            mixed.append(image)
+        }
+        return mixed
     }
 }
 
@@ -144,15 +179,17 @@ extension RegionalBuilding {
     }
 
     var facadeImage: FacadeImage {
-        let options = FacadeImage.choices(baseSkyline,floors:floors)
-        return options[(seed >> 1) % options.count]
+        let options = FacadeImage.row(baseSkyline,floors:floors)
+        return options[Int(FacadeImage.mix(seed) % UInt32(options.count))]
     }
     var facadeFit: FacadeFit { facadeImage.fit }
 
-    // Shift by whole cells so small buildings can use any part of the grid.
+    // Shift by whole cells. Mix the seed so neighbouring parcels, whose
+    // low bits match, do not also share a window phase.
     func facadeOrigin(for image: FacadeImage) -> Vec {
         let fit = image.fit
-        return [Float((seed >> 8) % fit.columns),Float((seed >> 16) % fit.rows)]
+        let code = FacadeImage.mix(seed ^ 0x51ed15ed)
+        return [Float(Int(code) % fit.columns),Float(Int(code >> 8) % fit.rows)]
     }
 }
 

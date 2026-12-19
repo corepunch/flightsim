@@ -565,7 +565,8 @@ class BuildingCompiler:
                             returns.append((a,b,top+steps[k]*self.storey,top+rise))
             if len(tags.get('roof_mesh',())):
                 local['roof_mesh'] = roof(lot,tags,self.storey)
-            # The façade selector uses seed >> 1. Advance one photo per lot.
+            # The façade selector mixes the seed. A step of two still moves
+            # the next lot onto another photo.
             self.build_lot(lot,h+rise,minimum,bottom,top+rise,sides,local,seed+2*j,
                            returns=returns,inset=steps[j]%2==1)
 

@@ -164,6 +164,17 @@ enum BuildingTests {
     // A fully exposed 12 m wall facing -Z.
     // Sample the triangles the renderer receives so a dark soffit, a change
     // of paint or a missing row of wall vertices cannot stand in for contact AO.
+    /// A seed whose mixed low bits select this facade on that skyline.
+    private static func seedMatching(_ image: FacadeImage, skyline: Int, floors: Int) -> (UInt8, UInt8) {
+        let options = FacadeImage.row(skyline,floors:floors)
+        for value in 0..<8192 {
+            if options[Int(FacadeImage.mix(value) % UInt32(options.count))] == image {
+                return (UInt8(value & 255), UInt8((value >> 8) & 255))
+            }
+        }
+        preconditionFailure("No seed selects \(image.fit.name)")
+    }
+
     private static func checkWallContacts() throws {
         func building(_ style: RegionalBuilding.Style,_ use: RegionalBuilding.Use,
                       roof: [UInt8] = [], shops: [UInt8] = [],
@@ -432,8 +443,10 @@ enum BuildingTests {
         for floors in [7,8,24] {
             let photos = floors < 8 ? hotelPhotos : towers
             precondition(FacadeImage.choices(CityMesh.hotelSkyline,floors:floors) == photos)
-            let samples = try photos.indices.map {
-                try building($0.isMultiple(of:2) ? .modern : .historic,.hotel,floors:UInt8(floors),seed:UInt8(2*$0),wear:1)
+            let samples = try photos.enumerated().map { index, image in
+                let (low, high) = seedMatching(image, skyline:CityMesh.hotelSkyline, floors:floors)
+                return try building(index.isMultiple(of:2) ? .modern : .historic,.hotel,
+                                    floors:UInt8(floors),seed:low,wear:1,seedHigh:high)
             }
             precondition(samples.map(\.facadeImage) == photos)
             let families: [FacadeFit.Family] = [.rich,.mid,.rich,.rich,.mid,.rich,.rich,.mid,
@@ -444,10 +457,14 @@ enum BuildingTests {
             }
             hotels += samples
         }
-        let apartments = try FacadeImage.choices(CityMesh.apartmentSkyline).indices.map { try building(.weathered,.apartments,seed:UInt8(2*$0),wear:1) }
+        let apartmentOptions = FacadeImage.row(CityMesh.apartmentSkyline,floors:2)
+        let apartments = try apartmentOptions.map { image in
+            let (low, high) = seedMatching(image, skyline:CityMesh.apartmentSkyline, floors:2)
+            return try building(.weathered,.apartments,floors:2,seed:low,wear:1,seedHigh:high)
+        }
         let apartmentPhotos = apartments.map(\.facadeImage)
-        precondition(apartmentPhotos.starts(with:["gallery","loggia","terrace","balcony","pebble","slate","court"].map(FacadeImage.named)))
-        precondition(apartmentPhotos == FacadeImage.choices(CityMesh.apartmentSkyline))
+        precondition(FacadeImage.choices(CityMesh.apartmentSkyline).starts(with:["gallery","loggia","terrace","balcony","pebble","slate","court"].map(FacadeImage.named)))
+        precondition(apartmentPhotos == apartmentOptions)
         let sound = try building(.weathered,.apartments)
         let unclassified = try building(.weathered,.enclosed,wear:1)
         precondition(sound.baseSkyline != CityMesh.apartmentSkyline && unclassified.baseSkyline == sound.baseSkyline)
@@ -634,12 +651,13 @@ enum BuildingTests {
         }
         var used = Set<FacadeImage>()
         for style in [RegionalBuilding.Style.tenement,.stucco,.office,.factory,.weathered,.modern,.villa,.historic] {
-            let options = FacadeImage.choices(12+style.rawValue)
+            let options = FacadeImage.row(12+style.rawValue,floors:2)
             precondition(Set(options).count == options.count && options.count>=3)
-            for (index,image) in options.enumerated() {
+            for image in options {
                 let fit = image.fit
                 precondition(fit.left>=0.03 && fit.left<fit.right && fit.head>0 && fit.head<fit.sill && fit.sill<1)
-                let sample = try building(style,.enclosed,seed:UInt8(index*2))
+                let (low, high) = seedMatching(image, skyline:12+style.rawValue, floors:2)
+                let sample = try building(style,.enclosed,seed:low,seedHigh:high)
                 precondition(fit.columns>=2 && fit.rows>=4)
                 let wall = sample.walls[0]
                 let opening = wall.window(at:[3,6],plan:sample)!.rect
@@ -663,9 +681,18 @@ enum BuildingTests {
         precondition(historicShop.baseSkyline == CityMesh.historicBrickSkyline)
         precondition(oldCafe.baseSkyline == historicShop.baseSkyline)
         precondition(namedHotel.baseSkyline == CityMesh.hotelSkyline)
-        checkFacade(historicShop,.named("dock"))
-        checkFacade(oldCafe,.named("dock"))
-        checkFacade(namedHotel,.named("ivory"))
+        checkFacade(historicShop,historicShop.facadeImage)
+        checkFacade(oldCafe,oldCafe.facadeImage)
+        checkFacade(namedHotel,namedHotel.facadeImage)
+        // Centroids one parcel apart share the low bits of the spatial seed.
+        // Twelve of those used to select a single facade.
+        let block = (0..<12).map { parcel -> FacadeImage in
+            let x = 400+parcel*22, z = 180
+            let seed = ((x*32 &* 73856093) ^ (z*32 &* 19349663)) & 0x7fffffff
+            let options = FacadeImage.row(12+RegionalBuilding.Style.stucco.rawValue,floors:6)
+            return options[Int(FacadeImage.mix(seed) % UInt32(options.count))]
+        }
+        precondition(Set(block).count >= 5, "A straight block still wears one facade")
         let brickHouse = try building(.tenement,.enclosed,profile:2)
         precondition(brickHouse.blindWallSlot == CityMesh.brick)
         precondition(namedHotel.roofDetails?.finish == .zinc)
@@ -766,7 +793,7 @@ enum BuildingTests {
         precondition(distant.street == nil && distant.upper == nil)
         precondition(distant.shell!.groups.contains { $0.slot==cafePhoto.slot })
         let skyline = BuildingGenerator.generate([brickHouse],detail:.skyline).shell!
-        precondition(skyline.groups.contains { $0.slot==FacadeImage.named("terrace").wallSlot })
+        precondition(skyline.groups.contains { $0.slot==brickHouse.facadeImage.wallSlot })
         for level in [BuildingDetail.close,.flat,.skyline] {
             let mesh = BuildingGenerator.generate([plan],detail:level).shell!
             let v = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:Float.self)) }
