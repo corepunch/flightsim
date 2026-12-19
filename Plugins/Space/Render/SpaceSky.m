@@ -102,7 +102,7 @@ static NSArray<PlatformImage *> *SkyLightingEnvironment(const simd_half4 *sky) {
     static id<MTLLibrary> library;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *url = [NSBundle.mainBundle URLForResource:@"SpaceSky" withExtension:@"metal" subdirectory:@"Packages/Space/Shaders"];
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"SpaceSky" withExtension:@"metal" subdirectory:@"Plugins/Space/Shaders"];
         NSString *source = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
         NSError *error = nil;
         library = [device newLibraryWithSource:source ?: @"" options:nil error:&error];

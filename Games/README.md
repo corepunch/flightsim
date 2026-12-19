@@ -9,7 +9,7 @@ can only select bundled content. The default is the app's `FSDefaultGame`.
 ```
 Games/<name>/
   game.json      "title", "base" (a game this one builds on) and "packages" (the
-                 packages in Packages/ it adds to its base's)
+                 packages in Plugins/ it adds to its base's)
   Game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
                  runner over the engine's mission runtime. Linked into the app and
                  registered as <name>Register.

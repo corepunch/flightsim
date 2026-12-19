@@ -1,4 +1,4 @@
-#import "../../../Plugins/Buildings/Flight/FlightBuildings.h"
+#import "../../Buildings/Flight/FlightBuildings.h"
 #import "TerrainRender.h"
 #import <ImageIO/ImageIO.h>
 

@@ -47,7 +47,7 @@ Engine/                      the shared engine (today's Sources/, without flight
   UI/                        screen trees, skin, SpriteKit renderer, generic screens
                              (menu, settings, server browser, lobby, loading, pause, report)
   Input/  Audio/  Shop/
-Packages/
+Plugins/
   Flight/                    ShipMove and ship definitions, flight controls and camera,
                              flight HUD, ship view, exhaust, cockpit, instruments, bolts
   Space/                     capitals and their parts, asteroids, space sky
@@ -65,12 +65,12 @@ Games/
 The products stay as they are: `KestrelFrontier.app` with the bundled flight games,
 and `Arcline.app` with its own bundle ID, store items and saves.
 
-## Packages
+## Plugins
 
 A package is a folder with a manifest, one header, and code split by where it runs:
 
 ```
-Packages/Flight/
+Plugins/Flight/
   package.json      { "name": "flight", "depends": [], "tickRate": 30 }
   Flight.h          the package's public contract
   Game/             runs inside the game module on the server (no rendering)
@@ -174,10 +174,10 @@ the phase before.
 | # | Phase | Size | Done when |
 |---|---|---|---|
 | 0 | **Package plumbing.** Manifest format, `packages` in `game.json`, Makefile composes sources and generates registration; game modules link statically on macOS. Nothing moves yet. | S | Identical apps, identical screenshots. |
-| 1 | **Carve out Flight.** Move flight code into `Packages/Flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `Sources/` to `Engine/`. | L | An empty `Games/Sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
+| 1 | **Carve out Flight.** Move flight code into `Plugins/Flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `Sources/` to `Engine/`. | L | An empty `Games/Sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
 | 2 | **Generic snapshot.** Field tables; core plus component `EntityState`, `PlayerState`, `UserCmd`, `GameEvent`; tick rate from packages. | L | Round-trip checks for every table; a LAN match between two devices. |
 | 3 | **Space, Terrain, Mission, Campaign** become packages. | M | Kestrel Frontier and Crosswind 1944 run with exactly their packages. |
-| 4 | **Arcline joins as a game folder.** `Games/Racing` becomes `Games/Arcline` with `Packages/Vehicle` and `Packages/Tracks`; it adopts engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
+| 4 | **Arcline joins as a game folder.** `Games/Racing` becomes `Games/Arcline` with `Plugins/Vehicle` and `Plugins/Tracks`; it adopts engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
 | 5 | **Arcline's screens** on the SpriteKit renderer. | M | Every Arcline screen side by side with today's. |
 | 6 | **Arcline's race** on Host, Server and Client; Arcline's own net code is deleted. | L | `-driver rival` lap times match today within tolerance; a LAN race between two devices. |
 | 7 | **Documentation.** ARCHITECTURE, AGENTS, Games/README, and a PACKAGES.md on writing a package. | S | |

@@ -8,7 +8,7 @@ bundle_package_shaders() {
     local destination=$1 package existing
     shift
     local -a active=("$@")
-    for existing in "$destination"/Packages/*/Shaders(N/); do
+    for existing in "$destination"/Plugins/*/Shaders(N/); do
         package=${existing:h:t}
         if (( ! ${active[(Ie)$package]} )); then
             rm -rf -- "$existing"
@@ -16,9 +16,9 @@ bundle_package_shaders() {
         fi
     done
     for package in "$@"; do
-        if [[ -d Packages/$package/Shaders ]]; then
-            mkdir -p "$destination/Packages/$package/Shaders"
-            rsync -a --delete "Packages/$package/Shaders/" "$destination/Packages/$package/Shaders/"
+        if [[ -d Plugins/$package/Shaders ]]; then
+            mkdir -p "$destination/Plugins/$package/Shaders"
+            rsync -a --delete "Plugins/$package/Shaders/" "$destination/Plugins/$package/Shaders/"
         fi
     done
 }

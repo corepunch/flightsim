@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolves the packages a product links (Packages/README.md).
+"""Resolves the packages a product links (Plugins/README.md).
 
   packages.py folders GAME...          package folders, dependencies first
   packages.py chain GAME               game and its bases (game first)
@@ -29,7 +29,7 @@ def load(path):
 
 def manifests():
     found = {}
-    for path in sorted(ROOT.glob("Packages/*/package.json")):
+    for path in sorted(ROOT.glob("Plugins/*/package.json")):
         manifest = load(path)
         name = manifest.get("name")
         if not isinstance(name, str) or not name:
@@ -63,7 +63,7 @@ def resolve(games):
         if name in visiting:
             fail("dependency cycle: " + " -> ".join(visiting + [name]))
         if name not in known:
-            fail(f"{wanted_by} needs package {name}, which is not in Packages/")
+            fail(f"{wanted_by} needs package {name}, which is not in Plugins/")
         visiting.append(name)
         for dependency in known[name]["depends"]:
             visit(dependency, f"package {name}")

@@ -39,12 +39,12 @@ class ProductSelection(unittest.TestCase):
                     self.assertEqual(len(links), 1)
                     args = shlex.split(links[0])
                     outputs.add(args[-1])
-                    world_sources = {part for part in args if part.endswith(".m.o") and "/Packages/" in part}
-                    selected = {pkg for pkg in WORLD if any(f"/Packages/{pkg}/" in x for x in world_sources)}
+                    world_sources = {part for part in args if part.endswith(".m.o") and "/Plugins/" in part}
+                    selected = {pkg for pkg in WORLD if any(f"/Plugins/{pkg}/" in x for x in world_sources)}
                     self.assertEqual(selected, plugins)
                     for pkg, names in SOURCES.items():
                         for name in names:
-                            present = any(path.endswith(f"/Packages/{pkg}/Render/{name}.m.o") for path in world_sources)
+                            present = any(path.endswith(f"/Plugins/{pkg}/Render/{name}.m.o") for path in world_sources)
                             self.assertEqual(present, pkg in plugins, f"{pkg}/{name}")
                     for kind, expected in (("Game", modules), ("Native", native)):
                         actual = {part.split("/Games/")[1].split("/")[0] for part in args
@@ -78,10 +78,10 @@ class ProductSelection(unittest.TestCase):
                     packages = run("Tools/packages.py", "folders", game).split()
                     run("zsh", "-ec", 'source Tools/flight-packs.sh; bundle_package_shaders "$@"',
                         "--", work, *packages)
-                    root = Path(work) / "Packages"
+                    root = Path(work) / "Plugins"
                     self.assertEqual({str(path.relative_to(root)) for path in root.glob("*/*/*.metal")}, expected)
                     for path in expected:
-                        self.assertEqual((root / path).read_bytes(), (ROOT / "Packages" / path).read_bytes())
+                        self.assertEqual((root / path).read_bytes(), (ROOT / "Plugins" / path).read_bytes())
 
 
 if __name__ == "__main__":

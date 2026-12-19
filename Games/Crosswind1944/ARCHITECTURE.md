@@ -60,7 +60,7 @@ originals.
 ## Terrain and sky
 
 The `terrain` package is declared in [game.json](game.json). `TerrainRegister`
-installs the [landscape factory](../../Packages/Terrain/Terrain.m).
+installs the [landscape factory](../../Plugins/Terrain/Terrain.m).
 
 `make terrain-assets GAME=Crosswind1944` prepares all ten [terrain sectors](Terrain).
 Each ships with a 2048 × 2048 ground texture for the central tile and another
@@ -68,7 +68,7 @@ for the surround. The 16-bit elevation grids and woodland masks stay separate.
 [Terrain preparation](../../Tools/terrain-assets.py) validates both ground textures
 before packaging.
 
-[TerrainMapNode](../../Packages/Terrain/Render/TerrainMap.m) supplies its height sampler
+[TerrainMapNode](../../Plugins/Terrain/Render/TerrainMap.m) supplies its height sampler
 to the [FlightBuildings adapter](../../Plugins/Buildings/Flight/FlightBuildings.m).
 [LCBuildFootprint](../../Plugins/Buildings/src/LCFootprint.m) batches surveyed walls,
 entrances and pitched roofs by material. `make check-footprints` exercises both

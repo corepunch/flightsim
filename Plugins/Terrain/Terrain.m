@@ -18,7 +18,7 @@ static id<FlightTerrainRenderer> MakeTerrain(LevelEnvironment definition, id<MTL
                                               FlightTerrainSettings settings, simd_float3 sun) {
     if (definition.terrain) {
         NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Terrain" withExtension:@"metal"
-                                                 subdirectory:@"Packages/Terrain/Shaders"] URLByDeletingLastPathComponent];
+                                                 subdirectory:@"Plugins/Terrain/Shaders"] URLByDeletingLastPathComponent];
         id<MTLLibrary> library = [ProceduralTerrain libraryWithDevice:device shaderDirectory:shaders];
         ProceduralTerrain *terrain = [[ProceduralTerrain alloc] initWithLibrary:library
               cells:settings.cells treeCells:settings.treeCells mapTexels:settings.mapTexels

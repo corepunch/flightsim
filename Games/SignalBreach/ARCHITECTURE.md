@@ -11,7 +11,7 @@ and emits the iPhone icon PNG.
 
 ## Depot service fixtures
 
-The [BSP plugin](../../Packages/BSP) is selected in [game.json](game.json).
+The [BSP plugin](../../Plugins/BSP) is selected in [game.json](game.json).
 `BreachMode` reads the depot once and gives the same bytes to `BreachCollision`
 and `BreachDepot`. The plugin does not own maps or game rules.
 
