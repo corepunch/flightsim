@@ -27,9 +27,10 @@ generation, keeping streaming workers independent of SceneKit.
 
 [Buildings.mk](Buildings.mk) builds the native archive for each game SDK.
 [Standalone.mk](Standalone.mk) packages the Swift and Objective-C sources
-for macOS. The sibling viewer uses `KIT=../flightsim/Plugins/Buildings` by
-default. Set `KIT` to this directory for other checkout layouts. Harbor
-builds from the game checkout alone.
+for macOS. [Viewer](Viewer) is the row preview: `make && open build/Buildings.app`,
+then Enter rolls a new row. `~/Developer/buildings` runs that same makefile
+and writes the app into its own `build/`. Harbor builds from the game
+checkout alone.
 
 ## Textures
 

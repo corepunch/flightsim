@@ -1,0 +1,38 @@
+# Liberty Row. From this directory, or from ~/Developer/buildings:
+#   make && open build/Buildings.app
+# Enter rolls a new row of five buildings.
+
+KIT := .
+APP_ROOT ?= .
+include Standalone.mk
+
+APP := $(APP_ROOT)/build/Buildings.app
+BIN := $(APP)/Contents/MacOS/Buildings
+VIEW := Viewer
+APP_OBJS := $(APP_ROOT)/build/obj/main.o $(APP_ROOT)/build/obj/AppDelegate.o $(APP_ROOT)/build/obj/LCStreetRow.o
+
+.PHONY: all run clean check
+.DEFAULT_GOAL := all
+all: $(BIN)
+
+$(APP_ROOT)/build/obj/%.o: $(VIEW)/%.m Makefile Standalone.mk
+	@mkdir -p $(@D)
+	@clang $(kit_flags) -I$(VIEW) -c $< -o $@
+-include $(APP_OBJS:.o=.d)
+
+$(BIN): $(APP_OBJS) $(KIT_LIBRARY) $(VIEW)/Info.plist Makefile $(TEXTURE_DIR)
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
+	cp $(VIEW)/Info.plist $(APP)/Contents/Info.plist
+	swiftc $(APP_OBJS) $(KIT_LIBRARY) $(kit_frameworks) -o $(BIN)
+	@if test -L $(APP)/Contents/Resources/facades; then unlink $(APP)/Contents/Resources/facades; fi
+	mkdir -p $(APP)/Contents/Resources/facades
+	rsync -a --delete "$(TEXTURE_DIR)/" $(APP)/Contents/Resources/facades/
+	codesign --force --deep --sign - $(APP)
+
+run: $(BIN)
+	open $(APP)
+
+clean:
+	rm -rf $(APP_ROOT)/build $(KIT_BUILD)
+
+check: check-building-specs
