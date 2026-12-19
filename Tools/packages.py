@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resolves the packages a product links (Plugins/README.md).
 
+  packages.py games                    game IDs and their source directories
   packages.py folders GAME...          package folders, dependencies first
   packages.py chain GAME               game and its bases (game first)
   packages.py modules GAME...          game modules, bases first
@@ -47,14 +48,30 @@ def manifests():
     return found
 
 
+def game_directories():
+    """Keep the bundle and module IDs independent of source path spelling."""
+    games = {}
+    for folder in sorted((ROOT / "Games").iterdir()):
+        if not ((folder / "game.json").is_file() or (folder / "Game").is_dir()):
+            continue
+        game = "".join(word.capitalize() for word in folder.name.split("-"))
+        if game in games:
+            fail(f"{folder} and {games[game]} have the same game ID")
+        games[game] = folder
+    return games
+
+
+GAME_DIRS = game_directories()
+
+
 def game_chain(game):
     chain = []
     while game:
         if game in chain:
             fail("game base cycle: " + " -> ".join(chain + [game]))
-        path = ROOT / "Games" / game / "game.json"
-        if not (ROOT / "Games" / game).is_dir():
+        if game not in GAME_DIRS:
             fail(f"no game named {game}")
+        path = GAME_DIRS[game] / "game.json"
         chain.append(game)
         game = load(path).get("base") if path.exists() else None
     return chain
@@ -80,10 +97,10 @@ def resolve(games):
     modules = []
     for game in games:
         for member in reversed(game_chain(game)):
-            path = ROOT / "Games" / member / "game.json"
+            path = GAME_DIRS[member] / "game.json"
             for name in (load(path).get("packages", []) if path.exists() else []):
                 visit(name, f"game {member}")
-            if (ROOT / "Games" / member / "Game").is_dir() and member not in modules:
+            if (GAME_DIRS[member] / "Game").is_dir() and member not in modules:
                 modules.append(member)
     packages = [known[name] for name in order]
     hosts = [p["host"] for p in packages if p["host"]]
@@ -93,7 +110,10 @@ def resolve(games):
 
 
 def main(argv):
-    if len(argv) == 2 and argv[0] == "chain":
+    if argv == ["games"]:
+        for game, directory in GAME_DIRS.items():
+            print(f"{game}={directory.relative_to(ROOT)}")
+    elif len(argv) == 2 and argv[0] == "chain":
         print(" ".join(game_chain(argv[1])))
     elif len(argv) >= 2 and argv[0] == "folders":
         print(" ".join(p["folder"] for p in resolve(argv[1:])[0]))

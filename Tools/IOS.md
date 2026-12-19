@@ -23,7 +23,7 @@ xcrun simctl install booted "$app"
 xcrun simctl launch booted com.corepunch.spacefight
 ```
 
-Arcline uses `Games/Racing/build/ios/iphonesimulator-$(uname -m)/Racing.app`
+Arcline uses `Games/arcline/build/ios/iphonesimulator-$(uname -m)/Racing.app`
 and simulator bundle identifier `com.corepunch.arcline`.
 
 For a paired physical device with Developer Mode enabled:

@@ -52,7 +52,7 @@ rejects competing hosts.
 for its native archive and Swift survey code. Terrain adds the flight adapter.
 The standalone viewer builds the same library separately.
 
-[Arcline](../Games/Racing) is a standalone product. It already keeps the road,
+[Arcline](../Games/arcline) is a standalone product. It already keeps the road,
 track rules and city scenery out of all flight binaries. If another game ever
 uses that track generator, extract the reusable part behind `WorldRenderer`.
 

@@ -1,7 +1,7 @@
 # Shop card artwork
 
 Kestrel Frontier ships a single transparent atlas at
-[`Games/KestrelFrontier/UI/Hangar/catalog-atlas.png`](../Games/KestrelFrontier/UI/Hangar/catalog-atlas.png).
+[`Games/kestrel-frontier/UI/Hangar/catalog-atlas.png`](../Games/kestrel-frontier/UI/Hangar/catalog-atlas.png).
 It has four columns and five rows of 256 × 256 cells. The catalog's
 `artCell` is the zero-based cell index, counted left to right and top to
 bottom. Keep that mapping stable when reordering merchandise. The card

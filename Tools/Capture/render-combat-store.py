@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CAPTURE = ROOT / "Tools/Capture"
 SCENES = CAPTURE / "CombatStore"
 APP = ROOT / "build/KestrelFrontier.app/Contents/MacOS/KestrelFrontier"
-GAME = ROOT / "Games/KestrelFrontier"
+GAME = ROOT / "Games/kestrel-frontier"
 FONT = "/System/Library/Fonts/Avenir Next.ttc"
 SYSTEM_HEADLINE_FONTS = {
     "ar-SA": "GeezaPro-Bold",

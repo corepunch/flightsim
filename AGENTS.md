@@ -80,7 +80,7 @@ that mention them (or all of `build/Native`).
 The build uses Make and Apple SDK command-line tools, not an IDE project.
 The flight Makefile picks up `Sources/*/*.m` and the selected game chain’s `Game/` and
 `Native/` sources. Package sources come from the same manifest as the app.
-Arcline discovers Objective-C sources under `Games/Racing/Sources/Racing/`.
+Arcline discovers Objective-C sources under `Games/arcline/Sources/Racing/`.
 Build and CI targets never upload or submit an app; see [PUBLISHING.md](PUBLISHING.md).
 
 ## Check
@@ -90,7 +90,7 @@ covered by the default headless suite, run it once before finishing. Keep
 the complete run within **five seconds** including setup, compilation and
 fixtures. The runner's ten-second cutoff is a safety limit. For game-local
 work use the relevant game's checks. Run both only when the change crosses
-both boundaries. See [Harbor District](Games/HarborDistrict/AGENTS.md).
+both boundaries. See [Harbor District](Games/harbor-district/AGENTS.md).
 
 ```sh
 ./Tools/run-unit-checks.sh

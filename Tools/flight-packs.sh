@@ -1,8 +1,9 @@
-# Flight packs have an engine module or its game.json manifest. Standalone
-# projects in Games (such as Racing) intentionally use neither convention.
-is_flight_pack() {
-    [[ -d "$1/Game" || -f "$1/game.json" ]]
-}
+# Use the same ID-to-source mapping as Make, including packs without a manifest.
+typeset -A game_dirs
+game_paths=$(Tools/packages.py games)
+for pair in ${(f)game_paths}; do
+    game_dirs[${pair%%=*}]=${pair#*=}
+done
 
 bundle_package_shaders() {
     local destination=$1 package existing

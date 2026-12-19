@@ -12,8 +12,8 @@ CORE_DIRS := Sources/World Plugins/BSP/Render Sources/Shared Sources/Common Sour
 CORE_OBJC := Tools/UnitChecks.m Plugins/BSP/BSP.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) Sources/App/StoreReceipt.m \
              $(addprefix Sources/Net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) Sources/Collision/HullPartTrace.m
 CORE_C := $(wildcard Sources/Shared/*.c)
-BREACH_RULES := Games/SignalBreach/Game/BreachRules.m Games/SignalBreach/Tests/BreachRulesTests.c
-BREACH_SPIDER := Games/SignalBreach/Native/BreachSpiderGait.m Games/SignalBreach/Tests/BreachSpiderTests.m
+BREACH_RULES := Games/signal-breach/Game/BreachRules.m Games/signal-breach/Tests/BreachRulesTests.c
+BREACH_SPIDER := Games/signal-breach/Native/BreachSpiderGait.m Games/signal-breach/Tests/BreachSpiderTests.m
 objects = $(addprefix $(OUT)/,$(addsuffix .o,$(1)))
 CORE_OBJECTS := $(call objects,$(CORE_OBJC) $(CORE_C))
 RULES_OBJECTS := $(call objects,$(BREACH_RULES))
@@ -72,7 +72,7 @@ $(call objects,$(CORE_C)): $(OUT)/%.c.o: %.c $(TOOLCHAIN) $(RULES)
 
 $(RULES_OBJECTS): BREACH_FLAGS := -pedantic
 $(RULES_OBJECTS) $(SPIDER_OBJECTS): $(OUT)/%.o: % $(TOOLCHAIN) $(RULES)
-	$(call compile,-std=c17 -O2 -Wall -Wextra -Werror -x c -I Games/SignalBreach/Game $(BREACH_FLAGS))
+	$(call compile,-std=c17 -O2 -Wall -Wextra -Werror -x c -I Games/signal-breach/Game $(BREACH_FLAGS))
 
 # If a dependency file is missing, compile its object again to recover it.
 DEPS := $(wildcard $(addsuffix .d,$(OBJECTS)))

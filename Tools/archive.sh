@@ -8,7 +8,7 @@
 #
 # Each folder also holds the signed .app and its dSYMs. The version and build come
 # from the app's source Info.plist (Resources/Info-iOS.plist, Resources/Info.plist,
-# Games/Racing/Resources/Info.plist). Signing needs an Apple
+# Games/arcline/Resources/Info.plist). Signing needs an Apple
 # Distribution identity and the app's App Store profile (Tools/sign-distribution.py);
 # the Mac package also needs a Mac Installer Distribution identity. Nothing is
 # uploaded: send the package with `asc builds upload` (Tools/APPSTORE.md).
@@ -28,8 +28,8 @@ case $product in
                 entitlements=(Resources/KestrelFrontier-tvOS.entitlements) ;;
     macos)      platform=macos; ./build.sh; app=build/${GAME:-KestrelFrontier}.app
                 entitlements=(Resources/KestrelFrontier-macOS.entitlements) ;;
-    racing-ios) platform=ios; make -C Games/Racing ios-build; app=Games/Racing/build/ios/iphoneos-arm64/Racing.app ;;
-    racing-tvos) platform=tvos; make -C Games/Racing tvos-build; app=Games/Racing/build/tvos/appletvos-arm64/Racing.app ;;
+    racing-ios) platform=ios; make -C Games/arcline ios-build; app=Games/arcline/build/ios/iphoneos-arm64/Racing.app ;;
+    racing-tvos) platform=tvos; make -C Games/arcline tvos-build; app=Games/arcline/build/tvos/appletvos-arm64/Racing.app ;;
     *)          print -u2 "Usage: Tools/archive.sh ios|tvos|macos|racing-ios|racing-tvos"; exit 2 ;;
 esac
 info=$app/Info.plist

@@ -8,7 +8,7 @@ source Tools/flight-packs.sh
 games=(${=${GAMES:-KestrelFrontier}})
 selected=()
 for game in $games; do
-    if ! is_flight_pack "Games/$game"; then
+    if [[ -z ${game_dirs[$game]} ]]; then
         print -u2 "Not a flight pack: $game. See Games/README.md for standalone targets."
         exit 1
     fi
@@ -75,7 +75,7 @@ for existing in "$destination"/Games/*(N/); do
 done
 baked=0
 for game in $games; do
-    source_dir=Games/$game
+    source_dir=${game_dirs[$game]}
     output_dir=$destination/Games/$game
     mkdir -p "$output_dir"
     # usdzip can leave private scratch directories beside its output. Hide

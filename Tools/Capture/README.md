@@ -37,7 +37,7 @@ grid, including the named rivals and their liveries. Its filming driver uses
 normal vehicle physics with steadier throttle and predictable racing lines.
 Shot windows, cameras and localizable captions live in
 `ArclineStore/gallery.json` and `ArclineStore/preview.json`. The exporters read
-the portraits and names from `Games/Racing/Resources/Story`.
+the portraits and names from `Games/arcline/Resources/Story`.
 
 ```sh
 make racing-simulator

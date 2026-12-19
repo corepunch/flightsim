@@ -12,14 +12,14 @@ import sys
 import tempfile
 from urllib.request import urlopen
 
-from packages import ROOT, game_chain
+from packages import GAME_DIRS, ROOT, game_chain
 
 
 CACHE = ROOT / "build" / "TerrainCache"
 MAP_IMAGES = ("ground.jpg", "ground-surround.jpg")
 TREE_MASKS = ("trees.png", "trees-surround.png")
 FOREST_IMPORTER = ROOT / "Tools/make-forest-masks.py"
-CROSSWIND_ART = ROOT / "Games/Crosswind1944/Art"
+CROSSWIND_ART = ROOT / "Games/crosswind-1944/Art"
 WESTERN_IMPORTER = CROSSWIND_ART / "build_western_front.py"
 IGN_IMPORTER = CROSSWIND_ART / "build_terrain.py"
 BUILDING_IMPORTER = CROSSWIND_ART / "build_buildings.py"
@@ -31,8 +31,7 @@ def ready(path):
 
 def flight_packs(games):
     if not games:
-        games = [p.name for p in sorted((ROOT / "Games").iterdir())
-                 if (p / "game.json").is_file() or (p / "Game").is_dir()]
+        games = GAME_DIRS
     return dict.fromkeys(base for game in games for base in game_chain(game))
 
 
@@ -138,11 +137,11 @@ def main():
     packs = flight_packs(args.games)
     # The default macOS bundle excludes development-only packs.
     if args.games and "HarborDistrict" in packs:
-        tools = ROOT / "Games/HarborDistrict/Tools"
+        tools = ROOT / "Games/harbor-district/Tools"
         CACHE.mkdir(parents=True, exist_ok=True)
         run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py")
         subprocess.run([sys.executable, "-B", tools / "prepare_cities.py"], check=True)
-    maps = [path for game in packs for path in sorted((ROOT / "Games" / game / "Terrain").glob("*/map.json"))]
+    maps = [path for game in packs for path in sorted((GAME_DIRS[game] / "Terrain").glob("*/map.json"))]
     if not maps:
         return
     CACHE.mkdir(parents=True, exist_ok=True)

@@ -22,7 +22,7 @@ IOS_REGISTRATION := $(IOS_BUILD)/Packages.m
 IOS_ENGINE_OBJECTS := $(addprefix $(IOS_BUILD)/engine/,$(addsuffix .o,$(IOS_ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(IOS_BUILD)/engine/Packages.m.o
 IOS_MODULE_OBJECTS := $(addprefix $(IOS_BUILD)/module/,$(addsuffix .o,$(MODULE_SOURCES) $(call package_game_sources,$(PACKAGES))))
-ios_game_objects = $(addprefix $(IOS_BUILD)/game/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
+ios_game_objects = $(addprefix $(IOS_BUILD)/game/$(1)/,$(addsuffix .o,$(wildcard $(call game_dir,$(1))/Game/*.m)))
 IOS_GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call ios_game_objects,$(g)))
 
 ios_swift_target_iphoneos := ios$(IOS_MIN)
@@ -49,7 +49,7 @@ $(IOS_BUILD)/game/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_he
 	@mv "$@.tmp" "$@"
 
 ifeq ($(GAME),HarborDistrict)
-$(IOS_BUILD)/engine/Games/HarborDistrict/Native/HarborMode.m.o: $(IOS_SWIFT_OBJECT)
+$(IOS_BUILD)/engine/Games/harbor-district/Native/HarborMode.m.o: $(IOS_SWIFT_OBJECT)
 endif
 
 $(IOS_REGISTRATION): FORCE
@@ -72,9 +72,9 @@ $(IOS_BUILD)/module/%.m.o: %.m Makefile Tools/iOS.mk
 	@$(IOS_CC) $(IOS_FLAGS) $(MODULE_FLAGS) -MMD -MP -c "$<" -o "$@"
 
 define ios_game_module
-$(IOS_BUILD)/game/$(1)/%.m.o: %.m Games/$(1)/Game/Prefix.h Makefile Tools/iOS.mk
+$(IOS_BUILD)/game/$(1)/%.m.o: %.m $(call game_dir,$(1))/Game/Prefix.h Makefile Tools/iOS.mk
 	@mkdir -p "$$(@D)"
-	@$$(IOS_CC) $$(IOS_FLAGS) $$(call game_flags,$(1)) -include Games/$(1)/Game/Prefix.h -MMD -MP -c "$$<" -o "$$@"
+	@$$(IOS_CC) $$(IOS_FLAGS) $$(call game_flags,$(1)) -include $(call game_dir,$(1))/Game/Prefix.h -MMD -MP -c "$$<" -o "$$@"
 endef
 $(foreach game,$(MODULE_GAMES),$(eval $(call ios_game_module,$(game))))
 

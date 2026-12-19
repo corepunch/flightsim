@@ -59,10 +59,10 @@ mkdir -p "$qa/Games"
 ln -s "$PWD/Resources/Strings" "$qa/Strings"
 # The flight screen trees, and Arcline's beside them, for the language checks.
 ln -s "$PWD/Resources/UI" "$qa/UI"
-ln -s "$PWD/Games/Racing/Resources/UI/screens" "$qa/ArclineScreens"
+ln -s "$PWD/Games/arcline/Resources/UI/screens" "$qa/ArclineScreens"
 source Tools/flight-packs.sh
-for game in Games/*(N/); do
-    if is_flight_pack "$game"; then ln -s "$PWD/$game" "$qa/$game"; fi
+for game in ${(k)game_dirs}; do
+    ln -s "$PWD/${game_dirs[$game]}" "$qa/Games/$game"
 done
 # A game that builds on another (game.json "base"), for the search-path checks.
 mkdir -p "$qa/Games/ZCheckMod/Levels"

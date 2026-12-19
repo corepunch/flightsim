@@ -8,24 +8,17 @@ briefings and debriefs; Story/ holds the cast and rooms; Briefing/ the art.
 import json
 import re
 import struct
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+# The isolated unit runner omits the script directory from the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from packages import GAME_DIRS, game_chain
+
 # Wave orders: verb -> what follows the colon (nothing, a unit, or navs).
 ORDERS = {'attack': None, 'attack-fighters': None, 'attack-capitals': None, 'evade': None, 'ignore': None,
           'strike': 'unit', 'escort': 'unit', 'disable': 'unit', 'board': 'unit', 'patrol': 'navs', 'transit': 'navs'}
 CHAIN = CAST = PLAYER = PORTRAITS = ROOMS = None   # per game, set by load_game
-
-
-def game_chain(game):
-    """The game's folder, then its base's (game.json "base"), as the engine searches them."""
-    chain = [game]
-    while (chain[-1] / "game.json").is_file():
-        base = json.loads((chain[-1] / "game.json").read_text()).get("base")
-        if not base or ROOT / "Games" / base in chain:
-            break
-        chain.append(ROOT / "Games" / base)
-    return chain
 
 
 def art(relative):
@@ -36,9 +29,10 @@ def art(relative):
     raise AssertionError(f"No art Briefing/{relative} in {[folder.name for folder in CHAIN]}")
 
 
-def load_game(game, illustrated):
+def load_game(game_id, illustrated):
     global CHAIN, CAST, PLAYER, PORTRAITS, ROOMS
-    CHAIN = game_chain(game)
+    CHAIN = [GAME_DIRS[name] for name in game_chain(game_id)]
+    game = GAME_DIRS[game_id]
     CAST = json.loads((game / "Story/characters.json").read_text()) if illustrated else {"characters": {}}
     PLAYER = CAST.get("player")
     PORTRAITS = {character["portrait"] for character in CAST["characters"].values()}
@@ -320,7 +314,8 @@ def validate_continuity(entries, rules, characters):
             assert any(scene // 2 == positions[level] for scene in seen), f"Continuity: missing {name} in {level}"
 
 
-def validate_game(game):
+def validate_game(game_id):
+    game = GAME_DIRS[game_id]
     manifest = game / "game.json"
     if manifest.is_file() and json.loads(manifest.read_text()).get("mode") == "local":
         return
@@ -333,7 +328,7 @@ def validate_game(game):
     campaign = json.loads(campaign_file.read_text())
     defaults = campaign["storyDefaults"]
     illustrated = "dialogue" in defaults["briefingPages"] or (game / "Story/characters.json").is_file()
-    load_game(game, illustrated)
+    load_game(game_id, illustrated)
     entries = campaign["missions"]
     names = [entry["level"] for entry in entries]
     assert len(set(names)) == len(names), f"{game.name}: a level appears twice in the campaign"
@@ -374,11 +369,8 @@ def validate_game(game):
 
 
 def main():
-    # Match Tools/flight-packs.sh: a flight pack declares a module or manifest.
-    games = sorted(path for path in (ROOT / "Games").iterdir()
-                   if (path / "Game").is_dir() or (path / "game.json").is_file())
-    assert games, "no flight packs in Games/"
-    for game in games:
+    assert GAME_DIRS, "no flight packs in Games/"
+    for game in GAME_DIRS:
         validate_game(game)
 
 

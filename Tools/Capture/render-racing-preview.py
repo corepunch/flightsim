@@ -18,9 +18,9 @@ from arcline_artwork import portrait_caption
 CAPTURE = Path(__file__).resolve().parent
 ROOT = CAPTURE.parents[1]
 ARCLINE = CAPTURE / "ArclineStore"
-APP = ROOT / "Games/Racing/build/ios/iphonesimulator-arm64/Racing.app"
-TV_APP = ROOT / "Games/Racing/build/tvos/appletvsimulator-arm64/Racing.app"
-AUDIO = ROOT / "Games/Racing/Resources/Audio"
+APP = ROOT / "Games/arcline/build/ios/iphonesimulator-arm64/Racing.app"
+TV_APP = ROOT / "Games/arcline/build/tvos/appletvsimulator-arm64/Racing.app"
+AUDIO = ROOT / "Games/arcline/Resources/Audio"
 PROFILES = {"iPhone": (1920, 886), "iPad": (1600, 1200), "AppleTV": (1920, 1080)}
 FPS = 30
 AUDIO_RATE = 48000

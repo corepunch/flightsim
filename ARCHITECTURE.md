@@ -8,9 +8,9 @@ backend. The game decides what a tick means and which objects to draw.
 | Product | Entry point | Who advances the game? | World presentation |
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](Sources/Server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](Sources/Render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
-| [Harbor District](Games/HarborDistrict/ARCHITECTURE.md) | [HarborMode](Games/HarborDistrict/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | CityScenery supplies static geometry. CityRenderer presents actors and controls the camera. |
-| [Signal Breach](Games/SignalBreach/ARCHITECTURE.md) | [BreachMode registration](Games/SignalBreach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
-| Arcline | [Separate application target](Games/Racing/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
+| [Harbor District](Games/harbor-district/ARCHITECTURE.md) | [HarborMode](Games/harbor-district/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | CityScenery supplies static geometry. CityRenderer presents actors and controls the camera. |
+| [Signal Breach](Games/signal-breach/ARCHITECTURE.md) | [BreachMode registration](Games/signal-breach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
+| Arcline | [Separate application target](Games/arcline/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
 
 Arcline links selected engine code directly, including WorldScene, PacketCore,
 ShopCore and ScreenTree. It has its own application host. The [Makefile](Makefile)
@@ -23,17 +23,17 @@ server, mission runner or campaign screens.
 | Looking for | Owner and entry point |
 | --- | --- |
 | Game selection and startup | [EngineHostClass](Tools/packages.py) selects [LocalHost](Sources/App/Host.m) or the linked [CampaignHost](Sources/App/CampaignHost.m). |
-| Kestrel Frontier Free Flight and practice routes | [Kestrel Frontier](Games/KestrelFrontier/ARCHITECTURE.md) describes the beacon patrol and convoy practice flights. |
-| Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](Games/Crosswind1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
-| Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](Games/SignalBreach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
-| Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
-| Harbor District tools | [Authoring tools](Games/HarborDistrict/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
+| Kestrel Frontier Free Flight and practice routes | [Kestrel Frontier](Games/kestrel-frontier/ARCHITECTURE.md) describes the beacon patrol and convoy practice flights. |
+| Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](Games/crosswind-1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
+| Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](Games/signal-breach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
+| Harbor District gameplay, camera and HUD | [Harbor's map](Games/harbor-district/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
+| Harbor District tools | [Authoring tools](Games/harbor-district/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
 | Buildings plugin | [Buildings](Plugins/Buildings/README.md) owns [LCBuildingGenerator.generate](Plugins/Buildings/src/LCBuildingGenerator.swift) for both the standalone viewer and Harbor District, plus the flight footprint adapter and [building textures](Plugins/Buildings/README.md#textures). [Buildings.mk](Plugins/Buildings/Buildings.mk) builds the native library and selects its Swift survey sources. |
-| Harbor District building generation | [Building generation](Games/HarborDistrict/ARCHITECTURE.md#building-generation) lists the entry points for façades, windows, entrances, shops, awnings, hotels and parking. |
-| Harbor District building types | [Building uses](Games/HarborDistrict/BUILDING_TYPES.md) connects authored lots and façades. |
+| Harbor District building generation | [Building generation](Games/harbor-district/ARCHITECTURE.md#building-generation) lists the entry points for façades, windows, entrances, shops, awnings, hotels and parking. |
+| Harbor District building types | [Building uses](Games/harbor-district/BUILDING_TYPES.md) connects authored lots and façades. |
 | GTA III / Liberty City and San Andreas reference maps | [Local viewer](Tools/SanAndreasViewer/README.md) covers PC disc extraction, free flight and wireframe. [Model inspector](Tools/SanAndreasViewer/README.md#inspect-a-model) shows textures, triangle counts and UV layouts. |
-| Harbor District terrain, roads and elevated rail | [District plan](Games/HarborDistrict/STREETS.md) and [city generation](Games/HarborDistrict/ARCHITECTURE.md#city-data-and-rendering) describe Port Fortune and the shared metre grid. |
-| Harbor static ambient occlusion (AO), sky visibility, colour correction, color grading, post-processing and fog | [City camera and lighting](Games/HarborDistrict/ARCHITECTURE.md#city-camera-and-lighting). Gameplay and photos use the same unfiltered camera. |
+| Harbor District terrain, roads and elevated rail | [District plan](Games/harbor-district/STREETS.md) and [city generation](Games/harbor-district/ARCHITECTURE.md#city-data-and-rendering) describe Port Fortune and the shared metre grid. |
+| Harbor static ambient occlusion (AO), sky visibility, colour correction, color grading, post-processing and fog | [City camera and lighting](Games/harbor-district/ARCHITECTURE.md#city-camera-and-lighting). Gameplay and photos use the same unfiltered camera. |
 | Flight bloom, exposure and colour grading | [SceneKitRefresh.applyPost](Sources/Render/SceneKitRefresh.m) selects the [passes](Sources/Render/Post.m) and [Metal shader](Resources/Shaders/Post.metal). See [flight rendering](#frame-scheduling-and-flight-rendering). |
 | Menus and screen layout | [Screens](#screens) covers JSON trees, data bindings and the two renderers. |
 | Compile, package, test or preview | [Building](#building) lists outputs and build rules. [Checks](#checks) explains which code each suite exercises. |
@@ -133,8 +133,8 @@ the result when registration ends. Arcline links `WorldScene` and uses
 `RaceTrackWorld` for the road and city. The race scene builds collision from
 the same `TrackPath`.
 
-[Harbor District](Games/HarborDistrict/ARCHITECTURE.md) installs
-[CityScenery](Games/HarborDistrict/Swift/CityScenery.swift) through the same
+[Harbor District](Games/harbor-district/ARCHITECTURE.md) installs
+[CityScenery](Games/harbor-district/Swift/CityScenery.swift) through the same
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
@@ -174,7 +174,7 @@ the controls it needs and handles loss of application focus.
 
 The adapter can use native presentation APIs. Keeping the simulation
 independent of them lets a headless target exercise the same logic.
-Harbor exercises [street traffic and collision](Games/HarborDistrict/ARCHITECTURE.md#cars-and-street-traffic)
+Harbor exercises [street traffic and collision](Games/harbor-district/ARCHITECTURE.md#cars-and-street-traffic)
 through its headless simulation checks.
 
 ### Server game modules
@@ -246,7 +246,7 @@ Two things stay as JSON on purpose:
   triggers, actions and objective types are registered by name (the engine
   registers the built-ins; a game may add its own). `MissionRunner`'s
   `problemsWithLevel:` validates them against the registry.
-- **Screen trees** (`Resources/UI/screens/*.json`, and `Games/Racing/Resources/UI/screens/*.json`
+- **Screen trees** (`Resources/UI/screens/*.json`, and `Games/arcline/Resources/UI/screens/*.json`
   for Arcline) are the layout of every screen, in the closed language described
   under [Screens](#screens). A game overrides a tree by shipping a file of the
   same name.
@@ -285,7 +285,7 @@ flags and for data sources (a `ListModel` for a `List`, `MenuChoice`s for a
 `ScreenTreeLayout` (`Common/ScreenTree.m`) load and solve a tree without drawing,
 so the unit checks load every game's files and pin the solver's geometry.
 `UIScreenView` draws the result for the flight games and `ScreenTreeView`
-(`Games/Racing/Sources/Racing/UI/ScreenTree.m`) for Arcline.
+(`Games/arcline/Sources/Racing/UI/ScreenTree.m`) for Arcline.
 
 The Hangar binds its tree's view to a `HangarShelf`. Its data source supplies
 a `HangarShelfModel` snapshot with ordered categories and card items built
@@ -413,7 +413,7 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 | Change one Swift file | [Swift output map](Tools/swift-output-map.py) | The Mac compiler keeps objects and Swift dependencies in `games/Swift` under the native build directory. It recompiles affected files, archives the current objects into `games/libHarborDistrict.a` and emits `HarborDistrict-Swift.h` for Objective-C. |
 | Produce the Mac app | `make macos GAME=HarborDistrict` | [build.sh](build.sh) serializes bundle builds on `build/.lock`, invokes the native build, prepares resources, signs and swaps in the finished bundle. Time waiting for the lock is separate from compilation. |
 | Build and run a Mac game | `make run-HarborDistrict` | The [Makefile](Makefile) provides `run-<game>` for each flight pack. [build.sh](build.sh) starts the game after releasing the build lock. |
-| Trace a slow map rebuild | [terrain-assets.py](Tools/terrain-assets.py) and [prepare_cities.py](Games/HarborDistrict/Tools/prepare_cities.py) | [Harbor District](Games/HarborDistrict/ARCHITECTURE.md#city-data-and-rendering) packages Port Fortune. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
+| Trace a slow map rebuild | [terrain-assets.py](Tools/terrain-assets.py) and [prepare_cities.py](Games/harbor-district/Tools/prepare_cities.py) | [Harbor District](Games/harbor-district/ARCHITECTURE.md#city-data-and-rendering) packages Port Fortune. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
 
 ### Products
 
@@ -432,7 +432,7 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
   for Apple silicon only. Nothing is uploaded.
 
 The native flight Makefile and `Tools/iOS.mk` compile FlightSim. `build.sh`
-is the flight bundle helper. `Games/Racing/Makefile` compiles and packages
+is the flight bundle helper. `Games/arcline/Makefile` compiles and packages
 the Arcline app directly. See [Tools/IOS.md](Tools/IOS.md) for device commands
 and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 
@@ -448,6 +448,6 @@ caches objects under `build/UnitChecks` and runs engine, Signal Breach,
 localization, ship and story checks. The budget is five seconds including
 compilation. The runner has a separate ten-second safety timeout.
 
-[Harbor simulation tests and manual render reviews](Games/HarborDistrict/ARCHITECTURE.md#checks-and-previews)
+[Harbor simulation tests and manual render reviews](Games/harbor-district/ARCHITECTURE.md#checks-and-previews)
 have their own targets. For a camera filter parameter change, inspect the
 diff. Neither headless suite executes that shader.

@@ -9,7 +9,7 @@ import unittest
 spec = importlib.util.spec_from_file_location("validate_story", Path(__file__).with_name("validate_story.py"))
 validator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validator)
-GAME = validator.ROOT / "Games/KestrelFrontier"
+GAME = validator.GAME_DIRS["KestrelFrontier"]
 
 
 class ContinuityChecks(unittest.TestCase):

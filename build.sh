@@ -16,7 +16,8 @@ log() {
 
 source Tools/flight-packs.sh
 GAME=${GAME:-KestrelFrontier}
-if ! is_flight_pack "Games/$GAME"; then
+game_dir=${game_dirs[$GAME]}
+if [[ -z $game_dir ]]; then
     print -u2 "Not a flight pack: $GAME. For Arcline, run make racing-ios or make racing-simulator."
     exit 1
 fi
@@ -97,10 +98,10 @@ if [[ -n $platform ]]; then
         plutil -replace UIDeviceFamily -json '[3]' "$info_plist"
         plutil -insert GCSupportsControllerUserInteraction -bool YES "$info_plist"
         plutil -insert GCSupportedGameControllers -json '[{"ProfileName":"ExtendedGamepad"}]' "$info_plist"
-        mobile_icons=Games/KestrelFrontier/Art/TVAssets.xcassets
+        mobile_icons=Games/kestrel-frontier/Art/TVAssets.xcassets
         app_icon='App Icon & Top Shelf Image'
     else
-        mobile_icons="Games/$GAME/Art/Assets.xcassets"
+        mobile_icons="$game_dir/Art/Assets.xcassets"
         [[ -d "$mobile_icons" ]] || mobile_icons=Resources/Assets.xcassets
         app_icon=AppIcon
     fi
@@ -121,19 +122,19 @@ else
         cp "$native/$launcher" "$APP/Contents/MacOS/"
         plutil -replace CFBundleExecutable -string "$launcher" "$info_plist"
     fi
-    game_icon="Games/$GAME/Art/AppIcon.icns"
+    game_icon="$game_dir/Art/AppIcon.icns"
     [[ -f "$game_icon" ]] || game_icon=Resources/AppIcon.icns
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
 /bin/zsh Tools/bundle-resources.sh "$bundle_resources" build
 plutil -replace FSDefaultGame -string "$GAME" "$info_plist"
-locales=$(plutil -extract locales json -o - "Games/$GAME/game.json" 2>/dev/null || true)
+locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)
 if [[ -n $locales ]]; then
     plutil -replace CFBundleLocalizations -json "$locales" "$info_plist"
 fi
 python3 Tools/stamp-bundle.py "$APP" "${platform:-macosx}"
 if [[ $GAME != KestrelFrontier ]]; then
-    game_title=$(plutil -extract title raw -o - "Games/$GAME/game.json")
+    game_title=$(plutil -extract title raw -o - "$game_dir/game.json")
     plutil -replace CFBundleName -string "$game_title" "$info_plist"
     plutil -replace CFBundleDisplayName -string "$game_title" "$info_plist"
     if [[ $GAME == HarborDistrict ]]; then

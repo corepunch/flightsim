@@ -11,7 +11,7 @@ statically.
 
 ## Where things stand
 
-| | Engine (`Sources/`) | Arcline (`Games/Racing/`) |
+| | Engine (`Sources/`) | Arcline (`Games/arcline/`) |
 |---|---|---|
 | App shell, frame loop | `Host`, `GameView` | `AppDelegate`, `GameViewController` |
 | Console and config | cvars and commands | launch arguments read from `NSUserDefaults` |
@@ -57,9 +57,9 @@ Plugins/
   Vehicle/                   car physics, designs, meshes, garage builds, garage screens
   Tracks/                    track definitions, paths, meshes, procedural scenery
 Games/
-  KestrelFrontier/           packages: flight, space, mission, campaign; Game/ module
-  Crosswind1944/             base KestrelFrontier; adds terrain
-  Arcline/                   packages: vehicle, tracks; Game/ module (race rules, AI, economy)
+  kestrel-frontier/          packages: flight, space, mission, campaign; Game/ module
+  crosswind-1944/            base KestrelFrontier; adds terrain
+  arcline/                   packages: vehicle, tracks; Game/ module (race rules, AI, economy)
 ```
 
 The products stay as they are: `KestrelFrontier.app` with the bundled flight games,
@@ -149,7 +149,7 @@ deliberate protocol bump. `GAME_API_VERSION` and the LAN protocol version go up 
 ## Arcline on the engine
 
 - **Simulation.** The vehicle package's game side runs the race. The plan in
-  `Games/Racing/docs/authoritative-lan-prototype.md` is the host-authoritative model the
+  `Games/arcline/docs/authoritative-lan-prototype.md` is the host-authoritative model the
   engine already uses: peers send controls, and the host steps SceneKit vehicle
   physics in a headless `SCNRenderer` at 60 Hz and sends snapshots. Single
   player is the same game module over loopback, as for the flight games.
@@ -174,10 +174,10 @@ the phase before.
 | # | Phase | Size | Done when |
 |---|---|---|---|
 | 0 | **Package plumbing.** Manifest format, `packages` in `game.json`, Makefile composes sources and generates registration; game modules link statically on macOS. Nothing moves yet. | S | Identical apps, identical screenshots. |
-| 1 | **Carve out Flight.** Move flight code into `Plugins/Flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `Sources/` to `Engine/`. | L | An empty `Games/Sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
+| 1 | **Carve out Flight.** Move flight code into `Plugins/Flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `Sources/` to `Engine/`. | L | An empty `Games/sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
 | 2 | **Generic snapshot.** Field tables; core plus component `EntityState`, `PlayerState`, `UserCmd`, `GameEvent`; tick rate from packages. | L | Round-trip checks for every table; a LAN match between two devices. |
 | 3 | **Space, Terrain, Mission, Campaign** become packages. | M | Kestrel Frontier and Crosswind 1944 run with exactly their packages. |
-| 4 | **Arcline joins as a game folder.** `Games/Racing` becomes `Games/Arcline` with `Plugins/Vehicle` and `Plugins/Tracks`; it adopts engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
+| 4 | **Arcline joins as a game folder.** `Games/arcline` adopts `Plugins/Vehicle` and `Plugins/Tracks` along with engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
 | 5 | **Arcline's screens** on the SpriteKit renderer. | M | Every Arcline screen side by side with today's. |
 | 6 | **Arcline's race** on Host, Server and Client; Arcline's own net code is deleted. | L | `-driver rival` lap times match today within tolerance; a LAN race between two devices. |
 | 7 | **Documentation.** ARCHITECTURE, AGENTS, Games/README, and a PACKAGES.md on writing a package. | S | |

@@ -10,10 +10,10 @@ checked-in IDE projects or generation steps, and no build target uploads anythin
 | FlightSim, iOS device | `make ios-device` | `build/iOS/iphoneos-arm64/KestrelFrontier.app` |
 | Kestrel Frontier, Apple TV simulator | `make tvos-simulator` | `build/tvOS/appletvsimulator-<arch>/KestrelFrontier.app` |
 | Kestrel Frontier, Apple TV device | `make tvos-device` | `build/tvOS/appletvos-arm64/KestrelFrontier.app` |
-| Arcline, iOS simulator | `make racing-simulator` | `Games/Racing/build/ios/iphonesimulator-<arch>/Racing.app` |
-| Arcline, iOS device | `make racing-ios` | `Games/Racing/build/ios/iphoneos-arm64/Racing.app` |
-| Arcline, Apple TV simulator | `make racing-tvos-simulator` | `Games/Racing/build/tvos/appletvsimulator-<arch>/Racing.app` |
-| Arcline, Apple TV device | `make racing-tvos` | `Games/Racing/build/tvos/appletvos-arm64/Racing.app` |
+| Arcline, iOS simulator | `make racing-simulator` | `Games/arcline/build/ios/iphonesimulator-<arch>/Racing.app` |
+| Arcline, iOS device | `make racing-ios` | `Games/arcline/build/ios/iphoneos-arm64/Racing.app` |
+| Arcline, Apple TV simulator | `make racing-tvos-simulator` | `Games/arcline/build/tvos/appletvsimulator-<arch>/Racing.app` |
+| Arcline, Apple TV device | `make racing-tvos` | `Games/arcline/build/tvos/appletvos-arm64/Racing.app` |
 
 | App Store package | Command | Output |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Check that fitted ships and upgrades take effect on the next solo launch.
 ## Arcline on Apple TV
 
 Use the same app record `6837744944` and bundle ID `com.corepunch.arcline` on
-`TV_OS`. The build number is in `Games/Racing/Resources/tvOS-build.txt`, independent
+`TV_OS`. The build number is in `Games/arcline/Resources/tvOS-build.txt`, independent
 of the iPhone build. The native TV edition uses an extended gamepad for racing:
 left stick to steer, right trigger for gas, left trigger for brake, A for
 handbrake and Menu to pause. The Siri Remote can navigate menus. Check focus,
@@ -116,7 +116,7 @@ controller pairing and loss, confirm/back, finish and retry, and LAN compatibili
 before submitting. Disclose the controller requirement on the TV listing.
 
 Regenerate the TV icon and Top Shelf images with
-`python3 Games/Racing/Tools/make-tv-assets.py`. Use the original Arcline media
+`python3 Games/arcline/Tools/make-tv-assets.py`. Use the original Arcline media
 recipes, with native 1920 × 1080 tvOS captures:
 
 ```sh

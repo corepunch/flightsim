@@ -6,13 +6,18 @@ are not packed into the flight app. Build a pack with `make macos GAME=<name>`.
 The bundle includes that game and its bases, not other packs; `fs_game <name>`
 can only select bundled content. The default is the app's `FSDefaultGame`.
 
+Game source folders use kebab-case. `Tools/packages.py games` maps each pack
+to its PascalCase ID by capitalizing and joining the words. For example,
+`Games/crosswind-1944` uses `Crosswind1944` for GAME, manifest bases, module
+registration and the bundle folder. Arcline has its own target.
+
 ```
-Games/<name>/
+Games/<folder>/
   game.json      "title", "base" (a game this one builds on) and "packages" (the
                  packages in Plugins/ it adds to its base's)
   Game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
                  runner over the engine's mission runtime. Linked into the app and
-                 registered as <name>Register.
+                 registered as <ID>Register.
   Data/Ships/    ship definitions: mesh, guns, nozzles, flight params, AI params
   Data/Capitals/ capital ships and props: hp, class name, style, flags
   Data/Styles/   hull material sets
@@ -103,8 +108,8 @@ tile. The game gets the prepared files in its bundle and runs offline.
 
 For the development-only Harbor District pack, use
 `make terrain-assets GAME=HarborDistrict`. The build prepares its
-[Port Fortune district](HarborDistrict/STREETS.md#rebuild-the-district) and
-[shared sky](HarborDistrict/STREETS.md#sky-and-ground) only when the pack is selected.
+[Port Fortune district](harbor-district/STREETS.md#rebuild-the-district) and
+[shared sky](harbor-district/STREETS.md#sky-and-ground) only when the pack is selected.
 
 Keep public terrain data and reproducible bakes out of Git. Commit the map
 recipes, credits and importers. The build checks ground images at 2048 × 2048
@@ -143,7 +148,7 @@ RPG exclude those additions. To regenerate the hybrid with Pillow installed,
 pass the complete BD TOPO vegetation response pages and the aligned evidence rasters:
 
 ```sh
-python3 Tools/make-forest-masks.py Games/Crosswind1944/Terrain/Dordogne/map.json \
+python3 Tools/make-forest-masks.py Games/crosswind-1944/Terrain/Dordogne/map.json \
   --vegetation vegetation-0.json vegetation-5000.json --evidence-dir path/to/evidence
 ```
 
@@ -157,7 +162,7 @@ both supplement arguments generates the BD Forêt masks alone.
 
 Dordogne and Falaise name `buildings.json` in the map's `buildings` entry.
 With Shapely 2.1 or later installed, run
-`python3 Games/Crosswind1944/Art/build_buildings.py` to regenerate Dordogne's file.
+`python3 Games/crosswind-1944/Art/build_buildings.py` to regenerate Dordogne's file.
 Use `--map` for another tile, or `--geojson` and `--roads` to reuse saved WFS
 responses in the map's CRS. The importer clips and repairs present-day
 building footprints from `BDTOPO_V3:batiment`, triangulates their roof plans,
@@ -186,7 +191,7 @@ set their world `position`, `width` and `height` in metres. Entries with
 `depth` use a baked volume. Its `.rg8` atlas stacks 48 slices of 64 × 32
 texels and stores density and sun transmittance in the red and green channels.
 Entries without depth use camera-facing PNG sprites for distant clouds.
-Run `python3 Games/Crosswind1944/Art/build_clouds.py` to rebake the Dordogne
+Run `python3 Games/crosswind-1944/Art/build_clouds.py` to rebake the Dordogne
 volumes after changing their shapes or dimensions. The bake uses the fixed
 backdrop sun direction in `SceneKitRefresh.m`.
 
@@ -203,12 +208,12 @@ Choose Campaign for five fictional sorties over Normandy and the Somme, or
 Free Flight to practice in any of the six fighters or explore eight more
 sectors in a P-38J. The B-17G appears as a bomber formation to escort.
 
-See the [Crosswind 1944 architecture guide](Crosswind1944/ARCHITECTURE.md)
+See the [Crosswind 1944 architecture guide](crosswind-1944/ARCHITECTURE.md)
 for the campaign data, aircraft, and terrain and sky generators.
 
-## Arcline (Racing)
+## Arcline
 
-`Racing` is Arcline's Objective-C, UIKit and SceneKit app. It uses its own
+`arcline` is Arcline's Objective-C, UIKit and SceneKit app. It uses its own
 target, assets, app identity, controls and driving physics, not the
 `fs_game` interface. Build from this repository's root:
 
@@ -220,10 +225,10 @@ make racing-net-test    # existing headless loopback and multi-peer UDP check
 
 Run `make racing-iphone` or `make racing-ipad` to sign a copy and install it
 with your local development profile. See [Publishing](../PUBLISHING.md) for
-test bundle paths and the boundary between builds and manual distribution. See [Racing/MIGRATION.md](Racing/MIGRATION.md) for what is
+test bundle paths and the boundary between builds and manual distribution. See [arcline/MIGRATION.md](arcline/MIGRATION.md) for what is
 shared, what is deliberately separate, and what must be verified before
 retiring the original repository.
 
 ## Native local modes
 
-- [Signal Breach](SignalBreach/README.md) is a landscape iPhone 3D robot survivor game. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=SignalBreach`.
+- [Signal Breach](signal-breach/README.md) is a landscape iPhone 3D robot survivor game. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=SignalBreach`.

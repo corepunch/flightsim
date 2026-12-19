@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = ROOT / 'Games/KestrelFrontier'
+GAME = ROOT / 'Games/kestrel-frontier'
 CATALOG = GAME / 'Art/TVAssets.xcassets'
 BRAND = CATALOG / 'App Icon & Top Shelf Image.brandassets'
 

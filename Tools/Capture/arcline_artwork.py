@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 
 ROOT = Path(__file__).resolve().parents[2]
-STORY = ROOT / "Games/Racing/Resources/Story"
+STORY = ROOT / "Games/arcline/Resources/Story"
 
 
 @lru_cache(maxsize=1)

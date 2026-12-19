@@ -8,7 +8,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from packages import GAME_DIRS, ROOT
+
 PRODUCTS = {
     # product: (packages, game modules, native modules)
     "KestrelFrontier": ({"Flight", "Space", "Mission", "Campaign"}, {"KestrelFrontier"}, set()),
@@ -35,6 +36,15 @@ def run(*args):
 
 
 class ProductSelection(unittest.TestCase):
+    def test_game_directories(self):
+        for folder in (ROOT / "Games").iterdir():
+            if folder.is_dir():
+                self.assertRegex(folder.name, r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+        paths = run("zsh", "-euc", 'source Tools/flight-packs.sh; for game in ${(k)game_dirs}; do '
+                    'print "$game=${game_dirs[$game]}"; done')
+        self.assertEqual(dict(line.split("=") for line in paths.splitlines()),
+                         {game: str(GAME_DIRS[game].relative_to(ROOT)) for game in PRODUCTS})
+
     def test_native_link_plans(self):
         # Resolve rules from source without consuming another build's dependency files.
         work = tempfile.TemporaryDirectory()
@@ -61,7 +71,7 @@ class ProductSelection(unittest.TestCase):
                     building_objects = [path for path in objects if "/Plugins/Buildings/" in path]
                     self.assertEqual(len(building_objects), int("Terrain" in plugins))
                     self.assertEqual("Plugins/Buildings/src/LCBuildingGenerator.swift" in plan,
-                                     "Buildings" in plugins and (ROOT / "Games" / game / "Swift").is_dir())
+                                     "Buildings" in plugins and (GAME_DIRS[game] / "Swift").is_dir())
                     engine = {path.split("/Sources/")[1][:-2] for path in objects if "/Sources/" in path}
                     self.assertTrue({"App/Host.m", "Render/ShipView.m", "Render/HullMaterials.m"} <= engine)
                     for package, files in SUBSYSTEMS.items():
@@ -78,7 +88,7 @@ class ProductSelection(unittest.TestCase):
                     for kind, expected in (("Game", modules), ("Native", native)):
                         actual = {part.split("/Games/")[1].split("/")[0] for part in args
                                   if "/Games/" in part and f"/{kind}/" in part.split("/Games/")[1] and part.endswith(".m.o")}
-                        self.assertEqual(actual, expected)
+                        self.assertEqual(actual, {GAME_DIRS[name].name for name in expected})
                     self.assertEqual(any(x.endswith("/libLibertyBuildings.a") for x in args), "Buildings" in plugins)
                     self.assertEqual(any(x.endswith("/FlightBuildings.m.o") for x in args), "Terrain" in plugins)
             self.assertEqual(len(outputs), len(PRODUCTS), "Switching games must not reuse another game's executable")
@@ -113,7 +123,7 @@ class ProductSelection(unittest.TestCase):
             with self.subTest(game=game):
                 selected = {}
                 for member in reversed(run("Tools/packages.py", "chain", game).split()):
-                    manifest = json.loads((ROOT / "Games" / member / "game.json").read_text())
+                    manifest = json.loads((GAME_DIRS[member] / "game.json").read_text())
                     selected.update(manifest.get("providers", {}))
                 self.assertEqual(selected, providers)
 

@@ -17,8 +17,8 @@ from arcline_artwork import portrait_caption
 CAPTURE = Path(__file__).resolve().parent
 ROOT = CAPTURE.parents[1]
 ARCLINE = CAPTURE / "ArclineStore"
-APP = ROOT / "Games/Racing/build/ios/iphonesimulator-arm64/Racing.app"
-TV_APP = ROOT / "Games/Racing/build/tvos/appletvsimulator-arm64/Racing.app"
+APP = ROOT / "Games/arcline/build/ios/iphonesimulator-arm64/Racing.app"
+TV_APP = ROOT / "Games/arcline/build/tvos/appletvsimulator-arm64/Racing.app"
 DEVICES = {
     "iPhone-6.3": ("iPhone-6.9", (2622, 1206)),
     "iPhone-6.9": ("iPhone-6.9", (2868, 1320)),

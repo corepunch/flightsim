@@ -72,7 +72,7 @@ copies of the game assets, so keep it local and outside version control.
 
 For the PC EU disc image, the IDE, IPL and IMG files can be extracted with
 `unar` and `unshield` as described in
-[Waterfront reference](../../Games/HarborDistrict/Tools/Props/WATERFRONT-MAPS.md).
+[Waterfront reference](../../Games/harbor-district/Tools/Props/WATERFRONT-MAPS.md).
 Preserve the extracted game data until conversion completes, then remove the
 extraction if it is no longer needed.
 

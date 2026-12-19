@@ -108,7 +108,7 @@ static void CheckWorldLoader(void) {
     // Check the real plugin via the same interface, including its purpose mapping.
     BSPRegister(registry);
     loader = [registry providerWithIdentifier:@"corepunch.bsp" interface:loaderInterface version:PluginInterfaceV1 error:&error];
-    NSURL *url = [NSURL fileURLWithPath:@"Games/SignalBreach/Environment/depot.bsp"];
+    NSURL *url = [NSURL fileURLWithPath:@"Games/signal-breach/Environment/depot.bsp"];
     asset = [loader loadWorldAtURL:url unitsPerMeter:32 error:&error];
     CHECK(asset && !error);
     id<WorldRenderer> renderer = [asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
@@ -139,7 +139,7 @@ static void CheckPluginSelection(void) {
 
 // A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
 static void CheckWorldRenderer(void) {
-    NSURL *url=[NSURL fileURLWithPath:@"Games/SignalBreach/Environment/depot.bsp"];
+    NSURL *url=[NSURL fileURLWithPath:@"Games/signal-breach/Environment/depot.bsp"];
     BSPTextureMaterial material=^SCNMaterial *(NSString *name, CGSize *size) {
         *size=CGSizeMake(256,256);
         NSString *surface=name.lastPathComponent;
@@ -190,7 +190,7 @@ static void CheckWorldRenderer(void) {
     CHECK(world.node.parentNode==root);
     slot.renderer=nil;
     CHECK(!world.node.parentNode && actor.parentNode==root);
-    NSURL *invalid=[NSURL fileURLWithPath:@"Games/SignalBreach/game.json"];
+    NSURL *invalid=[NSURL fileURLWithPath:@"Games/signal-breach/game.json"];
     CHECK(![[BSPWorld alloc] initWithURL:invalid unitsPerMeter:32 materialFor:material error:&error] && error);
 }
 

@@ -13,7 +13,7 @@ generation, keeping streaming workers independent of SceneKit.
   optional explicit doors, marquees and garage. [LCPhotoLayout.plan](SceneKit/LCPhotoLayout.swift)
   supplies the wall dimensions and reserved openings. The viewer adds catalogue trim and
   equipment to the completed node.
-- [Harbor District](../../Games/HarborDistrict/Swift/CityMapRenderer.swift)
+- [Harbor District](../../Games/harbor-district/Swift/CityMapRenderer.swift)
   supplies surveyed contours, storeys, tenants, parking clearances and
   damaged panes. Its map compiler and architecture catalogue supply the
   inputs for each street. [PhotoElevation](src/PhotoElevation.swift) chooses
@@ -49,7 +49,7 @@ checkout alone.
 ## Textures
 
 [Textures](Textures) owns the runtime images. The [source sheets](Art/BuildingSheets)
-and measurements stay out of app bundles. The [Harbor workflow](../../Games/HarborDistrict/FACADE_WORKFLOW.md)
+and measurements stay out of app bundles. The [Harbor workflow](../../Games/harbor-district/FACADE_WORKFLOW.md)
 describes the packing and checks.
 
 | Library | Consumer |
@@ -58,7 +58,7 @@ describes the packing and checks.
 | [Facades](Textures/Facades) | The viewer and Harbor use identical JPEGs and manifest records. The viewer packages them under `facades` and Harbor preserves the plugin path. [Standalone.mk](Standalone.mk) resolves it relative to `KIT`. |
 | [Flight](Textures/Flight) | [Bundle resources](../../Tools/bundle-resources.sh) installs the flight tiles under `Terrain/Buildings`. The [terrain preview](../../Tools/TerrainPreview.m) reads the originals. |
 
-Run `Games/HarborDistrict/Tests/check.sh geometry assets` for the surveyed
+Run `Games/harbor-district/Tests/check.sh geometry assets` for the surveyed
 plans and photos, `make check-footprints` for flight terrain and
 `make check-building-specs` for the standalone catalogue. The viewer's
 `make check` runs the same [catalogue checks](Tests/Specifications.m).
