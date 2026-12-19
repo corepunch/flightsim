@@ -71,8 +71,8 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         _actors = [NSMutableDictionary dictionary];
         _bolts = [NSMutableDictionary dictionary];
         _pickups = [NSMutableDictionary dictionary];
-        refresh.scene.background.contents = [SKColor colorWithRed:.026 green:.045 blue:.074 alpha:1];
-        refresh.scene.fogColor = [SKColor colorWithRed:.028 green:.058 blue:.095 alpha:1];
+        refresh.scene.background.contents = [SKColor colorWithRed:.020 green:.044 blue:.050 alpha:1];
+        refresh.scene.fogColor = [SKColor colorWithRed:.030 green:.066 blue:.076 alpha:1];
         refresh.scene.fogStartDistance = 28; refresh.scene.fogEndDistance = 58; refresh.scene.fogDensityExponent = 1.15;
         refresh.worldScene.renderer=_depot;
         _soldierArt = [[BreachActorArt alloc] initWithName:@"soldier"];

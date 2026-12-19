@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesize Signal Breach's original, periodic industrial material swatches."""
+"""Prepare painted and procedural Signal Breach material swatches."""
 
 import argparse
 import fcntl
@@ -8,6 +8,7 @@ import io
 import math
 import os
 import random
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -120,17 +121,6 @@ def paving(s):
     return pigment, 13 * a + 10 * b + 8 * c + 6 * f + edge + crack + grime + spall(b, f)
 
 
-def canal(s):
-    x, y, a, b, c, f, streak = s
-    wet = ease(clamp(.51 + a * .61 + streak * .38))
-    pigment = two_colors((96, 101, 79), (50, 79, 63), wet)
-    _, _, u, v = cell(x, y, 1, 2)
-    joint = bevel(u, v, .009, c) * .55
-    # Mineral runs follow the flow rather than reading as square speckle.
-    damp = -21 * max(0, streak + b * .27 - .22) + 10 * max(0, -streak - .31)
-    return pigment, 14 * b + 9 * c + 7 * f + joint + damp + spall(a, f, .6)
-
-
 def basalt(s):
     x, y, a, b, c, f, streak = s
     col, row, u, v = cell(x, y, 4, 6, .5)
@@ -171,29 +161,6 @@ def hazard(s):
     return two_colors(ochre, metal, fleet), 12 * a + 10 * b + 10 * c + 6 * f + spall(b, f)
 
 
-def oxide(s):
-    x, y, a, b, c, f, streak = s
-    col, row, u, v = cell(x, y, 2, 2)
-    rim = math.exp(-min(u, v, 1 - u, 1 - v) * 12)
-    rust = ease(clamp(.04 + a * .7 + b * .48 + rim * .43 + streak * .24))
-    steel = two_colors((68, 109, 113), (126, 91, 67), rust)
-    joint = bevel(u, v, .027, c)
-    rivets = fastener(u, v, .078, .019)
-    scratch = 7 * max(0, streak + f * .37 - .32)
-    return steel, (col - row) * 4 + 13 * b + 6 * c + 5 * f + joint + rivets + scratch + spall(a, f)
-
-
-def foundry(s):
-    x, y, a, b, c, f, streak = s
-    col, row, u, v = cell(x, y, 4, 2)
-    warm = ((col * 17 + row * 3) % 7) / 6
-    pigment = two_colors((82, 71, 62), (115, 93, 73), .22 + warm * .64)
-    soot = ease(clamp(.5 + a * .9 + b * .56)) * -18
-    grooves = ((u * 10 + c * .025) % 1) < .17
-    wear = math.exp(-abs(v - .49) * 7) * (.6 + a)
-    return pigment, 9 * a + 10 * b + 7 * c + 6 * f + soot - grooves * 7 + wear * 10 + bevel(u, v, .034, c) + fastener(u, v, .11, .022)
-
-
 def brick(s):
     x, y, a, b, c, f, streak = s
     col, row, u, v = cell(x, y, 5, 10, .5)
@@ -214,18 +181,6 @@ def coolant(s):
     sparkle = clamp(lines * .71 + large * .44 - .51) ** 2 * 65
     pigment = two_colors((30, 55, 53), (52, 94, 80), ease(clamp(.5 + a * .41 + streak * .29)))
     return pigment, 8 * b + 5 * c + 2 * f + 6 * lines + 4 * large + sparkle
-
-
-def deck(s):
-    x, y, a, b, c, f, streak = s
-    col, row, u, v = cell(x, y, 2, 2)
-    wear = clamp(.45 + a * .72 + streak * .23)
-    pigment = two_colors((49, 62, 72), (88, 98, 102), wear)
-    rung = abs((v * 8) % 1 - .5)
-    inset = ease(clamp((min(u, 1 - u) - .12) * 12))
-    tread = 12 * inset * clamp(1 - rung * 8)
-    joint = bevel(u, v, .031, c) + fastener(u, v, .105, .021)
-    return pigment, ((col + row) % 2 - .5) * 10 + joint + tread + 8 * b + 5 * c + 5 * f
 
 
 def ceramic(s):
@@ -395,6 +350,26 @@ SETS = {
 }
 
 
+# Fixed seeds preserve the remaining procedural surfaces when a painted tile replaces one.
+PROCEDURAL = ((87235, paving), (87237, basalt), (87238, grate), (87239, hazard),
+              (87242, brick), (87243, coolant), (87245, ceramic), (87246, zinc),
+              (87247, ochre), (87248, skirting))
+PAINTED = ("industrial/deck.png", "industrial/foundry.png", "industrial/oxide.png", "masonry/canal.png")
+ART = Path(__file__).resolve().with_name("Materials")
+
+
+def cache_key(art):
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    for name in PAINTED:
+        digest.update(hashlib.sha256((art / name).read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def stage_painted(art, stage):
+    for name in PAINTED:
+        shutil.copyfile(art / name, stage / name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     root = Path(__file__).resolve().parents[3]
@@ -403,7 +378,7 @@ def main():
     args = parser.parse_args()
     output = args.out.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    fingerprint = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    fingerprint = cache_key(ART)
     marker = output / ".generator-sha256"
     # The lock lives beside the output so replacing or cleaning the output does not change it.
     with (output.parent / ("." + output.name + ".lock")).open("a") as lock:
@@ -428,8 +403,8 @@ def main():
             for group in SETS:
                 (stage / group).mkdir()
             groups = {name: group for group, names in SETS.items() for name in names}
-            for seed, material in enumerate((paving, canal, basalt, grate, hazard, oxide, foundry, brick, coolant,
-                                             deck, ceramic, zinc, ochre, skirting), 87235):
+            stage_painted(ART, stage)
+            for seed, material in PROCEDURAL:
                 generate(material.__name__, material, seed, stage / groups[material.__name__])
             edge_wear(stage / "industrial")
             rail_wear(stage / "industrial")
