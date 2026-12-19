@@ -1,4 +1,5 @@
 import SceneKit
+import CoreGraphics
 import Foundation
 
 /// Converts simulation state to a scene; it never owns gameplay or input.
@@ -21,6 +22,41 @@ final class CityRenderer {
     private let zone = SCNNode()
     private var markerTime: Float = 0
 
+    /// Pull the coastal panorama toward the row preview's pale sky
+    /// (154, 183, 207) and leave the clouds lighter than the blue.
+    private static func previewSky(_ image: CGImage) -> CGImage {
+        let w = image.width
+        let h = image.height
+        let row = w * 4
+        guard let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: row,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ), let raw = ctx.data else { return image }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = raw.bindMemory(to: UInt8.self, capacity: row * h)
+        let target: (Float, Float, Float) = (154, 183, 207)
+        for i in 0..<(w * h) {
+            let o = i * 4
+            let alpha = Float(px[o + 3])
+            if alpha < 1 { continue }
+            let scale = alpha / 255
+            let r = Float(px[o]) / scale
+            let g = Float(px[o + 1]) / scale
+            let b = Float(px[o + 2]) / scale
+            // Dark blue zenith moves toward the preview. Bright clouds stay lighter.
+            let luma = min(1, (r + g + b) / (3 * 255))
+            let lift = 0.52 + 0.42 * (1 - luma)
+            let nr = r + (target.0 - r) * lift
+            let ng = g + (target.1 - g) * lift
+            let nb = b + (target.2 - b) * lift
+            px[o] = UInt8(min(255, max(0, nr * scale)))
+            px[o + 1] = UInt8(min(255, max(0, ng * scale)))
+            px[o + 2] = UInt8(min(255, max(0, nb * scale)))
+        }
+        return ctx.makeImage() ?? image
+    }
+
     convenience init(world: World) {
         let scene = SCNScene()
         let camera = SCNNode()
@@ -33,10 +69,10 @@ final class CityRenderer {
         self.camera = camera
         self.worldScene = worldScene
         player = Person(appearance:world.player.appearance,id:world.player.id)
-        scene.background.contents = CoastRenderer.sky
-        // The cool haze continues the sky fill into the distance.
-        scene.fogColor = paint(0x829A9C)
-        scene.fogDensityExponent = 1.45
+        scene.background.contents = CityRenderer.previewSky(CoastRenderer.sky)
+        // Same grade as the row preview: a pale horizon, not a green fog bank.
+        scene.fogColor = paint(0xB2C2CC)
+        scene.fogDensityExponent = 1.22
         let scenery = CityScenery()
         self.scenery = scenery
         garages = world.gates.map(GarageRenderer.init)
@@ -51,31 +87,44 @@ final class CityRenderer {
 
         // SceneKit sums ambient lights even across category masks. Use one
         // sky fill and control the vehicle response on its materials.
+        // Intensities match the row preview: cool ambient, warm sun, cool fill.
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.color = paint(0xD5F2F1)
-        ambient.light?.intensity = 410
+        ambient.light?.color = paint(0xA3ADB8)
+        ambient.light?.intensity = 700
         parent.addChildNode(ambient)
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.color = paint(0xFFF4E2)
-        sun.light?.intensity = 1_180
+        sun.light?.color = paint(0xFFF7E6)
+        sun.light?.intensity = 1040
         sun.light?.castsShadow = true
-        sun.light?.shadowMapSize = CGSize(width: 1024, height: 1024)
-        sun.light?.shadowSampleCount = 4
-        sun.light?.shadowRadius = 2
-        sun.light?.maximumShadowDistance = 70
-        sun.light?.orthographicScale = 58
-        sun.light?.shadowColor = paint(0x000000, alpha: 236.0/255)
+        sun.light?.shadowMapSize = CGSize(width: 2048, height: 2048)
+        sun.light?.shadowSampleCount = 8
+        sun.light?.shadowRadius = 3.5
+        sun.light?.shadowBias = 1.2
+        sun.light?.maximumShadowDistance = 110
+        sun.light?.orthographicScale = 72
+        sun.light?.shadowColor = paint(0x000000, alpha: 0.38)
         // Match the northwest sun in the coastal panorama.
         sun.eulerAngles = SCNVector3(-0.84, -2.15, 0)
         parent.addChildNode(sun)
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light?.type = .directional
+        fill.light?.color = paint(0xB2C2D6)
+        fill.light?.intensity = 320
+        fill.light?.castsShadow = false
+        fill.eulerAngles = SCNVector3(-0.35, 0.9, 0)
+        parent.addChildNode(fill)
 
         camera.camera = SCNCamera()
         camera.camera?.zNear = 0.1
-        camera.camera?.zFar = 1500
+        camera.camera?.zFar = 900
+        camera.camera?.wantsHDR = false
+        camera.camera?.wantsExposureAdaptation = false
+        camera.camera?.bloomIntensity = 0
         camera.camera?.projectionDirection = .vertical
         camera.camera?.fieldOfView = 57
         moving.addChildNode(player.root)
@@ -174,8 +223,8 @@ final class CityRenderer {
             zone.isHidden = true
         }
         let openness = CGFloat(clamp((eye.y-world.city.bed([eye.x,eye.z]))/45,0,1))
-        scene.fogStartDistance = 70 + 45*openness
-        scene.fogEndDistance = 340 + 162*openness
+        scene.fogStartDistance = 55 + 48*openness
+        scene.fogEndDistance = 175 + 400*openness
         for (garage,gate) in zip(garages,world.gates) { garage.update(gate,eye:eye) }
         elevatedRail?.update(time:world.elapsed)
         scenery.coast.region.signals.update(time:world.elapsed)

@@ -147,9 +147,15 @@ enum ArchitecturePhotos {
 
     static let steel = photo("metal_plate_02")
     static let shopSigns = photo("shop-signs",tilePixels:nil)
-    static let bays = ArchitectureCatalog.shared.bays.map { photo($0.name,tilePixels:nil) }
+    /// The row preview grades facade photos warm. Keep trim and decks alone.
+    private static func warm(_ material: SCNMaterial) -> SCNMaterial {
+        material.multiply.contents = Paint(red:0.94, green:0.92, blue:0.87, alpha:1)
+        return material
+    }
+
+    static let bays = ArchitectureCatalog.shared.bays.map { warm(photo($0.name,tilePixels:nil)) }
     static let panels = ArchitectureCatalog.shared.panels.map { panel in
-        let tile = photo(panel.name,tilePixels:nil)
+        let tile = warm(photo(panel.name,tilePixels:nil))
         tile.diffuse.wrapS = .repeat
         tile.diffuse.wrapT = .repeat
         tile.diffuse.contentsTransform = SCNMatrix4MakeScale(0.5,0.5,1)
@@ -158,7 +164,7 @@ enum ArchitecturePhotos {
     static let glazing = photo("panes",tilePixels:nil)
     static let brick = photo("red_brick_03")
     static let facades = FacadeImage.allCases.map { image in
-        let tile = photo(image.fit.name,tilePixels:nil)
+        let tile = warm(photo(image.fit.name,tilePixels:nil))
         tile.diffuse.wrapS = .repeat
         tile.diffuse.wrapT = .repeat
         return tile
