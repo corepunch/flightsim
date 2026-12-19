@@ -22,6 +22,29 @@ for asset, digest in originals.items():
     assert md5(path.read_bytes()).hexdigest() == digest, path
     assert Image.open(path).size == (512,512), path
 
+
+def check_window_edges(photo, transposed, mark, path):
+    # Manifest V starts at the bottom. Check the actual JPEG independently
+    # of the renderer so a shifted cut and its matching UVs cannot pass together.
+    w, h = photo.size
+    left, right = (round(mark[k]*w) for k in ('u0','u1'))
+    top, bottom = (round((1-mark[k])*h) for k in ('v1','v0'))
+
+    def check_edge(image, start, end, edge):
+        # Compare parallel lines two pixels apart. Allow two pixels of drift
+        # along a photographed frame and exclude the corners.
+        lo, hi = max(1,edge-2), min(image.height-1,edge+3)
+        a = image.crop((start+2,lo-1,end-2,hi-1))
+        b = image.crop((start+2,lo+1,end-2,hi+1))
+        contrast = ImageChops.difference(a,b).resize((1,hi-lo),Image.Resampling.BOX)
+        assert contrast.getextrema()[1] >= 10, (path,mark,edge)
+
+    for edge in (top,bottom):
+        check_edge(photo,left,right,edge)
+    for edge in (left,right):
+        check_edge(transposed,top,bottom,edge)
+
+
 # The viewer and map share full fronts. Every measured cut must stay inside its JPEG.
 photos = kit/'Textures/Facades'
 records = json.loads((photos/'manifest.json').read_text())['textures']
@@ -35,9 +58,13 @@ for record in records:
         continue
     with Image.open(path) as image:
         assert image.format == 'JPEG' and max(image.size) == 1024, path
+        photo = image.convert('L')
+        transposed = photo.transpose(Image.Transpose.TRANSPOSE)
     assert record.get('rows',1) == 1 and any(m['kind']=='window' for m in record['features']), path
     for m in record['features']:
         assert 0 <= m['u0'] < m['u1'] <= 1 and 0 <= m['v0'] < m['v1'] <= 1, (path,m)
+        if m['kind']=='window':
+            check_window_edges(photo,transposed,m,path)
 
 # Packed grids of complete window bays and storeys.
 fragments = {
