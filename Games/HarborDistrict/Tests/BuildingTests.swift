@@ -434,8 +434,33 @@ enum BuildingTests {
         precondition(plan.walls[0].window(at:lowPane,plan:plan) != nil)
         precondition(hotel.walls[0].window(at:lowPane,plan:hotel)==nil)
         precondition(hotel.walls[0].window(at:[3,hotelSill+0.02],plan:hotel) != nil)
-        let namedHotel = try building(.historic,.hotel,roof:[1,0,0,0],
-                                      shops:[1,2,5,0,0,128,63]+Array("HOTEL".utf8))
+        let hotelTrade: [UInt8] = [1,2,5,0,0,128,63]+Array("HOTEL".utf8)
+        let namedHotel = try building(.historic,.hotel,roof:[1,0,0,0],shops:hotelTrade)
+        // Equal hotel fronts used to hit the same width and projection caps.
+        // Measure the actual lid, including the two corners against the wall.
+        var sizes = Set<SIMD3<Float>>()
+        for seed: UInt8 in [1,2,5,6] {
+            let block = try building(.historic,.hotel,shops:hotelTrade,seed:seed)
+            let wall = block.walls[0]
+            var near: SIMD3<Float>?
+            for level in [BuildingDetail.close,.flat] {
+                let b = ElevationBuilder(plan:block,wall:wall,detail:level,shell:CityBatch(),
+                                         upper:CityBatch(),street:CityBatch(),broken:[:])
+                _ = b.storefronts(wall.front!,block.floorBase(1))
+                let mesh = b.upper.mesh()!
+                let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let lid = points.filter { $0[4] > 0 }
+                let xs = Set(lid.map { $0[0] }), zs = Set(lid.map { $0[2] })
+                precondition(lid.count == 4 && xs.count == 2 && zs.count == 2 && zs.contains(0))
+                precondition(lid.allSatisfy { $0[4] == 1 && $0[1] == lid[0][1] })
+                let base = points.first { $0[4] == -1 }![1]
+                let size = SIMD3(xs.max()!-xs.min()!,lid[0][1]-base,-zs.min()!)
+                if let near { precondition(near == size) }
+                near = size
+                sizes.insert(size)
+            }
+        }
+        for axis in 0..<3 { precondition(Set(sizes.map { $0[axis] }).count == 4) }
         let towers: [FacadeImage] = ["ivory","blinds","ribbon","dock","buff","limestone","jade","inlay","alabaster","azure","granite","shaft"].map(FacadeImage.named)
         let hotelPhotos = towers + ["cream","claret"].map(FacadeImage.named)
         precondition(Set(hotelPhotos).isDisjoint(with:FacadeImage.choices(CityMesh.apartmentSkyline)))

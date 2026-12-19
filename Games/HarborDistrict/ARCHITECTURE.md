@@ -338,8 +338,11 @@ walls with [check-building-parts.py](Tests/check-building-parts.py).
 
 For **ground-floor storefronts, awnings and shop signs**, [ShopFront.layout](Swift/Buildings/RegionalStorefronts.swift)
 snaps tenant boundaries to piers. The sign and its window frames share the same
-span. `ElevationBuilder.shopSigns` fits thick marquees below the first row
-of windows. The customer door anchors the canopy.
+span. `ElevationBuilder.shopSigns` uses [LCMarqueeDimensions](../../Plugins/Buildings/src/LCFacade.h)
+to vary box width, height and depth by parcel seed and tenant position. Each
+flat-topped box stays within the storefront and below the first row of windows.
+The customer door anchors the canopy. [SurveyReview](Tests/SurveyReview.swift)
+accepts `--storefronts` for the station and two nearby rows.
 [SurveyBuildings.facade_record](Tools/city/buildings/premises.py) stores cladding
 and tenants. [RegionalBuilding.Facade](Swift/Buildings/RegionalPlans.swift) skips
 legacy building labels in existing VBP6 plans. Long marquees

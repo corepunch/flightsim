@@ -154,6 +154,19 @@ extension ElevationBuilder {
         let high = min(ceiling-0.04,low+1.36)
         guard high-low>0.20 else { return }
         let projects = canProject(front) && high-low>=0.44
+        // A street grid repeats the low bits of the parcel seed. Mix once,
+        // then vary adjacent tenants even if their wall spans are identical.
+        let seed = FacadeImage.mix(plan.seed)
+        func project(_ l: Float,_ r: Float,_ anchor: Float,_ index: Int,_ art: ShopPrint,
+                     portico: Bool = false) {
+            let size = LCMarqueeDimensions(seed, UInt32(shopOffset+index))
+            let span = min(r-l,size.width)
+            let half = span/2
+            let axis = min(r-half,max(l+half,anchor))
+            let height = min(high-low,size.height,span/(ShopPrint.aspect*0.84))
+            let depth = min(half,portico ? size.depth+0.4 : size.depth)
+            marquee(axis-half,axis+half,low,low+height,depth,art)
+        }
         // A continuous display row gets one print even without a tenant record.
         if shops.isEmpty, projects, wall.frontage?.shop == nil,
            let first = front.openings.first, let last = front.openings.last,
@@ -161,13 +174,11 @@ extension ElevationBuilder {
            front.openings.allSatisfy({ (1...9).contains($0.layout) || (12...14).contains($0.layout) }),
            last.right-first.left>=2.6 {
             let art = ShopPrint(nil,seed:plan.seed,ordinal:shopOffset,printed:plan.storefrontPhoto.printed)
-            let half = min(7.5,(last.right-first.left)/2)
             let door = front.openings.first { (12...14).contains($0.layout) }
             let center = door.map { ($0.left+$0.right)/2 } ?? (first.left+last.right)/2
-            let axis = min(last.right-half,max(first.left+half,center))
-            marquee(axis-half,axis+half,low,high,min(half,1.45),art)
+            project(first.left,last.right,center,0,art)
         }
-        for shop in shops {
+        for (index,shop) in shops.enumerated() {
             let l = shop.left+0.08, r = shop.right-0.08
             guard r-l>0.55 else { continue }
             let center = (l+r)/2
@@ -179,19 +190,17 @@ extension ElevationBuilder {
             // Only project over the footway on a flush frontage. An arcade
             // already shelters the entrance and its columns occupy the returns.
             let shallow = !projects || r-l<2.6
-            let half = min((r-l)/2,shop.sign == .portico ? 4 : 7.5)
-            let axis = min(r-half,max(l+half,door.map { ($0.left+$0.right)/2 } ?? center))
+            let anchor = door.map { ($0.left+$0.right)/2 } ?? center
             let paint = shop.paint
             switch shallow ? .plaque : shop.sign {
             case .marquee, .portico:
-                let depth = min(half,shop.sign == .portico ? 2.8 : 2.4)
-                marquee(axis-half,axis+half,low,high,depth,shop.art)
+                project(l,r,anchor,index,shop.art,portico:shop.sign == .portico)
             case .canvas:
                 // A long ground floor can belong to a single business.
                 // Keep the fabric and lettering together above its entrance.
                 let halfCloth = min(7,(r-l)/2)
-                let anchor = min(r-halfCloth,max(l+halfCloth,axis))
-                let l = anchor-halfCloth, r = anchor+halfCloth
+                let axis = min(r-halfCloth,max(l+halfCloth,anchor))
+                let l = axis-halfCloth, r = axis+halfCloth
                 let cloth = shop.kind == .bakery ? CityMesh.bistroAwning : paint
                 let lip = max(plan.street+2.32,low-0.12)
                 let seam = min(high-0.24,max(low+(high-low)*0.28,lip+0.24))
@@ -199,13 +208,14 @@ extension ElevationBuilder {
                 canvas(l,r,seam,lip,depth,cloth,39)
                 let halfSign = min((r-l)/2,max(1.6,(high-seam)*ShopPrint.aspect/2))
                 let box = min(1.05,depth*0.7)
-                let a = anchor-halfSign, b = anchor+halfSign
+                let a = axis-halfSign, b = axis+halfSign
                 ledge(upper,a,b,high,box,high-seam,0,paint) {
                     printSign(shop.art,[a,-box],[b,-box],seam,high)
                 }
             case .plaque:
                 let bottom = low+(high-low)*0.16
                 let w = min((r-l)/2,(high-bottom)*3.1)
+                let axis = min(r-w,max(l+w,anchor))
                 let depth = min(0.35,w*0.24)
                 if canProject(front) {
                     ledge(upper,axis-w,axis+w,high,depth,high-bottom,0,paint) {
@@ -224,39 +234,14 @@ extension ElevationBuilder {
         }
     }
 
-    /// Splayed returns carry the trade badge along the pavement. The underside
-    /// and the broad silhouette survive until the storefront LOD drops out.
+    /// Square returns carry the trade badge. Both street LODs share the same box.
     private func marquee(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ depth: Float,
                          _ art: ShopPrint) {
         let paint = art.paint
-        let bevel = min(depth*0.32,(r-l)*0.12)
-        let a = Vec(l,0), u = Vec(l+bevel,-depth), v = Vec(r-bevel,-depth), d = Vec(r,0)
+        let a = Vec(l,0), u = Vec(l,-depth), v = Vec(r,-depth), d = Vec(r,0)
         func at(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
         if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,t,0])) }
-        // Keep the sign at its surveyed height. The hood slopes back toward
-        // the wall and stops below the first row of glazing.
-        let ceiling = plan.floors > 1 ? plan.floorBase(1) : plan.top
-        let rise = min(0.55,depth*0.25)
-        let hood = LCMarqueeRoof(t,depth,rise,0,max(t,ceiling-0.04))
-        let slope = hood.back-hood.front
-        let lip = slope>0 ? min(0.12,depth*0.2) : depth
-        let start = u+(a-u)*(lip/depth), end = v+(d-v)*(lip/depth)
-        face(upper,paint,at(u,t),at(start,t),at(end,t),at(v,t),[0,1,0],[r-l,lip])
-        if slope>0 {
-            let normal = simd_normalize(Point(0,depth-lip,-slope))
-            face(upper,paint,at(start,t),at(a,hood.back),at(d,hood.back),at(end,t),
-                 normal,[r-l,hypot(depth-lip,slope)],.zero,[1,0.5,0.5,1])
-            func cheek(_ p: Vec,_ q: Vec,_ left: Bool) {
-                let side = simd_normalize(Point(left ? -depth : depth,0,-bevel))
-                let ridge = at(p,hood.back), tip = at(q,t)
-                for corner in [at(p,t),left ? ridge : tip,left ? tip : ridge] {
-                    upper.vertex(origin+world(corner),world(side),[corner.z,corner.y-t],shade(corner,side))
-                }
-                upper.triangle(paint)
-            }
-            cheek(a,start,true)
-            cheek(d,end,false)
-        }
+        face(upper,paint,at(u,t),at(a,t),at(d,t),at(v,t),[0,1,0],[r-l,depth],.zero,[1,0.5,0.5,1])
         face(upper,CityMesh.guardCap,at(a,b),at(u,b),at(v,b),at(d,b),[0,-1,0],[r-l,depth],.zero,[0.38,0.78,0.78,0.38])
         if close {
             slab(upper,CityMesh.deckLight,u.x+0.16,v.x-0.16,b-0.009,-depth+0.35,-depth+0.21)

@@ -959,9 +959,8 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
     }
 }
 
-/// The photo's balcony bay, pushed out. Street face keeps that UV window
-/// (slab lip through the rail). Sides and the soffit reuse a thin strip of it.
-- (void)addBalconyExtrusion:(LCMeshBuilder *)mesh
+/// The front carries the full print. Square returns reuse a strip of its edge.
+- (void)addPhotoBox:(LCMeshBuilder *)mesh
                          mat:(NSInteger)mat
                         minX:(float)x0
                         maxX:(float)x1
@@ -1038,8 +1037,7 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
          material:mat expected:lc_v(0, -1, 0)];
 }
 
-/// FNV-1a of the shop file name. The two seed bytes keep the shipped
-/// names spread across three canopy sizes. NSString.hash is not stable.
+/// Keep the shop seed stable across launches. NSString.hash is not stable.
 static uint32_t LCMarqueeHash(NSString *name) {
     uint32_t hash = 2166136261u;
     const unsigned char seed[] = {'0', '4'};
@@ -1062,160 +1060,22 @@ static uint32_t LCMarqueeHash(NSString *name) {
     return hash;
 }
 
-/// 0 is a deep hood, 1 a mid canopy, 2 a shallow letter board.
-/// A second bay of the same front steps to the next size.
-static int LCMarqueeClass(NSString *name, int panel) {
-    int base = (int)(LCMarqueeHash(name) % 3u);
-    if (panel < 0) panel = 0;
-    return (base + panel) % 3;
-}
-
-/// The painted sign stays on the fascia. The canopy above it is a metal roof,
-/// not a smear of that sign stretched over the projection. Depth, rise, and
-/// side overhang come from the shop name so neighbors do not match.
-- (void)addMarquee:(LCMeshBuilder *)mesh
-         fasciaMat:(NSInteger)fascia
-           roofMat:(NSInteger)roof
-          cheekMat:(NSInteger)cheek
-              minX:(float)x0
-              maxX:(float)x1
-              minY:(float)y0
-              maxY:(float)y1
-             wallZ:(float)zWall
-             depth:(float)depth
-              rise:(float)rise
-              hang:(float)hang
-               lip:(float)lip
-              nose:(float)nose
-              rods:(BOOL)rods
-                u0:(float)u0
-                u1:(float)u1
-                v0:(float)v0
-                v1:(float)v1 {
-    if (x1 <= x0 + 0.4f || y1 <= y0 + 0.08f || depth < 0.25f) {
-        return;
-    }
-    LCHood hood = LCMarqueeRoof(y1,depth,rise,nose,self.crown);
-    float zLip = zWall + hood.depth;
-    float s0 = 1.f - v0;
-    float s1 = 1.f - v1;
-    [mesh addQuadA:lc_v(x0, y0, zLip)
-                 b:lc_v(x1, y0, zLip)
-                 c:lc_v(x1, y1, zLip)
-                 d:lc_v(x0, y1, zLip)
-              uvA:CGPointMake(u0, s0)
-              uvB:CGPointMake(u1, s0)
-              uvC:CGPointMake(u1, s1)
-              uvD:CGPointMake(u0, s1)
-         material:fascia expected:lc_v(0, 0, 1)];
-
-    float yBack = hood.back;
-    float yFront = hood.front;
-    float zBack = zWall - 0.04f;
-    float zFront = zLip + lip;
-    float rx0 = x0 - hang;
-    float rx1 = x1 + hang;
-    if (rx1 < rx0 + 0.3f) {
-        rx0 = x0;
-        rx1 = x1;
-    }
-    float tilesU = fmaxf(1.f, (rx1 - rx0) / 1.6f);
-    float tilesV = fmaxf(1.f, (zFront - zBack) / 1.6f);
-    [mesh addQuadA:lc_v(rx0, yBack, zBack)
-                 b:lc_v(rx1, yBack, zBack)
-                 c:lc_v(rx1, yFront, zFront)
-                 d:lc_v(rx0, yFront, zFront)
-              uvA:CGPointMake(0, 0)
-              uvB:CGPointMake(tilesU, 0)
-              uvC:CGPointMake(tilesU, tilesV)
-              uvD:CGPointMake(0, tilesV)
-         material:roof expected:lc_v(0, 1, 0)];
-    // Metal nose above the lettering, so the slope has an edge from the street.
-    [mesh addQuadA:lc_v(rx0, y1, zFront)
-                 b:lc_v(rx1, y1, zFront)
-                 c:lc_v(rx1, yFront, zFront)
-                 d:lc_v(rx0, yFront, zFront)
-              uvA:CGPointMake(0, 0.92f)
-              uvB:CGPointMake(tilesU, 0.92f)
-              uvC:CGPointMake(tilesU, 1.f)
-              uvD:CGPointMake(0, 1.f)
-         material:roof expected:lc_v(0, 0, 1)];
-    [mesh addQuadA:lc_v(x0, y0, zLip)
-                 b:lc_v(x0, y0, zWall)
-                 c:lc_v(x1, y0, zWall)
-                 d:lc_v(x1, y0, zLip)
-              uvA:CGPointMake(0, 0)
-              uvB:CGPointMake(0, 1)
-              uvC:CGPointMake(tilesU, 1)
-              uvD:CGPointMake(tilesU, 0)
-         material:cheek expected:lc_v(0, -1, 0)];
-    float slab = fminf(0.045f, fmaxf(0.012f, rise * 0.5f));
-    [mesh addQuadA:lc_v(x0, y0, zWall)
-                 b:lc_v(x0, y1, zWall)
-                 c:lc_v(x0, y1, zLip)
-                 d:lc_v(x0, y0, zLip)
-              uvA:CGPointMake(0, 0)
-              uvB:CGPointMake(0, 1)
-              uvC:CGPointMake(1, 1)
-              uvD:CGPointMake(1, 0)
-         material:cheek expected:lc_v(-1, 0, 0)];
-    [mesh addQuadA:lc_v(x1, y0, zLip)
-                 b:lc_v(x1, y1, zLip)
-                 c:lc_v(x1, y1, zWall)
-                 d:lc_v(x1, y0, zWall)
-              uvA:CGPointMake(0, 0)
-              uvB:CGPointMake(0, 1)
-              uvC:CGPointMake(1, 1)
-              uvD:CGPointMake(1, 0)
-         material:cheek expected:lc_v(1, 0, 0)];
-    [mesh addQuadA:lc_v(rx0, yBack, zBack)
-                 b:lc_v(rx0, yBack - slab, zBack)
-                 c:lc_v(rx0, yFront - slab, zFront)
-                 d:lc_v(rx0, yFront, zFront)
-              uvA:CGPointMake(0, 1)
-              uvB:CGPointMake(0, 0)
-              uvC:CGPointMake(1, 0)
-              uvD:CGPointMake(1, 1)
-         material:roof expected:lc_v(-1, 0, 0)];
-    [mesh addQuadA:lc_v(rx1, yFront, zFront)
-                 b:lc_v(rx1, yFront - slab, zFront)
-                 c:lc_v(rx1, yBack - slab, zBack)
-                 d:lc_v(rx1, yBack, zBack)
-              uvA:CGPointMake(0, 1)
-              uvB:CGPointMake(0, 0)
-              uvC:CGPointMake(1, 0)
-              uvD:CGPointMake(1, 1)
-         material:roof expected:lc_v(1, 0, 0)];
-    // Close the side of the hood. A tall canopy would otherwise be an open frame.
-    float sx0 = fminf(x0, rx0);
-    float sx1 = fmaxf(x1, rx1);
-    [mesh addQuadA:lc_v(sx0, yBack, zBack)
-                 b:lc_v(sx0, yFront, zFront)
-                 c:lc_v(sx0, y0, zFront)
-                 d:lc_v(sx0, y0, zBack)
-              uvA:CGPointMake(0, 1)
-              uvB:CGPointMake(1, 1)
-              uvC:CGPointMake(1, 0)
-              uvD:CGPointMake(0, 0)
-         material:cheek expected:lc_v(-1, 0, 0)];
-    [mesh addQuadA:lc_v(sx1, yBack, zBack)
-                 b:lc_v(sx1, yFront, zFront)
-                 c:lc_v(sx1, y0, zFront)
-                 d:lc_v(sx1, y0, zBack)
-              uvA:CGPointMake(0, 1)
-              uvB:CGPointMake(1, 1)
-              uvC:CGPointMake(1, 0)
-              uvD:CGPointMake(0, 0)
-         material:cheek expected:lc_v(1, 0, 0)];
-    if (rods && x1 - x0 > 2.0f) {
-        float rod = 0.055f;
-        float yRod = y0 - rod;
-        for (int end = 0; end < 2; end++) {
-            float x = end == 0 ? x0 + 0.28f : x1 - 0.28f - rod;
-            [mesh addBoxMin:lc_v(x, yRod, zWall + 0.05f)
-                        max:lc_v(x + rod, y0, zLip - 0.08f)
-                   material:cheek];
-        }
+/// A specified rise adds a level metal cap above the artwork. Both ends
+/// meet the wall at the same width and height as the street face.
+- (void)addMarquee:(LCMeshBuilder *)mesh fasciaMat:(NSInteger)fascia roofMat:(NSInteger)roof
+              minX:(float)x0 maxX:(float)x1 minY:(float)y0 maxY:(float)y1 wallZ:(float)wall
+             depth:(float)depth rise:(float)rise
+                u0:(float)u0 u1:(float)u1 v0:(float)v0 v1:(float)v1 {
+    float front = wall + depth;
+    float top = fmaxf(y1, fminf(self.crown, y1 + rise));
+    [mesh addQuadA:lc_v(x0,y0,front) b:lc_v(x1,y0,front) c:lc_v(x1,y1,front) d:lc_v(x0,y1,front)
+              uvA:CGPointMake(u0,1-v0) uvB:CGPointMake(u1,1-v0)
+              uvC:CGPointMake(u1,1-v1) uvD:CGPointMake(u0,1-v1)
+         material:fascia expected:lc_v(0,0,1)];
+    for (LCFace face = LCFaceFront; face <= LCFaceBottom; ++face) {
+        if (face == LCFaceBack || (face == LCFaceFront && top <= y1)) continue;
+        [mesh addFace:face minX:x0 maxX:x1 minY:face == LCFaceFront ? y1 : y0 maxY:top
+                 minZ:wall maxZ:front tilesU:1 tilesV:1 material:roof invertU:NO mirrorOdd:NO];
     }
 }
 
@@ -1223,8 +1083,7 @@ static int LCMarqueeClass(NSString *name, int panel) {
 - (int)addSpecifiedFeatures:(LCMeshBuilder *)mesh
                      podium:(NSInteger)mPodium
                       shaft:(NSInteger)mShaft
-                     canopy:(NSInteger)mCanopy
-                       iron:(NSInteger)mIron {
+                     canopy:(NSInteger)mCanopy {
     if (!_spec) {
         return 0;
     }
@@ -1244,7 +1103,7 @@ static int LCMarqueeClass(NSString *name, int panel) {
                 break;
             }
         }
-        float wallZ = _podiumOut + 0.02f;
+        float wallZ = _podiumOut;
         float top = _groundH > 1.f ? _groundH - 0.06f : 3.2f;
         for (LCMarqueeSpec *mq in _spec.marquees) {
             float width = mq.width > 0.8f ? mq.width : 4.f;
@@ -1253,13 +1112,9 @@ static int LCMarqueeClass(NSString *name, int panel) {
             float y1 = top;
             float y0 = y1 - 0.62f;
             float depth = mq.depth > 0.3f ? mq.depth : 1.3f;
-            float rise = mq.rise > 0.02f ? mq.rise : 0.35f;
-            [self addMarquee:mesh fasciaMat:fascia roofMat:mCanopy cheekMat:mIron
-                        minX:x0 maxX:x1 minY:y0 maxY:y1
-                       wallZ:wallZ depth:depth
-                        rise:rise hang:0.08f lip:0.10f nose:fminf(0.06f, rise * 0.12f)
-                        rods:(depth > 1.8f && width > 2.2f)
-                          u0:u0 u1:u1 v0:v0 v1:v1];
+            [self addMarquee:mesh fasciaMat:fascia roofMat:mCanopy
+                        minX:x0 maxX:x1 minY:y0 maxY:y1 wallZ:wallZ
+                       depth:depth rise:mq.rise u0:u0 u1:u1 v0:v0 v1:v1];
             added++;
         }
     }
@@ -1282,7 +1137,7 @@ static int LCMarqueeClass(NSString *name, int panel) {
             float x0 = door.x - w * 0.5f;
             float x1 = door.x + w * 0.5f;
             if (LCPanelValid(LCOverlap(_garage,(LCPanel){x0,x1,0,h}))) continue;
-            [self addBalconyExtrusion:mesh mat:mDoor
+            [self addPhotoBox:mesh mat:mDoor
                                 minX:x0 maxX:x1 minY:0.04f maxY:h
                                 minZ:wallZ maxZ:wallZ + 0.16f
                                   u0:uv.l u1:uv.r v0:uv.b v1:uv.t];
@@ -1357,7 +1212,6 @@ static int LCMarqueeClass(NSString *name, int panel) {
     NSInteger mShaft = _shaftTex ? [mesh addMaterial:_shaftTex.material] : -1;
     NSInteger mPodium = _podiumTex ? [mesh addMaterial:_podiumTex.material] : -1;
     NSInteger mCanopy = [mesh addMaterial:_palette.canopy];
-    NSInteger mIron = [mesh addMaterial:_palette.iron];
     float half = self.width * 0.5f;
     int added = 0;
     for (int p = 0; p < _frontCount; p++) {
@@ -1421,54 +1275,16 @@ static int LCMarqueeClass(NSString *name, int panel) {
             if (yHi - yLo < 0.12f) {
                 continue;
             }
-            float depth = mark.depth > 0.04f ? mark.depth : 0.14f;
-            float z0 = faceZ + 0.02f;
-            if (mark.kind == LCFeatureMarquee) {
-                uint32_t hash = LCMarqueeHash(tex.name);
-                int klass = LCMarqueeClass(tex.name, p);
-                float j = (float)((hash >> 8) & 255u) / 255.f;
-                float canopy = 1.2f;
-                float rise = 0.22f;
-                float hang = 0.06f;
-                float lip = 0.08f;
-                float nose = 0.04f;
-                BOOL rods = NO;
-                if (klass == 2) {
-                    canopy = 0.38f + j * 0.12f;
-                    rise = 0.03f + j * 0.02f;
-                    hang = -0.02f;
-                    lip = 0.02f;
-                    nose = 0.015f;
-                } else if (klass == 1) {
-                    canopy = 1.25f + j * 0.25f;
-                    rise = 0.55f + j * 0.18f;
-                    hang = 0.06f + j * 0.04f;
-                    lip = 0.10f;
-                    nose = 0.05f;
-                    rods = (x1 - x0) > 3.2f;
-                } else {
-                    canopy = 2.35f + j * 0.35f;
-                    rise = 1.15f + j * 0.30f;
-                    hang = 0.14f + j * 0.06f;
-                    lip = 0.16f;
-                    nose = 0.08f;
-                    rods = (x1 - x0) > 2.0f;
-                }
-                [self addMarquee:mesh fasciaMat:mat roofMat:mCanopy cheekMat:mIron
-                            minX:x0 maxX:x1 minY:yLo maxY:yHi
-                           wallZ:z0 depth:canopy
-                            rise:rise hang:hang lip:lip nose:nose rods:rods
-                              u0:u0 u1:u1 v0:mark.v0 v1:mark.v1];
-            } else {
-                [self addBalconyExtrusion:mesh mat:mat
-                                     minX:x0 maxX:x1 minY:yLo maxY:yHi
-                                     minZ:z0 maxZ:z0 + depth
-                                       u0:u0 u1:u1 v0:mark.v0 v1:mark.v1];
-            }
+            BOOL marquee = mark.kind == LCFeatureMarquee;
+            float depth = marquee ? LCMarqueeDimensions(LCMarqueeHash(tex.name), p).depth
+                                  : (mark.depth > 0.04f ? mark.depth : 0.14f);
+            float z0 = marquee ? faceZ : faceZ + 0.02f;
+            [self addPhotoBox:mesh mat:mat minX:x0 maxX:x1 minY:yLo maxY:yHi
+                         minZ:z0 maxZ:z0 + depth u0:u0 u1:u1 v0:mark.v0 v1:mark.v1];
             added++;
         }
     }
-    added += [self addSpecifiedFeatures:mesh podium:mPodium shaft:mShaft canopy:mCanopy iron:mIron];
+    added += [self addSpecifiedFeatures:mesh podium:mPodium shaft:mShaft canopy:mCanopy];
     if (added < 1) {
         return;
     }

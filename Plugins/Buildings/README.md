@@ -1,10 +1,10 @@
 # Buildings
 
-The game pins the library sources from the sibling `buildings` repository
-at `63b79cc`. The app and default checks build from this checkout alone.
-For an update, import the kit files in `src/` from the chosen revision,
-excluding the preview host and street row, and update the revision here.
-The standalone caller test in `Tests/Specifications.m` follows the same revision.
+The kit starts from revision `63b79cc` of the sibling `buildings` repository.
+The photo boxes and [marquee sizes](src/LCFacade.h) track `dda489a`.
+This checkout retains caller-specified openings and adds flat caps for
+explicit marquee heights. Preserve these contracts when importing changes.
+The app and default checks build from this checkout alone.
 
 [Buildings.mk](Buildings.mk) archives the Objective-C sources as
 `libLibertyBuildings.a` for each target SDK. The Swift survey sources
@@ -14,6 +14,9 @@ vertex layout. No SceneKit nodes are created in the survey workers.
 - [LCBuilding.buildingWithSpec](src/LCBuilding.m) makes one rectangular
   SceneKit building from a photo catalogue. [LCFacade](src/LCFacade.h)
   cuts wall openings and divides the total height into storeys.
+  `LCMarqueeDimensions` gives both renderers four sizes. Standalone signs
+  keep the photo's width and height and use the selected projection.
+  Harbor fits all three dimensions to the entrance and tenant span.
 - [FlightBuildings](Flight/FlightBuildings.m) decodes the flight map and
   supplies indexed contours, elevations and the terrain texture scale to
   [LCBuildFootprint](src/LCFootprint.m). Batching retains the flight

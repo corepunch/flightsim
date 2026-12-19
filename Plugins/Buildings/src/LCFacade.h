@@ -1,6 +1,7 @@
 #pragma once
 #include <math.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <simd/simd.h>
 
 /// The ground floor and the upper bands must end at the supplied roof datum.
@@ -33,9 +34,17 @@ static inline LCRemnants LCCutPanel(LCPanel wall, LCPanel hole) {
     };
 }
 
-/// Front is the depth at the sign. Limit the rise to the space below the
-/// next opening, including when a short fascia meets a tall canopy.
-typedef struct { float back, front, depth; } LCHood;
-static inline LCHood LCMarqueeRoof(float top, float depth, float rise, float nose, float ceiling) {
-    return (LCHood){ fminf(ceiling,top+rise), fminf(ceiling,top+nose), depth };
+/// Nominal dimensions in metres. Advance through different projections even
+/// when adjacent shops use the same print. Photo marks own their exact span.
+typedef struct { float width, height, depth; } LCMarqueeSize;
+static inline LCMarqueeSize LCMarqueeDimensions(uint32_t mixedSeed, uint32_t ordinal) {
+    float variation = (float)((mixedSeed >> 8) & 255u) / 255.f;
+    float height = (float)((mixedSeed >> 16) & 255u) / 255.f;
+    float width = (float)(mixedSeed >> 24) / 255.f;
+    switch ((mixedSeed + ordinal) % 4u) {
+        case 0: return (LCMarqueeSize){10.f+5.f*width, 1.20f+0.16f*height, 2.10f+0.30f*variation};
+        case 1: return (LCMarqueeSize){6.f+2.f*width, 0.84f+0.14f*height, 1.06f+0.22f*variation};
+        case 2: return (LCMarqueeSize){7.5f+2.5f*width, 1.02f+0.15f*height, 1.55f+0.30f*variation};
+        default: return (LCMarqueeSize){4.f+1.5f*width, 0.60f+0.16f*height, 0.48f+0.24f*variation};
+    }
 }

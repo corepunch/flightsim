@@ -11,7 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 /// A marquee the caller places. Depth is how far it stands into the street.
-/// Rise is the metal hood above the sign. Pass nil marquees to keep the photo's own.
+/// Rise is the flat metal cap above the sign. Pass nil marquees to keep the photo's own.
 @interface LCMarqueeSpec : NSObject
 @property (nonatomic) float x;
 @property (nonatomic) float width;
