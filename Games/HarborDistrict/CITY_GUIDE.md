@@ -1,5 +1,36 @@
 # Harbor District city guide
 
+## Generate Port Smena
+
+[Maps/Smena.json](Maps/Smena.json) is the source for the entire 1 km² district.
+Use the [plan format and examples](STREETS.md) to edit it. Coordinates are
+metres east and south of the centre. The generator needs no external map data.
+
+1. Lay out the height grid, road profiles and centre lines. Add paths and parks.
+   [district.streets](Tools/city/district.py) splits intersections, lays out
+   sidewalks and follows the named street for the elevated line. Keep the
+   line and garage approaches at zero elevation.
+2. Place explicit buildings and garage entrances. Then list zones in priority
+   order. Later zones skip the entire box of each earlier zone. The generator
+   insets each lot by 1 m and keeps rectangles at least 11 m wide and deep
+   that fit clear of public surfaces and earlier reservations. Keep the seed
+   and input order stable to reproduce floor counts and retail choices.
+3. Run the [small geometry fixtures](Tests/check-survey-square.py) before a full
+   build. From the repository root, use the same Python environment as the cook.
+
+   ```sh
+   uv run --no-project --python 3.12 --cache-dir build/TerrainCache/python \
+     --with-requirements Games/HarborDistrict/Tools/city/requirements.txt \
+     -- python -B Games/HarborDistrict/Tests/check-survey-square.py
+   ```
+
+4. For a requested rebuild, run `make terrain-assets GAME=HarborDistrict`.
+   [prepare_cities.prepare](Tools/prepare_cities.py) calls
+   [district.cook](Tools/city/district.py) through [cook.py](Tools/cook.py)
+   and installs the complete district in `Games/HarborDistrict/Data/Maps/Smena`.
+   Treat those files and `build/Smena-runtime.json` as generated output.
+   The next build checks input and output hashes and reuses a complete match.
+
 ## What belongs where
 
 | Change | Source |
@@ -9,9 +40,6 @@
 | Footprints, shared walls and heights | [Building lots](Tools/city/buildings/parcels.py) and [shared compiler](Tools/city/buildings/compiler.py) |
 | Doors, glazing, rooms and setbacks | [Elevation rules](Tools/city/buildings/architecture.py) and [facade workflow](FACADE_WORKFLOW.md) |
 | Actor starts and mission destinations | [World](Swift/World.swift) and [missions](QUESTS.md) |
-
-Edit the district plan in local metres. Apply changes to the common generation
-rules. Keep actor starts and mission destinations in the same coordinate frame.
 
 ## Choose the street character
 
@@ -30,8 +58,8 @@ See [photo sources](FACADES.md) and [street materials](STREETS.md#street-materia
 
 ## Verify a change
 
-Use [small plan fixtures](Tests/check-survey-square.py) for generation changes.
-On request, [rebuild the district](STREETS.md#rebuild-the-district). For a requested
+With district data available, `Games/HarborDistrict/Tests/check.sh survey` checks
+image sizes and preparation caching. For a requested
 visual review, check transitions between detail levels and the camera at the
 Smena starting point and near the map limits. [CameraReview](Tests/CameraReview.swift)
 exercises those sites. [SurveyReview](Tests/SurveyReview.swift) captures
