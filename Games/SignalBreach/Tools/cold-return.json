@@ -14,6 +14,7 @@
     "heatShield": "industrial/ceramic",
     "warning": "industrial/hazard",
     "coolLamp": "lights/strip-cyan",
+    "reactorSlot": "lights/panel-cyan",
     "warmLamp": "lights/strip-amber",
     "rib": "masonry/basalt",
     "tread": "masonry/paving",

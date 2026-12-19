@@ -26,6 +26,9 @@ def expand(plan):
     def slope(role, x, y, z, w, h, depth, angle):
         art.append([mats[role], "slope", x,y,z,w,h,depth,angle])
 
+    def yaw_fit(role, x, y, z, w, h, depth, angle):
+        art.append([mats[role], "yawFit", x,y,z,w,h,depth,angle])
+
     def aimed(x, y, z, tx, tz, warm, intensity, distance, shadows=False):
         if shadows: shadow_spots.append(len(spots))
         spots.append([x,y,z,tx,.03,tz,0xffa564 if warm else 0x7dc7ff,intensity,distance])
@@ -130,6 +133,30 @@ def expand(plan):
             for z in passage["ribs"]:
                 pipe("grate",(x,y,z-.1),(x,y,z+.1),r+.028)
         if warm:
+            # Overhead service trays give this fork a ceiling edge, but the
+            # unobstructed center remains wider than a Titan's diameter.
+            cuts=[far,*passage["ribs"],near]
+            wings=((a,a+1.16,2.88),(b-.86,b,2.66))
+            for left,right,h in wings:
+                for z,Z in zip(cuts,cuts[1:]):
+                    if Z-z<.85: continue
+                    box("bulkhead",(left,z+.13,right,Z-.13),h,h+.19)
+                    for x in (left,right-.10):
+                        box("trim",(x,z+.08,x+.10,Z-.08),h-.10,h+.20)
+                    mid=(left+right)/2
+                    box("warmLamp",(mid-.079,z+.23,mid+.079,Z-.23),h-.07,h+.01,fit=True)
+                    box("conduit",(mid-.17,z+.20,mid-.08,Z-.20),h-.14,h+.02)
+                    box("conduit",(mid+.08,z+.20,mid+.17,Z-.20),h-.14,h+.02)
+                outer=left if h>2.8 else right
+                tilt=.82 if h>2.8 else -.82
+                for z in passage["ribs"]:
+                    x=outer+(.24 if tilt>0 else -.24)
+                    slope("trim",x,h-.31,z,.82,.22,.33,tilt)
+                # Tie the short camera-side leg to its overhead edge without
+                # loading the middle of the player/camera sightline.
+                if tilt<0:
+                    for z in passage["ribs"][1:]:
+                        box("bulkhead",(b-.19,z-.117,b+.03,z+.117),1.52,h-.36)
             for z in (far+.3,near-.35):
                 pipe("orange",(a+.54,1.38,z),(a+.54,2.1,z+.02),.135)
                 pipe("orange",(a+.54,2.1,z+.02),(a+.54,2.44,z+.34),.135)
@@ -146,7 +173,27 @@ def expand(plan):
             drum("heatShield",x,t,.52,h,r*.84)
             for y in (.63,1.32,2.13,h-.16):
                 drum("trim",x,t,y,y+.12,r*.94)
-            drum("coolLamp",x,t,h,h+.13,r*.62)
+            # Color reads from above and from the approach: two broad cyan
+            # torus-like collars, a radial crown, and tall segmented side windows.
+            for y in (h*.51,h*.80):
+                drum("trim",x,t,y-.055,y+.008,r*.967)
+                drum("trim",x,t,y+.248,y+.285,r*.967)
+                for k in range(12):
+                    angle=math.tau*k/12
+                    rad=r*.90
+                    yaw_fit("reactorSlot",x+math.sin(angle)*rad,y+.13,t+math.cos(angle)*rad,
+                            .54,.25,.34,angle)
+            drum("trim",x,t,h-.18,h+.05,r*.87)
+            drum("reactorSlot",x,t,h+.045,h+.15,r*.56)
+            for k in range(8):
+                angle=math.tau*k/8
+                for lo,hi in ((h*.59,h*.76),(h*.89,h*.98)):
+                    rad=r*.83
+                    yaw_fit("reactorSlot",x+math.sin(angle)*rad,(lo+hi)/2,t+math.cos(angle)*rad,
+                            .38,hi-lo,.27,angle)
+                rad=r*.696
+                yaw_fit("reactorSlot",x+math.sin(angle)*rad,h+.079,t+math.cos(angle)*rad,
+                        .50,.09,.38,angle)
             tube_r=.105
             for k in (-1,1):
                 u=x+k*r*.73

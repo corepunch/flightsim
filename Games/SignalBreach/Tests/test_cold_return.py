@@ -123,6 +123,31 @@ class ColdReturn(unittest.TestCase):
         self.assertEqual(len(shadow_lights),2)
         self.assertEqual({s[6] for s in shadow_lights},{0xffa564,0x7dc7ff})
 
+    def test_canopies_leave_camera_lane_and_core_emitters_fit_the_reactor(self):
+        warm,=filter(lambda p:p["warm"],plan["passages"])
+        a,b=warm["opening"]; far,near=warm["interval"]
+        left,right=[],[]
+        for row in world["art"]:
+            if row[:2]!=[plan["materials"]["bulkhead"],"box"]: continue
+            _,_,x,y,z,X,Y,Z=row
+            if far<=z<Z<=near and y>2.5 and Z-z>.8:
+                (left if (x+X)/2<(a+b)/2 else right).append((x,X))
+        self.assertGreaterEqual(len(left),2)
+        self.assertGreaterEqual(len(right),2)
+        self.assertGreater(min(x for x,_ in right)-max(X for _,X in left),titan*2)
+        self.assertTrue(all(c[1]<2.5 or c[2]>near or c[5]<far for c in world["solids"]))
+        a,z,A,Z=next(k["rect"] for k in plan["blocks"] if k.get("reactor"))
+        slots=[r for r in world["art"] if r[:2]==[plan["materials"]["reactorSlot"],"yawFit"]]
+        self.assertGreaterEqual(len(slots),40)
+        self.assertGreaterEqual(len({round(r[3],2) for r in slots}),4)
+        for _,_,x,y,t,w,h,d,angle in slots:
+            for u in (-w/2,w/2):
+                for v in (-d/2,d/2):
+                    self.assertGreater(x+u*math.cos(angle)+v*math.sin(angle),a)
+                    self.assertLess(x+u*math.cos(angle)+v*math.sin(angle),A)
+                    self.assertGreater(t-u*math.sin(angle)+v*math.cos(angle),z)
+                    self.assertLess(t-u*math.sin(angle)+v*math.cos(angle),Z)
+
     def test_art_envelope_signs_and_grate_voids(self):
         self.assertLess(len(world["art"]),768)
         self.assertGreater(max(row[5] for row in world["art"] if row[1]=="drum"),3)

@@ -449,11 +449,12 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         if (![row isKindOfClass:NSArray.class] || [row count]<2) return NO;
         NSString *name=row[0], *shape=row[1];
         if (![name isKindOfClass:NSString.class] || ![shape isKindOfClass:NSString.class] || !palette[name]) return NO;
-        NSString *key=[shape isEqualToString:@"fit"] ? [name stringByAppendingString:@"|fit"] : name;
+        BOOL fit=[shape isEqualToString:@"fit"] || [shape isEqualToString:@"yawFit"];
+        NSString *key=fit ? [name stringByAppendingString:@"|fit"] : name;
         DepotBatch *batch=batches[key];
         if (!batch) {
             batch=batches[key]=[DepotBatch new];
-            batch.fitsTextureToBoxFaces=[shape isEqualToString:@"fit"];
+            batch.fitsTextureToBoxFaces=fit;
             // This preview uses the installed textures directly without BSP wear UVs.
         }
         float f[7];
@@ -462,10 +463,10 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
             simd_float3 a={f[0],f[1],f[2]}, b={f[3],f[4],f[5]};
             if (!simd_all(a<b)) return NO;
             [batch boxAt:(a+b)*.5f size:b-a];
-        } else if ([shape isEqualToString:@"slope"]) {
+        } else if ([shape isEqualToString:@"slope"] || [shape isEqualToString:@"yawFit"]) {
             if (!StudyNumbers(row,2,7,f) || f[3]<=0 || f[4]<=0 || f[5]<=0) return NO;
             [batch boxAt:(simd_float3){f[0],f[1],f[2]} size:(simd_float3){f[3],f[4],f[5]}
-                rotation:simd_quaternion(f[6],(simd_float3){0,0,1})];
+                rotation:simd_quaternion(f[6],fit ? (simd_float3){0,1,0} : (simd_float3){0,0,1})];
         } else if ([shape isEqualToString:@"pipe"]) {
             if (!StudyNumbers(row,2,7,f) || f[6]<=0) return NO;
             simd_float3 points[]={{f[0],f[1],f[2]},{f[3],f[4],f[5]}};
@@ -491,6 +492,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         NSString *name=[key componentsSeparatedByString:@"|"].firstObject;
         SCNMaterial *material=[palette[name] copy];
         if (![name isEqualToString:@"industrial/service-panels"]) material.shaderModifiers=nil;
+        if ([name isEqualToString:@"lights/panel-cyan"]) material.emission.intensity=2.1;
         material.multiply.contents=nil;
         [root addChildNode:[batches[key] nodeWithMaterial:material]];
     }
