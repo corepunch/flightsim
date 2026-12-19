@@ -317,6 +317,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _order=TacticsNoOrder; _target=-1; _count=0; _hasArrivalFacing=NO;
     _refreshHUD=YES;
 }
+- (simd_float3)followPointForUnit:(int)unit {
+    return _drawAt[unit]+(simd_float3){0,0,-2.8f};
+}
+- (void)selectUnit:(int)unit {
+    _selected=unit;
+    _pan=NO;
+    [self clearOrder];
+    // Selection changes the tracking target, not the current camera position.
+}
 - (void)reset {
     BreachTacticsInit(&_game,&_map);
     _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=_flashTime=0;
@@ -346,7 +355,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
             _beacons[i].simdPosition=_drawAt[i]+(simd_float3){0,.032,0};
         }
     }
-    _focus=_drawAt[_selected]; _pan=NO;
+    _focus=[self followPointForUnit:_selected]; _pan=NO;
     [self highlight]; [self placeCamera];
 }
 - (void)mark:(BreachTacticsCell)c material:(SCNMaterial *)m {
@@ -579,7 +588,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)previewCell:(BreachTacticsCell)dest {
     int i=BreachTacticsUnitAt(&_game,dest);
     if (i>=0 && !_game.units[i].enemy) {
-        _selected=i; _focus=_drawAt[i]; _pan=NO; [self placeCamera]; [self clearOrder];
+        [self selectUnit:i];
     } else if (i>=0 && _order==TacticsPulse && i==_target) {
         [self command:@"execute"]; return;
     } else if (i>=0 && BreachTacticsCanAttack(&_game,_selected,i)) {
@@ -622,8 +631,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         for (int j=1;j<=_game.unitCount;j++) {
             int i=(_selected+j)%_game.unitCount;
             if (!_game.units[i].enemy && _game.units[i].hp>0) {
-                _selected=i; _focus=_drawAt[i]; _pan=NO;
-                [self clearOrder]; [self highlight]; [self placeCamera]; [self updateHUD];
+                [self selectUnit:i];
+                [self highlight]; [self updateHUD];
                 break;
             }
         }
@@ -731,9 +740,10 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         }
     }
     if (!_pan && _selected>=0) {
-        simd_float3 dest=_drawAt[_selected]+(simd_float3){0,0,-2.8};
-        if (simd_length_squared(dest-_focus)>.005f) {
-            _focus+=(dest-_focus)*fminf(1,dt*6.f);
+        simd_float3 delta=[self followPointForUnit:_selected]-_focus;
+        float blend=BreachCameraFollowBlend(dt);
+        if (blend>0 && simd_length_squared(delta)>1e-6f) {
+            _focus+=delta*blend;
             [self placeCamera];
         }
     }

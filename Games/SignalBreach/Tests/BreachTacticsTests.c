@@ -319,6 +319,14 @@ static void OrderedDestinations(void) {
 }
 
 static void Gestures(void) {
+    assert(BreachCameraFollowBlend(0)==0);
+    assert(BreachCameraFollowBlend(-.01f)==0);
+    assert(BreachCameraFollowBlend(NAN)==0);
+    const float frame=BreachCameraFollowBlend(1.f/60.f);
+    assert(frame>0 && frame<1);
+    // Two 60 Hz updates from the same start equal one 30 Hz update.
+    assert(fabsf(frame+(1-frame)*frame-BreachCameraFollowBlend(1.f/30.f))<1e-6f);
+
     // A foreshortened, rotated +X/+Z basis as seen from the overhead camera.
     const float xx=38, xy=5, zx=-12, zy=-24;
     assert(BreachFacingFromDrag(xx,xy,xx,xy,zx,zy)==BreachFacingEast);

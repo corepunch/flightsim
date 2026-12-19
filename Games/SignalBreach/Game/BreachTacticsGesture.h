@@ -29,4 +29,10 @@ static inline float BreachOrbitYaw(float yaw,float clockwiseRadians) {
     return remainderf(yaw+clockwiseRadians,6.283185307179586f);
 }
 
+// Follow from the current view with no frame-zero displacement. Exponential
+// damping gives the same pan over a given time at different refresh rates.
+static inline float BreachCameraFollowBlend(float dt) {
+    return isfinite(dt) && dt>0 ? -expm1f(-dt*6.f) : 0;
+}
+
 #endif
