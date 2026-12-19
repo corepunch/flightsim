@@ -24,6 +24,10 @@ DepotQuadratic DepotCurveMoved(DepotQuadratic curve, simd_float3 offset);
 - (void)boxAt:(simd_float3)position size:(simd_float3)size rotation:(simd_quatf)rotation;
 - (void)face:(const simd_float3 *)points count:(int)count tangent:(simd_float3)tangent
        uShift:(float)offset upperEdge:(int)edge;
+// Runtime fixtures use explicit atlas regions and smooth normals around open pipe runs.
+- (void)quad:(const simd_float3[4])points textureCoordinates:(const simd_float2[4])uv;
+- (void)pipeThrough:(const simd_float3 *)points tangents:(const simd_float3 *)tangents
+              count:(int)count radius:(float)radius;
 - (void)drumAt:(simd_float3)center radius:(float)radius height:(float)height;
 // Four coplanar cross-section corners in perimeter order at each end.
 - (void)sweepSection:(const DepotQuadratic[4])paths segments:(int)segments;

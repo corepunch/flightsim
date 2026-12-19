@@ -343,7 +343,7 @@ def bulkhead_strips(folder):
 
 SETS = {
     "masonry": ("basalt", "brick", "canal", "paving"),
-    "industrial": ("ceramic", "deck", "foundry", "grate", "hazard", "ochre", "oxide", "zinc", "edge-wear", "rail-wear", "skirting"),
+    "industrial": ("ceramic", "deck", "foundry", "grate", "hazard", "ochre", "oxide", "zinc", "edge-wear", "rail-wear", "skirting", "service-panels"),
     "liquids": ("coolant",),
     "lights": tuple(f"{kind}-{color}{suffix}" for kind in ("lamp", "panel", "strip")
                     for color in ("cyan", "amber") for suffix in ("", "-emit")),
@@ -355,18 +355,19 @@ PROCEDURAL = ((87235, paving), (87237, basalt), (87238, grate), (87239, hazard),
               (87242, brick), (87243, coolant), (87245, ceramic), (87246, zinc),
               (87247, ochre), (87248, skirting))
 PAINTED = ("industrial/deck.png", "industrial/foundry.png", "industrial/oxide.png", "masonry/canal.png")
+SERVICE_ATLAS = "industrial/service-panels.png"
 ART = Path(__file__).resolve().with_name("Materials")
 
 
 def cache_key(art):
     digest = hashlib.sha256(Path(__file__).read_bytes())
-    for name in PAINTED:
+    for name in (*PAINTED, SERVICE_ATLAS):
         digest.update(hashlib.sha256((art / name).read_bytes()).digest())
     return digest.hexdigest()
 
 
 def stage_painted(art, stage):
-    for name in PAINTED:
+    for name in (*PAINTED, SERVICE_ATLAS):
         shutil.copyfile(art / name, stage / name)
 
 

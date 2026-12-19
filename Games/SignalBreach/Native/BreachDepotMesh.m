@@ -35,6 +35,43 @@ typedef struct {
 }
 - (BOOL)empty { return _vertices.length == 0; }
 
+- (void)quad:(const simd_float3[4])p textureCoordinates:(const simd_float2[4])uv {
+    const simd_float3 n = simd_normalize(simd_cross(p[1]-p[0],p[3]-p[0]));
+    const uint32_t first = (uint32_t)(_vertices.length / sizeof(DepotVertex));
+    for (int i=0; i<4; i++) {
+        const DepotVertex v = {p[i],n,uv[i],{0,1}};
+        [_vertices appendBytes:&v length:sizeof v];
+    }
+    const uint32_t indices[] = {first,first+1,first+2,first,first+2,first+3};
+    [_indices appendBytes:indices length:sizeof indices];
+}
+
+// Service pipes all lie in the wall plane. A constant first axis means the UV
+// seam faces the wall and doesn't spin across elbows.
+- (void)pipeThrough:(const simd_float3 *)p tangents:(const simd_float3 *)t
+              count:(int)count radius:(float)radius {
+    enum { Sides=8, Ring=Sides+1 };
+    const uint32_t first = (uint32_t)(_vertices.length / sizeof(DepotVertex));
+    const simd_float3 back={-1,0,0};
+    float length=0;
+    for (int i=0; i<count; i++) {
+        if (i) length+=simd_distance(p[i],p[i-1]);
+        const simd_float3 second=simd_cross(t[i],back);
+        for (int j=0; j<Ring; j++) {
+            const float a=2*M_PI*(j%Sides)/Sides;
+            const simd_float3 n=back*cosf(a)+second*sinf(a);
+            const DepotVertex v={p[i]+radius*n,n,{(float)j/Sides,length*.75f},{0,1}};
+            [_vertices appendBytes:&v length:sizeof v];
+        }
+        if (!i) continue;
+        for (int j=0; j<Sides; j++) {
+            const uint32_t a=first+(i-1)*Ring+j, b=a+1, c=a+Ring, d=c+1;
+            const uint32_t indices[] = {a,b,c,b,d,c};
+            [_indices appendBytes:indices length:sizeof indices];
+        }
+    }
+}
+
 // Project on an orthonormal basis in the face plane. Slopes keep the same density
 // as horizontal slabs. Convex faces keep a single chart across the triangle fan.
 - (void)face:(const simd_float3 *)p count:(int)count tangent:(simd_float3)u
