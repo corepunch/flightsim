@@ -23,6 +23,7 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 @interface BreachActor : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNNode *muzzle;
+@property(nonatomic, readonly) SCNNode *groundRing;
 @property(nonatomic, readonly) BOOL rigged;
 @property(nonatomic) BOOL usesTacticsPoses;
 @property(nonatomic, readonly) NSTimeInterval shotDuration;

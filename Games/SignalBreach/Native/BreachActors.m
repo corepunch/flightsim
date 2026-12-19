@@ -177,11 +177,11 @@ static const ShadowJointSpec SoldierShadow[] = {
         ring.ringSegmentCount = 22;
         ring.pipeSegmentCount = 5;
         ring.firstMaterial = Material(color, YES);
-        SCNNode *marker = [SCNNode nodeWithGeometry:ring];
-        marker.castsShadow = NO;
-        marker.simdPosition = simd_make_float3(0,.035,0);
-        marker.opacity = soldier?.7:.38;
-        [_node addChildNode:marker];
+        _groundRing = [SCNNode nodeWithGeometry:ring];
+        _groundRing.castsShadow = NO;
+        _groundRing.simdPosition = simd_make_float3(0,.035,0);
+        _groundRing.opacity = soldier?.7:.38;
+        [_node addChildNode:_groundRing];
         if (soldier) {
             SCNMaterial *steel=Material(0x75889b,NO), *frame=Material(0x29354a,NO);
             for (int i=0; i<BreachWeaponCount; ++i) {

@@ -174,7 +174,6 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     NSMutableArray<SCNNode *> *_apBadges;
     NSUInteger _visibleAPBadges;
     SCNNode *_carriers[BreachTacticsMaxUnits];
-    SCNNode *_beacons[BreachTacticsMaxUnits];
     SCNNode *_flash,*_impact;
     float _impactTime;
     RefCamera _shownCamera;
@@ -183,7 +182,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         RefCamera board, shoulder;
         int attacker, target;
     } _shot;
-    SCNMaterial *_pathMark,*_selection,*_targetMark,*_red;
+    SCNMaterial *_pathMark,*_selection,*_targetMark;
     BreachActorArt *_soldiers[BreachTacticsMaxUnits];
     BreachInsectArt *_robot;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
@@ -352,16 +351,10 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _litMarks=[NSMutableSet set];
     _apBadges=[NSMutableArray array];
     _pathMark=Highlight(0x68dbe5);
-    _selection=Highlight(0xf6d977); _targetMark=Highlight(0xf78375); _red=Highlight(0xec8073);
-    // A flat four-strip outline, with no solid floor or replacement surfaces.
-    float h=BreachTacticsCellMeters*.43f, w=h-.061f;
-    const SCNVector3 vertices[]={{-h,0,-h},{h,0,-h},{h,0,h},{-h,0,h},
-                                 {-w,0,-w},{w,0,-w},{w,0,w},{-w,0,w}};
-    const uint16_t indices[]={0,4,5,0,5,1,1,5,6,1,6,2,2,6,7,2,7,3,3,7,4,3,4,0};
-    SCNGeometrySource *source=[SCNGeometrySource geometrySourceWithVertices:vertices count:8];
-    SCNGeometryElement *element=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices length:sizeof indices]
-                    primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:8 bytesPerIndex:sizeof(uint16_t)];
-    _markGeometry=[SCNGeometry geometryWithSources:@[source] elements:@[element]];
+    _selection=Highlight(0xf6d977); _targetMark=Highlight(0xf78375);
+    SCNTorus *mark=[SCNTorus torusWithRingRadius:.53 pipeRadius:.025];
+    mark.ringSegmentCount=40; mark.pipeSegmentCount=5;
+    _markGeometry=mark;
     // A flat, high-contrast arrow pointing along +Z before rotating it.
     const SCNVector3 arrow[]={{-.065,0,-.38},{.065,0,-.38},{.065,0,.13},{-.065,0,.13},
                               {-.24,0,.11},{.24,0,.11},{0,0,.49}};
@@ -419,13 +412,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _selected=_map.corporal; _notice=nil;
     const simd_float3 light=_depot.keyLightDirection;
     for (int i=0;i<_game.unitCount;i++) {
-        [_carriers[i] removeFromParentNode]; [_beacons[i] removeFromParentNode];
+        [_carriers[i] removeFromParentNode];
         BreachTacticsUnit u=_game.units[i];
         _actors[i]=u.enemy ? (id<BreachActorView>)[[BreachBeetle alloc] initWithArt:_robot radius:.37 lightDirection:light]
           : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES lightDirection:light];
         if (!u.enemy) {
             BreachActor *marine=(BreachActor *)_actors[i];
             marine.usesTacticsPoses=YES;
+            marine.groundRing.geometry.firstMaterial=_selection;
+            marine.groundRing.opacity=1;
         }
         _carriers[i]=[SCNNode node];
         [_refresh.localWorld addChildNode:_carriers[i]];
@@ -433,15 +428,6 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         _drawAt[i]=Center(&_map,u.cell,0);
         _carriers[i].simdPosition=(simd_float3){0,_drawAt[i].y,0}; _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
         [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
-        _beacons[i]=nil;
-        if (u.enemy) {
-            SCNTorus *ring=[SCNTorus torusWithRingRadius:.49 pipeRadius:.029];
-            ring.ringSegmentCount=20; ring.pipeSegmentCount=5;
-            ring.firstMaterial=_red;
-            _beacons[i]=[SCNNode nodeWithGeometry:ring];
-            [_board addChildNode:_beacons[i]];
-            _beacons[i].simdPosition=_drawAt[i]+(simd_float3){0,.032,0};
-        }
     }
     _focus=[self followPointForUnit:_selected];
     [self endPanWithMomentum:NO]; _pan=NO;
@@ -480,6 +466,11 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [_litMarks removeAllObjects];
     for (NSUInteger i=0;i<_visibleAPBadges;i++) _apBadges[i].hidden=YES;
     _visibleAPBadges=0;
+    // The ring travels with the marine, even between tile centers.
+    for (int i=0;i<_game.unitCount;i++) if (!_game.units[i].enemy) {
+        BreachActor *marine=(BreachActor *)_actors[i];
+        marine.groundRing.hidden=i!=_selected || !_game.units[i].hp || _game.status!=BreachTacticsPlaying;
+    }
     if (!_available || _selected<0 || _game.status!=BreachTacticsPlaying || [self busy]) return;
     BreachTacticsCell at=_game.units[_selected].cell;
     int ap=_game.units[_selected].ap;
@@ -492,7 +483,6 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     }
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
     if (_order==TacticsPulse && _target>=0) [self mark:_game.units[_target].cell material:_targetMark];
-    [self mark:at material:_selection];
     [self sizeAPBadges];
 }
 - (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0 || _shot.clock.phase!=BreachShotIdle; }
@@ -931,10 +921,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         _carriers[i].simdPosition=(simd_float3){0,_drawAt[i].y,0};
         id<BreachActorView> actor=_actors[i];
         BOOL falling=[actor isKindOfClass:BreachActor.class] && [(BreachActor *)actor keepsFallPose];
-        actor.node.hidden=!alive && !falling; _beacons[i].hidden=!alive;
+        actor.node.hidden=!alive && !falling;
         if (alive || falling) [actor poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
                               moving:moving attack:i==_attacker dt:dt];
-        _beacons[i].simdPosition=_drawAt[i]+(simd_float3){0,.032,0};
     }
     if (_enemyIndex<_enemyCount && _attackTime==0) {
         BreachTacticsEnemyAction *enemy=&_enemyActions[_enemyIndex];

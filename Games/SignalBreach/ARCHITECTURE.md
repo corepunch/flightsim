@@ -52,6 +52,9 @@ touch, a pinch or a unit selection stops the old coast. Camera gestures
 and order previews never spend AP; enemy turns and cover do not depend on
 presentation facing.
 
+[`highlight`](Native/BreachTacticsMode.m) shows the gold ground ring only
+on the selected living marine. The ring follows the model while it moves.
+A route preview marks the path in cyan and a selected target in coral.
 A reachable destination shows the selected marine's remaining AP in a
 depth-tested circled number. The displayed value comes from the same
 route cost as committing the move, including a valid zero. Occupied or
