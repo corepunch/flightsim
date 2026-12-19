@@ -46,9 +46,14 @@ capture it in a small example before generating again.
 
 # Harbor District asset replacements
 
-- **Use building façade textures on street-facing elevations.** Follow the
-  [façade workflow](FACADE_WORKFLOW.md) for fitting photographed bays and
-  storey strips with their original window surrounds and trim.
+- **Always use photographed building façade textures on building elevations.**
+  Fit a photograph of a building front, storey strip, window bay or storefront
+  to the surveyed openings and actual wall proportions. Use its architectural
+  detail on the visible façade at every LOD. Plain material tiles are for
+  roofs, blind party walls, returns and narrow trim. Give every multi-storey
+  street frontage a distinct ground storey and give suitable taller buildings
+  a distinct second storey as part of the base. Follow the
+  [façade workflow](FACADE_WORKFLOW.md).
 - **Use GTA: San Andreas as Harbor District's content reference.** Match the *types* of objects that give each location its purpose, the *amount* of detail and repetition per block or room, the *quality* visible from the gameplay camera, and the *structure* of the sets, reusable parts and shared materials. Start with the [district and model catalogue](Tools/Props/SAN_ANDREAS_PROPS.md). Compare similar spaces and count variants separately from placements. Build original Harbor art and layouts. Keep reference game files out of the project.
 - **Follow the [Scener modeling guide](Tools/Props/STREET_PROPS.md#start-a-new-model) for street props and furniture.** Author reusable Scener prefabs and their cheaper distant versions. Use shared full-colour tiles at 160 texels per metre, compact print sheets with real fonts, and grayscale vertex colour for AO. The procedural finish exception covers this kit only. Check mesh data, placement and collision. Check packaged resources on requested builds.
 - **Keep polygon counts at PS2-era levels.** Use comparable objects in *GTA: San Andreas* as the reference for new and revised models. Spend triangles on silhouettes, visible openings, articulation and essential vertex AO. Keep repeated parts such as boards square-edged by default. Use smooth normals and textures for fine detail. Check final triangle counts for each LOD at gameplay distance and account for how many copies appear together. Follow the [prop budget guide](Tools/Props/STREET_PROPS.md#ps2-era-triangle-budgets) for street and interior furnishings.
