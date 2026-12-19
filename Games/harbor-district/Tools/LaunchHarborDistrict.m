@@ -25,7 +25,7 @@ static NSString *BuildGame(NSURL *checkout) {
 
     NSTask *build = [NSTask new];
     build.executableURL = [NSURL fileURLWithPath:@"/usr/bin/make"];
-    build.arguments = @[@"macos", @"GAME=HarborDistrict"];
+    build.arguments = @[@"macos", @"GAME=harbor-district"];
     build.currentDirectoryURL = checkout;
     build.environment = environment;
     if (isatty(STDERR_FILENO)) {
@@ -52,7 +52,7 @@ static NSString *BuildGame(NSURL *checkout) {
     [build waitUntilExit];
     if (!build.terminationStatus) return nil;
     NSString *details = [[NSString alloc] initWithData:tail encoding:NSUTF8StringEncoding];
-    return details.length ? details : @"The build failed. Run make macos GAME=HarborDistrict from the checkout for details.";
+    return details.length ? details : @"The build failed. Run make macos GAME=harbor-district from the checkout for details.";
 }
 
 int main(int argc __unused, char *argv[]) {

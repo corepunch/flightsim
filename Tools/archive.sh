@@ -26,7 +26,8 @@ case $product in
                 entitlements=(Resources/KestrelFrontier-iOS.entitlements) ;;
     tvos)       platform=tvos; ./build.sh tvos-device; app=build/tvOS/appletvos-arm64/KestrelFrontier.app
                 entitlements=(Resources/KestrelFrontier-tvOS.entitlements) ;;
-    macos)      platform=macos; ./build.sh; app=build/${GAME:-KestrelFrontier}.app
+    macos)      platform=macos; source Tools/flight-packs.sh; select_game
+                ./build.sh; app=build/$game_id.app
                 entitlements=(Resources/KestrelFrontier-macOS.entitlements) ;;
     racing-ios) platform=ios; make -C Games/arcline ios-build; app=Games/arcline/build/ios/iphoneos-arm64/Racing.app ;;
     racing-tvos) platform=tvos; make -C Games/arcline tvos-build; app=Games/arcline/build/tvos/appletvos-arm64/Racing.app ;;

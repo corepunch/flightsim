@@ -29,7 +29,7 @@ It then writes `EngineRegisterPackages`. That function calls startup hooks in
 dependency order, then each game module's `<Game>Register`. A package
 marked `"library": true` contributes link inputs without a registration call.
 On Mac, iOS and tvOS the executable and bundle use the same selected game
-and its base chain. Use `make run-<Game>` for another Mac game; it is not
+and its base chain. Use `make run-<folder>` for another Mac game; it is not
 silently included in the default Kestrel Frontier app.
 
 | Plugin | Depends on | Used by |

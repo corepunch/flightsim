@@ -2,8 +2,19 @@
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 
-GAME ?= KestrelFrontier
-GAME_SUFFIX := $(if $(filter-out KestrelFrontier,$(GAME)),/$(GAME))
+# GAME and run-* use the source folder. The bundle and native modules use its ID.
+GAME ?= kestrel-frontier
+resolve = $(strip $(shell Tools/packages.py $(1) $(2) || echo :manifest-error:))
+checked = $(if $(filter :manifest-error:,$(1)),$(error Could not resolve $(GAME)'s build manifest),$(1))
+GAME_PATHS := $(call checked,$(call resolve,games))
+game_dir = $(patsubst $(1)=%,%,$(filter $(1)=%,$(GAME_PATHS)))
+DISCOVERED_GAMES := $(notdir $(GAME_PATHS))
+GAME_ID := $(patsubst %=Games/$(GAME),%,$(filter %=Games/$(GAME),$(GAME_PATHS)))
+ifeq ($(GAME_ID),)
+$(error Unknown GAME '$(GAME)'. Choose one of $(DISCOVERED_GAMES))
+endif
+
+GAME_SUFFIX := $(if $(filter-out KestrelFrontier,$(GAME_ID)),/$(GAME_ID))
 NATIVE := build/Native$(GAME_SUFFIX)
 TOOLCHAIN := $(NATIVE)/toolchain
 # The Mac app ships for Apple silicon only.
@@ -15,13 +26,8 @@ MAC_BUILDINGS = $(if $(USES_BUILDINGS),$(NATIVE)/libLibertyBuildings.a)
 
 # Each product links just the selected game, its bases and their packages.
 MANIFESTS := $(wildcard Games/*/game.json Plugins/*/package.json)
-resolve = $(strip $(shell Tools/packages.py $(1) $(2) || echo :manifest-error:))
-checked = $(if $(filter :manifest-error:,$(1)),$(error Could not resolve $(GAME)'s build manifest),$(1))
-GAME_PATHS := $(call checked,$(call resolve,games))
-game_dir = $(patsubst $(1)=%,%,$(filter $(1)=%,$(GAME_PATHS)))
-DISCOVERED_GAMES := $(foreach pair,$(GAME_PATHS),$(firstword $(subst =, ,$(pair))))
 RUN_TARGETS := $(addprefix run-,$(DISCOVERED_GAMES))
-GAMES := $(call checked,$(call resolve,chain,$(GAME)))
+GAMES := $(call checked,$(call resolve,chain,$(GAME_ID)))
 GAME_DIRS := $(foreach g,$(GAMES),$(call game_dir,$(g)))
 # A package's Game/ folder runs on the server: it gets the game modules'
 # flags. The rest of the package (Client/, Render/, UI/) is engine code.
@@ -29,7 +35,7 @@ package_dirs = $(foreach p,$(1),Plugins/$(p) $(addprefix Plugins/$(p)/,Game Clie
 package_sources = $(wildcard $(foreach d,$(call package_dirs,$(1)),$(d)/*.m $(d)/*.c))
 package_game_sources = $(filter $(addprefix Plugins/,$(addsuffix /Game/%,$(1))),$(call package_sources,$(1)))
 package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call package_sources,$(1)))
-PACKAGES := $(call checked,$(call resolve,folders,$(GAME)))
+PACKAGES := $(call checked,$(call resolve,folders,$(GAME_ID)))
 USES_BUILDINGS := $(filter Buildings,$(PACKAGES))
 
 # Some packages own whole engine subsystems. Keep their public headers on the
@@ -47,11 +53,11 @@ MODULE_SOURCES := $(foreach p,$(PACKAGES),$($(p)_game))
 CAMPAIGN_FRAMEWORKS := $(if $(filter Campaign,$(PACKAGES)),GameKit StoreKit)
 PACKAGE_INCLUDES := $(addprefix -IPlugins/,$(PACKAGES))
 # Every game with a module, and the game whose module a game runs (its own, else its base's).
-MODULE_GAMES := $(call checked,$(call resolve,modules,$(GAME)))
+MODULE_GAMES := $(call checked,$(call resolve,modules,$(GAME_ID)))
 game_flags = -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES) -I$(call game_dir,$(1))/Game
 MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
 
-ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES) $(if $(filter HarborDistrict,$(GAME)),-I$(NATIVE)/games)
+ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES) $(if $(filter HarborDistrict,$(GAME_ID)),-I$(NATIVE)/games)
 ENGINE_PCH := $(NATIVE)/engine.pch
 ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameController $(CAMPAIGN_FRAMEWORKS)
 REGISTRATION := $(NATIVE)/Packages.m
@@ -67,10 +73,10 @@ swift_dirs = $(patsubst %/,%,$(wildcard $(call game_dir,$(1))/Swift $(call game_
 swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
 swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard $(call game_dir,$(1))/Swift/GameBridge.h),-import-objc-header $(call game_dir,$(1))/Swift/GameBridge.h)
-MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/lib$(GAME).a)
-MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-Swift.h)
+MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME_ID)),$(NATIVE)/games/lib$(GAME_ID).a)
+MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME_ID)),$(NATIVE)/games/$(GAME_ID)-Swift.h)
 MAC_SWIFT := xcrun --sdk macosx swiftc -sdk "$(shell xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos13.0
-MAC_LAUNCHER := $(if $(filter HarborDistrict,$(GAME)),$(NATIVE)/LaunchHarborDistrict)
+MAC_LAUNCHER := $(if $(filter HarborDistrict,$(GAME_ID)),$(NATIVE)/LaunchHarborDistrict)
 
 .PHONY: all FORCE
 all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(MAC_LAUNCHER)
@@ -93,16 +99,16 @@ $(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $
 
 # Keep the module intact for Swift dependency tracking. The driver batches
 # changed files, then archives exactly the current source list for the linker.
-$(NATIVE)/games/lib$(GAME).a: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) $(call swift_dirs,$(GAME)) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
-	@printf '  Compiling Swift game %s\n' '$(GAME)'
-	@python3 Tools/swift-output-map.py "$(@D)/Swift" $(call swift_sources,$(GAME))
-	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -parse-as-library -module-name $(GAME) \
+$(NATIVE)/games/lib$(GAME_ID).a: $(call swift_sources,$(GAME_ID)) $(call swift_headers,$(GAME_ID)) $(call swift_dirs,$(GAME_ID)) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
+	@printf '  Compiling Swift game %s\n' '$(GAME_ID)'
+	@python3 Tools/swift-output-map.py "$(@D)/Swift" $(call swift_sources,$(GAME_ID))
+	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -parse-as-library -module-name $(GAME_ID) \
 		-incremental -enable-batch-mode -j 8 -emit-dependencies -output-file-map "$(@D)/Swift/outputs.json" \
-		$(call swift_bridge,$(GAME)) -emit-module-path "$(@D)/$(GAME).swiftmodule" \
-		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -emit-library -static $(call swift_sources,$(GAME)) -o "$@.tmp"
+		$(call swift_bridge,$(GAME_ID)) -emit-module-path "$(@D)/$(GAME_ID).swiftmodule" \
+		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -emit-library -static $(call swift_sources,$(GAME_ID)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
-ifeq ($(GAME),HarborDistrict)
+ifeq ($(GAME_ID),HarborDistrict)
 $(NATIVE)/engine/Games/harbor-district/Native/HarborMode.m.o: $(MAC_SWIFT_OBJECT)
 
 $(MAC_LAUNCHER): Games/harbor-district/Tools/LaunchHarborDistrict.m Makefile $(TOOLCHAIN)
@@ -163,7 +169,7 @@ build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) $(NATIVE)/libLibertyBuild
 # Application bundles for local testing; these targets do not sign for distribution.
 .PHONY: macos ios-simulator ios-device tvos-simulator tvos-device appletv terrain-assets
 terrain-assets:
-	@python3 Tools/terrain-assets.py $(if $(filter file,$(origin GAME)),,$(GAME))
+	@python3 Tools/terrain-assets.py $(if $(filter file,$(origin GAME)),,$(GAME_ID))
 
 macos:
 	@./build.sh

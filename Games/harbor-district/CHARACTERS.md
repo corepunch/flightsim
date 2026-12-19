@@ -122,7 +122,7 @@ python3 "$game/Tests/check-head-mesh.py"
 python3 "$game/Tools/Characters/cook-mixamo-cast.py" --meshes-only /path/to/local-bvh "$game/Data/People"
 python3 "$game/Tests/check-mixamo-package.py"
 "$game/Tests/check-people-render.sh" /path/to/review-directory
-make macos GAME=HarborDistrict
+make macos GAME=harbor-district
 ```
 
 The head check covers facial UV orientation, eye spacing, nose placement,

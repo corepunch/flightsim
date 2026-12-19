@@ -2,14 +2,15 @@
 
 A flight pack declares a `Game/` module or a `game.json` manifest and runs
 on the engine in `Sources/`. Standalone game targets also live here but
-are not packed into the flight app. Build a pack with `make macos GAME=<name>`.
+are not packed into the flight app. Build a pack with `make macos GAME=<folder>`.
 The bundle includes that game and its bases, not other packs; `fs_game <name>`
 can only select bundled content. The default is the app's `FSDefaultGame`.
 
-Game source folders use kebab-case. `Tools/packages.py games` maps each pack
-to its PascalCase ID by capitalizing and joining the words. For example,
-`Games/crosswind-1944` uses `Crosswind1944` for GAME, manifest bases, module
-registration and the bundle folder. Arcline has its own target.
+Use the kebab-case folder name for both `GAME` and `run-<folder>`. For example,
+`make macos GAME=crosswind-1944` builds Crosswind and `make run-crosswind-1944`
+also launches it. `Tools/packages.py games` maps each folder to its PascalCase
+ID for manifest bases, module registration and bundled resources.
+Arcline has its own target.
 
 ```
 Games/<folder>/
@@ -100,14 +101,14 @@ and BD TOPO® for building footprints, building heights and roads. Align the
 rasters and vector layers in the same CRS and bounds before baking them.
 
 `make terrain-assets` fills the ignored scenery files declared by the maps.
-Use `make terrain-assets GAME=Crosswind1944` to prepare a single pack and its
+Use `make terrain-assets GAME=crosswind-1944` to prepare a single pack and its
 bases. App packaging runs the same preparation for the packs it ships. Local
 files take precedence, so a warm build works offline. A cold download uses
 the current IGN edition and can differ from a previously graded or imported
 tile. The game gets the prepared files in its bundle and runs offline.
 
 For the development-only Harbor District pack, use
-`make terrain-assets GAME=HarborDistrict`. The build prepares its
+`make terrain-assets GAME=harbor-district`. The build prepares its
 [Port Fortune district](harbor-district/STREETS.md#rebuild-the-district) and
 [shared sky](harbor-district/STREETS.md#sky-and-ground) only when the pack is selected.
 
@@ -203,7 +204,7 @@ across that footprint. Height, trees, and sky still use the terrain system.
 
 ## Crosswind 1944
 
-`make macos GAME=Crosswind1944` builds an original late-war flight campaign.
+`make macos GAME=crosswind-1944` builds an original late-war flight campaign.
 Choose Campaign for five fictional sorties over Normandy and the Somme, or
 Free Flight to practice in any of the six fighters or explore eight more
 sectors in a P-38J. The B-17G appears as a bomber formation to escort.
@@ -231,4 +232,4 @@ retiring the original repository.
 
 ## Native local modes
 
-- [Signal Breach](signal-breach/README.md) is a landscape iPhone 3D robot survivor game. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=SignalBreach`.
+- [Signal Breach](signal-breach/README.md) is a landscape iPhone 3D robot survivor game. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=signal-breach`.

@@ -97,7 +97,7 @@ carriageway, stairs and garage approaches. Trains run as scenery.
 
 ## Rebuild the district
 
-From the repository root, `make terrain-assets GAME=HarborDistrict` runs
+From the repository root, `make terrain-assets GAME=harbor-district` runs
 [prepare_cities.py](Tools/prepare_cities.py). It tracks the plan, Python sources,
 pinned dependencies, fleet dimensions, window art and generated file digests.
 It uses uv with Python 3.12. The first run may download those dependencies.

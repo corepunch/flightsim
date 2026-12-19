@@ -15,15 +15,11 @@ log() {
 }
 
 source Tools/flight-packs.sh
-GAME=${GAME:-KestrelFrontier}
-game_dir=${game_dirs[$GAME]}
-if [[ -z $game_dir ]]; then
-    print -u2 "Not a flight pack: $GAME. For Arcline, run make racing-ios or make racing-simulator."
-    exit 1
-fi
-export GAMES=$GAME
+select_game
+game_dir=${game_dirs[$game_id]}
+export GAMES=$game_id
 game_suffix=
-if [[ $GAME != KestrelFrontier ]]; then game_suffix=/$GAME; fi
+if [[ $game_id != KestrelFrontier ]]; then game_suffix=/$game_id; fi
 mkdir -p build
 zmodload zsh/system
 : >> build/.lock
@@ -32,7 +28,7 @@ if ! zsystem flock -t 0 -f build_lock build/.lock 2>/dev/null; then
     zsystem flock -f build_lock build/.lock
 fi
 
-APP=build/$GAME.app
+APP=build/$game_id.app
 installed_app=
 launcher=
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || jobs=1
@@ -47,7 +43,7 @@ case "$1" in
 esac
 if [[ -n $platform ]]; then
     if [[ $platform == appletv* ]]; then
-        if [[ $GAME != KestrelFrontier && $GAME != HarborDistrict ]]; then
+        if [[ $game_id != KestrelFrontier && $game_id != HarborDistrict ]]; then
             print -u2 "The Apple TV target ships Kestrel Frontier or builds the local Harbor District prototype."
             exit 1
         fi
@@ -58,8 +54,8 @@ if [[ -n $platform ]]; then
         device_family=(--target-device iphone --target-device ipad)
     fi
     mobile_native=$mobile$game_suffix
-    if [[ $GAME == HarborDistrict ]]; then mobile=$mobile/HarborDistrict; fi
-    APP=$mobile/$GAME.app
+    if [[ $game_id == HarborDistrict ]]; then mobile=$mobile/HarborDistrict; fi
+    APP=$mobile/$game_id.app
     log "Building for $platform ($arch)"
     make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME"
 else
@@ -68,13 +64,13 @@ else
 fi
 
 python3 Tools/terrain-assets.py ${=GAMES}
-if [[ -z $platform && $GAME == HarborDistrict ]]; then
+if [[ -z $platform && $game_id == HarborDistrict ]]; then
     installed_app=$APP
     staging=$(mktemp -d build/.harbor-bundle.XXXXXXXX)
     trap 'rm -rf -- "$staging"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    APP=$staging/$GAME.app
+    APP=$staging/$game_id.app
 fi
 log "Assembling $APP"
 rm -rf "$APP"
@@ -86,7 +82,7 @@ if [[ -n $platform ]]; then
     info_plist=$APP/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json "[\"$platform_name\"]" "$info_plist"
     plutil -insert MinimumOSVersion -string 16.0 "$info_plist"
-    icon_info=$mobile/$GAME-AppIcon-Info.plist
+    icon_info=$mobile/$game_id-AppIcon-Info.plist
     if [[ $platform == appletv* ]]; then
         for key in CFBundleShortVersionString CFBundleVersion; do
             value=$(plutil -extract "$key" raw -o - Resources/Info-tvOS.plist)
@@ -117,7 +113,7 @@ else
     cp Resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
-    if [[ $GAME == HarborDistrict ]]; then
+    if [[ $game_id == HarborDistrict ]]; then
         launcher=LaunchHarborDistrict
         cp "$native/$launcher" "$APP/Contents/MacOS/"
         plutil -replace CFBundleExecutable -string "$launcher" "$info_plist"
@@ -127,20 +123,20 @@ else
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
 /bin/zsh Tools/bundle-resources.sh "$bundle_resources" build
-plutil -replace FSDefaultGame -string "$GAME" "$info_plist"
+plutil -replace FSDefaultGame -string "$game_id" "$info_plist"
 locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)
 if [[ -n $locales ]]; then
     plutil -replace CFBundleLocalizations -json "$locales" "$info_plist"
 fi
 python3 Tools/stamp-bundle.py "$APP" "${platform:-macosx}"
-if [[ $GAME != KestrelFrontier ]]; then
+if [[ $game_id != KestrelFrontier ]]; then
     game_title=$(plutil -extract title raw -o - "$game_dir/game.json")
     plutil -replace CFBundleName -string "$game_title" "$info_plist"
     plutil -replace CFBundleDisplayName -string "$game_title" "$info_plist"
-    if [[ $GAME == HarborDistrict ]]; then
+    if [[ $game_id == HarborDistrict ]]; then
         plutil -replace CFBundleIdentifier -string "com.corepunch.harbor-prototype" "$info_plist"
     else
-        plutil -replace CFBundleIdentifier -string "com.corepunch.spacefight.${GAME:l}" "$info_plist"
+        plutil -replace CFBundleIdentifier -string "com.corepunch.spacefight.${game_id:l}" "$info_plist"
     fi
 fi
 if [[ $1 == iphone || $1 == ipad || $1 == appletv ]]; then
@@ -190,7 +186,7 @@ if [[ "$1" == "run" ]]; then
     if [[ -n $launcher ]]; then
         exec "$APP/Contents/MacOS/KestrelFrontier"
     fi
-    log "Launching $GAME through macOS Launch Services"
+    log "Launching $game_id through macOS Launch Services"
     if ! /usr/bin/open -n -W "$PWD/$APP"; then
         print -u2 "Could not open $APP. Run from your macOS desktop session or open the app in Finder."
         exit 1

@@ -4,8 +4,8 @@ A local-only prototype running in the FlightSim host, in its own mode and
 bundle. It does not modify the Kestrel or Arcline game modes or releases.
 
 ```sh
-make run-HarborDistrict
-make tvos-device GAME=HarborDistrict
+make run-harbor-district
+make tvos-device GAME=harbor-district
 ```
 
 **Mac:** Click the game view for mouse-look; Escape releases the cursor.
@@ -37,7 +37,7 @@ buildings, parks and railway.
 rebuilding the game. The runtime reads the validated JSON output, not scripts.
 
 ```sh
-make terrain-assets GAME=HarborDistrict
+make terrain-assets GAME=harbor-district
 Games/harbor-district/Tests/check.sh
 ```
 

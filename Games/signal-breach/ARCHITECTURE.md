@@ -7,7 +7,7 @@ and draws the player, enemies, effects and HUD from the resulting game state.
 The [game guide](README.md) covers controls, the depot and character assets.
 
 The iOS app icon comes from the [AppIcon asset set](Art/Assets.xcassets/AppIcon.appiconset).
-`make ios-simulator GAME=SignalBreach` compiles it into the app's asset catalog
+`make ios-simulator GAME=signal-breach` compiles it into the app's asset catalog
 and emits the iPhone icon PNG.
 
 ## Depot service fixtures

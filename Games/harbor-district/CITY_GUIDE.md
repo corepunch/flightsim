@@ -23,7 +23,7 @@ metres east and south of the centre. The generator needs no external map data.
      -- python -B Games/harbor-district/Tests/check-survey-square.py
    ```
 
-4. For a requested rebuild, run `make terrain-assets GAME=HarborDistrict`.
+4. For a requested rebuild, run `make terrain-assets GAME=harbor-district`.
    [prepare_cities.prepare](Tools/prepare_cities.py) calls
    [district.cook](Tools/city/district.py) through [cook.py](Tools/cook.py)
    and installs the complete district in `Games/harbor-district/Data/Maps/Smena`.

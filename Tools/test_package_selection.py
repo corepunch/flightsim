@@ -3,11 +3,14 @@
 import json
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# CI runs in isolated mode, without the script directory on the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
@@ -45,6 +48,14 @@ class ProductSelection(unittest.TestCase):
         self.assertEqual(dict(line.split("=") for line in paths.splitlines()),
                          {game: str(GAME_DIRS[game].relative_to(ROOT)) for game in PRODUCTS})
 
+    def test_run_targets(self):
+        folders = [GAME_DIRS[game].name for game in PRODUCTS]
+        plan = run("make", "-n", *[f"run-{folder}" for folder in folders])
+        self.assertEqual(plan.splitlines(), [f'GAME="{folder}" ./build.sh run' for folder in folders])
+        selected = run("zsh", "-euc", 'source Tools/flight-packs.sh; for GAME in "$@"; do '
+                       'select_game; print "$game_id"; done', "--", *folders)
+        self.assertEqual(selected.splitlines(), list(PRODUCTS))
+
     def test_native_link_plans(self):
         # Resolve rules from source without consuming another build's dependency files.
         work = tempfile.TemporaryDirectory()
@@ -54,7 +65,7 @@ class ProductSelection(unittest.TestCase):
         for target, platform in (("all", "macosx"), ("ios", "iphonesimulator"), ("ios", "appletvsimulator")):
             outputs = set()
             with ThreadPoolExecutor(max_workers=4) as pool:
-                plans = {game: pool.submit(run, "make", "-C", work.name, "-nB", target, f"GAME={game}", f"IOS_PLATFORM={platform}")
+                plans = {game: pool.submit(run, "make", "-C", work.name, "-nB", target, f"GAME={GAME_DIRS[game].name}", f"IOS_PLATFORM={platform}")
                          for game in PRODUCTS}
             for game, (plugins, modules, native) in PRODUCTS.items():
                 with self.subTest(platform=platform, game=game):

@@ -183,7 +183,7 @@ soldier's separately skinned head, chest, legs, and feet share one
 - Run `./Tools/run-unit-checks.sh` from the repository root. The Titan gait
   checks cover leg lengths, alternating steps, planted contacts, turns,
   windup, and reset. The asset and animation checks above are manual.
-- Build the iOS simulator app with `make ios-simulator GAME=SignalBreach`.
+- Build the iOS simulator app with `make ios-simulator GAME=signal-breach`.
   The runtime model lives at `Games/signal-breach/Models/Titan.usdz` inside
   the app bundle, and the authoring files stay in the repository's `Art/`
   folder. `xcrun usdzip -l - Games/signal-breach/Models/Titan.usdz` lists the

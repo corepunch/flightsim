@@ -66,7 +66,7 @@ macOS with Xcode's command-line tools. Everything builds from the shell:
 ```sh
 make macos                      # macOS app: build/KestrelFrontier.app (engine + the selected game and packages)
 make ios-simulator              # iOS simulator app under build/iOS/
-make macos GAME=Crosswind1944   # another default game
+make macos GAME=crosswind-1944   # another default game
 make racing-simulator           # unsigned iOS simulator build of Arcline
 make archive-ios                # signed App Store packages (also archive-macos, racing-archive); see PUBLISHING.md
 make -j8                        # just compile and link the native targets (faster while iterating)
@@ -181,7 +181,7 @@ The preview opens one ship in the studio scene, flying its exhaust through
 idle, full throttle and boost and firing from each gun in turn, with the
 camera circling. **M** shows the attachment points (green guns, orange
 nozzles, white cockpit eye), **Space** holds the camera, **Q** quits. Build the selected game
-with `GAME=<name>` before previewing it; its bundle includes its base assets.
+with `GAME=<folder>` before previewing it; its bundle includes its base assets.
 
 ## House style
 

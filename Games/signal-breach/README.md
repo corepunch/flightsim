@@ -11,7 +11,7 @@ of the weapon's base stat. Upgrades stay with that weapon throughout the run.
 From the FlightSim root:
 
 ```sh
-make ios-simulator GAME=SignalBreach
+make ios-simulator GAME=signal-breach
 ```
 
 Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone simulator. The prototype uses an independent bundle ID, `com.corepunch.spacefight.signalbreach`. No browser runtime, dependency, or server.
@@ -70,7 +70,7 @@ The default lightmap spacing is 25 cm. For a higher-resolution bake at
 
 ```sh
 python3 Games/signal-breach/Tools/bake-depot.py --q3map2 /path/to/q3map2 --lightmap-density 2
-make ios-simulator GAME=SignalBreach
+make ios-simulator GAME=signal-breach
 ```
 
 The bake replaces `Environment/depot.bsp`. Add `--output /tmp/depot-2x.bsp`

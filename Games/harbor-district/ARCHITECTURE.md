@@ -11,9 +11,9 @@ flight server, loopback connection, snapshots or client prediction.
 
 1. [game.json](game.json) marks Harbor as a development-only local game
    and selects the [Buildings library](../../Plugins/Buildings/Buildings.mk).
-   From the repository root, `make run-HarborDistrict` calls
+   From the repository root, `make run-harbor-district` calls
    [build.sh](../../build.sh) with `run` to build `build/HarborDistrict.app`
-   and start the game directly. Use `make macos GAME=HarborDistrict` to build only.
+   and start the game directly. Use `make macos GAME=harbor-district` to build only.
 2. [HarborDistrictRegister](Game/HarborDistrictRegister.m) registers
    `HarborMode` by game name. The engine's [LocalHost](../../Sources/App/Host.m)
    finds the class and asks SceneKitRefresh to create the local world.

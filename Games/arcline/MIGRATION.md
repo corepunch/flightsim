@@ -39,7 +39,7 @@ separate vehicle models behind shared interfaces, not sending car controls
 through the flight model or replacing one existing payload with the other.
 
 The imported Racing target is intentionally not a FlightSim `GameAPI` module.
-`GAME=Racing ./build.sh` is not supported. The regular flight app does not
+`GAME=arcline ./build.sh` is not supported. The regular flight app does not
 copy or present the standalone racing app or its assets. The racing app can
 build and ship in the same repository without changing the flight bundle.
 
