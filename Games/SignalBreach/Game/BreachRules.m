@@ -341,7 +341,9 @@ void BreachInitWithWorld(BreachGame *g, uint32_t seed, BreachWorld world) {
     g->waveTimer = 1.65f;
     g->randomState = seed;
     g->nextID = 1;
-    g->player = (BreachPlayer){.x = BreachStartX, .z = BreachStartZ, .angle = Pi, .hp = 100, .maxHp = 100, .weapon = BreachPulse};
+    const BreachPoint arrival=world.route ? world.route->arrival : BreachPointMake(BreachStartX,BreachStartZ);
+    g->player=(BreachPlayer){.x=arrival.x,.z=arrival.z,.angle=world.route ? world.route->heading : Pi,
+                             .hp=100,.maxHp=100,.weapon=BreachPulse};
     for (int i = 0; i < BreachWeaponCount; i++)
         g->player.magazines[i] = (BreachMagazine){BreachWeapons[i].capacity, BreachWeapons[i].startingReserve};
     SyncMagazine(&g->player);
@@ -593,10 +595,11 @@ static bool SpawnEnemy(BreachGame *g, BreachSpawn spawn) {
     const BreachEnemyKind type = spawn.type;
     const BreachPoint p = PlayerAt(&g->player);
     const BreachEnemySpec spec = BreachEnemyTypes[type];
-    const BreachSector *sector = &BreachSectors[g->sector];
+    const BreachPoint *spawns=g->world.route ? g->world.route->sectors[g->sector].spawns :
+                                             BreachSectors[g->sector].spawns;
     int safe[BreachSectorSpawnCount], safeCount = 0;
     for (int i = 0; i < BreachSectorSpawnCount; i++) {
-        const BreachPoint at = sector->spawns[i];
+        const BreachPoint at = spawns[i];
         if (Distance(at, p) < 6.5f || !FreeAt(g, at, spec.radius)) continue;
         bool occupied = false;
         for (int j = 0; j < g->enemyCount; j++) {
@@ -608,7 +611,7 @@ static bool SpawnEnemy(BreachGame *g, BreachSpawn spawn) {
         if (!occupied) safe[safeCount++] = i;
     }
     if (!safeCount) return false;
-    const BreachPoint gate = sector->spawns[safe[(int)(Random(g) * safeCount)]];
+    const BreachPoint gate = spawns[safe[(int)(Random(g) * safeCount)]];
     const BreachPoint aim = Sub(p, gate);
     const BreachEnemy e = {.id = g->nextID++, .type = type, .x = gate.x, .z = gate.z,
         .hp = spec.hp, .maxHp = spec.hp, .angle = atan2f(aim.x, aim.z), .cooldown = .78f,
@@ -755,9 +758,20 @@ static void StartWave(BreachGame *g) {
     Emit(g, (BreachEvent){.type = BreachEventWave, .wave = g->wave});
 }
 
-static void StepWave(BreachGame *g) {
-    const BreachSector s = BreachSectors[g->sector];
-    if (g->player.z <= s.exitZ - PlayerRadius) {
+static bool GatePassed(const BreachGame *g, BreachPoint before) {
+    if (!g->world.route) return g->player.z<=BreachSectors[g->sector].exitZ-PlayerRadius;
+    const BreachRouteSector s=g->world.route->sectors[g->sector];
+    const BreachPoint a=Sub(before,s.gate), b=Sub(PlayerAt(&g->player),s.gate);
+    const float from=Dot(a,s.forward), to=Dot(b,s.forward);
+    if (from>=PlayerRadius || to<PlayerRadius) return false;
+    const float along=(PlayerRadius-from)/(to-from);
+    const BreachPoint crossing=Add(a,Scale(Sub(b,a),along));
+    const BreachPoint across={s.forward.z,-s.forward.x};
+    return fabsf(Dot(crossing,across))<=s.halfWidth;
+}
+
+static void StepWave(BreachGame *g, BreachPoint before) {
+    if (GatePassed(g,before)) {
         if (g->sector == BreachSectorCount - 1) {
             g->phase = BreachWon;
             Emit(g, (BreachEvent){.type = BreachEventWon, .wave = g->wave});
@@ -810,6 +824,7 @@ void BreachUpdate(BreachGame *g, BreachInput input, float dt) {
         input.nextTarget = g->nextTargetPending;
         input.fire = fireHeld || g->firePending;
         g->nextTargetPending = g->firePending = false;
+        BreachPoint before=PlayerAt(&g->player);
         StepPlayer(g, input);
         int kept = 0;
         for (int i = 0; i < g->enemyCount; i++)
@@ -820,6 +835,6 @@ void BreachUpdate(BreachGame *g, BreachInput input, float dt) {
         StepProjectiles(g);
         if (g->phase != BreachPlaying) break;
         StepPickups(g);
-        StepWave(g);
+        StepWave(g,before);
     }
 }

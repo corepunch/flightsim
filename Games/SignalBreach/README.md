@@ -58,7 +58,7 @@ The animated reticle tracks the nearest on-screen robot within weapon range and 
 
 ## Route artwork
 
-The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) combine four painted material tiles with procedural detail. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
+The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) provide the clean procedural fallback for the [local simulator material study](ARCHITECTURE.md#local-simulator-material-study). The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
 
 ## Baked route lighting
 

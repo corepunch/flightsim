@@ -41,7 +41,7 @@ static int NoCorners(void *context, float radius, BreachPoint *points, int capac
 static void InjectedWorld(void) {
     TestWorld world = {0};
     BreachGame g;
-    BreachInitWithWorld(&g, 1, (BreachWorld){&world, TestSweep, NoCorners});
+    BreachInitWithWorld(&g, 1, (BreachWorld){.context=&world,.sweep=TestSweep,.corners=NoCorners});
     g.waveTimer = 999;
     g.player.x = 0; g.player.z = 10;
     assert(BreachRouteClear(&g, (BreachPoint){0, 10}, (BreachPoint){.5f, 10}, .48f));
@@ -61,6 +61,45 @@ static void InjectedWorld(void) {
     assert(g.player.x < 1);
 }
 
+static float NoContact(void *context, BreachPoint from, BreachPoint to, float radius, BreachTraceKind kind) {
+    (void)context; (void)from; (void)to; (void)radius; (void)kind;
+    return INFINITY;
+}
+
+static void DirectedRoute(void) {
+    BreachGame g;
+    const BreachRoute route={.arrival={4,16},.heading=3.14f,.sectors={
+        {.gate={4,14},.forward={0,-1},.halfWidth=2,.spawns={{4,6},{2,6},{6,6}}},
+        {.gate={32,12},.forward={0,1},.halfWidth=2,.spawns={{32,1},{30,1},{34,1}}},
+        {.gate={32,20},.forward={0,1},.halfWidth=2,.spawns={{32,27},{30,27},{34,27}}},
+        {.gate={57,12},.forward={0,-1},.halfWidth=2,.spawns={{57,1},{55,1},{59,1}}},
+    }};
+    BreachInitWithWorld(&g,1,(BreachWorld){.sweep=NoContact,.corners=NoCorners,.route=&route});
+    assert(g.player.x==4 && g.player.z==16);
+    BreachInput move=BreachInputMake(); move.dz=-1;
+    g.waveTimer=999;
+    Tick(&g,move,40);
+    assert(g.sector==1);
+    // Crossing the middle plane from the wrong direction or out of its span
+    // must not advance, even when the point is beyond the old z-only exit.
+    g.player.x=32; g.player.z=13;
+    g.waveTimer=999;
+    Tick(&g,move,12);
+    assert(g.sector==1);
+    g.player.x=36; g.player.z=11; move.dz=1;
+    Tick(&g,move,20);
+    assert(g.sector==1);
+    g.player.x=32; g.player.z=11;
+    Tick(&g,move,20);
+    assert(g.sector==2);
+    g.player.z=19;
+    Tick(&g,move,20);
+    assert(g.sector==3);
+    g.player.x=57; g.player.z=13; move.dz=-1;
+    Tick(&g,move,20);
+    assert(g.phase==BreachWon);
+}
+
 static bool TargetInView(void *context, const BreachEnemy *enemy) {
     return enemy->z < *(const float *)context;
 }
@@ -68,7 +107,7 @@ static bool TargetInView(void *context, const BreachEnemy *enemy) {
 static void AutomaticAim(void) {
     TestWorld world = {0};
     BreachGame g;
-    BreachInitWithWorld(&g, 1, (BreachWorld){&world, TestSweep, NoCorners});
+    BreachInitWithWorld(&g, 1, (BreachWorld){.context=&world,.sweep=TestSweep,.corners=NoCorners});
     g.waveTimer = 999;
     Spawn(&g, BreachScout, 0, 12);   // Behind the camera's view boundary.
     Spawn(&g, BreachScout, 2, 10);   // Closer, but behind the wall at x = 1.
@@ -162,7 +201,7 @@ static void LootAndShop(void) {
 static void WeaponUpgrades(void) {
     TestWorld world = {0};
     BreachGame g;
-    BreachInitWithWorld(&g, BreachDefaultSeed, (BreachWorld){&world, TestSweep, NoCorners});
+    BreachInitWithWorld(&g, BreachDefaultSeed, (BreachWorld){.context=&world,.sweep=TestSweep,.corners=NoCorners});
     g.waveTimer = 999;
     const BreachWeaponSpec pulse = BreachWeapons[BreachPulse];
     BreachEnemy *enemy = Spawn(&g, BreachSentry, 0, g.player.z - pulse.range - 3);
@@ -534,6 +573,7 @@ static void FullRun(void) {
 
 int main(void) {
     InjectedWorld();
+    DirectedRoute();
     AutomaticAim();
     LootAndShop();
     WeaponUpgrades();

@@ -7,6 +7,13 @@ IOS_DEVICE_SDKS := iphoneos appletvos
 TVOS_SDKS := appletvos appletvsimulator
 IOS_ARCH := $(if $(filter $(IOS_DEVICE_SDKS),$(IOS_PLATFORM)),arm64,$(shell uname -m))
 IOS_BUILD := build/$(if $(filter $(TVOS_SDKS),$(IOS_PLATFORM)),tvOS,iOS)/$(IOS_PLATFORM)-$(IOS_ARCH)$(if $(filter HarborDistrict,$(GAME)),/HarborDistrict)
+ifeq ($(COLD_RETURN_DEVICE),1)
+ifneq ($(GAME):$(IOS_PLATFORM),SignalBreach:iphoneos)
+$(error Cold Return development builds require SignalBreach and iphoneos)
+endif
+IOS_BUILD := $(IOS_BUILD)/ColdReturn
+COLD_RETURN_FLAGS := -DCOLD_RETURN_DEVICE_DEVELOPMENT=1
+endif
 IOS_CC := xcrun --sdk $(IOS_PLATFORM) clang
 IOS_SYSROOT := $(shell xcrun --sdk $(IOS_PLATFORM) --show-sdk-path)
 ios_deploy_iphoneos := -miphoneos-version-min
@@ -14,7 +21,7 @@ ios_deploy_iphonesimulator := -mios-simulator-version-min
 ios_deploy_appletvos := -mtvos-version-min
 ios_deploy_appletvsimulator := -mtvos-simulator-version-min
 IOS_DEPLOY := $(ios_deploy_$(IOS_PLATFORM))=$(IOS_MIN)
-IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations $(if $(filter HarborDistrict,$(GAME)),-I$(IOS_BUILD)/game)
+IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations $(COLD_RETURN_FLAGS) $(if $(filter HarborDistrict,$(GAME)),-I$(IOS_BUILD)/game)
 IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation GameKit StoreKit
 $(eval $(call buildings_library,$(IOS_BUILD),$(IOS_CC),$(IOS_FLAGS),Makefile Tools/iOS.mk))
 IOS_BUILDINGS := $(IOS_BUILD)/libLibertyBuildings.a

@@ -1,12 +1,9 @@
 # Signal Breach environment materials
 
-These are original painted and procedural diffuse swatches for the service canal and rail foundry.
-No artwork, mesh, or disc content from Cannon Spike forms part of these swatches.
+These original procedural swatches cover the service canal and rail foundry.
 They are designed for the closer angled overhead camera: read first as different
-surfaces, then show weathering as the player comes closer.
-
-The drawn deck, foundry, oxide and canal albedo tiles live in `Art/Materials/`. They are original ImageGen artwork adapted to four-metre repeats: no film images, labels or baked lamp pools. Packaging and the depot bake copy these PNGs unchanged; the cache key includes their content. The other textures are generated with Pillow. To generate
-them separately, run the following command at the repository root.
+surfaces, then show weathering as the player comes closer. The build prepares
+the stock materials using Pillow. To generate them separately, run:
 
 ```sh
 python3 Games/SignalBreach/Art/generate_textures.py
@@ -14,7 +11,7 @@ python3 Games/SignalBreach/Art/generate_textures.py
 
 The generated files are cached under `build/TextureCache/SignalBreach/textures/`.
 In both the app and the Radiant export, the path below `textures/` identifies a
-reusable texture set. Painted masters and emission masks use lossless PNG. Procedural RGB tiles may use JPEG when smaller. The depot uses **64 diffuse texels per metre**.
+reusable texture set. The generator keeps emission masks lossless and uses JPEG for RGB color maps when smaller. The depot uses **64 diffuse texels per metre**.
 A 256 × 256 tile repeats every four metres on both axes. Planar projection measures distances on
 each face, and drum walls unwrap along their perimeter.
 
@@ -26,9 +23,9 @@ each face, and drum walls unwrap along their perimeter.
 | `masonry/brick` | 4 m | Smoke-dark brickwork, grain and recessed mortar |
 | `industrial/grate` | 4 m | Dark keyed access covers and trench bridges |
 | `industrial/hazard` | 4 m | Small ochre-striped lips and service markings |
-| `industrial/oxide` | 4 m | Painted patinated service bulkheads, seams and fasteners |
-| `industrial/foundry` | 4 m | Painted rail bay deck, grooves, bolt heads and soot |
-| `industrial/deck` | 4 m | Painted blue-gray bridge steel, removable plates and worn fasteners |
+| `industrial/oxide` | 4 m | Patinated service bulkheads, seams and fasteners |
+| `industrial/foundry` | 4 m | Rail bay deck, grooves, bolt heads and soot |
+| `industrial/deck` | 4 m | Blue-gray bridge steel, removable plates and worn fasteners |
 | `industrial/zinc` | 4 m | Weathered galvanized caps, rails and reactor collars |
 | `industrial/ochre` | 4 m | Faded safety paint on trusses, crane beams and wayfinding |
 | `industrial/skirting` | 4 m | Dark kick plates at the bases of walls and gate flanks |
@@ -58,10 +55,7 @@ and `strip-amber` bulkhead lenses also use emission masks. The bake reads
 their masks as the colour source for area lights, so nearby floors and
 walls pick up the hue of the lens.
 
-`industrial/service-panels.png` is a 512 × 512 original ImageGen atlas. Its
-2 × 2 cells, read across each row from the top, are a grille, copper
-manifold, latched hatch and heavy grid. These are inset cartridges, not
-repeating wall tiles. The scene makes the frames, narrow exhaust louvers,
-couplers and exposed pipe bends in geometry so they have depth from the
-overhead camera. Keep the artwork inside each cell and sample within
-its border.
+Stock service-bay inserts use `industrial/grate`. The scene makes the
+frames, exhaust louvers, couplers and exposed pipe bends in geometry for
+depth from the overhead camera. The private simulator study can replace the
+insert material with a 2 × 2 atlas; see the [study instructions](../ARCHITECTURE.md#local-simulator-material-study).

@@ -36,3 +36,6 @@ fastlane/Preview.html
 fastlane/screenshots/*/
 *.p8
 __pycache__/
+
+# Local-only Signal Breach material studies; never stage third-party textures.
+/Games/SignalBreach/Art/LocalWIP/

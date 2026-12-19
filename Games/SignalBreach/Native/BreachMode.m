@@ -45,7 +45,8 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
     BreachPickupArt *_pickupArt;
     BreachEffects *_shotEffects;
-    simd_float3 _focus;
+    simd_float3 _focus, _routeLead, _routePrevious;
+    simd_quatf _lightingCameraOrientation;
     float _flash, _clock;
 }
 @synthesize overlay = _hud;
@@ -53,14 +54,32 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if ((self = [super init])) {
         _hud = [[BreachHUD alloc] initWithSize:size];
-        NSURL *url = BreachDepotBSPURL();
-        NSError *error = nil;
-        NSData *file = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
-        BreachCollision *collision = file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
-        BreachDepot *depot = collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
-        if (!depot) {
-            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@", error.localizedDescription ?: @"file missing");
+        BreachCollision *collision=nil;
+        BreachDepot *depot=nil;
+        BOOL study=NO;
+#if BREACH_STUDY_ENABLED
+        study=BreachDepotStudyRequested();
+        if (study) {
+            NSDictionary *plan=BreachDepotStudyPlan();
+            if (plan) collision=[[BreachCollision alloc] initWithStudySolids:plan[@"solids"] deck:plan[@"deck"] navigation:plan[@"navBoxes"] route:plan[@"route"]];
+            if (collision) depot=[[BreachDepot alloc] initWithStudyPlan:plan];
+            if (depot) {
+                _hud.levelLocation=plan[@"location"];
+                _hud.levelBriefing=plan[@"briefing"];
+                _hud.levelSectors=plan[@"sectorNames"];
+            } else NSLog(@"SignalBreach: Cold Return study incomplete; stage the level and the matching Andromeda materials.");
+        }
+#endif
+        if (!study) {
+            NSURL *url=BreachDepotBSPURL();
+            NSError *error=nil;
+            NSData *file=url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
+            collision=file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
+            depot=collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
+            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@",error.localizedDescription ?: @"file missing");
             else if (!collision) NSLog(@"SignalBreach: invalid or unsupported depot collision BSP");
+        }
+        if (!depot) {
             _hud.page = BreachUnavailable;
             [_hud updateGame:&_game];
             return self;
@@ -83,6 +102,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         _rollerArt = [[BreachRollingArt alloc] initWithURL:FSURL(@"Models", @"Roller", @"usdz")];
         _pickupArt = [BreachPickupArt new];
         _shotEffects = [[BreachEffects alloc] initWithParent:refresh.localWorld effects:refresh.localEffects collision:collision];
+        _shotEffects.worldLighting=_depot.usesStudyLighting;
         [self reset];
         [_hud updateGame:&_game];
         [self updateCamera:1.f];
@@ -107,7 +127,9 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
                                lightDirection:_depot.keyLightDirection];
     [_refresh.localWorld addChildNode:_player.node];
     [_player poseX:_game.player.x z:_game.player.z angle:_game.player.angle moving:NO attack:NO dt:1];
-    _focus = simd_make_float3(_game.player.x,0,_game.player.z) + CameraLead;
+    _routePrevious=(simd_float3){_game.player.x,0,_game.player.z};
+    _routeLead=CameraLead;
+    _focus=_routePrevious+CameraLead;
     [_depot updateSector:0];
     _flash=0;
 }
@@ -115,13 +137,23 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
 - (void)applicationResignedActive { if (_hud.page==BreachAction) _hud.page=BreachPause; }
 
 - (void)updateCamera:(float)dt {
-    simd_float3 target=simd_make_float3(_game.player.x,0,_game.player.z) + CameraLead;
+    const simd_float3 position={_game.player.x,0,_game.player.z};
+    if (_game.world.route) {
+        const simd_float3 motion=position-_routePrevious;
+        _routePrevious=position;
+        // Lead the actual traversal without rotating the stick mapping or
+        // following aim yaw when a pursuing enemy is on another leg.
+        if (simd_length_squared(motion)>fmaxf(.000004f,dt*dt))
+            _routeLead+=((simd_normalize(motion)*2.1f+(simd_float3){0,.52f,0})-_routeLead)*(1-expf(-dt*3.6f));
+    }
+    simd_float3 target=position+_routeLead;
     _focus += (target-_focus)*(1-expf(-dt*5.5f));
     simd_float3 backward=simd_normalize(CameraOffset);
     simd_float3 right=simd_normalize(simd_cross(simd_make_float3(0,1,0),backward));
     simd_float3 up=simd_cross(backward,right);
     RefCamera cam = {.origin=_focus+CameraOffset,.orientation=simd_quaternion(simd_matrix(right,up,backward)),
                      .focus=_focus,.fov=37,.zNear=.18};
+    _lightingCameraOrientation=cam.orientation;
     [_refresh setCamera:cam];
 }
 - (BreachInput)input:(ControlState)controls actions:(InputAction)actions {
@@ -293,6 +325,12 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
             _hud.page=_game.phase==BreachWon?BreachVictory:BreachDefeat;
     } else [self updateCamera:dt];
     if (!paused) [_shotEffects advance:dt camera:_focus + CameraOffset];
+    if (_shotEffects.worldLighting) {
+        BreachEffectLight lights[BreachEffectLightLimit];
+        NSUInteger count=[_shotEffects readLightsForGame:&_game near:_focus out:lights];
+        [_depot updateEffectLights:lights count:count camera:_focus+CameraOffset
+                       orientation:_lightingCameraOrientation];
+    }
     [_hud updateGame:&_game];
     [_hud showAim:_hud.page == BreachAction ? [self aimReadout] : (BreachAimReadout){0} dt:dt];
 }

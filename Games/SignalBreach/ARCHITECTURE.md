@@ -93,3 +93,139 @@ availability and the equipped weapon's stats from `BreachShopReadoutMake`.
 The Signal Breach rules check covers normal and special drops, collection,
 empty-wallet rejection, successful purchases, and the effect of upgrades on
 lock range and hit damage.
+
+## Local simulator material study
+
+[The Andromeda importer](Tools/andromeda_wip.py) binds an explicit list of
+local source tiles to the shared Signal Breach material keys. This branch
+removes the four painted swatches and the prior machinery atlas. A normal build here uses procedural stock surfaces and
+the existing stock grate material for the service-bay inserts. The local
+study uses the imported deck, wall, trim and fixture textures; coolant, wear
+masks, signs and actor materials stay native. Emission uses the pack's
+individual light maps. Grille cells preserve the GE128 cutout.
+
+This is a private local study, not distribution clearance. No pack image
+or derivative belongs in Git, an app bundle, an export or a release. The
+importer stages under the Git-ignored, bundle-excluded `Art/LocalWIP/`.
+For a later approved simulator test, stage the files into an installed
+Signal Breach app's **data** container (not the bundle), then launch the
+matching simulator build with the opt-in flag:
+
+```sh
+python3 Games/SignalBreach/Tools/andromeda_wip.py --pack ~/Documents/ts_andromeda --simulator "$UDID"
+SIMCTL_CHILD_SIGNAL_BREACH_ANDROMEDA_WIP=1 xcrun simctl launch "$UDID" com.corepunch.spacefight.signalbreach
+```
+
+Launch a fresh process. With the flag absent, the game never looks in the
+data container. Normal device builds omit the selector. An opted-in simulator
+with a missing or incomplete pack opens the unavailable page and logs a
+staging error rather than showing the old depot look. To revert, relaunch
+without the flag to return to the stock procedural surfaces. Run `python3 Games/SignalBreach/Tests/test_andromeda_wip.py`
+for the headless staging/manifest contract.
+
+### Private iPhone development install
+
+`make cold-return-device` builds an unsigned private Cold Return variant of **Signal Breach**
+(`com.corepunch.spacefight.signalbreach`) in a separate build directory.
+The development installer needs a matching Apple Development certificate,
+an unexpired profile permitting this bundle ID and iPhone, and the phone
+paired with Xcode. Use the iPhone's exact UDID:
+
+```sh
+python3 Games/SignalBreach/Tools/install_cold_return.py --device "$UDID" --team "$SIGNING_TEAM"
+```
+
+The installer stages the local data, validates and signs the developer package, stages the private data in
+the existing app container, then updates the app in place. It never
+uninstalls and verifies that app-data directories and the private payload survived the update even if iOS moves the app container. Nothing from the texture pack or bake enters the app bundle.
+Opening the installed icon runs the study without a launch argument and
+excludes only the private `Library/Andromeda-v1` directory from device backups.
+A missing payload or development bundle mismatch shows unavailable, not
+Relay 07. The existing Signal Breach icon opens Cold Return while this development
+variant is installed. Use `--launch` only when testing should include opening the updated app.
+
+### Cold Return deck
+
+The opt-in now opens **Cold Return**, not a reskin of Relay 07. The
+[authored plan](Tools/cold-return.json) defines a stepped, bounded deck:
+5.8 m throats lead into wider halls across three separate parallel legs.
+The middle leg reverses world-space heading. The two large U landings
+connect opposite ends, with open void between the legs everywhere else.
+Floor plates, side walls, and transverse wall returns are emitted from
+the same footprint; there is no rectangular slab behind the route.
+A signed right-hand bypass weaves between amber baffles, with a cooler
+main route on the left. Both routes meet at cover before the reactor.
+Segmented canopy edges let the camera see down the bypass center.
+After the first U-turn, a mandatory 6.25 m bridge crosses the recessed
+reactor. Open side wells, cage rails, and a real grated band reveal the
+cyan core and under-deck collar. Contact geometry blocks the pit edges;
+the renderer does not fill them with a fake floor.
+The last approach ends against blue backlight at the marked recovery lift.
+The private floor palette distinguishes pressure plates, ribbed intake
+decks, a rust-orange bypass, perforated bridge tread, heavy reactor
+panels, and framed recovery plates. The lift gets one square-mapped
+circular target, not a repeating decal. Floor material seams are
+coplanar and independent of collision.
+ Andromeda deck plates, recessed alpha-cutout cartridges and
+blue/amber practicals are combined with original [wayfinding](Environment/ColdReturn/Signage).
+The open camera side and the clear ground routes keep the existing
+angled overhead camera and actor scale.
+[Floor composition](Tools/cold_return_floor.py) partitions those panels
+at bulkhead bays, doors and turn entries. The fixed-aspect trim textures
+run with the corridor or transverse cargo lane instead of stretching
+across a whole room. Main plate islands, recessed perforated service
+channels, and genuine grate openings share one footprint without
+overlapping floor faces.
+
+
+[`cold_return.py`](Tools/cold_return.py) expands the plan into material batches,
+fixture locations and collision boxes when the importer runs. The result is
+staged with the other local files in app data and is neither baked nor
+bundled. Re-run the staging command after a plan change. The simulator
+`BreachMode` uses that one plan for `BreachDepot` and `BreachCollision`:
+the renderer builds static scene batches; the collision provider supplies
+motion/weapon traces, debris contacts and enemy navigation corners to
+the existing rules. Cold Return supplies four explicit directed gate planes
+and world-space spawn points. The existing linear gate behavior, original
+BSP, and default Relay 07 layout stay unchanged.
+
+The staging command also calculates `cold-return-lightmap.png` in the
+ignored local study folder. Wall and bridge practicals use the
+Andromeda lamp3 blue and amber image pairs, with the original shader's
+matched `_blend` masks. [The offline solver](Tools/cold_return_radiosity.py)
+uses cosine-weighted finite emitters, box visibility, and one diffuse
+transfer from directly lit surface patches. Linear RGB lightmap charts
+are attached to the existing mesh UV channel; baked static surfaces use
+constant lighting and an independent emission term. Small pipes, rings
+and inserts get a single chart sample instead of per-face texels. Lower
+intensity scene lights still light moving actors. The display curve adds
+a small toe for silhouettes, not an extra bounce. No public game bundle
+contains the staged atlas or imported surfaces.
+
+The expanded lighting study includes pressure-bus gantries, a twin intake
+compressor, recovery racks, and illuminated service banks along both U-turns.
+These installations attach to walls, cover footprints, or overhead.
+The open bays also use authored floor zones with framed boundaries, transverse
+thresholds, and distinct freight/service/apron surface materials. The plan
+compiler uses the same equipment island footprints for visible plinths,
+cover, and NPC path corners. Zone skins replace the floor beneath them rather
+than overlaying it; room seams stop at the edge of each zone. Their lenses
+feed the bake; only a few
+additional practicals light actors, and the static-shadow budget is unchanged.
+Use `Tools/cold_return_readability.py <stage>` from the game directory to
+measure dark-area fractions on the actual baked top faces, by room band and
+floor role. It reports linear lightmap bytes rather than screen brightness.
+
+Cold Return's static-world shader also accepts up to six transient lights.
+It follows the existing visible tracer (one per discharge), active enemy
+bolts, and decaying explosion centers, with two slots reserved when blasts
+are active. Lights are converted from the same world-to-view camera
+transform as the geometry, use bounded Lambertian falloff, and add to the
+non-emissive surface before material modulation. At zero active effects the
+multiplier is exactly the baked atlas. This adds no light nodes, shadow
+maps or render passes, and does not change the default Relay 07 renderer.
+
+Run `python3 Games/SignalBreach/Tests/test_cold_return.py` to check layout
+reachability, both bypass arms, widest-enemy clearances, the extraction
+trigger and authored kit geometry. This is a source/data check, not a
+simulator visual or play test.
