@@ -310,7 +310,7 @@ static float RandomIn(float low, float high) {
     SCNNode *node = piece->node;
     const simd_float3 gravity = -14 * Up;
     const simd_float3 end = m->position + (m->velocity + gravity * (.5f * dt)) * dt;
-    const BSPCollisionTrace hit = [_collision traceDebrisFrom:m->position to:end radius:m->radius];
+    const WorldTrace hit = [_collision traceDebrisFrom:m->position to:end radius:m->radius];
     m->velocity += gravity * dt;
     if (hit.startSolid) {
         node.hidden = YES;

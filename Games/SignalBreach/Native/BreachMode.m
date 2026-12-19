@@ -53,14 +53,14 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if ((self = [super init])) {
         _hud = [[BreachHUD alloc] initWithSize:size];
-        NSURL *url = BreachDepotBSPURL();
-        NSError *error = nil;
-        NSData *file = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
-        BreachCollision *collision = file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
-        BreachDepot *depot = collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
+        NSError *error=nil;
+        NSString *identifier=JSONString(FSGameManifest(FSGame()), @"worldLoader");
+        id<WorldLoaderV1> loader=[WorldLoaderRegistry.shared loaderWithIdentifier:identifier version:WorldLoaderVersion1 error:&error];
+        id<WorldAssetV1> world=loader ? [loader loadWorldAtURL:BreachDepotMapURL() unitsPerMeter:32 error:&error] : nil;
+        if (!world) NSLog(@"SignalBreach: could not open depot: %@",error.localizedDescription ?: @"unavailable world");
+        BreachCollision *collision=[[BreachCollision alloc] initWithCollision:world.collision];
+        BreachDepot *depot=collision ? [[BreachDepot alloc] initWithWorld:world] : nil;
         if (!depot) {
-            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@", error.localizedDescription ?: @"file missing");
-            else if (!collision) NSLog(@"SignalBreach: invalid or unsupported depot collision BSP");
             _hud.page = BreachUnavailable;
             [_hud updateGame:&_game];
             return self;

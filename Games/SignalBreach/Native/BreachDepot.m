@@ -1,5 +1,4 @@
 #import "BreachDepot.h"
-#import "BSP.h"
 #import "BreachDepotMesh.h"
 #import "BreachDepotServices.h"
 #import "../Game/BreachRules.h"
@@ -8,7 +7,7 @@
 #import <CoreText/CoreText.h>
 #import <simd/simd.h>
 
-NSURL *BreachDepotBSPURL(void) {
+NSURL *BreachDepotMapURL(void) {
     return FSURL(@"Environment",@"depot",@"bsp");
 }
 
@@ -379,20 +378,20 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
 
 @implementation BreachDepot {
     NSMutableArray<SCNNode *> *_beacons[BreachSectorCount];
-    BSPWorld *_world;
+    id<WorldRenderer> _world;
 }
-- (instancetype)initWithBSPFile:(NSData *)file {
-    if (!file) return nil;
-    return [self initWithBSPFile:file recordingSolids:nil patches:nil];
+- (instancetype)initWithWorld:(id<WorldAssetV1>)world {
+    if (!world) return nil;
+    return [self initWithWorld:world recordingSolids:nil patches:nil];
 }
 - (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record {
     return [self initRecordingSolids:record patches:nil];
 }
 - (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record
                              patches:(void (^)(NSString *,NSArray *))patch {
-    return [self initWithBSPFile:nil recordingSolids:record patches:patch];
+    return [self initWithWorld:nil recordingSolids:record patches:patch];
 }
-- (instancetype)initWithBSPFile:(NSData *)file recordingSolids:(void (^)(NSString *,NSArray *))record
+- (instancetype)initWithWorld:(id<WorldAssetV1>)world recordingSolids:(void (^)(NSString *,NSArray *))record
                        patches:(void (^)(NSString *,NSArray *))patch {
     if (!(self = [super init])) return nil;
     _node = [SCNNode node];
@@ -470,7 +469,7 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         [_node addChildNode:beacon];
     };
     NSError *error=nil;
-    if (file) _world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
+    if (world) _world=[world rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
         const BOOL quake3=[name hasPrefix:@"textures/"];
         NSString *key=quake3 ? [name substringFromIndex:@"textures/".length] : name;
         SCNMaterial *material=palette[key];
@@ -502,7 +501,6 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
                  wearCode,quake3?1.6:2.6]};
         return m;
     } error:&error];
-    if (_world.bspVersion!=46 && !_world.hasAuthoredMaterialCoordinates) _world=nil;
     if (_world) {
         [_node addChildNode:_world.node];
         [_world.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
@@ -522,8 +520,8 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         }
         return self;
     }
-    if (file) {
-        NSLog(@"SignalBreach: failed to load depot visual BSP: %@", error.localizedDescription ?: @"unsupported BSP format");
+    if (world) {
+        NSLog(@"SignalBreach: failed to load depot scenery: %@", error.localizedDescription ?: @"unsupported world scenery");
         return nil;
     }
     void (^rail)(float,float,float,float) = ^(float x,float z,float d,float height) {

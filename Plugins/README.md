@@ -49,3 +49,19 @@ uses that track generator, extract the reusable part behind `WorldRenderer`.
 
 Run `python3 Tools/test_package_selection.py` on macOS to check per-game link
 inputs, registration and shader copying without building an app.
+
+### World loaders
+
+A package manifest controls what links. At runtime, the built-in
+`BSPRegister` registers `corepunch.bsp` with `WorldLoaderRegistry`. Signal
+Breach specifies that ID in `game.json` and requests `WorldLoaderV1` during
+local-mode initialization. A missing provider or interface mismatch makes
+the level unavailable; it does not select a fallback provider. The loader
+reads the map once and returns a world asset. Games consume its separate
+collision and renderer interfaces, supply their own materials, and do
+not depend on the BSP classes or on-disk flags. See
+[`World.h`](../Sources/World/World.h) for the contract. The headless core
+suite checks both a substitute provider and the built-in loader.
+
+Keep this interface statically linked. A future editor extension can use
+the same contract without making game releases depend on external code.

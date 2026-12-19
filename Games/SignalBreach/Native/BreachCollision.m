@@ -6,28 +6,28 @@
 static const float ContactHeight=.18f;
 
 static float BreachSweep(void *context, BreachPoint from, BreachPoint to, float radius, BreachTraceKind kind) {
-    BSPQuake3Collision *collision=(__bridge BSPQuake3Collision *)context;
-    uint32_t mask=kind==BreachTraceMotion ? BSPContentsSolid|BSPContentsPlayerClip : BSPContentsSolid;
+    id<WorldCollisionV1> collision=(__bridge id<WorldCollisionV1>)context;
+    WorldTracePurpose purpose=kind==BreachTraceMotion ? WorldTraceMovement : WorldTraceSolid;
     simd_float3 extents={radius,0,radius};
-    BSPCollisionTrace trace=[collision traceFrom:(simd_float3){from.x,ContactHeight,from.z}
+    WorldTrace trace=[collision traceFrom:(simd_float3){from.x,ContactHeight,from.z}
                                                to:(simd_float3){to.x,ContactHeight,to.z}
-                                             mins:-extents maxs:extents contents:mask];
+                                             mins:-extents maxs:extents purpose:purpose];
     return trace.hit ? trace.fraction : INFINITY;
 }
 
 @implementation BreachCollision {
-    BSPQuake3Collision *_collision;
+    id<WorldCollisionV1> _collision;
 }
-- (instancetype)initWithBSPFile:(NSData *)file {
-    if (!(self=[super init]) || !file) return nil;
-    _collision=[[BSPQuake3Collision alloc] initWithFile:file scale:32];
-    return _collision ? self : nil;
+- (instancetype)initWithCollision:(id<WorldCollisionV1>)collision {
+    if (!(self=[super init]) || !collision) return nil;
+    _collision=collision;
+    return self;
 }
 - (BreachWorld)world {
     return (BreachWorld){.context=(__bridge void *)_collision,.sweep=BreachSweep};
 }
-- (BSPCollisionTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius {
+- (WorldTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius {
     const simd_float3 extent = {radius, radius, radius};
-    return [_collision traceFrom:from to:to mins:-extent maxs:extent contents:BSPContentsSolid];
+    return [_collision traceFrom:from to:to mins:-extent maxs:extent purpose:WorldTraceSolid];
 }
 @end
