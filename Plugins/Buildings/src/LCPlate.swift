@@ -98,10 +98,13 @@ extension LCPhotoRecord {
 }
 
 extension LCPlate {
-    /// Fold only the masonry adjoining the opening. A deep recess on a
-    /// short wall can otherwise reach the glass in the next row.
+    /// Extend the trim at the lip over the full depth. Two texels on a
+    /// 512-wide photograph stay inside narrow stone surrounds. Measure
+    /// in photo space so fitting the wall or selecting a row keeps the strip.
     func revealBounds(_ rect: FacadeRect,in area: FacadeRect) -> FacadeRect {
-        var bounds = area
+        let strip = Vec(area.width,area.height) / abs(photo.size) / 256
+        var bounds = FacadeRect(l:max(area.l,rect.l-strip.x),r:min(area.r,rect.r+strip.x),
+                                b:max(area.b,rect.b-strip.y),t:min(area.t,rect.t+strip.y))
         func limit(_ other: FacadeRect) {
             if other.b<rect.t && other.t>rect.b {
                 if other.r<=rect.l { bounds.l = max(bounds.l,other.r) }

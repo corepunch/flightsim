@@ -261,7 +261,11 @@ enum BuildingTests {
             let travel = simd_dot(delta,normal)
             precondition(length(delta-normal*travel)<0.0001)
             precondition(travel >= -0.0001 && travel<=max(0,v[2])+0.0001)
-            if v[5]==0 && v[2]>0 { precondition(travel>0) }
+            if v[5]==0 && v[2]>0 {
+                // Even a deep jamb must stay inside the narrow trim on the photo.
+                let offset = length(delta / Vec(face.width,face.height))
+                precondition(travel>0 && offset<=2.0/512+0.00001)
+            }
             precondition(v[6] >= -0.0001 && v[6]<=1.0001 && v[7] >= -0.0001 && v[7]<=1.0001)
         }
         // A complete plate has one continuous UV transform, even through
