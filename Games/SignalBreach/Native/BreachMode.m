@@ -71,13 +71,13 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         }
 #endif
         if (!study) {
-            NSURL *url=BreachDepotBSPURL();
             NSError *error=nil;
-            NSData *file=url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
-            collision=file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
-            depot=collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
-            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@",error.localizedDescription ?: @"file missing");
-            else if (!collision) NSLog(@"SignalBreach: invalid or unsupported depot collision BSP");
+            NSString *identifier=JSONString(FSGameManifest(FSGame()), @"worldLoader");
+            id<WorldLoaderV1> loader=[WorldLoaderRegistry.shared loaderWithIdentifier:identifier version:WorldLoaderVersion1 error:&error];
+            id<WorldAssetV1> world=loader ? [loader loadWorldAtURL:BreachDepotMapURL() unitsPerMeter:32 error:&error] : nil;
+            if (!world) NSLog(@"SignalBreach: could not open depot: %@",error.localizedDescription ?: @"unavailable world");
+            collision=[[BreachCollision alloc] initWithCollision:world.collision];
+            depot=collision ? [[BreachDepot alloc] initWithWorld:world] : nil;
         }
         if (!depot) {
             _hud.page = BreachUnavailable;

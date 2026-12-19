@@ -9,7 +9,7 @@ PCH := $(OUT)/Foundation.pch
 FLAGS := -fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0 \
          -IPlugins/BSP -ISources/World $(addprefix -ISources/,App Input Shared Common Net Mission Story Collision Shop)
 CORE_DIRS := Sources/World Plugins/BSP/Render Sources/Shared Sources/Common Sources/Mission Sources/Story Sources/Shop
-CORE_OBJC := Tools/UnitChecks.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) Sources/App/StoreReceipt.m \
+CORE_OBJC := Tools/UnitChecks.m Plugins/BSP/BSP.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) Sources/App/StoreReceipt.m \
              $(addprefix Sources/Net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) Sources/Collision/HullPartTrace.m
 CORE_C := $(wildcard Sources/Shared/*.c)
 BREACH_RULES := Games/SignalBreach/Game/BreachRules.m Games/SignalBreach/Tests/BreachRulesTests.c

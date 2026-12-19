@@ -7,12 +7,12 @@
 static const float ContactHeight=.18f;
 
 static float BreachSweep(void *context, BreachPoint from, BreachPoint to, float radius, BreachTraceKind kind) {
-    BSPQuake3Collision *collision=(__bridge BSPQuake3Collision *)context;
-    uint32_t mask=kind==BreachTraceMotion ? BSPContentsSolid|BSPContentsPlayerClip : BSPContentsSolid;
+    id<WorldCollisionV1> collision=(__bridge id<WorldCollisionV1>)context;
+    WorldTracePurpose purpose=kind==BreachTraceMotion ? WorldTraceMovement : WorldTraceSolid;
     simd_float3 extents={radius,0,radius};
-    BSPCollisionTrace trace=[collision traceFrom:(simd_float3){from.x,ContactHeight,from.z}
+    WorldTrace trace=[collision traceFrom:(simd_float3){from.x,ContactHeight,from.z}
                                                to:(simd_float3){to.x,ContactHeight,to.z}
-                                             mins:-extents maxs:extents contents:mask];
+                                             mins:-extents maxs:extents purpose:purpose];
     return trace.hit ? trace.fraction : INFINITY;
 }
 
@@ -33,8 +33,8 @@ static BOOL FloatsFromRow(id row, int count, float *values) {
 
 
 // Same expanded-brush sweep as the BSP path, specialized for axis-aligned boxes.
-static BSPCollisionTrace StudyBoxTrace(BreachBox bounds, simd_float3 from, simd_float3 to, simd_float3 pad) {
-    BSPCollisionTrace hit={.fraction=1};
+static WorldTrace StudyBoxTrace(BreachBox bounds, simd_float3 from, simd_float3 to, simd_float3 pad) {
+    WorldTrace hit={.fraction=1};
     simd_float3 lo=bounds.lo-pad, hi=bounds.hi+pad, delta=to-from;
     float enter=-INFINITY, leave=INFINITY;
     simd_float3 normal={0,0,0};
@@ -64,13 +64,13 @@ static BSPCollisionTrace StudyBoxTrace(BreachBox bounds, simd_float3 from, simd_
 }
 
 @interface BreachCollision (Study)
-- (BSPCollisionTrace)traceStudyFrom:(simd_float3)start to:(simd_float3)end pad:(simd_float3)pad;
+- (WorldTrace)traceStudyFrom:(simd_float3)start to:(simd_float3)end pad:(simd_float3)pad;
 - (int)studyCorners:(BreachPoint *)points capacity:(int)capacity radius:(float)radius;
 @end
 
 static float StudySweep(void *context, BreachPoint from, BreachPoint to, float radius, BreachTraceKind kind) {
     BreachCollision *collision=(__bridge BreachCollision *)context;
-    BSPCollisionTrace trace=[collision traceStudyFrom:(simd_float3){from.x,ContactHeight,from.z}
+    WorldTrace trace=[collision traceStudyFrom:(simd_float3){from.x,ContactHeight,from.z}
                                                  to:(simd_float3){to.x,ContactHeight,to.z}
                                                 pad:(simd_float3){radius,0,radius}];
     return trace.hit ? trace.fraction : INFINITY;
@@ -82,17 +82,17 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
 #endif
 
 @implementation BreachCollision {
-    BSPQuake3Collision *_collision;
+    id<WorldCollisionV1> _collision;
 #if BREACH_STUDY_ENABLED
     NSData *_studyBoxes, *_studyDeck;
     NSIndexSet *_studyNavigation;
     BreachRoute _studyRoute;
 #endif
 }
-- (instancetype)initWithBSPFile:(NSData *)file {
-    if (!(self=[super init]) || !file) return nil;
-    _collision=[[BSPQuake3Collision alloc] initWithFile:file scale:32];
-    return _collision ? self : nil;
+- (instancetype)initWithCollision:(id<WorldCollisionV1>)collision {
+    if (!(self=[super init]) || !collision) return nil;
+    _collision=collision;
+    return self;
 }
 #if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation route:(NSDictionary *)route {
@@ -145,11 +145,11 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
     return self;
 }
 
-- (BSPCollisionTrace)traceStudyFrom:(simd_float3)start to:(simd_float3)end pad:(simd_float3)pad {
-    BSPCollisionTrace result={.fraction=1};
+- (WorldTrace)traceStudyFrom:(simd_float3)start to:(simd_float3)end pad:(simd_float3)pad {
+    WorldTrace result={.fraction=1};
     const BreachBox *boxes=_studyBoxes.bytes;
     for (NSUInteger i=0,n=_studyBoxes.length/sizeof(*boxes);i<n;++i) {
-        const BSPCollisionTrace hit=StudyBoxTrace(boxes[i],start,end,pad);
+        const WorldTrace hit=StudyBoxTrace(boxes[i],start,end,pad);
         if (hit.hit && (!result.hit || hit.fraction<result.fraction)) result=hit;
     }
     return result;
@@ -198,11 +198,11 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
 #endif
     return (BreachWorld){.context=(__bridge void *)_collision,.sweep=BreachSweep};
 }
-- (BSPCollisionTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius {
+- (WorldTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius {
     const simd_float3 extent = {radius, radius, radius};
 #if BREACH_STUDY_ENABLED
     if (_studyBoxes) return [self traceStudyFrom:from to:to pad:extent];
 #endif
-    return [_collision traceFrom:from to:to mins:-extent maxs:extent contents:BSPContentsSolid];
+    return [_collision traceFrom:from to:to mins:-extent maxs:extent purpose:WorldTraceSolid];
 }
 @end

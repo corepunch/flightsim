@@ -48,11 +48,11 @@ entries use the real preview and move commands, while
 
 ## Depot service fixtures
 
-The [BSP plugin](../../Plugins/BSP) is selected in [game.json](game.json).
-`BreachMode` reads the depot once and gives the same bytes to `BreachCollision`
-and `BreachDepot`. The plugin does not own maps or game rules.
+The [BSP plugin](../../Plugins/BSP) is linked through [game.json](game.json).
+`BreachMode` uses its versioned world loader for Relay 07. Cold Return keeps
+its authored local study path; it does not depend on the BSP loader.
 
-`-[BreachDepot initWithBSPFile:]` attaches the
+`-[BreachDepot initWithWorld:]` attaches the
 [service bays](Native/BreachDepotServices.m) beside the bundled BSP geometry
 using [wall placements](Environment/service-bays.json) in game metres. The
 fixtures use the depot's existing lights and have no shadow casters or

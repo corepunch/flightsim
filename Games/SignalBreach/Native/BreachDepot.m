@@ -1,5 +1,4 @@
 #import "BreachDepot.h"
-#import "BSP.h"
 #import "BreachDepotMesh.h"
 #import "BreachDepotServices.h"
 #import "../Game/BreachRules.h"
@@ -9,7 +8,7 @@
 #import <ImageIO/ImageIO.h>
 #import <simd/simd.h>
 
-NSURL *BreachDepotBSPURL(void) {
+NSURL *BreachDepotMapURL(void) {
     return FSURL(@"Environment",@"depot",@"bsp");
 }
 
@@ -618,16 +617,16 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     NSMutableArray<SCNNode *> *_beacons[BreachSectorCount];
     NSArray<SCNMaterial *> *_studyEffectMaterials;
     NSUInteger _activeEffectLights;
-    BSPWorld *_world;
+    id<WorldRenderer> _world;
 }
-- (instancetype)initWithBSPFile:(NSData *)file {
-    if (!file) return nil;
-    return [self initWithBSPFile:file recordingSolids:nil patches:nil studyPlan:nil];
+- (instancetype)initWithWorld:(id<WorldAssetV1>)world {
+    if (!world) return nil;
+    return [self initWithWorld:world recordingSolids:nil patches:nil studyPlan:nil];
 }
 #if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudyPlan:(NSDictionary *)plan {
     if (!plan) return nil;
-    return [self initWithBSPFile:nil recordingSolids:nil patches:nil studyPlan:plan];
+    return [self initWithWorld:nil recordingSolids:nil patches:nil studyPlan:plan];
 }
 #endif
 - (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record {
@@ -635,9 +634,9 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
 }
 - (instancetype)initRecordingSolids:(void (^)(NSString *,NSArray *))record
                              patches:(void (^)(NSString *,NSArray *))patch {
-    return [self initWithBSPFile:nil recordingSolids:record patches:patch studyPlan:nil];
+    return [self initWithWorld:nil recordingSolids:record patches:patch studyPlan:nil];
 }
-- (instancetype)initWithBSPFile:(NSData *)file recordingSolids:(void (^)(NSString *,NSArray *))record
+- (instancetype)initWithWorld:(id<WorldAssetV1>)world recordingSolids:(void (^)(NSString *,NSArray *))record
                        patches:(void (^)(NSString *,NSArray *))patch studyPlan:(NSDictionary *)plan {
     if (!(self = [super init])) return nil;
     _node = [SCNNode node];
@@ -758,7 +757,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     }
 #endif
     NSError *error=nil;
-    if (file) _world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:^SCNMaterial *(NSString *name, CGSize *size) {
+    if (world) _world=[world rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
         const BOOL quake3=[name hasPrefix:@"textures/"];
         NSString *key=quake3 ? [name substringFromIndex:@"textures/".length] : name;
         SCNMaterial *material=palette[key];
@@ -790,7 +789,6 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
                  wearCode,quake3?1.6:2.6]};
         return m;
     } error:&error];
-    if (_world.bspVersion!=46 && !_world.hasAuthoredMaterialCoordinates) _world=nil;
     if (_world) {
         [_node addChildNode:_world.node];
         [_world.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
@@ -809,8 +807,8 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         }
         return self;
     }
-    if (file) {
-        NSLog(@"SignalBreach: failed to load depot visual BSP: %@", error.localizedDescription ?: @"unsupported BSP format");
+    if (world) {
+        NSLog(@"SignalBreach: failed to load depot scenery: %@", error.localizedDescription ?: @"unsupported world scenery");
         return nil;
     }
     void (^rail)(float,float,float,float) = ^(float x,float z,float d,float height) {

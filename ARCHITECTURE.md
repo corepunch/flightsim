@@ -193,8 +193,8 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
   their dependencies and generates `EngineRegisterPackages`, which registers
   each package, then each game module, before the engine starts. `SpaceRegister`
   installs the sky and capital/pickup providers. `TerrainRegister` installs the
-  optional landscape factory. `BSPRegister` declares only the package; Signal
-  Breach passes its own map, material resolver and collision data to it.
+  optional landscape factory. `BSPRegister` also registers a provider in `WorldLoaderRegistry`; Signal
+  Breach selects its versioned world loader and supplies its map and materials.
 - Module code (a game's `Game/`, a package's `Game/` and the mission runtime
   in `Sources/Mission`) compiles with Foundation-only flags, so server code
   cannot reach rendering; the module supplies the world to the mission runtime
