@@ -388,9 +388,25 @@ def translation(point):
     return ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (*point, 1))
 
 
-def stage(model, layout, textured):
+def chart_normals(chart):
+    """Average side-face normals by position across UV seams, not across caps."""
+    summed = {}
+    for points, _, _ in chart.faces:
+        # A polygon contributes once per vertex (not once per fan triangle).
+        area = (0., 0., 0.)
+        for i in range(1, len(points) - 1):
+            area = add(area, cross(sub(points[i], points[0]), sub(points[i+1], points[0])))
+        for point in points:
+            key = tuple(round(v, 8) for v in point)
+            summed[key] = add(summed.get(key, (0., 0., 0.)), area)
+    return {key: unit(normal) for key, normal in summed.items() if dot(normal, normal) > 1e-20}
+
+
+def stage(model, layout, textured, *, smooth_charts=()):
     vertices, uv_data, normals, joints, amounts = [], [], [], [], []
+    smooth_charts = frozenset(smooth_charts)
     for chart, island in zip(model.charts, layout.islands):
+        smooth = chart_normals(chart) if chart.name in smooth_charts else None
         for points, weights, uv in chart.faces:
             pixels = island.coordinates(chart, uv, layout.density)
             for i in range(1, len(points) - 1):
@@ -401,7 +417,8 @@ def stage(model, layout, textured):
                     vertices.append(points[k])
                     u, v = pixels[k]
                     uv_data.append((u / ATLAS_SIZE, 1 - v / ATLAS_SIZE))
-                    normals.append(normal)
+                    key = tuple(round(v, 8) for v in points[k]) if smooth else None
+                    normals.append(smooth.get(key, normal) if smooth else normal)
                     joints.extend(weights[k][0])
                     amounts.extend(weights[k][1])
     bounds = tuple(tuple(fn(axis) for axis in zip(*vertices)) for fn in (min, max))

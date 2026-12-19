@@ -39,6 +39,12 @@
 
 The [trooper armor studies](TROOPER-STUDIES.md) apply this approach to the squad.
 
+For rounded shells, pass their side-chart names to `stage(..., smooth_charts=...)`.
+The exporter averages face normals by position across UV seams on those
+shells. Leave caps, panel boundaries and intentional facets out of the
+list. Run `python3 Tools/check-armor-normals.py` from the Signal Breach folder
+to check the smoothing, UVs and hard cap boundaries.
+
 ## Robot lineup
 
 | Enemy | Movement | Render class | Triangles |
