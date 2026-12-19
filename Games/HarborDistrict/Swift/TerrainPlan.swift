@@ -35,7 +35,7 @@ final class TerrainPlan {
     private let bytes: Data
     private let relief: Relief
     private var ranges = [Range<Int>]()
-    private let extended: Bool
+    private let version: UInt32
     private let tiles = NSCache<NSNumber,TerrainTile>()
     // Physics revisits the same cells on every tick. NSCache can evict
     // even the current cell under graphics memory pressure, forcing a
@@ -51,9 +51,8 @@ final class TerrainPlan {
         let invalid = CocoaError(.fileReadCorruptFile)
         bytes = data
         var reader = MeshReader(data:data)
-        let version = try reader.read(UInt32.self)
-        extended = version==0x32505456 || version==0x33505456
-        guard extended || version==0x31505456 else { throw invalid }
+        version = try reader.read(UInt32.self)
+        guard [0x31505456,0x32505456,0x33505456,0x34505456].contains(version) else { throw invalid }
         let origin = try Vec(Float(reader.read(Int32.self)),Float(reader.read(Int32.self)))
         let grid = try SurveyGrid(origin:origin)
         let size = try Int(reader.read(UInt32.self))
@@ -82,7 +81,7 @@ final class TerrainPlan {
         guard ranges.indices.contains(key) else { throw CocoaError(.fileReadCorruptFile) }
         let block = bytes.subdata(in:ranges[key]) as NSData
         let origin = low+Vec(Float(key%grid.columns),Float(key/grid.columns))*100
-        let result = try TerrainTile(block.decompressed(using:.zlib) as Data,origin:origin,relief:relief,extended:extended)
+        let result = try TerrainTile(block.decompressed(using:.zlib) as Data,origin:origin,relief:relief,version:version)
         tiles.setObject(result,forKey:index)
         return result
     }
@@ -127,17 +126,22 @@ final class TerrainPlan {
 
 struct RoadAxis {
     let start, delta, across: Vec
+    private let sidewalks: Vec
     let scale, lanes: Float
     let aisle: Bool
 
-    init(_ reader: inout MeshReader) throws {
+    init(_ reader: inout MeshReader, hasSidewalks: Bool = false) throws {
         start = try reader.position()
         delta = try reader.position()-start
         across = try reader.position()
         let code = try reader.byte()
         aisle = code & 128 != 0
         lanes = Float(code & 127)
-        guard (1...6).contains(lanes), dot(delta,delta)>0 else { throw CocoaError(.fileReadCorruptFile) }
+        sidewalks = hasSidewalks ? try reader.position() : .zero
+        guard (1...6).contains(lanes), dot(delta,delta)>0,
+              all(sidewalks .>= Vec.zero), all(sidewalks .<= Vec(repeating:15)) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         scale = 1/dot(delta,delta)
     }
 
@@ -162,6 +166,14 @@ struct RoadAxis {
     }
 
     var halfWidth: Float { 0.5*lanes/max(0.001,length(across)) }
+    var reach: Float { max(16,halfWidth+max(sidewalks.x,sidewalks.y)) }
+
+    // The survey stores left and right in the original street direction.
+    // The canonical texture heading may point the other way.
+    func sidewalkWidth(at p: Vec) -> Float? {
+        let width = dot(p-start,across)<0 ? sidewalks.x : sidewalks.y
+        return width>0 ? width : nil
+    }
 
     func walk(_ p: Vec) -> Vec {
         // On a thin median the vertices can belong to opposite carriageways.
@@ -502,8 +514,9 @@ private final class TerrainTile {
     private let shadows: [ArcadeShadow]
     private let sky: [UInt8]
 
-    init(_ data: Data, origin: Vec, relief: Relief, extended: Bool) throws {
+    init(_ data: Data, origin: Vec, relief: Relief, version: UInt32) throws {
         self.origin = origin
+        let extended = version>=0x32505456
         var r = MeshReader(data:data)
         let invalid = CocoaError(.fileReadCorruptFile)
         let step = try r.byte(), rings = try r.short(), roads = try r.short()
@@ -564,7 +577,7 @@ private final class TerrainTile {
                 }
             }
         }
-        axes = try (0..<roads).map { _ in try RoadAxis(&r) }
+        axes = try (0..<roads).map { _ in try RoadAxis(&r,hasSidewalks:version>=0x34505456) }
         stamps = try (0..<marks).map { _ in try RoadStamp(&r) }
         signs = try (0..<posts).map { _ in try RoadSign(&r,extended:extended) }
         shadows = try (0..<arcades).map { _ in try ArcadeShadow(&r) }
@@ -597,12 +610,13 @@ private final class TerrainTile {
 
     func surface(_ relief: Relief) -> CityMesh? {
         let batch = CityBatch()
-        // A 10 m bin can only use axes within the survey's 16 m margin.
+        // Include both outer edges even when a walk extends beyond the
+        // usual 16 m search radius for lane wear.
         var candidates = [[Int]](repeating:[],count:100)
         func bin(_ p: Float) -> Int { min(9,max(0,Int(p/10))) }
         for (i,axis) in axes.enumerated() {
             let a = axis.start-origin, b = a+axis.delta
-            let low = simd_min(a,b)-16, high = simd_max(a,b)+16
+            let low = simd_min(a,b)-axis.reach, high = simd_max(a,b)+axis.reach
             for z in bin(low.y)...bin(high.y) {
                 for x in bin(low.x)...bin(high.x) { candidates[z*10+x].append(i) }
             }
@@ -667,31 +681,26 @@ private final class TerrainTile {
         }
         let banks = FootwayEdges(faces,trails:trails)
         var strip = TrailStrip(banks)
-        struct WalkProjection {
-            let uv, heading: Vec
-        }
-        var paving = [Vec:WalkProjection]()
-        func projection(_ p: SIMD3<Float>) -> WalkProjection {
-            if let uv = paving[p.xz] { return uv }
+        func walkAxis(_ p: Vec, along heading: Vec? = nil) -> RoadAxis? {
             // A driveway crossing the sidewalk is closer than the avenue's
             // centreline. Compare curb distances and favour the through street.
-            var best = Float.infinity, uv = WalkProjection(uv:p.xz,heading:[1,0])
-            for i in nearby(p.xz) where !axes[i].aisle {
-                let road = axes[i], d = road.distanceSquared(p.xz)
-                guard d<256 else { continue }
+            var best = Float.infinity, result: RoadAxis?
+            for i in nearby(p) where !axes[i].aisle {
+                let road = axes[i], d = road.distanceSquared(p)
+                guard d<=road.reach*road.reach else { continue }
+                if let heading, road.heading != heading { continue }
                 let score = abs(sqrt(d)-road.halfWidth)-min(2,road.lanes-1)
                 if score<best {
                     best = score
-                    uv = WalkProjection(uv:road.walk(p.xz),heading:road.heading)
+                    result = road
                 }
             }
-            paving[p.xz] = uv
-            return uv
+            return result
         }
         struct WalkSample: Hashable {
             let p: SIMD3<Float>
-            let heading: Vec
-            var inset: Float = 0
+            let uv: Vec
+            var width: Float = 0
             let onVerge: Bool
         }
         func walkNormal(_ p: Vec) -> SIMD3<Float> {
@@ -711,9 +720,9 @@ private final class TerrainTile {
         var walkVertices = [WalkSample:UInt32]()
         var trailVertices = [WalkSample:UInt32]()
         func trailVertex(_ v: TrailStrip.Vertex,_ heading: Vec) -> UInt32 {
-            let key = WalkSample(p:v.p,heading:heading,onVerge:false)
+            let key = WalkSample(p:v.p,uv:v.uv(heading),onVerge:false)
             if let i = trailVertices[key] { return i }
-            let i = batch.vertex(v.p,relief.normal(v.p.xz),v.uv(heading),light(v.p.xz))
+            let i = batch.vertex(v.p,relief.normal(v.p.xz),key.uv,light(v.p.xz))
             trailVertices[key] = i
             return i
         }
@@ -733,28 +742,33 @@ private final class TerrainTile {
             if CityMesh.footway(slot) || slot == CityMesh.verge {
                 // Where two streets meet, sample the photos along one heading per
                 // face so the UV gradient stays at street scale.
-                let curb = walks.curb(at:(a.xz+b.xz+c.xz)/3)
-                let heading: Vec
-                if let curb {
-                    heading = RoadAxis.stripHeading(curb.heading)
-                } else {
-                    let y = projection(b), z = projection(c)
-                    heading = y.heading == z.heading ? y.heading : projection(a).heading
-                }
+                let center = (a.xz+b.xz+c.xz)/3
+                let curb = walks.curb(at:center)
+                let direction = curb.map { RoadAxis.stripHeading($0.heading) }
+                let axis = walkAxis(center,along:direction)
+                let heading = direction ?? axis?.heading ?? Vec(1,0)
+                // Vehicle pavers span the carriageway. Older plans without
+                // sidewalk widths crop the strip at a fixed metre scale.
+                let deck = slot == CityMesh.pavers && (axis?.walk(center).y ?? 0)<0 ? axis : nil
+                let width = deck.map { 2*$0.halfWidth } ?? axis?.sidewalkWidth(at:center) ?? 8
                 func vertex(_ p: SIMD3<Float>) -> UInt32 {
-                    let course = dot(p.xz,heading)
                     let uv: Vec
-                    if let curb {
+                    if let deck {
+                        uv = Vec(dot(p.xz,heading),width*(0.5+deck.lateral(p.xz)/deck.lanes))
+                    } else if let curb {
                         let normal = Vec(-curb.heading.y,curb.heading.x)
-                        uv = Vec(course,abs(dot(p.xz-curb.origin,normal)))
+                        let offset = dot(p.xz-curb.origin,normal)
+                        uv = Vec(dot(p.xz-normal*offset,heading),abs(offset))
+                    } else if let axis {
+                        uv = axis.walk(p.xz)
                     } else {
-                        uv = projection(p).uv
+                        uv = Vec(p.x,walks.depths(p.xz,onVerge:false).lawn)
                     }
-                    let key = WalkSample(p:p,heading:heading,inset:uv.y,onVerge:slot == CityMesh.verge)
+                    let key = WalkSample(p:p,uv:uv,width:width,onVerge:slot == CityMesh.verge)
                     if let i = walkVertices[key] { return i }
                     let depth = walks.depths(p.xz,onVerge:key.onVerge)
                     let i = batch.walkVertex(p,walkNormal(p.xz),uv,light(p.xz),
-                                             lawn:depth.lawn,verge:depth.verge,course:course)
+                                             lawn:depth.lawn,verge:depth.verge,width:width)
                     walkVertices[key] = i
                     return i
                 }
@@ -813,7 +827,8 @@ private final class TerrainTile {
             }
             // At a corner the two ends can project onto different streets.
             // Use the return itself for the short transverse stretch.
-            var u = projection(a).uv.x, v = projection(b).uv.x
+            var u = walkAxis(a.xz)?.walk(a.xz).x ?? a.x
+            var v = walkAxis(b.xz)?.walk(b.xz).x ?? b.x
             if abs(v-u)<0.6*width || abs(v-u)>1.4*width {
                 let direction = normalize(b.xz-a.xz)
                 u = dot(a.xz,direction)

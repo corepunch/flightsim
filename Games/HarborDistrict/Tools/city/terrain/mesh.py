@@ -221,7 +221,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear):
                 contours.extend(struct.pack('<BH',kind,len(points)))
                 contours.extend(points.tobytes())
                 count += 1
-        axes = sorted(wear.streets.query(boundary,predicate='dwithin',distance=16)) if wear else []
+        axes = sorted(wear.streets.query(boundary,predicate='dwithin',distance=wear.reach)) if wear else []
         stamps = sorted(wear.index.query(boundary,predicate='intersects')) if wear else []
         signs = city.signs[key]
         nearby = sorted(covered.index.query(boundary))
@@ -231,7 +231,8 @@ def pavement(city,patches,covered,light,ramp_sites,wear):
         data.extend(cover_grid.tobytes())
         data.extend(contours)
         for i in axes:
-            data.extend(struct.pack('<6fB',*wear.origin[i],*wear.end[i],*wear.across[i],int(wear.lanes[i])))
+            data.extend(struct.pack('<6fB2f',*wear.origin[i],*wear.end[i],*wear.across[i],
+                                    int(wear.lanes[i]),*wear.sidewalks[i]))
         for i in stamps:
             _,kind,center,uv = wear.stamps[i]
             data.extend(struct.pack('<B6f',kind,*center,*uv.T.ravel()))
@@ -257,6 +258,6 @@ def write_terrain(output,city,buildings,patches,covered,ramps=(),wear=None):
     packets = list(pavement(city,patches,covered,light,ramps,wear))
     relief = pack(city.field.astype('<i2').tobytes())
     with (output/'terrain.plan').open('wb') as f:
-        f.write(struct.pack(f'<4siiI{len(packets)}I',b'VTP3',*city.low,len(relief),*map(len,packets)))
+        f.write(struct.pack(f'<4siiI{len(packets)}I',b'VTP4',*city.low,len(relief),*map(len,packets)))
         f.write(relief)
         f.writelines(packets)

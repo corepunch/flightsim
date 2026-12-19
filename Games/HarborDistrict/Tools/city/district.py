@@ -50,7 +50,8 @@ def streets(plan,survey):
         if not 5<=width<=20 or type(lanes) is not int or lanes not in (2,4,6) or not 5<=rule['speed']<=100:
             raise ValueError(f'Invalid profile on {name}')
         tags = dict(highway='residential',name=name,lanes=str(lanes),maxspeed=str(rule['speed']),
-                    width=str(width),parking='lane' if rule.get('parking') else 'no')
+                    width=str(width),parking='lane' if rule.get('parking') else 'no',
+                    sidewalks=rule['sidewalks'])
         names[name] = line,half,tags
         roads.append(line.buffer(half,cap_style='flat',join_style='mitre'))
         left,rt = rule['sidewalks']

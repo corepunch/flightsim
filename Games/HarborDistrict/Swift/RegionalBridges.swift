@@ -83,7 +83,7 @@ struct BridgeSpan {
                 let v = p+(q-p)*t
                 let station = distanceAlong+t*extent
                 if slot==CityMesh.pavers {
-                    _ = batch.walkVertex(v,up,[station,offset+half],1,lawn:5,verge:5,course:station)
+                    _ = batch.walkVertex(v,up,[station,offset+half],1,lawn:5,verge:5,width:width)
                 } else if slot==1 || slot==9 {
                     batch.stripVertex(v,up,[station,offset*count/width],1,count)
                 } else {

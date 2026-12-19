@@ -11,17 +11,22 @@ def surface(source,tint,contrast):
     g=ImageEnhance.Contrast(g).enhance(contrast)
     return Image.blend(ImageOps.colorize(g,black=tint[0],white=tint[1]),rgb,.10)
 
-def scan(source,name,digest,mode):
+def scan(source,name,digest,mode,box=None):
     path = source/name
     if sha256(path.read_bytes()).hexdigest() != digest:
         raise ValueError(f'Unexpected Poly Haven source: {name}')
     with Image.open(path) as image:
-        return image.convert(mode).resize((256,256),Image.Resampling.LANCZOS)
+        if box:
+            image = image.crop(box)
+        return image.convert(mode).resize((256,round(256*image.height/image.width)),Image.Resampling.LANCZOS)
 
 
-def paving_stones(source):
+def paving_stones(source,*,strip=False):
+    # Keep the full seamless length of six slabs. Cut on two different
+    # expansion joints so the three rows span the walk only once.
     tile = scan(source,'concrete_pavement_diff_1k.jpg',
-                '70d3ff969a7421c7ae057b5d16386d11f5e59c6740db643352e1039413f419c4','RGB')
+                '70d3ff969a7421c7ae057b5d16386d11f5e59c6740db643352e1039413f419c4','RGB',
+                (0,171,1024,683) if strip else None)
     # Preserve the shallow joints when the scan is reduced to street scale.
     return ImageEnhance.Contrast(ImageEnhance.Color(tile).enhance(.5)).enhance(1.35)
 
@@ -46,8 +51,7 @@ def cook(source,out):
     fractures(source).save(out/'fractures.png',optimize=True)
     asphalt=surface(source/'worn_asphalt.jpg',((40,42,45),(163,163,160)),.95)
     asphalt.save(out/'asphalt.jpg',quality=92,optimize=True)
-    concrete=surface(source/'concrete_pavement_02.jpg',((76,73,69),(194,191,184)),.77)
-    concrete.save(out/'pavement.jpg',quality=92,optimize=True)
+    paving_stones(source,strip=True).save(out/'pavement.jpg',quality=92,optimize=True)
     photo=Image.open(source/'concrete_pavement_02.jpg').convert('L')
     w,h=photo.size
     curb=photo.crop((int(w*.24),int(h*.25),int(w*.46),int(h*.44))).resize((128,128))

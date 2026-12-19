@@ -31,8 +31,7 @@ final class CoastRenderer {
         let m = SCNMaterial()
         m.name = "StreetBlock:sidewalk"
         m.lightingModel = .lambert
-        let slab = ArchitecturePhotos.require("Games/HarborDistrict/Data/StreetBlock/pavement.jpg",
-                                              tilePixels:ArchitecturePhotos.tilePixels)
+        let slab = ArchitecturePhotos.require("Games/HarborDistrict/Data/StreetBlock/pavement.jpg")
         let image = SCNMaterialProperty(contents:slab)
         image.mipFilter = .linear
         m.setValue(image,forKey:"pavers")
@@ -46,24 +45,14 @@ final class CoastRenderer {
         #pragma body
         \(grassBody)
         \(StreetWeather.concrete)
-        constexpr sampler pavingTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));
         \(SurfaceTile.stripSampler)
         float2 uv = _surface.diffuseTexcoord;
         float inset = min(uv.y,in.vergeDepth);
-        float3 paving = pavers.sample(stripTile,float2(in.course,inset)*0.5).rgb;
-        float3 field = pavers.sample(pavingTile,p*0.5).rgb;
-        float band = smoothstep(-0.15,0.08,inset)*(1.0-smoothstep(1.84,2.1,inset));
-        float3 grain = mix(field,paving,band);
-        // Vary the concrete pour, keeping the aggregate continuous across it.
-        // Fade the block pattern before a whole slab fits inside a pixel.
-        float2 course = float2(in.course,abs(inset)-0.68)/1.65;
-        float2 slabIndex = floor(course);
-        float pour = fract(52.982*fract(dot(slabIndex,float2(0.06711,0.00584))));
-        float footprint = max(fwidth(course.x),fwidth(course.y));
-        float contrast = 1.0-smoothstep(0.08,0.45,footprint);
+        // The photograph spans six 1.6 m curb sections and the full walk.
+        float3 grain = pavers.sample(stripTile,float2(in.course/9.6,uv.x)).rgb;
         float curbside = 1.0-smoothstep(0.61,0.72,abs(inset));
         float3 slab = grain*float3(1.72,1.42,1.23)+float3(0.11,0.094,0.086);
-        slab *= (1.0+0.34*(pour-0.5)*contrast)*(0.80+0.38*wear+0.11*chalk);
+        slab *= 0.80+0.38*wear+0.11*chalk;
         float residue = 1.0-smoothstep(0.0,0.35+0.48*silt,min(abs(inset),in.lawnDepth));
         float grime = saturate(0.35*curbside+residue*(0.16+0.23*silt+0.16*pits)+0.15*fatigue);
         slab *= mix(float3(1.0),weather,0.72+0.28*residue)*(1.0-float3(0.46,0.55,0.65)*grime);

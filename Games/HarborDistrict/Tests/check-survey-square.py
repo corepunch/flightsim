@@ -24,6 +24,7 @@ from city.traffic.rail import elevated_line, portals
 from city.streets.fixtures import bench_variant, inventory, shelters
 from city.streets.surfaces import finishes, paths
 from city.streets.driveways import driveway_ramps
+from city.streets.wear import StreetSections
 from city.survey import Survey
 from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS
 from city.terrain.mesh import WALK, pavement, ramp_rise
@@ -120,6 +121,8 @@ class DistrictChecks(unittest.TestCase):
                     paths=[dict(width=3,points=[[50,0],[50,45]])])
         lines,road,walk,trails,_,_,rail = streets(plan,Survey())
         self.assertEqual(len(lines),4)
+        wear = StreetSections(lines,road).wear()
+        np.testing.assert_array_equal(wear.sidewalks,[[4,6]]*4)
         self.assertEqual(road.intersection(walk).area,0)
         self.assertTrue(walk.covers(geo.box(-90,-10,-20,-6)))
         self.assertTrue(walk.covers(geo.box(20,6,90,12)))
@@ -315,6 +318,18 @@ class DistrictChecks(unittest.TestCase):
             data = zlib.decompress(packet,-15)
             self.assertEqual(struct.unpack_from('<H',data,11),(1,))
             self.assertEqual(struct.unpack_from('<5f',data,13),slope)
+
+    def test_strip_widths_reach_the_outer_tile(self):
+        city = SimpleNamespace(low=np.array([0,0]),columns=1,rows=1,signs=[[]])
+        covered = SimpleNamespace(index=geo.STRtree([]))
+        line = geo.LineString([(0,-18),(100,-18)])
+        tags = dict(highway='residential',lanes='2',sidewalks=[2,12])
+        wear = StreetSections([(line,tags)],geo.box(0,-26,100,-10)).wear()
+        packet, = pavement(city,[],covered,np.zeros((101,101),dtype='u1'),[],wear)
+        data = zlib.decompress(packet,-15)
+        self.assertEqual(struct.unpack_from('<BHH',data),(5,0,1))
+        # Header and 20 x 20 ground cells precede the road axis.
+        self.assertEqual(struct.unpack_from('<6fB2f',data,13+400),(0,-18,100,-18,0,.125,2,2,12))
 
     def test_ground_floor_businesses(self):
         self.assertTrue(storefront({'shop':'bakery'}))

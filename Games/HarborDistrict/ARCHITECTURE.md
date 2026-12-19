@@ -276,8 +276,12 @@ compiled map selected by `cl_harborMap`.
 every five metres. `streets` splits intersecting axes, sweeps each profile
 and subtracts asphalt from all sidewalks and paths. [driveway_ramps](Tools/city/streets/driveways.py)
 joins adjacent curb cuts. [write_terrain](Tools/city/terrain/mesh.py) stores
-the ground and surface contours together. [TerrainPlan](Swift/TerrainPlan.swift)
-uses the same relief on both sides of each curb. [write_props](Tools/city/output.py)
+the ground and surface contours together. VTP4 includes left and right sidewalk
+widths on each [RoadWear](Tools/city/streets/wear.py) axis.
+[TerrainPlan](Swift/TerrainPlan.swift) uses the same relief on both sides of
+each curb. [CityBatch.walkVertex](Swift/CityMesh.swift) fits the width once
+and [CoastRenderer.sidewalk](Swift/CoastRenderer.swift) repeats the photograph
+along the street. [write_props](Tools/city/output.py)
 adds the local height and ramp rise to street fixtures.
 
 [district.frontages](Tools/city/district.py) fits each district’s ordered lot

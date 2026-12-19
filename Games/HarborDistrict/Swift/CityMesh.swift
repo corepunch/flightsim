@@ -18,10 +18,11 @@ extension CityBatch {
         vertex(p,n,uv,[light,profile,light,1])
     }
 
-    // Keep the joint station in UVs and the photographic course in alpha.
+    // Fit the photograph across the walk. Keep the inset and course in
+    // metres for the edge weathering and verge grass.
     func walkVertex(_ p: SIMD3<Float>,_ n: SIMD3<Float>,_ uv: Vec,_ light: Float,
-                    lawn: Float, verge: Float, course: Float) -> UInt32 {
-        vertex(p,n,uv,[light,lawn,verge,course])
+                    lawn: Float, verge: Float, width: Float) -> UInt32 {
+        vertex(p,n,[uv.y/width,uv.y],[light,lawn,verge,uv.x])
     }
 
     // Road materials use vertex alpha for the strength of directional wear.

@@ -17,6 +17,7 @@ class SurveyChecks(unittest.TestCase):
                   for name in ("radar.jpg", "landcover.png")]
         for name, width, height in images + [
                 ("StreetBlock/fractures.png", 256, 256),
+                ("StreetBlock/pavement.jpg", 256, 128),
                 ("StreetBlock/paving-stones.jpg", 256, 256),
                 ("Coast/trail.png", 64, 256),
                 ("Coast/grass.jpg", 256, 256),

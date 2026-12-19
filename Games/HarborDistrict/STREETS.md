@@ -104,12 +104,11 @@ after a change to the district.
 
 ### Street materials
 
-Asphalt and paving decode from 512 px source tiles to 256 × 256 at runtime.
-The street projection repeats the photos every 2 m along the dominant map
+Asphalt decodes from a 512 px source tile to 256 × 256 at runtime.
+The street projection repeats the photo every 2 m along the dominant map
 axis. Each lane uses one strip across its width, mirrored at the boundary.
-The first 2 m of sidewalk use a strip that blends into the wider paved area.
 The 128 px curb repeats every metre along the walk.
-All follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
+Both follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
 as the building materials. [StreetWeather](Swift/StreetBlockRenderer.swift)
 samples the same CC0 Concrete Floor 02 photograph at three scales in world
 space. The broad stains carry through adjacent pavement, paint and curb
@@ -128,9 +127,10 @@ fissures recede into the surface at a shallow viewing angle.
 Vehicle pavers and ordinary sidewalks share the continuous concrete
 [sidewalk shader](Swift/CoastRenderer.swift). [FootwayEdges.curb](Swift/TerrainPlan.swift)
 aligns the concrete to the measured edge even where the lane width changes.
-The curbside collects dirt and individual pours vary in tone. The pattern
-fades with distance while the underlying photograph stays continuous.
-The 1.6 m joints in
+The 256 × 128 `pavement.jpg` strip shows six slabs along the street and
+three rows across. It repeats every 9.6 m along the curb and clamps across
+the sidewalk width on that side of the street. Older terrain plans without
+widths use an 8 m strip cropped by the walk. The 1.6 m joints in
 [StreetBlockRenderer](Swift/StreetBlockRenderer.swift) run only along the curb.
 The face and lip form a single course with a lighter rim and dark seams.
 Both sides can blend into adjoining lawn over the last few centimetres.
@@ -198,8 +198,9 @@ python3 Games/HarborDistrict/Tools/Textures/cook-street-block.py /path/to/inputs
 [Worn Asphalt](https://polyhaven.com/a/worn_asphalt) is by Amal Kumar and
 [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) is by
 Charlotte Baglioni. All five originals are [CC0](https://polyhaven.com/license).
-The cooker grades the three photo diffuse maps and derives transparent
-weathering and road-paint masks from their grain.
+The cooker cuts the sidewalk strip from the full width of Concrete Pavement,
+between the first and fourth interior joints. It grades the photo diffuse
+maps and derives transparent weathering and road-paint masks from their grain.
 
 ## Sky and ground
 

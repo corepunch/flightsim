@@ -55,18 +55,22 @@ class RoadWear:
                         if part.length>.1:
                             p = geo.get_coordinates(part)
                             segments.extend(np.stack([p[:-1],p[1:]],axis=1))
-                            lanes.extend([(road.lanes,road.width,True,0)]*(len(p)-1))
+                            lanes.extend([(road.lanes,road.width,True,0,0,0)]*(len(p)-1))
                 continue
             p = geo.get_coordinates(road.line)
             segments.extend(np.stack([p[:-1],p[1:]],axis=1))
             count = 3 if road.identity in bus_lanes else road.lanes
-            lanes.extend([(count,road.width,False,road.pavement_center)]*(len(p)-1))
+            walks = road.tags.get('sidewalks',(0,0))
+            lanes.extend([(count,road.width,False,road.pavement_center,*walks)]*(len(p)-1))
             if road.surface == ROAD:
                 self.place(road)
         a,b = np.asarray(segments).reshape(-1,2,2).transpose(1,0,2)
         length = np.linalg.norm(b-a,axis=1)
         keep = length>.001
-        n,width,aisle,shift = np.asarray(lanes).reshape(-1,4)[keep].T
+        profiles = np.asarray(lanes).reshape(-1,6)[keep]
+        n,width,aisle,shift = profiles[:,:4].T
+        self.sidewalks = profiles[:,4:]
+        self.reach = (width/2+self.sidewalks.max(axis=1)).max(initial=16)
         self.lanes = n.astype(int) | (aisle.astype(int)<<7)
         direction = (b-a)[keep]/length[keep,None]
         across = direction[:,::-1]*[-1,1]

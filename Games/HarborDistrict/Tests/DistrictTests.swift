@@ -5,11 +5,12 @@ enum DistrictTests {
     static func check() throws {
         // Reversing the source or splitting it at a cell edge preserves the
         // station and lane centre. A walk is measured from the nearest curb.
-        func axis(_ a: Vec,_ b: Vec,_ cross: Vec) throws -> RoadAxis {
+        func axis(_ a: Vec,_ b: Vec,_ cross: Vec,_ widths: Vec? = nil) throws -> RoadAxis {
             var data = [a,b,cross].withUnsafeBytes { Data($0) }
             data.append(2)
+            if let widths { withUnsafeBytes(of:widths) { data.append(contentsOf:$0) } }
             var reader = MeshReader(data:data)
-            return try RoadAxis(&reader)
+            return try RoadAxis(&reader,hasSidewalks:widths != nil)
         }
         let along = Vec(0.8,0.6), normal = Vec(-0.6,0.8)
         let mid = along*125
@@ -19,6 +20,26 @@ enum DistrictTests {
             let curb = line.walk(mid+normal*4)
             let back = line.walk(mid+normal*6)
             precondition(abs(curb.x-back.x)<0.001 && abs(curb.y)<0.001 && abs(back.y-2)<0.001)
+        }
+        // The entire strip fits once on either side, including walks wider
+        // than the five-metre grass search, regardless of axis direction.
+        for line in [try axis(.zero,mid,normal/4,[2,8]),try axis(mid,.zero,-normal/4,[8,2])] {
+            for (side,width) in [(-normal,Float(2)),(normal,Float(8))] {
+                let edge = mid+side*4
+                precondition(line.sidewalkWidth(at:edge)==width)
+                let walk = CityBatch()
+                for fraction: Float in [0,0.5,1] {
+                    let p = edge+side*(width*fraction)
+                    let i = walk.walkVertex([p.x,0,p.y],[0,1,0],line.walk(p),1,lawn:5,verge:5,width:width)
+                    precondition(abs(walk.colors[Int(i)].w-line.walk(edge).x)<0.001)
+                }
+                let mesh = walk.mesh()!
+                mesh.vertices.withUnsafeBytes { data in
+                    for (i,v) in data.bindMemory(to:SIMD8<Float>.self).enumerated() {
+                        precondition(abs(v[6]-Float(i)/2)<0.001 && abs(v[7]-width*Float(i)/2)<0.001)
+                    }
+                }
+            }
         }
         // Both approaches to this bend use the same metre scale, including
         // when the second source axis is reversed.
