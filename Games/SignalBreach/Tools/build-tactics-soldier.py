@@ -20,12 +20,13 @@ from enemy_mesh import (
 
 GAME = Path(__file__).resolve().parents[1]
 HARBOR = GAME.parent / "HarborDistrict/Data/People"
-COLOR = {
-    "weave": (37, 46, 52), "rig": (55, 80, 90), "plate": (49, 80, 99),
-    "stripe": (203, 122, 42), "dark": (30, 40, 45), "visor": (28, 121, 145),
-    "steel": (124, 149, 152), "id": (218, 223, 208), "ceramic": (166, 178, 169),
+FINISHES = {
+    "weave": (37, 46, 52), "stripe": (203, 122, 42), "dark": (30, 40, 45),
+    "visor": (28, 121, 145), "steel": (124, 149, 152), "id": (218, 223, 208),
     "vent": (43, 61, 70),
 }
+MARINE_RED = dict(FINISHES, rig=(119, 49, 42), plate=(171, 49, 37), ceramic=(203, 83, 60))
+CORPORAL_GREEN = dict(FINISHES, rig=(45, 93, 52), plate=(54, 133, 65), ceramic=(89, 169, 79))
 
 
 def attribute(text, key):
@@ -136,7 +137,7 @@ def armor(paths, matrices):
     return model
 
 
-def paint(charts, layout):
+def paint(charts, layout, palette):
     # Paint the actual unwrapped surfaces, not a front/back projection. Keep
     # marks large enough to survive at phone gameplay scale.
     rng=random.Random(384)
@@ -148,7 +149,7 @@ def paint(charts, layout):
             width,height=height,width
         w,h=(math.ceil(n*layout.density)+2*BLEED for n in (width,height))
         patch=Image.new("RGB",(w,h))
-        color=COLOR[chart.surface]
+        color=palette[chart.surface]
         for y in range(h):
             for x in range(w):
                 weave=((x^y)&1)*5-3 if chart.surface=="weave" else 0
@@ -280,9 +281,10 @@ def main():
         layout=packed_layout(model.charts)
         if opts.guide:
             from enemy_mesh import COLORS, paint_guide
-            COLORS.update({n:"#%02x%02x%02x"%rgb for n,rgb in COLOR.items()})
+            COLORS.update({n:"#%02x%02x%02x"%rgb for n,rgb in MARINE_RED.items()})
             paint_guide(model.charts,layout,opts.guide)
-        paint(model.charts,layout).save(tmp/"Atlas.png",optimize=True)
+        paint(model.charts,layout,MARINE_RED).save(tmp/"Atlas.png",optimize=True)
+        paint(model.charts,layout,CORPORAL_GREEN).save(opts.out/"tactics-soldier-corporal.png",optimize=True)
         mesh=stage(model,layout,True).split('    def Mesh "Armor"',1)[1].rsplit("}",1)[0]
         mesh=('    def Mesh "Armor"'+mesh).replace("</Actor/Rig>","</Actor/Armature>")
         facing='    double xformOp:rotateY = 180\n    uniform token[] xformOpOrder = ["xformOp:rotateY"]\n'

@@ -187,6 +187,17 @@ static const ShadowJointSpec SoldierShadow[] = {
     }
     return self;
 }
+- (void)applyArmorAtlas:(NSURL *)atlas {
+    if (!atlas) return;
+    SCNNode *armor=[_skin childNodeWithName:@"Armor" recursively:YES];
+    SCNGeometry *geometry=[armor.geometry copy];
+    SCNMaterial *material=[geometry.firstMaterial copy];
+    if (!material) return;
+    material.diffuse.contents=atlas;
+    geometry.firstMaterial=material;
+    armor.geometry=geometry;
+}
+
 - (void)setWeapon:(BreachWeapon)weapon {
     for (int i=0;i<BreachWeaponCount;++i) _weapons[i].hidden = i != weapon;
     _muzzle = _barrels[weapon];

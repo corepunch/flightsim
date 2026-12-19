@@ -29,5 +29,7 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 - (void)reactToHit:(BOOL)fatal;
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
              lightDirection:(simd_float3)direction;
+// Override only this actor's armor material; clones otherwise share geometry.
+- (void)applyArmorAtlas:(NSURL *)atlas;
 - (void)setWeapon:(BreachWeapon)weapon;
 @end

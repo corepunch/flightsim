@@ -160,8 +160,9 @@ def compile_grid(level, squad_size=3, enemies_per_gate=1):
             chosen.append(c)
         encounters.append([[*c,0] for c in chosen])
         enemies.extend(chosen[:enemies_per_gate])
+    units=[[*c,0,faction] for faction,team in enumerate((allies,enemies)) for c in team]
     return {"width":width,"height":height,"levels":1,"origin":list(low),
             "tiles":"".join(chars),"edges":edges,"sightEdges":sight,
-            "units":[[*c,0,faction] for faction,team in enumerate((allies,enemies)) for c in team],
+            "units":units,"corporal":units.index([*arrival,0,0]),
             "exit":[*exit_,0],"destinations":[[*c,0] for c in destinations],
             "encounters":encounters,"requireExtraction":True}

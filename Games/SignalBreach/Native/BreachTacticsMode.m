@@ -170,7 +170,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     float _yaw[BreachTacticsMaxUnits], _attackTime, _flashTime;
     BreachTacticsEnemyAction _enemyActions[BreachTacticsMaxUnits];
     int _enemyCount, _enemyIndex, _shownHP[BreachTacticsMaxUnits];
-    int _selected,_target,_moving,_attacker,_cursor,_count;
+    int _selected,_target,_moving,_attacker,_cursor,_count,_corporal;
     BreachTacticsCell _path[BreachTacticsMaxAP];
     TacticsOrder _order;
     BOOL _refreshHUD,_available,_pan,_hasArrivalFacing;
@@ -276,7 +276,13 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         _map.starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,
                                           .ap=enemy?0:BreachTacticsMaxAP,.enemy=enemy!=0};
     }
-    return YES;
+    _corporal=GridNumber(grid[@"corporal"],-1);
+    if (_corporal<0 || _corporal>=_map.unitCount || _map.starts[_corporal].enemy) {
+        // Older staged maps have no rank field; use their first friendly spawn.
+        _corporal=-1;
+        for (int i=0;i<_map.unitCount;i++) if (!_map.starts[i].enemy) { _corporal=i; break; }
+    }
+    return _corporal>=0;
 }
 - (void)makeOverlay {
     _board=[SCNNode node];
@@ -341,14 +347,19 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [_impact removeFromParentNode]; _impact=nil; _impactTime=0;
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
-    _selected=0; _notice=nil;
+    _selected=_corporal; _notice=nil;
     const simd_float3 light=_depot.keyLightDirection;
+    NSURL *corporalAtlas=FSURL(@"Models",@"tactics-soldier-corporal",@"png");
     for (int i=0;i<_game.unitCount;i++) {
         [_carriers[i] removeFromParentNode]; [_beacons[i] removeFromParentNode];
         BreachTacticsUnit u=_game.units[i];
         _actors[i]=u.enemy ? (id<BreachActorView>)[[BreachBeetle alloc] initWithArt:_robot radius:.37 lightDirection:light]
           : [[BreachActor alloc] initWithArt:_soldier height:1.82 color:0x9fe5dc soldier:YES lightDirection:light];
-        if (!u.enemy) ((BreachActor *)_actors[i]).usesTacticsPoses=YES;
+        if (!u.enemy) {
+            BreachActor *marine=(BreachActor *)_actors[i];
+            marine.usesTacticsPoses=YES;
+            if (i==_corporal) [marine applyArmorAtlas:corporalAtlas];
+        }
         _carriers[i]=[SCNNode node];
         [_refresh.localWorld addChildNode:_carriers[i]];
         [_carriers[i] addChildNode:_actors[i].node];

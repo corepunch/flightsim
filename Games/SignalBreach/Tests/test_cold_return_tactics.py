@@ -32,6 +32,13 @@ class ColdReturnTactics(unittest.TestCase):
         return tactics.component(self.start if start is None else start,self.free,
                                  self.map["edges"] if edges is None else edges,self.width,forbidden)
 
+    def test_corporal_is_the_friendly_arrival_spawn(self):
+        units=self.map["units"]
+        corporal=units[self.map["corporal"]]
+        self.assertEqual(corporal[3],0)
+        self.assertEqual(tuple(corporal[:2]),self.start)
+        self.assertEqual(sum(row[3]==0 for row in units),3)
+
     def test_cells_fallback_to_real_floor_and_touching_a_thin_wall_is_not_a_move(self):
         deck=self.world["deck"]
         for p in self.free:

@@ -7,8 +7,11 @@ sea-glass visor, twin radiator packs, external thigh shields and armored boots.
 One safety-orange shoulder and pale field-ID blocks keep the silhouette
 readable from overhead. The 256×256 atlas paints abrasion, seams and fasteners
 onto the actual islands; no insignia or other game assets were taken from
-references. The movement packages contain only the shared armature and
-tracks; the idle package supplies the textured mesh.
+references. Red brick enamel identifies the standard marines against the
+blue deck lighting. The corporal's separate woodland-green atlas shares the
+exact same UVs and worn finish, with identical glass, ID markings, and
+hardware. The movement packages contain only the shared armature and tracks;
+the idle package supplies the textured red mesh.
 
 - `idle`: Adobe Mixamo, **Catwalk Idle 01** (Male Standing Idle 01).
 - `move`: Adobe Mixamo, **Standard Run** (Standard Running). The 23
@@ -30,7 +33,7 @@ stay out of the bundle.
 Rebuild the mesh and packed texture using the robot pipeline, with no DCC app:
 
 ```sh
-# Regenerate only the mesh-bearing package; preserve the other animations.
+# Regenerate ship-ready red/green art without touching the other animations.
 python3 Games/SignalBreach/Tools/build-tactics-soldier.py --body-only
 swift Games/SignalBreach/Tools/check-tactics-soldier.swift Games/SignalBreach/Models
 ```
