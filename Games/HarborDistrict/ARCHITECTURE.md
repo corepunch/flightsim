@@ -387,7 +387,9 @@ Run `Tests/check.sh buildings` here for the shop fixture.
 
 For **façade panels and recessed windows**, [ElevationBuilder.surface](../../Plugins/Buildings/src/LCPlate.swift)
 cuts the photograph around the manifest rectangles. [ElevationBuilder.lining](../../Plugins/Buildings/src/FacadeCut.swift)
-closes all four sides of a recess. [WindowBay.inset](../../Plugins/Buildings/src/LCWindowBay.swift)
+closes all four sides of a recess. For measured windows it samples the adjoining
+façade photo up to the depth of the recess. [LCPlate.revealBounds](../../Plugins/Buildings/src/LCPlate.swift)
+limits those strips to the wall edge or the next opening. [WindowBay.inset](../../Plugins/Buildings/src/LCWindowBay.swift)
 uses the measured setback for glass hits. Street bays use
 [FacadeBand.subtract](../../Plugins/Buildings/src/LCOpenings.swift) for openings and
 [ElevationBuilder.window](../../Plugins/Buildings/src/RegionalWindows.swift) for

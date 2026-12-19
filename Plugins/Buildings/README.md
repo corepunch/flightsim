@@ -20,7 +20,9 @@ generation, keeping streaming workers independent of SceneKit.
   a complete upper front for each exposed span between the shops and roof.
 - [LCPhotoRecord](src/LCPhotoRecord.m) reads the measured marks from one
   manifest. [LCPhotoRecord.plate](src/LCPlate.swift) maps them to metres.
-  A single UV transform covers masonry and window backs. The skyline keeps
+  A single UV transform covers masonry and window backs. The jambs, head
+  and sill fold the adjacent photograph into each measured recess, stopping
+  at the nearest opening or edge of the photograph. The skyline keeps
   the same photograph on one quad. Both use [ElevationBuilder.surface](src/LCPlate.swift) for panel cuts,
   recessed openings and [rectangular marquees](src/RegionalStorefronts.swift).
   [LCPlate.Sign.boardDepth](src/LCPlate.swift) sizes ordinary shop boards.

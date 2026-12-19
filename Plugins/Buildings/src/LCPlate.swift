@@ -38,7 +38,7 @@ struct LCPlate {
 
     struct Opening {
         enum Finish {
-            case inset(Photo,lining: Int)
+            case inset(Photo,lining: Int?)
             case through
         }
         let bay: WindowBay
@@ -55,7 +55,7 @@ struct LCPlate {
 extension LCPhotoRecord {
     /// Manifest V runs up from the bottom. Local X runs from right to left.
     /// Use the same transform for the intact wall, its openings and their backs.
-    func plate(in area: FacadeRect, slot: Int, lining: Int, row: Int = 0,
+    func plate(in area: FacadeRect, slot: Int, lining: Int? = nil, row: Int = 0,
                reserved: [FacadeRect] = [], replaceDoors: Bool = false,
                replaceSigns: Bool = false, replaceGarage: Bool = false,
                tile: Float = 1, canopy: Int = 3, skyline: Bool = false) -> LCPlate {
@@ -78,7 +78,7 @@ extension LCPhotoRecord {
             let crop = photo.crop(box,within:area)
             if kind == .door { plate.doorPrint = crop }
             if kind == .marquee { plate.signPrint = crop }
-            if (kind == .door && replaceDoors) || (kind == .marquee && replaceSigns) ||
+            if let lining, (kind == .door && replaceDoors) || (kind == .marquee && replaceSigns) ||
                 (kind == .garage && replaceGarage) {
                 var pieces = [box]
                 for cut in reserved { pieces = pieces.flatMap { $0.excluding(cut) } }
@@ -89,7 +89,8 @@ extension LCPhotoRecord {
             } else if kind == .marquee {
                 plate.signs.append((box,LCPlate.Sign.boardDepth(box.height),.photo(crop,canopy,0)))
             } else if !reserved.contains(where:{ LCPanelValid(LCOverlap(box.panel,$0.panel)) }) {
-                plate.insert(box,depth:kind == .door ? 0.34 : 0.28,photo:crop,lining:lining,area:area)
+                plate.insert(box,depth:kind == .door ? 0.34 : 0.28,photo:crop,
+                             lining:kind == .window ? nil : lining,area:area)
             }
         }
         return plate
@@ -97,7 +98,26 @@ extension LCPhotoRecord {
 }
 
 extension LCPlate {
-    mutating func insert(_ rect: FacadeRect,depth: Float,photo: Photo,lining: Int,area: FacadeRect) {
+    /// Fold only the masonry adjoining the opening. A deep recess on a
+    /// short wall can otherwise reach the glass in the next row.
+    func revealBounds(_ rect: FacadeRect,in area: FacadeRect) -> FacadeRect {
+        var bounds = area
+        func limit(_ other: FacadeRect) {
+            if other.b<rect.t && other.t>rect.b {
+                if other.r<=rect.l { bounds.l = max(bounds.l,other.r) }
+                if other.l>=rect.r { bounds.r = min(bounds.r,other.l) }
+            }
+            if other.l<rect.r && other.r>rect.l {
+                if other.t<=rect.b { bounds.b = max(bounds.b,other.t) }
+                if other.b>=rect.t { bounds.t = min(bounds.t,other.b) }
+            }
+        }
+        for opening in openings { limit(opening.bay.rect) }
+        for balcony in balconies { limit(balcony.door) }
+        return bounds
+    }
+
+    mutating func insert(_ rect: FacadeRect,depth: Float,photo: Photo,lining: Int?,area: FacadeRect) {
         let cut = LCOverlap(rect.panel,area.panel)
         guard LCPanelValid(cut) else { return }
         let box = FacadeRect(l:cut.l,r:cut.r,b:cut.b,t:cut.t)
@@ -126,7 +146,20 @@ extension ElevationBuilder {
             case let .inset(photo,trim):
                 let r = bay.rect
                 let depth = close ? bay.depth : 0
-                if depth>0 { lining(bay.cut(),batch,trim,contact:0.36) }
+                if depth>0 {
+                    if let trim {
+                        lining(bay.cut(),batch,trim,contact:0.36)
+                    } else {
+                        let bounds = plate.revealBounds(r,in:area)
+                        let scale = plate.photo.size/Vec(area.width,area.height)
+                        lining(bay.cut(),batch,plate.photo.slot,contact:0.36) { point,normal in
+                            let unfolded = point-normal*point.z
+                            let x = clamp(unfolded.x,bounds.l,bounds.r)
+                            let y = clamp(unfolded.y,bounds.b,bounds.t)
+                            return plate.photo.origin+Vec(x-area.l,area.t-y)*scale
+                        }
+                    }
+                }
                 if let damage = broken[bay.id(wall)] {
                     for piece in bay.panes() {
                         if damage.contains(piece) {
@@ -136,7 +169,10 @@ extension ElevationBuilder {
                             panel(batch,crop.slot,piece.l,piece.r,piece.b,piece.t,depth,crop.size,crop.origin)
                         }
                     }
-                    bay.bars { bar,_ in panel(batch,trim,bar.l,bar.r,bar.b,bar.t,depth-0.01) }
+                    bay.bars { bar,_ in
+                        let crop = photo.crop(bar,within:r)
+                        panel(batch,crop.slot,bar.l,bar.r,bar.b,bar.t,depth-0.01,crop.size,crop.origin)
+                    }
                 } else {
                     panel(batch,photo.slot,r.l,r.r,r.b,r.t,depth,photo.size,photo.origin)
                 }

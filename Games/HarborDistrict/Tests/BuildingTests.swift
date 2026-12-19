@@ -252,6 +252,18 @@ enum BuildingTests {
                 precondition(plate.openings.allSatisfy { !LCPanelValid(LCOverlap(door.panel,$0.bay.rect.panel)) })
             }
         }
+        // Project samples back to metres. The outer lip must be continuous
+        // with the wall, and each inner edge must sample adjacent masonry.
+        func checkSample(_ v: SIMD8<Float>,_ face: FacadeRect) {
+            let sampled = Vec(face.r-v[6]*face.width,face.t-v[7]*face.height)
+            let delta = Vec(v[0],v[1])-sampled
+            let normal = Vec(v[3],v[4])
+            let travel = simd_dot(delta,normal)
+            precondition(length(delta-normal*travel)<0.0001)
+            precondition(travel >= -0.0001 && travel<=max(0,v[2])+0.0001)
+            if v[5]==0 && v[2]>0 { precondition(travel>0) }
+            precondition(v[6] >= -0.0001 && v[6]<=1.0001 && v[7] >= -0.0001 && v[7]<=1.0001)
+        }
         // A complete plate has one continuous UV transform, even through
         // recessed sashes. The same marks must also locate the damage panes.
         func checkPlate(_ block: RegionalBuilding,_ elevation: PhotoElevation) {
@@ -274,8 +286,8 @@ enum BuildingTests {
                 for index in indices {
                     let v = vertices[Int(index)]
                     let uv = Vec(v[6],v[7])
-                    let expected = Vec((face.r-v[0])/face.width,(face.t-v[1])/face.height)
-                    precondition(length(uv-expected)<0.0001 && v[2]==depth)
+                    checkSample(v,face)
+                    precondition(v[2]==depth || (v[5]==0 && v[2]==0))
                     let corner = Vec(uv.x.rounded(),uv.y.rounded())
                     if length(uv-corner)<0.0001 { corners.insert(corner) }
                 }
@@ -291,7 +303,8 @@ enum BuildingTests {
                 if level == .skyline { precondition(count==6) }
                 else {
                     precondition(count>6)
-                    precondition(checkUV(mesh.upper!,level == .close ? 0.28 : 0)==plate.openings.count*6)
+                    let faces = level == .close ? 5 : 1
+                    precondition(checkUV(mesh.upper!,level == .close ? 0.28 : 0)==plate.openings.count*faces*6)
                 }
             }
         }
@@ -327,12 +340,12 @@ enum BuildingTests {
                 let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 let group = mesh.groups.first { $0.slot==front.source.slot }!
                 let ids = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
-                precondition(ids.count==6*(plate.openings.count-1+bay.panes().count-1))
-                for i in ids {
-                    let v = points[Int(i)]
-                    let uv = Vec((face.r-v[0])/face.width,(face.t-v[1])/face.height)
-                    precondition(length(uv-Vec(v[6],v[7]))<0.0001)
-                }
+                var bars = 0
+                bay.bars { _,_ in bars += 1 }
+                let reveals = detail == .close ? 4*plate.openings.count : 0
+                let backs = plate.openings.count-1+bay.panes().count-1
+                precondition(ids.count==6*(backs+bars+reveals))
+                for i in ids { checkSample(points[Int(i)],face) }
                 precondition(mesh.groups.contains { $0.slot==CityMesh.windowRecess })
             }
         }

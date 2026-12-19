@@ -112,9 +112,8 @@ struct CityMesh {
     static let blackAwning = weatheredPlaster+1
     static let marqueeRoof = blackAwning+1
     static let elevationStart = marqueeRoof+1
-    static let sidePhotoStart = elevationStart+PhotoElevation.catalog.count
-    static let materialCount = sidePhotoStart+PhotoElevation.walls.count
-    static func isElevation(_ slot: Int) -> Bool { slot>=fittedFacadeStart && (elevationStart..<sidePhotoStart).contains(slot) }
+    static let materialCount = elevationStart+PhotoElevation.catalog.count
+    static func isElevation(_ slot: Int) -> Bool { slot>=fittedFacadeStart && (elevationStart..<materialCount).contains(slot) }
 
     static func isFittedFacade(_ slot: Int) -> Bool { slot >= fittedFacadeStart && (fittedFacadeStart..<fittedWindowStart).contains(slot) }
     static func isFittedWindow(_ slot: Int) -> Bool { (fittedWindowStart..<bayStart).contains(slot) }

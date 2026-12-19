@@ -35,7 +35,7 @@ extension ElevationBuilder {
     }
 
     func lining(_ cut: FacadeCut,_ batch: CityBatch,_ slot: Int, at z: Float = 0,
-                contact: Float = 1) {
+                contact: Float = 1, photoUV: ((Point,Point) -> Vec)? = nil) {
         cut.reveals { surface in
             let tint: SIMD4<Float>
             switch surface.edge {
@@ -46,6 +46,12 @@ extension ElevationBuilder {
             }
             let a = surface.origin+Point(0,0,z), d = a+surface.across
             let b = a+surface.up
+            if let photoUV {
+                let origin = photoUV(b,surface.normal)
+                let size = photoUV(d,surface.normal)-origin
+                face(batch,slot,a,b,d+surface.up,d,surface.normal,size,origin,tint)
+                return
+            }
             let origin: Vec
             let size = Vec(simd_length(surface.across),simd_length(surface.up))
             let edge = blindUV(b.x,b.y)
