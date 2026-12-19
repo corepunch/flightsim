@@ -14,15 +14,18 @@ tracks; the idle package supplies the textured mesh.
 - `move`: Adobe Mixamo, **Standard Run** (Standard Running). The 23
   samples form one in-place stride at 30 Hz (0.733 s); the original pace is
   4.416632 m/s and the left mid-stance phase is 0.39692.
-- `attack`: original short recoil animation on the same bind. No licensed rifle
-  take was available in the local clip bank. The swap-in target is a 30 Hz X Bot
-  rifle-fire take on the same bind, without skin.
+- `ready`: Adobe Mixamo, **Rifle Aiming Idle** (Rifle Standing Aiming Idle).
+- `attack`: Adobe Mixamo, **Firing Rifle** (Firing A Rifle While Standing).
+- `hit`: Adobe Mixamo, **Hit Reaction** (Hit Reaction While Holding A Rifle).
+- `death`: Adobe Mixamo, **Rifle Death** (Dying Reaction While Standing Holding A Rifle).
 
-The first two takes come from Harbor's cooked animation bank. See
-[Harbor's source table](../../HarborDistrict/CHARACTERS.md#mixamo-sources) for
-source FBX hashes. The output preserves their bind transforms and samples; the
-few aliases used by BreachActor are applied consistently to skeleton and clip.
-Raw FBX and intermediate source USD are not bundled.
+The base idle and run come from [Harbor's source
+table](../../HarborDistrict/CHARACTERS.md#mixamo-sources). The standing combat
+downloads use the same X Bot bind and are recorded separately in
+[`tactics-combat-sources.json`](tactics-combat-sources.json).
+All takes retain their sampled rotations; only horizontal combat placement
+is made relative to the starting cell. Raw FBX and intermediate BVH files
+stay out of the bundle.
 
 Rebuild the mesh and packed texture using the robot pipeline, with no DCC app:
 

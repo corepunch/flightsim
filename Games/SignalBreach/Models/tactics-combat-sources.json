@@ -1,0 +1,26 @@
+{
+  "attack": {
+    "filename": "Firing Rifle.fbx",
+    "frames": 9,
+    "framesPerSecond": 30,
+    "sha256": "c0d9b1cdbce1f11303eae6883806df55996eedd69e75fe69129121c8daf42662"
+  },
+  "death": {
+    "filename": "Rifle Death.fbx",
+    "frames": 115,
+    "framesPerSecond": 30,
+    "sha256": "9d107a6f01fae38d1732fc1717ea05360395410a9ada46cec6fb68c3bea64aa8"
+  },
+  "hit": {
+    "filename": "Hit Reaction.fbx",
+    "frames": 70,
+    "framesPerSecond": 30,
+    "sha256": "c9b045ff5db23d05fa22f202a4cb9deec42fbcb70a450f1372df47ec561e4101"
+  },
+  "ready": {
+    "filename": "Rifle Aiming Idle.fbx",
+    "frames": 94,
+    "framesPerSecond": 30,
+    "sha256": "2564aeeb059503d86226c14793ed4c526869952367e1caf0a647196b5126b72a"
+  }
+}
