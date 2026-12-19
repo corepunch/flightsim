@@ -101,7 +101,7 @@ INTERIORS = (
 
 # At skyline distance a single quad includes the glazing. Fit the same
 # indoor views inside the photographed frames, before mipmaps are made.
-# Bounds are in the packed 256 px photographs (StorefrontPhoto.frame).
+# Bounds are in the packed 256 px photographs (StorefrontPhoto.glass).
 BAYS = {
     'restaurant_window': ((28,104,228,246), 0),
     'shop_front12': ((22,73,174,230), 4),

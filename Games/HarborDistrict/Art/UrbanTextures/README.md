@@ -29,15 +29,22 @@ Use [sizes.csv](sizes.csv) to restore the photograph's proportions on a wall.
 For example, the width of a full photo at a given height is
 `height × source_width / source_height`.
 
-This library stays outside the app bundle. Use the original PNGs for
-[repeating façades](../../FACADES.md#opengameart-building-textures) and
-[street-level crops](../Storefronts/README.md) so each retains its measured
-window and door positions.
+## Building materials
+
+The app loads the fitted photographs in [Data/Architecture](../../Data/Architecture).
+The 111 originals supply 69 upper façades, 16 shop frames, 22 shutters
+and doors, and four cladding panels. The [window intervals](../../Tools/Textures/urban-windows.csv)
+and [street rectangles](../../Tools/Textures/urban-street.csv) use the
+pixel coordinates of these JPEGs. Keep the [full-grid](../../Tools/Textures/pack-building-facades.py)
+and [storefront](../Storefronts/README.md) calibrations for photos measured
+in the original PNGs. See [building textures](../../FACADES.md#opengameart-building-textures)
+for the full workflow. Repack the street sheet after changing the indoor views.
 
 To rebuild from the extracted [source pack](../Storefronts/README.md#cc0-inputs),
 run these commands from the game directory on macOS.
 
 ```sh
 Tools/Textures/pack-urban-textures.sh /path/to/buildings-apartments-shopfronts-shutters
+swift Tools/Textures/pack-urban.swift /path/to/buildings-apartments-shopfronts-shutters
 python3 -B Tests/check-facade-catalog.py
 ```

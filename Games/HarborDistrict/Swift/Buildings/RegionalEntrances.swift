@@ -101,9 +101,13 @@ extension ElevationBuilder {
             if k>=16 {
                 if k==32 || k==RegionalBuilding.Opening.service {
                     let seed = plan.seed+index
-                    let doors = k==32 ? ShopDisplay.garageDoors : ShopDisplay.serviceDoors
-                    let tile = ShopDisplay.uv(doors[seed%doors.count])
-                    panel(shell,CityMesh.shopGlass,a,b,low,lintel,z,tile.size,tile.origin)
+                    let street = seed.isMultiple(of:2)
+                    let doors = street ? (k==32 ? StreetBay.shutters : StreetBay.services)
+                                       : (k==32 ? ShopDisplay.garageDoors : ShopDisplay.serviceDoors)
+                    let cell = doors[(seed >> 1)%doors.count]
+                    let tile = street ? StreetBay.uv(cell) : ShopDisplay.uv(cell)
+                    panel(shell,street ? CityMesh.streetAtlas : CityMesh.shopGlass,
+                          a,b,low,lintel,z,tile.size,tile.origin)
                 } else {
                     let tile = k-16
                     let origin = Vec(Float(tile%4)+0.03125,Float(tile/4)+0.015625)/4
@@ -156,7 +160,8 @@ extension ElevationBuilder {
     }
 
     private func shopShutter(_ l: Float,_ r: Float,_ low: Float,_ high: Float) {
-        panel(shell,CityMesh.shopShutter,l,r,low,high,0,[1,1])
+        let photo = StreetBay.uv(StreetBay.shutters[plan.seed%StreetBay.shutters.count])
+        panel(shell,CityMesh.shopShutter,l,r,low,high,0,photo.size,photo.origin)
         // Faded bands stop short of the adjoining storefronts.
         let stripe = plan.seed & 1 == 0 ? 50 : 6
         let band = high+0.32
@@ -188,7 +193,7 @@ extension ElevationBuilder {
             for p in [a,b,c,d] {
                 let local = Point(p.x,p.y,-depth)
                 let pos = Point(wall.start.x,0,wall.start.y)+world(local)
-                let uv = Vec((p.x-l)/w,(high-p.y)/h)
+                let uv = photo.origin+Vec((p.x-l)/w,(high-p.y)/h)*photo.size
                 street.vertex(pos,world([0,0,-1]),uv,light*shade(local,[0,0,-1]))
             }
             street.quad(CityMesh.shopShutter)
