@@ -11,7 +11,7 @@ statically.
 
 ## Where things stand
 
-| | Engine (`Sources/`) | Arcline (`Games/arcline/`) |
+| | Engine (`sources/`) | Arcline (`games/arcline/`) |
 |---|---|---|
 | App shell, frame loop | `Host`, `GameView` | `AppDelegate`, `GameViewController` |
 | Console and config | cvars and commands | launch arguments read from `NSUserDefaults` |
@@ -26,8 +26,8 @@ The engine is also not game-neutral. Flight is spread through its core:
   `EntityState`/`PlayerState`/`UserCmd`/`GameEvent` with throttle, shields,
   subsystems, pitch/yaw/roll, bolts and torpedoes.
 - `Refresh.h`: bolts, muzzle flashes, shield flashes, the cockpit and its displays.
-- `Input/FlightControls.m`, `Refresh/FlightCamera.m`, `Refresh/HUD.m`, and in
-  `Render/`: ships, capitals, exhaust, cockpit, flight instruments, space sky, terrain.
+- `input/FlightControls.m`, `refresh/FlightCamera.m`, `refresh/HUD.m`, and in
+  `render/`: ships, capitals, exhaust, cockpit, flight instruments, space sky, terrain.
 
 About 8,000 lines of the engine belong in packages. About 5,000 of Arcline's
 15,000 lines (net, the UIKit screen renderer, the app shell, audio, input and
@@ -36,27 +36,27 @@ store) duplicate engine services and go away.
 ## Target layout
 
 ```
-Engine/                      the shared engine (today's Sources/, without flight)
-  Core/                      file system and search path, cvars and commands, L10n,
+engine/                      the shared engine (today's sources/, without flight)
+  core/                      file system and search path, cvars and commands, L10n,
                              JSON readers, geometry and math         (Shared + Common)
-  App/                       Host, platform views, Game Center, cloud saves, StoreKit
-  Net/                       channel, bit codec, field-table deltas, transports, LAN, lobby
-  Server/  Client/           run a game module; snapshots; prediction through a package hook
-  Refresh/  Render/          facade and SceneKit backend: models, entities, camera,
+  app/                       Host, platform views, Game Center, cloud saves, StoreKit
+  net/                       channel, bit codec, field-table deltas, transports, LAN, lobby
+  server/  client/           run a game module; snapshots; prediction through a package hook
+  refresh/  render/          facade and SceneKit backend: models, entities, camera,
                              particles, post, sky, entity views registered by packages
-  UI/                        screen trees, skin, SpriteKit renderer, generic screens
+  ui/                        screen trees, skin, SpriteKit renderer, generic screens
                              (menu, settings, server browser, lobby, loading, pause, report)
-  Input/  Audio/  Shop/
-Plugins/
-  Flight/                    ShipMove and ship definitions, flight controls and camera,
+  input/  audio/  shop/
+plugins/
+  flight/                    ShipMove and ship definitions, flight controls and camera,
                              flight HUD, ship view, exhaust, cockpit, instruments, bolts
-  Space/                     capitals and their parts, asteroids, space sky
-  Terrain/                   heightfield terrain and trees
-  Mission/                   the objectives runtime (today's Sources/Mission)
-  Campaign/                  story, progress, briefing, debrief, hangar
-  Vehicle/                   car physics, designs, meshes, garage builds, garage screens
-  Tracks/                    track definitions, paths, meshes, procedural scenery
-Games/
+  space/                     capitals and their parts, asteroids, space sky
+  terrain/                   heightfield terrain and trees
+  mission/                   the objectives runtime (today's sources/mission)
+  campaign/                  story, progress, briefing, debrief, hangar
+  vehicle/                   car physics, designs, meshes, garage builds, garage screens
+  tracks/                    track definitions, paths, meshes, procedural scenery
+games/
   kestrel-frontier/          packages: flight, space, mission, campaign; Game/ module
   crosswind-1944/            base KestrelFrontier; adds terrain
   arcline/                   packages: vehicle, tracks; Game/ module (race rules, AI, economy)
@@ -70,19 +70,19 @@ and `Arcline.app` with its own bundle ID, store items and saves.
 A package is a folder with a manifest, one header, and code split by where it runs:
 
 ```
-Plugins/Flight/
-  package.json      { "name": "flight", "depends": [], "tickRate": 30 }
+plugins/flight/
+  package.json      { "name": "flight", "depends": [], "tickRate": 30, "register": "FlightRegister" }
   Flight.h          the package's public contract
-  Game/             runs inside the game module on the server (no rendering)
-  Client/           prediction, input actions, camera, HUD contributions
-  Render/           entity views and effects for the SceneKit backend
-  UI/screens/       screen trees the package adds
-  Data/  Strings/   default data and catalogue keys, on the search path below the game
+  game/             runs inside the game module on the server (no rendering)
+  client/           prediction, input actions, camera, HUD contributions
+  render/           entity views and effects for the SceneKit backend
+  ui/screens/       screen trees the package adds
+  data/  strings/   default data and catalogue keys, on the search path below the game
 ```
 
 The split follows Unreal's plugin modules (Runtime, Editor and so on): code that
 runs on the server must not link rendering, so a dedicated server or a headless
-check can link `Game/` alone. Dependencies are by name, as in Unity's package
+check can link `game/` alone. Dependencies are by name, as in Unity's package
 manifest; the build refuses a cycle or a missing package.
 
 `game.json` gains a `packages` list. A game with a `base` inherits its base's
@@ -116,7 +116,7 @@ dependency order. A package registers:
 
 A game module stays one C entry point, `GetGameAPI`, and is registered under its
 game's name. With static linking on macOS too, the per-game dylibs go away. A
-consequence is that `Sources/Shared` no longer needs a separate copy in every
+consequence is that `sources/shared` no longer needs a separate copy in every
 image, so it can hold Objective-C classes. Most of Arcline's types are
 Objective-C classes, so this matters.
 
@@ -149,11 +149,11 @@ deliberate protocol bump. `GAME_API_VERSION` and the LAN protocol version go up 
 ## Arcline on the engine
 
 - **Simulation.** The vehicle package's game side runs the race. The plan in
-  `Games/arcline/docs/authoritative-lan-prototype.md` is the host-authoritative model the
+  `games/arcline/docs/authoritative-lan-prototype.md` is the host-authoritative model the
   engine already uses: peers send controls, and the host steps SceneKit vehicle
   physics in a headless `SCNRenderer` at 60 Hz and sends snapshots. Single
   player is the same game module over loopback, as for the flight games.
-- **Screens.** Arcline's trees in `Resources/UI/screens` already use the shared
+- **Screens.** Arcline's trees in `resources/ui/screens` already use the shared
   language. They switch to the SpriteKit renderer, and the 3D showroom, garage and
   track preview fill `View` nodes. The UIKit `ScreenTree.m` and `Components.m` are
   deleted.
@@ -174,13 +174,13 @@ the phase before.
 | # | Phase | Size | Done when |
 |---|---|---|---|
 | 0 | **Package plumbing.** Manifest format, `packages` in `game.json`, Makefile composes sources and generates registration; game modules link statically on macOS. Nothing moves yet. | S | Identical apps, identical screenshots. |
-| 1 | **Carve out Flight.** Move flight code into `Plugins/Flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `Sources/` to `Engine/`. | L | An empty `Games/sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
+| 1 | **Carve out Flight.** Move flight code into `plugins/flight`; add the registries (entity views, HUD contributions, action sets, move hook, events). Rename `sources/` to `engine/`. | L | An empty `games/sandbox` with no packages boots to its menu and loads an empty level: the engine builds without flight. Flight games unchanged. |
 | 2 | **Generic snapshot.** Field tables; core plus component `EntityState`, `PlayerState`, `UserCmd`, `GameEvent`; tick rate from packages. | L | Round-trip checks for every table; a LAN match between two devices. |
 | 3 | **Space, Terrain, Mission, Campaign** become packages. | M | Kestrel Frontier and Crosswind 1944 run with exactly their packages. |
-| 4 | **Arcline joins as a game folder.** `Games/arcline` adopts `Plugins/Vehicle` and `Plugins/Tracks` along with engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
+| 4 | **Arcline joins as a game folder.** `games/arcline` adopts `plugins/vehicle` and `plugins/tracks` along with engine Core, Input, Audio, Shop, StoreKit, Game Center and the save migrator. Its own loop and screens stay for now. | M | A shipped profile migrates; screenshots unchanged. |
 | 5 | **Arcline's screens** on the SpriteKit renderer. | M | Every Arcline screen side by side with today's. |
 | 6 | **Arcline's race** on Host, Server and Client; Arcline's own net code is deleted. | L | `-driver rival` lap times match today within tolerance; a LAN race between two devices. |
-| 7 | **Documentation.** ARCHITECTURE, AGENTS, Games/README, and a PACKAGES.md on writing a package. | S | |
+| 7 | **Documentation.** ARCHITECTURE, AGENTS, games/README, and a PACKAGES.md on writing a package. | S | |
 
 ## Open questions
 
@@ -193,5 +193,5 @@ the phase before.
    first carry today's model (each device simulates its own car) through the
    engine and switch later? The second option is less risky for feel. The first is
    less work overall and closes the cheating gap.
-4. **The rename.** Phase 1 renames `Sources/` to `Engine/` (git follows the
+4. **The rename.** Phase 1 renames `sources/` to `engine/` (git follows the
    moves). Keep the old name instead to keep diffs small?

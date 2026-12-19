@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Check product composition without compiling or packaging an application."""
+import json
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+# CI runs in isolated mode, without the script directory on the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from packages import GAME_DIRS, ROOT
+
+PRODUCTS = {
+    # product: (packages, game modules, native modules)
+    "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
+    "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
+    "SignalBreach": ({"bsp"}, {"SignalBreach"}, {"SignalBreach"}),
+    "HarborDistrict": ({"buildings"}, {"HarborDistrict"}, {"HarborDistrict"}),
+}
+SUBSYSTEMS = {
+    "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
+    "mission": {"mission/MissionRunner.m", "mission/MissionEvents.m", "mission/MissionObjective.m", "mission/MissionArrivals.m"},
+    "campaign": {"story/Story.m", "story/Progress.m", "app/CampaignHost.m", "app/CampaignLaunch.m",
+                 "app/GameCenter.m", "app/KestrelStore.m", "ui/FrontEnd.m", "ui/Briefing.m", "shop/Shop.m"},
+}
+SOURCES = {
+    "bsp": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",
+            "BSPQuake3Visibility", "BSPVisibility", "BSPWorld"},
+    "space": {"SpaceSky", "CapitalView"},
+    "terrain": {"Terrain", "TerrainMap"},
+}
+
+
+def run(*args):
+    return subprocess.check_output(args, cwd=ROOT, text=True, stderr=subprocess.PIPE)
+
+
+class ProductSelection(unittest.TestCase):
+    def test_directory_names(self):
+        roots = {"sources", "plugins", "resources", "tools", "games"}
+        tracked = run("git", "ls-files", "-z").split("\0")
+        folders = {parent for file in tracked for parent in Path(file).parents if parent != Path(".")}
+        self.assertTrue({Path(root) for root in roots} <= folders)
+        for folder in folders:
+            if folder.parts[0] not in roots or (folder.parts[0] == "games" and len(folder.parts) > 2):
+                continue
+            if folder.suffix in (".lproj", ".appiconset"):
+                continue
+            name = folder.stem if folder.suffix == ".xcassets" else folder.name
+            self.assertRegex(name, r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", str(folder))
+
+    def test_game_directories(self):
+        paths = run("zsh", "-euc", 'source tools/flight-packs.sh; for game in ${(k)game_dirs}; do '
+                    'print "$game=${game_dirs[$game]}"; done')
+        self.assertEqual(dict(line.split("=") for line in paths.splitlines()),
+                         {game: str(GAME_DIRS[game].relative_to(ROOT)) for game in PRODUCTS})
+
+    def test_run_targets(self):
+        folders = [GAME_DIRS[game].name for game in PRODUCTS]
+        plan = run("make", "-n", *[f"run-{folder}" for folder in folders])
+        self.assertEqual(plan.splitlines(), [f'GAME="{folder}" ./build.sh run' for folder in folders])
+        selected = run("zsh", "-euc", 'source tools/flight-packs.sh; for GAME in "$@"; do '
+                       'select_game; print "$game_id"; done', "--", *folders)
+        self.assertEqual(selected.splitlines(), list(PRODUCTS))
+
+    def test_native_link_plans(self):
+        # Resolve rules from source without consuming another build's dependency files.
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        for name in ("Makefile", "tools", "plugins", "games", "sources"):
+            (Path(work.name) / name).symlink_to(ROOT / name)
+        for target, platform in (("all", "macosx"), ("ios", "iphonesimulator"), ("ios", "appletvsimulator")):
+            outputs = set()
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                plans = {game: pool.submit(run, "make", "-C", work.name, "-nB", target, f"GAME={GAME_DIRS[game].name}", f"IOS_PLATFORM={platform}")
+                         for game in PRODUCTS}
+            for game, (plugins, modules, native) in PRODUCTS.items():
+                with self.subTest(platform=platform, game=game):
+                    plan = plans[game].result()
+                    links = [line for line in plan.splitlines()
+                             if " -o " in line and line.endswith(('/KestrelFrontier"', '/KestrelFrontier.tmp"'))]
+                    self.assertEqual(len(links), 1)
+                    args = shlex.split(links[0])
+                    outputs.add(args[-1])
+                    objects = [arg for arg in args if arg.endswith((".m.o", ".c.o"))]
+                    self.assertEqual(len(objects), len(set(objects)))
+                    selected = {path.split("/plugins/")[1].split("/")[0] for path in objects if "/plugins/" in path}
+                    self.assertEqual(selected - {"buildings"}, plugins - {"buildings"})
+                    building_objects = [path for path in objects if "/plugins/buildings/" in path]
+                    self.assertEqual(len(building_objects), int("terrain" in plugins))
+                    self.assertEqual("plugins/buildings/src/LCBuildingGenerator.swift" in plan,
+                                     "buildings" in plugins and (GAME_DIRS[game] / "Swift").is_dir())
+                    engine = {path.split("/sources/")[1][:-2] for path in objects if "/sources/" in path}
+                    self.assertTrue({"app/Host.m", "render/ShipView.m", "render/HullMaterials.m"} <= engine)
+                    for package, files in SUBSYSTEMS.items():
+                        self.assertEqual(engine & files, files if package in plugins else set(), package)
+                    for framework in ("GameKit", "StoreKit"):
+                        self.assertEqual(framework in args, "campaign" in plugins)
+                    for path in objects:
+                        if "/sources/mission/" in path:
+                            self.assertIn("/module/", path)
+                    for pkg, names in SOURCES.items():
+                        for name in names:
+                            present = any(path.endswith(f"/plugins/{pkg}/render/{name}.m.o") for path in objects)
+                            self.assertEqual(present, pkg in plugins, f"{pkg}/{name}")
+                    for kind, expected in (("Game", modules), ("Native", native)):
+                        actual = {part.rsplit("/games/", 1)[1].split("/")[0] for part in args
+                                  if "/games/" in part and f"/{kind}/" in part.rsplit("/games/", 1)[1] and part.endswith(".m.o")}
+                        self.assertEqual(actual, {GAME_DIRS[name].name for name in expected})
+                    self.assertEqual(any(x.endswith("/libLibertyBuildings.a") for x in args), "buildings" in plugins)
+                    self.assertEqual(any(x.endswith("/FlightBuildings.m.o") for x in args), "terrain" in plugins)
+            self.assertEqual(len(outputs), len(PRODUCTS), "Switching games must not reuse another game's executable")
+
+    def test_registration_matches_selected_products(self):
+        with tempfile.TemporaryDirectory() as work:
+            for game, (plugins, modules, _) in PRODUCTS.items():
+                with self.subTest(game=game):
+                    target = Path(work) / "Register.m"
+                    run("tools/packages.py", "register", str(target), game)
+                    calls = re.findall(r"^    (\w+)\(registry\);", target.read_text(), re.MULTILINE)
+                    host = "CampaignHost" if "campaign" in plugins else "LocalHost"
+                    self.assertIn(f"return {host}.class;", target.read_text())
+                    linked = run("tools/packages.py", "folders", game).split()
+                    self.assertEqual(set(linked), plugins)
+                    hooks = []
+                    resolved = set()
+                    for package in linked:
+                        manifest = json.loads((ROOT / "plugins" / package / "package.json").read_text())
+                        self.assertTrue(set(manifest["depends"]) <= resolved)
+                        resolved.add(manifest["name"])
+                        if not manifest.get("library"):
+                            hook = manifest["register"]
+                            sources = (ROOT / "plugins" / package).glob("*.m")
+                            self.assertTrue(any(f"void {hook}(EngineRegistry" in src.read_text() for src in sources), hook)
+                            hooks.append(hook)
+                    self.assertEqual(calls, hooks + [f"{name}Register" for name in sorted(modules)])
+
+    def test_provider_selection_matches_product_chain(self):
+        expected = {
+            "KestrelFrontier": {"space": "corepunch.space"},
+            "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
+            "SignalBreach": {"world": "corepunch.bsp"},
+            "HarborDistrict": {},
+        }
+        for game, providers in expected.items():
+            with self.subTest(game=game):
+                selected = {}
+                for member in reversed(run("tools/packages.py", "chain", game).split()):
+                    manifest = json.loads((GAME_DIRS[member] / "game.json").read_text())
+                    selected.update(manifest.get("providers", {}))
+                self.assertEqual(selected, providers)
+
+    def test_shader_selection_and_pruning(self):
+        # Reuse the same destination to catch stale optional files.
+        with tempfile.TemporaryDirectory() as work:
+            for game, expected in (
+                ("Crosswind1944", {"space/shaders/SpaceSky.metal", "terrain/shaders/Terrain.metal",
+                                  "terrain/shaders/TerrainCommon.metal"}),
+                ("KestrelFrontier", {"space/shaders/SpaceSky.metal"}),
+                ("SignalBreach", set()),
+            ):
+                with self.subTest(game=game):
+                    packages = run("tools/packages.py", "folders", game).split()
+                    run("zsh", "-ec", 'source tools/flight-packs.sh; bundle_package_shaders "$@"',
+                        "--", work, *packages)
+                    root = Path(work) / "plugins"
+                    self.assertEqual({str(path.relative_to(root)) for path in root.glob("*/*/*.metal")}, expected)
+                    for path in expected:
+                        self.assertEqual((root / path).read_bytes(), (ROOT / "plugins" / path).read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

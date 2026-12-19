@@ -1,8 +1,8 @@
 # Post-processing and look references
 
-What the frame does after the scene is drawn (`Sources/Render/Post.m`,
-`Resources/Shaders/Post.metal`), on landscapes and in space, the standing trees it is drawn with
-(`Resources/Shaders/Terrain.metal`, "Trees"), and what Project Aces published about
+What the frame does after the scene is drawn (`sources/render/Post.m`,
+`resources/shaders/Post.metal`), on landscapes and in space, the standing trees it is drawn with
+(`plugins/terrain/shaders/Terrain.metal`, "Trees"), and what Project Aces published about
 the Ace Combat look the two are measured against. The target is Ace Combat 5's
 pastel, hazy frame and Ace Combat 7's sky light that bleeds into everything.
 

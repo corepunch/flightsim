@@ -78,9 +78,9 @@ dependency files in `build/Native` can name the old paths; delete the `.d` files
 that mention them (or all of `build/Native`).
 
 The build uses Make and Apple SDK command-line tools, not an IDE project.
-The flight Makefile picks up `Sources/*/*.m` and the selected game chain’s `Game/` and
+The flight Makefile picks up `sources/*/*.m` and the selected game chain’s `Game/` and
 `Native/` sources. Package sources come from the same manifest as the app.
-Arcline discovers Objective-C sources under `Games/arcline/Sources/Racing/`.
+Arcline discovers Objective-C sources under `games/arcline/Sources/Racing/`.
 Build and CI targets never upload or submit an app; see [PUBLISHING.md](PUBLISHING.md).
 
 ## Check
@@ -90,10 +90,10 @@ covered by the default headless suite, run it once before finishing. Keep
 the complete run within **five seconds** including setup, compilation and
 fixtures. The runner's ten-second cutoff is a safety limit. For game-local
 work use the relevant game's checks. Run both only when the change crosses
-both boundaries. See [Harbor District](Games/harbor-district/AGENTS.md).
+both boundaries. See [Harbor District](games/harbor-district/AGENTS.md).
 
 ```sh
-./Tools/run-unit-checks.sh
+./tools/run-unit-checks.sh
 ```
 
 GitHub Actions compiles and links the native targets in Build and runs this
@@ -110,18 +110,21 @@ tokens over the wire and expand them on each client.
 
 ## Where things go
 
-- One folder per module under `Sources/`, one header per folder
-  (`Sources/<Module>/<Module>.h`), sections marked `// MARK: - <Name>`.
-- Everything links into one binary per app. `Sources/Shared` is the code the
-  engine and game modules have in common; module code (`Games/<name>/Game`,
-  `Plugins/<Name>/Game`, `Sources/Mission`) compiles with Foundation-only
+- Use kebab-case for engine directories under `sources/`, `plugins/`,
+  `resources/` and `tools/`, and for the game folders directly under `games/`.
+  Preserve platform naming requirements and game-specific internal layouts.
+- One folder per module under `sources/`, one header per folder
+  (`sources/<folder>/<Module>.h`), sections marked `// MARK: - <Name>`.
+- Everything links into one binary per app. `sources/shared` is the code the
+  engine and game modules have in common; module code (`games/<name>/Game`,
+  `plugins/<folder>/game`, `sources/mission`) compiles with Foundation-only
   flags and reaches the engine only through `GameImport`.
 - A kind of play (flight, space, terrain, missions) is a package in
-  `Plugins/<Name>/`, listed by the games that use it in `game.json`
-  "packages" (see [Plugins/README.md](Plugins/README.md)).
-- `Sources/Client` must build without SceneKit; it draws only through `Refresh`.
-- Gameplay belongs in `Games/<name>/Game`; the engine has no game content.
-  Content is data in `Games/<name>/` (see [Games/README.md](Games/README.md)).
+  `plugins/<folder>/`, listed by the games that use it in `game.json`
+  "packages" (see [plugins/README.md](plugins/README.md)).
+- `sources/client` must build without SceneKit; it draws only through `Refresh`.
+- Gameplay belongs in `games/<name>/Game`; the engine has no game content.
+  Content is data in `games/<name>/` (see [games/README.md](games/README.md)).
 - Always delete unused assets when removing or replacing their last use.
   Check game data, tools, and reference projects before deleting shared assets.
 - **Check texture usage and size before adding or changing art.** Inspect the
@@ -135,8 +138,8 @@ tokens over the wire and expand them on each client.
   near and far views only on a requested visual review.
 - Configuration is cvars and commands ([CONSOLE.md](CONSOLE.md)), never
   environment variables or compile-time switches.
-- User-facing text goes through `L10n` and `Resources/Strings/<locale>.json`
-  (games add theirs in `Games/<name>/Strings/`).
+- User-facing text goes through `L10n` and `resources/strings/<locale>.json`
+  (games add theirs in `games/<name>/Strings/`).
 
 ## Procedural mesh generation
 
@@ -161,12 +164,12 @@ tokens over the wire and expand them on each client.
 ## Placing things on a ship
 
 A ship's attachment points (`guns`, `nozzles`, `cockpitEye`, `propellerHub`) are
-data in `Games/<name>/Data/Ships/<ship>.json`, in **ship space**: metres, origin
+data in `games/<name>/Data/Ships/<ship>.json`, in **ship space**: metres, origin
 at the model's origin, nose along **-Z**, +Y up, +X to the pilot's right. The
 OBJ is modelled with its nose along +Z; the renderer turns it half a turn about
 Y, so an OBJ vertex (x, y, z) sits at (-x, y, -z) in ship space. A point must
 sit on the mesh: a gun muzzle at the front of a barrel or prong, a nozzle at
-the back of an engine. `Tools/validate_ships.py` (part of the unit checks)
+the back of an engine. `tools/validate_ships.py` (part of the unit checks)
 rejects a gun more than 0.5 m, or a nozzle more than 0.8 m, from a mesh
 vertex. To find a spot, read the mesh's extents, in ship space, with a short
 script over the OBJ's `v` lines (the validator shows the transform).
@@ -186,7 +189,7 @@ with `GAME=<folder>` before previewing it; its bundle includes its base assets.
 ## House style
 
 **Values, not components.** Treat `CGPoint` as a 2D vector and use the helpers in
-`Sources/Common/Common.h` (`PointAdd`, `PointSub`, `PointScale`, `PointDistance`,
+`sources/common/Common.h` (`PointAdd`, `PointSub`, `PointScale`, `PointDistance`,
 `PointLerp`, `PointNormalize`, `PointClampLength`, `RectCenter`, `RectFromEdges`,
 `RectInsetEdges`, `BoxRect`/`UnboxRect`, …) instead of writing `.x` and `.y` (or
 `origin.x`, `size.width`) arithmetic. Use `simd` vector operations for 3D. Add a
@@ -206,11 +209,11 @@ ARC allows object pointers in C structs in `.m` files. Give an object a method
 
 **Subsystems are classes.** A self-contained piece of a screen or system gets its
 own small class (`TacticalMap : SKCropNode`, `TextViewport : SKNode` in
-`Sources/UI/Briefing.m`) rather than a cluster of ivars and methods in its host.
+`sources/ui/Briefing.m`) rather than a cluster of ivars and methods in its host.
 
 **Screens are trees; scenes only bind them.** Every screen, in every game, is a
 tree in `UI/screens/<name>.json` written in the language of
-`Sources/Shared/ScreenTree/ScreenTree.h`: a `Toolbar` of `Button`s and
+`sources/shared/screen-tree/ScreenTree.h`: a `Toolbar` of `Button`s and
 `Readout`s, then `Grid`s and `UniformGrid`s of `List`, `Menu`, `Report` and
 `View` nodes (ARCHITECTURE.md, Screens). A scene builds a `UIScreenView` (a
 `ScreenTreeView` in Arcline) with values for the tree's `"$name"` texts, flags
@@ -228,12 +231,12 @@ option. Touch flight controls, pause included, are the system
 `GCVirtualController`, owned by `Input`; the HUD keeps its readouts clear of it.
 
 **Views draw models; scenes do not choose content.** What a screen shows is a
-plain value built by a function in `Sources/Common/ScreenModels.m` from facts
+plain value built by a function in `sources/common/ScreenModels.m` from facts
 (`PauseMenuModel`, `MainMenuModel`, `ServerListModel`, `LobbyModel`, `MissionListModelMake`, `BriefingMonitorModel`, `DebriefReport`, `MatchReport`), and a view renders it
 (`UIReportView`, `UIListView`, `UIMissionRows`, `UIMonitorHeader`, or the screen's tree bound to it). A scene gathers
 the facts, hands the model to the view and maps the chosen identifier to a
 command. Add a block kind or a model when a screen needs something new and test
-the model in `Tools/UnitChecks.m`. For an explicitly requested review use
+the model in `tools/UnitChecks.m`. For an explicitly requested review use
 `--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar]`
 (add `<width> <height>` for another size and a `.png` path to save the screen instead of showing it).
 
@@ -249,7 +252,7 @@ refreshes after state changes. The shop owns eligibility and checkout rules.
 Follow the same boundaries when a game uses a different presentation. Keep
 product thumbnails independent of UI text and bind atlas cells by stable ID
 so reordering a catalog cannot change the image or purchase target. See
-[Tools/SHOP-ART.md](Tools/SHOP-ART.md) for the atlas workflow.
+[tools/SHOP-ART.md](tools/SHOP-ART.md) for the atlas workflow.
 
 Keep automated coverage in fast unit tests of logic and data. Do not restore
 rendered UI fixture catalogues or long-running integration suites.
@@ -266,9 +269,9 @@ objective-specific fields, UI layouts) are the exception.
 sentences. Each header section opens with what the thing is for. No commented-out
 code, no change logs in comments.
 
-**Platforms.** Code runs on macOS and iOS (`TARGET_OS_IOS`); `Sources/Prefix.h`
-pulls in UIKit or Cocoa. When a build is requested for changes to `App/`,
-`Input/` or platform-conditional code, use the iOS simulator target unless
+**Platforms.** Code runs on macOS and iOS (`TARGET_OS_IOS`); `sources/Prefix.h`
+pulls in UIKit or Cocoa. When a build is requested for changes to `app/`,
+`input/` or platform-conditional code, use the iOS simulator target unless
 the user requests a different destination.
 
 ## Commits
@@ -286,12 +289,12 @@ changed and why.
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Modules, boundaries, data contracts, the frame, threads |
 | [CONSOLE.md](CONSOLE.md) | Commands and cvars |
-| [Games/README.md](Games/README.md) | A game folder's layout and the search path |
+| [games/README.md](games/README.md) | A game folder's layout and the search path |
 | [STORY.md](STORY.md) | The Kestrel Frontier campaign's story |
 | [TODO.md](TODO.md) | Known gaps |
 | [CREDITS.md](CREDITS.md) | Third-party assets and their licences |
 | [TERRAIN-REFERENCES.md](TERRAIN-REFERENCES.md) | Terrain papers and what shipped flight games published |
 | [UI-REFERENCES.md](UI-REFERENCES.md) | The published interface guidance the screen measurements and skin follow |
 | [POST-REFERENCES.md](POST-REFERENCES.md) | The post-process and tree look, what Ace Combat published about theirs, and the bloom in space with its measurements |
-| [Tools/IOS.md](Tools/IOS.md) | Make builds, simulator and local devices |
-| [Tools/NETWORK.md](Tools/NETWORK.md) | LAN configuration and manual device testing |
+| [tools/IOS.md](tools/IOS.md) | Make builds, simulator and local devices |
+| [tools/NETWORK.md](tools/NETWORK.md) | LAN configuration and manual device testing |

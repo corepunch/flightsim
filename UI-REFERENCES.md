@@ -1,8 +1,8 @@
 # Interface references
 
 What the screen layout language and the skin
-(`Sources/Shared/ScreenTree/ScreenTree.h`, `Sources/UI/UISkin.m`,
-`Games/arcline/Sources/Racing/UI/ScreenTree.m`) are measured against. The
+(`sources/shared/screen-tree/ScreenTree.h`, `sources/ui/UISkin.m`,
+`games/arcline/Sources/Racing/UI/ScreenTree.m`) are measured against. The
 games are played on a phone in the hand, on a tablet, and on a Mac or a
 television from across a room, so the measurements have to hold for a fingertip
 and for a screen ten feet away.
@@ -22,7 +22,7 @@ and for a screen ten feet away.
 | The bar reaches the edge | The toolbar's plate and rule span the screen; its controls stay inside the safe area | Microsoft: extend bars and backgrounds to the screen edges, keep interactive elements inside the safe area |
 | Press and disabled states | Toolbar buttons show a pressed state, and a control that cannot be chosen draws at 35% | Apple: always include a press state for a custom button |
 
-The unit checks (`CheckScreenTrees` in `Tools/UnitChecks.m`) hold the toolbar's
+The unit checks (`CheckScreenTrees` in `tools/UnitChecks.m`) hold the toolbar's
 and the menu's numbers: the hit sizes, the text sizes, the order in which labels
 give way, and the frames the solver produces for a 960 x 540 screen and for a
 phone with a safe area.

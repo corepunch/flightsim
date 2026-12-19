@@ -10,10 +10,10 @@ checked-in IDE projects or generation steps, and no build target uploads anythin
 | FlightSim, iOS device | `make ios-device` | `build/iOS/iphoneos-arm64/KestrelFrontier.app` |
 | Kestrel Frontier, Apple TV simulator | `make tvos-simulator` | `build/tvOS/appletvsimulator-<arch>/KestrelFrontier.app` |
 | Kestrel Frontier, Apple TV device | `make tvos-device` | `build/tvOS/appletvos-arm64/KestrelFrontier.app` |
-| Arcline, iOS simulator | `make racing-simulator` | `Games/arcline/build/ios/iphonesimulator-<arch>/Racing.app` |
-| Arcline, iOS device | `make racing-ios` | `Games/arcline/build/ios/iphoneos-arm64/Racing.app` |
-| Arcline, Apple TV simulator | `make racing-tvos-simulator` | `Games/arcline/build/tvos/appletvsimulator-<arch>/Racing.app` |
-| Arcline, Apple TV device | `make racing-tvos` | `Games/arcline/build/tvos/appletvos-arm64/Racing.app` |
+| Arcline, iOS simulator | `make racing-simulator` | `games/arcline/build/ios/iphonesimulator-<arch>/Racing.app` |
+| Arcline, iOS device | `make racing-ios` | `games/arcline/build/ios/iphoneos-arm64/Racing.app` |
+| Arcline, Apple TV simulator | `make racing-tvos-simulator` | `games/arcline/build/tvos/appletvsimulator-<arch>/Racing.app` |
+| Arcline, Apple TV device | `make racing-tvos` | `games/arcline/build/tvos/appletvos-arm64/Racing.app` |
 
 | App Store package | Command | Output |
 | --- | --- | --- |
@@ -41,23 +41,23 @@ For physical devices, `make iphone` and `make ipad` install FlightSim;
 `make racing-iphone` and `make racing-ipad` install Arcline. These are separate,
 explicit local development operations and require a matching profile on the
 Mac. The unsigned app targets alone do not install anything. See
-[local device testing](Tools/IOS.md).
+[local device testing](tools/IOS.md).
 
 ## Distribution
 
 The archive targets follow the direct route in `~/Developer/PUBLISHING.md`
-(section 4b). `Tools/archive.sh` builds the release app, keeps its dSYMs beside
-the package, strips the binaries, and `Tools/sign-distribution.py` signs it with
+(section 4b). `tools/archive.sh` builds the release app, keeps its dSYMs beside
+the package, strips the binaries, and `tools/sign-distribution.py` signs it with
 the keychain's Apple Distribution identity, the installed App Store profile for
 the bundle ID (`PROFILE=path` picks one) and the checked-in entitlements plus the
-identifiers that profile grants. `Tools/stamp-bundle.py` gives every bundle the
+identifiers that profile grants. `tools/stamp-bundle.py` gives every bundle the
 SDK and toolchain keys Xcode writes. An IPA is checked with
 `asc ipa-info --verify-signature`. The Mac package also needs a Mac Installer
 Distribution identity in the keychain; an Xcode cloud-managed certificate has no
 local private key and cannot sign it.
 
 Uploading, attaching a build and submitting stay separate, explicit `asc` steps
-([Tools/APPSTORE.md](Tools/APPSTORE.md)); no Make target or CI job uploads,
+([tools/APPSTORE.md](tools/APPSTORE.md)); no Make target or CI job uploads,
 submits or holds App Store Connect credentials. Kestrel Frontier uses the
 universal app record `6831063163` and bundle ID `com.corepunch.spacefight` on
 iOS, macOS and tvOS. Arcline iOS uses `com.corepunch.arcline`.
@@ -86,9 +86,9 @@ multiplayer against a second device on the local network.
 The TV interface uses a 600-point layout height so text and focus indicators
 take up the same share of the picture at 720p, 1080p and 4K.
 
-The tvOS archive uses the version and build from `Resources/Info-tvOS.plist`.
+The tvOS archive uses the version and build from `resources/Info-tvOS.plist`.
 The TV asset catalog contains the layered icon and Top Shelf images. Regenerate
-these images with `python3 Tools/Art/kestrel-tv-assets.py` and Pillow.
+these images with `python3 tools/art/kestrel-tv-assets.py` and Pillow.
 Use the [Apple TV listing](https://appstoreconnect.apple.com/apps/6831063163/distribution/tvos/version/inflight)
 and the `TV_OS` platform for upload, build attachment, and localized metadata.
 Disclose the gamepad requirement in each description.
@@ -108,7 +108,7 @@ Check that fitted ships and upgrades take effect on the next solo launch.
 ## Arcline on Apple TV
 
 Use the same app record `6837744944` and bundle ID `com.corepunch.arcline` on
-`TV_OS`. The build number is in `Games/arcline/Resources/tvOS-build.txt`, independent
+`TV_OS`. The build number is in `games/arcline/Resources/tvOS-build.txt`, independent
 of the iPhone build. The native TV edition uses an extended gamepad for racing:
 left stick to steer, right trigger for gas, left trigger for brake, A for
 handbrake and Menu to pause. The Siri Remote can navigate menus. Check focus,
@@ -116,13 +116,13 @@ controller pairing and loss, confirm/back, finish and retry, and LAN compatibili
 before submitting. Disclose the controller requirement on the TV listing.
 
 Regenerate the TV icon and Top Shelf images with
-`python3 Games/arcline/Tools/make-tv-assets.py`. Use the original Arcline media
+`python3 games/arcline/Tools/make-tv-assets.py`. Use the original Arcline media
 recipes, with native 1920 × 1080 tvOS captures:
 
 ```sh
 make racing-tvos-simulator
-python3 Tools/Capture/render-racing-preview.py --profile AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
-python3 Tools/Capture/render-racing-store.py --device AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
+python3 tools/capture/render-racing-preview.py --profile AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
+python3 tools/capture/render-racing-store.py --device AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
 ```
 
 The `--tv-layout-draft-simulator` switch renders a 16:9 layout proof from

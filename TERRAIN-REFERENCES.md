@@ -1,7 +1,7 @@
 # Terrain rendering references
 
-Sources behind the procedural terrain in `Plugins/Terrain/Render/Terrain.m` and
-`Resources/Shaders/Terrain*.metal`, and what shipped flight and air-combat games
+Sources behind the procedural terrain in `plugins/terrain/render/Terrain.m` and
+`plugins/terrain/shaders/Terrain*.metal`, and what shipped flight and air-combat games
 have published about their own terrain. The Dawn Patrol flyover experiments at
 the end record what we measured and how to reproduce the comparisons.
 
@@ -42,13 +42,13 @@ the end record what we measured and how to reproduce the comparisons.
   The exporter scales the whole map to `--size`, or writes a window of the
   16 × 16 patch grid; `--size 16384` keeps every source texel, 1024 pixels per
   patch. The second command is the reference to hold generated tiles against.
-  [Overhead exporter](Tools/export-terrain-overhead.py)
+  [Overhead exporter](tools/export-terrain-overhead.py)
 
   ```sh
   cd references/ace-combat-4
-  python3 ../../Tools/export-terrain-overhead.py extracted/terrain/map-001/tiles.png \
+  python3 ../../tools/export-terrain-overhead.py extracted/terrain/map-001/tiles.png \
     extracted/terrain-native/map-001.zip overhead/map-001-overhead-8k.png
-  python3 ../../Tools/export-terrain-overhead.py extracted/terrain/map-001/tiles.png \
+  python3 ../../tools/export-terrain-overhead.py extracted/terrain/map-001/tiles.png \
     extracted/terrain-native/map-001.zip overhead/map-001-hero-native.png \
     --size 16384 --patches 6 4 4 4
   ```

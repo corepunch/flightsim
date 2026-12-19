@@ -8,18 +8,18 @@
 fx/
 .DS_Store
 *.blend1
-Games/*/Art/kit/*.blend
+games/*/Art/kit/*.blend
 
 # Public terrain downloads and the scenery generated from them.
-/Games/crosswind-1944/Terrain/*/ground*.jpg
-/Games/crosswind-1944/Terrain/*/heightmap*.png
-/Games/crosswind-1944/Terrain/*/trees*.png
-!/Games/crosswind-1944/Terrain/Dordogne/trees*.png
-/Games/crosswind-1944/Terrain/*/buildings.json
+/games/crosswind-1944/Terrain/*/ground*.jpg
+/games/crosswind-1944/Terrain/*/heightmap*.png
+/games/crosswind-1944/Terrain/*/trees*.png
+!/games/crosswind-1944/Terrain/Dordogne/trees*.png
+/games/crosswind-1944/Terrain/*/buildings.json
 
 # Harbor runtime maps from district plans and the generated sky texture.
-/Games/harbor-district/Data/Coast/sky.jpg
-/Games/harbor-district/Data/Maps/
+/games/harbor-district/Data/Coast/sky.jpg
+/games/harbor-district/Data/Maps/
 
 # Ignore any local IDE settings; build targets do not use an IDE project.
 xcuserdata/

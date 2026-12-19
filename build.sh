@@ -1,10 +1,10 @@
 #!/bin/zsh
 # Builds KestrelFrontier.app for macOS, iOS or tvOS.
 #
-# Sources/Shared       protocol, flight model, file system and data tables (engine and game)
-# Sources/<module>     the engine: server, client, renderer, UI and the app itself
-# Games/<name>/Game    a game module: all gameplay, behind GameAPI (Sources/Shared/Shared.h)
-# Games/<name>/...     that game's data, levels, campaign and art
+# sources/shared       protocol, flight model, file system and data tables (engine and game)
+# sources/<module>     the engine: server, client, renderer, UI and the app itself
+# games/<name>/Game    a game module: all gameplay, behind GameAPI (sources/shared/Shared.h)
+# games/<name>/...     that game's data, levels, campaign and art
 #
 # GAME picks the game the app starts with. Retail tvOS ships Kestrel Frontier; local prototypes can be built unsigned.
 set -e
@@ -14,7 +14,7 @@ log() {
     printf '[build +%ss] %s\n' "$SECONDS" "$*"
 }
 
-source Tools/flight-packs.sh
+source tools/flight-packs.sh
 select_game
 game_dir=${game_dirs[$game_id]}
 export GAMES=$game_id
@@ -63,7 +63,7 @@ else
     make -j "$jobs" all GAME="$GAME"
 fi
 
-python3 Tools/terrain-assets.py ${=GAMES}
+python3 tools/terrain-assets.py ${=GAMES}
 if [[ -z $platform && $game_id == HarborDistrict ]]; then
     installed_app=$APP
     staging=$(mktemp -d build/.harbor-bundle.XXXXXXXX)
@@ -78,14 +78,14 @@ if [[ -n $platform ]]; then
     bundle_resources=$APP
     mkdir -p "$APP"
     cp "$mobile_native/KestrelFrontier" "$APP/"
-    cp Resources/Info-iOS.plist "$APP/Info.plist"
+    cp resources/Info-iOS.plist "$APP/Info.plist"
     info_plist=$APP/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json "[\"$platform_name\"]" "$info_plist"
     plutil -insert MinimumOSVersion -string 16.0 "$info_plist"
     icon_info=$mobile/$game_id-AppIcon-Info.plist
     if [[ $platform == appletv* ]]; then
         for key in CFBundleShortVersionString CFBundleVersion; do
-            value=$(plutil -extract "$key" raw -o - Resources/Info-tvOS.plist)
+            value=$(plutil -extract "$key" raw -o - resources/Info-tvOS.plist)
             plutil -replace "$key" -string "$value" "$info_plist"
         done
         for key in LSRequiresIPhoneOS UIRequiresFullScreen UISupportedInterfaceOrientations UILaunchScreen; do
@@ -94,11 +94,11 @@ if [[ -n $platform ]]; then
         plutil -replace UIDeviceFamily -json '[3]' "$info_plist"
         plutil -insert GCSupportsControllerUserInteraction -bool YES "$info_plist"
         plutil -insert GCSupportedGameControllers -json '[{"ProfileName":"ExtendedGamepad"}]' "$info_plist"
-        mobile_icons=Games/kestrel-frontier/Art/TVAssets.xcassets
+        mobile_icons=games/kestrel-frontier/Art/TVAssets.xcassets
         app_icon='App Icon & Top Shelf Image'
     else
         mobile_icons="$game_dir/Art/Assets.xcassets"
-        [[ -d "$mobile_icons" ]] || mobile_icons=Resources/Assets.xcassets
+        [[ -d "$mobile_icons" ]] || mobile_icons=resources/assets.xcassets
         app_icon=AppIcon
     fi
     xcrun --sdk "$platform" actool --compile "$PWD/$APP" --platform "$platform" \
@@ -110,7 +110,7 @@ else
     mkdir -p "$APP/Contents/MacOS" "$bundle_resources"
     native=build/Native$game_suffix
     cp "$native/KestrelFrontier" "$APP/Contents/MacOS/"
-    cp Resources/Info.plist "$APP/Contents/"
+    cp resources/Info.plist "$APP/Contents/"
     info_plist=$APP/Contents/Info.plist
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info_plist"
     if [[ $game_id == HarborDistrict ]]; then
@@ -119,16 +119,16 @@ else
         plutil -replace CFBundleExecutable -string "$launcher" "$info_plist"
     fi
     game_icon="$game_dir/Art/AppIcon.icns"
-    [[ -f "$game_icon" ]] || game_icon=Resources/AppIcon.icns
+    [[ -f "$game_icon" ]] || game_icon=resources/AppIcon.icns
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
-/bin/zsh Tools/bundle-resources.sh "$bundle_resources" build
+/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
 plutil -replace FSDefaultGame -string "$game_id" "$info_plist"
 locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)
 if [[ -n $locales ]]; then
     plutil -replace CFBundleLocalizations -json "$locales" "$info_plist"
 fi
-python3 Tools/stamp-bundle.py "$APP" "${platform:-macosx}"
+python3 tools/stamp-bundle.py "$APP" "${platform:-macosx}"
 if [[ $game_id != KestrelFrontier ]]; then
     game_title=$(plutil -extract title raw -o - "$game_dir/game.json")
     plutil -replace CFBundleName -string "$game_title" "$info_plist"
@@ -141,7 +141,7 @@ if [[ $game_id != KestrelFrontier ]]; then
 fi
 if [[ $1 == iphone || $1 == ipad || $1 == appletv ]]; then
     log "Signing and deploying $APP"
-    python3 Tools/deploy-ios.py "$1" "$APP"
+    python3 tools/deploy-ios.py "$1" "$APP"
 elif [[ $platform == iphoneos || $platform == appletvos ]]; then
     log "Built an unsigned device app; sign with an Apple Development identity and provisioning profile before installing."
 else

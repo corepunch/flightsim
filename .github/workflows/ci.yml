@@ -28,5 +28,5 @@ jobs:
       - name: Test
         if: matrix.game == 'kestrel-frontier'
         run: |
-          python3 -I Tools/test_package_selection.py
-          ./Tools/run-unit-checks.sh
+          python3 -I tools/test_package_selection.py
+          ./tools/run-unit-checks.sh
