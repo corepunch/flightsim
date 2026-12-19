@@ -55,7 +55,8 @@ for record in records:
     path = photos/record['file']
     assert path.is_file(), path
     with Image.open(path) as image:
-        assert image.format == 'JPEG' and max(image.size) == 512, path
+        full_front = record in fronts or record['role'] in ('civic','church','pub','industrial')
+        assert image.format == 'JPEG' and max(image.size) == (1024 if full_front else 512), path
         if record not in fronts:
             continue
         photo = image.convert('L')
