@@ -53,8 +53,9 @@ MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MISSION_SOURCES
 game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
-swift_sources = $(wildcard Games/$(1)/Swift/*.swift)
-swift_headers = $(wildcard Games/$(1)/Swift/*.h) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
+swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/))
+swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
+swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)
 MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/lib$(GAME).a)
 MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(NATIVE)/games/$(GAME)-Swift.h)
@@ -82,7 +83,7 @@ $(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $
 
 # Keep the module intact for Swift dependency tracking. The driver batches
 # changed files, then archives exactly the current source list for the linker.
-$(NATIVE)/games/lib$(GAME).a: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) $(wildcard Games/$(GAME)/Swift) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
+$(NATIVE)/games/lib$(GAME).a: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) $(call swift_dirs,$(GAME)) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
 	@printf '  Compiling Swift game %s\n' '$(GAME)'
 	@python3 Tools/swift-output-map.py "$(@D)/Swift" $(call swift_sources,$(GAME))
 	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -parse-as-library -module-name $(GAME) \

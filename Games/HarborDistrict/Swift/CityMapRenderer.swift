@@ -303,7 +303,7 @@ private final class HousingStream {
             requested = levels
         }
 
-        func install(_ geometry: RegionalGeometry,_ palette: [SCNMaterial]) {
+        func install(_ geometry: BuildingGenerator.Output,_ palette: [SCNMaterial]) {
             node.childNodes.forEach { $0.removeFromParentNode() }
             for mesh in [geometry.shell,geometry.upper,geometry.street].compactMap({ $0 }) {
                 node.addChildNode(mesh.node(palette))
@@ -324,7 +324,7 @@ private final class HousingStream {
         let plans: [RegionalBuilding]
         let levels: [BuildingDetail]
         let broken: WindowDamage.Broken
-        private(set) var result: RegionalGeometry?
+        private(set) var result: BuildingGenerator.Output?
 
         init(_ plans: [RegionalBuilding],_ levels: [BuildingDetail],_ broken: WindowDamage.Broken) {
             self.broken = broken
@@ -333,7 +333,7 @@ private final class HousingStream {
         }
 
         override func main() {
-            if !isCancelled { result = RegionalGeometry(plans,levels:levels,broken:broken,garages:HousingStream.garages) }
+            if !isCancelled { result = BuildingGenerator.generate(plans,levels:levels,broken:broken,garages:HousingStream.garages) }
         }
     }
 
@@ -367,7 +367,7 @@ private final class HousingStream {
         // skyline textures while a second copy queues on the workers.
         cell.measure(eye)
         if cell.requested.contains(.close) { cell.levels = cell.requested }
-        cell.install(RegionalGeometry(plans,levels:cell.levels,broken:broken[key] ?? [:],garages:Self.garages),palette)
+        cell.install(BuildingGenerator.generate(plans,levels:cell.levels,broken:broken[key] ?? [:],garages:Self.garages),palette)
         parent.addChildNode(cell.node)
         cells[key] = cell
         lastEye = nil
