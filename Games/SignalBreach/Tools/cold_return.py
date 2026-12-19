@@ -63,6 +63,29 @@ def expand(plan):
     def band(z):
         return next(r for r in deck if r[1]<=z<=r[3])
 
+    # Assign skins before folding. Subdivide only the visible coplanar
+    # floor faces; the gameplay reference slabs keep their original bounds.
+    skins=[(bridge,"bridgeFloor")]
+    for passage in plan["passages"]:
+        if "floor" in passage:
+            a,b=passage["opening"]
+            f,n=passage["interval"]
+            skins.append(([a,f,b,n],passage["floor"]))
+
+    def tile_floor(x,z,X,Z):
+        cuts={z,Z,*(f for f,_ in plan["floorBands"] if z<f<Z)}
+        for (_,f,_,n),_ in skins:
+            cuts.update(t for t in (f,n) if z<t<Z)
+        cuts=sorted(cuts)
+        for f,n in zip(cuts,cuts[1:]):
+            middle=(f+n)*.5
+            name=next(role for low,role in plan["floorBands"] if middle>=low)
+            across=sorted({x,X,*(u for (a,b,A,B),_ in skins if b<=middle<=B for u in (a,A) if x<u<X)})
+            for a,b in zip(across,across[1:]):
+                centre=(a+b)*.5
+                role=next((role for (p,q,P,Q),role in skins if p<=centre<=P and q<=middle<=Q),name)
+                box(role,(a,f,b,n),-.28,0)
+
     for L,F,R,N in floor_deck:
         cuts=sorted({F,N,*(v for a in wells for v in (a[1],a[3]) if F<v<N)})
         for z,Z in zip(cuts,cuts[1:]):
@@ -70,9 +93,9 @@ def expand(plan):
             for a,b,A,B in sorted(wells):
                 if b<=z and Z<=B:
                     if not L<a<A<R or a<x: raise ValueError("Grates must fit inside the deck without overlaps")
-                    box("floor",(x,z,a,Z),-.28,0)
+                    tile_floor(x,z,a,Z)
                     x=A
-            box("floor",(x,z,R,Z),-.28,0)
+            tile_floor(x,z,R,Z)
         # The reference deck follows the real footprint, including under grates.
         collision([L,-.30,F,R,0,N],False)
     for L,F,R,N in deck:
@@ -312,7 +335,12 @@ def expand(plan):
         aimed(x,h+.14,z,tx,tz,warm,f.get("intensity",760 if warm else 930),f.get("range",7.8))
     # Extraction steps and a cyan receiving pad are distinct from the gate threshold.
     x,z=plan["extraction"]
-    box("tread",(x-1.6,z-.77,x+1.6,z+.77),0,.028)
+    half=.77
+    # One square chart keeps the original concentric artwork round, with
+    # matching apron wings across the old 3.2 m by 1.54 m pad footprint.
+    box("liftFloor",(x-half,z-half,x+half,z+half),0,.028,fit=True)
+    for a,b in ((x-1.6,x-half),(x+half,x+1.6)):
+        box("recoveryFloor",(a,z-half,b,z+half),0,.028)
     # Backlit shutter and light wells are visible from the final advance; no
     # obstruction is added between the player, threshold and extraction pad.
     F=deck[-1][1]

@@ -104,7 +104,13 @@ After the first U-turn, a mandatory 6.25 m bridge crosses the recessed
 reactor. Open side wells, cage rails, and a real grated band reveal the
 cyan core and under-deck collar. Contact geometry blocks the pit edges;
 the renderer does not fill them with a fake floor.
-The last approach ends against blue backlight at the marked recovery lift. Andromeda deck plates, recessed alpha-cutout cartridges and
+The last approach ends against blue backlight at the marked recovery lift.
+The private floor palette distinguishes pressure plates, ribbed intake
+decks, a rust-orange bypass, perforated bridge tread, heavy reactor
+panels, and framed recovery plates. The lift gets one square-mapped
+circular target, not a repeating decal. Floor material seams are
+coplanar and independent of collision.
+ Andromeda deck plates, recessed alpha-cutout cartridges and
 blue/amber practicals are combined with original [wayfinding](Environment/ColdReturn/Signage).
 The open camera side and the clear ground routes keep the existing
 angled overhead camera and actor scale.

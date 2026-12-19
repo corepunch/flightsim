@@ -67,6 +67,10 @@ def reachable(start,goal,radius,barriers=()):
     return False
 
 
+def is_walk_surface(row):
+    return row[0].startswith("andromeda-floor/") and row[1]=="box" and row[6]==0
+
+
 class ColdReturn(unittest.TestCase):
     def test_native_route_requires_finite_gate_planes_and_reversed_middle_leg(self):
         route=world["route"]
@@ -101,7 +105,7 @@ class ColdReturn(unittest.TestCase):
             self.assertFalse(blocked(turns[k],turns[k],titan))
         for x,z in [(15,-15),(44,-15)]:
             self.assertFalse(inside((x,z)))
-        for _,_,x,y,z,X,Y,Z in (r for r in world["art"] if r[:2]==[plan["materials"]["floor"],"box"]):
+        for _,_,x,y,z,X,Y,Z in (r for r in world["art"] if is_walk_surface(r)):
             self.assertTrue(any(L<=x<X<=R and F<=z<Z<=N for L,F,R,N in deck))
         cap=4*int(re.search(r"BreachObstacleCount = (\d+)",header)[1])
         self.assertTrue(all(0<len(nav_corners(r))<cap for r in (.48,.58,.73,titan)))
@@ -233,6 +237,30 @@ class ColdReturn(unittest.TestCase):
                     self.assertGreater(t-u*math.sin(angle)+v*math.cos(angle),z)
                     self.assertLess(t-u*math.sin(angle)+v*math.cos(angle),Z)
 
+    def test_floor_variety_covers_full_rooms_and_fitted_lift(self):
+        surface_area={}
+        for row in world["art"]:
+            if is_walk_surface(row):
+                name,_,x,_,z,X,_,Z=row
+                surface_area[name]=surface_area.get(name,0)+(X-x)*(Z-z)
+        prefix="andromeda-floor/"
+        floors=["pressure","intake","warm-bypass","bridge","reactor","recovery"]
+        self.assertEqual(set(surface_area),{prefix+k for k in floors})
+        self.assertTrue(all(surface_area[prefix+k]>30 for k in floors))
+        self.assertTrue(all(surface_area[prefix+k]>150 for k in ("pressure","intake","reactor","recovery")))
+        deck_area=sum((R-L)*(N-F) for L,F,R,N in world["deck"])
+        grate_area=sum((R-L)*(N-F) for L,F,R,N in plan["grates"])
+        grate_area+=.62*(world["bridge"][3]-world["bridge"][1]-.64)
+        self.assertAlmostEqual(sum(surface_area.values()),deck_area-grate_area,places=5)
+        L,F,R,N=world["bridge"]
+        for row in world["art"]:
+            if row[0]==prefix+"bridge":
+                self.assertTrue(L<=row[2]<row[5]<=R and F<=row[4]<row[7]<=N)
+        target,=filter(lambda r:r[0]==prefix+"lift",world["art"])
+        self.assertEqual(target[1],"fit")
+        self.assertAlmostEqual(target[5]-target[2],target[7]-target[4])
+        self.assertAlmostEqual(target[6],.028)
+
     def test_art_envelope_signs_and_grate_voids(self):
         self.assertLess(len(world["art"]),1024)
         self.assertTrue(all(row[5]>row[3] and row[6]>0 for row in world["art"] if row[1]=="drum"))
@@ -244,7 +272,7 @@ class ColdReturn(unittest.TestCase):
         # Original lock grate is on the first leg; the bridge grate is checked separately.
         for x,z,X,Z in plan["grates"][:2]:
             x=(x+X)/2
-            deck=[row for row in world["art"] if row[:2]==[plan["materials"]["floor"],"box"]]
+            deck=[row for row in world["art"] if is_walk_surface(row)]
             self.assertFalse(any(row[2]<x<row[5] and row[4]<(z+Z)/2<row[7] for row in deck))
             bars=[row for row in world["art"] if row[:2]==[plan["materials"]["grate"],"box"]
                   and row[2]<x<row[5] and z<row[4]<Z]

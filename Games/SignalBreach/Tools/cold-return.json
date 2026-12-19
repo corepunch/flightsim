@@ -21,7 +21,13 @@
   "arrival": [0, 10],
   "extraction": [0, -74.7],
   "materials": {
-    "floor": "industrial/deck",
+    "pressureFloor": "andromeda-floor/pressure",
+    "intakeFloor": "andromeda-floor/intake",
+    "warmFloor": "andromeda-floor/warm-bypass",
+    "bridgeFloor": "andromeda-floor/bridge",
+    "reactorFloor": "andromeda-floor/reactor",
+    "recoveryFloor": "andromeda-floor/recovery",
+    "liftFloor": "andromeda-floor/lift",
     "grate": "industrial/grate",
     "well": "industrial/foundry",
     "bulkhead": "industrial/oxide",
@@ -36,6 +42,13 @@
     "conduit": "industrial/skirting",
     "orange": "industrial/ochre"
   },
+  "floorBands": [
+    [-6.38, "pressureFloor"],
+    [-28.58, "intakeFloor"],
+    [-49.4, "reactorFloor"],
+    [-77, "recoveryFloor"]
+  ],
+  "turnFloors": ["intakeFloor", "recoveryFloor"],
   "sectors": [
     {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-8, -3], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
     {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[3.23, -29.86], [7.28, -29.86], [3.95, -36.2]], "sign": "intake", "signSize": [3.8, 0.72], "signAt": [-2.8, 2.64, -14.31]},
@@ -61,7 +74,7 @@
   ],
   "passages": [
     {"name": "airlock throat", "interval": [3.95, 10.1], "opening": [-2.78, 2.69], "ribs": [4.1, 7.1, 10.0], "warm": false},
-    {"name": "warm bypass", "interval": [-22.4, -15.0], "opening": [-0.95, 4.12], "ribs": [-21.9, -19.4, -16.3], "warm": true}
+    {"name": "warm bypass", "interval": [-22.4, -15.0], "opening": [-0.95, 4.12], "ribs": [-21.9, -19.4, -16.3], "warm": true, "floor": "warmFloor"}
   ],
   "fixtures": [
     {"at": [-2.67, 7], "aim": [0.5, 5], "height": 1.08, "warm": false},

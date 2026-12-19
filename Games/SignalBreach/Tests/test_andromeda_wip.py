@@ -35,7 +35,10 @@ class AndromedaWIP(unittest.TestCase):
         tiles=re.search(r'NSArray \*tiles\s*=\s*@\[(.*?)\];',source,re.S)[1]
         aliases=set(re.findall(r'@"([^"]+)"',tiles))-{"liquids/coolant"}
         aliases.update(k+"-emit" for k in list(aliases) if k.startswith("lights/"))
-        self.assertEqual(aliases,set(kit.files()))
+        self.assertEqual(aliases,set(kit.files())-set(kit.DECKS))
+        self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
+        self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
+        self.assertIn('if ([role hasPrefix:@"andromeda-floor/"]) palette[role]=DepotTextureMaterial',source)
 
     def test_allowlisted_tiles_emission_and_cutouts_publish_together(self):
         with tempfile.TemporaryDirectory() as temp:

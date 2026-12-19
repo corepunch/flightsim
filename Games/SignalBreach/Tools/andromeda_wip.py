@@ -33,6 +33,15 @@ BASE = {
     "industrial/skirting": "trim/ubase_cable2b",
     "industrial/ceramic": "walls/ubase6",
 }
+DECKS = {
+    "andromeda-floor/pressure": "floors/u_floor_pan1",
+    "andromeda-floor/intake": "floors/u_floor_trimmed",
+    "andromeda-floor/warm-bypass": "floors/u_floor_gr8_3",
+    "andromeda-floor/bridge": "floors/u_floor_gr8_2",
+    "andromeda-floor/reactor": "floors/u_floor_pan5",
+    "andromeda-floor/recovery": "floors/u_floor3_plat1",
+    "andromeda-floor/lift": "floors/u_floor_pad1",
+}
 LIGHTS = {
     "lamp-cyan": ("u_lamplong1_blue", "u_lamplong1_blue_blend"),
     "lamp-amber": ("u_trlightline_or", "u_trlightline2_or_blend"),
@@ -47,7 +56,7 @@ CELLS = ("grates/u_gr8_13.tga", "grates/u_gr8_4.tga",
 
 
 def files():
-    roles = {k: v+".jpg" for k,v in BASE.items()}
+    roles = {k: v+".jpg" for k,v in (BASE|DECKS).items()}
     for role, (base, mask) in LIGHTS.items():
         roles["lights/"+role] = "lights/"+base+".jpg"
         roles["lights/"+role+"-emit"] = "lights/"+mask+".jpg"

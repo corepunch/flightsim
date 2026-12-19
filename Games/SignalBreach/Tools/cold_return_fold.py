@@ -84,7 +84,7 @@ def folded(plan, level):
         if left[2]>=right[0]: raise ValueError("Parallel decks need a physical gap")
         level["deck"].append([left[0],z,right[2],Z])
         turn_centers.append([(left[2]+right[0])*.5,(z+Z)*.5])
-        landing_box("floor",left[0],z,right[2],Z,-.32,0,True)
+        landing_box(plan["turnFloors"][i],left[0],z,right[2],Z,-.32,0,True)
         landing_box("bulkhead",left[0]-.43,z,left[0],Z,-.31,1.58,True)
         landing_box("bulkhead",right[2],z,right[2]+.43,Z,-.31,1.32,True)
         z0,z1=(z-.42,z) if side<0 else (Z,Z+.42)

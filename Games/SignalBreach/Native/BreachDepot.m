@@ -128,7 +128,7 @@ NSDictionary *BreachDepotStudyPlan(void) {
     return result;
 }
 
-static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *tiles) {
+static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *tiles, NSArray *art) {
     NSURL *root=DepotStudyRoot();
     NSData *manifest=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"materials.json"]];
     id spec=manifest?[NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL]:nil;
@@ -138,6 +138,11 @@ static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *til
         if (!role.length || [role hasPrefix:@"liquids/"]) continue;
         [required addObject:role];
         if ([role hasPrefix:@"lights/"]) [required addObject:[role stringByAppendingString:@"-emit"]];
+    }
+    for (id row in art) {
+        if (![row isKindOfClass:NSArray.class] || ![row count]) continue;
+        id name=row[0];
+        if ([name isKindOfClass:NSString.class] && [name hasPrefix:@"andromeda-floor/"]) [required addObject:name];
     }
     NSMutableDictionary *urls=[NSMutableDictionary dictionary];
     for (NSString *role in required) {
@@ -581,7 +586,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     NSDictionary *study=nil;
 #if TARGET_OS_SIMULATOR && TARGET_OS_IOS
     if (plan) {
-        study=DepotStudyURLs(tiles);
+        study=DepotStudyURLs(tiles,JSONArray(plan,@"art"));
         if (!study) {
             NSLog(@"SignalBreach: Andromeda WIP requested but missing/incomplete; stage it into this simulator data container.");
             return nil;
@@ -652,6 +657,8 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
 #if TARGET_OS_SIMULATOR && TARGET_OS_IOS
     if (plan) {
         palette[@"industrial/service-panels"]=DepotServiceSheet(study[@"industrial/service-panels"]);
+        for (NSString *role in study)
+            if ([role hasPrefix:@"andromeda-floor/"]) palette[role]=DepotTextureMaterial(role,0x34434a,0,study);
         if (!DepotBuildStudy(_node,plan,palette)) return nil;
         _node.name=@"Cold Return / Service deck";
         NSArray *gates=JSONArray(plan[@"route"],@"gates");
