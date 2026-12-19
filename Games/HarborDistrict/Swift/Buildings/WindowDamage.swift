@@ -88,8 +88,3 @@ extension WindowDamage.Hit {
         }
     }
 }
-
-/// The game and its tools resolve the same packaged catalogue.
-enum LCBuildingResources {
-    static let directory = try! HarborData.dataDirectory().appendingPathComponent("Architecture",isDirectory:true)
-}

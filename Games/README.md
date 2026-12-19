@@ -169,7 +169,7 @@ and an optional gable profile. The renderer extrudes the plans once at map
 load against the same height grid it uses for trees. Roofs take their base
 color from `ground.jpg` and add a repeating tile texture aligned with the
 ridge. Walls use shared masonry and window textures with limestone and
-plaster tints. The 64 × 64 textures are in `Resources/Terrain/Buildings`.
+plaster tints. The 64 × 64 textures are in `Plugins/Buildings/Textures/Flight`.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,

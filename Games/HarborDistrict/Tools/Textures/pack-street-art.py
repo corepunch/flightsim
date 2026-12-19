@@ -5,7 +5,7 @@ from random import Random
 from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path("/System/Library/Fonts/Supplemental")
-OUTPUT = Path(__file__).resolve().parents[2] / "Data/Architecture/street-art.png"
+OUTPUT = Path(__file__).resolve().parents[4] / "Plugins/Buildings/Textures/Architecture/street-art.png"
 
 # Each hand sets its own baseline, tilt, ink, halo, upper and lower colours.
 PIECES = [

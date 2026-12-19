@@ -456,7 +456,7 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     NSURL *map = [NSURL fileURLWithPath:@"Games/Crosswind1944/Terrain/Dordogne/map.json"];
     const float fogEnd = 5300;
-    NSURL *buildingTextures = [NSURL fileURLWithPath:@"Resources/Terrain/Buildings" isDirectory:YES];
+    NSURL *buildingTextures = [NSURL fileURLWithPath:@"Plugins/Buildings/Textures/Flight" isDirectory:YES];
     SCNNode *ground = TerrainMapNode(map, buildingTextures, YES, fogEnd, simd_normalize(kSun), device);
     if (!ground) return;
     SCNScene *scene = [SCNScene scene];

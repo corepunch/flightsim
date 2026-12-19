@@ -7,7 +7,8 @@ import re
 from PIL import Image, ImageChops, ImageStat
 
 game = Path(__file__).resolve().parents[1]
-folder = game/'Data/Architecture'
+kit = game.parents[1]/'Plugins/Buildings'
+folder = kit/'Textures/Architecture'
 # Checksums of the shipping 512 px JPEGs derived from the credited Poly Haven maps.
 originals = {
     'concrete_floor_02': 'c69f4678b8152ceafb01412e8891bbeb',
@@ -119,7 +120,7 @@ with Image.open(folder/'shop-signs.jpg') as im:
             prints.add(md5(tile.tobytes()).digest())
     assert len(prints)==112
 
-with Image.open(folder/'panes.jpg') as im, Image.open(game/'Art/BuildingSheets/windows.png') as sheet:
+with Image.open(folder/'panes.jpg') as im, Image.open(kit/'Art/BuildingSheets/windows.png') as sheet:
     assert sheet.size==(1024,1024)
     assert im.size == (512,512)
     windows = set()
@@ -149,14 +150,14 @@ print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(catalog['facades'])
 
 projection = (game/'Swift/RoomProjection.swift').read_text()
 assert 'ArchitecturePhotos.building("rooms.jpg")' in projection
-assert 'Data/Environment/' in projection
+assert 'LCBuildingResources.textures)/Environment/' in projection
 with Image.open(folder/'rooms.jpg') as image:
     assert image.size == (512,512)
     for cell in range(32):
         x,y = cell%4*128, cell//4*64
         assert min(ImageStat.Stat(image.crop((x,y,x+128,y+64))).stddev) > 1, cell
 for side in ('px','nx','py','ny','pz','nz'):
-    with Image.open(game/'Data/Environment'/(side+'.png')) as face:
+    with Image.open(kit/'Textures/Environment'/(side+'.png')) as face:
         assert face.size == (256,256)
         face.verify()
 print("PASS: 32 room cells and 6 reflection faces.")

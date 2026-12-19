@@ -6,7 +6,7 @@ import numpy as np
 import shapely as geo
 from shapely.ops import substring
 
-from city import DATA
+from city import ARCHITECTURE
 from city.buildings.facades import DistrictBuildings
 from city.buildings.garages import Bay, garage_bays
 from city.buildings.parcels import parcels, verify_footprints
@@ -276,5 +276,5 @@ def cook(path,output):
     layers = dict(poi=[],landuse=survey.landuse,water=[])
     compiler = DistrictBuildings(city,layers,[(g,t['highway']) for g,t in lines],survey,patches,bays=bays)
     compiler.compile(output,volumes)
-    compiler.atlas.bake(DATA/'Architecture/panes.jpg',output/'street-windows.jpg')
+    compiler.atlas.bake(ARCHITECTURE/'panes.jpg',output/'street-windows.jpg')
     write_terrain(output,city,volumes,patches,ArcadePavement(compiler.arcades),ramps,sections.wear())

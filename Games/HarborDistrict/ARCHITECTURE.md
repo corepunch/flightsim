@@ -213,7 +213,7 @@ start in `Games/HarborDistrict`.
 | Characters, clothing and motion | [Characters/cook-mixamo-cast.py](Tools/Characters/cook-mixamo-cast.py) builds meshes with [character_art.py](Tools/Characters/character_art.py) and writes USD with [mixamo_format.py](Tools/Characters/mixamo_format.py). | [check-head-mesh.py](Tests/check-head-mesh.py), [check-mixamo-package.py](Tests/check-mixamo-package.py) |
 | Street furniture, foliage and piers | [Props/pack_street_props.py](Tools/Props/pack_street_props.py) and the other mesh packers read [Scener prefabs](Tools/Scener/prefabs). | [check-prop-bakes.py](Tests/check-prop-bakes.py) |
 | Facades and ground textures | [Textures](Tools/Textures) contains the [door packer](Tools/Textures/pack-doors.py), [sheet importer](Tools/Textures/import-building-sheets.py) and [street surfaces](Tools/Textures/cook-street-block.py). | `Tests/check.sh assets` for façade art, `Tests/check.sh survey` for terrain |
-| Building sheets and resolution | [pack](Tools/Textures/pack-building-facades.py) splits [nine masters](Art/BuildingSheets) and writes [catalog.json](Data/Architecture/catalog.json). [ArchitectureCatalog.file](../../Plugins/Buildings/src/RegionalFacades.swift) fixes the building texture directory. | `Tests/check.sh assets` |
+| Building sheets and resolution | [pack](Tools/Textures/pack-building-facades.py) splits [source sheets](../../Plugins/Buildings/Art/BuildingSheets) and writes [catalog.json](../../Plugins/Buildings/Textures/Architecture/catalog.json). [ArchitectureCatalog.file](../../Plugins/Buildings/src/RegionalFacades.swift) fixes the building texture directory. | `Tests/check.sh assets` |
 | Cars, buses and trains | [Vehicles/cook-vehicles.py](Tools/Vehicles/cook-vehicles.py) reads [lineup profiles](Tools/Vehicles/VehicleSource/Lineup.json). | Run `python3 -B Tests/check-panel-sedan.py` with the same Python as [cook-vehicles.sh](Tools/Vehicles/cook-vehicles.sh). |
 | Quest packs | [Quests/cook-quests.sh](Tools/Quests/cook-quests.sh) compiles [quest scripts](QUESTS.md). | [check-quest-authoring.sh](Tests/check-quest-authoring.sh) |
 | Terrain, streets, buildings and rail | [Smena.json](Maps/Smena.json) feeds [district.cook](Tools/city/district.py). | [Small geometry cases](Tests/check-survey-square.py) and `Tests/check.sh district` |
@@ -416,11 +416,11 @@ for the mixed opening, triangle winding and shading checks in
 [GlassTests](Tests/GlassTests.swift).
 
 For **building façade textures**, [ArchitectureCatalog.file](../../Plugins/Buildings/src/RegionalFacades.swift)
-resolves every building image directly in [Data/Architecture](Data/Architecture).
+resolves every building image directly in [architecture textures](../../Plugins/Buildings/Textures/Architecture).
 [ArchitecturePhotos.building](Swift/CityScenery.swift) loads fitted photos at full
 resolution. [RoomProjection.glass](Swift/RoomProjection.swift) uses the six
-reflection faces in [Data/Environment](Data/Environment).
-The [catalogue](Data/Architecture/catalog.json) records dimensions, JPEG quality
+reflection faces in [environment textures](../../Plugins/Buildings/Textures/Environment).
+The [catalogue](../../Plugins/Buildings/Textures/Architecture/catalog.json) records dimensions, JPEG quality
 where known, window pixels and ordered choices by building use. Its grid
 measurements drive the wall, glazing and hit tests.
 

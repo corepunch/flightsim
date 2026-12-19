@@ -18,7 +18,7 @@ for region in regions:
     magic, x, z, *sizes = struct.unpack_from('<4sii100I',plans)
     assert magic == b'VBP6' and (x,z) == (-500,-500)
     assert len(plans) == 412+sum(sizes) and sum(s>0 for s in sizes)>50
-architecture = root/'Architecture'
+architecture = root.parents[2]/'Plugins/Buildings/Textures/Architecture'
 assert not list(architecture.rglob('finishes.json'))
 # Loose photos stay in the texture cache. The project owns the calibrated sheets.
 assert not any((root.parent/'Art/Facades').rglob('*.png')), "Loose façade sources belong in the texture cache"
@@ -164,7 +164,7 @@ for row,bay in zip(bays,catalog['bays']):
     else:
         assert bay['opening']==opening and 'glass' not in bay and 'aspect' not in bay, bay
 assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
-for region,name,cols,rows in [(root/"Architecture","doors",4,4)] + [(r,"street-windows",16,32) for r in regions]:
+for region,name,cols,rows in [(architecture,"doors",4,4)] + [(r,"street-windows",16,32) for r in regions]:
     with Image.open(region/(name+'.jpg')) as image:
         w,h = image.width//cols,image.height//rows
         assert image.size==(cols*w,rows*h)

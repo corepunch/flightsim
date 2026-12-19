@@ -42,7 +42,7 @@ metres east and south of the centre. The generator needs no external map data.
 
 ## Choose the street character
 
-Use [façade photos](Data/Architecture) for upper floors and
+Use [façade photos](../../Plugins/Buildings/Textures/Architecture) for upper floors and
 [storefront photos](Art/Storefronts/README.md) at street level.
 [FacadeImage.choices](../../Plugins/Buildings/src/RegionalFacades.swift) groups window
 grids by building use. [StorefrontPhoto](../../Plugins/Buildings/src/StorefrontPhoto.swift)

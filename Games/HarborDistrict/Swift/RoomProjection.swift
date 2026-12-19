@@ -30,7 +30,7 @@ enum RoomProjection {
         m.transparencyMode = .aOne
         m.writesToDepthBuffer = false
         let images = ["px", "nx", "py", "ny", "pz", "nz"].map {
-            ArchitecturePhotos.require("Games/HarborDistrict/Data/Environment/\($0).png")
+            ArchitecturePhotos.require("\(LCBuildingResources.textures)/Environment/\($0).png")
         }
         let map = SCNMaterialProperty(contents: images)
         map.mipFilter = .linear

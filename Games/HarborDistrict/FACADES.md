@@ -5,14 +5,14 @@
 to exposed wall runs. See the [district plan](STREETS.md) for the plans.
 Four blind wall panels use Scouser’s [CC0 Free Urban Textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts).
 
-The currently disabled interior art is `Data/Architecture/rooms.jpg`, a 512 px
+The currently disabled interior art is `../../Plugins/Buildings/Textures/Architecture/rooms.jpg`, a 512 px
 square version of the project's generated perspective study. Each of its
 32 cells measures 128 by 64 pixels. The unused room shader uses the measured rear-wall
 corners to project each cell over five surfaces. It uses the original
 627-pixel calibration grid before normalization. The sheet is original
 generated artwork, separate from the CC0 exterior photographs.
 
-The six 256 px `Data/Environment/{px,nx,py,ny,pz,nz}.png` files are a static
+The six 256 px `../../Plugins/Buildings/Textures/Environment/{px,nx,py,ny,pz,nz}.png` files are a static
 environment capture from a Harbor District intersection with moving objects
 hidden. One sample follows the reflected view vector. Sky visibility attenuates
 its radiance independently of the angle-dependent opacity. This approximates
@@ -53,7 +53,7 @@ whole map. The original game textures are references only and are not shipped.
 
 ## Exterior sources
 
-`Data/Architecture` includes 512 px versions of the following 1K JPG diffuse downloads
+`../../Plugins/Buildings/Textures/Architecture` includes 512 px versions of the following 1K JPG diffuse downloads
 under their asset IDs. [Poly Haven licenses the assets as CC0](https://polyhaven.com/license).
 For each ID the download is
 `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`;
@@ -69,23 +69,23 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 
 ## Harbor District building sheets
 
-The game uses the [building sheets](Art/BuildingSheets). The upper-floor sheets each contain eight façades in
+The game uses the [building sheets](../../Plugins/Buildings/Art/BuildingSheets). The upper-floor sheets each contain eight façades in
 four columns and two rows. The 8 × 8 window sheet devotes two rows each
 to poor, mid, rich and industrial buildings, in that order. Photo finishes borrow that mid row when a repeated bay swaps its sash.
 
 | Ground-floor sheet | Grid | Cell size | Use |
 | --- | --- | --- | --- |
-| [Street](Art/BuildingSheets/street.png) | 2 × 4 | 512 × 256 | Six shops and entrances, one shutter and one service door |
-| [Shops](Art/BuildingSheets/shops.png) | 4 × 8 | 256 × 128 | Blank fascias for separate signs |
-| [Narrow](Art/BuildingSheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide |
-| [Wide](Art/BuildingSheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide |
-| [Fronts](Art/BuildingSheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs with the name painted on the fascia |
-| [Docks](Art/BuildingSheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
+| [Street](../../Plugins/Buildings/Art/BuildingSheets/street.png) | 2 × 4 | 512 × 256 | Six shops and entrances, one shutter and one service door |
+| [Shops](../../Plugins/Buildings/Art/BuildingSheets/shops.png) | 4 × 8 | 256 × 128 | Blank fascias for separate signs |
+| [Narrow](../../Plugins/Buildings/Art/BuildingSheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide |
+| [Wide](../../Plugins/Buildings/Art/BuildingSheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide |
+| [Fronts](../../Plugins/Buildings/Art/BuildingSheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs with the name painted on the fascia |
+| [Docks](../../Plugins/Buildings/Art/BuildingSheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
 
-[photo.png](Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. The runtime packer adds another pair of bays. A church, a civic front and a full tower plate are one composition rather than a repeating cell, so they are not in the catalogue. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
+[photo.png](../../Plugins/Buildings/Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. The runtime packer adds another pair of bays. A church, a civic front and a full tower plate are one composition rather than a repeating cell, so they are not in the catalogue. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
 
 The [packer](Tools/Textures/pack-building-facades.py) reads
-[courses.csv](Art/BuildingSheets/courses.csv) alongside [fits.csv](Art/BuildingSheets/fits.csv).
+[courses.csv](../../Plugins/Buildings/Art/BuildingSheets/courses.csv) alongside [fits.csv](../../Plugins/Buildings/Art/BuildingSheets/fits.csv).
 Measure each 256 × 128 storey from its top left. Record
 `openingBottom:wallStart:left:top:right:bottom` once for uniform rows or
 four times from top to bottom. End the opening at the lower frame and start
@@ -112,14 +112,14 @@ record the matching column and row of [shop-signs.jpg](Art/Storefronts/README.md
 so the projecting sign uses the same name as the full shopfront.
 
 The [packer](Tools/Textures/pack-building-facades.py) splits the masters into
-[game textures](Data/Architecture). Each 512 × 512 façade keeps
+[game textures](../../Plugins/Buildings/Textures/Architecture). Each 512 × 512 façade keeps
 128 pixels across a 3–4 m bay for brickwork and recessed trim. Four bays
 fit across the wall before it repeats, with eight original windows and eight
 additional sashes from the family sheet. For carved façades the `plain` column
 selects a matching photo for the piers and lintels above the first course.
 The original glass bounds stay fixed. Each cell has at least
 16 pixels of wall above and below the window. Opposite edges blend within
-the outer four pixels. The [catalogue](Data/Architecture/catalog.json)
+the outer four pixels. The [catalogue](../../Plugins/Buildings/Textures/Architecture/catalog.json)
 records the openings and seeded choices for each finish. The 512 × 512
 window atlas filters each 64 px cell separately.
 
@@ -135,7 +135,7 @@ from the game directory. To refresh the CC0 street textures too, pass the
 original PNG directory as the second argument to the packer.
 
 ```sh
-python3 -B Tools/Textures/pack-building-facades.py Data/Architecture
+python3 -B Tools/Textures/pack-building-facades.py ../../Plugins/Buildings/Textures/Architecture
 Tests/check.sh assets
 ```
 
@@ -156,6 +156,6 @@ the individual filenames, crop rectangles and eight-pixel mip gutters.
 
 From the game directory, put the nine individual PNGs together and run
 `python3 Tools/Textures/pack-doors.py "OGA - texture doors.zip" path/to/pngs`.
-Only `Data/Architecture/doors.jpg` ships. Tile order and UVs come from
+Only `../../Plugins/Buildings/Textures/Architecture/doors.jpg` ships. Tile order and UVs come from
 [city/buildings/doors.py](Tools/city/buildings/doors.py). Rebuild the building plans after
 changing tile indices or opening widths.

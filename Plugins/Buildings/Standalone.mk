@@ -1,9 +1,10 @@
-# macOS static kit and its photo catalogue contract. Hosts supply KIT and TEXTURE_DIR.
+# macOS static kit and its photo catalogue contract. Hosts can override KIT or TEXTURE_DIR.
 KIT ?= Plugins/Buildings
+TEXTURE_DIR ?= $(KIT)/Textures/Facades
 KIT_BUILD ?= build/LibertyBuildings
 KIT_LIBRARY ?= $(KIT_BUILD)/libLibertyBuildings.a
 kit_rules := $(KIT)/Standalone.mk
-kit_dirs := $(KIT)/src $(KIT)/SceneKit $(KIT)/Standalone
+kit_dirs := $(KIT)/src $(KIT)/SceneKit
 kit_headers := $(wildcard $(addsuffix /*.h,$(kit_dirs)))
 kit_swift := $(wildcard $(addsuffix /*.swift,$(kit_dirs)))
 kit_objects := $(patsubst $(KIT)/src/%.m,$(KIT_BUILD)/%.o,$(wildcard $(KIT)/src/*.m))

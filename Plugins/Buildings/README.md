@@ -31,8 +31,19 @@ for macOS. The sibling viewer uses `KIT=../flightsim/Plugins/Buildings` by
 default. Set `KIT` to this directory for other checkout layouts. Harbor
 builds from the game checkout alone.
 
-Run `Games/HarborDistrict/Tests/check.sh geometry` for the surveyed plans
-and `make check-footprints` for flight terrain. Run `make check-building-specs`
-with the standalone catalogue at `../buildings/textures` or specify
-`BUILDING_TEXTURES=/path/to/textures`. The viewer's `make check` runs the
-same [catalogue checks](Tests/Specifications.m).
+## Textures
+
+[Textures](Textures) owns the runtime images. The [source sheets](Art/BuildingSheets)
+and measurements stay out of app bundles. The [Harbor workflow](../../Games/HarborDistrict/FACADE_WORKFLOW.md)
+describes the packing and checks.
+
+| Library | Consumer |
+| --- | --- |
+| [Architecture](Textures/Architecture) and [Environment](Textures/Environment) | Harbor loads the fitted photographs, signs, doors, interiors and reflection faces. [LCBuildingResources](src/Resources.swift) resolves the same layout in the checkout and bundle. |
+| [Facades](Textures/Facades) | The standalone viewer packages this catalogue and its manifest under `facades`. [Standalone.mk](Standalone.mk) resolves it relative to `KIT`. |
+| [Flight](Textures/Flight) | [Bundle resources](../../Tools/bundle-resources.sh) installs the flight tiles under `Terrain/Buildings`. The [terrain preview](../../Tools/TerrainPreview.m) reads the originals. |
+
+Run `Games/HarborDistrict/Tests/check.sh geometry assets` for the surveyed
+plans and photos, `make check-footprints` for flight terrain and
+`make check-building-specs` for the standalone catalogue. The viewer's
+`make check` runs the same [catalogue checks](Tests/Specifications.m).

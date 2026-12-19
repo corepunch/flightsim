@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from city import ARCHITECTURE
+
 TOOLS = Path(__file__).resolve().parent
 DATA = TOOLS.parent / "Data"
 BUILD = TOOLS.parents[2] / "build"
@@ -26,10 +28,10 @@ def digest(path):
 def inputs(city, build=BUILD):
     root = TOOLS / "city"
     paths = [TOOLS / "prepare_cities.py", TOOLS / "cook.py", root / "requirements.txt",
-             DATA / "Architecture/panes.jpg", DATA / "Vehicles/Lineup/fleet.json",
+             ARCHITECTURE / "panes.jpg", DATA / "Vehicles/Lineup/fleet.json",
              TOOLS.parent / "Maps" / (city + ".json")]
     paths.extend(root.rglob("*.py"))
-    return {str(p.relative_to(TOOLS.parent)): digest(p) for p in paths}
+    return {str(p.relative_to(TOOLS.parents[2])): digest(p) for p in paths}
 
 
 def cook_command(build):

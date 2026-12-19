@@ -220,6 +220,4 @@ test-datagram-header:
 	build/DatagramHeaderCheck
 
 # Exercise the standalone caller path against the original photo catalogue.
-BUILDING_TEXTURES ?= ../buildings/textures
-TEXTURE_DIR := $(BUILDING_TEXTURES)
 include $(buildings)/Standalone.mk

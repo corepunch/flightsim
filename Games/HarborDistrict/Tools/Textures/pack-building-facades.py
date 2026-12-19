@@ -23,9 +23,9 @@ def join_edges(tile, bands=(4, 4)):
 
 
 tools = Path(__file__).resolve().parent
-game = tools.parents[1]
+kit = tools.parents[3]/'Plugins/Buildings'
 quality = 96
-sheets = game/'Art/BuildingSheets'
+sheets = kit/'Art/BuildingSheets'
 
 
 # Order determines the seeded selection within each finish.

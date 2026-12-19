@@ -4,7 +4,7 @@ The [building sheets](../../FACADES.md#harbor-district-building-sheets)
 supply complete storefronts, shutters and service doors. The
 [packer](../../Tools/Textures/pack-building-facades.py) records each
 shop’s aspect, trades, sign and display rectangle in the
-[catalogue](../../Data/Architecture/catalog.json).
+[catalogue](../../../../Plugins/Buildings/Textures/Architecture/catalog.json).
 
 ## Street-facing shop windows
 
@@ -20,7 +20,7 @@ requested visual review check both distances with `SurveyReview` using
 
 ## Shop signs
 
-[shop-signs.jpg](../../Data/Architecture/shop-signs.jpg) contains original
+[shop-signs.jpg](../../../../Plugins/Buildings/Textures/Architecture/shop-signs.jpg) contains original
 fictional sign artwork made with OpenAI ImageGen. The storefront sheets above
 supply the shop windows. No reference game pixels ship in the sign sheet.
 

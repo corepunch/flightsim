@@ -5,7 +5,7 @@ import sys
 from PIL import Image
 
 tools = Path(__file__).resolve().parent
-output = tools.parents[1]/'Art/BuildingSheets'
+output = tools.parents[3]/'Plugins/Buildings/Art/BuildingSheets'
 families = ('poor','mid','rich','industrial')
 
 

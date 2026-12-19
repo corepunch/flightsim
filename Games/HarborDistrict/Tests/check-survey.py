@@ -31,10 +31,11 @@ class SurveyChecks(unittest.TestCase):
     def test_district_dependencies(self):
         recipe = survey.inputs("Smena")
         for entry in ("Maps/Smena.json", "Tools/city/district.py", "Tools/city/traffic/routes.py",
-                      "Tools/city/traffic/rail.py", "Data/Architecture/panes.jpg"):
-            self.assertIn(entry, recipe)
-        self.assertNotIn("Data/Architecture/catalog.json", recipe)
-        self.assertNotIn("Data/Architecture/shop-signs.jpg", recipe)
+                      "Tools/city/traffic/rail.py"):
+            self.assertIn("Games/HarborDistrict/"+entry, recipe)
+        self.assertIn("Plugins/Buildings/Textures/Architecture/panes.jpg", recipe)
+        self.assertNotIn("Plugins/Buildings/Textures/Architecture/catalog.json", recipe)
+        self.assertNotIn("Plugins/Buildings/Textures/Architecture/shop-signs.jpg", recipe)
         with patch.object(survey, "digest", return_value="changed"):
             self.assertNotEqual(recipe, survey.inputs("Smena"))
 

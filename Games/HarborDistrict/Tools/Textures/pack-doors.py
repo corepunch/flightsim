@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from city import ARCHITECTURE
 from city.buildings.doors import Door, GRID, GUTTER, TILE
 
 
@@ -53,4 +54,4 @@ if __name__=='__main__':
     parser.add_argument('archive',type=Path)
     parser.add_argument('photos',type=Path,help='directory containing the individual door PNGs')
     args = parser.parse_args()
-    pack(args.archive,args.photos,Path(__file__).resolve().parents[2]/'Data/Architecture/doors.jpg')
+    pack(args.archive,args.photos,ARCHITECTURE/'doors.jpg')

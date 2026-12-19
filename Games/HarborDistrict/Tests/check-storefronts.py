@@ -4,7 +4,8 @@ from pathlib import Path
 from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
-sheets = root/'Art/BuildingSheets'
+kit = root.parents[1]/'Plugins/Buildings'
+sheets = kit/'Art/BuildingSheets'
 tools = root/'Tools/Textures'
 
 
@@ -26,7 +27,7 @@ def check_photos():
             names.add(key)
             for field in ('file','kind','trades','sign'):
                 assert row.get(field,'')==cell[field], key
-            with Image.open(root/'Data/Architecture'/(key+'.jpg')) as image:
+            with Image.open(kit/'Textures/Architecture'/(key+'.jpg')) as image:
                 image.load()
                 w,h = image.size
             l,t,r,b = map(int,row['bounds'].split(':'))

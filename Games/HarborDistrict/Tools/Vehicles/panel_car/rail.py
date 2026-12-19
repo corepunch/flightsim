@@ -200,7 +200,7 @@ def rail_coach(folder):
                 halfGauge=Coach.half_gauge,parts=near,farParts=far,bogieParts=near_bogie,farBogieParts=far_bogie)
     path = folder/"loop-coach.json"
     path.write_text(json.dumps(data,separators=(",",":"))+"\n")
-    photo = Path(__file__).resolve().parents[3]/"Data/Architecture/metal_plate_02.jpg"
+    photo = Path(__file__).resolve().parents[5]/"Plugins/Buildings/Textures/Architecture/metal_plate_02.jpg"
     bake_finish(photo,folder/"loop-coach.png")
     print("loop-coach",*(sum(len(p["indices"]) for p in body+2*truck)//3
                          for body,truck in ((near,near_bogie),(far,far_bogie))))
