@@ -6,17 +6,6 @@ import simd
 struct FacadeFit: Decodable {
     enum Family: String, Decodable {
         case poor, mid, rich, industrial, photo
-
-        // Two rows of eight window variants per family in panes.jpg.
-        // Photo finishes borrow the mid row when a repeated bay swaps its sash.
-        var firstWindow: Int {
-            switch self {
-            case .poor: return 0
-            case .mid, .photo: return 16
-            case .rich: return 32
-            case .industrial: return 48
-            }
-        }
     }
     let name: String
     let family: Family
@@ -25,24 +14,6 @@ struct FacadeFit: Decodable {
     var right: Float { 1-left }
     var grid: Vec { [Float(columns),Float(rows)] }
 
-    /// Two complete repetitions can borrow the family's sixteen photographed
-    /// sashes. Rows below the fitted grid address the separate 8 × 8 sheet.
-    /// Count repetitions in wall space so a seeded start midway through the
-    /// photo never drops a window from the first complete grid.
-    func windowCell(origin: Vec, column: Int, row: Int) -> Vec {
-        let x = (column+Int(origin.x)) % columns
-        let y = (row+Int(origin.y)) % rows
-        let across = column/columns, down = row/rows
-        let group = (across+2*down)%3
-        // Rotate within each set of eight, keeping the three sets disjoint
-        // on a tall two-bay wall as well as a wide four-storey wall.
-        let count = columns*rows
-        let local = (y*columns+x+3*down+across/3)%count
-        if group == 0 { return Vec(Float(local%columns),Float(local/columns)) }
-        let ordinal = (group-1)*count+local
-        let index = family.firstWindow + (7*ordinal)%16
-        return Vec(Float(index%8),Float(rows+index/8))
-    }
 }
 
 /// The catalogue and all building photographs share one fixed directory.
@@ -211,7 +182,6 @@ extension RegionalBuilding {
         let options = FacadeImage.row(baseSkyline,floors:floors)
         return options[Int(FacadeImage.mix(seed) % UInt32(options.count))]
     }
-    var facadeFit: FacadeFit { facadeImage.fit }
 
     // On tall walls, end the last course at the photograph's bottom edge.
     // The full sill above the storefront replaces a repeated mid-floor cornice.

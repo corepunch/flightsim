@@ -18,15 +18,10 @@ private extension LCPhotoLayout {
         }
 
         func record(_ texture: LCTexture?,slot: Int,x: Float,w: Float,y: Float,h: Float,row: Int) {
-            let rows = Float(texture?.rows ?? 1)
-            let v0 = 1-Float(row+1)/rows
-            let photo = LCPlate.Photo(slot:slot,origin:[1,Float(row)/rows],size:[-1,1/rows])
-            var plate = LCPlate(photo:photo)
             let area = FacadeRect(l:0,r:w,b:y,t:y+h)
             let street = y == 0
             let doorSpecs = street ? spec?.doors : nil
             let signs = street ? spec?.marquees : nil
-            var doorPrint: LCPlate.Photo?, signPrint: LCPlate.Photo?
             let z: Float = street ? projection : 0
             let opening = FacadeRect(l:x-garage.r,r:x-garage.l,b:garage.b,t:garage.t)
             let gate = street && LCPanelValid(garage)
@@ -35,22 +30,9 @@ private extension LCPhotoLayout {
                 return FacadeRect(l:center-radius,r:center+radius,b:0,t:door.height)
             }
             let reserved = doors + (gate ? [opening] : [])
-            func insert(_ rect: FacadeRect,_ inset: Float,_ print: LCPlate.Photo) {
-                guard !gate || !LCPanelValid(LCOverlap(rect.panel,opening.panel)) else { return }
-                let cut = LCOverlap(rect.panel,area.panel)
-                guard LCPanelValid(cut) else { return }
-                let box = FacadeRect(l:cut.l,r:cut.r,b:cut.b,t:cut.t)
-                plate.openings.append(.init(bay:.init(rect:box,depth:inset),finish:.inset(print,lining:2)))
-            }
-            // Caller cuts take precedence. Keep surrounding print flush when
-            // a new entrance straddles the original window reveal.
-            func erase(_ rect: FacadeRect) {
-                var pieces = [rect]
-                for cut in reserved {
-                    pieces = pieces.flatMap { $0.excluding(cut) }
-                }
-                for piece in pieces { insert(piece,0,.init(slot:2,size:Vec(-piece.width,piece.height)/tile)) }
-            }
+            var plate = texture?.plate(in:area,slot:slot,lining:2,row:row,reserved:reserved,
+                                        replaceDoors:doorSpecs != nil,replaceSigns:signs != nil,
+                                        replaceGarage:gate,tile:tile) ?? LCPlate(photo:.init(slot:slot))
             if let texture {
                 let key = texture.name.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
                 let seed = FacadeImage.mix(Int(key))
@@ -60,36 +42,17 @@ private extension LCPhotoLayout {
                     let rect = FacadeRect(l:inset,r:w-inset,b:h-0.16-size.height,t:h-0.16)
                     plate.signs.append((rect,LCPlate.Sign.boardDepth(rect.height),.photo(.init(slot:6),3,0)))
                 }
-                for i in 0..<texture.featureCount {
-                    let mark = texture.feature(at:i)
-                    let kind = LCFeatureKind(rawValue:mark.kind)
-                    let mid = (mark.v0+mark.v1)/2
-                    guard mid>=v0, mid<v0+1/rows, kind != .balcony else { continue }
-                    let box = FacadeRect(l:w*(1-mark.u1),r:w*(1-mark.u0),
-                                         b:y+h*(mark.v0-v0)*rows,t:y+h*(mark.v1-v0)*rows)
-                    guard box.width>0.2, box.height>0.1 else { continue }
-                    let crop = photo.crop(box,within:area)
-                    if kind == .door { doorPrint = crop }
-                    if kind == .marquee { signPrint = crop }
-                    if (kind == .door && doorSpecs != nil) || (kind == .marquee && signs != nil) ||
-                        (kind == .garage && gate) {
-                        erase(box)
-                    } else if kind == .marquee {
-                        plate.signs.append((box,LCPlate.Sign.boardDepth(box.height),.photo(crop,3,0)))
-                    } else if !reserved.contains(where:{ LCPanelValid(LCOverlap(box.panel,$0.panel)) }) {
-                        insert(box,kind == .door ? 0.34 : 0.28,crop)
-                    }
-                }
             }
             for rect in doors {
-                insert(rect,0.34,doorPrint ?? .init(slot:5))
+                if gate && LCPanelValid(LCOverlap(rect.panel,opening.panel)) { continue }
+                plate.insert(rect,depth:0.34,photo:plate.doorPrint ?? .init(slot:5),lining:2,area:area)
             }
             for sign in signs ?? [] {
                 let center = x-sign.x, radius = max(0.4,sign.width/2)
                 let top = h-0.06, cap = min(max(0,sign.rise),height+parapet-top)
                 let rect = FacadeRect(l:max(0,center-radius),r:min(w,center+radius),b:top-0.62,t:top+cap)
                 if rect.width>0.4 {
-                    plate.signs.append((rect,max(0.3,sign.depth),.photo(signPrint ?? photo,3,cap)))
+                    plate.signs.append((rect,max(0.3,sign.depth),.photo(plate.signPrint ?? plate.photo,3,cap)))
                 }
             }
             if gate { plate.openings.append(.init(bay:.init(rect:opening,depth:depth),finish:.through)) }

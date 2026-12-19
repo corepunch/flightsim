@@ -52,14 +52,14 @@ for directory in Audio Fonts Shaders Particles Strings UI; do
         cp -cR "Resources/$directory" "$destination/"
     fi
 done
-# Keep the flight renderer's bundle contract. Surveyed building photos
-# are separate from the flight tiles and the standalone viewer catalogue.
+# Harbor reads the viewer catalogue in its original plugin directory.
+# The flight renderer continues to resolve tiles under Terrain.
 textures=Plugins/Buildings/Textures
 mkdir -p "$destination/Terrain/Buildings"
 rsync -a --delete "$textures/Flight/" "$destination/Terrain/Buildings/"
 if (( ${games[(Ie)HarborDistrict]} )); then
     mkdir -p "$destination/$textures"
-    rsync -a --delete "$textures/Architecture" "$textures/Environment" "$destination/$textures/"
+    rsync -a --delete "$textures/Architecture" "$textures/Environment" "$textures/Facades" "$destination/$textures/"
 fi
 for localized in Resources/Localizations/*.lproj(N/); do
     mkdir -p "$destination/${localized:t}"

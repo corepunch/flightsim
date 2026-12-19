@@ -116,13 +116,15 @@ import simd
         let plain = builder(.close,solid,glass)
         var tools = [V]()
         for run in wall.runs where run.count>0 {
-            plain.masonryPanel(.init(l:run.left,r:run.right,b:bottom,t:plan.top))
             for floor in first..<plan.floors {
-                near.row(run,floor)
-                distant.row(run,floor)
-                let row = WindowBay.Row(plan,run,floor,secondary:wall.front==nil)
-                for i in 0..<run.count {
-                    guard let bay = row.bay(i) else { continue }
+                guard let range = wall.exposure(plan,at:floor), range.lowerBound==floor else { continue }
+                let face = PhotoElevation(plan,run:run,floors:range)
+                let plate = face.plate()
+                plain.surface(face.plate(.skyline),area:face.area,batch:glass)
+                near.surface(plate,area:face.area,batch:glass)
+                distant.surface(plate,area:face.area,batch:printGlass)
+                for opening in plate.openings {
+                    let bay = opening.bay
                     func quad(_ a: V,_ b: V,_ c: V,_ d: V) {
                         tools.append(contentsOf:[a,b,c,a,c,d].map(at))
                     }
@@ -145,7 +147,9 @@ import simd
         else { throw CocoaError(.fileReadCorruptFile) }
         let stencil = try Mask(device,uncut,tools)
         var masked = palette
-        masked[near.plan.facadeImage.wallSlot] = stencil.material(palette[near.plan.facadeImage.wallSlot])
+        for group in uncut.groups where CityMesh.isElevation(group.slot) {
+            masked[group.slot] = stencil.material(palette[group.slot])
+        }
         print(layout.city,plan.seed,wall.start,tools.count/36,"boxes")
         var frames = [Mode:Data]()
         var timings = [Mode:[Double]]()

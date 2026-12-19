@@ -5,7 +5,7 @@ root := build/HarborChecks
 build := $(root)$(if $(review),/Reviews/$(review))
 rules := $(game)/Tests/Checks.mk Tools/swift-output-map.py $(buildings)/Buildings.mk $(buildings)/src
 bridge := $(game)/Swift/SimulationBridge.h
-headers := $(bridge) $(buildings)/src/LCFacade.h $(buildings)/src/BuildingAO.h Sources/Shared/Shared.h
+headers := $(bridge) $(buildings)/src/LCPhotoRecord.h $(buildings)/src/LCFacade.h $(buildings)/src/BuildingAO.h Sources/Shared/Shared.h
 sources := $(building_swift) $(addprefix $(game)/Swift/,TerrainPlan.swift CitySectors.swift CarDamage.swift \
     CityMap.swift World.swift Mission.swift ElevatedRail.swift RoadDetails.swift RegionalBridges.swift \
     CarPhysics.swift CarTransition.swift CityMesh.swift DistrictDefinition.swift Buildings/WindowDamage.swift \
@@ -77,8 +77,12 @@ $(build)/Tests/compiled: $(checks) $(interface) $(build)/toolchain $(rules) $(ca
 		-I $(simulation) -module-name HarborChecks -c $(checks)
 	@touch $@
 
-$(build)/checks: $(simulation)/compiled $(build)/Tests/compiled
-	@swiftc $(test_objects) $(runtime) -o $@
+$(build)/LCPhotoRecord.o: $(buildings)/src/LCPhotoRecord.m $(buildings)/src/LCPhotoRecord.h $(build)/toolchain $(rules)
+	@clang -fobjc-arc -MMD -MP -c $< -o $@
+-include $(build)/LCPhotoRecord.d
+
+$(build)/checks: $(simulation)/compiled $(build)/Tests/compiled $(build)/LCPhotoRecord.o
+	@swiftc $(test_objects) $(runtime) $(build)/LCPhotoRecord.o -o $@
 
 # Review callers own temporary output directories. Keep compilation and
 # dependency files here so deleting a capture never forces a rebuild.

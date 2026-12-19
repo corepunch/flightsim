@@ -234,7 +234,7 @@ meshes. [BuildingTests](Tests/BuildingTests.swift) exercises the same API as
 The standalone catalogue and the district both call this generator.
 [ElevationBuilder.surface](../../Plugins/Buildings/src/LCPlate.swift) cuts the
 walls and fits the openings. The game tracks hits in [WindowDamage.strike](Swift/Buildings/WindowDamage.swift).
-[CityBatch.deck and RegionalBuilding.elevation](../../Plugins/Buildings/src/LCSurvey.swift)
+[CityBatch.deck and Wall.exposure](../../Plugins/Buildings/src/LCSurvey.swift)
 build decks and split window courses at blind bands. [BuildingRoofs](../../Plugins/Buildings/src/BuildingRoofs.swift) supplies
 roof finishes and placement. [LCLayoutStoreys](../../Plugins/Buildings/src/LCFacade.h)
 keeps the ground floor and upper bands within the surveyed height.
@@ -248,7 +248,7 @@ fraction to [LCRollingShutter.setOpen](../../Plugins/Buildings/src/LCRollingShut
 | First floor, entrances, shutters | [ground](../../Plugins/Buildings/src/RegionalEntrances.swift) |
 | Signs, awnings, marquees | [storefronts](../../Plugins/Buildings/src/RegionalStorefronts.swift) handles both tenant signs and photographed shops. [ShopPrint](../../Plugins/Buildings/src/RegionalFacades.swift) selects artwork. |
 | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](Tools/city/buildings/compiler.py) |
-| Upper floors, hotel façades, LOD | [upperFloors and row](../../Plugins/Buildings/src/LCBuildingGenerator.swift), [FacadeImage.choices](../../Plugins/Buildings/src/RegionalFacades.swift) |
+| Upper floors, hotel façades, LOD | [upperFloors](../../Plugins/Buildings/src/LCBuildingGenerator.swift), [PhotoElevation](../../Plugins/Buildings/src/PhotoElevation.swift), [LCPhotoRecord.plate](../../Plugins/Buildings/src/LCPlate.swift) |
 | Tileable façade selection and window alignment | [FacadeImage and FacadeFit](../../Plugins/Buildings/src/RegionalFacades.swift), [StorefrontPhoto](../../Plugins/Buildings/src/StorefrontPhoto.swift), [window](../../Plugins/Buildings/src/RegionalWindows.swift), [façade workflow](FACADE_WORKFLOW.md) |
 | Shared panels and contact shading | [facadePanel, shade, finishWall](../../Plugins/Buildings/src/RegionalWallMesh.swift) |
 | Parking decks | [parkingBays and parkingColumns](../../Plugins/Buildings/src/RegionalParking.swift) |
@@ -321,18 +321,11 @@ at the bounds from [WindowBay.front](../../Plugins/Buildings/src/LCWindowBay.swi
 The surrounding wall shares the storefront finish. Use `Tests/check.sh buildings`
 to check the cut area and UV scale at both street detail levels.
 [ElevationBuilder.facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) accepts
-dimensions and a photo part. It takes the storefront or the fitted upper
-façade from the plan. There is no wall material parameter.
-[FacadeImage.choices](../../Plugins/Buildings/src/RegionalFacades.swift) selects the
-[tileable façades](FACADES.md#harbor-district-building-sheets) by style
-and use. Hotels use the mid and rich families with clean storefronts. Hotels
-of eight or more storeys use the tower list. Shorter hotels also use
-residential finishes. [WindowBay.Row](../../Plugins/Buildings/src/LCWindowBay.swift) centres
-guest-room openings on the photographed windows and limits their height
-to 55% of a storey. The mesh and hit tests
-share these dimensions. [CityMaterials.glazing](Swift/CityMaterials.swift)
-binds the photo separately for the glass. Check with `Tests/check.sh buildings`
-and compare the panes at close, flat and skyline detail.
+dimensions and a photo part for street bays and blind masonry.
+[PhotoElevation](../../Plugins/Buildings/src/PhotoElevation.swift) spans the exposed
+wall above the shops with the full photograph. [Wall.window](../../Plugins/Buildings/src/LCWindowBay.swift)
+looks up the measured openings from the same plate for hit tests.
+Check with `Tests/check.sh buildings` and compare the panes at close, flat and skyline detail.
 [BuildingCompiler.side_windows](Tools/city/buildings/compiler.py) allows
 exposed tower ends with four bays and four upper floors to receive windows
 even when the primary frontage is much longer. Check short ends and party
@@ -391,65 +384,34 @@ openings and personnel doors for service openings. The paint on a closed
 shop follows the shutter UVs.
 Run `Tests/check.sh buildings` here for the shop fixture.
 
-For **façade panels and recessed windows**, [ElevationBuilder.row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
-splits a storey at the window bounds. [FacadeBand.subtract](../../Plugins/Buildings/src/LCOpenings.swift)
-emits the strips between openings from left to right when building a mesh.
-Each `FacadeCut` describes a profile in wall coordinates and a depth along
-local +Z. `ElevationBuilder.subtract` emits
-the remaining masonry. `lining` uses the same
-profile for all four interior faces. An arched head shares its
-chords with the vault. The district compiler currently selects rectangular cuts.
-[WindowBay.inset](../../Plugins/Buildings/src/LCWindowBay.swift) sets the glazing setback.
-[ElevationBuilder.window](../../Plugins/Buildings/src/RegionalWindows.swift) keeps dividers for
-street-level and damaged windows. It uses the façade photograph for the
-window backing at both street detail levels. The close mesh adds reveals
-and reflective glass. [ElevationBuilder.lining](../../Plugins/Buildings/src/FacadeCut.swift)
-folds the adjacent photograph into each upper jamb, head and sill. The UVs
-meet the wall at the opening edge and stay within the adjoining masonry.
-[RoomProjection.windowVisibility](Swift/RoomProjection.swift)
-shades glass along the jambs and head. The bottom face closes the cut with
-ordinary wall lighting. [pack_courses](Tools/Textures/pack-building-facades.py)
-fits the glazing above a continuous band of masonry for all three detail
-levels. The skyline shows the complete façade bay with its baked glazing.
-Vertex colors carry only light and contact shadows on the wall photographs. Run `Games/HarborDistrict/Tests/check.sh buildings`
+For **façade panels and recessed windows**, [ElevationBuilder.surface](../../Plugins/Buildings/src/LCPlate.swift)
+cuts the photograph around the manifest rectangles. [ElevationBuilder.lining](../../Plugins/Buildings/src/FacadeCut.swift)
+closes all four sides of a recess. [WindowBay.inset](../../Plugins/Buildings/src/LCWindowBay.swift)
+uses the measured setback for glass hits. Street bays use
+[FacadeBand.subtract](../../Plugins/Buildings/src/LCOpenings.swift) for openings and
+[ElevationBuilder.window](../../Plugins/Buildings/src/RegionalWindows.swift) for
+dividers and reflective glass. [RoomProjection.windowVisibility](Swift/RoomProjection.swift)
+shades glass along the jambs and head. Run `Games/HarborDistrict/Tests/check.sh buildings`
 for the mixed opening, triangle winding and shading checks in
 [GlassTests](Tests/GlassTests.swift).
 
-For **building façade textures**, [ArchitectureCatalog.file](../../Plugins/Buildings/src/RegionalFacades.swift)
-resolves every building image directly in [architecture textures](../../Plugins/Buildings/Textures/Architecture).
-[ArchitecturePhotos.building](Swift/CityScenery.swift) loads fitted photos at full
-resolution. [RoomProjection.glass](Swift/RoomProjection.swift) uses the six
-reflection faces in [environment textures](../../Plugins/Buildings/Textures/Environment).
-The [catalogue](../../Plugins/Buildings/Textures/Architecture/catalog.json) records dimensions, JPEG quality
-where known, window pixels and ordered choices by building use. Its grid
-measurements drive the wall, glazing and hit tests.
+For **building façade textures**, [LCPhotoRecord.records](../../Plugins/Buildings/src/LCPhotoRecord.m)
+reads [the viewer manifest](../../Plugins/Buildings/Textures/Facades/manifest.json).
+[PhotoElevation](../../Plugins/Buildings/src/PhotoElevation.swift) matches an upper,
+office or tower front to a surveyed span. [CityMaterials.palette](Swift/CityMaterials.swift)
+binds the [viewer material](../../Plugins/Buildings/src/LCTextureCatalog.m) with clamped UVs.
+[LCPhotoRecord.plate](../../Plugins/Buildings/src/LCPlate.swift) maps the whole photo
+and its measured openings to wall coordinates. Each cut and surviving pane
+keeps the original UV transform. The skyline uses one quad per exposure.
+[BuildingTests](Tests/BuildingTests.swift) checks coverage, damage and detail transitions.
 
-For **mapping windows on a façade**, [elevations](Tools/Textures/import-building-sheets.py)
-aligns [measured openings](Tools/Textures/elevations.csv) to 128 px cells.
-[upper_floors](Tools/Textures/pack-building-facades.py) splits each sheet
-into eight 2 × 4 grids and joins the edges within the outer piers.
-[FacadeFit.windowCell](../../Plugins/Buildings/src/RegionalFacades.swift)
-uses the complete 2 × 4 photo grid before assigning the next two grids
-the family's 16 cells from the 8 × 8 window sheet. The expanded layout
-provides 24 different backings without widening the stored textures.
-[CityMaterials.glazing](Swift/CityMaterials.swift) decodes these addresses
-at close and flat detail. The skyline keeps the original photograph.
-[WindowAtlas.bake](Tools/city/buildings/architecture.py) uses the same
-sheet for street layouts. Run `Tests/check.sh assets` to verify the catalogue,
-padding, seams and source coverage. See [building sheets](FACADES.md#harbor-district-building-sheets)
-for the commands.
+For **street bays and roof details**, [ArchitectureCatalog.file](../../Plugins/Buildings/src/RegionalFacades.swift)
+resolves [architecture textures](../../Plugins/Buildings/Textures/Architecture).
+[RoomProjection.glass](Swift/RoomProjection.swift) uses the six reflection
+faces in [environment textures](../../Plugins/Buildings/Textures/Environment).
+Run `Tests/check.sh assets` to verify the photographs, measured marks, sheet
+padding and seams. See [building sheets](FACADES.md#harbor-district-building-sheets).
 
-For **building façade texture coverage**, [FacadeImage](../../Plugins/Buildings/src/RegionalFacades.swift)
-maps each catalogue entry to its wall and glazing slots.
-[CityMaterials.palette](Swift/CityMaterials.swift) binds the same repeating
-texture for the fitted wall and glazing. The building seed chooses the tile
-and a whole-cell offset (`facadeOrigin`). Tall façades align the bottom
-of the source photo with the storefront. [ElevationBuilder.upperFloors and row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
-start at that offset on the top floor and advance one cell per bay and
-storey. [facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) maps the cut wall through
-`FacadeBay.uv`. A damaged window retains its selected `photoCell`.
-Each VBP6 window wall carries one continuous run, including above the
-entrance. The skyline spans each uninterrupted set of rows with one quad.
 [NearbyRoofs.facing](Tools/city/buildings/compiler.py) checks the finished
 lots across narrow alleys. Bit 7 of the wall kind marks a float roof height
 immediately after the four light samples. [Wall.roofBand](../../Plugins/Buildings/src/RegionalPlans.swift)

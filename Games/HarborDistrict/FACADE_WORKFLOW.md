@@ -4,19 +4,13 @@
    Shared wall boundaries determine whether a face can have windows.
 2. Use [Elevation](Tools/city/buildings/architecture.py) to classify usable runs,
    openings, arcades and room clearances. Keep these records in metres.
-3. For the [Harbor District sheets](FACADES.md#harbor-district-building-sheets),
-   keep two complete bays across and four storeys down per tile. Record
-   the source intervals in [elevations.csv](Tools/Textures/elevations.csv).
-   Check repeat bounds on both axes for clipped openings. Keep at least
-   16 px above and below each opening in the calibrated 128 px cell.
-4. Record the family and opening margins in [fits.csv](../../Plugins/Buildings/Art/BuildingSheets/fits.csv)
-   through the [importer](Tools/Textures/import-building-sheets.py). Add the tile
-   to the appropriate finish lists. Verify [catalog.json](../../Plugins/Buildings/Textures/Architecture/catalog.json)
-   shows at least 32 × 32 pixels of glass. Keep all building images directly
-   in [architecture textures](../../Plugins/Buildings/Textures/Architecture). [ElevationBuilder.row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
-   shares the cell with the glazing and [FacadeBand](../../Plugins/Buildings/src/LCOpenings.swift).
-   Keep cuts in increasing wall-X order and use the same profile for the
-   lining. Use [storefront photos](../../Plugins/Buildings/src/StorefrontPhoto.swift) at
+3. Keep each complete upper front in [Facades](../../Plugins/Buildings/Textures/Facades).
+   Record window bounds in the manifest, with V measured from the bottom.
+   [LCPhotoRecord.plate](../../Plugins/Buildings/src/LCPlate.swift) projects the same
+   photo onto the wall and every recessed opening. Preserve the 1024 px long
+   edge for details that span several storeys, including frames and balconies.
+4. Keep the [Harbor District sheets](FACADES.md#harbor-district-building-sheets)
+   for individual details such as dormers. Use [storefront photos](../../Plugins/Buildings/src/StorefrontPhoto.swift) at
    street level, including unnamed bays. Use `facadePanel` for the remaining
    wall. Map blind walls in metres with `blindUV` and `blindWallSlot`. Keep doors and passages
    separate. Check all three detail levels for aligned windows and unstretched blank walls.

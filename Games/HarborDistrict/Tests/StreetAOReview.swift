@@ -16,19 +16,18 @@ import simd
         for key in [55,56] {
             let plans = try map.architecture.plans(key)
             let street = try map.archive.mesh(key,.base)!
-            // Road strips store visibility in red. Walls pack the finish
-            // and weathering coordinates into RGB and visibility into alpha.
+            // Photographic walls and road surfaces carry visibility in red.
             func check(_ mesh: CityMesh, walls: Bool) {
                 mesh.colors.withUnsafeBytes { bytes in
                     let values = bytes.bindMemory(to:SIMD4<Float>.self)
                     precondition(values.count == mesh.vertices.count/CityMesh.stride)
                     var shaded = false, open = false
                     for group in mesh.groups where !walls || (12...27).contains(group.slot) ||
-                        CityMesh.isFittedFacade(group.slot) {
+                        CityMesh.isFittedFacade(group.slot) || CityMesh.isElevation(group.slot) {
                         group.indices.withUnsafeBytes { data in
                             for i in data.bindMemory(to:UInt32.self) {
                                 let color = values[Int(i)]
-                                let light = walls ? color.w : color.x
+                                let light = color.x
                                 // The sunlit curb lip has a 1.3 gain in TerrainPlan.
                                 let maximum: Float = !walls && group.slot==3 ? 1.3 : 1
                                 precondition((0...maximum).contains(light))

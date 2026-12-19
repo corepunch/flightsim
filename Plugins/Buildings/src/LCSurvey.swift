@@ -29,38 +29,16 @@ extension CityBatch {
     }
 }
 
-/// Resolve exposed courses once for both the window meshes and distant photo
-/// strips. Blind bands opposite a lower roof must never contain a window.
-extension RegionalBuilding {
-    func elevation(_ runs: [Run], floors: Range<Int>, blind: Range<Int>?,
-                                    distant: Bool, splitGround: Bool,
-                                    masonry: (Float,Float,Range<Int>) -> Void,
-                                    covered: (Range<Int>) -> Void,
-                                    strip: (Run,Range<Int>) -> Void,
-                                    row: (Run,Int) -> Void) {
-        func courses(_ range: Range<Int>) {
-            guard !range.isEmpty else { return }
-            for run in runs {
-                if run.count == 0 {
-                    masonry(run.left,run.right,range)
-                } else if distant {
-                    if splitGround && range.lowerBound == 0 && range.count > 1 {
-                        strip(run,1..<range.upperBound)
-                        strip(run,0..<1)
-                    } else {
-                        strip(run,range)
-                    }
-                } else {
-                    for floor in range { row(run,floor) }
-                }
-            }
-        }
-        guard let band = blind?.clamped(to:floors), !band.isEmpty else {
-            courses(floors)
-            return
-        }
-        courses(floors.lowerBound..<band.lowerBound)
-        covered(band)
-        courses(band.upperBound..<floors.upperBound)
+/// A neighbouring roof divides an elevation into independent photographic
+/// surfaces. Collision queries must use the same bounds as the mesh.
+extension RegionalBuilding.Wall {
+    func exposure(_ plan: RegionalBuilding, at floor: Int) -> Range<Int>? {
+        let first = hasBase(plan) ? 1 : firstFloor(plan)
+        let range = first..<plan.floors
+        guard range.contains(floor) else { return nil }
+        guard let band = roofBand(plan)?.clamped(to:range), !band.isEmpty else { return range }
+        if floor<band.lowerBound { return first..<band.lowerBound }
+        if floor>=band.upperBound { return band.upperBound..<plan.floors }
+        return nil
     }
 }

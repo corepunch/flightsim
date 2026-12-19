@@ -2,104 +2,14 @@
 #import "LCTextureCatalog.h"
 #import "LCRandom.h"
 
-static LCTextureRole LCRoleNamed(NSString *name) {
-    if ([name isEqualToString:@"shop"]) return LCTextureRoleShop;
-    if ([name isEqualToString:@"shutter"]) return LCTextureRoleShutter;
-    if ([name isEqualToString:@"upper"]) return LCTextureRoleUpper;
-    if ([name isEqualToString:@"strip"]) return LCTextureRoleStrip;
-    if ([name isEqualToString:@"office"]) return LCTextureRoleOffice;
-    if ([name isEqualToString:@"industrial"]) return LCTextureRoleIndustrial;
-    if ([name isEqualToString:@"ind-side"]) return LCTextureRoleIndustrialSide;
-    if ([name isEqualToString:@"wall"]) return LCTextureRoleWall;
-    if ([name isEqualToString:@"church"]) return LCTextureRoleChurch;
-    if ([name isEqualToString:@"pub"]) return LCTextureRolePub;
-    if ([name isEqualToString:@"civic"]) return LCTextureRoleCivic;
-    if ([name isEqualToString:@"ad"]) return LCTextureRoleAd;
-    return LCTextureRoleCount;
-}
-
-static int LCKindNamed(NSString *name) {
-    if ([name isEqualToString:@"balcony"]) return LCFeatureBalcony;
-    if ([name isEqualToString:@"door"]) return LCFeatureDoor;
-    if ([name isEqualToString:@"marquee"]) return LCFeatureMarquee;
-    if ([name isEqualToString:@"garage"]) return LCFeatureGarage;
-    return LCFeatureWindow;
-}
-
-static NSData *LCFeaturesFromJSON(NSArray *items) {
-    NSMutableData *data = [NSMutableData data];
-    for (NSDictionary *item in items) {
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
-        LCFeatureMark mark;
-        mark.u0 = [item[@"u0"] floatValue];
-        mark.v0 = [item[@"v0"] floatValue];
-        mark.u1 = [item[@"u1"] floatValue];
-        mark.v1 = [item[@"v1"] floatValue];
-        mark.depth = [item[@"depth"] floatValue];
-        mark.kind = LCKindNamed(item[@"kind"]);
-        if (mark.u1 <= mark.u0 || mark.v1 <= mark.v0 || mark.depth < 0.02f) continue;
-        [data appendBytes:&mark length:sizeof(mark)];
-    }
-    return data;
-}
-
 @interface LCTexture ()
-@property (nonatomic, readwrite, copy) NSString *name;
-@property (nonatomic, readwrite) LCTextureRole role;
-@property (nonatomic, readwrite) float tileMeters;
-@property (nonatomic, readwrite) float aspect;
-@property (nonatomic, readwrite) int rows;
-@property (nonatomic, readwrite, copy) LCColor *averageColor;
 @property (nonatomic, readwrite, strong) SCNMaterial *material;
 @end
 
 @implementation LCTexture {
-    NSString *_path;
+    LCColor *_averageColor;
     BOOL _loaded;
-    NSData *_featureData;
     float _imageAspect;
-}
-
-- (instancetype)initWithPath:(NSString *)path
-                        role:(LCTextureRole)role
-                  tileMeters:(float)tileMeters
-                        rows:(int)rows
-                    features:(NSData *)features {
-    self = [super init];
-    if (self) {
-        _path = [path copy];
-        _name = [[path lastPathComponent] stringByDeletingPathExtension];
-        _role = role;
-        _tileMeters = tileMeters;
-        _rows = rows < 1 ? 1 : rows;
-        _imageAspect = 1.f;
-        _aspect = 1.f;
-        _averageColor = [LCColor colorWithRed:0.55 green:0.52 blue:0.48 alpha:1];
-        _featureData = features ?: [NSData data];
-    }
-    return self;
-}
-
-- (int)featureCount {
-    return (int)(_featureData.length / sizeof(LCFeatureMark));
-}
-
-- (LCFeatureMark)featureAtIndex:(int)index {
-    LCFeatureMark mark = {0, 0, 0, 0, 0, 0};
-    if (index < 0 || index >= self.featureCount) {
-        return mark;
-    }
-    const LCFeatureMark *marks = (const LCFeatureMark *)_featureData.bytes;
-    return marks[index];
-}
-
-- (BOOL)hasFeatureKind:(LCFeatureKind)kind {
-    int n = self.featureCount;
-    const LCFeatureMark *marks = (const LCFeatureMark *)_featureData.bytes;
-    for (int i = 0; i < n; i++) {
-        if (marks[i].kind == kind) return YES;
-    }
-    return NO;
 }
 
 - (SCNMaterial *)flatColor:(LCColor *)color {
@@ -115,7 +25,7 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
     SCNMaterial *m = [self flatColor:[LCColor whiteColor]];
     m.diffuse.contents = image;
     // Side photos repeat. Fronts stay clamped so a window does not tile across the street.
-    BOOL tile = (_role == LCTextureRoleWall || _role == LCTextureRoleIndustrialSide);
+    BOOL tile = (self.role == LCTextureRoleWall || self.role == LCTextureRoleIndustrialSide);
     m.diffuse.wrapS = tile ? SCNWrapModeRepeat : SCNWrapModeClamp;
     m.diffuse.wrapT = tile ? SCNWrapModeRepeat : SCNWrapModeClamp;
     m.diffuse.mipFilter = SCNFilterModeLinear;
@@ -231,8 +141,10 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
         return;
     }
     _loaded = YES;
+    _imageAspect = 1.f;
+    _averageColor = [LCColor colorWithRed:0.55 green:0.52 blue:0.48 alpha:1];
     _material = [self flatColor:_averageColor];
-    NSURL *url = [NSURL fileURLWithPath:_path];
+    NSURL *url = [NSURL fileURLWithPath:self.path];
     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
     if (!src) {
         return;
@@ -264,8 +176,8 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
 - (float)aspect {
     [self ensureLoaded];
     float a = _imageAspect < 0.05f ? 1.f : _imageAspect;
-    if (_rows > 1) {
-        a *= (float)_rows;
+    if (self.rows > 1) {
+        a *= (float)self.rows;
     }
     return a;
 }
@@ -298,22 +210,9 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
         for (NSInteger i = 0; i < LCTextureRoleCount; i++) {
             [_roles addObject:[NSMutableArray array]];
         }
-        NSString *manifestPath = [path stringByAppendingPathComponent:@"manifest.json"];
-        NSData *raw = [NSData dataWithContentsOfFile:manifestPath];
-        NSDictionary *manifest = raw ? [NSJSONSerialization JSONObjectWithData:raw options:0 error:NULL] : nil;
-        NSArray *entries = [manifest isKindOfClass:[NSDictionary class]] ? manifest[@"textures"] : nil;
-        for (NSDictionary *entry in entries) {
-            if (![entry isKindOfClass:[NSDictionary class]]) continue;
-            NSString *file = entry[@"file"];
-            LCTextureRole role = LCRoleNamed(entry[@"role"]);
-            if (file.length == 0 || role == LCTextureRoleCount) continue;
-            NSString *full = [path stringByAppendingPathComponent:file];
-            if (![[NSFileManager defaultManager] fileExistsAtPath:full]) continue;
-            int rows = [entry[@"rows"] intValue];
-            float tile = [entry[@"tileMeters"] floatValue];
-            NSData *features = LCFeaturesFromJSON(entry[@"features"]);
-            LCTexture *tex = [[LCTexture alloc] initWithPath:full role:role tileMeters:tile rows:rows features:features];
-            [_roles[role] addObject:tex];
+        for (LCPhotoRecord *record in [LCPhotoRecord recordsInDirectory:path]) {
+            LCTexture *texture = [[LCTexture alloc] initWithRecord:record];
+            [_roles[record.role] addObject:texture];
             _count++;
         }
     }

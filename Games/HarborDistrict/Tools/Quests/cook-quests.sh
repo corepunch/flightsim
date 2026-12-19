@@ -15,7 +15,8 @@ trap 'rm -rf "$scratch"' EXIT
 # Cache the standalone authoring tool by compiler and source content.
 # Neither quest source nor output is a compile dependency.
 runtime=($(make -s -C "$root" -f Games/HarborDistrict/Tests/Checks.mk sources))
-sources=("${runtime[@]}"
+catalog="$root/Plugins/Buildings/src/LCPhotoRecord"
+sources=("${runtime[@]}" "$catalog.h" "$catalog.m"
     "$game/Tools/Quests/CookQuests.swift" "$game/Swift/SimulationBridge.h"
     "$root/Plugins/Buildings/src/BuildingAO.h" "$root/Plugins/Buildings/src/LCFacade.h"
     "$game/Tools/Quests/cook-quests.sh")
@@ -26,9 +27,10 @@ key="$({
 } | shasum -a 256 | cut -d' ' -f1)"
 tool="$cache/cook-$key"
 if [[ ! -x "$tool" ]]; then
+    xcrun clang -fobjc-arc -c "$catalog.m" -o "$scratch/catalog.o"
     xcrun swiftc -module-cache-path "$cache/ModuleCache" -j4 -Onone -framework JavaScriptCore -import-objc-header "$game/Swift/SimulationBridge.h" \
         "${runtime[@]}" \
-        "$game/Tools/Quests/CookQuests.swift" -o "$scratch/cook"
+        "$game/Tools/Quests/CookQuests.swift" "$scratch/catalog.o" -o "$scratch/cook"
     mv -f "$scratch/cook" "$tool"
 fi
 

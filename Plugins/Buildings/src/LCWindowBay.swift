@@ -13,6 +13,7 @@ struct WindowBay {
     let rect: Rect
     let depth: Float
     var layout = 0
+    var measured = false
 
     func cut(depth limit: Float? = nil) -> FacadeCut {
         FacadeCut(rect:rect,depth:limit ?? depth)
@@ -23,7 +24,7 @@ struct WindowBay {
     }
 
     func inset(_ style: RegionalBuilding.Style,ground: Bool) -> Float {
-        if depth==0 { return 0 }
+        if measured || depth==0 { return depth }
         // The renderer and angled hits use the same setback for glazed doors.
         if ground && (12...14).contains(layout) { return min(0.42,depth) }
         if ground { return 0.14 }
@@ -47,38 +48,23 @@ struct WindowBay {
         return Self(rect:rect,depth:opening.depth,layout:opening.layout)
     }
 
-    struct Row {
+    /// Secondary street walls carry separate shop clearance in the survey.
+    struct ShopRow {
         let run: RegionalBuilding.Run
-        let floor: Int
-        let secondary: Bool
-        let pitch,inset,sill,head: Float
+        let pitch,sill,head: Float
 
-        init(_ plan: RegionalBuilding,_ run: RegionalBuilding.Run,_ floor: Int,secondary: Bool) {
+        init(_ plan: RegionalBuilding,_ run: RegionalBuilding.Run) {
             self.run = run
-            self.floor = floor
-            self.secondary = secondary
             pitch = (run.right-run.left)/Float(run.count)
-            let base = plan.floorBase(floor), height = plan.floorBase(floor+1)-base
-            let fit = plan.facadeFit
-            if floor==0 && plan.bottom<plan.street && plan.use != .garage {
-                inset = 0.055
-                sill = plan.street+0.46
-                head = plan.street+min(height-0.34,2.78)
-                return
-            }
-            inset = fit.left
-            // Keep masonry between guest rooms while fitting the complete photo to the reveal.
-            let trim = plan.use == .hotel ? max(0,fit.sill-fit.head-0.55)*0.5 : 0
-            sill = base+(1-fit.sill+trim)*height
-            head = base+(1-fit.head-trim)*height
+            sill = plan.street+0.46
+            head = plan.street+min(plan.floorBase(1)-plan.floorBase(0)-0.34,2.78)
         }
 
         func bay(_ i: Int) -> WindowBay? {
-            let index = secondary ? i*2+(floor==0 ? 1 : 0) : i
-            let depth = Float(run.clearance[index])/80
-            if depth==0 && floor==0 && secondary { return nil }
-            let a = run.left+(Float(i)+inset)*pitch
-            let b = run.left+(Float(i+1)-inset)*pitch
+            let depth = Float(run.clearance[i*2+1])/80
+            guard depth>0 else { return nil }
+            let a = run.left+(Float(i)+0.055)*pitch
+            let b = run.left+(Float(i+1)-0.055)*pitch
             return WindowBay(rect:Rect(l:a,r:b,b:sill,t:head),depth:depth)
         }
     }
@@ -174,7 +160,12 @@ extension RegionalBuilding.Wall {
             return nil
         }
         for run in runs where run.count>0 && point.x>=run.left && point.x<run.right {
-            let row = WindowBay.Row(plan,run,floor,secondary:front==nil)
+            if let range = exposure(plan,at:floor) {
+                let plate = PhotoElevation(plan,run:run,floors:range).plate()
+                return plate.openings.first { $0.bay.rect.contains(point) }?.bay
+            }
+            guard floor==0, front==nil, hasBase(plan) else { return nil }
+            let row = WindowBay.ShopRow(plan,run)
             let i = min(run.count-1,Int((point.x-run.left)/row.pitch))
             if let bay = row.bay(i), bay.rect.contains(point) { return bay }
         }

@@ -3,13 +3,13 @@ import simd
 
 extension ElevationBuilder {
     func windowPhoto(_ layout: Int) -> Int {
-        if layout<12 { return (facadeBay?.image ?? plan.facadeImage).windowSlot }
+        if layout<12 { return plan.facadeImage.windowSlot }
         return close ? 31 : CityMesh.streetWindow
     }
 
     func window(_ batch: CityBatch,_ bay: WindowBay,_ z: Float,_ room: Int,_ tile: Int,
                 ground: Bool = false,display: ShopFront? = nil,
-                privacy: Bool = false,photoCell: Vec? = nil) {
+                privacy: Bool = false) {
         let rect = bay.rect, layout = bay.layout
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t
         guard rect.width>0.0001, rect.height>0.0001 else { return }
@@ -51,7 +51,7 @@ extension ElevationBuilder {
                 panel(batch,shopPhoto.slot,piece.l,piece.r,piece.b,piece.t,
                       at,Vec(piece.width,piece.height)*size/span,uv)
             } else {
-                glazing(windowPhoto(layout),piece,at,glassScale,(photoCell ?? Vec(Float(tile),0))+0.125)
+                glazing(windowPhoto(layout),piece,at,glassScale,Vec(Float(tile),0)+0.125)
             }
         }
         if !close {
@@ -96,7 +96,7 @@ extension ElevationBuilder {
         let reveal = damage == nil ? back : inset
         // The wall continues into upper openings. Only street frames use painted trim.
         lining(bay.cut(depth:reveal-z),batch,ground ? material : masonrySlot,
-               at:z,contact:0.28,fitted:ground ? nil : facadeBay)
+               at:z,contact:0.28)
         if let damage {
             lining(bay.cut(depth:back-inset),batch,CityMesh.windowRecess,at:inset)
             panel(batch,CityMesh.windowRecess,l,r,b,t,back)

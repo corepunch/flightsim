@@ -11,13 +11,17 @@ generation, keeping streaming workers independent of SceneKit.
 
 - The [standalone caller](src/LCBuilding.m) selects a photo catalogue and
   optional explicit doors, marquees and garage. [LCPhotoLayout.plan](SceneKit/LCPhotoLayout.swift)
-  maps the photo marks to wall metres. The viewer adds catalogue trim and
+  supplies the wall dimensions and reserved openings. The viewer adds catalogue trim and
   equipment to the completed node.
 - [Harbor District](../../Games/HarborDistrict/Swift/CityMapRenderer.swift)
   supplies surveyed contours, storeys, tenants, parking clearances and
   damaged panes. Its map compiler and architecture catalogue supply the
-  inputs for each street.
-- Both use [ElevationBuilder.surface](src/LCPlate.swift) for panel cuts,
+  inputs for each street. [PhotoElevation](src/PhotoElevation.swift) chooses
+  a complete upper front for each exposed span between the shops and roof.
+- [LCPhotoRecord](src/LCPhotoRecord.m) reads the measured marks from one
+  manifest. [LCPhotoRecord.plate](src/LCPlate.swift) maps them to metres.
+  A single UV transform covers masonry and window backs. The skyline keeps
+  the same photograph on one quad. Both use [ElevationBuilder.surface](src/LCPlate.swift) for panel cuts,
   recessed openings and [rectangular marquees](src/RegionalStorefronts.swift).
   [LCPlate.Sign.boardDepth](src/LCPlate.swift) sizes ordinary shop boards.
   [LCMarqueeDimensions](src/LCFacade.h) varies the size within the available
@@ -41,7 +45,7 @@ describes the packing and checks.
 | Library | Consumer |
 | --- | --- |
 | [Architecture](Textures/Architecture) and [Environment](Textures/Environment) | Harbor loads the fitted photographs, signs, doors, interiors and reflection faces. [LCBuildingResources](src/Resources.swift) resolves the same layout in the checkout and bundle. |
-| [Facades](Textures/Facades) | The standalone viewer packages this catalogue and its manifest under `facades`. [Standalone.mk](Standalone.mk) resolves it relative to `KIT`. |
+| [Facades](Textures/Facades) | The viewer and Harbor use identical JPEGs and manifest records. The viewer packages them under `facades` and Harbor preserves the plugin path. [Standalone.mk](Standalone.mk) resolves it relative to `KIT`. |
 | [Flight](Textures/Flight) | [Bundle resources](../../Tools/bundle-resources.sh) installs the flight tiles under `Terrain/Buildings`. The [terrain preview](../../Tools/TerrainPreview.m) reads the originals. |
 
 Run `Games/HarborDistrict/Tests/check.sh geometry assets` for the surveyed

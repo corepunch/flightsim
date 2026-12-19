@@ -406,6 +406,8 @@ enum CityMaterials {
         let canopy = tint(ArchitecturePhotos.panels[zinc],0xACA99D)
         canopy.diffuse.contentsTransform = SCNMatrix4MakeScale(0.2,0.4,1)
         slots.append(canopy)
+        slots += PhotoElevation.catalog.map { LCTexture(record:$0.record).material }
+        slots += PhotoElevation.walls.map { LCTexture(record:$0).material }
         precondition(slots.count==CityMesh.materialCount)
         return slots
     }

@@ -226,54 +226,84 @@ enum BuildingTests {
             var reader = MeshReader(data:data)
             return try RegionalBuilding(&reader)
         }
-        // Check the emitted cells and the folded photo edges on both ordinary
-        // and height-limited openings, including a nonzero starting column.
+        // A complete plate has one continuous UV transform, even through
+        // recessed sashes. The same marks must also locate the damage panes.
+        func checkPlate(_ block: RegionalBuilding,_ elevation: PhotoElevation) {
+            let wall = block.walls[0], plate = elevation.plate()
+            let face = elevation.area, slot = elevation.source.slot
+            precondition(!plate.openings.isEmpty)
+            for opening in plate.openings {
+                let box = opening.bay.rect
+                precondition(wall.window(at:box.center,plan:block)?.rect == box)
+                precondition(wall.window(at:[box.l-0.01,box.center.y],plan:block)==nil)
+            }
+            func checkUV(_ mesh: CityMesh,_ depth: Float, shell: Bool = false) -> Int {
+                let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let group = mesh.groups.first { $0.slot==slot }!
+                let indices = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                var corners = Set<Vec>()
+                for index in indices {
+                    let v = vertices[Int(index)]
+                    let uv = Vec(v[6],v[7])
+                    let expected = Vec((face.r-v[0])/face.width,(face.t-v[1])/face.height)
+                    precondition(length(uv-expected)<0.0001 && v[2]==depth)
+                    let corner = Vec(uv.x.rounded(),uv.y.rounded())
+                    if length(uv-corner)<0.0001 { corners.insert(corner) }
+                }
+                if shell { precondition(corners.count==4) }
+                return indices.count
+            }
+            for level in [BuildingDetail.close,.flat,.skyline] {
+                let mesh = LCBuildingGenerator.generate([block],detail:level)
+                let shell = mesh.shell!
+                precondition(!shell.groups.contains { CityMesh.isFittedFacade($0.slot) })
+                let count = checkUV(shell,0,shell:true)
+                if level == .skyline { precondition(count==6) }
+                else {
+                    precondition(count>6)
+                    precondition(checkUV(mesh.upper!,level == .close ? 0.28 : 0)==plate.openings.count*6)
+                }
+            }
+        }
+        var plates = Set<Int>()
+        for floors: UInt8 in [5,6,7,9,13] {
+            for seed: UInt8 in 1...4 {
+                let sample = try building(.historic,.hotel,floors:floors,seed:seed,width:20)
+                let wall = sample.walls[0]
+                let elevation = PhotoElevation(sample,run:wall.runs[0],floors:1..<sample.floors)
+                checkPlate(sample,elevation)
+                plates.insert(elevation.source.slot)
+            }
+        }
+        let office = try building(.office,.enclosed,floors:6,width:24)
+        let officeFace = PhotoElevation(office,run:office.walls[0].runs[0],floors:1..<office.floors)
+        checkPlate(office,officeFace)
+        plates.insert(officeFace.source.slot)
+        precondition(plates==Set(PhotoElevation.catalog.map(\.slot)))
+
+        // A six-bay survey still gets a single photograph. Break one pane
+        // and verify the remaining patches stay in that same UV frame.
         for use in [RegionalBuilding.Use.enclosed,.hotel] {
             let block = try building(.modern,use,floors:5,seed:1,bays:6)
-            let image = block.facadeImage, fit = image.fit
             let panel = block.storefrontWallSlot-CityMesh.panelStart
             precondition(ArchitectureCatalog.shared.panels[panel].finish == .mineral)
-            let start = block.facadeOrigin(for:image)
-            let wall = block.walls[0], run = wall.runs[0]
-            var closeCells = [Vec]()
+            let wall = block.walls[0]
+            let front = PhotoElevation(block,run:wall.runs[0],floors:1..<block.floors)
+            checkPlate(block,front)
+            let plate = front.plate(), face = front.area
+            let bay = plate.openings[0].bay, hit = bay.panes()[0]
             for detail in [BuildingDetail.close,.flat] {
-                let upper = LCBuildingGenerator.generate([block],detail:detail).upper!
-                let points = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
-                func vertices(_ slot: Int) -> [SIMD8<Float>] {
-                    guard let group = upper.groups.first(where:{ $0.slot==slot }) else { return [] }
-                    return group.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
+                let mesh = LCBuildingGenerator.generate([block],detail:detail,broken:[bay.id(wall):[hit]]).upper!
+                let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let group = mesh.groups.first { $0.slot==front.source.slot }!
+                let ids = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                precondition(ids.count==6*(plate.openings.count-1+bay.panes().count-1))
+                for i in ids {
+                    let v = points[Int(i)]
+                    let uv = Vec((face.r-v[0])/face.width,(face.t-v[1])/face.height)
+                    precondition(length(uv-Vec(v[6],v[7]))<0.0001)
                 }
-                let windows = vertices(image.windowSlot)
-                let cells = stride(from:0,to:windows.count,by:6).map { i in
-                    Vec(floor(windows[i][6]),floor(windows[i][7]))
-                }
-                precondition(cells.count==24 && Set(cells).count==24)
-                for y in 0..<fit.rows {
-                    for x in 0..<fit.columns {
-                        precondition(cells.contains(Vec(Float(x),Float(y))))
-                    }
-                }
-                for i in fit.family.firstWindow..<(fit.family.firstWindow+16) {
-                    precondition(cells.contains(Vec(Float(i%8),Float(fit.rows+i/8))))
-                }
-                let lining = vertices(image.wallSlot)
-                if detail == .flat {
-                    precondition(lining.isEmpty && closeCells==cells)
-                    continue
-                }
-                closeCells = cells
-                precondition(lining.count==24*4*6)
-                for v in lining {
-                    let floor = block.floorIndex(at:v[1])
-                    let row = WindowBay.Row(block,run,floor,secondary:false)
-                    let cell = start+Vec(0,Float(block.floors-1-floor))
-                    let bay = ElevationBuilder.FacadeBay(image:image,cell:cell,left:0,pitch:row.pitch,
-                        bottom:block.floorBase(floor),top:block.floorBase(floor+1),sill:row.sill,head:row.head)
-                    let uv = Vec(v[6],v[7])
-                    let edge = bay.uv(v[0],v[1])
-                    if v[2]==0 { precondition(length(uv-edge)<0.0001) }
-                    else { precondition(simd_dot(uv-edge,Vec(v[3],-v[4]))<0) }
-                }
+                precondition(mesh.groups.contains { $0.slot==CityMesh.windowRecess })
             }
         }
         // A roof aligned with a sill and one crossing a storey boundary.
@@ -285,9 +315,14 @@ enum BuildingTests {
                 let wall = block.walls[0]
                 let band = wall.roofBand(block)!
                 precondition(band == (roof==12 ? 2..<4 : 3..<5))
-                precondition(wall.window(at:[3,6],plan:block) != nil)
+                for range in [1..<band.lowerBound,band.upperBound..<block.floors] {
+                    let plate = PhotoElevation(block,run:wall.runs[0],floors:range).plate()
+                    for opening in plate.openings {
+                        let box = opening.bay.rect
+                        precondition(wall.window(at:box.center,plan:block)?.rect == box)
+                    }
+                }
                 precondition(wall.window(at:[3,14],plan:block) == nil)
-                precondition(wall.window(at:[3,22],plan:block) != nil)
                 guard let art = wall.mural(block) else { continue }
                 painted += 1
                 precondition(art.bottom>roof && art.bottom+art.height<block.floorBase(band.upperBound))
@@ -317,15 +352,11 @@ enum BuildingTests {
             let first = block.floorBase(1), wall = block.walls[0]
             precondition(block.storey>=2.69 && abs(first+Float(block.floors-1)*block.storey-block.top)<0.001)
             precondition(block.floorIndex(at:first-0.01)==0 && block.floorIndex(at:first)==1)
-            for level in 1..<block.floors {
-                let row = WindowBay.Row(block,wall.runs[0],level,secondary:false)
-                let opening = row.bay(0)!.rect
-                precondition(opening.b>block.floorBase(level) && opening.t<block.floorBase(level+1))
-                precondition(wall.window(at:opening.center,plan:block)?.rect == opening)
-            }
+            let elevation = PhotoElevation(block,run:wall.runs[0],floors:1..<block.floors)
+            checkPlate(block,elevation)
             for detail in [BuildingDetail.close,.flat,.skyline] {
                 let shell = LCBuildingGenerator.generate([block],detail:detail).shell!
-                let indices = shell.groups.first { $0.slot==block.facadeImage.wallSlot }!.indices
+                let indices = shell.groups.first { $0.slot==elevation.source.slot }!.indices
                 let v = shell.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 let ys = indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { v[Int($0)][1] } }
                 precondition(ys.min()==first && ys.max()==block.top)
@@ -356,6 +387,7 @@ enum BuildingTests {
         }
         for style in RegionalBuilding.Style.allCases {
             let block = try building(style,.enclosed,seed:UInt8(style.rawValue))
+            let front = PhotoElevation(block,run:block.walls[0].runs[0],floors:1..<block.floors)
             for level in [BuildingDetail.close,.flat,.skyline] {
                 let mesh = LCBuildingGenerator.generate([block],detail:level).shell!
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -371,12 +403,12 @@ enum BuildingTests {
                             } else if group.slot == block.storefrontWallSlot {
                                 precondition(p[1]<=4 && abs(p[6]-p[0])<0.001 && abs(p[7]+p[1]-block.top)<0.001)
                             } else {
-                                precondition(p[1]>=4 && group.slot==block.facadeImage.wallSlot)
+                                precondition(p[1]>=4 && group.slot==front.source.slot)
                             }
                         }
                     }
                 }
-                precondition(slots == streetSlots(block,level).union([block.facadeImage.wallSlot]))
+                precondition(slots == streetSlots(block,level).union([front.source.slot]))
             }
         }
         // A pitched roof carries one dormer over each bay and a stack above the ridge.
@@ -406,34 +438,24 @@ enum BuildingTests {
         // A rooftop stair or lift enclosure cannot interrupt the upper window grid.
         for (width,seed) in [(Float(2.14),UInt8(0)),(3.3,8)] {
             let block = try building(.modern,.hotel,floors:9,seed:seed,coreWidth:width)
-            let wall = block.walls[0], image = block.facadeImage
+            let wall = block.walls[0]
             precondition(wall.runs.count==1 && wall.runs[0].count==2)
-            precondition(wall.window(at:[6,6],plan:block) == nil)
-            for x: Float in [3,9] { precondition(wall.window(at:[x,6],plan:block) != nil) }
+            let elevation = PhotoElevation(block,run:wall.runs[0],floors:1..<block.floors)
+            checkPlate(block,elevation)
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let mesh = LCBuildingGenerator.generate([block],detail:detail)
-                let shell = mesh.shell!
+                let shell = LCBuildingGenerator.generate([block],detail:detail).shell!
                 precondition(shell.groups.contains { $0.slot==block.storefrontPhoto.slot })
                 precondition(!shell.groups.contains { (12...27).contains($0.slot) })
-                let photos = shell.groups.filter { group in
-                    FacadeImage.allCases.contains { $0.wallSlot==group.slot }
-                }
-                precondition(photos.map(\.slot)==[image.wallSlot])
-                if detail != .skyline {
-                    precondition(mesh.upper!.groups.contains { $0.slot==image.windowSlot })
-                }
+                precondition(shell.groups.filter { CityMesh.isElevation($0.slot) }.map(\.slot)==[elevation.source.slot])
             }
         }
         for seed: UInt8 in [0,132] {
             let block = try building(.tenement,.enclosed,floors:4,seed:seed)
             let wall = block.walls[0]
-            // Both windows follow the photographed sill without a balcony door.
+            let elevation = PhotoElevation(block,run:wall.runs[0],floors:1..<block.floors)
+            checkPlate(block,elevation)
             precondition(wall.window(at:[3,4.25],plan:block) == nil)
             precondition(wall.window(at:[9,4.25],plan:block) == nil)
-            // The opening takes the photographed position in its 6 m bay and 4 m storey.
-            let fit = block.facadeFit, opening = wall.window(at:[9,6],plan:block)!.rect
-            precondition(abs(opening.l-6-6*fit.left)<0.001 && abs(opening.r-6-6*fit.right)<0.001)
-            precondition(abs(opening.t-8+4*fit.head)<0.001 && abs(opening.b-8+4*fit.sill)<0.001)
             for detail in [BuildingDetail.close,.flat] {
                 let mesh = LCBuildingGenerator.generate([block],detail:detail).shell!
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -452,13 +474,13 @@ enum BuildingTests {
         for profile: UInt8 in [1,2] {
             let surveyed = try building(.office,.enclosed,profile:profile)
             let blank = try building(.office,.enclosed,profile:profile,blank:true)
-            let image = surveyed.facadeImage
+            let photo = PhotoElevation(surveyed,run:surveyed.walls[0].runs[0],floors:1..<surveyed.floors)
             for detail in [BuildingDetail.close,.flat,.skyline] {
                 let geometry = LCBuildingGenerator.generate([surveyed],detail:detail)
-                let facadeSlot = image.wallSlot
+                let facadeSlot = photo.source.slot
                 precondition(geometry.shell!.groups.contains { $0.slot==facadeSlot })
                 if detail != .skyline {
-                    precondition(geometry.upper!.groups.contains { $0.slot==image.windowSlot })
+                    precondition(geometry.upper!.groups.contains { $0.slot==photo.source.slot })
                 }
                 let blankGeometry = LCBuildingGenerator.generate([blank],detail:detail)
                 let blind = blankGeometry.shell!
@@ -476,17 +498,14 @@ enum BuildingTests {
                     precondition(wall.allSatisfy { abs($0[6]-$0[0])<0.001 && abs($0[7]+$0[1]-blank.top)<0.001 })
                     precondition(wall.map { $0[6] }.max()==12 && wall.map { $0[6] }.min()==0)
                 }
-                precondition(!blind.groups.contains { CityMesh.isStorefront($0.slot) || CityMesh.isFittedFacade($0.slot) || $0.slot==14 })
+                precondition(!blind.groups.contains { CityMesh.isStorefront($0.slot) || CityMesh.isFittedFacade($0.slot) || CityMesh.isElevation($0.slot) || $0.slot==14 })
             }
         }
         let plan = try building(.stucco,.enclosed)
         let hotel = try building(.modern,.hotel)
-        // Guest-room glass is centred and capped at 55 percent of the storey.
-        let hotelSill = hotel.floorBase(1)+hotel.storey*(1-0.55)/2
-        let lowPane = Vec(3,hotelSill-0.02)
-        precondition(plan.walls[0].window(at:lowPane,plan:plan) != nil)
-        precondition(hotel.walls[0].window(at:lowPane,plan:hotel)==nil)
-        precondition(hotel.walls[0].window(at:[3,hotelSill+0.02],plan:hotel) != nil)
+        for block in [plan,hotel] {
+            checkPlate(block,PhotoElevation(block,run:block.walls[0].runs[0],floors:1..<block.floors))
+        }
         let hotelTrade: [UInt8] = [1,2,5,0,0,128,63]+Array("HOTEL".utf8)
         let namedHotel = try building(.historic,.hotel,roof:[1,0,0,0],shops:hotelTrade)
         // Equal hotel fronts used to hit the same width and projection caps.
@@ -548,18 +567,10 @@ enum BuildingTests {
         let unclassified = try building(.weathered,.enclosed,wear:1)
         precondition(sound.baseSkyline != CityMesh.apartmentSkyline && unclassified.baseSkyline == sound.baseSkyline)
         for sample in hotels + apartments + [hotel,namedHotel] {
-            let fit = sample.facadeFit
-            let opening = sample.walls[0].window(at:[3,6],plan:sample)!.rect
-            if sample.use == .hotel {
-                precondition(opening.height <= sample.storey*0.56)
-            }
-            precondition(abs(opening.l-6*fit.left)<0.001 && abs(opening.r-6*fit.right)<0.001)
-            let height = sample.use == .hotel ? min(fit.sill-fit.head,0.55) : fit.sill-fit.head
-            precondition(abs(opening.height-4*height)<0.001)
-            precondition(abs((opening.t+opening.b)/2-(8-2*(fit.head+fit.sill)))<0.001)
+            let full = PhotoElevation(sample,run:sample.walls[0].runs[0],floors:1..<sample.floors)
             for detail in [BuildingDetail.close,.flat] {
                 let upper = LCBuildingGenerator.generate([sample],detail:detail).upper!
-                precondition(upper.groups.contains { CityMesh.isFittedWindow($0.slot) })
+                precondition(upper.groups.contains { $0.slot==full.source.slot })
                 upper.vertices.withUnsafeBytes { bytes in
                     let vertices = bytes.bindMemory(to:SIMD8<Float>.self)
                     precondition(vertices.allSatisfy { $0[1] < sample.floorBase(1) || $0[2] >= 0 },
@@ -720,29 +731,8 @@ enum BuildingTests {
         func checkFacade(_ example: RegionalBuilding,_ image: FacadeImage) {
             precondition(example.facadeImage == image)
             precondition(CityMesh.isFittedFacade(image.wallSlot) && CityMesh.isFittedWindow(image.windowSlot))
-            let fit = image.fit
-            if example.floors-1>fit.rows {
-                let row = Int(example.facadeOrigin(for:image).y)
-                precondition((row+example.floors-1)%fit.rows==0)
-            }
-            for detail in [BuildingDetail.close,.flat,.skyline] {
-                let geometry = LCBuildingGenerator.generate([example],detail:detail)
-                let mesh = geometry.shell!
-                let group = mesh.groups.first { $0.slot==image.wallSlot }!
-                if detail != .skyline {
-                    precondition(geometry.upper!.groups.contains { $0.slot==image.windowSlot })
-                }
-                // A two-bay wall must use exactly two columns of the tile,
-                // even on a tower tall enough to repeat it several times.
-                let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
-                let points = group.indices.withUnsafeBytes { bytes in
-                    bytes.bindMemory(to:UInt32.self).map { vertices[Int($0)] }
-                }
-                let size = Vec(points.map { $0[6] }.max()! - points.map { $0[6] }.min()!,
-                               points.map { $0[7] }.max()! - points.map { $0[7] }.min()!)
-                let span = size*image.fit.grid
-                precondition(abs(span.x-2)<0.001 && abs(span.y-Float(example.floors-1))<0.001)
-            }
+            let front = PhotoElevation(example,run:example.walls[0].runs[0],floors:1..<example.floors)
+            checkPlate(example,front)
         }
         var used = Set<FacadeImage>()
         for style in [RegionalBuilding.Style.tenement,.stucco,.office,.factory,.weathered,.modern,.villa,.historic] {
@@ -754,16 +744,6 @@ enum BuildingTests {
                 let (low, high) = seedMatching(image, skyline:12+style.rawValue, floors:2)
                 let sample = try building(style,.enclosed,seed:low,seedHigh:high)
                 precondition(fit.columns>=2 && fit.rows>=4)
-                let wall = sample.walls[0]
-                let opening = wall.window(at:[3,6],plan:sample)!.rect
-                let cell = sample.facadeOrigin(for:image)
-                let bay = ElevationBuilder.FacadeBay(image:image,cell:cell,left:0,pitch:6,
-                                                     bottom:4,top:8,sill:opening.b,head:opening.t)
-                let a = bay.uv(opening.l,opening.t)*fit.grid-cell
-                let b = bay.uv(opening.r,opening.b)*fit.grid-cell
-                precondition(abs(a.x-fit.left)<0.001 && abs(a.y-fit.head)<0.001)
-                precondition(abs(b.x-fit.right)<0.001 && abs(b.y-fit.sill)<0.001)
-                precondition(wall.window(at:[opening.l-0.01,6],plan:sample)==nil)
                 checkFacade(sample,image)
                 used.insert(image)
             }
@@ -907,13 +887,13 @@ enum BuildingTests {
         precondition(distant.street == nil && distant.upper == nil)
         precondition(distant.shell!.groups.contains { $0.slot==cafePhoto.slot })
         let skyline = LCBuildingGenerator.generate([brickHouse],detail:.skyline).shell!
-        precondition(skyline.groups.contains { $0.slot==brickHouse.facadeImage.wallSlot })
+        precondition(skyline.groups.contains { CityMesh.isElevation($0.slot) })
         for level in [BuildingDetail.close,.flat,.skyline] {
             let mesh = LCBuildingGenerator.generate([plan],detail:level).shell!
             let v = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:Float.self)) }
             let colors = mesh.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
             let ids = mesh.groups.filter {
-                CityMesh.isStorefront($0.slot) || CityMesh.isFittedFacade($0.slot) || $0.slot==plan.storefrontWallSlot
+                CityMesh.isStorefront($0.slot) || CityMesh.isElevation($0.slot) || $0.slot==plan.storefrontWallSlot
             }.flatMap {
                 $0.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
             }
@@ -997,8 +977,12 @@ enum BuildingTests {
             for mesh in [close.shell,flat.shell,skyline.shell] {
                 precondition(mesh!.groups.allSatisfy { (0..<CityMesh.materialCount).contains($0.slot) })
             }
-            precondition(flat.upper!.groups.contains { CityMesh.isFittedWindow($0.slot) })
-            precondition(close.upper!.groups.contains { $0.slot==45 })
+            func fronts(_ mesh: CityMesh?) -> Set<Int> {
+                Set(mesh!.groups.map(\.slot).filter(CityMesh.isElevation))
+            }
+            precondition(!fronts(flat.upper).isEmpty && fronts(flat.upper)==fronts(close.upper))
+            precondition(fronts(close.shell)==fronts(flat.shell) && fronts(flat.shell)==fronts(skyline.shell))
+            precondition(fronts(flat.upper).isSubset(of:fronts(flat.shell)))
             precondition(flat.upper!.groups.reduce(0) { $0+$1.indices.count } <
                          close.upper!.groups.reduce(0) { $0+$1.indices.count })
         }

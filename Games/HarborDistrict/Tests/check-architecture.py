@@ -22,6 +22,23 @@ for asset, digest in originals.items():
     assert md5(path.read_bytes()).hexdigest() == digest, path
     assert Image.open(path).size == (512,512), path
 
+# The viewer and map share full fronts. Every measured cut must stay inside its JPEG.
+photos = kit/'Textures/Facades'
+records = json.loads((photos/'manifest.json').read_text())['textures']
+fronts = [r for r in records if r['role'] in ('upper','office','strip')]
+assert {r['role'] for r in fronts} == {'upper','office','strip'}
+assert any(r['role']=='wall' for r in records)
+for record in records:
+    path = photos/record['file']
+    assert path.is_file(), path
+    if record not in fronts:
+        continue
+    with Image.open(path) as image:
+        assert image.format == 'JPEG' and max(image.size) == 1024, path
+    assert record.get('rows',1) == 1 and any(m['kind']=='window' for m in record['features']), path
+    for m in record['features']:
+        assert 0 <= m['u0'] < m['u1'] <= 1 and 0 <= m['v0'] < m['v1'] <= 1, (path,m)
+
 # Packed grids of complete window bays and storeys.
 fragments = {
     'gallery-facade': 'e88c3c1ff44f7ae61aec36674a62e409',
@@ -146,7 +163,7 @@ assert 'ArchitecturePhotos.building("doors.jpg")' in (game/'Swift/CityMaterials.
 # Sky and contact shadows are effects, not architecture.
 assert not re.search(r'diffuse\.contents\s*=\s*(?:CityRenderer\.|CityScenery\.)?image\(',source)
 assert 'let swatches:' not in source and 'static func facade(_ i:' not in source
-print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(catalog['facades'])} façade grids, shop displays, sign prints and 64 window variants.")
+print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(fronts)} complete fronts, {len(catalog['facades'])} façade grids, shop displays, sign prints and 64 window variants.")
 
 projection = (game/'Swift/RoomProjection.swift').read_text()
 assert 'ArchitecturePhotos.building("rooms.jpg")' in projection

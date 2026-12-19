@@ -158,15 +158,10 @@ extension ElevationBuilder {
 
     var masonrySlot: Int { storefront == nil ? plan.blindWallSlot : plan.storefrontWallSlot }
 
-    /// Keep a full window grid on fitted bays and a separate finish on blind walls.
+    /// Fit the storefront photo to the bay and keep blind walls continuous.
     func facadePanel(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float = 0,
                      part: StorefrontPhoto.Part = .pier,trade: String = "") {
         guard r-l>0.0001, t-b>0.0001 else { return }
-        if let photo = wall.plate?.photo {
-            let crop = photo.crop(.init(l:l,r:r,b:b,t:t),within:.init(l:0,r:width,b:wall.base,t:wall.top))
-            panel(shell,photo.slot,l,r,b,t,z,crop.size,crop.origin)
-            return
-        }
         if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
             if part == .bay {
                 var x = l
@@ -189,12 +184,7 @@ extension ElevationBuilder {
                 return
             }
         }
-        if storefront == nil, let bay = facadeBay {
-            let origin = bay.uv(l,t)
-            panel(shell,bay.image.wallSlot,l,r,b,t,z,bay.uv(r,b)-origin,origin)
-        } else {
-            panel(shell,masonrySlot,l,r,b,t,z,nil,blindUV(l,t),blind:true)
-        }
+        panel(shell,masonrySlot,l,r,b,t,z,nil,blindUV(l,t),blind:true)
     }
 
     func panel(_ batch: CityBatch,_ slot: Int,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
@@ -203,7 +193,7 @@ extension ElevationBuilder {
         let uvOrigin = origin ?? (slot == CityMesh.stone ? Vec(l,0) : .zero)
         let uvSize = size ?? Vec(r-l,t-b)
         // The recessed entrance already integrates its ceiling, jambs and floor.
-        if let contacts, batch === shell, z==0, blind || CityMesh.isFittedFacade(slot) || CityMesh.isStorefront(slot),
+        if let contacts, batch === shell, z==0, blind || CityMesh.isFittedFacade(slot) || CityMesh.isStorefront(slot) || CityMesh.isElevation(slot),
            !recessed || b>=plan.street+floorHeight-0.001 {
             contacts.panels.append(.init(slot:slot,l:l,r:r,b:b,t:t,uvOrigin:uvOrigin,uvSize:uvSize))
             return

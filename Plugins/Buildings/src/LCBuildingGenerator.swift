@@ -13,7 +13,7 @@ enum BuildingDetail: Int {
     }
 }
 
-/// The two hosts supply the same immutable plan. No SceneKit objects,
+/// Generate directly from immutable plans. No SceneKit objects,
 /// material lookups or node allocation are needed on streaming workers.
 @objc(LCBuildingGenerator) final class LCBuildingGenerator: NSObject {
     typealias Damage = [WindowBay.ID:Set<WindowBay.Rect>]
@@ -120,23 +120,6 @@ struct ElevationBuilder {
     let broken: LCBuildingGenerator.Damage
     var contacts: WallContacts?
     var shopOffset = 0
-    /// Panel cuts already land on the head and sill. Map those edges
-    /// into the tile even when guest-room glazing is capped in height.
-    struct FacadeBay {
-        let image: FacadeImage
-        let cell: Vec
-        let left, pitch, bottom, top, sill, head: Float
-
-        func uv(_ x: Float,_ y: Float) -> Vec {
-            let fit = image.fit
-            let v: Float
-            if y >= head { v = fit.head*(top-y)/(top-head) }
-            else if y <= sill { v = 1-(1-fit.sill)*(y-bottom)/(sill-bottom) }
-            else { v = fit.head+(fit.sill-fit.head)*(head-y)/(head-sill) }
-            return (cell+Vec((x-left)/pitch,v))/fit.grid
-        }
-    }
-    var facadeBay: FacadeBay?
     var projection: Float = 0
     var origin: Point { Point(wall.start.x,0,wall.start.y)+world([0,0,-projection]) }
     private(set) var storefront: StorefrontPhoto?
@@ -192,7 +175,7 @@ struct ElevationBuilder {
                 let shop = shopBuilder()
                 shop.facadePanel(0,width,wall.base,plan.street,part:.foot)
                 for run in wall.runs {
-                    if run.count>0 { shop.row(run,0) }
+                    if run.count>0 { shop.shopRow(run) }
                     else { shop.facadePanel(run.left,run.right,plan.street,base,part:.bay) }
                 }
             }
@@ -217,45 +200,39 @@ struct ElevationBuilder {
            !roof.vertices.isEmpty, roof.finish != .glass, roof.finish != .planted {
             roofFittings(roof,front)
         }
-        plan.elevation(wall.runs,floors:first..<plan.floors,blind:wall.roofBand(plan),
-                       distant:detail == .skyline,splitGround:plan.streetHeight != plan.storey) { l,r,range in
-            facadePanel(l,r,plan.floorBase(range.lowerBound),plan.floorBase(range.upperBound))
-        } covered: { band in
-            facadePanel(0,width,plan.floorBase(band.lowerBound),plan.floorBase(band.upperBound))
-            streetArt()
-        } strip: { run,range in
-            let image = plan.facadeImage, grid = image.fit.grid
-            let origin = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-range.upperBound))
-            panel(shell,image.wallSlot,run.left,run.right,
-                  plan.floorBase(range.lowerBound),plan.floorBase(range.upperBound),0,
-                  Vec(Float(run.count),Float(range.count))/grid,origin/grid)
-        } row: { run,floor in
-            row(run,floor)
+        var floor = first
+        while floor<plan.floors {
+            guard let range = wall.exposure(plan,at:floor) else {
+                let end = wall.roofBand(plan)!.upperBound
+                facadePanel(0,width,plan.floorBase(floor),plan.floorBase(end))
+                streetArt()
+                floor = end
+                continue
+            }
+            for run in wall.runs {
+                if run.count == 0 {
+                    facadePanel(run.left,run.right,plan.floorBase(floor),plan.floorBase(range.upperBound))
+                } else {
+                    let front = PhotoElevation(plan,run:run,floors:range)
+                    surface(front.plate(detail),area:front.area,batch:wall.front == nil ? street : upper)
+                }
+            }
+            floor = range.upperBound
         }
     }
-}
 
-extension ElevationBuilder {
-    func row(_ run: RegionalBuilding.Run,_ floor: Int) {
-        let l = run.left, r = run.right, n = run.count
-        let row = WindowBay.Row(plan,run,floor,secondary:wall.front==nil)
-        let pitch = row.pitch, sill = row.sill, head = row.head
-        let y = plan.floorBase(floor), top = plan.floorBase(floor+1)
-        let batch = wall.front == nil ? street : upper
-        var wallBuilder = self
-        let image = plan.facadeImage
-        let start = plan.facadeOrigin(for:image), course = plan.floors-1-floor
-        let cell = start+Vec(0,Float(course))
-        wallBuilder.facadeBay = FacadeBay(image:image,cell:cell,left:l,pitch:pitch,
-                                           bottom:y,top:top,sill:sill,head:head)
-        var plate = LCPlate()
-        for j in 0..<n {
+    private func shopRow(_ run: RegionalBuilding.Run) {
+        let row = WindowBay.ShopRow(plan,run)
+        var band = windowBand(run.left,run.right,plan.floorBase(0),plan.floorBase(1),row.sill,row.head)
+        var shop = self
+        for j in 0..<run.count {
             guard let bay = row.bay(j) else { continue }
-            let seed = plan.seed+17*floor+5*j
-            let backing = image.fit.windowCell(origin:start,column:j,row:course)
-            plate.openings.append(.init(bay:bay,finish:.glazing(index:j,seed:seed,cell:backing)))
+            shop = shopBuilder(j)
+            shop.subtract(bay.cut(),from:&band)
+            let seed = plan.seed+5*j
+            shop.window(street,bay,0,seed%32,seed%32,ground:true,privacy:seed%7==0)
         }
-        wallBuilder.surface(plate,area:.init(l:l,r:r,b:y,t:top),batch:batch,course:[sill,head])
+        shop.masonryPanel(band.remaining)
     }
 
     func roofAccess(_ core: Vec) {
