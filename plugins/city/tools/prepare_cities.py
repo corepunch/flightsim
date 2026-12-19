@@ -1,0 +1,88 @@
+"""Cook authored districts and install only their runtime files."""
+import argparse
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from city import ARCHITECTURE, ROOT
+
+TOOLS = Path(__file__).resolve().parent
+BUILD = ROOT / "build"
+FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
+         "buildings.plan", "buildings.bin", "street-windows.jpg", "landcover.png",
+         "radar.jpg", "layout.json", "missions.json", "elevated-rail.json")
+
+
+def digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def plans(game):
+    paths = sorted((game / "Maps").glob("*.json"))
+    if not paths:
+        raise ValueError(f"No city plans in {game / 'Maps'}")
+    return paths
+
+
+def inputs(plan):
+    game = plan.parent.parent
+    root = TOOLS / "city"
+    paths = [TOOLS / "prepare_cities.py", TOOLS / "cook.py", root / "requirements.txt",
+             ARCHITECTURE / "panes.jpg", game / "Data/Vehicles/Lineup/fleet.json",
+             game / "game.json", plan]
+    paths.extend(root.rglob("*.py"))
+    return {str(p.relative_to(ROOT)): digest(p) for p in paths}
+
+
+def cook_command(build):
+    command = ["uv", "run", "--no-project", "--python", "3.12", "--cache-dir",
+               build / "TerrainCache/python", "--with-requirements", TOOLS / "city/requirements.txt"]
+    # Probe the pinned environment before allowing index access. Never retry
+    # a failed city compilation.
+    cached = command + ["--offline"]
+    probe = subprocess.run(cached + ["--", "python", "-c", "pass"], capture_output=True)
+    return (cached if probe.returncode == 0 else command) + ["--", "python", "-B", TOOLS / "cook.py"]
+
+
+def prepare(plan, directory, build=BUILD):
+    city = plan.stem
+    files = FILES
+    build.mkdir(parents=True, exist_ok=True)
+    marker = build / f"{city}-runtime.json"
+    with (build / f"{city}-runtime.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        recipe = inputs(plan)
+        if marker.is_file() and all((directory / name).is_file() for name in files):
+            outputs = {n: digest(directory / n) for n in files}
+            if json.loads(marker.read_text()) == dict(inputs=recipe, outputs=outputs):
+                return
+        with tempfile.TemporaryDirectory(dir=build) as temp:
+            stage = Path(temp)
+            subprocess.run(cook_command(build) + [plan, stage], check=True)
+            if not all((stage / n).is_file() and (stage / n).stat().st_size for n in files):
+                raise ValueError(f"Incomplete district for {city}")
+            outputs = {n: digest(stage / n) for n in files}
+            updated = inputs(plan)
+            if updated != recipe:
+                raise ValueError(f"Inputs changed while preparing {city}")
+            directory.mkdir(parents=True, exist_ok=True)
+            for name in files:
+                (stage / name).replace(directory / name)
+            record = stage / "runtime.json"
+            record.write_text(json.dumps(dict(inputs=updated, outputs=outputs)))
+            record.replace(marker)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("game", type=Path)
+    game = parser.parse_args().game.resolve()
+    for plan in plans(game):
+        prepare(plan, game / "Data/Maps" / plan.stem)

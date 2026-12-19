@@ -11,7 +11,7 @@ import AppKit
 @objc(HarborSession)
 final class HarborSession: NSObject {
     private let world: World
-    private let renderer: CityRenderer
+    private let renderer: HarborRenderer
     private let overlay: HUD
     private var accumulator: Float = 0
     private var pending = Intent()
@@ -21,15 +21,14 @@ final class HarborSession: NSObject {
     init?(mapDirectory: URL?, scene: SCNScene, camera: SCNNode, parent: SCNNode, worldScene: WorldScene) {
         do {
             try HarborData.selectMap(mapDirectory)
-            _ = try ArchitecturePhotos.mapImages.get()
             world = try World(content:HarborData.missions())
-            if world.city.elevatedRail != nil { _ = try RailCoachArt.loaded.get() }
+            try CityRenderer.validateResources(for:world.city)
         }
         catch {
             NSLog("Harbor District: could not load city or mission data: %@", String(describing:error))
             return nil
         }
-        renderer = CityRenderer(world:world,scene:scene,camera:camera,parent:parent,worldScene:worldScene)
+        renderer = HarborRenderer(world:world,scene:scene,camera:camera,parent:parent,worldScene:worldScene)
         overlay = HUD(world:world)
         overlay.update(world:world,viewport:CGSize(width:1280,height:720),aspect:16/9)
         super.init()

@@ -19,6 +19,7 @@ enum HarborChecks {
             exit(EXIT_FAILURE)
         }
         if group == "--check-metal" { return }
+        try HarborData.selectMap(nil)
         let trafficGroups = ["district","buildings","simulation"]
         precondition(trafficGroups.contains(group) || group == "playthrough")
         if group == "district" { try DistrictTests.check() }

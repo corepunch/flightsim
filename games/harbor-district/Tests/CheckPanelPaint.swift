@@ -374,7 +374,7 @@ import CoreGraphics
         }
 
         let world = try World(content: HarborData.missions())
-        let renderer = CityRenderer(world:world)
+        let renderer = HarborRenderer(world:world)
         world.photoMode = true
         renderer.update(world:world,dt:0)
         precondition(world.cars.contains { $0.flow != nil } && world.cars.contains { $0.id == "parked-0" })

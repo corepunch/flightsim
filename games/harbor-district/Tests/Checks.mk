@@ -1,15 +1,14 @@
 # Static inputs trigger compilation. Missions and district data are read on every run.
 include plugins/buildings/Buildings.mk
+include plugins/city/City.mk
 game := games/harbor-district
 root := build/HarborChecks
 build := $(root)$(if $(review),/Reviews/$(review))
-rules := $(game)/Tests/Checks.mk tools/swift-output-map.py $(buildings)/Buildings.mk $(buildings)/src
+rules := $(game)/Tests/Checks.mk tools/swift-output-map.py $(buildings)/Buildings.mk $(buildings)/src $(city)/City.mk $(city)/src
 bridge := $(game)/Swift/SimulationBridge.h
 headers := $(bridge) $(buildings)/src/LCPhotoRecord.h $(buildings)/src/LCFacade.h $(buildings)/src/BuildingAO.h sources/shared/Shared.h
-sources := $(building_swift) $(addprefix $(game)/Swift/,TerrainPlan.swift CitySectors.swift CarDamage.swift \
-    CityMap.swift World.swift Mission.swift ElevatedRail.swift RoadDetails.swift RegionalBridges.swift \
-    CarPhysics.swift CarTransition.swift CityMesh.swift DistrictDefinition.swift Buildings/WindowDamage.swift \
-    MotionLibrary.swift Transit.swift)
+sources := $(building_swift) $(city_swift) $(addprefix $(game)/Swift/,CitySectors.swift CarDamage.swift \
+    World.swift Mission.swift CarPhysics.swift CarTransition.swift DistrictDefinition.swift MotionLibrary.swift Transit.swift)
 checks := $(addprefix $(game)/Tests/,DistrictTests.swift SectorTests.swift Checks.swift \
     BuildingTests.swift InteriorTests.swift PlacementTests.swift GroundTests.swift \
     Playthrough.swift GlassTests.swift FacadeCutFixture.swift PedestrianTests.swift TrafficTests.swift)
@@ -26,17 +25,17 @@ check: $(groups) survey assets
 # These checks only read the source library and shipped textures.
 assets: storefronts architecture facades
 storefronts:
-	@python3 -B $(game)/Tests/check-storefronts.py
+	@python3 -B $(city)/tests/check-storefronts.py
 architecture:
-	@python3 -B $(game)/Tests/check-architecture.py
+	@python3 -B $(city)/tests/check-architecture.py
 facades:
-	@python3 -B $(game)/Tests/check-facade-catalog.py --assets-only
+	@python3 -B $(city)/tests/check-facade-catalog.py --assets-only
 
 geometry: $(build)/checks
 	@$< geometry
 buildings: geometry
 survey:
-	@python3 -B $(game)/Tests/check-survey.py
+	@python3 -B $(city)/tests/check-survey.py
 metal: $(build)/checks
 	@$< --check-metal
 $(groups): $(build)/checks | metal
@@ -88,14 +87,15 @@ $(build)/checks: $(simulation)/compiled $(build)/Tests/compiled $(build)/LCPhoto
 # dependency files here so deleting a capture never forces a rebuild.
 ifneq ($(review),)
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc,$(build)/toolchain))
-review_inputs := $(building_swift) $(building_scene) $(wildcard $(game)/Swift/*.swift $(game)/Swift/Buildings/*.swift) $(game)/Tests/$(review).swift
+review_inputs := $(building_swift) $(building_scene) $(city_swift) $(city_render) $(wildcard $(game)/Swift/*.swift) \
+    $(wildcard $(game)/Tests/$(review).swift $(city)/tests/$(review).swift)
 ifeq ($(review),SurveyReview)
 review_inputs += $(game)/Tests/FacadeCutFixture.swift
 endif
 ifneq ($(filter VehicleLineup CheckPanelPaint,$(review)),)
 review_inputs += $(game)/Tests/VehicleBudget.swift
 endif
-review_headers := $(building_headers) $(wildcard $(buildings)/scene-kit/*.h $(buildings)/src/*.h) $(wildcard $(game)/Swift/*.h $(game)/Swift/Buildings/*.h) sources/shared/Shared.h sources/render/SkyPanorama.h sources/world/World.h
+review_headers := $(building_headers) $(wildcard $(buildings)/scene-kit/*.h $(buildings)/src/*.h) $(wildcard $(game)/Swift/*.h) $(city_headers) sources/shared/Shared.h sources/world/World.h
 support := $(addprefix $(build)/,sources/world/World.o sources/common/Localization.o sources/shared/FileSystem.o)
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
@@ -103,7 +103,7 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@clang -fobjc-arc -Isources/common -Isources/shared -MMD -MP -c $< -o $@
 -include $(support:.o=.d)
 
-$(build)/review: $(review_inputs) $(review_headers) $(game)/Swift $(game)/Swift/Buildings $(support) $(build)/libLibertyBuildings.a $(rules)
+$(build)/review: $(review_inputs) $(review_headers) $(game)/Swift $(city)/render $(buildings)/scene-kit $(support) $(build)/libLibertyBuildings.a $(rules)
 	@python3 tools/swift-output-map.py $(build) $(review_inputs)
 	@swiftc $(swift_flags) -j8 -output-file-map $(build)/outputs.json $(if $(filter CityProfile,$(review)),-O,-Onone) \
 		-import-objc-header $(game)/Swift/GameBridge.h -module-name $(review) -c $(review_inputs)

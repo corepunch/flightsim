@@ -12,7 +12,7 @@ import sys
 import tempfile
 from urllib.request import urlopen
 
-from packages import GAME_DIRS, ROOT, game_chain
+from packages import GAME_DIRS, ROOT, game_chain, resolve
 
 
 CACHE = ROOT / "build" / "TerrainCache"
@@ -136,11 +136,16 @@ def main():
     args = parser.parse_args()
     packs = flight_packs(args.games)
     # The default macOS bundle excludes development-only packs.
-    if args.games and "HarborDistrict" in packs:
-        tools = ROOT / "games/harbor-district/Tools"
-        CACHE.mkdir(parents=True, exist_ok=True)
-        run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py")
-        subprocess.run([sys.executable, "-B", tools / "prepare_cities.py"], check=True)
+    for game in packs if args.games else ():
+        directory = GAME_DIRS[game]
+        if not (directory / "Maps").is_dir():
+            continue
+        packages, _ = resolve([game])
+        if any(package["folder"] == "city" for package in packages):
+            tools = ROOT / "plugins/city/tools"
+            CACHE.mkdir(parents=True, exist_ok=True)
+            run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py", directory)
+            subprocess.run([sys.executable, "-B", tools / "prepare_cities.py", directory], check=True)
     maps = [path for game in packs for path in sorted((GAME_DIRS[game] / "Terrain").glob("*/map.json"))]
     if not maps:
         return

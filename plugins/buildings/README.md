@@ -13,7 +13,7 @@ generation, keeping streaming workers independent of SceneKit.
   optional explicit doors, marquees and garage. [LCPhotoLayout.plan](scene-kit/LCPhotoLayout.swift)
   supplies the wall dimensions and reserved openings. The viewer adds catalogue trim and
   equipment to the completed node.
-- [Harbor District](../../games/harbor-district/Swift/CityMapRenderer.swift)
+- [CityMapRenderer](../city/render/CityMapRenderer.swift)
   supplies surveyed contours, storeys, tenants, parking clearances and
   damaged panes. Its map compiler and architecture catalogue supply the
   inputs for each street. [PhotoElevation](src/PhotoElevation.swift) chooses

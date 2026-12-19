@@ -40,7 +40,7 @@ $(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_
 	@printf '  Linking %s (%s)\n' '$(@F)' '$(IOS_PLATFORM)'
 	@$(if $(IOS_SWIFT_OBJECT),$(IOS_SWIFT),$(IOS_CC) $(IOS_FLAGS)) $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(IOS_BUILDINGS) $(addprefix -framework ,$(IOS_FRAMEWORKS)) -o "$@"
 
-$(IOS_BUILD)/game/$(GAME_ID)-swift.o: $(call swift_sources,$(GAME_ID)) $(call swift_headers,$(GAME_ID)) sources/shared/Shared.h sources/world/World.h Makefile tools/iOS.mk $(TOOLCHAIN) $(if $(wildcard $(IOS_SWIFT_HEADER)),,FORCE)
+$(IOS_BUILD)/game/$(GAME_ID)-swift.o: $(call swift_inputs,$(GAME_ID)) Makefile tools/iOS.mk $(TOOLCHAIN) $(if $(wildcard $(IOS_SWIFT_HEADER)),,FORCE)
 	@printf '  Compiling Swift game %s (%s)\n' '$(GAME_ID)' '$(IOS_PLATFORM)'
 	@mkdir -p "$(@D)"
 	@$(IOS_SWIFT) -O -whole-module-optimization -parse-as-library -module-name $(GAME_ID) \

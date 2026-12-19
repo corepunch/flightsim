@@ -2,7 +2,7 @@
 
 Follow the [project workflow](../../AGENTS.md#match-the-work-to-the-request).
 For example, changing the camera's near clipping distance changes only
-`zNear` in `Swift/CityRenderer.swift`. Check the value and diff, commit and
+`zNear` in `Swift/HarborRenderer.swift`. Check the value and diff, commit and
 stop. Leave lighting, fog, map data and the built app alone. Neither
 headless suite renders the camera view.
 
@@ -34,7 +34,7 @@ headless suite renders the camera view.
 
 Edit [Smena.json](Maps/Smena.json) in local metres. Keep terrain, collision
 and the [street plan](STREETS.md) in agreement. For a generator fix, use a
-small plan in `Tests/check-survey-square.py` or `Tests/check-road-markings.py`.
+small plan in `../../plugins/city/tests/check-survey-square.py` or `../../plugins/city/tests/check-road-markings.py`.
 Check the affected span and a nearby boundary such as a driveway. Keep
 sidewalks continuous to the curb and preserve lowered crossings. The
 `survey` group checks preparation and images separately from these examples.
@@ -54,9 +54,9 @@ capture it in a small example before generating again.
   street frontage a distinct ground storey and give suitable taller buildings
   a distinct second storey as part of the base. Follow the
   [façade workflow](FACADE_WORKFLOW.md).
-- **Use GTA: San Andreas as Harbor District's content reference.** Match the *types* of objects that give each location its purpose, the *amount* of detail and repetition per block or room, the *quality* visible from the gameplay camera, and the *structure* of the sets, reusable parts and shared materials. Start with the [district and model catalogue](Tools/Props/SAN_ANDREAS_PROPS.md). Compare similar spaces and count variants separately from placements. Build original Harbor art and layouts. Keep reference game files out of the project.
-- **Follow the [Scener modeling guide](Tools/Props/STREET_PROPS.md#start-a-new-model) for street props and furniture.** Author reusable Scener prefabs and their cheaper distant versions. Use shared full-colour tiles at 160 texels per metre, compact print sheets with real fonts, and grayscale vertex colour for AO. The procedural finish exception covers this kit only. Check mesh data, placement and collision. Check packaged resources on requested builds.
-- **Keep polygon counts at PS2-era levels.** Use comparable objects in *GTA: San Andreas* as the reference for new and revised models. Spend triangles on silhouettes, visible openings, articulation and essential vertex AO. Keep repeated parts such as boards square-edged by default. Use smooth normals and textures for fine detail. Check final triangle counts for each LOD at gameplay distance and account for how many copies appear together. Follow the [prop budget guide](Tools/Props/STREET_PROPS.md#ps2-era-triangle-budgets) for street and interior furnishings.
+- **Use GTA: San Andreas as Harbor District's content reference.** Match the *types* of objects that give each location its purpose, the *amount* of detail and repetition per block or room, the *quality* visible from the gameplay camera, and the *structure* of the sets, reusable parts and shared materials. Start with the [district and model catalogue](../../plugins/city/tools/props/SAN_ANDREAS_PROPS.md). Compare similar spaces and count variants separately from placements. Build original Harbor art and layouts. Keep reference game files out of the project.
+- **Follow the [Scener modeling guide](../../plugins/city/tools/props/STREET_PROPS.md#start-a-new-model) for street props and furniture.** Author reusable Scener prefabs and their cheaper distant versions. Use shared full-colour tiles at 160 texels per metre, compact print sheets with real fonts, and grayscale vertex colour for AO. The procedural finish exception covers this kit only. Check mesh data, placement and collision. Check packaged resources on requested builds.
+- **Keep polygon counts at PS2-era levels.** Use comparable objects in *GTA: San Andreas* as the reference for new and revised models. Spend triangles on silhouettes, visible openings, articulation and essential vertex AO. Keep repeated parts such as boards square-edged by default. Use smooth normals and textures for fine detail. Check final triangle counts for each LOD at gameplay distance and account for how many copies appear together. Follow the [prop budget guide](../../plugins/city/tools/props/STREET_PROPS.md#ps2-era-triangle-budgets) for street and interior furnishings.
 - For character work, follow the [modeling checklist](CHARACTERS.md#modeling-checklist) for mirrored geometry, seam direction, collar depth and face fitting. In-game review requires an explicit request.
 - Replacing art means replacing it **everywhere** in this project. Search references in districts, LODs, defaults, preview code, sample scenes, asset cookers and packaging rules. Do not retain obsolete art as a hidden fallback.
 - Remove superseded assets, duplicate geometry builders, materials, imports, and stale references in the same change. Before deleting files, verify references in game data, build rules, tools, test fixtures and other projects. Retain active source inputs and shared assets used elsewhere. Never remove another game's files as cleanup.

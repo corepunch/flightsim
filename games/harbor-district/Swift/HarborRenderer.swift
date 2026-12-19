@@ -1,0 +1,296 @@
+import SceneKit
+import CoreGraphics
+import Foundation
+
+extension GarageGate: CityGarage {}
+
+/// Converts simulation state to a scene; it never owns gameplay or input.
+final class HarborRenderer {
+    let scene: SCNScene
+    let camera: SCNNode
+    private let district: CityRenderer
+    var worldScene: WorldScene { district.worldScene }
+    private let moving = SCNNode()
+    private let player: Person
+    private var people: [String: Person] = [:]
+    private var vehicles: [String: Vehicle] = [:]
+    private let vehicleArt = VehicleArt.Library()
+    private let debris = PanelDebris()
+    private weak var openDoor: Vehicle?
+    private var openPanel: VehicleArt.Panel?
+    private let objective = SCNNode()
+    private let zone = SCNNode()
+    private var markerTime: Float = 0
+
+    convenience init(world: World) {
+        let scene = SCNScene()
+        let camera = SCNNode()
+        scene.rootNode.addChildNode(camera)
+        self.init(world:world,scene:scene,camera:camera,parent:scene.rootNode,worldScene:WorldScene(parent:scene.rootNode))
+    }
+
+    init(world: World, scene: SCNScene, camera: SCNNode, parent: SCNNode, worldScene: WorldScene) {
+        self.scene = scene
+        self.camera = camera
+        player = Person(appearance:world.player.appearance,id:world.player.id)
+        district = CityRenderer(scene:scene,parent:parent,worldScene:worldScene,gates:world.gates)
+        parent.addChildNode(moving)
+
+        camera.camera = SCNCamera()
+        camera.camera?.zNear = 0.1
+        camera.camera?.zFar = 900
+        camera.camera?.wantsHDR = false
+        camera.camera?.wantsExposureAdaptation = false
+        camera.camera?.bloomIntensity = 0
+        camera.camera?.projectionDirection = .vertical
+        camera.camera?.fieldOfView = 57
+        moving.addChildNode(player.root)
+        for actor in world.npcs { addPerson(actor) }
+        for actor in world.cars { addCar(actor) }
+
+        let jewel = SCNNode(geometry: SCNPyramid(width: 0.34, height: 0.37, length: 0.34))
+        jewel.geometry?.firstMaterial = material(0xFFE082, flat: true)
+        jewel.eulerAngles.x = .pi
+        objective.addChildNode(jewel)
+        moving.addChildNode(objective)
+        let torus = SCNTorus(ringRadius: 2.15, pipeRadius: 0.055)
+        torus.ringSegmentCount = 32
+        torus.pipeSegmentCount = 5
+        torus.firstMaterial = material(0x5DFAE3, flat: true)
+        zone.addChildNode(SCNNode(geometry: torus))
+        moving.addChildNode(zone)
+        update(world: world, dt: 0)
+    }
+
+    private func addPerson(_ actor: Pedestrian) {
+        let model = Person(appearance:actor.appearance,id:actor.id)
+        people[actor.id] = model
+        moving.addChildNode(model.root)
+    }
+
+    private func addCar(_ actor: Car) {
+        let model = Vehicle(finish:VehicleArt.Finish(car:actor),art:vehicleArt.required(actor.model))
+        model.art.setDamage(actor.damage,model:actor.model,on:model.mounted)
+        vehicles[actor.id] = model
+        moving.addChildNode(model.root)
+    }
+
+    func update(world: World, dt: Float, viewport: CGSize = .zero, cameraPose: simd_float4x4? = nil) {
+        if let cameraPose { camera.simdTransform = cameraPose }
+        else { updateCamera(world) }
+        let eye = camera.simdPosition
+        let actors = world.npcs.filter { simd_distance_squared(eye.xz,$0.position) < 80*80 }
+        let ids = Set(actors.map(\.id))
+        for id in people.keys.filter({ !ids.contains($0) }) {
+            people.removeValue(forKey: id)?.root.removeFromParentNode()
+        }
+        // Through routes span the entire map. Only mount models within the street view.
+        let cars = world.cars.filter { $0.flow == nil || simd_distance_squared(eye.xz,$0.position) < 205*205 }
+        let carIDs = Set(cars.map(\.id))
+        for id in vehicles.keys.filter({ !carIDs.contains($0) }) {
+            vehicles.removeValue(forKey: id)?.root.removeFromParentNode()
+        }
+        debris.update(dt:dt)
+        for car in cars {
+            if vehicles[car.id] == nil { addCar(car) }
+            guard let vehicle = vehicles[car.id] else { continue }
+            vehicle.apply(car,ride:world.physics.ride(for:car.id))
+            vehicle.art.setDamage(car.damage,model:car.model,on:vehicle.mounted) { panel,node in
+                self.debris.launch(panel,node:node,car:car,chassis:vehicle.root,parent:self.moving)
+            }
+        }
+        for actor in actors {
+            if people[actor.id] == nil { addPerson(actor) }
+            let point = actor.visiblePosition(from:eye,height:world.city.bed(actor.position))
+            people[actor.id]?.apply(actor,at:point,dt:dt)
+        }
+        let driver = world.driverPose
+        let opening = driver.flatMap { $0.sample.opening > 0 ? $0 : nil }
+        let door = opening.flatMap { vehicles[$0.id] }
+        let panel: VehicleArt.Panel? = opening.map { $0.side == .left ? .frontLeft : .frontRight }
+        if let previous = openDoor, let openPanel, previous !== door || openPanel != panel {
+            previous.art.setOpening(0,for:openPanel,on:previous.mounted)
+        }
+        openDoor = door
+        openPanel = panel
+        if let door, let panel, let opening {
+            door.art.setOpening(opening.sample.opening,for:panel,on:door.mounted)
+        }
+        if let driver, let vehicle = vehicles[driver.id] {
+            player.drive(in:vehicle.bodyPose,driver:driver,dt:dt)
+        } else {
+            let point = world.photoMode ? nil : world.player.visiblePosition(from:eye,
+                height:world.playerBase + (world.player.jump?.height ?? 0))
+            player.apply(world.player,at:point,dt:dt)
+        }
+        markerTime += dt
+        if let target = world.npcs.first(where: { $0.id == world.targetID && $0.activity == .onFoot }),
+           !world.photoMode {
+            objective.isHidden = false
+            objective.position = vec(target.position, world.city.bed(target.position) + 2.48 + 0.13*sin(markerTime*4))
+            objective.eulerAngles.y = CGFloatOrFloat(markerTime*1.65)
+        } else {
+            objective.isHidden = true
+        }
+        if let target = world.targetZone, !world.photoMode {
+            zone.position = vec(target, world.city.bed(target) + 0.075)
+            zone.isHidden = false
+        } else {
+            zone.isHidden = true
+        }
+        district.update(camera:camera,viewport:viewport,time:world.elapsed,gates:world.gates,
+                        windows:world.windows,vehicles:vehicles.values.map { ($0.bodyPose,$0.art.floorPan) })
+        for vehicle in vehicles.values { vehicle.selectLOD(for:eye) }
+    }
+
+    private func updateCamera(_ w: World) {
+        let origin = w.player.position
+        let forward = SIMD3<Float>(sin(w.cameraYaw), 0, -cos(w.cameraYaw))
+        let base = SIMD3<Float>(origin.x, w.playerBase, origin.y)
+        let desired: SIMD3<Float>
+        let target: SIMD3<Float>
+        if w.photoMode {
+            let pitch = w.cameraPitch
+            let direction = forward*cos(pitch) + SIMD3<Float>(0, sin(pitch), 0)
+            desired = base + SIMD3<Float>(0, 1.62, 0)
+            target = desired + direction
+            camera.camera?.fieldOfView = 53
+        } else {
+            let frame = w.followCamera.frame(player:base,forward:forward,pitch:w.cameraPitch)
+            desired = followEye(frame,in:w.city)
+            target = frame.target
+            camera.camera?.fieldOfView = CGFloat(frame.fieldOfView)
+        }
+        // Direct pose prevents lag from moving the shot's view cone out of sync with photo objectives.
+        let p = Vec(desired.x,desired.z)
+        let floor = w.city.bed(p)
+        camera.simdPosition = SIMD3<Float>(desired.x,max(floor+0.27,desired.y),desired.z)
+        // Do not inherit roll while orbiting: align to world up every frame.
+        camera.simdLook(at:target,up:[0,1,0],localFront:[0,0,-1])
+    }
+
+    func followEye(_ frame: FollowCamera.Frame,in city: CityMap) -> SIMD3<Float> {
+        let boom = district.fitCamera(focus:frame.focus,boom:frame.boom)
+        return frame.focus+boom*city.cameraScale(focus:frame.focus,boom:boom)
+    }
+}
+
+final class Person {
+    let root = SCNNode()
+    private let skinned: HarborPedestrian?
+
+    init(appearance: Appearance, id: String) {
+        skinned = HarborPeople.bundled.make(appearance)
+        // Missing authored art is logged by HarborPeople, never substituted
+        // with the retired primitive character.
+        if let skinned {
+            root.addChildNode(skinned.node)
+        }
+        root.name = "Harbor:pedestrian:\(id)"
+    }
+
+    func drive(in body: simd_float4x4, driver: CarTransition.Pose, dt: Float) {
+        var anchor = simd_float4x4(simd_quatf(angle:-driver.side.facing,axis:[0,1,0]))
+        let offset = driver.sample.offset
+        anchor.columns.3 = SIMD4<Float>(offset.x,driver.sample.lift,offset.y,1)
+        root.simdTransform = body * anchor
+        root.isHidden = false
+        skinned?.setVisible(true)
+        skinned?.apply(gait:.idle,speed:0,driver:driver,dt:dt)
+    }
+
+    func apply(_ actor: Pedestrian, at point: SIMD3<Float>?, dt: Float) {
+        if root.isHidden != (point == nil) { root.isHidden = point == nil }
+        if let point {
+            root.simdPosition = point
+            root.simdEulerAngles = [0,-actor.yaw,0]
+        }
+        skinned?.setVisible(point != nil)
+        skinned?.apply(gait:actor.gait,speed:actor.speed,jump:actor.jump,swing:actor.swing,dt:dt)
+    }
+}
+
+/// Fit the body to the four tire contacts. On a diagonal curb the fourth
+/// contact can lie off the plane, so each hub takes up the remaining travel.
+struct CarGround {
+    let pose: simd_float4x4
+    let travel: SIMD4<Float>
+
+    init(_ car: Car, wheelWidth: Float, surface: (Vec) -> Float) {
+        let wheels = car.model.centers
+        let nose = forward(car.yaw)
+        let tread = Vec(-nose.y,nose.x)*(wheelWidth*0.4)
+        var heights = SIMD4<Float>()
+        for i in wheels.indices {
+            let p = car.worldPoint(wheels[i].xz)
+            heights[i] = max(surface(p),surface(p-tread),surface(p+tread))
+        }
+        let front = (heights[0]+heights[1])/2, rear = (heights[2]+heights[3])/2
+        let track = wheels[1].x-wheels[0].x
+        let rise = (heights[1]-heights[0]+heights[3]-heights[2])/2
+        let pitch = atan2(front-rear,car.model.wheelbase)
+        let roll = atan2(rise*cos(pitch),track)
+        let heading = simd_quatf(angle:-car.yaw,axis:[0,1,0])
+        let slope = simd_quatf(angle:pitch,axis:[1,0,0]) * simd_quatf(angle:roll,axis:[0,0,1])
+        var frame = simd_float4x4(heading*slope)
+        let height = rear+(front-rear)*car.model.rearOffset/car.model.wheelbase
+        frame.columns.3 = [car.position.x,height,car.position.y,1]
+        pose = frame
+        var residual = SIMD4<Float>()
+        for i in wheels.indices {
+            let ground = frame * SIMD4<Float>(wheels[i].x,0,wheels[i].z,1)
+            residual[i] = (heights[i]-ground.y)/frame.columns.1.y
+        }
+        travel = residual
+    }
+}
+
+final class Vehicle {
+    let root = SCNNode()
+    let mounted: VehicleArt.Mounted
+    var bodyPose: simd_float4x4 { mounted.near.simdWorldTransform }
+    private var isDistant = false
+    let art: VehicleArt
+    init(finish: VehicleArt.Finish, art: VehicleArt) {
+        mounted = art.mount(on:root,paint:finish.paint,disc:finish.disc,livery:finish.livery,wear:finish.wear)
+        self.art = art
+    }
+
+    func selectLOD(for eye: SIMD3<Float>) {
+        let squared = simd_distance_squared(eye,root.simdPosition)
+        let next = isDistant ? squared > 26*26 : squared > 30*30
+        guard next != isDistant else { return }
+        isDistant = next
+        mounted.near.isHidden = next
+        mounted.far.isHidden = !next
+    }
+
+    private struct Contact: Equatable {
+        let position: Vec
+        let yaw: Float
+        let deck: Float?
+    }
+    private var contact: Contact?
+    private var travel = SIMD4<Float>.zero
+
+    func apply(_ actor: Car, ride: CarRide?) {
+        if let bus = actor.bus { art.setOpening(bus.opening,for:.frontRight,on:mounted) }
+        let next = Contact(position:actor.position,yaw:actor.yaw,deck:actor.travelHeight)
+        if contact != next {
+            let ground = CarGround(actor,wheelWidth:art.wheelWidth) {
+                CityMap.shared.surface($0,from:actor.travelHeight)
+            }
+            root.simdTransform = ground.pose
+            travel = ground.travel
+            contact = next
+        }
+        mounted.near.simdTransform = ride?.body ?? matrix_identity_float4x4
+        mounted.far.simdTransform = ride?.body ?? matrix_identity_float4x4
+        for (i,wheel) in mounted.wheels.enumerated() {
+            var hub = ride?.wheels[i] ?? matrix_identity_float4x4
+            if ride == nil { hub.columns.3 = SIMD4(actor.model.centers[i],1) }
+            hub.columns.3.y += travel[i]
+            wheel.simdTransform = hub
+        }
+    }
+}

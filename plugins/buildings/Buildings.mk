@@ -1,6 +1,7 @@
 # Link the native kit once per SDK. Swift clients specialize the survey
 # pipeline for their own vertex and material types.
 buildings := plugins/buildings
+buildings_swift_dirs := $(buildings)/src $(buildings)/scene-kit
 building_src := $(wildcard $(buildings)/src/*.m)
 building_scene := $(wildcard $(buildings)/scene-kit/*.swift)
 building_swift := $(wildcard $(buildings)/src/*.swift)

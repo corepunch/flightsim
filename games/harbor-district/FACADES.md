@@ -84,7 +84,7 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 
 [photo.png](../../plugins/buildings/art/building-sheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Upper walls use the separate [full photographs](../../plugins/buildings/textures/facades/manifest.json) directly. Full façades use a 1024 px long edge. Shopfronts, shutters, ads and side walls keep a 512 px long edge. The viewer and Harbor share their measured openings. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
 
-The [packer](Tools/Textures/pack-building-facades.py) reads
+The [packer](../../plugins/city/tools/textures/pack-building-facades.py) reads
 [courses.csv](../../plugins/buildings/art/building-sheets/courses.csv) alongside [fits.csv](../../plugins/buildings/art/building-sheets/fits.csv).
 Measure each 256 × 128 storey from its top left. Record
 `openingBottom:wallStart:left:top:right:bottom` once for uniform rows or
@@ -94,24 +94,24 @@ plain masonry from below or beside the opening. The packer fits the opening
 to the glass bounds and repeats the masonry at its original scale up to the
 frame. The source sheets stay intact.
 
-The [importer](Tools/Textures/import-building-sheets.py) takes the raw
+The [importer](../../plugins/city/tools/textures/import-building-sheets.py) takes the raw
 images in poor, mid, rich, industrial, street, windows, shops, narrow and
-wide order. For new source layouts, measure the [window intervals](Tools/Textures/elevations.csv),
-[shop rectangles](Tools/Textures/ground-floors.csv) and window sheet dividers
+wide order. For new source layouts, measure the [window intervals](../../plugins/city/tools/textures/elevations.csv),
+[shop rectangles](../../plugins/city/tools/textures/ground-floors.csv) and window sheet dividers
 in source pixels. Coordinates start at the top left and ends are exclusive.
 The importer fits each gap and opening separately so the four storeys line
 up even when a generated sheet has uneven margins. Its outputs are the
 checked-in PNGs and five measurement tables. Each master is 1024 px square
 except the 2048 × 1024 wide sheet.
 
-[Shops](Tools/Textures/shops.csv), [narrow](Tools/Textures/narrow.csv)
-and [wide](Tools/Textures/wide.csv)
+[Shops](../../plugins/city/tools/textures/shops.csv), [narrow](../../plugins/city/tools/textures/narrow.csv)
+and [wide](../../plugins/city/tools/textures/wide.csv)
 list the trades served by each display. Measure one uninterrupted pane,
 excluding the door even on a central double entrance. On signed artwork,
 record the matching column and row of [shop-signs.jpg](Art/Storefronts/README.md#shop-signs)
 so the projecting sign uses the same name as the full shopfront.
 
-The [packer](Tools/Textures/pack-building-facades.py) splits the masters into
+The [packer](../../plugins/city/tools/textures/pack-building-facades.py) splits the masters into
 [game textures](../../plugins/buildings/textures/architecture). A 256 × 512 façade gives each 3–4 m bay
 128 pixels across for brickwork and recessed trim. Each cell has at least
 16 pixels of wall above and below the window. Opposite edges blend within
@@ -123,7 +123,7 @@ window atlas filters each 64 px cell separately.
 
 [Scouser’s CC0 library](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts)
 supplies four repeating cladding panels from `buildings-apartments-shopfronts-shutters.zip`.
-[Panel crops](Tools/Textures/urban-street.csv) use `left:top:right:bottom`
+[Panel crops](../../plugins/city/tools/textures/urban-street.csv) use `left:top:right:bottom`
 on a 128 × 128 reference grid. Keep the originals in the texture cache.
 
 To update the runtime files from the checked-in sheets, run these commands
@@ -131,14 +131,14 @@ from the game directory. To refresh the CC0 street textures too, pass the
 original PNG directory as the second argument to the packer.
 
 ```sh
-python3 -B Tools/Textures/pack-building-facades.py ../../plugins/buildings/textures/architecture
+python3 -B ../../plugins/city/tools/textures/pack-building-facades.py ../../plugins/buildings/textures/architecture
 Tests/check.sh assets
 ```
 
 ## Harbor District door photographs
 
 The shared entrance sheet uses three [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-collections from OpenGameArt. [The packer](Tools/Textures/pack-doors.py) records
+collections from OpenGameArt. [The packer](../../plugins/city/tools/textures/pack-doors.py) records
 the individual filenames, crop rectangles and eight-pixel mip gutters.
 
 - [Scouser, Free Urban Textures, Doors and Gates](https://opengameart.org/content/free-urban-textures-doors-gates)
@@ -151,7 +151,7 @@ the individual filenames, crop rectangles and eight-pixel mip gutters.
   Numeric entries identify `_MG_<number>.jpg` in the archive.
 
 From the game directory, put the nine individual PNGs together and run
-`python3 Tools/Textures/pack-doors.py "OGA - texture doors.zip" path/to/pngs`.
+`python3 ../../plugins/city/tools/textures/pack-doors.py "OGA - texture doors.zip" path/to/pngs`.
 Only `../../plugins/buildings/textures/architecture/doors.jpg` ships. Tile order and UVs come from
-[city/buildings/doors.py](Tools/city/buildings/doors.py). Rebuild the building plans after
+[city/buildings/doors.py](../../plugins/city/tools/city/buildings/doors.py). Rebuild the building plans after
 changing tile indices or opening widths.

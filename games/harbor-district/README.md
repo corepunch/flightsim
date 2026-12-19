@@ -69,7 +69,7 @@ at startup. Supply the compiled district, map images, `missions.json` and
 - **Use scripts to build and convert assets.** Harbor's model pipeline
   must not require Blender or ship editable DCC assets. Keep source
   photos, reference models, and authoring scripts outside runtime data.
-- **Build street props and furniture as [Scener prefabs](Tools/Props/STREET_PROPS.md).**
+- **Build street props and furniture as [Scener prefabs](../../plugins/city/tools/props/STREET_PROPS.md).**
   Keep metric UVs for the entire model, including decorative lettering.
   Map shared full-colour materials at 160 texels per metre. Repeat grain along
   boards. Pack printed graphics once across both levels of detail. Reserve
@@ -78,13 +78,13 @@ at startup. Supply the compiled district, map images, `missions.json` and
   and other surface lettering, rasterize the type at its final size inside
   the existing UVs. Preserve the font's proportions and spacing. Never
   enlarge a tiny bitmap alphabet to fill a panel. Follow the
-  [printed texture workflow](Tools/Props/STREET_PROPS.md#printed-text-on-models)
+  [printed texture workflow](../../plugins/city/tools/props/STREET_PROPS.md#printed-text-on-models)
   and check the baked text in the game camera.
 - **Use verified CC0 photographic textures for environments.** No generated art, painted
   swatches, procedural bricks, fake window atlases, or texture generators
   in code, including for alley walls, generic buildings and distant LODs.
   Exceptions cover the approved 32-room projection sheet and the procedural
-  finishes on the [street and furniture kit](Tools/Props/STREET_PROPS.md).
+  finishes on the [street and furniture kit](../../plugins/city/tools/props/STREET_PROPS.md).
   Missing photos are asset errors, not an invitation to draw a replacement.
   Record source, author and license in [FACADES.md](FACADES.md) or
   [STREETS.md](STREETS.md). Offline cropping, rectification, grading, UV

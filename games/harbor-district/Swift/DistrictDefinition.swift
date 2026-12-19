@@ -35,7 +35,9 @@ enum HarborData {
     static let survey = Result<Survey,Error> {
         let directory = try requested ?? dataDirectory().appendingPathComponent("Maps/Smena",isDirectory:true)
         let content = try Data(contentsOf:directory.appendingPathComponent("layout.json"))
-        return Survey(directory:directory,layout:try DistrictLayout.decode(content))
+        let layout = try DistrictLayout.decode(content)
+        try CityResources(directory:directory,dataDirectories:dataDirectories,garages:layout.garages ?? []).select()
+        return Survey(directory:directory,layout:layout)
     }
 
     // The survey, collision indices and shared render materials live for the process.

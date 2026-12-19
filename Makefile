@@ -21,6 +21,7 @@ TOOLCHAIN := $(NATIVE)/toolchain
 COMMON_FLAGS := -arch arm64 -fobjc-arc -O2 -g -Wall -Wno-unused-function -mmacosx-version-min=13.0
 ENGINE_DIRS := $(filter-out sources/shared/,$(wildcard sources/*/))
 include plugins/buildings/Buildings.mk
+include plugins/city/City.mk
 $(eval $(call buildings_library,$(NATIVE),clang,$(COMMON_FLAGS),$(TOOLCHAIN) Makefile))
 MAC_BUILDINGS = $(if $(USES_BUILDINGS),$(NATIVE)/libLibertyBuildings.a)
 
@@ -69,9 +70,11 @@ GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 # Keep the prefix header and its dependency file tied to the source directory.
 game_pch = $(NATIVE)/games/$(notdir $(call game_dir,$(1))).pch
 GAME_PCHS := $(foreach g,$(MODULE_GAMES),$(call game_pch,$(g)))
-swift_dirs = $(patsubst %/,%,$(wildcard $(call game_dir,$(1))/Swift $(call game_dir,$(1))/Swift/*/)) $(if $(and $(USES_BUILDINGS),$(wildcard $(call game_dir,$(1))/Swift)),$(buildings)/src $(buildings)/scene-kit)
+swift_dirs = $(patsubst %/,%,$(wildcard $(call game_dir,$(1))/Swift $(call game_dir,$(1))/Swift/*/)) $(if $(wildcard $(call game_dir,$(1))/Swift),$(foreach p,$(PACKAGES),$($(p)_swift_dirs)))
 swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
-swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(if $(filter HarborDistrict,$(1)),sources/render/SkyPanorama.h)
+swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(foreach p,$(PACKAGES),$($(p)_swift_headers))
+swift_inputs = $(call swift_sources,$(1)) $(call swift_dirs,$(1)) $(call swift_headers,$(1)) \
+    $(foreach p,$(PACKAGES),$(wildcard plugins/$(p)/*.mk)) $(MANIFESTS) sources/shared/Shared.h sources/world/World.h
 swift_bridge = $(if $(wildcard $(call game_dir,$(1))/Swift/GameBridge.h),-import-objc-header $(call game_dir,$(1))/Swift/GameBridge.h)
 MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME_ID)),$(NATIVE)/games/lib$(GAME_ID).a)
 MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME_ID)),$(NATIVE)/games/$(GAME_ID)-Swift.h)
@@ -99,7 +102,7 @@ $(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $
 
 # Keep the module intact for Swift dependency tracking. The driver batches
 # changed files, then archives exactly the current source list for the linker.
-$(NATIVE)/games/lib$(GAME_ID).a: $(call swift_sources,$(GAME_ID)) $(call swift_headers,$(GAME_ID)) $(call swift_dirs,$(GAME_ID)) sources/shared/Shared.h sources/world/World.h Makefile tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
+$(NATIVE)/games/lib$(GAME_ID).a: $(call swift_inputs,$(GAME_ID)) Makefile tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
 	@printf '  Compiling Swift game %s\n' '$(GAME_ID)'
 	@python3 tools/swift-output-map.py "$(@D)/Swift" $(call swift_sources,$(GAME_ID))
 	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -parse-as-library -module-name $(GAME_ID) \

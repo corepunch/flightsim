@@ -2,7 +2,7 @@
 
 The [building sheets](../../FACADES.md#harbor-district-building-sheets)
 supply complete storefronts, shutters and service doors. The
-[packer](../../Tools/Textures/pack-building-facades.py) records each
+[packer](../../../../plugins/city/tools/textures/pack-building-facades.py) records each
 shop’s aspect, trades, sign and display rectangle in the
 [catalogue](../../../../plugins/buildings/textures/architecture/catalog.json).
 
@@ -24,7 +24,7 @@ requested visual review check both distances with `SurveyReview` using
 fictional sign artwork made with OpenAI ImageGen. The storefront sheets above
 supply the shop windows. No reference game pixels ship in the sign sheet.
 
-[pack-shop-signs.swift](../../Tools/Textures/pack-shop-signs.swift) takes
+[pack-shop-signs.swift](../../../../plugins/city/tools/textures/pack-shop-signs.swift) takes
 six 1536 × 1024 masters in catalogue order (restaurants, counters, merchants,
 hotels and banks, services, local food), a square emblem master and an output
 JPEG path. Each input has 16 cells in reading order. Sign masters have two

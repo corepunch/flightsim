@@ -41,7 +41,8 @@ silently included in the default Kestrel Frontier app.
 | mission | | Foundation-only objectives, arrivals, events and mission runner |
 | campaign | flight, mission | Flight front end, story, progress, shop, Game Center and store |
 | terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
-| buildings | | Harbor District and terrain share the native building library |
+| [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
+| buildings | | City and terrain share the native building library |
 | bsp | | Signal Breach; owns Quake II/III rendering and Quake III brush collision |
 
 The [Makefile](../Makefile) groups implementations under `sources/` by
@@ -50,6 +51,7 @@ can declare one application `host` class. The generated `EngineHostClass`
 references it directly. Registered local games use `LocalHost`. The resolver
 rejects competing hosts.
 
+[City](city/README.md) contributes Swift sources through [City.mk](city/City.mk).
 [Buildings](buildings/README.md) uses [Buildings.mk](buildings/Buildings.mk)
 for its native archive and Swift survey code. Terrain adds the flight adapter.
 The standalone viewer builds the same library separately.

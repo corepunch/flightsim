@@ -51,7 +51,7 @@ near mesh, 1,088-triangle far mesh and finish, run
 python3 -B games/harbor-district/Tools/Vehicles/cook-vehicles.py games/harbor-district/Data/Vehicles/Rail --rail
 ```
 
-The [district check](Tests/SurveyReview.swift) with `--drive` measures wheel contact
+The [district check](../../plugins/city/tests/SurveyReview.swift) with `--drive` measures wheel contact
 and verifies the live coach asset and starter drive without writing images.
 
 ## Vehicle geometry and materials

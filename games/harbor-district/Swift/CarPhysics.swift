@@ -1,7 +1,7 @@
 import SceneKit
 import Metal
 
-/// The road frame follows the surveyed street or bridge in CityRenderer.
+/// The road frame follows the surveyed street or bridge in HarborRenderer.
 /// SceneKit supplies chassis travel and all four wheel poses in that frame.
 struct CarRide {
     let body: simd_float4x4

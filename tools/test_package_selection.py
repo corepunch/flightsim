@@ -19,7 +19,7 @@ PRODUCTS = {
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp"}, {"SignalBreach"}, {"SignalBreach"}),
-    "HarborDistrict": ({"buildings"}, {"HarborDistrict"}, {"HarborDistrict"}),
+    "HarborDistrict": ({"buildings", "city"}, {"HarborDistrict"}, {"HarborDistrict"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -89,7 +89,12 @@ class ProductSelection(unittest.TestCase):
                     objects = [arg for arg in args if arg.endswith((".m.o", ".c.o"))]
                     self.assertEqual(len(objects), len(set(objects)))
                     selected = {path.split("/plugins/")[1].split("/")[0] for path in objects if "/plugins/" in path}
-                    self.assertEqual(selected - {"buildings"}, plugins - {"buildings"})
+                    self.assertEqual(selected - {"buildings"}, plugins - {"buildings", "city"})
+                    city_sources = set(re.findall(r"plugins/city/[\w/-]+\.swift", plan))
+                    expected_city = {str(source.relative_to(ROOT)) for folder in ("src", "render")
+                                     for source in (ROOT / "plugins/city" / folder).glob("*.swift")}
+                    self.assertIn("plugins/city/render/CityRenderer.swift", expected_city)
+                    self.assertEqual(city_sources, expected_city if "city" in plugins else set())
                     building_objects = [path for path in objects if "/plugins/buildings/" in path]
                     self.assertEqual(len(building_objects), int("terrain" in plugins))
                     self.assertEqual("plugins/buildings/src/LCBuildingGenerator.swift" in plan,

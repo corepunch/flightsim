@@ -7,7 +7,7 @@ import AppKit
     static func main() throws {
         let out = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
         let w = try World(content: HarborData.missions())
-        let v = CityRenderer(world:w)
+        let v = HarborRenderer(world:w)
         let r = SCNRenderer(device:MTLCreateSystemDefaultDevice(),options:nil)
         r.scene=v.scene
         r.pointOfView=v.camera
@@ -48,7 +48,7 @@ import AppKit
         print("PASS: character and car retain mesh casters without any blob geometry.")
     }
 
-    static func checkRoad(_ world: World,_ view: CityRenderer,_ renderer: SCNRenderer,_ vehicle: SCNNode) throws {
+    static func checkRoad(_ world: World,_ view: HarborRenderer,_ renderer: SCNRenderer,_ vehicle: SCNNode) throws {
         // Expose the road under the fifth car without changing its floor pan.
         // Compare the same pixel after removing the car from the simulation.
         vehicle.isHidden = true

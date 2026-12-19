@@ -60,30 +60,3 @@ extension Pedestrian {
         return simd_distance_squared(eye,point) < rangeSquared ? point : nil
     }
 }
-
-extension CityMap {
-    /// Sweep the camera boom against walls, including overhead porch slabs.
-    func cameraScale(focus: SIMD3<Float>, boom: SIMD3<Float>) -> Float {
-        var scale: Float = 1
-        let steps = max(1,Int(ceil(simd_length(boom)*2)))
-        for i in 1...steps {
-            let t = Float(i)/Float(steps)
-            if t >= scale { break }
-            let point = focus+boom*t
-            let p = Vec(point.x,point.z)
-            let touchesDeck = deck(p).map { point.y > $0-0.8 && point.y < $0+0.28 } ?? false
-            if touchesDeck || blocks(p,radius:0.28,altitude:point.y) || bed(p) > point.y-0.28 {
-                scale = max(0.1,t-1/Float(steps))
-                break
-            }
-        }
-        return scale
-    }
-
-    func canFly(at position: Vec, height: Float) -> Bool {
-        let ground = bed(position)
-        if let deck = deck(position), abs(deck-height)<1.9 { return false }
-        return contains(position,margin:1.3) && height >= max(0,ground) &&
-        (height > 0 || ground >= 0) && !blocks(position,radius:1.3,altitude:height)
-    }
-}

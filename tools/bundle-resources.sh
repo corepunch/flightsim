@@ -48,7 +48,7 @@ for directory in Audio Fonts Shaders Particles Strings UI; do
 done
 bundle_package_shaders "$destination" ${=packages}
 
-# Harbor and Terrain use different parts of the Buildings catalogue.
+# City and Terrain use different parts of the Buildings catalogue.
 textures=plugins/buildings/textures
 if [[ " $packages " == *" terrain "* ]]; then
     mkdir -p "$destination/Terrain/Buildings"
@@ -56,7 +56,7 @@ if [[ " $packages " == *" terrain "* ]]; then
 else
     rm -rf -- "$destination/Terrain/Buildings"
 fi
-if (( ${games[(Ie)HarborDistrict]} )); then
+if [[ " $packages " == *" city "* ]]; then
     mkdir -p "$destination/$textures"
     rsync -a --delete "$textures/architecture" "$textures/environment" "$textures/facades" "$destination/$textures/"
 else

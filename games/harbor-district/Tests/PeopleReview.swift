@@ -6,7 +6,7 @@ import AppKit
 @main struct ReviewPeople {
     static func main() throws {
         let w = try World(content: HarborData.missions())
-        let v = CityRenderer(world:w)
+        let v = HarborRenderer(world:w)
         guard let device = MTLCreateSystemDefaultDevice() else { fatalError("Metal required for character review") }
         let r = SCNRenderer(device:device,options:nil)
         r.isPlaying=true

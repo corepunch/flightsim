@@ -555,8 +555,8 @@ final class World {
 
     init(content: Data) throws {
         let tracks = try CarTransition.tracks.get()
-        city = try CityMap.packaged.get()
         layout = try HarborData.survey.get().layout
+        city = try CityMap.packaged.get()
         let start = layout.player
         guard city.contains(start.position,margin:0.38)
         else { throw CocoaError(.fileReadCorruptFile) }

@@ -2,7 +2,7 @@
 
 1. Inspect the footprint, adjacent buildings and street in the [district plan](STREETS.md).
    Shared wall boundaries determine whether a face can have windows.
-2. Use [Elevation](Tools/city/buildings/architecture.py) to classify usable runs,
+2. Use [Elevation](../../plugins/city/tools/city/buildings/architecture.py) to classify usable runs,
    openings, arcades and room clearances. Keep these records in metres.
 3. Keep each complete upper front in [Facades](../../plugins/buildings/textures/facades).
    Record window bounds in the manifest, with V measured from the bottom.

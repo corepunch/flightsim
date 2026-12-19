@@ -19,7 +19,7 @@ The blue platform edge uses the shared tactile paving shader.
 Run from the repository root with Pillow and the original maps in the build cache.
 
 ```sh
-python3 -B games/harbor-district/Tools/Textures/pack-stations.py
+python3 -B plugins/city/tools/textures/pack-stations.py
 ```
 
 The cache path is `build/TextureCache/HarborDistrict/Rail/<asset>_diff_1k.jpg`.

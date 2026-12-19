@@ -8,7 +8,7 @@ backend. The game decides what a tick means and which objects to draw.
 | Product | Entry point | Who advances the game? | World presentation |
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
-| [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HarborMode](games/harbor-district/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | CityScenery supplies static geometry. CityRenderer presents actors and controls the camera. |
+| [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HarborMode](games/harbor-district/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | [CityRenderer](plugins/city/render/CityRenderer.swift) supplies the environment. [HarborRenderer](games/harbor-district/Swift/HarborRenderer.swift) presents actors and controls the camera. |
 | [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachMode registration](games/signal-breach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
 | Arcline | [Separate application target](games/arcline/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
 
@@ -27,6 +27,7 @@ server, mission runner or campaign screens.
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](games/crosswind-1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
 | Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](games/signal-breach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](games/harbor-district/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
+| City plugin | [City](plugins/city/README.md) owns survey loading, scenery, lighting and rail. Its [tools](plugins/city/tools) compile maps and pack environment assets. |
 | Harbor District tools | [Authoring tools](games/harbor-district/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
 | Buildings plugin | [Buildings](plugins/buildings/README.md) owns [LCBuildingGenerator.generate](plugins/buildings/src/LCBuildingGenerator.swift) for both the standalone viewer and Harbor District, plus the flight footprint adapter and [building textures](plugins/buildings/README.md#textures). [Buildings.mk](plugins/buildings/Buildings.mk) builds the native library and selects its Swift survey sources. |
 | Harbor District building generation | [Building generation](games/harbor-district/ARCHITECTURE.md#building-generation) lists the entry points for façades, windows, entrances, shops, awnings, hotels and parking. |
@@ -134,7 +135,7 @@ the result when registration ends. Arcline links `WorldScene` and uses
 the same `TrackPath`.
 
 [Harbor District](games/harbor-district/ARCHITECTURE.md) installs
-[CityScenery](games/harbor-district/Swift/CityScenery.swift) through the same
+[CityScenery](plugins/city/render/CityScenery.swift) through the same
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
@@ -193,8 +194,8 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 - Plugins (`plugins/`, see [plugins/README.md](plugins/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers
-  each plugin's declared `register` function, then each game module. The Buildings
-  library links through a dependency without a startup hook. BSP, Space
+  each plugin's declared `register` function, then each game module. City and Buildings
+  link as libraries without startup hooks. BSP, Space
   and Terrain register versioned providers in [EngineRegistry](sources/shared/EngineRegistry.m).
   Games select provider IDs by role in their manifest; unselected roles are
   inherited from bases. The registry requires both the interface and version,
@@ -413,7 +414,7 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 | Change one Swift file | [Swift output map](tools/swift-output-map.py) | The Mac compiler keeps objects and Swift dependencies in `games/Swift` under the native build directory. It recompiles affected files, archives the current objects into `games/libHarborDistrict.a` and emits `HarborDistrict-Swift.h` for Objective-C. |
 | Produce the Mac app | `make macos GAME=harbor-district` | [build.sh](build.sh) serializes bundle builds on `build/.lock`, invokes the native build, prepares resources, signs and swaps in the finished bundle. Time waiting for the lock is separate from compilation. |
 | Build and run a Mac game | `make run-harbor-district` | The [Makefile](Makefile) provides `run-<folder>` for each flight pack. [build.sh](build.sh) starts the game after releasing the build lock. |
-| Trace a slow map rebuild | [terrain-assets.py](tools/terrain-assets.py) and [prepare_cities.py](games/harbor-district/Tools/prepare_cities.py) | [Harbor District](games/harbor-district/ARCHITECTURE.md#city-data-and-rendering) packages Port Fortune. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
+| Trace a slow map rebuild | [terrain-assets.py](tools/terrain-assets.py) and [prepare_cities.py](plugins/city/tools/prepare_cities.py) | [Harbor District](games/harbor-district/ARCHITECTURE.md#city-data-and-rendering) packages Port Fortune. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
 
 ### Products
 
