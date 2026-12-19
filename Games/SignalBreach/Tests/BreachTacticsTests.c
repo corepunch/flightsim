@@ -1,5 +1,6 @@
 #include "../Game/BreachTactics.h"
 #include "../Game/BreachTacticsGesture.h"
+#include "../Game/BreachTacticsShot.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -354,6 +355,34 @@ static void Gestures(void) {
     assert(BreachFacingFromDrag(zy,-zx,xy,-xx,zy,-zx)==BreachFacingSouth);
 }
 
+static void ShotCamera(void) {
+    BreachShotClock shot={.phase=BreachShotApproach,.hold=.6f};
+    BreachShotFrame frame=BreachShotAdvance(&shot,0);
+    assert(frame.camera==0 && !frame.fire && !frame.done);
+    frame=BreachShotAdvance(&shot,.19f);
+    assert(fabsf(frame.camera-.5f)<.00001f && !frame.fire);
+    frame=BreachShotAdvance(&shot,.18f);
+    assert(frame.camera<1 && !frame.fire);
+    frame=BreachShotAdvance(&shot,.03f);
+    assert(frame.camera==1 && frame.fire && shot.phase==BreachShotHold);
+    frame=BreachShotAdvance(&shot,.30f);
+    assert(frame.camera==1 && !frame.fire && shot.phase==BreachShotHold);
+    frame=BreachShotAdvance(&shot,.31f);
+    assert(frame.camera==1 && !frame.fire && shot.phase==BreachShotReturn);
+    frame=BreachShotAdvance(&shot,.22f);
+    assert(fabsf(frame.camera-.5f)<.00001f && !frame.done);
+    frame=BreachShotAdvance(&shot,.22f);
+    assert(frame.camera==0 && frame.done && !frame.fire && shot.phase==BreachShotIdle);
+
+    // One long update still produces one shot at full framing and cannot
+    // skip straight through the impact hold and board return.
+    shot=(BreachShotClock){.phase=BreachShotApproach,.hold=.6f};
+    frame=BreachShotAdvance(&shot,2);
+    assert(frame.camera==1 && frame.fire && !frame.done && shot.elapsed==0);
+    frame=BreachShotAdvance(&shot,2);
+    assert(frame.camera==1 && !frame.fire && !frame.done);
+}
+
 int main(void) {
     PathAndAP();
     SightAndCover();
@@ -364,6 +393,7 @@ int main(void) {
     ImportedEdgeContracts();
     OrderedDestinations();
     Gestures();
-    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures and all end states passed");
+    ShotCamera();
+    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, shot camera and all end states passed");
     return 0;
 }

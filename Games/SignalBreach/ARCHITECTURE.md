@@ -42,6 +42,14 @@ route cost as committing the move, including a valid zero. Occupied or
 unreachable cells have no badge. Path and target highlights remain
 separate.
 
+For a confirmed marine attack, the shot camera first interpolates from
+the current board view to an unobstructed shoulder angle. It checks both
+sides and shorter offsets against depot scenery, falling back to the board
+if it cannot frame the target. Only at the end of the move does the
+existing rules attack resolve and the renderer show the pulse and impact.
+The camera holds for the reaction, then restores the exact prior board
+view. Enemy turns keep the overhead view.
+
 [The grid compiler](Tools/cold_return_tactics.py) reads the same expanded
 and folded Cold Return plan that the depot renderer reads. It discretizes the
 walkable deck, tests edges against the actual collision boxes, and snaps

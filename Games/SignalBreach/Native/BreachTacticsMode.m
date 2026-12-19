@@ -7,6 +7,7 @@
 #import "BreachDepot.h"
 #import "BreachFlyingInsect.h"
 #import "../Game/BreachTactics.h"
+#import "../Game/BreachTacticsShot.h"
 #import "../Game/BreachTacticsGesture.h"
 #include <limits.h>
 
@@ -153,7 +154,14 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     NSUInteger _visibleAPBadges;
     SCNNode *_carriers[BreachTacticsMaxUnits];
     SCNNode *_beacons[BreachTacticsMaxUnits];
-    SCNNode *_flash;
+    SCNNode *_flash,*_impact;
+    float _impactTime;
+    RefCamera _shownCamera;
+    struct {
+        BreachShotClock clock;
+        RefCamera board, shoulder;
+        int attacker, target;
+    } _shot;
     SCNMaterial *_pathMark,*_selection,*_targetMark,*_red;
     BreachActorArt *_soldier;
     BreachInsectArt *_robot;
@@ -330,6 +338,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     BreachTacticsInit(&_game,&_map);
     _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=_flashTime=0;
     [_flash removeFromParentNode]; _flash=nil;
+    [_impact removeFromParentNode]; _impact=nil; _impactTime=0;
+    _shot.clock=(BreachShotClock){0};
     [self clearOrder];
     _selected=0; _notice=nil;
     const simd_float3 light=_depot.keyLightDirection;
@@ -406,7 +416,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [self mark:at material:_selection];
     [self sizeAPBadges];
 }
-- (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0; }
+- (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0 || _shot.clock.phase!=BreachShotIdle; }
 - (void)layout {
     CGSize size=_hud.size;
     if (size.width<1 || size.height<1) return;
@@ -416,7 +426,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 #endif
     _refreshHUD=YES;
     [self updateHUD];
-    if (_available) [self placeCamera];
+    if (_available && _shot.clock.phase==BreachShotIdle) [self placeCamera];
 }
 - (RefCamera)cameraForSize:(CGSize)size metresPerPoint:(float *)scale {
     CGRect body=_hud.toolbar ? _hud.toolbar.body : CGRectMake(0,0,size.width,size.height-60);
@@ -442,13 +452,14 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     RefCamera cam=[self cameraForSize:size metresPerPoint:&_metresPerPoint];
     _cameraRight=simd_act(cam.orientation,(simd_float3){1,0,0});
     _cameraUp=simd_act(cam.orientation,(simd_float3){0,1,0});
+    _shownCamera=cam;
     [_refresh setCamera:cam];
     [self sizeAPBadges];
     [self updateObjective];
 }
 - (void)updateObjective {
     if (!_available) return;
-    BOOL over=_game.status!=BreachTacticsPlaying;
+    BOOL over=_game.status!=BreachTacticsPlaying || _shot.clock.phase!=BreachShotIdle;
     _objective.hidden=over;
     _goalHint.hidden=over;
     if (over) return;
@@ -490,7 +501,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 }
 - (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p {
     CGSize size=_hud.size;
-    if (!_available || size.width<1 || size.height<1) return;
+    if (!_available || _shot.clock.phase!=BreachShotIdle || size.width<1 || size.height<1) return;
     const float zoom=BreachZoomDistanceScale(_zoomDistanceScale,(float)pinchLog);
     const float yaw=BreachOrbitYaw(_orbitYaw,(float)radians);
     if (zoom==_zoomDistanceScale && yaw==_orbitYaw) return;
@@ -624,6 +635,74 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([view isKindOfClass:BreachActor.class]) [(BreachActor *)view reactToHit:health==0];
     _refreshHUD=YES;
 }
+// The depot holds only scenery, so units and HUD markers never obstruct a
+// camera candidate. Try both shoulders and a shorter arm in cramped rooms.
+- (BOOL)cameraClearFrom:(simd_float3)a to:(simd_float3)b {
+    if (simd_length_squared(a-b)<.0001f) return YES;
+    return [_depot.node hitTestWithSegmentFromPoint:SCNVector3Make(a.x,a.y,a.z)
+        toPoint:SCNVector3Make(b.x,b.y,b.z) options:@{SCNHitTestBackFaceCullingKey:@NO}].count==0;
+}
+- (RefCamera)shotViewFrom:(int)attacker to:(int)target board:(RefCamera)board {
+    const simd_float3 shooter=_drawAt[attacker], victim=_drawAt[target];
+    const simd_float3 up={0,1,0}, span=victim-shooter;
+    const simd_float3 horizontal={span.x,0,span.z};
+    if (simd_length_squared(horizontal)<.01f) return board;
+    const simd_float3 forward=simd_normalize(horizontal);
+    const simd_float3 right=simd_cross(forward,up);
+    const simd_float3 shoulder=shooter+up*1.52f, hit=victim+up*.44f;
+    const float reach[]={1.75f,1.10f,.70f};
+    for (NSUInteger i=0;i<sizeof reach/sizeof *reach;++i) {
+        for (int side=1;side>=-1;side-=2) {
+            simd_float3 eye=shoulder-forward*reach[i]+right*(side*.46f)+up*(.43f+i*.12f);
+            if (![self cameraClearFrom:shoulder to:eye] || ![self cameraClearFrom:eye to:hit]) continue;
+            // Blend screen directions rather than world distances so both
+            // the nearby marine and a distant target stay in the portrait frame.
+            simd_float3 aim=simd_normalize(simd_normalize(shoulder-eye)*.35f+simd_normalize(hit-eye)*.65f);
+            simd_float3 sideAxis=simd_normalize(simd_cross(aim,up));
+            simd_float3 vertical=simd_cross(sideAxis,aim);
+            return (RefCamera){.origin=eye,.orientation=simd_quaternion(simd_matrix(sideAxis,vertical,-aim)),
+                               .focus=hit,.fov=62,.zNear=.06f};
+        }
+    }
+    return board;
+}
+- (void)beginShotOn:(int)target {
+    BreachActor *marine=(BreachActor *)_actors[_selected];
+    _shot.clock=(BreachShotClock){.phase=BreachShotApproach,.hold=MAX(.58f,(float)marine.shotDuration+.23f)};
+    _shot.attacker=_selected; _shot.target=target;
+    _shot.board=_shownCamera;
+    _shot.shoulder=[self shotViewFrom:_shot.attacker to:target board:_shot.board];
+    const simd_float3 d=_drawAt[target]-_drawAt[_shot.attacker];
+    _yaw[_shot.attacker]=atan2f(d.x,d.z);
+}
+- (void)advanceShot:(float)dt {
+    BreachShotFrame frame=BreachShotAdvance(&_shot.clock,dt);
+    const RefCamera a=_shot.board, b=_shot.shoulder;
+    const float t=frame.camera;
+    RefCamera camera=(RefCamera){.origin=a.origin+(b.origin-a.origin)*t,
+        .orientation=simd_slerp(a.orientation,b.orientation,t),.focus=a.focus+(b.focus-a.focus)*t,
+        .fov=a.fov+(b.fov-a.fov)*t,.zNear=a.zNear+(b.zNear-a.zNear)*t};
+    _shownCamera=camera;
+    [_refresh setCamera:camera];
+    if (!frame.fire) return;
+    const int attacker=_shot.attacker,target=_shot.target;
+    if (!BreachTacticsAttack(&_game,attacker,target)) return;
+    BreachActor *marine=(BreachActor *)_actors[attacker];
+    _attacker=attacker; _attackTime=(float)marine.shotDuration;
+    [marine poseX:_drawAt[attacker].x z:_drawAt[attacker].z angle:_yaw[attacker] moving:NO attack:YES dt:0];
+    [self pulseFrom:attacker to:target];
+    [self showHitOn:target health:_game.units[target].hp];
+    [_impact removeFromParentNode];
+    SCNSphere *spark=[SCNSphere sphereWithRadius:.12f];
+    spark.segmentCount=10;
+    spark.firstMaterial=Highlight(0xe4faff);
+    _impact=[SCNNode nodeWithGeometry:spark];
+    _impact.castsShadow=NO;
+    _impact.simdPosition=_drawAt[target]+(simd_float3){0,.44,0};
+    [_board addChildNode:_impact];
+    _impactTime=.28f;
+    _refreshHUD=YES;
+}
 - (void)command:(NSString *)action {
     if (!_available || [self busy]) return;
     _notice=nil;
@@ -651,16 +730,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     } else if ([action isEqualToString:@"execute"]) {
         if (_order==TacticsWalk && _count>0 && BreachTacticsMove(&_game,_selected,_path[_count-1])) {
             _moving=_selected; _cursor=0; _order=TacticsNoOrder;
-        } else if (_order==TacticsPulse && _target>=0 && BreachTacticsAttack(&_game,_selected,_target)) {
-            _attacker=_selected;
-            BreachActor *marine=(BreachActor *)_actors[_selected];
-            _attackTime=(float)marine.shotDuration;
-            simd_float3 d=_drawAt[_target]-_drawAt[_selected];
-            _yaw[_selected]=atan2f(d.x,d.z);
-            [_actors[_selected] poseX:_drawAt[_selected].x z:_drawAt[_selected].z angle:_yaw[_selected]
-                               moving:NO attack:YES dt:0];
-            [self pulseFrom:_selected to:_target];
-            [self showHitOn:_target health:_game.units[_target].hp];
+        } else if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
+            [self beginShotOn:_target];
             [self clearOrder];
         }
     }
@@ -679,6 +750,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     _attackTime=fmaxf(0,_attackTime-dt);
     _flashTime=fmaxf(0,_flashTime-dt);
     _flash.opacity=fminf(1,_flashTime*11);
+    _impactTime=fmaxf(0,_impactTime-dt);
+    _impact.opacity=fminf(1,_impactTime*8);
+    if (_impactTime==0 && _impact) { [_impact removeFromParentNode]; _impact=nil; }
     if (_flashTime==0 && _flash) { [_flash removeFromParentNode]; _flash=nil; }
     if (_attackTime==0) _attacker=-1;
     for (int i=0;i<_game.unitCount;i++) {
@@ -739,7 +813,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             } else { ++_enemyIndex; _cursor=0; _refreshHUD=YES; }
         }
     }
-    if (!_pan && _selected>=0) {
+    if (_shot.clock.phase!=BreachShotIdle) [self advanceShot:dt];
+    else if (!_pan && _selected>=0) {
         simd_float3 delta=[self followPointForUnit:_selected]-_focus;
         float blend=BreachCameraFollowBlend(dt);
         if (blend>0 && simd_length_squared(delta)>1e-6f) {
