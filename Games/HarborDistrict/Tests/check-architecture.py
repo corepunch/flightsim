@@ -54,10 +54,10 @@ assert any(r['role']=='wall' for r in records)
 for record in records:
     path = photos/record['file']
     assert path.is_file(), path
-    if record not in fronts:
-        continue
     with Image.open(path) as image:
-        assert image.format == 'JPEG' and max(image.size) == 1024, path
+        assert image.format == 'JPEG' and max(image.size) == 512, path
+        if record not in fronts:
+            continue
         photo = image.convert('L')
         transposed = photo.transpose(Image.Transpose.TRANSPOSE)
     assert record.get('rows',1) == 1 and any(m['kind']=='window' for m in record['features']), path

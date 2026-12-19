@@ -150,7 +150,7 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
         return;
     }
     NSDictionary *opts = @{
-        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @1024,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @512,
         (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
         (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
     };

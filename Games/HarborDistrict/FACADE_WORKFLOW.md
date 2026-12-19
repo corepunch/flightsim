@@ -7,8 +7,8 @@
 3. Keep each complete upper front in [Facades](../../Plugins/Buildings/Textures/Facades).
    Record window bounds in the manifest, with V measured from the bottom.
    [LCPhotoRecord.plate](../../Plugins/Buildings/src/LCPlate.swift) projects the same
-   photo onto the wall and every recessed opening. Preserve the 1024 px long
-   edge for details that span several storeys, including frames and balconies.
+   photo onto the wall and every recessed opening. Ship the photograph at 512 px
+   on its long edge. Keep its aspect ratio and normalized window bounds.
 4. Keep the [Harbor District sheets](FACADES.md#harbor-district-building-sheets)
    for individual details such as dormers. Use [storefront photos](../../Plugins/Buildings/src/StorefrontPhoto.swift) at
    street level, including unnamed bays. Use `facadePanel` for the remaining

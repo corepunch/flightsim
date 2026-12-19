@@ -82,7 +82,7 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 | [Fronts](../../Plugins/Buildings/Art/BuildingSheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs with the name painted on the fascia |
 | [Docks](../../Plugins/Buildings/Art/BuildingSheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
 
-[photo.png](../../Plugins/Buildings/Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Upper walls use the separate [full photographs](../../Plugins/Buildings/Textures/Facades/manifest.json) directly. These retain the 1024 px long edge for fine detail across the entire wall. The viewer and Harbor share their measured openings. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
+[photo.png](../../Plugins/Buildings/Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Upper walls use the separate [full photographs](../../Plugins/Buildings/Textures/Facades/manifest.json) directly. The long edge of each photograph is 512 px. The viewer and Harbor share their measured openings. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
 
 The [packer](Tools/Textures/pack-building-facades.py) reads
 [courses.csv](../../Plugins/Buildings/Art/BuildingSheets/courses.csv) alongside [fits.csv](../../Plugins/Buildings/Art/BuildingSheets/fits.csv).
