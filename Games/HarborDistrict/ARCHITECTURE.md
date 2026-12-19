@@ -328,8 +328,10 @@ The surrounding wall shares the storefront finish. Use `Tests/check.sh buildings
 to check the cut area and UV scale at both street detail levels.
 [ElevationBuilder.facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) accepts
 dimensions and a photo part for street bays and blind masonry.
-[PhotoElevation](../../Plugins/Buildings/src/PhotoElevation.swift) spans the exposed
-wall above the shops with the full photograph. [Wall.window](../../Plugins/Buildings/src/LCWindowBay.swift)
+[PhotoElevation](../../Plugins/Buildings/src/PhotoElevation.swift) tiles the exposed
+wall above the shops at the photograph's pixel aspect and crops a short
+remainder. A wall narrower than one photograph keeps that crop over the windows.
+[Wall.window](../../Plugins/Buildings/src/LCWindowBay.swift)
 looks up the measured openings from the same plate for hit tests.
 Check with `Tests/check.sh buildings` and compare the panes at close, flat and skyline detail.
 [BuildingCompiler.side_windows](Tools/city/buildings/compiler.py) allows
@@ -355,8 +357,8 @@ can also carry a separate cloth awning. [SurveyReview](Tests/SurveyReview.swift)
 accepts `--storefronts` for nearby rows and `--facades` for the station.
 [ShopPrint](../../Plugins/Buildings/src/RegionalFacades.swift) uses the category, building seed
 and tenant order across all walls to choose a sign and matching trim.
-`ElevationBuilder.printSign` maps the full print onto the lit face at both
-street detail levels. A close marquee has a smaller trade emblem on each
+`ElevationBuilder.printSign` maps the full print onto the lit face at every
+detail level, including the skyline. A close marquee has a smaller trade emblem on each
 return. [ArchitecturePhotos.shopSigns](Swift/CityScenery.swift) loads the
 [sign sheet](Art/Storefronts/README.md#shop-signs) at full resolution.
 Run `Tests/check.sh assets` for the print cells and `Tests/check.sh geometry`
@@ -373,14 +375,16 @@ For **first floor textures, garage doors and hotel entrances**, see the
 to verify their measurements and packed sizes.
 [street_photo](Tools/Textures/pack-building-facades.py) packs whole shopfronts
 and records the measured openings in the catalogue. [RegionalBuilding.storefrontRun](../../Plugins/Buildings/src/StorefrontPhoto.swift)
-fits complete photos across a wall using the original aspect and street height.
+places each shop at its photographed width and street height. Masonry fills
+a short remainder, and a bay wider than the opening is cropped rather than stretched.
 [storefrontPhoto(at:trade:)](../../Plugins/Buildings/src/StorefrontPhoto.swift)
 uses the tenant’s trade when a matching display exists. [ShopFront.layout](../../Plugins/Buildings/src/RegionalStorefronts.swift)
 shares the tenant boundaries with the skyline and uses the selected
 shop’s sign coordinates for projecting lettering. The [neighborhood sheets](FACADES.md#harbor-district-building-sheets)
 combine 32 blank fascias with 16 square and 16 wide named shops.
-`StorefrontPhoto.uv` samples the measured frame and glass so signs above
-the frame never repeat as trim. Hotels and villas use the catalogue’s
+`StorefrontPhoto.uv` samples the measured frame and glass. The fascia is
+masonry: shop names come from the shop-sign sheet, including at skyline.
+Hotels and villas use the catalogue’s
 `entrance` trade.
 Damaged panes retain their UVs, and [RoomProjection.glass](Swift/RoomProjection.swift)
 adds view-dependent reflections at close range.

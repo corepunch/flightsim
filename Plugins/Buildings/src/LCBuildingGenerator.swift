@@ -216,7 +216,10 @@ struct ElevationBuilder {
                     facadePanel(run.left,run.right,plan.floorBase(floor),plan.floorBase(range.upperBound))
                 } else {
                     let front = PhotoElevation(plan,run:run,floors:range)
-                    surface(front.plate(detail),area:front.area,batch:wall.front == nil ? street : upper)
+                    let batch = wall.front == nil ? street : upper
+                    for tile in front.tiles {
+                        surface(front.plate(for:tile,detail),area:tile.area,batch:batch)
+                    }
                 }
             }
             floor = range.upperBound

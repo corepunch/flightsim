@@ -164,13 +164,28 @@ extension ElevationBuilder {
         guard r-l>0.0001, t-b>0.0001 else { return }
         if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
             if part == .bay {
+                let span = t-b
                 var x = l
-                let run = plan.storefrontRun(width:r-l,height:t-b,trade:trade)
-                for (i,bay) in run.enumerated() {
-                    let end = i+1 == run.count ? r : x+bay.width
-                    let uv = bay.photo.uv(.bay,span:[end-x,t-b])!
-                    panel(shell,bay.photo.slot,x,end,b,t,z,uv.size,uv.origin)
-                    x = end
+                let run = plan.storefrontRun(width:r-l,height:span,trade:trade)
+                for bay in run {
+                    let room = r-x
+                    guard room>0.02 else { break }
+                    let natural = max(span*bay.photo.sourceAspect,0.001)
+                    let w = min(bay.width,room)
+                    let coverage = min(1,w/natural)
+                    let fraction = bay.photo.fasciaFraction
+                    let seam = t-span*fraction
+                    if seam>b+0.02 {
+                        panel(shell,bay.photo.slot,x,x+w,b,seam,z,
+                              [-coverage,max(0.001,1-fraction)],[1,fraction])
+                    }
+                    if t>seam+0.02 {
+                        panel(shell,masonrySlot,x,x+w,seam,t,z,nil,blindUV(x,t),blind:true)
+                    }
+                    x += w
+                }
+                if r-x>0.02 {
+                    panel(shell,masonrySlot,x,r,b,t,z,nil,blindUV(x,t),blind:true)
                 }
                 return
             }

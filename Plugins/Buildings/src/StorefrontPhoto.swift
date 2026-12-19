@@ -33,21 +33,22 @@ struct StorefrontPhoto: Equatable {
         max(1,Int((width/(height*sourceAspect)).rounded()))
     }
 
-    // Lettering above the frame belongs to the whole shop, never to the wall trim.
-    var header: SIMD4<Float> { [frame.x,frame.y,frame.z,glass.y-1] }
+    /// Share of the photograph occupied by the fascia above the glass.
+    /// Names live on the shop-sign sheet, so this band is never sampled.
+    var fasciaFraction: Float {
+        guard size.y>0 else { return 0 }
+        return min(0.9,max(0,(glass.y-frame.y)/size.y))
+    }
 
-    /// Full bays retain the entire photograph. Cut surrounds need square
-    /// texels and at least 32 pixels per metre (half a 256 px bay over 4 m).
+    /// Full bays retain the photograph below the fascia. Cut surrounds need
+    /// square texels and at least 32 pixels per metre (half a 256 px bay over 4 m).
     func uv(_ part: Part, span: Vec) -> (size: Vec,origin: Vec)? {
         let o = frame, g = glass
         let box: SIMD4<Float>
         switch part {
         case .bay: return ([-1,1],[1,0])
         case .glass: box = g
-        case .head:
-            // A name belongs on a whole shop or on its projecting sign.
-            guard printed == nil else { return nil }
-            box = header
+        case .head: return nil
         case .pier: box = [o.x,g.y,g.x-3,g.w]
         case .foot: box = [o.x,g.w+2,o.z,o.w]
         }
@@ -103,21 +104,22 @@ extension RegionalBuilding {
         return photos[((seed >> 1)+(index+shift)*step)%photos.count]
     }
 
-    /// Fit complete shops between corners. Scale the run as a unit so a
-    /// narrow entrance and a wide shop retain their relative widths.
+    /// Place each shop at the photograph's aspect. Masonry fills a short
+    /// remainder. Crop a bay only when it is wider than the opening left.
     func storefrontRun(width: Float,height: Float,trade: String = "") -> [(photo: StorefrontPhoto,width: Float)] {
         guard width>0, height>0 else { return [] }
         var bays = [(photo: StorefrontPhoto,width: Float)]()
         var total: Float = 0
-        while total<width {
+        while total+0.02<width {
             let photo = storefrontPhoto(at:bays.count,trade:trade)
             let span = height*photo.sourceAspect
-            if !bays.isEmpty && total+span/2>width { break }
-            bays.append((photo,span))
-            total += span
+            let room = width-total
+            if !bays.isEmpty && room<span/2 { break }
+            let placed = min(span,room)
+            bays.append((photo,placed))
+            total += placed
+            if placed<span { break }
         }
-        let scale = width/total
-        for i in bays.indices { bays[i].width *= scale }
         return bays
     }
 }

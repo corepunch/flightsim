@@ -16,7 +16,7 @@ from city.buildings.garages import Bay, garage_bays, open_walls
 from city.buildings.parcels import parcels
 from city.buildings.premises import Premises, premises, storefront
 from city.buildings.facades import DistrictBuildings
-from city.district import buildings, frontages, streets, terrain
+from city.district import buildings, extend_pavement, frontages, streets, terrain
 from city.output import write_props
 from city.play import Streets, start_car
 from city.traffic.parking import occupied_parking, parking
@@ -99,6 +99,29 @@ class DistrictChecks(unittest.TestCase):
             self.assertEqual(door,(width/2,10))
             self.assertAlmostEqual(tenant[0].distance(geo.Point(door)),.25)
             self.assertTrue(survey.footprints.geometries[0].contains(tenant[0]))
+
+    def test_pavement_meets_a_set_back_front(self):
+        road = geo.box(-40, -6, 40, 6)
+        walk = geo.union_all([geo.box(-40, 6, 40, 10), geo.box(-40, -10, 40, -6)])
+        north = geo.box(-8, 13, 12, 28)
+        south = geo.box(-8, -28, 12, -13)
+        tight = geo.box(16, 10, 24, 24)
+        park = geo.box(-28, 10, -18, 22)
+        behind = geo.box(-26, 16, -20, 30)
+        far = geo.box(26, 20, 36, 30)
+        paved = extend_pavement(walk, road, [park], [north, south, tight, behind, far])
+        self.assertTrue(paved.covers(walk))
+        self.assertTrue(paved.covers(geo.box(-8, 10, 12, 13)))
+        self.assertTrue(paved.covers(geo.box(-8, -13, 12, -10)))
+        self.assertEqual(paved.intersection(road).area, 0)
+        for block in (north, south, tight, behind, far):
+            self.assertEqual(paved.intersection(block.buffer(-0.01)).area, 0)
+        self.assertFalse(paved.covers(geo.Point(13, 20)))
+        self.assertFalse(paved.covers(geo.Point(20, 10.4)))
+        self.assertEqual(paved.intersection(park).area, 0)
+        self.assertFalse(paved.covers(geo.Point(-23, 12)))
+        self.assertFalse(paved.covers(geo.Point(30, 14)))
+        self.assertAlmostEqual(paved.difference(walk).area, 120)
 
     def test_sloping_ground_and_raised_pavement(self):
         city = terrain([[0,10],[20,30]])

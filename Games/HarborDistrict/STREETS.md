@@ -12,6 +12,9 @@ is the north edge. Give at least two rows and two columns of heights in metres.
 The rectangular grid spans the full district. [terrain](Tools/city/district.py)
 interpolates it to a 5 m grid and stores centimetres. Roads follow that surface.
 Sidewalks and paths rise 13 cm with lowered kerbs at crossings and driveways.
+The profile width is the minimum strip. Where a street wall stands within
+8 m of that strip and the gap does not cross the road, a park or another
+building, the same raised pavement continues to the wall.
 Keep the rail corridor, garage floors and their approaches on the zero terrace.
 
 ## Streets and paths
@@ -134,6 +137,8 @@ widths use an 8 m strip cropped by the walk. The 1.6 m joints in
 [StreetBlockRenderer](Swift/StreetBlockRenderer.swift) run only along the curb.
 The face and lip form a single course with a lighter rim and dark seams.
 Both sides can blend into adjoining lawn over the last few centimetres.
+The blend follows open ground. Pavement carried up to a wall stays at the
+kerb height for the whole of that gap.
 The land cover mask excludes sand, dirt and hardscape from the grass blend.
 
 For the paths drawn in `paths`,

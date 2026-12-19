@@ -4,7 +4,7 @@ import random
 
 import numpy as np
 import shapely as geo
-from shapely.ops import substring
+from shapely.ops import nearest_points, substring
 
 from city import ARCHITECTURE
 from city.buildings.facades import DistrictBuildings
@@ -250,6 +250,44 @@ def buildings(plan,survey,streets,road,walk):
     return parcels([(shape,(tags['height'],0)) for shape,tags in objects])
 
 
+def extend_pavement(walk, road, parks, footprints, limit=8.0):
+    """Continue the raised walk from the profile strip to a nearby street wall.
+
+    The profile width is the minimum. A wall set back by at most `limit`
+    metres gets pavement at the same height, clipped so the added slab does
+    not cross the road, a park or a footprint. Side walls, whose far end is
+    outside that limit, stay unpaved.
+    """
+    footprints = [p for p in footprints if p is not None and not p.is_empty]
+    if not footprints or walk.is_empty:
+        return walk
+    blocked = geo.union_all([road, *parks, *footprints])
+    extra = []
+    for shape in footprints:
+        for part in geo.get_parts(shape):
+            if part.geom_type != 'Polygon':
+                continue
+            for a, b in zip(part.exterior.coords, list(part.exterior.coords)[1:]):
+                edge = geo.LineString([a, b])
+                if edge.length < 0.5:
+                    continue
+                da, db = walk.distance(geo.Point(a)), walk.distance(geo.Point(b))
+                if not (0.05 < da <= limit and 0.05 < db <= limit):
+                    continue
+                mid = edge.interpolate(0.5, normalized=True)
+                bridge = geo.LineString([mid, nearest_points(mid, walk)[1]])
+                if bridge.intersection(road).length > 0.05:
+                    continue
+                slab = edge.buffer(max(da, db) + 0.02, cap_style='flat')
+                piece = slab.difference(blocked)
+                for gap in geo.get_parts(piece):
+                    if gap.geom_type == 'Polygon' and gap.area > 0.05 and gap.distance(walk) < 0.05:
+                        extra.append(gap)
+    if not extra:
+        return walk
+    return walk.union(geo.union_all(extra)).difference(road)
+
+
 def cook(path,output):
     plan = json.loads(path.read_text())
     if plan['version']!=2:
@@ -269,6 +307,9 @@ def cook(path,output):
     if geo.intersects_xy(level.buffer(5),x*5-500,z*5-500).any():
         raise ValueError('Keep metro and garage approaches on the zero-height terrace')
     sections = StreetSections(lines,road)
+    # Garage clearance still sees the profile strip. Ramps then cut the walk
+    # after it has been carried up to the walls.
+    walk = extend_pavement(walk, road, [p for p, _ in survey.cover], list(survey.footprints.geometries))
     ramps = driveway_ramps(road,walk,survey)
     patches = [(road,ROAD),(walk.difference(trails),WALK),(trails,WALK_PAVERS)]
     play(output,survey,lines,sections,road,walk,volumes,trees,patches,ramps,bays,parking,metro,

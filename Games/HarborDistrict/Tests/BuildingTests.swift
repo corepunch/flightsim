@@ -252,31 +252,68 @@ enum BuildingTests {
                 precondition(plate.openings.allSatisfy { !LCPanelValid(LCOverlap(door.panel,$0.bay.rect.panel)) })
             }
         }
-        // Project samples back to metres. The outer lip must be continuous
-        // with the wall, and each inner edge must sample adjacent masonry.
-        func checkSample(_ v: SIMD8<Float>,_ face: FacadeRect) {
-            let sampled = Vec(face.r-v[6]*face.width,face.t-v[7]*face.height)
+        // Project samples back to metres on the tile that owns them. The outer
+        // lip must be continuous with the wall, and each inner edge must sample
+        // adjacent masonry. A cropped tile uses only part of the photograph.
+        func checkSample(_ v: SIMD8<Float>,_ elevation: PhotoElevation) {
+            let x = v[0]
+            let tile = elevation.tiles.min { lhs,rhs in
+                func error(_ tile: PhotoElevation.Tile) -> Float {
+                    let face = tile.area
+                    let sampled = face.l+(tile.anchor-v[6])/tile.coverage*face.width
+                    return max(face.l-x,x-face.r,0)*1000+abs(sampled-x)
+                }
+                return error(lhs)<error(rhs)
+            }!
+            let face = tile.area, c = tile.coverage
+            let sampled = Vec(face.l+(tile.anchor-v[6])/c*face.width,face.t-v[7]*face.height)
             let delta = Vec(v[0],v[1])-sampled
             let normal = Vec(v[3],v[4])
             let travel = simd_dot(delta,normal)
             precondition(length(delta-normal*travel)<0.0001)
             precondition(travel >= -0.0001 && travel<=max(0,v[2])+0.0001)
             if v[5]==0 && v[2]>0 {
-                // Even a deep jamb must stay inside the narrow trim on the photo.
-                let offset = length(delta / Vec(face.width,face.height))
-                precondition(travel>0 && offset<=2.0/512+0.00001)
+                // Two texels of the full photograph, measured in image space.
+                // A crop ends on the tile edge, so that reveal has no further surround.
+                let offset = length(delta / Vec(face.width/c,face.height))
+                let edge = min(abs(sampled.x-face.l),abs(sampled.x-face.r),abs(sampled.y-face.b),abs(sampled.y-face.t))
+                precondition((edge<0.001 || travel>0) && offset<=2.0/512+0.00001)
             }
             precondition(v[6] >= -0.0001 && v[6]<=1.0001 && v[7] >= -0.0001 && v[7]<=1.0001)
         }
-        // A complete plate has one continuous UV transform, even through
-        // recessed sashes. The same marks must also locate the damage panes.
+        // Each tile keeps the photograph's pixel aspect. The same marks must
+        // also locate the damage panes inside that tile's UV frame.
         func checkPlate(_ block: RegionalBuilding,_ elevation: PhotoElevation) {
             let wall = block.walls[0], plate = elevation.plate()
-            let face = elevation.area, slot = elevation.source.slot
-            precondition(!plate.openings.isEmpty)
+            let slot = elevation.source.slot
+            precondition(!plate.openings.isEmpty && !elevation.tiles.isEmpty)
+            var covered: Float = 0
+            for tile in elevation.tiles {
+                let natural = tile.area.height*elevation.source.aspect
+                precondition(abs(tile.area.width-natural*tile.coverage)<0.002)
+                precondition(tile.coverage>0 && tile.coverage<=1.0001)
+                precondition(tile.anchor+0.001>=tile.coverage && tile.anchor<=1.001)
+                covered += tile.area.width
+            }
+            precondition(abs(covered-elevation.area.width)<0.01)
             let record = elevation.source.record
-            let count = (0..<record.featureCount).filter { record.feature(at:$0).kind==LCFeatureKind.balcony.rawValue }.count
-            precondition(plate.balconies.count==count)
+            if elevation.tiles.count>1 {
+                precondition(elevation.tiles.allSatisfy { abs($0.anchor-1)<0.001 })
+            } else if let tile = elevation.tiles.first, tile.coverage<0.999 {
+                let a = tile.anchor-tile.coverage, b = tile.anchor
+                var overlap: Float = 0, any = false
+                for i in 0..<record.featureCount {
+                    let mark = record.feature(at:i)
+                    guard mark.kind==LCFeatureKind.window.rawValue else { continue }
+                    any = true
+                    overlap += max(0,min(b,mark.u1)-max(a,mark.u0))
+                }
+                if any { precondition(overlap>0) }
+            }
+            let balconyMarks = (0..<record.featureCount).filter { record.feature(at:$0).kind==LCFeatureKind.balcony.rawValue }.count
+            let fullTiles = elevation.tiles.filter { $0.coverage>0.999 }.count
+            precondition(plate.balconies.count>=fullTiles*balconyMarks)
+            precondition(plate.balconies.count<=elevation.tiles.count*balconyMarks)
             for opening in plate.openings {
                 let box = opening.bay.rect
                 precondition(wall.window(at:box.center,plan:block)?.rect == box)
@@ -286,16 +323,21 @@ enum BuildingTests {
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 let group = mesh.groups.first { $0.slot==slot }!
                 let indices = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
-                var corners = Set<Vec>()
+                var minU: Float = 2, maxU: Float = -1, minV: Float = 2, maxV: Float = -1
                 for index in indices {
                     let v = vertices[Int(index)]
                     let uv = Vec(v[6],v[7])
-                    checkSample(v,face)
+                    checkSample(v,elevation)
                     precondition(v[2]==depth || (v[5]==0 && v[2]==0))
-                    let corner = Vec(uv.x.rounded(),uv.y.rounded())
-                    if length(uv-corner)<0.0001 { corners.insert(corner) }
+                    minU = min(minU,uv.x); maxU = max(maxU,uv.x)
+                    minV = min(minV,uv.y); maxV = max(maxV,uv.y)
                 }
-                if shell { precondition(corners.count==4) }
+                if shell {
+                    let low = elevation.tiles.map { $0.anchor-$0.coverage }.min()!
+                    let high = elevation.tiles.map(\.anchor).max()!
+                    precondition(abs(minU-low)<0.002 && abs(maxU-high)<0.002)
+                    precondition(abs(minV)<0.002 && abs(maxV-1)<0.002)
+                }
                 return indices.count
             }
             for level in [BuildingDetail.close,.flat,.skyline] {
@@ -304,7 +346,7 @@ enum BuildingTests {
                 precondition(!shell.groups.contains { CityMesh.isFittedFacade($0.slot) })
                 checkBalconies(mesh.balconies,plate,level)
                 let count = checkUV(shell,0,shell:true)
-                if level == .skyline { precondition(count==6) }
+                if level == .skyline { precondition(count==6*elevation.tiles.count) }
                 else {
                     precondition(count>6)
                     let faces = level == .close ? 5 : 1
@@ -328,8 +370,8 @@ enum BuildingTests {
         plates.insert(officeFace.source.slot)
         precondition(plates==Set(PhotoElevation.catalog.map(\.slot)))
 
-        // A six-bay survey still gets a single photograph. Break one pane
-        // and verify the remaining patches stay in that same UV frame.
+        // A six-bay survey still repeats one photograph. Break one pane
+        // and verify the remaining patches stay in that tile's UV frame.
         for use in [RegionalBuilding.Use.enclosed,.hotel] {
             let block = try building(.modern,use,floors:5,seed:1,bays:6)
             let panel = block.storefrontWallSlot-CityMesh.panelStart
@@ -337,7 +379,7 @@ enum BuildingTests {
             let wall = block.walls[0]
             let front = PhotoElevation(block,run:wall.runs[0],floors:1..<block.floors)
             checkPlate(block,front)
-            let plate = front.plate(), face = front.area
+            let plate = front.plate()
             let bay = plate.openings[0].bay, hit = bay.panes()[0]
             for detail in [BuildingDetail.close,.flat] {
                 let mesh = LCBuildingGenerator.generate([block],detail:detail,broken:[bay.id(wall):[hit]]).upper!
@@ -349,12 +391,13 @@ enum BuildingTests {
                 let reveals = detail == .close ? 4*plate.openings.count : 0
                 let backs = plate.openings.count-1+bay.panes().count-1
                 precondition(ids.count==6*(backs+bars+reveals))
-                for i in ids { checkSample(points[Int(i)],face) }
+                for i in ids { checkSample(points[Int(i)],front) }
                 precondition(mesh.groups.contains { $0.slot==CityMesh.windowRecess })
             }
         }
         // A roof aligned with a sill and one crossing a storey boundary.
-        // Keep shop prints and the rows above and below the paint at every LOD.
+        // The shop photograph stays at every detail: the glass at street
+        // distance, the cropped bay on the skyline. The fascia is masonry.
         for roof: Float in [12,13.5] {
             var painted = 0
             for seed in UInt8(0)..<12 {
@@ -377,8 +420,10 @@ enum BuildingTests {
                 let finish = block.blindWallSlot
                 precondition(finish == CityMesh.weatheredPlaster)
                 for level in [BuildingDetail.close,.flat,.skyline] {
-                    let mesh = LCBuildingGenerator.generate([block],detail:level).shell!
-                    precondition(mesh.groups.contains { CityMesh.isStorefront($0.slot) })
+                    let model = LCBuildingGenerator.generate([block],detail:level)
+                    let mesh = model.shell!
+                    let batches = [mesh,model.street].compactMap { $0 }
+                    precondition(batches.contains { $0.groups.contains { CityMesh.isStorefront($0.slot) } })
                     precondition(mesh.groups.contains { $0.slot==finish })
                     let print = mesh.groups.first { $0.slot==CityMesh.streetArt }!
                     let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -412,25 +457,25 @@ enum BuildingTests {
         let mixed = LCBuildingGenerator.generate([example,example],levels:[.close,.skyline])
         let near = LCBuildingGenerator.generate([example],detail:.close)
         let far = LCBuildingGenerator.generate([example],detail:.skyline)
+        func batch(_ mesh: CityMesh?) -> Data { mesh?.vertices ?? Data() }
         precondition(mixed.shell!.vertices == near.shell!.vertices + far.shell!.vertices)
-        precondition(mixed.upper?.vertices == near.upper?.vertices && mixed.street?.vertices == near.street?.vertices)
-        // The 12 m wall has a 1.6 m header, a 2 x 1.3 m sill and two wide piers.
-        // Check the actual photo margins at 32 px/m.
+        precondition(batch(mixed.upper) == batch(near.upper)+batch(far.upper))
+        precondition(batch(mixed.street) == batch(near.street)+batch(far.street))
+        // The 12 m wall has a masonry fascia, a sill crop and two wide piers.
+        // Names are shop-sign banners, so the fascia photograph is not a slot.
         func streetSlots(_ block: RegionalBuilding,_ level: BuildingDetail) -> Set<Int> {
             let photo = block.storefrontPhoto
             let finish = block.storefrontWallSlot
             precondition(finish == CityMesh.brick || (CityMesh.panelStart..<CityMesh.materialCount).contains(finish))
-            let o = photo.frame, g = photo.glass, h = photo.header
+            let o = photo.frame, g = photo.glass
             // The 12 × 1 m foundation takes a single crop at 32 px per metre.
             let foundation = o.z-o.x >= 384 && o.w-g.w-2 >= 32 ? photo.slot : finish
             if level == .skyline {
                 let bays = block.storefrontRun(width:12,height:block.streetHeight)
-                return Set(bays.map { $0.photo.slot }).union([foundation])
+                return Set(bays.map { $0.photo.slot }).union([foundation,finish])
             }
-            let repeats = max(1,(3/photo.sourceAspect).rounded())
-            let header = photo.printed == nil && h.z-h.x >= 32*12/repeats && h.w-h.y >= 52
             let sill = o.z-o.x >= 64 && o.w-g.w-2 >= 42
-            return header || sill ? [photo.slot,finish] : [finish]
+            return sill ? [photo.slot,finish] : [finish]
         }
         for style in RegionalBuilding.Style.allCases {
             let block = try building(style,.enclosed,seed:UInt8(style.rawValue))
@@ -490,8 +535,10 @@ enum BuildingTests {
             let elevation = PhotoElevation(block,run:wall.runs[0],floors:1..<block.floors)
             checkPlate(block,elevation)
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let shell = LCBuildingGenerator.generate([block],detail:detail).shell!
-                precondition(shell.groups.contains { $0.slot==block.storefrontPhoto.slot })
+                let model = LCBuildingGenerator.generate([block],detail:detail)
+                let shell = model.shell!
+                let batches = [shell,model.street].compactMap { $0 }
+                precondition(batches.contains { $0.groups.contains { $0.slot==block.storefrontPhoto.slot } })
                 precondition(!shell.groups.contains { (12...27).contains($0.slot) })
                 precondition(shell.groups.filter { CityMesh.isElevation($0.slot) }.map(\.slot)==[elevation.source.slot])
             }
@@ -631,7 +678,7 @@ enum BuildingTests {
             let block = try building(.tenement,use,seed:UInt8(index*2))
             precondition(block.storefrontPhoto == photo)
             for part in [StorefrontPhoto.Part.bay,.glass,.head,.pier,.foot] {
-                if part == .head && photo.printed != nil {
+                if part == .head {
                     precondition(photo.uv(part,span:[0.05,0.05]) == nil)
                     continue
                 }
@@ -642,8 +689,6 @@ enum BuildingTests {
                     precondition(size == [-1,1] && start == [1,0])
                     precondition(photo.repeats(width:8*photo.sourceAspect,height:4)==2)
                     precondition(photo.repeats(width:1,height:4)==1)
-                } else if part == .head {
-                    precondition(start.y*photo.size.y>=photo.frame.y && start.x*photo.size.x<=photo.frame.z)
                 }
                 if part == .glass {
                     for span: Vec in [[1,2],[4,2]] {
@@ -675,8 +720,17 @@ enum BuildingTests {
                     let run = block.storefrontRun(width:12,height:4)
                     let base = shell.groups.filter { slots.contains($0.slot) }
                     let bytes = base.reduce(0) { $0+$1.indices.count }
-                    // One foundation quad plus one complete quad for each shop.
-                    precondition(bytes == (run.count+1)*6*MemoryLayout<UInt32>.stride)
+                    var quads = 1, x: Float = 0
+                    for bay in run {
+                        let w = min(bay.width,12-x)
+                        guard w>0.02 else { break }
+                        let fraction = bay.photo.fasciaFraction
+                        if 4*(1-fraction)>0.02 { quads += 1 }
+                        if 4*fraction>0.02 { quads += 1 }
+                        x += w
+                    }
+                    if 12-x>0.02 { quads += 1 }
+                    precondition(bytes == quads*6*MemoryLayout<UInt32>.stride)
                     precondition(run.first?.photo == photo)
                 }
             }
@@ -694,10 +748,21 @@ enum BuildingTests {
                 precondition(points.contains { $0[2] == -projection && $0[4] == 1 && $0[1]==4 })
             }
             let run = block.storefrontRun(width:48,height:4)
-            precondition(run.count>3 && abs(run.reduce(Float(0)) { $0+$1.width }-48)<0.001)
-            for (a,b) in zip(run,run.dropFirst()) {
-                precondition(a.photo != b.photo)
-                precondition(abs(a.width/a.photo.sourceAspect-b.width/b.photo.sourceAspect)<0.001)
+            precondition(run.count>3)
+            var placed: Float = 0
+            for (i,bay) in run.enumerated() {
+                let natural = 4*bay.photo.sourceAspect
+                precondition(bay.width<=natural+0.001)
+                if i+1<run.count { precondition(abs(bay.width-natural)<0.001) }
+                else { precondition(bay.width>natural*0.5-0.001) }
+                placed += bay.width
+                if i>0 { precondition(bay.photo != run[i-1].photo) }
+            }
+            precondition(placed<=48.001)
+            let gap = 48-placed
+            if gap>0.02 {
+                let next = 4*block.storefrontPhoto(at:run.count).sourceAspect
+                precondition(gap<next/2+0.001)
             }
             for level in [BuildingDetail.close,.flat] {
                 let mesh = LCBuildingGenerator.generate([block],detail:level)
@@ -931,7 +996,8 @@ enum BuildingTests {
             precondition(home.upper?.groups.contains { $0.slot==CityMesh.guardCap } != true)
         }
         let distant = LCBuildingGenerator.generate([namedCafe],detail:.skyline)
-        precondition(distant.street == nil && distant.upper == nil)
+        precondition(distant.street == nil)
+        precondition(distant.upper!.groups.contains { $0.slot==CityMesh.shopPrint })
         precondition(distant.shell!.groups.contains { $0.slot==cafePhoto.slot })
         let skyline = LCBuildingGenerator.generate([brickHouse],detail:.skyline).shell!
         precondition(skyline.groups.contains { CityMesh.isElevation($0.slot) })
@@ -1020,7 +1086,7 @@ enum BuildingTests {
             let close = LCBuildingGenerator.generate(sample,detail:.close)
             let flat = LCBuildingGenerator.generate(sample,detail:.flat)
             let skyline = LCBuildingGenerator.generate(sample,detail:.skyline)
-            precondition(skyline.street == nil && skyline.upper == nil)
+            precondition(skyline.street == nil)
             for mesh in [close.shell,flat.shell,skyline.shell] {
                 precondition(mesh!.groups.allSatisfy { (0..<CityMesh.materialCount).contains($0.slot) })
             }

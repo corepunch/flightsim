@@ -53,10 +53,8 @@ extension ElevationBuilder {
                                      front:front,seed:plan.seed,offset:shopOffset) {
             plan.storefrontPhoto(at:0,trade:$0).printed
         }
-        if detail != .skyline {
-            shopSigns(shops,front,head)
-            if let finish = wall.frontage { streetFinish(finish,front,head) }
-        }
+        shopSigns(shops,front,head)
+        if detail != .skyline, let finish = wall.frontage { streetFinish(finish,front,head) }
         return shops
     }
 

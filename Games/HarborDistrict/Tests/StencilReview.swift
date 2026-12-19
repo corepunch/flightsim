@@ -120,9 +120,12 @@ import simd
                 guard let range = wall.exposure(plan,at:floor), range.lowerBound==floor else { continue }
                 let face = PhotoElevation(plan,run:run,floors:range)
                 let plate = face.plate()
-                plain.surface(face.plate(.skyline),area:face.area,batch:glass)
-                near.surface(plate,area:face.area,batch:glass)
-                distant.surface(plate,area:face.area,batch:printGlass)
+                for tile in face.tiles {
+                    plain.surface(face.plate(for:tile,.skyline),area:tile.area,batch:glass)
+                    let part = face.plate(for:tile)
+                    near.surface(part,area:tile.area,batch:glass)
+                    distant.surface(part,area:tile.area,batch:printGlass)
+                }
                 for opening in plate.openings {
                     let bay = opening.bay
                     func quad(_ a: V,_ b: V,_ c: V,_ d: V) {

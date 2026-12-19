@@ -58,16 +58,27 @@ extension LCPhotoRecord {
     func plate(in area: FacadeRect, slot: Int, lining: Int? = nil, row: Int = 0,
                reserved: [FacadeRect] = [], replaceDoors: Bool = false,
                replaceSigns: Bool = false, replaceGarage: Bool = false,
-               tile: Float = 1, canopy: Int = 3, skyline: Bool = false) -> LCPlate {
+               tile: Float = 1, canopy: Int = 3, skyline: Bool = false,
+               coverage: Float = 1, anchor: Float = 1) -> LCPlate {
         let count = Float(rows), v0 = 1-Float(row+1)/count
-        let photo = LCPlate.Photo(slot:slot,origin:[1,Float(row)/count],size:[-1,1/count])
+        // anchor is the texture u at wall-left. coverage is the fraction
+        // shown, running toward wall-right, so a short tile crops instead of stretching.
+        let c = min(1,max(coverage,0.0001))
+        let lead = min(1,max(c,anchor))
+        let photo = LCPlate.Photo(slot:slot,origin:[lead,Float(row)/count],size:[-c,1/count])
         var plate = LCPlate(photo:photo)
+        func across(_ u: Float) -> Float { area.l+area.width*(lead-u)/c }
         for i in 0..<featureCount {
             let mark = feature(at:i)
             let kind = LCFeatureKind(rawValue:mark.kind)
             let mid = (mark.v0+mark.v1)/2
             guard mid>=v0, mid<v0+1/count, !skyline || kind == .balcony else { continue }
-            let box = FacadeRect(l:area.l+area.width*(1-mark.u1),r:area.l+area.width*(1-mark.u0),
+            var l = across(mark.u1), r = across(mark.u0)
+            if r<l { swap(&l,&r) }
+            guard r>area.l+0.001, l<area.r-0.001 else { continue }
+            l = max(l,area.l)
+            r = min(r,area.r)
+            let box = FacadeRect(l:l,r:r,
                                  b:area.b+area.height*(mark.v0-v0)*count,t:area.b+area.height*(mark.v1-v0)*count)
             guard box.width>0.2, box.height>0.1 else { continue }
             if kind == .balcony {
