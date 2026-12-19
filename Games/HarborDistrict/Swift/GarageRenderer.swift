@@ -4,7 +4,7 @@ import SceneKit
 /// the garage. The building keeps its own cladding and upper floors.
 final class GarageRenderer {
     let root = SCNNode()
-    private let shutter: SCNNode
+    private let shutter: LCRollingShutter
     private var lastLift: Float = 0
     private typealias V = SIMD3<Float>
 
@@ -83,24 +83,14 @@ final class GarageRenderer {
             curtain.panel(origin:[-r,y+0.012,0.005],across:[w,0,0],up:[0,0.012,0],material:lip)
             curtain.panel(origin:[-r,y,0.006],across:[w,0,0],up:[0,y==0 ? 0.07 : 0.012,0],material:trim)
         }
-        shutter = curtain.node()
-        // Roll each slat into the head rail without compressing its pitch
-        // or pushing a second door-sized panel through the upper façade.
-        shutter.geometry?.shaderModifiers = [.geometry:"""
-        #pragma arguments
-        float gateLift;
-        #pragma body
-        _geometry.position.y = min(_geometry.position.y + gateLift, \(h));
-        """]
-        shutter.geometry?.setValue(NSNumber(value:0),forKey:"gateLift")
-        root.addChildNode(shutter)
+        shutter = LCRollingShutter(node:curtain.node(),height:h)
+        root.addChildNode(shutter.node)
     }
 
     func update(_ gate: GarageGate, eye: SIMD3<Float>) {
         root.isHidden = simd_distance_squared(eye,root.simdPosition)>220*220
         guard !root.isHidden, lastLift != gate.lift else { return }
         lastLift = gate.lift
-        shutter.isHidden = gate.lift == 1
-        shutter.geometry?.setValue(NSNumber(value:gate.clearance),forKey:"gateLift")
+        shutter.setOpen(gate.lift)
     }
 }

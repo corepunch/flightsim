@@ -224,14 +224,20 @@ Python files there as inputs, so changing a viewer would invalidate maps.
 ## Building generation
 
 Start with the row for the requested change. The Python compiler decides what exists.
-[BuildingGenerator.generate](Swift/Buildings/BuildingGenerator.swift) is the
+[DistrictBuildings.generate](Swift/Buildings/DistrictBuildings.swift) is the
 headless building mesh API. Pass decoded [RegionalBuilding](Swift/Buildings/RegionalPlans.swift)
 plans and either `detail:` for the whole batch or `levels:` with one detail
 per plan. Optional `broken:` and `garages:` inputs describe damaged panes
 and garage clearance. The output contains optional shell, upper and street
 meshes. [BuildingTests](Tests/BuildingTests.swift) exercises the same API as
 [CityMapRenderer](Swift/CityMapRenderer.swift) without loading SceneKit.
-[BuildingRoofs](Swift/Buildings/BuildingRoofs.swift) emits roof and deck surfaces.
+[LCSurvey.generate](../../Plugins/Buildings/src/LCSurvey.swift) assembles the
+batches, builds decks and pitched surfaces, and splits window courses at
+blind bands. [BuildingRoofs](Swift/Buildings/BuildingRoofs.swift) supplies
+roof finishes and placement. [LCLayoutStoreys](../../Plugins/Buildings/src/LCFacade.h)
+keeps the ground floor and upper bands within the surveyed height.
+[GarageRenderer](Swift/GarageRenderer.swift) passes the simulation's lift
+fraction to [LCRollingShutter.setOpen](../../Plugins/Buildings/src/LCRollingShutter.m).
 
 | Change | Entry point |
 | --- | --- |
@@ -240,7 +246,7 @@ meshes. [BuildingTests](Tests/BuildingTests.swift) exercises the same API as
 | First floor, entrances, shutters | [ground](Swift/Buildings/RegionalEntrances.swift) |
 | Signs, awnings, marquees | [storefronts](Swift/Buildings/RegionalStorefronts.swift) handles both tenant signs and photographed shops. [ShopPrint](Swift/Buildings/RegionalFacades.swift) selects artwork. |
 | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](Tools/city/buildings/compiler.py) |
-| Upper floors, hotel façades, LOD | [upperFloors and row](Swift/Buildings/BuildingGenerator.swift), [FacadeImage.choices](Swift/Buildings/RegionalFacades.swift) |
+| Upper floors, hotel façades, LOD | [upperFloors and row](Swift/Buildings/DistrictBuildings.swift), [FacadeImage.choices](Swift/Buildings/RegionalFacades.swift) |
 | Tileable façade selection and window alignment | [FacadeImage and FacadeFit](Swift/Buildings/RegionalFacades.swift), [StorefrontPhoto](Swift/Buildings/StorefrontPhoto.swift), [window](Swift/Buildings/RegionalWindows.swift), [façade workflow](FACADE_WORKFLOW.md) |
 | Shared panels and contact shading | [facadePanel, shade, finishWall](Swift/Buildings/RegionalWallMesh.swift) |
 | Parking decks | [parkingBays and parkingColumns](Swift/Buildings/RegionalParking.swift) |
@@ -385,8 +391,8 @@ openings and personnel doors for service openings. The paint on a closed
 shop follows the shutter UVs.
 Run `Tests/check.sh buildings` here for the shop fixture.
 
-For **façade panels and recessed windows**, [ElevationBuilder.row](Swift/Buildings/BuildingGenerator.swift)
-splits a storey at the window bounds. [FacadeBand.subtract](Swift/Buildings/FacadeCut.swift)
+For **façade panels and recessed windows**, [ElevationBuilder.row](Swift/Buildings/DistrictBuildings.swift)
+splits a storey at the window bounds. [FacadeBand.subtract](../../Plugins/Buildings/src/LCOpenings.swift)
 emits the strips between openings from left to right when building a mesh.
 Each `FacadeCut` describes a profile in wall coordinates and a depth along
 local +Z. `ElevationBuilder.subtract` emits
@@ -431,7 +437,7 @@ For **building façade texture coverage**, [FacadeImage](Swift/Buildings/Regiona
 maps each catalogue entry to its wall and glazing slots.
 [CityMaterials.palette](Swift/CityMaterials.swift) binds the same repeating
 texture for the fitted wall and glazing. The building seed chooses the tile
-and a whole-cell offset (`facadeOrigin`). [ElevationBuilder.upperFloors and row](Swift/Buildings/BuildingGenerator.swift)
+and a whole-cell offset (`facadeOrigin`). [ElevationBuilder.upperFloors and row](Swift/Buildings/DistrictBuildings.swift)
 start at that offset on the top floor and advance one cell per bay and
 storey. [facadePanel](Swift/Buildings/RegionalWallMesh.swift) maps the cut wall through
 `FacadeBay.uv`. The window backing takes the same cell in `photoCell`.
@@ -442,7 +448,7 @@ lots across narrow alleys. Bit 7 of the wall kind marks a float roof height
 immediately after the four light samples. [Wall.roofBand](Swift/Buildings/RegionalPlans.swift)
 reserves the same masonry rows for rendering and window hits at every detail level.
 [Wall.mural](Swift/Buildings/RegionalFacades.swift) fits a single 4–6 m print to
-a blank wall or roof band. [ElevationBuilder.streetArt](Swift/Buildings/BuildingGenerator.swift)
+a blank wall or roof band. [ElevationBuilder.streetArt](Swift/Buildings/DistrictBuildings.swift)
 draws it over the original wall finish. The [print packer](Tools/Textures/pack-street-art.py)
 sets original lettering in macOS fonts, with eight transparent 512 × 256 cells
 in a 1024 × 1024 atlas. [SurveyReview](Tests/SurveyReview.swift) checks placement

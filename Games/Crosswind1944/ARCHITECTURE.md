@@ -65,6 +65,12 @@ for the surround. The 16-bit elevation grids and woodland masks stay separate.
 [Terrain preparation](../../Tools/terrain-assets.py) validates both ground textures
 before packaging.
 
+[TerrainMapNode](../../Sources/Render/TerrainMap.m) supplies its height sampler
+to the [FlightBuildings adapter](../../Plugins/Buildings/Flight/FlightBuildings.m).
+[LCBuildFootprint](../../Plugins/Buildings/src/LCFootprint.m) batches surveyed walls,
+entrances and pitched roofs by material. `make check-footprints` exercises both
+flat ground and a slope without loading a map.
+
 [build_terrain.py](Art/build_terrain.py) bakes Falaise from IGN BD ORTHO and
 RGE ALTI for the 8.192 km central tile and 24.576 km surround. The woods and
 buildings use present-day IGN BD Forêt and BD TOPO survey data. The bake

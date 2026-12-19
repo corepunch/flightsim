@@ -233,7 +233,30 @@ extension ElevationBuilder {
         let a = Vec(l,0), u = Vec(l+bevel,-depth), v = Vec(r-bevel,-depth), d = Vec(r,0)
         func at(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
         if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,t,0])) }
-        face(upper,paint,at(u,t),at(a,t),at(d,t),at(v,t),[0,1,0],[r-l,depth],.zero,[1,0.5,0.5,1])
+        // Keep the sign at its surveyed height. The hood slopes back toward
+        // the wall and stops below the first row of glazing.
+        let ceiling = plan.floors > 1 ? plan.floorBase(1) : plan.top
+        let rise = min(0.55,depth*0.25)
+        let hood = LCMarqueeRoof(t,depth,rise,0,max(t,ceiling-0.04))
+        let slope = hood.back-hood.front
+        let lip = slope>0 ? min(0.12,depth*0.2) : depth
+        let start = u+(a-u)*(lip/depth), end = v+(d-v)*(lip/depth)
+        face(upper,paint,at(u,t),at(start,t),at(end,t),at(v,t),[0,1,0],[r-l,lip])
+        if slope>0 {
+            let normal = simd_normalize(Point(0,depth-lip,-slope))
+            face(upper,paint,at(start,t),at(a,hood.back),at(d,hood.back),at(end,t),
+                 normal,[r-l,hypot(depth-lip,slope)],.zero,[1,0.5,0.5,1])
+            func cheek(_ p: Vec,_ q: Vec,_ left: Bool) {
+                let side = simd_normalize(Point(left ? -depth : depth,0,-bevel))
+                let ridge = at(p,hood.back), tip = at(q,t)
+                for corner in [at(p,t),left ? ridge : tip,left ? tip : ridge] {
+                    upper.vertex(origin+world(corner),world(side),[corner.z,corner.y-t],shade(corner,side))
+                }
+                upper.triangle(paint)
+            }
+            cheek(a,start,true)
+            cheek(d,end,false)
+        }
         face(upper,CityMesh.guardCap,at(a,b),at(u,b),at(v,b),at(d,b),[0,-1,0],[r-l,depth],.zero,[0.38,0.78,0.78,0.38])
         if close {
             slab(upper,CityMesh.deckLight,u.x+0.16,v.x-0.16,b-0.009,-depth+0.35,-depth+0.21)

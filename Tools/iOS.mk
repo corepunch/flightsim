@@ -16,6 +16,8 @@ ios_deploy_appletvsimulator := -mtvos-simulator-version-min
 IOS_DEPLOY := $(ios_deploy_$(IOS_PLATFORM))=$(IOS_MIN)
 IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations $(if $(filter HarborDistrict,$(GAME)),-I$(IOS_BUILD)/game)
 IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation GameKit StoreKit
+$(eval $(call buildings_library,$(IOS_BUILD),$(IOS_CC),$(IOS_FLAGS),Makefile Tools/iOS.mk))
+IOS_BUILDINGS := $(IOS_BUILD)/libLibertyBuildings.a
 IOS_ENGINE_SOURCES := $(filter-out Games/% %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))     $(wildcard Games/$(GAME)/Native/*.m)
 IOS_PACKAGES := $(call package_folders,$(GAME))
 IOS_MODULE := $(call game_module_of,$(GAME))
@@ -36,9 +38,9 @@ IOS_SWIFT_HEADER := $(if $(call swift_sources,$(GAME)),$(IOS_BUILD)/game/$(GAME)
 .PHONY: ios
 ios: $(IOS_BUILD)/KestrelFrontier
 
-$(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(MANIFESTS) Makefile Tools/iOS.mk
+$(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(IOS_BUILDINGS) $(MANIFESTS) Makefile Tools/iOS.mk
 	@printf '  Linking %s (%s)\n' '$(@F)' '$(IOS_PLATFORM)'
-	@$(if $(IOS_SWIFT_OBJECT),$(IOS_SWIFT),$(IOS_CC) $(IOS_FLAGS)) $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(addprefix -framework ,$(IOS_FRAMEWORKS)) -o "$@"
+	@$(if $(IOS_SWIFT_OBJECT),$(IOS_SWIFT),$(IOS_CC) $(IOS_FLAGS)) $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(IOS_BUILDINGS) $(addprefix -framework ,$(IOS_FRAMEWORKS)) -o "$@"
 
 $(IOS_BUILD)/game/$(GAME)-swift.o: $(call swift_sources,$(GAME)) $(call swift_headers,$(GAME)) Sources/Shared/Shared.h Sources/World/World.h Makefile Tools/iOS.mk $(TOOLCHAIN) $(if $(wildcard $(IOS_SWIFT_HEADER)),,FORCE)
 	@printf '  Compiling Swift game %s (%s)\n' '$(GAME)' '$(IOS_PLATFORM)'

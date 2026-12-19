@@ -13,12 +13,13 @@ enum BuildingDetail: Int {
     }
 }
 
-/// Build CPU meshes from decoded plans without a scene, renderer or asset loader.
-enum BuildingGenerator {
-    struct Output {
-        let shell,upper,street: CityMesh?
-    }
+extension RegionalBuilding: LCSurveyPlan {}
+extension RegionalBuilding.Run: LCWallRun {}
+extension CityBatch: LCSurveyBatch {}
+typealias DistrictBuildings = LCSurvey<CityBatch>
 
+/// Bind surveyed geometry to the district's materials, tenant order and damage.
+extension LCSurvey where Batch == CityBatch {
     static func generate(_ plans: [RegionalBuilding],detail: BuildingDetail,
                          broken: WindowDamage.Broken = [:],garages: [DistrictLayout.Garage] = []) -> Output {
         generate(plans,levels:Array(repeating:detail,count:plans.count),broken:broken,garages:garages)
@@ -27,25 +28,17 @@ enum BuildingGenerator {
     /// The streaming renderer selects a detail level for each building independently.
     static func generate(_ plans: [RegionalBuilding],levels: [BuildingDetail],
                          broken: WindowDamage.Broken = [:],garages: [DistrictLayout.Garage] = []) -> Output {
-        precondition(levels.count==plans.count,"Each building needs a detail level")
-        let walls = CityBatch(), floors = CityBatch(), shops = CityBatch()
-        for (plan,detail) in zip(plans,levels) {
-            walls.roof(plan)
-            if plan.use == .garage { walls.parkingColumns(plan,detail,garages) }
-            for post in plan.supports {
-                walls.support(post,plan,detail)
-            }
-            var ordinal = 0
-            for wall in plan.walls {
-                let builder = ElevationBuilder(plan:plan,wall:wall,detail:detail,
-                                               shell:walls,upper:floors,street:shops,broken:broken,
-                                               contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal)
-                builder.build()
-                // Reserve a print for a frontage even when it has no tenant record.
-                if wall.front != nil { ordinal += max(1,builder.tenants.count) }
-            }
+        generate(plans,levels:levels) { shell,plan,detail in
+            shell.roof(plan)
+            if plan.use == .garage { shell.parkingColumns(plan,detail,garages) }
+            for post in plan.supports { shell.support(post,plan,detail) }
+        } elevation: { batch,plan,wall,detail,ordinal in
+            let builder = ElevationBuilder(plan:plan,wall:wall,detail:detail,
+                                           shell:batch.shell,upper:batch.upper,street:batch.street,broken:broken,
+                                           contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal)
+            builder.build()
+            return wall.front == nil ? 0 : max(1,builder.tenants.count)
         }
-        return Output(shell:walls.mesh(),upper:floors.mesh(),street:shops.mesh())
     }
 }
 
@@ -214,37 +207,20 @@ struct ElevationBuilder {
            !roof.vertices.isEmpty, roof.finish != .glass, roof.finish != .planted {
             roofFittings(roof,front)
         }
-        if let band = wall.roofBand(plan) {
-            rows(first..<band.lowerBound)
+        plan.elevation(wall.runs,floors:first..<plan.floors,blind:wall.roofBand(plan),
+                       distant:detail == .skyline,splitGround:plan.streetHeight != plan.storey) { l,r,range in
+            facadePanel(l,r,plan.floorBase(range.lowerBound),plan.floorBase(range.upperBound))
+        } covered: { band in
             facadePanel(0,width,plan.floorBase(band.lowerBound),plan.floorBase(band.upperBound))
             streetArt()
-            rows(band.upperBound..<plan.floors)
-        } else {
-            rows(first..<plan.floors)
-        }
-    }
-
-    private func rows(_ range: Range<Int>) {
-        guard !range.isEmpty else { return }
-        let first = range.lowerBound, end = range.upperBound
-        let base = plan.floorBase(first), top = plan.floorBase(end)
-        for run in wall.runs {
-            let l = run.left, r = run.right, n = run.count
-            if n==0 {
-                facadePanel(l,r,base,top)
-            } else if detail == .skyline {
-                let image = plan.facadeImage, grid = image.fit.grid
-                let origin = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-end))
-                let split = first == 0 && plan.streetHeight != plan.storey
-                let rows = Float(end - (split ? 1 : first))
-                let bottom = split ? plan.floorBase(1) : base
-                panel(shell,image.wallSlot,l,r,bottom,top,0,Vec(Float(n),rows)/grid,origin/grid)
-                if split {
-                    panel(shell,image.wallSlot,l,r,base,bottom,0,Vec(Float(n),1)/grid,(origin+Vec(0,rows))/grid)
-                }
-            } else {
-                for floor in range { row(run,floor) }
-            }
+        } strip: { run,range in
+            let image = plan.facadeImage, grid = image.fit.grid
+            let origin = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-range.upperBound))
+            panel(shell,image.wallSlot,run.left,run.right,
+                  plan.floorBase(range.lowerBound),plan.floorBase(range.upperBound),0,
+                  Vec(Float(run.count),Float(range.count))/grid,origin/grid)
+        } row: { run,floor in
+            row(run,floor)
         }
     }
 }

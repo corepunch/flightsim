@@ -11,7 +11,10 @@ ENGINE_DIRS := $(filter-out Sources/Shared/,$(wildcard Sources/*/))
 # Sources/Mission is the mission runtime for game modules: it compiles with
 # the game modules' Foundation-only flags, not the engine's.
 MISSION_SOURCES := $(wildcard Sources/Mission/*.m)
-ENGINE_SOURCES = $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m)) $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
+include Plugins/Buildings/Buildings.mk
+$(eval $(call buildings_library,$(NATIVE),clang,$(COMMON_FLAGS),$(TOOLCHAIN) Makefile))
+MAC_BUILDINGS := $(NATIVE)/libLibertyBuildings.a
+ENGINE_SOURCES = $(buildings)/Flight/FlightBuildings.m $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m)) $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
 
 # A folder in Games/ with a Game/ module or a game.json is a game; everything
 # else in it is data (Tools/bundle-resources.sh). game.json "packages" (plus
@@ -53,7 +56,7 @@ MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MISSION_SOURCES
 game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
-swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/))
+swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/)) $(if $(filter HarborDistrict,$(1)),$(buildings)/src)
 swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
 swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)
@@ -76,9 +79,9 @@ $(REGISTRATION): FORCE
 	@Tools/packages.py register "$@" $(GAMES)
 
 # Source directories also trigger relinking when a file or directory is removed.
-$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) Sources Sources/Shared $(ENGINE_DIRS) Packages $(MANIFESTS) Makefile
+$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) Sources Sources/Shared $(ENGINE_DIRS) Packages $(MANIFESTS) Makefile
 	@printf '  Linking %s\n' '$(@F)'
-	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
+	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
 # Keep the module intact for Swift dependency tracking. The driver batches
@@ -142,11 +145,11 @@ endef
 $(foreach game,$(MODULE_GAMES),$(eval $(call game_module,$(game))))
 
 # Renders the procedural landscape to PNGs without starting the game (Tools/TerrainPreview.m).
-TERRAIN_PREVIEW_SOURCES := Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/TerrainMap.m Sources/Render/Post.m
-build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) Sources/Render/Render.h Sources/Render/SkyPanorama.h Sources/Shared/Shared.h Makefile
+TERRAIN_PREVIEW_SOURCES := $(buildings)/Flight/FlightBuildings.m Tools/TerrainPreview.m Sources/Render/Terrain.m Sources/Render/TerrainMap.m Sources/Render/Post.m
+build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) $(MAC_BUILDINGS) $(buildings)/Flight/FlightBuildings.h Sources/Render/Render.h Sources/Render/SkyPanorama.h Sources/Shared/Shared.h Makefile
 	@printf '  Linking %s\n' '$(@F)'
 	@mkdir -p "$(@D)"
-	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) \
+	@clang $(COMMON_FLAGS) $(ENGINE_FLAGS) $(TERRAIN_PREVIEW_SOURCES) $(MAC_BUILDINGS) \
 		-framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework MetalKit -framework QuartzCore -framework ImageIO -o "$@"
 
 
@@ -215,3 +218,12 @@ test-datagram-header:
 	@mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -ISources/Net/PacketCore 		Tools/DatagramHeaderCheck.c -o build/DatagramHeaderCheck
 	build/DatagramHeaderCheck
+
+# Exercise the standalone caller path against the original photo catalogue.
+.PHONY: check-building-specs
+check-building-specs: $(NATIVE)/BuildingSpecs
+	@$< "$(BUILDING_TEXTURES)"
+
+BUILDING_TEXTURES ?= ../buildings/textures
+$(NATIVE)/BuildingSpecs: $(buildings)/Tests/Specifications.m $(MAC_BUILDINGS) Makefile
+	@clang $(COMMON_FLAGS) -I$(buildings)/src $< $(MAC_BUILDINGS) -framework Cocoa -framework SceneKit -framework ImageIO -o $@

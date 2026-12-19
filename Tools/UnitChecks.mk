@@ -21,7 +21,8 @@ SPIDER_OBJECTS := $(call objects,$(BREACH_SPIDER))
 OBJECTS := $(CORE_OBJECTS) $(RULES_OBJECTS) $(SPIDER_OBJECTS)
 
 .PHONY: check check-core check-breach-rules check-breach-spider check-strings check-ships check-story FORCE
-check: check-core check-breach-rules check-breach-spider check-strings check-ships check-story
+include Plugins/Buildings/Buildings.mk
+check: check-footprints check-core check-breach-rules check-breach-spider check-strings check-ships check-story
 
 check-core: $(OUT)/UnitChecks
 	@./Tools/run-unit-checks.sh --run-core "$(RUN_DIR)" "$<"

@@ -320,15 +320,15 @@ struct RegionalBuilding {
                 if let front = wall.front { return front.recess != .flush }
                 return wall.base>grade && wall.top<roof
             }
+        var groundHeight = mean
         if flexible {
             let spare = max(0,(mean-2.69)*Float(floors-1))
             let variation = Float((seed >> 8) & 255)/255
-            streetHeight = mean+variation*min(1.25,mean*0.35,spare)
-            storey = (height-streetHeight)/Float(floors-1)
-        } else {
-            streetHeight = mean
-            storey = mean
+            groundHeight += variation*min(1.25,mean*0.35,spare)
         }
+        let layout = LCLayoutStoreys(height,Int32(floors),groundHeight)
+        streetHeight = layout.street
+        storey = layout.upperCount == 0 ? layout.street : layout.upper
         let a = outline.reduce(outline[0],simd_min), b = outline.reduce(outline[0],simd_max)
         low = [a.x,min(bottom,supports.map(\.ground).min() ?? bottom),a.y]
         high = [b.x,top+(roofDetails?.vertices.map(\.y).max() ?? 0),b.y]

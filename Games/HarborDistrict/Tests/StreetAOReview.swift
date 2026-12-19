@@ -42,7 +42,7 @@ import simd
             }
             check(street,walls:false)
             for level in [BuildingDetail.close,.flat,.skyline] {
-                check(BuildingGenerator.generate(plans,detail:level).shell!,walls:true)
+                check(DistrictBuildings.generate(plans,detail:level).shell!,walls:true)
             }
         }
         print("PASS: contact falloff, overlapping solids, street visibility and near and distant wall shading.")

@@ -1,6 +1,6 @@
 # Regional building surfaces
 
-[BuildingGenerator](Swift/Buildings/BuildingGenerator.swift) builds elevations and
+[DistrictBuildings](Swift/Buildings/DistrictBuildings.swift) builds elevations and
 [RegionalWindows](Swift/Buildings/RegionalWindows.swift) fits dark glazed windows and frames
 to exposed wall runs. See the [district plan](STREETS.md) for the plans.
 Four blind wall panels use Scouser’s [CC0 Free Urban Textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts).

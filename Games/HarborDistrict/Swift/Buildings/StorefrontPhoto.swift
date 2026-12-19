@@ -26,7 +26,7 @@ struct StorefrontPhoto: Equatable {
         return result
     }()
 
-    enum Part { case bay, glass, head, pier, foot }
+    typealias Part = FacadeBand.Part
 
     /// Keep repeated trim at the scale of its source storefront.
     func repeats(width: Float, height: Float) -> Int {

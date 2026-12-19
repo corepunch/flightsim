@@ -4,9 +4,7 @@ import simd
 extension CityBatch {
     func roof(_ plan: RegionalBuilding) {
         func surface(_ slot: Int,_ y: Float,_ light: Float) {
-            let start = vertexCount
-            for p in plan.outline { vertex([p.x,y,p.y],[0,1,0],p,light) }
-            appendTriangles(plan.roof,slot:slot,offset:start)
+            deck(plan,at:y,slot:slot,color:[light,light,light,1])
         }
         if let details = plan.roofDetails {
             finishedRoof(details,plan)
@@ -19,9 +17,7 @@ extension CityBatch {
             for floor in 0..<plan.floors { surface(7,plan.parkingCeiling(floor),0.34) }
         }
         if plan.use.open || plan.use == .skybridge {
-            let below = vertexCount
-            for p in plan.outline { vertex([p.x,plan.bottom,p.y],[0,-1,0],p,0.64) }
-            appendTriangles(plan.roof.reversed(),slot:7,offset:below)
+            deck(plan,at:plan.bottom,slot:7,color:[0.64,0.64,0.64,1],underside:true)
         }
     }
 
@@ -39,33 +35,10 @@ extension CityBatch {
         case .glass: color = [0.27,0.38,0.45,0]
         case .planted: color = [0.10,0.20,0.06,0]
         }
-        let slot = 4
         if details.vertices.isEmpty {
-            let start = vertexCount
-            for p in plan.outline { vertex([p.x,plan.top,p.y],[0,1,0],p,color) }
-            appendTriangles(plan.roof,slot:slot,offset:start)
-            return
-        }
-        // The plan stores CCW triangles in XZ. Reverse them for +Y.
-        let offset = SIMD3<Float>(0,plan.top,0)
-        for i in stride(from:0,to:details.vertices.count,by:3) {
-            let a = details.vertices[i], b = details.vertices[i+2], c = details.vertices[i+1]
-            let normal = simd_cross(b-a,c-a)
-            guard simd_length_squared(normal)>1e-10 else { continue }
-            let n = simd_normalize(normal)
-            let end = abs(n.y)<0.001
-            if end {
-                // A vertical gable continues the blind wall beneath the roof.
-                let along = simd_normalize(Vec(-n.z,n.x))
-                for point in [a,b,c] {
-                    let uv = Vec(simd_dot(point.xz,along),-point.y)
-                    vertex(point+offset,n,uv,1)
-                }
-                triangle(plan.blindWallSlot)
-            } else {
-                for point in [a,b,c] { vertex(point+offset,n,point.xz,color) }
-                triangle(slot)
-            }
+            deck(plan,at:plan.top,slot:4,color:color)
+        } else {
+            pitchedRoof(details.vertices,eaves:plan.top,slot:4,color:color,gable:plan.blindWallSlot)
         }
     }
 }
