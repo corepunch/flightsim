@@ -29,8 +29,9 @@ $(BIN): $(APP_OBJS) $(KIT_LIBRARY) $(VIEW)/Info.plist Makefile $(TEXTURE_DIR) $(
 	@if test -L $(APP)/Contents/Resources/facades; then unlink $(APP)/Contents/Resources/facades; fi
 	mkdir -p $(APP)/Contents/Resources/facades
 	rsync -a --delete "$(TEXTURE_DIR)/" $(APP)/Contents/Resources/facades/
-	mkdir -p $(BALCONY_DIR)
-	cp $(SURFACES) $(BALCONY_DIR)/
+	mkdir -p $(BALCONY_DIR) $(APP)/Contents/Resources/plugins/buildings/textures/facades
+	cp $(SURFACES) textures/architecture/catalog.json $(BALCONY_DIR)/
+	rsync -a --delete "$(TEXTURE_DIR)/" $(APP)/Contents/Resources/plugins/buildings/textures/facades/
 	codesign --force --deep --sign - $(APP)
 
 run: $(BIN)

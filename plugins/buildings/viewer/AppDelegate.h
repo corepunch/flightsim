@@ -7,6 +7,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *snapshotPath;
 @property (nonatomic, assign) BOOL exitAfterSnapshot;
 @property (nonatomic, assign) BOOL pluginDemo;
+@property (nonatomic, assign) BOOL districtDemo;
+@property (nonatomic, assign) float districtWidth;
+@property (nonatomic, assign) int districtFloors;
+@property (nonatomic, assign) float districtHeight;
+@property (nonatomic, copy, nullable) NSString *districtStyle;
+@property (nonatomic, copy, nullable) NSString *districtUse;
+@property (nonatomic, assign) BOOL districtSide;
 @property (nonatomic, copy, nullable) NSString *texturesPath;
 - (IBAction)regenerate:(nullable id)sender;
 @end

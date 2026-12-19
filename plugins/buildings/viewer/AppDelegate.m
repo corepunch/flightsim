@@ -8,6 +8,17 @@
 #import "LCMath.h"
 #import <ImageIO/ImageIO.h>
 
+@interface LCBuildingGenerator : NSObject
++ (nullable SCNNode *)nodeForDistrictWidth:(float)width
+                                    floors:(NSInteger)floors
+                                    height:(float)height
+                                     style:(NSString *)style
+                                       use:(NSString *)use
+                                      seed:(uint32_t)seed
+                                      side:(BOOL)side
+                                   caption:(NSString * _Nullable __autoreleasing * _Nullable)caption;
+@end
+
 @class AppDelegate;
 
 @interface LCView : SCNView
@@ -109,7 +120,9 @@
         [alert runModal];
     }
 
-    if (self.pluginDemo) {
+    if (self.districtDemo) {
+        [self generateDistrictWithSeed:self.launchSeed];
+    } else if (self.pluginDemo) {
         [self generatePlugin];
     } else {
         [self generateWithSeed:self.launchSeed];
@@ -255,7 +268,11 @@
         return;
     }
     self.lastRegen = now;
-    [self generateWithSeed:arc4random()];
+    if (self.districtDemo) {
+        [self generateDistrictWithSeed:arc4random()];
+    } else {
+        [self generateWithSeed:arc4random()];
+    }
 }
 
 - (void)generatePlugin {
@@ -301,6 +318,56 @@
     self.window.title = @"Liberty Row — plugin";
     self.hintLabel.stringValue = @"plugin spec    shutter 0.42";
     self.summaryLabel.stringValue = building.debugLine.length ? building.debugLine : building.blurb;
+}
+
+- (void)generateDistrictWithSeed:(uint32_t)seed {
+    if (seed == 0) {
+        seed = 1;
+    }
+    [[self.scene.rootNode childNodeWithName:@"district" recursively:NO] removeFromParentNode];
+    [[self.scene.rootNode childNodeWithName:@"ground" recursively:NO] removeFromParentNode];
+    float width = self.districtWidth > 2 ? self.districtWidth : 39;
+    int floors = self.districtFloors > 1 ? self.districtFloors : 9;
+    float height = self.districtHeight > 1 ? self.districtHeight : floors * 3.45f;
+    NSString *style = self.districtStyle.length ? self.districtStyle : @"modern";
+    NSString *use = self.districtUse.length ? self.districtUse : @"hotel";
+    NSString *caption = nil;
+    SCNNode *building = [LCBuildingGenerator nodeForDistrictWidth:width
+                                                          floors:floors
+                                                          height:height
+                                                           style:style
+                                                             use:use
+                                                            seed:seed
+                                                            side:self.districtSide
+                                                         caption:&caption];
+    if (!building) {
+        self.hintLabel.stringValue = @"district plan failed";
+        self.summaryLabel.stringValue = @"";
+        return;
+    }
+    [self.scene.rootNode addChildNode:building];
+
+    LCMeshBuilder *mesh = [[LCMeshBuilder alloc] init];
+    NSInteger walk = [mesh addMaterial:self.palette.sidewalk];
+    [mesh addFace:LCFaceTop minX:-6 maxX:width + 6 minY:0 maxY:0 minZ:-28 maxZ:-0.15f
+           tilesU:MAX(4, width / 4) tilesV:6 material:walk invertU:NO mirrorOdd:NO];
+    SCNNode *ground = [SCNNode nodeWithGeometry:[mesh geometry]];
+    ground.name = @"ground";
+    [self.scene.rootNode addChildNode:ground];
+
+    self.scene.fogStartDistance = 180;
+    self.scene.fogEndDistance = 420;
+    float dist = MAX(width, height) * 0.72f;
+    SCNVector3 look = lc_v(width * 0.5f, height * 0.62f, 0);
+    self.cameraNode.position = lc_v(width * 0.42f, 1.7f + height * 0.22f, -dist);
+    [self.cameraNode lookAt:look];
+    self.view.defaultCameraController.pointOfView = self.cameraNode;
+    self.view.defaultCameraController.target = look;
+    NSString *face = self.districtSide ? @"return" : @"front";
+    self.window.title = [NSString stringWithFormat:@"Liberty Row — %@ %.0fm %d", face, width, floors];
+    self.hintLabel.stringValue = [NSString stringWithFormat:@"ENTER  new seed      %@ %@      seed %u", style, use, seed];
+    self.summaryLabel.stringValue = caption ?: @"";
+    NSLog(@"district %@ %@ %.1fm %d floors seed %u %@", face, style, width, floors, seed, caption ?: @"");
 }
 
 - (void)generateWithSeed:(uint32_t)seed {

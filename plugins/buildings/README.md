@@ -42,7 +42,10 @@ generation, keeping streaming workers independent of SceneKit.
 [Buildings.mk](Buildings.mk) builds the native archive for each game SDK.
 [Standalone.mk](Standalone.mk) packages the Swift and Objective-C sources
 for macOS. [Viewer](viewer) is the row preview: `make && open build/Buildings.app`,
-then Enter rolls a new row. `~/Developer/buildings` runs that same makefile
+then Enter rolls a new row. `--district` builds one surveyed wall through
+[PhotoElevation](src/PhotoElevation.swift), the path Harbor uses, instead of
+the per-floor catalogue photo. `--width`, `--floors`, `--style`, `--use` and
+`--side` set that wall. `~/Developer/buildings` runs that same makefile
 and writes the app into its own `build/`. Harbor builds from the game
 checkout alone.
 
