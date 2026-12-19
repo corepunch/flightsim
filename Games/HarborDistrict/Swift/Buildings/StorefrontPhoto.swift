@@ -1,7 +1,7 @@
 import simd
 
 /// One complete display bay per photograph. The outer rectangle excludes
-/// adjacent doors, upper windows and the original tenant's lettering.
+/// adjacent doors, reflective transoms and the original tenant's lettering.
 enum StorefrontPhoto: String, CaseIterable {
     case arcade = "restaurant_window"
     case green = "shop_front12"
@@ -16,7 +16,7 @@ enum StorefrontPhoto: String, CaseIterable {
         case .arcade: return ([2,3,254,254],[28,104,228,246])
         case .green:  return ([2,3,186,254],[22,73,174,230])
         case .white:  return ([153,128,254,254],[176,147,244,225])
-        case .red:    return ([85,79,254,254],[101,109,232,204])
+        case .red:    return ([85,101,244,254],[101,109,232,204])
         }
     }
 

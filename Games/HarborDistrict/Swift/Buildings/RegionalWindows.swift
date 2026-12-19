@@ -1,45 +1,31 @@
 import Foundation
 import simd
 
-/// The first wall vertex is on the viewer's right. Keep all samples
-/// inside their cell so adjacent signs stay out of the filtered image.
+/// Indoor panoramas fill the upper two rows. The lower two rows contain
+/// opaque garage and service doors. Wall X increases towards the left.
 enum ShopDisplay {
-    static let darkGlass = 33
-    static let garageDoors = [48,49,50,51,52,53,56,57,58,59,60]
-    static let serviceDoors = [54,55,61,62,63]
+    static let garageDoors = [16,17,18,19,20,21,24,25,26,27,28]
+    static let serviceDoors = [22,23,29,30,31]
 
     static func uv(_ cell: Int, aspect: Float? = nil) -> (size: Vec,origin: Vec) {
-        // The second row of each shop group starts with two double-width displays.
-        let wide = cell < 48 && (cell%16 == 8 || cell%16 == 10)
-        let width: Float = wide ? 2 : 1
+        let width: Float = cell<16 ? 2 : 1
         let ratio = (aspect ?? width)/width
         let crop = Vec(min(1,ratio),min(1,1/ratio))
-        let size = Vec(-width,1)*crop*0.96/8
-        let center = Vec(Float(cell%8)+width/2,Float(cell/8)+0.5)/8
+        let grid = Vec(8,4)
+        let size = Vec(-width,1)*crop*0.96/grid
+        let center = Vec(Float(cell%8)+width/2,Float(cell/8)+0.5)/grid
         return (size,center-size*0.5)
     }
 
     static func fit(_ bay: WindowBay,kind: RegionalBuilding.Shop.Kind,seed: Int) -> (Vec,Vec) {
         let options: [Int]
-        if bay.layout>=12 {
-            // Preserve the full threshold and transom. Side doors include a sidelight.
-            switch bay.layout {
-            case 12: options = kind == .hotel ? [38,46,47,6] : [5,6,12,13,14,21,22,28,29,46]
-            case 13: options = kind == .hotel ? [37,39,44,45,31] : [7,15,23,30,31,37,44]
-            default: options = [39,23,30]
-            }
-            return uv(options[seed%options.count])
-        }
-        let ratio = bay.rect.width/bay.rect.height
-        let wide = ratio>=1.4
         switch kind {
-        case .dining: options = wide ? [8,42,4,0] : [0,1,2,4,32]
-        case .bakery: options = wide ? [8,24,1,4] : [0,2,1,4,20]
-        case .retail: options = wide ? [10,26,16,3] : [3,16,18,19,4]
-        case .hotel: options = wide ? [40,42,34,35] : [34,35,36,20]
-        case .services: options = wide ? [24,26,10,17] : [17,3,16,20,19]
+        case .dining, .bakery: options = [0,2]
+        case .hotel: options = [4,6]
+        case .retail: options = [8,10,12,14]
+        case .services: options = [12,14]
         }
-        return uv(options[seed%options.count],aspect:ratio)
+        return uv(options[seed%options.count],aspect:bay.rect.width/bay.rect.height)
     }
 }
 
@@ -81,38 +67,14 @@ extension ElevationBuilder {
             batch.quad(slot)
         }
 
-        // The printed display sits inside the existing reveal and frame.
-        // Leave the door and broken panes to their normal geometry.
-        if ground, layout<12, damage==nil, let shop = wall.frontage?.shop,
-           let front = wall.front {
-            // Use one photographed display on either side of the door.
-            // Alternate with the original glazed rooms on long storefronts.
-            let display = front.openings.lazy.filter { $0.layout<12 && $0.left<l-0.1 }.count
-            if display%2==0 {
-                let inset: Float = close ? min(0.12,bay.depth) : 0
-                let back = z+inset
-                lining(bay.cut(depth:inset),batch,11,at:z,sill:7,contact:0.28)
-                let column = shop.photo%4
-                let row = shop.photo/4
-                // Crop the door leaf from the red and green window photos.
-                let span = shop.photo==3 || shop.photo==0 ? 168 : 252
-                let uv = Vec(Float(column*256+2+span),Float(row*256+2))/1024
-                panel(batch,CityMesh.storefront,l,r,b,t,back,[-Float(span)/1024,252.0/1024],uv)
-                if close {
-                    bay.bars { bar,_ in panel(batch,11,bar.l,bar.r,bar.b,bar.t,z-0.012) }
-                }
-                return
-            }
-        }
         // The integer U selects the photo. Keep the fractional UVs inside
         // the cell, including the outer vertices of a shattered window.
         let glassScale = Vec(repeating:0.75)
-        // A missing tenant name still has a photographic display. Do not
-        // assign a sign or a business to an unlabelled ground-floor bay.
+        // All storefronts, including unnamed bays and doors, use the same glass.
         let kind = display?.kind ?? (plan.use == .hotel ? .hotel : .retail)
-        let printUV = ground ? ShopDisplay.fit(bay,kind:kind,seed:plan.seed+displayIndex) : nil
+        let interior = ground ? ShopDisplay.fit(bay,kind:kind,seed:plan.seed+displayIndex) : nil
         func photo(_ piece: WindowBay.Rect,_ at: Float) {
-            if let (size,origin) = printUV {
+            if let (size,origin) = interior {
                 // The photo uses plain vertex lighting. Only the reflective
                 // pane above it decodes reveal dimensions from green and blue.
                 let uv = origin+Vec(piece.l-l,t-piece.t)*size/span
@@ -159,7 +121,7 @@ extension ElevationBuilder {
 
         // Respect surveyed clearance on thin walls and on adjacent corners.
         // Leave the photographic backing in shadow behind the reflective sheet.
-        let gap: Float = printUV == nil ? 0.24 : 0.025
+        let gap: Float = interior == nil ? 0.24 : 0.025
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         lining(bay.cut(depth:reveal-z),batch,material,at:z,

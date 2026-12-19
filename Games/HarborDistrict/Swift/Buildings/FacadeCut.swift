@@ -88,17 +88,16 @@ extension ElevationBuilder {
             let normal = Point(0,0,-1), offset = self.origin
             func point(_ v: Vec) {
                 let p = Point(v.x,v.y,z)
-                let u = (v.x-cut.rect.l)/cut.rect.width
-                let uv = plan.facadeFit.pierUV(u,(plan.top-v.y)/floorHeight)
+                let uv = blindUV(v.x,v.y)
                 shell.vertex(offset+world(p),world(normal),uv,shade(p,normal))
             }
             if a.y<top {
                 point(a); point([a.x,top]); point([b.x,top])
-                shell.triangle(plan.facadeImage.wallSlot)
+                shell.triangle(plan.blindWallSlot)
             }
             if b.y<top {
                 point(a); point([b.x,top]); point(b)
-                shell.triangle(plan.facadeImage.wallSlot)
+                shell.triangle(plan.blindWallSlot)
             }
         }
     }

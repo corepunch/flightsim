@@ -150,12 +150,17 @@ extension ElevationBuilder {
         }
     }
 
-    /// Every elevation comes from a photograph. Trim and structural geometry
-    /// use panel directly and cannot select the wall finish.
+    // Anchor metre-scale tiles to the wall plane so adjacent panels and
+    // vertical roof ends share a continuous course at every detail level.
+    func blindUV(_ x: Float,_ y: Float) -> Vec {
+        Vec(simd_dot(wall.start,wall.along)+x,plan.top-y)
+    }
+
+    /// Keep a full window grid on fitted bays and a separate finish on blind walls.
     func facadePanel(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float = 0,
                      part: StorefrontPhoto.Part = .pier) {
         guard r-l>0.0001, t-b>0.0001 else { return }
-        if let shop = storefront {
+        if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
             let uv = shop.uv(part)
             // Bound the stretch of the photographed header and sill on long streets.
             let repeatPhoto = part == .bay || part == .head || (part == .foot && t>plan.street)
@@ -164,25 +169,21 @@ extension ElevationBuilder {
             for i in 0..<count {
                 panel(shell,shop.slot,l+Float(i)*pitch,l+Float(i+1)*pitch,b,t,z,uv.size,uv.origin)
             }
-        } else if let bay = facadeBay {
+        } else if storefront == nil, let bay = facadeBay {
             let origin = bay.uv(l,t)
             panel(shell,bay.image.wallSlot,l,r,b,t,z,bay.uv(r,b)-origin,origin)
         } else {
-            // Blind walls cannot invent windows. Use the continuous pier
-            // between the last and first bays of the building photograph.
-            let image = plan.facadeImage, fit = image.fit
-            let start = fit.pierUV(0,(plan.top-t)/floorHeight)
-            panel(shell,image.wallSlot,l,r,b,t,z,fit.pierUV(1,(plan.top-b)/floorHeight)-start,start)
+            panel(shell,plan.blindWallSlot,l,r,b,t,z,nil,blindUV(l,t),blind:true)
         }
     }
 
     func panel(_ batch: CityBatch,_ slot: Int,_ l: Float,_ r: Float,_ b: Float,_ t: Float,
-               _ z: Float = 0,_ size: Vec? = nil,_ origin: Vec? = nil,light: Float = 1) {
+               _ z: Float = 0,_ size: Vec? = nil,_ origin: Vec? = nil,light: Float = 1,blind: Bool = false) {
         guard r-l>0.0001, t-b>0.0001 else { return }
         let uvOrigin = origin ?? (slot == CityMesh.stone ? Vec(l,0) : .zero)
         let uvSize = size ?? Vec(r-l,t-b)
         // The recessed entrance already integrates its ceiling, jambs and floor.
-        if let contacts, batch === shell, z==0, CityMesh.isFittedFacade(slot) || CityMesh.isStorefront(slot),
+        if let contacts, batch === shell, z==0, blind || CityMesh.isFittedFacade(slot) || CityMesh.isStorefront(slot),
            !recessed || b>=plan.street+floorHeight-0.001 {
             contacts.panels.append(.init(slot:slot,l:l,r:r,b:b,t:t,uvOrigin:uvOrigin,uvSize:uvSize))
             return

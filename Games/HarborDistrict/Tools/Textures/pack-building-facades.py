@@ -24,7 +24,6 @@ tiles = [
     ('RichHouse/alabaster', 'building_dock_apartments2', (-126, 3, 126, 719), (256, 512)),
     ('RichHouse/azure', 'building_construction', (-162, -18, 163, 1181), (256, 1024)),
     ('RichHouse/ivory', 'building_office2', (14, 0, 490, 1024), (512, 512)),
-    ('RichHouse/bronze', 'building_mirrored', (126, 52, 899, 1395), (512, 1024)),
     ('RichHouse/dock', 'building_dock_apartments', (19, 97, 1581, 960), (1024, 512)),
     ('RichHouse/limestone', 'building_liver', (0, 195, 512, 809), (512, 512)),
     ('RichHouse/ribbon', 'building_office8', (-1, -8, 511, 504), (512, 512)),

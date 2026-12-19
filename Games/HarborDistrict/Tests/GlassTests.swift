@@ -81,8 +81,10 @@ enum GlassTests {
                 let v = vertices[Int(ids[i])], a = p(ids[i])
                 let cross = simd_cross(p(ids[i+1])-a,p(ids[i+2])-a)
                 precondition(simd_dot(cross,[v[3],v[4],v[5]])>0)
-                if group.slot == builder.plan.facadeImage.wallSlot { front += simd_length(cross)/2 }
-                else { lining += simd_length(cross)/2 }
+                if v[3] == wall.along.y && v[5] == -wall.along.x {
+                    precondition(group.slot == plan.blindWallSlot)
+                    front += simd_length(cross)/2
+                } else { lining += simd_length(cross)/2 }
             }
         }
         // Twelve chords span the unit semicircle.
