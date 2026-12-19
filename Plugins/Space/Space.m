@@ -16,8 +16,6 @@
 - (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style {
     return [CapitalView prototypeForAsset:asset style:style];
 }
-
-- (void)updateSharedMaterials:(double)time { [CapitalView updateSharedMaterials:time]; }
 @end
 
 void SpaceRegister(EngineRegistry *registry) {

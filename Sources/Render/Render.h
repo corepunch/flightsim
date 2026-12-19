@@ -160,6 +160,7 @@ int StreamCapture(CGSize size, BOOL (^produce)(CaptureSink sink));
 
 // Bind the named surfaces on a baked hull to the game’s material palette.
 void ApplyHullStyle(SCNGeometry *geometry, NSString *style);
+void UpdateHullStyleAnimations(double time);
 
 // Soft-knee roll-off on a lit hull's reflected light (emission untouched),
 // so sun, engine glow and explosion flashes can't push the plating past the
@@ -324,7 +325,6 @@ void ApplyHullRolloff(SCNMaterial *m);
 - (id<FlightSkyRenderer>)makeSkyWithDevice:(id<MTLDevice>)device seed:(uint32_t)seed hdr:(BOOL)hdr;
 - (id<FlightCapitalRenderer>)makeCapitalForAsset:(NSString *)asset style:(NSString *)style;
 - (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style;
-- (void)updateSharedMaterials:(double)time;
 @end
 
 // MARK: - FlightEnvironment

@@ -545,7 +545,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 - (void)beginFrame:(double)time {
     _dt = _time > 0 ? (float)fmin(fmax(time - _time, 0.0005), 1.0 / 20.0) : 1.0f / 60.0f;
     _time = time;
-    [_space updateSharedMaterials:time];
+    UpdateHullStyleAnimations(time);
     for (RefEntityNode *v in _entities.allValues) v.seen = NO;
 }
 
