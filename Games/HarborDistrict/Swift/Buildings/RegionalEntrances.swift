@@ -95,7 +95,8 @@ extension ElevationBuilder {
             if k>=16 {
                 if k==32 || k==RegionalBuilding.Opening.service {
                     let seed = plan.seed+index
-                    let tile = ShopDisplay.uv(k==32 ? 24+seed%6 : 30+seed%2)
+                    let doors = k==32 ? ShopDisplay.garageDoors : ShopDisplay.serviceDoors
+                    let tile = ShopDisplay.uv(doors[seed%doors.count])
                     panel(shell,CityMesh.shopGlass,a,b,low,lintel,z,tile.size,tile.origin)
                 } else {
                     let tile = k-16
