@@ -426,12 +426,14 @@ measurements drive the wall, glazing and hit tests.
 
 For **mapping windows on a façade**, [elevations](Tools/Textures/import-building-sheets.py)
 aligns [measured openings](Tools/Textures/elevations.csv) to 128 px cells.
-[upper_floors](Tools/Textures/pack-building-facades.py) widens the two source bays
-with eight more photographed windows. Each 512 × 512 texture holds four
-bays across and four storeys down. [FacadeFit.windowCell](../../Plugins/Buildings/src/RegionalFacades.swift)
-cycles through the sixteen fitted windows and eight further cells from the
-family sheet. [CityMaterials.glazing](Swift/CityMaterials.swift) decodes
-these addresses at close and flat detail. The skyline uses the wide photo.
+[upper_floors](Tools/Textures/pack-building-facades.py) splits each sheet
+into eight 2 × 4 grids and joins the edges within the outer piers.
+[FacadeFit.windowCell](../../Plugins/Buildings/src/RegionalFacades.swift)
+uses the complete 2 × 4 photo grid before assigning the next two grids
+the family's 16 cells from the 8 × 8 window sheet. The expanded layout
+provides 24 different backings without widening the stored textures.
+[CityMaterials.glazing](Swift/CityMaterials.swift) decodes these addresses
+at close and flat detail. The skyline keeps the original photograph.
 [WindowAtlas.bake](Tools/city/buildings/architecture.py) uses the same
 sheet for street layouts. Run `Tests/check.sh assets` to verify the catalogue,
 padding, seams and source coverage. See [building sheets](FACADES.md#harbor-district-building-sheets)
@@ -443,9 +445,8 @@ maps each catalogue entry to its wall and glazing slots.
 texture for the fitted wall and glazing. The building seed chooses the tile
 and a whole-cell offset (`facadeOrigin`). Tall façades align the bottom
 of the source photo with the storefront. [ElevationBuilder.upperFloors and row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
-use `RegionalBuilding.facadeCell` to place a carved course once above the
-shops. Taller walls cycle through the plain courses. The skyline splits
-the strip at each skipped carved course. [facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) maps the cut wall through
+start at that offset on the top floor and advance one cell per bay and
+storey. [facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) maps the cut wall through
 `FacadeBay.uv`. A damaged window retains its selected `photoCell`.
 Each VBP6 window wall carries one continuous run, including above the
 entrance. The skyline spans each uninterrupted set of rows with one quad.

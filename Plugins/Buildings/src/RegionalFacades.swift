@@ -21,24 +21,26 @@ struct FacadeFit: Decodable {
     let name: String
     let family: Family
     let columns, rows: Int
-    let ornament: Bool
     let left, head, sill: Float
     var right: Float { 1-left }
     var grid: Vec { [Float(columns),Float(rows)] }
 
-    /// The two halves of the wide photo contain the original windows and
-    /// eight more from the family sheet. The third pair uses the remaining
-    /// eight panes. Cycle by pairs to vary narrow towers as well as long rows.
+    /// Two complete repetitions can borrow the family's sixteen photographed
+    /// sashes. Rows below the fitted grid address the separate 8 × 8 sheet.
+    /// Count repetitions in wall space so a seeded start midway through the
+    /// photo never drops a window from the first complete grid.
     func windowCell(origin: Vec, column: Int, row: Int) -> Vec {
-        let pair = columns/2
-        let x = (column+Int(origin.x)) % pair
+        let x = (column+Int(origin.x)) % columns
         let y = (row+Int(origin.y)) % rows
-        let across = column/pair, down = row/rows
-        let group = (across+2*down+Int(origin.x)/pair)%3
-        let count = pair*rows
-        let local = (y*pair+x+3*down+across/3)%count
-        if group<2 { return Vec(Float(group*pair+local%pair),Float(local/pair)) }
-        let index = family.firstWindow+count+local
+        let across = column/columns, down = row/rows
+        let group = (across+2*down)%3
+        // Rotate within each set of eight, keeping the three sets disjoint
+        // on a tall two-bay wall as well as a wide four-storey wall.
+        let count = columns*rows
+        let local = (y*columns+x+3*down+across/3)%count
+        if group == 0 { return Vec(Float(local%columns),Float(local/columns)) }
+        let ordinal = (group-1)*count+local
+        let index = family.firstWindow + (7*ordinal)%16
         return Vec(Float(index%8),Float(rows+index/8))
     }
 }
@@ -211,17 +213,8 @@ extension RegionalBuilding {
     }
     var facadeFit: FacadeFit { facadeImage.fit }
 
-    /// The last course of a carved facade belongs just above the shops.
-    /// Wrap the plain courses independently, including on partial walls.
-    func facadeCell(for image: FacadeImage, floor: Int) -> Vec {
-        let start = facadeOrigin(for:image)
-        let fit = image.fit
-        if !fit.ornament { return start+Vec(0,Float(floors-1-floor)) }
-        let plain = fit.rows-1
-        let row = floor == 1 ? plain : (plain+1-floor%plain)%plain
-        return [start.x,Float(row)]
-    }
-
+    // On tall walls, end the last course at the photograph's bottom edge.
+    // The full sill above the storefront replaces a repeated mid-floor cornice.
     func facadeOrigin(for image: FacadeImage) -> Vec {
         let fit = image.fit
         let code = FacadeImage.mix(seed ^ 0x51ed15ed)

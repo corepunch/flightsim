@@ -233,6 +233,7 @@ enum BuildingTests {
             let image = block.facadeImage, fit = image.fit
             let panel = block.storefrontWallSlot-CityMesh.panelStart
             precondition(ArchitectureCatalog.shared.panels[panel].finish == .mineral)
+            let start = block.facadeOrigin(for:image)
             let wall = block.walls[0], run = wall.runs[0]
             var closeCells = [Vec]()
             for detail in [BuildingDetail.close,.flat] {
@@ -252,7 +253,7 @@ enum BuildingTests {
                         precondition(cells.contains(Vec(Float(x),Float(y))))
                     }
                 }
-                for i in (fit.family.firstWindow+8)..<(fit.family.firstWindow+16) {
+                for i in fit.family.firstWindow..<(fit.family.firstWindow+16) {
                     precondition(cells.contains(Vec(Float(i%8),Float(fit.rows+i/8))))
                 }
                 let lining = vertices(image.wallSlot)
@@ -265,7 +266,7 @@ enum BuildingTests {
                 for v in lining {
                     let floor = block.floorIndex(at:v[1])
                     let row = WindowBay.Row(block,run,floor,secondary:false)
-                    let cell = block.facadeCell(for:image,floor:floor)
+                    let cell = start+Vec(0,Float(block.floors-1-floor))
                     let bay = ElevationBuilder.FacadeBay(image:image,cell:cell,left:0,pitch:row.pitch,
                         bottom:block.floorBase(floor),top:block.floorBase(floor+1),sill:row.sill,head:row.head)
                     let uv = Vec(v[6],v[7])
@@ -740,18 +741,7 @@ enum BuildingTests {
                 let size = Vec(points.map { $0[6] }.max()! - points.map { $0[6] }.min()!,
                                points.map { $0[7] }.max()! - points.map { $0[7] }.min()!)
                 let span = size*image.fit.grid
-                precondition(abs(span.x-2)<0.001)
-                if fit.ornament {
-                    // Inspect the actual triangles, including wraps on skyline strips.
-                    let trim = Float(fit.rows-1)
-                    precondition(abs(span.y-Float(min(fit.rows,example.floors-1)))<0.001)
-                    for v in points {
-                        let row = v[7]*fit.grid.y
-                        precondition(row<=fit.grid.y+0.001)
-                        if v[1]>=example.floorBase(2) { precondition(row<=trim+0.001) }
-                        if v[1]<example.floorBase(2) { precondition(row>=trim-0.001) }
-                    }
-                } else { precondition(abs(span.y-Float(example.floors-1))<0.001) }
+                precondition(abs(span.x-2)<0.001 && abs(span.y-Float(example.floors-1))<0.001)
             }
         }
         var used = Set<FacadeImage>()

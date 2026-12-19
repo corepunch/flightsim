@@ -107,62 +107,17 @@ def pack_courses(tile, head, rows):
     return result
 
 
-def plain_course(photo, left, head, field, margins):
-    """Fit the uncarved piers and lintels around the original photographed sashes."""
-    side, top = margins
-    def cuts(x,y,l,h):
-        return (x,x+l,x+128-l,x+128),(y,y+h,y+128-h,y+128)
-    result = photo.copy()
-    for y in range(0,photo.height-128,128):
-        for x in range(0,photo.width,128):
-            u,v = cuts(x,y,side,top)
-            a,b = cuts(x,y,left,head)
-            for i in range(3):
-                for j in range(3):
-                    if i==j==1:
-                        continue
-                    patch = field.crop((u[i],v[j],u[i+1],v[j+1]))
-                    size = a[i+1]-a[i],b[j+1]-b[j]
-                    result.paste(patch.resize(size,Image.Resampling.LANCZOS),(a[i],b[j]))
-    return result
-
-
 def upper_floors(output):
-    courses = {row['name']:row for row in records(sheets/'courses.csv')}
+    courses = {row['name']:row['rows'] for row in records(sheets/'courses.csv')}
     fits = records(sheets/'fits.csv')
-    photos = {}
     for family in dict.fromkeys(row['family'] for row in fits):
         family_fits = [row for row in fits if row['family']==family]
         for row,tile in split_sheet(family,4,2,family_fits):
-            head = int(row['head'])
-            photo = pack_courses(tile,head,courses[row['name']]['rows'])
-            photos[row['name']] = photo,(int(row['left']),head)
-
-    windows = dict(split_sheet('windows',8,8,range(64)))
-    first = dict(poor=0,mid=16,photo=16,rich=32,industrial=48)
-    for row in fits:
-        name,family = row['name'],row['family']
-        photo,(left,head) = photos[name]
-        field = courses[name]['plain']
-        if field:
-            photo = plain_course(photo,left,head,*photos[field])
-        # Keep the original eight windows. The next two bays draw eight
-        # more sashes from the family sheet at full source resolution.
-        wide = Image.new(photo.mode,(512,512))
-        wide.paste(photo)
-        for i in range(8):
-            x,y = i%2*128,i//2*128
-            # Shift alternate courses without moving the carved base.
-            other = (y+256)%512
-            if field:
-                other = (y+128)%384 if y<384 else y
-            wide.paste(photo.crop((x,other,x+128,other+128)),(256+x,y))
-            pane = windows[first[family]+i].crop((5,5,123,123))
-            size = 128-2*left,128-2*head
-            wide.paste(pane.resize(size,Image.Resampling.LANCZOS),(256+x+left,y+head))
-        fit = (4,4,left/128,head/128,1-head/128)
-        entry = facade(wide,output,name,fit)
-        yield dict(entry,family=family,source=family+'.png',ornament=bool(field))
+            left,head = int(row['left'])/128,int(row['head'])/128
+            fit = (2,4,left,head,1-head)
+            tile = pack_courses(tile,int(row['head']),courses[row['name']])
+            entry = facade(tile,output,row['name'],fit)
+            yield dict(entry,family=family,source=family+'.png')
 
 
 def street_photo(tile, row, output):

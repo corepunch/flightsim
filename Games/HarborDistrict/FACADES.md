@@ -82,7 +82,7 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 | [Fronts](../../Plugins/Buildings/Art/BuildingSheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs with the name painted on the fascia |
 | [Docks](../../Plugins/Buildings/Art/BuildingSheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
 
-[photo.png](../../Plugins/Buildings/Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. The runtime packer adds another pair of bays. A church, a civic front and a full tower plate are one composition rather than a repeating cell, so they are not in the catalogue. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
+[photo.png](../../Plugins/Buildings/Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Generated walls still repeat that bay. A church, a civic front and a full tower plate are one composition rather than a repeating cell, so they are not in the catalogue. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
 
 The [packer](Tools/Textures/pack-building-facades.py) reads
 [courses.csv](../../Plugins/Buildings/Art/BuildingSheets/courses.csv) alongside [fits.csv](../../Plugins/Buildings/Art/BuildingSheets/fits.csv).
@@ -112,12 +112,8 @@ record the matching column and row of [shop-signs.jpg](Art/Storefronts/README.md
 so the projecting sign uses the same name as the full shopfront.
 
 The [packer](Tools/Textures/pack-building-facades.py) splits the masters into
-[game textures](../../Plugins/Buildings/Textures/Architecture). Each 512 × 512 façade keeps
-128 pixels across a 3–4 m bay for brickwork and recessed trim. Four bays
-fit across the wall before it repeats, with eight original windows and eight
-additional sashes from the family sheet. For carved façades the `plain` column
-selects a matching photo for the piers and lintels above the first course.
-The original glass bounds stay fixed. Each cell has at least
+[game textures](../../Plugins/Buildings/Textures/Architecture). A 256 × 512 façade gives each 3–4 m bay
+128 pixels across for brickwork and recessed trim. Each cell has at least
 16 pixels of wall above and below the window. Opposite edges blend within
 the outer four pixels. The [catalogue](../../Plugins/Buildings/Textures/Architecture/catalog.json)
 records the openings and seeded choices for each finish. The 512 × 512
