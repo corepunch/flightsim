@@ -393,7 +393,7 @@ enum BuildingTests {
         precondition(hotel.walls[0].window(at:[3,hotelSill+0.02],plan:hotel) != nil)
         let namedHotel = try building(.historic,.hotel,roof:[1,0,0,0],
                                       shops:[1,2,5,0,0,128,63]+Array("HOTEL".utf8))
-        let towers: [FacadeImage] = ["ivory","blinds","ribbon","dock","buff","limestone","jade","inlay","alabaster","azure","granite"].map(FacadeImage.named)
+        let towers: [FacadeImage] = ["ivory","blinds","ribbon","dock","buff","limestone","jade","inlay","alabaster","azure","granite","shaft"].map(FacadeImage.named)
         let hotelPhotos = towers + ["cream","claret"].map(FacadeImage.named)
         precondition(Set(hotelPhotos).isDisjoint(with:FacadeImage.choices(CityMesh.apartmentSkyline)))
         var hotels = [RegionalBuilding]()
@@ -404,9 +404,10 @@ enum BuildingTests {
                 try building($0.isMultiple(of:2) ? .modern : .historic,.hotel,floors:UInt8(floors),seed:UInt8(2*$0),wear:1)
             }
             precondition(samples.map(\.facadeImage) == photos)
+            let families: [FacadeFit.Family] = [.rich,.mid,.rich,.rich,.mid,.rich,.rich,.mid,
+                                                .rich,.rich,.rich,.photo,.mid,.mid]
+            precondition(samples.map { $0.facadeImage.fit.family } == Array(families.prefix(photos.count)))
             for sample in samples {
-                let family = sample.facadeImage.fit.family
-                precondition(family == .rich || family == .mid)
                 precondition(StorefrontPhoto.byTrade["entrance"]!.contains(sample.storefrontPhoto))
             }
             hotels += samples
