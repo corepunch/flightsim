@@ -31,18 +31,14 @@ For example, the width of a full photo at a given height is
 
 ## Building materials
 
-[Data/Architecture](../../Data/Architecture) holds the runtime photos.
 The [packer](../../Tools/Textures/pack-building-facades.py) uses these JPEG
-dimensions as a coordinate system for the [window intervals](../../Tools/Textures/urban-windows.csv)
-and [street rectangles](../../Tools/Textures/urban-street.csv). It samples
-the original PNGs directly. The [catalogue](../../Data/Architecture/catalog.json)
-lists runtime dimensions, quality and pixels per window. Of the 111 photos,
-28 supply upper floors, five supply shop frames, 19 supply shutters and doors,
-four supply cladding and 55 remain references. Upper floors require a `facade`
-photo with at least two bays and four storeys in the packed grid.
+dimensions as the coordinate system for [street rectangles](../../Tools/Textures/urban-street.csv)
+and samples the original PNGs directly. The [window intervals](../../Tools/Textures/urban-windows.csv)
+are measurement references. The [building sheets](../BuildingSheets) supply
+all upper floors and additional street bays.
 
 Run `Tools/Textures/pack-urban-textures.sh /path/to/buildings-apartments-shopfronts-shutters`
 from the game directory to refresh the measurement library. See
-[building textures](../../FACADES.md#opengameart-building-textures) for
+[building textures](../../FACADES.md#harbor-district-building-sheets) for
 the runtime packing commands and [shop frames](../Storefronts/README.md)
 for standalone storefronts.

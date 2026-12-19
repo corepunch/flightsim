@@ -160,12 +160,12 @@ extension ElevationBuilder {
 
     /// Keep a full window grid on fitted bays and a separate finish on blind walls.
     func facadePanel(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float = 0,
-                     part: StorefrontPhoto.Part = .pier) {
+                     part: StorefrontPhoto.Part = .pier,trade: String = "") {
         guard r-l>0.0001, t-b>0.0001 else { return }
         if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
             if part == .bay {
                 var x = l
-                let run = plan.storefrontRun(width:r-l,height:t-b)
+                let run = plan.storefrontRun(width:r-l,height:t-b,trade:trade)
                 for (i,bay) in run.enumerated() {
                     let end = i+1 == run.count ? r : x+bay.width
                     let uv = bay.photo.uv(.bay,span:[end-x,t-b])!

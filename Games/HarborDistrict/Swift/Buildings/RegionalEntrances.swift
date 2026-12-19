@@ -30,16 +30,24 @@ extension ElevationBuilder {
     }
 
     func ground(_ front: RegionalBuilding.Front,_ head: Float) {
-        if detail == .skyline { shopBuilder().shopBays(head) }
-        else { shopBuilder().shopOpenings(front,head) }
+        let shops = storefronts(front,head)
+        let builder = shopBuilder(trade:shops.first?.trade ?? "")
+        if detail == .skyline { builder.shopBays(head,shops) }
+        else { builder.shopOpenings(front,head,shops) }
     }
 
-    func shopBays(_ head: Float) {
+    func shopBays(_ head: Float,_ shops: [ShopFront] = []) {
         facadePanel(0,width,wall.base,plan.street,part:.foot)
-        facadePanel(0,width,plan.street,head,part:.bay)
+        if shops.isEmpty {
+            facadePanel(0,width,plan.street,head,part:.bay)
+        } else {
+            for shop in shops {
+                facadePanel(shop.left,shop.right,plan.street,head,part:.bay,trade:shop.trade)
+            }
+        }
     }
 
-    private func shopOpenings(_ front: RegionalBuilding.Front,_ head: Float) {
+    private func shopOpenings(_ front: RegionalBuilding.Front,_ head: Float,_ shops: [ShopFront]) {
         let z: Float = recessed ? front.recess.depth : 0
         let l: Float = recessed ? 0.4 : 0, r = width-l
         let base = wall.base, lintel = front.lintel
@@ -60,14 +68,14 @@ extension ElevationBuilder {
             }
             if close { ledge(shell,0.03,width-0.03,head+0.16,0.27,0.16) }
         }
-        let tenants = storefronts(front,head)
         facadePanel(l,r,lintel,head,wall.frontage?.shop == nil ? z : 0,part:.head)
         var band = FacadeBand(.init(l:l,r:r,b:base,t:lintel))
         for (index,opening) in front.openings.enumerated() {
             let a = opening.left, b = opening.right, low = opening.sill, k = opening.layout
             // The transom surround is masonry. Cut only the glass out of it.
             let bay = WindowBay.front(opening,lintel)
-            let builder = shopBuilder(index)
+            let tenant = shops.first { (a+b)*0.5 <= $0.right }
+            let builder = shopBuilder(index,trade:tenant?.trade ?? "")
             builder.subtract(bay.cut(),from:&band,at:z)
             if k == RegionalBuilding.Opening.revolving {
                 revolvingDoor(a,b,low,lintel,z)
@@ -117,7 +125,7 @@ extension ElevationBuilder {
                 continue
             }
             let glazedShop = (1...14).contains(k)
-            let display = glazedShop ? tenants.first { (a+b)*0.5 <= $0.right } : nil
+            let display = glazedShop ? tenant : nil
             builder.window(street,bay,z,opening.room,opening.tile,ground:true,display:display)
         }
         masonryPanel(band.remaining,at:z)

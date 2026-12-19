@@ -1,19 +1,31 @@
 file,style,columns,rows
 apartment_block5,apartment,16:34 61:70 95:114,4:30 36:62
+apartment_block6,reference,,
+apartment_block7,reference,,
 apartment_block8,apartment,49:66 80:97 112:143 158:175 189:206,2:19 33:50 65:82 97:114
+apartments1,reference,,
 apartments2,apartment,95:106 113:124 131:142 150:161,36:45 51:60 67:76 83:92 99:108 115:124 131:140 146:155 162:171 178:187 193:202 209:218 225:234 241:250
+apartments2-2,reference,,
 apartments2_side,apartment,22:31 34:42,6:14 21:29 35:43 50:58 65:73 80:88 95:103 109:117 124:132 139:147 154:162 168:176 183:191 198:206 212:220 227:235 242:250
+apartments4,reference,,
+apartments5,reference,,
 apartments6,apartment,3:34 38:65 69:100 131:162 166:217 221:253,34:48 58:72 82:97 107:121 131:146 156:170 180:195 205:219 230:245
+apartments7,reference,,
+apartments8,reference,,
+apartments9,reference,,
 building_center,office,2:24 27:49 53:75 78:101 104:126,16:47
 building_church_side1,arched,18:55 73:109,27:121
 building_church_side_bottom1,arched,26:39,6:39
 building_church_side_bottom2,arched,26:50 76:99,7:79
 building_church_side_top,arched,25:84 171:230,16:110
+building_construction,reference,,
 building_derelict1,weathered,14:49 64:98 112:147 162:196 210:244,4:36 70:106
 building_dks-1,brick,7:28 38:58,5:32 44:70 74:89
 building_dks-2,brick,6:27 38:58,5:32 44:70 74:89
 building_dock,industrial,6:14 20:27 33:40 46:53 66:73 80:87 93:100 106:113 119:126 144:151 157:164 170:177 183:190 202:209 215:222 228:235 241:248,51:60 75:83
 building_dock2,brick,14:26 42:54 75:87 103:115,7:25 43:59
+building_dock_apartments,reference,,
+building_dock_apartments2,reference,,
 building_empty,industrial,7:60 67:122,3:20
 building_factory,industrial,39:90,9:46 62:107
 building_front2,weathered,6:27 48:69 93:114,14:36
@@ -23,18 +35,29 @@ building_front5,brick,13:52,21:49
 building_h_windows,modern,12:46 82:116,25:96
 building_house1,weathered,30:54 76:100,20:45 63:102
 building_hsp,office,4:62 66:125,18:38
+building_jmu,reference,,
+building_jmu2,reference,,
 building_l2,stone,12:72 96:159 182:244,3:31 46:76 90:116
 building_lb1,stone,12:53 74:115,40:121
+building_lh1,reference,,
+building_liver,reference,,
 building_mirrored,modern,18:29 34:45 50:61 66:77 82:93 98:109,14:24 34:44 53:63 72:82 92:102 111:121 130:140 150:160 169:179 188:198 208:218 227:237
 building_modern,modern,11:43 60:92 111:143 162:194 213:246,18:93 144:218
 building_modern2,modern,3:24 28:49 53:74 79:100 104:125 130:151 155:176 181:202 206:227 232:252,15:32 79:96
 building_modern3,modern,19:45 51:77 83:109,11:33
 building_office,brick,11:41 52:82 93:123 134:165 175:206 217:247,44:67
+building_office10,reference,,
+building_office11,reference,,
 building_office12,brick,13:58 68:114,11:43 75:107
-building_office13-end,modern,21:45,67:96
 building_office13,modern,8:56 72:120,25:39 88:103
+building_office13-end,modern,21:45,67:96
+building_office2,reference,,
+building_office3,reference,,
 building_office4,office,9:30 33:54 57:78 81:102 105:126 130:151 154:175 178:199 202:223 226:247,9:44 73:107
 building_office5,office,2:32 36:66 70:100 104:134 138:168 172:202 206:236,9:33 49:73 89:113
+building_office7,reference,,
+building_office8,reference,,
+building_office9,reference,,
 building_oldfirm,stone,8:24 40:56,18:54 78:109
 building_portacabin,industrial,4:61 67:124,12:35
 building_side2,brick,23:117 140:233,133:205

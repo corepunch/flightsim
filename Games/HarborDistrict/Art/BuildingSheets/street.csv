@@ -1,0 +1,9 @@
+file,kind,outer,opening,trades,sign
+market,shop,40:7:384:254,55:68:368:216,market|supermarket,
+bakery,shop,39:7:392:254,52:70:374:219,bakery|pastry|coffee,
+retail,shop,35:3:389:254,45:63:377:223,department store|variety store,
+books,shop,33:3:391:254,45:63:375:218,books,
+boutique,shop,34:7:387:254,49:66:369:221,clothes|jewelry|watches,
+lobby,shop,34:7:384:254,46:63:371:236,real estate|bank,
+loading,shutter,,48:58:461:254,,
+service,service,,137:59:377:254,,

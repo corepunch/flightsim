@@ -8,6 +8,7 @@ struct StorefrontPhoto: Equatable {
     // Restore the original proportions after power-of-two packing.
     let sourceAspect: Float
     let size: Vec
+    var printed: ShopPrint.Face? = nil
     var pixelAspect: Float { sourceAspect*size.y/size.x }
 
     static let arcade = Self(name:"restaurant_window",slot:CityMesh.storefrontStart,
@@ -18,8 +19,17 @@ struct StorefrontPhoto: Equatable {
     static let street = ArchitectureCatalog.shared.bays.enumerated().compactMap { i,bay -> Self? in
         guard bay.kind == .shop else { return nil }
         return Self(name:bay.name,slot:CityMesh.bayStart+i,frame:bay.frame!,glass:bay.glass!,
-                    sourceAspect:bay.aspect!,size:bay.size)
+                    sourceAspect:bay.aspect!,size:bay.size,printed:bay.sign)
     }
+
+    static let byTrade: [String:[Self]] = {
+        var result = [String:[Self]]()
+        for photo in street {
+            let bay = ArchitectureCatalog.shared.bays[photo.slot-CityMesh.bayStart]
+            for trade in bay.trades ?? [] { result[trade,default:[]].append(photo) }
+        }
+        return result
+    }()
 
     enum Part { case bay, glass, head, pier, foot }
 
@@ -39,7 +49,10 @@ struct StorefrontPhoto: Equatable {
         switch part {
         case .bay: return ([-1,1],[1,0])
         case .glass: box = g
-        case .head: box = header
+        case .head:
+            // A name belongs on a whole shop or on its projecting sign.
+            guard printed == nil else { return nil }
+            box = header
         case .pier: box = [o.x,g.y,g.x-3,g.w]
         case .foot: box = [o.x,g.w+2,o.z,o.w]
         }
@@ -82,8 +95,13 @@ struct StreetBay {
 extension RegionalBuilding {
     var storefrontPhoto: StorefrontPhoto { storefrontPhoto(at:0) }
 
-    func storefrontPhoto(at index: Int) -> StorefrontPhoto {
-        let photos = use == .hotel || style == .villa ? StorefrontPhoto.standalone : StorefrontPhoto.street
+    func storefrontPhoto(at index: Int, trade: String = "") -> StorefrontPhoto {
+        let photos: [StorefrontPhoto]
+        if use == .hotel || style == .villa {
+            photos = StorefrontPhoto.standalone
+        } else {
+            photos = StorefrontPhoto.byTrade[trade.lowercased()] ?? StorefrontPhoto.street
+        }
         let step = seed & 1 == 0 ? 1 : photos.count-1
         // Shift each pass through the collection without repeating at the seam.
         let shift = photos.count>2 ? index/photos.count : 0
@@ -92,12 +110,12 @@ extension RegionalBuilding {
 
     /// Fit complete shops between corners. Scale the run as a unit so a
     /// narrow entrance and a wide shop retain their relative widths.
-    func storefrontRun(width: Float,height: Float) -> [(photo: StorefrontPhoto,width: Float)] {
+    func storefrontRun(width: Float,height: Float,trade: String = "") -> [(photo: StorefrontPhoto,width: Float)] {
         guard width>0, height>0 else { return [] }
         var bays = [(photo: StorefrontPhoto,width: Float)]()
         var total: Float = 0
         while total<width {
-            let photo = storefrontPhoto(at:bays.count)
+            let photo = storefrontPhoto(at:bays.count,trade:trade)
             let span = height*photo.sourceAspect
             if !bays.isEmpty && total+span/2>width { break }
             bays.append((photo,span))
