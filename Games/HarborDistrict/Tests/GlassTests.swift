@@ -206,6 +206,9 @@ enum GlassTests {
         precondition(world.player.swing != nil && world.windows.hits.isEmpty)
         for _ in 0..<26 { _ = world.tick(Intent(),dt:dt) }
         let id = bay.id(wall)
+        let front = wall.front!
+        let index = front.openings.firstIndex { WindowBay.front($0,front.lintel).rect == bay.rect }!
+        let slot = plan.storefrontPhoto(at:index).slot
         guard let damage = world.windows.cells[key] else { fatalError("Miss at \(near)") }
         precondition(damage[id]==[piece] && world.windows.hits.count==1)
         tap(Intent(shutter:true))
@@ -220,7 +223,7 @@ enum GlassTests {
             let groups = broken.street!.groups
             precondition(groups.contains { $0.slot==CityMesh.windowRecess })
             precondition(groups.contains {
-                level == .flat ? $0.slot==plan.storefrontPhoto.slot : $0.slot==45
+                level == .flat ? $0.slot==slot : $0.slot==45
             })
             precondition(broken.street!.vertices != intact.street!.vertices)
         }

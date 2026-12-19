@@ -161,7 +161,18 @@ extension ElevationBuilder {
                      part: StorefrontPhoto.Part = .pier) {
         guard r-l>0.0001, t-b>0.0001 else { return }
         if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
-            let repeatPhoto = part == .bay || part == .head || (part == .foot && t>plan.street)
+            if part == .bay {
+                var x = l
+                let run = plan.storefrontRun(width:r-l,height:t-b)
+                for (i,bay) in run.enumerated() {
+                    let end = i+1 == run.count ? r : x+bay.width
+                    let uv = bay.photo.uv(.bay,span:[end-x,t-b])!
+                    panel(shell,bay.photo.slot,x,end,b,t,z,uv.size,uv.origin)
+                    x = end
+                }
+                return
+            }
+            let repeatPhoto = part == .head || (part == .foot && t>plan.street)
             let count = repeatPhoto ? shop.repeats(width:r-l,height:floorHeight) : 1
             let pitch = (r-l)/Float(count)
             if let uv = shop.uv(part,span:[pitch,t-b]) {

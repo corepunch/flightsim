@@ -8,7 +8,6 @@ struct StorefrontPhoto: Equatable {
     // Restore the original proportions after power-of-two packing.
     let sourceAspect: Float
     let size: Vec
-    var fullWidthHeader = false
     var pixelAspect: Float { sourceAspect*size.y/size.x }
 
     static let arcade = Self(name:"restaurant_window",slot:CityMesh.storefrontStart,
@@ -19,21 +18,18 @@ struct StorefrontPhoto: Equatable {
     static let street = ArchitectureCatalog.shared.bays.enumerated().compactMap { i,bay -> Self? in
         guard bay.kind == .shop else { return nil }
         return Self(name:bay.name,slot:CityMesh.bayStart+i,frame:bay.frame!,glass:bay.glass!,
-                    sourceAspect:bay.aspect!,size:bay.size,fullWidthHeader:true)
+                    sourceAspect:bay.aspect!,size:bay.size)
     }
 
     enum Part { case bay, glass, head, pier, foot }
 
-    /// Fit whole photographs between corners, including the last repeat.
+    /// Keep repeated trim at the scale of its source storefront.
     func repeats(width: Float, height: Float) -> Int {
         max(1,Int((width/(height*sourceAspect)).rounded()))
     }
 
-    /// The street fascia spans the shops above their doors and glass.
-    /// Standalone entrances use the lintel of the measured frame.
-    var header: SIMD4<Float> {
-        fullWidthHeader ? [0,0,size.x,glass.y-1] : [frame.x,frame.y,frame.z,glass.y-1]
-    }
+    // Lettering above the frame belongs to the whole shop, never to the wall trim.
+    var header: SIMD4<Float> { [frame.x,frame.y,frame.z,glass.y-1] }
 
     /// Full bays retain the entire photograph. Cut surrounds need square
     /// texels and at least 32 pixels per metre (half a 256 px bay over 4 m).
@@ -84,8 +80,31 @@ struct StreetBay {
 }
 
 extension RegionalBuilding {
-    var storefrontPhoto: StorefrontPhoto {
+    var storefrontPhoto: StorefrontPhoto { storefrontPhoto(at:0) }
+
+    func storefrontPhoto(at index: Int) -> StorefrontPhoto {
         let photos = use == .hotel || style == .villa ? StorefrontPhoto.standalone : StorefrontPhoto.street
-        return photos[(seed >> 1)%photos.count]
+        let step = seed & 1 == 0 ? 1 : photos.count-1
+        // Shift each pass through the collection without repeating at the seam.
+        let shift = photos.count>2 ? index/photos.count : 0
+        return photos[((seed >> 1)+(index+shift)*step)%photos.count]
+    }
+
+    /// Fit complete shops between corners. Scale the run as a unit so a
+    /// narrow entrance and a wide shop retain their relative widths.
+    func storefrontRun(width: Float,height: Float) -> [(photo: StorefrontPhoto,width: Float)] {
+        guard width>0, height>0 else { return [] }
+        var bays = [(photo: StorefrontPhoto,width: Float)]()
+        var total: Float = 0
+        while total<width {
+            let photo = storefrontPhoto(at:bays.count)
+            let span = height*photo.sourceAspect
+            if !bays.isEmpty && total+span/2>width { break }
+            bays.append((photo,span))
+            total += span
+        }
+        let scale = width/total
+        for i in bays.indices { bays[i].width *= scale }
+        return bays
     }
 }

@@ -30,8 +30,8 @@ extension ElevationBuilder {
     }
 
     func ground(_ front: RegionalBuilding.Front,_ head: Float) {
-        if detail == .skyline { shopBuilder.shopBays(head) }
-        else { shopBuilder.shopOpenings(front,head) }
+        if detail == .skyline { shopBuilder().shopBays(head) }
+        else { shopBuilder().shopOpenings(front,head) }
     }
 
     func shopBays(_ head: Float) {
@@ -67,7 +67,8 @@ extension ElevationBuilder {
             let a = opening.left, b = opening.right, low = opening.sill, k = opening.layout
             // The transom surround is masonry. Cut only the glass out of it.
             let bay = WindowBay.front(opening,lintel)
-            subtract(bay.cut(),from:&band,at:z)
+            let builder = shopBuilder(index)
+            builder.subtract(bay.cut(),from:&band,at:z)
             if k == RegionalBuilding.Opening.revolving {
                 revolvingDoor(a,b,low,lintel,z)
                 continue
@@ -117,7 +118,7 @@ extension ElevationBuilder {
             }
             let glazedShop = (1...14).contains(k)
             let display = glazedShop ? tenants.first { (a+b)*0.5 <= $0.right } : nil
-            window(street,bay,z,opening.room,opening.tile,ground:true,display:display)
+            builder.window(street,bay,z,opening.room,opening.tile,ground:true,display:display)
         }
         masonryPanel(band.remaining,at:z)
     }
