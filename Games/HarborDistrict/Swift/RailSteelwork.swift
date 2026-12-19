@@ -11,7 +11,7 @@ final class RailSteelwork {
         let center, size: SIMD3<Float>
         let axes: simd_float3x3
         let divisions: SIMD3<Int>
-        let slot: Int
+        let slot: RailFinish
         let capped: Bool
         let ends: Ends?
 
@@ -37,6 +37,14 @@ final class RailSteelwork {
                 (-z,-x,y,size.z,size.x,size.y,divisions.x,divisions.y),
             ] {
                 if !capped && abs(simd_dot(n,z))>0.99 { continue }
+                let side = simd_dot(n,x)
+                let painted = slot == .wall && abs(side)>0.99
+                let finish: RailFinish
+                switch slot {
+                case .wall where !painted: finish = .tile
+                case .tread where simd_dot(n,y)<0.99: finish = .boards
+                default: finish = slot
+                }
                 let origin = center+(n*depth-u*width-v*height)/2
                 let stride = UInt32(columns+1)
                 var start: UInt32 = 0
@@ -54,15 +62,24 @@ final class RailSteelwork {
                         } else {
                             p = q
                         }
-                        let index = batch.vertex(p,n,[a,b],visibility(p,n))
+                        // Side faces run up the member first. Keep the grout level
+                        // and the two prints upright on opposite sides of the stairs.
+                        var uv = Vec(a,b)
+                        if painted {
+                            let s = b/height, t = a/width
+                            uv = side>0 ? [1-s,(1-t)/2] : [s,(1+t)/2]
+                        } else if finish == .tile {
+                            uv = abs(side)>0.99 ? [b,a] : uv
+                        }
+                        let index = batch.vertex(p,n,uv,visibility(p,n))
                         if row==0 && column==0 { start=index }
                     }
                 }
                 for row in 0..<rows {
                     for column in 0..<columns {
                         let a = start+UInt32(row)*stride+UInt32(column)
-                        batch.triangle(slot,a,a+1,a+stride+1)
-                        batch.triangle(slot,a,a+stride+1,a+stride)
+                        batch.triangle(finish.rawValue,a,a+1,a+stride+1)
+                        batch.triangle(finish.rawValue,a,a+stride+1,a+stride)
                     }
                 }
             }
@@ -73,7 +90,7 @@ final class RailSteelwork {
     private(set) var overheadCover = [RailCameraClearance.Cover]()
 
     func box(_ center: SIMD3<Float>,along forward: SIMD3<Float>,size: SIMD3<Float>,
-             slot: Int,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true,overhead: Bool = false) {
+             slot: RailFinish,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true,overhead: Bool = false) {
         let z = simd_normalize(forward)
         let x = simd_normalize(simd_cross(SIMD3<Float>(0,1,0),z))
         let axes = simd_float3x3(x,simd_cross(z,x),z)
@@ -84,7 +101,7 @@ final class RailSteelwork {
         }
     }
 
-    func beam(_ a: SIMD3<Float>,_ b: SIMD3<Float>,width: Float,depth: Float,slot: Int = 11,
+    func beam(_ a: SIMD3<Float>,_ b: SIMD3<Float>,width: Float,depth: Float,slot: RailFinish = .girder,
               segments: Int = 1,capped: Bool = true,overhead: Bool = false) {
         guard distance(a,b)>0.01 else { return }
         box((a+b)/2,along:b-a,size:[width,depth,distance(a,b)],slot:slot,divisions:[1,1,segments],
@@ -99,7 +116,7 @@ final class RailSteelwork {
         let z = (b-a)/length, y = SIMD3<Float>(0,1,0)
         let axes = simd_float3x3(simd_cross(y,z),y,z)
         members.append(Member(center:(a+b)/2,size:[width,depth,length],axes:axes,divisions:[1,1,1],
-                              slot:11,capped:false,ends:Ends(startAcross:startAcross,endAcross:endAcross)))
+                              slot: .girder,capped:false,ends:Ends(startAcross:startAcross,endAcross:endAcross)))
         if overhead {
             let x = axes.columns.0
             let side = max(abs(simd_dot(x,startAcross)),abs(simd_dot(x,endAcross)))

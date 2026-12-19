@@ -67,11 +67,11 @@ final class ElevatedRailRenderer {
         for station in rail.stations {
             let signs = CityBatch()
             RailStationArt(station:station,railHeight:height).assemble(steel,signs)
-            if let mesh = signs.mesh() { root.addChildNode(mesh.node(palette)) }
+            if let mesh = signs.mesh() { root.addChildNode(mesh.node([RailFinish.nameplate(station.name)])) }
         }
         overheadCover = steel.overheadCover
         cameraClearance = RailCameraClearance(overheadCover)
-        root.addChildNode(steel.node(palette))
+        root.addChildNode(steel.node(RailFinish.palette(palette)))
     }
 
     func update(time: Float) {
@@ -150,7 +150,7 @@ final class ElevatedRailRenderer {
         for d in stride(from:Float(0.35),to:line.length,by:0.72) {
             let u = simd_normalize(line.point(d+0.35)-line.point(d-0.35))
             steel.box(point(line.point(d),height-0.13),along:[u.x,0,u.y],
-                      size:[2.68,0.18,0.20],slot:7)
+                      size:[2.68,0.18,0.20],slot: .sleeper)
         }
         // The channel braces tie the two stringers together under the
         // sleepers. A staggered diagonal leaves daylight between members.
@@ -170,26 +170,26 @@ final class ElevatedRailRenderer {
         let cap = height-1.42
         for (i,foot) in portal.enumerated() {
             let inward = across*(i==0 ? 1 : -1)
-            steel.box(point(foot,0.10),along:axis,size:[0.52,0.20,0.64],slot:8)
-            steel.box(point(foot,0.24),along:axis,size:[0.47,0.085,0.57],slot:8)
-            steel.box(point(foot,0.33),along:axis,size:[0.50,0.10,0.62],slot:11)
+            steel.box(point(foot,0.10),along:axis,size:[0.52,0.20,0.64],slot: .concrete)
+            steel.box(point(foot,0.24),along:axis,size:[0.47,0.085,0.57],slot: .concrete)
+            steel.box(point(foot,0.33),along:axis,size:[0.50,0.10,0.62],slot: .girder)
             let columnHeight = cap-0.28
             steel.box(point(foot,0.28+columnHeight/2),along:axis,size:[0.20,columnHeight,0.51],
-                      slot:11,divisions:[1,4,1])
+                      slot: .girder,divisions:[1,4,1])
             for side: Float in [-1,1] {
                 steel.box(point(foot+across*(0.21*side),0.28+columnHeight/2),along:axis,
-                          size:[0.10,columnHeight,0.64],slot:11,divisions:[1,4,1])
+                          size:[0.10,columnHeight,0.64],slot: .girder,divisions:[1,4,1])
             }
             // Seat plates and diagonal knees transfer load into the
             // columns. Their overlaps form the shadow pockets at each bent.
-            steel.box(point(foot,cap-0.10),along:axis,size:[0.66,0.20,0.75],slot:11,divisions:[2,1,2])
+            steel.box(point(foot,cap-0.10),along:axis,size:[0.66,0.20,0.75],slot: .girder,divisions:[2,1,2])
             let lower = point(foot+inward*0.21,cap-1.16)
             let upper = point(foot+inward*1.47,cap+0.03)
             steel.beam(lower,upper,width:0.16,depth:0.26,segments:4)
             for offset: Float in [-0.13,0.13] {
                 let side = axis*offset
                 steel.beam(lower+side,upper+side,width:0.065,depth:0.34,segments:4)
-                steel.box(point(foot+inward*0.12,cap-1.13)+side,along:axis,size:[0.46,0.44,0.078],slot:11)
+                steel.box(point(foot+inward*0.12,cap-1.13)+side,along:axis,size:[0.46,0.44,0.078],slot: .girder)
             }
         }
         let left = a-across*0.26, right = b+across*0.26

@@ -541,6 +541,12 @@ grid in `terrain.plan`. [TerrainTile.light](Swift/TerrainPlan.swift) combines
 it with the visibility through covered walkway openings. Garage interiors
 use a separate depth falloff in [GarageRenderer](Swift/GarageRenderer.swift).
 
+**Elevated stations.** [RailStationArt.assemble](Swift/RailStationArt.swift)
+fits the platforms, canopy bays, stair enclosures and signs to each station.
+[RailFinish.palette](Swift/RailFinish.swift) binds the [photographs and prints](Art/Rail/README.md)
+to the steelwork independently of map material indices. [SurveyReview](Tests/SurveyReview.swift)
+checks the mesh and captures platform and street views with `--stations`.
+
 **Elevated rail lighting.** [HarborRailVisibility](Swift/RailAO.h) combines
 local contact shadows with overhead sky fill. Upward faces see the full sky
 and downward faces receive only indirect fill. [RailGroundLight](Swift/RailGroundLight.swift)

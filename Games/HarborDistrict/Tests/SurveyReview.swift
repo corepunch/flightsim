@@ -46,6 +46,31 @@ import SceneKit
             try checkGarages(world) { name,eye,target in
                 try shot(game,world,View(name,eye,target,44),save)
             }
+        case "--stations":
+            let game = CityRenderer(world:world)
+            renderer.scene = game.scene
+            renderer.pointOfView = game.camera
+            guard let rail = world.city.elevatedRail, let first = rail.stations.first,
+                  let stair = first.stairs.first else { throw CocoaError(.fileReadCorruptFile) }
+            try checkSteel(game,rail)
+            let axis = normalize(stair.high-stair.low)
+            func entrance(_ x: Float,_ y: Float,_ z: Float) -> SIMD3<Float> {
+                let p = stair.low+axis*z+Vec(axis.y,-axis.x)*x
+                return [p.x,y,p.y]
+            }
+            try shot(game,world,View("Entrance",entrance(0.55,1.64,-3.85),entrance(0,2.03,1.2),56),save)
+            try shot(game,world,View("Tile",entrance(-7.3,1.68,3.1),entrance(0,2.52,5.1),50),save)
+            let station = rail.stations[rail.stations.count/2], deck = station.platforms[0]
+            func platform(_ x: Float,_ y: Float,_ z: Float) -> SIMD3<Float> {
+                let p = station.center+station.along*z+Vec(station.along.y,-station.along.x)*x
+                return [p.x,rail.height+1.02+y,p.y]
+            }
+            try shot(game,world,View("Platform",platform(deck.offset,1.62,deck.start+13),
+                                    platform(0,1.32,deck.start-3),49),save)
+            try shot(game,world,View("Canopy",platform(deck.offset,1.6,-7),
+                                    platform(deck.offset*0.78,1.57,5),55),save)
+            try shot(game,world,View("Overview",platform(-15,12,deck.start-13),
+                                    platform(0,0,-8),48),save)
         case "--streets":
             let game = CityRenderer(world:world)
             renderer.scene = game.scene
@@ -254,6 +279,46 @@ import SceneKit
         }
     }
 
+    private static func checkSteel(_ game: CityRenderer,_ rail: ElevatedRail) throws {
+        guard let steel = game.scene.rootNode.childNode(withName:"Elevated steelwork",recursively:true)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let sectionsOfSteel = steel.childNodes.compactMap(\.geometry)
+        if !rail.stations.isEmpty {
+            let finishes = sectionsOfSteel.flatMap(\.materials)
+            let sheets = ["deck":256,"wall":512,"steel":128,"tile":256,"roof":256]
+            for (name,size) in sheets {
+                guard let pixels = finishes.first(where:{ $0.name=="Station "+name })?.diffuse.contents,
+                      CFGetTypeID(pixels as CFTypeRef)==CGImage.typeID else {
+                    throw NSError(domain:"Missing station texture " + name,code:1)
+                }
+                let image = pixels as! CGImage
+                guard image.width==size && image.height==size else { throw CocoaError(.fileReadCorruptFile) }
+            }
+        }
+        var darkest: Float = 1, brightest: Float = 0
+        var deckEdges = 0
+        for section in sectionsOfSteel {
+            guard let colors = section.sources(for:.color).first,
+                  let vertices = section.sources(for:.vertex).first else { throw CocoaError(.fileReadCorruptFile) }
+            colors.data.withUnsafeBytes { bytes in
+                for i in 0..<colors.vectorCount {
+                    let shade = bytes.loadUnaligned(fromByteOffset:colors.dataOffset+i*colors.dataStride,as:Float.self)
+                    darkest = min(darkest,shade)
+                    brightest = max(brightest,shade)
+                }
+            }
+            vertices.data.withUnsafeBytes { bytes in
+                for i in 0..<vertices.vectorCount {
+                    let y = bytes.loadUnaligned(fromByteOffset:vertices.dataOffset+i*vertices.dataStride+4,as:Float.self)
+                    if y>rail.height+0.50 { deckEdges += 1 }
+                }
+            }
+        }
+        guard darkest<0.58, brightest>0.97, deckEdges>100 else { throw CocoaError(.fileReadCorruptFile) }
+        let steelTriangles = sectionsOfSteel.flatMap(\.elements).reduce(0) { $0+$1.primitiveCount }
+        print("Elevated steelwork: \(steelTriangles) triangles, AO \(darkest)–\(brightest).")
+    }
+
     private static func checkDrive(_ world: World) throws {
         guard let rail = world.city.elevatedRail, rail.tracks.count==2,
               world.city.routes.flows.count>=2,
@@ -302,31 +367,7 @@ import SceneKit
         }
         guard worst<0.05 else { throw NSError(domain:"District wheel tread misses rail by \(worst) m",code:1) }
         print("District wheel contact: maximum lateral offset \(worst) m.")
-        guard let steel = game.scene.rootNode.childNode(withName:"Elevated steelwork",recursively:true)
-        else { throw CocoaError(.fileReadCorruptFile) }
-        let sectionsOfSteel = steel.childNodes.compactMap(\.geometry)
-        var darkest: Float = 1, brightest: Float = 0
-        var deckEdges = 0
-        for section in sectionsOfSteel {
-            guard let colors = section.sources(for:.color).first,
-                  let vertices = section.sources(for:.vertex).first else { throw CocoaError(.fileReadCorruptFile) }
-            colors.data.withUnsafeBytes { bytes in
-                for i in 0..<colors.vectorCount {
-                    let shade = bytes.loadUnaligned(fromByteOffset:colors.dataOffset+i*colors.dataStride,as:Float.self)
-                    darkest = min(darkest,shade)
-                    brightest = max(brightest,shade)
-                }
-            }
-            vertices.data.withUnsafeBytes { bytes in
-                for i in 0..<vertices.vectorCount {
-                    let y = bytes.loadUnaligned(fromByteOffset:vertices.dataOffset+i*vertices.dataStride+4,as:Float.self)
-                    if y>rail.height+0.50 { deckEdges += 1 }
-                }
-            }
-        }
-        guard darkest<0.58, brightest>0.97, deckEdges>100 else { throw CocoaError(.fileReadCorruptFile) }
-        let steelTriangles = sectionsOfSteel.flatMap(\.elements).reduce(0) { $0+$1.primitiveCount }
-        print("Elevated steelwork: \(steelTriangles) triangles, AO \(darkest)–\(brightest).")
+        try checkSteel(game,rail)
         let nearby = world.cars.filter { $0.flow != nil && distance($0.position,world.player.position)<110 }
         let origins = Dictionary(uniqueKeysWithValues:nearby.map { ($0.id,$0.position) })
         _ = world.tick(Intent(interact:true),dt:1/60)
