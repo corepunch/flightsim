@@ -335,9 +335,10 @@ The surrounding wall shares the storefront finish. Use `Tests/check.sh buildings
 to check the cut area and UV scale at both street detail levels.
 [ElevationBuilder.facadePanel](../../plugins/buildings/src/RegionalWallMesh.swift) accepts
 dimensions and a photo part for street bays and blind masonry.
-[PhotoElevation](../../plugins/buildings/src/PhotoElevation.swift) tiles the exposed
-wall above the shops at the photograph's pixel aspect and crops a short
-remainder. A wall narrower than one photograph keeps that crop over the windows.
+[PhotoElevation](../../plugins/buildings/src/PhotoElevation.swift) places each
+photograph of one finish once, at that photograph's pixel aspect, then the
+next plate in the series. A short remainder is cropped. A wall narrower than
+one photograph keeps that crop over the windows.
 [Wall.window](../../plugins/buildings/src/LCWindowBay.swift)
 looks up the measured openings from the same plate for hit tests.
 Check with `Tests/check.sh buildings` and compare the panes at close, flat and skyline detail.
@@ -385,7 +386,8 @@ and records the measured openings in the catalogue. [RegionalBuilding.storefront
 places each shop at its photographed width and street height. Masonry fills
 a short remainder, and a bay wider than the opening is cropped rather than stretched.
 [storefrontPhoto(at:trade:)](../../plugins/buildings/src/StorefrontPhoto.swift)
-uses the tenant’s trade when a matching display exists. [ShopFront.layout](../../plugins/buildings/src/RegionalStorefronts.swift)
+leads with the tenant’s trade, then the other shop photographs, so a long
+front does not copy one plate. [ShopFront.layout](../../plugins/buildings/src/RegionalStorefronts.swift)
 shares the tenant boundaries with the skyline and uses the selected
 shop’s sign coordinates for projecting lettering. The [neighborhood sheets](FACADES.md#harbor-district-building-sheets)
 combine 32 blank fascias with 16 square and 16 wide named shops.

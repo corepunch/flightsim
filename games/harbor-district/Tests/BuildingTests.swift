@@ -285,21 +285,28 @@ enum BuildingTests {
         // also locate the damage panes inside that tile's UV frame.
         func checkPlate(_ block: RegionalBuilding,_ elevation: PhotoElevation) {
             let wall = block.walls[0], plate = elevation.plate()
-            let slot = elevation.source.slot
             precondition(!plate.openings.isEmpty && !elevation.tiles.isEmpty)
             var covered: Float = 0
+            var leastBalconies = 0, mostBalconies = 0
             for tile in elevation.tiles {
-                let natural = tile.area.height*elevation.source.aspect
+                let natural = tile.area.height*tile.source.aspect
                 precondition(abs(tile.area.width-natural*tile.coverage)<0.002)
                 precondition(tile.coverage>0 && tile.coverage<=1.0001)
                 precondition(tile.anchor+0.001>=tile.coverage && tile.anchor<=1.001)
                 covered += tile.area.width
+                let record = tile.source.record
+                let marks = (0..<record.featureCount).filter { record.feature(at:$0).kind==LCFeatureKind.balcony.rawValue }.count
+                if tile.coverage>0.999 { leastBalconies += marks }
+                mostBalconies += marks
             }
             precondition(abs(covered-elevation.area.width)<0.01)
-            let record = elevation.source.record
             if elevation.tiles.count>1 {
                 precondition(elevation.tiles.allSatisfy { abs($0.anchor-1)<0.001 })
+                if elevation.choices.count>1 {
+                    precondition(zip(elevation.tiles,elevation.tiles.dropFirst()).allSatisfy { $0.source.slot != $1.source.slot })
+                }
             } else if let tile = elevation.tiles.first, tile.coverage<0.999 {
+                let record = tile.source.record
                 let a = tile.anchor-tile.coverage, b = tile.anchor
                 var overlap: Float = 0, any = false
                 for i in 0..<record.featureCount {
@@ -310,10 +317,8 @@ enum BuildingTests {
                 }
                 if any { precondition(overlap>0) }
             }
-            let balconyMarks = (0..<record.featureCount).filter { record.feature(at:$0).kind==LCFeatureKind.balcony.rawValue }.count
-            let fullTiles = elevation.tiles.filter { $0.coverage>0.999 }.count
-            precondition(plate.balconies.count>=fullTiles*balconyMarks)
-            precondition(plate.balconies.count<=elevation.tiles.count*balconyMarks)
+            precondition(plate.balconies.count>=leastBalconies)
+            precondition(plate.balconies.count<=mostBalconies)
             for opening in plate.openings {
                 let box = opening.bay.rect
                 precondition(wall.window(at:box.center,plan:block)?.rect == box)
@@ -321,8 +326,11 @@ enum BuildingTests {
             }
             func checkUV(_ mesh: CityMesh,_ depth: Float, shell: Bool = false) -> Int {
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
-                let group = mesh.groups.first { $0.slot==slot }!
-                let indices = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                let slots = Set(elevation.tiles.map(\.source.slot))
+                let indices = mesh.groups.filter { slots.contains($0.slot) }.flatMap { group in
+                    group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                }
+                precondition(!indices.isEmpty)
                 var minU: Float = 2, maxU: Float = -1, minV: Float = 2, maxV: Float = -1
                 for index in indices {
                     let v = vertices[Int(index)]
@@ -361,17 +369,25 @@ enum BuildingTests {
                 let wall = sample.walls[0]
                 let elevation = PhotoElevation(sample,run:wall.runs[0],floors:1..<sample.floors)
                 checkPlate(sample,elevation)
-                plates.insert(elevation.source.slot)
+                plates.formUnion(elevation.tiles.map(\.source.slot))
             }
         }
         let office = try building(.office,.enclosed,floors:6,width:24)
         let officeFace = PhotoElevation(office,run:office.walls[0].runs[0],floors:1..<office.floors)
         checkPlate(office,officeFace)
-        plates.insert(officeFace.source.slot)
+        plates.formUnion(officeFace.tiles.map(\.source.slot))
+        let wide = try building(.office,.enclosed,floors:6,width:160)
+        let wideFace = PhotoElevation(wide,run:wide.walls[0].runs[0],floors:1..<wide.floors)
+        precondition(Set(wideFace.tiles.map(\.source.slot)).count==wideFace.choices.count)
+        plates.formUnion(wideFace.tiles.map(\.source.slot))
+        for seed: UInt8 in 0..<16 {
+            let block = try building(.historic,.hotel,floors:6,seed:seed,width:160)
+            let face = PhotoElevation(block,run:block.walls[0].runs[0],floors:1..<block.floors)
+            plates.formUnion(face.tiles.map(\.source.slot))
+        }
         precondition(plates==Set(PhotoElevation.catalog.map(\.slot)))
 
-        // A six-bay survey still repeats one photograph. Break one pane
-        // and verify the remaining patches stay in that tile's UV frame.
+        // Break one pane and verify the remaining patches stay in that tile's UV frame.
         for use in [RegionalBuilding.Use.enclosed,.hotel] {
             let block = try building(.modern,use,floors:5,seed:1,bays:6)
             let panel = block.storefrontWallSlot-CityMesh.panelStart
@@ -384,8 +400,10 @@ enum BuildingTests {
             for detail in [BuildingDetail.close,.flat] {
                 let mesh = LCBuildingGenerator.generate([block],detail:detail,broken:[bay.id(wall):[hit]]).upper!
                 let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
-                let group = mesh.groups.first { $0.slot==front.source.slot }!
-                let ids = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                let slots = Set(front.tiles.map(\.source.slot))
+                let ids = mesh.groups.filter { slots.contains($0.slot) }.flatMap { group in
+                    group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                }
                 var bars = 0
                 bay.bars { _,_ in bars += 1 }
                 let reveals = detail == .close ? 4*plate.openings.count : 0
@@ -480,6 +498,7 @@ enum BuildingTests {
         for style in RegionalBuilding.Style.allCases {
             let block = try building(style,.enclosed,seed:UInt8(style.rawValue))
             let front = PhotoElevation(block,run:block.walls[0].runs[0],floors:1..<block.floors)
+            let upper = Set(front.tiles.map(\.source.slot))
             for level in [BuildingDetail.close,.flat,.skyline] {
                 let mesh = LCBuildingGenerator.generate([block],detail:level).shell!
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -495,12 +514,12 @@ enum BuildingTests {
                             } else if group.slot == block.storefrontWallSlot {
                                 precondition(p[1]<=4 && abs(p[6]-p[0])<0.001 && abs(p[7]+p[1]-block.top)<0.001)
                             } else {
-                                precondition(p[1]>=4 && group.slot==front.source.slot)
+                                precondition(p[1]>=4 && upper.contains(group.slot))
                             }
                         }
                     }
                 }
-                precondition(slots == streetSlots(block,level).union([front.source.slot]))
+                precondition(slots == streetSlots(block,level).union(upper))
             }
         }
         // A pitched roof carries one dormer over each bay and a stack above the ridge.
@@ -540,7 +559,7 @@ enum BuildingTests {
                 let batches = [shell,model.street].compactMap { $0 }
                 precondition(batches.contains { $0.groups.contains { $0.slot==block.storefrontPhoto.slot } })
                 precondition(!shell.groups.contains { (12...27).contains($0.slot) })
-                precondition(shell.groups.filter { CityMesh.isElevation($0.slot) }.map(\.slot)==[elevation.source.slot])
+                precondition(shell.groups.filter { CityMesh.isElevation($0.slot) }.map(\.slot)==elevation.tiles.map(\.source.slot))
             }
         }
         for seed: UInt8 in [0,132] {

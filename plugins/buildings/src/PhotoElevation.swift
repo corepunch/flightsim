@@ -1,8 +1,10 @@
 import Foundation
 
-/// A facade photograph repeats at its pixel aspect. A short remainder is
-/// cropped from the same plate. A wall narrower than one photograph keeps
-/// that crop over the windows. Marks stay in the photograph's frame.
+/// Each plate is used once, at its pixel aspect, before the next plate in
+/// the same series. A series is one finish: `facade_office_b` joins
+/// `facade_office`, and a photograph with no siblings stands alone. A short
+/// remainder is cropped. A wall narrower than one photograph keeps that crop
+/// over the windows. Marks stay in the photograph's frame.
 struct PhotoElevation {
     struct Source {
         let record: LCPhotoRecord
@@ -13,10 +15,11 @@ struct PhotoElevation {
     }
 
     struct Tile {
+        let source: Source
         let area: FacadeRect
         let coverage: Float
-        /// Texture u at the wall-left edge. Repeats start at 1. A lone crop
-        /// slides so the visible span still covers a window.
+        /// Texture u at the wall-left edge. A full plate starts at 1. A lone
+        /// crop slides so the visible span still covers a window.
         let anchor: Float
     }
 
@@ -45,7 +48,12 @@ struct PhotoElevation {
     }()
 
     let area: FacadeRect
-    let source: Source
+    /// Plates of one finish that can share this wall.
+    let choices: [Source]
+    private let mix: UInt32
+
+    /// The plate at the wall's left. Callers that draw use each tile's source.
+    var source: Source { tiles[0].source }
 
     init(_ plan: RegionalBuilding, run: RegionalBuilding.Run, floors: Range<Int>) {
         let face = FacadeRect(l:run.left,r:run.right,b:plan.floorBase(floors.lowerBound),
@@ -60,10 +68,35 @@ struct PhotoElevation {
         let preferred = candidates.filter { $0.record.role==role }
         let pool = preferred.isEmpty ? candidates : preferred
         let best = pool.map { abs($0.levels-floors.count) }.min()!
-        let choices = pool.filter { abs($0.levels-floors.count)<=best+1 }
-        let seed = Int(FacadeImage.mix(plan.seed))
-        source = choices[seed%choices.count]
+        let matched = pool.filter { abs($0.levels-floors.count)<=best+1 }
+        let mixed = FacadeImage.mix(plan.seed)
+        let primary = matched[Int(mixed)%matched.count]
+        let series = Self.series(primary.record.name)
+        let siblings = matched.filter { Self.series($0.record.name)==series }
+        choices = siblings.isEmpty ? [primary] : siblings
+        mix = mixed == 0 ? 1 : mixed
         area = face
+    }
+
+    /// `facade_office_b` is another plate of `facade_office`. Anything else
+    /// is its own series, so brick and stucco are not mixed along one wall.
+    private static func series(_ name: String) -> String {
+        guard let suffix = name.range(of:#"_[a-z]$"#,options:.regularExpression) else { return name }
+        return String(name[..<suffix.lowerBound])
+    }
+
+    private func choice(_ index: Int) -> Source {
+        let pool = choices
+        let n = pool.count
+        if n<=1 { return pool[0] }
+        var order = Array(0..<n)
+        var state = mix
+        for i in 0..<n {
+            state = state&*1103515245&+12345
+            let j = i+Int(state%UInt32(n-i))
+            order.swapAt(i,j)
+        }
+        return pool[order[index%n]]
     }
 
     /// Full tiles are one photograph wide. The last tile shows only the
@@ -71,25 +104,33 @@ struct PhotoElevation {
     /// One tile shorter than the photograph moves onto the windows instead
     /// of keeping an empty edge.
     var tiles: [Tile] {
-        let natural = area.height*source.aspect
-        guard natural>0.05, area.width>0 else { return [Tile(area:area,coverage:1,anchor:1)] }
+        let first = choice(0)
+        let natural = area.height*first.aspect
+        guard natural>0.05, area.width>0 else {
+            return [Tile(source:first,area:area,coverage:1,anchor:1)]
+        }
         if area.width+0.001<natural {
             let c = area.width/natural
-            return [Tile(area:area,coverage:c,anchor:cropAnchor(c))]
+            return [Tile(source:first,area:area,coverage:c,anchor:cropAnchor(first,c))]
         }
         var tiles = [Tile]()
         var x = area.l
+        var index = 0
         while area.r-x>0.001 {
-            let w = min(natural,area.r-x)
-            tiles.append(Tile(area:FacadeRect(l:x,r:x+w,b:area.b,t:area.t),coverage:w/natural,anchor:1))
+            let plate = choice(index)
+            let span = max(area.height*plate.aspect,0.05)
+            let w = min(span,area.r-x)
+            tiles.append(Tile(source:plate,area:FacadeRect(l:x,r:x+w,b:area.b,t:area.t),
+                              coverage:w/span,anchor:1))
             x += w
+            index += 1
         }
         return tiles
     }
 
     /// Texture u at wall-left for a single crop of `coverage`. Prefer the
     /// span that covers the most window, then the span nearest the middle.
-    private func cropAnchor(_ coverage: Float) -> Float {
+    private func cropAnchor(_ source: Source,_ coverage: Float) -> Float {
         let c = min(1,max(coverage,0.0001))
         var windows = [(Float,Float)]()
         let record = source.record
@@ -115,8 +156,8 @@ struct PhotoElevation {
     }
 
     func plate(for tile: Tile,_ detail: BuildingDetail = .close) -> LCPlate {
-        source.record.plate(in:tile.area,slot:source.slot,skyline:detail == .skyline,
-                            coverage:tile.coverage,anchor:tile.anchor)
+        tile.source.record.plate(in:tile.area,slot:tile.source.slot,skyline:detail == .skyline,
+                                 coverage:tile.coverage,anchor:tile.anchor)
     }
 
     /// Every tile's openings, for hit tests. Draw with `plate(for:)` so each

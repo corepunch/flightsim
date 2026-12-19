@@ -92,16 +92,26 @@ extension RegionalBuilding {
     var storefrontPhoto: StorefrontPhoto { storefrontPhoto(at:0) }
 
     func storefrontPhoto(at index: Int, trade: String = "") -> StorefrontPhoto {
-        let photos: [StorefrontPhoto]
-        if use == .hotel || style == .villa {
-            photos = StorefrontPhoto.byTrade["entrance"]!
-        } else {
-            photos = StorefrontPhoto.byTrade[trade.lowercased()] ?? StorefrontPhoto.street
-        }
+        let photos = frontPhotos(trade)
         let step = seed & 1 == 0 ? 1 : photos.count-1
         // Shift each pass through the collection without repeating at the seam.
         let shift = photos.count>2 ? index/photos.count : 0
         return photos[((seed >> 1)+(index+shift)*step)%photos.count]
+    }
+
+    /// Trade matches lead. A short trade continues through the other shop
+    /// photographs so one plate is not copied along the front. Hotel and
+    /// villa entrances stay on the entrance set.
+    private func frontPhotos(_ trade: String) -> [StorefrontPhoto] {
+        if use == .hotel || style == .villa {
+            return StorefrontPhoto.byTrade["entrance"]!
+        }
+        guard let named = StorefrontPhoto.byTrade[trade.lowercased()], !named.isEmpty else {
+            return StorefrontPhoto.street
+        }
+        let have = Set(named.map(\.slot))
+        let rest = StorefrontPhoto.street.filter { !have.contains($0.slot) }
+        return named+rest
     }
 
     /// Place each shop at the photograph's aspect. Masonry fills a short
