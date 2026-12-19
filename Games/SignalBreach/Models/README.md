@@ -37,6 +37,8 @@
    from game state when feet need to plant and replant relative to the world.
    Check several simultaneous instances so each deforms independently.
 
+The [trooper armor studies](TROOPER-STUDIES.md) apply this approach to the squad.
+
 ## Robot lineup
 
 | Enemy | Movement | Render class | Triangles |
