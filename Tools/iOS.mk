@@ -14,14 +14,14 @@ ios_deploy_appletvos := -mtvos-version-min
 ios_deploy_appletvsimulator := -mtvos-simulator-version-min
 IOS_DEPLOY := $(ios_deploy_$(IOS_PLATFORM))=$(IOS_MIN)
 IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-arc -O2 -g -Wall -Wno-unused-function -Wno-deprecated-declarations $(if $(filter HarborDistrict,$(GAME)),-I$(IOS_BUILD)/game)
-IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation GameKit StoreKit
+IOS_FRAMEWORKS := UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation $(CAMPAIGN_FRAMEWORKS)
 $(eval $(call buildings_library,$(IOS_BUILD),$(IOS_CC),$(IOS_FLAGS),Makefile Tools/iOS.mk))
 IOS_BUILDINGS := $(if $(USES_BUILDINGS),$(IOS_BUILD)/libLibertyBuildings.a)
 IOS_ENGINE_SOURCES := $(filter-out %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))
 IOS_REGISTRATION := $(IOS_BUILD)/Packages.m
 IOS_ENGINE_OBJECTS := $(addprefix $(IOS_BUILD)/engine/,$(addsuffix .o,$(IOS_ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(IOS_BUILD)/engine/Packages.m.o
-IOS_MODULE_OBJECTS := $(addprefix $(IOS_BUILD)/module/,$(addsuffix .o,$(MISSION_SOURCES) $(call package_game_sources,$(PACKAGES))))
+IOS_MODULE_OBJECTS := $(addprefix $(IOS_BUILD)/module/,$(addsuffix .o,$(MODULE_SOURCES) $(call package_game_sources,$(PACKAGES))))
 ios_game_objects = $(addprefix $(IOS_BUILD)/game/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
 IOS_GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call ios_game_objects,$(g)))
 

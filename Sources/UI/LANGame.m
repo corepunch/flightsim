@@ -88,6 +88,9 @@
     NSUInteger _points;
     BOOL _gameCenterResults;
 }
+
+- (BOOL)keepsDisplayAwake { return YES; }
+
 - (instancetype)initWithSize:(CGSize)size {
     if ((self=[super initWithSize:size])) {
         self.scaleMode=SKSceneScaleModeResizeFill; self.backgroundColor=SKColor.clearColor;

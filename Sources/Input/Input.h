@@ -3,6 +3,9 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <TargetConditionals.h>
+#if TARGET_OS_IOS || TARGET_OS_TV
+#import <UIKit/UIGeometry.h>
+#endif
 
 // MARK: - InputAction
 
@@ -77,6 +80,10 @@ typedef struct {
 // What a screen implements to receive pointer events; every method is optional.
 @protocol ScreenInput <NSObject>
 @optional
+#if TARGET_OS_IOS || TARGET_OS_TV
+- (void)setContentInsets:(UIEdgeInsets)insets;
+- (BOOL)keepsDisplayAwake;
+#endif
 - (void)pointerHover:(CGPoint)at;
 - (void)pointerDown:(CGPoint)at;
 - (void)pointerClick:(CGPoint)at;

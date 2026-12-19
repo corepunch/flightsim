@@ -1,1 +1,1 @@
-{"name": "campaign", "depends": ["mission"]}
+{"name": "campaign", "depends": ["flight", "mission"], "host": "CampaignHost"}

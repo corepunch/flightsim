@@ -8,15 +8,10 @@ NATIVE := build/Native$(GAME_SUFFIX)
 TOOLCHAIN := $(NATIVE)/toolchain
 # The Mac app ships for Apple silicon only.
 COMMON_FLAGS := -arch arm64 -fobjc-arc -O2 -g -Wall -Wno-unused-function -mmacosx-version-min=13.0
-SHARED := $(wildcard Sources/Shared/*.m Sources/Shared/*.c)
 ENGINE_DIRS := $(filter-out Sources/Shared/,$(wildcard Sources/*/))
-# Sources/Mission is the mission runtime for game modules: it compiles with
-# the game modules' Foundation-only flags, not the engine's.
-MISSION_SOURCES := $(wildcard Sources/Mission/*.m)
 include Plugins/Buildings/Buildings.mk
 $(eval $(call buildings_library,$(NATIVE),clang,$(COMMON_FLAGS),$(TOOLCHAIN) Makefile))
 MAC_BUILDINGS = $(if $(USES_BUILDINGS),$(NATIVE)/libLibertyBuildings.a)
-ENGINE_SOURCES = $(if $(filter Terrain,$(PACKAGES)),$(buildings)/Flight/FlightBuildings.m) $(SHARED) $(filter-out Sources/Shared/% $(MISSION_SOURCES),$(wildcard Sources/*/*.m)) $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
 
 # Each product links just the selected game, its bases and their packages.
 DISCOVERED_GAMES := $(sort $(patsubst Games/%/game.json,%,$(wildcard Games/*/game.json)) $(patsubst Games/%/Game/,%,$(wildcard Games/*/Game/)))
@@ -28,11 +23,26 @@ GAMES := $(call checked,$(call resolve,chain,$(GAME)))
 GAME_DIRS := $(addprefix Games/,$(GAMES))
 # A package's Game/ folder runs on the server: it gets the game modules'
 # flags. The rest of the package (Client/, Render/, UI/) is engine code.
-package_sources = $(wildcard $(foreach p,$(1),Plugins/$(p)/*.m Plugins/$(p)/*/*.m Plugins/$(p)/*.c Plugins/$(p)/*/*.c))
+package_dirs = $(foreach p,$(1),Plugins/$(p) $(addprefix Plugins/$(p)/,Game Client Render UI App))
+package_sources = $(wildcard $(foreach d,$(call package_dirs,$(1)),$(d)/*.m $(d)/*.c))
 package_game_sources = $(filter $(addprefix Plugins/,$(addsuffix /Game/%,$(1))),$(call package_sources,$(1)))
 package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call package_sources,$(1)))
 PACKAGES := $(call checked,$(call resolve,folders,$(GAME)))
-USES_BUILDINGS := $(filter Terrain HarborDistrict,$(PACKAGES) $(GAMES))
+USES_BUILDINGS := $(filter Buildings,$(PACKAGES))
+
+# Some packages own whole engine subsystems. Keep their public headers on the
+# shared include path, but only link the implementations requested by the game.
+Flight_engine := Sources/Shared/ShipMove.c $(wildcard Sources/Client/*.m) Sources/Server/Server.m
+Campaign_engine := $(wildcard Sources/Story/*.m Sources/Shop/*.m) \
+    $(addprefix Sources/App/,CampaignHost.m CampaignLaunch.m GameCenter.m GameCenterMatch.m CloudSaves.m KestrelStore.m StoreRating.m StoreReceipt.m) \
+    $(addprefix Sources/UI/,Briefing.m FrontEnd.m Hangar.m HangarShelf.m LANGame.m Loading.m MainMenu.m PauseMenu.m ServerBrowser.m)
+Mission_game := $(wildcard Sources/Mission/*.m)
+Terrain_engine := $(buildings)/Flight/FlightBuildings.m
+CORE_SOURCES := $(filter-out $(Flight_engine) $(Campaign_engine) $(Mission_game),$(wildcard Sources/*/*.m Sources/Shared/*.c))
+ENGINE_SOURCES := $(CORE_SOURCES) $(foreach p,$(PACKAGES),$($(p)_engine)) \
+    $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
+MODULE_SOURCES := $(foreach p,$(PACKAGES),$($(p)_game))
+CAMPAIGN_FRAMEWORKS := $(if $(filter Campaign,$(PACKAGES)),GameKit StoreKit)
 PACKAGE_INCLUDES := $(addprefix -IPlugins/,$(PACKAGES))
 # Every game with a module, and the game whose module a game runs (its own, else its base's).
 MODULE_GAMES := $(call checked,$(call resolve,modules,$(GAME)))
@@ -41,15 +51,15 @@ MODULE_FLAGS := -ISources/Shared -ISources/Mission $(PACKAGE_INCLUDES)
 
 ENGINE_FLAGS := -ISources/Shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES) $(if $(filter HarborDistrict,$(GAME)),-I$(NATIVE)/games)
 ENGINE_PCH := $(NATIVE)/engine.pch
-ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameKit GameController StoreKit
+ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameController $(CAMPAIGN_FRAMEWORKS)
 REGISTRATION := $(NATIVE)/Packages.m
 ENGINE_OBJECTS := $(addprefix $(NATIVE)/engine/,$(addsuffix .o,$(ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(NATIVE)/engine/Packages.m.o
-MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MISSION_SOURCES) $(call package_game_sources,$(PACKAGES))))
+MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MODULE_SOURCES) $(call package_game_sources,$(PACKAGES))))
 game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
-swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/)) $(if $(filter HarborDistrict,$(1)),$(buildings)/src $(buildings)/SceneKit)
+swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/)) $(if $(and $(USES_BUILDINGS),$(wildcard Games/$(1)/Swift)),$(buildings)/src $(buildings)/SceneKit)
 swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
 swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)

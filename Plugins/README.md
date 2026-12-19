@@ -13,7 +13,7 @@ Plugins/<Name>/
   Game/          server-side code: compiled with the game modules' Foundation-only
                  flags, so it cannot reach rendering
   Shaders/       optional shaders, bundled under Plugins/<Name>/Shaders
-  Client/ Render/ UI/
+  App/ Client/ Render/ UI/
                  engine-side code: compiled with the engine's flags
 ```
 
@@ -25,23 +25,32 @@ A game names packages in `game.json`, and inherits its base's:
 
 `Tools/packages.py` resolves the list. It walks each game's `base` chain,
 adds every package's `depends`, and rejects a missing package or a cycle.
-It then writes `EngineRegisterPackages`. That function calls each package's
-`<Name>Register`, dependencies first, then each game module's `<Game>Register`.
+It then writes `EngineRegisterPackages`. That function calls startup hooks in
+dependency order, then each game module's `<Game>Register`. A package
+marked `"library": true` contributes link inputs without a registration call.
 On Mac, iOS and tvOS the executable and bundle use the same selected game
 and its base chain. Use `make run-<Game>` for another Mac game; it is not
 silently included in the default Kestrel Frontier app.
 
 | Plugin | Depends on | Used by |
 |---|---|---|
-| flight | | Kestrel Frontier and games built on it |
+| flight | | Ship movement, client prediction, client view and flight server |
 | space | flight | Kestrel Frontier and derived packs; owns star sky, dust and capital/pickup rendering |
-| mission | | Kestrel Frontier and derived packs |
-| campaign | mission | Kestrel Frontier and derived packs |
-| terrain | | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
+| mission | | Foundation-only objectives, arrivals, events and mission runner |
+| campaign | flight, mission | Flight front end, story, progress, shop, Game Center and store |
+| terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
+| buildings | | Harbor District and terrain share the native building library |
 | bsp | | Signal Breach; owns Quake II/III rendering and Quake III brush collision |
 
-[Buildings](Buildings/README.md) is a native library for flight scenery, Harbor
-District and the standalone viewer. It has its own build integration.
+The [Makefile](../Makefile) groups implementations under `Sources/` by
+package and compiles the package folders selected by each game. A package
+can declare one application `host` class. The generated `EngineHostClass`
+references it directly. Registered local games use `LocalHost`. The resolver
+rejects competing hosts.
+
+[Buildings](Buildings/README.md) uses [Buildings.mk](Buildings/Buildings.mk)
+for its native archive and Swift survey code. Terrain adds the flight adapter.
+The standalone viewer builds the same library separately.
 
 [Arcline](../Games/Racing) is a standalone product. It already keeps the road,
 track rules and city scenery out of all flight binaries. If another game ever
@@ -73,6 +82,6 @@ An absent optional role needs no built-in substitute; consumers log a
 selected but unavailable provider. The headless suite tests the registry,
 the base-chain selection and the BSP loader with a substitute and a real map.
 
-Native code stays statically linked. Flight, Mission and Campaign remain
-build packages; there is no need to invent registry interfaces for them
-without a real consumer.
+Use a static dependency when callers can use a library or subsystem directly.
+Reserve a versioned provider for a role where the game selects an implementation
+at runtime. Both paths use static linking.

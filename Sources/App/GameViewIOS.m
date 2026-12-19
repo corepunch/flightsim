@@ -104,7 +104,8 @@
     [self.overlayView presentScene:scene];
     [self updateFlightControls];
     [self updateOverlayInsets];
-    BOOL keepAwake=[scene isKindOfClass:HUD.class] || [scene isKindOfClass:LANGame.class] || [scene isKindOfClass:ServerBrowser.class];
+    BOOL keepAwake = [scene isKindOfClass:HUD.class] ||
+        ([scene respondsToSelector:@selector(keepsDisplayAwake)] && [(id<ScreenInput>)scene keepsDisplayAwake]);
     // Hosting and discovery need foreground frames even while nobody taps.
     dispatch_async(dispatch_get_main_queue(), ^{ UIApplication.sharedApplication.idleTimerDisabled=keepAwake; });
 }
@@ -136,14 +137,8 @@
 #if TARGET_OS_TV
     safe = TVInterfaceInsets(safe, self.bounds.size);
 #endif
-    if ([scene isKindOfClass:PauseMenu.class]) ((PauseMenu *)scene).contentInsets = safe;
-    if ([scene isKindOfClass:Loading.class]) ((Loading *)scene).contentInsets = safe;
-    if ([scene isKindOfClass:MainMenu.class]) ((MainMenu *)scene).contentInsets = safe;
     if ([scene isKindOfClass:HUD.class]) ((HUD *)scene).contentInsets = safe;
-    if ([scene isKindOfClass:HangarScene.class]) ((HangarScene *)scene).contentInsets = safe;
-    if ([scene isKindOfClass:Briefing.class]) ((Briefing *)scene).contentInsets = safe;
-    if ([scene isKindOfClass:ServerBrowser.class]) ((ServerBrowser *)scene).contentInsets = safe;
-    if ([scene isKindOfClass:LANGame.class]) ((LANGame *)scene).contentInsets = safe;
+    else if ([scene respondsToSelector:@selector(setContentInsets:)]) [(id<ScreenInput>)scene setContentInsets:safe];
 }
 
 - (void)safeAreaInsetsDidChange {

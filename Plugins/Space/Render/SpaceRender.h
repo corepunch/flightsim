@@ -11,7 +11,6 @@
 + (instancetype)viewWithModel:(NSString *)model;       // "cap:<asset>:<style>"
 - (instancetype)initWithAsset:(NSString *)asset style:(NSString *)style;
 + (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style;
-+ (void)updateSharedMaterials:(double)time;             // running lights blink, shields pulse
 
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) SCNNode *body;

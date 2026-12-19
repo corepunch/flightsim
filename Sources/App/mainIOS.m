@@ -4,7 +4,6 @@
 #import "App.h"
 #import "Common.h"
 #import "Server.h"
-#import "Shop.h"
 #if TARGET_OS_TV
 #import "UI.h"
 #import <GameController/GameController.h>
@@ -152,16 +151,7 @@
     [self.controllerGate refresh];
 #endif
     self.window.rootViewController = controller;
-#if TARGET_OS_IOS
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight"]) {
-        [KestrelPurchases startWithCreditIdentifierDelivery:^BOOL(NSInteger amount, NSString *transaction) {
-            return [[ShopWallet walletForGame:@"KestrelFrontier"] deliverCredits:amount transactionIdentifier:transaction];
-        }];
-    } else if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) {
-        [KestrelPurchases start];
-    }
-#endif
-    self.host = [[Host alloc] initWithView:view input:input];
+    self.host = [[EngineHostClass() alloc] initWithView:view input:input];
     self.gameView = view;
     [self.window makeKeyAndVisible];
 }
@@ -182,7 +172,7 @@
     [self.controllerGate refresh];
 #endif
 #if TARGET_OS_IOS
-    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.free"]) [KestrelPurchases refresh];
+    [self.host applicationBecameActive];
 #endif
 }
 - (void)sceneWillResignActive:(UIScene *)scene {

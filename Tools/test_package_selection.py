@@ -5,17 +5,23 @@ import shlex
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = {
-    # product: (world plugins, game modules, native modules, Buildings library)
-    "KestrelFrontier": ({"Space"}, {"KestrelFrontier"}, set(), False),
-    "Crosswind1944": ({"Space", "Terrain"}, {"KestrelFrontier"}, set(), True),
-    "SignalBreach": ({"BSP"}, {"SignalBreach"}, {"SignalBreach"}, False),
-    "HarborDistrict": (set(), {"HarborDistrict"}, {"HarborDistrict"}, True),
+    # product: (packages, game modules, native modules)
+    "KestrelFrontier": ({"Flight", "Space", "Mission", "Campaign"}, {"KestrelFrontier"}, set()),
+    "Crosswind1944": ({"Flight", "Space", "Mission", "Campaign", "Buildings", "Terrain"}, {"KestrelFrontier"}, set()),
+    "SignalBreach": ({"BSP"}, {"SignalBreach"}, {"SignalBreach"}),
+    "HarborDistrict": ({"Buildings"}, {"HarborDistrict"}, {"HarborDistrict"}),
 }
-WORLD = {"BSP", "Space", "Terrain"}
+SUBSYSTEMS = {
+    "Flight": {"Shared/ShipMove.c", "Client/Client.m", "Client/ClientView.m", "Server/Server.m"},
+    "Mission": {"Mission/MissionRunner.m", "Mission/MissionEvents.m", "Mission/MissionObjective.m", "Mission/MissionArrivals.m"},
+    "Campaign": {"Story/Story.m", "Story/Progress.m", "App/CampaignHost.m", "App/CampaignLaunch.m",
+                 "App/GameCenter.m", "App/KestrelStore.m", "UI/FrontEnd.m", "UI/Briefing.m", "Shop/Shop.m"},
+}
 SOURCES = {
     "BSP": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",
             "BSPQuake3Visibility", "BSPVisibility", "BSPWorld"},
@@ -30,41 +36,71 @@ def run(*args):
 
 class ProductSelection(unittest.TestCase):
     def test_native_link_plans(self):
-        for target in ("all", "ios"):
+        # Resolve rules from source without consuming another build's dependency files.
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        for name in ("Makefile", "Tools", "Plugins", "Games", "Sources"):
+            (Path(work.name) / name).symlink_to(ROOT / name)
+        for target, platform in (("all", "macosx"), ("ios", "iphonesimulator"), ("ios", "appletvsimulator")):
             outputs = set()
-            for game, (plugins, modules, native, uses_buildings) in PRODUCTS.items():
-                with self.subTest(target=target, game=game):
-                    plan = run("make", "-nB", target, f"GAME={game}")
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                plans = {game: pool.submit(run, "make", "-C", work.name, "-nB", target, f"GAME={game}", f"IOS_PLATFORM={platform}")
+                         for game in PRODUCTS}
+            for game, (plugins, modules, native) in PRODUCTS.items():
+                with self.subTest(platform=platform, game=game):
+                    plan = plans[game].result()
                     links = [line for line in plan.splitlines()
                              if " -o " in line and line.endswith(('/KestrelFrontier"', '/KestrelFrontier.tmp"'))]
                     self.assertEqual(len(links), 1)
                     args = shlex.split(links[0])
                     outputs.add(args[-1])
-                    world_sources = {part for part in args if part.endswith(".m.o") and "/Plugins/" in part}
-                    selected = {pkg for pkg in WORLD if any(f"/Plugins/{pkg}/" in x for x in world_sources)}
-                    self.assertEqual(selected, plugins)
+                    objects = [arg for arg in args if arg.endswith((".m.o", ".c.o"))]
+                    self.assertEqual(len(objects), len(set(objects)))
+                    selected = {path.split("/Plugins/")[1].split("/")[0] for path in objects if "/Plugins/" in path}
+                    self.assertEqual(selected - {"Buildings"}, plugins - {"Buildings"})
+                    building_objects = [path for path in objects if "/Plugins/Buildings/" in path]
+                    self.assertEqual(len(building_objects), int("Terrain" in plugins))
+                    self.assertEqual("Plugins/Buildings/src/LCBuildingGenerator.swift" in plan,
+                                     "Buildings" in plugins and (ROOT / "Games" / game / "Swift").is_dir())
+                    engine = {path.split("/Sources/")[1][:-2] for path in objects if "/Sources/" in path}
+                    self.assertTrue({"App/Host.m", "Render/ShipView.m", "Render/HullMaterials.m"} <= engine)
+                    for package, files in SUBSYSTEMS.items():
+                        self.assertEqual(engine & files, files if package in plugins else set(), package)
+                    for framework in ("GameKit", "StoreKit"):
+                        self.assertEqual(framework in args, "Campaign" in plugins)
+                    for path in objects:
+                        if "/Sources/Mission/" in path:
+                            self.assertIn("/module/", path)
                     for pkg, names in SOURCES.items():
                         for name in names:
-                            present = any(path.endswith(f"/Plugins/{pkg}/Render/{name}.m.o") for path in world_sources)
+                            present = any(path.endswith(f"/Plugins/{pkg}/Render/{name}.m.o") for path in objects)
                             self.assertEqual(present, pkg in plugins, f"{pkg}/{name}")
                     for kind, expected in (("Game", modules), ("Native", native)):
                         actual = {part.split("/Games/")[1].split("/")[0] for part in args
                                   if "/Games/" in part and f"/{kind}/" in part.split("/Games/")[1] and part.endswith(".m.o")}
                         self.assertEqual(actual, expected)
-                    self.assertEqual(any(x.endswith("/libLibertyBuildings.a") for x in args), uses_buildings)
+                    self.assertEqual(any(x.endswith("/libLibertyBuildings.a") for x in args), "Buildings" in plugins)
                     self.assertEqual(any(x.endswith("/FlightBuildings.m.o") for x in args), "Terrain" in plugins)
             self.assertEqual(len(outputs), len(PRODUCTS), "Switching games must not reuse another game's executable")
 
     def test_registration_matches_selected_products(self):
         with tempfile.TemporaryDirectory() as work:
-            for game, (plugins, modules, _, _) in PRODUCTS.items():
+            for game, (plugins, modules, _) in PRODUCTS.items():
                 with self.subTest(game=game):
                     target = Path(work) / "Register.m"
                     run("Tools/packages.py", "register", str(target), game)
-                    calls = {line.strip().split("Register(")[0] for line in target.read_text().splitlines()
-                             if line.startswith("    ") and "Register(registry);" in line}
-                    self.assertEqual(calls & WORLD, plugins)
-                    self.assertEqual(calls & PRODUCTS.keys(), modules)
+                    calls = [line.strip().split("Register(")[0] for line in target.read_text().splitlines()
+                             if line.startswith("    ") and "Register(registry);" in line]
+                    host = "CampaignHost" if "Campaign" in plugins else "LocalHost"
+                    self.assertIn(f"return {host}.class;", target.read_text())
+                    linked = run("Tools/packages.py", "folders", game).split()
+                    self.assertEqual(set(linked), plugins)
+                    self.assertEqual(calls, [p for p in linked if p != "Buildings"] + sorted(modules))
+                    resolved = set()
+                    for package in linked:
+                        manifest = json.loads((ROOT / "Plugins" / package / "package.json").read_text())
+                        self.assertTrue(set(manifest["depends"]) <= resolved)
+                        resolved.add(manifest["name"])
 
     def test_provider_selection_matches_product_chain(self):
         expected = {

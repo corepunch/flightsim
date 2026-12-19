@@ -13,15 +13,16 @@ backend. The game decides what a tick means and which objects to draw.
 | Arcline | [Separate application target](Games/Racing/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
 
 Arcline links selected engine code directly, including WorldScene, PacketCore,
-ShopCore and ScreenTree. It has its own application host. Within FlightSim,
-the size of a game's build and the choice of simulation are independent.
-A build containing only Harbor District still links the shared engine.
+ShopCore and ScreenTree. It has its own application host. The [Makefile](Makefile)
+selects FlightSim subsystems from the resolved packages. Local games share
+the frame loop, input and renderer without linking the flight client,
+server, mission runner or campaign screens.
 
 ## Where to start
 
 | Looking for | Owner and entry point |
 | --- | --- |
-| Game selection and startup | [Host](Sources/App/Host.m) chooses a [local mode](#local-mode) or [flight](#flight-mode) using the registry and `FSGame()`. |
+| Game selection and startup | [EngineHostClass](Tools/packages.py) selects [LocalHost](Sources/App/Host.m) or the linked [CampaignHost](Sources/App/CampaignHost.m). |
 | Kestrel Frontier Free Flight and practice routes | [Kestrel Frontier](Games/KestrelFrontier/ARCHITECTURE.md) describes the beacon patrol and convoy practice flights. |
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](Games/Crosswind1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
 | Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](Games/SignalBreach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
@@ -44,10 +45,11 @@ A build containing only Harbor District still links the shared engine.
    `EngineRegisterPackages` to populate [EngineRegistry](Sources/Shared/EngineRegistry.m).
 2. [FSGame](Sources/Shared/FileSystem.m) resolves the active bundled game.
    The bundle's `FSDefaultGame` selects the initial game when available.
-3. [Host](Sources/App/Host.m) looks up a local mode class for that name.
-   A match takes the local path immediately. The other path initializes
-   the flight front end, client and server infrastructure. Registering the
-   class is essential. A manifest entry alone cannot create a mode.
+3. The generated `EngineHostClass` returns [LocalHost](Sources/App/Host.m)
+   for a registered local mode. The `campaign` package supplies
+   [CampaignHost](Sources/App/CampaignHost.m) for flight games. Both share
+   `Host`'s clock, platform callbacks and offscreen playback. A local build
+   has no reference to the campaign class.
 
 The engine owns platform lifecycle, device polling, the view, scene and
 render callbacks. Game-specific input meanings, actor behavior, mission
@@ -82,13 +84,13 @@ headers only).
 |---|---|
 | `Shared/` | Everything the engine and a game module agree on: the file system search path (`FSURL`, `FSJSON`), the wire protocol (`EntityState`, `PlayerState`, `UserCmd`, events, configstrings), the deterministic flight model (`ShipMove.c`), ship/capital/projectile definitions, levels (`LevelDef`), JSON readers and the `GameAPI` boundary. The versioned game API uses C values and functions. Foundation clients also use typed Objective-C contracts. |
 | `Common/` | Engine services: `Cvar` and `Cmd` (the console), localisation (`L10n`), and the CGPoint/CGRect geometry helpers. |
-| `App/` | `Host`, the application loop and state machine (menus, loading, mission); the platform views; Game Center matchmaking and its GameKit datagram transport; `main`. |
+| `App/` | `Host` drives the frame loop and platform views. `CampaignHost` owns menus, loading, missions and Game Center. [CampaignLaunch](Sources/App/CampaignLaunch.m) handles the dedicated server and UI preview on macOS. |
 | `Server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
 | `Client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
 | `Net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `Refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). Also the HUD and `CockpitFrame`. No renderer types cross it. |
 | `World/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
-| `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit, flight instruments and the FX recorder. Optional Space and Terrain renderers register here. |
+| `Render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit, flight instruments and the FX recorder. The [shared hull palette](Sources/Render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |
 | `Collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `Mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |
 | `Shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `Shared/ShopCore` also serve Arcline's dealer, garage and tuning. |
@@ -191,7 +193,8 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 - Plugins (`Plugins/`, see [Plugins/README.md](Plugins/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers
-  each package, then each game module, before the engine starts. BSP, Space
+  each package with a startup hook, then each game module. The Buildings
+  library links through a dependency without a startup hook. BSP, Space
   and Terrain register versioned providers in [EngineRegistry](Sources/Shared/EngineRegistry.m).
   Games select provider IDs by role in their manifest; unselected roles are
   inherited from bases. The registry requires both the interface and version,
@@ -302,7 +305,7 @@ published guidance the measurements follow.
 
 ### Local mode
 
-In `-[Host advanceFrame:]`, the host begins the frame, delivers queued pointer
+In `-[LocalHost advanceFrame:]`, the host begins the frame, delivers queued pointer
 events to the overlay, polls controls and passes the snapshot and actions
 to `step:controls:actions:`. The mode decides how many simulation ticks to
 run, updates its presentation and returns. On iOS and tvOS the host also
@@ -311,7 +314,7 @@ bypasses the flight front end, network channel and snapshot loop.
 
 ### Flight mode
 
-The host runs one loop for flight menus and missions.
+`-[CampaignHost advanceFrame:]` runs one loop for flight menus and missions.
 
 1. Platform views push input; the host drains the pointer queue and reads
    `Input` into a `ControlState`.
@@ -434,6 +437,10 @@ the Arcline app directly. See [Tools/IOS.md](Tools/IOS.md) for device commands
 and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 
 ## Checks
+
+[`python3 Tools/test_package_selection.py`](Tools/test_package_selection.py)
+checks macOS, iOS and tvOS link plans, registration order, application hosts
+and shader selection without compiling an app.
 
 [CI](.github/workflows/ci.yml) builds native flight targets then runs
 [`./Tools/run-unit-checks.sh`](Tools/run-unit-checks.sh). [UnitChecks.mk](Tools/UnitChecks.mk)

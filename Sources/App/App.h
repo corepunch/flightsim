@@ -1,6 +1,7 @@
 #pragma once
 
 #import <SceneKit/SceneKit.h>
+#import <SpriteKit/SpriteKit.h>
 #import <TargetConditionals.h>
 #import "Input.h"
 #import "Net.h"
@@ -112,17 +113,51 @@ BOOL StoreRatingRequest(void);
 
 // MARK: - Host
 
-// The application loop: boots the renderer, runs the menus and loading
-// screens, and in a mission drives the local server and client each frame
-// (input -> server ticks -> interpolated draw).
-@interface Host : NSObject <SCNSceneRendererDelegate>
-
-- (instancetype)initWithView:(SCNView *)view input:(Input *)input;
-#if TARGET_OS_OSX
-// Render an ordinary local game at a fixed frame rate without a window.
-+ (int)renderPlay:(CGSize)size firstFrame:(int)first count:(int)count;
-#endif
-- (void)applicationResignedActive;
-
+// Bounded timing samples keep the render callback cheap. Reports distinguish
+// host/HUD cadence from SceneKit submissions; GPU timing still comes from Metal.
+@interface FrameTimings : NSObject
+- (void)tick:(double)time;
+- (void)report:(NSString *)name reset:(BOOL)reset;
 @end
 
+// Both app hosts share the platform callbacks, frame clock and offscreen playback.
+@interface Host : NSObject <SCNSceneRendererDelegate, SKViewDelegate> {
+    __weak SCNView *_view;
+    Input *_input;
+    SceneKitRefresh *_refresh;
+    FrameTimings *_hostTimings, *_renderTimings;
+    double _time, _worldTime;
+    BOOL _booted, _offscreen;
+    InputAction _scriptActions;
+#if TARGET_OS_OSX
+    ControlState _replayControls;
+    BOOL _replaying;
+#endif
+}
+- (instancetype)initWithView:(SCNView *)view input:(Input *)input;
+- (void)advanceFrame:(float)dt;
+- (void)applicationResignedActive;
+- (BOOL)worldPaused;
+#if TARGET_OS_IOS
+- (void)applicationBecameActive;
+#endif
+#if TARGET_OS_OSX
++ (int)renderPlay:(CGSize)size firstFrame:(int)first count:(int)count;
++ (int)runDedicated:(int)mission;
++ (id<NSApplicationDelegate>)previewDelegate:(int)argc arguments:(const char **)argv;
+- (void)captureScreenshots:(id<SCNSceneRenderer>)renderer;
+- (void)prepareReplay;
+- (void)finishReplay;
+- (BOOL)readyForReplay;
+- (SKScene *)currentOverlay;
+#endif
+@end
+
+@interface LocalHost : Host
+@end
+
+@interface CampaignHost : Host
+@end
+
+// Generated alongside EngineRegisterPackages. The reference is resolved at link time.
+Class EngineHostClass(void);

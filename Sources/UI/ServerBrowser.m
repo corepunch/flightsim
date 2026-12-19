@@ -29,6 +29,8 @@
     NSUInteger _chosenRow;
 }
 
+- (BOOL)keepsDisplayAwake { return YES; }
+
 - (instancetype)initWithSize:(CGSize)size {
     if ((self = [super initWithSize:size])) {
         self.scaleMode = SKSceneScaleModeResizeFill;

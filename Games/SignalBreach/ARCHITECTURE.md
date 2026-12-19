@@ -1,7 +1,8 @@
 # Signal Breach architecture
 
-[BreachMode](Native/BreachMode.m) implements the engine's local game mode.
-It loads the depot, advances the Foundation-free [combat rules](Game/BreachRules.m),
+[LocalHost](../../Sources/App/Host.m) starts [BreachMode](Native/BreachMode.m)
+through [SignalBreachRegister](Game/SignalBreachRegister.m).
+`BreachMode` loads the depot, advances the Foundation-free [combat rules](Game/BreachRules.m),
 and draws the player, enemies, effects and HUD from the resulting game state.
 The [game guide](README.md) covers controls, the depot and character assets.
 

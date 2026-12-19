@@ -1,1 +1,1 @@
-{"name": "terrain", "depends": []}
+{"name": "terrain", "depends": ["buildings"]}

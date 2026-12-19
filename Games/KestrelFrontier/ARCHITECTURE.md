@@ -12,6 +12,6 @@ beacons around Hearth Station. [Ore Convoy](Levels/free-ore-convoy.json)
 follows the hauler Cinder to Reach Relay. Both use the [Kite](Data/Ships/kite.json).
 
 Launch either by name with `+map free-ash-patrol` or `+map free-ore-convoy`.
-[Host](../../Sources/App/Host.m) starts Free Flight through `startFreeFlight:`
+[CampaignHost](../../Sources/App/CampaignHost.m) starts Free Flight through `startFreeFlight:`
 and returns to its menu when the flight ends. The headless suite checks
 registration, flight data, and asset references in `CheckKestrelFreeFlights`.

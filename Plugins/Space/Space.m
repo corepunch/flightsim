@@ -17,7 +17,7 @@
     return [CapitalView prototypeForAsset:asset style:style];
 }
 
-- (void)updateSharedMaterials:(double)time { [CapitalView updateSharedMaterials:time]; }
+- (void)updateSharedMaterials:(double)time { UpdateHullMaterials(time); }
 @end
 
 void SpaceRegister(EngineRegistry *registry) {

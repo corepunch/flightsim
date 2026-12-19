@@ -59,7 +59,8 @@ originals.
 
 ## Terrain and sky
 
-The `terrain` package is declared in [game.json](game.json). `TerrainRegister`
+[game.json](game.json) selects `terrain`, whose [manifest](../../Plugins/Terrain/package.json)
+links the Buildings library for the footprint adapter. `TerrainRegister`
 registers [`FlightTerrainV1`](../../Plugins/Terrain/Terrain.m), selected by the
 manifest’s `providers.terrain` entry. Crosswind gets its Space provider from
 Kestrel Frontier.
