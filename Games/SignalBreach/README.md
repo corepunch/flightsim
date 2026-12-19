@@ -8,6 +8,10 @@ reactor bridge, and extraction lift are the same scene the real-time mode
 loads. There is no separate demonstration board. The only 3D additions in
 tactics are overlays, unit markers, and actors.
 
+Keep the **red corporal** alive to extraction. Losing the corporal ends the
+mission even if the rest of the squad survives. Two green regulars and four
+other marines join the corporal. Any marine can advance the route.
+
 Tap a marine, then tap a highlighted square or a robot to preview the order
 and its action-point cost. Tap again or use the confirmation button to
 commit. Follow the numbered destination cells from the airlock to the

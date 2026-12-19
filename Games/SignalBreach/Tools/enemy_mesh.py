@@ -430,7 +430,7 @@ def stage(model, layout, textured, *, smooth_charts=()):
         }}
         def Shader "UV" {{
             uniform token info:id = "UsdPrimvarReader_float2"
-            token inputs:varname = "st"
+            string inputs:varname = "st"
             float2 outputs:result
         }}
         def Shader "Atlas" {{

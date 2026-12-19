@@ -1,6 +1,11 @@
 """Snap a folded Cold Return deck and its collision, without creating any world art."""
 from collections import deque
+from itertools import combinations
 import math
+
+COMMON_ARMOR = "Mantis"
+CORPORAL_ARMOR = "Foundry"
+ESCORT = (COMMON_ARMOR, COMMON_ARMOR, "Bulwark", "Relay", "Riptide", "Warden")
 
 CELL = 1.5
 MAX_WIDTH, MAX_HEIGHT = 64, 40
@@ -58,7 +63,34 @@ def component(start, cells, edges, width, forbidden=frozenset()):
     return seen
 
 
-def compile_grid(level, squad_size=3, enemies_per_gate=1):
+def hits(a,b,boxes,pad=0):
+    return any(swept_interval(a,b,r,pad) is not None for r in boxes)
+
+
+def formation(arrival, exit_, connected, points, edges, width, deck, solid, size):
+    """Keep the corporal mobile and give every escort an unoccupied first step."""
+    def nearby(c):
+        return (math.dist(points[c],points[arrival])<=CELL*2
+                and not hits(points[arrival],points[c],solid,UNIT_RADIUS)
+                and supported(points[arrival],points[c],deck))
+
+    candidates=sorted(filter(nearby,connected-{arrival,exit_}),
+                      key=lambda c:(math.dist(points[c],points[arrival]),c))
+    steps={}
+    for x,z in [arrival,*candidates]:
+        mask=edges[z*width+x]
+        steps[x,z]={(x+dx,z+dz) for i,(dx,dz) in enumerate(DIRECTIONS)
+                    if not (mask & (1<<i)) and (x+dx,z+dz) in connected}
+    for escort in combinations(candidates,size-1):
+        squad=[arrival,*escort]
+        occupied=set(squad)
+        if all(steps[c]-occupied for c in squad) and exit_ in component(
+                arrival,connected,edges,width,occupied-{arrival}):
+            return squad
+    raise ValueError("Tactics squad does not fit in the authored arrival room")
+
+
+def compile_grid(level, squad_size=1+len(ESCORT), enemies_per_gate=1):
     """Export one finite board entirely from one expanded world-space deck."""
     deck=level["deck"]
     if not deck:
@@ -75,9 +107,6 @@ def compile_grid(level, squad_size=3, enemies_per_gate=1):
     solid=[rect(s) for s in level["solids"] if s[1]<=CONTACT_HEIGHT<=s[4]]
     occluders=[rect(s) for s in level["solids"] if s[1]<=SIGHT_HEIGHT<=s[4]]
     cover=[rect(s) for s in level["solids"] if s[1]<=CONTACT_HEIGHT<=s[4]<SIGHT_HEIGHT]
-
-    def hits(a,b,boxes,pad=0):
-        return any(swept_interval(a,b,r,pad) is not None for r in boxes)
 
     def category(p):
         if not supported(p,p,deck):
@@ -121,19 +150,7 @@ def compile_grid(level, squad_size=3, enemies_per_gate=1):
     connected=component(arrival,free,edges,width)
     exit_=snap(route["extraction"],connected)
     chars[exit_[1]*width+exit_[0]]="E"
-    allies=[arrival]
-    # More squad members use nearby cells in the same real arrival room; use
-    # graph distance, not points that may lie on the other side of a wall.
-    local=sorted(connected-{arrival,exit_},key=lambda p:(math.dist(points[p],points[arrival]),p))
-    for c in local:
-        if len(allies)==squad_size:
-            break
-        if math.dist(points[c],points[arrival])<=CELL*2 and not (
-                hits(points[arrival],points[c],solid,UNIT_RADIUS)
-                or not supported(points[arrival],points[c],deck)):
-            allies.append(c)
-    if len(allies)!=squad_size:
-        raise ValueError("Tactics squad does not fit in the authored arrival room")
+    allies=formation(arrival,exit_,connected,points,edges,width,deck,solid,squad_size)
 
     destinations=[]
     for x,z,nx,nz,half,*_ in route["gates"]:
@@ -164,5 +181,6 @@ def compile_grid(level, squad_size=3, enemies_per_gate=1):
     return {"width":width,"height":height,"levels":1,"origin":list(low),
             "tiles":"".join(chars),"edges":edges,"sightEdges":sight,
             "units":units,"corporal":units.index([*arrival,0,0]),
+            "escortArmor":list(ESCORT[:squad_size-1]),
             "exit":[*exit_,0],"destinations":[[*c,0] for c in destinations],
             "encounters":encounters,"requireExtraction":True}

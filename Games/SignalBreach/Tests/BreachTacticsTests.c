@@ -128,6 +128,32 @@ static void TurnsAndEndStates(void) {
     assert(game.status==BreachTacticsLost && game.units[0].hp==0);
 }
 
+static void ProtectCorporal(void) {
+    BreachTacticsMap map={
+        .width=6,.height=1,.levels=1,.tiles=".....E",
+        .starts={{{0,0,0},5,6,false},{{1,0,0},1,6,false},
+                 {{2,0,0},3,0,true},{{3,0,0},3,0,true}},
+        .unitCount=4,.corporal=1,.exit={5,0,0},.requireExtraction=true,
+    };
+    BreachTactics game;
+    BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
+    assert(BreachTacticsInit(&game,&map));
+    assert(BreachTacticsResolveTurn(&game,events)==1 && events[0].target==map.corporal);
+    assert(game.status==BreachTacticsLost && game.units[0].hp==5 && game.turn==1);
+    assert(!BreachTacticsAttack(&game,0,2) && !BreachTacticsMove(&game,0,map.starts[1].cell));
+    assert(BreachTacticsResolveTurn(&game,events)==0);
+
+    // The same casualty is survivable when the other marine commands the squad.
+    map.corporal=0;
+    assert(BreachTacticsInit(&game,&map));
+    assert(BreachTacticsResolveTurn(&game,events)==2 && game.units[1].hp==0);
+    assert(game.status==BreachTacticsPlaying && game.turn==2 && game.units[0].hp==3);
+    map.corporal=2;
+    assert(!BreachTacticsInit(&game,&map));
+    map.corporal=map.unitCount;
+    assert(!BreachTacticsInit(&game,&map));
+}
+
 static void FloorsAndElevator(void) {
     BreachTactics game;
     assert(BreachTacticsInit(&game,&Fixture));
@@ -446,6 +472,7 @@ int main(void) {
     PathAndAP();
     SightAndCover();
     TurnsAndEndStates();
+    ProtectCorporal();
     FloorsAndElevator();
     EnemyPresentationEvents();
     EnemyElevatorPresentation();

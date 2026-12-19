@@ -1,17 +1,15 @@
 # Tactics squad armor
 
-The original expedition marine keeps the Signal Breach robots' section lofts,
-packed UV islands and skinned USD export. The 1,952-triangle suit is built
-around a broad ceramic cuirass and clavicle-mounted pauldrons, a recessed
-sea-glass visor, twin radiator packs, external thigh shields and armored boots.
-One safety-orange shoulder and pale field-ID blocks keep the silhouette
-readable from overhead. The 256×256 atlas paints abrasion, seams and fasteners
-onto the actual islands; no insignia or other game assets were taken from
-references. Red brick enamel identifies the standard marines against the
-blue deck lighting. The corporal's separate woodland-green atlas shares the
-exact same UVs and worn finish, with identical glass, ID markings, and
-hardware. The movement packages contain only the shared armature and tracks;
-the idle package supplies the textured red mesh.
+The red Foundry corporal leads two green Mantis regulars and one marine
+each in Bulwark, Relay, Riptide and Warden armor. The [approved source
+suits](../Art/Marines) retain their 15-joint study rigs. The importer fits
+each shell to the common 65-joint Mixamo bind, keeping the original
+1,336 or 1,352 triangles, UVs and embedded 256 × 256 diffuse atlas.
+The pauldrons follow the clavicles independently of the upper sleeves.
+
+The idle package carries Mantis and the shared idle take. The corporal and
+four other suits carry their own skinned bodies. All seven actors use the
+same motion library with independent playback.
 
 - `idle`: Adobe Mixamo, **Catwalk Idle 01** (Male Standing Idle 01).
 - `move`: Adobe Mixamo, **Standard Run** (Standard Running). The 23
@@ -30,10 +28,9 @@ All takes retain their sampled rotations; only horizontal combat placement
 is made relative to the starting cell. Raw FBX and intermediate BVH files
 stay out of the bundle.
 
-Rebuild the mesh and packed texture using the robot pipeline, with no DCC app:
+Fit the six bodies to the shared animation rig from the repository root.
 
 ```sh
-# Regenerate ship-ready red/green art without touching the other animations.
 python3 Games/SignalBreach/Tools/build-tactics-soldier.py --body-only
 swift Games/SignalBreach/Tools/check-tactics-soldier.swift Games/SignalBreach/Models
 ```

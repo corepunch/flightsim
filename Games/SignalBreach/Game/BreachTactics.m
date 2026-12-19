@@ -70,15 +70,13 @@ bool BreachTacticsInit(BreachTactics *game, const BreachTacticsMap *map) {
         if (!Walkable(BreachTacticsTileAt(map,waypoint))) return false;
         for (int j=0; j<i; ++j) if (Same(waypoint,map->destinations[j])) return false;
     }
-    bool hasSquad=false;
+    if (map->corporal<0 || map->corporal>=map->unitCount || map->starts[map->corporal].enemy) return false;
     for (int i=0; i<map->unitCount; ++i) {
         const BreachTacticsUnit unit=map->starts[i];
         if (!Walkable(BreachTacticsTileAt(map,unit.cell)) || Same(unit.cell,map->exit) ||
             unit.hp<=0 || unit.hp>BreachTacticsMaxHP || unit.ap<0 || unit.ap>BreachTacticsMaxAP) return false;
         for (int j=0; j<i; ++j) if (Same(unit.cell,map->starts[j].cell)) return false;
-        hasSquad|=!unit.enemy;
     }
-    if (!hasSquad) return false;
     *game=(BreachTactics){.map=map,.exit=map->exit,.turn=1,.unitCount=map->unitCount};
     for (int i=0; i<map->unitCount; ++i) game->units[i]=map->starts[i];
     return true;
@@ -161,18 +159,17 @@ BreachTacticsCell BreachTacticsDestination(const BreachTactics *game) {
 }
 
 static void Evaluate(BreachTactics *game) {
+    if (!Live(game,game->map->corporal)) { game->status=BreachTacticsLost; return; }
     const int checkpoints=game->map->destinationCount;
     if (checkpoints && game->destinationIndex==checkpoints) { game->status=BreachTacticsWon; return; }
-    bool someone=false, opposition=false;
+    bool opposition=false;
     for (int i=0; i<game->unitCount; ++i)
         if (Live(game,i)) {
             const BreachTacticsUnit unit=game->units[i];
             if (unit.enemy) opposition=true;
             else if (!checkpoints && Same(unit.cell,game->exit)) { game->status=BreachTacticsWon; return; }
-            else someone=true;
         }
-    if (!someone) game->status=BreachTacticsLost;
-    else if (!opposition && !checkpoints && !game->map->requireExtraction) game->status=BreachTacticsWon;
+    if (!opposition && !checkpoints && !game->map->requireExtraction) game->status=BreachTacticsWon;
 }
 
 static void AdvanceDestinations(BreachTactics *game, const Paths *paths, BreachTacticsCell destination) {

@@ -22,6 +22,16 @@ platform controller honors that declaration. The other FlightSim products
 remain landscape. The tactics camera frames the actual board area and keeps
 a minimum of five cells across in portrait.
 
+[`compile_grid()`](Tools/cold_return_tactics.py) reserves the arrival cell
+for the corporal and places six escorts where every marine can move.
+[`loadGrid:`](Native/BreachTacticsMode.m) assigns the red Foundry suit by
+the map's corporal index. The escort list applies to the remaining friendlies
+in spawn order and defaults to green Mantis. [The armor importer](Tools/build-tactics-soldier.py)
+fits the [six suits](Models/TACTICS-SOLDIER.md) to one animation skeleton.
+[`Evaluate()`](Game/BreachTactics.m) ends the mission on the corporal's
+death before any later enemy acts. Any surviving marine can take the lift
+while the corporal lives.
+
 The squad runs at 4.42 m/s, matched to the in-place Mixamo Standard Run
 stride. Presentation spends the remainder of each frame across cell
 boundaries without skipping cell centers, and the actor uses separate

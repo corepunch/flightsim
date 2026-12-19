@@ -27,6 +27,15 @@ static NSArray<NSString *> *ActorClipNames(void) {
 @end
 
 @implementation BreachActorArt
+- (instancetype)initWithName:(NSString *)name armor:(NSString *)armor motions:(BreachActorArt *)motions {
+    if ((self = [super init])) {
+        _templateNode = ActorScene(name, armor).rootNode;
+        _clips = motions.clips;
+        SCNNode *mesh = [_templateNode childNodeWithName:@"Armor" recursively:YES];
+        _ready = motions.ready && mesh.skinner && [_templateNode childNodeWithName:@"Armature" recursively:YES];
+    }
+    return self;
+}
 - (instancetype)initWithName:(NSString *)name {
     if ((self = [super init])) {
         NSMutableDictionary<NSNumber *, SCNAnimation *> *clips = [NSMutableDictionary dictionary];
@@ -129,7 +138,8 @@ static const ShadowJointSpec SoldierShadow[] = {
                 _skin.simdEulerAngles = simd_make_float3(0, (float)M_PI, 0);
                 [_node addChildNode:_skin];
                 _rigged = YES;
-                _wrist = [_skin childNodeWithName:@"Wrist_R" recursively:YES];
+                _wrist = [_skin childNodeWithName:@"Wrist_R" recursively:YES]
+                      ?: [_skin childNodeWithName:@"RightHand" recursively:YES];
                 [_skin enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) { node.castsShadow = NO; }];
                 for (size_t i = 0; i < sizeof SoldierShadow / sizeof *SoldierShadow; ++i) {
                     const ShadowJointSpec spec = SoldierShadow[i];
@@ -187,17 +197,6 @@ static const ShadowJointSpec SoldierShadow[] = {
     }
     return self;
 }
-- (void)applyArmorAtlas:(NSURL *)atlas {
-    if (!atlas) return;
-    SCNNode *armor=[_skin childNodeWithName:@"Armor" recursively:YES];
-    SCNGeometry *geometry=[armor.geometry copy];
-    SCNMaterial *material=[geometry.firstMaterial copy];
-    if (!material) return;
-    material.diffuse.contents=atlas;
-    geometry.firstMaterial=material;
-    armor.geometry=geometry;
-}
-
 - (void)setWeapon:(BreachWeapon)weapon {
     for (int i=0;i<BreachWeaponCount;++i) _weapons[i].hidden = i != weapon;
     _muzzle = _barrels[weapon];

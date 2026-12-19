@@ -184,14 +184,14 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         int attacker, target;
     } _shot;
     SCNMaterial *_pathMark,*_selection,*_targetMark,*_red;
-    BreachActorArt *_soldier;
+    BreachActorArt *_soldiers[BreachTacticsMaxUnits];
     BreachInsectArt *_robot;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
     simd_float3 _drawAt[BreachTacticsMaxUnits];
     float _yaw[BreachTacticsMaxUnits], _attackTime, _flashTime;
     BreachTacticsEnemyAction _enemyActions[BreachTacticsMaxUnits];
     int _enemyCount, _enemyIndex, _shownHP[BreachTacticsMaxUnits];
-    int _selected,_target,_moving,_attacker,_cursor,_count,_corporal;
+    int _selected,_target,_moving,_attacker,_cursor,_count;
     BreachTacticsCell _path[BreachTacticsMaxAP];
     TacticsOrder _order;
     BOOL _refreshHUD,_available,_pan,_hasArrivalFacing;
@@ -225,8 +225,6 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _available=(_depot!=nil);
     if (!_available) { _selected=-1; [self layout]; return self; }
     refresh.worldScene.renderer=_depot;
-    _soldier=[[BreachActorArt alloc] initWithName:@"tactics-soldier"];
-    if (!_soldier.ready) _soldier=[[BreachActorArt alloc] initWithName:@"soldier"];
     _robot=[[BreachInsectArt alloc] initWithURL:FSURL(@"Models",@"Sentry",@"usdz") kind:BreachSentry];
     [self makeOverlay];
     [self reset];
@@ -300,13 +298,34 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         _map.starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,
                                           .ap=enemy?0:BreachTacticsMaxAP,.enemy=enemy!=0};
     }
-    _corporal=GridNumber(grid[@"corporal"],-1);
-    if (_corporal<0 || _corporal>=_map.unitCount || _map.starts[_corporal].enemy) {
-        // Older staged maps have no rank field; use their first friendly spawn.
-        _corporal=-1;
-        for (int i=0;i<_map.unitCount;i++) if (!_map.starts[i].enemy) { _corporal=i; break; }
+    _map.corporal=GridNumber(grid[@"corporal"],-1);
+    if (!grid[@"corporal"]) {
+        // Older staged maps have no rank field. The first friendly leads the squad.
+        for (int i=0;i<_map.unitCount;i++) if (!_map.starts[i].enemy) { _map.corporal=i; break; }
     }
-    return _corporal>=0;
+    if (_map.corporal<0 || _map.corporal>=_map.unitCount || _map.starts[_map.corporal].enemy) return NO;
+    NSArray *escort=grid[@"escortArmor"] ?: @[];
+    if (![escort isKindOfClass:NSArray.class]) return NO;
+    NSString *name=@"tactics-soldier";
+    BreachActorArt *common=[[BreachActorArt alloc] initWithName:name];
+    if (!common.ready) return NO;
+    NSMutableDictionary<NSString *,BreachActorArt *> *art=[@{@"Mantis":common} mutableCopy];
+    NSUInteger next=0;
+    for (int i=0;i<_map.unitCount;i++) {
+        if (_map.starts[i].enemy) continue;
+        NSString *slot=@"corporal";
+        if (i!=_map.corporal) {
+            slot=next<escort.count ? escort[next++] : @"Mantis";
+            if (![@[@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"] containsObject:slot]) return NO;
+        }
+        if (!art[slot]) {
+            BreachActorArt *variant=[[BreachActorArt alloc] initWithName:name armor:slot motions:common];
+            if (!variant.ready) return NO;
+            art[slot]=variant;
+        }
+        _soldiers[i]=art[slot];
+    }
+    return next==escort.count;
 }
 - (void)makeOverlay {
     _board=[SCNNode node];
@@ -381,18 +400,16 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [_impact removeFromParentNode]; _impact=nil; _impactTime=0;
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
-    _selected=_corporal; _notice=nil;
+    _selected=_map.corporal; _notice=nil;
     const simd_float3 light=_depot.keyLightDirection;
-    NSURL *corporalAtlas=FSURL(@"Models",@"tactics-soldier-corporal",@"png");
     for (int i=0;i<_game.unitCount;i++) {
         [_carriers[i] removeFromParentNode]; [_beacons[i] removeFromParentNode];
         BreachTacticsUnit u=_game.units[i];
         _actors[i]=u.enemy ? (id<BreachActorView>)[[BreachBeetle alloc] initWithArt:_robot radius:.37 lightDirection:light]
-          : [[BreachActor alloc] initWithArt:_soldier height:1.82 color:0x9fe5dc soldier:YES lightDirection:light];
+          : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES lightDirection:light];
         if (!u.enemy) {
             BreachActor *marine=(BreachActor *)_actors[i];
             marine.usesTacticsPoses=YES;
-            if (i==_corporal) [marine applyArmorAtlas:corporalAtlas];
         }
         _carriers[i]=[SCNNode node];
         [_refresh.localWorld addChildNode:_carriers[i]];
@@ -611,6 +628,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     NSString *status = !_available ? L10n(@"tactics.missing") : _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
                         _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
         _notice ?: (_selected<0 ? L10n(@"tactics.select") :
+        _selected==_map.corporal ?
+        L10nFormat(@"tactics.corporal",_game.turn,_game.units[_selected].ap,_game.units[_selected].hp) :
         L10nFormat(@"tactics.readout",_game.turn,_selected+1,_game.units[_selected].ap,_game.units[_selected].hp));
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
@@ -821,7 +840,10 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         [self clearOrder];
         _enemyCount=BreachTacticsResolveTurn(&_game,_enemyActions);
         _enemyIndex=0; _cursor=0;
-        if (_selected<0 || _game.units[_selected].hp<=0) {
+        if (_game.status==BreachTacticsLost) {
+            _selected=_map.corporal;
+            _pan=NO;
+        } else if (_selected<0 || _game.units[_selected].hp<=0) {
             _selected=-1;
             for (int i=0;i<_game.unitCount;i++) if (!_game.units[i].enemy && _game.units[i].hp>0) { _selected=i; break; }
         }

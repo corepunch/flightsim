@@ -4,6 +4,8 @@
 
 @interface BreachActorArt : NSObject
 - (instancetype)initWithName:(NSString *)name;
+// A second mesh on the same skeleton can share all of the base actor's clips.
+- (instancetype)initWithName:(NSString *)name armor:(NSString *)armor motions:(BreachActorArt *)motions;
 @property(nonatomic, readonly) BOOL ready;
 @property(nonatomic, readonly) SCNNode *templateNode;
 
@@ -29,7 +31,5 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 - (void)reactToHit:(BOOL)fatal;
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
              lightDirection:(simd_float3)direction;
-// Override only this actor's armor material; clones otherwise share geometry.
-- (void)applyArmorAtlas:(NSURL *)atlas;
 - (void)setWeapon:(BreachWeapon)weapon;
 @end
