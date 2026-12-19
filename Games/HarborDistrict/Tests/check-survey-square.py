@@ -13,9 +13,10 @@ import numpy as np
 import shapely as geo
 from city.buildings.compiler import NearbyRoofs
 from city.buildings.garages import Bay, garage_bays, open_walls
+from city.buildings.parcels import parcels
 from city.buildings.premises import Premises, premises, storefront
 from city.buildings.facades import DistrictBuildings
-from city.district import buildings, streets, terrain
+from city.district import buildings, frontages, streets, terrain
 from city.output import write_props
 from city.play import Streets, start_car
 from city.traffic.parking import occupied_parking, parking
@@ -36,6 +37,43 @@ def sample(*,roads=(),walks=(),crossings=(),parking=()):
 
 
 class DistrictChecks(unittest.TestCase):
+    def test_platted_streets(self):
+        wing = [[0,0],[1,0],[1,.5],[.4,.5],[.4,1],[0,1]]
+        row = dict(front=[[0,10],[60,10]],depth=20,lots=['wing','wing','wing'])
+        district = dict(gap=0,floors=[3,5],use='retail',rows=[row])
+        plan = dict(seed=5,forms={'wing':wing},districts={'hills':district})
+        road = geo.box(-100,-5,100,5)
+        walk = geo.box(-100,5,100,10)
+        survey = Survey()
+        volumes = buildings(plan,survey,[(geo.LineString([(-100,0),(100,0)]),{})],road,walk)
+        self.assertEqual(len(volumes),3)
+        self.assertTrue(all(z==10 for x,z in survey.main_doors))
+        shapes = survey.footprints.geometries
+        self.assertTrue(shapes[0].touches(shapes[1]))
+        for shape,(point,_) in zip(shapes,survey.uses):
+            self.assertTrue(shape.contains(point) and point.y==10.25)
+        row.update(front=[[0,10],[48,46]],gap=4)
+        lots = [shape for shape,*_ in frontages(plan)]
+        for a,b in zip(lots,lots[1:]):
+            self.assertAlmostEqual(a.distance(b),4)
+        row.update(front=[[0,10],[0,-50]])
+        with self.assertRaisesRegex(ValueError,'public surface'):
+            buildings(plan,Survey(),[],road,walk)
+
+    def test_sloping_party_walls_share_the_wing_corner(self):
+        forms = dict(bar=[[0,0],[1,0],[1,1],[0,1]],
+                     wing=[[0,0],[1,0],[1,.54],[.48,.54],[.48,1],[0,1]])
+        for end in ([83,17],[-31,74]):
+            row = dict(front=[[0,0],end],depth=27,lots=['wing','bar','wing','bar'])
+            district = dict(gap=0,floors=[2,4],use='apartments',rows=[row])
+            plan = dict(seed=5,forms=forms,districts={'hills':district})
+            lots = [shape for shape,*_ in frontages(plan)]
+            self.assertEqual(len(parcels([(g,(12,0)) for g in lots])),len(lots))
+            for wing,bar in zip(lots[::2],lots[1::2]):
+                tip = wing.exterior.coords[2]
+                self.assertIn(tip,bar.exterior.coords)
+                self.assertTrue(wing.touches(bar))
+
     def test_roof_across_alley(self):
         a,b = np.array([0.,0.]),np.array([16.,0.])
         roofs = NearbyRoofs([(geo.box(0,-14,16,-2),10.),(geo.box(0,0,16,15),18.)])

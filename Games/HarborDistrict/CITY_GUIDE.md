@@ -1,6 +1,6 @@
 # Harbor District city guide
 
-## Generate Port Smena
+## Generate Port Fortune
 
 [Maps/Smena.json](Maps/Smena.json) is the source for the entire 1 km² district.
 Use the [plan format and examples](STREETS.md) to edit it. Coordinates are
@@ -10,11 +10,10 @@ metres east and south of the centre. The generator needs no external map data.
    [district.streets](Tools/city/district.py) splits intersections, lays out
    sidewalks and follows the named street for the elevated line. Keep the
    line and garage approaches at zero elevation.
-2. Place explicit buildings and garage entrances. Then list zones in priority
-   order. Later zones skip the entire box of each earlier zone. The generator
-   insets each lot by 1 m and keeps rectangles at least 11 m wide and deep
-   that fit clear of public surfaces and earlier reservations. Keep the seed
-   and input order stable to reproduce floor counts and retail choices.
+2. Place explicit buildings and garage entrances. Lay out rows of lots along
+   the streets in each district. The first edge of each form faces the street.
+   Check the corners of deep lots at bends and leave room for parks and paths.
+   Keep the seed and row endpoints stable to reproduce widths and floor counts.
 3. Run the [small geometry fixtures](Tests/check-survey-square.py) before a full
    build. From the repository root, use the same Python environment as the cook.
 
@@ -35,7 +34,7 @@ metres east and south of the centre. The generator needs no external map data.
 
 | Change | Source |
 | --- | --- |
-| Terrain, blocks and roads | [Smena](Maps/Smena.json) and [district.py](Tools/city/district.py) |
+| Terrain, blocks and roads | [Port Fortune](Maps/Smena.json) and [district.py](Tools/city/district.py) |
 | Traffic rules and lane markings | [Street network](Tools/city/streets/network.py) |
 | Footprints, shared walls and heights | [Building lots](Tools/city/buildings/parcels.py) and [shared compiler](Tools/city/buildings/compiler.py) |
 | Doors, glazing, rooms and setbacks | [Elevation rules](Tools/city/buildings/architecture.py) and [facade workflow](FACADE_WORKFLOW.md) |
@@ -61,6 +60,6 @@ See [photo sources](FACADES.md) and [street materials](STREETS.md#street-materia
 With district data available, `Games/HarborDistrict/Tests/check.sh survey` checks
 image sizes and preparation caching. For a requested
 visual review, check transitions between detail levels and the camera at the
-Smena starting point and near the map limits. [CameraReview](Tests/CameraReview.swift)
+Port Fortune starting point and near the map limits. [CameraReview](Tests/CameraReview.swift)
 exercises those sites. [SurveyReview](Tests/SurveyReview.swift) captures
 the starting camera and street and aerial views.

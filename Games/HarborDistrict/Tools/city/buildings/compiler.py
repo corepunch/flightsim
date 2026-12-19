@@ -529,7 +529,8 @@ class BuildingCompiler:
         seed = building_seed(poly)
         walls = list(self.wall_neighbors(loops,minimum))
         lots = []
-        if not (minimum or tags.get('skybridge') or self.survey.open_roof(tags) or
+        # A street row already defines individual addresses, including wide halls.
+        if not (minimum or tags.get('platted') or tags.get('skybridge') or self.survey.open_roof(tags) or
                 solid_front(tags) or Survey.garage(tags)):
             lots = self.lots(poly,walls,tags,bottom,top,h,seed)
         if not lots:

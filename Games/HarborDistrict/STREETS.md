@@ -1,4 +1,4 @@
-# Port Smena
+# Port Fortune
 
 [Maps/Smena.json](Maps/Smena.json) is the editable source for one square kilometre.
 The origin is the centre. Points are `[x,z]` in metres, with east and south
@@ -6,7 +6,8 @@ positive. Both axes run from −500 to 500. A box is `[west,north,east,south]`.
 
 ## Terrain
 
-Use `version` 1. In `heights`, each row runs west to east and the first row
+Use `version` 2. The HUD uses `name`. The file stem is the package identifier.
+In `heights`, each row runs west to east and the first row
 is the north edge. Give at least two rows and two columns of heights in metres.
 The rectangular grid spans the full district. [terrain](Tools/city/district.py)
 interpolates it to a 5 m grid and stores centimetres. Roads follow that surface.
@@ -51,10 +52,36 @@ The gate is 3.48 m wide and its lintel is 3.45 m above the zero datum.
 {"box":[146,-85,214,-14],"floors":6,"use":"apartments","court":13,"garages":[[185,-14]]}
 ```
 
-Fill blocks using `zones`. Each takes a box, a [use](BUILDING_TYPES.md),
-`floors` as an inclusive range and `lot` as the grid pitch in metres.
-Earlier zones have priority. Lots avoid public surfaces and explicit buildings.
-The plan's `seed` controls floor counts and retail trades.
+### Street rows
+
+Each entry in `districts` sets a [use](BUILDING_TYPES.md), inclusive `floors`
+range, `gap` between neighbours and optional `storey` height in metres. A row
+can override the use, floors, gap and roof. The default roof is flat. The
+other supported profiles are `hipped`, `mansard`, `gabled` and `quadruple_saltbox`.
+
+```json
+{"front":[[10,12],[80,12]],"depth":26,"lots":["left","bar","right"]}
+```
+
+Walk from the first `front` point to the second. Lots run in the listed order
+to your right, so the example builds south of the line. Set the endpoints
+at the desired setback. Allow 10 m per lot plus gaps and at least 8 m depth.
+Each `forms` polygon spans a unit square, clockwise on the map, starting
+with the entrance edge along the top from left to right. Widths and floor
+counts depend on the seed and row endpoints. At zero gap neighbouring
+walls share their corners. Each lot keeps its footprint even on wide streets.
+Overlaps with other buildings, roads, walks or parks fail preparation.
+
+| District | Layout |
+| --- | --- |
+| Old Town | Hillside lanes, adjoining wings and courts |
+| Garden Heights | A winding drive around a park, detached homes with hip roofs |
+| Market | Short shopping streets, narrow frontages and cross-block paths |
+| Hotel Row | Clipped corners, projecting entrances and wide walks along Grand |
+| Financial District | Separated towers and pedestrian plazas |
+| Motor Row | Low workshops with open yards and service lanes |
+| Ironworks | Long factory halls with ridged roofs along the freight spur |
+| Southport | Tall single-storey sheds, wide loading gaps and a dead-end dock road |
 
 ## Elevated rail
 
@@ -124,7 +151,7 @@ the adjacent ground material.
 [StreetSections](Tools/city/streets/wear.py) samples three perpendicular cuts
 through each road section. The median width and
 offset set the lane projection and repair positions. Short connectors without
-a usable cut stay in the traffic graph and supply no wear axis. Smena uses
+a usable cut stay in the traffic graph and supply no wear axis. Port Fortune uses
 explicit lane counts to paint white dashes between parallel lanes and double
 yellow lines between opposing flows.
 

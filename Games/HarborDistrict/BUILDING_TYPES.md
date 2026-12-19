@@ -1,6 +1,6 @@
 # Harbor District building uses
 
-Set `use` on a building or zone in [Smena.json](Maps/Smena.json).
+Set `use` on a building, district or street row in [Smena.json](Maps/Smena.json).
 [buildings](Tools/city/district.py) places the footprint and entrance.
 [DistrictBuildings](Tools/city/buildings/facades.py) fits the street elevation.
 

@@ -254,7 +254,7 @@ Register new Swift files in [Checks.mk](Tests/Checks.mk).
 
 ## City data and rendering
 
-[Smena.json](Maps/Smena.json) defines the one-kilometre district.
+[Smena.json](Maps/Smena.json) defines Port Fortune and its eight neighbourhoods.
 The [plan format](STREETS.md) documents the coordinate frame and dimensions.
 [prepare_cities.prepare](Tools/prepare_cities.py) checks source and output
 digests before running [cook.py](Tools/cook.py). Generation writes a staging
@@ -270,10 +270,10 @@ the ground and surface contours together. [TerrainPlan](Swift/TerrainPlan.swift)
 uses the same relief on both sides of each curb. [write_props](Tools/city/output.py)
 adds the local height and ramp rise to street fixtures.
 
-[district.buildings](Tools/city/district.py) reserves public surfaces, parks
-and explicit footprints before filling zones with seeded lots. It locates
-each shop just inside its pedestrian entrance so the façade compiler can
-choose a wall unambiguously. [DistrictBuildings](Tools/city/buildings/facades.py)
+[district.frontages](Tools/city/district.py) fits each district’s ordered lot
+forms to directed street rows and aligns shared walls before grid rounding.
+`buildings` checks the rows and explicit buildings against each other, parks
+and public surfaces. It places shops just inside the entrance wall. [DistrictBuildings](Tools/city/buildings/facades.py)
 supplies the wall finish, lobby and retail records for [BuildingCompiler](Tools/city/buildings/compiler.py).
 [RegionalBuilding](Swift/Buildings/RegionalPlans.swift) reads the optional VBP6
 roof (bit 5) and façade (bit 6) in that order. The façade owns the main
@@ -456,7 +456,7 @@ For **wide building splits**, [BuildingCompiler.lots](Tools/city/buildings/compi
 uses an exposed frontage of at least 36 m for two lots or 54 m for three.
 It shifts cuts clear of doors and corners, trying two lots if three would
 fragment the footprint. This applies to multi-storey street buildings.
-Raised parts, shelters, garages and footprints with vehicle openings keep
+Already divided rows, raised parts, shelters, garages and footprints with vehicle openings keep
 their planned geometry. Each lot gets its own plan, roof, collision,
 tenant list and façade seed. [BuildingCompiler.build](Tools/city/buildings/compiler.py)
 steps the roofs by up to two storeys, leaving clearance for overhead structures.

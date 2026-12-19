@@ -20,9 +20,9 @@ camera.
 On a gamepad the left stick moves or steers, the right stick looks, A interacts,
 RT/LT accelerate and brake, Y opens photo mode and X punches or takes a picture.
 
-## Port Smena
+## Port Fortune
 
-Run [Play-Smena.command](Play-Smena.command) on Mac or open the built app.
+Run [Play-PortFortune.command](Play-PortFortune.command) on Mac or open the built app.
 Start on Market Street next to a parked car. Press Return to board, accelerate
 with W and steer with A and D. Brake with S and press Return at rest to get out.
 Follow Central south to the elevated trains on Union. Three stations span
@@ -54,9 +54,9 @@ states, motion sets, city placement, renderer ownership and priorities.
 
 The Mac option `+set cl_harborMap /path/to/map` loads a local district
 at startup. Supply the compiled district, map images, `missions.json` and
-`layout.json` in that directory. The layout names the city (`Smena`),
-supplies attribution in `credit` and gives the player's `position` and `yaw`
-in `player`. See [the map workflow](STREETS.md).
+`layout.json` in that directory. The layout keeps the stable package identifier
+`Smena` in `city`, shows the city name and attribution in `credit` and gives the player’s
+`position` and `yaw` in `player`. See [the map workflow](STREETS.md).
 
 ## Art rules
 

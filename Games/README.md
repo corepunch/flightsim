@@ -102,7 +102,7 @@ tile. The game gets the prepared files in its bundle and runs offline.
 
 For the development-only Harbor District pack, use
 `make terrain-assets GAME=HarborDistrict`. The build prepares its
-[Smena district](HarborDistrict/STREETS.md#rebuild-the-district) and
+[Port Fortune district](HarborDistrict/STREETS.md#rebuild-the-district) and
 [shared sky](HarborDistrict/STREETS.md#sky-and-ground) only when the pack is selected.
 
 Keep public terrain data and reproducible bakes out of Git. Commit the map

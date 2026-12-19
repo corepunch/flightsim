@@ -124,6 +124,57 @@ def box(bounds):
     return shape
 
 
+def frontages(plan):
+    """Fit the lots in each street row to a directed frontage in local metres."""
+    forms = {}
+    for name,points in plan.get('forms',{}).items():
+        outline = geo.Polygon(points)
+        if (not outline.is_valid or not outline.exterior.is_ccw or outline.bounds!=(0,0,1,1)
+                or points[0][1]!=0 or points[1][1]!=0 or points[0][0]>=points[1][0]):
+            raise ValueError(f'Invalid lot form {name}')
+        forms[name] = np.asarray(points)
+    for district,settings in plan.get('districts',{}).items():
+        storey = settings.get('storey',STOREY_HEIGHT)
+        if not 3<=storey<=10:
+            raise ValueError(f'Invalid storey height in {district}')
+        for row in settings['rows']:
+            start,end = np.asarray(row['front'],dtype=float)
+            length = np.linalg.norm(end-start)
+            depth = row['depth']
+            names = row['lots']
+            gap = row.get('gap',settings['gap'])
+            if not names or depth<8 or gap<0 or length-gap*(len(names)-1)<10*len(names):
+                raise ValueError(f'Invalid frontage in {district}: {row}')
+            along = (end-start)/length
+            basis = np.array([along,right(along)])
+            use = row.get('use',settings['use'])
+            levels = row.get('floors',settings['floors'])
+            roof = row.get('roof',settings.get('roof','flat'))
+            # Keep both ends fixed. An edit on another street must not move party walls.
+            rng = random.Random(f"{plan['seed']}:{row['front']}")
+            pitch = (length+gap)/len(names)
+            variation = min(pitch*.12,(pitch-gap-10)/2)
+            left = 0.
+            shapes = []
+            for i,name in enumerate(names,1):
+                stop = length if i==len(names) else i*pitch-gap+rng.uniform(-variation,variation)
+                if name not in forms:
+                    raise ValueError(f'Unknown lot form {name} in {district}')
+                coords = forms[name]*[stop-left,depth]+[left,0]
+                shape = geo.Polygon(start+coords@basis)
+                if not FRAME.covers(shape):
+                    raise ValueError(f'Lot outside district: {shape.bounds}')
+                shapes.append(shape)
+                left = stop+gap
+            if gap==0 and len(shapes)>1:
+                # Insert each short wing's endpoint into the longer party wall
+                # before the parcel grid rounds both sides of a sloping street.
+                corners = geo.extract_unique_points(geo.GeometryCollection(shapes))
+                shapes = geo.snap(shapes,corners,1e-7)
+            for shape in shapes:
+                yield shape,use,rng.randint(*levels),roof,storey
+
+
 def buildings(plan,survey,streets,road,walk):
     rng = random.Random(plan['seed'])
     objects,doors = [],[]
@@ -132,12 +183,17 @@ def buildings(plan,survey,streets,road,walk):
     survey.cover = [(p,'grass') for p in parks]
     public = geo.union_all([road,walk,*parks])
     geo.prepare(public)
-    def add(shape,levels,use,garages=()):
+    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT):
         if not isinstance(levels,int) or not 1<=levels<=60:
             raise ValueError('Expected 1 to 60 floors')
         if use not in ('apartments','office','retail','industrial','hotel'):
             raise ValueError(f'Unknown building use {use}')
-        edges = [geo.LineString([a,b]) for a,b in zip(shape.exterior.coords,list(shape.exterior.coords)[1:])]
+        if public.intersects(shape) and public.intersection(shape).area>.001:
+            raise ValueError(f'Building crosses a public surface {shape.bounds}')
+        outline = shape.exterior.coords
+        if platted:
+            outline = outline[:2]
+        edges = [geo.LineString([a,b]) for a,b in zip(outline,outline[1:])]
         # Select a street-facing entrance with clear jambs beside any vehicle bays.
         entries = [geo.Point(xy) for xy in garages]
         candidates = [edge.interpolate(f,normalized=True) for edge in sorted(edges,key=lambda edge: axes.distance(edge.interpolate(.5,normalized=True)))
@@ -148,11 +204,24 @@ def buildings(plan,survey,streets,road,walk):
         doors.append(door)
         survey.main_doors.add(door.coords[0])
         survey.door_tags.append(dict(entrance='main'))
-        tags = {'building':use,'building:levels':str(levels),'height':levels*STOREY_HEIGHT}
+        tags = {'building':use,'building:levels':str(levels),'height':levels*storey}
+        if platted:
+            tags['platted'] = True
+            if roof not in ('flat','gabled','hipped','mansard','quadruple_saltbox'):
+                raise ValueError(f'Unknown roof {roof}')
+            tags['roof:shape'] = roof
+            if roof!='flat':
+                tags['roof:height'] = 2.4
+                tags['height'] += tags['roof:height']
         if use=='retail':
             trade = rng.choice(['bakery','books','convenience','video','electronics','hardware','florist'])
-            # Project the tenant onto the actual entrance wall, including on square lots.
-            tenant = geo.LineString([door,shape.envelope.centroid]).interpolate(.25)
+            # A concave lot's centre can be in the yard. Step along the wall normal.
+            edge = min(edges,key=door.distance)
+            along = axis(edge,edge.length/2)
+            normal = right(along)
+            tenant = geo.Point(door.coords[0]+normal*(.25 if shape.exterior.is_ccw else -.25))
+            if not shape.contains(tenant):
+                raise ValueError(f'Shop entrance lacks depth at {door}')
             survey.uses.append((tenant,dict(shop=trade)))
         if use=='industrial':
             survey.landuse.append((shape,use))
@@ -160,8 +229,6 @@ def buildings(plan,survey,streets,road,walk):
 
     for row in plan.get('buildings',[]):
         shape = box(row['box'])
-        if public.intersection(shape).area>.001:
-            raise ValueError(f'Building crosses a public surface {shape.bounds}')
         if 'court' in row:
             court = shape.buffer(-row['court'],join_style='mitre')
             if court.is_empty or not shape.contains_properly(court):
@@ -174,29 +241,8 @@ def buildings(plan,survey,streets,road,walk):
                 raise ValueError('Garage entrance must sit on exterior wall')
             survey.uses.append((entry,dict(amenity='parking_entrance')))
             survey.ways.append((None,geo.shortest_line(axes,entry),dict(highway='service',width='4')))
-    reserved = geo.union_all([public,*[g for g,_ in objects]])
-    for zone in plan.get('zones',[]):
-        area = box(zone['box'])
-        pitch = zone['lot']
-        if not 15<=pitch<=100:
-            raise ValueError('Lot size must be 15–100 m')
-        low,high = zone['floors']
-        usable = area.difference(reserved)
-        geo.prepare(usable)
-        x0,y0,x1,y1 = area.bounds
-        for x in np.arange(x0,x1-14,pitch):
-            for y in np.arange(y0,y1-14,pitch):
-                cell = geo.box(x+1,y+1,min(x+pitch,x1)-1,min(y+pitch,y1)-1)
-                if not usable.intersects(cell):
-                    continue
-                for piece in geo.get_parts(cell.intersection(usable)):
-                    if piece.geom_type!='Polygon':
-                        continue
-                    a,b,c,d = piece.bounds
-                    shape = geo.box(a,b,c,d)
-                    if min(c-a,d-b)>=11 and usable.covers(shape):
-                        add(shape,rng.randint(low,high),zone['use'])
-        reserved = reserved.union(area)
+    for shape,use,levels,roof,storey in frontages(plan):
+        add(shape,levels,use,platted=True,roof=roof,storey=storey)
     survey.set_buildings(objects)
     survey.doors = geo.STRtree(doors)
     verify_footprints([shape for shape,_ in objects])
@@ -205,7 +251,7 @@ def buildings(plan,survey,streets,road,walk):
 
 def cook(path,output):
     plan = json.loads(path.read_text())
-    if plan['version']!=1:
+    if plan['version']!=2:
         raise ValueError('Unsupported district version')
     output.mkdir(parents=True,exist_ok=True)
     survey = Survey()
@@ -224,7 +270,8 @@ def cook(path,output):
     sections = StreetSections(lines,road)
     ramps = driveway_ramps(road,walk,survey)
     patches = [(road,ROAD),(walk.difference(trails),WALK),(trails,WALK_PAVERS)]
-    play(output,survey,lines,sections,road,walk,volumes,trees,patches,ramps,bays,parking,metro,path.stem,city)
+    play(output,survey,lines,sections,road,walk,volumes,trees,patches,ramps,bays,parking,metro,
+         path.stem,city,plan['name'])
     patches.extend((bay.footprint(.18),WALK) for bay in bays)
     layers = dict(poi=[],landuse=survey.landuse,water=[])
     compiler = DistrictBuildings(city,layers,[(g,t['highway']) for g,t in lines],survey,patches,bays=bays)

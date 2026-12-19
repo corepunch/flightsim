@@ -43,13 +43,13 @@ class BuildingParts(unittest.TestCase):
         return BuildingCompiler(city,dict(landuse=[],poi=poi,water=[]),roads,self.survey,[])
 
     def test_wide_frontages_form_complete_lots(self):
-        for width,count in ((28,1),(46,2),(68,3)):
+        for width,platted,count in ((28,False,1),(46,False,2),(68,False,3),(46,True,1),(68,True,1)):
             city = City(np.zeros(2),np.zeros((20,20)))
             road = geo.LineString([(0,0),(90,0)])
             block = geo.box(1,1,width+1,21)
             door = geo.Point(1+width//2,1)
             self.survey.doors = geo.STRtree([door])
-            self.survey.building = lambda p:{'tourism':'hotel'}
+            self.survey.building = lambda p:{'tourism':'hotel','platted':platted}
             compiler = BuildingCompiler(city,dict(landuse=[],poi=[],water=[]),[(road,'minor')],self.survey,[])
             compiler.register(0,block,31,0)
             lots = []

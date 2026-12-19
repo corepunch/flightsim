@@ -17,7 +17,7 @@ build/HarborDistrict.app/Contents/MacOS/KestrelFrontier \
   +set cl_harborQuestPack /tmp/harbor-market-pack.json
 ```
 
-The Smena example starts at the parked car on Market Street. Drive east,
+The Port Fortune example starts at the parked car on Market Street. Drive east,
 photograph the marked pedestrian, return and show the picture to a second
 pedestrian. Restart without the override to return to free play.
 

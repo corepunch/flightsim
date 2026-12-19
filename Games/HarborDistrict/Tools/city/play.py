@@ -43,7 +43,8 @@ def start_car(spaces,road,protected,focus):
     raise ValueError('Provide a street with clear curb parking for the starting car')
 
 
-def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,bays,parking_zones,metro,district,city):
+def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,bays,parking_zones,metro,
+         district,city,city_name):
     solids = [g for g,h,b in buildings if b<2]
     rail,feet,junction = elevated_line(output,metro,road,walk,solids,bays)
     crossings = []
@@ -104,7 +105,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
     save('missions.json',[])
     save('layout.json',dict(city=district,player=start,garages=[b.layout() for b in bays],
-                            credit='Harbor District'))
+                            credit=f'{city_name} · Harbor District'))
     chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover])
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)
