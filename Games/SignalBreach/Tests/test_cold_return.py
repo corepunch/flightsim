@@ -9,6 +9,7 @@ import unittest
 GAME = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/"Tools"))
 import cold_return
+from cold_return_floor import TRIMS
 
 plan=json.loads(cold_return.PLAN.read_text())
 world=cold_return.expand(plan)
@@ -68,7 +69,7 @@ def reachable(start,goal,radius,barriers=()):
 
 
 def is_walk_surface(row):
-    return row[0].startswith("andromeda-floor/") and row[1]=="box" and row[6]==0
+    return (row[0].startswith("andromeda-floor/") and row[1]=="box" and row[6]==0) or row[1]=="deckTrim"
 
 
 class ColdReturn(unittest.TestCase):
@@ -105,7 +106,7 @@ class ColdReturn(unittest.TestCase):
             self.assertFalse(blocked(turns[k],turns[k],titan))
         for x,z in [(15,-15),(44,-15)]:
             self.assertFalse(inside((x,z)))
-        for _,_,x,y,z,X,Y,Z in (r for r in world["art"] if is_walk_surface(r)):
+        for _,_,x,y,z,X,Y,Z in (r[:8] for r in world["art"] if is_walk_surface(r)):
             self.assertTrue(any(L<=x<X<=R and F<=z<Z<=N for L,F,R,N in deck))
         cap=4*int(re.search(r"BreachObstacleCount = (\d+)",header)[1])
         self.assertTrue(all(0<len(nav_corners(r))<cap for r in (.48,.58,.73,titan)))
@@ -241,12 +242,16 @@ class ColdReturn(unittest.TestCase):
         surface_area={}
         for row in world["art"]:
             if is_walk_surface(row):
-                name,_,x,_,z,X,_,Z=row
+                name,_,x,_,z,X,_,Z=row[:8]
                 surface_area[name]=surface_area.get(name,0)+(X-x)*(Z-z)
         prefix="andromeda-floor/"
         floors=["pressure","intake","warm-bypass","bridge","reactor","recovery"]
-        self.assertEqual(set(surface_area),{prefix+k for k in floors})
-        self.assertTrue(all(surface_area[prefix+k]>30 for k in floors))
+        self.assertEqual({k for k in surface_area if k.startswith(prefix)},{prefix+k for k in floors})
+        self.assertTrue(all(surface_area[prefix+k]>20 for k in floors))
+        trim_fraction=sum(v for k,v in surface_area.items() if k.startswith("andromeda-trim/"))/sum(surface_area.values())
+        self.assertGreater(trim_fraction,.16)
+        self.assertLess(trim_fraction,.28)
+        self.assertLess(surface_area["andromeda-trim/rust"],4)
         self.assertTrue(all(surface_area[prefix+k]>150 for k in ("pressure","intake","reactor","recovery")))
         deck_area=sum((R-L)*(N-F) for L,F,R,N in world["deck"])
         grate_area=sum((R-L)*(N-F) for L,F,R,N in plan["grates"])
@@ -260,6 +265,59 @@ class ColdReturn(unittest.TestCase):
         self.assertEqual(target[1],"fit")
         self.assertAlmostEqual(target[5]-target[2],target[7]-target[4])
         self.assertAlmostEqual(target[6],.028)
+
+    def test_floor_partition_covers_deck_exactly_except_actual_open_grates(self):
+        floor=[(r[2],r[4],r[5],r[7]) for r in world["art"] if is_walk_surface(r)]
+        # Turn the small local grate authoring rectangles into the same S space.
+        bridge=plan["bridge"]["bounds"]
+        grates=[*plan["grates"],[-.25,bridge[1]+.32,.37,bridge[3]-.32]]
+        a,b=plan["switchbacks"]; _,c,d=plan["legCenters"]
+        def transform(r):
+            x,z,X,Z=r
+            if (z+Z)*.5>a: return x,z,X,Z
+            if (z+Z)*.5>b: return c-X,2*a-Z,c-x,2*a-z
+            return d+x,z+2*(a-b),d+X,Z+2*(a-b)
+        holes=[transform(r) for r in grates]
+        # Check each atomic cross-section rather than comparing just the area
+        # sum, so an overlapping face cannot compensate for a missing face.
+        for L,F,R,N in world["deck"]:
+            inside_band=lambda r: L<=r[0] and F<=r[1] and r[2]<=R and r[3]<=N
+            panels=[r for r in floor if inside_band(r)]
+            voids=[r for r in holes if inside_band(r)]
+            cuts=sorted({F,N,*(v for r in panels+voids for v in (r[1],r[3]))})
+            for z,Z in zip(cuts,cuts[1:]):
+                t=(z+Z)*.5
+                a=[(l,r) for l,f,r,n in panels if f<t<n]
+                b=[(l,r) for l,f,r,n in voids if f<t<n]
+                events=sorted({L,R,*(v for lr in a+b for v in lr)})
+                for x,X in zip(events,events[1:]):
+                    q=(x+X)*.5
+                    self.assertEqual(sum(l<q<r for l,r in a),int(not any(l<q<r for l,r in b)),(q,t))
+
+    def test_strips_hold_texel_aspect_and_switchbacks_turn_their_panel_axes(self):
+        trims=[r for r in world["art"] if r[1]=="deckTrim"]
+        aspects={cold_return.floor_key(k):w/h for k,(stem,(w,h)) in TRIMS.items()}
+        for name,_,x,y,z,X,Y,Z,axis,tile,cross,width in trims:
+            start,end=(z,Z) if axis==0 else (x,X)
+            self.assertIn(axis,(0,1))
+            self.assertGreater(width,0)
+            self.assertAlmostEqual(tile,width*aspects[name])
+            self.assertGreaterEqual(start+1e-6,cross)
+            self.assertLessEqual(end-1e-6,cross+width)
+            if name=="andromeda-trim/trench": self.assertTrue(-.06<=Y<=-.045)
+            else: self.assertEqual(Y,0)
+        for L,F,R,N in world["deck"][-2:]:
+            turn_rows=[r for r in trims if L<=r[2]<r[5]<=R and F<=r[4]<r[7]<=N]
+            along_x=[r for r in turn_rows if r[0] in ("andromeda-trim/edge","andromeda-trim/cargo")]
+            across=[r for r in turn_rows if r[0]=="andromeda-trim/joint"]
+            self.assertGreaterEqual(len(along_x),2)
+            self.assertTrue(all(r[8]==0 for r in along_x))
+            self.assertTrue(any(r[8]==1 for r in across))
+        for x,z,*_ in world["route"]["gates"]:
+            covers=[r for r in trims if r[2]<x<r[5] and r[4]<z<r[7]]
+            self.assertEqual(len(covers),1)
+            self.assertIn(covers[0][0],("andromeda-trim/sill","andromeda-trim/rust"))
+            self.assertEqual(covers[0][8],0)
 
     def test_service_machines_light_both_turns_without_new_shadows(self):
         names={r["name"] for r in world["machines"]}
@@ -280,7 +338,7 @@ class ColdReturn(unittest.TestCase):
         self.assertTrue(all(0<=i<len(world["spots"]) for i in world["liveOnly"]))
 
     def test_art_envelope_signs_and_grate_voids(self):
-        self.assertLess(len(world["art"]),1536)
+        self.assertLess(len(world["art"]),2304)
         self.assertTrue(all(row[5]>row[3] and row[6]>0 for row in world["art"] if row[1]=="drum"))
         self.assertEqual(len(world["signs"]),4)
         for id_,_,_,_,width,h,yaw in world["signs"]:

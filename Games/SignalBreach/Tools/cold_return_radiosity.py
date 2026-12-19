@@ -40,7 +40,7 @@ class Face:
 
 def box_faces(row):
     _,shape,*r=row
-    if shape in ("box","fit"):
+    if shape in ("box","fit","deckTrim"):
         lo,hi=r[:3],r[3:]
         c=scale(add(lo,hi),.5)
         half=scale(sub(hi,lo),.5)
@@ -172,7 +172,7 @@ def chart_size(face):
 
 
 def major(row):
-    if row[1] not in ("box","fit"): return False
+    if row[1] not in ("box","fit","deckTrim"): return False
     r=row[2:]
     sides=sorted(r[k+3]-r[k] for k in range(3))
     return sides[0]>.18 and sides[2]>.9
@@ -208,7 +208,7 @@ def bake(level,directory,materials):
     patches=Buckets()
     for i,row in enumerate(art):
         material,shape,*r=row
-        faces=box_faces(row) if shape in ("box","fit","slope","yawFit") else []
+        faces=box_faces(row) if shape in ("box","fit","slope","yawFit","deckTrim") else []
         bats.append([None]*(len(faces) or 1))
         if not faces:
             sample=(r[0],r[1],r[2])

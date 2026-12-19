@@ -40,7 +40,8 @@ class AndromedaWIP(unittest.TestCase):
         tiles=re.search(r'NSArray \*tiles\s*=\s*@\[(.*?)\];',source,re.S)[1]
         aliases=set(re.findall(r'@"([^"]+)"',tiles))-{"liquids/coolant"}
         aliases.update(k+"-emit" for k in list(aliases) if k.startswith("lights/"))
-        self.assertEqual(aliases,set(kit.files())-set(kit.DECKS)-set(kit.WALL_LAMPS)-{k+"-emit" for k in kit.WALL_LAMPS})
+        self.assertEqual(aliases,set(kit.files())-set(kit.DECKS)-set(kit.WALL_LAMPS)
+                         -{k+"-emit" for k in kit.WALL_LAMPS}-{kit.cold_return.floor_key(r) for r in kit.TRIMS})
         self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
         self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
         self.assertIn('[role hasPrefix:@"andromeda-floor/"]',source)
@@ -57,7 +58,8 @@ class AndromedaWIP(unittest.TestCase):
             pack=Path(temp)/"pack"; output=Path(temp)/"out"
             for i,src in enumerate(sorted(set(kit.files().values())|set(kit.CELLS))):
                 p=pack/"textures"/("andromeda_"+src); p.parent.mkdir(parents=True,exist_ok=True)
-                tile=Image.new("RGB",(8,8),(20+i,40,52))
+                trims={"trim/"+stem+".jpg":size for stem,size in kit.TRIMS.values()}
+                tile=Image.new("RGB",trims.get(src,(8,8)),(20+i,40,52))
                 if p.suffix==".tga":
                     tile=tile.convert("RGBA"); tile.putalpha(255)
                     tile.paste((50,80,40,0),(0,0,4,8))
@@ -71,6 +73,7 @@ class AndromedaWIP(unittest.TestCase):
             self.assertLess({row[0] for row in level["art"]},set(manifest))
             baked=level["radiosity"]
             self.assertEqual(len(baked["charts"]),len(level["art"]))
+            self.assertTrue(all(len(c)==6 for r,c in zip(level["art"],baked["charts"]) if r[1]=="deckTrim"))
             self.assertGreater(baked["bounceMean"],0)
             with Image.open(output/baked["atlas"]) as lightmap:
                 self.assertEqual(lightmap.size,tuple(baked["size"]))

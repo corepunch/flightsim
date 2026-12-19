@@ -17,8 +17,9 @@ def measure(stage,threshold):
             raise ValueError(f"Unexpected atlas dimensions: {atlas.size}")
         for i,row in enumerate(level["art"]):
             material,shape,*bounds=row
-            if not material.startswith("andromeda-floor/") or shape!="box" or bounds[4]!=0: continue
-            x,_,z,X,_,Z=bounds
+            if not (shape=="deckTrim" or (material.startswith("andromeda-floor/") and shape=="box" and bounds[4]==0)):
+                continue
+            x,_,z,X,_,Z=bounds[:6]
             band=next(j for j,(L,F,R,N) in enumerate(level["deck"]) if L<=x<X<=R and F<=z<Z<=N)
             u,v,U,V=charts[i][2] # maximum-y face on an unrotated floor box
             pixels=list(atlas.crop((int(u*width),int(v*height),int(U*width)+1,int(V*height)+1)).getdata())

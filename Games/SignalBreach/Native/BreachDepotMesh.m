@@ -22,6 +22,7 @@ typedef struct {
     simd_float3 _signTop;
     simd_float2 _signSize;
     NSUInteger _bakedChartIndex;
+    BOOL _deckTrimTop;
 }
 @synthesize bakedCharts=_bakedCharts;
 - (instancetype)init {
@@ -129,6 +130,13 @@ static simd_float2 ChartCorner(simd_float4 chart, int i) {
             const simd_float2 quadUV[]={{0,1},{1,1},{1,0},{0,0}};
             vertex.uv=quadUV[i];
         }
+        if (_deckTrimTop) {
+            simd_float4 layout=self.deckTrimChart;
+            const BOOL alongX=layout.x==0;
+            const float length=alongX ? p[i].x : p[i].z;
+            const float across=((alongX ? p[i].z : p[i].x)-layout.z)/layout.w;
+            vertex.uv=(simd_float2){length/layout.y,alongX ? across : 1-across};
+        }
         if (_signSize.x>0)
             vertex.uv=simd_make_float2(.5f+(p[i].x-_signTop.x)/_signSize.x,.5f+(p[i].z-_signTop.z)/_signSize.y);
         if (face) [face addObject:@[@(p[i].x),@(-p[i].z),@(p[i].y),@(vertex.uv.x),@(vertex.uv.y),
@@ -168,9 +176,11 @@ static simd_float2 ChartCorner(simd_float4 chart, int i) {
     for (int i=0; i<6; i++) {
         const simd_float3 center=p+offsets[i], u=us[i], v=vs[i];
         const simd_float3 points[] = {center-u-v,center+u-v,center+u+v,center-u+v};
+        _deckTrimTop=i==2 && self.deckTrimChart.y>0;
         if (i==2 && self.wearsAtEdges) [self boxTop:points u:u v:v];
         else [self face:points count:4 tangent:u uShift:0 upperEdge:(i==2 || i==3) ? -1 : 2];
     }
+    _deckTrimTop=NO;
     [self finishSolid];
 }
 

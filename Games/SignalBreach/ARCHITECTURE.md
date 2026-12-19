@@ -135,6 +135,13 @@ coplanar and independent of collision.
 blue/amber practicals are combined with original [wayfinding](Environment/ColdReturn/Signage).
 The open camera side and the clear ground routes keep the existing
 angled overhead camera and actor scale.
+[Floor composition](Tools/cold_return_floor.py) partitions those panels
+at bulkhead bays, doors and turn entries. The fixed-aspect trim textures
+run with the corridor or transverse cargo lane instead of stretching
+across a whole room. Main plate islands, recessed perforated service
+channels, and genuine grate openings share one footprint without
+overlapping floor faces.
+
 
 [`cold_return.py`](Tools/cold_return.py) expands the plan into material batches,
 fixture locations and collision boxes when the importer runs. The result is

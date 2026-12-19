@@ -10,6 +10,7 @@ import uuid
 from PIL import Image, ImageOps
 
 import cold_return
+from cold_return_floor import TRIMS
 from cold_return_radiosity import bake
 
 GAME = Path(__file__).resolve().parents[1]
@@ -62,6 +63,8 @@ CELLS = ("grates/u_gr8_13.tga", "grates/u_gr8_4.tga",
 
 def files():
     roles = {k: v+".jpg" for k,v in (BASE|DECKS).items()}
+    for role,(name,_) in TRIMS.items():
+        roles[cold_return.floor_key(role)]="trim/"+name+".jpg"
     for role, (base, mask) in LIGHTS.items():
         roles["lights/"+role] = "lights/"+base+".jpg"
         roles["lights/"+role+"-emit"] = "lights/"+mask+".jpg"
@@ -83,7 +86,11 @@ def stage(pack, output):
         names = {path: path.replace("/","_") for path in roles.values()}
         for name, dst in names.items():
             src = inputs[name]
-            with Image.open(src) as tile: tile.verify()
+            with Image.open(src) as tile:
+                for stem,size in TRIMS.values():
+                    if name=="trim/"+stem+".jpg" and tile.size!=size:
+                        raise ValueError(f"{name} has unexpected width/height")
+                tile.verify()
             shutil.copyfile(src, tmp / dst)
         atlas = Image.new("RGBA", (512,512))
         for i,name in enumerate(CELLS):

@@ -165,7 +165,8 @@ static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *til
         if (![row isKindOfClass:NSArray.class] || ![row count]) continue;
         id name=row[0];
         if ([name isKindOfClass:NSString.class] &&
-            ([name hasPrefix:@"andromeda-floor/"] || [name hasPrefix:@"andromeda-lamp/"])) {
+            ([name hasPrefix:@"andromeda-floor/"] || [name hasPrefix:@"andromeda-lamp/"] ||
+             [name hasPrefix:@"andromeda-trim/"])) {
             [required addObject:name];
             if ([name hasPrefix:@"andromeda-lamp/"]) [required addObject:[name stringByAppendingString:@"-emit"]];
         }
@@ -475,7 +476,7 @@ static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
 static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette) {
     NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
     NSArray *charts=JSONArray(plan[@"radiosity"],@"charts");
-    if (art.count<1 || art.count>1536 || spots.count>48 || signs.count!=BreachSectorCount ||
+    if (art.count<1 || art.count>2304 || spots.count>48 || signs.count!=BreachSectorCount ||
         charts.count!=art.count || ![plan[@"radiosity"][@"version"] isEqual:@1]) return NO;
     NSURL *url=[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return-lightmap.png"];
     CGImageSourceRef imageSource=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
@@ -503,7 +504,8 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
             batch.fitsTextureToBoxFaces=fit;
             // This preview uses the installed textures directly without BSP wear UVs.
         }
-        BOOL faces=[@[@"box",@"fit",@"slope",@"yawFit"] containsObject:shape];
+        const BOOL deckTrim=[shape isEqualToString:@"deckTrim"];
+        BOOL faces=deckTrim || [@[@"box",@"fit",@"slope",@"yawFit"] containsObject:shape];
         id faceCharts=charts[i];
         if (![faceCharts isKindOfClass:NSArray.class] || [faceCharts count]!=(faces ? 6 : 1)) return NO;
         for (id c in faceCharts) {
@@ -512,12 +514,15 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
                 uv[0]>uv[2] || uv[1]>uv[3]) return NO;
         }
         batch.bakedCharts=faceCharts;
-        float f[7];
-        if ([shape isEqualToString:@"box"] || [shape isEqualToString:@"fit"]) {
-            if (!StudyNumbers(row,2,6,f)) return NO;
+        float f[10];
+        if (deckTrim || [shape isEqualToString:@"box"] || [shape isEqualToString:@"fit"]) {
+            if (!StudyNumbers(row,2,deckTrim ? 10 : 6,f)) return NO;
+            if (deckTrim && (!(f[6]==0 || f[6]==1) || f[7]<=0 || f[9]<=0)) return NO;
+            batch.deckTrimChart=deckTrim ? (simd_float4){f[6],f[7],f[8],f[9]} : (simd_float4){0};
             simd_float3 a={f[0],f[1],f[2]}, b={f[3],f[4],f[5]};
             if (!simd_all(a<b)) return NO;
             [batch boxAt:(a+b)*.5f size:b-a];
+            batch.deckTrimChart=(simd_float4){0};
         } else if ([shape isEqualToString:@"slope"] || [shape isEqualToString:@"yawFit"]) {
             if (!StudyNumbers(row,2,7,f) || f[3]<=0 || f[4]<=0 || f[5]<=0) return NO;
             [batch boxAt:(simd_float3){f[0],f[1],f[2]} size:(simd_float3){f[3],f[4],f[5]}
@@ -548,6 +553,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         NSString *name=[key componentsSeparatedByString:@"|"].firstObject;
         SCNMaterial *material=[palette[name] copy];
         material.lightingModelName=SCNLightingModelConstant;
+        if ([name hasPrefix:@"andromeda-trim/"]) material.diffuse.wrapT=SCNWrapModeClamp;
         material.multiply.contents=atlas;
         material.multiply.mappingChannel=1;
         material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
@@ -718,7 +724,8 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     if (plan) {
         palette[@"industrial/service-panels"]=DepotServiceSheet(study[@"industrial/service-panels"]);
         for (NSString *role in study)
-            if (([role hasPrefix:@"andromeda-floor/"] || [role hasPrefix:@"andromeda-lamp/"]) &&
+            if (([role hasPrefix:@"andromeda-floor/"] || [role hasPrefix:@"andromeda-lamp/"] ||
+                 [role hasPrefix:@"andromeda-trim/"]) &&
                 ![role hasSuffix:@"-emit"]) palette[role]=DepotTextureMaterial(role,0x34434a,0,study);
         if (!DepotBuildStudy(_node,plan,palette)) return nil;
         _node.name=@"Cold Return / Service deck";

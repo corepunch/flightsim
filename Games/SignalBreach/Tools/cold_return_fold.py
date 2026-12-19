@@ -5,6 +5,7 @@ Turn landings are ordinary deck rectangles bounded by the same swept walls.
 """
 import math
 from cold_return_machines import build_machine
+from cold_return_floor import tile_rect,turn_features
 
 
 def folded(plan, level):
@@ -32,8 +33,15 @@ def folded(plan, level):
 
     def scene_row(row):
         m,shape,*r=row
-        if shape in ("box","fit"):
-            r=cube(r,leg((r[2]+r[5])/2))
+        if shape in ("box","fit","deckTrim"):
+            n=leg((r[2]+r[5])/2)
+            bounds=cube(r,n)
+            if shape=="deckTrim":
+                axis,length,cross,width=r[6:]
+                if n==1: cross=(offsets[n] if axis==0 else centers[n])-cross-width
+                elif n==2: cross+=offsets[n] if axis==0 else centers[n]
+                r=[*bounds,axis,length,cross,width]
+            else: r=bounds
         elif shape=="pipe":
             n=leg((r[2]+r[5])/2)
             r[0],r[2]=transform(r[0],r[2],n)
@@ -92,7 +100,16 @@ def folded(plan, level):
         if left[2]>=right[0]: raise ValueError("Parallel decks need a physical gap")
         level["deck"].append([left[0],z,right[2],Z])
         turn_centers.append([(left[2]+right[0])*.5,(z+Z)*.5])
-        landing_box(plan["turnFloors"][i],left[0],z,right[2],Z,-.32,0,True)
+        floor=(left[0],z,right[2],Z)
+        level["solids"].append([left[0],-.32,z,right[2],0,Z])
+        lip0,lip1=(Z-.62,Z) if side<0 else (z,z+.62)
+        features=turn_features(floor,((left[0],lip0,left[2],lip1),(right[0],lip0,right[2],lip1)))
+        def deck_plate(role,r,y,Y):
+            landing_box(role,*r,y,Y)
+        def deck_trim(role,r,y,Y,profile):
+            x,t,X,T=r
+            level["art"].append(["andromeda-trim/"+role.removesuffix("Trim"),"deckTrim",x,y,t,X,Y,T,*profile])
+        tile_rect(floor,plan["turnFloors"][i],features,deck_plate,deck_trim)
         landing_box("bulkhead",left[0]-.43,z,left[0],Z,-.31,1.58,True)
         landing_box("bulkhead",right[2],z,right[2]+.43,Z,-.31,1.32,True)
         z0,z1=(z-.42,z) if side<0 else (Z,Z+.42)
@@ -101,7 +118,6 @@ def folded(plan, level):
         landing_box("rib",left[2],s0,right[0],s1,-.32,1.54,True,True)
         landing_box("orange",left[2],s0,right[0],s1,1.54,1.68)
         mid=(z+Z)*.5
-        landing_box("warning",left[0]+.22,mid-.095,right[2]-.22,mid+.095,0,.019)
         # Actual metal power banks along the U-turn shell, not a budget-
         # conditional spot that can disappear when practical counts change.
         # Units sit high and mostly outboard of the pre-existing hull collider.

@@ -4,8 +4,13 @@ import math
 from pathlib import Path
 from cold_return_fold import folded
 from cold_return_machines import build_machine
+from cold_return_floor import hall_features,tile_rect
 
 PLAN = Path(__file__).with_name("cold-return.json")
+
+
+def floor_key(role):
+    return "andromeda-trim/"+role.removesuffix("Trim")
 
 
 def expand(plan):
@@ -73,7 +78,11 @@ def expand(plan):
             f,n=passage["interval"]
             skins.append(([a,f,b,n],passage["floor"]))
 
-    def tile_floor(x,z,X,Z):
+    def trim(role,rect,low,high,profile):
+        x,z,X,Z=rect
+        art.append([floor_key(role),"deckTrim",x,low,z,X,high,Z,*profile])
+
+    def tile_floor(x,z,X,Z,features):
         cuts={z,Z,*(f for f,_ in plan["floorBands"] if z<f<Z)}
         for (_,f,_,n),_ in skins:
             cuts.update(t for t in (f,n) if z<t<Z)
@@ -85,18 +94,25 @@ def expand(plan):
             for a,b in zip(across,across[1:]):
                 centre=(a+b)*.5
                 role=next((role for (p,q,P,Q),role in skins if p<=centre<=P and q<=middle<=Q),name)
-                box(role,(a,f,b,n),-.28,0)
+                tile_rect((a,f,b,n),role,features,box,trim)
 
-    for L,F,R,N in floor_deck:
+    for j,(L,F,R,N) in enumerate(floor_deck):
+        doors=[(a,z,b,i==1) for i,k in enumerate(plan["sectors"]) for a,b,z in [k["gate"]]
+               if F<=z<=N]
+        for z,other in ((N,floor_deck[j-1] if j else None),(F,floor_deck[j+1] if j+1<len(floor_deck) else None)):
+            if other and (L,R)!=(other[0],other[2]) and z not in plan["switchbacks"]:
+                doors.append((max(L,other[0]),z,min(R,other[2]),False))
+        ribs=[z for passage in plan["passages"] for z in passage["ribs"]]
+        features=hall_features((L,F,R,N),doors,ribs,wells,[L,F,R,N]==bridge)
         cuts=sorted({F,N,*(v for a in wells for v in (a[1],a[3]) if F<v<N)})
         for z,Z in zip(cuts,cuts[1:]):
             x=L
             for a,b,A,B in sorted(wells):
                 if b<=z and Z<=B:
                     if not L<a<A<R or a<x: raise ValueError("Grates must fit inside the deck without overlaps")
-                    tile_floor(x,z,a,Z)
+                    tile_floor(x,z,a,Z,features)
                     x=A
-            tile_floor(x,z,R,Z)
+            tile_floor(x,z,R,Z,features)
         # The reference deck follows the real footprint, including under grates.
         collision([L,-.30,F,R,0,N],False)
     for L,F,R,N in deck:
@@ -107,8 +123,6 @@ def expand(plan):
             for z in range(math.ceil(F+1),math.floor(N)-1,4):
                 pipe("grate",(x,h+.11,z),(x,h+.11,z+.13),.139)
                 box("rib",(a-.03,z,b+.03,z+.22),.23,h+.18)
-        for x in (L+.073,R-.17):
-            box("trim",(x,F,x+.09,N),.005,.047)
 
     def return_wall(x,X,z,side):
         if X-x<.01: return
@@ -118,7 +132,6 @@ def expand(plan):
         box("trim",(x,z0,X,z1),1.37,1.51)
         if X-x>.45:
             box("orange",((x+X)*.5-.18,z0,(x+X)*.5+.18,z1),1.23,1.53)
-        box("warning",(x,min(z,z-.16*side),X,max(z,z-.16*side)),.006,.023)
 
     for near,far in zip(deck,deck[1:]):
         L,F,R,_=near; l,_,r,_=far
@@ -136,7 +149,6 @@ def expand(plan):
         for i in range(n):
             t=z+(Z-z)*(i+.5)/n
             box("grate",(x+.12,t-.037,X-.12,t+.037),-.08,-.006)
-        for a in (x-.13,X): box("warning",(a,z,a+.13,Z),0,.01)
     # Insets on the camera-visible port wall. A real rim sits in front of the
     # filtered alpha-cutout sheet, with a different wall face behind its holes.
     for i,z in enumerate((5.5,-3.3,-14.5,-31,-39,-51.8,-67.5)):
@@ -222,7 +234,6 @@ def expand(plan):
         for x,X in ((L,a),(b,R)):
             box("bulkhead",(x,z-.36,X,z+.36),0,1.22,True)
             box("trim",(x,z-.365,X,z+.365),1.22,1.34)
-        box("warning",(a,z-.29,b,z+.29),0,.013)
         for x in (a-.38,b):
             box("orange",(x,z-.44,x+.38,z+.44),.35,3.06)
             box("coolLamp",(x+.07,z+.43,x+.30,z+.465),.88,1.47,fit=True)
