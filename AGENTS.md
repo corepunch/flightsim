@@ -11,17 +11,28 @@ fix on the reported case and another case that exercises the same rule.
 
 ## Keep the architecture map current
 
-Start with [ARCHITECTURE.md](ARCHITECTURE.md) and follow its links to the
-relevant game guide. When you add, move or remove a feature, update its
-entry in the same change. **If the guide didn't answer a question and you
-found the answer in code, add that answer before finishing.** Use the words
-you looked for, link the owning file, name the entry point or setting and
-explain how to check it. Put game details in the game's `ARCHITECTURE.md`
-and link there from the root. Correct stale entries in place. Keep the
-guide searchable and leave out task history and routine value changes.
+Use [ARCHITECTURE.md](ARCHITECTURE.md) to find the relevant game guide.
+Update only entries whose feature, contract, location or check changed.
+Link the owner and name the entry point in the game's `ARCHITECTURE.md`.
+Routine asset and value edits need no architecture write-up.
 
 ## Match the work to the request
 
+- **No builds or visual reviews unless explicitly requested for this task.**
+  This applies throughout the project, including linked checklists. Builds
+  and reviews each require explicit permission. Do not compile, package, launch an
+  app or simulator, rebuild maps, render, capture or inspect previews by
+  default. A screenshot, a previous review or a bug in a packaged app grants
+  no permission for these steps. Check what a test command invokes first.
+  If it would build, use a focused non-building check and report any gap.
+- **Finish routine asset additions, replacements, resizes and deletions in
+  under 60 seconds end to end.** Check references and shared users, edit
+  only affected files and manifests, verify dimensions and run the focused
+  headless asset validator once. Inspect the scoped diff, run
+  `git diff --check -- <paths>`, commit just that change and stop.
+  Skip unrelated suites, full asset preparation and documentation sweeps.
+  If a failure or a change to runtime logic takes this beyond routine work,
+  report the reason promptly. Never bypass a failing check to meet the budget.
 - For a bug fix, identify the reported failure, the behavior to preserve
   and the smallest check that distinguishes them. Keep adjacent improvements
   out of the change unless they are needed to meet that goal.
@@ -38,11 +49,9 @@ guide searchable and leave out task history and routine value changes.
   preview alone does not make every follow-up a preview request.
   Changes to logic, interfaces, assets or platform behavior follow the
   relevant checks below.
-- Verify changes with unit tests by default. Run the smallest relevant
-  checks while iterating and the required suite once before committing.
-  Build bundles, launch apps or simulators, render previews, and capture
-  media only when the user requests that work or the deliverable requires it.
-  Reuse valid outputs. Leave other builds alone.
+- For logic changes run the smallest relevant unit checks while iterating
+  and the applicable suite once before committing, subject to the build
+  rule above. Reuse valid outputs. Leave other builds alone.
 - When the user picks a variant from a review sheet, use the selected art.
   Extract it and adapt it to the asset's format and dimensions. Regenerate
   only for a requested visual change or if it fails at the intended size.
@@ -120,8 +129,9 @@ tokens over the wire and expand them on each client.
   that preserve that detail. For example, 256 × 512 is appropriate for the
   Dordogne 4 × 4 tree sheet. For a narrow strip, consider 64 × 256 with the
   long axis following the strip. Use square tiles for surfaces that repeat equally
-  in both directions. Check the source, packaged and decoded dimensions, including
-  any loader resizing, and inspect the result up close and at a distance.
+  in both directions. Check source dimensions, packing rules and loader
+  resizing. Verify packaged dimensions on a requested build and inspect
+  near and far views only on a requested visual review.
 - Configuration is cvars and commands ([CONSOLE.md](CONSOLE.md)), never
   environment variables or compile-time switches.
 - User-facing text goes through `L10n` and `Resources/Strings/<locale>.json`
@@ -133,8 +143,8 @@ tokens over the wire and expand them on each client.
   generator and make the smallest change that fixes it across the affected
   family. Avoid per-model patches and unrelated refactors.
 - Check vertex placement, normals and redundant faces before adding triangles.
-  Keep extra geometry only when a matched view shows a visible improvement at
-  the intended viewing distance. Compare triangle counts at each affected LOD.
+  Compare triangle counts at each affected LOD. In a requested visual review,
+  use matched views to judge extra geometry at the intended viewing distance.
 - When visual review is requested, use the existing preview tools and one or
   two fixed camera angles that expose the problem. Keep the same lighting,
   framing and scale. Use a wireframe when it helps explain the topology.
@@ -142,8 +152,8 @@ tokens over the wire and expand them on each client.
 - Keep review output small. Inspect focused diffs, count summaries and cropped
   or reduced previews. Avoid dumping generated meshes, full logs or batches
   of full-resolution images into the conversation.
-- Once the fix is visible, regenerate the affected assets and run the required
-  checks. Render the requested comparison views once across the requested
+- Update only the affected assets and run the relevant checks. For an explicit
+  comparison request, render the requested views once across the requested
   lineup. Reuse unchanged views. Do not build a new gallery or capture
   pipeline for a routine mesh edit.
 
@@ -158,8 +168,8 @@ sit on the mesh: a gun muzzle at the front of a barrel or prong, a nozzle at
 the back of an engine. `Tools/validate_ships.py` (part of the unit checks)
 rejects a gun more than 0.5 m, or a nozzle more than 0.8 m, from a mesh
 vertex. To find a spot, read the mesh's extents, in ship space, with a short
-script over the OBJ's `v` lines (the validator shows the transform), then look
-at it:
+script over the OBJ's `v` lines (the validator shows the transform).
+For an explicitly requested visual review use the ship preview.
 
 ```sh
 build/KestrelFrontier.app/Contents/MacOS/KestrelFrontier --preview-ship executioner
@@ -222,8 +232,8 @@ plain value built by a function in `Sources/Common/ScreenModels.m` from facts
 (`PauseMenuModel`, `MainMenuModel`, `ServerListModel`, `LobbyModel`, `MissionListModelMake`, `BriefingMonitorModel`, `DebriefReport`, `MatchReport`), and a view renders it
 (`UIReportView`, `UIListView`, `UIMissionRows`, `UIMonitorHeader`, or the screen's tree bound to it). A scene gathers
 the facts, hands the model to the view and maps the chosen identifier to a
-command. Add a block kind or a model when a screen needs something new, test
-the model in `Tools/UnitChecks.m`, and look at the view on sample data with
+command. Add a block kind or a model when a screen needs something new and test
+the model in `Tools/UnitChecks.m`. For an explicitly requested review use
 `--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar]`
 (add `<width> <height>` for another size and a `.png` path to save the screen instead of showing it).
 

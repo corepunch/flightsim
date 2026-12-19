@@ -4,8 +4,8 @@ cd "$(dirname "$0")/../../.."
 if (( $# == 0 )); then set -- check; fi
 for group in "$@"; do
     case "$group" in
-        check|playthrough|simulation|district|buildings|survey) ;;
-        *) echo "Usage: $0 [playthrough|simulation|district|buildings|survey ...]" >&2; exit 2 ;;
+        check|assets|geometry|playthrough|simulation|district|buildings|survey) ;;
+        *) echo "Usage: $0 [assets|geometry|playthrough|simulation|district|buildings|survey ...]" >&2; exit 2 ;;
     esac
 done
 exec make -j4 -f Games/HarborDistrict/Tests/Checks.mk "$@"
