@@ -95,8 +95,7 @@ extension ElevationBuilder {
         let back = min(z+bay.depth,inset+(damage == nil ? gap : 1.65))
         let reveal = damage == nil ? back : inset
         lining(bay.cut(depth:reveal-z),batch,material,at:z,
-               sill:layout>=12 ? CityMesh.stone : material,contact:0.28,
-               headLight:bay.french ? Self.lintelLight : 1)
+               sill:layout>=12 ? CityMesh.stone : material,contact:0.28)
         if let damage {
             // Light the sill and the inner returns separately from the back wall.
             lining(bay.cut(depth:back-inset),batch,CityMesh.windowRecess,at:inset,sill:8)

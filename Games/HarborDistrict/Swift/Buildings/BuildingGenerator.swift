@@ -1,0 +1,262 @@
+import Foundation
+import simd
+
+/// Hysteresis keeps a stationary street corner from changing detail as the
+/// camera moves around the player. Height counts when flying over rooftops.
+enum BuildingDetail: Int {
+    case skyline, flat, close
+
+    func level(distance: Float) -> Self {
+        if distance < (self == .close ? 72 : 56) { return .close }
+        if distance < (self == .skyline ? 155 : 180) { return .flat }
+        return .skyline
+    }
+}
+
+/// Build CPU meshes from decoded plans without a scene, renderer or asset loader.
+enum BuildingGenerator {
+    struct Output {
+        let shell,upper,street: CityMesh?
+    }
+
+    static func generate(_ plans: [RegionalBuilding],detail: BuildingDetail,
+                         broken: WindowDamage.Broken = [:],garages: [DistrictLayout.Garage] = []) -> Output {
+        generate(plans,levels:Array(repeating:detail,count:plans.count),broken:broken,garages:garages)
+    }
+
+    /// The streaming renderer selects a detail level for each building independently.
+    static func generate(_ plans: [RegionalBuilding],levels: [BuildingDetail],
+                         broken: WindowDamage.Broken = [:],garages: [DistrictLayout.Garage] = []) -> Output {
+        precondition(levels.count==plans.count,"Each building needs a detail level")
+        let walls = CityBatch(), floors = CityBatch(), shops = CityBatch()
+        for (plan,detail) in zip(plans,levels) {
+            walls.roof(plan)
+            if plan.use == .garage { walls.parkingColumns(plan,detail,garages) }
+            for post in plan.supports {
+                walls.support(post,plan,detail)
+            }
+            var ordinal = 0
+            for wall in plan.walls {
+                let builder = ElevationBuilder(plan:plan,wall:wall,detail:detail,
+                                               shell:walls,upper:floors,street:shops,broken:broken,
+                                               contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal)
+                builder.build()
+                // Reserve a print for a frontage even when it has no tenant record.
+                if wall.front != nil { ordinal += max(1,builder.tenants.count) }
+            }
+        }
+        return Output(shell:walls.mesh(),upper:floors.mesh(),street:shops.mesh())
+    }
+}
+
+private extension CityBatch {
+    /// Build in the local frame of the island between the surveyed drive aisles.
+    func support(_ post: RegionalBuilding.Support,_ plan: RegionalBuilding,_ detail: BuildingDetail) {
+        let u = post.along, v = Vec(-u.y,u.x)
+        func block(_ slot: Int,_ extent: Vec,_ base: Float,_ top: Float,
+                   offset: Float = 0, cap: Bool = false) {
+            guard top>base else { return }
+            let center = post.center+u*offset
+            let a = u*extent.x, b = v*extent.y
+            let ring: [Vec] = [center-a-b,center+a-b,center+a+b,center-a+b]
+            for i in 0..<4 {
+                let p = ring[i], q = ring[(i+1)%4]
+                let d = simd_normalize(q-p)
+                let n = SIMD3<Float>(d.y,0,-d.x)
+                let width = simd_distance(p,q)
+                vertex([p.x,base,p.y],n,[0,top-base],0.62)
+                vertex([p.x,top,p.y],n,[0,0],0.85)
+                vertex([q.x,top,q.y],n,[width,0],0.85)
+                vertex([q.x,base,q.y],n,[width,top-base],0.62)
+                quad(slot)
+            }
+            if cap {
+                for p in ring.reversed() { vertex([p.x,top,p.y],[0,1,0],p,0.8) }
+                quad(slot)
+            }
+        }
+        let base = post.ground
+        guard plan.use == .fuel else {
+            block(8,post.extent,base-0.3,plan.bottom)
+            return
+        }
+        let scale = post.extent.x/1.45
+        let island = base+0.18
+        block(7,Vec(repeating:0.23)*scale,base-0.3,plan.bottom,offset:-0.68*scale)
+        guard detail != .skyline else { return }
+        block(8,post.extent,base-0.3,island,cap:true)
+        let offset = 0.48*scale
+        block(plan.stripe,Vec(0.52,0.32)*scale,island,island+0.96,offset:offset)
+        block(39,Vec(0.54,0.33)*scale,island+0.96,island+1.85,offset:offset,cap:true)
+        if detail == .close {
+            block(41,Vec(0.38,0.345)*scale,island+1.13,island+1.57,offset:offset)
+            block(40,Vec(0.56,0.35)*scale,island+1.72,island+1.83,offset:offset)
+            // Double-sided strips keep the two hanging hoses readable
+            // against the sky without cylinders around every bend.
+            let hose: [Vec] = [[0.5,1.66],[0.69,1.5],[0.78,0.36],[0.7,0.18],[0.55,0.24],[0.46,1.02]]
+            for sign: Float in [-1,1] {
+                let normal = SIMD3<Float>(v.x*sign,0,v.y*sign)
+                func point(_ p: Vec) -> SIMD3<Float> {
+                    let q = post.center+u*(offset+p.x*scale)+v*(sign*0.36*scale)
+                    return [q.x,island+p.y,q.y]
+                }
+                for (p,q) in zip(hose,hose.dropFirst()) {
+                    let side = simd_normalize(Vec(q.y-p.y,p.x-q.x))*0.026
+                    for end in [p-side,q-side,q+side,p+side] {
+                        vertex(point(end),normal,.zero,0.8)
+                    }
+                    quad(41)
+                }
+            }
+        }
+    }
+}
+
+/// X runs along the boundary, Y is absolute elevation and positive Z points inward.
+struct ElevationBuilder {
+    typealias Point = SIMD3<Float>
+    let plan: RegionalBuilding
+    let wall: RegionalBuilding.Wall
+    let detail: BuildingDetail
+    let shell,upper,street: CityBatch
+    let broken: WindowDamage.Broken
+    var contacts: WallContacts?
+    var shopOffset = 0
+    /// Panel cuts already land on the head and sill. Map those edges
+    /// into the tile even when guest-room glazing is capped in height.
+    struct FacadeBay {
+        let image: FacadeImage
+        let cell: Vec
+        let left, pitch, bottom, top, sill, head: Float
+
+        func uv(_ x: Float,_ y: Float) -> Vec {
+            let fit = image.fit
+            let v: Float
+            if y >= head { v = fit.head*(top-y)/(top-head) }
+            else if y <= sill { v = 1-(1-fit.sill)*(y-bottom)/(sill-bottom) }
+            else { v = fit.head+(fit.sill-fit.head)*(head-y)/(head-sill) }
+            return (cell+Vec((x-left)/pitch,v))/fit.grid
+        }
+    }
+    var facadeBay: FacadeBay?
+    var origin: Point { Point(wall.start.x,0,wall.start.y) }
+    private(set) var storefront: StorefrontPhoto?
+    func shopBuilder(_ index: Int = 0,trade: String = "") -> Self {
+        var shop = self
+        shop.storefront = plan.storefrontPhoto(at:index,trade:trade)
+        return shop
+    }
+    var close: Bool { detail == .close }
+    var recessed: Bool {
+        guard let front = wall.front else { return false }
+        return front.recess == .inset || (close && front.recess == .arcade)
+    }
+    var width: Float { wall.width }
+    var floorHeight: Float { plan.streetHeight }
+
+    func build() {
+        defer { finishWall() }
+        if plan.use.open {
+            // Only the edge of the roof slab encloses a shelter.
+            let band = (wall.top-wall.base)*0.25
+            if plan.use == .fuel {
+                panel(shell,40,0,width,wall.base,wall.base+band)
+                panel(shell,7,0,width,wall.base+band,wall.base+band*2)
+                panel(shell,plan.stripe,0,width,wall.base+band*2,wall.top)
+            } else {
+                panel(shell,8,0,width,wall.base,wall.top)
+            }
+            return
+        }
+        if plan.use == .garage {
+            parkingBays()
+            return
+        }
+        guard !wall.runs.isEmpty else {
+            facadePanel(0,width,wall.base,wall.top)
+            return
+        }
+        let streetFloor = wall.hasBase(plan)
+        let first = streetFloor ? 1 : wall.firstFloor(plan)
+        let base = plan.floorBase(first)
+        if streetFloor {
+            if let front = wall.front {
+                ground(front,base)
+            } else if detail == .skyline {
+                shopBuilder().shopBays(base)
+            } else {
+                let shop = shopBuilder()
+                shop.facadePanel(0,width,wall.base,plan.street,part:.foot)
+                for run in wall.runs {
+                    if run.count>0 { shop.row(run,0) }
+                    else { shop.facadePanel(run.left,run.right,plan.street,base,part:.bay) }
+                }
+            }
+        } else {
+            facadePanel(0,width,wall.base,base)
+        }
+        guard first<plan.floors else { return }
+        upperFloors(first,base)
+    }
+
+    private func upperFloors(_ first: Int,_ base: Float) {
+        if close, let front = wall.front, front.hasCore { roofAccess(front.core) }
+        if detail != .skyline, let front = wall.front, let roof = plan.roofDetails,
+           !roof.vertices.isEmpty, roof.finish != .glass, roof.finish != .planted {
+            roofFittings(roof,front)
+        }
+        for run in wall.runs {
+            let l = run.left, r = run.right, n = run.count
+            if n==0 {
+                facadePanel(l,r,base,plan.top)
+            } else if detail == .skyline {
+                let image = plan.facadeImage, grid = image.fit.grid
+                let origin = plan.facadeOrigin(for:image)
+                let split = first == 0 && plan.streetHeight != plan.storey
+                let rows = Float(plan.floors - (split ? 1 : first))
+                let bottom = split ? plan.floorBase(1) : base
+                panel(shell,image.wallSlot,l,r,bottom,plan.top,0,Vec(Float(n),rows)/grid,origin/grid)
+                if split {
+                    panel(shell,image.wallSlot,l,r,base,bottom,0,Vec(Float(n),1)/grid,(origin+Vec(0,rows))/grid)
+                }
+            } else {
+                for floor in first..<plan.floors { row(run,floor) }
+            }
+        }
+    }
+}
+
+extension ElevationBuilder {
+    func row(_ run: RegionalBuilding.Run,_ floor: Int) {
+        let l = run.left, r = run.right, n = run.count
+        let row = WindowBay.Row(plan,run,floor,secondary:wall.front==nil)
+        let pitch = row.pitch, sill = row.sill, head = row.head
+        let y = plan.floorBase(floor), top = plan.floorBase(floor+1)
+        let batch = wall.front == nil ? street : upper
+        var wallBuilder = self
+        let image = plan.facadeImage
+        let cell = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-1-floor))
+        wallBuilder.facadeBay = FacadeBay(image:image,cell:cell,left:l,pitch:pitch,
+                                           bottom:y,top:top,sill:sill,head:head)
+        var band = wallBuilder.windowBand(l,r,y,top,sill,head)
+        for j in 0..<n {
+            guard let bay = row.bay(j) else { continue }
+            if storefront != nil { wallBuilder.storefront = plan.storefrontPhoto(at:j) }
+            wallBuilder.subtract(bay.cut(),from:&band)
+            let seed = plan.seed+17*floor+5*j
+            let room = seed%32
+            wallBuilder.window(batch,bay,0,room,room,ground:storefront != nil,
+                               privacy:seed%7==0,photoCell:cell+Vec(Float(j),0))
+        }
+        wallBuilder.masonryPanel(band.remaining)
+    }
+
+    func roofAccess(_ core: Vec) {
+        let l = core.x, r = core.y
+        let crest = plan.top+(r-l>3 ? 1.65 : 0.85)
+        // The rooftop enclosure shares the surveyed stair core's collider.
+        post(l,r,plan.top,crest,0.28,1.92)
+        slab(shell,34,l-0.08,r+0.08,crest,0.2,2)
+        panel(shell,32,l+0.38,r-0.38,plan.top+0.22,plan.top+0.64,0.25,[1,1])
+    }
+}

@@ -5,7 +5,7 @@ import AppKit
 
 @main struct ReviewPeople {
     static func main() throws {
-        let w = try World(content: Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json")))
+        let w = try World(content: HarborData.missions())
         let v = CityRenderer(world:w)
         guard let device = MTLCreateSystemDefaultDevice() else { fatalError("Metal required for character review") }
         let r = SCNRenderer(device:device,options:nil)
@@ -15,20 +15,20 @@ import AppKit
         let output=URL(fileURLWithPath:CommandLine.arguments.dropFirst().first ?? "/tmp",isDirectory:true)
         w.cars.removeAll()
         w.npcs = [
-            Pedestrian(id:"street-review",position:Vec(-7.3,-4.3),yaw:.pi,appearance:.street),
-            Pedestrian(id:"woman-review",position:Vec(-3.9,-4.2),yaw:.pi-0.18,appearance:.woman),
-            Pedestrian(id:"local-review",position:Vec(-2.2,-4.7),yaw:.pi+0.22,appearance:.local),
+            Pedestrian(id:"street-review",position:Vec(-121.7,62.4),yaw:.pi,appearance:.street),
+            Pedestrian(id:"woman-review",position:Vec(-118.3,61.7),yaw:.pi-0.18,appearance:.woman),
+            Pedestrian(id:"local-review",position:Vec(441,61.3),yaw:.pi+0.22,appearance:.local),
         ]
         w.npcs[0].speed = 1.55
         w.npcs[1].speed = 4.5
-        w.player.position=Vec(-5.6,-4.0)
+        w.player.position=Vec(-120,62)
         w.player.yaw = .pi+0.12
         w.player.speed=0
         // Establish steady gaits before measuring locomotion. The later
         // per-frame loop explicitly drives the transitions.
         v.update(world:w,dt:0.16)
-        v.camera.simdPosition=[-5,1.9,1.8]
-        v.camera.simdLook(at:[-5,1.15,-4.5],up:[0,1,0],localFront:[0,0,-1])
+        v.camera.simdPosition=[-119.4,2.4,67.8]
+        v.camera.simdLook(at:[-119.4,1.65,61.5],up:[0,1,0],localFront:[0,0,-1])
         v.camera.camera?.fieldOfView=38
         var rigs = [SCNNode]()
         v.scene.rootNode.enumerateChildNodes { n,_ in
@@ -126,14 +126,14 @@ import AppKit
         let initialHand = idleHand.presentation.simdWorldPosition
         // Check the silhouette at the production camera distance before close-ups.
         try save(frame(at:settled+0.3),"Harbor-Third-Person.png")
-        v.camera.simdPosition=[-5,1.9,1.8]
-        v.camera.simdLook(at:[-5,1.15,-4.5],up:[0,1,0],localFront:[0,0,-1])
+        v.camera.simdPosition=[-119.4,2.4,67.8]
+        v.camera.simdLook(at:[-119.4,1.65,61.5],up:[0,1,0],localFront:[0,0,-1])
         v.camera.camera?.fieldOfView=38
         try save(frame(at:settled+0.6),"Harbor-Pedestrian-Cast.png")
         precondition(simd_distance(initialHand,idleHand.presentation.simdWorldPosition) > 0.001,
                      "Female idle is frozen")
-        v.camera.simdPosition=[-5,1.9,-10.1]
-        v.camera.simdLook(at:[-5,1.15,-4.5],up:[0,1,0],localFront:[0,0,-1])
+        v.camera.simdPosition=[-119.4,2.4,55.9]
+        v.camera.simdLook(at:[-119.4,1.65,61.5],up:[0,1,0],localFront:[0,0,-1])
         try save(frame(at:settled+0.9),"Harbor-Pedestrian-Cast-Back.png")
 
         // Use the same clear stretch of road for every angle of the turntable.
@@ -156,7 +156,7 @@ import AppKit
         w.player.speed = 0
         for index in w.npcs.indices { w.npcs[index].speed = 0 }
         w.npcs[0].speed = 4.5
-        for (i,site) in [Vec(-5.6,-4),Vec(50,-88)].enumerated() {
+        for (i,site) in [Vec(-120,62),Vec(-120,36)].enumerated() {
             w.player.position = site
             for range: Float in [3,80,40,3] {
                 w.npcs[0].position = site + Vec(-1,-range)
@@ -169,7 +169,7 @@ import AppKit
                 }
             }
         }
-        let reactionSite = Vec(-5.6,-4)
+        let reactionSite = Vec(-120,62)
         w.player.position = reactionSite
         w.npcs[0].position = reactionSite+Vec(-1,-3)
         w.npcs[0].yaw = .pi
@@ -195,7 +195,7 @@ import AppKit
         precondition(abs(shortAngle(bearing(Vec(-reactionRoot.simdTransform.columns.2.x,-reactionRoot.simdTransform.columns.2.z))-w.npcs[0].yaw)) < 0.03,
                      "The visual turn did not reset after reaction expiry and culling")
         verify(rigs[1],"idle",133)
-        print("PASS: male run and female idle play, pause and resume at Mercer and the clinic.")
+        print("PASS: male run and female idle play, pause and resume along Central Avenue.")
         print("PASS: pedestrians face the player during reactions, keep the authored idle take and reset after culled expiry.")
         checkFootContact(device)
     }

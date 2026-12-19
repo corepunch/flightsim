@@ -1,96 +1,89 @@
 import simd
 
-/// The immutable layout assigns one slot to each placement. A slot keeps all
-/// its solids together so a doorway and its overhang survive deduplication.
-struct CitySectors {
-    private typealias Cell = SIMD2<Int>
-    private struct Entry {
-        let first: Cell
-        let slot: Int
-    }
-    private struct Sector {
-        var buildings = [Entry]()
-        var props = [Entry]()
-    }
-    private let buildings: [[BuildingSolid]]
-    private var grid = [Cell:Sector]()
+/// Hold the existing view while the driver approaches. Seat contact starts
+/// one move into chase view, independent of the remaining door animation.
+struct FollowCamera {
+    private var carCenter = SIMD3<Float>.zero
+    private var approach: (position: SIMD3<Float>, yaw: Float?)?
+    private var blend: Float = 0
+    private static let duration: Float = 0.45
+    private var drive: Float { blend*blend*(3-2*blend) }
 
-    private static func cell(_ p: Vec) -> Cell {
-        let width: Float = 48
-        return Cell((p / width).rounded(.down))
+    struct Frame {
+        let focus, boom, target: SIMD3<Float>
+        let fieldOfView: Float
     }
 
-    init(lots: [Lot], furnishings: [HarborStreetFurnishing]) {
-        buildings = lots.map(\.solids)
-        for (i,walls) in buildings.enumerated() {
-            // Include the full canopy even where it extends beyond the lot.
-            let low = walls.reduce(lots[i].lower) { simd_min($0,$1.lower) }
-            let high = walls.reduce(lots[i].upper) { simd_max($0,$1.upper) }
-            insert(low,high,slot:i,into:\.buildings)
-        }
-        for (i,item) in furnishings.enumerated() where item.lift == 0 {
-            insert(item.center-item.half,item.center+item.half,slot:i,into:\.props)
-        }
+    mutating func walk(dt: Float) {
+        approach = nil
+        blend = max(0,blend-dt/Self.duration)
     }
 
-    private mutating func insert(_ low: Vec, _ high: Vec, slot: Int, into key: WritableKeyPath<Sector,[Entry]>) {
-        let first = Self.cell(low), last = Self.cell(high)
-        let entry = Entry(first:first,slot:slot)
-        for y in first.y...last.y {
-            for x in first.x...last.x {
-                grid[Cell(x,y),default:Sector()][keyPath:key].append(entry)
-            }
+    mutating func followCar(at center: SIMD3<Float>) {
+        carCenter = center
+        approach = nil
+        blend = 1
+    }
+
+    mutating func enter(player: SIMD3<Float>, car: SIMD3<Float>, seated: Bool,
+                        yaw: inout Float, alignTo heading: Float?, dt: Float) {
+        carCenter = car
+        guard blend < 1 else { return }
+        if approach == nil { approach = (player,nil) }
+        guard seated else { return }
+        if blend == 0 { approach?.yaw = yaw }
+        if heading == nil { approach?.yaw = nil }
+        blend = min(1,blend+dt/Self.duration)
+        if let start = approach?.yaw, let heading {
+            yaw = shortAngle(start + shortAngle(heading-start)*drive)
         }
     }
 
-    /// Visit each placement only at the first cell shared by its bounds and
-    /// the query. This needs no scratch set, scan counter or mutable frame state.
-    private func contains(_ low: Vec, _ high: Vec, in key: KeyPath<Sector,[Entry]>, where matches: (Int) -> Bool) -> Bool {
-        let first = Self.cell(low), last = Self.cell(high)
-        for y in first.y...last.y {
-            for x in first.x...last.x {
-                let cell = Cell(x,y)
-                guard let sector = grid[cell] else { continue }
-                for entry in sector[keyPath:key] {
-                    guard x == max(first.x,entry.first.x), y == max(first.y,entry.first.y) else { continue }
-                    if matches(entry.slot) { return true }
-                }
-            }
-        }
-        return false
-    }
-
-    func containsLot(from a: Vec, to b: Vec, margin: Float, where matches: (Int) -> Bool) -> Bool {
-        contains(simd_min(a,b)-margin,simd_max(a,b)+margin,in:\.buildings,where:matches)
-    }
-
-    func containsSolid(from a: Vec, to b: Vec, margin: Float, where matches: (BuildingSolid) -> Bool) -> Bool {
-        containsLot(from:a,to:b,margin:margin) { buildings[$0].contains(where:matches) }
-    }
-
-    func containsProp(near p: Vec, margin: Float, where matches: (Int) -> Bool) -> Bool {
-        contains(p-margin,p+margin,in:\.props,where:matches)
+    func frame(player: SIMD3<Float>, forward: SIMD3<Float>, pitch: Float) -> Frame {
+        let origin = approach?.position ?? player
+        let center = simd_mix(origin,carCenter,SIMD3<Float>(repeating:drive))
+        let focus = center + SIMD3<Float>(0,1.44-0.39*drive,0)
+        let distance: Float = 5.2 + 3.5*drive
+        let boom = -forward * (distance*cos(pitch)) +
+            SIMD3<Float>(0,2.05+1.6*drive-distance*sin(pitch),0)
+        return Frame(focus:focus,boom:boom,target:focus+forward*(2.3+3.1*drive),fieldOfView:56+4*drive)
     }
 }
 
-extension CityLayout {
+extension Pedestrian {
+    /// Walkers span more cells than the terrain contact cache can hold.
+    /// Reject on horizontal distance before asking for the ground underfoot.
+    func visiblePosition(from eye: SIMD3<Float>, height: @autoclosure () -> Float) -> SIMD3<Float>? {
+        let rangeSquared: Float = 64*64
+        guard activity == .onFoot, simd_distance_squared(eye.xz,position) < rangeSquared else { return nil }
+        let point = SIMD3<Float>(position.x,height(),position.y)
+        return simd_distance_squared(eye,point) < rangeSquared ? point : nil
+    }
+}
+
+extension CityMap {
     /// Sweep the camera boom against walls, including overhead porch slabs.
     func cameraScale(focus: SIMD3<Float>, boom: SIMD3<Float>) -> Float {
-        let origin = Vec(focus.x,focus.z)
-        let destination = focus+boom
         var scale: Float = 1
-        _ = sectors.containsSolid(from:origin,to:origin+Vec(boom.x,boom.z),margin:0.28) { solid in
-            guard let enter = solid.rayEntry(from:focus,to:destination,margin:0.28) else { return false }
-            scale = min(scale,max(0.1,enter-0.045))
-            return scale == 0.1
+        let steps = max(1,Int(ceil(simd_length(boom)*2)))
+        for i in 1...steps {
+            let t = Float(i)/Float(steps)
+            if t >= scale { break }
+            let point = focus+boom*t
+            let p = Vec(point.x,point.z)
+            let touchesDeck = deck(p).map { point.y > $0-0.8 && point.y < $0+0.28 } ?? false
+            if touchesDeck || blocks(p,radius:0.28,altitude:point.y) || bed(p) > point.y-0.28 {
+                scale = max(0.1,t-1/Float(steps))
+                break
+            }
         }
         return scale
     }
 
     func canFly(at position: Vec, height: Float) -> Bool {
-        (height > 0 || min(Coast.outsideCity(position),Coast.outsideEastland(position)) == 0) &&
-        !sectors.containsSolid(from:position,to:position,margin:1.3) { solid in
-            solid.base <= height+1.3 && height < solid.height+1.8 && solid.contains(position,margin:1.3)
-        }
+        let ground = bed(position)
+        if let deck = deck(position), abs(deck-height)<1.9 { return false }
+        return contains(position,margin:1.3) && height >= max(0,ground) &&
+        (height > 0 || ground >= 0) && !blocks(position,radius:1.3,altitude:height)
     }
 }

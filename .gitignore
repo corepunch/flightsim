@@ -17,7 +17,9 @@ Games/*/Art/kit/*.blend
 !/Games/Crosswind1944/Terrain/Dordogne/trees*.png
 /Games/Crosswind1944/Terrain/*/buildings.json
 
+# Harbor runtime maps from district plans and the generated sky texture.
 /Games/HarborDistrict/Data/Coast/sky.jpg
+/Games/HarborDistrict/Data/Maps/
 
 # Ignore any local IDE settings; build targets do not use an IDE project.
 xcuserdata/

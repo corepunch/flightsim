@@ -52,7 +52,7 @@ struct PedestrianTests {
         ]}]
         """.utf8)
         let talkWorld = try World(content:missions)
-        talkWorld.npcs = [Pedestrian(id:"eight-ball",position:[437.6,58],appearance:.local)]
+        talkWorld.npcs = [Pedestrian(id:"eight-ball",position:[-120.0,58],appearance:.local)]
         try talkWorld.installQuestPack(talkContent)
         let eightBall = talkWorld.npcs.first { $0.id == "eight-ball" }!
         talkWorld.player.position = eightBall.position+Vec(1,0)
@@ -63,7 +63,7 @@ struct PedestrianTests {
         precondition(talkWorld.npcs.first { $0.id == "eight-ball" }?.reaction?.kind == .talking)
 
         let bumpWorld = try World(content:missions)
-        bumpWorld.npcs = [Pedestrian(id:"eight-ball",position:[437.6,58],appearance:.local)]
+        bumpWorld.npcs = [Pedestrian(id:"eight-ball",position:[-120.0,58],appearance:.local)]
         bumpWorld.cars.removeAll()
         let contactIndex = bumpWorld.npcs.firstIndex { $0.id == "eight-ball" }!
         let contactPosition = bumpWorld.npcs[contactIndex].position
@@ -215,11 +215,12 @@ struct PedestrianTests {
     private static func checkJump(_ missions: Data) throws {
         let world = try World(content:missions)
         let dt: Float = 1/60
-        let start = Vec(437.6,58)
+        let start = Vec(-120.0,58)
         world.player.position = start
+        _ = world.tick(Intent(),dt:dt)
         world.cameraYaw = 0
-        world.cars = [Car(id:"parked-0",position:[437.6,64],style:1),
-                      Car(id:"other",position:[437.6,76],style:2)]
+        world.cars = [Car(id:"parked-0",position:[-120.0,64],style:1),
+                      Car(id:"other",position:[-120.0,76],style:2)]
         var space = Intent(shutter:true,jump:true)
         let tap = space.consume()
         precondition(!space.consume().jump && !space.shutter)

@@ -1,0 +1,835 @@
+import Foundation
+import func simd.simd_dot
+@testable import HarborSimulation
+
+enum BuildingTests {
+    private static func checkShopShutters(_ plans: [RegionalBuilding]) -> Int {
+        var shuttered = 0
+        for plan in plans {
+            for wall in plan.walls {
+                guard let front = wall.front else { continue }
+                let bays = front.openings
+                let shutters = bays.filter { $0.layout == RegionalBuilding.Opening.shopShutter }
+                guard let bay = shutters.first else { continue }
+                precondition(shutters.count==1 && plan.floors==1 && plan.wear>0 && wall.width<=20)
+                precondition(bays.contains { (1...9).contains($0.layout) } &&
+                             bays.contains { (12...31).contains($0.layout) })
+                let nearShop = BuildingGenerator.generate([plan],detail:.close)
+                let farShop = BuildingGenerator.generate([plan],detail:.flat)
+                let slot = StreetBay.shutters[plan.seed%StreetBay.shutters.count].slot
+                for mesh in [nearShop.shell,farShop.shell] {
+                    precondition(mesh?.groups.first { $0.slot==slot }?.indices.count == 6*4)
+                }
+                guard let paint = nearShop.street,
+                      let strokes = paint.groups.first(where:{ $0.slot==slot }) else {
+                    preconditionFailure("Missing shutter paint")
+                }
+                precondition(farShop.street?.groups.contains { $0.slot==slot } != true)
+                paint.vertices.withUnsafeBytes { bytes in
+                    let vertices = bytes.bindMemory(to:Float.self)
+                    strokes.indices.withUnsafeBytes { indices in
+                        for index in indices.bindMemory(to:UInt32.self) {
+                            let i = Int(index)*8
+                            let x = simd_dot(Vec(vertices[i],vertices[i+2])-wall.start,wall.along)
+                            precondition(x>bay.left && x<bay.right && vertices[i+1]>bay.sill && vertices[i+1]<front.lintel)
+                        }
+                    }
+                }
+                shuttered += 1
+            }
+        }
+        return shuttered
+    }
+
+    private static func checkStreetPrints() throws {
+        // A single shop on a wall facing -Z. Walking along +X moves
+        // left across the photo and the lettering above it.
+        var data = Data()
+        func floats(_ values: Float...) { values.withUnsafeBytes { data.append(contentsOf:$0) } }
+        func bytes(_ values: UInt8...) { data.append(contentsOf:values) }
+        func building(_ trim: UInt8,sign: UInt8? = nil,hood: UInt8 = 0,shutter: Bool = false) throws -> RegionalBuilding {
+            data.removeAll(keepingCapacity:true)
+            floats(-1,4,0)
+            bytes(0,0,0,0, 1,1,shutter ? 1 : 0,1, 1,0,1,0, 4,0)
+            floats(0,0, 6,0, 6,5, 0,5)
+            floats(0,0,6,0,-1,4)
+            bytes(3,255,255,255,255)
+            bytes(trim,sign == nil ? 255 : 1,sign ?? 255)
+            floats(0,0,2.45)
+            bytes(0,hood)
+            floats(hood == 0 ? 0 : 0.64)
+            bytes(shutter ? 3 : 1,0)
+            if shutter {
+                floats(0.25,2,0.3)
+                bytes(3,0,0,80)
+                floats(2.2,3.3,0.1)
+                bytes(16,0,0,80)
+                floats(3.5,5.75,0.15)
+                bytes(UInt8(RegionalBuilding.Opening.shopShutter),0,0,80)
+            } else {
+                floats(1,4,sign == nil ? 0.9 : 0.3)
+                bytes(sign == nil ? 0 : 3,0,0,80)
+            }
+            floats(0,6)
+            bytes(0,0)
+            var reader = MeshReader(data:data)
+            let plan = try RegionalBuilding(&reader)
+            precondition(reader.offset==data.count)
+            return plan
+        }
+        let closedShop = try building(40,sign:10,shutter:true)
+        precondition(checkShopShutters([closedShop]) == 1)
+        for sign: UInt8 in [10,16,79] {
+            let shop = try building(40,sign:sign)
+            for level in [BuildingDetail.close,.flat] {
+                let model = BuildingGenerator.generate([shop],detail:level)
+                if sign == 10 {
+                    let upper = model.upper!
+                    let vertices = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                    func points(_ slot: Int) -> [SIMD8<Float>] {
+                        guard let group = upper.groups.first(where:{ $0.slot==slot }) else { return [] }
+                        return group.indices.withUnsafeBytes { bytes in
+                            bytes.bindMemory(to:UInt32.self).map { vertices[Int($0)] }
+                        }
+                    }
+                    let fabric = points(CityMesh.redAwning)
+                    precondition(fabric.count==12 && fabric.allSatisfy { abs($0[4])<1 })
+                    let arms = points(CityMesh.guardCap)
+                    if level == .close {
+                        precondition(arms.count==60)
+                        for x: Float in [0.14,3,5.86] {
+                            let end = arms.filter { abs($0[0]-x)<0.04 }
+                            precondition(end.contains { $0[2]==0 && abs($0[1]-2.57)<0.001 })
+                            precondition(end.contains { $0[2] == -1.48 && abs($0[1]-2.32)<0.001 })
+                        }
+                    } else { precondition(arms.isEmpty) }
+                }
+                precondition(model.upper!.groups.contains { $0.slot==CityMesh.redAwning })
+                let street = model.street!
+                precondition(!street.groups.contains { $0.slot==CityMesh.storefront })
+                precondition(street.groups.contains { CityMesh.isStorefront($0.slot) })
+                precondition(street.groups.contains { $0.slot==45 } == (level == .close))
+                let slot = sign<16 ? CityMesh.storefront : CityMesh.districtSign
+                let mesh = model.upper!
+                let printGroup = mesh.groups.first { $0.slot==slot }!
+                let ids = printGroup.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                let v = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:Float.self)) }
+                let a = Int(ids.min()!)*8, b = Int(ids.max()!)*8
+                precondition(ids.count==6 && v[a]<v[b] && v[a+6]>v[b+6])
+                precondition(v[a+2] <= -1 && v[b+2] == v[a+2])
+                // The photograph sits on a closed box at both street LODs.
+                for nx: Float in [-1,1] {
+                    precondition(stride(from:0,to:v.count,by:8).contains { v[$0+3]==nx && v[$0+2]==v[a+2] })
+                }
+            }
+        }
+
+        let shopFront = try building(40,sign:10).walls[0].front!
+        for kind: UInt8 in [0,4] {
+            var bytes = Data([kind,0])
+            var end: Float = 1
+            withUnsafeBytes(of:&end) { bytes.append(contentsOf:$0) }
+            var reader = MeshReader(data:bytes)
+            let shop = try RegionalBuilding.Shop(&reader)
+            for seed in [0,16] {
+                let sign = ShopFront.layout([shop],ends:[6],front:shopFront,seed:seed)[0]
+                precondition(sign.sign == .marquee || sign.sign == .canvas)
+                precondition(sign.frame == CityMesh.guardCap)
+            }
+        }
+
+        // Old plans can carry canopy hints even on residential windows.
+        for (accent,hood): (UInt8,UInt8) in [(38,0),(40,0),(40,38),(38,52),(7,7)] {
+            let home = try building(accent,hood:hood)
+            for level in [BuildingDetail.close,.flat] {
+                let model = BuildingGenerator.generate([home],detail:level)
+                if level == .flat {
+                    precondition(model.upper == nil)
+                    continue
+                }
+                let upper = model.upper!
+                let slots = Set(upper.groups.map(\.slot))
+                precondition(slots.isDisjoint(with:[38,40,CityMesh.redAwning,CityMesh.blueAwning,CityMesh.ochreAwning]))
+                let edges = upper.vertices.withUnsafeBytes {
+                    let vertices = $0.bindMemory(to:SIMD8<Float>.self)
+                    precondition(vertices.allSatisfy { $0[2] >= -0.07 })
+                    return vertices.filter { $0[1]<2.4 && $0[2]<0 }.map { $0[0] }
+                }
+                precondition((0.92..<1).contains(edges.min()!))
+                precondition((4.01...4.08).contains(edges.max()!))
+            }
+        }
+    }
+
+    // A fully exposed 12 m wall facing -Z.
+    // Sample the triangles the renderer receives so a dark soffit, a change
+    // of paint or a missing row of wall vertices cannot stand in for contact AO.
+    private static func checkWallContacts() throws {
+        func building(_ style: RegionalBuilding.Style,_ use: RegionalBuilding.Use,
+                      roof: [UInt8] = [], shops: [UInt8] = [],
+                      floors: UInt8 = 2, seed: UInt8 = 1, wear: UInt8 = 0,
+                      profile: UInt8? = nil, blank: Bool = false, opening: UInt8 = 3,
+                      openingWidth: Float = 2, coreWidth: Float = 0, seedHigh: UInt8 = 0,
+                      row: [UInt8] = []) throws -> RegionalBuilding {
+            var data = Data()
+            func floats(_ values: Float...) { values.withUnsafeBytes { data.append(contentsOf:$0) } }
+            func bytes(_ values: UInt8...) { data.append(contentsOf:values) }
+            floats(-1,Float(floors)*4,0)
+            let hasFacade = profile != nil || !shops.isEmpty
+            let code = UInt8(use.rawValue) | (roof.isEmpty ? 0 : 32) | (hasFacade ? 64 : 0)
+            bytes(seed,seedHigh,0,0, UInt8(style.rawValue),floors,wear,code, 1,0,1,0)
+            data.append(contentsOf:roof)
+            if hasFacade {
+                bytes(profile ?? 0,212,212,212,0)
+                data.append(contentsOf:shops.isEmpty ? [0] : shops)
+            }
+            bytes(4,0)
+            floats(0,0, 12,0, 12,5, 0,5)
+            floats(0,0,12,0,-1,Float(floors)*4)
+            bytes(blank ? 0 : 1,255,255,255,255)
+            if blank {
+                var reader = MeshReader(data:data)
+                return try RegionalBuilding(&reader)
+            }
+            let core = coreWidth>0 ? Vec(6-coreWidth/2,6+coreWidth/2) : .zero
+            floats(core.x,core.y,2.4)
+            bytes(0,0)
+            floats(0)
+            if row.isEmpty {
+                bytes(1,0)
+                floats(2,2+openingWidth,0.3)
+                bytes(opening,0,0,80)
+            } else {
+                bytes(UInt8(row.count),0)
+                let pitch = 12/Float(row.count)
+                for (i,layout) in row.enumerated() {
+                    floats(Float(i)*pitch+0.1,Float(i+1)*pitch-0.1,0.3)
+                    bytes(layout,0,0,80)
+                }
+            }
+            floats(0,12)
+            bytes(2,0,212,212)
+            var reader = MeshReader(data:data)
+            return try RegionalBuilding(&reader)
+        }
+        let empty = BuildingGenerator.generate([],detail:.close)
+        precondition(empty.shell == nil && empty.upper == nil && empty.street == nil)
+        let example = try building(.office,.enclosed)
+        let tall = try building(.office,.enclosed,seedHigh:255)
+        let shop = try building(.tenement,.retail,floors:5,seedHigh:128)
+        precondition(tall.streetHeight > shop.streetHeight && shop.streetHeight > example.streetHeight)
+        for block in [tall,shop] {
+            let first = block.floorBase(1), wall = block.walls[0]
+            precondition(block.storey>=2.69 && abs(first+Float(block.floors-1)*block.storey-block.top)<0.001)
+            precondition(block.floorIndex(at:first-0.01)==0 && block.floorIndex(at:first)==1)
+            for level in 1..<block.floors {
+                let row = WindowBay.Row(block,wall.runs[0],level,secondary:false)
+                let opening = row.bay(0)!.rect
+                precondition(opening.b>block.floorBase(level) && opening.t<block.floorBase(level+1))
+                precondition(wall.window(at:opening.center,plan:block)?.rect == opening)
+            }
+            for detail in [BuildingDetail.close,.flat,.skyline] {
+                let shell = BuildingGenerator.generate([block],detail:detail).shell!
+                let indices = shell.groups.first { $0.slot==block.facadeImage.wallSlot }!.indices
+                let v = shell.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let ys = indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { v[Int($0)][1] } }
+                precondition(ys.min()==first && ys.max()==block.top)
+            }
+        }
+        let mixed = BuildingGenerator.generate([example,example],levels:[.close,.skyline])
+        let near = BuildingGenerator.generate([example],detail:.close)
+        let far = BuildingGenerator.generate([example],detail:.skyline)
+        precondition(mixed.shell!.vertices == near.shell!.vertices + far.shell!.vertices)
+        precondition(mixed.upper?.vertices == near.upper?.vertices && mixed.street?.vertices == near.street?.vertices)
+        // The 12 m wall has a 1.6 m header, a 2 x 1.3 m sill and two wide piers.
+        // Check the actual photo margins at 32 px/m.
+        func streetSlots(_ block: RegionalBuilding,_ level: BuildingDetail) -> Set<Int> {
+            let photo = block.storefrontPhoto
+            let finish = block.storefrontWallSlot
+            precondition(finish == CityMesh.brick || (CityMesh.panelStart..<CityMesh.materialCount).contains(finish))
+            let o = photo.frame, g = photo.glass, h = photo.header
+            // The 12 × 1 m foundation takes a single crop at 32 px per metre.
+            let foundation = o.z-o.x >= 384 && o.w-g.w-2 >= 32 ? photo.slot : finish
+            if level == .skyline {
+                let bays = block.storefrontRun(width:12,height:block.streetHeight)
+                return Set(bays.map { $0.photo.slot }).union([foundation])
+            }
+            let repeats = max(1,(3/photo.sourceAspect).rounded())
+            let header = photo.printed == nil && h.z-h.x >= 32*12/repeats && h.w-h.y >= 52
+            let sill = o.z-o.x >= 64 && o.w-g.w-2 >= 42
+            return header || sill ? [photo.slot,finish] : [finish]
+        }
+        for style in RegionalBuilding.Style.allCases {
+            let block = try building(style,.enclosed,seed:UInt8(style.rawValue))
+            for level in [BuildingDetail.close,.flat,.skyline] {
+                let mesh = BuildingGenerator.generate([block],detail:level).shell!
+                let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                var slots = Set<Int>()
+                for group in mesh.groups {
+                    group.indices.withUnsafeBytes { bytes in
+                        for i in bytes.bindMemory(to:UInt32.self) {
+                            let p = vertices[Int(i)]
+                            guard p[2]==0 && p[5] == -1 else { continue }
+                            slots.insert(group.slot)
+                            if CityMesh.isStorefront(group.slot) {
+                                precondition(p[1]<=4 && (0...1).contains(p[6]) && (0...1).contains(p[7]))
+                            } else if group.slot == block.storefrontWallSlot {
+                                precondition(p[1]<=4 && abs(p[6]-p[0])<0.001 && abs(p[7]+p[1]-block.top)<0.001)
+                            } else {
+                                precondition(p[1]>=4 && group.slot==block.facadeImage.wallSlot)
+                            }
+                        }
+                    }
+                }
+                precondition(slots == streetSlots(block,level).union([block.facadeImage.wallSlot]))
+            }
+        }
+        // A pitched roof carries one dormer over each bay and a stack above the ridge.
+        // The same frontage under glass or a flat deck must stay clear.
+        let slope: [Float] = [0,0,0, 12,0,0, 12,2.4,5, 0,0,0, 12,2.4,5, 0,2.4,5]
+        let pitched = [UInt8(1),2,0,0]+slope.withUnsafeBytes { Array($0) }
+        let glass: [UInt8] = [4]+pitched.dropFirst()
+        for roof: [UInt8] in [pitched,glass,[1,0,0,0]] {
+            let block = try building(.stucco,.enclosed,roof:roof)
+            for detail in [BuildingDetail.close,.flat,.skyline] {
+                let mesh = BuildingGenerator.generate([block],detail:detail).shell!
+                let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let visible = detail != .skyline && roof == pitched
+                var bays = Set<Int>()
+                for group in mesh.groups where CityMesh.isFittedFacade(group.slot) {
+                    group.indices.withUnsafeBytes { bytes in
+                        for i in bytes.bindMemory(to:UInt32.self) {
+                            let p = vertices[Int(i)]
+                            if p[1]>block.top { bays.insert(Int(p[0]/6)) }
+                        }
+                    }
+                }
+                precondition(bays == (visible ? [0,1] : []))
+                precondition(vertices.contains { $0[1]>block.high.y } == visible)
+            }
+        }
+        // A rooftop stair or lift enclosure cannot interrupt the upper window grid.
+        for (width,seed) in [(Float(2.14),UInt8(0)),(3.3,8)] {
+            let block = try building(.modern,.hotel,floors:9,seed:seed,coreWidth:width)
+            let wall = block.walls[0], image = block.facadeImage
+            precondition(wall.runs.count==1 && wall.runs[0].count==2)
+            precondition(wall.window(at:[6,6],plan:block) == nil)
+            for x: Float in [3,9] { precondition(wall.window(at:[x,6],plan:block) != nil) }
+            for detail in [BuildingDetail.close,.flat,.skyline] {
+                let mesh = BuildingGenerator.generate([block],detail:detail)
+                let shell = mesh.shell!
+                precondition(shell.groups.contains { $0.slot==block.storefrontPhoto.slot })
+                precondition(!shell.groups.contains { (12...27).contains($0.slot) })
+                let photos = shell.groups.filter { group in
+                    FacadeImage.allCases.contains { $0.wallSlot==group.slot }
+                }
+                precondition(photos.map(\.slot)==[image.wallSlot])
+                if detail != .skyline {
+                    precondition(mesh.upper!.groups.contains { $0.slot==image.windowSlot })
+                }
+            }
+        }
+        for seed: UInt8 in [0,132] {
+            let block = try building(.tenement,.enclosed,floors:4,seed:seed)
+            let wall = block.walls[0]
+            // Both windows follow the photographed sill without a balcony door.
+            precondition(wall.window(at:[3,4.25],plan:block) == nil)
+            precondition(wall.window(at:[9,4.25],plan:block) == nil)
+            // The opening takes the photographed position in its 6 m bay and 4 m storey.
+            let fit = block.facadeFit, opening = wall.window(at:[9,6],plan:block)!.rect
+            precondition(abs(opening.l-6-6*fit.left)<0.001 && abs(opening.r-6-6*fit.right)<0.001)
+            precondition(abs(opening.t-8+4*fit.head)<0.001 && abs(opening.b-8+4*fit.sill)<0.001)
+            for detail in [BuildingDetail.close,.flat] {
+                let mesh = BuildingGenerator.generate([block],detail:detail).shell!
+                let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                for slot in streetSlots(block,detail) {
+                    let base = mesh.groups.first { $0.slot==slot }!
+                    base.indices.withUnsafeBytes { bytes in
+                        for i in bytes.bindMemory(to:UInt32.self) {
+                            let v = vertices[Int(i)]
+                            precondition(v[1]<=4 && v[2]==0)
+                        }
+                    }
+                }
+                precondition(vertices.contains { $0[1]>4 && $0[2]==0 && $0[5] == -1 })
+            }
+        }
+        for profile: UInt8 in [1,2] {
+            let surveyed = try building(.office,.enclosed,profile:profile)
+            let blank = try building(.office,.enclosed,profile:profile,blank:true)
+            let image = surveyed.facadeImage
+            for detail in [BuildingDetail.close,.flat,.skyline] {
+                let geometry = BuildingGenerator.generate([surveyed],detail:detail)
+                let facadeSlot = image.wallSlot
+                precondition(geometry.shell!.groups.contains { $0.slot==facadeSlot })
+                if detail != .skyline {
+                    precondition(geometry.upper!.groups.contains { $0.slot==image.windowSlot })
+                }
+                let blankGeometry = BuildingGenerator.generate([blank],detail:detail)
+                let blind = blankGeometry.shell!
+                let finish = blank.blindWallSlot
+                if profile == 1 {
+                    precondition((CityMesh.panelStart..<CityMesh.materialCount).contains(finish))
+                } else { precondition(finish == CityMesh.brick) }
+                precondition(surveyed.storefrontWallSlot == finish)
+                let panel = blind.groups.first { $0.slot==finish }!
+                let points = blind.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                panel.indices.withUnsafeBytes { bytes in
+                    let wall = bytes.bindMemory(to:UInt32.self).map { points[Int($0)] }
+                    // One UV unit per metre, including intermediate AO vertices.
+                    precondition(wall.allSatisfy { abs($0[6]-$0[0])<0.001 && abs($0[7]+$0[1]-blank.top)<0.001 })
+                    precondition(wall.map { $0[6] }.max()==12 && wall.map { $0[6] }.min()==0)
+                }
+                precondition(!blind.groups.contains { CityMesh.isStorefront($0.slot) || CityMesh.isFittedFacade($0.slot) || $0.slot==14 })
+            }
+        }
+        let plan = try building(.stucco,.enclosed)
+        let hotel = try building(.modern,.hotel)
+        // Guest-room glass is centred and capped at 55 percent of the storey.
+        let hotelSill = hotel.floorBase(1)+hotel.storey*(1-0.55)/2
+        let lowPane = Vec(3,hotelSill-0.02)
+        precondition(plan.walls[0].window(at:lowPane,plan:plan) != nil)
+        precondition(hotel.walls[0].window(at:lowPane,plan:hotel)==nil)
+        precondition(hotel.walls[0].window(at:[3,hotelSill+0.02],plan:hotel) != nil)
+        let namedHotel = try building(.historic,.hotel,roof:[1,0,0,0],
+                                      shops:[1,2,5,0,0,128,63]+Array("HOTEL".utf8))
+        let towers: [FacadeImage] = ["ivory","blinds","ribbon","dock","buff","limestone","jade","inlay","alabaster","azure","granite"].map(FacadeImage.named)
+        let hotelPhotos = towers + ["cream","claret"].map(FacadeImage.named)
+        precondition(Set(hotelPhotos).isDisjoint(with:FacadeImage.choices(CityMesh.apartmentSkyline)))
+        var hotels = [RegionalBuilding]()
+        for floors in [7,8,24] {
+            let photos = floors < 8 ? hotelPhotos : towers
+            precondition(FacadeImage.choices(CityMesh.hotelSkyline,floors:floors) == photos)
+            let samples = try photos.indices.map {
+                try building($0.isMultiple(of:2) ? .modern : .historic,.hotel,floors:UInt8(floors),seed:UInt8(2*$0),wear:1)
+            }
+            precondition(samples.map(\.facadeImage) == photos)
+            for sample in samples {
+                let family = sample.facadeImage.fit.family
+                precondition(family == .rich || family == .mid)
+                precondition(StorefrontPhoto.byTrade["entrance"]!.contains(sample.storefrontPhoto))
+            }
+            hotels += samples
+        }
+        let apartments = try FacadeImage.choices(CityMesh.apartmentSkyline).indices.map { try building(.weathered,.apartments,seed:UInt8(2*$0),wear:1) }
+        let apartmentPhotos = apartments.map(\.facadeImage)
+        precondition(apartmentPhotos.starts(with:["gallery","loggia","terrace","balcony","pebble","slate","court"].map(FacadeImage.named)))
+        precondition(apartmentPhotos == FacadeImage.choices(CityMesh.apartmentSkyline))
+        let sound = try building(.weathered,.apartments)
+        let unclassified = try building(.weathered,.enclosed,wear:1)
+        precondition(sound.baseSkyline != CityMesh.apartmentSkyline && unclassified.baseSkyline == sound.baseSkyline)
+        for sample in hotels + apartments + [hotel,namedHotel] {
+            let fit = sample.facadeFit
+            let opening = sample.walls[0].window(at:[3,6],plan:sample)!.rect
+            if sample.use == .hotel {
+                precondition(opening.height <= sample.storey*0.56)
+            }
+            precondition(abs(opening.l-6*fit.left)<0.001 && abs(opening.r-6*fit.right)<0.001)
+            let height = sample.use == .hotel ? min(fit.sill-fit.head,0.55) : fit.sill-fit.head
+            precondition(abs(opening.height-4*height)<0.001)
+            precondition(abs((opening.t+opening.b)/2-(8-2*(fit.head+fit.sill)))<0.001)
+            for detail in [BuildingDetail.close,.flat] {
+                let upper = BuildingGenerator.generate([sample],detail:detail).upper!
+                precondition(upper.groups.contains { CityMesh.isFittedWindow($0.slot) })
+                upper.vertices.withUnsafeBytes { bytes in
+                    let vertices = bytes.bindMemory(to:SIMD8<Float>.self)
+                    precondition(vertices.allSatisfy { $0[1] < sample.floorBase(1) || $0[2] >= 0 },
+                                 "Window geometry projects beyond the upper wall")
+                }
+            }
+        }
+        let storefronts = StorefrontPhoto.byTrade["entrance"]!.enumerated().map { (RegionalBuilding.Use.hotel,$0.offset,$0.element) } +
+            StorefrontPhoto.street.enumerated().map { (RegionalBuilding.Use.retail,$0.offset,$0.element) }
+        for (use,index,photo) in storefronts {
+            let block = try building(.tenement,use,seed:UInt8(index*2))
+            precondition(block.storefrontPhoto == photo)
+            for part in [StorefrontPhoto.Part.bay,.glass,.head,.pier,.foot] {
+                if part == .head && photo.printed != nil {
+                    precondition(photo.uv(part,span:[0.05,0.05]) == nil)
+                    continue
+                }
+                let (size,start) = photo.uv(part,span:[0.05,0.05])!
+                precondition(size.x<0 && size.y>0 && start.x<=1 && start.y>=0)
+                precondition(start.x+size.x>=0 && start.y+size.y<=1)
+                if part == .bay {
+                    precondition(size == [-1,1] && start == [1,0])
+                    precondition(photo.repeats(width:8*photo.sourceAspect,height:4)==2)
+                    precondition(photo.repeats(width:1,height:4)==1)
+                } else if part == .head {
+                    precondition(start.y*photo.size.y>=photo.frame.y && start.x*photo.size.x<=photo.frame.z)
+                }
+                if part == .glass {
+                    for span: Vec in [[1,2],[4,2]] {
+                        let (uv,origin) = photo.uv(.glass,span:span)!
+                        let sheet = photo.size
+                        let crop = abs(uv*sheet)
+                        precondition(abs(crop.x/crop.y*photo.pixelAspect-span.x/span.y)<0.001)
+                        let full = photo.glass
+                        let center = Vec(full.x+full.z,full.y+full.w)/(2*sheet)
+                        let fullUV = photo.uv(.glass,span:[photo.pixelAspect*(full.z-full.x),full.w-full.y])!
+                        let packedCenter = fullUV.origin+fullUV.size/2
+                        precondition(length(origin+uv/2-packedCenter)<0.0001)
+                        precondition(length(packedCenter-center)<0.0001)
+                    }
+                } else if part != .bay {
+                    let sheet = photo.size
+                    let span: Vec = part == .pier ? [0.35,2] : [3.45,1]
+                    if let uv = photo.uv(part,span:span) {
+                        let density = uv.size*sheet/span
+                        precondition(abs(density.x+density.y)<0.001 && density.y>=32)
+                    }
+                }
+            }
+            for level in [BuildingDetail.close,.flat,.skyline] {
+                let shell = BuildingGenerator.generate([block],detail:level).shell!
+                let slots = shell.groups.map(\.slot).filter { CityMesh.isStorefront($0) || $0==block.storefrontWallSlot }
+                precondition(Set(slots) == streetSlots(block,level), "\(photo.name) \(level) \(slots) expected \(streetSlots(block,level))")
+                if level == .skyline {
+                    let run = block.storefrontRun(width:12,height:4)
+                    let base = shell.groups.filter { slots.contains($0.slot) }
+                    let bytes = base.reduce(0) { $0+$1.indices.count }
+                    // One foundation quad plus one complete quad for each shop.
+                    precondition(bytes == (run.count+1)*6*MemoryLayout<UInt32>.stride)
+                    precondition(run.first?.photo == photo)
+                }
+            }
+        }
+        for seed: UInt8 in [2,4] {
+            let block = try building(.office,.retail,seed:seed,row:[3,3,13,3,3])
+            let run = block.storefrontRun(width:48,height:4)
+            precondition(run.count>3 && abs(run.reduce(Float(0)) { $0+$1.width }-48)<0.001)
+            for (a,b) in zip(run,run.dropFirst()) {
+                precondition(a.photo != b.photo)
+                precondition(abs(a.width/a.photo.sourceAspect-b.width/b.photo.sourceAspect)<0.001)
+            }
+            for level in [BuildingDetail.close,.flat] {
+                let mesh = BuildingGenerator.generate([block],detail:level)
+                let displays = mesh.street!.groups.filter { CityMesh.isStorefront($0.slot) }
+                let expected = block.walls[0].front!.openings.indices.map { block.storefrontPhoto(at:$0).slot }
+                precondition(Set(displays.map(\.slot)) == Set(expected))
+                let upper = mesh.upper!
+                precondition(!upper.groups.contains { $0.slot==CityMesh.letters })
+                let points = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let art = ShopPrint(nil,seed:block.seed,ordinal:0)
+                precondition(art.collection == .merchants && art != ShopPrint(nil,seed:block.seed,ordinal:1))
+                let prints = upper.groups.first { $0.slot==CityMesh.shopPrint }!
+                let ids = prints.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                let board = ids.map { points[Int($0)] }.filter { $0[5] < -0.99 }
+                let (size,origin) = art.uv(side:false)
+                precondition(board.count==6 && board.allSatisfy { $0[2] < -1 })
+                precondition(board.map { $0[6] }.min()==origin.x+size.x && board.map { $0[6] }.max()==origin.x)
+                precondition(board.map { $0[7] }.min()==origin.y && board.map { $0[7] }.max()==origin.y+size.y)
+                precondition(ids.count == (level == .close ? 18 : 6))
+                precondition(points.contains { $0[2] < -1 && $0[4] == -1 })
+                precondition(points.contains { $0[2] < -1 && abs($0[3])>0.5 })
+            }
+        }
+        // Five 2.4 m tenants have room for projecting plaques only.
+        var tenants: [UInt8] = [5]
+        for i in 1...5 {
+            tenants += [0,0]
+            withUnsafeBytes(of:Float(i)/5) { tenants.append(contentsOf:$0) }
+        }
+        let narrow = try building(.historic,.retail,shops:tenants,row:[3,3,3,3,3])
+        for detail in [BuildingDetail.close,.flat] {
+            let upper = BuildingGenerator.generate([narrow],detail:detail).upper!
+            let points = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+            let prints = upper.groups.first { $0.slot==CityMesh.shopPrint }!
+            let ids = prints.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+            precondition(ids.count==5*6 && ids.allSatisfy { points[Int($0)][2] < -0.2 })
+            precondition(points.contains { $0[2] < -0.2 && $0[4] == -1 })
+            precondition(points.contains { $0[2] < -0.2 && abs($0[3]) == 1 })
+        }
+        let service = try building(.office,.enclosed,row:[3,30,3])
+        precondition(BuildingGenerator.generate([service],detail:.flat).upper?.groups.contains {
+            $0.slot==CityMesh.guardCap
+        } != true)
+        for layout: UInt8 in [1,2] {
+            let block = try building(.tenement,.retail,opening:layout,openingWidth:layout == 1 ? 4 : 2)
+            let front = block.walls[0].front!
+            let glass = WindowBay.front(front.openings[0],front.lintel).rect
+            for level in [BuildingDetail.close,.flat] {
+                let mesh = BuildingGenerator.generate([block],detail:level)
+                let shell = mesh.shell!
+                let canopy = mesh.upper!.groups.map(\.slot)
+                precondition(canopy.contains(CityMesh.guardCap) == (layout == 1))
+                precondition(canopy.contains(CityMesh.shopPrint) == (layout == 1))
+                precondition(!shell.groups.contains { $0.slot == 5 }, "Transom surround uses opaque door glass")
+                let vertices = shell.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                var area: Float = 0
+                for group in shell.groups where CityMesh.isStorefront(group.slot) || group.slot == block.storefrontWallSlot {
+                    let ids = group.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+                    for i in stride(from:0,to:ids.count,by:3) {
+                        let a = vertices[Int(ids[i])], b = vertices[Int(ids[i+1])], c = vertices[Int(ids[i+2])]
+                        let ab = b-a, ac = c-a
+                        area += abs(ab[0]*ac[1]-ab[1]*ac[0])/2
+                    }
+                }
+                precondition(abs(area+glass.width*glass.height-12*5)<0.001)
+            }
+        }
+        let oldCafe = try building(.historic,.retail,shops:[1,1,0,0,0,128,63])
+        let historicShop = try building(.historic,.retail)
+        for style in [RegionalBuilding.Style.office,.modern] {
+            let entrance = try building(style,.enclosed,opening:13)
+            for detail in [BuildingDetail.close,.flat] {
+                let mesh = BuildingGenerator.generate([entrance],detail:detail)
+                precondition(!mesh.upper!.groups.contains { $0.slot == CityMesh.ochreAwning })
+            }
+        }
+        func checkFacade(_ example: RegionalBuilding,_ image: FacadeImage) {
+            precondition(example.facadeImage == image)
+            precondition(CityMesh.isFittedFacade(image.wallSlot) && CityMesh.isFittedWindow(image.windowSlot))
+            for detail in [BuildingDetail.close,.flat,.skyline] {
+                let geometry = BuildingGenerator.generate([example],detail:detail)
+                let mesh = geometry.shell!
+                let group = mesh.groups.first { $0.slot==image.wallSlot }!
+                if detail != .skyline {
+                    precondition(geometry.upper!.groups.contains { $0.slot==image.windowSlot })
+                }
+                // A two-bay wall must use exactly two columns of the tile,
+                // even on a tower tall enough to repeat it several times.
+                let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                let points = group.indices.withUnsafeBytes { bytes in
+                    bytes.bindMemory(to:UInt32.self).map { vertices[Int($0)] }
+                }
+                let size = Vec(points.map { $0[6] }.max()! - points.map { $0[6] }.min()!,
+                               points.map { $0[7] }.max()! - points.map { $0[7] }.min()!)
+                let span = size*image.fit.grid
+                precondition(abs(span.x-2)<0.001 && abs(span.y-Float(example.floors-1))<0.001)
+            }
+        }
+        var used = Set<FacadeImage>()
+        for style in [RegionalBuilding.Style.tenement,.stucco,.office,.factory,.weathered,.modern,.villa,.historic] {
+            let options = FacadeImage.choices(12+style.rawValue)
+            precondition(Set(options).count == options.count && options.count>=3)
+            for (index,image) in options.enumerated() {
+                let fit = image.fit
+                precondition(fit.left>=0.03 && fit.left<fit.right && fit.head>0 && fit.head<fit.sill && fit.sill<1)
+                let sample = try building(style,.enclosed,seed:UInt8(index*2))
+                precondition(fit.columns>=2 && fit.rows>=4)
+                let wall = sample.walls[0]
+                let opening = wall.window(at:[3,6],plan:sample)!.rect
+                let cell = sample.facadeOrigin(for:image)
+                let bay = ElevationBuilder.FacadeBay(image:image,cell:cell,left:0,pitch:6,
+                                                     bottom:4,top:8,sill:opening.b,head:opening.t)
+                let a = bay.uv(opening.l,opening.t)*fit.grid-cell
+                let b = bay.uv(opening.r,opening.b)*fit.grid-cell
+                precondition(abs(a.x-fit.left)<0.001 && abs(a.y-fit.head)<0.001)
+                precondition(abs(b.x-fit.right)<0.001 && abs(b.y-fit.sill)<0.001)
+                precondition(wall.window(at:[opening.l-0.01,6],plan:sample)==nil)
+                checkFacade(sample,image)
+                used.insert(image)
+            }
+        }
+        for sample in hotels + apartments {
+            checkFacade(sample,sample.facadeImage)
+            used.insert(sample.facadeImage)
+        }
+        precondition(used == Set(FacadeImage.allCases))
+        precondition(historicShop.baseSkyline == CityMesh.historicBrickSkyline)
+        precondition(oldCafe.baseSkyline == historicShop.baseSkyline)
+        precondition(namedHotel.baseSkyline == CityMesh.hotelSkyline)
+        checkFacade(historicShop,.named("dock"))
+        checkFacade(oldCafe,.named("dock"))
+        checkFacade(namedHotel,.named("ivory"))
+        let brickHouse = try building(.tenement,.enclosed,profile:2)
+        precondition(brickHouse.blindWallSlot == CityMesh.brick)
+        precondition(namedHotel.roofDetails?.finish == .zinc)
+        precondition(namedHotel.facade?.shops.first?.kind == .hotel && oldCafe.facade?.shops.first?.kind == .dining)
+        precondition(namedHotel.facadeImage != oldCafe.facadeImage)
+        for detail in [BuildingDetail.close,.flat] {
+            precondition(BuildingGenerator.generate([namedHotel],detail:detail).upper!.groups.contains { $0.slot==CityMesh.blueAwning })
+            let masonry = BuildingGenerator.generate([brickHouse],detail:detail).shell!
+            let slots = masonry.groups.map(\.slot).filter { CityMesh.isStorefront($0) || $0==brickHouse.storefrontWallSlot }
+            precondition(Set(slots) == streetSlots(brickHouse,detail))
+        }
+        for trade in ["Pharmacy","Books","Video"] {
+            let photos = StorefrontPhoto.byTrade[trade.lowercased()]!
+            precondition(photos.count>=2)
+            for i in photos.indices {
+                let tenant: [UInt8] = [1,0,UInt8(trade.utf8.count),0,0,128,63]+Array(trade.utf8)
+                let shop = try building(.tenement,.retail,shops:tenant,seed:UInt8(i*2))
+                let photo = photos[i]
+                precondition(shop.storefrontPhoto(at:0,trade:trade)==photo)
+                for detail in [BuildingDetail.close,.flat,.skyline] {
+                    let model = BuildingGenerator.generate([shop],detail:detail)
+                    let mesh = detail == .skyline ? model.shell! : model.street!
+                    precondition(mesh.groups.contains { $0.slot==photo.slot })
+                }
+            }
+        }
+        let namedCafe = try building(.historic,.retail,shops:[1,1,4,0,0,128,63]+Array("CAFE".utf8))
+        let cafePhoto = namedCafe.storefrontPhoto(at:0,trade:"Cafe")
+        let front = namedCafe.walls[0].front!
+        let opening = WindowBay.front(front.openings[0],front.lintel).rect
+        let (crop,origin) = cafePhoto.uv(.glass,span:[opening.width,opening.height])!
+        for detail in [BuildingDetail.close,.flat] {
+            let model = BuildingGenerator.generate([namedCafe],detail:detail)
+            let panes = model.street!.groups.filter { $0.slot==cafePhoto.slot }
+            precondition(panes.count==1 && panes[0].indices.count==6*4)
+            let colors = model.street!.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
+            let vertices = model.street!.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+            panes[0].indices.withUnsafeBytes { bytes in
+                for index in bytes.bindMemory(to:UInt32.self) {
+                    let light = colors[Int(index)]
+                    let vertex = vertices[Int(index)]
+                    let expected = origin+Vec((vertex[0]-opening.l)/opening.width,(opening.t-vertex[1])/opening.height)*crop
+                    precondition(light.x==light.y && light.x==light.z && (0...1).contains(light.x))
+                    precondition(length(Vec(vertex[6],vertex[7])-expected)<0.0001)
+                }
+            }
+            let lobby = BuildingGenerator.generate([namedHotel],detail:detail)
+            precondition(lobby.street!.groups.contains { $0.slot==namedHotel.storefrontPhoto.slot })
+            let unnamedLobby = try building(.modern,.hotel,opening:13)
+            let entrance = BuildingGenerator.generate([unnamedLobby],detail:detail)
+            precondition(entrance.street!.groups.contains { $0.slot==unnamedLobby.storefrontPhoto.slot })
+            for layout: UInt8 in [30,32] {
+                let factory = try building(.factory,.enclosed,opening:layout)
+                let mesh = BuildingGenerator.generate([factory],detail:detail).shell!
+                let door = factory.walls[0].front!.openings[0]
+                let photos = layout == 30 ? StreetBay.services : StreetBay.shutters
+                let photo = photos[(factory.seed >> 1)%photos.count]
+                let group = mesh.groups.first { $0.slot==photo.slot }!
+                let parts = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                precondition(group.indices.withUnsafeBytes { ids in
+                    ids.bindMemory(to:UInt32.self).contains { i in
+                        let point = parts[Int(i)]
+                        let uv = Vec(point[6],point[7])
+                        return point[0]==door.left && point[1]==door.sill &&
+                            length(uv-(photo.origin+Vec(0,photo.size.y)))<0.0001
+                    }
+                })
+            }
+            let signs = model.upper!.groups.first { $0.slot==CityMesh.shopPrint }!
+            // A full painted sign is one quad at both street distances.
+            // Only the close mesh carries a square badge on each return.
+            precondition(signs.indices.count == (detail == .close ? 3 : 1)*6*4)
+            let signVertices = model.upper!.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+            let ids = signs.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+            let faces = ids.map { signVertices[Int($0)] }
+            let board = faces.filter { -$0[2]>2 }
+            precondition(board.count==6 && board.first![6]>board.last![6])
+            let height = board.map { $0[1] }.max()! - board.map { $0[1] }.min()!
+            let width = board.map { $0[0] }.max()! - board.map { $0[0] }.min()!
+            precondition(height>1 && abs(width/height-312/56.0)<0.01)
+            let nose = signVertices.filter { $0[2] == board[0][2] }
+            precondition(nose.map { $0[0] }.max()! - nose.map { $0[0] }.min()! > 10)
+            precondition(nose.contains { $0[4] == -1 } && nose.contains { $0[4] == 1 })
+            let cafe = namedCafe.facade!.shops[0]
+            let art = ShopPrint(cafe,seed:namedCafe.seed,ordinal:0)
+            precondition(art.badge == .cup && art.collection == .counters)
+            precondition(art != ShopPrint(cafe,seed:namedCafe.seed,ordinal:1))
+            for v in faces {
+                let (size,origin) = art.uv(side:-v[2]<2)
+                precondition((origin.x+size.x...origin.x).contains(v[6]))
+                precondition((origin.y...origin.y+size.y).contains(v[7]))
+            }
+            let home = BuildingGenerator.generate([brickHouse],detail:detail)
+            precondition(home.street!.groups.contains { $0.slot==brickHouse.storefrontPhoto.slot })
+            precondition(home.upper?.groups.contains { $0.slot==CityMesh.guardCap } != true)
+        }
+        let distant = BuildingGenerator.generate([namedCafe],detail:.skyline)
+        precondition(distant.street == nil && distant.upper == nil)
+        precondition(distant.shell!.groups.contains { $0.slot==cafePhoto.slot })
+        let skyline = BuildingGenerator.generate([brickHouse],detail:.skyline).shell!
+        precondition(skyline.groups.contains { $0.slot==FacadeImage.named("terrace").wallSlot })
+        for level in [BuildingDetail.close,.flat,.skyline] {
+            let mesh = BuildingGenerator.generate([plan],detail:level).shell!
+            let v = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:Float.self)) }
+            let colors = mesh.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
+            let ids = mesh.groups.filter {
+                CityMesh.isStorefront($0.slot) || CityMesh.isFittedFacade($0.slot) || $0.slot==plan.storefrontWallSlot
+            }.flatMap {
+                $0.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+            }
+            for i in ids {
+                let c = colors[Int(i)]
+                precondition(c.x==c.y && c.y==c.z && c.w==1)
+            }
+            // In the facade plane, use CityTriangle to interpolate visibility as height.
+            func sample(_ i: Int) -> SIMD3<Float> {
+                let j = Int(ids[i])
+                return [v[8*j],colors[j].x,v[8*j+1]]
+            }
+            func light(_ x: Float,_ y: Float) -> Float {
+                for i in stride(from:0,to:ids.count,by:3) {
+                    let tri = CityTriangle(a:sample(i),b:sample(i+1),c:sample(i+2))
+                    if let value = tri.height(at:[x,y]) { return value }
+                }
+                preconditionFailure("Missing wall at \(x), \(y)")
+            }
+            if level == .close {
+                precondition(light(3,7.8)>0.95, "Removed cornice still shades the wall")
+                precondition(light(3,3.9)>0.95 && light(9,3.9)>0.95, "Removed balconies still shade the wall")
+                precondition(light(9,0.05)<0.75 && light(9,0.85)>0.95, "Lost pavement contact")
+            } else {
+                precondition(light(3,7.8)>0.95 && light(3,3.9)>0.95, "Absent ledges still shade the wall")
+            }
+        }
+    }
+
+    private static func checkStreetBays() {
+        let shops = StorefrontPhoto.street.map(\.slot)
+        let doors = StreetBay.shutters + StreetBay.services
+        let slots = shops + doors.map(\.slot)
+        precondition(slots.sorted() == Array(CityMesh.bayStart..<CityMesh.panelStart))
+        for door in doors {
+            let bay = ArchitectureCatalog.shared.bays[door.slot-CityMesh.bayStart]
+            let box = bay.opening ?? [0,0,bay.size.x,bay.size.y]
+            for uv in [door.origin,door.origin+door.size] {
+                let p = uv*bay.size
+                precondition(p.x>box.x && p.x<box.z && p.y>box.y && p.y<box.w)
+            }
+        }
+        precondition(!shops.isEmpty && !StreetBay.shutters.isEmpty && !StreetBay.services.isEmpty)
+    }
+
+    static func checkGeometry() throws {
+        precondition(RegionalBuilding.Use(rawValue:5) == nil)
+        precondition(RegionalBuilding.Use(rawValue:6) == .hotel)
+        try checkWallContacts()
+        checkStreetBays()
+        try checkStreetPrints()
+        // The same distance either side of a turn must not churn geometry.
+        let approach: [Float] = [250,140,60,48,60,95,170,210]
+        var level = BuildingDetail.skyline
+        let levels = approach.map { d in
+            level = level.level(distance:d)
+            return level
+        }
+        precondition(levels == [.skyline,.flat,.flat,.close,.close,.flat,.flat,.skyline])
+        print("PASS: wall contacts, street bays, storefronts and detail transitions.")
+    }
+
+    static func check() throws {
+        let map = CityMap.shared
+        let world = try World(content:HarborData.missions())
+        precondition(world.layout.city == .smena && map.elevatedRail != nil)
+        precondition(world.clear(world.player.position,radius:0.38))
+        precondition(!world.npcs.isEmpty && !world.cars.isEmpty && map.routes.parked.count>100)
+        precondition(!map.routes.signals.isEmpty && !map.routes.crossings.isEmpty)
+        for key in [44,55,56] {
+            let ground = try map.archive.mesh(key,.base)
+            precondition(ground != nil)
+            let plans = try map.architecture.plans(key).filter { !$0.use.open }
+            precondition(!plans.isEmpty && plans.allSatisfy { !$0.roof.isEmpty && $0.roof.count%3==0 })
+            _ = checkShopShutters(plans)
+            let sample = Array(plans.prefix(12))
+            let close = BuildingGenerator.generate(sample,detail:.close)
+            let flat = BuildingGenerator.generate(sample,detail:.flat)
+            let skyline = BuildingGenerator.generate(sample,detail:.skyline)
+            precondition(skyline.street == nil && skyline.upper == nil)
+            for mesh in [close.shell,flat.shell,skyline.shell] {
+                precondition(mesh!.groups.allSatisfy { (0..<CityMesh.materialCount).contains($0.slot) })
+            }
+            precondition(flat.upper!.groups.contains { CityMesh.isFittedWindow($0.slot) })
+            precondition(close.upper!.groups.contains { $0.slot==45 })
+            precondition(flat.upper!.groups.reduce(0) { $0+$1.indices.count } <
+                         close.upper!.groups.reduce(0) { $0+$1.indices.count })
+        }
+        try InteriorTests.check()
+        try PlacementTests.check()
+        print("PASS: generated buildings, glazing and three levels of detail.")
+    }
+}

@@ -40,8 +40,6 @@ def selections(facades):
         'tower': 'ivory blinds ribbon dock buff limestone jade inlay alabaster azure granite',
         'apartments': 'gallery loggia terrace balcony pebble slate court ochre whitewash oxide concrete',
         'brick': 'dock terrace court claret slate gallery ochre balcony',
-        'stone': 'buff cream limestone alabaster ivory granite jade',
-        'historicStone': 'buff limestone alabaster ivory jade',
     }
     finishes['hotel'] = finishes['tower'] + ' cream claret'
     groups.update({key:[name+'-facade' for name in names.split()] for key,names in finishes.items()})

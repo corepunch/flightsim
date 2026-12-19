@@ -11,63 +11,52 @@ make tvos-device GAME=HarborDistrict
 
 **Mac:** Click the game view for mouse-look; Escape releases the cursor.
 WASD moves on foot and drives on the road. Press Space to jump while standing
-or moving. Return interacts and boards/exits. T opens photo mode, where
+or moving. Face a window within arm’s reach and left-click to punch it.
+A car impact above 4 m/s can also break the glass. The frame stays solid
+and each broken pane stays broken until you restart. Return interacts and boards/exits. T opens photo mode, where
 Space takes the picture. The arrows do not rotate the
-camera. In the trainer, W/S pitch, A/D turn, and ↑/↓ operate throttle/brake.
-**Gamepad:** left stick moves/steers/pitches, right stick looks, A interacts,
-RT/LT accelerate/brake, Y opens photo mode and X takes a picture. You must
-land and stop before stepping out of the aircraft.
+camera.
 
-Take Sweeney Street north and stop at the beach boulevard.
-Press Return (A on a controller) to leave the car. White circles on the
-coastal map mark six beaches and a white square marks your parked car.
-Walk into the sea to swim, release movement to float, and head back to
-shallow water to walk again. On dry sand, Return or A lets you sit or
-stand. Moving also gets you up. See [coastal art sources](STREETS.md#coast).
+On a gamepad the left stick moves or steers, the right stick looks, A interacts,
+RT/LT accelerate and brake, Y opens photo mode and X punches or takes a picture.
 
-Follow the north boulevard east to Headland Bridge. The route crosses
-the island between two picnic stops and returns to the quay over Breakwater
-Bridge. Turn east on the island for Estuary Bridge and the mainland highway. See the [road workflow](STREETS.md) and
-[waterfront comparison maps](Tools/WATERFRONT-MAPS.md).
+## Port Smena
 
-At the north beach the short pier west of the center street serves a
-motorboat. The longer pier to the east serves an 88 m passenger ship.
-Cyan marks on the coastal map show vessels. Approach from a pier or
-swim alongside and press Return (A) to take the helm. W/S or RT/LT
-control forward and reverse, A/D or the left stick steer. Release the
-throttle to slow down. Press Return (A) once stopped to step onto a
-nearby pier or swim. Speeds at sea are displayed in knots.
+Run [Play-Smena.command](Play-Smena.command) on Mac or open the built app.
+Start on Market Street next to a parked car. Press Return to board, accelerate
+with W and steer with A and D. Brake with S and press Return at rest to get out.
+Follow Central south to the elevated trains on Union. Three stations span
+the district. Garage shutters rise as you approach the entrance.
 
-Walk through the open doorways of the 30 terrace and apartment buildings
-to explore their furnished ground floors. The green dollar marker identifies
-Harbor Bank beside the Mariner cinema. Approach on foot to see the two
-thieves enter, collect the cash and flee. The scene runs independently of
-missions and resets after the thieves have left and you move away.
-See [ship paint and street art](STREETS.md#ship-paint-and-street-art).
+The [district plan](Maps/Smena.json) covers one square kilometre.
+See [street authoring](STREETS.md) to edit the terrain, roads, paths,
+buildings, parks and railway.
 
-Play the opening beats of *Give Me Liberty* and *Luigi’s Girls* in an original
-district with simple pedestrian and traffic routes. The trainer is at the
-airstrip along the western map edge. The simulator owns a single persistent
-city in memory; entering or exiting a vehicle changes the controlled actor,
-not the scene or mission state. The airframe taxis and lands in the city
-model, then delegates airborne motion to the shared FlightSim `ShipMove`
-through `Swift/FlightBridge.h`. The two missions remain JSON events separate
-from rendering. No GTA III assets or script payloads are bundled.
+## Checks and quests
 
 [Write a custom quest in JavaScript](QUESTS.md) and try it on Mac without
 rebuilding the game. The runtime reads the validated JSON output, not scripts.
 
 ```sh
+make terrain-assets GAME=HarborDistrict
 Games/HarborDistrict/Tests/check.sh
 ```
 
-Includes an input-driven mission/vehicle roundtrip and an independent aircraft
-circuit over the city. tvOS compilation is not a physical Apple TV performance
-test; installing the unique prototype bundle needs a matching development
-profile. The build targets do not submit anything to Apple.
+The headless checks need access to a Metal device for SceneKit vehicle physics.
+If a sandbox hides the device, run the checks from a local Mac terminal.
+The checks cover the street network, buildings, player movement,
+vehicle handling, traffic and mission objectives.
 
 [Architecture review and re3 comparison](ARCHITECTURE.md) covers pedestrian
 states, motion sets, city placement, renderer ownership and priorities.
+
+## Local maps
+
+The Mac option `+set cl_harborMap /path/to/map` loads a local district
+at startup. Supply the compiled district, map images, `missions.json` and
+`layout.json` in that directory. The layout names the city (`Smena`),
+supplies attribution in `credit` and gives the player's `position` and `yaw`
+in `player`. See [the map workflow](STREETS.md).
 
 ## Art rules
 
@@ -81,7 +70,7 @@ states, motion sets, city placement, renderer ownership and priorities.
 - **Use scripts to build and convert assets.** Harbor's model pipeline
   must not require Blender or ship editable DCC assets. Keep source
   photos, reference models, and authoring scripts outside runtime data.
-- **Build street props and furniture as [Scener prefabs](Tools/STREET_PROPS.md).**
+- **Build street props and furniture as [Scener prefabs](Tools/Props/STREET_PROPS.md).**
   Keep metric UVs for the entire model, including decorative lettering.
   Map shared full-colour materials at 160 texels per metre. Repeat grain along
   boards. Pack printed graphics once across both levels of detail. Reserve
@@ -90,13 +79,13 @@ states, motion sets, city placement, renderer ownership and priorities.
   and other surface lettering, rasterize the type at its final size inside
   the existing UVs. Preserve the font's proportions and spacing. Never
   enlarge a tiny bitmap alphabet to fill a panel. Follow the
-  [printed texture workflow](Tools/STREET_PROPS.md#printed-text-on-models)
+  [printed texture workflow](Tools/Props/STREET_PROPS.md#printed-text-on-models)
   and check the baked text in the game camera.
 - **Use verified CC0 photographic textures for environments.** No generated art, painted
   swatches, procedural bricks, fake window atlases, or texture generators
   in code, including for alley walls, generic buildings and distant LODs.
   Exceptions cover the approved 32-room projection sheet and the procedural
-  finishes on the [street and furniture kit](Tools/STREET_PROPS.md).
+  finishes on the [street and furniture kit](Tools/Props/STREET_PROPS.md).
   Missing photos are asset errors, not an invitation to draw a replacement.
   Record source, author and license in [FACADES.md](FACADES.md) or
   [STREETS.md](STREETS.md). Offline cropping, rectification, grading, UV
@@ -120,46 +109,6 @@ states, motion sets, city placement, renderer ownership and priorities.
 
 ## City geometry
 
-[Building Harbor District](CITY_GUIDE.md) collects the design decisions,
-an example storefront, visual troubleshooting and checks for changes.
-
-[The façade workflow](FACADE_WORKFLOW.md) explains how Mercer was built and
-how to make the next building without repeating its photograph.
-
-[Mercer streets](STREETS.md) documents the first detailed block, its data
-model, and what the original GTA III road meshes actually do.
-
-[The district](Data/district.json) places 59 buildings from
-[46 reusable definitions](Data/buildings.json) across 14 street blocks
-and six building types. Terraces, apartment courts, the theatre plaza,
-the clinic, and freight yards have their own frontage and roof rhythm.
-Frontages follow the roads. The renderer, map and collision system share
-one resolved layout. Two adjacent 750 m navigation cells connect the
-waterfront to the through roads.
-
-[One plan](Swift/BuildingPlan.swift) supplies the roof and elevations of
-each building. Measured and regularly spaced windows share a single opening
-builder, room batch and reflective glass material. Both tiers retain the
-recesses, rooms and ambient occlusion. The close tier adds frame relief,
-sill returns and selected decorative doors. The switch uses a 38 m entry
-and 46 m exit threshold. All new rooms are visual. The existing playable
-ground floors keep their entrances and collision. See [materials and room
-projection](FACADES.md#one-building-plan).
-
-Mercer Deli and East Port Freight also have [photo-led façades](FACADES.md),
-with a walk-in vestibule and a modeled fire escape at street level.
-
-The city checks enforce deterministic output, named business anchors, a
-fixed lot budget, and open streets, pedestrian loops, and alleys. The
-mission and flight regressions run against the same authored layout.
-
-[Aftershock on Spawn](https://www.spawn.co/@mattshumer/aftershock) was the
-visual reference for distinctive landmarks and layered street façades, not a
-source of code or assets. Its creator [describes a remix workflow using
-`maps.md`](https://x.com/mattshumer_/status/2131556589286924576), but the
-public project page does not include that guide, and anonymous access to the
-project's published Git URL requires authentication. Harbor does not implement building destruction.
-The renderer is validated on Mac; these distances are not yet a physical
-Apple TV frame-time budget.
-
-[Vehicle asset pipeline](VEHICLES.md) documents the geometry-first sedan, paint variants, and LOD checks.
+See the [city guide](CITY_GUIDE.md), [facade workflow](FACADE_WORKFLOW.md)
+and [photo sources](FACADES.md). The [vehicle asset pipeline](VEHICLES.md)
+documents the sedan, paint variants and detail checks.

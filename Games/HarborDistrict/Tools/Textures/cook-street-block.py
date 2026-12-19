@@ -66,17 +66,6 @@ def cook(source,out):
             delta=(blurred.getpixel((x,y))-128)*.19
             stamp.putpixel((x,y),tuple(round(c+delta) for c in color)+(alpha,))
     stamp.save(out/'white.png',optimize=True)
-    grate=Image.new("RGBA",(192,192))
-    for y in range(192):
-        for x in range(192):
-            edge=min(x,191-x,y,191-y)
-            # Recessed open slots and a dirty iron rim, with the original
-            # asphalt-derived grain varied across the casting.
-            slot=19<x<173 and 15<y<177 and (y+4)%19<8
-            base=23 if slot else (85 if 3<edge<12 else 61)
-            value=round(base+(grain.getpixel((x,y))-128)*.10)
-            grate.putpixel((x,y),(value, value, max(0,value-2), max(0,min(255,edge*92))))
-    grate.save(out/'drain.png',optimize=True)
 
     for name,color,opacity in [('dust',(60,48,38),105),('repair',(35,39,41),155)]:
         for y in range(192):

@@ -100,7 +100,7 @@ enum GlassTests {
         let b = plan.floorBase(1)+0.2
         let rect = WindowBay.Rect(l:0,r:1.2,b:b,t:b+2)
         for depth: Float in [0,1] {
-            let bay = WindowBay(rect:rect,depth:depth,french:true)
+            let bay = WindowBay(rect:rect,depth:depth)
             let inset = bay.inset(plan.style,ground:false)
             let span = inset>0 ? Vec(rect.width,rect.height)/inset : .zero
             for level in [BuildingDetail.close,.flat] {
@@ -140,7 +140,7 @@ enum GlassTests {
                     // Opposite winding puts the inner vertices last on the left and first on the right.
                     precondition(colors[3].x < colors[0].x && colors[4].x < colors[7].x)
                     let front = builder.shade([rect.l,rect.t,0],[0,-1,0])
-                    precondition(abs(colors[9].x-front*ElevationBuilder.lintelLight)<0.0001)
+                    precondition(abs(colors[9].x-front)<0.0001)
                     precondition(colors[8].x < colors[9].x)
                 }
                 // Every remaining fragment samples the original sheet at its wall position.

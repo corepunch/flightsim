@@ -136,8 +136,6 @@
     {"use": "tower", "names": ["ivory-facade", "blinds-facade", "ribbon-facade", "dock-facade", "buff-facade", "limestone-facade", "jade-facade", "inlay-facade", "alabaster-facade", "azure-facade", "granite-facade"]},
     {"use": "apartments", "names": ["gallery-facade", "loggia-facade", "terrace-facade", "balcony-facade", "pebble-facade", "slate-facade", "court-facade", "ochre-facade", "whitewash-facade", "oxide-facade", "concrete-facade"]},
     {"use": "brick", "names": ["dock-facade", "terrace-facade", "court-facade", "claret-facade", "slate-facade", "gallery-facade", "ochre-facade", "balcony-facade"]},
-    {"use": "stone", "names": ["buff-facade", "cream-facade", "limestone-facade", "alabaster-facade", "ivory-facade", "granite-facade", "jade-facade"]},
-    {"use": "historicStone", "names": ["buff-facade", "limestone-facade", "alabaster-facade", "ivory-facade", "jade-facade"]},
     {"use": "hotel", "names": ["ivory-facade", "blinds-facade", "ribbon-facade", "dock-facade", "buff-facade", "limestone-facade", "jade-facade", "inlay-facade", "alabaster-facade", "azure-facade", "granite-facade", "cream-facade", "claret-facade"]}
   ]
 }

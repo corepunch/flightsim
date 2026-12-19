@@ -35,48 +35,28 @@ import Darwin
         let renderer = SCNRenderer(device:device,options:nil)
         renderer.isPlaying = true
 
-        let world = try World(content:Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json")))
+        let world = try World(content:HarborData.missions())
         let cityRenderer = CityRenderer(world:world)
         renderer.scene = cityRenderer.scene
         renderer.pointOfView = cityRenderer.camera
 
-        var extraScenery = [CityScenery]()
-        if options.expanded {
-            // Copies touch at the authored city's 240 m bounds. Each gets its
-            // own generated SceneKit nodes and meshes; cached image contents may be shared.
-            for offset in [Vec(240,0),Vec(0,240),Vec(240,240)] {
-                let scenery = CityScenery(world.city)
-                scenery.node.simdPosition = [offset.x,0,offset.y]
-                cityRenderer.scene.rootNode.addChildNode(scenery.node)
-                extraScenery.append(scenery)
-            }
-        }
-
         let routes = [
-            Route(name:"street-Mercer",points:[
-                Shot(eye:[-6.7,1.85,-17],target:[-7.1,1,-11.85]),
-                Shot(eye:[-6.7,1.85,-10],target:[-9,1,-11.85]),
-                Shot(eye:[-6.7,1.85,-17],target:[-7.1,1,-11.85])],elevated:false),
-            Route(name:"street-clinic",points:[
-                Shot(eye:[63,1.85,-54.7],target:[63,2,-63]),
-                Shot(eye:[69,1.85,-54.7],target:[64,2,-63]),
-                Shot(eye:[63,1.85,-54.7],target:[63,2,-63])],elevated:false),
-            Route(name:"high-speed-flyover",points:[
-                Shot(eye:[-109,60,90],target:[-90,35,30]),
-                Shot(eye:[-82,72,30],target:[-45,52,-12]),
-                Shot(eye:[-35,85,-12],target:[5,65,-40]),
-                Shot(eye:[42,80,-67],target:[60,60,-78]),
-                Shot(eye:[78,65,-84],target:[64,45,-62])],elevated:true),
+            Route(name:"central",points:[
+                Shot(eye:[-120,2,65],target:[-120,5,0]),
+                Shot(eye:[-120,2,15],target:[-120,5,-45])],elevated:false),
+            Route(name:"union",points:[
+                Shot(eye:[-100,2.4,2],target:[-40,6,0]),
+                Shot(eye:[-30,2.4,2],target:[30,6,0])],elevated:false),
+            Route(name:"district-overhead",points:[
+                Shot(eye:[390,165,25],target:[200,0,10]),
+                Shot(eye:[120,180,-150],target:[-60,5,-270]),
+                Shot(eye:[-210,190,-350],target:[-370,5,-430])],elevated:true)
         ]
-
-        print("CityProfile: renderer=production CityRenderer + CityScenery; target=\(Int(options.size.width))x\(Int(options.size.height)) Metal BGRA8; warmup=\(warmupFrames); samples=\(options.frames); copies=\(extraScenery.count + 1)")
-        print("Notes: Mercer and clinic shots use sidewalk camera positions aimed at their buildings; flyover is a high-speed camera path at 60–85 m. World simulation is not advanced. Expanded copies instantiate separate scenery nodes/meshes while image caches may share resources; this is a scenery scale comparison, not four independent worlds.")
-
         var sceneTime = 0.0
         for route in routes {
             let updates = try run(route:route,frames:options.frames,world:world,view:cityRenderer,
                                   renderer:renderer,queue:commandQueue,descriptor:descriptor,
-                                  texture:texture,extraScenery:extraScenery,size:options.size,sceneTime:&sceneTime)
+                                  texture:texture,size:options.size,sceneTime:&sceneTime)
             print(String(format:"route=%@ update_ms p50=%.3f p95=%.3f render_ms p50=%.3f p95=%.3f resident_MiB start=%.1f peak=%.1f end=%.1f",
                          route.name,percentile(updates.update,0.50),percentile(updates.update,0.95),
                          percentile(updates.render,0.50),percentile(updates.render,0.95),
@@ -86,7 +66,7 @@ import Darwin
 
     static func run(route:Route,frames:Int,world:World,view:CityRenderer,renderer:SCNRenderer,
                     queue:MTLCommandQueue,descriptor:MTLRenderPassDescriptor,texture:MTLTexture,
-                    extraScenery:[CityScenery],size:CGSize,sceneTime:inout Double) throws -> (update:[Double],render:[Double],memoryStart:Double,memoryPeak:Double,memoryEnd:Double) {
+                    size:CGSize,sceneTime:inout Double) throws -> (update:[Double],render:[Double],memoryStart:Double,memoryPeak:Double,memoryEnd:Double) {
         let start = residentMiB()
         var peak = start
         var updateTimes = [Double](), renderTimes = [Double]()
@@ -108,9 +88,6 @@ import Darwin
                 world.photoMode = route.elevated
                 let t0 = DispatchTime.now().uptimeNanoseconds
                 view.update(world:world,dt:tick,viewport:size,cameraPose:poseNode.simdTransform)
-                for scenery in extraScenery {
-                    scenery.update(forCamera:view.camera,viewport:size,time:frameTime)
-                }
                 let t1 = DispatchTime.now().uptimeNanoseconds
                 guard let command = queue.makeCommandBuffer() else { throw ProfileError.commandBuffer }
                 renderer.render(atTime:frameTime,viewport:CGRect(origin:.zero,size:size),
@@ -180,12 +157,10 @@ import Darwin
     struct Options {
         let frames:Int
         let size:CGSize
-        let expanded:Bool
         init(_ args:[String]) throws {
-            var frames = defaultFrames, size = defaultSize, expanded = false, i = 0
+            var frames = defaultFrames, size = defaultSize, i = 0
             while i < args.count {
                 switch args[i] {
-                case "--expanded": expanded = true; i += 1
                 case "--frames":
                     guard i+1 < args.count,let n=Int(args[i+1]),(30...maximumFrames).contains(n) else { throw Usage.error }
                     frames=n; i += 2
@@ -198,7 +173,7 @@ import Darwin
                 default: throw Usage.error
                 }
             }
-            self.frames=frames; self.size=size; self.expanded=expanded
+            self.frames=frames; self.size=size
         }
     }
     enum Usage:Error { case error }

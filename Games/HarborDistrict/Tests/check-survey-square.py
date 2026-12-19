@@ -1,0 +1,375 @@
+"""Small offline geometry checks for authored districts."""
+from pathlib import Path
+import struct
+import sys
+import zlib
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'Tools'))
+import numpy as np
+import shapely as geo
+from city.buildings.garages import Bay, garage_bays, open_walls
+from city.buildings.premises import Premises, premises, storefront
+from city.buildings.facades import DistrictBuildings
+from city.district import buildings, streets, terrain
+from city.output import write_props
+from city.play import Streets, start_car
+from city.traffic.parking import occupied_parking, parking
+from city.traffic.rail import elevated_line, portals
+from city.streets.fixtures import bench_variant, inventory, shelters
+from city.streets.surfaces import finishes, paths
+from city.streets.driveways import driveway_ramps
+from city.survey import Survey
+from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS
+from city.terrain.mesh import WALK, pavement, ramp_rise
+from city.traffic.routes import Lane, directions, walks, through_flows
+from city.traffic.signals import signals
+
+
+def sample(*,roads=(),walks=(),crossings=(),parking=()):
+    return Streets(Survey(),[],geo.union_all([g for g,_ in roads]),
+                   geo.union_all([g for g,_ in walks]),crossings,parking)
+
+
+class DistrictChecks(unittest.TestCase):
+    def test_retail_uses_the_door_wall(self):
+        road = geo.box(-100,-5,100,5)
+        walk = geo.box(-100,5,100,10)
+        streets = [(geo.LineString([(-100,0),(100,0)]),{})]
+        for width in (20,36):
+            survey = Survey()
+            plan = dict(seed=1,buildings=[dict(box=[0,10,width,30],floors=4,use='retail')])
+            buildings(plan,survey,streets,road,walk)
+            door, = survey.main_doors
+            tenant, = survey.uses
+            self.assertEqual(door,(width/2,10))
+            self.assertAlmostEqual(tenant[0].distance(geo.Point(door)),.25)
+            self.assertTrue(survey.footprints.geometries[0].contains(tenant[0]))
+
+    def test_sloping_ground_and_raised_pavement(self):
+        city = terrain([[0,10],[20,30]])
+        self.assertEqual(city.field.shape,(201,201))
+        self.assertEqual(city.elevation([0,0]),15)
+        with tempfile.TemporaryDirectory() as tmp:
+            props = [(6,-250,.13,250,0,1,1),(1,250,0,-250,0,1,0)]
+            write_props(Path(tmp),props,[],geo.Polygon(),[],city)
+            data = (Path(tmp)/'world.bin').read_bytes()
+            for i,height in enumerate((17.63,12.5)):
+                self.assertAlmostEqual(struct.unpack_from('<f',data,20+25*i)[0],height,places=5)
+
+    def test_roads_paths_and_stations(self):
+        profile = dict(width=12,speed=40,lanes=2,sidewalks=[4,6])
+        metro = dict(road='A',height=7,headway=60,speed=9,stations=[dict(name='West',at=50)])
+        plan = dict(profiles={'main':profile},metro=metro,
+                    roads=[dict(name='A',profile='main',points=[[-120,0],[120,0]]),
+                           dict(name='B',profile='main',points=[[0,-80],[0,80]])],
+                    paths=[dict(width=3,points=[[50,0],[50,45]])])
+        lines,road,walk,trails,_,_,rail = streets(plan,Survey())
+        self.assertEqual(len(lines),4)
+        self.assertEqual(road.intersection(walk).area,0)
+        self.assertTrue(walk.covers(geo.box(-90,-10,-20,-6)))
+        self.assertTrue(walk.covers(geo.box(20,6,90,12)))
+        self.assertFalse(walk.contains(geo.Point(20,-11)))
+        self.assertTrue(walk.covers(trails) and trails.covers(geo.Point(50,40)))
+        with tempfile.TemporaryDirectory() as tmp:
+            tracks,feet,_ = elevated_line(Path(tmp),rail,road,walk,[],[])
+            self.assertEqual(len(tracks),2)
+            self.assertTrue(len(feet)>4 and all(foot.disjoint(road) for foot in feet))
+            # A stair may miss the shutter itself but obstruct the car at the curb.
+            for x in (-76,-64):
+                bay = Bay(np.array([x,12]),np.array([0,1]),False)
+                with self.assertRaisesRegex(ValueError,'sidewalks'):
+                    elevated_line(Path(tmp),rail,road,walk,[],[bay])
+            metro['stations'][0]['at'] = 120
+            with self.assertRaisesRegex(ValueError,'sidewalks'):
+                elevated_line(Path(tmp),rail,road,walk,[],[])
+
+    def test_through_traffic_requires_continuous_asphalt(self):
+        road = geo.box(-500,-4,500,4)
+        edges = [Lane(geo.LineString([(-500*d,0),(500*d,0)]),'Main',offset,10,0,True)
+                 for d,offset in directions(0,2,7)]
+        routes = through_flows(edges,road,geo.Polygon())
+        self.assertEqual(len(routes),2)
+        for route in routes:
+            start,end = route['points'][0],route['points'][-1]
+            self.assertGreater((end[0]-start[0])*start[1],0)
+        self.assertFalse(through_flows(edges,road.difference(geo.box(-10,-5,10,5)),geo.Polygon()))
+
+    def test_transit_shelter_needs_its_own_surveyed_footprint(self):
+        stop = dict(highway='bus_stop',shelter='yes')
+        survey = SimpleNamespace(controls=[(1,geo.Point(0,2),stop)],shelters=[])
+        square = SimpleNamespace(road=geo.box(-10,-8,10,0),walk=geo.box(-10,0,10,4),survey=survey)
+        self.assertFalse(list(shelters(square,geo.STRtree([]))))
+        survey.shelters.append((geo.box(-2,1,2,3),{}))
+        item, = shelters(square,geo.STRtree([]))
+        self.assertEqual(item['size'],(4,2))
+        np.testing.assert_allclose(item['point'],(0,2.94))
+        self.assertFalse(list(shelters(square,geo.STRtree([geo.Point(1,1)]))))
+        self.assertEqual(bench_variant(dict(material='stone',backrest='no')),5)
+
+    def test_bollards_use_district_points_and_clear_the_road(self):
+        road,walk = geo.box(-8,-20,0,20),geo.box(0,-20,4,20)
+        square = sample(roads=[(road,{})],walks=[(walk,{})])
+        square.streets = [(geo.LineString([(-4,-20),(-4,20)]),{})]
+        square.survey.obstacles = [(geo.Point(x,5),{}) for x in (0,1,3)]
+        props = list(inventory(square,[]))
+        self.assertEqual([(p['kind'],p['point']) for p in props],
+                         [('bollard',(1,5)),('bollard',(3,5))])
+
+    def test_surveyed_kerb_and_pavement(self):
+        road,walk = geo.box(-8,-20,0,20),geo.box(0,-20,4,20)
+        line = geo.LineString([(2,0),(2,8)])
+        survey = SimpleNamespace(ways=[(1,line,dict(highway='footway',surface='asphalt'))],
+                                 kerbs=[(geo.Point(.1,2),dict(kerb='lowered')),
+                                        (geo.Point(3,3),dict(kerb='flush'))])
+        ramp, = driveway_ramps(road,walk,survey)
+        self.assertEqual(tuple(ramp[:2]),(0,2))
+        surfaces = list(finishes([(walk,{})],paths(survey),WALK))
+        asphalt = geo.union_all([g for g,k in surfaces if k==WALK_ASPHALT])
+        self.assertTrue(asphalt.equals(geo.box(0,0,4,8)))
+        self.assertTrue(geo.union_all([g for g,k in surfaces if k==WALK]).equals(walk.difference(asphalt)))
+
+    def test_local_finish_stops_at_untagged_frontage(self):
+        walk = geo.box(0,0,30,40).difference(geo.box(4,4,26,36))
+        sidewalk = dict(highway='footway',footway='sidewalk')
+        survey = SimpleNamespace(ways=[
+            (1,geo.LineString([(2,4),(2,36)]),dict(sidewalk,surface='paving_stones')),
+            (2,geo.LineString([(2,36),(28,36)]),sidewalk),
+            (3,geo.LineString([(28,36),(28,4)]),sidewalk),
+            (4,geo.LineString([(8,2),(22,2)]),dict(sidewalk,surface='asphalt',width='2')),
+        ])
+        result = list(finishes([(walk,{})],paths(survey),WALK))
+        def area(kind):
+            return geo.union_all([g for g,k in result if k==kind])
+        self.assertTrue(area(WALK_PAVERS).equals(geo.box(0,4,4,36)))
+        self.assertTrue(area(WALK_ASPHALT).equals(geo.box(8,1,22,3)))
+        self.assertTrue(area(WALK).covers(geo.box(26,0,30,40)))
+        self.assertTrue(geo.union_all([g for g,_ in result]).equals(walk))
+        self.assertAlmostEqual(sum(g.area for g,_ in result),walk.area)
+
+    def test_conflicting_footways_only_cancel_the_overlap(self):
+        walk = geo.box(0,0,20,4)
+        lines = [(geo.LineString([(0,2),(12,2)]),dict(surface='paving_stones')),
+                 (geo.LineString([(8,2),(20,2)]),dict(surface='asphalt'))]
+        for order in (lines,lines[::-1]):
+            patches = dict((k,g) for g,k in finishes([(walk,{})],order,WALK))
+            self.assertTrue(patches[WALK].equals(geo.box(8,0,12,4)))
+            self.assertTrue(patches[WALK_PAVERS].equals(geo.box(0,0,8,4)))
+            self.assertTrue(patches[WALK_ASPHALT].equals(geo.box(12,0,20,4)))
+
+    def test_openings_preserve_the_divider_and_upper_wall(self):
+        road = geo.box(6,-10,15,10)
+        walk = geo.box(0,-10,6,10)
+        buildings = [(geo.box(-13,-10,0,10),24,0)]
+        tags = dict(highway='service',oneway='yes')
+        lanes = [(1,geo.LineString([(10,-2),(0,-2)]),tags),
+                 (2,geo.LineString([(0,2),(10,2)]),tags),
+                 (3,geo.LineString([(10,6),(0,6)]),tags)]
+        nodes = [(geo.Point(0,z),dict(amenity='parking_entrance')) for z in (-2,2)]
+        survey = SimpleNamespace(uses=nodes,ways=lanes)
+        bays = garage_bays(survey,road,walk,buildings)
+        self.assertFalse(garage_bays(survey,road,walk,[(geo.box(-4,-10,0,10),24,0)]))
+        self.assertFalse(garage_bays(survey,road,walk,[]))
+        self.assertEqual([bay.exit for bay in bays],[False,True])
+        cut = geo.union_all([bay.footprint() for bay in bays])
+        a,b = np.array([0,5]),np.array([0,-5])
+        walls,upper = open_walls([(a,b,-1,True)],[],24,cut)
+        self.assertEqual((len(walls),len(upper)),(3,2))
+        self.assertTrue(all(p[1]>q[1] for p,q,_,_ in walls+upper))
+        self.assertTrue(all(lo==Bay.lintel and hi==24 for _,_,lo,hi in upper))
+        self.assertAlmostEqual(sum(np.linalg.norm(p-q) for p,q,_,_ in walls),10-2*Bay.width,places=5)
+        self.assertFalse(cut.covers(geo.Point(-2,0)))
+
+    def test_parking_node_and_lane_are_both_required(self):
+        road,walk = geo.box(-10,-5,0,5),geo.box(0,-5,5,5)
+        wall = geo.box(5,-5,25,5)
+        line = geo.LineString([(-5,0),(5,0)])
+        tags = dict(highway='service')
+        node = dict(amenity='parking_entrance')
+        survey = SimpleNamespace(uses=[(geo.Point(5,0),node)],ways=[(92,line,tags)],
+                                 footprints=geo.STRtree([wall]))
+        def match(buildings):
+            return garage_bays(survey,road,walk,buildings)
+        bay, = match([(wall,15,0)])
+        self.assertIsNone(bay.exit)
+        np.testing.assert_allclose(bay.inward,[1,0])
+        self.assertFalse(match([]))
+        node['parking'] = 'underground'
+        self.assertEqual(len(match([])),1)
+        node.update(maxheight="6'10\"",access="private")
+        restricted, = match([])
+        self.assertAlmostEqual(restricted.max_height,2.0828)
+        self.assertEqual(restricted.access,"private")
+        ramp, = driveway_ramps(road,walk,survey)
+        np.testing.assert_allclose(ramp,(0,0,1,0,1.5))
+        node['parking'] = 'surface'
+        np.testing.assert_allclose(driveway_ramps(road,walk,survey),[ramp])
+        self.assertFalse(match([(wall,15,0)]))
+        node.pop('parking')
+        tags['tunnel'] = 'yes'
+        self.assertFalse(match([(wall,15,0)]))
+
+    def test_rail_footings_clear_the_garage_approach(self):
+        rail = [geo.LineString([(0,z),(60,z)]) for z in (-2,2)]
+        road = geo.box(0,-6,60,6)
+        bay = Bay(np.array([25,11]),np.array([0,1]),False)
+        supports = list(portals(rail,road,geo.STRtree([]),[bay]))
+        self.assertEqual(len(supports),3)
+        self.assertEqual([pair[0][0] for pair,_ in supports[::2]],[10,40])
+        crossing = bay.footprint(front=-5)
+        for pair,feet in supports:
+            self.assertEqual(pair[0][0],pair[1][0])
+            self.assertTrue(all(foot.disjoint(crossing) and foot.disjoint(road) for foot in feet))
+
+    def test_paired_entrances_leave_the_walk_continuous(self):
+        road = geo.box(-10,-50,0,50)
+        path = geo.LineString([(2,-50),(2,50)])
+        # The parking entrance lies 95 cm inside the estimated back of the walk.
+        access = geo.LineString([(-5,-2),(3.05,-2)])
+        exit = geo.LineString([(3.05,2),(-5,2)])
+        service = dict(highway='service',oneway='yes')
+        survey = SimpleNamespace(ways=[(1,path,dict(highway='footway',footway='sidewalk')),
+                                       (2,access,service),(3,exit,service)],
+                                 parking_areas=[],plazas=[],cover=[],landuse=[])
+        walk = geo.box(0,-50,4,50)
+        self.assertTrue(walk.covers(geo.box(0,-6,4,6)))
+        ramp, = driveway_ramps(road,walk,survey)
+        np.testing.assert_allclose(ramp,(0,0,1,0,3.5))
+        for z in (-2,0,2):
+            heights = [ramp_rise(np.array([x,z]),ramp) for x in (0,.39,.78,1.17,1.56,3.05,3.9)]
+            np.testing.assert_allclose(heights,[0,.15625,.5,.84375,1,1,1])
+        self.assertEqual(ramp_rise(np.array([0,5]),ramp),1)
+        self.assertEqual(ramp_rise(np.array([0,3.875]),ramp),.5)
+        for tag in ('bridge','tunnel','indoor'):
+            survey.ways = [survey.ways[0],(2,access,{**service,tag:'yes'})]
+            self.assertFalse(driveway_ramps(road,walk,survey))
+
+    def test_wide_apron_reaches_the_next_terrain_tile(self):
+        city = SimpleNamespace(low=np.array([-100,0]),columns=2,rows=1,signs=[[],[]])
+        covered = SimpleNamespace(index=geo.STRtree([]))
+        slope = (3.5,50,0,1,4)
+        packets = pavement(city,[(geo.box(-10,50,10,54),WALK)],covered,
+                           np.zeros((101,201),dtype='u1'),[slope],None)
+        for packet in packets:
+            data = zlib.decompress(packet,-15)
+            self.assertEqual(struct.unpack_from('<H',data,11),(1,))
+            self.assertEqual(struct.unpack_from('<5f',data,13),slope)
+
+    def test_ground_floor_businesses(self):
+        self.assertTrue(storefront({'shop':'bakery'}))
+        self.assertTrue(storefront({'amenity':'restaurant','level':'0;1'}))
+        for tags in ({'office':'lawyer'},{'shop':'vacant'},{'amenity':'bench'},
+                     {'shop':'beauty','level':'2'},{'amenity':'cafe','addr:floor':'1'}):
+            self.assertFalse(storefront(tags))
+
+    def test_mixed_use_frontage_keeps_distinct_joinery(self):
+        cafe = {'amenity':'restaurant','name':'Café'}
+        bakery = {'shop':'bakery','name':'Boulangerie'}
+        self.assertEqual(premises(cafe),Premises.DINING)
+        self.assertEqual(premises(bakery),Premises.BAKERY)
+        self.assertEqual(premises({'shop':'confectionery'}),Premises.BAKERY)
+        self.assertEqual(premises({'shop':'chocolate'}),Premises.BAKERY)
+        tags = dict(shops=[(geo.Point(2,1),cafe),(geo.Point(9,1),bakery)],hotel_sign='Hotel')
+        plan = SimpleNamespace(secondary=False,shop=True,left=np.zeros(2),
+                               along=np.array([1,0]),width=12,entrance=6)
+        rows = DistrictBuildings.premises(plan,tags)
+        cafe.update(name='Another cafe',short_name='Label',brand='Brand')
+        self.assertEqual(DistrictBuildings.premises(plan,tags),rows)
+        self.assertEqual([(kind,name) for _,kind,name in rows],
+                         [(Premises.DINING,'Restaurant'),(Premises.HOTEL,'Hotel'),(Premises.BAKERY,'Bakery')])
+        self.assertEqual(len({kind.joinery for _,kind,_ in rows}),3)
+        np.testing.assert_allclose([r[0] for r in rows],[4/12,7.5/12,1])
+        plan.secondary = True
+        self.assertEqual(DistrictBuildings.premises(plan,tags),[])
+
+    def test_driveway_divides_tenants_but_keeps_all_pedestrian_entries(self):
+        plan = SimpleNamespace(side_tags={0:{2:{'entrance':'main'}},1:{4:{},8:{}}},
+                               side_entrances={1:(4,8)})
+        edges = [(np.array([a,0]),np.array([b,0]),-1,True) for a,b in [(0,6),(10,24)]]
+        cafe = geo.Point(18,2),dict(amenity='cafe')
+        tags = dict(shops=[cafe,(geo.Point(8,2),dict(shop='yes'))])
+        groups = DistrictBuildings.street_businesses(plan,0,edges,tags)
+        self.assertEqual(groups,{0:[],1:[cafe]})
+        self.assertEqual(plan.side_entrances,{1:(4,8)})
+
+    def test_parked_cars_obey_capacity_clearance_and_restrictions(self):
+        road = geo.box(-5,0,5,50)
+        bay = geo.box(2.8,1,4.6,19)
+        rules = dict(capacity=3)
+        crossing = geo.box(-5,8,5,12)
+        square = sample(roads=[(road,{})],walks=[(geo.box(5,0,7,50),{})],
+                        crossings=[(crossing,{})],parking=[(bay,rules)])
+        square.streets = [(geo.LineString([(0,50),(0,0)]),{})]
+        cars = parking(square,[])
+        self.assertEqual(len(cars),2)
+        for pose,model,name,body in cars:
+            self.assertTrue(bay.contains(body.centroid))
+            self.assertTrue(road.covers(body) and crossing.disjoint(body))
+        self.assertFalse(parking(square,[bay]))
+        square.streets[0][1]['parking'] = 'no'
+        self.assertFalse(parking(square,[]))
+
+    def test_occupancy_includes_the_starting_car(self):
+        square = SimpleNamespace(road=geo.box(-5,-100,5,100))
+        cars = [([3,z,0],'pico',None,geo.box(2,z-2,4,z+2))
+                for z in range(-80,80,8)]
+        focus = geo.Point(0,0)
+        start,index = start_car(cars,square.road,[],focus)
+        self.assertAlmostEqual(geo.Point(start['position']).distance(cars[index][3]),1.2)
+        with self.assertRaises(ValueError):
+            start_car(cars,square.road,[square.road],focus)
+        occupied = occupied_parking(cars,index)
+        self.assertEqual(len(occupied),6)
+        self.assertEqual(occupied,occupied_parking(cars,index))
+        self.assertEqual(occupied[0],cars[index])
+        self.assertNotIn(cars[index-1],occupied)
+        self.assertEqual(occupied_parking([cars[index]],0),[cars[index]])
+
+    def test_crossing_needs_both_sidewalks_and_mapped_paint(self):
+        square = sample(walks=[(geo.box(-10,y,10,y+6),{}) for y in (-10,4)],
+                        crossings=[(geo.box(-2,-4,2,4),{})])
+        square.survey.ways = [(1,geo.LineString([(0,-5),(0,5)]),dict(highway='footway',footway='crossing'))]
+        self.assertEqual(len(walks(square,[])),1)
+        square.crossings = []
+        self.assertFalse(walks(square,[]))
+
+    def test_signal_requires_evidence_and_respects_direction(self):
+        road = geo.box(-40,-4,40,4)
+        square = sample(roads=[(road,{})],walks=[(geo.box(-40,y,40,y+6),{}) for y in (-10,4)],
+                        crossings=[(geo.box(-2,-4,2,4),{})])
+        square.streets = [(geo.LineString([(-40,0),(40,0)]),{})]
+        lanes = [dict(points=[(-40,1.7),(40,1.7)]),dict(points=[(40,-1.7),(-40,-1.7)])]
+        loop = [[(0,-6),(0,0),(0,6),(0,0)]]
+        square.survey.controls = [(1,geo.Point(0,0),dict(highway='crossing',crossing='uncontrolled'))]
+        self.assertFalse(signals(square,lanes,loop,[]))
+        square.survey.controls = [(2,geo.Point(-5,0),dict(highway='traffic_signals',direction='forward'))]
+        control, = signals(square,lanes,loop,[])
+        self.assertEqual([x['flow'] for x in control['stops']],[0])
+        self.assertFalse(control['walks'])
+        square.survey.controls.append((3,geo.Point(0,0),dict(highway='crossing',crossing='traffic_signals')))
+        control, = signals(square,lanes,loop,[])
+        self.assertEqual(control['walks'],[0])
+        self.assertEqual(len(control['stops']),2)
+        self.assertEqual(sum(h['stage']==-1 for h in control['heads']),2)
+        self.assertTrue(all(square.walk.contains(geo.Point(h['point'])) for h in control['heads']))
+
+        square.walk = geo.Polygon()
+        self.assertFalse(signals(square,lanes,loop,[]))
+
+    def test_cross_traffic_stops_before_turn(self):
+        streets = [geo.box(-40,-4,40,4),geo.box(-4,-40,4,40)]
+        square = sample(roads=[(g,{}) for g in streets],
+                        walks=[(geo.box(-40,-40,40,40).difference(geo.union_all(streets)),{})],
+                        crossings=[(geo.box(6,-4,9,4),{}),(geo.box(-4,-9,4,-6),{})])
+        square.survey.controls = [(i,geo.Point(p),dict(highway='crossing',crossing='traffic_signals'))
+                                  for i,p in enumerate([(7,0),(0,-7)])]
+        lanes = [dict(points=[(-40,0),(40,0)]),dict(points=[(0,-40),(0,40)])]
+        control, = signals(square,lanes,[],[])
+        first,second = control['stops']
+        self.assertNotEqual(first['stage'],second['stage'])
+        self.assertLess(max(first['at'],second['at']),40)
+
+if __name__=='__main__':
+    unittest.main()

@@ -28,7 +28,9 @@ A build containing only Harbor District still links the shared engine.
 | Harbor District gameplay, camera and HUD | [Harbor's map](Games/HarborDistrict/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
 | Harbor District tools | [Authoring tools](Games/HarborDistrict/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
 | Harbor District building generation | [Building generation](Games/HarborDistrict/ARCHITECTURE.md#building-generation) lists the entry points for façades, windows, entrances, shops, awnings, hotels and parking. |
+| Harbor District building types | [Building uses](Games/HarborDistrict/BUILDING_TYPES.md) connects authored lots and façades. |
 | GTA III / Liberty City and San Andreas reference maps | [Local viewer](Tools/SanAndreasViewer/README.md) covers PC disc extraction, free flight and wireframe. [Model inspector](Tools/SanAndreasViewer/README.md#inspect-a-model) shows textures, triangle counts and UV layouts. |
+| Harbor District terrain, roads and elevated rail | [District plan](Games/HarborDistrict/STREETS.md) and [city generation](Games/HarborDistrict/ARCHITECTURE.md#city-data-and-rendering) describe Smena and the shared metre grid. |
 | Harbor static ambient occlusion (AO), sky visibility, colour correction, color grading, post-processing and fog | [City camera and lighting](Games/HarborDistrict/ARCHITECTURE.md#city-camera-and-lighting). Gameplay and photos use the same unfiltered camera. |
 | Flight bloom, exposure and colour grading | [SceneKitRefresh.applyPost](Sources/Render/SceneKitRefresh.m) selects the [passes](Sources/Render/Post.m) and [Metal shader](Resources/Shaders/Post.metal). See [flight rendering](#frame-scheduling-and-flight-rendering). |
 | Menus and screen layout | [Screens](#screens) covers JSON trees, data bindings and the two renderers. |
@@ -406,6 +408,7 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 | Compile and link Harbor on Mac | `make -j8 GAME=HarborDistrict` | [Makefile](Makefile) builds `build/Native/HarborDistrict/KestrelFrontier`. No map generation, app packaging or signing. |
 | Change one Swift file | [Swift output map](Tools/swift-output-map.py) | The Mac compiler keeps objects and Swift dependencies in `games/Swift` under the native build directory. It recompiles affected files, archives the current objects into `games/libHarborDistrict.a` and emits `HarborDistrict-Swift.h` for Objective-C. |
 | Produce the Mac app | `make macos GAME=HarborDistrict` | [build.sh](build.sh) serializes bundle builds on `build/.lock`, invokes the native build, prepares resources, signs and swaps in the finished bundle. Time waiting for the lock is separate from compilation. |
+| Trace a slow map rebuild | [terrain-assets.py](Tools/terrain-assets.py) and [prepare_cities.py](Games/HarborDistrict/Tools/prepare_cities.py) | [Harbor District](Games/HarborDistrict/ARCHITECTURE.md#city-data-and-rendering) packages Smena. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
 
 ### Products
 

@@ -1,9 +1,197 @@
 import Foundation
-import simd
+@testable import HarborSimulation
 
 struct Playthrough {
+    private static func checkCorner() {
+        let physics = CarPhysics(), dt: Float = 1/60
+        let driver = CarPhysics.Driver(carID:"sedan",seat:CarModel.sedan.seat,sittingDown:false)
+        var cars = [Car(id:"sedan",position:.zero,speed:21,style:0)]
+        func rear(_ car: Car) -> Vec { car.position-forward(car.yaw)*car.model.rearOffset }
+        var slide: Float = 0
+        // Hold W+D into the intersection, then release D and keep driving.
+        for _ in 0..<90 where cars[0].yaw < .pi/2 {
+            let before = rear(cars[0])
+            physics.step(&cars,dt:dt,driver:driver) { $0.drive(Intent(move:[1,0],gas:1),dt:dt) }
+            let nose = forward(cars[0].yaw)
+            slide = max(slide,dot(rear(cars[0])-before,Vec(nose.y,-nose.x))/dt)
+        }
+        let turn = cars[0]
+        precondition(turn.yaw >= .pi/2 && turn.position.x > 5 && -turn.position.y < 16)
+        precondition(slide > 0.6 && turn.speed > 10)
+        for _ in 0..<30 {
+            physics.step(&cars,dt:dt,driver:driver) { $0.drive(Intent(gas:1),dt:dt) }
+        }
+        precondition(cars[0].steering == 0 && abs(cars[0].yaw-turn.yaw) < 0.35)
+    }
+
+    private static func checkSuspension() {
+        let physics = CarPhysics()
+        var cars = [Car(id:"sedan",position:.zero,style:0)]
+        let dt: Float = 1/60
+        func run(_ intent: Intent, _ ticks: Int) -> simd_float4x4 {
+            for _ in 0..<ticks {
+                physics.step(&cars,dt:dt) { $0.drive(intent,dt:dt) }
+            }
+            let ride = physics.ride(for:"sedan")!
+            precondition(ride.wheels.count == 4)
+            for hub in ride.wheels { precondition(abs(hub.columns.3.y-CarModel.sedan.radius) < 0.01) }
+            return ride.body
+        }
+        let launch = run(Intent(gas:1),40)
+        precondition(cars[0].speed > 6 && launch.columns.2.y < -0.02)
+        let turn = run(Intent(move:[1,0],gas:1),24)
+        precondition(cars[0].yaw > 0 && turn.columns.0.y > 0.003)
+        let brake = run(Intent(brake:1),24)
+        precondition(cars[0].speed > 0 && brake.columns.2.y > 0.02)
+        let parked = run(Intent(),240)
+        precondition(cars[0].speed == 0 && abs(parked.columns.2.y) < 0.004 && abs(parked.columns.0.y) < 0.004)
+        let reverse = run(Intent(brake:1),30)
+        precondition(cars[0].speed < -2 && reverse.columns.2.y > 0.005)
+    }
+
+    private static func checkDamage() throws {
+        var hood = CarDamage()
+        hood.strike(at:[-0.8,-2.4],normal:[0,1],deltaSpeed:22,model:.sedan)
+        precondition(hood[.leftFront] == 7 && hood.hood == 6)
+        hood.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:22,model:.sedan)
+        precondition(hood[.nose] == 6 && hood.hood == 6)
+        hood.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:5,model:.sedan)
+        precondition(hood.hood == 6)
+        hood.strike(at:[0,-2.4],normal:[0,1],deltaSpeed:12,model:.sedan)
+        precondition(hood.hood == 7)
+
+        var damage = CarDamage()
+        let hits: [(Vec,CarDamage.Zone)] = [
+            ([0,-2.4],.nose), ([-0.8,-2.4],.leftFront), ([0.8,-2.4],.rightFront),
+            ([0,2.4],.tail), ([-0.8,2.4],.leftRear), ([0.8,2.4],.rightRear),
+            ([-1,-0.4],.frontLeftDoor), ([1,-0.4],.frontRightDoor),
+            ([-1,0.6],.rearLeftDoor), ([1,0.6],.rearRightDoor)
+        ]
+        for (index,hit) in hits.enumerated() {
+            let (point,zone) = hit
+            let normal: Vec = abs(point.y)>2 ? [0,1] : [1,0]
+            damage.strike(at:point,normal:normal,deltaSpeed:4.5,model:.sedan)
+            precondition(damage[zone] == 2 && zone.rawValue == index*3)
+            for _ in 0..<2 { damage.strike(at:point,normal:normal,deltaSpeed:13,model:.sedan) }
+            precondition(damage[zone] == 7)
+        }
+        precondition(damage.driverDoorGone && damage.hood == 7 && MemoryLayout<CarDamage>.size == 4)
+        let bytes = try JSONEncoder().encode(damage)
+        precondition(String(decoding:bytes,as:UTF8.self) == "1073741823")
+        let restored = try JSONDecoder().decode(CarDamage.self,from:bytes)
+        precondition(restored == damage && restored.roof == 0)
+        damage.strikeRoof(deltaSpeed:2)
+        precondition(damage == restored)
+        damage.strikeRoof(deltaSpeed:3)
+        precondition(damage.roof == 1 && damage[.rearRightDoor] == 7)
+        for _ in 0..<2 { damage.strikeRoof(deltaSpeed:10) }
+        precondition(damage.rawValue == UInt32.max)
+        let total = try JSONDecoder().decode(CarDamage.self,from:JSONEncoder().encode(damage))
+        precondition(total == damage)
+    }
+
+    private static func checkImpacts(_ data: Data) throws {
+        try checkDamage()
+        let world = try World(content:data)
+        let dt: Float = 1/60
+        // Stream the test block before installing the controlled traffic.
+        let start = Vec(-120,62)
+        world.player.position = start
+        _ = world.tick(Intent(),dt:dt)
+        world.npcs.removeAll()
+        let parked = Car(id:"sedan",position:start,style:1)
+        let lane = forward(parked.yaw)
+        let approach = parked.position-lane*7
+        world.cars = [Car(id:"kuruma",position:approach,yaw:parked.yaw,style:0),parked]
+        world.player.enter(.driving("kuruma"),at:approach)
+        for _ in 0..<72 { _ = world.tick(Intent(gas:1),dt:dt) }
+        let pushed = dot(world.cars[1].position-parked.position,lane)
+        precondition(pushed>1 && world.cars.allSatisfy { $0.speed>1 })
+
+        let span = 2*parked.model.halfSize.y
+        func drive(_ yaw: Float, parked: Vec) {
+            world.cars = [Car(id:"kuruma",position:start,yaw:yaw,speed:14,style:0),
+                          Car(id:"sedan",position:start+parked,style:1)]
+            world.player.enter(.driving("kuruma"),at:start)
+        }
+        drive(0,parked:[0,-span-0.1])
+        for _ in 0..<4 {
+            _ = world.tick(Intent(),dt:dt)
+            if world.cars[1].speed > 0 { break }
+        }
+        let damage = world.cars.map(\.damage)
+        precondition(damage[0][.nose] >= 4 && damage[1][.tail] >= 4 && damage[1].hood == 0)
+        let speeds = world.cars.map(\.speed)
+        precondition(speeds[0]>5 && speeds[1]>speeds[0])
+        precondition(abs(1570*speeds[0]+1450*speeds[1]-1570*14)<200)
+        var lift: Float = 0
+        for _ in 0..<18 {
+            _ = world.tick(Intent(),dt:dt)
+            let body = world.physics.ride(for:"kuruma")!.body
+            lift = max(lift,(body * SIMD4<Float>(0,0,CarModel.sedan.rearOffset,1)).y)
+        }
+        precondition(lift > 0.025 && start.y-world.cars[1].position.y > 6.5)
+        for _ in 0..<150 { _ = world.tick(Intent(),dt:dt) }
+        precondition(abs(world.cars[0].position.x-start.x)<0.1)
+        precondition(world.cars.map(\.damage) == damage)
+        precondition(world.cars[1].speed == 0 && world.physics.ride(for:"sedan") == nil)
+
+        drive(0,parked:[0,-span-0.02])
+        world.cars[0].speed = 2
+        for _ in 0..<8 { _ = world.tick(Intent(),dt:dt) }
+        precondition(world.cars.allSatisfy { $0.damage.rawValue == 0 })
+        precondition(world.cars[0].speed>0.3 && start.y-world.cars[1].position.y>span+0.06)
+
+        drive(0,parked:[0,-span-0.1])
+        world.cars.append(Car(id:"third",position:start-[0,2*span+0.4],style:2))
+        for _ in 0..<6 { _ = world.tick(Intent(),dt:dt) }
+        precondition(world.cars[2].speed > 2 && start.y-world.cars[2].position.y > 2*span+0.4)
+
+        drive(0.06,parked:[2.04,-1.8])
+        for _ in 0..<16 { _ = world.tick(Intent(),dt:dt) }
+        precondition(world.cars[0].speed > 12 && start.y-world.cars[0].position.y > 3.2)
+        precondition(!world.cars[0].overlaps(world.cars[1]))
+        precondition(world.cars[1].position.x > start.x+2.05)
+
+        // The moving car faces east and strikes the driver's side.
+        // A broadside shove has almost no signed speed along the victim's nose.
+        drive(.pi/2,parked:[span/2+parked.model.halfSize.x+0.1,0.4])
+        world.cars[0].speed = 22
+        for _ in 0..<4 { _ = world.tick(Intent(),dt:dt) }
+        precondition(world.cars[0].damage.hood == 6 && world.cars[1].damage.driverDoorGone)
+        precondition(world.cars[1].damage[.frontRightDoor] == 0)
+
+        drive(0,parked:[0,span+0.1])
+        let route = Patrol(route:[start+[0,20],start-[0,40],start+[40,0]],speed:12,next:1)
+        world.cars[0].speed = 3
+        world.cars[1].speed = 12
+        world.cars[1].objective = .patrol(route)
+        for _ in 0..<4 { _ = world.tick(Intent(),dt:dt) }
+        precondition(world.cars[0].speed > 6 && world.cars[1].speed > 5)
+
+        // Let oncoming traffic catch the driver's front corner. Check
+        // that the cars are still close when the driver selects reverse.
+        let crossing = start+Vec(-0.65,-span-0.35)
+        let heading: Float = 0.4 - .pi
+        let travel = forward(heading)
+        let path = Patrol(route:[crossing-travel*10,crossing+travel*30,start+[20,0]],speed:6,next:1)
+        world.cars = [Car(id:"kuruma",position:start,speed:5,style:0),
+                      Car(id:"crossing",position:crossing,yaw:heading,speed:3,style:1,objective:.patrol(path))]
+        world.player.enter(.driving("kuruma"),at:start)
+        for _ in 0..<90 { _ = world.tick(Intent(),dt:dt) }
+        let stopped = world.cars[0]
+        precondition(abs(stopped.speed)<0.35 && stopped.overlaps(world.cars[1],margin:0.15))
+        for _ in 0..<60 { _ = world.tick(Intent(brake:1),dt:dt) }
+        let away = dot(stopped.position-world.cars[0].position,forward(stopped.yaw))
+        precondition(away>1.5 && world.cars[0].speed < -2 && !world.cars[0].overlaps(world.cars[1]))
+        print("PASS: parked car push, suspension lift, chain impacts, sideswipes and reversing clear of traffic.")
+    }
+
     static func check() throws {
-        let data = try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
+        checkCorner()
+        checkSuspension()
+        let data = try HarborData.missions()
+        try checkImpacts(data)
         let world = try World(content:data)
         let dt:Float = 1/60
         func step(_ intent:Intent = Intent(),_ ticks:Int = 1) {
@@ -14,119 +202,34 @@ struct Playthrough {
                 fatalError("\(message); position \(world.player.position), car \(String(describing:world.currentCar)), step \(world.missions.missionIndex)/\(world.missions.stepIndex)")
             }
         }
-        let replay = try World(content:data)
-        expect(world.lots == replay.lots, "District changed on restart")
-        expect(world.lots.count <= 64, "City exceeded the building budget")
-        for kind in LotKind.allCases {
-            expect(world.lots.contains { $0.kind == kind }, "Missing neighbourhood type: \(kind)")
-        }
-        let businesses = ["r1c2.east-shop","r1c2.corner","r1c1.corner","r2c2.corner","r2c1.corner",
-                          "r0c3.corner","r0c3.south-clinic","r3c0.corner","r2c3.corner","r0c2.court-west",
-                          "r0c1.house-0-1","r0c1.house-0-2","r2c0.court-west","r3c2.house-1-0","r3c2.house-1-1"]
-        for id in businesses {
-            expect(world.lots.contains { $0.placementID == id && $0.business != nil },
-                   "Business lost at placement \(id)")
-        }
-
-        func outline(_ lot: Lot) -> [Vec] {
-            let h = lot.size/2
-            let corners = [Vec(-h.x,-h.y),Vec(h.x,-h.y),Vec(h.x,h.y),Vec(-h.x,h.y)]
-            guard let arc = lot.arc else {
-                return corners.map { lot.center+lot.transform.rotate($0) }
+        func enterCar() {
+            step(Intent(interact:true))
+            expect(world.carTransition != nil && world.occupiedCar == nil,"Missing approach")
+            for _ in 0..<420 {
+                if world.carTransition == nil { break }
+                step()
             }
-            return corners.enumerated().flatMap { index,corner -> [Vec] in
-                let previous = corners[(index+3)%corners.count]
-                let next = corners[(index+1)%corners.count]
-                if (corner.x > 0 ? 1 : -1) != Int(arc.sign.x) ||
-                   (corner.y > 0 ? 1 : -1) != Int(arc.sign.y) { return [corner] }
-                var curve = (0...12).map { arc.point(arc.boundary(Float($0)/12)) }
-                let before = length(curve[0]-previous)+length(curve.last!-next)
-                let after = length(curve.last!-previous)+length(curve[0]-next)
-                if after < before { curve.reverse() }
-                return curve
-            }.map { lot.center+lot.transform.rotate($0) }
+            expect(world.carTransition == nil && world.occupiedCar != nil,"Entry stalled")
         }
-        func pointSegmentDistance(_ p: Vec, _ a: Vec, _ b: Vec) -> Float {
-            let d = b-a
-            let t = dot(p-a,d)/max(dot(d,d),0.000001)
-            return distance(p,a+d*clamp(t,0,1))
-        }
-        func orientation(_ a: Vec, _ b: Vec, _ c: Vec) -> Float {
-            let ab = b-a, ac = c-a
-            return ab.x*ac.y-ab.y*ac.x
-        }
-        func segmentsTouch(_ a: Vec, _ b: Vec, _ c: Vec, _ d: Vec) -> Bool {
-            let abC = orientation(a,b,c), abD = orientation(a,b,d)
-            let cdA = orientation(c,d,a), cdB = orientation(c,d,b)
-            func onSegment(_ p: Vec, _ x: Vec, _ y: Vec) -> Bool {
-                p.x >= min(x.x,y.x)-0.0001 && p.x <= max(x.x,y.x)+0.0001 &&
-                p.y >= min(x.y,y.y)-0.0001 && p.y <= max(x.y,y.y)+0.0001
+        func exitCar() {
+            step(Intent(interact:true))
+            expect(world.carTransition?.direction == .exit,"Missing driver exit")
+            for _ in 0..<150 {
+                if world.carTransition == nil { break }
+                step()
             }
-            if abC*abD < 0 && cdA*cdB < 0 { return true }
-            return (abs(abC)<0.0001 && onSegment(c,a,b)) || (abs(abD)<0.0001 && onSegment(d,a,b)) ||
-                   (abs(cdA)<0.0001 && onSegment(a,c,d)) || (abs(cdB)<0.0001 && onSegment(b,c,d))
-        }
-        func inside(_ p: Vec, polygon: [Vec]) -> Bool {
-            var result = false
-            for i in polygon.indices {
-                let a = polygon[i], b = polygon[(i+1)%polygon.count]
-                if (a.y > p.y) != (b.y > p.y) && p.x < (b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x { result.toggle() }
-            }
-            return result
-        }
-        func nearestDistance(_ a: [Vec], _ b: [Vec], boundaryOnly: Bool = false) -> Float {
-            for i in a.indices {
-                let p = a[i], q = a[(i+1)%a.count]
-                for j in b.indices {
-                    let r = b[j], s = b[(j+1)%b.count]
-                    if segmentsTouch(p,q,r,s) { return 0 }
-                }
-            }
-            if !boundaryOnly && (inside(a[0],polygon:b) || inside(b[0],polygon:a)) { return 0 }
-            var closest = Float.infinity
-            for p in a { for i in b.indices { closest=min(closest,pointSegmentDistance(p,b[i],b[(i+1)%b.count])) } }
-            for p in b { for i in a.indices { closest=min(closest,pointSegmentDistance(p,a[i],a[(i+1)%a.count])) } }
-            return closest
-        }
-        let footprints = world.lots.map(outline)
-        for (i, lot) in world.lots.enumerated() {
-            expect(min(lot.size.x,lot.size.y) >= 8.4 && (7...30).contains(lot.height), "Invalid facade or skyline")
-            let boundary = footprints[i]
-            guard let block = world.roads.blocks.first(where:{ inside(lot.center,polygon:$0.outline) }) else {
-                fatalError("Building off pavement at \(lot.center)")
-            }
-            let walkGap = nearestDistance(boundary,block.outline,boundaryOnly:true)
-            let blockClearance: Float = lot.arc == nil ? 2.45 : 1.81
-            expect(walkGap >= blockClearance,"Blocked sidewalk near \(lot.center): \(walkGap)m")
-            for j in world.lots.indices.dropFirst(i+1) {
-                let other = world.lots[j]
-                let bounds = simd_abs(lot.center-other.center)-(lot.footprint+other.footprint)/2
-                if simd_reduce_max(bounds) > 1.81 { continue }
-                let gap = nearestDistance(boundary,footprints[j])
-                expect(gap >= 1.81,
-                       "Insufficient clearance between \(lot.center) and \(other.center)")
-            }
-        }
-        print("PASS: \(world.lots.count) buildings, deterministic districts, business anchors, alleys and patrol envelopes.")
-        func walk(_ goal:Vec) {
-            for _ in 0..<1200 {
-                let v = goal-world.player.position, d = length(v)
-                if d < 0.25 { return }
-                let f = forward(world.cameraYaw), r = Vec(-f.y,f.x)
-                step(Intent(move:Vec(dot(v/d,r),dot(v/d,f))))
-            }
-            expect(false,"Walk stalled at \(goal)")
+            expect(world.occupiedCar == nil && world.carTransition == nil,"Exit stalled")
         }
         @discardableResult
-        func drive(_ goal:Vec, maxSpeed:Float = 7) -> Bool {
+        func drive(_ goal:Vec, maxSpeed:Float = 11) -> Bool {
             for _ in 0..<2400 {
                 guard let car = world.currentCar else { expect(false,"Lost current car"); return false }
                 let v = goal-car.position, d = length(v)
                 if d < 0.95 && abs(car.speed) < 1 { return true }
                 let err = shortAngle(bearing(v)-car.yaw)
-                let reverse = abs(err) > 1.65 && d < 7
+                let reverse = abs(err) > 1.65
                 let turnError = reverse ? shortAngle(err - .pi) : err
-                let speedGoal = min(maxSpeed,max(0.65,d*1.6))*max(0.44,1-abs(turnError)*0.45)
+                let speedGoal = min(reverse ? 7 : maxSpeed,max(0.65,d*1.6))*max(0.44,1-abs(turnError)*0.45)
                 let steer = clamp(turnError*1.8,-1,1)*(reverse ? -1:1)
                 let atGoal = d < 0.8
                 let gas = atGoal ? 0 : reverse ? 0 : clamp((speedGoal-car.speed)*0.72,0,1)
@@ -138,104 +241,65 @@ struct Playthrough {
             expect(false,"Drive stalled near \(goal)")
             return false
         }
-        expect(world.missions.mission?.id == "give-me-liberty","Wrong opening mission")
-        step(Intent(interact:true))
-        expect(world.occupiedCar == nil,"Entered from out of range")
-        walk(Vec(3.1,6))
-        step(Intent(interact:true))
-        expect(world.occupiedCar == "kuruma" && world.ridersInCurrentCar == ["eight-ball"],"Kuruma or passenger did not board")
-        expect(world.player.activity == .driving("kuruma") && world.player.gait == .idle,"Driver retained on-foot gait")
-        drive(Vec(2.8,-34.8))
+        expect(world.missions.mission == nil,"The default city must start in free roam")
+        world.cars = [Car(id:"parked-0",position:[-120.0,62],style:1)]
+        let start = world.cars[0].position
+        world.player.position = start+Vec(-2,0)
+        world.npcs = [Pedestrian(id:"rider",position:start+Vec(-3,0),appearance:.local)]
+        let trip = Data("""
+        [{"id":"trip","title":"Trip","steps":[
+          {"kind":"drive","target":"parked-0","objective":"Get in","boardOnComplete":"rider"},
+          {"kind":"arrive","objective":"Stop","zone":[-120.0,52],"radius":2,"requireVehicle":true,"requirePassenger":"rider","stop":true},
+          {"kind":"arrive","objective":"Drop off","showPrompt":true,"zone":[-120.0,45],"radius":2,"requireVehicle":true,"requirePassenger":"rider","dropOnComplete":"rider","stop":true}
+        ]}]
+        """.utf8)
+        try world.installQuestPack(trip)
+        enterCar()
+        expect(world.occupiedCar == "parked-0" && world.ridersInCurrentCar == ["rider"],"Car or passenger did not board")
+        expect(world.player.gait == .idle,"Driver retained on-foot gait")
+        drive([-120.0,52])
         expect(world.npcs[0].position == world.player.position && world.npcs[0].gait == .idle,"Rider left behind")
-        expect(world.missions.stepIndex == 2,"Hideout missed")
-        drive(Vec(3.0,-45.9))
-        drive(Vec(40.9,-45.4))
-        expect(world.missions.mission?.id == "luigis-girls" && world.npcs.allSatisfy({ $0.activity == .onFoot }),"First mission failed")
-        step(Intent(interact:true))
-        expect(world.occupiedCar == nil,"Exit failed")
-        walk(Vec(42.4,-42.5))
-        step(Intent(interact:true))
-        expect(world.missions.stepIndex == 1,"Talking to Luigi failed")
-        step(Intent(interact:true))
-        expect(world.occupiedCar == "kuruma","Could not get back into the Kuruma")
-        drive(Vec(49.8,-45.7))
-        drive(Vec(50.0,-88.1))
-        expect(world.ridersInCurrentCar == ["misty"] && world.missions.stepIndex == 2,"Misty did not board")
-        drive(Vec(50.0,-50.5))
-        drive(Vec(41.8,-45.6))
-        expect(world.missions.mission == nil && world.npcs.allSatisfy({ $0.activity == .onFoot }),"Second mission failed")
-
-        step(Intent(interact:true)); step(Intent(togglePhoto:true))
+        expect(world.missions.stepIndex == 2,"Stop missed")
+        drive([-120.0,45])
+        expect(world.missions.mission == nil && world.npcs[0].activity == .onFoot,"Passenger did not leave")
+        exitCar()
+        expect(world.physics.ride(for:"parked-0") == nil,"Parked car retained driver load")
+        step(Intent(togglePhoto:true))
         expect(world.photoMode,"Free-roam photo mode did not start")
         expect(world.tick(Intent(shutter:true),dt:dt).photoTaken,"Shutter did not trigger")
-
         step(Intent(togglePhoto:true))
-        step(Intent(interact:true))
-        expect(world.occupiedCar == "kuruma","Could not access car after the missions")
-        drive(Vec(0,-50.5))
-        drive(Vec(-46.5,-50.5))
-        drive(Vec(-95.5,-50.5))
-        drive(Vec(-96.1,1.3))
-        drive(Vec(-96.1,49.5))
-        drive(Vec(-96.1,80.8))
-        let parked = world.currentCar!.position
-        step(Intent(interact:true))
-        expect(world.occupiedCar == nil,"Airfield parking: could not exit car")
-        walk(Vec(-104.6,80))
-        step(Intent(interact:true))
-        expect(world.aircraftOccupied && world.aircraft.grounded,"Trainer boarding failed")
-        let flightStart = world.aircraft.position
-        for _ in 0..<290 {
-            if !world.aircraft.grounded { break }
-            step(Intent(move:Vec(0,0.65),gas:1))
-        }
-        expect(!world.aircraft.grounded,"Trainer never took off")
-        step(Intent(move:Vec(0,0.45),gas:0.6),35)
-        expect(world.aircraft.height > 0.4,"Trainer did not gain altitude")
-        step(Intent(interact:true))
-        expect(world.aircraftOccupied,"Could leave plane while airborne")
-        for _ in 0..<420 {
-            if world.aircraft.grounded { break }
-            step(Intent(move:Vec(0,-0.28),brake:0.34))
-        }
-        expect(world.aircraft.grounded && distance(world.aircraft.position,flightStart)>20,"Trainer did not touch down")
-        step(Intent(brake:1),160)
-        step(Intent(interact:true))
-        expect(!world.aircraftOccupied,"Could not disembark landed and parked trainer")
-        expect(world.cars.first(where: { $0.id == "kuruma" })!.position == parked,"Car moved while flying")
-        expect(world.missions.mission == nil,"Mission progress reset at vehicle switch")
-        walk(Vec(world.player.position.x,parked.y))
-        walk(parked + Vec(-2,0))
-        step(Intent(interact:true))
-        expect(world.occupiedCar == "kuruma","Could not return to same car after flying")
+        enterCar()
+        expect(world.occupiedCar == "parked-0","Could not access car after the mission")
+        exitCar()
 
-        var log = MissionLog(definitions:try decodeMissions(data,actors:["eight-ball","luigi","misty"],cars:["kuruma","sedan"]))
-        expect(!log.record(.entered("sedan")),"Wrong car advanced the mission")
-        expect(log.record(.entered("kuruma")),"Correct car failed validation")
-        expect(!log.record(.positioned(Vec(3,-35),inVehicle:true,speed:14,passengers:["eight-ball"])),"Drove through a required stop")
-        expect(!log.record(.positioned(Vec(3,-35),inVehicle:true,speed:0,passengers:[])),"Missing passenger was accepted")
-        expect(!log.record(.positioned(Vec(3,-35),inVehicle:false,speed:0,passengers:["eight-ball"])),"On-foot arrival was accepted")
-        expect(log.record(.positioned(Vec(3,-35),inVehicle:true,speed:0,passengers:["eight-ball"])),"Stopped arrival was rejected")
-        expect(!world.clear(world.lots[0].center,radius:1),"Building collision was not solid")
-        expect(!world.clear(Vec(500,500),radius:1),"Map bounds not solid")
-        guard let storefront = world.lots.first(where: { $0.southPorch != nil }),
-              let porch = storefront.southPorch else { fatalError("Mercer vestibule missing") }
-        let entry = Vec(storefront.center.x, storefront.upper.y-porch.depth/2)
-        expect(world.clear(entry,radius:0.38),"Pedestrian cannot enter the Mercer vestibule")
-        expect(!world.clear(entry + Vec(porch.halfWidth,0),radius:0.38),"Vestibule side wall is not solid")
-        expect(!world.clear(entry - Vec(0,porch.depth/2),radius:0.38),"Closed door does not block the vestibule")
+        var log = MissionLog(definitions:try decodeMissions(trip,actors:["rider"],cars:["parked-0"]))
+        expect(log.prompt(at:0) == nil,"The opening step showed an instruction")
+        expect(!log.record(.entered("sedan"),at:1),"Wrong car advanced the mission")
+        expect(log.record(.entered("parked-0"),at:2),"Correct car failed validation")
+        expect(!log.record(.positioned(Vec(-120.0,52),inVehicle:true,speed:14,passengers:["rider"]),at:3),"Drove through a required stop")
+        expect(!log.record(.positioned(Vec(-120.0,52),inVehicle:true,speed:0,passengers:[]),at:4),"Missing passenger was accepted")
+        expect(!log.record(.positioned(Vec(-120.0,52),inVehicle:false,speed:0,passengers:["rider"]),at:5),"On-foot arrival was accepted")
+        expect(log.prompt(at:5) == nil,"An unmarked step showed an instruction")
+        expect(log.record(.positioned(Vec(-120.0,52),inVehicle:true,speed:0,passengers:["rider"]),at:6),"Stopped arrival was rejected")
+        expect(log.prompt(at:6) == log.step?.objective && log.prompt(at:9.9) != nil,"The marked final step did not show an instruction")
+        expect(log.prompt(at:10) == nil && log.stepIndex == 2,"The instruction outlasted its four seconds or expiry advanced the mission")
+        expect(log.record(.positioned(Vec(-120.0,45),inVehicle:true,speed:0,passengers:["rider"]),at:9),"Final arrival was rejected")
+        expect(log.prompt(at:9) == nil,"An instruction lingered after the mission ended")
         let cameraQuest = Data(#"[{"id":"photo","title":"Photo","steps":[{"kind":"photo","target":"misty","objective":"Frame Misty"}]}]"#.utf8)
         let photoWorld = try World(content:data)
-        do {
-            try photoWorld.installQuestPack(data)
-            expect(false,"Built-in campaign IDs could be overridden")
-        } catch { }
-        expect(photoWorld.missions.mission?.id == "give-me-liberty","Invalid pack replaced the campaign")
+        photoWorld.npcs = [Pedestrian(id:"misty",position:[-120.0,55],appearance:.woman)]
         try photoWorld.installQuestPack(cameraQuest)
-        expect(photoWorld.missions.mission?.id == "photo","Local creator quest did not come first")
-        photoWorld.player.position = Vec(54.7,-95)
+        do {
+            try photoWorld.installQuestPack(cameraQuest)
+            expect(false,"Duplicate quest IDs were accepted")
+        } catch { }
+        expect(photoWorld.missions.mission?.id == "photo","Invalid pack replaced the quest")
+        photoWorld.player.position = .zero
+        _ = photoWorld.tick(Intent(),dt:dt)
+        expect(photoWorld.target == Vec(-120.0,55),"Streaming discarded a quest contact")
+        photoWorld.player.position = start
         photoWorld.photoMode = true
-        photoWorld.cameraYaw = bearing(photoWorld.npcs[2].position-photoWorld.player.position)
+        photoWorld.cameraYaw = bearing(photoWorld.npcs[0].position-photoWorld.player.position)
         let aspectWrongDirection = photoWorld.cameraYaw + .pi
         expect(photoWorld.photoTargets(aspect:16/9).contains("misty"),"Centered target was rejected")
         photoWorld.cameraYaw = aspectWrongDirection
@@ -244,7 +308,7 @@ struct Playthrough {
         expect(photoWorld.missions.mission != nil,"Bad photo passed quest")
         photoWorld.cameraYaw -= .pi
         _ = photoWorld.tick(Intent(shutter:true),dt:dt)
-        expect(photoWorld.missions.mission?.id == "give-me-liberty","Good photo did not advance to the original campaign")
-        print("PASS: both missions, drive to airfield, takeoff/landing, disembark, return to the same car, and alternate photo quest.")
+        expect(photoWorld.missions.mission == nil,"Good photo did not complete the quest")
+        print("PASS: free roam, passenger stops, re-entry and photo quest.")
     }
 }

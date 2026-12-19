@@ -270,6 +270,5 @@ enum StreetBlockRenderer {
         """]
         return m
     }()
-    static let drains=material("iron-drain",file:"drain.png",transparent:true)
 
 }

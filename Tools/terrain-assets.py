@@ -141,6 +141,7 @@ def main():
         tools = ROOT / "Games/HarborDistrict/Tools"
         CACHE.mkdir(parents=True, exist_ok=True)
         run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py")
+        subprocess.run([sys.executable, "-B", tools / "prepare_cities.py"], check=True)
     maps = [path for game in packs for path in sorted((ROOT / "Games" / game / "Terrain").glob("*/map.json"))]
     if not maps:
         return

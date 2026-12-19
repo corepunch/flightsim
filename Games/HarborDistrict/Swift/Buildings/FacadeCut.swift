@@ -110,14 +110,14 @@ extension ElevationBuilder {
 
     /// Recesses share the same winding and metre-scale UVs.
     func lining(_ cut: FacadeCut,_ batch: CityBatch,_ slot: Int, at z: Float = 0,
-                sill: Int? = nil, contact: Float = 1, headLight: Float = 1) {
+                sill: Int? = nil, contact: Float = 1) {
         cut.reveals { surface in
             let material: Int, tint: SIMD4<Float>
             switch surface.edge {
             case .left: material = slot; tint = [1,1,contact,contact]
             case .right: material = slot; tint = [contact,contact,1,1]
             case .head:
-                material = slot; tint = [contact,headLight,headLight,contact]
+                material = slot; tint = [contact,1,1,contact]
             case .sill:
                 guard let sill else { return }
                 material = sill; tint = [1,contact,contact,1]

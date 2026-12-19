@@ -1,70 +1,141 @@
 #!/usr/bin/env python3
-"""Check that the runtime façade catalog points only at usable cooked faces."""
+"""Check urban photographs, runtime facade finishes and shared atlases."""
+import argparse
 import json
 import math
 from pathlib import Path
-from PIL import Image
+from runpy import run_path
+import struct
+from PIL import Image, ImageChops, ImageStat
 
-root = Path(__file__).resolve().parents[1]/"Data/Facades"
-entries = json.loads((root/"facades.json").read_text())
-district = json.loads((root.parent/"district.json").read_text())
-assert entries, "missing catalog"
-placements = {p["placementID"]:p["definitionID"] for p in district["placements"]}
-used = set()
-named_photos = set()
-for entry in entries:
-    path = Path(entry["file"])
-    assert path.name == str(path) and path.suffix in (".jpg",".png"), entry
-    assert (root/path).is_file(), path
-    side = entry["side"]
-    placement = entry["placementID"]
-    key = (placement,side)
-    assert 0 <= side < 4 and key not in used, key
-    assert placement in placements, ("unknown facade placement", placement)
-    used.add(key)
-    assert entry["span"] in ("upper","ground","full"), entry
-    windows = [d for d in entry["details"] if d["depth"] < 0 and not d.get("door")]
-    assert windows, ("Missing window apertures",path)
-    if "upperProfile" in entry or path.name.startswith("mercer-photo-"):
-        assert len(windows) == 10, ("Both five-bay courses must be open",path)
-    for i, detail in enumerate(entry["details"]):
-        l,t,r,b = detail["rect"]
-        if detail.get("door"):
-            assert b == 1 and detail["depth"] < 0, (path,detail)
-        for other in entry["details"][i+1:]:
-            a,c,d,e = other["rect"]
-            assert r<=a or d<=l or b<=c or e<=t, ("Overlapping panels",path,detail,other)
-    for d in entry["details"]:
-        a,b,c,e=d["rect"]
-        assert 0<=a<c<=1 and 0<=b<e<=1, (path,d)
-        assert 0<abs(d["depth"])<=1 and 0<=(d.get("sill") or 0)<=.5, (path,d)
-    if path not in named_photos:
-        with Image.open(root/path) as image:
-            assert image.mode in ("RGB","RGBA"), path
-            assert max(image.size)<=2048 and min(image.size)>31, (path,image.size)
-            image.verify()
-        named_photos.add(path)
-print(f"PASS: {len(used)} unique façade faces; {len(named_photos)} bounded, readable baked images.")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--assets-only", action="store_true", help="Check art without generated city plans or windows")
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1]/"Data"
+regions = [] if args.assets_only else [root/"Maps"/name for name in ("Smena",)]
+for region in regions:
+    plans = (region/"buildings.plan").read_bytes()
+    magic, x, z, *sizes = struct.unpack_from('<4sii100I',plans)
+    assert magic == b'VBP6' and (x,z) == (-500,-500)
+    assert len(plans) == 412+sum(sizes) and sum(s>0 for s in sizes)>50
+architecture = root/'Architecture'
+assert not list(architecture.rglob('finishes.json'))
+# Loose photos stay in the texture cache. The project owns the calibrated sheets.
+assert not any((root.parent/'Art/Facades').rglob('*.png')), "Loose façade sources belong in the texture cache"
+tools = root.parent/'Tools/Textures'
+packer = run_path(str(tools/'pack-building-facades.py'))
+sheets = packer['sheets']
+catalog = json.loads((architecture/'catalog.json').read_text())
+street = packer['records'](tools/'urban-street.csv')
+for row in street:
+    l,t,r,b = map(int,row['outer'].split(':'))
+    assert 0<=l<r<=128 and 0<=t<b<=128, row
 
-# A perimeter sweep must be valid as one group. If a single side falls back to
-# a flat wall, the projecting edge would be open at both corners of that face.
-for entry in entries:
-    if "upperProfile" not in entry:
-        continue
-    faces = [f for f in entries if f["placementID"] == entry["placementID"]]
-    assert sum("upperProfile" in f for f in faces)==1, "duplicate profile owners"
-    assert {f["side"] for f in faces}==set(range(4))
-    assert all(f["span"]=="upper" and not f.get("metalwork") for f in faces)
-    profile = entry["upperProfile"]
-    a,b = profile["returnV"]
-    assert 0<=a<b<=1 and 0<=profile["overhang"]<=.8
-    assert len(profile["courses"])<=16
-    last = 0
-    for course in profile["courses"]:
-        t,u = course["top"],course["bottom"]
-        assert last<=t<u<=1 and 0<course["projection"]<=.6
-        for f in faces:
-            for d in f["details"]:
-                assert d["rect"][3]<=t or d["rect"][1]>=u, (f["file"],course,d)
-        last = u
-    print(f"PASS: {entry['file']} has a closed four-sided profile, {len(profile['courses'])} courses.")
+facades = catalog['facades']
+fits = packer['records'](sheets/'fits.csv')
+assert len(facades)==len(fits)==32
+assert catalog['choices'] == packer['selections'](facades)
+choices = {item['use']:item['names'] for item in catalog['choices']}
+assert len(choices)==len(catalog['choices'])
+assert set(choices)=={'poor','mid','rich','industrial','stucco','office','modern','historic',
+                     'tower','apartments','brick','hotel'}
+assert all(names and len(set(names))==len(names) for names in choices.values())
+assert set().union(*choices.values()) == {f['name'] for f in facades}
+assert {f['family'] for f in facades if 'family' in f} == {'poor','mid','rich','industrial'}
+
+for entry in facades+catalog['bays']+catalog['panels']:
+    path = architecture/(entry['name']+'.jpg')
+    assert path.parent == architecture and entry['quality']==packer['quality'], path
+    with Image.open(path) as image:
+        assert list(image.size)==entry['size'], path
+        assert max(image.size) in (256,512) and min(image.size) in (128,256,512), path
+        if entry.get('kind'):
+            assert max(ImageStat.Stat(image).stddev)>1, path
+
+def check_sheet(name, columns, rows, entries, size=(1024,1024)):
+    with Image.open(sheets/(name+'.png')) as image:
+        assert image.size==size and len(entries)==columns*rows
+        w,h = image.width//columns,image.height//rows
+        for i,entry in enumerate(entries):
+            x,y = i%columns*w,i//columns*h
+            tile = image.crop((x,y,x+w,y+h))
+            assert entry['source']==name+'.png' and entry['size']==[w,h]
+            with Image.open(architecture/(entry['name']+'.jpg')) as packed:
+                diff = ImageChops.difference(tile.resize((32,32)),packed.resize((32,32)))
+                assert max(ImageStat.Stat(diff).mean)<3, entry
+
+
+for family in ('poor','mid','rich','industrial'):
+    group = [f for f in facades if f['family']==family]
+    check_sheet(family,4,2,group)
+    assert choices[family]==[f['name'] for f in group]
+for row,fit in zip(fits,facades):
+    assert fit['name']==row['name']+'-facade' and fit['family']==row['family']
+    cols,rows = fit['columns'],fit['rows']
+    assert (cols,rows)==(2,4)
+    left,head,sill = fit['left'],fit['head'],fit['sill']
+    assert left==int(row['left'])/128 and head==int(row['head'])/128 and sill==1-head
+    assert min(left,head,1-sill)*128>=16, fit
+    w,h = fit['size']
+    glass = [math.floor(w*(1-2*left)/cols),math.floor(h*(sill-head)/rows)]
+    assert glass == fit['windowPixels'] and min(glass)>=32, fit
+
+assert [p['name'] for p in catalog['panels']] == [r['file'] for r in street]
+assert all(p['size']==[256,256] for p in catalog['panels'])
+bays = []
+signs = set()
+trades = set()
+for name,cols,rows in [('street',2,4),('shops',4,8),('narrow',4,4),('wide',4,4)]:
+    records = packer['records'](sheets/(name+'.csv'))
+    entries = catalog['bays'][len(bays):len(bays)+cols*rows]
+    check_sheet(name,cols,rows,entries,(2048 if name=='wide' else 1024,1024))
+    assert len(records)==len(entries)
+    for row,entry in zip(records,entries):
+        if entry['kind']=='shop':
+            assert entry['trades']==row['trades'].split('|') and all(entry['trades'])
+            trades.update(entry['trades'])
+        if row['sign']:
+            col,index = map(int,row['sign'].split(':'))
+            assert 0<=col<6 and 0<=index<16
+            assert entry['sign']==dict(collection=col,row=index)
+            signs.add((col,index))
+        else:
+            assert 'sign' not in entry
+    bays.extend(records)
+assert len(signs)==32 and {'pharmacy','books','video','fast food','diner'}<=trades
+assert len(catalog['bays']) == len(bays)
+for row,bay in zip(bays,catalog['bays']):
+    assert (row['file'],row['kind']) == (bay['name'],bay['kind'])
+    width,height = bay['size']
+    opening = list(map(int,row['opening'].split(':')))
+    l,t,r,b = opening
+    assert 0<=l<r<=width and 0<=t<b<=height, bay
+    if bay['kind']=='shop':
+        assert bay['frame']==list(map(int,row['outer'].split(':'))) and bay['glass']==opening, bay
+        assert 3 < l < r < width-2 and 3 < t < b < height-4, bay
+        x,y,u,v = bay['frame']
+        assert 0<=x<l-3 and r<u<=width and 0<=y<t-1 and b+2<v<=height, bay
+        assert bay['aspect']==width/height, bay
+    else:
+        assert bay['opening']==opening and 'glass' not in bay and 'aspect' not in bay, bay
+assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
+for region,name,cols,rows in [(root/"Architecture","doors",4,4)] + [(r,"street-windows",16,32) for r in regions]:
+    with Image.open(region/(name+'.jpg')) as image:
+        w,h = image.width//cols,image.height//rows
+        assert image.size==(cols*w,rows*h)
+        used = set()
+        for y in range(rows):
+            for x in range(cols):
+                tile = image.crop((x*w,y*h,(x+1)*w,(y+1)*h))
+                if max(ImageStat.Stat(tile).stddev)>1:
+                    used.add((x,y))
+        if name=='doors':
+            assert len(used)==16
+        else:
+            # All home rooms are required. Commercial layouts depend on survey usage.
+            base = {(x,y) for x,y in used if x<8 and y<16}
+            assert {(x,y) for x in range(8) for y in range(4)} <= base
+            assert used == {(x+dx,y+dy) for x,y in base for dx in (0,8) for dy in (0,16)}
+print("PASS: building sheets, facade fits, street bays and doors.")
+if regions:
+    print("PASS: runtime facade plans and window cells.")

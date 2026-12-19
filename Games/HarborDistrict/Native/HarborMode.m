@@ -35,18 +35,19 @@ static NSData *HarborReadQuestPack(void) {
 @implementation HarborMode {
     SceneKitRefresh *_refresh;
     HarborSession *_session;
-    BOOL _wasFiring, _keyboard;
+    BOOL _wasFiring;
 }
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if (!(self = [super init])) return nil;
     _refresh = refresh;
-    NSURL *url = FSURL(@"Data", @"missions", @"json");
-    NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
-    _session = data ? [[HarborSession alloc] initWithMissionData:data
-        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene] : nil;
+    NSString *path = [Cvar get:@"cl_harborMap" defaultValue:@"" flags:0
+                            help:@"Load a local Harbor District survey directory at startup"].string;
+    NSURL *map = path.length ? [NSURL fileURLWithPath:path.stringByExpandingTildeInPath isDirectory:YES] : nil;
+    _session = [[HarborSession alloc] initWithMapDirectory:map
+        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene];
     if (!_session) {
-        NSLog(@"HarborDistrict: could not initialize HarborSession from %@", url);
+        NSLog(@"HarborDistrict: could not initialize HarborSession from %@", map ?: @"Smena");
         SKScene *problem = [[SKScene alloc] initWithSize:size];
         problem.backgroundColor = SKColor.blackColor;
         SKLabelNode *message = [SKLabelNode labelNodeWithText:L10n(@"harbor.load_failed")];
@@ -61,12 +62,6 @@ static NSData *HarborReadQuestPack(void) {
     if (pack) (void)[_session loadQuestPack:pack];
 #endif
     _overlay = (SKScene<ScreenInput> *)_session.hud;
-    if ([Cvar get:@"cl_harborDemo" defaultValue:@"0" flags:CVAR_CHEAT
-              help:@"Stage an automated Harbor District takeoff for capture"].boolValue) [_session enableDemo];
-#if TARGET_OS_OSX
-    _keyboard = YES;
-    [_session setKeyboardHints:_keyboard];
-#endif
     NSLog(@"HarborDistrict: running in FlightSim local mode");
     return self;
 }
@@ -83,10 +78,9 @@ static NSData *HarborReadQuestPack(void) {
 
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions {
     if (!_session) return;
-    BOOL aircraft = _session.aircraftOccupied;
     simd_float2 move = {controls.leftX, controls.leftY};
     simd_float2 look = {controls.rightX, controls.rightY};
-    float pedal = aircraft ? look.y : move.y;
+    float pedal = move.y;
 #if TARGET_OS_OSX
     if (!controls.controllerAvailable) look = 0;
 #endif
@@ -103,21 +97,9 @@ static NSData *HarborReadQuestPack(void) {
         (keyboardMouse && controls.fire && !_wasFiring);
     _wasFiring = keyboardMouse && controls.fire;
 
-#if TARGET_OS_OSX
-    BOOL keyboard = !controls.controllerAvailable;
-#else
-    BOOL keyboard = NO;
-#endif
-    if (_keyboard != keyboard) {
-        _keyboard = keyboard;
-        [_session setKeyboardHints:keyboard];
-    }
     CGSize size = _refresh.viewSize;
-    [SCNTransaction begin];
-    [SCNTransaction setDisableActions:YES];
     [_session tick:dt moveX:move.x moveY:move.y lookX:look.x lookY:look.y
           deltaX:controls.mouseLookX deltaY:controls.mouseLookY gas:gas brake:brake
           interact:interact photo:photo shutter:shutter jump:space viewport:size];
-    [SCNTransaction commit];
 }
 @end

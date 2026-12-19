@@ -1,0 +1,293 @@
+import Foundation
+import simd
+
+/// A tile repeats on pier and floor boundaries. The opening is measured
+/// from the top left of one cell, with equal margins on both sides.
+struct FacadeFit: Decodable {
+    enum Family: String, Decodable {
+        case poor, mid, rich, industrial
+
+        // Two rows of eight window variants per family in panes.jpg.
+        var firstWindow: Int {
+            switch self {
+            case .poor: return 0
+            case .mid: return 16
+            case .rich: return 32
+            case .industrial: return 48
+            }
+        }
+    }
+    let name: String
+    let family: Family
+    let columns, rows: Int
+    let left, head, sill: Float
+    var right: Float { 1-left }
+    var grid: Vec { [Float(columns),Float(rows)] }
+}
+
+/// The catalogue and all building photographs share one fixed directory.
+/// An asset name can never redirect a lookup to a map or a source library.
+struct ArchitectureCatalog: Decodable {
+    struct Bay: Decodable {
+        enum Kind: String, Decodable { case shop, service, shutter }
+        let name: String
+        let kind: Kind
+        let size: Vec
+        let frame, glass, opening: SIMD4<Float>?
+        let aspect: Float?
+        let trades: [String]?
+        let sign: ShopPrint.Face?
+    }
+    struct Choice: Decodable {
+        enum Use: String, Decodable {
+            case mid, stucco, office, industrial, poor, rich, modern, historic
+            case tower, hotel, apartments, brick
+        }
+        let use: Use
+        let names: [String]
+    }
+    let choices: [Choice]
+    struct Panel: Decodable { let name: String }
+    let facades: [FacadeFit]
+    let bays: [Bay]
+    let panels: [Panel]
+
+    static let directory = try! HarborData.dataDirectory().appendingPathComponent("Architecture",isDirectory:true)
+    static func file(_ name: String) -> URL {
+        precondition(!name.isEmpty && !name.contains("/") && name != "." && name != "..")
+        return directory.appendingPathComponent(name)
+    }
+
+    static let shared: ArchitectureCatalog = {
+        do {
+            return try JSONDecoder().decode(Self.self,from:Data(contentsOf:file("catalog.json")))
+        } catch { fatalError("Invalid architecture catalogue: \(error)") }
+    }()
+}
+
+/// Each texture owns one wall and one glazing material across all styles and distances.
+struct FacadeImage: Hashable, CaseIterable {
+    let rawValue: Int
+    private static let fits = ArchitectureCatalog.shared.facades
+    static let allCases = fits.indices.map { Self(rawValue:$0) }
+    private static let byName = Dictionary(uniqueKeysWithValues:allCases.map { ($0.fit.name,$0) })
+
+    var fit: FacadeFit { Self.fits[rawValue] }
+    var wallSlot: Int { CityMesh.fittedFacadeStart + rawValue }
+    var windowSlot: Int { CityMesh.fittedWindowStart + rawValue }
+
+    static func named(_ name: String) -> Self { byName[name+"-facade"]! }
+
+    private static let groups = Dictionary(uniqueKeysWithValues:ArchitectureCatalog.shared.choices.map { choice in
+        (choice.use,choice.names.map { byName[$0]! })
+    })
+
+    static func choices(_ skyline: Int, floors: Int = 0) -> [FacadeImage] {
+        let use: ArchitectureCatalog.Choice.Use
+        switch skyline {
+        case CityMesh.hotelSkyline: use = floors >= 8 ? .tower : .hotel
+        case CityMesh.apartmentSkyline: use = .apartments
+        case CityMesh.historicBrickSkyline: use = .brick
+        default:
+            switch RegionalBuilding.Style(rawValue:skyline-12)! {
+            case .tenement: use = .mid
+            case .weathered: use = .poor
+            case .historic: use = .historic
+            case .stucco: use = .stucco
+            case .villa: use = .rich
+            case .office: use = .office
+            case .modern: use = .modern
+            case .factory: use = .industrial
+            }
+        }
+        return groups[use]!
+    }
+}
+
+extension RegionalBuilding {
+    var baseSkyline: Int {
+        if use == .hotel { return CityMesh.hotelSkyline }
+        if usesHistoricBrick { return CityMesh.historicBrickSkyline }
+        if use == .apartments && wear > 0 && floors > 1 { return CityMesh.apartmentSkyline }
+        return 12+style.rawValue
+    }
+
+    /// Only unglazed surfaces use a material tile. Keep the wall finish
+    /// on the end wall even when the street façade has a different trim.
+    var blindWallSlot: Int {
+        switch facade?.profile {
+        case .metal: return panelSlot
+        case .masonry: return CityMesh.brick
+        case .paint: return 7
+        case .standard, nil:
+            if style == .factory || style == .modern { return panelSlot }
+            if use == .garage { return 8 }
+            if usesHistoricBrick { return CityMesh.brick }
+            if style == .stucco || style == .villa { return 7 }
+            return 8
+        }
+    }
+
+    // Broad bands above shop windows need visible joints at street distance.
+    // Keep the photographed cladding continuous across lintels and piers.
+    var storefrontWallSlot: Int {
+        switch facade?.profile {
+        case .metal: return panelSlot
+        case .masonry: return CityMesh.brick
+        default: return style == .office || style == .modern || style == .factory ? panelSlot : CityMesh.brick
+        }
+    }
+
+    private var panelSlot: Int {
+        CityMesh.panelStart+(seed >> 8)%ArchitectureCatalog.shared.panels.count
+    }
+
+    var facadeImage: FacadeImage {
+        let options = FacadeImage.choices(baseSkyline,floors:floors)
+        return options[(seed >> 1) % options.count]
+    }
+    var facadeFit: FacadeFit { facadeImage.fit }
+
+    // Shift by whole cells so small buildings can use any part of the grid.
+    func facadeOrigin(for image: FacadeImage) -> Vec {
+        let fit = image.fit
+        return [Float((seed >> 8) % fit.columns),Float((seed >> 16) % fit.rows)]
+    }
+}
+
+extension RegionalBuilding.Wall {
+    func hasBase(_ plan: RegionalBuilding) -> Bool {
+        !runs.isEmpty && base<=plan.street && top==plan.top && (front != nil || plan.bottom<plan.street) &&
+            plan.use != .skybridge && plan.use != .garage && !plan.use.open
+    }
+
+}
+
+/// Each column of the shop sheet is one collection in reading order.
+/// Keep the trade supplied by the survey and select fictional artwork for it.
+struct ShopPrint: Equatable {
+    enum Collection: Int, Decodable { case restaurants, counters, merchants, hotels, services, local, badges }
+    enum Badge: Int { case plate, cup, burger, sandwich, beer, pastry, pizza, cone,
+                          key, ring, beauty, hat, parcel, pharmacy, bank, stars }
+    struct Face: Decodable, Equatable {
+        let collection: Collection
+        let row: Int
+    }
+    let face: Face
+    var collection: Collection { face.collection }
+    var row: Int { face.row }
+    let badge: Badge
+    static let badgeStart = Float(Collection.badges.rawValue*320)/2048
+    // Four pixels of extrusion on each edge of a 320 x 64 sign cell.
+    static let aspect: Float = 312/56
+
+    // Display windows without a surveyed tenant use the general merchant prints.
+    init(_ shop: RegionalBuilding.Shop?,seed: Int,ordinal: Int,printed: Face? = nil) {
+        let collection: Collection
+        let options: [Int]
+        switch shop?.name.lowercased() ?? "" {
+        case "cafe","coffee":
+            (collection,options,badge) = (.counters,[0,1,2,3,4,5,6,7,14],.cup)
+        case "fast food","burger":
+            (collection,options,badge) = (.counters,[8,9,10,11,12,13,15],.burger)
+        case "sandwich","deli":
+            (collection,options,badge) = (.local,[10,11,12,13],.sandwich)
+        case "bar","pub":
+            (collection,options,badge) = (.local,[6,7,8,9],.beer)
+        case "pizza":
+            (collection,options,badge) = (.local,[0,1],.pizza)
+        case "sushi":
+            (collection,options,badge) = (.local,[14,15],.plate)
+        case "ice cream","chocolate","confectionery":
+            (collection,options,badge) = (.local,[4,5],.cone)
+        case "bakery","pastry":
+            (collection,options,badge) = (.local,[2,3,5],.pastry)
+        case "bank":
+            (collection,options,badge) = (.hotels,[8,9,10,11],.bank)
+        case "copy center","stationery":
+            (collection,options,badge) = (.services,[0,1,3],.parcel)
+        case "pharmacy":
+            (collection,options,badge) = (.services,[4,5],.pharmacy)
+        case "market","supermarket":
+            (collection,options,badge) = (.services,[6,7],.parcel)
+        case "newsstand":
+            (collection,options,badge) = (.services,[8],.parcel)
+        case "books":
+            (collection,options,badge) = (.services,[9,14,15],.parcel)
+        case "mobile":
+            (collection,options,badge) = (.services,[10,11],.stars)
+        case "video","video rental":
+            (collection,options,badge) = (.merchants,[10,12],.stars)
+        case "electronics","camera":
+            (collection,options,badge) = (.merchants,[8,12,14],.stars)
+        case "beauty":
+            (collection,options,badge) = (.services,[12,13],.beauty)
+        case "cosmetics","hairdresser","florist":
+            (collection,options,badge) = (.merchants,[0,1,2,7],.beauty)
+        case "variety store","department store","shopping center","shop":
+            (collection,options,badge) = (.services,[2,14,15],.parcel)
+        case "jewelry","watches":
+            (collection,options,badge) = (.merchants,[3,5,6,11],.ring)
+        case "clothes","shoes","fabric","tailor":
+            (collection,options,badge) = (.merchants,[0,1,2,4,7,8,11],.hat)
+        default:
+            switch shop?.kind ?? .retail {
+            case .dining, .bakery:
+                (collection,options,badge) = (.restaurants,Array(0..<16),.plate)
+            case .hotel:
+                (collection,options,badge) = (.hotels,Array(0..<8),.key)
+            case .services:
+                (collection,options,badge) = (.hotels,Array(12..<16),.stars)
+            case .retail:
+                (collection,options,badge) = (.merchants,[4,7,8,9,10,11,12,13,14,15],.parcel)
+            }
+        }
+        // The ordinal covers every wall of the building, including side
+        // entrances. The same tenant keeps its print through LOD changes.
+        let index = ((seed ^ (seed >> 13))+ordinal)%options.count
+        face = printed ?? Face(collection:collection,row:options[index])
+    }
+
+    var paint: Int {
+        let red = CityMesh.redAwning, blue = CityMesh.blueAwning, green = CityMesh.greenAwning
+        let black = 41, gold = CityMesh.ochreAwning
+        switch collection {
+        case .restaurants:
+            return [red,black,green,red,black,blue,red,blue,black,green,blue,red,red,blue,green,black][row]
+        case .counters:
+            return [red,green,black,blue,gold,red,green,black,red,blue,green,gold,blue,red,red,black][row]
+        case .merchants:
+            return [black,red,green,black,red,green,black,black,red,gold,blue,black,black,green,black,green][row]
+        case .hotels:
+            return [green,blue,red,black,green,black,green,red,blue,blue,black,green,black,red,red,green][row]
+        case .services:
+            return [blue,gold,red,blue,green,blue,red,black,blue,green,gold,black,black,red,blue,red][row]
+        case .local:
+            return [red,green,black,red,blue,red,black,green,green,blue,red,black,green,blue,red,green][row]
+        case .badges: return black
+        }
+    }
+
+    // The packer extrudes four pixels around each face. Wall X increases
+    // towards the viewer's left, so U runs backwards.
+    func uv(side: Bool) -> (Vec,Vec) {
+        let column = side ? Collection.badges : collection
+        let index = side ? badge.rawValue : row
+        let width = side ? 64 : 320
+        let sheet = Vec(2048,1024)
+        return (Vec(Float(8-width),56)/sheet,
+                Vec(Float(column.rawValue*320+width-4),Float(index*64+4))/sheet)
+    }
+}
+
+extension ElevationBuilder {
+    func printSign(_ art: ShopPrint,_ start: Vec,_ end: Vec,_ b: Float,_ t: Float,side: Bool = false) {
+        let delta = simd_normalize(end-start)
+        let normal = Point(delta.y,0,-delta.x)
+        func point(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
+        let (size,origin) = art.uv(side:side)
+        let light: SIMD4<Float> = side ? [0.78,0.66,0.66,0.78] : [1,0.84,0.84,1]
+        face(upper,CityMesh.shopPrint,point(start,b),point(start,t),point(end,t),point(end,b),
+             normal,size,origin,light)
+    }
+}

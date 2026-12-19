@@ -1,167 +1,144 @@
-# Photo-led façade study
+# Regional building surfaces
 
-GTA III PC's original Portland tenement `ind_newtenement05` has 765
-triangles across its full near mesh (including ground and steps), and
-`LOD_newtenement05` has 80. Two near triangles cover a wall that repeats
-the 128×128 four-window `ind_tenred128` texture twice each way. A full
-storefront (sign, merchandise, glazing and door) similarly occupies one
-tile. A distant façade uses a 64×64 composite. The PC disc confirms the
-texture treatment, not the original photographs' provenance. The bistro
-and factory show the technique scales across styles. No GTA asset is
-bundled.
+[BuildingGenerator](Swift/Buildings/BuildingGenerator.swift) builds elevations and
+[RegionalWindows](Swift/Buildings/RegionalWindows.swift) fits dark glazed windows and frames
+to exposed wall runs. See the [district plan](STREETS.md) for the plans.
+Four blind wall panels use Scouser’s [CC0 Free Urban Textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts).
 
-## Harbor test faces
-
-- Mercer Deli: lightly weathered painted brick and varied sash windows from
-  a rectified building photo. Original photographic wood panels and glazing
-  form the shop bays, with the original retailer's signage removed. The
-  street has one small sign, not an awning or duplicate corner billboard. The
-  south storefront keeps the 4.4 × 1.55 m walkable vestibule and closed door;
-  the door, lintel and jambs have physical depth. The four upper elevations
-  share a [mitered cornice and upper-storey overhang](FACADE_WORKFLOW.md).
-  The wall grows by 36 cm per side above the shops and the stepped band
-  projects up to another 25.5 cm.
-- Exchange House, Cooper Brick, and Ledger Annex: each of the three
-  existing neighboring lots has four photographic elevations. Prebaked
-  courses are individually cropped, re-ordered, mirrored, and graded,
-  so the returns use the same material family without duplicating the
-  street elevations. Exchange House uses cream concrete ribbon glazing,
-  Cooper Brick uses brick with grouped industrial panes, and Ledger Annex
-  uses close-set metal sash over dark spandrels. The cooker emits all measured bays and clips street windows around
-  the solid entrance doors. The openings survive the detail transition.
-- East Port freight building: full photos on two exposed elevations.
-  The photos place window recesses, landings, stepped steel flights with
-  rails, and a drainpipe. Small grilles and muntins remain painted. Both
-  levels keep the steelwork and the same photographs.
-
-Coordinates in `Data/Facades/facades.json` are normalized
-`[left, top, right, bottom]` in the image. Positive depth projects from
-the wall and negative depth recesses into it. Both levels retain the openings and perimeter profiles.
-The vestibule is a real collision cutout; streets and mission routes
-are unchanged.
-
-## Reproduce the runtime assets
-
-Put the original inputs listed below in one local directory with their
-listed filenames. In the FlightSim root, use Python 3 and Pillow:
-
-```sh
-python3 Games/HarborDistrict/Tools/cook-facades.py /path/to/inputs Games/HarborDistrict/Data/Facades
-```
-
-The game never downloads or executes anything to build its façades.
-
-| Source | Inputs | Rights |
-| --- | --- | --- |
-| [Free Urban Textures, Scouser on OpenGameArt](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts) | [`shop_front3.png`](https://opengameart.org/sites/default/files/oga-textures/34275/shop_front3.png) and [`shop_front5.png`](https://opengameart.org/sites/default/files/oga-textures/34275/shop_front5.png), cropped for Mercer’s sash, painted brick, returns, shop glazing and woodwork | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| [Free Urban Textures, Scouser on OpenGameArt](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts) | [`building_office2.png`](https://opengameart.org/sites/default/files/oga-textures/34275/building_office2.png) (Exchange House), [`building_side2.png`](https://opengameart.org/sites/default/files/oga-textures/34275/building_side2.png) and [`shop_front7.png`](https://opengameart.org/sites/default/files/oga-textures/34275/shop_front7.png) (Cooper Brick), and [`building_office5.png`](https://opengameart.org/sites/default/files/oga-textures/34275/building_office5.png) (Ledger Annex), all from [the publisher's photo collection](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts) | CC0 1.0 per source |
-| [Industrial fire escape, PxHere / CC0-Photographers](https://pxhere.com/en/photo/1164453) | `1164453.jpg` (publisher 1200×818 rendition) | CC0 1.0 per source |
-| [Brick industrial wall, PxHere / CC0-Photographers](https://pxhere.com/en/photo/1410146) | `1410146.jpg` (publisher 1200×800 rendition) | CC0 1.0 per source |
-
-## One building plan
-
-[BuildingPlan.swift](Swift/BuildingPlan.swift) resolves the footprint, podium,
-setback, roof size, entrance and four elevations from the lot. A floor fits a
-whole number of window bays into its available width. A measured elevation
-supplies calibrated bay positions from the photograph. Both sources feed
-`WindowShell.opening` in metres. Only the surrounding wall UVs and layout
-inputs differ. The same opening builds its jambs, sash, plastered sill, glass
-and interior treatment. A solid doorway has `door: true` in the catalogue.
-
-[WindowRooms.swift](Swift/WindowRooms.swift) batches room geometry and
-reflective panes per building. `BuildingPlan.planRooms` divides each floor
-at the piers and pairs the end windows on adjoining elevations. Their shared
-rectangular room keeps both apertures at their measured heights. Both
-retain a sightline even when partly covered.
-Walk-in floors retain their existing furniture, entrances
-and collision. Upper rooms are visible from outside and have no navigation.
-The same glass and room shells stay in place at both distances. The near
-tier adds interior doors and full frame and sill relief.
-
-[WindowCoverings.swift](Swift/WindowCoverings.swift) samples the vertical
-fabric, slats and translucent pane in cells 1, 4 and 2 (zero-based) of
-`Data/Architecture/panes.jpg`, all from Scouser's CC0 `building_office5.png`.
-Opaque coverings replace hidden rooms. Parted curtains and raised blinds
-keep their room. See [window selection](FACADE_WORKFLOW.md#window-selection).
-
-The approved interior art exception is `Data/Interiors/rooms.jpg`, a 2048 px
+The currently disabled interior art is `Data/Architecture/rooms.jpg`, a 512 px
 square version of the project's generated perspective study. Each of its
-32 cells measures 512 by 256 pixels. The shader uses the measured rear-wall
+32 cells measures 128 by 64 pixels. The unused room shader uses the measured rear-wall
 corners to project each cell over five surfaces. It uses the original
 627-pixel calibration grid before normalization. The sheet is original
-generated artwork, separate from the CC0 exterior photographs. Interior
-doors sample the existing Mercer door photograph.
+generated artwork, separate from the CC0 exterior photographs.
 
-The six 256 px `Data/Interiors/{px,nx,py,ny,pz,nz}.png` files are a static
+The six 256 px `Data/Environment/{px,nx,py,ny,pz,nz}.png` files are a static
 environment capture from a Harbor District intersection with moving objects
 hidden. One sample follows the reflected view vector. Sky visibility attenuates
 its radiance independently of the angle-dependent opacity. This approximates
 a dark opposite wall without a live reflected scene.
 
-The horizon bake reuses ray intersections up each wall column. Local recess
-and sill AO multiply this exposure. Both detail levels use the fine wall
-plaster at its original brightness. The grain wraps over the top, front,
-ends and underside in metres. Contact shade tapers at the
-ends and fades within 1.6 times the projection. See [ground AO](STREETS.md#static-vertex-ao).
+## Parking garages
 
-## Surface scale and contact shading
+Open bays reveal two-sided decks cut to the roof contours at every
+detail level. The near and middle views add interior columns, strip lights
+and blue parking signs using the road lettering atlas. The pavement view
+also shows the beam undersides, pier returns and painted column bases.
+The exterior barrier follows the collision footprint. The district plan
+does not include drivable ramps.
 
-The engine measures distances in metres. Decode the seven square source
-photos at 256 × 256 and map a tile over 2 × 2 m. One metre of generated
-wall, window trim, floor, ceiling, sill or furnishing gets 128 texels.
-Larger tiles cover more metres at this same [texel density](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre).
-Mercer's 144 × 376 brick crop covers 1.125 × 2.9375 m.
-Derive the UVs from surface positions so splitting a wall at a window
-does not restart the pattern. Rectified elevations, shop photographs,
-lettering and projected room images have their own calibrated coordinates.
+## GTA III reference
 
-Historic lots, ordinary terraces and masonry styles 0 and 4 use narrower
-sash windows, deeper reveals, projecting headers and horizontal courses.
-The six signed promenade businesses use wider windows. See the
-[street character rules](CITY_GUIDE.md#choose-the-street-character). The same wall
-shader samples Concrete Wall 006 and Concrete Floor 02 at different scales
-for stains and mineral marks. Runoff starts at the ends of the modeled
-sills. The wear layer does not require separate decal surfaces.
+The [local viewer](../../Tools/SanAndreasViewer/README.md#gta-iii--liberty-city)
+can show how PC Liberty City buildings use distinct material groups.
+`redlightbuild05_dy` uses the 256 × 256 wall `newallkb1128` and the separate
+64 × 64 window `newwin1b_64hv` in `indredlitblk1b`. In `comsky3`, the office
+`ofis_bildkb_4` tiles a 128 × 128 section containing several windows
+(`uper_floors_1128`). One triangle spans 5.58 repeats vertically.
+`kb_scrap_5` uses both `build19unlit` and `build19lit` on different triangles.
+These assignments are stored in the mesh. Keep the originals in the local
+reference cache. Harbor uses its own exterior photo sheet so
+opening widths, depth and damage can vary independently of the wall tile.
 
-The floor and ceiling end at the inside lining. Only the facade owns the
-outer face. For each walk-in room, reuse the solid parts of the window
-wall and the fixture boxes to bake contact shading. Exterior wall vertices
-also sample nearby trim at its projected edges and across the falloff.
-[BuildingAO.h](Swift/BuildingAO.h) integrates the projected angle of each
-solid in twelve directions within 72 cm. Taking the strongest sector
-contribution approximates combined occlusion and avoids counting coincident
-faces twice. This is a local term in addition to the district sky bake.
+## San Andreas reference
+
+A small inspection of the original game's local texture sets shows ordinary
+windows as individual framed units, including a two-by-two sash and a
+three-column, two-row pane. Several shop textures combine a complete frontage:
+one central entrance flanked by display windows, or a double door within a
+wider glazed storefront. The same sets also contain standalone residential,
+service and garage doors. Some glass is dark or reflective; some shop displays
+show merchandise or interiors. These are examples rather than a census of the
+whole map. The original game textures are references only and are not shipped.
 
 ## Exterior sources
 
-`Data/Architecture` includes the following original 1K JPG diffuse downloads
+`Data/Architecture` includes 512 px versions of the following 1K JPG diffuse downloads
 under their asset IDs. [Poly Haven licenses the assets as CC0](https://polyhaven.com/license).
 For each ID the download is
 `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`;
-save it as `{id}.jpg`. Preserve the source photos unmodified.
+resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 
 | Photo | Artist | Use |
 | --- | --- | --- |
 | [Red Brick 03](https://polyhaven.com/a/red_brick_03) | Rob Tuytel | Alley return and brick terraces, 2 m repeat |
-| [Brick Wall 001](https://polyhaven.com/a/brick_wall_001) | Dimitrios Savva, processed by Rob Tuytel | Chipped brick, 14 courses over 2 m |
 | [Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) | Charlotte Baglioni | Plaster, sash, reveals, window sills and cornice, 2 m |
-| [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004) | Charlotte Baglioni, processed by Dario Barresi | Painted block and ledges, 2 m |
-| [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006) | Charlotte Baglioni, processed by Dario Barresi | Cast wall, fascia and roof, 2 m |
-| [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck and interior floors, 2 m. Also supplies grain for wall weathering and roads. |
+| [Concrete Wall 006](https://polyhaven.com/a/concrete_wall_006) | Charlotte Baglioni, processed by Dario Barresi | Structural trim and roof, 2 m. |
+| [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck, interior floors, regional sills and cornices, 2 m. Also supplies grain for roads. |
 | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel | Metalwork, 2 m |
 
-The remaining two JPGs are crops from Scouser's CC0 collection linked above.
-Use `shop_front5.png`, `building_side2.png`,
-`building_office2.png` and `building_office5.png`. From the HarborDistrict
-directory run:
+## Harbor District building sheets
+
+The game uses [nine masters](Art/BuildingSheets) made with OpenAI image
+generation. The four upper-floor sheets each contain eight façades in
+four columns and two rows. The 8 × 8 window sheet devotes two rows each
+to poor, mid, rich and industrial buildings, in that order.
+
+| Ground-floor sheet | Grid | Cell size | Use |
+| --- | --- | --- | --- |
+| [Street](Art/BuildingSheets/street.png) | 2 × 4 | 512 × 256 | Six shops and entrances, one shutter and one service door |
+| [Shops](Art/BuildingSheets/shops.png) | 4 × 8 | 256 × 128 | Blank fascias for separate signs |
+| [Narrow](Art/BuildingSheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide |
+| [Wide](Art/BuildingSheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide |
+
+The [importer](Tools/Textures/import-building-sheets.py) takes the raw
+images in poor, mid, rich, industrial, street, windows, shops, narrow and
+wide order. For new source layouts, measure the [window intervals](Tools/Textures/elevations.csv),
+[shop rectangles](Tools/Textures/ground-floors.csv) and window sheet dividers
+in source pixels. Coordinates start at the top left and ends are exclusive.
+The importer fits each gap and opening separately so the four storeys line
+up even when a generated sheet has uneven margins. Its outputs are the
+checked-in PNGs and five measurement tables. Each master is 1024 px square
+except the 2048 × 1024 wide sheet.
+
+[Shops](Tools/Textures/shops.csv), [narrow](Tools/Textures/narrow.csv)
+and [wide](Tools/Textures/wide.csv)
+list the trades served by each display. Measure one uninterrupted pane,
+excluding the door even on a central double entrance. On signed artwork,
+record the matching column and row of [shop-signs.jpg](Art/Storefronts/README.md#shop-signs)
+so the projecting sign uses the same name as the full shopfront.
+
+The [packer](Tools/Textures/pack-building-facades.py) splits the masters into
+[game textures](Data/Architecture). A 256 × 512 façade gives each 3–4 m bay
+128 pixels across for brickwork and recessed trim. Each cell has at least
+16 pixels of wall above and below the window. Opposite edges blend within
+the outer four pixels. The [catalogue](Data/Architecture/catalog.json)
+records the openings and seeded choices for each finish. The 512 × 512
+window atlas filters each 64 px cell separately.
+
+## Blind wall panels
+
+[Scouser’s CC0 library](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts)
+supplies four repeating cladding panels from `buildings-apartments-shopfronts-shutters.zip`.
+[Panel crops](Tools/Textures/urban-street.csv) use `left:top:right:bottom`
+on a 128 × 128 reference grid. Keep the originals in the texture cache.
+
+To update the runtime files from the checked-in sheets, run these commands
+from the game directory. To refresh the CC0 street textures too, pass the
+original PNG directory as the second argument to the packer.
 
 ```sh
-python3 Tools/pack-architecture.py /path/to/inputs Data/Architecture
-python3 Tests/check-architecture.py
+python3 -B Tools/Textures/pack-building-facades.py Data/Architecture
+Tests/check.sh assets
 ```
 
-The packer crops one shop display and packs ten genuine
-window/trim samples in a 5 × 2 sheet. Window coverings sample that sheet. Its per-cell crop margin keeps adjacent
-images apart during mip filtering. Check the right wall with the default
-and ambient-only frames from `Tests/check-street-ao-render.sh`. Asphalt,
-pavement and curbs use [the same photographs as the authored block](STREETS.md).
+## Harbor District door photographs
+
+The shared entrance sheet uses three [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+collections from OpenGameArt. [The packer](Tools/Textures/pack-doors.py) records
+the individual filenames, crop rectangles and eight-pixel mip gutters.
+
+- [Scouser, Free Urban Textures, Doors and Gates](https://opengameart.org/content/free-urban-textures-doors-gates)
+  supplies eight rectangular PNGs. Download the `door_` and `doors_` files
+  in `CROPS` from `https://opengameart.org/sites/default/files/oga-textures/34425/`.
+- [Brian MacIntosh, Door Textures](https://opengameart.org/content/door-textures)
+  supplies [the braced timber door](https://opengameart.org/sites/default/files/sign_wooddoor.png).
+- [para, DOORS](https://opengameart.org/content/avoid-the-germs-hunt-the-gems-1-doors-texture-sources)
+  supplies seven photographs in [the source ZIP](https://opengameart.org/sites/default/files/OGA%20-%20texture%20doors.zip).
+  Numeric entries identify `_MG_<number>.jpg` in the archive.
+
+From the game directory, put the nine individual PNGs together and run
+`python3 Tools/Textures/pack-doors.py "OGA - texture doors.zip" path/to/pngs`.
+Only `Data/Architecture/doors.jpg` ships. Tile order and UVs come from
+[city/buildings/doors.py](Tools/city/buildings/doors.py). Rebuild the building plans after
+changing tile indices or opening widths.

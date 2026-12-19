@@ -1,80 +1,202 @@
 # Harbor vehicle art
 
-All six spawns (two parked cars and four traffic cars) use one shared
-geometry-first sedan. A style selects paint, never a mesh filename. Entering
-a car keeps that same instance. Require both cooked LODs, the material strip
+Each car draws a paint and a wheel face from its ID and style using the process seed.
+It keeps both through streaming, entering the car and LOD changes. Require both cooked LODs, the material strip
 and the reflection probe; do not silently substitute another model. The wheel
 pivots also determine wheelbase and steering. Shadowing comes from the actual
 vehicle geometry under the scene light, not projected tire or underbody blobs.
 No Gran Turismo or Grand Theft Auto assets are used.
 
-## Geometry-first workflow (current)
+## Bus models
 
-Start from dimensions and reference photos, not four full-vehicle texture
-projections. Model the silhouette, arch openings, roof crown, roof pillars,
-and separate hood/trunk/door/fascia panels. Reuse shared model-space edges at
-the roof and glass. Pane borders are part of the cabin structure; each actual
-window is an independent inset, translucent surface. The cabin behind it
-contains modeled seats, headrests, dashboard, wheel, floor and door cards.
+The teal 01 shuttle is 6.8 m long. The red 02 city bus is 8.2 m long and
+has a rooftop air conditioner. [TrafficTests](Tests/TrafficTests.swift)
+exercises the buses on a closed course. Neither city schedules bus service.
 
-Verify the silhouette with a neutral inspection material first. No exterior
-panel uses an albedo texture or texture UVs. The paint is a tintable solid
-color with material highlights, and short-range contact AO is ray-baked
-into vertex colors against the near shell for both LODs. Glass, lenses,
-chrome and trim have distinct untextured materials. The remaining small
-photo atlas is for wheels and upholstery only.
+[Transit.swift](Swift/Transit.swift) rounds the turns and projects each sign
+onto the route. Drivers brake by distance along the route, line up the front
+door with the pole and wait five seconds. The door opens and closes during
+that pause. A traffic delay elsewhere leaves the next stop unchanged.
 
-### What to look for
+The coaches share the [wheel openings and inset seals](Tools/Vehicles/panel_car/box.py)
+with the cars. The [bus recipe](Tools/Vehicles/panel_car/bus.py) cuts the curbside skirt
+short of the step well and hangs the boarding door and its glass from one
+hinge. The roof rolls 32 cm on all four sides and rises another 75 mm to
+the centre. Both levels keep the route digits, seats, floor and skirts.
 
-- Make the silhouette, wheelbase, roof arc and body shoulders read in
-  clay before splitting anything. Use broad surfaces with smooth shared
-  normals; preserve hard normals only at genuine creases and returns.
-- Add panel splits only between real panels. At driving distance a door
-  gap should all but disappear, not turn into a black belt around the car.
-  This sedan uses a shallow 7 mm-wide recessed shut line with the same paint;
-  note that this is a Harbor art choice, not a production tolerance spec.
-- Keep AO local and subtle near physical contacts. It must not replace
-  headlights, reflectors, color variation, or light direction. Inspect
-  broad moving highlights at front and rear three-quarter angles and in
-  the chase camera, then repeat across the LOD switch.
-- [Autodesk’s continuity guide](https://help.autodesk.com/cloudhelp/2026/ENU/Alias-Getting-Started/files/theory-builders/GUID-2FCE06EB-8EF7-4507-92F7-82A73A0DF378.html)
-  and [zebra reflection diagnostic](https://help.autodesk.com/cloudhelp/2022/ENU/Alias-Reference/files/Menus/Object-Display-menu/ObjectDisplay-Diagnostic-Shading/GUID-10E80531-E391-4A1F-BF55-946E441204FF.html)
-  explain how to catch surface breaks. Ali Ismail’s
-  [Modeling Cars in Polygons](https://www.carbodydesign.com/article/59531-modeling-cars-in-polygons/)
-  applies the same principle to polygonal mesh flow. These are guidelines,
-  not claims about the proprietary San Andreas or GT4 modeling workflow.
+| Bus | Body near | Body far | With wheels near | With wheels far |
+|---|---:|---:|---:|---:|
+| 01 | 1,720 | 666 | 2,520 | 858 |
+| 02 | 2,132 | 798 | 2,932 | 990 |
 
-### Build and repaint
+## Elevated rail coach
+
+The [rail coach recipe](Tools/Vehicles/panel_car/rail.py) uses the same corner
+rolls, inset window seals, material batches, and baked vertex shading as the
+buses. The 14.36 m body has a curved roof, a split cab windshield, glazed
+double doors, seats, roof equipment and two rail bogies. Both levels share
+the 1024 × 512 [finish atlas](Data/Vehicles/Rail/loop-coach.png). Its long side
+uses about 70 texels per metre so the ribs, door seams and lettering hold up
+from the sidewalk. The atlas combines the CC0 [Metal Plate 02 photograph](FACADES.md#exterior-sources)
+with fitted siding, underframe details and original Lakefront Transit graphics.
+Upholstery, trim and the reflection strip reuse the road fleet's maps.
+
+Each bogie pivots according to both axle positions on the rendered rails.
+The treads use the rail heads as their zero height.
+
+The full vehicle cook includes the coach. To rebuild just its 2,080-triangle
+near mesh, 1,088-triangle far mesh and finish, run
 
 ```sh
-python3 Games/HarborDistrict/Tools/cook-panel-sedan.py Games/HarborDistrict/Data/Vehicles
-python3 Games/HarborDistrict/Tools/cook-panel-car-atlas.py \
-  Games/HarborDistrict/Tools/VehicleSource/PanelMaterials \
-  Games/HarborDistrict/Data/Vehicles/harbor-panel-sedan.jpg
-python3 Games/HarborDistrict/Tests/check-panel-sedan.py
+python3 -B Games/HarborDistrict/Tools/Vehicles/cook-vehicles.py Games/HarborDistrict/Data/Vehicles/Rail --rail
 ```
 
-The texture strip has four 128-pixel tiles: tire, upholstery, dark wheel
-interior, and alloy. Source crops use Poly Haven’s CC0
-[Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) and
-[Denim Fabric 05](https://polyhaven.com/a/denim_fabric_05). A separate shared 6×64 environment probe controls material reflections and
-is never sampled as body color. It comes from Andreas Mischok’s CC0
-[Urban Street 01](https://polyhaven.com/a/urban_street_01). Rebuild it with
-`cook-panel-car-reflection.py urban_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
-using Poly Haven’s tonemapped 8K JPG. It is a static probe, not a live mirror
-of Harbor’s buildings.
+The [district check](Tests/SurveyReview.swift) with `--drive` measures wheel contact
+and verifies the live coach asset and starter drive without writing images.
 
-Use `art.mount(on: root, paint: 0x407786)` to choose a color and
-`art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime. Both LODs share
-the shape, contact shading and glass; repainting one instance changes only
-its paint and does not affect other cars, their interior, or wheel textures.
+## Vehicle geometry and materials
+
+The [half-box recipe](Tools/Vehicles/VehicleSource/BoxCars.md) builds the sedan
+and ten [lineup profiles](Tools/Vehicles/VehicleSource/Lineup.json) in metres.
+The detailed shell includes floor, liners, bumpers, glass and seals and
+uses at most 1,500 triangles. The cabin, engine, attached equipment and
+rotating wheels are counted separately.
+
+[Export](Tools/Vehicles/panel_car/box_asset.py) cuts the doors from the curved
+shoulder down to the arch lips and fixed rocker. It mirrors the half
+shell once, welds normals across material cuts and packs the moving
+panels into index ranges. The hood pivots at the cowl. Cab-over vans and
+buses have a fixed nose. The renderer hides the engine while the hood
+is shut. Both levels share the hinges and wheel centres. Gameplay reads
+the fitted seat, front door pivot and collision bounds from the fleet data.
+
+### Build and review
+
+Run these commands from the repository root.
+
+```sh
+bash Games/HarborDistrict/Tools/Vehicles/cook-vehicles.sh
+python3 -B Games/HarborDistrict/Tools/Vehicles/prove-box-cars.py
+python3 -B Games/HarborDistrict/Tests/check-panel-sedan.py
+bash Games/HarborDistrict/Tests/check-vehicles.sh
+```
+
+The [cooker](Tools/Vehicles/cook-vehicles.py) takes an output directory. With
+`--lineup`, pass the Lineup directory itself to build the ten profiles
+and both buses. With `--profile path/to/example.json`, supply one
+`BodyStyle` object to build a single car named after the file.
+The output uses the version 4 vehicle mesh with a required finish record
+for cars. Rebuild custom profiles created before the atlas change.
+
+Run the manual macOS reviewer and open `build/HarborLineup/index.html`.
+
+```sh
+bash Games/HarborDistrict/Tests/review-vehicles.sh
+```
+
+- **Lineup** shows the original sedan and ten additional bodies in matching paint,
+  with the same wheels, lights and cameras. Start with the side view.
+- **Compare** pairs bodies or detail levels. To compare a revision, render
+  the reference into `build/HarborLineup/Before` using the same manual
+  renderer before changing the model. The page detects its `review.json`
+  and offers **Before vs now** for the available views.
+- **Geometry** pairs near and far wireframes, clay or normals. Check the
+  front and rear bumper normals, the glass and the wheel close-up. Click
+  any image to inspect it at full resolution.
+- **Finishes** isolates catalogue paint and wheels, all sixteen liveries
+  and four stages of wear. Each folder records the assignments in
+  `finishes.json`. The renderer also accepts `--shuffle` for a random mix.
+
+The reviewer also accepts `--buses`. Select **Buses** under **Finishes**
+for the two transit bodies. Use **Open door** for the entry steps and
+**Underside** to see how the shared floor map fits the wheel cutouts.
+
+### Impact marks
+
+The [damage word](ARCHITECTURE.md#car-damage) drives both the mesh and the
+finish. To inspect one word on the traffic sedan, use the existing reviewer.
+It renders the front and rear at both distances. The examples below show
+a centered front impact and a driver-side front corner hit.
+
+```sh
+game=Games/HarborDistrict
+out=build/HarborChecks/Impact
+mkdir -p "$out"
+bash "$game/Tests/build-review.sh" "$out" VehicleLineup
+"$out/review" "$game/Data/Vehicles/Lineup" "$out/front" --damage 5
+"$out/review" "$game/Data/Vehicles/Lineup" "$out/hood-off" --damage 7
+"$out/review" "$game/Data/Vehicles/Lineup" "$out/corner" --damage 40
+```
+
+[The atlas cooker](Tools/Vehicles/cook-panel-car-atlas.py) builds one 256 × 128 RGB
+mask, `Shared/impact.png`, from [deterministic strokes](Tools/Vehicles/panel_car/damage.py).
+Red supplies the cracks. Each windshield spans half of a 256 × 256 tinted
+glass texture, about 1.5 × 0.7 metres on the sedan. Both detail levels use
+the undeformed glass bounds. Green marks dark rubs and blue exposes primer.
+
+When the damage word changes, the renderer stamps the rubs and primer into
+a private copy of the panel detail texture. The 256 × 512 map gives each
+side the full resolution of the mirrored 256 × 256 factory map. A door
+scrape stays on the struck side. A centered hit spans both halves of the
+hood. Weathering, lighting and clear coat apply to the finished surface.
+Both detail levels and loose panels share the result. Repainting retains
+the marks. Restoring a zero word returns to the shared factory materials.
+
+### Shared vehicle maps
+
+Run `python3 -B Games/HarborDistrict/Tools/Vehicles/panel_car_wheels.py` to redraw
+the ten 128 × 128 wheel faces under `Data/Vehicles/Shared/Wheels`. Each
+face spans the whole 68 cm sedan tire using 124 pixels across the diameter.
+A 15 × 16 pixel strip in the corner repeats once per tread segment. Both
+detail levels share a single texture with linear mip filtering and one
+geometry section per wheel. [Circular sampling](Tools/Vehicles/panel_car/circles.py)
+limits the gap between a chord and the true circle to 5.5 mm near and
+17 mm far. Wheel openings apply the same tolerance between fixed trim
+intersections. Rolling wheels and spares use the smallest even count that
+fits the tire radius. Centre a tread segment over the contact patch at rest.
+Near wheels use 18 or 20 segments at ten triangles each.
+The rubber slopes from 73% to 62% of tire radius and ends at the metal
+cover, 34 mm inside the sidewall. The slope samples only dark rubber.
+Distant wheels use 10 or 12 segments at four triangles each with a flat face.
+
+The two original ImageGen maps in `Data/Vehicles/Shared` are sampled directly
+by all paint variants and both detail levels. Use the same materials on
+other car models. Each image spans its surface once, without tiling.
+
+- `engine-bay.jpg` is 256 × 256 across the fitted engine tray. The ribbed
+  cover follows the raised centre and the radiator faces the nose.
+- `underbody.jpg` is 128 × 256 across each floor pan. The muffler is at
+  the top of the image. The floor continues around the wheel wells
+  without extra exhaust or frame geometry.
+
+### Source photographs
+
+The compact inputs in `Tools/Vehicles/VehicleSource/PanelMaterials` use the following
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/) sources.
+
+| Input | Source | Use |
+|---|---|---|
+| `leather.jpg` | [Fabric Leather 01](https://polyhaven.com/a/fabric_leather_01) by Rob Tuytel | Stitched seat panels and inner doors |
+
+The clear coat samples a world-space cubemap using the reflected view
+direction. A Fresnel term increases the contribution at grazing angles,
+with less reflection close to the road. Six 64 × 64 faces capture a
+soft skyline from Sergej Majboroda’s CC0
+[Wide Street 01](https://polyhaven.com/a/wide_street_01). This is a fixed
+daylight environment. It does not reflect passing traffic or local landmarks.
+Rebuild it with `python3 Tools/Vehicles/cook-panel-car-reflection.py wide_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
+using Poly Haven’s tonemapped 8K JPG.
+
+Use `art.mount(on: root, paint: 0x407786, disc: 3)` to choose a color and wheel design (0–9) and
+`art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime.
+Repainting changes only the selected vehicle’s paint on both LODs and preserves the fascia, interior, glass and wheel textures.
 Paint variants share geometry buffers with a bounded material cache.
 
 ### Verification
 
 From the repository root, run `bash Games/HarborDistrict/Tests/check-vehicles.sh`.
 Pass built `Data/Vehicles` directories as additional arguments to check exact
-inventory and bytes. The headless test moves the camera to 5 m and 50 m from
+inventory and bytes. The headless test verifies the ten discs and moves the camera to 5 m and 50 m from
 each spawn and checks the visible geometry, tint, transparent glass, interior,
 vertex shading, wheel pivots and absence of legacy blob shadows. The shell switches to far
 beyond 30 m and back at 26 m; wheels switch at 28 m. Apple TV performance
@@ -93,3 +215,55 @@ is not measured on hardware.
 - [GTA III model viewer by X-Seti](https://github.com/X-Seti/Model-Viewer)
   documents the independent wheel model and shared vehicle texture dictionary
   handling in its loader. The game is a visual floor, not a polygon-count spec.
+
+### Door details and side graphics
+
+The [detail cooker](Tools/Vehicles/panel_car/box_detail.py) follows each door,
+hood and deck edge in the fitted mesh. Each car has two clamped
+256 × 256 maps. The grayscale shade map holds occlusion, bevels and
+highlights. The transparent detail map holds handles, lamps, side
+markers and bumper metal. The `finish` record names both files and
+stores the bottom of the rocker in metres. The driver and passenger
+sides share the UV layout.
+
+The shader applies paint and signs first, then door details, then road
+film and rust. Each finish shares the mesh and maps. Repainting never
+requires rebaking a texture.
+
+`swift Games/HarborDistrict/Tools/Vehicles/cook-vehicle-logos.swift` packs the two
+[ImageGen source sheets](Tools/Vehicles/VehicleSource/Logos/Prompts.md) into
+`Shared/Logos.png`. Sixteen 256 × 128 cells sit in two columns and eight
+rows. VehicleArt crops each cell before building mip levels. A sedan
+door carries a 66 cm sign and the solid cargo panel carries a fitted print
+centred between the cab door and rear pillar below the roof. Passenger
+vans use the lower door panel to leave the side glass clear.
+The optional `sideGraphic` field gives longitudinal centre, height and
+width in metres. The side coordinates travel with the original panel
+vertices and reverse on the opposite side to keep lettering legible.
+
+Each `VehicleArt.Livery` selects a fixed paint color and an atlas cell.
+Police cars use black decks and fenders, a white cabin, a 42 cm door
+graphic and a fixed red roof beacon. The body index at `cabinStart`
+separates the two finishes on the welded skin. Both retain their paint
+when a door or the hood opens.
+Pass `livery: .taxi` to `mount` for a yellow cab. A later repaint only
+affects unmarked cars. The studio renderer accepts `--fleet` to show all
+sixteen assignments on a selection of bodies. It writes the model, color,
+wheel and cell index to `finishes.json`.
+
+### Road wear
+
+`VehicleArt.Wear` selects clean, dusty, worn or rusty paint. Each group
+of eight ambient styles has five private and three service cars. One
+private and one service car have rust on the wheel arches and lower edges. The session seed selects the company, paint
+and wheels. Police, taxi, hotel and airport shuttle liveries stay clean.
+The two mission cars are unmarked, one dusty and one worn. Pass `--wear`
+to the lineup renderer for a four-way comparison on the same van.
+
+The material takes its grain from the existing 256 px runtime tile
+[Concrete Wall 006](FACADES.md), sampled in panel metres. The wheel
+centres, tire size and sill height govern spray and corrosion. A worn
+body has weaker highlights and reflections, with additional attenuation
+under grit. Signs fade and chip with age under the road film. New signs
+retain their original ink. Road wear and signs share the paint pass. The police variant draws the
+white cabin separately and adds the beacon above the roof crown.

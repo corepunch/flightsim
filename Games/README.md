@@ -100,6 +100,11 @@ files take precedence, so a warm build works offline. A cold download uses
 the current IGN edition and can differ from a previously graded or imported
 tile. The game gets the prepared files in its bundle and runs offline.
 
+For the development-only Harbor District pack, use
+`make terrain-assets GAME=HarborDistrict`. The build prepares its
+[Smena district](HarborDistrict/STREETS.md#rebuild-the-district) and
+[shared sky](HarborDistrict/STREETS.md#sky-and-ground) only when the pack is selected.
+
 Keep public terrain data and reproducible bakes out of Git. Commit the map
 recipes, credits and importers. The build checks ground images at 2048 × 2048
 and replaces stale sizes. It fetches IGN imagery and elevations, building

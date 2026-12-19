@@ -1,8 +1,124 @@
 import Foundation
-import simd
+@testable import HarborSimulation
 
-struct DistrictTests {
+enum DistrictTests {
     static func check() throws {
+        // Reversing the source or splitting it at a cell edge preserves the
+        // station and lane centre. A walk is measured from the nearest curb.
+        func axis(_ a: Vec,_ b: Vec,_ cross: Vec) throws -> RoadAxis {
+            var data = [a,b,cross].withUnsafeBytes { Data($0) }
+            data.append(2)
+            var reader = MeshReader(data:data)
+            return try RoadAxis(&reader)
+        }
+        let along = Vec(0.8,0.6), normal = Vec(-0.6,0.8)
+        let mid = along*125
+        for line in [try axis(.zero,mid,normal/4),try axis(mid+along*50,mid,-normal/4)] {
+            precondition(abs(line.station(mid+normal*2)-100)<0.001)
+            precondition(abs(abs(line.lateral(mid+normal*2))-0.5)<0.001)
+            let curb = line.walk(mid+normal*4)
+            let back = line.walk(mid+normal*6)
+            precondition(abs(curb.x-back.x)<0.001 && abs(curb.y)<0.001 && abs(back.y-2)<0.001)
+        }
+        // Both approaches to this bend use the same metre scale, including
+        // when the second source axis is reversed.
+        let turn = Vec(-2211,288)
+        let incoming = normalize(Vec(11.5,14)), outgoing = normalize(Vec(37,32))
+        let aCenter = turn-incoming*4, bCenter = turn-outgoing*4
+        let approach = try axis(aCenter+Vec(14,-11.5),aCenter,incoming/4)
+        let departure = try axis(bCenter+Vec(-32,37),bCenter,outgoing/4)
+        let stationAtTurn = approach.walk(turn)
+        let pastTurn = departure.walk(turn+normalize(Vec(-32,37)))
+        precondition(abs(abs(pastTurn.x-stationAtTurn.x)-1)<0.02)
+        // A straight sidewalk edge may coincide with the terrain grid. Its
+        // shared interior edge must disappear while its road-facing edge stays.
+        var borders = CurbEdges()
+        let a = SIMD3<Float>(5,0.13,5), b = SIMD3<Float>(5,0.13,10)
+        let c = SIMD3<Float>(10,0.13,10), d = SIMD3<Float>(10,0.13,5)
+        let e = SIMD3<Float>(15,0.13,10), f = SIMD3<Float>(15,0.13,5)
+        for (start,end) in [(a,b),(b,c),(c,d),(d,a),(d,c),(c,e),(e,f),(f,d)] {
+            borders.add(start,end,origin:.zero)
+        }
+        precondition(borders.edges.count==6)
+        precondition(borders.edges.contains(.init(start:a,end:b)))
+        precondition(!borders.edges.contains(.init(start:c,end:d)))
+        // A strip with grass at both sides must fade to plain paving in
+        // the middle. Neither the street nor a shared diagonal is a lawn.
+        let left = CityTriangle(a:a,b:b,c:c), right = CityTriangle(a:a,b:c,c:d)
+        let lawn = GroundFace(slot:0,triangle:CityTriangle(a:b,b:a,c:[0,0,5]))
+        let verge = GroundFace(slot:CityMesh.verge,triangle:CityTriangle(a:d,b:c,c:e))
+        let street = GroundFace(slot:1,triangle:CityTriangle(a:c,b:b,c:[5,0,15]))
+        let walk = FootwayEdges([lawn,verge,street,GroundFace(slot:2,triangle:left),
+                                GroundFace(slot:2,triangle:right)])
+        precondition(CityMesh.raised(CityMesh.verge))
+        precondition(walk.bordersGround(a.xz,b.xz) && walk.bordersGround(c.xz,d.xz))
+        precondition(!walk.bordersGround(b.xz,c.xz) && !walk.bordersGround(a.xz,c.xz))
+        // Without traffic axes, bike lanes and crossings still give the
+        // paving strip a curb, distinct from the lawn and verge edges.
+        precondition(CityMesh.bikeLane==90 && !CityMesh.raised(CityMesh.bikeLane))
+        for slot in [1,9,CityMesh.bikeLane] {
+            let edges = FootwayEdges([GroundFace(slot:slot,triangle:street.triangle),
+                                      GroundFace(slot:2,triangle:left)],useCurbs:true)
+            let curb = edges.curb(at:(b.xz+c.xz)/2)!
+            precondition(curb.origin==b.xz && curb.heading==Vec(1,0))
+        }
+        // A vertex belongs to both triangles even when only one triangle
+        // has a complete grass edge. Depth stays continuous across a-c.
+        for point in [a,b,c,d,(a+c)/2] {
+            let depth = walk.depths(point.xz,onVerge:false)
+            precondition(abs(depth.lawn-(point.x-5))<0.001)
+            precondition(abs(depth.verge-(10-point.x))<0.001)
+        }
+        precondition(walk.depths(c.xz,onVerge:true).verge==0)
+        precondition(walk.depths((c.xz+e.xz)/2,onVerge:true).verge == -2.5)
+        let island = FootwayEdges([lawn,GroundFace(slot:0,triangle:verge.triangle),
+                                   GroundFace(slot:2,triangle:left),GroundFace(slot:2,triangle:right)])
+        var area: Float = 0
+        for t in [left,right] {
+            island.draw(t) { p,q,r in
+                let depths = [p,q,r].map { island.depths($0.xz,onVerge:false).lawn }
+                precondition(depths.max()==2.5 && depths.min()==0)
+                area += cross(q-p,r-p).y/2
+            }
+        }
+        precondition(abs(area-25)<0.001)
+        // A shared survey tag must not carry soil across paint or traffic.
+        // On the grass section both banks can belong to the same lawn.
+        let route = [lawn, GroundFace(slot:CityMesh.cycleway,triangle:left),
+                     GroundFace(slot:CityMesh.cycleway,triangle:right),
+                     GroundFace(slot:0,triangle:verge.triangle),
+                     GroundFace(slot:9,triangle:street.triangle),
+                     GroundFace(slot:CityMesh.cycleway,triangle:CityTriangle(a:c,b:[5,0,15],c:[10,0,15]))]
+        let trails = FootwayEdges.trails(route) { _ in false }
+        precondition(trails == [1,2])
+        precondition(FootwayEdges.trails(route) { _ in true }.isEmpty)
+        precondition(FootwayEdges.trails(Array(route.prefix(3))) { _ in false } == [1,2])
+        let banks = FootwayEdges(route,trails:trails)
+        let l = banks.depths(a.xz,onVerge:false), r = banks.depths(c.xz,onVerge:false)
+        precondition(min(l.lawn,l.verge)==0 && min(r.lawn,r.verge)==0)
+        precondition(min(l.lawn+r.lawn,l.verge+r.verge)==5, "Grass must not cross a trail diagonal")
+        let landing = GroundFace(slot:CityMesh.sidewalk,triangle:street.triangle)
+        let trailBanks = FootwayEdges(Array(route.prefix(4))+[landing],trails:trails)
+        precondition(trailBanks.bordersPath(c.xz,b.xz))
+        let end = trailBanks.depths((b.xz+c.xz)/2,onVerge:false)
+        precondition(end.lawn==2.5 && end.verge==2.5, "Keep the trail centred up to the sidewalk")
+        var strip = TrailStrip(banks)
+        var dirtArea: Float = 0, lawnArea: Float = 0
+        for t in [left,right] {
+            strip.draw(t.a,t.b,t.c) { x,y,z,heading in
+                let area = cross(y.p-x.p,z.p-x.p).y/2
+                precondition(area > 0)
+                guard let h = heading else { lawnArea += area; return }
+                dirtArea += area
+                for v in [x,y,z] {
+                    let uv = v.uv(h)
+                    precondition((0...1).contains(uv.x))
+                    precondition(abs((v.p.x-7.5)/0.9+0.5-uv.x) < 0.001)
+                    precondition(abs(uv.y-v.p.z/3.6) < 0.001)
+                }
+            }
+        }
+        precondition(abs(dirtArea-4.5) < 0.001 && abs(dirtArea+lawnArea-25) < 0.001)
         let people = URL(fileURLWithPath:"Games/HarborDistrict/Data/People")
         let library = try MotionLibrary.load(from:people)
         precondition(library.jump == .jump)
@@ -41,284 +157,123 @@ struct DistrictTests {
                 preconditionFailure("Accepted an invalid motion set")
             } catch CocoaError.fileReadCorruptFile {}
         }
-        let authored = try HarborDistrictDefinition.bundled()
-        let mercer = authored.block(column:1,row:1)!
-        precondition(mercer.id=="mercer-exchange" && mercer.low == Vec(-48,-48) && mercer.high == .zero)
-        precondition(mercer.plantings.filter { $0.kind == .tree }.count==3)
-        precondition(mercer.plantings.filter { $0.kind == .bush }.count==3)
-        precondition(HarborStreetSide.allCases.allSatisfy { authored.owns(mercer,side:$0) })
-        let adjacent = Data("""
-        {"version":1,"placements":[],"businesses":[],"blocks":[
-          {"id":"mercer","column":1,"row":1,"surface":"merchant","plantings":[],"furnishings":[]},
-          {"id":"east","column":2,"row":1,"surface":"merchant","plantings":[],
-           "furnishings":[{"kind":"bench","x":40.3,"z":35.85,"halfWidth":0.31,"halfDepth":0.92,"yaw":1.57,"lift":0}]}
-        ]}
-        """.utf8)
-        let test = try HarborDistrictDefinition.decode(adjacent,catalog:authored.catalog)
-        let benchAtMercer = authored.furnishings.first { $0.kind == .bench }!
-        precondition(authored.furnishings.count == 7 && test.furnishings.count == 1)
-        precondition(distance(test.furnishings[0].center,benchAtMercer.center+Vec(48,0)) < 0.0001)
-        let offCurb = String(decoding:adjacent,as:UTF8.self).replacingOccurrences(of:"40.3",with:"44")
-        do {
-            _ = try HarborDistrictDefinition.decode(Data(offCurb.utf8),catalog:authored.catalog)
-            preconditionFailure("Accepted a bench in the road")
-        } catch HarborDistrictDefinition.DefinitionError.invalidFurnishings {}
-        let a = test.block(column:1,row:1)!, b = test.block(column:2,row:1)!
-        precondition(a.street(.east)==b.street(.west))
-        precondition(a.junction(.southEast)==b.junction(.southWest))
-        precondition(!test.owns(a,side:.east) && test.owns(b,side:.west))
-        precondition(!test.owns(a,corner:.southEast) && test.owns(b,corner:.southWest))
-        precondition(test.owner(of:a.street(.north))?.id=="mercer")
-        precondition(test.legacyArms(at:a.junction(.southEast))==[.south])
-        let invalid = Data(String(decoding:adjacent,as:UTF8.self).replacingOccurrences(of:"\"column\":2",with:"\"column\":1").utf8)
-        do {
-            _ = try HarborDistrictDefinition.decode(invalid,catalog:authored.catalog)
-            preconditionFailure("Accepted two treatments for the same block.")
-        } catch HarborDistrictDefinition.DefinitionError.invalidBlocks {}
-        let route = HarborDistrictDefinition.loop(column:1,row:1,pedestrian:false)
-        precondition(route==[Vec(-45.2,-45.2),Vec(-2.8,-45.2),Vec(-2.8,-2.8),Vec(-45.2,-2.8)])
-        let missions=try Data(contentsOf:URL(fileURLWithPath:"Games/HarborDistrict/Data/missions.json"))
-        let world=try World(content:missions,district:authored)
-        let placed = world.furnishings
-        precondition(Set(placed.map(\.kind)) == Set(HarborStreetFurnishing.Kind.allCases))
-        let benches = placed.filter { $0.kind.isBench }
-        precondition(benches.count == 8 && benches.allSatisfy { ($0.localHalf ?? Vec($0.half.y,$0.half.x)) == Vec(0.92,0.31) })
-        for style in HarborStreetFurnishing.Kind.allCases where style.isBench {
-            precondition(benches.filter { $0.kind == style }.count >= 2)
-        }
-        let bins = placed.filter { $0.kind == .bin || $0.kind == .pierBin }
-        precondition(bins.count == benches.count)
-        for seat in benches {
-            let adjacent = bins.filter { distance($0.center,seat.center)<2 }
-            precondition(adjacent.count == 1 && adjacent[0].kind == (seat.kind == .pierBench ? .pierBin : .bin))
-        }
-        for i in placed.indices where placed[i].lift == 0 {
-            let a = placed[i]
-            for b in placed[..<i] where b.lift == 0 {
-                let gap = simd_abs(a.center-b.center)-a.half-b.half
-                precondition(max(gap.x,gap.y) >= 0,"Overlapping street furniture")
-            }
-        }
-        for block in world.roads.blocks {
-            let path = block.walk
-            for (p,q) in zip(path,path.dropFirst()+path.prefix(1)) {
-                let v = q-p
-                precondition(block.height(at:p) == HarborPavement.slab)
-                for item in placed where item.lift == 0 {
-                    let nearest = p + v*clamp(dot(item.center-p,v)/dot(v,v),0,1)
-                    precondition(!item.blocks(nearest,radius:0.38),"Blocked patrol at \(item.center)")
-                }
-                for tree in block.plantings {
-                    let nearest = p + v*clamp(dot(tree.position-p,v)/dot(v,v),0,1)
-                    precondition(distance(tree.position,nearest) > 0.84, "Plant blocks sidewalk")
-                }
-            }
-        }
+        let data = try HarborData.missions()
+        let world = try World(content:data)
+        precondition(world.layout.city == .smena && world.city.elevatedRail != nil)
+        precondition(world.player.position == world.layout.player.position)
+        precondition(world.clear(world.player.position,radius:0.38))
+        precondition(world.cars.contains { $0.id == "parked-0" && world.clear($0.position,radius:$0.model.halfSize.x) })
+        precondition(!world.npcs.isEmpty && world.npcs.allSatisfy { world.city.contains($0.position,margin:0) })
         try checkRoads(world)
-        checkTraffic(world)
-        let circle = HarborCircle.market
-        let arcs = world.lots.compactMap { $0.arc }
-        precondition(arcs.count == 4 && arcs.filter { $0.concave }.count == 2)
-        for arc in arcs {
-            let middle = arc.boundary(0.5)
-            let chord = (arc.boundary(0)+arc.boundary(1))/2
-            precondition((middle.x < chord.x) == arc.concave)
-            if let center = arc.roadCenter {
-                let expected = distance(center,arc.boundary(0))
-                for i in 1...16 { precondition(abs(distance(center,arc.boundary(Float(i)/16))-expected) < 0.001) }
+        SectorTests.check(world)
+        checkParkingGenerators(world)
+    }
+
+    private static func checkParkingGenerators(_ world: World) {
+        let spot = world.parkedCar(0)
+        func position(_ distance: Float) -> Vec {
+            (0..<32).lazy.map { spot.position+forward(Float($0)*(.pi/16))*distance }
+                .first { world.clear($0,radius:0.38) }!
+        }
+        world.player.position = position(225)
+        _ = world.tick(Intent(),dt:1/60)
+        precondition(!world.cars.contains { $0.id == spot.id })
+        let blocker = Car(id:"parking-test-blocker",position:spot.position,yaw:spot.yaw,style:0,model:spot.model)
+        world.cars.append(blocker)
+        world.player.position = position(60)
+        _ = world.tick(Intent(),dt:1/60)
+        precondition(!world.cars.contains { $0.id == spot.id })
+        world.cars.removeAll { $0.id == blocker.id }
+        for _ in 0..<34 { _ = world.tick(Intent(),dt:1/30) }
+        let parked = world.cars.filter { $0.id == spot.id }
+        precondition(parked.count==1 && parked.first?.position == spot.position)
+    }
+
+    // A trench crossing a tile boundary must carry the original dimensions
+    // and interpolate the shading of the road under every clipped corner.
+    private static func checkRoadRepair() throws {
+        var bytes = Data([46])
+        [Float(0),0,1,0,0,0.25].withUnsafeBytes { bytes.append(contentsOf:$0) }
+        var reader = MeshReader(data:bytes)
+        let repair = try RoadStamp(&reader)
+        precondition(repair.applies(to:1) && !repair.applies(to:CityMesh.sidewalk))
+        precondition(!repair.applies(to:9) && !repair.applies(to:CityMesh.yellowPaint))
+        let batch = CityBatch()
+        let triangle = CityTriangle(a:[-1,0,-3],b:[-1,0,3],c:[1,0,-3])
+        repair.draw(triangle,batch) { 0.5 + 0.2*$0.x + 0.05*$0.y }
+        let mesh = batch.mesh()!
+        let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+        mesh.colors.withUnsafeBytes { data in
+            let colors = data.bindMemory(to:SIMD4<Float>.self)
+            for (i,p) in vertices.enumerated() {
+                let c = colors[i]
+                precondition(c.y == 1 && c.z == 4 && c.w == 1)
+                precondition(abs(c.x - (0.5 + 0.2*p[0] + 0.05*p[2])) < 0.0001)
+                precondition(abs(p[0]) <= 0.501 && abs(p[2]) <= 2.001)
             }
         }
-        precondition(!world.clear(circle.center,radius:1.04))
-        for i in 0..<72 {
-            let angle = Float(i)*Float.pi/36
-            let at = circle.center+Vec(cos(angle),sin(angle))*7.9
-            precondition(world.clear(at,radius:1.04),"Obstructed roundabout lane")
-        }
-        let passing = world.roads.circuits.flatMap { $0 }.filter { distance($0,circle.center)<12 }
-        precondition(!passing.isEmpty && passing.allSatisfy { distance($0,circle.center) >= circle.island+1.5 })
-        let reversed = try authored.replacingPlacements(authored.lots.reversed().map(\.transform))
-        let reordered = try World(content:missions,district:reversed)
-        precondition(world.lots == Array(reordered.lots.reversed()))
-        precondition(world.cars.map(\.position) == reordered.cars.map(\.position))
-        SectorTests.check(world)
-        precondition(mercer.plantings.allSatisfy { world.clear($0.position,radius:0.45) })
-        let dt: Float = 1.0/60
-        let tick: (Float) -> Void = { x in
-            var input = Intent()
-            input.move.x = x
-            _ = world.tick(input,dt:dt)
-        }
-        world.cameraYaw = 0
-        world.player.position = Vec(3,10)
-        tick(0)
-        precondition(world.player.speed == 0)
-        let beforeWalk = world.player.position
-        tick(0.25)
-        precondition(world.player.gait == .walk && (1.60...1.65).contains(world.player.speed))
-        precondition(abs(distance(beforeWalk,world.player.position)-world.player.speed*dt) < 0.0001)
-        tick(1)
-        precondition(world.player.gait == .run && (6.49...6.51).contains(world.player.speed))
-        precondition(world.npcs.contains { $0.gait == .walk })
-        precondition(Pedestrian.Gait.idle.moving(at:0.18) == .idle && Pedestrian.Gait.walk.moving(at:0.18) == .walk)
-        precondition(Pedestrian.Gait.run.moving(at:2.25) == .run && Pedestrian.Gait.walk.moving(at:2.25) == .walk)
-        let contact = world.npcs[0]
-        let walker = world.npcs[3]
-        world.npcs.swapAt(0,3)
-        tick(0)
-        precondition(world.npcs[0].position != walker.position && world.npcs[3].position == contact.position,
-                     "Reordering actors transferred a pedestrian route")
-        let bench = world.furnishings.first { $0.kind == .bench }!
-        world.player.position = bench.center+Vec(1,0)
-        for _ in 0..<18 { tick(-1) }
-        let stopped = world.player.position
-        tick(-1)
-        precondition(world.player.position == stopped && world.player.speed == 0 && world.player.gait == .idle,
-                     "Held input must not play a walking gait when a fixture blocks movement")
-        tick(0.25)
-        precondition(world.player.position.x > stopped.x && world.player.speed > 0)
-        print("PASS: on-foot gait receives accepted walk/jog speed and idles against street furniture.")
-        print("PASS: Mercer definition, single ownership for shared roads/junctions, street furniture and collision.")
     }
 
     private static func checkRoads(_ world: World) throws {
-        let roads = world.roads, original = world.player.position
-        defer { world.player.position = original }
-        precondition(roads.links.count == 45 && roads.circuits.count == 5)
-        precondition(roads.blocks.count == 14 && world.lots.filter { !$0.transform.isAxisAligned }.count > 35)
-        let ends = roads.links.flatMap { [$0.sections.first!.center,$0.sections.last!.center] }
-        precondition(ends.contains { $0.x == -750 } && ends.contains { $0.x == 750 })
-        precondition(Dictionary(grouping:ends,by:{ $0 }).values.filter { $0.count == 3 }.count > 8)
-        let shores = Coast.shores(low:roads.low,high:roads.high)
-        precondition(shores.count == 3 && shores[1].allSatisfy {
-            abs($0.x-Coast.islandCenterX) < Coast.islandHalfWidth+8
-        })
-        for p in roads.verge {
-            precondition(!world.clear(p,radius:0.38))
-            precondition(roads.links.allSatisfy { $0.projection(p,margin:0.9) == nil },
-                         "Tree on road at \(p)")
+        try checkRoadRepair()
+        let map = world.city
+        precondition(map.low == Vec(repeating:-500) && map.high == Vec(repeating:500))
+        precondition(map.buildings.count>450 && map.fixtures.count>500)
+        precondition(!map.routes.signals.isEmpty && !map.routes.crossings.isEmpty)
+        let court = CityMap.Building(points:[[0,0],[10,0],[10,10],[0,10],[3,3],[3,7],[7,7],[7,3]],
+                                      ends:[4,8],bottom:0,top:10,low:.zero,high:[10,10])
+        precondition(!court.blocks([5,5],radius:0.4) && court.blocks([3.2,5],radius:0.4))
+        precondition(court.blocks([1,5],radius:0.4))
+        precondition(map.buildings.contains { $0.ends.count > 1 })
+        let lot = map.buildings.first { $0.bottom <= 0.1 && $0.top > 5 && all(simd_abs($0.low) .< 450) }!
+        let p = lot.points[0]
+        precondition(map.blocks(p,radius:0.38) && !world.clear(p,radius:0.38))
+        precondition(!world.city.canFly(at:p,height:lot.top-1))
+        precondition(world.city.canFly(at:p,height:300))
+        for edge in [map.low,map.high] {
+            precondition(!world.clear(edge,radius:1) && !world.city.canFly(at:edge,height:300))
         }
-        let crossings = roads.links.filter { $0.surface == .bridge }
-        precondition(crossings.count == 3)
-        for link in crossings {
-            var overWater = false
-            for row in link.roadway {
-                let p = row.center
-                precondition(world.clear(p,radius:1.04))
-                world.player.position = p
-                precondition(!world.swimming && !world.canRest && abs(world.playerBase-row.height) < 0.001)
-                for prop in Coast.harborTrees+Coast.shrubs+Coast.palms {
-                    precondition(distance(p,prop) > link.halfWidth+0.6,"Plant on bridge approach")
+        precondition(map.fixtures.prefix(20).allSatisfy { map.blocks($0.center,radius:0.2) })
+        var materials = Set<Int>()
+        for key in [44,45,54,55,59] {
+            let ground = try map.archive.mesh(key,.base)!
+            materials.formUnion(ground.groups.map(\.slot))
+            var area: Double = 0
+            ground.vertices.withUnsafeBytes { positions in
+                let v = positions.bindMemory(to:Float.self)
+                func point(_ i: UInt32) -> Vec { [v[Int(i)*8],v[Int(i)*8+2]] }
+                for group in ground.groups where group.slot != 3 {
+                    group.indices.withUnsafeBytes { data in
+                        let ix = data.bindMemory(to:UInt32.self)
+                        if CityMesh.footway(group.slot) || group.slot == CityMesh.verge {
+                            // Even at a heading change, a metre of mesh can
+                            // never span more than a metre of grass or slab.
+                            ground.colors.withUnsafeBytes { bytes in
+                                let colors = bytes.bindMemory(to:SIMD4<Float>.self)
+                                for i in ix.indices {
+                                    let a = ix[i], b = ix[i%3 == 2 ? i-2 : i+1]
+                                    let span = abs(colors[Int(a)].w-colors[Int(b)].w)
+                                    precondition(span <= distance(point(a),point(b))+0.001)
+                                }
+                            }
+                        }
+                        for i in stride(from:0,to:ix.count,by:3) {
+                            let a = point(ix[i])
+                            let u = point(ix[i+1])-a, w = point(ix[i+2])-a
+                            area += Double(u.y*w.x-u.x*w.y)*0.5
+                        }
+                    }
                 }
-                if row.bridge && Coast.depth(p) > 1 {
-                    overWater = true
-                    precondition(roads.hitsRail(p+row.right*(link.halfWidth-0.18),radius:0.38))
-                    precondition(!world.clear(p+row.right*link.halfWidth,radius:0.38))
-                }
             }
-            precondition(overWater)
-            let mid = link.roadway[link.roadway.count/2]
-            precondition(!Vessel(kind:.launch,position:mid.center,yaw:0).clearOfLand(in:roads))
-            if link.id != "estuary" {
-                precondition(roads.circuits.contains { $0.contains { distance($0,mid.center) < 3 } })
-            }
+            precondition(abs(area-10000)<0.001)
         }
-        let url = try HarborDistrictDefinition.dataDirectory().appendingPathComponent("roads.json")
-        let data = try String(contentsOf:url,encoding:.utf8)
-        for (match,replacement) in [("\"version\":2","\"version\":0"),("\"headland\"","\"breakwater\""),
-                                    ("\"width\":11","\"width\":0"),("\"from\":\"apron\"","\"from\":\"missing\"")] {
-            let bad = data.replacingOccurrences(of:match,with:replacement)
-            do {
-                _ = try HarborRoads(data:Data(bad.utf8))
-                preconditionFailure("Accepted bad road definition")
-            } catch CocoaError.fileReadCorruptFile {}
-        }
-        let directory = try HarborDistrictDefinition.dataDirectory().appendingPathComponent("Traffic")
-        let cells = try [27,28].reduce(into:[Int:Data]()) { result,cell in
-            result[cell] = try Data(contentsOf:directory.appendingPathComponent("nodes\(cell).json"))
-        }
-        let mapData = Data(data.utf8)
-        let graph = try HarborRoads(data:mapData,trafficCells:cells)
-        guard let crossCell = graph.trafficPath(from:"westGate",to:"eastGate") else {
-            preconditionFailure("Traffic graph must connect both map boundaries")
-        }
-        precondition(crossCell.first?.x == -750 && crossCell.last?.x == 750 &&
-                     crossCell.contains { $0.x < 0 } && crossCell.contains { $0.x > 0 })
+        precondition(materials.isSuperset(of:[1,2,3,9]))
+        try GroundTests.check(map)
         do {
-            _ = try HarborRoads(data:mapData,trafficCells:[27:cells[27]!])
-            preconditionFailure("Accepted missing neighboring traffic cell")
+            _ = try CityMap(data:Data("VIL2".utf8),routes:map.routes,solids:Data(),archive:map.archive,architecture:map.architecture,
+                             traffic:map.traffic)
+            preconditionFailure("Accepted truncated terrain")
         } catch CocoaError.fileReadCorruptFile {}
-        let westText = String(decoding:cells[27]!,as:UTF8.self)
-        let outside = westText.replacingOccurrences(of:"\"westGate\":[-750,16]",with:"\"westGate\":[-751,16]")
-        precondition(outside != westText)
-        do {
-            var malformed = cells
-            malformed[27] = Data(outside.utf8)
-            _ = try HarborRoads(data:mapData,trafficCells:malformed)
-            preconditionFailure("Accepted traffic node outside its cell bounds")
-        } catch CocoaError.fileReadCorruptFile {}
-        let eastText = String(decoding:cells[28]!,as:UTF8.self)
-        let moved = eastText.replacingOccurrences(of:"\"clinic\":[48,-101]",with:"\"clinic\":[48.5,-101]")
-        precondition(moved != eastText)
-        do {
-            var malformed = cells
-            malformed[28] = Data(moved.utf8)
-            _ = try HarborRoads(data:mapData,trafficCells:malformed)
-            preconditionFailure("Accepted a disconnected traffic edge endpoint")
-        } catch CocoaError.fileReadCorruptFile {}
-        print("PASS: curved road circuits, dry bridge decks, rail, plant and vessel clearance.")
-    }
-
-    private static func checkTraffic(_ world: World) {
-        let dt: Float = 1/30
-        for start in world.cars where start.objective != .wait {
-            var car = start
-            var heading: Float = 0
-            var peak: Float = 0
-            guard case .patrol(let patrol) = start.objective else { preconditionFailure() }
-            let metres = zip(patrol.route,patrol.route.dropFirst()).reduce(Float(0)) { $0 + distance($1.0,$1.1) }
-            for _ in 0..<Int(metres*10) {
-                let previous = car
-                car.driveTraffic(dt:dt,player:world.player.position,cars:world.cars)
-                let turn = shortAngle(car.yaw-previous.yaw)
-                heading += turn
-                peak = max(peak,car.speed)
-                precondition(car.speed > 0 && abs(car.speed-previous.speed) < 4*dt,"speed \(car.id) \(car.position) \(car.speed) from \(previous.speed)")
-                precondition(abs(car.steering-previous.steering) <= 1.51*dt)
-                precondition(abs(turn) < 1.2*dt && abs(turn)*car.speed < 5*dt,"Turn too fast \(car.id) \(car.position) @ \(car.speed) / \(turn/dt)")
-                precondition(world.clear(car.position,radius:1.04),"Traffic left its lane \(car.id) \(car.position)")
-                if heading >= 2 * .pi - 0.01 && distance(car.position,start.position) < 3 { break }
-            }
-            precondition(heading >= 2 * .pi - 0.01 && peak > 7 && distance(car.position,start.position) < 3,
-                         "Traffic failed to complete a lap \(start.id) \(car.position) \(heading) \(peak)")
-
-            // Test straight-line stopping independent of where the curved route starts.
-            var straight = start
-            straight.objective = .patrol(Patrol(route:[start.position,start.position+forward(start.yaw)*70],
-                                                 speed:patrol.speed,next:1))
-            car = straight
-            let crossing = car.position + forward(car.yaw)*24
-            var braking = false
-            for _ in 0..<240 {
-                let previous = car.speed
-                car.driveTraffic(dt:dt,player:crossing,cars:[])
-                if car.speed < previous { braking = true }
-                precondition(abs(car.speed-previous) <= 7.51*dt && car.speed >= 0)
-            }
-            precondition(braking && car.speed == 0 && (3.9...4.1).contains(distance(crossing,car.position)))
-            let stopped = car
-            car.driveTraffic(dt:dt,player:crossing,cars:[])
-            precondition(car.position == stopped.position && car.yaw == stopped.yaw)
-            car.driveTraffic(dt:dt,player:start.position,cars:[])
-            precondition(car.speed > 0 && car.speed < 3*dt && car.position != stopped.position)
-
-            car = straight
-            car.speed = 8
-            let cutIn = car.position + forward(car.yaw)*4
-            car.driveTraffic(dt:dt,player:cutIn,cars:[])
-            precondition(car.speed > 7 && car.speed < 8,"Late obstacle skipped braking")
-            for _ in 0..<12 { car.driveTraffic(dt:dt,player:cutIn,cars:[]) }
-            precondition(car.speed == 0 && distance(car.position,cutIn) > 2.6,"Bumper passed through player")
-        }
-        print("PASS: traffic steers through full laps, brakes to a standstill and pulls away.")
+        print("PASS: District bounds, street surfaces, rail and collision.")
     }
 }
