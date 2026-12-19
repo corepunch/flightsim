@@ -16,6 +16,11 @@ log() {
 
 source Tools/flight-packs.sh
 GAME=${GAME:-KestrelFrontier}
+cold_return=0
+if [[ $1 == cold-return-device ]]; then
+    GAME=SignalBreach
+    cold_return=1
+fi
 if ! is_flight_pack "Games/$GAME"; then
     print -u2 "Not a flight pack: $GAME. For Arcline, run make racing-ios or make racing-simulator."
     exit 1
@@ -36,7 +41,7 @@ platform_name=
 device_family=()
 case "$1" in
     ios-simulator) platform=iphonesimulator; platform_name=iPhoneSimulator; arch=$(uname -m) ;;
-    ios-device|iphone|ipad) platform=iphoneos; platform_name=iPhoneOS; arch=arm64 ;;
+    ios-device|iphone|ipad|cold-return-device) platform=iphoneos; platform_name=iPhoneOS; arch=arm64 ;;
     tvos-simulator) platform=appletvsimulator; platform_name=AppleTVSimulator; arch=$(uname -m) ;;
     tvos-device|appletv) platform=appletvos; platform_name=AppleTVOS; arch=arm64 ;;
 esac
@@ -53,9 +58,15 @@ if [[ -n $platform ]]; then
         device_family=(--target-device iphone --target-device ipad)
     fi
     if [[ $GAME == HarborDistrict ]]; then mobile=$mobile/HarborDistrict; fi
-    APP=$mobile/$GAME.app
+    if (( cold_return )); then
+        mobile=$mobile/ColdReturn
+        APP=$mobile/ColdReturn.app
+        device_family=(--target-device iphone)
+    else
+        APP=$mobile/$GAME.app
+    fi
     log "Building for $platform ($arch)"
-    make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME"
+    make -j "$jobs" ios IOS_PLATFORM="$platform" GAME="$GAME" COLD_RETURN_DEVICE="$cold_return"
     export GAMES=$GAME
 else
     log "Checking native targets ($jobs parallel jobs)"
@@ -138,6 +149,11 @@ if [[ $GAME != KestrelFrontier ]]; then
     else
         plutil -replace CFBundleIdentifier -string "com.corepunch.spacefight.${GAME:l}" "$info_plist"
     fi
+fi
+if (( cold_return )); then
+    plutil -replace CFBundleVersion -string 90 "$info_plist"
+    plutil -replace UIDeviceFamily -json '[1]' "$info_plist"
+    plutil -insert ColdReturnDevelopment -bool true "$info_plist"
 fi
 if [[ $1 == iphone || $1 == ipad || $1 == appletv ]]; then
     log "Signing and deploying $APP"

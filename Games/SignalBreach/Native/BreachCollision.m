@@ -16,7 +16,7 @@ static float BreachSweep(void *context, BreachPoint from, BreachPoint to, float 
     return trace.hit ? trace.fraction : INFINITY;
 }
 
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 typedef struct { simd_float3 lo, hi; } BreachBox;
 typedef struct { float left, far, right, near; } BreachDeckSpan;
 
@@ -83,7 +83,7 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
 
 @implementation BreachCollision {
     BSPQuake3Collision *_collision;
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
     NSData *_studyBoxes, *_studyDeck;
     NSIndexSet *_studyNavigation;
     BreachRoute _studyRoute;
@@ -94,7 +94,7 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
     _collision=[[BSPQuake3Collision alloc] initWithFile:file scale:32];
     return _collision ? self : nil;
 }
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation route:(NSDictionary *)route {
     if (!(self=[super init]) || ![solids isKindOfClass:NSArray.class] ||
         !solids.count || solids.count>128 || ![deck isKindOfClass:NSArray.class] ||
@@ -193,14 +193,14 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
 #endif
 
 - (BreachWorld)world {
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
     if (_studyBoxes) return (BreachWorld){.context=(__bridge void *)self,.sweep=StudySweep,.corners=StudyCorners,.route=&_studyRoute};
 #endif
     return (BreachWorld){.context=(__bridge void *)_collision,.sweep=BreachSweep};
 }
 - (BSPCollisionTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius {
     const simd_float3 extent = {radius, radius, radius};
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
     if (_studyBoxes) return [self traceStudyFrom:from to:to pad:extent];
 #endif
     return [_collision traceFrom:from to:to mins:-extent maxs:extent contents:BSPContentsSolid];

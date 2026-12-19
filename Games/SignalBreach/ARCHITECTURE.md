@@ -82,11 +82,32 @@ SIMCTL_CHILD_SIGNAL_BREACH_ANDROMEDA_WIP=1 xcrun simctl launch "$UDID" com.corep
 ```
 
 Launch a fresh process. With the flag absent, the game never looks in the
-data container. Device builds omit the selector. An opted-in simulator
+data container. Normal device builds omit the selector. An opted-in simulator
 with a missing or incomplete pack opens the unavailable page and logs a
 staging error rather than showing the old depot look. To revert, relaunch
 without the flag to return to the stock procedural surfaces. Run `python3 Games/SignalBreach/Tests/test_andromeda_wip.py`
 for the headless staging/manifest contract.
+
+### Private iPhone development install
+
+`make cold-return-device` builds an unsigned private Cold Return variant of **Signal Breach**
+(`com.corepunch.spacefight.signalbreach`) in a separate build directory.
+The development installer needs a matching Apple Development certificate,
+an unexpired profile permitting this bundle ID and iPhone, and the phone
+paired with Xcode. Use the iPhone's exact UDID:
+
+```sh
+python3 Games/SignalBreach/Tools/install_cold_return.py --device "$UDID" --team "$SIGNING_TEAM"
+```
+
+The installer stages the local data, validates and signs the developer package, stages the private data in
+the existing app container, then updates the app in place. It never
+uninstalls and verifies that app-data directories and the private payload survived the update even if iOS moves the app container. Nothing from the texture pack or bake enters the app bundle.
+Opening the installed icon runs the study without a launch argument and
+excludes only the private `Library/Andromeda-v1` directory from device backups.
+A missing payload or development bundle mismatch shows unavailable, not
+Relay 07. The existing Signal Breach icon opens Cold Return while this development
+variant is installed. Use `--launch` only when testing should include opening the updated app.
 
 ### Cold Return deck
 

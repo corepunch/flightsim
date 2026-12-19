@@ -105,21 +105,42 @@ static NSURL *DepotImage(NSString *name) {
     return FSURLWithFallbackExtension(directory,name.lastPathComponent,@"jpg",@"png");
 }
 
-// Private studies live in the simulator data container, not in bundle resources.
+// Private studies live in the app data container, not in bundle resources.
 // Never inspect the filesystem for the study unless the developer opted in.
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 BOOL BreachDepotStudyRequested(void) {
+#if defined(COLD_RETURN_DEVICE_DEVELOPMENT)
+    // An incorrectly signed/private binary must show unavailable, not Relay.
+    return YES;
+#else
     return [NSProcessInfo.processInfo.environment[@"SIGNAL_BREACH_ANDROMEDA_WIP"] isEqualToString:@"1"];
+#endif
 }
 
 static NSURL *DepotStudyRoot(void) {
-    NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
-                                                       inDomains:NSUserDomainMask].firstObject;
+#if defined(COLD_RETURN_DEVICE_DEVELOPMENT)
+    const NSSearchPathDirectory directory=NSLibraryDirectory;
+#else
+    const NSSearchPathDirectory directory=NSApplicationSupportDirectory;
+#endif
+    NSURL *support=[NSFileManager.defaultManager URLsForDirectory:directory inDomains:NSUserDomainMask].firstObject;
     return [support URLByAppendingPathComponent:@"Andromeda-v1" isDirectory:YES];
 }
 
 NSDictionary *BreachDepotStudyPlan(void) {
-    NSData *source=[NSData dataWithContentsOfURL:[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return.json"]];
+#if defined(COLD_RETURN_DEVICE_DEVELOPMENT)
+    NSBundle *bundle=NSBundle.mainBundle;
+    NSString *receipt=bundle.appStoreReceiptURL.path;
+    if (![bundle.bundleIdentifier isEqualToString:@"com.corepunch.spacefight.signalbreach"] ||
+        ![[bundle objectForInfoDictionaryKey:@"ColdReturnDevelopment"] isEqual:@YES] ||
+        ![bundle URLForResource:@"embedded" withExtension:@"mobileprovision"] ||
+        (receipt && [NSFileManager.defaultManager fileExistsAtPath:receipt])) return nil;
+#endif
+    NSURL *root=DepotStudyRoot();
+#if defined(COLD_RETURN_DEVICE_DEVELOPMENT)
+    if (![root setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL]) return nil;
+#endif
+    NSData *source=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"cold-return.json"]];
     id result=source?[NSJSONSerialization JSONObjectWithData:source options:0 error:NULL]:nil;
     if (![result isKindOfClass:NSDictionary.class] || ![result[@"schema"] isEqual:@2]) return nil;
     if (![result[@"location"] isKindOfClass:NSString.class] || ![result[@"briefing"] isKindOfClass:NSString.class]) return nil;
@@ -439,7 +460,7 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
     return key.simdWorldFront;
 }
 
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float *result) {
     if (![row isKindOfClass:NSArray.class] || row.count!=start+count) return NO;
     for (NSUInteger i=0;i<count;++i) {
@@ -592,7 +613,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     if (!file) return nil;
     return [self initWithBSPFile:file recordingSolids:nil patches:nil studyPlan:nil];
 }
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudyPlan:(NSDictionary *)plan {
     if (!plan) return nil;
     return [self initWithBSPFile:nil recordingSolids:nil patches:nil studyPlan:plan];
@@ -623,7 +644,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
                        @"lights/lamp-cyan",@"lights/lamp-amber",@"lights/panel-cyan",@"lights/panel-amber",
                        @"lights/strip-cyan",@"lights/strip-amber",@"industrial/skirting"];
     NSDictionary *study=nil;
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
     if (plan) {
         study=DepotStudyURLs(tiles,JSONArray(plan,@"art"));
         if (!study) {
@@ -693,7 +714,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         [_beacons[i] addObject:beacon];
         [_node addChildNode:beacon];
     };
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
     if (plan) {
         palette[@"industrial/service-panels"]=DepotServiceSheet(study[@"industrial/service-panels"]);
         for (NSString *role in study)

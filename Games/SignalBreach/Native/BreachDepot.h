@@ -1,9 +1,10 @@
 #pragma once
+#import "BreachStudy.h"
 
 #import "../../../Sources/World/World.h"
 
 NSURL *BreachDepotBSPURL(void);
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 BOOL BreachDepotStudyRequested(void);
 NSDictionary *BreachDepotStudyPlan(void);
 #endif
@@ -13,7 +14,7 @@ NSDictionary *BreachDepotStudyPlan(void);
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) simd_float3 keyLightDirection;
 - (instancetype)initWithBSPFile:(NSData *)file;
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudyPlan:(NSDictionary *)plan;
 #endif
 - (instancetype)initRecordingSolids:(void (^)(NSString *material, NSArray *faces))record;

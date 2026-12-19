@@ -161,6 +161,10 @@ macos:
 ios-simulator ios-device tvos-simulator tvos-device appletv:
 	@./build.sh "$@"
 
+.PHONY: cold-return-device
+cold-return-device:
+	@./build.sh "$@"
+
 .PHONY: iphone ipad ios-devices
 iphone ipad:
 	@./build.sh "$@"

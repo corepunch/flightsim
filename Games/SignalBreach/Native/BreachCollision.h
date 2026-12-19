@@ -1,10 +1,11 @@
 #pragma once
+#import "BreachStudy.h"
 #import "../Game/BreachRules.h"
 #import "../../../Sources/World/BSPCollision.h"
 
 @interface BreachCollision : NSObject
 - (instancetype)initWithBSPFile:(NSData *)file;
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
 - (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation route:(NSDictionary *)route;
 #endif
 // Sweep a fragment through solid depot geometry in three dimensions.

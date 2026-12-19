@@ -45,7 +45,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
     NSMutableDictionary<NSNumber *, SCNNode *> *_bolts, *_pickups;
     BreachPickupArt *_pickupArt;
     BreachEffects *_shotEffects;
-    simd_float3 _focus, _routeLead;
+    simd_float3 _focus, _routeLead, _routePrevious;
     float _flash, _clock;
 }
 @synthesize overlay = _hud;
@@ -56,7 +56,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         BreachCollision *collision=nil;
         BreachDepot *depot=nil;
         BOOL study=NO;
-#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+#if BREACH_STUDY_ENABLED
         study=BreachDepotStudyRequested();
         if (study) {
             NSDictionary *plan=BreachDepotStudyPlan();
@@ -125,8 +125,9 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
                                lightDirection:_depot.keyLightDirection];
     [_refresh.localWorld addChildNode:_player.node];
     [_player poseX:_game.player.x z:_game.player.z angle:_game.player.angle moving:NO attack:NO dt:1];
+    _routePrevious=(simd_float3){_game.player.x,0,_game.player.z};
     _routeLead=CameraLead;
-    _focus = simd_make_float3(_game.player.x,0,_game.player.z) + CameraLead;
+    _focus=_routePrevious+CameraLead;
     [_depot updateSector:0];
     _flash=0;
 }
@@ -134,14 +135,16 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
 - (void)applicationResignedActive { if (_hud.page==BreachAction) _hud.page=BreachPause; }
 
 - (void)updateCamera:(float)dt {
+    const simd_float3 position={_game.player.x,0,_game.player.z};
     if (_game.world.route) {
-        const simd_float3 motion={_game.player.vx,0,_game.player.vz};
+        const simd_float3 motion=position-_routePrevious;
+        _routePrevious=position;
         // Lead the actual traversal without rotating the stick mapping or
         // following aim yaw when a pursuing enemy is on another leg.
-        if (simd_length_squared(motion)>1)
+        if (simd_length_squared(motion)>fmaxf(.000004f,dt*dt))
             _routeLead+=((simd_normalize(motion)*2.1f+(simd_float3){0,.52f,0})-_routeLead)*(1-expf(-dt*3.6f));
     }
-    simd_float3 target=simd_make_float3(_game.player.x,0,_game.player.z) + _routeLead;
+    simd_float3 target=position+_routeLead;
     _focus += (target-_focus)*(1-expf(-dt*5.5f));
     simd_float3 backward=simd_normalize(CameraOffset);
     simd_float3 right=simd_normalize(simd_cross(simd_make_float3(0,1,0),backward));

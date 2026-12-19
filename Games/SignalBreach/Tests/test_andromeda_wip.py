@@ -15,11 +15,16 @@ import andromeda_wip as kit
 
 
 class AndromedaWIP(unittest.TestCase):
-    def test_only_local_simulator_can_select_pack(self):
+    def test_only_simulator_or_physical_development_variant_can_select_pack(self):
         source = (GAME/"Native/BreachDepot.m").read_text()
         mode=(GAME/"Native/BreachMode.m").read_text()
-        self.assertRegex(source, r'#if TARGET_OS_SIMULATOR && TARGET_OS_IOS\s+BOOL BreachDepotStudyRequested')
-        self.assertRegex(mode, r'#if TARGET_OS_SIMULATOR && TARGET_OS_IOS\s+study=BreachDepotStudyRequested\(\)')
+        self.assertRegex(source, r'#if BREACH_STUDY_ENABLED\s+BOOL BreachDepotStudyRequested')
+        guard=(GAME/"Native/BreachStudy.h").read_text()
+        self.assertIn('TARGET_OS_IOS && (TARGET_OS_SIMULATOR || defined(COLD_RETURN_DEVICE_DEVELOPMENT))',guard)
+        self.assertIn('isEqualToString:@"com.corepunch.spacefight.signalbreach"',source)
+        self.assertIn('objectForInfoDictionaryKey:@"ColdReturnDevelopment"',source)
+        self.assertIn('embedded" withExtension:@"mobileprovision"',source)
+        self.assertRegex(mode, r'#if BREACH_STUDY_ENABLED\s+study=BreachDepotStudyRequested\(\)')
         self.assertIn('if (!study)',mode)
         self.assertIn('if (!study)',source)
         self.assertIn('NSApplicationSupportDirectory',source)
