@@ -91,12 +91,14 @@ for the headless staging/manifest contract.
 ### Cold Return deck
 
 The opt-in now opens **Cold Return**, not a reskin of Relay 07. The
-[authored plan](Tools/cold-return.json) starts in a narrow service throat,
-splits around an intake separator (with the signed bypass on the right),
-then rejoins behind cover before the reactor. Angled ribs and amber
-diagonal lighting distinguish the bypass from the cooler primary route.
-A camera-side cutaway keeps the floor clear in the angled view. A limited
-pair of practical shadow lights pick out the bypass entry and tall core.
+[authored plan](Tools/cold-return.json) defines a stepped, bounded deck:
+5.8 m throats lead through offset elbows into halls up to 23.2 m wide.
+Floor plates, side walls, and transverse wall returns are emitted from
+the same footprint; there is no rectangular slab behind the route.
+A signed right-hand bypass weaves between amber baffles, with a cooler
+main route on the left. Both routes meet at cover before the reactor.
+Segmented canopy edges let the camera see down the bypass center.
+Two practical shadow lights pick out the bypass entry and cyan core.
 The last approach ends against blue backlight at the marked recovery lift. Andromeda deck plates, recessed alpha-cutout cartridges and
 blue/amber practicals are combined with original [wayfinding](Environment/ColdReturn/Signage).
 The open camera side and the clear ground routes keep the existing

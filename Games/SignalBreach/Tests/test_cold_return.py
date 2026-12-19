@@ -38,14 +38,25 @@ def walk(points,radius):
     return not any(blocked(a,b,radius) for a,b in zip(points,points[1:]))
 
 
-def reachable(start,goal,radius):
-    left,far,right,near=plan["bounds"]
-    points=[start,goal]
+def inside(p, deck=None):
+    return any(L<p[0]<R and F<p[1]<N for L,F,R,N in (world["deck"] if deck is None else deck))
+
+
+def nav_corners(radius):
+    points=[]
     d=radius+.28
-    for x,y,z,X,Y,Z in world["solids"]:
+    for i in world["navBoxes"]:
+        x,y,z,X,Y,Z=world["solids"][i]
         if not y<=.18<=Y: continue
         for p in ((u,v) for u in (x-d,X+d) for v in (z-d,Z+d)):
-            if left<p[0]<right and far<p[1]<near and not blocked(p,p,radius): points.append(p)
+            if (inside(p) and not blocked(p,p,radius)
+                and not any(math.dist(p,q)<.001 for q in points)):
+                points.append(p)
+    return points
+
+
+def reachable(start,goal,radius):
+    points=[start,goal,*nav_corners(radius)]
     todo,visited=[0],{0}
     while todo:
         i=todo.pop()
@@ -73,13 +84,37 @@ class ColdReturn(unittest.TestCase):
             self.assertEqual(spawns,plan["sectors"][i]["spawns"])
         self.assertLess(plan["extraction"][1],plan["sectors"][-1]["gate"][2]-.48)
 
+    def test_hull_replaces_the_rectangular_slab_and_requires_turns(self):
+        deck=world["deck"]
+        widths=[R-L for L,F,R,N in deck]
+        self.assertLessEqual(min(widths),6)
+        self.assertGreaterEqual(sum(w>18 for w in widths),3)
+        self.assertGreater(max(L for L,F,R,N in deck),min(R for L,F,R,N in deck))
+        self.assertTrue(blocked(plan["arrival"],plan["extraction"],.48))
+        gates=[((a+b)*.5,z) for a,b,z in (s["gate"] for s in plan["sectors"])]
+        self.assertGreaterEqual(sum(blocked(a,b,titan) for a,b in zip(gates,gates[1:])),2)
+        floor=[r[2:] for r in world["art"] if r[:2]==[plan["materials"]["floor"],"box"]]
+        for x,y,z,X,Y,Z in floor:
+            self.assertTrue(any(L<=x<X<=R and F<=z<Z<=N for L,F,R,N in deck))
+        for near,far in zip(deck,deck[1:]):
+            L,F,R,_=near; l,_,r,_=far
+            # The exact shared opening is broad enough for the largest actor,
+            # and the floor ledges outside it really have a blocking return.
+            self.assertGreater(min(R,r)-max(L,l),2*titan)
+            for x,X in ((L,l),(r,R),(l,L),(R,r)):
+                if X-x>.45:
+                    m=(x+X)*.5
+                    self.assertTrue(blocked((m,F+.43),(m,F-.43),0))
+        cap=4*int(re.search(r"BreachObstacleCount = (\d+)",header)[1])
+        self.assertTrue(all(0<len(nav_corners(r))<cap for r in (.48,.58,.73,titan)))
+
     def test_arrival_spawns_gates_and_final_trigger_are_reachable(self):
         p=plan["arrival"]
         self.assertFalse(blocked(p,p,titan))
         for sector in plan["sectors"]:
             a,b,z=sector["gate"]
             q=((a+b)/2,z+.5)
-            r=(q[0],z-1.6)
+            r=(q[0],z-0.8)
             self.assertTrue(reachable(p,q,titan),sector["name"])
             self.assertTrue(walk([q,r],titan),sector["name"])
             for spawn in sector["spawns"]:
@@ -91,8 +126,10 @@ class ColdReturn(unittest.TestCase):
     def test_bypass_has_two_open_arms_and_an_occluded_middle(self):
         route=plan["bypass"]; a,b=route["split"],route["rejoin"]
         self.assertTrue(blocked(a,b,titan))
-        for x,z in route["arms"]:
-            self.assertTrue(walk([a,(x,a[1]),(x,z),(x,b[1]),b],titan),x)
+        x,z=route["arms"][0]
+        self.assertTrue(walk([a,(x,a[1]),(x,z),(x,b[1]),b],titan))
+        self.assertTrue(walk([a,*route["warmTurns"],b],titan))
+        self.assertTrue(blocked(route["warmTurns"][0],route["warmTurns"][-2],titan))
         self.assertGreater(route["arms"][1][0],a[0])  # right-pointing intake sign
 
     def test_sign_leads_to_warm_bypass_and_cover_blocks_crossfire(self):
@@ -110,8 +147,8 @@ class ColdReturn(unittest.TestCase):
             self.assertTrue(all(s[6]==hue and abs(s[0]-s[3])>=1.8 and s[2]>s[5] for s in loads))
         # The rejoin shelter blocks fire down one diagonal but permits a
         # radius-checked flank on either arm of the intake.
-        attacker=(-4.4,-29.4)
-        refuge=(.5,-29.4)
+        attacker=(-4.4,-27.46)
+        refuge=(.5,-27.46)
         self.assertTrue(blocked(attacker,refuge,0))
         self.assertFalse(blocked(refuge,refuge,.48))
         for x,z in plan["bypass"]["arms"]:

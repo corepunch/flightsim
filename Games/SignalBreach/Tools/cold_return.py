@@ -9,13 +9,17 @@ PLAN = Path(__file__).with_name("cold-return.json")
 def expand(plan):
     """Emit the geometry, collision and lighting for the same authored world."""
     mats = plan["materials"]
-    art, solid, spots, signs, shadow_spots = [], [], [], [], []
-    def box(role, rect, low, high, collide=False, fit=False):
+    art, solid, spots, signs, shadow_spots, nav_boxes = [], [], [], [], [], []
+    def collision(bounds, corners=True):
+        if corners: nav_boxes.append(len(solid))
+        solid.append(bounds)
+
+    def box(role, rect, low, high, collide=False, fit=False, corners=True):
         x,z,X,Z = rect
         if not (x < X and z < Z and low < high):
             raise ValueError(f"degenerate {role} box")
         art.append([mats[role], "fit" if fit else "box", x,low,z,X,high,Z])
-        if collide: solid.append([x,low,z,X,high,Z])
+        if collide: collision([x,low,z,X,high,Z],corners)
 
     def pipe(role, start, end, r):
         art.append([mats[role], "pipe", *start, *end, r])
@@ -36,19 +40,59 @@ def expand(plan):
     def drum(role, x, z, low, high, r):
         art.append([mats[role], "drum", x,low,z,high,r])
 
-    L,F,R,N = plan["bounds"]
+    # Every deck band owns its floor and side walls. A horizontal return is
+    # built where only one of two adjoining bands continues at an elbow.
+    deck = plan["deck"]
+    if not deck or any(not (L<R and F<N) for L,F,R,N in deck) or any(
+        before[1]!=after[3] or min(before[2],after[2])-max(before[0],after[0])<2.75
+        for before,after in zip(deck,deck[1:])
+    ):
+        raise ValueError("Deck bands must meet in travel order and leave an open elbow")
     wells = plan["grates"]
-    cuts = sorted({F,N,*(v for a in wells for v in (a[1],a[3]))})
-    for j,(z,Z) in enumerate(zip(cuts,cuts[1:])):
-        x = L
-        for a,b,A,B in sorted(wells):
-            if b <= z and Z <= B:
-                if x < a: box("floor",(x,z,a,Z),-.28,0)
-                x = A
-        if x < R: box("floor",(x,z,R,Z),-.28,0)
-        if j%2==0:
-            box("trim",(L,z,L+.28,Z),0,.035)
-            box("trim",(R-.28,z,R,Z),0,.035)
+
+    def band(z):
+        return next(r for r in deck if r[1]<=z<=r[3])
+
+    for L,F,R,N in deck:
+        cuts=sorted({F,N,*(v for a in wells for v in (a[1],a[3]) if F<v<N)})
+        for z,Z in zip(cuts,cuts[1:]):
+            x=L
+            for a,b,A,B in sorted(wells):
+                if b<=z and Z<=B:
+                    if not L<a<A<R or a<x: raise ValueError("Grates must fit inside the deck without overlaps")
+                    box("floor",(x,z,a,Z),-.28,0)
+                    x=A
+            box("floor",(x,z,R,Z),-.28,0)
+        # The reference deck follows the real footprint, including under grates.
+        collision([L,-.30,F,R,0,N],False)
+        for a,b,h in ((L-.41,L,2.1),(R,R+.39,1.02)):
+            box("bulkhead",(a,F,b,N),-.28,h,True,corners=False)
+            x=(a+b)/2
+            pipe("trim",(x,h+.11,F),(x,h+.11,N),.11)
+            for z in range(math.ceil(F+1),math.floor(N)-1,4):
+                pipe("grate",(x,h+.11,z),(x,h+.11,z+.13),.139)
+                box("rib",(a-.03,z,b+.03,z+.22),.23,h+.18)
+        for x in (L+.073,R-.17):
+            box("trim",(x,F,x+.09,N),.005,.047)
+
+    def return_wall(x,X,z,side):
+        if X-x<.01: return
+        z0,z1=sorted((z,z+.36*side))
+        # Returns are placed entirely on the absent side of the floor seam.
+        box("rib",(x,z0,X,z1),-.29,1.37,True)
+        box("trim",(x,z0,X,z1),1.37,1.51)
+        if X-x>.45:
+            box("orange",((x+X)*.5-.18,z0,(x+X)*.5+.18,z1),1.23,1.53)
+        box("warning",(x,min(z,z-.16*side),X,max(z,z-.16*side)),.006,.023)
+
+    for near,far in zip(deck,deck[1:]):
+        L,F,R,_=near; l,_,r,_=far
+        for x,X,side in ((L,l,-1),(r,R,-1),(l,L,1),(R,r,1)):
+            return_wall(x,X,F,side)
+    L,F,R,_=deck[-1]
+    return_wall(L,R,F,-1)
+    L,_,R,N=deck[0]
+    return_wall(L,R,N,1)
     for x,z,X,Z in wells:
         box("well",(x,z,X,Z),-.71,-.63)
         for a in (x,X-.12): box("trim",(a,z,a+.12,Z),-.61,-.006)
@@ -57,21 +101,10 @@ def expand(plan):
             t=z+(Z-z)*(i+.5)/n
             box("grate",(x+.12,t-.037,X-.12,t+.037),-.08,-.006)
         for a in (x-.13,X): box("warning",(a,z,a+.13,Z),0,.01)
-    # Debris uses a continuous reference deck. The bar geometry is intentionally
-    # low relief and the grates support actors at the surrounding floor height.
-    solid.append([L,-.30,F,R,0,N])
-    for a,A,h in ((L-.45,L,2.4),(R,R+.45,1.05)):
-        box("bulkhead",(a,F,A,N),-.28,h,True)
-        x=(a+A)/2
-        for y,r in ((h+.09,.12),(h+.38,.095)):
-            pipe("trim",(x,y,F),(x,y,N),r)
-            for z in range(math.ceil(F+2),math.floor(N),4):
-                pipe("grate",(x,y,z),(x,y,z+.13),r+.028)
-        for z in range(math.ceil(F+2),math.floor(N)-2,5):
-            box("rib",(a-.06,z,A+.06,z+.29),.23,h+.25)
     # Insets on the camera-visible port wall. A real rim sits in front of the
     # filtered alpha-cutout sheet, with a different wall face behind its holes.
-    for i,z in enumerate((5.5,-5.5,-14.5,-29,-39,-53.3,-67.5)):
+    for i,z in enumerate((5.5,-3.3,-14.5,-31,-39,-51.8,-67.5)):
+        L,_,_,_=band(z)
         for y in (.31,1.56):
             box("trim",(L,z-1.11,L+.19,z+1.11),y,y+.10)
         for t in (z-1.11,z+1.01):
@@ -79,10 +112,9 @@ def expand(plan):
         box("rib",(L-.015,z-1.01,L+.023,z+1.01),.41,1.56)
         screen(L+.135,.98,z,2.02,1.15,1,i%4)
         box("warmLamp" if i%2 else "coolLamp",(L+.027,z-.64,L+.045,z+.64),.59,.66,fit=True)
-    box("rib",(L,F-.45,R,F),-.30,2.1,True)
-    box("trim",(L,N,R,N+.45),-.30,.52,True)
-    for i,sector in enumerate(plan["sectors"]):
+    for sector in plan["sectors"]:
         a,b,z=sector["gate"]
+        L,_,R,_=band(z)
         for x,X in ((L,a),(b,R)):
             box("bulkhead",(x,z-.36,X,z+.36),0,1.22,True)
             box("trim",(x,z-.365,X,z+.365),1.22,1.34)
@@ -119,7 +151,7 @@ def expand(plan):
             if full: slope("trim",b-.38,2.55,z,.97,.31,.40,-.73)
             box("bulkhead",(a+.63,z-.20,(b-.63) if full else a+1.30,z+.20),2.77,3.06)
             # Structural legs match the low sweep. Shoulders and braces do not block underneath.
-            for x in (a,b): solid.append([x-.20,0,z-.20,x+.20,1.52,z+.20])
+            for x in (a,b): collision([x-.20,0,z-.20,x+.20,1.52,z+.20])
             if i%2==0:
                 box(lamp,(a+.67,z-.171,a+1.22,z+.171),2.69,2.77,fit=True)
                 aimed(a+.98,2.63,z,b-.64,max(far-.1,z-2.0),warm,1070 if warm else 890,6.4,shadows=warm and i==0)
@@ -208,10 +240,10 @@ def expand(plan):
                 box("coolLamp",
                     (x+.60*k-.22,t+r*.82,x+.60*k+.22,t+r*.88),1.61,1.90,fit=True)
             screen(x,.30,Z+.018,2.35,.32,0,1)
-            solid.append([a,0,z,b,h,Z])
+            collision([a,0,z,b,h,Z])
         else:
             box("bulkhead",(a,z,b,Z),0,h-.10,True)
-            box("trim",(a,z,b,Z),h-.10,h)
+            box("orange" if block.get("accent") else "trim",(a,z,b,Z),h-.10,h)
             for f in (.23,.50,.77):
                 t=z+(Z-z)*f
                 box("heatShield",(a+.14,t-.081,b-.14,t+.081),h,h+.06)
@@ -231,6 +263,7 @@ def expand(plan):
     box("tread",(x-1.6,z-.77,x+1.6,z+.77),0,.028)
     # Backlit shutter and light wells are visible from the final advance; no
     # obstruction is added between the player, threshold and extraction pad.
+    F=deck[-1][1]
     box("rib",(x-2.78,F+.01,x+2.78,F+.26),.11,2.64)
     box("trim",(x-1.52,F+.25,x+1.52,F+.38),.15,2.22)
     for k in (-1,1):
@@ -241,7 +274,7 @@ def expand(plan):
         box("coolLamp",(a,z-.67,a+.16,z+.67),.028,.06,fit=True)
     return {"schema":1,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
-            "art":art,"solids":solid,"spots":spots,"shadowSpots":shadow_spots,"signs":signs}
+            "art":art,"deck":deck,"solids":solid,"navBoxes":nav_boxes,"spots":spots,"shadowSpots":shadow_spots,"signs":signs}
 
 
 def load():

@@ -60,7 +60,7 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
         study=BreachDepotStudyRequested();
         if (study) {
             NSDictionary *plan=BreachDepotStudyPlan();
-            if (plan) collision=[[BreachCollision alloc] initWithStudySolids:plan[@"solids"]];
+            if (plan) collision=[[BreachCollision alloc] initWithStudySolids:plan[@"solids"] deck:plan[@"deck"] navigation:plan[@"navBoxes"]];
             if (collision) depot=[[BreachDepot alloc] initWithStudyPlan:plan];
             if (depot) {
                 _hud.levelLocation=plan[@"location"];
