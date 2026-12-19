@@ -58,7 +58,7 @@ private extension LCPhotoLayout {
                 if street && awning >= 0 && signs == nil {
                     let inset = max(0.1*w,(w-size.width)/2)
                     let rect = FacadeRect(l:inset,r:w-inset,b:h-0.16-size.height,t:h-0.16)
-                    plate.signs.append((rect,size.depth,.photo(.init(slot:6),6,0)))
+                    plate.signs.append((rect,LCPlate.Sign.boardDepth(rect.height),.photo(.init(slot:6),3,0)))
                 }
                 for i in 0..<texture.featureCount {
                     let mark = texture.feature(at:i)
@@ -75,7 +75,7 @@ private extension LCPhotoLayout {
                         (kind == .garage && gate) {
                         erase(box)
                     } else if kind == .marquee {
-                        plate.signs.append((box,size.depth,.photo(crop,3,0)))
+                        plate.signs.append((box,LCPlate.Sign.boardDepth(box.height),.photo(crop,3,0)))
                     } else if !reserved.contains(where:{ LCPanelValid(LCOverlap(box.panel,$0.panel)) }) {
                         insert(box,kind == .door ? 0.34 : 0.28,crop)
                     }

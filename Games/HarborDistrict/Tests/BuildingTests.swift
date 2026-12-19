@@ -116,7 +116,7 @@ enum BuildingTests {
                 let v = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:Float.self)) }
                 let a = Int(ids.min()!)*8, b = Int(ids.max()!)*8
                 precondition(ids.count==6 && v[a]<v[b] && v[a+6]>v[b+6])
-                precondition(v[a+2] <= -1 && v[b+2] == v[a+2])
+                precondition(abs(v[a+2]+0.26)<0.001 && v[b+2] == v[a+2])
                 // The photograph sits on a closed box at both street LODs.
                 for nx: Float in [-1,1] {
                     precondition(stride(from:0,to:v.count,by:8).contains { v[$0+3]==nx && v[$0+2]==v[a+2] })
@@ -133,7 +133,7 @@ enum BuildingTests {
             let shop = try RegionalBuilding.Shop(&reader)
             for seed in [0,16] {
                 let sign = ShopFront.layout([shop],ends:[6],front:shopFront,seed:seed)[0]
-                precondition(sign.sign == .marquee || sign.sign == .canvas)
+                precondition(sign.sign == .board)
                 precondition(sign.frame == CityMesh.guardCap)
             }
         }
@@ -181,7 +181,8 @@ enum BuildingTests {
                       floors: UInt8 = 2, seed: UInt8 = 1, wear: UInt8 = 0,
                       profile: UInt8? = nil, blank: Bool = false, opening: UInt8 = 3,
                       openingWidth: Float = 2, coreWidth: Float = 0, seedHigh: UInt8 = 0,
-                      row: [UInt8] = [], facingRoof: Float? = nil, bays: UInt8 = 2) throws -> RegionalBuilding {
+                      row: [UInt8] = [], facingRoof: Float? = nil, bays: UInt8 = 2,
+                      width: Float = 12) throws -> RegionalBuilding {
             var data = Data()
             func floats(_ values: Float...) { values.withUnsafeBytes { data.append(contentsOf:$0) } }
             func bytes(_ values: UInt8...) { data.append(contentsOf:values) }
@@ -195,8 +196,8 @@ enum BuildingTests {
                 data.append(contentsOf:shops.isEmpty ? [0] : shops)
             }
             bytes(4,0)
-            floats(0,0, 12,0, 12,5, 0,5)
-            floats(0,0,12,0,-1,Float(floors)*4)
+            floats(0,0, width,0, width,5, 0,5)
+            floats(0,0,width,0,-1,Float(floors)*4)
             bytes((blank ? 0 : 1) | (facingRoof == nil ? 0 : 128),255,255,255,255)
             if let roof = facingRoof { floats(roof) }
             if blank {
@@ -213,13 +214,13 @@ enum BuildingTests {
                 bytes(opening,0,0,80)
             } else {
                 bytes(UInt8(row.count),0)
-                let pitch = 12/Float(row.count)
+                let pitch = width/Float(row.count)
                 for (i,layout) in row.enumerated() {
                     floats(Float(i)*pitch+0.1,Float(i+1)*pitch-0.1,0.3)
                     bytes(layout,0,0,80)
                 }
             }
-            floats(0,12)
+            floats(0,width)
             bytes(bays,0)
             data.append(Data(repeating:212,count:Int(bays)))
             var reader = MeshReader(data:data)
@@ -232,7 +233,6 @@ enum BuildingTests {
             let image = block.facadeImage, fit = image.fit
             let panel = block.storefrontWallSlot-CityMesh.panelStart
             precondition(ArchitectureCatalog.shared.panels[panel].finish == .mineral)
-            let start = block.facadeOrigin(for:image)
             let wall = block.walls[0], run = wall.runs[0]
             var closeCells = [Vec]()
             for detail in [BuildingDetail.close,.flat] {
@@ -252,7 +252,7 @@ enum BuildingTests {
                         precondition(cells.contains(Vec(Float(x),Float(y))))
                     }
                 }
-                for i in fit.family.firstWindow..<(fit.family.firstWindow+16) {
+                for i in (fit.family.firstWindow+8)..<(fit.family.firstWindow+16) {
                     precondition(cells.contains(Vec(Float(i%8),Float(fit.rows+i/8))))
                 }
                 let lining = vertices(image.wallSlot)
@@ -265,7 +265,7 @@ enum BuildingTests {
                 for v in lining {
                     let floor = block.floorIndex(at:v[1])
                     let row = WindowBay.Row(block,run,floor,secondary:false)
-                    let cell = start+Vec(0,Float(block.floors-1-floor))
+                    let cell = block.facadeCell(for:image,floor:floor)
                     let bay = ElevationBuilder.FacadeBay(image:image,cell:cell,left:0,pitch:row.pitch,
                         bottom:block.floorBase(floor),top:block.floorBase(floor+1),sill:row.sill,head:row.head)
                     let uv = Vec(v[6],v[7])
@@ -492,7 +492,7 @@ enum BuildingTests {
         // Measure the actual lid, including the two corners against the wall.
         var sizes = Set<SIMD3<Float>>()
         for seed: UInt8 in [1,2,5,6] {
-            let block = try building(.historic,.hotel,shops:hotelTrade,seed:seed)
+            let block = try building(.historic,.hotel,shops:hotelTrade,seed:seed,row:[3,13,3],width:24)
             let wall = block.walls[0]
             var near: SIMD3<Float>?
             for level in [BuildingDetail.close,.flat] {
@@ -501,6 +501,7 @@ enum BuildingTests {
                 _ = b.storefronts(wall.front!,block.floorBase(1))
                 let mesh = b.upper.mesh()!
                 let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                precondition(mesh.groups.contains { $0.slot==CityMesh.marqueeRoof })
                 let lid = points.filter { $0[4] > 0 }
                 let xs = Set(lid.map { $0[0] }), zs = Set(lid.map { $0[2] })
                 precondition(lid.count == 4 && xs.count == 2 && zs.count == 2 && zs.contains(0))
@@ -623,6 +624,16 @@ enum BuildingTests {
         }
         for seed: UInt8 in [2,4] {
             let block = try building(.office,.retail,seed:seed,row:[3,3,13,3,3])
+            let projection = block.walls[0].shopProjection(block)
+            precondition((0.36...0.84).contains(projection))
+            for level in [BuildingDetail.close,.flat,.skyline] {
+                let mesh = LCBuildingGenerator.generate([block],detail:level).shell!
+                let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                for normal: Float in [-1,1] {
+                    precondition(points.contains { $0[2] == -projection && $0[3] == normal && $0[1]==4 })
+                }
+                precondition(points.contains { $0[2] == -projection && $0[4] == 1 && $0[1]==4 })
+            }
             let run = block.storefrontRun(width:48,height:4)
             precondition(run.count>3 && abs(run.reduce(Float(0)) { $0+$1.width }-48)<0.001)
             for (a,b) in zip(run,run.dropFirst()) {
@@ -643,12 +654,12 @@ enum BuildingTests {
                 let ids = prints.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
                 let board = ids.map { points[Int($0)] }.filter { $0[5] < -0.99 }
                 let (size,origin) = art.uv(side:false)
-                precondition(board.count==6 && board.allSatisfy { $0[2] < -1 })
+                precondition(board.count==6 && board.allSatisfy { abs($0[2]+projection+0.28)<0.001 })
                 precondition(board.map { $0[6] }.min()==origin.x+size.x && board.map { $0[6] }.max()==origin.x)
                 precondition(board.map { $0[7] }.min()==origin.y && board.map { $0[7] }.max()==origin.y+size.y)
-                precondition(ids.count == (level == .close ? 18 : 6))
-                precondition(points.contains { $0[2] < -1 && $0[4] == -1 })
-                precondition(points.contains { $0[2] < -1 && abs($0[3])>0.5 })
+                precondition(ids.count==6 && !upper.groups.contains { $0.slot==CityMesh.marqueeRoof })
+                precondition(points.contains { $0[2] == board[0][2] && $0[4] == -1 })
+                precondition(points.contains { $0[2] == board[0][2] && abs($0[3])>0.5 })
             }
         }
         // Five 2.4 m tenants have room for projecting plaques only.
@@ -668,6 +679,7 @@ enum BuildingTests {
             precondition(points.contains { $0[2] < -0.2 && abs($0[3]) == 1 })
         }
         let service = try building(.office,.enclosed,row:[3,30,3])
+        precondition(service.walls[0].shopProjection(service)==0)
         precondition(LCBuildingGenerator.generate([service],detail:.flat).upper?.groups.contains {
             $0.slot==CityMesh.guardCap
         } != true)
@@ -679,7 +691,7 @@ enum BuildingTests {
                 let mesh = LCBuildingGenerator.generate([block],detail:level)
                 let shell = mesh.shell!
                 let canopy = mesh.upper!.groups.map(\.slot)
-                precondition(canopy.contains(CityMesh.guardCap) == (layout == 1))
+                precondition(!canopy.contains(CityMesh.marqueeRoof))
                 precondition(canopy.contains(CityMesh.shopPrint) == (layout == 1))
                 precondition(!shell.groups.contains { $0.slot == 5 }, "Transom surround uses opaque door glass")
                 let vertices = shell.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -728,7 +740,18 @@ enum BuildingTests {
                 let size = Vec(points.map { $0[6] }.max()! - points.map { $0[6] }.min()!,
                                points.map { $0[7] }.max()! - points.map { $0[7] }.min()!)
                 let span = size*image.fit.grid
-                precondition(abs(span.x-2)<0.001 && abs(span.y-Float(example.floors-1))<0.001)
+                precondition(abs(span.x-2)<0.001)
+                if fit.ornament {
+                    // Inspect the actual triangles, including wraps on skyline strips.
+                    let trim = Float(fit.rows-1)
+                    precondition(abs(span.y-Float(min(fit.rows,example.floors-1)))<0.001)
+                    for v in points {
+                        let row = v[7]*fit.grid.y
+                        precondition(row<=fit.grid.y+0.001)
+                        if v[1]>=example.floorBase(2) { precondition(row<=trim+0.001) }
+                        if v[1]<example.floorBase(2) { precondition(row>=trim-0.001) }
+                    }
+                } else { precondition(abs(span.y-Float(example.floors-1))<0.001) }
             }
         }
         var used = Set<FacadeImage>()
@@ -781,7 +804,9 @@ enum BuildingTests {
         precondition(namedHotel.facade?.shops.first?.kind == .hotel && oldCafe.facade?.shops.first?.kind == .dining)
         precondition(namedHotel.facadeImage != oldCafe.facadeImage)
         for detail in [BuildingDetail.close,.flat] {
-            precondition(LCBuildingGenerator.generate([namedHotel],detail:detail).upper!.groups.contains { $0.slot==CityMesh.blueAwning })
+            let smallHotel = LCBuildingGenerator.generate([namedHotel],detail:detail).upper!
+            precondition(smallHotel.groups.contains { $0.slot==CityMesh.blueAwning })
+            precondition(!smallHotel.groups.contains { $0.slot==CityMesh.marqueeRoof })
             let masonry = LCBuildingGenerator.generate([brickHouse],detail:detail).shell!
             let slots = masonry.groups.map(\.slot).filter { CityMesh.isStorefront($0) || $0==brickHouse.storefrontWallSlot }
             precondition(Set(slots) == streetSlots(brickHouse,detail))
@@ -844,28 +869,45 @@ enum BuildingTests {
                 })
             }
             let signs = model.upper!.groups.first { $0.slot==CityMesh.shopPrint }!
-            // A full painted sign is one quad at both street distances.
-            // Only the close mesh carries a square badge on each return.
-            precondition(signs.indices.count == (detail == .close ? 3 : 1)*6*4)
             let signVertices = model.upper!.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
             let ids = signs.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
-            let faces = ids.map { signVertices[Int($0)] }
-            let board = faces.filter { -$0[2]>2 }
+            let board = ids.map { signVertices[Int($0)] }
             precondition(board.count==6 && board.first![6]>board.last![6])
             let height = board.map { $0[1] }.max()! - board.map { $0[1] }.min()!
             let width = board.map { $0[0] }.max()! - board.map { $0[0] }.min()!
-            precondition(height>1 && abs(width/height-312/56.0)<0.01)
+            precondition(abs(board[0][2]+0.28)<0.001 && abs(width/height-312/56.0)<0.01)
             let nose = signVertices.filter { $0[2] == board[0][2] }
-            precondition(nose.map { $0[0] }.max()! - nose.map { $0[0] }.min()! > 10)
             precondition(nose.contains { $0[4] == -1 } && nose.contains { $0[4] == 1 })
             let cafe = namedCafe.facade!.shops[0]
             let art = ShopPrint(cafe,seed:namedCafe.seed,ordinal:0)
             precondition(art.badge == .cup && art.collection == .counters)
             precondition(art != ShopPrint(cafe,seed:namedCafe.seed,ordinal:1))
-            for v in faces {
-                let (size,origin) = art.uv(side:-v[2]<2)
+            for v in board {
+                let (size,origin) = art.uv(side:false)
                 precondition((origin.x+size.x...origin.x).contains(v[6]))
                 precondition((origin.y...origin.y+size.y).contains(v[7]))
+            }
+            for trade in ["Cinema","Theatre"] {
+                let tenant: [UInt8] = [1,4,UInt8(trade.utf8.count),0,0,128,63]+Array(trade.utf8)
+                let venue = try building(.historic,.retail,shops:tenant,row:[3,13,3])
+                let mesh = LCBuildingGenerator.generate([venue],detail:detail).upper!
+                let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                func vertices(_ slot: Int) -> [SIMD8<Float>] {
+                    let group = mesh.groups.first { $0.slot==slot }!
+                    return group.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
+                }
+                let faces = vertices(CityMesh.shopPrint)
+                let front = faces.filter { $0[5] < -0.99 }
+                precondition(faces.count == (detail == .close ? 18 : 6) && front.count==6)
+                let print = ShopPrint(venue.facade!.shops[0],seed:venue.seed,ordinal:0)
+                for v in faces {
+                    let (size,origin) = print.uv(side:abs(v[3])>0.99)
+                    precondition((origin.x+size.x...origin.x).contains(v[6]))
+                    precondition((origin.y...origin.y+size.y).contains(v[7]))
+                }
+                let lid = vertices(CityMesh.marqueeRoof).filter { $0[4] == 1 }
+                precondition(lid.count==6 && lid.map { $0[6] }.max()!>10 && lid.map { $0[7] }.max()!>2)
+                precondition(vertices(CityMesh.blackAwning).contains { $0[4] == -1 && $0[2]==front[0][2] })
             }
             let home = LCBuildingGenerator.generate([brickHouse],detail:detail)
             precondition(home.street!.groups.contains { $0.slot==brickHouse.storefrontPhoto.slot })

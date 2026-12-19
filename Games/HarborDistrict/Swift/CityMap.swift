@@ -188,6 +188,22 @@ final class CityMap {
             }
         }
         if let elevatedRail { rows.append(contentsOf:elevatedRail.columns) }
+        // The survey hull ends at the upper wall. Match the display plinth
+        // only up to the first storey, including its two exposed ends.
+        for key in 0..<archive.grid.count {
+            for plan in try architecture.plans(key) {
+                for wall in plan.walls {
+                    let depth = wall.shopProjection(plan)
+                    guard depth>0 else { continue }
+                    let a = wall.start, b = a+wall.along*wall.width
+                    let step = Vec(wall.along.y,-wall.along.x)*depth
+                    let low = simd_min(a,b)+simd_min(step,.zero)
+                    let high = simd_max(a,b)+simd_max(step,.zero)
+                    rows.append(Building(points:[a,b,b+step,a+step],ends:[4],
+                                         bottom:wall.base,top:plan.floorBase(1),low:low,high:high))
+                }
+            }
+        }
         buildings = rows
         decks = surfaces
         bridges = byCell

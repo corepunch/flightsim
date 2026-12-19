@@ -338,27 +338,22 @@ exposed tower ends with four bays and four upper floors to receive windows
 even when the primary frontage is much longer. Check short ends and party
 walls with [check-building-parts.py](Tests/check-building-parts.py).
 
-For **ground-floor storefronts, awnings and shop signs**, [ShopFront.layout](../../Plugins/Buildings/src/RegionalStorefronts.swift)
-snaps tenant boundaries to piers. The sign and its window frames share the same
-span. `ElevationBuilder.shopSigns` uses [LCMarqueeDimensions](../../Plugins/Buildings/src/LCFacade.h)
-to vary box width, height and depth by parcel seed and tenant position. Each
-flat-topped box stays within the storefront and below the first row of windows.
-The customer door anchors the canopy. [SurveyReview](Tests/SurveyReview.swift)
-accepts `--storefronts` for the station and two nearby rows.
-[SurveyBuildings.facade_record](Tools/city/buildings/premises.py) stores cladding
-and tenants. [RegionalBuilding.Facade](../../Plugins/Buildings/src/RegionalPlans.swift) skips
-legacy building labels in existing VBP6 plans. Long marquees
-use painted panels beside the sign to keep the printed artwork proportionate.
-When a display row has no tenant record, its marquee uses one merchant
-print from the sign sheet. The canopy spans up to 15 m and can include
-glass doors. [ledge](../../Plugins/Buildings/src/RegionalWallMesh.swift)
-gives signs over canvas awnings, photographed shops and narrow flush
-shopfronts solid sides and an underside at both street detail levels.
-Narrow fronts fit their signs to the available space,
-and arcades provide their own shelter. `ElevationBuilder.canvas` stretches one sloped sheet from the wall
-to the folded edge. At close range, tapered steel brackets support it at the
-ends and at intervals of up to 3 m. [CityMaterials.awning](Swift/CityMaterials.swift)
-uses the fine grain of the plaster photo under solid or striped dye.
+For **ground-floor storefronts and signs**, [Wall.shopProjection](../../Plugins/Buildings/src/RegionalPlans.swift)
+sets the depth of a flush display row. [ElevationBuilder.ground](../../Plugins/Buildings/src/RegionalEntrances.swift)
+moves the entire storefront and closes the sides and top. [CityMap.init](Swift/CityMap.swift)
+and [WindowDamage.strike](Swift/Buildings/WindowDamage.swift) use the same depth
+for collisions and window hits. Access and service bays stay on the survey line.
+
+[ShopFront.layout](../../Plugins/Buildings/src/RegionalStorefronts.swift)
+snaps tenants to piers. [SurveyBuildings.facade_record](Tools/city/buildings/premises.py)
+stores trade categories. `ElevationBuilder.shopSigns` mounts a thick board
+over the customer door or display. Cinemas, theatres and main hotel entrances
+with at least 22 m of frontage can carry a marquee on a flush wall.
+[LCMarqueeDimensions](../../Plugins/Buildings/src/LCFacade.h) varies its size.
+[CityMaterials.palette](Swift/CityMaterials.swift) binds ribbed zinc above
+and painted steel on the returns, wings and underside. Photographed shops
+can also carry a separate cloth awning. [SurveyReview](Tests/SurveyReview.swift)
+accepts `--storefronts` for nearby rows and `--facades` for the station.
 [ShopPrint](../../Plugins/Buildings/src/RegionalFacades.swift) uses the category, building seed
 and tenant order across all walls to choose a sign and matching trim.
 `ElevationBuilder.printSign` maps the full print onto the lit face at both
@@ -431,14 +426,12 @@ measurements drive the wall, glazing and hit tests.
 
 For **mapping windows on a façade**, [elevations](Tools/Textures/import-building-sheets.py)
 aligns [measured openings](Tools/Textures/elevations.csv) to 128 px cells.
-[upper_floors](Tools/Textures/pack-building-facades.py) splits each sheet
-into eight 2 × 4 grids and joins the edges within the outer piers.
-[FacadeFit.windowCell](../../Plugins/Buildings/src/RegionalFacades.swift)
-uses the complete 2 × 4 photo grid before assigning the next two grids
-the family's 16 cells from the 8 × 8 window sheet. The expanded layout
-provides 24 different backings without widening the stored textures.
-[CityMaterials.glazing](Swift/CityMaterials.swift) decodes these addresses
-at close and flat detail. The skyline keeps the original photograph.
+[upper_floors](Tools/Textures/pack-building-facades.py) widens the two source bays
+with eight more photographed windows. Each 512 × 512 texture holds four
+bays across and four storeys down. [FacadeFit.windowCell](../../Plugins/Buildings/src/RegionalFacades.swift)
+cycles through the sixteen fitted windows and eight further cells from the
+family sheet. [CityMaterials.glazing](Swift/CityMaterials.swift) decodes
+these addresses at close and flat detail. The skyline uses the wide photo.
 [WindowAtlas.bake](Tools/city/buildings/architecture.py) uses the same
 sheet for street layouts. Run `Tests/check.sh assets` to verify the catalogue,
 padding, seams and source coverage. See [building sheets](FACADES.md#harbor-district-building-sheets)
@@ -450,8 +443,9 @@ maps each catalogue entry to its wall and glazing slots.
 texture for the fitted wall and glazing. The building seed chooses the tile
 and a whole-cell offset (`facadeOrigin`). Tall façades align the bottom
 of the source photo with the storefront. [ElevationBuilder.upperFloors and row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
-start at that offset on the top floor and advance one cell per bay and
-storey. [facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) maps the cut wall through
+use `RegionalBuilding.facadeCell` to place a carved course once above the
+shops. Taller walls cycle through the plain courses. The skyline splits
+the strip at each skipped carved course. [facadePanel](../../Plugins/Buildings/src/RegionalWallMesh.swift) maps the cut wall through
 `FacadeBay.uv`. A damaged window retains its selected `photoCell`.
 Each VBP6 window wall carries one continuous run, including above the
 entrance. The skyline spans each uninterrupted set of rows with one quad.

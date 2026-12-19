@@ -4,20 +4,13 @@ import simd
 /// The same boundaries drive lettering, glazing and door surrounds. Snap to
 /// the pier between two openings so a tenant change never bisects a pane.
 struct ShopFront {
-    enum Sign { case marquee, canvas, portico, plaque }
+    enum Sign { case marquee, board }
     let kind: RegionalBuilding.Shop.Kind
     let art: ShopPrint
     let trade: String
     let left, right: Float
     let sign: Sign
-    var paint: Int { art.paint }
-
-    var frame: Int {
-        switch sign {
-        case .marquee, .canvas, .plaque: return CityMesh.guardCap
-        case .portico: return 7
-        }
-    }
+    var frame: Int { kind == .hotel ? 7 : CityMesh.guardCap }
 
     static func layout(_ shops: [RegionalBuilding.Shop],ends: [Float],
                        front: RegionalBuilding.Front,seed: Int,offset: Int = 0,
@@ -39,15 +32,10 @@ struct ShopFront {
                 first = joint+1
             }
             defer { left = right }
-            let variant = ((seed >> 4)+i+i/2)%2
-            let sign: Sign
-            switch shop.kind {
-            case .dining: sign = variant == 0 || right-left>14 ? .marquee : .canvas
-            case .bakery: sign = .canvas
-            case .retail: sign = variant == 0 ? .marquee : .canvas
-            case .hotel: sign = .portico
-            case .services: sign = variant == 0 ? .canvas : .marquee
-            }
+            // The survey stores trade categories, never business names.
+            let theatre = ["cinema","theatre"].contains(shop.name.lowercased())
+            let grandEntrance = shop.kind == .hotel && right-left>=22
+            let sign: Sign = theatre || grandEntrance ? .marquee : .board
             let art = ShopPrint(shop,seed:seed,ordinal:offset+i,printed:printed(shop.name))
             return Self(kind:shop.kind,art:art,trade:shop.name,left:left,right:right,sign:sign)
         }
@@ -133,8 +121,8 @@ extension ElevationBuilder {
                 panel(upper,slot,l,r,bottom,bottom+h,z,[-252.0/1024,60/height],uv)
             }
             if canProject(front) {
-                let projection = min(1.05,w*0.24)
-                ledge(upper,l,r,bottom+h,projection,h,0,finish.trim) { sign(-projection) }
+                let projection = min(0.26,w*0.1)
+                ledge(upper,l,r,bottom+h,projection,h,0,CityMesh.blackAwning) { sign(-projection) }
             } else {
                 sign(depth-0.036)
             }
@@ -145,86 +133,51 @@ extension ElevationBuilder {
 extension ElevationBuilder {
     private func shopSigns(_ shops: [ShopFront],_ front: RegionalBuilding.Front,_ head: Float) {
         let low = max(plan.street+2.32,front.lintel+0.02)
-        // Use the masonry below the first window without covering its sill.
-        var ceiling = head
-        if plan.floors>1, front.recess == .flush,
-           let run = wall.runs.first(where:{ $0.count>0 }) {
-            ceiling = WindowBay.Row(plan,run,1,secondary:false).sill
-        }
-        let high = min(ceiling-0.04,low+1.36)
+        let high = min(head-0.04,low+1.36)
         guard high-low>0.20 else { return }
-        let projects = canProject(front) && high-low>=0.44
-        // A street grid repeats the low bits of the parcel seed. Mix once,
-        // then vary adjacent tenants even if their wall spans are identical.
         let seed = FacadeImage.mix(plan.seed)
-        func project(_ l: Float,_ r: Float,_ anchor: Float,_ index: Int,_ art: ShopPrint,
-                     portico: Bool = false) {
-            let size = LCMarqueeDimensions(seed, UInt32(shopOffset+index))
-            let span = min(r-l,size.width)
-            let half = span/2
+        func mount(_ l: Float,_ r: Float,_ door: RegionalBuilding.Opening?,
+                   _ index: Int,_ art: ShopPrint,_ sign: ShopFront.Sign) {
+            let anchor = door.map { ($0.left+$0.right)/2 } ?? (l+r)/2
+            let available = r-l
+            if sign == .marquee, canProject(front), available>=2.6, high-low>=0.44 {
+                let size = LCMarqueeDimensions(seed,UInt32(shopOffset+index))
+                let half = min(available,size.width)/2
+                let axis = min(r-half,max(l+half,anchor))
+                let height = min(high-low,size.height,2*half/(ShopPrint.aspect*0.84))
+                marquee(axis-half,axis+half,low,low+height,min(half,size.depth),.printed(art))
+                return
+            }
+            // Keep the entire print at its native aspect on a shallow, closed board.
+            let height = min(high-low,0.84,available/ShopPrint.aspect)
+            let half = height*ShopPrint.aspect/2
             let axis = min(r-half,max(l+half,anchor))
-            let height = min(high-low,size.height,span/(ShopPrint.aspect*0.84))
-            let depth = min(half,portico ? size.depth+0.4 : size.depth)
-            marquee(axis-half,axis+half,low,low+height,depth,.printed(art))
+            let a = axis-half, b = axis+half
+            let top = (high+low+height)/2
+            let depth = LCPlate.Sign.boardDepth(height)
+            var board = self
+            if recessed { board.projection -= front.recess.depth }
+            board.ledge(upper,a,b,top,depth,height,0,art.paint) {
+                board.printSign(art,[a,-depth],[b,-depth],top-height,top)
+            }
         }
-        // A continuous display row gets one print even without a tenant record.
-        if shops.isEmpty, projects, wall.frontage?.shop == nil,
+        if shops.isEmpty, wall.frontage?.shop == nil, front.displayRow,
            let first = front.openings.first, let last = front.openings.last,
-           front.openings.contains(where:{ (1...9).contains($0.layout) }),
-           front.openings.allSatisfy({ (1...9).contains($0.layout) || (12...14).contains($0.layout) }),
            last.right-first.left>=2.6 {
             let art = ShopPrint(nil,seed:plan.seed,ordinal:shopOffset,printed:plan.storefrontPhoto.printed)
             let door = front.openings.first { (12...14).contains($0.layout) }
-            let center = door.map { ($0.left+$0.right)/2 } ?? (first.left+last.right)/2
-            project(first.left,last.right,center,0,art)
+            mount(first.left,last.right,door,0,art,.board)
         }
         for (index,shop) in shops.enumerated() {
             let l = shop.left+0.08, r = shop.right-0.08
             guard r-l>0.55 else { continue }
-            let center = (l+r)/2
             let door = front.openings.first {
                 let customer = ((12..<32).contains($0.layout) && $0.layout != RegionalBuilding.Opening.service)
-                    || (RegionalBuilding.Opening.revolving...RegionalBuilding.Opening.sliding).contains($0.layout)
+                    || $0.layout == RegionalBuilding.Opening.revolving || $0.layout == RegionalBuilding.Opening.sliding
                 return customer && $0.left>=shop.left && $0.right<=shop.right
             }
-            // Only project over the footway on a flush frontage. An arcade
-            // already shelters the entrance and its columns occupy the returns.
-            let shallow = !projects || r-l<2.6
-            let anchor = door.map { ($0.left+$0.right)/2 } ?? center
-            let paint = shop.paint
-            switch shallow ? .plaque : shop.sign {
-            case .marquee, .portico:
-                project(l,r,anchor,index,shop.art,portico:shop.sign == .portico)
-            case .canvas:
-                // A long ground floor can belong to a single business.
-                // Keep the fabric and lettering together above its entrance.
-                let halfCloth = min(7,(r-l)/2)
-                let axis = min(r-halfCloth,max(l+halfCloth,anchor))
-                let l = axis-halfCloth, r = axis+halfCloth
-                let cloth = shop.kind == .bakery ? CityMesh.bistroAwning : paint
-                let lip = max(plan.street+2.32,low-0.12)
-                let seam = min(high-0.24,max(low+(high-low)*0.28,lip+0.24))
-                let depth = min(1.48,(r-l)*0.42,(seam-lip)*4)
-                canvas(l,r,seam,lip,depth,cloth,39)
-                let halfSign = min((r-l)/2,max(1.6,(high-seam)*ShopPrint.aspect/2))
-                let box = min(1.05,depth*0.7)
-                let a = axis-halfSign, b = axis+halfSign
-                ledge(upper,a,b,high,box,high-seam,0,paint) {
-                    printSign(shop.art,[a,-box],[b,-box],seam,high)
-                }
-            case .plaque:
-                let bottom = low+(high-low)*0.16
-                let w = min((r-l)/2,(high-bottom)*3.1)
-                let axis = min(r-w,max(l+w,anchor))
-                let depth = min(0.35,w*0.24)
-                if canProject(front) {
-                    ledge(upper,axis-w,axis+w,high,depth,high-bottom,0,paint) {
-                        printSign(shop.art,[axis-w,-depth],[axis+w,-depth],bottom,high)
-                    }
-                } else {
-                    printSign(shop.art,[axis-w,-0.055],[axis+w,-0.055],bottom,high)
-                }
-            }
+            let secondaryHotel = shop.kind == .hotel && (!wall.mainFront || door == nil)
+            mount(l,r,door,index,shop.art,secondaryHotel ? .board : shop.sign)
             guard let door, front.recess == .flush else { continue }
             guard close else { continue }
             for x in [door.left-0.055,door.right+0.055] {
@@ -241,7 +194,7 @@ extension ElevationBuilder {
         let a = Vec(l,0), u = Vec(l,-depth), v = Vec(r,-depth), d = Vec(r,0)
         func at(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
         if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,t,0])) }
-        face(upper,paint,at(u,t),at(a,t),at(d,t),at(v,t),[0,1,0],[r-l,depth],.zero,[1,0.5,0.5,1])
+        face(upper,finish.roof,at(u,t),at(a,t),at(d,t),at(v,t),[0,1,0],[r-l,depth],.zero,[1,0.5,0.5,1])
         face(upper,finish.underside,at(a,b),at(u,b),at(v,b),at(d,b),[0,-1,0],[r-l,depth],.zero,[0.38,0.78,0.78,0.38])
         if close, case .printed = finish {
             slab(upper,CityMesh.deckLight,u.x+0.16,v.x-0.16,b-0.009,-depth+0.35,-depth+0.21)
@@ -262,15 +215,15 @@ extension ElevationBuilder {
                 }
                 continue
             }
-            band(CityMesh.guardCap,b,b+edge)
-            band(7,t-edge,t)
+            band(finish.underside,b,b+edge)
+            band(finish.roof,t-edge,t)
             if start == u {
                 // A long canopy spans more than one display. Frame the
                 // 320 x 64 print with painted wings instead of stretching it.
                 let inset = max(0,(length-(t-b-2*edge)*ShopPrint.aspect)/2)
                 if inset>0 {
                     panel(upper,paint,u.x,u.x+inset,b+edge,t-edge,-depth)
-                    panel(upper,paint,v.x-inset,v.x,b+edge,t-edge,-depth)
+                    panel(upper,paint,v.x-inset,v.x,b+edge,t-edge,-depth,nil,[length-inset,0])
                 }
                 printSign(art,start+[inset,0],end-[inset,0],b+edge,t-edge)
             } else {

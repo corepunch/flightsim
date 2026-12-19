@@ -36,7 +36,7 @@ enum GlassTests {
                                 // for the full nine frames of travel at 12 m/s.
                                 let half = CarModel.sedan.halfSize.y
                                 guard piece.center.x>=half, wall.width-piece.center.x>=half+12*9/60 else { continue }
-                                let contact = wall.start+wall.along*piece.center.x-normal*front.recess.depth
+                                let contact = wall.start+wall.along*piece.center.x-normal*(front.recess.depth-wall.shopProjection(plan))
                                 let near = contact+normal*0.57
                                 let shoulder = map.bed(near)+1.32
                                 let axle = contact+normal*2.39

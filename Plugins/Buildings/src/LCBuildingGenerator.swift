@@ -137,7 +137,8 @@ struct ElevationBuilder {
         }
     }
     var facadeBay: FacadeBay?
-    var origin: Point { Point(wall.start.x,0,wall.start.y) }
+    var projection: Float = 0
+    var origin: Point { Point(wall.start.x,0,wall.start.y)+world([0,0,-projection]) }
     private(set) var storefront: StorefrontPhoto?
     func shopBuilder(_ index: Int = 0,trade: String = "") -> Self {
         var shop = self
@@ -224,10 +225,25 @@ struct ElevationBuilder {
             streetArt()
         } strip: { run,range in
             let image = plan.facadeImage, grid = image.fit.grid
-            let origin = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-range.upperBound))
-            panel(shell,image.wallSlot,run.left,run.right,
-                  plan.floorBase(range.lowerBound),plan.floorBase(range.upperBound),0,
-                  Vec(Float(run.count),Float(range.count))/grid,origin/grid)
+            // Keep each distant strip continuous until a carved row must
+            // be skipped. Ordinary facades still need only one quad.
+            var top = range.upperBound
+            while top>range.lowerBound {
+                let cell = plan.facadeCell(for:image,floor:top-1)
+                var bottom = range.lowerBound
+                if image.fit.ornament {
+                    bottom = top-1
+                    while bottom>range.lowerBound {
+                        let next = plan.facadeCell(for:image,floor:bottom-1)
+                        guard next.y == cell.y+Float(top-bottom) else { break }
+                        bottom -= 1
+                    }
+                }
+                panel(shell,image.wallSlot,run.left,run.right,
+                      plan.floorBase(bottom),plan.floorBase(top),0,
+                      Vec(Float(run.count),Float(top-bottom))/grid,cell/grid)
+                top = bottom
+            }
         } row: { run,floor in
             row(run,floor)
         }
@@ -244,7 +260,7 @@ extension ElevationBuilder {
         var wallBuilder = self
         let image = plan.facadeImage
         let start = plan.facadeOrigin(for:image), course = plan.floors-1-floor
-        let cell = start+Vec(0,Float(course))
+        let cell = plan.facadeCell(for:image,floor:floor)
         wallBuilder.facadeBay = FacadeBay(image:image,cell:cell,left:l,pitch:pitch,
                                            bottom:y,top:top,sill:sill,head:head)
         var plate = LCPlate()

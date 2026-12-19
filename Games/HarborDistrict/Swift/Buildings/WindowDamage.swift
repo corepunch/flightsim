@@ -27,7 +27,7 @@ struct WindowDamage {
                     let incidence = dot(direction,inward)
                     guard incidence>0.15 else { continue }
                     let offset = wall.start-origin
-                    let setback = height<plan.floorBase(1) ? wall.front?.recess.depth ?? 0 : 0
+                    let setback = height<plan.floorBase(1) ? (wall.front?.recess.depth ?? 0)-wall.shopProjection(plan) : 0
                     let distance = (dot(offset,inward)+setback)/incidence
                     guard distance>0 && distance<=nearest else { continue }
                     let x = dot(direction*distance-offset,wall.along)

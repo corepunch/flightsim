@@ -62,10 +62,30 @@ def check_sheet(name, columns, rows, entries, size=(1024,1024)):
         for i,entry in enumerate(entries):
             x,y = i%columns*w,i//columns*h
             tile = image.crop((x,y,x+w,y+h))
-            assert entry['source']==name+'.png' and entry['size']==[w,h]
+            assert entry['source']==name+'.png'
             if 'family' in entry:
                 tile = packer['pack_courses'](tile,round(128*entry['head']),measurements[entry['name']])
+                assert entry['size']==[w*2,h]
+            else:
+                assert entry['size']==[w,h]
             with Image.open(architecture/(entry['name']+'.jpg')) as packed:
+                if 'family' in entry:
+                    # Check all sixteen windows independently of the packing code.
+                    margin = round(entry['left']*128)
+                    head = round(entry['head']*128)
+                    for n in range(8):
+                        x,y = n%2*128,n//2*128
+                        box = (x+margin,y+head,x+128-margin,y+128-head)
+                        first = packed.crop(box)
+                        second = packed.crop((box[0]+w,box[1],box[2]+w,box[3]))
+                        ref = windows[pane_start[name]+n].crop((5,5,123,123)).resize(second.size,Image.Resampling.LANCZOS)
+                        for a,b in [(tile.crop(box),first),(ref,second)]:
+                            diff = ImageChops.difference(a.resize((32,32)),b.resize((32,32)))
+                            assert max(ImageStat.Stat(diff).mean)<3,entry
+                    packed = packed.crop((0,0,w,h))
+                    if entry['ornament']:
+                        tile = tile.crop((0,h-128,w,h))
+                        packed = packed.crop((0,h-128,w,h))
                 diff = ImageChops.difference(tile.resize((32,32)),packed.resize((32,32)))
                 assert max(ImageStat.Stat(diff).mean)<3, entry
 
@@ -82,15 +102,18 @@ for sample in ('106:120:0:120:256:128', '106:120:120:106:136:120'):
     assert packed.crop((0,106,256,128)).getextrema()==(80,80)
     assert packed.crop((0,0,256,106))==source.crop((0,0,256,106))
 
+windows = dict(packer['split_sheet']('windows',8,8,range(64)))
+pane_start = dict(poor=0,mid=16,photo=16,rich=32,industrial=48)
 for family in ('poor','mid','rich','industrial','photo'):
     group = [f for f in facades if f['family']==family]
     check_sheet(family,4,2,group)
     if family in choices:
         assert choices[family]==[f['name'] for f in group]
-for row,fit in zip(fits,facades):
+for row,fit,course in zip(fits,facades,courses):
     assert fit['name']==row['name']+'-facade' and fit['family']==row['family']
     cols,rows = fit['columns'],fit['rows']
-    assert (cols,rows)==(2,4)
+    assert (cols,rows)==(4,4)
+    assert fit['ornament']==bool(course['plain'])
     left,head,sill = fit['left'],fit['head'],fit['sill']
     assert left==int(row['left'])/128 and head==int(row['head'])/128 and sill==1-head
     assert min(left,head,1-sill)*128>=16, fit

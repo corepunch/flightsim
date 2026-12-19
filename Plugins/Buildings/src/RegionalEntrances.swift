@@ -30,10 +30,20 @@ extension ElevationBuilder {
     }
 
     func ground(_ front: RegionalBuilding.Front,_ head: Float) {
-        let shops = storefronts(front,head)
-        let builder = shopBuilder(trade:shops.first?.trade ?? "")
+        var shop = self
+        let depth = wall.shopProjection(plan)
+        if depth>0 {
+            shop.projection = depth
+            shop.contacts = detail == .skyline ? nil : WallContacts()
+            side(shell,plan.storefrontWallSlot,0,wall.base,head,0,-depth)
+            side(shell,plan.storefrontWallSlot,width,wall.base,head,-depth,0)
+            slab(shell,CityMesh.stone,0,width,head,-depth,0,light:[1,0.52])
+        }
+        let shops = shop.storefronts(front,head)
+        let builder = shop.shopBuilder(trade:shops.first?.trade ?? "")
         if detail == .skyline { builder.shopBays(head,shops) }
         else { builder.shopOpenings(front,head,shops) }
+        if depth>0 { shop.finishWall() }
     }
 
     func shopBays(_ head: Float,_ shops: [ShopFront] = []) {

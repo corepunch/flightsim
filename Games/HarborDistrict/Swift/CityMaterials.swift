@@ -67,10 +67,9 @@ enum CityMaterials {
         return m
     }
 
-    // Keep the dye solid at street distance. Only the fine grain of the
-    // plaster photo should be visible in the fabric up close.
+    // Let the steel seams and exposed patches show through the painted casing.
     private static func awning(_ color: UInt32, striped: Bool = false) -> SCNMaterial {
-        let m = tint(ArchitecturePhotos.plaster,color)
+        let m = tint(ArchitecturePhotos.steel,color)
         let stripe = striped ? """
         float u = _surface.diffuseTexcoord.x / (0.46*\(Float(m.diffuse.contentsTransform.m11)));
         float spread = max(0.005,fwidth(u));
@@ -81,7 +80,9 @@ enum CityMaterials {
         #pragma body
         float3 dye = _surface.multiply.rgb;
         \(stripe)
-        _surface.diffuse.rgb = dye*(0.94+0.12*_surface.diffuse.g);
+        float3 plate = _surface.diffuse.rgb;
+        float wear = smoothstep(0.025,0.19,plate.g);
+        _surface.diffuse.rgb = dye*(0.33+1.05*wear)+plate*(0.32+0.48*wear);
         _surface.multiply.rgb = 1.0;
         """]
         return m
@@ -399,6 +400,12 @@ enum CityMaterials {
         _surface.diffuse.rgb = mix(_surface.diffuse.rgb,grain,0.44)+0.26*(patches-0.42);
         """]
         slots.append(plaster)
+        slots.append(awning(0x302F31))
+        // Ribs run from the wall to the street, about four per metre.
+        let zinc = ArchitectureCatalog.shared.panels.firstIndex { $0.name=="photo_corrugated" }!
+        let canopy = tint(ArchitecturePhotos.panels[zinc],0xACA99D)
+        canopy.diffuse.contentsTransform = SCNMatrix4MakeScale(0.2,0.4,1)
+        slots.append(canopy)
         precondition(slots.count==CityMesh.materialCount)
         return slots
     }

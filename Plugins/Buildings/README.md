@@ -19,6 +19,7 @@ generation, keeping streaming workers independent of SceneKit.
   inputs for each street.
 - Both use [ElevationBuilder.surface](src/LCPlate.swift) for panel cuts,
   recessed openings and [rectangular marquees](src/RegionalStorefronts.swift).
+  [LCPlate.Sign.boardDepth](src/LCPlate.swift) sizes ordinary shop boards.
   [LCMarqueeDimensions](src/LCFacade.h) varies the size within the available
   bay. [LCRollingShutter](src/LCRollingShutter.m) clips slats at the lintel.
 - [FlightBuildings](Flight/FlightBuildings.m) supplies contours and terrain

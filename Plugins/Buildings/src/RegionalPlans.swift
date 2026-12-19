@@ -107,6 +107,12 @@ struct RegionalBuilding {
         }
         let recess: Recess
         let openings: [Opening]
+        // A projecting display needs a continuous street wall. Keep service
+        // access, passages, arcades and residential windows on the survey line.
+        var displayRow: Bool {
+            recess == .flush && openings.contains { (1...9).contains($0.layout) } &&
+            openings.allSatisfy { (1...9).contains($0.layout) || (12...14).contains($0.layout) }
+        }
         var hasCore: Bool { core.y>core.x }
         init(_ reader: inout MeshReader, width: Float) throws {
             core = try reader.position()
@@ -151,6 +157,13 @@ struct RegionalBuilding {
         /// A measured plate can cover several storeys. A grid uses runs
         /// instead, so no wall has to guess a photo's window locations.
         var plate: LCPlate?
+
+        func shopProjection(_ plan: RegionalBuilding) -> Float {
+            guard plan.floors>1, hasBase(plan), let front, front.displayRow,
+                  front.openings.count>1 else { return 0 }
+            let scale = Float(FacadeImage.mix(plan.seed) & 255)/255
+            return min(width*0.08,0.36+0.48*scale)
+        }
 
         init(start: Vec, end: Vec, base: Float, top: Float, plate: LCPlate) {
             self.start = start

@@ -18,14 +18,20 @@ struct LCPlate {
     enum Sign {
         case printed(ShopPrint)
         case photo(Photo,Int,Float)
+        static func boardDepth(_ height: Float) -> Float { min(0.28,height*0.65) }
+
         var paint: Int {
             switch self {
             case .printed(let art): return art.paint
             case .photo(_,let slot,_): return slot
             }
         }
+        var roof: Int {
+            if case .printed = self { return CityMesh.marqueeRoof }
+            return paint
+        }
         var underside: Int {
-            if case .printed = self { return CityMesh.guardCap }
+            if case .printed = self { return CityMesh.blackAwning }
             return paint
         }
     }
