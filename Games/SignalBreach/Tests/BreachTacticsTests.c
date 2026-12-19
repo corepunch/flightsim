@@ -422,6 +422,26 @@ static void InertialMapPan(void) {
     assert(cancelled.position==lower && cancelled.velocity==0);
 }
 
+static void HoldToMove(void) {
+    BreachBoardHold hold={.phase=BreachHoldWaiting};
+    assert(!BreachHoldCommits(hold,true));
+    assert(!BreachHoldAdvance(&hold,.15f));
+    BreachHoldDrag(&hold,7.f);
+    assert(hold.phase==BreachHoldWaiting);
+    assert(BreachHoldAdvance(&hold,.20f));
+    assert(BreachHoldCommits(hold,true) && !BreachHoldCommits(hold,false));
+    assert(!BreachHoldAdvance(&hold,.5f));
+    BreachHoldDrag(&hold,36.f);
+    assert(BreachHoldCommits(hold,true)); // After the ring appears, dragging aims.
+
+    hold=(BreachBoardHold){.phase=BreachHoldWaiting};
+    BreachHoldDrag(&hold,9);
+    assert(!BreachHoldAdvance(&hold,1) && hold.phase==BreachHoldPan);
+    assert(!BreachHoldCommits(hold,true)); // A quick swipe pans, even if it then stops.
+    hold=(BreachBoardHold){0};
+    assert(!BreachHoldAdvance(&hold,1) && !BreachHoldCommits(hold,true)); // Cancellation / pinch.
+}
+
 int main(void) {
     PathAndAP();
     SightAndCover();
@@ -433,7 +453,8 @@ int main(void) {
     OrderedDestinations();
     Gestures();
     InertialMapPan();
+    HoldToMove();
     ShotCamera();
-    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, shot camera and all end states passed");
+    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, hold-to-move, shot camera and all end states passed");
     return 0;
 }

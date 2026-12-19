@@ -2,6 +2,7 @@
 #define BREACH_TACTICS_GESTURE_H
 
 #include <math.h>
+#include <stdbool.h>
 
 typedef enum {
     BreachFacingNone=-1, BreachFacingSouth, BreachFacingEast, BreachFacingNorth, BreachFacingWest,
@@ -33,6 +34,25 @@ static inline float BreachOrbitYaw(float yaw,float clockwiseRadians) {
 // damping gives the same pan over a given time at different refresh rates.
 static inline float BreachCameraFollowBlend(float dt) {
     return isfinite(dt) && dt>0 ? -expm1f(-dt*6.f) : 0;
+}
+
+typedef enum { BreachHoldIdle, BreachHoldWaiting, BreachHoldPan, BreachHoldFacing } BreachHoldPhase;
+typedef struct { BreachHoldPhase phase; float age; } BreachBoardHold;
+
+static inline bool BreachHoldAdvance(BreachBoardHold *hold,float dt) {
+    if (hold->phase!=BreachHoldWaiting || !isfinite(dt) || dt<=0) return false;
+    hold->age+=dt;
+    if (hold->age<.34f) return false;
+    hold->phase=BreachHoldFacing;
+    return true;
+}
+
+static inline void BreachHoldDrag(BreachBoardHold *hold,float distance) {
+    if (hold->phase==BreachHoldWaiting && distance>=8) hold->phase=BreachHoldPan;
+}
+
+static inline bool BreachHoldCommits(BreachBoardHold hold,bool inside) {
+    return hold.phase==BreachHoldFacing && inside;
 }
 
 #endif

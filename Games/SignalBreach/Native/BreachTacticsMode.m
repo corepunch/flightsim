@@ -47,7 +47,6 @@ static BOOL GridMask(id rows,int count,uint8_t *bytes) {
     }
     return YES;
 }
-static BOOL SameCell(BreachTacticsCell a,BreachTacticsCell b) { return a.x==b.x && a.z==b.z && a.level==b.level; }
 static CGPoint Pixels(CGPoint at,CGSize size) { return CGPointMake(at.x*size.width,at.y*size.height); }
 static BOOL PointerInside(CGPoint at) { return at.x>=0 && at.x<=1 && at.y>=0 && at.y<=1; }
 static BOOL ContainsQuad(CGPoint p,const CGPoint q[4]) {
@@ -67,6 +66,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 @property(nonatomic,weak) BreachTacticsMode *mode;
 @property(nonatomic,strong) UIScreenView *toolbar;
 - (void)show:(NSDictionary *)values;
+- (void)advanceHold:(float)dt;
 @end
 
 @interface BreachTacticsMode : NSObject <LocalGameMode>
@@ -77,7 +77,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 - (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p;
 - (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell;
 - (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish;
-- (void)hideFacingArrow;
+- (BOOL)showFacingSelectorAt:(BreachTacticsCell)cell unit:(int)unit;
+- (void)hideFacingSelector;
+- (void)commitHeldMoveTo:(BreachTacticsCell)cell unit:(int)unit heading:(BreachTacticsFacing)heading;
 - (void)command:(NSString *)action;
 @end
 
@@ -85,7 +87,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     CGPoint _pressAt, _dragAt;
     BreachTacticsCell _faceCell;
     int _faceUnit;
-    BOOL _dragBoard, _dragged;
+    BOOL _dragBoard;
+    BreachBoardHold _hold;
 }
 - (void)show:(NSDictionary *)values {
     ScreenInsets insets={};
@@ -105,30 +108,39 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 - (BOOL)pointerDefersClickUntilRelease { return YES; }
 - (void)pointerDown:(CGPoint)at {
     _pressAt=_dragAt=Pixels(at,self.size);
-    _dragged=NO;
     _dragBoard=!self.toolbar || CGRectContainsPoint(self.toolbar.body,_pressAt);
     if (_dragBoard) [self.mode endPanWithMomentum:NO];
     _faceUnit=_dragBoard ? [self.mode facingUnitAt:_pressAt cell:&_faceCell] : -1;
+    _hold=(BreachBoardHold){.phase=!_dragBoard ? BreachHoldIdle : _faceUnit>=0 ? BreachHoldWaiting : BreachHoldPan};
     [self.toolbar beginAt:_pressAt];
+}
+- (void)advanceHold:(float)dt {
+    if (BreachHoldAdvance(&_hold,dt) && ![self.mode showFacingSelectorAt:_faceCell unit:_faceUnit])
+        _hold.phase=BreachHoldIdle;
 }
 - (void)pointerDrag:(CGPoint)at {
     if (!_dragBoard) return;
-    _dragged=YES;
-    if (!PointerInside(at)) { [self.mode hideFacingArrow]; return; }
+    if (!PointerInside(at)) {
+        [self pointerCancel];
+        return;
+    }
     CGPoint p=Pixels(at,self.size);
-    if (_faceUnit>=0) [self.mode dragFacingFrom:_pressAt to:p cell:_faceCell unit:_faceUnit finish:NO];
-    else [self.mode panBy:CGPointMake(p.x-_dragAt.x,p.y-_dragAt.y)];
+    BreachHoldDrag(&_hold,(float)hypot(p.x-_pressAt.x,p.y-_pressAt.y));
+    if (_hold.phase==BreachHoldFacing)
+        [self.mode dragFacingFrom:_pressAt to:p cell:_faceCell unit:_faceUnit finish:NO];
+    else if (_hold.phase==BreachHoldPan)
+        [self.mode panBy:CGPointMake(p.x-_dragAt.x,p.y-_dragAt.y)];
     _dragAt=p;
 }
 - (void)pointerUp:(CGPoint)at {
-    if (_dragBoard && _dragged && _faceUnit>=0 && PointerInside(at))
+    if (BreachHoldCommits(_hold,PointerInside(at)))
         [self.mode dragFacingFrom:_pressAt to:Pixels(at,self.size) cell:_faceCell unit:_faceUnit finish:YES];
-    if (_dragBoard && _faceUnit<0) [self.mode endPanWithMomentum:PointerInside(at)];
+    else if (_hold.phase==BreachHoldPan) [self.mode endPanWithMomentum:PointerInside(at)];
     [self clearPointer];
 }
 - (void)clearPointer {
-    _dragBoard=_dragged=NO; _faceUnit=-1;
-    [self.mode hideFacingArrow];
+    _dragBoard=NO; _faceUnit=-1; _hold=(BreachBoardHold){0};
+    [self.mode hideFacingSelector];
     [self.toolbar endPress];
 }
 - (void)pointerCancel {
@@ -154,7 +166,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     char _tiles[BreachTacticsMaxPath];
     uint8_t _edges[BreachTacticsMaxPath], _sightEdges[BreachTacticsMaxPath];
     BreachDepot *_depot;
-    SCNNode *_board,*_grid,*_objective,*_facingArrow;
+    SCNNode *_board,*_grid,*_objective,*_facingRing,*_facingArrow;
     SKLabelNode *_goalHint;
     SCNGeometry *_markGeometry;
     NSMutableSet<NSNumber *> *_litMarks;
@@ -232,7 +244,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         }
         if (farthest) {
             [self previewCell:dest];
-            if (demo) [self command:@"execute"];
+            if (demo) [self commitHeldMoveTo:dest unit:_selected heading:BreachFacingNone];
         }
     }
 #if BREACH_STUDY_ENABLED
@@ -328,6 +340,15 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _facingArrow=[SCNNode nodeWithGeometry:arrowGeometry];
     _facingArrow.hidden=YES; _facingArrow.castsShadow=NO;
     [_board addChildNode:_facingArrow];
+    // Geometry lies on the actual X/Z plane: it becomes an ellipse at an
+    // oblique view and follows both orbit and zoom without a screen overlay.
+    SCNTorus *selector=[SCNTorus torusWithRingRadius:.60f pipeRadius:.031f];
+    selector.ringSegmentCount=40; selector.pipeSegmentCount=6;
+    selector.firstMaterial=Highlight(0xb7fff1);
+    _facingRing=[SCNNode nodeWithGeometry:selector];
+    _facingRing.hidden=YES; _facingRing.castsShadow=NO;
+    [_board addChildNode:_facingRing];
+
     SCNTorus *ring=[SCNTorus torusWithRingRadius:.40 pipeRadius:.065];
     ring.ringSegmentCount=32; ring.pipeSegmentCount=6;
     ring.firstMaterial=_selection;
@@ -595,7 +616,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     int damage=_target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
     NSString *action=_order==TacticsWalk ? L10nFormat(@"tactics.move",_count) :
         L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,damage);
-    [_hud show:@{@"status":status,@"action":action,@"showOrder":@(!over&&_order!=TacticsNoOrder),
+    [_hud show:@{@"status":status,@"action":action,@"showOrder":@(!over&&_order==TacticsPulse),
                  @"playing":@(_available&&!over),@"finished":@(_available&&over),@"ready":@(!busy)}];
 }
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
@@ -635,32 +656,44 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (![self pointedCellAt:p into:cell] || BreachTacticsPath(&_game,_selected,*cell,NULL)<=0) return -1;
     return _selected;
 }
-- (void)hideFacingArrow { _facingArrow.hidden=YES; }
+- (BOOL)showFacingSelectorAt:(BreachTacticsCell)c unit:(int)unit {
+    if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying ||
+        BreachTacticsPath(&_game,unit,c,NULL)<=0) return NO;
+    _facingRing.simdPosition=Center(&_map,c,.081f);
+    _facingRing.hidden=NO;
+    _facingArrow.hidden=YES;
+    return YES;
+}
+- (void)hideFacingSelector { _facingRing.hidden=YES; _facingArrow.hidden=YES; }
 - (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish {
-    [self hideFacingArrow];
-    if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying) return;
+    if (![self showFacingSelectorAt:c unit:unit]) return;
     const simd_float3 center=Center(&_map,c,0);
     CGPoint o,x,z;
-    if (![_refresh projectPoint:center to:&o] ||
-        ![_refresh projectPoint:center+(simd_float3){1,0,0} to:&x] ||
-        ![_refresh projectPoint:center+(simd_float3){0,0,1} to:&z]) return;
-    BreachTacticsFacing heading=BreachFacingFromDrag(p.x-start.x,p.y-start.y,x.x-o.x,x.y-o.y,z.x-o.x,z.y-o.y);
-    if (heading==BreachFacingNone) return;
-    const float yaw=(float)heading*M_PI_2;
-    if (!finish) {
-        _facingArrow.simdPosition=Center(&_map,c,.092);
-        _facingArrow.simdEulerAngles=(simd_float3){0,yaw,0};
+    const BOOL projected=[_refresh projectPoint:center to:&o] &&
+        [_refresh projectPoint:center+(simd_float3){1,0,0} to:&x] &&
+        [_refresh projectPoint:center+(simd_float3){0,0,1} to:&z];
+    BreachTacticsFacing heading=projected ?
+        BreachFacingFromDrag(p.x-start.x,p.y-start.y,x.x-o.x,x.y-o.y,z.x-o.x,z.y-o.y) : BreachFacingNone;
+    if (finish) {
+        [self commitHeldMoveTo:c unit:unit heading:heading];
+    } else if (heading!=BreachFacingNone) {
+        _facingArrow.simdPosition=Center(&_map,c,.112f);
+        _facingArrow.simdEulerAngles=(simd_float3){0,(float)heading*M_PI_2,0};
         _facingArrow.hidden=NO;
-        return;
     }
+}
+- (void)commitHeldMoveTo:(BreachTacticsCell)c unit:(int)unit heading:(BreachTacticsFacing)heading {
+    if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying) return;
     BreachTacticsCell path[BreachTacticsMaxAP];
     const int steps=BreachTacticsPath(&_game,unit,c,path);
-    if (steps<=0) return;
+    if (steps<=0 || !BreachTacticsMove(&_game,unit,c)) return;
     [self clearOrder]; _notice=nil;
+    [self endPanWithMomentum:NO];
     memcpy(_path,path,(size_t)steps*sizeof(*path));
-    _order=TacticsWalk; _count=steps;
-    _hasArrivalFacing=YES; _arrivalYaw=yaw;
-    [self command:@"execute"];
+    _count=steps; _moving=unit; _cursor=0;
+    _hasArrivalFacing=heading!=BreachFacingNone;
+    if (_hasArrivalFacing) _arrivalYaw=(float)heading*M_PI_2;
+    [self highlight]; [self updateHUD];
 }
 - (void)previewCell:(BreachTacticsCell)dest {
     int i=BreachTacticsUnitAt(&_game,dest);
@@ -670,8 +703,6 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         [self command:@"execute"]; return;
     } else if (i>=0 && BreachTacticsCanAttack(&_game,_selected,i)) {
         [self clearOrder]; _order=TacticsPulse; _target=i;
-    } else if (i<0 && _order==TacticsWalk && _count>0 && SameCell(_path[_count-1],dest)) {
-        [self command:@"execute"]; return;
     } else {
         [self clearOrder];
         int steps=i<0 ? BreachTacticsPath(&_game,_selected,dest,_path) : -1;
@@ -796,9 +827,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         }
     } else if ([action isEqualToString:@"execute"]) {
         [self endPanWithMomentum:NO];
-        if (_order==TacticsWalk && _count>0 && BreachTacticsMove(&_game,_selected,_path[_count-1])) {
-            _moving=_selected; _cursor=0; _order=TacticsNoOrder;
-        } else if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
+        if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
             [self beginShotOn:_target];
             [self clearOrder];
         }
@@ -813,6 +842,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (memcmp(&insets,&_lastInsets,sizeof insets)!=0) [self layout];
 #endif
     if (!_available) return;
+    [_hud advanceHold:dt];
     if (actions&InputActionSpace) [self command:_order==TacticsNoOrder?@"end":@"execute"];
     BOOL wasBusy=[self busy];
     _attackTime=fmaxf(0,_attackTime-dt);
