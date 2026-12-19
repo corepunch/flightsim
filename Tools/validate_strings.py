@@ -58,6 +58,22 @@ def main():
     used = set()
     for source in [*(ROOT / "Sources").rglob("*.m"), *(ROOT / "Games").glob("*/Game/*.m")]:
         used.update(k for k in KEY.findall(source.read_text(encoding="utf-8")) if not k.endswith(FILES))
+    # Static icon names share the compiled ScreenTree vocabulary.
+    header = (ROOT / "Sources/Shared/ScreenTree/ScreenTree.h").read_text(encoding="utf-8")
+    icon_names = set(re.findall(r'"([a-z]+)"', re.search(r'ScreenIconNames\[.*?\]\s*=\s*\{(.*?)\};', header,re.S)[1]))
+    for path in [*(ROOT / "Resources/UI/screens").glob("*.json"), *ROOT.glob("Games/*/UI/screens/*.json")]:
+        def check_icons(node):
+            if isinstance(node, dict):
+                icon = node.get("icon")
+                if isinstance(icon, str):
+                    assert icon.startswith("$") or icon in icon_names, f"{path.relative_to(ROOT)}: unknown icon {icon}"
+                for value in node.values():
+                    check_icons(value)
+            elif isinstance(node, list):
+                for value in node:
+                    check_icons(value)
+        check_icons(json.loads(path.read_text(encoding="utf-8")))
+
     # Screen trees name catalog keys in "title"/"kicker" ("$name" is a bound value).
     layouts = sorted((ROOT / "Resources/UI/screens").glob("*.json"))
     for path in layouts:
