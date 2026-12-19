@@ -115,6 +115,7 @@ def save(image, output, stem):
 
 def facade(image, output, name, fit):
     cols, rows, left, head, sill = fit
+    assert cols>=2 and rows>=4, name
     w, h = image.size
     bands = (min(4,max(1,int(w*left/cols))), min(4,max(1,int(h*min(head,1-sill)/rows))))
     entry = save(join_edges(image,bands), output, name+'-facade')
@@ -225,16 +226,23 @@ def pack(source, output, extra):
     output.mkdir(parents=True,exist_ok=True)
     photos = records(game/'Art/UrbanTextures/sizes.csv')
     refs = {Path(p['file']).stem:(int(p['width']),int(p['height'])) for p in photos}
+    fronts = {Path(p['file']).stem for p in photos if p['subject']=='facade'}
     facades, bays, panels = [], [], []
     for name,family,file,bounds,fit,*sections in tiles:
+        assert file not in refs or file in fronts
         directory = source if file in refs else extra
         with Image.open(directory/(file+'.png')) as image:
             tile = grid(image.convert('RGB'),bounds,sections,dimensions(fit))
         facades.append(dict(facade(tile,output,name,fit),family=family,source=file))
     for row in records(tools/'urban-windows.csv'):
         name = row['file']
+        if name not in fronts:
+            continue
         w,h = refs[name]
         x,y = Axis(row['columns'],w),Axis(row['rows'],h)
+        # Short strips and isolated windows stay in the measurement library.
+        if x.count<2 or y.count<4:
+            continue
         fit = x.count,y.count,x.margin,y.margin,1-y.margin
         width,height = dimensions(fit)
         with Image.open(source/(name+'.png')) as image:

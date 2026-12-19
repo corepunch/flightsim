@@ -37,8 +37,9 @@ dimensions as a coordinate system for the [window intervals](../../Tools/Texture
 and [street rectangles](../../Tools/Textures/urban-street.csv). It samples
 the original PNGs directly. The [catalogue](../../Data/Architecture/catalog.json)
 lists runtime dimensions, quality and pixels per window. Of the 111 photos,
-69 supply upper floors, five supply shop frames, 19 supply shutters and doors,
-four supply cladding and 14 remain references.
+28 supply upper floors, five supply shop frames, 19 supply shutters and doors,
+four supply cladding and 55 remain references. Upper floors require a `facade`
+photo with at least two bays and four storeys in the packed grid.
 
 Run `Tools/Textures/pack-urban-textures.sh /path/to/buildings-apartments-shopfronts-shutters`
 from the game directory to refresh the measurement library. See
