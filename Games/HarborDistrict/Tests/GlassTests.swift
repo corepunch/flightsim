@@ -97,7 +97,7 @@ enum GlassTests {
     // Isolate one upper window so both jambs have the same wall light at
     // their front and back edges. Only local occlusion should change it.
     private static func checkRecess(_ plan: RegionalBuilding,_ wall: RegionalBuilding.Wall) {
-        let b = plan.street+plan.storey+0.2
+        let b = plan.floorBase(1)+0.2
         let rect = WindowBay.Rect(l:0,r:1.2,b:b,t:b+2)
         for depth: Float in [0,1] {
             let bay = WindowBay(rect:rect,depth:depth,french:true)

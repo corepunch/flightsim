@@ -102,9 +102,9 @@ extension ElevationBuilder {
         }
     }
 
-    func windowBand(_ l: Float,_ r: Float,_ y: Float,_ sill: Float,_ head: Float) -> FacadeBand {
+    func windowBand(_ l: Float,_ r: Float,_ y: Float,_ top: Float,_ sill: Float,_ head: Float) -> FacadeBand {
         facadePanel(l,r,y,sill,part:.foot)
-        facadePanel(l,r,head,y+floorHeight,part:.head)
+        facadePanel(l,r,head,top,part:.head)
         return FacadeBand(.init(l:l,r:r,b:sill,t:head))
     }
 
