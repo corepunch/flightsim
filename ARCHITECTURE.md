@@ -191,10 +191,11 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 - Plugins (`Plugins/`, see [Plugins/README.md](Plugins/README.md)) add a
   kind of play. A game lists them in `game.json` "packages"; the build resolves
   their dependencies and generates `EngineRegisterPackages`, which registers
-  each package, then each game module, before the engine starts. `SpaceRegister`
-  installs the sky and capital/pickup providers. `TerrainRegister` installs the
-  optional landscape factory. `BSPRegister` also registers a provider in `WorldLoaderRegistry`; Signal
-  Breach selects its versioned world loader and supplies its map and materials.
+  each package, then each game module, before the engine starts. BSP, Space
+  and Terrain register versioned providers in [EngineRegistry](Sources/Shared/EngineRegistry.m).
+  Games select provider IDs by role in their manifest; unselected roles are
+  inherited from bases. The registry requires both the interface and version,
+  so the renderer and game never instantiate concrete plugin classes.
 - Module code (a game's `Game/`, a package's `Game/` and the mission runtime
   in `Sources/Mission`) compiles with Foundation-only flags, so server code
   cannot reach rendering; the module supplies the world to the mission runtime

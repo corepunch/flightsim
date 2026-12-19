@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check product composition without compiling or packaging an application."""
+import json
 import shlex
 import subprocess
 import tempfile
@@ -64,6 +65,21 @@ class ProductSelection(unittest.TestCase):
                              if line.startswith("    ") and "Register(registry);" in line}
                     self.assertEqual(calls & WORLD, plugins)
                     self.assertEqual(calls & PRODUCTS.keys(), modules)
+
+    def test_provider_selection_matches_product_chain(self):
+        expected = {
+            "KestrelFrontier": {"space": "corepunch.space"},
+            "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
+            "SignalBreach": {"world": "corepunch.bsp"},
+            "HarborDistrict": {},
+        }
+        for game, providers in expected.items():
+            with self.subTest(game=game):
+                selected = {}
+                for member in reversed(run("Tools/packages.py", "chain", game).split()):
+                    manifest = json.loads((ROOT / "Games" / member / "game.json").read_text())
+                    selected.update(manifest.get("providers", {}))
+                self.assertEqual(selected, providers)
 
     def test_shader_selection_and_pruning(self):
         # Reuse the same destination to catch stale optional files.

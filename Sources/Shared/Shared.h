@@ -39,6 +39,8 @@ NSArray<NSString *> *FSGames(void);
 NSDictionary *FSGameManifest(NSString *name);
 // The game, then its base, then the base's base: the folders searched, in order.
 NSArray<NSString *> *FSGameChain(void);
+// The first provider ID for this role on the selected game/base chain.
+NSString *FSGameProviderIdentifier(NSString *role);
 
 // The first match on the search path, or nil.
 NSURL *FSURL(NSString *subdirectory, NSString *name, NSString *extension);
@@ -922,10 +924,18 @@ typedef GameExport *(*GetGameAPIFunc)(const GameImport *import);
 // each game module's <Game>Register in dependency order before the engine
 // starts (Tools/packages.py, Plugins/README.md).
 #ifdef __OBJC__
+enum { PluginInterfaceV1 = 1 };
+
 @interface EngineRegistry : NSObject
 @property (class, nonatomic, readonly) EngineRegistry *shared;
 @property (nonatomic, readonly) NSArray<NSString *> *packages;   // in registration order
 - (void)addPackage:(NSString *)name;
+// Registration is static at startup. A provider can implement several
+// interfaces under one stable ID. A duplicate cannot replace a provider.
+- (BOOL)registerProvider:(id)provider identifier:(NSString *)identifier
+              interface:(Protocol *)interface version:(NSUInteger)version;
+- (id)providerWithIdentifier:(NSString *)identifier interface:(Protocol *)interface
+                     version:(NSUInteger)version error:(NSError **)error;
 // A game module's entry point, under the game folder's name.
 - (void)addGame:(NSString *)name api:(GetGameAPIFunc)api;
 - (GetGameAPIFunc)gameAPI:(NSString *)name;

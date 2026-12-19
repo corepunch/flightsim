@@ -50,13 +50,3 @@ typedef SCNMaterial *(^WorldMaterialResolver)(NSString *name, CGSize *pixelSize)
 @protocol WorldLoaderV1 <NSObject>
 - (id<WorldAssetV1>)loadWorldAtURL:(NSURL *)url unitsPerMeter:(float)scale error:(NSError **)error;
 @end
-
-enum { WorldLoaderVersion1 = 1 };
-
-// Built-in plugins register at startup; games resolve a provider by stable ID
-// and exact interface version. Duplicate registrations cannot replace one.
-@interface WorldLoaderRegistry : NSObject
-@property(class, nonatomic, readonly) WorldLoaderRegistry *shared;
-- (BOOL)registerLoader:(id<WorldLoaderV1>)loader identifier:(NSString *)identifier version:(NSUInteger)version;
-- (id<WorldLoaderV1>)loaderWithIdentifier:(NSString *)identifier version:(NSUInteger)version error:(NSError **)error;
-@end

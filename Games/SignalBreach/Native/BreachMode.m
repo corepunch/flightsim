@@ -72,8 +72,9 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
 #endif
         if (!study) {
             NSError *error=nil;
-            NSString *identifier=JSONString(FSGameManifest(FSGame()), @"worldLoader");
-            id<WorldLoaderV1> loader=[WorldLoaderRegistry.shared loaderWithIdentifier:identifier version:WorldLoaderVersion1 error:&error];
+            NSString *identifier=FSGameProviderIdentifier(@"world");
+            id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:identifier interface:@protocol(WorldLoaderV1)
+                                                                            version:PluginInterfaceV1 error:&error];
             id<WorldAssetV1> world=loader ? [loader loadWorldAtURL:BreachDepotMapURL() unitsPerMeter:32 error:&error] : nil;
             if (!world) NSLog(@"SignalBreach: could not open depot: %@",error.localizedDescription ?: @"unavailable world");
             collision=[[BreachCollision alloc] initWithCollision:world.collision];

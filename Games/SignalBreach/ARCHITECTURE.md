@@ -49,7 +49,7 @@ entries use the real preview and move commands, while
 ## Depot service fixtures
 
 The [BSP plugin](../../Plugins/BSP) is linked through [game.json](game.json).
-`BreachMode` uses its versioned world loader for Relay 07. Cold Return keeps
+`BreachMode` uses the manifest’s `providers.world` entry as `WorldLoaderV1` for Relay 07. Cold Return keeps
 its authored local study path; it does not depend on the BSP loader.
 
 `-[BreachDepot initWithWorld:]` attaches the

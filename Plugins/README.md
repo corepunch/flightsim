@@ -50,18 +50,29 @@ uses that track generator, extract the reusable part behind `WorldRenderer`.
 Run `python3 Tools/test_package_selection.py` on macOS to check per-game link
 inputs, registration and shader copying without building an app.
 
-### World loaders
+### Runtime providers
 
-A package manifest controls what links. At runtime, the built-in
-`BSPRegister` registers `corepunch.bsp` with `WorldLoaderRegistry`. Signal
-Breach specifies that ID in `game.json` and requests `WorldLoaderV1` during
-local-mode initialization. A missing provider or interface mismatch makes
-the level unavailable; it does not select a fallback provider. The loader
-reads the map once and returns a world asset. Games consume its separate
-collision and renderer interfaces, supply their own materials, and do
-not depend on the BSP classes or on-disk flags. See
-[`World.h`](../Sources/World/World.h) for the contract. The headless core
-suite checks both a substitute provider and the built-in loader.
+A package manifest controls what links. The game manifest's `providers`
+map chooses which implementations to use by role. A base supplies a role
+only when the child does not select one. Neither the provider ID nor the
+role is a class name.
 
-Keep this interface statically linked. A future editor extension can use
-the same contract without making game releases depend on external code.
+| Role | Provider ID | Version 1 interface | Selected by |
+|---|---|---|---|
+| `world` | `corepunch.bsp` | `WorldLoaderV1` | Signal Breach |
+| `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind |
+| `terrain` | `corepunch.terrain` | `FlightTerrainV1` | Crosswind |
+
+Register the provider during package startup in
+[`EngineRegistry`](../Sources/Shared/EngineRegistry.m). A lookup requires
+the stable ID, Objective-C protocol and exact interface version.
+Nonconforming providers and duplicate registrations are rejected. Keep
+interfaces narrow: the world loader returns a world asset that exposes
+collision and rendering separately, and the game supplies materials.
+An absent optional role needs no built-in substitute; consumers log a
+selected but unavailable provider. The headless suite tests the registry,
+the base-chain selection and the BSP loader with a substitute and a real map.
+
+Native code stays statically linked. Flight, Mission and Campaign remain
+build packages; there is no need to invent registry interfaces for them
+without a real consumer.

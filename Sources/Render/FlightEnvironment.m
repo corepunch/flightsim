@@ -104,10 +104,6 @@ static SCNNode *EnvironmentModel(NSString *name) {
     return node;
 }
 
-static FlightTerrainFactory terrainRenderer;
-
-void FlightRegisterTerrainRenderer(FlightTerrainFactory factory) { terrainRenderer = factory; }
-
 @implementation FlightEnvironment {
     id<FlightTerrainRenderer> _terrain;
 }
@@ -135,8 +131,11 @@ void FlightRegisterTerrainRenderer(FlightTerrainFactory factory) { terrainRender
 
     SCNNode *scenery = nil;
     if (definition.terrain || definition.terrainMap.length) {
-        if (terrainRenderer) _terrain = terrainRenderer(definition, device, settings, _presentation.sunDirection);
-        else NSLog(@"This game does not include the Terrain package");
+        NSError *error = nil;
+        id<FlightTerrainV1> terrain = [EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"terrain")
+                interface:@protocol(FlightTerrainV1) version:PluginInterfaceV1 error:&error];
+        if (terrain) _terrain = [terrain makeTerrain:definition device:device settings:settings sun:_presentation.sunDirection];
+        else NSLog(@"Could not select the terrain renderer: %@", error.localizedDescription);
         scenery = _terrain.node;
     } else {
         scenery = EnvironmentModel(definition.model);

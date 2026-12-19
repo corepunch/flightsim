@@ -22,15 +22,6 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @implementation RefModelEntry
 @end
 
-// Installed once, before the refresh backend starts.
-static Class<FlightSkyRenderer> skyRenderer;
-static Class<FlightCapitalRenderer> capitalRenderer;
-
-void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapitalRenderer> capital) {
-    skyRenderer = sky;
-    capitalRenderer = capital;
-}
-
 // The nodes drawing one entity.
 @interface RefEntityNode : NSObject
 @property (nonatomic) RefModel model;
@@ -63,6 +54,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
     NSMutableDictionary<NSString *, NSNumber *> *_handles;
     NSMutableArray *_pending;                           // built, not yet uploaded
 
+    id<FlightSpaceV1> _space;
     id<FlightSkyRenderer> _sky, _nextSky;
     FlightEnvironment *_environment, *_nextEnvironment;
     SCNNode *_sunLight, *_dust, *_nextDust, *_world;
@@ -226,11 +218,20 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
     [_pending addObjectsFromArray:[_fx warmupNodes]];
 }
 
+- (void)selectSpaceProvider {
+    NSString *identifier = FSGameProviderIdentifier(@"space");
+    NSError *error = nil;
+    _space = identifier ? [EngineRegistry.shared providerWithIdentifier:identifier
+                    interface:@protocol(FlightSpaceV1) version:PluginInterfaceV1 error:&error] : nil;
+    if (error) NSLog(@"Could not select the space renderer: %@", error.localizedDescription);
+}
+
 - (void)buildWorld {
+    [self selectSpaceProvider];
     [SCNTransaction begin];
     [SCNTransaction setDisableActions:YES];
     _scene = [SCNScene scene];
-    [self applySky:[[skyRenderer alloc] initWithDevice:_device seed:1337 hdr:self.spaceHDR] dust:nil];
+    [self applySky:[_space makeSkyWithDevice:_device seed:1337 hdr:self.spaceHDR] dust:nil];
 
     SCNLight *sun = [SCNLight light];
     sun.type = SCNLightTypeDirectional;
@@ -271,6 +272,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
 }
 
 - (void)buildStudio {
+    [self selectSpaceProvider];
     [SCNTransaction begin];
     [SCNTransaction setDisableActions:YES];
     _scene = [SCNScene scene];
@@ -312,8 +314,9 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
 #pragma mark - Registration
 
 - (void)beginRegistration:(uint32_t)skySeed {
+    [self selectSpaceProvider];
     _nextEnvironment = nil;
-    _nextSky = [[skyRenderer alloc] initWithDevice:_device seed:skySeed ?: 1337 hdr:self.spaceHDR];
+    _nextSky = [_space makeSkyWithDevice:_device seed:skySeed ?: 1337 hdr:self.spaceHDR];
     _nextDust = [_nextSky makeDustNode];
     @synchronized (_pending) {
         if (_nextSky.node) [_pending addObject:_nextSky.node];
@@ -363,7 +366,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
             m.asset = @(m.pickup->asset);
             m.style = @(m.pickup->style);
             m.info = [ModelInfo capitalAsset:m.asset];
-            m.prototype = [capitalRenderer prototypeForAsset:m.asset style:m.style];
+            m.prototype = [_space prototypeForAsset:m.asset style:m.style];
         }
     } else if ([name hasPrefix:@"cap:"]) {
         NSArray *f = [name componentsSeparatedByString:@":"];
@@ -372,7 +375,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
             m.asset = f[1];
             m.style = f[2];
             m.info = [ModelInfo capitalAsset:m.asset];
-            m.prototype = [capitalRenderer prototypeForAsset:m.asset style:m.style];
+            m.prototype = [_space prototypeForAsset:m.asset style:m.style];
         }
     }
     [SCNTransaction commit];
@@ -414,7 +417,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
 
 - (void)endRegistration {
     [_trails removeAllObjects];
-    if (_nextSky) [self applySky:_nextSky dust:_nextDust];
+    if (_nextSky || _sky) [self applySky:_nextSky dust:_nextDust];
     _nextSky = nil;
     _nextDust = nil;
     [_world removeFromParentNode];
@@ -455,7 +458,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
 - (void)applyPost {
     if (![(id)_renderer conformsToProtocol:@protocol(SCNTechniqueSupport)]) return;
     id<SCNTechniqueSupport> target = (id<SCNTechniqueSupport>)_renderer;
-    BOOL space = !_environment && skyRenderer && (_sky ? _sky.hdr : self.spaceHDR);
+    BOOL space = !_environment && _space && (_sky ? _sky.hdr : self.spaceHDR);
     BOOL grade = _environment && _environment.presentation.grade && _post.integer;
     PostSettings settings = {0};
     _fx.fireRadiance = space ? 1.7f : 1;
@@ -501,7 +504,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
         // The mesh turning inside a camera-facing glow, both from the pickup definition.
         const PickupDef *p = m.pickup;
         SCNNode *n = [SCNNode node];
-        v.capital = [[capitalRenderer alloc] initWithAsset:m.asset style:m.style];
+        v.capital = [_space makeCapitalForAsset:m.asset style:m.style];
         v.spinner = v.capital.node;
         v.spin = p->spin * (float)M_PI / 180;
         if (v.spinner) [n addChildNode:v.spinner];
@@ -532,7 +535,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
         v.ship = [ShipView shipWithDefinition:m.ship smoke:YES];
         v.node = v.ship.node ?: [SCNNode node];
     } else {
-        if (m.kind == RefKindCapital) v.capital = [[capitalRenderer alloc] initWithAsset:m.asset style:m.style];
+        if (m.kind == RefKindCapital) v.capital = [_space makeCapitalForAsset:m.asset style:m.style];
         v.node = v.capital.node ?: [SCNNode node];
     }
     [_world addChildNode:v.node];
@@ -542,7 +545,7 @@ void FlightRegisterSpaceRenderers(Class<FlightSkyRenderer> sky, Class<FlightCapi
 - (void)beginFrame:(double)time {
     _dt = _time > 0 ? (float)fmin(fmax(time - _time, 0.0005), 1.0 / 20.0) : 1.0f / 60.0f;
     _time = time;
-    [capitalRenderer updateSharedMaterials:time];
+    [_space updateSharedMaterials:time];
     for (RefEntityNode *v in _entities.allValues) v.seen = NO;
 }
 

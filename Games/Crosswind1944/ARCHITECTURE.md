@@ -60,7 +60,9 @@ originals.
 ## Terrain and sky
 
 The `terrain` package is declared in [game.json](game.json). `TerrainRegister`
-installs the [landscape factory](../../Plugins/Terrain/Terrain.m).
+registers [`FlightTerrainV1`](../../Plugins/Terrain/Terrain.m), selected by the
+manifest’s `providers.terrain` entry. Crosswind gets its Space provider from
+Kestrel Frontier.
 
 `make terrain-assets GAME=Crosswind1944` prepares all ten [terrain sectors](Terrain).
 Each ships with a 2048 × 2048 ground texture for the central tile and another
