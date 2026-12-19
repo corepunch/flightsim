@@ -13,10 +13,10 @@ static SKLabelNode *BreachLabel(CGFloat size, SKLabelHorizontalAlignmentMode ali
     label.fontColor = [SKColor colorWithRed:0.87 green:0.98 blue:1.0 alpha:1];
     return label;
 }
-static NSString *SectorName(int sector) {
+static NSString *SectorName(int sector, NSArray<NSString *> *labels) {
     NSArray<NSString *> *keys = @[@"breach.sector.spillway", @"breach.sector.pumps",
                                  @"breach.sector.foundry", @"breach.sector.lift"];
-    return L10nFormat(@"breach.stage", sector + 1, L10n(keys[sector]));
+    return L10nFormat(@"breach.stage", sector + 1, labels.count==BreachSectorCount ? labels[sector] : L10n(keys[sector]));
 }
 
 static NSString *SectorObjective(const BreachGame *game) {
@@ -206,7 +206,7 @@ static NSString *UpgradeButton(NSString *label, int price) {
                        : self.page == BreachTitle ? L10n(@"breach.ready") : L10n(@"breach.retry");
     const BOOL showShop = self.page == BreachPause;
     _screen = [UIScreenView screenNamed:@"breach" size:self.size insets:safe values:@{
-        @"status": showShop ? wallet : L10n(@"breach.location"),
+        @"status": showShop ? wallet : (self.levelLocation ?: L10n(@"breach.location")),
         @"action": button, @"showAction": @(self.page != BreachUnavailable),
         @"showShop": @(showShop),
         @"ammoOffer": L10nFormat(@"breach.buy.ammo", shop.prices[BreachBuyAmmo]),
@@ -238,8 +238,8 @@ static NSString *UpgradeButton(NSString *label, int price) {
         _title.text = L10n(title ? @"breach.title" : self.page == BreachPause ? @"breach.paused"
                           : self.page == BreachVictory ? @"breach.won" : @"breach.lost");
         _detail.text = unavailable ? L10n(@"breach.unavailable")
-                     : self.page == BreachPause ? SectorName(game->sector)
-                     : title ? L10n(@"breach.hold") : L10nFormat(@"breach.report", game->kills, game->score);
+                     : self.page == BreachPause ? SectorName(game->sector,self.levelSectors)
+                     : title ? (self.levelBriefing ?: L10n(@"breach.hold")) : L10nFormat(@"breach.report", game->kills, game->score);
         _controls.text = unavailable ? @""
                        : self.page == BreachPause ? [NSString stringWithFormat:@"%@\n%@", SectorObjective(game), controls]
                        : controls;

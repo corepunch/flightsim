@@ -62,12 +62,10 @@ lock range and hit damage.
 ## Local simulator material study
 
 [The Andromeda importer](Tools/andromeda_wip.py) binds an explicit list of
-local source tiles to the existing Relay 07 material keys. The baked
-geometry, lightmaps, UVs, four service bays, collision and encounters stay
-unchanged. This branch removes the four painted swatches and the prior
-machinery atlas. A normal build here uses procedural stock surfaces and
+local source tiles to the shared Signal Breach material keys. This branch
+removes the four painted swatches and the prior machinery atlas. A normal build here uses procedural stock surfaces and
 the existing stock grate material for the service-bay inserts. The local
-study replaces solid deck, wall, trim and fixture textures; coolant, wear
+study uses the imported deck, wall, trim and fixture textures; coolant, wear
 masks, signs and actor materials stay native. Emission uses the pack's
 individual light maps. Grille cells preserve the GE128 cutout.
 
@@ -89,3 +87,29 @@ with a missing or incomplete pack opens the unavailable page and logs a
 staging error rather than showing the old depot look. To revert, relaunch
 without the flag to return to the stock procedural surfaces. Run `python3 Games/SignalBreach/Tests/test_andromeda_wip.py`
 for the headless staging/manifest contract.
+
+### Cold Return deck
+
+The opt-in now opens **Cold Return**, not a reskin of Relay 07. The
+[authored plan](Tools/cold-return.json) starts in a narrow service throat,
+splits around an intake separator (with the signed bypass on the right),
+then rejoins at the reactor. The last approach ends in a marked recovery
+lift. Andromeda deck plates, recessed alpha-cutout cartridges and
+blue/amber practicals are combined with original [wayfinding](Environment/ColdReturn/Signage).
+The open camera side and the clear ground routes keep the existing
+angled overhead camera and actor scale.
+
+[`cold_return.py`](Tools/cold_return.py) expands the plan into material batches,
+fixture locations and collision boxes when the importer runs. The result is
+staged with the other local files in app data and is neither baked nor
+bundled. Re-run the staging command after a plan change. The simulator
+`BreachMode` uses that one plan for `BreachDepot` and `BreachCollision`:
+the renderer builds static scene batches; the collision provider supplies
+motion/weapon traces, debris contacts and enemy navigation corners to
+the existing rules. The four gate and spawn contracts are shared with
+Relay 07. The original BSP and default mode do not change.
+
+Run `python3 Games/SignalBreach/Tests/test_cold_return.py` to check layout
+reachability, both bypass arms, widest-enemy clearances, the extraction
+trigger and authored kit geometry. This is a source/data check, not a
+simulator visual or play test.

@@ -11,6 +11,9 @@ typedef struct { uint32_t targetID; CGPoint centre; CGFloat radius; } BreachAimR
 
 @interface BreachHUD : SKScene <ScreenInput>
 @property(nonatomic) BreachPage page;
+@property(nonatomic,copy) NSString *levelLocation;
+@property(nonatomic,copy) NSString *levelBriefing;
+@property(nonatomic,copy) NSArray<NSString *> *levelSectors;
 @property(nonatomic, readonly) BOOL deployRequested;
 @property(nonatomic, readonly) BreachOffer purchaseRequested;
 - (void)updateGame:(const BreachGame *)game;

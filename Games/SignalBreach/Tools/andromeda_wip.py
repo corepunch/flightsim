@@ -9,6 +9,8 @@ import uuid
 
 from PIL import Image, ImageOps
 
+import cold_return
+
 GAME = Path(__file__).resolve().parents[1]
 LOCAL = GAME / "Art/LocalWIP"
 BUNDLE = "com.corepunch.spacefight.signalbreach"
@@ -76,12 +78,14 @@ def stage(pack, output):
                     cell.putalpha(cell.getchannel("A").point(lambda x: 255 if x >= 128 else 0))
                 atlas.paste(cell, (256*(i%2),256*(i//2)))
         atlas.save(tmp/"service-panels.png")
+        (tmp/"cold-return.json").write_text(json.dumps(cold_return.load(),separators=(",",":")))
         mapping = {k:names[p] for k,p in roles.items()}
         mapping["industrial/service-panels"]="service-panels.png"
         (tmp/"materials.json").write_text(json.dumps(mapping, sort_keys=True))
         # Publish manifest last; an incomplete set cannot be opted into.
         (output/"materials.json").unlink(missing_ok=True)
         for dst in sorted(set(mapping.values())): (tmp/dst).replace(output/dst)
+        (tmp/"cold-return.json").replace(output/"cold-return.json")
         (tmp/"materials.json").replace(output/"materials.json")
     return len(inputs),len(mapping)
 

@@ -53,14 +53,32 @@ static bool TargetVisible(void *context, const BreachEnemy *enemy) {
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
     if ((self = [super init])) {
         _hud = [[BreachHUD alloc] initWithSize:size];
-        NSURL *url = BreachDepotBSPURL();
-        NSError *error = nil;
-        NSData *file = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
-        BreachCollision *collision = file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
-        BreachDepot *depot = collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
-        if (!depot) {
-            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@", error.localizedDescription ?: @"file missing");
+        BreachCollision *collision=nil;
+        BreachDepot *depot=nil;
+        BOOL study=NO;
+#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+        study=BreachDepotStudyRequested();
+        if (study) {
+            NSDictionary *plan=BreachDepotStudyPlan();
+            if (plan) collision=[[BreachCollision alloc] initWithStudySolids:plan[@"solids"]];
+            if (collision) depot=[[BreachDepot alloc] initWithStudyPlan:plan];
+            if (depot) {
+                _hud.levelLocation=plan[@"location"];
+                _hud.levelBriefing=plan[@"briefing"];
+                _hud.levelSectors=plan[@"sectorNames"];
+            } else NSLog(@"SignalBreach: Cold Return study incomplete; stage the level and the matching Andromeda materials.");
+        }
+#endif
+        if (!study) {
+            NSURL *url=BreachDepotBSPURL();
+            NSError *error=nil;
+            NSData *file=url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
+            collision=file ? [[BreachCollision alloc] initWithBSPFile:file] : nil;
+            depot=collision ? [[BreachDepot alloc] initWithBSPFile:file] : nil;
+            if (!file) NSLog(@"SignalBreach: could not read depot BSP: %@",error.localizedDescription ?: @"file missing");
             else if (!collision) NSLog(@"SignalBreach: invalid or unsupported depot collision BSP");
+        }
+        if (!depot) {
             _hud.page = BreachUnavailable;
             [_hud updateGame:&_game];
             return self;

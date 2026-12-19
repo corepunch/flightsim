@@ -17,12 +17,13 @@ import andromeda_wip as kit
 class AndromedaWIP(unittest.TestCase):
     def test_only_local_simulator_can_select_pack(self):
         source = (GAME/"Native/BreachDepot.m").read_text()
-        self.assertRegex(source, r'#if TARGET_OS_SIMULATOR && TARGET_OS_IOS\s+static BOOL DepotStudyRequested')
-        self.assertRegex(source, r'#if TARGET_OS_SIMULATOR && TARGET_OS_IOS\s+if \(file && DepotStudyRequested\(\)\)')
+        mode=(GAME/"Native/BreachMode.m").read_text()
+        self.assertRegex(source, r'#if TARGET_OS_SIMULATOR && TARGET_OS_IOS\s+BOOL BreachDepotStudyRequested')
+        self.assertRegex(mode, r'#if TARGET_OS_SIMULATOR && TARGET_OS_IOS\s+study=BreachDepotStudyRequested\(\)')
+        self.assertIn('if (!study)',mode)
         self.assertIn('if (!study)',source)
         self.assertIn('NSApplicationSupportDirectory',source)
-        self.assertIn('sheet=study[@"industrial/service-panels"]',source)
-        self.assertIn('sheet ? DepotServiceSheet(sheet) : materials[DepotGrate]',source)
+        self.assertIn('DepotServiceSheet(study[@"industrial/service-panels"])',source)
         self.assertNotIn('DepotImage(@"industrial/service-panels")',source)
         self.assertIn("discard_fragment()",source)
         bundler=(ROOT/"Tools/bundle-resources.sh").read_text()
@@ -50,6 +51,9 @@ class AndromedaWIP(unittest.TestCase):
             manifest=json.loads((output/"materials.json").read_text())
             self.assertEqual(set(manifest),set(kit.files())|{"industrial/service-panels"})
             self.assertEqual(roles,len(manifest))
+            level=json.loads((output/"cold-return.json").read_text())
+            self.assertEqual(level["schema"],1)
+            self.assertLess({row[0] for row in level["art"]},set(manifest))
             self.assertEqual(count,len(set(kit.files().values())|set(kit.CELLS)))
             for key,src in kit.files().items():
                 self.assertEqual((output/manifest[key]).read_bytes(),(pack/"textures"/("andromeda_"+src)).read_bytes())

@@ -1,0 +1,115 @@
+"""Headless layout and game-rules contracts for the local Cold Return deck."""
+import json
+from pathlib import Path
+import math
+import re
+import sys
+import unittest
+
+GAME = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(GAME/"Tools"))
+import cold_return
+
+plan=json.loads(cold_return.PLAN.read_text())
+world=cold_return.expand(plan)
+rules=(GAME/"Game/BreachRules.m").read_text()
+header=(GAME/"Game/BreachRules.h").read_text()
+titan=float(re.search(r'\[BreachTitanKind\] = \{"[^"]+", ([\d.]+)f',rules)[1])
+
+
+def blocked(a,b,radius):
+    # The checked solids are the same six coordinates consumed by BreachCollision;
+    # all actor and weapon tests slice at .18m, excluding the reference floor.
+    for x,y,z,X,Y,Z in world["solids"]:
+        if not y <= .18 <= Y: continue
+        enter,leave=0,1
+        for p,q,lo,hi in zip(a,b,(x-radius,z-radius),(X+radius,Z+radius)):
+            if abs(q-p)<1e-8:
+                if not lo<=p<=hi: break
+            else:
+                u,v=(lo-p)/(q-p),(hi-p)/(q-p)
+                enter,leave=max(enter,min(u,v)),min(leave,max(u,v))
+                if enter>leave: break
+        else: return True
+    return False
+
+
+def walk(points,radius):
+    return not any(blocked(a,b,radius) for a,b in zip(points,points[1:]))
+
+
+def reachable(start,goal,radius):
+    left,far,right,near=plan["bounds"]
+    points=[start,goal]
+    d=radius+.28
+    for x,y,z,X,Y,Z in world["solids"]:
+        if not y<=.18<=Y: continue
+        for p in ((u,v) for u in (x-d,X+d) for v in (z-d,Z+d)):
+            if left<p[0]<right and far<p[1]<near and not blocked(p,p,radius): points.append(p)
+    todo,visited=[0],{0}
+    while todo:
+        i=todo.pop()
+        for j,q in enumerate(points):
+            if j in visited or blocked(points[i],q,radius): continue
+            if j==1: return True
+            todo.append(j);visited.add(j)
+    return False
+
+
+class ColdReturn(unittest.TestCase):
+    def test_native_four_sector_contract(self):
+        scale=float(re.search(r'#define BreachGridMeters ([.\d]+)f',header)[1])
+        def define(name):
+            return float(re.search(fr'#define {name} \(?([-.\d]+)',rules)[1])
+        def starts(name):
+            return float(re.search(fr'#define {name} \(?([-.\d]+)',header)[1])
+        self.assertEqual(plan["arrival"],[starts("BreachStartX"),starts("BreachStartZ")])
+        ends=[int(x) for x in re.findall(r'(?:SpillwayExit|PumpExit|FoundryExit|LiftExit) = (-?\d+)',rules)]
+        section=rules.split("const BreachSector BreachSectors",1)[1].split("};",1)[0]
+        for i,row in enumerate(section.splitlines()[1:]):
+            a,b,z=plan["sectors"][i]["gate"]
+            self.assertEqual([a,b,z],[scale*define(f"Gate{i}Left"),scale*define(f"Gate{i}Right"),scale*ends[i]])
+            spawns=[[float(v.rstrip("f")) for v in pair] for pair in re.findall(r'\{(-?[\d.]+f?),\s*(-?[\d.]+f?)\}',row)]
+            self.assertEqual(spawns,plan["sectors"][i]["spawns"])
+        self.assertLess(plan["extraction"][1],plan["sectors"][-1]["gate"][2]-.48)
+
+    def test_arrival_spawns_gates_and_final_trigger_are_reachable(self):
+        p=plan["arrival"]
+        self.assertFalse(blocked(p,p,titan))
+        for sector in plan["sectors"]:
+            a,b,z=sector["gate"]
+            q=((a+b)/2,z+.5)
+            r=(q[0],z-1.6)
+            self.assertTrue(reachable(p,q,titan),sector["name"])
+            self.assertTrue(walk([q,r],titan),sector["name"])
+            for spawn in sector["spawns"]:
+                self.assertFalse(blocked(spawn,spawn,titan),spawn)
+                self.assertTrue(reachable(spawn,q,titan),spawn)
+            p=r
+        self.assertTrue(reachable(p,plan["extraction"],.48))
+
+    def test_bypass_has_two_open_arms_and_an_occluded_middle(self):
+        route=plan["bypass"]; a,b=route["split"],route["rejoin"]
+        self.assertTrue(blocked(a,b,titan))
+        for x,z in route["arms"]:
+            self.assertTrue(walk([a,(x,a[1]),(x,z),(x,b[1]),b],titan),x)
+        self.assertGreater(route["arms"][1][0],a[0])  # right-pointing intake sign
+
+    def test_art_envelope_signs_and_grate_voids(self):
+        self.assertLess(len(world["art"]),768)
+        self.assertGreater(max(row[5] for row in world["art"] if row[1]=="drum"),3)
+        self.assertEqual(len(world["signs"]),4)
+        for id_,_,_,_,width,h in world["signs"]:
+            self.assertTrue((GAME/"Environment/ColdReturn/Signage"/(id_+".png")).is_file())
+            self.assertLess(4,width/h)
+        for x,z,X,Z in plan["grates"]:
+            x=(x+X)/2
+            deck=[row for row in world["art"] if row[:2]==[plan["materials"]["floor"],"box"]]
+            self.assertFalse(any(row[2]<x<row[5] and row[4]<(z+Z)/2<row[7] for row in deck))
+            bars=[row for row in world["art"] if row[:2]==[plan["materials"]["grate"],"box"]
+                  and row[2]<x<row[5] and z<row[4]<Z]
+            self.assertLess(sum(row[7]-row[4] for row in bars),.4*(Z-z))
+            self.assertGreater(len(bars),3)
+
+
+if __name__=="__main__": unittest.main()

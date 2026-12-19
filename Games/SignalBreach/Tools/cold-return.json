@@ -1,0 +1,63 @@
+{
+  "location": "COLD RETURN // DECOMMISSIONED SERVICE DECK",
+  "briefing": "Cross the intake, pass the thermal core, and reach the recovery lift.",
+  "coordinateSystem": "metres, x right, z towards camera; rectangles [left, far, right, near]",
+  "bounds": [-13, -77, 13, 14],
+  "arrival": [0, 10],
+  "extraction": [0, -74.7],
+  "materials": {
+    "floor": "industrial/deck",
+    "grate": "industrial/grate",
+    "well": "industrial/foundry",
+    "bulkhead": "industrial/oxide",
+    "trim": "industrial/zinc",
+    "heatShield": "industrial/ceramic",
+    "warning": "industrial/hazard",
+    "coolLamp": "lights/strip-cyan",
+    "warmLamp": "lights/strip-amber",
+    "rib": "masonry/basalt",
+    "tread": "masonry/paving",
+    "conduit": "industrial/skirting",
+    "orange": "industrial/ochre"
+  },
+  "sectors": [
+    {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-8, -3], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
+    {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[-9.2, -24], [2.1, -26], [9.4, -27]], "sign": "intake", "signSize": [3.8, 0.72]},
+    {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.8, -46], [-2.8, -48], [8.5, -47]], "sign": "core", "signSize": [3.7, 0.72]},
+    {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-8.5, -68], [0, -70.5], [8.5, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
+  ],
+  "blocks": [
+    {"name": "lock port casing", "rect": [-12.5, 2, -3.3, 12.5], "height": 1.1},
+    {"name": "lock starboard casing", "rect": [3.3, 4, 12.5, 12.5], "height": 0.85},
+    {"name": "intake separator", "rect": [-5, -23, -1, -15], "height": 1.35},
+    {"name": "strainer housing", "rect": [5.4, -21.5, 8.5, -17.5], "height": 0.85},
+    {"name": "reactor compression stack", "rect": [0.75, -42.25, 4.75, -38.25], "height": 3.35, "reactor": true},
+    {"name": "surge cabinet", "rect": [-9, -42, -6.5, -39], "height": 0.85},
+    {"name": "port cradle jaw", "rect": [-9.5, -64.5, -7, -58], "height": 1.45},
+    {"name": "starboard cradle jaw", "rect": [5, -64.5, 7.5, -58], "height": 1.1}
+  ],
+  "grates": [
+    [-1.6, 4, 1.6, 8],
+    [-9, -22, -6.5, -16],
+    [-0.5, -45, 5.75, -43.5],
+    [-2, -65, 2, -61]
+  ],
+  "fixtures": [
+    {"at": [-3.05, 7], "aim": [0.5, 5], "height": 1.08, "warm": false},
+    {"at": [7.45, -8], "aim": [7, -4], "height": 1.32, "warm": true},
+    {"at": [-5.22, -18.5], "aim": [-8.2, -19.8], "height": 1.3, "warm": false},
+    {"at": [8.72, -19], "aim": [10.7, -20.3], "height": 0.83, "warm": true},
+    {"at": [1, -32], "aim": [-0.8, -35], "height": 1.32, "warm": false},
+    {"at": [2.75, -42.48], "aim": [3.7, -45.5], "height": 1.6, "warm": true},
+    {"at": [-8, -38.77], "aim": [-6.5, -36.5], "height": 0.83, "warm": false},
+    {"at": [-9, -51], "aim": [-9.4, -54.4], "height": 1.32, "warm": true},
+    {"at": [-6.77, -61], "aim": [-3, -62], "height": 1.43, "warm": false},
+    {"at": [4.77, -61], "aim": [1.2, -62], "height": 1.08, "warm": false},
+    {"at": [4.1, -74], "aim": [0, -75], "height": 1.32, "warm": true}
+  ],
+  "bypass": {
+    "split": [-3, -12.5],
+    "rejoin": [-3, -25.5],
+    "arms": [[-8, -19], [1.75, -19]]
+  }
+}
