@@ -1,7 +1,7 @@
 """Factory fragments and motivated emitters for Cold Return's service rooms.
 
-Base geometry sits on an existing cover collider, inside a wall base, or
-above the locomotion envelope. Nothing here writes a gameplay clip box.
+Base geometry sits on a cover footprint, inside a wall base, or above
+the locomotion envelope. The plan compiler owns gameplay collision.
 """
 
 
@@ -69,6 +69,16 @@ def build_machine(machine, box, pipe, drum, light, mats):
             emit(u,.42,.76,(u*.44,-.69,.62),.56,actor=u<0 and machine.get("actor",False))
         shell(strip,-1.12,-.78,1.18,-.71,.89,1.02,True)
         emit(0,1.03,-.83,(0,-.56,-.83),.73)
+    elif kind=="pallet":
+        # Three staggered battery modules on one service skid.
+        shell("rib",-1.92,-.78,1.92,.78,0,.24)
+        for u,cap in ((-1.30,.65),(0,.91),(1.30,.55)):
+            shell("bulkhead",u-.51,-.43,u+.51,.45,.22,cap)
+            shell("orange",u-.49,-.41,u+.49,.43,cap,cap+.07)
+            for v in (-.32,.32):
+                tube("trim",(u-.52,cap+.075,v),(u+.52,cap+.075,v),.042)
+            shell(strip,u-.32,.45,u+.32,.53,.27,.39,True)
+            emit(u,.30,.55,(0,-.64,.77),.43)
     elif kind=="rack":
         # Wall-side transformer rack, each bay has a long gauge/light tube
         # recessed behind real uprights and an exposed heat sink above.

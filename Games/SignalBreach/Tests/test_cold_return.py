@@ -246,13 +246,14 @@ class ColdReturn(unittest.TestCase):
                 surface_area[name]=surface_area.get(name,0)+(X-x)*(Z-z)
         prefix="andromeda-floor/"
         floors=["pressure","intake","warm-bypass","bridge","reactor","recovery"]
-        self.assertEqual({k for k in surface_area if k.startswith(prefix)},{prefix+k for k in floors})
+        self.assertEqual({k for k in surface_area if k.startswith(prefix)},{prefix+k for k in (*floors,"loading-lane","work-pad","service-lane")})
         self.assertTrue(all(surface_area[prefix+k]>20 for k in floors))
         trim_fraction=sum(v for k,v in surface_area.items() if k.startswith("andromeda-trim/"))/sum(surface_area.values())
         self.assertGreater(trim_fraction,.16)
         self.assertLess(trim_fraction,.28)
         self.assertLess(surface_area["andromeda-trim/rust"],4)
-        self.assertTrue(all(surface_area[prefix+k]>150 for k in ("pressure","intake","reactor","recovery")))
+        for k,minimum in {"pressure":70,"intake":150,"reactor":130,"recovery":150}.items():
+            self.assertGreater(surface_area[prefix+k],minimum)
         deck_area=sum((R-L)*(N-F) for L,F,R,N in world["deck"])
         grate_area=sum((R-L)*(N-F) for L,F,R,N in plan["grates"])
         grate_area+=.62*(world["bridge"][3]-world["bridge"][1]-.64)
@@ -265,6 +266,27 @@ class ColdReturn(unittest.TestCase):
         self.assertEqual(target[1],"fit")
         self.assertAlmostEqual(target[5]-target[2],target[7]-target[4])
         self.assertAlmostEqual(target[6],.028)
+
+    def test_floor_zones_and_islands_use_meaningful_footprints(self):
+        names={r["name"] for r in world["machines"]}
+        self.assertTrue(all(i["name"] in names for i in plan["islands"]))
+        # Test in both the first and the last leg, with the production fold.
+        a,b=plan["switchbacks"]; d=plan["legCenters"][2]
+        for island in (plan["islands"][0],plan["islands"][-1]):
+            x,z,X,Z=island["rect"]
+            if Z<b: x,z,X,Z=x+d,z+2*(a-b),X+d,Z+2*(a-b)
+            mid=((x+X)/2,(z+Z)/2)
+            self.assertTrue(blocked(mid,mid,.48))
+            self.assertTrue(any(x==r[0] and z==r[2] and X==r[3] and Z==r[5]
+                                for r in (world["solids"][j] for j in world["navBoxes"])))
+        for zone in (plan["floorZones"][0],plan["floorZones"][-1]):
+            x,z,X,Z=zone["rect"]
+            if Z<b: x,z,X,Z=x+d,z+2*(a-b),X+d,Z+2*(a-b)
+            role=plan["materials"][zone["material"]]
+            area=sum((r[5]-r[2])*(r[7]-r[4]) for r in world["art"]
+                     if r[0]==role and is_walk_surface(r)
+                     and x-1e-6<=r[2]<r[5]<=X+1e-6 and z-1e-6<=r[4]<r[7]<=Z+1e-6)
+            self.assertAlmostEqual(area,(X-x-.48)*(Z-z-.48),places=5)
 
     def test_floor_partition_covers_deck_exactly_except_actual_open_grates(self):
         floor=[(r[2],r[4],r[5],r[7]) for r in world["art"] if is_walk_surface(r)]

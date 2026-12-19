@@ -27,6 +27,9 @@
     "bridgeFloor": "andromeda-floor/bridge",
     "reactorFloor": "andromeda-floor/reactor",
     "recoveryFloor": "andromeda-floor/recovery",
+    "loadingLane": "andromeda-floor/loading-lane",
+    "workPad": "andromeda-floor/work-pad",
+    "serviceLane": "andromeda-floor/service-lane",
     "liftFloor": "andromeda-floor/lift",
     "grate": "industrial/grate",
     "well": "industrial/foundry",
@@ -50,12 +53,22 @@
     [-49.4, "reactorFloor"],
     [-77, "recoveryFloor"]
   ],
+  "floorZones": [
+    {"name": "Pressure freight lane", "rect": [-3.1, -6.32, 1.15, 0.24], "material": "loadingLane"},
+    {"name": "Pressure scrubber apron", "rect": [-10.65, -5.75, -4.25, -0.5], "material": "workPad"},
+    {"name": "Pressure freight apron", "rect": [3.15, -5.75, 10.63, -0.55], "material": "workPad"},
+    {"name": "Intake service walk", "rect": [-10.6, -16.0, -5.45, -11.2], "material": "serviceLane"},
+    {"name": "Intake filter apron", "rect": [-10.55, -28.05, -5.55, -22.55], "material": "workPad"},
+    {"name": "Bridge approach plates", "rect": [-4.7, -39.95, 1.55, -37.65], "material": "serviceLane"},
+    {"name": "Recovery lift guide", "rect": [-2.05, -71.70, 2.05, -65.2], "material": "serviceLane"},
+    {"name": "Recovery cradle apron", "rect": [3.0, -71.15, 9.75, -65.35], "material": "workPad"}
+  ],
   "turnFloors": ["intakeFloor", "recoveryFloor"],
   "sectors": [
-    {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-8, -3], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
+    {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-3.4, -3.0], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
     {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[3.23, -29.86], [7.28, -29.86], [3.95, -36.2]], "sign": "intake", "signSize": [3.8, 0.72], "signAt": [-2.8, 2.64, -14.31]},
     {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.35, -47.78], [-3.35, -47.95], [8.15, -47.78]], "sign": "core", "signSize": [3.7, 0.72]},
-    {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-8.5, -68], [0, -70.5], [8.5, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
+    {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-8.5, -68], [0, -70.5], [8.99, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
   ],
   "blocks": [
     {"name": "intake separator", "rect": [-5, -23, -1, -15], "height": 1.55},
@@ -68,6 +81,12 @@
     {"name": "surge cabinet", "rect": [-9, -42, -6.5, -39], "height": 0.85},
     {"name": "port cradle jaw", "rect": [-9.5, -64.5, -7, -58], "height": 1.45},
     {"name": "starboard cradle jaw", "rect": [5, -64.5, 7.5, -58], "height": 1.1}
+  ],
+  "islands": [
+    {"name": "Pressure twin scrubbers", "kind": "compressor", "rect": [-9.55, -4.9, -5.45, -1.45], "warm": false, "watts": 98},
+    {"name": "Freight battery pallet", "kind": "pallet", "rect": [4.25, -4.9, 8.5, -2.95], "warm": true, "watts": 86},
+    {"name": "Intake filter bank", "kind": "rack", "rect": [-9.9, -28.0, -6.1, -26.85], "warm": true, "watts": 94},
+    {"name": "Recovery transfer pumps", "kind": "compressor", "rect": [4.0, -70.1, 7.7, -66.65], "warm": false, "watts": 100}
   ],
   "grates": [
     [-1.6, 4, 1.6, 8],

@@ -42,6 +42,9 @@ DECKS = {
     "andromeda-floor/bridge": "floors/u_floor_gr8_2",
     "andromeda-floor/reactor": "floors/u_floor_pan5",
     "andromeda-floor/recovery": "floors/u_floor3_plat1",
+    "andromeda-floor/loading-lane": "floors/u_floor_des_mark",
+    "andromeda-floor/work-pad": "floors/u_floor_pan3",
+    "andromeda-floor/service-lane": "floors/u_floor_mark_blue",
     "andromeda-floor/lift": "floors/u_floor_pad1",
 }
 LIGHTS = {

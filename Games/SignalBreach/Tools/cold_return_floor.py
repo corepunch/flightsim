@@ -56,6 +56,16 @@ def tile_rect(rect,normal,features,ground,trim):
     for part in open_faces: ground(normal,part,-.28,0)
 
 
+def zone_rim(bounds):
+    """Frame a functional patch, without letting the hall's seams cross it."""
+    x,z,X,Z=bounds
+    w=.24
+    return (Strip("sillTrim",(x,z,X,z+w),0),
+            Strip("sillTrim",(x,Z-w,X,Z),0),
+            Strip("edgeTrim",(x,z+w,x+w,Z-w),1),
+            Strip("edgeTrim",(X-w,z+w,X,Z-w),1))
+
+
 def hall_features(band,doors,ribs,wells,bridge=False):
     L,F,R,N=band
     width=R-L

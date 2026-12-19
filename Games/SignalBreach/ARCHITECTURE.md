@@ -169,8 +169,13 @@ contains the staged atlas or imported surfaces.
 
 The expanded lighting study includes pressure-bus gantries, a twin intake
 compressor, recovery racks, and illuminated service banks along both U-turns.
-They are mounted on existing walls, cover footprints, or overhead, not
-added as new motion barriers. Their lenses feed the bake; only a few
+These installations attach to walls, cover footprints, or overhead.
+The open bays also use authored floor zones with framed boundaries, transverse
+thresholds, and distinct freight/service/apron surface materials. The plan
+compiler uses the same equipment island footprints for visible plinths,
+cover, and NPC path corners. Zone skins replace the floor beneath them rather
+than overlaying it; room seams stop at the edge of each zone. Their lenses
+feed the bake; only a few
 additional practicals light actors, and the static-shadow budget is unchanged.
 Use `Tools/cold_return_readability.py <stage>` from the game directory to
 measure dark-area fractions on the actual baked top faces, by room band and

@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from cold_return_fold import folded
 from cold_return_machines import build_machine
-from cold_return_floor import hall_features,tile_rect
+from cold_return_floor import hall_features,intersection,tile_rect,zone_rim
 
 PLAN = Path(__file__).with_name("cold-return.json")
 
@@ -71,12 +71,20 @@ def expand(plan):
 
     # Assign skins before folding. Subdivide only the visible coplanar
     # floor faces; the gameplay reference slabs keep their original bounds.
-    skins=[(bridge,"bridgeFloor")]
+    skins=[(bridge,"bridgeFloor",None)]
     for passage in plan["passages"]:
         if "floor" in passage:
             a,b=passage["opening"]
             f,n=passage["interval"]
-            skins.append(([a,f,b,n],passage["floor"]))
+            skins.append(([a,f,b,n],passage["floor"],None))
+    for zone in plan["floorZones"]:
+        rect=zone["rect"]
+        if (min(rect[2]-rect[0],rect[3]-rect[1])<.75
+            or not any(L<=rect[0]<rect[2]<=R and F<=rect[1]<rect[3]<=N for L,F,R,N in floor_deck)
+            or any(intersection(rect,r) for r,_,_ in skins)
+            or any(intersection(rect,r) for r in wells)):
+            raise ValueError(f"Floor zone must fit clear of other surfaces: {zone['name']}")
+        skins.append((rect,zone["material"],zone_rim(rect)))
 
     def trim(role,rect,low,high,profile):
         x,z,X,Z=rect
@@ -84,17 +92,18 @@ def expand(plan):
 
     def tile_floor(x,z,X,Z,features):
         cuts={z,Z,*(f for f,_ in plan["floorBands"] if z<f<Z)}
-        for (_,f,_,n),_ in skins:
+        for (_,f,_,n),_,_ in skins:
             cuts.update(t for t in (f,n) if z<t<Z)
         cuts=sorted(cuts)
         for f,n in zip(cuts,cuts[1:]):
             middle=(f+n)*.5
             name=next(role for low,role in plan["floorBands"] if middle>=low)
-            across=sorted({x,X,*(u for (a,b,A,B),_ in skins if b<=middle<=B for u in (a,A) if x<u<X)})
+            across=sorted({x,X,*(u for (a,b,A,B),_,_ in skins if b<=middle<=B for u in (a,A) if x<u<X)})
             for a,b in zip(across,across[1:]):
                 centre=(a+b)*.5
-                role=next((role for (p,q,P,Q),role in skins if p<=centre<=P and q<=middle<=Q),name)
-                tile_rect((a,f,b,n),role,features,box,trim)
+                role,rim=next(((role,rim) for (p,q,P,Q),role,rim in skins
+                               if p<=centre<=P and q<=middle<=Q),(name,None))
+                tile_rect((a,f,b,n),role,features if rim is None else rim,box,trim)
 
     for j,(L,F,R,N) in enumerate(floor_deck):
         doors=[(a,z,b,i==1) for i,k in enumerate(plan["sectors"]) for a,b,z in [k["gate"]]
@@ -380,6 +389,20 @@ def expand(plan):
             # Visually readable ribbed casing, no geometry in the movement lane.
             for x in (a+.24,b-.24):
                 pipe("conduit",(x,h+.07,z+.12),(x,h+.07,Z-.12),.065)
+
+    for island in plan["islands"]:
+        a,z,b,Z=island["rect"]
+        if not any(L<a<b<R and F<z<Z<N for L,F,R,N in floor_deck):
+            raise ValueError(f"Equipment island outside deck: {island['name']}")
+        x,t=(a+b)*.5,(z+Z)*.5
+        h={"compressor":1.55,"pallet":1.0,"rack":1.85}[island["kind"]]
+        # One low physical footprint supplies both weapon cover and NPC corners.
+        # The plinth and the visible equipment remain inside that footprint.
+        box("rib",(a,z,b,Z),0,.19)
+        box("trim",(a+.05,z+.05,b-.05,Z-.05),.19,.28)
+        collision([a,0,z,b,h,Z])
+        build_machine(dict(island,at=(x,t),base=.28),box,pipe,drum,machine_light,mats)
+        labels.append({"name":island["name"],"at":[x,.28,t]})
 
     for f in plan["fixtures"]:
         x,z=f["at"]; tx,tz=f["aim"]; h=f["height"]
