@@ -1,11 +1,11 @@
 # Signal Breach environment materials
 
-These are original procedural diffuse swatches for the service canal and rail foundry.
+These are original painted and procedural diffuse swatches for the service canal and rail foundry.
 No artwork, mesh, or disc content from Cannon Spike forms part of these swatches.
 They are designed for the closer angled overhead camera: read first as different
 surfaces, then show weathering as the player comes closer.
 
-App packaging and the depot bake generate the textures with Pillow. To generate
+The drawn deck, foundry, oxide and canal albedo tiles live in `Art/Materials/`. They are original ImageGen artwork adapted to four-metre repeats: no film images, labels or baked lamp pools. Packaging and the depot bake copy these PNGs unchanged; the cache key includes their content. The other textures are generated with Pillow. To generate
 them separately, run the following command at the repository root.
 
 ```sh
@@ -14,8 +14,7 @@ python3 Games/SignalBreach/Art/generate_textures.py
 
 The generated files are cached under `build/TextureCache/SignalBreach/textures/`.
 In both the app and the Radiant export, the path below `textures/` identifies a
-reusable texture set. All generated images use lossless PNG, including the
-edge wear and emission masks. The depot uses **64 diffuse texels per metre**.
+reusable texture set. Painted masters and emission masks use lossless PNG. Procedural RGB tiles may use JPEG when smaller. The depot uses **64 diffuse texels per metre**.
 A 256 × 256 tile repeats every four metres on both axes. Planar projection measures distances on
 each face, and drum walls unwrap along their perimeter.
 
@@ -27,9 +26,9 @@ each face, and drum walls unwrap along their perimeter.
 | `masonry/brick` | 4 m | Smoke-dark brickwork, grain and recessed mortar |
 | `industrial/grate` | 4 m | Dark keyed access covers and trench bridges |
 | `industrial/hazard` | 4 m | Small ochre-striped lips and service markings |
-| `industrial/oxide` | 4 m | Cool blue patinated steel panels, rust and fixings |
-| `industrial/foundry` | 4 m | Warm rail bay deck, grooves, bolt heads and soot |
-| `industrial/deck` | 4 m | Blue-gray bridge tread plates, alternating seams and fixings |
+| `industrial/oxide` | 4 m | Painted patinated service bulkheads, seams and fasteners |
+| `industrial/foundry` | 4 m | Painted rail bay deck, grooves, bolt heads and soot |
+| `industrial/deck` | 4 m | Painted blue-gray bridge steel, removable plates and worn fasteners |
 | `industrial/zinc` | 4 m | Weathered galvanized caps, rails and reactor collars |
 | `industrial/ochre` | 4 m | Faded safety paint on trusses, crane beams and wayfinding |
 | `industrial/skirting` | 4 m | Dark kick plates at the bases of walls and gate flanks |

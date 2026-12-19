@@ -31,7 +31,7 @@ The animated reticle tracks the nearest on-screen robot within weapon range and 
 
 ## Route artwork
 
-The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) are scripted. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
+The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) combine four painted material tiles with procedural detail. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
 
 ## Baked route lighting
 
@@ -41,7 +41,7 @@ exports the brush geometry and quadratic control grids for the Spillway
 bridge arch and the cutaway circular pump bay. Q3Map2 bakes direct light from
 the moon, work lamps and emissive bulkhead strips, then computes up to eight
 radiosity bounces. Moving characters use the nearby live fixtures and the
-directional key. The depot uses no ambient fill.
+directional key. The depot uses no ambient fill. The material shader cools weak bounced light and lifts the brighter fixture pools without tinting emissive lenses; distant steel-green haze separates silhouettes.
 
 The bulkhead strips cast pools across the gate approaches and side walls.
 Keep space between fixtures so the illumination falls away across the route.

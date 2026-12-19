@@ -358,7 +358,7 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
     DepotPumpLighting(root,box);
     DepotWorkLight(root,box,simd_make_float3(-6.3f,4.2f,(BreachSectors[2].entryZ+BreachSectors[2].exitZ)*.5f+1.2f),YES,16);
     DepotWorkLight(root,box,simd_make_float3(5.5f,3.75f,-73.75f),NO,15);
-    SCNNode *key = DepotLight(root,SCNLightTypeDirectional,0xc0d5ed,245,simd_make_float3(0,28,-20),
+    SCNNode *key = DepotLight(root,SCNLightTypeDirectional,0xb3d2e3,245,simd_make_float3(0,28,-20),
                              simd_make_float3(-1.04f,.51f,0),0);
     return key.simdWorldFront;
 }
@@ -478,7 +478,14 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
                       "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.42,.38,.30),wear.r);\n";
         }
         m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-            [NSString stringWithFormat:@"#pragma body\n%@_surface.diffuse.rgb*=%g*_surface.multiply.rgb;\n_surface.multiply=float4(1);",wearCode,quake3?1.6:2.6]};
+            [NSString stringWithFormat:@"#pragma body\n%@"
+                 // Grade incident light, not surface pigment or the emissive lenses.
+                 // Weak bounce stays steel-blue; stronger practical pools retain their colour.
+                 "float3 irradiance = %g * _surface.multiply.rgb;\n"
+                 "float peak = max(irradiance.r, max(irradiance.g, irradiance.b));\n"
+                 "float3 balance = mix(float3(.82,1.,1.09), float3(1.13,1.12,1.06), smoothstep(.04,.48,peak));\n"
+                 "_surface.diffuse.rgb *= irradiance * balance;\n_surface.multiply = float4(1);",
+                 wearCode,quake3?1.6:2.6]};
         return m;
     } error:&error];
     if (_world.bspVersion!=46 && !_world.hasAuthoredMaterialCoordinates) _world=nil;
