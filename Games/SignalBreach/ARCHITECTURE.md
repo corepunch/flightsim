@@ -58,3 +58,33 @@ availability and the equipped weapon's stats from `BreachShopReadoutMake`.
 The Signal Breach rules check covers normal and special drops, collection,
 empty-wallet rejection, successful purchases, and the effect of upgrades on
 lock range and hit damage.
+
+## Local simulator material study
+
+[The Andromeda importer](Tools/andromeda_wip.py) binds an explicit list of
+local source tiles to the existing Relay 07 material keys. The baked
+geometry, lightmaps, UVs, four service bays, collision and encounters stay
+unchanged. The study replaces all four painted swatches and the machinery
+atlas rather than layering them under the borrowed art. It also replaces
+the remaining solid deck, wall, trim and fixture textures; coolant, wear
+masks, signs and actor materials stay native. Emission uses the pack's
+individual light maps. Grille cells preserve the GE128 cutout.
+
+This is a private local study, not distribution clearance. No pack image
+or derivative belongs in Git, an app bundle, an export or a release. The
+importer stages under the Git-ignored, bundle-excluded `Art/LocalWIP/`.
+For a later approved simulator test, stage the files into an installed
+Signal Breach app's **data** container (not the bundle), then launch the
+matching simulator build with the opt-in flag:
+
+```sh
+python3 Games/SignalBreach/Tools/andromeda_wip.py --pack ~/Documents/ts_andromeda --simulator "$UDID"
+SIMCTL_CHILD_SIGNAL_BREACH_ANDROMEDA_WIP=1 xcrun simctl launch "$UDID" com.corepunch.spacefight.signalbreach
+```
+
+Launch a fresh process. With the flag absent, the game never looks in the
+data container. Device builds omit the selector. An opted-in simulator
+with a missing or incomplete pack opens the unavailable page and logs a
+staging error rather than showing the old depot look. To revert, relaunch
+without the flag. Run `python3 Games/SignalBreach/Tests/test_andromeda_wip.py`
+for the headless staging/manifest contract.

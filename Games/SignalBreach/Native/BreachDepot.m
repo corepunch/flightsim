@@ -104,16 +104,52 @@ static NSURL *DepotImage(NSString *name) {
     return FSURLWithFallbackExtension(directory,name.lastPathComponent,@"jpg",@"png");
 }
 
-static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t emission) {
+// Private studies live in the simulator data container, not in bundle resources.
+// Never inspect the filesystem for the study unless the developer opted in.
+#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+static BOOL DepotStudyRequested(void) {
+    return [NSProcessInfo.processInfo.environment[@"SIGNAL_BREACH_ANDROMEDA_WIP"] isEqualToString:@"1"];
+}
+
+static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *tiles) {
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSURL *support=[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *root=[support URLByAppendingPathComponent:@"Andromeda-v1" isDirectory:YES];
+    NSData *manifest=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"materials.json"]];
+    id spec=manifest?[NSJSONSerialization JSONObjectWithData:manifest options:0 error:nil]:nil;
+    if (![spec isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableSet *required=[NSMutableSet setWithObject:@"industrial/service-panels"];
+    for (NSString *role in tiles) {
+        if (!role.length || [role hasPrefix:@"liquids/"]) continue;
+        [required addObject:role];
+        if ([role hasPrefix:@"lights/"]) [required addObject:[role stringByAppendingString:@"-emit"]];
+    }
+    NSMutableDictionary *urls=[NSMutableDictionary dictionary];
+    for (NSString *role in required) {
+        NSString *file=spec[role];
+        if (![file isKindOfClass:NSString.class] || ![file isEqualToString:file.lastPathComponent] ||
+            !([file.pathExtension isEqualToString:@"jpg"] || [file.pathExtension isEqualToString:@"png"])) return nil;
+        NSURL *url=[root URLByAppendingPathComponent:file];
+        NSNumber *regular=nil, *bytes=nil;
+        if (![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] || !regular.boolValue ||
+            ![url getResourceValue:&bytes forKey:NSURLFileSizeKey error:nil] || bytes.longLongValue<=0) return nil;
+        urls[role]=url;
+    }
+    return urls;
+}
+#endif
+
+static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t emission, NSDictionary *study) {
     SCNMaterial *material = DepotMaterial(base, emission);
-    NSURL *url = name ? DepotImage(name) : nil;
+    NSURL *url = name ? (study[name] ?: DepotImage(name)) : nil;
     if (url) {
         material.diffuse.contents = url;
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
         material.diffuse.mipFilter = SCNFilterModeLinear;
         material.diffuse.maxAnisotropy = 4;
         material.specular.contents = DepotColor(0x191b1a);
-        NSURL *glow=DepotImage([name stringByAppendingString:@"-emit"]);
+        NSString *emissive=[name stringByAppendingString:@"-emit"];
+        NSURL *glow=study[emissive] ?: DepotImage(emissive);
         if (glow) {
             material.emission.contents=glow;
             material.emission.mipFilter=SCNFilterModeLinear;
@@ -124,16 +160,17 @@ static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t
     return material;
 }
 
-static SCNMaterial *DepotServiceSheet(NSURL *image) {
+static SCNMaterial *DepotServiceSheet(NSURL *image, BOOL cutout) {
     SCNMaterial *material=DepotMaterial(0x51585a,0);
     material.diffuse.contents=image;
     material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
     // The inserts sample atlas sub-rectangles, not repeating tiles.
     material.diffuse.mipFilter=SCNFilterModeNone;
     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-        @"#pragma body\n"
+        [NSString stringWithFormat:@"#pragma body\n%@\n"
          // Soft bounce keeps the weathering legible outside the existing work-light cones.
-         "_surface.emission.rgb += _surface.diffuse.rgb * float3(.13,.18,.19);"};
+         "_surface.emission.rgb += _surface.diffuse.rgb * float3(.13,.18,.19);",
+          cutout ? @"if (_surface.diffuse.a < 0.5) discard_fragment();" : @""]};
     return material;
 }
 
@@ -409,6 +446,16 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
                        @"masonry/brick",@"industrial/hazard",@"liquids/coolant",@"industrial/deck",@"industrial/ceramic",@"",
                        @"lights/lamp-cyan",@"lights/lamp-amber",@"lights/panel-cyan",@"lights/panel-amber",
                        @"lights/strip-cyan",@"lights/strip-amber",@"industrial/skirting"];
+    NSDictionary *study=nil;
+#if TARGET_OS_SIMULATOR && TARGET_OS_IOS
+    if (file && DepotStudyRequested()) {
+        study=DepotStudyURLs(tiles);
+        if (!study) {
+            NSLog(@"SignalBreach: Andromeda WIP requested but missing/incomplete; stage it into this simulator data container.");
+            return nil;
+        }
+    }
+#endif
     _Static_assert(sizeof(colors)/sizeof(colors[0]) == DepotSurfaceCount, "surface colors");
     _Static_assert(sizeof(emission)/sizeof(emission[0]) == DepotSurfaceCount, "surface emissions");
     NSMutableArray<DepotBatch *> *batches = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
@@ -418,7 +465,7 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         batch.fitsTextureToBoxFaces = i >= DepotLampCyan && i <= DepotStripAmber;
         [batches addObject:batch];
         NSString *tile = tiles[i];
-        SCNMaterial *material = DepotTextureMaterial(tile.length ? tile : nil,colors[i],emission[i]);
+        SCNMaterial *material = DepotTextureMaterial(tile.length ? tile : nil,colors[i],emission[i],study);
         material.name = tile.length ? tile : [NSString stringWithFormat:@"depot-%d",i];
         if (i==DepotWall || i==DepotBrick || i==DepotCover || i==DepotRail || i==DepotOchre ||
             i==DepotCeramic || i==DepotHazard) {
@@ -511,13 +558,13 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         }];
         for (int i=0;i<BreachSectorCount;i++) addBeacon(i);
         _keyLightDirection = DepotFixtures(_node,nil);
-        NSURL *sheet=DepotImage(@"industrial/service-panels");
+        NSURL *sheet=study[@"industrial/service-panels"] ?: DepotImage(@"industrial/service-panels");
         NSURL *placements=FSURL(@"Environment",@"service-bays",@"json");
         if (sheet && placements) {
             SCNMaterial *trim=[materials[DepotRail] copy];
             trim.shaderModifiers=nil;
             trim.multiply.contents=nil;
-            [_node addChildNode:BreachDepotServices(placements,DepotServiceSheet(sheet),trim,
+            [_node addChildNode:BreachDepotServices(placements,DepotServiceSheet(sheet,study!=nil),trim,
                                                     materials[DepotVoid],materials[DepotCyan],materials[DepotAmber])];
         }
         return self;
