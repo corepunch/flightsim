@@ -4,6 +4,11 @@
 #import "Refresh.h"
 #import "UI.h"
 
+#if TARGET_OS_IOS
+@interface GameView () <UIGestureRecognizerDelegate>
+@end
+#endif
+
 @implementation GameView {
     SKView *_overlayView;
 #if TARGET_OS_IOS
@@ -13,8 +18,9 @@
     CGPoint _touchStart, _touchLast;
     BOOL _touchDragged;
     UIPinchGestureRecognizer *_screenPinch;
-    CGFloat _pinchScale;
-    BOOL _pinching;
+    UIRotationGestureRecognizer *_screenTwist;
+    CGFloat _pinchScale, _twistAngle;
+    BOOL _pinching, _twisting;
 #endif
 }
 
@@ -86,8 +92,8 @@
 
 #if TARGET_OS_IOS
 - (void)resignActive:(NSNotification *)note {
-    if (_screenTouch || _pinching) [_input.pointer push:(PointerEvent){ .kind = PointerEventCancel }];
-    _screenTouch = nil; _pinching = NO;
+    if (_screenTouch || _pinching || _twisting) [_input.pointer push:(PointerEvent){ .kind = PointerEventCancel }];
+    _screenTouch = nil; _pinching = _twisting = NO;
     [_input setApplicationActive:NO];
 }
 
@@ -98,8 +104,8 @@
 
 - (void)setOverlayScene:(SKScene *)scene {
 #if TARGET_OS_IOS
-    _screenTouch = nil; _pinching = NO;
-    [self configureScreenPinch:scene];
+    _screenTouch = nil; _pinching = _twisting = NO;
+    [self configureScreenGestures:scene];
 #else
     [self sizeOverlayScene:scene];
 #endif
@@ -168,22 +174,40 @@
     [_input.pointer push:(PointerEvent){ kind, [self fractionForPoint:point], delta }];
 }
 
-- (void)configureScreenPinch:(SKScene *)scene {
-    BOOL enabled = [scene conformsToProtocol:@protocol(ScreenInput)] &&
-        [scene respondsToSelector:@selector(pointerMagnify:at:)];
-    if (!_screenPinch && enabled) {
+- (void)configureScreenGestures:(SKScene *)scene {
+    BOOL screen=[scene conformsToProtocol:@protocol(ScreenInput)];
+    BOOL pinch=screen && [scene respondsToSelector:@selector(pointerMagnify:at:)];
+    BOOL twist=screen && [scene respondsToSelector:@selector(pointerRotate:at:)];
+    if (!_screenPinch && pinch) {
         _screenPinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(screenPinch:)];
         _screenPinch.cancelsTouchesInView = YES;
+        _screenPinch.delegate = self;
         [self addGestureRecognizer:_screenPinch];
     }
-    _screenPinch.enabled = enabled;
-    self.multipleTouchEnabled = enabled;
+    if (!_screenTwist && twist) {
+        _screenTwist = [[UIRotationGestureRecognizer alloc] initWithTarget:self action:@selector(screenTwist:)];
+        _screenTwist.cancelsTouchesInView = YES;
+        _screenTwist.delegate = self;
+        [self addGestureRecognizer:_screenTwist];
+    }
+    _screenPinch.enabled=pinch; _screenTwist.enabled=twist;
+    self.multipleTouchEnabled=pinch || twist;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return (gesture==_screenPinch && other==_screenTwist) ||
+           (gesture==_screenTwist && other==_screenPinch);
+}
+- (void)cancelScreenTouch {
+    if (!_screenTouch) return;
+    [_input.pointer push:(PointerEvent){.kind=PointerEventCancel}];
+    _screenTouch=nil;
 }
 - (void)screenPinch:(UIPinchGestureRecognizer *)pinch {
     switch (pinch.state) {
         case UIGestureRecognizerStateBegan:
-            if (_screenTouch) [_input.pointer push:(PointerEvent){.kind=PointerEventCancel}];
-            _screenTouch=nil; _pinching=YES; _pinchScale=1;
+            [self cancelScreenTouch];
+            _pinching=YES; _pinchScale=1;
             break;
         case UIGestureRecognizerStateChanged:
             if (!_pinching) return;
@@ -196,12 +220,37 @@
     [self push:PointerEventMagnify at:[pinch locationInView:self] delta:delta];
 }
 
+- (void)screenTwist:(UIRotationGestureRecognizer *)twist {
+    switch (twist.state) {
+        case UIGestureRecognizerStateBegan:
+            [self cancelScreenTouch];
+            _twisting=YES; _twistAngle=0;
+            break;
+        case UIGestureRecognizerStateChanged:
+            if (!_twisting) return;
+            break;
+        default: _twisting=NO; return;
+    }
+    if (!isfinite(twist.rotation)) return;
+    const CGFloat delta=twist.rotation-_twistAngle;
+    _twistAngle=twist.rotation;
+    [self push:PointerEventRotate at:[twist locationInView:self] delta:delta];
+}
+
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (![self screenShown]) {
         [super touchesBegan:touches withEvent:event];
         return;
     }
-    if (_screenTouch || _pinching) return;
+    if (_pinching || _twisting) return;
+    if (self.multipleTouchEnabled && (touches.count>1 || (_screenTouch && ![touches containsObject:_screenTouch]) ||
+        [event touchesForView:self].count>1)) {
+        // Reserve two-finger sequences for the camera before either recognizer
+        // crosses its threshold; a short twist must not release a pending move.
+        [self cancelScreenTouch];
+        return;
+    }
+    if (_screenTouch) return;
     _screenTouch = touches.anyObject;
     _touchStart = _touchLast = [_screenTouch locationInView:self];
     _touchDragged = NO;
@@ -231,7 +280,7 @@
     _screenTouch = nil;
     CGPoint point = [touch locationInView:self];
     [self push:PointerEventUp at:point delta:0];
-    if (_touchDragged || (_screenPinch.enabled && PointDistance(point,_touchStart)>=8) ||
+    if (_touchDragged || (self.multipleTouchEnabled && PointDistance(point,_touchStart)>=8) ||
         ![self screenShown] || !CGRectContainsPoint(self.bounds, point)) return;
     [self push:PointerEventClick at:point delta:0];
 }

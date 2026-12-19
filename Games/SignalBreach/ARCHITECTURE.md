@@ -27,11 +27,20 @@ stride. Presentation spends the remainder of each frame across cell
 boundaries without skipping cell centers, and the actor uses separate
 SceneKit animation keys for the incoming and outgoing poses.
 
-Pinch zooms around the point between the fingers. A drag from a reachable
-destination previews a cardinal facing and issues the move on release.
-Only the final cell applies the new yaw; preview and pinch never spend AP.
-A drag from the rest of the board pans. Enemy turns and cover rules do not
-depend on the presentation facing.
+Pinch and two-finger twist can be recognized together. Each keeps the
+board point under the gesture's center fixed while zooming or orbiting.
+Taking a second touch cancels any in-progress single-finger order. A drag
+from a reachable destination previews a cardinal facing in the current
+camera projection, and release issues the move. Only arrival applies that
+facing. A drag from the rest of the board pans. Camera gestures and order
+previews never spend AP; enemy turns and cover do not depend on presentation
+facing.
+
+A reachable destination shows the selected marine's remaining AP in a
+depth-tested circled number. The displayed value comes from the same
+route cost as committing the move, including a valid zero. Occupied or
+unreachable cells have no badge. Path and target highlights remain
+separate.
 
 [The grid compiler](Tools/cold_return_tactics.py) reads the same expanded
 and folded Cold Return plan that the depot renderer reads. It discretizes the

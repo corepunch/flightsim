@@ -52,6 +52,15 @@ static void PathAndAP(void) {
     const BreachTacticsCell destination={7,7,0};
     const int steps=BreachTacticsPath(&game,0,destination,path);
     assert(steps==4);
+    assert(BreachTacticsAPAfterMove(&game,0,destination)==2);
+    assert(game.units[0].ap==6 && Manhattan(game.units[0].cell,destination)>0);
+    game.units[0].ap=steps;
+    assert(BreachTacticsAPAfterMove(&game,0,destination)==0);
+    game.units[0].ap=steps-1;
+    assert(BreachTacticsAPAfterMove(&game,0,destination)==-1);
+    game.units[0].ap=6;
+    assert(BreachTacticsAPAfterMove(&game,0,game.units[0].cell)==-1);
+    assert(BreachTacticsAPAfterMove(&game,0,(BreachTacticsCell){5,8,0})==-1);
     BreachTacticsCell prev=game.units[0].cell;
     for (int i=0;i<steps;++i) {
         assert(Manhattan(prev,path[i])==1);
@@ -325,6 +334,16 @@ static void Gestures(void) {
     assert(BreachZoomDistanceScale(.62f,.9f)==.62f);
     assert(BreachZoomDistanceScale(1.65f,-.9f)==1.65f);
     assert(BreachZoomDistanceScale(1,NAN)==1);
+    const float quarter=1.570796327f;
+    float yaw=BreachOrbitYaw(0,quarter);
+    assert(fabsf(yaw-quarter)<.00001f);
+    assert(fabsf(BreachOrbitYaw(yaw,-quarter))<.00001f);
+    assert(fabsf(BreachOrbitYaw(yaw,4*quarter)-yaw)<.00001f);
+    assert(BreachOrbitYaw(yaw,NAN)==yaw);
+    // Rotate the observed basis clockwise; the same projected world drag
+    // must keep its grid heading after the camera orbits.
+    assert(BreachFacingFromDrag(xy,-xx,xy,-xx,zy,-zx)==BreachFacingEast);
+    assert(BreachFacingFromDrag(zy,-zx,xy,-xx,zy,-zx)==BreachFacingSouth);
 }
 
 int main(void) {

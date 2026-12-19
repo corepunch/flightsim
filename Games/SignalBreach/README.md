@@ -13,8 +13,10 @@ and its action-point cost. Tap again or use the confirmation button to
 commit. Follow the numbered destination cells from the airlock to the
 extraction lift. Passing through a marked cell completes the checkpoint;
 clearing the robots alone does not finish the mission. End the turn to see
-enemy orders. Drag the board to look ahead and choose **Next marine** to
-return to the squad. No virtual stick is needed.
+enemy orders. Pinch to zoom and twist two fingers to orbit around the point
+between them, even at the same time. Drag from a reachable cell to pick the
+marine's facing on arrival; drag elsewhere on the board to pan. Choose
+**Next marine** to return to the squad. No virtual stick is needed.
 
 Tiles are 1.5 m, or 48 Quake units using the importer's 32 units per metre.
 The real level already has a reactor pit below the bridge; the pit is

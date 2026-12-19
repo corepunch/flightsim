@@ -3,6 +3,7 @@
 #import "Common.h"
 #import "UI.h"
 #import "BreachActors.h"
+#import "BreachTacticsBadge.h"
 #import "BreachDepot.h"
 #import "BreachFlyingInsect.h"
 #import "../Game/BreachTactics.h"
@@ -69,7 +70,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 @property(nonatomic,readonly) SKScene<ScreenInput> *overlay;
 - (void)boardClick:(CGPoint)p;
 - (void)panBy:(CGPoint)delta;
-- (void)zoomBy:(CGFloat)delta about:(CGPoint)p;
+- (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p;
 - (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell;
 - (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish;
 - (void)hideFacingArrow;
@@ -124,11 +125,14 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [self.mode hideFacingArrow];
     [self.toolbar endPress];
 }
-- (void)pointerMagnify:(CGFloat)delta at:(CGPoint)at {
+- (void)transformBoardAt:(CGPoint)at orbit:(CGFloat)radians zoom:(CGFloat)pinchLog {
     [self pointerCancel];
     CGPoint p=Pixels(at,self.size);
-    if (!self.toolbar || CGRectContainsPoint(self.toolbar.body,p)) [self.mode zoomBy:delta about:p];
+    if (!self.toolbar || CGRectContainsPoint(self.toolbar.body,p))
+        [self.mode orbitBy:radians zoomBy:pinchLog about:p];
 }
+- (void)pointerMagnify:(CGFloat)delta at:(CGPoint)at { [self transformBoardAt:at orbit:0 zoom:delta]; }
+- (void)pointerRotate:(CGFloat)delta at:(CGPoint)at { [self transformBoardAt:at orbit:delta zoom:0]; }
 - (void)screen:(UIScreenView *)screen performAction:(NSString *)action { [self.mode command:action]; }
 @end
 
@@ -145,10 +149,12 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     SCNGeometry *_markGeometry;
     NSMutableSet<NSNumber *> *_litMarks;
     NSMutableDictionary<NSNumber *,SCNNode *> *_marks;
+    NSMutableArray<SCNNode *> *_apBadges;
+    NSUInteger _visibleAPBadges;
     SCNNode *_carriers[BreachTacticsMaxUnits];
     SCNNode *_beacons[BreachTacticsMaxUnits];
     SCNNode *_flash;
-    SCNMaterial *_range,*_pathMark,*_selection,*_targetMark,*_red;
+    SCNMaterial *_pathMark,*_selection,*_targetMark,*_red;
     BreachActorArt *_soldier;
     BreachInsectArt *_robot;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
@@ -161,7 +167,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     TacticsOrder _order;
     BOOL _refreshHUD,_available,_pan,_hasArrivalFacing;
     simd_float3 _focus,_cameraRight,_cameraUp;
-    float _metresPerPoint,_zoomDistanceScale,_arrivalYaw;
+    float _metresPerPoint,_zoomDistanceScale,_orbitYaw,_arrivalYaw;
     CGSize _lastSize;
     ScreenInsets _lastInsets;
     NSString *_notice;
@@ -271,7 +277,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [_refresh.localWorld addChildNode:_board];
     _marks=[NSMutableDictionary dictionary];
     _litMarks=[NSMutableSet set];
-    _range=Highlight(0x398ea8); _pathMark=Highlight(0x68dbe5);
+    _apBadges=[NSMutableArray array];
+    _pathMark=Highlight(0x68dbe5);
     _selection=Highlight(0xf6d977); _targetMark=Highlight(0xf78375); _red=Highlight(0xec8073);
     // A flat four-strip outline, with no solid floor or replacement surfaces.
     float h=BreachTacticsCellMeters*.43f, w=h-.061f;
@@ -354,10 +361,27 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     node.geometry.firstMaterial=m; node.hidden=NO;
     [_litMarks addObject:key];
 }
+- (void)sizeAPBadges {
+    const float diameter=clampf(_metresPerPoint*16,.14f,.54f);
+    const simd_float3 scale={diameter,diameter,diameter};
+    for (NSUInteger i=0;i<_visibleAPBadges;i++) _apBadges[i].simdScale=scale;
+}
+- (void)showAPBadgeAt:(BreachTacticsCell)cell remaining:(int)remaining {
+    if (_visibleAPBadges==_apBadges.count) {
+        SCNNode *badge=BreachTacticsCreateAPBadge();
+        [_apBadges addObject:badge]; [_grid addChildNode:badge];
+    }
+    SCNNode *badge=_apBadges[_visibleAPBadges++];
+    badge.simdPosition=Center(&_map,cell,.19f);
+    BreachTacticsSetAPBadgeValue(badge,remaining);
+    badge.hidden=NO;
+}
 - (void)highlight {
     [self updateObjective];
     for (NSNumber *key in _litMarks) _marks[key].hidden=YES;
     [_litMarks removeAllObjects];
+    for (NSUInteger i=0;i<_visibleAPBadges;i++) _apBadges[i].hidden=YES;
+    _visibleAPBadges=0;
     if (!_available || _selected<0 || _game.status!=BreachTacticsPlaying || [self busy]) return;
     BreachTacticsCell at=_game.units[_selected].cell;
     int ap=_game.units[_selected].ap;
@@ -365,11 +389,13 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     for (int z=MAX(0,at.z-ap);z<MIN(_map.height,at.z+ap+1);z++)
     for (int x=MAX(0,at.x-ap);x<MIN(_map.width,at.x+ap+1);x++) {
         BreachTacticsCell cell={x,z,l};
-        if (BreachTacticsPath(&_game,_selected,cell,NULL)>0) [self mark:cell material:_range];
+        int remaining=BreachTacticsAPAfterMove(&_game,_selected,cell);
+        if (remaining>=0) [self showAPBadgeAt:cell remaining:remaining];
     }
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
     if (_order==TacticsPulse && _target>=0) [self mark:_game.units[_target].cell material:_targetMark];
     [self mark:at material:_selection];
+    [self sizeAPBadges];
 }
 - (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0; }
 - (void)layout {
@@ -385,7 +411,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 }
 - (RefCamera)cameraForSize:(CGSize)size metresPerPoint:(float *)scale {
     CGRect body=_hud.toolbar ? _hud.toolbar.body : CGRectMake(0,0,size.width,size.height-60);
-    simd_float3 back=simd_normalize((simd_float3){.13,1,.62});
+    const simd_quatf orbit=simd_quaternion(_orbitYaw,(simd_float3){0,1,0});
+    simd_float3 back=simd_normalize(simd_act(orbit,(simd_float3){.13,1,.62}));
     simd_float3 right=simd_normalize(simd_cross((simd_float3){0,1,0},back)), up=simd_cross(back,right);
     const float fov=38;
     const float focal=.5f*size.height/tanf(fov*M_PI/360);
@@ -407,6 +434,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _cameraRight=simd_act(cam.orientation,(simd_float3){1,0,0});
     _cameraUp=simd_act(cam.orientation,(simd_float3){0,1,0});
     [_refresh setCamera:cam];
+    [self sizeAPBadges];
     [self updateObjective];
 }
 - (void)updateObjective {
@@ -451,13 +479,14 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     *out=cam.origin+ray*((plane-cam.origin.y)/ray.y);
     return YES;
 }
-- (void)zoomBy:(CGFloat)delta about:(CGPoint)p {
+- (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p {
     CGSize size=_hud.size;
     if (!_available || size.width<1 || size.height<1) return;
-    const float zoom=BreachZoomDistanceScale(_zoomDistanceScale,(float)delta);
-    if (zoom==_zoomDistanceScale) return;
+    const float zoom=BreachZoomDistanceScale(_zoomDistanceScale,(float)pinchLog);
+    const float yaw=BreachOrbitYaw(_orbitYaw,(float)radians);
+    if (zoom==_zoomDistanceScale && yaw==_orbitYaw) return;
     const RefCamera before=[self cameraForSize:size metresPerPoint:NULL];
-    _zoomDistanceScale=zoom;
+    _zoomDistanceScale=zoom; _orbitYaw=yaw;
     const RefCamera after=[self cameraForSize:size metresPerPoint:NULL];
     simd_float3 oldAnchor,newAnchor;
     if (DeckPointAt(before,size,p,_focus.y,&oldAnchor) && DeckPointAt(after,size,p,_focus.y,&newAnchor)) {

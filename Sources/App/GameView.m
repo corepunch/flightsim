@@ -133,6 +133,19 @@
     }
 }
 
+- (void)rotateWithEvent:(NSEvent *)event {
+    if (![self screenShown] || ![self.overlaySKScene respondsToSelector:@selector(pointerRotate:at:)]) {
+        [super rotateWithEvent:event];
+        return;
+    }
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (CGRectContainsPoint(self.bounds,point) && isfinite(event.rotation)) {
+        if (_deferredClick) _deferredDrag=YES;
+        // AppKit reports counterclockwise degrees; the queue uses clockwise radians.
+        [self push:PointerEventRotate at:point delta:-event.rotation*M_PI/180];
+    }
+}
+
 // Most screens click straight away. Drag-sensitive screens defer until mouse-up.
 - (void)mouseDown:(NSEvent *)event {
     if (self.input.relativeMouseLook && self.overlaySKScene) {

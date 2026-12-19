@@ -2,6 +2,7 @@
 #define BREACH_TACTICS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -64,6 +65,12 @@ int BreachTacticsUnitAt(const BreachTactics *game, BreachTacticsCell cell); // -
 // The selected unit's cell costs 0.
 int BreachTacticsPath(const BreachTactics *game, int unitIndex, BreachTacticsCell destination,
                      BreachTacticsCell *out);
+// A cell preview uses the same validated route cost as a committed move.
+// -1 means no move; zero is a valid result when the move consumes all AP.
+static inline int BreachTacticsAPAfterMove(const BreachTactics *game, int unitIndex, BreachTacticsCell destination) {
+    int cost=BreachTacticsPath(game,unitIndex,destination,NULL);
+    return cost>0 ? game->units[unitIndex].ap-cost : -1;
+}
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);

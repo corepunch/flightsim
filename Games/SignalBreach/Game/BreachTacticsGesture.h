@@ -24,4 +24,9 @@ static inline float BreachZoomDistanceScale(float current,float pinchLog) {
     return fminf(1.65f,fmaxf(.62f,current*expf(-fminf(1,fmaxf(-1,pinchLog)))));
 }
 
+static inline float BreachOrbitYaw(float yaw,float clockwiseRadians) {
+    if (!isfinite(clockwiseRadians) || clockwiseRadians==0) return yaw;
+    return remainderf(yaw+clockwiseRadians,6.283185307179586f);
+}
+
 #endif
