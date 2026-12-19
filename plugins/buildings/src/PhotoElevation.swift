@@ -1,12 +1,13 @@
 import Foundation
 
-/// Each plate is used once, at its pixel aspect, before the next plate in
-/// the same series. A series is one finish: `facade_office_b` joins
-/// `facade_office`. When those plates change the bay spacing, the wall uses
-/// them instead of copying the full source grid. A photograph with no such
-/// plates stands alone. A short remainder is cropped. A wall narrower than
-/// one photograph keeps that crop over the windows. Marks stay in the
-/// photograph's frame.
+/// A plate covers the storeys in its photograph, at that photograph's pixel
+/// aspect. The next plate in the series continues along the wall, and the
+/// same plate stacks so the bays stay in column. A series is one finish:
+/// `facade_office_b` joins `facade_office`. Plates that change the bay
+/// spacing replace the full source grid. A short top band keeps whole
+/// photographed floors, with the top of the picture on the roof. A short
+/// horizontal remainder is cropped. A wall narrower than one photograph
+/// keeps that crop over the windows.
 struct PhotoElevation {
     struct Source {
         let record: LCPhotoRecord
@@ -23,6 +24,9 @@ struct PhotoElevation {
         /// Texture u at the wall-left edge. A full plate starts at 1. A lone
         /// crop slides so the visible span still covers a window.
         let anchor: Float
+        /// Fraction of the photograph from its top edge. A full plate is 1.
+        /// A short top band is smaller, so one photographed floor stays one storey.
+        let vertical: Float
     }
 
     private static let records: [LCPhotoRecord] = {
@@ -52,6 +56,9 @@ struct PhotoElevation {
     let area: FacadeRect
     /// Plates of one finish that can share this wall.
     let choices: [Source]
+    /// Storeys this elevation covers. Bands are cut on these floor lines.
+    let storeys: Range<Int>
+    private let plan: RegionalBuilding
     private let mix: UInt32
 
     /// The plate at the wall's left. Callers that draw use each tile's source.
@@ -77,6 +84,8 @@ struct PhotoElevation {
         let siblings = matched.filter { Self.series($0.record.name)==series }
         choices = Self.rhythm(siblings.isEmpty ? [primary] : siblings)
         mix = mixed == 0 ? 1 : mixed
+        storeys = floors
+        self.plan = plan
         area = face
     }
 
@@ -145,29 +154,70 @@ struct PhotoElevation {
         return pool[order[index%n]]
     }
 
-    /// Full tiles are one photograph wide. The last tile shows only the
-    /// fraction of the plate that fits, still at the photographed aspect.
-    /// One tile shorter than the photograph moves onto the windows instead
-    /// of keeping an empty edge.
+    /// Width of one photograph when it covers its own storeys.
+    private func photoWidth(_ source: Source) -> Float {
+        let rows = source.levels
+        let start = storeys.lowerBound
+        let height: Float
+        if storeys.count>=rows {
+            height = plan.floorBase(start+rows)-plan.floorBase(start)
+        } else {
+            height = area.height*Float(rows)/Float(max(storeys.count,1))
+        }
+        return max(height*source.aspect,0.05)
+    }
+
+    /// Share of the picture from the top. A cut that lands in a window
+    /// moves down to that window's sill so the floor is not sliced.
+    private func verticalSpan(_ source: Source, rows: Int) -> Float {
+        let count = source.levels
+        guard rows<count else { return 1 }
+        let cut = 1-Float(rows)/Float(count)
+        var bottom = cut
+        let record = source.record
+        for index in 0..<record.featureCount {
+            let mark = record.feature(at:index)
+            guard mark.kind==LCFeatureKind.window.rawValue || mark.kind==LCFeatureKind.balcony.rawValue else { continue }
+            if mark.v0<cut && mark.v1>cut { bottom = min(bottom,mark.v0) }
+        }
+        return min(1,max(Float(rows)/Float(count),1-bottom))
+    }
+
+    private func column(_ source: Source, x: Float, width: Float, coverage: Float, anchor: Float,
+                        into tiles: inout [Tile]) {
+        var cursor = storeys.lowerBound
+        while cursor<storeys.upperBound {
+            let rows = min(source.levels,storeys.upperBound-cursor)
+            let band = FacadeRect(l:x,r:x+width,b:plan.floorBase(cursor),t:plan.floorBase(cursor+rows))
+            tiles.append(Tile(source:source,area:band,coverage:coverage,anchor:anchor,
+                              vertical:verticalSpan(source,rows:rows)))
+            cursor += rows
+        }
+    }
+
+    /// One column is one photograph wide and as tall as the floors it contains.
+    /// The last column shows only the fraction that fits. A wall narrower than
+    /// that photograph moves the crop onto the windows.
     var tiles: [Tile] {
         let first = choice(0)
-        let natural = area.height*first.aspect
-        guard natural>0.05, area.width>0 else {
-            return [Tile(source:first,area:area,coverage:1,anchor:1)]
+        guard area.width>0, area.height>0 else {
+            return [Tile(source:first,area:area,coverage:1,anchor:1,vertical:1)]
         }
+        let natural = photoWidth(first)
         if area.width+0.001<natural {
-            let c = area.width/natural
-            return [Tile(source:first,area:area,coverage:c,anchor:cropAnchor(first,c))]
+            let coverage = area.width/natural
+            var tiles = [Tile]()
+            column(first,x:area.l,width:area.width,coverage:coverage,anchor:cropAnchor(first,coverage),into:&tiles)
+            return tiles
         }
         var tiles = [Tile]()
         var x = area.l
         var index = 0
         while area.r-x>0.001 {
             let plate = choice(index)
-            let span = max(area.height*plate.aspect,0.05)
+            let span = photoWidth(plate)
             let w = min(span,area.r-x)
-            tiles.append(Tile(source:plate,area:FacadeRect(l:x,r:x+w,b:area.b,t:area.t),
-                              coverage:w/span,anchor:1))
+            column(plate,x:x,width:w,coverage:w/span,anchor:1,into:&tiles)
             x += w
             index += 1
         }
@@ -203,7 +253,7 @@ struct PhotoElevation {
 
     func plate(for tile: Tile,_ detail: BuildingDetail = .close) -> LCPlate {
         tile.source.record.plate(in:tile.area,slot:tile.source.slot,skyline:detail == .skyline,
-                                 coverage:tile.coverage,anchor:tile.anchor)
+                                 coverage:tile.coverage,anchor:tile.anchor,vertical:tile.vertical)
     }
 
     /// Every tile's openings, for hit tests. Draw with `plate(for:)` so each

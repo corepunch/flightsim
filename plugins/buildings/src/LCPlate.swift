@@ -59,27 +59,33 @@ extension LCPhotoRecord {
                reserved: [FacadeRect] = [], replaceDoors: Bool = false,
                replaceSigns: Bool = false, replaceGarage: Bool = false,
                tile: Float = 1, canopy: Int = 3, skyline: Bool = false,
-               coverage: Float = 1, anchor: Float = 1) -> LCPlate {
+               coverage: Float = 1, anchor: Float = 1, vertical: Float = 1) -> LCPlate {
         let count = Float(rows), v0 = 1-Float(row+1)/count
         // anchor is the texture u at wall-left. coverage is the fraction
         // shown, running toward wall-right, so a short tile crops instead of stretching.
+        // vertical is the fraction of this strip kept from its top edge.
         let c = min(1,max(coverage,0.0001))
         let lead = min(1,max(c,anchor))
-        let photo = LCPlate.Photo(slot:slot,origin:[lead,Float(row)/count],size:[-c,1/count])
+        let v = min(1,max(vertical,0.0001))
+        let photo = LCPlate.Photo(slot:slot,origin:[lead,Float(row)/count],size:[-c,v/count])
         var plate = LCPlate(photo:photo)
         func across(_ u: Float) -> Float { area.l+area.width*(lead-u)/c }
+        let shown = v0+(1-v)/count
+        let span = v/count
         for i in 0..<featureCount {
             let mark = feature(at:i)
             let kind = LCFeatureKind(rawValue:mark.kind)
             let mid = (mark.v0+mark.v1)/2
-            guard mid>=v0, mid<v0+1/count, !skyline || kind == .balcony else { continue }
+            guard mid>=shown, mid<span+shown, !skyline || kind == .balcony else { continue }
             var l = across(mark.u1), r = across(mark.u0)
             if r<l { swap(&l,&r) }
             guard r>area.l+0.001, l<area.r-0.001 else { continue }
             l = max(l,area.l)
             r = min(r,area.r)
+            let scale = count/v
             let box = FacadeRect(l:l,r:r,
-                                 b:area.b+area.height*(mark.v0-v0)*count,t:area.b+area.height*(mark.v1-v0)*count)
+                                 b:max(area.b,area.b+area.height*(mark.v0-shown)*scale),
+                                 t:min(area.t,area.b+area.height*(mark.v1-shown)*scale))
             guard box.width>0.2, box.height>0.1 else { continue }
             if kind == .balcony {
                 // A balcony mark spans the slab width from threshold to lintel.

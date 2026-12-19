@@ -65,6 +65,8 @@ private extension LCPhotoLayout {
                 record(podium,slot:0,x:half-Float(i)*w,w:w,y:0,h:ground,row:row)
             }
         }
+        // One catalogue photo per floor. Surveyed streets do the same thing
+        // in PhotoElevation, using the number of storeys in the photograph.
         for i in 0..<Int(copies) {
             record(shaft,slot:1,x:half,w:width,y:ground+Float(i)*band,h:band,row:0)
         }

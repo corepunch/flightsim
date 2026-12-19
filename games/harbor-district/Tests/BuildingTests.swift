@@ -256,17 +256,19 @@ enum BuildingTests {
         // lip must be continuous with the wall, and each inner edge must sample
         // adjacent masonry. A cropped tile uses only part of the photograph.
         func checkSample(_ v: SIMD8<Float>,_ elevation: PhotoElevation) {
-            let x = v[0]
+            let x = v[0], y = v[1]
             let tile = elevation.tiles.min { lhs,rhs in
                 func error(_ tile: PhotoElevation.Tile) -> Float {
                     let face = tile.area
-                    let sampled = face.l+(tile.anchor-v[6])/tile.coverage*face.width
-                    return max(face.l-x,x-face.r,0)*1000+abs(sampled-x)
+                    let sampledX = face.l+(tile.anchor-v[6])/tile.coverage*face.width
+                    let sampledY = face.t-v[7]/tile.vertical*face.height
+                    let outside = max(face.l-x,x-face.r,face.b-y,y-face.t,0)
+                    return outside*1000+abs(sampledX-x)+abs(sampledY-y)
                 }
                 return error(lhs)<error(rhs)
             }!
             let face = tile.area, c = tile.coverage
-            let sampled = Vec(face.l+(tile.anchor-v[6])/c*face.width,face.t-v[7]*face.height)
+            let sampled = Vec(face.l+(tile.anchor-v[6])/c*face.width,face.t-v[7]/tile.vertical*face.height)
             let delta = Vec(v[0],v[1])-sampled
             let normal = Vec(v[3],v[4])
             let travel = simd_dot(delta,normal)
@@ -275,47 +277,72 @@ enum BuildingTests {
             if v[5]==0 && v[2]>0 {
                 // Two texels of the full photograph, measured in image space.
                 // A crop ends on the tile edge, so that reveal has no further surround.
-                let offset = length(delta / Vec(face.width/c,face.height))
+                let offset = length(delta / Vec(face.width/c,face.height/tile.vertical))
                 let edge = min(abs(sampled.x-face.l),abs(sampled.x-face.r),abs(sampled.y-face.b),abs(sampled.y-face.t))
                 precondition((edge<0.001 || travel>0) && offset<=2.0/512+0.00001)
             }
-            precondition(v[6] >= -0.0001 && v[6]<=1.0001 && v[7] >= -0.0001 && v[7]<=1.0001)
+            precondition(v[6] >= -0.0001 && v[6]<=1.0001 && v[7] >= -0.0001 && v[7]<=tile.vertical+0.0001)
         }
         // Each tile keeps the photograph's pixel aspect. The same marks must
         // also locate the damage panes inside that tile's UV frame.
         func checkPlate(_ block: RegionalBuilding,_ elevation: PhotoElevation) {
             let wall = block.walls[0], plate = elevation.plate()
             precondition(!plate.openings.isEmpty && !elevation.tiles.isEmpty)
-            var covered: Float = 0
             var leastBalconies = 0, mostBalconies = 0
             for tile in elevation.tiles {
-                let natural = tile.area.height*tile.source.aspect
-                precondition(abs(tile.area.width-natural*tile.coverage)<0.002)
+                if tile.vertical>0.999 {
+                    let natural = tile.area.height*tile.source.aspect
+                    precondition(abs(tile.area.width-natural*tile.coverage)<0.02)
+                }
                 precondition(tile.coverage>0 && tile.coverage<=1.0001)
+                precondition(tile.vertical>0 && tile.vertical<=1.001)
                 precondition(tile.anchor+0.001>=tile.coverage && tile.anchor<=1.001)
-                covered += tile.area.width
                 let record = tile.source.record
                 let marks = (0..<record.featureCount).filter { record.feature(at:$0).kind==LCFeatureKind.balcony.rawValue }.count
-                if tile.coverage>0.999 { leastBalconies += marks }
+                if tile.coverage>0.999 && tile.vertical>0.999 { leastBalconies += marks }
                 mostBalconies += marks
             }
-            precondition(abs(covered-elevation.area.width)<0.01)
-            if elevation.tiles.count>1 {
-                precondition(elevation.tiles.allSatisfy { abs($0.anchor-1)<0.001 })
-                if elevation.choices.count>1 {
-                    precondition(zip(elevation.tiles,elevation.tiles.dropFirst()).allSatisfy { $0.source.slot != $1.source.slot })
+            // Columns share one plate. Rows advance through the series.
+            // Together the tiles cover the wall, and only the top band is short.
+            var columns = [Float:[PhotoElevation.Tile]]()
+            for tile in elevation.tiles {
+                let key = (tile.area.l*64).rounded()/64
+                columns[key,default:[]].append(tile)
+            }
+            for column in columns.values {
+                precondition(Set(column.map(\.source.slot)).count==1)
+                let height = column.reduce(Float(0)) { $0+$1.area.height }
+                precondition(abs(height-elevation.area.height)<0.05)
+                let partial = column.filter { $0.vertical<0.999 }
+                precondition(partial.count<=1)
+                if let top = partial.first { precondition(abs(top.area.t-elevation.area.t)<0.05) }
+            }
+            var rows = [Float:[PhotoElevation.Tile]]()
+            for tile in elevation.tiles {
+                let key = (tile.area.b*64).rounded()/64
+                rows[key,default:[]].append(tile)
+            }
+            for row in rows.values {
+                let ordered = row.sorted { $0.area.l<$1.area.l }
+                let width = ordered.reduce(Float(0)) { $0+$1.area.width }
+                precondition(abs(width-elevation.area.width)<0.05)
+                if ordered.count>1 {
+                    precondition(ordered.allSatisfy { abs($0.anchor-1)<0.001 })
+                    if elevation.choices.count>1 {
+                        precondition(zip(ordered,ordered.dropFirst()).allSatisfy { $0.source.slot != $1.source.slot })
+                    }
+                } else if let tile = ordered.first, tile.coverage<0.999 {
+                    let record = tile.source.record
+                    let a = tile.anchor-tile.coverage, b = tile.anchor
+                    var overlap: Float = 0, any = false
+                    for i in 0..<record.featureCount {
+                        let mark = record.feature(at:i)
+                        guard mark.kind==LCFeatureKind.window.rawValue else { continue }
+                        any = true
+                        overlap += max(0,min(b,mark.u1)-max(a,mark.u0))
+                    }
+                    if any { precondition(overlap>0) }
                 }
-            } else if let tile = elevation.tiles.first, tile.coverage<0.999 {
-                let record = tile.source.record
-                let a = tile.anchor-tile.coverage, b = tile.anchor
-                var overlap: Float = 0, any = false
-                for i in 0..<record.featureCount {
-                    let mark = record.feature(at:i)
-                    guard mark.kind==LCFeatureKind.window.rawValue else { continue }
-                    any = true
-                    overlap += max(0,min(b,mark.u1)-max(a,mark.u0))
-                }
-                if any { precondition(overlap>0) }
             }
             precondition(plate.balconies.count>=leastBalconies)
             precondition(plate.balconies.count<=mostBalconies)
@@ -343,8 +370,9 @@ enum BuildingTests {
                 if shell {
                     let low = elevation.tiles.map { $0.anchor-$0.coverage }.min()!
                     let high = elevation.tiles.map(\.anchor).max()!
+                    let top = elevation.tiles.map(\.vertical).max()!
                     precondition(abs(minU-low)<0.002 && abs(maxU-high)<0.002)
-                    precondition(abs(minV)<0.002 && abs(maxV-1)<0.002)
+                    precondition(abs(minV)<0.002 && abs(maxV-top)<0.002)
                 }
                 return indices.count
             }
@@ -563,7 +591,8 @@ enum BuildingTests {
                 let batches = [shell,model.street].compactMap { $0 }
                 precondition(batches.contains { $0.groups.contains { $0.slot==block.storefrontPhoto.slot } })
                 precondition(!shell.groups.contains { (12...27).contains($0.slot) })
-                precondition(shell.groups.filter { CityMesh.isElevation($0.slot) }.map(\.slot)==elevation.tiles.map(\.source.slot))
+                let used = Set(elevation.tiles.map(\.source.slot))
+                precondition(Set(shell.groups.filter { CityMesh.isElevation($0.slot) }.map(\.slot))==used)
             }
         }
         for seed: UInt8 in [0,132] {

@@ -336,10 +336,12 @@ to check the cut area and UV scale at both street detail levels.
 [ElevationBuilder.facadePanel](../../plugins/buildings/src/RegionalWallMesh.swift) accepts
 dimensions and a photo part for street bays and blind masonry.
 [PhotoElevation](../../plugins/buildings/src/PhotoElevation.swift) places each
-photograph of one finish once, at that photograph's pixel aspect, then the
-next plate in the series. Plates that change the bay spacing replace the full
-source grid, so a long wall does not repeat one rhythm. A short remainder is
-cropped. A wall narrower than one photograph keeps that crop over the windows.
+photograph on the storeys it contains, at that photograph's pixel aspect.
+The next plate in the series continues along the wall, and the same plate
+stacks so the bays stay in column. A short top band keeps whole photographed
+floors, with the top of the picture on the roof. Plates that change the bay
+spacing replace the full source grid. A short horizontal remainder is cropped.
+A wall narrower than one photograph keeps that crop over the windows.
 [Wall.window](../../plugins/buildings/src/LCWindowBay.swift)
 looks up the measured openings from the same plate for hit tests.
 Check with `Tests/check.sh buildings` and compare the panes at close, flat and skyline detail.
