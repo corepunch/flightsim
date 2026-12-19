@@ -70,7 +70,7 @@ final class RailSteelwork {
     }
 
     private var members = [Member]()
-    private(set) var cameraCover = [RailCameraClearance.Cover]()
+    private(set) var overheadCover = [RailCameraClearance.Cover]()
 
     func box(_ center: SIMD3<Float>,along forward: SIMD3<Float>,size: SIMD3<Float>,
              slot: Int,divisions: SIMD3<Int> = [1,1,1],capped: Bool = true,overhead: Bool = false) {
@@ -79,8 +79,8 @@ final class RailSteelwork {
         let axes = simd_float3x3(x,simd_cross(z,x),z)
         members.append(Member(center:center,size:size,axes:axes,divisions:divisions,slot:slot,capped:capped,ends:nil))
         if overhead {
-            cameraCover.append(.init(center:center.xz,along:z.xz,half:Vec(size.x,size.z)/2,
-                                     underside:center.y-size.y/2))
+            overheadCover.append(.init(center:center.xz,along:z.xz,half:Vec(size.x,size.z)/2,
+                                       underside:center.y-size.y/2))
         }
     }
 
@@ -104,8 +104,8 @@ final class RailSteelwork {
             let x = axes.columns.0
             let side = max(abs(simd_dot(x,startAcross)),abs(simd_dot(x,endAcross)))
             let end = max(abs(simd_dot(z,startAcross)),abs(simd_dot(z,endAcross)))
-            cameraCover.append(.init(center:(a.xz+b.xz)/2,along:z.xz,half:[side*width/2,(length+end*width)/2],
-                                     underside:a.y-depth/2))
+            overheadCover.append(.init(center:(a.xz+b.xz)/2,along:z.xz,half:[side*width/2,(length+end*width)/2],
+                                       underside:a.y-depth/2))
         }
     }
 

@@ -2,8 +2,7 @@ import Metal
 import SceneKit
 import simd
 
-/// Estimate the sky blocked by nearby floor pans at the receiving surface.
-/// The receiver can be sloping, stepped or on a bridge above another road.
+/// Apply moving floor-pan shade and static rail cover on street materials.
 final class VehicleOcclusion {
     struct Pan {
         let center: SIMD3<Float>
@@ -29,16 +28,26 @@ final class VehicleOcclusion {
     func bind(to palette: inout [SCNMaterial]) {
         // Keep per-scene uniforms off the shared source materials. Include
         // paint and repairs so lane markings take the same shade as asphalt.
-        let ground = [0,1,2,3,9,10,CityMesh.pavers,CityMesh.cycleway,46,47,48,
+        let ground = [0,1,2,3,9,10,CityMesh.pavers,CityMesh.cycleway,CityMesh.bikeLane,46,47,48,
                       CityMesh.groundConcrete,CityMesh.yellowPaint,CityMesh.warning,CityMesh.soil]
         for slot in ground + Array(CityMesh.paverWalk...CityMesh.verge) {
             let surface = palette[slot].copy() as! SCNMaterial
             var modifiers = surface.shaderModifiers ?? [:]
             precondition(modifiers[.fragment] == nil)
-            modifiers[.fragment] = Self.occlusion
+            modifiers[.fragment] = Self.occlusion()
             surface.shaderModifiers = modifiers
             palette[slot] = surface
             receivers.append(surface)
+        }
+    }
+
+    func shadeRail(_ covers: [RailCameraClearance.Cover]) {
+        guard let device, let shade = RailGroundLight(covers,device:device) else { return }
+        let map = SCNMaterialProperty(contents:shade.texture)
+        let fragment = Self.occlusion(rail:shade)
+        for receiver in receivers {
+            receiver.setValue(map,forKey:"railCover")
+            receiver.shaderModifiers?[.fragment] = fragment
         }
     }
 
@@ -96,32 +105,44 @@ final class VehicleOcclusion {
 
     // Integrate the projected widths of the pan along its two axes. The
     // opening angle shrinks as clearance increases and softens both edges.
-    private static let occlusion = """
-    #pragma arguments
-    texture2d<float> floorPans;
-    #pragma body
-    float4 roadPoint = scn_frame.inverseViewTransform * float4(_surface.position,1.0);
-    uint2 cell = uint2(int2(floor(roadPoint.xz / \(cellSize)))) & \(side-1)u;
-    uint bucket = cell.y * \(side)u + cell.x;
-    uint2 head = uint2((bucket/4) % \(side)u, (bucket/4) / \(side)u);
-    uint link = uint(floorPans.read(head)[bucket%4]);
-    float visibility = 1.0;
-    while (link >= \(side*side/4)u) {
-        uint2 at = uint2(link % \(side)u, link / \(side)u);
-        float4x4 pan = float4x4(floorPans.read(at),floorPans.read(at+uint2(1,0)),
-                                floorPans.read(at+uint2(2,0)),floorPans.read(at+uint2(3,0)));
-        link = uint(pan[1].w);
-        float4 local = pan * roadPoint;
-        float gap = -local.y;
-        float2 halfPan = float2(pan[0].w,pan[2].w);
-        if (gap > 0.0 && gap < \(clearance) && all(abs(local.xz) < halfPan+\(margin))) {
-            float4 edge = float4(halfPan-local.xz,halfPan+local.xz);
-            float4 span = edge * rsqrt(edge*edge + max(0.004,gap*gap));
-            float2 cover = 0.5 * (span.xy + span.zw);
-            float blocked = cover.x * cover.y * (1.0-smoothstep(0.3,\(clearance),gap));
-            visibility *= pow(1.0-saturate(blocked),1.6);
+    private static func occlusion(rail: RailGroundLight? = nil) -> String {
+        let shade = rail.map { field in
+            """
+            constexpr sampler coverSampler(filter::linear,address::clamp_to_edge);
+            float2 coverUV = (roadPoint.xz-float2(\(field.origin.x),\(field.origin.y))) /
+                             float2(\(field.size.x),\(field.size.y));
+            visibility *= 1.0-0.60*railCover.sample(coverSampler,coverUV).r;
+            """
+        } ?? ""
+        return """
+        #pragma arguments
+        texture2d<float> floorPans;
+        \(rail == nil ? "" : "texture2d<float> railCover;")
+        #pragma body
+        float4 roadPoint = scn_frame.inverseViewTransform * float4(_surface.position,1.0);
+        uint2 cell = uint2(int2(floor(roadPoint.xz / \(cellSize)))) & \(side-1)u;
+        uint bucket = cell.y * \(side)u + cell.x;
+        uint2 head = uint2((bucket/4) % \(side)u, (bucket/4) / \(side)u);
+        uint link = uint(floorPans.read(head)[bucket%4]);
+        float visibility = 1.0;
+        while (link >= \(side*side/4)u) {
+            uint2 at = uint2(link % \(side)u, link / \(side)u);
+            float4x4 pan = float4x4(floorPans.read(at),floorPans.read(at+uint2(1,0)),
+                                    floorPans.read(at+uint2(2,0)),floorPans.read(at+uint2(3,0)));
+            link = uint(pan[1].w);
+            float4 local = pan * roadPoint;
+            float gap = -local.y;
+            float2 halfPan = float2(pan[0].w,pan[2].w);
+            if (gap > 0.0 && gap < \(clearance) && all(abs(local.xz) < halfPan+\(margin))) {
+                float4 edge = float4(halfPan-local.xz,halfPan+local.xz);
+                float4 span = edge * rsqrt(edge*edge + max(0.004,gap*gap));
+                float2 cover = 0.5 * (span.xy + span.zw);
+                float blocked = cover.x * cover.y * (1.0-smoothstep(0.3,\(clearance),gap));
+                visibility *= pow(1.0-saturate(blocked),1.6);
+            }
         }
+        \(shade)
+        _output.color.rgb *= max(0.025,visibility);
+        """
     }
-    _output.color.rgb *= max(0.025,visibility);
-    """
 }

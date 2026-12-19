@@ -92,6 +92,7 @@ final class CityMapRenderer {
     private var last: SIMD2<Int>?
     let vehicleOcclusion = VehicleOcclusion()
     let palette: [SCNMaterial]
+    private let streetPalette: [SCNMaterial]
     private let buildingPalette: [SCNMaterial]
     private var props = [Int:[Int]]()
     private var kit = [String:SCNGeometry]()
@@ -101,8 +102,9 @@ final class CityMapRenderer {
     init(earth: SCNMaterial) {
         var materials = CityMaterials.palette(earth:earth)
         buildingPalette = BuildingLight.palette(materials,city:CityMap.shared)
-        vehicleOcclusion.bind(to:&materials)
         palette = materials
+        vehicleOcclusion.bind(to:&materials)
+        streetPalette = materials
         signals = SignalDisplay(city:CityMap.shared,palette:materials,parent:root)
         for (i,p) in CityMap.shared.fixtures.enumerated() {
             let c = archive.cell(p.center)
@@ -184,11 +186,11 @@ final class CityMapRenderer {
                 do {
                     if loaded[key] == nil {
                         guard let ground = try streets.take(key,.base) else { throw CocoaError(.fileReadCorruptFile) }
-                        let node = ground.node(palette)
+                        let node = ground.node(streetPalette)
                         node.name = "CityMap:terrain"
                         node.castsShadow = false
                         if let bridges = CityMap.shared.bridgeGeometry(key) {
-                            let spans = bridges.node(palette)
+                            let spans = bridges.node(streetPalette)
                             spans.name = "CityMap:bridges"
                             node.addChildNode(spans)
                         }
@@ -204,7 +206,7 @@ final class CityMapRenderer {
                     if close[key] == nil {
                         let node = SCNNode()
                         if let controls = try streets.take(key,.detail) {
-                            node.addChildNode(controls.node(palette))
+                            node.addChildNode(controls.node(streetPalette))
                         }
                         try fixtures(key,node)
                         node.name = "CityMap:fixtures"

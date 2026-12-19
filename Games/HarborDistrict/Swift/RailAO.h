@@ -58,5 +58,8 @@ static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
         float weight = 1-reach[j]/radius;
         blocked += weight*weight;
     }
-    return 1-.076f*blocked;
+    // The diffuse sky occupies the upper hemisphere. Only a small
+    // indirect fill reaches faces that look straight down.
+    float sky = .5f*(1+simd_clamp(n.y,-1.f,1.f));
+    return (.20f+.80f*sky)*(1-.076f*blocked);
 }

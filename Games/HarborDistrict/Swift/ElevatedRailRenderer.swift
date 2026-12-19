@@ -5,6 +5,7 @@ import simd
 final class ElevatedRailRenderer {
     let root: SCNNode
     private(set) var cameraClearance = RailCameraClearance([])
+    private(set) var overheadCover = [RailCameraClearance.Cover]()
     private let height: Float
     private let lines: [Line]
     private static let carsPerTrain = 4
@@ -68,7 +69,8 @@ final class ElevatedRailRenderer {
             RailStationArt(station:station,railHeight:height).assemble(steel,signs)
             if let mesh = signs.mesh() { root.addChildNode(mesh.node(palette)) }
         }
-        cameraClearance = RailCameraClearance(steel.cameraCover)
+        overheadCover = steel.overheadCover
+        cameraClearance = RailCameraClearance(overheadCover)
         root.addChildNode(steel.node(palette))
     }
 
