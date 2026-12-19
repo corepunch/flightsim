@@ -225,7 +225,16 @@ static const ShadowJointSpec SoldierShadow[] = {
         _legs[0].simdEulerAngles = simd_make_float3(swing,0,0);
         _legs[1].simdEulerAngles = simd_make_float3(-swing,0,0);
     }
-    if (_wrist && _muzzle) {
+    if (_muzzle && self.slingsWeaponBetweenAttacks && pose!=2) {
+        // The aligned locomotion clips are unarmed. Carry the pulse emitter on
+        // the back instead of leaving it suspended in front of empty hands.
+        _muzzle.parentNode.simdPosition=simd_make_float3(.14,1.43,-.25);
+        _muzzle.parentNode.simdEulerAngles=simd_make_float3(1.37f,0,.33f);
+    } else if (_muzzle && self.slingsWeaponBetweenAttacks) {
+        _muzzle.parentNode.simdPosition=simd_make_float3(-.14,1.37,.49);
+        _muzzle.parentNode.simdEulerAngles=simd_make_float3(0,0,0);
+    }
+    if (_wrist && _muzzle && (!self.slingsWeaponBetweenAttacks || pose==2)) {
         simd_float3 local = [_node.presentationNode simdConvertPosition:_wrist.presentationNode.simdWorldPosition fromNode:nil];
         local += simd_make_float3(0,-.015,.052);
         // Keep the receiver parallel to the aim vector; the wrist supplies

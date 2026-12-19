@@ -1,5 +1,7 @@
 #import "Shared.h"
 
 void SignalBreachRegister(EngineRegistry *registry) {
-    [registry addLocalGame:@"SignalBreach" modeClass:NSClassFromString(@"BreachMode")];
+    BOOL realTime = [NSProcessInfo.processInfo.arguments containsObject:@"--breach-realtime"];
+    NSString *mode = realTime ? @"BreachMode" : @"BreachTacticsMode";
+    [registry addLocalGame:@"SignalBreach" modeClass:NSClassFromString(mode)];
 }

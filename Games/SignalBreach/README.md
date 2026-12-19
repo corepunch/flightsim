@@ -1,5 +1,28 @@
 # Signal Breach
 
+## Tactics prototype
+
+On the tactics prototype branch, Signal Breach opens a single turn-based
+mission in Relay 07. Tap a marine, then tap a highlighted square or a robot to
+preview the order and its AP cost. Tap again or use the confirmation button to
+commit. End the turn to see the robots move and return fire. Reach the aqua
+extraction square with any marine or disable all three robots. There is no
+virtual stick in this mode.
+
+The board is 10 × 10 with 1.5 m square cells and a 1.82 m marine. This makes a
+one-cell passage single-file and gives the rooms space for flanking. The
+[original Blue Byte manual](https://www.manualslib.de/manual/99798/Blue-Byte-Incubation.html)
+describes the grid, action points and oblique views; it does not establish a
+verified real-world tile size. The prototype uses an original board and retains
+unspent AP when the player switches marines, rather than copying the
+original's selection penalty.
+
+See [the rules and presentation architecture](ARCHITECTURE.md#tactics-prototype)
+and [the original armored soldier asset](Models/TACTICS-SOLDIER.md). The old
+real-time mode remains available using the launch argument `--breach-realtime`.
+
+## Real-time mode reference
+
 Native landscape iPhone action shooter in the FlightSim engine. Cross four linked Relay 07 sectors: Spillway, Pump Works, Foundry and Lift Head. Cross the spillway bridge, turn through the pump yard, traverse the foundry and reach the extraction lift on foot. Each crossing activates the next encounter. Surviving robots continue their pursuit, and clearing a patrol earns supplies. The camera tracks the player at a close, fixed oblique angle. The pulse carbine, scatter lance and arc driver trade range, spread and penetration. Cover stops both sides’ fire.
 
 Destroyed robots drop rotating gold coins. Each sector has one ivory-and-cobalt Skitter that drops a heart. Collect loot by moving over it and spend coins on ammo or repairs in the pause menu. Coins carry across the four sectors of a run.

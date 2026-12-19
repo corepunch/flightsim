@@ -22,6 +22,7 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNNode *muzzle;
 @property(nonatomic, readonly) BOOL rigged;
+@property(nonatomic) BOOL slingsWeaponBetweenAttacks;
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
              lightDirection:(simd_float3)direction;
 - (void)setWeapon:(BreachWeapon)weapon;

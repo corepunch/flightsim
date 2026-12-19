@@ -13,21 +13,26 @@ CORE_OBJC := Tools/UnitChecks.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) Sourc
              $(addprefix Sources/Net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) Sources/Collision/HullPartTrace.m
 CORE_C := $(wildcard Sources/Shared/*.c)
 BREACH_RULES := Games/SignalBreach/Game/BreachRules.m Games/SignalBreach/Tests/BreachRulesTests.c
+BREACH_TACTICS := Games/SignalBreach/Game/BreachTactics.m Games/SignalBreach/Tests/BreachTacticsTests.c
 BREACH_SPIDER := Games/SignalBreach/Native/BreachSpiderGait.m Games/SignalBreach/Tests/BreachSpiderTests.m
 objects = $(addprefix $(OUT)/,$(addsuffix .o,$(1)))
 CORE_OBJECTS := $(call objects,$(CORE_OBJC) $(CORE_C))
 RULES_OBJECTS := $(call objects,$(BREACH_RULES))
+TACTICS_OBJECTS := $(call objects,$(BREACH_TACTICS))
 SPIDER_OBJECTS := $(call objects,$(BREACH_SPIDER))
-OBJECTS := $(CORE_OBJECTS) $(RULES_OBJECTS) $(SPIDER_OBJECTS)
+OBJECTS := $(CORE_OBJECTS) $(RULES_OBJECTS) $(SPIDER_OBJECTS) $(TACTICS_OBJECTS)
 
-.PHONY: check check-core check-breach-rules check-breach-spider check-strings check-ships check-story FORCE
+.PHONY: check check-core check-breach-rules check-breach-tactics check-breach-spider check-strings check-ships check-story FORCE
 include Plugins/Buildings/Buildings.mk
-check: check-footprints check-core check-breach-rules check-breach-spider check-strings check-ships check-story
+check: check-footprints check-core check-breach-rules check-breach-tactics check-breach-spider check-strings check-ships check-story
 
 check-core: $(OUT)/UnitChecks
 	@./Tools/run-unit-checks.sh --run-core "$(RUN_DIR)" "$<"
 
 check-breach-rules: $(OUT)/BreachRulesTests
+	@"$<"
+
+check-breach-tactics: $(OUT)/BreachTacticsTests
 	@"$<"
 
 check-breach-spider: $(OUT)/BreachSpiderTests
@@ -70,8 +75,8 @@ $(call objects,$(CORE_OBJC)): $(OUT)/%.m.o: %.m $(PCH) $(RULES)
 $(call objects,$(CORE_C)): $(OUT)/%.c.o: %.c $(TOOLCHAIN) $(RULES)
 	$(call compile,$(FLAGS))
 
-$(RULES_OBJECTS): BREACH_FLAGS := -pedantic
-$(RULES_OBJECTS) $(SPIDER_OBJECTS): $(OUT)/%.o: % $(TOOLCHAIN) $(RULES)
+$(RULES_OBJECTS) $(TACTICS_OBJECTS): BREACH_FLAGS := -pedantic
+$(RULES_OBJECTS) $(SPIDER_OBJECTS) $(TACTICS_OBJECTS): $(OUT)/%.o: % $(TOOLCHAIN) $(RULES)
 	$(call compile,-std=c17 -O2 -Wall -Wextra -Werror -x c -I Games/SignalBreach/Game $(BREACH_FLAGS))
 
 # If a dependency file is missing, compile its object again to recover it.
@@ -89,6 +94,10 @@ $(OUT)/UnitChecks: $(CORE_OBJECTS) $(CORE_DIRS) Resources/Info.plist $(RULES)
 	@mv "$@.tmp" "$@"
 
 $(OUT)/BreachRulesTests: $(RULES_OBJECTS)
+	@clang $^ -o "$@.tmp"
+	@mv "$@.tmp" "$@"
+
+$(OUT)/BreachTacticsTests: $(TACTICS_OBJECTS)
 	@clang $^ -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 

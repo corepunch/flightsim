@@ -9,6 +9,33 @@ The iOS app icon comes from the [AppIcon asset set](Art/Assets.xcassets/AppIcon.
 `make ios-simulator GAME=SignalBreach` compiles it into the app's asset catalog
 and emits the iPhone icon PNG.
 
+## Tactics prototype
+
+[Mode registration](Game/SignalBreachRegister.m) defaults the prototype branch
+to [BreachTacticsMode](Native/BreachTacticsMode.m). Both modes use the native
+host and the same bundle; the real-time path is retained under the
+`--breach-realtime` launch argument. The private Cold Return work is not a
+dependency of this branch.
+
+[The grid rules](Game/BreachTactics.m) are the sole owner of the authored
+10 × 10 map, occupancy, tile AP cost, line of sight, low cover, and turn order.
+The UI queries the same path search for reachability and previews; committed
+player movement follows the returned cell path. Robot turns report the exact
+paths and attacks in simulation order, so the presentation does not tween a
+straight line through walls. Cover reduces shot damage; full walls block
+sight. The UI derives board geometry and touch selection from the same
+integer coordinates and projects the visible squares through the current
+camera. [The overlay's screen tree](UI/screens/breach-tactics.json) owns the
+toolbar; the mode uses the pointer path without activating flight controls.
+
+[Soldier assets](Models/TACTICS-SOLDIER.md) reuse the robot mesh/UV pipeline
+and shared Breach actor loader. The unarmed Mixamo idle and walk stow the
+weapon; an original short recoil supplies the attack clip. The mission uses
+the existing original depot material set, not any Cold Return study textures.
+
+Run `make -f Tools/UnitChecks.mk check-breach-tactics` for the map, AP,
+cover and sight, all mission endings, and enemy playback parity.
+
 ## Depot service fixtures
 
 `-[BreachDepot initWithBSPFile:]` attaches the
