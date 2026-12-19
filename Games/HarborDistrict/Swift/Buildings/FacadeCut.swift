@@ -63,12 +63,12 @@ struct FacadeBand {
 
     init(_ wall: FacadeRect) { remaining = wall }
 
-    mutating func subtract(_ cut: FacadeCut, panel: (FacadeRect,Bool) -> Void,
+    mutating func subtract(_ cut: FacadeCut, panel: (FacadeRect,StorefrontPhoto.Part) -> Void,
                            spandrel: (Vec,Vec,Float) -> Void) {
         let wall = remaining, hole = cut.rect
-        if hole.l>wall.l { panel(.init(l:wall.l,r:hole.l,b:wall.b,t:wall.t),false) }
-        if hole.b>wall.b { panel(.init(l:hole.l,r:hole.r,b:wall.b,t:hole.b),true) }
-        if hole.t<wall.t { panel(.init(l:hole.l,r:hole.r,b:hole.t,t:wall.t),false) }
+        if hole.l>wall.l { panel(.init(l:wall.l,r:hole.l,b:wall.b,t:wall.t),.pier) }
+        if hole.b>wall.b { panel(.init(l:hole.l,r:hole.r,b:wall.b,t:hole.b),.foot) }
+        if hole.t<wall.t { panel(.init(l:hole.l,r:hole.r,b:hole.t,t:wall.t),.head) }
         if cut.arched { cut.crown { a,b in spandrel(a,b,hole.t) } }
         remaining.l = hole.r
     }
@@ -82,8 +82,8 @@ extension ElevationBuilder {
     /// Keep rectangular remnants in the wall contact pass. At a curved
     /// head the triangles follow the same chords as the vaulted ceiling.
     func subtract(_ cut: FacadeCut, from band: inout FacadeBand, at z: Float = 0) {
-        band.subtract(cut) { rect,below in
-            facadePanel(rect.l,rect.r,rect.b,rect.t,z,part:below ? .foot : .pier)
+        band.subtract(cut) { rect,part in
+            facadePanel(rect.l,rect.r,rect.b,rect.t,z,part:part)
         } spandrel: { a,b,top in
             let normal = Point(0,0,-1), offset = self.origin
             func point(_ v: Vec) {

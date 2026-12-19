@@ -161,15 +161,17 @@ extension ElevationBuilder {
                      part: StorefrontPhoto.Part = .pier) {
         guard r-l>0.0001, t-b>0.0001 else { return }
         if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
-            let uv = shop.uv(part)
-            // Bound the stretch of the photographed header and sill on long streets.
             let repeatPhoto = part == .bay || part == .head || (part == .foot && t>plan.street)
             let count = repeatPhoto ? max(1,Int(((r-l)/floorHeight).rounded())) : 1
             let pitch = (r-l)/Float(count)
-            for i in 0..<count {
-                panel(shell,shop.slot,l+Float(i)*pitch,l+Float(i+1)*pitch,b,t,z,uv.size,uv.origin)
+            if let uv = shop.uv(part,span:[pitch,t-b]) {
+                for i in 0..<count {
+                    panel(shell,shop.slot,l+Float(i)*pitch,l+Float(i+1)*pitch,b,t,z,uv.size,uv.origin)
+                }
+                return
             }
-        } else if storefront == nil, let bay = facadeBay {
+        }
+        if storefront == nil, let bay = facadeBay {
             let origin = bay.uv(l,t)
             panel(shell,bay.image.wallSlot,l,r,b,t,z,bay.uv(r,b)-origin,origin)
         } else {

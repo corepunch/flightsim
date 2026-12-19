@@ -46,9 +46,8 @@ extension ElevationBuilder {
         if recessed {
             facadePanel(0,l,base,head)
             facadePanel(r,width,base,head)
-            let photo = plan.storefrontPhoto, pier = photo.uv(.pier)
-            face(shell,photo.slot,[l,base,0],[l,head,0],[l,head,z],[l,base,z],[1,0,0],pier.size,pier.origin)
-            face(shell,photo.slot,[r,base,z],[r,head,z],[r,head,0],[r,base,0],[-1,0,0],pier.size,pier.origin)
+            side(shell,plan.blindWallSlot,l,base,head,0,z)
+            side(shell,plan.blindWallSlot,r,base,head,z,0)
             // The sign band hangs from the slab over a recessed shop.
             let ceiling = wall.frontage?.shop == nil ? head : lintel
             slab(shell,8,l,r,ceiling,z,0)
@@ -66,8 +65,9 @@ extension ElevationBuilder {
         var band = FacadeBand(.init(l:l,r:r,b:base,t:lintel))
         for (index,opening) in front.openings.enumerated() {
             let a = opening.left, b = opening.right, low = opening.sill, k = opening.layout
-            let cut = FacadeCut(rect:.init(l:a,r:b,b:low,t:lintel),depth:opening.depth)
-            subtract(cut,from:&band,at:z)
+            // The transom surround is masonry. Cut only the glass out of it.
+            let bay = WindowBay.front(opening,lintel)
+            subtract(bay.cut(),from:&band,at:z)
             if k == RegionalBuilding.Opening.revolving {
                 revolvingDoor(a,b,low,lintel,z)
                 continue
@@ -119,17 +119,9 @@ extension ElevationBuilder {
                 }
                 continue
             }
-            if k==1 || k==2 {
-                let w = b-a, h = lintel-low
-                func surround(_ u: Float,_ v: Float,_ s: Float,_ t: Float) {
-                    panel(shell,5,a+w*u,a+w*s,lintel-h*t,lintel-h*v,z,[s-u,t-v],[u,v])
-                }
-                surround(0,0,1,0.22); surround(0,0.22,0.11,0.96)
-                surround(0.89,0.22,1,0.96); surround(0,0.96,1,1)
-            }
             let glazedShop = (1...14).contains(k)
             let display = glazedShop ? tenants.first { (a+b)*0.5 <= $0.right } : nil
-            window(street,.front(opening,lintel),z,opening.room,opening.tile,ground:true,display:display,displayIndex:index)
+            window(street,bay,z,opening.room,opening.tile,ground:true,display:display,displayIndex:index)
         }
         masonryPanel(band.remaining,at:z)
     }

@@ -24,7 +24,9 @@ struct StorefrontPhoto: Equatable {
 
     enum Part { case bay, head, pier, foot }
 
-    func uv(_ part: Part) -> (size: Vec,origin: Vec) {
+    /// Full bays retain the entire photograph. Cut surrounds need square
+    /// texels and at least 32 pixels per metre (half a 256 px bay over 4 m).
+    func uv(_ part: Part, span: Vec) -> (size: Vec,origin: Vec)? {
         let o = outer, g = glass
         let box: SIMD4<Float>
         switch part {
@@ -33,8 +35,15 @@ struct StorefrontPhoto: Equatable {
         case .pier: box = [o.x,g.y,g.x-3,g.w]
         case .foot: box = [o.x,g.w+2,o.z,o.w]
         }
-        let size = Vec(box.x-box.z,box.w-box.y)/256
-        let origin = Vec(box.z,box.y)/256
+        let pixels = Vec(box.z-box.x,box.w-box.y)
+        var crop = pixels
+        if part != .bay {
+            let density = min(pixels.x/span.x,pixels.y/span.y)
+            guard density >= 32 else { return nil }
+            crop = span*density
+        }
+        let size = Vec(-crop.x,crop.y)/256
+        let origin = (Vec(box.x,box.y)+pixels/2)/256-size/2
         guard let cell else { return (size,origin) }
         return StreetBay.uv(cell,size,origin)
     }
