@@ -2,6 +2,7 @@
 #import "BreachActorShadow.h"
 #import <SpriteKit/SpriteKit.h>
 #import "Shared.h"
+#import "Render.h"
 
 static SCNScene *ActorScene(NSString *name, NSString *clip) {
     NSURL *asset = FSURL(@"Models", [NSString stringWithFormat:@"%@-%@", name, clip], @"usdz");
@@ -10,6 +11,13 @@ static SCNScene *ActorScene(NSString *name, NSString *clip) {
     SCNScene *s = [SCNScene sceneWithURL:asset options:@{SCNSceneSourceAnimationImportPolicyKey:
                        SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase} error:&error];
     if (!s) NSLog(@"SignalBreach: %@ %@ unavailable (%@)", name, clip, error.localizedDescription);
+    // The atlas already paints the metal highlights. Keep overlapping lights
+    // from washing out the paint on the shared body and its variants.
+    SCNMaterial *armor = [s.rootNode childNodeWithName:@"Armor" recursively:YES].geometry.firstMaterial;
+    if (armor) {
+        armor.lightingModelName = SCNLightingModelLambert;
+        ApplyHullRolloff(armor);
+    }
     return s;
 }
 

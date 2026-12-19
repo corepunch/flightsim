@@ -572,10 +572,13 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     }
     NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
     if (shadowSpots.count>2) return NO;
+    // Wall and overhead cones overlap at actor height. Keep a typical
+    // fixture below the directional key without changing the static bake.
+    const float actorSpotScale = .20f;
     for (NSUInteger i=0;i<spots.count;++i) {
         float f[9];
         if (!StudyNumbers(spots[i],0,9,f) || f[6]<0 || f[6]>0xffffff || f[7]<=0 || f[8]<=0) return NO;
-        SCNNode *fixture=DepotLight(root,SCNLightTypeSpot,(uint32_t)f[6],f[7]*.45f,
+        SCNNode *fixture=DepotLight(root,SCNLightTypeSpot,(uint32_t)f[6],f[7]*actorSpotScale,
                                     (simd_float3){f[0],f[1],f[2]},(simd_float3){0,0,0},f[8]);
         fixture.light.spotInnerAngle=33;
         fixture.light.spotOuterAngle=76;

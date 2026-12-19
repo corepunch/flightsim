@@ -26,8 +26,12 @@ a minimum of five cells across in portrait.
 for the corporal and places six escorts where every marine can move.
 [`loadGrid:`](Native/BreachTacticsMode.m) assigns the red Foundry suit by
 the map's corporal index. The escort list applies to the remaining friendlies
-in spawn order and defaults to green Mantis. [The armor importer](Tools/build-tactics-soldier.py)
+in spawn order and defaults to green Mantis. [`armor()`](Tools/build-tactics-soldier.py)
 fits the [six suits](Models/TACTICS-SOLDIER.md) to one animation skeleton.
+[`smooth_shell_sides()`](Tools/enemy_mesh.py) blends normals across UV seams
+on rounded panels and keeps caps and sharp folds separate.
+[`ActorScene()`](Native/BreachActors.m) applies matte lighting and the
+renderer’s highlight rolloff to the armor before cloning each body.
 [`Evaluate()`](Game/BreachTactics.m) ends the mission on the corporal's
 death before any later enemy acts. Any surviving marine can take the lift
 while the corporal lives.

@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from cold_return_tactics import COMMON_ARMOR, CORPORAL_ARMOR, ESCORT
-from enemy_mesh import ATLAS_SIZE, EnemyMesh, Island, Layout, add, cross, dot, rigid, scale, stage, sub, unit
+from enemy_mesh import ATLAS_SIZE, EnemyMesh, Island, Layout, add, cross, dot, rigid, scale, smooth_shell_sides, stage, sub, unit
 
 GAME = Path(__file__).resolve().parents[1]
 HARBOR = GAME.parent / "HarborDistrict/Data/People"
@@ -117,12 +117,21 @@ def armor(source, paths, matrices):
 
     chart = model.chart("Armor","armor")
     chart.bounds = (0,0,ATLAS_SIZE,ATLAS_SIZE)
+    panels = []
     for i in range(0,len(points),3):
         key = names[joints[i]] + ("Shell" if points[i] in shells else "")
         bone, fit = transforms[key]
         vertices = [fit(p) for p in points[i:i+3]]
         pixels = [(u*ATLAS_SIZE,(1-v)*ATLAS_SIZE) for u,v in uv[i:i+3]]
-        chart.faces.append((vertices,[rigid(ids[bone])]*3,pixels))
+        # Reverse stage's triangle fans so the loft's four-corner side
+        # panels and polygonal caps stay distinct even on a shared atlas.
+        corners = list(zip(vertices, [rigid(ids[bone])]*3, pixels))
+        if panels and panels[-1][0] == corners[0] and panels[-1][-1] == corners[1]:
+            panels[-1].append(corners[2])
+        else:
+            panels.append(corners)
+    chart.faces = [tuple(zip(*panel)) for panel in panels]
+    smooth_shell_sides(chart, crease_angle=55)
     return model, Layout(1,(Island(0,0),))
 
 

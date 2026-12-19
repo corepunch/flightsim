@@ -21,6 +21,18 @@ def incidence(surface,normal,light,radius):
 
 
 class BreachEffectLights(unittest.TestCase):
+    def test_matte_armor_keeps_highlight_headroom_under_overlapping_spots(self):
+        actors = (NATIVE/"BreachActors.m").read_text()
+        self.assertIn("armor.lightingModelName = SCNLightingModelLambert", actors)
+        self.assertIn("ApplyHullRolloff(armor)", actors)
+        scale = float(re.search(r"actorSpotScale = ([.\d]+)f", DEPOT)[1])
+        self.assertIn("f[7]*actorSpotScale", DEPOT)
+        # A wall fixture plus overhead fill should be comparable to the key.
+        key = float(re.search(r"SCNLightTypeDirectional,0x[\da-f]+,(\d+),\s*\(simd_float3\)", DEPOT)[1])
+        for pair in ((580, 890), (660, 980)):
+            self.assertGreater(sum(pair)*scale, key*.5)
+            self.assertLess(sum(pair)*scale, key*1.5)
+
     def test_exact_baked_baseline_when_no_effect_is_in_range(self):
         self.assertIn('float3 movingLight = float3(0)',SHADER)
         self.assertIn('if (%@.w > 0)',SHADER)
