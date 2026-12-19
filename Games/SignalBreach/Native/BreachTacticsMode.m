@@ -24,6 +24,35 @@ static SCNMaterial *Highlight(uint32_t color) {
     m.doubleSided=YES;
     return m;
 }
+// Keep the mesh fixed. The hold clock reveals successive pairs of triangles
+// clockwise from the far edge of this ring on the X/Z plane.
+enum { HoldSegments=64 };
+static SCNNode *HoldArc(float halfWidth,uint32_t color,NSInteger order) {
+    SCNVector3 vertices[2*HoldSegments];
+    uint16_t indices[6*HoldSegments];
+    for (int i=0;i<HoldSegments;i++) {
+        const float angle=2*M_PI*i/HoldSegments;
+        const simd_float3 direction={sinf(angle),0,-cosf(angle)};
+        const int a=2*i, b=2*((i+1)%HoldSegments);
+        vertices[a]=SCNVector3FromFloat3(direction*(1-halfWidth));
+        vertices[a+1]=SCNVector3FromFloat3(direction*(1+halfWidth));
+        const uint16_t pair[]={a,b,a+1,b,b+1,a+1};
+        memcpy(&indices[6*i],pair,sizeof pair);
+    }
+    SCNGeometrySource *source=[SCNGeometrySource geometrySourceWithVertices:vertices count:2*HoldSegments];
+    SCNGeometryElement *element=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices length:sizeof indices]
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:2*HoldSegments bytesPerIndex:sizeof(uint16_t)];
+    SCNGeometry *geometry=[SCNGeometry geometryWithSources:@[source] elements:@[element]];
+    SCNMaterial *material=Highlight(color);
+    // A marine or a wall between the deck and camera must not hide touch feedback.
+    material.readsFromDepthBuffer=NO;
+    material.writesToDepthBuffer=NO;
+    geometry.firstMaterial=material;
+    SCNNode *node=[SCNNode nodeWithGeometry:geometry];
+    node.castsShadow=NO;
+    node.renderingOrder=order;
+    return node;
+}
 static simd_float3 Center(const BreachTacticsMap *map,BreachTacticsCell cell,float y) {
     float s=BreachTacticsCellMeters;
     return (simd_float3){map->originX+cell.x*s,cell.level*BreachTacticsLevelMeters+y,map->originZ+cell.z*s};
@@ -75,19 +104,18 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 - (void)panBy:(CGPoint)delta;
 - (void)endPanWithMomentum:(BOOL)momentum;
 - (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p;
-- (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell;
+- (BreachBoardHold)holdAt:(CGPoint)p;
+- (BOOL)showHold:(BreachBoardHold)hold at:(CGPoint)p;
+- (void)hideHold;
 - (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish;
-- (BOOL)showFacingSelectorAt:(BreachTacticsCell)cell unit:(int)unit;
-- (void)hideFacingSelector;
+- (void)commitHeldShot:(BreachBoardHold)hold;
 - (void)commitHeldMoveTo:(BreachTacticsCell)cell unit:(int)unit heading:(BreachTacticsFacing)heading;
 - (void)command:(NSString *)action;
 @end
 
 @implementation BreachTacticsOverlay {
     CGPoint _pressAt, _dragAt;
-    BreachTacticsCell _faceCell;
-    int _faceUnit;
-    BOOL _dragBoard;
+    BOOL _dragBoard, _consumeClick;
     BreachBoardHold _hold;
 }
 - (void)show:(NSDictionary *)values {
@@ -100,6 +128,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     if (self.toolbar) [self addChild:self.toolbar];
 }
 - (void)pointerClick:(CGPoint)at {
+    // Both platforms queue a click after a stationary pointer-up.
+    if (_consumeClick) return;
     CGPoint p=Pixels(at,self.size);
     if (!self.toolbar) [self.mode boardClick:p];
     else if (![self.toolbar activateAt:p] && CGRectContainsPoint(self.toolbar.body,p))
@@ -110,13 +140,14 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _pressAt=_dragAt=Pixels(at,self.size);
     _dragBoard=!self.toolbar || CGRectContainsPoint(self.toolbar.body,_pressAt);
     if (_dragBoard) [self.mode endPanWithMomentum:NO];
-    _faceUnit=_dragBoard ? [self.mode facingUnitAt:_pressAt cell:&_faceCell] : -1;
-    _hold=(BreachBoardHold){.phase=!_dragBoard ? BreachHoldIdle : _faceUnit>=0 ? BreachHoldWaiting : BreachHoldPan};
+    _consumeClick=NO;
+    _hold=_dragBoard ? [self.mode holdAt:_pressAt] : (BreachBoardHold){0};
     [self.toolbar beginAt:_pressAt];
 }
 - (void)advanceHold:(float)dt {
-    if (BreachHoldAdvance(&_hold,dt) && ![self.mode showFacingSelectorAt:_faceCell unit:_faceUnit])
-        _hold.phase=BreachHoldIdle;
+    if (_hold.phase!=BreachHoldWaiting && _hold.phase!=BreachHoldReady) return;
+    if (BreachHoldAdvance(&_hold,dt)) _consumeClick=YES;
+    if (![self.mode showHold:_hold at:_dragAt]) [self pointerCancel];
 }
 - (void)pointerDrag:(CGPoint)at {
     if (!_dragBoard) return;
@@ -125,25 +156,31 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         return;
     }
     CGPoint p=Pixels(at,self.size);
-    BreachHoldDrag(&_hold,(float)hypot(p.x-_pressAt.x,p.y-_pressAt.y));
-    if (_hold.phase==BreachHoldFacing)
-        [self.mode dragFacingFrom:_pressAt to:p cell:_faceCell unit:_faceUnit finish:NO];
-    else if (_hold.phase==BreachHoldPan)
-        [self.mode panBy:CGPointMake(p.x-_dragAt.x,p.y-_dragAt.y)];
+    BreachHoldDrag(&_hold,(float)PointDistance(p,_pressAt));
+    if (_hold.phase==BreachHoldReady && _hold.target<0)
+        [self.mode dragFacingFrom:_pressAt to:p cell:_hold.cell unit:_hold.unit finish:NO];
+    else if (_hold.phase==BreachHoldPan) {
+        [self.mode hideHold];
+        [self.mode panBy:PointSub(p,_dragAt)];
+    }
     _dragAt=p;
 }
 - (void)pointerUp:(CGPoint)at {
-    if (BreachHoldCommits(_hold,PointerInside(at)))
-        [self.mode dragFacingFrom:_pressAt to:Pixels(at,self.size) cell:_faceCell unit:_faceUnit finish:YES];
-    else if (_hold.phase==BreachHoldPan) [self.mode endPanWithMomentum:PointerInside(at)];
+    CGPoint p=Pixels(at,self.size);
+    BreachHoldDrag(&_hold,(float)PointDistance(p,_pressAt));
+    if (BreachHoldCommits(_hold,PointerInside(at))) {
+        if (_hold.target>=0) [self.mode commitHeldShot:_hold];
+        else [self.mode dragFacingFrom:_pressAt to:p cell:_hold.cell unit:_hold.unit finish:YES];
+    } else if (_hold.phase==BreachHoldPan) [self.mode endPanWithMomentum:PointerInside(at)];
     [self clearPointer];
 }
 - (void)clearPointer {
-    _dragBoard=NO; _faceUnit=-1; _hold=(BreachBoardHold){0};
-    [self.mode hideFacingSelector];
+    _dragBoard=NO; _hold=(BreachBoardHold){0};
+    [self.mode hideHold];
     [self.toolbar endPress];
 }
 - (void)pointerCancel {
+    _consumeClick=YES;
     [self.mode endPanWithMomentum:NO];
     [self clearPointer];
 }
@@ -166,7 +203,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     char _tiles[BreachTacticsMaxPath];
     uint8_t _edges[BreachTacticsMaxPath], _sightEdges[BreachTacticsMaxPath];
     BreachDepot *_depot;
-    SCNNode *_board,*_grid,*_objective,*_facingRing,*_facingArrow;
+    SCNNode *_board,*_grid,*_objective,*_holdRing,*_holdFill,*_facingArrow;
     SKLabelNode *_goalHint;
     SCNGeometry *_markGeometry;
     NSMutableSet<NSNumber *> *_litMarks;
@@ -368,14 +405,11 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _facingArrow=[SCNNode nodeWithGeometry:arrowGeometry];
     _facingArrow.hidden=YES; _facingArrow.castsShadow=NO;
     [_board addChildNode:_facingArrow];
-    // Geometry lies on the actual X/Z plane: it becomes an ellipse at an
-    // oblique view and follows both orbit and zoom without a screen overlay.
-    SCNTorus *selector=[SCNTorus torusWithRingRadius:.60f pipeRadius:.031f];
-    selector.ringSegmentCount=40; selector.pipeSegmentCount=6;
-    selector.firstMaterial=Highlight(0xb7fff1);
-    _facingRing=[SCNNode nodeWithGeometry:selector];
-    _facingRing.hidden=YES; _facingRing.castsShadow=NO;
-    [_board addChildNode:_facingRing];
+    _holdRing=HoldArc(.085f,0x405463,10);
+    _holdFill=HoldArc(.05f,0xb7fff1,11);
+    [_holdRing addChildNode:_holdFill];
+    _holdRing.hidden=YES;
+    [_board addChildNode:_holdRing];
 
     SCNTorus *ring=[SCNTorus torusWithRingRadius:.40 pipeRadius:.065];
     ring.ringSegmentCount=32; ring.pipeSegmentCount=6;
@@ -663,7 +697,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     for (int i=0;i<_game.unitCount;i++) if (_game.units[i].hp>0) {
         CGPoint center;
         if (![_refresh projectPoint:_drawAt[i]+(simd_float3){0,_game.units[i].enemy?.42:1.08,0} to:&center]) continue;
-        CGFloat d=hypot(center.x-p.x,center.y-p.y);
+        CGFloat d=PointDistance(center,p);
         if (d<distance) { tapped=i; distance=d; }
     }
     if (tapped<0) return [self cellAt:p into:cell];
@@ -676,29 +710,49 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     BreachTacticsCell cell;
     if ([self pointedCellAt:p into:&cell]) [self previewCell:cell];
 }
-- (int)facingUnitAt:(CGPoint)p cell:(BreachTacticsCell *)cell {
-    if (!_available || [self busy] || _selected<0 || _game.status!=BreachTacticsPlaying) return -1;
-    if (![self pointedCellAt:p into:cell] || BreachTacticsPath(&_game,_selected,*cell,NULL)<=0) return -1;
-    return _selected;
+- (BreachBoardHold)holdAt:(CGPoint)p {
+    BreachTacticsCell cell;
+    if (!_available || [self busy] || _selected<0 || _game.status!=BreachTacticsPlaying ||
+        ![self pointedCellAt:p into:&cell]) return (BreachBoardHold){.phase=BreachHoldPan};
+    return BreachHoldBegin(&_game,_selected,cell);
 }
-- (BOOL)showFacingSelectorAt:(BreachTacticsCell)c unit:(int)unit {
-    if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying ||
-        BreachTacticsPath(&_game,unit,c,NULL)<=0) return NO;
-    _facingRing.simdPosition=Center(&_map,c,.081f);
-    _facingRing.hidden=NO;
-    _facingArrow.hidden=YES;
+- (BOOL)showHold:(BreachBoardHold)hold at:(CGPoint)p {
+    if ([self busy] || hold.unit!=_selected || _game.status!=BreachTacticsPlaying) return NO;
+    // Unproject the finger and the far rim onto the same deck. The short
+    // axis of the tilted ring must clear the finger even at minimum zoom.
+    float plane=hold.cell.level*BreachTacticsLevelMeters+.081f;
+    simd_float3 center,rim;
+    if (!DeckPointAt(_shownCamera,_hud.size,p,plane,&center) ||
+        !DeckPointAt(_shownCamera,_hud.size,PointAdd(p,CGPointMake(0,44)),plane,&rim)) return NO;
+    float radius=fmaxf(.60f,simd_distance(center,rim));
+    _holdRing.simdPosition=center;
+    _holdRing.simdScale=simd_make_float3(radius,radius,radius);
+    _holdRing.simdEulerAngles=(simd_float3){0,atan2f(-_cameraRight.z,_cameraRight.x),0};
+    if (_holdRing.hidden) _holdFill.geometry.firstMaterial.diffuse.contents=Tint(hold.target>=0?0xff8878:0xb7fff1);
+    NSUInteger steps=(NSUInteger)(HoldSegments*BreachHoldProgress(hold));
+    [_holdFill.geometry geometryElementAtIndex:0].primitiveRange=NSMakeRange(0,2*steps);
+    _holdRing.hidden=NO;
     return YES;
 }
-- (void)hideFacingSelector { _facingRing.hidden=YES; _facingArrow.hidden=YES; }
+- (void)hideHold { _holdRing.hidden=YES; _facingArrow.hidden=YES; }
+- (void)commitHeldShot:(BreachBoardHold)hold {
+    if ([self busy] || hold.unit!=_selected || !BreachTacticsCanAttack(&_game,_selected,hold.target)) return;
+    [self clearOrder];
+    _order=TacticsPulse; _target=hold.target;
+    [self command:@"execute"];
+}
 - (void)dragFacingFrom:(CGPoint)start to:(CGPoint)p cell:(BreachTacticsCell)c unit:(int)unit finish:(BOOL)finish {
-    if (![self showFacingSelectorAt:c unit:unit]) return;
+    _facingArrow.hidden=YES;
     const simd_float3 center=Center(&_map,c,0);
     CGPoint o,x,z;
     const BOOL projected=[_refresh projectPoint:center to:&o] &&
         [_refresh projectPoint:center+(simd_float3){1,0,0} to:&x] &&
         [_refresh projectPoint:center+(simd_float3){0,0,1} to:&z];
-    BreachTacticsFacing heading=projected ?
-        BreachFacingFromDrag(p.x-start.x,p.y-start.y,x.x-o.x,x.y-o.y,z.x-o.x,z.y-o.y) : BreachFacingNone;
+    BreachTacticsFacing heading=BreachFacingNone;
+    if (projected) {
+        CGPoint drag=PointSub(p,start), east=PointSub(x,o), south=PointSub(z,o);
+        heading=BreachFacingFromDrag(drag.x,drag.y,east.x,east.y,south.x,south.y);
+    }
     if (finish) {
         [self commitHeldMoveTo:c unit:unit heading:heading];
     } else if (heading!=BreachFacingNone) {
@@ -870,7 +924,6 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (memcmp(&insets,&_lastInsets,sizeof insets)!=0) [self layout];
 #endif
     if (!_available) return;
-    [_hud advanceHold:dt];
     if (actions&InputActionSpace) [self command:_order==TacticsNoOrder?@"end":@"execute"];
     BOOL wasBusy=[self busy];
     _attackTime=fmaxf(0,_attackTime-dt);
@@ -948,6 +1001,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             [self placeCamera];
         }
     }
+    [_hud advanceHold:dt];
     if (wasBusy && ![self busy]) { _refreshHUD=YES; [self highlight]; }
     [self updateHUD];
 }

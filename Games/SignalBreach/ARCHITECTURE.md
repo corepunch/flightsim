@@ -43,11 +43,15 @@ SceneKit animation keys for the incoming and outgoing poses.
 
 Pinch and two-finger twist can be recognized together. Each keeps the
 board point under the gesture's center fixed while zooming or orbiting.
-Taking a second touch cancels any in-progress single-finger order. Hold on a reachable destination to reveal a floor ring; dragging after
-it appears previews a cardinal facing using the current camera projection.
-Release to move. Only arrival applies that facing. A quick swipe pans with
-release momentum and
-resistance past the map bounds. The camera springs back on release; a new
+Taking a second touch cancels any in-progress single-finger order.
+[`BreachHoldBegin`](Game/BreachTacticsGesture.h) checks movement or shot
+eligibility on touch down. [`showHold:at:`](Native/BreachTacticsMode.m)
+projects the pointer onto the deck and fills a mint move ring or coral shot
+ring over 0.34 seconds. Release after the fill to confirm. Dragging after a
+move hold previews arrival facing, while dragging off a shot cancels it.
+Short taps still preview orders. A second target tap or the toolbar can
+confirm a shot. A quick swipe pans with release momentum and resistance
+past the map bounds. The camera springs back on release; a new
 touch, a pinch or a unit selection stops the old coast. Camera gestures
 and order previews never spend AP; enemy turns and cover do not depend on
 presentation facing.

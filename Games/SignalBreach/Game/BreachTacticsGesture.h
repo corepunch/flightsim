@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include "BreachTactics.h"
 
 typedef enum {
     BreachFacingNone=-1, BreachFacingSouth, BreachFacingEast, BreachFacingNorth, BreachFacingWest,
@@ -36,23 +37,43 @@ static inline float BreachCameraFollowBlend(float dt) {
     return isfinite(dt) && dt>0 ? -expm1f(-dt*6.f) : 0;
 }
 
-typedef enum { BreachHoldIdle, BreachHoldWaiting, BreachHoldPan, BreachHoldFacing } BreachHoldPhase;
-typedef struct { BreachHoldPhase phase; float age; } BreachBoardHold;
+typedef enum { BreachHoldIdle, BreachHoldWaiting, BreachHoldPan, BreachHoldReady } BreachHoldPhase;
+typedef struct {
+    BreachHoldPhase phase;
+    float age;
+    int unit, target; // An empty destination has target -1.
+    BreachTacticsCell cell;
+} BreachBoardHold;
+
+static inline BreachBoardHold BreachHoldBegin(const BreachTactics *game,int unit,BreachTacticsCell cell) {
+    const int target=BreachTacticsUnitAt(game,cell);
+    const bool valid=target>=0 ? BreachTacticsCanAttack(game,unit,target) :
+                                BreachTacticsPath(game,unit,cell,NULL)>0;
+    return (BreachBoardHold){.phase=valid ? BreachHoldWaiting : BreachHoldPan,
+                             .unit=unit,.target=target,.cell=cell};
+}
+
+static inline float BreachHoldProgress(BreachBoardHold hold) {
+    if (hold.phase==BreachHoldReady) return 1;
+    return hold.phase==BreachHoldWaiting ? fminf(1,hold.age/.34f) : 0;
+}
 
 static inline bool BreachHoldAdvance(BreachBoardHold *hold,float dt) {
     if (hold->phase!=BreachHoldWaiting || !isfinite(dt) || dt<=0) return false;
     hold->age+=dt;
-    if (hold->age<.34f) return false;
-    hold->phase=BreachHoldFacing;
+    if (BreachHoldProgress(*hold)<1) return false;
+    hold->phase=BreachHoldReady;
     return true;
 }
 
 static inline void BreachHoldDrag(BreachBoardHold *hold,float distance) {
-    if (hold->phase==BreachHoldWaiting && distance>=8) hold->phase=BreachHoldPan;
+    // Only a completed move hold can turn into an arrival-facing drag.
+    if (distance>=8 && (hold->phase==BreachHoldWaiting ||
+                        (hold->phase==BreachHoldReady && hold->target>=0))) hold->phase=BreachHoldPan;
 }
 
 static inline bool BreachHoldCommits(BreachBoardHold hold,bool inside) {
-    return hold.phase==BreachHoldFacing && inside;
+    return hold.phase==BreachHoldReady && inside;
 }
 
 #endif

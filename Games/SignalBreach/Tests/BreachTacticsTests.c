@@ -449,23 +449,49 @@ static void InertialMapPan(void) {
 }
 
 static void HoldToMove(void) {
-    BreachBoardHold hold={.phase=BreachHoldWaiting};
+    BreachTactics game;
+    assert(BreachTacticsInit(&game,&Fixture));
+    BreachBoardHold hold=BreachHoldBegin(&game,0,(BreachTacticsCell){7,7,0});
+    assert(hold.phase==BreachHoldWaiting && hold.target<0 && BreachHoldProgress(hold)==0);
     assert(!BreachHoldCommits(hold,true));
     assert(!BreachHoldAdvance(&hold,.15f));
+    assert(BreachHoldProgress(hold)>0 && BreachHoldProgress(hold)<1);
     BreachHoldDrag(&hold,7.f);
     assert(hold.phase==BreachHoldWaiting);
     assert(BreachHoldAdvance(&hold,.20f));
+    assert(BreachHoldProgress(hold)==1);
     assert(BreachHoldCommits(hold,true) && !BreachHoldCommits(hold,false));
     assert(!BreachHoldAdvance(&hold,.5f));
     BreachHoldDrag(&hold,36.f);
     assert(BreachHoldCommits(hold,true)); // After the ring appears, dragging aims.
 
-    hold=(BreachBoardHold){.phase=BreachHoldWaiting};
+    hold=BreachHoldBegin(&game,0,(BreachTacticsCell){4,7,0});
     BreachHoldDrag(&hold,9);
     assert(!BreachHoldAdvance(&hold,1) && hold.phase==BreachHoldPan);
     assert(!BreachHoldCommits(hold,true)); // A quick swipe pans, even if it then stops.
+    assert(BreachHoldProgress(hold)==0);
     hold=(BreachBoardHold){0};
     assert(!BreachHoldAdvance(&hold,1) && !BreachHoldCommits(hold,true)); // Cancellation / pinch.
+}
+
+static void HoldToShoot(void) {
+    BreachTactics game;
+    assert(BreachTacticsInit(&game,&Fixture));
+    const BreachTacticsCell enemy=game.units[3].cell;
+    assert(BreachHoldBegin(&game,2,game.units[0].cell).phase==BreachHoldPan);
+    assert(BreachHoldBegin(&game,2,game.units[4].cell).phase==BreachHoldPan);
+    assert(BreachHoldBegin(&game,2,(BreachTacticsCell){5,8,0}).phase==BreachHoldPan);
+    BreachBoardHold hold=BreachHoldBegin(&game,2,enemy);
+    assert(hold.unit==2 && hold.target==3);
+    assert(!BreachHoldAdvance(&hold,.17f) && BreachHoldProgress(hold)==.5f);
+    assert(!BreachHoldCommits(hold,true));
+    assert(BreachHoldAdvance(&hold,.17f) && BreachHoldProgress(hold)==1);
+    assert(BreachHoldCommits(hold,true) && !BreachHoldCommits(hold,false));
+    BreachHoldDrag(&hold,8);
+    assert(!BreachHoldCommits(hold,true) && BreachHoldProgress(hold)==0);
+    assert(game.units[2].ap==BreachTacticsMaxAP && game.units[3].hp==3);
+    game.units[2].ap=BreachTacticsAttackCost-1;
+    assert(BreachHoldBegin(&game,2,enemy).phase==BreachHoldPan);
 }
 
 int main(void) {
@@ -481,7 +507,8 @@ int main(void) {
     Gestures();
     InertialMapPan();
     HoldToMove();
+    HoldToShoot();
     ShotCamera();
-    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, hold-to-move, shot camera and all end states passed");
+    puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, move and shot holds, shot camera and all end states passed");
     return 0;
 }
