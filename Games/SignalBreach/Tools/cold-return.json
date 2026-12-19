@@ -22,16 +22,18 @@
   },
   "sectors": [
     {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-8, -3], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
-    {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[-9.2, -24], [2.1, -26], [9.4, -27]], "sign": "intake", "signSize": [3.8, 0.72]},
+    {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[-9.2, -24], [2.1, -26], [9.4, -27]], "sign": "intake", "signSize": [3.8, 0.72], "signAt": [-2.8, 2.64, -14.31]},
     {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.8, -46], [-2.8, -48], [8.5, -47]], "sign": "core", "signSize": [3.7, 0.72]},
     {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-8.5, -68], [0, -70.5], [8.5, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
   ],
   "blocks": [
     {"name": "lock port casing", "rect": [-12.5, 2, -3.3, 12.5], "height": 1.1},
     {"name": "lock starboard casing", "rect": [3.3, 4, 12.5, 12.5], "height": 0.85},
-    {"name": "intake separator", "rect": [-5, -23, -1, -15], "height": 1.35},
+    {"name": "intake separator", "rect": [-5, -23, -1, -15], "height": 1.55},
+    {"name": "bypass elbow casing", "rect": [3.95, -24.4, 9.2, -22.75], "height": 1.05},
+    {"name": "rejoin cover", "rect": [-2.4, -30.3, -0.2, -28.3], "height": 0.85},
     {"name": "strainer housing", "rect": [5.4, -21.5, 8.5, -17.5], "height": 0.85},
-    {"name": "reactor compression stack", "rect": [0.75, -42.25, 4.75, -38.25], "height": 3.35, "reactor": true},
+    {"name": "reactor compression stack", "rect": [0.75, -42.25, 4.75, -38.25], "height": 3.85, "reactor": true},
     {"name": "surge cabinet", "rect": [-9, -42, -6.5, -39], "height": 0.85},
     {"name": "port cradle jaw", "rect": [-9.5, -64.5, -7, -58], "height": 1.45},
     {"name": "starboard cradle jaw", "rect": [5, -64.5, 7.5, -58], "height": 1.1}
@@ -41,6 +43,10 @@
     [-9, -22, -6.5, -16],
     [-0.5, -45, 5.75, -43.5],
     [-2, -65, 2, -61]
+  ],
+  "passages": [
+    {"name": "airlock throat", "interval": [3.95, 10.1], "opening": [-3.23, 3.23], "ribs": [4.1, 7.1, 10.0], "warm": false},
+    {"name": "warm bypass", "interval": [-22.4, -15.0], "opening": [-0.95, 4.12], "ribs": [-21.9, -19.4, -16.3], "warm": true}
   ],
   "fixtures": [
     {"at": [-3.05, 7], "aim": [0.5, 5], "height": 1.08, "warm": false},
@@ -53,7 +59,9 @@
     {"at": [-9, -51], "aim": [-9.4, -54.4], "height": 1.32, "warm": true},
     {"at": [-6.77, -61], "aim": [-3, -62], "height": 1.43, "warm": false},
     {"at": [4.77, -61], "aim": [1.2, -62], "height": 1.08, "warm": false},
-    {"at": [4.1, -74], "aim": [0, -75], "height": 1.32, "warm": true}
+    {"at": [4.1, -74], "aim": [0, -75], "height": 1.32, "warm": true},
+    {"at": [-1.4, -76.7], "aim": [-1.1, -71.6], "height": 1.82, "warm": false, "intensity": 1660, "range": 8.6},
+    {"at": [1.4, -76.7], "aim": [1.1, -71.6], "height": 1.82, "warm": false, "intensity": 1660, "range": 8.6}
   ],
   "bypass": {
     "split": [-3, -12.5],

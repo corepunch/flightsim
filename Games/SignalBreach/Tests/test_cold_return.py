@@ -95,6 +95,34 @@ class ColdReturn(unittest.TestCase):
             self.assertTrue(walk([a,(x,a[1]),(x,z),(x,b[1]),b],titan),x)
         self.assertGreater(route["arms"][1][0],a[0])  # right-pointing intake sign
 
+    def test_sign_leads_to_warm_bypass_and_cover_blocks_crossfire(self):
+        warm,=filter(lambda p:p["warm"],plan["passages"])
+        cool,=filter(lambda p:not p["warm"],plan["passages"])
+        sign,=filter(lambda r:r[0]=="intake",world["signs"])
+        self.assertGreater(sign[3],warm["interval"][1])  # the arrow is visible before the fork
+        self.assertLess(sign[1],warm["opening"][0])     # and points toward the right-hand corridor
+        self.assertGreater(len(warm["ribs"]),2)
+        self.assertGreater(len(cool["ribs"]),2)
+        for passage,hue in ((warm,0xffa564),(cool,0x7dc7ff)):
+            left,right=passage["opening"]
+            loads=[s for s in world["spots"] if left<s[0]<right and s[2] in passage["ribs"]]
+            self.assertEqual(len(loads),len(passage["ribs"]))
+            self.assertTrue(all(s[6]==hue and abs(s[0]-s[3])>=1.8 and s[2]>s[5] for s in loads))
+        # The rejoin shelter blocks fire down one diagonal but permits a
+        # radius-checked flank on either arm of the intake.
+        attacker=(-4.4,-29.4)
+        refuge=(.5,-29.4)
+        self.assertTrue(blocked(attacker,refuge,0))
+        self.assertFalse(blocked(refuge,refuge,.48))
+        for x,z in plan["bypass"]["arms"]:
+            self.assertTrue(reachable((x,z),refuge,.48))
+        exit_z=plan["sectors"][-1]["gate"][2]
+        pool=[s for s in world["spots"] if s[2]<exit_z<s[5] and s[7]>=1500]
+        self.assertEqual(len(pool),2)
+        shadow_lights=[world["spots"][i] for i in world["shadowSpots"]]
+        self.assertEqual(len(shadow_lights),2)
+        self.assertEqual({s[6] for s in shadow_lights},{0xffa564,0x7dc7ff})
+
     def test_art_envelope_signs_and_grate_voids(self):
         self.assertLess(len(world["art"]),768)
         self.assertGreater(max(row[5] for row in world["art"] if row[1]=="drum"),3)

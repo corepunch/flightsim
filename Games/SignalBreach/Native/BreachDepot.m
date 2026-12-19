@@ -462,6 +462,10 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
             simd_float3 a={f[0],f[1],f[2]}, b={f[3],f[4],f[5]};
             if (!simd_all(a<b)) return NO;
             [batch boxAt:(a+b)*.5f size:b-a];
+        } else if ([shape isEqualToString:@"slope"]) {
+            if (!StudyNumbers(row,2,7,f) || f[3]<=0 || f[4]<=0 || f[5]<=0) return NO;
+            [batch boxAt:(simd_float3){f[0],f[1],f[2]} size:(simd_float3){f[3],f[4],f[5]}
+                rotation:simd_quaternion(f[6],(simd_float3){0,0,1})];
         } else if ([shape isEqualToString:@"pipe"]) {
             if (!StudyNumbers(row,2,7,f) || f[6]<=0) return NO;
             simd_float3 points[]={{f[0],f[1],f[2]},{f[3],f[4],f[5]}};
@@ -490,13 +494,23 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         material.multiply.contents=nil;
         [root addChildNode:[batches[key] nodeWithMaterial:material]];
     }
-    for (id row in spots) {
+    NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
+    if (shadowSpots.count>2) return NO;
+    for (NSUInteger i=0;i<spots.count;++i) {
         float f[9];
-        if (!StudyNumbers(row,0,9,f) || f[6]<0 || f[6]>0xffffff || f[7]<=0 || f[8]<=0) return NO;
+        if (!StudyNumbers(spots[i],0,9,f) || f[6]<0 || f[6]>0xffffff || f[7]<=0 || f[8]<=0) return NO;
         SCNNode *fixture=DepotLight(root,SCNLightTypeSpot,(uint32_t)f[6],f[7],
                                     (simd_float3){f[0],f[1],f[2]},(simd_float3){0,0,0},f[8]);
         fixture.light.spotInnerAngle=33;
         fixture.light.spotOuterAngle=76;
+        if ([shadowSpots containsObject:@(i)]) {
+            fixture.light.castsShadow=YES;
+            fixture.light.shadowMapSize=CGSizeMake(512,512);
+            fixture.light.shadowSampleCount=4;
+            fixture.light.shadowRadius=1.6;
+            fixture.light.zNear=.17;
+            fixture.light.zFar=f[8]+.5;
+        }
         [fixture simdLookAt:(simd_float3){f[3],f[4],f[5]}];
     }
     for (id row in signs) {

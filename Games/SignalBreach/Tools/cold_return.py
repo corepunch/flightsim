@@ -9,7 +9,7 @@ PLAN = Path(__file__).with_name("cold-return.json")
 def expand(plan):
     """Emit the geometry, collision and lighting for the same authored world."""
     mats = plan["materials"]
-    art, solid, spots, signs = [], [], [], []
+    art, solid, spots, signs, shadow_spots = [], [], [], [], []
     def box(role, rect, low, high, collide=False, fit=False):
         x,z,X,Z = rect
         if not (x < X and z < Z and low < high):
@@ -22,6 +22,13 @@ def expand(plan):
 
     def screen(x,y,z,w,h,side,cell):
         art.append(["industrial/service-panels","screen",x,y,z,w,h,side,cell])
+
+    def slope(role, x, y, z, w, h, depth, angle):
+        art.append([mats[role], "slope", x,y,z,w,h,depth,angle])
+
+    def aimed(x, y, z, tx, tz, warm, intensity, distance, shadows=False):
+        if shadows: shadow_spots.append(len(spots))
+        spots.append([x,y,z,tx,.03,tz,0xffa564 if warm else 0x7dc7ff,intensity,distance])
 
     def drum(role, x, z, low, high, r):
         art.append([mats[role], "drum", x,low,z,high,r])
@@ -81,7 +88,51 @@ def expand(plan):
             box("orange",(x,z-.44,x+.38,z+.44),.35,3.06)
             box("coolLamp",(x+.07,z+.43,x+.30,z+.465),.88,1.47,fit=True)
         box("rib",(a-.40,z-.27,b+.40,z+.24),3.02,3.26)
-        signs.append([sector["sign"], (a+b)/2, 3.13,z+.277,*sector["signSize"]])
+        at=sector.get("signAt",[(a+b)/2,3.13,z+.277])
+        w,h=sector["signSize"]
+        if "signAt" in sector:
+            x,y,t=at
+            box("rib",(x-w*.54,t-.24,x+w*.54,t-.018),y-h*.6,y+h*.6)
+            for u in (-w*.45,w*.45):
+                box("trim",(x+u-.09,t-.22,x+u+.09,t-.12),1.48,y)
+        signs.append([sector["sign"],*at,w,h])
+
+    for passage in plan["passages"]:
+        a,b=passage["opening"]
+        far,near=passage["interval"]
+        warm=passage["warm"]
+        lamp="warmLamp" if warm else "coolLamp"
+        # Rails and toe lights mark direction. Partial shoulders are cut away
+        # on the camera side so actors remain visible under successive frames.
+        for x in (a+.28,b-.30):
+            box("warning",(x-.09,far,x+.09,near),0,.017)
+            for t in range(math.ceil(far), math.floor(near)):
+                box(lamp,(x-.045,t-.20,x+.045,t+.20),.018,.043,fit=True)
+        for i,z in enumerate(passage["ribs"]):
+            full=i==0
+            box("rib",(a-.20,z-.20,a+.20,z+.20),0,2.29)
+            box("bulkhead",(b-.20,z-.20,b+.20,z+.20),0,1.52 if not full else 2.29)
+            slope("trim",a+.38,2.55,z,.97,.31,.40,.73)
+            if full: slope("trim",b-.38,2.55,z,.97,.31,.40,-.73)
+            box("bulkhead",(a+.63,z-.20,(b-.63) if full else a+1.30,z+.20),2.77,3.06)
+            # Structural legs match the low sweep. Shoulders and braces do not block underneath.
+            for x in (a,b): solid.append([x-.20,0,z-.20,x+.20,1.52,z+.20])
+            if i%2==0:
+                box(lamp,(a+.67,z-.171,a+1.22,z+.171),2.69,2.77,fit=True)
+                aimed(a+.98,2.63,z,b-.64,max(far-.1,z-2.0),warm,1070 if warm else 890,6.4,shadows=warm and i==0)
+            else:
+                # The opposite wash is lower and grounded on the short camera-side pillar.
+                slope("trim",b-.19,1.52,z,.57,.17,.33,-.60)
+                box(lamp,(b-.48,z-.145,b-.22,z+.145),1.37,1.47,fit=True)
+                aimed(b-.39,1.32,z,a+1.0,max(far-.1,z-2.0),warm,980 if warm else 790,5.7)
+        for x,y,r in ((a+.07,1.91,.123),(a+.32,2.76,.112),(a+.67,2.88,.085)):
+            pipe("trim",(x,y,far),(x,y,near),r)
+            for z in passage["ribs"]:
+                pipe("grate",(x,y,z-.1),(x,y,z+.1),r+.028)
+        if warm:
+            for z in (far+.3,near-.35):
+                pipe("orange",(a+.54,1.38,z),(a+.54,2.1,z+.02),.135)
+                pipe("orange",(a+.54,2.1,z+.02),(a+.54,2.44,z+.34),.135)
 
     for block in plan["blocks"]:
         a,z,b,Z=block["rect"]
@@ -96,6 +147,14 @@ def expand(plan):
             for y in (.63,1.32,2.13,h-.16):
                 drum("trim",x,t,y,y+.12,r*.94)
             drum("coolLamp",x,t,h,h+.13,r*.62)
+            tube_r=.105
+            for k in (-1,1):
+                u=x+k*r*.73
+                pipe("trim",(u,.53,Z+.02),(u,1.30,Z-.3),tube_r)
+                pipe("trim",(u,1.30,Z-.3),(u,h-.25,Z-.65),tube_r)
+                ring=r*.88
+                box("coolLamp",(u-.15,t+ring-.02,u+.15,t+ring+.065),h-.71,h-.34,fit=True)
+            aimed(x-1.6,2.40,Z+.40,x-3.85,Z+3.8,False,1280,8.2,shadows=True)
             for k in (-1,1):
                 pipe("trim",(x+k*r*.88,1.03,t+.6),(x+k*r*.88,2.7,t+.60),.145)
                 pipe("orange",(x+k*r*.88,1.03,t+.6),(x+k*r*.88,1.03,t+1.82),.14)
@@ -119,16 +178,23 @@ def expand(plan):
         warm=f["warm"]; role="warmLamp" if warm else "coolLamp"
         box("trim",(x-.36,z-.36,x+.36,z+.36),h-.116,h-.04)
         box(role,(x-.26,z-.18,x+.26,z+.18),h-.04,h+.015,fit=True)
-        spots.append([x,h+.14,z,tx,.03,tz,0xffa564 if warm else 0x7dc7ff,
-                      760 if warm else 930,7.8])
+        aimed(x,h+.14,z,tx,tz,warm,f.get("intensity",760 if warm else 930),f.get("range",7.8))
     # Extraction steps and a cyan receiving pad are distinct from the gate threshold.
     x,z=plan["extraction"]
     box("tread",(x-1.6,z-.77,x+1.6,z+.77),0,.028)
+    # Backlit shutter and light wells are visible from the final advance; no
+    # obstruction is added between the player, threshold and extraction pad.
+    box("rib",(x-2.78,F+.01,x+2.78,F+.26),.11,2.64)
+    box("trim",(x-1.52,F+.25,x+1.52,F+.38),.15,2.22)
+    for k in (-1,1):
+        a=x+1.66*k
+        box("coolLamp",(a-.10,F+.29,a+.10,F+.40),.26,2.42,fit=True)
+        box("orange",(a+k*.30-.14,F+.17,a+k*.30+.14,F+.45),.10,2.62)
     for a in (x-1.63,x+1.47):
         box("coolLamp",(a,z-.67,a+.16,z+.67),.028,.06,fit=True)
     return {"schema":1,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
-            "art":art,"solids":solid,"spots":spots,"signs":signs}
+            "art":art,"solids":solid,"spots":spots,"shadowSpots":shadow_spots,"signs":signs}
 
 
 def load():
