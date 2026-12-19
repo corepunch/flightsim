@@ -1,0 +1,9 @@
+file,kind,outer,opening,trades,sign
+soap,shop,4:2:508:254,12:28:204:213,market|supermarket,
+boxed,shop,4:2:508:254,19:68:183:231,bakery|pastry,
+radio,shop,4:2:508:254,16:60:188:228,electronics|repair,
+lane,shop,4:2:508:254,16:64:196:228,clothes,
+vacant,shop,4:2:508:254,14:68:382:235,real estate,
+owl,shop,4:2:508:254,16:57:184:228,bar|pub,
+cuts,shop,4:2:508:254,16:60:296:228,hairdresser|barber,
+lock,shop,4:2:508:254,19:85:191:240,bar|pub,

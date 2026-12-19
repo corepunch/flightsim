@@ -33,7 +33,7 @@ for row in street:
 
 facades = catalog['facades']
 fits = packer['records'](sheets/'fits.csv')
-assert len(facades)==len(fits)==32
+assert len(facades)==len(fits)
 assert catalog['choices'] == packer['selections'](facades)
 choices = {item['use']:item['names'] for item in catalog['choices']}
 assert len(choices)==len(catalog['choices'])
@@ -41,7 +41,7 @@ assert set(choices)=={'poor','mid','rich','industrial','stucco','office','modern
                      'tower','apartments','brick','hotel'}
 assert all(names and len(set(names))==len(names) for names in choices.values())
 assert set().union(*choices.values()) == {f['name'] for f in facades}
-assert {f['family'] for f in facades if 'family' in f} == {'poor','mid','rich','industrial'}
+assert {f['family'] for f in facades if 'family' in f} == {'poor','mid','rich','industrial','photo'}
 
 for entry in facades+catalog['bays']+catalog['panels']:
     path = architecture/(entry['name']+'.jpg')
@@ -65,10 +65,11 @@ def check_sheet(name, columns, rows, entries, size=(1024,1024)):
                 assert max(ImageStat.Stat(diff).mean)<3, entry
 
 
-for family in ('poor','mid','rich','industrial'):
+for family in ('poor','mid','rich','industrial','photo'):
     group = [f for f in facades if f['family']==family]
     check_sheet(family,4,2,group)
-    assert choices[family]==[f['name'] for f in group]
+    if family in choices:
+        assert choices[family]==[f['name'] for f in group]
 for row,fit in zip(fits,facades):
     assert fit['name']==row['name']+'-facade' and fit['family']==row['family']
     cols,rows = fit['columns'],fit['rows']
@@ -85,10 +86,12 @@ assert all(p['size']==[256,256] for p in catalog['panels'])
 bays = []
 signs = set()
 trades = set()
-for name,cols,rows in [('street',2,4),('shops',4,8),('narrow',4,4),('wide',4,4)]:
+for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024)),
+                             ('narrow',4,4,(1024,1024)),('wide',4,4,(2048,1024)),
+                             ('fronts',4,2,(2048,512)),('docks',2,2,(1024,512))]:
     records = packer['records'](sheets/(name+'.csv'))
     entries = catalog['bays'][len(bays):len(bays)+cols*rows]
-    check_sheet(name,cols,rows,entries,(2048 if name=='wide' else 1024,1024))
+    check_sheet(name,cols,rows,entries,size)
     assert len(records)==len(entries)
     for row,entry in zip(records,entries):
         if entry['kind']=='shop':

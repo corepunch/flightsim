@@ -5,13 +5,14 @@ import simd
 /// from the top left of one cell, with equal margins on both sides.
 struct FacadeFit: Decodable {
     enum Family: String, Decodable {
-        case poor, mid, rich, industrial
+        case poor, mid, rich, industrial, photo
 
         // Two rows of eight window variants per family in panes.jpg.
+        // Photo finishes borrow the mid row when a repeated bay swaps its sash.
         var firstWindow: Int {
             switch self {
             case .poor: return 0
-            case .mid: return 16
+            case .mid, .photo: return 16
             case .rich: return 32
             case .industrial: return 48
             }

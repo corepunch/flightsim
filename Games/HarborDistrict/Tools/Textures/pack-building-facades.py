@@ -33,13 +33,13 @@ def selections(facades):
     groups = {family:[f['name'] for f in facades if f['family']==family]
               for family in ('poor','mid','rich','industrial')}
     finishes = {
-        'stucco': 'cream inlay pebble loggia limestone whitewash',
-        'office': 'buff ribbon ivory granite blinds jade concrete azure inlay',
-        'modern': 'azure ribbon blinds granite inlay concrete jade oxide',
+        'stucco': 'cream inlay pebble loggia limestone whitewash stained cracked',
+        'office': 'buff ribbon ivory granite blinds jade concrete azure inlay punched ledger clerestory shaft',
+        'modern': 'azure ribbon blinds granite inlay concrete jade oxide punched ledger',
         'historic': 'dock buff claret limestone ivory alabaster court',
-        'tower': 'ivory blinds ribbon dock buff limestone jade inlay alabaster azure granite',
-        'apartments': 'gallery loggia terrace balcony pebble slate court ochre whitewash oxide concrete',
-        'brick': 'dock terrace court claret slate gallery ochre balcony',
+        'tower': 'ivory blinds ribbon dock buff limestone jade inlay alabaster azure granite shaft',
+        'apartments': 'gallery loggia terrace balcony pebble slate court ochre whitewash oxide concrete stained cracked course pier',
+        'brick': 'dock terrace court claret slate gallery ochre balcony course pier',
     }
     finishes['hotel'] = finishes['tower'] + ' cream claret'
     groups.update({key:[name+'-facade' for name in names.split()] for key,names in finishes.items()})
@@ -104,8 +104,9 @@ def wall_panels(output, source):
     # Measurements use a 128 px reference square for the full source image.
     for row in records(tools/'urban-street.csv'):
         name = row['file']
-        if source:
-            with Image.open(source/(name+'.png')) as image:
+        src_path = source/(name+'.png') if source else None
+        if src_path is not None and src_path.exists():
+            with Image.open(src_path) as image:
                 box = tuple(int(v)*image.size[i%2]/128 for i,v in enumerate(row['outer'].split(':')))
                 panel = image.convert('RGB').resize((256,256),Image.Resampling.LANCZOS,box=box)
                 save(panel,output,name)

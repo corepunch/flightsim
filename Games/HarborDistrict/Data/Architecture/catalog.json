@@ -31,7 +31,15 @@
     {"name": "curtain-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.125, "head": 0.140625, "sill": 0.859375, "windowPixels": [96, 92], "family": "industrial", "source": "industrial.png"},
     {"name": "graphite-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.125, "head": 0.140625, "sill": 0.859375, "windowPixels": [96, 92], "family": "industrial", "source": "industrial.png"},
     {"name": "foundry-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.125, "head": 0.15625, "sill": 0.84375, "windowPixels": [96, 88], "family": "industrial", "source": "industrial.png"},
-    {"name": "casting-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.125, "head": 0.1328125, "sill": 0.8671875, "windowPixels": [96, 94], "family": "industrial", "source": "industrial.png"}
+    {"name": "casting-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.125, "head": 0.1328125, "sill": 0.8671875, "windowPixels": [96, 94], "family": "industrial", "source": "industrial.png"},
+    {"name": "stained-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.234375, "head": 0.1328125, "sill": 0.8671875, "windowPixels": [68, 94], "family": "photo", "source": "photo.png"},
+    {"name": "cracked-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.234375, "head": 0.1328125, "sill": 0.8671875, "windowPixels": [68, 94], "family": "photo", "source": "photo.png"},
+    {"name": "punched-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.234375, "head": 0.1953125, "sill": 0.8046875, "windowPixels": [68, 78], "family": "photo", "source": "photo.png"},
+    {"name": "ledger-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.234375, "head": 0.1953125, "sill": 0.8046875, "windowPixels": [68, 78], "family": "photo", "source": "photo.png"},
+    {"name": "clerestory-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.234375, "head": 0.1953125, "sill": 0.8046875, "windowPixels": [68, 78], "family": "photo", "source": "photo.png"},
+    {"name": "course-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.21875, "head": 0.171875, "sill": 0.828125, "windowPixels": [72, 84], "family": "photo", "source": "photo.png"},
+    {"name": "pier-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.21875, "head": 0.2109375, "sill": 0.7890625, "windowPixels": [72, 74], "family": "photo", "source": "photo.png"},
+    {"name": "shaft-facade", "size": [256, 512], "quality": 96, "columns": 2, "rows": 4, "left": 0.1953125, "head": 0.2578125, "sill": 0.7421875, "windowPixels": [78, 62], "family": "photo", "source": "photo.png"}
   ],
   "bays": [
     {"name": "market", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [55, 68, 368, 216], "frame": [40, 7, 384, 254], "trades": ["market", "supermarket"], "source": "street.png"},
@@ -105,13 +113,31 @@
     {"name": "wexlers", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [112, 81, 474, 222], "frame": [95, 2, 490, 255], "trades": ["clothes", "second hand"], "sign": {"collection": 2, "row": 4}, "source": "wide.png"},
     {"name": "blueplate", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [21, 84, 404, 203], "frame": [5, 2, 420, 255], "trades": ["diner", "restaurant"], "sign": {"collection": 0, "row": 13}, "source": "wide.png"},
     {"name": "subcity", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [19, 92, 229, 177], "frame": [2, 2, 245, 255], "trades": ["sandwich", "deli"], "sign": {"collection": 5, "row": 13}, "source": "wide.png"},
-    {"name": "pats", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [254, 95, 321, 184], "frame": [238, 2, 337, 255], "trades": ["pub", "bar"], "sign": {"collection": 5, "row": 8}, "source": "wide.png"}
+    {"name": "pats", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [254, 95, 321, 184], "frame": [238, 2, 337, 255], "trades": ["pub", "bar"], "sign": {"collection": 5, "row": 8}, "source": "wide.png"},
+    {"name": "soap", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [12, 28, 204, 213], "frame": [4, 2, 508, 254], "trades": ["market", "supermarket"], "source": "fronts.png"},
+    {"name": "boxed", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [19, 68, 183, 231], "frame": [4, 2, 508, 254], "trades": ["bakery", "pastry"], "source": "fronts.png"},
+    {"name": "radio", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [16, 60, 188, 228], "frame": [4, 2, 508, 254], "trades": ["electronics", "repair"], "source": "fronts.png"},
+    {"name": "lane", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [16, 64, 196, 228], "frame": [4, 2, 508, 254], "trades": ["clothes"], "source": "fronts.png"},
+    {"name": "vacant", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [14, 68, 382, 235], "frame": [4, 2, 508, 254], "trades": ["real estate"], "source": "fronts.png"},
+    {"name": "owl", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [16, 57, 184, 228], "frame": [4, 2, 508, 254], "trades": ["bar", "pub"], "source": "fronts.png"},
+    {"name": "cuts", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [16, 60, 296, 228], "frame": [4, 2, 508, 254], "trades": ["hairdresser", "barber"], "source": "fronts.png"},
+    {"name": "lock", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [19, 85, 191, 240], "frame": [4, 2, 508, 254], "trades": ["bar", "pub"], "source": "fronts.png"},
+    {"name": "roller", "size": [512, 256], "quality": 96, "kind": "shutter", "opening": [32, 25, 480, 224], "source": "docks.png"},
+    {"name": "bluebay", "size": [512, 256], "quality": 96, "kind": "shutter", "opening": [28, 50, 356, 228], "source": "docks.png"},
+    {"name": "greenbay", "size": [512, 256], "quality": 96, "kind": "shutter", "opening": [24, 89, 384, 238], "source": "docks.png"},
+    {"name": "rusted", "size": [512, 256], "quality": 96, "kind": "shutter", "opening": [20, 28, 492, 235], "source": "docks.png"}
   ],
   "panels": [
     {"name": "building_modern_side", "size": [256, 256], "quality": 96, "kind": "panel"},
     {"name": "building_side4", "size": [256, 256], "quality": 96, "kind": "panel"},
     {"name": "building_side6", "size": [256, 256], "quality": 96, "kind": "panel"},
-    {"name": "wall_steel_corrugated_2tone", "size": [256, 256], "quality": 96, "kind": "panel"}
+    {"name": "wall_steel_corrugated_2tone", "size": [256, 256], "quality": 96, "kind": "panel"},
+    {"name": "photo_brick", "size": [256, 256], "quality": 96, "kind": "panel"},
+    {"name": "photo_tan", "size": [256, 256], "quality": 96, "kind": "panel"},
+    {"name": "photo_concrete", "size": [256, 256], "quality": 96, "kind": "panel"},
+    {"name": "photo_stucco", "size": [256, 256], "quality": 96, "kind": "panel"},
+    {"name": "photo_stone", "size": [256, 256], "quality": 96, "kind": "panel"},
+    {"name": "photo_corrugated", "size": [256, 256], "quality": 96, "kind": "panel"}
   ],
   "shared": [
     {"name": "concrete_floor_02", "size": [512, 512], "quality": 90, "loadedSize": [256, 256]},
@@ -129,13 +155,13 @@
     {"use": "mid", "names": ["terrace-facade", "buff-facade", "claret-facade", "cream-facade", "blinds-facade", "balcony-facade", "court-facade", "inlay-facade"]},
     {"use": "rich", "names": ["ivory-facade", "azure-facade", "jade-facade", "dock-facade", "ribbon-facade", "alabaster-facade", "granite-facade", "limestone-facade"]},
     {"use": "industrial", "names": ["mill-facade", "works-facade", "quay-facade", "steel-facade", "curtain-facade", "graphite-facade", "foundry-facade", "casting-facade"]},
-    {"use": "stucco", "names": ["cream-facade", "inlay-facade", "pebble-facade", "loggia-facade", "limestone-facade", "whitewash-facade"]},
-    {"use": "office", "names": ["buff-facade", "ribbon-facade", "ivory-facade", "granite-facade", "blinds-facade", "jade-facade", "concrete-facade", "azure-facade", "inlay-facade"]},
-    {"use": "modern", "names": ["azure-facade", "ribbon-facade", "blinds-facade", "granite-facade", "inlay-facade", "concrete-facade", "jade-facade", "oxide-facade"]},
+    {"use": "stucco", "names": ["cream-facade", "inlay-facade", "pebble-facade", "loggia-facade", "limestone-facade", "whitewash-facade", "stained-facade", "cracked-facade"]},
+    {"use": "office", "names": ["buff-facade", "ribbon-facade", "ivory-facade", "granite-facade", "blinds-facade", "jade-facade", "concrete-facade", "azure-facade", "inlay-facade", "punched-facade", "ledger-facade", "clerestory-facade", "shaft-facade"]},
+    {"use": "modern", "names": ["azure-facade", "ribbon-facade", "blinds-facade", "granite-facade", "inlay-facade", "concrete-facade", "jade-facade", "oxide-facade", "punched-facade", "ledger-facade"]},
     {"use": "historic", "names": ["dock-facade", "buff-facade", "claret-facade", "limestone-facade", "ivory-facade", "alabaster-facade", "court-facade"]},
-    {"use": "tower", "names": ["ivory-facade", "blinds-facade", "ribbon-facade", "dock-facade", "buff-facade", "limestone-facade", "jade-facade", "inlay-facade", "alabaster-facade", "azure-facade", "granite-facade"]},
-    {"use": "apartments", "names": ["gallery-facade", "loggia-facade", "terrace-facade", "balcony-facade", "pebble-facade", "slate-facade", "court-facade", "ochre-facade", "whitewash-facade", "oxide-facade", "concrete-facade"]},
-    {"use": "brick", "names": ["dock-facade", "terrace-facade", "court-facade", "claret-facade", "slate-facade", "gallery-facade", "ochre-facade", "balcony-facade"]},
-    {"use": "hotel", "names": ["ivory-facade", "blinds-facade", "ribbon-facade", "dock-facade", "buff-facade", "limestone-facade", "jade-facade", "inlay-facade", "alabaster-facade", "azure-facade", "granite-facade", "cream-facade", "claret-facade"]}
+    {"use": "tower", "names": ["ivory-facade", "blinds-facade", "ribbon-facade", "dock-facade", "buff-facade", "limestone-facade", "jade-facade", "inlay-facade", "alabaster-facade", "azure-facade", "granite-facade", "shaft-facade"]},
+    {"use": "apartments", "names": ["gallery-facade", "loggia-facade", "terrace-facade", "balcony-facade", "pebble-facade", "slate-facade", "court-facade", "ochre-facade", "whitewash-facade", "oxide-facade", "concrete-facade", "stained-facade", "cracked-facade", "course-facade", "pier-facade"]},
+    {"use": "brick", "names": ["dock-facade", "terrace-facade", "court-facade", "claret-facade", "slate-facade", "gallery-facade", "ochre-facade", "balcony-facade", "course-facade", "pier-facade"]},
+    {"use": "hotel", "names": ["ivory-facade", "blinds-facade", "ribbon-facade", "dock-facade", "buff-facade", "limestone-facade", "jade-facade", "inlay-facade", "alabaster-facade", "azure-facade", "granite-facade", "shaft-facade", "cream-facade", "claret-facade"]}
   ]
 }

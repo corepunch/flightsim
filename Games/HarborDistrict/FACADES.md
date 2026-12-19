@@ -69,10 +69,9 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 
 ## Harbor District building sheets
 
-The game uses [nine masters](Art/BuildingSheets) made with OpenAI image
-generation. The four upper-floor sheets each contain eight façades in
+The game uses the [building sheets](Art/BuildingSheets). The upper-floor sheets each contain eight façades in
 four columns and two rows. The 8 × 8 window sheet devotes two rows each
-to poor, mid, rich and industrial buildings, in that order.
+to poor, mid, rich and industrial buildings, in that order. Photo finishes borrow that mid row when a repeated bay swaps its sash.
 
 | Ground-floor sheet | Grid | Cell size | Use |
 | --- | --- | --- | --- |
@@ -80,6 +79,10 @@ to poor, mid, rich and industrial buildings, in that order.
 | [Shops](Art/BuildingSheets/shops.png) | 4 × 8 | 256 × 128 | Blank fascias for separate signs |
 | [Narrow](Art/BuildingSheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide |
 | [Wide](Art/BuildingSheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide |
+| [Fronts](Art/BuildingSheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs with the name painted on the fascia |
+| [Docks](Art/BuildingSheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
+
+[photo.png](Art/BuildingSheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Generated walls still repeat that bay. A church, a civic front and a full tower plate are one composition rather than a repeating cell, so they are not in the catalogue. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
 
 The [importer](Tools/Textures/import-building-sheets.py) takes the raw
 images in poor, mid, rich, industrial, street, windows, shops, narrow and

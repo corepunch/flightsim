@@ -15,7 +15,7 @@ def rows(path):
 
 def check_photos():
     names = set()
-    for name in ('street','shops','narrow','wide'):
+    for name in ('street','shops','narrow','wide','fronts','docks'):
         source = 'ground-floors' if name=='street' else name
         raw = rows(tools/(source+'.csv'))
         cells = rows(sheets/(name+'.csv'))

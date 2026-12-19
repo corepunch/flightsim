@@ -55,6 +55,14 @@ fragments = {
     'graphite-facade': 'ead47cfc2a2eab80b70f10a7adbba30d',
     'foundry-facade': '20d85d02d4f09158f960d4ca600def46',
     'casting-facade': '2c15ab2eb43eff202843a235ad554124',
+    'stained-facade': '7e0ac39785fa0eacd7ad295d5eb26e17',
+    'cracked-facade': 'd23e2bbcf3c642fab0c8994bb7085739',
+    'punched-facade': '9d9069da733a77c24881c557fc01b2e4',
+    'ledger-facade': '59e20409c5f62f5d2ee9502a5f819f1a',
+    'clerestory-facade': 'ae58c16465ec72ff3ee93c4b6060d2f1',
+    'course-facade': 'df84b2f7e9a921e00325d1edeaf24374',
+    'pier-facade': 'f1f494334c7636f02e6a0798e9473a69',
+    'shaft-facade': 'e265b20abb09ffdd44dc5f9aa0c47109',
 }
 catalog = json.loads((folder/'catalog.json').read_text())
 assert {f['name'] for f in catalog['facades'] if 'family' in f} == set(fragments)
