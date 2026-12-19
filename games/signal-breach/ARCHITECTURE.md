@@ -10,6 +10,14 @@ The iOS app icon comes from the [AppIcon asset set](Art/Assets.xcassets/AppIcon.
 `make ios-simulator GAME=signal-breach` compiles it into the app's asset catalog
 and emits the iPhone icon PNG.
 
+## Marine studies
+
+[`model()`](Art/marines/marines.py) creates standalone suit studies with
+the [robot USDZ exporter](Tools/enemy_mesh.py). Each suit has one 256 × 256
+diffuse atlas and 15 rigid joints. [`review()`](Art/marines/review.py) imports
+the exports into Blender for matching front, overhead and wireframe views.
+The game continues to load the [animated soldier](Models/README.md#usdz-export-for-the-soldier).
+
 ## Depot service fixtures
 
 The [BSP plugin](../../plugins/bsp) is linked through [game.json](game.json).
