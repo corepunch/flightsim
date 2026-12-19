@@ -17,10 +17,10 @@ header=(GAME/"Game/BreachRules.h").read_text()
 titan=float(re.search(r'\[BreachTitanKind\] = \{"[^"]+", ([\d.]+)f',rules)[1])
 
 
-def blocked(a,b,radius):
+def blocked(a,b,radius,barriers=()):
     # The checked solids are the same six coordinates consumed by BreachCollision;
     # all actor and weapon tests slice at .18m, excluding the reference floor.
-    for x,y,z,X,Y,Z in world["solids"]:
+    for x,y,z,X,Y,Z in (*world["solids"],*barriers):
         if not y <= .18 <= Y: continue
         enter,leave=0,1
         for p,q,lo,hi in zip(a,b,(x-radius,z-radius),(X+radius,Z+radius)):
@@ -55,73 +55,118 @@ def nav_corners(radius):
     return points
 
 
-def reachable(start,goal,radius):
+def reachable(start,goal,radius,barriers=()):
     points=[start,goal,*nav_corners(radius)]
     todo,visited=[0],{0}
     while todo:
         i=todo.pop()
         for j,q in enumerate(points):
-            if j in visited or blocked(points[i],q,radius): continue
+            if j in visited or blocked(points[i],q,radius,barriers): continue
             if j==1: return True
             todo.append(j);visited.add(j)
     return False
 
 
 class ColdReturn(unittest.TestCase):
-    def test_native_four_sector_contract(self):
-        scale=float(re.search(r'#define BreachGridMeters ([.\d]+)f',header)[1])
-        def define(name):
-            return float(re.search(fr'#define {name} \(?([-.\d]+)',rules)[1])
-        def starts(name):
-            return float(re.search(fr'#define {name} \(?([-.\d]+)',header)[1])
-        self.assertEqual(plan["arrival"],[starts("BreachStartX"),starts("BreachStartZ")])
-        ends=[int(x) for x in re.findall(r'(?:SpillwayExit|PumpExit|FoundryExit|LiftExit) = (-?\d+)',rules)]
-        section=rules.split("const BreachSector BreachSectors",1)[1].split("};",1)[0]
-        for i,row in enumerate(section.splitlines()[1:]):
-            a,b,z=plan["sectors"][i]["gate"]
-            self.assertEqual([a,b,z],[scale*define(f"Gate{i}Left"),scale*define(f"Gate{i}Right"),scale*ends[i]])
-            spawns=[[float(v.rstrip("f")) for v in pair] for pair in re.findall(r'\{(-?[\d.]+f?),\s*(-?[\d.]+f?)\}',row)]
-            self.assertEqual(spawns,plan["sectors"][i]["spawns"])
-        self.assertLess(plan["extraction"][1],plan["sectors"][-1]["gate"][2]-.48)
+    def test_native_route_requires_finite_gate_planes_and_reversed_middle_leg(self):
+        route=world["route"]
+        gates=route["gates"]
+        self.assertEqual(len(gates),4)
+        self.assertEqual([g[2:4] for g in gates],[[0,-1],[0,1],[0,1],[0,-1]])
+        self.assertGreater(gates[2][1]-gates[1][1],18)
+        self.assertGreater(gates[2][0]-gates[0][0],25)
+        self.assertGreater(gates[3][0]-gates[2][0],25)
+        self.assertTrue(blocked(route["arrival"][:2],route["extraction"],.48))
+        self.assertIn("from>=PlayerRadius || to<PlayerRadius",rules)
+        self.assertIn("fabsf(Dot(crossing,across))<=s.halfWidth",rules)
+        self.assertIn("g->world.route->sectors[g->sector].spawns",rules)
+        self.assertIn("if (!g->world.route) return g->player.z<=BreachSectors",rules)
 
-    def test_hull_replaces_the_rectangular_slab_and_requires_turns(self):
+    def test_hull_is_three_separate_legs_joined_only_by_opposite_ends(self):
         deck=world["deck"]
-        widths=[R-L for L,F,R,N in deck]
-        self.assertLessEqual(min(widths),6)
-        self.assertGreaterEqual(sum(w>18 for w in widths),3)
-        self.assertGreater(max(L for L,F,R,N in deck),min(R for L,F,R,N in deck))
-        self.assertTrue(blocked(plan["arrival"],plan["extraction"],.48))
-        gates=[((a+b)*.5,z) for a,b,z in (s["gate"] for s in plan["sectors"])]
-        self.assertGreaterEqual(sum(blocked(a,b,titan) for a,b in zip(gates,gates[1:])),2)
-        floor=[r[2:] for r in world["art"] if r[:2]==[plan["materials"]["floor"],"box"]]
-        for x,y,z,X,Y,Z in floor:
+        route=world["route"]
+        turns=route["turns"]
+        self.assertGreater(abs(turns[0][1]-turns[1][1]),30)
+        for k,span in enumerate(deck[-2:]):
+            L,F,R,N=span
+            self.assertGreater(R-L,24)
+            self.assertTrue(inside(turns[k]))
+            a,b=[g[:2] for g in route["gates"]][(0 if k==0 else 2):(2 if k==0 else 4)]
+            self.assertTrue(reachable(a,b,titan))
+            x=(L+R)/2
+            # A temporary partition in this one plenum severs its connection;
+            # there is no walkable space between decks farther along.
+            stop=[x-.09,-.1,F-.3,x+.09,2,N+.3]
+            self.assertFalse(reachable(a,b,titan,[stop]))
+            self.assertFalse(blocked(turns[k],turns[k],titan))
+        for x,z in [(15,-15),(44,-15)]:
+            self.assertFalse(inside((x,z)))
+        for _,_,x,y,z,X,Y,Z in (r for r in world["art"] if r[:2]==[plan["materials"]["floor"],"box"]):
             self.assertTrue(any(L<=x<X<=R and F<=z<Z<=N for L,F,R,N in deck))
-        for near,far in zip(deck,deck[1:]):
-            L,F,R,_=near; l,_,r,_=far
-            # The exact shared opening is broad enough for the largest actor,
-            # and the floor ledges outside it really have a blocking return.
-            self.assertGreater(min(R,r)-max(L,l),2*titan)
-            for x,X in ((L,l),(r,R),(l,L),(R,r)):
-                if X-x>.45:
-                    m=(x+X)*.5
-                    self.assertTrue(blocked((m,F+.43),(m,F-.43),0))
         cap=4*int(re.search(r"BreachObstacleCount = (\d+)",header)[1])
         self.assertTrue(all(0<len(nav_corners(r))<cap for r in (.48,.58,.73,titan)))
 
     def test_arrival_spawns_gates_and_final_trigger_are_reachable(self):
-        p=plan["arrival"]
+        p=world["route"]["arrival"][:2]
         self.assertFalse(blocked(p,p,titan))
-        for sector in plan["sectors"]:
-            a,b,z=sector["gate"]
-            q=((a+b)/2,z+.5)
-            r=(q[0],z-0.8)
-            self.assertTrue(reachable(p,q,titan),sector["name"])
-            self.assertTrue(walk([q,r],titan),sector["name"])
-            for spawn in sector["spawns"]:
+        for x,z,nx,nz,h,*spawns in world["route"]["gates"]:
+            q=(x-nx*.5,z-nz*.5)
+            r=(x+nx*.8,z+nz*.8)
+            self.assertTrue(reachable(p,q,titan),q)
+            self.assertTrue(walk([q,r],titan),q)
+            for spawn in zip(spawns[::2],spawns[1::2]):
+                self.assertTrue(inside(spawn),spawn)
                 self.assertFalse(blocked(spawn,spawn,titan),spawn)
                 self.assertTrue(reachable(spawn,q,titan),spawn)
             p=r
-        self.assertTrue(reachable(p,plan["extraction"],.48))
+        extraction=world["route"]["extraction"]
+        self.assertTrue(reachable(p,extraction,.48))
+        self.assertLess(extraction[1],world["route"]["gates"][-1][1]-.48)
+
+    def test_no_sector_exit_can_be_bypassed_around_its_finite_gate(self):
+        before=world["route"]["arrival"][:2]
+        for x,z,nx,nz,h,*_ in world["route"]["gates"]:
+            self.assertEqual(nx,0)
+            after=(x,z+nz*.8)
+            self.assertTrue(reachable(before,after,.48))
+            # Blocking only the finite aperture at the radius-adjusted trigger
+            # must disconnect incoming and outgoing deck, not just its center.
+            plane=z+nz*.48
+            plug=[x-h,-.01,plane-.065,x+h,1.35,plane+.065]
+            self.assertFalse(reachable(before,after,.48,[plug]),(x,z,nz))
+            # Its side walls occupy the rest of the living deck at that plane.
+            span,=filter(lambda d:d[0]<=x<=d[2] and d[1]<plane<d[3],world["deck"])
+            for side,extent in ((-1,x-span[0]),(1,span[2]-x)):
+                for j in range(1+math.floor(max(0,extent-h)/.06)):
+                    if h+.06*j>extent: continue
+                    u=x+side*(h+.06*j)
+                    self.assertTrue(blocked((u,z-nz*.72),(u,z+nz*.72),.48))
+            before=after
+
+    def test_bridge_is_mandatory_and_suspended_over_the_reactor(self):
+        L,F,R,N=world["bridge"]
+        middle=((L+R)/2,(F+N)/2)
+        north=(middle[0],F-1.6); south=(middle[0],N+1.6)
+        self.assertGreater(R-L,2*titan+.8)
+        self.assertTrue(walk([north,middle,south],titan))
+        a,b=[g[:2] for g in world["route"]["gates"][1:3]]
+        self.assertTrue(reachable(a,b,titan))
+        z=middle[1]
+        barrier=[L-.18,-.05,z-.09,R+.18,2,z+.09]
+        self.assertFalse(reachable(a,b,titan,[barrier]))
+        self.assertFalse(inside((L-1,z)))
+        self.assertFalse(inside((R+1,z)))
+        self.assertTrue(blocked(middle,(L-1,z),.48))
+        self.assertTrue(blocked(middle,(R+1,z),.48))
+        self.assertTrue(any(y< -4.7 and x<L<R<X and f<=F<N<=n
+                            for x,y,f,X,Y,n in world["solids"]))
+        below=[r for r in world["art"] if r[:2]==[plan["materials"]["reactorSlot"],"yawFit"]]
+        self.assertTrue(below and all(r[3]+r[6]/2<0 for r in below))
+        # Angled views into the pit on either side and gaps between real grill bars.
+        bars=[r for r in world["art"] if r[:2]==[plan["materials"]["grate"],"box"]
+              and L<r[2]<r[5]<R and F<r[4]<r[7]<N]
+        self.assertGreater(len(bars),12)
+        self.assertLess(sum(r[7]-r[4] for r in bars),.4*(N-F))
 
     def test_bypass_has_two_open_arms_and_an_occluded_middle(self):
         route=plan["bypass"]; a,b=route["split"],route["rejoin"]
@@ -153,7 +198,7 @@ class ColdReturn(unittest.TestCase):
         self.assertFalse(blocked(refuge,refuge,.48))
         for x,z in plan["bypass"]["arms"]:
             self.assertTrue(reachable((x,z),refuge,.48))
-        exit_z=plan["sectors"][-1]["gate"][2]
+        exit_z=world["route"]["gates"][-1][1]
         pool=[s for s in world["spots"] if s[2]<exit_z<s[5] and s[7]>=1500]
         self.assertEqual(len(pool),2)
         shadow_lights=[world["spots"][i] for i in world["shadowSpots"]]
@@ -173,7 +218,10 @@ class ColdReturn(unittest.TestCase):
         self.assertGreaterEqual(len(right),2)
         self.assertGreater(min(x for x,_ in right)-max(X for _,X in left),titan*2)
         self.assertTrue(all(c[1]<2.5 or c[2]>near or c[5]<far for c in world["solids"]))
-        a,z,A,Z=next(k["rect"] for k in plan["blocks"] if k.get("reactor"))
+        xa,za,xb,zb=next(k["rect"] for k in plan["blocks"] if k.get("reactor"))
+        cx=plan["legCenters"][1]
+        seam=2*plan["switchbacks"][0]
+        a,z,A,Z=cx-xb,seam-zb,cx-xa,seam-za
         slots=[r for r in world["art"] if r[:2]==[plan["materials"]["reactorSlot"],"yawFit"]]
         self.assertGreaterEqual(len(slots),40)
         self.assertGreaterEqual(len({round(r[3],2) for r in slots}),4)
@@ -186,13 +234,15 @@ class ColdReturn(unittest.TestCase):
                     self.assertLess(t-u*math.sin(angle)+v*math.cos(angle),Z)
 
     def test_art_envelope_signs_and_grate_voids(self):
-        self.assertLess(len(world["art"]),768)
-        self.assertGreater(max(row[5] for row in world["art"] if row[1]=="drum"),3)
+        self.assertLess(len(world["art"]),1024)
+        self.assertTrue(all(row[5]>row[3] and row[6]>0 for row in world["art"] if row[1]=="drum"))
         self.assertEqual(len(world["signs"]),4)
-        for id_,_,_,_,width,h in world["signs"]:
+        for id_,_,_,_,width,h,yaw in world["signs"]:
             self.assertTrue((GAME/"Environment/ColdReturn/Signage"/(id_+".png")).is_file())
             self.assertLess(4,width/h)
-        for x,z,X,Z in plan["grates"]:
+            self.assertEqual(yaw,math.pi if id_=="core" else 0)
+        # Original lock grate is on the first leg; the bridge grate is checked separately.
+        for x,z,X,Z in plan["grates"][:2]:
             x=(x+X)/2
             deck=[row for row in world["art"] if row[:2]==[plan["materials"]["floor"],"box"]]
             self.assertFalse(any(row[2]<x<row[5] and row[4]<(z+Z)/2<row[7] for row in deck))

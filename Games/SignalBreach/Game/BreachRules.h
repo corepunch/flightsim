@@ -37,6 +37,18 @@ typedef enum {
 } BreachEventKind;
 
 typedef struct { float x, z; } BreachPoint;
+typedef struct {
+    BreachPoint gate, forward; // Unit normal pointing past the gate toward extraction.
+    float halfWidth;
+    BreachPoint spawns[BreachSectorSpawnCount];
+} BreachRouteSector;
+
+typedef struct {
+    BreachPoint arrival;
+    float heading;
+    BreachRouteSector sectors[BreachSectorCount];
+} BreachRoute;
+
 typedef enum { BreachTraceMotion, BreachTraceWeapon } BreachTraceKind;
 // A sweep returns the first hit fraction in [0, 1], or INFINITY when clear.
 // Zero-length sweeps test occupancy. The provider owns its context and boundaries.
@@ -45,6 +57,7 @@ typedef struct {
     float (*sweep)(void *context, BreachPoint from, BreachPoint to, float radius, BreachTraceKind kind);
     // Optional radius-specific navigation candidates, written to points, up to capacity.
     int (*corners)(void *context, float radius, BreachPoint *points, int capacity);
+    const BreachRoute *route; // Optional directed route, with the same lifetime as context.
 } BreachWorld;
 typedef enum {
     BreachCoverObstacle, BreachGateFlank, BreachBankWall, BreachBridgeRail, BreachReactorBase,

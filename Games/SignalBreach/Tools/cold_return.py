@@ -2,6 +2,7 @@
 import json
 import math
 from pathlib import Path
+from cold_return_fold import folded
 
 PLAN = Path(__file__).with_name("cold-return.json")
 
@@ -48,12 +49,21 @@ def expand(plan):
         for before,after in zip(deck,deck[1:])
     ):
         raise ValueError("Deck bands must meet in travel order and leave an open elbow")
-    wells = plan["grates"]
+    bridge=plan["bridge"]["bounds"]
+    bl,bf,br,bn=bridge
+    floor_deck=[]
+    for L,F,R,N in deck:
+        if F<bf<bn<N:
+            floor_deck.extend(([L,F,R,bf],bridge,[L,bn,R,N]))
+        else: floor_deck.append([L,F,R,N])
+    wells = [*plan["grates"],[-.25,bf+.32,.37,bn-.32]]
+    if any(not (L<bl<br<R) for L,F,R,N in deck if F<bf<bn<N):
+        raise ValueError("Bridge must leave space for the recessed side channels")
 
     def band(z):
         return next(r for r in deck if r[1]<=z<=r[3])
 
-    for L,F,R,N in deck:
+    for L,F,R,N in floor_deck:
         cuts=sorted({F,N,*(v for a in wells for v in (a[1],a[3]) if F<v<N)})
         for z,Z in zip(cuts,cuts[1:]):
             x=L
@@ -65,6 +75,7 @@ def expand(plan):
             box("floor",(x,z,R,Z),-.28,0)
         # The reference deck follows the real footprint, including under grates.
         collision([L,-.30,F,R,0,N],False)
+    for L,F,R,N in deck:
         for a,b,h in ((L-.41,L,2.1),(R,R+.39,1.02)):
             box("bulkhead",(a,F,b,N),-.28,h,True,corners=False)
             x=(a+b)/2
@@ -87,6 +98,7 @@ def expand(plan):
 
     for near,far in zip(deck,deck[1:]):
         L,F,R,_=near; l,_,r,_=far
+        if F in plan["switchbacks"]: continue
         for x,X,side in ((L,l,-1),(r,R,-1),(l,L,1),(R,r,1)):
             return_wall(x,X,F,side)
     L,F,R,_=deck[-1]
@@ -112,6 +124,32 @@ def expand(plan):
         box("rib",(L-.015,z-1.01,L+.023,z+1.01),.41,1.56)
         screen(L+.135,.98,z,2.02,1.15,1,i%4)
         box("warmLamp" if i%2 else "coolLamp",(L+.027,z-.64,L+.045,z+.64),.59,.66,fit=True)
+    # Reactor bridge: only the central span exists at gameplay height.
+    # Raised guard rails and matching low clip boxes keep movement on the span.
+    L,_,R,_=band((bf+bn)*.5)
+    box("well",(L,bf,R,bn),-5.15,-4.98,True,corners=False)
+    for x,X in ((L-.22,L+.03),(R-.03,R+.22)):
+        box("bulkhead",(x,bf,X,bn),-4.98,-.19)
+    for t in (bf,bn):
+        box("rib",(L,t-.10,R,t+.10),-4.98,-.28)
+        box("trim",(L,t-.115,R,t+.115),-1.10,-.91)
+    for x in (bl-.16,br+.16):
+        for y,r in ((.40,.065),(.94,.080),(-.56,.092),(-.94,.075)):
+            pipe("trim",(x,y,bf),(x,y,bn),r)
+        for t in (bf+.3,bf+1.8,bf+3.4,bf+5.0,bn-.25):
+            box("rib",(x-.09,t-.085,x+.09,t+.085),-1.11,1.02)
+        collision([x-.135,0,bf,x+.135,.98,bn],False)
+    for x,X in ((L,bl),(br,R)):
+        for t in (bf,bn):
+            box("rib",(x,t-.10,X,t+.10),-.27,.27,True)
+            box("warning",(x,t-.135,X,t+.135),.27,.32)
+    for x in (L+.20,R-.20):
+        pipe("conduit",(x,-1.34,bf),(x,-1.34,bn),.21)
+        pipe("orange",(x,-1.88,bf),(x,-1.88,bn),.15)
+    for x in (bl+.26,br-.30):
+        for t in (bf+.32,bf+2.55,bn-.42):
+            box("coolLamp",(x-.095,t-.122,x+.095,t+.122),.006,.032,fit=True)
+
     for sector in plan["sectors"]:
         a,b,z=sector["gate"]
         L,_,R,_=band(z)
@@ -151,7 +189,7 @@ def expand(plan):
             if full: slope("trim",b-.38,2.55,z,.97,.31,.40,-.73)
             box("bulkhead",(a+.63,z-.20,(b-.63) if full else a+1.30,z+.20),2.77,3.06)
             # Structural legs match the low sweep. Shoulders and braces do not block underneath.
-            for x in (a,b): collision([x-.20,0,z-.20,x+.20,1.52,z+.20])
+            for x in (a,b): collision([x-.20,0,z-.20,x+.20,1.52,z+.20],False)
             if i%2==0:
                 box(lamp,(a+.67,z-.171,a+1.22,z+.171),2.69,2.77,fit=True)
                 aimed(a+.98,2.63,z,b-.64,max(far-.1,z-2.0),warm,1070 if warm else 890,6.4,shadows=warm and i==0)
@@ -197,6 +235,7 @@ def expand(plan):
         a,z,b,Z=block["rect"]
         h=block["height"]
         if block.get("reactor"):
+            first_art,first_spot=len(art),len(spots)
             x,t=(a+b)/2,(z+Z)/2
             r=min(b-a,Z-z)/2
             box("warning",(a,z,b,Z),0,.12)
@@ -240,7 +279,20 @@ def expand(plan):
                 box("coolLamp",
                     (x+.60*k-.22,t+r*.82,x+.60*k+.22,t+r*.88),1.61,1.90,fit=True)
             screen(x,.30,Z+.018,2.35,.32,0,1)
-            collision([a,0,z,b,h,Z])
+            # A broad lower collar underlaps the crossing itself. The rest of
+            # the illuminated core rises beside the bridge and stays below it.
+            drum("trim",x,t,.39,.62,4.90)
+            drum("reactorSlot",x,t,.62,.86,4.75)
+            for i in range(first_art,len(art)):
+                row=art[i]
+                shape=row[1]
+                row[3]-=plan["bridge"]["reactorSink"]
+                if shape=="drum": row[5]-=plan["bridge"]["reactorSink"]
+                elif shape in ("box","fit","pipe"): row[6]-=plan["bridge"]["reactorSink"]
+            for i in range(first_spot,len(spots)):
+                spots[i][1]-=plan["bridge"]["reactorSink"]
+                spots[i][4]=-2.48
+            aimed(x, -.50, t, x-2.85, t-1.0, False, 1480, 7.1)
         else:
             box("bulkhead",(a,z,b,Z),0,h-.10,True)
             box("orange" if block.get("accent") else "trim",(a,z,b,Z),h-.10,h)
@@ -272,9 +324,10 @@ def expand(plan):
         box("orange",(a+k*.30-.14,F+.17,a+k*.30+.14,F+.45),.10,2.62)
     for a in (x-1.63,x+1.47):
         box("coolLamp",(a,z-.67,a+.16,z+.67),.028,.06,fit=True)
-    return {"schema":1,"location":plan["location"],"briefing":plan["briefing"],
+    return folded(plan,{"schema":2,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
-            "art":art,"deck":deck,"solids":solid,"navBoxes":nav_boxes,"spots":spots,"shadowSpots":shadow_spots,"signs":signs}
+            "art":art,"deck":floor_deck,"solids":solid,"navBoxes":nav_boxes,
+            "spots":spots,"shadowSpots":shadow_spots,"signs":signs})
 
 
 def load():

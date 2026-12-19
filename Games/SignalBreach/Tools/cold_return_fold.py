@@ -1,0 +1,118 @@
+"""Fold level-construction coordinates into world-space switchback legs.
+
+The middle leg is a 180° rigid rotation; it isn't a camera flip or portal.
+Turn landings are ordinary deck rectangles bounded by the same swept walls.
+"""
+import math
+
+
+def folded(plan, level):
+    cuts = plan["switchbacks"]
+    centers = plan["legCenters"]
+    if len(cuts)!=2 or len(centers)!=3 or centers[0]!=0 or not cuts[1]<cuts[0]:
+        raise ValueError("A switchback needs three legs and two ordered seams")
+    offsets = (0, cuts[0]*2, 2*(cuts[0]-cuts[1]))
+
+    def leg(z):
+        return 0 if z>cuts[0] else 1 if z>cuts[1] else 2
+
+    def transform(x,z,n):
+        sign=-1 if n==1 else 1
+        return centers[n]+sign*x, offsets[n]+sign*z
+
+    def rect(row,n):
+        a,b,c,d=row
+        p,q=transform(a,b,n),transform(c,d,n)
+        return [min(p[0],q[0]),min(p[1],q[1]),max(p[0],q[0]),max(p[1],q[1])]
+
+    def cube(row,n):
+        a,b,c,d=rect([row[0],row[2],row[3],row[5]],n)
+        return [a,row[1],b,c,row[4],d]
+
+    def scene_row(row):
+        m,shape,*r=row
+        if shape in ("box","fit"):
+            r=cube(r,leg((r[2]+r[5])/2))
+        elif shape=="pipe":
+            n=leg((r[2]+r[5])/2)
+            r[0],r[2]=transform(r[0],r[2],n)
+            r[3],r[5]=transform(r[3],r[5],n)
+        else:
+            n=leg(r[2])
+            r[0],r[2]=transform(r[0],r[2],n)
+            if n==1:
+                if shape=="yawFit": r[6]+=math.pi
+                elif shape=="slope": r[6]=-r[6]
+                elif shape=="screen": r[5]+=2
+        return [m,shape,*r]
+
+    deck=plan["deck"]
+    # Fold all existing floor, walls, machines, light fixtures and contact boxes.
+    level["art"]=[scene_row(a) for a in level["art"]]
+    level["solids"]=[cube(r,leg((r[2]+r[5])/2)) for r in level["solids"]]
+    slices=[rect(r,leg((r[1]+r[3])/2)) for r in deck]
+    level["deck"]=[rect(r,leg((r[1]+r[3])/2)) for r in level["deck"]]
+    bl,bf,br,bn=plan["bridge"]["bounds"]
+    level["bridge"]=rect([bl,bf,br,bn],leg((bf+bn)*.5))
+    for spot in level["spots"]:
+        n=leg(spot[2])
+        spot[0],spot[2]=transform(spot[0],spot[2],n)
+        spot[3],spot[5]=transform(spot[3],spot[5],n)
+    for sign in level["signs"]:
+        n=leg(sign[3])
+        sign[1],sign[3]=transform(sign[1],sign[3],n)
+        sign.append(math.pi if n==1 else 0)
+
+    mats=plan["materials"]
+    def landing_box(name,x,z,X,Z,y,Y,solid=False,nav=False):
+        if not (x<X and z<Z and y<Y): raise ValueError("Invalid switchback geometry")
+        vol=[x,y,z,X,Y,Z]
+        level["art"].append([mats[name],"box",*vol])
+        if solid:
+            if nav: level["navBoxes"].append(len(level["solids"]))
+            level["solids"].append(vol)
+
+    turn_centers=[]
+    # U-plenums lie at opposite physical ends. The inner return spans the
+    # actual gap; entering the next leg requires reversing travel direction.
+    for i,cut in enumerate(cuts):
+        left=next(a for a,r in zip(slices,deck) if r[1]==cut)
+        right=next(a for a,r in zip(slices,deck) if r[3]==cut)
+        side=-1 if i==0 else 1
+        seam=transform(0,cut,i)[1]
+        z,Z=sorted((seam,seam+side*7.7))
+        if left[2]>=right[0]: raise ValueError("Parallel decks need a physical gap")
+        level["deck"].append([left[0],z,right[2],Z])
+        turn_centers.append([(left[2]+right[0])*.5,(z+Z)*.5])
+        landing_box("floor",left[0],z,right[2],Z,-.32,0,True)
+        landing_box("bulkhead",left[0]-.43,z,left[0],Z,-.31,1.58,True)
+        landing_box("bulkhead",right[2],z,right[2]+.43,Z,-.31,1.32,True)
+        z0,z1=(z-.42,z) if side<0 else (Z,Z+.42)
+        landing_box("bulkhead",left[0],z0,right[2],z1,-.31,2.52,True)
+        s0,s1=(seam,seam+.42) if side<0 else (seam-.42,seam)
+        landing_box("rib",left[2],s0,right[0],s1,-.32,1.54,True,True)
+        landing_box("orange",left[2],s0,right[0],s1,1.54,1.68)
+        mid=(z+Z)*.5
+        landing_box("warning",left[0]+.22,mid-.095,right[2]-.22,mid+.095,0,.019)
+        for k in range(math.ceil(left[0]+2),math.floor(right[2]-1),4):
+            edge=(z-.015) if side<0 else (Z-.058)
+            landing_box("trim",k-.19,edge,k+.19,edge+.11,.55,2.43)
+            landing_box("coolLamp" if i else "warmLamp",k-.45,mid+.18,k+.45,mid+.27,.02,.055)
+            if len(level["spots"])<30 and k%8==2:
+                pz=z+.14 if side<0 else Z-.14
+                level["spots"].append([k,2.36,pz,k+1.6,.02,mid,0x88cffb if i else 0xfaaa6c,1020,7.4])
+    gates=[]
+    for sector in plan["sectors"]:
+        a,b,z=sector["gate"]
+        n=leg(z)
+        x,t=transform((a+b)*.5,z,n)
+        row=[x,t,0,1 if n==1 else -1,(b-a)*.5]
+        for u,v in sector["spawns"]:
+            if leg(v)!=n: raise ValueError("Encounter spawn and gate must share the same leg")
+            row.extend(transform(u,v,n))
+        gates.append(row)
+    x,z=plan["arrival"]
+    ex,ez=plan["extraction"]
+    level["route"]={"arrival":[x,z,math.pi],"gates":gates,"extraction":[*transform(ex,ez,leg(ez))],
+                    "turns":turn_centers,"legCenters":centers}
+    return level

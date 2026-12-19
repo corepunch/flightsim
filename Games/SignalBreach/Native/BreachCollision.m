@@ -86,6 +86,7 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
 #if TARGET_OS_SIMULATOR && TARGET_OS_IOS
     NSData *_studyBoxes, *_studyDeck;
     NSIndexSet *_studyNavigation;
+    BreachRoute _studyRoute;
 #endif
 }
 - (instancetype)initWithBSPFile:(NSData *)file {
@@ -94,7 +95,7 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
     return _collision ? self : nil;
 }
 #if TARGET_OS_SIMULATOR && TARGET_OS_IOS
-- (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation {
+- (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation route:(NSDictionary *)route {
     if (!(self=[super init]) || ![solids isKindOfClass:NSArray.class] ||
         !solids.count || solids.count>128 || ![deck isKindOfClass:NSArray.class] ||
         !deck.count || deck.count>32 || ![navigation isKindOfClass:NSArray.class] ||
@@ -124,6 +125,23 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
         [indices addIndex:(NSUInteger)i];
     }
     _studyNavigation=indices;
+    if (![route isKindOfClass:NSDictionary.class]) return nil;
+    float start[3];
+    NSArray *stages=route[@"gates"];
+    if (!FloatsFromRow(route[@"arrival"],3,start) ||
+        ![stages isKindOfClass:NSArray.class] || stages.count!=BreachSectorCount) return nil;
+    _studyRoute.arrival=(BreachPoint){start[0],start[1]};
+    _studyRoute.heading=start[2];
+    for (int i=0;i<BreachSectorCount;++i) {
+        float v[5+2*BreachSectorSpawnCount];
+        if (!FloatsFromRow(stages[i],5+2*BreachSectorSpawnCount,v) ||
+            fabsf(hypotf(v[2],v[3])-1)>.001f || v[4]<=0) return nil;
+        BreachRouteSector *s=&_studyRoute.sectors[i];
+        s->gate=(BreachPoint){v[0],v[1]};
+        s->forward=(BreachPoint){v[2],v[3]};
+        s->halfWidth=v[4];
+        for (int j=0;j<BreachSectorSpawnCount;++j) s->spawns[j]=(BreachPoint){v[5+2*j],v[6+2*j]};
+    }
     return self;
 }
 
@@ -176,7 +194,7 @@ static int StudyCorners(void *context, float radius, BreachPoint *points, int ca
 
 - (BreachWorld)world {
 #if TARGET_OS_SIMULATOR && TARGET_OS_IOS
-    if (_studyBoxes) return (BreachWorld){.context=(__bridge void *)self,.sweep=StudySweep,.corners=StudyCorners};
+    if (_studyBoxes) return (BreachWorld){.context=(__bridge void *)self,.sweep=StudySweep,.corners=StudyCorners,.route=&_studyRoute};
 #endif
     return (BreachWorld){.context=(__bridge void *)_collision,.sweep=BreachSweep};
 }

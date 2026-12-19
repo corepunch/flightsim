@@ -15,6 +15,9 @@
     [-10.45, -72.25, 10.4, -56.2],
     [-3.70, -77, 3.7, -72.25]
   ],
+  "switchbacks": [-28.58, -56.2],
+  "legCenters": [0, 30, 61],
+  "bridge": {"bounds": [-4.7, -46.25, 1.55, -40.05], "reactorSink": 4.65},
   "arrival": [0, 10],
   "extraction": [0, -74.7],
   "materials": {
@@ -35,8 +38,8 @@
   },
   "sectors": [
     {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-8, -3], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
-    {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[-9.2, -24], [2.1, -26], [9.4, -27]], "sign": "intake", "signSize": [3.8, 0.72], "signAt": [-2.8, 2.64, -14.31]},
-    {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.8, -46], [-2.8, -48], [8.5, -47]], "sign": "core", "signSize": [3.7, 0.72]},
+    {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[3.23, -29.86], [7.28, -29.86], [3.95, -36.2]], "sign": "intake", "signSize": [3.8, 0.72], "signAt": [-2.8, 2.64, -14.31]},
+    {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.35, -47.78], [-3.35, -47.95], [8.15, -47.78]], "sign": "core", "signSize": [3.7, 0.72]},
     {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-8.5, -68], [0, -70.5], [8.5, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
   ],
   "blocks": [
@@ -54,7 +57,6 @@
   "grates": [
     [-1.6, 4, 1.6, 8],
     [-9, -22, -6.5, -16],
-    [-0.5, -46.08, 5.75, -44.10],
     [-2, -65, 2, -61]
   ],
   "passages": [

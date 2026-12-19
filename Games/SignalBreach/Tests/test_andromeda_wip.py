@@ -52,7 +52,7 @@ class AndromedaWIP(unittest.TestCase):
             self.assertEqual(set(manifest),set(kit.files())|{"industrial/service-panels"})
             self.assertEqual(roles,len(manifest))
             level=json.loads((output/"cold-return.json").read_text())
-            self.assertEqual(level["schema"],1)
+            self.assertEqual(level["schema"],2)
             self.assertLess({row[0] for row in level["art"]},set(manifest))
             self.assertEqual(count,len(set(kit.files().values())|set(kit.CELLS)))
             for key,src in kit.files().items():

@@ -92,13 +92,18 @@ for the headless staging/manifest contract.
 
 The opt-in now opens **Cold Return**, not a reskin of Relay 07. The
 [authored plan](Tools/cold-return.json) defines a stepped, bounded deck:
-5.8 m throats lead through offset elbows into halls up to 23.2 m wide.
+5.8 m throats lead into wider halls across three separate parallel legs.
+The middle leg reverses world-space heading. The two large U landings
+connect opposite ends, with open void between the legs everywhere else.
 Floor plates, side walls, and transverse wall returns are emitted from
 the same footprint; there is no rectangular slab behind the route.
 A signed right-hand bypass weaves between amber baffles, with a cooler
 main route on the left. Both routes meet at cover before the reactor.
 Segmented canopy edges let the camera see down the bypass center.
-Two practical shadow lights pick out the bypass entry and cyan core.
+After the first U-turn, a mandatory 6.25 m bridge crosses the recessed
+reactor. Open side wells, cage rails, and a real grated band reveal the
+cyan core and under-deck collar. Contact geometry blocks the pit edges;
+the renderer does not fill them with a fake floor.
 The last approach ends against blue backlight at the marked recovery lift. Andromeda deck plates, recessed alpha-cutout cartridges and
 blue/amber practicals are combined with original [wayfinding](Environment/ColdReturn/Signage).
 The open camera side and the clear ground routes keep the existing
@@ -111,8 +116,9 @@ bundled. Re-run the staging command after a plan change. The simulator
 `BreachMode` uses that one plan for `BreachDepot` and `BreachCollision`:
 the renderer builds static scene batches; the collision provider supplies
 motion/weapon traces, debris contacts and enemy navigation corners to
-the existing rules. The four gate and spawn contracts are shared with
-Relay 07. The original BSP and default mode do not change.
+the existing rules. Cold Return supplies four explicit directed gate planes
+and world-space spawn points. The existing linear gate behavior, original
+BSP, and default Relay 07 layout stay unchanged.
 
 Run `python3 Games/SignalBreach/Tests/test_cold_return.py` to check layout
 reachability, both bypass arms, widest-enemy clearances, the extraction

@@ -5,7 +5,7 @@
 @interface BreachCollision : NSObject
 - (instancetype)initWithBSPFile:(NSData *)file;
 #if TARGET_OS_SIMULATOR && TARGET_OS_IOS
-- (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation;
+- (instancetype)initWithStudySolids:(NSArray *)solids deck:(NSArray *)deck navigation:(NSArray *)navigation route:(NSDictionary *)route;
 #endif
 // Sweep a fragment through solid depot geometry in three dimensions.
 - (BSPCollisionTrace)traceDebrisFrom:(simd_float3)from to:(simd_float3)to radius:(float)radius;
