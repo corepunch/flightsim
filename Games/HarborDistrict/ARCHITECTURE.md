@@ -552,8 +552,11 @@ grid in `terrain.plan`. [TerrainTile.light](Swift/TerrainPlan.swift) combines
 it with the visibility through covered walkway openings. Garage interiors
 use a separate depth falloff in [GarageRenderer](Swift/GarageRenderer.swift).
 
-**Elevated stations.** [RailStationArt.assemble](Swift/RailStationArt.swift)
-fits the platforms, canopy bays, stair enclosures and signs to each station.
+**Elevated stations.** [elevated_line](Tools/city/traffic/rail.py) supplies
+two side platforms and street stairs. [RailStationArt.assemble](Swift/RailStationArt.swift)
+spans the stair landings with a mezzanine below the tracks.
+[RailSteelwork.array](Swift/RailSteelwork.swift) repeats canopy frames, lamps,
+railings and steps before the renderer computes local shadows and camera clearance.
 [RailFinish.palette](Swift/RailFinish.swift) binds the [photographs and prints](Art/Rail/README.md)
 to the steelwork independently of map material indices. [SurveyReview](Tests/SurveyReview.swift)
 checks the mesh and captures platform and street views with `--stations`.
