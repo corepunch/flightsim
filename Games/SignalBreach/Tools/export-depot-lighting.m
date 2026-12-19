@@ -12,6 +12,10 @@ NSURL *FSURL(NSString *directory, NSString *name, NSString *extension) {
     return [[NSFileManager defaultManager] fileExistsAtPath:path] ? [NSURL fileURLWithPath:path] : nil;
 }
 
+NSURL *FSURLWithFallbackExtension(NSString *directory, NSString *name, NSString *extension, NSString *fallback) {
+    return FSURL(directory,name,extension) ?: (fallback?FSURL(directory,name,fallback):nil);
+}
+
 static NSDictionary *ClipBox(NSString *kind, float minX, float maxX, float minZ, float maxZ) {
     return @{@"kind":kind,@"min":@[@(minX),@(-maxZ),@(-.25f)],@"max":@[@(maxX),@(-minZ),@2.5f]};
 }

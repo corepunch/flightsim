@@ -1,6 +1,7 @@
 #import "BreachDepot.h"
 #import "../../../Sources/World/BSPWorld.h"
 #import "BreachDepotMesh.h"
+#import "BreachDepotServices.h"
 #import "../Game/BreachRules.h"
 #import "Shared.h"
 #import <SpriteKit/SpriteKit.h>
@@ -120,6 +121,19 @@ static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t
             material.emission.wrapS=material.emission.wrapT=SCNWrapModeClamp;
         }
     } else if (name) NSLog(@"SignalBreach: missing environment surface %@", name);
+    return material;
+}
+
+static SCNMaterial *DepotServiceSheet(NSURL *image) {
+    SCNMaterial *material=DepotMaterial(0x51585a,0);
+    material.diffuse.contents=image;
+    material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
+    // The inserts sample atlas sub-rectangles, not repeating tiles.
+    material.diffuse.mipFilter=SCNFilterModeNone;
+    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+        @"#pragma body\n"
+         // Soft bounce keeps the weathering legible outside the existing work-light cones.
+         "_surface.emission.rgb += _surface.diffuse.rgb * float3(.13,.18,.19);"};
     return material;
 }
 
@@ -497,6 +511,15 @@ static simd_float3 DepotFixtures(SCNNode *root, DepotBox box) {
         }];
         for (int i=0;i<BreachSectorCount;i++) addBeacon(i);
         _keyLightDirection = DepotFixtures(_node,nil);
+        NSURL *sheet=DepotImage(@"industrial/service-panels");
+        NSURL *placements=FSURL(@"Environment",@"service-bays",@"json");
+        if (sheet && placements) {
+            SCNMaterial *trim=[materials[DepotRail] copy];
+            trim.shaderModifiers=nil;
+            trim.multiply.contents=nil;
+            [_node addChildNode:BreachDepotServices(placements,DepotServiceSheet(sheet),trim,
+                                                    materials[DepotVoid],materials[DepotCyan],materials[DepotAmber])];
+        }
         return self;
     }
     if (file) {

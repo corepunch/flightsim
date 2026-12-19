@@ -26,13 +26,20 @@ class PaintedMaterials(unittest.TestCase):
                 self.assertEqual(image.crop((0, 0, 256, 1)).tobytes(),
                                  image.crop((0, 255, 256, 256)).tobytes())
 
+    def test_service_atlas_has_four_distinct_opaque_cells(self):
+        with Image.open(materials.ART / materials.SERVICE_ATLAS) as image:
+            self.assertEqual((image.format, image.mode, image.size), ("PNG", "RGB", (512, 512)))
+            cells = [image.crop((x, y, x + 256, y + 256)).tobytes()
+                     for y in (0, 256) for x in (0, 256)]
+            self.assertEqual(len(set(cells)), 4)
+
     def test_cached_master_is_replaced_when_paint_changes(self):
         # Exercise the actual --if-needed publish path; only schedule the painted
         # set so the fixture never generates the rest of the texture library.
         with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
             root = Path(temp)
             art, output = root / "art", root / "cache"
-            groups = {"industrial": ("deck", "foundry", "oxide"), "masonry": ("canal",)}
+            groups = {"industrial": ("deck", "foundry", "oxide", "service-panels"), "masonry": ("canal",)}
             shutil.copytree(materials.ART, art)
             for k, v in (("ART", art), ("SETS", groups), ("PROCEDURAL", ())):
                 stack.enter_context(patch.object(materials, k, v))
@@ -45,13 +52,14 @@ class PaintedMaterials(unittest.TestCase):
             t = marker.stat().st_mtime_ns
             materials.main()
             self.assertEqual(t, marker.stat().st_mtime_ns)
-            file = Path(materials.PAINTED[0])
-            with Image.open(art / file) as image:
-                image.putpixel((8, 8), (179, 72, 196))
-                image.save(art / file)
-            materials.main()
-            self.assertNotEqual(before, marker.read_text())
-            for name in materials.PAINTED:
+            for file in (materials.PAINTED[0], materials.SERVICE_ATLAS):
+                with Image.open(art / file) as image:
+                    image.putpixel((8, 8), (179, 72, 196))
+                    image.save(art / file)
+                materials.main()
+                self.assertNotEqual(before, marker.read_text())
+                before = marker.read_text()
+            for name in (*materials.PAINTED, materials.SERVICE_ATLAS):
                 self.assertEqual((art / name).read_bytes(), (output / name).read_bytes())
                 self.assertFalse((output / name).with_suffix(".jpg").exists())
 

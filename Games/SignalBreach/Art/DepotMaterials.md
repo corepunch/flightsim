@@ -57,3 +57,11 @@ self-lit using the same UVs as the diffuse tile. The 128 × 32 `strip-cyan`
 and `strip-amber` bulkhead lenses also use emission masks. The bake reads
 their masks as the colour source for area lights, so nearby floors and
 walls pick up the hue of the lens.
+
+`industrial/service-panels.png` is a 512 × 512 original ImageGen atlas. Its
+2 × 2 cells, read across each row from the top, are a grille, copper
+manifold, latched hatch and heavy grid. These are inset cartridges, not
+repeating wall tiles. The scene makes the frames, narrow exhaust louvers,
+couplers and exposed pipe bends in geometry so they have depth from the
+overhead camera. Keep the artwork inside each cell and sample within
+its border.

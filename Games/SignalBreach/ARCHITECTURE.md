@@ -9,6 +9,18 @@ The iOS app icon comes from the [AppIcon asset set](Art/Assets.xcassets/AppIcon.
 `make ios-simulator GAME=SignalBreach` compiles it into the app's asset catalog
 and emits the iPhone icon PNG.
 
+## Depot service fixtures
+
+`-[BreachDepot initWithBSPFile:]` attaches the
+[service bays](Native/BreachDepotServices.m) beside the bundled BSP geometry
+using [wall placements](Environment/service-bays.json) in game metres. The
+fixtures use the depot's existing lights and have no shadow casters or
+collision. `BreachDepotMesh` batches the inset atlas faces, swept conduits
+and fittings by material per bay. They are not part of the BSP bake.
+
+`python3 Games/SignalBreach/Tests/test_service_bays.py` checks the mounting
+envelopes against the BSP and keeps them outside the movement corridor.
+
 ## Targeting and input
 
 - [BreachRules](Game/BreachRules.m) selects the nearest live enemy in weapon
