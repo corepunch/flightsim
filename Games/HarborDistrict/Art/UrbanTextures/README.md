@@ -1,9 +1,9 @@
 # Urban building photographs
 
 These are all 111 photographs from Scouser’s CC0 [Free Urban Textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts).
-The JPEGs keep the original filenames and full image bounds. The local
-[GTA III material inventory](../../../../Tools/SanAndreasViewer/README.md)
-shows 128 × 128 as the most common size for building, shop and door textures.
+The 256 × 256 JPEGs keep the original filename stems and full image bounds.
+This matches the larger building, shop and door textures in the local
+[GTA III material inventory](../../../../Tools/SanAndreasViewer/README.md).
 
 Use [sizes.csv](sizes.csv) to restore the photograph's proportions on a wall.
 For example, the width of a full photo at a given height is
