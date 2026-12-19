@@ -5,8 +5,8 @@ enum InteriorTests {
     static func check() throws {
         try GlassTests.check(HarborData.missions())
         let plans = try CityMap.shared.architecture.plans(56)
-        let close = DistrictBuildings.generate(plans,detail:.close)
-        let flat = DistrictBuildings.generate(plans,detail:.flat)
+        let close = LCBuildingGenerator.generate(plans,detail:.close)
+        let flat = LCBuildingGenerator.generate(plans,detail:.flat)
         let panes = close.upper!.groups.first { $0.slot==45 }!
         panes.indices.withUnsafeBytes { indices in
             close.upper!.vertices.withUnsafeBytes { bytes in

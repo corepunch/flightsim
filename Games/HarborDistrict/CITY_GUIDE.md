@@ -44,8 +44,8 @@ metres east and south of the centre. The generator needs no external map data.
 
 Use [façade photos](Data/Architecture) for upper floors and
 [storefront photos](Art/Storefronts/README.md) at street level.
-[FacadeImage.choices](Swift/Buildings/RegionalFacades.swift) groups window
-grids by building use. [StorefrontPhoto](Swift/Buildings/StorefrontPhoto.swift)
+[FacadeImage.choices](../../Plugins/Buildings/src/RegionalFacades.swift) groups window
+grids by building use. [StorefrontPhoto](../../Plugins/Buildings/src/StorefrontPhoto.swift)
 fits the shop surround to each opening. Check the generated surfaces with
 `Tests/check.sh buildings` at close, flat and skyline detail.
 

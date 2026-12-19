@@ -53,7 +53,7 @@ struct ArchitectureCatalog: Decodable {
     let bays: [Bay]
     let panels: [Panel]
 
-    static let directory = try! HarborData.dataDirectory().appendingPathComponent("Architecture",isDirectory:true)
+    static let directory = LCBuildingResources.directory
     static func file(_ name: String) -> URL {
         precondition(!name.isEmpty && !name.contains("/") && name != "." && name != "..")
         return directory.appendingPathComponent(name)

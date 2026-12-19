@@ -2,6 +2,7 @@
 # pipeline for their own vertex and material types.
 buildings := Plugins/Buildings
 building_src := $(wildcard $(buildings)/src/*.m)
+building_scene := $(wildcard $(buildings)/SceneKit/*.swift)
 building_swift := $(wildcard $(buildings)/src/*.swift)
 building_headers := $(buildings)/src/LCFacade.h $(buildings)/src/LCRollingShutter.h
 

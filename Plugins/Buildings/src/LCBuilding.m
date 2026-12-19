@@ -28,9 +28,14 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
     geo.materials = mats;
 }
 
-static CGPoint LCRoofUV(SCNVector3 p) {
-    return CGPointMake(p.x / 2.0, p.z / 2.0);
-}
+#import "LCLayout.h"
+
+/// Implemented by the SceneKit binding of the shared Swift mesh generator.
+@interface LCBuildingGenerator : NSObject
++ (SCNNode *)nodeForLayout:(LCPhotoLayout)layout spec:(LCBuildingSpec *)spec
+                    podium:(LCTexture *)podium shaft:(LCTexture *)shaft
+                      side:(LCTexture *)side palette:(LCPalette *)palette;
+@end
 
 @interface LCBuilding ()
 @property (nonatomic, readwrite, strong) SCNNode *node;
@@ -73,16 +78,6 @@ static CGPoint LCRoofUV(SCNVector3 p) {
     LCBuildingSpec *_spec;
     LCRollingShutter *_garageShutter;
     LCPanel _garage;
-    // Front panels, so features extrude from the matching slice of the photo.
-    float _frontX0[16];
-    float _frontX1[16];
-    float _frontY0[16];
-    float _frontY1[16];
-    float _frontV0[16];
-    float _frontV1[16];
-    float _frontZ[16];
-    int _frontSource[16];
-    int _frontCount;
 }
 
 #pragma mark - Factory
@@ -495,8 +490,7 @@ static CGPoint LCRoofUV(SCNVector3 p) {
         _sideTex = [_catalog textureWithRole:LCTextureRoleWall random:_rng];
     }
 
-    // Step the shop (or the lowest floor) out into the sidewalk so the mass
-    // is not one slab. Balconies are hung later, on the photo's own balcony bays.
+    // The projected first floor meets the upper wall at the street cap.
     BOOL church = [self.kindName isEqualToString:@"church"];
     BOOL pub = [self.kindName isEqualToString:@"pub"];
     BOOL warehouse = [self.kindName isEqualToString:@"warehouse"];
@@ -518,22 +512,7 @@ static CGPoint LCRoofUV(SCNVector3 p) {
     }
 }
 
-#pragma mark - Shell
-
-- (void)recordFrontX0:(float)x0 x1:(float)x1 y0:(float)y0 y1:(float)y1 v0:(float)v0 v1:(float)v1 z:(float)z source:(int)source {
-    if (_frontCount >= 16 || x1 <= x0 + 0.05f || y1 <= y0 + 0.05f || v1 <= v0) {
-        return;
-    }
-    int i = _frontCount++;
-    _frontX0[i] = x0;
-    _frontX1[i] = x1;
-    _frontY0[i] = y0;
-    _frontY1[i] = y1;
-    _frontV0[i] = v0;
-    _frontV1[i] = v1;
-    _frontZ[i] = z;
-    _frontSource[i] = source;
-}
+#pragma mark - Catalogue trim and rooftop equipment
 
 static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat, LCPanel uv) {
     if (!LCPanelValid(p)) return;
@@ -541,64 +520,6 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
                uvA:CGPointMake(uv.l,1-uv.b) uvB:CGPointMake(uv.r,1-uv.b)
                uvC:CGPointMake(uv.r,1-uv.t) uvD:CGPointMake(uv.l,1-uv.t)
           material:mat expected:lc_v(0,0,1)];
-}
-
-- (BOOL)replaces:(int)kind {
-    return (_spec.doors && kind == LCFeatureDoor) ||
-           (_spec.marquees && kind == LCFeatureMarquee) ||
-           (_spec.hasGarage && kind == LCFeatureGarage);
-}
-
-/// Erase the original printed features before placing their replacements.
-/// Keep original UVs everywhere else, including areas around the open bay.
-- (void)addFrontPanel:(LCMeshBuilder *)mesh minX:(float)x0 maxX:(float)x1
-                 minY:(float)y0 maxY:(float)y1 z:(float)z material:(NSInteger)mat
-                   v0:(float)v0 v1:(float)v1 {
-    LCPanel wall = {x0,x1,y0,y1};
-    if (!LCPanelValid(wall) || mat < 0) return;
-    if (!_spec) {
-        LCPhotoPanel(mesh,wall,z,mat,(LCPanel){0,1,v0,v1});
-        return;
-    }
-    typedef struct { LCPanel rect; BOOL patch; } Piece;
-    Piece first = {wall,NO};
-    NSMutableData *pieces = [NSMutableData dataWithBytes:&first length:sizeof(first)];
-    LCTexture *photo = y0 == 0 && _podiumTex ? _podiumTex : _shaftTex;
-    float w = x1-x0, h = (y1-y0)/(v1-v0);
-    // Cut the garage last so it also removes any overlapping repair.
-    for (int i=0; i<=photo.featureCount; ++i) {
-        BOOL garage = i == photo.featureCount;
-        LCPanel hole = _garage;
-        if (!garage) {
-            LCFeatureMark m = [photo featureAtIndex:i];
-            if (![self replaces:m.kind]) continue;
-            hole = (LCPanel){x0+w*m.u0,x0+w*m.u1,y0+h*(m.v0-v0),y0+h*(m.v1-v0)};
-        }
-        if (!LCPanelValid(LCOverlap(wall,hole))) continue;
-        NSMutableData *next = [NSMutableData data];
-        const Piece *source = pieces.bytes;
-        for (NSUInteger j=0; j<pieces.length/sizeof(Piece); ++j) {
-            Piece p = source[j];
-            LCRemnants parts = LCCutPanel(p.rect,hole);
-            Piece split[] = {{parts.left,p.patch},{parts.right,p.patch},{parts.foot,p.patch},
-                             {parts.head,p.patch},{LCOverlap(p.rect,hole),YES}};
-            for (int k=0; k<(garage ? 4 : 5); ++k) {
-                if (LCPanelValid(split[k].rect)) [next appendBytes:&split[k] length:sizeof(Piece)];
-            }
-        }
-        pieces = next;
-    }
-    NSInteger patch = -1;
-    const Piece *source = pieces.bytes;
-    for (NSUInteger i=0; i<pieces.length/sizeof(Piece); ++i) {
-        LCPanel p = source[i].rect;
-        LCPanel uv = {(p.l-x0)/w,(p.r-x0)/w,v0+(p.b-y0)/h,v0+(p.t-y0)/h};
-        if (source[i].patch) {
-            if (patch < 0) patch = [mesh addMaterial:_sideTex.material ?: _palette.concrete];
-            uv = (LCPanel){0,(p.r-p.l)/4,0,(p.t-p.b)/4};
-        }
-        LCPhotoPanel(mesh,p,z,source[i].patch ? patch : mat,uv);
-    }
 }
 
 - (void)addCheeks:(LCMeshBuilder *)mesh
@@ -613,12 +534,12 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
     float half = self.width * 0.5f;
     float cheek = fmaxf(side, 0.1f);
     // Sit just outside the side wall and a centimetre proud of the shop face.
-    [mesh addBoxMin:lc_v(half - 0.02f, y0, -0.03f)
-                max:lc_v(half + cheek, y1, outZ + 0.015f)
-           material:mat];
-    [mesh addBoxMin:lc_v(-half - cheek, y0, -0.03f)
-                max:lc_v(-half + 0.02f, y1, outZ + 0.015f)
-           material:mat];
+    [self addTiledBox:mesh min:lc_v(half - 0.02f, y0, -0.03f)
+                  max:lc_v(half + cheek, y1, outZ + 0.015f)
+                  mat:mat tile:1.6f];
+    [self addTiledBox:mesh min:lc_v(-half - cheek, y0, -0.03f)
+                  max:lc_v(-half + 0.02f, y1, outZ + 0.015f)
+                  mat:mat tile:1.6f];
 }
 
 - (void)addStreetCap:(LCMeshBuilder *)mesh
@@ -629,10 +550,10 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
                  mat:(NSInteger)mat {
     float half = self.width * 0.5f + fmaxf(side, 0.1f) + 0.04f;
     float y1 = y0 + h;
-    [mesh addBoxMin:lc_v(-half, y0, -0.05f) max:lc_v(half, y1, outZ) material:mat];
+    [self addTiledBox:mesh min:lc_v(-half, y0, -0.05f) max:lc_v(half, y1, outZ) mat:mat tile:1.6f];
     float ret = fminf(0.7f, self.depth * 0.2f);
-    [mesh addBoxMin:lc_v(half - 0.1f, y0, -ret) max:lc_v(half + 0.05f, y1, 0.02f) material:mat];
-    [mesh addBoxMin:lc_v(-half - 0.05f, y0, -ret) max:lc_v(-half + 0.1f, y1, 0.02f) material:mat];
+    [self addTiledBox:mesh min:lc_v(half - 0.1f, y0, -ret) max:lc_v(half + 0.05f, y1, 0.02f) mat:mat tile:1.6f];
+    [self addTiledBox:mesh min:lc_v(-half - 0.05f, y0, -ret) max:lc_v(-half + 0.1f, y1, 0.02f) mat:mat tile:1.6f];
 }
 
 /// A closed rectangular wall. Front and back own the corners. The sides
@@ -667,19 +588,67 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
                     mat:(NSInteger)mat {
     float half = self.width * 0.5f;
     float y1 = y0 + h;
-    [mesh addBoxMin:lc_v(-half - 0.03f, y0, -0.03f)
-                max:lc_v(half + 0.03f, y1, frontOut)
-           material:mat];
+    [self addTiledBox:mesh min:lc_v(-half - 0.03f, y0, -0.03f)
+                  max:lc_v(half + 0.03f, y1, frontOut)
+                  mat:mat tile:1.6f];
     if (!sides) {
         return;
     }
     float sideOut = fmaxf(0.05f, frontOut * 0.5f);
-    [mesh addBoxMin:lc_v(half - 0.02f, y0, -self.depth)
-                max:lc_v(half + sideOut, y1, 0.02f)
-           material:mat];
-    [mesh addBoxMin:lc_v(-half - sideOut, y0, -self.depth)
-                max:lc_v(-half + 0.02f, y1, 0.02f)
-           material:mat];
+    [self addTiledBox:mesh min:lc_v(half - 0.02f, y0, -self.depth)
+                  max:lc_v(half + sideOut, y1, 0.02f)
+                  mat:mat tile:1.6f];
+    [self addTiledBox:mesh min:lc_v(-half - sideOut, y0, -self.depth)
+                  max:lc_v(-half + 0.02f, y1, 0.02f)
+                  mat:mat tile:1.6f];
+}
+
+/// A trim box skinned with a repeating photo. Flat masonry reads as a blank block.
+- (void)addTiledBox:(LCMeshBuilder *)mesh
+                min:(SCNVector3)lo
+                max:(SCNVector3)hi
+                mat:(NSInteger)mat
+               tile:(float)tile {
+    if (mat < 0 || hi.x <= lo.x + 0.01f || hi.y <= lo.y + 0.01f || hi.z <= lo.z + 0.01f) {
+        return;
+    }
+    if (tile < 0.4f) {
+        tile = 1.6f;
+    }
+    float uX = (hi.x - lo.x) / tile;
+    float uY = (hi.y - lo.y) / tile;
+    float uZ = (hi.z - lo.z) / tile;
+    // Wall photos are upright when the low edge carries the larger v.
+    [mesh addQuadA:lc_v(lo.x, lo.y, hi.z) b:lc_v(hi.x, lo.y, hi.z)
+                 c:lc_v(hi.x, hi.y, hi.z) d:lc_v(lo.x, hi.y, hi.z)
+              uvA:CGPointMake(0, uY) uvB:CGPointMake(uX, uY)
+              uvC:CGPointMake(uX, 0) uvD:CGPointMake(0, 0)
+         material:mat expected:lc_v(0, 0, 1)];
+    [mesh addQuadA:lc_v(hi.x, lo.y, lo.z) b:lc_v(lo.x, lo.y, lo.z)
+                 c:lc_v(lo.x, hi.y, lo.z) d:lc_v(hi.x, hi.y, lo.z)
+              uvA:CGPointMake(0, uY) uvB:CGPointMake(uX, uY)
+              uvC:CGPointMake(uX, 0) uvD:CGPointMake(0, 0)
+         material:mat expected:lc_v(0, 0, -1)];
+    [mesh addQuadA:lc_v(hi.x, lo.y, hi.z) b:lc_v(hi.x, lo.y, lo.z)
+                 c:lc_v(hi.x, hi.y, lo.z) d:lc_v(hi.x, hi.y, hi.z)
+              uvA:CGPointMake(0, uY) uvB:CGPointMake(uZ, uY)
+              uvC:CGPointMake(uZ, 0) uvD:CGPointMake(0, 0)
+         material:mat expected:lc_v(1, 0, 0)];
+    [mesh addQuadA:lc_v(lo.x, lo.y, lo.z) b:lc_v(lo.x, lo.y, hi.z)
+                 c:lc_v(lo.x, hi.y, hi.z) d:lc_v(lo.x, hi.y, lo.z)
+              uvA:CGPointMake(0, uY) uvB:CGPointMake(uZ, uY)
+              uvC:CGPointMake(uZ, 0) uvD:CGPointMake(0, 0)
+         material:mat expected:lc_v(-1, 0, 0)];
+    [mesh addQuadA:lc_v(lo.x, hi.y, hi.z) b:lc_v(hi.x, hi.y, hi.z)
+                 c:lc_v(hi.x, hi.y, lo.z) d:lc_v(lo.x, hi.y, lo.z)
+              uvA:CGPointMake(0, 0) uvB:CGPointMake(uX, 0)
+              uvC:CGPointMake(uX, uZ) uvD:CGPointMake(0, uZ)
+         material:mat expected:lc_v(0, 1, 0)];
+    [mesh addQuadA:lc_v(lo.x, lo.y, lo.z) b:lc_v(hi.x, lo.y, lo.z)
+                 c:lc_v(hi.x, lo.y, hi.z) d:lc_v(lo.x, lo.y, hi.z)
+              uvA:CGPointMake(0, 0) uvB:CGPointMake(uX, 0)
+              uvC:CGPointMake(uX, uZ) uvD:CGPointMake(0, uZ)
+         material:mat expected:lc_v(0, -1, 0)];
 }
 
 - (SCNNode *)addBoxWidth:(CGFloat)w
@@ -738,139 +707,49 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
 }
 
 - (void)assemble {
-    float half = self.width * 0.5f;
-    SCNMaterial *shaftMat = _shaftTex ? _shaftTex.material : _palette.fallback;
-    SCNMaterial *sideMat = _sideTex ? _sideTex.material : _palette.fallback;
-    SCNMaterial *backMat = [sideMat copy];
-    backMat.multiply.contents = [LCColor colorWithRed:0.58 green:0.59 blue:0.62 alpha:1];
-    LCColor *sample = _shaftTex.averageColor ?: _podiumTex.averageColor;
-    SCNMaterial *masonry = [_palette masonryTinted:sample];
-
-    LCMeshBuilder *mesh = [[LCMeshBuilder alloc] init];
-    NSInteger mSide = [mesh addMaterial:sideMat];
-    NSInteger mBack = [mesh addMaterial:backMat];
-    NSInteger mPodium = _podiumTex ? [mesh addMaterial:_podiumTex.material] : -1;
-    NSInteger mShaft = [mesh addMaterial:shaftMat];
-    NSInteger mMason = [mesh addMaterial:masonry];
-    NSInteger mTar = [mesh addMaterial:_palette.tar];
-    NSInteger mMetal = _fireEscape ? [mesh addMaterial:_palette.fireEscape] : -1;
-
-    float y = 0;
-    float outZ = _podiumOut;
-    float side = _podiumSide;
-    int nextCopy = 0;
-    BOOL hasPodium = _podiumTex && _groundH > 0.5f && _bays > 0 && mPodium >= 0;
-    BOOL keepWhole = [self.kindName isEqualToString:@"pub"]
-        || [self.kindName isEqualToString:@"warehouse"]
-        || [self.kindName isEqualToString:@"church"];
-    // A marked plate stays one surface. Slicing it would cut a window in half.
-    BOOL marked = _shaftTex && _shaftTex.featureCount > 0;
-    if (hasPodium) {
-        float bayW = self.width / (float)_bays;
-        int rows = _podiumTex.rows > 1 ? _podiumTex.rows : 1;
-        int row = rows > 1 ? [_rng iBetween:0 and:rows - 1] : 0;
-        for (int i = 0; i < _bays; i++) {
-            float x0 = -half + bayW * (float)i;
-            float x1 = x0 + bayW;
-            int r = (row + i) % rows;
-            float slice = 1.f / (float)rows;
-            float v1 = 1.f - (float)r * slice;
-            float v0 = v1 - slice;
-            [self addFrontPanel:mesh minX:x0 maxX:x1 minY:0 maxY:_groundH z:outZ
-                       material:mPodium v0:v0 v1:v1];
-            [self recordFrontX0:x0 x1:x1 y0:0 y1:_groundH v0:v0 v1:v1 z:outZ source:1];
-            if (i + 1 < _bays) {
-                [mesh addBoxMin:lc_v(x1 - 0.1f, 0, outZ - 0.04f)
-                            max:lc_v(x1 + 0.1f, _groundH, outZ + 0.08f)
-                       material:mMason];
-            }
-        }
-        [self addCheeks:mesh y0:0 y1:_groundH outZ:outZ side:side mat:mMason];
-        float capH = _spec ? 0 : 0.36f;
-        [self addStreetCap:mesh y:_groundH - (_spec ? 0.16f : 0) height:_spec ? 0.16f : capH outZ:outZ + 0.28f side:side mat:mMason];
-        y = _groundH + capH;
-    } else if (outZ > 0.2f && _copies == 1 && _bandH > 6.0f && !keepWhole && !marked) {
-        // One tall plate with no marks: push the lowest floor forward.
-        float firstH = lc_clampf(_bandH * 0.32f, 3.2f, 4.8f);
-        float v = firstH / _bandH;
-        [self addFrontPanel:mesh minX:-half maxX:half minY:0 maxY:firstH z:outZ
-                   material:mShaft v0:0 v1:v];
-        [self recordFrontX0:-half x1:half y0:0 y1:firstH v0:0 v1:v z:outZ source:0];
-        [self addCheeks:mesh y0:0 y1:firstH outZ:outZ side:side mat:mMason];
-        float capH = _spec ? 0 : 0.3f;
-        [self addStreetCap:mesh y:firstH - (_spec ? 0.16f : 0) height:_spec ? 0.16f : capH outZ:outZ + 0.22f side:side mat:mMason];
-        float topY = firstH + capH;
-        float topH = _bandH - firstH;
-        [self addFrontPanel:mesh minX:-half maxX:half minY:topY maxY:topY + topH z:0
-                   material:mShaft v0:v v1:1];
-        [self recordFrontX0:-half x1:half y0:topY y1:topY + topH v0:v v1:1 z:0 source:0];
-        y = topY + topH;
-        nextCopy = 1;
-    } else if (outZ > 0.2f) {
-        // Marked plate, pub, church, or the first strip. The whole band steps out.
-        float y1 = _bandH;
-        [self addFrontPanel:mesh minX:-half maxX:half minY:0 maxY:y1 z:outZ
-                   material:mShaft v0:0 v1:1];
-        [self recordFrontX0:-half x1:half y0:0 y1:y1 v0:0 v1:1 z:outZ source:0];
-        [self addCheeks:mesh y0:0 y1:y1 outZ:outZ side:side mat:mMason];
-        if (_copies > 1) {
-            float capH = _spec ? 0 : 0.26f;
-            [self addStreetCap:mesh y:y1 - (_spec ? 0.16f : 0) height:_spec ? 0.16f : capH outZ:outZ + 0.2f side:side mat:mMason];
-            y = y1 + capH;
-        } else {
-            y = y1;
-        }
-        nextCopy = 1;
-    }
-
-    for (int c = nextCopy; c < _copies; c++) {
-        float y1 = y + _bandH;
-        [mesh addFace:LCFaceFront minX:-half maxX:half minY:y maxY:y1 minZ:0 maxZ:0
-               tilesU:1 tilesV:1 material:mShaft invertU:NO mirrorOdd:NO];
-        [self recordFrontX0:-half x1:half y0:y y1:y1 v0:0 v1:1 z:0 source:0];
-        y = y1;
-        if (c + 1 < _copies) {
-            [self addFrontCourse:mesh y:y height:0.16f frontOut:0.2f sides:YES mat:mMason];
-            if (!_spec) y += 0.16f;
-        }
-    }
-    float yTop = y;
-    self.height = yTop;
+    BOOL shops = _podiumTex && _groundH > 0.5f && _bays > 0;
+    int rows = MAX(1, _podiumTex.rows);
+    LCPhotoLayout layout = {
+        .width=self.width, .depth=self.depth, .ground=shops ? _groundH : 0,
+        .band=_bandH, .projection=_podiumOut, .parapet=_parapetH, .bays=shops ? _bays : 0,
+        .copies=_copies, .firstRow=rows > 1 ? [_rng iBetween:0 and:rows-1] : 0, .garage=_garage
+    };
+    layout.awning = _awning ? [_rng iBetween:0 and:(int)_palette.awnings.count - 1] : -1;
+    float yTop = layout.ground + _copies*_bandH;
     _top = yTop;
-    _crown = yTop + _parapetH;
+    self.height = yTop;
+    self.node = [LCBuildingGenerator nodeForLayout:layout spec:_spec podium:_podiumTex
+                                            shaft:_shaftTex side:_sideTex palette:_palette];
+    self.node.name = self.kindName;
 
+    // Trim and rooftop equipment mount on the finished building.
+    float half = self.width * 0.5f;
+    float outZ = _podiumOut;
+    SCNMaterial *sideMat = _sideTex.material ?: _palette.fallback;
+    SCNMaterial *masonry = [_palette masonryTinted:_shaftTex.averageColor ?: _podiumTex.averageColor];
+    LCMeshBuilder *mesh = [LCMeshBuilder new];
+    NSInteger mSide = [mesh addMaterial:sideMat];
+    NSInteger mMason = [mesh addMaterial:masonry];
+    NSInteger mMetal = _fireEscape ? [mesh addMaterial:_palette.fireEscape] : -1;
     float tileW = _sideTex.tileMeters > 0.5f ? _sideTex.tileMeters : 4.f;
-    float aspect = _sideTex ? _sideTex.aspect : 1.f;
-    float tileH = tileW / fmaxf(aspect, 0.2f);
-    int upTiles = [self clampTiles:yTop tile:tileH hi:14];
-    int depthTiles = [self clampTiles:self.depth tile:tileW hi:12];
-    int widthTiles = [self clampTiles:self.width tile:tileW hi:12];
-    BOOL phase = [_rng chance:0.5f];
-    [mesh addFace:LCFaceRight minX:half maxX:half minY:0 maxY:yTop minZ:-self.depth maxZ:0
-           tilesU:depthTiles tilesV:upTiles material:mSide invertU:phase mirrorOdd:YES];
-    [mesh addFace:LCFaceLeft minX:-half maxX:-half minY:0 maxY:yTop minZ:-self.depth maxZ:0
-           tilesU:depthTiles tilesV:upTiles material:mSide invertU:phase mirrorOdd:YES];
-    [mesh addFace:LCFaceBack minX:-half maxX:half minY:0 maxY:yTop minZ:-self.depth maxZ:-self.depth
-           tilesU:widthTiles tilesV:upTiles material:mBack invertU:phase mirrorOdd:YES];
-
-    if (upTiles > 1) {
-        float step = yTop / (float)upTiles;
-        for (int i = 1; i < upTiles; i++) {
-            float cy = step * (float)i;
-            if (cy > yTop - 0.28f) continue;
-            float y0 = cy - 0.04f;
-            float y1 = cy + 0.04f;
-            [mesh addBoxMin:lc_v(half - 0.02f, y0, -self.depth) max:lc_v(half + 0.05f, y1, -0.02f) material:mMason];
-            [mesh addBoxMin:lc_v(-half - 0.05f, y0, -self.depth) max:lc_v(-half + 0.02f, y1, -0.02f) material:mMason];
-            [mesh addBoxMin:lc_v(-half, y0, -self.depth - 0.04f) max:lc_v(half, y1, -self.depth + 0.02f) material:mMason];
+    float tileH = tileW / fmaxf(_sideTex.aspect, 0.2f);
+    float base = shops ? _groundH : _bandH;
+    if (outZ > 0) {
+        [self addCheeks:mesh y0:0 y1:base outZ:outZ side:_podiumSide mat:mSide];
+        if (base < yTop) {
+            [self addStreetCap:mesh y:base-0.15f height:0.15f outZ:outZ+0.2f side:_podiumSide mat:mSide];
         }
+    }
+    for (int i=1; i<_copies; ++i) {
+        float y = layout.ground+i*_bandH;
+        [self addFrontCourse:mesh y:y-0.08f height:0.16f frontOut:0.2f sides:YES mat:mMason];
     }
 
     // One outline for the cornice, the parapet and the coping. Each side
     // stops on the inner face of the front and back, so the corner is solid.
     float o = 0.05f;
     float t = 0.34f;
-    float zFront = 0.06f + (yTop == (_copies ? _bandH : _groundH) ? outZ : 0);
+    float zFront = 0.06f + (base == yTop ? outZ : 0);
     float zBack = -self.depth - o;
     float outerX = half + o;
     float drip = 0.08f;
@@ -912,30 +791,15 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
             thickness:t + lip * 2.f
                   mat:mMason];
 
-    float yRoof = yTop + 0.02f;
-    float ix = outerX - t + 0.012f;
-    float zStreet = zFront - t + 0.012f;
-    float zRear = zBack + t - 0.012f;
-    if (ix > 0.4f && zStreet > zRear + 0.4f) {
-        SCNVector3 a = lc_v(-ix, yRoof, zStreet);
-        SCNVector3 b = lc_v(ix, yRoof, zStreet);
-        SCNVector3 c = lc_v(ix, yRoof, zRear);
-        SCNVector3 d = lc_v(-ix, yRoof, zRear);
-        [mesh addQuadA:a b:b c:c d:d
-                  uvA:LCRoofUV(a) uvB:LCRoofUV(b) uvC:LCRoofUV(c) uvD:LCRoofUV(d)
-             material:mTar expected:lc_v(0, 1, 0)];
-    }
     _crown = yTop + ph + cap;
 
     if (_fireEscape && mMetal >= 0 && yTop > 6.f) {
         [self addFireEscape:mesh mat:mMetal yTop:yTop];
     }
 
-    self.node = [SCNNode node];
-    self.node.name = self.kindName;
-    SCNNode *shell = [SCNNode nodeWithGeometry:[mesh geometry]];
-    shell.name = @"shell";
-    [self.node addChildNode:shell];
+    SCNNode *trim = [SCNNode nodeWithGeometry:[mesh geometry]];
+    trim.name = @"trim";
+    [self.node addChildNode:trim];
 
     [self addPropsWithMasonry:masonry];
 
@@ -957,194 +821,6 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
     if (y > _crown) {
         _crown = y;
     }
-}
-
-/// The front carries the full print. Square returns reuse a strip of its edge.
-- (void)addPhotoBox:(LCMeshBuilder *)mesh
-                         mat:(NSInteger)mat
-                        minX:(float)x0
-                        maxX:(float)x1
-                        minY:(float)y0
-                        maxY:(float)y1
-                        minZ:(float)z0
-                        maxZ:(float)z1
-                          u0:(float)u0
-                          u1:(float)u1
-                          v0:(float)v0
-                          v1:(float)v1 {
-    if (x1 <= x0 + 0.05f || y1 <= y0 + 0.05f || z1 <= z0 + 0.05f) {
-        return;
-    }
-    if (u1 <= u0 + 0.002f || v1 <= v0 + 0.002f) {
-        return;
-    }
-    float edge = fminf(0.018f, (u1 - u0) * 0.28f);
-    float band = fminf(0.012f, (v1 - v0) * 0.22f);
-    float uL = fminf(u1, u0 + edge);
-    float uR = fmaxf(u0, u1 - edge);
-    float vT = fmaxf(v0, v1 - band);
-    float vB = fminf(v1, v0 + band);
-    // Same LCImage flip as the facade panel. Manifest v stays bottom-up.
-    float s0 = 1.f - v0;
-    float s1 = 1.f - v1;
-    float sT = 1.f - vT;
-    float sB = 1.f - vB;
-
-    [mesh addQuadA:lc_v(x0, y0, z1)
-                 b:lc_v(x1, y0, z1)
-                 c:lc_v(x1, y1, z1)
-                 d:lc_v(x0, y1, z1)
-              uvA:CGPointMake(u0, s0)
-              uvB:CGPointMake(u1, s0)
-              uvC:CGPointMake(u1, s1)
-              uvD:CGPointMake(u0, s1)
-         material:mat expected:lc_v(0, 0, 1)];
-    [mesh addQuadA:lc_v(x1, y0, z1)
-                 b:lc_v(x1, y1, z1)
-                 c:lc_v(x1, y1, z0)
-                 d:lc_v(x1, y0, z0)
-              uvA:CGPointMake(u1, s0)
-              uvB:CGPointMake(u1, s1)
-              uvC:CGPointMake(uR, s1)
-              uvD:CGPointMake(uR, s0)
-         material:mat expected:lc_v(1, 0, 0)];
-    [mesh addQuadA:lc_v(x0, y0, z1)
-                 b:lc_v(x0, y1, z1)
-                 c:lc_v(x0, y1, z0)
-                 d:lc_v(x0, y0, z0)
-              uvA:CGPointMake(u0, s0)
-              uvB:CGPointMake(u0, s1)
-              uvC:CGPointMake(uL, s1)
-              uvD:CGPointMake(uL, s0)
-         material:mat expected:lc_v(-1, 0, 0)];
-    [mesh addQuadA:lc_v(x0, y1, z1)
-                 b:lc_v(x1, y1, z1)
-                 c:lc_v(x1, y1, z0)
-                 d:lc_v(x0, y1, z0)
-              uvA:CGPointMake(u0, s1)
-              uvB:CGPointMake(u1, s1)
-              uvC:CGPointMake(u1, sT)
-              uvD:CGPointMake(u0, sT)
-         material:mat expected:lc_v(0, 1, 0)];
-    [mesh addQuadA:lc_v(x0, y0, z1)
-                 b:lc_v(x0, y0, z0)
-                 c:lc_v(x1, y0, z0)
-                 d:lc_v(x1, y0, z1)
-              uvA:CGPointMake(u0, s0)
-              uvB:CGPointMake(u0, sB)
-              uvC:CGPointMake(u1, sB)
-              uvD:CGPointMake(u1, s0)
-         material:mat expected:lc_v(0, -1, 0)];
-}
-
-/// Keep the shop seed stable across launches. NSString.hash is not stable.
-static uint32_t LCMarqueeHash(NSString *name) {
-    uint32_t hash = 2166136261u;
-    const unsigned char seed[] = {'0', '4'};
-    for (int i = 0; i < 2; i++) {
-        hash ^= seed[i];
-        hash *= 16777619u;
-    }
-    const char *text = name.UTF8String;
-    if (text) {
-        for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-            hash ^= *p;
-            hash *= 16777619u;
-        }
-    }
-    hash ^= hash >> 16;
-    hash *= 0x7feb352du;
-    hash ^= hash >> 15;
-    hash *= 0x846ca68bu;
-    hash ^= hash >> 16;
-    return hash;
-}
-
-/// A specified rise adds a level metal cap above the artwork. Both ends
-/// meet the wall at the same width and height as the street face.
-- (void)addMarquee:(LCMeshBuilder *)mesh fasciaMat:(NSInteger)fascia roofMat:(NSInteger)roof
-              minX:(float)x0 maxX:(float)x1 minY:(float)y0 maxY:(float)y1 wallZ:(float)wall
-             depth:(float)depth rise:(float)rise
-                u0:(float)u0 u1:(float)u1 v0:(float)v0 v1:(float)v1 {
-    float front = wall + depth;
-    float top = fmaxf(y1, fminf(self.crown, y1 + rise));
-    [mesh addQuadA:lc_v(x0,y0,front) b:lc_v(x1,y0,front) c:lc_v(x1,y1,front) d:lc_v(x0,y1,front)
-              uvA:CGPointMake(u0,1-v0) uvB:CGPointMake(u1,1-v0)
-              uvC:CGPointMake(u1,1-v1) uvD:CGPointMake(u0,1-v1)
-         material:fascia expected:lc_v(0,0,1)];
-    for (LCFace face = LCFaceFront; face <= LCFaceBottom; ++face) {
-        if (face == LCFaceBack || (face == LCFaceFront && top <= y1)) continue;
-        [mesh addFace:face minX:x0 maxX:x1 minY:face == LCFaceFront ? y1 : y0 maxY:top
-                 minZ:wall maxZ:front tilesU:1 tilesV:1 material:roof invertU:NO mirrorOdd:NO];
-    }
-}
-
-/// Caller marquees and doors. Photo windows are left on the facade.
-- (int)addSpecifiedFeatures:(LCMeshBuilder *)mesh
-                     podium:(NSInteger)mPodium
-                      shaft:(NSInteger)mShaft
-                     canopy:(NSInteger)mCanopy {
-    if (!_spec) {
-        return 0;
-    }
-    int added = 0;
-    NSInteger fascia = mPodium >= 0 ? mPodium : mShaft;
-    if (_spec.marquees.count > 0 && fascia >= 0) {
-        LCTexture *tex = _podiumTex ?: _shaftTex;
-        float u0 = 0.02f, u1 = 0.98f, v0 = 0.86f, v1 = 0.98f;
-        int marks = tex ? tex.featureCount : 0;
-        for (int i = 0; i < marks; i++) {
-            LCFeatureMark mark = [tex featureAtIndex:i];
-            if (mark.kind == LCFeatureMarquee) {
-                u0 = mark.u0;
-                u1 = mark.u1;
-                v0 = mark.v0;
-                v1 = mark.v1;
-                break;
-            }
-        }
-        float wallZ = _podiumOut;
-        float top = _groundH > 1.f ? _groundH - 0.06f : 3.2f;
-        for (LCMarqueeSpec *mq in _spec.marquees) {
-            float width = mq.width > 0.8f ? mq.width : 4.f;
-            float x0 = mq.x - width * 0.5f;
-            float x1 = mq.x + width * 0.5f;
-            float y1 = top;
-            float y0 = y1 - 0.62f;
-            float depth = mq.depth > 0.3f ? mq.depth : 1.3f;
-            [self addMarquee:mesh fasciaMat:fascia roofMat:mCanopy
-                        minX:x0 maxX:x1 minY:y0 maxY:y1 wallZ:wallZ
-                       depth:depth rise:mq.rise u0:u0 u1:u1 v0:v0 v1:v1];
-            added++;
-        }
-    }
-    if (_spec.doors.count > 0) {
-        LCTexture *tex = _podiumTex ?: _shaftTex;
-        NSInteger mDoor = -1;
-        LCPanel uv = {0,1,0,1};
-        for (int i=0; i<tex.featureCount; ++i) {
-            LCFeatureMark mark = [tex featureAtIndex:i];
-            if (mark.kind != LCFeatureDoor) continue;
-            uv = (LCPanel){mark.u0,mark.u1,mark.v0,mark.v1};
-            mDoor = fascia;
-            break;
-        }
-        if (mDoor < 0) mDoor = [mesh addMaterial:_palette.door];
-        float wallZ = (_podiumOut > 0.05f ? _podiumOut : 0.f) + 0.02f;
-        for (LCDoorSpec *door in _spec.doors) {
-            float w = door.width > 0.5f ? door.width : 1.05f;
-            float h = door.height > 1.2f ? door.height : 2.3f;
-            float x0 = door.x - w * 0.5f;
-            float x1 = door.x + w * 0.5f;
-            if (LCPanelValid(LCOverlap(_garage,(LCPanel){x0,x1,0,h}))) continue;
-            [self addPhotoBox:mesh mat:mDoor
-                                minX:x0 maxX:x1 minY:0.04f maxY:h
-                                minZ:wallZ maxZ:wallZ + 0.16f
-                                  u0:uv.l u1:uv.r v0:uv.b v1:uv.t];
-            added++;
-        }
-    }
-    return added;
 }
 
 /// A rolling shutter in front of a dark bay. setGarageOpen: lifts the curtain.
@@ -1201,116 +877,10 @@ static uint32_t LCMarqueeHash(NSString *name) {
     _garageShutter = [[LCRollingShutter alloc] initWithNode:node height:height];
 }
 
-/// Push each marked window, door, marquee, or garage out of the photo.
-/// The street face keeps that rectangle of the facade. Sides reuse a thin strip of it.
-/// Balconies are left flat: they come back later as pieces set on the wall.
-- (void)addFeatures {
-    if (_frontCount < 1) {
-        return;
-    }
-    LCMeshBuilder *mesh = [[LCMeshBuilder alloc] init];
-    NSInteger mShaft = _shaftTex ? [mesh addMaterial:_shaftTex.material] : -1;
-    NSInteger mPodium = _podiumTex ? [mesh addMaterial:_podiumTex.material] : -1;
-    NSInteger mCanopy = [mesh addMaterial:_palette.canopy];
-    float half = self.width * 0.5f;
-    int added = 0;
-    for (int p = 0; p < _frontCount; p++) {
-        BOOL podium = _frontSource[p] == 1;
-        LCTexture *tex = podium ? _podiumTex : _shaftTex;
-        NSInteger mat = podium ? mPodium : mShaft;
-        if (!tex || mat < 0 || tex.featureCount < 1) {
-            continue;
-        }
-        float px0 = _frontX0[p];
-        float px1 = _frontX1[p];
-        float y0 = _frontY0[p];
-        float y1 = _frontY1[p];
-        float v0 = _frontV0[p];
-        float v1 = _frontV1[p];
-        float faceZ = _frontZ[p];
-        float pw = px1 - px0;
-        float dv = v1 - v0;
-        float span = y1 - y0;
-        if (pw < 0.2f || dv < 0.01f || span < 0.2f) {
-            continue;
-        }
-        int n = tex.featureCount;
-        for (int i = 0; i < n; i++) {
-            LCFeatureMark mark = [tex featureAtIndex:i];
-            float midV = (mark.v0 + mark.v1) * 0.5f;
-            if (midV < v0 || midV >= v1) {
-                continue;
-            }
-            float u0 = mark.u0;
-            float u1 = mark.u1;
-            float x0 = px0 + u0 * pw;
-            float x1 = px0 + u1 * pw;
-            // The fire escape owns the +X corner. Only a balcony bay yields to it.
-            if (mark.kind == LCFeatureBalcony && _fireEscape) {
-                float drop = -half + 0.72f * self.width;
-                float cut = -half + 0.80f * self.width;
-                if (x0 > drop) {
-                    continue;
-                }
-                if (x1 > cut) {
-                    x1 = cut;
-                    u1 = (x1 - px0) / pw;
-                }
-            }
-            // A balcony is not a pushed-out patch of the facade. Skip it.
-            if (mark.kind == LCFeatureBalcony) {
-                continue;
-            }
-            if ([self replaces:mark.kind]) continue;
-            float minW = 0.22f;
-            if (mark.kind == LCFeatureMarquee) minW = 0.8f;
-            else if (mark.kind == LCFeatureGarage) minW = 0.45f;
-            else if (mark.kind == LCFeatureDoor) minW = 0.25f;
-            if (x1 - x0 < minW || u1 <= u0 + 0.002f) {
-                continue;
-            }
-            float yLo = y0 + (mark.v0 - v0) / dv * span;
-            float yHi = y0 + (mark.v1 - v0) / dv * span;
-            if (LCPanelValid(LCOverlap(_garage,(LCPanel){x0,x1,yLo,yHi}))) continue;
-            if (yHi - yLo < 0.12f) {
-                continue;
-            }
-            BOOL marquee = mark.kind == LCFeatureMarquee;
-            float depth = marquee ? LCMarqueeDimensions(LCMarqueeHash(tex.name), p).depth
-                                  : (mark.depth > 0.04f ? mark.depth : 0.14f);
-            float z0 = marquee ? faceZ : faceZ + 0.02f;
-            [self addPhotoBox:mesh mat:mat minX:x0 maxX:x1 minY:yLo maxY:yHi
-                         minZ:z0 maxZ:z0 + depth u0:u0 u1:u1 v0:mark.v0 v1:mark.v1];
-            added++;
-        }
-    }
-    added += [self addSpecifiedFeatures:mesh podium:mPodium shaft:mShaft canopy:mCanopy];
-    if (added < 1) {
-        return;
-    }
-    SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometry]];
-    node.name = @"features";
-    [self.node addChildNode:node];
-}
-
 - (void)addPropsWithMasonry:(SCNMaterial *)masonry {
     float yTop = _top;
     float half = self.width * 0.5f;
-    [self addFeatures];
     [self addGarageBay];
-    if (_awning && _groundH > 2.f) {
-        SCNMaterial *cloth = _palette.awnings[[_rng iBetween:0 and:(int)_palette.awnings.count - 1]];
-        CGFloat aw = self.width * 0.74f;
-        float lip = fmaxf(_podiumOut, 0.2f);
-        SCNNode *awning = [self addBoxWidth:aw height:0.08f length:1.35f
-                                     center:lc_v(0, _groundH - 0.12f, lip + 0.48f)
-                                   material:cloth to:self.node];
-        awning.eulerAngles = lc_v(-0.22f, 0, 0);
-        SCNNode *flap = [self addBoxWidth:aw height:0.28f length:0.045f
-                                   center:lc_v(0, -0.18f, 0.64f)
-                                 material:cloth to:awning];
-        (void)flap;
-    }
     if (_canopy && self.height > 3.2f) {
         float cy = fminf(3.5f, self.height - 0.25f);
         float cw = self.width * 0.82f;

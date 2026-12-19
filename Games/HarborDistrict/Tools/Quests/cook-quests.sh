@@ -17,7 +17,7 @@ trap 'rm -rf "$scratch"' EXIT
 runtime=($(make -s -C "$root" -f Games/HarborDistrict/Tests/Checks.mk sources))
 sources=("${runtime[@]}"
     "$game/Tools/Quests/CookQuests.swift" "$game/Swift/SimulationBridge.h"
-    "$game/Swift/Buildings/BuildingAO.h" "$root/Plugins/Buildings/src/LCFacade.h"
+    "$root/Plugins/Buildings/src/BuildingAO.h" "$root/Plugins/Buildings/src/LCFacade.h"
     "$game/Tools/Quests/cook-quests.sh")
 key="$({
     xcrun swiftc --version 2>&1

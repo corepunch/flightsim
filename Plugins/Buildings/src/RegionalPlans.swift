@@ -148,6 +148,29 @@ struct RegionalBuilding {
         let front: Front?
         let runs: [Run]
 
+        /// A measured plate can cover several storeys. A grid uses runs
+        /// instead, so no wall has to guess a photo's window locations.
+        var plate: LCPlate?
+
+        init(start: Vec, end: Vec, base: Float, top: Float, plate: LCPlate) {
+            self.start = start
+            width = length(end-start)
+            along = (end-start)/width
+            self.base = base
+            self.top = top
+            self.plate = plate
+            light = .one
+            facingRoof = nil
+            serviceWall = false
+            utilityWall = false
+            mainFront = false
+            advertising = nil
+            frontage = nil
+            shops = []
+            front = nil
+            runs = []
+        }
+
         /// A lower neighbour can conceal part of a storey. Start glazing
         /// on the next complete floor in the building's common grid.
         func firstFloor(_ plan: RegionalBuilding) -> Int {
@@ -268,6 +291,32 @@ struct RegionalBuilding {
 
     var usesHistoricBrick: Bool {
         style == .historic && use == .retail && (facade == nil || facade?.profile == .standard)
+    }
+
+    /// Catalogue placements supply the same world-space elevations and
+    /// roof contours as a map. Bands may span several floors of one photo.
+    init(contour: [Vec], walls: [Wall], height: Float, floors: Int, ground: Float, seed: Int) {
+        outline = contour
+        self.walls = walls
+        self.seed = seed
+        self.floors = floors
+        top = height
+        bottom = 0
+        street = 0
+        let layout = LCLayoutStoreys(height,Int32(floors),ground)
+        streetHeight = layout.street
+        storey = layout.upperCount == 0 ? layout.street : layout.upper
+        roof = SurfaceContour.triangles(contour)!.flatMap { $0.map(UInt16.init) }
+        let a = contour.reduce(contour[0],simd_min), b = contour.reduce(contour[0],simd_max)
+        low = [a.x,0,a.y]
+        high = [b.x,height,b.y]
+        roofDetails = nil
+        facade = nil
+        wear = 0
+        style = .tenement
+        use = .enclosed
+        supports = []
+        stripe = 0
     }
 
     init(_ reader: inout MeshReader) throws {

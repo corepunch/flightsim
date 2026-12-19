@@ -165,7 +165,7 @@ extension ElevationBuilder {
             let axis = min(r-half,max(l+half,anchor))
             let height = min(high-low,size.height,span/(ShopPrint.aspect*0.84))
             let depth = min(half,portico ? size.depth+0.4 : size.depth)
-            marquee(axis-half,axis+half,low,low+height,depth,art)
+            marquee(axis-half,axis+half,low,low+height,depth,.printed(art))
         }
         // A continuous display row gets one print even without a tenant record.
         if shops.isEmpty, projects, wall.frontage?.shop == nil,
@@ -235,15 +235,15 @@ extension ElevationBuilder {
     }
 
     /// Square returns carry the trade badge. Both street LODs share the same box.
-    private func marquee(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ depth: Float,
-                         _ art: ShopPrint) {
-        let paint = art.paint
+    func marquee(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ depth: Float,
+                         _ finish: LCPlate.Sign) {
+        let paint = finish.paint
         let a = Vec(l,0), u = Vec(l,-depth), v = Vec(r,-depth), d = Vec(r,0)
         func at(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
         if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,t,0])) }
         face(upper,paint,at(u,t),at(a,t),at(d,t),at(v,t),[0,1,0],[r-l,depth],.zero,[1,0.5,0.5,1])
-        face(upper,CityMesh.guardCap,at(a,b),at(u,b),at(v,b),at(d,b),[0,-1,0],[r-l,depth],.zero,[0.38,0.78,0.78,0.38])
-        if close {
+        face(upper,finish.underside,at(a,b),at(u,b),at(v,b),at(d,b),[0,-1,0],[r-l,depth],.zero,[0.38,0.78,0.78,0.38])
+        if close, case .printed = finish {
             slab(upper,CityMesh.deckLight,u.x+0.16,v.x-0.16,b-0.009,-depth+0.35,-depth+0.21)
         }
         let edge = (t-b)*0.08
@@ -252,6 +252,15 @@ extension ElevationBuilder {
             let normal = Point(delta.y,0,-delta.x)/length
             func band(_ slot: Int,_ low: Float,_ high: Float) {
                 face(upper,slot,at(start,low),at(start,high),at(end,high),at(end,low),normal,[length,high-low])
+            }
+            guard case .printed(let art) = finish else {
+                if start == u, case let .photo(print,_,cap) = finish {
+                    panel(upper,print.slot,l,r,b,t-cap,-depth,print.size,print.origin)
+                    if cap>0 { band(paint,t-cap,t) }
+                } else {
+                    band(paint,b,t)
+                }
+                continue
             }
             band(CityMesh.guardCap,b,b+edge)
             band(7,t-edge,t)

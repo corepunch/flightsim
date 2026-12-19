@@ -5,16 +5,11 @@ root := build/HarborChecks
 build := $(root)$(if $(review),/Reviews/$(review))
 rules := $(game)/Tests/Checks.mk Tools/swift-output-map.py $(buildings)/Buildings.mk $(buildings)/src
 bridge := $(game)/Swift/SimulationBridge.h
-headers := $(bridge) $(buildings)/src/LCFacade.h $(game)/Swift/Buildings/BuildingAO.h Sources/Shared/Shared.h
-# One row per cold compiler batch. Pair the four largest files with small ones.
-sources := $(building_swift) $(addprefix $(game)/Swift/,TerrainPlan.swift CitySectors.swift \
-    Buildings/DistrictBuildings.swift Buildings/RegionalWallMesh.swift CarDamage.swift \
-    CityMap.swift Buildings/RegionalFacades.swift Buildings/RegionalWindows.swift \
-    World.swift Mission.swift ElevatedRail.swift \
-    Buildings/RegionalPlans.swift Buildings/RegionalParking.swift Buildings/BuildingRoofs.swift RoadDetails.swift RegionalBridges.swift \
-    CarPhysics.swift CarTransition.swift CityMesh.swift \
-    DistrictDefinition.swift Buildings/WindowGlass.swift Buildings/FacadeCut.swift \
-    MotionLibrary.swift Transit.swift Buildings/RegionalEntrances.swift Buildings/RegionalStorefronts.swift Buildings/StorefrontPhoto.swift)
+headers := $(bridge) $(buildings)/src/LCFacade.h $(buildings)/src/BuildingAO.h Sources/Shared/Shared.h
+sources := $(building_swift) $(addprefix $(game)/Swift/,TerrainPlan.swift CitySectors.swift CarDamage.swift \
+    CityMap.swift World.swift Mission.swift ElevatedRail.swift RoadDetails.swift RegionalBridges.swift \
+    CarPhysics.swift CarTransition.swift CityMesh.swift DistrictDefinition.swift Buildings/WindowDamage.swift \
+    MotionLibrary.swift Transit.swift)
 checks := $(addprefix $(game)/Tests/,DistrictTests.swift SectorTests.swift Checks.swift \
     BuildingTests.swift InteriorTests.swift PlacementTests.swift GroundTests.swift \
     Playthrough.swift GlassTests.swift FacadeCutFixture.swift PedestrianTests.swift TrafficTests.swift)
@@ -89,14 +84,14 @@ $(build)/checks: $(simulation)/compiled $(build)/Tests/compiled
 # dependency files here so deleting a capture never forces a rebuild.
 ifneq ($(review),)
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc,$(build)/toolchain))
-review_inputs := $(building_swift) $(wildcard $(game)/Swift/*.swift $(game)/Swift/Buildings/*.swift) $(game)/Tests/$(review).swift
+review_inputs := $(building_swift) $(building_scene) $(wildcard $(game)/Swift/*.swift $(game)/Swift/Buildings/*.swift) $(game)/Tests/$(review).swift
 ifeq ($(review),SurveyReview)
 review_inputs += $(game)/Tests/FacadeCutFixture.swift
 endif
 ifneq ($(filter VehicleLineup CheckPanelPaint,$(review)),)
 review_inputs += $(game)/Tests/VehicleBudget.swift
 endif
-review_headers := $(building_headers) $(wildcard $(game)/Swift/*.h $(game)/Swift/Buildings/*.h) Sources/Shared/Shared.h Sources/Render/SkyPanorama.h Sources/World/World.h
+review_headers := $(building_headers) $(wildcard $(buildings)/SceneKit/*.h $(buildings)/src/*.h) $(wildcard $(game)/Swift/*.h $(game)/Swift/Buildings/*.h) Sources/Shared/Shared.h Sources/Render/SkyPanorama.h Sources/World/World.h
 support := $(addprefix $(build)/,Sources/World/World.o Sources/Common/Localization.o Sources/Shared/FileSystem.o)
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)

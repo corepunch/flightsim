@@ -162,6 +162,11 @@ extension ElevationBuilder {
     func facadePanel(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float = 0,
                      part: StorefrontPhoto.Part = .pier,trade: String = "") {
         guard r-l>0.0001, t-b>0.0001 else { return }
+        if let photo = wall.plate?.photo {
+            let crop = photo.crop(.init(l:l,r:r,b:b,t:t),within:.init(l:0,r:width,b:wall.base,t:wall.top))
+            panel(shell,photo.slot,l,r,b,t,z,crop.size,crop.origin)
+            return
+        }
         if let shop = storefront, part != .pier || r-l <= floorHeight*0.25 {
             if part == .bay {
                 var x = l

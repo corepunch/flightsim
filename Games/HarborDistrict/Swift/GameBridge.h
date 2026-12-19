@@ -2,6 +2,7 @@
 
 #import "SimulationBridge.h"
 #import "RailAO.h"
+#import "../../../Plugins/Buildings/SceneKit/Bridge.h"
 #import "../../../Plugins/Buildings/src/LCRollingShutter.h"
 #import "../../../Sources/Render/SkyPanorama.h"
 #import "../../../Sources/World/World.h"

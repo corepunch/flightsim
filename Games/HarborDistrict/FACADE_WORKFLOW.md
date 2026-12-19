@@ -13,10 +13,10 @@
    through the [importer](Tools/Textures/import-building-sheets.py). Add the tile
    to the appropriate finish lists. Verify [catalog.json](Data/Architecture/catalog.json)
    shows at least 32 × 32 pixels of glass. Keep all building images directly
-   in [Data/Architecture](Data/Architecture). [ElevationBuilder.row](Swift/Buildings/DistrictBuildings.swift)
+   in [Data/Architecture](Data/Architecture). [ElevationBuilder.row](../../Plugins/Buildings/src/LCBuildingGenerator.swift)
    shares the cell with the glazing and [FacadeBand](../../Plugins/Buildings/src/LCOpenings.swift).
    Keep cuts in increasing wall-X order and use the same profile for the
-   lining. Use [storefront photos](Swift/Buildings/StorefrontPhoto.swift) at
+   lining. Use [storefront photos](../../Plugins/Buildings/src/StorefrontPhoto.swift) at
    street level, including unnamed bays. Use `facadePanel` for the remaining
    wall. Map blind walls in metres with `blindUV` and `blindWallSlot`. Keep doors and passages
    separate. Check all three detail levels for aligned windows and unstretched blank walls.

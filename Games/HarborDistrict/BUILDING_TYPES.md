@@ -15,7 +15,7 @@ Set `use` on a building, district or street row in [Smena.json](Maps/Smena.json)
 Add a courtyard or drive-in garage to an explicit footprint using the
 [plan format](STREETS.md#buildings). [BuildingCompiler](Tools/city/buildings/compiler.py)
 keeps the garage opening clear through the façade and collision volume.
-[DistrictBuildings](Swift/Buildings/DistrictBuildings.swift) draws the
+[LCBuildingGenerator](../../Plugins/Buildings/src/LCBuildingGenerator.swift) draws the
 resulting walls at each detail level.
 
 Use [small geometry checks](Tests/check-survey-square.py) for tenant and

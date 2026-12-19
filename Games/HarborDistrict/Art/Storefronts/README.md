@@ -8,9 +8,9 @@ shop’s aspect, trades, sign and display rectangle in the
 
 ## Street-facing shop windows
 
-At street level [StorefrontPhoto.uv](../../Swift/Buildings/StorefrontPhoto.swift)
+At street level [StorefrontPhoto.uv](../../../../Plugins/Buildings/src/StorefrontPhoto.swift)
 fits a display crop to each opening. The wall mesh supplies the doors,
-surrounds and recesses. [ShopFront](../../Swift/Buildings/RegionalStorefronts.swift)
+surrounds and recesses. [ShopFront](../../../../Plugins/Buildings/src/RegionalStorefronts.swift)
 selects signs and awnings for each tenant. The skyline uses complete shop
 images fitted to the available frontage.
 
@@ -33,4 +33,4 @@ columns and eight rows. Emblems have four columns and four rows.
 The shared 2048 × 1024 sheet keeps 312 × 56 texels for the type and illustrations
 across a roughly six-metre marquee, and 56 × 56 for a side emblem. Four pixels
 of padding protect each edge during mip filtering. Keep each column and row
-aligned with [ShopPrint](../../Swift/Buildings/RegionalFacades.swift) when revising a design.
+aligned with [ShopPrint](../../../../Plugins/Buildings/src/RegionalFacades.swift) when revising a design.

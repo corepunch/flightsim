@@ -1,11 +1,7 @@
 import Foundation
 
-func length(_ v: Vec) -> Float { sqrt(v.x*v.x + v.y*v.y) }
-func distance(_ a: Vec, _ b: Vec) -> Float { length(a-b) }
-func dot(_ a: Vec, _ b: Vec) -> Float { a.x*b.x+a.y*b.y }
 func forward(_ yaw: Float) -> Vec { Vec(sin(yaw), -cos(yaw)) }
 func bearing(_ v: Vec) -> Float { atan2(v.x, -v.y) }
-func clamp(_ x: Float, _ low: Float, _ high: Float) -> Float { min(high, max(low, x)) }
 func shortAngle(_ a: Float) -> Float { atan2(sin(a),cos(a)) }
 
 /// A shutter opens for an aligned car, or someone walking up to the door.

@@ -227,8 +227,8 @@ enum GlassTests {
         hit.debris(chips,age:0.16)
         precondition(chips.mesh()?.groups.first?.indices.count == 24*2*12)
         for level in [BuildingDetail.close,.flat] {
-            let intact = DistrictBuildings.generate([plan],detail:level)
-            let broken = DistrictBuildings.generate([plan],levels:[level],broken:damage)
+            let intact = LCBuildingGenerator.generate([plan],detail:level)
+            let broken = LCBuildingGenerator.generate([plan],levels:[level],broken:damage)
             let groups = broken.street!.groups
             precondition(groups.contains { $0.slot==CityMesh.windowRecess })
             precondition(groups.contains {
@@ -245,7 +245,7 @@ enum GlassTests {
                            height:adjacent.center.y,time:world.elapsed)
         precondition(accumulated.cells[key]?[id] == [piece,adjacent])
         let reloaded = try world.city.architecture.plans(key)
-        let reload = DistrictBuildings.generate(reloaded,levels:Array(repeating:.close,count:reloaded.count),
+        let reload = LCBuildingGenerator.generate(reloaded,levels:Array(repeating:.close,count:reloaded.count),
                                       broken:accumulated.cells[key]!)
         precondition(reload.street!.groups.contains { $0.slot==CityMesh.windowRecess })
         let car = Car(id:"kuruma",position:axle,yaw:bearing(-normal),style:0)

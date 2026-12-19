@@ -14,8 +14,8 @@ enum BuildingTests {
                 precondition(shutters.count==1 && plan.floors==1 && plan.wear>0 && wall.width<=20)
                 precondition(bays.contains { (1...9).contains($0.layout) } &&
                              bays.contains { (12...31).contains($0.layout) })
-                let nearShop = DistrictBuildings.generate([plan],detail:.close)
-                let farShop = DistrictBuildings.generate([plan],detail:.flat)
+                let nearShop = LCBuildingGenerator.generate([plan],detail:.close)
+                let farShop = LCBuildingGenerator.generate([plan],detail:.flat)
                 let slot = StreetBay.shutters[plan.seed%StreetBay.shutters.count].slot
                 for mesh in [nearShop.shell,farShop.shell] {
                     precondition(mesh?.groups.first { $0.slot==slot }?.indices.count == 6*4)
@@ -82,7 +82,7 @@ enum BuildingTests {
         for sign: UInt8 in [10,16,79] {
             let shop = try building(40,sign:sign)
             for level in [BuildingDetail.close,.flat] {
-                let model = DistrictBuildings.generate([shop],detail:level)
+                let model = LCBuildingGenerator.generate([shop],detail:level)
                 if sign == 10 {
                     let upper = model.upper!
                     let vertices = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
@@ -142,7 +142,7 @@ enum BuildingTests {
         for (accent,hood): (UInt8,UInt8) in [(38,0),(40,0),(40,38),(38,52),(7,7)] {
             let home = try building(accent,hood:hood)
             for level in [BuildingDetail.close,.flat] {
-                let model = DistrictBuildings.generate([home],detail:level)
+                let model = LCBuildingGenerator.generate([home],detail:level)
                 if level == .flat {
                     precondition(model.upper == nil)
                     continue
@@ -243,7 +243,7 @@ enum BuildingTests {
                 let finish = block.blindWallSlot
                 precondition(finish == CityMesh.weatheredPlaster)
                 for level in [BuildingDetail.close,.flat,.skyline] {
-                    let mesh = DistrictBuildings.generate([block],detail:level).shell!
+                    let mesh = LCBuildingGenerator.generate([block],detail:level).shell!
                     precondition(mesh.groups.contains { CityMesh.isStorefront($0.slot) })
                     precondition(mesh.groups.contains { $0.slot==finish })
                     let print = mesh.groups.first { $0.slot==CityMesh.streetArt }!
@@ -255,7 +255,7 @@ enum BuildingTests {
             }
             precondition(painted>0 && painted<12)
         }
-        let empty = DistrictBuildings.generate([],detail:.close)
+        let empty = LCBuildingGenerator.generate([],detail:.close)
         precondition(empty.shell == nil && empty.upper == nil && empty.street == nil)
         let example = try building(.office,.enclosed)
         let tall = try building(.office,.enclosed,seedHigh:255)
@@ -272,16 +272,16 @@ enum BuildingTests {
                 precondition(wall.window(at:opening.center,plan:block)?.rect == opening)
             }
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let shell = DistrictBuildings.generate([block],detail:detail).shell!
+                let shell = LCBuildingGenerator.generate([block],detail:detail).shell!
                 let indices = shell.groups.first { $0.slot==block.facadeImage.wallSlot }!.indices
                 let v = shell.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 let ys = indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { v[Int($0)][1] } }
                 precondition(ys.min()==first && ys.max()==block.top)
             }
         }
-        let mixed = DistrictBuildings.generate([example,example],levels:[.close,.skyline])
-        let near = DistrictBuildings.generate([example],detail:.close)
-        let far = DistrictBuildings.generate([example],detail:.skyline)
+        let mixed = LCBuildingGenerator.generate([example,example],levels:[.close,.skyline])
+        let near = LCBuildingGenerator.generate([example],detail:.close)
+        let far = LCBuildingGenerator.generate([example],detail:.skyline)
         precondition(mixed.shell!.vertices == near.shell!.vertices + far.shell!.vertices)
         precondition(mixed.upper?.vertices == near.upper?.vertices && mixed.street?.vertices == near.street?.vertices)
         // The 12 m wall has a 1.6 m header, a 2 x 1.3 m sill and two wide piers.
@@ -305,7 +305,7 @@ enum BuildingTests {
         for style in RegionalBuilding.Style.allCases {
             let block = try building(style,.enclosed,seed:UInt8(style.rawValue))
             for level in [BuildingDetail.close,.flat,.skyline] {
-                let mesh = DistrictBuildings.generate([block],detail:level).shell!
+                let mesh = LCBuildingGenerator.generate([block],detail:level).shell!
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 var slots = Set<Int>()
                 for group in mesh.groups {
@@ -335,7 +335,7 @@ enum BuildingTests {
         for roof: [UInt8] in [pitched,glass,[1,0,0,0]] {
             let block = try building(.stucco,.enclosed,roof:roof)
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let mesh = DistrictBuildings.generate([block],detail:detail).shell!
+                let mesh = LCBuildingGenerator.generate([block],detail:detail).shell!
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 let visible = detail != .skyline && roof == pitched
                 var bays = Set<Int>()
@@ -359,7 +359,7 @@ enum BuildingTests {
             precondition(wall.window(at:[6,6],plan:block) == nil)
             for x: Float in [3,9] { precondition(wall.window(at:[x,6],plan:block) != nil) }
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let mesh = DistrictBuildings.generate([block],detail:detail)
+                let mesh = LCBuildingGenerator.generate([block],detail:detail)
                 let shell = mesh.shell!
                 precondition(shell.groups.contains { $0.slot==block.storefrontPhoto.slot })
                 precondition(!shell.groups.contains { (12...27).contains($0.slot) })
@@ -383,7 +383,7 @@ enum BuildingTests {
             precondition(abs(opening.l-6-6*fit.left)<0.001 && abs(opening.r-6-6*fit.right)<0.001)
             precondition(abs(opening.t-8+4*fit.head)<0.001 && abs(opening.b-8+4*fit.sill)<0.001)
             for detail in [BuildingDetail.close,.flat] {
-                let mesh = DistrictBuildings.generate([block],detail:detail).shell!
+                let mesh = LCBuildingGenerator.generate([block],detail:detail).shell!
                 let vertices = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 for slot in streetSlots(block,detail) {
                     let base = mesh.groups.first { $0.slot==slot }!
@@ -402,13 +402,13 @@ enum BuildingTests {
             let blank = try building(.office,.enclosed,profile:profile,blank:true)
             let image = surveyed.facadeImage
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let geometry = DistrictBuildings.generate([surveyed],detail:detail)
+                let geometry = LCBuildingGenerator.generate([surveyed],detail:detail)
                 let facadeSlot = image.wallSlot
                 precondition(geometry.shell!.groups.contains { $0.slot==facadeSlot })
                 if detail != .skyline {
                     precondition(geometry.upper!.groups.contains { $0.slot==image.windowSlot })
                 }
-                let blankGeometry = DistrictBuildings.generate([blank],detail:detail)
+                let blankGeometry = LCBuildingGenerator.generate([blank],detail:detail)
                 let blind = blankGeometry.shell!
                 let finish = blank.blindWallSlot
                 if profile == 1 {
@@ -504,7 +504,7 @@ enum BuildingTests {
             precondition(abs(opening.height-4*height)<0.001)
             precondition(abs((opening.t+opening.b)/2-(8-2*(fit.head+fit.sill)))<0.001)
             for detail in [BuildingDetail.close,.flat] {
-                let upper = DistrictBuildings.generate([sample],detail:detail).upper!
+                let upper = LCBuildingGenerator.generate([sample],detail:detail).upper!
                 precondition(upper.groups.contains { CityMesh.isFittedWindow($0.slot) })
                 upper.vertices.withUnsafeBytes { bytes in
                     let vertices = bytes.bindMemory(to:SIMD8<Float>.self)
@@ -556,7 +556,7 @@ enum BuildingTests {
                 }
             }
             for level in [BuildingDetail.close,.flat,.skyline] {
-                let shell = DistrictBuildings.generate([block],detail:level).shell!
+                let shell = LCBuildingGenerator.generate([block],detail:level).shell!
                 let slots = shell.groups.map(\.slot).filter { CityMesh.isStorefront($0) || $0==block.storefrontWallSlot }
                 precondition(Set(slots) == streetSlots(block,level), "\(photo.name) \(level) \(slots) expected \(streetSlots(block,level))")
                 if level == .skyline {
@@ -578,7 +578,7 @@ enum BuildingTests {
                 precondition(abs(a.width/a.photo.sourceAspect-b.width/b.photo.sourceAspect)<0.001)
             }
             for level in [BuildingDetail.close,.flat] {
-                let mesh = DistrictBuildings.generate([block],detail:level)
+                let mesh = LCBuildingGenerator.generate([block],detail:level)
                 let displays = mesh.street!.groups.filter { CityMesh.isStorefront($0.slot) }
                 let expected = block.walls[0].front!.openings.indices.map { block.storefrontPhoto(at:$0).slot }
                 precondition(Set(displays.map(\.slot)) == Set(expected))
@@ -607,7 +607,7 @@ enum BuildingTests {
         }
         let narrow = try building(.historic,.retail,shops:tenants,row:[3,3,3,3,3])
         for detail in [BuildingDetail.close,.flat] {
-            let upper = DistrictBuildings.generate([narrow],detail:detail).upper!
+            let upper = LCBuildingGenerator.generate([narrow],detail:detail).upper!
             let points = upper.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
             let prints = upper.groups.first { $0.slot==CityMesh.shopPrint }!
             let ids = prints.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
@@ -616,7 +616,7 @@ enum BuildingTests {
             precondition(points.contains { $0[2] < -0.2 && abs($0[3]) == 1 })
         }
         let service = try building(.office,.enclosed,row:[3,30,3])
-        precondition(DistrictBuildings.generate([service],detail:.flat).upper?.groups.contains {
+        precondition(LCBuildingGenerator.generate([service],detail:.flat).upper?.groups.contains {
             $0.slot==CityMesh.guardCap
         } != true)
         for layout: UInt8 in [1,2] {
@@ -624,7 +624,7 @@ enum BuildingTests {
             let front = block.walls[0].front!
             let glass = WindowBay.front(front.openings[0],front.lintel).rect
             for level in [BuildingDetail.close,.flat] {
-                let mesh = DistrictBuildings.generate([block],detail:level)
+                let mesh = LCBuildingGenerator.generate([block],detail:level)
                 let shell = mesh.shell!
                 let canopy = mesh.upper!.groups.map(\.slot)
                 precondition(canopy.contains(CityMesh.guardCap) == (layout == 1))
@@ -648,7 +648,7 @@ enum BuildingTests {
         for style in [RegionalBuilding.Style.office,.modern] {
             let entrance = try building(style,.enclosed,opening:13)
             for detail in [BuildingDetail.close,.flat] {
-                let mesh = DistrictBuildings.generate([entrance],detail:detail)
+                let mesh = LCBuildingGenerator.generate([entrance],detail:detail)
                 precondition(!mesh.upper!.groups.contains { $0.slot == CityMesh.ochreAwning })
             }
         }
@@ -656,7 +656,7 @@ enum BuildingTests {
             precondition(example.facadeImage == image)
             precondition(CityMesh.isFittedFacade(image.wallSlot) && CityMesh.isFittedWindow(image.windowSlot))
             for detail in [BuildingDetail.close,.flat,.skyline] {
-                let geometry = DistrictBuildings.generate([example],detail:detail)
+                let geometry = LCBuildingGenerator.generate([example],detail:detail)
                 let mesh = geometry.shell!
                 let group = mesh.groups.first { $0.slot==image.wallSlot }!
                 if detail != .skyline {
@@ -724,8 +724,8 @@ enum BuildingTests {
         precondition(namedHotel.facade?.shops.first?.kind == .hotel && oldCafe.facade?.shops.first?.kind == .dining)
         precondition(namedHotel.facadeImage != oldCafe.facadeImage)
         for detail in [BuildingDetail.close,.flat] {
-            precondition(DistrictBuildings.generate([namedHotel],detail:detail).upper!.groups.contains { $0.slot==CityMesh.blueAwning })
-            let masonry = DistrictBuildings.generate([brickHouse],detail:detail).shell!
+            precondition(LCBuildingGenerator.generate([namedHotel],detail:detail).upper!.groups.contains { $0.slot==CityMesh.blueAwning })
+            let masonry = LCBuildingGenerator.generate([brickHouse],detail:detail).shell!
             let slots = masonry.groups.map(\.slot).filter { CityMesh.isStorefront($0) || $0==brickHouse.storefrontWallSlot }
             precondition(Set(slots) == streetSlots(brickHouse,detail))
         }
@@ -738,7 +738,7 @@ enum BuildingTests {
                 let photo = photos[i]
                 precondition(shop.storefrontPhoto(at:0,trade:trade)==photo)
                 for detail in [BuildingDetail.close,.flat,.skyline] {
-                    let model = DistrictBuildings.generate([shop],detail:detail)
+                    let model = LCBuildingGenerator.generate([shop],detail:detail)
                     let mesh = detail == .skyline ? model.shell! : model.street!
                     precondition(mesh.groups.contains { $0.slot==photo.slot })
                 }
@@ -750,7 +750,7 @@ enum BuildingTests {
         let opening = WindowBay.front(front.openings[0],front.lintel).rect
         let (crop,origin) = cafePhoto.uv(.glass,span:[opening.width,opening.height])!
         for detail in [BuildingDetail.close,.flat] {
-            let model = DistrictBuildings.generate([namedCafe],detail:detail)
+            let model = LCBuildingGenerator.generate([namedCafe],detail:detail)
             let panes = model.street!.groups.filter { $0.slot==cafePhoto.slot }
             precondition(panes.count==1 && panes[0].indices.count==6*4)
             let colors = model.street!.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
@@ -764,14 +764,14 @@ enum BuildingTests {
                     precondition(length(Vec(vertex[6],vertex[7])-expected)<0.0001)
                 }
             }
-            let lobby = DistrictBuildings.generate([namedHotel],detail:detail)
+            let lobby = LCBuildingGenerator.generate([namedHotel],detail:detail)
             precondition(lobby.street!.groups.contains { $0.slot==namedHotel.storefrontPhoto.slot })
             let unnamedLobby = try building(.modern,.hotel,opening:13)
-            let entrance = DistrictBuildings.generate([unnamedLobby],detail:detail)
+            let entrance = LCBuildingGenerator.generate([unnamedLobby],detail:detail)
             precondition(entrance.street!.groups.contains { $0.slot==unnamedLobby.storefrontPhoto.slot })
             for layout: UInt8 in [30,32] {
                 let factory = try building(.factory,.enclosed,opening:layout)
-                let mesh = DistrictBuildings.generate([factory],detail:detail).shell!
+                let mesh = LCBuildingGenerator.generate([factory],detail:detail).shell!
                 let door = factory.walls[0].front!.openings[0]
                 let photos = layout == 30 ? StreetBay.services : StreetBay.shutters
                 let photo = photos[(factory.seed >> 1)%photos.count]
@@ -810,17 +810,17 @@ enum BuildingTests {
                 precondition((origin.x+size.x...origin.x).contains(v[6]))
                 precondition((origin.y...origin.y+size.y).contains(v[7]))
             }
-            let home = DistrictBuildings.generate([brickHouse],detail:detail)
+            let home = LCBuildingGenerator.generate([brickHouse],detail:detail)
             precondition(home.street!.groups.contains { $0.slot==brickHouse.storefrontPhoto.slot })
             precondition(home.upper?.groups.contains { $0.slot==CityMesh.guardCap } != true)
         }
-        let distant = DistrictBuildings.generate([namedCafe],detail:.skyline)
+        let distant = LCBuildingGenerator.generate([namedCafe],detail:.skyline)
         precondition(distant.street == nil && distant.upper == nil)
         precondition(distant.shell!.groups.contains { $0.slot==cafePhoto.slot })
-        let skyline = DistrictBuildings.generate([brickHouse],detail:.skyline).shell!
+        let skyline = LCBuildingGenerator.generate([brickHouse],detail:.skyline).shell!
         precondition(skyline.groups.contains { $0.slot==brickHouse.facadeImage.wallSlot })
         for level in [BuildingDetail.close,.flat,.skyline] {
-            let mesh = DistrictBuildings.generate([plan],detail:level).shell!
+            let mesh = LCBuildingGenerator.generate([plan],detail:level).shell!
             let v = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:Float.self)) }
             let colors = mesh.colors.withUnsafeBytes { Array($0.bindMemory(to:SIMD4<Float>.self)) }
             let ids = mesh.groups.filter {
@@ -901,9 +901,9 @@ enum BuildingTests {
             precondition(!plans.isEmpty && plans.allSatisfy { !$0.roof.isEmpty && $0.roof.count%3==0 })
             _ = checkShopShutters(plans)
             let sample = Array(plans.prefix(12))
-            let close = DistrictBuildings.generate(sample,detail:.close)
-            let flat = DistrictBuildings.generate(sample,detail:.flat)
-            let skyline = DistrictBuildings.generate(sample,detail:.skyline)
+            let close = LCBuildingGenerator.generate(sample,detail:.close)
+            let flat = LCBuildingGenerator.generate(sample,detail:.flat)
+            let skyline = LCBuildingGenerator.generate(sample,detail:.skyline)
             precondition(skyline.street == nil && skyline.upper == nil)
             for mesh in [close.shell,flat.shell,skyline.shell] {
                 precondition(mesh!.groups.allSatisfy { (0..<CityMesh.materialCount).contains($0.slot) })

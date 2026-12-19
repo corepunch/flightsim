@@ -1,35 +1,37 @@
 # Buildings
 
-The kit starts from revision `63b79cc` of the sibling `buildings` repository.
-The photo boxes and [marquee sizes](src/LCFacade.h) track `dda489a`.
-This checkout retains caller-specified openings and adds flat caps for
-explicit marquee heights. Preserve these contracts when importing changes.
-The app and default checks build from this checkout alone.
+The standalone viewer and Harbor District compile the same kit from this
+directory. [LCBuildingGenerator.generate](src/LCBuildingGenerator.swift)
+takes an array of [RegionalBuilding](src/RegionalPlans.swift) plans, a detail
+level per plan or per batch, and optional damage and garage data. It returns
+shell, upper and street meshes. Each [CityMesh](src/LCMesh.swift) carries
+positions, normals, UVs, colors and indices grouped by material slot.
+[CityMesh.node](SceneKit/LCSceneMesh.swift) binds the host's materials after
+generation, keeping streaming workers independent of SceneKit.
 
-[Buildings.mk](Buildings.mk) archives the Objective-C sources as
-`libLibertyBuildings.a` for each target SDK. The Swift survey sources
-compile with the client so it can specialize the mesh writer for its
-vertex layout. No SceneKit nodes are created in the survey workers.
+- The [standalone caller](src/LCBuilding.m) selects a photo catalogue and
+  optional explicit doors, marquees and garage. [LCPhotoLayout.plan](SceneKit/LCPhotoLayout.swift)
+  maps the photo marks to wall metres. The viewer adds catalogue trim and
+  equipment to the completed node.
+- [Harbor District](../../Games/HarborDistrict/Swift/CityMapRenderer.swift)
+  supplies surveyed contours, storeys, tenants, parking clearances and
+  damaged panes. Its map compiler and architecture catalogue supply the
+  inputs for each street.
+- Both use [ElevationBuilder.surface](src/LCPlate.swift) for panel cuts,
+  recessed openings and [rectangular marquees](src/RegionalStorefronts.swift).
+  [LCMarqueeDimensions](src/LCFacade.h) varies the size within the available
+  bay. [LCRollingShutter](src/LCRollingShutter.m) clips slats at the lintel.
+- [FlightBuildings](Flight/FlightBuildings.m) supplies contours and terrain
+  texture scale to [LCBuildFootprint](src/LCFootprint.m) for flight terrain.
 
-- [LCBuilding.buildingWithSpec](src/LCBuilding.m) makes one rectangular
-  SceneKit building from a photo catalogue. [LCFacade](src/LCFacade.h)
-  cuts wall openings and divides the total height into storeys.
-  `LCMarqueeDimensions` gives both renderers four sizes. Standalone signs
-  keep the photo's width and height and use the selected projection.
-  Harbor fits all three dimensions to the entrance and tenant span.
-- [FlightBuildings](Flight/FlightBuildings.m) decodes the flight map and
-  supplies indexed contours, elevations and the terrain texture scale to
-  [LCBuildFootprint](src/LCFootprint.m). Batching retains the flight
-  palette, sloping foundations, entrance UVs and two roof UV sets.
-- [DistrictBuildings.generate](../../Games/HarborDistrict/Swift/Buildings/DistrictBuildings.swift)
-  binds Harbor's VBP6 plans to [LCSurvey](src/LCSurvey.swift) and
-  [LCOpenings](src/LCOpenings.swift). Harbor owns its fitted photo catalogue,
-  tenants, window damage, parking layout, light samples and streamed detail.
-  [LCRollingShutter](src/LCRollingShutter.m) clips slats at the lintel for
-  both the standalone building and driveable garages.
+[Buildings.mk](Buildings.mk) builds the native archive for each game SDK.
+[Standalone.mk](Standalone.mk) packages the Swift and Objective-C sources
+for macOS. The sibling viewer uses `KIT=../flightsim/Plugins/Buildings` by
+default. Set `KIT` to this directory for other checkout layouts. Harbor
+builds from the game checkout alone.
 
-Run `make check-footprints` and `Games/HarborDistrict/Tests/check.sh geometry`
-for the two map paths. Run `make check-building-specs` for the rectangular
-caller using the standalone catalogue at `../buildings/textures` or pass
-`BUILDING_TEXTURES=/path/to/textures`. The app uses each game's own
-materials and requires no separate demo texture folder.
+Run `Games/HarborDistrict/Tests/check.sh geometry` for the surveyed plans
+and `make check-footprints` for flight terrain. Run `make check-building-specs`
+with the standalone catalogue at `../buildings/textures` or specify
+`BUILDING_TEXTURES=/path/to/textures`. The viewer's `make check` runs the
+same [catalogue checks](Tests/Specifications.m).

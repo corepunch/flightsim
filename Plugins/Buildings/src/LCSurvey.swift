@@ -1,28 +1,7 @@
 import simd
 
-/// Surveyed buildings use the caller's contours, roof triangles and openings.
-/// Write into the caller's material batches so a block needs no per-lot nodes.
-protocol LCSurveyPlan {
-    associatedtype Wall
-    var walls: [Wall] { get }
-    var outline: [SIMD2<Float>] { get }
-    var roof: [UInt16] { get }
-    var top: Float { get }
-}
-
-protocol LCSurveyBatch: AnyObject {
-    associatedtype Mesh
-    init()
-    func mesh() -> Mesh?
-    var vertexCount: UInt32 { get }
-    @discardableResult
-    func vertex(_ p: SIMD3<Float>, _ n: SIMD3<Float>, _ uv: SIMD2<Float>, _ color: SIMD4<Float>) -> UInt32
-    func appendTriangles<S: Sequence>(_ faces: S, slot: Int, offset: UInt32) where S.Element == UInt16
-    func triangle(_ slot: Int)
-}
-
-extension LCSurveyBatch {
-    func deck(_ plan: some LCSurveyPlan, at height: Float, slot: Int, color: SIMD4<Float>, underside: Bool = false) {
+extension CityBatch {
+    func deck(_ plan: RegionalBuilding, at height: Float, slot: Int, color: SIMD4<Float>, underside: Bool = false) {
         let start = vertexCount
         let normal = SIMD3<Float>(0,underside ? -1 : 1,0)
         for p in plan.outline { vertex([p.x,height,p.y],normal,p,color) }
@@ -50,39 +29,10 @@ extension LCSurveyBatch {
     }
 }
 
-struct LCSurvey<Batch: LCSurveyBatch> {
-    struct Output {
-        let shell,upper,street: Batch.Mesh?
-    }
-    let shell = Batch(), upper = Batch(), street = Batch()
-
-    /// Return the number of tenant slots consumed by each visible frontage.
-    static func generate<Plan: LCSurveyPlan, Detail>(_ plans: [Plan], levels: [Detail],
-        structure: (Batch, Plan, Detail) -> Void,
-        elevation: (Self, Plan, Plan.Wall, Detail, Int) -> Int) -> Output {
-        precondition(levels.count == plans.count)
-        let batch = Self()
-        for (plan,level) in zip(plans,levels) {
-            structure(batch.shell,plan,level)
-            var ordinal = 0
-            for wall in plan.walls {
-                ordinal += elevation(batch,plan,wall,level,ordinal)
-            }
-        }
-        return Output(shell:batch.shell.mesh(),upper:batch.upper.mesh(),street:batch.street.mesh())
-    }
-}
-
 /// Resolve exposed courses once for both the window meshes and distant photo
 /// strips. Blind bands opposite a lower roof must never contain a window.
-protocol LCWallRun {
-    var left: Float { get }
-    var right: Float { get }
-    var count: Int { get }
-}
-
-extension LCSurveyPlan {
-    func elevation<Run: LCWallRun>(_ runs: [Run], floors: Range<Int>, blind: Range<Int>?,
+extension RegionalBuilding {
+    func elevation(_ runs: [Run], floors: Range<Int>, blind: Range<Int>?,
                                     distant: Bool, splitGround: Bool,
                                     masonry: (Float,Float,Range<Int>) -> Void,
                                     covered: (Range<Int>) -> Void,

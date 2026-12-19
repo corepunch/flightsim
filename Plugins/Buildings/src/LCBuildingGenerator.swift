@@ -13,32 +13,37 @@ enum BuildingDetail: Int {
     }
 }
 
-extension RegionalBuilding: LCSurveyPlan {}
-extension RegionalBuilding.Run: LCWallRun {}
-extension CityBatch: LCSurveyBatch {}
-typealias DistrictBuildings = LCSurvey<CityBatch>
+/// The two hosts supply the same immutable plan. No SceneKit objects,
+/// material lookups or node allocation are needed on streaming workers.
+@objc(LCBuildingGenerator) final class LCBuildingGenerator: NSObject {
+    typealias Damage = [WindowBay.ID:Set<WindowBay.Rect>]
+    struct Output {
+        let shell,upper,street: CityMesh?
+    }
 
-/// Bind surveyed geometry to the district's materials, tenant order and damage.
-extension LCSurvey where Batch == CityBatch {
     static func generate(_ plans: [RegionalBuilding],detail: BuildingDetail,
-                         broken: WindowDamage.Broken = [:],garages: [DistrictLayout.Garage] = []) -> Output {
+                         broken: Damage = [:],garages: [LCGarage] = []) -> Output {
         generate(plans,levels:Array(repeating:detail,count:plans.count),broken:broken,garages:garages)
     }
 
-    /// The streaming renderer selects a detail level for each building independently.
     static func generate(_ plans: [RegionalBuilding],levels: [BuildingDetail],
-                         broken: WindowDamage.Broken = [:],garages: [DistrictLayout.Garage] = []) -> Output {
-        generate(plans,levels:levels) { shell,plan,detail in
+                         broken: Damage = [:],garages: [LCGarage] = []) -> Output {
+        precondition(levels.count == plans.count)
+        let shell = CityBatch(), upper = CityBatch(), street = CityBatch()
+        for (plan,detail) in zip(plans,levels) {
             shell.roof(plan)
             if plan.use == .garage { shell.parkingColumns(plan,detail,garages) }
             for post in plan.supports { shell.support(post,plan,detail) }
-        } elevation: { batch,plan,wall,detail,ordinal in
-            let builder = ElevationBuilder(plan:plan,wall:wall,detail:detail,
-                                           shell:batch.shell,upper:batch.upper,street:batch.street,broken:broken,
-                                           contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal)
-            builder.build()
-            return wall.front == nil ? 0 : max(1,builder.tenants.count)
+            var ordinal = 0
+            for wall in plan.walls {
+                let builder = ElevationBuilder(plan:plan,wall:wall,detail:detail,
+                                               shell:shell,upper:upper,street:street,broken:broken,
+                                               contacts:detail == .skyline ? nil : WallContacts(),shopOffset:ordinal)
+                builder.build()
+                if wall.front != nil { ordinal += max(1,builder.tenants.count) }
+            }
         }
+        return Output(shell:shell.mesh(),upper:upper.mesh(),street:street.mesh())
     }
 }
 
@@ -112,7 +117,7 @@ struct ElevationBuilder {
     let wall: RegionalBuilding.Wall
     let detail: BuildingDetail
     let shell,upper,street: CityBatch
-    let broken: WindowDamage.Broken
+    let broken: LCBuildingGenerator.Damage
     var contacts: WallContacts?
     var shopOffset = 0
     /// Panel cuts already land on the head and sill. Map those edges
@@ -149,6 +154,10 @@ struct ElevationBuilder {
 
     func build() {
         defer { finishWall() }
+        if let plate = wall.plate {
+            surface(plate,area:.init(l:0,r:width,b:wall.base,t:wall.top),batch:upper)
+            return
+        }
         if plan.use.open {
             // Only the edge of the roof slab encloses a shelter.
             let band = (wall.top-wall.base)*0.25
@@ -237,17 +246,13 @@ extension ElevationBuilder {
         let cell = plan.facadeOrigin(for:image)+Vec(0,Float(plan.floors-1-floor))
         wallBuilder.facadeBay = FacadeBay(image:image,cell:cell,left:l,pitch:pitch,
                                            bottom:y,top:top,sill:sill,head:head)
-        var band = wallBuilder.windowBand(l,r,y,top,sill,head)
+        var plate = LCPlate()
         for j in 0..<n {
             guard let bay = row.bay(j) else { continue }
-            if storefront != nil { wallBuilder.storefront = plan.storefrontPhoto(at:j) }
-            wallBuilder.subtract(bay.cut(),from:&band)
             let seed = plan.seed+17*floor+5*j
-            let room = seed%32
-            wallBuilder.window(batch,bay,0,room,room,ground:storefront != nil,
-                               privacy:seed%7==0,photoCell:cell+Vec(Float(j),0))
+            plate.openings.append(.init(bay:bay,finish:.glazing(index:j,seed:seed,cell:cell+Vec(Float(j),0))))
         }
-        wallBuilder.masonryPanel(band.remaining)
+        wallBuilder.surface(plate,area:.init(l:l,r:r,b:y,t:top),batch:batch,course:[sill,head])
     }
 
     func roofAccess(_ core: Vec) {

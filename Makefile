@@ -56,7 +56,7 @@ MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MISSION_SOURCES
 game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard Games/$(1)/Game/*.m)))
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 GAME_PCHS := $(addprefix $(NATIVE)/games/,$(addsuffix .pch,$(MODULE_GAMES)))
-swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/)) $(if $(filter HarborDistrict,$(1)),$(buildings)/src)
+swift_dirs = $(patsubst %/,%,$(wildcard Games/$(1)/Swift Games/$(1)/Swift/*/)) $(if $(filter HarborDistrict,$(1)),$(buildings)/src $(buildings)/SceneKit)
 swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
 swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(if $(filter HarborDistrict,$(1)),Sources/Render/SkyPanorama.h)
 swift_bridge = $(if $(wildcard Games/$(1)/Swift/GameBridge.h),-import-objc-header Games/$(1)/Swift/GameBridge.h)
@@ -220,10 +220,6 @@ test-datagram-header:
 	build/DatagramHeaderCheck
 
 # Exercise the standalone caller path against the original photo catalogue.
-.PHONY: check-building-specs
-check-building-specs: $(NATIVE)/BuildingSpecs
-	@$< "$(BUILDING_TEXTURES)"
-
 BUILDING_TEXTURES ?= ../buildings/textures
-$(NATIVE)/BuildingSpecs: $(buildings)/Tests/Specifications.m $(MAC_BUILDINGS) Makefile
-	@clang $(COMMON_FLAGS) -I$(buildings)/src $< $(MAC_BUILDINGS) -framework Cocoa -framework SceneKit -framework ImageIO -o $@
+TEXTURE_DIR := $(BUILDING_TEXTURES)
+include $(buildings)/Standalone.mk

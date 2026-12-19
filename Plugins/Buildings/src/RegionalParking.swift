@@ -1,6 +1,15 @@
 import Foundation
 import simd
 
+struct LCGarage: Decodable {
+    let center, inward: Vec
+    let width, depth, lintel: Float
+    let exit: Bool?
+    let maxHeight: Float?
+    let access: String?
+    var across: Vec { [-inward.y,inward.x] }
+}
+
 // MARK: - Open parking structures
 
 extension RegionalBuilding {
@@ -30,7 +39,7 @@ extension RegionalBuilding {
 
 extension CityBatch {
     /// Lay out the internal supports parallel to the longest surveyed edge.
-    func parkingColumns(_ plan: RegionalBuilding,_ detail: BuildingDetail,_ garages: [DistrictLayout.Garage]) {
+    func parkingColumns(_ plan: RegionalBuilding,_ detail: BuildingDetail,_ garages: [LCGarage]) {
         guard detail != .skyline, let spine = plan.walls.max(by:{ $0.width<$1.width }) else { return }
         let u = spine.along, v = Vec(-u.y,u.x)
         let points = plan.outline.map { Vec(dot($0,u),dot($0,v)) }

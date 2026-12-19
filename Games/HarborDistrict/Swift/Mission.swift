@@ -1,7 +1,5 @@
 import Foundation
 
-typealias Vec = SIMD2<Float>
-
 enum MissionKind: String, Codable { case talk, drive, arrive, board, photo }
 struct MissionDefinition: Codable {
     let id: String

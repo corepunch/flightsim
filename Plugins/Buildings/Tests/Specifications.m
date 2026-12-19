@@ -6,7 +6,7 @@
 /// Inspect the actual triangles, including any printed door remaining in the photo.
 static BOOL Covers(SCNGeometry *mesh, SCNMaterial *material, float x, float y) {
     SCNGeometrySource *positions = [mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-    for (NSUInteger i=0; i<mesh.geometryElementCount; i++) {
+    for (NSInteger i=0; i<mesh.geometryElementCount; i++) {
         if (material && mesh.materials[i] != material) continue;
         SCNGeometryElement *face = [mesh geometryElementAtIndex:i];
         assert(face.bytesPerIndex == 4 && face.primitiveType == SCNGeometryPrimitiveTypeTriangles);
@@ -33,12 +33,19 @@ int main(int argc, const char **argv) {
         for (NSString *shop in @[@"shop_river", @"shop_radio"]) {
             LCBuildingSpec *spec = [LCBuildingSpec spec];
             spec.shop = shop;
+            SCNMaterial *photo = [catalog textureNamed:shop].material;
+            assert(photo);
+            LCBuilding *original = [LCBuilding buildingWithSpec:spec catalog:catalog palette:palette];
+            SCNGeometry *wall = [original.node childNodeWithName:@"shell" recursively:YES].geometry;
+            SCNGeometry *bays = [original.node childNodeWithName:@"features" recursively:YES].geometry;
+            // Photo windows and doors must replace the wall underneath them.
+            for (float x=-4; x<=4; x+=4) {
+                assert(!Covers(wall,photo,x,1) && Covers(bays,photo,x,1));
+            }
             spec.doors = @[[LCDoorSpec doorAtX:-4]];
             spec.marquees = @[];
             spec.hasGarage = YES;
             spec.garageX = 3;
-            SCNMaterial *photo = [catalog textureNamed:shop].material;
-            assert(photo);
             for (int floors=1; floors<=5; floors+=4) {
                 spec.floors = floors;
                 LCBuilding *block = [LCBuilding buildingWithSpec:spec catalog:catalog palette:palette];

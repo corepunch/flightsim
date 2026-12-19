@@ -1,66 +1,9 @@
 import Foundation
 import simd
 
-/// Clip ears in XZ, keeping the top face toward +Y for either input winding.
-enum SurfaceContour {
-    static func triangles(_ points: [Vec]) -> [[Int]]? {
-        guard points.count >= 3 else { return nil }
-        func turn(_ a: Int,_ b: Int,_ c: Int) -> Float {
-            let u = points[b]-points[a], v = points[c]-points[a]
-            return u.x*v.y-u.y*v.x
-        }
-        var ring = Array(points.indices)
-        var area: Float = 0
-        for i in 2..<points.count { area += turn(0,i-1,i) }
-        guard area != 0 else { return nil }
-        if area > 0 { ring.reverse() }
-        var faces = [[Int]]()
-        while ring.count > 3 {
-            var clipped = false
-            for i in ring.indices {
-                let a = ring[(i+ring.count-1)%ring.count], b = ring[i], c = ring[(i+1)%ring.count]
-                let bend = turn(a,b,c)
-                if bend > 0 { continue }
-                if bend < 0 {
-                    if ring.contains(where:{ j in
-                        j != a && j != b && j != c &&
-                        turn(a,b,j) <= 0 && turn(b,c,j) <= 0 && turn(c,a,j) <= 0
-                    }) { continue }
-                    faces.append([a,b,c])
-                }
-                ring.remove(at:i)
-                clipped = true
-                break
-            }
-            if !clipped { return nil }
-        }
-        if turn(ring[0],ring[1],ring[2]) < 0 { faces.append(ring) }
-        return faces
-    }
-}
-
 struct GroundFace {
     let slot: Int
     let triangle: CityTriangle
-}
-
-/// Both plan files describe a centred survey in 100 m cells. The west and
-/// north coordinates determine the dimensions without rescaling the streets.
-struct SurveyGrid {
-    let columns, rows: Int
-    var count: Int { columns*rows }
-    var stride: Int { columns*20+1 }
-    var samples: Int { stride*(rows*20+1) }
-
-    init(origin: Vec) throws {
-        columns = Int(-origin.x)/50
-        rows = Int(-origin.y)/50
-        guard (1...100).contains(columns), (1...100).contains(rows),
-              origin == Vec(Float(columns),Float(rows)) * -50
-        else { throw CocoaError(.fileReadCorruptFile) }
-    }
-
-    func key(_ x: Int,_ z: Int) -> Int { z*columns+x }
 }
 
 /// The same height samples position the street furniture and the road surface.

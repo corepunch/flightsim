@@ -7,20 +7,7 @@ struct DistrictLayout: Decodable {
         let position: Vec
         let yaw: Float
     }
-    struct Garage: Decodable {
-        let center, inward: Vec
-        let width, depth, lintel: Float
-        let exit: Bool?
-        let maxHeight: Float?
-        let access: String?
-        var restricted: Bool {
-            switch access {
-            case "private", "customers", "permit", "no", "delivery": return true
-            default: return false
-            }
-        }
-        var across: Vec { [-inward.y,inward.x] }
-    }
+    typealias Garage = LCGarage
     let garages: [Garage]?
     let credit: String
     enum City: String, Decodable { case smena = "Smena" }
@@ -72,4 +59,13 @@ enum HarborData {
         return directory
     }
 
+}
+
+extension LCGarage {
+    var restricted: Bool {
+        switch access {
+        case "private", "customers", "permit", "no", "delivery": return true
+        default: return false
+        }
+    }
 }
