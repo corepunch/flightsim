@@ -46,8 +46,8 @@ extension ElevationBuilder {
         if recessed {
             facadePanel(0,l,base,head)
             facadePanel(r,width,base,head)
-            side(shell,plan.blindWallSlot,l,base,head,0,z)
-            side(shell,plan.blindWallSlot,r,base,head,z,0)
+            side(shell,masonrySlot,l,base,head,0,z)
+            side(shell,masonrySlot,r,base,head,z,0)
             // The sign band hangs from the slab over a recessed shop.
             let ceiling = wall.frontage?.shop == nil ? head : lintel
             slab(shell,8,l,r,ceiling,z,0)

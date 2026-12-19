@@ -93,11 +93,11 @@ extension ElevationBuilder {
             }
             if a.y<top {
                 point(a); point([a.x,top]); point([b.x,top])
-                shell.triangle(plan.blindWallSlot)
+                shell.triangle(masonrySlot)
             }
             if b.y<top {
                 point(a); point([b.x,top]); point(b)
-                shell.triangle(plan.blindWallSlot)
+                shell.triangle(masonrySlot)
             }
         }
     }

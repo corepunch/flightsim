@@ -156,6 +156,8 @@ extension ElevationBuilder {
         Vec(simd_dot(wall.start,wall.along)+x,plan.top-y)
     }
 
+    var masonrySlot: Int { storefront == nil ? plan.blindWallSlot : plan.storefrontWallSlot }
+
     /// Keep a full window grid on fitted bays and a separate finish on blind walls.
     func facadePanel(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ z: Float = 0,
                      part: StorefrontPhoto.Part = .pier) {
@@ -186,7 +188,7 @@ extension ElevationBuilder {
             let origin = bay.uv(l,t)
             panel(shell,bay.image.wallSlot,l,r,b,t,z,bay.uv(r,b)-origin,origin)
         } else {
-            panel(shell,plan.blindWallSlot,l,r,b,t,z,nil,blindUV(l,t),blind:true)
+            panel(shell,masonrySlot,l,r,b,t,z,nil,blindUV(l,t),blind:true)
         }
     }
 
