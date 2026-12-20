@@ -13,6 +13,7 @@ static const NSInteger FirstParkingStyle = 2;
     NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
     NSMutableArray<HCar *> *_fleet, *_arrivals;
     NSMutableArray<HPerson *> *_people;
+    NSMutableData *_carObstacles, *_walkerPositions;
     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
     NSMutableDictionary<NSString *,NSNumber *> *_damage;
     NSMutableDictionary<NSNumber *,NSNumber *> *_generations;
@@ -577,18 +578,28 @@ static const NSInteger FirstParkingStyle = 2;
     }
     NSString *parked = _carTransition.needsSuspension ? _carTransition.identifier : nil;
     [self advanceTraffic];
-    NSMutableArray *traffic = [NSMutableArray array], *walkers = [NSMutableArray array];
+    HTrafficSnapshot traffic = {.driver = driver ? car : nil};
     NSMutableDictionary *stops = [NSMutableDictionary dictionary];
     NSDictionary *limits = nil;
     if (_city.flowCount) {
+        // Capture all positions before stepping any vehicle. Every driver sees
+        // the same inputs without boxing points or fetching models per pair.
+        if (!_carObstacles) _carObstacles = [NSMutableData data];
+        if (!_walkerPositions) _walkerPositions = [NSMutableData data];
+        _carObstacles.length = _fleet.count * sizeof(HCarObstacle);
+        _walkerPositions.length = 2 * _people.count * sizeof(simd_float2);
+        HCarObstacle *cars = _carObstacles.mutableBytes;
+        simd_float2 *walkers = _walkerPositions.mutableBytes;
+        traffic.cars = cars;
+        traffic.walkers = walkers;
         for (HCar *other in _fleet) {
-            [traffic addObject:other.obstacle];
+            cars[traffic.carCount++] = (HCarObstacle){other.position,other.model.halfSize,other};
             if (other.flow && _city.hasSignals) stops[other.identifier] = [other signalLimitIn:_city time:_elapsed];
         }
         limits = [HCar approachLimits:_fleet signals:stops];
         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
-            [walkers addObject:HBox(p.position)];
-            [walkers addObject:HBox(p.position + HForward(p.yaw)*(p.speed*1.1f))];
+            walkers[traffic.walkerCount++] = p.position;
+            walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);
         }
     }
     HPhysicsStreet *street = [HPhysicsStreet new];
@@ -599,8 +610,7 @@ static const NSInteger FirstParkingStyle = 2;
         if ([driver isEqual:c.identifier]) *out = [c drive:input dt:dt];
         else if ([parked isEqual:c.identifier]) *out = HControls(0,0,0);
         else if (!c.patrol) return NO;
-        else *out = [c trafficControls:dt player:self->_player.position cars:traffic playerCar:driver
-                                walkers:walkers approach:limits[c.identifier]];
+        else *out = [c trafficControls:dt player:self->_player.position traffic:traffic approach:limits[c.identifier]];
         return YES;
     }];
     HPhysicsStrike *hit = _physics.strike;

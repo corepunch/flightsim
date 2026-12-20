@@ -281,19 +281,26 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
     controls:(BOOL (^)(HCar *, HCarControls *))controls;
 @end
 
-@interface HCarObstacle : NSObject
-@property(nonatomic, copy) NSString *identifier;
-@property(nonatomic) simd_float2 position, halfSize;
-@end
+// A read-only view of the fleet and walkers for one synchronous physics step.
+typedef struct {
+    simd_float2 position, halfSize;
+    __unsafe_unretained HCar *car;
+} HCarObstacle;
+
+typedef struct {
+    const HCarObstacle * _Nullable cars;
+    const simd_float2 * _Nullable walkers;
+    NSUInteger carCount, walkerCount;
+    __unsafe_unretained HCar * _Nullable driver;
+} HTrafficSnapshot;
 
 @interface HCar (Physics)
 - (BOOL)overlaps:(HCar *)other margin:(float)margin;
 - (HCarControls)drive:(HarborInput)input dt:(float)dt;
-- (HCarObstacle *)obstacle;
 - (nullable NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals;
-- (HCarControls)trafficControls:(float)dt player:(simd_float2)player cars:(NSArray<HCarObstacle *> *)cars
-                      playerCar:(nullable NSString *)playerCar walkers:(NSArray<NSValue *> *)walkers approach:(nullable NSNumber *)approach;
+- (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
+                       approach:(nullable NSNumber *)approach;
 @end
 
 // MARK: - Transition

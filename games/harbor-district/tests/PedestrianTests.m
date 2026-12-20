@@ -75,9 +75,20 @@ static void CheckThroughTraffic(void) {
     HCheck(limits[@"a"] && !limits[@"b"]);
     HCheck([limits isEqualToDictionary:[HCar approachLimits:@[other,car] signals:@{}]]);
     other.speed = 6;
-    HCarControls controls = [other trafficControls:dt player:(simd_float2){50,50} cars:@[] playerCar:nil
-                                          walkers:@[HBox((simd_float2){0,-2})] approach:nil];
+    simd_float2 away = {50,50}, walker = {0,-2};
+    HTrafficSnapshot traffic = {.walkers=&walker, .walkerCount=1};
+    HCarControls controls = [other trafficControls:dt player:away traffic:traffic approach:nil];
     HCheck(controls.brake > 0 && isfinite(controls.clearance));
+    HCarObstacle cars[] = {{other.position,other.model.halfSize,other}, {{0,-1},car.model.halfSize,car}};
+    traffic = (HTrafficSnapshot){.cars=cars, .carCount=2};
+    controls = [other trafficControls:dt player:away traffic:traffic approach:nil];
+    HCheck(controls.brake > 0 && isfinite(controls.clearance));
+    traffic.driver = car;
+    controls = [other trafficControls:dt player:away traffic:traffic approach:nil];
+    HCheck(controls.brake > 0 && isinf(controls.clearance));
+    cars[1].position = away;
+    controls = [other trafficControls:dt player:away traffic:traffic approach:nil];
+    HCheck(controls.brake == 0 && isinf(controls.clearance));
 }
 
 static void CheckVisibility(void) {

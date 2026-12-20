@@ -1,7 +1,12 @@
 #import "Harbor.h"
 
-@implementation HCarObstacle
-@end
+enum { HTrafficLookAhead = 22, HTrafficSampleStep = 2 };
+
+typedef struct {
+    NSUInteger carIndex;
+    NSUInteger count;
+    simd_float2 points[1 + HTrafficLookAhead / HTrafficSampleStep];
+} HTrafficLane;
 
 // Test both axes of each car's oriented footprint.
 static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, simd_float2 other,
@@ -38,14 +43,6 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
     return HControls(self.steering, drive, gas + pedal > 0 ? brake * 15 : fminf(2.9f, fabsf(speed) / dt));
 }
 
-- (HCarObstacle *)obstacle {
-    HCarObstacle *obstacle = [HCarObstacle new];
-    obstacle.identifier = self.identifier;
-    obstacle.position = self.position;
-    obstacle.halfSize = self.model.halfSize;
-    return obstacle;
-}
-
 - (NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time {
     HPatrol *path = self.patrol;
     if (!path.flow) return nil;
@@ -56,46 +53,46 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
 }
 
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals {
-    NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
-    NSMutableArray<NSArray<NSValue *> *> *lanes = [NSMutableArray array];
-    for (HCar *car in cars) {
+    __attribute__((objc_precise_lifetime)) NSMutableData *laneStorage = [NSMutableData dataWithLength:cars.count * sizeof(HTrafficLane)];
+    HTrafficLane *lanes = laneStorage.mutableBytes;
+    NSUInteger laneCount = 0;
+    for (NSUInteger i = 0; i < cars.count; ++i) {
+        HCar *car = cars[i];
         if (!car.patrol.flow) continue;
         HPatrol *path = [car.patrol copy];
         NSNumber *signal = signals[car.identifier];
-        float reach = signal ? fminf(22, signal.floatValue) : 22;
-        NSMutableArray<NSValue *> *points = [NSMutableArray arrayWithObject:HBox(car.position)];
-        for (int i = 0; i < (int)(reach / 2); ++i) {
-            [points addObject:HBox([path lookAheadFrom:car.position metres:(i + 1) * 2])];
+        float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
+        HTrafficLane *lane = &lanes[laneCount++];
+        lane->carIndex = i;
+        lane->points[0] = car.position;
+        lane->count = 1;
+        for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i) {
+            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep];
         }
-        [identifiers addObject:car.identifier];
-        [lanes addObject:points];
     }
     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
-    for (NSUInteger i = 0; i < lanes.count; ++i) {
-        NSArray<NSValue *> *a = lanes[i];
-        NSString *aID = identifiers[i];
-        for (NSUInteger l = i + 1; l < lanes.count; ++l) {
-            NSArray<NSValue *> *b = lanes[l];
-            NSString *bID = identifiers[l];
-            if (simd_distance_squared(HVec(a[0]), HVec(b[0])) >= 44 * 44) continue;
+    for (NSUInteger i = 0; i < laneCount; ++i) {
+        const HTrafficLane *a = &lanes[i];
+        NSString *aID = cars[a->carIndex].identifier;
+        for (NSUInteger l = i + 1; l < laneCount; ++l) {
+            const HTrafficLane *b = &lanes[l];
+            if (simd_distance_squared(a->points[0], b->points[0]) >= 44 * 44) continue;
+            NSString *bID = cars[b->carIndex].identifier;
             NSComparisonResult order = [aID compare:bID options:NSLiteralSearch];
-            simd_float2 aPoints[a.count], bPoints[b.count];
-            for (NSUInteger j = 0; j < a.count; ++j) aPoints[j] = HVec(a[j]);
-            for (NSUInteger k = 0; k < b.count; ++k) bPoints[k] = HVec(b[k]);
             LCTrafficConflict conflict;
-            if (!LCTrafficFindConflict(aPoints, a.count, bPoints, b.count, 2.35f, 0.4f,
+            if (!LCTrafficFindConflict(a->points, a->count, b->points, b->count, 2.35f, 0.4f,
                                        order == NSOrderedAscending, &conflict)) continue;
             NSUInteger first = conflict.first, second = conflict.second;
             NSString *identifier = first > second || (first == second && order == NSOrderedDescending) ? aID : bID;
             NSNumber *limit = limits[identifier];
-            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, MAX(first, second) * 2.0f - 5)));
+            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, MAX(first, second) * (float)HTrafficSampleStep - 5)));
         }
     }
     return limits;
 }
 
-- (HCarControls)trafficControls:(float)dt player:(simd_float2)player cars:(NSArray<HCarObstacle *> *)cars
-                      playerCar:(NSString *)playerCar walkers:(NSArray<NSValue *> *)walkers approach:(NSNumber *)approach {
+- (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
+                       approach:(NSNumber *)approach {
     HPatrol *path = self.patrol;
     NSParameterAssert(path);
     simd_float2 nose = HForward(self.yaw), right = {-nose.y, nose.x};
@@ -119,17 +116,20 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
         goal = fminf(goal, sqrtf(2 * brake * fmaxf(0, separation - gap)));
         if (isfinite(contact)) clearance = fminf(clearance, fmaxf(0, separation - contact));
     };
-    float front = fmaxf(2.4f, self.model.halfSize.y);
-    // The driven car's contact impulse handles late cut-ins.
-    if (!playerCar) yieldTo(player, 2, front + 1.6f, front + 0.3f);
-    for (NSValue *walker in walkers) {
-        yieldTo(HVec(walker), self.model.halfSize.x + 0.65f, front + 1.4f, front + 0.4f);
+    simd_float2 half = self.model.halfSize;
+    float front = fmaxf(2.4f, half.y);
+    float lane = half.x + (path.flow ? 0.2f : 0.7f);
+    if (!traffic.driver) yieldTo(player, 2, front + 1.6f, front + 0.3f);
+    for (NSUInteger i = 0; i < traffic.walkerCount; ++i) {
+        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
     }
-    for (HCarObstacle *other in cars) {
-        if ([other.identifier isEqualToString:self.identifier]) continue;
-        float contact = self.model.halfSize.y + other.halfSize.y;
-        yieldTo(other.position, self.model.halfSize.x + other.halfSize.x + (path.flow ? 0.2f : 0.7f),
-                contact + 0.9f, [other.identifier isEqualToString:playerCar] ? INFINITY : contact);
+    for (NSUInteger i = 0; i < traffic.carCount; ++i) {
+        const HCarObstacle *other = &traffic.cars[i];
+        if (other->car == self) continue;
+        float contact = half.y + other->halfSize.y;
+        // The driven car's contact impulse handles late cut-ins.
+        yieldTo(other->position, lane + other->halfSize.x, contact + 0.9f,
+                other->car == traffic.driver ? INFINITY : contact);
     }
     float effort = HClamp((goal - self.speed) / dt, -7.5f, 2.6f);
     return (HCarControls){self.steering, fmaxf(0, effort), fmaxf(0, -effort), clearance};

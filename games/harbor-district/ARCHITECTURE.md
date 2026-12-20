@@ -139,7 +139,10 @@ Photos and catch-up frames use the last simulated pose.
 [HCar traffic control](cgame/HTraffic.m) steers toward a point three metres
 ahead on a rounded lane. It uses each model's wheelbase to choose the
 steering angle. Traffic brakes on approach to bends and leaves space ahead
-for the player and other cars. [TrafficTests](tests/TrafficTests.m)
+for the player and other cars. Before each physics step, [HWorld](cgame/HWorld.m)
+records the fleet’s footprints and both current and predicted pedestrian
+positions in reusable buffers. Every driver reads the same snapshot during
+that step. [TrafficTests](tests/TrafficTests.m)
 checks complete laps, stopping clearance and acceleration after a stop.
 
 ### Car damage

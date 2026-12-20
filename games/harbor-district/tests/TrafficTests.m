@@ -16,7 +16,7 @@ static HPatrol *TrafficPatrol(NSArray<NSValue *> *route, float speed) {
 
 static void TrafficStep(HCarPhysics *physics, HCar *car, float dt, simd_float2 player) {
     [physics step:@[car] dt:dt driver:nil street:nil gates:@[] controls:^BOOL(HCar *vehicle, HCarControls *controls) {
-        *controls = [vehicle trafficControls:dt player:player cars:@[] playerCar:nil walkers:@[] approach:nil];
+        *controls = [vehicle trafficControls:dt player:player traffic:(HTrafficSnapshot){0} approach:nil];
         return YES;
     }];
 }
