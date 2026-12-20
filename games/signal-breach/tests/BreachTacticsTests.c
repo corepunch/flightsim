@@ -457,6 +457,11 @@ static void OrderedDestinations(void) {
 }
 
 static void Gestures(void) {
+    // A follow update after the portrait tap must not pull the camera off the marine.
+    for (int z=-12;z<=12;z+=6) {
+        assert(BreachCameraFollowZ(z,true)==z);
+        assert(fabsf(BreachCameraFollowZ(z,false)-z+2.8f)<1e-5f);
+    }
     assert(BreachCameraFollowBlend(0)==0);
     assert(BreachCameraFollowBlend(-.01f)==0);
     assert(BreachCameraFollowBlend(NAN)==0);

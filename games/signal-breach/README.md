@@ -9,8 +9,9 @@ airlock across the reactor bridge to the lift, past four Sentries.
 The bundled **Relay 07** route runs through Spillway, Pump Works, Foundry
 and Lift Head.
 
-- Select a marine on the board or tap its portrait on the left. Each gold
-  square below the portrait is one available action point.
+- Select a marine on the board or tap its portrait on the left to center
+  the camera on it. Tap the same portrait again to recenter after panning.
+  Each gold square below the portrait is one available action point.
   The gold ring marks the selected marine. Its arrow shows which way the
   marine faces while stationary.
   Short arcs show which way other units face. Marines have blue-grey

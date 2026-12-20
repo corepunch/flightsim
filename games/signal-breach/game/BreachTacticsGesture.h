@@ -73,6 +73,11 @@ static inline float BreachOrbitYaw(float yaw,float clockwiseRadians) {
     return remainderf(yaw+clockwiseRadians,6.283185307179586f);
 }
 
+// Portrait selection keeps the marine centered. Board selection shows more of the route ahead.
+static inline float BreachCameraFollowZ(float unitZ,bool fromPortrait) {
+    return fromPortrait ? unitZ : unitZ-2.8f;
+}
+
 // Follow from the current view with no frame-zero displacement. Exponential
 // damping gives the same pan over a given time at different refresh rates.
 static inline float BreachCameraFollowBlend(float dt) {

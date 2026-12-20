@@ -228,7 +228,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     int _selected,_target,_moving,_attacker,_cursor,_count;
     BreachTacticsCell _path[BreachTacticsMaxAP];
     TacticsOrder _order;
-    BOOL _refreshHUD,_available,_pan,_hasArrivalFacing;
+    BOOL _refreshHUD,_available,_pan,_centerOnMarine,_hasArrivalFacing;
     simd_float3 _focus,_cameraRight,_cameraUp;
     simd_float2 _rawPan,_panVelocity;
     double _lastPanEvent;
@@ -387,15 +387,21 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _refreshHUD=YES;
 }
 - (simd_float3)followPointForUnit:(int)unit {
-    return _drawAt[unit]+(simd_float3){0,0,-2.8f};
+    simd_float3 point=_drawAt[unit];
+    point.z=BreachCameraFollowZ(point.z,_centerOnMarine);
+    return point;
 }
-- (void)selectUnit:(int)unit {
+- (void)selectUnit:(int)unit fromPortrait:(BOOL)fromPortrait {
     if (_selected!=unit) [self selectionFeedback];
     _selected=unit;
     [self endPanWithMomentum:NO];
     _pan=NO;
     [self clearOrder];
-    // Selection changes the tracking target, not the current camera position.
+    _centerOnMarine=fromPortrait;
+    if (fromPortrait) {
+        _focus=[self followPointForUnit:unit];
+        [self placeCamera];
+    }
 }
 - (id<BreachActorView>)robotAtIndex:(int)index {
     switch (_depot.sentriesOnly ? 0 : index % 4) {
@@ -444,6 +450,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
         [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
     }
+    _centerOnMarine=NO;
     _focus=[self followPointForUnit:_selected];
     [self endPanWithMomentum:NO]; _pan=NO;
     [self highlight]; [self placeCamera];
@@ -792,7 +799,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)previewCell:(BreachTacticsCell)dest {
     int i=BreachTacticsUnitAt(&_game,dest);
     if (i>=0 && !_game.units[i].enemy) {
-        [self selectUnit:i];
+        [self selectUnit:i fromPortrait:NO];
     } else if (i>=0 && _order==TacticsPulse && i==_target) {
         [self command:@"execute"]; return;
     } else if (i>=0 && BreachTacticsCanAttack(&_game,_selected,i)) {
@@ -923,7 +930,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([action hasPrefix:@"unit-"] && _game.status==BreachTacticsPlaying) {
         int i=[action substringFromIndex:5].intValue;
         if (i>=0 && i<_game.unitCount && !_game.units[i].enemy && _game.units[i].hp>0) {
-            [self selectUnit:i];
+            [self selectUnit:i fromPortrait:YES];
             [self highlight]; [self updateHUD];
         }
         return;
