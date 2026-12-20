@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/procedural/Procedural.h"
 #import <math.h>
 
 @implementation CarSpec

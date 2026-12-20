@@ -1,4 +1,5 @@
 #import "Tracks.h"
+#import "../procedural/Procedural.h"
 
 const float TrackSectionsBendCurvature = .0035f;
 const float TrackMeshBuilderBarrierOffset = .55f, TrackMeshBuilderKeelDepth = 2.6f,

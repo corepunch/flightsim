@@ -1,4 +1,5 @@
 #import "TrackRender.h"
+#import "../../mesh/Mesh.h"
 
 typedef NS_ENUM(NSInteger, CitySlot) {
     SlotFacadeA,

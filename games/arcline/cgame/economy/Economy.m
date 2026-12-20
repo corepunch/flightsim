@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/procedural/Procedural.h"
 
 // GarageBuild's Codable representation is provided by the Car module.
 extern NSDictionary *GarageBuildJSONObject(GarageBuild *build);

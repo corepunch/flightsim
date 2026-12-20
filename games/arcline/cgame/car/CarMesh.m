@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/mesh/Mesh.h"
 #import <math.h>
 
 const float CarMeshAxleHeight = 0.42f;

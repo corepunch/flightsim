@@ -1,4 +1,5 @@
 #import "Tracks.h"
+#import "../procedural/Procedural.h"
 
 const NSInteger TrackPathSectionSamples = 8;
 static simd_float3 Catmull(simd_float3 p0, simd_float3 p1, simd_float3 p2, simd_float3 p3, float t) {

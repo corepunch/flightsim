@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/procedural/Procedural.h"
 #import "World.h"
 #import "RaceCountdownDisplay.h"
 #if ARCLINE_LIVE_CAPTURE

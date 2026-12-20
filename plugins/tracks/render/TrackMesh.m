@@ -1,4 +1,5 @@
 #import "TrackRender.h"
+#import "../../mesh/Mesh.h"
 
 @interface TrackMeshBuilder ()
 + (SCNNode *)sceneryNodeForPath:(TrackPath *)path;

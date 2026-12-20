@@ -4,7 +4,6 @@
 #import <SceneKit/SceneKit.h>
 #import "../Tracks.h"
 #import "../../procedural/Procedural.h"
-#import "../../mesh/Mesh.h"
 #import "../../../sources/world/World.h"
 
 NS_ASSUME_NONNULL_BEGIN
