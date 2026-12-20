@@ -32,10 +32,12 @@ static SKColor *Ink(void) { return [SKColor colorWithRed:.034 green:.083 blue:.1
     if ((self = [super init])) {
         HarborFont *font = [HarborFont fontWithName:@"AvenirNextCondensed-Heavy" size:size]
             ?: [HarborFont systemFontOfSize:size weight:HarborHeavy];
+        NSNumber *tracking = @(size * .02);
         // Paint the stroke behind the entire run so its inward half never cuts into the face.
-        _outlineAttributes = @{ NSFontAttributeName: font, NSStrokeColorAttributeName: Ink(),
-                                NSStrokeWidthAttributeName: @12 };
-        _fillAttributes = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: color };
+        _outlineAttributes = @{ NSFontAttributeName: font, NSKernAttributeName: tracking,
+                                NSStrokeColorAttributeName: Ink(), NSStrokeWidthAttributeName: @16 };
+        _fillAttributes = @{ NSFontAttributeName: font, NSKernAttributeName: tracking,
+                             NSForegroundColorAttributeName: color };
         self.verticalAlignmentMode = SKLabelVerticalAlignmentModeCenter;
         _outline = [SKLabelNode node];
         _outline.zPosition = -1;
@@ -322,7 +324,7 @@ static NSString *const HarborLayout =
     _bracket.strokeColor = frame.shotReady ? Mint() : Ivory();
     [_message show:message width:MAX(1, _safe.size.width - 2 * (26 + 2 * MapRadius + 16))];
     _prompt.hidden = _prompt.hidden || !prompt;
-    CGFloat width = MAX(1, MIN(360, _safe.size.width * .41) - 24);
+    CGFloat width = MAX(1, MIN(376, _safe.size.width * .41) - 24);
     BOOL photo = frame.frontPage && _evidence;
     if (prompt && ([_instruction show:prompt width:width] ||
                    _clue.hidden == frame.carClue || _photo.hidden == photo)) {
