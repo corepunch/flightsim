@@ -55,9 +55,12 @@ def main():
     assert "en" in catalogs, "resources/strings/en.json is missing"
     english = catalogs["en"]["strings"]
 
-    used = set()
-    for source in [*(ROOT / "sources").rglob("*.m"), *(ROOT / "games").glob("*/Game/*.m")]:
-        used.update(k for k in KEY.findall(source.read_text(encoding="utf-8")) if not k.endswith(FILES))
+    used, named = set(), set()
+    for source in [*(ROOT / "sources").rglob("*.m"), *(ROOT / "plugins").glob("*/ui/**/*.m"),
+                   *(ROOT / "games").glob("*/Game/*.m")]:
+        text = source.read_text(encoding="utf-8")
+        used.update(k for k in KEY.findall(text) if not k.endswith(FILES))
+        named.update(re.findall(r'(?:screenNamed|showScreen|screen):@"([\w-]+)"', text))
     # Screen trees name catalog keys in "title"/"kicker" ("$name" is a bound value).
     layouts = sorted((ROOT / "resources/ui/screens").glob("*.json"))
     for path in layouts:
@@ -174,9 +177,6 @@ def main():
         assert isinstance(accent, list) and len(accent) == 3, f"{path.relative_to(ROOT)}: colors.accent missing"
 
     # Every screen tree the code shows exists.
-    named = set()
-    for source in (ROOT / "sources").rglob("*.m"):
-        named.update(re.findall(r'(?:screenNamed|showScreen|screen):@"([\w-]+)"', source.read_text(encoding="utf-8")))
     missing_layouts = sorted(n for n in named if not (ROOT / "resources/ui/screens" / f"{n}.json").is_file())
     assert not missing_layouts, f"screens the code shows but resources/ui/screens lacks: {missing_layouts}"
     unused = sorted(p.stem for p in layouts if p.stem not in named)

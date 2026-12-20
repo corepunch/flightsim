@@ -9,7 +9,7 @@ Choose checks by what changed. Reuse passing results and existing tools. Keep ro
 - **Logic** — Fix the shared rule. Cover the failure and another case with the same inputs. Never hard-code exceptions. Use source data and leave unknown facts unknown.
 - **Visual review** — Only launch, render or capture when explicitly requested. Use existing tools, fixed views and one pass over the requested examples.
 
-Find owners in [ARCHITECTURE.md](ARCHITECTURE.md) as needed. Update only entries whose feature, contract, location or check changed.
+Use [ARCHITECTURE.md](ARCHITECTURE.md) to find owners, [plugins](ARCHITECTURE.md#plugins) and [UI folders](ARCHITECTURE.md#screens). Update only affected entries when a contract, feature, location or check changes.
 
 ## On-demand guides
 

@@ -32,22 +32,24 @@ GAMES := $(call checked,$(call resolve,chain,$(GAME_ID)))
 GAME_DIRS := $(foreach g,$(GAMES),$(call game_dir,$(g)))
 # A package's game/ folder runs on the server: it gets the game modules'
 # flags. The rest of the package (client/, render/, ui/) is engine code.
-package_dirs = $(foreach p,$(1),plugins/$(p) $(addprefix plugins/$(p)/,game client render ui app))
+# UI implementations can live in feature folders below a module's ui/ root.
+ui_dirs = $(wildcard $(1)/ui/ $(1)/ui/*/)
+package_dirs = $(foreach p,$(1),plugins/$(p) $(addprefix plugins/$(p)/,game client render app) $(patsubst %/,%,$(call ui_dirs,plugins/$(p))))
 package_sources = $(wildcard $(foreach d,$(call package_dirs,$(1)),$(d)/*.m $(d)/*.c))
 package_game_sources = $(filter $(addprefix plugins/,$(addsuffix /game/%,$(1))),$(call package_sources,$(1)))
 package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call package_sources,$(1)))
 PACKAGES := $(call checked,$(call resolve,folders,$(GAME_ID)))
+UI_DIRS := $(foreach root,sources $(addprefix plugins/,$(PACKAGES)),$(call ui_dirs,$(root)))
 USES_BUILDINGS := $(filter buildings,$(PACKAGES))
 
 # Some packages own whole engine subsystems. Keep their public headers on the
 # shared include path, but only link the implementations requested by the game.
 flight_engine := sources/shared/ShipMove.c $(wildcard sources/client/*.m) sources/server/Server.m
 campaign_engine := $(wildcard sources/story/*.m sources/shop/*.m) \
-    $(addprefix sources/app/,CampaignHost.m CampaignLaunch.m GameCenter.m GameCenterMatch.m CloudSaves.m KestrelStore.m StoreRating.m StoreReceipt.m) \
-    $(addprefix sources/ui/,Briefing.m FrontEnd.m Hangar.m HangarShelf.m LANGame.m Loading.m MainMenu.m PauseMenu.m ServerBrowser.m)
+    $(addprefix sources/app/,CampaignHost.m CampaignLaunch.m GameCenter.m GameCenterMatch.m CloudSaves.m KestrelStore.m StoreRating.m StoreReceipt.m)
 mission_game := $(wildcard sources/mission/*.m)
 terrain_engine := $(buildings)/flight/FlightBuildings.m
-CORE_SOURCES := $(filter-out $(flight_engine) $(campaign_engine) $(mission_game),$(wildcard sources/*/*.m sources/shared/*.c))
+CORE_SOURCES := $(filter-out $(flight_engine) $(campaign_engine) $(mission_game),$(wildcard sources/*/*.m sources/ui/*/*.m sources/shared/*.c))
 ENGINE_SOURCES := $(CORE_SOURCES) $(foreach p,$(PACKAGES),$($(p)_engine)) \
     $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
 MODULE_SOURCES := $(foreach p,$(PACKAGES),$($(p)_game))
@@ -95,7 +97,7 @@ $(REGISTRATION): FORCE
 	@tools/packages.py register "$@" $(GAMES)
 
 # Source directories also trigger relinking when a file or directory is removed.
-$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) sources sources/shared $(ENGINE_DIRS) plugins $(MANIFESTS) Makefile
+$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) sources sources/shared $(ENGINE_DIRS) $(UI_DIRS) plugins $(MANIFESTS) Makefile
 	@printf '  Linking %s\n' '$(@F)'
 	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"

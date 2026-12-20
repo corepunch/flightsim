@@ -22,6 +22,7 @@ server, mission runner or campaign screens.
 
 | Looking for | Owner and entry point |
 | --- | --- |
+| Plugin selection and dependencies | [Plugins](#plugins) maps each package to its dependencies and entry point. |
 | Game selection and startup | [EngineHostClass](tools/packages.py) selects [LocalHost](sources/app/Host.m) or the linked [CampaignHost](sources/app/CampaignHost.m). |
 | Kestrel Frontier Free Flight and practice routes | [Kestrel Frontier](games/kestrel-frontier/ARCHITECTURE.md) describes the beacon patrol and convoy practice flights. |
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](games/crosswind-1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
@@ -56,7 +57,30 @@ The engine owns platform lifecycle, device polling, the view, scene and
 render callbacks. Game-specific input meanings, actor behavior, mission
 rules and art belong under `games/<name>/`. Reusable gameplay features that
 multiple flight games select belong in [Plugins](plugins/README.md).
-The module headers under `sources/` define the interfaces.
+
+## Plugins
+
+[tools/packages.py](tools/packages.py) resolves each game's `packages` and
+its base games, then follows `depends` in the plugin manifests. The
+[Makefile](Makefile) links that selection. Generated `EngineRegisterPackages`
+calls startup hooks in dependency order before registering the game modules.
+Libraries contribute build inputs without a startup hook.
+
+| Plugin | Depends on | Owner and entry point |
+| --- | --- | --- |
+| [flight](plugins/flight/package.json) | — | [FlightRegister](plugins/flight/Flight.m) registers the package for ship movement, client prediction and the flight server. |
+| [mission](plugins/mission/package.json) | — | [MissionRegister](plugins/mission/Mission.m) registers the package for the [mission runner](sources/mission/MissionRunner.m). |
+| [campaign](plugins/campaign/package.json) | flight, mission | [CampaignRegister](plugins/campaign/Campaign.m) registers the package. [CampaignHost](sources/app/CampaignHost.m) drives [menus](plugins/campaign/ui/menu), story, progress and the shop. |
+| [space](plugins/space/package.json) | flight | [SpaceRegister](plugins/space/Space.m) supplies the flight space provider for sky, dust and space objects. |
+| [terrain](plugins/terrain/package.json) | buildings | [TerrainRegister](plugins/terrain/Terrain.m) supplies surveyed and procedural terrain for flight games. |
+| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
+| [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) supplies Swift survey and scenery sources for Harbor District. |
+| [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
+
+The game manifest's `providers` map selects a linked implementation by role.
+A child inherits roles it leaves unset. [EngineRegistry](sources/shared/EngineRegistry.m)
+checks the interface and version. See [runtime providers](plugins/README.md#runtime-providers)
+for IDs and [plugin layout](plugins/README.md) for source and shader directories.
 
 ## Layers
 
@@ -89,14 +113,14 @@ headers only).
 | `server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
 | `client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
 | `net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
-| `refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). Also the HUD and `CockpitFrame`. No renderer types cross it. |
+| `refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). [Refresh.h](sources/refresh/Refresh.h) defines the HUD and cockpit frame contracts. No renderer types cross it. |
 | `world/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
-| `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit, flight instruments and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |
+| `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |
 | `collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |
 | `shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `shared/shop-core` also serve Arcline's dealer, garage and tuning. |
 | `story/` | Campaign content and the local progress record. Progress merges unlocks and best results by level name. `app/CloudSaves.m` syncs that record through GameKit, and `app/GameCenter.m` reports the Pilot Score and the campaign's achievements from it. |
-| `ui/` | SpriteKit screens: `FrontEnd` (which screen shows), main menu, mission list/briefing/debrief (`Briefing`), loading card, pause menu, server browser, `ScreenHost` (transitions), theme, skin and motion. Every screen is a tree in `resources/ui/screens/<name>.json`, written in the layout language of `shared/screen-tree/ScreenTree.h` (see [Screens](#screens)): `UIScreenView` draws its toolbar, grids, lists, menus and reports, and a scene only binds values, takes actions as the delegate and fills the frames of `View` nodes. Controls are drawn by `UISkin` (`UISkinButton`, `UISkinCard`, `UISkinPill`) in the theme's style and accent. A screen's content is a model from `common/ScreenModels.m` (`MenuModel`, `ListModel`, `ReportModel`), built by a function from plain facts and covered by the unit checks; a view draws it (`UIReportView` for debrief, campaign end and match results, `UIListView` for the server browser and lobby, `UIMissionRows` and `UIMonitorHeader` for mission select and the briefing monitor). `--preview-ui [debrief\|failed\|end\|match\|pause\|online\|menu\|browser\|lobby\|setup\|missions\|briefing\|hangar] [width height] [file.png]` opens a screen on sample data, or saves it to a PNG. Flight controls on touch screens, pause included, are the system `GCVirtualController` (see `input/`). |
+| [ui/](sources/ui) | [UI.h](sources/ui/UI.h) exposes the SpriteKit controls, views, screen host and skin. See [Screens](#screens) for the HUD and campaign interface. |
 | `input/` | Keyboard, mouse, controllers and the iOS virtual controller into `InputAction` and a `ControlState`; pointer events for screens (`ScreenInput`). Apple TV accepts extended and D-pad gamepads. |
 | `audio/` | `GameAudio`: music, engine sound, effects, on a private queue. |
 
@@ -191,15 +215,7 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
   by game name in `EngineRegistry` (`<Game>Register`); `GameLoader` looks the
   game up there, falling back to its base's module. Mac, iOS and tvOS all
   link only the selected game and its bases, along with their declared packages.
-- Plugins (`plugins/`, see [plugins/README.md](plugins/README.md)) add a
-  kind of play. A game lists them in `game.json` "packages"; the build resolves
-  their dependencies and generates `EngineRegisterPackages`, which registers
-  each plugin's declared `register` function, then each game module. City and Buildings
-  link as libraries without startup hooks. BSP, Space
-  and Terrain register versioned providers in [EngineRegistry](sources/shared/EngineRegistry.m).
-  Games select provider IDs by role in their manifest; unselected roles are
-  inherited from bases. The registry requires both the interface and version,
-  so the renderer and game never instantiate concrete plugin classes.
+- [Plugins](#plugins) supply optional subsystems and versioned providers.
 - Module code (a game's `Game/`, a package's `game/` and the mission runtime
   in `sources/mission`) compiles with Foundation-only flags, so server code
   cannot reach rendering; the module supplies the world to the mission runtime
@@ -253,6 +269,27 @@ Two things stay as JSON on purpose:
   same name.
 
 ## Screens
+
+| Change | Entry point |
+| --- | --- |
+| Screen transitions and layout | [ScreenHost](sources/ui/screens/ScreenHost.m) handles transitions. [UIScreenView](sources/ui/screens/UIScreen.m) draws the [screen trees](resources/ui/screens). |
+| Controls and settings | [ControlsPanel](sources/ui/controls/ControlsPanel.m), [ControlGuide](sources/ui/controls/ControlGuide.m) and [UISettingsForm](sources/ui/controls/UISettingsForm.m) |
+| Lists, reports, mission rows and stacks | [Shared views](sources/ui/views) draw the models from [ScreenModels.m](sources/common/ScreenModels.m). |
+| Skin, theme and animation | [UISkin](sources/ui/style/UISkin.m) draws controls using the [theme](resources/ui/theme.json). [UIMotion](sources/ui/style/UIMotion.m) manages transitions. |
+| Flight HUD and cockpit readouts | [ClientView](sources/client/ClientView.m) feeds [HUD.updateFrame](sources/ui/hud/HUD.m). [FlightInstruments](sources/ui/hud/FlightInstruments.m) draws target readouts and the sensor scope. |
+| Campaign navigation and loading | [FrontEnd.present](plugins/campaign/ui/FrontEnd.m) selects scenes including [Loading](plugins/campaign/ui/Loading.m). |
+| Main menu and pause | [MainMenu](plugins/campaign/ui/menu/MainMenu.m) and [PauseMenu](plugins/campaign/ui/menu/PauseMenu.m) |
+| Mission selection, briefing and results | [Briefing](plugins/campaign/ui/missions/Briefing.m) |
+| Hangar | [HangarScene](plugins/campaign/ui/hangar/Hangar.m) binds the [shelf](plugins/campaign/ui/hangar/HangarShelf.m). |
+| Multiplayer | [ServerBrowser](plugins/campaign/ui/multiplayer/ServerBrowser.m) and [LANGame](plugins/campaign/ui/multiplayer/LANGame.m) |
+
+Shared UI and plugin UI both support one feature folder below `ui/`.
+The Mac and mobile builds select plugin screens with their package. Layout
+files keep their existing resource paths. Touch flight controls belong to
+[Input](sources/input/Input.h) and use the system virtual controller.
+
+For requested visual reviews the Mac app accepts
+`--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar] [width height] [file.png]`.
 
 One layout language serves the flight games in SpriteKit and Arcline
 in UIKit. `sources/shared/screen-tree/ScreenTree.h` is the whole contract, in C so

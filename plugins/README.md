@@ -15,6 +15,7 @@ plugins/<folder>/
   shaders/       optional shaders, bundled under plugins/<folder>/shaders
   app/ client/ render/ ui/
                  engine-side code: compiled with the engine's flags
+  ui/<feature>/  optional screen groups, e.g. campaign/ui/menu/
 ```
 
 A game names packages in `game.json`, and inherits its base's:
@@ -39,7 +40,7 @@ silently included in the default Kestrel Frontier app.
 | flight | | Ship movement, client prediction, client view and flight server |
 | space | flight | Kestrel Frontier and derived packs; owns star sky, dust and capital/pickup rendering |
 | mission | | Foundation-only objectives, arrivals, events and mission runner |
-| campaign | flight, mission | Flight front end, story, progress, shop, Game Center and store |
+| [campaign](campaign/ui) | flight, mission | [Flight screens](../ARCHITECTURE.md#screens), story, progress, shop, Game Center and store |
 | terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
 | [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
 | buildings | | City and terrain share the native building library |

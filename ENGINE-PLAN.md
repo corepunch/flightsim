@@ -26,8 +26,8 @@ The engine is also not game-neutral. Flight is spread through its core:
   `EntityState`/`PlayerState`/`UserCmd`/`GameEvent` with throttle, shields,
   subsystems, pitch/yaw/roll, bolts and torpedoes.
 - `Refresh.h`: bolts, muzzle flashes, shield flashes, the cockpit and its displays.
-- `input/FlightControls.m`, `refresh/FlightCamera.m`, `refresh/HUD.m`, and in
-  `render/`: ships, capitals, exhaust, cockpit, flight instruments, space sky, terrain.
+- `input/FlightControls.m`, `refresh/FlightCamera.m`, `ui/hud/HUD.m`, `ui/hud/FlightInstruments.m`
+  and the ship, exhaust and cockpit code in `render/`.
 
 About 8,000 lines of the engine belong in packages. About 5,000 of Arcline's
 15,000 lines (net, the UIKit screen renderer, the app shell, audio, input and

@@ -36,7 +36,7 @@ IOS_SWIFT_HEADER := $(if $(call swift_sources,$(GAME_ID)),$(IOS_BUILD)/game/$(GA
 .PHONY: ios
 ios: $(IOS_BUILD)/KestrelFrontier
 
-$(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(IOS_BUILDINGS) $(MANIFESTS) Makefile tools/iOS.mk
+$(IOS_BUILD)/KestrelFrontier: $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(IOS_BUILDINGS) $(UI_DIRS) $(MANIFESTS) Makefile tools/iOS.mk
 	@printf '  Linking %s (%s)\n' '$(@F)' '$(IOS_PLATFORM)'
 	@$(if $(IOS_SWIFT_OBJECT),$(IOS_SWIFT),$(IOS_CC) $(IOS_FLAGS)) $(IOS_ENGINE_OBJECTS) $(IOS_MODULE_OBJECTS) $(IOS_GAME_OBJECTS) $(IOS_SWIFT_OBJECT) $(IOS_BUILDINGS) $(addprefix -framework ,$(IOS_FRAMEWORKS)) -o "$@"
 

@@ -25,7 +25,7 @@ SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
     "mission": {"mission/MissionRunner.m", "mission/MissionEvents.m", "mission/MissionObjective.m", "mission/MissionArrivals.m"},
     "campaign": {"story/Story.m", "story/Progress.m", "app/CampaignHost.m", "app/CampaignLaunch.m",
-                 "app/GameCenter.m", "app/KestrelStore.m", "ui/FrontEnd.m", "ui/Briefing.m", "shop/Shop.m"},
+                 "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
     "bsp": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",
@@ -101,6 +101,15 @@ class ProductSelection(unittest.TestCase):
                                      "buildings" in plugins and (GAME_DIRS[game] / "Swift").is_dir())
                     engine = {path.split("/sources/")[1][:-2] for path in objects if "/sources/" in path}
                     self.assertTrue({"app/Host.m", "render/ShipView.m", "render/HullMaterials.m"} <= engine)
+                    shared_ui = {str(p.relative_to(ROOT / "sources")) for p in (ROOT / "sources/ui").rglob("*.m")}
+                    self.assertEqual({p for p in engine if p.startswith("ui/")}, shared_ui)
+                    plugin_ui = {str(p.relative_to(ROOT)) for pkg in plugins
+                                 for p in (ROOT / "plugins" / pkg / "ui").rglob("*.m")}
+                    linked_ui = {"plugins/" + p.split("/plugins/")[1][:-2] for p in objects
+                                 if "/plugins/" in p and "/ui/" in p}
+                    self.assertEqual(linked_ui, plugin_ui)
+                    for screen in ("FrontEnd.m", "missions/Briefing.m", "menu/MainMenu.m"):
+                        self.assertEqual(f"plugins/campaign/ui/{screen}" in linked_ui, "campaign" in plugins)
                     for package, files in SUBSYSTEMS.items():
                         self.assertEqual(engine & files, files if package in plugins else set(), package)
                     for framework in ("GameKit", "StoreKit"):
