@@ -105,7 +105,7 @@ import SceneKit
                 try shot(game,world,View("Station",[eye.x,2,eye.y],[t.x,6,t.y]),save)
                 try shot(game,world,View("District",[p.x,145,p.y],[t.x,0,t.y]),save)
             }
-        case "--facade-cuts":
+        case "--facade-cuts","--marquees":
             let scene = SCNScene(), camera = SCNNode(), sun = SCNNode(), fill = SCNNode()
             camera.camera = SCNCamera()
             camera.camera!.zFar = 4000
@@ -129,9 +129,43 @@ import SceneKit
             renderer.scene = scene
             renderer.pointOfView = camera
             let palette = CityMaterials.palette(earth:SCNMaterial())
-            try facadeCuts(world.city.architecture,scene,camera,sun,palette,save)
+            if args[2] == "--marquees" {
+                try marquees(scene,camera,sun,palette,save)
+            } else {
+                try facadeCuts(world.city.architecture,scene,camera,sun,palette,save)
+            }
         default:
             throw CocoaError(.fileReadUnknown)
+        }
+    }
+
+    private static func marquees(_ scene: SCNScene,_ camera: SCNNode,_ sun: SCNNode,
+                                 _ palette: [SCNMaterial],_ save: (String,CGSize) throws -> Void) throws {
+        scene.background.contents = NSColor(calibratedRed:0.62,green:0.74,blue:0.8,alpha:1)
+        sun.light!.orthographicScale = 16
+        sun.light!.maximumShadowDistance = 60
+        sun.light!.zFar = 65
+        sun.light!.shadowColor = NSColor.black.withAlphaComponent(0.78)
+        for sample in MarqueeFixture.allCases {
+            let plan = try sample.plan()
+            let root = SCNNode()
+            scene.rootNode.addChildNode(root)
+            defer { root.removeFromParentNode() }
+            let mesh = LCBuildingGenerator.generate([plan],detail:.close)
+            mesh.install(in:root,materials:palette)
+            let floor = CityBatch()
+            let builder = ElevationBuilder(plan:plan,wall:plan.walls[0],detail:.close,
+                shell:floor,upper:floor,street:floor,broken:[:])
+            builder.slab(floor,CityMesh.pavers,-25,45,0,-25,25)
+            root.addChildNode(floor.mesh()!.node(palette))
+            let center = SIMD3<Float>(plan.walls[0].width/2,2.62,-2.35)
+            sun.simdPosition = center+[13,19,-18]
+            sun.simdLook(at:center)
+            let corner = sample == .deli
+            camera.simdPosition = corner ? [14,1.7,-8] : center+[6,-0.97,-11.2]
+            camera.simdLook(at:corner ? [5.4,2.55,0.9] : center)
+            camera.camera!.fieldOfView = sample == .market ? 26 : 36
+            try save(sample.rawValue+".png",CGSize(width:1440,height:840))
         }
     }
 

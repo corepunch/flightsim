@@ -358,20 +358,25 @@ for collisions and window hits. Access and service bays stay on the survey line.
 
 [ShopFront.layout](../../plugins/buildings/src/RegionalStorefronts.swift)
 snaps tenants to piers. [SurveyBuildings.facade_record](../../plugins/city/tools/city/buildings/premises.py)
-stores trade categories. `ElevationBuilder.shopSigns` mounts a thick board
-over the customer door or display. Cinemas, theatres and main hotel entrances
-with at least 22 m of frontage can carry a marquee on a flush wall.
-[LCMarqueeDimensions](../../plugins/buildings/src/LCFacade.h) varies its size.
-[CityMaterials.palette](../../plugins/city/render/CityMaterials.swift) binds ribbed zinc above
-and painted steel on the returns, wings and underside. Photographed shops
-can also carry a separate cloth awning. [SurveyReview](../../plugins/city/tests/SurveyReview.swift)
-accepts `--storefronts` for nearby rows and `--facades` for the station.
-[ShopPrint](../../plugins/buildings/src/RegionalFacades.swift) uses the category, building seed
-and tenant order across all walls to choose a sign and matching trim.
-`ElevationBuilder.printSign` maps the full print onto the lit face at every
-detail level, including the skyline. A close marquee has a smaller trade emblem on each
-return. [ArchitecturePhotos.shopSigns](../../plugins/city/render/CityScenery.swift) loads the
-[sign sheet](Art/Storefronts/README.md#shop-signs) at full resolution.
+stores trade categories. `ElevationBuilder.shopSigns` fits signs above the customer
+door or display. [ElevationBuilder.marquee](../../plugins/buildings/src/LCMarquee.swift)
+gives cinemas and theatres angled returns or a six-panel curve. A main hotel
+entrance with at least 22 m of frontage gets a deep canopy. On worn shopfronts
+the lightbox has separate panels. `shopCorner` checks the adjoining wall and
+window heads before `wrapSign` continues a shop around an exposed corner.
+[LCPhotoRecord.plate](../../plugins/buildings/src/LCPlate.swift) keeps the measured
+depth of each photo marquee. Ordinary boards use `LCPlate.Sign.boardDepth`.
+
+[ShopPrint](../../plugins/buildings/src/RegionalFacades.swift) selects the tenant
+print and trim by category, building seed and tenant order across all walls.
+[CityMaterials.palette](../../plugins/city/render/CityMaterials.swift) binds the
+[sign sheet](Art/Storefronts/README.md#shop-signs), zinc, painted steel and
+[cinema ink](../../plugins/city/tools/textures/print-cinema.py). The 512 × 256
+mask packs four 64-pixel rows of titles and showtimes. Each row reserves 384
+pixels for the front or continuous curve and 128 for the short returns.
+[SurveyReview](../../plugins/city/tests/SurveyReview.swift) accepts
+`--marquees` for the five [sample fronts](Tests/MarqueeFixture.swift),
+`--storefronts` for nearby rows and `--facades` for the station.
 Run `Tests/check.sh assets` for the print cells and `Tests/check.sh geometry`
 for UVs and placement.
 Only tenant signs and photographed storefronts in `streetFinish` can add

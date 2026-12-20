@@ -1030,14 +1030,13 @@ enum BuildingTests {
                     let group = mesh.groups.first { $0.slot==slot }!
                     return group.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
                 }
-                let faces = vertices(CityMesh.shopPrint)
+                let faces = vertices(CityMesh.cinemaPrint)
                 let front = faces.filter { $0[5] < -0.99 }
-                precondition(faces.count == (detail == .close ? 18 : 6) && front.count==6)
-                let print = ShopPrint(venue.facade!.shops[0],seed:venue.seed,ordinal:0)
+                precondition(faces.count==18 && front.count==6)
                 for v in faces {
-                    let (size,origin) = print.uv(side:abs(v[3])>0.99)
-                    precondition((origin.x+size.x...origin.x).contains(v[6]))
-                    precondition((origin.y...origin.y+size.y).contains(v[7]))
+                    let limits: ClosedRange<Float> = abs(v[3])>0.1 ? 388...508 : 4...380
+                    precondition(limits.contains(v[6]*512))
+                    precondition((4...60).contains((v[7]*256).truncatingRemainder(dividingBy:64)))
                 }
                 let lid = vertices(CityMesh.marqueeRoof).filter { $0[4] == 1 }
                 precondition(lid.count==6 && lid.map { $0[6] }.max()!>10 && lid.map { $0[7] }.max()!>2)
@@ -1104,12 +1103,86 @@ enum BuildingTests {
         precondition(!shops.isEmpty && !StreetBay.shutters.isEmpty && !StreetBay.services.isEmpty)
     }
 
+    private static func checkMarquees() throws {
+        let path = LCBuildingResources.directory.deletingLastPathComponent().appendingPathComponent("facades")
+        var depths = Set<Float>()
+        for photo in LCPhotoRecord.records(in:path.path) where photo.hasFeatureKind(.marquee) {
+            for row in 0..<Int(photo.rows) {
+                let plate = photo.plate(in:.init(l:0,r:8,b:0,t:4),slot:0,row:row)
+                let marks = (0..<photo.featureCount).map { photo.feature(at:$0) }.filter {
+                    $0.kind==LCFeatureKind.marquee.rawValue && Int((1-($0.v0+$0.v1)/2)*Float(photo.rows))==row
+                }
+                precondition(plate.signs.map(\.depth) == marks.map(\.depth))
+                depths.formUnion(marks.map(\.depth))
+            }
+        }
+        precondition(depths.count>=2)
+        for example in MarqueeFixture.allCases {
+            for mirrored in (example == .deli ? [false,true] : [false]) {
+                let plan = try example.plan(mirrored:mirrored)
+                let wall = plan.walls[0]
+                var nose: Float?
+                var triangles = [Int]()
+                for level in [BuildingDetail.close,.flat,.skyline] {
+                    let b = ElevationBuilder(plan:plan,wall:wall,detail:level,shell:CityBatch(),
+                                             upper:CityBatch(),street:CityBatch(),broken:[:],
+                                             projection:wall.shopProjection(plan))
+                    _ = b.storefronts(wall.front!,plan.floorBase(1))
+                    let mesh = b.upper.mesh()!
+                    let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
+                    func vertices(_ slot: Int) -> [SIMD8<Float>] {
+                        let group = mesh.groups.first { $0.slot==slot }!
+                        return group.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
+                    }
+                    triangles.append(mesh.groups.reduce(0) { $0+$1.indices.count/12 })
+                    let front = points.map { $0[2] }.min()!
+                    if let nose { precondition(abs(nose-front)<0.02) }
+                    nose = front
+                    for group in mesh.groups {
+                        let v = vertices(group.slot)
+                        for i in stride(from:0,to:v.count,by:3) {
+                            func p(_ index: Int) -> SIMD3<Float> {
+                                let x = v[i+index]
+                                return [x[0],x[1],x[2]]
+                            }
+                            let n = SIMD3(v[i][3],v[i][4],v[i][5])
+                            precondition(simd_dot(simd_cross(p(1)-p(0),p(2)-p(0)),n)>0)
+                        }
+                    }
+                    switch example {
+                    case .cinema:
+                        precondition(vertices(CityMesh.cinemaPrint).count==18 && front < -2)
+                    case .theatre:
+                        let faces = vertices(CityMesh.theatrePrint)
+                        precondition(faces.count==36 && Set(faces.map { $0[3] }).count==6)
+                        for i in stride(from:6,to:36,by:6) {
+                            precondition(abs(faces[i-1][6]-faces[i][6])<0.0001)
+                        }
+                    case .deli:
+                        let faces = vertices(CityMesh.litPrint)
+                        precondition(faces.count==12 && faces.contains { $0[3] == (mirrored ? -1 : 1) })
+                        precondition(faces.contains { $0[5] == -1 })
+                    case .hotel:
+                        precondition(front < -3 && vertices(CityMesh.shopPrint).count>=6)
+                        if level != .skyline { precondition(vertices(CityMesh.ochreAwning).count>=36) }
+                        if level == .close { precondition(vertices(CityMesh.deckLight).count>=24) }
+                    case .market:
+                        let depth = -front-wall.shopProjection(plan)
+                        precondition((0.3...0.5).contains(depth) && vertices(CityMesh.fadedPrint).count == (level == .close ? 18 : 6))
+                    }
+                }
+                precondition(triangles[0]>triangles[1] && triangles[1]>triangles[2])
+            }
+        }
+    }
+
     static func checkGeometry() throws {
         precondition(RegionalBuilding.Use(rawValue:5) == nil)
         precondition(RegionalBuilding.Use(rawValue:6) == .hotel)
         try checkWallContacts()
         checkStreetBays()
         try checkStreetPrints()
+        try checkMarquees()
         // The same distance either side of a turn must not churn geometry.
         let approach: [Float] = [250,140,60,48,60,95,170,210]
         var level = BuildingDetail.skyline

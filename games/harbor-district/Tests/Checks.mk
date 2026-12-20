@@ -11,7 +11,7 @@ sources := $(building_swift) $(city_swift) $(addprefix $(game)/Swift/,CitySector
     World.swift Mission.swift CarPhysics.swift CarTransition.swift DistrictDefinition.swift MotionLibrary.swift Transit.swift)
 checks := $(addprefix $(game)/Tests/,DistrictTests.swift SectorTests.swift Checks.swift \
     BuildingTests.swift InteriorTests.swift PlacementTests.swift GroundTests.swift \
-    Playthrough.swift GlassTests.swift FacadeCutFixture.swift PedestrianTests.swift TrafficTests.swift)
+    Playthrough.swift GlassTests.swift FacadeCutFixture.swift MarqueeFixture.swift PedestrianTests.swift TrafficTests.swift)
 
 module_cache = -module-cache-path $(root)/ModuleCache
 swift_flags = $(module_cache) -enable-batch-mode -incremental -emit-dependencies
@@ -90,7 +90,7 @@ $(eval $(call buildings_library,$(build),clang,-fobjc-arc,$(build)/toolchain))
 review_inputs := $(building_swift) $(building_scene) $(city_swift) $(city_render) $(wildcard $(game)/Swift/*.swift) \
     $(wildcard $(game)/Tests/$(review).swift $(city)/tests/$(review).swift)
 ifeq ($(review),SurveyReview)
-review_inputs += $(game)/Tests/FacadeCutFixture.swift
+review_inputs += $(game)/Tests/FacadeCutFixture.swift $(game)/Tests/MarqueeFixture.swift
 endif
 ifneq ($(filter VehicleLineup CheckPanelPaint,$(review)),)
 review_inputs += $(game)/Tests/VehicleBudget.swift

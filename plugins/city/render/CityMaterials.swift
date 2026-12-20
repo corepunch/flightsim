@@ -406,6 +406,39 @@ enum CityMaterials {
         let canopy = tint(ArchitecturePhotos.panels[zinc],0xACA99D)
         canopy.diffuse.contentsTransform = SCNMatrix4MakeScale(0.2,0.4,1)
         slots.append(canopy)
+        // The schedule is a one-channel ink mask on a warm backlit board.
+        let cinema = SCNMaterial()
+        cinema.lightingModel = .constant
+        cinema.diffuse.contents = ArchitecturePhotos.building("cinema-ink.png")
+        cinema.diffuse.mipFilter = .linear
+        cinema.diffuse.maxAnisotropy = 8
+        cinema.shaderModifiers = [.surface:"""
+        #pragma body
+        float ink = _surface.diffuse.r;
+        _surface.diffuse.rgb = mix(float3(1.0,0.86,0.55),float3(0.035,0.018,0.014),ink);
+        """]
+        let theatre = cinema.copy() as! SCNMaterial
+        theatre.shaderModifiers = [.surface:"""
+        #pragma body
+        float ink = _surface.diffuse.r;
+        _surface.diffuse.rgb = mix(float3(0.012,0.065,0.078),float3(1.0,0.82,0.47),ink);
+        """]
+        let lit = ArchitecturePhotos.shopSigns.copy() as! SCNMaterial
+        lit.lightingModel = .constant
+        let faded = ArchitecturePhotos.shopSigns.copy() as! SCNMaterial
+        faded.setValue(ArchitecturePhotos.steel.diffuse,forKey:"wearPlate")
+        faded.shaderModifiers = [.surface:"""
+        #pragma arguments
+        texture2d<float> wearPlate;
+        #pragma body
+        constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);
+        float3 plate = wearPlate.sample(tiled,_surface.diffuseTexcoord*float2(18,9)).rgb;
+        float3 dye = _surface.diffuse.rgb;
+        float ash = dot(dye,float3(0.30,0.59,0.11));
+        float3 faded = mix(dye,float3(ash),0.38)*0.75 + plate*0.55 + 0.06;
+        _surface.diffuse.rgb = faded*float3(1.0,0.90,0.69);
+        """]
+        slots += [cinema,theatre,lit,faded]
         slots += PhotoElevation.catalog.map { LCTexture(record:$0.record).material }
         precondition(slots.count==CityMesh.materialCount)
         return slots

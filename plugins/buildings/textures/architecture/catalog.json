@@ -47,7 +47,7 @@
     {"name": "retail", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [45, 63, 377, 223], "frame": [35, 3, 389, 254], "trades": ["department store", "variety store"], "source": "street.png"},
     {"name": "books", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [45, 63, 375, 218], "frame": [33, 3, 391, 254], "trades": ["books"], "source": "street.png"},
     {"name": "boutique", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [49, 66, 369, 221], "frame": [34, 7, 387, 254], "trades": ["clothes", "jewelry", "watches", "entrance"], "source": "street.png"},
-    {"name": "lobby", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [46, 63, 371, 236], "frame": [34, 7, 384, 254], "trades": ["real estate", "bank", "entrance"], "source": "street.png"},
+    {"name": "lobby", "size": [512, 256], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [46, 63, 371, 236], "frame": [34, 7, 384, 254], "trades": ["real estate", "bank", "entrance", "lobby"], "source": "street.png"},
     {"name": "loading", "size": [512, 256], "quality": 96, "kind": "shutter", "opening": [48, 58, 461, 254], "source": "street.png"},
     {"name": "service", "size": [512, 256], "quality": 96, "kind": "service", "opening": [137, 59, 377, 254], "source": "street.png"},
     {"name": "diner", "size": [256, 128], "quality": 96, "kind": "shop", "aspect": 2.0, "glass": [16, 30, 192, 116], "frame": [8, 2, 200, 126], "trades": ["diner", "restaurant", "fast food", "cafe"], "source": "shops.png"},

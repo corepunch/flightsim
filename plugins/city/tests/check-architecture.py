@@ -136,7 +136,7 @@ assert {item['name'] for item in catalog['shared']} == assets
 for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
-expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','street-art.png'}
+expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','street-art.png','cinema-ink.png'}
 assert {p.name for p in folder.iterdir() if not p.name.startswith('.')} == expected, "Unexpected or missing architecture photos"
 with Image.open(folder/'street-art.png') as im:
     assert im.size == (1024,1024) and im.mode == 'RGBA'
@@ -152,6 +152,13 @@ with Image.open(folder/'street-art.png') as im:
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()
+
+with Image.open(folder/'cinema-ink.png') as im:
+    assert im.size == (512,256) and im.mode == 'L'
+    for left,right in [(4,380),(388,508)]:
+        titles = [im.crop((left,y+8,right,y+36)) for y in range(0,256,64)]
+        assert all(title.getextrema()==(0,255) for title in titles)
+        assert len({title.tobytes() for title in titles})==4
 
 with Image.open(folder/'shop-signs.jpg') as im:
     assert im.size == (2048,1024)

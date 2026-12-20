@@ -15,25 +15,11 @@ struct LCPlate {
         }
     }
 
-    enum Sign {
-        case printed(ShopPrint)
-        case photo(Photo,Int,Float)
+    struct Sign {
+        let print: Photo
+        let paint: Int
+        let cap: Float
         static func boardDepth(_ height: Float) -> Float { min(0.28,height*0.65) }
-
-        var paint: Int {
-            switch self {
-            case .printed(let art): return art.paint
-            case .photo(_,let slot,_): return slot
-            }
-        }
-        var roof: Int {
-            if case .printed = self { return CityMesh.marqueeRoof }
-            return paint
-        }
-        var underside: Int {
-            if case .printed = self { return CityMesh.blackAwning }
-            return paint
-        }
     }
 
     struct Opening {
@@ -104,7 +90,7 @@ extension LCPhotoRecord {
                     plate.insert(piece,depth:0,photo:patch,lining:lining,area:area)
                 }
             } else if kind == .marquee {
-                plate.signs.append((box,LCPlate.Sign.boardDepth(box.height),.photo(crop,canopy,0)))
+                plate.signs.append((box,mark.depth,.init(print:crop,paint:canopy,cap:0)))
             } else if !reserved.contains(where:{ LCPanelValid(LCOverlap(box.panel,$0.panel)) }) {
                 plate.insert(box,depth:kind == .door ? 0.34 : 0.28,photo:crop,
                              lining:kind == .window ? nil : lining,area:area)
@@ -204,6 +190,11 @@ extension ElevationBuilder {
             panel(shell,crop.slot,rect.l,rect.r,rect.b,rect.t,0,crop.size,crop.origin)
         }
         for (door,depth) in plate.balconies { balcony(door,depth:depth) }
-        for (r,depth,finish) in plate.signs { marquee(r.l,r.r,r.b,r.t,depth,finish) }
+        for (r,depth,finish) in plate.signs {
+            ledge(upper,r.l,r.r,r.t,depth,r.height,0,finish.paint) {
+                panel(upper,finish.print.slot,r.l,r.r,r.b,r.t-finish.cap,-depth,finish.print.size,finish.print.origin)
+                if finish.cap>0 { panel(upper,finish.paint,r.l,r.r,r.t-finish.cap,r.t,-depth) }
+            }
+        }
     }
 }

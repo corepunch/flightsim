@@ -37,10 +37,10 @@ private extension LCPhotoLayout {
                 let key = texture.name.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
                 let seed = FacadeImage.mix(Int(key))
                 let size = LCMarqueeDimensions(seed,UInt32(walls.count-3))
-                if street && awning >= 0 && signs == nil {
+                if street && awning >= 0 && signs == nil && plate.signs.isEmpty {
                     let inset = max(0.1*w,(w-size.width)/2)
                     let rect = FacadeRect(l:inset,r:w-inset,b:h-0.16-size.height,t:h-0.16)
-                    plate.signs.append((rect,LCPlate.Sign.boardDepth(rect.height),.photo(.init(slot:6),3,0)))
+                    plate.signs.append((rect,LCPlate.Sign.boardDepth(rect.height),.init(print:.init(slot:6),paint:3,cap:0)))
                 }
             }
             for rect in doors {
@@ -52,7 +52,7 @@ private extension LCPhotoLayout {
                 let top = h-0.06, cap = min(max(0,sign.rise),height+parapet-top)
                 let rect = FacadeRect(l:max(0,center-radius),r:min(w,center+radius),b:top-0.62,t:top+cap)
                 if rect.width>0.4 {
-                    plate.signs.append((rect,max(0.3,sign.depth),.photo(plate.signPrint ?? plate.photo,3,cap)))
+                    plate.signs.append((rect,max(0.3,sign.depth),.init(print:plate.signPrint ?? plate.photo,paint:3,cap:cap)))
                 }
             }
             if gate { plate.openings.append(.init(bay:.init(rect:opening,depth:depth),finish:.through)) }

@@ -103,6 +103,9 @@ extension RegionalBuilding {
     /// photographs so one plate is not copied along the front. Hotel and
     /// villa entrances stay on the entrance set.
     private func frontPhotos(_ trade: String) -> [StorefrontPhoto] {
+        // A venue has a continuous lobby behind the marquee, even when
+        // there are more panes than lobby photographs.
+        if trade == "lobby" { return StorefrontPhoto.byTrade["lobby"]! }
         if use == .hotel || style == .villa {
             return StorefrontPhoto.byTrade["entrance"]!
         }

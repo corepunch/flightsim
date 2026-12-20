@@ -4,7 +4,7 @@ import simd
 /// The same boundaries drive lettering, glazing and door surrounds. Snap to
 /// the pier between two openings so a tenant change never bisects a pane.
 struct ShopFront {
-    enum Sign { case marquee, board }
+    enum Sign: Equatable { case marquee(MarqueeStyle), board }
     let kind: RegionalBuilding.Shop.Kind
     let art: ShopPrint
     let trade: String
@@ -35,9 +35,13 @@ struct ShopFront {
             // The survey stores trade categories, never business names.
             let theatre = ["cinema","theatre"].contains(shop.name.lowercased())
             let grandEntrance = shop.kind == .hotel && right-left>=22
-            let sign: Sign = theatre || grandEntrance ? .marquee : .board
+            let landmark = right-left>=8 && (FacadeImage.mix(seed) &+ UInt32(offset+i))%4 == 1
+            let sign: Sign
+            if theatre { sign = .marquee(landmark ? .rounded : .deco) }
+            else if grandEntrance { sign = .marquee(.hotel) }
+            else { sign = .board }
             let art = ShopPrint(shop,seed:seed,ordinal:offset+i,printed:printed(shop.name))
-            return Self(kind:shop.kind,art:art,trade:shop.name,left:left,right:right,sign:sign)
+            return Self(kind:shop.kind,art:art,trade:sign == .board ? shop.name : "lobby",left:left,right:right,sign:sign)
         }
     }
 }
@@ -135,28 +139,64 @@ extension ElevationBuilder {
         guard high-low>0.20 else { return }
         let seed = FacadeImage.mix(plan.seed)
         func mount(_ l: Float,_ r: Float,_ door: RegionalBuilding.Opening?,
-                   _ index: Int,_ art: ShopPrint,_ sign: ShopFront.Sign) {
+                   _ art: ShopPrint,_ index: Int? = nil) {
             let anchor = door.map { ($0.left+$0.right)/2 } ?? (l+r)/2
             let available = r-l
-            if sign == .marquee, canProject(front), available>=2.6, high-low>=0.44 {
-                let size = LCMarqueeDimensions(seed,UInt32(shopOffset+index))
-                let half = min(available,size.width)/2
+            if let index, canProject(front), available>=3.8, high-low>=0.44 {
+                let ordinal = shopOffset+index
+                let tenant = shops[index]
+                let style: MarqueeStyle
+                switch tenant.sign {
+                case .marquee(let design):
+                    if design == .hotel && (!wall.mainFront || door == nil) { return board() }
+                    style = design
+                case .board:
+                    guard tenant.kind != .hotel else { return board() }
+                    if let corner = shopCorner(tenant,head:head) {
+                        wrapSign(tenant,corner,head:head)
+                        return
+                    }
+                    guard plan.style == .weathered || plan.wear>=2 else { return board() }
+                    style = .weathered
+                }
+                let size = LCMarqueeDimensions(seed,UInt32(ordinal))
+                let span, depth, height: Float
+                switch style {
+                case .deco, .rounded:
+                    height = min(high-low,1.04+size.height*0.24,available/5.5)
+                    span = min(available,height*8.6,8.4+size.width*0.3)
+                    depth = min(span*0.35,2.1+size.depth*0.42)
+                case .hotel:
+                    span = 5.2+size.width*0.36
+                    height = min(high-low,0.5+size.height*0.32)
+                    depth = 2.85+size.depth*0.81
+                case .weathered:
+                    let aspect = ShopPrint.aspect*(1-2*style.edge)
+                    height = min(high-low,1.05,available/aspect)
+                    span = height*aspect
+                    depth = 0.31+size.depth*0.07
+                }
+                let half = span/2
                 let axis = min(r-half,max(l+half,anchor))
-                let height = min(high-low,size.height,2*half/(ShopPrint.aspect*0.84))
-                marquee(axis-half,axis+half,low,low+height,min(half,size.depth),.printed(art))
+                let rect = FacadeRect(l:axis-half,r:axis+half,b:low,t:low+height)
+                marquee(rect,depth,style,art,show:(Int(seed>>8)+ordinal)%4)
                 return
             }
-            // Keep the entire print at its native aspect on a shallow, closed board.
-            let height = min(high-low,0.84,available/ShopPrint.aspect)
-            let half = height*ShopPrint.aspect/2
-            let axis = min(r-half,max(l+half,anchor))
-            let a = axis-half, b = axis+half
-            let top = (high+low+height)/2
-            let depth = LCPlate.Sign.boardDepth(height)
-            var board = self
-            if recessed { board.projection -= front.recess.depth }
-            board.ledge(upper,a,b,top,depth,height,0,art.paint) {
-                board.printSign(art,[a,-depth],[b,-depth],top-height,top)
+            board()
+
+            func board() {
+                // Keep the entire print at its native aspect on a shallow, closed board.
+                let height = min(high-low,0.84,available/ShopPrint.aspect)
+                let half = height*ShopPrint.aspect/2
+                let axis = min(r-half,max(l+half,anchor))
+                let a = axis-half, b = axis+half
+                let top = (high+low+height)/2
+                let depth = LCPlate.Sign.boardDepth(height)
+                var board = self
+                if recessed { board.projection -= front.recess.depth }
+                board.ledge(upper,a,b,top,depth,height,0,art.paint) {
+                    board.printSign(art,[a,-depth],[b,-depth],top-height,top)
+                }
             }
         }
         if shops.isEmpty, wall.frontage?.shop == nil, front.displayRow,
@@ -164,7 +204,7 @@ extension ElevationBuilder {
            last.right-first.left>=2.6 {
             let art = ShopPrint(nil,seed:plan.seed,ordinal:shopOffset,printed:plan.storefrontPhoto.printed)
             let door = front.openings.first { (12...14).contains($0.layout) }
-            mount(first.left,last.right,door,0,art,.board)
+            mount(first.left,last.right,door,art)
         }
         for (index,shop) in shops.enumerated() {
             let l = shop.left+0.08, r = shop.right-0.08
@@ -174,65 +214,12 @@ extension ElevationBuilder {
                     || $0.layout == RegionalBuilding.Opening.revolving || $0.layout == RegionalBuilding.Opening.sliding
                 return customer && $0.left>=shop.left && $0.right<=shop.right
             }
-            let secondaryHotel = shop.kind == .hotel && (!wall.mainFront || door == nil)
-            mount(l,r,door,index,shop.art,secondaryHotel ? .board : shop.sign)
+            mount(l,r,door,shop.art,index)
             guard let door, front.recess == .flush else { continue }
             guard close else { continue }
             for x in [door.left-0.055,door.right+0.055] {
                 fin(street,shop.frame,x-0.055,x+0.055,door.sill,low,-0.18,0,contact:0.54)
                 panel(street,39,x-0.019,x+0.019,door.sill+0.19,low-0.15,-0.19)
-            }
-        }
-    }
-
-    /// Square returns carry the trade badge. Both street LODs share the same box.
-    func marquee(_ l: Float,_ r: Float,_ b: Float,_ t: Float,_ depth: Float,
-                         _ finish: LCPlate.Sign) {
-        let paint = finish.paint
-        let a = Vec(l,0), u = Vec(l,-depth), v = Vec(r,-depth), d = Vec(r,0)
-        func at(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
-        if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,t,0])) }
-        face(upper,finish.roof,at(u,t),at(a,t),at(d,t),at(v,t),[0,1,0],[r-l,depth],.zero,[1,0.5,0.5,1])
-        face(upper,finish.underside,at(a,b),at(u,b),at(v,b),at(d,b),[0,-1,0],[r-l,depth],.zero,[0.38,0.78,0.78,0.38])
-        if close, case .printed = finish {
-            slab(upper,CityMesh.deckLight,u.x+0.16,v.x-0.16,b-0.009,-depth+0.35,-depth+0.21)
-        }
-        let edge = (t-b)*0.08
-        for (start,end) in [(a,u),(u,v),(v,d)] {
-            let delta = end-start, length = simd_length(delta)
-            let normal = Point(delta.y,0,-delta.x)/length
-            func band(_ slot: Int,_ low: Float,_ high: Float) {
-                face(upper,slot,at(start,low),at(start,high),at(end,high),at(end,low),normal,[length,high-low])
-            }
-            guard case .printed(let art) = finish else {
-                if start == u, case let .photo(print,_,cap) = finish {
-                    panel(upper,print.slot,l,r,b,t-cap,-depth,print.size,print.origin)
-                    if cap>0 { band(paint,t-cap,t) }
-                } else {
-                    band(paint,b,t)
-                }
-                continue
-            }
-            band(finish.underside,b,b+edge)
-            band(finish.roof,t-edge,t)
-            if start == u {
-                // A long canopy spans more than one display. Frame the
-                // 320 x 64 print with painted wings instead of stretching it.
-                let inset = max(0,(length-(t-b-2*edge)*ShopPrint.aspect)/2)
-                if inset>0 {
-                    panel(upper,paint,u.x,u.x+inset,b+edge,t-edge,-depth)
-                    panel(upper,paint,v.x-inset,v.x,b+edge,t-edge,-depth,nil,[length-inset,0])
-                }
-                printSign(art,start+[inset,0],end-[inset,0],b+edge,t-edge)
-            } else {
-                let shade: SIMD4<Float> = start == a ? [0.46,0.42,0.86,1] : [1,0.86,0.42,0.46]
-                face(upper,paint,at(start,b+edge),at(start,t-edge),at(end,t-edge),at(end,b+edge),
-                     normal,[length,t-b-2*edge],.zero,shade)
-                if close {
-                    let center = (start+end)/2+Vec(normal.x,normal.z)*0.009
-                    let half = delta/length*min(length,t-b)*0.39
-                    printSign(art,center-half,center+half,b+edge*2.5,t-edge*2.5,side:true)
-                }
             }
         }
     }

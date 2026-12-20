@@ -26,10 +26,10 @@ generation, keeping streaming workers independent of SceneKit.
   the photograph on each axis, stopping at adjacent openings and wall edges.
   The skyline keeps the same photograph on one quad. Both use
   [ElevationBuilder.surface](src/LCPlate.swift) for panel cuts,
-  recessed openings and [rectangular marquees](src/RegionalStorefronts.swift).
-  [LCPlate.Sign.boardDepth](src/LCPlate.swift) sizes ordinary shop boards.
-  [LCMarqueeDimensions](src/LCFacade.h) varies the size within the available
-  bay. [LCRollingShutter](src/LCRollingShutter.m) clips slats at the lintel.
+  recessed openings and measured photo marquees. [LCPlate.Sign.boardDepth](src/LCPlate.swift)
+  sizes ordinary shop boards. [ElevationBuilder.shopSigns](src/RegionalStorefronts.swift)
+  fits [marquee and wrapSign](src/LCMarquee.swift) to the tenant, entrance and
+  adjacent wall. [LCRollingShutter](src/LCRollingShutter.m) clips slats at the lintel.
 - [ElevationBuilder.balcony](src/LCBalcony.swift) reads the slab width,
   door threshold, lintel and projection from each balcony mark. Leave the
   wall shadow and doors in the photo. The separate mesh uses the concrete
