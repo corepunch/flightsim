@@ -18,13 +18,11 @@ Routine asset and value edits need no architecture write-up.
 
 ## Match the work to the request
 
-- **No builds or visual reviews unless explicitly requested for this task.**
-  This applies throughout the project, including linked checklists. Builds
-  and reviews each require explicit permission. Do not compile, package, launch an
-  app or simulator, rebuild maps, render, capture or inspect previews by
-  default. A screenshot, a previous review or a bug in a packaged app grants
-  no permission for these steps. Check what a test command invokes first.
-  If it would build, use a focused non-building check and report any gap.
+- **No visual reviews unless explicitly requested for this task.**
+  This applies throughout the project, including linked checklists. Do not
+  launch an app or simulator, render, capture or inspect previews by default.
+  A screenshot, a previous review or a bug in a packaged app grants no
+  permission for these steps. Check what a test command invokes first.
 - **Finish routine asset additions, replacements, resizes and deletions in
   under 60 seconds end to end.** Check references and shared users, edit
   only affected files and manifests, verify dimensions and run the focused
@@ -44,14 +42,14 @@ Routine asset and value edits need no architecture write-up.
   run `git diff --check -- <paths>`, commit just that change and stop.**
   Leave adjacent settings alone. If a value has a specific contract, check it.
   Follow the same short workflow for comment and documentation edits.
-- Skip test suites, builds, packaging, asset preparation, previews and
-  captures for these edits unless the user requests them. A previous
+- Skip builds and packaging by default for these edits. Skip test suites,
+  asset preparation, previews and captures unless the user requests them. A previous
   preview alone does not make every follow-up a preview request.
   Changes to logic, interfaces, assets or platform behavior follow the
   relevant checks below.
 - For logic changes run the smallest relevant unit checks while iterating
-  and the applicable suite once before committing, subject to the build
-  rule above. Reuse valid outputs. Leave other builds alone.
+  and the applicable suite once before committing. Reuse valid outputs.
+  Leave other builds alone.
 - When the user picks a variant from a review sheet, use the selected art.
   Extract it and adapt it to the asset's format and dimensions. Regenerate
   only for a requested visual change or if it fails at the intended size.
@@ -134,7 +132,7 @@ tokens over the wire and expand them on each client.
   Dordogne 4 × 4 tree sheet. For a narrow strip, consider 64 × 256 with the
   long axis following the strip. Use square tiles for surfaces that repeat equally
   in both directions. Check source dimensions, packing rules and loader
-  resizing. Verify packaged dimensions on a requested build and inspect
+  resizing. Verify packaged dimensions when building and inspect
   near and far views only on a requested visual review.
 - Configuration is cvars and commands ([CONSOLE.md](CONSOLE.md)), never
   environment variables or compile-time switches.
@@ -270,7 +268,7 @@ sentences. Each header section opens with what the thing is for. No commented-ou
 code, no change logs in comments.
 
 **Platforms.** Code runs on macOS and iOS (`TARGET_OS_IOS`); `sources/Prefix.h`
-pulls in UIKit or Cocoa. When a build is requested for changes to `app/`,
+pulls in UIKit or Cocoa. When building changes to `app/`,
 `input/` or platform-conditional code, use the iOS simulator target unless
 the user requests a different destination.
 
