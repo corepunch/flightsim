@@ -1,10 +1,26 @@
 #pragma once
-#import <SceneKit/SceneKit.h>
+#import "Skeletal.h"
+
+// MARK: - Marine playback
+
+typedef NS_ENUM(NSInteger, BreachActorPose) {
+    BreachPoseNone = -1, BreachPoseIdle, BreachPoseMove, BreachPoseAttack,
+    BreachPoseReady, BreachPoseHit, BreachPoseDeath,
+};
+
+// The sampled clip is the reaction clock. Once another action takes over,
+// returning to ready cannot resume a stale reaction for a frame.
+NS_INLINE SkeletalFrame BreachPoseAdvance(SkeletalFrame frame, BreachActorPose pose, BOOL hit,
+                                         NSTimeInterval hitDuration, NSTimeInterval dt) {
+    if (pose == BreachPoseReady || pose == BreachPoseIdle) {
+        if (hit) return (SkeletalFrame){.clip=BreachPoseHit};
+        if (frame.clip == BreachPoseHit && frame.elapsed < hitDuration)
+            return (SkeletalFrame){BreachPoseHit, MIN(frame.elapsed + dt, hitDuration)};
+    }
+    return (SkeletalFrame){pose, frame.clip == pose ? frame.elapsed + dt : 0};
+}
 
 // MARK: - Actor rigs
-
-// Bind the armor to the new actor's joints, preserving the skin's bone order.
-SCNNode *BreachCloneRig(SCNNode *templateNode);
 
 @interface BreachActorArt : NSObject
 - (instancetype)initWithName:(NSString *)name;

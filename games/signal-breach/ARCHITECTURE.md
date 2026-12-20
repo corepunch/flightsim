@@ -17,11 +17,16 @@ the [robot USDZ exporter](tools/enemy_mesh.py). Each suit has one 256 × 256
 diffuse atlas and 15 rigid joints. [`review()`](art/marines/review.py) imports
 the exports into Blender for matching front, overhead and wireframe views.
 [BreachActorArt](cgame/BreachActors.m) loads the [six squad suits](models/TACTICS-SOLDIER.md) and shares the motion library across the squad.
-[BreachCloneRig](cgame/BreachRig.m) binds each soldier's and robot's armor
-to its own cloned joints in the original skinning order.
+The engine's [SkeletalCloneRig](../../sources/skeletal/Skeletal.m) binds each
+soldier's and robot's meshes to its own cloned joints. `BreachActor` chooses
+the marine pose and sends its clip ID and elapsed seconds to `SkeletalPlayer`
+for sampling and blending. [BreachPoseAdvance](cgame/BreachActors.h) holds
+the last hit sample for the fade to ready. Movement and firing can interrupt
+the reaction without resuming it later. Spider legs, insect wings and rolling shells use
+procedural poses driven by local movement.
 Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
 [robot skeletons and atlases](tools/check-character-models.m) and
-[squad armor, clones and motion clips](tools/check-tactics-soldier.m).
+[squad armor, motion clips and independent playback](tools/check-tactics-soldier.m).
 
 ## Cold Return
 

@@ -1,4 +1,5 @@
 #import "../cgame/BreachActors.h"
+#import "Skeletal.h"
 
 // MARK: - USDZ validation
 

@@ -1,4 +1,5 @@
 #import "BreachActorShadow.h"
+#import "Skeletal.h"
 #import <SpriteKit/SpriteKit.h>
 
 // Project the posed vertices in world space. Keep the node's own transform
@@ -13,23 +14,12 @@ static NSString *const ShadowVertex =
 static void AttachSilhouettes(SCNNode *source, SCNNode *marker, SCNMaterial *material) {
     if (source == marker) return;
     for (SCNNode *child in source.childNodes) AttachSilhouettes(child, marker, material);
-    SCNSkinner *skin = source.skinner;
-    SCNGeometry *mesh = [skin.baseGeometry ?: source.geometry copy];
-    if (!mesh) return;
-    mesh.materials = @[material];
-    SCNNode *shadow = [SCNNode nodeWithGeometry:mesh];
+    SCNNode *shadow = SkeletalCopyMesh(source);
+    if (!shadow) return;
+    shadow.geometry.materials = @[material];
     shadow.name = @"Deck silhouette";
     shadow.castsShadow = NO;
     shadow.renderingOrder = 1;
-    if (skin) {
-        // Share the live bones, weights and indices. Only the material differs.
-        SCNSkinner *pose = [SCNSkinner skinnerWithBaseGeometry:mesh bones:skin.bones
-            boneInverseBindTransforms:skin.boneInverseBindTransforms
-            boneWeights:skin.boneWeights boneIndices:skin.boneIndices];
-        pose.baseGeometryBindTransform = skin.baseGeometryBindTransform;
-        pose.skeleton = skin.skeleton;
-        shadow.skinner = pose;
-    }
     [source addChildNode:shadow];
 }
 

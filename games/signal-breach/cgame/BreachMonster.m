@@ -1,4 +1,5 @@
 #import "BreachMonster.h"
+#import "Skeletal.h"
 
 @implementation BreachMonster
 
@@ -12,10 +13,10 @@
     return self;
 }
 
-- (SCNNode *)attachRig:(SCNNode *)templateNode {
-    SCNNode *rig = BreachCloneRig(templateNode);
-    [_node addChildNode:rig];
-    return rig;
+- (void)attachRig:(SCNNode *)templateNode bodyNamed:(NSString *)name {
+    SCNNode *rig = SkeletalCloneRig(templateNode);
+    if (rig) [_node addChildNode:rig];
+    _body = [rig childNodeWithName:name recursively:YES];
 }
 
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {

@@ -42,9 +42,9 @@ check-breach-models: $(BREACH_CHECKS)
 	@$(OUT)/check-character-models games/signal-breach/models
 	@$(OUT)/check-tactics-soldier games/signal-breach/models --require-combat
 
-BREACH_RIG := games/signal-breach/cgame/BreachRig.m games/signal-breach/cgame/BreachActors.h
+BREACH_RIG := sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h games/signal-breach/cgame/BreachActors.h
 $(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(BREACH_RIG) $(TOOLCHAIN) $(RULES)
-	@clang $(FLAGS) $(filter %.m,$^) -framework Foundation -framework SceneKit -o "$@"
+	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework SceneKit -o "$@"
 
 check-strings:
 	@python3 -I tools/validate_strings.py

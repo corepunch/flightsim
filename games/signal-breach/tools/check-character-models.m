@@ -12,7 +12,17 @@ int main(int argc, const char *argv[]) {
             NSURL *url = [[directory URLByAppendingPathComponent:actor] URLByAppendingPathExtension:@"usdz"];
             SCNNode *root = LoadScene(url, nil).rootNode;
             CheckArmor(root, actors[i].bones, actor);
-            CheckArmor(BreachCloneRig(root), actors[i].bones, [actor stringByAppendingString:@" clone"]);
+            SCNNode *armor = [root childNodeWithName:@"Armor" recursively:YES];
+            SCNNode *extra = SkeletalCopyMesh(armor);
+            Require(extra.geometry != armor.geometry && [extra.skinner.bones isEqualToArray:armor.skinner.bones],
+                    @"A second material pass needs independent geometry and the same live joints");
+            extra.name = @"SecondMesh";
+            [root addChildNode:extra];
+            SCNNode *clone = SkeletalCloneRig(root);
+            CheckArmor(clone, actors[i].bones, [actor stringByAppendingString:@" clone"]);
+            SCNSkinner *primary = [clone childNodeWithName:@"Armor" recursively:YES].skinner;
+            SCNSkinner *secondary = [clone childNodeWithName:extra.name recursively:YES].skinner;
+            Require([primary.bones isEqualToArray:secondary.bones], @"Meshes must share cloned joints in bind order");
             printf("%s: %lu bones and diffuse atlas\n", actor.UTF8String, (unsigned long)actors[i].bones);
         }
     }

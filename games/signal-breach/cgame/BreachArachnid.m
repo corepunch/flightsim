@@ -69,18 +69,16 @@ static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"
 @end
 
 @implementation BreachArachnid {
-    SCNNode *_chassis;
     SpiderLeg _legs[BreachSpiderLegCount];
     BreachSpiderGait _gait;
 }
 
 - (instancetype)initWithName:(NSString *)name art:(BreachSpiderArt *)art radius:(float)radius {
     if ((self = [super initWithName:name radius:radius])) {
-        SCNNode *model = [self attachRig:art.templateNode];
-        _chassis = [model childNodeWithName:@"Chassis" recursively:YES];
+        [self attachRig:art.templateNode bodyNamed:@"Chassis"];
         NSArray<NSString *> *names = LegNames();
         for (int i = 0; i < BreachSpiderLegCount; ++i)
-            _legs[i] = FindLeg(_chassis, names[i]);
+            _legs[i] = FindLeg(self.body, names[i]);
     }
     return self;
 }
@@ -89,7 +87,7 @@ static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"
     const simd_float3 position = (simd_float3){x, 0, z} / self.radius;
     const BreachSpiderPose pose = BreachSpiderGaitUpdate(&_gait, position, angle, attack, dt);
     [super poseX:x z:z angle:pose.yaw moving:moving attack:attack dt:dt];
-    _chassis.simdPosition = pose.chassis;
+    self.body.simdPosition = pose.chassis;
     for (int i = 0; i < BreachSpiderLegCount; ++i) {
         const BreachSpiderLegPose leg = pose.legs[i];
         const SpiderLeg rig = _legs[i];

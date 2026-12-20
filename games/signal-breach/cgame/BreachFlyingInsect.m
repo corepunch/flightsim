@@ -51,7 +51,7 @@ typedef struct {
 @end
 
 @implementation BreachFlyingInsect {
-    SCNNode *_body, *_wings[WingCount];
+    SCNNode *_wings[WingCount];
     InsectFlight _flight;
     InsectMotion _motion;
 }
@@ -59,10 +59,9 @@ typedef struct {
 - (instancetype)initWithName:(NSString *)name art:(BreachInsectArt *)art radius:(float)radius flight:(InsectFlight)flight {
     if ((self = [super initWithName:name radius:radius])) {
         _flight = flight;
-        SCNNode *model = [self attachRig:art.templateNode];
-        _body = [model childNodeWithName:@"Body" recursively:YES];
+        [self attachRig:art.templateNode bodyNamed:@"Body"];
         for (int i = 0; i < WingCount; ++i)
-            _wings[i] = [_body childNodeWithName:art.parts[i] recursively:NO];
+            _wings[i] = [self.body childNodeWithName:art.parts[i] recursively:NO];
     }
     return self;
 }
@@ -82,8 +81,8 @@ typedef struct {
     [super poseX:x z:z angle:_motion.yaw moving:moving attack:attack dt:dt];
     const float lift = _flight.lift + sinf(_motion.phase) * _flight.bobHeight;
     const float pitch = (moving ? .14f : 0) - _motion.windup * .09f;
-    _body.simdPosition = (simd_float3){0, lift, 0};
-    _body.simdEulerAngles = (simd_float3){pitch, 0, _motion.bank};
+    self.body.simdPosition = (simd_float3){0, lift, 0};
+    self.body.simdEulerAngles = (simd_float3){pitch, 0, _motion.bank};
 
     for (int i = 0; i < WingCount; ++i) {
         const float side = i % 2 ? 1 : -1;

@@ -121,6 +121,7 @@ headers only).
 | `net/` | [Packet core](sources/net/packet-core/DatagramHeader.h) shares sequence, acknowledgement and reliable retry state with Arcline. `NetChannel` handles flight fragmentation, `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). [Refresh.h](sources/refresh/Refresh.h) defines the HUD and cockpit frame contracts. No renderer types cross it. |
 | `world/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
+| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. |
 | `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |
 | `collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |

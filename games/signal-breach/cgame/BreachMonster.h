@@ -4,7 +4,8 @@
 // Common world placement for native enemy rigs.
 @interface BreachMonster : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
+@property(nonatomic, readonly) SCNNode *body;
 @property(nonatomic, readonly) float radius;
 - (instancetype)initWithName:(NSString *)name radius:(float)radius;
-- (SCNNode *)attachRig:(SCNNode *)templateNode;
+- (void)attachRig:(SCNNode *)templateNode bodyNamed:(NSString *)name;
 @end
