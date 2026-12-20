@@ -1,4 +1,5 @@
 #import "Shared.h"
+#import "Audio.h"
 #import "../Racing.h"
 
 static NSString *const SoundKey = @"audio.enabled";
@@ -35,22 +36,14 @@ static NSString *const MenuTrack = @"music-menu-pit-lane";
         _track = MenuTrack;
         id enabled = [NSUserDefaults.standardUserDefaults objectForKey:SoundKey];
         _isEnabled = enabled ? [enabled boolValue] : YES;
-        AVAudioSession *session = AVAudioSession.sharedInstance;
-        [session setCategory:AVAudioSessionCategoryAmbient error:nil];
+        AudioSessionConfigureAmbient(NULL);
         __weak typeof(self) weakSelf = self;
-        _interruptionObserver = [NSNotificationCenter.defaultCenter
-            addObserverForName:AVAudioSessionInterruptionNotification
-                        object:session
-                         queue:NSOperationQueue.mainQueue
-                    usingBlock:^(NSNotification *notification) {
-                        NSNumber *value = notification.userInfo[AVAudioSessionInterruptionTypeKey];
-                        if (!value) return;
-                        typeof(self) self = weakSelf;
-                        if (!self) return;
-                        self->_interrupted =
-                            value.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan;
-                        [self updatePlayback];
-                    }];
+        _interruptionObserver = AudioSessionObserveInterruptions(NSOperationQueue.mainQueue, ^(BOOL interrupted) {
+            typeof(self) self = weakSelf;
+            if (!self) return;
+            self->_interrupted = interrupted;
+            [self updatePlayback];
+        });
     }
     return self;
 }

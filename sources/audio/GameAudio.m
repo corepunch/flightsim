@@ -165,9 +165,8 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
             self->_radio = [RadioChannel new];
 #if TARGET_OS_IOS || TARGET_OS_TV
             NSError *error;
-            [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryAmbient error:&error];
-            if (error) NSLog(@"Audio session: %@", error);
-            [AVAudioSession.sharedInstance setActive:YES error:nil];
+            if (!AudioSessionConfigureAmbient(&error)) NSLog(@"Audio session: %@", error);
+            AudioSessionActivate();
 #endif
             for (NSString *name in @[@"ui-hover", @"ui-confirm", @"ui-back", @"ui-panel", @"ui-alert",
                                       @"ui-success", @"laser", @"laser-player", @"secondary", @"impact", @"explosion"]) {
@@ -195,15 +194,13 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
 #if TARGET_OS_IOS || TARGET_OS_TV
         NSString *off = UIApplicationWillResignActiveNotification, *on = UIApplicationDidBecomeActiveNotification;
-        [_observers addObject:[nc addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:nil
-            usingBlock:^(NSNotification *n) {
-                BOOL interrupted = [n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan;
-                dispatch_async(self->_queue, ^{
-                    self->_interrupted = interrupted;
-                    if (interrupted) [self pauseAll];
-                    else [AVAudioSession.sharedInstance setActive:YES error:nil];
-                });
-            }]];
+        [_observers addObject:AudioSessionObserveInterruptions(nil, ^(BOOL interrupted) {
+            dispatch_async(self->_queue, ^{
+                self->_interrupted = interrupted;
+                if (interrupted) [self pauseAll];
+                else AudioSessionActivate();
+            });
+        })];
 #else
         NSString *off = NSApplicationDidResignActiveNotification, *on = NSApplicationDidBecomeActiveNotification;
 #endif

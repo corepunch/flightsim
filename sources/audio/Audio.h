@@ -1,6 +1,15 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+
+#if TARGET_OS_IOS || TARGET_OS_TV
+// MARK: - Audio Session
+
+BOOL AudioSessionConfigureAmbient(NSError **error);
+void AudioSessionActivate(void);
+id AudioSessionObserveInterruptions(NSOperationQueue *queue, void (^changed)(BOOL interrupted));
+#endif
 
 // MARK: - GameAudio
 
