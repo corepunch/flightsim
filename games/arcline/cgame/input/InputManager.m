@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../sources/input/Input.h"
 
 #include "GamepadSteering.h"
 
@@ -27,25 +28,9 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
         _retryDelay = 1;
 #endif
         __weak typeof(self) weakSelf = self;
-        NSMutableArray *observers = [NSMutableArray array];
-        for (NSNotificationName name in
-             @[ GCControllerDidConnectNotification, GCControllerDidDisconnectNotification ]) {
-            [observers
-                addObject:[NSNotificationCenter.defaultCenter
-                              addObserverForName:name
-                                          object:nil
-                                           queue:NSOperationQueue.mainQueue
-                                      usingBlock:^(NSNotification *note) {
-                                          GCController *disconnected =
-                                              [note.name
-                                                  isEqualToString:GCControllerDidDisconnectNotification] &&
-                                                      [note.object isKindOfClass:GCController.class]
-                                                  ? note.object
-                                                  : nil;
-                                          [weakSelf updateControllers:disconnected];
-                                      }]];
-        }
-        _observers = observers;
+        _observers = InputObserveControllers(NSOperationQueue.mainQueue, ^(GCController *disconnected) {
+            [weakSelf updateControllers:disconnected];
+        });
         [self updateControllers:nil];
     }
     return self;
@@ -68,13 +53,10 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
     if (_touchState == TouchConnecting) return;
     touch = _touchController.controller;
 #endif
-    _hardware = nil;
-    for (GCController *controller in GCController.controllers) {
-        if (controller != touch && controller != disconnected && controller.extendedGamepad) {
-            _hardware = controller.extendedGamepad;
-            break;
-        }
-    }
+    GCController *hardware = InputFindController(disconnected, touch, nil, ^BOOL(GCController *controller) {
+        return controller.extendedGamepad != nil;
+    });
+    _hardware = hardware.extendedGamepad;
 #if !TARGET_OS_TV
     if (!_active) {
         [_retryTimer invalidate];

@@ -7,6 +7,16 @@
 #import <UIKit/UIGeometry.h>
 #endif
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+@class GCController;
+
+// MARK: - Controller Discovery
+
+NSArray *InputObserveControllers(NSOperationQueue *queue, void (^changed)(GCController *disconnected));
+GCController *InputFindController(GCController *disconnected, GCController *virtualController,
+                                  GCController *preferred, BOOL (^supports)(GCController *));
+#endif
+
 // MARK: - InputAction
 
 typedef NS_OPTIONS(NSUInteger, InputAction) {

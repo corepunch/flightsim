@@ -54,6 +54,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     // Controller changes, callbacks and the virtual pad live on the main
     // queue. Only the sampled values and pending actions cross over to the
     // render thread.
+    NSArray *_controllerObservers;
     GCController *_controller;          // a physical controller, if one is connected
 #if TARGET_OS_IOS
     GCVirtualController *_virtual;
@@ -87,16 +88,17 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
         _directionalPreference = [Cvar get:@"in_directionalPad" defaultValue:@"0" flags:CVAR_ARCHIVE
                                       help:@"Use D-pad flight controls on an extended Apple TV controller"];
 #endif
-        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
-        [nc addObserver:self selector:@selector(controllersChanged:) name:GCControllerDidConnectNotification object:nil];
-        [nc addObserver:self selector:@selector(controllersChanged:) name:GCControllerDidDisconnectNotification object:nil];
+        __weak typeof(self) weakSelf = self;
+        _controllerObservers = InputObserveControllers(nil, ^(GCController *disconnected) {
+            [weakSelf controllersChanged:disconnected];
+        });
         [self controllersChanged:nil];
     }
     return self;
 }
 
 - (void)dealloc {
-    [NSNotificationCenter.defaultCenter removeObserver:self];
+    for (id observer in _controllerObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
     _padSource.extendedGamepad.valueChangedHandler = nil;
 #if TARGET_OS_IOS
     [_virtual disconnect];
@@ -107,30 +109,22 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
 
 // MARK: - Controllers
 
-- (void)controllersChanged:(NSNotification *)note {
+- (void)controllersChanged:(GCController *)disconnected {
+    GCController *next = nil;
 #if TARGET_OS_IOS
-    // The virtual pad announces itself like any controller; its connection
-    // finishes by calling back here, once it can be told apart.
+    // The virtual pad announces itself before its connection reply identifies it.
     if (_virtualState == VirtualPadConnecting) return;
     // Simulator may present a host controller even during a touch-only check.
-    NSArray<GCController *> *controllers = _touchOnly.boolValue ? @[] : GCController.controllers;
-    GCController *virtualPad = _virtual.controller;
-#else
-    NSArray<GCController *> *controllers = GCController.controllers;
-    GCController *virtualPad = nil;
-#endif
-    GCController *next = nil;
-    GCController *removed = [note.name isEqualToString:GCControllerDidDisconnectNotification] ? note.object : nil;
-    for (GCController *controller in controllers) {
-        if (controller == removed || controller == virtualPad) continue;
-#if TARGET_OS_TV
-        if (!ControllerSupported(controller)) continue;
-#else
-        if (!controller.extendedGamepad) continue;
-#endif
-        if (controller == _controller) { next = controller; break; }
-        if (!next) next = controller;
+    if (!_touchOnly.boolValue) {
+        next = InputFindController(disconnected, _virtual.controller, _controller, ^BOOL(GCController *controller) {
+            return controller.extendedGamepad != nil;
+        });
     }
+#else
+    next = InputFindController(disconnected, nil, _controller, ^BOOL(GCController *controller) {
+        return ControllerSupported(controller);
+    });
+#endif
     if (_controller != next) {
         _controller = next;
         os_unfair_lock_lock(&_lock);
