@@ -53,12 +53,12 @@ static inline bool BreachBulletAdvance(BreachBullet *bullet, float dt, simd_floa
 typedef enum { BreachShotIdle, BreachShotAim, BreachShotHold } BreachShotPhase;
 typedef struct { BreachShotPhase phase; float elapsed, hold; } BreachShotClock;
 
-// Fire once after a full second of aiming. Keep the impact hold separate
+// Fire once after half a second of aiming. Keep the impact hold separate
 // even when a long frame consumes the entire aim interval.
 static inline bool BreachShotAdvance(BreachShotClock *shot,float dt) {
     if (shot->phase==BreachShotIdle || !(dt>0) || !isfinite(dt)) return false;
     shot->elapsed+=dt;
-    if (shot->phase==BreachShotAim && shot->elapsed>=1.f) {
+    if (shot->phase==BreachShotAim && shot->elapsed>=.5f) {
         shot->phase=BreachShotHold;
         shot->elapsed=0;
         return true;

@@ -151,7 +151,7 @@ the corner must pass the same edge and occupancy checks as a straight move.
 The squad must pass the checkpoints in
 order and finish a move on the lift. The corporal must survive.
 `BreachTacticsAttack` resolves a confirmed shot after the
-[one-second aim](game/BreachTacticsShot.h). The camera stays in tactical view.
+[half-second aim](game/BreachTacticsShot.h). The camera stays in tactical view.
 Both sides hit automatically within two cells. Each additional cell costs
 10 percentage points of accuracy. A miss still spends AP. Cover reduces
 damage on a hit. Only committed shots advance the game's random seed.

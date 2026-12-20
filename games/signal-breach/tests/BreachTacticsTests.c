@@ -580,7 +580,7 @@ static void BulletFlight(void) {
 
 static void ShotTiming(void) {
     BreachShotClock shot={.phase=BreachShotAim,.hold=.6f};
-    assert(!BreachShotAdvance(&shot,.99f) && shot.phase==BreachShotAim);
+    assert(!BreachShotAdvance(&shot,.49f) && shot.phase==BreachShotAim);
     assert(BreachShotAdvance(&shot,.01f) && shot.phase==BreachShotHold);
     assert(!BreachShotAdvance(&shot,.30f) && shot.phase==BreachShotHold);
     assert(!BreachShotAdvance(&shot,.31f) && shot.phase==BreachShotIdle);
