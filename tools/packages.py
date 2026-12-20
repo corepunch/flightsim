@@ -2,6 +2,7 @@
 """Resolves the packages a product links (plugins/README.md).
 
   packages.py games                    game IDs and their source directories
+  packages.py game-id FOLDER           resolve a game folder to its native ID
   packages.py folders GAME...          package folders, dependencies first
   packages.py chain GAME               game and its bases (game first)
   packages.py modules GAME...          game modules, bases first
@@ -119,6 +120,11 @@ def main(argv):
     if argv == ["games"]:
         for game, directory in GAME_DIRS.items():
             print(f"{game}={directory.relative_to(ROOT)}")
+    elif len(argv) == 2 and argv[0] == "game-id":
+        ids = {directory.name: game for game, directory in GAME_DIRS.items()}
+        if argv[1] not in ids:
+            fail(f"unknown game folder: {argv[1]}")
+        print(ids[argv[1]])
     elif len(argv) == 2 and argv[0] == "chain":
         print(" ".join(game_chain(argv[1])))
     elif len(argv) >= 2 and argv[0] == "folders":

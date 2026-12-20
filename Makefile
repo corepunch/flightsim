@@ -9,6 +9,11 @@ checked = $(if $(filter :manifest-error:,$(1)),$(error Could not resolve $(GAME)
 GAME_PATHS := $(call checked,$(call resolve,games))
 game_dir = $(patsubst $(1)=%,%,$(filter $(1)=%,$(GAME_PATHS)))
 DISCOVERED_GAMES := $(notdir $(GAME_PATHS))
+# Normalize a native module ID before passing GAME to the bundle scripts.
+ifneq (,$(call game_dir,$(GAME)))
+override GAME := $(notdir $(call game_dir,$(GAME)))
+export GAME
+endif
 GAME_ID := $(patsubst %=games/$(GAME),%,$(filter %=games/$(GAME),$(GAME_PATHS)))
 ifeq ($(GAME_ID),)
 $(error Unknown GAME '$(GAME)'. Choose one of $(DISCOVERED_GAMES))

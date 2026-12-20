@@ -26,7 +26,12 @@ mask in `supportedInterfaceOrientations`. Signal Breach uses portrait.
 
 The [device targets](Tools/ios-install.mk) mark the private iPhone build.
 [install_cold_return.py](Tools/install_cold_return.py) updates the existing
-developer app and verifies its private data after installation.
+developer app and verifies its private data after installation. With
+`make ios GAME=signal-breach`, it reads the installed build number, builds
+the next version and signs it with a matching development profile. Use
+`TEAM` or `PROFILE` to narrow the selection. For a prebuilt bundle, pass
+`--app`, the exact iPhone UDID with `--device` and the signing team with
+`--team` to the installer.
 [stage()](Tools/andromeda_wip.py) expands the [deck plan](Tools/cold-return.json),
 runs [compile_grid()](Tools/cold_return_tactics.py) and [bake()](Tools/cold_return_radiosity.py)
 and publishes the material manifest last. Private files stay outside the bundle.

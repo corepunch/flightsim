@@ -46,6 +46,8 @@ choose explicitly. Unlock the device before launch.
 uses `make ios GAME=signal-breach` or `make iphone GAME=signal-breach`
 to update an existing developer install in portrait. Its installer verifies
 the private Cold Return files and leaves the app closed by default.
+The installer checks `DEVICE` first, then `IPHONE_DEVICE`, then selects
+an available iPhone automatically.
 An explicit `IOS_PLATFORM` keeps the executable-only build path.
 
 Signing uses a local Apple Development identity and a development provisioning

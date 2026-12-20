@@ -58,6 +58,8 @@ class ProductSelection(unittest.TestCase):
                     'print "$game=${game_dirs[$game]}"; done')
         self.assertEqual(dict(line.split("=") for line in paths.splitlines()),
                          {game: str(GAME_DIRS[game].relative_to(ROOT)) for game in PRODUCTS})
+        for game in ("HarborDistrict", "Crosswind1944"):
+            self.assertEqual(run("tools/packages.py", "game-id", GAME_DIRS[game].name).strip(), game)
 
     def test_run_targets(self):
         folders = [GAME_DIRS[game].name for game in PRODUCTS]
@@ -66,6 +68,20 @@ class ProductSelection(unittest.TestCase):
         selected = run("zsh", "-euc", 'source tools/flight-packs.sh; for GAME in "$@"; do '
                        'select_game; print "$game_id"; done', "--", *folders)
         self.assertEqual(selected.splitlines(), list(PRODUCTS))
+
+    def test_ios_install_and_native_link_are_separate(self):
+        install = run("make", "-n", "ios", "GAME=signal-breach")
+        self.assertIn("games/signal-breach/Tools/install_cold_return.py --build", install)
+        self.assertEqual(install, run("make", "-n", "ios", "GAME=SignalBreach"))
+        for target in ("ios-install", "iphone"):
+            self.assertEqual(install, run("make", "-n", target, "GAME=signal-breach"))
+        bundle = run("make", "-n", "ios-device", "GAME=signal-breach")
+        self.assertIn("./build.sh ios-device", bundle)
+        self.assertIn("ColdReturnDevelopment", bundle)
+        self.assertNotIn("install_cold_return", bundle)
+        device = run("make", "-nB", "ios", "GAME=signal-breach", "IOS_PLATFORM=iphoneos")
+        self.assertIn("iphoneos-arm64/SignalBreach/KestrelFrontier", device)
+        self.assertNotIn("install_cold_return", device)
 
     def test_native_link_plans(self):
         # Resolve rules from source without consuming another build's dependency files.

@@ -456,12 +456,16 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 ### Products
 
 - `make macos`: Kestrel Frontier at `build/KestrelFrontier.app`. Set
-  `GAME=<folder>` for another app. Each executable includes only the selected
+  `GAME=<folder>` or `GAME=<native ID>` for another app. Each executable includes only the selected
   game, its bases and their packages.
 - Harbor District is a development-only game in `build/HarborDistrict.app`.
   [The resource bundler](tools/bundle-resources.sh) excludes it from ordinary
   product bundles.
 - `make ios-simulator` or `make ios-device`: local iOS test builds.
+- [Signal Breach](games/signal-breach/ARCHITECTURE.md#cold-return) uses
+  [game-specific rules](games/signal-breach/Tools/ios-install.mk) for
+  `make ios GAME=signal-breach`. An explicit `IOS_PLATFORM` selects the native
+  executable build and skips installation.
 - `make racing-simulator` or `make racing-ios`: separate Arcline test builds.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:
   explicit installation to a paired device, not store distribution.
@@ -477,7 +481,7 @@ and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 ## Checks
 
 [`python3 tools/test_package_selection.py`](tools/test_package_selection.py)
-checks macOS, iOS and tvOS link plans, registration order, application hosts
+checks macOS, iOS and tvOS link plans, iPhone install targets, registration order, application hosts
 and shader selection without compiling an app.
 
 [CI](.github/workflows/ci.yml) builds native flight targets then runs
