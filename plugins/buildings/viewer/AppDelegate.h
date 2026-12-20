@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *districtStyle;
 @property (nonatomic, copy, nullable) NSString *districtUse;
 @property (nonatomic, assign) BOOL districtSide;
+@property (nonatomic, assign) BOOL rowDemo;
+@property (nonatomic, copy, nullable) NSString *modelPath;
 @property (nonatomic, copy, nullable) NSString *texturesPath;
 - (IBAction)regenerate:(nullable id)sender;
 @end

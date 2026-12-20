@@ -1,15 +1,21 @@
 #import "AppDelegate.h"
 
-// Liberty Row. Build with `make`, then open build/Buildings.app.
-// Enter (or Row > New Row) rolls a new block of five buildings.
+// Buildings studio. Build with `make`, then open build/Buildings.app.
+// Enter rolls a new seed while the view is focused.
 
 static void LCUsage(void) {
     fprintf(stderr,
-            "usage: Buildings [--seed N] [--textures DIR] [--snapshot FILE] [--plugin] [--exit]\n"
+            "usage: Buildings [--seed N] [--width M] [--floors N] [--height M]\n"
+            "                 [--style modern] [--use hotel] [--side] [--row]\n"
+            "                 [--textures DIR] [--snapshot FILE] [--model FILE] [--exit]\n"
             "       Buildings --district [--seed N] [--width M] [--floors N] [--height M]\n"
-            "                 [--style modern] [--use hotel] [--side] [--snapshot FILE] [--exit]\n"
-            "  --district builds one surveyed wall. Defaults: 39 m, 9 floors, modern hotel.\n"
-            "  --side is the return wall. The row demo stays the default.\n");
+            "                 [--style modern] [--use hotel] [--side] [--row]\n"
+            "                 [--snapshot FILE] [--model FILE] [--exit]\n"
+            "       Buildings --plugin [--textures DIR]\n"
+            "  The studio shows one surveyed building, or that building in a row (--row).\n"
+            "  --district starts from a 39 m, 9-floor modern hotel. --side is the return wall.\n"
+            "  --model writes a USDZ and a JSON note of the settings.\n"
+            "  --plugin keeps the catalogue spec demo.\n");
 }
 
 int main(int argc, const char *argv[]) {
@@ -43,6 +49,10 @@ int main(int argc, const char *argv[]) {
                 delegate.districtUse = [NSString stringWithUTF8String:argv[++i]];
             } else if (strcmp(argv[i], "--side") == 0) {
                 delegate.districtSide = YES;
+            } else if (strcmp(argv[i], "--row") == 0) {
+                delegate.rowDemo = YES;
+            } else if (strcmp(argv[i], "--model") == 0 && i + 1 < argc) {
+                delegate.modelPath = [NSString stringWithUTF8String:argv[++i]];
             } else if (strcmp(argv[i], "--exit") == 0) {
                 delegate.exitAfterSnapshot = YES;
             } else {

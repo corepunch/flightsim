@@ -41,13 +41,19 @@ generation, keeping streaming workers independent of SceneKit.
 
 [Buildings.mk](Buildings.mk) builds the native archive for each game SDK.
 [Standalone.mk](Standalone.mk) packages the Swift and Objective-C sources
-for macOS. [Viewer](viewer) is the row preview: `make && open build/Buildings.app`,
-then Enter rolls a new row. `--district` builds one surveyed wall through
-[PhotoElevation](src/PhotoElevation.swift), the path Harbor uses, instead of
-the per-floor catalogue photo. `--width`, `--floors`, `--style`, `--use` and
-`--side` set that wall. `~/Developer/buildings` runs that same makefile
-and writes the app into its own `build/`. Harbor builds from the game
-checkout alone.
+for macOS. [Viewer](viewer) is the building studio: `make && open build/Buildings.app`.
+It shows one surveyed building through [PhotoElevation](src/PhotoElevation.swift),
+the path Harbor uses, and can stand that building in a row of others drawn
+from the same seed. The inspector sets style, use, wall, width, floors and
+storey height. Export Image writes a PNG of the current view. Export Model
+writes a USDZ of the buildings, ground and lights, and both write a JSON
+note of the settings beside the file. Enter rolls a new seed while the view
+is focused. `--district` starts from a 39 m, 9-floor modern hotel and accepts
+`--width`, `--floors`, `--height`, `--style`, `--use`, `--side`, `--seed`,
+`--snapshot` and `--exit`. `--row` opens on the row. `--model FILE` writes
+the USDZ without the save panel. `--plugin` keeps the catalogue spec demo.
+`~/Developer/buildings` runs that same makefile and writes the app into its
+own `build/`. Harbor builds from the game checkout alone.
 
 ## Textures
 

@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Liberty Row</string>
+	<string>Buildings</string>
 	<key>CFBundleDisplayName</key>
-	<string>Liberty Row</string>
+	<string>Buildings</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.igor.libertyrow</string>
 	<key>CFBundleExecutable</key>

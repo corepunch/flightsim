@@ -79,6 +79,14 @@ private enum LCDistrictPlan {
         for source in PhotoElevation.catalog {
             slots[source.slot] = LCTexture(record:source.record).material
         }
+        // Green and blue on the reflective sheet are reveal measurements for
+        // the city shader. A plain lit material shows them as cyan. Keep a
+        // dark sheet in this slot so it stays behind the later facade
+        // photographs and covers an unbound shop backing.
+        if slots.count > 45 {
+            let glass = slots[45]
+            glass.shaderModifiers = [.surface: "_surface.diffuse = vec4(0.15, 0.18, 0.21, 1.0);"]
+        }
         return slots
     }
 }
