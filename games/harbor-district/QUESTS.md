@@ -1,5 +1,8 @@
 # Write a Harbor District quest
 
+Start with the [mission design guide and brief](MISSION_DESIGN.md) for GTA III
+examples, player choices, pacing and playtest questions.
+
 Edit [Port Fortune’s missions.json](data/maps/smena/missions.json) for the
 bundled campaign. This file lives alongside the generated streets and survives
 district rebuilds. The array runs in order. An empty array starts in free roam.
