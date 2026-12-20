@@ -18,12 +18,13 @@ IOS_FLAGS := -isysroot "$(IOS_SYSROOT)" -arch $(IOS_ARCH) $(IOS_DEPLOY) -fobjc-a
 ifeq ($(GAME_ID),Arcline)
 ARC_LIVE_CAPTURE ?= 0
 ENGINE_FLAGS += -Isources/net/packet-core -Isources/shared/shop-core -Isources/shared/screen-tree
-IOS_RACE_FRAMEWORKS := Network CoreMedia CoreVideo
+IOS_RACE_FRAMEWORKS := Network
 # A capture build must not reuse release objects (or vice versa).
 IOS_BUILD := $(IOS_BUILD)$(if $(filter 1,$(ARC_LIVE_CAPTURE)),/capture)
 IOS_FLAGS += -fmodules -fmodules-cache-path=$(IOS_BUILD)/modules -DARCLINE_LIVE_CAPTURE=$(ARC_LIVE_CAPTURE)
 endif
-IOS_FRAMEWORKS := $(IOS_RACE_FRAMEWORKS) UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation $(CAMPAIGN_FRAMEWORKS) $(if $(filter city,$(PACKAGES)),Accelerate)
+IOS_CAPTURE_FRAMEWORKS := $(if $(filter capture,$(PACKAGES)),CoreMedia CoreVideo)
+IOS_FRAMEWORKS := $(IOS_RACE_FRAMEWORKS) $(IOS_CAPTURE_FRAMEWORKS) UIKit SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore ImageIO GameController AVFoundation $(CAMPAIGN_FRAMEWORKS) $(if $(filter city,$(PACKAGES)),Accelerate)
 $(eval $(call buildings_library,$(IOS_BUILD),$(IOS_CC),$(IOS_FLAGS),Makefile tools/iOS.mk))
 IOS_BUILDINGS := $(if $(USES_BUILDINGS),$(IOS_BUILD)/libLibertyBuildings.a)
 IOS_ENGINE_SOURCES := $(filter-out %/FXRecorder.m %/ShipPreview.m %/Input.m %/GameView.m %/main.m,$(ENGINE_SOURCES))

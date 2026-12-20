@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/capture/Capture.h"
 
 #import "TrackRecordingCamera.h"
 
@@ -74,8 +75,7 @@ static BOOL CleanFrame(GameScene *game) {
                 camera.scene = room.scene;
                 camera.pointOfView = room.pointOfView;
                 for (int i = 0; i < 2; i++) {
-                    UIImage *still = [camera snapshotAtTime:i * 7.0 withSize:size
-                                           antialiasingMode:SCNAntialiasingModeMultisampling4X];
+                    UIImage *still = CaptureSnapshot(camera, i * 7.0, size);
                     NSString *name = [NSString stringWithFormat:@"showroom-%d.png", i];
                     if (![self writeImage:still name:name dir:out error:nil]) NSLog(@"[record] failed %@", name);
                 }
@@ -102,9 +102,7 @@ static BOOL CleanFrame(GameScene *game) {
     return YES;
 }
 + (BOOL)writeImage:(UIImage *)image name:(NSString *)name dir:(NSURL *)dir error:(NSError **)error {
-    NSData *png = UIImagePNGRepresentation(image);
-    if (!png) return NO;
-    return [png writeToURL:[dir URLByAppendingPathComponent:name] options:0 error:error];
+    return CaptureWritePNG(image, [dir URLByAppendingPathComponent:name], error);
 }
 + (BOOL)record:(TrackDefinition *)definition
          index:(NSInteger)index
@@ -165,17 +163,16 @@ static BOOL CleanFrame(GameScene *game) {
     trackside.camera.fieldOfView = recording.camera == TrackCameraDrone ? 68 : 61;
     trackside.camera.zFar = 1400;
     if (race) [game.scene.rootNode addChildNode:trackside];
-    NSInteger frameCount = (NSInteger)llround(recording.seconds * fps);
-    if (!frameCount)
+    CaptureTimeline interval = CaptureInterval(recording.start, recording.seconds, fps);
+    if (!interval.frameCount)
         return [self writeStills:renderer game:game trackside:trackside race:race
                               fps:fps size:size name:base dir:dir error:error];
-    NSInteger firstFrame = (NSInteger)llround(recording.start * fps);
-    for (NSInteger f = 1; f <= firstFrame; f++) {
+    for (NSInteger f = 1; f <= interval.firstFrame; f++) {
         [self advance:renderer game:game race:race toTime:(double)f / fps];
     }
     if (recording.clip) [game drainEvents];
-    return [self writeVideo:renderer game:game trackside:trackside recording:recording firstFrame:firstFrame
-                  frameCount:frameCount fps:fps name:base dir:dir error:error];
+    return [self writeVideo:renderer game:game trackside:trackside recording:recording
+                interval:interval name:base dir:dir error:error];
 }
 + (void)advance:(SCNRenderer *)renderer game:(GameScene *)game race:(BOOL)race toTime:(double)time {
     if (race) [renderer updateAtTime:time];
@@ -201,9 +198,7 @@ static BOOL CleanFrame(GameScene *game) {
     renderer.pointOfView = overview;
     CGFloat fog = game.scene.fogEndDistance;
     game.scene.fogEndDistance = 0;
-    UIImage *map = [renderer snapshotAtTime:0
-                                   withSize:CGSizeMake(1200, 1200)
-                           antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    UIImage *map = CaptureSnapshot(renderer, 0, CGSizeMake(1200, 1200));
     game.scene.fogEndDistance = fog;
     if (![self writeImage:map name:[base stringByAppendingString:@"-overview.png"] dir:dir error:error])
         return NO;
@@ -218,9 +213,7 @@ static BOOL CleanFrame(GameScene *game) {
     [startCam simdLookAt:game.track.samples[0].position + (simd_float3){0, 4, 0}];
     [game.scene.rootNode addChildNode:startCam];
     renderer.pointOfView = startCam;
-    UIImage *shot = [renderer snapshotAtTime:0
-                                    withSize:size
-                            antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    UIImage *shot = CaptureSnapshot(renderer, 0, size);
     if (![self writeImage:shot name:[base stringByAppendingString:@"-start.png"] dir:dir error:error])
         return NO;
     [startCam removeFromParentNode];
@@ -242,13 +235,13 @@ static BOOL CleanFrame(GameScene *game) {
             t += 1.0 / fps;
             [self advance:renderer game:game race:race toTime:t];
         }
-        UIImage *image = [renderer snapshotAtTime:t withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];
+        UIImage *image = CaptureSnapshot(renderer, t, size);
         if (![self writeImage:image name:[NSString stringWithFormat:@"%@-still%lu.png", base, (unsigned long)k]
                           dir:dir error:error]) return NO;
         if (race) {
             FollowTrackside(trackside, game, k % 2 ? -1 : 1);
             renderer.pointOfView = trackside;
-            UIImage *pass = [renderer snapshotAtTime:t withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];
+            UIImage *pass = CaptureSnapshot(renderer, t, size);
             if (![self writeImage:pass name:[NSString stringWithFormat:@"%@-pass%lu.png", base, (unsigned long)k]
                               dir:dir error:error]) return NO;
             renderer.pointOfView = game.cameraNode;
@@ -260,36 +253,17 @@ static BOOL CleanFrame(GameScene *game) {
                game:(GameScene *)game
           trackside:(SCNNode *)trackside
           recording:(TrackRecording)recording
-         firstFrame:(NSInteger)firstFrame
-         frameCount:(NSInteger)frameCount
-                fps:(int32_t)fps
+           interval:(CaptureTimeline)interval
                name:(NSString *)base
                 dir:(NSURL *)dir
               error:(NSError **)error {
     CGSize size = recording.size;
     NSURL *url = [dir URLByAppendingPathComponent:[base stringByAppendingString:@".mp4"]];
     [NSFileManager.defaultManager removeItemAtURL:url error:nil];
-    AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:url fileType:AVFileTypeMPEG4 error:error];
-    if (!writer) return NO;
-    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
-        AVVideoCodecKey : AVVideoCodecTypeH264,
-        AVVideoWidthKey : @((NSInteger)size.width),
-        AVVideoHeightKey : @((NSInteger)size.height),
-        AVVideoCompressionPropertiesKey : @{AVVideoAverageBitRateKey : @14000000},
-    }];
-    input.expectsMediaDataInRealTime = NO;
-    AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor
-        assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input sourcePixelBufferAttributes:@{
-            (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
-            (id)kCVPixelBufferWidthKey : @((NSInteger)size.width),
-            (id)kCVPixelBufferHeightKey : @((NSInteger)size.height),
-        }];
-    [writer addInput:input];
-    if (![writer startWriting]) {
-        if (error) *error = writer.error;
-        return NO;
-    }
-    [writer startSessionAtSourceTime:kCMTimeZero];
+    CaptureVideo *video = [[CaptureVideo alloc] initWithURL:url size:size fps:interval.fps
+        compression:@{AVVideoAverageBitRateKey:@14000000} colors:nil error:error];
+    if (!video) return NO;
+    NSInteger frameCount = interval.frameCount;
     NSInteger stillEvery = MAX(1, frameCount / 6);
     NSDate *renderStart = NSDate.date;
     BOOL sideCamera = recording.race && recording.camera != TrackCameraChase;
@@ -297,48 +271,17 @@ static BOOL CleanFrame(GameScene *game) {
     if (sideCamera) renderer.pointOfView = trackside;
     for (NSInteger f = 0; f < frameCount; f++) {
         @autoreleasepool {
-            double t = (double)(firstFrame + f + 1) / fps;
+            double t = CaptureSampleTime(interval, f);
             [self advance:renderer game:game race:recording.race toTime:t];
             if (sideCamera) FollowBroadcast(trackside, game, recording.camera, f == 0);
-            UIImage *image = [renderer snapshotAtTime:t
-                                             withSize:size
-                                     antialiasingMode:SCNAntialiasingModeMultisampling4X];
+            UIImage *image = CaptureSnapshot(renderer, t, size);
             if (!recording.clip && f % stillEvery == stillEvery / 2 &&
                 ![self writeImage:image
                              name:[NSString stringWithFormat:@"%@-still%ld.png", base, (long)(f / stillEvery)]
                               dir:dir
                             error:error])
                 return NO;
-            CVPixelBufferPoolRef pool = adaptor.pixelBufferPool;
-            CGImageRef cg = image.CGImage;
-            if (!pool || !cg) continue;
-            while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting)
-                [NSThread sleepForTimeInterval:0.002];
-            if (writer.status != AVAssetWriterStatusWriting) {
-                if (error) *error = writer.error;
-                return NO;
-            }
-            CVPixelBufferRef buffer = NULL;
-            CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &buffer);
-            if (!buffer) continue;
-            CVPixelBufferLockBaseAddress(buffer, 0);
-            CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-            CGContextRef context =
-                CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), (size_t)size.width,
-                                      (size_t)size.height, 8, CVPixelBufferGetBytesPerRow(buffer), space,
-                                      kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-            if (context) {
-                CGContextDrawImage(context, (CGRect){CGPointZero, size}, cg);
-                CGContextRelease(context);
-            }
-            CGColorSpaceRelease(space);
-            CVPixelBufferUnlockBaseAddress(buffer, 0);
-            BOOL appended = [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeMake(f, fps)];
-            CVPixelBufferRelease(buffer);
-            if (!appended) {
-                if (error) *error = writer.error;
-                return NO;
-            }
+            if (![video appendImage:image.CGImage error:error]) return NO;
             if (driveAudio) {
                 HUDState *hud = game.hud;
                 float speed = fminf(1, fabsf(hud.speedKMH) / (3.6f * game.config.player.spec.topSpeed));
@@ -349,14 +292,7 @@ static BOOL CleanFrame(GameScene *game) {
                       (f + 1) / -renderStart.timeIntervalSinceNow);
         }
     }
-    [input markAsFinished];
-    dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
-    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-    if (writer.error) {
-        if (error) *error = writer.error;
-        return NO;
-    }
+    if (![video finish:error]) return NO;
     if (driveAudio) {
         NSData *data = [NSJSONSerialization dataWithJSONObject:driveAudio options:0 error:error];
         NSURL *telemetry = [url.URLByDeletingPathExtension URLByAppendingPathExtension:@"json"];

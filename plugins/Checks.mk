@@ -1,7 +1,7 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion procedural
-check: mesh vehicle tracks grid vehicle-damage locomotion procedural
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion procedural capture capture-video
+check: mesh vehicle tracks grid vehicle-damage locomotion procedural capture
 
 mesh: $(out)/MeshTests
 	@$<
@@ -36,6 +36,13 @@ procedural: $(out)/ProceduralTests
 	@$<
 $(out)/ProceduralTests: frameworks := -framework AppKit -framework CoreGraphics
 $(out)/ProceduralTests: plugins/procedural/tests/ProceduralTests.m plugins/procedural/Noise.m plugins/procedural/ProceduralTextures.m plugins/procedural/Procedural.h
+
+capture: $(out)/CaptureTests
+	@$<
+capture-video: $(out)/CaptureTests
+	@$< --video
+$(out)/CaptureTests: frameworks := -framework AVFoundation -framework CoreVideo -framework CoreMedia -framework CoreGraphics
+$(out)/CaptureTests: plugins/capture/tests/CaptureTests.m plugins/capture/Capture.m plugins/capture/Capture.h
 
 $(out)/%Tests:
 	@mkdir -p $(@D)

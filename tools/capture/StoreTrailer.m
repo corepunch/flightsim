@@ -1,5 +1,5 @@
 #import <AVFoundation/AVFoundation.h>
-#import <CoreVideo/CoreVideo.h>
+#import "../../plugins/capture/Capture.h"
 #import <errno.h>
 #import <unistd.h>
 
@@ -7,18 +7,6 @@ static const int frameRate = 30;
 static void Fail(NSString *message) { @throw [NSException exceptionWithName:@"TrailerError" reason:message userInfo:nil]; }
 static void Check(BOOL condition, NSError *error, NSString *message) { if (!condition) Fail(error.localizedDescription ?: message); }
 static CMTime MediaTime(double value) { return CMTimeMakeWithSeconds(value, 48000); }
-static void WaitForInput(AVAssetWriterInput *input, AVAssetWriter *writer) {
-    while (!input.readyForMoreMediaData) {
-        Check(writer.status == AVAssetWriterStatusWriting, writer.error, @"Encoder stopped writing");
-        [NSThread sleepForTimeInterval:0.002];
-    }
-}
-static void Finish(AVAssetWriter *writer) {
-    dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
-    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-    Check(writer.status == AVAssetWriterStatusCompleted, writer.error, @"Encoding failed");
-}
 static void ReadExact(int fd, void *base, size_t bytes) {
     size_t offset = 0;
     while (offset < bytes) {
@@ -28,7 +16,7 @@ static void ReadExact(int fd, void *base, size_t bytes) {
         offset += received;
     }
 }
-static void AppendShot(NSDictionary *shot, NSURL *definition, NSURL *app, int width, int height, int startingAt, AVAssetWriter *writer, AVAssetWriterInputPixelBufferAdaptor *adaptor) {
+static void AppendShot(NSDictionary *shot, NSURL *definition, NSURL *app, int width, int height, CaptureVideo *video) {
     NSPipe *pipe = [NSPipe pipe]; NSTask *process = [NSTask new];
     process.executableURL = app;
     process.arguments = @[@"--render-frames", definition.path, @(width).stringValue, @(height).stringValue, [shot[@"firstFrame"] stringValue], [shot[@"count"] stringValue]];
@@ -41,20 +29,14 @@ static void AppendShot(NSDictionary *shot, NSURL *definition, NSURL *app, int wi
         int fd = pipe.fileHandleForReading.fileDescriptor;
         int count = [shot[@"count"] intValue];
         for (int frame = 0; frame < count; frame++) @autoreleasepool {
-            WaitForInput(adaptor.assetWriterInput, writer);
-            CVPixelBufferRef buffer = NULL;
-            Check(adaptor.pixelBufferPool && CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) == kCVReturnSuccess, nil, @"Cannot allocate a video frame");
-            @try {
-                Check(CVPixelBufferLockBaseAddress(buffer, 0) == kCVReturnSuccess, nil, @"Cannot lock video frame");
-                @try {
-                    void *base = CVPixelBufferGetBaseAddress(buffer);
-                    Check(base != NULL, nil, @"Video frame has no pixel storage");
-                    size_t stride = CVPixelBufferGetBytesPerRow(buffer), rowBytes = width * 4;
-                    if (stride == rowBytes) ReadExact(fd, base, rowBytes * height);
-                    else for (int row = 0; row < height; row++) ReadExact(fd, (char *)base + row * stride, rowBytes);
-                } @finally { CVPixelBufferUnlockBaseAddress(buffer, 0); }
-                Check([adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeMake(startingAt + frame, frameRate)], writer.error, [NSString stringWithFormat:@"Cannot encode video frame %d", startingAt + frame]);
-            } @finally { CVPixelBufferRelease(buffer); }
+            BOOL ok = [video appendFrame:^BOOL(void *base, size_t stride, NSError **frameError) {
+                size_t rowBytes = (size_t)width * 4;
+                if (stride == rowBytes) ReadExact(fd, base, rowBytes * height);
+                else for (int row = 0; row < height; row++)
+                    ReadExact(fd, (char *)base + row * stride, rowBytes);
+                return YES;
+            } error:&error];
+            Check(ok, error, @"Cannot append renderer frame");
         }
         [process waitUntilExit];
         Check(process.terminationStatus == 0, nil, [@"Renderer failed in " stringByAppendingString:shot[@"name"]]);
@@ -66,18 +48,15 @@ static void AppendShot(NSDictionary *shot, NSURL *definition, NSURL *app, int wi
 static NSURL *EncodeVideo(NSArray *shots, NSURL *app, NSURL *capture, NSURL *directory, int width, int height, int bitRate, NSString *profile) {
     NSURL *video = [directory URLByAppendingPathComponent:@"video.mp4"];
     NSError *error = nil;
-    AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:video fileType:AVFileTypeMPEG4 error:&error];
-    Check(writer != nil, error, @"Cannot create video encoder");
-    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
-        AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
-        AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @(bitRate), AVVideoProfileLevelKey: profile, AVVideoExpectedSourceFrameRateKey: @(frameRate), AVVideoMaxKeyFrameIntervalKey: @(frameRate)},
-        AVVideoColorPropertiesKey: @{AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2}}];
-    AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input sourcePixelBufferAttributes:@{
-        (NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (NSString *)kCVPixelBufferWidthKey: @(width), (NSString *)kCVPixelBufferHeightKey: @(height)}];
-    Check([writer canAddInput:input], nil, @"H.264 encoder cannot accept this format"); [writer addInput:input];
-    Check([writer startWriting], writer.error, @"Cannot start video encoder"); [writer startSessionAtSourceTime:kCMTimeZero];
+    NSDictionary *compression = @{AVVideoAverageBitRateKey:@(bitRate), AVVideoProfileLevelKey:profile,
+        AVVideoExpectedSourceFrameRateKey:@(frameRate), AVVideoMaxKeyFrameIntervalKey:@(frameRate)};
+    NSDictionary *colors = @{AVVideoColorPrimariesKey:AVVideoColorPrimaries_ITU_R_709_2,
+        AVVideoTransferFunctionKey:AVVideoTransferFunction_ITU_R_709_2,
+        AVVideoYCbCrMatrixKey:AVVideoYCbCrMatrix_ITU_R_709_2};
+    CaptureVideo *encoder = [[CaptureVideo alloc] initWithURL:video size:CGSizeMake(width, height)
+        fps:frameRate compression:compression colors:colors error:&error];
+    Check(encoder != nil, error, @"Cannot create video encoder");
     NSURL *staged = [directory URLByAppendingPathComponent:@"shot.json"];
-    int firstFrame = 0;
     @try {
         for (NSUInteger index = 0; index < shots.count; index++) {
             NSDictionary *shot = shots[index];
@@ -89,11 +68,12 @@ static NSURL *EncodeVideo(NSArray *shots, NSURL *app, NSURL *capture, NSURL *dir
                 Check(json != nil, error, @"Cannot encode staged shot");
                 BOOL ok = [json writeToURL:staged options:0 error:&error]; Check(ok, error, @"Cannot write staged shot"); definition = staged;
             }
-            AppendShot(shot, definition, app, width, height, firstFrame, writer, adaptor);
-            firstFrame += [shot[@"count"] intValue];
+            AppendShot(shot, definition, app, width, height, encoder);
         }
-    } @catch (NSException *exception) { [writer cancelWriting]; @throw; }
-    [writer endSessionAtSourceTime:CMTimeMake(firstFrame, frameRate)]; [input markAsFinished]; Finish(writer); return video;
+    } @catch (NSException *exception) { [encoder cancel]; @throw; }
+    BOOL finished = [encoder finish:&error];
+    Check(finished, error, @"Video encoding failed");
+    return video;
 }
 static AVMutableAudioMixInputParameters *AddAudio(NSString *name, double sourceStart, double start, double length, float gain, double fadeIn, double fadeOut, NSURL *library, AVMutableComposition *composition) {
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[[library URLByAppendingPathComponent:name] URLByAppendingPathExtension:@"mp3"] options:nil];
@@ -139,11 +119,15 @@ static NSURL *EncodeAudio(NSArray *shots, NSURL *library, NSURL *directory) {
     Check([writer startWriting], writer.error, @"Cannot start encoding the audio mix"); [writer startSessionAtSourceTime:kCMTimeZero];
     CMSampleBufferRef sample;
     while ((sample = [output copyNextSampleBuffer])) {
-        WaitForInput(input, writer); BOOL ok = [input appendSampleBuffer:sample]; CFRelease(sample);
-        Check(ok, writer.error, @"Cannot encode an audio sample");
+        BOOL ok = CaptureWaitForInput(input, writer, &error) && [input appendSampleBuffer:sample];
+        CFRelease(sample);
+        Check(ok, error ?: writer.error, @"Cannot encode an audio sample");
     }
     Check(reader.status == AVAssetReaderStatusCompleted, reader.error, @"Audio reading ended early");
-    [writer endSessionAtSourceTime:MediaTime(duration)]; [input markAsFinished]; Finish(writer); return audio;
+    [writer endSessionAtSourceTime:MediaTime(duration)]; [input markAsFinished];
+    BOOL finished = CaptureFinishWriting(writer, &error);
+    Check(finished, error, @"Audio encoding failed");
+    return audio;
 }
 static void Mux(NSURL *video, NSURL *audio, NSURL *output) {
     AVMutableComposition *composition = [AVMutableComposition composition];

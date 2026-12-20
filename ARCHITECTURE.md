@@ -74,6 +74,7 @@ Libraries contribute build inputs without a startup hook.
 | [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
 | [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [Objective-C survey and presentation APIs](plugins/city/native/CityNative.h). |
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
+| [capture](plugins/capture/package.json) | — | [Capture.h](plugins/capture/Capture.h) provides fixed-rate frame sampling, SceneKit snapshots and an offline H.264 writer. |
 | [procedural](plugins/procedural/package.json) | — | [Procedural.h](plugins/procedural/Procedural.h) supplies seeded noise, texture baking, material channels and lettering on Apple platforms. |
 | [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances animation phase and solves paired foot placement from a supplied stance. |
 | [vehicle-damage](plugins/vehicle-damage/package.json) | — | [VehicleDamage.h](plugins/vehicle-damage/VehicleDamage.h) deforms panels, generates impact marks and animates detached parts from a vehicle profile. |
@@ -535,6 +536,7 @@ and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 ## Checks
 
 `make -f plugins/Checks.mk check` runs the [headless plugin fixtures](plugins/Checks.mk) without game assets.
+`make -f plugins/Checks.mk capture-video` also checks H.264 encode and decode timing with the system codecs.
 
 [`python3 tools/test_package_selection.py`](tools/test_package_selection.py)
 checks macOS, iOS and tvOS link plans, iPhone install targets, registration order, application hosts

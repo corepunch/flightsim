@@ -16,7 +16,7 @@ from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
     # product: (packages, game modules, client modules)
-    "Arcline": ({"mesh", "vehicle", "tracks", "procedural"}, set(), {"Arcline"}),
+    "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp", "grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
@@ -29,6 +29,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},
     "locomotion": {"client/Locomotion"},
     "vehicle-damage": {"VehicleDamage"},
@@ -139,6 +140,9 @@ class ProductSelection(unittest.TestCase):
                         self.assertEqual(f"plugins/campaign/ui/{screen}" in linked_ui, "campaign" in plugins)
                     for package, files in SUBSYSTEMS.items():
                         self.assertEqual(engine & files, files if package in plugins else set(), package)
+                    if platform != "macosx":
+                        for framework in ("CoreMedia", "CoreVideo"):
+                            self.assertEqual(framework in args, "capture" in plugins)
                     for framework in ("GameKit", "StoreKit"):
                         self.assertEqual(framework in args, "campaign" in plugins)
                     for path in objects:

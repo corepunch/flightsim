@@ -45,6 +45,7 @@ silently included in the default Kestrel Frontier app.
 | [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
 | buildings | | City and terrain share the native building library |
 | bsp | | Signal Breach; owns Quake II/III rendering and Quake III brush collision |
+| capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |
 | procedural | — | Tracks and Arcline car finishes share deterministic noise and CPU texture baking. |
 | locomotion | — | Harbor District provides stride metadata. Signal Breach provides its robot stance and joint lengths. |
 | vehicle-damage | — | Harbor District maps its damage fields, texture atlas and launch forces to the shared panel effects. |
