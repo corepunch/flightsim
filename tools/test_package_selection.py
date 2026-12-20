@@ -29,14 +29,15 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
-    "tracks": {"TrackDefinition", "TrackPath", "TrackMesh", "TrackSections", "TrackScenery"},
+    "tracks": {"TrackDefinition", "TrackPath", "TrackSections", "Noise", "render/TrackMesh",
+               "render/TrackScenery", "render/ProceduralTextures"},
     "vehicle": {"Vehicle"},
-    "grid": {"Grid"},
+    "grid": {"game/Grid"},
     "mesh": {"MeshBuilder"},
-    "bsp": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",
-            "BSPQuake3Visibility", "BSPVisibility", "BSPWorld"},
-    "space": {"SpaceSky", "CapitalView"},
-    "terrain": {"Terrain", "TerrainMap"},
+    "bsp": {"render/BSPCollision", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
+            "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
+    "space": {"render/SpaceSky", "render/CapitalView"},
+    "terrain": {"render/Terrain", "render/TerrainMap"},
 }
 
 
@@ -138,11 +139,11 @@ class ProductSelection(unittest.TestCase):
                     for framework in ("GameKit", "StoreKit"):
                         self.assertEqual(framework in args, "campaign" in plugins)
                     for path in objects:
-                        if "/sources/mission/" in path:
+                        if "/sources/mission/" in path or "/plugins/grid/game/" in path:
                             self.assertIn("/module/", path)
                     for pkg, names in SOURCES.items():
                         for name in names:
-                            present = any(f"/plugins/{pkg}/" in path and path.endswith(f"/{name}.m.o") for path in objects)
+                            present = any(path.endswith(f"/plugins/{pkg}/{name}.m.o") for path in objects)
                             self.assertEqual(present, pkg in plugins, f"{pkg}/{name}")
                     for kind, expected in (("game", modules), ("cgame", native)):
                         actual = {part.rsplit("/games/", 1)[1].split("/")[0] for part in args
