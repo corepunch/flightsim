@@ -4,20 +4,24 @@
 #include <math.h>
 #include <stdbool.h>
 
-typedef enum { BreachShotIdle, BreachShotApproach, BreachShotHold, BreachShotReturn } BreachShotPhase;
+typedef enum { BreachShotIdle, BreachShotApproach, BreachShotAim, BreachShotHold, BreachShotReturn } BreachShotPhase;
 typedef struct { BreachShotPhase phase; float elapsed, hold; } BreachShotClock;
 typedef struct { float camera; bool fire, done; } BreachShotFrame;
 
 static inline float BreachShotEase(float t) { return t*t*(3-2*t); }
 
-// Advance at most one phase per frame. Even a hitch cannot skip the
-// fully-framed shot or consume the hold on the same update as firing.
+// Start the aim timer on arrival. A hitch during the approach cannot
+// consume the pause, and firing always leaves the full impact hold.
 static inline BreachShotFrame BreachShotAdvance(BreachShotClock *shot,float dt) {
-    const float approach=.38f, retreat=.44f;
+    const float approach=.38f, aim=1.f, retreat=.44f;
     if (dt>0 && isfinite(dt)) shot->elapsed+=dt;
     switch (shot->phase) {
         case BreachShotApproach:
             if (shot->elapsed<approach) return (BreachShotFrame){BreachShotEase(shot->elapsed/approach),false,false};
+            shot->phase=BreachShotAim; shot->elapsed=0;
+            return (BreachShotFrame){1,false,false};
+        case BreachShotAim:
+            if (shot->elapsed<aim) return (BreachShotFrame){1,false,false};
             shot->phase=BreachShotHold; shot->elapsed=0;
             return (BreachShotFrame){1,true,false};
         case BreachShotHold:

@@ -133,7 +133,8 @@ each mission. `BreachTacticsPath` supplies both the route preview and the
 cost used by `BreachTacticsMove`. The squad must pass the checkpoints in
 order and finish a move on the lift. The corporal must survive.
 `BreachTacticsAttack` resolves a confirmed shot after the
-[shot camera](game/BreachTacticsShot.h) reaches its firing position.
+[shot camera](game/BreachTacticsShot.h) settles over the marine's shoulder
+and holds there for one second.
 `BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback.
 
 Run `make -f tools/UnitChecks.mk check-breach-tactics` for the
