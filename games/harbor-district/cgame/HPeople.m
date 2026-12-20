@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#include "../../../plugins/locomotion/Locomotion.h"
 
 static const float HFadeDuration = 0.14f;
 
@@ -285,7 +286,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         SCNAnimation *animation = _players[@"jump"].animation;
         animation.timeOffset = person.jumpProgress * animation.duration;
     } else if (movement && _clips[slot]) {
-        _phase += (double)rate * movement.strides * fmaxf(0, dt) / _clips[slot].duration;
+        _phase += LocomotionPhaseAdvance(rate, movement.strides, dt, _clips[slot].duration);
         for (NSString *playing in _players) {
             HMovement *source = [_motions movement:playing];
             SCNAnimation *animation = _players[playing].animation;

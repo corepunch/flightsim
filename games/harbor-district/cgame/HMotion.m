@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#include "../../../plugins/locomotion/Locomotion.h"
 #include <math.h>
 
 static NSString *HMotionString(id value) {
@@ -34,7 +35,7 @@ static NSNumber *HMotionNumber(id value) {
 }
 
 - (double)offsetForPhase:(double)phase duration:(double)duration {
-    return fmod(_leftStance + phase / _strides, 1) * duration;
+    return LocomotionPhaseOffset(phase, _strides, _leftStance, duration);
 }
 @end
 
@@ -62,7 +63,7 @@ static NSNumber *HMotionNumber(id value) {
         return @"idle";
     }
     HMovement *movement = gait == HGaitRun ? self.run : self.walk;
-    *rate = fabsf(speed) / (scale * movement.metresPerSecond);
+    *rate = LocomotionPlaybackRate(speed, scale, movement.metresPerSecond);
     if (gait == HGaitRun) *rate = fminf(1.6f, *rate);
     return gait == HGaitRun ? @"run" : @"walk";
 }

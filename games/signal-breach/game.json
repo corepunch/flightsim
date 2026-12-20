@@ -1,1 +1,1 @@
-{"title":"Signal Breach","mode":"local","packages":["bsp","grid","mesh"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"iosOrientations":["UIInterfaceOrientationPortrait"]}
+{"title":"Signal Breach","mode":"local","packages":["bsp","grid","mesh","locomotion"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"iosOrientations":["UIInterfaceOrientationPortrait"]}

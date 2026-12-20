@@ -1,7 +1,7 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage
-check: mesh vehicle tracks grid vehicle-damage
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion
+check: mesh vehicle tracks grid vehicle-damage locomotion
 
 mesh: $(out)/MeshTests
 	@$<
@@ -18,6 +18,12 @@ $(out)/TracksTests: plugins/tracks/tests/TracksTests.m $(wildcard plugins/tracks
 grid: $(out)/GridTests
 	@$<
 $(out)/GridTests: plugins/grid/tests/GridTests.c plugins/grid/game/Grid.m plugins/grid/Grid.h
+
+locomotion: $(out)/LocomotionTests
+	@$<
+$(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
+
+$(out)/GridTests $(out)/LocomotionTests:
 	@mkdir -p $(@D)
 	@clang -x c -std=c17 -Wall -Wextra -Werror $(filter %.c %.m,$^) -o $@
 
