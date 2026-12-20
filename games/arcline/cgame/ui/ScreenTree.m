@@ -1,6 +1,5 @@
-#import "Shared.h"
+#import "Common.h"
 #import "UI.h"
-#import <CoreFoundation/CoreFoundation.h>
 
 static NSString *TreeString(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
@@ -63,155 +62,23 @@ static NSInteger TreeInteger(id value, NSInteger fallback) {
     layer.shadowOpacity = on && radius > 0 ? ScreenSkinGlowOpacity : 0;
 }
 @end
-@interface TreeNode : NSObject
-@property ScreenNodeKind kind;
-@property NSInteger parent, columns;
-@property ScreenButtonRole role;
-@property double weight;
-@property BOOL fullWidth;
-@property BOOL clear, readable, scrolls;
-@property(nonatomic, copy) NSString *identifier, *title, *kicker, *action, *icon, *dataSource;
-@property(nonatomic, strong) id visible, enabled, selected;
-@end
-@implementation TreeNode
-@end
-static id TreeFlag(NSDictionary *object, NSString *key, NSString *place, NSMutableArray *problems) {
-    id value = object[key];
-    if (!value) return nil;
-    if ([value isKindOfClass:NSString.class] && [value hasPrefix:@"$"]) return value;
-    if ([value isKindOfClass:NSNumber.class] &&
-        CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID())
-        return value;
-    [problems
-        addObject:[NSString stringWithFormat:@"%@: \"%@\" must be true, false or \"$name\"", place, key]];
-    return nil;
-}
-static void TreeRead(id json, NSInteger parent, double weight, NSMutableArray<TreeNode *> *nodes,
-                     NSMutableArray<NSString *> *problems) {
-    NSDictionary *o = [json isKindOfClass:NSDictionary.class] ? json : @{};
-    NSString *type = [o[@"type"] isKindOfClass:NSString.class] ? o[@"type"] : @"";
-    int named = ScreenNodeKindNamed(type.UTF8String);
-    if (named < 0) {
-        [problems addObject:[NSString stringWithFormat:@"unknown node type \"%@\"", type]];
-        return;
-    }
-    ScreenNodeKind kind = named;
-    NSString *place = TreeString(o[@"id"]) ?: TreeString(o[@"action"]) ?: type;
-    if (parent >= 0 && !ScreenNodeAllowsChild(nodes[parent].kind, kind))
-        [problems addObject:[NSString stringWithFormat:@"a %@ cannot go there", type]];
-    for (NSString *key in o)
-        if (!ScreenNodeAccepts(kind, key.UTF8String))
-            [problems addObject:[NSString stringWithFormat:@"%@: a %@ has no \"%@\"", place, type, key]];
-    NSString *required = [NSString stringWithUTF8String:ScreenNodeRequires(kind)];
-    for (NSString *key in [required componentsSeparatedByString:@" "])
-        if (key.length && !o[key])
-            [problems addObject:[NSString stringWithFormat:@"%@: a %@ needs \"%@\"", place, type, key]];
-    TreeNode *n = [TreeNode new];
-    n.kind = kind;
-    n.parent = parent;
-    n.weight = weight;
-    n.fullWidth = [o[@"fullWidth"] isKindOfClass:NSNumber.class] && [o[@"fullWidth"] boolValue];
-    n.identifier = TreeString(o[@"id"]);
-    n.title = TreeString(o[@"title"]);
-    n.kicker = TreeString(o[@"kicker"]);
-    n.action = TreeString(o[@"action"]);
-    n.icon = TreeString(o[@"icon"]);
-    n.dataSource = TreeString(o[@"dataSource"]);
-    n.visible = TreeFlag(o, @"visible", place, problems);
-    n.enabled = TreeFlag(o, @"enabled", place, problems);
-    n.selected =
-        kind == ScreenNodeMenu ? TreeString(o[@"selected"]) : TreeFlag(o, @"selected", place, problems);
-    n.scrolls = [o[@"scrolls"] isKindOfClass:NSNumber.class] ? [o[@"scrolls"] boolValue] : NO;
-    if (n.icon && ![n.icon hasPrefix:@"$"] && ScreenIconNamed(n.icon.UTF8String) < 0)
-        [problems addObject:[NSString stringWithFormat:@"%@: unknown icon \"%@\"", place, n.icon]];
-    if (TreeString(o[@"role"])) {
-        int role = ScreenRoleNamed([o[@"role"] UTF8String]);
-        if (role < 0)
-            [problems addObject:[NSString stringWithFormat:@"%@: unknown role \"%@\"", place, o[@"role"]]];
-        else
-            n.role = role;
-    }
-    if (o[@"width"]) {
-        if (![o[@"width"] isEqual:@"readable"])
-            [problems addObject:[NSString stringWithFormat:@"%@: \"width\" can only be \"readable\"", place]];
-        n.readable = YES;
-    }
-    if (kind == ScreenNodeToolbar && TreeString(o[@"style"])) {
-        int style = ScreenToolbarStyleNamed([o[@"style"] UTF8String]);
-        if (style < 0)
-            [problems addObject:[NSString stringWithFormat:@"%@: unknown toolbar style \"%@\"", place,
-                                                           o[@"style"]]];
-        n.clear = style == ScreenToolbarClear;
-    }
-    NSArray *children = [o[@"children"] isKindOfClass:NSArray.class] ? o[@"children"] : @[];
-    NSArray *weights = nil;
-    if (kind == ScreenNodeUniformGrid) {
-        n.columns = [o[@"columns"] isKindOfClass:NSNumber.class] ? [o[@"columns"] integerValue] : 0;
-        if (n.columns < 1)
-            [problems addObject:[NSString stringWithFormat:@"%@: \"columns\" is how many, 1 or more", place]];
-    } else if (kind == ScreenNodeGrid) {
-        id candidate = o[@"columns"];
-        BOOL valid =
-            [candidate isKindOfClass:NSArray.class] && [candidate count] == children.count && children.count;
-        if (valid)
-            for (id v in candidate)
-                if (![v isKindOfClass:NSNumber.class] || [v doubleValue] <= 0) {
-                    valid = NO;
-                    break;
-                }
-        if (valid)
-            weights = candidate;
-        else
-            [problems
-                addObject:[NSString stringWithFormat:@"%@: \"columns\" lists a width for each child", place]];
-    }
-    NSInteger index = nodes.count;
-    [nodes addObject:n];
-    for (NSUInteger i = 0; i < children.count; i++)
-        TreeRead(children[i], index, weights ? [weights[i] doubleValue] : 1, nodes, problems);
-}
-static NSArray<TreeNode *> *TreeNamed(NSString *name) {
-    static NSMutableDictionary *cache;
+static NSArray<ScreenTreeNode *> *TreeNamed(NSString *name) {
+    static NSMutableDictionary<NSString *, NSArray<ScreenTreeNode *> *> *cache;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ cache = [NSMutableDictionary new]; });
-    NSArray *cached = cache[name];
+    NSArray<ScreenTreeNode *> *cached = cache[name];
     if (cached) return cached;
-    NSMutableArray<NSString *> *problems = [NSMutableArray new];
-    NSMutableArray<TreeNode *> *nodes = [NSMutableArray new];
-    NSURL *url = FSURL(@"ui/screens", name, @"json");
-    NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
-    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (json)
-        TreeRead(json, -1, 1, nodes, problems);
-    else
-        [problems addObject:@"missing or not JSON"];
-    if (nodes.count && [nodes[0] kind] != ScreenNodeScreen) [problems addObject:@"the root must be a Screen"];
-    if (nodes.count > 1 && [nodes[1] kind] != ScreenNodeToolbar)
-        [problems addObject:@"a Screen starts with its Toolbar"];
-    NSInteger top = 0, bars = 0, backs = 0;
-    NSMutableSet *names = [NSMutableSet new];
-    for (TreeNode *n in nodes) {
-        if (n.parent == 0) {
-            top++;
-            if (n.kind == ScreenNodeToolbar) bars++;
+    ScreenTree *tree = [ScreenTree named:name];
+    if (!tree) return nil;
+    for (ScreenTreeNode *node in tree.nodes) {
+        if (node.kind == ScreenNodeList || node.kind == ScreenNodeReport) {
+            NSLog(@"ScreenTree: ui/screens/%@.json: %@: Arcline does not draw List or Report nodes",
+                  name, node.identifier ?: @"node");
+            return nil;
         }
-        if (n.kind == ScreenNodeButton && n.role == ScreenRoleBack) backs++;
-        NSString *key = n.kind == ScreenNodeButton ? n.action : n.identifier;
-        if (key) {
-            if ([names containsObject:key])
-                [problems addObject:[NSString stringWithFormat:@"\"%@\" names two nodes", key]];
-            [names addObject:key];
-        }
-        if (n.kind == ScreenNodeList || n.kind == ScreenNodeReport)
-            [problems addObject:[NSString stringWithFormat:@"%@: Arcline does not draw List or Report nodes",
-                                                           n.identifier ?: @"node"]];
     }
-    if (bars != 1 || top != 2) [problems addObject:@"a Screen holds one Toolbar and one body node"];
-    if (backs > 1) [problems addObject:@"a Toolbar has one back button"];
-    for (NSString *p in problems) NSLog(@"ScreenTree: ui/screens/%@.json: %@", name, p);
-    if (problems.count) return nil;
-    cache[name] = nodes;
-    return nodes;
+    cache[name] = tree.nodes;
+    return tree.nodes;
 }
 @implementation ScreenMenuItem
 - (instancetype)initWithID:(NSString *)identifier title:(NSString *)title enabled:(BOOL)enabled {
@@ -353,7 +220,7 @@ static CGRect TreeFrame(ScreenRect r) {
     return CGRectMake(r.x, r.y, r.width, r.height);
 }
 @implementation ScreenTreeView {
-    NSArray<TreeNode *> *_tree;
+    NSArray<ScreenTreeNode *> *_tree;
     UIView *_plate, *_divider;
     UILabel *_titleLabel, *_kickerLabel;
     NSMutableDictionary<NSNumber *, ToolbarButton *> *_buttons;
@@ -397,11 +264,11 @@ static CGRect TreeFrame(ScreenRect r) {
         [self addSubview:_titleLabel];
         [self addSubview:_kickerLabel];
         for (NSUInteger i = 0; i < tree.count; i++) {
-            TreeNode *n = tree[i];
+            ScreenTreeNode *n = tree[i];
             NSNumber *key = @(i);
             if (n.kind == ScreenNodeToolbar) {
-                _plate.hidden = n.clear;
-                _divider.hidden = n.clear;
+                _plate.hidden = n.toolbarStyle == ScreenToolbarClear;
+                _divider.hidden = n.toolbarStyle == ScreenToolbarClear;
             } else if (n.kind == ScreenNodeButton) {
                 ToolbarButton *b = [ToolbarButton new];
                 b.tag = i;
@@ -473,7 +340,7 @@ static CGRect TreeFrame(ScreenRect r) {
 }
 - (BOOL)hidden:(NSInteger)index {
     while (index >= 0) {
-        TreeNode *n = _tree[index];
+        ScreenTreeNode *n = _tree[index];
         if (![self flag:n.visible fallback:YES]) return YES;
         index = n.parent;
     }
@@ -481,7 +348,7 @@ static CGRect TreeFrame(ScreenRect r) {
 }
 - (void)bind {
     for (NSUInteger i = 0; i < _tree.count; i++) {
-        TreeNode *n = _tree[i];
+        ScreenTreeNode *n = _tree[i];
         NSNumber *key = @(i);
         BOOL gone = [self hidden:i];
         ToolbarButton *b = _buttons[key];
@@ -507,7 +374,7 @@ static CGRect TreeFrame(ScreenRect r) {
     }
     [self setNeedsLayout];
 }
-- (void)bindMenu:(NSUInteger)index node:(TreeNode *)node container:(UIView *)container {
+- (void)bindMenu:(NSUInteger)index node:(ScreenTreeNode *)node container:(UIView *)container {
     id bound = node.dataSource ? _values[node.dataSource] : nil;
     NSArray *items = [bound isKindOfClass:NSArray.class] ? bound : @[];
     for (id item in items)
@@ -556,7 +423,7 @@ static CGRect TreeFrame(ScreenRect r) {
     NSUInteger count = _tree.count;
     ScreenNode *solved = calloc(count, sizeof(ScreenNode));
     for (NSUInteger i = 0; i < count; i++) {
-        TreeNode *n = _tree[i];
+        ScreenTreeNode *n = _tree[i];
         ScreenNode *s = &solved[i];
         s->kind = n.kind;
         s->parent = (int)n.parent;
