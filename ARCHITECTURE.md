@@ -421,7 +421,9 @@ bypasses the flight front end, network channel and snapshot loop.
    queues a snapshot per client.
 3. The `Client` reads packets, keeps a short history of frames, interpolates
    the others and predicts its own ship by replaying unacknowledged commands
-   through the same `ShipMove.c` the server runs.
+   through the same `ShipMove.c` the server runs. Both share command timing,
+   gun eligibility and aim assist. Prediction compares energy in rounded
+   thousandths from the snapshot. The server decides shots at full precision.
 4. `ClientView` describes the frame to `Refresh`: entities, the player's ship,
    bolts and effects, the chase camera, then the HUD
    (`CockpitFrame`).

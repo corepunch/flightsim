@@ -338,7 +338,7 @@ static const double kNetInterpDelay = TICK_DT * 3;
     ShipMoveState m = ps.move;
     for (uint32_t q = ps.lastCommand + 1; q <= _sequence; q++) {
         const UserCmd *c = &_cmds[q % CMD_BACKUP];
-        ShipMove(&m, &ps.params, ShipInputFromCmd(c), clampf(c->msec / 1000.0f, 0, 0.1f));
+        ShipMove(&m, &ps.params, ShipInputFromCmd(c), ShipCommandSeconds(c));
     }
     *out = m;
     return YES;
@@ -353,14 +353,14 @@ static const EntityState *FindEntity(Snapshot *s, uint16_t number);
     ShipMoveState m;
     Snapshot *newest = _snapshots.lastObject;
     if (![self predictFrom:newest into:&m]) return;
-    _fireClock += clampf(cmd->msec / 1000.0f, 0, 0.1f);
+    _fireClock += ShipCommandSeconds(cmd);
     PlayerState ps = newest.ps;
     const ShipDef *def = ps.model ? ShipDefForModel(_cs[CS_MODELS + ps.model]) : NULL;
     if (!def || !def->gunCount) return;
     unsigned upgrades = (unsigned)_cs[CS_CAMPAIGN_HANGAR].longLongValue;
     ShipGun gun = CampaignHangarGun(def->gun, CampaignHangarStats(upgrades));
-    if (!(cmd->buttons & BUTTON_FIRE) || _fireClock - _lastShot <= gun.interval ||
-        ps.stats[STAT_WEAPON_ENERGY] < (int)(gun.energy * 1000)) return;
+    if (!ShipGunCanFire(cmd->buttons, ps.alive, ps.disabled, _fireClock - _lastShot, gun.interval,
+                        ps.stats[STAT_WEAPON_ENERGY], ShipGunEnergyStat(gun.energy))) return;
     _lastShot = _fireClock;
     simd_float3 muzzle = def->guns[_gunIndex++ % def->gunCount];
     simd_float3 from = m.origin + simd_act(m.orientation, muzzle), dir = QuatForward(m.orientation);
@@ -368,9 +368,9 @@ static const EntityState *FindEntity(Snapshot *s, uint16_t number);
     // aim at a subsystem the client can't place, so their shots fly straight
     // until the server's EV_BOLT re-aims them.
     const EntityState *t = FindEntity(newest, (uint16_t)ps.stats[STAT_TARGET]);
-    float cone = gun.assist * fmaxf(0, [Cvar valueOf:@"g_aimAssist"]) * (float)M_PI / 180.0f;
     if (t && t->kind == EntityFighter && TeamRelationIn(_cs[CS_TEAMS].UTF8String, ps.team, t->team) == RelationHostile)
-        dir = AimAssist(dir, from, m.velocity, t->origin, t->velocity, gun.speed, gun.speed * gun.life, cone);
+        dir = ShipGunAimDirection(gun, [Cvar valueOf:@"g_aimAssist"], dir, from, m.velocity,
+                                  t->origin, t->velocity);
     [_view predictedShotFrom:from velocity:m.velocity + dir * gun.speed gun:muzzle life:gun.life ion:gun.ion];
 }
 

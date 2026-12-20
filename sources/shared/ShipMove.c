@@ -1,5 +1,26 @@
 #include "Shared.h"
 
+// MARK: - Ship weapons
+
+bool ShipGunCanFire(uint32_t buttons, bool alive, bool disabled, double elapsed,
+                    float interval, float energy, float cost) {
+    return (buttons & BUTTON_FIRE) && alive && !disabled && energy >= cost && elapsed > interval;
+}
+
+int16_t ShipGunEnergyStat(float energy) {
+    return (int16_t)lroundf(energy * 1000);
+}
+
+simd_float3 ShipGunAimDirection(ShipGun gun, float assistScale, simd_float3 forward,
+                               simd_float3 muzzle, simd_float3 shooterVelocity,
+                               simd_float3 target, simd_float3 targetVelocity) {
+    float cone = gun.assist * fmaxf(0, assistScale) * (float)M_PI / 180.0f;
+    return AimAssist(forward, muzzle, shooterVelocity, target, targetVelocity,
+                     gun.speed, gun.speed * gun.life, cone);
+}
+
+// MARK: - ShipMove
+
 void ShipMoveReset(ShipMoveState *s, simd_float3 origin, simd_quatf orientation) {
     s->origin = origin;
     s->orientation = orientation;

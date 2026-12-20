@@ -727,6 +727,25 @@ static void CheckAtmosphericFlight(void) {
     LevelRelease(bad);
 }
 
+static void CheckShipWeapons(void) {
+    const ShipGun gun = { .interval = 0.125f, .energy = 0.0356f };
+    CHECK(!ShipGunCanFire(0, true, false, 1, gun.interval, 1, gun.energy));
+    CHECK(!ShipGunCanFire(BUTTON_FIRE, false, false, 1, gun.interval, 1, gun.energy));
+    CHECK(!ShipGunCanFire(BUTTON_FIRE, true, true, 1, gun.interval, 1, gun.energy));
+    CHECK(!ShipGunCanFire(BUTTON_FIRE, true, false, gun.interval, gun.interval, 1, gun.energy));
+    double ready = nextafter(gun.interval, INFINITY);
+    CHECK(ShipGunCanFire(BUTTON_FIRE, true, false, ready, gun.interval, gun.energy, gun.energy));
+    CHECK(!ShipGunCanFire(BUTTON_FIRE, true, false, ready, gun.interval, 0.03559f, gun.energy));
+
+    int16_t cost = ShipGunEnergyStat(gun.energy);
+    CHECK(cost == 36);
+    CHECK(!ShipGunCanFire(BUTTON_FIRE, true, false, ready, gun.interval, 35, cost));
+    CHECK(ShipGunCanFire(BUTTON_FIRE, true, false, ready, gun.interval, 36, cost));
+    CHECK(ShipGunEnergyStat(0.03559f) == cost);
+    CHECK(ShipCommandSeconds(&(UserCmd){ .msec = 0 }) == 0);
+    CHECK(ShipCommandSeconds(&(UserCmd){ .msec = 125 }) == 0.1f);
+}
+
 static void CheckAimAssist(void) {
     simd_float3 fwd = simd_make_float3(0, 0, -1), muzzle = 0, still = 0;
     float speed = 900, range = 900 * 1.6f, cone = 3 * (float)M_PI / 180;
@@ -735,6 +754,10 @@ static void CheckAimAssist(void) {
     simd_float3 target = simd_make_float3(0, 0, -1000), tv = simd_make_float3(30, 0, 0);
     simd_float3 dir = AimAssist(fwd, muzzle, still, target, tv, speed, range, cone);
     CHECK(!Vec3Equal(dir, fwd));
+    ShipGun gun = { .speed = speed, .life = 1.6f, .assist = 3 };
+    CHECK(Vec3Equal(ShipGunAimDirection(gun, 1, fwd, muzzle, still, target, tv), dir));
+    CHECK(Vec3Equal(ShipGunAimDirection(gun, 0.5f, fwd, muzzle, still, target, tv), fwd));
+    CHECK(Vec3Equal(ShipGunAimDirection(gun, -1, fwd, muzzle, still, target, tv), fwd));
     float t = simd_length(target) / speed;
     for (int i = 0; i < 4; i++) t = simd_length(target + tv * t) / speed;
     CHECK(NEAR(simd_length(dir), 1, 1e-4f));
@@ -2352,6 +2375,7 @@ int main(void) {
         CheckWorldLoader();
         CheckWorldRenderer();
         CheckAtmosphericFlight();
+        CheckShipWeapons();
         CheckAimAssist();
         CheckTransportFragments();
         CheckEntityDeltas();

@@ -162,7 +162,7 @@ static void BuildPlayerState(GClient *cl) {
         ps->shield = s.shieldFraction;
     }
     ps->missionTime = (float)level->_missionTime;
-    ps->stats[STAT_WEAPON_ENERGY] = (int16_t)lroundf(s.laserEnergy * 1000);
+    ps->stats[STAT_WEAPON_ENERGY] = ShipGunEnergyStat(s.laserEnergy);
     ps->stats[STAT_SECONDARY] = (int16_t)cl.torpedoes;
     ps->stats[STAT_SECONDARY_CAPACITY] = (int16_t)level->_startTorpedoes;
     ps->stats[STAT_KILLS] = (int16_t)cl.kills;
@@ -226,7 +226,7 @@ static void ClientThink(int index, const UserCmd *cmd) {
     if (!w->_running || w->_over) return;
 
     GFighter *s = cl.ship;
-    float dt = clampf(cmd->msec / 1000.0f, 0, 0.1f);
+    float dt = ShipCommandSeconds(cmd);
     if (cmd->impulse == IMPULSE_TARGET) [w cycleTargetFor:cl];
     if (cmd->impulse == IMPULSE_SECONDARY) [w fireTorpedoFor:cl];
     if (cl.autopilot || !s.alive) return;
@@ -236,7 +236,8 @@ static void ClientThink(int index, const UserCmd *cmd) {
     [s step:ShipInputFromCmd(cmd) dt:dt];
     [w collidePlayer:cl from:before];
     ShipGun gun = s.gun;
-    if ((cmd->buttons & BUTTON_FIRE) && s.alive && !s.disabled && s.laserEnergy >= gun.energy && cl.cmdTime - s.lastShot > gun.interval) {
+    if (ShipGunCanFire(cmd->buttons, s.alive, s.disabled, cl.cmdTime - s.lastShot,
+                       gun.interval, s.laserEnergy, gun.energy)) {
         s.lastShot = cl.cmdTime;
         s.laserEnergy = fmaxf(0, s.laserEnergy - gun.energy);
         simd_float3 muzzle = s.nextGunWorldPosition;

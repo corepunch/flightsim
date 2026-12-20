@@ -307,6 +307,18 @@ typedef enum {
 
 // MARK: - Assets
 
+typedef struct {
+    float speed;            // projectile m/s
+    float life;             // projectile flight time, seconds
+    float energy;           // capacitor per shot, 0..1
+    float recharge;         // capacitor per second
+    float interval;         // seconds between shots
+    float damage;           // to fighters, in hull units (ion: in systems units)
+    float capitalDamage;    // to capital subsystems and hulls
+    float assist;           // aim-assist cone, degrees; 0 fires straight along the nose
+    bool ion;               // drains shields and systems instead of hull
+} ShipGun;
+
 #ifdef __OBJC__
 
 // Static tables both sides read: ship definitions and capital assets. C
@@ -349,18 +361,6 @@ typedef enum {
 #define SHIP_MAX_NOZZLES 8
 #define SHIP_MAX_PROPELLERS 4
 #define SHIP_NAME_LENGTH 48
-
-typedef struct {
-    float speed;            // projectile m/s
-    float life;             // projectile flight time, seconds
-    float energy;           // capacitor per shot, 0..1
-    float recharge;         // capacitor per second
-    float interval;         // seconds between shots
-    float damage;           // to fighters, in hull units (ion: in systems units)
-    float capitalDamage;    // to capital subsystems and hulls
-    float assist;           // aim-assist cone, degrees; 0 fires straight along the nose
-    bool ion;               // drains shields and systems instead of hull
-} ShipGun;
 
 // Shield units an ion hit removes per unit of ion damage.
 #define ION_SHIELD_DRAIN 2.0f
@@ -1004,6 +1004,17 @@ static inline bool SegmentHits(simd_float3 p0, simd_float3 p1, simd_float3 c, fl
 simd_float3 AimAssist(simd_float3 forward, simd_float3 muzzle, simd_float3 shooterVelocity,
                       simd_float3 target, simd_float3 targetVelocity, float boltSpeed, float range, float cone);
 
+// MARK: - Ship weapons
+
+// Energy and cost must use the same units. The server uses full precision;
+// prediction compares values rounded to the resolution of the energy stat.
+bool ShipGunCanFire(uint32_t buttons, bool alive, bool disabled, double elapsed,
+                    float interval, float energy, float cost);
+int16_t ShipGunEnergyStat(float energy);
+simd_float3 ShipGunAimDirection(ShipGun gun, float assistScale, simd_float3 forward,
+                               simd_float3 muzzle, simd_float3 shooterVelocity,
+                               simd_float3 target, simd_float3 targetVelocity);
+
 // MARK: - ShipMove
 
 // The fighter flight model, as a pure function of (state, input, dt). The game
@@ -1020,6 +1031,10 @@ void ShipMove(ShipMoveState *s, const ShipParams *p, ShipInput in, float dt);
 void ShipMoveReset(ShipMoveState *s, simd_float3 origin, simd_quatf orientation);
 // A ship with no power: it keeps its heading and spin, and its speed bleeds off slowly.
 void ShipDrift(ShipMoveState *s, float dt);
+
+static inline float ShipCommandSeconds(const UserCmd *cmd) {
+    return clampf(cmd->msec / 1000.0f, 0, 0.1f);
+}
 
 static inline ShipInput ShipInputFromCmd(const UserCmd *c) {
     return (ShipInput){ c->pitch, c->yaw, c->roll, c->throttle, (c->buttons & BUTTON_BOOST) != 0 };
