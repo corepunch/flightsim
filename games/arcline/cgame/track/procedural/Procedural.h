@@ -44,6 +44,26 @@ Texel TexelMake(void);
 void TexelPaint(Texel *texel, simd_float3 color, float alpha);
 void TexelGlow(Texel *texel, simd_float3 color, float mask);
 
+// MARK: - Texture Sampling
+
+static inline float TextureClamp(float x, float a, float b) {
+    return fminf(fmaxf(x, a), b);
+}
+static inline float TextureFract(float x) {
+    return x - floorf(x);
+}
+static inline float TextureBand(float d, float half, float aa) {
+    return 1 - smoothstep(half - aa, half + aa, fabsf(d));
+}
+static inline float TextureBox(float x, float y, float hx, float hy, float aa) {
+    return TextureBand(x, hx, aa) * TextureBand(y, hy, aa);
+}
+
+typedef struct {
+    float tone, wear, grain;
+} TextureMetalSample;
+TextureMetalSample TextureSampleMetal(Noise2D *noise, float u, float v, NSInteger cells);
+
 // MARK: - TextureSet
 // The PBR maps baked from one texel shader.
 @interface TextureSet : NSObject
@@ -78,8 +98,6 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 // MARK: - ProceduralTextures
 // CPU-generated seeded tileable textures for tracks and cars.
 @interface ProceduralTextures : NSObject
-@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel, *tyreTread, *tyreLugs;
-@property(class, nonatomic, readonly) UIImage *canopy, *studio;
 + (UIImage *)imageWidth:(NSInteger)width
                  height:(NSInteger)height
                   shade:(simd_float3 (^)(float u, float v))shade;
@@ -93,7 +111,6 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 + (TextureSet *)wall:(WallPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed label:(NSString *)label;
 + (TextureSet *)hullTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)bellyTheme:(TrackTheme)theme seed:(uint64_t)seed;
-+ (UIImage *)carLiveryPaint:(simd_float3)paint graphics:(simd_float3)graphics style:(NSInteger)style;
 + (ProceduralTexturesLettering *)lettering:(NSString *)text
                                      color:(simd_float3)color
                                      plate:(const simd_float3 *_Nullable)plate;
@@ -104,11 +121,6 @@ void TexelGlow(Texel *texel, simd_float3 color, float mask);
 + (UIImage *)skyTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (UIImage *)raceReflections:(TrackTheme)theme;
 @end
-extern const simd_float2 ProceduralTexturesCarTile, ProceduralTexturesCarBlank;
-extern const float ProceduralTexturesCarFlank;
-// The length of tread, in metres, that one tile of each tyre texture covers.
-extern const float ProceduralTexturesTyreTreadPitch, ProceduralTexturesTyreLugPitch;
-extern const NSInteger ProceduralTexturesCarLiveryStyles;
 
 // MARK: - CityScenery
 // Builds the city around a sampled track.

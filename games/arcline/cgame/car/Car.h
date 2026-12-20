@@ -2,9 +2,24 @@
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
 #import "../net/Net.h"
+#import "../track/procedural/Procedural.h"
 
 NS_ASSUME_NONNULL_BEGIN
 @class TrackPath, MeshBuilder, TextureSet;
+
+// MARK: - Car Textures
+
+@interface ProceduralTextures (CarTextures)
+@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel, *tyreTread, *tyreLugs;
+@property(class, nonatomic, readonly) UIImage *canopy, *studio;
++ (UIImage *)carLiveryPaint:(simd_float3)paint graphics:(simd_float3)graphics style:(NSInteger)style;
+@end
+
+extern const simd_float2 ProceduralTexturesCarTile, ProceduralTexturesCarBlank;
+extern const float ProceduralTexturesCarFlank;
+// The length of tread, in metres, that one tile of each tyre texture covers.
+extern const float ProceduralTexturesTyreTreadPitch, ProceduralTexturesTyreLugPitch;
+extern const NSInteger ProceduralTexturesCarLiveryStyles;
 
 // MARK: - CarSlot
 // The locations where garage parts and paint are installed.
