@@ -2,6 +2,7 @@
 
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
+#import <math.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -14,10 +15,35 @@ static inline SCNGeometrySource *MeshFloatSource(NSData *data, SCNGeometrySource
                                           dataOffset:offset dataStride:stride];
 }
 
-static inline SCNGeometryElement *MeshTriangleElement(NSData *indices) {
+static inline SCNGeometryElement *MeshTriangles(NSData *indices, NSUInteger indexSize) {
     return [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
-                                        primitiveCount:indices.length / (3 * sizeof(uint32_t))
-                                         bytesPerIndex:sizeof(uint32_t)];
+                                        primitiveCount:indices.length / (3 * indexSize)
+                                         bytesPerIndex:indexSize];
+}
+
+static inline SCNGeometryElement *MeshTriangleElement16(NSData *indices) {
+    return MeshTriangles(indices, sizeof(uint16_t));
+}
+
+static inline SCNGeometryElement *MeshTriangleElement(NSData *indices) {
+    return MeshTriangles(indices, sizeof(uint32_t));
+}
+
+// MARK: - Wheel profiles
+
+// Visit each edge of a closed ring in order, including the seam. The caller
+// chooses winding, materials and how to join the two corresponding edges.
+static inline void MeshRingStrip(NSUInteger segments, void (NS_NOESCAPE ^edge)(NSUInteger, NSUInteger)) {
+    for (NSUInteger i = 0; i < segments; i++) edge(i, (i + 1) % segments);
+}
+
+static inline simd_float3 MeshWheelRingDirection(float angle) {
+    return (simd_float3){0, cosf(angle), sinf(angle)};
+}
+
+static inline simd_float3 MeshWheelRingPoint(float x, float radius, simd_float3 direction) {
+    simd_float3 radial = direction * radius;
+    return (simd_float3){x, radial.y, radial.z};
 }
 
 // MARK: - MeshBuilder

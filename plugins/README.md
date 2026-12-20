@@ -52,7 +52,7 @@ silently included in the default Kestrel Frontier app.
 | tracks | mesh, procedural | Arcline supplies stock and career circuit definitions and collision layers. |
 | vehicle | — | Arcline and Harbor District provide their own chassis profiles and driving forces. |
 | grid | — | Signal Breach uses grid searches for movement, reachable cells and line of sight. |
-| mesh | — | Arcline and Signal Breach share geometry buffers and triangle assembly. |
+| mesh | — | Arcline, Harbor District and Signal Breach share triangle assembly. Arcline and Harbor District also share wheel rings. |
 
 The [Makefile](../Makefile) groups implementations under `sources/` by
 package and compiles the package folders selected by each game. A package

@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/mesh/Mesh.h"
 #import <math.h>
 
 #define P(x, y, z) ((simd_float3){x, y, z})
@@ -540,18 +541,17 @@ static NSArray<NSValue *> *WheelRing(float x, float radius, int segments) {
     NSMutableArray *ring = [NSMutableArray arrayWithCapacity:segments];
     for (int i = 0; i < segments; i++) {
         float angle = i * 2 * (float)M_PI / segments;
-        [ring addObject:B(x, cosf(angle) * radius, sinf(angle) * radius)];
+        [ring addObject:BOX(MeshWheelRingPoint(x, radius, MeshWheelRingDirection(angle)))];
     }
     return ring;
 }
 // Joins two rings with the faces turned toward the axle, for the inside of a rim.
 static void Bore(CarMeshShell *shell, CarMeshSlot slot, NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
-    for (NSUInteger i = 0; i < a.count; i++) {
-        NSUInteger j = (i + 1) % a.count;
+    MeshRingStrip(a.count, ^(NSUInteger i, NSUInteger j) {
         simd_float3 p = UNBOX(a[i]), q = UNBOX(a[j]), r = UNBOX(b[j]), t = UNBOX(b[i]),
                     centre = (p + q + r + t) / 4;
         [shell quad:slot a:p b:q c:r d:t from:centre + P(0, centre.y, centre.z)];
-    }
+    });
 }
 static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint, float inboard) {
     CarMeshShell *shell = [CarMeshShell new], *brake = [CarMeshShell new];
@@ -635,15 +635,14 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
         for (int k = 0; k < bands; k++) {
             NSArray *low = WheelRing(side * width * profile[k][0], radius * profile[k][1], segments),
                     *high = WheelRing(side * width * profile[k + 1][0], radius * profile[k + 1][1], segments);
-            for (int i = 0; i < segments; i++) {
-                int j = (i + 1) % segments;
+            MeshRingStrip(segments, ^(NSUInteger i, NSUInteger j) {
                 [tyre quad:k >= bands - (lugged ? 2 : 1) ? CarMeshSlotPaint : CarMeshSlotMetal
                          a:UNBOX(low[i])
                          b:UNBOX(low[j])
                          c:UNBOX(high[j])
                          d:UNBOX(high[i])
                       from:P(0, 0, 0)];
-            }
+            });
         }
     SCNMaterial *rubber = [CarMesh rubber:nil pitch:0 around:radius],
                 *tread = lugged ? [CarMesh rubber:ProceduralTextures.tyreLugs

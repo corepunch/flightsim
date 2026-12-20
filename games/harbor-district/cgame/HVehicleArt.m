@@ -1,6 +1,7 @@
 #import "Harbor.h"
 #import <ImageIO/ImageIO.h>
 #import "../../../plugins/buildings/src/LCBuilding.h"
+#import "../../../plugins/mesh/Mesh.h"
 
 static NSString *const AmbientShader =
 @"#pragma body\n"
@@ -274,10 +275,6 @@ static SCNMaterial *SurfaceMaterial(HSurface surface, NSDictionary *textures, NS
     return m;
 }
 
-static SCNGeometryElement *Element(NSData *indices) {
-    return [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
-                                          primitiveCount:indices.length/(3*sizeof(uint16_t)) bytesPerIndex:sizeof(uint16_t)];
-}
 static void Triangle(NSMutableData *indices, uint16_t a, uint16_t b, uint16_t c) {
     uint16_t t[] = {a,b,c};
     [indices appendBytes:t length:sizeof(t)];
@@ -302,7 +299,7 @@ static void WheelRing(HWheelVertices *v, uint16_t *ring, simd_float3 *directions
         simd_float3 radial = directions[i];
         simd_float3 normal = (simd_float3){axial,0,0}+radial*(inward ? -1 : 1)*sqrtf(1-axial*axial);
         CGPoint uv = CGPointMake(64+radial.z*uvRadius*62,64-radial.y*uvRadius*62);
-        ring[i] = WheelVertex(v,(simd_float3){x,0,0}+radial*(radius*scale),normal,uv);
+        ring[i] = WheelVertex(v,MeshWheelRingPoint(x,radius*scale,radial),normal,uv);
     }
 }
 static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials) {
@@ -312,7 +309,8 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
     float h = width/2, shoulder = detail ? h*.74f : h;
     for (int i = 0; i < count; i++) {
         float a = 2*M_PI*(i+.5f)/count;
-        directions[i] = (simd_float3){0,-cosf(a),-sinf(a)};
+        simd_float3 direction = MeshWheelRingDirection(a);
+        directions[i] = (simd_float3){0,-direction.y,-direction.z};
     }
     for (int i = 0; i < count; i++) {
         uint16_t corners[4];
@@ -320,7 +318,7 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
             BOOL outside = j >= 2;
             simd_float3 radial = directions[(i+j%2)%count];
             float axial = outside ? .30f : -.23f;
-            corners[j] = WheelVertex(&vertices,(simd_float3){outside ? shoulder : -h,0,0}+radial*radius,
+            corners[j] = WheelVertex(&vertices,MeshWheelRingPoint(outside ? shoulder : -h,radius,radial),
                                      (simd_float3){axial,0,0}+radial*sqrtf(1-axial*axial),
                                      CGPointMake(outside ? 17 : 2,j%2 ? 18 : 2));
         }
@@ -338,11 +336,11 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
         WheelRing(&vertices,rings[2],directions,count,radius,h,bead,roll.x,YES,bead);
         WheelRing(&vertices,rings[3],directions,count,radius,recess,cover,slope.x,YES,.67);
         for (int r = 1; r < 4; r++) {
-            for (int i = 0; i < count; i++) {
-                int j = (i+1)%count;
-                Triangle(indices,rings[r-1][i],rings[r-1][j],rings[r][i]);
-                Triangle(indices,rings[r-1][j],rings[r][j],rings[r][i]);
-            }
+            const uint16_t *low = rings[r-1], *high = rings[r];
+            MeshRingStrip(count, ^(NSUInteger i, NSUInteger j) {
+                Triangle(indices,low[i],low[j],high[i]);
+                Triangle(indices,low[j],high[j],high[i]);
+            });
         }
     }
     for (int side = -1; side <= 1; side += 2) {
@@ -359,7 +357,7 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
     NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
                          [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
                          [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
-    NSArray *elements = @[Element(indices)];
+    NSArray *elements = @[MeshTriangleElement16(indices)];
     NSMutableArray *result = [NSMutableArray array];
     for (SCNMaterial *material in materials) {
         SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
@@ -527,8 +525,8 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         if (surface == Body && (split <= 0 || split >= (NSInteger)indices.count || split % 3)) return nil;
         split = MAX(0,MIN(split,(NSInteger)indices.count));
         if (surface == Body) {
-            result.twoTone = @[Element([indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
-                               Element([indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
+            result.twoTone = @[MeshTriangleElement16([indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
+                               MeshTriangleElement16([indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
         }
         NSMutableDictionary *groups = [NSMutableDictionary dictionary];
         NSInteger cursor = 0;
@@ -588,7 +586,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticColor
             vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(*color)]];
     }
-    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[Element(indexData)]];
+    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[MeshTriangleElement16(indexData)]];
     SCNMaterial *material = palette[name];
     if (!material) palette[name] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
     result.geometry.firstMaterial = material;
@@ -976,7 +974,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     for (int i = 0; i < 6; i++) Triangle(cap,18,12+(i+1)%6,12+i);
     SCNGeometry *geo = [SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:points count:19],
                                                          [SCNGeometrySource geometrySourceWithNormals:normals count:19]]
-                                             elements:@[Element(base),Element(cap)]];
+                                             elements:@[MeshTriangleElement16(base),MeshTriangleElement16(cap)]];
     NSMutableArray *materials = [NSMutableArray array];
     for (NSNumber *color in @[@0x24262A,@0xD50916]) {
         SCNMaterial *m = BaseMaterial();
@@ -1086,7 +1084,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
                 NSInteger panel = key.integerValue/2-1;
                 SCNNode *debris = departing[@(panel)];
                 if (panel >= 0 && HVehiclePanelLevel(panel,mounted.damage) == 7 && (lod || !debris)) continue;
-                SCNGeometry *geometry = [SCNGeometry geometryWithSources:source.geometrySources elements:@[Element(batches[key])]];
+                SCNGeometry *geometry = [SCNGeometry geometryWithSources:source.geometrySources elements:@[MeshTriangleElement16(batches[key])]];
                 geometry.name = source.name;
                 SCNMaterial *material = [(key.integerValue%2 ? source.materials.lastObject : source.firstMaterial) copy];
                 material.doubleSided = YES;

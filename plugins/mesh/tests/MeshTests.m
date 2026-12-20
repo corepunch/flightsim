@@ -1,8 +1,29 @@
 #import "../Mesh.h"
 #import <assert.h>
 
+static void CheckWheelProfile(void) {
+    simd_float3 direction = MeshWheelRingDirection(0);
+    assert(simd_equal(MeshWheelRingPoint(-0.2f, 0.4f, direction),
+                      simd_make_float3(-0.2f, 0.4f, 0)));
+    float angle = 2 * M_PI * (7 + .5f) / 16;
+    direction = MeshWheelRingDirection(angle);
+    simd_float3 point = MeshWheelRingPoint(0.2f, 0.3f, -direction);
+    assert(simd_equal(point, simd_make_float3(0.2f, -cosf(angle) * 0.3f, -sinf(angle) * 0.3f)));
+
+    __block NSUInteger edges = 0;
+    MeshRingStrip(16, ^(NSUInteger i, NSUInteger j) {
+        assert(i == edges && j == (i == 15 ? 0 : i + 1));
+        edges++;
+    });
+    assert(edges == 16);
+    const uint16_t triangle[] = {0, 1, 2};
+    SCNGeometryElement *element = MeshTriangleElement16([NSData dataWithBytes:triangle length:sizeof triangle]);
+    assert(element.primitiveCount == 1 && element.bytesPerIndex == 2);
+}
+
 int main(void) {
     @autoreleasepool {
+        CheckWheelProfile();
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
         assert(mesh.isEmpty);
         [mesh box:0 origin:simd_make_float3(1, 2, 3) basis:matrix_identity_float3x3
