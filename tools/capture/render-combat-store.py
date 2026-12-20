@@ -355,8 +355,8 @@ def compile_headline_renderer(locales, scratch):
     if not SYSTEM_HEADLINE_FONTS.keys() & set(locales):
         return None
     renderer = scratch / "render-headline"
-    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-fmodules",
-                    SCENES / "render-headline.m", "-framework", "AppKit",
+    subprocess.run(["xcrun", "clang", "-fobjc-arc", SCENES / "render-headline.m",
+                    "-framework", "Cocoa", "-framework", "CoreGraphics",
                     "-framework", "ImageIO", "-framework", "CoreText", "-o", renderer], check=True)
     return renderer
 

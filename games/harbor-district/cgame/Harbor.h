@@ -75,7 +75,7 @@ NSURL *HDataDirectory(void);
 @property(nonatomic) simd_float2 halfSize, hinge;
 @property(nonatomic) simd_float3 seat;
 - (simd_float3)center:(int)index;
-+ (instancetype)sedan NS_SWIFT_NAME(sedanModel());
++ (instancetype)sedan;
 + (nullable NSArray<HCarModel *> *)lineupIn:(NSURL *)directory error:(NSError **)error;
 + (nullable NSArray<HCarModel *> *)busesIn:(NSURL *)directory error:(NSError **)error;
 @end
@@ -195,7 +195,7 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) float metresPerSecond;
 @property(nonatomic, readonly) NSInteger strides;
 @property(nonatomic, readonly) double leftStance;
-- (double)offsetForPhase:(double)phase duration:(double)duration NS_SWIFT_NAME(offset(phase:duration:));
+- (double)offsetForPhase:(double)phase duration:(double)duration;
 @end
 
 @interface HMotionSet : NSObject
@@ -203,14 +203,13 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) HMovement *walk;
 @property(nonatomic, readonly) HMovement *run;
 - (nullable HMovement *)movement:(NSString *)slot;
-- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate
-    NS_SWIFT_NAME(slot(gait:speed:scale:rate:));
+- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate;
 @end
 
 @interface HMotionLibrary : NSObject
 @property(nonatomic, readonly) NSString *jump;
-+ (nullable instancetype)load:(NSURL *)directory error:(NSError **)error NS_SWIFT_NAME(load(from:));
-+ (nullable instancetype)decode:(NSData *)data error:(NSError **)error NS_SWIFT_NAME(decode(_:));
++ (nullable instancetype)load:(NSURL *)directory error:(NSError **)error;
++ (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
 - (HMotionSet *)motions:(NSString *)appearance;
 @end
 
@@ -220,18 +219,18 @@ static const float HSwingContact = 0.14f, HSwingDuration = 0.39f;
 HGait HGaitForSpeed(HGait gait, float speed);
 
 @interface HPerson (Behavior)
-- (void)enter:(HActivity)activity vehicle:(nullable NSString *)vehicle at:(simd_float2)point NS_SWIFT_NAME(enter(_:vehicle:at:));
+- (void)enter:(HActivity)activity vehicle:(nullable NSString *)vehicle at:(simd_float2)point;
 - (void)advanceJump:(BOOL)pressed dt:(float)dt;
-- (void)startPatrol:(HPatrol *)path NS_SWIFT_NAME(startPatrol(_:));
+- (void)startPatrol:(HPatrol *)path;
 - (void)turnToward:(float)target dt:(float)dt;
 - (void)react:(HReaction)reaction;
-- (BOOL)advanceReaction:(float)dt facing:(simd_float2)point NS_SWIFT_NAME(advanceReaction(dt:facing:));
-- (void)followObjective:(float)dt time:(float)time NS_SWIFT_NAME(followObjective(dt:time:));
-- (void)update:(float)dt near:(HPerson *)player time:(float)time NS_SWIFT_NAME(update(dt:near:time:));
+- (BOOL)advanceReaction:(float)dt facing:(simd_float2)point;
+- (void)followObjective:(float)dt time:(float)time;
+- (void)update:(float)dt near:(HPerson *)player time:(float)time;
 - (float)jumpHeight;
 - (float)jumpProgress;
 - (float)swingExtension;
-- (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position NS_SWIFT_NAME(visible(from:height:position:));
+- (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position;
 @end
 
 // MARK: - Physics
@@ -393,21 +392,18 @@ typedef struct { bool flash, photoTaken; } HEffects;
 // the gameplay lens, final camera pose and world-space mission markers.
 @interface HGuidance : NSObject
 - (instancetype)initWithCamera:(SCNNode *)camera parent:(SCNNode *)parent;
-- (void)aimFrom:(simd_float3)eye target:(simd_float3)target floor:(float)floor fieldOfView:(float)fov
-    NS_SWIFT_NAME(aim(from:target:floor:fieldOfView:));
+- (void)aimFrom:(simd_float3)eye target:(simd_float3)target floor:(float)floor fieldOfView:(float)fov;
 - (void)updateMarkers:(float)dt actor:(simd_float3)actor hasActor:(BOOL)hasActor
-                 zone:(simd_float3)zone hasZone:(BOOL)hasZone
-    NS_SWIFT_NAME(updateMarkers(_:actor:hasActor:zone:hasZone:));
+                 zone:(simd_float3)zone hasZone:(BOOL)hasZone;
 @end
 
 // MARK: - People
 
 @interface HSkinnedPerson : NSObject
 @property(nonatomic, readonly) SCNNode *node, *skeleton;
-+ (nullable instancetype)make:(NSString *)appearance NS_SWIFT_NAME(make(_:));
++ (nullable instancetype)make:(NSString *)appearance;
 - (void)setVisible:(BOOL)visible;
-- (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt
-    NS_SWIFT_NAME(apply(_:driverTake:progress:dt:));
+- (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt;
 @end
 
 // MARK: - VehicleArt
@@ -433,17 +429,17 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @property(nonatomic, readonly) float radius, wheelbase, wheelWidth;
 @property(nonatomic, readonly) NSInteger nearTrim, farTrim;
 @property(nonatomic, readonly) HVehicleFloorPan floorPan;
-- (nullable instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error NS_SWIFT_NAME(init(modelURL:materials:));
-- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish NS_SWIFT_NAME(mount(on:finish:));
-- (HVehicleMounted *)mountOn:(SCNNode *)root paint:(uint32_t)paint disc:(NSInteger)disc livery:(NSInteger)livery wear:(NSInteger)wear NS_SWIFT_NAME(mount(on:paint:disc:livery:wear:));
-- (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^ _Nullable)(HVehiclePanel, SCNNode *))departing NS_SWIFT_NAME(setDamage(_:model:on:departing:));
-- (void)setOpening:(float)fraction forPanel:(HVehiclePanel)panel on:(HVehicleMounted *)mounted NS_SWIFT_NAME(setOpening(_:for:on:));
+- (nullable instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error;
+- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish;
+- (HVehicleMounted *)mountOn:(SCNNode *)root paint:(uint32_t)paint disc:(NSInteger)disc livery:(NSInteger)livery wear:(NSInteger)wear;
+- (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^ _Nullable)(HVehiclePanel, SCNNode *))departing;
+- (void)setOpening:(float)fraction forPanel:(HVehiclePanel)panel on:(HVehicleMounted *)mounted;
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint;
 @end
 
 @interface HVehicleArtLibrary : NSObject
 - (HVehicleArt *)required:(HCarModel *)model;
-- (nullable HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error NS_SWIFT_NAME(load(directory:profile:));
+- (nullable HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error;
 @end
 
 // MARK: - VehicleDamage
@@ -480,12 +476,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @property(nonatomic, readonly) SCNScene *scene;
 @property(nonatomic, readonly) SCNNode *camera;
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene
-    NS_SWIFT_NAME(init(world:scene:camera:parent:worldScene:));
-- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport NS_SWIFT_NAME(update(world:dt:viewport:));
-- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose
-    NS_SWIFT_NAME(update(world:dt:viewport:cameraPose:));
-- (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world NS_SWIFT_NAME(followEye(_:world:));
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport;
+- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
+- (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world;
 @end
 
 // MARK: - HUD
@@ -499,8 +493,7 @@ typedef struct {
 
 @interface HHUD : SKScene
 - (instancetype)initWithChart:(nullable CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
-- (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt
-    NS_SWIFT_NAME(update(_:message:prompt:));
+- (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt;
 - (void)shutter;
 @end
 

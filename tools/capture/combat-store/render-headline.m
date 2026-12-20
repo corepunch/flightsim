@@ -1,43 +1,63 @@
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
-#import <Foundation/Foundation.h>
+
+// Core Text shapes contextual glyphs and bidirectional text before we measure the ink.
+static CGImageRef CreateHeadline(NSFont *font, NSString *text) {
+    NSAttributedString *title = [[NSAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName: font, NSForegroundColorAttributeName: NSColor.whiteColor
+    }];
+    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)title);
+    CGRect bounds = CGRectIntegral(CTLineGetBoundsWithOptions(line, kCTLineBoundsUseGlyphPathBounds));
+    if (CGRectIsEmpty(bounds) || CGRectIsInfinite(bounds)) {
+        CFRelease(line);
+        return NULL;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, (size_t)bounds.size.width + 4, (size_t)bounds.size.height + 4,
+                                                 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    CGImageRef image = NULL;
+    if (context) {
+        CGContextSetTextPosition(context, 2 - bounds.origin.x, 2 - bounds.origin.y);
+        CTLineDraw(line, context);
+        image = CGBitmapContextCreateImage(context);
+        CGContextRelease(context);
+    }
+    CFRelease(line);
+    return image;
+}
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc != 4) {
-            fprintf(stderr, "Usage: render-headline FONT SIZE TEXT\n");
-            return 2;
-        }
         char *end = NULL;
-        double size = strtod(argv[2], &end);
-        if (end == argv[2] || *end != '\0' || size <= 0) {
-            fprintf(stderr, "Invalid font size\n");
+        double size = argc == 4 ? strtod(argv[2], &end) : 0;
+        if (!end || *end || !isfinite(size) || size <= 0) {
+            fprintf(stderr, "Usage: render-headline FONT SIZE TEXT\n");
             return 2;
         }
         NSString *name = [NSString stringWithUTF8String:argv[1]];
         NSString *text = [NSString stringWithUTF8String:argv[3]];
+        if (!name || !text) return 2;
         NSFont *font = [NSFont fontWithName:name size:size] ?: [NSFont systemFontOfSize:size weight:NSFontWeightHeavy];
-        NSAttributedString *attributed = [[NSAttributedString alloc] initWithString:text attributes:@{
-            (__bridge NSAttributedStringKey)kCTFontAttributeName: font,
-            (__bridge NSAttributedStringKey)kCTForegroundColorAttributeName: (__bridge id)NSColor.whiteColor.CGColor
-        }];
-        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)attributed);
-        CGRect bounds = CGRectIntegral(CTLineGetBoundsWithOptions(line, kCTLineBoundsUseGlyphPathBounds));
-        size_t width = (size_t)CGRectGetWidth(bounds) + 4, height = (size_t)CGRectGetHeight(bounds) + 4;
-        if (!width || !height) { CFRelease(line); fprintf(stderr, "Could not measure the headline\n"); return 1; }
-        CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 0, CGColorSpaceCreateDeviceRGB(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-        if (!context) { CFRelease(line); fprintf(stderr, "Could not create the headline image\n"); return 1; }
-        CGContextSetTextPosition(context, 2 - CGRectGetMinX(bounds), 2 - CGRectGetMinY(bounds));
-        CTLineDraw(line, context);
-        CGImageRef image = CGBitmapContextCreateImage(context);
-        CFMutableDataRef data = CFDataCreateMutable(kCFAllocatorDefault, 0);
-        CGImageDestinationRef dest = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
-        BOOL ok = image && dest;
-        if (ok) { CGImageDestinationAddImage(dest, image, NULL); ok = CGImageDestinationFinalize(dest); }
-        if (ok) fwrite(CFDataGetBytePtr(data), 1, CFDataGetLength(data), stdout);
-        if (dest) CFRelease(dest); if (data) CFRelease(data); if (image) CGImageRelease(image);
-        CGContextRelease(context); CFRelease(line);
-        return ok ? 0 : 1;
+        CGImageRef image = CreateHeadline(font, text);
+        if (!image) {
+            fprintf(stderr, "Could not measure the headline\n");
+            return 1;
+        }
+        NSMutableData *png = [NSMutableData data];
+        CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, CFSTR("public.png"), 1, NULL);
+        BOOL ok = NO;
+        if (dest) {
+            CGImageDestinationAddImage(dest, image, NULL);
+            ok = CGImageDestinationFinalize(dest);
+            CFRelease(dest);
+        }
+        CGImageRelease(image);
+        if (!ok) {
+            fprintf(stderr, "Could not encode the headline image\n");
+            return 1;
+        }
+        return fwrite(png.bytes, 1, png.length, stdout) == png.length && fflush(stdout) == 0 ? 0 : 1;
     }
 }

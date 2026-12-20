@@ -241,7 +241,7 @@ typedef struct {
 
 /// The same measured photograph drives wall cuts, damage and materials.
 @interface LCPhotoRecord : NSObject
-+ (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path NS_SWIFT_NAME(records(in:));
++ (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path;
 - (instancetype)initWithRecord:(LCPhotoRecord *)record;
 @property (nonatomic, readonly, copy) NSString *path;
 @property (nonatomic, readonly, copy) NSString *name;
@@ -438,7 +438,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface LCRollingShutter : NSObject
 @property(nonatomic, readonly) SCNNode *node;
 - (instancetype)initWithNode:(SCNNode *)node height:(float)height;
-- (void)setOpen:(float)fraction NS_SWIFT_NAME(setOpen(_:));
+- (void)setOpen:(float)fraction;
 @end
 NS_ASSUME_NONNULL_END
 
