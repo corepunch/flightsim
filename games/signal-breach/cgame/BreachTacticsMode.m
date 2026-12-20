@@ -30,8 +30,26 @@ static SCNMaterial *Highlight(uint32_t color) {
 }
 // MARK: - Deck markers
 
-// Local +Z is the actor's forward axis. The point grows out of the rim,
-// so its base follows the same circle at every camera angle.
+static SCNNode *DeckMarker(const SCNVector3 *vertices,int vertexCount,const uint16_t *indices,
+                           int triangleCount,uint32_t color,NSInteger order) {
+    SCNGeometrySource *source=[SCNGeometrySource geometrySourceWithVertices:vertices count:vertexCount];
+    NSData *data=[NSData dataWithBytes:indices length:3*triangleCount*sizeof(*indices)];
+    SCNGeometryElement *element=[SCNGeometryElement geometryElementWithData:data
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:triangleCount bytesPerIndex:sizeof(*indices)];
+    SCNGeometry *geometry=[SCNGeometry geometryWithSources:@[source] elements:@[element]];
+    SCNMaterial *material=Highlight(color);
+    // Hold feedback must clear the finger and remain visible through scenery.
+    if (order) {
+        material.readsFromDepthBuffer=NO;
+        material.writesToDepthBuffer=NO;
+    }
+    geometry.firstMaterial=material;
+    SCNNode *node=[SCNNode nodeWithGeometry:geometry];
+    node.castsShadow=NO;
+    node.renderingOrder=order;
+    return node;
+}
+
 enum { HoldSegments=64 };
 static SCNNode *DeckArc(float inner,float outer,float tip,float degrees,uint32_t color,NSInteger order) {
     const int segments=degrees==360 ? HoldSegments : 16;
@@ -48,28 +66,26 @@ static SCNNode *DeckArc(float inner,float outer,float tip,float degrees,uint32_t
         const uint16_t pair[]={a,a+2,a+1,a+2,a+3,a+1};
         memcpy(&indices[6*i],pair,sizeof pair);
     }
-    SCNGeometrySource *source=[SCNGeometrySource geometrySourceWithVertices:vertices count:2*(segments+1)];
-    NSData *data=[NSData dataWithBytes:indices length:6*segments*sizeof(*indices)];
-    SCNGeometryElement *element=[SCNGeometryElement geometryElementWithData:data
-        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:2*segments bytesPerIndex:sizeof(*indices)];
-    SCNGeometry *geometry=[SCNGeometry geometryWithSources:@[source] elements:@[element]];
-    SCNMaterial *material=Highlight(color);
-    // Hold feedback must clear the finger and remain visible through scenery.
-    if (order) {
-        material.readsFromDepthBuffer=NO;
-        material.writesToDepthBuffer=NO;
-    }
-    geometry.firstMaterial=material;
-    SCNNode *node=[SCNNode nodeWithGeometry:geometry];
-    node.castsShadow=NO;
-    node.renderingOrder=order;
-    return node;
+    return DeckMarker(vertices,2*(segments+1),indices,2*segments,color,order);
 }
 
 static SCNNode *FacingPointer(SCNTorus *ring,uint32_t color) {
-    const float gap=4*ring.pipeRadius; // Two full strokes beyond the outer edge.
-    const float inner=ring.ringRadius+ring.pipeRadius+gap;
-    return DeckArc(inner,inner+.13f,.22f,60,color,0);
+    // A single tip on local +Z, with the base curved along the outside of the ring.
+    const float gap=1.5f*ring.pipeRadius;
+    const float radius=ring.ringRadius+ring.pipeRadius+gap;
+    enum { segments=8 };
+    SCNVector3 vertices[segments+2];
+    uint16_t indices[3*segments];
+    vertices[0]=SCNVector3Make(0,0,radius+.18f);
+    for (int i=0;i<=segments;i++) {
+        const float angle=(.5f-(float)i/segments)*36.f*M_PI/180;
+        vertices[i+1]=SCNVector3Make(radius*sinf(angle),0,radius*cosf(angle));
+        if (i==segments) break;
+        indices[3*i]=0;
+        indices[3*i+1]=i+1;
+        indices[3*i+2]=i+2;
+    }
+    return DeckMarker(vertices,segments+2,indices,segments,color,0);
 }
 
 static BOOL PointerInside(CGPoint at) { return at.x>=0 && at.x<=1 && at.y>=0 && at.y<=1; }
