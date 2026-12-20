@@ -50,9 +50,83 @@ static BOOL resultsEqual(NSArray<NetResult *> *a, NSArray<NetResult *> *b) {
     }
     return YES;
 }
+@interface RaceDatagramCapture : NSObject <DatagramLink>
+@property (nonatomic, readonly) NSMutableArray<NSData *> *packets;
+@end
+
+@implementation RaceDatagramCapture
+- (instancetype)init {
+    if ((self = [super init])) _packets = [NSMutableArray array];
+    return self;
+}
+- (void)send:(NSData *)packet { [_packets addObject:packet]; }
+- (void)close {}
+@end
+
+static void checkChannelReliability(void) {
+    RaceDatagramCapture *wire = [RaceDatagramCapture new];
+    RaceNetChannel *host[2], *client[2];
+    for (NSUInteger i = 0; i < 2; i++) {
+        host[i] = [[RaceNetChannel alloc] initWithLink:wire];
+        client[i] = [[RaceNetChannel alloc] initWithLink:wire];
+    }
+    NSData *empty = [NSData data];
+    NSData *reliable = [NSMutableData dataWithLength:400];
+    NSData *update = [@"pose" dataUsingEncoding:NSUTF8StringEncoding];
+    [host[0] queueReliable:reliable];
+    NSUInteger first = wire.packets.count;
+    [host[0] transmit:empty];
+    check(wire.packets.count - first == 1, @"one datagram lost on the first link");
+
+    // The other client receives and acknowledges its own reliable block while the first link is losing packets.
+    [host[1] queueReliable:update];
+    [host[1] transmit:empty];
+    check([[client[1] process:wire.packets.lastObject] isEqualToData:update], @"second client receives its own block");
+    check([client[1] process:wire.packets.lastObject] == nil, @"second client discards a duplicate");
+    [client[1] transmit:empty];
+    [host[1] process:wire.packets.lastObject];
+    check(!host[1].hasPendingReliable && host[0].hasPendingReliable, @"acknowledgments stay on their own link");
+
+    for (NSUInteger i = 0; i < 2; i++) {
+        [host[0] transmit:update];
+        check([[client[0] process:wire.packets.lastObject] isEqualToData:update], @"later updates arrive without reliable data");
+        [client[0] transmit:empty];
+        [host[0] process:wire.packets.lastObject];
+    }
+    NSUInteger retryStart = wire.packets.count;
+    [host[0] transmit:empty];
+    NSArray<NSData *> *retry = [wire.packets subarrayWithRange:NSMakeRange(retryStart, wire.packets.count - retryStart)];
+    NSData *decoded = nil;
+    for (NSData *packet in retry) {
+        check(decoded == nil, @"reliable payload completes only once");
+        decoded = [client[0] process:packet];
+    }
+    check([decoded isEqualToData:reliable], @"first client receives the retried reliable data");
+    for (NSData *packet in retry) {
+        check([client[0] process:packet] == nil, @"first client drops the repeated datagram");
+    }
+    [client[0] transmit:empty];
+    [host[0] process:wire.packets.lastObject];
+    check(!host[0].hasPendingReliable, @"the retry is acknowledged");
+
+    host[0] = [[RaceNetChannel alloc] initWithLink:wire];
+    client[0] = [[RaceNetChannel alloc] initWithLink:wire];
+    [host[0] queueReliable:update];
+    [host[0] transmit:empty];
+    check([[client[0] process:wire.packets.lastObject] isEqualToData:update], @"fresh channels deliver after reconnect");
+    check(client[0].incomingSequence == 1 && client[1].incomingSequence == 1, @"reconnect starts at one without touching the other link");
+    [client[0] transmit:empty];
+    [host[0] process:wire.packets.lastObject];
+    check(!host[0].hasPendingReliable, @"reconnected link acknowledges its first block");
+    [host[1] transmit:update];
+    check([[client[1] process:wire.packets.lastObject] isEqualToData:update] && client[1].incomingSequence == 2,
+         @"second client continues on its original sequence");
+}
+
 int main(void) {
     @autoreleasepool {
         setvbuf(stdout, NULL, _IONBF, 0);
+        checkChannelReliability();
         NetCarState before = NetCarStateMake();
         before.position = (simd_float3){70, -2, 0};
         NetCarState after = before;
@@ -392,6 +466,14 @@ int main(void) {
         printf("     Bonjour advertised: %s, browsed: %s (not asserted)\n",
                server.isAdvertised ? "true" : "false", bonjour ? "true" : "false");
         [browser stop];
+        RaceClient *rejoined = [RaceClient joinHost:@"127.0.0.1"
+                                               port:server.port
+                                               name:@"Guest One"
+                                            loadout:bigLoadout];
+        check(waitFor(2, ^BOOL {
+            return rejoined.localID && host.cars.count == 4 && g2.cars.count == 4 && rejoined.cars.count == 4;
+        }), @"returning guest reconnects and sees the synchronized roster");
+        [rejoined leave];
         [host leave];
         BOOL disconnected = waitFor(3, ^BOOL { return g2Reason != nil; });
         check(disconnected,

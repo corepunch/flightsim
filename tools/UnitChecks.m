@@ -811,6 +811,66 @@ static void CheckTransportFragments(void) {
     CHECK([decoded isEqualToData:payload]);
 }
 
+static void CheckTransportReliability(void) {
+    DatagramCapture *wire = [DatagramCapture new];
+    NetChannel *host[2], *client[2];
+    for (NSUInteger i = 0; i < 2; i++) {
+        host[i] = [[NetChannel alloc] initWithTransport:wire address:[NetAddress peer:@"test"]];
+        client[i] = [[NetChannel alloc] initWithTransport:wire address:[NetAddress peer:@"test"]];
+    }
+    NSData *reliable = [NSMutableData dataWithLength:2 * wire.fragmentSize];
+    NSData *update = [@"pose" dataUsingEncoding:NSUTF8StringEncoding];
+    [host[0] queueReliable:reliable];
+    NSUInteger first = wire.packets.count;
+    [host[0] transmit:nil];
+    CHECK(wire.packets.count - first == 3);
+    CHECK([client[0] process:wire.packets[first]] == nil);
+    CHECK([client[0] process:wire.packets[first + 2]] == nil);
+
+    // The other client receives and acknowledges its own reliable block while the first link is losing packets.
+    [host[1] queueReliable:update];
+    [host[1] transmit:nil];
+    CHECK([[client[1] process:wire.packets.lastObject] isEqualToData:update]);
+    CHECK([client[1] process:wire.packets.lastObject] == nil);
+    [client[1] transmit:nil];
+    [host[1] process:wire.packets.lastObject];
+    CHECK(!host[1].hasPendingReliable && host[0].hasPendingReliable);
+
+    for (NSUInteger i = 0; i < 2; i++) {
+        [host[0] transmit:update];
+        CHECK([[client[0] process:wire.packets.lastObject] isEqualToData:update]);
+        [client[0] transmit:nil];
+        [host[0] process:wire.packets.lastObject];
+    }
+    NSUInteger retryStart = wire.packets.count;
+    [host[0] transmit:nil];
+    NSArray<NSData *> *retry = [wire.packets subarrayWithRange:NSMakeRange(retryStart, wire.packets.count - retryStart)];
+    NSData *decoded = nil;
+    for (NSData *packet in retry) {
+        CHECK(decoded == nil);
+        decoded = [client[0] process:packet];
+    }
+    CHECK([decoded isEqualToData:reliable]);
+    for (NSData *packet in retry) {
+        CHECK([client[0] process:packet] == nil);
+    }
+    [client[0] transmit:nil];
+    [host[0] process:wire.packets.lastObject];
+    CHECK(!host[0].hasPendingReliable);
+
+    host[0] = [[NetChannel alloc] initWithTransport:wire address:[NetAddress peer:@"test"]];
+    client[0] = [[NetChannel alloc] initWithTransport:wire address:[NetAddress peer:@"test"]];
+    [host[0] queueReliable:update];
+    [host[0] transmit:nil];
+    CHECK([[client[0] process:wire.packets.lastObject] isEqualToData:update]);
+    CHECK(client[0].incomingSequence == 1 && client[1].incomingSequence == 1);
+    [client[0] transmit:nil];
+    [host[0] process:wire.packets.lastObject];
+    CHECK(!host[0].hasPendingReliable);
+    [host[1] transmit:update];
+    CHECK([[client[1] process:wire.packets.lastObject] isEqualToData:update] && client[1].incomingSequence == 2);
+}
+
 static EntityState Entity(uint16_t number, float x) {
     EntityState e = {0};
     e.number = number;
@@ -2378,6 +2438,7 @@ int main(void) {
         CheckShipWeapons();
         CheckAimAssist();
         CheckTransportFragments();
+        CheckTransportReliability();
         CheckEntityDeltas();
         CheckPlayerState();
         CheckEventsAndCommands();

@@ -118,7 +118,7 @@ headers only).
 | `app/` | `Host` drives the frame loop and platform views. `CampaignHost` owns menus, loading, missions and Game Center. [CampaignLaunch](sources/app/CampaignLaunch.m) handles the dedicated server and UI preview on macOS. |
 | `server/` | Hosts the game module through `GameImport`/`GameExport`, ticks it at `TICK_RATE` (30 Hz) and sends delta-compressed snapshots. `GameLoader` picks the game (`fs_game`) and finds its module. |
 | `client/` | `Client`: connection, snapshots, interpolation, prediction of the player's ship. `ClientView`: turns a frame into renderer calls and fills the HUD. Never imports SceneKit. |
-| `net/` | `NetChannel` (sequencing, reliable fragments), `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
+| `net/` | [Packet core](sources/net/packet-core/DatagramHeader.h) shares sequence, acknowledgement and reliable retry state with Arcline. `NetChannel` handles flight fragmentation, `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). [Refresh.h](sources/refresh/Refresh.h) defines the HUD and cockpit frame contracts. No renderer types cross it. |
 | `world/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
 | `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |

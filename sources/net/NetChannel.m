@@ -6,10 +6,7 @@
 #define MAX_RELIABLE 4000           // one reliable block
 
 @implementation NetChannel {
-    uint32_t _reliableSequence;             // bit: toggles for each new reliable block
-    uint32_t _lastReliableSequence;         // outgoing sequence after the block was last sent
-    uint32_t _incomingReliableAcknowledged; // bit
-    uint32_t _incomingReliableSequence;     // bit
+    DatagramChannelState _sequence;
     NSMutableData *_reliable;               // in flight
     NSMutableArray<NSData *> *_pending;     // queued behind it
 
@@ -24,7 +21,7 @@
         NSUInteger size = [transport respondsToSelector:@selector(fragmentSize)] ? transport.fragmentSize : 0;
         _fragmentSize = size ?: FRAGMENT_SIZE;
         _address = address;
-        _outgoingSequence = 1;
+        _sequence = DatagramChannelInitialState();
         _reliable = [NSMutableData data];
         _pending = [NSMutableArray array];
         _fragments = [NSMutableData data];
@@ -33,38 +30,29 @@
     return self;
 }
 
+- (uint32_t)outgoingSequence { return _sequence.outgoingSequence; }
+- (uint32_t)incomingSequence { return _sequence.incomingSequence; }
+- (uint32_t)incomingAcknowledged { return _sequence.incomingAcknowledged; }
+- (NSUInteger)droppedPackets { return _sequence.droppedPackets; }
+
 - (BOOL)hasPendingReliable { return _reliable.length > 0 || _pending.count > 0; }
 
 - (void)queueReliable:(NSData *)message {
-    if (message.length) [_pending addObject:[message copy]];
+    DatagramQueueReliable(_pending, message);
 }
 
 - (void)transmit:(NSData *)unreliable {
-    // Resend the reliable block if the other side has acknowledged a packet
-    // sent after it without flipping the reliable bit: it was lost.
-    BOOL sendReliable = (_incomingAcknowledged > _lastReliableSequence && _incomingReliableAcknowledged != _reliableSequence);
-    if (!_reliable.length && _pending.count) {
-        while (_pending.count && (!_reliable.length || _reliable.length + _pending[0].length <= MAX_RELIABLE)) {
-            [_reliable appendData:_pending[0]];
-            [_pending removeObjectAtIndex:0];
-        }
-        _reliableSequence ^= 1;
-        sendReliable = YES;
-    }
-
-    uint32_t seq = _outgoingSequence++;
-    uint32_t w2 = DatagramSequenceWord(_incomingSequence, _incomingReliableSequence, false);
+    BOOL newReliable = DatagramPrepareReliable(_reliable, _pending, MAX_RELIABLE);
+    DatagramHeader header = DatagramChannelTransmit(&_sequence, newReliable);
+    uint32_t w2 = DatagramSequenceWord(header.acknowledged, header.reliableAcknowledged, false);
     NSMutableData *payload = [NSMutableData data];
-    if (sendReliable) {
-        [payload appendData:_reliable];
-        _lastReliableSequence = _outgoingSequence;
-    }
+    if (header.reliable) [payload appendData:_reliable];
     if (unreliable) [payload appendData:unreliable];
     _lastSent = CACurrentMediaTime();
 
     if (payload.length <= _fragmentSize) {
         MsgWriter *w = [MsgWriter new];
-        [w u32:DatagramSequenceWord(seq, sendReliable, false)];
+        [w u32:DatagramSequenceWord(header.sequence, header.reliable, false)];
         [w u32:w2];
         [w bytes:payload];
         [_transport send:w.data to:_address];
@@ -77,7 +65,7 @@
     for (NSUInteger start = 0;; start += _fragmentSize) {
         NSUInteger len = MIN(_fragmentSize, payload.length - start);
         MsgWriter *w = [MsgWriter new];
-        [w u32:DatagramSequenceWord(seq, sendReliable, true)];
+        [w u32:DatagramSequenceWord(header.sequence, header.reliable, true)];
         [w u32:w2];
         [w u16:(uint16_t)(start / _fragmentSize)];
         [w u16:(uint16_t)len];
@@ -114,13 +102,8 @@
         payload = [r rest];
     }
 
-    if (seq <= _incomingSequence) return nil;   // duplicate or out of order
-    _droppedPackets += seq - _incomingSequence - 1;
-    if (header.reliableAcknowledged == _reliableSequence) _reliable.length = 0;   // our block arrived
-    _incomingSequence = seq;
-    _incomingAcknowledged = header.acknowledged;
-    _incomingReliableAcknowledged = header.reliableAcknowledged;
-    if (header.reliable) _incomingReliableSequence ^= 1;
+    if (!DatagramChannelReceive(&_sequence, header)) return nil;
+    if (DatagramChannelReliableAcknowledged(&_sequence)) _reliable.length = 0;
     _lastReceived = CACurrentMediaTime();
     return payload;
 }

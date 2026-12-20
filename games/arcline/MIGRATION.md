@@ -28,10 +28,10 @@ transaction IDs are preserved; Arcline does not offer real-money purchases.
 
 | Shared now | Game-specific |
 | --- | --- |
-| `sources/net/packet-core`: the Quake-style 30-bit sequence and ack envelope, its reliable and fragment flags, and the connectionless marker. Used by both native channels. | FlightSim's transport and fragmented authoritative snapshots, and Racing's Network.framework socket layer and relayed car poses. Their payloads, protocol versions, lobby discovery and sessions are **not** interchangeable. |
+| `sources/net/packet-core`: the Quake-style 30-bit sequence and ack envelope, reliable batching, acknowledgement tracking, retries, fragment flags and the connectionless marker. | FlightSim's transport and fragmented authoritative snapshots, and Racing's Network.framework socket layer and relayed car poses. Their payloads, protocol versions, lobby discovery and sessions are **not** interchangeable. |
 | The [vehicle plugin](../../plugins/vehicle/Vehicle.h) builds chassis and suspension and applies controls to each wheel. | Arcline chooses the car profile, steering model, track recovery and tire forces. |
 | The [tracks plugin](../../plugins/tracks/Tracks.h) samples seeded circuits and uses [mesh](../../plugins/mesh/Mesh.h) for road and city geometry. | [TrackLibrary](cgame/track/TrackLibrary.m) chooses stock and career circuits. Arcline supplies the collision layers and car finishes. |
-| The engine owns controller discovery, audio session handling and [screen parsing](../../sources/common/ScreenTree.m). | Arcline owns touch controls, racing sounds and the UIKit renderer, including showroom cards and HUD views. |
+| The engine owns controller discovery, the virtual controller lifecycle, audio session handling and [screen parsing and layout](../../sources/common/ScreenTree.m). | Arcline owns touch mappings, activation and retry policy, racing sounds and the UIKit renderer, including showroom cards and HUD views. |
 
 ## Engine integration
 
@@ -48,10 +48,9 @@ the `Racing.app` path and bundle identifier used by existing install and archive
 
 ## Next seams
 
-1. Keep the common packet envelope stable. Factor sequence/reliability state,
-   clock and link interfaces only after host + two-client tests cover loss,
-   reconnect and duplicate traffic for both protocols. The message serializers,
-   replication models and fragmentation remain separate until then.
+1. Keep the packet envelope stable. Both channel suites exercise loss, duplicate
+   traffic and reconnection with two peers. Leave clocks, link interfaces,
+   serializers, replication and fragmentation with their respective adapters.
 2. Arcline's renderer draws the language's `Toolbar`, `Readout`, `Grid`,
    `UniformGrid`, `Menu` and `View` nodes; its loader rejects `List` and
    `Report`, which only FlightSim draws. Give `ScreenTreeView` rows and report
