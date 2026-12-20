@@ -13,6 +13,7 @@
 #import "car/Car.h"
 #import "economy/Economy.h"
 #import "track/Track.h"
+#import "../../../plugins/tracks/render/TrackRender.h"
 #import "input/Input.h"
 #import "game/Game.h"
 #import "ui/UI.h"

@@ -2,6 +2,7 @@
 
 #import <Foundation/Foundation.h>
 #import <simd/simd.h>
+#import "../procedural/Procedural.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -200,31 +201,5 @@ extern const float TrackSectionsBendCurvature;
 extern const float TrackMeshBuilderBarrierOffset, TrackMeshBuilderKeelDepth, TrackMeshBuilderShoulder;
 // Top of the guardrail in track-local coordinates, measured from the deck edge.
 extern const float TrackRailInnerOffset, TrackRailOuterOffset, TrackRailHeight;
-
-// MARK: - SplitMix64
-// A deterministic 64-bit random number generator.
-typedef struct {
-    uint64_t state;
-} SplitMix64;
-SplitMix64 SplitMix64Make(uint64_t seed);
-uint64_t SplitMix64Next(SplitMix64 *rng);
-float SplitMix64Float(SplitMix64 *rng, float minimum, float maximum);
-
-// MARK: - Noise2D
-// Seeded 2-D gradient noise with optional lattice wrapping for tileable textures.
-typedef struct {
-    float f1, f2;
-    NSInteger id;
-} Noise2DCellular;
-@interface Noise2D : NSObject
-- (instancetype)initWithSeed:(uint64_t)seed;
-- (NSInteger)hash:(NSInteger)x y:(NSInteger)y;
-- (float)noise:(float)x y:(float)y period:(NSInteger)period;
-- (float)fbm:(float)x y:(float)y octaves:(NSInteger)octaves period:(NSInteger)period gain:(float)gain;
-- (float)ridged:(float)x y:(float)y octaves:(NSInteger)octaves period:(NSInteger)period;
-- (Noise2DCellular)cellular:(float)x y:(float)y cells:(NSInteger)cells;
-@end
-float smoothstep(float e0, float e1, float x);
-float mix(float a, float b, float t);
 
 NS_ASSUME_NONNULL_END

@@ -74,9 +74,10 @@ Libraries contribute build inputs without a startup hook.
 | [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
 | [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [Objective-C survey and presentation APIs](plugins/city/native/CityNative.h). |
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
+| [procedural](plugins/procedural/package.json) | — | [Procedural.h](plugins/procedural/Procedural.h) supplies seeded noise, texture baking, material channels and lettering on Apple platforms. |
 | [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances animation phase and solves paired foot placement from a supplied stance. |
 | [vehicle-damage](plugins/vehicle-damage/package.json) | — | [VehicleDamage.h](plugins/vehicle-damage/VehicleDamage.h) deforms panels, generates impact marks and animates detached parts from a vehicle profile. |
-| [tracks](plugins/tracks/package.json) | mesh | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
+| [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
 | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls. |
 | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
 | [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry and collision meshes from vertex and index buffers. |

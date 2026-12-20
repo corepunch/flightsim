@@ -1,7 +1,7 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion
-check: mesh vehicle tracks grid vehicle-damage locomotion
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion procedural
+check: mesh vehicle tracks grid vehicle-damage locomotion procedural
 
 mesh: $(out)/MeshTests
 	@$<
@@ -13,7 +13,7 @@ $(out)/VehicleTests: plugins/vehicle/tests/VehicleTests.m plugins/vehicle/Vehicl
 
 tracks: $(out)/TracksTests
 	@$<
-$(out)/TracksTests: plugins/tracks/tests/TracksTests.m $(wildcard plugins/tracks/*.m) plugins/tracks/Tracks.h
+$(out)/TracksTests: plugins/tracks/tests/TracksTests.m $(wildcard plugins/tracks/*.m) plugins/tracks/Tracks.h plugins/procedural/Noise.m plugins/procedural/Procedural.h
 
 grid: $(out)/GridTests
 	@$<
@@ -31,6 +31,11 @@ vehicle-damage: $(out)/VehicleDamageTests
 	@$<
 $(out)/VehicleDamageTests: frameworks := -framework CoreGraphics
 $(out)/VehicleDamageTests: plugins/vehicle-damage/tests/VehicleDamageTests.m plugins/vehicle-damage/VehicleDamage.m plugins/vehicle-damage/VehicleDamage.h
+
+procedural: $(out)/ProceduralTests
+	@$<
+$(out)/ProceduralTests: frameworks := -framework AppKit -framework CoreGraphics
+$(out)/ProceduralTests: plugins/procedural/tests/ProceduralTests.m plugins/procedural/Noise.m plugins/procedural/ProceduralTextures.m plugins/procedural/Procedural.h
 
 $(out)/%Tests:
 	@mkdir -p $(@D)

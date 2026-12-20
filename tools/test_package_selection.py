@@ -16,7 +16,7 @@ from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
     # product: (packages, game modules, client modules)
-    "Arcline": ({"mesh", "vehicle", "tracks"}, set(), {"Arcline"}),
+    "Arcline": ({"mesh", "vehicle", "tracks", "procedural"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp", "grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
@@ -29,10 +29,11 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "procedural": {"Noise", "ProceduralTextures"},
     "locomotion": {"client/Locomotion"},
     "vehicle-damage": {"VehicleDamage"},
-    "tracks": {"TrackDefinition", "TrackPath", "TrackSections", "Noise", "render/TrackMesh",
-               "render/TrackScenery", "render/ProceduralTextures"},
+    "tracks": {"TrackDefinition", "TrackPath", "TrackSections", "render/TrackMesh",
+               "render/TrackScenery", "render/TrackTextures"},
     "vehicle": {"Vehicle"},
     "grid": {"game/Grid"},
     "mesh": {"MeshBuilder"},
