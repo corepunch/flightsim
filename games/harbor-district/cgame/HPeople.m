@@ -1,11 +1,12 @@
 #import "Harbor.h"
 #include "../../../plugins/locomotion/Locomotion.h"
+#import "Skeletal.h"
 
 static const float HFadeDuration = 0.14f;
 
 @interface HPersonRecipe : NSObject
 @property(nonatomic, strong) SCNNode *templateNode;
-@property(nonatomic, copy) NSDictionary<NSString *, SCNAnimation *> *clips;
+@property(nonatomic, copy) NSDictionary<NSNumber *, SkeletalClip *> *clips;
 @property(nonatomic, strong) HMotionSet *motions;
 @property(nonatomic) float scale;
 @end
@@ -73,8 +74,19 @@ static NSError *HCharacterError(NSInteger code) {
     return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:nil];
 }
 
-static SCNAnimation *HCharacterClip(NSString *take, NSURL *directory, NSError **error) {
-    static NSMutableDictionary<NSString *, SCNAnimation *> *cache;
+// The same slot identifies a motion across all appearance-specific clip libraries.
+static NSArray<NSString *> *HClipSlots(void) {
+    static NSArray<NSString *> *slots;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        slots = @[@"idle", @"walk", @"run", @"jump", HCarEntryTake(HCarSideLeft), HCarExitTake(HCarSideLeft),
+                  HCarEntryTake(HCarSideRight), HCarExitTake(HCarSideRight)];
+    });
+    return slots;
+}
+
+static SkeletalClip *HCharacterClip(NSString *slot, NSString *take, NSURL *directory, NSError **error) {
+    static NSMutableDictionary<NSString *, SkeletalClip *> *cache;
     if (!cache) cache = [NSMutableDictionary dictionary];
     if (cache[take]) return cache[take];
     BOOL driving = [take hasPrefix:@"car-"];
@@ -83,20 +95,14 @@ static SCNAnimation *HCharacterClip(NSString *take, NSURL *directory, NSError **
     SCNScene *scene = [SCNScene sceneWithURL:[directory URLByAppendingPathComponent:file] options:options error:error];
     if (!scene) return nil;
     SCNNode *rig = [scene.rootNode childNodeWithName:@"Armature" recursively:YES];
-    NSString *key = rig.animationKeys.firstObject;
-    SCNAnimation *clip = key ? [rig animationPlayerForKey:key].animation : nil;
-    if (clip.duration <= 0) {
+    SkeletalClip *clip = [SkeletalClip clipFromNode:rig looping:!driving && ![slot isEqualToString:@"jump"]
+                                      blendDuration:HFadeDuration];
+    if (!clip) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
     }
-    clip.repeatCount = driving || [take isEqualToString:@"jump"] ? 1 : INFINITY;
-    if (driving) {
-        clip.removedOnCompletion = NO;
-        clip.fillsForward = YES;
-    }
-    clip.blendInDuration = 0;
-    clip.blendOutDuration = 0;
-    clip.usesSceneTimeBase = NO;
+    clip.key = [@"Harbor:locomotion:" stringByAppendingString:slot];
+    clip.usesPlayerClock = [slot isEqualToString:@"idle"];
     cache[take] = clip;
     return clip;
 }
@@ -129,13 +135,13 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     NSMutableDictionary<NSString *, NSString *> *takes = [@{@"idle":motions.idle, @"walk":motions.walk.take, @"run":motions.run.take} mutableCopy];
     if ([appearance isEqualToString:@"player"]) {
         takes[@"jump"] = library.jump;
-        for (NSString *take in @[@"car-entry", @"car-exit", @"car-entry-right", @"car-exit-right"]) takes[take] = take;
+        for (NSString *slot in HClipSlots()) if ([slot hasPrefix:@"car-"]) takes[slot] = slot;
     }
-    NSMutableDictionary<NSString *, SCNAnimation *> *clips = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
     for (NSString *slot in takes) {
-        SCNAnimation *clip = HCharacterClip(takes[slot], directory, error);
+        SkeletalClip *clip = HCharacterClip(slot, takes[slot], directory, error);
         if (!clip) return nil;
-        clips[slot] = clip;
+        clips[@([HClipSlots() indexOfObject:slot])] = clip;
     }
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
@@ -156,14 +162,10 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 
 @implementation HSkinnedPerson {
     SCNNode *_skeleton;
-    NSDictionary<NSString *, SCNAnimation *> *_clips;
+    NSDictionary<NSNumber *, SkeletalClip *> *_clips;
+    SkeletalPlayer *_player;
     HMotionSet *_motions;
-    NSString *_current;
-    NSMutableDictionary<NSString *, SCNAnimationPlayer *> *_players;
-    NSDictionary<NSString *, NSNumber *> *_startWeights;
-    NSMutableDictionary<NSString *, NSNumber *> *_weights;
-    float _fadeElapsed;
-    BOOL _visible;
+    NSString *_driverTake;
     double _phase;
     HPunchPose *_punchPose;
 }
@@ -188,16 +190,13 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 
 - (instancetype)initWithRecipe:(HPersonRecipe *)recipe {
     if ((self = [super init])) {
-        _node = [recipe.templateNode clone];
+        _node = SkeletalCloneRig(recipe.templateNode);
         _skeleton = [_node childNodeWithName:@"Armature" recursively:YES];
-        if (!_skeleton) return nil;
         _clips = recipe.clips;
+        _player = [[SkeletalPlayer alloc] initWithNode:_skeleton clips:_clips];
+        if (!_player) return nil;
         _motions = recipe.motions;
-        _players = [NSMutableDictionary dictionary];
-        _weights = [NSMutableDictionary dictionary];
-        _fadeElapsed = HFadeDuration;
-        _visible = YES;
-        _node.simdScale = simd_make_float3(recipe.scale);
+        _node.simdScale = (simd_float3){recipe.scale, recipe.scale, recipe.scale};
         // Mixamo forward +Z, Harbor actor forward -Z.
         _node.simdEulerAngles = (simd_float3){0, M_PI, 0};
         _node.name = @"Harbor:character";
@@ -206,62 +205,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     return self;
 }
 
-- (NSString *)key:(NSString *)slot {
-    return [@"Harbor:locomotion:" stringByAppendingString:slot];
-}
-
-- (void)removePlayers {
-    for (NSString *slot in _players) [_skeleton removeAnimationForKey:[self key:slot]];
-    [_players removeAllObjects];
-    [_weights removeAllObjects];
-}
-
-- (void)transition:(NSString *)slot {
-    SCNAnimation *clip = _clips[slot];
-    if (!clip) return;
-    if ([slot hasPrefix:@"car-"] && [_current hasPrefix:@"car-"] &&
-        [slot hasSuffix:@"-right"] != [_current hasSuffix:@"-right"]) {
-        // The poses align in world space but use inward-facing frames on opposite sides.
-        [self removePlayers];
-    }
-    BOOL first = _players.count == 0;
-    if (!_players[slot]) {
-        SCNAnimationPlayer *player = [SCNAnimationPlayer animationPlayerWithAnimation:[clip copy]];
-        if (![slot isEqualToString:@"idle"]) player.speed = 0;
-        player.blendFactor = first ? 1 : 0;
-        [_skeleton addAnimationPlayer:player forKey:[self key:slot]];
-        [player play];
-        player.paused = !_visible;
-        _players[slot] = player;
-        _weights[slot] = @(player.blendFactor);
-    }
-    _startWeights = [_weights copy];
-    _fadeElapsed = first ? HFadeDuration : 0;
-    _current = slot;
-}
-
-- (void)advanceBlend:(float)dt slot:(NSString *)active {
-    _fadeElapsed = fminf(HFadeDuration, _fadeElapsed + fmaxf(0, dt));
-    float t = _fadeElapsed / HFadeDuration;
-    float smooth = t * t * (3 - 2 * t);
-    for (NSString *slot in _players.allKeys) {
-        BOOL current = [slot isEqualToString:active];
-        float weight = _startWeights[slot].floatValue * (1 - smooth) + (current ? smooth : 0);
-        _players[slot].blendFactor = weight;
-        _weights[slot] = @(weight);
-        if (t >= 1 && !current) {
-            [_skeleton removeAnimationForKey:[self key:slot]];
-            [_players removeObjectForKey:slot];
-            [_weights removeObjectForKey:slot];
-        }
-    }
-}
-
 - (void)apply:(HPerson *)person driverTake:(NSString *)take progress:(float)progress dt:(float)dt {
     if (person.swingAge) {
         if (!_punchPose) {
-            [self removePlayers];
-            _current = nil;
+            [_player reset];
+            _driverTake = nil;
             _punchPose = [[HPunchPose alloc] initWithSkeleton:_skeleton];
         }
         [_punchPose pose:person.swingExtension];
@@ -274,25 +222,29 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     float rate;
     NSString *ground = [_motions slotForGait:person.gait speed:person.speed scale:_node.simdScale.x rate:&rate];
     NSString *slot = take ?: (person.jumpElapsed ? @"jump" : ground);
-    if (![_current isEqualToString:slot]) [self transition:slot];
-    if (_fadeElapsed < HFadeDuration) [self advanceBlend:dt slot:slot];
-    if (!_visible) return;
+    // Opposite doors use opposite facing frames. Do not blend through the car.
+    if (take && _driverTake && [take hasSuffix:@"-right"] != [_driverTake hasSuffix:@"-right"]) [_player reset];
+    _driverTake = take;
 
-    SCNAnimationPlayer *player = _players[slot];
+    SkeletalFrame frame = {.clip = [HClipSlots() indexOfObject:slot]};
+    SkeletalClip *clip = _clips[@(frame.clip)];
+    if (!clip) return;
     HMovement *movement = [_motions movement:slot];
-    if (take && player) {
-        player.animation.timeOffset = progress * player.animation.duration;
-    } else if (person.jumpElapsed && _players[@"jump"]) {
-        SCNAnimation *animation = _players[@"jump"].animation;
-        animation.timeOffset = person.jumpProgress * animation.duration;
-    } else if (movement && _clips[slot]) {
-        _phase += LocomotionPhaseAdvance(rate, movement.strides, dt, _clips[slot].duration);
-        for (NSString *playing in _players) {
-            HMovement *source = [_motions movement:playing];
-            SCNAnimation *animation = _players[playing].animation;
-            if (source) animation.timeOffset = [source offsetForPhase:_phase duration:animation.duration];
-        }
-    } else if (_players.count == 1) {
+    if (take || person.jumpElapsed) {
+        frame.elapsed = (take ? progress : person.jumpProgress) * clip.duration;
+    } else if (movement && !_player.paused) {
+        _phase += LocomotionPhaseAdvance(rate, movement.strides, dt, clip.duration);
+        frame.elapsed = [movement offsetForPhase:_phase duration:clip.duration];
+    }
+    [_player applyFrame:frame deltaTime:dt];
+    if (_player.paused || take || person.jumpElapsed) return;
+    if (movement && _player.isBlending) {
+        // Keep both planted feet on the same stride during a walk/run handoff.
+        NSString *other = movement == _motions.walk ? @"run" : @"walk";
+        NSInteger index = [HClipSlots() indexOfObject:other];
+        double offset = [[_motions movement:other] offsetForPhase:_phase duration:_clips[@(index)].duration];
+        [_player sampleFrame:(SkeletalFrame){index, offset}];
+    } else if (!movement && !_player.isBlending) {
         _phase = 0;
     }
 }
@@ -300,8 +252,6 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 - (SCNNode *)skeleton { return _skeleton; }
 
 - (void)setVisible:(BOOL)visible {
-    if (_visible == visible) return;
-    _visible = visible;
-    for (SCNAnimationPlayer *player in _players.allValues) player.paused = !visible;
+    _player.paused = !visible;
 }
 @end

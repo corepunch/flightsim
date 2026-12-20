@@ -205,7 +205,7 @@ social reaction with no damage or combat system.
 | --- | --- | --- |
 | What is the goal? | [CPed](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.h#L373-L407) stores an objective, targets, current and previous states, movement state and animation group. | [HMissionLog](cgame/HMission.m) tracks the player's mission. A pedestrian or car can wait or follow a [patrol](cgame/Harbor.h). A patrol carries the route, pace and next waypoint. NPC reactions leave the waypoint intact. |
 | What is happening? | [SetMoveAnim](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.cpp#L485-L566) checks control and movement state before selecting a group animation. | [HPerson](cgame/HPerson.m) owns one activity, on foot, driving a specific car, riding in one or piloting. It derives idle, walk and run from actual travel with separate start and stop thresholds. Boarding clears the gait. |
-| What should play? | [CAnimManager](https://github.com/hottabxp/re3/blob/master/src/animation/AnimManager.cpp#L648-L740) resolves group and animation IDs, synchronizes movement and distinguishes partial and full-body blends. | [MotionLibrary](cgame/HMotion.m) resolves the appearance's [motion set](data/people/motions.json). [HarborPeople](cgame/HPeople.m) caches clips and models. Each skeleton has independent players. The walk and run share a stride clock, with a mid-stance marker and stride count from each clip. |
+| What should play? | [CAnimManager](https://github.com/hottabxp/re3/blob/master/src/animation/AnimManager.cpp#L648-L740) resolves group and animation IDs, synchronizes movement and distinguishes partial and full-body blends. | [MotionLibrary](cgame/HMotion.m) resolves the appearance's [motion set](data/people/motions.json). [HPeople](cgame/HPeople.m) caches clips and models. The engine [SkeletalPlayer](../../sources/skeletal/Skeletal.h) samples and blends clips on each cloned rig. The walk and run share a stride clock, with a mid-stance marker and stride count from each clip. |
 | How does a reaction end? | [PedFight](https://github.com/hottabxp/re3/blob/master/src/peds/PedFight.cpp#L1536-L1576) handles a reaction and can request a fall with a directional animation. [SetFall](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.cpp#L4754-L4798) sets pedestrian state, starts a blend and schedules recovery. The gameplay and clip calls coexist. | The simulation pauses route following, stops movement and tracks the player for 0.8 s after contact or 1.15 s during conversation. Talking takes priority. Boarding cancels a reaction. The simulation turns the pedestrian back toward the route or original idle heading. The renderer plays the normal idle take. |
 
 Pedestrians turn along the shortest arc at up to five radians per second.
@@ -220,7 +220,9 @@ while keeping all current patrols at walking pace. The player runs at up to
 6.5 m/s. [Character cooking and playback](CHARACTERS.md) describes how
 measured stride length and actor scale determine the animation rate.
 
-[Headless checks](tests/check.sh) cover blocked movement, gait thresholds,
+[Headless checks](tests/check.sh) cover character scale and bone ownership,
+interrupted animation blends, culling, jump and door poses, punch recovery,
+blocked movement, gait thresholds,
 reordered pedestrians, reaction priority, sustained contact, patrol resumption,
 boarding, dropping off passengers and photo objectives. The [character
 review](tests/PeopleReview.m) also lets a reaction expire beyond the

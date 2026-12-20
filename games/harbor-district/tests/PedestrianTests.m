@@ -327,7 +327,74 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
     puts("PASS: stationary and moving jumps land once, retain collision and preserve the photo shutter.");
 }
 
+static SCNAnimationPlayer *Motion(HSkinnedPerson *actor, NSString *slot) {
+    NSString *key = [@"Harbor:locomotion:" stringByAppendingString:slot];
+    SCNAnimationPlayer *player = [actor.skeleton animationPlayerForKey:key];
+    HCheck(player);
+    return player;
+}
+
+static void CheckCharacterPlayback(void) {
+    HSkinnedPerson *actor = [HSkinnedPerson make:@"woman"];
+    HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"woman");
+    SCNAnimationPlayer *idle = Motion(actor, @"idle");
+    HCheck(idle.speed == 1 && idle.blendFactor == 1);
+    person.speed = 1.2;
+    [actor apply:person driverTake:nil progress:0 dt:.07];
+    SCNAnimationPlayer *walk = Motion(actor, @"walk");
+    double walkOffset = walk.animation.timeOffset;
+    HCheck(fabs(walk.blendFactor - .5) < .001);
+    person.speed = 4;
+    [actor apply:person driverTake:nil progress:0 dt:.07];
+    SCNAnimationPlayer *run = Motion(actor, @"run");
+    HCheck(fabs(idle.blendFactor - .25) < .001 && fabs(walk.blendFactor - .25) < .001);
+    HCheck(fabs(run.blendFactor - .5) < .001 && walk.animation.timeOffset != walkOffset);
+    [actor setVisible:NO];
+    double runOffset = run.animation.timeOffset;
+    [actor apply:person driverTake:nil progress:0 dt:.2];
+    HCheck(run.paused && run.animation.timeOffset == runOffset && actor.skeleton.animationKeys.count == 1);
+    [actor setVisible:YES];
+    [actor apply:person driverTake:nil progress:0 dt:dt];
+    HCheck(!run.paused && run.animation.timeOffset != runOffset);
+
+    actor = [HSkinnedPerson make:@"player"];
+    person = Person(@"test", (simd_float2){0,0}, 0, @"player");
+    person.jumpElapsed = @.45f;
+    [actor apply:person driverTake:nil progress:0 dt:.2];
+    SCNAnimation *jump = Motion(actor, @"jump").animation;
+    HCheck(fabs(jump.timeOffset - jump.duration * .5) < .001);
+    [actor apply:nil driverTake:HCarEntryTake(HCarSideLeft) progress:1 dt:.2];
+    SCNAnimation *seat = Motion(actor, HCarEntryTake(HCarSideLeft)).animation;
+    HCheck(fabs(seat.timeOffset - seat.duration) < .001);
+    [actor apply:nil driverTake:HCarExitTake(HCarSideRight) progress:.25 dt:0];
+    SCNAnimation *exit = Motion(actor, HCarExitTake(HCarSideRight)).animation;
+    HCheck(actor.skeleton.animationKeys.count == 1 && fabs(exit.timeOffset - exit.duration * .25) < .001);
+    person.jumpElapsed = nil;
+    person.swingAge = @.1f;
+    [actor apply:person driverTake:nil progress:0 dt:dt];
+    HCheck(actor.skeleton.animationKeys.count == 0);
+    person.swingAge = nil;
+    [actor apply:person driverTake:nil progress:0 dt:dt];
+    HCheck(Motion(actor, @"idle").blendFactor == 1);
+}
+
+static void CheckCharacterModels(void) {
+    for (NSString *appearance in @[@"player", @"street", @"woman", @"local"]) {
+        HSkinnedPerson *actor = [HSkinnedPerson make:appearance];
+        HCheck(actor && !actor.node.hidden);
+        simd_float3 scale = actor.node.simdScale;
+        HCheck(scale.x > 0 && fabsf(scale.y-scale.x) < .0001f && fabsf(scale.z-scale.x) < .0001f);
+        SCNSkinner *skin = [actor.node childNodeWithName:@"Body" recursively:YES].skinner;
+        HCheck(skin.skeleton == actor.skeleton && skin.bones.count > 0);
+        for (SCNNode *bone in skin.bones)
+            HCheck(bone == [actor.skeleton childNodeWithName:bone.name recursively:YES]);
+    }
+    puts("PASS: player and pedestrian models have uniform scale and their own bones.");
+}
+
 void HCheckPedestrians(void) {
+    CheckCharacterModels();
+    CheckCharacterPlayback();
     CheckVisibility();
     CheckTurns();
     CheckThroughTraffic();

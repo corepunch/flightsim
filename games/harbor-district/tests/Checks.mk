@@ -11,7 +11,8 @@ native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sourc
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
 checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
-test_objects := $(call objects,$(checks))
+people := $(game)/cgame/HPeople.m sources/skeletal/Skeletal.m
+test_objects := $(call objects,$(checks) $(people))
 
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
@@ -44,7 +45,7 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall -Isources/common -Isources/shared -Isources/world -Isources/render $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc -O1,$(build)/toolchain))
@@ -66,7 +67,7 @@ $(build)/cook-vehicle-logos: $(logos)
 
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
-render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(addprefix $(game)/cgame/,HGuidance.m HPeople.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
+render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m
