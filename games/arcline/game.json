@@ -1,1 +1,1 @@
-{"title":"Arcline","mode":"local","packages":["mesh","vehicle"],"locales":["en"],"platforms":["ios","tvos"]}
+{"title":"Arcline","mode":"local","packages":["vehicle","tracks"],"locales":["en"],"platforms":["ios","tvos"]}

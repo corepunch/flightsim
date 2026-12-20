@@ -29,8 +29,9 @@ transaction IDs are preserved; Arcline does not offer real-money purchases.
 | Shared now | Game-specific |
 | --- | --- |
 | `sources/net/packet-core`: the Quake-style 30-bit sequence and ack envelope, its reliable and fragment flags, and the connectionless marker. Used by both native channels. | FlightSim's transport and fragmented authoritative snapshots, and Racing's Network.framework socket layer and relayed car poses. Their payloads, protocol versions, lobby discovery and sessions are **not** interchangeable. |
-| Repository, root build entry points and portable wire-envelope checks. | Racing's SceneKit vehicle suspension, tire/brake and ground interaction, and FlightSim's deterministic flight update, prediction and game module API. |
-| `sources/shared/screen-tree`: the screen layout language, its measurements and its solver. Every Arcline menu is a tree in `ui/screens`, drawn by `ScreenTreeView` with the colours of `ui/skin.json`. | The renderers: UIKit here, SpriteKit in FlightSim. Arcline's showroom, cards and HUD are the content of `View` nodes and stay its own. |
+| The [vehicle plugin](../../plugins/vehicle/Vehicle.h) builds chassis and suspension and applies controls to each wheel. | Arcline chooses the car profile, steering model, track recovery and tire forces. |
+| The [tracks plugin](../../plugins/tracks/Tracks.h) samples seeded circuits and uses [mesh](../../plugins/mesh/Mesh.h) for road and city geometry. | [TrackLibrary](cgame/track/TrackLibrary.m) chooses stock and career circuits. Arcline supplies the collision layers and car finishes. |
+| The engine owns controller discovery, audio session handling and [screen parsing](../../sources/common/ScreenTree.m). | Arcline owns touch controls, racing sounds and the UIKit renderer, including showroom cards and HUD views. |
 
 ## Engine integration
 

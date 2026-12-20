@@ -1,36 +1,30 @@
+#pragma once
+
 #import <UIKit/UIKit.h>
 #import <SceneKit/SceneKit.h>
-#import <simd/simd.h>
-#import "../Track.h"
-#import "../../../../../plugins/mesh/Mesh.h"
+#import "../Tracks.h"
+#import "../../mesh/Mesh.h"
+#import "../../../sources/world/World.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-// MARK: - SplitMix64
-// A deterministic 64-bit random number generator.
-typedef struct {
-    uint64_t state;
-} SplitMix64;
-SplitMix64 SplitMix64Make(uint64_t seed);
-uint64_t SplitMix64Next(SplitMix64 *rng);
-float SplitMix64Float(SplitMix64 *rng, float minimum, float maximum);
+// MARK: - Track World
 
-// MARK: - Noise2D
-// Seeded 2-D gradient noise with optional lattice wrapping for tileable textures.
-typedef struct {
-    float f1, f2;
-    NSInteger id;
-} Noise2DCellular;
-@interface Noise2D : NSObject
-- (instancetype)initWithSeed:(uint64_t)seed;
-- (NSInteger)hash:(NSInteger)x y:(NSInteger)y;
-- (float)noise:(float)x y:(float)y period:(NSInteger)period;
-- (float)fbm:(float)x y:(float)y octaves:(NSInteger)octaves period:(NSInteger)period gain:(float)gain;
-- (float)ridged:(float)x y:(float)y octaves:(NSInteger)octaves period:(NSInteger)period;
-- (Noise2DCellular)cellular:(float)x y:(float)y cells:(NSInteger)cells;
+// The circuit and its surrounding city attach as one replaceable world.
+@interface RaceTrackWorld : NSObject <WorldRenderer>
+@property(nonatomic, readonly) SCNNode *node;
+- (instancetype)initWithTrack:(TrackPath *)track;
 @end
-float smoothstep(float e0, float e1, float x);
-float mix(float a, float b, float t);
+
+// MARK: - TrackMeshBuilder
+// Builds track geometry, collision shapes and materials.
+@interface TrackMeshBuilder : NSObject
++ (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
++ (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
++ (SCNMaterial *)hullMaterialTheme:(TrackTheme)theme seed:(uint64_t)seed;
++ (SCNMaterial *)neon:(simd_float3)color intensity:(CGFloat)intensity;
+@end
+extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 
 // MARK: - Texel
 // One shaded point of a generated surface.

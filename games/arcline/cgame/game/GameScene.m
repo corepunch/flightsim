@@ -371,7 +371,9 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     [self addLighting:theme];
     _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode];
     _worldScene.renderer=[[RaceTrackWorld alloc] initWithTrack:_track];
-    [_scene.rootNode addChildNode:[TrackMeshBuilder collisionNodeForPath:_track]];
+    [_scene.rootNode addChildNode:[TrackMeshBuilder collisionNodeForPath:_track
+                                                               category:PhysicsCategoryTrack
+                                                           collidesWith:PhysicsCategoryCar]];
     _sections = TrackSectionsPlan(_track);
     NSMutableArray *cars = [NSMutableArray array], *names = [NSMutableArray array],
                    *ids = [NSMutableArray array], *remote = [NSMutableArray array];

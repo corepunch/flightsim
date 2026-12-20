@@ -2,7 +2,7 @@
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
 #import "../net/Net.h"
-#import "../track/procedural/Procedural.h"
+#import "../../../../plugins/tracks/render/TrackRender.h"
 
 NS_ASSUME_NONNULL_BEGIN
 @class TrackPath, MeshBuilder, TextureSet;

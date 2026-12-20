@@ -16,7 +16,7 @@ from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
     # product: (packages, game modules, client modules)
-    "Arcline": ({"mesh", "vehicle"}, set(), {"Arcline"}),
+    "Arcline": ({"mesh", "vehicle", "tracks"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp", "grid", "mesh"}, {"SignalBreach"}, {"SignalBreach"}),
@@ -29,6 +29,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "tracks": {"TrackDefinition", "TrackPath", "TrackMesh", "TrackSections", "TrackScenery"},
     "vehicle": {"Vehicle"},
     "grid": {"Grid"},
     "mesh": {"MeshBuilder"},

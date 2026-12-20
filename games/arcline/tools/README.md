@@ -1,8 +1,8 @@
 # Generated tracks
 
-Everything in a circuit is generated at launch from a `TrackDefinition`
-(`cgame/track/Track.h`): the master curve and its
-deformers, the swept road hull, the city around it and every texture.
+The [tracks plugin](../../../plugins/tracks/Tracks.h) builds the curve, road,
+city and textures from a seed. [TrackLibrary](../cgame/track/TrackLibrary.m)
+selects the circuits, titles and progression used by Arcline.
 
 Launch arguments: `-autostart YES` skips the menu and starts a race; `-track <0...3>`
 picks a library circuit, `-seed <n>` generates a new one, `-car <0...5>` picks the car
