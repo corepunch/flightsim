@@ -4,15 +4,8 @@
 static float Rand(SplitMix64 *r, float a, float b) {
     return SplitMix64Float(r, a, b);
 }
-static uint64_t Below(SplitMix64 *r, uint64_t n) {
-    uint64_t threshold = (uint64_t)(-n) % n;
-    for (;;) {
-        __uint128_t product = (__uint128_t)SplitMix64Next(r) * n;
-        if ((uint64_t)product >= threshold) return (uint64_t)(product >> 64);
-    }
-}
 static NSInteger RandInt(SplitMix64 *r, NSInteger a, NSInteger b) {
-    return a + (NSInteger)Below(r, (uint64_t)(b - a));
+    return a + (NSInteger)SplitMix64Bounded(r, (uint64_t)(b - a));
 }
 static NSData *Data3(const simd_float3 *p, NSUInteger n) {
     return [NSData dataWithBytes:p length:n * sizeof(simd_float3)];

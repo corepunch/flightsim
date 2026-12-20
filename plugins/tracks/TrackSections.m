@@ -5,13 +5,6 @@ const float TrackSectionsBendCurvature = .0035f;
 const float TrackMeshBuilderBarrierOffset = .55f, TrackMeshBuilderKeelDepth = 2.6f,
             TrackMeshBuilderShoulder = 1.7f;
 const float TrackRailInnerOffset = .8f, TrackRailOuterOffset = 1.4f, TrackRailHeight = 1.3f;
-static uint64_t Bound(SplitMix64 *r, uint64_t n) {
-    uint64_t threshold = (uint64_t)(-n) % n;
-    for (;;) {
-        __uint128_t product = (__uint128_t)SplitMix64Next(r) * n;
-        if ((uint64_t)product >= threshold) return (uint64_t)(product >> 64);
-    }
-}
 NSData *TrackSectionsPlan(TrackPath *path) {
     NSInteger n = path.sectionCount, per = TrackPathSectionSamples;
     NSMutableData *curvData = [NSMutableData dataWithLength:(NSUInteger)n * sizeof(float)];
@@ -28,9 +21,9 @@ NSData *TrackSectionsPlan(TrackPath *path) {
         motifs[m][0] = DeckPatternPlain;
         motifs[m][1] = DeckPatternChevrons;
         motifs[m][2] = DeckPatternPlain;
-        motifs[m][3] = m == 0 ? DeckPatternBoost : accents[Bound(&rng, 4)];
+        motifs[m][3] = m == 0 ? DeckPatternBoost : accents[SplitMix64Bounded(&rng, 4)];
         motifs[m][4] = DeckPatternPlain;
-        motifs[m][5] = accents[Bound(&rng, 4)];
+        motifs[m][5] = accents[SplitMix64Bounded(&rng, 4)];
     }
     NSMutableData *out = [NSMutableData dataWithLength:(NSUInteger)n * sizeof(TrackSection)];
     TrackSection *sections = out.mutableBytes;

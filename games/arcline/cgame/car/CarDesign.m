@@ -39,16 +39,6 @@ static float RandomFloat(SplitMix64 *rng, float lo, float hi) {
     float r = (float)(product >> 32) / (float)(1u << 24);
     return lo + (hi - lo) * r;
 }
-static NSUInteger RandomIndex(SplitMix64 *rng, NSUInteger count) {
-    uint64_t x, low, threshold = (uint64_t)(-count) % count;
-    __uint128_t product;
-    do {
-        x = SplitMix64Next(rng);
-        product = (__uint128_t)x * count;
-        low = (uint64_t)product;
-    } while (low < threshold);
-    return (NSUInteger)(product >> 64);
-}
 static simd_float3 HSV(float h, float s, float v) {
     float hue = (h - floorf(h)) * 6, f = hue - floorf(hue), p = v * (1 - s), q = v * (1 - s * f),
           t = v * (1 - s * (1 - f));
@@ -106,7 +96,7 @@ static simd_float3 HSV(float h, float s, float v) {
     float raw[4], ratings[4], sum = 0;
     for (int i = 0; i < 4; i++) raw[i] = RandomFloat(&rng, 0.25f, 0.75f);
     raw[focus % 4] += RandomFloat(&rng, 0.45f, 0.6f);
-    raw[(focus + 1 + RandomIndex(&rng, 3)) % 4] -= 0.12f;
+    raw[(focus + 1 + SplitMix64Bounded(&rng, 3)) % 4] -= 0.12f;
     for (int i = 0; i < 4; i++) sum += raw[i];
     float total = 0;
     int weakest = 0, strongest = 0;
@@ -119,7 +109,7 @@ static simd_float3 HSV(float h, float s, float v) {
     for (int i = 1; i < 4; i++)
         if (ratings[i] > ratings[strongest]) strongest = i;
     _spec = [[CarSpec alloc] initWithRatings:@[ @(ratings[0]), @(ratings[1]), @(ratings[2]), @(ratings[3]) ]];
-    NSInteger tail = RandomIndex(&rng, 3);
+    NSInteger tail = SplitMix64Bounded(&rng, 3);
     float nose = RandomFloat(&rng, 0, 1), rims = RandomFloat(&rng, 0, 1), lip = RandomFloat(&rng, 0, 1),
           aero = RandomFloat(&rng, 0, 1);
     float mean = (ratings[0] + ratings[1] + ratings[2] + ratings[3]) / 4, fast = ratings[0] / mean,
@@ -185,8 +175,8 @@ static simd_float3 HSV(float h, float s, float v) {
     ];
     _className = classes[strongest];
     _maker = makers[strongest];
-    _name = [NSString stringWithFormat:@"%@ %@", _maker, models[strongest][RandomIndex(&rng, 8)]];
-    _number = 2 + RandomIndex(&rng, 98);
+    _name = [NSString stringWithFormat:@"%@ %@", _maker, models[strongest][SplitMix64Bounded(&rng, 8)]];
+    _number = 2 + SplitMix64Bounded(&rng, 98);
     return self;
 }
 - (GarageBuild *)build {

@@ -9,6 +9,14 @@ int main(void) {
         assert(SplitMix64Next(&rng) == UINT64_C(0x6E789E6AA1B965F4));
         assert(SplitMix64Next(&rng) == UINT64_C(0x06C45D188009454F));
 
+        rng = SplitMix64Make(0);
+        assert(SplitMix64Bounded(&rng, 10) == 4);
+        assert(SplitMix64Bounded(&rng, 1) == 0);
+        rng = SplitMix64Make(0);
+        // This bound rejects the first draw. Check the result and stream position.
+        assert(SplitMix64Bounded(&rng, UINT64_C(0x8000000000000001)) == UINT64_C(0x03622E8C4004A2A7));
+        assert(SplitMix64Next(&rng) == UINT64_C(0xF88BB8A8724C81EC));
+
         Noise2D *noise = [[Noise2D alloc] initWithSeed:42];
         float sample = [noise noise:.25f y:1.75f period:8];
         assert(sample == [noise noise:8.25f y:-6.25f period:8]);

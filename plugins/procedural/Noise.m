@@ -10,7 +10,7 @@ uint64_t SplitMix64Next(SplitMix64 *rng) {
     z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
     return z ^ (z >> 31);
 }
-static uint64_t SplitMix64Bounded(SplitMix64 *rng, uint64_t bound) {
+uint64_t SplitMix64Bounded(SplitMix64 *rng, uint64_t bound) {
     uint64_t threshold = (uint64_t)(-bound) % bound;
     for (;;) {
         __uint128_t product = (__uint128_t)SplitMix64Next(rng) * bound;

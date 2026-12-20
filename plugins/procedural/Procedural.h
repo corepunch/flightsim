@@ -23,6 +23,8 @@ typedef struct {
 } SplitMix64;
 SplitMix64 SplitMix64Make(uint64_t seed);
 uint64_t SplitMix64Next(SplitMix64 *rng);
+// Uniform integer in [0, bound). The bound must be positive.
+uint64_t SplitMix64Bounded(SplitMix64 *rng, uint64_t bound);
 float SplitMix64Float(SplitMix64 *rng, float minimum, float maximum);
 
 // MARK: - Noise2D
