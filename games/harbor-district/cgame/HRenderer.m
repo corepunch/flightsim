@@ -1,32 +1,19 @@
 #import "Harbor.h"
+#import "../../../plugins/vehicle/Vehicle.h"
 
 HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surface)(simd_float2)) {
     simd_float2 nose = HForward(car.yaw);
     simd_float2 tread = (simd_float2){-nose.y, nose.x} * (wheelWidth * 0.4f);
+    simd_float2 wheels[4];
     simd_float4 heights;
     for (int i = 0; i < 4; i++) {
-        simd_float2 point = [car worldPoint:[car.model center:i].xz];
+        wheels[i] = [car.model center:i].xz;
+        simd_float2 point = [car worldPoint:wheels[i]];
         heights[i] = fmaxf(surface(point), fmaxf(surface(point - tread), surface(point + tread)));
     }
-    float front = (heights[0] + heights[1]) / 2;
-    float rear = (heights[2] + heights[3]) / 2;
-    float track = [car.model center:1].x - [car.model center:0].x;
-    float rise = (heights[1] - heights[0] + heights[3] - heights[2]) / 2;
-    float pitch = atan2f(front - rear, car.model.wheelbase);
-    float roll = atan2f(rise * cosf(pitch), track);
-    simd_quatf heading = simd_quaternion(-car.yaw, (simd_float3){0,1,0});
-    simd_quatf slope = simd_mul(simd_quaternion(pitch, (simd_float3){1,0,0}),
-                                simd_quaternion(roll, (simd_float3){0,0,1}));
-    simd_float4x4 frame = simd_matrix4x4(simd_mul(heading, slope));
-    float height = rear + (front - rear) * car.model.rearOffset / car.model.wheelbase;
-    frame.columns[3] = (simd_float4){car.position.x, height, car.position.y, 1};
-    simd_float4 residual;
-    for (int i = 0; i < 4; i++) {
-        simd_float3 wheel = [car.model center:i];
-        simd_float4 ground = simd_mul(frame, (simd_float4){wheel.x,0,wheel.z,1});
-        residual[i] = (heights[i] - ground.y) / frame.columns[1].y;
-    }
-    return (HCarGround){frame, residual};
+    VehicleGround fit = VehicleFitGround(car.position, car.yaw, wheels, heights,
+                                         car.model.wheelbase, car.model.rearOffset);
+    return (HCarGround){fit.pose, fit.travel};
 }
 
 @interface HPersonView : NSObject

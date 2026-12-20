@@ -79,7 +79,7 @@ Libraries contribute build inputs without a startup hook.
 | [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances animation phase and solves paired foot placement from a supplied stance. |
 | [vehicle-damage](plugins/vehicle-damage/package.json) | — | [VehicleDamage.h](plugins/vehicle-damage/VehicleDamage.h) deforms panels, generates impact marks and animates detached parts from a vehicle profile. |
 | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
-| [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls. |
+| [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
 | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
 | [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry and collision meshes from vertex and index buffers. |
 

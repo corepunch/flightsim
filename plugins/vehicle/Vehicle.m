@@ -53,3 +53,28 @@ void VehicleApplyWheelControls(SCNPhysicsVehicle *vehicle, NSInteger index,
     [vehicle applyEngineForce:drive forWheelAtIndex:index];
     [vehicle applyBrakingForce:brake forWheelAtIndex:index];
 }
+
+// MARK: - Ground fitting
+
+VehicleGround VehicleFitGround(simd_float2 position, float yaw, const simd_float2 wheels[4],
+                               simd_float4 heights, float wheelbase, float rearOffset) {
+    float front = (heights[0] + heights[1]) / 2;
+    float rear = (heights[2] + heights[3]) / 2;
+    float track = wheels[1].x - wheels[0].x;
+    float rise = (heights[1] - heights[0] + heights[3] - heights[2]) / 2;
+    float pitch = atan2f(front - rear, wheelbase);
+    float roll = atan2f(rise * cosf(pitch), track);
+    simd_quatf heading = simd_quaternion(-yaw, (simd_float3){0,1,0});
+    simd_quatf slope = simd_mul(simd_quaternion(pitch, (simd_float3){1,0,0}),
+                                simd_quaternion(roll, (simd_float3){0,0,1}));
+    simd_float4x4 frame = simd_matrix4x4(simd_mul(heading, slope));
+    float height = rear + (front - rear) * rearOffset / wheelbase;
+    frame.columns[3] = (simd_float4){position.x, height, position.y, 1};
+    simd_float4 residual;
+    for (int i = 0; i < 4; i++) {
+        simd_float2 wheel = wheels[i];
+        simd_float4 ground = simd_mul(frame, (simd_float4){wheel.x,0,wheel.y,1});
+        residual[i] = (heights[i] - ground.y) / frame.columns[1].y;
+    }
+    return (VehicleGround){frame, residual};
+}

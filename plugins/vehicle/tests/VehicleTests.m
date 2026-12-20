@@ -33,7 +33,24 @@ static void CheckVector(SCNVector3 actual, SCNVector3 expected) {
 }
 @end
 
+static void CheckGround(void) {
+    const simd_float2 wheels[] = {{-1,-3}, {1,-3}, {-1,1}, {1,1}};
+    simd_float2 position = {7, 9};
+    VehicleGround flat = VehicleFitGround(position, 0, wheels, (simd_float4){2,2,2,2}, 4, 1);
+    assert(simd_equal(flat.pose.columns[3], (simd_float4){7,2,9,1}));
+    assert(simd_equal(flat.travel, (simd_float4){0}));
+    simd_float4 heights = {3,5,1,1};
+    VehicleGround slope = VehicleFitGround(position, .3f, wheels, heights, 4, 1);
+    CheckScalar(slope.pose.columns[3].y, 1.75);
+    assert(slope.pose.columns[0].y > 0 && slope.pose.columns[2].y < 0);
+    for (int i = 0; i < 4; i++) {
+        simd_float4 contact = {wheels[i].x, slope.travel[i], wheels[i].y, 1};
+        CheckScalar(simd_mul(slope.pose, contact).y, heights[i]);
+    }
+}
+
 int main(void) {
+    CheckGround();
     @autoreleasepool {
         VehicleChassisProfile profile = {
             .width = 2, .height = 0.6, .length = 4, .chamferRadius = 0.1,
