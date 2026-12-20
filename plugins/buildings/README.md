@@ -43,8 +43,8 @@ generation, keeping streaming workers independent of SceneKit.
 [Standalone.mk](Standalone.mk) packages the Swift and Objective-C sources
 for macOS. [Viewer](viewer) is the building studio: `make && open build/Buildings.app`.
 It shows one surveyed building through [PhotoElevation](src/PhotoElevation.swift),
-the path Harbor uses, and can stand that building in a row of others drawn
-from the same seed. The inspector sets style, use, wall, width, floors and
+the path Harbor uses, with its front, sides, back and roof, and can stand
+that building in a row of others drawn from the same seed. The inspector sets style, use, wall, width, floors and
 storey height. Export Image writes a PNG of the current view. Export Model
 writes a USDZ of the buildings, ground and lights, and both write a JSON
 note of the settings beside the file. Enter rolls a new seed while the view

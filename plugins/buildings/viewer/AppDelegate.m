@@ -32,6 +32,11 @@ static uint32_t LCStudioMix(uint32_t seed, int salt) {
     return x == 0 ? 1u : x;
 }
 
+static int LCGroundTiles(float span) {
+    int n = (int)lroundf(span / 4.f);
+    return n < 4 ? 4 : n;
+}
+
 @interface LCBuildingGenerator : NSObject
 + (nullable SCNNode *)nodeForDistrictWidth:(float)width
                                     floors:(NSInteger)floors
@@ -92,6 +97,7 @@ static uint32_t LCStudioMix(uint32_t seed, int salt) {
 @property (nonatomic, strong) NSArray<SCNNode *> *lights;
 @property (nonatomic, assign) float studioSpan;
 @property (nonatomic, assign) float studioTall;
+@property (nonatomic, assign) float studioDepth;
 @property (nonatomic, assign) float studioSubjectHeight;
 @end
 
@@ -757,21 +763,29 @@ static uint32_t LCStudioMix(uint32_t seed, int salt) {
     [self.scene.rootNode addChildNode:block];
     [previous removeFromParentNode];
 
+    SCNVector3 lo = SCNVector3Zero, hi = SCNVector3Zero;
+    BOOL boxed = [block getBoundingBoxMin:&lo max:&hi];
+    self.studioDepth = boxed ? MAX(4.f, hi.z - lo.z) : 12.f;
     LCMeshBuilder *mesh = [[LCMeshBuilder alloc] init];
     NSInteger walk = [mesh addMaterial:self.palette.sidewalk];
+    NSInteger earth = [mesh addMaterial:self.palette.earth];
     float pad = row ? 8.f : 6.f;
+    float apron = row ? 16.f : 12.f;
+    float x0 = boxed ? lo.x - pad : -total / 2.f - pad;
+    float x1 = boxed ? hi.x + pad : total / 2.f + pad;
+    float z0 = boxed ? lo.z - apron : -apron;
+    float z1 = boxed ? hi.z + pad : self.studioDepth + pad;
+    // The lot sits a little under the walls so the roof and the sides have
+    // ground when the camera comes around. The walk is the street apron.
     [mesh addFace:LCFaceTop
-            minX:-total / 2.f - pad
-            maxX:total / 2.f + pad
-            minY:0
-            maxY:0
-            minZ:-28
-            maxZ:-0.15f
-          tilesU:MAX(4, (int)lroundf(total / 4.f))
-          tilesV:6
-        material:walk
-         invertU:NO
-       mirrorOdd:NO];
+            minX:x0 maxX:x1 minY:-0.04f maxY:-0.04f minZ:z0 maxZ:z1
+          tilesU:LCGroundTiles(x1 - x0) tilesV:LCGroundTiles(z1 - z0)
+        material:earth invertU:NO mirrorOdd:NO];
+    float walkFar = boxed ? MIN(lo.z + 0.15f, 0.15f) : 0.15f;
+    [mesh addFace:LCFaceTop
+            minX:x0 maxX:x1 minY:0 maxY:0 minZ:z0 maxZ:walkFar
+          tilesU:LCGroundTiles(x1 - x0) tilesV:LCGroundTiles(walkFar - z0)
+        material:walk invertU:NO mirrorOdd:NO];
     SCNNode *ground = [SCNNode nodeWithGeometry:[mesh geometry]];
     ground.name = @"ground";
     SCNNode *oldGround = [self.scene.rootNode childNodeWithName:@"ground" recursively:NO];
@@ -781,7 +795,7 @@ static uint32_t LCStudioMix(uint32_t seed, int salt) {
     self.studioSpan = total;
     self.studioTall = tallest;
     if (failed) {
-        subjectCaption = @"This wall could not be generated.";
+        subjectCaption = @"This building could not be generated.";
     } else if (subjectCaption.length == 0) {
         subjectCaption = @"No plates";
     }
@@ -806,17 +820,21 @@ static uint32_t LCStudioMix(uint32_t seed, int salt) {
     BOOL row = self.panel.presentsRow;
     SCNVector3 look;
     if (row) {
-        float dist = MAX(self.studioSpan * 1.2f, self.studioTall * 1.55f);
-        look = lc_v(0, self.studioTall * 0.46f, 0);
-        // A camera on the center line, level with the aim point, looks exactly
-        // opposite its default forward. lookAt then leaves the rotation alone
-        // and the view faces away from the row. The eye stays above the aim.
-        self.cameraNode.position = lc_v(0, MAX(1.7f, look.y * 0.35f), -dist);
+        float dist = MAX(self.studioSpan * 1.2f, self.studioTall * 1.7f);
+        look = lc_v(0, self.studioTall * 0.38f, 0);
+        // The eye stays above the aim, and a step off the center line shows
+        // the end wall. A camera level with the aim and on the center line
+        // looks exactly opposite its default forward, so lookAt leaves it
+        // facing away from the row.
+        self.cameraNode.position = lc_v(-self.studioSpan * 0.06f, self.studioTall * 0.72f, -dist);
     } else {
-        float dist = MAX(self.studioSpan, self.studioSubjectHeight) * 0.72f;
-        look = lc_v(0, self.studioSubjectHeight * 0.62f, 0);
-        self.cameraNode.position = lc_v(-self.studioSpan * 0.08f,
-                                        1.7f + self.studioSubjectHeight * 0.22f,
+        // Sit above the roof and off the front corner so the default frame
+        // shows the face, one side and the deck. A closer eye crops the roof.
+        float reach = MAX(MAX(self.studioSpan, self.studioDepth), self.studioSubjectHeight);
+        float dist = reach * 1.65f;
+        look = lc_v(0, self.studioSubjectHeight * 0.42f, self.studioDepth * 0.35f);
+        self.cameraNode.position = lc_v(-self.studioSpan * 0.85f,
+                                        self.studioSubjectHeight * 1.25f,
                                         -dist);
     }
     [self.cameraNode lookAt:look];
