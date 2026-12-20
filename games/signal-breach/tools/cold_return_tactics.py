@@ -5,7 +5,8 @@ import math
 
 COMMON_ARMOR = "Mantis"
 CORPORAL_ARMOR = "Foundry"
-ESCORT = (COMMON_ARMOR, COMMON_ARMOR, "Bulwark", "Relay", "Riptide", "Warden")
+ESCORT = (COMMON_ARMOR, "Bulwark", "Relay")
+ARMOR_LIBRARY = (COMMON_ARMOR, CORPORAL_ARMOR, "Bulwark", "Relay", "Riptide", "Warden")
 
 CELL = 1.5
 MAX_WIDTH, MAX_HEIGHT = 64, 40

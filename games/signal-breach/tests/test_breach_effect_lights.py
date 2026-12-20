@@ -60,7 +60,11 @@ class BreachEffectLights(unittest.TestCase):
                                incidence(p,(0,0,-1),(0,0,-1),3.2))
 
     def test_shot_pulse_fades_with_the_tactical_tracer(self):
-        self.assertIn('_pulseLight=(BreachEffectLight){.position=end',MODE)
+        self.assertIn('_pulseLight=(BreachEffectLight){.position=origin',MODE)
+        self.assertIn('_pulseLight.position=position;',MODE)
+        self.assertIn('_impactTime/_pulseDuration',MODE)
+        self.assertIn('BreachBulletWallImpact(&_bullet',MODE)
+        self.assertIn('if (!_bulletDamage && !_bullet.wallImpact) return;',MODE)
         self.assertIn('pulse.energy*=envelope*envelope;',MODE)
         self.assertIn('updateEffectLight:pulse',MODE)
         self.assertIn('BOOL active=light.energy>0;',DEPOT)

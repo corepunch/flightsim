@@ -115,16 +115,26 @@ envelopes against the BSP and keeps them outside the movement corridor.
 
 ## Tactical orders
 
-[BreachTacticsOverlay](cgame/BreachTacticsMode.m) binds the
-[toolbar](ui/screens/breach-tactics.json) and sends orders to the mode.
+[BreachTacticsOverlay](cgame/BreachTacticsMode.m) routes taps to the
+[squad controls](cgame/BreachSquadHUD.m) before testing the board. The
+[action tree](ui/screens/breach-tactics.json) supplies bottom button states
+and labels. The centred left rail uses a [4×4 portrait atlas](environment/portraits/squad.png).
+Marines in the same armor get distinct faces. The gold squares under each
+portrait track the remaining AP.
 [ScreenInput](../../sources/input/Input.h) lets screens opt into pinch,
 rotation and deferred mouse clicks. The board uses no virtual controller.
 [BreachHoldBegin](game/BreachTacticsGesture.h) checks eligibility on press.
 A drag before the hold completes pans the board. A second touch cancels
 the order. Camera changes and previews never spend action points.
-The HUD shows each living unit’s orientation with a short blue-grey arc
-for marines or a muted red arc for enemies. The selected marine has a
-gold fan and the planned arrival heading appears in cyan.
+SceneKit draws facing arcs on the deck as children of each actor. The
+selected marine’s gold pointer belongs to the selection ring. The cyan
+arrival pointer and the hold dial use the same deck geometry. Direction
+markers hide during travel. The camera carries the visible objective label
+and the bottom readout keeps progress visible when the goal is offscreen.
+[BreachTacticsReachable](game/BreachTactics.m) searches once for all legal
+moves. [BreachTacticsBadges](cgame/BreachTacticsBadge.m) draws their action
+points in one mesh with a shared atlas. Panning reuses the mesh. Zoom and
+orbit update its camera-facing quads.
 `BreachRouteFacing` supplies the last walking direction
 for previews, the eight-way dial and unsteered moves, including lift travel.
 `BreachFacingFromDrag` keeps the highlighted sector stable near boundaries.
@@ -135,12 +145,27 @@ lost marine health.
 
 [BreachTacticsInit](game/BreachTactics.m) validates the board and starts
 each mission. `BreachTacticsPath` supplies both the route preview and the
-cost used by `BreachTacticsMove`. The squad must pass the checkpoints in
+cost used by `BreachTacticsMove`. Both sides enable one-AP diagonals in
+[GridSearch](../../plugins/grid/game/Grid.m). Both orthogonal paths around
+the corner must pass the same edge and occupancy checks as a straight move.
+The squad must pass the checkpoints in
 order and finish a move on the lift. The corporal must survive.
 `BreachTacticsAttack` resolves a confirmed shot after the
-[shot camera](game/BreachTacticsShot.h) settles over the marine's shoulder
-and holds there for one second.
-`BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback.
+[one-second aim](game/BreachTacticsShot.h). The camera stays in tactical view.
+Both sides hit automatically within two cells. Each additional cell costs
+10 percentage points of accuracy. A miss still spends AP. Cover reduces
+damage on a hit. Only committed shots advance the game's random seed.
+`BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback,
+including zero-damage misses. [BreachTacticsMode](cgame/BreachTacticsMode.m)
+flies a tracer from the muzzle or robot body, then applies the visible HP
+change and reaction on arrival. Misses follow a ray to the nearest scenery
+contact. [BreachImpact](cgame/BreachImpact.m) sprays sparks along the contact
+normal and adds flame, smoke and debris on robot destruction.
+
+For a fixed macOS review, pass `--render-play width height first count`,
+`--breach-study <staged-directory>` and `--breach-volley <seed>` to the
+executable. Start the corporal in range of a robot in the review deck.
+The offline renderer repeats legal shots until no target or AP remains.
 
 Run `make -f tools/UnitChecks.mk check-breach-tactics` for the
 [rules and gesture checks](tests/BreachTacticsTests.c).

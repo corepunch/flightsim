@@ -81,7 +81,7 @@ BOOL BreachBoardMake(BreachTacticsMap *map, BreachBoardStorage *storage, id<Worl
     if (map->width > BreachTacticsMaxWidth || map->height > BreachTacticsMaxHeight) return NO;
     SampleBoard(map, storage, collision);
     // The corporal leads a staggered formation with a clear step ahead of each marine.
-    const BreachPoint formation[] = {{0,0}, {-2,0}, {2,0}, {-3,1}, {-1,1}, {1,1}, {3,1}};
+    const BreachPoint formation[] = {{0,0}, {-2,0}, {2,0}, {-1,1}};
     for (size_t i = 0; i < sizeof formation / sizeof *formation; i++) {
         BreachPoint start = {BreachStartX + formation[i].x * step, BreachStartZ + formation[i].z * step};
         if (!Spawn(map, start, false)) return NO;

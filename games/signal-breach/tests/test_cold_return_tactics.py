@@ -38,8 +38,8 @@ class ColdReturnTactics(unittest.TestCase):
         self.assertEqual(corporal[3],0)
         self.assertEqual(tuple(corporal[:2]),self.start)
         friends={tuple(row[:2]) for row in units if not row[3]}
-        self.assertEqual(len(friends),7)
-        self.assertEqual(self.map["escortArmor"],["Mantis","Mantis","Bulwark","Relay","Riptide","Warden"])
+        self.assertEqual(len(friends),4)
+        self.assertEqual(self.map["escortArmor"],["Mantis","Bulwark","Relay"])
         self.assertIn(self.exit,self.reachable(forbidden=friends-{self.start}))
         for marine in friends:
             self.assertGreater(len(self.reachable(marine,friends-{marine})),1)
@@ -144,8 +144,8 @@ class ColdReturnTactics(unittest.TestCase):
 
     def test_actual_spawn_sites_and_cover_survive_without_melee_teleports(self):
         m=self.map
-        self.assertEqual(len(m["units"]),11)
-        self.assertEqual([u[3] for u in m["units"]],[0]*7+[1]*4)
+        self.assertEqual(len(m["units"]),8)
+        self.assertEqual([u[3] for u in m["units"]],[0]*4+[1]*4)
         reached=self.reachable()
         self.assertTrue(all(tuple(u[:2]) in reached for u in m["units"]))
         self.assertTrue(all(tuple(u[:2]) in reached for group in m["encounters"] for u in group))

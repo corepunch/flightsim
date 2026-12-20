@@ -174,7 +174,7 @@ static void CheckWorldLoader(void) {
             }
             CHECK(canMove);
         }
-        CHECK(squad == 7 && game.unitCount == squad + BreachSectorCount * BreachSectorSpawnCount);
+        CHECK(squad == 4 && game.unitCount == squad + BreachSectorCount * BreachSectorSpawnCount);
         // Trace the route without the other units occupying the deck.
         game.unitCount = 1;
         game.units[0] = board.starts[board.corporal];

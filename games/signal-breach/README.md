@@ -1,6 +1,6 @@
 # Signal Breach
 
-Lead seven marines in turn-based combat. Keep the red corporal alive.
+Lead four marines in turn-based combat. Keep the red corporal alive.
 Any marine can cross a checkpoint. Pass the gates in order and finish
 a move on the extraction lift. The iPhone game runs in portrait.
 
@@ -9,18 +9,21 @@ airlock across the reactor bridge to the lift, past four Sentries.
 The bundled **Relay 07** route runs through Spillway, Pump Works, Foundry
 and Lift Head.
 
-- Select a marine by tapping it or choosing **Next marine**. The gold ring
-  marks the selection. A gold fan shows which way that marine faces.
+- Select a marine on the board or tap its portrait on the left. Each gold
+  square below the portrait is one available action point.
+  The gold ring marks the selected marine. Its arrow shows which way the
+  marine faces while stationary.
   Short arcs show which way other units face. Marines have blue-grey
   arcs and enemies have muted red arcs.
-  Each marine starts a turn with six action points.
+  Each marine starts a turn with six action points. A step costs one point
+  in any of eight directions. Both sides of a diagonal must be clear.
 - Tap a destination to preview the route. Numbers show the points left
-  after moving. The cyan fan shows the planned facing at the destination.
+  after moving. The cyan pointer shows the planned facing at the destination.
   Hold until the eight-way dial opens. Release to keep the highlighted
   direction or drag to a different segment and release when it turns gold.
-- Tap a robot to preview a shot, then tap it again or confirm in the
-  toolbar. You can also hold and release on a target. A shot costs two points.
-- Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** to
+- Tap a robot to preview a shot, then tap it again or choose **Fire**.
+  You can also hold and release on a target. A shot costs two points.
+- Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** at bottom right to
   let the robots act and refresh the squad’s points.
 
 ## iPhone development update

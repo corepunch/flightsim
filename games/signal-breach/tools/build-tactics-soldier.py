@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from cold_return_tactics import COMMON_ARMOR, CORPORAL_ARMOR, ESCORT
+from cold_return_tactics import COMMON_ARMOR, CORPORAL_ARMOR, ARMOR_LIBRARY
 from enemy_mesh import ATLAS_SIZE, EnemyMesh, Island, Layout, add, cross, dot, rigid, scale, smooth_shell_sides, stage, sub, unit
 
 GAME = Path(__file__).resolve().parents[1]
@@ -241,7 +241,7 @@ def main():
         base=renamed(idle).rsplit("}",1)[0].replace('def SkelRoot "Actor"\n{\n','def SkelRoot "Actor"\n{\n'+facing,1)
         # One idle take drives every suit. Alternate bodies need only the bind.
         bind=base.split('    def SkelAnimation "Motion"',1)[0].replace('        rel skel:animationSource = </Actor/Motion>\n','')
-        for name in dict.fromkeys((COMMON_ARMOR,CORPORAL_ARMOR,*ESCORT)):
+        for name in ARMOR_LIBRARY:
             source=GAME/"art/marines"/(name+".usdz")
             model,layout=armor(subprocess.check_output(["usdcat",source],text=True),paths,matrices)
             with zipfile.ZipFile(source) as archive:

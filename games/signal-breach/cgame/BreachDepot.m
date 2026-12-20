@@ -306,7 +306,7 @@ static int GridNumber(id object,int fallback) {
     double v=[object doubleValue];
     return isfinite(v) && v>=INT_MIN && v<=INT_MAX && trunc(v)==v ? (int)v : fallback;
 }
-static BOOL GridCell(id row,BreachTacticsCell *cell) {
+static BOOL ParseDepotCell(id row,BreachTacticsCell *cell) {
     if (![row isKindOfClass:NSArray.class] || [row count]<3) return NO;
     *cell=(BreachTacticsCell){GridNumber(row[0],-1),GridNumber(row[1],-1),GridNumber(row[2],-1)};
     return cell->x>=0 && cell->z>=0 && cell->level>=0;
@@ -336,7 +336,7 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
         ![tiles isKindOfClass:NSString.class] || ![units isKindOfClass:NSArray.class]) return NO;
     NSData *ascii=[tiles dataUsingEncoding:NSASCIIStringEncoding allowLossyConversion:NO];
     if (ascii.length!=(NSUInteger)count || !GridMask(grid[@"edges"],count,storage->movement) ||
-        [units count]<1 || [units count]>BreachTacticsMaxUnits || !GridCell(grid[@"exit"],&map->exit)) return NO;
+        [units count]<1 || [units count]>BreachTacticsMaxUnits || !ParseDepotCell(grid[@"exit"],&map->exit)) return NO;
     map->originX=[origin[0] floatValue]; map->originZ=[origin[1] floatValue];
     if (!isfinite(map->originX) || !isfinite(map->originZ)) return NO;
     memcpy(storage->tiles,ascii.bytes,ascii.length);
@@ -350,12 +350,12 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
         [destinations count]>BreachTacticsMaxDestinations) return NO;
     map->destinationCount=(int)[destinations count];
     for (int i=0;i<map->destinationCount;i++)
-        if (!GridCell(destinations[i],&map->destinations[i]) || [destinations[i] count]!=3) return NO;
+        if (!ParseDepotCell(destinations[i],&map->destinations[i]) || [destinations[i] count]!=3) return NO;
     map->unitCount=(int)[units count];
     for (int i=0;i<map->unitCount;i++) {
         id row=units[i];
         BreachTacticsCell cell;
-        if (!GridCell(row,&cell) || [row count]!=4) return NO;
+        if (!ParseDepotCell(row,&cell) || [row count]!=4) return NO;
         int enemy=GridNumber(row[3],-1);
         if (enemy<0 || enemy>1) return NO;
         map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,

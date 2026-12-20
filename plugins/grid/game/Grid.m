@@ -7,6 +7,8 @@ const GridCell GridSteps[] = {
     [GridNorth] = {0, -1, 0}, [GridEast] = {1, 0, 0},
     [GridSouth] = {0, 1, 0}, [GridWest] = {-1, 0, 0},
     [GridUp] = {0, 0, 1}, [GridDown] = {0, 0, -1},
+    [GridNorthEast] = {1, -1, 0}, [GridSouthEast] = {1, 1, 0},
+    [GridSouthWest] = {-1, 1, 0}, [GridNorthWest] = {-1, -1, 0},
 };
 
 static bool EdgeBlocked(GridSize size, const uint8_t *mask, GridCell from, GridCell to, GridDirection direction) {
@@ -25,26 +27,45 @@ uint8_t GridSampleEdges(GridCell cell, GridTrace blocked, const void *context) {
 
 // MARK: - Movement
 
-void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit,
+static bool MovementStep(GridSize size, const uint8_t *edgeMask, GridCell from, GridCell to,
+                         GridDirection direction, GridPassage passage, const void *context) {
+    return (direction >= GridUp || !EdgeBlocked(size, edgeMask, from, to, direction)) &&
+           passage(context, from, to, direction);
+}
+
+static bool MovementPasses(GridSize size, const uint8_t *edgeMask, GridCell from, GridCell to,
+                           GridDirection direction, GridPassage passage, const void *context) {
+    if (direction <= GridDown) return MovementStep(size, edgeMask, from, to, direction, passage, context);
+
+    const GridDirection horizontal = to.x > from.x ? GridEast : GridWest;
+    const GridDirection vertical = to.z > from.z ? GridSouth : GridNorth;
+    const GridCell xSide = {to.x, from.z, from.level}, zSide = {from.x, to.z, from.level};
+    return MovementStep(size, edgeMask, from, xSide, horizontal, passage, context) &&
+           MovementStep(size, edgeMask, from, zSide, vertical, passage, context) &&
+           MovementStep(size, edgeMask, xSide, to, vertical, passage, context) &&
+           MovementStep(size, edgeMask, zSide, to, horizontal, passage, context);
+}
+
+void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit, bool diagonals,
                 GridPassage passage, const void *context, int *distance, int *preceding, int *queue) {
     const int cells = GridCellCount(size);
     for (int i = 0; i < cells; ++i) distance[i] = preceding[i] = -1;
     if (!GridContains(size, origin)) return;
     const int first = GridIndex(size, origin);
     distance[first] = 0;
+    const GridDirection last = diagonals ? GridNorthWest : GridDown;
     int count = 0;
     queue[count++] = first;
     for (int j = 0; j < count; ++j) {
         const int from = queue[j], cost = distance[from] + 1;
         if (cost > limit) break;
         const GridCell at = GridCellAt(size, from);
-        for (GridDirection direction = GridNorth; direction <= GridDown; ++direction) {
+        for (GridDirection direction = GridNorth; direction <= last; ++direction) {
             const GridCell step = GridSteps[direction];
             const GridCell next = {at.x + step.x, at.z + step.z, at.level + step.level};
             if (!GridContains(size, next)) continue;
             const int to = GridIndex(size, next);
-            if (distance[to] >= 0 || !passage(context, at, next, direction)) continue;
-            if (direction <= GridWest && EdgeBlocked(size, edgeMask, at, next, direction)) continue;
+            if (distance[to] >= 0 || !MovementPasses(size, edgeMask, at, next, direction, passage, context)) continue;
             distance[to] = cost;
             preceding[to] = from;
             queue[count++] = to;

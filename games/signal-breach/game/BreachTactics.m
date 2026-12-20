@@ -85,18 +85,26 @@ typedef struct {
     int distance[BreachTacticsMaxPath], preceding[BreachTacticsMaxPath];
 } Paths;
 
+typedef struct {
+    const BreachTactics *game;
+    int mover;
+} Movement;
+
 static bool Passage(const void *context, GridCell from, GridCell to, GridDirection direction) {
-    const BreachTactics *game = context;
+    const Movement *movement = context;
+    const BreachTactics *game = movement->game;
     const BreachTacticsTile tile = BreachTacticsTileAt(game->map, to);
     if (!Walkable(tile)) return false;
     if (direction >= GridUp && (tile != BreachTacticsLift ||
                                BreachTacticsTileAt(game->map, from) != BreachTacticsLift)) return false;
-    return BreachTacticsUnitAt(game, to) < 0;
+    const int occupant = BreachTacticsUnitAt(game, to);
+    return occupant < 0 || occupant == movement->mover;
 }
 
-static void Search(const BreachTactics *game, BreachTacticsCell origin, int limit, Paths *paths) {
+static void Search(const BreachTactics *game, int unitIndex, int limit, Paths *paths) {
     int queue[BreachTacticsMaxPath];
-    GridSearch(TacticsGridSize(game->map), game->map->edgeMask, origin, limit, Passage, game,
+    const Movement movement = {game, unitIndex};
+    GridSearch(TacticsGridSize(game->map), game->map->edgeMask, game->units[unitIndex].cell, limit, true, Passage, &movement,
                paths->distance, paths->preceding, queue);
 }
 
@@ -105,7 +113,7 @@ static int FindPath(const BreachTactics *game, int unitIndex, BreachTacticsCell 
     if (!map || game->status!=BreachTacticsPlaying || !Live(game,unitIndex) ||
         game->units[unitIndex].enemy || !GridContains(TacticsGridSize(map),destination)) return -1;
     const BreachTacticsUnit unit=game->units[unitIndex];
-    Search(game,unit.cell,unit.ap,paths);
+    Search(game,unitIndex,unit.ap,paths);
     return paths->distance[GridIndex(TacticsGridSize(map),destination)];
 }
 
@@ -118,6 +126,17 @@ int BreachTacticsPath(const BreachTactics *game, int unitIndex, BreachTacticsCel
         GridPath(size, GridIndex(size, destination), steps, paths.preceding, out);
     }
     return steps;
+}
+
+int BreachTacticsReachable(const BreachTactics *game, int unitIndex, BreachTacticsCell *cells, int *apRemaining, int capacity) {
+    if (!game || !game->map || game->status!=BreachTacticsPlaying || !Live(game,unitIndex) ||
+        game->units[unitIndex].enemy || capacity<=0 || !cells || !apRemaining) return 0;
+    Paths paths;
+    const BreachTacticsUnit unit=game->units[unitIndex];
+    Search(game,unitIndex,unit.ap,&paths);
+    const int total = GridReachable(TacticsGridSize(game->map), paths.distance, cells, apRemaining, capacity);
+    for (int i = 0; i < total; ++i) apRemaining[i] = unit.ap - apRemaining[i];
+    return total;
 }
 
 BreachTacticsCell BreachTacticsDestination(const BreachTactics *game) {
@@ -212,19 +231,30 @@ bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int target
     return BreachTacticsAttackDamage(game,unitIndex,targetIndex)>0;
 }
 
-static bool Attack(BreachTactics *game, int unitIndex, int targetIndex) {
-    const int damage=AttackDamage(game,unitIndex,targetIndex);
-    if (!damage) return false;
+int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to) {
+    const int distance=Distance(from,to);
+    return distance>BreachTacticsRange ? 0 : distance<=2 ? 100 : 100-10*(distance-2);
+}
+
+static int Fire(BreachTactics *game, int unitIndex, int targetIndex, int damage) {
+    BreachTacticsUnit *shooter=&game->units[unitIndex];
     BreachTacticsUnit *target=&game->units[targetIndex];
+    shooter->ap-=BreachTacticsAttackCost;
+    // Draw once per committed shot, independent of animation and AI previews.
+    game->shotSeed=game->shotSeed*1664525u+1013904223u;
+    const int roll=(int)(((uint64_t)game->shotSeed*100)>>32);
+    if (roll>=BreachTacticsHitChance(shooter->cell,target->cell)) return 0;
     target->hp=target->hp>damage?target->hp-damage:0;
     if (!target->hp) target->ap=0;
-    game->units[unitIndex].ap-=BreachTacticsAttackCost;
     Evaluate(game);
-    return true;
+    return damage;
 }
 
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex) {
-    return BreachTacticsCanAttack(game,unitIndex,targetIndex) && Attack(game,unitIndex,targetIndex);
+    const int damage=BreachTacticsAttackDamage(game,unitIndex,targetIndex);
+    if (!damage) return false;
+    Fire(game,unitIndex,targetIndex,damage);
+    return true;
 }
 
 static int EnemyTarget(const BreachTactics *game, int enemy) {
@@ -239,7 +269,7 @@ static void EnemyMove(BreachTactics *game, int enemy, BreachTacticsEnemyAction *
     const BreachTacticsMap *map=game->map;
     const int origin=GridIndex(TacticsGridSize(map),unit->cell);
     Paths p;
-    Search(game,unit->cell,BreachTacticsMaxPath,&p);
+    Search(game,enemy,BreachTacticsMaxPath,&p);
     int goal=-1;
     // Find the closest reachable attack position, including those beyond this turn.
     for (int i=0; i<GridCellCount(TacticsGridSize(map)); ++i) {
@@ -273,10 +303,9 @@ int BreachTacticsResolveTurn(BreachTactics *game, BreachTacticsEnemyAction out[B
         if (target<0) { EnemyMove(game,i,&action); target=EnemyTarget(game,i); }
         if (target>=0) {
             action.target=target;
-            action.damage=AttackDamage(game,i,target);
-            Attack(game,i,target);
+            action.damage=Fire(game,i,target,AttackDamage(game,i,target));
         }
-        if (action.pathCount || action.damage) {
+        if (action.pathCount || action.target>=0) {
             if (out) out[count]=action;
             ++count;
         }

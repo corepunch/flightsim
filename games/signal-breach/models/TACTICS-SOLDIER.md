@@ -1,14 +1,14 @@
 # Tactics squad armor
 
-The red Foundry corporal leads two green Mantis regulars and one marine
-each in Bulwark, Relay, Riptide and Warden armor. The [approved source
+The red Foundry corporal and a green Mantis marine deploy with Bulwark and
+Relay on Cold Return or Riptide and Warden on Relay 07. The [approved source
 suits](../art/marines) retain their 15-joint study rigs. The importer fits
 each shell to the common 65-joint Mixamo bind, keeping the original
 1,336 or 1,352 triangles, UVs and embedded 256 × 256 diffuse atlas.
 The pauldrons follow the clavicles independently of the upper sleeves.
 
 The idle package carries Mantis and the shared idle take. The corporal and
-four other suits carry their own skinned bodies. All seven actors use the
+four other suits carry their own skinned bodies. All four actors use the
 same motion library with independent playback.
 
 - `idle`: Adobe Mixamo, **Catwalk Idle 01** (Male Standing Idle 01).

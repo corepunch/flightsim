@@ -31,6 +31,13 @@ static inline BreachTacticsFacing BreachRouteFacing(BreachTacticsCell start,cons
     return BreachFacingNone;
 }
 
+// The board origin is the centre of cell (0,0). Leave hits outside the
+// map out of range so the tile lookup can reject them.
+static inline BreachTacticsCell BreachCellAtDeckPoint(const BreachTacticsMap *map,float x,float z,int level) {
+    return (BreachTacticsCell){(int)floorf((x-map->originX)/BreachTacticsCellMeters+.5f),
+                               (int)floorf((z-map->originZ)/BreachTacticsCellMeters+.5f),level};
+}
+
 // Resolve the drag in the projected +X/+Z basis, not in screen axes. Grid
 // directions stay usable when the camera rotates or foreshortens the deck.
 static inline BreachTacticsFacing BreachFacingFromDrag(float dx,float dy,float xx,float xy,float zx,float zy,

@@ -11,9 +11,10 @@ typedef struct { int width, height, levels; } GridSize;
 
 typedef enum {
     GridNorth, GridEast, GridSouth, GridWest, GridUp, GridDown,
+    GridNorthEast, GridSouthEast, GridSouthWest, GridNorthWest,
 } GridDirection;
 
-extern const GridCell GridSteps[6];
+extern const GridCell GridSteps[10];
 
 static inline bool GridContains(GridSize size, GridCell cell) {
     return cell.x >= 0 && cell.x < size.width && cell.z >= 0 && cell.z < size.height &&
@@ -44,8 +45,10 @@ typedef bool (*GridPassage)(const void *context, GridCell from, GridCell to, Gri
 typedef bool (*GridOpacity)(const void *context, GridCell cell);
 
 // The grid dimensions must be positive. The three arrays each hold GridCellCount entries.
-// Search visits north, east, south, west, up, then down. Unreached distances and predecessors are -1.
-void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit,
+// Search visits the six orthogonal directions first. If enabled, a diagonal costs one step
+// and requires both orthogonal routes around its corner to satisfy passage and edge checks.
+// Passage receives only orthogonal directions. Unreached distances and predecessors are -1.
+void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit, bool diagonals,
                 GridPassage passage, const void *context, int *distance, int *preceding, int *queue);
 
 // Copy the path after the origin, indexed by step. The output holds distance[endpoint] cells.
