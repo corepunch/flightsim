@@ -1,0 +1,960 @@
+#import "City.h"
+
+@interface LCFixture ()
+@property(nonatomic) LCFixtureKind kind;
+@property(nonatomic) NSInteger lamp, treeModel, seatFinish;
+@property(nonatomic) BOOL backrest;
+@property(nonatomic) simd_float3 position;
+@property(nonatomic) simd_float2 canopy;
+@property(nonatomic) float yaw, scale;
+@end
+@implementation LCFixture
+@end
+
+@interface LCCitySolid ()
+@property(nonatomic) NSData *points, *ends;
+@property(nonatomic) simd_float2 low, high;
+@property(nonatomic) float bottom, top;
+@end
+
+
+typedef NS_ENUM(uint8_t, RailStyle) { RailDeck, RailBeam, RailConcrete, RailBridge };
+typedef struct { simd_float3 a,b; RailStyle style; } Rail;
+typedef struct { simd_float2 center,right; float level,rise; BOOL pier; } Station;
+typedef struct { Station start,end; float width,distance,extent; int lanes,slot; } Bridge;
+
+@interface LCCityBlock : NSObject
+@property(nonatomic) NSMutableArray<LCCitySolid *> *solids;
+@property(nonatomic) NSMutableArray<LCFixture *> *fixtures;
+@property(nonatomic) NSMutableData *decks, *rails;
+@end
+@implementation LCCityBlock
+- (instancetype)init {
+    if ((self = [super init])) {
+        _solids = [NSMutableArray array];
+        _fixtures = [NSMutableArray array];
+        _decks = [NSMutableData data];
+        _rails = [NSMutableData data];
+    }
+    return self;
+}
+@end
+
+static NSData *CityRead(NSURL *directory, NSString *name, NSError **error) {
+    return [NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:name]
+                                options:NSDataReadingMappedIfSafe error:error];
+}
+static LCCitySolid *Solid(const simd_float2 *points, NSUInteger count, NSData *ends, float bottom, float top) {
+    NSData *corners = [NSData dataWithBytes:points length:count*sizeof(*points)];
+    return [[LCCitySolid alloc] initWithPoints:corners ends:ends ?: [NSData dataWithBytes:&count length:sizeof(count)]
+                                       bottom:bottom top:top];
+}
+static float Projection(simd_float2 p, simd_float2 a, simd_float2 b, float minimum) {
+    simd_float2 d = b-a;
+    return simd_clamp(simd_dot(p-a,d)/fmaxf(simd_length_squared(d),minimum),0,1);
+}
+static BOOL SolidBlocks(LCCitySolid *solid, simd_float2 p, float radius) {
+    if (!LCInside(p,solid.low-radius,solid.high+radius)) return NO;
+    const simd_float2 *points = solid.points.bytes;
+    const NSUInteger *ends = solid.ends.bytes;
+    NSUInteger start = 0;
+    BOOL inside = NO;
+    for (NSUInteger loop = 0; loop < solid.ends.length/sizeof(*ends); ++loop) {
+        NSUInteger end = ends[loop];
+        simd_float2 a = points[end-1];
+        for (NSUInteger i = start; i < end; ++i) {
+            simd_float2 b = points[i], edge = b-a;
+            float t = Projection(p,a,b,0.000001f);
+            if (simd_distance_squared(p,a+edge*t) <= radius*radius) return YES;
+            if ((a.y > p.y) != (b.y > p.y) && p.x < a.x+edge.x*(p.y-a.y)/edge.y) inside = !inside;
+            a = b;
+        }
+        start = end;
+    }
+    return inside;
+}
+@implementation LCCitySolid
+- (instancetype)initWithPoints:(NSData *)points ends:(NSData *)ends bottom:(float)bottom top:(float)top {
+    if (!points.length || points.length%sizeof(simd_float2) || !ends.length ||
+        ends.length%sizeof(NSUInteger) || !isfinite(bottom) || !isfinite(top) || top<=bottom) return nil;
+    NSUInteger count = points.length/sizeof(simd_float2), start = 0;
+    const NSUInteger *rangeEnds = ends.bytes;
+    for (NSUInteger i = 0; i < ends.length/sizeof(*rangeEnds); ++i) {
+        NSUInteger end = rangeEnds[i];
+        if (end>count || end<start+3) return nil;
+        start = end;
+    }
+    if (start!=count || !(self = [super init])) return nil;
+    _points = [points copy];
+    _ends = [ends copy];
+    _bottom = bottom;
+    _top = top;
+    const simd_float2 *corners = points.bytes;
+    _low = _high = corners[0];
+    for (NSUInteger i = 0; i < count; ++i) {
+        if (!isfinite(corners[i].x) || !isfinite(corners[i].y)) return nil;
+        _low = simd_min(_low,corners[i]);
+        _high = simd_max(_high,corners[i]);
+    }
+    return self;
+}
+- (BOOL)blocks:(simd_float2)point radius:(float)radius { return SolidBlocks(self,point,radius); }
+@end
+
+static simd_float2 FixtureHalf(LCFixture *fixture) {
+    static const simd_float2 reaches[] = {
+        {0.13,0.13},{0.29,0.29},{0.94,0.32},{0.21,0.21},{0.13,0.13},{0.36,0.32},
+        {0.25,0.25},{0.06,0.06},{0.13,0.13},{0.35,0.28},{0.25,0.25},{0.10,0.10},
+    };
+    return fixture.kind == LCFixtureShelter ? (simd_float2){fixture.canopy.x/2,0.06f} : reaches[fixture.kind]*fixture.scale;
+}
+static BOOL FixtureBlocks(LCFixture *fixture, simd_float2 p, float radius) {
+    simd_float2 delta = p-LCXZ(fixture.position);
+    float c = cosf(fixture.yaw), s = sinf(fixture.yaw);
+    simd_float2 local = {simd_dot(delta,(simd_float2){c,-s}),simd_dot(delta,(simd_float2){s,c})};
+    return simd_length(simd_max((simd_float2){0},simd_abs(local)-FixtureHalf(fixture))) <= radius;
+}
+static float RailRadius(Rail rail) { return rail.style == RailConcrete ? 0.24f : 0.14f; }
+static simd_int2 CollisionCell(simd_float2 point) {
+    return (simd_int2){floorf(point.x/50),floorf(point.y/50)};
+}
+static NSNumber *CollisionKey(int x, int z) {
+    return @(((uint64_t)(uint32_t)x<<32)|(uint32_t)z);
+}
+static float ReadMetres(LCCityReader *r) {
+    float x = LCCityFloat(r);
+    if (!(fabsf(x)<10000)) r->failed = YES;
+    return x;
+}
+static simd_float2 ReadPosition(LCCityReader *r) {
+    float x = ReadMetres(r), z = ReadMetres(r);
+    return (simd_float2){x,z};
+}
+static Station ReadStation(LCCityReader *r) {
+    Station station;
+    station.center = ReadPosition(r);
+    station.level = ReadMetres(r);
+    station.right = ReadPosition(r);
+    station.rise = ReadMetres(r);
+    station.pier = LCCityByte(r)==1;
+    if (!(fabsf(simd_length(station.right)-1)<0.01f) || station.rise<0) r->failed = YES;
+    return station;
+}
+static simd_float3 StationPoint(Station station, float offset) {
+    simd_float2 p = station.center+station.right*offset;
+    return (simd_float3){p.x,station.level,p.y};
+}
+static simd_float3 GroundStation(LCCityReader *r, LCTerrainPlan *terrain) {
+    simd_float2 p = ReadPosition(r);
+    if (!LCInside(p,terrain.low,terrain.high)) r->failed = YES;
+    if (r->failed) return (simd_float3){0};
+    return (simd_float3){p.x,[terrain relief:p],p.y};
+}
+static void AddSegmentBarrier(NSMutableSet *result, simd_float2 p, float radius,
+                              simd_float2 a, simd_float2 b, float thickness) {
+    simd_float2 edge = b-a;
+    float size = simd_length(edge);
+    if (size <= 0.001f) return;
+    float t = Projection(p,a,b,0);
+    if (simd_distance(a+edge*t,p) < radius+thickness) {
+        HBarrier barrier = {(a+b)*0.5f,{size/2,thickness},atan2f(-edge.y,edge.x)};
+        [result addObject:HBarrierValue(barrier)];
+    }
+}
+
+@interface LCSignalWire : NSObject
+@property(nonatomic) simd_float3 a,b;
+@property(nonatomic) NSArray<LCRoadFace *> *heads;
+@end
+@implementation LCSignalWire
+@end
+
+typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float time; } WindowHit;
+
+@implementation LCCityMap {
+    NSMutableDictionary<NSNumber *, NSMutableDictionary<NSData *, NSMutableSet<NSValue *> *> *> *_damage;
+    NSMutableData *_hits;
+    NSMutableArray<LCCitySolid *> *_allSolids;
+    NSMutableArray<LCFixture *> *_allFixtures;
+    LCTerrainPlan *_terrain;
+    LCCityRoutes *_routes;
+    NSMutableDictionary<NSNumber *, LCCityBlock *> *_cells;
+    NSMutableDictionary<NSNumber *, NSMutableData *> *_bridges, *_roadside;
+    NSMutableDictionary<NSNumber *, NSMutableArray<LCSignalWire *> *> *_wires;
+    NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
+}
++ (instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error {
+    static LCCityMap *packaged;
+    @synchronized (self) {
+        if (packaged && (![packaged.directory isEqual:directory] || ![packaged.roots isEqual:roots])) {
+            if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError userInfo:nil];
+            return nil;
+        }
+        // Each client owns its damage state. The loaded survey and indexes are shared.
+        NSDictionary *survey = [NSJSONSerialization JSONObjectWithData:layout options:0 error:error];
+        if (!survey) return nil;
+        if (![survey isKindOfClass:NSDictionary.class] ||
+            (survey[@"garages"] && survey[@"garages"] != NSNull.null && ![survey[@"garages"] isKindOfClass:NSArray.class])) {
+            LCCityCorrupt(error);
+            return nil;
+        }
+        if (!packaged) {
+            LCCityMap *map = [[self alloc] initWithDirectory:directory roots:roots
+                                                  garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"] error:error];
+            if (!map) return nil;
+            packaged = map;
+        }
+        LCCityMap *map = [self new];
+        map->_directory = packaged->_directory;
+        map->_roots = packaged->_roots;
+        map->_garages = packaged->_garages;
+        map->_terrain = packaged->_terrain;
+        map->_routes = packaged->_routes;
+        map->_architecture = packaged->_architecture;
+        map->_traffic = packaged->_traffic;
+        map->_elevatedRail = packaged->_elevatedRail;
+        map->_cells = packaged->_cells;
+        map->_bridges = packaged->_bridges;
+        map->_roadside = packaged->_roadside;
+        map->_fixtures = packaged->_fixtures;
+        map->_wires = packaged->_wires;
+        map->_allFixtures = packaged->_allFixtures;
+        map->_allSolids = packaged->_allSolids;
+        map->_railSupports = packaged->_railSupports;
+        return map;
+    }
+}
+
+- (instancetype)initWithDirectory:(NSURL *)directory roots:(NSArray<NSURL *> *)roots garages:(NSArray *)garages error:(NSError **)error {
+    if (!(self = [super init])) return nil;
+    _directory = [directory copy];
+    _roots = [roots copy];
+    NSMutableArray<LCGarage *> *bays = [NSMutableArray arrayWithCapacity:garages.count];
+    for (NSDictionary *record in garages) {
+        if (![record isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+        LCGarage *bay = [[LCGarage alloc] initWithDictionary:record];
+        if (!bay) { LCCityCorrupt(error); return nil; }
+        [bays addObject:bay];
+    }
+    _garages = [bays copy];
+    NSData *terrain = CityRead(directory,@"terrain.plan",error);
+    if (!terrain || !(_terrain = [[LCTerrainPlan alloc] initWithData:terrain error:error])) return nil;
+    NSData *plans = CityRead(directory,@"buildings.plan",error);
+    if (!plans || !(_architecture = [[LCRegionalPlans alloc] initWithData:plans error:error])) return nil;
+    if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
+    _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
+    if (!_routes) return nil;
+    NSData *traffic = CityRead(directory,@"traffic.bin",error);
+    if (!traffic || !(_traffic = [[LCTrafficRules alloc] initWithData:traffic error:error])) return nil;
+    NSData *solids = CityRead(directory,@"buildings.bin",error);
+    if (!solids) return nil;
+    NSData *world = CityRead(directory,@"world.bin",error);
+    if (!world) return nil;
+    _cells = [NSMutableDictionary dictionary];
+    _bridges = [NSMutableDictionary dictionary];
+    _roadside = [NSMutableDictionary dictionary];
+    _fixtures = [NSMutableDictionary dictionary];
+    _wires = [NSMutableDictionary dictionary];
+    _allSolids = [NSMutableArray array];
+    _allFixtures = [NSMutableArray array];
+    if (![self loadSolids:solids] || ![self loadWorld:world]) { LCCityCorrupt(error); return nil; }
+    NSUInteger beforeRail = _allSolids.count;
+    if (![self loadElevatedRail:error]) return nil;
+    _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
+    return self;
+}
+
+- (LCCityBlock *)block:(int)x z:(int)z create:(BOOL)create {
+    NSNumber *key = CollisionKey(x,z);
+    LCCityBlock *block = _cells[key];
+    if (!block && create) _cells[key] = block = [LCCityBlock new];
+    return block;
+}
+- (void)indexFrom:(simd_float2)low to:(simd_float2)high add:(void (^)(LCCityBlock *))add {
+    simd_int2 a = CollisionCell(low), b = CollisionCell(high);
+    for (int x = a.x; x <= b.x; ++x)
+        for (int z = a.y; z <= b.y; ++z) add([self block:x z:z create:YES]);
+}
+- (void)indexSolid:(LCCitySolid *)solid {
+    if (!solid) return;
+    [_allSolids addObject:solid];
+    [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
+}
+- (void)indexRail:(Rail)rail {
+    float reach = RailRadius(rail);
+    simd_float2 a = LCXZ(rail.a), b = LCXZ(rail.b);
+    [self indexFrom:simd_min(a,b)-reach to:simd_max(a,b)+reach add:^(LCCityBlock *block) {
+        [block.rails appendBytes:&rail length:sizeof(rail)];
+    }];
+}
+- (void)indexDeck:(LCCityTriangle)triangle {
+    simd_float2 a = LCXZ(triangle.a), b = LCXZ(triangle.b), c = LCXZ(triangle.c);
+    [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
+        [block.decks appendBytes:&triangle length:sizeof(triangle)];
+    }];
+}
+- (NSNumber *)keyAt:(simd_float2)point {
+    simd_int2 cell = [_terrain cell:point];
+    return @(LCSurveyGridKey(self.grid,cell.x,cell.y));
+}
+
+- (BOOL)loadSolids:(NSData *)data {
+    LCCityReader r = LCCityRead(data);
+    if (LCCityWord(&r) != 0x32444c42) return NO;
+    uint32_t count = LCCityWord(&r);
+    if (!count || count >= 100000) return NO;
+    for (uint32_t i = 0; i < count; ++i) {
+        float bottom = LCCityFloat(&r), top = LCCityFloat(&r);
+        int loops = LCCityShort(&r);
+        if (!loops || !isfinite(bottom) || !isfinite(top) || top <= bottom) return NO;
+        NSMutableData *points = [NSMutableData data], *ends = [NSMutableData data];
+        for (int loop = 0; loop < loops; ++loop) {
+            int n = LCCityShort(&r);
+            if (n < 3 || (NSUInteger)n > (r.length-r.offset)/sizeof(simd_float2)) return NO;
+            for (int j = 0; j < n; ++j) {
+                simd_float2 point = LCCityPoint(&r);
+                if (!LCInside(point,self.low,self.high)) return NO;
+                [points appendBytes:&point length:sizeof(point)];
+            }
+            NSUInteger end = points.length/sizeof(simd_float2);
+            [ends appendBytes:&end length:sizeof(end)];
+        }
+        [self indexSolid:Solid(points.bytes,points.length/sizeof(simd_float2),ends,bottom,top)];
+    }
+    return !r.failed && r.offset==r.length;
+}
+- (BOOL)readBridge:(LCCityReader *)r rails:(NSMutableData *)rails {
+    int count = LCCityShort(r);
+    float width = ReadMetres(r);
+    int lanes = LCCityByte(r), slot = LCCityByte(r);
+    if (count < 2 || width <= 0 || width > 20 || lanes < 1 || lanes > 6 ||
+        !(slot==1 || slot==11 || slot==35 || slot==36 || slot==37)) return NO;
+    Station a = ReadStation(r);
+    float distance = 0;
+    for (int i = 1; i < count; ++i) {
+        Station b = ReadStation(r);
+        float extent = simd_distance(a.center,b.center);
+        if (r->failed || extent <= 0) return NO;
+        Bridge span = {a,b,width,distance,extent,lanes,slot};
+        NSNumber *key = [self keyAt:a.center];
+        NSMutableData *spans = _bridges[key];
+        if (!spans) _bridges[key] = spans = [NSMutableData data];
+        [spans appendBytes:&span length:sizeof(span)];
+        float half = width/2;
+        simd_float3 l = StationPoint(a,-half), p = StationPoint(a,half);
+        simd_float3 q = StationPoint(b,half), s = StationPoint(b,-half);
+        [self indexDeck:(LCCityTriangle){l,p,q}];
+        [self indexDeck:(LCCityTriangle){l,q,s}];
+        if (a.pier) {
+            simd_float2 f = (simd_float2){a.right.y,-a.right.x}*0.6f;
+            simd_float2 left = a.center-a.right*(width*0.24f), right = a.center+a.right*(width*0.24f);
+            simd_float2 corners[] = {left-f,right-f,right+f,left+f};
+            [self indexSolid:Solid(corners,4,nil,a.level-a.rise-1,a.level-0.5f)];
+        }
+        if (fminf(a.rise,b.rise)>=0.2f) {
+            Rail sides[] = {{l,s,RailDeck},{p,q,RailDeck}};
+            for (int side = 0; side < 2; ++side) {
+                [self indexRail:sides[side]];
+                [rails appendBytes:&sides[side] length:sizeof(sides[side])];
+            }
+        }
+        distance += extent;
+        a = b;
+    }
+    return YES;
+}
+- (BOOL)readFixture:(LCCityReader *)r surveyed:(BOOL)surveyed variants:(BOOL)variants {
+    uint32_t kind = LCCityWord(r);
+    float x = LCCityFloat(r), y = LCCityFloat(r), z = LCCityFloat(r);
+    float yaw = LCCityFloat(r), scale = LCCityFloat(r);
+    if (kind > LCFixtureShelter || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
+        !(kind == LCFixtureTree ? scale >= 0.01f && scale <= 12 : scale >= 0.5f && scale <= 4)) return NO;
+    LCFixture *fixture = [LCFixture new];
+    fixture.kind = kind;
+    if (kind == LCFixturePalm) fixture.treeModel = _allFixtures.count%3;
+    fixture.position = (simd_float3){x,y,z};
+    fixture.yaw = yaw;
+    fixture.scale = scale;
+    fixture.seatFinish = -1;
+    fixture.backrest = YES;
+    if (kind == LCFixtureShelter) {
+        simd_float2 canopy = ReadPosition(r);
+        if (!variants || canopy.x < canopy.y || canopy.y <= 0 || canopy.x >= 100) return NO;
+        fixture.canopy = canopy;
+    } else {
+        int code = surveyed ? LCCityByte(r) : 0;
+        if (variants && kind == LCFixtureBench && code) {
+            if (code >= 8 || (code&3)==3) return NO;
+            fixture.seatFinish = code&3;
+            fixture.backrest = !(code&4);
+        } else if (variants && kind == LCFixtureTree) {
+            if (code >= 3) return NO;
+            fixture.treeModel = code;
+        } else {
+            if (code > 9 || (kind != LCFixtureLamp && code != 0)) return NO;
+            fixture.lamp = code;
+        }
+    }
+    simd_float2 point = LCXZ(fixture.position);
+    NSNumber *key = [self keyAt:point];
+    NSMutableArray *fixtures = _fixtures[key];
+    if (!fixtures) _fixtures[key] = fixtures = [NSMutableArray array];
+    [fixtures addObject:fixture];
+    [_allFixtures addObject:fixture];
+    float reach = fmaxf(1,simd_length(FixtureHalf(fixture)));
+    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) { [block.fixtures addObject:fixture]; }];
+    return !r->failed;
+}
+
+- (BOOL)loadWorld:(NSData *)data {
+    LCCityReader r = LCCityRead(data);
+    uint32_t version = LCCityWord(&r), spans = LCCityWord(&r), props = LCCityWord(&r);
+    BOOL variants = version == 0x364c4956, surveyed = variants || version == 0x354c4956;
+    if ((!surveyed && version != 0x344c4956) || spans >= 100000) return NO;
+    NSMutableData *bridgeRails = [NSMutableData data];
+    for (uint32_t i = 0; i < spans; ++i) if (![self readBridge:&r rails:bridgeRails]) return NO;
+    if (props > (r.length-r.offset)/(surveyed ? 25 : 24)) return NO;
+    for (uint32_t i = 0; i < props; ++i) if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
+    if (surveyed) {
+        uint32_t lines = LCCityWord(&r);
+        const Rail *edges = bridgeRails.bytes;
+        NSUInteger edgeCount = bridgeRails.length/sizeof(*edges);
+        for (uint32_t line = 0; line < lines; ++line) {
+            RailStyle style = LCCityByte(&r);
+            int n = LCCityShort(&r);
+            if (style < RailBeam || style > RailBridge || n < 2) return NO;
+            simd_float3 a = GroundStation(&r,_terrain);
+            for (int i = 1; i < n; ++i) {
+                simd_float3 b = GroundStation(&r,_terrain);
+                float distance = simd_distance(LCXZ(a),LCXZ(b));
+                if (r.failed || distance > 3.01f) return NO;
+                BOOL overlaps = NO;
+                if (style == RailBridge) {
+                    simd_float2 p = LCXZ(a+b)*0.5f;
+                    for (NSUInteger j = 0; j < edgeCount; ++j) {
+                        simd_float2 start = LCXZ(edges[j].a), end = LCXZ(edges[j].b);
+                        if (simd_distance(start+(end-start)*Projection(p,start,end,0.0001f),p)<4) {
+                            overlaps = YES;
+                            break;
+                        }
+                    }
+                }
+                if (!overlaps && distance >= 0.01f) {
+                    Rail rail = {a,b,style};
+                    NSNumber *key = [self keyAt:LCXZ(a)];
+                    NSMutableData *rails = _roadside[key];
+                    if (!rails) _roadside[key] = rails = [NSMutableData data];
+                    [rails appendBytes:&rail length:sizeof(rail)];
+                    [self indexRail:rail];
+                }
+                a = b;
+            }
+        }
+        int wires = LCCityShort(&r);
+        for (int i = 0; i < wires; ++i) {
+            simd_float3 a = GroundStation(&r,_terrain), b = GroundStation(&r,_terrain);
+            float span = simd_distance(LCXZ(a),LCXZ(b));
+            int heads = LCCityShort(&r);
+            if (r.failed || span < 5 || span > 75 || heads < 2 || heads > 64) return NO;
+            NSMutableArray<LCRoadFace *> *faces = [NSMutableArray arrayWithCapacity:heads];
+            for (int j = 0; j < heads; ++j) {
+                LCRoadFace *face = [LCRoadFace read:&r pole:LCXZ(a) extended:YES reach:77];
+                if (!face) return NO;
+                [faces addObject:face];
+            }
+            LCSignalWire *wire = [LCSignalWire new];
+            wire.a = a;
+            wire.b = b;
+            wire.heads = faces;
+            NSNumber *key = [self keyAt:LCXZ(a+b)*0.5f];
+            NSMutableArray *cables = _wires[key];
+            if (!cables) _wires[key] = cables = [NSMutableArray array];
+            [cables addObject:wire];
+        }
+    }
+    return !r.failed && r.offset==r.length;
+}
+
+- (BOOL)loadElevatedRail:(NSError **)error {
+    NSURL *file = [_directory URLByAppendingPathComponent:@"elevated-rail.json"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:file.path]) return YES;
+    NSDictionary *rail = LCReadCityJSON(_directory,@"elevated-rail.json",error);
+    if (!rail) return NO;
+    if ((id)rail == NSNull.null) return YES;
+    if (![rail isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
+    NSArray *portals = rail[@"portals"], *stations = rail[@"stations"], *tracks = rail[@"tracks"];
+    float height = [rail[@"height"] isKindOfClass:NSNumber.class] ? [rail[@"height"] floatValue] : NAN;
+    if (!(height >= 5 && height <= 15) || ![portals isKindOfClass:NSArray.class] || portals.count > 512 ||
+        ![stations isKindOfClass:NSArray.class] || ![tracks isKindOfClass:NSArray.class] ||
+        tracks.count < 1 || tracks.count > 8) return LCCityCorrupt(error);
+    for (NSDictionary *track in tracks) {
+        if (![track isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
+        NSArray *points = track[@"points"];
+        NSNumber *speed = track[@"speed"], *phase = track[@"phase"], *headway = track[@"headway"];
+        if (![points isKindOfClass:NSArray.class] || points.count < 2 || points.count > 4096 ||
+            ![speed isKindOfClass:NSNumber.class] || !(speed.floatValue >= 2 && speed.floatValue <= 25) ||
+            ![phase isKindOfClass:NSNumber.class] || !isfinite(phase.floatValue) ||
+            ![headway isKindOfClass:NSNumber.class] || !(headway.floatValue >= 15 && headway.floatValue <= 600))
+            return LCCityCorrupt(error);
+        simd_float2 previous = {0};
+        for (NSUInteger i = 0; i < points.count; ++i) {
+            simd_float2 p;
+            if (!LCJSONPoint(points[i],&p) || !LCInside(p,self.low,self.high) || (i && simd_distance(previous,p)<=0.001f))
+                return LCCityCorrupt(error);
+            previous = p;
+        }
+    }
+    for (NSArray *portal in portals) {
+        simd_float2 a,b;
+        if (![portal isKindOfClass:NSArray.class] || portal.count!=2 ||
+            !LCJSONPoint(portal[0],&a) || !LCJSONPoint(portal[1],&b) ||
+            !LCInside(a,self.low,self.high) || !LCInside(b,self.low,self.high)) return LCCityCorrupt(error);
+        float extent = simd_distance(a,b);
+        if (extent < 4 || extent > 22) return LCCityCorrupt(error);
+        simd_float2 u = (b-a)/extent, v = (simd_float2){-u.y,u.x}*0.32f;
+        u *= 0.26f;
+        simd_float2 feet[] = {a,b};
+        for (int i = 0; i < 2; ++i) {
+            simd_float2 p = feet[i], corners[] = {p-u-v,p+u-v,p+u+v,p-u+v};
+            [self indexSolid:Solid(corners,4,nil,0,height-0.65f)];
+        }
+    }
+    for (NSDictionary *station in stations) {
+        if (![station isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
+        NSArray *stairs = station[@"stairs"], *platforms = station[@"platforms"];
+        NSString *name = station[@"name"];
+        simd_float2 center, along;
+        if (![name isKindOfClass:NSString.class] || !name.length ||
+            !LCJSONPoint(station[@"center"],&center) || !LCInside(center,self.low,self.high) ||
+            !LCJSONPoint(station[@"along"],&along) || fabsf(simd_length(along)-1)>=0.001f ||
+            ![platforms isKindOfClass:NSArray.class] || platforms.count!=2 ||
+            ![stairs isKindOfClass:NSArray.class] || stairs.count<2 || stairs.count>8) return LCCityCorrupt(error);
+        for (NSDictionary *platform in platforms) {
+            if (![platform isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
+            for (NSString *key in @[@"start",@"end",@"width",@"offset",@"shelter",@"tactile"])
+                if (![platform[key] isKindOfClass:NSNumber.class]) return LCCityCorrupt(error);
+            float start = [platform[@"start"] floatValue], end = [platform[@"end"] floatValue];
+            float width = [platform[@"width"] floatValue], offset = [platform[@"offset"] floatValue];
+            if (!(start<0 && end>0 && end-start<=simd_distance(self.high,self.low) && width>=1 && fabsf(offset)>width/2))
+                return LCCityCorrupt(error);
+        }
+        for (NSDictionary *stair in stairs) {
+            if (![stair isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
+            simd_float2 a,b;
+            NSNumber *width = stair[@"width"];
+            if (![width isKindOfClass:NSNumber.class] || width.floatValue<1.5f || width.floatValue>2.6f ||
+                !LCJSONPoint(stair[@"low"],&a) || !LCJSONPoint(stair[@"high"],&b) ||
+                !LCInside(a,self.low,self.high) || !LCInside(b,self.low,self.high)) return LCCityCorrupt(error);
+            float extent = simd_distance(a,b);
+            if (extent < 5 || extent > 14) return LCCityCorrupt(error);
+            simd_float2 u = (b-a)/extent, v = (simd_float2){-u.y,u.x}*(width.floatValue/2);
+            simd_float2 corners[] = {a-v,b-v,b+v,a+v};
+            [self indexSolid:Solid(corners,4,nil,0,4.66f)];
+        }
+    }
+    _elevatedRail = rail;
+    return YES;
+}
+
+- (simd_float2)low { return _terrain.low; }
+- (simd_float2)high { return _terrain.high; }
+- (LCSurveyGrid)grid { return _terrain.grid; }
+- (simd_int2)cell:(simd_float2)point { return [_terrain cell:point]; }
+- (NSArray<NSDictionary *> *)signals { return _routes.signals; }
+- (BOOL)hasSignals { return self.signals.count != 0; }
+- (NSInteger)flowCount { return _routes.flows.count; }
+- (NSInteger)walkCount { return _routes.walks.count; }
+- (NSInteger)parkingCount { return _routes.parked.count; }
+- (NSArray<NSValue *> *)flowPoints:(NSInteger)index { return _routes.flows[index]; }
+- (float)flowSpeed:(NSInteger)index { return [_routes speed:index]; }
+- (float)flowSpacing:(NSInteger)index { return [_routes spacing:index]; }
+- (NSArray<NSValue *> *)walkPoints:(NSInteger)index { return _routes.walks[index]; }
+- (id<HSignal>)crossing:(NSInteger)index { return [_routes crossing:index]; }
+- (LCSignalCycle)signalCycle:(NSInteger)index { return [_routes cycle:index]; }
+- (simd_float3)parkingPose:(NSInteger)index {
+    float point[3];
+    [_routes.parked[index] getValue:point size:sizeof(point)];
+    return (simd_float3){point[0],point[1],point[2]};
+}
+- (NSString *)parkingModel:(NSInteger)index { return _routes.parkedModels[index]; }
+- (NSNumber *)signalLimitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {
+    return [_routes limitForFlow:flow segment:segment frontOffset:offset speed:speed time:time];
+}
+- (NSArray<LCFixture *> *)fixtures { return _allFixtures; }
+- (NSArray<LCCitySolid *> *)buildings { return _allSolids; }
+- (NSArray<LCFixture *> *)fixturesForKey:(NSInteger)key { return _fixtures[@(key)] ?: @[]; }
+- (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key {
+    NSMutableArray *fixtures = [NSMutableArray array];
+    for (LCRoadSign *sign in [_terrain signsForKey:key]) {
+        if (!sign.streetlight) continue;
+        LCFixture *fixture = [LCFixture new];
+        fixture.kind = LCFixtureLamp;
+        fixture.lamp = 3;
+        fixture.position = sign.base;
+        fixture.yaw = atan2f(-sign.streetlight.normal.x,-sign.streetlight.normal.z);
+        fixture.scale = 1;
+        fixture.seatFinish = -1;
+        [fixtures addObject:fixture];
+    }
+    return fixtures;
+}
+- (LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error { return [_terrain mesh:key detail:detail error:error]; }
+- (float)bed:(simd_float2)p { return [_terrain bed:p]; }
+- (NSNumber *)deck:(simd_float2)p {
+    simd_int2 cell = CollisionCell(p);
+    NSData *decks = [self block:cell.x z:cell.y create:NO].decks;
+    const LCCityTriangle *faces = decks.bytes;
+    float height = NAN;
+    for (NSUInteger i = 0; i < decks.length/sizeof(*faces); ++i) height = fmaxf(height,LCTriangleHeight(faces[i],p));
+    return isfinite(height) ? @(height) : nil;
+}
+- (float)surface:(simd_float2)p from:(NSNumber *)height {
+    float ground = [self bed:p];
+    NSNumber *deck = [self deck:p];
+    float reference = height ? height.floatValue : ground;
+    return deck && fabsf(deck.floatValue-reference)<=fabsf(ground-reference)+0.4f ? deck.floatValue : ground;
+}
+- (BOOL)contains:(simd_float2)p margin:(float)margin { return LCInside(p,self.low+margin,self.high-margin); }
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height {
+    simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
+    float level = height ? height.floatValue : altitude;
+    for (int x = a.x; x <= b.x; ++x) {
+        for (int z = a.y; z <= b.y; ++z) {
+            LCCityBlock *block = [self block:x z:z create:NO];
+            for (LCCitySolid *solid in block.solids) {
+                if (solid.top+radius <= altitude || (isfinite(altitude) && altitude+radius<solid.bottom)) continue;
+                if (!SolidBlocks(solid,p,radius)) continue;
+                if (isfinite(altitude)) return YES;
+                if (!isfinite(level)) level = [self bed:p];
+                if (level+2 >= solid.bottom && level <= solid.top) return YES;
+            }
+            if (!block.rails.length && !block.fixtures.count) continue;
+            if (!isfinite(level)) level = [self bed:p];
+            const Rail *rails = block.rails.bytes;
+            for (NSUInteger i = 0; i < block.rails.length/sizeof(*rails); ++i) {
+                Rail rail = rails[i];
+                float t = Projection(p,LCXZ(rail.a),LCXZ(rail.b),0.0001f);
+                simd_float3 q = rail.a+(rail.b-rail.a)*t;
+                if (fabsf(q.y-level)<1.25f && simd_distance(p,LCXZ(q))<radius+RailRadius(rail)) return YES;
+            }
+            for (LCFixture *fixture in block.fixtures)
+                if (fabsf(fixture.position.y-level)<2 && FixtureBlocks(fixture,p,radius)) return YES;
+        }
+    }
+    return NO;
+}
+
+- (NSSet<NSValue *> *)barriersNear:(simd_float2)p radius:(float)radius level:(float)level {
+    NSMutableSet *result = [NSMutableSet set];
+    simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
+    for (int x = a.x; x <= b.x; ++x) {
+        for (int z = a.y; z <= b.y; ++z) {
+            LCCityBlock *block = [self block:x z:z create:NO];
+            for (LCCitySolid *solid in block.solids) {
+                if (level+2 < solid.bottom || level > solid.top || !LCInside(p,solid.low-radius,solid.high+radius)) continue;
+                const simd_float2 *points = solid.points.bytes;
+                const NSUInteger *ends = solid.ends.bytes;
+                NSUInteger start = 0;
+                for (NSUInteger loop = 0; loop < solid.ends.length/sizeof(*ends); ++loop) {
+                    NSUInteger end = ends[loop];
+                    simd_float2 last = points[end-1];
+                    for (NSUInteger i = start; i < end; ++i) {
+                        AddSegmentBarrier(result,p,radius,last,points[i],0.035f);
+                        last = points[i];
+                    }
+                    start = end;
+                }
+            }
+            const Rail *rails = block.rails.bytes;
+            for (NSUInteger i = 0; i < block.rails.length/sizeof(*rails); ++i) {
+                Rail rail = rails[i];
+                float t = Projection(p,LCXZ(rail.a),LCXZ(rail.b),0.0001f);
+                if (fabsf(rail.a.y+(rail.b.y-rail.a.y)*t-level)<1.25f)
+                    AddSegmentBarrier(result,p,radius,LCXZ(rail.a),LCXZ(rail.b),RailRadius(rail));
+            }
+            for (LCFixture *fixture in block.fixtures) {
+                simd_float2 center = LCXZ(fixture.position), half = FixtureHalf(fixture);
+                if (fabsf(fixture.position.y-level)<2 && simd_distance(center,p)<radius+simd_length(half))
+                    [result addObject:HBarrierValue((HBarrier){center,half,fixture.yaw})];
+            }
+        }
+    }
+    return result;
+}
+- (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom {
+    int steps = MAX(1,(int)ceilf(simd_length(boom)*2));
+    for (int i = 1; i < steps; ++i) {
+        float t = (float)i/steps;
+        simd_float3 point = focus+boom*t;
+        simd_float2 p = LCXZ(point);
+        NSNumber *deck = [self deck:p];
+        BOOL touchesDeck = deck && point.y > deck.floatValue-0.8f && point.y < deck.floatValue+0.28f;
+        if (touchesDeck || [self blocks:p radius:0.28f altitude:point.y travelHeight:nil] || [self bed:p]>point.y-0.28f)
+            return fmaxf(0.1f,t-1.0f/steps);
+    }
+    return 1;
+}
+- (BOOL)canFlyAt:(simd_float2)p height:(float)height {
+    float ground = [self bed:p];
+    NSNumber *deck = [self deck:p];
+    return !(deck && fabsf(deck.floatValue-height)<1.9f) && [self contains:p margin:1.3f] &&
+        height >= fmaxf(0,ground) && (height > 0 || ground >= 0) && ![self blocks:p radius:1.3f altitude:height travelHeight:nil];
+}
+- (NSSet<NSNumber *> *)facadeCellsNear:(simd_float2)p radius:(float)radius {
+    simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
+    NSMutableSet *keys = [NSMutableSet set];
+    for (int x = a.x; x <= b.x; ++x) {
+        for (int z = a.y; z <= b.y; ++z) {
+            for (LCCitySolid *solid in [self block:x z:z create:NO].solids) {
+                if (!SolidBlocks(solid,p,radius+0.02f)) continue;
+                simd_int2 lo = [_terrain cell:solid.low-3], hi = [_terrain cell:solid.high+3];
+                for (int row = lo.y; row <= hi.y; ++row)
+                    for (int col = lo.x; col <= hi.x; ++col) [keys addObject:@(LCSurveyGridKey(self.grid,col,row))];
+            }
+        }
+    }
+    return keys;
+}
+
+- (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time {
+    float nearest = reach;
+    NSNumber *targetKey = nil;
+    NSData *targetBay = nil;
+    NSValue *targetPane = nil;
+    WindowHit hit = {0};
+    for (NSNumber *key in [self facadeCellsNear:origin radius:reach]) {
+        for (LCRegionalBuilding *plan in [_architecture plansForKey:key.integerValue error:NULL]) {
+            if (!(height>plan.bottom && height<plan.top)) continue;
+            for (LCBuildingWall *wall in plan.walls) {
+                if (!wall.runs.count) continue;
+                simd_float2 along = wall.along, inward = {-along.y,along.x};
+                float incidence = simd_dot(direction,inward);
+                if (incidence <= 0.15f) continue;
+                simd_float2 offset = wall.start-origin;
+                float distance = simd_dot(offset,inward)/incidence;
+                if (!(distance>0 && distance<=nearest)) continue;
+                float x = simd_dot(direction*distance-offset,along);
+                if (!(x>0 && x<wall.width)) continue;
+                LCWindowBay bay;
+                if (!LCBuildingWallWindow(wall,(simd_float2){x,height},plan,&bay)) continue;
+                float inset = bay.depth;
+                float slope = simd_dot(direction,along)/incidence;
+                simd_float2 local = {x+slope*(inset-0.008f),height};
+                NSData *panes = LCWindowBayPanes(bay);
+                const LCFacadeRect *pane = panes.bytes;
+                for (NSUInteger i = 0; i < panes.length/sizeof(*pane); ++i) {
+                    if (!LCFacadeRectContains(pane[i],local) ||
+                        !LCFacadeRectContains(pane[i],local-(simd_float2){slope*0.035f,0})) continue;
+                    nearest = distance;
+                    simd_float2 p = origin+direction*(distance+(inset-0.008f)/incidence);
+                    hit = (WindowHit){along,pane[i],{p.x,height,p.y},time};
+                    targetKey = key;
+                    targetBay = LCWindowBayKey(bay,wall);
+                    targetPane = LCFacadeRectKey(pane[i]);
+                    break;
+                }
+            }
+        }
+    }
+    if (!targetKey) return;
+    for (float d = 0.06f; d < nearest-0.045f; d += 0.08f)
+        if ([self blocks:origin+direction*d radius:0.025f altitude:height travelHeight:nil]) return;
+    @synchronized (self) {
+        if (!_damage) _damage = [NSMutableDictionary dictionary];
+        if (!_hits) _hits = [NSMutableData data];
+        NSMutableDictionary *cell = _damage[targetKey];
+        if (!cell) _damage[targetKey] = cell = [NSMutableDictionary dictionary];
+        NSMutableSet *panes = cell[targetBay];
+        if (!panes) cell[targetBay] = panes = [NSMutableSet set];
+        if ([panes containsObject:targetPane]) return;
+        [panes addObject:targetPane];
+        [_hits appendBytes:&hit length:sizeof(hit)];
+    }
+}
+
+- (LCBuildingDamage *)damageForKey:(NSInteger)key {
+    @synchronized (self) {
+        NSDictionary *cell = _damage[@(key)];
+        if (!cell) return nil;
+        return [[NSDictionary alloc] initWithDictionary:cell copyItems:YES];
+    }
+}
+- (NSInteger)windowHitCount { @synchronized (self) { return _hits.length/sizeof(WindowHit); } }
+- (simd_float3)windowHitPoint:(NSInteger)index {
+    @synchronized (self) { return ((const WindowHit *)_hits.bytes)[index].point; }
+}
+- (float)windowHitTime:(NSInteger)index {
+    @synchronized (self) { return ((const WindowHit *)_hits.bytes)[index].time; }
+}
+- (LCMesh *)debrisAt:(float)time {
+    NSData *snapshot;
+    @synchronized (self) { snapshot = [_hits copy]; }
+    LCMeshBatch *batch = [LCMeshBatch new];
+    const WindowHit *hits = snapshot.bytes;
+    for (NSUInteger h = 0; h < snapshot.length/sizeof(*hits); ++h) {
+        WindowHit hit = hits[h];
+        float age = time-hit.time;
+        if (age < 0 || age >= 0.9f) continue;
+        simd_float3 u = {hit.along.x,0,hit.along.y}, up = {0,1,0}, normal = simd_cross(up,u);
+        float width = fminf(LCFacadeRectWidth(hit.pane),1.3f), height = fminf(LCFacadeRectHeight(hit.pane),1.4f);
+        simd_float2 uv = LCWindowGlassCode(100,0,0)+0.375f;
+        for (int i = 0; i < 24; ++i) {
+            float phase = i*2.39996323f, a = sinf(phase), b = cosf(phase);
+            float radius = sqrtf((i+1)/24.0f);
+            simd_float3 velocity = u*(a*1.4f)+up*(b*1.6f+0.34f)+normal*(0.6f+radius);
+            simd_float3 origin = hit.point+(u*(a*width)+up*(b*height))*(radius*0.35f);
+            simd_float3 center = origin+velocity*age-up*(4.905f*age*age);
+            simd_quatf rotation = simd_quaternion(phase+age*(8+i),simd_normalize(u*a+up*b+normal*0.3f));
+            float size = (0.045f+0.108f*radius)*simd_clamp((0.9f-age)*5,0,1);
+            simd_float3 n = simd_act(rotation,normal), x = simd_act(rotation,u)*size, y = simd_act(rotation,up)*size;
+            simd_float4 light = {1,0,0,1};
+            uint32_t start = [batch vertex:center-x*0.45f normal:n uv:uv color:light];
+            [batch vertex:center+y normal:n uv:uv color:light];
+            [batch vertex:center+x*0.56f-y*0.54f normal:n uv:uv color:light];
+            [batch triangle:45];
+            [batch triangle:45 a:start+2 b:start+1 c:start];
+        }
+    }
+    return [batch mesh];
+}
+
+static void BridgeQuad(LCMeshBatch *batch, int slot, simd_float3 p, simd_float3 q, simd_float3 r, simd_float3 s) {
+    simd_float3 n = simd_normalize(simd_cross(q-p,r-p));
+    float w = simd_distance(p,q), h = simd_distance(p,s);
+    [batch vertex:p normal:n uv:(simd_float2){0,0} light:1];
+    [batch vertex:q normal:n uv:(simd_float2){w,0} light:1];
+    [batch vertex:r normal:n uv:(simd_float2){w,h} light:1];
+    [batch vertex:s normal:n uv:(simd_float2){0,h} light:1];
+    [batch quad:slot];
+}
+static void BridgeStripe(LCMeshBatch *batch, Bridge bridge, int slot, float x, float y, float up, float from, float to) {
+    const simd_float3 normal = {0,1,0};
+    simd_float2 coords[] = {{x,from},{y,from},{y,to},{x,to}};
+    for (int i = 0; i < 4; ++i) {
+        float offset = coords[i].x, t = coords[i].y;
+        simd_float3 a = StationPoint(bridge.start,offset), b = StationPoint(bridge.end,offset), p = a+(b-a)*t+normal*up;
+        float station = bridge.distance+t*bridge.extent;
+        if (slot==LCMeshPavers) {
+            float across = offset+bridge.width/2;
+            [batch vertex:p normal:normal uv:(simd_float2){across/bridge.width,across} color:(simd_float4){1,5,5,station}];
+        } else if (slot==1 || slot==9) {
+            [batch vertex:p normal:normal uv:(simd_float2){station,offset*bridge.lanes/bridge.width}
+                     color:(simd_float4){1,bridge.lanes,1,1}];
+        } else [batch vertex:p normal:normal uv:LCXZ(p) light:1];
+    }
+    [batch quad:slot];
+}
+static void DrawBridge(LCMeshBatch *batch, Bridge bridge) {
+    float half = bridge.width/2;
+    simd_float3 a = StationPoint(bridge.start,-half), b = StationPoint(bridge.start,half);
+    simd_float3 c = StationPoint(bridge.end,half), d = StationPoint(bridge.end,-half);
+    BridgeStripe(batch,bridge,bridge.slot==LCMeshCycleway ? 1 : bridge.slot,-half,half,0,0,1);
+    if (bridge.slot==1 && bridge.width>=4) {
+        BridgeStripe(batch,bridge,9,-half+0.20f,-half+0.32f,0.015f,0,1);
+        BridgeStripe(batch,bridge,9,half-0.32f,half-0.20f,0.015f,0,1);
+        for (float dash = floorf(bridge.distance/8)*8; dash < bridge.distance+bridge.extent; dash += 8) {
+            float from = fmaxf(0,(dash-bridge.distance)/bridge.extent);
+            float to = fminf(1,(dash+3-bridge.distance)/bridge.extent);
+            if (to <= from) continue;
+            for (int i = 1; i < bridge.lanes; ++i) {
+                float offset = bridge.width*i/bridge.lanes-half;
+                BridgeStripe(batch,bridge,9,offset-0.06f,offset+0.06f,0.018f,from,to);
+            }
+        }
+    }
+    simd_float3 up = {0,1,0}, depth = up*0.52f;
+    BridgeQuad(batch,8,d-depth,c-depth,b-depth,a-depth);
+    simd_float3 ends[] = {d,a,b,c};
+    for (int side = 0; side < 2; ++side) {
+        simd_float3 p = ends[side*2], q = ends[side*2+1];
+        BridgeQuad(batch,8,p-depth,q-depth,q,p);
+        if (fminf(bridge.start.rise,bridge.end.rise)>=0.2f) {
+            simd_float3 inset = simd_normalize(simd_cross(up,q-p))*0.16f;
+            simd_float3 u = p+up*0.8f, v = q+up*0.8f;
+            BridgeQuad(batch,8,p,q,v,u);
+            BridgeQuad(batch,8,q+inset,p+inset,u+inset,v+inset);
+            BridgeQuad(batch,11,u,v,v+inset,u+inset);
+        }
+    }
+    if (bridge.start.pier) {
+        simd_float3 l = StationPoint(bridge.start,-bridge.width*0.24f)-up*0.5f;
+        simd_float3 r = StationPoint(bridge.start,bridge.width*0.24f)-up*0.5f;
+        simd_float3 f = {bridge.start.right.y*0.6f,0,-bridge.start.right.x*0.6f};
+        simd_float3 corners[] = {l-f,r-f,r+f,l+f};
+        simd_float3 base = up*(bridge.start.rise+0.5f);
+        for (int i = 0; i < 4; ++i) {
+            simd_float3 p = corners[(i+3)%4], q = corners[i];
+            BridgeQuad(batch,8,q,p,p-base,q-base);
+        }
+    }
+}
+void LCCityMember(LCMeshBatch *batch, simd_float3 a, simd_float3 b, float half, int slot, BOOL capped) {
+    simd_float3 up = {0,1,0};
+    if (simd_distance(a,b)<=0.01f) return;
+    simd_float3 axis = simd_normalize(b-a);
+    simd_float3 u = fabsf(axis.y)>0.99f ? (simd_float3){1,0,0} : simd_normalize(simd_cross(axis,up));
+    simd_float3 v = simd_cross(axis,u);
+    simd_float3 normals[] = {u,v,-u,-v};
+    for (int i = 0; i < 4; ++i) {
+        simd_float3 n = normals[i], w = simd_cross(axis,n)*half;
+        simd_float3 points[] = {a-w,a+w,b+w,b-w};
+        for (int j = 0; j < 4; ++j) {
+            simd_float3 p = points[j]+n*half;
+            [batch vertex:p normal:n uv:LCXZ(p)+(simd_float2){0,p.y} light:1];
+        }
+        [batch quad:slot];
+    }
+    if (capped) {
+        for (int i = 0; i < 2; ++i) {
+            simd_float3 p = i ? b : a, n = i ? axis : -axis, w = simd_cross(n,u);
+            simd_float3 d[] = {u+w,w-u,-u-w,u-w};
+            for (int j = 0; j < 4; ++j) {
+                simd_float3 q = p+d[j]*half;
+                [batch vertex:q normal:n uv:LCXZ(q)+(simd_float2){0,q.y} light:1];
+            }
+            [batch quad:slot];
+        }
+    }
+}
+static void DrawRail(LCMeshBatch *batch, Rail rail) {
+    simd_float3 up = {0,1,0};
+    if (rail.style == RailConcrete) {
+        LCCityMember(batch,rail.a+up*0.17f,rail.b+up*0.17f,0.24f,8,NO);
+        LCCityMember(batch,rail.a+up*0.53f,rail.b+up*0.53f,0.15f,8,NO);
+        LCCityMember(batch,rail.a+up*0.76f,rail.b+up*0.76f,0.10f,8,NO);
+    } else if (rail.style != RailDeck) {
+        float h = rail.style == RailBeam ? 0.62f : 0.92f;
+        LCCityMember(batch,rail.a-up*0.15f,rail.a+up*h,0.065f,11,NO);
+        LCCityMember(batch,rail.a+up*h,rail.b+up*h,0.083f,7,NO);
+        simd_float3 lower = up*(rail.style == RailBeam ? h-0.16f : 0.47f);
+        LCCityMember(batch,rail.a+lower,rail.b+lower,0.074f,7,NO);
+    }
+}
+static simd_float3 WirePoint(LCSignalWire *wire, float t) {
+    return wire.a+(wire.b-wire.a)*t+(simd_float3){0,7.2f-2.4f*t*(1-t),0};
+}
+static void DrawWire(LCMeshBatch *batch, LCSignalWire *wire) {
+    simd_float3 up = {0,1,0}, span = wire.b-wire.a;
+    LCCityMember(batch,wire.a,wire.a+up*7.3f,0.11f,7,NO);
+    LCCityMember(batch,wire.b,wire.b+up*7.3f,0.11f,7,NO);
+    for (int i = 0; i < 8; ++i) LCCityMember(batch,WirePoint(wire,i/8.0f),WirePoint(wire,(i+1)/8.0f),0.022f,11,NO);
+    for (LCRoadFace *face in wire.heads) {
+        float t = simd_clamp(simd_dot(face.target-LCXZ(wire.a),LCXZ(span))/simd_length_squared(LCXZ(span)),0,1);
+        simd_float3 anchor = WirePoint(wire,t), center = {face.target.x,anchor.y-0.8f,face.target.y};
+        LCCityMember(batch,anchor,center+up*0.39f,0.032f,11,NO);
+        [face draw:batch center:center maxWidth:2.65f];
+    }
+}
+- (LCMesh *)bridgeGeometry:(NSInteger)key {
+    NSData *spans = _bridges[@(key)], *rails = _roadside[@(key)];
+    NSArray *wires = _wires[@(key)];
+    if (!spans && !rails && !wires) return nil;
+    LCMeshBatch *batch = [LCMeshBatch new];
+    const Bridge *bridge = spans.bytes;
+    for (NSUInteger i = 0; i < spans.length/sizeof(*bridge); ++i) DrawBridge(batch,bridge[i]);
+    const Rail *rail = rails.bytes;
+    for (NSUInteger i = 0; i < rails.length/sizeof(*rail); ++i) DrawRail(batch,rail[i]);
+    for (LCSignalWire *wire in wires) DrawWire(batch,wire);
+    return [batch mesh];
+}
+@end

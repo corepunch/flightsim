@@ -1,51 +1,67 @@
 # Games
 
-A flight pack declares a `Game/` module or a `game.json` manifest and runs
-on the engine in `sources/`. Standalone game targets also live here but
-are not packed into the flight app. Build a pack with `make macos GAME=<folder>`.
-The bundle includes that game and its bases, not other packs; `fs_game <name>`
-can only select bundled content. The default is the app's `FSDefaultGame`.
+Every game runs on the Objective-C engine in [sources](../sources).
+Use kebab-case for `GAME` and for directories in the source tree and app bundle.
+Keep class names, filenames, Apple asset identifiers and existing game IDs
+stable. [packages.py](../tools/packages.py) maps a folder such as
+`kestrel-frontier` to its native registration ID `KestrelFrontier`.
 
-Use the kebab-case folder name for both `GAME` and `run-<folder>`. For example,
-`make macos GAME=crosswind-1944` builds Crosswind and `make run-crosswind-1944`
-also launches it. `tools/packages.py games` maps each folder to its PascalCase
-ID for manifest bases, module registration and bundled resources.
-Arcline has its own target.
+The layout follows the [Quake II game module](https://github.com/id-Software/Quake-2/tree/master/game)
+and the [Quake III split between game, cgame and ui](https://github.com/id-Software/Quake-III-Arena/tree/master/code).
+Add only the folders a game needs. Use `game/` for Foundation-only game rules,
+`cgame/` for local gameplay and presentation, and `ui/` for screen definitions.
+Shared features belong in [plugins](../plugins/README.md).
+
+| Game folder | Engine entry | Build |
+| --- | --- | --- |
+| `kestrel-frontier` | `game/` exports the flight API | `make macos GAME=kestrel-frontier` |
+| `crosswind-1944` | Inherits Kestrel's API through `base` | `make macos GAME=crosswind-1944` |
+| `harbor-district` | `cgame/` registers the local city simulation | `make macos GAME=harbor-district` |
+| `signal-breach` | `game/` registers the tactics mode in `cgame/` | `make ios-simulator GAME=signal-breach` |
+| `arcline` | `cgame/` registers the local racing mode | `make ios-simulator GAME=arcline` |
+
+The bundle includes the selected game and its bases. `FSDefaultGame` selects
+the initial game and `fs_game` can select other bundled content.
+On macOS, `make run-crosswind-1944` also launches the build.
 
 ```
 games/<folder>/
   game.json      "title", "base" (a game this one builds on) and "packages" (the
                  packages in plugins/ it adds to its base's)
-  Game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
+  cgame/         Objective-C client code, local modes, controllers and presentation
+  ui/            screen trees and game-specific appearance
+  tests/         game-specific checks and fixtures
+  tools/         authoring, validation and packaging tools
+  game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
                  runner over the engine's mission runtime. Linked into the app and
                  registered as <ID>Register.
-  Data/Ships/    ship definitions: mesh, guns, nozzles, flight params, AI params
-  Data/Capitals/ capital ships and props: hp, class name, style, flags
-  Data/Styles/   hull material sets
-  Data/Projectiles/
-  Data/Pickups/  what pilots collect by flying through: mesh, style, glow, torpedoes,
+  data/ships/    ship definitions: mesh, guns, nozzles, flight params, AI params
+  data/capitals/ capital ships and props: hp, class name, style, flags
+  data/styles/   hull material sets
+  data/projectiles/
+  data/pickups/  what pilots collect by flying through: mesh, style, glow, torpedoes,
                  repair, respawn time
-  Levels/        <name>.json: what the game module builds (entities, waves, navs,
+  levels/        <name>.json: what the game module builds (entities, waves, navs,
                  objectives, events, loadout, pickups). "name" matches the file name.
-  Campaign/      campaign.json: name, story, storyDefaults, and the missions in order,
+  campaign/      campaign.json: name, story, storyDefaults, and the missions in order,
                  each { "level": "<name>", "briefing": …, "debrief": … }; optional
                  "achievements", each { "id", "earn": missions|perfect|matchPoints, "count" }
-  Story/         characters.json (cast, player character), rooms.json (briefing rooms)
-  Briefing/      portraits, Expressions/, Schematics/, room art
-  Menu/          background.jpg (main menu), loading.jpg (loading card)
-  Models/        .obj sources, baked to .meshpack under Capital/ and .scn elsewhere
-  Textures/
-  Strings/       <locale>.json: overrides and additions to the engine's catalog
-  Art/           source art and generators (.blend, build_*.py) that write into
-                 Models/, Textures/ and Briefing/. Not bundled.
+  story/         characters.json (cast, player character), rooms.json (briefing rooms)
+  briefing/      portraits, expressions/, schematics/, room art
+  menu/          background.jpg (main menu), loading.jpg (loading card)
+  models/        .obj sources, baked to .meshpack under capital/ and .scn elsewhere
+  textures/
+  strings/       <locale>.json: overrides and additions to the engine's catalog
+  art/           source art and generators (.blend, build_*.py) that write into
+                 models/, textures/ and briefing/. Not bundled.
 ```
 
 Lookups go through `sources/shared/Shared.h`: the game's folder first,
-then the engine's own `Resources/`. A game can therefore also replace the
-engine's `UI/theme.json`, `UI/screens/*.json` or `Audio/*.mp3` by shipping a
+then the engine's own `resources/`. A game can therefore also replace the
+engine's `ui/theme.json`, `ui/screens/*.json` or `audio/*.mp3` by shipping a
 file with the same path.
 
-A pack can supply `Art/generate_textures.py` to generate its world texture
+A pack can supply `art/generate_textures.py` to generate its world texture
 sets during packaging. The bundler passes `--out` and `--if-needed`, then
 copies the resulting set directories into `textures/` in the bundle.
 
@@ -78,8 +94,8 @@ cowling and a bead beyond it, which line up when the aircraft flies straight).
 `tools/validate_story.py` checks every game's levels and campaign;
 `tools/validate_strings.py` checks every game's string catalogs.
 
-The hangar reads its catalog from `Data/shop.json`. An item's `artCell`
-is the zero-based cell in `UI/Hangar/catalog-atlas.png`, counted from the
+The hangar reads its catalog from `data/shop.json`. An item's `artCell`
+is the zero-based cell in `ui/hangar/catalog-atlas.png`, counted from the
 top left across four columns and down five rows. The
 localized `category` groups cards in the horizontal shelf. Equipment sharing
 a `slot` replaces its currently equipped peer when fitted.
@@ -87,7 +103,7 @@ a `slot` replaces its currently equipped peer when fitted.
 User-visible content may use `{#catalog.key}` tokens. Objectives, weapon labels,
 ship classes and cargo keep these tokens in the server data and wire strings;
 clients expand them using their own language. Keep identifiers, assets, model
-names and script references literal. Each shipped locale in `Strings/` must
+names and script references literal. Each shipped locale in `strings/` must
 translate the game's complete English catalog, including engine-key overrides,
 so a generic engine translation cannot replace game-specific wording. Kestrel
 Frontier also uses catalog tokens for its briefing and debrief text, including
@@ -149,7 +165,7 @@ RPG exclude those additions. To regenerate the hybrid with Pillow installed,
 pass the complete BD TOPO vegetation response pages and the aligned evidence rasters:
 
 ```sh
-python3 tools/make-forest-masks.py games/crosswind-1944/Terrain/Dordogne/map.json \
+python3 tools/make-forest-masks.py games/crosswind-1944/terrain/dordogne/map.json \
   --vegetation vegetation-0.json vegetation-5000.json --evidence-dir path/to/evidence
 ```
 
@@ -163,7 +179,7 @@ both supplement arguments generates the BD Forêt masks alone.
 
 Dordogne and Falaise name `buildings.json` in the map's `buildings` entry.
 With Shapely 2.1 or later installed, run
-`python3 games/crosswind-1944/Art/build_buildings.py` to regenerate Dordogne's file.
+`python3 games/crosswind-1944/art/build_buildings.py` to regenerate Dordogne's file.
 Use `--map` for another tile, or `--geojson` and `--roads` to reuse saved WFS
 responses in the map's CRS. The importer clips and repairs present-day
 building footprints from `BDTOPO_V3:batiment`, triangulates their roof plans,
@@ -176,7 +192,7 @@ and an optional gable profile. The renderer extrudes the plans once at map
 load against the same height grid it uses for trees. Roofs take their base
 color from `ground.jpg` and add a repeating tile texture aligned with the
 ridge. Walls use shared masonry and window textures with limestone and
-plaster tints. The 64 × 64 textures are in `plugins/buildings/textures/flight`.
+plaster tints. The 64 × 64 textures are in `plugins/buildings/textures`.
 
 Aircraft definitions opt into assisted atmospheric flight with `params.gravity`
 and `params.stallSpeed`: lift falls with airspeed, banking loses vertical lift,
@@ -187,17 +203,17 @@ Store the upper hemisphere as a 4:1 JPEG, with the zenith at the top and the
 horizon at the bottom. The loader mirrors it vertically to make the 2:1
 panorama used for both the background and environment lighting.
 `environment.sunStrength` scales direct lighting for that backdrop (default 1).
-Optional `environment.clouds` entries name textures in `Textures/Clouds/` and
+Optional `environment.clouds` entries name textures in `textures/clouds/` and
 set their world `position`, `width` and `height` in metres. Entries with
 `depth` use a baked volume. Its `.rg8` atlas stacks 48 slices of 64 × 32
 texels and stores density and sun transmittance in the red and green channels.
 Entries without depth use camera-facing PNG sprites for distant clouds.
-Run `python3 games/crosswind-1944/Art/build_clouds.py` to rebake the Dordogne
+Run `python3 games/crosswind-1944/art/build_clouds.py` to rebake the Dordogne
 volumes after changing their shapes or dimensions. The bake uses the fixed
 backdrop sun direction in `SceneKitRefresh.m`.
 
 A procedural terrain level can set `environment.terrainImage` to the stem
-of a satellite JPEG under its `Data/Terrain/` directory.
+of a satellite JPEG under its `data/terrain/` directory.
 `environment.terrainImageSize` is the width in metres of the image centred
 on the world origin (default 5,120). The image supplies ground colour
 across that footprint. Height, trees, and sky still use the terrain system.
@@ -205,22 +221,22 @@ across that footprint. Height, trees, and sky still use the terrain system.
 ## Crosswind 1944
 
 `make macos GAME=crosswind-1944` builds an original late-war flight campaign.
-Choose Campaign for five fictional sorties over Normandy and the Somme, or
-Free Flight to practice in any of the six fighters or explore eight more
-sectors in a P-38J. The B-17G appears as a bomber formation to escort.
+The campaign lists eighteen sorties across six chapters. Free Flight offers
+eleven aircraft and eight additional sectors in a P-38J.
 
 See the [Crosswind 1944 architecture guide](crosswind-1944/ARCHITECTURE.md)
 for the campaign data, aircraft, and terrain and sky generators.
 
 ## Arcline
 
-`arcline` is Arcline's Objective-C, UIKit and SceneKit app. It uses its own
-target, assets, app identity, controls and driving physics, not the
-`fs_game` interface. Build from this repository's root:
+[ArclineMode](arcline/cgame/Arcline.m) runs on the engine’s `LocalHost`.
+The engine owns startup, the view and the race clock. Arcline supplies UIKit
+menus, driving controls, vehicle physics and LAN sessions. It ships its own
+iOS and tvOS app identity. The older racing targets remain available.
 
 ```sh
-make racing-ios         # unsigned iOS device app
-make racing-simulator   # unsigned simulator app
+make ios-device GAME=arcline       # unsigned iOS device app
+make tvos-simulator GAME=arcline   # unsigned Apple TV simulator app
 make racing-net-test    # existing headless loopback and multi-peer UDP check
 ```
 

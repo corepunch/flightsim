@@ -10,10 +10,14 @@ The bundled **Relay 07** route runs through Spillway, Pump Works, Foundry
 and Lift Head.
 
 - Select a marine by tapping it or choosing **Next marine**. The gold ring
-  marks the selection. Each marine starts a turn with six action points.
+  marks the selection. A gold fan shows which way that marine faces.
+  Short arcs show which way other units face. Marines have blue-grey
+  arcs and enemies have muted red arcs.
+  Each marine starts a turn with six action points.
 - Tap a destination to preview the route. Numbers show the points left
-  after moving. Hold until the ring fills and release to move. Drag after
-  the hold to choose the marine’s facing on arrival.
+  after moving. The cyan fan shows the planned facing at the destination.
+  Hold until the eight-way dial opens. Release to keep the highlighted
+  direction or drag to a different segment and release when it turns gold.
 - Tap a robot to preview a shot, then tap it again or confirm in the
   toolbar. You can also hold and release on a target. A shot costs two points.
 - Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** to
@@ -45,11 +49,11 @@ Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone
 
 ## Route artwork
 
-The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](Art/DepotMaterials.md) combine four painted material tiles with procedural detail. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
+The Cannon Spike reference informed the oblique view, broad material bands and subdued floors. The Spillway bridge narrows the crossing between two banks, the Pump Works reactor gives players a piece of cover to circle, and a cantilevered crane marks the Foundry rail bay. The [original surface textures](art/DepotMaterials.md) combine four painted material tiles with procedural detail. The quarter-metre plan grid defines the banks, cover footprints and offset passages for collision and scenery. Sloped housings and open masonry arches break up the skyline. The scenery uses 64 diffuse texels per metre. The Quake III bake uses the weathering in the diffuse textures. The Quake II bake also carries a detail UV channel for procedural chips at exposed edges.
 
 ## Baked route lighting
 
-The depot uses a Quake III IBSP v46 file at `Environment/depot.bsp` with
+The depot uses a Quake III IBSP v46 file at `environment/depot.bsp` with
 lightmaps embedded in its standard RGB lighting lump. The same layout
 exports the brush geometry and quadratic control grids for the Spillway
 bridge arch and the cutaway circular pump bay. Q3Map2 bakes direct light from
@@ -76,18 +80,18 @@ NetRadiant revision `c00084bc741a16438e9257dc5a64da989085532f`.
 [NetRadiant source](https://github.com/xonotic/netradiant)
 
 ```sh
-python3 games/signal-breach/Tools/bake-depot.py --q3map2 /path/to/q3map2
+python3 games/signal-breach/tools/bake-depot.py --q3map2 /path/to/q3map2
 ```
 
 The default lightmap spacing is 25 cm. For a higher-resolution bake at
 12.5 cm, pass `--lightmap-density 2` and rebuild the app.
 
 ```sh
-python3 games/signal-breach/Tools/bake-depot.py --q3map2 /path/to/q3map2 --lightmap-density 2
+python3 games/signal-breach/tools/bake-depot.py --q3map2 /path/to/q3map2 --lightmap-density 2
 make ios-simulator GAME=signal-breach
 ```
 
-The bake replaces `Environment/depot.bsp`. Add `--output /tmp/depot-2x.bsp`
+The bake replaces `environment/depot.bsp`. Add `--output /tmp/depot-2x.bsp`
 to compile a preview file for comparison. To switch the bundled level back
 to standard density, rerun the default bake and rebuild the app.
 
@@ -98,5 +102,5 @@ the Quake II version, with JPEG lightmaps by default. [BSP compiler notes](../..
 ## Implementation
 
 See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and
-checks, [squad armor](Models/TACTICS-SOLDIER.md) for marine animation and
-the [robot lineup](Models/README.md#robot-lineup) for enemy rigs.
+checks, [squad armor](models/TACTICS-SOLDIER.md) for marine animation and
+the [robot lineup](models/README.md#robot-lineup) for enemy rigs.

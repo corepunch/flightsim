@@ -10,16 +10,16 @@ No Gran Turismo or Grand Theft Auto assets are used.
 ## Bus models
 
 The teal 01 shuttle is 6.8 m long. The red 02 city bus is 8.2 m long and
-has a rooftop air conditioner. [TrafficTests](Tests/TrafficTests.swift)
+has a rooftop air conditioner. [TrafficTests](tests/TrafficTests.m)
 exercises the buses on a closed course. Neither city schedules bus service.
 
-[Transit.swift](Swift/Transit.swift) rounds the turns and projects each sign
+[HarborTransit](cgame/HTransit.m) rounds the turns and projects each sign
 onto the route. Drivers brake by distance along the route, line up the front
 door with the pole and wait five seconds. The door opens and closes during
 that pause. A traffic delay elsewhere leaves the next stop unchanged.
 
-The coaches share the [wheel openings and inset seals](Tools/Vehicles/panel_car/box.py)
-with the cars. The [bus recipe](Tools/Vehicles/panel_car/bus.py) cuts the curbside skirt
+The coaches share the [wheel openings and inset seals](tools/vehicles/panelcar/box.py)
+with the cars. The [bus recipe](tools/vehicles/panelcar/bus.py) cuts the curbside skirt
 short of the step well and hangs the boarding door and its glass from one
 hinge. The roof rolls 32 cm on all four sides and rises another 75 mm to
 the centre. Both levels keep the route digits, seats, floor and skirts.
@@ -31,11 +31,11 @@ the centre. Both levels keep the route digits, seats, floor and skirts.
 
 ## Elevated rail coach
 
-The [rail coach recipe](Tools/Vehicles/panel_car/rail.py) uses the same corner
+The [rail coach recipe](tools/vehicles/panelcar/rail.py) uses the same corner
 rolls, inset window seals, material batches, and baked vertex shading as the
 buses. The 14.36 m body has a curved roof, a split cab windshield, glazed
 double doors, seats, roof equipment and two rail bogies. Both levels share
-the 1024 × 512 [finish atlas](Data/Vehicles/Rail/loop-coach.png). Its long side
+the 1024 × 512 [finish atlas](data/vehicles/rail/loop-coach.png). Its long side
 uses about 70 texels per metre so the ribs, door seams and lettering hold up
 from the sidewalk. The atlas combines the CC0 [Metal Plate 02 photograph](FACADES.md#exterior-sources)
 with fitted siding, underframe details and original Lakefront Transit graphics.
@@ -48,21 +48,21 @@ The full vehicle cook includes the coach. To rebuild just its 2,080-triangle
 near mesh, 1,088-triangle far mesh and finish, run
 
 ```sh
-python3 -B games/harbor-district/Tools/Vehicles/cook-vehicles.py games/harbor-district/Data/Vehicles/Rail --rail
+python3 -B games/harbor-district/tools/vehicles/cook-vehicles.py games/harbor-district/data/vehicles/rail --rail
 ```
 
-The [district check](../../plugins/city/tests/SurveyReview.swift) with `--drive` measures wheel contact
+The [district check](../../plugins/city/tests/SurveyReview.m) with `--drive` measures wheel contact
 and verifies the live coach asset and starter drive without writing images.
 
 ## Vehicle geometry and materials
 
-The [half-box recipe](Tools/Vehicles/VehicleSource/BoxCars.md) builds the sedan
-and ten [lineup profiles](Tools/Vehicles/VehicleSource/Lineup.json) in metres.
+The [half-box recipe](tools/vehicles/vehicle-source/BoxCars.md) builds the sedan
+and ten [lineup profiles](tools/vehicles/vehicle-source/Lineup.json) in metres.
 The detailed shell includes floor, liners, bumpers, glass and seals and
 uses at most 1,500 triangles. The cabin, engine, attached equipment and
 rotating wheels are counted separately.
 
-[Export](Tools/Vehicles/panel_car/box_asset.py) cuts the doors from the curved
+[Export](tools/vehicles/panelcar/box_asset.py) cuts the doors from the curved
 shoulder down to the arch lips and fixed rocker. It mirrors the half
 shell once, welds normals across material cuts and packs the moving
 panels into index ranges. The hood pivots at the cowl. Cab-over vans and
@@ -75,13 +75,13 @@ the fitted seat, front door pivot and collision bounds from the fleet data.
 Run these commands from the repository root.
 
 ```sh
-bash games/harbor-district/Tools/Vehicles/cook-vehicles.sh
-python3 -B games/harbor-district/Tools/Vehicles/prove-box-cars.py
-python3 -B games/harbor-district/Tests/check-panel-sedan.py
-bash games/harbor-district/Tests/check-vehicles.sh
+bash games/harbor-district/tools/vehicles/cook-vehicles.sh
+python3 -B games/harbor-district/tools/vehicles/prove-box-cars.py
+python3 -B games/harbor-district/tests/check-panel-sedan.py
+bash games/harbor-district/tests/check-vehicles.sh
 ```
 
-The [cooker](Tools/Vehicles/cook-vehicles.py) takes an output directory. With
+The [cooker](tools/vehicles/cook-vehicles.py) takes an output directory. With
 `--lineup`, pass the Lineup directory itself to build the ten profiles
 and both buses. With `--profile path/to/example.json`, supply one
 `BodyStyle` object to build a single car named after the file.
@@ -91,7 +91,7 @@ for cars. Rebuild custom profiles created before the atlas change.
 Run the manual macOS reviewer and open `build/HarborLineup/index.html`.
 
 ```sh
-bash games/harbor-district/Tests/review-vehicles.sh
+bash games/harbor-district/tests/review-vehicles.sh
 ```
 
 - **Lineup** shows the original sedan and ten additional bodies in matching paint,
@@ -122,14 +122,14 @@ a centered front impact and a driver-side front corner hit.
 game=games/harbor-district
 out=build/HarborChecks/Impact
 mkdir -p "$out"
-bash "$game/Tests/build-review.sh" "$out" VehicleLineup
-"$out/review" "$game/Data/Vehicles/Lineup" "$out/front" --damage 5
-"$out/review" "$game/Data/Vehicles/Lineup" "$out/hood-off" --damage 7
-"$out/review" "$game/Data/Vehicles/Lineup" "$out/corner" --damage 40
+bash "$game/tests/build-review.sh" "$out" VehicleLineup
+"$out/review" "$game/data/vehicles/lineup" "$out/front" --damage 5
+"$out/review" "$game/data/vehicles/lineup" "$out/hood-off" --damage 7
+"$out/review" "$game/data/vehicles/lineup" "$out/corner" --damage 40
 ```
 
-[The atlas cooker](Tools/Vehicles/cook-panel-car-atlas.py) builds one 256 × 128 RGB
-mask, `Shared/impact.png`, from [deterministic strokes](Tools/Vehicles/panel_car/damage.py).
+[The atlas cooker](tools/vehicles/cook-panel-car-atlas.py) builds one 256 × 128 RGB
+mask, `shared/impact.png`, from [deterministic strokes](tools/vehicles/panelcar/damage.py).
 Red supplies the cracks. Each windshield spans half of a 256 × 256 tinted
 glass texture, about 1.5 × 0.7 metres on the sedan. Both detail levels use
 the undeformed glass bounds. Green marks dark rubs and blue exposes primer.
@@ -144,12 +144,12 @@ the marks. Restoring a zero word returns to the shared factory materials.
 
 ### Shared vehicle maps
 
-Run `python3 -B games/harbor-district/Tools/Vehicles/panel_car_wheels.py` to redraw
-the ten 128 × 128 wheel faces under `Data/Vehicles/Shared/Wheels`. Each
+Run `python3 -B games/harbor-district/tools/vehicles/panel_car_wheels.py` to redraw
+the ten 128 × 128 wheel faces under `data/vehicles/shared/wheels`. Each
 face spans the whole 68 cm sedan tire using 124 pixels across the diameter.
 A 15 × 16 pixel strip in the corner repeats once per tread segment. Both
 detail levels share a single texture with linear mip filtering and one
-geometry section per wheel. [Circular sampling](Tools/Vehicles/panel_car/circles.py)
+geometry section per wheel. [Circular sampling](tools/vehicles/panelcar/circles.py)
 limits the gap between a chord and the true circle to 5.5 mm near and
 17 mm far. Wheel openings apply the same tolerance between fixed trim
 intersections. Rolling wheels and spares use the smallest even count that
@@ -159,7 +159,7 @@ The rubber slopes from 73% to 62% of tire radius and ends at the metal
 cover, 34 mm inside the sidewall. The slope samples only dark rubber.
 Distant wheels use 10 or 12 segments at four triangles each with a flat face.
 
-The two original ImageGen maps in `Data/Vehicles/Shared` are sampled directly
+The two original ImageGen maps in `data/vehicles/shared` are sampled directly
 by all paint variants and both detail levels. Use the same materials on
 other car models. Each image spans its surface once, without tiling.
 
@@ -171,7 +171,7 @@ other car models. Each image spans its surface once, without tiling.
 
 ### Source photographs
 
-The compact inputs in `Tools/Vehicles/VehicleSource/PanelMaterials` use the following
+The compact inputs in `tools/vehicles/vehicle-source/panel-materials` use the following
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) sources.
 
 | Input | Source | Use |
@@ -184,7 +184,7 @@ with less reflection close to the road. Six 64 × 64 faces capture a
 soft skyline from Sergej Majboroda’s CC0
 [Wide Street 01](https://polyhaven.com/a/wide_street_01). This is a fixed
 daylight environment. It does not reflect passing traffic or local landmarks.
-Rebuild it with `python3 Tools/Vehicles/cook-panel-car-reflection.py wide_street_01.jpg Data/Vehicles/harbor-car-reflection.jpg`
+Rebuild it with `python3 tools/vehicles/cook-panel-car-reflection.py wide_street_01.jpg data/vehicles/harbor-car-reflection.jpg`
 using Poly Haven’s tonemapped 8K JPG.
 
 Use `art.mount(on: root, paint: 0x407786, disc: 3)` to choose a color and wheel design (0–9) and
@@ -194,8 +194,8 @@ Paint variants share geometry buffers with a bounded material cache.
 
 ### Verification
 
-From the repository root, run `bash games/harbor-district/Tests/check-vehicles.sh`.
-Pass built `Data/Vehicles` directories as additional arguments to check exact
+From the repository root, run `bash games/harbor-district/tests/check-vehicles.sh`.
+Pass built `data/vehicles` directories as additional arguments to check exact
 inventory and bytes. The headless test verifies the ten discs and moves the camera to 5 m and 50 m from
 each spawn and checks the visible geometry, tint, transparent glass, interior,
 vertex shading, wheel pivots and absence of legacy blob shadows. The shell switches to far
@@ -218,7 +218,7 @@ is not measured on hardware.
 
 ### Door details and side graphics
 
-The [detail cooker](Tools/Vehicles/panel_car/box_detail.py) follows each door,
+The [detail cooker](tools/vehicles/panelcar/box_detail.py) follows each door,
 hood and deck edge in the fitted mesh. Each car has two clamped
 256 × 256 maps. The grayscale shade map holds occlusion, bevels and
 highlights. The transparent detail map holds handles, lamps, side
@@ -230,9 +230,15 @@ The shader applies paint and signs first, then door details, then road
 film and rust. Each finish shares the mesh and maps. Repainting never
 requires rebaking a texture.
 
-`swift games/harbor-district/Tools/Vehicles/cook-vehicle-logos.swift` packs the two
-[ImageGen source sheets](Tools/Vehicles/VehicleSource/Logos/Prompts.md) into
-`Shared/Logos.png`. Sixteen 256 × 128 cells sit in two columns and eight
+Run this from the repository root to pack the two
+[ImageGen source sheets](tools/vehicles/vehicle-source/logos/Prompts.md) into
+`shared/Logos.png`.
+
+```sh
+make -f games/harbor-district/tests/Checks.mk build/HarborChecks/cook-vehicle-logos && build/HarborChecks/cook-vehicle-logos
+```
+
+Sixteen 256 × 128 cells sit in two columns and eight
 rows. VehicleArt crops each cell before building mip levels. A sedan
 door carries a 66 cm sign and the solid cargo panel carries a fitted print
 centred between the cab door and rear pillar below the roof. Passenger

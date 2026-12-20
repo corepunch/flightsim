@@ -3,23 +3,23 @@
 Use JavaScript to generate quest data. A script can use functions, constants,
 loops and arrays; its final expression must be an array of quest definitions.
 This is an authoring tool, not a per-frame scripting engine. FlightSim reads
-the generated data using exactly the same Swift mission state machine as the
+the generated data using the same [mission rules](cgame/HMission.m) as the
 selected map. Once the tool is built, editing your script and regenerating
 the pack does not compile either the tool or the game.
 
 From the FlightSim folder on a Mac with Xcode tools:
 
 ```sh
-games/harbor-district/Tools/Quests/cook-quests.sh \
-  games/harbor-district/Examples/market.js /tmp/harbor-market-pack.json
+games/harbor-district/tools/quests/cook-quests.sh \
+  games/harbor-district/examples/market.js /tmp/harbor-market-pack.json
 
 build/HarborDistrict.app/Contents/MacOS/KestrelFrontier \
   +set cl_harborQuestPack /tmp/harbor-market-pack.json
 ```
 
 The Port Fortune example starts at the parked car on Market Street. Drive east,
-photograph the marked pedestrian, return and show the picture to a second
-pedestrian. Restart without the override to return to free play.
+photograph the marked pedestrian (`walker-150`), then return and show the
+picture to `walker-125`. Restart without the override to return to free play.
 
 ## Objective vocabulary
 
@@ -37,7 +37,7 @@ destination throughout the step.
 | `talk` | Player interacts with the on-foot NPC | `target` NPC ID |
 | `photo` | The shot contains the NPC in front of the camera, with no building occluding them | `target` NPC ID |
 
-Use the IDs in [World.populate](Swift/World.swift). Each `walker-i` or
+Use the IDs in [HWorld population](cgame/HWorld.m). Each `walker-i` or
 `parked-i` identifies an entry in the selected city's walks or parking list.
 The authoring tool checks references against the starting population.
 

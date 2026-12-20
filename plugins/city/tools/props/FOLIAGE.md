@@ -10,11 +10,12 @@ Harbor uses original models and the following photo sources.
 | `Palm_fronds.jpg` | [Palm fronds, Mark Buckawicki](https://commons.wikimedia.org/wiki/File:Palm_fronds.jpg), original 960 × 720 photo | CC0 1.0 |
 
 Put the downloaded files in an offline authoring directory using the
-short names above. Use Python with Pillow for the atlas and Swift on macOS for the frond.
+short names above. Use Python with Pillow for the atlas and the Objective-C cooker on macOS for the frond.
 
 ```sh
-python3 plugins/city/tools/props/cook-block-foliage.py /path/to/sources games/harbor-district/Data/Foliage
-swift plugins/city/tools/props/cook-palm.swift /path/to/sources/Palm_fronds.jpg games/harbor-district/Data/Foliage/palm-frond.png
+python3 plugins/city/tools/props/cook-block-foliage.py /path/to/sources games/harbor-district/data/foliage
+make build/tools/cook-palm
+build/tools/cook-palm /path/to/sources/Palm_fronds.jpg games/harbor-district/data/foliage/palm-frond.png
 ```
 
 The 512 × 512 atlas holds three tree clumps and one shrub clump. Keep the
@@ -74,7 +75,7 @@ with the branch cluster centre (68% and 32%). All cards in a cluster
 share that centre across both levels. Palm normals follow the midrib
 tangent and twist. Preserve the exported normals through cooking.
 
-[BlockPlantRenderer](../../render/BlockPlantRenderer.swift) transforms these
+[BlockPlantRenderer](../../render/BlockPlantRenderer.m) transforms these
 directions with the normal matrix before face orientation can flip them.
 A double-sided foliage material clips alpha below 0.435, writes depth,
 wraps diffuse light around the canopy and transmits a fraction of backlight.
@@ -98,7 +99,7 @@ camera and shadow passes. In SceneKit on Metal, moving that discard to
 the surface modifier leaves a rectangular shadow. The untextured Scener
 preview disables card shadows because it lacks the game mask.
 
-[The render review](../../tests/FoliageReview.swift) projects a real frond
+[The render review](../../tests/FoliageReview.m) projects a real frond
 onto a wall and tests both the shaded midrib and clear corners. Check
 the Shade, Reverse and Shrubs views for gaps, dark inner branches and
 exposed tips. The sun map filters detail smaller than a shadow texel.
@@ -125,6 +126,6 @@ exposed tips. The sun map filters detail smaller than a shadow texel.
 [Street generation](../city/district.py) alternates trees and lamps along
 walkable curbs. [Street activity](../city/play.py) keeps trees clear of rail supports.
 The runtime
-shares three tree and three palm variants. [FoliageReview](../../tests/FoliageReview.swift)
+shares three tree and three palm variants. [FoliageReview](../../tests/FoliageReview.m)
 checks placement, detail levels and the frond shadow. Shrub studies and the soil
 sample are kept with the art sources outside the app.

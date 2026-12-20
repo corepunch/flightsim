@@ -25,7 +25,7 @@ ONCE = re.compile(r'^\s*#\s*pragma\s+once\s*$')
 # Files that change folder first. Input/ breaks the App <-> UI header cycle;
 # Refresh/ is the SceneKit-free drawing interface the client builds against
 # (tools/run-unit-checks.sh), so it cannot share a header with the renderer;
-# Audio/ likewise, as the client plays sound but must not see App's SceneKit.
+# audio/ likewise, as the client plays sound but must not see App's SceneKit.
 MOVES = {
     "sources/engine/app/GameAudio.h": "sources/engine/audio/GameAudio.h",
     "sources/engine/app/GameAudio.m": "sources/engine/audio/GameAudio.m",

@@ -507,3 +507,45 @@ typedef struct {
 NSString *HangarCredits(NSInteger amount);
 HangarShelfModel *HangarShelfModelMake(const ShopCatalog *catalog, const ShipDef *ship, int selectedIdentifier,
                                       NSString *message, HangarCardFacts (^facts)(const ShopItem *item));
+
+// MARK: - HUD layouts
+
+// Native widgets have one slot each. Additional text draws are ordered and bounded.
+typedef enum {
+    HUDAnchorNative, HUDAnchorCenter, HUDAnchorReadout, HUDAnchorTopLeft, HUDAnchorTopRight,
+    HUDAnchorBottomLeft, HUDAnchorBottomRight, HUDAnchorBottom, HUDAnchorTop
+} HUDAnchor;
+typedef struct { const char *name; int operands; } HUDWidgetSpec;
+typedef struct {
+    BOOL present;
+    HUDAnchor anchor;
+    int x, y, condition, stats[2];
+} HUDCommand;
+typedef enum { HUDString, HUDNumber, HUDStatString } HUDTextKind;
+typedef struct {
+    HUDCommand draw;
+    HUDTextKind kind;
+    char literal[96];
+} HUDText;
+enum { HUDMaxWidgets = 32, HUDMaxText = 16 };
+typedef struct {
+    HUDCommand commands[HUDMaxWidgets];
+    HUDText text[HUDMaxText];
+    int textCount;
+} HUDProgram;
+NSString *HUDTextValue(const HUDText *text, const int16_t *stats, NSArray<NSString *> *configStrings);
+BOOL HUDCompile(NSString *source, const HUDWidgetSpec *widgets, int count, HUDProgram *out);
+static inline BOOL HUDVisible(HUDCommand command, const int16_t *stats) {
+    return command.present && (command.condition < 0 || stats[command.condition]);
+}
+static inline int HUDValue(HUDCommand command, int operand, const int16_t *stats) {
+    return stats[command.stats[operand]];
+}
+CGPoint HUDPosition(HUDCommand command, CGRect safe, CGPoint nativePoint, CGPoint readout);
+
+enum {
+    HUDForward, HUDRear, HUDInstruments, HUDHull, HUDShield, HUDLaser, HUDThrust, HUDBoost,
+    HUDAmmo, HUDSight, HUDTargets, HUDStatus, HUDInput, HUDScore, HUDObjectives, HUDDestroyed, HUDRespawn,
+    FlightHUDCount
+};
+BOOL FlightHUDCompile(NSString *source, HUDProgram *out);

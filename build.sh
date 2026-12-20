@@ -3,7 +3,7 @@
 #
 # sources/shared       protocol, flight model, file system and data tables (engine and game)
 # sources/<module>     the engine: server, client, renderer, UI and the app itself
-# games/<name>/Game    a game module: all gameplay, behind GameAPI (sources/shared/Shared.h)
+# games/<name>/game    a game module: all gameplay, behind GameAPI (sources/shared/Shared.h)
 # games/<name>/...     that game's data, levels, campaign and art
 #
 # GAME picks the game the app starts with. Retail tvOS ships Kestrel Frontier; local prototypes can be built unsigned.
@@ -17,6 +17,16 @@ log() {
 source tools/flight-packs.sh
 select_game
 game_dir=${game_dirs[$game_id]}
+# Arcline has UIKit menus and separate store metadata for its two mobile platforms.
+if [[ $game_id == Arcline ]]; then
+    case "$1" in
+        ios-simulator|tvos-simulator|iphone|ipad) target=$1 ;;
+        ios-device) target=ios-build ;;
+        tvos-device) target=tvos-build ;;
+        *) print -u2 "Arcline supports iOS and tvOS. Use make ios-simulator GAME=arcline or make tvos-simulator GAME=arcline."; exit 1 ;;
+    esac
+    exec make -C "$game_dir" "$target"
+fi
 export GAMES=$game_id
 game_suffix=
 if [[ $game_id != KestrelFrontier ]]; then game_suffix=/$game_id; fi
@@ -94,14 +104,14 @@ if [[ -n $platform ]]; then
         plutil -replace UIDeviceFamily -json '[3]' "$info_plist"
         plutil -insert GCSupportsControllerUserInteraction -bool YES "$info_plist"
         plutil -insert GCSupportedGameControllers -json '[{"ProfileName":"ExtendedGamepad"}]' "$info_plist"
-        mobile_icons=games/kestrel-frontier/Art/TVAssets.xcassets
+        mobile_icons=games/kestrel-frontier/art/tv-assets.xcassets
         app_icon='App Icon & Top Shelf Image'
     else
         orientations=$(plutil -extract iosOrientations json -o - "$game_dir/game.json" 2>/dev/null || true)
         if [[ -n $orientations ]]; then
             plutil -replace UISupportedInterfaceOrientations -json "$orientations" "$info_plist"
         fi
-        mobile_icons="$game_dir/Art/Assets.xcassets"
+        mobile_icons="$game_dir/art/assets.xcassets"
         [[ -d "$mobile_icons" ]] || mobile_icons=resources/assets.xcassets
         app_icon=AppIcon
     fi
@@ -122,7 +132,7 @@ else
         cp "$native/$launcher" "$APP/Contents/MacOS/"
         plutil -replace CFBundleExecutable -string "$launcher" "$info_plist"
     fi
-    game_icon="$game_dir/Art/AppIcon.icns"
+    game_icon="$game_dir/art/AppIcon.icns"
     [[ -f "$game_icon" ]] || game_icon=resources/AppIcon.icns
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi

@@ -10,7 +10,7 @@
 
 A game's packages are its game.json "packages" plus its base's; a package
 brings its package.json "depends". A missing package or a cycle is an error.
-A game with a Game/ module registers it after the packages.
+Each game with game/ or cgame/ sources registers once after its packages.
 """
 import json, re, sys
 from pathlib import Path
@@ -55,12 +55,18 @@ def manifests():
     return found
 
 
+def has_game_sources(folder):
+    return any((folder / name).is_dir() for name in ("game", "cgame"))
+
+
 def game_directories():
     """Keep the bundle and module IDs independent of source path spelling."""
     games = {}
     for folder in sorted((ROOT / "games").iterdir()):
-        if not ((folder / "game.json").is_file() or (folder / "Game").is_dir()):
+        if not ((folder / "game.json").is_file() or has_game_sources(folder)):
             continue
+        if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", folder.name):
+            fail(f"{folder}: expected a kebab-case game folder")
         game = "".join(word.capitalize() for word in folder.name.split("-"))
         if game in games:
             fail(f"{folder} and {games[game]} have the same game ID")
@@ -107,7 +113,7 @@ def resolve(games):
             path = GAME_DIRS[member] / "game.json"
             for name in (load(path).get("packages", []) if path.exists() else []):
                 visit(name, f"game {member}")
-            if (GAME_DIRS[member] / "Game").is_dir() and member not in modules:
+            if member not in modules and has_game_sources(GAME_DIRS[member]):
                 modules.append(member)
     packages = [known[name] for name in order]
     hosts = [p["host"] for p in packages if p["host"]]
@@ -130,7 +136,7 @@ def main(argv):
     elif len(argv) >= 2 and argv[0] == "folders":
         print(" ".join(p["folder"] for p in resolve(argv[1:])[0]))
     elif len(argv) >= 2 and argv[0] == "modules":
-        print(" ".join(resolve(argv[1:])[1]))
+        print(" ".join(name for name in resolve(argv[1:])[1] if (GAME_DIRS[name] / "game").is_dir()))
     elif len(argv) >= 3 and argv[0] == "register":
         packages, modules = resolve(argv[2:])
         host = next((p["host"] for p in packages if p["host"]), None)

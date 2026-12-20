@@ -57,7 +57,7 @@ def main():
 
     used, named = set(), set()
     for source in [*(ROOT / "sources").rglob("*.m"), *(ROOT / "plugins").glob("*/ui/**/*.m"),
-                   *(ROOT / "games").glob("*/Game/*.m")]:
+                   *(ROOT / "games").glob("*/game/*.m")]:
         text = source.read_text(encoding="utf-8")
         used.update(k for k in KEY.findall(text) if not k.endswith(FILES))
         named.update(re.findall(r'(?:screenNamed|showScreen|screen):@"([\w-]+)"', text))
@@ -77,7 +77,7 @@ def main():
     for prefix, names in DYNAMIC.items():
         used.update(prefix + name for name in names)
     # Shop catalogs reference the same localized controls and equipment copy.
-    for catalog in (ROOT / "games").glob("*/Data/shop.json"):
+    for catalog in (ROOT / "games").glob("*/data/shop.json"):
         used.update(key for key in re.findall(r"\{#([a-z0-9_.]+)\}", catalog.read_text(encoding="utf-8"))
                     if key.startswith("hangar."))
 
@@ -88,14 +88,14 @@ def main():
 
     # Game catalogs also add content keys referenced by their JSON tokens.
     overlays = 0
-    for directory in sorted((ROOT / "games").glob("*/Strings")):
+    for directory in sorted((ROOT / "games").glob("*/strings")):
         locales = {p.stem for p in directory.glob("*.json")}
         manifest_path = directory.parent / "game.json"
         manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
         required = set(manifest.get("locales", catalogs.keys()))
         assert {"en"} <= required <= catalogs.keys(), f"{directory}: invalid locale subset {required}"
         assert locales == required, f"{directory}: locale catalogs differ from the manifest: {locales ^ required}"
-    for path in sorted((ROOT / "games").glob("*/Strings/*.json")):
+    for path in sorted((ROOT / "games").glob("*/strings/*.json")):
         overlays += 1
         locale = f"{path.parent.parent.name}/{path.stem}"
         game = path.parent.parent
@@ -103,21 +103,16 @@ def main():
         game_english = {**english, **own_english}
         content_used = set()
         for content in game.rglob("*.json"):
-            if "Strings" not in content.relative_to(game).parts:
+            if "strings" not in content.relative_to(game).parts:
                 text = content.read_text(encoding="utf-8")
                 content_used.update(re.findall(r'\{#([a-z0-9_.]+)\}', text))
-                if content.parent == game / "UI/screens":
+                if content.parent == game / "ui/screens":
                     for key in re.findall(r'"(?:title|kicker)"\s*:\s*"([a-z0-9_.]+)"', text):
                         content_used.add(key)
-        for source in (game / "Native").rglob("*.m"):
+        for source in (game / "cgame").rglob("*.m"):
             # Mode-local keys also occur in ternaries and string arrays.
             literals = re.findall(r'@"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"', source.read_text(encoding="utf-8"))
             content_used.update(key for key in literals if not key.endswith(FILES))
-        for source in (game / "Swift").rglob("*.swift"):
-            # Swift game modules resolve catalog keys through the typed localization bridge.
-            text = source.read_text(encoding="utf-8")
-            for call in ("L10nString", "notice"):
-                content_used.update(re.findall(r'\b' + call + r'\s*\(\s*"([^"]+)"', text))
         assert content_used <= game_english.keys(), f"{locale}: missing content keys {content_used - game_english.keys()}"
         strings = json.loads(path.read_text(encoding="utf-8")).get("strings")
         assert isinstance(strings, dict), f"{locale}: no strings"
@@ -159,8 +154,8 @@ def main():
                 assert isinstance(value, str) and value, f"theme.json: fonts.{name} missing"
             else:
                 assert isinstance(value, (int, float)), f"theme.json: metrics.{name} missing"
-    # A game picks its front-end motion (UIMotionStyle) in its own UI/theme.json.
-    for path in [THEME, *sorted((ROOT / "games").glob("*/UI/theme.json"))]:
+    # A game picks its front-end motion (UIMotionStyle) in its own ui/theme.json.
+    for path in [THEME, *sorted((ROOT / "games").glob("*/ui/theme.json"))]:
         motion = json.loads(path.read_text(encoding="utf-8")).get("motion", "full")
         assert motion in ("full", "fade", "none"), \
             f"{path.relative_to(ROOT)}: motion must be full, fade or none, not {motion!r}"

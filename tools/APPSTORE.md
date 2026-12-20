@@ -27,7 +27,7 @@ The Pilot Score entry's context carries the campaign mission the pilot has
 reached; mission select reads the friends-only entries to name the friends on
 each mission.
 
-Achievements are listed in `games/kestrel-frontier/Campaign/campaign.json`
+Achievements are listed in `games/kestrel-frontier/campaign/campaign.json`
 ("achievements") and reported from the progress record, so progress made
 offline or on another device is awarded at the next sign-in. Each one exists in
 App Store Connect under the same ID (prefix `com.corepunch.spacefight.`).

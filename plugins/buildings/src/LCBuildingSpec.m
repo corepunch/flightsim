@@ -1,4 +1,4 @@
-#import "LCBuildingSpec.h"
+#import "LCBuilding.h"
 
 @implementation LCDoorSpec
 

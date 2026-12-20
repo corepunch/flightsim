@@ -17,7 +17,7 @@ static void DrawText(NSString *text, CGRect rect, CGFloat size, NSColor *color, 
 
 static BOOL Compose(NSDictionary *frame, NSURL *source, NSURL *output) {
     CGImageRef base = ReadImage([source URLByAppendingPathComponent:frame[@"source"]]);
-    CGImageRef portrait = ReadImage([NSURL fileURLWithPath:[NSString stringWithFormat:@"games/kestrel-frontier/Briefing/%@.webp", frame[@"portrait"]]]);
+    CGImageRef portrait = ReadImage([NSURL fileURLWithPath:[NSString stringWithFormat:@"games/kestrel-frontier/briefing/%@.webp", frame[@"portrait"]]]);
     if (!base || !portrait) {
         if (base) CGImageRelease(base);
         if (portrait) CGImageRelease(portrait);

@@ -1,6 +1,5 @@
+#import "LCBuilding.h"
 #import <ImageIO/ImageIO.h>
-#import "LCTextureCatalog.h"
-#import "LCRandom.h"
 
 @interface LCTexture ()
 @property (nonatomic, readwrite, strong) SCNMaterial *material;
@@ -256,7 +255,7 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
 - (NSString *)summary {
     NSArray<NSString *> *names = @[
         @"shop", @"shutter", @"upper", @"strip", @"office", @"industrial",
-        @"ind-side", @"wall", @"church", @"pub", @"civic", @"ad"
+        @"ind-side", @"wall", @"church", @"pub", @"civic", @"ad", @"service"
     ];
     NSMutableString *s = [NSMutableString stringWithFormat:@"%lu facades", (unsigned long)_count];
     for (NSInteger i = 0; i < LCTextureRoleCount; i++) {

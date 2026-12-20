@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / 'games/kestrel-frontier'
-CATALOG = GAME / 'Art/TVAssets.xcassets'
+CATALOG = GAME / 'art/tv-assets.xcassets'
 BRAND = CATALOG / 'App Icon & Top Shelf Image.brandassets'
 
 
@@ -52,9 +52,9 @@ def shelf(size, scale, scene):
 
 
 def main():
-    pilot = Image.open(GAME / 'Briefing/Lancer1.png').convert('RGBA')
+    pilot = Image.open(GAME / 'briefing/Lancer1.png').convert('RGBA')
     pilot = pilot.crop(pilot.getbbox())
-    scene = Image.open(GAME / 'Menu/background.jpg').convert('RGB')
+    scene = Image.open(GAME / 'menu/background.jpg').convert('RGB')
     assets = []
     for name, size, scales in (
         ('App Icon', (400, 240), (1, 2)),

@@ -67,7 +67,7 @@ static ShipSecondary SecondaryFrom(NSDictionary *d) {
 }
 
 static ShipDef *LoadShipDef(NSString *name) {
-    NSURL *url = FSURL(@"Data/Ships", name, @"json");
+    NSURL *url = FSURL(@"data/ships", name, @"json");
     NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
     NSError *error = nil;
     NSDictionary *d = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
@@ -145,7 +145,7 @@ static NSArray<NSString *> *DefinitionNames(NSString *directory);
 NSArray<NSString *> *ShipDefNames(void) {
     static NSArray *names;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ names = DefinitionNames(@"Ships"); });
+    dispatch_once(&once, ^{ names = DefinitionNames(@"ships"); });
     return names;
 }
 
@@ -157,10 +157,10 @@ const ShipDef *ShipDefForModel(NSString *model) {
 
 #pragma mark - Definition files
 
-// Data/<directory>/<name>.json on the search path as a dictionary, or nil.
+// data/<directory>/<name>.json on the search path as a dictionary, or nil.
 static NSDictionary *DefinitionFile(NSString *directory, NSString *name) {
     if (!name.length) return nil;
-    NSURL *url = FSURL([@"Data" stringByAppendingPathComponent:directory], name, @"json");
+    NSURL *url = FSURL([@"data" stringByAppendingPathComponent:directory], name, @"json");
     NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
     NSError *error = nil;
     NSDictionary *d = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
@@ -170,7 +170,7 @@ static NSDictionary *DefinitionFile(NSString *directory, NSString *name) {
 
 static NSArray<NSString *> *DefinitionNames(NSString *directory) {
     NSMutableArray *found = [NSMutableArray array];
-    for (NSURL *url in FSURLs([@"Data" stringByAppendingPathComponent:directory], @"json"))
+    for (NSURL *url in FSURLs([@"data" stringByAppendingPathComponent:directory], @"json"))
         [found addObject:url.lastPathComponent.stringByDeletingPathExtension];
     return [found sortedArrayUsingSelector:@selector(compare:)];
 }
@@ -196,7 +196,7 @@ const CapitalDef *CapitalDefNamed(NSString *asset) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ gCapitalDefs = [NSMutableDictionary dictionary]; });
     return CachedDefinition(gCapitalDefs, asset, ^void *{
-        NSDictionary *d = DefinitionFile(@"Capitals", asset);
+        NSDictionary *d = DefinitionFile(@"capitals", asset);
         if (!d) return NULL;
         CapitalDef *c = calloc(1, sizeof *c);
         CopyName(c->name, asset);
@@ -214,7 +214,7 @@ const CapitalDef *CapitalDefNamed(NSString *asset) {
 NSArray<NSString *> *CapitalDefNames(void) {
     static NSArray *names;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ names = DefinitionNames(@"Capitals"); });
+    dispatch_once(&once, ^{ names = DefinitionNames(@"capitals"); });
     return names;
 }
 
@@ -231,7 +231,7 @@ const ProjectileDef *ProjectileDefNamed(NSString *name) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ gProjectileDefs = [NSMutableDictionary dictionary]; });
     return CachedDefinition(gProjectileDefs, name, ^void *{
-        NSDictionary *d = DefinitionFile(@"Projectiles", name);
+        NSDictionary *d = DefinitionFile(@"projectiles", name);
         if (!d) return NULL;
         ProjectileDef *p = calloc(1, sizeof *p);
         CopyName(p->name, name);
@@ -257,7 +257,7 @@ const PickupDef *PickupDefNamed(NSString *name) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ gPickupDefs = [NSMutableDictionary dictionary]; });
     return CachedDefinition(gPickupDefs, name, ^void *{
-        NSDictionary *d = DefinitionFile(@"Pickups", name);
+        NSDictionary *d = DefinitionFile(@"pickups", name);
         if (!d) return NULL;
         PickupDef *p = calloc(1, sizeof *p);
         CopyName(p->name, name);
@@ -279,7 +279,7 @@ const PickupDef *PickupDefNamed(NSString *name) {
 NSArray<NSString *> *PickupDefNames(void) {
     static NSArray *names;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ names = DefinitionNames(@"Pickups"); });
+    dispatch_once(&once, ^{ names = DefinitionNames(@"pickups"); });
     return names;
 }
 
@@ -626,7 +626,7 @@ const LevelDef *LevelNamed(NSString *name) {
     @synchronized (cache) {
         NSValue *cached = cache[name];
         if (!cached) {
-            LevelDef *level = LevelCreate(FSJSON(FSURL(@"Levels", name, @"json")));
+            LevelDef *level = LevelCreate(FSJSON(FSURL(@"levels", name, @"json")));
             if (!level) return NULL;
             for (NSString *problem in level->problems) NSLog(@"Level %@: %@", name, problem);
             cache[name] = cached = [NSValue valueWithPointer:level];
@@ -637,7 +637,7 @@ const LevelDef *LevelNamed(NSString *name) {
 
 NSArray<NSString *> *LevelNames(void) {
     NSMutableArray *names = [NSMutableArray array];
-    for (NSURL *url in FSURLs(@"Levels", @"json")) [names addObject:url.lastPathComponent.stringByDeletingPathExtension];
+    for (NSURL *url in FSURLs(@"levels", @"json")) [names addObject:url.lastPathComponent.stringByDeletingPathExtension];
     return names;
 }
 
@@ -659,7 +659,7 @@ NSString *ShipDataIdentity(void) {
         NSArray<NSString *> *names = ShipDefNames();
         if (!names.count) return; // incomplete bundle: fail closed at the client
         for (NSString *name in names) {
-            NSURL *url = FSURL(@"Data/Ships", name, @"json");
+            NSURL *url = FSURL(@"data/ships", name, @"json");
             NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
             if (!data) return;
             NSData *label = [name dataUsingEncoding:NSUTF8StringEncoding];

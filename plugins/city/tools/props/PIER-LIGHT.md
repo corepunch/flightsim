@@ -8,7 +8,7 @@ height.
 
 Run `python3 -B ../../plugins/city/tools/props/pack_pier_light.py` from `games/harbor-district`
 to check both Scener prefabs, bake vertex AO, validate bounds and winding
-and write `Art/Waterfront/pierLight.hprop`. Add `--check` to reproduce
+and write `art/waterfront/pierLight.hprop`. Add `--check` to reproduce
 and compare the resource without writing it.
 
 `StreetPropRenderer.Mesh.pierLight()` uses the street kit's steel, black

@@ -1,0 +1,680 @@
+#import "City.h"
+
+typedef LCGroundFace GroundFace;
+typedef struct { simd_float2 edge, inward; float half; } CurbRamp;
+typedef LCRoadAxis RoadAxis;
+typedef struct { simd_float2 left, along, inward; float width; int columns; } ArcadeShadow;
+
+@interface LCGroundPatch : NSObject
+@property(nonatomic) NSData *faces, *axes, *stamps, *sky, *ramps;
+@property(nonatomic) NSArray<LCRoadSign *> *signs;
+@property(nonatomic) NSData *curbs;
+@property(nonatomic) NSArray<NSData *> *shadows;
+@property(nonatomic) NSArray<NSData *> *bins;
+@property(nonatomic) simd_float2 origin;
+@end
+@implementation LCGroundPatch
+@end
+
+@implementation LCTerrainPlan {
+    NSData *_bytes, *_heights;
+    NSArray<NSValue *> *_ranges;
+    uint32_t _version;
+    NSCache<NSNumber *, LCGroundPatch *> *_tiles;
+    NSLock *_contactLock;
+    NSMutableDictionary<NSNumber *, LCGroundPatch *> *_patches;
+    NSMutableArray<NSNumber *> *_patchOrder;
+}
+- (instancetype)initWithData:(NSData *)data error:(NSError **)error {
+    if (!(self = [super init])) return nil;
+    _bytes = data;
+    LCCityReader r = LCCityRead(data);
+    _version = LCCityWord(&r);
+    _low.x = (int32_t)LCCityWord(&r);
+    _low.y = (int32_t)LCCityWord(&r);
+    _high = -_low;
+    NSInteger columns = (NSInteger)_high.x/50, rows = (NSInteger)_high.y/50;
+    if (_version < 0x31505456 || _version > 0x34505456 || (_version&0x00ffffff) != 0x00505456 ||
+        columns < 1 || columns > 100 || rows < 1 || rows > 100 ||
+        _high.x != columns*50 || _high.y != rows*50) {
+        LCCityCorrupt(error);
+        return nil;
+    }
+    _grid = (LCSurveyGrid){.columns=columns,.rows=rows};
+    NSUInteger size = LCCityWord(&r);
+    NSUInteger count = columns*rows, end = r.offset+count*4+size;
+    NSMutableArray *ranges = [NSMutableArray arrayWithCapacity:count];
+    for (NSUInteger i = 0; i < count; ++i) {
+        NSUInteger length = LCCityWord(&r);
+        if (!length || end > data.length || length > data.length-end) {
+            LCCityCorrupt(error);
+            return nil;
+        }
+        [ranges addObject:[NSValue valueWithRange:NSMakeRange(end,length)]];
+        end += length;
+    }
+    if (r.failed || end != data.length) { LCCityCorrupt(error); return nil; }
+    NSData *field = [data subdataWithRange:NSMakeRange(r.offset,size)];
+    _heights = [field decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:error];
+    if (!_heights) return nil;
+    if (_heights.length != (columns*20+1)*(rows*20+1)*sizeof(int16_t)) {
+        LCCityCorrupt(error);
+        return nil;
+    }
+    _ranges = ranges;
+    _tiles = [NSCache new];
+    _tiles.countLimit = 64;
+    _contactLock = [NSLock new];
+    _patches = [NSMutableDictionary dictionary];
+    _patchOrder = [NSMutableArray array];
+    return self;
+}
+- (simd_int2)cell:(simd_float2)p {
+    simd_float2 q = simd_clamp((p-_low)/100, (simd_float2){0}, (simd_float2){_grid.columns-1,_grid.rows-1});
+    return (simd_int2){q.x,q.y};
+}
+- (float)relief:(simd_float2)p {
+    simd_float2 q = simd_clamp((p-_low)/5, (simd_float2){0}, -_low*0.4f);
+    int x = MIN(_grid.columns*20-1,(int)q.x), z = MIN(_grid.rows*20-1,(int)q.y);
+    int stride = _grid.columns*20+1, i = z*stride+x;
+    const int16_t *h = _heights.bytes;
+    float u = q.x-x, v = q.y-z;
+    float a = h[i]*(1-u)+h[i+1]*u, b = h[i+stride]*(1-u)+h[i+stride+1]*u;
+    return (a*(1-v)+b*v)*0.01f;
+}
+
+BOOL LCTerrainRaised(uint8_t slot) {
+    return slot == 2 || slot == 55 || (slot >= 61 && slot <= 64) || slot == 66 || slot == 67 || slot == 69 || slot == 70;
+}
+static BOOL TerrainSlot(uint8_t slot) {
+    switch (slot) {
+        case 0: case 1: case 9: case 10: case 11: case 35: case 36: case 37:
+        case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: return YES;
+        default: return LCTerrainRaised(slot);
+    }
+}
+static float RampRise(CurbRamp ramp, simd_float2 point) {
+    simd_float2 d = point-ramp.edge, side = {-ramp.inward.y,ramp.inward.x};
+    float depth = simd_dot(d,ramp.inward), across = fabsf(simd_dot(d,side));
+    if (depth < -0.6f || depth >= 1.56f || across >= ramp.half+0.75f) return 1;
+    float t = simd_clamp(fmaxf(depth/1.56f,(across-ramp.half)/0.75f),0,1);
+    return ramp.half <= 1 ? t : t*t*(3-2*t);
+}
+static simd_float3 TerrainPoint(LCTerrainPlan *plan, simd_float2 p, uint8_t slot, const CurbRamp *ramps, NSUInteger count) {
+    float rise = LCTerrainRaised(slot) ? 1 : 0;
+    for (NSUInteger i = 0; rise > 0 && i < count; ++i) rise = fminf(rise,RampRise(ramps[i],p));
+    return (simd_float3){p.x,[plan relief:p]+0.13f*rise,p.y};
+}
+static void AddFace(NSMutableData *faces, uint8_t slot, simd_float3 a, simd_float3 b, simd_float3 c) {
+    GroundFace face = {.triangle={a,b,c},.slot=slot};
+    [faces appendBytes:&face length:sizeof(face)];
+}
+static BOOL AddContour(NSMutableData *faces, uint8_t slot, const simd_float3 *p, int n) {
+    simd_float2 plane[1024];
+    for (int i = 0; i < n; ++i) plane[i] = LCXZ(p[i]);
+    NSData *triangles = LCContourTriangles(plane,n);
+    if (!triangles) return NO;
+    const uint16_t *indices = triangles.bytes;
+    for (NSUInteger i = 0; i+2 < triangles.length/sizeof(*indices); i += 3)
+        AddFace(faces,slot,p[indices[i]],p[indices[i+1]],p[indices[i+2]]);
+    return YES;
+}
+static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5))); }
+- (LCGroundPatch *)tile:(NSInteger)key error:(NSError **)error {
+    NSNumber *number = @(key);
+    LCGroundPatch *tile = [_tiles objectForKey:number];
+    if (tile) return tile;
+    if (key < 0 || (NSUInteger)key >= _ranges.count) { LCCityCorrupt(error); return nil; }
+    NSData *compressed = [_bytes subdataWithRange:_ranges[key].rangeValue];
+    NSData *data = [compressed decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:error];
+    if (!data) return nil;
+    LCCityReader r = LCCityRead(data);
+    int step = LCCityByte(&r), rings = LCCityShort(&r);
+    int roads = LCCityShort(&r), marks = LCCityShort(&r), posts = LCCityShort(&r), arcades = LCCityShort(&r);
+    if (step != 5 && step != 10) { LCCityCorrupt(error); return nil; }
+    int rampCount = _version >= 0x32505456 ? LCCityShort(&r) : 0;
+    if ((NSUInteger)rampCount > (r.length-r.offset)/20) { LCCityCorrupt(error); return nil; }
+    NSMutableData *rampData = [NSMutableData dataWithLength:rampCount*sizeof(CurbRamp)];
+    CurbRamp *ramps = rampData.mutableBytes;
+    for (int i = 0; i < rampCount; ++i) {
+        simd_float2 edge = LCCityPoint(&r), inward = LCCityPoint(&r);
+        float half = LCCityFloat(&r);
+        if (!(fabsf(simd_length(inward)-1)<0.01f && half>0 && half<=8 && fabsf(edge.x)<10000 && fabsf(edge.y)<10000)) {
+            LCCityCorrupt(error);
+            return nil;
+        }
+        ramps[i] = (CurbRamp){edge,inward,half};
+    }
+    simd_float2 origin = _low+(simd_float2){key%_grid.columns,key/_grid.columns}*100;
+    NSMutableData *faces = [NSMutableData data];
+    LCCurbEdges *curbs = [LCCurbEdges new];
+    int n = 100/step;
+    for (int i = 0; i < n*n; ++i) {
+        uint8_t slot = LCCityByte(&r);
+        if (slot == 255) continue;
+        if (!TerrainSlot(slot)) { LCCityCorrupt(error); return nil; }
+        simd_float2 p = origin+(simd_float2){i%n*step,i/n*step};
+        simd_float3 a = TerrainPoint(self,p,slot,ramps,rampCount);
+        simd_float3 b = TerrainPoint(self,p+(simd_float2){0,step},slot,ramps,rampCount);
+        simd_float3 c = TerrainPoint(self,p+(simd_float2){step,0},slot,ramps,rampCount);
+        simd_float3 d = TerrainPoint(self,p+step,slot,ramps,rampCount);
+        AddFace(faces,slot,a,b,c);
+        AddFace(faces,slot,c,b,d);
+        if (LCTerrainRaised(slot)) {
+            [curbs addFrom:a to:b origin:origin];
+            [curbs addFrom:b to:d origin:origin];
+            [curbs addFrom:d to:c origin:origin];
+            [curbs addFrom:c to:a origin:origin];
+        }
+    }
+    for (int ring = 0; ring < rings; ++ring) {
+        uint8_t slot = LCCityByte(&r);
+        int count = LCCityShort(&r);
+        if (!TerrainSlot(slot) || count < 3 || count > 1024) { LCCityCorrupt(error); return nil; }
+        simd_float3 points[1024];
+        for (int i = 0; i < count; ++i) {
+            int x = LCCityShort(&r), z = LCCityShort(&r);
+            if (MAX(x,z)>25600) { LCCityCorrupt(error); return nil; }
+            points[i] = TerrainPoint(self,origin+(simd_float2){x,z}/256,slot,ramps,rampCount);
+        }
+        if (!AddContour(faces,slot,points,count)) { LCCityCorrupt(error); return nil; }
+        if (LCTerrainRaised(slot)) {
+            for (int i = 0; i < count; ++i)
+                [curbs addFrom:points[(i+count-1)%count] to:points[i] origin:origin];
+        }
+    }
+    NSMutableData *axes = [NSMutableData data], *stamps = [NSMutableData data];
+    NSMutableArray<LCRoadSign *> *signs = [NSMutableArray arrayWithCapacity:posts];
+    NSMutableArray<NSData *> *shadows = [NSMutableArray arrayWithCapacity:arcades];
+    for (int i = 0; i < roads; ++i) {
+        RoadAxis axis;
+        if (!LCRoadAxisRead(&r,_version>=0x34505456,&axis)) { LCCityCorrupt(error); return nil; }
+        [axes appendBytes:&axis length:sizeof(axis)];
+    }
+    for (int i = 0; i < marks; ++i) {
+        LCRoadStamp stamp;
+        if (!LCRoadStampRead(&r,&stamp)) { LCCityCorrupt(error); return nil; }
+        [stamps appendBytes:&stamp length:sizeof(stamp)];
+    }
+    for (int i = 0; i < posts; ++i) {
+        LCRoadSign *sign = [LCRoadSign read:&r extended:_version>=0x32505456];
+        if (!sign) { LCCityCorrupt(error); return nil; }
+        [signs addObject:sign];
+    }
+    for (int i = 0; i < arcades; ++i) {
+        ArcadeShadow shadow;
+        shadow.left = LCCityPoint(&r);
+        shadow.along = LCCityPoint(&r);
+        shadow.inward = (simd_float2){-shadow.along.y,shadow.along.x};
+        shadow.width = LCCityFloat(&r);
+        shadow.columns = LCCityShort(&r);
+        const void *values = LCCityTake(&r,shadow.columns*14);
+        if (!values || !shadow.columns || !isfinite(shadow.width) || !isfinite(simd_length_squared(shadow.along)) ||
+            !isfinite(simd_length_squared(shadow.left))) { LCCityCorrupt(error); return nil; }
+        NSMutableData *data = [NSMutableData dataWithBytes:&shadow length:sizeof(shadow)];
+        [data appendBytes:values length:shadow.columns*14];
+        [shadows addObject:data];
+    }
+    const void *sky = LCCityTake(&r,101*101);
+    if (!sky || r.offset!=r.length) { LCCityCorrupt(error); return nil; }
+
+    if (r.failed) { LCCityCorrupt(error); return nil; }
+
+    NSMutableArray<NSMutableData *> *bins = [NSMutableArray arrayWithCapacity:400];
+    for (int i = 0; i < 400; ++i) [bins addObject:[NSMutableData data]];
+    const GroundFace *ground = faces.bytes;
+    for (NSUInteger i = 0; i < faces.length/sizeof(*ground); ++i) {
+        LCCityTriangle triangle = ground[i].triangle;
+        simd_float2 a = LCXZ(triangle.a), b = LCXZ(triangle.b), c = LCXZ(triangle.c);
+        simd_float2 lo = simd_min(a,simd_min(b,c))-origin, hi = simd_max(a,simd_max(b,c))-origin;
+        int x0 = GroundBin(lo.x), z0 = GroundBin(lo.y);
+        int x1 = MAX(x0,GroundBin(nextafterf(hi.x,-INFINITY)));
+        int z1 = MAX(z0,GroundBin(nextafterf(hi.y,-INFINITY)));
+        for (int z = z0; z <= z1; ++z)
+            for (int x = x0; x <= x1; ++x) [bins[z*20+x] appendBytes:&triangle length:sizeof(triangle)];
+    }
+    tile = [LCGroundPatch new];
+    tile.faces = faces;
+    tile.bins = bins;
+    tile.origin = origin;
+    tile.axes = axes;
+    tile.stamps = stamps;
+    tile.signs = signs;
+    tile.shadows = shadows;
+    tile.sky = [NSData dataWithBytes:sky length:101*101];
+    tile.ramps = rampData;
+    tile.curbs = curbs.edges;
+    [_tiles setObject:tile forKey:number];
+    return tile;
+}
+
+- (float)bed:(simd_float2)point {
+    simd_float2 p = simd_clamp(point,_low,_high);
+    simd_int2 cell = [self cell:p];
+    NSNumber *key = @(cell.y*_grid.columns+cell.x);
+    [_contactLock lock];
+    LCGroundPatch *tile = _patches[key];
+    if (!tile) {
+        tile = [self tile:key.integerValue error:NULL];
+        if (tile) {
+            if (_patchOrder.count == 64) {
+                [_patches removeObjectForKey:_patchOrder.firstObject];
+                [_patchOrder removeObjectAtIndex:0];
+            }
+            [_patchOrder addObject:key];
+            _patches[key] = tile;
+        }
+    }
+    [_contactLock unlock];
+    if (!tile) return [self relief:p];
+
+    simd_float2 offset = p-tile.origin;
+    NSData *bin = tile.bins[GroundBin(offset.y)*20+GroundBin(offset.x)];
+    const LCCityTriangle *faces = bin.bytes;
+    size_t count = bin.length/sizeof(*faces);
+    for (size_t i = 0; i < count; ++i) {
+        float height = LCTriangleHeight(faces[i],p);
+        if (isfinite(height)) return height;
+    }
+    float best = INFINITY, height = [self relief:p];
+    for (size_t i = 0; i < count; ++i) {
+        simd_float3 corners[] = {faces[i].a,faces[i].b,faces[i].c};
+        for (int edge = 0; edge < 3; ++edge) {
+            simd_float3 a = corners[edge], d = corners[(edge+1)%3]-a;
+            simd_float2 v = LCXZ(d);
+            float length = simd_length_squared(v);
+            if (length <= 0) continue;
+            simd_float3 q = a+d*simd_clamp(simd_dot(p-LCXZ(a),v)/length,0,1);
+            float distance = simd_distance_squared(p,LCXZ(q));
+            if (distance < best) { best = distance; height = q.y; }
+        }
+    }
+    return height;
+}
+
+- (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key { return [self tile:key error:NULL].signs ?: @[]; }
+
+static float TileLight(LCGroundPatch *tile, simd_float2 p) {
+    simd_float2 q = simd_clamp(p-tile.origin,(simd_float2){0},(simd_float2){100,100});
+    const uint8_t *sky = tile.sky.bytes;
+    float value = sky[(int)roundf(q.y)*101+(int)roundf(q.x)]/255.0f;
+    for (NSData *data in tile.shadows) {
+        const ArcadeShadow *shadow = data.bytes;
+        simd_float2 d = p-shadow->left;
+        float x = simd_dot(d,shadow->along), z = simd_dot(d,shadow->inward);
+        if (x<0.39f || x>shadow->width-0.39f || z < -0.66f || z>2.61f) continue;
+        int column = simd_clamp(roundf(x*4),0,shadow->columns-1);
+        int row = simd_clamp(roundf((z+0.65f)*4),0,13);
+        const uint8_t *shade = (const uint8_t *)(shadow+1);
+        value *= shade[row*shadow->columns+column]/255.0f;
+    }
+    return value;
+}
+BOOL LCRoadAxisRead(LCCityReader *r, BOOL hasSidewalks, LCRoadAxis *axis) {
+    *axis = (LCRoadAxis){0};
+    axis->start = LCCityPoint(r);
+    simd_float2 end = LCCityPoint(r);
+    axis->delta = end-axis->start;
+    axis->across = LCCityPoint(r);
+    uint8_t code = LCCityByte(r);
+    axis->aisle = (code&128)!=0;
+    axis->lanes = code&127;
+    if (hasSidewalks) axis->sidewalks = LCCityPoint(r);
+    float squared = simd_length_squared(axis->delta);
+    if (r->failed || !isfinite(squared) || squared<=0 ||
+        !LCInside(axis->start,(simd_float2){-9999,-9999},(simd_float2){9999,9999}) ||
+        !LCInside(end,(simd_float2){-9999,-9999},(simd_float2){9999,9999}) ||
+        !LCInside(axis->across,(simd_float2){-9999,-9999},(simd_float2){9999,9999}) ||
+        axis->lanes < 1 || axis->lanes > 6 || !LCInside(axis->sidewalks,(simd_float2){0},(simd_float2){15,15})) return NO;
+    axis->scale = 1/squared;
+    return YES;
+}
+BOOL LCRoadAxisDecode(NSData *data, BOOL hasSidewalks, LCRoadAxis *axis) {
+    LCCityReader reader = LCCityRead(data);
+    return LCRoadAxisRead(&reader,hasSidewalks,axis) && reader.offset==reader.length;
+}
+float LCRoadAxisStation(LCRoadAxis axis, simd_float2 p) {
+    simd_float2 foot = axis.start+axis.delta*(simd_dot(p-axis.start,axis.delta)*axis.scale);
+    return fabsf(axis.delta.x)>=fabsf(axis.delta.y) ? foot.x : foot.y;
+}
+void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 p, simd_float3 normal, simd_float2 uv,
+                         float light, float lawn, float verge, float width) {
+    [batch vertex:p normal:normal uv:(simd_float2){uv.y/width,uv.y} color:(simd_float4){light,lawn,verge,uv.x}];
+}
+static float AxisDistance(RoadAxis axis, simd_float2 p) {
+    simd_float2 d = p-axis.start;
+    return simd_length_squared(d-axis.delta*simd_clamp(simd_dot(d,axis.delta)*axis.scale,0,1));
+}
+static float AxisWidth(RoadAxis axis) { return 0.5f*axis.lanes/fmaxf(0.001f,simd_length(axis.across)); }
+float LCRoadAxisLateral(RoadAxis axis, simd_float2 p) {
+    float component = fabsf(axis.across.x)>=fabsf(axis.across.y) ? axis.across.x : axis.across.y;
+    return simd_dot(p-axis.start,axis.across)*(component<0 ? -1 : 1);
+}
+simd_float2 LCRoadStripHeading(simd_float2 delta) {
+    const float diagonal = 0.41421356237f;
+    if (fabsf(delta.y)<=fabsf(delta.x)*diagonal) return (simd_float2){1,0};
+    if (fabsf(delta.x)<=fabsf(delta.y)*diagonal) return (simd_float2){0,1};
+    return simd_normalize((simd_float2){1,delta.x*delta.y>0 ? 1 : -1});
+}
+float LCRoadAxisWalkWidth(LCRoadAxis axis, simd_float2 point) {
+    return simd_dot(point-axis.start,axis.across)<0 ? axis.sidewalks.x : axis.sidewalks.y;
+}
+simd_float2 LCRoadAxisWalk(LCRoadAxis axis, simd_float2 p) {
+    simd_float2 normal = axis.across/fmaxf(0.001f,simd_length(axis.across));
+    float offset = simd_dot(p-axis.start,normal);
+    float inset = fabsf(offset)-AxisWidth(axis);
+    simd_float2 curb = p-normal*(offset<0 ? -inset : inset);
+    return (simd_float2){simd_dot(curb,LCRoadStripHeading(axis.delta)),inset};
+}
+static NSInteger NearestAxis(const RoadAxis *axes, NSUInteger count, simd_float2 p, BOOL parking) {
+    float best = parking ? 25 : 256, coverage = INFINITY;
+    NSInteger road = parking ? -3 : -2, covering = -1;
+    for (NSUInteger i = 0; i < count; ++i) {
+        RoadAxis axis = axes[i];
+        if (axis.aisle!=parking) continue;
+        float d = AxisDistance(axis,p), half = AxisWidth(axis);
+        if (d<best) { best = d; road = i; }
+        if (!parking && d<(half+0.75f)*(half+0.75f)) {
+            float score = d/fmaxf(1,half*half)-0.4f*(axis.lanes-1);
+            if (score<coverage) { coverage = score; covering = i; }
+        }
+    }
+    return covering>=0 ? covering : road;
+}
+static NSInteger WalkAxis(const RoadAxis *axes, NSUInteger count, simd_float2 p, simd_float2 *heading) {
+    float best = INFINITY;
+    NSInteger selected = -1;
+    for (NSUInteger i = 0; i < count; ++i) {
+        RoadAxis axis = axes[i];
+        if (axis.aisle || (heading && !simd_equal(LCRoadStripHeading(axis.delta),*heading))) continue;
+        float half = AxisWidth(axis), d = AxisDistance(axis,p);
+        float reach = fmaxf(16,half+fmaxf(axis.sidewalks.x,axis.sidewalks.y));
+        if (d>reach*reach) continue;
+        float score = fabsf(sqrtf(d)-half)-fminf(2,axis.lanes-1);
+        if (score<best) { best = score; selected = i; }
+    }
+    return selected;
+}
+static simd_float3 TerrainNormal(LCTerrainPlan *plan, simd_float2 p) {
+    float x = [plan relief:p-(simd_float2){5,0}]-[plan relief:p+(simd_float2){5,0}];
+    float z = [plan relief:p-(simd_float2){0,5}]-[plan relief:p+(simd_float2){0,5}];
+    return simd_normalize((simd_float3){x,10,z});
+}
+static BOOL AxisContinues(RoadAxis a, RoadAxis b, simd_float2 p) {
+    return a.lanes==b.lanes && fabsf(simd_dot(a.delta,b.delta))*sqrtf(a.scale*b.scale)>0.9f &&
+        fabsf(LCRoadAxisLateral(a,p)-LCRoadAxisLateral(b,p))<0.32f;
+}
+
+static simd_float3 WalkNormal(LCTerrainPlan *plan, LCGroundPatch *tile, simd_float2 p) {
+    simd_float3 normal = TerrainNormal(plan,p);
+    float lowest = 1;
+    simd_float2 gradient = {0};
+    const CurbRamp *ramps = tile.ramps.bytes;
+    for (NSUInteger i = 0; i < tile.ramps.length/sizeof(*ramps); ++i) {
+        CurbRamp ramp = ramps[i];
+        if (ramp.half<=1) continue;
+        float rise = RampRise(ramp,p);
+        if (rise>=lowest) continue;
+        lowest = rise;
+        simd_float2 d = p-ramp.edge, side = {-ramp.inward.y,ramp.inward.x};
+        float depth = simd_dot(d,ramp.inward), across = simd_dot(d,side);
+        float run = depth/1.56f, wing = (fabsf(across)-ramp.half)/0.75f;
+        float t = simd_clamp(fmaxf(run,wing),0,1);
+        simd_float2 direction = run>=wing ? ramp.inward/1.56f : side/(across<0 ? -0.75f : 0.75f);
+        gradient = direction*(6*t*(1-t));
+    }
+    simd_float2 tilt = gradient*(0.13f*normal.y);
+    return simd_normalize(normal-(simd_float3){tilt.x,0,tilt.y});
+}
+static BOOL ShadowContains(LCGroundPatch *tile, simd_float2 p, float margin) {
+    for (NSData *data in tile.shadows) {
+        const ArcadeShadow *shadow = data.bytes;
+        simd_float2 d = p-shadow->left;
+        float x = simd_dot(d,shadow->along), z = simd_dot(d,shadow->inward);
+        if (x>=0.39f-margin && x<=shadow->width-0.39f+margin && z>=-0.66f-margin && z<=2.61f+margin) return YES;
+    }
+    return NO;
+}
+typedef NSMutableDictionary<NSData *, NSNumber *> TerrainVertexIndex;
+
+static NSData *TerrainVertexKey(simd_float3 point, int32_t axis) {
+    // Pack the components explicitly so SIMD padding is never part of the key.
+    struct { float x,y,z; int32_t axis; } key = {point.x+0.0f,point.y+0.0f,point.z+0.0f,axis};
+    return [NSData dataWithBytes:&key length:sizeof(key)];
+}
+static NSData *WalkVertexKey(simd_float3 point, simd_float2 uv, float width, BOOL onVerge) {
+    float key[] = {point.x+0.0f,point.y+0.0f,point.z+0.0f,uv.x+0.0f,uv.y+0.0f,width,onVerge ? 1 : 0};
+    return [NSData dataWithBytes:key length:sizeof(key)];
+}
+static uint32_t TerrainVertex(LCTerrainPlan *plan, LCGroundPatch *tile, LCMeshBatch *batch,
+                              TerrainVertexIndex *vertices, simd_float3 point, NSInteger axis) {
+    NSData *key = TerrainVertexKey(point,(int32_t)axis);
+    NSNumber *cached = vertices[key];
+    if (cached) return cached.unsignedIntValue;
+    simd_float2 p = LCXZ(point), uv = {0};
+    simd_float3 normal = TerrainNormal(plan,p);
+    float light = TileLight(tile,p), profile = 0;
+    uint32_t index;
+    if (axis == -1) index = [batch vertex:point normal:normal uv:p light:light];
+    else {
+        if (axis >= 0) {
+            RoadAxis road = ((const RoadAxis *)tile.axes.bytes)[axis];
+            uv = (simd_float2){LCRoadAxisStation(road,p),LCRoadAxisLateral(road,p)};
+            profile = road.lanes;
+        }
+        index = [batch vertex:point normal:normal uv:uv color:(simd_float4){light,profile,light,1}];
+    }
+    vertices[key] = @(index);
+    return index;
+}
+static uint32_t TrailVertex(LCTerrainPlan *plan, LCGroundPatch *tile, LCMeshBatch *batch,
+                            TerrainVertexIndex *vertices, LCTrailVertex vertex, simd_float2 heading) {
+    simd_float2 uv = LCTrailUV(vertex,heading);
+    NSData *key = WalkVertexKey(vertex.point,uv,0,NO);
+    NSNumber *cached = vertices[key];
+    if (cached) return cached.unsignedIntValue;
+    simd_float2 p = LCXZ(vertex.point);
+    uint32_t index = [batch vertex:vertex.point normal:TerrainNormal(plan,p) uv:uv light:TileLight(tile,p)];
+    vertices[key] = @(index);
+    return index;
+}
+static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
+                            LCMeshBatch *batch, TerrainVertexIndex *vertices, TerrainVertexIndex *walkVertices,
+                            LCCityTriangle face, uint8_t slot) {
+    simd_float2 center = LCXZ(face.a+face.b+face.c)/3;
+    if (LCTerrainRaised(slot) && tile.shadows.count) {
+        float ab = simd_distance_squared(face.a,face.b), bc = simd_distance_squared(face.b,face.c);
+        float ca = simd_distance_squared(face.c,face.a), size = fmaxf(ab,fmaxf(bc,ca));
+        if (size>0.25f && ShadowContains(tile,center,sqrtf(size))) {
+            simd_float3 p = size==ab ? face.a : size==bc ? face.b : face.c;
+            simd_float3 q = size==ab ? face.b : size==bc ? face.c : face.a;
+            simd_float3 r = size==ab ? face.c : size==bc ? face.a : face.b;
+            simd_float3 mid = (p+q)*0.5f;
+            DrawSurfaceFace(plan,tile,walks,batch,vertices,walkVertices,(LCCityTriangle){p,mid,r},slot);
+            DrawSurfaceFace(plan,tile,walks,batch,vertices,walkVertices,(LCCityTriangle){mid,q,r},slot);
+            return;
+        }
+    }
+    simd_float3 corners[] = {face.a,face.b,face.c};
+    uint32_t indices[3];
+    if (!(LCFootwaySlot(slot) || slot==LCMeshVerge)) {
+        for (int i = 0; i < 3; ++i) indices[i] = TerrainVertex(plan,tile,batch,vertices,corners[i],-1);
+        [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+        return;
+    }
+    const RoadAxis *axes = tile.axes.bytes;
+    NSUInteger count = tile.axes.length/sizeof(*axes);
+    simd_float2 origin, curb, direction = {1,0};
+    BOOL hasCurb = [walks curbAt:center origin:&origin heading:&curb];
+    if (hasCurb) direction = LCRoadStripHeading(curb);
+    NSInteger i = WalkAxis(axes,count,center,hasCurb ? &direction : NULL);
+    RoadAxis axis = i>=0 ? axes[i] : (RoadAxis){0};
+    if (i>=0 && !hasCurb) direction = LCRoadStripHeading(axis.delta);
+    BOOL deck = slot==LCMeshPavers && i>=0 && LCRoadAxisWalk(axis,center).y<0;
+    float width = deck ? 2*AxisWidth(axis) : i>=0 ? LCRoadAxisWalkWidth(axis,center) : 0;
+    if (width<=0) width = 8;
+    simd_float2 curbNormal = hasCurb ? (simd_float2){-curb.y,curb.x} : (simd_float2){0};
+    for (int j = 0; j < 3; ++j) {
+        simd_float2 p = LCXZ(corners[j]), uv;
+        simd_float2 depths = [walks depths:p onVerge:slot==LCMeshVerge];
+        if (deck) uv = (simd_float2){simd_dot(p,direction),width*(0.5f+LCRoadAxisLateral(axis,p)/axis.lanes)};
+        else if (hasCurb) {
+            float offset = simd_dot(p-origin,curbNormal);
+            uv = (simd_float2){simd_dot(p-curbNormal*offset,direction),fabsf(offset)};
+        } else if (i>=0) uv = LCRoadAxisWalk(axis,p);
+        else uv = (simd_float2){p.x,depths.x};
+        NSData *key = WalkVertexKey(corners[j],uv,width,slot==LCMeshVerge);
+        NSNumber *cached = walkVertices[key];
+        if (cached) indices[j] = cached.unsignedIntValue;
+        else {
+            indices[j] = batch.vertexCount;
+            LCTerrainWalkVertex(batch,corners[j],WalkNormal(plan,tile,p),uv,TileLight(tile,p),depths.x,depths.y,width);
+            walkVertices[key] = @(indices[j]);
+        }
+    }
+    [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+}
+static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
+                             LCFootwayEdges *banks, LCMeshBatch *batch) {
+    const LCCurbEdge *edges = tile.curbs.bytes;
+    const RoadAxis *axes = tile.axes.bytes;
+    NSUInteger axesCount = tile.axes.length/sizeof(*axes);
+    simd_float3 up = {0,1,0};
+    for (NSUInteger i = 0; i < tile.curbs.length/sizeof(*edges); ++i) {
+        simd_float3 a = edges[i].start, b = edges[i].end;
+        simd_float2 p = LCXZ(a), q = LCXZ(b);
+        simd_float3 normal = simd_normalize(simd_cross(b-a,up));
+        float width = simd_distance(a,b);
+        float floorA = [plan relief:p], floorB = [plan relief:q];
+        float riseA = fmaxf(0,a.y-floorA), riseB = fmaxf(0,b.y-floorB);
+        if (fmaxf(riseA,riseB)<=0.002f) continue;
+        float lightA = TileLight(tile,p), lightB = TileLight(tile,q);
+        simd_float3 bottomA = {a.x,floorA,a.z}, bottomB = {b.x,floorB,b.z};
+        if ([walks bordersGroundFrom:p to:q]) {
+            [batch vertex:bottomA normal:normal uv:p light:lightA];
+            [batch vertex:bottomB normal:normal uv:q light:lightB];
+            [batch vertex:b normal:normal uv:q light:lightB];
+            [batch vertex:a normal:normal uv:p light:lightA];
+            [batch quad:0];
+            continue;
+        }
+        NSInteger aAxis = WalkAxis(axes,axesCount,p,NULL), bAxis = WalkAxis(axes,axesCount,q,NULL);
+        float u = aAxis>=0 ? LCRoadAxisWalk(axes[aAxis],p).x : a.x;
+        float v = bAxis>=0 ? LCRoadAxisWalk(axes[bAxis],q).x : b.x;
+        if (fabsf(v-u)<0.6f*width || fabsf(v-u)>1.4f*width) {
+            u = simd_dot(p,simd_normalize(q-p));
+            v = u+width;
+        }
+        [batch vertex:bottomA normal:normal uv:(simd_float2){u,0} light:lightA];
+        [batch vertex:bottomB normal:normal uv:(simd_float2){v,0} light:lightB];
+        if ([walks bordersPathFrom:p to:q] || [banks bordersPathFrom:p to:q]) {
+            [batch vertex:b normal:normal uv:(simd_float2){v,riseB} light:lightB];
+            [batch vertex:a normal:normal uv:(simd_float2){u,riseA} light:lightA];
+            [batch quad:3];
+            continue;
+        }
+        simd_float3 lip = up*(0.018f/0.13f);
+        [batch vertex:b+lip*riseB normal:normal uv:(simd_float2){v,0.148f} light:lightB];
+        [batch vertex:a+lip*riseA normal:normal uv:(simd_float2){u,0.148f} light:lightA];
+        [batch quad:3];
+        [batch vertex:a+lip*riseA normal:up uv:(simd_float2){u,0.148f} light:lightA*1.3f];
+        [batch vertex:b+lip*riseB normal:up uv:(simd_float2){v,0.148f} light:lightB*1.3f];
+        [batch vertex:b-normal*0.16f normal:up uv:(simd_float2){v,0.308f} light:lightB*0.78f];
+        [batch vertex:a-normal*0.16f normal:up uv:(simd_float2){u,0.308f} light:lightA*0.78f];
+        [batch quad:3];
+    }
+}
+- (LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error {
+    LCGroundPatch *tile = [self tile:key error:error];
+    if (!tile) return nil;
+    LCMeshBatch *batch = [LCMeshBatch new];
+    const GroundFace *faces = tile.faces.bytes;
+    NSUInteger faceCount = tile.faces.length/sizeof(*faces);
+    const RoadAxis *axes = tile.axes.bytes;
+    NSUInteger axisCount = tile.axes.length/sizeof(*axes);
+    if (detail) {
+        for (LCRoadSign *sign in tile.signs) [sign draw:batch];
+        const LCRoadStamp *stamps = tile.stamps.bytes;
+        for (NSUInteger i = 0; i < faceCount; ++i) {
+            if (!LCRoadStampApplies(faces[i].slot)) continue;
+            LCCityTriangle face = faces[i].triangle;
+            simd_float2 a = LCXZ(face.a), b = LCXZ(face.b), c = LCXZ(face.c);
+            simd_float2 lo = simd_min(a,simd_min(b,c)), hi = simd_max(a,simd_max(b,c));
+            for (NSUInteger j = 0; j < tile.stamps.length/sizeof(*stamps); ++j) {
+                LCRoadStamp stamp = stamps[j];
+                if (stamp.high.x<lo.x || stamp.high.y<lo.y || stamp.low.x>hi.x || stamp.low.y>hi.y) continue;
+                LCRoadStampDraw(stamp,face,batch,^float(simd_float2 p) { return TileLight(tile,p); });
+            }
+        }
+        return [batch mesh];
+    }
+    LCFootwayEdges *walks = [[LCFootwayEdges alloc] initWithFaces:tile.faces trails:nil useCurbs:YES];
+    NSIndexSet *trails = [LCFootwayEdges trailsInFaces:tile.faces inRoad:^BOOL(simd_float2 p) {
+        for (NSUInteger i = 0; i < axisCount; ++i) {
+            RoadAxis axis = axes[i];
+            float width = AxisWidth(axis);
+            if (!axis.aisle && AxisDistance(axis,p)<=width*width) return YES;
+        }
+        return NO;
+    }];
+    LCFootwayEdges *banks = [[LCFootwayEdges alloc] initWithFaces:tile.faces trails:trails useCurbs:NO];
+    LCTrailStrip *strip = [[LCTrailStrip alloc] initWithBanks:banks];
+    TerrainVertexIndex *vertices = [NSMutableDictionary dictionary];
+    TerrainVertexIndex *walkVertices = [NSMutableDictionary dictionary];
+    TerrainVertexIndex *trailVertices = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSData *, NSNumber *> *nearest = [NSMutableDictionary dictionary];
+    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
+    for (NSUInteger i = 0; i < faceCount; ++i) {
+        LCCityTriangle face = faces[i].triangle;
+        uint8_t slot = faces[i].slot;
+        if ([trails containsIndex:i]) {
+            [strip draw:face emit:^(LCTrailVertex a,LCTrailVertex b,LCTrailVertex c,simd_float2 heading,BOOL trail) {
+                LCTrailVertex corners[] = {a,b,c};
+                uint32_t indices[3];
+                for (int j = 0; j < 3; ++j) {
+                    LCTrailVertex v = corners[j];
+                    indices[j] = trail ? TrailVertex(self,tile,batch,trailVertices,v,heading)
+                                       : TerrainVertex(self,tile,batch,vertices,v.point,-1);
+                }
+                [batch triangle:trail ? slot : 0 a:indices[0] b:indices[1] c:indices[2]];
+            }];
+            continue;
+        }
+        if (slot==LCMeshCycleway) slot = 1;
+        BOOL parking = slot==10 || slot==LCMeshAsphaltLot;
+        if (slot==1 || slot==9 || slot==LCMeshYellowPaint || slot==LCMeshBikeLane || parking) {
+            simd_float3 corners[] = {face.a,face.b,face.c};
+            NSInteger axis[3];
+            uint32_t indices[3];
+            for (int j = 0; j < 3; ++j) {
+                NSData *key = TerrainVertexKey(corners[j],parking);
+                NSNumber *cached = nearest[key];
+                if (!cached) nearest[key] = cached = @(NearestAxis(axes,axisCount,LCXZ(corners[j]),parking));
+                axis[j] = cached.integerValue;
+                indices[j] = TerrainVertex(self,tile,batch,vertices,corners[j],axis[j]);
+            }
+            [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+            if (!parking && (axis[0]!=axis[1] || axis[0]!=axis[2])) {
+                simd_float2 center = LCXZ(face.a+face.b+face.c)/3;
+                if (axis[0]<0 || axis[1]<0 || axis[2]<0 ||
+                    !AxisContinues(axes[axis[0]],axes[axis[1]],center) ||
+                    !AxisContinues(axes[axis[0]],axes[axis[2]],center)) {
+                    for (int j = 0; j < 3; ++j) [junctions addIndex:indices[j]];
+                }
+            }
+        } else if (LCFootwaySlot(slot) || slot==LCMeshVerge) {
+            [walks draw:face emit:^(simd_float3 a,simd_float3 b,simd_float3 c) {
+                DrawSurfaceFace(self,tile,walks,batch,vertices,walkVertices,(LCCityTriangle){a,b,c},slot);
+            }];
+        } else DrawSurfaceFace(self,tile,walks,batch,vertices,walkVertices,face,slot);
+    }
+    DrawTerrainCurbs(self,tile,walks,banks,batch);
+    LCMesh *mesh = [batch mesh];
+    if (!mesh || !junctions.count) return mesh;
+    // The same index may belong to a continuous strip and the adjoining junction.
+    NSMutableData *colors = [mesh.colors mutableCopy];
+    simd_float4 *values = colors.mutableBytes;
+    [junctions enumerateIndexesUsingBlock:^(NSUInteger index, __unused BOOL *stop) { values[index].w = 0; }];
+    return [[LCMesh alloc] initWithVertices:mesh.vertices colors:colors groups:mesh.groups];
+}
+@end

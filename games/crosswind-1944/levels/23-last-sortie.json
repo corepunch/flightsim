@@ -1,0 +1,42 @@
+{
+  "name": "23-last-sortie",
+  "title": "{#crosswind.last_sortie.title}",
+  "seed": 19440803,
+  "environment": {
+    "terrainMap": "terrain/saint-quentin/map",
+    "sky": "textures/skies/falaise",
+    "fogColor": [0.49, 0.47, 0.49],
+    "fogStart": 3000,
+    "fogEnd": 10500,
+    "sunStrength": 0.58,
+    "clouds": [{"image": "textures/clouds/BrokenBank", "position": [-2800, 1580, -1900], "width": 2200, "height": 430, "depth": 1000}, {"image": "textures/clouds/BrokenBank", "position": [3100, 2050, 1700], "width": 2500, "height": 560, "depth": 1300}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "me262a1",
+    "speed": 185,
+    "pos": [-2200, 1400, -1400],
+    "facing": [0.88, 0, 0.47]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "turn", "name": "Valley crossing", "pos": [500, 1350, 200]},
+    {"id": "east", "name": "Eastern border", "pos": [3500, 1500, 1200]}
+  ],
+  "waves": [
+    {"id": "ferry", "name": "Kestrel", "ship": "fw190a8", "team": "friend", "count": 2, "pos": [-1950, 1300, -1350], "order": "transit:turn,east", "skill": "regular", "formation": "line-abreast"},
+    {"id": "cover", "name": "Falke", "ship": "bf109g6", "team": "friend", "count": 1, "pos": [-2100, 1450, -1500], "order": "escort:ferry", "skill": "regular", "formation": "vic"},
+    {"id": "first", "name": "Rook", "ship": "p51d", "team": "enemy", "count": 3, "pos": [800, 1600, 1200], "order": "strike:ferry", "skill": "veteran", "formation": "vic", "arrival": {"when": {"time": 8}}},
+    {"id": "second", "name": "Lark", "ship": "p47d", "team": "enemy", "count": 2, "pos": [-600, 1750, 1800], "order": "attack-fighters", "skill": "veteran", "formation": "line-abreast", "arrival": {"when": {"time": 22}}},
+    {"id": "jet", "name": "Hawk", "ship": "p80a", "team": "enemy", "count": 1, "pos": [2200, 1900, -800], "order": "attack-fighters", "skill": "veteran", "formation": "vic", "arrival": {"when": {"time": 38}}}
+  ],
+  "objectives": [
+    {"id": "ferry", "type": "escort", "text": "{#crosswind.last_sortie.ferry}", "targets": ["ferry"], "navs": ["east"], "range": 600, "depart": true},
+    {"id": "exit", "type": "reach", "text": "{#crosswind.last_sortie.exit}", "navs": ["east"], "range": 680, "after": ["ferry"]}
+  ],
+  "events": [
+    {"when": {"spawned": "first"}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.last_sortie.contact}"}}]},
+    {"when": {"spawned": "second"}, "do": [{"radio": {"from": "Kestrel", "text": "{#crosswind.last_sortie.second}"}}]},
+    {"when": {"spawned": "jet"}, "do": [{"radio": {"from": "Falke", "text": "{#crosswind.last_sortie.jet}"}}]}
+  ]
+}

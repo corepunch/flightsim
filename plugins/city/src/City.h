@@ -1,0 +1,216 @@
+#pragma once
+#import "../native/CityNative.h"
+#import "../../buildings/src/LCBuilding.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, LCFixtureKind) {
+    LCFixtureLamp, LCFixtureBin, LCFixtureBench, LCFixtureHydrant, LCFixtureMeter,
+    LCFixtureNews, LCFixtureTree, LCFixturePost, LCFixtureStop, LCFixturePhone,
+    LCFixturePalm, LCFixtureBollard, LCFixtureShelter,
+};
+@interface LCFixture : NSObject
+@property(nonatomic, readonly) LCFixtureKind kind;
+@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish;
+@property(nonatomic, readonly) BOOL backrest;
+@property(nonatomic, readonly) simd_float3 position;
+@property(nonatomic, readonly) simd_float2 canopy;
+@property(nonatomic, readonly) float yaw, scale;
+@end
+
+typedef struct { NSInteger stages; float offset, clearance; } LCSignalCycle;
+typedef NS_ENUM(NSInteger, LCSignalAspect) { LCSignalRed, LCSignalAmber, LCSignalGreen, LCSignalWalk };
+LCSignalAspect LCSignalAspectAt(LCSignalCycle cycle, NSInteger stage, float time);
+float LCSignalPeriod(LCSignalCycle cycle);
+float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float front, float speed, float time);
+
+@interface LCCitySolid : NSObject
+@property(nonatomic, readonly) NSData *points, *ends;
+@property(nonatomic, readonly) simd_float2 low, high;
+@property(nonatomic, readonly) float bottom, top;
+- (nullable instancetype)initWithPoints:(NSData *)points ends:(NSData *)ends bottom:(float)bottom top:(float)top;
+- (BOOL)blocks:(simd_float2)point radius:(float)radius;
+@end
+
+@class LCTrafficRules;
+@interface LCCityMap : NSObject <HCity>
+@property(nonatomic, readonly) NSURL *directory;
+@property(nonatomic, readonly) NSArray<NSURL *> *roots;
+@property(nonatomic, readonly) NSArray<LCGarage *> *garages;
+@property(nonatomic, readonly, nullable) NSDictionary *elevatedRail;
+@property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
+@property(nonatomic, readonly) LCRegionalPlans *architecture;
+@property(nonatomic, readonly) LCTrafficRules *traffic;
+@property(nonatomic, readonly) LCSurveyGrid grid;
+@property(nonatomic, readonly) NSArray<LCCitySolid *> *buildings, *railSupports;
+@property(nonatomic, readonly) NSArray<LCFixture *> *fixtures;
++ (nullable instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error;
+- (simd_int2)cell:(simd_float2)point;
+- (nullable NSNumber *)deck:(simd_float2)point;
+- (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key;
+- (nullable LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error;
+- (nullable LCMesh *)bridgeGeometry:(NSInteger)key;
+- (NSArray<LCFixture *> *)fixturesForKey:(NSInteger)key;
+- (LCSignalCycle)signalCycle:(NSInteger)index;
+- (BOOL)canFlyAt:(simd_float2)point height:(float)height;
+- (NSSet<NSNumber *> *)facadeCellsNear:(simd_float2)point radius:(float)radius;
+- (nullable LCBuildingDamage *)damageForKey:(NSInteger)key;
+- (nullable LCMesh *)debrisAt:(float)time;
+@property(nonatomic, readonly) NSInteger windowHitCount;
+- (simd_float3)windowHitPoint:(NSInteger)index;
+- (float)windowHitTime:(NSInteger)index;
+@end
+
+typedef struct { NSData *__unsafe_unretained data; const uint8_t *bytes; NSUInteger offset, length; BOOL failed; } LCCityReader;
+static inline LCCityReader LCCityRead(NSData *data) {
+    return (LCCityReader){data, data.bytes, 0, data.length, NO};
+}
+static inline const void * _Nullable LCCityTake(LCCityReader *r, NSUInteger length) {
+    if (r->failed || length > r->length - r->offset) { r->failed = YES; return NULL; }
+    const void *bytes = r->bytes + r->offset;
+    r->offset += length;
+    return bytes;
+}
+#define LC_CITY_READ(name, type) \
+    static inline type LCCity##name(LCCityReader *r) { \
+        type value = 0; const void *bytes = LCCityTake(r, sizeof(value)); \
+        if (bytes) memcpy(&value, bytes, sizeof(value)); \
+        return value; \
+    }
+LC_CITY_READ(Byte, uint8_t)
+LC_CITY_READ(Short, uint16_t)
+LC_CITY_READ(Word, uint32_t)
+LC_CITY_READ(Float, float)
+#undef LC_CITY_READ
+static inline simd_float2 LCCityPoint(LCCityReader *r) {
+    float x = LCCityFloat(r), z = LCCityFloat(r);
+    return (simd_float2){x, z};
+}
+static inline simd_float2 LCXZ(simd_float3 v) { return (simd_float2){v.x,v.z}; }
+static inline float LCCross2(simd_float2 a, simd_float2 b) { return a.x*b.y-a.y*b.x; }
+static inline BOOL LCInside(simd_float2 point, simd_float2 low, simd_float2 high) {
+    return point.x >= low.x && point.x <= high.x && point.y >= low.y && point.y <= high.y;
+}
+static inline BOOL LCCityCorrupt(NSError * _Nullable * _Nullable error) {
+    if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil];
+    return NO;
+}
+
+typedef struct { simd_float3 a, b, c; } LCCityTriangle;
+static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
+    simd_float2 u = LCXZ(face.b-face.a), v = LCXZ(face.c-face.a), d = point-LCXZ(face.a);
+    float det = LCCross2(u,v);
+    if (fabsf(det) <= 0.000001f) return NAN;
+    float s = LCCross2(d,v)/det, t = LCCross2(u,d)/det;
+    if (s < -0.00001f || t < -0.00001f || s+t > 1.00001f) return NAN;
+    return face.a.y+(face.b.y-face.a.y)*s+(face.c.y-face.a.y)*t;
+}
+
+@class LCRoadSign;
+@interface LCTerrainPlan : NSObject
+@property(nonatomic, readonly) simd_float2 low, high;
+@property(nonatomic, readonly) LCSurveyGrid grid;
+- (nullable instancetype)initWithData:(NSData *)data error:(NSError **)error;
+- (simd_int2)cell:(simd_float2)point;
+- (float)relief:(simd_float2)point;
+- (float)bed:(simd_float2)point;
+- (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key;
+- (nullable LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error;
+@end
+
+BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
+id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);
+@interface LCCityRoutes : NSObject
+@property(nonatomic, readonly) NSArray<NSArray<NSValue *> *> *flows, *walks;
+@property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
+@property(nonatomic, readonly) NSArray<NSValue *> *parked;
+@property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;
+- (nullable instancetype)initWithDirectory:(NSURL *)directory limit:(simd_float2)limit error:(NSError **)error;
+- (float)speed:(NSInteger)flow;
+- (float)spacing:(NSInteger)flow;
+- (nullable id<HSignal>)crossing:(NSInteger)walk;
+- (LCSignalCycle)cycle:(NSInteger)signal;
+- (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
+@end
+
+typedef struct { simd_float2 center,u,v,low,high; uint8_t slot; } LCRoadStamp;
+static inline BOOL LCRoadStampApplies(uint8_t slot) { return slot == 1; }
+BOOL LCRoadStampRead(LCCityReader *reader, LCRoadStamp *stamp);
+BOOL LCRoadStampDecode(NSData *data, LCRoadStamp *stamp);
+void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *batch, float (^light)(simd_float2));
+void LCCityMember(LCMeshBatch *batch, simd_float3 a, simd_float3 b, float half, int slot, BOOL capped);
+
+@interface LCRoadFace : NSObject
+@property(nonatomic, readonly) simd_float2 target;
+@property(nonatomic, readonly) simd_float3 right, normal;
+@property(nonatomic, readonly) NSInteger kind, sections;
+@property(nonatomic, readonly) NSString *label;
+@property(nonatomic, readonly) float height;
++ (nullable instancetype)read:(LCCityReader *)reader pole:(simd_float2)pole extended:(BOOL)extended reach:(float)reach;
++ (instancetype)signalAt:(simd_float2)position travel:(simd_float2)travel stage:(NSInteger)stage;
+- (LCRoadFace *)alignedWith:(simd_float2)arm;
+- (void)draw:(LCMeshBatch *)batch center:(simd_float3)center maxWidth:(float)maxWidth;
+@end
+
+@interface LCRoadSign : NSObject
+@property(nonatomic, readonly) simd_float3 base;
+@property(nonatomic, readonly, nullable) LCRoadFace *streetlight;
++ (nullable instancetype)read:(LCCityReader *)reader extended:(BOOL)extended;
+- (void)draw:(LCMeshBatch *)batch;
+@end
+
+typedef struct { LCCityTriangle triangle; uint8_t slot; } LCGroundFace;
+typedef struct { simd_float3 start,end; } LCCurbEdge;
+typedef struct { simd_float2 start, delta, across, sidewalks; float scale, lanes; BOOL aisle; } LCRoadAxis;
+BOOL LCRoadAxisRead(LCCityReader *reader, BOOL hasSidewalks, LCRoadAxis *axis);
+BOOL LCRoadAxisDecode(NSData *data, BOOL hasSidewalks, LCRoadAxis *axis);
+float LCRoadAxisStation(LCRoadAxis axis, simd_float2 point);
+float LCRoadAxisLateral(LCRoadAxis axis, simd_float2 point);
+float LCRoadAxisWalkWidth(LCRoadAxis axis, simd_float2 point);
+simd_float2 LCRoadAxisWalk(LCRoadAxis axis, simd_float2 point);
+simd_float2 LCRoadStripHeading(simd_float2 delta);
+BOOL LCTerrainRaised(uint8_t slot);
+BOOL LCFootwaySlot(uint8_t slot);
+void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 point, simd_float3 normal, simd_float2 uv,
+                         float light, float lawn, float verge, float width);
+
+@interface LCCurbEdges : NSObject
+@property(nonatomic, readonly) NSData *edges;
+- (void)addFrom:(simd_float3)a to:(simd_float3)b origin:(simd_float2)origin;
+@end
+
+@interface LCFootwayEdges : NSObject
+- (instancetype)initWithFaces:(NSData *)faces trails:(nullable NSIndexSet *)trails useCurbs:(BOOL)useCurbs;
++ (NSIndexSet *)trailsInFaces:(NSData *)faces inRoad:(BOOL (^)(simd_float2))inRoad;
+- (BOOL)bordersGroundFrom:(simd_float2)a to:(simd_float2)b;
+- (BOOL)bordersPathFrom:(simd_float2)a to:(simd_float2)b;
+- (simd_float2)depths:(simd_float2)p onVerge:(BOOL)onVerge;
+- (BOOL)curbAt:(simd_float2)p origin:(simd_float2 *)origin heading:(simd_float2 *)heading;
+- (void)draw:(LCCityTriangle)triangle emit:(void (^)(simd_float3,simd_float3,simd_float3))emit;
+@end
+
+typedef struct { simd_float3 point; float u; } LCTrailVertex;
+simd_float2 LCTrailUV(LCTrailVertex vertex, simd_float2 heading);
+@interface LCTrailStrip : NSObject
+- (instancetype)initWithBanks:(LCFootwayEdges *)banks;
+- (void)draw:(LCCityTriangle)triangle emit:(void (^)(LCTrailVertex,LCTrailVertex,LCTrailVertex,simd_float2,BOOL))emit;
+@end
+
+typedef struct {
+    simd_float2 center, tangent;
+    float halfWidth;
+    int8_t direction;
+    uint8_t limit, lanes;
+    BOOL restricted;
+    uint16_t nameIndex;
+} LCTrafficSample;
+static inline BOOL LCTrafficWrongWay(LCTrafficSample sample, simd_float2 velocity) {
+    return sample.direction*simd_dot(velocity,sample.tangent)<-1;
+}
+@interface LCTrafficRules : NSObject
+- (nullable instancetype)initWithData:(NSData *)data error:(NSError **)error;
+- (BOOL)roadAt:(simd_float2)point heading:(simd_float2)heading sample:(LCTrafficSample *)sample;
+- (NSString *)nameForSample:(LCTrafficSample)sample;
+@end
+
+NS_ASSUME_NONNULL_END

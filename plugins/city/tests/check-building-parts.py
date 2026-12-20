@@ -12,7 +12,6 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from city.buildings.architecture import Style
 from city.buildings.compiler import BuildingCompiler, is_hotel
 from city.buildings.recess import Recess
-from city.buildings.storefronts import Layout
 from city.terrain.lighting import Skyline
 from city.terrain.mesh import City
 
@@ -141,11 +140,11 @@ class BuildingParts(unittest.TestCase):
                 entrance = compiler.entrance(plan,compiler.tags[0])
                 header = struct.Struct('<fffBBfH')
                 core_l,core_r,_,_,canopy,projection,count = header.unpack_from(entrance)
-                self.assertTrue(core_r>core_l and canopy and projection>1)
+                self.assertGreater(core_r,core_l)
+                self.assertEqual((canopy,projection),(0,0))
                 layouts = [bay[3] for bay in struct.iter_unpack('<fffBBBB',entrance[header.size:])]
                 self.assertEqual(len(layouts),count)
-                self.assertEqual(layouts.count(Layout.DOUBLE),1)
-                self.assertIn(Layout.PLATE,layouts)
+                self.assertEqual(layouts,[13])
 
     def test_roof_and_facade_records_are_independent(self):
         from city.buildings.facades import DistrictBuildings
@@ -194,8 +193,7 @@ class BuildingParts(unittest.TestCase):
             self.assertEqual(compiler.premises(plan,tags),[(1.,Premises.SHOP,'Shop')])
             data = compiler.entrance(plan,tags)
             layouts = [row[3] for row in struct.iter_unpack('<fffBBBB',data[struct.calcsize('<fffBBfH'):])]
-            self.assertIn(Layout.SIDELIGHTS,layouts)
-            self.assertEqual(layouts.count(Layout.DOUBLE),1)
+            self.assertEqual(layouts,[])
         for source in ({'building':'commercial'},{'building':'retail','level':'1'},
                        {'building':'retail','building:part':'office'},{'building':'shop','shop':'vacant'}):
             self.assertFalse(compiler.style(self.base,dict(source,shops=[]),1)[1])
@@ -216,26 +214,6 @@ class BuildingParts(unittest.TestCase):
             entry['level'] = '2'
         self.assertEqual(businesses([]),{})
 
-    def test_missing_shop_entries(self):
-        from city.buildings.architecture import street_plan
-        from city.buildings.storefronts import BAKERY, BOUTIQUE, CAFE, SHOWROOM
-        edges = [(np.array([1.,1.]),np.array([29.,1.]),0,True)]
-        self.survey.doors = geo.STRtree([geo.Point(10,1)])
-        plan = self.compiler.frontage(self.base,edges,{},4,-1,18,Style.STUCCO,True,18)[1]
-        plan.recess = Recess.FLUSH
-        def build():
-            data = street_plan(plan,self.compiler.ground,self.compiler.atlas,
-                               joinery=(CAFE,BOUTIQUE,SHOWROOM,BAKERY))
-            rows = list(struct.iter_unpack('<fffBBBB',data[struct.calcsize('<fffBBfH'):]))
-            self.assertTrue(all(a[1]<=b[0] for a,b in zip(rows,rows[1:])))
-            return [(round((a+b)/2,3),layout) for a,b,_,layout,*_ in rows if 12<=layout<32]
-        doors = build()
-        self.assertEqual([x for x,_ in doors],[3.5,9,17.5,24.5])
-        self.assertEqual(doors[0][1],Layout.DOUBLE)
-        self.assertEqual(doors[-1][1],Layout.SIDE_DOOR)
-        self.assertEqual(plan.entrances,(9,))
-        self.assertEqual(build(),doors)
-
     def test_coincident_shops_keep_room_for_a_door(self):
         from city.buildings.premises import SurveyBuildings
         tags = dict(shops=[(geo.Point(0,1),dict(shop='bakery'))]*3)
@@ -244,16 +222,6 @@ class BuildingParts(unittest.TestCase):
         ends = [plan.width*f for f,_,_ in SurveyBuildings.premises(plan,tags)]
         self.assertEqual(len(ends),3)
         self.assertTrue(all(b-a>=2.5 for a,b in zip([0]+ends,ends)))
-
-    def test_shop_doors_clear_arcade_piers_and_reserved_openings(self):
-        from city.buildings.architecture import shop_entries
-        from city.buildings.storefronts import CAFE
-        plan = SimpleNamespace(width=10,columns=[5],column_half=.27)
-        doors = list(shop_entries(plan,[CAFE],[1],[(0,8)],[]))
-        self.assertEqual(len(doors),1)
-        a,b,_ = doors[0]
-        self.assertTrue(0<a<b<4.73 or 5.27<a<b<8)
-        self.assertFalse(list(shop_entries(plan,[CAFE],[1],[(4.6,5.4)],[])))
 
     def test_doors_stay_on_their_own_wall(self):
         edges = [(np.array([1.,1.]),np.array([29.,1.]),0,True)]
@@ -277,28 +245,33 @@ class BuildingParts(unittest.TestCase):
         np.testing.assert_allclose(doors(frontage()),[1])
         self.assertFalse(self.make_compiler([(geo.Point(15,.3),'shop')]).style(self.base,{},1)[1])
 
-    def test_shop_fronts_keep_surveyed_doors_and_complete_only_the_mesh(self):
+    def test_shop_fronts_keep_only_surveyed_doors(self):
         from city.buildings.facades import DistrictBuildings
         edges = [(np.array([1.,1.]),np.array([29.,1.]),0,True)]
         tags = dict(shops=[(geo.Point(x,3),dict(shop='bakery')) for x in (4,10,20)])
         args = (self.compiler.city,dict(landuse=[],poi=[],water=[]),
                 [(geo.LineString([(0,0),(30,0)]),'minor')],self.survey,[])
         compiler = DistrictBuildings(*args)
-        for entries in ([],[10],[10,23]):
-            self.survey.doors = geo.STRtree([geo.Point(x,1) for x in entries])
+        for doors in ([],[(10,{},17)],
+                      [(10,{'entrance':'service'},30),(23,{'door':'overhead'},32)]):
+            self.survey.doors = geo.STRtree([geo.Point(x,1) for x,_,_ in doors])
+            self.survey.door_tags = [entry for _,entry,_ in doors]
             plan = compiler.frontage(self.base,edges,tags,4,-1,18,Style.STUCCO,True,18)[1]
             data = compiler.entrance(plan,tags)
-            rows = list(struct.iter_unpack('<fffBBBB',data[struct.calcsize('<fffBBfH'):]))
-            self.assertTrue(any(layout<12 for _,_,_,layout,*_ in rows))
-            doors = [(a+b)/2 for a,b,_,layout,*_ in rows if layout>=12]
-            np.testing.assert_allclose(sorted(plan.entrances),[x-1 for x in entries])
-            self.assertEqual(len(doors),3)
-            self.assertTrue(all(layout<=Layout.SIDE_DOOR for _,_,_,layout,*_ in rows))
-            for x in entries:
-                self.assertAlmostEqual(min(abs(d-(x-1)) for d in doors),0,places=5)
-            ends = [plan.width*f for f,_,_ in compiler.premises(plan,tags)]
-            for left,right in zip([0]+ends,ends):
-                self.assertEqual(sum(left<=d<right for d in doors),1)
+            header = struct.Struct('<fffBBfH')
+            _,_,_,_,canopy,projection,count = header.unpack_from(data)
+            rows = list(struct.iter_unpack('<fffBBBB',data[header.size:]))
+            self.assertEqual((canopy,projection,count),(0,0,len(doors)))
+            self.assertEqual([layout for _,_,_,layout,*_ in rows],[layout for _,_,layout in doors])
+            self.assertTrue(all((room,cell,depth)==(0,0,0) for *_,room,cell,depth in rows))
+            positions = [(a+b)/2 for a,b,*_ in rows]
+            np.testing.assert_allclose(positions,[x-1 for x,_,_ in doors])
+            np.testing.assert_allclose(sorted(plan.entrances),positions)
+            if doors and doors[-1][2]==32:
+                left,right,sill,*_ = rows[-1]
+                self.assertAlmostEqual(right-left,4.8,places=5)
+                self.assertAlmostEqual(sill,plan.street-.15)
+            self.assertEqual(len(compiler.premises(plan,tags)),3)
 
     def test_parking_deck_keeps_separate_pedestrian_openings(self):
         self.survey.building = lambda p:dict(building='parking')

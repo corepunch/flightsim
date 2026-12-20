@@ -37,7 +37,7 @@ NSDictionary<NSString *, NSDictionary *> *L10nCatalogs(void) {
         NSMutableDictionary *all = [NSMutableDictionary dictionary];
         // The engine's catalogs, then the game's: a game adds keys and overrides
         // the engine's wording (its title, its unit names) locale by locale.
-        for (NSURL *url in FSURLsLayered(@"Strings", @"json")) {
+        for (NSURL *url in FSURLsLayered(@"strings", @"json")) {
             NSData *data = [NSData dataWithContentsOfURL:url];
             NSError *error = nil;
             NSDictionary *catalog = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;

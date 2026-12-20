@@ -30,19 +30,19 @@
         terrain.environment = definition;
         terrain.sunDirection = sun;
         if (definition.terrainImage.length) {
-            NSURL *image = FSURL(@"Data/Terrain", definition.terrainImage, @"jpg");
+            NSURL *image = FSURL(@"data/terrain", definition.terrainImage, @"jpg");
             if (!image) NSLog(@"Could not load terrain image %@", definition.terrainImage);
             [terrain setSatelliteImage:image width:definition.terrainImageSize];
         }
         return terrain;
     }
     NSString *directory = definition.terrainMap.stringByDeletingLastPathComponent;
-    NSURL *map = FSURL(directory.length ? directory : @"Terrain", definition.terrainMap.lastPathComponent, @"json");
+    NSURL *map = FSURL(directory.length ? directory : @"terrain", definition.terrainMap.lastPathComponent, @"json");
     if (!map) {
         NSLog(@"Could not load terrain map %@", definition.terrainMap);
         return nil;
     }
-    NSURL *buildingTextures = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"Terrain/Buildings" isDirectory:YES];
+    NSURL *buildingTextures = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"terrain/buildings" isDirectory:YES];
     float fogEnd = definition.fogEnd > definition.fogStart ? definition.fogEnd : 0;
     return [[SurveyedTerrain alloc] initWithNode:TerrainMapNode(map, buildingTextures, settings.treeCells > 0, fogEnd, sun, device)];
 }

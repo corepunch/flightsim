@@ -1,22 +1,20 @@
-# Link the native kit once per SDK. Swift clients specialize the survey
-# pipeline for their own vertex and material types.
+# Share one native archive per SDK with the game’s selected plugins.
 buildings := plugins/buildings
-buildings_swift_dirs := $(buildings)/src $(buildings)/scene-kit
 building_src := $(wildcard $(buildings)/src/*.m)
-building_scene := $(wildcard $(buildings)/scene-kit/*.swift)
-building_swift := $(wildcard $(buildings)/src/*.swift)
-building_headers := $(buildings)/src/LCFacade.h $(buildings)/src/LCRollingShutter.h
+building_scene := $(wildcard $(buildings)/scene-kit/*.m)
+building_headers := $(buildings)/src/LCBuilding.h $(buildings)/scene-kit/LCScene.h
+building_objects = $(patsubst $(buildings)/%.m,$(1)/Buildings/%.o,$(building_src) $(building_scene))
 
 # Arguments are the target object directory, compiler, flags and toolchain stamp.
 define buildings_library
-$(1)/Buildings/%.o: $(buildings)/src/%.m $(buildings)/Buildings.mk $(4)
+$(1)/Buildings/%.o: $(buildings)/%.m $(buildings)/Buildings.mk $(4)
 	@mkdir -p $$(@D)
 	@$(2) $(3) -MMD -MP -c $$< -o $$@
 
-$(1)/libLibertyBuildings.a: $(patsubst $(buildings)/src/%.m,$(1)/Buildings/%.o,$(building_src)) $(buildings)/src $(buildings)/Buildings.mk
+$(1)/libLibertyBuildings.a: $(call building_objects,$(1)) $(buildings)/src $(buildings)/scene-kit $(buildings)/Buildings.mk
 	@libtool -static -o $$@ $$(filter %.o,$$^)
 
--include $(patsubst $(buildings)/src/%.m,$(1)/Buildings/%.d,$(building_src))
+-include $(patsubst %.o,%.d,$(call building_objects,$(1)))
 endef
 
 # Small CPU-only check for the flight survey adapter's geometry.

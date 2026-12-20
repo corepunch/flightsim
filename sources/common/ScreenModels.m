@@ -252,7 +252,7 @@ MonitorModel *BriefingMonitorModel(MonitorFacts facts) {
     monitor.channel = [facts.channel copy] ?: @"";
     monitor.counter = [NSString stringWithFormat:@"%02lu / %02lu", (unsigned long)facts.page + 1, (unsigned long)facts.pageCount];
     if (facts.schematicAsset.length && facts.subsystem.length) {
-        monitor.schematic = [NSString stringWithFormat:@"Schematics/%@-%@", facts.schematicAsset, facts.subsystem];
+        monitor.schematic = [NSString stringWithFormat:@"schematics/%@-%@", facts.schematicAsset, facts.subsystem];
         // A subsystem the catalog does not name shows as the level wrote it.
         NSString *key = [@"briefing.subsystem." stringByAppendingString:facts.subsystem.lowercaseString];
         NSString *name = L10n(key);

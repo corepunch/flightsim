@@ -1,0 +1,541 @@
+#import "Harbor.h"
+
+static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
+    HPatrol *path = [HPatrol new];
+    path.route = points; path.speed = speed; path.next = next;
+    return path;
+}
+
+@implementation HWorld {
+    NSArray<HCarModel *> *_models, *_parkedModels;
+    NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
+    NSMutableArray<HCar *> *_fleet, *_arrivals;
+    NSMutableArray<HPerson *> *_people;
+    NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
+    NSMutableDictionary<NSString *,NSNumber *> *_damage;
+    NSMutableDictionary<NSNumber *,NSNumber *> *_generations;
+    NSNumber *_travelHeight;
+    simd_float2 _populationOrigin;
+    float _retry, _manualHold, _toastTicks;
+}
+
+- (instancetype)initWithDirectory:(NSURL *)directory content:(NSData *)content error:(NSError **)error {
+    if (!(self = [super init])) return nil;
+    HSurvey *survey = [[HSurvey alloc] initWithDirectory:directory error:error];
+    if (!survey) return nil;
+    if (!content) content = [survey missions:error];
+    if (!content) return nil;
+    _city = survey.city; _credit = survey.credit; _gates = survey.gates;
+    if (![_city contains:survey.spawn margin:.38f]) { HInvalid(error, @"Start outside city bounds"); return nil; }
+    _player = [[HPerson alloc] initWithID:@"player" position:survey.spawn yaw:survey.yaw appearance:@"player"];
+    _cameraYaw = _player.yaw;
+    _followCamera = HarborFollowCameraMake();
+    _models = [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:error];
+    if (!_models) return nil;
+    NSArray<HCarTracks *> *tracks = [HCarTracks entryTracksWithError:error];
+    if (!tracks) return nil;
+    NSMutableDictionary *byID = [NSMutableDictionary dictionary], *fitted = [NSMutableDictionary dictionary];
+    for (HCarModel *model in _models) {
+        byID[model.identifier] = model;
+        fitted[model.identifier] = @[[tracks[0] fittedTo:model], [tracks[1] fittedTo:model]];
+    }
+    _tracks = fitted;
+    NSMutableArray *parking = [NSMutableArray array];
+    for (NSInteger i = 0; i < _city.parkingCount; i++) {
+        NSString *name = [_city parkingModel:i];
+        HCarModel *model = name ? byID[name] : _models[i%_models.count];
+        if (!model) { HInvalid(error, @"Unknown parked vehicle model"); return nil; }
+        [parking addObject:model];
+    }
+    _parkedModels = parking;
+    _toast = @"";
+    _fleet = [NSMutableArray array]; _people = [NSMutableArray array]; _arrivals = [NSMutableArray array];
+    _persistent = [NSMutableSet set]; _missionActors = [NSMutableSet set]; _carIDs = [NSMutableSet set];
+    _damage = [NSMutableDictionary dictionary]; _generations = [NSMutableDictionary dictionary];
+    _missions = [[HMissionLog alloc] initWithDefinitions:@[]];
+    [self populate:YES];
+    if (![self loadMissions:content allowEmpty:YES error:error]) return nil;
+    [self seedTraffic];
+    return self;
+}
+
+- (HCarPhysics *)physics {
+    if (!_physics) _physics = [HCarPhysics new];
+    return _physics;
+}
+@synthesize physics = _physics;
+- (NSArray *)cars { return _fleet; }
+- (void)setCars:(NSArray *)cars { _fleet = [cars mutableCopy]; }
+- (NSArray *)npcs { return _people; }
+- (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; }
+- (float)playerBase { return [_city surface:_player.position from:_travelHeight]; }
+- (NSString *)occupiedCar { return _player.activity == HActivityDriving ? _player.vehicleIdentifier : nil; }
+- (HCar *)carNamed:(NSString *)name {
+    if (name) for (HCar *car in _fleet) if ([car.identifier isEqual:name]) return car;
+    return nil;
+}
+- (HPerson *)personNamed:(NSString *)name {
+    if (name) for (HPerson *p in _people) if ([p.identifier isEqual:name]) return p;
+    return nil;
+}
+- (HCar *)currentCar { return [self carNamed:self.occupiedCar]; }
+- (NSSet *)ridersInCurrentCar {
+    NSString *name = self.occupiedCar;
+    NSMutableSet *ids = [NSMutableSet set];
+    if (name) for (HPerson *p in _people)
+        if (p.activity == HActivityRiding && [name isEqual:p.vehicleIdentifier]) [ids addObject:p.identifier];
+    return ids;
+}
+- (NSString *)targetID { return _missions.step[@"target"]; }
+- (NSValue *)targetZone {
+    simd_float2 point;
+    return HPoint(_missions.step[@"zone"], &point) ? HBox(point) : nil;
+}
+- (NSValue *)target {
+    NSValue *zone = self.targetZone;
+    if (zone) return zone;
+    NSString *name = self.targetID;
+    HPerson *person = [self personNamed:name];
+    if (person) return HBox(person.position);
+    HCar *car = [self carNamed:name];
+    return car ? HBox(car.position) : nil;
+}
+- (HCarPose *)driverPose {
+    HCarPose *pose = [HCarPose new];
+    if (_carTransition.progress) {
+        pose.identifier = _carTransition.identifier; pose.side = _carTransition.side;
+        pose.direction = _carTransition.direction; pose.progress = _carTransition.progress.floatValue;
+        pose.sample = _carTransition.sample;
+    } else {
+        HCar *car = self.currentCar;
+        if (!car) return nil;
+        pose.identifier = car.identifier; pose.side = HCarSideLeft; pose.direction = HCarEntry;
+        pose.sample = _tracks[car.model.identifier][HCarSideLeft].seat; pose.progress = 1;
+    }
+    return pose;
+}
+
+// MARK: - Traffic and population
+
+- (HCar *)trafficCar:(NSInteger)flow style:(NSInteger)style start:(NSInteger)start {
+    NSArray *points = [_city flowPoints:flow];
+    simd_float2 pos = HVec(points[start]);
+    HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
+        position:pos yaw:HBearing(HVec(points[start+1])-pos) style:style model:_models[style%_models.count]];
+    car.patrol = Route(points, [_city flowSpeed:flow], start+1);
+    car.patrol.flow = @(flow);
+    return car;
+}
+
+- (BOOL)available:(simd_float2)p {
+    if (simd_distance(p,_player.position) <= 14) return NO;
+    for (HCar *car in _fleet) if (simd_distance(car.position,p) < 8) return NO;
+    for (HPerson *person in _people) if (simd_distance(person.position,p) < 4) return NO;
+    return YES;
+}
+- (void)seedTraffic {
+    NSInteger style = 0;
+    for (NSInteger i = 0; i < _city.flowCount; i++) {
+        NSArray *points = [_city flowPoints:i];
+        float spacing = [_city flowSpacing:i], remaining = spacing*.5f;
+        for (NSInteger j = 1; j < points.count; j++) {
+            simd_float2 p = HVec(points[j-1]);
+            remaining -= simd_distance(p,HVec(points[j]));
+            if (remaining > 0) continue;
+            if ([self available:p]) [_fleet addObject:[self trafficCar:i style:style++ start:j-1]];
+            remaining += spacing;
+        }
+    }
+}
+- (void)advanceTraffic {
+    if (!_city.flowCount) return;
+    NSMutableArray *waiting = [NSMutableArray array];
+    for (HCar *slot in _arrivals) {
+        NSInteger flow = slot.flow.integerValue;
+        if ([self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
+        else [waiting addObject:slot];
+    }
+    for (HCar *car in _fleet) {
+        HPatrol *path = car.patrol;
+        if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) [waiting addObject:car];
+    }
+    if (waiting.count) [_fleet removeObjectsInArray:waiting];
+    _arrivals = waiting;
+}
+
+- (void)populate:(BOOL)initial {
+    simd_float2 here = _populationOrigin = _player.position;
+    for (NSInteger i = (NSInteger)_people.count-1; i >= 0; i--) {
+        HPerson *p = _people[i];
+        if (![_missionActors containsObject:p.identifier] && simd_distance(p.position,here) > 220)
+            [_people removeObjectAtIndex:i];
+    }
+    for (NSInteger i = (NSInteger)_fleet.count-1; i >= 0; i--) {
+        HCar *car = _fleet[i];
+        if (car.flow || [_persistent containsObject:car.identifier] || simd_distance(car.position,here) <= 205) continue;
+        if (car.damage) _damage[car.identifier] = @(car.damage);
+        [_fleet removeObjectAtIndex:i];
+    }
+    NSArray *cast = @[@"street",@"local",@"street",@"woman",@"local",@"street",@"woman"];
+    for (NSInteger i = 0; i < _city.walkCount; i++) {
+        NSArray *points = [_city walkPoints:i];
+        id<HSignal> cycle = [_city crossing:i];
+        NSInteger start = cycle ? (i%2)*(points.count/2) : i%points.count;
+        simd_float2 pos = HVec(points[start]);
+        if (simd_distance(here,pos) >= 160) continue;
+        NSString *name = [NSString stringWithFormat:@"walker-%ld",(long)i];
+        if ([self personNamed:name]) continue;
+        HPerson *walker = [[HPerson alloc] initWithID:name position:pos yaw:0 appearance:cast[i%cast.count]];
+        HPatrol *path = Route(points,1.25f+(i%4)*.17f,(start+1)%points.count);
+        path.crossing = cycle; path.waiting = cycle != nil;
+        [walker startPatrol:path];
+        [_people addObject:walker];
+    }
+    [self populateParking:initial];
+}
+
+- (HCar *)parkedCar:(NSInteger)i generation:(NSInteger)generation {
+    simd_float3 pose = [_city parkingPose:i];
+    NSString *name = [NSString stringWithFormat:@"parked-%ld",(long)i];
+    if (generation) name = [name stringByAppendingFormat:@"-%ld",(long)generation];
+    return [[HCar alloc] initWithID:name position:pose.xy yaw:pose.z style:i+2 model:_parkedModels[i]];
+}
+
+- (void)populateParking:(BOOL)initial {
+    _retry = 0;
+    simd_float2 here = _player.position;
+    NSMutableDictionary<NSString *, HCar *> *active = [NSMutableDictionary dictionaryWithCapacity:_fleet.count];
+    for (HCar *car in _fleet) active[car.identifier] = car;
+    for (NSInteger i = 0; i < _city.parkingCount; i++) {
+        NSInteger generation = _generations[@(i)].integerValue;
+        HCar *car = [self parkedCar:i generation:generation];
+        float range = simd_distance(here,car.position);
+        HCar *incumbent = active[car.identifier];
+        if (incumbent) {
+            if (range > 205 && [_persistent containsObject:car.identifier] && ![incumbent overlaps:car margin:1])
+                _generations[@(i)] = @(generation+1);
+            continue;
+        }
+        if (range >= 155) continue;
+        BOOL blocked = (!initial && range <= 14) || [car bodyDistanceTo:here] <= .42f;
+        for (HCar *other in _fleet) if ([car overlaps:other margin:.15f]) { blocked = YES; break; }
+        for (HPerson *p in _people) if (p.activity == HActivityOnFoot && [car bodyDistanceTo:p.position] < .42f) {
+            blocked = YES; break;
+        }
+        if (blocked) { _retry = _elapsed+1; continue; }
+        [_carIDs addObject:car.identifier];
+        car.damage = _damage[car.identifier].unsignedIntValue;
+        [_damage removeObjectForKey:car.identifier];
+        [_fleet addObject:car];
+    }
+}
+
+// MARK: - Missions and line of sight
+
+- (BOOL)loadMissions:(NSData *)data allowEmpty:(BOOL)allowEmpty error:(NSError **)error {
+    if (_elapsed != 0) return HInvalid(error, @"Runtime already started");
+    NSSet *actors = [NSSet setWithArray:[_people valueForKey:@"identifier"]];
+    NSArray *custom = HDecodeMissions(data, actors, _carIDs, allowEmpty, error);
+    if (!custom) return NO;
+    NSArray *combined = [custom arrayByAddingObjectsFromArray:_missions.definitions];
+    if ([NSSet setWithArray:[combined valueForKey:@"id"]].count != combined.count)
+        return HInvalid(error, @"Duplicate mission");
+    for (NSDictionary *mission in combined) for (NSDictionary *step in mission[@"steps"]) {
+        simd_float2 zone;
+        if (HPoint(step[@"zone"], &zone) && ![self clear:zone radius:.38f])
+            return HInvalid(error, @"Target zone is outside playable ground");
+    }
+    for (NSDictionary *mission in custom) for (NSDictionary *step in mission[@"steps"]) {
+        if (step[@"target"]) {
+            NSMutableSet *set = [step[@"kind"] isEqual:@"drive"] ? _persistent : _missionActors;
+            [set addObject:step[@"target"]];
+        }
+        for (NSString *key in @[@"boardOnComplete",@"requirePassenger",@"dropOnComplete"])
+            if (step[key]) [_missionActors addObject:step[key]];
+    }
+    _missions = [[HMissionLog alloc] initWithDefinitions:combined];
+    return YES;
+}
+- (BOOL)installQuestPack:(NSData *)data error:(NSError **)error {
+    return [self loadMissions:data allowEmpty:NO error:error];
+}
+- (void)notice:(NSString *)message { _toast = [message copy]; _toastTicks = 2.8f; }
+- (BOOL)unobstructed:(simd_float2)p radius:(float)radius {
+    if (![_city contains:p margin:radius] || [_city blocks:p radius:radius altitude:-INFINITY travelHeight:_travelHeight]) return NO;
+    for (HGarageGate *gate in _gates) if ([gate blocks:p radius:radius]) return NO;
+    return YES;
+}
+- (BOOL)clear:(simd_float2)p radius:(float)radius {
+    return [self unobstructed:p radius:radius] && [_city surface:p from:_travelHeight] >= 0;
+}
+- (simd_float2)slide:(simd_float2)p delta:(simd_float2)d {
+    simd_float2 q = {p.x+d.x,p.y};
+    if ([self unobstructed:q radius:.38f]) p = q;
+    q = (simd_float2){p.x,p.y+d.y};
+    return [self unobstructed:q radius:.38f] ? q : p;
+}
+- (BOOL)canReach:(simd_float2)b {
+    simd_float2 a = _player.position;
+    int steps = MAX(1,(int)ceilf(simd_distance(a,b)*4));
+    float y = self.playerBase+1.6f, end = [_city bed:b]+1.6f;
+    for (int i = 1; i < steps; i++) {
+        float t = (float)i/steps;
+        if ([_city blocks:a+(b-a)*t radius:.05f altitude:y+(end-y)*t travelHeight:nil]) return NO;
+    }
+    return YES;
+}
+- (NSSet *)photoTargets:(float)aspect {
+    simd_float2 f = HForward(_cameraYaw), r = {-f.y,f.x};
+    float halfTan = tanf(53*(float)M_PI/360), base = self.playerBase;
+    float c = cosf(_cameraPitch), s = sinf(_cameraPitch);
+    NSMutableSet *seen = [NSMutableSet set];
+    for (HPerson *p in _people) {
+        if (p.activity != HActivityOnFoot) continue;
+        simd_float2 d = p.position-_player.position;
+        float range = simd_length(d);
+        if (range < 1.8f || range > 23) continue;
+        float depth = simd_dot(d,f), side = simd_dot(d,r), height = [_city bed:p.position]-base-.07f;
+        float z = depth*c+height*s, y = height*c-depth*s;
+        if (z > 0 && fabsf(side/z) < halfTan*aspect*.52f && fabsf(y/z) < halfTan*.64f && [self canReach:p.position])
+            [seen addObject:p.identifier];
+    }
+    return seen;
+}
+
+- (void)advance:(NSString *)kind actor:(NSString *)name seen:(NSSet *)seen {
+    NSDictionary *step = _missions.step;
+    if (![step[@"kind"] isEqual:kind]) return;
+    HMissionLog *next = [_missions copy];
+    HCar *car = self.currentCar;
+    if (![next record:kind actor:name position:_player.position driving:self.occupiedCar != nil
+                speed:car.speed actors:seen ?: self.ridersInCurrentCar time:_elapsed]) return;
+    // Keep the arrival pending until the passenger has a safe place to stand.
+    HPerson *drop = [self personNamed:step[@"dropOnComplete"]];
+    if (drop && car) {
+        simd_float2 f = HForward(car.yaw), r = {-f.y,f.x};
+        simd_float2 offsets[] = {r*3.1f, -r*3.1f, -f*3.1f, f*3.1f};
+        int i = 0;
+        while (i < 4 && ![self clear:car.position+offsets[i] radius:.38f]) i++;
+        if (i == 4) return;
+        [drop enter:HActivityOnFoot vehicle:nil at:car.position+offsets[i]];
+    }
+    HPerson *board = [self personNamed:step[@"boardOnComplete"]];
+    if (board && car) [board enter:HActivityRiding vehicle:car.identifier at:car.position];
+    NSInteger old = _missions.missionIndex;
+    _missions = next;
+    if (!_missions.mission) [self notice:@"harbor.notice.mission_passed_free_roam"];
+    else if (old != next.missionIndex) [self notice:@"harbor.notice.mission_passed"];
+}
+
+- (void)interact {
+    if (_photoMode) { _photoMode = NO; _cameraPitch = 0; return; }
+    HCar *car = self.currentCar;
+    if (car) {
+        if (fabsf(car.speed) >= 2.8f) { [self notice:@"harbor.notice.slow_down_before_exit"]; return; }
+        HCarClear free = ^BOOL(simd_float2 point) {
+            if (![self clear:point radius:.38f]) return NO;
+            for (HCar *other in self->_fleet) if (other != car && simd_distance(other.position,point) < 1.9f) return NO;
+            return YES;
+        };
+        for (HCarTracks *track in _tracks[car.model.identifier]) {
+            if (![track doorClearOn:car free:free] || !free([car worldPoint:track.stance])) continue;
+            car.speed = 0;
+            _carTransition = [[HCarTransition alloc] initExiting:car.identifier tracks:track];
+            return;
+        }
+        [self notice:@"harbor.notice.no_room_to_exit"];
+        return;
+    }
+    if ([_missions.step[@"kind"] isEqual:@"talk"]) {
+        HPerson *p = [self personNamed:self.targetID];
+        if (p && p.activity == HActivityOnFoot && simd_distance(p.position,_player.position) < 3.2f) {
+            [p react:HReactionTalking];
+            [self advance:@"talk" actor:p.identifier seen:nil];
+            return;
+        }
+    }
+    float nearest = 4.5f;
+    for (HCar *candidate in _fleet) {
+        float d = simd_distance(candidate.position,_player.position);
+        if (d < nearest && [_carIDs containsObject:candidate.identifier]) { car = candidate; nearest = d; }
+    }
+    if (!car) { [self notice:@"harbor.notice.move_closer_to_contact"]; return; }
+    NSMutableArray *parked = [NSMutableArray array];
+    for (HCar *other in _fleet)
+        if (other != car && !other.patrol && simd_distance(other.position,car.position) < 8) [parked addObject:other];
+    HCarClear free = ^BOOL(simd_float2 point) {
+        if (![self clear:point radius:.38f]) return NO;
+        for (HCar *other in parked) if (simd_distance(other.position,point) < 1.6f) return NO;
+        return YES;
+    };
+    float shortest = INFINITY;
+    for (HCarTracks *track in _tracks[car.model.identifier]) {
+        if (![track doorClearOn:car free:free]) continue;
+        simd_float2 p = _player.position;
+        NSArray *route = [car approachFrom:p to:track.stance clear:free];
+        if (!route) continue;
+        float length = 0;
+        for (NSValue *point in route) { simd_float2 q = HVec(point); length += simd_distance(p,q); p = q; }
+        if (length >= shortest) continue;
+        shortest = length;
+        _carTransition = [[HCarTransition alloc] initEntering:car.identifier route:route tracks:track];
+    }
+    if (_carTransition) _player.swingAge = nil;
+    else [self notice:@"harbor.notice.car_doors_blocked"];
+}
+
+// MARK: - Fixed simulation tick
+
+- (void)stepVehicles:(HarborInput)input driver:(NSString *)driver dt:(float)dt {
+    NSString *loaded = driver ?: (_carTransition.onSeat ? _carTransition.identifier : nil);
+    HCar *car = [self carNamed:loaded];
+    HPhysicsDriver *load = nil;
+    if (car) {
+        load = [HPhysicsDriver new];
+        load.carID = loaded; load.seat = car.model.seat;
+        load.sittingDown = _carTransition && _carTransition.direction == HCarEntry;
+    }
+    NSString *parked = _carTransition.needsSuspension ? _carTransition.identifier : nil;
+    [self advanceTraffic];
+    NSMutableArray *traffic = [NSMutableArray array], *walkers = [NSMutableArray array];
+    NSMutableDictionary *stops = [NSMutableDictionary dictionary];
+    NSDictionary *limits = nil;
+    if (_city.flowCount) {
+        for (HCar *other in _fleet) {
+            [traffic addObject:other.obstacle];
+            if (other.flow && _city.hasSignals) stops[other.identifier] = [other signalLimitIn:_city time:_elapsed];
+        }
+        limits = [HCar approachLimits:_fleet signals:stops];
+        for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
+            [walkers addObject:HBox(p.position)];
+            [walkers addObject:HBox(p.position + HForward(p.yaw)*(p.speed*1.1f))];
+        }
+    }
+    HPhysicsStreet *street = [HPhysicsStreet new];
+    street.city = _city; street.driving = driver; street.level = _travelHeight;
+    NSValue *pedestrian = driver ? nil : HBox(_player.position);
+    for (HGarageGate *gate in _gates) [gate updateCars:_fleet pedestrian:pedestrian dt:dt];
+    [self.physics step:_fleet dt:dt driver:load street:street gates:_gates controls:^BOOL(HCar *c, HCarControls *out) {
+        if ([driver isEqual:c.identifier]) *out = [c drive:input dt:dt];
+        else if ([parked isEqual:c.identifier]) *out = HControls(0,0,0);
+        else if (!c.patrol) return NO;
+        else *out = [c trafficControls:dt player:self->_player.position cars:traffic playerCar:driver
+                                walkers:walkers approach:limits[c.identifier]];
+        return YES;
+    }];
+    HPhysicsStrike *hit = _physics.strike;
+    if (hit) [_city strike:hit.origin direction:hit.direction reach:hit.reach height:self.playerBase+1.05f time:_elapsed];
+}
+
+- (void)finishTransition {
+    HCarTransition *move = _carTransition;
+    HCar *car = [self carNamed:move.identifier];
+    if (!car) {
+        _carTransition = nil;
+        [_player enter:HActivityOnFoot vehicle:nil at:_player.position];
+    } else if (move.progress.floatValue == 1) {
+        _carTransition = nil;
+        if (move.direction == HCarEntry) {
+            [_persistent addObject:car.identifier]; _lastCar = car.identifier;
+            [_player enter:HActivityDriving vehicle:car.identifier at:car.position];
+            _player.yaw = car.yaw;
+            [self advance:@"drive" actor:car.identifier seen:nil];
+        } else [_player enter:HActivityOnFoot vehicle:nil at:[car worldPoint:move.stance]];
+    }
+}
+
+- (void)followCar:(HCar *)car dt:(float)dt {
+    float ground = [_city surface:car.position from:car.travelHeight ?: _travelHeight];
+    car.travelHeight = _travelHeight = @(ground);
+    _player.position = car.position; _player.yaw = car.yaw;
+    HarborFollowCameraFollowCar(&_followCamera,(simd_float3){car.position.x,ground,car.position.y});
+    for (HPerson *p in _people)
+        if (p.activity == HActivityRiding && [p.vehicleIdentifier isEqual:car.identifier]) p.position = car.position;
+    if (_manualHold == 0 && fabsf(car.speed) > 2)
+        _cameraYaw = HShortAngle(_cameraYaw + HShortAngle(car.yaw-_cameraYaw)*fminf(1,dt*2.3f));
+}
+
+- (void)walk:(HarborInput)input dt:(float)dt {
+    [_player advanceJump:input.jump && !_photoMode && !input.interact && !input.togglePhoto dt:dt];
+    if (_photoMode || _player.jumpElapsed || input.interact || input.togglePhoto) _player.swingAge = nil;
+    else if (input.shutter && !input.jump && !_player.swingAge) {
+        _player.yaw = _cameraYaw; _player.swingAge = @0;
+    }
+    if (_player.swingAge) {
+        float previous = _player.swingAge.floatValue, age = previous+dt;
+        if (previous < HSwingContact && age >= HSwingContact)
+            [_city strike:_player.position direction:HForward(_player.yaw) reach:.95f height:self.playerBase+1.32f time:_elapsed];
+        _player.swingAge = age < HSwingDuration ? @(age) : nil;
+    }
+    simd_float2 f = HForward(_cameraYaw), r = {-f.y,f.x}, move = f*input.move.y + r*input.move.x;
+    float magnitude = simd_length(move);
+    simd_float2 start = _player.position;
+    if (magnitude > .01f && !_player.swingAge) {
+        float speed = fminf(1,magnitude)*(_photoMode ? 2.5f : 6.5f);
+        _player.yaw = HBearing(move);
+        simd_float2 p = [self slide:start delta:move/magnitude*speed*dt];
+        BOOL touching = NO;
+        for (HCar *car in _fleet) {
+            float edge = car.bus ? [car bodyDistanceTo:p] : simd_distance(p,car.position);
+            float old = car.bus ? [car bodyDistanceTo:start] : simd_distance(start,car.position);
+            if (edge < (car.bus ? .38f : 1.6f) && edge < old) { touching = YES; break; }
+        }
+        if (!touching) _player.position = p;
+    }
+    _player.speed = dt > 0 ? simd_distance(start,_player.position)/dt : 0;
+}
+
+- (HEffects)tick:(HarborInput)input dt:(float)dt aspect:(float)aspect {
+    dt = HClamp(dt,0,1.0f/30);
+    _elapsed += dt;
+    if (simd_distance(_player.position,_populationOrigin) > 24) [self populate:NO];
+    else if (_retry && _elapsed >= _retry) [self populateParking:NO];
+    if (_toastTicks > 0 && (_toastTicks -= dt) <= 0) _toast = @"";
+    if (!_carTransition && input.interact && !_player.jumpElapsed) [self interact];
+    if (!_carTransition && input.togglePhoto && !_player.jumpElapsed) {
+        if (_player.activity == HActivityOnFoot) { _photoMode = !_photoMode; _cameraPitch = 0; }
+        else [self notice:@"harbor.notice.step_out_for_camera"];
+    }
+    simd_float2 delta = input.look*(simd_float2){2.4f,1.6f}*dt + input.lookDelta;
+    BOOL looking = fabsf(input.look.x) >= .08f || fabsf(input.look.y) >= .08f || input.lookDelta.x || input.lookDelta.y;
+    _manualHold = looking ? 1.35f : fmaxf(0,_manualHold-dt);
+    _cameraYaw = HShortAngle(_cameraYaw+HClamp(delta.x,-1.2f,1.2f));
+    _cameraPitch = HClamp(_cameraPitch+delta.y,-.75f,_photoMode ? .75f : .32f);
+    HCar *moving = [self carNamed:_carTransition.identifier];
+    if (moving) {
+        float ground = [_city surface:moving.position from:moving.travelHeight ?: _travelHeight];
+        simd_float3 center = {moving.position.x,ground,moving.position.y};
+        simd_float3 origin = {_player.position.x,self.playerBase,_player.position.y};
+        [_carTransition step:_player car:moving dt:dt];
+        if (_carTransition.direction == HCarEntry)
+            HarborFollowCameraEnter(&_followCamera,origin,center,_carTransition.onSeat,&_cameraYaw,_manualHold == 0,moving.yaw,dt);
+        else HarborFollowCameraFollowCar(&_followCamera,center);
+    } else if (!self.occupiedCar) HarborFollowCameraWalk(&_followCamera,dt);
+    NSString *driver = _carTransition ? nil : self.occupiedCar;
+    [self stepVehicles:input driver:driver dt:dt];
+    HCar *car = [self carNamed:driver];
+    if (_carTransition) [self finishTransition];
+    else if (car) [self followCar:car dt:dt];
+    else [self walk:input dt:dt];
+    if (_player.activity == HActivityOnFoot) _travelHeight = @([_city surface:_player.position from:_travelHeight]);
+    else if (!self.currentCar) _travelHeight = nil;
+    for (HPerson *p in _people) [p update:dt near:_player time:_elapsed];
+    if (!_carTransition) {
+        NSDictionary *step = _missions.step;
+        if ([step[@"kind"] isEqual:@"board"]) {
+            car = self.currentCar;
+            HPerson *rider = [self personNamed:step[@"target"]];
+            float radius = step[@"radius"] ? [step[@"radius"] floatValue] : 5.5f;
+            if (car && fabsf(car.speed) < 2 && rider && rider.activity == HActivityOnFoot &&
+                simd_distance(car.position,rider.position) <= radius) {
+                [rider enter:HActivityRiding vehicle:car.identifier at:car.position];
+                [self advance:@"board" actor:rider.identifier seen:nil];
+            }
+        }
+        [self advance:@"arrive" actor:nil seen:nil];
+    }
+    BOOL shot = input.shutter && _photoMode;
+    if (shot) [self advance:@"photo" actor:nil seen:[self photoTargets:aspect]];
+    return (HEffects){ .photoTaken = shot, .flash = shot };
+}
+@end

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Validate every game's levels, campaign references and the art shipped with its story.
 
-A game is a folder in games/. Its Levels/<name>.json are what the game module
-builds; Campaign/campaign.json lists missions by level and carries their
-briefings and debriefs; Story/ holds the cast and rooms; Briefing/ the art.
+A game is a folder in games/. Its levels/<name>.json are what the game module
+builds; campaign/campaign.json lists missions by level and carries their
+briefings and debriefs; story/ holds the cast and rooms; briefing/ the art.
 """
 import json
 import re
@@ -24,19 +24,19 @@ CHAIN = CAST = PLAYER = PORTRAITS = ROOMS = None   # per game, set by load_game
 def art(relative):
     """Briefing art on the search path."""
     for folder in CHAIN:
-        if (folder / "Briefing" / relative).is_file():
-            return folder / "Briefing" / relative
-    raise AssertionError(f"No art Briefing/{relative} in {[folder.name for folder in CHAIN]}")
+        if (folder / "briefing" / relative).is_file():
+            return folder / "briefing" / relative
+    raise AssertionError(f"No art briefing/{relative} in {[folder.name for folder in CHAIN]}")
 
 
 def load_game(game_id, illustrated):
     global CHAIN, CAST, PLAYER, PORTRAITS, ROOMS
     CHAIN = [GAME_DIRS[name] for name in game_chain(game_id)]
     game = GAME_DIRS[game_id]
-    CAST = json.loads((game / "Story/characters.json").read_text()) if illustrated else {"characters": {}}
+    CAST = json.loads((game / "story/characters.json").read_text()) if illustrated else {"characters": {}}
     PLAYER = CAST.get("player")
     PORTRAITS = {character["portrait"] for character in CAST["characters"].values()}
-    ROOMS = json.loads((game / "Story/rooms.json").read_text())["rooms"] if illustrated else {}
+    ROOMS = json.loads((game / "story/rooms.json").read_text())["rooms"] if illustrated else {}
 # The page kinds the engine registers (sources/story/Story.m).
 PAGE_KINDS = {"dialogue", "situation", "tactical", "objectives", "intel"}
 
@@ -71,7 +71,7 @@ def check_art(path, transparent=False):
 
 def check_expression(portrait, expression):
     assert isinstance(expression, str) and re.fullmatch(r"[a-z]+(?:-[a-z]+)*", expression), expression
-    variant = art(f"Expressions/{portrait}-{expression}.png")
+    variant = art(f"expressions/{portrait}-{expression}.png")
     assert check_art(variant, transparent=True) == check_art(art(f"{portrait}.png")), (
         f"Expression canvas differs from base portrait: {variant}"
     )
@@ -152,7 +152,7 @@ def validate_mission(mission, illustrated):
         check_camera_and_labels(index, step, map_ids)
         if "schematic" in step:
             asset = entities[step["focus"]]["asset"]
-            check_art(art(f'Schematics/{asset}-{step["schematic"]}.png'), transparent=True)
+            check_art(art(f'schematics/{asset}-{step["schematic"]}.png'), transparent=True)
 
     objectives = mission["objectives"]
     objective_ids = {item["id"] for item in objectives}
@@ -236,7 +236,7 @@ def validate_mission(mission, illustrated):
 
 def load_levels(game):
     levels = {}
-    for path in sorted((game / "Levels").glob("*.json")):
+    for path in sorted((game / "levels").glob("*.json")):
         level = json.loads(path.read_text())
         assert level.get("name") == path.stem, f"{path}: name differs from the file name"
         assert level.get("title", "").strip(), f"{path}: no title"
@@ -246,7 +246,7 @@ def load_levels(game):
 
 
 def validate_radio(game, levels):
-    path = game / "Audio/Radio/catalog.json"
+    path = game / "audio/radio/catalog.json"
     if not path.is_file():
         return
     catalog = json.loads(path.read_text())
@@ -267,7 +267,7 @@ def validate_radio(game, levels):
         assert line["text"].strip() and 0.5 < line["durationSeconds"] < 8, line
         assert Path(line["file"]).name == line["file"] and (path.parent / line["file"]).is_file(), line
     assert files == {item.name for item in path.parent.glob("*.wav")}, f"{path}: orphan recording"
-    strings = json.loads((game / "Strings/en.json").read_text())["strings"]
+    strings = json.loads((game / "strings/en.json").read_text())["strings"]
     assert all(strings[line["key"]] == line["text"] for line in lines), f"{path}: captions differ from recordings"
     print(f"{game.name}: validated {len(lines)} radio recordings and their event captions")
 
@@ -321,13 +321,13 @@ def validate_game(game_id):
         return
     levels = load_levels(game)
     validate_radio(game, levels)
-    campaign_file = game / "Campaign/campaign.json"
+    campaign_file = game / "campaign/campaign.json"
     if not campaign_file.is_file():
         print(f"{game.name}: validated {len(levels)} levels (no campaign)")
         return
     campaign = json.loads(campaign_file.read_text())
     defaults = campaign["storyDefaults"]
-    illustrated = "dialogue" in defaults["briefingPages"] or (game / "Story/characters.json").is_file()
+    illustrated = "dialogue" in defaults["briefingPages"] or (game / "story/characters.json").is_file()
     load_game(game_id, illustrated)
     entries = campaign["missions"]
     names = [entry["level"] for entry in entries]
@@ -355,7 +355,7 @@ def validate_game(game_id):
         assert character["faces"] in ("left", "right") and character["name"].strip(), character
     for portrait in PORTRAITS:
         check_art(art(f"{portrait}.png"), transparent=True)
-    continuity = game / "Story/continuity.json"
+    continuity = game / "story/continuity.json"
     if continuity.is_file():
         validate_continuity(entries, json.loads(continuity.read_text()), CAST["characters"])
     beats, cast = 0, set()

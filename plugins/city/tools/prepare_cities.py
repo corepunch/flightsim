@@ -7,12 +7,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from city import ARCHITECTURE, ROOT
+from city import ROOT
 
 TOOLS = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
-         "buildings.plan", "buildings.bin", "street-windows.jpg", "landcover.png",
+         "buildings.plan", "buildings.bin", "landcover.png",
          "radar.jpg", "layout.json", "missions.json", "elevated-rail.json")
 
 
@@ -25,9 +25,9 @@ def digest(path):
 
 
 def plans(game):
-    paths = sorted((game / "Maps").glob("*.json"))
+    paths = sorted((game / "maps").glob("*.json"))
     if not paths:
-        raise ValueError(f"No city plans in {game / 'Maps'}")
+        raise ValueError(f"No city plans in {game / 'maps'}")
     return paths
 
 
@@ -35,7 +35,7 @@ def inputs(plan):
     game = plan.parent.parent
     root = TOOLS / "city"
     paths = [TOOLS / "prepare_cities.py", TOOLS / "cook.py", root / "requirements.txt",
-             ARCHITECTURE / "panes.jpg", game / "Data/Vehicles/Lineup/fleet.json",
+             game / "data/vehicles/lineup/fleet.json",
              game / "game.json", plan]
     paths.extend(root.rglob("*.py"))
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
@@ -85,4 +85,4 @@ if __name__ == "__main__":
     parser.add_argument("game", type=Path)
     game = parser.parse_args().game.resolve()
     for plan in plans(game):
-        prepare(plan, game / "Data/Maps" / plan.stem)
+        prepare(plan, game / "data/maps" / plan.stem.lower())

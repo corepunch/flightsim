@@ -1,0 +1,78 @@
+#pragma once
+#import <Foundation/Foundation.h>
+#import <simd/simd.h>
+
+NS_ASSUME_NONNULL_BEGIN
+// Native clients see only points, paths and queries. The survey and indexes
+// stay in the city plugin, shared with the authoring tools.
+typedef struct { float x,y; } HRoutePoint;
+static inline NSValue *HBox(simd_float2 p) {
+    HRoutePoint value = {p.x,p.y};
+    return [NSValue valueWithBytes:&value objCType:@encode(HRoutePoint)];
+}
+static inline simd_float2 HVec(NSValue *box) {
+    HRoutePoint value = {0};
+    [box getValue:&value size:sizeof(value)];
+    return (simd_float2){value.x,value.y};
+}
+typedef struct { simd_float2 center, half; float yaw; } HBarrier;
+static inline NSValue *HBarrierValue(HBarrier b) {
+    float fields[5] = {b.center.x,b.center.y,b.half.x,b.half.y,b.yaw};
+    return [NSValue valueWithBytes:fields objCType:@encode(float[5])];
+}
+static inline HBarrier HBarrierUnbox(NSValue *box) {
+    float f[5];
+    [box getValue:f size:sizeof(f)];
+    return (HBarrier){{f[0],f[1]},{f[2],f[3]},f[4]};
+}
+@protocol HCityGate <NSObject>
+@property(nonatomic,readonly) float floor, lift;
+@end
+@protocol HSignal <NSObject>
+- (BOOL)allowsWalkingAt:(float)time;
+@end
+@protocol HCity <NSObject>
+@property(nonatomic, readonly) simd_float2 low, high;
+@property(nonatomic, readonly) BOOL hasSignals;
+@property(nonatomic, readonly) NSInteger flowCount, walkCount, parkingCount;
+- (NSArray<NSValue *> *)flowPoints:(NSInteger)index;
+- (float)flowSpeed:(NSInteger)index;
+- (float)flowSpacing:(NSInteger)index;
+- (NSArray<NSValue *> *)walkPoints:(NSInteger)index;
+- (nullable id<HSignal>)crossing:(NSInteger)index;
+- (simd_float3)parkingPose:(NSInteger)index;
+- (nullable NSString *)parkingModel:(NSInteger)index;
+- (nullable NSNumber *)signalLimitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
+- (float)bed:(simd_float2)p;
+- (float)surface:(simd_float2)p from:(nullable NSNumber *)height;
+- (BOOL)contains:(simd_float2)p margin:(float)margin;
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(nullable NSNumber *)height;
+- (NSSet<NSValue *> *)barriersNear:(simd_float2)p radius:(float)radius level:(float)level;
+- (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
+- (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
+@end
+id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);
+NS_ASSUME_NONNULL_END
+
+// MARK: - Presentation
+
+#import <SceneKit/SceneKit.h>
+@class WorldScene;
+NS_ASSUME_NONNULL_BEGIN
+typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } HShadow;
+static inline NSValue *HVehicleShadow(simd_float4x4 pose,simd_float3 center,simd_float2 extent) {
+    HShadow shadow = {pose,center,extent};
+    return [NSValue valueWithBytes:&shadow objCType:@encode(char[sizeof(HShadow)])];
+}
+static inline HShadow HShadowValue(NSValue *value) {
+    HShadow shadow;
+    [value getValue:&shadow size:sizeof(shadow)];
+    return shadow;
+}
+@protocol HCityPresentation <NSObject>
+- (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
+- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
+@end
+id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
+CGImageRef _Nullable HCityChart(id<HCity> map);
+NS_ASSUME_NONNULL_END

@@ -137,6 +137,14 @@
     GameView *view = [[GameView alloc] initWithFrame:self.window.bounds
                                            options:@{SCNPreferredRenderingAPIKey: @(SCNRenderingAPIMetal)}];
     view.input = input;
+    self.gameView = view;
+    self.host = [[EngineHostClass() alloc] initWithView:view input:input];
+    UIViewController *root = self.host.rootViewController;
+    if (root) {
+        self.window.rootViewController = root;
+        [self.window makeKeyAndVisible];
+        return;
+    }
 #if TARGET_OS_TV
     UIView *container = [[FlightControllerView alloc] initWithFrame:self.window.bounds];
 #else
@@ -160,8 +168,6 @@
     [self.controllerGate refresh];
 #endif
     self.window.rootViewController = controller;
-    self.host = [[EngineHostClass() alloc] initWithView:view input:input];
-    self.gameView = view;
     [self.window makeKeyAndVisible];
 }
 
@@ -169,7 +175,8 @@
 // app is inactive or backgrounded, so a forgotten simulator or device draws nothing.
 - (void)setRendering:(BOOL)on {
     GameView *view = self.gameView;
-    view.overlayView.paused = !on;
+    if (self.host.rootViewController && on) return; // The mode may still be in a menu or paused.
+    if (!self.host.rootViewController) view.overlayView.paused = !on;
     view.rendersContinuously = on;
     view.playing = on;
 }
@@ -180,9 +187,7 @@
     [self.gameView.input setApplicationActive:YES];
     [self.controllerGate refresh];
 #endif
-#if TARGET_OS_IOS
     [self.host applicationBecameActive];
-#endif
 }
 - (void)sceneWillResignActive:(UIScene *)scene {
 #if TARGET_OS_TV
@@ -193,7 +198,7 @@
 }
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [self setRendering:NO];
-    self.gameView.overlayView.delegate = nil;
+    if (!self.host.rootViewController) self.gameView.overlayView.delegate = nil;
 }
 @end
 

@@ -1,0 +1,40 @@
+{
+  "name": "07-rail-strike",
+  "title": "{#crosswind.rail_strike.title}",
+  "seed": 19430802,
+  "environment": {
+    "terrainMap": "terrain/amiens/map",
+    "sky": "textures/skies/falaise",
+    "fogColor": [0.46, 0.50, 0.57],
+    "fogStart": 3900,
+    "fogEnd": 12800,
+    "sunStrength": 0.68,
+    "clouds": [{"image": "textures/clouds/BrokenBank", "position": [2500, 2080, -2400], "width": 2500, "height": 540, "depth": 1350}, {"image": "textures/clouds/BrokenBank", "position": [-3600, 1710, 2800], "width": 1900, "height": 420, "depth": 900}]
+  },
+  "loadout": {"torpedoes": 0},
+  "player": {
+    "ship": "p47d",
+    "speed": 148,
+    "pos": [3100, 1680, 1200],
+    "facing": [-0.93, 0, -0.37]
+  },
+  "entities": [],
+  "navs": [
+    {"id": "yards", "name": "Rail yards", "pos": [-450, 1510, -380]},
+    {"id": "rally", "name": "Western rally", "pos": [-3200, 1550, 650]}
+  ],
+  "waves": [
+    {"id": "bombers", "name": "Harbor", "ship": "b17g", "team": "friend", "count": 3, "pos": [2750, 1510, 1070], "order": "transit:yards,rally", "skill": "regular", "formation": "line-abreast"},
+    {"id": "wing", "name": "Lark", "ship": "p47d", "team": "friend", "count": 1, "pos": [3010, 1740, 1070], "order": "escort:bombers", "skill": "regular", "formation": "vic"},
+    {"id": "intercept", "name": "Slate", "ship": "fw190a8", "team": "enemy", "count": 3, "pos": [-1200, 1300, -1950], "order": "strike:bombers", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 12}}},
+    {"id": "high", "name": "Grey", "ship": "bf109g6", "team": "enemy", "count": 2, "pos": [800, 2100, -2300], "order": "strike:bombers", "skill": "regular", "formation": "vic", "arrival": {"when": {"time": 28}}}
+  ],
+  "objectives": [
+    {"id": "escort", "type": "escort", "text": "{#crosswind.rail_strike.escort}", "targets": ["bombers"], "navs": ["rally"], "range": 580, "depart": true},
+    {"id": "wing", "type": "protect", "text": "{#crosswind.rail_strike.wing}", "targets": ["wing"], "optional": true}
+  ],
+  "events": [
+    {"when": {"spawned": "intercept"}, "do": [{"radio": {"from": "Lark", "text": "{#crosswind.rail_strike.contact}"}}]},
+    {"when": {"spawned": "high"}, "do": [{"radio": {"from": "Harbor", "text": "{#crosswind.rail_strike.high}"}}]}
+  ]
+}

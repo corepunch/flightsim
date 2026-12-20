@@ -3,7 +3,7 @@
 #pragma mark - Materials
 
 static NSURL *TextureURL(NSString *name) {
-    return FSURL(@"Textures", name, @"jpg") ?: FSURL(@"Textures", name, @"png");
+    return FSURL(@"textures", name, @"jpg") ?: FSURL(@"textures", name, @"png");
 }
 
 static void Repeat(SCNMaterialProperty *p) {
@@ -12,7 +12,7 @@ static void Repeat(SCNMaterialProperty *p) {
     p.maxAnisotropy = 8;
 }
 
-// Tiling PBR set from resources/Textures/<set>_{color,normal,rough,metal}.jpg.
+// Tiling PBR set from textures/<set>_{color,normal,rough,metal}.jpg.
 static SCNMaterial *TexturedMaterial(NSString *set, SKColor *tint, float normalStrength) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelPhysicallyBased;
@@ -27,7 +27,7 @@ static SCNMaterial *TexturedMaterial(NSString *set, SKColor *tint, float normalS
     // space; keep some diffuse so the hulls show their colour.
     m.metalness.intensity = 0.3;
     NSMutableArray *props = [NSMutableArray arrayWithObjects:m.diffuse, m.normal, m.roughness, m.metalness, nil];
-    // The generated hull sets (Art/build_hull_textures.py) carry lit windows
+    // The generated hull sets (art/build_hull_textures.py) carry lit windows
     // and running lights, and one tile spans ~40 m instead of the UVs' 24.
     NSURL *emit = TextureURL([set stringByAppendingString:@"_emit"]);
     if (emit) {
@@ -51,7 +51,7 @@ static SCNMaterial *PlainMaterial(SKColor *c, float rough, float metal) {
     return m;
 }
 
-// One painted texture over the whole model (Art/build_pickups.py), not tiled.
+// One painted texture over the whole model (art/build_pickups.py), not tiled.
 // It also lights itself by `glow`, so its colours read out of the light too.
 static SCNMaterial *BakedMaterial(NSString *texture, float glow, float rough) {
     SCNMaterial *m = [SCNMaterial material];
@@ -191,7 +191,7 @@ static SCNMaterial *MaterialFromSpec(NSString *slot, MaterialSpec spec) {
 }
 
 static NSDictionary *StyleFile(NSString *style) {
-    id json = FSJSON(FSURL(@"Data/Styles", style, @"json"));
+    id json = FSJSON(FSURL(@"data/styles", style, @"json"));
     return [json isKindOfClass:NSDictionary.class] ? json : nil;
 }
 

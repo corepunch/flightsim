@@ -46,4 +46,4 @@ def prepare(output, cache=BUILD / "TerrainCache"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", type=Path)
-    prepare(parser.parse_args().game / "Data/Coast/sky.jpg")
+    prepare(parser.parse_args().game / "data/coast/sky.jpg")

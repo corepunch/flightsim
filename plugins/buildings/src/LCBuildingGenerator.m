@@ -1,0 +1,205 @@
+#import "LCBuilding.h"
+
+LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance) {
+    if (distance < (previous == LCBuildingDetailClose ? 72 : 56)) return LCBuildingDetailClose;
+    if (distance < (previous == LCBuildingDetailSkyline ? 155 : 180)) return LCBuildingDetailFlat;
+    return LCBuildingDetailSkyline;
+}
+
+BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural) {
+    if (plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
+        wall.utilityWall || wall.advertising != LCBuildingAdvertisingNone || wall.width < 4.6f) return NO;
+    NSNumber *roof = wall.facingRoof;
+    if (!roof && wall.base > plan.street + 1 && wall.top == plan.top) roof = @(wall.base);
+    NSRange band = [wall roofBand:plan];
+    if (wall.runs.count && band.location == NSNotFound) return NO;
+    float floor = fmaxf(roof ? roof.floatValue : plan.street, wall.base);
+    float ceiling = band.location == NSNotFound ? wall.top : [plan floorBase:NSMaxRange(band)];
+    float bottom = floor + (roof ? 0.22f : 0.30f);
+    float height = fminf(3.35f, fminf(plan.storey, ceiling - bottom - 0.10f));
+    if (height < 2.35f || ([wall hasBase:plan] && bottom < [plan floorBase:1])) return NO;
+    uint32_t bearing = (uint32_t)((atan2f(wall.along.y, wall.along.x) + (float)M_PI) * 100);
+    uint32_t code = LCFacadeMix((uint32_t)plan.seed ^ (bearing * 0x9e3779b9U));
+    unsigned chance = !roof ? 48 : wall.top - floor >= 6 ? 42 : 12;
+    if (code % 100 >= chance) return NO;
+    float span = fminf(wall.width - 0.6f, 4.6f + ((code >> 10) % 15) * 0.1f);
+    float fraction = 0.22f + ((code >> 16) % 57) * 0.01f;
+    float left = 0.3f + (wall.width - span - 0.6f) * fraction;
+    *mural = (LCBuildingMural){code >> 29, left, bottom, span, height};
+    return YES;
+}
+
+static void LCStreetArt(LCElevation e) {
+    LCBuildingMural print;
+    if (!LCBuildingWallMural(e.wall, e.plan, &print)) return;
+    vector_float2 cell = LC2(print.index % 2, print.index / 2);
+    LCPanelMesh(e, e.shell, LCMeshStreetArt, print.left, print.left + print.width, print.bottom,
+                print.bottom + print.height, -0.024f, LC2(-0.5f, 0.25f), (cell + LC2(1, 0)) / LC2(2, 4), LCWHITE);
+}
+
+void LCRoofAccess(LCElevation e, vector_float2 core) {
+    float l = core.x, r = core.y, crest = e.plan.top + (r - l > 3 ? 1.65f : 0.85f);
+    LCPost(e, l, r, e.plan.top, crest, 0.28f, 1.92f, 8);
+    LCSlab(e, e.shell, 34, l - 0.08f, r + 0.08f, crest, 0.2f, 2, LCUNIT);
+    LCPanelMesh(e, e.shell, 32, l + 0.38f, r - 0.38f, e.plan.top + 0.22f, e.plan.top + 0.64f, 0.25f, LCUNIT, LCZERO, LCWHITE);
+}
+
+static void LCUpperFloors(LCElevation e, NSInteger first) {
+    LCBuildingFront *front = e.wall.front;
+    LCBuildingRoof *roof = e.plan.roofDetails;
+    if (LCClose(e) && front.hasCore) LCRoofAccess(e, front.core);
+    if (e.detail != LCBuildingDetailSkyline && front && roof.vertices.length &&
+        roof.finish != LCBuildingRoofGlass && roof.finish != LCBuildingRoofPlanted) {
+        LCRoofFittings(e, roof, front);
+    }
+    for (NSInteger floor = first; floor < e.plan.floors;) {
+        NSRange range = [e.wall exposure:e.plan floor:floor];
+        if (range.location == NSNotFound) {
+            NSRange band = [e.wall roofBand:e.plan];
+            NSInteger end = NSMaxRange(band);
+            NSCAssert(band.location != NSNotFound && end > floor, @"Missing surveyed roof band");
+            LCFacadePanel(e, 0, e.wall.width, [e.plan floorBase:floor], [e.plan floorBase:end], 0);
+            LCStreetArt(e);
+            floor = end;
+            continue;
+        }
+        for (LCBuildingRun *run in e.wall.runs) {
+            if (!run.count) {
+                LCFacadePanel(e, run.left, run.right, [e.plan floorBase:floor], [e.plan floorBase:NSMaxRange(range)], 0);
+            } else {
+                LCMeshBatch *batch = front ? e.upper : e.street;
+                for (LCPhotoTile *tile in LCPhotoElevationTiles(e.plan, run, range)) {
+                    LCPlateSurface(e, LCPhotoElevationPlate(tile, e.detail), tile.area, batch);
+                }
+            }
+        }
+        floor = NSMaxRange(range);
+    }
+}
+
+static void LCElevationBuild(LCElevation e) {
+    LCBuildingWall *wall = e.wall;
+    LCRegionalBuilding *plan = e.plan;
+    float width = wall.width;
+    if (wall.plate) {
+        LCPlateSurface(e, wall.plate, (LCFacadeRect){0, width, wall.base, wall.top}, e.upper);
+        return;
+    }
+    if (plan.open) {
+        float band = (wall.top - wall.base) * 0.25f;
+        if (plan.use == LCBuildingUseFuel) {
+            LCPlainPanel(e, e.shell, 40, 0, width, wall.base, wall.base + band, 0);
+            LCPlainPanel(e, e.shell, 7, 0, width, wall.base + band, wall.base + 2 * band, 0);
+            LCPlainPanel(e, e.shell, plan.stripe, 0, width, wall.base + 2 * band, wall.top, 0);
+        } else LCPlainPanel(e, e.shell, 8, 0, width, wall.base, wall.top, 0);
+        return;
+    }
+    if (plan.use == LCBuildingUseGarage) {
+        LCParkingBays(e);
+        return;
+    }
+    if (!wall.runs.count) {
+        LCFacadePanel(e, 0, width, wall.base, wall.top, 0);
+        LCStreetArt(e);
+        return;
+    }
+    BOOL streetFloor = [wall hasBase:plan];
+    NSInteger first = streetFloor ? 1 : [wall firstFloor:plan];
+    float base = [plan floorBase:first];
+    if (streetFloor) LCGroundFront(e);
+    else LCFacadePanel(e, 0, width, wall.base, base, 0);
+    if (first < plan.floors) LCUpperFloors(e, first);
+}
+
+static void LCBuildSupport(LCMeshBatch *batch, LCBuildingSupport *post, LCRegionalBuilding *plan, LCBuildingDetail detail) {
+    vector_float2 u = post.along, v = LC2(-u.y, u.x);
+    void (^block)(NSInteger, vector_float2, float, float, float, BOOL) =
+        ^(NSInteger slot, vector_float2 extent, float base, float top, float offset, BOOL cap) {
+            if (top <= base) return;
+            vector_float2 center = post.center + u * offset, a = u * extent.x, b = v * extent.y;
+            vector_float2 ring[] = {center - a - b, center + a - b, center + a + b, center - a + b};
+            for (int i = 0; i < 4; i++) {
+                vector_float2 p = ring[i], q = ring[(i + 1) % 4], d = simd_normalize(q - p);
+                vector_float3 n = LC3(d.y, 0, -d.x);
+                float width = simd_distance(p, q);
+                [batch vertex:LC3(p.x, base, p.y) normal:n uv:LC2(0, top - base) light:0.62f];
+                [batch vertex:LC3(p.x, top, p.y) normal:n uv:LCZERO light:0.85f];
+                [batch vertex:LC3(q.x, top, q.y) normal:n uv:LC2(width, 0) light:0.85f];
+                [batch vertex:LC3(q.x, base, q.y) normal:n uv:LC2(width, top - base) light:0.62f];
+                [batch quad:slot];
+            }
+            if (cap) {
+                for (int i = 3; i >= 0; i--) {
+                    vector_float2 p = ring[i];
+                    [batch vertex:LC3(p.x, top, p.y) normal:LC3(0, 1, 0) uv:p light:0.8f];
+                }
+                [batch quad:slot];
+            }
+        };
+    float base = post.ground;
+    if (plan.use != LCBuildingUseFuel) {
+        block(8, post.extent, base - 0.3f, plan.bottom, 0, NO);
+        return;
+    }
+    float scale = post.extent.x / 1.45f, island = base + 0.18f;
+    block(7, LC2(0.23f, 0.23f) * scale, base - 0.3f, plan.bottom, -0.68f * scale, NO);
+    if (detail == LCBuildingDetailSkyline) return;
+    block(8, post.extent, base - 0.3f, island, 0, YES);
+    float offset = 0.48f * scale;
+    block(plan.stripe, LC2(0.52f, 0.32f) * scale, island, island + 0.96f, offset, NO);
+    block(39, LC2(0.54f, 0.33f) * scale, island + 0.96f, island + 1.85f, offset, YES);
+    if (detail != LCBuildingDetailClose) return;
+    block(41, LC2(0.38f, 0.345f) * scale, island + 1.13f, island + 1.57f, offset, NO);
+    block(40, LC2(0.56f, 0.35f) * scale, island + 1.72f, island + 1.83f, offset, NO);
+    const vector_float2 hose[] = {{0.5f, 1.66f}, {0.69f, 1.5f}, {0.78f, 0.36f}, {0.7f, 0.18f}, {0.55f, 0.24f}, {0.46f, 1.02f}};
+    for (int sign = -1; sign <= 1; sign += 2) {
+        vector_float3 normal = LC3(v.x * sign, 0, v.y * sign);
+        for (int i = 0; i < 5; i++) {
+            vector_float2 p = hose[i], q = hose[i + 1], side = simd_normalize(LC2(q.y - p.y, p.x - q.x)) * 0.026f;
+            vector_float2 ends[] = {p - side, q - side, q + side, p + side};
+            for (int j = 0; j < 4; j++) {
+                vector_float2 s = ends[j], point = post.center + u * (offset + s.x * scale) + v * (sign * 0.36f * scale);
+                [batch vertex:LC3(point.x, island + s.y, point.y) normal:normal uv:LCZERO light:0.8f];
+            }
+            [batch quad:41];
+        }
+    }
+}
+
+@interface LCBuildingOutput ()
+@property(nonatomic, readwrite) LCMesh *shell, *upper, *street, *balconies;
+@end
+@implementation LCBuildingOutput
+@end
+
+LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArray<NSNumber *> *levels,
+                                    LCBuildingDamage *broken, NSArray<LCGarage *> *garages) {
+    NSCParameterAssert(levels.count == plans.count);
+    LCMeshBatch *shell = [LCMeshBatch new], *upper = [LCMeshBatch new], *street = [LCMeshBatch new], *balconies = [LCMeshBatch new];
+    for (NSUInteger i = 0; i < plans.count; i++) {
+        LCRegionalBuilding *plan = plans[i];
+        LCBuildingDetail detail = levels[i].integerValue;
+        LCRoof(shell, plan);
+        if (plan.use == LCBuildingUseGarage) LCParkingColumns(shell, plan, detail, garages ?: @[]);
+        for (LCBuildingSupport *post in plan.supports) LCBuildSupport(shell, post, plan, detail);
+        for (LCBuildingWall *wall in plan.walls) {
+            __attribute__((objc_precise_lifetime)) LCWallContacts *contacts = detail == LCBuildingDetailSkyline ? nil : [LCWallContacts new];
+            LCElevation elevation = {.plan = plan, .wall = wall, .shell = shell, .upper = upper, .street = street,
+                .balconies = balconies, .broken = broken, .contacts = contacts, .detail = detail};
+            LCElevationBuild(elevation);
+            LCFinishWall(elevation);
+        }
+    }
+    LCBuildingOutput *output = [LCBuildingOutput new];
+    output.shell = shell.mesh;
+    output.upper = upper.mesh;
+    output.street = street.mesh;
+    output.balconies = balconies.mesh;
+    return output;
+}
+
+LCBuildingOutput *LCBuildingGenerateAtDetail(NSArray<LCRegionalBuilding *> *plans, LCBuildingDetail detail) {
+    NSMutableArray *levels = [NSMutableArray arrayWithCapacity:plans.count];
+    for (NSUInteger i = 0; i < plans.count; i++) [levels addObject:@(detail)];
+    return LCBuildingGenerate(plans, levels, nil, nil);
+}

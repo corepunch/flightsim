@@ -66,7 +66,7 @@ const ShopCatalog *ShopCatalogCurrent(void) {
         if (cached) return cached.pointerValue;
         // A campaign opts in with its own catalog and wallet.
         NSURL *url = [NSBundle.mainBundle URLForResource:@"shop" withExtension:@"json"
-                                              subdirectory:[NSString stringWithFormat:@"Games/%@/Data", game]];
+                                              subdirectory:[FSGameDirectory(game) stringByAppendingPathComponent:@"data"]];
         const ShopCatalog *catalog = url ? ReadShopCatalog(FSJSON(url), url) : NULL;
         catalogs[game] = [NSValue valueWithPointer:catalog];
         return catalog;

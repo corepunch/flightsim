@@ -14,19 +14,56 @@
 #import "shop-core/ShopCore.h"
 #import "Collision.h"
 #import "BSP.h"
-#import "../games/signal-breach/Native/BreachBoard.h"
-#import "../games/signal-breach/Game/BreachRoute.h"
+#import "../games/signal-breach/cgame/BreachBoard.h"
+#import "../games/signal-breach/game/BreachRoute.h"
 #import "../sources/render/SkyPanorama.h"
 #import "App.h"
 
 static int failures;
 
-// Data/<directory>/<name>.json on the search path (the game's folder) as a dictionary.
+// data/<directory>/<name>.json on the search path (the game's folder) as a dictionary.
 static NSDictionary *DefinitionJSON(NSString *directory, NSString *name) {
-    return FSJSON(FSURL([@"Data" stringByAppendingPathComponent:directory], name, @"json"));
+    return FSJSON(FSURL([@"data" stringByAppendingPathComponent:directory], name, @"json"));
 }
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 #define NEAR(a, b, eps) (fabsf((float)(a) - (float)(b)) <= (eps))
+
+static void CheckHUDInterpreter(void) {
+    HUDProgram dm = {0}, campaign = {0}, custom = {0};
+    int16_t stats[MAX_STATS] = {0};
+    stats[STAT_KILLS] = 4; stats[STAT_DEATHS] = 2;
+    CHECK(FlightHUDCompile(@(FlightStatusBar(true)), &dm));
+    CHECK(FlightHUDCompile(@(FlightStatusBar(false)), &campaign));
+    HUDCommand score = dm.commands[HUDScore], objectives = campaign.commands[HUDObjectives];
+    CHECK(score.present && HUDVisible(score, stats));
+    CHECK(HUDValue(score, 0, stats) == 4 && HUDValue(score, 1, stats) == 2);
+    CHECK(score.anchor == HUDAnchorReadout && score.x == 0 && score.y == -20);
+    CHECK(objectives.present && !campaign.commands[HUDScore].present && !dm.commands[HUDObjectives].present);
+    HUDCommand ammo = campaign.commands[HUDAmmo];
+    CHECK(ammo.present && ammo.stats[0] == STAT_SECONDARY && ammo.stats[1] == STAT_SECONDARY_CAPACITY);
+    CHECK(CGPointEqualToPoint(HUDPosition(score, CGRectZero, CGPointZero, CGPointMake(30, 80)), CGPointMake(30, 60)));
+    stats[STAT_KILLS] = 9;
+    CHECK(HUDValue(score, 0, stats) == 9 && HUDValue(score, 1, stats) == 2);
+    CHECK(FlightHUDCompile(@"if 0 score 1 0 endif", &custom));
+    score = custom.commands[HUDScore];
+    CHECK(score.present && score.condition == 0 && score.stats[0] == 1 && score.stats[1] == 0);
+    CHECK(HUDVisible(score, stats) && HUDValue(score, 0, stats) == 2 && HUDValue(score, 1, stats) == 9);
+    stats[0] = 0;
+    CHECK(!HUDVisible(score, stats));
+    CHECK(FlightHUDCompile(@"at top_right -10 -12 string \"Pilot score\" at native 0 0 num 1 stat_string 1", &custom));
+    CHECK(custom.textCount == 3 && [HUDTextValue(&custom.text[0], stats, nil) isEqual:@"Pilot score"]);
+    CHECK([HUDTextValue(&custom.text[1], stats, nil) isEqual:@"2"]);
+    NSArray *names = @[@"", @"A", @"B"];
+    CHECK([HUDTextValue(&custom.text[2], stats, names) isEqual:@"B"]);
+    stats[1] = -1;
+    CHECK(!HUDTextValue(&custom.text[2], stats, names).length);
+    CHECK(!FlightHUDCompile(@"string \"unterminated", &custom));
+    CHECK(!FlightHUDCompile(@"score 16 0", &custom));
+    CHECK(!FlightHUDCompile(@"if 0 score 0 1", &custom));
+    CHECK(!FlightHUDCompile(@"unknown", &custom));
+    CHECK(!FlightHUDCompile(@"score 0 1 score 1 0", &custom));
+    CHECK(!FlightHUDCompile([@"score 0 1" stringByPaddingToLength:1025 withString:@" " startingAtIndex:0], &custom));
+}
 
 static void CheckDepotBSP(BSPWorld *world, NSData *file) {
     BOOL foundArchTop=NO;
@@ -110,7 +147,7 @@ static void CheckWorldLoader(void) {
     // Check the real plugin via the same interface, including its purpose mapping.
     BSPRegister(registry);
     loader = [registry providerWithIdentifier:@"corepunch.bsp" interface:loaderInterface version:PluginInterfaceV1 error:&error];
-    NSURL *url = [NSURL fileURLWithPath:@"games/signal-breach/Environment/depot.bsp"];
+    NSURL *url = [NSURL fileURLWithPath:@"games/signal-breach/environment/depot.bsp"];
     asset = [loader loadWorldAtURL:url unitsPerMeter:32 error:&error];
     CHECK(asset && !error);
     id<WorldRenderer> renderer = [asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
@@ -162,6 +199,10 @@ static void CheckPluginSelection(void) {
     FSSetGame(@"KestrelFrontier");
     CHECK([FSGameProviderIdentifier(@"space") isEqualToString:@"corepunch.space"]);
     CHECK(!FSGameProviderIdentifier(@"terrain"));
+    FSSetGame(@"Arcline");
+    CHECK([FSGameManifest(FSGame())[@"mode"] isEqualToString:@"local"]);
+    CHECK(FSURL(@"ui/screens", @"home", @"json") && FSURL(@"story", @"career", @"json"));
+    CHECK(!FSURL(@"data/ships", @"wasp", @"json"));
     FSSetGame(@"SignalBreach");
     CHECK([FSGameProviderIdentifier(@"world") isEqualToString:@"corepunch.bsp"]);
     CHECK(!FSGameProviderIdentifier(@"space"));
@@ -170,7 +211,7 @@ static void CheckPluginSelection(void) {
 
 // A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
 static void CheckWorldRenderer(void) {
-    NSURL *url=[NSURL fileURLWithPath:@"games/signal-breach/Environment/depot.bsp"];
+    NSURL *url=[NSURL fileURLWithPath:@"games/signal-breach/environment/depot.bsp"];
     BSPTextureMaterial material=^SCNMaterial *(NSString *name, CGSize *size) {
         *size=CGSizeMake(256,256);
         NSString *surface=name.lastPathComponent;
@@ -433,12 +474,12 @@ static void CheckShop(void) {
     CHECK(catalog && catalog->count == 18);
     if (!catalog || catalog->count != 18) return;
     const ShopItem *byID[ShopMaxItems] = {};
-    CHECK(FSURL(@"UI/Hangar", @"catalog-atlas", @"png"));
+    CHECK(FSURL(@"ui/hangar", @"catalog-atlas", @"png"));
     for (int i = 0; i < catalog->count; i++) {
         const ShopItem *item = &catalog->items[i];
         byID[item->identifier] = item;
         if (item->choice) CHECK(ShipDefNamed(item->choice));
-        if (item->art.length) CHECK(FSURL(@"UI/Hangar", item->art, @"png"));
+        if (item->art.length) CHECK(FSURL(@"ui/hangar", item->art, @"png"));
         else CHECK(item->artCell >= 0 && item->artCell < ShopArtColumns * ShopArtRows);
     }
     const ShopItem *kite = byID[1], *executioner = byID[18], *osprey = byID[2], *wasp = byID[19], *armor = byID[8];
@@ -566,7 +607,7 @@ static ShipParams CheckShipDefinitions(void) {
         CHECK(def != NULL);
         if (!def) continue;
         if (def->style[0]) {
-            CHECK(DefinitionJSON(@"Styles", @(def->style)) != nil);
+            CHECK(DefinitionJSON(@"styles", @(def->style)) != nil);
             CHECK(!def->texture[0]);
         } else CHECK(def->texture[0]);
         CHECK(def->gunCount > 0 && def->nozzleCount > 0 && def->radius > 0);
@@ -959,13 +1000,13 @@ static void CheckPickups(void) {
         CHECK(def && def->radius > 0 && def->respawn > 0 && def->size > 0);
         if (!def) continue;
         CHECK(def->torpedoes > 0 || def->repair > 0);
-        NSDictionary *style = DefinitionJSON(@"Styles", @(def->style));
+        NSDictionary *style = DefinitionJSON(@"styles", @(def->style));
         CHECK(style != nil);
         for (NSString *slot in style) {
             NSString *baked = [style[slot] isKindOfClass:NSDictionary.class] ? style[slot][@"baked"] : nil;
-            if (baked) CHECK(FSURLWithFallbackExtension(@"Textures", baked, @"jpg", @"png") != nil);
+            if (baked) CHECK(FSURLWithFallbackExtension(@"textures", baked, @"jpg", @"png") != nil);
         }
-        CHECK(FSURL(@"Models/Capital", @(def->asset), @"obj") != nil);
+        CHECK(FSURL(@"models/capital", @(def->asset), @"obj") != nil);
         CHECK(PickupDefForModel(PickupModelName(name)) == def);
     }
     CHECK(PickupDefNamed(@"no-such-pickup") == NULL && PickupDefForModel(@"proj:torpedo") == NULL);
@@ -1007,11 +1048,11 @@ static void CheckDefinitions(void) {
     for (NSString *asset in @[@"AsteroidA", @"AsteroidB", @"AsteroidC"])
         CHECK(CapitalDefNamed(asset)->asteroid);
     CHECK(!CapitalDefNamed(@"Carrier")->asteroid);
-    NSDictionary *defaults = DefinitionJSON(@"Styles", @"default");
+    NSDictionary *defaults = DefinitionJSON(@"styles", @"default");
     for (NSString *slot in @[@"Hull", @"HullDark", @"Glow", @"Lights", @"ShieldGen", @"Windows", @"Trim", @"Rock"])
         CHECK([defaults[slot] isKindOfClass:NSDictionary.class]);
     for (NSString *style in styles) {
-        NSDictionary *d = DefinitionJSON(@"Styles", style);
+        NSDictionary *d = DefinitionJSON(@"styles", style);
         CHECK(d != nil);
         for (NSString *slot in d) {
             NSDictionary *spec = d[slot];
@@ -1118,7 +1159,7 @@ static void Run(FakeWorld *w, float seconds) {
 }
 
 static void CheckFlightSky(NSString *name) {
-    NSURL *url = FSURL(@"Textures/Skies", name, @"jpg");
+    NSURL *url = FSURL(@"textures/skies", name, @"jpg");
     CGImageRef sky = url ? SkyPanoramaCreateFromURL((__bridge CFURLRef)url) : NULL;
     CHECK(sky != NULL);
     if (!sky) return;
@@ -1205,12 +1246,14 @@ static void CheckCrosswind1944(void) {
     NSString *saved = FSGame();
     FSSetGame(@"Crosswind1944");
     CHECK([FSGameChain() isEqualToArray:(@[ @"Crosswind1944", @"KestrelFrontier" ])]);
+    CHECK([FSGameDirectory(FSGame()) isEqualToString:@"games/crosswind-1944"]);
     CheckFlightSky(@"Falaise");
     CheckFlightSky(@"Dordogne");
-    NSDictionary *campaign = FSJSON(FSURL(@"Campaign", @"campaign", @"json"));
+    NSDictionary *campaign = FSJSON(FSURL(@"campaign", @"campaign", @"json"));
     NSArray<NSString *> *practice = JSONStrings(campaign, @"freeFlights");
     NSArray *missions = JSONArray(campaign, @"missions");
-    CHECK(missions.count == 5 && practice.count == 14);
+    // Six campaign chapters, eleven practice aircraft and eight extra sectors.
+    CHECK(missions.count == 18 && practice.count == 19);
     const ShipDef *lightning = ShipDefNamed(@"p38j"), *messerschmitt = ShipDefNamed(@"bf109g6");
     CHECK(lightning && lightning->propellerCount == 2 && lightning->propellerBlades == 3);
     CHECK(lightning && lightning->params.gravity > 0 && lightning->shield == 0 && lightning->secondary.rounds == 0);
@@ -1235,7 +1278,7 @@ static void CheckCrosswind1944(void) {
     CHECK(maps.count == 10 && clouds.count == 4);
     for (NSString *map in maps) CheckCrosswindTerrain(map);
     for (NSString *name in clouds) {
-        NSURL *asset = FSURL(@"Textures/Clouds", name, @"rg8");
+        NSURL *asset = FSURL(@"textures/clouds", name, @"rg8");
         CHECK(asset && [NSData dataWithContentsOfURL:asset].length == 64 * 32 * 48 * 2);
     }
     LevelDef *both = LevelCreate(@{ @"environment": @{ @"terrain": @YES, @"model": @"Dordogne" } });
@@ -1634,7 +1677,7 @@ static void CheckMissionRuntime(void) {
 // The catalog lookups the UI relies on: English text, lists, formats, and the
 // key itself when nothing has it. (tools/validate_strings.py checks the files.)
 // The story front end's data: every briefing builds pages from the cast and
-// rooms in Story/, in the order storyDefaults lists, and a game can add a page kind.
+// rooms in story/, in the order storyDefaults lists, and a game can add a page kind.
 static void CheckStory(void) {
     StoryRoom *plainBoard = [StoryRoom roomWithJSON:@{ @"board": @{ @"style": @"blackboard" } } identifier:@"plain"];
     StoryRoom *legacyBoard = [StoryRoom roomWithJSON:@{ @"board": @{} } identifier:@"legacy"];
@@ -1643,9 +1686,9 @@ static void CheckStory(void) {
     CHECK(legacyBoard.boardStyle == StoryBoardStyleHolographic && unknownBoard.boardStyle == StoryBoardStyleHolographic);
     // The search path: the game's folder over the engine's resources.
     CHECK(FSGames().count >= 1 && [FSGames() containsObject:FSGame()]);
-    CHECK(FSURL(@"Data/Ships", @"wasp", @"json") && [FSURL(@"Data/Ships", @"wasp", @"json").path containsString:@"/Games/"]);
-    CHECK(FSURL(@"Strings", @"en", @"json") && !FSURL(@"Data/Ships", @"no-such-ship", @"json"));
-    NSDictionary *gameStrings = FSJSON(FSURL(@"Strings", @"en", @"json"))[@"strings"];
+    CHECK(FSURL(@"data/ships", @"wasp", @"json") && [FSURL(@"data/ships", @"wasp", @"json").path containsString:@"/games/"]);
+    CHECK(FSURL(@"strings", @"en", @"json") && !FSURL(@"data/ships", @"no-such-ship", @"json"));
+    NSDictionary *gameStrings = FSJSON(FSURL(@"strings", @"en", @"json"))[@"strings"];
     if (gameStrings[@"game.title"]) CHECK([L10n(@"game.title") isEqualToString:gameStrings[@"game.title"]]);   // the game's catalog wins
     CHECK([L10n(@"menu.quit") length] > 0 && ![L10n(@"menu.quit") isEqualToString:@"menu.quit"]);               // the engine's still there
     // Levels by name, and the campaign's order over them.
@@ -1723,8 +1766,8 @@ static void CheckGameChain(void) {
     CHECK([FSGameManifest(@"ZCheckMod")[@"base"] isEqualToString:saved]);
     FSSetGame(@"ZCheckMod");
     CHECK([FSGameChain() isEqualToArray:(@[ @"ZCheckMod", saved ])]);
-    CHECK([FSURL(@"Levels", @"check", @"json").path containsString:@"/ZCheckMod/"]);           // its own
-    CHECK([FSURL(@"Data/Ships", @"wasp", @"json").path containsString:saved]);               // the base's
+    CHECK([FSURL(@"levels", @"check", @"json").path containsString:@"/z-check-mod/"]);           // its own
+    CHECK([FSURL(@"data/ships", @"wasp", @"json").path containsString:FSGameDirectory(saved)]);               // the base's
     // A ship that names none of the durability or secondary fields flies as
     // every fighter did before ships carried their own.
     const ShipDef *plain = ShipDefNamed(@"zcheck-plain");
@@ -1749,8 +1792,8 @@ static void CheckGameChain(void) {
         CHECK(w->rounds == 6 && w->range == 1800 && w->maxSpeed == 600 && NEAR(w->damage, 0.8f, 1e-6f) && w->capitalDamage == 2);
         CHECK(w->life == 9 && w->fuse == 10);   // unnamed fields keep their defaults
     }
-    CHECK(FSURL(@"Strings", @"en", @"json") && FSURLsLayered(@"Strings", @"json").count >= 2); // and the engine's
-    NSArray<NSURL *> *levels = FSURLs(@"Levels", @"json");
+    CHECK(FSURL(@"strings", @"en", @"json") && FSURLsLayered(@"strings", @"json").count >= 2); // and the engine's
+    NSArray<NSURL *> *levels = FSURLs(@"levels", @"json");
     CHECK([[levels valueForKey:@"lastPathComponent"] containsObject:@"check.json"] && levels.count > 1);
     FSSetGame(saved);
     CHECK([FSGameChain() isEqualToArray:(@[ saved ])]);
@@ -1767,7 +1810,7 @@ static void CheckOtherGames(void) {
         if ([FSGameManifest(game)[@"mode"] isEqualToString:@"local"]) continue;
         FSSetGame(game);
         NSArray<NSURL *> *own = [NSBundle.mainBundle URLsForResourcesWithExtension:@"json"
-                                                                     subdirectory:[@"Games" stringByAppendingPathComponent:[game stringByAppendingPathComponent:@"Levels"]]];
+                                                                     subdirectory:[FSGameDirectory(game) stringByAppendingPathComponent:@"levels"]];
         CHECK(own.count > 0);
         for (NSURL *url in own) {
             LevelDef *level = LevelCreate(FSJSON(url));
@@ -1782,7 +1825,7 @@ static void CheckOtherGames(void) {
                                         [problems componentsJoinedByString:@"; "].UTF8String);
             CHECK(problems.count == 0);
         }
-        NSDictionary *campaign = FSJSON(FSURL(@"Campaign", @"campaign", @"json"));
+        NSDictionary *campaign = FSJSON(FSURL(@"campaign", @"campaign", @"json"));
         for (NSDictionary *entry in campaign[@"missions"])
             CHECK([[own valueForKey:@"lastPathComponent"] containsObject:[entry[@"level"] stringByAppendingPathExtension:@"json"]]);
     }
@@ -1865,7 +1908,7 @@ static void CheckScreenTrees(void) {
     // Every screen of every game is a tree of the one language: the flight
     // games' and Arcline's files all load without a fault.
     NSUInteger trees = 0;
-    for (NSString *folder in @[@"UI/screens", @"ArclineScreens"]) {
+    for (NSString *folder in @[@"ui/screens", @"arcline-screens"]) {
         NSURL *directory = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:folder].URLByResolvingSymlinksInPath;
         for (NSURL *url in [NSFileManager.defaultManager contentsOfDirectoryAtURL:directory includingPropertiesForKeys:nil
                                                                          options:0 error:NULL]) {
@@ -2146,7 +2189,7 @@ static void CheckScreenModels(void) {
     CHECK(!listPage.title && [listPage.readout isEqualToString:@"›  Escort\n›  Return"] && [listPage.counter isEqualToString:@"07 / 07"]);
     page.schematicAsset = @"corvette"; page.subsystem = @"Unlisted";
     MonitorModel *partPage = BriefingMonitorModel(page);
-    CHECK([partPage.schematic isEqualToString:@"Schematics/corvette-Unlisted"]);
+    CHECK([partPage.schematic isEqualToString:@"schematics/corvette-Unlisted"]);
     CHECK([partPage.legend isEqualToString:L10nFormat(@"briefing.target", @"UNLISTED")]);
     page.subsystem = nil;
     CHECK(!BriefingMonitorModel(page).schematic);
@@ -2291,7 +2334,10 @@ static void CheckInputButtonEdges(void) {
 
 int main(void) {
     @autoreleasepool {
+        // The bare test executable has no FSDefaultGame in its Info.plist.
+        FSSetGame(@"KestrelFrontier");
         CheckInputButtonEdges();
+        CheckHUDInterpreter();
         CheckStoreReceipt();
         CheckProgressSaves();
         CheckShop();

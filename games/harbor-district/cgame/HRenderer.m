@@ -1,0 +1,314 @@
+#import "Harbor.h"
+
+HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surface)(simd_float2)) {
+    simd_float2 nose = HForward(car.yaw);
+    simd_float2 tread = (simd_float2){-nose.y, nose.x} * (wheelWidth * 0.4f);
+    simd_float4 heights;
+    for (int i = 0; i < 4; i++) {
+        simd_float2 point = [car worldPoint:[car.model center:i].xz];
+        heights[i] = fmaxf(surface(point), fmaxf(surface(point - tread), surface(point + tread)));
+    }
+    float front = (heights[0] + heights[1]) / 2;
+    float rear = (heights[2] + heights[3]) / 2;
+    float track = [car.model center:1].x - [car.model center:0].x;
+    float rise = (heights[1] - heights[0] + heights[3] - heights[2]) / 2;
+    float pitch = atan2f(front - rear, car.model.wheelbase);
+    float roll = atan2f(rise * cosf(pitch), track);
+    simd_quatf heading = simd_quaternion(-car.yaw, (simd_float3){0,1,0});
+    simd_quatf slope = simd_mul(simd_quaternion(pitch, (simd_float3){1,0,0}),
+                                simd_quaternion(roll, (simd_float3){0,0,1}));
+    simd_float4x4 frame = simd_matrix4x4(simd_mul(heading, slope));
+    float height = rear + (front - rear) * car.model.rearOffset / car.model.wheelbase;
+    frame.columns[3] = (simd_float4){car.position.x, height, car.position.y, 1};
+    simd_float4 residual;
+    for (int i = 0; i < 4; i++) {
+        simd_float3 wheel = [car.model center:i];
+        simd_float4 ground = simd_mul(frame, (simd_float4){wheel.x,0,wheel.z,1});
+        residual[i] = (heights[i] - ground.y) / frame.columns[1].y;
+    }
+    return (HCarGround){frame, residual};
+}
+
+@interface HPersonView : NSObject
+@property(nonatomic, readonly) SCNNode *root;
+- (instancetype)initWithActor:(HPerson *)actor;
+- (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver dt:(float)dt;
+- (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
+@end
+
+@implementation HPersonView {
+    HSkinnedPerson *_skinned;
+}
+- (instancetype)initWithActor:(HPerson *)actor {
+    if ((self = [super init])) {
+        _root = [SCNNode node];
+        _skinned = [HSkinnedPerson make:actor.appearance];
+        if (_skinned) [_root addChildNode:_skinned.node];
+        _root.name = [@"Harbor:pedestrian:" stringByAppendingString:actor.identifier];
+    }
+    return self;
+}
+
+- (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver dt:(float)dt {
+    float facing = driver.side == HCarSideLeft ? M_PI_2 : -M_PI_2;
+    simd_float4x4 anchor = simd_matrix4x4(simd_quaternion(-facing, (simd_float3){0,1,0}));
+    HCarSample sample = driver.sample;
+    anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift, sample.offset.y, 1};
+    _root.simdTransform = simd_mul(body, anchor);
+    _root.hidden = NO;
+    [_skinned setVisible:YES];
+    NSString *take = driver.direction == HCarEntry ? HCarEntryTake(driver.side) : HCarExitTake(driver.side);
+    [_skinned apply:nil driverTake:take progress:driver.progress dt:dt];
+}
+
+- (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
+    _root.hidden = point == NULL;
+    if (point) {
+        _root.simdPosition = *point;
+        _root.simdEulerAngles = (simd_float3){0, -actor.yaw, 0};
+    }
+    [_skinned setVisible:point != NULL];
+    [_skinned apply:actor driverTake:nil progress:0 dt:dt];
+}
+@end
+
+@interface HVehicleView : NSObject
+@property(nonatomic, readonly) SCNNode *root;
+@property(nonatomic, readonly) HVehicleMounted *mounted;
+@property(nonatomic, readonly) HVehicleArt *art;
+@property(nonatomic, readonly) simd_float4x4 bodyPose;
+- (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art;
+- (void)selectLOD:(simd_float3)eye;
+- (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city;
+@end
+
+@implementation HVehicleView {
+    BOOL _distant, _hasContact;
+    simd_float2 _position;
+    float _yaw;
+    NSNumber *_deck;
+    simd_float4 _travel;
+}
+
+- (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art {
+    if ((self = [super init])) {
+        _root = [SCNNode node];
+        _art = art;
+        _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
+    }
+    return self;
+}
+
+- (simd_float4x4)bodyPose {
+    return _mounted.near.simdWorldTransform;
+}
+
+- (void)selectLOD:(simd_float3)eye {
+    float squared = simd_distance_squared(eye, _root.simdPosition);
+    BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
+    if (next == _distant) return;
+    _distant = next;
+    _mounted.near.hidden = next;
+    _mounted.far.hidden = !next;
+}
+
+- (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city {
+    if (actor.bus) [_art setOpening:actor.bus.opening forPanel:HVehiclePanelFrontRight on:_mounted];
+    NSNumber *deck = actor.travelHeight;
+    if (!_hasContact || !simd_equal(_position, actor.position) || _yaw != actor.yaw ||
+        (_deck != deck && ![_deck isEqualToNumber:deck])) {
+        HCarGround ground = HFitCarGround(actor, _art.wheelWidth, ^float(simd_float2 point) {
+            return [city surface:point from:deck];
+        });
+        _root.simdTransform = ground.pose;
+        _travel = ground.travel;
+        _position = actor.position;
+        _yaw = actor.yaw;
+        _deck = deck;
+        _hasContact = YES;
+    }
+    simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
+    _mounted.near.simdTransform = body;
+    _mounted.far.simdTransform = body;
+    [_mounted.wheels enumerateObjectsUsingBlock:^(SCNNode *wheel, NSUInteger i, BOOL *stop) {
+        simd_float4x4 hub = ride ? [ride wheel:i] : matrix_identity_float4x4;
+        if (!ride) hub.columns[3] = simd_make_float4([actor.model center:(int)i], 1);
+        hub.columns[3].y += self->_travel[i];
+        wheel.simdTransform = hub;
+    }];
+}
+@end
+
+@implementation HRenderer {
+    id<HCityPresentation> _district;
+    SCNNode *_moving;
+    HPersonView *_player;
+    NSMutableDictionary<NSString *, HPersonView *> *_people;
+    NSMutableDictionary<NSString *, HVehicleView *> *_vehicles;
+    HVehicleArtLibrary *_vehicleArt;
+    HPanelDebris *_debris;
+    __weak HVehicleView *_openDoor;
+    HVehiclePanel _openPanel;
+    HGuidance *_guidance;
+}
+
+- (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    if ((self = [super init])) {
+        _scene = scene;
+        _camera = camera;
+        _moving = [SCNNode node];
+        _player = [[HPersonView alloc] initWithActor:world.player];
+        _people = [NSMutableDictionary dictionary];
+        _vehicles = [NSMutableDictionary dictionary];
+        _vehicleArt = [HVehicleArtLibrary new];
+        _debris = [HPanelDebris new];
+        _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
+        if (!_district) return nil;
+        _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
+        [parent addChildNode:_moving];
+        [_moving addChildNode:_player.root];
+        for (HPerson *actor in world.npcs) [self addPerson:actor];
+        for (HCar *actor in world.cars) [self addCar:actor];
+        [self updateWorld:world dt:0 viewport:CGSizeZero];
+    }
+    return self;
+}
+
+- (void)addPerson:(HPerson *)actor {
+    HPersonView *model = [[HPersonView alloc] initWithActor:actor];
+    _people[actor.identifier] = model;
+    [_moving addChildNode:model.root];
+}
+
+- (void)addCar:(HCar *)actor {
+    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:[_vehicleArt required:actor.model]];
+    [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
+    _vehicles[actor.identifier] = model;
+    [_moving addChildNode:model.root];
+}
+
+- (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world {
+    simd_float3 boom = [_district fitCamera:frame.focus boom:frame.boom];
+    return frame.focus + boom * [world.city cameraScale:frame.focus boom:boom];
+}
+
+- (void)updateCamera:(HWorld *)world {
+    simd_float2 origin = world.player.position;
+    simd_float3 forward = {sinf(world.cameraYaw), 0, -cosf(world.cameraYaw)};
+    simd_float3 base = {origin.x, world.playerBase, origin.y};
+    simd_float3 desired, target;
+    float fov;
+    if (world.photoMode) {
+        float pitch = world.cameraPitch;
+        simd_float3 direction = forward * cosf(pitch) + (simd_float3){0, sinf(pitch), 0};
+        desired = base + (simd_float3){0, 1.62f, 0};
+        target = desired + direction;
+        fov = 53;
+    } else {
+        HarborCameraFrame frame = HarborFollowCameraFrame(world.followCamera, base, forward, world.cameraPitch);
+        desired = [self followEye:frame world:world];
+        target = frame.target;
+        fov = frame.fieldOfView;
+    }
+    [_guidance aimFrom:desired target:target floor:[world.city bed:desired.xz] fieldOfView:fov];
+}
+
+- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
+    [self updateWorld:world dt:dt viewport:viewport cameraPose:NULL];
+}
+
+- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
+    if (cameraPose) _camera.simdTransform = *cameraPose;
+    else [self updateCamera:world];
+    simd_float3 eye = _camera.simdPosition;
+    NSMutableArray<HPerson *> *actors = [NSMutableArray array];
+    NSMutableSet<NSString *> *actorIDs = [NSMutableSet set];
+    for (HPerson *actor in world.npcs) {
+        if (simd_distance_squared(eye.xz, actor.position) >= 80 * 80) continue;
+        [actors addObject:actor];
+        [actorIDs addObject:actor.identifier];
+    }
+    for (NSString *identifier in _people.allKeys) {
+        if ([actorIDs containsObject:identifier]) continue;
+        [_people[identifier].root removeFromParentNode];
+        [_people removeObjectForKey:identifier];
+    }
+    NSMutableArray<HCar *> *cars = [NSMutableArray array];
+    NSMutableSet<NSString *> *carIDs = [NSMutableSet set];
+    for (HCar *car in world.cars) {
+        if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
+        [cars addObject:car];
+        [carIDs addObject:car.identifier];
+    }
+    for (NSString *identifier in _vehicles.allKeys) {
+        if ([carIDs containsObject:identifier]) continue;
+        [_vehicles[identifier].root removeFromParentNode];
+        [_vehicles removeObjectForKey:identifier];
+    }
+    [_debris update:dt];
+    for (HCar *car in cars) {
+        if (!_vehicles[car.identifier]) [self addCar:car];
+        HVehicleView *vehicle = _vehicles[car.identifier];
+        [vehicle apply:car ride:[world.physics rideFor:car.identifier] city:world.city];
+        SCNNode *chassis = vehicle.root;
+        [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
+            [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
+        }];
+    }
+    for (HPerson *actor in actors) {
+        if (!_people[actor.identifier]) [self addPerson:actor];
+        simd_float3 point;
+        BOOL visible = [actor visibleFrom:eye height:^float{
+            return [world.city bed:actor.position];
+        } position:&point];
+        [_people[actor.identifier] apply:actor at:visible ? &point : NULL dt:dt];
+    }
+    HCarPose *driver = world.driverPose;
+    float opening = driver ? driver.sample.opening : 0;
+    HVehicleView *door = opening > 0 ? _vehicles[driver.identifier] : nil;
+    HVehiclePanel panel = driver.side == HCarSideLeft ? HVehiclePanelFrontLeft : HVehiclePanelFrontRight;
+    HVehicleView *previous = _openDoor;
+    if (previous && (door != previous || panel != _openPanel)) {
+        [previous.art setOpening:0 forPanel:_openPanel on:previous.mounted];
+    }
+    _openDoor = door;
+    _openPanel = panel;
+    [door.art setOpening:opening forPanel:panel on:door.mounted];
+
+    HVehicleView *driverVehicle = driver ? _vehicles[driver.identifier] : nil;
+    if (driverVehicle) {
+        [_player driveIn:driverVehicle.bodyPose pose:driver dt:dt];
+    } else {
+        simd_float3 point;
+        BOOL visible = !world.photoMode && [world.player visibleFrom:eye height:^float{
+            return world.playerBase + world.player.jumpHeight;
+        } position:&point];
+        [_player apply:world.player at:visible ? &point : NULL dt:dt];
+    }
+    simd_float3 actorPoint = {0}, zonePoint = {0};
+    BOOL hasActor = NO;
+    NSValue *zone = world.photoMode ? nil : world.targetZone;
+    if (!world.photoMode && world.targetID) {
+        for (HPerson *actor in world.npcs) {
+            if (actor.activity != HActivityOnFoot || ![actor.identifier isEqualToString:world.targetID]) continue;
+            simd_float2 p = actor.position;
+            actorPoint = (simd_float3){p.x, [world.city bed:p], p.y};
+            hasActor = YES;
+            break;
+        }
+    }
+    if (zone) {
+        simd_float2 p = HVec(zone);
+        zonePoint = (simd_float3){p.x, [world.city bed:p], p.y};
+    }
+    [_guidance updateMarkers:dt actor:actorPoint hasActor:hasActor zone:zonePoint hasZone:zone != nil];
+    NSMutableArray<NSValue *> *shadows = [NSMutableArray arrayWithCapacity:_vehicles.count];
+    for (HVehicleView *vehicle in _vehicles.allValues) {
+        HVehicleFloorPan floor = vehicle.art.floorPan;
+        [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
+    }
+    [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
+    for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
+}
+@end

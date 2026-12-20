@@ -1,11 +1,4 @@
-#import "LCFacade.h"
-#import "LCRollingShutter.h"
 #import "LCBuilding.h"
-#import "LCTextureCatalog.h"
-#import "LCPalette.h"
-#import "LCRandom.h"
-#import "LCMeshBuilder.h"
-#import "LCMath.h"
 
 static NSString *LCKindName(LCArchetype archetype) {
     switch (archetype) {
@@ -28,14 +21,8 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
     geo.materials = mats;
 }
 
-#import "LCLayout.h"
 
-/// Implemented by the SceneKit binding of the shared Swift mesh generator.
-@interface LCBuildingGenerator : NSObject
-+ (SCNNode *)nodeForLayout:(LCPhotoLayout)layout spec:(LCBuildingSpec *)spec
-                    podium:(LCTexture *)podium shaft:(LCTexture *)shaft
-                      side:(LCTexture *)side palette:(LCPalette *)palette;
-@end
+#import "../scene-kit/LCScene.h"
 
 @interface LCBuilding ()
 @property (nonatomic, readwrite, strong) SCNNode *node;
@@ -61,7 +48,6 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
     float _bandH;
     float _parapetH;
     BOOL _fireEscape;
-    BOOL _awning;
     BOOL _canopy;
     BOOL _water;
     BOOL _billboard;
@@ -76,6 +62,7 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
     float _podiumOut;
     float _podiumSide;
     LCBuildingSpec *_spec;
+    LCRegionalBuilding *_survey;
     LCRollingShutter *_garageShutter;
     LCPanel _garage;
 }
@@ -155,6 +142,37 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
         float x = lc_clampf(spec.garageX, -limit, limit);
         building->_garage = (LCPanel){x-width/2, x+width/2, 0, fminf(2.7f,storey-0.2f)};
     }
+    [building assemble];
+    return building;
+}
+
++ (instancetype)buildingWithSurvey:(LCRegionalBuilding *)survey
+                            catalog:(LCTextureCatalog *)catalog
+                            palette:(LCPalette *)palette {
+    if (survey.walls.count != 4 || survey.floors < 2) return nil;
+    for (LCBuildingWall *wall in survey.walls) {
+        if (wall.runs.count != 1) return nil;
+    }
+    LCBuilding *building = [LCBuilding new];
+    building->_survey = survey;
+    building->_catalog = catalog;
+    building->_palette = palette;
+    building->_rng = [[LCRandom alloc] initWithSeed:survey.seed ?: 1];
+    building.kindName = @"district";
+    building.width = survey.high.x - survey.low.x;
+    building.depth = survey.high.z - survey.low.z;
+    building->_groundH = survey.streetHeight;
+    building->_copies = 1;
+    building->_bandH = survey.top - survey.streetHeight;
+    LCPhotoTile *first = LCPhotoElevationTiles(survey,survey.walls.firstObject.runs.firstObject,
+                                               NSMakeRange(1,survey.floors-1)).firstObject;
+    building->_shaftTex = [catalog textureNamed:first.source.record.name];
+    if (survey.use == LCBuildingUseHotel || survey.style == LCBuildingStyleOffice) {
+        [building configureOfficeRoof];
+    } else {
+        [building configureTenementDetails];
+    }
+    [building finishProps];
     [building assemble];
     return building;
 }
@@ -261,9 +279,11 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
         _bandH = _shaftTex ? lc_clampf(self.width / _shaftTex.aspect, 7.f, 16.f) : 9.f;
     }
     self.depth = [_rng fBetween:8.4f and:14.5f];
+    [self configureTenementDetails];
+}
+
+- (void)configureTenementDetails {
     _parapetH = [_rng fBetween:0.7f and:1.15f];
-    _awning = (_podiumTex != nil && _podiumTex.role == LCTextureRoleShop
-               && ![_podiumTex hasFeatureKind:LCFeatureMarquee] && [_rng chance:0.6f]);
     _water = [_rng chance:0.62f];
     _billboard = [_rng chance:0.24f];
     _penthouse = [_rng chance:0.16f];
@@ -302,6 +322,10 @@ static void LCPaint(SCNGeometry *geo, SCNMaterial *material, int slots) {
         _bandH = bandH;
     }
     self.depth = [_rng fBetween:10.f and:16.f];
+    [self configureOfficeRoof];
+}
+
+- (void)configureOfficeRoof {
     _parapetH = [_rng fBetween:0.75f and:1.2f];
     _penthouse = [_rng chance:0.5f];
     _antenna = [_rng chance:0.6f];
@@ -708,18 +732,18 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
 
 - (void)assemble {
     BOOL shops = _podiumTex && _groundH > 0.5f && _bays > 0;
+    if (_survey) _podiumOut = 0;
     int rows = MAX(1, _podiumTex.rows);
     LCPhotoLayout layout = {
-        .width=self.width, .depth=self.depth, .ground=shops ? _groundH : 0,
+        .width=self.width, .depth=self.depth, .ground=(shops || _survey) ? _groundH : 0,
         .band=_bandH, .projection=_podiumOut, .parapet=_parapetH, .bays=shops ? _bays : 0,
         .copies=_copies, .firstRow=rows > 1 ? [_rng iBetween:0 and:rows-1] : 0, .garage=_garage
     };
-    layout.awning = _awning ? [_rng iBetween:0 and:(int)_palette.awnings.count - 1] : -1;
+    layout.seed = _rng.seed;
     float yTop = layout.ground + _copies*_bandH;
     _top = yTop;
     self.height = yTop;
-    self.node = [LCBuildingGenerator nodeForLayout:layout spec:_spec podium:_podiumTex
-                                            shaft:_shaftTex side:_sideTex palette:_palette];
+    self.node = LCScenePhotoLayout(layout,_spec,_survey,_catalog,_podiumTex,_shaftTex,_sideTex,_palette);
     self.node.name = self.kindName;
 
     // Trim and rooftop equipment mount on the finished building.

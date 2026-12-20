@@ -10,7 +10,7 @@ from prop_bake import Level, compile_visibility
 from prop_geometry import PREFABS, objects
 
 
-OUT = GAME/'Art/Waterfront'
+OUT = GAME/'art/waterfront'
 FINISHES = ('deck','post','cap')
 
 

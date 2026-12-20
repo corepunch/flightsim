@@ -1,4 +1,4 @@
-#import "LCSurface.h"
+#import "LCBuilding.h"
 
 SCNNode *LCSurfaceNode(NSData *vertices, NSData *indices, SCNMaterial *material, BOOL roofDetail) {
     NSUInteger count = vertices.length / sizeof(LCSurfaceVertex);

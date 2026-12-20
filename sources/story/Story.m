@@ -222,7 +222,7 @@ static NSArray<NSString *> *BriefingText(NSDictionary *json, NSString *key) {
 static NSDictionary *CampaignFile(void) {
     static NSDictionary *campaign;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ campaign = StoryFile(@"Campaign", @"campaign"); });
+    dispatch_once(&once, ^{ campaign = StoryFile(@"campaign", @"campaign"); });
     return campaign;
 }
 
@@ -350,7 +350,7 @@ NSUInteger CampaignIndexOfLevel(NSString *level) {
 static NSDictionary *CastFile(void) {
     static NSDictionary *cast;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ cast = StoryFile(@"Story", @"characters"); });
+    dispatch_once(&once, ^{ cast = StoryFile(@"story", @"characters"); });
     return cast;
 }
 
@@ -372,7 +372,7 @@ static NSDictionary<NSString *, StoryRoom *> *Rooms(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSMutableDictionary *all = [NSMutableDictionary dictionary];
-        NSDictionary *json = JSONObject(StoryFile(@"Story", @"rooms"), @"rooms");
+        NSDictionary *json = JSONObject(StoryFile(@"story", @"rooms"), @"rooms");
         for (NSString *identifier in json) all[identifier] = [StoryRoom roomWithJSON:JSONObject(json, identifier) identifier:identifier];
         rooms = all;
     });

@@ -55,27 +55,27 @@ qa=${2:?missing fixture directory}
 binary=${3:?missing unit check binary}
 # A bare executable's main bundle is its directory: give it the resources the
 # shared code reads.
-mkdir -p "$qa/Games"
-ln -s "$PWD/resources/strings" "$qa/Strings"
+mkdir -p "$qa/games"
+ln -s "$PWD/resources/strings" "$qa/strings"
 # The flight screen trees, and Arcline's beside them, for the language checks.
-ln -s "$PWD/resources/ui" "$qa/UI"
-ln -s "$PWD/games/arcline/Resources/UI/screens" "$qa/ArclineScreens"
+ln -s "$PWD/resources/ui" "$qa/ui"
+ln -s "$PWD/games/arcline/ui/screens" "$qa/arcline-screens"
 source tools/flight-packs.sh
 for game in ${(k)game_dirs}; do
-    ln -s "$PWD/${game_dirs[$game]}" "$qa/Games/$game"
+    ln -s "$PWD/${game_dirs[$game]}" "$qa/${game_dirs[$game]}"
 done
 # A game that builds on another (game.json "base"), for the search-path checks.
-mkdir -p "$qa/Games/ZCheckMod/Levels"
-print '{ "title": "Check", "base": "KestrelFrontier" }' > "$qa/Games/ZCheckMod/game.json"
-print '{ "name": "check", "title": "Check" }' > "$qa/Games/ZCheckMod/Levels/check.json"
-mkdir -p "$qa/Games/ZCheckMod/Data/Ships"
+mkdir -p "$qa/games/z-check-mod/levels"
+print '{ "title": "Check", "base": "KestrelFrontier" }' > "$qa/games/z-check-mod/game.json"
+print '{ "name": "check", "title": "Check" }' > "$qa/games/z-check-mod/levels/check.json"
+mkdir -p "$qa/games/z-check-mod/data/ships"
 print '{ "displayName": "Plain", "mesh": "Spitfire", "guns": [[0, 0, -3]], "nozzles": [[0, 0, 3, 0.5]] }' \
-    > "$qa/Games/ZCheckMod/Data/Ships/zcheck-plain.json"
+    > "$qa/games/z-check-mod/data/ships/zcheck-plain.json"
 print '{ "displayName": "Ion boat", "mesh": "Spitfire", "guns": [[0, 0, -3]], "nozzles": [[0, 0, 3, 0.5]], "systems": 0.4,
-  "gun": { "ion": true, "damage": 0.2 }, "aiGun": { "damage": 0.3 } }' > "$qa/Games/ZCheckMod/Data/Ships/zcheck-ionboat.json"
+  "gun": { "ion": true, "damage": 0.2 }, "aiGun": { "damage": 0.3 } }' > "$qa/games/z-check-mod/data/ships/zcheck-ionboat.json"
 print '{ "displayName": "Gunship", "mesh": "Spitfire", "guns": [[0, 0, -3]], "nozzles": [[0, 0, 3, 0.5]],
   "hull": 2.5, "shield": 0, "shieldRegen": 0.2,
   "secondary": { "name": "MISSILE", "short": "MSL", "projectile": "torpedo", "rounds": 6, "range": 1800,
-                 "maxSpeed": 600, "damage": 0.8, "capitalDamage": 2 } }' > "$qa/Games/ZCheckMod/Data/Ships/zcheck-gunship.json"
+                 "maxSpeed": 600, "damage": 0.8, "capitalDamage": 2 } }' > "$qa/games/z-check-mod/data/ships/zcheck-gunship.json"
 cp "$binary" "$qa/UnitChecks"
 exec "$qa/UnitChecks"

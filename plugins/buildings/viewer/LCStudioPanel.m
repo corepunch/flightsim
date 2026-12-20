@@ -1,4 +1,4 @@
-#import "LCStudioPanel.h"
+#import "AppDelegate.h"
 #import <errno.h>
 #import <math.h>
 
@@ -11,7 +11,7 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-// Names and order match LCDistrictPlan in LCDistrictPreview.swift.
+// Names and order match LCDistrictPlan in LCDistrictPreview.m.
 static const float kWidthMin = 8.f;
 static const float kWidthMax = 60.f;
 static const float kStoreyMin = 2.80f;

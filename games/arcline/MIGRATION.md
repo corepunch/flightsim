@@ -12,7 +12,7 @@ produced a particular distributed binary. The original build settings retain
 the display name `Arcline`, iOS app identifier `com.corepunch.arcline`,
 iOS minimum OS, Info.plist version/build, game data, and Bonjour service. The
 former IDE-only Catalyst bundle ID (`com.racing.app.desktop`) remains reserved;
-the Make entry points build iOS device and simulator apps only. There is no release or storefront change.
+the Make entry points build iOS and tvOS apps. There is no release or storefront change.
 
 ## Language
 
@@ -30,18 +30,20 @@ transaction IDs are preserved; Arcline does not offer real-money purchases.
 | --- | --- |
 | `sources/net/packet-core`: the Quake-style 30-bit sequence and ack envelope, its reliable and fragment flags, and the connectionless marker. Used by both native channels. | FlightSim's transport and fragmented authoritative snapshots, and Racing's Network.framework socket layer and relayed car poses. Their payloads, protocol versions, lobby discovery and sessions are **not** interchangeable. |
 | Repository, root build entry points and portable wire-envelope checks. | Racing's SceneKit vehicle suspension, tire/brake and ground interaction, and FlightSim's deterministic flight update, prediction and game module API. |
-| `sources/shared/screen-tree`: the screen layout language, its measurements and its solver. Every Arcline menu is a tree in `Resources/UI/screens`, drawn by `ScreenTreeView` with the colours of `Resources/UI/skin.json`. | The renderers: UIKit here, SpriteKit in FlightSim. Arcline's showroom, cards and HUD are the content of `View` nodes and stay its own. |
+| `sources/shared/screen-tree`: the screen layout language, its measurements and its solver. Every Arcline menu is a tree in `ui/screens`, drawn by `ScreenTreeView` with the colours of `ui/skin.json`. | The renderers: UIKit here, SpriteKit in FlightSim. Arcline's showroom, cards and HUD are the content of `View` nodes and stay its own. |
 
-Neither tree uses SyncKit. A shared SceneKit renderer is not a shared
-simulation: FlightSim keeps deterministic flight state outside SceneKit, and
-Racing uses local SceneKit car physics. Combining them should mean putting
-separate vehicle models behind shared interfaces, not sending car controls
-through the flight model or replacing one existing payload with the other.
+## Engine integration
 
-The imported Racing target is intentionally not a FlightSim `GameAPI` module.
-`GAME=arcline ./build.sh` is not supported. The regular flight app does not
-copy or present the standalone racing app or its assets. The racing app can
-build and ship in the same repository without changing the flight bundle.
+The shared [mobile entry point](../../sources/app/mainIOS.m) registers
+[ArclineMode](cgame/Arcline.m) through the game manifest and `ArclineRegister`.
+[LocalHost](../../sources/app/Host.m) supplies the SceneKit view and calls the
+mode before and after physics. Offline recording uses explicit sample times.
+The racing controller owns the HUD, virtual controls and pause state.
+`FSURL` loads the game’s audio, story and UI from `games/arcline/` in the bundle.
+
+Build with `make ios-simulator GAME=arcline` or `make tvos-simulator GAME=arcline`.
+The racing Make targets use the same engine build. The game’s packager retains
+the `Racing.app` path and bundle identifier used by existing install and archive tools.
 
 ## Next seams
 

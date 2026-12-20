@@ -2,4 +2,4 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-ARCHITECTURE = ROOT / "plugins/buildings/textures/architecture"
+ARCHITECTURE = ROOT / "plugins/buildings/textures"

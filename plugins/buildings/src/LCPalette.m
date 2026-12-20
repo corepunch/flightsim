@@ -1,5 +1,4 @@
-#import "LCPalette.h"
-#import "LCMath.h"
+#import "LCBuilding.h"
 
 static SCNMaterial *LCFlat(LCColor *color) {
     SCNMaterial *m = [SCNMaterial material];
@@ -101,19 +100,6 @@ static SCNMaterial *LCRepeatColor(float r, float g, float b, float amp, float bo
         _lampHead.emission.contents = [LCColor colorWithRed:1 green:0.86 blue:0.45 alpha:1];
         _lampHead.emission.intensity = 0.25f;
         _fallback = LCFlat([LCColor colorWithRed:0.60 green:0.56 blue:0.50 alpha:1]);
-
-        NSMutableArray *awnings = [NSMutableArray array];
-        float awningRGB[][3] = {
-            {0.55f, 0.12f, 0.11f}, {0.10f, 0.28f, 0.22f}, {0.12f, 0.18f, 0.40f},
-            {0.72f, 0.55f, 0.12f}, {0.32f, 0.10f, 0.16f}, {0.18f, 0.20f, 0.24f},
-        };
-        for (int i = 0; i < 6; i++) {
-            [awnings addObject:LCFlat([LCColor colorWithRed:awningRGB[i][0]
-                                                                green:awningRGB[i][1]
-                                                                 blue:awningRGB[i][2]
-                                                                alpha:1])];
-        }
-        _awnings = awnings;
 
         NSMutableArray *boards = [NSMutableArray array];
         float boardRGB[][3] = {

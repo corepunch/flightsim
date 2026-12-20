@@ -4,17 +4,18 @@
    Shared wall boundaries determine whether a face can have windows.
 2. Use [Elevation](../../plugins/city/tools/city/buildings/architecture.py) to classify usable runs,
    openings, arcades and room clearances. Keep these records in metres.
-3. Keep each complete upper front in [Facades](../../plugins/buildings/textures/facades).
-   Record window bounds in the manifest, with V measured from the bottom.
-   [LCPhotoRecord.plate](../../plugins/buildings/src/LCPlate.swift) projects the same
+3. Keep each complete upper front in [Facades](../../plugins/buildings/textures).
+   Record window bounds in [photo-records.json](../../plugins/buildings/art/building-sheets/photo-records.json), with V measured from the bottom.
+   [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) projects the same
    photo onto the wall and every recessed opening. Ship the photograph at 1024 px
    on its long edge. Keep its aspect ratio and normalized window bounds.
 4. Keep the [Harbor District sheets](FACADES.md#harbor-district-building-sheets)
-   for individual details such as dormers. Use [storefront photos](../../plugins/buildings/src/StorefrontPhoto.swift) at
-   street level, including unnamed bays. Use `facadePanel` for the remaining
-   wall. Map blind walls in metres with `blindUV` and `blindWallSlot`. Keep doors and passages
-   separate. Check all three detail levels for aligned windows and unstretched blank walls.
-5. From the game directory run `Tests/check.sh assets` for texture changes.
+   for individual details such as dormers. Use [storefront photos](../../plugins/buildings/src/LCStorefrontPhoto.m) at
+   street level, including unnamed bays. Keep doors, frames and lettering in
+   the complete photograph. Record the display rectangle for glass hits.
+   Check the same image and UV coverage at all three detail levels.
+   Reserve repeating wall materials for blind walls and foundations.
+5. From the game directory run `tests/check.sh assets` for texture changes.
    Follow the [group selection rules](AGENTS.md#harbor-district-iteration)
    for geometry or plan changes. [Rebuild the district](STREETS.md#rebuild-the-district)
    only on explicit request. For a requested visual review check pane alignment

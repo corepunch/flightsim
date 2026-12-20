@@ -12,7 +12,7 @@ from PIL import Image
 from prop_geometry import cross, dot, objects, PREFABS, sub
 from pack_street_props import GAME, cook
 
-OUT = GAME / 'Data/Foliage'
+OUT = GAME / 'data/foliage'
 BUDGET = {'tree':(120,48),'palm':(130,82)}
 # Same alpha test as the fragment modifier in BlockPlantRenderer.
 LEAF_ALPHA = ceil(.435*255)

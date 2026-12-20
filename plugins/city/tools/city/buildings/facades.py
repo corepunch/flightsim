@@ -4,7 +4,7 @@ import struct
 import numpy as np
 from shapely.geometry import Point
 
-from city.buildings.architecture import Style, entrance_layout
+from city.buildings.architecture import Style, entrance_layout, street_plan
 from city.buildings.premises import Premises, Profile, SurveyBuildings, shop_label, storefront
 from city.survey import STOREY_HEIGHT, Survey
 from city.buildings.roofs import roof, finish
@@ -52,13 +52,13 @@ class DistrictBuildings(SurveyBuildings):
         return SurveyBuildings.premises(plan,tags)
 
     def entrance(self,plan,tags):
-        # A single public office entrance can open into a glazed lobby.
+        # Keep the wider entrance to a single public office lobby.
         # Keep the surveyed layout for service, revolving and garage doors.
         entry = plan.door_tags.get(plan.entrance,{})
         if (not plan.shop and plan.style in (Style.OFFICE,Style.MODERN) and
                 len(plan.entrances)==1 and plan.width>=6 and not Survey.garage(tags) and
                 entry.get('entrance')!='service' and entrance_layout(entry) is None):
-            return self.lobby(plan,canopy=False)
+            return street_plan(plan,self.ground,lobby=True)
         return super().entrance(plan,tags)
 
     def volume(self,i,poly,h,minimum,y):

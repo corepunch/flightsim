@@ -9,20 +9,20 @@ import struct
 from PIL import Image, ImageChops, ImageStat
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--assets-only", action="store_true", help="Check art without generated city plans or windows")
+parser.add_argument("--assets-only", action="store_true", help="Check art without generated city plans")
 args = parser.parse_args()
 plugin = Path(__file__).resolve().parents[1]
-root = plugin.parents[1]/"games/harbor-district/Data"
-regions = [] if args.assets_only else [root/"Maps"/name for name in ("Smena",)]
+root = plugin.parents[1]/"games/harbor-district/data"
+regions = [] if args.assets_only else [root/"maps"/name for name in ("smena",)]
 for region in regions:
     plans = (region/"buildings.plan").read_bytes()
     magic, x, z, *sizes = struct.unpack_from('<4sii100I',plans)
     assert magic == b'VBP6' and (x,z) == (-500,-500)
     assert len(plans) == 412+sum(sizes) and sum(s>0 for s in sizes)>50
-architecture = root.parents[2]/'plugins/buildings/textures/architecture'
+architecture = root.parents[2]/'plugins/buildings/textures'
 assert not list(architecture.rglob('finishes.json'))
 # Loose photos stay in the texture cache. The project owns the calibrated sheets.
-assert not any((root.parent/'Art/Facades').rglob('*.png')), "Loose façade sources belong in the texture cache"
+assert not any((root.parent/'art/facades').rglob('*.png')), "Loose façade sources belong in the texture cache"
 tools = plugin/'tools/textures'
 packer = run_path(str(tools/'pack-building-facades.py'))
 sheets = packer['sheets']
@@ -127,6 +127,14 @@ for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024))
     bays.extend(records)
 assert len(signs)==32 and {'pharmacy','books','video','fast food','diner'}<=trades
 assert len(catalog['bays']) == len(bays)
+measured = json.loads((sheets/'photo-records.json').read_text())['textures']
+photos = {entry['file']:entry for entry in catalog['textures']}
+for entry in catalog['bays'] + catalog['panels']:
+    file = entry['name']+'.jpg'
+    assert file not in photos
+    photos[file] = dict(entry, file=file, role=entry.get('role', entry['kind']))
+for record in measured:
+    assert all(photos[record['file']][k] == v for k,v in record.items()), record['file']
 for row,bay in zip(bays,catalog['bays']):
     assert (row['file'],row['kind']) == (bay['name'],bay['kind'])
     width,height = bay['size']
@@ -142,23 +150,13 @@ for row,bay in zip(bays,catalog['bays']):
     else:
         assert bay['opening']==opening and 'glass' not in bay and 'aspect' not in bay, bay
 assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
-for region,name,cols,rows in [(architecture,"doors",4,4)] + [(r,"street-windows",16,32) for r in regions]:
-    with Image.open(region/(name+'.jpg')) as image:
-        w,h = image.width//cols,image.height//rows
-        assert image.size==(cols*w,rows*h)
-        used = set()
-        for y in range(rows):
-            for x in range(cols):
-                tile = image.crop((x*w,y*h,(x+1)*w,(y+1)*h))
-                if max(ImageStat.Stat(tile).stddev)>1:
-                    used.add((x,y))
-        if name=='doors':
-            assert len(used)==16
-        else:
-            # All home rooms are required. Commercial layouts depend on survey usage.
-            base = {(x,y) for x,y in used if x<8 and y<16}
-            assert {(x,y) for x in range(8) for y in range(4)} <= base
-            assert used == {(x+dx,y+dy) for x,y in base for dx in (0,8) for dy in (0,16)}
+with Image.open(architecture/'doors.jpg') as image:
+    w,h = image.width//4,image.height//4
+    assert image.size==(4*w,4*h)
+    for y in range(4):
+        for x in range(4):
+            tile = image.crop((x*w,y*h,(x+1)*w,(y+1)*h))
+            assert max(ImageStat.Stat(tile).stddev)>1, (x,y)
 print("PASS: building sheets, facade fits, street bays and doors.")
 if regions:
-    print("PASS: runtime facade plans and window cells.")
+    print("PASS: runtime facade plans.")

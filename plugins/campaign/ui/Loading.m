@@ -1,4 +1,4 @@
-#import "UI.h"
+#import "CampaignScreens.h"
 #import "Shared.h"
 #import "Audio.h"
 #import "Common.h"
@@ -60,7 +60,7 @@ static NSArray<NSString *> *Tips(InputGuide *guide) {
 // on screen and decodes it again the next time it is shown.
 - (SKTexture *)hangarTexture {
     if (!_hangarTexture) {
-        NSURL *hangar = FSURLWithFallbackExtension(@"Menu", @"loading", @"jpg", @"png");
+        NSURL *hangar = FSURLWithFallbackExtension(@"menu", @"loading", @"jpg", @"png");
         PlatformImage *image = hangar ? [[PlatformImage alloc] initWithContentsOfFile:hangar.path] : nil;
         if (image) _hangarTexture = [SKTexture textureWithImage:image];
     }

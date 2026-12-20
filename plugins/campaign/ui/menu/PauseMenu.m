@@ -1,4 +1,4 @@
-#import "UI.h"
+#import "ui/CampaignScreens.h"
 #import "Audio.h"
 
 static PauseCommand CommandFor(NSString *itemId) {

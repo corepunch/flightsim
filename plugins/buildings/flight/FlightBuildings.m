@@ -1,5 +1,4 @@
 #import "FlightBuildings.h"
-#import "../src/LCPlatform.h"
 #import "Shared.h"
 
 static void SetTerrainTexture(SCNMaterialProperty *slot, NSURL *image, SCNWrapMode wrap) {

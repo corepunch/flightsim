@@ -1,0 +1,66 @@
+#import "CityRender.h"
+
+static SCNMaterial *PlantMaterial(id image,BOOL foliage) {
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelLambert;
+    material.diffuse.contents = image;
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    material.diffuse.minificationFilter = SCNFilterModeLinear;
+    material.diffuse.magnificationFilter = SCNFilterModeLinear;
+    material.diffuse.maxAnisotropy = 4;
+    if (!foliage) return material;
+    material.doubleSided = YES;
+    material.blendMode = SCNBlendModeReplace;
+    material.writesToDepthBuffer = YES;
+    material.shaderModifiers = @{
+        SCNShaderModifierEntryPointGeometry:
+            @"#pragma varyings\n"
+            @"float3 foliageNormal;\n"
+            @"#pragma body\n"
+            @"out.foliageNormal = normalize((scn_node.normalTransform * float4(_geometry.normal, 0.0)).xyz);\n",
+        SCNShaderModifierEntryPointSurface:
+            @"#pragma body\n"
+            @"_surface.normal = normalize(in.foliageNormal);\n",
+        SCNShaderModifierEntryPointFragment:
+            @"#pragma opaque\n"
+            @"#pragma body\n"
+            @"if (_output.color.a < 0.435) { discard_fragment(); }\n"
+            @"_output.color.a = 1.0;\n",
+        SCNShaderModifierEntryPointLightingModel:
+            @"#pragma body\n"
+            @"float incidence = dot(_surface.normal, _light.direction);\n"
+            @"float wrapped = saturate((incidence + 0.45) / 1.45);\n"
+            @"float transmitted = 0.24 * saturate(-incidence);\n"
+            @"_lightingContribution.diffuse += (wrapped + transmitted) * _light.intensity.rgb;\n",
+    };
+    return material;
+}
+
+SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant) {
+    static NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *sets;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ sets = [NSMutableDictionary dictionary]; });
+    NSArray<SCNGeometry *> *models;
+    @synchronized (sets) {
+        models = sets[roots];
+        if (!models) {
+            SCNMaterial *bark = PlantMaterial(LCCityImage(roots,@"foliage/street-bark.jpg",0),NO);
+            bark.diffuse.wrapT = SCNWrapModeRepeat;
+            NSArray *species = @[@"tree",@"palm"];
+            NSArray *images = @[@"foliage/street-foliage.png",@"foliage/palm-frond.png"];
+            NSMutableArray *kit = [NSMutableArray arrayWithCapacity:6];
+            for (NSUInteger s=0;s<species.count;++s) {
+                SCNMaterial *leaves = PlantMaterial(LCCityImage(roots,images[s],0),YES);
+                for (NSUInteger i=0;i<3;++i) {
+                    NSString *path = [NSString stringWithFormat:@"foliage/%@%lu",species[s],(unsigned long)i];
+                    NSArray<SCNGeometry *> *levels = LCPropModels(roots,path,@{@0:bark,@1:leaves});
+                    levels[0].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:levels[1] worldSpaceDistance:28]];
+                    [kit addObject:levels[0]];
+                }
+            }
+            models = kit;
+            sets[roots] = models;
+        }
+    }
+    return models[variant%models.count];
+}

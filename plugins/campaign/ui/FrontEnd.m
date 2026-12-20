@@ -1,4 +1,4 @@
-#import "UI.h"
+#import "CampaignScreens.h"
 #import "Story.h"
 #import "Net.h"
 #import "Shared.h"
@@ -8,8 +8,19 @@
 
 typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampaign, FrontScreenBrowser, FrontScreenLAN, FrontScreenHangar };
 
+@interface FrontEnd : NSObject <UIExport>
+- (instancetype)initWithSize:(CGSize)size services:(id<UIImport>)services input:(Input *)input;
+@end
+
+id<UIExport> GetUIAPI(int version, id<UIImport> services, CGSize size, Input *input) {
+    if (version != UI_API_VERSION) return nil;
+    return [[FrontEnd alloc] initWithSize:size services:services input:input];
+}
+
 @implementation FrontEnd {
-    __weak id<UIServices> _services;
+    Loading *_loading;
+    PauseMenu *_pause;
+    __weak id<UIImport> _services;
     MainMenu *_mainMenu;
     Briefing *_briefing;
     HangarScene *_hangar;
@@ -29,18 +40,22 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
     BOOL _gameCenterResults;
 }
 
-- (instancetype)initWithSize:(CGSize)size services:(id<UIServices>)services {
+- (instancetype)initWithSize:(CGSize)size services:(id<UIImport>)services input:(Input *)input {
     if ((self = [super init])) {
         _services = services;
         atomic_init(&_retryShare, 0);
         _mainMenu = [[MainMenu alloc] initWithSize:size];
+        _pause = [[PauseMenu alloc] initWithSize:size];
+        _loading = [[Loading alloc] initWithSize:size];
+        _mainMenu.input = _pause.input = _loading.input = input;
+        [_loading showTitle:L10n(@"game.title") kicker:L10n(@"game.kicker") detail:L10n(@"game.unit")];
         _briefing = [[Briefing alloc] initWithSize:size];
         _hangar = [[HangarScene alloc] initWithSize:size];
         _browser = [[ServerBrowser alloc] initWithSize:size];
         _lanGame = [[LANGame alloc] initWithSize:size];
 #if TARGET_OS_IOS
         if ([FSGame() isEqualToString:@"KestrelFrontier"]) {
-            __weak id<UIServices> shareService = services;
+            __weak id<UIImport> shareService = services;
             _lanGame.invitePilot = ^{ [shareService shareInviteForRetry:NO completion:nil]; };
         }
 #endif
@@ -50,7 +65,12 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
 }
 
 - (NSUInteger)levelCount { return CampaignMissions().count; }
-- (void)setInput:(Input *)input { _input = input; _mainMenu.input = input; }
+- (SKScene<UILoading> *)loadingScreen { return _loading; }
+- (SKScene *)pauseScreenRemote:(BOOL)remote freeFlight:(BOOL)freeFlight {
+    [_pause showRemote:remote freeFlight:freeFlight];
+    return _pause;
+}
+- (PauseCommand)pauseFrame:(InputAction)actions { return [_pause handle:actions]; }
 
 - (SKScene *)currentScreen {
     switch (_screen) {
@@ -117,7 +137,7 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
 
 - (void)showHangarAfterDebrief:(BOOL)afterDebrief {
     _hangarAfterDebrief = afterDebrief;
-    __weak id<UIServices> services = _services;
+    __weak id<UIImport> services = _services;
     _hangar.buyCredits = nil;
     if ([_services hasHangarCreditPack]) {
         _hangar.buyCredits = ^(void (^completion)(NSInteger)) { [services buyHangarCredits:completion]; };
@@ -171,11 +191,20 @@ typedef NS_ENUM(NSInteger, FrontScreen) { FrontScreenMainMenu, FrontScreenCampai
 
 #pragma mark - Levels
 
-- (void)fillLoadingCard:(Loading *)card level:(NSUInteger)index {
+- (void)loadMatch:(LANMatchSettings)settings gameCenter:(BOOL)gameCenter {
+    [_loading showTitle:L10n(@"browser.dogfight") kicker:L10n(gameCenter ? @"menu.game_center" : @"browser.kicker")
+                 detail:LANMatchSummary(settings)];
+}
+
+- (void)loadLevel:(NSUInteger)index freeFlight:(NSString *)level {
+    if (level) {
+        [_loading showTitle:L10nExpand(LevelNamed(level)->title) kicker:L10n(@"menu.free_flight") detail:nil];
+        return;
+    }
     CampaignMission *mission = CampaignMissionAt(index);
     MissionBriefing *b = mission.briefing;
     NSString *detail = b.stardate ? L10nFormat(@"loading.location_stardate", b.location ?: @"", b.stardate) : b.location;
-    [card showTitle:mission.title kicker:L10nFormat(@"loading.mission_kicker", (unsigned long)index + 1) detail:detail];
+    [_loading showTitle:mission.title kicker:L10nFormat(@"loading.mission_kicker", (unsigned long)index + 1) detail:detail];
 }
 
 - (NSString *)bannerForLevel:(NSUInteger)index { return CampaignMissionAt(index).title.uppercaseString; }

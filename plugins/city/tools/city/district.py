@@ -6,7 +6,6 @@ import numpy as np
 import shapely as geo
 from shapely.ops import nearest_points, substring
 
-from city import ARCHITECTURE
 from city.buildings.facades import DistrictBuildings
 from city.buildings.garages import Bay, garage_bays
 from city.buildings.parcels import parcels, verify_footprints
@@ -291,7 +290,7 @@ def extend_pavement(walk, road, parks, footprints, limit=8.0):
 def cook(path,output):
     game = path.parent.parent
     title = json.loads((game/'game.json').read_text())['title']
-    fleet = json.loads((game/'Data/Vehicles/Lineup/fleet.json').read_text())
+    fleet = json.loads((game/'data/vehicles/lineup/fleet.json').read_text())
     plan = json.loads(path.read_text())
     if plan['version']!=2:
         raise ValueError('Unsupported district version')
@@ -321,5 +320,4 @@ def cook(path,output):
     layers = dict(poi=[],landuse=survey.landuse,water=[])
     compiler = DistrictBuildings(city,layers,[(g,t['highway']) for g,t in lines],survey,patches,bays=bays)
     compiler.compile(output,volumes)
-    compiler.atlas.bake(ARCHITECTURE/'panes.jpg',output/'street-windows.jpg')
     write_terrain(output,city,volumes,patches,ArcadePavement(compiler.arcades),ramps,sections.wear())

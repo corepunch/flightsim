@@ -13,7 +13,7 @@ static simd_float3 EnvironmentSunDirection(void) {
 
 static SCNNode *EnvironmentCloudVolume(LevelCloud *definition, LevelEnvironment environment, id<MTLDevice> device) {
     enum { Width = 64, SliceHeight = 32, Slices = 48, BytesPerTexel = 2 };
-    NSURL *asset = EnvironmentAsset(definition.image, @"Textures", @"rg8");
+    NSURL *asset = EnvironmentAsset(definition.image, @"textures", @"rg8");
     NSData *data = asset ? [NSData dataWithContentsOfURL:asset] : nil;
     if (data.length != Width * SliceHeight * Slices * BytesPerTexel) {
         NSLog(@"Cloud volume: missing or invalid atlas %@", definition.image);
@@ -23,7 +23,7 @@ static SCNNode *EnvironmentCloudVolume(LevelCloud *definition, LevelEnvironment 
     static id<MTLLibrary> library;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *url = [NSBundle.mainBundle URLForResource:@"CloudVolume" withExtension:@"metal" subdirectory:@"Shaders"];
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"CloudVolume" withExtension:@"metal" subdirectory:@"shaders"];
         NSString *source = url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil;
         NSError *error = nil;
         if (source) library = [device newLibraryWithSource:source options:nil error:&error];
@@ -72,7 +72,7 @@ static SCNNode *EnvironmentCloudVolume(LevelCloud *definition, LevelEnvironment 
 
 // A translucent cloud has depth and parallax while the sky panorama remains at infinity.
 static SCNNode *EnvironmentCloud(LevelCloud *definition) {
-    NSURL *image = EnvironmentAsset(definition.image, @"Textures", @"png");
+    NSURL *image = EnvironmentAsset(definition.image, @"textures", @"png");
     if (!image) return nil;
     SCNPlane *plane = [SCNPlane planeWithWidth:definition.size.x height:definition.size.y];
     SCNMaterial *material = plane.firstMaterial;
@@ -89,7 +89,7 @@ static SCNNode *EnvironmentCloud(LevelCloud *definition) {
 }
 
 static SCNNode *EnvironmentModel(NSString *name) {
-    NSURL *url = EnvironmentAsset(name, @"Models", @"scn");
+    NSURL *url = EnvironmentAsset(name, @"models", @"scn");
     SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:nil] : nil;
     SCNNode *node = [scene.rootNode clone];
     [node enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
@@ -113,7 +113,7 @@ static SCNNode *EnvironmentModel(NSString *name) {
     if (!definition.terrain && !definition.terrainMap.length && !definition.model.length) return nil;
     if (!(self = [super init])) return nil;
 
-    NSURL *url = EnvironmentAsset(definition.sky, @"Textures", @"jpg");
+    NSURL *url = EnvironmentAsset(definition.sky, @"textures", @"jpg");
     CGImageRef panorama = url ? SkyPanoramaCreateFromURL((__bridge CFURLRef)url) : NULL;
     PlatformImage *sky = panorama ? PlatformImageFromCGImage(panorama) : nil;
     if (panorama) CGImageRelease(panorama);

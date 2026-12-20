@@ -19,9 +19,9 @@ physics. It does not use a second car-physics model.
   host observation rejects the whole tick, not part of it. The resulting state
   carries the applied sequence and server-derived finish tick. This uses measured
   continuous track progress, not an input packet or a client finish time.
-- The portable boundary can be run with `sh Tools/authority-test.sh`. It tests rejection
+- The portable boundary can be run with `sh tools/authority-test.sh`. It tests rejection
   and observable state at both halves of a tick, not a duplicate simulation. The
-  Apple-only `sh Tools/authority-scenekit-probe.sh` uses a real
+  Apple-only `sh tools/authority-scenekit-probe.sh` uses a real
   `SCNPhysicsVehicle` in an offscreen `SCNRenderer`, checks the actual delegate ordering,
   uses the C boundary for control and pose submission, and verifies the vehicle
   moves. The probe has not been executed in Linux.

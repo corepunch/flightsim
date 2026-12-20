@@ -60,9 +60,9 @@
 	<string>Find friends and host dogfights over the same Wi-Fi network.</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>Fonts/Oxanium-Regular.ttf</string>
-		<string>Fonts/Oxanium-Medium.ttf</string>
-		<string>Fonts/Oxanium-Bold.ttf</string>
+		<string>fonts/Oxanium-Regular.ttf</string>
+		<string>fonts/Oxanium-Medium.ttf</string>
+		<string>fonts/Oxanium-Bold.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

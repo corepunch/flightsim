@@ -14,9 +14,9 @@ GAME = validator.GAME_DIRS["KestrelFrontier"]
 
 class ContinuityChecks(unittest.TestCase):
     def setUp(self):
-        self.entries = json.loads((GAME / "Campaign/campaign.json").read_text())["missions"]
-        self.rules = json.loads((GAME / "Story/continuity.json").read_text())
-        self.cast = json.loads((GAME / "Story/characters.json").read_text())["characters"]
+        self.entries = json.loads((GAME / "campaign/campaign.json").read_text())["missions"]
+        self.rules = json.loads((GAME / "story/continuity.json").read_text())
+        self.cast = json.loads((GAME / "story/characters.json").read_text())["characters"]
 
     def validate(self):
         validator.validate_continuity(self.entries, self.rules, self.cast)
@@ -25,7 +25,7 @@ class ContinuityChecks(unittest.TestCase):
         self.validate()
 
     def test_fleet_hulls_appear_in_campaign(self):
-        levels = [json.loads((GAME / "Levels" / f"{entry['level']}.json").read_text()) for entry in self.entries]
+        levels = [json.loads((GAME / "levels" / f"{entry['level']}.json").read_text()) for entry in self.entries]
         fighters = set()
         capitals = set()
         for level in levels:
@@ -34,10 +34,10 @@ class ContinuityChecks(unittest.TestCase):
             fighters.update(wave["ship"] for wave in level.get("waves", [])
                             if wave.get("arrival") or not wave.get("hold") or wave["id"] in spawned)
             capitals.update(entity["asset"] for entity in level.get("entities", []))
-        hulls = {json.loads((GAME / "Data/Ships" / f"{ship}.json").read_text())["mesh"]
+        hulls = {json.loads((GAME / "data/ships" / f"{ship}.json").read_text())["mesh"]
                  for ship in fighters}
         expected = {"Bob", "Dispatcher", "Executioner", "Insurgent", "Lighter", "Omen", "Pancake",
-                    "Spitfire", "Hangar/Frontier", "Hangar/Kite", "Hangar/Osprey"}
+                    "Spitfire", "hangar/Frontier", "hangar/Kite", "hangar/Osprey"}
         self.assertTrue(expected <= hulls, f"Missing campaign hulls: {expected - hulls}")
         self.assertIn("ImperialFreighter", capitals)
 

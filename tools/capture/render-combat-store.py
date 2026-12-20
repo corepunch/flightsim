@@ -244,7 +244,7 @@ def portrait_overlay(size, layout, text, locale="en-US", renderer=None, portrait
     width, height = size
     wide = width / height >= 1.9
     layer = Image.new("RGBA", size)
-    source = portrait_path or GAME / "Briefing" / f"{layout.asset}.webp"
+    source = portrait_path or GAME / "briefing" / f"{layout.asset}.webp"
     with Image.open(source) as art:
         portrait = art.convert("RGBA")
     portrait = portrait.crop(portrait.getchannel("A").getbbox())
@@ -326,7 +326,7 @@ def export_video(ffmpeg, backgrounds, output, copy, scratch):
                    f"volume=0.40,afade=t=in:st=0:d=0.1,afade=t=out:st={duration - .55}:d=0.55[music]")
     sounds.append("[music]")
     for index, (voice, delay) in enumerate(voices):
-        source = input_file(GAME / "Art/Radio/Trials/Processed" / f"{voice['clip']}.wav")
+        source = input_file(GAME / "art/radio/trials/processed" / f"{voice['clip']}.wav")
         filters.append(f"[{source}:a]atrim=start={voice['start']}:duration={voice['duration']},"
                        f"asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.035,"
                        f"afade=t=out:st={voice['duration'] - .045}:d=0.045,"
@@ -355,11 +355,9 @@ def compile_headline_renderer(locales, scratch):
     if not SYSTEM_HEADLINE_FONTS.keys() & set(locales):
         return None
     renderer = scratch / "render-headline"
-    modules = scratch / "modules"
-    subprocess.run(["swiftc", "-module-cache-path", str(modules),
-                    SCENES / "render-headline.swift", "-o", renderer], check=True)
-    if modules.exists():
-        shutil.rmtree(modules)
+    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-fmodules",
+                    SCENES / "render-headline.m", "-framework", "AppKit",
+                    "-framework", "ImageIO", "-framework", "CoreText", "-o", renderer], check=True)
     return renderer
 
 

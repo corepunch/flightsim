@@ -9,7 +9,6 @@ from PIL import ImageColor
 from city.survey import Survey
 from city.buildings.architecture import entrance_layout, street_plan
 from city.buildings.compiler import BuildingCompiler, is_hotel
-from city.buildings.storefronts import BAKERY, BOUTIQUE, BRICK, CAFE, SHOWROOM
 
 
 DINING = {'cafe','bar','pub','restaurant','fast_food','ice_cream'}
@@ -29,10 +28,6 @@ class Premises(IntEnum):
     HOTEL = 2
     BAKERY = 3
     SERVICES = 4
-
-    @property
-    def joinery(self):
-        return (BOUTIQUE,CAFE,SHOWROOM,BAKERY,BRICK)[self]
 
 
 def storefront(tags,*,retail=False):
@@ -157,27 +152,12 @@ class SurveyBuildings(BuildingCompiler):
         return groups
 
     def entrance(self,plan,tags):
-        rows = self.premises(plan,tags)
-        joinery = [kind for _,kind,_ in rows]
         entry = plan.door_tags.get(plan.entrance,{})
-        if (joinery==[Premises.HOTEL] and len(plan.entrances)==1 and
-                entry.get('entrance')!='service' and entrance_layout(entry) is None):
-            return self.lobby(plan,canopy=False)
-        # The nearest display may serve several doors. Only the entrance
-        # aligned with the tenant point takes its specific joinery.
-        doors = {}
-        if plan.entrances:
-            for point,t in tags['shops']:
-                offset = (np.array(point.coords[0])-plan.left)@plan.along
-                matches = [x for x,entry in plan.door_tags.items() if same_address(t,entry)]
-                if not matches:
-                    matches = [x for x in plan.entrances if abs(x-offset)<=plan.half_width(x,1.15)]
-                if len(matches)==1:
-                    doors.setdefault(matches[0],set()).add(premises(t))
-        finishes = {x:next(iter(kinds)).joinery for x,kinds in doors.items() if len(kinds)==1}
-        return street_plan(plan,self.ground,self.atlas,shop_doors=finishes,parking=Survey.garage(tags),
-                           joinery=tuple(kind.joinery for kind in joinery),
-                           boundaries=tuple(end for end,_,_ in rows))
+        if (plan.shop and len(plan.entrances)==1 and entry.get('entrance')!='service' and
+                entrance_layout(entry) is None and
+                [kind for _,kind,_ in self.premises(plan,tags)]==[Premises.HOTEL]):
+            return street_plan(plan,self.ground,lobby=True)
+        return super().entrance(plan,tags)
 
     @staticmethod
     def premises(plan,tags):
@@ -214,7 +194,7 @@ class SurveyBuildings(BuildingCompiler):
 
     def shop_records(self,fronts):
         self.counts['shop bays'] += len(fronts)
-        self.counts['shop signs'] += sum(bool(name) for _,_,name in fronts)
+        self.counts['named tenants'] += sum(bool(name) for _,_,name in fronts)
         data = bytearray()
         for end,kind,name in fronts:
             text = name[:60].encode('utf-8')

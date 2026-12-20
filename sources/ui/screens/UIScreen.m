@@ -23,7 +23,7 @@ static NSInteger AtlasColumn(ScreenIcon icon) { return icon >= 0 && icon < Atlas
 static SKTexture *IconTexture(ScreenIcon icon, IconState state) {
     static SKTexture *atlas;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ atlas = [SKTexture textureWithImageNamed:@"UI/icons/TitleBar.png"]; });
+    dispatch_once(&once, ^{ atlas = [SKTexture textureWithImageNamed:@"ui/icons/TitleBar.png"]; });
     CGRect tile = CGRectMake((CGFloat)AtlasColumn(icon) / AtlasIcons, (CGFloat)(IconStateCount - 1 - state) / IconStateCount,
                              1.0 / AtlasIcons, 1.0 / IconStateCount);
     return [SKTexture textureWithRect:tile inTexture:atlas];

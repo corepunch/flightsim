@@ -364,7 +364,7 @@ static PlatformImage *ExplosionTexture(void) {
     static PlatformImage *image;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *url = FSURL(@"Particles", @"explosion", @"png");
+        NSURL *url = FSURL(@"particles", @"explosion", @"png");
         CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
         CGImageRef atlas = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
         if (source) CFRelease(source);

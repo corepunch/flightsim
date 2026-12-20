@@ -57,9 +57,9 @@ plugins/
   vehicle/                   car physics, designs, meshes, garage builds, garage screens
   tracks/                    track definitions, paths, meshes, procedural scenery
 games/
-  kestrel-frontier/          packages: flight, space, mission, campaign; Game/ module
+  kestrel-frontier/          packages: flight, space, mission, campaign; game/ module
   crosswind-1944/            base KestrelFrontier; adds terrain
-  arcline/                   packages: vehicle, tracks; Game/ module (race rules, AI, economy)
+  arcline/                   packages: vehicle, tracks; game/ module (race rules, AI, economy)
 ```
 
 The products stay as they are: `KestrelFrontier.app` with the bundled flight games,

@@ -27,7 +27,7 @@ def check_photos():
             names.add(key)
             for field in ('file','kind','trades','sign'):
                 assert row.get(field,'')==cell[field], key
-            with Image.open(kit/'textures/architecture'/(key+'.jpg')) as image:
+            with Image.open(kit/'textures'/(key+'.jpg')) as image:
                 image.load()
                 w,h = image.size
             l,t,r,b = map(int,row['bounds'].split(':'))

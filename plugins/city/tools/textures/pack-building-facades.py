@@ -162,9 +162,26 @@ shared = [
 ]
 
 
+def photo_records(bays, panels):
+    # A packed image has one runtime record, including any measured studio marks.
+    measured = json.loads((sheets/'photo-records.json').read_text())['textures']
+    by_file = {entry['file']:entry for entry in measured}
+    assert len(by_file) == len(measured)
+    def fitted(entry):
+        record = by_file.pop(entry['name']+'.jpg', {})
+        if record:
+            record.pop('file')
+            if entry['kind'] != 'panel':
+                assert record.pop('role') == entry['kind']
+        return dict(entry, **record)
+    return [fitted(b) for b in bays], [fitted(p) for p in panels], list(by_file.values())
+
+
 def write_catalog(output, facades, bays, panels):
     # Keep one record per line so size and opening detail can be compared directly.
-    catalog = dict(facades=facades,bays=bays,panels=panels,shared=shared,choices=selections(facades))
+    bays, panels, textures = photo_records(bays, panels)
+    catalog = dict(facades=facades,bays=bays,panels=panels,shared=shared,choices=selections(facades),
+                   textures=textures)
     groups = []
     for key,entries in catalog.items():
         lines = ',\n'.join('    '+json.dumps(item) for item in entries)
@@ -177,7 +194,8 @@ def pack(output, source=None):
     facades = list(upper_floors(output))
     panels = list(wall_panels(output,source))
     bays = []
-    for name,cols,rows in [('street',2,4),('shops',4,8),('narrow',4,4),('wide',4,4)]:
+    for name,cols,rows in [('street',2,4),('shops',4,8),('narrow',4,4),('wide',4,4),
+                           ('fronts',4,2),('docks',2,2)]:
         for row,tile in split_sheet(name,cols,rows,records(sheets/(name+'.csv'))):
             entry = street_photo(tile,row,output)
             if row['trades']:

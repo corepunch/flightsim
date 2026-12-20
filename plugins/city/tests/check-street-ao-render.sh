@@ -7,5 +7,5 @@ trap 'rm -rf "$dir"' EXIT
 base="games/harbor-district"
 out="${1:-$dir}"
 mkdir -p "$out"
-bash "$base/Tests/build-review.sh" "$dir" StreetAOReview
+bash "$base/tests/build-review.sh" "$dir" StreetAOReview
 "$dir/review" "$out"

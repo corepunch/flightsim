@@ -1,4 +1,4 @@
-#import "LCFootprint.h"
+#import "LCBuilding.h"
 
 static void AddBuildingPolygon(LCSurface *mesh, const LCSurfaceVertex *vertices, NSUInteger count) {
     if (count < 3) return;

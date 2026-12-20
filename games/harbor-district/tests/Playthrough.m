@@ -1,0 +1,320 @@
+#import "Checks.h"
+
+static const float dt = 1.f/60;
+
+static HCar *Car(NSString *identifier, simd_float2 position, float yaw, float speed, int style) {
+    HCar *car = [[HCar alloc] initWithID:identifier position:position yaw:yaw style:style model:[HCarModel sedan]];
+    car.speed = speed;
+    return car;
+}
+
+static void Steps(HWorld *world, HarborInput input, int ticks) {
+    for (int i = 0; i < ticks; i++) [world tick:input dt:dt aspect:16.f/9];
+}
+
+static void PhysicsStep(HCarPhysics *physics, HCar *car, HPhysicsDriver *driver, HarborInput input) {
+    [physics step:@[car] dt:dt driver:driver street:nil gates:@[] controls:^BOOL(HCar *current, HCarControls *controls) {
+        *controls = [current drive:input dt:dt];
+        return YES;
+    }];
+}
+
+static void CheckCorner(void) {
+    HCarPhysics *physics = [HCarPhysics new];
+    HPhysicsDriver *driver = [HPhysicsDriver new];
+    driver.carID = @"sedan";
+    driver.seat = [HCarModel sedan].seat;
+    HCar *car = Car(@"sedan",0,0,21,0);
+    float slide = 0;
+    for (int i = 0; i < 90 && car.yaw < M_PI_2; i++) {
+        simd_float2 before = car.position-HForward(car.yaw)*car.model.rearOffset;
+        PhysicsStep(physics,car,driver,(HarborInput){.move={1,0},.gas=1});
+        simd_float2 nose = HForward(car.yaw);
+        slide = fmaxf(slide,simd_dot(car.position-nose*car.model.rearOffset-before,(simd_float2){nose.y,-nose.x})/dt);
+    }
+    float yaw = car.yaw;
+    HCheck(yaw >= M_PI_2 && car.position.x > 5 && -car.position.y < 16);
+    HCheck(slide > 0.6 && car.speed > 10);
+    for (int i = 0; i < 30; i++) PhysicsStep(physics,car,driver,(HarborInput){.gas=1});
+    HCheck(car.steering == 0 && fabsf(car.yaw-yaw) < 0.35);
+}
+
+static simd_float4x4 Suspension(HCarPhysics *physics, HCar *car, HarborInput input, int ticks) {
+    for (int i = 0; i < ticks; i++) PhysicsStep(physics,car,nil,input);
+    HCarRide *ride = [physics rideFor:car.identifier];
+    HCheck(ride);
+    for (int i = 0; i < 4; i++) HCheck(fabsf([ride wheel:i].columns[3].y-car.model.radius) < 0.01);
+    return ride.body;
+}
+
+static void CheckSuspension(void) {
+    HCarPhysics *physics = [HCarPhysics new];
+    HCar *car = Car(@"sedan",0,0,0,0);
+    simd_float4x4 launch = Suspension(physics,car,(HarborInput){.gas=1},40);
+    HCheck(car.speed > 6 && launch.columns[2].y < -0.02);
+    simd_float4x4 turn = Suspension(physics,car,(HarborInput){.move={1,0},.gas=1},24);
+    HCheck(car.yaw > 0 && turn.columns[0].y > 0.003);
+    simd_float4x4 brake = Suspension(physics,car,(HarborInput){.brake=1},24);
+    HCheck(car.speed > 0 && brake.columns[2].y > 0.02);
+    simd_float4x4 parked = Suspension(physics,car,(HarborInput){0},240);
+    HCheck(car.speed == 0 && fabsf(parked.columns[2].y) < 0.004 && fabsf(parked.columns[0].y) < 0.004);
+    simd_float4x4 reverse = Suspension(physics,car,(HarborInput){.brake=1},30);
+    HCheck(car.speed < -2 && reverse.columns[2].y > 0.005);
+}
+
+static NSData *DamageJSON(uint32_t damage) {
+    return [NSJSONSerialization dataWithJSONObject:@(damage) options:NSJSONWritingFragmentsAllowed error:nil];
+}
+
+static void CheckDamage(void) {
+    HCarModel *sedan = [HCarModel sedan];
+    simd_float2 nose = {0,-2.4}, head = {0,1};
+    uint32_t hood = HDamageStrike(0,(simd_float2){-0.8,-2.4},head,22,sedan);
+    HCheck(HDamageAt(hood,HDamageLeftFront) == 7 && HDamageHood(hood) == 6);
+    hood = HDamageStrike(hood,nose,head,22,sedan);
+    HCheck(HDamageAt(hood,HDamageNose) == 6 && HDamageHood(hood) == 6);
+    hood = HDamageStrike(hood,nose,head,5,sedan);
+    HCheck(HDamageHood(hood) == 6);
+    hood = HDamageStrike(hood,nose,head,12,sedan);
+    HCheck(HDamageHood(hood) == 7);
+
+    uint32_t damage = 0;
+    const simd_float2 points[] = {{0,-2.4},{-0.8,-2.4},{0.8,-2.4},{0,2.4},{-0.8,2.4},{0.8,2.4},
+                                  {-1,-0.4},{1,-0.4},{-1,0.6},{1,0.6}};
+    const HDamageZone zones[] = {HDamageNose,HDamageLeftFront,HDamageRightFront,HDamageTail,HDamageLeftRear,
+                                  HDamageRightRear,HDamageFrontLeftDoor,HDamageFrontRightDoor,HDamageRearLeftDoor,HDamageRearRightDoor};
+    for (int i = 0; i < 10; i++) {
+        simd_float2 normal = fabsf(points[i].y) > 2 ? head : (simd_float2){1,0};
+        damage = HDamageStrike(damage,points[i],normal,4.5,sedan);
+        HCheck(HDamageAt(damage,zones[i]) == 2 && zones[i] == i*3);
+        for (int hit = 0; hit < 2; hit++) damage = HDamageStrike(damage,points[i],normal,13,sedan);
+        HCheck(HDamageAt(damage,zones[i]) == 7);
+    }
+    HCheck(HDamageAt(damage,HDamageFrontLeftDoor) == 7 && HDamageHood(damage) == 7 && sizeof(damage) == 4);
+    NSData *bytes = DamageJSON(damage);
+    HCheck([[[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] isEqualToString:@"1073741823"]);
+    NSNumber *restored = [NSJSONSerialization JSONObjectWithData:bytes options:NSJSONReadingFragmentsAllowed error:nil];
+    HCheck(restored.unsignedIntValue == damage && HDamageRoof(restored.unsignedIntValue) == 0);
+    damage = HDamageStrikeRoof(damage,2);
+    HCheck(damage == restored.unsignedIntValue);
+    damage = HDamageStrikeRoof(damage,3);
+    HCheck(HDamageRoof(damage) == 1 && HDamageAt(damage,HDamageRearRightDoor) == 7);
+    for (int i = 0; i < 2; i++) damage = HDamageStrikeRoof(damage,10);
+    HCheck(damage == UINT32_MAX);
+    NSNumber *total = [NSJSONSerialization JSONObjectWithData:DamageJSON(damage) options:NSJSONReadingFragmentsAllowed error:nil];
+    HCheck(total.unsignedIntValue == damage);
+}
+
+static void CheckImpacts(void) {
+    CheckDamage();
+    HWorld *world = HTestWorld();
+    simd_float2 start = {-120,62};
+    world.player.position = start;
+    Steps(world,(HarborInput){0},1);
+    world.npcs = @[];
+    HCar *parked = Car(@"sedan",start,0,0,1);
+    simd_float2 lane = HForward(parked.yaw);
+    simd_float2 approach = start-lane*7;
+    HCar *driver = Car(@"kuruma",approach,parked.yaw,0,0);
+    world.cars = @[driver,parked];
+    [world.player enter:HActivityDriving vehicle:driver.identifier at:approach];
+    Steps(world,(HarborInput){.gas=1},72);
+    HCheck(simd_dot(parked.position-start,lane) > 1 && driver.speed > 1 && parked.speed > 1);
+
+    float span = 2*parked.model.halfSize.y;
+    void (^drive)(float,simd_float2) = ^(float yaw, simd_float2 offset) {
+        world.cars = @[Car(@"kuruma",start,yaw,14,0),Car(@"sedan",start+offset,0,0,1)];
+        [world.player enter:HActivityDriving vehicle:@"kuruma" at:start];
+    };
+    drive(0,(simd_float2){0,-span-0.1});
+    driver = world.cars[0];
+    parked = world.cars[1];
+    for (int i = 0; i < 4 && parked.speed <= 0; i++) Steps(world,(HarborInput){0},1);
+    uint32_t front = driver.damage, rear = parked.damage;
+    HCheck(HDamageAt(front,HDamageNose) >= 4 && HDamageAt(rear,HDamageTail) >= 4 && HDamageHood(rear) == 0);
+    HCheck(driver.speed > 5 && parked.speed > driver.speed);
+    HCheck(fabsf(1570*driver.speed+1450*parked.speed-1570*14) < 200);
+    float lift = 0;
+    for (int i = 0; i < 18; i++) {
+        Steps(world,(HarborInput){0},1);
+        HCarRide *ride = [world.physics rideFor:@"kuruma"];
+        HCheck(ride);
+        lift = fmaxf(lift,simd_mul(ride.body,(simd_float4){0,0,[HCarModel sedan].rearOffset,1}).y);
+    }
+    HCheck(lift > 0.025 && start.y-parked.position.y > 6.5);
+    Steps(world,(HarborInput){0},150);
+    HCheck(fabsf(driver.position.x-start.x) < 0.1 && driver.damage == front && parked.damage == rear);
+    HCheck(parked.speed == 0 && ![world.physics rideFor:@"sedan"]);
+
+    drive(0,(simd_float2){0,-span-0.02});
+    world.cars[0].speed = 2;
+    Steps(world,(HarborInput){0},8);
+    HCheck(world.cars[0].damage == 0 && world.cars[1].damage == 0);
+    HCheck(world.cars[0].speed > 0.3 && start.y-world.cars[1].position.y > span+0.06);
+    drive(0,(simd_float2){0,-span-0.1});
+    HCar *third = Car(@"third",start-(simd_float2){0,2*span+0.4},0,0,2);
+    world.cars = [world.cars arrayByAddingObject:third];
+    Steps(world,(HarborInput){0},6);
+    HCheck(third.speed > 2 && start.y-third.position.y > 2*span+0.4);
+
+    drive(0.06,(simd_float2){2.04,-1.8});
+    Steps(world,(HarborInput){0},16);
+    HCheck(world.cars[0].speed > 12 && start.y-world.cars[0].position.y > 3.2);
+    HCheck(![world.cars[0] overlaps:world.cars[1] margin:0]);
+    HCheck(world.cars[1].position.x > start.x+2.05);
+
+    drive(M_PI_2,(simd_float2){span/2+parked.model.halfSize.x+0.1,0.4});
+    world.cars[0].speed = 22;
+    Steps(world,(HarborInput){0},4);
+    HCheck(HDamageHood(world.cars[0].damage) == 6 && HDamageAt(world.cars[1].damage,HDamageFrontLeftDoor) == 7);
+    HCheck(HDamageAt(world.cars[1].damage,HDamageFrontRightDoor) == 0);
+
+    drive(0,(simd_float2){0,span+0.1});
+    HPatrol *route = [HPatrol new];
+    route.route = @[HBox(start+(simd_float2){0,20}),HBox(start-(simd_float2){0,40}),HBox(start+(simd_float2){40,0})];
+    route.speed = 12;
+    route.next = 1;
+    world.cars[0].speed = 3;
+    world.cars[1].speed = 12;
+    world.cars[1].patrol = route;
+    Steps(world,(HarborInput){0},4);
+    HCheck(world.cars[0].speed > 6 && world.cars[1].speed > 5);
+
+    simd_float2 crossing = start+(simd_float2){-0.65,-span-0.35};
+    float heading = 0.4-M_PI;
+    simd_float2 travel = HForward(heading);
+    HPatrol *path = [HPatrol new];
+    path.route = @[HBox(crossing-travel*10),HBox(crossing+travel*30),HBox(start+(simd_float2){20,0})];
+    path.speed = 6;
+    path.next = 1;
+    HCar *oncoming = Car(@"crossing",crossing,heading,3,1);
+    oncoming.patrol = path;
+    driver = Car(@"kuruma",start,0,5,0);
+    world.cars = @[driver,oncoming];
+    [world.player enter:HActivityDriving vehicle:driver.identifier at:start];
+    Steps(world,(HarborInput){0},90);
+    HCheck(fabsf(driver.speed) < 0.35 && [driver overlaps:oncoming margin:0.15]);
+    simd_float2 stopped = driver.position, forward = HForward(driver.yaw);
+    Steps(world,(HarborInput){.brake=1},60);
+    HCheck(simd_dot(stopped-driver.position,forward) > 1.5 && driver.speed < -2 && ![driver overlaps:oncoming margin:0]);
+    puts("PASS: parked car push, suspension lift, chain impacts, sideswipes and reversing clear of traffic.");
+}
+
+static void EnterCar(HWorld *world) {
+    Steps(world,(HarborInput){.interact=true},1);
+    HCheck(world.carTransition && !world.occupiedCar);
+    for (int i = 0; i < 420 && world.carTransition; i++) Steps(world,(HarborInput){0},1);
+    HCheck(!world.carTransition && world.occupiedCar);
+}
+
+static void ExitCar(HWorld *world) {
+    Steps(world,(HarborInput){.interact=true},1);
+    HCheck(world.carTransition && world.carTransition.direction == HCarExit);
+    for (int i = 0; i < 150 && world.carTransition; i++) Steps(world,(HarborInput){0},1);
+    HCheck(!world.occupiedCar && !world.carTransition);
+}
+
+static void DriveTo(HWorld *world, simd_float2 goal) {
+    for (int i = 0; i < 2400; i++) {
+        HCar *car = world.currentCar;
+        HCheck(car);
+        simd_float2 v = goal-car.position;
+        float distance = simd_length(v);
+        if (distance < 0.95 && fabsf(car.speed) < 1) return;
+        float error = HShortAngle(HBearing(v)-car.yaw);
+        BOOL reverse = fabsf(error) > 1.65;
+        float turn = reverse ? HShortAngle(error-M_PI) : error;
+        float speed = fminf(reverse ? 7 : 11,fmaxf(0.65,distance*1.6))*fmaxf(0.44,1-fabsf(turn)*0.45);
+        float steer = HClamp(turn*1.8,-1,1)*(reverse ? -1 : 1);
+        HarborInput input = {.move={steer,0}};
+        if (distance < 0.8) input.brake = car.speed > 1.05 ? 0.45 : 0;
+        else if (reverse) input.brake = HClamp((speed+car.speed)*0.65,0,1);
+        else {
+            input.gas = HClamp((speed-car.speed)*0.72,0,1);
+            input.brake = car.speed > speed+0.9 ? 0.28 : 0;
+        }
+        Steps(world,input,1);
+    }
+    NSCAssert(NO, @"Drive stalled near %g, %g",goal.x,goal.y);
+}
+
+static BOOL Arrival(HMissionLog *log, simd_float2 point, BOOL driving, float speed, BOOL rider, float time) {
+    NSSet *actors = rider ? [NSSet setWithObject:@"rider"] : [NSSet set];
+    return [log record:@"arrive" actor:nil position:point driving:driving speed:speed actors:actors time:time];
+}
+
+void HCheckPlaythrough(void) {
+    CheckCorner();
+    CheckSuspension();
+    CheckImpacts();
+    HWorld *world = HTestWorld();
+    HCheck(!world.missions.mission);
+    simd_float2 start = {-120,62}, stop = {-120,52}, drop = {-120,45};
+    world.cars = @[Car(@"parked-0",start,0,0,1)];
+    world.player.position = start+(simd_float2){-2,0};
+    HPerson *rider = [[HPerson alloc] initWithID:@"rider" position:start+(simd_float2){-3,0} yaw:0 appearance:@"local"];
+    world.npcs = @[rider];
+    NSData *trip = [@"[{\"id\":\"trip\",\"title\":\"Trip\",\"steps\":["
+        "{\"kind\":\"drive\",\"target\":\"parked-0\",\"objective\":\"Get in\",\"boardOnComplete\":\"rider\"},"
+        "{\"kind\":\"arrive\",\"objective\":\"Stop\",\"zone\":[-120.0,52],\"radius\":2,\"requireVehicle\":true,\"requirePassenger\":\"rider\",\"stop\":true},"
+        "{\"kind\":\"arrive\",\"objective\":\"Drop off\",\"showPrompt\":true,\"zone\":[-120.0,45],\"radius\":2,\"requireVehicle\":true,\"requirePassenger\":\"rider\",\"dropOnComplete\":\"rider\",\"stop\":true}]}]"
+        dataUsingEncoding:NSUTF8StringEncoding];
+    HCheck([world installQuestPack:trip error:nil]);
+    EnterCar(world);
+    HCheck([world.occupiedCar isEqual:@"parked-0"] && [world.ridersInCurrentCar isEqualToSet:[NSSet setWithObject:@"rider"]]);
+    HCheck(world.player.gait == HGaitIdle);
+    DriveTo(world,stop);
+    HCheck(simd_equal(rider.position,world.player.position) && rider.gait == HGaitIdle);
+    HCheck(world.missions.stepIndex == 2);
+    DriveTo(world,drop);
+    HCheck(!world.missions.mission && rider.activity == HActivityOnFoot);
+    ExitCar(world);
+    HCheck(![world.physics rideFor:@"parked-0"]);
+    Steps(world,(HarborInput){.togglePhoto=true},1);
+    HCheck(world.photoMode);
+    HCheck([world tick:(HarborInput){.shutter=true} dt:dt aspect:16.f/9].photoTaken);
+    Steps(world,(HarborInput){.togglePhoto=true},1);
+    EnterCar(world);
+    HCheck([world.occupiedCar isEqual:@"parked-0"]);
+    ExitCar(world);
+
+    NSArray *definitions = HDecodeMissions(trip,[NSSet setWithObject:@"rider"],[NSSet setWithObject:@"parked-0"],NO,nil);
+    HCheck(definitions);
+    HMissionLog *log = [[HMissionLog alloc] initWithDefinitions:definitions];
+    HCheck(![log promptAt:0]);
+    HCheck(![log record:@"drive" actor:@"sedan" position:0 driving:YES speed:0 actors:nil time:1]);
+    HCheck([log record:@"drive" actor:@"parked-0" position:0 driving:YES speed:0 actors:nil time:2]);
+    HCheck(!Arrival(log,stop,YES,14,YES,3));
+    HCheck(!Arrival(log,stop,YES,0,NO,4));
+    HCheck(!Arrival(log,stop,NO,0,YES,5));
+    HCheck(![log promptAt:5]);
+    HCheck(Arrival(log,stop,YES,0,YES,6));
+    HCheck([[log promptAt:6] isEqual:log.step[@"objective"]] && [log promptAt:9.9]);
+    HCheck(![log promptAt:10] && log.stepIndex == 2);
+    HCheck(Arrival(log,drop,YES,0,YES,9));
+    HCheck(![log promptAt:9]);
+
+    HWorld *photoWorld = HTestWorld();
+    simd_float2 target = {-120,55};
+    HPerson *misty = [[HPerson alloc] initWithID:@"misty" position:target yaw:0 appearance:@"woman"];
+    photoWorld.npcs = @[misty];
+    NSData *photo = [@"[{\"id\":\"photo\",\"title\":\"Photo\",\"steps\":[{\"kind\":\"photo\",\"target\":\"misty\",\"objective\":\"Frame Misty\"}]}]" dataUsingEncoding:NSUTF8StringEncoding];
+    HCheck([photoWorld installQuestPack:photo error:nil]);
+    HCheck(![photoWorld installQuestPack:photo error:nil]);
+    HCheck([photoWorld.missions.mission[@"id"] isEqual:@"photo"]);
+    photoWorld.player.position = 0;
+    Steps(photoWorld,(HarborInput){0},1);
+    HCheck(photoWorld.target && simd_equal(HVec(photoWorld.target),target));
+    photoWorld.player.position = start;
+    photoWorld.photoMode = YES;
+    photoWorld.cameraYaw = HBearing(misty.position-photoWorld.player.position);
+    HCheck([[photoWorld photoTargets:16.f/9] containsObject:@"misty"]);
+    photoWorld.cameraYaw += M_PI;
+    HCheck(![[photoWorld photoTargets:16.f/9] containsObject:@"misty"]);
+    Steps(photoWorld,(HarborInput){.shutter=true},1);
+    HCheck(photoWorld.missions.mission);
+    photoWorld.cameraYaw -= M_PI;
+    Steps(photoWorld,(HarborInput){.shutter=true},1);
+    HCheck(!photoWorld.missions.mission);
+    puts("PASS: free roam, passenger stops, re-entry and photo quest.");
+}

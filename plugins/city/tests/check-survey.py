@@ -10,36 +10,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import prepare_cities as survey
 
 GAME = survey.ROOT / "games/harbor-district"
-PLAN = GAME / "Maps/Smena.json"
+PLAN = GAME / "maps/Smena.json"
 
 
 class SurveyChecks(unittest.TestCase):
     def test_environment_images(self):
         self.assertEqual(survey.plans(GAME), [PLAN])
-        images = [(f"Maps/{PLAN.stem}/{name}", 1024, 1024) for name in ("radar.jpg", "landcover.png")]
+        images = [(f"maps/{PLAN.stem.lower()}/{name}", 1024, 1024) for name in ("radar.jpg", "landcover.png")]
         for name, width, height in images + [
-                ("StreetBlock/fractures.png", 256, 256),
-                ("StreetBlock/pavement.jpg", 256, 128),
-                ("StreetBlock/paving-stones.jpg", 256, 256),
-                ("Coast/trail.png", 64, 256),
-                ("Coast/grass.jpg", 256, 256),
-                ("Coast/sky.jpg", 2048, 512)]:
+                ("street-block/fractures.png", 256, 256),
+                ("street-block/pavement.jpg", 256, 128),
+                ("street-block/paving-stones.jpg", 256, 256),
+                ("coast/trail.png", 64, 256),
+                ("coast/grass.jpg", 256, 256),
+                ("coast/sky.jpg", 2048, 512)]:
             with self.subTest(name=name):
                 info = subprocess.check_output(
-                    ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(GAME / "Data" / name)], text=True)
+                    ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(GAME / "data" / name)], text=True)
                 properties = {line.strip() for line in info.splitlines()}
                 self.assertIn(f"pixelWidth: {width}", properties)
                 self.assertIn(f"pixelHeight: {height}", properties)
 
     def test_district_dependencies(self):
         recipe = survey.inputs(PLAN)
-        for entry in ("Maps/Smena.json", "game.json", "Data/Vehicles/Lineup/fleet.json"):
+        for entry in ("maps/Smena.json", "game.json", "data/vehicles/lineup/fleet.json"):
             self.assertIn("games/harbor-district/"+entry, recipe)
         for entry in ("district.py", "traffic/routes.py", "traffic/rail.py"):
             self.assertIn("plugins/city/tools/city/"+entry, recipe)
-        self.assertIn("plugins/buildings/textures/architecture/panes.jpg", recipe)
-        self.assertNotIn("plugins/buildings/textures/architecture/catalog.json", recipe)
-        self.assertNotIn("plugins/buildings/textures/architecture/shop-signs.jpg", recipe)
+        self.assertNotIn("plugins/buildings/textures/panes.jpg", recipe)
+        self.assertNotIn("plugins/buildings/textures/catalog.json", recipe)
+        self.assertNotIn("plugins/buildings/textures/shop-signs.jpg", recipe)
         with patch.object(survey, "digest", return_value="changed"):
             self.assertNotEqual(recipe, survey.inputs(PLAN))
 
@@ -65,7 +65,7 @@ class SurveyChecks(unittest.TestCase):
         survey.BUILD.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=survey.BUILD) as folder:
             cache = Path(folder)
-            district = cache / "Smena"
+            district = cache / "smena"
             chart = district / "radar.jpg"
             with patch.object(survey.subprocess, "run", side_effect=cook) as run:
                 survey.prepare(PLAN, district, cache)

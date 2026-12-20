@@ -56,45 +56,41 @@ mission_game := $(wildcard sources/mission/*.m)
 terrain_engine := $(buildings)/flight/FlightBuildings.m
 CORE_SOURCES := $(filter-out $(flight_engine) $(campaign_engine) $(mission_game),$(wildcard sources/*/*.m sources/ui/*/*.m sources/shared/*.c))
 ENGINE_SOURCES := $(CORE_SOURCES) $(foreach p,$(PACKAGES),$($(p)_engine)) \
-    $(wildcard $(addsuffix /Native/*.m,$(GAME_DIRS)))
+    $(foreach d,$(GAME_DIRS),$(wildcard $(d)/cgame/*.m $(d)/cgame/*/*.m $(d)/cgame/*/*/*.m))
 MODULE_SOURCES := $(foreach p,$(PACKAGES),$($(p)_game))
 CAMPAIGN_FRAMEWORKS := $(if $(filter campaign,$(PACKAGES)),GameKit StoreKit)
 PACKAGE_INCLUDES := $(addprefix -Iplugins/,$(PACKAGES))
 # Every game with a module, and the game whose module a game runs (its own, else its base's).
 MODULE_GAMES := $(call checked,$(call resolve,modules,$(GAME_ID)))
-game_flags = -Isources/shared -Isources/mission $(PACKAGE_INCLUDES) -I$(call game_dir,$(1))/Game
+game_flags = -Isources/shared -Isources/mission $(PACKAGE_INCLUDES) -I$(call game_dir,$(1))/game
 MODULE_FLAGS := -Isources/shared -Isources/mission $(PACKAGE_INCLUDES)
 
-ENGINE_FLAGS := -Isources/shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES) $(if $(filter HarborDistrict,$(GAME_ID)),-I$(NATIVE)/games)
+ENGINE_FLAGS := -Isources/shared $(addprefix -I,$(ENGINE_DIRS)) $(PACKAGE_INCLUDES)
 ENGINE_PCH := $(NATIVE)/engine.pch
-ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameController $(CAMPAIGN_FRAMEWORKS)
+ENGINE_FRAMEWORKS := Cocoa SceneKit SpriteKit Metal MetalKit CoreGraphics CoreText QuartzCore IOKit Carbon ImageIO AVFoundation CoreMedia CoreVideo GameController $(CAMPAIGN_FRAMEWORKS) $(if $(filter city,$(PACKAGES)),Accelerate)
 REGISTRATION := $(NATIVE)/Packages.m
 ENGINE_OBJECTS := $(addprefix $(NATIVE)/engine/,$(addsuffix .o,$(ENGINE_SOURCES) $(call package_engine_sources,$(PACKAGES)))) \
 	$(NATIVE)/engine/Packages.m.o
 MODULE_OBJECTS := $(addprefix $(NATIVE)/module/,$(addsuffix .o,$(MODULE_SOURCES) $(call package_game_sources,$(PACKAGES))))
-game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard $(call game_dir,$(1))/Game/*.m)))
+game_objects = $(addprefix $(NATIVE)/games/$(1)/,$(addsuffix .o,$(wildcard $(call game_dir,$(1))/game/*.m)))
 GAME_OBJECTS := $(foreach g,$(MODULE_GAMES),$(call game_objects,$(g)))
 # Keep the prefix header and its dependency file tied to the source directory.
 game_pch = $(NATIVE)/games/$(notdir $(call game_dir,$(1))).pch
 GAME_PCHS := $(foreach g,$(MODULE_GAMES),$(call game_pch,$(g)))
-swift_dirs = $(patsubst %/,%,$(wildcard $(call game_dir,$(1))/Swift $(call game_dir,$(1))/Swift/*/)) $(if $(wildcard $(call game_dir,$(1))/Swift),$(foreach p,$(PACKAGES),$($(p)_swift_dirs)))
-swift_sources = $(wildcard $(addsuffix /*.swift,$(call swift_dirs,$(1))))
-swift_headers = $(wildcard $(addsuffix /*.h,$(call swift_dirs,$(1)))) $(foreach p,$(PACKAGES),$($(p)_swift_headers))
-swift_inputs = $(call swift_sources,$(1)) $(call swift_dirs,$(1)) $(call swift_headers,$(1)) \
-    $(foreach p,$(PACKAGES),$(wildcard plugins/$(p)/*.mk)) $(MANIFESTS) sources/shared/Shared.h sources/world/World.h
-swift_bridge = $(if $(wildcard $(call game_dir,$(1))/Swift/GameBridge.h),-import-objc-header $(call game_dir,$(1))/Swift/GameBridge.h)
-MAC_SWIFT_OBJECT := $(if $(call swift_sources,$(GAME_ID)),$(NATIVE)/games/lib$(GAME_ID).a)
-MAC_SWIFT_HEADER := $(if $(call swift_sources,$(GAME_ID)),$(NATIVE)/games/$(GAME_ID)-Swift.h)
-MAC_SWIFT := xcrun --sdk macosx swiftc -sdk "$(shell xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos13.0
 MAC_LAUNCHER := $(if $(filter HarborDistrict,$(GAME_ID)),$(NATIVE)/LaunchHarborDistrict)
 
 .PHONY: all FORCE
+ifeq ($(GAME_ID),Arcline)
+# Arcline's UIKit interface supports iOS and tvOS.
+all: ios-simulator
+else
 all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(MAC_LAUNCHER)
+endif
 
 # Reuse objects only while the selected compiler and SDK match.
 $(TOOLCHAIN): FORCE
 	@mkdir -p "$(@D)"
-	@{ clang --version && xcrun --show-sdk-path $(if $(MAC_SWIFT_OBJECT),&& swiftc --version 2>&1); } > "$@.tmp"
+	@{ clang --version && xcrun --show-sdk-path; } > "$@.tmp"
 	@if cmp -s "$@.tmp" "$@"; then rm "$@.tmp"; else mv "$@.tmp" "$@"; fi
 
 # Rewritten only when the resolved packages change.
@@ -102,26 +98,13 @@ $(REGISTRATION): FORCE
 	@tools/packages.py register "$@" $(GAMES)
 
 # Source directories also trigger relinking when a file or directory is removed.
-$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) sources sources/shared $(ENGINE_DIRS) $(UI_DIRS) plugins $(MANIFESTS) Makefile
+$(NATIVE)/KestrelFrontier: $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) sources sources/shared $(ENGINE_DIRS) $(UI_DIRS) plugins $(MANIFESTS) Makefile
 	@printf '  Linking %s\n' '$(@F)'
-	@$(if $(MAC_SWIFT_OBJECT),$(MAC_SWIFT),clang $(COMMON_FLAGS)) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_SWIFT_OBJECT) $(MAC_BUILDINGS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
-	@mv "$@.tmp" "$@"
-
-# Keep the module intact for Swift dependency tracking. The driver batches
-# changed files, then archives exactly the current source list for the linker.
-$(NATIVE)/games/lib$(GAME_ID).a: $(call swift_inputs,$(GAME_ID)) Makefile tools/swift-output-map.py $(TOOLCHAIN) $(if $(wildcard $(MAC_SWIFT_HEADER)),,FORCE)
-	@printf '  Compiling Swift game %s\n' '$(GAME_ID)'
-	@python3 tools/swift-output-map.py "$(@D)/Swift" $(call swift_sources,$(GAME_ID))
-	@$(MAC_SWIFT) -module-cache-path "$(NATIVE)/ModuleCache" -O -parse-as-library -module-name $(GAME_ID) \
-		-incremental -enable-batch-mode -j 8 -emit-dependencies -output-file-map "$(@D)/Swift/outputs.json" \
-		$(call swift_bridge,$(GAME_ID)) -emit-module-path "$(@D)/$(GAME_ID).swiftmodule" \
-		-emit-objc-header-path "$(MAC_SWIFT_HEADER)" -emit-library -static $(call swift_sources,$(GAME_ID)) -o "$@.tmp"
+	@clang $(COMMON_FLAGS) $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(GAME_OBJECTS) $(MAC_BUILDINGS) $(addprefix -framework ,$(ENGINE_FRAMEWORKS)) -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 
 ifeq ($(GAME_ID),HarborDistrict)
-$(NATIVE)/engine/games/harbor-district/Native/HarborMode.m.o: $(MAC_SWIFT_OBJECT)
-
-$(MAC_LAUNCHER): games/harbor-district/Tools/LaunchHarborDistrict.m Makefile $(TOOLCHAIN)
+$(MAC_LAUNCHER): games/harbor-district/tools/LaunchHarborDistrict.m Makefile $(TOOLCHAIN)
 	@printf '  Linking %s\n' '$(@F)'
 	@clang $(COMMON_FLAGS) -framework Cocoa "$<" -o "$@.tmp"
 	@mv "$@.tmp" "$@"
@@ -155,9 +138,9 @@ $(NATIVE)/module/%.c.o: %.c Makefile $(TOOLCHAIN)
 
 -include $(addsuffix .d,$(basename $(ENGINE_OBJECTS) $(MODULE_OBJECTS) $(ENGINE_PCH)))
 
-# A game's Game/ module, linked into the app and registered as <Game>Register.
+# A game's game/ module, linked into the app and registered as <Game>Register.
 define game_module
-$(call game_pch,$(1)): $(call game_dir,$(1))/Game/Prefix.h Makefile $(TOOLCHAIN)
+$(call game_pch,$(1)): $(call game_dir,$(1))/game/Prefix.h Makefile $(TOOLCHAIN)
 	$$(call compile,$(1) prefix,$(call game_flags,$(1)) -x objective-c-header)
 
 $(NATIVE)/games/$(1)/%.m.o: %.m $(call game_pch,$(1)) Makefile $(TOOLCHAIN)
@@ -195,7 +178,7 @@ ios-simulator tvos-simulator tvos-device appletv ipad:
 ios-install: iphone
 
 # Games with external development data own the device update and its verification.
-IOS_INSTALL_RULES := $(wildcard games/$(GAME)/Tools/ios-install.mk)
+IOS_INSTALL_RULES := $(wildcard games/$(GAME)/tools/ios-install.mk)
 ifneq ($(IOS_INSTALL_RULES),)
 include $(IOS_INSTALL_RULES)
 else
@@ -234,7 +217,7 @@ include tools/iOS.mk
 endif
 endif
 
-# Arcline is a separately packaged product. Do not ship it inside the flight app.
+# Compatibility targets for the Arcline mobile bundles.
 .PHONY: racing-ios racing-simulator racing-tvos racing-tvos-simulator racing-net-test racing-iphone racing-ipad
 racing-ios:
 	$(MAKE) -C games/arcline ios-build
@@ -249,7 +232,7 @@ racing-tvos-simulator:
 	$(MAKE) -C games/arcline tvos-simulator
 
 racing-net-test:
-	games/arcline/Tools/net-test.sh
+	games/arcline/tools/net-test.sh
 
 racing-iphone racing-ipad:
 	$(MAKE) -C games/arcline $(@:racing-%=%)

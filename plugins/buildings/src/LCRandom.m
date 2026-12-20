@@ -1,4 +1,4 @@
-#import "LCRandom.h"
+#import "LCBuilding.h"
 
 @implementation LCRandom {
     uint32_t _state;

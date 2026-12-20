@@ -24,7 +24,7 @@ def vertices(path):
 
 def mesh_path(game, mesh):
     for folder in [game] + sorted(glob.glob(os.path.join(ROOT, "games", "*"))):
-        path = os.path.join(folder, "Models", mesh + ".obj")
+        path = os.path.join(folder, "models", mesh + ".obj")
         if os.path.exists(path):
             return path
     return None
@@ -33,8 +33,8 @@ def mesh_path(game, mesh):
 def main():
     problems = 0
     meshes = {}
-    for ship in sorted(glob.glob(os.path.join(ROOT, "games", "*", "Data", "Ships", "*.json"))):
-        game = ship.split(os.sep + "Data" + os.sep)[0]
+    for ship in sorted(glob.glob(os.path.join(ROOT, "games", "*", "data", "ships", "*.json"))):
+        game = ship.split(os.sep + "data" + os.sep)[0]
         with open(ship) as f:
             d = json.load(f)
         mesh = d.get("mesh", os.path.basename(ship)[:-5])

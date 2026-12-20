@@ -191,8 +191,8 @@ void ApplyHullRolloff(SCNMaterial *m);
 
 // MARK: - Cockpit
 
-// The player's cockpit: resources/Models/Cockpit.scn, baked from Cockpit.obj (built by
-// Art/build_cockpit.py) with live SpriteKit scenes on its displays and
+// The player's cockpit: models/Cockpit.scn, baked from Cockpit.obj (built by
+// art/build_cockpit.py) with live SpriteKit scenes on its displays and
 // emissive annunciators. Screens and lamps are found by material name.
 @interface Cockpit : NSObject
 

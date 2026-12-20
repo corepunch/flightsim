@@ -2,7 +2,7 @@
 
 ## Generate Port Fortune
 
-[Maps/Smena.json](Maps/Smena.json) is the source for the entire 1 km² district.
+[maps/Smena.json](maps/Smena.json) is the source for the entire 1 km² district.
 Use the [plan format and examples](STREETS.md) to edit it. Coordinates are
 metres east and south of the centre. The generator needs no external map data.
 
@@ -26,7 +26,7 @@ metres east and south of the centre. The generator needs no external map data.
 4. For a requested rebuild, run `make terrain-assets GAME=harbor-district`.
    [prepare_cities.prepare](../../plugins/city/tools/prepare_cities.py) calls
    [district.cook](../../plugins/city/tools/city/district.py) through [cook.py](../../plugins/city/tools/cook.py)
-   and installs the complete district in `games/harbor-district/Data/Maps/Smena`.
+   and installs the complete district in `games/harbor-district/data/maps/smena`.
    Treat those files and `build/Smena-runtime.json` as generated output.
    The next build checks input and output hashes and reuses a complete match.
 
@@ -34,20 +34,20 @@ metres east and south of the centre. The generator needs no external map data.
 
 | Change | Source |
 | --- | --- |
-| Terrain, blocks and roads | [Port Fortune](Maps/Smena.json) and [district.py](../../plugins/city/tools/city/district.py) |
+| Terrain, blocks and roads | [Port Fortune](maps/Smena.json) and [district.py](../../plugins/city/tools/city/district.py) |
 | Traffic rules and lane markings | [Street network](../../plugins/city/tools/city/streets/network.py) |
 | Footprints, shared walls and heights | [Building lots](../../plugins/city/tools/city/buildings/parcels.py) and [shared compiler](../../plugins/city/tools/city/buildings/compiler.py) |
 | Doors, glazing, rooms and setbacks | [Elevation rules](../../plugins/city/tools/city/buildings/architecture.py) and [facade workflow](FACADE_WORKFLOW.md) |
-| Actor starts and mission destinations | [World](Swift/World.swift) and [missions](QUESTS.md) |
+| Actor starts and mission destinations | [World](cgame/HWorld.m) and [missions](QUESTS.md) |
 
 ## Choose the street character
 
-Use [façade photos](../../plugins/buildings/textures/architecture) for upper floors and
-[storefront photos](Art/Storefronts/README.md) at street level.
-[FacadeImage.choices](../../plugins/buildings/src/RegionalFacades.swift) groups window
-grids by building use. [StorefrontPhoto](../../plugins/buildings/src/StorefrontPhoto.swift)
+Use [façade photos](../../plugins/buildings/textures) for upper floors and
+[storefront photos](art/storefronts/README.md) at street level.
+[FacadeImage.choices](../../plugins/buildings/src/LCArchitecture.m) groups window
+grids by building use. [StorefrontPhoto](../../plugins/buildings/src/LCStorefrontPhoto.m)
 fits the shop surround to each opening. Check the generated surfaces with
-`Tests/check.sh buildings` at close, flat and skyline detail.
+`tests/check.sh buildings` at close, flat and skyline detail.
 
 ## Keep tiled textures at 128 texels per metre
 
@@ -57,9 +57,9 @@ See [photo sources](FACADES.md) and [street materials](STREETS.md#street-materia
 
 ## Verify a change
 
-With district data available, `games/harbor-district/Tests/check.sh survey` checks
+With district data available, `games/harbor-district/tests/check.sh survey` checks
 image sizes and preparation caching. For a requested
 visual review, check transitions between detail levels and the camera at the
-Port Fortune starting point and near the map limits. [CameraReview](../../plugins/city/tests/CameraReview.swift)
-exercises those sites. [SurveyReview](../../plugins/city/tests/SurveyReview.swift) captures
+Port Fortune starting point and near the map limits. [CameraReview](../../plugins/city/tests/CameraReview.m)
+exercises those sites. [SurveyReview](../../plugins/city/tests/SurveyReview.m) captures
 the starting camera and street and aerial views.

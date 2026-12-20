@@ -9,7 +9,7 @@ games=(${=${GAMES:-KestrelFrontier}})
 selected=()
 for game in $games; do
     if [[ -z ${game_dirs[$game]} ]]; then
-        print -u2 "Not a flight pack: $game. See games/README.md for standalone targets."
+        print -u2 "Unknown game: $game. See games/README.md."
         exit 1
     fi
     chain=$(tools/packages.py chain "$game")
@@ -39,26 +39,34 @@ for source in tools/BakeModels.m tools/ObjLoader.m tools/ObjLoader.h tools/PackM
 done
 
 # The engine's own resources, at the top level of the bundle.
-for directory in Audio Fonts Shaders Particles Strings UI; do
+for directory in audio fonts shaders particles strings ui; do
     if [[ -d $destination/$directory ]]; then
-        rsync -a --delete "resources/${directory:l}/" "$destination/$directory/"
+        rsync -a --delete "resources/$directory/" "$destination/$directory/"
     else
-        cp -cR "resources/${directory:l}" "$destination/$directory"
+        cp -cR "resources/$directory" "$destination/$directory"
     fi
 done
 bundle_package_shaders "$destination" ${=packages}
 
-# City and Terrain use different parts of the Buildings catalogue.
+# City and terrain use different parts of the buildings catalogue.
 textures=plugins/buildings/textures
+flight_textures=(Entrance.png Front.png Roof.png Side.png)
+flight_filters=()
+# The standalone editor keeps the separate sign sheets.
+city_filters=(--exclude '/shop-signs.jpg' --exclude '/*-fascias.jpg')
+for texture in $flight_textures; do
+    flight_filters+=(--include "/$texture")
+    city_filters+=(--exclude "/$texture")
+done
 if [[ " $packages " == *" terrain "* ]]; then
-    mkdir -p "$destination/Terrain/Buildings"
-    rsync -a --delete "$textures/flight/" "$destination/Terrain/Buildings/"
+    mkdir -p "$destination/terrain/buildings"
+    rsync -a --delete --delete-excluded "${flight_filters[@]}" --exclude '*' "$textures/" "$destination/terrain/buildings/"
 else
-    rm -rf -- "$destination/Terrain/Buildings"
+    rm -rf -- "$destination/terrain/buildings"
 fi
 if [[ " $packages " == *" city "* ]]; then
     mkdir -p "$destination/$textures"
-    rsync -a --delete "$textures/architecture" "$textures/environment" "$textures/facades" "$destination/$textures/"
+    rsync -a --delete --delete-excluded "${city_filters[@]}" --exclude '.*' "$textures/" "$destination/$textures/"
 else
     rm -rf -- "$destination/$textures"
 fi
@@ -69,14 +77,15 @@ done
 cp -p CREDITS.md "$destination/"
 cp -p resources/PrivacyInfo.xcprivacy "$destination/"
 
-mkdir -p "$destination/Games"
-for existing in "$destination"/Games/*(N/); do
-    if (( ! ${games[(Ie)${existing:t}]} )); then rm -rf -- "$existing"; fi
+mkdir -p "$destination/games"
+for existing in "$destination"/games/*(N/); do
+    existing_id=${game_ids[${existing:t}]:-}
+    if [[ -z $existing_id ]] || (( ! ${games[(Ie)$existing_id]} )); then rm -rf -- "$existing"; fi
 done
 baked=0
 for game in $games; do
     source_dir=${game_dirs[$game]}
-    output_dir=$destination/Games/$game
+    output_dir=$destination/$source_dir
     mkdir -p "$output_dir"
     # usdzip can leave private scratch directories beside its output. Hide
     # them on the sender so incremental bundles also drop old copies.
@@ -84,35 +93,35 @@ for game in $games; do
     if [[ $game == HarborDistrict ]]; then
         # The quest cooker and examples are desktop authoring tools, never
         # runtime content. Sender-only filters also delete stale copies.
-        art_filters+=(--filter 'H /Examples/' --filter 'H /*.md')
+        art_filters+=(--filter 'H /examples/' --filter 'H /*.md' --filter 'H /data/maps/*/street-windows.jpg')
     fi
-    for webp in "$source_dir"/Briefing/**/*.webp(N.); do
+    for webp in "$source_dir"/briefing/**/*.webp(N.); do
         relative=${webp#$source_dir/}
         # A sender-only filter keeps the master out of the bundle and prunes old copies.
         art_filters+=(--filter "H /${relative:r}.png")
     done
-    rsync -a --delete --exclude '/Game/' --exclude '/Native/' --filter 'H /Swift/' --exclude '/Tests/' --exclude '/Tools/' --exclude '/Art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
+    rsync -a --delete --exclude '/game/' --exclude '/cgame/' --exclude '/tests/' --exclude '/tools/' --exclude '/art/' --exclude '*.obj' --exclude '*.mtl' --exclude '*.scn' \
         --exclude '*.meshpack' "${art_filters[@]}" "$source_dir/" "$output_dir/"
-    if [[ -f $source_dir/Art/generate_textures.py ]]; then
+    if [[ -f $source_dir/art/generate_textures.py ]]; then
         texture_cache=$working_dir/TextureCache/$game/textures
-        python3 "$source_dir/Art/generate_textures.py" --out "$texture_cache" --if-needed
+        python3 "$source_dir/art/generate_textures.py" --out "$texture_cache" --if-needed
         mkdir -p "$output_dir/textures"
         rsync -a --delete --exclude '/.generator-sha256' "$texture_cache/" "$output_dir/textures/"
     fi
-    for existing in $output_dir/Models/**/*.scn(N) $output_dir/Terrain/**/*.scn(N) $output_dir/Models/Capital/**/*.meshpack(N); do
+    for existing in $output_dir/models/**/*.scn(N) $output_dir/terrain/**/*.scn(N) $output_dir/models/capital/**/*.meshpack(N); do
         relative=${existing#$output_dir/}
-        if [[ ! -f $source_dir/${relative:r}.obj || $relative == Models/Capital/*.scn ]]; then
+        if [[ ! -f $source_dir/${relative:r}.obj || $relative == models/capital/*.scn ]]; then
             rm -- "$existing"
         fi
     done
-    for obj in $source_dir/Models/**/*.obj(N) $source_dir/Terrain/*/{terrain,buildings}.obj(N); do
+    for obj in $source_dir/models/**/*.obj(N) $source_dir/terrain/*/{terrain,buildings}.obj(N); do
         relative=${obj#$source_dir/}
         mode=(--scenekit)
         extension=scn
         case "$relative" in
-            Models/Cockpit.obj|Models/Hangar/*.obj) mode=() ;;
-            Models/Capital/*) mode=(--packed); extension=meshpack ;;
-            Models/*.obj) if [[ $game == KestrelFrontier ]]; then mode=(); fi ;;
+            models/Cockpit.obj|models/hangar/*.obj) mode=() ;;
+            models/capital/*) mode=(--packed); extension=meshpack ;;
+            models/*.obj) if [[ $game == KestrelFrontier ]]; then mode=(); fi ;;
         esac
         scene=$cache/$game/${relative:r}.$extension
         mtl=${obj:r}.mtl
@@ -120,7 +129,7 @@ for game in $games; do
             "$baker" "${mode[@]}" "$scene:h" "$obj"
             baked=$((baked + 1))
         fi
-        if [[ $game == KestrelFrontier && $relative == Models/Capital/Cruiser.obj ]] &&
+        if [[ $game == KestrelFrontier && $relative == models/capital/Cruiser.obj ]] &&
            (( $(stat -f %z "$scene") > 1000000 )); then
             print -u2 'Cruiser.meshpack exceeds its 1 MB budget.'
             exit 1
@@ -132,8 +141,8 @@ for game in $games; do
         fi
     done
 done
-# Bundles from before the Games/ layout.
-for stale in Briefing Menu Missions Models Ships Capitals Styles Projectiles Story Textures; do
+# Bundles from before the games/ layout.
+for stale in briefing Menu Missions models Ships Capitals Styles Projectiles Story Textures; do
     if [[ -e $destination/$stale ]]; then rm -rf -- "$destination/$stale"; fi
 done
 print "Bundled resources for ${games[*]} ($baked models baked)"

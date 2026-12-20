@@ -64,7 +64,7 @@ void ApplyHullRolloff(SCNMaterial *m) {
         SCNGeometry *g = cache[key];
         if (g) return g;
 
-        NSURL *url = FSURL(@"Models", @(def->mesh), @"scn");   // baked by build.sh
+        NSURL *url = FSURL(@"models", @(def->mesh), @"scn");   // baked by build.sh
         SCNScene *scene = url ? [SCNScene sceneWithURL:url options:nil error:nil] : nil;
         __block SCNGeometry *found = nil;
         [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
@@ -94,7 +94,7 @@ void ApplyHullRolloff(SCNMaterial *m) {
         SCNMaterial *m = [SCNMaterial material];
         m.lightingModelName = SCNLightingModelPhysicallyBased;
         NSString *texture = @(def->texture);
-        NSURL *textureURL = FSURL(@"Models", texture, @"png") ?: FSURL(@"Models", texture, @"jpg");
+        NSURL *textureURL = FSURL(@"models", texture, @"png") ?: FSURL(@"models", texture, @"jpg");
         m.diffuse.contents = [RenderTextures contentsOfURL:textureURL sRGB:YES];
         m.diffuse.mipFilter = SCNFilterModeLinear;
         m.diffuse.maxAnisotropy = 8;

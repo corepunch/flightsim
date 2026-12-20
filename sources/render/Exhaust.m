@@ -188,7 +188,7 @@ static PlatformImage *LuminanceAlphaImage(NSURL *url) {
         if (!img && parts.count > 1) {
             cache[name] = img = [self atlasOf:parts];
         } else if (!img) {
-            NSURL *url = FSURL(@"Particles", name, @"png");
+            NSURL *url = FSURL(@"particles", name, @"png");
             img = url ? LuminanceAlphaImage(url) : nil;
             cache[name] = img ?: [self softDotImage];
             img = cache[name];

@@ -1,0 +1,110 @@
+#import "Harbor.h"
+
+@implementation HCar
+- (instancetype)initWithID:(NSString *)identifier position:(simd_float2)p yaw:(float)yaw style:(NSInteger)style model:(HCarModel *)model {
+    if ((self = [super init])) {
+        _identifier = [identifier copy]; _position = p; _yaw = yaw; _style = style; _model = model;
+    }
+    return self;
+}
+- (NSNumber *)flow { return _patrol.flow; }
+- (id)copyWithZone:(NSZone *)zone {
+    HCar *car = [[HCar alloc] initWithID:_identifier position:_position yaw:_yaw style:_style model:_model];
+    car.speed = _speed; car.steering = _steering; car.travelHeight = _travelHeight;
+    car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
+    return car;
+}
+@end
+
+@implementation HPatrol
+- (id)copyWithZone:(NSZone *)zone {
+    HPatrol *path = [HPatrol new];
+    path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;
+    path.crossing = _crossing; path.waiting = _waiting;
+    return path;
+}
+- (BOOL)lastLeg { return _flow && _next == _route.count - 1; }
+- (void)advance {
+    if (_crossing && (_next == 0 || _next == _route.count/2)) _waiting = YES;
+    if (!self.lastLeg) _next = (_next+1)%_route.count;
+}
+- (float)safeSpeedFrom:(simd_float2)point brake:(float)brake {
+    NSInteger count = _route.count, i = _next;
+    simd_float2 start = HVec(_route[(i+count-1)%count]), end = HVec(_route[i]);
+    simd_float2 delta = end - start;
+    float run = fmaxf(0, simd_dot(end-point,delta)/fmaxf(.001f,simd_length(delta)));
+    float limit = _speed * _speed;
+    for (NSInteger n = 0; n < count; n++) {
+        if (_flow && i == count-1) break;
+        float approach = fmaxf(0,run-2)*2*brake;
+        if (approach >= limit) break;
+        simd_float2 a = HVec(_route[(i+count-1)%count]), b = HVec(_route[i]);
+        i = (i+1)%count;
+        simd_float2 c = HVec(_route[i]), u = b-a, v = c-b;
+        float cross = fabsf(u.x*v.y-u.y*v.x);
+        if (cross > .00001f) {
+            float radius = simd_length(u)*simd_length(v)*simd_length(c-a)/(2*cross);
+            limit = fminf(limit,fmaxf(9,3.25f*radius)+approach);
+        }
+        run += simd_length(v);
+    }
+    return sqrtf(limit);
+}
+- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres {
+    NSInteger count = _route.count;
+    simd_float2 origin = point;
+    for (NSInteger n = 0; n < count; n++) {
+        simd_float2 start = HVec(_route[(_next+count-1)%count]), segment = HVec(_route[_next])-start;
+        float span = simd_length_squared(segment), projection = simd_dot(point-start,segment);
+        if (projection < span || self.lastLeg) {
+            origin = start + segment*fmaxf(0,projection/span);
+            break;
+        }
+        [self advance];
+    }
+    NSInteger i = _next;
+    for (NSInteger n = 0; n < count; n++) {
+        simd_float2 end = HVec(_route[i]), delta = end-origin;
+        float span = simd_length(delta);
+        if (span >= metres) return origin + delta*(metres/span);
+        if (_flow && i == count-1) return end;
+        metres -= span; origin = end; i = (i+1)%count;
+    }
+    return origin;
+}
+@end
+
+@implementation HGarageGate {
+    float _hold;
+}
+- (simd_float2)across { return (simd_float2){-_inward.y,_inward.x}; }
+- (float)clearance { return (_lintel-_floor)*_lift; }
+- (BOOL)admits:(HCarModel *)model { return !_restricted && model.height <= _maxHeight; }
+- (BOOL)senses:(HCar *)car {
+    simd_float2 offset = car.position-_center;
+    float depth = simd_dot(offset,_inward);
+    if ((depth < 0 && ![self admits:car.model]) || depth < -12 || depth > _depth) return NO;
+    float side = fabsf(simd_dot(offset,self.across));
+    simd_float2 half = car.model.halfSize;
+    float facing = simd_dot(HForward(car.yaw),_inward);
+    if (fabsf(depth) <= half.y*fabsf(facing)+half.x+.25f && side < _width/2+half.x) return YES;
+    BOOL approaching = fabsf(facing) > .7f && (depth > -5 || facing*car.speed > .1f);
+    return side < _width/2 && (depth >= 0 || approaching);
+}
+- (void)updateCars:(NSArray<HCar *> *)cars pedestrian:(NSValue *)pedestrian dt:(float)dt {
+    BOOL occupied = NO;
+    if (!_restricted && pedestrian) {
+        simd_float2 offset = HVec(pedestrian)-_center;
+        float depth = simd_dot(offset,_inward);
+        occupied = fabsf(simd_dot(offset,self.across)) < _width/2 && depth >= -1.3f && depth <= _depth;
+    }
+    if (!occupied) for (HCar *car in cars) if ([self senses:car]) { occupied = YES; break; }
+    _hold = occupied ? 1.5f : fmaxf(0,_hold-dt);
+    _lift = HClamp(_lift + (_hold > 0 ? dt/1.35f : -dt/2),0,1);
+}
+- (BOOL)blocks:(simd_float2)point radius:(float)radius {
+    simd_float2 offset = point-_center;
+    return self.clearance < 1.95f && fabsf(simd_dot(offset,_inward)) < radius+.07f &&
+        fabsf(simd_dot(offset,self.across)) < _width/2+radius;
+}
+@end

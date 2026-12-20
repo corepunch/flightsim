@@ -467,7 +467,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                                         .vignette = MIN(1, MAX(0, _vignette.value)), .grade = 1 };
     SCNTechnique *technique = nil;
     if (space || grade) {
-        NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Post" withExtension:@"metal" subdirectory:@"Shaders"] URLByDeletingLastPathComponent];
+        NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Post" withExtension:@"metal" subdirectory:@"shaders"] URLByDeletingLastPathComponent];
         technique = [PostProcess techniqueWithDevice:_device shaderDirectory:shaders settings:settings];
     }
     if (technique || target.technique) target.technique = technique;

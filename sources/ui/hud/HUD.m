@@ -291,6 +291,12 @@ static const CGFloat GaugeWidth = 87;
     NSMutableArray<SKLabelNode *> *_messages;
     CGSize _laidOut;
     HUDInsets _laidOutInsets;
+    NSString *_statusBar;
+    BOOL _deathmatch, _visible[FlightHUDCount];
+    HUDProgram _layout;
+    NSMutableArray<SKLabelNode *> *_readouts;
+    CGRect _safe;
+    CGPoint _readout;
 }
 
 - (instancetype)initWithSize:(CGSize)size {
@@ -373,14 +379,9 @@ static const CGFloat GaugeWidth = 87;
     [_instruments addChild:face];
     _thrust = [[ConditionBar alloc] initWithTitle:L10n(@"hud.thrust")];
     _boost = [[ConditionBar alloc] initWithTitle:L10n(@"cockpit.lamp.boost")];
-    _thrust.position = CGPointMake(-8, 43);
-    _boost.position = CGPointMake(-8, 22);
     _hullBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.hull")];
     _shieldBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.shield")];
     _laserBar = [[ConditionBar alloc] initWithTitle:L10n(@"hud.laser")];
-    _hullBar.position = CGPointMake(-182, 22);
-    _shieldBar.position = CGPointMake(-182, 43);
-    _laserBar.position = CGPointMake(166, 22);
     for (ConditionBar *bar in @[_hullBar, _shieldBar, _laserBar, _thrust, _boost]) [_instruments addChild:bar];
 
     _scoreLabel = Label(16, SKLabelHorizontalAlignmentModeRight);
@@ -435,7 +436,6 @@ static const CGFloat GaugeWidth = 87;
     _secondaryRack = [SKNode node];
     [_secondaryRow addArrangedNode:_secondaryRack layoutBounds:CGRectMake(0, 0, 200, 6)];
     _secondarySegments = [NSMutableArray array];
-    _secondaryRow.position = CGPointMake(253, 43);
     [_instruments addChild:_secondaryRow];
     _bannerLabel = Label(30, SKLabelHorizontalAlignmentModeCenter);
     _bannerLabel.fontName = UIMonoBoldFont;
@@ -525,6 +525,39 @@ static const CGFloat GaugeWidth = 87;
     }
 }
 
+- (void)applyLayout:(HUDFrame)frame {
+    NSString *source = frame.statusBar ?: @"";
+    if (_deathmatch != frame.respawning || ![_statusBar isEqualToString:source]) {
+        _statusBar = [source copy];
+        _deathmatch = frame.respawning;
+        if (!FlightHUDCompile(source, &_layout))
+            FlightHUDCompile(@(FlightStatusBar(_deathmatch)), &_layout);
+        if (!_readouts) _readouts = [NSMutableArray array];
+        while (_readouts.count > _layout.textCount) {
+            [_readouts.lastObject removeFromParent];
+            [_readouts removeLastObject];
+        }
+        while (_readouts.count < _layout.textCount) {
+            SKLabelNode *label = Label(16, SKLabelHorizontalAlignmentModeLeft);
+            [_root addChild:label];
+            [_readouts addObject:label];
+        }
+        _laidOut = CGSizeZero;
+    }
+    for (int i = 0; i < FlightHUDCount; i++)
+        _visible[i] = HUDVisible(_layout.commands[i], frame.stats);
+}
+
+- (CGPoint)positionFor:(int)widget native:(CGPoint)point {
+    return HUDPosition(_layout.commands[widget], _safe, point, _readout);
+}
+
+- (CGPoint)stripPosition:(int)widget {
+    CGPoint point = [self positionFor:widget native:CGPointZero];
+    if (_layout.commands[widget].anchor == HUDAnchorNative) return point;
+    return [_instruments convertPoint:point fromNode:_root];
+}
+
 - (void)layoutIfNeeded {
     CGSize s = self.size;
     HUDInsets insets = self.contentInsets;
@@ -533,11 +566,12 @@ static const CGFloat GaugeWidth = 87;
         insets.top == _laidOutInsets.top && insets.bottom == _laidOutInsets.bottom) return;
     _laidOutInsets = insets;
     _laidOut = s;
+    _safe = CGRectMake(insets.left, insets.bottom, MAX(0, s.width - insets.left - insets.right),
+                       MAX(0, s.height - insets.top - insets.bottom));
     CGFloat lane = MAX(1, s.width - MAX(376, insets.left + insets.right + 300));
     CGFloat scale = MIN(1.35, MIN(lane / 574, MAX(.76, s.height / 710)));
     [_instruments setScale:scale];
-    _instruments.position = CGPointMake(s.width / 2, MAX(10, insets.bottom + 5));
-    _deadLabel.position = CGPointMake(s.width / 2, s.height / 2 + 80);
+
     _help.position = CGPointMake(40, s.height - 40);
     _messagePanel.position = CGPointMake(s.width / 2, s.height - 110);
     _bannerLabel.position = CGPointMake(s.width / 2, s.height * 0.68);
@@ -545,14 +579,39 @@ static const CGFloat GaugeWidth = 87;
     CGFloat scopeScale = ScannerScale(s);
     [_forwardScope setScale:scopeScale]; [_rearScope setScale:scopeScale];
     CGFloat scopeInset = 84 * scopeScale + 10;
-    _forwardScope.position = CGPointMake(insets.left + scopeInset, s.height - insets.top - scopeInset);
-    _rearScope.position = CGPointMake(s.width - insets.right - scopeInset, s.height - insets.top - scopeInset);
+    CGPoint forward = CGPointMake(insets.left + scopeInset, s.height - insets.top - scopeInset);
+    CGPoint rear = CGPointMake(s.width - insets.right - scopeInset, forward.y);
+    _forwardScope.position = forward;
+    _rearScope.position = rear;
     CGFloat topMargin = insets.top + (compact ? 12 : 28);
     // The objective rows hang from the top margin, clear of the forward
     // scope's drawn edge, whatever its scale.
     CGFloat objectivesLeft = CGRectGetMaxX(_forwardScope.discFrame) + (compact ? 20 : 28);
     CGFloat objectivesRight = CGRectGetMinX(_rearScope.discFrame) - 12;
-    _objectivePanel.position = CGPointMake(objectivesLeft, s.height - topMargin);
+    _readout = CGPointMake(objectivesLeft, s.height - topMargin);
+    _forwardScope.position = [self positionFor:HUDForward native:forward];
+    _rearScope.position = [self positionFor:HUDRear native:rear];
+    _instruments.position = [self positionFor:HUDInstruments native:CGPointMake(s.width / 2, MAX(10, insets.bottom + 5))];
+    // Strip controls live in instrument coordinates so the complete assembly
+    // scales together on phones. Screen anchors can also place individual rows.
+    _hullBar.position = [self stripPosition:HUDHull];
+    _shieldBar.position = [self stripPosition:HUDShield];
+    _laserBar.position = [self stripPosition:HUDLaser];
+    _thrust.position = [self stripPosition:HUDThrust];
+    _boost.position = [self stripPosition:HUDBoost];
+    _secondaryRow.position = [self stripPosition:HUDAmmo];
+    _objectivePanel.position = [self positionFor:HUDObjectives native:_readout];
+    _scoreLabel.position = [self positionFor:HUDScore native:_readout];
+    _deadLabel.position = [self positionFor:_layout.commands[HUDRespawn].present ? HUDRespawn : HUDDestroyed
+                                      native:RectCenter(_safe)];
+    _inputLabel.position = [self positionFor:HUDInput native:CGPointMake(insets.left + 12, insets.bottom + 12)];
+    for (int i = 0; i < _layout.textCount; i++) {
+        HUDCommand draw = _layout.text[i].draw;
+        _readouts[i].position = HUDPosition(draw, _safe, _readout, _readout);
+        _readouts[i].fontSize = compact ? 12 : 16;
+        _readouts[i].horizontalAlignmentMode = draw.anchor == HUDAnchorTopRight || draw.anchor == HUDAnchorBottomRight
+            ? SKLabelHorizontalAlignmentModeRight : SKLabelHorizontalAlignmentModeLeft;
+    }
     _objectivePanel.maximumWidth = MAX(80, objectivesRight - objectivesLeft);
     CGFloat helpWidth = MAX(1, MIN(760, s.width - insets.left - insets.right - 48));
     CGFloat helpY = 0;
@@ -619,7 +678,7 @@ static const CGFloat GaugeWidth = 87;
 }
 
 - (void)updateSecondary:(int)remaining capacity:(int)capacity name:(NSString *)name {
-    capacity = MAX(0, MAX(capacity, remaining));
+    capacity = MIN(256, MAX(0, MAX(capacity, remaining)));
     remaining = MAX(0, remaining);
     if (_secondarySegments.count != (NSUInteger)capacity) {
         [_secondaryRack removeAllChildren];
@@ -647,8 +706,9 @@ static const CGFloat GaugeWidth = 87;
     [self layoutIfNeeded];
     [_forwardScope updateFrame:frame contacts:contacts count:count];
     [_rearScope updateFrame:frame contacts:contacts count:count];
-    _hullBar.hidden = _laserBar.hidden = cockpit;
-    _shieldBar.hidden = cockpit || frame.shieldRecharge <= 0;     // a ship with no shield shows none
+    _hullBar.hidden = cockpit || !_visible[HUDHull];
+    _laserBar.hidden = cockpit || !_visible[HUDLaser];
+    _shieldBar.hidden = cockpit || !_visible[HUDShield] || frame.shieldRecharge <= 0;     // a ship with no shield shows none
     [_hullBar setLevel:frame.hull recharge:0 color:frame.hull < 0.3 ? EnemyColor(0.9) : HUDColor(0.8)];
     [_shieldBar setLevel:frame.shield recharge:frame.shieldRecharge color:UIColorWithOpacity(UIShield, 0.85)];
     [_laserBar setLevel:frame.weaponEnergy recharge:frame.weaponRecharge
@@ -664,13 +724,14 @@ static const CGFloat GaugeWidth = 87;
 - (CGRect)objectivesRect { return _objectivePanel.hidden ? CGRectZero : [_objectivePanel calculateAccumulatedFrame]; }
 - (CGRect)messagesRect { return _messagePanel.hidden ? CGRectZero : [_messagePanel calculateAccumulatedFrame]; }
 
-- (void)setInputText:(NSString *)text { _inputLabel.text = @""; }
+- (BOOL)showsInput { return !_inputLabel.hidden; }
+- (void)setInputText:(NSString *)text { _inputLabel.text = text; }
 - (void)toggleHelp {
     [self setHelpVisible:_help.hidden];
 }
 - (void)setHelpVisible:(BOOL)visible {
     _help.hidden = !visible;
-    _objectivePanel.hidden = visible || !_objectivePanel.items.count;
+    _objectivePanel.hidden = !_visible[HUDObjectives] || visible || !_objectivePanel.items.count;
     [self layoutMessages];
 }
 
@@ -707,14 +768,29 @@ static const CGFloat GaugeWidth = 87;
 }
 
 - (void)updateFrame:(HUDFrame)f targets:(const HUDTarget *)targets count:(NSUInteger)count {
+    [self applyLayout:f];
     [self layoutIfNeeded];
+    _forwardScope.hidden = !_visible[HUDForward];
+    _rearScope.hidden = !_visible[HUDRear];
+    _thrust.hidden = !_visible[HUDThrust];
+    _boost.hidden = !_visible[HUDBoost];
+    _secondaryRow.hidden = !_visible[HUDAmmo];
+    _statusLabel.hidden = !_visible[HUDStatus];
+    _inputLabel.hidden = !_visible[HUDInput] || !_help.hidden;
+    for (int i = 0; i < _layout.textCount; i++) {
+        HUDText *text = &_layout.text[i];
+        SKLabelNode *label = _readouts[i];
+        label.hidden = !_help.hidden || !HUDVisible(text->draw, f.stats);
+        if (!label.hidden) UISetLabelText(label, HUDTextValue(text, f.stats, f.configStrings));
+    }
+    if (!_visible[HUDTargets]) count = 0;
     CGSize s = self.size;
     CGPoint center = CGPointMake(s.width / 2, s.height / 2);
 
     BOOL perspective = !f.cockpit && f.sightStations > 0;
-    _boresight.hidden = !f.boresightVisible || f.playerDead || perspective;
+    _boresight.hidden = !_visible[HUDSight] || !f.boresightVisible || f.playerDead || perspective;
     _boresight.position = f.boresight;
-    [_gunsight showStations:f.sight count:perspective && !f.playerDead ? f.sightStations : 0];
+    [_gunsight showStations:f.sight count:_visible[HUDSight] && perspective && !f.playerDead ? f.sightStations : 0];
 
     CGFloat ringR = MIN(s.width, s.height) * 0.22;
     _ring.hidden = _cursor.hidden = _cursorLine.hidden = !f.mouseCaptured || f.playerDead;
@@ -729,25 +805,28 @@ static const CGFloat GaugeWidth = 87;
         CGPathRelease(lp);
     }
 
-    _instruments.hidden = f.cockpit || f.playerDead;
+    _instruments.hidden = !_visible[HUDInstruments] || f.cockpit || f.playerDead;
     [_thrust setLevel:f.throttle recharge:0 color:f.boosting ? UIColorWithOpacity(UIBoost, 1) : HUDColor(.95)];
     [_boost setLevel:f.boostEnergy recharge:0 color:UIColorWithOpacity(UIBoost, .92)];
-    UISetLabelText(_scoreLabel, L10nFormat(@"hud.score", f.kills, f.deaths));
-    UISetLabelText(_deadLabel, L10n(f.respawning ? @"hud.destroyed" : @"hud.destroyed_campaign"));
-    _scoreLabel.hidden = !f.respawning || !_help.hidden;
+    HUDCommand score = _layout.commands[HUDScore];
+    _scoreLabel.hidden = !_visible[HUDScore] || !_help.hidden;
+    if (!_scoreLabel.hidden)
+        UISetLabelText(_scoreLabel, L10nFormat(@"hud.score", HUDValue(score, 0, f.stats), HUDValue(score, 1, f.stats)));
+    UISetLabelText(_deadLabel, L10n(_visible[HUDRespawn] ? @"hud.destroyed" : @"hud.destroyed_campaign"));
     _scoreLabel.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _scoreLabel.fontSize = MIN(s.width, s.height) < 550 ? 12 : 16;
-    _scoreLabel.position = PointAdd(_objectivePanel.position, CGPointMake(0, -20));
     BOOL objectivesWereHidden = _objectivePanel.hidden;
-    _objectivePanel.hidden = f.respawning || !_help.hidden || !_objectivePanel.items.count;
+    _objectivePanel.hidden = !_visible[HUDObjectives] || !_help.hidden || !_objectivePanel.items.count;
     if (objectivesWereHidden != _objectivePanel.hidden) [self layoutMessages];
-    [self updateSecondary:f.secondary capacity:f.secondaryCapacity name:f.secondaryName];
-    _aimMark.hidden = !f.aimVisible || f.playerDead;
+    HUDCommand ammo = _layout.commands[HUDAmmo];
+    if (!_secondaryRow.hidden)
+        [self updateSecondary:HUDValue(ammo, 0, f.stats) capacity:HUDValue(ammo, 1, f.stats) name:f.secondaryName];
+    _aimMark.hidden = !_visible[HUDSight] || !f.aimVisible || f.playerDead;
     _aimMark.position = f.aim;
     _aimMark.zRotation = 0.0;
     UISetLabelText(_statusLabel, f.status ?: @"");
-    _statusLabel.position = CGPointMake(f.boresight.x, f.boresight.y - 40);
-    _deadLabel.hidden = !f.playerDead;
+    _statusLabel.position = [self positionFor:HUDStatus native:CGPointMake(f.boresight.x, f.boresight.y - 40)];
+    _deadLabel.hidden = !f.playerDead || !(_visible[HUDRespawn] || _visible[HUDDestroyed]);
     _damage.alpha = f.damageFlash * 0.35;
 
     _selectedOutline.hidden = _selectedLeadOutline.hidden = _selectedLabelBacking.hidden = YES;

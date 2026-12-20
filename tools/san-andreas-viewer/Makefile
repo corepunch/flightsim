@@ -1,11 +1,19 @@
 ROOT := ../..
 APP := $(ROOT)/build/SanAndreasViewer.app
-SOURCES := main.swift Viewer.swift Inspector.swift
+SOURCES := main.m SAWorld.m SAViewer.m SAInspector.m
+FLAGS := -fobjc-arc -O2 -Wall -Wextra -framework Cocoa -framework SceneKit -framework UniformTypeIdentifiers
 
-.PHONY: all
+.PHONY: all check
 all: $(APP)/Contents/MacOS/SanAndreasViewer
 
-$(APP)/Contents/MacOS/SanAndreasViewer: $(SOURCES) Info.plist Makefile
-	@mkdir -p "$(APP)/Contents/MacOS" "$(ROOT)/build/SanAndreasViewerModuleCache"
-	xcrun swiftc -O -module-cache-path "$(ROOT)/build/SanAndreasViewerModuleCache" $(SOURCES) -o "$@" -framework Cocoa -framework SceneKit
+check: $(ROOT)/build/tools/SAWorldTests
+	@"$<"
+
+$(ROOT)/build/tools/SAWorldTests: SAWorldTests.m SAWorld.m Viewer.h Makefile
+	@mkdir -p "$(@D)"
+	xcrun clang $(FLAGS) SAWorldTests.m SAWorld.m -o "$@"
+
+$(APP)/Contents/MacOS/SanAndreasViewer: $(SOURCES) Viewer.h Info.plist Makefile
+	@mkdir -p "$(APP)/Contents/MacOS"
+	xcrun clang $(FLAGS) $(SOURCES) -o "$@"
 	cp Info.plist "$(APP)/Contents/Info.plist"

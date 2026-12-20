@@ -1,12 +1,4 @@
 #import "AppDelegate.h"
-#import "LCStudioPanel.h"
-#import "LCStreetRow.h"
-#import "LCBuilding.h"
-#import "LCBuildingSpec.h"
-#import "LCMeshBuilder.h"
-#import "LCTextureCatalog.h"
-#import "LCPalette.h"
-#import "LCMath.h"
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <math.h>
@@ -36,17 +28,6 @@ static int LCGroundTiles(float span) {
     int n = (int)lroundf(span / 4.f);
     return n < 4 ? 4 : n;
 }
-
-@interface LCBuildingGenerator : NSObject
-+ (nullable SCNNode *)nodeForDistrictWidth:(float)width
-                                    floors:(NSInteger)floors
-                                    height:(float)height
-                                     style:(NSString *)style
-                                       use:(NSString *)use
-                                      seed:(uint32_t)seed
-                                      side:(BOOL)side
-                                   caption:(NSString * _Nullable __autoreleasing * _Nullable)caption;
-@end
 
 @interface LCHeldLot : NSObject
 @property (nonatomic, strong, nullable) SCNNode *node;
@@ -111,7 +92,9 @@ static int LCGroundTiles(float span) {
         [self installStudioMenu];
     }
 
-    NSString *dir = [self resolveTextures];
+    if (self.texturesPath.length)
+        LCSetBuildingTextureDirectory([NSURL fileURLWithPath:self.texturesPath isDirectory:YES]);
+    NSString *dir = LCBuildingTextureDirectory().path;
     self.catalog = [LCTextureCatalog catalogFromDirectory:dir ?: @""];
     self.palette = [[LCPalette alloc] init];
     [self.palette loadSurfacesFromDirectory:dir];
@@ -166,7 +149,7 @@ static int LCGroundTiles(float span) {
     if (self.catalog.count == 0) {
         NSAlert *alert = [[NSAlert alloc] init];
         alert.messageText = @"No facade textures";
-        alert.informativeText = @"Expected the bundled facades/manifest.json, or pass --textures.";
+        alert.informativeText = @"Expected the bundled textures/catalog.json, or pass --textures.";
         [alert runModal];
     }
 
@@ -506,25 +489,6 @@ static int LCGroundTiles(float span) {
     self.lights = @[ambient, sun, fill];
 }
 
-- (NSString *)resolveTextures {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSMutableArray<NSString *> *candidates = [NSMutableArray array];
-    if (self.texturesPath.length) {
-        [candidates addObject:self.texturesPath];
-    }
-    NSString *resources = [NSBundle mainBundle].resourcePath;
-    if (resources) {
-        [candidates addObject:[resources stringByAppendingPathComponent:@"facades"]];
-    }
-    for (NSString *path in candidates) {
-        BOOL directory = NO;
-        if (path.length && [fm fileExistsAtPath:path isDirectory:&directory] && directory) {
-            return path;
-        }
-    }
-    return nil;
-}
-
 - (IBAction)regenerate:(id)sender {
     (void)sender;
     if (self.pluginDemo) {
@@ -632,14 +596,7 @@ static int LCGroundTiles(float span) {
         return held;
     }
     NSString *caption = nil;
-    SCNNode *node = [LCBuildingGenerator nodeForDistrictWidth:width
-                                                      floors:floors
-                                                      height:height
-                                                       style:style
-                                                         use:use
-                                                        seed:seed
-                                                        side:side
-                                                     caption:&caption];
+    SCNNode *node = LCSceneDistrict(width,floors,height,style,use,seed,side,self.catalog,self.palette,&caption);
     if (!node) {
         return nil;
     }
@@ -846,8 +803,8 @@ static int LCGroundTiles(float span) {
     [[self.scene.rootNode childNodeWithName:@"plugin" recursively:NO] removeFromParentNode];
     LCBuildingSpec *spec = [LCBuildingSpec spec];
     spec.facade = @"facade_windows";
-    spec.shop = @"shop_river";
-    spec.side = @"wall_stone";
+    spec.shop = @"soap";
+    spec.side = @"photo_stone";
     spec.floors = 5;
     spec.width = 14.f;
     spec.depth = 11.f;

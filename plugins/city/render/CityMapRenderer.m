@@ -1,0 +1,573 @@
+#import "CityRender.h"
+#import "../src/City.h"
+#import "../../buildings/scene-kit/LCScene.h"
+
+void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NSInteger slot,BOOL capped) {
+    if (simd_distance(a,b)<=.01f) return;
+    simd_float3 axis = simd_normalize(b-a);
+    simd_float3 u = fabsf(axis.y)>.99f ? (simd_float3){1,0,0} :
+        simd_normalize(simd_cross(axis,(simd_float3){0,1,0}));
+    simd_float3 v = simd_cross(axis,u);
+    simd_float3 normals[] = {u,v,-u,-v};
+    for (unsigned i=0;i<4;++i) {
+        simd_float3 n = normals[i], w = simd_cross(axis,n)*half;
+        simd_float3 points[] = {a-w,a+w,b+w,b-w};
+        for (unsigned j=0;j<4;++j) {
+            simd_float3 p = points[j];
+            [batch vertex:p+n*half normal:n uv:p.xz+(simd_float2){0,p.y} light:1];
+        }
+        [batch quad:slot];
+    }
+    if (!capped) return;
+    for (unsigned i=0;i<2;++i) {
+        simd_float3 p = i ? b : a, n = i ? axis : -axis, w = simd_cross(n,u);
+        simd_float3 offsets[] = {u+w,w-u,-u-w,u-w};
+        for (unsigned j=0;j<4;++j) {
+            simd_float3 end = p+offsets[j]*half;
+            [batch vertex:end normal:n uv:end.xz+(simd_float2){0,end.y} light:1];
+        }
+        [batch quad:slot];
+    }
+}
+
+static simd_float3 FixtureLocal(LCFixture *fixture,float x,float y,float z) {
+    float c = cosf(fixture.yaw), s = sinf(fixture.yaw);
+    return fixture.position+(simd_float3){x*c+z*s,y,z*c-x*s};
+}
+
+static void StreetBench(LCMeshBatch *batch,LCFixture *fixture) {
+    NSInteger finish = fixture.seatFinish==0 ? LCMeshWoodWalk : fixture.seatFinish==1 ? LCMeshStone : 8;
+    NSInteger support = fixture.seatFinish==0 ? 7 : finish;
+    for (int sign=-1;sign<=1;sign+=2) {
+        float x = sign*.69f;
+        LCRenderMember(batch,FixtureLocal(fixture,x,0,0),FixtureLocal(fixture,x,.4f,0),.08f,support,YES);
+        if (fixture.backrest) LCRenderMember(batch,FixtureLocal(fixture,x,.4f,-.2f),FixtureLocal(fixture,x,.9f,-.2f),.04f,support,YES);
+    }
+    float pitch = fixture.seatFinish==0 ? .115f : .1f;
+    for (int i=-2;i<=2;++i) {
+        LCRenderMember(batch,FixtureLocal(fixture,-.94f,.44f,i*pitch),FixtureLocal(fixture,.94f,.44f,i*pitch),.05f,finish,YES);
+    }
+    if (fixture.backrest) {
+        for (int i=0;i<3;++i) {
+            float y = .63f+i*pitch;
+            LCRenderMember(batch,FixtureLocal(fixture,-.94f,y,-.14f),FixtureLocal(fixture,.94f,y,-.14f),.05f,finish,YES);
+        }
+    }
+}
+
+static void ShelterSheet(LCMeshBatch *batch,const simd_float3 points[4],simd_float3 normal,NSInteger slot) {
+    for (int side=0;side<2;++side) {
+        for (int i=0;i<4;++i) {
+            simd_float3 v = points[side ? 3-i : i];
+            [batch vertex:v normal:side ? -normal : normal uv:v.xz+(simd_float2){0,v.y} light:1];
+        }
+        [batch quad:slot];
+    }
+}
+
+static void StreetShelter(LCMeshBatch *batch,LCFixture *fixture) {
+    float w = fixture.canopy.x/2, front = fixture.canopy.y-.06f;
+    if (w<=0 || front<=0) return;
+    for (int side=-1;side<=1;side+=2) {
+        float x = side*(w-.06f);
+        LCRenderMember(batch,FixtureLocal(fixture,x,0,0),FixtureLocal(fixture,x,2.4f,0),.06f,7,YES);
+    }
+    simd_float3 roof[] = {FixtureLocal(fixture,-w,2.4f,-.06f),FixtureLocal(fixture,-w,2.4f,front),
+                         FixtureLocal(fixture,w,2.4f,front),FixtureLocal(fixture,w,2.4f,-.06f)};
+    ShelterSheet(batch,roof,(simd_float3){0,1,0},7);
+    simd_float3 wall[] = {FixtureLocal(fixture,-w,.15f,0),FixtureLocal(fixture,-w,2.4f,0),
+                          FixtureLocal(fixture,w,2.4f,0),FixtureLocal(fixture,w,.15f,0)};
+    ShelterSheet(batch,wall,(simd_float3){-sinf(fixture.yaw),0,-cosf(fixture.yaw)},5);
+}
+
+@interface LCStreetJob : NSOperation
+@property(nonatomic,strong) LCCityMap *city;
+@property(nonatomic) NSInteger key;
+@property(nonatomic) BOOL detail;
+@property(nonatomic,strong) LCMesh *mesh;
+@property(nonatomic,strong) NSError *error;
+@end
+@implementation LCStreetJob
+- (void)main {
+    if (self.cancelled) return;
+    NSError *error;
+    self.mesh = [_city terrainMesh:_key detail:_detail error:&error];
+    self.error = error;
+}
+@end
+
+@interface LCHousingJob : NSOperation
+@property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
+@property(nonatomic,strong) NSArray<NSNumber *> *levels;
+@property(nonatomic,strong) NSArray<LCGarage *> *garages;
+@property(nonatomic,strong) LCBuildingDamage *broken;
+@property(nonatomic,strong) LCBuildingOutput *geometry;
+@end
+@implementation LCHousingJob
+- (void)main {
+    if (!self.cancelled) self.geometry = LCBuildingGenerate(_plans,_levels,_broken,_garages);
+}
+@end
+
+@interface LCHousingCell : NSObject
+@property(nonatomic) NSInteger key;
+@property(nonatomic,strong) SCNNode *node;
+@property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
+@property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
+@property(nonatomic,strong) LCHousingJob *job;
+@property(nonatomic) float distance;
+@property(nonatomic) BOOL dirty;
+- (void)measure:(simd_float3)eye;
+- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette;
+@end
+@implementation LCHousingCell
+- (void)measure:(simd_float3)eye {
+    NSMutableArray *levels = [NSMutableArray arrayWithCapacity:_plans.count];
+    _distance = INFINITY;
+    for (NSUInteger i=0;i<_plans.count;++i) {
+        LCRegionalBuilding *plan = _plans[i];
+        float d = simd_distance(eye,simd_clamp(eye,plan.low,plan.high));
+        _distance = fminf(_distance,d);
+        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
+    }
+    _requested = levels;
+}
+- (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
+    for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
+    LCSceneInstallBuilding(geometry,_node,palette);
+}
+@end
+
+@interface LCSignalBank : NSObject
+@property(nonatomic) LCSignalCycle cycle;
+@property(nonatomic) NSInteger stage, shown;
+@property(nonatomic,strong) NSDictionary<NSNumber *,SCNMaterial *> *lamps;
+@end
+@implementation LCSignalBank
+@end
+
+typedef struct { simd_float3 center,right,normal; } SignalFace;
+
+static void SignalPlate(LCMeshBatch *batch,SignalFace face,NSInteger slot,const simd_float2 *points,int count,float depth) {
+    for (int i=2;i<count;++i) {
+        const simd_float2 triangle[] = {points[0],points[i-1],points[i]};
+        for (int j=0;j<3;++j) {
+            simd_float2 q = triangle[j];
+            simd_float3 p = face.center+face.right*q.x+face.normal*depth+(simd_float3){0,q.y,0};
+            [batch vertex:p normal:face.normal uv:q light:1];
+        }
+        [batch triangle:slot];
+    }
+}
+
+static void SignalRect(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float w,float h,float depth) {
+    simd_float2 points[] = {{x-w/2,y-h/2},{x+w/2,y-h/2},{x+w/2,y+h/2},{x-w/2,y+h/2}};
+    SignalPlate(batch,face,slot,points,4,depth);
+}
+
+static void SignalDisc(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float radius,float depth,int count) {
+    simd_float2 points[12];
+    for (int i=0;i<count;++i) {
+        float t = (float)i*2*M_PI/count;
+        points[i] = (simd_float2){x+radius*cosf(t),y+radius*sinf(t)};
+    }
+    SignalPlate(batch,face,slot,points,count,depth);
+}
+
+static void SignalBody(LCMeshBatch *batch,SignalFace face,float w,float d,float h) {
+    SignalRect(batch,face,41,0,0,w,h,d+.001f);
+    SignalFace back = {face.center,-face.right,-face.normal};
+    SignalRect(batch,back,41,0,0,w,h,d+.001f);
+    simd_float2 corners[] = {{-w/2,d},{w/2,d},{w/2,-d},{-w/2,-d}};
+    for (int i=0;i<4;++i) {
+        simd_float2 a = corners[(i+3)%4], b = corners[i];
+        simd_float3 n = simd_normalize(face.right*(a.y-b.y)+face.normal*(b.x-a.x));
+        simd_float3 pa = face.center+face.right*a.x+face.normal*a.y, pb = face.center+face.right*b.x+face.normal*b.y;
+        simd_float3 y = {0,h/2,0};
+        [batch vertex:pa-y normal:n uv:(simd_float2){a.x,-h/2} light:1];
+        [batch vertex:pb-y normal:n uv:(simd_float2){b.x,-h/2} light:1];
+        [batch vertex:pb+y normal:n uv:(simd_float2){b.x,h/2} light:1];
+        [batch vertex:pa+y normal:n uv:(simd_float2){a.x,h/2} light:1];
+        [batch quad:41];
+    }
+}
+
+static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSInteger stage) {
+    simd_float2 p = LCJSONRenderPoint(head[@"point"]), travel = LCJSONRenderPoint(head[@"travel"]);
+    simd_float3 base = LCAtHeight(p,[city bed:p]), center = base+(simd_float3){0,stage<0 ? 2.15f : 3.25f,0};
+    simd_float3 normal = LCAtHeight(-travel,0);
+    SignalFace face = {center+normal*.25f,{-travel.y,0,travel.x},normal};
+    LCRenderMember(batch,base-(simd_float3){0,.12f,0},center,.065f,11,NO);
+    LCRenderMember(batch,center,center+normal*.18f,.055f,11,NO);
+    if (stage<0) {
+        SignalBody(batch,face,.66f,.125f,.54f);
+        SignalRect(batch,face,LCMeshHand,-.13f,-.02f,.13f,.15f,.134f);
+        for (int i=0;i<4;++i) SignalRect(batch,face,LCMeshHand,i*.034f-.18f,.11f,.023f,.12f,.134f);
+        SignalDisc(batch,face,LCMeshWalk,.13f,.13f,.04f,.134f,8);
+        SignalRect(batch,face,LCMeshWalk,.13f,.02f,.06f,.13f,.134f);
+        for (int side=-1;side<=1;side+=2) {
+            float x = .13f+.07f*side;
+            const simd_float2 points[] = {{.11f,-.03f},{x-.02f,-.15f},{x+.02f,-.15f},{.15f,-.03f}};
+            SignalPlate(batch,face,LCMeshWalk,points,4,.134f);
+        }
+    } else {
+        SignalBody(batch,face,.46f,.13f,1.14f);
+        for (int i=0;i<3;++i) {
+            float y = .34f-i*.34f;
+            SignalDisc(batch,face,42+i,0,y,.135f,.146f,12);
+            const simd_float2 visor[] = {{-.15f,.14f},{-.15f,.32f},{.15f,.32f},{.15f,.14f}};
+            for (int j=0;j<4;++j) {
+                simd_float3 v = face.center+face.right*visor[j].x+face.normal*visor[j].y+(simd_float3){0,y+.15f,0};
+                [batch vertex:v normal:(simd_float3){0,1,0} uv:visor[j] light:1];
+            }
+            [batch quad:41];
+        }
+    }
+}
+
+@implementation LCCityScenery {
+    LCCityMap *_city;
+    NSArray<LCGarage *> *_garages;
+    NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
+    NSMutableArray<LCSignalBank *> *_banks;
+    NSMutableDictionary<NSNumber *,SCNNode *> *_loaded,*_close;
+    NSMutableDictionary<NSNumber *,LCHousingCell *> *_housing;
+    NSMutableDictionary<NSNumber *,LCBuildingDamage *> *_damage;
+    NSMutableDictionary<NSNumber *,LCStreetJob *> *_streetJobs;
+    NSMutableSet<NSNumber *> *_streetRequests;
+    NSMutableDictionary<NSString *,SCNGeometry *> *_kit;
+    NSMutableArray<LCHousingCell *> *_pending;
+    NSOperationQueue *_streetQueue,*_housingQueue;
+    SCNNode *_fragments,*_node;
+    simd_float3 _lastEye;
+    simd_int2 _lastCell;
+    BOOL _hasLastEye,_hasLastCell;
+    NSInteger _seenHits;
+}
+
+- (SCNNode *)node { return _node; }
+- (BOOL)buildingsReady { return _pending.count==0; }
+
+- (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
+    if (!(self = [super init])) return nil;
+    _city = city;
+    _garages = garages;
+    _node = [SCNNode node];
+    _node.name = @"City";
+    _loaded = [NSMutableDictionary dictionary];
+    _close = [NSMutableDictionary dictionary];
+    _housing = [NSMutableDictionary dictionary];
+    _damage = [NSMutableDictionary dictionary];
+    _streetJobs = [NSMutableDictionary dictionary];
+    _streetRequests = [NSMutableSet set];
+    _kit = [NSMutableDictionary dictionary];
+    _pending = [NSMutableArray array];
+    _banks = [NSMutableArray array];
+    _streetQueue = [NSOperationQueue new];
+    _housingQueue = [NSOperationQueue new];
+    _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
+    NSMutableArray *materials = LCCityPalette(city,landCover);
+    _palette = [materials copy];
+    _buildingPalette = LCBuildingLightPalette(_palette,city);
+    _vehicleOcclusion = [LCVehicleOcclusion new];
+    NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
+        @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil)] mutableCopy];
+    for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshVerge;++slot) [ground addObject:@(slot)];
+    [_vehicleOcclusion bind:materials slots:ground];
+    _streetPalette = materials;
+    [self installSignals];
+    return self;
+}
+
+- (void)dealloc {
+    [_streetQueue cancelAllOperations];
+    [_housingQueue cancelAllOperations];
+}
+
+- (void)installSignals {
+    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
+        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
+        for (NSDictionary *head in junction[@"heads"]) {
+            NSNumber *key = head[@"stage"];
+            if (!headsByStage[key]) headsByStage[key] = [NSMutableArray array];
+            [headsByStage[key] addObject:head];
+        }
+        [headsByStage enumerateKeysAndObjectsUsingBlock:^(NSNumber *stage, NSArray *heads,BOOL *stopStages) {
+            LCMeshBatch *batch = [LCMeshBatch new];
+            for (NSDictionary *head in heads) SignalHead(batch,self->_city,head,stage.integerValue);
+            LCSignalBank *bank = [LCSignalBank new];
+            bank.cycle = [self->_city signalCycle:index];
+            bank.stage = stage.integerValue;
+            bank.shown = -1;
+            NSMutableArray *palette = [self->_streetPalette mutableCopy];
+            NSMutableDictionary *lamps = [NSMutableDictionary dictionary];
+            NSArray *slots = bank.stage<0 ? @[@(LCMeshHand),@(LCMeshWalk)] : @[@42,@43,@44];
+            NSArray *aspects = bank.stage<0 ? @[@(LCSignalRed),@(LCSignalWalk)] : @[@(LCSignalRed),@(LCSignalAmber),@(LCSignalGreen)];
+            for (NSUInteger i=0;i<slots.count;++i) {
+                SCNMaterial *bulb = LCCityMaterial(0x343a3f,YES);
+                palette[[slots[i] unsignedIntegerValue]] = bulb;
+                lamps[aspects[i]] = bulb;
+            }
+            bank.lamps = lamps;
+            [self->_banks addObject:bank];
+            LCMesh *mesh = batch.mesh;
+            if (mesh) [self->_node addChildNode:LCSceneMeshNode(mesh,palette)];
+        }];
+    }];
+    [self updateSignals:0];
+}
+
+- (void)updateSignals:(float)time {
+    static const uint32_t colors[] = {0xff2519,0xff9010,0x00ff79,0x36ff92};
+    for (LCSignalBank *bank in _banks) {
+        LCSignalAspect aspect = LCSignalAspectAt(bank.cycle,bank.stage,time);
+        if (bank.shown==aspect) continue;
+        bank.shown = aspect;
+        [bank.lamps enumerateKeysAndObjectsUsingBlock:^(NSNumber *key,SCNMaterial *lens,BOOL *stop) {
+            BOOL on = key.integerValue==aspect;
+            lens.diffuse.contents = LCCityPaint(on ? colors[aspect] : 0x343a3f,1);
+            lens.emission.contents = LCCityPaint(on ? colors[aspect] : 0,1);
+        }];
+    }
+}
+
+- (void)prepareStreet:(NSInteger)key detail:(BOOL)detail {
+    NSNumber *request = @(2*key+detail);
+    [_streetRequests addObject:request];
+    if (_streetJobs[request]) return;
+    LCStreetJob *job = [LCStreetJob new];
+    job.city = _city;
+    job.key = key;
+    job.detail = detail;
+    _streetJobs[request] = job;
+    [_streetQueue addOperation:job];
+}
+
+- (LCMesh *)takeStreet:(NSInteger)key detail:(BOOL)detail {
+    NSNumber *request = @(2*key+detail);
+    LCStreetJob *job = _streetJobs[request];
+    [_streetJobs removeObjectForKey:request];
+    if (job.finished) {
+        NSAssert(!job.error,@"Invalid map cell %@: %@",@(key),job.error);
+        return job.mesh;
+    }
+    [job cancel];
+    NSError *error;
+    LCMesh *mesh = [_city terrainMesh:key detail:detail error:&error];
+    NSAssert(!error,@"Invalid map cell %@: %@",@(key),error);
+    return mesh;
+}
+
+- (void)fixtures:(NSInteger)key parent:(SCNNode *)parent {
+    NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter"];
+    NSArray *lamps = @[@"lamp",@"lampEnclosed",@"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",
+                       @"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"];
+    LCMeshBatch *furniture = [LCMeshBatch new];
+    NSArray<LCFixture *> *fixtures = [[_city fixturesForKey:key] arrayByAddingObjectsFromArray:[_city streetlightsForKey:key]];
+    for (LCFixture *fixture in fixtures) {
+        LCFixtureKind kind = fixture.kind;
+        if (kind==LCFixturePost) continue;
+        if (kind==LCFixtureBollard) {
+            LCRenderMember(furniture,fixture.position,fixture.position+(simd_float3){0,.9f,0},.1f*fixture.scale,7,YES);
+            continue;
+        }
+        if (kind==LCFixtureShelter) {
+            StreetShelter(furniture,fixture);
+            continue;
+        }
+        if (kind==LCFixtureBench && fixture.seatFinish>=0) {
+            StreetBench(furniture,fixture);
+            continue;
+        }
+        SCNGeometry *model;
+        if (kind==LCFixtureTree || kind==LCFixturePalm) {
+            model = LCStreetTree(_city.roots,fixture.treeModel+(kind==LCFixturePalm ? 3 : 0));
+        } else {
+            NSString *name = kind==LCFixtureLamp ? lamps[fixture.lamp] : names[kind];
+            model = _kit[name];
+            if (!model) _kit[name] = model = LCStreetProp(_city.roots,name);
+        }
+        SCNNode *node = [SCNNode nodeWithGeometry:model];
+        node.simdPosition = fixture.position;
+        node.eulerAngles = SCNVector3Make(0,fixture.yaw,0);
+        float s = fixture.scale;
+        node.simdScale = (simd_float3){s,s,s};
+        [parent addChildNode:node];
+    }
+    LCMesh *mesh = furniture.mesh;
+    if (mesh) [parent addChildNode:LCSceneMeshNode(mesh,_palette)];
+}
+
+- (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
+    NSError *error;
+    NSArray *plans = [_city.architecture plansForKey:key.integerValue error:&error];
+    NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
+    if (!plans.count) return;
+    LCHousingCell *cell = [LCHousingCell new];
+    cell.key = key.integerValue;
+    cell.plans = plans;
+    NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
+    for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
+    cell.requested = initial;
+    [cell measure:eye];
+    cell.levels = [cell.requested containsObject:@(LCBuildingDetailClose)] ? cell.requested : initial;
+    cell.node = [SCNNode node];
+    cell.node.name = @"CityMap:buildings";
+    LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
+    if (damage) _damage[key] = [damage copy];
+    [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
+    [parent addChildNode:cell.node];
+    _housing[key] = cell;
+    _hasLastEye = NO;
+}
+
+- (void)updateGlass:(float)time {
+    NSInteger hits = _city.windowHitCount;
+    if (hits!=_seenHits) {
+        _seenHits = hits;
+        for (NSNumber *key in _housing) {
+            LCBuildingDamage *current = [_city damageForKey:key.integerValue];
+            LCBuildingDamage *previous = _damage[key];
+            if (current==previous || [current isEqual:previous]) continue;
+            _damage[key] = [current copy];
+            LCHousingCell *cell = _housing[key];
+            [cell.job cancel];
+            cell.job = nil;
+            cell.dirty = YES;
+            _hasLastEye = NO;
+        }
+    }
+    [_fragments removeFromParentNode];
+    _fragments = nil;
+    if (!hits || time-[_city windowHitTime:hits-1]>=.9f) return;
+    LCMesh *debris = [_city debrisAt:time];
+    if (debris) {
+        _fragments = LCSceneMeshNode(debris,_palette);
+        _fragments.castsShadow = NO;
+        [_node addChildNode:_fragments];
+    }
+}
+
+- (void)updateHousing:(simd_float3)eye {
+    if (!_hasLastEye || simd_distance_squared(_lastEye,eye)>=16) {
+        _lastEye = eye;
+        _hasLastEye = YES;
+        [_pending removeAllObjects];
+        for (LCHousingCell *cell in _housing.allValues) {
+            [cell measure:eye];
+            if (cell.dirty || ![cell.requested isEqual:cell.levels] || cell.job) [_pending addObject:cell];
+        }
+        [_pending sortUsingComparator:^NSComparisonResult(LCHousingCell *a,LCHousingCell *b) {
+            return a.distance<b.distance ? NSOrderedAscending : a.distance>b.distance ? NSOrderedDescending : NSOrderedSame;
+        }];
+    }
+    unsigned uploads = 0;
+    for (LCHousingCell *cell in _pending) {
+        LCHousingJob *job = cell.job;
+        if (job) {
+            if (!job.finished) continue;
+            cell.job = nil;
+            if (job.geometry && [job.levels isEqual:cell.requested]) {
+                [cell install:job.geometry palette:_buildingPalette];
+                cell.levels = job.levels;
+                cell.dirty = NO;
+                if (++uploads==2) break;
+            }
+        }
+        if ((cell.dirty || ![cell.levels isEqual:cell.requested]) && _housingQueue.operationCount<2) {
+            job = [LCHousingJob new];
+            job.plans = cell.plans;
+            job.levels = cell.requested;
+            job.broken = [_city damageForKey:cell.key];
+            job.garages = _garages;
+            cell.job = job;
+            [_housingQueue addOperation:job];
+        }
+    }
+    NSIndexSet *finished = [_pending indexesOfObjectsPassingTest:^BOOL(LCHousingCell *cell,NSUInteger index,BOOL *stop) {
+        return !cell.dirty && !cell.job && [cell.levels isEqual:cell.requested];
+    }];
+    [_pending removeObjectsAtIndexes:finished];
+}
+
+- (void)updateEye:(simd_float3)eye {
+    simd_int2 center = [_city cell:eye.xz];
+    if (_hasLastCell && simd_all(center==_lastCell)) return;
+    _lastCell = center;
+    _hasLastCell = YES;
+    LCSurveyGrid grid = _city.grid;
+    NSMutableSet *visible = [NSMutableSet set], *detailed = [NSMutableSet set];
+    for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
+        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
+            simd_float2 delta = {x-center.x,z-center.y};
+            float radius = simd_length_squared(delta);
+            float next = simd_length_squared(simd_max((simd_float2){0},simd_abs(delta)-1));
+            NSInteger key = LCSurveyGridKey(grid,x,z);
+            NSNumber *box = @(key);
+            if (radius>43) {
+                if (next<=43) [self prepareStreet:key detail:NO];
+                continue;
+            }
+            [visible addObject:box];
+            SCNNode *terrain = _loaded[box];
+            if (!terrain) {
+                LCMesh *base = [self takeStreet:key detail:NO];
+                NSAssert(base,@"Missing ground geometry for cell %@",box);
+                terrain = LCSceneMeshNode(base,_streetPalette);
+                terrain.name = @"CityMap:terrain";
+                terrain.castsShadow = NO;
+                LCMesh *bridges = [_city bridgeGeometry:key];
+                if (bridges) {
+                    SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
+                    spans.name = @"CityMap:bridges";
+                    [terrain addChildNode:spans];
+                }
+                [self loadHousing:box parent:terrain eye:eye];
+                [_node addChildNode:terrain];
+                _loaded[box] = terrain;
+            }
+            if (radius>8) {
+                if (next<=8) [self prepareStreet:key detail:YES];
+                continue;
+            }
+            [detailed addObject:box];
+            if (!_close[box]) {
+                SCNNode *node = [SCNNode node];
+                LCMesh *controls = [self takeStreet:key detail:YES];
+                if (controls) [node addChildNode:LCSceneMeshNode(controls,_streetPalette)];
+                [self fixtures:key parent:node];
+                node.name = @"CityMap:fixtures";
+                [terrain addChildNode:node];
+                _close[box] = node;
+            }
+        }
+    }
+    for (NSNumber *key in _streetJobs.allKeys) {
+        if ([_streetRequests containsObject:key]) continue;
+        [_streetJobs[key] cancel];
+        [_streetJobs removeObjectForKey:key];
+    }
+    [_streetRequests removeAllObjects];
+    for (NSNumber *key in _close.allKeys) {
+        if ([detailed containsObject:key]) continue;
+        [_close[key] removeFromParentNode];
+        [_close removeObjectForKey:key];
+    }
+    for (NSNumber *key in _loaded.allKeys) {
+        if ([visible containsObject:key]) continue;
+        [_housing[key].job cancel];
+        [_housing removeObjectForKey:key];
+        [_damage removeObjectForKey:key];
+        _hasLastEye = NO;
+        [_loaded[key] removeFromParentNode];
+        [_loaded removeObjectForKey:key];
+    }
+}
+
+- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+    [self updateGlass:(float)time];
+    [self updateEye:eye];
+    [self updateHousing:eye];
+}
+@end

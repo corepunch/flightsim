@@ -1,4 +1,4 @@
-#import "../src/LCFootprint.h"
+#import "../src/LCBuilding.h"
 #include <assert.h>
 
 /// Exercise the same pitched footprint on level ground and across a slope.

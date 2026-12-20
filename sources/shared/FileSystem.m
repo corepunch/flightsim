@@ -2,16 +2,36 @@
 
 static NSString *game;
 
+// Keep the directory spelling used by the source tree. Registrations and
+// saves use the stable ID that tools/packages.py derives from the folder.
+static NSDictionary<NSString *, NSString *> *GameDirectories(void) {
+    static NSDictionary *directories;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURL *root = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"games" isDirectory:YES];
+        NSMutableDictionary *found = [NSMutableDictionary dictionary];
+        NSFileManager *files = NSFileManager.defaultManager;
+        for (NSURL *url in [files contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil
+                                                  options:NSDirectoryEnumerationSkipsHiddenFiles error:NULL]) {
+            BOOL directory = NO;
+            if (![files fileExistsAtPath:url.path isDirectory:&directory] || !directory) continue;
+            NSString *folder = url.lastPathComponent;
+            NSMutableString *identifier = [NSMutableString string];
+            for (NSString *word in [folder componentsSeparatedByString:@"-"])
+                [identifier appendString:word.capitalizedString];
+            found[identifier] = [@"games" stringByAppendingPathComponent:folder];
+        }
+        directories = found.copy;
+    });
+    return directories;
+}
+
 NSArray<NSString *> *FSGames(void) {
-    NSURL *root = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"Games" isDirectory:YES];
-    NSMutableArray<NSString *> *names = [NSMutableArray array];
-    for (NSURL *url in [NSFileManager.defaultManager contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil
-                                                                      options:NSDirectoryEnumerationSkipsHiddenFiles error:NULL]) {
-        BOOL directory = NO;
-        if ([NSFileManager.defaultManager fileExistsAtPath:url.path isDirectory:&directory] && directory)
-            [names addObject:url.lastPathComponent];
-    }
-    return [names sortedArrayUsingSelector:@selector(compare:)];
+    return [GameDirectories().allKeys sortedArrayUsingSelector:@selector(compare:)];
+}
+
+NSString *FSGameDirectory(NSString *identifier) {
+    return GameDirectories()[identifier];
 }
 
 void FSSetGame(NSString *name) {
@@ -30,9 +50,9 @@ NSString *FSGame(void) {
 }
 
 NSDictionary *FSGameManifest(NSString *name) {
-    if (!name.length) return @{};
+    if (!name.length || !FSGameDirectory(name)) return @{};
     NSURL *url = [NSBundle.mainBundle URLForResource:@"game" withExtension:@"json"
-                                        subdirectory:[@"Games" stringByAppendingPathComponent:name]];
+                                        subdirectory:FSGameDirectory(name)];
     id json = FSJSON(url);
     return [json isKindOfClass:NSDictionary.class] ? json : @{};
 }
@@ -57,8 +77,10 @@ NSString *FSGameProviderIdentifier(NSString *role) {
 static NSArray<NSString *> *SearchPath(NSString *subdirectory) {
     NSString *relative = subdirectory.length ? subdirectory : @"";
     NSMutableArray<NSString *> *path = [NSMutableArray array];
-    for (NSString *name in FSGameChain())
-        [path addObject:[[@"Games" stringByAppendingPathComponent:name] stringByAppendingPathComponent:relative]];
+    for (NSString *name in FSGameChain()) {
+        NSString *directory = FSGameDirectory(name);
+        if (directory) [path addObject:[directory stringByAppendingPathComponent:relative]];
+    }
     [path addObject:relative];
     return path;
 }

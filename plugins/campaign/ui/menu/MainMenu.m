@@ -1,4 +1,4 @@
-#import "UI.h"
+#import "ui/CampaignScreens.h"
 #import "Shared.h"
 #import "Story.h"
 #import "Audio.h"
@@ -69,7 +69,7 @@ static const CGFloat MinimumRowHeight = 30;
 // in use and released for flight.
 - (SKTexture *)artTexture {
     if (_art) return _art;
-    NSURL *url = FSURL(@"Menu", @"background", @"jpg");
+    NSURL *url = FSURL(@"menu", @"background", @"jpg");
     CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
     if (!source) return nil;
     CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);

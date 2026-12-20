@@ -15,11 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
-    # product: (packages, game modules, native modules)
+    # product: (packages, game modules, client modules)
+    "Arcline": (set(), set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp"}, {"SignalBreach"}, {"SignalBreach"}),
-    "HarborDistrict": ({"buildings", "city"}, {"HarborDistrict"}, {"HarborDistrict"}),
+    "HarborDistrict": ({"buildings", "city"}, set(), {"HarborDistrict"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -42,13 +43,13 @@ def run(*args):
 class ProductSelection(unittest.TestCase):
     def test_directory_names(self):
         roots = {"sources", "plugins", "resources", "tools", "games"}
-        tracked = run("git", "ls-files", "-z").split("\0")
+        tracked = run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *sorted(roots)).split("\0")
         folders = {parent for file in tracked for parent in Path(file).parents if parent != Path(".")}
         self.assertTrue({Path(root) for root in roots} <= folders)
         for folder in folders:
-            if folder.parts[0] not in roots or (folder.parts[0] == "games" and len(folder.parts) > 2):
+            if folder.parts[0] not in roots or not (ROOT / folder).is_dir():
                 continue
-            if folder.suffix in (".lproj", ".appiconset"):
+            if folder.suffix == ".lproj" or any(p.suffix == ".xcassets" for p in folder.parents):
                 continue
             name = folder.stem if folder.suffix == ".xcassets" else folder.name
             self.assertRegex(name, r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", str(folder))
@@ -71,7 +72,7 @@ class ProductSelection(unittest.TestCase):
 
     def test_ios_install_and_native_link_are_separate(self):
         install = run("make", "-n", "ios", "GAME=signal-breach")
-        self.assertIn("games/signal-breach/Tools/install_cold_return.py --build", install)
+        self.assertIn("games/signal-breach/tools/install_cold_return.py --build", install)
         self.assertEqual(install, run("make", "-n", "ios", "GAME=SignalBreach"))
         for target in ("ios-install", "iphone"):
             self.assertEqual(install, run("make", "-n", target, "GAME=signal-breach"))
@@ -90,11 +91,13 @@ class ProductSelection(unittest.TestCase):
         for name in ("Makefile", "tools", "plugins", "games", "sources"):
             (Path(work.name) / name).symlink_to(ROOT / name)
         for target, platform in (("all", "macosx"), ("ios", "iphonesimulator"), ("ios", "appletvsimulator")):
+            products = {game: spec for game, spec in PRODUCTS.items()
+                        if platform != "macosx" or game != "Arcline"}
             outputs = set()
             with ThreadPoolExecutor(max_workers=4) as pool:
                 plans = {game: pool.submit(run, "make", "-C", work.name, "-nB", target, f"GAME={GAME_DIRS[game].name}", f"IOS_PLATFORM={platform}")
-                         for game in PRODUCTS}
-            for game, (plugins, modules, native) in PRODUCTS.items():
+                         for game in products}
+            for game, (plugins, modules, native) in products.items():
                 with self.subTest(platform=platform, game=game):
                     plan = plans[game].result()
                     links = [line for line in plan.splitlines()
@@ -105,16 +108,16 @@ class ProductSelection(unittest.TestCase):
                     objects = [arg for arg in args if arg.endswith((".m.o", ".c.o"))]
                     self.assertEqual(len(objects), len(set(objects)))
                     selected = {path.split("/plugins/")[1].split("/")[0] for path in objects if "/plugins/" in path}
-                    self.assertEqual(selected - {"buildings"}, plugins - {"buildings", "city"})
-                    city_sources = set(re.findall(r"plugins/city/[\w/-]+\.swift", plan))
-                    expected_city = {str(source.relative_to(ROOT)) for folder in ("src", "render")
-                                     for source in (ROOT / "plugins/city" / folder).glob("*.swift")}
-                    self.assertIn("plugins/city/render/CityRenderer.swift", expected_city)
+                    self.assertEqual(selected - {"buildings"}, plugins - {"buildings"})
+                    self.assertNotRegex(plan, r"games/harbor-district/[^ ]+\.swift\b")
+                    self.assertNotRegex(plan, r"plugins/(?:city|buildings)/[^ ]+\.swift\b")
+                    city_sources = {path.split("/plugins/")[1][:-2] for path in objects if "/plugins/city/" in path}
+                    expected_city = {str(source.relative_to(ROOT / "plugins")) for folder in ("src", "render", "native")
+                                     for source in (ROOT / "plugins/city" / folder).glob("*.m")}
+                    self.assertIn("city/native/CityPresentation.m", expected_city)
                     self.assertEqual(city_sources, expected_city if "city" in plugins else set())
                     building_objects = [path for path in objects if "/plugins/buildings/" in path]
                     self.assertEqual(len(building_objects), int("terrain" in plugins))
-                    self.assertEqual("plugins/buildings/src/LCBuildingGenerator.swift" in plan,
-                                     "buildings" in plugins and (GAME_DIRS[game] / "Swift").is_dir())
                     engine = {path.split("/sources/")[1][:-2] for path in objects if "/sources/" in path}
                     self.assertTrue({"app/Host.m", "render/ShipView.m", "render/HullMaterials.m"} <= engine)
                     shared_ui = {str(p.relative_to(ROOT / "sources")) for p in (ROOT / "sources/ui").rglob("*.m")}
@@ -137,17 +140,25 @@ class ProductSelection(unittest.TestCase):
                         for name in names:
                             present = any(path.endswith(f"/plugins/{pkg}/render/{name}.m.o") for path in objects)
                             self.assertEqual(present, pkg in plugins, f"{pkg}/{name}")
-                    for kind, expected in (("Game", modules), ("Native", native)):
+                    for kind, expected in (("game", modules), ("cgame", native)):
                         actual = {part.rsplit("/games/", 1)[1].split("/")[0] for part in args
-                                  if "/games/" in part and f"/{kind}/" in part.rsplit("/games/", 1)[1] and part.endswith(".m.o")}
+                                  if "/games/" in part and part.endswith(".m.o")
+                                  and part.rsplit("/games/", 1)[1].split("/")[1] == kind}
                         self.assertEqual(actual, {GAME_DIRS[name].name for name in expected})
+                    if game == "Arcline":
+                        self.assertIn("app/mainIOS.m", engine)
+                        self.assertIn("world/World.m", engine)
+                        race = {p.split("/games/arcline/")[1][:-2] for p in objects if "/games/arcline/" in p}
+                        self.assertEqual(race, {str(p.relative_to(GAME_DIRS[game]))
+                                                for p in (GAME_DIRS[game] / "cgame").rglob("*.m")})
+                        self.assertFalse(any(Path(p).name == "main.m" for p in race))
                     self.assertEqual(any(x.endswith("/libLibertyBuildings.a") for x in args), "buildings" in plugins)
                     self.assertEqual(any(x.endswith("/FlightBuildings.m.o") for x in args), "terrain" in plugins)
-            self.assertEqual(len(outputs), len(PRODUCTS), "Switching games must not reuse another game's executable")
+            self.assertEqual(len(outputs), len(products), "Switching games must not reuse another game's executable")
 
     def test_registration_matches_selected_products(self):
         with tempfile.TemporaryDirectory() as work:
-            for game, (plugins, modules, _) in PRODUCTS.items():
+            for game, (plugins, modules, native) in PRODUCTS.items():
                 with self.subTest(game=game):
                     target = Path(work) / "Register.m"
                     run("tools/packages.py", "register", str(target), game)
@@ -167,10 +178,11 @@ class ProductSelection(unittest.TestCase):
                             sources = (ROOT / "plugins" / package).glob("*.m")
                             self.assertTrue(any(f"void {hook}(EngineRegistry" in src.read_text() for src in sources), hook)
                             hooks.append(hook)
-                    self.assertEqual(calls, hooks + [f"{name}Register" for name in sorted(modules)])
+                    self.assertEqual(calls, hooks + [f"{name}Register" for name in sorted(modules | native)])
 
     def test_provider_selection_matches_product_chain(self):
         expected = {
+            "Arcline": {},
             "KestrelFrontier": {"space": "corepunch.space"},
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
             "SignalBreach": {"world": "corepunch.bsp"},

@@ -290,7 +290,7 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
             if (sink && frame % stride != 0) continue;
             CGPoint centre = RectCenter((CGRect){ .size = points });
             HUDFrame hf = { .boresight = centre, .boresightVisible = YES, .throttle = 0.75, .boostEnergy = 1,
-                .secondary = 3, .secondaryCapacity = 4, .secondaryName = @"TORPEDO",
+                .stats = { [STAT_SECONDARY] = 3, [STAT_SECONDARY_CAPACITY] = 4 }, .secondaryName = @"TORPEDO",
                 .cockpit = d.cockpit };
             if (flightView) {
                 FlightCameraSight(&hf, refresh, &flight, rig.seat, d.cockpit);
@@ -298,10 +298,10 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
                 hf.boosting = player.boost;
                 hf.speed = simd_length(pilot.velocity);
                 hf.boostEnergy = player.boost ? fmaxf(0, 1 - (float)time * flight.params.boostDrain) : 1;
-                hf.secondaryCapacity = pilotDef && pilotDef->secondary.rounds > 0 ? pilotDef->secondary.rounds : 4;
-                hf.secondary = hf.secondaryCapacity;
+                hf.stats[STAT_SECONDARY_CAPACITY] = pilotDef && pilotDef->secondary.rounds > 0 ? pilotDef->secondary.rounds : 4;
+                hf.stats[STAT_SECONDARY] = hf.stats[STAT_SECONDARY_CAPACITY];
                 for (CaptureMissile *missile in d.missiles)
-                    if (missile.fromPlayer && time >= missile.start && hf.secondary > 0) hf.secondary--;
+                    if (missile.fromPlayer && time >= missile.start && hf.stats[STAT_SECONDARY] > 0) hf.stats[STAT_SECONDARY]--;
             }
             HUDTarget target = {0};
             NSUInteger targets = 0;
@@ -328,7 +328,7 @@ static NSImage *CaptureRender(CaptureDefinition *d, CGSize size, int firstFrame,
                 cf.speed = hf.speed;
                 cf.boostEnergy = hf.boostEnergy;
                 cf.boosting = hf.boosting;
-                cf.secondary = hf.secondary;
+                cf.secondary = hf.stats[STAT_SECONDARY];
                 if (pilotDef) cf.maxSpeed = pilotDef->params.maxSpeed;
             }
             CockpitContact contacts[COCKPIT_MAX_CONTACTS];

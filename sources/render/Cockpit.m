@@ -281,7 +281,7 @@ static PlatformImage *LampImage(NSString *legend, SKColor *color, BOOL lit) {
 }
 
 - (void)loadModel {
-    NSArray<SCNNode *> *parts = SceneAssetNodes(@"Cockpit", @"Models");
+    NSArray<SCNNode *> *parts = SceneAssetNodes(@"Cockpit", @"models");
     if (!parts.count) { NSLog(@"Cockpit: model missing"); return; }
     for (SCNNode *n in parts) {
         n.castsShadow = YES;

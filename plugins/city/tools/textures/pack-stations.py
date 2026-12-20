@@ -1,10 +1,10 @@
-"""Pack the CC0 photos and original lettering listed in Art/Rail/README.md."""
+"""Pack the CC0 photos and original lettering listed in art/rail/README.md."""
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 GAME = Path(__file__).resolve().parents[4] / "games/harbor-district"
 CACHE = GAME.parents[1] / "build/TextureCache/HarborDistrict/Rail"
-OUTPUT = GAME / "Data/Rail"
+OUTPUT = GAME / "data/rail"
 
 
 def photo(name, pixels=256):

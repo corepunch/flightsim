@@ -80,12 +80,13 @@ typedef struct {
     BOOL mouseCaptured;
     float throttle, boostEnergy, speed;
     BOOL boosting;
-    int kills, deaths;
+    int16_t stats[MAX_STATS];
+    NSArray<NSString *> *configStrings;
+    NSString *statusBar;       // CS_STATUSBAR, or nil for local captures
     BOOL playerDead;
     BOOL respawning;        // deathmatch; campaign death ends the mission
     float damageFlash;      // 0..1
     BOOL cockpit;           // gauges are on the cockpit displays instead
-    int secondary, secondaryCapacity;       // secondary weapon rounds left and carried
     NSString *secondaryName;   // its name, from the game ("TORPEDO")
     BOOL aimVisible;        // subsystem aim marker on the selected capital
     CGPoint aim;
@@ -125,6 +126,7 @@ typedef NSEdgeInsets HUDInsets;
 
 - (void)updateFrame:(HUDFrame)frame targets:(const HUDTarget *)targets count:(NSUInteger)count;
 - (void)updateInstruments:(CockpitFrame)frame contacts:(const CockpitContact *)contacts count:(NSUInteger)count cockpit:(BOOL)cockpit;
+@property (nonatomic, readonly) BOOL showsInput;
 - (void)setInputText:(NSString *)text;
 - (void)toggleHelp;
 - (void)setHelpVisible:(BOOL)visible;

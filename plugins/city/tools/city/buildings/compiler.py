@@ -7,12 +7,11 @@ import numpy as np
 import shapely as geo
 from shapely.geometry.polygon import orient
 
-from city.buildings.architecture import Style, Elevation, WindowAtlas, bay_count, entrance_layout, regular_run, street_plan
+from city.buildings.architecture import Style, Elevation, bay_count, entrance_layout, regular_run, street_plan
 from city.buildings.doors import Door
 from city.buildings.garages import Bay, open_walls
 from city.buildings.recess import Recess
 from city.buildings.roofs import roof
-from city.buildings.storefronts import Layout, StreetFrame, WORK_ROOMS
 from city.survey import BRIDGE_CLEARANCE, STOREY_HEIGHT, Survey, number
 from city.terrain.lighting import Skyline
 from city.terrain.finishes import WALK_SLAB, WALK_PAVERS, WALK_ASPHALT
@@ -120,7 +119,6 @@ class BuildingCompiler:
         self.cells = defaultdict(bytearray)
         self.probes = []
         self.shades = []
-        self.atlas = WindowAtlas()
         self.openings = geo.union_all([bay.footprint() for bay in bays])
         geo.prepare(self.openings)
         # Enclose every bay even where the surrounding footprint ends.
@@ -409,31 +407,6 @@ class BuildingCompiler:
     def frontage_finish(self,plan,tags):
         return None
 
-    def lobby(self,plan,*,canopy=True):
-        # Keep the lift core behind the doors and glaze the rest of the lobby.
-        z = plan.recess.depth
-        edge = .55 if plan.recess else .18
-        center = plan.entrance
-        half = plan.half_width(center,min(1.05,plan.width*.30))
-        a,b = center-half,center+half
-        lintel = plan.street+min(2.85,plan.storey-.24)
-        threshold = min(lintel-2.05,self.ground.height(plan.point(center,z-.16),plan.recess)+.15)
-        bays = [(a,b,threshold,Layout.DOUBLE)]
-        for l,r in [(edge,a-.16),(b+.16,plan.width-edge)]:
-            if r-l<.8:
-                continue
-            count = max(1,round((r-l)/3.2))
-            pitch = (r-l)/count
-            bays.extend((l+j*pitch,l+(j+1)*pitch-.10,plan.street+.22,Layout.PLATE) for j in range(count))
-        shade = 7 if canopy and not plan.recess else 0
-        front = bytearray(struct.pack('<fffBBfH',*(plan.core or (0,0)),lintel,plan.recess,
-                                      shade,1.35,len(bays)))
-        for j,(l,r,low,layout) in enumerate(sorted(bays)):
-            room = WORK_ROOMS[j%len(WORK_ROOMS)]
-            tile = self.atlas.tile(room,StreetFrame(r-l,lintel-low,layout))
-            front.extend(struct.pack('<fffBBBB',l,r,low,layout,room,tile,round(plan.room_depth(l,r,z)*80)))
-        return front
-
     def solid_entrance(self,plan,kind):
         bays = []
         lintel = plan.street+min(plan.storey-.18,2.45)
@@ -451,10 +424,9 @@ class BuildingCompiler:
 
     def entrance(self,plan,tags):
         entry = plan.door_tags.get(plan.entrance,{})
-        if (is_hotel(tags) and not plan.shop and len(plan.entrances)==1 and
-                entrance_layout(entry) is None and entry.get('entrance')!='service'):
-            return self.lobby(plan)
-        return street_plan(plan,self.ground,self.atlas)
+        lobby = (is_hotel(tags) and not plan.shop and len(plan.entrances)==1 and
+                 entry.get('entrance')!='service' and entrance_layout(entry) is None)
+        return street_plan(plan,self.ground,lobby=lobby)
 
     def architecture(self,tags,plan,use):
         return b'',0

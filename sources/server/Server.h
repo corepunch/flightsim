@@ -8,7 +8,7 @@
 
 // Picks the game and finds its module.
 //
-// fs_game names a folder in the bundle's Games/ (default: the Info.plist's
+// fs_game names a folder in the bundle's games/ (default: the Info.plist's
 // FSDefaultGame, else the first folder). GameLoaderSelectGame registers the
 // cvar and points the file system at that folder; call it once at boot,
 // after the command line's +set. GameLoaderOpen returns the game's

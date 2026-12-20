@@ -1,0 +1,120 @@
+#import "Harbor.h"
+#import "World.h"
+#import "Common.h"
+#import <Metal/Metal.h>
+
+@implementation HSession {
+    HWorld *_game;
+    HRenderer *_renderer;
+    HHUD *_overlay;
+    SCNScene *_scene;
+    SCNNode *_camera;
+    HarborInput _pending;
+    float _accumulator;
+}
+
+- (instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    if (!(self = [super init])) return nil;
+    NSError *error = nil;
+    _game = [[HWorld alloc] initWithDirectory:map content:nil error:&error];
+    if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
+    CGImageRef chart = HCityChart(_game.city);
+    if (!chart) return nil;
+    _scene = scene;
+    _camera = camera;
+    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene];
+    if (!_renderer) return nil;
+    _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    return self;
+}
+
+static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
+
+- (SKScene *)hud { return _overlay; }
+- (BOOL)loadQuestPack:(NSData *)data {
+    NSError *error = nil;
+    if ([_game installQuestPack:data error:&error]) return YES;
+    NSLog(@"Harbor District: rejected quest pack: %@",error.localizedDescription);
+    return NO;
+}
+
+- (void)updateHUD:(CGSize)viewport aspect:(float)aspect {
+    HPerson *player = _game.player;
+    HCar *parked = nil;
+    if (player.activity == HActivityOnFoot && _game.lastCar)
+        for (HCar *car in _game.cars) if ([car.identifier isEqual:_game.lastCar]) { parked = car; break; }
+    NSValue *target = _game.target;
+    HarborHUDFrame frame = {
+        .viewport = viewport, .position = HarborPoint(player.position), .yaw = player.yaw,
+        .cameraYaw = _game.cameraYaw, .elapsed = _game.elapsed, .driving = _game.currentCar != nil,
+        .hasParked = parked != nil, .parked = parked ? HarborPoint(parked.position) : CGPointZero,
+        .hasTarget = target != nil, .target = target ? HarborPoint(HVec(target)) : CGPointZero,
+        .photoMode = _game.photoMode, .shotReady = _game.photoMode && _game.targetID &&
+            [[_game photoTargets:aspect] containsObject:_game.targetID]
+    };
+    [_overlay updateFrame:frame message:_game.toast.length ? L10n(_game.toast) : nil
+                   prompt:[_game.missions promptAt:_game.elapsed]];
+}
+
+- (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
+    const float step = 1.0f / 60;
+    float aspect = viewport.height > 0 ? viewport.width / viewport.height : 16.0f / 9;
+    _accumulator += fminf(0.1f, fmaxf(0, dt));
+    _pending.lookDelta += input.lookDelta;
+    _pending.interact |= input.interact;
+    _pending.togglePhoto |= input.togglePhoto;
+    _pending.shutter |= input.shutter;
+    _pending.jump |= input.jump;
+    if (_accumulator < step) return;
+    _pending.move = input.move;
+    _pending.look = input.look;
+    _pending.gas = input.gas;
+    _pending.brake = input.brake;
+    BOOL capture = NO;
+    float elapsed = 0;
+    while (_accumulator >= step) {
+        capture |= [_game tick:HarborConsumeInput(&_pending) dt:step aspect:aspect].photoTaken;
+        _accumulator -= step;
+        elapsed += step;
+    }
+    // Newly occupied cars must enter SceneKit before their first physics tick.
+    [SCNTransaction begin];
+    SCNTransaction.disableActions = YES;
+    [_renderer updateWorld:_game dt:elapsed viewport:viewport];
+    [SCNTransaction commit];
+    if (capture) {
+        [_game notice:[self savePhoto] ? @"harbor.notice.photo_saved" : @"harbor.notice.photo_save_failed"];
+        [_overlay shutter];
+    }
+    [self updateHUD:viewport aspect:aspect];
+}
+
+- (BOOL)savePhoto {
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (!device) return NO;
+    SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
+    renderer.scene = _scene;
+    renderer.pointOfView = _camera;
+    id image = [renderer snapshotAtTime:_game.elapsed withSize:CGSizeMake(960, 540)
+                       antialiasingMode:SCNAntialiasingModeMultisampling2X];
+#if TARGET_OS_OSX
+    NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+#else
+    NSData *png = UIImagePNGRepresentation(image);
+#endif
+    if (!png) return NO;
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *cache = [files URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *folder = [cache URLByAppendingPathComponent:@"HarborDistrict" isDirectory:YES];
+    NSError *error = nil;
+    if (![files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error] ||
+        ![png writeToURL:[folder URLByAppendingPathComponent:@"LastPhoto.png"] options:NSDataWritingAtomic error:&error]) {
+        NSLog(@"Harbor District: could not save photo: %@", error.localizedDescription);
+        return NO;
+    }
+    return YES;
+}
+@end

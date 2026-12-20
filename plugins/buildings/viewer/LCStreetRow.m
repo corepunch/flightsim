@@ -1,10 +1,4 @@
-#import "LCStreetRow.h"
-#import "LCBuilding.h"
-#import "LCTextureCatalog.h"
-#import "LCPalette.h"
-#import "LCRandom.h"
-#import "LCMeshBuilder.h"
-#import "LCMath.h"
+#import "AppDelegate.h"
 
 static const LCArchetype kTemplates[][5] = {
     { LCArchetypeTenement, LCArchetypeTenement, LCArchetypeTower, LCArchetypeTenement, LCArchetypeWarehouse },

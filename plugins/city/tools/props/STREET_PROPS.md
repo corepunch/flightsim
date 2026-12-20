@@ -33,11 +33,11 @@ and raised flowerbeds](SAN_ANDREAS_PROPS.md#next-harbor-sets). Check the
 
 ## Current street layout
 
-[Street activity](../city/play.py) places street fixtures. [CityMap](../../src/CityMap.swift) shares each fixture’s
-position, orientation and collision with [the renderer](../../render/CityMapRenderer.swift).
+[Street activity](../city/play.py) places street fixtures. [CityMap](../../src/CityMap.m) shares each fixture’s
+position, orientation and collision with [the renderer](../../render/CityMapRenderer.m).
 The cooker keeps the full reusable kit. Files needed on the streets go
-to `Data/StreetProps` and the remaining models and finishes go to
-`Art/StreetProps`. The bake checks validate both.
+to `data/street-props` and the remaining models and finishes go to
+`art/StreetProps`. The bake checks validate both.
 
 ### Street lighting
 
@@ -93,7 +93,7 @@ bash ../../plugins/city/tests/check-street-props-render.sh /path/to/review
 [The cooker](pack_street_props.py) builds temporary C++ tools, exports OBJ and
 MTL into a work directory and writes the runtime set after every bake succeeds.
 Rebuild all consumers together. A change to one book can move other print
-UVs. Ship only HPR5 and JPEG files from Data/StreetProps. No Blender step
+UVs. Ship only HPR5 and JPEG files from data/street-props. No Blender step
 is required.
 
 ## Model a part once
@@ -238,7 +238,7 @@ python3 -B ../../plugins/city/tools/props/pack_parasol.py --check
 ```
 
 The [cooker](pack_parasol.py) exports both levels and shares the prop
-visibility bake and HPR5 writer. The standalone model uses `Art/Coast/canvas.jpg`,
+visibility bake and HPR5 writer. The standalone model uses `art/coast/canvas.jpg`,
 a 256 × 256 crop of [Fabric Pattern 07](https://polyhaven.com/a/fabric_pattern_07)
 by Rob Tuytel under the [Poly Haven CC0 license](https://polyhaven.com/license).
 
@@ -332,8 +332,8 @@ one row still match. Keep AO out of all diffuse maps.
 Copy the exact RGB definition of an existing finish. Check `SLOTS` in
 [prop_geometry.py](prop_geometry.py) and `surface` in [prop_bake.py](prop_bake.py)
 together. A recognised prefix alone does not guarantee a runtime tile.
-For a genuinely new material, append its slot to `MATERIALS` and Swift
-`finishes` in the same order, implement its colour and periodic detail in
+For a genuinely new material, add its slot to `MATERIALS` and the `names` table in
+[StreetPropRenderer.m](../../render/StreetPropRenderer.m) with the same index, implement its colour and periodic detail in
 [bake_props.cpp](bake_props.cpp) and check size, seams and mip filtering.
 Changing an existing slot number reinterprets every mesh using that index.
 
@@ -500,26 +500,26 @@ binding. Inspect `Harbor-Apartment-Bookcase-Titles.png` after edits.
    much as its near mesh. Review the audit against the [kit](#cooked-kit).
    A high median density can hide stretched thin faces. Inspect edge
    lengths in both directions as well as the percentiles.
-3. Add a fixture kind to [CityMap](../../src/CityMap.swift), registration to
+3. Add a fixture kind to [CityMap](../../src/CityMap.m), registration to
    [the street survey](../city/streets/network.py), and the corresponding model and
-   material IDs to [the exporter](pack_street_props.py) and [renderer](../../render/StreetPropRenderer.swift).
+   material IDs to [the exporter](pack_street_props.py) and [renderer](../../render/StreetPropRenderer.m).
    Check collision extents, orientation and room for pedestrians.
 4. Add a focused baked-data check in [check-prop-bakes.py](../../tests/check-prop-bakes.py)
-   and placement coverage in [DistrictTests](../../../../games/harbor-district/Tests/DistrictTests.swift)
-   or [InteriorTests](../../../../games/harbor-district/Tests/InteriorTests.swift). Compare an exposed
+   and placement coverage in [DistrictTests](../../../../games/harbor-district/tests/DistrictTests.m)
+   or [the interior checks](../../../../games/harbor-district/tests/GlassTests.m). Compare an exposed
    and a sheltered sample of the same material in both meshes. Check the
-   busiest placement and a second site in [StreetPropsReview](../../tests/StreetPropsReview.swift)
+   busiest placement and a second site in [StreetPropsReview](../../tests/StreetPropsReview.m)
    with near and forced far views from the same camera. Compare AO on/off
    if a recess, underside or gap is involved.
-6. Run `bash Tests/check.sh` here and `./tools/run-unit-checks.sh` at the
-   repository root. Compare the built bundle's `Games/HarborDistrict/Data/StreetProps`
+6. Run `bash tests/check.sh` here and `./tools/run-unit-checks.sh` at the
+   repository root. Compare the built bundle's `games/harbor-district/data/street-props`
    file names and bytes with the cooked directory. The cooker writes its
    current outputs in place. Check for obsolete files after a rename and
    verify all consumers before removing them.
 
 ## Runtime contract
 
-[StreetPropRenderer](../../render/StreetPropRenderer.swift) reads the HPR5 tag
+[StreetPropRenderer](../../render/StreetPropRenderer.m) reads the HPR5 tag
 and one or two mesh blocks. Each starts with little-endian UInt32 vertex and
 section counts, then a pair of UInt32 values per section for material slot
 and index count. Follow with eight Float32 values per vertex (position,

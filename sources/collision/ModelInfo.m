@@ -29,9 +29,9 @@
 - (instancetype)initWithAsset:(NSString *)asset {
     if ((self = [super init])) {
         _asset = [asset copy];
-        NSURL *packed = FSURL(@"Models/Capital", asset, @"meshpack");
+        NSURL *packed = FSURL(@"models/capital", asset, @"meshpack");
         NSArray<SCNNode *> *parts = packed ? PackedModelNodes([NSData dataWithContentsOfURL:packed])
-                                          : SceneAssetNodes(asset, @"Models/Capital");
+                                          : SceneAssetNodes(asset, @"models/capital");
         if (!parts.count) {
             NSLog(@"ModelInfo: missing asset %@", asset);
             // SceneKit stores a unit mesh for boxes and applies the dimensions internally.

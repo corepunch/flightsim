@@ -492,7 +492,7 @@ def check_repeat(image):
 check_compaction()
 audit = '--audit' in sys.argv
 from pack_street_props import GAME, destination
-files = [p for folder in ('Data','Art') for p in (GAME/folder/'StreetProps').iterdir()]
+files = [p for folder in ('data','art') for p in (GAME/folder/'street-props').iterdir()]
 if any(p != destination(p.name) for p in files):
     raise ValueError('Street fixture in the wrong package')
 paths = sorted(p for p in files if p.suffix=='.hprop')

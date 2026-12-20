@@ -61,7 +61,8 @@
 - (void)applicationResignedActive {}
 - (BOOL)worldPaused { return NO; }
 - (void)advanceFrame:(float)dt { [self doesNotRecognizeSelector:_cmd]; }
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
+- (UIViewController *)rootViewController { return nil; }
 - (void)applicationBecameActive {}
 #endif
 #if TARGET_OS_OSX
@@ -198,6 +199,9 @@
 
 @implementation LocalHost {
     id<LocalGameMode> _localMode;
+#if TARGET_OS_IOS || TARGET_OS_TV
+    id<SceneGameMode> _sceneMode;
+#endif
     BOOL _localControls;
 }
 
@@ -208,6 +212,16 @@
         return nil;
     }
     if ((self = [super initWithView:view input:input])) {
+#if TARGET_OS_IOS || TARGET_OS_TV
+        if ([modeClass conformsToProtocol:@protocol(SceneGameMode)]) {
+            _sceneMode = [[modeClass alloc] initWithGameView:(GameView *)view];
+            if (!_sceneMode) return nil;
+            view.delegate = self;
+            view.preferredFramesPerSecond = 60;
+            _booted = YES;
+            return self;
+        }
+#endif
         _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
         [_refresh buildLocalWorld];
         _localMode = [[modeClass alloc] initWithRefresh:_refresh size:view.bounds.size];
@@ -217,6 +231,8 @@
         view.pointOfView = _refresh.cameraNode;
 #if TARGET_OS_IOS
         [_input configureTouchLayout:_localMode.touchLayout];
+#endif
+#if TARGET_OS_IOS || TARGET_OS_TV
         ((GameView *)view).overlayScene = _localMode.overlay;
         ((GameView *)view).overlayView.delegate = self;
 #else
@@ -235,7 +251,23 @@
     return self;
 }
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+- (UIViewController *)rootViewController { return _sceneMode.rootViewController; }
+- (void)applicationBecameActive { [_sceneMode applicationBecameActive]; }
+
+- (void)renderer:(id<SCNSceneRenderer>)renderer updateAtTime:(NSTimeInterval)time {
+    if (_sceneMode) [self updateFrameAtTime:time];
+}
+
+- (void)renderer:(id<SCNSceneRenderer>)renderer didSimulatePhysicsAtTime:(NSTimeInterval)time {
+    [_sceneMode didSimulatePhysics:renderer atTime:time];
+}
+#endif
+
 - (void)applicationResignedActive {
+#if TARGET_OS_IOS || TARGET_OS_TV
+    [_sceneMode applicationResignedActive];
+#endif
     [_localMode applicationResignedActive];
 #if TARGET_OS_IOS || TARGET_OS_TV
     [_input setFlightInputActive:NO];
@@ -245,6 +277,12 @@
 }
 
 - (void)advanceFrame:(float)dt {
+#if TARGET_OS_IOS || TARGET_OS_TV
+    if (_sceneMode) {
+        [_sceneMode step:dt];
+        return;
+    }
+#endif
     [_refresh beginFrame:_worldTime];
     NSData *pointer = [_input.pointer drain];
     const PointerEvent *events = pointer.bytes;

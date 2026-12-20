@@ -2,6 +2,7 @@
 #if TARGET_OS_OSX
 #import "Story.h"
 #import "UI.h"
+#import "ui/CampaignScreens.h"
 #import "Server.h"
 #import "Common.h"
 #import <ImageIO/ImageIO.h>

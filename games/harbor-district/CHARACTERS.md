@@ -1,22 +1,22 @@
 # Harbor District characters
 
 The player and pedestrians use original Harbor bodies with the [CC0 Pistachio
-heads](Art/CharacterHeads/SOURCE.md). The cooker removes the original bust,
+heads](art/character-heads/SOURCE.md). The cooker removes the original bust,
 keeps 300 triangles per head, and fits each head to the shared Mixamo bind rig.
 Each actor has 2,520 triangles, including 144 per sleeve, 492 for both trouser legs and
-two 164-triangle [hands](Art/CharacterHands/SOURCE.md).
+two 164-triangle [hands](art/character-hands/SOURCE.md).
 The four appearances share the same
 65-joint bind skeleton. Their silhouettes and clothing change around that
 skeleton. Scale the whole actor uniformly to change height.
 
 ## Character art and atlas
 
-The [original artwork](Art/CharacterPortraits/README.md) includes face,
-jacket, trouser, neck, hand and footwear patterns. See the [ImageGen prompts](Art/CharacterPortraits/PROMPTS.md)
+The [original artwork](art/character-portraits/README.md) includes face,
+jacket, trouser, neck, hand and footwear patterns. See the [ImageGen prompts](art/character-portraits/PROMPTS.md)
 for the source designs. The cooker packs one 512 × 512 `Body.jpg` atlas
 into each appearance USDZ. The four meshes share the same clip bank.
 
-The [jacket builder](Tools/Characters/character_art.py) mirrors one half of the
+The [jacket builder](tools/characters/character_art.py) mirrors one half of the
 torso, collar and sleeve across the centre seam. The two sides share centre
 vertices and sample their own halves of the artwork. The edges follow the
 fastener, shirt opening and collar points before turning over the raised rim.
@@ -78,7 +78,7 @@ fingers form a single surface that blends their three Mixamo joint chains.
 1. Compare the source tile, packed atlas and rendered head under the same
    framing. Mark each face's eye centres, brow height, nose tip, nostrils,
    lip seam and chin. Measure the finished paint. Even faces on one sheet
-   have different spacing. Update [the landmark table](Tools/Characters/heads.py)
+   have different spacing. Update [the landmark table](tools/characters/heads.py)
    when a tile changes.
 2. Protect the lids, nose bridge, wings, lip corners and centre line during
    mesh reduction. Inspect both profiles for a pointed nose, deep sockets,
@@ -93,7 +93,7 @@ fingers form a single surface that blends their three Mixamo joint chains.
    Look for flipped triangles, brows stretched over an edge, a mouth painted
    across a single flat triangle and a visible colour step at the neck.
 4. Give the eyes and mouth enough pixels at the shipped resolution.
-   [The packer](Tools/Characters/head_paint.py) maps the central 220 × 232 source
+   [The packer](tools/characters/head_paint.py) maps the central 220 × 232 source
    pixels to 128 × 114 pixels inside the 256 × 192 head island. Use the same
    mapping for the UVs and the art. Check the ear and rear hair seam after
    redistributing space.
@@ -118,10 +118,10 @@ files and both metadata files. Run them from the repository root.
 
 ```sh
 game=games/harbor-district
-python3 "$game/Tests/check-head-mesh.py"
-python3 "$game/Tools/Characters/cook-mixamo-cast.py" --meshes-only /path/to/local-bvh "$game/Data/People"
-python3 "$game/Tests/check-mixamo-package.py"
-"$game/Tests/check-people-render.sh" /path/to/review-directory
+python3 "$game/tests/check-head-mesh.py"
+python3 "$game/tools/characters/cook-mixamo-cast.py" --meshes-only /path/to/local-bvh "$game/data/people"
+python3 "$game/tests/check-mixamo-package.py"
+"$game/tests/check-people-render.sh" /path/to/review-directory
 make macos GAME=harbor-district
 ```
 
@@ -142,7 +142,7 @@ Use the Legs and Legs-Walk sheets to check the folds as the knees bend.
 For a complete export, omit `--meshes-only`, put all six BVHs and
 `Unarmed_Jump.glb` in the input directory and use an empty staging directory
 for output. Run the package check against that directory
-before installing the complete export in `Data/People`.
+before installing the complete export in `data/people`.
 
 The cooker takes the bind skeleton from `idle-male.bvh`. Select X Bot in
 Mixamo and check the description under the thumbnail. Use the
@@ -216,15 +216,15 @@ within its intended cadence if an actor exceeds patrol speed.
 
 ## Driver entry and exit
 
-[CarTransition](Swift/CarTransition.swift) takes the shortest clear approach to either
-front door. The horizontal position and door fraction in the [left](Data/People/car-entry.json)
-and [right](Data/People/car-entry-right.json) tracks share a sample clock with
+[CarTransition](cgame/HTransition.m) takes the shortest clear approach to either
+front door. The horizontal position and door fraction in the [left](data/people/car-entry.json)
+and [right](data/people/car-entry-right.json) tracks share a sample clock with
 the baked joint motion. The left entry takes 2.33 seconds. The right entry
 adds 0.8 seconds to slide from the passenger seat to the wheel. Both takes
 finish in the same driving pose. Driving and the mission entry event start
 after the last sample.
 
-[The cooker](Tools/Characters/cook-car-entry.py) reads all 36 paired `getin` frames from
+[The cooker](tools/characters/cook-car-entry.py) reads all 36 paired `getin` frames from
 PoliceQuest revision `ecfcaee` under `Resources/models/actors/cop1/tris.md2`
 and `Resources/models/cars/car1/tris.md2`. These store vertex positions.
 The cooker measures body landmarks, solves the arms and legs at Harbor's
@@ -244,6 +244,6 @@ Run from the repository root with NumPy and Apple's USD tools installed.
 The package check also uses Pillow.
 
 ```sh
-python3 -B games/harbor-district/Tools/Characters/cook-car-entry.py ../PoliceQuest
-python3 -B games/harbor-district/Tests/check-mixamo-package.py
+python3 -B games/harbor-district/tools/characters/cook-car-entry.py ../PoliceQuest
+python3 -B games/harbor-district/tests/check-mixamo-package.py
 ```

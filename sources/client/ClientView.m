@@ -475,13 +475,12 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
     f.boosting = ps->move.boosting;
     f.boostEnergy = ps->move.boostEnergy;
     f.speed = simd_length(ps->move.velocity);
-    f.kills = ps->stats[STAT_KILLS];
-    f.deaths = ps->stats[STAT_DEATHS];
+    memcpy(f.stats, ps->stats, sizeof(f.stats));
+    f.configStrings = self.configStrings;
+    f.statusBar = [self cs:CS_STATUSBAR];
     f.playerDead = !ps->alive;
     f.respawning = [[self cs:CS_MODE] isEqualToString:@"deathmatch"];
     f.damageFlash = _damageFlash;
-    f.secondary = ps->stats[STAT_SECONDARY];
-    f.secondaryCapacity = ps->stats[STAT_SECONDARY_CAPACITY];
     f.secondaryName = L10nExpand([self cs:CS_SECONDARY_NAME]);
     f.status = _status;
     int aim = ps->stats[STAT_AIM_PART] - 1;
@@ -546,6 +545,7 @@ static CockpitCues CockpitCuesOf(const PlayerState *ps) {
     }
     [_hud updateFrame:f targets:targets count:n];
     [self updateCockpit:ps controls:c];
+    if (!_hud.showsInput) return;
 
 #if TARGET_OS_IOS || TARGET_OS_TV
     NSString *controller = _input.joystickName;

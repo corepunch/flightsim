@@ -1,0 +1,200 @@
+#import "City.h"
+
+@interface LCWalkSignal : NSObject <HSignal>
+@property(nonatomic) LCSignalCycle cycle;
+@end
+@implementation LCWalkSignal
+- (BOOL)allowsWalkingAt:(float)time { return LCSignalAspectAt(_cycle,-1,time)==LCSignalWalk; }
+@end
+
+float LCSignalPeriod(LCSignalCycle cycle) { return cycle.stages*22+7+cycle.clearance; }
+float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float front, float speed, float time) {
+    float gap = stop-front;
+    if (!(gap >= 0 && gap < 45)) return NAN;
+    LCSignalAspect phase = LCSignalAspectAt(cycle,stage,time);
+    if (phase == LCSignalGreen || phase == LCSignalWalk || (phase == LCSignalAmber && gap < speed*speed/7)) return NAN;
+    return fmaxf(0,gap-0.4f);
+}
+LCSignalAspect LCSignalAspectAt(LCSignalCycle cycle, NSInteger stage, float time) {
+    float walkStart = cycle.stages*22;
+    float t = fmodf(time+cycle.offset,LCSignalPeriod(cycle));
+    if (stage == -1) return t >= walkStart && t < walkStart+7 ? LCSignalWalk : LCSignalRed;
+    float phase = t-stage*22;
+    if (phase < 0 || phase >= 19) return LCSignalRed;
+    return phase < 16 ? LCSignalGreen : LCSignalAmber;
+}
+
+id LCReadCityJSON(NSURL *directory, NSString *name, NSError **error) {
+    NSData *data = [NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:name]
+                                       options:NSDataReadingMappedIfSafe error:error];
+    return data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingFragmentsAllowed error:error] : nil;
+}
+static float JSONFloat(id value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()
+        ? [value floatValue] : NAN;
+}
+static NSInteger JSONIndex(id value) {
+    double n = [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()
+        ? [value doubleValue] : NAN;
+    return n >= -1 && n <= INT32_MAX && trunc(n) == n ? (NSInteger)n : NSNotFound;
+}
+BOOL LCJSONPoint(id value, simd_float2 *point) {
+    if (![value isKindOfClass:NSArray.class] || [value count]!=2) return NO;
+    *point = (simd_float2){JSONFloat(value[0]),JSONFloat(value[1])};
+    return isfinite(point->x) && isfinite(point->y);
+}
+static BOOL RoutePoint(id value, simd_float2 limit, simd_float2 *point) {
+    return LCJSONPoint(value,point) && fabsf(point->x)<limit.x && fabsf(point->y)<limit.y;
+}
+static NSArray<NSValue *> *RoutePath(id input, simd_float2 limit, NSMutableData *stations) {
+    if (![input isKindOfClass:NSArray.class] || [input count]<3) return nil;
+    NSMutableArray *points = [NSMutableArray arrayWithCapacity:[input count]];
+    simd_float2 previous = {0};
+    float total = 0;
+    for (id value in input) {
+        simd_float2 point;
+        if (!RoutePoint(value,limit,&point)) return nil;
+        if (stations) {
+            float step = points.count ? simd_distance(previous,point) : 0;
+            if (points.count && step <= 0.001f) return nil;
+            total += step;
+            [stations appendBytes:&total length:sizeof(total)];
+        }
+        previous = point;
+        [points addObject:HBox(point)];
+    }
+    return points;
+}
+
+typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
+@implementation LCCityRoutes {
+    NSArray<NSDictionary *> *_flowData;
+    NSArray<NSData *> *_stations, *_gates;
+    NSDictionary<NSNumber *, LCWalkSignal *> *_crossings;
+    NSData *_cycles;
+}
+- (instancetype)initWithDirectory:(NSURL *)directory limit:(simd_float2)limit error:(NSError **)error {
+    if (!(self = [super init])) return nil;
+    NSDictionary *routeData = LCReadCityJSON(directory,@"routes.json",error);
+    if (!routeData) return nil;
+    NSDictionary *activity = LCReadCityJSON(directory,@"activity.json",error);
+    if (!activity) return nil;
+    if (![routeData isKindOfClass:NSDictionary.class] || ![activity isKindOfClass:NSDictionary.class]) {
+        LCCityCorrupt(error);
+        return nil;
+    }
+    _flowData = routeData[@"flows"];
+    _signals = routeData[@"signals"];
+    NSArray *walkData = routeData[@"walks"], *parking = activity[@"parked"];
+    _parkedModels = activity[@"parkedModels"] == NSNull.null ? nil : activity[@"parkedModels"];
+    if (![_flowData isKindOfClass:NSArray.class] || !_flowData.count || ![walkData isKindOfClass:NSArray.class] ||
+        !walkData.count || ![_signals isKindOfClass:NSArray.class] || ![parking isKindOfClass:NSArray.class] ||
+        (_parkedModels && (![_parkedModels isKindOfClass:NSArray.class] || _parkedModels.count!=parking.count))) {
+        LCCityCorrupt(error);
+        return nil;
+    }
+    NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
+    NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
+    for (NSDictionary *flow in _flowData) {
+        if (![flow isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+        float speed = JSONFloat(flow[@"speed"]), spacing = JSONFloat(flow[@"spacing"]);
+        NSMutableData *station = [NSMutableData data];
+        NSArray *path = RoutePath(flow[@"points"],limit,station);
+        if (!path || !(speed >= 1 && speed <= 20 && spacing >= 12 && spacing <= 500)) {
+            LCCityCorrupt(error);
+            return nil;
+        }
+        [flows addObject:path];
+        [gates addObject:[NSMutableData data]];
+        [stations addObject:station];
+    }
+    for (id walk in walkData) {
+        NSArray *path = RoutePath(walk,limit,nil);
+        if (!path) { LCCityCorrupt(error); return nil; }
+        [walks addObject:path];
+    }
+    for (NSArray *pose in parking) {
+        simd_float2 point;
+        if (![pose isKindOfClass:NSArray.class] || pose.count!=3 ||
+            !RoutePoint([pose subarrayWithRange:NSMakeRange(0,2)],limit,&point) || !isfinite(JSONFloat(pose[2]))) {
+            LCCityCorrupt(error);
+            return nil;
+        }
+        float values[] = {point.x,point.y,JSONFloat(pose[2])};
+        [parked addObject:[NSValue valueWithBytes:values objCType:@encode(float[3])]];
+    }
+    for (id model in _parkedModels) if (![model isKindOfClass:NSString.class]) { LCCityCorrupt(error); return nil; }
+    _flows = flows;
+    _walks = walks;
+    _parked = parked;
+    _gates = gates;
+    _stations = stations;
+
+    NSMutableDictionary *crossings = [NSMutableDictionary dictionary];
+    NSMutableData *cycles = [NSMutableData data];
+    for (NSDictionary *junction in _signals) {
+        if (![junction isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+        NSArray *heads = junction[@"heads"], *stops = junction[@"stops"], *crosswalks = junction[@"walks"];
+        if (![heads isKindOfClass:NSArray.class] || ![stops isKindOfClass:NSArray.class] ||
+            ![crosswalks isKindOfClass:NSArray.class]) { LCCityCorrupt(error); return nil; }
+        NSMutableIndexSet *stages = [NSMutableIndexSet indexSet];
+        NSInteger last = 0;
+        for (NSDictionary *head in heads) {
+            if (![head isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+            simd_float2 point, travel;
+            NSInteger stage = JSONIndex(head[@"stage"]);
+            if (stage < -1 || stage > 15 || !RoutePoint(head[@"point"],limit,&point) ||
+                !LCJSONPoint(head[@"travel"],&travel) || fabsf(simd_length(travel)-1)>=0.01f) {
+                LCCityCorrupt(error);
+                return nil;
+            }
+            if (stage >= 0) [stages addIndex:stage];
+            last = MAX(last,stage);
+        }
+        float longest = 0;
+        LCWalkSignal *controller = [LCWalkSignal new];
+        for (id walk in crosswalks) {
+            NSInteger index = JSONIndex(walk);
+            if (index < 0 || (NSUInteger)index >= walks.count || crossings[@(index)]) { LCCityCorrupt(error); return nil; }
+            NSArray<NSValue *> *path = walks[index];
+            if (path.count%2) { LCCityCorrupt(error); return nil; }
+            float span = 0;
+            for (NSUInteger i = 1; i <= path.count/2; ++i) span += simd_distance(HVec(path[i-1]),HVec(path[i]));
+            longest = fmaxf(longest,span);
+            crossings[@(index)] = controller;
+        }
+        LCSignalCycle cycle = {last+1,13*(float)(cycles.length/sizeof(cycle)),2+longest/1.25f};
+        controller.cycle = cycle;
+        [cycles appendBytes:&cycle length:sizeof(cycle)];
+        for (NSDictionary *stop in stops) {
+            if (![stop isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+            NSInteger flow = JSONIndex(stop[@"flow"]), stage = JSONIndex(stop[@"stage"]);
+            if (flow < 0 || (NSUInteger)flow >= flows.count || stage < 0 || ![stages containsIndex:stage]) {
+                LCCityCorrupt(error); return nil;
+            }
+            float at = JSONFloat(stop[@"at"]);
+            const float *metres = stations[flow].bytes;
+            if (!(at > 0 && at < metres[[flows[flow] count]-1])) { LCCityCorrupt(error); return nil; }
+            LCRouteGate gate = {at,cycle,stage};
+            [gates[flow] appendBytes:&gate length:sizeof(gate)];
+        }
+    }
+    _cycles = cycles;
+    _crossings = crossings;
+    return self;
+}
+- (float)speed:(NSInteger)flow { return [_flowData[flow][@"speed"] floatValue]; }
+- (float)spacing:(NSInteger)flow { return [_flowData[flow][@"spacing"] floatValue]; }
+- (id<HSignal>)crossing:(NSInteger)walk { return _crossings[@(walk)]; }
+- (LCSignalCycle)cycle:(NSInteger)signal { return ((const LCSignalCycle *)_cycles.bytes)[signal]; }
+- (NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {
+    const float *metres = _stations[flow].bytes;
+    const LCRouteGate *gates = _gates[flow].bytes;
+    float front = metres[segment]+offset, limit = INFINITY;
+    for (NSUInteger i = 0; i < _gates[flow].length/sizeof(*gates); ++i) {
+        LCRouteGate gate = gates[i];
+        limit = fminf(limit,LCSignalLimit(gate.cycle,gate.stage,gate.at,front,speed,time));
+    }
+    return isfinite(limit) ? @(limit) : nil;
+}
+@end

@@ -9,12 +9,12 @@ PCH := $(OUT)/Foundation.pch
 FLAGS := -fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0 \
          -Iplugins/bsp -Isources/world $(addprefix -Isources/,app input shared common net mission story collision shop)
 CORE_DIRS := sources/world plugins/bsp/render sources/shared sources/common sources/mission sources/story sources/shop
-CORE_OBJC := tools/UnitChecks.m games/signal-breach/Native/BreachBoard.m games/signal-breach/Game/BreachRoute.m \
+CORE_OBJC := tools/UnitChecks.m games/signal-breach/cgame/BreachBoard.m games/signal-breach/game/BreachRoute.m \
              plugins/bsp/BSP.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) sources/app/StoreReceipt.m \
              $(addprefix sources/net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) sources/collision/HullPartTrace.m
 CORE_C := $(wildcard sources/shared/*.c)
-BREACH_TACTICS := games/signal-breach/Game/BreachTactics.m games/signal-breach/Tests/BreachTacticsTests.c
-BREACH_SPIDER := games/signal-breach/Native/BreachSpiderGait.m games/signal-breach/Tests/BreachSpiderTests.m
+BREACH_TACTICS := games/signal-breach/game/BreachTactics.m games/signal-breach/tests/BreachTacticsTests.c
+BREACH_SPIDER := games/signal-breach/cgame/BreachSpiderGait.m games/signal-breach/tests/BreachSpiderTests.m
 objects = $(addprefix $(OUT)/,$(addsuffix .o,$(1)))
 CORE_OBJECTS := $(call objects,$(CORE_OBJC) $(CORE_C))
 TACTICS_OBJECTS := $(call objects,$(BREACH_TACTICS))
@@ -34,14 +34,14 @@ check-breach-tactics: $(OUT)/BreachTacticsTests
 check-breach-spider: $(OUT)/BreachSpiderTests
 	@"$<"
 
-BREACH_TOOLS := games/signal-breach/Tools
+BREACH_TOOLS := games/signal-breach/tools
 BREACH_CHECKS := $(OUT)/check-character-models $(OUT)/check-tactics-soldier
 .PHONY: check-breach-models
 check-breach-models: $(BREACH_CHECKS)
-	@$(OUT)/check-character-models games/signal-breach/Models
-	@$(OUT)/check-tactics-soldier games/signal-breach/Models --require-combat
+	@$(OUT)/check-character-models games/signal-breach/models
+	@$(OUT)/check-tactics-soldier games/signal-breach/models --require-combat
 
-BREACH_RIG := games/signal-breach/Native/BreachRig.m games/signal-breach/Native/BreachActors.h
+BREACH_RIG := games/signal-breach/cgame/BreachRig.m games/signal-breach/cgame/BreachActors.h
 $(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(BREACH_RIG) $(TOOLCHAIN) $(RULES)
 	@clang $(FLAGS) $(filter %.m,$^) -framework Foundation -framework SceneKit -o "$@"
 
@@ -84,7 +84,7 @@ $(call objects,$(CORE_C)): $(OUT)/%.c.o: %.c $(TOOLCHAIN) $(RULES)
 
 $(TACTICS_OBJECTS): BREACH_FLAGS := -pedantic
 $(TACTICS_OBJECTS) $(SPIDER_OBJECTS): $(OUT)/%.o: % $(TOOLCHAIN) $(RULES)
-	$(call compile,-std=c17 -O2 -Wall -Wextra -Werror -x c -I games/signal-breach/Game $(BREACH_FLAGS))
+	$(call compile,-std=c17 -O2 -Wall -Wextra -Werror -x c -I games/signal-breach/game $(BREACH_FLAGS))
 
 # If a dependency file is missing, compile its object again to recover it.
 DEPS := $(wildcard $(addsuffix .d,$(OBJECTS)))
@@ -95,7 +95,7 @@ endif
 -include $(DEPS)
 
 # Directory prerequisites trigger a relink when a wildcard source is removed.
-CORE_LINK := $(CORE_OBJECTS) $(call objects,games/signal-breach/Game/BreachTactics.m)
+CORE_LINK := $(CORE_OBJECTS) $(call objects,games/signal-breach/game/BreachTactics.m)
 $(OUT)/UnitChecks: $(CORE_LINK) $(CORE_DIRS) resources/Info.plist $(RULES)
 	@clang $(CORE_LINK) $(addprefix -framework ,Foundation QuartzCore CoreGraphics SceneKit ImageIO) \
 	    -sectcreate __TEXT __info_plist resources/Info.plist -o "$@.tmp"

@@ -35,8 +35,8 @@ this instance. Turn off **Highlight in city** to see the original colours.
 
 Press **Esc**, click empty sky or use the close button to dismiss the panel.
 **Command-S** includes the panel in the screenshot. Both existing world
-caches work without conversion. [Viewer.inspect](Viewer.swift) picks a mesh
-and [TextureUsage.collect](Inspector.swift) reads the same triangle lists
+caches work without conversion. [SAViewer](SAViewer.m) picks a mesh
+and [SAInspector](SAInspector.m) reads the same triangle lists
 and UV buffers used to draw it. To check a building at the Liberty City
 starting view, supply a point in view coordinates measured from bottom left.
 
@@ -49,6 +49,7 @@ build/SanAndreasViewer.app/Contents/MacOS/SanAndreasViewer build/GTAIIIWorld \
 
 ```sh
 make -C tools/san-andreas-viewer
+make -C tools/san-andreas-viewer check
 ```
 
 The converter uses [rwfury](https://github.com/Hancapo/rwfury), an MIT-licensed
@@ -97,7 +98,7 @@ build/SanAndreasViewer.app/Contents/MacOS/SanAndreasViewer build/GTAIIIWorld \
 
 [prepare.py](prepare.py) detects `data/gta3.dat`. It reads the external
 `gta3.dir` index, follows the manifests to avoid duplicate maps, picks noon
-variants and retains per-instance scale. [Viewer.swift](Viewer.swift) uses
+variants and retains per-instance scale. [SAWorld](SAWorld.m) uses
 neutral daylight with the vertex colours. Only nearby objects are drawn.
 The map uses no distant island proxies or dynamic lighting. Check the
 result before removing the temporary extraction.

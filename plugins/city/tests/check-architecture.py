@@ -8,7 +8,7 @@ from PIL import Image, ImageChops, ImageStat
 
 plugin = Path(__file__).resolve().parents[1]
 kit = plugin.parents[1]/'plugins/buildings'
-folder = kit/'textures/architecture'
+folder = kit/'textures'
 # Checksums of the shipping 512 px JPEGs derived from the credited Poly Haven maps.
 originals = {
     'concrete_floor_02': 'c69f4678b8152ceafb01412e8891bbeb',
@@ -24,7 +24,7 @@ for asset, digest in originals.items():
 
 
 def check_window_edges(photo, transposed, mark, path):
-    # Manifest V starts at the bottom. Check the actual JPEG independently
+    # Catalog V starts at the bottom. Check the actual JPEG independently
     # of the renderer so a shifted cut and its matching UVs cannot pass together.
     w, h = photo.size
     left, right = (round(mark[k]*w) for k in ('u0','u1'))
@@ -46,17 +46,18 @@ def check_window_edges(photo, transposed, mark, path):
 
 
 # The viewer and map share full fronts. Every measured cut must stay inside its JPEG.
-photos = kit/'textures/facades'
-records = json.loads((photos/'manifest.json').read_text())['textures']
+catalog = json.loads((folder/'catalog.json').read_text())
+records = catalog['textures']
 fronts = [r for r in records if r['role'] in ('upper','office','strip')]
 assert {r['role'] for r in fronts} == {'upper','office','strip'}
-assert any(r['role']=='wall' for r in records)
+assert any(p.get('role')=='wall' for p in catalog['panels'])
 for record in records:
-    path = photos/record['file']
+    path = folder/record['file']
     assert path.is_file(), path
     with Image.open(path) as image:
         full_front = record in fronts or record['role'] in ('civic','church','pub','industrial')
-        assert image.format == 'JPEG' and max(image.size) == (1024 if full_front else 512), path
+        assert image.format == 'JPEG', path
+        assert max(image.size) == (1024 if full_front else 512), path
         if record not in fronts:
             continue
         photo = image.convert('L')
@@ -110,7 +111,6 @@ fragments = {
     'pier-facade': '7560bc311ccbe94ebf45663c732cc76e',
     'shaft-facade': '8f0d262e1fbc0bea83267a221c5b579b',
 }
-catalog = json.loads((folder/'catalog.json').read_text())
 assert {f['name'] for f in catalog['facades'] if 'family' in f} == set(fragments)
 
 
@@ -137,7 +137,13 @@ for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
 expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','street-art.png'}
-assert {p.name for p in folder.iterdir() if not p.name.startswith('.')} == expected, "Unexpected or missing architecture photos"
+photos = {record['file'] for record in records}
+assert len(photos)==len(records) and expected.isdisjoint(photos)
+expected |= photos | {'roof_gravel.jpg','canopy_metal.jpg'}
+faces = ('px','nx','py','ny','pz','nz')
+expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.png','Side.png'}
+actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
+assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
 with Image.open(folder/'street-art.png') as im:
     assert im.size == (1024,1024) and im.mode == 'RGBA'
     pieces = set()
@@ -215,29 +221,32 @@ with Image.open(folder/'panes.jpg') as im, Image.open(kit/'art/building-sheets/w
         windows.add(cell.tobytes())
     assert len(windows)==64
 
-source = '\n'.join((plugin/'render'/name).read_text() for name in ('CityRenderer.swift','CityScenery.swift'))
-assert 'photo(image.fit.name,tilePixels:nil)' in source
-assert 'photo(panel.name,tilePixels:nil)' in source
-assert 'photo($0.name,tilePixels:nil)' in source
-assert 'ArchitectureCatalog.file(file)' in source
-for asset in set(originals) | {'panes','shop-signs','hotel-fascias','cinema-fascias','corner-fascias'}:
-    assert f'"{asset}"' in source, asset
-assert 'ArchitecturePhotos.building("doors.jpg")' in (plugin/'render/CityMaterials.swift').read_text()
-# Sky and contact shadows are effects, not architecture.
-assert not re.search(r'diffuse\.contents\s*=\s*(?:CityRenderer\.|CityScenery\.)?image\(',source)
-assert 'let swatches:' not in source and 'static func facade(_ i:' not in source
+source = (plugin/'render/CityMaterials.m').read_text()
+for tile in ('fit[@"name"]', 'bay[@"name"]', 'name'):
+    assert f'LCArchitecturePhoto({tile},NO)' in source, tile
+assert 'LCBuildingTextureFile(file)' in source
+for retired in ('shop-signs','hotel-fascias','cinema-fascias','corner-fascias','storefronts.jpg'):
+    assert retired not in source, retired
+for asset in set(originals) | {'panes'}:
+    assert f'@"{asset}"' in source or f'@"{asset}.jpg"' in source, asset
+assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
+# Timber belongs to the standalone street-prop catalog. Architecture surface
+# images use the building catalog.
+city_images = re.findall(r'\b\w+\.diffuse\.contents\s*=\s*LCCityImage\([^;]+;', source)
+assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);']
 print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(fronts)} complete fronts, {len(catalog['facades'])} façade grids, shop displays, sign prints and 64 window variants.")
 
-projection = (plugin/'render/RoomProjection.swift').read_text()
-assert 'ArchitecturePhotos.building("rooms.jpg")' in projection
-assert 'LCBuildingResources.textures)/environment/' in projection
+assert 'ArchitectureImage(@"rooms.jpg",0,NO)' in source
+reflection = source.partition('static SCNMaterial *WindowGlass(')[2].partition('SCNMaterial *LCRoomMaterial(')[0]
+assert 'stringByAppendingPathExtension:@"png"' in reflection or '@"%@.png"' in reflection
+assert 'ArchitectureImage(' in reflection or 'LCBuildingTextureFile(' in reflection
 with Image.open(folder/'rooms.jpg') as image:
     assert image.size == (512,512)
     for cell in range(32):
         x,y = cell%4*128, cell//4*64
         assert min(ImageStat.Stat(image.crop((x,y,x+128,y+64))).stddev) > 1, cell
-for side in ('px','nx','py','ny','pz','nz'):
-    with Image.open(kit/'textures/environment'/(side+'.png')) as face:
+for side in faces:
+    with Image.open(folder/(side+'.png')) as face:
         assert face.size == (256,256)
         face.verify()
 print("PASS: 32 room cells and 6 reflection faces.")

@@ -8,15 +8,13 @@ backend. The game decides what a tick means and which objects to draw.
 | Product | Entry point | Who advances the game? | World presentation |
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
-| [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HarborMode](games/harbor-district/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | [CityRenderer](plugins/city/render/CityRenderer.swift) supplies the environment. [HarborRenderer](games/harbor-district/Swift/HarborRenderer.swift) presents actors and controls the camera. |
-| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/Game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | Relay 07 samples BSP collision. [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
-| Arcline | [Separate application target](games/arcline/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
+| [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HMode](games/harbor-district/cgame/HMode.m) implements `LocalGameMode` | [HSession](games/harbor-district/cgame/HSession.m) steps the Objective-C [world](games/harbor-district/cgame/HWorld.m) at 60 Hz. | [HCityPresentation](plugins/city/native/CityPresentation.m) supplies the environment. [HRenderer](games/harbor-district/cgame/HRenderer.m) presents actors and controls the camera. |
+| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | Relay 07 samples BSP collision. [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
+| [Arcline](games/arcline/MIGRATION.md) | [ArclineMode](games/arcline/cgame/Arcline.m) implements `SceneGameMode` | `LocalHost` advances the race before SceneKit physics and forwards the post-physics callback. | `RaceTrackWorld` supplies the circuit through `WorldScene`. UIKit handles menus and the HUD. |
 
-Arcline links selected engine code directly, including WorldScene, PacketCore,
-ShopCore and ScreenTree. It has its own application host. The [Makefile](Makefile)
-selects FlightSim subsystems from the resolved packages. Local games share
-the frame loop, input and renderer without linking the flight client,
-server, mission runner or campaign screens.
+The [Makefile](Makefile) selects engine subsystems from the resolved packages.
+Local games share platform startup, the frame clock and the rendering view.
+Flight networking, missions and campaign screens are linked only when selected.
 
 ## Where to start
 
@@ -27,11 +25,11 @@ server, mission runner or campaign screens.
 | Kestrel Frontier Free Flight and practice routes | [Kestrel Frontier](games/kestrel-frontier/ARCHITECTURE.md) describes the beacon patrol and convoy practice flights. |
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](games/crosswind-1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
 | Signal Breach movement, shots and turns | [Tactical orders](games/signal-breach/ARCHITECTURE.md#tactical-orders) connects board gestures, action points and combat. |
-| Harbor District gameplay, camera and HUD | [Harbor's map](games/harbor-district/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
+| Harbor District gameplay, camera and HUD | [Harbor's map](games/harbor-district/ARCHITECTURE.md#where-to-make-a-change) connects `HMode`, `HSession`, `World` and the renderer. |
 | City plugin | [City](plugins/city/README.md) owns survey loading, scenery, lighting and rail. Its [tools](plugins/city/tools) compile maps and pack environment assets. |
 | Harbor District tools | [Authoring tools](games/harbor-district/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
-| Buildings plugin | [Buildings](plugins/buildings/README.md) owns [LCBuildingGenerator.generate](plugins/buildings/src/LCBuildingGenerator.swift) for Harbor District and the [building studio](plugins/buildings/viewer/AppDelegate.m), plus the flight footprint adapter and [building textures](plugins/buildings/README.md#textures). [Buildings.mk](plugins/buildings/Buildings.mk) builds the native library and selects its Swift survey sources. |
-| Harbor District building generation | [Building generation](games/harbor-district/ARCHITECTURE.md#building-generation) lists the entry points for façades, windows, entrances, shops, awnings, hotels and parking. |
+| Buildings plugin | [Buildings](plugins/buildings/README.md) provides the [mesh generator](plugins/buildings/src/LCBuilding.h) for Harbor District, the flight footprint adapter and [building textures](plugins/buildings/README.md#textures). The [studio](plugins/buildings/viewer/AppDelegate.m) and catalogue demo share [LCBuilding](plugins/buildings/src/LCBuilding.m) for storefronts, roof trim and equipment. [Buildings.mk](plugins/buildings/Buildings.mk) builds the native library. |
+| Harbor District building generation | [Building generation](games/harbor-district/ARCHITECTURE.md#building-generation) lists the entry points for façades, windows, street photographs, hotels and parking. |
 | Harbor District building types | [Building uses](games/harbor-district/BUILDING_TYPES.md) connects authored lots and façades. |
 | GTA III / Liberty City and San Andreas reference maps | [Local viewer](tools/san-andreas-viewer/README.md) covers PC disc extraction, free flight and wireframe. [Model inspector](tools/san-andreas-viewer/README.md#inspect-a-model) shows textures, triangle counts and UV layouts. |
 | Harbor District terrain, roads and elevated rail | [District plan](games/harbor-district/STREETS.md) and [city generation](games/harbor-district/ARCHITECTURE.md#city-data-and-rendering) describe Port Fortune and the shared metre grid. |
@@ -70,11 +68,11 @@ Libraries contribute build inputs without a startup hook.
 | --- | --- | --- |
 | [flight](plugins/flight/package.json) | — | [FlightRegister](plugins/flight/Flight.m) registers the package for ship movement, client prediction and the flight server. |
 | [mission](plugins/mission/package.json) | — | [MissionRegister](plugins/mission/Mission.m) registers the package for the [mission runner](sources/mission/MissionRunner.m). |
-| [campaign](plugins/campaign/package.json) | flight, mission | [CampaignRegister](plugins/campaign/Campaign.m) registers the package. [CampaignHost](sources/app/CampaignHost.m) drives [menus](plugins/campaign/ui/menu), story, progress and the shop. |
+| [campaign](plugins/campaign/package.json) | flight, mission | [CampaignRegister](plugins/campaign/Campaign.m) registers the package. [CampaignHost](sources/app/CampaignHost.m) supplies engine services to the [menu module](plugins/campaign/ui/FrontEnd.m), which owns navigation, story, progress and the shop. |
 | [space](plugins/space/package.json) | flight | [SpaceRegister](plugins/space/Space.m) supplies the flight space provider for sky, dust and space objects. |
 | [terrain](plugins/terrain/package.json) | buildings | [TerrainRegister](plugins/terrain/Terrain.m) supplies surveyed and procedural terrain for flight games. |
 | [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
-| [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) supplies Swift survey and scenery sources for Harbor District. |
+| [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [Objective-C survey and presentation APIs](plugins/city/native/CityNative.h). |
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
 
 The game manifest's `providers` map selects a linked implementation by role.
@@ -124,7 +122,7 @@ headers only).
 | `input/` | Keyboard, mouse, controllers and the iOS virtual controller into `InputAction` and a `ControlState`; pointer events for screens (`ScreenInput`). Apple TV accepts extended and D-pad gamepads. |
 | `audio/` | `GameAudio`: music, engine sound, effects, on a private queue. |
 
-`games/<name>/Game/` is a game module (see [games/README.md](games/README.md) for the
+`games/<name>/game/` is a game module (see [games/README.md](games/README.md) for the
 whole game folder). `tools/` holds build helpers, validators and the check suites.
 
 `UIHorizontalStack` composes horizontal rows using measured child bounds, centred
@@ -159,7 +157,7 @@ the result when registration ends. Arcline links `WorldScene` and uses
 the same `TrackPath`.
 
 [Harbor District](games/harbor-district/ARCHITECTURE.md) installs
-[CityScenery](plugins/city/render/CityScenery.swift) through the same
+[LCCityScenery](plugins/city/render/CityMapRenderer.m) through the same
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
@@ -190,12 +188,20 @@ such as the canals. The game supplies its movement, combat and dynamic actors.
 
 ### Native local modes
 
-A local game's `Game/` entry point calls `addLocalGame:modeClass:`. Its
-`Native/` adapter implements [LocalGameMode](sources/app/App.h), which
+A local game registers its mode once with `addLocalGame:modeClass:`. Harbor
+keeps that entry point in [HMode.m](games/harbor-district/cgame/HMode.m).
+Games with a separate Foundation module register in `game/`. The
+`cgame/` adapter implements [LocalGameMode](sources/app/App.h), which
 receives a `SceneKitRefresh` and the initial view size. The host calls
 `buildLocalWorld` first, so the adapter can use the scene, camera, parent
 node and WorldScene immediately. The mode supplies an overlay, declares
 the controls it needs and handles loss of application focus.
+
+On iOS and tvOS, a mode that needs SceneKit’s physics callbacks can implement
+`SceneGameMode`. The engine passes its `GameView` to the mode, presents the
+mode’s root controller and delivers frame deltas on the SceneKit queue.
+[Arcline](games/arcline/cgame/Arcline.m) keeps its UIKit menu stack between
+races and attaches the shared view to the active race controller.
 
 The adapter can use native presentation APIs. Keeping the simulation
 independent of them lets a headless target exercise the same logic.
@@ -216,11 +222,11 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
   game up there, falling back to its base's module. Mac, iOS and tvOS all
   link only the selected game and its bases, along with their declared packages.
 - [Plugins](#plugins) supply optional subsystems and versioned providers.
-- Module code (a game's `Game/`, a package's `game/` and the mission runtime
+- Module code (a game's `game/`, a package's `game/` and the mission runtime
   in `sources/mission`) compiles with Foundation-only flags, so server code
   cannot reach rendering; the module supplies the world to the mission runtime
   through the `MissionWorld`/`MissionUnit` protocols.
-- A game with no `Game/` folder runs its base game's module (`game.json` "base").
+- A game with neither `game/` nor `cgame/` runs its base game's module (`game.json` "base").
 
 ## Data and contracts
 
@@ -238,18 +244,18 @@ dictionaries around:
 
 | Data | Contract | Where |
 |---|---|---|
-| `Data/Ships/*.json` | `ShipDef` | Shared |
-| `Data/Capitals/*.json` | `CapitalDef` | Shared |
-| `Data/Projectiles/*.json` | `ProjectileDef` | Shared |
-| `Data/Pickups/*.json` | `PickupDef` (collected with `PickupApply`) | Shared |
-| `Levels/*.json` | `LevelDef` (+ nav, entity, wave, field, objective, pickup, rules structs) | Shared |
-| `Data/Styles/*.json` | `MaterialSpec` | plugins/space/render/CapitalView.m |
-| `Data/rules.json` | `GameRules` | the game module |
-| `Data/shop.json` | `ShopCatalog` and `ShopItem`, with prices, availability and game-defined parameters | Shared |
-| `UI/Hangar/catalog-atlas.png` | Thumbnail atlas for ships and equipment | UI |
-| `Campaign/campaign.json` | `CampaignMission`, `MissionBriefing`, `MissionDebrief`, `StoryDefaults`, `CampaignAchievement` | Story |
-| `Audio/Radio/catalog.json` | `RadioLine` (caption key, reference text, recording without a spoken callsign) | Audio |
-| `Story/characters.json`, `Story/rooms.json` | `StoryCharacter`, `StoryRoom` | Story |
+| `data/ships/*.json` | `ShipDef` | Shared |
+| `data/capitals/*.json` | `CapitalDef` | Shared |
+| `data/projectiles/*.json` | `ProjectileDef` | Shared |
+| `data/pickups/*.json` | `PickupDef` (collected with `PickupApply`) | Shared |
+| `levels/*.json` | `LevelDef` (+ nav, entity, wave, field, objective, pickup, rules structs) | Shared |
+| `data/styles/*.json` | `MaterialSpec` | plugins/space/render/CapitalView.m |
+| `data/rules.json` | `GameRules` | the game module |
+| `data/shop.json` | `ShopCatalog` and `ShopItem`, with prices, availability and game-defined parameters | Shared |
+| `ui/hangar/catalog-atlas.png` | Thumbnail atlas for ships and equipment | UI |
+| `campaign/campaign.json` | `CampaignMission`, `MissionBriefing`, `MissionDebrief`, `StoryDefaults`, `CampaignAchievement` | Story |
+| `audio/radio/catalog.json` | `RadioLine` (caption key, reference text, recording without a spoken callsign) | Audio |
+| `story/characters.json`, `story/rooms.json` | `StoryCharacter`, `StoryRoom` | Story |
 
 Shared contracts are C structs (with ARC-managed object fields), cached for the
 process. Engine-only contracts may be immutable classes. Parsers use the
@@ -263,7 +269,7 @@ Two things stay as JSON on purpose:
   triggers, actions and objective types are registered by name (the engine
   registers the built-ins; a game may add its own). `MissionRunner`'s
   `problemsWithLevel:` validates them against the registry.
-- **Screen trees** (`resources/ui/screens/*.json`, and `games/arcline/Resources/UI/screens/*.json`
+- **Screen trees** (`resources/ui/screens/*.json`, and `games/arcline/ui/screens/*.json`
   for Arcline) are the layout of every screen, in the closed language described
   under [Screens](#screens). A game overrides a tree by shipping a file of the
   same name.
@@ -276,12 +282,54 @@ Two things stay as JSON on purpose:
 | Controls and settings | [ControlsPanel](sources/ui/controls/ControlsPanel.m), [ControlGuide](sources/ui/controls/ControlGuide.m) and [UISettingsForm](sources/ui/controls/UISettingsForm.m) |
 | Lists, reports, mission rows and stacks | [Shared views](sources/ui/views) draw the models from [ScreenModels.m](sources/common/ScreenModels.m). |
 | Skin, theme and animation | [UISkin](sources/ui/style/UISkin.m) draws controls using the [theme](resources/ui/theme.json). [UIMotion](sources/ui/style/UIMotion.m) manages transitions. |
-| Flight HUD and cockpit readouts | [ClientView](sources/client/ClientView.m) feeds [HUD.updateFrame](sources/ui/hud/HUD.m). [FlightInstruments](sources/ui/hud/FlightInstruments.m) draws target readouts and the sensor scope. |
-| Campaign navigation and loading | [FrontEnd.present](plugins/campaign/ui/FrontEnd.m) selects scenes including [Loading](plugins/campaign/ui/Loading.m). |
+| Flight HUD and cockpit readouts | [ClientView](sources/client/ClientView.m) supplies snapshot stats and the server layout to [HUD.updateFrame](sources/ui/hud/HUD.m). [FlightInstruments](sources/ui/hud/FlightInstruments.m) draws target readouts and the sensor scope. |
+| Campaign navigation and loading | [GetUIAPI](plugins/campaign/ui/FrontEnd.m) creates the menu module and its [private screens](plugins/campaign/ui/CampaignScreens.h). |
 | Main menu and pause | [MainMenu](plugins/campaign/ui/menu/MainMenu.m) and [PauseMenu](plugins/campaign/ui/menu/PauseMenu.m) |
 | Mission selection, briefing and results | [Briefing](plugins/campaign/ui/missions/Briefing.m) |
 | Hangar | [HangarScene](plugins/campaign/ui/hangar/Hangar.m) binds the [shelf](plugins/campaign/ui/hangar/HangarShelf.m). |
 | Multiplayer | [ServerBrowser](plugins/campaign/ui/multiplayer/ServerBrowser.m) and [LANGame](plugins/campaign/ui/multiplayer/LANGame.m) |
+
+[CampaignHost](sources/app/CampaignHost.m) passes the version, input and
+`UIImport` services to the statically linked `GetUIAPI` entry point. Its
+[UIExport](sources/ui/UI.h) handles menu frames, navigation, loading cards
+and pause input. The host installs scenes through `ScreenHost`, runs the
+loading clock and applies resume, restart and leave commands. The campaign
+preview tool can instantiate individual screens directly.
+
+### HUD layout strings
+
+[GMission](games/kestrel-frontier/game/GMission.m) publishes `CS_STATUSBAR`
+when a level spawns. The existing reliable configstring channel carries it to
+joining players and distributes changes. Each snapshot supplies the player's
+16 signed stats. [HUDLayout](sources/common/HUDLayout.m) compiles a layout
+when it changes. Missing or invalid flight layouts use the campaign or
+deathmatch [default](sources/shared/Shared.h).
+
+```text
+at readout 0 -20 score 0 1
+at center 0 80 respawn
+if 6 at bottom_left 20 50 num 6 endif
+```
+
+- `at anchor x y` sets the origin and point offsets for following draws.
+  Positive Y points up. Anchors include `native`, `readout`, `center`,
+  `top`, `bottom` and the four corners such as `top_left`. Native strip
+  rows use the strip's scaled coordinates. Sights and target markers keep
+  their projected positions.
+- `if stat ... endif` shows draws when the given stat is nonzero. Conditions
+  cannot nest. `num stat` displays a number, `stat_string stat` resolves a
+  configstring index held in a stat, and `string "text"` accepts localization
+  tokens. Game text never acts as a format string.
+- Flight widgets include `score kills deaths` and `ammo remaining capacity`
+  with numeric stat indices. `instruments` owns the strip containing
+  `hull`, `shield`, `laser`, `thrust`, `boost` and `ammo`. Optional widgets
+  include `forward`, `rear`, `sight`, `targets`, `input`, `status`, `objectives`
+  and either `destroyed` or `respawn`. Each native widget appears at most once.
+- A layout accepts up to 1,024 ASCII bytes and 16 text draws. The client
+  owns fonts, localization, safe areas and drawing. [Harbor](games/harbor-district/cgame/HHUD.m)
+  supplies a local layout and its own widgets to the same compiler.
+
+### Screen trees
 
 Shared UI and plugin UI both support one feature folder below `ui/`.
 The Mac and mobile builds select plugin screens with their package. Layout
@@ -323,7 +371,7 @@ flags and for data sources (a `ListModel` for a `List`, `MenuChoice`s for a
 `ScreenTreeLayout` (`common/ScreenTree.m`) load and solve a tree without drawing,
 so the unit checks load every game's files and pin the solver's geometry.
 `UIScreenView` draws the result for the flight games and `ScreenTreeView`
-(`games/arcline/Sources/Racing/UI/ScreenTree.m`) for Arcline.
+(`games/arcline/cgame/ui/ScreenTree.m`) for Arcline.
 
 The Hangar binds its tree's view to a `HangarShelf`. Its data source supplies
 a `HangarShelfModel` snapshot with ordered categories and card items built
@@ -334,7 +382,7 @@ for producing and checking the thumbnail atlas.
 
 How the controls look is the skin's: `"style"` (`ScreenSkinStyle`: `neon`, lit
 and glowing, or `heritage`, flat and painted) and the `accent` colour in a
-game's `UI/theme.json` (`UI/skin.json` in Arcline). The filled button, the
+game's `ui/theme.json` (`ui/skin.json` in Arcline). The filled button, the
 tinted outline, the card and the readout pill are drawn in one place per
 renderer from those two values. [UI-REFERENCES.md](UI-REFERENCES.md) lists the
 published guidance the measurements follow.
@@ -448,7 +496,6 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
 | Goal | Command or source | What it does |
 | --- | --- | --- |
 | Compile and link Harbor on Mac | `make -j8 GAME=harbor-district` | [Makefile](Makefile) builds `build/Native/HarborDistrict/KestrelFrontier`. No map generation, app packaging or signing. |
-| Change one Swift file | [Swift output map](tools/swift-output-map.py) | The Mac compiler keeps objects and Swift dependencies in `games/Swift` under the native build directory. It recompiles affected files, archives the current objects into `games/libHarborDistrict.a` and emits `HarborDistrict-Swift.h` for Objective-C. |
 | Produce the Mac app | `make macos GAME=harbor-district` | [build.sh](build.sh) serializes bundle builds on `build/.lock`, invokes the native build, prepares resources, signs and swaps in the finished bundle. Time waiting for the lock is separate from compilation. |
 | Build and run a Mac game | `make run-harbor-district` | The [Makefile](Makefile) provides `run-<folder>` for each flight pack. [build.sh](build.sh) starts the game after releasing the build lock. |
 | Trace a slow map rebuild | [terrain-assets.py](tools/terrain-assets.py) and [prepare_cities.py](plugins/city/tools/prepare_cities.py) | [Harbor District](games/harbor-district/ARCHITECTURE.md#city-data-and-rendering) packages Port Fortune. Check the plan, compiler inputs and output digests in `build/Smena-runtime.json`. |
@@ -463,19 +510,19 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
   product bundles.
 - `make ios-simulator` or `make ios-device`: local iOS test builds.
 - [Signal Breach](games/signal-breach/ARCHITECTURE.md#cold-return) uses
-  [game-specific rules](games/signal-breach/Tools/ios-install.mk) for
+  [game-specific rules](games/signal-breach/tools/ios-install.mk) for
   `make ios GAME=signal-breach`. An explicit `IOS_PLATFORM` selects the native
   executable build and skips installation.
-- `make racing-simulator` or `make racing-ios`: separate Arcline test builds.
+- Build Arcline with `make ios-simulator GAME=arcline` or `make tvos-simulator GAME=arcline`.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:
   explicit installation to a paired device, not store distribution.
 - `make archive-ios`, `make archive-macos` and `make racing-archive`: signed App
   Store packages under `build/Archives/` (`tools/archive.sh`); the Mac app is
   for Apple silicon only. Nothing is uploaded.
 
-The native flight Makefile and `tools/iOS.mk` compile FlightSim. `build.sh`
-is the flight bundle helper. `games/arcline/Makefile` compiles and packages
-the Arcline app directly. See [tools/IOS.md](tools/IOS.md) for device commands
+The root Makefile and `tools/iOS.mk` compile every mobile game.
+`build.sh` routes Arcline through its [packager](games/arcline/tools/package-ios.py)
+to preserve its bundle identity, icons, versions and signing workflow. See [tools/IOS.md](tools/IOS.md) for device commands
 and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 
 ## Checks

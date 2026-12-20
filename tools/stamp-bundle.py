@@ -4,7 +4,7 @@
 Writes the build environment keys (DTXcode, DTSDKName, BuildMachineOSBuild, …) that
 App Store processing reads to tell which SDK and toolchain built the app, the
 PkgInfo file, and on iOS devices the arm64 capability. Used by build.sh and
-games/arcline/Tools/package-ios.py for every bundle they assemble.
+games/arcline/tools/package-ios.py for every bundle they assemble.
 """
 
 import argparse

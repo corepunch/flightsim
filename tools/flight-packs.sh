@@ -10,7 +10,7 @@ select_game() {
     GAME=${GAME:-kestrel-frontier}
     game_id=${game_ids[$GAME]:-}
     if [[ -z $game_id ]]; then
-        print -u2 "Not a flight pack: $GAME. For Arcline, run make racing-ios or make racing-simulator."
+        print -u2 "Unknown game folder: $GAME."
         return 1
     fi
 }

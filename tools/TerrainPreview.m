@@ -401,7 +401,7 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
         fprintf(stderr, "Cannot save extracted terrain preview: %s\n", scn.fileSystemRepresentation);
         return NO;
     }
-    NSURL *aircraftURL = [NSURL fileURLWithPath:@"build/ModelCache/Crosswind1944/Models/P38Lightning.scn"];
+    NSURL *aircraftURL = [NSURL fileURLWithPath:@"build/ModelCache/Crosswind1944/models/P38Lightning.scn"];
     SCNScene *aircraft = [SCNScene sceneWithURL:aircraftURL options:nil error:nil];
     if (!aircraft) { fprintf(stderr, "Build Crosswind 1944 to bake the P-38J.\n"); return NO; }
     SCNNode *plane = [aircraft.rootNode clone];
@@ -455,9 +455,9 @@ static BOOL RenderReferenceMap(id<MTLDevice> device, NSString *path, NSString *s
 // MARK: - Shipped landscape
 
 static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
-    NSURL *map = [NSURL fileURLWithPath:@"games/crosswind-1944/Terrain/Dordogne/map.json"];
+    NSURL *map = [NSURL fileURLWithPath:@"games/crosswind-1944/terrain/dordogne/map.json"];
     const float fogEnd = 5300;
-    NSURL *buildingTextures = [NSURL fileURLWithPath:@"plugins/buildings/textures/flight" isDirectory:YES];
+    NSURL *buildingTextures = [NSURL fileURLWithPath:@"plugins/buildings/textures" isDirectory:YES];
     SCNNode *ground = TerrainMapNode(map, buildingTextures, YES, fogEnd, simd_normalize(kSun), device);
     if (!ground) return;
     SCNScene *scene = [SCNScene scene];
@@ -465,7 +465,7 @@ static void RenderCurrent(id<MTLDevice> device, NSString *outDir, CGSize size) {
     scene.fogStartDistance = 1300;
     scene.fogEndDistance = fogEnd;
     scene.fogColor = [NSColor colorWithRed:69.0/255 green:75.0/255 blue:94.0/255 alpha:1];
-    NSURL *skyURL = [NSURL fileURLWithPath:@"games/crosswind-1944/Textures/Skies/Dordogne.jpg"];
+    NSURL *skyURL = [NSURL fileURLWithPath:@"games/crosswind-1944/textures/skies/Dordogne.jpg"];
     CGImageRef panorama = SkyPanoramaCreateFromURL((__bridge CFURLRef)skyURL);
     NSImage *sky = panorama ? PlatformImageFromCGImage(panorama) : nil;
     if (panorama) CGImageRelease(panorama);

@@ -49,7 +49,7 @@ static NSDictionary *Theme(void) {
     static NSDictionary *theme;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *url = FSURL(@"UI", @"theme", @"json");
+        NSURL *url = FSURL(@"ui", @"theme", @"json");
         NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
         NSError *error = nil;
         id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;

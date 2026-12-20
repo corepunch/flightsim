@@ -31,7 +31,7 @@ static id FlagValue(id json, NSString *key, NSString *where, NSMutableArray<NSSt
 
 + (instancetype)named:(NSString *)name {
     NSMutableArray<NSString *> *problems = [NSMutableArray array];
-    NSURL *url = FSURL(@"UI/screens", name, @"json");
+    NSURL *url = FSURL(@"ui/screens", name, @"json");
     id json = url ? FSJSON(url) : nil;
     if (!json) [problems addObject:@"missing or not JSON"];
     ScreenTree *tree = json ? [self treeWithJSON:json problems:problems] : nil;

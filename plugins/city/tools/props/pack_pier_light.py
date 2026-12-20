@@ -9,7 +9,7 @@ from pack_street_props import GAME, cook
 from prop_bake import MATERIALS, Level, compile_visibility
 from prop_geometry import PREFABS, cross, dot, objects, sub
 
-OUT = GAME / 'Art/Waterfront/pierLight.hprop'
+OUT = GAME / 'art/waterfront/pierLight.hprop'
 SLOT = {'steel_base': MATERIALS.index('steel'), 'steel_stem': MATERIALS.index('steel'),
         'steel_pedestal': MATERIALS.index('steel'), 'black_lantern': MATERIALS.index('black'),
         'black_cap': MATERIALS.index('black'),

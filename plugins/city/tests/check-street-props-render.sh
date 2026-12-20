@@ -7,5 +7,5 @@ base="games/harbor-district"
 python3 -B "plugins/city/tests/check-prop-bakes.py"
 out="${1:-$dir}"
 mkdir -p "$out"
-bash "$base/Tests/build-review.sh" "$dir" StreetPropsReview
+bash "$base/tests/build-review.sh" "$dir" StreetPropsReview
 "$dir/review" "$out"

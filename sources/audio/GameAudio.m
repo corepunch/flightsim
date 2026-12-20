@@ -25,7 +25,7 @@ static const float MusicLevel = 0.28f, EffectsLevel = 0.8f;
     NSString *file = JSONString(json, @"file");
     NSString *text = JSONString(json, @"text");
     if (!file.length || ![file.lastPathComponent isEqualToString:file] || !text.length) return nil;
-    NSURL *url = FSURL(@"Audio/Radio", file.stringByDeletingPathExtension, file.pathExtension);
+    NSURL *url = FSURL(@"audio/radio", file.stringByDeletingPathExtension, file.pathExtension);
     if (!url) { NSLog(@"Radio: missing %@", file); return nil; }
     if ((self = [super init])) {
         _identifier = [JSONString(json, @"key") copy]; _text = [text copy]; _url = url;
@@ -70,7 +70,7 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
     NSString *game = FSGame();
     if ([_game isEqualToString:game]) return;
     [self clear]; _game = [game copy];
-    id json = FSJSON(FSURL(@"Audio/Radio", @"catalog", @"json"));
+    id json = FSJSON(FSURL(@"audio/radio", @"catalog", @"json"));
     NSMutableArray *lines = [NSMutableArray array];
     for (id entry in JSONArray(json, @"lines")) {
         RadioLine *line = [[RadioLine alloc] initWithJSON:entry];
@@ -135,7 +135,7 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
 }
 
 - (AVAudioPlayer *)load:(NSString *)name loop:(BOOL)loop {
-    NSURL *url = FSURL(@"Audio", name, @"wav") ?: FSURL(@"Audio", name, @"mp3");
+    NSURL *url = FSURL(@"audio", name, @"wav") ?: FSURL(@"audio", name, @"mp3");
     if (!url) { NSLog(@"Audio: missing %@.mp3", name); return nil; }
     NSError *error;
     AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&error];

@@ -4,7 +4,13 @@
 
 NSString *GameLoaderSelectGame(void) {
     NSString *name = [Cvar get:@"fs_game" defaultValue:FSGame() flags:CVAR_NOSET
-                          help:@"Game to run: a folder in the app's Games/"].string;
+                          help:@"Game ID or folder in the app’s games/"].string;
+    for (NSString *identifier in FSGames()) {
+        if ([FSGameDirectory(identifier).lastPathComponent isEqualToString:name]) {
+            name = identifier;
+            break;
+        }
+    }
     if (![FSGames() containsObject:name]) {
         NSLog(@"GameLoader: no game named %@; running %@", name, FSGame());
         name = FSGame();

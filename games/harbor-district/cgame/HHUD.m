@@ -1,0 +1,289 @@
+#import "Harbor.h"
+#import "Common.h"
+
+#if TARGET_OS_OSX
+#define HarborFont NSFont
+#define HarborMedium NSFontWeightMedium
+#define HarborHeavy NSFontWeightHeavy
+#define HarborSemibold NSFontWeightSemibold
+#else
+#define HarborFont UIFont
+#define HarborMedium UIFontWeightMedium
+#define HarborHeavy UIFontWeightHeavy
+#define HarborSemibold UIFontWeightSemibold
+#endif
+
+static SKColor *Ivory(void) { return [SKColor colorWithRed:.98 green:.94 blue:.83 alpha:1]; }
+static SKColor *Mint(void) { return [SKColor colorWithRed:.45 green:.96 blue:.77 alpha:1]; }
+static SKColor *Gold(void) { return [SKColor colorWithRed:1 green:.76 blue:.38 alpha:1]; }
+static SKColor *Ink(void) { return [SKColor colorWithRed:.034 green:.083 blue:.10 alpha:1]; }
+
+@interface HLabel : SKLabelNode
+- (instancetype)initWithSize:(CGFloat)size weight:(CGFloat)weight color:(SKColor *)color;
+- (BOOL)show:(NSString *)text;
+@end
+
+@implementation HLabel {
+    NSString *_displayed;
+    NSDictionary *_attributes;
+}
+
+- (instancetype)initWithSize:(CGFloat)size weight:(CGFloat)weight color:(SKColor *)color {
+    if ((self = [super init])) {
+        _attributes = @{ NSFontAttributeName: [HarborFont systemFontOfSize:size weight:weight],
+            NSForegroundColorAttributeName: color, NSStrokeColorAttributeName: Ink(), NSStrokeWidthAttributeName: @(-5) };
+        self.verticalAlignmentMode = SKLabelVerticalAlignmentModeCenter;
+    }
+    return self;
+}
+
+- (BOOL)show:(NSString *)text {
+    if (text == _displayed || [_displayed isEqualToString:text]) return NO;
+    _displayed = [text copy];
+    self.attributedText = text ? [[NSAttributedString alloc] initWithString:text attributes:_attributes] : nil;
+    return YES;
+}
+@end
+
+// MARK: - Camera-up chart
+
+static const CGFloat MapRadius = 66;
+
+@interface HMinimap : SKNode
+- (instancetype)initWithChart:(CGImageRef)image low:(CGPoint)low high:(CGPoint)high;
+- (void)updateFrame:(HarborHUDFrame)frame;
+@end
+
+@implementation HMinimap {
+    SKNode *_district;
+    SKShapeNode *_player, *_objective, *_parked;
+    HLabel *_north;
+}
+
+- (instancetype)initWithChart:(CGImageRef)image low:(CGPoint)low high:(CGPoint)high {
+    if (!(self = [super init])) return nil;
+    SKCropNode *crop = [SKCropNode node];
+    SKShapeNode *mask = [SKShapeNode shapeNodeWithCircleOfRadius:MapRadius];
+    mask.fillColor = SKColor.whiteColor;
+    mask.strokeColor = SKColor.clearColor;
+    crop.maskNode = mask;
+    [self addChild:crop];
+    SKShapeNode *sea = [SKShapeNode shapeNodeWithCircleOfRadius:MapRadius];
+    sea.fillColor = [SKColor colorWithRed:.07 green:.29 blue:.40 alpha:1];
+    sea.strokeColor = SKColor.clearColor;
+    [crop addChild:sea];
+    SKSpriteNode *chart = [SKSpriteNode spriteNodeWithTexture:[SKTexture textureWithCGImage:image]];
+    chart.size = CGSizeMake(high.x - low.x, high.y - low.y);
+    chart.position = CGPointMake((high.x + low.x) / 2, -(high.y + low.y) / 2);
+    _district = [SKNode node];
+    _district.zPosition = 1;
+    [_district addChild:chart];
+    [crop addChild:_district];
+
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPoint arrow[] = {{0,9}, {-6,-6}, {0,-3}, {6,-6}};
+    CGPathAddLines(path, NULL, arrow, 4);
+    CGPathCloseSubpath(path);
+    _player = [SKShapeNode shapeNodeWithPath:path];
+    CGPathRelease(path);
+    _objective = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(10, 10) cornerRadius:1];
+    _objective.zRotation = M_PI_4;
+    _parked = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(7, 7) cornerRadius:1];
+    _parked.fillColor = Ivory();
+    _objective.fillColor = Gold();
+    _player.fillColor = Mint();
+    int z = 3;
+    for (SKShapeNode *node in @[_parked, _objective, _player]) {
+        node.strokeColor = Ink();
+        node.lineWidth = 2;
+        node.zPosition = z++;
+        [crop addChild:node];
+    }
+    SKShapeNode *rim = [SKShapeNode shapeNodeWithCircleOfRadius:MapRadius];
+    rim.strokeColor = Ink();
+    rim.lineWidth = 4;
+    rim.zPosition = 6;
+    [self addChild:rim];
+    _north = [[HLabel alloc] initWithSize:14 weight:HarborHeavy color:Ivory()];
+    [_north show:L10n(@"harbor.hud.north")];
+    _north.zPosition = 7;
+    [self addChild:_north];
+    return self;
+}
+
+- (void)updateFrame:(HarborHUDFrame)f {
+    CGFloat scale = f.driving ? .32 : .57;
+    CGFloat c = cosf(f.cameraYaw), s = sinf(f.cameraYaw);
+    // World +Y points south. Project onto camera right and forward.
+    CGPoint (^project)(CGPoint) = ^CGPoint(CGPoint delta) {
+        return CGPointMake(delta.x * c + delta.y * s, delta.x * s - delta.y * c);
+    };
+    _district.position = project(PointScale(f.position, -scale));
+    [_district setScale:scale];
+    _district.zRotation = f.cameraYaw;
+    _player.zRotation = f.cameraYaw - f.yaw;
+    _north.position = project(CGPointMake(0, -MapRadius));
+    CGFloat radius = MapRadius - 9;
+    CGPoint parked = PointScale(PointSub(f.parked, f.position), scale);
+    _parked.hidden = !f.hasParked || PointLength(parked) > radius;
+    _parked.position = project(parked);
+    _objective.hidden = !f.hasTarget;
+    if (f.hasTarget) {
+        CGPoint delta = PointScale(PointSub(f.target, f.position), scale);
+        _objective.position = project(PointScale(delta, radius / MAX(radius, PointLength(delta))));
+    }
+}
+@end
+
+// MARK: - Local status bar
+
+enum { Map, Credit, Clock, Message, Prompt, CameraIcon, Bracket, WidgetCount };
+static const HUDWidgetSpec HarborWidgets[WidgetCount] = {
+    [Map] = {"map"}, [Credit] = {"credit"}, [Clock] = {"clock"}, [Message] = {"message"},
+    [Prompt] = {"prompt"}, [CameraIcon] = {"camera"}, [Bracket] = {"bracket"}
+};
+static NSString *const HarborLayout =
+    @"at bottom_left 92 102 map at bottom_left 26 13 credit at top_right -26 -38 clock "
+     "at bottom 0 82 message at top_left 26 -26 prompt "
+     "if 0 at top_right -41 -38 camera at native 0 0 bracket endif";
+
+@implementation HHUD {
+    HUDProgram _layout;
+    NSArray<SKNode *> *_widgets;
+    HMinimap *_map;
+    HLabel *_credit, *_clock, *_message, *_instruction;
+    SKNode *_prompt;
+    SKShapeNode *_backdrop, *_camera, *_bracket;
+    SKSpriteNode *_flash;
+    CGRect _safe;
+    int _clockSecond;
+}
+
+- (instancetype)initWithChart:(CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
+    if (!(self = [super initWithSize:CGSizeMake(1280, 720)])) return nil;
+    if (!HUDCompile(HarborLayout, HarborWidgets, WidgetCount, &_layout)) return nil;
+    self.scaleMode = SKSceneScaleModeAspectFit;
+    self.backgroundColor = SKColor.clearColor;
+    _map = [[HMinimap alloc] initWithChart:chart low:low high:high];
+    _credit = [[HLabel alloc] initWithSize:11 weight:HarborMedium color:Ivory()];
+    _credit.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    [_credit show:credit];
+    _clock = [[HLabel alloc] initWithSize:27 weight:HarborHeavy color:Gold()];
+    _clock.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
+    _clockSecond = -1;
+    _message = [[HLabel alloc] initWithSize:23 weight:HarborSemibold color:Ivory()];
+    _message.numberOfLines = 2;
+    _message.lineBreakMode = NSLineBreakByTruncatingTail;
+    _prompt = [SKNode node];
+    _backdrop = [SKShapeNode node];
+    _backdrop.strokeColor = SKColor.clearColor;
+    _backdrop.fillColor = [Ink() colorWithAlphaComponent:.88];
+    [_prompt addChild:_backdrop];
+    _instruction = [[HLabel alloc] initWithSize:20 weight:HarborSemibold color:Ivory()];
+    _instruction.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _instruction.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
+    _instruction.numberOfLines = 0;
+    _instruction.lineBreakMode = NSLineBreakByWordWrapping;
+    _instruction.position = CGPointMake(12, -12);
+    _instruction.zPosition = 1;
+    [_prompt addChild:_instruction];
+    [self buildCamera];
+    _widgets = @[_map, _credit, _clock, _message, _prompt, _camera, _bracket];
+    for (SKNode *node in _widgets) [self addChild:node];
+    _flash = [SKSpriteNode spriteNodeWithColor:SKColor.whiteColor size:CGSizeZero];
+    _flash.alpha = 0;
+    _flash.zPosition = 40;
+    [self addChild:_flash];
+    return self;
+}
+
+- (void)buildCamera {
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathAddRoundedRect(path, NULL, CGRectMake(-15, -10, 30, 20), 3, 3);
+    CGPathAddEllipseInRect(path, NULL, CGRectMake(-5, -5, 10, 10));
+    CGPathMoveToPoint(path, NULL, -8, 10);
+    CGPathAddLineToPoint(path, NULL, -5, 14);
+    CGPathAddLineToPoint(path, NULL, 5, 14);
+    CGPathAddLineToPoint(path, NULL, 8, 10);
+    _camera = [SKShapeNode shapeNodeWithPath:path];
+    _camera.strokeColor = Ink();
+    _camera.lineWidth = 5;
+    SKShapeNode *face = [SKShapeNode shapeNodeWithPath:path];
+    face.strokeColor = Ivory();
+    face.lineWidth = 2;
+    [_camera addChild:face];
+    CGPathRelease(path);
+
+    path = CGPathCreateMutable();
+    for (int x = -104; x <= 104; x += 208) for (int y = -62; y <= 62; y += 124) {
+        CGPathMoveToPoint(path, NULL, x * .78, y);
+        CGPathAddLineToPoint(path, NULL, x, y);
+        CGPathAddLineToPoint(path, NULL, x, y * .65);
+    }
+    CGPathMoveToPoint(path, NULL, -5, 0);
+    CGPathAddLineToPoint(path, NULL, 5, 0);
+    CGPathMoveToPoint(path, NULL, 0, -5);
+    CGPathAddLineToPoint(path, NULL, 0, 5);
+    _bracket = [SKShapeNode shapeNodeWithPath:path];
+    _bracket.lineWidth = 2;
+    CGPathRelease(path);
+}
+
+- (void)layoutViewport:(CGSize)viewport {
+    if (viewport.width <= 0 || viewport.height <= 0) return;
+    CGSize size = CGSizeMake(viewport.width * 720 / viewport.height, 720);
+    CGRect safe = (CGRect){.size = size};
+#if !TARGET_OS_OSX
+    if (self.view.bounds.size.height > 0) {
+        UIEdgeInsets i = self.view.safeAreaInsets;
+        CGFloat scale = size.height / self.view.bounds.size.height;
+        safe.origin = CGPointMake(i.left * scale, i.bottom * scale);
+        safe.size.width -= (i.left + i.right) * scale;
+        safe.size.height -= (i.top + i.bottom) * scale;
+    }
+#endif
+    if (CGSizeEqualToSize(self.size, size) && CGRectEqualToRect(_safe, safe)) return;
+    self.size = size;
+    _safe = safe;
+    CGPoint center = RectCenter((CGRect){.size = size});
+    for (int i = 0; i < WidgetCount; i++)
+        _widgets[i].position = HUDPosition(_layout.commands[i], safe, center, center);
+    [_credit setScale:1];
+    [_credit setScale:MIN(1, MAX(1, safe.size.width - 52) / MAX(1, _credit.frame.size.width))];
+    _message.preferredMaxLayoutWidth = MAX(1, safe.size.width - 2 * (26 + 2 * MapRadius + 16));
+    _flash.position = center;
+    _flash.size = size;
+}
+
+- (void)updateFrame:(HarborHUDFrame)frame message:(NSString *)message prompt:(NSString *)prompt {
+    [self layoutViewport:frame.viewport];
+    int16_t stats[MAX_STATS] = { frame.photoMode };
+    for (int i = 0; i < WidgetCount; i++) _widgets[i].hidden = !HUDVisible(_layout.commands[i], stats);
+    [_map updateFrame:frame];
+    int seconds = (int)frame.elapsed;
+    if (seconds != _clockSecond) {
+        _clockSecond = seconds;
+        [_clock show:[NSString stringWithFormat:@"%02d:%02d", seconds / 60, seconds % 60]];
+    }
+    CGPoint clock = HUDPosition(_layout.commands[Clock], _safe, CGPointZero, CGPointZero);
+    if (!_camera.hidden) clock.x -= 41;
+    _clock.position = clock;
+    _bracket.strokeColor = frame.shotReady ? Mint() : Ivory();
+    [_message show:message];
+    _prompt.hidden = _prompt.hidden || !prompt;
+    CGFloat width = MAX(1, MIN(360, _safe.size.width * .41) - 24);
+    if (prompt && ([_instruction show:prompt] || _instruction.preferredMaxLayoutWidth != width)) {
+        _instruction.preferredMaxLayoutWidth = width;
+        CGRect rect = CGRectInset(_instruction.frame, -12, -12);
+        CGPathRef path = CGPathCreateWithRoundedRect(rect, 6, 6, NULL);
+        _backdrop.path = path;
+        CGPathRelease(path);
+    }
+}
+
+- (void)shutter {
+    [_flash removeAllActions];
+    _flash.alpha = .68;
+    [_flash runAction:[SKAction fadeOutWithDuration:.23]];
+}
+@end

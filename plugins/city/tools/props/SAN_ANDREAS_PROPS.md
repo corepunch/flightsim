@@ -48,7 +48,7 @@ the back, window view, seated eye level and far LOD before expanding.
 
 ### First flowerbed pass
 
-[BlockPlantRenderer](../../render/BlockPlantRenderer.swift) supplies
+[BlockPlantRenderer](../../render/BlockPlantRenderer.m) supplies
 photo-textured trees and palms.
 Start with a raised border around existing planting. Choose a single owner
 for the soil surface and plant anchors so two soil meshes never overlap.

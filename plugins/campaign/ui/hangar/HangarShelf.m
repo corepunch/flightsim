@@ -1,4 +1,4 @@
-#import "UI.h"
+#import "ui/CampaignScreens.h"
 #import <ImageIO/ImageIO.h>
 
 static const CGFloat HangarGap = 8, HangarTabHeight = 38;
@@ -7,7 +7,7 @@ static SKSpriteNode *HangarArtwork(HangarCardItem *item, CGRect frame) {
     int cell = item.artCell;
     BOOL standalone = item.art.length > 0;
     if (!standalone && (cell < 0 || cell >= ShopArtColumns * ShopArtRows)) return nil;
-    NSURL *url = FSURL(@"UI/Hangar", standalone ? item.art : @"catalog-atlas", @"png");
+    NSURL *url = FSURL(@"ui/hangar", standalone ? item.art : @"catalog-atlas", @"png");
     if (!url) return nil;
     static NSCache<NSURL *, SKTexture *> *textures;
     static dispatch_once_t once;

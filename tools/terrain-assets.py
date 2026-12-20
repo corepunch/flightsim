@@ -19,7 +19,7 @@ CACHE = ROOT / "build" / "TerrainCache"
 MAP_IMAGES = ("ground.jpg", "ground-surround.jpg")
 TREE_MASKS = ("trees.png", "trees-surround.png")
 FOREST_IMPORTER = ROOT / "tools/make-forest-masks.py"
-CROSSWIND_ART = ROOT / "games/crosswind-1944/Art"
+CROSSWIND_ART = ROOT / "games/crosswind-1944/art"
 WESTERN_IMPORTER = CROSSWIND_ART / "build_western_front.py"
 IGN_IMPORTER = CROSSWIND_ART / "build_terrain.py"
 BUILDING_IMPORTER = CROSSWIND_ART / "build_buildings.py"
@@ -138,7 +138,7 @@ def main():
     # The default macOS bundle excludes development-only packs.
     for game in packs if args.games else ():
         directory = GAME_DIRS[game]
-        if not (directory / "Maps").is_dir():
+        if not (directory / "maps").is_dir():
             continue
         packages, _ = resolve([game])
         if any(package["folder"] == "city" for package in packages):
@@ -146,7 +146,7 @@ def main():
             CACHE.mkdir(parents=True, exist_ok=True)
             run_helper({"Pillow": (9, 1)}, "-B", tools / "prepare_sky.py", directory)
             subprocess.run([sys.executable, "-B", tools / "prepare_cities.py", directory], check=True)
-    maps = [path for game in packs for path in sorted((GAME_DIRS[game] / "Terrain").glob("*/map.json"))]
+    maps = [path for game in packs for path in sorted((GAME_DIRS[game] / "terrain").glob("*/map.json"))]
     if not maps:
         return
     CACHE.mkdir(parents=True, exist_ok=True)

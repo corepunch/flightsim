@@ -1,0 +1,375 @@
+#import "Checks.h"
+
+typedef simd_float2 Point2;
+typedef simd_float3 Point3;
+#define ARRAY_DATA(a) [NSData dataWithBytes:(a) length:sizeof(a)]
+
+static LCRoadAxis Axis(Point2 a, Point2 b, Point2 cross, Point2 widths) {
+    Point2 points[] = {a,b,cross};
+    NSMutableData *data = [ARRAY_DATA(points) mutableCopy];
+    uint8_t lanes = 2;
+    [data appendBytes:&lanes length:1];
+    if (widths.x) [data appendBytes:&widths length:sizeof(widths)];
+    LCRoadAxis line;
+    HCheck(LCRoadAxisDecode(data, widths.x > 0, &line));
+    return line;
+}
+
+static void CheckAxes(void) {
+    Point2 along = {.8f,.6f}, normal = {-.6f,.8f}, mid = along*125;
+    for (int reverse = 0; reverse < 2; ++reverse) {
+        LCRoadAxis line = reverse ? Axis(mid+along*50,mid,-normal/4,0) : Axis(0,mid,normal/4,0);
+        HCheck(fabsf(LCRoadAxisStation(line,mid+normal*2)-100) < .001f);
+        HCheck(fabsf(fabsf(LCRoadAxisLateral(line,mid+normal*2))-.5f) < .001f);
+        Point2 curb = LCRoadAxisWalk(line,mid+normal*4), back = LCRoadAxisWalk(line,mid+normal*6);
+        HCheck(fabsf(curb.x-back.x)<.001f && fabsf(curb.y)<.001f && fabsf(back.y-2)<.001f);
+
+        // Fit each walk once, even when it extends past the grass search radius.
+        line = reverse ? Axis(mid,0,-normal/4,(Point2){8,2}) : Axis(0,mid,normal/4,(Point2){2,8});
+        for (int sign = -1; sign <= 1; sign += 2) {
+            Point2 side = normal*sign, edge = mid+side*4;
+            float width = sign < 0 ? 2 : 8;
+            HCheck(LCRoadAxisWalkWidth(line,edge)==width);
+            LCMeshBatch *walk = [LCMeshBatch new];
+            for (int i = 0; i < 3; ++i) {
+                Point2 p = edge+side*(width*i/2);
+                LCTerrainWalkVertex(walk,(Point3){p.x,0,p.y},(Point3){0,1,0},LCRoadAxisWalk(line,p),1,5,5,width);
+            }
+            [walk triangle:LCMeshSidewalk];
+            LCMesh *mesh = walk.mesh;
+            HCheck(mesh.vertices.length==3*8*sizeof(float));
+            const simd_float4 *colors = mesh.colors.bytes;
+            const float *vertices = mesh.vertices.bytes;
+            for (int i = 0; i < 3; ++i) {
+                HCheck(fabsf(colors[i].w-LCRoadAxisWalk(line,edge).x)<.001f);
+                HCheck(fabsf(vertices[i*8+6]-i*.5f)<.001f && fabsf(vertices[i*8+7]-width*i*.5f)<.001f);
+            }
+        }
+    }
+    Point2 turn = {-2211,288}, incoming = simd_normalize((Point2){11.5f,14}), outgoing = simd_normalize((Point2){37,32});
+    Point2 a = turn-incoming*4, b = turn-outgoing*4;
+    LCRoadAxis approach = Axis(a+(Point2){14,-11.5f},a,incoming/4,0);
+    LCRoadAxis departure = Axis(b+(Point2){-32,37},b,outgoing/4,0);
+    float past = LCRoadAxisWalk(departure,turn+simd_normalize((Point2){-32,37})).x;
+    HCheck(fabsf(fabsf(past-LCRoadAxisWalk(approach,turn).x)-1)<.02f);
+}
+
+static void CheckFootways(void) {
+    Point3 a = {5,.13f,5}, b = {5,.13f,10}, c = {10,.13f,10}, d = {10,.13f,5};
+    Point3 e = {15,.13f,10}, f = {15,.13f,5};
+    LCCurbEdge sides[] = {{a,b},{b,c},{c,d},{d,a},{d,c},{c,e},{e,f},{f,d}};
+    LCCurbEdges *borders = [LCCurbEdges new];
+    for (int i = 0; i < 8; ++i) [borders addFrom:sides[i].start to:sides[i].end origin:0];
+    NSData *edges = borders.edges;
+    HCheck(edges.length == 6*sizeof(LCCurbEdge));
+    const LCCurbEdge *boundary = edges.bytes;
+    BOOL found = NO;
+    for (int i = 0; i < 6; ++i) {
+        found |= simd_equal(boundary[i].start,a) && simd_equal(boundary[i].end,b);
+        HCheck(!simd_equal(boundary[i].start,c) || !simd_equal(boundary[i].end,d));
+    }
+    HCheck(found);
+
+    LCCityTriangle halves[] = {{a,b,c},{a,c,d}};
+    LCGroundFace lawn = {{b,a,{0,0,5}},0}, verge = {{d,c,e},LCMeshVerge}, street = {{c,b,{5,0,15}},1};
+    LCGroundFace faces[] = {lawn,verge,street,{halves[0],2},{halves[1],2}};
+    LCFootwayEdges *walk = [[LCFootwayEdges alloc] initWithFaces:ARRAY_DATA(faces) trails:nil useCurbs:NO];
+    HCheck(LCTerrainRaised(LCMeshVerge));
+    HCheck([walk bordersGroundFrom:a.xz to:b.xz] && [walk bordersGroundFrom:c.xz to:d.xz]);
+    HCheck(![walk bordersGroundFrom:b.xz to:c.xz] && ![walk bordersGroundFrom:a.xz to:c.xz]);
+    HCheck(LCMeshBikeLane==90 && !LCTerrainRaised(LCMeshBikeLane));
+    uint8_t slots[] = {1,9,LCMeshBikeLane};
+    for (int i = 0; i < 3; ++i) {
+        LCGroundFace pair[] = {{street.triangle,slots[i]},{halves[0],2}};
+        LCFootwayEdges *edge = [[LCFootwayEdges alloc] initWithFaces:ARRAY_DATA(pair) trails:nil useCurbs:YES];
+        Point2 origin, heading;
+        HCheck([edge curbAt:(b.xz+c.xz)/2 origin:&origin heading:&heading]);
+        HCheck(simd_equal(origin,b.xz) && simd_equal(heading,(Point2){1,0}));
+    }
+    Point3 points[] = {a,b,c,d,(a+c)/2};
+    for (int i = 0; i < 5; ++i) {
+        Point2 p = points[i].xz, depth = [walk depths:p onVerge:NO];
+        HCheck(fabsf(depth.x-(p.x-5))<.001f && fabsf(depth.y-(10-p.x))<.001f);
+    }
+    HCheck([walk depths:c.xz onVerge:YES].y==0 && [walk depths:(c.xz+e.xz)/2 onVerge:YES].y==-2.5f);
+    LCGroundFace islandFaces[] = {lawn,{verge.triangle,0},{halves[0],2},{halves[1],2}};
+    LCFootwayEdges *island = [[LCFootwayEdges alloc] initWithFaces:ARRAY_DATA(islandFaces) trails:nil useCurbs:NO];
+    __block float area = 0;
+    for (int i = 0; i < 2; ++i) [island draw:halves[i] emit:^(Point3 p, Point3 q, Point3 r) {
+        Point3 depths = {[island depths:p.xz onVerge:NO].x,[island depths:q.xz onVerge:NO].x,[island depths:r.xz onVerge:NO].x};
+        HCheck(simd_reduce_max(depths)==2.5f && simd_reduce_min(depths)==0);
+        area += simd_cross(q-p,r-p).y/2;
+    }];
+    HCheck(fabsf(area-25)<.001f);
+
+    // A survey tag shared with paint or traffic must not carry soil across it.
+    LCGroundFace route[] = {lawn,{halves[0],LCMeshCycleway},{halves[1],LCMeshCycleway},{verge.triangle,0},
+                            {street.triangle,9},{{c,{5,0,15},{10,0,15}},LCMeshCycleway}};
+    NSData *road = ARRAY_DATA(route);
+    BOOL (^outside)(Point2) = ^BOOL(Point2 p) { return NO; };
+    NSIndexSet *trails = [LCFootwayEdges trailsInFaces:road inRoad:outside];
+    HCheck([trails isEqualToIndexSet:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1,2)]]);
+    HCheck(![LCFootwayEdges trailsInFaces:road inRoad:^BOOL(Point2 p) { return YES; }].count);
+    NSData *prefix = [NSData dataWithBytes:route length:3*sizeof(*route)];
+    HCheck([[LCFootwayEdges trailsInFaces:prefix inRoad:outside] isEqualToIndexSet:trails]);
+    LCFootwayEdges *banks = [[LCFootwayEdges alloc] initWithFaces:road trails:trails useCurbs:NO];
+    Point2 l = [banks depths:a.xz onVerge:NO], r = [banks depths:c.xz onVerge:NO];
+    HCheck(simd_reduce_min(l)==0 && simd_reduce_min(r)==0 && simd_reduce_min(l+r)==5);
+    route[4].slot = LCMeshSidewalk;
+    NSData *landing = [NSData dataWithBytes:route length:5*sizeof(*route)];
+    LCFootwayEdges *end = [[LCFootwayEdges alloc] initWithFaces:landing trails:trails useCurbs:NO];
+    HCheck([end bordersPathFrom:c.xz to:b.xz]);
+    HCheck(simd_equal([end depths:(b.xz+c.xz)/2 onVerge:NO],(Point2){2.5f,2.5f}));
+    LCTrailStrip *strip = [[LCTrailStrip alloc] initWithBanks:banks];
+    __block float dirt = 0, grass = 0;
+    for (int i = 0; i < 2; ++i) [strip draw:halves[i] emit:^(LCTrailVertex x, LCTrailVertex y, LCTrailVertex z, Point2 heading, BOOL trail) {
+        float size = simd_cross(y.point-x.point,z.point-x.point).y/2;
+        HCheck(size>0);
+        if (!trail) { grass += size; return; }
+        dirt += size;
+        LCTrailVertex vertices[] = {x,y,z};
+        for (int j = 0; j < 3; ++j) {
+            Point2 uv = LCTrailUV(vertices[j],heading);
+            HCheck(uv.x>=0 && uv.x<=1 && fabsf((vertices[j].point.x-7.5f)/.9f+.5f-uv.x)<.001f);
+            HCheck(fabsf(uv.y-vertices[j].point.z/3.6f)<.001f);
+        }
+    }];
+    HCheck(fabsf(dirt-4.5f)<.001f && fabsf(dirt+grass-25)<.001f);
+}
+
+static void CheckRoadRepair(void) {
+    uint8_t slot = 46;
+    float values[] = {0,0,1,0,0,.25f};
+    NSMutableData *bytes = [NSMutableData dataWithBytes:&slot length:1];
+    [bytes appendBytes:values length:sizeof(values)];
+    LCRoadStamp repair;
+    HCheck(LCRoadStampDecode(bytes,&repair));
+    HCheck(LCRoadStampApplies(1) && !LCRoadStampApplies(LCMeshSidewalk));
+    HCheck(!LCRoadStampApplies(9) && !LCRoadStampApplies(LCMeshYellowPaint));
+    LCMeshBatch *batch = [LCMeshBatch new];
+    LCCityTriangle face = {{-1,0,-3},{-1,0,3},{1,0,-3}};
+    LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return .5f+.2f*p.x+.05f*p.y; });
+    LCMesh *mesh = batch.mesh;
+    HCheck(mesh.vertices.length);
+    const float *v = mesh.vertices.bytes;
+    const simd_float4 *colors = mesh.colors.bytes;
+    for (NSUInteger i = 0; i < mesh.vertices.length/(8*sizeof(float)); ++i, v+=8) {
+        simd_float4 color = colors[i];
+        HCheck(color.y==1 && color.z==4 && color.w==1);
+        HCheck(fabsf(color.x-(.5f+.2f*v[0]+.05f*v[2]))<.0001f);
+        HCheck(fabsf(v[0])<=.501f && fabsf(v[2])<=2.001f);
+    }
+}
+
+static void CheckMotions(void) {
+    NSURL *people = [HDataDirectory() URLByAppendingPathComponent:@"people"];
+    NSError *error = nil;
+    HMotionLibrary *library = [HMotionLibrary load:people error:&error];
+    HCheck([library.jump isEqual:@"jump"]);
+    for (NSString *appearance in @[@"player",@"street",@"woman",@"local"]) {
+        HMotionSet *set = [library motions:appearance];
+        BOOL woman = [appearance isEqual:@"woman"];
+        HCheck([set.idle isEqual:woman ? @"idle-female" : @"idle-male"]);
+        HCheck([set.walk.take isEqual:woman ? @"walk" : @"walk-male"]);
+        HCheck([set.run.take isEqual:woman ? @"run-female" : @"run-male"]);
+        float rate;
+        HCheck([[set slotForGait:HGaitIdle speed:0 scale:1 rate:&rate] isEqual:@"idle"] && rate==1);
+        HCheck([[set slotForGait:HGaitRun speed:6.5f scale:1 rate:&rate] isEqual:@"run"] && rate<=1.6f);
+        if (!woman) {
+            float speeds[] = {.4f,1.5f,2,2.5f,4.5f,6.5f}, scale = 1.79f/1.82f;
+            for (int i = 0; i < 6; ++i) {
+                float speed = speeds[i];
+                NSString *slot = [set slotForGait:HGaitForSpeed(HGaitIdle,speed) speed:speed scale:scale rate:&rate];
+                HCheck(fabsf(speed-rate*[set movement:slot].metresPerSecond*scale)<.0001f);
+            }
+        }
+        for (HMovement *movement in @[set.walk,set.run]) {
+            double phase[] = {0,.3,.5,.95};
+            for (int i = 0; i < 4; ++i) {
+                double offset = [movement offsetForPhase:phase[i] duration:2];
+                double delta = (offset/2-movement.leftStance)*movement.strides-phase[i];
+                HCheck(fabs(delta-round(delta))<1e-6);
+            }
+        }
+        HCheck([[set slotForGait:HGaitWalk speed:set.walk.metresPerSecond scale:.8f rate:&rate] isEqual:@"walk"]);
+        HCheck(fabsf(rate-1.25f)<.0001f);
+    }
+    NSString *manifest = [NSString stringWithContentsOfURL:[people URLByAppendingPathComponent:@"motions.json"]
+                                                 encoding:NSUTF8StringEncoding error:&error];
+    HCheck(manifest);
+    for (NSArray *pair in @[@[@"walk-male",@"walk"],@[@"idle-female",@"idle-male"],@[@"run-male",@"run-female"],
+                            @[@"1.087918",@"0"],@[@"0.39692",@"1"],@[@"\"jump\": \"jump\"",@"\"jump\": \"walk\""]]) {
+        NSString *invalid = [manifest stringByReplacingOccurrencesOfString:pair[0] withString:pair[1]];
+        HCheck(![HMotionLibrary decode:[invalid dataUsingEncoding:NSUTF8StringEncoding] error:&error]);
+        HCheck(error.code==NSFileReadCorruptFileError);
+    }
+}
+
+static Point3 Vertex(const float *v, uint32_t i) {
+    return (Point3){v[i*8],v[i*8+1],v[i*8+2]};
+}
+
+static LCMesh *Ground(LCCityMap *map, NSInteger key) {
+    NSError *error = nil;
+    LCMesh *mesh = [map terrainMesh:key detail:NO error:&error];
+    NSCAssert(mesh, @"Missing ground in cell %ld: %@", (long)key,error);
+    return mesh;
+}
+
+// Check actual triangles beside doors, not just the cell's material list.
+static BOOL Covered(LCCityMap *map, Point2 point, BOOL sidewalk) {
+    simd_int2 cell = [map cell:point];
+    LCMesh *mesh = Ground(map,LCSurveyGridKey(map.grid,cell.x,cell.y));
+    const float *v = mesh.vertices.bytes;
+    for (LCMeshGroup *group in mesh.groups) {
+        if (group.slot!=1 && group.slot!=9 && !(sidewalk && group.slot==LCMeshSidewalk)) continue;
+        const uint32_t *ix = group.indices.bytes;
+        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); i+=3) {
+            LCCityTriangle face = {Vertex(v,ix[i]),Vertex(v,ix[i+1]),Vertex(v,ix[i+2])};
+            if (isfinite(LCTriangleHeight(face,point))) return YES;
+        }
+    }
+    return NO;
+}
+
+static void CheckGround(LCCityMap *map) {
+    NSMutableIndexSet *materials = [NSMutableIndexSet indexSet];
+    for (NSNumber *key in @[@44,@45,@54,@55,@59]) @autoreleasepool {
+        LCMesh *ground = Ground(map,key.integerValue);
+        const float *v = ground.vertices.bytes;
+        const simd_float4 *colors = ground.colors.bytes;
+        double area = 0;
+        for (LCMeshGroup *group in ground.groups) {
+            [materials addIndex:group.slot];
+            if (group.slot==3) continue;
+            const uint32_t *ix = group.indices.bytes;
+            NSUInteger n = group.indices.length/sizeof(*ix);
+            if (LCFootwaySlot(group.slot) || group.slot==LCMeshVerge) {
+                for (NSUInteger i = 0; i < n; ++i) {
+                    uint32_t a = ix[i], b = ix[i%3==2 ? i-2 : i+1];
+                    float distance = simd_distance(Vertex(v,a).xz,Vertex(v,b).xz);
+                    HCheck(fabsf(colors[a].w-colors[b].w)<=distance+.001f);
+                }
+            }
+            for (NSUInteger i = 0; i < n; i+=3) {
+                Point2 a = Vertex(v,ix[i]).xz, u = Vertex(v,ix[i+1]).xz-a, w = Vertex(v,ix[i+2]).xz-a;
+                area += (u.y*w.x-u.x*w.y)*.5;
+            }
+        }
+        HCheck(fabs(area-10000)<.001);
+    }
+    for (NSNumber *slot in @[@1,@2,@3,@9]) HCheck([materials containsIndex:slot.integerValue]);
+    HCheck(Covered(map,HTestSurvey().spawn,YES) && Covered(map,[map parkingPose:0].xy,NO));
+    NSDictionary *rail = map.elevatedRail;
+    HCheck(map.railSupports.count && [rail[@"stations"] count]);
+    HCheck([rail[@"tracks"] count]==2 && [rail[@"portals"] count]);
+    for (NSDictionary *station in rail[@"stations"])
+        HCheck([station[@"stairs"] count]>=2 && [station[@"platforms"] count]==2);
+    HCheck(map.garages.count);
+    for (LCGarage *bay in map.garages) {
+        for (float d = -10; d<=0; d+=.5f)
+            HCheck(![map blocks:bay.center+bay.inward*d radius:1 altitude:1 travelHeight:nil]);
+        Point2 middle = bay.center+bay.inward*2;
+        HCheck(![map blocks:middle radius:.6f altitude:1 travelHeight:nil]);
+        HCheck([map blocks:middle radius:.1f altitude:bay.lintel+.1f travelHeight:nil]);
+    }
+    for (LCCitySolid *column in map.railSupports)
+        HCheck([map blocks:*(const Point2 *)column.points.bytes radius:.15f altitude:column.bottom+1 travelHeight:nil]);
+    NSError *error = nil;
+    HCheck(![[LCTerrainPlan alloc] initWithData:[@"VPT4" dataUsingEncoding:NSUTF8StringEncoding] error:&error]);
+    HCheck(error.code==NSFileReadCorruptFileError);
+}
+
+static void CheckCollision(HWorld *world, LCCityMap *map) {
+    HCheck(simd_equal(map.low,(Point2){-500,-500}) && simd_equal(map.high,(Point2){500,500}));
+    HCheck(map.buildings.count>450 && map.fixtures.count>500);
+    BOOL crossing = NO;
+    for (NSInteger i = 0; i < map.walkCount; ++i) if ([map crossing:i]) { crossing = YES; break; }
+    HCheck(map.signals.count && crossing);
+    Point2 outline[] = {{0,0},{10,0},{10,10},{0,10},{3,3},{3,7},{7,7},{7,3}};
+    NSInteger ends[] = {4,8};
+    LCCitySolid *court = [[LCCitySolid alloc] initWithPoints:ARRAY_DATA(outline) ends:ARRAY_DATA(ends) bottom:0 top:10];
+    HCheck(![court blocks:(Point2){5,5} radius:.4f] && [court blocks:(Point2){3.2f,5} radius:.4f]);
+    HCheck([court blocks:(Point2){1,5} radius:.4f]);
+    LCCitySolid *lot = nil, *wall = nil;
+    BOOL rings = NO;
+    for (LCCitySolid *b in map.buildings) {
+        rings |= b.ends.length>sizeof(NSInteger);
+        if (!lot && b.bottom<=.1f && b.top>5 && simd_reduce_max(simd_abs(b.low))<450) lot = b;
+        if (!wall && b.bottom<2 && b.top>6) wall = b;
+    }
+    HCheck(lot && wall && rings);
+    Point2 p = *(const Point2 *)lot.points.bytes;
+    HCheck([map blocks:p radius:.38f altitude:-INFINITY travelHeight:nil] && ![world clear:p radius:.38f]);
+    HCheck(![map canFlyAt:p height:lot.top-1] && [map canFlyAt:p height:300]);
+    Point2 limits[] = {map.low,map.high};
+    for (int i = 0; i < 2; ++i) HCheck(![world clear:limits[i] radius:1] && ![map canFlyAt:limits[i] height:300]);
+    for (int i = 0; i < 20; ++i) HCheck([map blocks:map.fixtures[i].position.xz radius:.2f altitude:-INFINITY travelHeight:nil]);
+
+    // Compare the sector lookup with a full scan on both sides of a boundary.
+    Point2 points[] = {{0,0},{99.99f,205},{100.01f,205},{-230,172},{310,0}};
+    for (int i = 0; i < 5; ++i) {
+        BOOL atRoof = NO;
+        for (LCCitySolid *b in map.buildings) {
+            if (b.bottom<=13.3f && b.top+1.3f>12 && [b blocks:points[i] radius:1.3f]) { atRoof = YES; break; }
+        }
+        HCheck([map canFlyAt:points[i] height:12]==!atRoof);
+    }
+    Point3 eye = {world.player.position.x,world.playerBase+1.5f,world.player.position.y};
+    HCheck([map cameraScale:eye boom:(Point3){0,1,0}]==1);
+    HCheck([map cameraScale:eye boom:(Point3){0,-3,0}]<.5f);
+    Point2 corner = *(const Point2 *)wall.points.bytes;
+    HCheck([map blocks:corner radius:.28f altitude:4 travelHeight:nil]);
+    HCheck([map cameraScale:(Point3){corner.x-3,4,corner.y} boom:(Point3){6,0,0}]<.51f);
+}
+
+static Point2 ClearPosition(HWorld *world, Point2 spot, float distance) {
+    for (int i = 0; i < 32; ++i) {
+        Point2 p = spot+HForward(i*((float)M_PI/16))*distance;
+        if ([world clear:p radius:.38f]) return p;
+    }
+    NSCAssert(NO, @"No clear position at %g m",distance);
+    return spot;
+}
+
+static void CheckParking(HWorld *world) {
+    HCar *spot = [world parkedCar:0 generation:0];
+    world.player.position = ClearPosition(world,spot.position,225);
+    [world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
+    HCheck(![[world.cars valueForKey:@"identifier"] containsObject:spot.identifier]);
+    HCar *blocker = [[HCar alloc] initWithID:@"parking-test-blocker" position:spot.position yaw:spot.yaw style:0 model:spot.model];
+    world.cars = [world.cars arrayByAddingObject:blocker];
+    world.player.position = ClearPosition(world,spot.position,60);
+    [world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
+    HCheck(![[world.cars valueForKey:@"identifier"] containsObject:spot.identifier]);
+    NSMutableArray *fleet = [world.cars mutableCopy];
+    [fleet removeObject:blocker];
+    world.cars = fleet;
+    for (int i = 0; i < 34; ++i) [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
+    int parked = 0;
+    for (HCar *car in world.cars) if ([car.identifier isEqual:spot.identifier]) {
+        HCheck(simd_equal(car.position,spot.position));
+        ++parked;
+    }
+    HCheck(parked==1);
+}
+
+void HCheckDistrict(void) {
+    CheckAxes();
+    CheckFootways();
+    CheckRoadRepair();
+    CheckMotions();
+    HWorld *world = HTestWorld();
+    LCCityMap *map = (LCCityMap *)world.city;
+    HCheck([map.directory.lastPathComponent isEqual:@"smena"] && map.elevatedRail);
+    HCheck(simd_equal(world.player.position,HTestSurvey().spawn) && [world clear:world.player.position radius:.38f]);
+    BOOL parked = NO;
+    for (HCar *car in world.cars) if ([car.identifier isEqual:@"parked-0"])
+        parked = [world clear:car.position radius:car.model.halfSize.x];
+    HCheck(parked && world.npcs.count);
+    for (HPerson *p in world.npcs) HCheck([map contains:p.position margin:0]);
+    CheckCollision(world,map);
+    CheckGround(map);
+    CheckParking(world);
+    puts("PASS: District bounds, street surfaces, rail and collision.");
+}

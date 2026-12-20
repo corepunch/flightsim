@@ -25,7 +25,7 @@ close and 232 at distance.
 
 Run `python3 -B ../../plugins/city/tools/props/pack_piers.py` from games/harbor-district after editing.
 The cooker writes both meshes and extracts the walking surface from the
-near decks into [decks.json](../../../../games/harbor-district/Art/Waterfront/decks.json). Add `--check`
+near decks into [decks.json](../../../../games/harbor-district/art/waterfront/decks.json). Add `--check`
 to verify all three files.
 
 ### San Andreas jetty reference

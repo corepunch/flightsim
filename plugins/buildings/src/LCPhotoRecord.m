@@ -1,7 +1,8 @@
-#import "LCPhotoRecord.h"
+#import "LCBuilding.h"
 
 static LCTextureRole LCRoleNamed(NSString *name) {
     if ([name isEqualToString:@"shop"]) return LCTextureRoleShop;
+    if ([name isEqualToString:@"service"]) return LCTextureRoleService;
     if ([name isEqualToString:@"shutter"]) return LCTextureRoleShutter;
     if ([name isEqualToString:@"upper"]) return LCTextureRoleUpper;
     if ([name isEqualToString:@"strip"]) return LCTextureRoleStrip;
@@ -69,14 +70,11 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
 
 + (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path {
     NSMutableArray *records = [NSMutableArray array];
-    NSString *manifestPath = [path stringByAppendingPathComponent:@"manifest.json"];
-    NSData *raw = [NSData dataWithContentsOfFile:manifestPath];
-    NSDictionary *manifest = raw ? [NSJSONSerialization JSONObjectWithData:raw options:0 error:NULL] : nil;
-    NSArray *entries = [manifest isKindOfClass:[NSDictionary class]] ? manifest[@"textures"] : nil;
-    for (NSDictionary *entry in entries) {
-        if (![entry isKindOfClass:[NSDictionary class]]) continue;
-        NSString *file = entry[@"file"];
-        LCTextureRole role = LCRoleNamed(entry[@"role"]);
+    NSDictionary *catalog = LCArchitectureCatalog();
+    NSArray *entries = [catalog[@"textures"] arrayByAddingObjectsFromArray:catalog[@"bays"]];
+    for (NSDictionary *entry in [entries arrayByAddingObjectsFromArray:catalog[@"panels"]]) {
+        NSString *file = entry[@"file"] ?: [entry[@"name"] stringByAppendingPathExtension:@"jpg"];
+        LCTextureRole role = LCRoleNamed(entry[@"role"] ?: entry[@"kind"]);
         if (file.length == 0 || role == LCTextureRoleCount) continue;
         NSString *full = [path stringByAppendingPathComponent:file];
         if (![[NSFileManager defaultManager] fileExistsAtPath:full]) continue;

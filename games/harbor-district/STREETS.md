@@ -1,6 +1,6 @@
 # Port Fortune
 
-[Maps/Smena.json](Maps/Smena.json) is the editable source for one square kilometre.
+[maps/Smena.json](maps/Smena.json) is the editable source for one square kilometre.
 The origin is the centre. Points are `[x,z]` in metres, with east and south
 positive. Both axes run from −500 to 500. A box is `[west,north,east,south]`.
 
@@ -101,8 +101,8 @@ From the repository root, `make terrain-assets GAME=harbor-district` runs
 [prepare_cities.py](../../plugins/city/tools/prepare_cities.py). It tracks the plan, Python sources,
 pinned dependencies, fleet dimensions, window art and generated file digests.
 It uses uv with Python 3.12. The first run may download those dependencies.
-Edit the source plan and keep the generated files in `Data/Maps/Smena` together.
-The macOS build includes the same step. Run `games/harbor-district/Tests/check.sh`
+Edit the source plan and keep the generated files in `data/maps/smena` together.
+The macOS build includes the same step. Run `games/harbor-district/tests/check.sh`
 after a change to the district.
 
 ### Street materials
@@ -112,7 +112,7 @@ The street projection repeats the photo every 2 m along the dominant map
 axis. Each lane uses one strip across its width, mirrored at the boundary.
 The 128 px curb repeats every metre along the walk.
 Both follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
-as the building materials. [StreetWeather](../../plugins/city/render/StreetBlockRenderer.swift)
+as the building materials. [StreetWeather](../../plugins/city/render/StreetBlockRenderer.m)
 samples the same CC0 Concrete Floor 02 photograph at three scales in world
 space. The broad stains carry through adjacent pavement, paint and curb
 meshes. Silt collects near the gutter while traffic clears the
@@ -128,13 +128,13 @@ street. The sampler uses mipmaps and anisotropic filtering so fine
 fissures recede into the surface at a shallow viewing angle.
 
 Vehicle pavers and ordinary sidewalks share the continuous concrete
-[sidewalk shader](../../plugins/city/render/CoastRenderer.swift). [FootwayEdges.curb](../../plugins/city/src/TerrainPlan.swift)
+[sidewalk shader](../../plugins/city/render/CityMapRenderer.m). [FootwayEdges.curb](../../plugins/city/src/TerrainPlan.m)
 aligns the concrete to the measured edge even where the lane width changes.
 The 256 × 128 `pavement.jpg` strip shows six slabs along the street and
 three rows across. It repeats every 9.6 m along the curb and clamps across
 the sidewalk width on that side of the street. Older terrain plans without
 widths use an 8 m strip cropped by the walk. The 1.6 m joints in
-[StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.swift) run only along the curb.
+[StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m) run only along the curb.
 The face and lip form a single course with a lighter rim and dark seams.
 Both sides can blend into adjoining lawn over the last few centimetres.
 The blend follows open ground. Pavement carried up to a wall stays at the
@@ -142,7 +142,7 @@ kerb height for the whole of that gap.
 The land cover mask excludes sand, dirt and hardscape from the grass blend.
 
 For the paths drawn in `paths`,
-[StreetBlockRenderer.paverWalk](../../plugins/city/render/StreetBlockRenderer.swift) repeats
+[StreetBlockRenderer.paverWalk](../../plugins/city/render/StreetBlockRenderer.m) repeats
 a 256 × 256 CC0 paver scan every 2 m on both world axes. The continuous
 world coordinates keep joints aligned across terrain cells. The surface
 uses the shared street weather and the existing concrete crack masks.
@@ -197,7 +197,7 @@ checks their SHA-256 digests before packing the masks and pavers.
 Run the cooker with Python and Pillow.
 
 ```sh
-python3 plugins/city/tools/textures/cook-street-block.py /path/to/inputs games/harbor-district/Data/StreetBlock
+python3 plugins/city/tools/textures/cook-street-block.py /path/to/inputs games/harbor-district/data/street-block
 ```
 
 [Worn Asphalt](https://polyhaven.com/a/worn_asphalt) is by Amal Kumar and
@@ -209,7 +209,7 @@ maps and derives transparent weathering and road-paint masks from their grain.
 
 ## Sky and ground
 
-The shared photographs in `Data/Coast` use the [Poly Haven CC0 license](https://polyhaven.com/license).
+The shared photographs in `data/coast` use the [Poly Haven CC0 license](https://polyhaven.com/license).
 
 | File | Source | Preparation |
 |---|---|---|
@@ -221,6 +221,6 @@ The shared photographs in `Data/Coast` use the [Poly Haven CC0 license](https://
 To recook the trail, resize the Dirt and Dry Ground Rocks diffuse photos
 to 256 × 256 and save them outside the game as `dirt.jpg` and `grit.jpg`.
 From the Harbor District directory, run
-`swift ../../plugins/city/tools/textures/cook-trail.swift /path/to/inputs Data/Coast`. The cooker
+`make -C ../.. build/tools/cook-trail && ../../build/tools/cook-trail /path/to/inputs data/coast`. The cooker
 uses the shipped lawn photo for both edges. Only the finished strip and
 the shared lawn tile ship with the game.

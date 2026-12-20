@@ -2,7 +2,7 @@
 
 What the screen layout language and the skin
 (`sources/shared/screen-tree/ScreenTree.h`, `sources/ui/style/UISkin.m`,
-`games/arcline/Sources/Racing/UI/ScreenTree.m`) are measured against. The
+`games/arcline/cgame/ui/ScreenTree.m`) are measured against. The
 games are played on a phone in the hand, on a tablet, and on a Mac or a
 television from across a room, so the measurements have to hold for a fingertip
 and for a screen ten feet away.

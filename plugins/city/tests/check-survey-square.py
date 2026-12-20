@@ -361,7 +361,7 @@ class DistrictChecks(unittest.TestCase):
                      {'shop':'beauty','level':'2'},{'amenity':'cafe','addr:floor':'1'}):
             self.assertFalse(storefront(tags))
 
-    def test_mixed_use_frontage_keeps_distinct_joinery(self):
+    def test_mixed_use_frontage_keeps_distinct_tenants(self):
         cafe = {'amenity':'restaurant','name':'Café'}
         bakery = {'shop':'bakery','name':'Boulangerie'}
         self.assertEqual(premises(cafe),Premises.DINING)
@@ -376,7 +376,7 @@ class DistrictChecks(unittest.TestCase):
         self.assertEqual(DistrictBuildings.premises(plan,tags),rows)
         self.assertEqual([(kind,name) for _,kind,name in rows],
                          [(Premises.DINING,'Restaurant'),(Premises.HOTEL,'Hotel'),(Premises.BAKERY,'Bakery')])
-        self.assertEqual(len({kind.joinery for _,kind,_ in rows}),3)
+        self.assertEqual(len({kind for _,kind,_ in rows}),3)
         np.testing.assert_allclose([r[0] for r in rows],[4/12,7.5/12,1])
         plan.secondary = True
         self.assertEqual(DistrictBuildings.premises(plan,tags),[])
@@ -400,7 +400,7 @@ class DistrictChecks(unittest.TestCase):
                         crossings=[(crossing,{})],parking=[(bay,rules)])
         square.streets = [(geo.LineString([(0,50),(0,0)]),{})]
         game = Path(__file__).resolve().parents[3]/'games/harbor-district'
-        fleet = json.loads((game/'Data/Vehicles/Lineup/fleet.json').read_text())
+        fleet = json.loads((game/'data/vehicles/lineup/fleet.json').read_text())
         cars = parking(square,[],fleet)
         self.assertEqual(len(cars),2)
         for pose,model,name,body in cars:

@@ -13,8 +13,8 @@ FINISHES = {'wood2','iron','steel','black','brass','post','cream','enamel','gold
 
 
 def destination(name):
-    folder = 'Data' if Path(name).stem in MODELS | FINISHES else 'Art'
-    return GAME / folder / 'StreetProps' / name
+    folder = 'data' if Path(name).stem in MODELS | FINISHES else 'art'
+    return GAME / folder / 'street-props' / name
 
 
 def cook(vertices,indices):

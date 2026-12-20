@@ -14,28 +14,30 @@
 
 // Quake's search path for this engine. The bundle's resources hold the
 // engine's own files (fonts, shaders, strings, UI theme) at the top level and
-// one folder per game under Games/<name>/. A lookup tries the game folder
+// one folder per game under games/<name>/. A lookup tries the game folder
 // first, then the top level, so a game ships only what it adds or overrides:
 //
-//   FSURL(@"Data/Ships", @"executioner", @"json")
-//     → Games/<game>/Data/Ships/executioner.json, else Data/Ships/executioner.json
+//   FSURL(@"data/ships", @"executioner", @"json")
+//     → games/<game>/data/ships/executioner.json, else data/ships/executioner.json
 //
 // A game may build on another, as a Quake mod builds on baseq2: its
-// Games/<name>/game.json names a "base", searched after the game's own folder
+// games/<name>/game.json names a "base", searched after the game's own folder
 // and before the top level. A game with no module of its own runs its base's.
 //
 //   game.json  { "title": "…", "base": "<game>" }
 //
 // The game is fs_game. The engine sets it at boot; the game module, which has
 // its own copy of this file, sets it from the cvar in its init. Until then it
-// is the bundle's FSDefaultGame Info.plist key, else the first folder in Games/.
+// is the bundle's FSDefaultGame Info.plist key, else the first folder in games/.
 // Thread-safe.
 
 void FSSetGame(NSString *name);
 NSString *FSGame(void);
-// Every game folder in the bundle, sorted.
+// Relative bundle directory for a registered game ID, or nil if absent.
+NSString *FSGameDirectory(NSString *identifier);
+// Every game ID in the bundle, sorted.
 NSArray<NSString *> *FSGames(void);
-// Games/<name>/game.json, or an empty dictionary.
+// games/<name>/game.json, or an empty dictionary.
 NSDictionary *FSGameManifest(NSString *name);
 // The game, then its base, then the base's base: the folders searched, in order.
 NSArray<NSString *> *FSGameChain(void);
@@ -116,7 +118,9 @@ static inline TeamRelation TeamRelationIn(const char *csTeams, int a, int b) {
 #define CS_MODE 6               // "campaign" or "deathmatch"
 #define CS_LAN_RULES 7           // serialized LAN match settings
 #define CS_CAMPAIGN_HANGAR 8    // solo campaign upgrade flags for shot prediction
+#define CS_STATUSBAR 9          // HUD layout; absent on older servers
 #define CS_MODELS 16            // "ship:<definition>", "cap:<Asset>:<style>", "proj:<name>" or "pickup:<name>"
+
 #define MAX_MODELS 256
 #define CS_STRINGS (CS_MODELS + MAX_MODELS)   // names, class names
 #define MAX_STRINGS 512
@@ -208,6 +212,19 @@ enum {
     MAX_STATS = 16,
 };
 
+// The server publishes the layout at spawn. Older servers and captures use these same defaults.
+_Static_assert(STAT_KILLS == 0 && STAT_DEATHS == 1 && STAT_SECONDARY == 6 && STAT_SECONDARY_CAPACITY == 7,
+               "Update the default status bar stat bindings");
+static inline const char *FlightStatusBar(bool deathmatch) {
+#define FLIGHT_STRIP "forward rear instruments sight targets status " \
+    "at native -182 22 hull at native -182 43 shield at native 166 22 laser " \
+    "at native -8 43 thrust at native -8 22 boost at native 253 43 ammo 6 7 "
+    return deathmatch
+        ? FLIGHT_STRIP "at readout 0 -20 score 0 1 at center 0 80 respawn"
+        : FLIGHT_STRIP "at readout 0 0 objectives at center 0 80 destroyed";
+#undef FLIGHT_STRIP
+}
+
 typedef struct {
     ShipMoveState move;
     ShipParams params;
@@ -295,7 +312,7 @@ typedef enum {
 
 #pragma mark - Ship definitions
 
-// A flyable ship, from Data/Ships/<name>.json. Positions are in ship space
+// A flyable ship, from data/ships/<name>.json. Positions are in ship space
 // (forward is -Z, metres): guns are the muzzles and nozzles the exhaust
 // outlets, each on the mesh itself (tools/validate_ships.py checks they are;
 // it also prints a mesh's forward-most points when a gun needs placing). The
@@ -350,7 +367,7 @@ typedef struct {
 typedef struct {
     char name[SHIP_NAME_LENGTH];            // "TORPEDO", for readouts
     char shortName[SHIP_NAME_LENGTH];       // "TORP", for small buttons
-    char projectile[SHIP_NAME_LENGTH];      // Data/Projectiles/<projectile>.json
+    char projectile[SHIP_NAME_LENGTH];      // data/projectiles/<projectile>.json
     int rounds;                             // carried when the level sets no loadout
     float range;                            // farthest launch at the target, metres
     float launchSpeed;                      // m/s added to the ship's velocity at launch
@@ -364,9 +381,9 @@ typedef struct {
 typedef struct {
     char name[SHIP_NAME_LENGTH];            // "wasp"
     char displayName[SHIP_NAME_LENGTH];     // "Wasp"
-    char mesh[SHIP_NAME_LENGTH];            // resources/Models/<mesh>.scn (OBJ space, +Z nose)
+    char mesh[SHIP_NAME_LENGTH];            // models/<mesh>.scn (OBJ space, +Z nose)
     char style[SHIP_NAME_LENGTH];           // Optional hull style for a multi-material model
-    char texture[SHIP_NAME_LENGTH];         // resources/Models/<texture>.png or .jpg
+    char texture[SHIP_NAME_LENGTH];         // models/<texture>.png or .jpg
     simd_float4 propellers[SHIP_MAX_PROPELLERS]; // ship-local hub xyz and blade radius
     int propellerCount, propellerBlades;
     simd_float3 cockpitEye;                 // pilot camera, ship-local metres
@@ -399,7 +416,7 @@ const ShipDef *ShipDefForModel(NSString *model);       // "ship:<name>" -> defin
 // A capital ship, station, prop or rock, from resources/Capitals/<Asset>.json:
 //   { "className": "Fleet Carrier", "hp": 120, "style": "concord",
 //     "invulnerable": false, "prop": false, "mine": false, "asteroid": false }
-// The mesh is resources/Models/Capital/<Asset>.scn; `style` names the hull
+// The mesh is models/capital/<Asset>.scn; `style` names the hull
 // material set in resources/Styles/<style>.json. The model configstring is
 // "cap:<Asset>:<style>".
 typedef struct {
@@ -435,7 +452,7 @@ const ProjectileDef *ProjectileDefForModel(NSString *model);
 
 #pragma mark - Pickup definitions
 
-// Something a pilot collects by flying through it, from Data/Pickups/<name>.json.
+// Something a pilot collects by flying through it, from data/pickups/<name>.json.
 // It hands over what the pilot lacks, then waits "respawn" seconds before it
 // shows again; one that would add nothing stays where it is.
 //   { "asset": "TorpedoPack", "style": "pickup-torpedo", "radius": 16, "respawn": 30,
@@ -671,7 +688,7 @@ typedef struct {
     NSDictionary *definition;
 } LevelObjective;
 
-// A pickup's spot: Data/Pickups/<type>.json, collected and respawned there.
+// A pickup's spot: data/pickups/<type>.json, collected and respawned there.
 //   { "type": "torpedoes", "pos": [x, y, z] }
 typedef struct {
     NSString *type;

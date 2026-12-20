@@ -108,7 +108,7 @@ Check that fitted ships and upgrades take effect on the next solo launch.
 ## Arcline on Apple TV
 
 Use the same app record `6837744944` and bundle ID `com.corepunch.arcline` on
-`TV_OS`. The build number is in `games/arcline/Resources/tvOS-build.txt`, independent
+`TV_OS`. The build number is in `games/arcline/resources/tvOS-build.txt`, independent
 of the iPhone build. The native TV edition uses an extended gamepad for racing:
 left stick to steer, right trigger for gas, left trigger for brake, A for
 handbrake and Menu to pause. The Siri Remote can navigate menus. Check focus,
@@ -116,7 +116,7 @@ controller pairing and loss, confirm/back, finish and retry, and LAN compatibili
 before submitting. Disclose the controller requirement on the TV listing.
 
 Regenerate the TV icon and Top Shelf images with
-`python3 games/arcline/Tools/make-tv-assets.py`. Use the original Arcline media
+`python3 games/arcline/tools/make-tv-assets.py`. Use the original Arcline media
 recipes, with native 1920 × 1080 tvOS captures:
 
 ```sh

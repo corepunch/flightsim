@@ -1,4 +1,4 @@
-#import "LCRollingShutter.h"
+#import "LCBuilding.h"
 
 @implementation LCRollingShutter {
     float _height;

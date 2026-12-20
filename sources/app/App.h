@@ -111,6 +111,19 @@ BOOL StoreRatingRequest(void);
 #endif
 @end
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+// UIKit games with SceneKit physics step on the renderer queue. The host owns
+// the clock and view, while the mode supplies navigation and the active scene.
+@protocol SceneGameMode <NSObject>
+- (instancetype)initWithGameView:(GameView *)view;
+@property(nonatomic, readonly) UIViewController *rootViewController;
+- (void)step:(float)dt;
+- (void)didSimulatePhysics:(id<SCNSceneRenderer>)renderer atTime:(NSTimeInterval)time;
+- (void)applicationResignedActive;
+- (void)applicationBecameActive;
+@end
+#endif
+
 // MARK: - Host
 
 // Bounded timing samples keep the render callback cheap. Reports distinguish
@@ -138,7 +151,8 @@ BOOL StoreRatingRequest(void);
 - (void)advanceFrame:(float)dt;
 - (void)applicationResignedActive;
 - (BOOL)worldPaused;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_TV
+@property(nonatomic, readonly) UIViewController *rootViewController;
 - (void)applicationBecameActive;
 #endif
 #if TARGET_OS_OSX

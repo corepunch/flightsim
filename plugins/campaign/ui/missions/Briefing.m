@@ -1,4 +1,4 @@
-#import "UI.h"
+#import "ui/CampaignScreens.h"
 #import "Shared.h"
 #import "Audio.h"
 #import "Common.h"
@@ -1147,7 +1147,7 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
 - (SKTexture *)artTextureNamed:(NSString *)name {
     SKTexture *texture = _art[name];
     if (!texture) {
-        NSString *subdirectory = [@"Briefing" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
+        NSString *subdirectory = [@"briefing" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
         NSURL *url = FSURLWithFallbackExtension(subdirectory, name.lastPathComponent, @"webp", @"png") ?:
                      FSURL(subdirectory, name.lastPathComponent, @"jpg");
         CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
@@ -1278,7 +1278,7 @@ static const CGFloat TVSpeakerFont = 18, TVDialogueFont = 25, TVMinDialogueFont 
               active:(BOOL)active inRect:(CGRect)area {
     area = [self portraitArea:area];
     if (CGRectIsNull(area) || CGRectIsEmpty(area)) return;
-    SKTexture *texture = expression ? [self artTextureNamed:[NSString stringWithFormat:@"Expressions/%@-%@", name, expression]] : nil;
+    SKTexture *texture = expression ? [self artTextureNamed:[NSString stringWithFormat:@"expressions/%@-%@", name, expression]] : nil;
     if (!texture) texture = [self artTextureNamed:name];
     if (!texture) return;
     if (!_portraitLayer.parent) [_root addChild:_portraitLayer];

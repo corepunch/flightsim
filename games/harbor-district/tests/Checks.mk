@@ -1,0 +1,84 @@
+# Static inputs trigger compilation. Missions and district data are read on every run.
+include plugins/buildings/Buildings.mk
+include plugins/city/City.mk
+game := games/harbor-district
+root := build/HarborChecks
+build := $(root)
+tests := $(game)/tests
+rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
+native := $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
+    HMotion.m HPerson.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
+objects = $(addprefix $(build)/,$(1:.m=.o))
+native_objects := $(call objects,$(native))
+checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
+test_objects := $(call objects,$(checks))
+
+.DELETE_ON_ERROR:
+groups := playthrough district buildings simulation
+.PHONY: check assets storefronts architecture facades geometry survey metal $(groups) FORCE
+check: $(groups) survey assets
+
+# These checks only read the source library and shipped textures.
+assets: storefronts architecture facades
+storefronts:
+	@python3 -B $(city)/tests/check-storefronts.py
+architecture:
+	@python3 -B $(city)/tests/check-architecture.py
+facades:
+	@python3 -B $(city)/tests/check-facade-catalog.py --assets-only
+
+geometry: $(build)/checks
+	@$< geometry
+buildings: geometry
+survey:
+	@python3 -B $(city)/tests/check-survey.py
+metal: $(build)/checks
+	@$< --check-metal
+$(groups): $(build)/checks | metal
+	@$< $@
+
+$(build)/toolchain: FORCE
+	@mkdir -p $(@D)
+	@{ clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
+	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+
+$(build)/%.o: %.m $(build)/toolchain $(rules)
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Isources/common -Isources/shared -Isources/world -Isources/render $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
+-include $(native_objects:.o=.d) $(test_objects:.o=.d)
+
+$(eval $(call buildings_library,$(build),clang,-fobjc-arc -O1,$(build)/toolchain))
+libraries := $(native_objects) $(build)/libLibertyBuildings.a
+frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate
+
+$(build)/checks: $(test_objects) $(libraries)
+	@clang $(frameworks) $^ -o $@
+
+# The quest validator uses the production survey and world directly.
+quests := $(build)/$(game)/tools/quests/CookQuests.o
+logos := $(build)/$(game)/tools/vehicles/cook-vehicle-logos.o
+-include $(quests:.o=.d) $(logos:.o=.d)
+$(build)/cook-quests: $(quests) $(libraries)
+	@clang -framework JavaScriptCore $(frameworks) $^ -o $@
+
+$(build)/cook-vehicle-logos: $(logos)
+	@clang -framework Foundation -framework CoreGraphics -framework ImageIO $^ -o $@
+
+ifneq ($(review),)
+review_dir := $(root)/Reviews/$(review)
+render_native := $(city_render) $(addprefix $(game)/cgame/,HGuidance.m HPeople.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
+support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m sources/shared/FileSystem.m)
+ifneq ($(wildcard $(city)/tests/$(review).m),)
+review_sources := $(city)/tests/$(review).m
+else
+review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+ifneq ($(filter VehicleLineup CheckPanelPaint,$(review)),)
+review_sources += $(tests)/VehicleBudget.m
+endif
+endif
+review_objects := $(call objects,$(review_sources))
+-include $(review_objects:.o=.d) $(support:.o=.d)
+$(review_dir)/review: $(review_objects) $(support) $(libraries)
+	@mkdir -p $(@D)
+	@clang $(frameworks) $^ -o $@
+endif
