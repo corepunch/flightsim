@@ -19,6 +19,9 @@ the exports into Blender for matching front, overhead and wireframe views.
 [BreachActorArt](cgame/BreachActors.m) loads the [six squad suits](models/TACTICS-SOLDIER.md) and shares the motion library across the squad.
 [BreachCloneRig](cgame/BreachRig.m) binds each soldier's and robot's armor
 to its own cloned joints in the original skinning order.
+[BreachPoseAdvance](cgame/BreachActors.h) holds the final hit pose for the
+fade to ready. Movement and firing can interrupt the reaction without
+resuming it later.
 Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
 [robot skeletons and atlases](tools/check-character-models.m) and
 [squad armor, clones and motion clips](tools/check-tactics-soldier.m).

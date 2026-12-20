@@ -20,11 +20,6 @@ static SCNScene *ActorScene(NSString *name, NSString *clip) {
     return s;
 }
 
-typedef NS_ENUM(NSInteger, BreachActorPose) {
-    BreachPoseNone = -1, BreachPoseIdle, BreachPoseMove, BreachPoseAttack,
-    BreachPoseReady, BreachPoseHit, BreachPoseDeath,
-};
-
 static NSArray<NSString *> *ActorClipNames(void) {
     return @[@"idle", @"move", @"attack", @"ready", @"hit", @"death"];
 }
@@ -58,8 +53,9 @@ static NSArray<NSString *> *ActorClipNames(void) {
                 clip.repeatCount = pose == BreachPoseHit || pose == BreachPoseDeath ? 0 : INFINITY;
                 clip.blendInDuration = pose == BreachPoseHit || pose == BreachPoseDeath ? .045 : .11;
                 clip.blendOutDuration = pose == BreachPoseDeath ? 0 : .09;
-                clip.fillsForward = pose == BreachPoseDeath;
-                clip.removedOnCompletion = pose != BreachPoseDeath;
+                // Keep the terminal sample until the actor explicitly fades the clip out.
+                clip.fillsForward = pose == BreachPoseHit || pose == BreachPoseDeath;
+                clip.removedOnCompletion = !clip.fillsForward;
                 clips[@(pose)] = clip;
             }
         }
@@ -104,15 +100,14 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
     SCNNode *_rig, *_skin, *_wrist, *_legs[2];
     SCNAnimationPlayer *_playing;
     float _cycle, _yaw;
-    BreachActorPose _pose;
-    NSTimeInterval _hitTime;
-    BOOL _fallen, _restartPose;
+    BreachPoseFrame _frame;
+    BOOL _fallen, _hitPending;
 }
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier {
     if ((self = [super init])) {
         _node = [SCNNode node];
         _art = art;
-        _pose = BreachPoseNone;
+        _frame.clip = BreachPoseNone;
         if (art.ready) {
             _skin = BreachCloneRig(art.templateNode);
             _rig = [_skin childNodeWithName:@"Armature" recursively:YES];
@@ -184,26 +179,25 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
     if (_fallen) return;
     if (fatal) _fallen = YES;
     else if (_rigged && _art.clips[@(BreachPoseHit)]) {
-        _hitTime = _art.clips[@(BreachPoseHit)].duration;
-        _restartPose = YES;
+        _hitPending = YES;
     }
 }
 
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
     _node.simdPosition = simd_make_float3(x,0,z);
     // Keep the receiver parallel to the aim vector on the firing frame.
-    if (_muzzle && (attack || _pose == BreachPoseNone)) _yaw = angle;
+    if (_muzzle && (attack || _frame.clip == BreachPoseNone)) _yaw = angle;
     else _yaw += remainderf(angle-_yaw, (float)(M_PI*2)) * (1-expf(-dt*22));
     _node.simdEulerAngles = simd_make_float3(0,_yaw,0);
     BreachActorPose pose = attack && !moving ? BreachPoseAttack : moving ? BreachPoseMove :
                           _art.clips[@(BreachPoseReady)] ? BreachPoseReady : BreachPoseIdle;
     if (self.keepsFallPose) pose = BreachPoseDeath;
-    else if (_hitTime > 0 && !attack && !moving) pose = BreachPoseHit;
-    _hitTime = MAX(0, _hitTime-dt);
-    if (_rigged && (_pose != pose || (_restartPose && pose == BreachPoseHit))) {
+    BreachPoseFrame next = BreachPoseAdvance(_frame, pose, _hitPending, _art.clips[@(BreachPoseHit)].duration, dt);
+    pose = next.clip;
+    if (_rigged && (_frame.clip != pose || (_hitPending && pose == BreachPoseHit))) {
         // Keep both keys during the blend instead of replacing the playback slot.
         NSArray<NSString *> *keys = ActorClipNames();
-        if (_pose >= 0) [_rig removeAnimationForKey:keys[_pose] blendOutDuration:_pose == pose ? 0 : .09];
+        if (_frame.clip >= 0) [_rig removeAnimationForKey:keys[_frame.clip] blendOutDuration:_frame.clip == pose ? 0 : .09];
         SCNAnimation *clip = _art.clips[@(pose)];
         if (pose == BreachPoseAttack) {
             clip = [clip copy];
@@ -214,9 +208,9 @@ static SCNNode *Piece(SCNNode *parent, simd_float3 point, simd_float3 size, SCNM
         _playing = [SCNAnimationPlayer animationPlayerWithAnimation:clip];
         [_rig addAnimationPlayer:_playing forKey:keys[pose]];
         [_playing play];
-        _pose = pose;
-        _restartPose = NO;
     }
+    _frame = next;
+    _hitPending = NO;
     if (!_rigged) {
         if (moving) _cycle += dt * 13;
         float swing = moving ? sinf(_cycle)*.48f : 0;

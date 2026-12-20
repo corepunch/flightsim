@@ -5,10 +5,31 @@ static NSURL *SoldierURL(NSURL *directory, NSString *pose) {
     return [directory URLByAppendingPathComponent:file];
 }
 
+static void CheckHitRecovery(NSTimeInterval duration) {
+    BreachPoseFrame readyFrame = {BreachPoseReady, .25};
+    const double dt = 1.0 / 60;
+    BreachPoseFrame frame = BreachPoseAdvance(readyFrame, BreachPoseReady, YES, duration, dt);
+    Require(frame.clip == BreachPoseHit && frame.elapsed == 0, @"Hit must start on its first sample");
+    frame = BreachPoseAdvance(frame, BreachPoseReady, NO, duration, duration - dt / 2);
+    BreachPoseFrame restart = BreachPoseAdvance(frame, BreachPoseReady, YES, duration, dt);
+    Require(restart.clip == BreachPoseHit && restart.elapsed == 0, @"A second hit must restart the reaction");
+    for (NSNumber *action in @[@(BreachPoseMove), @(BreachPoseAttack)]) {
+        BreachPoseFrame interrupted = BreachPoseAdvance(frame, action.integerValue, NO, duration, dt);
+        Require(interrupted.clip == action.integerValue &&
+                BreachPoseAdvance(interrupted, BreachPoseReady, NO, duration, dt).clip == BreachPoseReady,
+                @"An interrupted hit must not resume");
+    }
+    frame = BreachPoseAdvance(frame, BreachPoseReady, NO, duration, dt);
+    Require(frame.clip == BreachPoseHit && frame.elapsed == duration, @"Hit must reach its last sample");
+    frame = BreachPoseAdvance(frame, BreachPoseReady, NO, duration, dt);
+    Require(frame.clip == BreachPoseReady && frame.elapsed == 0, @"Expected immediate recovery to ready");
+}
+
 static void CheckMotion(SCNNode *rig, NSString *pose) {
     NSString *key = rig.animationKeys.firstObject;
     SCNAnimation *animation = key ? [rig animationPlayerForKey:key].animation : nil;
     Require(animation.duration > 0.2, @"Invalid motion in %@", pose);
+    if ([pose isEqualToString:@"hit"]) CheckHitRecovery(animation.duration);
     if ([pose isEqualToString:@"move"]) {
         Require(fabs(animation.duration - 22.0 / 30.0) < 0.001, @"Expected the Standard Run cycle");
     }
