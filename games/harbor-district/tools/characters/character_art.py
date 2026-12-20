@@ -78,13 +78,13 @@ class Mesh:
         copies,original={},{}
         for tri in triangles:
             us=face_uv[tri,0]
-            if np.ptp(us)>.55:
+            if appearance!="player" and np.ptp(us)>.55:
                 # Duplicate the rear sagittal seam without splitting the lighting.
                 right=raw[tri,0].sum()>0
                 edge=(abs(raw[tri,0])<1e-5)&(raw[tri,2]<.043)
                 us=np.where(edge,1. if right else 0.,us)
-            if np.ptp(us)>.55:
-                raise ValueError(f"{appearance}: head triangle crosses the atlas seam")
+                if np.ptp(us)>.55:
+                    raise ValueError(f"{appearance}: head triangle crosses the atlas seam")
             indices=[]
             for src,u in zip(tri,us):
                 key=(int(src),round(float(u),6))
@@ -111,7 +111,7 @@ class Mesh:
             base=neck+np.array((delta[0]*1.32,-.030*scale,delta[2]+.009*scale))
             middle=lerp(positions[src],base,.48)
             middle[0]=head[0]+delta[0]*.97
-            u=raw[src,0]/.18+.5
+            u=abs(raw[src,0])/.09 if appearance=="player" else raw[src,0]/.18+.5
             top=self.vertex(positions[src],"skin",u,0,"Neck")
             mid=self.vertex(middle,"skin",u,.48,mix("Spine2","Neck",.82))
             low=self.vertex(base,"skin",u,1,mix("Spine2","Neck",.30))
@@ -149,9 +149,8 @@ class Jacket:
         self.first_seam=len(mesh.seams)
 
     def vertex(self,point,panel,across,v,skin):
-        # The half front shares its zipper edge. Full fronts keep off-centre buttons.
-        # The back reads in reverse and the sleeves share a single island.
-        if panel=="coatFront" and self.mesh.appearance=="player":
+        # Both player torso panels run from the centre to the side seam.
+        if self.mesh.appearance=="player":
             u=other=across
         elif panel=="coatFront":
             u=jacket_u(across,self.closure)
@@ -238,7 +237,9 @@ def jacket_yoke(coat,rim,hips,scale,chest,neck,appearance):
     """Run edges up the shirt opening, around the collar points and over the rim."""
     opening,(notch,nv),(tip,tv),inside,outside=COLLARS[appearance]
     band=appearance=="street"
-    relief=12 if band else 22
+    # The bomber has a slim zip facing and a short, flat lapel.
+    relief=3 if appearance=="player" else 12 if band else 22
+    lapel_depth=111 if appearance=="player" else 137
     # Each front landmark is (x,y,z) in bind millimetres and (across,v)
     # on the half pattern. The second row folds forward of the chest.
     # The last row turns back inside the neck, leaving the throat open.
@@ -250,7 +251,7 @@ def jacket_yoke(coat,rim,hips,scale,chest,neck,appearance):
          [(0,394,-139),(77,397,-133),(141,398,-115),(184,399,-84)]),
         (lerp(chest,neck,.44),.06,.12,1,1,
          [(0,395,100 if band else 76,0,.112),(notch*215,398,96+relief,notch,nv),
-          (68,410,113,tip,tv) if band else (115,373,137,tip,tv),
+          (68,410,113,tip,tv) if band else (115,373,lapel_depth,tip,tv),
           (136,415,62,.64,.105),(153,433,32,.74,.092),(166,441,-36,.81,.106)],
          [(0,429,-148),(84,432,-132),(142,441,-94)]),
         (neck,.18,.074,3,None,
@@ -272,7 +273,7 @@ def jacket_yoke(coat,rim,hips,scale,chest,neck,appearance):
     for width,blend,bv,front_dart,back_dart,pattern,rear in rows:
         skin=mix("Spine2","Neck",blend)
         def position(x,y,z):
-            return hips+np.array((min(x*width,264 if appearance=="player" else 236),y,z*width))*scale*.001
+            return hips+np.array((min(x*width,250 if appearance=="player" else 236),y,z*width))*scale*.001
 
         f=[coat.vertex(position(x,y,z),"coatFront",u,v,skin) for x,y,z,u,v in pattern]
         b=[coat.vertex(position(x,y,z),"coatBack",j/len(rear)*min(1,width*pattern[-1][0]/185),bv,skin)
@@ -307,17 +308,27 @@ def jacket(mesh,appearance,joints,scale,chest,waist,hem,sleeve,trim):
         if appearance=="player":
             # Broad upper chest tapering to a fitted waistband.
             size=np.interp(y,[hem,hem+.056,.080,.149,.275,.315],
-                           [1.15,1.18,waist,1.19,1.30,chest])
+                           [1.13,1.10,waist,1.14,1.30,chest])
         width,depth=w*size*scale,d*size*scale
+        front_depth=depth
+        zip_depth=depth*1.052
+        if appearance=="player":
+            # Fit width and profile separately. A narrow waist seen from the
+            # front still needs a straight zip and a full back in profile.
+            levels=[hem,hem+.056,.080,.149,.213,.275,.315]
+            front_depth=scale*(np.interp(y,levels,[.181,.178,.174,.171,.165,.152,.142])-z)
+            depth=scale*(np.interp(y,levels,[.147,.151,.153,.153,.154,.155,.152])+z)
+            zip_depth=front_depth+.003*scale
         lip=np.interp(v,[.29,.36,.48],[opening[1],opening[0],.025])
-        front=[coat.vertex(center+(0,0,depth),"coatFront",0,v,skin),
-               coat.vertex(center+(width*lip,0,depth*1.052),"coatFront",lip,v,skin)]
+        front=[coat.vertex(center+(0,0,front_depth),"coatFront",0,v,skin),
+               coat.vertex(center+(width*lip,0,zip_depth),"coatFront",lip,v,skin)]
         back=[coat.vertex(center+(0,0,-depth),"coatBack",0,v,skin)]
         for step in range(1,5):
             angle=step*pi/8
             x=width*sin(angle)
             dz=depth*cos(angle) if step<4 else 0
-            front.append(coat.vertex(center+(x,0,dz),"coatFront",sin(angle),v,skin))
+            front_z=front_depth*cos(angle) if step<4 else 0
+            front.append(coat.vertex(center+(x,0,front_z),"coatFront",sin(angle),v,skin))
             back.append(coat.vertex(center+(x,0,-dz),"coatBack",.72*sin(angle)+.07*step,v,skin))
         mesh.seams.append((front[-1],back[-1]))
         if rim:
@@ -328,13 +339,26 @@ def jacket(mesh,appearance,joints,scale,chest,waist,hem,sleeve,trim):
         rim=front,back
     jacket_yoke(coat,rim,hips,scale,chest,trim,appearance)
     if appearance=="player":
-        # Sweep the yoke back towards the shoulder joints. Leave the zipper,
-        # collar and middle of the back in place.
+        # Roll the shoulder line into the collar. The sleeve cap overlaps
+        # the outer yoke and the raised back hem clears the pocket flaps.
         for point in mesh.points[torso_start:]:
-            x,y,_=(point-hips)/scale
+            x,y,z=(point-hips)/scale
             outer=np.clip((abs(x)-.105)/.115,0,1)
             upper=np.clip((y-.21)/.15,0,1)
-            point[2]-=.038*scale*outer*upper
+            point[2]-=.021*scale*outer*upper
+            point[1]-=.012*scale*outer*upper
+            # Ease the armhole inside the cap, especially behind the sleeve.
+            point[0]-=np.sign(x)*scale*.022*outer*upper*np.clip((y-.315)/.055,0,1)
+            if y>.315:
+                if z<0:
+                    # Ease the back into the upright collar at the nape.
+                    point[2]+=scale*(-z)*np.interp(y,[.315,.394,.43,.46,.51],
+                                                   [0,.20,.25,.23,.13])
+                    point[1]+=scale*.018*np.clip((y-.43)/.08,0,1)
+                else:
+                    point[2]-=scale*z*np.interp(y,[.315,.36,.41,.47],[0,.06,.12,.08])
+            drop=np.clip((hem+.105-y)/.105,0,1)
+            point[1]-=scale*drop*(.002+.16*z)
     jacket_sleeve(coat,joints,scale,sleeve,trim)
     coat.mirror()
 
@@ -355,23 +379,35 @@ SLEEVE=[
 ]
 
 
+# Length along the arm in thousandths, then half width and depth in mm.
+# Keep the fabric smooth over the bend and let the paint carry the folds.
+BOMBER_SLEEVE=[
+    (-71,37,52), (67,73,87), (176,65,84), (325,56,70),
+    (465,50,59), (563,49,58), (753,51,58), (927,49,54), (1012,39,39)]
+
+
 def jacket_sleeve(coat,joints,scale,fullness,trim):
-    """Fit one folded sleeve between the shoulder cap and the ribbed cuff."""
+    """Fit one sleeve between the shoulder cap and the ribbed cuff."""
     upper,lower,hand="LeftArm","LeftForeArm","LeftHand"
     a,b,c=[joints[k] for k in (upper,lower,hand)]
     strips=[]
     caps=[]
-    for column,path in enumerate(SLEEVE+[SLEEVE[0]]):
+    player=coat.mesh.appearance=="player"
+    # Blend the cap back onto the elbow path without widening the cuff.
+    offset=-.003 if player else .030
+    for column in range(len(SLEEVE)+1):
         u=column/len(SLEEVE)
         angle=2*pi*(u%1)
         strip=[]
-        for station,radius in [(-71,38),(48,68),*path,(910,42),(1012,37)]:
+        profile=BOMBER_SLEEVE
+        if not player:
+            path=SLEEVE[column%len(SLEEVE)]
+            profile=[(-71,38,46),(48,68,68),*((t,r,r) for t,r in path),
+                     (910,42,46),(1012,37,39)]
+        for station,radius,depth in profile:
             t=station*.001
             center=lerp(a,b,t*2) if t<.5 else lerp(b,c,t*2-1)
             lift=np.interp(t,[-.071,.048,.25,.50,.90],[.002,.016,.010,.009,0])
-            # Centre the player’s sleeve cap behind the chest and blend
-            # back to the original arm path before the elbow.
-            offset=-.015 if coat.mesh.appearance=="player" else .030
             center=center+scale*np.array((0,lift,offset*max(0,1-t/.40)))
             if t<.12:
                 skin=mix("LeftShoulder",upper,max(0,(t+.10)/.22))
@@ -382,7 +418,6 @@ def jacket_sleeve(coat,joints,scale,fullness,trim):
             else:
                 skin=lower
             fit=lerp(fullness,trim,np.clip((t-.85)/.16,0,1))
-            depth={-71:46,48:68,910:46,1012:39}.get(station,radius)
             point=center+np.array((0,-radius*cos(angle),depth*sin(angle)))*scale*fit*.001
             v=(t+.071)/1.083
             idx=coat.vertex(point,"arm",u,v,skin)
@@ -460,6 +495,10 @@ def trousers(mesh,joints,scale,chest,cut):
     for side,prefix in [(-1,"Right"),(1,"Left")]:
         thigh,shin=prefix+"UpLeg",prefix+"Leg"
         hip,knee,ankle=[joints[k] for k in (thigh,shin,prefix+"Foot")]
+        # Set the cuff centre below the ankle so its front overlaps the
+        # tongue while the heel still clears the rubber outsole.
+        drop=.030*scale if mesh.appearance=="player" else 0.
+        cuff_center=ankle-np.array((0,drop,0))
         for panel,paths,facing in [("legFront",front,1),("legBack",back,-1)]:
             # From the fly to the outer seam on each half of the atlas.
             direction=side*facing
@@ -491,14 +530,27 @@ def trousers(mesh,joints,scale,chest,cut):
                     pivot=(1-seat)*abs(hip[0])
                     width=max(0,pivot+(x*.001*scale-pivot)*size) if x else 0.
                     point=np.array((side*width,center[1],center[2]+z*.001*scale*size))
-                    if mesh.appearance=="player" and height==1000:
-                        # Both halves share one angled cuff plane through
-                        # the ankle, low behind the heel and high over the laces.
-                        point[1]+=.40*(point[2]-ankle[2])
-                    across=lerp((.008,.104,.25,.397,.492)[column],
-                                (.003,.155,.296,.414,.492)[column],seat)
-                    v=np.interp(t,[-.09,.052,.22,.50,1.01],[0,.103,.33,.54,1])
-                    idx=mesh.vertex(point,panel,.5+direction*across,v,skin)
+                    if mesh.appearance=="player":
+                        # Narrow the knee gradually along each path. The
+                        # lower leg opens back out over the shoe.
+                        taper=np.interp(t,[.25,.44,.53,.73],[0,.16,.18,0])
+                        point[0]+=taper*(side*.100*scale-point[0])
+                        point[2]+=taper*.45*(center[2]-point[2])
+                        # Ease the last part of the shin into the sloped hem.
+                        point[1]+=np.clip((t-.80)/.20,0,1)*(.18*(point[2]-ankle[2])-drop)
+                    if mesh.appearance=="player":
+                        # Both legs use the same inseam-to-outseam strip.
+                        # Register the belt, flap, pocket bottom, knee and cuff.
+                        u=lerp((.012,.21,.50,.79,.992)[column],
+                               (0,.26,.50,.76,.992)[column],seat)
+                        v=np.interp(t,[-.09,-.015,.022,.164,.50,1],
+                                      [0,.045,.085,.244,.545,.994])
+                    else:
+                        across=lerp((.008,.104,.25,.397,.492)[column],
+                                    (.003,.155,.296,.414,.492)[column],seat)
+                        u=.5+direction*across
+                        v=np.interp(t,[-.09,.052,.22,.50,1.01],[0,.103,.33,.54,1])
+                    idx=mesh.vertex(point,panel,u,v,skin)
                     if column in (0,4):
                         key=tuple(point)
                         if key in joins:
@@ -509,8 +561,9 @@ def trousers(mesh,joints,scale,chest,cut):
                 strips.append(strip)
 
             waist=np.array((0,pelvis[1]+.18*(pelvis[1]-joints["LeftLeg"][1]),pelvis[2]))
-            caps=[mesh.vertex(waist,panel,.5+direction*.25,0,"Hips"),
-                  mesh.vertex(ankle,panel,.5+direction*.25,1,shin)]
+            middle=.5 if mesh.appearance=="player" else .5+direction*.25
+            caps=[mesh.vertex(waist,panel,middle,0,"Hips"),
+                  mesh.vertex(cuff_center,panel,middle,1,shin)]
             mesh.join_paths(strips,direction,caps)
 
 
@@ -523,7 +576,7 @@ def make(appearance, joints, out, *, with_texture=True):
     scale=(head[1]-hips[1])/.5565
 
     chest,waist,hem,sleeve,trim,cut={
-        "player":(1.32,1.14,-.048,1.39,1.03,1.26),
+        "player":(1.32,1.05,-.042,1.,1.,1.26),
         "street":(1.14,1.10,-.054,1.28,.99,1.30),
         "woman":(1.00,.92,-.030,1.04,.88,1.06),
         "local":(1.23,1.28,-.105,1.32,1.10,1.25),

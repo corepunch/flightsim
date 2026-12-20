@@ -19,13 +19,13 @@ into each appearance USDZ. The four meshes share the same clip bank.
 
 The [jacket builder](tools/characters/character_art.py) mirrors one half of the
 torso, collar and sleeve across the centre seam. The two sides share centre
-vertices. The player mirrors a single painted front at the zipper. Pedestrians
+vertices. The player mirrors the front at the zipper and the back at the spine. Pedestrians
 sample separate halves of their front panels. The edges follow the
 fastener, shirt opening and collar points before turning over the raised rim.
 The red track jacket has a curved ribbed band and a closed zip.
-Each sleeve follows eight paths from shoulder
-to cuff. Their different lengths let folds end at the elbow and wrist
-without forming rings around the arm.
+The player’s sleeve uses nine smooth cross-sections with the folds
+painted into the leather. Pedestrian sleeves follow eight paths of different
+lengths so their folds can end at the elbow and wrist.
 
 The trouser patterns run from the waistband to the
 shoe along separate paths. The player uses long panels with a shallow bend at the knee and
@@ -41,13 +41,11 @@ bind space. The head and neck joint transforms stay identical across the
 cast. The woman uses the female animation set. Player, street and local use
 the male set.
 
-The player uses a [painted half face](art/character-portraits/player-atlas.png)
-with the centreline at the right edge. Each side of the sculpt samples the
-same eye, ear and temple. The swept forelock extends beyond the nose.
-Pedestrian heads use the full cylindrical wrap. Clothing UVs use
-separate front and back coat panels and a shared sleeve panel. Each trouser
-panel depicts a pair of legs. The split runs through the fly in front and
-between the pockets at the back. The player mirrors a continuous half upper
+The player mirrors one [painted profile](art/character-portraits/faces.jpg)
+and one half neck. Each trouser strip covers one leg from waist to cuff,
+with separate front and rear artwork. Both legs sample the same strips.
+Pedestrians retain full head wraps and paired trouser panels split at the
+fly and the seam between the rear pockets. The player mirrors a continuous half upper
 at the tongue and splits the rubber strip at the welt. Both hands share a square with the back on the left
 and palm on the right. The wrist rim follows the forearm inside the cuff.
 The thumb and index finger move separately. The middle, ring and little
@@ -60,8 +58,8 @@ fingers form a single surface that blends their three Mixamo joint chains.
 1. Draft one half of a symmetric garment in bind space. Mirror the vertices,
    reverse triangle winding, swap left and right joint influences and share
    the centre vertices. Inspect the diagonals too. Two matching outlines can
-   still fold differently. Map each side to its own artwork so an offset
-   fastener, button or pocket stays in place.
+   still fold differently. Share the paint across symmetric parts. Use distinct
+   halves for an offset fastener, button or pocket.
 2. Trace the edges that define the garment before filling in the panels.
    On a jacket, follow the zip, shirt opening, notch, collar point and rim.
    Where a diagonal runs across a seam, flip it so it follows the fold.
@@ -99,8 +97,9 @@ fingers form a single surface that blends their three Mixamo joint chains.
    Look for flipped triangles, brows stretched over an edge, a mouth painted
    across a single flat triangle and a visible colour step at the neck.
 4. Give the eyes and mouth enough pixels at the shipped resolution.
-   [The packer](tools/characters/head_paint.py) maps the central 220 × 232 source
-   pixels to 128 × 114 pixels inside the 256 × 192 head island. Use the same
+   [The packer](tools/characters/head_paint.py) uses a 160 × 224 player
+   half head with the centre line at source column 366. Pedestrians retain
+   the full 256 × 192 head island. Use the same
    mapping for the UVs and the art. Check the ear and rear hair seam after
    redistributing space.
 
@@ -119,8 +118,8 @@ the builder, regenerate the UV guides and verify the meshes inside the app.
 
 Use Python 3.10 or later with NumPy and Pillow, plus Apple's `usdcat` and
 `usdzip`. For an art pass, only the canonical `idle-male.bvh` is required.
-The following commands replace the four meshes and preserve all seven motion
-files and both metadata files. Run them from the repository root.
+The following commands replace the four meshes and preserve all animation clips
+and metadata. Run them from the repository root.
 
 ```sh
 game=games/harbor-district
@@ -136,7 +135,7 @@ the lip seam and the jaw silhouette. The package check covers the mesh and sleev
 the front opening and its alignment with the fastener, sleeve weights,
 both legs, closed shoe seams, mirrored jacket edges, a raised collar, both hand surfaces,
 palm thickness, grouped finger weights, jacket and trouser widths, knee and cuff
-folds, the seven takes and the shared rig.
+taper, all twelve takes and the shared rig.
 The renderer reads the game directory. Review the front, profile and rear
 views alongside the moving cast at street distance. Check the silhouette
 in `Harbor-Third-Person.png` using the regular on-foot camera. Check the idle and walking
@@ -169,7 +168,9 @@ matrices, and rest transforms in all four meshes and every assigned clip. Use
 the same canonical Mixamo character/export skeleton for new clips. The cooker rejects mismatched source bones or
 offsets. It converts source coordinates and units and removes net horizontal
 travel. The remaining hip motion preserves the sway and acceleration within
-each stride. The loops retain their original rotations and vertical motion. [HPeople](cgame/HPeople.m)
+each stride. The player idle adds 12 degrees of outward rotation to each upper arm
+in shoulder space. The other tracks retain their original rotations and
+vertical motion. [HPeople](cgame/HPeople.m)
 caches each clip once. The engine [skeletal API](../../sources/skeletal/Skeletal.h)
 clones a rig and creates a separate player for each actor. On-foot playback follows displacement accepted by
 collisions, without foot IK. The live host advances render time while

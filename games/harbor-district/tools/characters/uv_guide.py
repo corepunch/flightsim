@@ -45,8 +45,12 @@ def guide(joints, output):
             d.line(coords,fill="#63aab5",width=1)
         notes=NOTE.copy()
         if n=="player":
-            notes.update(face="Half head. Nape at left, nose and lips at right.",
+            notes.update(face="Half head. Nape at left, ear in middle, nose at right.",
                          coatFront="Half front. Zip at left, side seam at right.",
+                         coatBack="Half back. Spine at left, side seam at right.",
+                         legFront="One leg. Fly to outseam, belt to cuff. Mirror for both legs.",
+                         legBack="One leg. Pocket on the seat, knee at 54%, hem at bottom.",
+                         skin="Half neck. Jaw at top.",
                          shoe="Half upper. Tongue at left, side at right. Separate rubber strip.")
         for i,(panel,note) in enumerate(notes.items()):
             d.text((1080,88+i*72),panel.upper(),fill="#ffe9a4")

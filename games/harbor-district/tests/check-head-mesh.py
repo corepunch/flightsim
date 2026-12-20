@@ -4,7 +4,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools/characters"))
-from atlas import packed, SIZE
+from atlas import panels
 from heads import BUDGET, NECK_CUT, edges, fitted, source_obj, template
 from head_paint import HEIGHT, WIDTH, PAD, ORDER, paint_head
 
@@ -34,13 +34,24 @@ for look in ORDER:
     assert weights.min()==0. and weights.max()==1.
     assert uv.min()>=0 and uv.max()<=1
     front=faces[(raw[faces,2].min(axis=1)>.105)&(raw[faces,1].min(axis=1)>1.59)]
-    pixels=PAD+uv*(np.array((WIDTH,HEIGHT))-2*PAD)
+    x0,y0,x1,y1=panels(look)["face"]
+    width,height=x1-x0,y1-y0
+    pixels=PAD+uv*(np.array((width,height))-2*PAD)
     tri=pixels[front]
-    assert np.all(np.linalg.det(tri[:,1:]-tri[:,:1])<0), f"{look}: folded facial UVs"
+    winding=np.linalg.det(tri[:,1:]-tri[:,:1])
+    if look=="player":
+        # Reflection reverses UV winding on the positive-X profile.
+        winding*=np.where(raw[front,0].mean(axis=1)>0,-1,1)
+        assert (width,height)==(160,224)
+        assert np.all(uv[front][abs(raw[front,0])<1e-6,0]>.98), "Split facial centre"
+    else:
+        assert (width,height)==(WIDTH,HEIGHT)
+    assert np.all(winding<0), f"{look}: folded facial UVs"
     nose=(raw[:,1]>1.65)&(raw[:,1]<1.71)
     tip=np.argmax(np.where(nose,points[:,2],-np.inf))
-    assert 103<pixels[tip,1]<111, f"{look}: nose tip misses the paint"
-    lips=np.flatnonzero((abs(raw[:,0])<1e-6)&(raw[:,2]>.14)&(abs(pixels[:,1]-141)<2))
+    rows=pixels[:,1]*HEIGHT/height
+    assert 103<rows[tip]<111, f"{look}: nose tip misses the paint"
+    lips=np.flatnonzero((abs(raw[:,0])<1e-6)&(raw[:,2]>.14)&(abs(rows-141)<2))
     assert len(lips)==1, f"{look}: missing lip seam"
     # Measure the silhouette below the lip crease in the neutral bind pose.
     lower_lip=points[(raw[:,1]>1.633)&(raw[:,1]<1.640),2].max()
@@ -50,22 +61,12 @@ for look in ORDER:
     for sign in (-1,1):
         lids=(abs(raw[:,1]-eyes)<.012)&(raw[:,2]>.12)&(sign*raw[:,0]>.012)&(sign*raw[:,0]<.045)
         assert np.ptp(pixels[lids,0])>20, f"{look}: compressed eye"
-    if look=="player":
-        # The hair projects beyond the nose. Check the actual half-portrait
-        # paint coordinates, even though the source wrap is bilateral.
-        hair=points[raw[:,1]>1.79]
-        assert hair[:,2].max()>points[tip,2], "Flat forelock"
-        atlas=np.array([packed("face",u,v,look) for u,v in uv])*SIZE
-        atlas[:,1]=SIZE-atlas[:,1]
-        assert abs(atlas[tip,0]-509)<1 and abs(atlas[tip,1]-141)<3
-        assert abs(atlas[lips[0],1]-187)<3, "Lip seam misses the new paint"
-        for sign in (-1,1):
-            eye=(abs(raw[:,1]-eyes)<.012)&(raw[:,2]>.12)&(sign*raw[:,0]>.012)&(sign*raw[:,0]<.045)
-            lo,hi=atlas[eye].min(0),atlas[eye].max(0)
-            assert lo[0]<442<hi[0] and lo[1]<99<hi[1], "Misaligned painted pupil"
-        continue
+    assert np.argmax(points[:,2])==tip, "Hair projects beyond the nose"
     texture, _ = paint_head(look)
     rgb = np.asarray(texture)
-    assert rgb.shape == (192,256,3)
-    np.testing.assert_array_equal(rgb[:,PAD],rgb[:,-PAD])
+    assert rgb.shape == (height,width,3)
+    if look=="player":
+        np.testing.assert_array_equal(rgb[:,-PAD-1],rgb[:,-1])
+    else:
+        np.testing.assert_array_equal(rgb[:,PAD],rgb[:,-PAD])
 print("PASS: 300-triangle head budget, jaw fit, silhouette, UV alignment and matching rear seam.")

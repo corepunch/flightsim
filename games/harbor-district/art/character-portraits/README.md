@@ -9,7 +9,9 @@ the ImageGen prompts, UV placement and the checks for a finished character.
 We compared the original Harbor player in the first frame of the male idle
 with Claude in his model pose. We used equal on-screen height, orthographic
 front, three-quarter, profile and rear views, and the same lighting.
-The arm positions differ. Judge hand anatomy separately from the resting pose.
+The current player idle rotates each upper arm 12 degrees outward from
+the shared male idle. Compare the elbow gap and the cuffs separately from
+the fingers. The player keeps the original hand geometry and skin weights.
 
 | Measured feature | Original Harbor player | Claude | Revised Harbor player |
 | --- | ---: | ---: | ---: |
@@ -29,12 +31,13 @@ Use these measurements to diagnose taper and volume. Keep the shared
 
 | Part | Build into the mesh | Paint into the texture |
 | --- | --- | --- |
-| Trousers | Use long panels with a shallow knee bend, a wider lower leg and one break over the trainer. Let the hem slope down at the back. | Keep the shin quiet. Use a single broad light plane, a restrained pocket and a seam at the hem. Repeated dark wrinkles make even a straight leg look crushed. |
-| Shoes | Give the toe a broad footprint and slight lift. The player shoe is about 315 mm long with a 30 mm rubber band. Keep the ankle and toe flex weights. | Wrap one continuous half upper from the tongue over the side. Reserve a straight strip for the contrasting rubber. |
-| Jacket | Taper from a roughly 528 mm shoulder span to about 426 mm through the fitted torso in bind space. Shape the collar rim, opening, waistband and cuffs. | Separate the navy jacket from the sage trousers. Use large directional highlights, a clear rear yoke and short folds at the elbow. Align the zipper on the centre seam. |
+| Trousers | Taper each leg to roughly 145 mm at the knee, opening to 188 mm at the sloped cuff. Let the hem slope down at the back. | Keep the shin quiet. Use a single broad light plane, a restrained pocket and a seam at the hem. Repeated dark wrinkles make even a straight leg look crushed. |
+| Shoes | Give the toe a broad footprint and slight lift. The player shoe is about 330 mm long and 156 mm wide with a 34 mm rubber band. Keep the ankle and toe flex weights. | Wrap one continuous half upper from the tongue over the side. Reserve a straight strip for the contrasting rubber. |
+| Jacket | Keep the front view broad at the shoulders and fitted at the waist. Fit depth separately. Round the back, ease the chest out from the collar and carry the zipper almost straight down to the lower front hem. | Separate the navy jacket from the sage trousers. Keep the zipper flat and avoid curved highlights across the chest. Align the zipper on the centre seam. |
+| Sleeves | Use a smooth taper from the rounded upper arm to a roughly 100 mm wide elbow and forearm. Keep the cuff clear of the wrist. | Retain the painted sleeve folds. Check the outline in silhouette mode to distinguish paint from ridges. |
 | Hands | Keep the existing palm thickness, separate thumb and index, grouped outer fingers and wrist weights. | Keep both sides of the hand. Match the wrist to the new skin swatch. One painted back cannot supply the palm. |
 | Head | Define the jaw corners, cheek planes and brow. Keep the chin slightly behind the lower lip. | Use broad brow shadows, deliberate stubble and a clear mouth line. Check pupil, nose and lip placement on the mesh. |
-| Hair | Give the crown and swept forelock a distinct profile. The forelock can project beyond the nose. | Paint a continuous dark mass with a few highlights. Follow the temple, ear and sideburn contour. Avoid painting all the volume onto the skull. |
+| Hair | Follow the original rounded crown and keep the hairline behind the nose in profile. | Paint a continuous dark mass with a few highlights. Follow the temple, ear and sideburn contour. Avoid painting all the volume onto the skull. |
 
 For a new NPC, vary the build, outer contour, neckline, hair and dominant
 colour blocks. Check the back view first for a third-person game. Keep
@@ -42,40 +45,56 @@ original reference-game files outside the project.
 
 ## Generate the player atlas with ImageGen
 
-Use [the painted master](player-atlas.png) for layout and
-[the player UV guide](uv/player-uv-guide.png) for registration. The cooker
-uses the master for the body, a separate shoe wrap and the existing hand
-pattern. Generate an opaque square diffuse image. A reusable prompt follows.
+Use [the player UV guide](uv/player-uv-guide.png) to register each patch.
+Pack one side of the player. Mirror the half head at the nose and nape,
+the two jacket panels at the zipper and spine, and the neck at the jaw
+centre. Both arms, legs, hands and shoes share their respective UVs.
+Keep front and back surfaces distinct where they need different detail.
+The 512 × 512 atlas holds a 160 × 224 half head, a 176 × 176 hand
+with palm and nails, and a 176 × 48 neck swatch. Check both profiles
+and the centre of the face at full resolution. A mirrored brow mark
+or a highlight on the zipper will repeat on both sides.
+
+### Jacket
+
+Use the existing sleeve and half of the back yoke from the body master.
+For the front, use the earlier jacket sheet as the ImageGen layout reference.
 
 ```text
-Paint an original square early-2000s low-poly game diffuse atlas. Fill the
-canvas with flat rectangular UV patches, edge to edge. Use broad painted
-shadows, clear leather highlights and restrained grain. No standing figures,
-backgrounds, labels, borders, lettering or logos.
-
-Top half, from left to right: a vertical midnight navy leather bomber sleeve
-with the shoulder at the top and ribbed cuff at the bottom, the flat jacket
-back with a yoke and waistband, then a single half-head filling the right
-quadrant. Paint a rugged adult Mediterranean dockworker with olive skin,
-dark swept hair, a strong eyebrow, one brown eye, one ear, sideburn and
-trimmed stubble. Cut the forehead, nose, lips and chin exactly along the
-right edge. Hair fills the top and left of the face patch.
-
-Bottom half: a half jacket front with a zipper at left, small ivory shirt
-opening, folded lapel, angled pocket and ribbed hem. Next paint straight
-sage green work trousers, belt above, a pocket, long smooth fabric and just
-one break over the cuff. Reserve the next strip for the trainer and the far
-right for warm skin and hand swatches. Keep all patches tight to their seams.
+Keep the left half of this square a flat midnight navy bomber half-front.
+Keep the zipper against the left edge, ivory shirt, lapel, angled welt
+pocket and ribbed hem in place. Paint a broad diagonal tension fold from
+the armpit, broken slanting highlights across the ribs and short stacked
+compression folds just above the waistband. Give the crests cool slate
+reflections and the troughs deep leather shadows. Keep the upper chest
+quiet. Match the sleeve at thumbnail size.
 ```
 
-Check the output dimensions and landmarks before replacing a master.
-The current square is 1254 × 1254. The crop boxes in
-[outfits.py](../../tools/characters/outfits.py) use those source pixels.
-A changed composition needs new crop boxes. Keep the buckle out of the
-rear trouser panel. Mirror the jacket at the zipper and the portrait at
-the nose. The face is in the upper right of the packed atlas. Its pupil is
-near pixel (442, 99), nose tip near (509, 141) and lip seam near (509, 187).
-These are packed pixels measured from the top left.
+Check the crop boxes in [outfits.py](../../tools/characters/outfits.py).
+Only the jacket portion of the front sheet ships. The leather folds are
+painted. Keep the sleeve mesh smooth and the jacket profile rounded.
+
+### Full-length trousers
+
+```text
+Paint a square diffuse sheet filled to every edge with muted olive twill.
+Left half shows a pair of trouser fronts, right half a pair of backs.
+Four straight equal-width legs touch, running from a thin brown belt at
+the top to stitched hems at the bottom. Align the waist and side seams.
+Add slanted hip openings and a short fly in front. Place square flap
+pockets high on the seat, centred over each rear leg. Keep their lower
+edges within the top quarter. Leave the thighs clear, with soft folds at
+the knee around 54 percent and one break at each ankle.
+```
+
+The square master gives a choice of sides. Pack just one 313 × 1254 strip
+per view, each from centre seam to outseam. Each packed strip measures
+104 × 288 pixels including padding. Follow the same leg down to the cuff.
+A seat pasted over a stretched hip crop can drag a dark pocket edge all
+the way down a shin. On this master, register the flap at row 107, pocket
+bottom at 305, knee around 680 and stitched hem at 1228. Compare the
+seat pockets against the belt and crotch. Claude's lower side pockets
+are separate cargo pockets.
 
 ## Generate the shoe wrap with ImageGen
 
@@ -145,27 +164,26 @@ padding on every side, leaving 90 × 250 for the painting.
 
 The cooker reads these sources offline. Only the packed atlas ships with each mesh.
 
-- [`player-atlas.png`](player-atlas.png) is the player’s 1254 × 1254
-  ImageGen master. The sleeve, jacket back and half head occupy the top
-  row. The half front, work trousers, trainer and skin swatch occupy the
-  bottom row. Mirror the head at the nose and the jacket at the zip.
-  The cooker crops a separate back trouser panel clear of the buckle.
-  It keeps the original two-sided hand pattern and matches it to the new
-  skin swatch.
+- [`player-atlas.png`](player-atlas.png) supplies the sleeve and half back.
+- [`player-jacket-front.png`](player-jacket-front.png) supplies the folded
+  half front. [The earlier sheet](player-jacket-pockets.png) is a layout reference.
+- [`player-trousers.png`](player-trousers.png) supplies one full-length
+  front strip and one rear strip.
 - [`player-shoe.png`](player-shoe.png) replaces the shoe drawn in the
   square master. The cooker packs this full half-wrap directly.
-- The other three actors use the sheets below. Their original generation
+- All four actors share the face, neck and hand sheets. Pedestrian outfits also use the garment sheets below. Their original generation
   prompts are archived in [PROMPTS.md](PROMPTS.md).
 - [`faces.jpg`](faces.jpg) contains the player, street, woman and local
   face tiles in reading order. Each 724 × 543 tile has its own measured
   landmarks. The cooker reserves extra space in the packed UV layout for
-  the eyes, nose and mouth and blends the rear seam and neckline. The UV
+  the eyes, nose and mouth. The player uses the half ending at source
+  column 366. Pedestrians retain their full wraps and blended rear seams. The UV
   guides show the packed layout. Paint the source in its original proportions.
 - [`jackets.jpg`](jackets.jpg) has one column per appearance. Its three rows
   provide the coat front, coat back, and sleeves. Align the zip or button
   strip, opening and collar with the UV guide. When the cut changes, move
   the matching landmarks in `COLLARS` in the [jacket builder](../../tools/characters/character_art.py).
-- [`trousers.jpg`](trousers.jpg) has one column per appearance. Each row
+- [`trousers.jpg`](trousers.jpg) supplies the pedestrians. Each row
   covers a pair of legs. The fly and the seam between the rear pockets
   mark the centre of the front and back panels respectively.
 - [`skin.jpg`](skin.jpg) supplies fine creases on the neck.
@@ -196,6 +214,14 @@ Pedestrians retain their side profiles.
 The [UV guides](uv/) show the islands at twice the packed resolution.
 Regenerate them from the canonical Mixamo bind skeleton whenever
 the geometry or UV layout changes.
+
+## Player idle
+
+A full motion bake derives `mixamo-idle-player.usdz` from the male idle.
+Rotate the upper arms outward in their parent space, keeping the other
+rotations and all translations unchanged. The two clips share the same
+134 samples. The player uses this pose only while standing. Walking,
+running, jumping and driving retain their existing animation tracks.
 
 ## Bake and verify
 

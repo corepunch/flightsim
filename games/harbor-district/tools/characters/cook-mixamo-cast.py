@@ -15,6 +15,7 @@ import mixamo_format as usd
 APPEARANCES = ("player", "street", "woman", "local")
 SOURCES = {
     "idle-male": "Catwalk Idle 01 (catalog: Male Standing Idle 01)",
+    "idle-player": "Catwalk Idle 01, derived from idle-male with 12 degrees of outward upper-arm rotation",
     "walk": "Unarmed Walk Forward",
     "idle-female": "Idle (catalog: Female Idle)",
     "walk-male": "Walking (catalog: Male Standard Walk)",
@@ -26,6 +27,20 @@ SOURCES = {
 # coordinates to Y-up metres; no joint correspondence, rest correction,
 # limb length remapping, or target-specific motion is applied.
 AXES = np.array([[1.,0.,0.], [0.,0.,1.], [0.,-1.,0.]])
+
+
+def player_idle(names, clip):
+    translations, rotations = clip
+    rotations = rotations.copy()
+    for arm, degrees in (("LeftArm", 12), ("RightArm", -12)):
+        index = names.index(arm)
+        half_angle = np.deg2rad(degrees) / 2
+        c, s = np.cos(half_angle), np.sin(half_angle)
+        w, x, y, z = rotations[:, index].T
+        # Left-multiply by the parent-space Z rotation quaternion.
+        rotations[:, index] = np.column_stack((c*w - s*z, c*x - s*y, c*y + s*x, c*z + s*w))
+    return translations, rotations
+
 
 class Rig:
     def __init__(self, path):
@@ -181,6 +196,8 @@ def main():
     def take(name, moving=False):
         clip, metadata = rig.animation(args.bvh/f"{name}.bvh",moving)
         usd.cook(rig.usd(clip=clip),f"mixamo-{name}.usdz",out)
+        if name == "idle-male":
+            usd.cook(rig.usd(clip=player_idle(rig.names, clip)), "mixamo-idle-player.usdz", out)
         print(f"{name}: {len(clip[0])} frames, {len(rig.names)} joints with original rotations", flush=True)
         return {"take":name, **metadata}
 

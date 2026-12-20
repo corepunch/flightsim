@@ -37,14 +37,18 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
     tips=defaultdict(set)
     vertices={}
     legs = {(part,right):[] for part in ("legFront","legBack") for right in (True,False)}
+    leg_centres=defaultdict(list)
+    profiles=defaultdict(list)
     jacket_width, calf_width = [], []
     trouser_edges=Counter()
     contours=defaultdict(list)
+    hems=defaultdict(list)
     palm=[]
     waist=[]
     shoe_vertices = {}
     shoe_edges = Counter()
     shoe_uvs = defaultdict(set)
+    calf_low,calf_high=(.13,.30) if model=="player" else (.28,.55)
     for i,(u,v) in enumerate(zip(uv[::2],uv[1::2])):
         x,y = u*SIZE,(1-v)*SIZE
         matches = [part for part,(a,b,c,d) in layout.items()
@@ -65,7 +69,7 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
                 fastener.append((py,*front_uv[i]))
             if 1.17 < points[3*i+1] < 1.21:
                 waist.append(points[3*i])
-        if part == "legFront" and .28 < points[3*i+1] < .55 and points[3*i] > 0:
+        if part == "legFront" and calf_low < points[3*i+1] < calf_high and points[3*i] > 0:
             calf_width.append(points[3*i])
         a,b,c,d = layout[part]
         if part in ("arm","hand","shoe","coatFront","coatBack","legFront","legBack"):
@@ -77,8 +81,13 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
                 sleeve_bones[position[0]>0].update(joint_paths[int(j)].split("/")[-1] for j,_ in skin)
                 if abs(x-(a+c)/2)<.01:
                     outer_sleeve[position[0]>0].append((abs(position[0]),position[1]))
-        right = x > (a+c)/2 if part in ("legFront","legBack","hand") else None
+        trouser=part in ("legFront","legBack")
+        right = x > (a+c)/2 if part=="hand" or (trouser and model!="player") else None
         islands.append((part,right))
+        if model=="player" and part in ("face","coatFront","coatBack","legFront","legBack"):
+            for side in (False,True):
+                if points[3*i]==0 or (points[3*i]>0)==side:
+                    profiles[part,side].append((x-a-PAD)/(c-a-2*PAD))
         if part=="hand":
             side="Left" if points[3*i]>0 else "Right"
             hand_tiles.add((side,right))
@@ -93,11 +102,20 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
                     fingers.add(bone[len(side+"Hand"):-1])
             if fingers:
                 tips[side].add(frozenset(fingers))
-        elif right is not None:
+        elif trouser:
+            if model=="player":
+                # The two legs sample the same strip. Split the physical
+                # paths at the centre plane for the shape checks below.
+                right=(position[0]>0)==(part=="legFront")
+                if abs(x-(a+c)/2)<.001 and abs(position[0])>.01:
+                    leg_centres[part,right].append(((y-b-PAD)/(d-b-2*PAD),position[1]))
             legs[part,right].append(points[3*i])
             # The ankle cap shares U with the centre path but runs across
             # the underside. Only longitudinal edges measure cloth folds.
-            cap=abs(y-(d-PAD))<.001 and abs(abs(x-(a+c)/2)-(c-a-2*PAD)*.25)<.001
+            offset=0 if model=="player" else (c-a-2*PAD)*.25
+            cap=abs(y-(d-PAD))<.001 and abs(abs(x-(a+c)/2)-offset)<.001
+            if (y-b-PAD)/(d-b-2*PAD)>.98 and not cap:
+                hems[position[0]>0].append(position)
             if .08<position[1]<.69 and not cap:
                 contours[part,right,u].append(position)
         if part=="shoe":
@@ -124,12 +142,41 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
     assert max(waist)-min(waist) > (.40 if model=="player" else .32), "Pinched waist"
     assert .032 < max(y for _,y,_ in palm)-min(y for _,y,_ in palm) < .040, "Palm thickness"
     if model=="player":
+        for side in (False,True):
+            for part in ("face","coatFront","coatBack","legFront","legBack"):
+                samples=profiles[part,side]
+                assert min(samples)<.05 and max(samples)>.90, f"Missing mirrored {part} coverage"
+            for part in ("legFront","legBack"):
+                path=sorted(leg_centres[part,side])
+                # Measured paint rows in the full-length trouser master.
+                for row,low,high in ((107,.93,.98),(305,.80,.86),(680,.50,.56)):
+                    v=row/1254
+                    (a,y0),(b,y1)=next((a,b) for a,b in zip(path,path[1:]) if a[0]<=v<b[0])
+                    assert low<y0+(y1-y0)*(v-a)/(b-a)<high, f"Misplaced {part} row {row}"
         assert max(jacket_width)-min(jacket_width) > .51, "Narrow bomber shoulders"
         assert max(waist)-min(waist) < .43, "Lost taper at the waistband"
         assert max(calf_width)-min(calf_width) >= .18, "Narrow work trousers"
+        for side in (-1,1):
+            # In bind space +Z points towards the toes. Measure the actual
+            # cuff edges on both feet, excluding the underside cap.
+            cuff=hems[side>0]
+            knee=[p[0] for i,(p,_) in vertices.items() if islands[i][0] in ("legFront","legBack")
+                  and side*p[0]>0 and .46<p[1]<.59]
+            assert .135<max(knee)-min(knee)<.16, "Check knee taper"
+            assert max(p[0] for p in cuff)-min(p[0] for p in cuff)>.18, "Narrow hem"
+            heel=min(cuff,key=lambda p:p[2])
+            instep=max(cuff,key=lambda p:p[2])
+            assert .030<instep[1]-heel[1]<.050 and heel[1]>.035, "Check heel drop and sole clearance"
+            # Compare the front hem to the shoe crown at the same depth.
+            shoe=[p for p,_,_ in shoe_vertices.values() if side*p[0]>0]
+            depth=min((p[2] for p in shoe),key=lambda z:abs(z-instep[2]))
+            crown=max(p[1] for p in shoe if p[2]==depth)
+            assert abs(depth-instep[2])<.015 and .008<crown-instep[1]<.030, "Check cuff overlap on shoe"
+            cap=[p[2] for i,(p,_) in vertices.items() if islands[i][0]=="arm" and .115<side*p[0]<.225]
+            assert -.095<(min(cap)+max(cap))/2<-.065, "Sleeve cap out of line with shoulder"
         toe=[p for p,_,_ in shoe_vertices.values() if p[0]>0]
-        assert max(p[2] for p in toe)-min(p[2] for p in toe) > .30, "Short trainer"
-        assert max(p[0] for p in toe)-min(p[0] for p in toe) > .14, "Narrow toe box"
+        assert max(p[2] for p in toe)-min(p[2] for p in toe) > .325, "Short trainer"
+        assert max(p[0] for p in toe)-min(p[0] for p in toe) > .15, "Narrow toe box"
     # The crease behind each knee should end before the kneecap.
     # Check actual depth and width changes on unequal length paths.
     for part,right in legs:
@@ -154,10 +201,10 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
             f"{side} hand must have a separate thumb, index and a single blended outer fingertip"
         for finger in ("Thumb","Index","Middle","Ring","Pinky"):
             assert all(side+"Hand"+finger+str(i) in hand_bones for i in (1,2,3)), f"Unweighted {side} {finger}"
-    # The upper thighs meet and overlap at the pelvis. Check the center of
-    # each complete half and reject triangles spanning halves below.
+    # Pedestrian legs have separate left and right artwork.
     for (part,right),xs in legs.items():
-        assert xs and (sum(xs)>0)==(right==(part=="legFront")), f"Wrong leg half in {part}"
+        if model!="player":
+            assert xs and (sum(xs)>0)==(right==(part=="legFront")), f"Wrong leg half in {part}"
     assert {p[0]>0 for p,_,_ in shoe_vertices.values()}=={False,True}, "Missing shoe"
 
     for i in range(0,len(indices),3):
@@ -165,6 +212,9 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
         island = islands[triangle[0]]
         assert all(islands[k]==island for k in triangle), "Triangle crosses a pattern boundary"
         part,_=island
+        if model=="player" and part in ("legFront","legBack"):
+            xs=[points[3*k] for k in triangle]
+            assert min(xs)*max(xs)>=0, "Triangle crosses the mirrored trouser seam"
         if part in ("arm","hand","coatFront","coatBack"):
             # UV duplicates must still form one surface throughout a pose.
             a,b,c = (vertices[k] for k in triangle)
@@ -212,6 +262,19 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
     for left,side in [(True,"Left"),(False,"Right")]:
         assert sleeve_triangles[left]==144, f"{model}: unexpected {side} sleeve density"
         assert sleeve_bones[left]=={side+j for j in ("Shoulder","Arm","ForeArm")}, "Sleeve skin"
+        if model=="player":
+            # Cross-sections in the bind pose. Check the rounded cap, elbow,
+            # forearm and cuff on both sides, independent of painted folds.
+            rings=defaultdict(list)
+            for i,(p,_) in vertices.items():
+                if islands[i][0]=="arm" and (p[0]>0)==left:
+                    rings[abs(p[0])].append(p[1])
+            widths=[max(ys)-min(ys) for _,ys in sorted(rings.items())]
+            assert len(widths)==9 and .135<widths[1]<.15, "Bomber shoulder width"
+            assert all(a>b for a,b in zip(widths[1:5],widths[2:6])), "Bunched upper sleeve"
+            assert all(.090<w<.110 for w in widths[4:8]), "Bulky elbow or forearm"
+            assert .074<widths[-1]<.085, "Cuff width"
+            continue
         # A visible dip and rise in the silhouette at the elbow and above
         # the cuff must survive the cook, independently of printed wrinkles.
         for start,end in ((.38,.46),(.58,.65)):
@@ -244,7 +307,9 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
         for a,b in directed:
             assert a!=b and a[0]*b[0]>=0, f"{model}: jacket crosses its centre"
             assert ((-b[0],*b[1:]),(-a[0],*a[1:])) in directed, f"{model}: asymmetric jacket edge"
-    assert 1.54<max(y for _,y,_ in coat)<1.565, f"{model}: collar must rise behind the neck"
+    collar_height=max(y for _,y,_ in coat)
+    low,high=(1.565,1.585) if model=="player" else (1.54,1.565)
+    assert low<collar_height<high, f"{model}: collar must rise behind the neck"
     # Trace the actual sewing line on each half of the front pattern.
     # The ribbed collar curves up where the other three have a pointed flap.
     band=model=="street"
@@ -262,6 +327,8 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
         ridge=landmark(.379 if band else .45,.018)
         lining=landmark(.379 if band else .45,0)
         chest=landmark(.54,.23)
+        if model=="player":
+            assert max(zip_edge[0][2],tip[0][2])<.145, "Projecting bomber lapel"
         for a,b in ((zip_edge,notch),(notch,tip),(tip,fold),(fold,rim)):
             assert (a,b) in jacket_edges, f"{model}: broken opening or collar edge"
         assert (notch,ridge) in jacket_edges, f"{model}: diagonal cuts across the collar fold"
@@ -300,7 +367,7 @@ assert sets == {
                "run":movement("run-female",1.976662,0.110481,3)},
     "jump": "jump",
 }, "Incorrect motion assignment, source speed or stride markers"
-clips = {"mixamo-idle-male":133,"mixamo-walk-male":37,"mixamo-idle-female":300,
+clips = {"mixamo-idle-male":133,"mixamo-idle-player":133,"mixamo-walk-male":37,"mixamo-idle-female":300,
          "mixamo-run-male":22,"mixamo-walk":41,"mixamo-run-female":77,"mixamo-jump":27}
 sources = (data/"animation-sources.txt").read_text().splitlines()
 assert {"mixamo-"+line.split(":",1)[0] for line in sources} == set(clips)
@@ -314,7 +381,7 @@ assert right[:len(entry)] == [
 ], "Passenger entry must mirror the left door and the approach to the seat"
 assert right[-1] == entry[-1] and all(s["opening"] == 0 for s in right[len(entry):])
 assert all(a["offset"][0] > b["offset"][0] for a,b in zip(right[35:],right[36:]))
-driver_keys = {}
+motion_keys = {}
 expected = {f"{key}.usdz" for key in (*models,*clips)} | {
     "animation-sources.txt","motions.json","car-entry.json","car-entry-right.json"
 }
@@ -389,27 +456,45 @@ for key in (*models,*clips):
             assert end == clips[key], key
             assert 'timeCodesPerSecond = 30' in scene and 'def SkelAnimation "Motion"' in scene
             assert 'def Mesh ' not in scene
-            if key in car_takes:
+            if key in car_takes or key in ("mixamo-idle-male","mixamo-idle-player"):
                 for channel in ("rotations","translations"):
                     block = scene.split(channel+".timeSamples = {",1)[1].split("}",1)[0]
                     rows = re.findall(r"^\s*(\d+): (\[.*\]),",block,re.M)
                     assert [int(t) for t,_ in rows] == list(range(end+1)), (key,channel)
-                    driver_keys[key,channel] = [row for _,row in rows]
+                    motion_keys[key,channel] = [row for _,row in rows]
+# The player idle keeps the same movement and changes only the two upper arms.
+male,player="mixamo-idle-male","mixamo-idle-player"
+assert motion_keys[male,"translations"]==motion_keys[player,"translations"]
+arms={joint_paths.index(next(p for p in joint_paths if p.endswith("/"+arm))):side
+      for arm,side in (("LeftArm",1),("RightArm",-1))}
+for original,posed in zip(motion_keys[male,"rotations"],motion_keys[player,"rotations"]):
+    before,after=re.findall(r"\([^)]*\)",original),re.findall(r"\([^)]*\)",posed)
+    assert len(before)==len(after)==len(joint_paths)
+    for i,(a,b) in enumerate(zip(before,after)):
+        if i not in arms:
+            assert a==b, f"Idle changed {joint_paths[i]}"
+            continue
+        w,x,y,z=usd_numbers(a)
+        W,X,Y,Z=usd_numbers(b)
+        # Z component of posed * inverse(original), in shoulder space.
+        turn=2*math.asin(arms[i]*(Z*w-W*z-X*y+Y*x))
+        assert 11.9<math.degrees(turn)<12.1, "Incorrect upper-arm spread"
+
 for side in ("","-right"):
     for channel in ("rotations","translations"):
-        assert driver_keys["car-exit"+side,channel] == driver_keys["car-entry"+side,channel][::-1], (side,channel)
+        assert motion_keys["car-exit"+side,channel] == motion_keys["car-entry"+side,channel][::-1], (side,channel)
 
 # The takes use opposite inward-facing frames. After turning the right
 # hips by 180 degrees in that frame, the whole driving pose must match.
-left_joints = usd_numbers(driver_keys["car-entry","rotations"][-1])
-right_joints = usd_numbers(driver_keys["car-entry-right","rotations"][-1])
+left_joints = usd_numbers(motion_keys["car-entry","rotations"][-1])
+right_joints = usd_numbers(motion_keys["car-entry-right","rotations"][-1])
 w,x,y,z = left_joints[:4]
 left_joints[:4] = [-y,z,w,-x]
 for i in range(0,len(left_joints),4):
     a,b = left_joints[i:i+4],right_joints[i:i+4]
     sign = 1 if sum(u*v for u,v in zip(a,b)) >= 0 else -1
     assert all(abs(u-sign*v) < 1e-6 for u,v in zip(a,b)), "Driving pose changes with door side"
-assert driver_keys["car-entry","translations"][-1] == driver_keys["car-entry-right","translations"][-1]
+assert motion_keys["car-entry","translations"][-1] == motion_keys["car-entry-right","translations"][-1]
 assert len(textures) == len(models), "Every character needs its own front/back texture"
 assert len(rigs) == 1, "The mesh and clip bind matrices must match exactly"
 print(f"PASS: four textured meshes with their individual triangle budgets and {len(clips)} motion takes use the pinned Mixamo bind rig.")

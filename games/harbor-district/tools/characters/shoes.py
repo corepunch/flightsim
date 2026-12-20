@@ -27,14 +27,14 @@ def shoes(appearance, joints, scale, emit):
     if player:
         # Broad forefoot and a tapered heel, with room for the trouser cuff.
         profile = [
-            (-.079,.031,.067,.088,.946), (-.056,.048,.093,.132,.865),
-            (.002,.051,.110,.157,.70), (.052,.051,.079,.119,.56),
-            (.105,.057,.058,.086,.405), (.165,.064,.053,.073,.235),
-            (.211,.055,.051,.065,.127), (.236,.027,.049,.057,.055)]
+            (-.080,.034,.071,.091,.946), (-.056,.050,.096,.134,.865),
+            (.002,.053,.112,.157,.70), (.052,.055,.085,.122,.56),
+            (.110,.062,.066,.094,.405), (.174,.069,.062,.083,.235),
+            (.224,.063,.061,.077,.127), (.250,.035,.057,.068,.055)]
     columns=3 if player else 5
     grid=np.arange(len(profile)*columns).reshape(-1,columns)
     # Raise the full thickness of the outsole at the toe.
-    sole_lift = [max(0.,(z-.165)/.071)*.009*scale if player else 0.
+    sole_lift = [max(0.,(z-.174)/.076)*.005*scale if player else 0.
                  for z,_,_,_,_ in profile]
     rim=np.concatenate((grid[0,:-1],grid[:-1,-1],grid[-1,:0:-1],grid[:0:-1,0]))
     top=[]
@@ -55,7 +55,7 @@ def shoes(appearance, joints, scale, emit):
                 edge=min(edge,.085)
                 crown=min(crown,.126)
             for lateral in np.linspace(-1,1,columns):
-                x=foot[0]+scale*width*(radius*lateral-side*.006*max(0,(z-.12)/(.116 if player else .095)))
+                x=foot[0]+scale*width*(radius*lateral-side*.006*max(0,(z-.12)/(.130 if player else .095)))
                 y=edge+(crown-edge)*(1-lateral**2)
                 points.append((x,y*scale,forward))
                 if player:
@@ -69,7 +69,7 @@ def shoes(appearance, joints, scale, emit):
 
         faces=top.copy()
         previous=rim
-        welt = .030 if player else .022 if trainer else .018
+        welt = .034 if player else .022 if trainer else .018
         seams=[]
         for height,strip in ((welt,.875),(0.,.975)):
             ring=np.arange(len(points),len(points)+len(rim))

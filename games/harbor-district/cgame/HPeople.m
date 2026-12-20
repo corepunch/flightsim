@@ -134,6 +134,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     HMotionSet *motions = [library motions:appearance];
     NSMutableDictionary<NSString *, NSString *> *takes = [@{@"idle":motions.idle, @"walk":motions.walk.take, @"run":motions.run.take} mutableCopy];
     if ([appearance isEqualToString:@"player"]) {
+        takes[@"idle"] = @"idle-player";
         takes[@"jump"] = library.jump;
         for (NSString *slot in HClipSlots()) if ([slot hasPrefix:@"car-"]) takes[slot] = slot;
     }
