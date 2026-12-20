@@ -74,6 +74,18 @@ the simulation checks framing and visibility and reports the visible IDs.
 Saving the image is a separate presentation effect. A failed PNG write
 does not undo mission progress.
 
+The [Port Fortune campaign](data/maps/smena/missions.json) is authored alongside
+the compiled map. District preparation leaves it in place. [HMissionLog](cgame/HMission.m)
+stores the [timed route](QUESTS.md#timed-routes) deadline with the cursor.
+The world checks expiry before accepting arrivals and releases pedestrian
+references after their last mission. The HUD reads the same simulation clock.
+
+[OpenRW’s script tracer](https://github.com/rwengine/openrw/wiki/Development#script-tracer)
+tracks the thread, opcode and program counter. [re3’s script system](https://github.com/hottabxp/re3/blob/master/src/control/Script.cpp)
+tracks mission failure and cleanup. Harbor has one local player and one active
+objective, so an ordered array and a cursor cover the current missions.
+Only the offline authoring tool evaluates JavaScript.
+
 ## Cars and street traffic
 
 [CarPhysics](cgame/HPhysics.m) owns one physics-only SceneKit scene.

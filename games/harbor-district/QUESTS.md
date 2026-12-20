@@ -1,11 +1,16 @@
 # Write a Harbor District quest
 
-Use JavaScript to generate quest data. A script can use functions, constants,
-loops and arrays; its final expression must be an array of quest definitions.
-This is an authoring tool, not a per-frame scripting engine. FlightSim reads
-the generated data using the same [mission rules](cgame/HMission.m) as the
-selected map. Once the tool is built, editing your script and regenerating
-the pack does not compile either the tool or the game.
+Edit [Port Fortune’s missions.json](data/maps/smena/missions.json) for the
+bundled campaign. This file lives alongside the generated streets and survives
+district rebuilds. The array runs in order. An empty array starts in free roam.
+Run `games/harbor-district/tests/check.sh playthrough` to check the campaign.
+
+## Try a separate pack
+
+For reusable routes or variations, write JavaScript whose final expression
+is a mission array. The tool evaluates the script once and sends the JSON
+through the same [mission rules](cgame/HMission.m) as the bundled campaign.
+The game plays the pack first, then continues with the map's missions.
 
 From the FlightSim folder on a Mac with Xcode tools:
 
@@ -19,15 +24,14 @@ build/HarborDistrict.app/Contents/MacOS/KestrelFrontier \
 
 The Port Fortune example starts at the parked car on Market Street. Drive east,
 photograph the marked pedestrian (`walker-150`), then return and show the
-picture to `walker-125`. Restart without the override to return to free play.
+picture to `walker-125`. Restart without the override to play just the campaign.
 
 ## Objective vocabulary
 
 Each quest needs a unique `id`, a `title`, and its ordered `steps`. Every step
-needs a `kind` and an `objective`. Set `showPrompt: true` on a step that needs
-an instruction in the upper-left HUD. It appears for four seconds when the
-step starts, or until the player completes it. The minimap tracks the active
-destination throughout the step.
+needs a `kind` and an `objective`. Set `showPrompt` to `true` for a four-second
+hint or `"always"` to show the title and instruction until the step ends.
+Omit it for a silent step. The minimap tracks the current destination.
 
 | Kind | What advances it | Fields |
 | --- | --- | --- |
@@ -40,6 +44,36 @@ destination throughout the step.
 Use the IDs in [HWorld population](cgame/HWorld.m). Each `walker-i` or
 `parked-i` identifies an entry in the selected city's walks or parking list.
 The authoring tool checks references against the starting population.
+
+## Timed routes
+
+Set `timeLimit` in seconds on the mission. The first checkpoint starts the
+clock. Every later checkpoint shares that deadline. The HUD keeps the
+instruction visible and counts down in simulation time. Missing the deadline
+returns the marker to the first checkpoint and keeps earlier missions complete.
+The player and car stay where they are. Finishing the last step stops the clock.
+
+```json
+[
+  {
+    "id": "union-dash",
+    "title": "Union Dash",
+    "timeLimit": 30,
+    "steps": [
+      { "kind": "arrive", "zone": [36, -3], "requireVehicle": true, "stop": true,
+        "objective": "Stop on Union to start." },
+      { "kind": "arrive", "zone": [-117, -3], "requireVehicle": true, "radius": 10,
+        "objective": "Drive west to Central." }
+    ]
+  }
+]
+```
+
+Use at least two `arrive` steps and a positive time limit. Keep passenger
+transfers and requirements in a separate mission so retries are independent
+of who is in the car.
+
+## Script safety
 
 Run only your own trusted scripts. The authoring process has a short timeout
 and no game, file or network bindings. The game never executes the JavaScript;

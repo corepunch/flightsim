@@ -1,0 +1,43 @@
+[
+  {
+    "id": "market-tip",
+    "title": "The Tip",
+    "steps": [
+      { "kind": "talk", "target": "walker-149", "showPrompt": true,
+        "objective": "Talk to Nell on Market Street to start." },
+      { "kind": "photo", "target": "walker-125", "showPrompt": "always",
+        "objective": "Nell needs a photo of the witness. Use the camera across the street." },
+      { "kind": "talk", "target": "walker-149", "showPrompt": "always",
+        "objective": "Close the camera and show Nell the photo." }
+    ]
+  },
+  {
+    "id": "union-express",
+    "title": "The Last Train",
+    "steps": [
+      { "kind": "board", "target": "walker-125", "radius": 9, "showPrompt": "always",
+        "objective": "Get a car and stop beside the witness on Market." },
+      { "kind": "arrive", "zone": [117, -119], "radius": 12, "requireVehicle": true,
+        "requirePassenger": "walker-125", "showPrompt": "always",
+        "objective": "Take the witness east along Market. Turn south on Grand." },
+      { "kind": "arrive", "zone": [77, -3], "radius": 8, "requireVehicle": true, "stop": true,
+        "requirePassenger": "walker-125", "dropOnComplete": "walker-125", "showPrompt": "always",
+        "objective": "Turn west on Union and stop under the tracks to let the witness out." }
+    ]
+  },
+  {
+    "id": "press-run",
+    "title": "Stop the Press",
+    "timeLimit": 60,
+    "steps": [
+      { "kind": "arrive", "zone": [36, -3], "radius": 7, "requireVehicle": true, "stop": true,
+        "objective": "Stop on Union to collect the evidence and start the clock." },
+      { "kind": "arrive", "zone": [-117, -3], "radius": 13, "requireVehicle": true,
+        "objective": "Get the evidence to Nell before the deadline. Head west to Central." },
+      { "kind": "arrive", "zone": [-117, -117], "radius": 13, "requireVehicle": true,
+        "objective": "Follow Central north. Turn east on Market." },
+      { "kind": "arrive", "zone": [-59, -117], "radius": 8, "requireVehicle": true, "stop": true,
+        "objective": "Stop at the newsroom on Market to deliver the evidence." }
+    ]
+  }
+]

@@ -161,7 +161,7 @@ BOOL HInvalid(NSError ** _Nullable error, NSString *description);
 
 // MARK: - Mission
 
-typedef struct { NSInteger missionIndex, stepIndex; float stepBeganAt; } HarborMissionState;
+typedef struct { NSInteger missionIndex, stepIndex; float stepBeganAt, deadline; } HarborMissionState;
 typedef struct {
     simd_float2 zone;
     float radius;
@@ -169,7 +169,7 @@ typedef struct {
 } HarborArrival;
 
 // The decoder owns the step and the world owns its actors. Only the cursor
-// and the prompt clock survive a call into the mission rules.
+// and simulation clocks survive a call into the mission rules.
 BOOL HarborMissionRecord(HarborMissionState *state, NSInteger stepCount, float time,
                          NSString *kind, NSString * _Nullable target, HarborArrival arrival,
                          NSString * _Nullable passenger, NSString *event,
@@ -183,6 +183,7 @@ BOOL HarborMissionPromptVisible(HarborMissionState state, float time);
 @property(nonatomic,readonly) NSInteger missionIndex, stepIndex;
 - (instancetype)initWithDefinitions:(NSArray<NSDictionary *> *)definitions;
 - (nullable NSString *)promptAt:(float)time;
+- (BOOL)retryIfExpiredAt:(float)time;
 - (BOOL)record:(NSString *)kind actor:(nullable NSString *)actor position:(simd_float2)position driving:(BOOL)driving
          speed:(float)speed actors:(nullable NSSet<NSString *> *)actors time:(float)time;
 @end

@@ -103,7 +103,6 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
 
     save('routes.json',dict(walks=patrols,flows=flows,signals=controls))
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
-    save('missions.json',[])
     save('layout.json',dict(city=district,player=start,garages=[b.layout() for b in bays],
                             credit=credit))
     chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover])

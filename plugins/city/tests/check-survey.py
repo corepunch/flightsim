@@ -72,8 +72,11 @@ class SurveyChecks(unittest.TestCase):
                 survey.prepare(PLAN, district, cache)
                 run.assert_called_once()
                 command.assert_called_once_with(cache)
+                campaign = district / "missions.json"
+                campaign.write_text("authored")
                 chart.write_text("stale")
                 survey.prepare(PLAN, district, cache)
+                self.assertEqual(campaign.read_text(), "authored")
                 self.assertEqual(chart.read_text(), "radar.jpg")
                 self.assertEqual(run.call_count, 2)
 

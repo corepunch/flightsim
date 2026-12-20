@@ -88,6 +88,9 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
 }
 - (NSString *)targetID { return _missions.step[@"target"]; }
 - (NSValue *)targetZone {
+    HPerson *rider = [self personNamed:_missions.step[@"requirePassenger"]];
+    if (rider.activity == HActivityRiding && ![rider.vehicleIdentifier isEqual:self.occupiedCar])
+        return HBox(rider.position);
     simd_float2 point;
     return HPoint(_missions.step[@"zone"], &point) ? HBox(point) : nil;
 }
@@ -245,16 +248,22 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
         if (HPoint(step[@"zone"], &zone) && ![self clear:zone radius:.38f])
             return HInvalid(error, @"Target zone is outside playable ground");
     }
-    for (NSDictionary *mission in custom) for (NSDictionary *step in mission[@"steps"]) {
-        if (step[@"target"]) {
-            NSMutableSet *set = [step[@"kind"] isEqual:@"drive"] ? _persistent : _missionActors;
-            [set addObject:step[@"target"]];
-        }
-        for (NSString *key in @[@"boardOnComplete",@"requirePassenger",@"dropOnComplete"])
-            if (step[key]) [_missionActors addObject:step[key]];
-    }
     _missions = [[HMissionLog alloc] initWithDefinitions:combined];
+    [self retainMissionActors];
     return YES;
+}
+- (void)retainMissionActors {
+    [_missionActors removeAllObjects];
+    for (NSInteger i = _missions.missionIndex; i < _missions.definitions.count; ++i) {
+        for (NSDictionary *step in _missions.definitions[i][@"steps"]) {
+            if (step[@"target"]) {
+                NSMutableSet *set = [step[@"kind"] isEqual:@"drive"] ? _persistent : _missionActors;
+                [set addObject:step[@"target"]];
+            }
+            for (NSString *key in @[@"boardOnComplete",@"requirePassenger",@"dropOnComplete"])
+                if (step[key]) [_missionActors addObject:step[key]];
+        }
+    }
 }
 - (BOOL)installQuestPack:(NSData *)data error:(NSError **)error {
     return [self loadMissions:data allowEmpty:NO error:error];
@@ -317,14 +326,18 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
         int i = 0;
         while (i < 4 && ![self clear:car.position+offsets[i] radius:.38f]) i++;
         if (i == 4) return;
+        // The previous walking route may now be several blocks away.
+        drop.patrol = nil;
         [drop enter:HActivityOnFoot vehicle:nil at:car.position+offsets[i]];
     }
     HPerson *board = [self personNamed:step[@"boardOnComplete"]];
     if (board && car) [board enter:HActivityRiding vehicle:car.identifier at:car.position];
     NSInteger old = _missions.missionIndex;
     _missions = next;
-    if (!_missions.mission) [self notice:@"harbor.notice.mission_passed_free_roam"];
-    else if (old != next.missionIndex) [self notice:@"harbor.notice.mission_passed"];
+    if (old != next.missionIndex) {
+        [self retainMissionActors];
+        [self notice:next.mission ? @"harbor.notice.mission_passed" : @"harbor.notice.mission_passed_free_roam"];
+    }
 }
 
 - (void)interact {
@@ -491,6 +504,8 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
     if (simd_distance(_player.position,_populationOrigin) > 24) [self populate:NO];
     else if (_retry && _elapsed >= _retry) [self populateParking:NO];
     if (_toastTicks > 0 && (_toastTicks -= dt) <= 0) _toast = @"";
+    BOOL expired = [_missions retryIfExpiredAt:_elapsed];
+    if (expired) [self notice:@"harbor.notice.time_up"];
     if (!_carTransition && input.interact && !_player.jumpElapsed) [self interact];
     if (!_carTransition && input.togglePhoto && !_player.jumpElapsed) {
         if (_player.activity == HActivityOnFoot) { _photoMode = !_photoMode; _cameraPitch = 0; }
@@ -532,7 +547,7 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
                 [self advance:@"board" actor:rider.identifier seen:nil];
             }
         }
-        [self advance:@"arrive" actor:nil seen:nil];
+        if (!expired) [self advance:@"arrive" actor:nil seen:nil];
     }
     BOOL shot = input.shutter && _photoMode;
     if (shot) [self advance:@"photo" actor:nil seen:[self photoTargets:aspect]];

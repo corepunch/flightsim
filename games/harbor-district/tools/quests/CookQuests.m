@@ -43,30 +43,13 @@ static NSData *Evaluate(NSURL *source) {
     return input;
 }
 
-static void ValidateFields(NSArray *custom) {
+static void ValidatePackSize(NSArray *custom) {
     if (![custom isKindOfClass:NSArray.class] || !custom.count || custom.count > 32)
         Fail(@"A quest pack needs 1–32 quests");
-    NSSet *missionKeys = [NSSet setWithArray:@[@"id", @"title", @"steps"]];
-    NSSet *stepKeys = [NSSet setWithArray:@[@"kind", @"objective", @"showPrompt", @"target", @"zone", @"radius",
-        @"requireVehicle", @"requirePassenger", @"stop", @"boardOnComplete", @"dropOnComplete"]];
     for (NSDictionary *mission in custom) {
         if (![mission isKindOfClass:NSDictionary.class]) Fail(@"Expected a quest object");
-        NSString *name = mission[@"id"] ?: @"<missing id>";
-        NSArray *steps = mission[@"steps"];
-        if (![missionKeys isEqualToSet:[NSSet setWithArray:mission.allKeys]] ||
-            ![steps isKindOfClass:NSArray.class] || !steps.count || steps.count > 48)
-            Fail([NSString stringWithFormat:@"%@: expected id, title and 1–48 steps", name]);
-        for (NSUInteger i = 0; i < steps.count; ++i) {
-            NSDictionary *step = steps[i];
-            if (![step isKindOfClass:NSDictionary.class]) Fail(@"Expected a step object");
-            NSMutableSet *unknown = [NSMutableSet setWithArray:step.allKeys];
-            [unknown minusSet:stepKeys];
-            if (unknown.count) {
-                NSArray *keys = [unknown.allObjects sortedArrayUsingSelector:@selector(compare:)];
-                Fail([NSString stringWithFormat:@"%@, step %lu: unknown field(s) %@", name,
-                      (unsigned long)i+1, [keys componentsJoinedByString:@", "]]);
-            }
-        }
+        if ([mission[@"steps"] isKindOfClass:NSArray.class] && [mission[@"steps"] count] > 48)
+            Fail(@"A quest pack allows up to 48 steps per quest");
     }
 }
 
@@ -77,7 +60,7 @@ int main(int argc, const char *argv[]) {
         NSError *error = nil;
         NSArray *custom = [NSJSONSerialization JSONObjectWithData:input options:0 error:&error];
         if (!custom) Fail(error.localizedDescription);
-        ValidateFields(custom);
+        ValidatePackSize(custom);
         NSData *stock = ReadBounded([NSURL fileURLWithPath:@(argv[2])], 131072);
         HWorld *world = [[HWorld alloc] initWithDirectory:nil content:stock error:&error];
         if (![world installQuestPack:input error:&error])

@@ -33,6 +33,13 @@ buildings, parks and railway.
 
 ## Checks and quests
 
+Follow the gold diamond to Nell on Market Street. On foot, press Return
+or gamepad A beside her to begin **The Tip**. You can also ignore the marker
+and explore. Photograph the witness, give them a lift in **The Last Train**,
+then race back to Market in **Stop the Press**. The 60-second run starts
+when you stop at the pickup on Union. Return there to retry if time runs out.
+Progress lasts for the current session.
+
 [Write a custom quest in JavaScript](QUESTS.md) and try it on Mac without
 rebuilding the game. The runtime reads the validated JSON output, not scripts.
 

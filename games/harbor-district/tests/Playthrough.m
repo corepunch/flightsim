@@ -243,12 +243,98 @@ static BOOL Arrival(HMissionLog *log, simd_float2 point, BOOL driving, float spe
     return [log record:@"arrive" actor:nil position:point driving:driving speed:speed actors:actors time:time];
 }
 
+static HWorld *FreeRoam(void) {
+    HWorld *world = [[HWorld alloc] initWithDirectory:nil content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:nil];
+    HCheck(world && !world.missions.mission);
+    return world;
+}
+
+static void CheckTimedRoute(void) {
+    HWorld *world = FreeRoam();
+    NSString *route = @"[{\"id\":\"sprint\",\"title\":\"Sprint\",\"timeLimit\":0.05,\"steps\":["
+        "{\"kind\":\"arrive\",\"objective\":\"Start\",\"zone\":[-120,62]},"
+        "{\"kind\":\"arrive\",\"objective\":\"Finish\",\"zone\":[-120,45]}]}]";
+    for (NSString *invalid in @[@"true", @"0", @"-1"]) {
+        NSString *bad = [route stringByReplacingOccurrencesOfString:@"0.05" withString:invalid];
+        HCheck(![world installQuestPack:[bad dataUsingEncoding:NSUTF8StringEncoding] error:nil]);
+    }
+    NSString *transfer = [route stringByReplacingOccurrencesOfString:@"\"zone\":[-120,62]"
+        withString:@"\"zone\":[-120,62],\"boardOnComplete\":\"walker-125\""];
+    HCheck(![world installQuestPack:[transfer dataUsingEncoding:NSUTF8StringEncoding] error:nil]);
+    HCheck([world installQuestPack:[route dataUsingEncoding:NSUTF8StringEncoding] error:nil]);
+    world.player.position = HVec(world.target);
+    Steps(world,(HarborInput){0},1);
+    HCheck(world.missions.stepIndex == 1);
+    world.player.position = (simd_float2){-120,54};
+    Steps(world,(HarborInput){0},5);
+    HCheck(world.missions.stepIndex == 0 && [world.toast isEqual:@"harbor.notice.time_up"]);
+    for (int i = 0; i < 2; i++) {
+        world.player.position = HVec(world.target);
+        Steps(world,(HarborInput){0},1);
+    }
+    HCheck(!world.missions.mission && !world.target);
+}
+
+static void CheckCampaign(void) {
+    HWorld *world = HTestWorld();
+    HCheck([world.missions.mission[@"id"] isEqual:@"market-tip"] && world.target);
+    HCheck([world.missions promptAt:0] && ![world.missions promptAt:5]);
+    world.player.position = HVec(world.target) + (simd_float2){0,-2};
+    Steps(world,(HarborInput){.interact=true},1);
+    HCheck([world.missions.step[@"kind"] isEqual:@"photo"] && [world.missions promptAt:10]);
+    world.player.position = HVec(world.target) + (simd_float2){0,8};
+    world.cameraYaw = HBearing(HVec(world.target)-world.player.position);
+    Steps(world,(HarborInput){.togglePhoto=true},1);
+    Steps(world,(HarborInput){.shutter=true},1);
+    HCheck(world.missions.stepIndex == 2);
+    Steps(world,(HarborInput){.togglePhoto=true},1);
+    world.player.position = HVec(world.target) + (simd_float2){0,-2};
+    Steps(world,(HarborInput){.interact=true},1);
+    HCheck([world.missions.mission[@"id"] isEqual:@"union-express"]);
+
+    // Sample the route at its checkpoints. DriveTo below exercises continuous driving.
+    HCar *car = Car(@"parked-0",HVec(world.target)+(simd_float2){0,6},0,0,1);
+    world.cars = @[car];
+    [world.player enter:HActivityDriving vehicle:car.identifier at:car.position];
+    Steps(world,(HarborInput){0},1);
+    HCheck([world.ridersInCurrentCar containsObject:@"walker-125"]);
+    [world.player enter:HActivityOnFoot vehicle:nil at:car.position+(simd_float2){2,0}];
+    HCheck(simd_equal(HVec(world.target),car.position));
+    [world.player enter:HActivityDriving vehicle:car.identifier at:car.position];
+    for (int i = 1; i <= 2; i++) {
+        HCheck(world.missions.stepIndex == i && world.targetZone);
+        car.position = HVec(world.targetZone);
+        Steps(world,(HarborInput){0},1);
+    }
+    HCheck(!world.ridersInCurrentCar.count && [world.missions.mission[@"id"] isEqual:@"press-run"]);
+    HCheck([world.toast isEqual:@"harbor.notice.mission_passed"]);
+    HMissionLog *run = [world.missions copy];
+    simd_float2 start = HVec(world.targetZone), turn = {-117,-3}, market = {-117,-117}, finish = {-59,-117};
+    HCheck(![run retryIfExpiredAt:500] && !Arrival(run,start,YES,12,NO,500));
+    HCheck(Arrival(run,start,YES,0,NO,501) && [[run promptAt:501] containsString:@"01:00"]);
+    HCheck(!Arrival(run,finish,YES,0,NO,502) && Arrival(run,turn,YES,12,NO,520));
+    HCheck([[run promptAt:530] containsString:@"00:31"] && ![run retryIfExpiredAt:560.9]);
+    HCheck(!Arrival(run,market,YES,0,NO,561) && [run retryIfExpiredAt:561]);
+    HCheck(run.stepIndex == 0 && run.missionIndex == 2 && ![run retryIfExpiredAt:600]);
+    HCheck(Arrival(run,start,YES,0,NO,605) && Arrival(run,turn,YES,10,NO,620));
+    HCheck(Arrival(run,market,YES,8,NO,640) && !Arrival(run,finish,YES,5,NO,650));
+    HCheck(Arrival(run,finish,YES,0,NO,660) && ![run promptAt:660] && ![run retryIfExpiredAt:670]);
+    for (int i = 0; i < 4; i++) {
+        HCheck(world.missions.stepIndex == i && world.targetZone);
+        car.position = HVec(world.targetZone);
+        Steps(world,(HarborInput){0},1);
+    }
+    HCheck(!world.missions.mission && !world.target && [world.toast isEqual:@"harbor.notice.mission_passed_free_roam"]);
+    puts("PASS: Market witness, passenger transfer, timed checkpoints, retry and free roam.");
+}
+
 void HCheckPlaythrough(void) {
     CheckCorner();
     CheckSuspension();
     CheckImpacts();
-    HWorld *world = HTestWorld();
-    HCheck(!world.missions.mission);
+    CheckTimedRoute();
+    CheckCampaign();
+    HWorld *world = FreeRoam();
     simd_float2 start = {-120,62}, stop = {-120,52}, drop = {-120,45};
     world.cars = @[Car(@"parked-0",start,0,0,1)];
     world.player.position = start+(simd_float2){-2,0};
@@ -294,7 +380,7 @@ void HCheckPlaythrough(void) {
     HCheck(Arrival(log,drop,YES,0,YES,9));
     HCheck(![log promptAt:9]);
 
-    HWorld *photoWorld = HTestWorld();
+    HWorld *photoWorld = FreeRoam();
     simd_float2 target = {-120,55};
     HPerson *misty = [[HPerson alloc] initWithID:@"misty" position:target yaw:0 appearance:@"woman"];
     photoWorld.npcs = @[misty];

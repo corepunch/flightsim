@@ -13,7 +13,7 @@ TOOLS = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
          "buildings.plan", "buildings.bin", "landcover.png",
-         "radar.jpg", "layout.json", "missions.json", "elevated-rail.json")
+         "radar.jpg", "layout.json", "elevated-rail.json")
 
 
 def digest(path):
