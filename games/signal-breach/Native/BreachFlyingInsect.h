@@ -1,6 +1,8 @@
 #pragma once
 #import "BreachMonster.h"
 
+typedef enum { BreachScout, BreachSentry } BreachEnemyKind;
+
 // A validated bind pose for the Scout's wings or the Sentry's wings and covers.
 @interface BreachInsectArt : NSObject
 - (instancetype)initWithURL:(NSURL *)url kind:(BreachEnemyKind)kind;

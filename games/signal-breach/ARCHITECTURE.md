@@ -1,10 +1,10 @@
 # Signal Breach architecture
 
-[LocalHost](../../sources/app/Host.m) starts [BreachMode](Native/BreachMode.m)
-through [SignalBreachRegister](Game/SignalBreachRegister.m).
-`BreachMode` loads the depot, advances the Foundation-free [combat rules](Game/BreachRules.m),
-and draws the player, enemies, effects and HUD from the resulting game state.
-The [game guide](README.md) covers controls, the depot and character assets.
+[SignalBreachRegister](Game/SignalBreachRegister.m) registers
+[BreachTacticsMode](Native/BreachTacticsMode.m) as the sole local mode.
+[LocalHost](../../sources/app/Host.m) sends pointer events to its overlay
+and advances presentation through `step:controls:actions:`.
+See the [game guide](README.md) for squad controls and depot authoring.
 
 The iOS app icon comes from the [AppIcon asset set](Art/Assets.xcassets/AppIcon.appiconset).
 `make ios-simulator GAME=signal-breach` compiles it into the app's asset catalog
@@ -16,14 +16,18 @@ and emits the iPhone icon PNG.
 the [robot USDZ exporter](Tools/enemy_mesh.py). Each suit has one 256 × 256
 diffuse atlas and 15 rigid joints. [`review()`](Art/marines/review.py) imports
 the exports into Blender for matching front, overhead and wireframe views.
-The game continues to load the [animated soldier](Models/README.md#usdz-export-for-the-soldier).
+[BreachActorArt](Native/BreachActors.m) loads the [six squad suits](Models/TACTICS-SOLDIER.md) and shares the motion library across the squad.
 
 ## Depot service fixtures
 
 The [BSP plugin](../../plugins/bsp) is linked through [game.json](game.json).
-`BreachMode` resolves that manifest’s `providers.world` entry as `WorldLoaderV1`.
-It passes the returned asset’s collision interface to `BreachCollision` and
-the asset to `BreachDepot` for rendering with the game’s materials.
+`BreachTacticsMode` resolves that manifest’s `providers.world` entry as `WorldLoaderV1`.
+[BreachBoardMake](Native/BreachBoard.m) samples the asset's collision interface
+at 1.5 m intervals, anchored to the start in [BreachRoute](Game/BreachRoute.m).
+Swept movement traces reserve a marine's footprint and respect player clips.
+Solid traces at firing height determine which edges block sight. The map
+borrows its masks from the mode. Gates and spawn points snap to the nearest
+available floor cells. [BreachDepot](Native/BreachDepot.m) renders the same asset.
 
 `-[BreachDepot initWithWorld:]` attaches the
 [service bays](Native/BreachDepotServices.m) beside the bundled BSP geometry
@@ -35,40 +39,25 @@ and fittings by material per bay. They are not part of the BSP bake.
 `python3 games/signal-breach/Tests/test_service_bays.py` checks the mounting
 envelopes against the BSP and keeps them outside the movement corridor.
 
-## Targeting and input
+## Tactical orders
 
-- [BreachRules](Game/BreachRules.m) selects the nearest live enemy in weapon
-  range with a clear BSP weapon trace in `SelectAimTarget`. Target swap walks
-  candidates from nearest to farthest, with enemy ID breaking distance ties.
-  An explicit selection stays locked by ID while it qualifies.
-- [BreachMode](Native/BreachMode.m) supplies the camera visibility check in
-  `projectTarget:to:` and projects `BreachAimTarget` into a reticle readout.
-  [BreachHUD](Native/BreachHUD.m) draws the lock ring and orbiting arcs.
-  It restarts the acquisition animation when the target ID changes.
-- [Input](../../sources/input/InputIOS.m) builds the single-stick virtual
-  controller for this mode. `BreachMode` maps Shoot, target swap, reload,
-  weapon cycle and movement to `BreachInput`.
+[BreachTacticsOverlay](Native/BreachTacticsMode.m) binds the
+[toolbar](UI/screens/breach-tactics.json) and sends orders to the mode.
+[ScreenInput](../../sources/input/Input.h) lets screens opt into pinch,
+rotation and deferred mouse clicks. The board uses no virtual controller.
+[BreachHoldBegin](Game/BreachTacticsGesture.h) checks eligibility on press.
+A drag before the hold completes pans the board. A second touch cancels
+the order. Camera changes and previews never spend action points.
 
-Run `make -f tools/UnitChecks.mk check-breach-rules` for lock selection,
-cover, swapping, shooting and routes through live encounters.
+[BreachTacticsInit](Game/BreachTactics.m) validates the board and starts
+each mission. `BreachTacticsPath` supplies both the route preview and the
+cost used by `BreachTacticsMove`. The squad must pass the checkpoints in
+order and finish a move on the lift. The corporal must survive.
+`BreachTacticsAttack` resolves a confirmed shot after the
+[shot camera](Game/BreachTacticsShot.h) reaches its firing position.
+`BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback.
 
-## Loot and pause shop
-
-[BreachRules](Game/BreachRules.m) marks one Skitter in each sector's spawn queue
-as a repair carrier. `DamageEnemy` drops a coin from every robot and a heart
-from the carrier. Clearing a patrol supplies ammo. `StepPickups` checks distance
-and cover before collection. `BreachPurchase` uses the same repair and ammo effects
-and owns the wallet and eligibility rules. Range and damage upgrades bought there
-stay with the equipped weapon for the run. `WeaponRange` drives auto-aim and the
-shot trace, and `Fire` applies the damage tier to each hit.
-
-[BreachPickupArt](Native/BreachPickupArt.m) draws a rotating coin with a stamped
-64 × 64 cap texture and an extruded heart. [BreachMode](Native/BreachMode.m)
-loads the [repair Skitter variant](Models/README.md#repair-skitter) through the
-same rig path as other Skitters. [The pause screen tree](UI/screens/breach.json)
-and the [weapon upgrade tree](UI/screens/breach-upgrades.json) bind prices,
-availability and the equipped weapon's stats from `BreachShopReadoutMake`.
-
-The Signal Breach rules check covers normal and special drops, collection,
-empty-wallet rejection, successful purchases, and the effect of upgrades on
-lock range and hit damage.
+Run `make -f tools/UnitChecks.mk check-breach-tactics` for the
+[rules and gesture checks](Tests/BreachTacticsTests.c).
+The [core world check](../../tools/UnitChecks.m) also tests the squad's
+opening moves and route connectivity against the shipped depot.

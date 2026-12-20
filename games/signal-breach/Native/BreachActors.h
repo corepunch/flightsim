@@ -1,12 +1,13 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
-#import "../Game/BreachRules.h"
 
 @interface BreachActorArt : NSObject
 - (instancetype)initWithName:(NSString *)name;
+// A second mesh on the same skeleton can share all of the base actor's clips.
+- (instancetype)initWithName:(NSString *)name armor:(NSString *)armor motions:(BreachActorArt *)motions;
 @property(nonatomic, readonly) BOOL ready;
 @property(nonatomic, readonly) SCNNode *templateNode;
-@property(nonatomic, readonly) NSArray<SCNAnimation *> *clips;
+
 @end
 
 // Local actor views consume the arena's position and animation cues each frame.
@@ -21,8 +22,12 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 @interface BreachActor : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) SCNNode *muzzle;
+@property(nonatomic, readonly) SCNNode *groundRing;
 @property(nonatomic, readonly) BOOL rigged;
+@property(nonatomic, readonly) NSTimeInterval shotDuration;
+@property(nonatomic, readonly) BOOL keepsFallPose;
+// Present one confirmed hit. A fatal hit latches the death pose until reset.
+- (void)reactToHit:(BOOL)fatal;
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
              lightDirection:(simd_float3)direction;
-- (void)setWeapon:(BreachWeapon)weapon;
 @end

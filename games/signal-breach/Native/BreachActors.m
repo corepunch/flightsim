@@ -2,6 +2,7 @@
 #import "BreachActorShadow.h"
 #import <SpriteKit/SpriteKit.h>
 #import "Shared.h"
+#import "Render.h"
 
 static SCNScene *ActorScene(NSString *name, NSString *clip) {
     NSURL *asset = FSURL(@"Models", [NSString stringWithFormat:@"%@-%@", name, clip], @"usdz");
@@ -10,29 +11,61 @@ static SCNScene *ActorScene(NSString *name, NSString *clip) {
     SCNScene *s = [SCNScene sceneWithURL:asset options:@{SCNSceneSourceAnimationImportPolicyKey:
                        SCNSceneSourceAnimationImportPolicyPlayUsingSceneTimeBase} error:&error];
     if (!s) NSLog(@"SignalBreach: %@ %@ unavailable (%@)", name, clip, error.localizedDescription);
+    // The atlas already paints the metal highlights. Keep overlapping lights
+    // from washing out the paint on the shared body and its variants.
+    SCNMaterial *armor = [s.rootNode childNodeWithName:@"Armor" recursively:YES].geometry.firstMaterial;
+    if (armor) {
+        armor.lightingModelName = SCNLightingModelLambert;
+        ApplyHullRolloff(armor);
+    }
     return s;
 }
 
+typedef NS_ENUM(NSInteger, BreachActorPose) {
+    BreachPoseNone = -1, BreachPoseIdle, BreachPoseMove, BreachPoseAttack,
+    BreachPoseReady, BreachPoseHit, BreachPoseDeath,
+};
+
+static NSArray<NSString *> *ActorClipNames(void) {
+    return @[@"idle", @"move", @"attack", @"ready", @"hit", @"death"];
+}
+
+@interface BreachActorArt ()
+@property(nonatomic, copy) NSDictionary<NSNumber *, SCNAnimation *> *clips;
+@end
+
 @implementation BreachActorArt
+- (instancetype)initWithName:(NSString *)name armor:(NSString *)armor motions:(BreachActorArt *)motions {
+    if ((self = [super init])) {
+        _templateNode = ActorScene(name, armor).rootNode;
+        _clips = motions.clips;
+        SCNNode *mesh = [_templateNode childNodeWithName:@"Armor" recursively:YES];
+        _ready = motions.ready && mesh.skinner && [_templateNode childNodeWithName:@"Armature" recursively:YES];
+    }
+    return self;
+}
 - (instancetype)initWithName:(NSString *)name {
     if ((self = [super init])) {
-        NSMutableArray<SCNAnimation *> *clips = [NSMutableArray array];
-        for (NSString *pose in @[@"idle", @"move", @"attack"]) {
-            SCNScene *scene = ActorScene(name, pose);
+        NSMutableDictionary<NSNumber *, SCNAnimation *> *clips = [NSMutableDictionary dictionary];
+        NSArray<NSString *> *names = ActorClipNames();
+        for (NSInteger pose = BreachPoseIdle; pose < (NSInteger)names.count; ++pose) {
+            SCNScene *scene = ActorScene(name, names[pose]);
             SCNNode *rig = [scene.rootNode childNodeWithName:@"Armature" recursively:YES];
             NSString *key = rig.animationKeys.firstObject;
             SCNAnimation *clip = key ? [rig animationPlayerForKey:key].animation : nil;
-            if ([pose isEqualToString:@"idle"]) _templateNode = scene.rootNode;
-            if (clip) {
+            if (pose == BreachPoseIdle) _templateNode = scene.rootNode;
+            if (clip && isfinite(clip.duration) && clip.duration > 0) {
                 clip.usesSceneTimeBase = NO;
-                clip.repeatCount = INFINITY;
-                clip.blendInDuration = .11;
-                clip.blendOutDuration = .09;
-                [clips addObject:clip];
+                clip.repeatCount = pose == BreachPoseHit || pose == BreachPoseDeath ? 0 : INFINITY;
+                clip.blendInDuration = pose == BreachPoseHit || pose == BreachPoseDeath ? .045 : .11;
+                clip.blendOutDuration = pose == BreachPoseDeath ? 0 : .09;
+                clip.fillsForward = pose == BreachPoseDeath;
+                clip.removedOnCompletion = pose != BreachPoseDeath;
+                clips[@(pose)] = clip;
             }
         }
         _clips = [clips copy];
-        _ready = _templateNode && _clips.count == 3;
+        _ready = _templateNode && _clips[@(BreachPoseIdle)] && _clips[@(BreachPoseMove)] && _clips[@(BreachPoseAttack)];
         NSLog(@"SignalBreach rig %@: %lu clips, %@", name, (unsigned long)_clips.count, _ready ? @"ready" : @"fallback");
     }
     return self;
@@ -84,10 +117,11 @@ static const ShadowJointSpec SoldierShadow[] = {
     ShadowJoint _shadowJoints[BreachShadowCapsuleCount];
     int _shadowJointCount;
     SCNNode *_rig, *_skin, *_wrist, *_legs[2];
-    SCNNode *_weapons[BreachWeaponCount], *_barrels[BreachWeaponCount];
     SCNAnimationPlayer *_playing;
     float _cycle, _yaw, _height;
-    int _pose;
+    BreachActorPose _pose;
+    NSTimeInterval _hitTime;
+    BOOL _fallen, _restartPose;
 }
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier
              lightDirection:(simd_float3)direction {
@@ -97,7 +131,7 @@ static const ShadowJointSpec SoldierShadow[] = {
         _height = height;
         _shadow = [[BreachActorShadow alloc] initWithParent:_node lightDirection:direction
                                                   strength:soldier ? BreachShadowSoldier : BreachShadowMonster];
-        _pose = -1;
+        _pose = BreachPoseNone;
         if (art.ready) {
             _skin = [art.templateNode clone];
             _rig = [_skin childNodeWithName:@"Armature" recursively:YES];
@@ -111,7 +145,8 @@ static const ShadowJointSpec SoldierShadow[] = {
                 _skin.simdEulerAngles = simd_make_float3(0, (float)M_PI, 0);
                 [_node addChildNode:_skin];
                 _rigged = YES;
-                _wrist = [_skin childNodeWithName:@"Wrist_R" recursively:YES];
+                _wrist = [_skin childNodeWithName:@"Wrist_R" recursively:YES]
+                      ?: [_skin childNodeWithName:@"RightHand" recursively:YES];
                 [_skin enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) { node.castsShadow = NO; }];
                 for (size_t i = 0; i < sizeof SoldierShadow / sizeof *SoldierShadow; ++i) {
                     const ShadowJointSpec spec = SoldierShadow[i];
@@ -141,37 +176,24 @@ static const ShadowJointSpec SoldierShadow[] = {
         ring.ringSegmentCount = 22;
         ring.pipeSegmentCount = 5;
         ring.firstMaterial = Material(color, YES);
-        SCNNode *marker = [SCNNode nodeWithGeometry:ring];
-        marker.castsShadow = NO;
-        marker.simdPosition = simd_make_float3(0,.035,0);
-        marker.opacity = soldier?.7:.38;
-        [_node addChildNode:marker];
+        _groundRing = [SCNNode nodeWithGeometry:ring];
+        _groundRing.castsShadow = NO;
+        _groundRing.simdPosition = simd_make_float3(0,.035,0);
+        _groundRing.opacity = soldier?.7:.38;
+        [_node addChildNode:_groundRing];
         if (soldier) {
             SCNMaterial *steel=Material(0x75889b,NO), *frame=Material(0x29354a,NO);
-            for (int i=0; i<BreachWeaponCount; ++i) {
-                float width = i == BreachPulse ? .13f : .22f;
-                float length = i == BreachArc ? .65f : i == BreachScatter ? .38f : .50f;
-                SCNNode *weapon = [SCNNode node];
-                weapon.simdPosition = simd_make_float3(-.14, 1.37, .49);
-                [_node addChildNode:weapon];
-                Piece(weapon, simd_make_float3(0,.02,.13),simd_make_float3(width,.13,.43),frame);
-                Piece(weapon, simd_make_float3(0,.09,.19),simd_make_float3(width*.79,.04,.32),Material(BreachWeapons[i].color,YES));
-                Piece(weapon, simd_make_float3(0,.035,length*.6),simd_make_float3(width*.59,.073,length),steel);
-                if (i != BreachPulse) for (int s=-1;s<=1;s+=2)
-                    Piece(weapon,simd_make_float3(s*width*.43,.065,length*.64),simd_make_float3(.046,.056,length*.69),steel);
-                SCNNode *barrel = [SCNNode node];
-                barrel.simdPosition = simd_make_float3(0,.05,length*1.09);
-                [weapon addChildNode:barrel];
-                _weapons[i] = weapon; _barrels[i] = barrel;
-            }
-            [self setWeapon:BreachPulse];
+            SCNNode *weapon = [SCNNode node];
+            [_node addChildNode:weapon];
+            Piece(weapon, simd_make_float3(0,.02,.13),simd_make_float3(.13,.13,.43),frame);
+            Piece(weapon, simd_make_float3(0,.09,.19),simd_make_float3(.103,.04,.32),Material(0xffd989,YES));
+            Piece(weapon, simd_make_float3(0,.035,.30),simd_make_float3(.077,.073,.50),steel);
+            _muzzle = [SCNNode node];
+            _muzzle.simdPosition = simd_make_float3(0,.05,.545);
+            [weapon addChildNode:_muzzle];
         }
     }
     return self;
-}
-- (void)setWeapon:(BreachWeapon)weapon {
-    for (int i=0;i<BreachWeaponCount;++i) _weapons[i].hidden = i != weapon;
-    _muzzle = _barrels[weapon];
 }
 - (void)drawShadow {
     BreachShadowCapsule capsules[BreachShadowCapsuleCount];
@@ -205,19 +227,48 @@ static const ShadowJointSpec SoldierShadow[] = {
     }
     [_shadow drawCapsules:capsules count:count yaw:_yaw];
 }
+- (NSTimeInterval)shotDuration {
+    return _rigged ? MAX(.31, _art.clips[@(BreachPoseAttack)].duration) : .31;
+}
+
+- (BOOL)keepsFallPose { return _rigged && _fallen && _art.clips[@(BreachPoseDeath)] != nil; }
+
+- (void)reactToHit:(BOOL)fatal {
+    if (_fallen) return;
+    if (fatal) _fallen = YES;
+    else if (_rigged && _art.clips[@(BreachPoseHit)]) {
+        _hitTime = _art.clips[@(BreachPoseHit)].duration;
+        _restartPose = YES;
+    }
+}
+
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
     _node.simdPosition = simd_make_float3(x,0,z);
-    // The soldier's weapon and its hitscan use the same heading on the firing frame.
-    if (_muzzle) _yaw = angle;
+    // Keep the receiver parallel to the aim vector on the firing frame.
+    if (_muzzle && (attack || _pose == BreachPoseNone)) _yaw = angle;
     else _yaw += remainderf(angle-_yaw, (float)(M_PI*2)) * (1-expf(-dt*22));
     _node.simdEulerAngles = simd_make_float3(0,_yaw,0);
-    int pose = attack && !moving ? 2 : moving ? 1 : 0;
-    if (_rigged && _pose != pose) {
-        [_rig removeAnimationForKey:@"arena-motion" blendOutDuration:.09];
-        _playing = [SCNAnimationPlayer animationPlayerWithAnimation:_art.clips[pose]];
-        [_rig addAnimationPlayer:_playing forKey:@"arena-motion"];
+    BreachActorPose pose = attack && !moving ? BreachPoseAttack : moving ? BreachPoseMove :
+                          _art.clips[@(BreachPoseReady)] ? BreachPoseReady : BreachPoseIdle;
+    if (self.keepsFallPose) pose = BreachPoseDeath;
+    else if (_hitTime > 0 && !attack && !moving) pose = BreachPoseHit;
+    _hitTime = MAX(0, _hitTime-dt);
+    if (_rigged && (_pose != pose || (_restartPose && pose == BreachPoseHit))) {
+        // Keep both keys during the blend instead of replacing the playback slot.
+        NSArray<NSString *> *keys = ActorClipNames();
+        if (_pose >= 0) [_rig removeAnimationForKey:keys[_pose] blendOutDuration:_pose == pose ? 0 : .09];
+        SCNAnimation *clip = _art.clips[@(pose)];
+        if (pose == BreachPoseAttack) {
+            clip = [clip copy];
+            clip.repeatCount = 0;
+            clip.fillsForward = YES;
+            clip.removedOnCompletion = NO;
+        }
+        _playing = [SCNAnimationPlayer animationPlayerWithAnimation:clip];
+        [_rig addAnimationPlayer:_playing forKey:keys[pose]];
         [_playing play];
         _pose = pose;
+        _restartPose = NO;
     }
     if (!_rigged) {
         if (moving) _cycle += dt * 13;
@@ -225,7 +276,18 @@ static const ShadowJointSpec SoldierShadow[] = {
         _legs[0].simdEulerAngles = simd_make_float3(swing,0,0);
         _legs[1].simdEulerAngles = simd_make_float3(-swing,0,0);
     }
-    if (_wrist && _muzzle) {
+    BOOL holding = pose == BreachPoseReady || pose == BreachPoseAttack ||
+                   (pose == BreachPoseHit && _art.clips[@(BreachPoseReady)]) || pose == BreachPoseDeath;
+    if (_muzzle && !holding) {
+        // The aligned locomotion clips are unarmed. Carry the pulse emitter on
+        // the back instead of leaving it suspended in front of empty hands.
+        _muzzle.parentNode.simdPosition=simd_make_float3(.14,1.43,-.25);
+        _muzzle.parentNode.simdEulerAngles=simd_make_float3(1.37f,0,.33f);
+    } else if (_muzzle) {
+        _muzzle.parentNode.simdPosition=simd_make_float3(-.14,1.37,.49);
+        _muzzle.parentNode.simdEulerAngles=simd_make_float3(0,0,0);
+    }
+    if (_wrist && _muzzle && holding) {
         simd_float3 local = [_node.presentationNode simdConvertPosition:_wrist.presentationNode.simdWorldPosition fromNode:nil];
         local += simd_make_float3(0,-.015,.052);
         // Keep the receiver parallel to the aim vector; the wrist supplies

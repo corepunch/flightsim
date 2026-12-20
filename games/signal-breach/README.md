@@ -1,12 +1,19 @@
 # Signal Breach
 
-Native landscape iPhone action shooter in the FlightSim engine. Cross four linked Relay 07 sectors: Spillway, Pump Works, Foundry and Lift Head. Cross the spillway bridge, turn through the pump yard, traverse the foundry and reach the extraction lift on foot. Each crossing activates the next encounter. Surviving robots continue their pursuit, and clearing a patrol earns supplies. The camera tracks the player at a close, fixed oblique angle. The pulse carbine, scatter lance and arc driver trade range, spread and penetration. Cover stops both sides’ fire.
+Lead seven marines across Relay 07 in turn-based combat. Keep the red
+corporal alive. Follow the marked gates through Spillway, Pump Works,
+Foundry and Lift Head. Any marine can cross a checkpoint. Finish a move
+on the extraction lift after passing all the gates.
 
-Destroyed robots drop rotating gold coins. Each sector has one ivory-and-cobalt Skitter that drops a heart. Collect loot by moving over it and spend coins on ammo or repairs in the pause menu. Coins carry across the four sectors of a run.
-
-Open **Weapon upgrades** from the pause shop to tune the equipped weapon.
-Range costs 5 then 9 coins. Damage costs 7 then 11 coins. Each tier adds 20%
-of the weapon's base stat. Upgrades stay with that weapon throughout the run.
+- Select a marine by tapping it or choosing **Next marine**. The gold ring
+  marks the selection. Each marine starts a turn with six action points.
+- Tap a destination to preview the route. Numbers show the points left
+  after moving. Hold until the ring fills and release to move. Drag after
+  the hold to choose the marine’s facing on arrival.
+- Tap a robot to preview a shot, then tap it again or confirm in the
+  toolbar. You can also hold and release on a target. A shot costs two points.
+- Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** to
+  let the robots act and refresh the squad’s points.
 
 From the FlightSim root:
 
@@ -14,20 +21,7 @@ From the FlightSim root:
 make ios-simulator GAME=signal-breach
 ```
 
-Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone simulator. The prototype uses an independent bundle ID, `com.corepunch.spacefight.signalbreach`. No browser runtime, dependency, or server.
-
-- **Touch.** Left stick moves, **X** shoots, **Y** swaps targets, **A** reloads, the button beside the stick cycles weapons, and **B** pauses.
-- **Physical extended controller on iOS.** Left stick moves, **right trigger** shoots, **Y** swaps targets, **B** reloads, **RB** cycles weapons and **Menu** pauses.
-- **Mac keyboard.** **WASD** moves, **Space** shoots, **T** swaps targets, **G** reloads, **V** cycles weapons and **Esc** pauses.
-
-The animated reticle tracks the nearest on-screen robot within weapon range and with a clear line of fire. A target chosen with the swap button stays selected while available. When no target is available, the soldier faces the direction of travel and can fire along the last heading. See [targeting and input](ARCHITECTURE.md#targeting-and-input).
-
-## iPhone gameplay references
-
-- **The Lone Ranger (NES)** is the reference for frequent currency drops, rare hearts from identifiable enemies, and paying for healing or ammo. [Konami's manual](https://www.digitpress.com/library/manuals/nes/Lone%20Ranger.pdf#page=4) · [NES Library playthrough](https://takeontheneslibrary.com/finished/163-the-lone-ranger/)
-- **Xenowerk** is a reference for the oblique camera and fast combat in dark industrial rooms. [German App Store](https://apps.apple.com/de/app/xenowerk/id969447496)
-- **Neon Chrome** is a reference for cyberpunk combat, destructible rooms, and mechanical bosses. [German App Store](https://apps.apple.com/de/app/neon-chrome/id981035758)
-- **Space Marshals 2** is a reference for cover, flanking, and mission layouts tuned for touch controls. [German App Store](https://apps.apple.com/de/app/space-marshals-2/id1072737282)
+Install `build/iOS/iphonesimulator-arm64/SignalBreach.app` on an existing iPhone simulator. The bundle identifier is `com.corepunch.spacefight.signalbreach`.
 
 ## Route artwork
 
@@ -51,7 +45,7 @@ and the service lanes between fixtures fall back into moonlight.
 The floor-to-wall kick plates and metal caps sit below the gameplay trace
 plane.
 
-Movement and weapon traces read collision brushes from the same BSP.
+The tactical grid samples movement and sight from the same BSP.
 The depot uses player-clip volumes to keep characters out of the canals.
 The bridge arch and circular pump bay are rendered as patches. The bridge
 rail below the arch provides a solid collision brush.
@@ -81,20 +75,8 @@ Pass `--export-dir /tmp/depot-baseq3` to keep the editable map and its
 staged assets for Radiant. Use `--tools /path/to/quake2-tools` to build
 the Quake II version, with JPEG lightmaps by default. [BSP compiler notes](../../tools/bsp/README.md)
 
-## Engine boundaries
+## Implementation
 
-The normal FlightSim iOS target, Host frame clock, GameView, SceneKitRefresh, Metal, SpriteKit screen tree, GameController input and audio/particle services are shared. Signal Breach registers a local-only game mode with EngineRegistry; the app does not open a flight LAN session or fake infantry through the ship replication protocol. Rules are deterministic C in `Game/`; `Native/` binds snapshots to the engine renderer and input.
-
-The [enemy production guide](Models/README.md#enemy-design-and-production) covers reference study, modeling, UV paint and rebaking, rigging, runtime integration, and verification.
-
-The animated [CC0 soldier](Models/README.md#usdz-export-for-the-soldier) uses USDZ and one skinned armature. The soldier can move while facing a locked target. Weapons follow the wrist position.
-
-`Native/BreachEffects.m` draws weapon-colored streaks with Kestrel Frontier’s procedural bolt texture. Muzzle and impact flashes pair `star_06` with `flare_01` from the CC0 [Kenney Particle Pack](https://kenney.nl/assets/particle-pack). Robot explosions play the same fire-to-smoke flipbook as Kestrel Frontier, sized for the arena and the robot. The [art preparation script](../../tools/art/prepare_explosion.py) converts Unity Labs’ 25-frame Houdini render to `resources/particles/explosion.png` while preserving the original color and alpha.
-
-The [robot lineup](Models/README.md#robot-lineup) uses original skinned USDZ models. The Titan walks with four-legged IK, Skitter and Sentry fly with articulated wings, and the Roller spins its armored shell as it travels. Each locomotion class draws a pose from the arena rules. The enemy specs choose attack behavior independently.
-
-`Native/BreachActorShadow.m` projects character and robot shadows along the depot key light onto the floor. Each actor supplies volumes from its current pose.
-
-```sh
-make -f tools/UnitChecks.mk check-breach-rules
-```
+See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and
+checks, [squad armor](Models/TACTICS-SOLDIER.md) for marine animation and
+the [robot lineup](Models/README.md#robot-lineup) for enemy rigs.

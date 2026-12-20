@@ -14,6 +14,8 @@
 #import "shop-core/ShopCore.h"
 #import "Collision.h"
 #import "BSP.h"
+#import "../games/signal-breach/Native/BreachBoard.h"
+#import "../games/signal-breach/Game/BreachRoute.h"
 #import "../sources/render/SkyPanorama.h"
 #import "App.h"
 
@@ -116,6 +118,35 @@ static void CheckWorldLoader(void) {
         return [name.lastPathComponent isEqual:@"paving"] ? [SCNMaterial material] : nil;
     } error:&error];
     CHECK(renderer.node.childNodes.count > 0 && !error);
+    BreachBoardStorage storage;
+    BreachTacticsMap board;
+    BreachTactics game;
+    BOOL ready = BreachBoardMake(&board, &storage, asset.collision) && BreachTacticsInit(&game, &board);
+    CHECK(ready);
+    if (ready) {
+        CHECK(board.destinationCount == BreachSectorCount);
+        int squad = 0;
+        for (int i = 0; i < game.unitCount; i++) {
+            if (game.units[i].enemy) continue;
+            squad++;
+            BreachTacticsCell start = game.units[i].cell;
+            BOOL canMove = NO;
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                BreachTacticsCell next = {start.x + dx, start.z + dz, start.level};
+                if (BreachTacticsPath(&game, i, next, NULL) == 1) canMove = YES;
+            }
+            CHECK(canMove);
+        }
+        CHECK(squad == 7 && game.unitCount == squad + BreachSectorCount * BreachSectorSpawnCount);
+        // Trace the route without the other units occupying the deck.
+        game.unitCount = 1;
+        game.units[0] = board.starts[board.corporal];
+        game.units[0].ap = board.width * board.height;
+        for (int i = 0; i < board.destinationCount; i++) {
+            CHECK(BreachTacticsPath(&game, 0, board.destinations[i], NULL) > 0);
+            game.units[0].cell = board.destinations[i];
+        }
+    }
     const simd_float3 canal = {8,.18f,3};
     const simd_float3 extent = {.48f,0,.48f};
     CHECK([asset.collision traceFrom:canal to:canal mins:-extent maxs:extent purpose:WorldTraceMovement].startSolid);

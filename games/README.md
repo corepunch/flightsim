@@ -232,4 +232,4 @@ retiring the original repository.
 
 ## Native local modes
 
-- [Signal Breach](signal-breach/README.md) is a landscape iPhone 3D robot survivor game. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=signal-breach`.
+- [Signal Breach](signal-breach/README.md) is a turn-based squad tactics game for iPhone and Mac. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=signal-breach`.

@@ -27,7 +27,7 @@ def east_facing_walls(data):
 class ServiceBays(unittest.TestCase):
     def test_mounts_have_support_and_stay_behind_playable_route(self):
         source = (GAME / "Native/BreachDepotServices.m").read_text()
-        route = (GAME / "Game/BreachRules.h").read_text()
+        route = (GAME / "Game/BreachRoute.h").read_text()
         excursion = float(re.search(r"MaxProjection = ([.\d]+)f", source)[1])
         center_limit = int(re.search(r"BreachRouteHalfCells = (\d+)", route)[1])
         cell_width = float(re.search(r"BreachGridMeters ([.\d]+)f", route)[1])

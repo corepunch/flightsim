@@ -30,12 +30,11 @@ static BOOL ControllerSupported(GCController *controller) {
 
 #if TARGET_OS_IOS
 // The flight layout uses the right stick for throttle and roll.
-// Single-stick play uses the shoulder button to cycle weapons.
-static GCVirtualController *MakeVirtualController(InputTouchLayout layout) {
+static GCVirtualController *MakeVirtualController(void) {
     GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
     config.elements = [NSSet setWithArray:@[
         GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
-        layout == InputTouchLayoutSingleStick ? GCInputRightShoulder : GCInputRightThumbstick,
+        GCInputRightThumbstick,
     ]];
     return [GCVirtualController virtualControllerWithConfiguration:config];
 }
@@ -172,11 +171,11 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     });
 #if TARGET_OS_IOS
     os_unfair_lock_lock(&_lock);
-    BOOL wanted = _active && _flying && !_controller;
+    BOOL wanted = _active && _flying && !_controller && _touchLayout != InputTouchLayoutNone;
     os_unfair_lock_unlock(&_lock);
 
     if (wanted && _virtualState == VirtualPadOff) {
-        if (!_virtual) _virtual = MakeVirtualController(_touchLayout);
+        if (!_virtual) _virtual = MakeVirtualController();
         _virtualState = VirtualPadConnecting;
         __weak Input *weak = self;
         [_virtual connectWithReplyHandler:^(NSError *error) {

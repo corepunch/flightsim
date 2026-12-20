@@ -1,6 +1,6 @@
 // Adapt the depot's authoring geometry and fixtures to the shared brush compiler.
 #import "../Native/BreachDepot.h"
-#import "../Game/BreachRules.h"
+#import "../Game/BreachRoute.h"
 #import <Cocoa/Cocoa.h>
 
 static NSString *textureRoot;

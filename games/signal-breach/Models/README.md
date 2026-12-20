@@ -49,9 +49,8 @@
 Each locomotion class inherits [`BreachMonster`](../Native/BreachMonster.h)
 and uses its common placement and floor shadows. The base rebinds each
 cloned mesh to that instance's joints. The concrete classes supply
-the motion and silhouette settings for their rig. The [game rules](../Game/BreachRules.m)
-choose contact or pulse attacks from the enemy spec. The visuals use position,
-heading, movement, and windup from the rules.
+the motion and silhouette settings for their rig. The [turn rules](../Game/BreachTactics.m)
+return movement paths and shots for the native actors to play.
 
 [`build-insects.py`](../Tools/build-insects.py) contains the meshes and binds
 for Skitter, Sentry, and Roller. It shares the USDZ bake, unwrap, and packing
@@ -59,7 +58,6 @@ code in [`enemy_mesh.py`](../Tools/enemy_mesh.py) with the Titan builder. Each
 flyer has five joints for the body and its four articulated surfaces. The
 Roller's single body joint spins according to distance traveled, uses the
 posed shell to find its ground height, and settles upright for the windup.
-Rollers appear in sector three and four.
 
 ImageGen painted the chartreuse Scout optics, amber Sentry optics, and violet
 Roller optics against the original UV guides. The `Art/<Name>Paint.png` files
@@ -77,28 +75,6 @@ python3 Tools/build-insects.py sentry --paint Art/SentryPaint.png \
 python3 Tools/build-insects.py roller --paint Art/RollerPaint.png \
   --atlas-output Art/RollerAtlas.png --guide Art/RollerUV.png --model Models/Roller.usdz
 ```
-
-## Repair Skitter
-
-[SkitterRepairPaint.png](../Art/SkitterRepairPaint.png) is the ImageGen-painted
-ivory-and-cobalt variant with cyan optics. It uses the original Skitter paint
-layout. The builder packs it at 256 × 256 with the same UVs, mesh and five-joint
-rig as the original Skitter. From the Signal Breach folder:
-
-```sh
-python3 Tools/build-insects.py skitter --paint Art/SkitterRepairPaint.png \
-  --model Models/SkitterRepair.usdz
-```
-
-## Explosion debris
-
-[`BreachDebris.m`](../Native/BreachDebris.m) builds rigid, vertex-colored wing,
-armor, gear, leg brace, and shell meshes with matte charcoal finishes and
-subtle scorched accents. Each robot has its own mix, maximum size, and launch
-speed. A burst includes pieces from 30% to 100% of that size, with more chips
-than large chunks.
-The fragments spin in flight, fall under gravity, and bounce off the depot's
-solid geometry before settling and fading.
 
 ## Titan
 
@@ -131,7 +107,7 @@ python3 Tools/build-titan.py --paint Art/TitanPaint.png \
   --atlas-output Art/TitanAtlas.png --guide Art/TitanUV.png --model Models/Titan.usdz
 ```
 
-[`BreachMode.m`](../Native/BreachMode.m) loads the model once. Each Titan
+[`BreachTacticsMode.m`](../Native/BreachTacticsMode.m) loads the model once. Each Titan
 clones its node hierarchy with its own skinner and gait. The skeleton has
 one `Chassis` joint and `Upper_*`, `Lower_*`, and `Foot_*` joints for
 each leg. The suffixes are `FL`, `RR`, `FR`, and `RL` in the gait's
@@ -141,34 +117,10 @@ chassis during windup. [`BreachArachnid.m`](../Native/BreachArachnid.m) applies
 those poses to the imported bind skeleton and supplies the same joint
 positions to the floor shadow renderer.
 
-Keep the actor's radius, health, attack timing, and spawn behavior in
-[`BreachRules.m`](../Game/BreachRules.m). The native view uses those facts
-to size the model and pose it. Spawn and render a new enemy through
-`BreachMode` so it uses the usual actor lifecycle.
+## Marines
 
-## USDZ export for the soldier
-
-The soldier uses [Quaternius's SWAT model](https://poly.pizza/m/Btfn3G5Xv4)
-under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Save the
-[original GLB](https://static.poly.pizza/713f6535-f4f3-4367-a4c6-ced126ae0936.glb)
-as `swat.glb`, then run:
-
-```bash
-blender -b --factory-startup --python-exit-code 1 \
-  --python Tools/export-characters.py -- /path/to/originals Models
-xcrun swift Tools/check-character-models.swift Models
-```
-
-The smoke check needs access to a macOS Metal device for offscreen rendering.
-It verifies the four imported robot rigs and their diffuse textures. It also
-checks the soldier's three clips, clone skinning, independent animation
-players, and movement of the soldier's arm and legs.
-
-The imported soldier model uses **Y up, –Z forward**, with its feet near
-local y = 0. All three clips share the same skeleton. The runtime clones the
-`soldier-idle.usdz` scene and owns an animation player per clone. The
-soldier's separately skinned head, chest, legs, and feet share one
-`Armature`, and held props follow its `Wrist_R` node.
+The [squad armor guide](TACTICS-SOLDIER.md) covers the common skeleton
+and the clips used for movement, shooting and hit reactions.
 
 ## Check and package
 

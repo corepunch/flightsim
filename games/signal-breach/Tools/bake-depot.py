@@ -34,7 +34,7 @@ def main():
         subprocess.run(["clang","-fobjc-arc","-O2","-include","sources/Prefix.h","-Isources/shared",
                         GAME/"Tools/export-depot-lighting.m", GAME/"Native/BreachDepot.m", GAME/"Native/BreachDepotMesh.m",
                         GAME/"Native/BreachDepotServices.m",
-                        GAME/"Game/BreachRules.m", *sorted((ROOT/"sources/world").glob("*.m")),"-framework","Cocoa","-framework","SceneKit","-framework","SpriteKit",
+                        GAME/"Game/BreachRoute.m", *sorted((ROOT/"sources/world").glob("*.m")),"-framework","Cocoa","-framework","SceneKit","-framework","SpriteKit",
                         "-framework","CoreText","-framework","CoreGraphics","-framework","ImageIO",
                         "-o",exporter],cwd=ROOT,check=True)
         source = folder/"depot.json"

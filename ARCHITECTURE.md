@@ -9,7 +9,7 @@ backend. The game decides what a tick means and which objects to draw.
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HarborMode](games/harbor-district/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | [CityRenderer](plugins/city/render/CityRenderer.swift) supplies the environment. [HarborRenderer](games/harbor-district/Swift/HarborRenderer.swift) presents actors and controls the camera. |
-| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachMode registration](games/signal-breach/Game/SignalBreachRegister.m) | The local mode runs its own simulation. | BSPWorld supplies the map. The game owns dynamic actors. |
+| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/Game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | BSP collision supplies the tactical grid. |
 | Arcline | [Separate application target](games/arcline/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
 
 Arcline links selected engine code directly, including WorldScene, PacketCore,
@@ -25,7 +25,7 @@ server, mission runner or campaign screens.
 | Game selection and startup | [EngineHostClass](tools/packages.py) selects [LocalHost](sources/app/Host.m) or the linked [CampaignHost](sources/app/CampaignHost.m). |
 | Kestrel Frontier Free Flight and practice routes | [Kestrel Frontier](games/kestrel-frontier/ARCHITECTURE.md) describes the beacon patrol and convoy practice flights. |
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](games/crosswind-1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
-| Signal Breach auto-aim, target swap and controls | [Signal Breach targeting and input](games/signal-breach/ARCHITECTURE.md#targeting-and-input) connects the rules, native input and animated reticle. |
+| Signal Breach movement, shots and turns | [Tactical orders](games/signal-breach/ARCHITECTURE.md#tactical-orders) connects board gestures, action points and combat. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](games/harbor-district/ARCHITECTURE.md#where-to-make-a-change) connects `HarborMode`, `HarborSession`, `World` and the renderer. |
 | City plugin | [City](plugins/city/README.md) owns survey loading, scenery, lighting and rail. Its [tools](plugins/city/tools) compile maps and pack environment assets. |
 | Harbor District tools | [Authoring tools](games/harbor-district/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
