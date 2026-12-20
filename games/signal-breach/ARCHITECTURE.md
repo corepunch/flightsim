@@ -70,6 +70,9 @@ Swept movement traces reserve a marine's footprint and respect player clips.
 Solid traces at firing height determine which edges block sight. The map
 borrows its masks from the mode. Gates and spawn points snap to the nearest
 available floor cells. [BreachDepot](cgame/BreachDepot.m) renders the same asset.
+The [lighting exporter](tools/export-depot-lighting.m) constructs the original
+depot solids and curved patches offline. It shares surface materials and
+fixture placement with the runtime.
 
 `-[BreachDepot initWithWorld:]` attaches the
 [service bays](cgame/BreachDepotServices.m) beside the bundled BSP geometry

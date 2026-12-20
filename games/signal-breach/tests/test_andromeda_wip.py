@@ -46,7 +46,9 @@ class AndromedaWIP(unittest.TestCase):
         subprocess.run(["git","check-ignore","--quiet",str(ignored)],cwd=ROOT,check=True)
         self.assertFalse(subprocess.check_output(["git","ls-files","--",str(kit.LOCAL)],cwd=ROOT))
         # Verify the full alias list against the actual in-game BSP material palette.
-        tiles=re.search(r'NSArray \*tiles\s*=\s*@\[(.*?)\];',source,re.S)[1]
+        palette=re.search(r'DepotTiles\(void\)\s*\{\s*return\s*@\[(.*?)\];',source,re.S)
+        self.assertIsNotNone(palette, "the shared depot surface palette must be available")
+        tiles=palette[1]
         aliases=set(re.findall(r'@"([^"]+)"',tiles))-{"liquids/coolant"}
         aliases.update(k+"-emit" for k in list(aliases) if k.startswith("lights/"))
         self.assertEqual(aliases,set(kit.files())-set(kit.DECKS)-set(kit.WALL_LAMPS)

@@ -17,8 +17,22 @@ BOOL BreachDepotStudyRequested(void);
 - (instancetype)initWithWorld:(id<WorldAssetV1>)world;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *escortArmor;
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
-- (instancetype)initRecordingSolids:(void (^)(NSString *material, NSArray *faces))record;
-- (instancetype)initRecordingSolids:(void (^)(NSString *material, NSArray *faces))record
-                             patches:(void (^)(NSString *material, NSArray *rows))patch;
 - (void)updateSector:(int)sector;
 @end
+
+// MARK: - Surfaces and fixtures shared with the lighting exporter
+
+typedef NS_ENUM(int, DepotSurface) {
+    DepotWall, DepotRail, DepotVoid, DepotCover, DepotOchre, DepotWhite,
+    DepotCyan, DepotAmber, DepotRed, DepotGrate, DepotPaving, DepotCanal,
+    DepotFoundry, DepotBrick, DepotHazard, DepotWater, DepotDeck, DepotCeramic,
+    DepotCore, DepotLampCyan, DepotLampAmber, DepotPanelCyan, DepotPanelAmber,
+    DepotStripCyan, DepotStripAmber, DepotSkirting, DepotSurfaceCount,
+};
+
+typedef void (^DepotBox)(DepotSurface, float, float, float, float, float, float);
+
+static const float DepotPumpBayZ = -17.5f;
+BOOL DepotSurfaceWearsAtEdges(DepotSurface surface);
+NSArray<SCNMaterial *> *DepotSurfaceMaterials(NSDictionary *study);
+void DepotFixtures(SCNNode *root, DepotBox box);
