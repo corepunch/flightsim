@@ -373,9 +373,9 @@ depth of each photo marquee. Ordinary boards use `LCPlate.Sign.boardDepth`.
 print and trim by category, building seed and tenant order across all walls.
 [CityMaterials.palette](../../plugins/city/render/CityMaterials.swift) binds the
 [sign sheet](Art/Storefronts/README.md#shop-signs), zinc, painted steel and
-[cinema ink](../../plugins/city/tools/textures/print-cinema.py). The 512 × 256
-mask packs four 64-pixel rows of titles and showtimes. Each row reserves 384
-pixels for the front or continuous curve and 128 for the short returns.
+[complete marquee prints](Art/Storefronts/README.md#cinema-and-corner-fascias).
+The cinema and theatre map a single strip by distance along the canopy.
+Corner shops repeat their print once per street and fold its ends over the bevel.
 [SurveyReview](../../plugins/city/tests/SurveyReview.swift) accepts
 `--marquees` for the five [sample fronts](Tests/MarqueeFixture.swift),
 `--storefronts` for nearby rows and `--facades` for the station. To review

@@ -846,7 +846,7 @@ enum BuildingTests {
                 let prints = upper.groups.first { $0.slot==CityMesh.shopPrint }!
                 let ids = prints.indices.withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
                 let board = ids.map { points[Int($0)] }.filter { $0[5] < -0.99 }
-                let (size,origin) = art.uv(side:false)
+                let (size,origin) = art.uv()
                 precondition(board.count==6 && board.allSatisfy { abs($0[2]+projection+0.28)<0.001 })
                 precondition(board.map { $0[6] }.min()==origin.x+size.x && board.map { $0[6] }.max()==origin.x)
                 precondition(board.map { $0[7] }.min()==origin.y && board.map { $0[7] }.max()==origin.y+size.y)
@@ -1031,10 +1031,10 @@ enum BuildingTests {
             precondition(nose.contains { $0[4] == -1 } && nose.contains { $0[4] == 1 })
             let cafe = namedCafe.facade!.shops[0]
             let art = ShopPrint(cafe,seed:namedCafe.seed,ordinal:0)
-            precondition(art.badge == .cup && art.collection == .counters)
+            precondition(art.collection == .counters && [0,1,2,3,4,5,6,7,14].contains(art.row))
             precondition(art != ShopPrint(cafe,seed:namedCafe.seed,ordinal:1))
             for v in board {
-                let (size,origin) = art.uv(side:false)
+                let (size,origin) = art.uv()
                 precondition((origin.x+size.x...origin.x).contains(v[6]))
                 precondition((origin.y...origin.y+size.y).contains(v[7]))
             }
@@ -1050,11 +1050,10 @@ enum BuildingTests {
                 let faces = vertices(CityMesh.cinemaPrint)
                 let front = faces.filter { $0[5] < -0.99 }
                 precondition(faces.count==18 && front.count==6)
-                for v in faces {
-                    let limits: ClosedRange<Float> = abs(v[3])>0.1 ? 388...508 : 4...380
-                    precondition(limits.contains(v[6]*512))
-                    precondition((4...60).contains((v[7]*256).truncatingRemainder(dividingBy:64)))
-                }
+                let row = Int(FacadeImage.mix(venue.seed)>>8)%4
+                let y = Float(row*64+4)
+                precondition(Set(faces.map { $0[7]*512 }) == [y,y+56])
+                precondition(faces.allSatisfy { (4...508).contains($0[6]*512) })
                 let lid = vertices(CityMesh.marqueeRoof).filter { $0[4] == 1 }
                 precondition(lid.count==6 && lid.map { $0[6] }.max()!>10 && lid.map { $0[7] }.max()!>2)
                 precondition(vertices(CityMesh.blackAwning).contains { $0[4] == -1 && $0[2]==front[0][2] })
@@ -1167,18 +1166,32 @@ enum BuildingTests {
                         }
                     }
                     switch example {
-                    case .cinema:
-                        precondition(vertices(CityMesh.cinemaPrint).count==18 && front < -2)
-                    case .theatre:
-                        let faces = vertices(CityMesh.theatrePrint)
-                        precondition(faces.count==36 && Set(faces.map { $0[3] }).count==6)
-                        for i in stride(from:6,to:36,by:6) {
+                    case .cinema,.theatre:
+                        let faces = vertices(CityMesh.cinemaPrint)
+                        let rounded = example == .theatre
+                        let panels = rounded ? 6 : 3
+                        precondition(front < -2 && faces.count==panels*6)
+                        precondition(Set(faces.map { $0[3] }).count==panels)
+                        let row = Int(FacadeImage.mix(plan.seed)>>8)%4 + (rounded ? 4 : 0)
+                        let y = Float(row*64+4)
+                        precondition(Set(faces.map { $0[7]*512 }) == [y,y+56])
+                        precondition(faces[0][6]*512 == 508 && abs(faces.last![6]*512-4)<0.001)
+                        for i in stride(from:6,to:faces.count,by:6) {
                             precondition(abs(faces[i-1][6]-faces[i][6])<0.0001)
                         }
                     case .deli:
-                        let faces = vertices(CityMesh.litPrint)
-                        precondition(faces.count==12 && faces.contains { $0[3] == (mirrored ? -1 : 1) })
-                        precondition(faces.contains { $0[5] == -1 })
+                        let faces = vertices(CityMesh.cornerFascia)
+                        precondition(faces.count==36 && Set(faces.map { $0[7] }).count==2)
+                        let flank: Float = mirrored ? -1 : 1
+                        precondition(faces.contains { $0[3] == flank } && faces.contains { $0[5] == -1 })
+                        // Each street reads the same print right to left in wall space.
+                        for i in 0..<18 {
+                            precondition(faces[i][6] == faces[i+18][6])
+                        }
+                        for i in [6,12,24,30] {
+                            precondition(abs(faces[i-1][6]-faces[i][6])<0.0001)
+                        }
+                        precondition(faces[6][6]-faces[11][6]>0.12)
                     case .hotel:
                         let face = vertices(CityMesh.hotelFascia).filter { $0[5] == -1 }
                         precondition(front < -3 && face.count==6 && Set(face.map { $0[6]*512 }) == [4,508])
@@ -1195,7 +1208,9 @@ enum BuildingTests {
                 switch example {
                 case .hotel: precondition(triangles[0]>10 && triangles.suffix(2)==[10,10])
                 case .market: precondition(triangles == [22,22,10])
-                default: precondition(triangles[0]>triangles[1] && triangles[1]>triangles[2])
+                case .cinema: precondition(triangles == [16,10,10])
+                case .theatre: precondition(triangles == [34,22,22])
+                case .deli: precondition(triangles == [22,22,22])
                 }
             }
         }

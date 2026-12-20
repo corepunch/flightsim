@@ -156,6 +156,8 @@ shared = [
     dict(name='panes', size=[512,512], quality=95, cells=64),
     dict(name='rooms', size=[512,512], cells=32),
     dict(name='shop-signs', size=[2048,1024], quality=94, cells=112),
+    dict(name='cinema-fascias', size=[512,512], quality=94, cells=8),
+    dict(name='corner-fascias', size=[2048,1024], quality=94, cells=96),
     dict(name='hotel-fascias', size=[512,512], quality=94, cells=8),
 ]
 

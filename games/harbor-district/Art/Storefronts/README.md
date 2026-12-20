@@ -50,3 +50,28 @@ Repack from the repository root with the sign packer.
 ```sh
 swift plugins/city/tools/textures/pack-shop-signs.swift plugins/buildings/art/hotel-fascias.png plugins/buildings/textures/architecture/hotel-fascias.jpg
 ```
+
+## Cinema and corner fascias
+
+The [ImageGen masters](../../../../plugins/buildings/art/marquees) include the
+lettering, borders, lighting and illustrations. Each line in a packing list
+names a source sheet and gives its nine horizontal cut positions in pixels
+from the top. The packer crops two pixels inside each cell and extrudes
+four pixels around the packed print for mip filtering.
+
+The cinema sheet holds four titles in the same order for each shape.
+The angled canopy uses the first four rows and the rounded one uses the last
+four. A 504 × 56 strip spans the full path, about twelve metres including
+returns. Keep the title and showtimes in the middle half of each strip.
+
+Corner signs follow the six shop columns and use the same 312 × 56 print area
+as the shop sheet. Both streets show the name. Keep the outer six percent of
+each end free of lettering so the decoration can wrap around the corner.
+
+Repack from the repository root with the sign packer.
+
+```sh
+for sheet in cinema corner; do
+    swift plugins/city/tools/textures/pack-shop-signs.swift plugins/buildings/art/marquees/$sheet.txt plugins/buildings/textures/architecture/$sheet-fascias.jpg
+done
+```

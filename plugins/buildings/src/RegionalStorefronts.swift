@@ -171,7 +171,7 @@ extension ElevationBuilder {
                     height = min(high-low,0.5+size.height*0.32)
                     depth = 2.85+size.depth*0.81
                 case .weathered:
-                    let aspect = ShopPrint.aspect*(1-2*style.edge)
+                    let aspect = ShopPrint.aspect*(1-2*MarqueeStyle.weatheredEdge)
                     height = min(high-low,1.05,available/aspect)
                     span = height*aspect
                     depth = 0.31+size.depth*0.07

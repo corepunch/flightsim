@@ -146,6 +146,8 @@ enum ArchitecturePhotos {
 
     static let steel = photo("metal_plate_02")
     static let shopSigns = photo("shop-signs",tilePixels:nil)
+    static let cinemaFascias = photo("cinema-fascias",tilePixels:nil)
+    static let cornerFascias = photo("corner-fascias",tilePixels:nil)
     static let hotelFascias = photo("hotel-fascias",tilePixels:nil)
     /// The row preview grades facade photos warm. Keep trim and decks alone.
     private static func warm(_ material: SCNMaterial) -> SCNMaterial {

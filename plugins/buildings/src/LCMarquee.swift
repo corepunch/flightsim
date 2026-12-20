@@ -5,7 +5,7 @@ import simd
 enum MarqueeStyle {
     case deco, rounded, hotel, weathered
 
-    var edge: Float { self == .deco || self == .rounded ? 0.105 : 0.065 }
+    static let weatheredEdge: Float = 0.065
 }
 
 extension ElevationBuilder {
@@ -41,16 +41,12 @@ extension ElevationBuilder {
         let l = rect.l, r = rect.r, b = rect.b, t = rect.t, span = rect.width
         let a = Vec(l,0), d = Vec(r,0)
         if close { contacts?.solids.append(HarborAOBox(low:[l,b,-depth],high:[r,t,0])) }
-        let edge = detail == .skyline ? 0 : rect.height*style.edge
-        let trim: Int
         let path: [Vec]
         switch style {
         case .deco:
-            trim = CityMesh.redAwning
             let cut = depth*0.44
             path = [a,[l+cut,-depth],[r-cut,-depth],d]
         case .rounded:
-            trim = CityMesh.greenAwning
             path = (0...6).map { i in
                 let angle = Float(i)*Float.pi/6
                 if i==0 { return a }
@@ -61,39 +57,38 @@ extension ElevationBuilder {
             hotelCanopy(rect,depth,art)
             return
         case .weathered:
-            trim = CityMesh.guardCap
-            path = [a,[l,-depth],[r,-depth],d]
+            let edge = detail == .skyline ? 0 : rect.height*MarqueeStyle.weatheredEdge
+            let u = Vec(l,-depth), v = Vec(r,-depth)
+            path = [a,u,v,d]
+            caps(path,b,t,depth)
+            for (p,q) in zip(path,path.dropFirst()) {
+                rim(p,q,b,b+edge,CityMesh.guardCap)
+                rim(p,q,t-edge,t,CityMesh.guardCap)
+            }
+            let (size,start) = art.uv()
+            rim(a,u,b+edge,t-edge,art.paint)
+            rim(u,v,b+edge,t-edge,CityMesh.fadedPrint,size:size,origin:start)
+            rim(v,d,b+edge,t-edge,art.paint)
+            return
         }
         caps(path,b,t,depth)
+        // Each show has a complete print in both finishes. Carry the same
+        // texel across a fold so the rows of bulbs meet at every joint.
+        let row = show + (style == .rounded ? 4 : 0)
+        let y = Float(row*64+4)
         let lengths = zip(path,path.dropFirst()).map { distance($0,$1) }
         let total = lengths.reduce(0,+)
-        var covered: Float = 0
+        var covered: Float = 0, start: Float = 508
         for (i,length) in lengths.enumerated() {
-            let p = path[i], q = path[i+1]
-            rim(p,q,b,b+edge,trim)
-            rim(p,q,t-edge,t,trim)
-            let low = b+edge, high = t-edge
-            if style != .weathered {
-                let short = style == .deco && i != 1
-                let pixels: Float = short ? 120 : 376
-                let offset = style == .rounded ? pixels*covered/total : 0
-                let extent = style == .rounded ? pixels*length/total : pixels
-                let slot = style == .rounded ? CityMesh.theatrePrint : CityMesh.cinemaPrint
-                rim(p,q,low,high,slot,size:[-extent/512,56/256],
-                    origin:[((short ? 508 : 380)-offset)/512,Float(show*64+4)/256])
-                covered += length
-            } else if i == 1 {
-                let (size,start) = art.uv(side:false)
-                rim(p,q,low,high,CityMesh.fadedPrint,size:size,origin:start)
-            } else {
-                rim(p,q,low,high,art.paint)
-            }
+            covered += length
+            let end = 508 - 504*(covered/total)
+            rim(path[i],path[i+1],b,t,CityMesh.cinemaPrint,
+                size:Vec(end-start,56)/512,origin:Vec(start,y)/512)
+            start = end
         }
-        guard close && style != .weathered else { return }
+        guard close else { return }
         for (p,q) in zip(path,path.dropFirst()) {
             let n = normalize(Vec(q.y-p.y,p.x-q.x))
-            let strip = n*0.012, y = t-edge/2
-            rim(p+strip,q+strip,y-0.018,y+0.018,CityMesh.deckLight)
             let center = Vec(l+span/2,0)
             let u = center+(p-center)*0.87, v = center+(q-center)*0.87
             let y0 = b-0.009
@@ -167,38 +162,22 @@ extension ElevationBuilder {
         caps([a,u,v,d],b,t,depth)
         caps(corner.atEnd ? [joint,v,q] : [joint,q,u],b,t,depth)
         caps(corner.atEnd ? [joint,q,tip,end] : [end,tip,q,joint],b,t,depth)
-        let edge = detail == .skyline ? 0 : (t-b)*0.08, low = b+edge, high = t-edge
-        func strip(_ p: Vec,_ q: Vec,print: Bool = false) {
-            let axis = normalize(q-p), center = (p+q)/2
-            let length = distance(p,q)
-            if print {
-                rim(p,q,b,low,shop.art.paint)
-                rim(p,q,high,t,shop.art.paint)
-                let half = axis*min(length,(t-b)*0.84*ShopPrint.aspect*1.12)/2
-                let (size,start) = shop.art.uv(side:false)
-                rim(p,center-half,low,high,shop.art.paint)
-                rim(center-half,center+half,low,high,CityMesh.litPrint,size:size,origin:start)
-                rim(center+half,q,low,high,shop.art.paint)
-            } else {
-                rim(p,q,b,t,shop.art.paint)
-                if close && length>depth+0.01 {
-                    let mid = center+Vec(axis.y,-axis.x)*0.01
-                    let half = axis*min(length,high-low)*0.47
-                    printSign(shop.art,mid-half,mid+half,low,high,side:true)
-                }
-            }
+        // A complete name faces each street. Fold the unlettered ends
+        // over the bevel and returns, keeping the sheet borders off the bend.
+        let (size,origin) = shop.art.uv()
+        func strip(_ p: Vec,_ q: Vec,_ from: Float,_ to: Float) {
+            rim(p,q,b,t,CityMesh.cornerFascia,size:Vec((to-from)*size.x,size.y),
+                origin:origin+Vec(from*size.x,0))
         }
-        strip(u,v,print:true)
-        if corner.atEnd {
-            strip(a,u)
-            strip(v,q)
-            strip(q,tip,print:true)
-            strip(tip,end)
-        } else {
-            strip(end,tip)
-            strip(tip,q,print:true)
-            strip(q,u)
-            strip(v,d)
-        }
+        let first = corner.atEnd ? [a,u,v] : [end,tip,q]
+        let last = corner.atEnd ? [q,tip,end] : [u,v,d]
+        let mid = (first[2]+last[0])/2
+        let margin: Float = 0.06, inset: Float = 0.015
+        strip(first[0],first[1],inset,margin)
+        strip(first[1],first[2],margin,1-margin)
+        strip(first[2],mid,1-margin,1-inset)
+        strip(mid,last[0],inset,margin)
+        strip(last[0],last[1],margin,1-margin)
+        strip(last[1],last[2],1-margin,1-inset)
     }
 }

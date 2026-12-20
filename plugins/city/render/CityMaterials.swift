@@ -368,16 +368,7 @@ enum CityMaterials {
         slots += [primary(CityMesh.hotelSkyline),StreetBlockRenderer.bikeLane]
         slots += [concrete,concrete,concrete,concrete]
         slots += [trim,awning(0x126052),ironGuard(bars:false),awning(0xBE3825,striped:true)]
-        // Only the last column is ink on black. Let the painted return
-        // show through its unprinted areas, including the badge corners.
-        let signs = ArchitecturePhotos.shopSigns.copy() as! SCNMaterial
-        signs.shaderModifiers = [.surface:"""
-        #pragma body
-        if (_surface.diffuseTexcoord.x >= \(ShopPrint.badgeStart) && _surface.diffuse.r < 0.065) {
-            discard_fragment();
-        }
-        """]
-        slots += [signs,primary(CityMesh.historicBrickSkyline),
+        slots += [ArchitecturePhotos.shopSigns,primary(CityMesh.historicBrickSkyline),
                   concrete,concrete,
                   primary(CityMesh.apartmentSkyline)]
         slots += facades
@@ -406,25 +397,10 @@ enum CityMaterials {
         let canopy = tint(ArchitecturePhotos.panels[zinc],0xACA99D)
         canopy.diffuse.contentsTransform = SCNMatrix4MakeScale(0.2,0.4,1)
         slots.append(canopy)
-        // The schedule is a one-channel ink mask on a warm backlit board.
-        let cinema = SCNMaterial()
+        let cinema = ArchitecturePhotos.cinemaFascias.copy() as! SCNMaterial
         cinema.lightingModel = .constant
-        cinema.diffuse.contents = ArchitecturePhotos.building("cinema-ink.png")
-        cinema.diffuse.mipFilter = .linear
-        cinema.diffuse.maxAnisotropy = 8
-        cinema.shaderModifiers = [.surface:"""
-        #pragma body
-        float ink = _surface.diffuse.r;
-        _surface.diffuse.rgb = mix(float3(1.0,0.86,0.55),float3(0.035,0.018,0.014),ink);
-        """]
-        let theatre = cinema.copy() as! SCNMaterial
-        theatre.shaderModifiers = [.surface:"""
-        #pragma body
-        float ink = _surface.diffuse.r;
-        _surface.diffuse.rgb = mix(float3(0.012,0.065,0.078),float3(1.0,0.82,0.47),ink);
-        """]
-        let lit = ArchitecturePhotos.shopSigns.copy() as! SCNMaterial
-        lit.lightingModel = .constant
+        let corner = ArchitecturePhotos.cornerFascias.copy() as! SCNMaterial
+        corner.lightingModel = .constant
         let faded = ArchitecturePhotos.shopSigns.copy() as! SCNMaterial
         faded.setValue(ArchitecturePhotos.steel.diffuse,forKey:"wearPlate")
         faded.shaderModifiers = [.surface:"""
@@ -438,7 +414,7 @@ enum CityMaterials {
         float3 faded = mix(dye,float3(ash),0.38)*0.75 + plate*0.55 + 0.06;
         _surface.diffuse.rgb = faded*float3(1.0,0.90,0.69);
         """]
-        slots += [cinema,theatre,lit,faded,ArchitecturePhotos.hotelFascias]
+        slots += [cinema,corner,faded,ArchitecturePhotos.hotelFascias]
         slots += PhotoElevation.catalog.map { LCTexture(record:$0.record).material }
         precondition(slots.count==CityMesh.materialCount)
         return slots

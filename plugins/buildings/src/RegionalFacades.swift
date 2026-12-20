@@ -239,9 +239,7 @@ extension RegionalBuilding.Wall {
 /// Each column of the shop sheet is one collection in reading order.
 /// Keep the trade supplied by the survey and select fictional artwork for it.
 struct ShopPrint: Equatable {
-    enum Collection: Int, Decodable { case restaurants, counters, merchants, hotels, services, local, badges }
-    enum Badge: Int { case plate, cup, burger, sandwich, beer, pastry, pizza, cone,
-                          key, ring, beauty, hat, parcel, pharmacy, bank, stars }
+    enum Collection: Int, Decodable { case restaurants, counters, merchants, hotels, services, local }
     struct Face: Decodable, Equatable {
         let collection: Collection
         let row: Int
@@ -249,8 +247,6 @@ struct ShopPrint: Equatable {
     let face: Face
     var collection: Collection { face.collection }
     var row: Int { face.row }
-    let badge: Badge
-    static let badgeStart = Float(Collection.badges.rawValue*320)/2048
     // Four pixels of extrusion on each edge of a 320 x 64 sign cell.
     static let aspect: Float = 312/56
 
@@ -260,59 +256,59 @@ struct ShopPrint: Equatable {
         let options: [Int]
         switch shop?.name.lowercased() ?? "" {
         case "cafe","coffee":
-            (collection,options,badge) = (.counters,[0,1,2,3,4,5,6,7,14],.cup)
+            (collection,options) = (.counters,[0,1,2,3,4,5,6,7,14])
         case "fast food","burger":
-            (collection,options,badge) = (.counters,[8,9,10,11,12,13,15],.burger)
+            (collection,options) = (.counters,[8,9,10,11,12,13,15])
         case "sandwich","deli":
-            (collection,options,badge) = (.local,[10,11,12,13],.sandwich)
+            (collection,options) = (.local,[10,11,12,13])
         case "bar","pub":
-            (collection,options,badge) = (.local,[6,7,8,9],.beer)
+            (collection,options) = (.local,[6,7,8,9])
         case "pizza":
-            (collection,options,badge) = (.local,[0,1],.pizza)
+            (collection,options) = (.local,[0,1])
         case "sushi":
-            (collection,options,badge) = (.local,[14,15],.plate)
+            (collection,options) = (.local,[14,15])
         case "ice cream","chocolate","confectionery":
-            (collection,options,badge) = (.local,[4,5],.cone)
+            (collection,options) = (.local,[4,5])
         case "bakery","pastry":
-            (collection,options,badge) = (.local,[2,3,5],.pastry)
+            (collection,options) = (.local,[2,3,5])
         case "bank":
-            (collection,options,badge) = (.hotels,[8,9,10,11],.bank)
+            (collection,options) = (.hotels,[8,9,10,11])
         case "copy center","stationery":
-            (collection,options,badge) = (.services,[0,1,3],.parcel)
+            (collection,options) = (.services,[0,1,3])
         case "pharmacy":
-            (collection,options,badge) = (.services,[4,5],.pharmacy)
+            (collection,options) = (.services,[4,5])
         case "market","supermarket":
-            (collection,options,badge) = (.services,[6,7],.parcel)
+            (collection,options) = (.services,[6,7])
         case "newsstand":
-            (collection,options,badge) = (.services,[8],.parcel)
+            (collection,options) = (.services,[8])
         case "books":
-            (collection,options,badge) = (.services,[9,14,15],.parcel)
+            (collection,options) = (.services,[9,14,15])
         case "mobile":
-            (collection,options,badge) = (.services,[10,11],.stars)
+            (collection,options) = (.services,[10,11])
         case "video","video rental":
-            (collection,options,badge) = (.merchants,[10,12],.stars)
+            (collection,options) = (.merchants,[10,12])
         case "electronics","camera":
-            (collection,options,badge) = (.merchants,[8,12,14],.stars)
+            (collection,options) = (.merchants,[8,12,14])
         case "beauty":
-            (collection,options,badge) = (.services,[12,13],.beauty)
+            (collection,options) = (.services,[12,13])
         case "cosmetics","hairdresser","florist":
-            (collection,options,badge) = (.merchants,[0,1,2,7],.beauty)
+            (collection,options) = (.merchants,[0,1,2,7])
         case "variety store","department store","shopping center","shop":
-            (collection,options,badge) = (.services,[2,14,15],.parcel)
+            (collection,options) = (.services,[2,14,15])
         case "jewelry","watches":
-            (collection,options,badge) = (.merchants,[3,5,6,11],.ring)
+            (collection,options) = (.merchants,[3,5,6,11])
         case "clothes","shoes","fabric","tailor":
-            (collection,options,badge) = (.merchants,[0,1,2,4,7,8,11],.hat)
+            (collection,options) = (.merchants,[0,1,2,4,7,8,11])
         default:
             switch shop?.kind ?? .retail {
             case .dining, .bakery:
-                (collection,options,badge) = (.restaurants,Array(0..<16),.plate)
+                (collection,options) = (.restaurants,Array(0..<16))
             case .hotel:
-                (collection,options,badge) = (.hotels,Array(0..<8),.key)
+                (collection,options) = (.hotels,Array(0..<8))
             case .services:
-                (collection,options,badge) = (.hotels,Array(12..<16),.stars)
+                (collection,options) = (.hotels,Array(12..<16))
             case .retail:
-                (collection,options,badge) = (.merchants,[4,7,8,9,10,11,12,13,14,15],.parcel)
+                (collection,options) = (.merchants,[4,7,8,9,10,11,12,13,14,15])
             }
         }
         // The ordinal covers every wall of the building, including side
@@ -338,29 +334,25 @@ struct ShopPrint: Equatable {
             return [blue,gold,red,blue,green,blue,red,black,blue,green,gold,black,black,red,blue,red][row]
         case .local:
             return [red,green,black,red,blue,red,black,green,green,blue,red,black,green,blue,red,green][row]
-        case .badges: return black
         }
     }
 
     // The packer extrudes four pixels around each face. Wall X increases
     // towards the viewer's left, so U runs backwards.
-    func uv(side: Bool) -> (Vec,Vec) {
-        let column = side ? Collection.badges : collection
-        let index = side ? badge.rawValue : row
-        let width = side ? 64 : 320
+    func uv() -> (Vec,Vec) {
         let sheet = Vec(2048,1024)
-        return (Vec(Float(8-width),56)/sheet,
-                Vec(Float(column.rawValue*320+width-4),Float(index*64+4))/sheet)
+        return (Vec(-312,56)/sheet,
+                Vec(Float(collection.rawValue*320+316),Float(row*64+4))/sheet)
     }
 }
 
 extension ElevationBuilder {
-    func printSign(_ art: ShopPrint,_ start: Vec,_ end: Vec,_ b: Float,_ t: Float,side: Bool = false) {
+    func printSign(_ art: ShopPrint,_ start: Vec,_ end: Vec,_ b: Float,_ t: Float) {
         let delta = simd_normalize(end-start)
         let normal = Point(delta.y,0,-delta.x)
         func point(_ p: Vec,_ y: Float) -> Point { [p.x,y,p.y] }
-        let (size,origin) = art.uv(side:side)
-        let light: SIMD4<Float> = side ? [0.78,0.66,0.66,0.78] : [1,0.84,0.84,1]
+        let (size,origin) = art.uv()
+        let light: SIMD4<Float> = [1,0.84,0.84,1]
         face(upper,CityMesh.shopPrint,point(start,b),point(start,t),point(end,t),point(end,b),
              normal,size,origin,light)
     }

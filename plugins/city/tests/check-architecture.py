@@ -129,14 +129,14 @@ for fit in catalog['facades']:
         assert fit['columns'] >= 2 and fit['rows'] >= 4, path
     check_grid(path)
 
-assets = set(originals) | {'panes','shop-signs','hotel-fascias','doors','rooms'}
+assets = set(originals) | {'panes','shop-signs','hotel-fascias','cinema-fascias','corner-fascias','doors','rooms'}
 packed = [entry['name'] for group in ('facades','panels','bays') for entry in catalog[group]]
 assert len(set(packed))==len(packed) and set(packed).isdisjoint(assets)
 assert {item['name'] for item in catalog['shared']} == assets
 for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
-expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','street-art.png','cinema-ink.png'}
+expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','street-art.png'}
 assert {p.name for p in folder.iterdir() if not p.name.startswith('.')} == expected, "Unexpected or missing architecture photos"
 with Image.open(folder/'street-art.png') as im:
     assert im.size == (1024,1024) and im.mode == 'RGBA'
@@ -153,12 +153,31 @@ with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()
 
-with Image.open(folder/'cinema-ink.png') as im:
-    assert im.size == (512,256) and im.mode == 'L'
-    for left,right in [(4,380),(388,508)]:
-        titles = [im.crop((left,y+8,right,y+36)) for y in range(0,256,64)]
-        assert all(title.getextrema()==(0,255) for title in titles)
-        assert len({title.tobytes() for title in titles})==4
+masters = kit/'art/marquees'
+for name,columns in [('cinema',1),('corner',6)]:
+    sheets = (masters/(name+'.txt')).read_text().splitlines()
+    assert len(sheets)==columns
+    across,width = (1,512) if columns==1 else (2,320)
+    prints = set()
+    with Image.open(folder/(name+'-fascias.jpg')) as atlas:
+        assert atlas.size == ((512,512) if columns==1 else (2048,1024))
+        for col,line in enumerate(sheets):
+            file,*marks = line.split()
+            edges = list(map(int,marks))
+            assert len(edges)==9 and edges[0]==0 and edges[-1]==1024
+            with Image.open(masters/file) as master:
+                assert master.size == (1536,1024)
+                w = master.width//across
+                for row in range(8*across):
+                    band,part = divmod(row,across)
+                    source = master.crop((part*w+2,edges[band]+2,(part+1)*w-2,edges[band+1]-2)).convert('RGB')
+                    x,y = col*width,row*64
+                    strip = atlas.crop((x+4,y+4,x+width-4,y+60))
+                    diff = ImageChops.difference(source.resize((96,12)),strip.resize((96,12)))
+                    assert max(ImageStat.Stat(diff).mean)<8, (file,row)
+                    assert max(ImageStat.Stat(strip).stddev)>15, (file,row)
+                    prints.add(md5(strip.tobytes()).digest())
+    assert len(prints)==columns*8*across
 
 with Image.open(kit/'art/hotel-fascias.png') as master, Image.open(folder/'hotel-fascias.jpg') as packed:
     assert master.size == (1536,1024) and packed.size == (512,512)
@@ -201,7 +220,7 @@ assert 'photo(image.fit.name,tilePixels:nil)' in source
 assert 'photo(panel.name,tilePixels:nil)' in source
 assert 'photo($0.name,tilePixels:nil)' in source
 assert 'ArchitectureCatalog.file(file)' in source
-for asset in set(originals) | {'panes','shop-signs','hotel-fascias'}:
+for asset in set(originals) | {'panes','shop-signs','hotel-fascias','cinema-fascias','corner-fascias'}:
     assert f'"{asset}"' in source, asset
 assert 'ArchitecturePhotos.building("doors.jpg")' in (plugin/'render/CityMaterials.swift').read_text()
 # Sky and contact shadows are effects, not architecture.

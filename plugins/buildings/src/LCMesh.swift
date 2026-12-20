@@ -112,9 +112,8 @@ struct CityMesh {
     static let blackAwning = weatheredPlaster+1
     static let marqueeRoof = blackAwning+1
     static let cinemaPrint = marqueeRoof+1
-    static let theatrePrint = cinemaPrint+1
-    static let litPrint = theatrePrint+1
-    static let fadedPrint = litPrint+1
+    static let cornerFascia = cinemaPrint+1
+    static let fadedPrint = cornerFascia+1
     static let hotelFascia = fadedPrint+1
     static let elevationStart = hotelFascia+1
     static let materialCount = elevationStart+PhotoElevation.catalog.count

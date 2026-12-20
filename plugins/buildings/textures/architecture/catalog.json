@@ -149,6 +149,8 @@
     {"name": "panes", "size": [512, 512], "quality": 95, "cells": 64},
     {"name": "rooms", "size": [512, 512], "cells": 32},
     {"name": "shop-signs", "size": [2048, 1024], "quality": 94, "cells": 112},
+    {"name": "cinema-fascias", "size": [512, 512], "quality": 94, "cells": 8},
+    {"name": "corner-fascias", "size": [2048, 1024], "quality": 94, "cells": 96},
     {"name": "hotel-fascias", "size": [512, 512], "quality": 94, "cells": 8}
   ],
   "choices": [
