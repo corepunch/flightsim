@@ -2,8 +2,8 @@
 
 Works in metres and linear RGB. Emitters and first-hit patches are indexed
 spatially, with bounded local transfer and independently sampled lightmap
-texels. Gives small fittings a centre light sample; box/rotated-box faces
-receive separate charts, including the broad floors and wall panels.
+texels. Boxes and drums receive separate face charts. Small fittings use
+a centre light sample.
 """
 from collections import defaultdict
 from dataclasses import dataclass
@@ -23,6 +23,7 @@ ZERO=(0.,0.,0.)
 CELL=5.
 GUTTER=2
 LIGHTMAP_RANGE=4.0
+DRUM_SIDES=24  # DepotDrumSides in BreachDepotMesh.h
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,22 @@ def box_faces(row):
     return [Face(add(c,n),u,v,normalize(n)) for n,u,v in zip(normal,u,v)]
 
 
+def drum_faces(row):
+    # Match the winding and emission order of DepotBatch drumAt:radius:height:.
+    _,_,x,low,z,high,radius=row
+    half=(high-low)*.5
+    faces=[]
+    for i in range(DRUM_SIDES):
+        angle=math.tau*(i+.5)/DRUM_SIDES
+        n=(math.cos(angle),0,-math.sin(angle))
+        p=add((x,low+half,z),scale(n,radius*math.cos(math.pi/DRUM_SIDES)))
+        faces.append(Face(p,ZERO,(0,half,0),n))
+    # A single sample per cap also works for the triangle fan's interior.
+    faces.append(Face((x,high,z),ZERO,ZERO,(0,1,0)))
+    faces.append(Face((x,low,z),ZERO,ZERO,(0,-1,0)))
+    return faces
+
+
 class Buckets:
     def __init__(self): self.cells=defaultdict(list)
     @staticmethod
@@ -81,10 +98,14 @@ class Buckets:
 
 
 class Visibility:
-    def __init__(self,boxes):
+    def __init__(self,boxes,drums=()):
         self.by_cell=defaultdict(list)
-        self.boxes=boxes
-        for i,(lo,hi) in enumerate(boxes):
+        self.boxes=list(boxes)
+        self.first_drum=len(self.boxes)
+        self.drums=list(drums)
+        for x,low,z,high,r in self.drums:
+            self.boxes.append(((x-r,low,z-r),(x+r,high,z+r)))
+        for i,(lo,hi) in enumerate(self.boxes):
             x,z=Buckets.cell(lo); X,Z=Buckets.cell(hi)
             for a in range(x,X+1):
                 for b in range(z,Z+1): self.by_cell[(a,b)].append(i)
@@ -110,7 +131,13 @@ class Visibility:
                             g=(lo[k]-a[k])*inv[k];h=(hi[k]-a[k])*inv[k]
                             t0=max(t0,min(g,h));t1=min(t1,max(g,h))
                             if t0>=t1: break
-                    else: return False
+                    else:
+                        if i<self.first_drum: return False
+                        # Closest point to the cylinder axis within the clipped ray.
+                        cx,_,cz,_,r=self.drums[i-self.first_drum]
+                        ox,oz=a[0]-cx,a[2]-cz
+                        t=max(t0,min(t1,-(ox*dx+oz*dz)/max(dx*dx+dz*dz,1e-12)))
+                        if (ox+t*dx)**2+(oz+t*dz)**2<r*r: return False
         return True
 
 
@@ -174,8 +201,10 @@ def rgb_profile(path,emission=False):
 
 
 def chart_size(face):
-    # Repeated high-frequency detail remains in the original color texture.
-    return tuple(min(94,max(2,math.ceil(2.7*math.hypot(*v)))) for v in (face.u,face.v))
+    # Resolve shadows on horizontal receivers without enlarging hidden undersides.
+    density=3.5 if face.normal[1]>.95 else 1.35
+    return tuple(min(94,max(2,math.ceil(2*density*math.hypot(*v)))) if any(v) else 1
+                 for v in (face.u,face.v))
 
 
 def major(row):
@@ -210,17 +239,18 @@ def bake(level,directory,materials):
         if i in level["liveOnly"]: continue
         rgb=tuple(srgb_linear(((color>>shift)&255)/255) for shift in (16,8,0))
         lights.add_light(((x,y,z),normalize(sub((tx,ty,tz),(x,y,z))),scale(rgb,power/35),radius,.48))
-    visibility=Visibility([(r[2:5],r[5:8]) for r in art if major(r)])
+    visibility=Visibility([(r[2:5],r[5:8]) for r in art if major(r)],
+                          [r[2:] for r in art if r[1]=="drum"])
     work=[]
     bats=[]
     patches=Buckets()
     for i,row in enumerate(art):
         material,shape,*r=row
         faces=box_faces(row) if shape in ("box","fit","slope","yawFit","deckTrim") else []
+        if shape=="drum": faces=drum_faces(row)
         bats.append([None]*(len(faces) or 1))
         if not faces:
             sample=(r[0],r[1],r[2])
-            if shape=="drum": sample=(r[0],r[3],r[2])
             if shape=="pipe": sample=scale(add(r[:3],r[3:6]),.5)
             if shape=="screen":
                 normal=((0,0,1),(1,0,0),(0,0,-1),(-1,0,0))[r[5]]
@@ -256,11 +286,15 @@ def bake(level,directory,materials):
                 direct_energy+=sum(d); bounce_energy+=sum(b);texels+=1
                 # Linear RGB, with headroom above unit intensity for overlapping
                 # fixtures. Low ambient light keeps occluded deck seams visible.
-                rgb=tuple(round(255*min(1,(.20+q)/LIGHTMAP_RANGE)) for q in add(d,b))
+                rgb=tuple(round(255*min(1,(.085+q)/LIGHTMAP_RANGE)) for q in add(d,b))
                 for dy in (range(-GUTTER,1) if j==0 else range(0,GUTTER+1) if j==h-1 else (0,)):
                     for dx in (range(-GUTTER,1) if u==0 else range(0,GUTTER+1) if u==w-1 else (0,)):
                         dst[x+u+dx,y+j+dy]=rgb
-        bats[i][k]=[(x+.5)/width,(y+.5)/height,(x+w-.5)/width,(y+h-.5)/height]
+        # Samples sit at texel centres, so the face spans the outer edges.
+        # Keep constant axes pinned to their sole sample, including drum caps.
+        du=.5 if w==1 else 0
+        dv=.5 if h==1 else 0
+        bats[i][k]=[(x+du)/width,(y+dv)/height,(x+w-du)/width,(y+h-dv)/height]
     atlas.save(directory/"cold-return-lightmap.png")
     level["radiosity"]={"version":1,"range":LIGHTMAP_RANGE,"atlas":"cold-return-lightmap.png","charts":bats,"size":[width,height],
                         "directMean":direct_energy/(3*texels),"bounceMean":bounce_energy/(3*texels),

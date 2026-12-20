@@ -47,10 +47,13 @@ with `--breach-study <directory>`. The simulator uses Application Support
 and the iPhone uses Library for the Andromeda-v1 directory.
 `initWithColdReturnMap:storage:` loads the deck and grid together. Invalid
 data leaves the board unavailable. Both decks use the same tactical rules.
-[Cold Return](tools/cold_return.py) places downlights over each bay and
+[Cold Return](tools/cold_return.py) aims angled downlights across each bay and
 uses the Andromeda emission maps for guide lights, gates and the lift.
 The [baker](tools/cold_return_radiosity.py) stores linear light in the atlas
-and records its range in the map. [BreachBakedSurfaceShader](cgame/BreachEffectLight.m)
+and records its range in the map. Drums cast cylindrical shadows and use
+one chart per side followed by the top and bottom caps in
+[mesh order](cgame/BreachDepotMesh.m). Older single-sample drums still load.
+[BreachBakedSurfaceShader](cgame/BreachEffectLight.m)
 restores that range before adding the current shot pulse.
 [BreachDepot](cgame/BreachDepot.m) lights units separately.
 [BreachActorShadow](cgame/BreachActorShadow.m) shares the animated bones

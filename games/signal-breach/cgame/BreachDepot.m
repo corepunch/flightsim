@@ -413,7 +413,11 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         const BOOL deckTrim=[shape isEqualToString:@"deckTrim"];
         BOOL faces=deckTrim || [@[@"box",@"fit",@"slope",@"yawFit"] containsObject:shape];
         id faceCharts=charts[i];
-        if (![faceCharts isKindOfClass:NSArray.class] || [faceCharts count]!=(faces ? 6 : 1)) return NO;
+        if (![faceCharts isKindOfClass:NSArray.class]) return NO;
+        // Previously staged drums share one constant sample across the mesh.
+        NSUInteger chartCount=faces ? 6 : 1;
+        if ([shape isEqualToString:@"drum"] && [faceCharts count]!=1) chartCount=DepotDrumSides+2;
+        if ([faceCharts count]!=chartCount) return NO;
         for (id c in faceCharts) {
             float uv[4];
             if (!StudyNumbers(c,0,4,uv) || uv[0]<0 || uv[1]<0 || uv[2]>1 || uv[3]>1 ||

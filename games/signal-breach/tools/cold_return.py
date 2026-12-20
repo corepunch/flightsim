@@ -459,8 +459,8 @@ def expand(plan):
         if not 0<=index<len(turn_spans):
             raise ValueError(f"Unknown switchback for {island['name']}")
         equipment_island(island,[turn_spans[index]])
-    # The cutaway ceiling is outside the camera view. Space its downlights
-    # by bay so bulkheads interrupt the pools and the switchbacks stay lit.
+    # Aim from the far left of each bay cell. The oblique key throws shadows
+    # across the deck and leaves room between pools for the coloured fixtures.
     for left,far,right,near in level["deck"]:
         nx=max(1,round((right-left)/6))
         nz=max(1,round((near-far)/6))
@@ -468,8 +468,10 @@ def expand(plan):
             for j in range(nz):
                 x=left+(i+.5)*(right-left)/nx
                 z=far+(j+.5)*(near-far)/nz
-                level["emitters"].append({"material":mats["workLamp"],"at":[x,4.5,z],
-                                          "normal":[0,-1,0],"watts":224,"range":8.5,"cone":.48})
+                dx=.28*(right-left)/nx
+                dz=.15*(near-far)/nz
+                level["emitters"].append({"material":mats["workLamp"],"at":[x-dx,5.6,z-dz],
+                                          "normal":[dx,-5.6,dz],"watts":142,"range":9.5,"cone":.78})
     return level
 
 

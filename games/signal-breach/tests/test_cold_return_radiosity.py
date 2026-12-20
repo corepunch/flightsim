@@ -10,9 +10,49 @@ from PIL import Image
 GAME=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/"tools"))
 import cold_return_radiosity as gi
+import cold_return
 
 
 class ColdReturnRadiosity(unittest.TestCase):
+    def test_work_lights_leave_room_for_local_colour_between_pools(self):
+        level=cold_return.load()
+        lamps=[e for e in level["emitters"] if e["material"]=="andromeda-lamp/work"]
+        lights=[(e["at"],gi.normalize(e["normal"]),gi.scale(gi.normalize((1,1,1)),e["watts"]),
+                 e["range"],e["cone"]) for e in lamps]
+        empty=gi.Visibility([])
+        def direct(x,z):
+            return gi.point_irradiance((x,0,z),(0,1,0),lights,empty)[0]
+        # Sample across the two widest bays without depending on lamp spacing.
+        for left,far,right,near in sorted(level["deck"],key=lambda r:r[2]-r[0])[-2:]:
+            with self.subTest(bay=left):
+                samples=[direct(left+(right-left)*i/40,(far+near)/2) for i in range(1,40)]
+                self.assertGreater(max(samples),.5)
+                self.assertLess(max(samples),1.6)
+                self.assertLess(min(samples),max(samples)*.45)
+
+    def test_drum_sides_caps_and_cast_shadow(self):
+        # A ray through the corner of the bounding square misses the cylinder.
+        drum=[0,0,0,1,.6]
+        visibility=gi.Visibility([], [drum])
+        self.assertFalse(visibility.clear((0,-.1,0),(0,2,0)))
+        self.assertTrue(visibility.clear((.5,-.1,.5),(.5,2,.5)))
+        self.assertTrue(visibility.clear((-1,1.1,0),(1,1.1,0)))
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)
+            Image.new("RGB",(4,4),"white").save(out/"tile.png")
+            level={"art":[["plate","box",-2,-.25,-1,2,0,1],["plate","drum",*drum]],
+                   "emitters":[],"liveOnly":[],"spots":[[1.6,2,0,0,0,0,0xffffff,900,6]]}
+            baked=gi.bake(level,out,{"plate":"tile.png"})
+            floor,sides=baked["charts"]
+            self.assertEqual(len(sides),gi.DRUM_SIDES+2)
+            with Image.open(out/baked["atlas"]) as atlas:
+                def sample(chart,s=.5):
+                    u,v,U,V=chart
+                    return atlas.getpixel((int(atlas.width*(u+s*(U-u))),int(atlas.height*(v+V)/2)))[0]
+                self.assertGreater(sample(sides[0]),sample(sides[gi.DRUM_SIDES//2]))
+                self.assertGreater(sample(sides[-2]),sample(sides[-1]))
+                self.assertGreater(sample(floor[2],.75),sample(floor[2],.25)*3)
+
     def test_light_index_preserves_overlapping_pools_across_cell_boundaries(self):
         lights=[((x,3,0),(0,-1,0),(100,80,40),9,.3) for x in (-5.1,1.5,6)]
         index=gi.Buckets()

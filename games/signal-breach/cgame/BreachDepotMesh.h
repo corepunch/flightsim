@@ -3,6 +3,7 @@
 
 // Level art is authored in metres. The secondary channel samples a narrow wear strip.
 enum { DepotTexelsPerMeter = 64, DepotTilePixels = 256, DepotWearPixels = 16 };
+enum { DepotDrumSides = 24 };
 
 typedef struct { simd_float3 points[3]; } DepotQuadratic;
 simd_float3 DepotCurvePoint(DepotQuadratic curve, float t);
@@ -15,7 +16,7 @@ DepotQuadratic DepotCurveMoved(DepotQuadratic curve, simd_float3 offset);
 @property(nonatomic, copy) void (^recordPatch)(NSArray *rows);
 - (void)finishSolid;
 // Optional per-primitive lightmap charts. Each row is {u0,v0,u1,v1};
-// a single chart is a constant sample for pipes, drums and inserts.
+// drums use one per side then two caps. A single chart is a constant sample.
 @property(nonatomic,copy) NSArray<NSArray<NSNumber *> *> *bakedCharts;
 // Optional top-face strip chart {axis (0=X, 1=Z), tileLength, crossOrigin, crossWidth}.
 @property(nonatomic) simd_float4 deckTrimChart;

@@ -204,7 +204,7 @@ static simd_float2 ChartCorner(simd_float4 chart, int i) {
     }
 }
 - (void)drumAt:(simd_float3)p radius:(float)r height:(float)h {
-    enum { sides=24 };
+    enum { sides=DepotDrumSides };
     simd_float3 bottom[sides], top[sides], underside[sides];
     for (int i=0; i<sides; i++) {
         const float angle = 2*M_PI*i/sides;
