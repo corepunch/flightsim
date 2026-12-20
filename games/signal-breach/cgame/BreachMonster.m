@@ -12,10 +12,10 @@
     return self;
 }
 
-- (SCNNode *)attachRig:(SCNNode *)templateNode {
+- (void)attachRig:(SCNNode *)templateNode bodyNamed:(NSString *)name {
     SCNNode *rig = BreachCloneRig(templateNode);
-    [_node addChildNode:rig];
-    return rig;
+    if (rig) [_node addChildNode:rig];
+    _body = [rig childNodeWithName:name recursively:YES];
 }
 
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {

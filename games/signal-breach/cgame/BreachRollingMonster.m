@@ -43,7 +43,6 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
 @end
 
 @implementation BreachRollingMonster {
-    SCNNode *_shell;
     NSData *_shellVertices;
     float _supportHeight;
     simd_float3 _lastPosition;
@@ -53,8 +52,7 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
 
 - (instancetype)initWithName:(NSString *)name art:(BreachRollingArt *)art radius:(float)radius {
     if ((self = [super initWithName:name radius:radius])) {
-        SCNNode *model = [self attachRig:art.templateNode];
-        _shell = [model childNodeWithName:@"Body" recursively:YES];
+        [self attachRig:art.templateNode bodyNamed:@"Body"];
         _shellVertices = art.shellVertices;
     }
     return self;
@@ -88,8 +86,8 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
     _lastPosition = at;
     _supportHeight = [self supportHeight];
     [super poseX:x z:z angle:angle moving:moving attack:attack dt:dt];
-    _shell.simdOrientation = simd_mul(simd_inverse(facing), _spin);
-    _shell.simdPosition = Up * _supportHeight;
+    self.body.simdOrientation = simd_mul(simd_inverse(facing), _spin);
+    self.body.simdPosition = Up * _supportHeight;
 }
 @end
 

@@ -107,7 +107,13 @@ cost used by `BreachTacticsMove`. The squad must pass the checkpoints in
 order and finish a move on the lift. The corporal must survive.
 `BreachTacticsAttack` resolves a confirmed shot after the
 [shot camera](game/BreachTacticsShot.h) reaches its firing position.
-`BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback.
+Both sides hit automatically within two cells. Each additional cell costs
+10 percentage points of accuracy. A miss still spends AP. Cover reduces
+damage on a hit. Only committed shots advance the game's random seed.
+`BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback,
+including zero-damage misses. [BreachTacticsMode](cgame/BreachTacticsMode.m)
+flies a tracer from the muzzle or robot body, then applies the visible HP
+change and reaction on arrival. Misses continue past the target.
 
 Run `make -f tools/UnitChecks.mk check-breach-tactics` for the
 [rules and gesture checks](tests/BreachTacticsTests.c).

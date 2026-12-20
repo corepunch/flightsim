@@ -236,7 +236,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     NSMutableArray<SCNNode *> *_apBadges;
     NSUInteger _visibleAPBadges;
     BreachActorShadow *_carriers[BreachTacticsMaxUnits];
-    SCNNode *_flash,*_impact;
+    SCNNode *_tracer,*_impact;
+    BreachBullet _bullet;
+    int _bulletTarget, _bulletDamage;
     BreachEffectLight _pulseLight;
     float _impactTime;
     RefCamera _shownCamera;
@@ -252,7 +254,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     BreachSpiderArt *_titan;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
     simd_float3 _drawAt[BreachTacticsMaxUnits];
-    float _yaw[BreachTacticsMaxUnits], _attackTime, _flashTime;
+    float _yaw[BreachTacticsMaxUnits], _attackTime;
     BreachTacticsEnemyAction _enemyActions[BreachTacticsMaxUnits];
     int _enemyCount, _enemyIndex, _shownHP[BreachTacticsMaxUnits];
     int _selected,_target,_moving,_attacker,_cursor,_count;
@@ -437,8 +439,9 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 }
 - (void)reset {
     BreachTacticsInit(&_game,&_map);
-    _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=_flashTime=0;
-    [_flash removeFromParentNode]; _flash=nil;
+    _game.shotSeed=arc4random();
+    _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=0;
+    [_tracer removeFromParentNode]; _tracer=nil;
     [_impact removeFromParentNode]; _impact=nil; _impactTime=0;
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
@@ -519,7 +522,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     if (_order==TacticsPulse && _target>=0) [self mark:_game.units[_target].cell material:_targetMark];
     [self sizeAPBadges];
 }
-- (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0 || _shot.clock.phase!=BreachShotIdle; }
+- (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0 || _tracer || _shot.clock.phase!=BreachShotIdle; }
 - (void)layout {
     CGSize size=_hud.size;
     if (size.width<1 || size.height<1) return;
@@ -665,16 +668,17 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)updateHUD {
     if (!_refreshHUD) return;
     _refreshHUD=NO;
-    BOOL over=_game.status!=BreachTacticsPlaying, busy=[self busy];
-    NSString *status = !_available ? L10n(@"tactics.missing") : _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
-                        _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
+    BOOL busy=[self busy], over=!busy && _game.status!=BreachTacticsPlaying;
+    NSString *status = !_available ? L10n(@"tactics.missing") : over && _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
+                        over && _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
         _notice ?: (_selected<0 ? L10n(@"tactics.select") :
         _selected==_map.corporal ?
-        L10nFormat(@"tactics.corporal",_game.turn,_game.units[_selected].ap,_game.units[_selected].hp) :
-        L10nFormat(@"tactics.readout",_game.turn,_selected+1,_game.units[_selected].ap,_game.units[_selected].hp));
+        L10nFormat(@"tactics.corporal",_game.turn,_game.units[_selected].ap,_shownHP[_selected]) :
+        L10nFormat(@"tactics.readout",_game.turn,_selected+1,_game.units[_selected].ap,_shownHP[_selected]));
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_available && _target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
-    NSString *action=L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,damage);
+    int chance=damage ? BreachTacticsHitChance(_game.units[_selected].cell,_game.units[_target].cell) : 0;
+    NSString *action=L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
     [_hud show:@{@"status":status,@"action":action,@"showOrder":@(!over&&_order==TacticsPulse),
                  @"playing":@(_available&&!over),@"finished":@(_available&&over),@"ready":@(!busy)}];
 }
@@ -850,21 +854,42 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
     [self highlight]; [self updateHUD];
 }
-- (void)pulseFrom:(int)attacker to:(int)target {
-    id<BreachActorView> view=_actors[attacker];
-    SCNNode *muzzle=[view isKindOfClass:BreachActor.class] ? ((BreachActor *)view).muzzle : nil;
-    simd_float3 start=muzzle ? muzzle.simdWorldPosition :
-        _drawAt[attacker]+(simd_float3){0,_game.units[attacker].enemy?.47:1.05,0};
-    simd_float3 end=_drawAt[target]+(simd_float3){0,.44,0}, delta=end-start;
-    if (simd_length_squared(delta)<.01f) return;
-    SCNCylinder *line=[SCNCylinder cylinderWithRadius:.038 height:simd_length(delta)];
-    line.firstMaterial=Highlight(_game.units[attacker].enemy?0xf9a66c:0xa6ecff);
-    [_flash removeFromParentNode]; _flash=[SCNNode nodeWithGeometry:line]; _flashTime=.19f;
-    _flash.simdPosition=(start+end)*.5f;
-    _flash.simdOrientation=simd_quaternion((simd_float3){0,1,0},simd_normalize(delta));
-    [_board addChildNode:_flash];
-    _pulseLight=(BreachEffectLight){.position=end, .color=BreachLightRGB(_game.units[attacker].enemy?0xf9a66c:0xa6ecff),
-                                    .radius=3.2f, .energy=1.5f};
+// MARK: - Shot playback
+
+- (simd_float3)aimPoint:(int)unit {
+    if (_game.units[unit].enemy) {
+        SCNNode *body=((BreachMonster *)_actors[unit]).body;
+        if (body) return [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:body];
+    }
+    return _drawAt[unit]+(simd_float3){0,_game.units[unit].enemy?.44f:1.16f,0};
+}
+- (void)fireFrom:(int)attacker to:(int)target damage:(int)damage {
+    const BOOL enemy=_game.units[attacker].enemy;
+    SCNNode *muzzle=enemy ? nil : ((BreachActor *)_actors[attacker]).muzzle;
+    simd_float3 origin=muzzle ? [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:muzzle] :
+                               [self aimPoint:attacker];
+    const float miss=damage ? 0 : (arc4random_uniform(2) ? .9f : -.9f);
+    _bullet=BreachBulletLaunch(origin,[self aimPoint:target],miss);
+    _bulletTarget=target;
+    _bulletDamage=damage;
+
+    const uint32_t color=enemy ? 0xff9a52 : 0x78e4ff;
+    SCNCapsule *round=[SCNCapsule capsuleWithCapRadius:.055f height:.20f];
+    round.radialSegmentCount=8;
+    round.firstMaterial=Highlight(enemy ? 0xffedc4 : 0xe4faff);
+    _tracer=[SCNNode nodeWithGeometry:round];
+    _tracer.castsShadow=NO;
+    _tracer.simdPosition=origin;
+    _tracer.simdOrientation=simd_quaternion((simd_float3){0,1,0},simd_normalize(_bullet.travel));
+    SCNCone *tail=[SCNCone coneWithTopRadius:.048f bottomRadius:0 height:.35f];
+    tail.radialSegmentCount=8;
+    tail.firstMaterial=Highlight(color);
+    SCNNode *streak=[SCNNode nodeWithGeometry:tail];
+    streak.castsShadow=NO;
+    streak.simdPosition=(simd_float3){0,-.23f,0};
+    [_tracer addChildNode:streak];
+    [_board addChildNode:_tracer];
+    _pulseLight=(BreachEffectLight){.position=origin,.color=BreachLightRGB(color),.radius=3.2f,.energy=1.5f};
 }
 - (void)showHitOn:(int)unit health:(int)health {
     if (health >= _shownHP[unit]) return;
@@ -875,6 +900,29 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     id<BreachActorView> view=_actors[unit];
     if ([view isKindOfClass:BreachActor.class]) [(BreachActor *)view reactToHit:health==0];
     _refreshHUD=YES;
+}
+- (void)advanceBullet:(float)dt {
+    if (!_tracer) return;
+    simd_float3 position;
+    const bool arrived=BreachBulletAdvance(&_bullet,dt,&position);
+    _tracer.simdPosition=position;
+    _pulseLight.position=position;
+    if (!arrived) return;
+    [_tracer removeFromParentNode]; _tracer=nil;
+    if (!_bulletDamage) return;
+
+    [self showHitOn:_bulletTarget health:MAX(0,_shownHP[_bulletTarget]-_bulletDamage)];
+    // Put the spark on the near side of the body so it remains visible.
+    _pulseLight.position=position-simd_normalize(_bullet.travel)*.22f;
+    [_impact removeFromParentNode];
+    SCNSphere *spark=[SCNSphere sphereWithRadius:.14f];
+    spark.segmentCount=10;
+    spark.firstMaterial=Highlight(_game.units[_bulletTarget].enemy ? 0xe4faff : 0xffedc4);
+    _impact=[SCNNode nodeWithGeometry:spark];
+    _impact.castsShadow=NO;
+    _impact.simdPosition=_pulseLight.position;
+    [_board addChildNode:_impact];
+    _impactTime=.20f;
 }
 // The depot holds only scenery, so units and HUD markers never obstruct a
 // camera candidate. Try both shoulders and a shorter arm in cramped rooms.
@@ -890,7 +938,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (simd_length_squared(horizontal)<.01f) return board;
     const simd_float3 forward=simd_normalize(horizontal);
     const simd_float3 right=simd_cross(forward,up);
-    const simd_float3 shoulder=shooter+up*1.52f, hit=victim+up*.44f;
+    const simd_float3 shoulder=shooter+up*1.52f, hit=[self aimPoint:target];
     const float reach[]={1.75f,1.10f,.70f};
     for (NSUInteger i=0;i<sizeof reach/sizeof *reach;++i) {
         for (int side=1;side>=-1;side-=2) {
@@ -937,17 +985,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     BreachActor *marine=(BreachActor *)_actors[attacker];
     _attacker=attacker; _attackTime=(float)marine.shotDuration;
     [marine poseX:_drawAt[attacker].x z:_drawAt[attacker].z angle:_yaw[attacker] moving:NO attack:YES dt:0];
-    [self pulseFrom:attacker to:target];
-    [self showHitOn:target health:_game.units[target].hp];
-    [_impact removeFromParentNode];
-    SCNSphere *spark=[SCNSphere sphereWithRadius:.12f];
-    spark.segmentCount=10;
-    spark.firstMaterial=Highlight(0xe4faff);
-    _impact=[SCNNode nodeWithGeometry:spark];
-    _impact.castsShadow=NO;
-    _impact.simdPosition=_drawAt[target]+(simd_float3){0,.44,0};
-    [_board addChildNode:_impact];
-    _impactTime=.28f;
+    [self fireFrom:attacker to:target damage:_shownHP[target]-_game.units[target].hp];
     _refreshHUD=YES;
 }
 - (void)command:(NSString *)action {
@@ -1003,12 +1041,10 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
     BOOL wasBusy=[self busy];
     _attackTime=fmaxf(0,_attackTime-dt);
-    _flashTime=fmaxf(0,_flashTime-dt);
-    _flash.opacity=fminf(1,_flashTime*11);
     _impactTime=fmaxf(0,_impactTime-dt);
     _impact.opacity=fminf(1,_impactTime*8);
     if (_impactTime==0 && _impact) { [_impact removeFromParentNode]; _impact=nil; }
-    if (_flashTime==0 && _flash) { [_flash removeFromParentNode]; _flash=nil; }
+    [self advanceBullet:dt];
     if (_attackTime==0) _attacker=-1;
     for (int i=0;i<_game.unitCount;i++) {
         BOOL alive=_shownHP[i]>0, moving=NO;
@@ -1070,15 +1106,14 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         if (alive || falling) [actor poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
                               moving:moving attack:i==_attacker dt:dt];
     }
-    if (_enemyIndex<_enemyCount && _attackTime==0) {
+    if (_enemyIndex<_enemyCount && _attackTime==0 && !_tracer) {
         BreachTacticsEnemyAction *enemy=&_enemyActions[_enemyIndex];
         if (_cursor>=enemy->pathCount) {
             if (enemy->target>=0) {
                 _attacker=enemy->unit; _attackTime=.31;
                 simd_float3 d=_drawAt[enemy->target]-_drawAt[enemy->unit];
                 _yaw[enemy->unit]=atan2f(d.x,d.z);
-                [self pulseFrom:enemy->unit to:enemy->target];
-                [self showHitOn:enemy->target health:MAX(0,_shownHP[enemy->target]-enemy->damage)];
+                [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage];
                 enemy->target=-1;
             } else { ++_enemyIndex; _cursor=0; _refreshHUD=YES; }
         }
@@ -1095,7 +1130,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
     if (_depot.usesStudyLighting) {
         BreachEffectLight pulse=_pulseLight;
-        float envelope=_flashTime/.19f;
+        float envelope=_tracer ? 1 : _impact.opacity;
         pulse.energy*=envelope*envelope;
         [_depot updateEffectLight:pulse
                             camera:_shownCamera.origin orientation:_shownCamera.orientation];

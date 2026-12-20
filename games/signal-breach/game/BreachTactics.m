@@ -212,19 +212,30 @@ bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int target
     return BreachTacticsAttackDamage(game,unitIndex,targetIndex)>0;
 }
 
-static bool Attack(BreachTactics *game, int unitIndex, int targetIndex) {
-    const int damage=AttackDamage(game,unitIndex,targetIndex);
-    if (!damage) return false;
+int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to) {
+    const int distance=Distance(from,to);
+    return distance>BreachTacticsRange ? 0 : distance<=2 ? 100 : 100-10*(distance-2);
+}
+
+static int Fire(BreachTactics *game, int unitIndex, int targetIndex, int damage) {
+    BreachTacticsUnit *shooter=&game->units[unitIndex];
     BreachTacticsUnit *target=&game->units[targetIndex];
+    shooter->ap-=BreachTacticsAttackCost;
+    // Draw once per committed shot, independent of animation and AI previews.
+    game->shotSeed=game->shotSeed*1664525u+1013904223u;
+    const int roll=(int)(((uint64_t)game->shotSeed*100)>>32);
+    if (roll>=BreachTacticsHitChance(shooter->cell,target->cell)) return 0;
     target->hp=target->hp>damage?target->hp-damage:0;
     if (!target->hp) target->ap=0;
-    game->units[unitIndex].ap-=BreachTacticsAttackCost;
     Evaluate(game);
-    return true;
+    return damage;
 }
 
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex) {
-    return BreachTacticsCanAttack(game,unitIndex,targetIndex) && Attack(game,unitIndex,targetIndex);
+    const int damage=BreachTacticsAttackDamage(game,unitIndex,targetIndex);
+    if (!damage) return false;
+    Fire(game,unitIndex,targetIndex,damage);
+    return true;
 }
 
 static int EnemyTarget(const BreachTactics *game, int enemy) {
@@ -273,10 +284,9 @@ int BreachTacticsResolveTurn(BreachTactics *game, BreachTacticsEnemyAction out[B
         if (target<0) { EnemyMove(game,i,&action); target=EnemyTarget(game,i); }
         if (target>=0) {
             action.target=target;
-            action.damage=AttackDamage(game,i,target);
-            Attack(game,i,target);
+            action.damage=Fire(game,i,target,AttackDamage(game,i,target));
         }
-        if (action.pathCount || action.damage) {
+        if (action.pathCount || action.target>=0) {
             if (out) out[count]=action;
             ++count;
         }

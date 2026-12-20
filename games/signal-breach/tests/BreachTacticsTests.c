@@ -413,6 +413,54 @@ static void Footsteps(void) {
     assert(!BreachFootstepAdvance(&phase,NAN,.25f));
 }
 
+static void ShotOutcomes(void) {
+    const BreachTacticsMap map={
+        .width=6,.height=2,.levels=1,.tiles="......E.....",.exit={0,1,0},
+        .starts={{{0,0,0},5,6,false},{{5,0,0},3,0,true}},.unitCount=2,
+    };
+    BreachTactics initial;
+    assert(BreachTacticsInit(&initial,&map));
+    for (int distance=1; distance<=5; ++distance) {
+        const int expected[]={0,100,100,90,80,70};
+        BreachTacticsCell a=map.starts[0].cell, b={distance,0,0};
+        assert(BreachTacticsHitChance(a,b)==expected[distance]);
+        assert(BreachTacticsHitChance(b,a)==expected[distance]);
+    }
+    // Same line of fire, with rolls on either side of the hit threshold.
+    for (int miss=0; miss<=1; ++miss) {
+        BreachTactics marine=initial, robot=initial;
+        const uint32_t seed=miss ? 1800 : 0;
+        marine.shotSeed=robot.shotSeed=seed;
+        const int damage=miss ? 0 : 2;
+        assert(BreachTacticsAttackDamage(&marine,0,1)==2);
+        assert(!BreachTacticsAttack(&marine,0,0) && marine.shotSeed==seed);
+        assert(BreachTacticsAttack(&marine,0,1));
+        assert(marine.units[0].ap==6-BreachTacticsAttackCost && marine.units[1].hp==3-damage);
+        BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
+        assert(BreachTacticsResolveTurn(&robot,events)==1);
+        assert(events[0].pathCount==0 && events[0].target==0 && events[0].damage==damage);
+        assert(robot.units[0].hp==5-damage && robot.shotSeed==marine.shotSeed);
+    }
+}
+
+static void BulletFlight(void) {
+    const simd_float3 origin={2,1.4f,3}, target={2,.5f,9};
+    simd_float3 position;
+    BreachBullet hit=BreachBulletLaunch(origin,target,0);
+    assert(!BreachBulletAdvance(&hit,0,&position) && simd_distance(position,origin)<.001f);
+    assert(!BreachBulletAdvance(&hit,hit.duration*.5f,&position));
+    assert(simd_distance(position,(origin+target)*.5f)<.001f);
+    assert(BreachBulletAdvance(&hit,1,&position) && simd_distance(position,target)<.001f);
+    assert(!BreachBulletAdvance(&hit,1,&position));
+    for (int side=-1; side<=1; side+=2) {
+        BreachBullet miss=BreachBulletLaunch(origin,target,side*.9f);
+        const float pass=(target.z-origin.z)/miss.travel.z;
+        assert(!BreachBulletAdvance(&miss,pass*miss.duration,&position));
+        assert(fabsf(position.z-target.z)<.001f && (target.x-position.x)*side>.85f);
+        assert(BreachBulletAdvance(&miss,1,&position) && position.z>target.z+1);
+    }
+}
+
 static void ShotCamera(void) {
     BreachShotClock shot={.phase=BreachShotApproach,.hold=.6f};
     BreachShotFrame frame=BreachShotAdvance(&shot,0);
@@ -546,6 +594,8 @@ int main(void) {
     InertialMapPan();
     HoldToMove();
     HoldToShoot();
+    ShotOutcomes();
+    BulletFlight();
     ShotCamera();
     puts("BreachTactics: path/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, move and shot holds, shot camera and all end states passed");
     return 0;

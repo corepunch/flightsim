@@ -51,6 +51,7 @@ typedef struct {
     const BreachTacticsMap *map;
     BreachTacticsUnit units[BreachTacticsMaxUnits];
     int unitCount, turn, destinationIndex;
+    uint32_t shotSeed; // Copied with the game so previews and playback never reroll shots.
     BreachTacticsStatus status;
     BreachTacticsCell exit;
 } BreachTactics;
@@ -76,10 +77,13 @@ static inline int BreachTacticsAPAfterMove(const BreachTactics *game, int unitIn
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);
+// For a legal shot, preview its accuracy in percent and damage on a hit.
+int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to);
 int BreachTacticsAttackDamage(const BreachTactics *game, int unitIndex, int targetIndex);
+// A miss still fires and spends AP. Only an illegal order returns false.
 bool BreachTacticsAttack(BreachTactics *game, int unitIndex, int targetIndex);
 typedef struct {
-    int unit, target, damage, pathCount; // No shot when target is -1.
+    int unit, target, damage, pathCount; // target -1 means no shot. Zero damage with a target means a miss.
     BreachTacticsCell path[BreachTacticsEnemyAP];
 } BreachTacticsEnemyAction;
 
