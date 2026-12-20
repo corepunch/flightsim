@@ -1,5 +1,6 @@
 #import "Harbor.h"
 #import <ImageIO/ImageIO.h>
+#import "../../../plugins/buildings/src/LCBuilding.h"
 
 static NSString *const AmbientShader =
 @"#pragma body\n"
@@ -596,33 +597,27 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
 }
 
 static SCNMaterialProperty *RoadGrain(NSURL *directory) {
-    NSBundle *bundle = NSBundle.mainBundle;
-    NSURL *resources = bundle.resourceURL;
+    NSString *name = @"concrete_wall_006.jpg";
     NSURL *data = directory.URLByDeletingLastPathComponent;
-    NSURL *repo = data.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
-    NSURL *cwd = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
-    NSArray *folders = @[data,resources ?: data,repo,cwd];
-    NSArray *paths = @[@"concrete_wall_006.jpg",
-                       @"textures/concrete_wall_006.jpg",
-                       @"plugins/buildings/textures/concrete_wall_006.jpg"];
-    for (NSURL *folder in folders) {
-        for (NSString *path in paths) {
-            NSURL *url = [folder URLByAppendingPathComponent:path];
-            if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) continue;
-            CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
-            if (!source) continue;
-            NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-                                       (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@256};
-            CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
-            CFRelease(source);
-            if (image) {
-                size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
-                SCNMaterialProperty *map = Map(CFBridgingRelease(image));
-                map.wrapS = map.wrapT = SCNWrapModeRepeat;
-                map.contentsTransform = SCNMatrix4MakeScale(128.f/width,128.f/height,1);
-                map.maxAnisotropy = 8;
-                return map;
-            }
+    // A vehicle pack may override the shared material.
+    NSArray *candidates = @[[data URLByAppendingPathComponent:name],
+                            [data URLByAppendingPathComponent:[@"textures" stringByAppendingPathComponent:name]],
+                            LCBuildingTextureFile(name)];
+    for (NSURL *url in candidates) {
+        if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) continue;
+        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+        if (!source) continue;
+        NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                                   (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@256};
+        CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+        CFRelease(source);
+        if (image) {
+            size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+            SCNMaterialProperty *map = Map(CFBridgingRelease(image));
+            map.wrapS = map.wrapT = SCNWrapModeRepeat;
+            map.contentsTransform = SCNMatrix4MakeScale(128.f/width,128.f/height,1);
+            map.maxAnisotropy = 8;
+            return map;
         }
     }
     return nil;
