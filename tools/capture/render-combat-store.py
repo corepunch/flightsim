@@ -386,10 +386,6 @@ def main():
     unknown = set(selected) - still_copy.keys()
     if unknown:
         parser.error(f"Unknown storefront locales: {', '.join(sorted(unknown))}")
-    if args.locale == "all":
-        supported = {path.stem for path in (ROOT / "fastlane/storefront/ios").glob("*.json")}
-        if supported != still_copy.keys():
-            parser.error("Screenshot translations must match the supported App Store locales")
     if not args.screenshots_only and args.locale not in video_copy:
         parser.error("Use --screenshots-only for locales without a video edit")
     output = args.output.resolve()

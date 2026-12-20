@@ -25,14 +25,8 @@ games/*/Art/kit/*.blend
 xcuserdata/
 *.xcuserstate
 
-# Fastlane dependencies, account credentials and generated reports.
-.bundle/
-vendor/bundle/
-fastlane/private/
-fastlane/report.xml
-fastlane/README.md
-fastlane/Preview.html
+# App Store Connect reports and signing keys.
 .asc/reports/
-fastlane/screenshots/*/
 *.p8
+
 __pycache__/
