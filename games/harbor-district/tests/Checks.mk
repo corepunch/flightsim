@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
+native := plugins/vehicle/Vehicle.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
     HMotion.m HPerson.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))

@@ -1,5 +1,5 @@
 #import "Harbor.h"
-#import <SceneKit/SceneKit.h>
+#import "../../../plugins/vehicle/Vehicle.h"
 #import <Metal/Metal.h>
 
 enum { HLayerRoad = 1, HLayerBarrier = 2, HLayerVehicle = 4 };
@@ -78,47 +78,52 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 
     // Contact forces act at bumper height while the mass pitches on the suspension.
     simd_float3 center = {0, 0.61f + _model.lift, 0};
-    SCNBox *box = [SCNBox boxWithWidth:2 * _model.halfSize.x height:0.42 length:2 * _model.halfSize.y chamferRadius:0.1];
-    _body = [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeDynamic shape:[SCNPhysicsShape shapeWithGeometry:box options:nil]];
     float mass = HCurbMass + (driver ? 120 : 0);
-    _body.mass = mass;
     simd_float3 driverCenter = driver ? driver.seat + (simd_float3){0, 0.14f, 0} : (simd_float3){0};
     simd_float3 load = driver ? (driverCenter - center) * (120 / mass) : (simd_float3){0};
     _massOffset = center + load - (simd_float3){0, _height, 0};
-    _body.centerOfMassOffset = HSceneVector(_massOffset);
-    _body.damping = 0.02;
-    _body.angularDamping = 0.6;
+    VehicleChassisProfile chassis = {
+        .width = 2 * _model.halfSize.x,
+        .height = 0.42,
+        .length = 2 * _model.halfSize.y,
+        .chamferRadius = 0.1,
+        .mass = mass,
+        .centerOfMassOffset = HSceneVector(_massOffset),
+        .damping = 0.02,
+        .angularDamping = 0.6,
+        .friction = 0.1,
+        .restitution = 0.25,
+        .categoryBitMask = HLayerVehicle,
+        .collisionBitMask = HLayerRoad,
+    };
+    _body = VehicleMakeChassis(chassis);
     _body.allowsResting = NO;
-    _body.friction = 0.1;
-    _body.restitution = 0.25;
-    _body.categoryBitMask = HLayerVehicle;
-    _body.collisionBitMask = HLayerRoad;
     _node = [SCNNode node];
     _node.name = car.identifier;
     _node.physicsBody = _body;
     [scene.rootNode addChildNode:_node];
 
     NSMutableArray *hubs = [NSMutableArray arrayWithCapacity:4];
-    NSMutableArray *wheels = [NSMutableArray arrayWithCapacity:4];
+    NSMutableArray<SCNPhysicsVehicleWheel *> *wheels = [NSMutableArray arrayWithCapacity:4];
     const float stiffness = 32;
     // SceneKit normalizes spring and damper rates by chassis mass.
     float rateScale = HCurbMass / mass, sag = 9.81f / (4 * stiffness);
+    VehicleSuspensionProfile suspension = {
+        .restLength = 0.28,
+        .travel = 18,
+        .stiffness = stiffness * rateScale,
+        .compression = 2.8f * rateScale,
+        .damping = 3.8f * rateScale,
+        .force = 24000,
+        .grip = 3.2,
+    };
     for (int i = 0; i < 4; ++i) {
         SCNNode *hub = [SCNNode node];
         hub.simdPosition = [_model center:i] - (simd_float3){0, _height, 0};
         [_node addChildNode:hub];
         [hubs addObject:hub];
-        SCNPhysicsVehicleWheel *wheel = [SCNPhysicsVehicleWheel wheelWithNode:hub];
-        wheel.connectionPosition = HSceneVector(hub.simdPosition - _massOffset + (simd_float3){0, 0.28f - sag, 0});
-        wheel.radius = _model.radius;
-        wheel.suspensionRestLength = 0.28;
-        wheel.maximumSuspensionTravel = 18;
-        wheel.suspensionStiffness = stiffness * rateScale;
-        wheel.suspensionCompression = 2.8f * rateScale;
-        wheel.suspensionDamping = 3.8f * rateScale;
-        wheel.maximumSuspensionForce = 24000;
-        wheel.frictionSlip = 3.2;
-        [wheels addObject:wheel];
+        SCNVector3 connection = HSceneVector(hub.simdPosition - _massOffset + (simd_float3){0, 0.28f - sag, 0});
+        [wheels addObject:VehicleMakeWheel(hub, connection, _model.radius, suspension, NULL)];
     }
     _hubs = hubs.copy;
     _vehicle = [SCNPhysicsVehicle vehicleWithChassisBody:_body wheels:wheels];
@@ -170,9 +175,9 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 - (void)apply:(float)step {
     for (int i = 0; i < 4; ++i) {
         BOOL front = [_model center:i].z < 0;
-        [_vehicle setSteeringAngle:front ? -_controls.steering : 0 forWheelAtIndex:i];
-        [_vehicle applyEngineForce:-HCurbMass * _controls.drive / 4 forWheelAtIndex:i];
-        [_vehicle applyBrakingForce:HCurbMass * _controls.brake * step * (front ? 0.3f : 0.2f) forWheelAtIndex:i];
+        VehicleApplyWheelControls(_vehicle, i, front ? -_controls.steering : 0,
+                                  -HCurbMass * _controls.drive / 4,
+                                  HCurbMass * _controls.brake * step * (front ? 0.3f : 0.2f));
     }
 }
 - (void)read {

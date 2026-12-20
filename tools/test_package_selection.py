@@ -16,11 +16,11 @@ from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
     # product: (packages, game modules, client modules)
-    "Arcline": ({"mesh"}, set(), {"Arcline"}),
+    "Arcline": ({"mesh", "vehicle"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp", "grid", "mesh"}, {"SignalBreach"}, {"SignalBreach"}),
-    "HarborDistrict": ({"buildings", "city"}, set(), {"HarborDistrict"}),
+    "HarborDistrict": ({"buildings", "city", "vehicle"}, set(), {"HarborDistrict"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -29,6 +29,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "vehicle": {"Vehicle"},
     "grid": {"Grid"},
     "mesh": {"MeshBuilder"},
     "bsp": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",

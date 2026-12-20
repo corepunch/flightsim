@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/vehicle/Vehicle.h"
 #import <math.h>
 #include "SteeringModel.h"
 
@@ -124,44 +125,46 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
 }
 - (void)installIn:(SCNPhysicsWorld *)world {
     _world = world;
-    SCNBox *box = [SCNBox boxWithWidth:self.collisionHalfWidth * 2
-                                height:0.6
-                                length:_design.frontCollisionExtent + _design.rearCollisionExtent
-                         chamferRadius:0.12];
     float midpoint = (_design.rearCollisionExtent - _design.frontCollisionExtent) / 2;
-    SCNPhysicsShape *shape = [SCNPhysicsShape
-        shapeWithShapes:@[ [SCNPhysicsShape shapeWithGeometry:box options:nil] ]
-             transforms:@[ [NSValue valueWithSCNMatrix4:SCNMatrix4MakeTranslation(0, 0.5, midpoint)] ]];
-    SCNPhysicsBody *body = [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeDynamic shape:shape];
-    body.mass = CarMass;
-    // Allow room for static sag and wheel travel under the generated arches.
-    body.centerOfMassOffset = SCNVector3Make(0, -0.14, 0);
-    body.categoryBitMask = PhysicsCategoryCar;
-    body.collisionBitMask = PhysicsCategoryTrack | PhysicsCategoryCar;
-    body.friction = 0.35 - 0.27 * _design.spec.armor;
-    body.restitution = 0;
-    body.damping = 0.02;
-    body.angularDamping = 0.7;
+    VehicleChassisProfile chassis = {
+        .width = self.collisionHalfWidth * 2,
+        .height = 0.6,
+        .length = _design.frontCollisionExtent + _design.rearCollisionExtent,
+        .chamferRadius = 0.12,
+        .shapeOffset = SCNVector3Make(0, 0.5, midpoint),
+        // Allow room for static sag and wheel travel under the generated arches.
+        .centerOfMassOffset = SCNVector3Make(0, -0.14, 0),
+        .mass = CarMass,
+        .categoryBitMask = PhysicsCategoryCar,
+        .collisionBitMask = PhysicsCategoryTrack | PhysicsCategoryCar,
+        .friction = 0.35 - 0.27 * _design.spec.armor,
+        .restitution = 0,
+        .damping = 0.02,
+        .angularDamping = 0.7,
+    };
+    SCNPhysicsBody *body = VehicleMakeChassis(chassis);
     body.continuousCollisionDetectionThreshold = 0.4;
     _node.physicsBody = body;
-    NSMutableArray *wheels = [NSMutableArray array];
-    for (NSUInteger i = 0; i < _model.wheels.count; i++) {
-        SCNNode *n = _model.wheels[i];
-        SCNPhysicsVehicleWheel *w = [SCNPhysicsVehicleWheel wheelWithNode:n];
-        SCNVector3 p = n.position;
-        w.connectionPosition = SCNVector3Make(p.x, p.y + 0.28, p.z);
-        w.axle = SCNVector3Make(-1, 0, 0);
-        w.steeringAxis = SCNVector3Make(0, -1, 0);
-        w.radius = _model.radii[i].floatValue;
-        w.suspensionRestLength = 0.28;
-        w.maximumSuspensionTravel = 20;
+    const VehicleWheelAxes axes = {
+        .axle = SCNVector3Make(-1, 0, 0),
+        .steeringAxis = SCNVector3Make(0, -1, 0),
+    };
+    VehicleSuspensionProfile suspension = {
+        .restLength = 0.28,
+        .travel = 20,
         // Short wheelbases need firmer springs for the same axle load transfer.
-        w.suspensionStiffness = 50 / _design.axle;
-        w.suspensionCompression = 2.8;
-        w.suspensionDamping = 3.8;
-        w.maximumSuspensionForce = 40000;
-        w.frictionSlip = _design.spec.grip;
-        [wheels addObject:w];
+        .stiffness = 50 / _design.axle,
+        .compression = 2.8,
+        .damping = 3.8,
+        .force = 40000,
+        .grip = _design.spec.grip,
+    };
+    NSMutableArray<SCNPhysicsVehicleWheel *> *wheels = [NSMutableArray array];
+    for (NSUInteger i = 0; i < _model.wheels.count; i++) {
+        SCNNode *wheel = _model.wheels[i];
+        SCNVector3 p = wheel.position;
+        SCNVector3 connection = SCNVector3Make(p.x, p.y + suspension.restLength, p.z);
+        [wheels addObject:VehicleMakeWheel(wheel, connection, _model.radii[i].floatValue, suspension, &axes)];
     }
     SCNPhysicsVehicleWheel *fl = wheels[WheelPositionFrontLeft], *fr = wheels[WheelPositionFrontRight],
                            *rl = wheels[WheelPositionRearLeft], *rr = wheels[WheelPositionRearRight];
@@ -568,9 +571,8 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         float service = braking * (front ? 0.3f : 0.2f), rear = handbrake && !front ? 0.35f : 0;
         // SceneKit's sign is inverted relative to driver intent for this wheel axis.
         float wheelAngle = front ? RaceSteeringWheelAngle(curvature, _wheelbase, _frontWheelOffset[i]) : 0;
-        [vehicle setSteeringAngle:-wheelAngle forWheelAtIndex:i];
-        [vehicle applyEngineForce:engine * drive / 4 forWheelAtIndex:i];
-        [vehicle applyBrakingForce:brakeImpulse * fmaxf(service, rear) forWheelAtIndex:i];
+        VehicleApplyWheelControls(vehicle, i, -wheelAngle, engine * drive / 4,
+                                  brakeImpulse * fmaxf(service, rear));
     }
     float exhaustTarget = fminf(1, _speed / spec.topSpeed) + (boosting ? 0.6f : 0);
     _exhaust += (exhaustTarget - _exhaust) * fminf(1, 2.5f * dt);
