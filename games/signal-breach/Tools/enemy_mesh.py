@@ -59,6 +59,7 @@ class Chart:
     # Each entry carries a face's actual vertices, skin weights and local unwrap coordinates.
     faces: list = field(default_factory=list)
     bounds: tuple = ()
+    corner_normals: dict = field(default_factory=dict)
 
     def extend(self, points, weights, uv, center):
         normal = cross(sub(points[1], points[0]), sub(points[2], points[0]))
@@ -308,22 +309,28 @@ def bake_atlas(charts, paint_indices, painted, source, target, paint_path):
         paint = file.convert("RGB")
     atlas = Image.new("RGB", (ATLAS_SIZE, ATLAS_SIZE), "#292930")
     scale_x, scale_y = (n / ATLAS_SIZE for n in paint.size)
-    ratio = source.density / target.density
     samples = 4
     for chart, paint_index, new in zip(charts, paint_indices, target.islands):
         original, old = painted[paint_index], source.islands[paint_index]
-        offset = scale(sub(chart.bounds[:2], original.bounds[:2]), source.density)
-        old_x, old_y = add((old.x, old.y), offset)
-        w, h = (n * target.density for n in chart.bounds[2:])
+        u, v, width, height = chart.bounds
+        w, h = width * target.density, height * target.density
         origin = (new.x - BLEED, new.y - BLEED)
+
+        def from_patch(x, y):
+            # Undo destination packing in chart space, then redo the
+            # original packing, including its independent quarter-turn.
+            i, j = ((x / samples - BLEED) / target.density,
+                    (y / samples - BLEED) / target.density)
+            uv = (u + j, v + height - i) if new.turned else (u + i, v + j)
+            (px, py), = old.coordinates(original, [uv], source.density)
+            return px * scale_x, py * scale_y
+
+        x0, y0 = from_patch(0, 0)
+        x1, y1 = from_patch(1, 0)
+        x2, y2 = from_patch(0, 1)
+        affine = (x1-x0, x2-x0, x0, y1-y0, y2-y0, y0)
         if new.turned:
-            # Invert the quarter-turn to find the point on the source UV island.
-            affine = (0, scale_x*ratio/samples, scale_x*(old_x - BLEED*ratio),
-                      -scale_y*ratio/samples, 0, scale_y*(old_y + (h + BLEED)*ratio))
             w, h = h, w
-        else:
-            affine = (scale_x*ratio/samples, 0, scale_x*(old_x - BLEED*ratio),
-                      0, scale_y*ratio/samples, scale_y*(old_y - BLEED*ratio))
         size = (math.ceil(w) + 2*BLEED, math.ceil(h) + 2*BLEED)
         patch = paint.transform(tuple(n*samples for n in size), Image.Transform.AFFINE,
                                 affine, resample=Image.Resampling.BICUBIC)
@@ -382,10 +389,75 @@ def translation(point):
     return ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (*point, 1))
 
 
-def stage(model, layout, textured):
+def smooth_shell_sides(chart, crease_angle):
+    """Blend the quads of a loft across atlas seams, keeping polygon caps flat."""
+    edges, contributions, normals = {}, {}, {}
+    for face, (points, weights, _) in enumerate(chart.faces):
+        if len(points) != 4:
+            continue
+        a, b, c, d = points
+        normal = normals[face] = unit(cross(sub(c, a), sub(d, b)))
+        vertices = list(zip(points, weights))
+        for i, vertex in enumerate(vertices):
+            # Weight by the corner angle so the triangulation diagonal
+            # doesn't give one end of a panel twice the influence.
+            u = unit(sub(points[i-1], points[i]))
+            v = unit(sub(points[(i+1)%4], points[i]))
+            angle = math.acos(max(-1., min(1., dot(u, v))))
+            contributions[face, i] = scale(normal, angle)
+            edge = tuple(sorted((vertex, vertices[i-1])))
+            ends = (i, (i-1)%4) if vertex == edge[0] else ((i-1)%4, i)
+            edges.setdefault(edge, []).append((face, ends))
+
+    # Join the two corners at each end of a shared edge. Matching positions
+    # alone would also weld separate plates and independently moving joints.
+    links = {corner: [] for corner in contributions}
+    limit = math.cos(math.radians(crease_angle))
+    for faces in edges.values():
+        if len(faces) != 2:
+            continue
+        (a, ends_a), (b, ends_b) = faces
+        if dot(normals[a], normals[b]) >= limit:
+            for i, j in zip(ends_a, ends_b):
+                links[a, i].append((b, j))
+                links[b, j].append((a, i))
+
+    chart.corner_normals.clear()
+    while links:
+        todo = [next(iter(links))]
+        fan = []
+        total = (0., 0., 0.)
+        while todo:
+            corner = todo.pop()
+            if corner in links:
+                todo.extend(links.pop(corner))
+                fan.append(corner)
+                total = add(total, contributions[corner])
+        normal = unit(total)
+        for corner in fan:
+            chart.corner_normals[corner] = normal
+
+
+def chart_normals(chart):
+    """Average side-face normals by position across UV seams, not across caps."""
+    summed = {}
+    for points, _, _ in chart.faces:
+        # A polygon contributes once per vertex (not once per fan triangle).
+        area = (0., 0., 0.)
+        for i in range(1, len(points) - 1):
+            area = add(area, cross(sub(points[i], points[0]), sub(points[i+1], points[0])))
+        for point in points:
+            key = tuple(round(v, 8) for v in point)
+            summed[key] = add(summed.get(key, (0., 0., 0.)), area)
+    return {key: unit(normal) for key, normal in summed.items() if dot(normal, normal) > 1e-20}
+
+
+def stage(model, layout, textured, *, smooth_charts=()):
     vertices, uv_data, normals, joints, amounts = [], [], [], [], []
+    smooth_charts = frozenset(smooth_charts)
     for chart, island in zip(model.charts, layout.islands):
-        for points, weights, uv in chart.faces:
+        smooth = chart_normals(chart) if chart.name in smooth_charts else None
+        for face, (points, weights, uv) in enumerate(chart.faces):
             pixels = island.coordinates(chart, uv, layout.density)
             for i in range(1, len(points) - 1):
                 triangle = (0, i, i+1)
@@ -395,7 +467,8 @@ def stage(model, layout, textured):
                     vertices.append(points[k])
                     u, v = pixels[k]
                     uv_data.append((u / ATLAS_SIZE, 1 - v / ATLAS_SIZE))
-                    normals.append(normal)
+                    key = tuple(round(v, 8) for v in points[k]) if smooth else None
+                    normals.append(smooth.get(key, normal) if smooth else chart.corner_normals.get((face, k), normal))
                     joints.extend(weights[k][0])
                     amounts.extend(weights[k][1])
     bounds = tuple(tuple(fn(axis) for axis in zip(*vertices)) for fn in (min, max))

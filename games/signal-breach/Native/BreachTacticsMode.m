@@ -189,6 +189,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     NSUInteger _visibleAPBadges;
     SCNNode *_carriers[BreachTacticsMaxUnits];
     SCNNode *_flash,*_impact;
+    BreachEffectLight _pulseLight;
     float _impactTime;
     RefCamera _shownCamera;
     struct {
@@ -234,12 +235,16 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _hud.backgroundColor=SKColor.clearColor;
     refresh.scene.background.contents=Tint(0x0b121a);
     NSError *error=nil;
-    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
-        interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:&error];
-    id<WorldAssetV1> world=[loader loadWorldAtURL:BreachDepotMapURL() unitsPerMeter:32 error:&error];
-    if (BreachBoardMake(&_map,&_storage,world.collision) && BreachTacticsInit(&_game,&_map) && [self loadActors])
-        _depot=[[BreachDepot alloc] initWithWorld:world];
-    _available=(_depot!=nil);
+    if (BreachDepotStudyRequested()) {
+        _depot=[[BreachDepot alloc] initWithColdReturnMap:&_map storage:&_storage];
+    } else {
+        id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+            interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:&error];
+        id<WorldAssetV1> world=[loader loadWorldAtURL:BreachDepotMapURL() unitsPerMeter:32 error:&error];
+        if (BreachBoardMake(&_map,&_storage,world.collision))
+            _depot=[[BreachDepot alloc] initWithWorld:world];
+    }
+    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors];
     if (!_available) {
         NSLog(@"SignalBreach: %@",error.localizedDescription ?: @"Could not load the tactics board or actors");
         _selected=-1;
@@ -254,11 +259,14 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 }
 - (BOOL)loadActors {
     _beetle=[[BreachInsectArt alloc] initWithURL:FSURL(@"Models",@"Sentry",@"usdz") kind:BreachSentry];
-    _dragonfly=[[BreachInsectArt alloc] initWithURL:FSURL(@"Models",@"Skitter",@"usdz") kind:BreachScout];
-    _roller=[[BreachRollingArt alloc] initWithURL:FSURL(@"Models",@"Roller",@"usdz")];
-    _titan=[[BreachSpiderArt alloc] initWithURL:FSURL(@"Models",@"Titan",@"usdz")];
-    if (!_beetle || !_dragonfly || !_roller || !_titan) return NO;
-    NSArray<NSString *> *escort=@[@"Mantis",@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"];
+    if (!_beetle) return NO;
+    if (!_depot.sentriesOnly) {
+        _dragonfly=[[BreachInsectArt alloc] initWithURL:FSURL(@"Models",@"Skitter",@"usdz") kind:BreachScout];
+        _roller=[[BreachRollingArt alloc] initWithURL:FSURL(@"Models",@"Roller",@"usdz")];
+        _titan=[[BreachSpiderArt alloc] initWithURL:FSURL(@"Models",@"Titan",@"usdz")];
+        if (!_dragonfly || !_roller || !_titan) return NO;
+    }
+    NSArray<NSString *> *escort=_depot.escortArmor ?: @[@"Mantis",@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"];
     NSString *name=@"tactics-soldier";
     BreachActorArt *common=[[BreachActorArt alloc] initWithName:name];
     if (!common.ready) return NO;
@@ -337,7 +345,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     // Selection changes the tracking target, not the current camera position.
 }
 - (id<BreachActorView>)robotAtIndex:(int)index light:(simd_float3)light {
-    switch (index % 4) {
+    switch (_depot.sentriesOnly ? 0 : index % 4) {
         case 0: return [[BreachBeetle alloc] initWithArt:_beetle radius:.37 lightDirection:light];
         case 1: return [[BreachDragonfly alloc] initWithArt:_dragonfly radius:.37 lightDirection:light];
         case 2: return [[BreachRoller alloc] initWithArt:_roller radius:.48 lightDirection:light];
@@ -712,6 +720,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     _flash.simdPosition=(start+end)*.5f;
     _flash.simdOrientation=simd_quaternion((simd_float3){0,1,0},simd_normalize(delta));
     [_board addChildNode:_flash];
+    _pulseLight=(BreachEffectLight){.position=end, .color=BreachLightRGB(_game.units[attacker].enemy?0xf9a66c:0xa6ecff),
+                                    .radius=3.2f, .energy=1.5f};
 }
 - (void)showHitOn:(int)unit health:(int)health {
     if (health >= _shownHP[unit]) return;
@@ -912,6 +922,13 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             _focus+=delta*blend;
             [self placeCamera];
         }
+    }
+    if (_depot.usesStudyLighting) {
+        BreachEffectLight pulse=_pulseLight;
+        float envelope=_flashTime/.19f;
+        pulse.energy*=envelope*envelope;
+        [_depot updateEffectLight:pulse
+                            camera:_shownCamera.origin orientation:_shownCamera.orientation];
     }
     [_hud advanceHold:dt];
     if (wasBusy && ![self busy]) { _refreshHUD=YES; [self highlight]; }

@@ -42,6 +42,12 @@ device family. They prefer a single USB-connected device when several are
 available. Set `DEVICE` to a name, hardware UDID, or CoreDevice identifier to
 choose explicitly. Unlock the device before launch.
 
+[Signal Breach](../games/signal-breach/README.md#iphone-development-update)
+uses `make ios GAME=signal-breach` or `make iphone GAME=signal-breach`
+to update an existing developer install in portrait. Its installer verifies
+the private Cold Return files and leaves the app closed by default.
+An explicit `IOS_PLATFORM` keeps the executable-only build path.
+
 Signing uses a local Apple Development identity and a development provisioning
 profile covering the device and the chosen app's bundle identifier. Use
 `PROFILE=/path/to/profile.mobileprovision` or `TEAM=<team-id>` to select a local
@@ -49,7 +55,7 @@ profile, or explicitly set `BUNDLE_ID` for a development install with a
 different identifier. `make ios-device` and `make racing-ios` only create
 unsigned device bundles. Flight builds share a model bake cache.
 
-The game runs in either landscape orientation. The flight controls are centered
+The flight game runs in either landscape orientation. The flight controls are centered
 vertically on both iPhone and iPad.
 
 In a mission, the system's on-screen game controller appears. Drag the left

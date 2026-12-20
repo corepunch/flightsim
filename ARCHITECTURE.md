@@ -9,7 +9,7 @@ backend. The game decides what a tick means and which objects to draw.
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HarborMode](games/harbor-district/Native/HarborMode.m) implements `LocalGameMode` | HarborSession steps its Swift world at 60 Hz. | [CityRenderer](plugins/city/render/CityRenderer.swift) supplies the environment. [HarborRenderer](games/harbor-district/Swift/HarborRenderer.swift) presents actors and controls the camera. |
-| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/Game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | BSP collision supplies the tactical grid. |
+| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/Game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | Relay 07 samples BSP collision. [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
 | Arcline | [Separate application target](games/arcline/Makefile) | The racing app runs its own loop. | RaceTrackWorld uses the shared WorldScene contract. |
 
 Arcline links selected engine code directly, including WorldScene, PacketCore,
@@ -157,7 +157,7 @@ supported for existing levels.
 
 `BSPQuake3Collision` reads world brushes from the same IBSP v46 file and uses
 BSP nodes and leaf brush lists to narrow point and swept-box queries. The
-world renderer and collision reader can be used independently. Signal Breach
+world renderer and collision reader can be used independently. Relay 07
 loads both from the same BSP data and enables deployment once both are ready.
 It uses the compiled solid brushes for cover and player-clip brushes for hazards
 such as the canals. The game supplies its movement, combat and dynamic actors.

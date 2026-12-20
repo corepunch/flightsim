@@ -108,7 +108,8 @@ def main():
                         content_used.add(key)
         for source in (game / "Native").rglob("*.m"):
             # Mode-local keys also occur in ternaries and string arrays.
-            content_used.update(re.findall(r'@"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"', source.read_text(encoding="utf-8")))
+            literals = re.findall(r'@"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"', source.read_text(encoding="utf-8"))
+            content_used.update(key for key in literals if not key.endswith(FILES))
         for source in (game / "Swift").rglob("*.swift"):
             # Swift game modules resolve catalog keys through the typed localization bridge.
             text = source.read_text(encoding="utf-8")

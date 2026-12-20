@@ -28,8 +28,8 @@ All takes retain their sampled rotations; only horizontal combat placement
 is made relative to the starting cell. Raw FBX and intermediate BVH files
 stay out of the bundle.
 
-The original armor fitting and motion import tools are in the tactics
-prototype at commit `b7930cc`. The game loads the cooked USDZ files
+[Armor fitting](../Tools/build-tactics-soldier.py) and
+[motion import](../Tools/cook-tactics-combat.py) produce the squad assets. The game loads the cooked USDZ files
 directly. To check the common skeleton and all six motion slots, run
 
 ```sh

@@ -18,7 +18,32 @@ diffuse atlas and 15 rigid joints. [`review()`](Art/marines/review.py) imports
 the exports into Blender for matching front, overhead and wireframe views.
 [BreachActorArt](Native/BreachActors.m) loads the [six squad suits](Models/TACTICS-SOLDIER.md) and shares the motion library across the squad.
 
-## Depot service fixtures
+## Cold Return
+
+[build.sh](../../build.sh) reads `iosOrientations` from [game.json](game.json).
+The [iOS controller](../../sources/app/mainIOS.m) reads the resulting bundle
+mask in `supportedInterfaceOrientations`. Signal Breach uses portrait.
+
+The [device targets](Tools/ios-install.mk) mark the private iPhone build.
+[install_cold_return.py](Tools/install_cold_return.py) updates the existing
+developer app and verifies its private data after installation.
+[stage()](Tools/andromeda_wip.py) expands the [deck plan](Tools/cold-return.json),
+runs [compile_grid()](Tools/cold_return_tactics.py) and [bake()](Tools/cold_return_radiosity.py)
+and publishes the material manifest last. Private files stay outside the bundle.
+
+[BreachDepotStudyRequested](Native/BreachDepot.m) selects this deck for
+the marked device build, for a simulator with `--breach-study`, or for macOS
+with `--breach-study <directory>`. The simulator uses Application Support
+and the iPhone uses Library for the Andromeda-v1 directory.
+`initWithColdReturnMap:storage:` loads the deck and grid together. Invalid
+data leaves the board unavailable. Both decks use the same tactical rules.
+[BreachBakedSurfaceShader](Native/BreachEffectLight.m) applies the current
+shot pulse to the baked lightmap.
+
+Run `python3 -B -m unittest discover -s games/signal-breach/Tests` for the
+headless deck, lighting, staging and installer checks.
+
+## Relay 07 depot service fixtures
 
 The [BSP plugin](../../plugins/bsp) is linked through [game.json](game.json).
 `BreachTacticsMode` resolves that manifest’s `providers.world` entry as `WorldLoaderV1`.

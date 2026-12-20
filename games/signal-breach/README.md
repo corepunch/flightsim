@@ -1,9 +1,13 @@
 # Signal Breach
 
-Lead seven marines across Relay 07 in turn-based combat. Keep the red
-corporal alive. Follow the marked gates through Spillway, Pump Works,
-Foundry and Lift Head. Any marine can cross a checkpoint. Finish a move
-on the extraction lift after passing all the gates.
+Lead seven marines in turn-based combat. Keep the red corporal alive.
+Any marine can cross a checkpoint. Pass the gates in order and finish
+a move on the extraction lift. The iPhone game runs in portrait.
+
+The private iPhone build opens **Cold Return**. Lead the squad from the
+airlock across the reactor bridge to the lift, past four Sentries.
+The bundled **Relay 07** route runs through Spillway, Pump Works, Foundry
+and Lift Head.
 
 - Select a marine by tapping it or choosing **Next marine**. The gold ring
   marks the selection. Each marine starts a turn with six action points.
@@ -15,7 +19,23 @@ on the extraction lift after passing all the gates.
 - Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** to
   let the robots act and refresh the squad’s points.
 
-From the FlightSim root:
+## iPhone development update
+
+With an existing developer install, a matching signing profile, Pillow and
+the local texture pack in `~/Documents/ts_andromeda`, run
+
+```sh
+make ios GAME=signal-breach DEVICE="<iPhone name or UDID>"
+```
+
+This updates the same app in place and verifies the private Cold Return
+files in its data container. Use `make ios-device GAME=signal-breach` for
+the unsigned bundle alone. See [Cold Return](ARCHITECTURE.md#cold-return)
+for the private map and material paths.
+
+## Simulator build
+
+For the bundled Relay 07 route, run
 
 ```sh
 make ios-simulator GAME=signal-breach

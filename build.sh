@@ -97,6 +97,10 @@ if [[ -n $platform ]]; then
         mobile_icons=games/kestrel-frontier/Art/TVAssets.xcassets
         app_icon='App Icon & Top Shelf Image'
     else
+        orientations=$(plutil -extract iosOrientations json -o - "$game_dir/game.json" 2>/dev/null || true)
+        if [[ -n $orientations ]]; then
+            plutil -replace UISupportedInterfaceOrientations -json "$orientations" "$info_plist"
+        fi
         mobile_icons="$game_dir/Art/Assets.xcassets"
         [[ -d "$mobile_icons" ]] || mobile_icons=resources/assets.xcassets
         app_icon=AppIcon

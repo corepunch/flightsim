@@ -181,12 +181,20 @@ macos:
 $(RUN_TARGETS): run-%:
 	@GAME="$*" ./build.sh run
 
-ios-simulator ios-device tvos-simulator tvos-device appletv:
+ios-simulator tvos-simulator tvos-device appletv ipad:
 	@./build.sh "$@"
 
-.PHONY: iphone ipad ios-devices
-iphone ipad:
+.PHONY: iphone ipad ios-devices ios-install
+ios-install: iphone
+
+# Games with external development data own the device update and its verification.
+IOS_INSTALL_RULES := $(wildcard games/$(GAME)/Tools/ios-install.mk)
+ifneq ($(IOS_INSTALL_RULES),)
+include $(IOS_INSTALL_RULES)
+else
+iphone ios-device:
 	@./build.sh "$@"
+endif
 
 ios-devices:
 	@xcrun devicectl list devices --timeout 15
@@ -210,7 +218,13 @@ racing-tvos-archive:
 	@tools/archive.sh racing-tvos
 
 ifneq ($(filter ios,$(MAKECMDGOALS)),)
+# The bundle builder supplies the SDK explicitly and only needs the executable.
+ifneq ($(if $(IOS_PLATFORM),,$(IOS_INSTALL_RULES)),)
+.PHONY: ios
+ios: ios-install
+else
 include tools/iOS.mk
+endif
 endif
 
 # Arcline is a separately packaged product. Do not ship it inside the flight app.

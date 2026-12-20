@@ -15,6 +15,7 @@ import tempfile
 
 
 def select_device(family, requested):
+    requested = requested or os.environ.get(f"{family.upper()}_DEVICE")
     command = ['xcrun', 'devicectl', 'list', 'devices', '--json-output', '-', '--timeout', '15']
     if not requested:
         command += ['--filter', "State BEGINSWITH 'available' OR State = 'connected'"]

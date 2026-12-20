@@ -1,1 +1,1 @@
-{"title":"Signal Breach","mode":"local","packages":["bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"]}
+{"title":"Signal Breach","mode":"local","packages":["bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"iosOrientations":["UIInterfaceOrientationPortrait"]}
