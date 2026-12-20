@@ -185,6 +185,26 @@ def fitted(appearance, head, scale):
     # under the jaw so the mouth and neck rim keep their bind positions.
     chin=np.interp(height,[NECK_CUT,1.584,1.603,1.606,1.626,1.633],[0,.75,1,1,.45,0])
     position[:,2]-=scale*.010*chin*np.clip((z-.105)/.050,0,1)
+    if appearance=="player":
+        # Widen the mandibular corners and carry the chin forward below
+        # the lower lip. The temple and collar keep their original fit.
+        jaw_height=np.interp(height,[1.567,1.603,1.624,1.671],[0,1,1,0])
+        jaw_side=np.clip((abs(x)-.019)/.037,0,1)*np.clip((z-.020)/.066,0,1)
+        position[:,0]+=scale*.018*np.sign(x)*jaw_height*jaw_side
+        position[:,1]-=scale*.005*jaw_height*jaw_side
+        position[:,2]+=scale*.002*chin*np.clip((z-.105)/.037,0,1)
+        brow_end=np.clip(1-abs(abs(x)-.043)/.035,0,1)
+        position[:,2]+=scale*brow*(.007+.012*brow_end)
+        position[:,1]+=scale*.005*brow*brow_end
+        # Use the existing crown ridges to make a swept forelock. The
+        # strongest lift follows a diagonal across the front of the scalp.
+        front=np.clip((z-.061)/.063,0,1)
+        upper=np.clip((height-1.785)/.055,0,1)
+        sweep=np.clip(1-abs(x-.022-(height-1.82)*.8)/.082,0,1)
+        forelock=front*upper*sweep
+        position[:,0]+=scale*.025*forelock
+        position[:,1]+=scale*(.031*forelock+.003*crown_weight)
+        position[:,2]+=scale*.076*forelock
     # Fit the cut edge to a neck ellipse.
     seat = np.clip(1-y/.185,0,1)*np.clip((.118-p[:,2])/.052,0,1)
     x,z = p[:,0],p[:,2]+.005
@@ -204,7 +224,7 @@ def fitted(appearance, head, scale):
 # are relative to the painted centre. Rows follow chin, lip seam, nostrils,
 # nose tip, pupils, brows and hairline from bottom to top.
 FACE_MARKS={
-    "player": (366,51,(443,376,331,310,249,223,135)),
+    "player": (362,51,(443,376,331,310,249,223,135)),
     "street": (364,52,(445,376,331,310,249,220,118)),
     "woman":  (367,62,(443,374,323,301,234,189, 89)),
     "local":  (365,58,(455,374,322,301,231,203, 87)),

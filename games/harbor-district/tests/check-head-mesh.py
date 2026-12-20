@@ -4,6 +4,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools/characters"))
+from atlas import packed, SIZE
 from heads import BUDGET, NECK_CUT, edges, fitted, source_obj, template
 from head_paint import HEIGHT, WIDTH, PAD, ORDER, paint_head
 
@@ -36,7 +37,8 @@ for look in ORDER:
     pixels=PAD+uv*(np.array((WIDTH,HEIGHT))-2*PAD)
     tri=pixels[front]
     assert np.all(np.linalg.det(tri[:,1:]-tri[:,:1])<0), f"{look}: folded facial UVs"
-    tip=np.argmax(points[:,2])
+    nose=(raw[:,1]>1.65)&(raw[:,1]<1.71)
+    tip=np.argmax(np.where(nose,points[:,2],-np.inf))
     assert 103<pixels[tip,1]<111, f"{look}: nose tip misses the paint"
     lips=np.flatnonzero((abs(raw[:,0])<1e-6)&(raw[:,2]>.14)&(abs(pixels[:,1]-141)<2))
     assert len(lips)==1, f"{look}: missing lip seam"
@@ -48,6 +50,20 @@ for look in ORDER:
     for sign in (-1,1):
         lids=(abs(raw[:,1]-eyes)<.012)&(raw[:,2]>.12)&(sign*raw[:,0]>.012)&(sign*raw[:,0]<.045)
         assert np.ptp(pixels[lids,0])>20, f"{look}: compressed eye"
+    if look=="player":
+        # The hair projects beyond the nose. Check the actual half-portrait
+        # paint coordinates, even though the source wrap is bilateral.
+        hair=points[raw[:,1]>1.79]
+        assert hair[:,2].max()>points[tip,2], "Flat forelock"
+        atlas=np.array([packed("face",u,v,look) for u,v in uv])*SIZE
+        atlas[:,1]=SIZE-atlas[:,1]
+        assert abs(atlas[tip,0]-509)<1 and abs(atlas[tip,1]-141)<3
+        assert abs(atlas[lips[0],1]-187)<3, "Lip seam misses the new paint"
+        for sign in (-1,1):
+            eye=(abs(raw[:,1]-eyes)<.012)&(raw[:,2]>.12)&(sign*raw[:,0]>.012)&(sign*raw[:,0]<.045)
+            lo,hi=atlas[eye].min(0),atlas[eye].max(0)
+            assert lo[0]<442<hi[0] and lo[1]<99<hi[1], "Misaligned painted pupil"
+        continue
     texture, _ = paint_head(look)
     rgb = np.asarray(texture)
     assert rgb.shape == (192,256,3)

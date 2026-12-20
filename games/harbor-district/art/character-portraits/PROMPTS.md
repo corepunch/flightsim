@@ -2,6 +2,19 @@
 
 The built-in ImageGen tool generated these original diffuse patterns. The face pass used the head UV layout reference as input. The shoe pass used the supplied atlas for layout guidance. The cooker crops each island inside its actual painted borders and adds a gutter for filtering.
 
+## Player atlas
+
+Use the reference for rectangular placement only. Paint a new square,
+opaque, early-2000s diffuse atlas with broad highlights and sculpted
+shadows. Fill the top half from left to right with a navy leather sleeve,
+bomber back and half portrait of a Mediterranean dockworker with a
+strong brow, dark swept hair and stubble. Put the eye and ear on the
+same panel with the nose and lips flush against the right edge. Below,
+paint the bomber half front with zipper on the left, ivory undershirt,
+smooth sage work trousers with a single break above the hem, a navy
+trainer with toe up and cream sole on the right, and warm skin swatches.
+Keep the patches edge to edge with no lettering, logos or guides.
+
 ## Faces
 
 ```text
@@ -41,7 +54,7 @@ Correct the lower row of this 4:3 game clothing UV texture atlas. It is an exact
 
 ## Footwear
 
-The supplied `male01.png` illustrated how to lay out a shoe side in a small texture. The new sheet in `shoes.jpg` supplies all four shoe patterns.
+The original `shoes.jpg` sheet supplies the pedestrian patterns. For the player, use the [half-upper prompt and UV instructions](README.md#generate-the-shoe-wrap-with-imagegen).
 
 ```text
 Create one WIDE 2:1 shoe texture atlas for original late 1990s low polygon pedestrians. Use the supplied atlas only to understand the distorted shape of the SIDE of a shoe in the small bottom right rectangle. The result is ONLY FOUR different shoe-side rectangles filling the WHOLE new image, one row of four equal vertical 1:2 tiles, no other clothing, bodies or faces. Each of the 4 upright columns represents a single side of a shoe ROTATED 90 degrees, stretched to fill the rectangle completely. In each column TOE at TOP, HEEL at BOTTOM. The entire RIGHT edge has a narrow straight vertical strip of rubber outsole top to bottom occupying about 12% of the tile width. The LEFT edge of each tile is the top centerline of the shoe when unfolded. Draw four small metal eyelets in a single vertical line one third of the way from this left edge, from 26% to 56% of the height, with short diagonal lace segments running from each eyelet off the LEFT edge of that panel to the invisible other half of the shoe. Only ONE row of eyelets in each tile. Show side panel stitching, plain leather, heel counter at the bottom, toe cap seam across near top. No backgrounds, air, cutout shapes, gaps, letters, branding or logos. Photographic leather with crisp stitching and subtle scuffs, flat diffuse lighting, very clear at tiny scale. Left to right: chestnut brown leather with dark brown sole, ivory sneakers with navy side stripes and white sole, black leather with charcoal sole, honey wheat work boot leather with dark brown sole. All four columns have rubber running down the RIGHT edge, eyelets close to the left edge, and stitches at the top and bottom.

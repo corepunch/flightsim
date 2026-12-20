@@ -14,13 +14,14 @@ from zipfile import ZipFile
 from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools/characters"))
-from atlas import PAD, PANELS, SIZE
+from atlas import PAD, SIZE, panels
 
 
 def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
     """Check paired trousers, both hand surfaces and the closed shoe meshes."""
+    layout = panels(model)
     islands = []
-    x0,y0,x1,y1=PANELS["hand"]
+    x0,y0,x1,y1=layout["hand"]
     assert x1-x0 == y1-y0, "Hand pattern must stay square"
     hand_tiles=set()
     hand_bones=set()
@@ -43,9 +44,10 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
     waist=[]
     shoe_vertices = {}
     shoe_edges = Counter()
+    shoe_uvs = defaultdict(set)
     for i,(u,v) in enumerate(zip(uv[::2],uv[1::2])):
         x,y = u*SIZE,(1-v)*SIZE
-        matches = [part for part,(a,b,c,d) in PANELS.items()
+        matches = [part for part,(a,b,c,d) in layout.items()
                    if a+PAD-.01 <= x <= c-PAD+.01 and b+PAD-.01 <= y <= d-PAD+.01]
         assert len(matches)==1, f"Vertex {i} samples outside an atlas island"
         part = matches[0]
@@ -53,15 +55,19 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
             jacket_width.append(points[3*i])
             # Follow the visible centre seam from the waistband to the shirt.
             px,py,pz=points[3*i:3*i+3]
-            a,b,c,d=PANELS[part]
+            a,b,c,d=layout[part]
             front_uv[i]=((x-a-PAD)/(c-a-2*PAD),(y-b-PAD)/(d-b-2*PAD))
+            if model=="player":
+                # Unfold the single painted half about its zipper for seam checks.
+                across,height=front_uv[i]
+                front_uv[i]=(.5+math.copysign(.5*across,px),height)
             if abs(px)<1e-5 and pz>0:
                 fastener.append((py,*front_uv[i]))
             if 1.17 < points[3*i+1] < 1.21:
                 waist.append(points[3*i])
         if part == "legFront" and .28 < points[3*i+1] < .55 and points[3*i] > 0:
             calf_width.append(points[3*i])
-        a,b,c,d = PANELS[part]
+        a,b,c,d = layout[part]
         if part in ("arm","hand","shoe","coatFront","coatBack","legFront","legBack"):
             position=tuple(points[i*3:i*3+3])
             influences=zip(joints[i*4:i*4+4],weights[i*4:i*4+4])
@@ -89,18 +95,23 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
                 tips[side].add(frozenset(fingers))
         elif right is not None:
             legs[part,right].append(points[3*i])
-            if .08<position[1]<.69:
+            # The ankle cap shares U with the centre path but runs across
+            # the underside. Only longitudinal edges measure cloth folds.
+            cap=abs(y-(d-PAD))<.001 and abs(abs(x-(a+c)/2)-(c-a-2*PAD)*.25)<.001
+            if .08<position[1]<.69 and not cap:
                 contours[part,right,u].append(position)
         if part=="shoe":
-            if position[1]==0:
+            if position[1] < .010:
                 assert (x-a-PAD)/(c-a-2*PAD)>.90, "Sole outside the rubber strip"
-            shoe_vertices[i]=(position,skin,(u,v))
+            local=((x-a-PAD)/(c-a-2*PAD),(y-b-PAD)/(d-b-2*PAD))
+            shoe_vertices[i]=(position,skin,local)
+            shoe_uvs[position,skin].add(local)
 
-    assert {part for part,_ in islands} == set(PANELS), "Unused or missing character artwork"
+    assert {part for part,_ in islands} == set(layout), "Unused or missing character artwork"
     # Measure the original artwork in panel coordinates. Compressing the
     # shoulder UVs into a thin chest strip loses the neckline and shirt.
     fastener.sort()
-    center={"player":.515,"street":.497,"woman":.486,"local":.49}[model]
+    center={"player":.5,"street":.497,"woman":.486,"local":.49}[model]
     assert all(abs(u-center)<.005 for _,u,_ in fastener), f"{model}: off-centre closure"
     assert fastener[0][2]>.99 and fastener[-1][2]<.015, f"{model}: incomplete jacket front"
     for (y,_,v),(next_y,_,next_v) in zip(fastener,fastener[1:]):
@@ -112,6 +123,13 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
     assert max(calf_width)-min(calf_width) >= min_leg, f"{model}: narrow trouser leg"
     assert max(waist)-min(waist) > (.40 if model=="player" else .32), "Pinched waist"
     assert .032 < max(y for _,y,_ in palm)-min(y for _,y,_ in palm) < .040, "Palm thickness"
+    if model=="player":
+        assert max(jacket_width)-min(jacket_width) > .51, "Narrow bomber shoulders"
+        assert max(waist)-min(waist) < .43, "Lost taper at the waistband"
+        assert max(calf_width)-min(calf_width) >= .18, "Narrow work trousers"
+        toe=[p for p,_,_ in shoe_vertices.values() if p[0]>0]
+        assert max(p[2] for p in toe)-min(p[2] for p in toe) > .30, "Short trainer"
+        assert max(p[0] for p in toe)-min(p[0] for p in toe) > .14, "Narrow toe box"
     # The crease behind each knee should end before the kneecap.
     # Check actual depth and width changes on unequal length paths.
     for part,right in legs:
@@ -124,6 +142,10 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
         for lo,hi in ((.40,.63),(.11,.25)):
             bends=[(a,b,c) for path in paths for a,b,c in zip(path,path[1:],path[2:])
                    if lo<b[1]<hi]
+            if model=="player":
+                assert bends and max(recess(*bend,0) for bend in bends)<.012, "Bunched trouser outline"
+                assert max(recess(*bend,2) for bend in bends)<.020, "Deep work trouser crease"
+                continue
             assert any(recess(*bend,0)>.012 for bend in bends), "Straight trouser silhouette"
             assert any(recess(*bend,2)>.012 for bend in bends), "Missing denim fold"
     for side in ("Left","Right"):
@@ -159,12 +181,34 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
             signs = {points[k*3] > 0 for k in triangle if abs(points[k*3]) > 1e-6}
             assert len(signs)==1, "A shoe triangle crosses the center seam or mixes the feet"
             a,b,c = (shoe_vertices[k] for k in triangle)
+            if model=="player":
+                (u0,v0),(u1,v1),(u2,v2)=a[2],b[2],c[2]
+                assert abs((u1-u0)*(v2-v0)-(v1-v0)*(u2-u0))>1e-7, "Collapsed trainer UV"
+                assert max(u0,u1,u2)<.84 or min(u0,u1,u2)>.85, "Rubber crosses upper"
+            a,b,c=a[:2],b[:2],c[:2]
             shoe_edges.update(((a,b),(b,c),(c,a)))
     assert 0<sum(trouser_edges.values())<=3*500, "Too many trouser triangles"
     assert all(n==1 and trouser_edges[b,a]==1 for (a,b),n in trouser_edges.items()), \
         "Open inseam, waistband or cuff"
     assert all(n==1 and shoe_edges[b,a]==1 for (a,b),n in shoe_edges.items()), \
-        "Open shoe seam, mismatched uv/skin values or reversed winding"
+        "Open shoe seam, mismatched skin values or reversed winding"
+    for (position,_),samples in shoe_uvs.items():
+        if model=="player" and .029<position[1]<.040:
+            assert len(samples)==2, "Missing welt seam"
+            upper,rubber=sorted(samples)
+            assert upper[0]<.84 and .85<rubber[0]<.88, "Misplaced welt UV"
+        else:
+            assert len(samples)==1, "Unexpected UV split through the upper or sole"
+    if model=="player":
+        # Five lace ends at U=0, with the eyelets on top of the foot.
+        for direction in (-1,1):
+            top=[(p,uv) for p,_,uv in shoe_vertices.values() if direction*p[0]>0 and p[1]>.045]
+            middle=sorted((p[2],v) for p,(u,v) in top if abs(u)<1e-5)
+            assert len(middle)==8 and all(a[1]>b[1] for a,b in zip(middle,middle[1:])), "Broken tongue centreline"
+            for z,v in middle:
+                if .25<v<.60:
+                    sides=[u for p,(u,_) in top if p[2]==z and u>.01]
+                    assert len(sides)==2 and min(sides)>.39, "Eyelets spill down sidewall"
     for left,side in [(True,"Left"),(False,"Right")]:
         assert sleeve_triangles[left]==144, f"{model}: unexpected {side} sleeve density"
         assert sleeve_bones[left]=={side+j for j in ("Shoulder","Arm","ForeArm")}, "Sleeve skin"
@@ -241,7 +285,7 @@ def check_patterns(model, points, uv, indices, joints, weights, joint_paths):
 
 data = Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/"data/people"
 models = ("local","player","street","woman")
-CAST_TRIANGLES = 2520
+CAST_TRIANGLES = dict(player=2112, local=2520, street=2520, woman=2520)
 # This digest pins the Mixamo joint paths and both transform arrays used by
 # the shipped clips. Meshes and clips must keep this rig while art is replaced.
 MIXAMO_RIG_SHA256 = "f7c6f5281888ee6f122cd11df46ae8b0036d27871870d873a7358dd56b367fac"
@@ -325,8 +369,8 @@ for key in (*models,*clips):
             vertex_count = len(points)//3
             triangle_count = len(counts)
             assert len(points)%3 == 0 and vertex_count > 0 and all(map(math.isfinite,points))
-            assert triangle_count == CAST_TRIANGLES and counts == [3]*triangle_count, \
-                f"{key}: expected {CAST_TRIANGLES} triangles, found {triangle_count}"
+            assert triangle_count == CAST_TRIANGLES[key] and counts == [3]*triangle_count, \
+                f"{key}: expected {CAST_TRIANGLES[key]} triangles, found {triangle_count}"
             assert len(indices) == triangle_count*3 and all(i.is_integer() and 0 <= i < vertex_count for i in indices), \
                 f"{key}: invalid triangle indices"
             assert len(uv) == vertex_count*2 and all(map(math.isfinite,uv)) and all(0 <= v <= 1 for v in uv), \
@@ -368,4 +412,4 @@ for i in range(0,len(left_joints),4):
 assert driver_keys["car-entry","translations"][-1] == driver_keys["car-entry-right","translations"][-1]
 assert len(textures) == len(models), "Every character needs its own front/back texture"
 assert len(rigs) == 1, "The mesh and clip bind matrices must match exactly"
-print(f"PASS: four textured {CAST_TRIANGLES}-triangle meshes and {len(clips)} motion takes use the pinned Mixamo bind rig.")
+print(f"PASS: four textured meshes with their individual triangle budgets and {len(clips)} motion takes use the pinned Mixamo bind rig.")

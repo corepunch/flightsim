@@ -3,22 +3,24 @@
 The player and pedestrians use original Harbor bodies with the [CC0 Pistachio
 heads](art/character-heads/SOURCE.md). The cooker removes the original bust,
 keeps 300 triangles per head, and fits each head to the shared Mixamo bind rig.
-Each actor has 2,520 triangles, including 144 per sleeve, 492 for both trouser legs and
-two 164-triangle [hands](art/character-hands/SOURCE.md).
+The player has 2,112 triangles, including 324 for the work trousers and 256
+for both trainers. Each pedestrian has 2,520 triangles, including 492 for
+the trousers and 496 for the shoes. All four use 144 per sleeve and two
+164-triangle [hands](art/character-hands/SOURCE.md).
 The four appearances share the same
 65-joint bind skeleton. Their silhouettes and clothing change around that
 skeleton. Scale the whole actor uniformly to change height.
 
 ## Character art and atlas
 
-The [original artwork](art/character-portraits/README.md) includes face,
-jacket, trouser, neck, hand and footwear patterns. See the [ImageGen prompts](art/character-portraits/PROMPTS.md)
-for the source designs. The cooker packs one 512 × 512 `Body.jpg` atlas
+The [character art guide](art/character-portraits/README.md) covers the
+proportions, ImageGen prompts, shoe unwrap and verification workflow. The cooker packs one 512 × 512 `Body.jpg` atlas
 into each appearance USDZ. The four meshes share the same clip bank.
 
 The [jacket builder](tools/characters/character_art.py) mirrors one half of the
 torso, collar and sleeve across the centre seam. The two sides share centre
-vertices and sample their own halves of the artwork. The edges follow the
+vertices. The player mirrors a single painted front at the zipper. Pedestrians
+sample separate halves of their front panels. The edges follow the
 fastener, shirt opening and collar points before turning over the raised rim.
 The red track jacket has a curved ribbed band and a closed zip.
 Each sleeve follows eight paths from shoulder
@@ -26,8 +28,9 @@ to cuff. Their different lengths let folds end at the elbow and wrist
 without forming rings around the arm.
 
 The trouser patterns run from the waistband to the
-shoe along separate paths. The front stretches across the kneecap while the
-rear folds behind the knee. The hems angle over the shoes.
+shoe along separate paths. The player uses long panels with a shallow bend at the knee and
+one break over the trainer. Pedestrian jeans stretch across the kneecap
+and fold behind the knee. The hems angle over the shoes.
 The shared joint positions, actor heights and stride lengths stay fixed.
 For a T-shirt or tank top, build a separate upper body with the appropriate
 neckline, sleeve length and exposed arms. Keep the rig, hands and lower
@@ -38,11 +41,14 @@ bind space. The head and neck joint transforms stay identical across the
 cast. The woman uses the female animation set. Player, street and local use
 the male set.
 
-The head uses its own 300-triangle sculpt and UV layout. Clothing UVs use
+The player uses a [painted half face](art/character-portraits/player-atlas.png)
+with the centreline at the right edge. Each side of the sculpt samples the
+same eye, ear and temple. The swept forelock extends beyond the nose.
+Pedestrian heads use the full cylindrical wrap. Clothing UVs use
 separate front and back coat panels and a shared sleeve panel. Each trouser
 panel depicts a pair of legs. The split runs through the fly in front and
-between the pockets at the back. Both shoes wrap one side profile around
-the tongue and sole. Both hands share a square with the back on the left
+between the pockets at the back. The player mirrors a continuous half upper
+at the tongue and splits the rubber strip at the welt. Both hands share a square with the back on the left
 and palm on the right. The wrist rim follows the forearm inside the cuff.
 The thumb and index finger move separately. The middle, ring and little
 fingers form a single surface that blends their three Mixamo joint chains.
@@ -163,16 +169,15 @@ matrices, and rest transforms in all four meshes and every assigned clip. Use
 the same canonical Mixamo character/export skeleton for new clips. The cooker rejects mismatched source bones or
 offsets. It converts source coordinates and units and removes net horizontal
 travel. The remaining hip motion preserves the sway and acceleration within
-each stride. The loops retain their original rotations and vertical motion. SceneKit
-loads each clip once, while each visible actor owns an independent rig and
-animation player. On-foot playback follows displacement accepted by
+each stride. The loops retain their original rotations and vertical motion. [HPeople](cgame/HPeople.m)
+caches each clip once. The engine [skeletal API](../../sources/skeletal/Skeletal.h)
+clones a rig and creates a separate player for each actor. On-foot playback follows displacement accepted by
 collisions, without foot IK. The live host advances render time while
 SceneKit `sceneTime` stays at zero. Idle uses its player clock. Movement
 players sample explicit time offsets derived from accepted speed and elapsed
 simulation time. During a transition, active clips keep distinct keys and
-their weights sum to one. Snapshot the weights if a fade is interrupted.
-Never fade from zero contribution or reuse a key before the outgoing clip
-finishes. Either can expose the rest T-pose. The render test samples every frame of
+their weights sum to one. When a new action interrupts a fade, `SkeletalPlayer`
+starts the next blend from the current weights to keep the rest pose hidden. The render test samples every frame of
 complete and interrupted idle/walk/run handoffs. It also checks forward drift
 during left mid-stance at 1.1, 1.65, 4.5, and 6.5 m/s on a straight path. These
 samples do not measure turns or uneven terrain.

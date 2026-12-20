@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image,ImageDraw
 
 from character_art import make
-from atlas import PANELS, SIZE
+from atlas import panels, SIZE
 from mixamo_format import read_samples
 
 NOTE={
@@ -33,7 +33,7 @@ def guide(joints, output):
         d=ImageDraw.Draw(image)
         d.text((24,20),f"HARBOR {n.upper()}  /  UV AUTHORING GUIDE  /  paint directly on the marked UV islands",
                fill="#dce8f0")
-        for panel,(x,y,X,Y) in PANELS.items():
+        for panel,(x,y,X,Y) in panels(n).items():
             x,y,X,Y=(v*zoom for v in (x,y,X,Y))
             box=(24+x,58+y,24+X,58+Y)
             d.rectangle(box,fill="#18333f",outline="#d9a24e",width=2)
@@ -43,7 +43,12 @@ def guide(joints, output):
         for a,b,c in idx.reshape(-1,3):
             coords=[(24+zoom*SIZE*uv[k,0],58+zoom*SIZE*(1-uv[k,1])) for k in (a,b,c,a)]
             d.line(coords,fill="#63aab5",width=1)
-        for i,(panel,note) in enumerate(NOTE.items()):
+        notes=NOTE.copy()
+        if n=="player":
+            notes.update(face="Half head. Nape at left, nose and lips at right.",
+                         coatFront="Half front. Zip at left, side seam at right.",
+                         shoe="Half upper. Tongue at left, side at right. Separate rubber strip.")
+        for i,(panel,note) in enumerate(notes.items()):
             d.text((1080,88+i*72),panel.upper(),fill="#ffe9a4")
             d.text((1080,105+i*72),note,fill="#dce8f0")
         d.text((1080,1010),"Preserve facial landmarks, padding, and the rear seam.",fill="#dce8f0")
