@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "../../../plugins/grid/Grid.h"
 
 enum {
     BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 64, BreachTacticsMaxLevels = 2,
@@ -14,7 +15,7 @@ enum {
 
 extern const float BreachTacticsCellMeters, BreachTacticsLevelMeters;
 
-typedef struct { int x, z, level; } BreachTacticsCell;
+typedef GridCell BreachTacticsCell;
 typedef enum {
     BreachTacticsFloor, BreachTacticsWall, BreachTacticsCover, BreachTacticsExit,
     BreachTacticsVoid, BreachTacticsLift, BreachTacticsGap,

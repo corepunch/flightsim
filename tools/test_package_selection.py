@@ -19,7 +19,7 @@ PRODUCTS = {
     "Arcline": ({"mesh"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
-    "SignalBreach": ({"bsp", "mesh"}, {"SignalBreach"}, {"SignalBreach"}),
+    "SignalBreach": ({"bsp", "grid", "mesh"}, {"SignalBreach"}, {"SignalBreach"}),
     "HarborDistrict": ({"buildings", "city"}, set(), {"HarborDistrict"}),
 }
 SUBSYSTEMS = {
@@ -29,6 +29,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "grid": {"Grid"},
     "mesh": {"MeshBuilder"},
     "bsp": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",
             "BSPQuake3Visibility", "BSPVisibility", "BSPWorld"},

@@ -9,10 +9,25 @@ static BOOL Blocked(id<WorldCollisionV1> collision, simd_float3 from, simd_float
     return [collision traceFrom:from + height to:to + height mins:-extent maxs:extent purpose:purpose].hit;
 }
 
+typedef struct {
+    const BreachTacticsMap *map;
+    __unsafe_unretained id<WorldCollisionV1> collision;
+    WorldTracePurpose purpose;
+} BoardTrace;
+
+static bool BlockedEdge(const void *context, GridCell from, GridCell to) {
+    const BoardTrace *trace = context;
+    return Blocked(trace->collision, BreachBoardCenter(trace->map, from, 0),
+                   BreachBoardCenter(trace->map, to, 0), trace->purpose);
+}
+
 static void SampleBoard(BreachTacticsMap *map, BreachBoardStorage *storage, id<WorldCollisionV1> collision) {
+    const BoardTrace movement = {map, collision, WorldTraceMovement};
+    const BoardTrace sight = {map, collision, WorldTraceSolid};
     for (int z = 0; z < map->height; z++) for (int x = 0; x < map->width; x++) {
         const int i = z * map->width + x;
-        const simd_float3 p = BreachBoardCenter(map, (BreachTacticsCell){x,z,0}, 0);
+        const GridCell cell = {x, z, 0};
+        const simd_float3 p = BreachBoardCenter(map, cell, 0);
         // A player clip over open water stops a move without granting cover.
         if (!Blocked(collision, p, p, WorldTraceMovement)) storage->tiles[i] = '.';
         else if (Blocked(collision, p, p, WorldTraceSolid)) storage->tiles[i] = '#';
@@ -20,15 +35,8 @@ static void SampleBoard(BreachTacticsMap *map, BreachBoardStorage *storage, id<W
             const simd_float3 foot = p + (simd_float3){0,.18f,0};
             storage->tiles[i] = [collision traceFrom:foot to:foot mins:0 maxs:0 purpose:WorldTraceSolid].hit ? 'C' : '~';
         }
-        // Both path and sight queries check both endpoints. Store each shared edge once.
-        storage->movement[i] = storage->sight[i] = 0;
-        for (int axis = 0; axis < 2; axis++) {
-            if (!(axis ? z : x)) continue;
-            const simd_float3 q = BreachBoardCenter(map, (BreachTacticsCell){x - !axis, z - axis, 0}, 0);
-            const int bit = 1 << (axis ? 0 : 3);
-            if (Blocked(collision, p, q, WorldTraceMovement)) storage->movement[i] |= bit;
-            if (Blocked(collision, p, q, WorldTraceSolid)) storage->sight[i] |= bit;
-        }
+        storage->movement[i] = GridSampleEdges(cell, BlockedEdge, &movement);
+        storage->sight[i] = GridSampleEdges(cell, BlockedEdge, &sight);
     }
 }
 

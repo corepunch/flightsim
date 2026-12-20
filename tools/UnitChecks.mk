@@ -13,7 +13,8 @@ CORE_OBJC := tools/UnitChecks.m games/signal-breach/cgame/BreachBoard.m games/si
              plugins/bsp/BSP.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) sources/app/StoreReceipt.m \
              $(addprefix sources/net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) sources/collision/HullPartTrace.m
 CORE_C := $(wildcard sources/shared/*.c)
-BREACH_TACTICS := games/signal-breach/game/BreachTactics.m games/signal-breach/tests/BreachTacticsTests.c
+BREACH_RULES := games/signal-breach/game/BreachTactics.m plugins/grid/game/Grid.m
+BREACH_TACTICS := $(BREACH_RULES) games/signal-breach/tests/BreachTacticsTests.c
 BREACH_SPIDER := games/signal-breach/cgame/BreachSpiderGait.m games/signal-breach/tests/BreachSpiderTests.m
 objects = $(addprefix $(OUT)/,$(addsuffix .o,$(1)))
 CORE_OBJECTS := $(call objects,$(CORE_OBJC) $(CORE_C))
@@ -95,7 +96,7 @@ endif
 -include $(DEPS)
 
 # Directory prerequisites trigger a relink when a wildcard source is removed.
-CORE_LINK := $(CORE_OBJECTS) $(call objects,games/signal-breach/game/BreachTactics.m)
+CORE_LINK := $(CORE_OBJECTS) $(call objects,$(BREACH_RULES))
 $(OUT)/UnitChecks: $(CORE_LINK) $(CORE_DIRS) resources/Info.plist $(RULES)
 	@clang $(CORE_LINK) $(addprefix -framework ,Foundation QuartzCore CoreGraphics SceneKit ImageIO) \
 	    -sectcreate __TEXT __info_plist resources/Info.plist -o "$@.tmp"

@@ -74,6 +74,7 @@ Libraries contribute build inputs without a startup hook.
 | [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
 | [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [Objective-C survey and presentation APIs](plugins/city/native/CityNative.h). |
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
+| [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
 | [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry and collision meshes from vertex and index buffers. |
 
 The game manifest's `providers` map selects a linked implementation by role.
