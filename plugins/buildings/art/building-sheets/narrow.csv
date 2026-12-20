@@ -1,17 +1,17 @@
 file,kind,outer,opening,trades,sign
-volt,shop,86:2:246:255,94:118:238:211,electronics|repair|camera,2:12
-willow,shop,14:2:171:255,22:63:163:199,pharmacy,4:4
-bookloft,shop,108:2:246:255,116:52:238:194,books,4:9
-echo,shop,70:2:252:255,78:88:244:210,video|video rental,4:11
-lupo,shop,6:2:173:255,14:76:165:160,pizza,5:0
-lantern,shop,111:2:255:255,120:65:247:187,restaurant|fast food,5:14
-citynews,shop,19:2:233:255,27:152:225:204,newsstand,4:8
-deluxe,shop,75:2:253:255,84:88:244:169,deli|sandwich,5:10
-ruby,shop,69:2:245:255,77:59:237:213,beauty,4:13
-kite,shop,9:2:162:255,17:74:154:196,mobile,4:10
-paper,shop,7:2:205:255,15:73:197:210,stationery,4:1
-mias,shop,17:2:101:255,25:59:93:188,cafe|coffee,1:1
-happycone,shop,24:2:133:255,32:93:125:186,ice cream,5:4
-sidestreet,shop,10:2:160:255,18:48:152:199,books,4:14
-aster,shop,68:2:253:255,76:70:244:199,florist,2:7
-ricos,shop,75:2:252:255,84:62:244:189,pizza,5:1
+volt,shop,86:2:246:255,94:118:238:211,electronics|repair|camera,
+willow,shop,14:2:171:255,22:63:163:199,pharmacy,
+bookloft,shop,108:2:246:255,116:52:238:194,books,
+echo,shop,70:2:252:255,78:88:244:210,video|video rental,
+lupo,shop,6:2:173:255,14:76:165:160,pizza,
+lantern,shop,111:2:255:255,120:65:247:187,restaurant|fast food,
+citynews,shop,19:2:233:255,27:152:225:204,newsstand,
+deluxe,shop,75:2:253:255,84:88:244:169,deli|sandwich,
+ruby,shop,69:2:245:255,77:59:237:213,beauty,
+kite,shop,9:2:162:255,17:74:154:196,mobile,
+paper,shop,7:2:205:255,15:73:197:210,stationery,
+mias,shop,17:2:101:255,25:59:93:188,cafe|coffee,
+happycone,shop,24:2:133:255,32:93:125:186,ice cream,
+sidestreet,shop,10:2:160:255,18:48:152:199,books,
+aster,shop,68:2:253:255,76:70:244:199,florist,
+ricos,shop,75:2:252:255,84:62:244:189,pizza,

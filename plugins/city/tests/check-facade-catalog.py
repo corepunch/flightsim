@@ -104,7 +104,6 @@ assert [p['finish'] for p in catalog['panels']] == [r['finish'] for r in street]
 assert {r['finish'] for r in street} == {'metal','mineral'}
 assert all(p['size']==[256,256] for p in catalog['panels'])
 bays = []
-signs = set()
 trades = set()
 for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024)),
                              ('narrow',4,4,(1024,1024)),('wide',4,4,(2048,1024)),
@@ -117,15 +116,13 @@ for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024))
         if entry['kind']=='shop':
             assert entry['trades']==row['trades'].split('|') and all(entry['trades'])
             trades.update(entry['trades'])
-        if row['sign']:
-            col,index = map(int,row['sign'].split(':'))
-            assert 0<=col<6 and 0<=index<16
-            assert entry['sign']==dict(collection=col,row=index)
-            signs.add((col,index))
-        else:
-            assert 'sign' not in entry
+        assert not row['sign'] and 'sign' not in entry, entry['name']
+        marquees = [mark for mark in entry.get('features', []) if mark['kind']=='marquee']
+        # A fascia photograph carries one crop of its own board. A window photograph does not.
+        expect = 1 if name in ('street','narrow','wide','fronts') and entry['kind']=='shop' else 0
+        assert len(marquees)==expect, entry['name']
     bays.extend(records)
-assert len(signs)==32 and {'pharmacy','books','video','fast food','diner'}<=trades
+assert {'pharmacy','books','video','fast food','diner'}<=trades
 assert len(catalog['bays']) == len(bays)
 measured = json.loads((sheets/'photo-records.json').read_text())['textures']
 photos = {entry['file']:entry for entry in catalog['textures']}

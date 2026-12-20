@@ -76,10 +76,10 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 | Ground-floor sheet | Grid | Cell size | Use |
 | --- | --- | --- | --- |
 | [Street](../../plugins/buildings/art/building-sheets/street.png) | 2 × 4 | 512 × 256 | Six shops and entrances, one shutter and one service door |
-| [Shops](../../plugins/buildings/art/building-sheets/shops.png) | 4 × 8 | 256 × 128 | Shopfronts with blank fascias |
-| [Narrow](../../plugins/buildings/art/building-sheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide |
-| [Wide](../../plugins/buildings/art/building-sheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide |
-| [Fronts](../../plugins/buildings/art/building-sheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs with the name painted on the fascia |
+| [Shops](../../plugins/buildings/art/building-sheets/shops.png) | 4 × 8 | 256 × 128 | Shop windows. These photographs have no fascia, so they have no projecting board |
+| [Narrow](../../plugins/buildings/art/building-sheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide. The board is a crop of the painted fascia |
+| [Wide](../../plugins/buildings/art/building-sheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide. The board is a crop of the painted fascia |
+| [Fronts](../../plugins/buildings/art/building-sheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs. The board is a crop of the painted fascia |
 | [Docks](../../plugins/buildings/art/building-sheets/docks.png) | 2 × 2 | 512 × 256 | Roller doors |
 
 [photo.png](../../plugins/buildings/art/building-sheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Upper walls use [full photographs from the same catalogue](../../plugins/buildings/textures/catalog.json) directly. Full façades use a 1024 px long edge. Street photos retain the cell sizes above. Ads use a 512 px long edge and side walls use 256 px tiles. The viewer and Harbor share their measured openings. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
@@ -107,9 +107,10 @@ except the 2048 × 1024 wide sheet.
 [Shops](../../plugins/city/tools/textures/shops.csv), [narrow](../../plugins/city/tools/textures/narrow.csv)
 and [wide](../../plugins/city/tools/textures/wide.csv)
 list the trades served by each display. Measure one uninterrupted pane,
-excluding the door even on a central double entrance. On signed artwork,
-record the matching column and row of [shop-signs.jpg](art/storefronts/README.md#shop-signs)
-for artwork reference. Harbor uses the lettering already in the image.
+excluding the door even on a central double entrance. Where the photograph
+has a fascia, record that board as a marquee crop in
+[photo-records.json](../../plugins/buildings/art/building-sheets/photo-records.json).
+The projecting board uses that crop.
 
 The [packer](../../plugins/city/tools/textures/pack-building-facades.py) splits the masters into
 [game textures](../../plugins/buildings/textures). A 256 × 512 façade gives each 3–4 m bay

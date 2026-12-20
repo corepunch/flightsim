@@ -870,6 +870,7 @@ void LCRoofFittings(LCElevation e, LCBuildingRoof *roof, LCBuildingFront *front)
 void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);
 void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
+void LCPlateMarquee(LCElevation e, LCPlateSign sign);
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
              float thickness, float z, NSInteger slot, void (^ _Nullable front)(void));
@@ -903,7 +904,7 @@ void LCSubtractOpening(LCElevation e, LCFacadeCut cut, LCFacadeRect *remaining, 
 @property(nonatomic, readonly) NSInteger slot;
 @property(nonatomic, readonly) float sourceAspect;
 @end
-typedef struct { NSInteger slot; LCFacadeRect area; LCWindowBay window; } LCStreetTile;
+typedef struct { NSInteger slot; LCFacadeRect area; LCWindowBay window; LCPlateSign marquee; } LCStreetTile;
 NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade);
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade);
 NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall);

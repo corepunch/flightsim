@@ -691,12 +691,19 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     NSData *data = LCStreetTiles(plan,wall);
     const LCStreetTile *tiles = data.bytes;
     NSUInteger count = data.length/sizeof(*tiles);
+    float outer = 0;
     HCheck(count && tiles[0].area.l == 0 && tiles[count-1].area.r == wall.width);
     for (NSUInteger i = 0; i < count; i++) {
         LCStreetTile tile = tiles[i];
         HCheck(LCMeshIsStorefront(tile.slot) && tile.area.r > tile.area.l);
         HCheck(!i || tile.area.l == tiles[i-1].area.r);
         HCheck(tile.area.b == plan.street && tile.area.t == [plan floorBase:1]);
+        if (tile.marquee.depth > 0) {
+            LCFacadeRect sign = tile.marquee.rect;
+            HCheck(sign.l >= tile.area.l && sign.r <= tile.area.r && sign.b >= tile.window.rect.t);
+            HCheck(tile.marquee.print.slot == tile.slot);
+            outer = fmaxf(outer, tile.marquee.depth);
+        }
         LCWindowBay hit;
         if (tile.window.measured) {
             HCheck(LCBuildingWallWindow(wall,LCFacadeRectCenter(tile.window.rect),plan,&hit));
@@ -711,7 +718,16 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
                          .contacts=contacts,.detail=HBuildingLevels[level]};
         LCGroundFront(e);
         LCFinishWall(e);
-        HCheck(!extra.mesh);
+        if (level == 2 || outer == 0) HCheck(!extra.mesh);
+        else {
+            const HBuildingVertex *v = extra.mesh.vertices.bytes;
+            float extent = 0;
+            for (NSUInteger j = 0; j < extra.mesh.vertices.length/sizeof(*v); j++) {
+                simd_float2 delta = LC2(v[j].x,v[j].z)-wall.start;
+                extent = fmaxf(extent,simd_dot(delta,LC2(wall.along.y,-wall.along.x)));
+            }
+            HCheck(fabsf(extent-outer) < .0001f);
+        }
         LCMesh *mesh = shell.mesh;
         const HBuildingVertex *vertices = mesh.vertices.bytes;
         float area = 0;
@@ -767,7 +783,8 @@ static void HCheckStorefronts(void) {
         HCheckStreetPhotos(plan,plan.walls.firstObject);
         for (NSUInteger i = 0; i < 3; i++) {
             LCBuildingOutput *output = LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
-            HCheck(!output.street && !output.upper);
+            HCheck(!output.street);
+            if (i == 2) HCheck(!output.upper);
         }
     }
     LCRegionalBuilding *closed = HStreetPrintPlan(40,10,0,YES);
@@ -870,9 +887,13 @@ static void HCheckWallContacts(void) {
     for (NSUInteger i = 0; i < 3; i++) {
         LCMesh *mesh = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]).shell;
         HCheck(HWallVisibility(mesh, plan, (simd_float2){3,7.8f}) > 0.95f);
-        HCheck(HWallVisibility(mesh, plan, (simd_float2){3,3.9f}) > 0.95f);
+        HCheck(HWallVisibility(mesh, plan, (simd_float2){3,1.65f}) > 0.95f);
         if (!i) {
-            HCheck(HWallVisibility(mesh, plan, (simd_float2){9,3.9f}) > 0.95f);
+            NSData *tiles = LCStreetTiles(plan, plan.walls.firstObject);
+            LCPlateSign sign = ((const LCStreetTile *)tiles.bytes)[0].marquee;
+            HCheck(sign.depth > 0);
+            HCheck(HWallVisibility(mesh, plan, LC2(LCFacadeRectCenter(sign.rect).x, sign.rect.b-.02f)) < .95f);
+            HCheck(HWallVisibility(mesh, plan, (simd_float2){9,1.65f}) > 0.95f);
             HCheck(HWallVisibility(mesh, plan, (simd_float2){9,0.05f}) < 0.75f);
             HCheck(HWallVisibility(mesh, plan, (simd_float2){9,0.85f}) > 0.95f);
         }

@@ -200,9 +200,6 @@ def pack(output, source=None):
             entry = street_photo(tile,row,output)
             if row['trades']:
                 entry['trades'] = row['trades'].split('|')
-            if row['sign']:
-                column,index = map(int,row['sign'].split(':'))
-                entry['sign'] = dict(collection=column,row=index)
             bays.append(dict(entry,source=name+'.png'))
     # Filter each window independently so neighbouring frames cannot bleed.
     panes = Image.new('RGB',(512,512))

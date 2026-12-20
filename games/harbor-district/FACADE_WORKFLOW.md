@@ -12,7 +12,8 @@
 4. Keep the [Harbor District sheets](FACADES.md#harbor-district-building-sheets)
    for individual details such as dormers. Use [storefront photos](../../plugins/buildings/src/LCStorefrontPhoto.m) at
    street level, including unnamed bays. Keep doors, frames and lettering in
-   the complete photograph. Record the display rectangle for glass hits.
+   the complete photograph. Record the glass rectangle and, where the
+   photograph has a fascia, the marquee crop of that fascia.
    Check the same image and UV coverage at all three detail levels.
    Reserve repeating wall materials for blind walls and foundations.
 5. From the game directory run `tests/check.sh assets` for texture changes.

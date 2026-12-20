@@ -3727,5 +3727,630 @@
   }
  ]
 }
+,
+{
+ "file": "volt.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.69531,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "willow.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.80469,
+   "u1": 0.99219,
+   "v1": 0.9375,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "bookloft.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.82812,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "echo.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.67188,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "lupo.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.71875,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "lantern.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.77344,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "citynews.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.77344,
+   "u1": 0.99219,
+   "v1": 0.96875,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "deluxe.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.78125,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "ruby.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.78125,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "kite.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.74219,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "paper.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.73438,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "mias.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.83594,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "happycone.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.8125,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "sidestreet.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.625,
+   "u1": 0.99219,
+   "v1": 0.8125,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "aster.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.76562,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "ricos.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00781,
+   "v0": 0.79688,
+   "u1": 0.99219,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "jacks.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.625,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "bite.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.70312,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "freshmart.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.67969,
+   "u1": 0.99609,
+   "v1": 0.99219,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "basket.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.72656,
+   "u1": 0.99609,
+   "v1": 0.95312,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "copyquick.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.65625,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "uniontap.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.79688,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "breadbox.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.78125,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "careplus.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.58594,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "hollis.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.73438,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "arcade.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.75781,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "fulton.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.73438,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "bennys.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.72656,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "wexlers.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.77344,
+   "u1": 0.99609,
+   "v1": 0.97656,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "blueplate.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.73438,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "subcity.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.6875,
+   "u1": 0.99609,
+   "v1": 0.98438,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "pats.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.65625,
+   "u1": 0.99609,
+   "v1": 0.96875,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "market.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.77344,
+   "u1": 0.99609,
+   "v1": 0.94531,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "bakery.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.76562,
+   "u1": 0.99609,
+   "v1": 0.95312,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "retail.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.78906,
+   "u1": 0.99609,
+   "v1": 0.96094,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "books.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.78906,
+   "u1": 0.99609,
+   "v1": 0.96094,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "boutique.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.78125,
+   "u1": 0.99609,
+   "v1": 0.94531,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "lobby.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.00391,
+   "v0": 0.78906,
+   "u1": 0.99609,
+   "v1": 0.95312,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+},
+{
+ "file": "lock.jpg",
+ "role": "shop",
+ "rows": 1,
+ "tileMeters": 0,
+ "features": [
+  {
+   "u0": 0.01562,
+   "v0": 0.73438,
+   "u1": 0.98438,
+   "v1": 0.95312,
+   "kind": "marquee",
+   "depth": 1.1
+  }
+ ]
+}
 ]
 }

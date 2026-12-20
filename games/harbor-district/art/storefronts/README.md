@@ -11,7 +11,10 @@ shop’s aspect, trades, sign and display rectangle in the
 [LCStreetTiles](../../../../plugins/buildings/src/LCStorefrontPhoto.m) fits whole
 photographs across each tenant’s frontage at all distances. The glass measurement
 locates damage on that photograph. Keep the door, surround, lettering and
-fascia in the image. Harbor draws no additional shop signs or awnings.
+fascia in the image. On public frontages, Buildings and Harbor share the
+shop projection and the marquee above the glass. The marquee is the measured
+fascia crop of that same photograph. A window photograph without a fascia
+has no projecting board. The skyline keeps only the whole photograph.
 
 Run `tests/check.sh assets` from the game directory. For an explicitly
 requested visual review check both distances with `SurveyReview` using
@@ -20,8 +23,9 @@ requested visual review check both distances with `SurveyReview` using
 ## Shop signs
 
 [shop-signs.jpg](../../../../plugins/buildings/textures/shop-signs.jpg) contains original
-fictional sign artwork made with OpenAI ImageGen. The storefront sheets above
-supply the shop windows. No reference game pixels ship in the sign sheet.
+fictional sign artwork made with OpenAI ImageGen. District street boards are
+the fascia crop recorded on each photograph. This atlas is the print for a
+marquee placed in the catalogue spec. No reference game pixels ship in the sign sheet.
 
 [pack-shop-signs.m](../../../../plugins/city/tools/textures/pack-shop-signs.m) takes
 six 1536 × 1024 masters in catalogue order (restaurants, counters, merchants,

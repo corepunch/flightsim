@@ -80,7 +80,7 @@ def ground(path, name, measurements, columns, rows, width, height):
                 return ':'.join(str(round((v-box[j%2])*scales[j%2]))
                                 for j,v in enumerate(map(int,row[field].split(':'))))
             sheet.paste(tile.resize((width,height),Image.Resampling.LANCZOS),(i%columns*width,i//columns*height))
-            writer.writerow((row['file'],row['kind'],local('outer'),local('opening'),row['trades'],row.get('sign','')))
+            writer.writerow((row['file'],row['kind'],local('outer'),local('opening'),row['trades'],''))
     sheet.save(output/(name+'.png'))
 
 

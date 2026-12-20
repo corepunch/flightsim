@@ -184,11 +184,14 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
     for (NSUInteger i = 0; i < plate.balconies.length / sizeof(*balconies); i++) LCBalcony(e, balconies[i].door, balconies[i].depth);
     const LCPlateSign *signs = plate.signs.bytes;
     for (NSUInteger i = 0; i < plate.signs.length / sizeof(*signs); i++) {
-        LCPlateSign sign = signs[i];
-        LCFacadeRect r = sign.rect;
-        LCLedge(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, ^{
-            LCPlatePanel(e, e.upper, (LCFacadeRect){r.l, r.r, r.b, r.t - sign.cap}, -sign.depth, sign.print);
-            if (sign.cap > 0) LCPlainPanel(e, e.upper, sign.paint, r.l, r.r, r.t - sign.cap, r.t, -sign.depth);
-        });
+        LCPlateMarquee(e, signs[i]);
     }
+}
+
+void LCPlateMarquee(LCElevation e, LCPlateSign sign) {
+    LCFacadeRect r = sign.rect;
+    LCLedge(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, ^{
+        LCPlatePanel(e, e.upper, (LCFacadeRect){r.l, r.r, r.b, r.t - sign.cap}, -sign.depth, sign.print);
+        if (sign.cap > 0) LCPlainPanel(e, e.upper, sign.paint, r.l, r.r, r.t - sign.cap, r.t, -sign.depth);
+    });
 }

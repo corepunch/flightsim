@@ -5,6 +5,8 @@
 @property(nonatomic, readwrite) NSInteger slot;
 @property(nonatomic, readwrite) float sourceAspect;
 @property(nonatomic) vector_float4 glass;
+@property(nonatomic) LCPlatePhoto print;
+@property(nonatomic) float marqueeDepth;
 @end
 @implementation LCStorefrontPhoto
 @end
@@ -25,6 +27,12 @@ NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
             photo.sourceAspect = w / h;
             if (glass) photo.glass = LC4([glass[0] floatValue] / w, [glass[1] floatValue] / h,
                                          [glass[2] floatValue] / w, [glass[3] floatValue] / h);
+            for (NSDictionary *mark in bay[@"features"]) {
+                if (![mark[@"kind"] isEqual:@"marquee"]) continue;
+                float u = [mark[@"u1"] floatValue], v = [mark[@"v1"] floatValue];
+                photo.print = (LCPlatePhoto){photo.slot, {u, 1-v}, {[mark[@"u0"] floatValue]-u, v-[mark[@"v0"] floatValue]}};
+                photo.marqueeDepth = [mark[@"depth"] floatValue];
+            }
             NSArray *keys = [bay[@"kind"] isEqual:@"shop"] ? [bay[@"trades"] arrayByAddingObject:@""] : @[bay[@"kind"]];
             for (NSString *key in keys) {
                 if (!index[key]) index[key] = [NSMutableArray array];
@@ -45,6 +53,22 @@ LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index,
     NSArray *photos = LCStorefronts(trade);
     NSUInteger step = plan.seed & 1 ? photos.count - 1 : 1;
     return photos[((plan.seed >> 1) + index * step) % photos.count];
+}
+
+static LCPlateSign LCStreetMarquee(LCStorefrontPhoto *photo, LCStreetTile tile) {
+    LCFacadeRect r = tile.area;
+    float width = LCFacadeRectWidth(r);
+    // The board is the fascia of this photograph.
+    if (!tile.window.measured || width < 1.8f || !photo.print.slot) return (LCPlateSign){0};
+    LCPlatePhoto print = photo.print;
+    float depth = photo.marqueeDepth > 0 ? photo.marqueeDepth : 1.1f;
+    float padding = fminf(.22f, width*.045f);
+    r.l += padding;
+    r.r -= padding;
+    r.t -= .1f;
+    r.b = fmaxf(fmaxf(r.b+2.35f, tile.window.rect.t), r.t-fminf(.95f, width*.16f));
+    if (r.t-r.b < .28f) return (LCPlateSign){0};
+    return (LCPlateSign){r, depth, print, LCMeshGuardCap, .04f};
 }
 
 // Fit an integral number of complete photographs. Share any width adjustment
@@ -71,6 +95,7 @@ static void LCStreetSpan(NSMutableData *tiles, LCRegionalBuilding *plan, float l
         // Photos run right to left in wall space. Glass is only a hit region.
         if (g.z > g.x) tile.window = (LCWindowBay){.measured = YES, .rect = {
             end - (end-x)*g.z, end - (end-x)*g.x, tile.area.t-height*g.w, tile.area.t-height*g.y}};
+        tile.marquee = LCStreetMarquee(photo, tile);
         [tiles appendBytes:&tile length:sizeof(tile)];
         x = end;
     }
@@ -112,6 +137,7 @@ void LCGroundFront(LCElevation e) {
     for (NSUInteger i = 0; i < data.length / sizeof(*tiles); i++) {
         LCStreetTile tile = tiles[i];
         LCFacadeRect r = tile.area;
+        if (tile.marquee.depth > 0 && e.detail != LCBuildingDetailSkyline) LCPlateMarquee(e, tile.marquee);
         if (tile.window.measured && e.broken.count && e.detail != LCBuildingDetailSkyline &&
             e.broken[LCWindowBayKey(tile.window, e.wall)]) {
             LCPlate *plate = [LCPlate new];
