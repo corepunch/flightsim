@@ -1,12 +1,8 @@
 #import "Harbor.h"
+#import "Shared.h"
 
 NSArray<NSURL *> *HDataDirectories(void) {
-    NSMutableArray *roots = [NSMutableArray array];
-    NSURL *bundle = NSBundle.mainBundle.resourceURL;
-    if (bundle) [roots addObject:[bundle URLByAppendingPathComponent:@"games/harbor-district/data" isDirectory:YES]];
-    NSURL *repo = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
-    [roots addObject:[repo URLByAppendingPathComponent:@"games/harbor-district/data" isDirectory:YES]];
-    return roots;
+    return FSGameResourceDirectories(@"harbor-district", @"data");
 }
 
 NSURL *HDataDirectory(void) {

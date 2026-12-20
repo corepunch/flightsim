@@ -34,6 +34,15 @@ NSString *FSGameDirectory(NSString *identifier) {
     return GameDirectories()[identifier];
 }
 
+NSArray<NSURL *> *FSGameResourceDirectories(NSString *folder, NSString *subdirectory) {
+    NSString *path = [NSString pathWithComponents:@[@"games", folder, subdirectory]];
+    NSURL *bundle = NSBundle.mainBundle.resourceURL;
+    NSURL *checkout = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
+    NSURL *source = [checkout URLByAppendingPathComponent:path isDirectory:YES];
+    if (!bundle || [bundle isEqual:checkout]) return @[source];
+    return @[[bundle URLByAppendingPathComponent:path isDirectory:YES], source];
+}
+
 NSString *FSGameIdentifier(NSString *name) {
     if (FSGameDirectory(name)) return name;
     for (NSString *identifier in FSGames()) {

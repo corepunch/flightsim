@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
+native := sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
     HMotion.m HPerson.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -67,7 +67,7 @@ $(build)/cook-vehicle-logos: $(logos)
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := $(city_render) $(addprefix $(game)/cgame/,HGuidance.m HPeople.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
-support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m sources/shared/FileSystem.m)
+support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m
 else

@@ -36,6 +36,8 @@ void FSSetGame(NSString *name);
 NSString *FSGame(void);
 // Relative bundle directory for a registered game ID, or nil if absent.
 NSString *FSGameDirectory(NSString *identifier);
+// Bundle first, then the checkout for tools that run without a game bundle.
+NSArray<NSURL *> *FSGameResourceDirectories(NSString *folder, NSString *subdirectory);
 // Every game ID in the bundle, sorted.
 NSArray<NSString *> *FSGames(void);
 // games/<name>/game.json, or an empty dictionary.
