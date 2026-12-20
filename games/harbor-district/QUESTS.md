@@ -34,7 +34,9 @@ picture to `walker-125`. Restart without the override to play just the campaign.
 Each quest needs a unique `id`, a `title`, and its ordered `steps`. Every step
 needs a `kind` and an `objective`. Set `showPrompt` to `true` for a four-second
 hint or `"always"` to show the title and instruction until the step ends.
-Omit it for a silent step. The minimap tracks the current destination.
+The minimap shows up to three destinations in authored order. The nearest
+gets a world marker. A search or a choice between unmarked doors can hide it.
+Searches, vehicle checks, encounters, options and timed jobs keep their prompts visible.
 
 | Kind | What advances it | Fields |
 | --- | --- | --- |
@@ -47,6 +49,24 @@ Omit it for a silent step. The minimap tracks the current destination.
 Use the IDs in [HWorld population](cgame/HWorld.m). Each `walker-i` or
 `parked-i` identifies an entry in the selected city's walks or parking list.
 The authoring tool checks references against the starting population.
+
+## Linked objectives
+
+See [missions 4–8](data/maps/smena/missions.json) for working examples.
+
+- A `talk` step can stage a contact at `place: [x,z]`. To interview two or
+  three people in either order, replace `target` with `options` containing
+  distinct `{target, text}` entries. The HUD shows the latest clue.
+- A targeted `drive` with `search: [x,z]` hides the marker until two wrong
+  entries or the car moves away. Use `moved` for the updated clue.
+  On `arrive`, `requireCar` checks the actual driver’s car. `wrongZone` marks
+  a decoy loading bay and `rejoin` supplies the reminder after a car swap.
+- An `exchange` at a `zone` stages Ward and Pike. The camera starts an
+  eight-second loop. The envelope is visible from second two to six.
+  The bracket and shutter check the same two subjects, timing and angle.
+- An `arrive` step can replace `zone` with two or three distinct
+  `{zone, text}` options. The first valid stop selects the press and headline.
+  A passenger drop commits the choice only when there's room to get out.
 
 ## Timed routes
 
@@ -75,6 +95,14 @@ The player and car stay where they are. Finishing the last step stops the clock.
 Use at least two `arrive` steps and a positive time limit. Keep passenger
 transfers and requirements in a separate mission so retries are independent
 of who is in the car.
+
+For a delivery, end the preceding mission with a press choice. Use two
+steps in the timed mission. A `load` step with a `radius` starts the clock
+on confirmation at that press and remembers the vehicle. Follow it with
+an `arrive` step with `{zone, name, text}` options, a `minimum` below the
+number of stops, a `bonus` prompt and an `ending` for a complete sweep.
+At the minimum, the player can finish immediately or let the clock expire
+for a win. Earlier expiry clears the load and visits but preserves the press.
 
 ## Script safety
 

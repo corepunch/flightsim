@@ -38,7 +38,15 @@ or gamepad A beside her to begin **The Tip**. You can also ignore the marker
 and explore. Photograph the witness, give them a lift in **The Last Train**,
 then race back to Market in **Stop the Press**. The 60-second run starts
 when you stop at the pickup on Union. Return there to retry if time runs out.
-Progress lasts for the current session.
+[The Second Edition](SECOND_EDITION.md) continues the story at the newsroom.
+Interview both sellers, find the returns car and photograph the exchange
+when the bracket turns green. If the Cayo gets stuck, stop in a car and
+press T or gamepad Y during the search or returns run to tow it back to Market.
+
+Choose where Kit goes on record by stopping at the gold or mint marker.
+At that press, stop and press Space or gamepad X to load. Deliver to two
+different crowds in the same car. Press Space or X to finish or try the
+third drop before the whistle. Progress lasts for the current session.
 
 [Write a custom quest in JavaScript](QUESTS.md) and try it on Mac without
 rebuilding the game. The runtime reads the validated JSON output, not scripts.

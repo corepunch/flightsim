@@ -1,6 +1,6 @@
 # The Second Edition
 
-**Harbor District · Missions 4–8 · Design draft**
+**Harbor District · Missions 4–8**
 
 Nell lays two copies of the morning paper across the hood of your car. Same
 date, same price. Her copy says **DOCK PAY VANISHES**. The one you can buy
@@ -21,11 +21,11 @@ morning shift sees it.
 | 7 | [Your Name in Print](#7-your-name-in-print) | Where to take Kit and how much of their story goes public | Two possible front pages and starting locations |
 | 8 | [Before the Whistle](#8-before-the-whistle) | Which neighborhoods get the correction before shift change | A public reckoning shaped by the route |
 
-These are [mission briefs](MISSION_DESIGN.md#mission-brief). The live
-[campaign](data/maps/smena/missions.json) still ends after mission 3.
-Coordinates below are proposed marker centers in world metres, written
+These [mission briefs](MISSION_DESIGN.md#mission-brief) cover the second half of the
+[playable campaign](data/maps/smena/missions.json).
+Coordinates below are marker centers in world metres, written
 `[x, z]`. South increases Z. Street names come from the [district plan](maps/Smena.json).
-Shop functions, dialogue and character names beyond Nell are proposed story details.
+The HUD presents the story through prompts, your photos and the closing headlines.
 
 ## 4. Street Price
 
@@ -54,9 +54,9 @@ two misses, offer the exact marker. Try both interview orders, including
 one run with the Cayo already moved. Can a player who knows no car names
 solve it from the drawing?
 
-**Build.** Existing `talk` and targeted `drive` cover the actions. New work
-includes two objectives in either order, a search area that hides the exact
-target, and the clue card. A first prototype can fix the interview order.
+**In game.** The sellers and deliveries share distinct-visit tracking.
+The Cayo clue uses a profile drawing and the player’s earlier photo appears
+with the competing headlines.
 
 ## 5. Wrong Door
 
@@ -82,9 +82,8 @@ unreachable, reset just the car and this job to Market. Approach from both
 directions, try the wrong door first, then check both front doors for a
 safe exit. Tune the waiting spot against the actual stair geometry.
 
-**Build.** Use `arrive` for the stops and on-foot finish. Checking which car
-reaches a zone, reacting to the wrong bay and resetting a stranded car need
-new rules. A prior `drive` step alone cannot guarantee vehicle identity.
+**In game.** Stop in any car and press T or gamepad Y to tow the Cayo
+to a clear bay near its original spot and retry the approach.
 
 ## 6. In the Same Frame
 
@@ -108,9 +107,9 @@ shot with one face hidden, two separate portraits, an early shutter and a
 valid shot from each side of the street. Keep both intended angles within
 the camera’s 1.8–23 m range.
 
-**Build.** The [camera check](cgame/HWorld.m) already returns visible actor
-IDs. Add a staged pair, a handoff animation and a shared test for the HUD
-and shutter. Two sequential `photo` steps would lose the point of the scene.
+**In game.** The [camera check](cgame/HWorld.m) tests both actor IDs together.
+The pair repeat their eight-second exchange. Look for the green bracket
+while the envelope is out and move sideways if one person hides the other.
 
 ## 7. Your Name in Print
 
@@ -140,9 +139,8 @@ switches cars, point back to Kit’s car. A blocked exit keeps the decision
 open. Test changing course at the last intersection, then verify only one
 edition was printed and the other marker disappeared.
 
-**Build.** Reuse `talk`, `board`, passenger checks and safe drop-off. Stage
-the original witness, `walker-125`, back at the meeting place. Add two
-alternative finish zones and one session flag. Both outcomes feed mission 8.
+**In game.** The press choice is stored as the selected stop and its headline.
+The signed edition is gold on the minimap and the union option is mint.
 
 ## 8. Before the Whistle
 
@@ -159,7 +157,7 @@ come off the press.
 | Deliver | Get the correction to two crowds before shift change. | Start one clock. Stop in the loaded car within 8 m of any unserved drop. Mark that crowd served, remove its marker and advance the counter once. |
 | Decide | Two drops made. Finish now or go for all three. | Bank the win at two. Offer an immediate finish. A third distinct drop earns the full-city ending. Expiry after two also counts as a win. |
 
-| Drop | Proposed curb | Why go there? |
+| Drop | Curb | Why go there? |
 | --- | --- | --- |
 | Market station | `[-340, 4]` on Union | The same sellers who handed out the smear now give commuters the correction. Close to Workshop. |
 | Hotel Row | `[78, -117]` on Market near Grand | Reach the morning hotel shift. Close to Nell’s newsroom. |
@@ -180,17 +178,16 @@ shift whistle over an empty loading yard. End in free roam at the last stop.
 and served stops. Preserve the edition and earlier jobs. Let the player
 reload at the same press. Mark the loaded car if they exit. Check duplicate
 stops, a missed turn, expiry after two and both endings from both presses.
-Time all six possible orders from each start before choosing a deadline.
+The initial limit is 110 seconds. Time all six orders from each start in traffic.
 Aim for two drops with one navigation mistake and three with a clean run.
 
-**Build.** A fixed `timeLimit` route currently requires every step in order.
-This job needs a set of distinct stops, a minimum count, an optional finish
-and a clock that can expire successfully. Reuse the two-seller tracking from
-mission 4. Keep these rules in the [mission log](cgame/HMission.m).
+**In game.** The [mission log](cgame/HMission.m) tracks distinct stops and the
+minimum. Press Space or gamepad X while stopped to load. Press it again
+after two drops to finish. The full route adds the shift whistle.
 
-## First playtest
+## Street playtest
 
-Prototype the two neighboring bays and the camera angle first. They carry
+Check the two neighboring bays and the camera angle first. They carry
 the reveal and depend most on the physical street. Next, drive both finale
 starts before recording dialogue about travel time. For each run, note
 where the player looked, which cue they missed and what they thought would

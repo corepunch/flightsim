@@ -137,6 +137,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     __weak HVehicleView *_openDoor;
     HVehiclePanel _openPanel;
     HGuidance *_guidance;
+    SCNNode *_exchangeEnvelope;
 }
 
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -250,6 +251,21 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
             return [world.city bed:actor.position];
         } position:&point];
         [_people[actor.identifier] apply:actor at:visible ? &point : NULL dt:dt];
+    }
+    float exchange = world.exchangePhase;
+    HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
+    if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
+        if (!_exchangeEnvelope) {
+            _exchangeEnvelope = [SCNNode node];
+            _exchangeEnvelope.geometry = [SCNBox boxWithWidth:.27 height:.15 length:.024 chamferRadius:.008];
+            _exchangeEnvelope.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:.78 blue:.36 alpha:1];
+            [_moving addChildNode:_exchangeEnvelope];
+        }
+        simd_float3 a = ward.root.simdPosition, b = pike.root.simdPosition;
+        _exchangeEnvelope.simdPosition = (a + b) * 0.5f + (simd_float3){.12f*(exchange-4), 1.26f, 0};
+        _exchangeEnvelope.hidden = NO;
+    } else {
+        _exchangeEnvelope.hidden = YES;
     }
     HCarPose *driver = world.driverPose;
     float opening = driver ? driver.sample.opening : 0;

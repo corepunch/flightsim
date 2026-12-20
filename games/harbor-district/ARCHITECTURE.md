@@ -76,7 +76,11 @@ does not undo mission progress.
 
 The [Port Fortune campaign](data/maps/smena/missions.json) is authored alongside
 the compiled map. District preparation leaves it in place. [HMissionLog](cgame/HMission.m)
-stores the [timed route](QUESTS.md#timed-routes) deadline with the cursor.
+stores the [timed route](QUESTS.md#timed-routes) deadline, visits, press choice
+and loaded car with the cursor. [HWorld](cgame/HWorld.m) stages the
+[exchange](SECOND_EDITION.md#6-in-the-same-frame) and checks the shutter
+against the same window and sightlines as the HUD bracket. [HSession](cgame/HSession.m)
+keeps the successful shot for the next front page.
 The world checks expiry before accepting arrivals and releases pedestrian
 references after their last mission. The HUD reads the same simulation clock.
 

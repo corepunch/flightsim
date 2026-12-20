@@ -162,14 +162,14 @@ BOOL HInvalid(NSError ** _Nullable error, NSString *description);
 // MARK: - Mission
 
 typedef struct { NSInteger missionIndex, stepIndex; float stepBeganAt, deadline; } HarborMissionState;
+static inline BOOL HExchanging(float phase) { return phase >= 2 && phase < 6; }
 typedef struct {
     simd_float2 zone;
     float radius;
     bool hasZone, requiresVehicle, vehicle, stop;
 } HarborArrival;
 
-// The decoder owns the step and the world owns its actors. Only the cursor
-// and simulation clocks survive a call into the mission rules.
+// Advance one event after the log resolves any alternative targets.
 BOOL HarborMissionRecord(HarborMissionState *state, NSInteger stepCount, float time,
                          NSString *kind, NSString * _Nullable target, HarborArrival arrival,
                          NSString * _Nullable passenger, NSString *event,
@@ -183,6 +183,12 @@ BOOL HarborMissionPromptVisible(HarborMissionState state, float time);
 @property(nonatomic,readonly) NSInteger missionIndex, stepIndex;
 - (instancetype)initWithDefinitions:(NSArray<NSDictionary *> *)definitions;
 - (nullable NSString *)promptAt:(float)time;
+@property(nonatomic,readonly) NSArray<NSDictionary *> *pending;
+@property(nonatomic,readonly,nullable) NSDictionary *press;
+@property(nonatomic,readonly,nullable) NSString *loadedCar;
+@property(nonatomic,readonly) BOOL canFinish,fullDelivery;
+- (void)restartAt:(float)time;
+- (void)finishAt:(float)time;
 - (BOOL)retryIfExpiredAt:(float)time;
 - (BOOL)record:(NSString *)kind actor:(nullable NSString *)actor position:(simd_float2)position driving:(BOOL)driving
          speed:(float)speed actors:(nullable NSSet<NSString *> *)actors time:(float)time;
@@ -372,6 +378,11 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic,readonly,nullable) HCarPose *driverPose;
 @property(nonatomic,readonly,nullable) NSString *occupiedCar, *lastCar, *targetID;
 @property(nonatomic,readonly,nullable) NSValue *targetZone, *target;
+@property(nonatomic,readonly) NSArray<NSValue *> *targets;
+@property(nonatomic,readonly,nullable) NSString *missionPrompt;
+@property(nonatomic,readonly) BOOL carClue;
+@property(nonatomic,readonly) float exchangePhase;
+- (BOOL)shotReady:(float)aspect;
 @property(nonatomic,readonly) NSSet<NSString *> *ridersInCurrentCar;
 @property(nonatomic) float cameraYaw, cameraPitch;
 @property(nonatomic) BOOL photoMode;
@@ -478,12 +489,14 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 typedef struct {
     CGSize viewport;
-    CGPoint position, parked, target;
+    CGPoint position, parked, targets[3];
+    int targetCount;
     float yaw, cameraYaw, elapsed;
-    bool driving, hasParked, hasTarget, photoMode, shotReady;
+    bool driving, hasParked, carClue, frontPage, photoMode, shotReady;
 } HarborHUDFrame;
 
 @interface HHUD : SKScene
+@property(nonatomic,nullable) SKTexture *evidence;
 - (instancetype)initWithChart:(nullable CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
 - (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt;
 - (void)shutter;

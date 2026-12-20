@@ -52,8 +52,9 @@ would each need implementation.
 
 **Try it in Port Fortune.** Write the win condition before drawing the route.
 Harbor can run a solo time trial. Racing opponents, contested checkpoints and
-survival timers are separate features. In particular, Harbor’s `timeLimit`
-always means that reaching zero fails the attempt.
+survival timers are separate features. A normal deadline fails at zero.
+[Before the Whistle](SECOND_EDITION.md#8-before-the-whistle) banks a win once
+the player serves two crowds.
 
 ### Make the turning point visible
 
@@ -130,7 +131,7 @@ Copy this section into a pitch. Leave unknown values open until a playtest.
 - **Stops.** Harbor treats speeds below 2 m/s in either direction as stopped.
   Drive through too fast, reverse into the zone, then try the opposite lane.
   Use the intended experience to decide whether to adjust the radius.
-- **Time.** Timed routes allow only `arrive` steps without passengers.
+- **Time.** Timed routes use passenger-free arrivals and can begin with a confirmed load.
   Measure a first attempt, a clean run and a run with one missed turn.
   Decide which should pass. Test expiry at the finish and a successful retry.
 - **Feedback.** Read the prompt while moving. Can you still find the target

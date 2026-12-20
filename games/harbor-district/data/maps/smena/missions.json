@@ -39,5 +39,76 @@
       { "kind": "arrive", "zone": [-59, -117], "radius": 8, "requireVehicle": true, "stop": true,
         "objective": "Stop at the newsroom on Market to deliver the evidence." }
     ]
+  },
+  {
+    "id": "street-price",
+    "title": "Street Price",
+    "steps": [
+      { "kind": "talk", "target": "walker-149", "showPrompt": "always",
+        "objective": "Get out and talk to Nell. The street edition has your photo on the cover." },
+      { "kind": "talk", "options": [
+          { "target": "walker-148", "text": "West seller — The driver had a Cayo." },
+          { "target": "walker-151", "text": "East seller — Parked opposite the newsroom." }
+        ], "objective": "DOCK PAY VANISHES or CLERK TAKES THE MONEY? Ask both sellers who put Kit on the front page." },
+      { "kind": "drive", "target": "parked-192", "search": [-60, -124.7],
+        "moved": "The Cayo has moved. Take the marked car or stop in another car and press T / Y to tow it.",
+        "objective": "Take the Cayo on Market’s north curb, between the Marlin and the Pico." }
+    ]
+  },
+  {
+    "id": "wrong-door",
+    "title": "Wrong Door",
+    "steps": [
+      { "kind": "arrive", "zone": [-309, 3], "radius": 20, "requireCar": "parked-192",
+        "rejoin": "Get back into the Cayo. For a tow, stop in any car and press T / Y.",
+        "objective": "A loading slip fell from the visor. Take the Cayo to Market station on Union. Stuck? Stop and press T / Y." },
+      { "kind": "arrive", "zone": [-314, 9], "wrongZone": [-303, 9], "radius": 3, "stop": true, "requireCar": "parked-192",
+        "rejoin": "Get back into the Cayo. For a tow, stop in any car and press T / Y.",
+        "objective": "Face the two shutters south of Union. Stop at returns on your right. Fresh copies go left. T / Y to tow." },
+      { "kind": "arrive", "zone": [-322, 10], "radius": 4, "requireVehicle": false, "showPrompt": "always",
+        "objective": "Receipt for the replacement front page — Ward, cash on collection. Get out and wait by the station." }
+    ]
+  },
+  {
+    "id": "same-frame",
+    "title": "In the Same Frame",
+    "steps": [
+      { "kind": "exchange", "zone": [-303, 11],
+        "objective": "Nell — Ward runs the docks. Pike runs the press. Open the camera and get both men with the envelope in one shot." }
+    ]
+  },
+  {
+    "id": "in-print",
+    "title": "Your Name in Print",
+    "steps": [
+      { "kind": "talk", "target": "walker-125", "place": [77, -10], "showPrompt": "always",
+        "objective": "Ward paid Pike. Close the camera and meet Kit with the ledger under the tracks on Union." },
+      { "kind": "board", "target": "walker-125", "radius": 7, "showPrompt": "always",
+        "objective": "Kit — This time I get a say. Pick me up. I’ll sign at Nell’s or stay anonymous at the union." },
+      { "kind": "arrive", "radius": 8, "requireVehicle": true, "stop": true,
+        "requirePassenger": "walker-125", "dropOnComplete": "walker-125",
+        "rejoin": "Get back into the marked car with Kit.",
+        "options": [
+          { "zone": [-59, -117], "text": "I KEPT THE BOOKS. HERE’S WHAT WARD TOOK. — Kit" },
+          { "zone": [-413, 207], "text": "DOCK UNION OPENS THE BOOKS · Source protected" }
+        ], "objective": "Gold · Market publishes Kit’s name. Mint · Workshop protects it. Stop to choose." }
+    ]
+  },
+  {
+    "id": "before-the-whistle",
+    "title": "Before the Whistle",
+    "timeLimit": 110,
+    "steps": [
+      { "kind": "load", "radius": 8,
+        "objective": "Stop at the press. Space / X to load. Deliver to two crowds before shift change." },
+      { "kind": "arrive", "minimum": 2, "radius": 8, "requireVehicle": true, "stop": true,
+        "options": [
+          { "zone": [-340, 4], "name": "Market station", "text": "Sellers tear down the false front page." },
+          { "zone": [78, -117], "name": "Hotel Row", "text": "Every hotel guest gets a correction." },
+          { "zone": [180, 304], "name": "Southport", "text": "Dockers refuse to clock in." }
+        ], "objective": "Stop at two crowds. If you change cars, return to the marked car.",
+        "bonus": "Two served. Space / X to finish or deliver the last bundle.",
+        "ending": "The whistle sounds across an empty yard. Ward has to face the city." }
+    ]
   }
 ]

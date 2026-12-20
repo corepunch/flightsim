@@ -45,17 +45,21 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     HCar *parked = nil;
     if (player.activity == HActivityOnFoot && _game.lastCar)
         for (HCar *car in _game.cars) if ([car.identifier isEqual:_game.lastCar]) { parked = car; break; }
-    NSValue *target = _game.target;
+
+    NSDictionary *step = _game.missions.step;
+    BOOL frontPage = [step[@"kind"] isEqual:@"load"] || ([step[@"kind"] isEqual:@"talk"] && step[@"options"]);
     HarborHUDFrame frame = {
         .viewport = viewport, .position = HarborPoint(player.position), .yaw = player.yaw,
         .cameraYaw = _game.cameraYaw, .elapsed = _game.elapsed, .driving = _game.currentCar != nil,
         .hasParked = parked != nil, .parked = parked ? HarborPoint(parked.position) : CGPointZero,
-        .hasTarget = target != nil, .target = target ? HarborPoint(HVec(target)) : CGPointZero,
-        .photoMode = _game.photoMode, .shotReady = _game.photoMode && _game.targetID &&
-            [[_game photoTargets:aspect] containsObject:_game.targetID]
+        .carClue = _game.carClue, .frontPage = frontPage, .photoMode = _game.photoMode, .shotReady = [_game shotReady:aspect]
     };
+    for (NSValue *point in _game.targets) {
+        if (frame.targetCount == 3) break;
+        frame.targets[frame.targetCount++] = HarborPoint(HVec(point));
+    }
     [_overlay updateFrame:frame message:_game.toast.length ? L10n(_game.toast) : nil
-                   prompt:[_game.missions promptAt:_game.elapsed]];
+                   prompt:_game.missionPrompt];
 }
 
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
@@ -72,10 +76,15 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     _pending.look = input.look;
     _pending.gas = input.gas;
     _pending.brake = input.brake;
-    BOOL capture = NO;
+    BOOL capture = NO, evidence = NO;
+    BOOL full = _game.missions.fullDelivery;
     float elapsed = 0;
     while (_accumulator >= step) {
-        capture |= [_game tick:HarborConsumeInput(&_pending) dt:step aspect:aspect].photoTaken;
+        NSDictionary *before = _game.missions.step;
+        if ([_game tick:HarborConsumeInput(&_pending) dt:step aspect:aspect].photoTaken) {
+            capture = YES;
+            evidence = before != _game.missions.step;
+        }
         _accumulator -= step;
         elapsed += step;
     }
@@ -84,14 +93,20 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     SCNTransaction.disableActions = YES;
     [_renderer updateWorld:_game dt:elapsed viewport:viewport];
     [SCNTransaction commit];
+    if (!full && _game.missions.fullDelivery) {
+        NSURL *whistle = [HDataDirectory() URLByAppendingPathComponent:@"shift-whistle.wav"];
+        [_overlay runAction:[SKAction playSoundFileNamed:whistle.path waitForCompletion:NO]];
+    }
     if (capture) {
-        [_game notice:[self savePhoto] ? @"harbor.notice.photo_saved" : @"harbor.notice.photo_save_failed"];
+        BOOL saved = [self savePhoto:evidence];
+        if (!saved || !_game.toast.length)
+            [_game notice:saved ? @"harbor.notice.photo_saved" : @"harbor.notice.photo_save_failed"];
         [_overlay shutter];
     }
     [self updateHUD:viewport aspect:aspect];
 }
 
-- (BOOL)savePhoto {
+- (BOOL)savePhoto:(BOOL)evidence {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     if (!device) return NO;
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
@@ -99,6 +114,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     renderer.pointOfView = _camera;
     id image = [renderer snapshotAtTime:_game.elapsed withSize:CGSizeMake(960, 540)
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    if (evidence && image) _overlay.evidence = [SKTexture textureWithImage:image];
 #if TARGET_OS_OSX
     NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]];
     NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];

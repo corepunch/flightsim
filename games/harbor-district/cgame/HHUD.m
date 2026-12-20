@@ -56,7 +56,7 @@ static const CGFloat MapRadius = 66;
 
 @implementation HMinimap {
     SKNode *_district;
-    SKShapeNode *_player, *_objective, *_parked;
+    SKShapeNode *_player, *_objectives[3], *_parked;
     HLabel *_north;
 }
 
@@ -86,14 +86,21 @@ static const CGFloat MapRadius = 66;
     CGPathCloseSubpath(path);
     _player = [SKShapeNode shapeNodeWithPath:path];
     CGPathRelease(path);
-    _objective = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(10, 10) cornerRadius:1];
-    _objective.zRotation = M_PI_4;
+    for (int i = 0; i < 3; i++) {
+        SKShapeNode *marker = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(10,10) cornerRadius:1];
+        marker.zRotation = M_PI_4;
+        marker.fillColor = i ? Mint() : Gold();
+        marker.strokeColor = Ink();
+        marker.lineWidth = 2;
+        marker.zPosition = 4;
+        [crop addChild:marker];
+        _objectives[i] = marker;
+    }
     _parked = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(7, 7) cornerRadius:1];
     _parked.fillColor = Ivory();
-    _objective.fillColor = Gold();
     _player.fillColor = Mint();
     int z = 3;
-    for (SKShapeNode *node in @[_parked, _objective, _player]) {
+    for (SKShapeNode *node in @[_parked, _player]) {
         node.strokeColor = Ink();
         node.lineWidth = 2;
         node.zPosition = z++;
@@ -127,10 +134,11 @@ static const CGFloat MapRadius = 66;
     CGPoint parked = PointScale(PointSub(f.parked, f.position), scale);
     _parked.hidden = !f.hasParked || PointLength(parked) > radius;
     _parked.position = project(parked);
-    _objective.hidden = !f.hasTarget;
-    if (f.hasTarget) {
-        CGPoint delta = PointScale(PointSub(f.target, f.position), scale);
-        _objective.position = project(PointScale(delta, radius / MAX(radius, PointLength(delta))));
+    for (int i = 0; i < 3; i++) {
+        _objectives[i].hidden = i >= f.targetCount;
+        if (i >= f.targetCount) continue;
+        CGPoint delta = PointScale(PointSub(f.targets[i], f.position), scale);
+        _objectives[i].position = project(PointScale(delta, radius / MAX(radius, PointLength(delta))));
     }
 }
 @end
@@ -152,9 +160,9 @@ static NSString *const HarborLayout =
     NSArray<SKNode *> *_widgets;
     HMinimap *_map;
     HLabel *_credit, *_clock, *_message, *_instruction;
-    SKNode *_prompt;
+    SKNode *_prompt, *_clue;
     SKShapeNode *_backdrop, *_camera, *_bracket;
-    SKSpriteNode *_flash;
+    SKSpriteNode *_flash, *_photo;
     CGRect _safe;
     int _clockSecond;
 }
@@ -187,6 +195,24 @@ static NSString *const HarborLayout =
     _instruction.position = CGPointMake(12, -12);
     _instruction.zPosition = 1;
     [_prompt addChild:_instruction];
+    // Side profile from the Cayo roofline and axle positions.
+    CGPoint outline[] = {{0,6},{2,19},{17,21},{25,32},{69,32},{73,6},{0,6}};
+    SKShapeNode *clue = [SKShapeNode shapeNodeWithPoints:outline count:7];
+    clue.fillColor = Gold();
+    clue.strokeColor = Ink();
+    for (int i = 0; i < 2; i++) {
+        SKShapeNode *wheel = [SKShapeNode shapeNodeWithCircleOfRadius:7];
+        wheel.position = CGPointMake(15+40*i,7);
+        wheel.fillColor = Ink();
+        [clue addChild:wheel];
+    }
+    clue.zPosition = 1;
+    _clue = clue;
+    [_prompt addChild:clue];
+    _photo = [SKSpriteNode spriteNodeWithColor:Ivory() size:CGSizeMake(144,81)];
+    _photo.anchorPoint = CGPointZero;
+    _photo.zPosition = 1;
+    [_prompt addChild:_photo];
     [self buildCamera];
     _widgets = @[_map, _credit, _clock, _message, _prompt, _camera, _bracket];
     for (SKNode *node in _widgets) [self addChild:node];
@@ -272,9 +298,21 @@ static NSString *const HarborLayout =
     [_message show:message];
     _prompt.hidden = _prompt.hidden || !prompt;
     CGFloat width = MAX(1, MIN(360, _safe.size.width * .41) - 24);
-    if (prompt && ([_instruction show:prompt] || _instruction.preferredMaxLayoutWidth != width)) {
+    BOOL photo = frame.frontPage && _evidence;
+    if (prompt && ([_instruction show:prompt] || _instruction.preferredMaxLayoutWidth != width ||
+                   _clue.hidden == frame.carClue || _photo.hidden == photo)) {
+        _photo.hidden = !photo;
+        _photo.texture = _evidence;
+        _clue.hidden = !frame.carClue;
         _instruction.preferredMaxLayoutWidth = width;
         CGRect rect = CGRectInset(_instruction.frame, -12, -12);
+        if (frame.carClue || photo) {
+            SKNode *inset = photo ? _photo : _clue;
+            CGFloat extra = inset.frame.size.height + 10;
+            rect.origin.y -= extra;
+            rect.size.height += extra;
+            inset.position = CGPointMake(12, rect.origin.y+10);
+        }
         CGPathRef path = CGPathCreateWithRoundedRect(rect, 6, 6, NULL);
         _backdrop.path = path;
         CGPathRelease(path);
