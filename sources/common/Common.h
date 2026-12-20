@@ -428,6 +428,12 @@ ReportModel *MatchReport(LANMatchResult result, NSUInteger total, NSUInteger ear
 @property (nonatomic, readonly, copy) NSArray<ScreenTreeNode *> *nodes;     // in document order; the Screen first
 @end
 
+// Nodes are in document order. The renderer supplies flag binding and intrinsic widths.
+// Provide one writable ScreenNode per entry for the solve.
+BOOL ScreenTreeNodeHidden(NSArray<ScreenTreeNode *> *nodes, NSUInteger index, BOOL (^visible)(ScreenTreeNode *));
+ScreenChrome ScreenTreeSolveNodes(NSArray<ScreenTreeNode *> *nodes, ScreenNode *solved, CGSize size, ScreenEdges safe,
+                                  BOOL (^visible)(ScreenTreeNode *), CGFloat (^width)(NSUInteger index, BOOL hidden));
+
 // A tree bound to its screen's values and solved for one size. `values` holds
 // a string for each "$name" text, a number for each "$name" flag and whatever
 // its view draws for each data source. `measure` returns the width of a

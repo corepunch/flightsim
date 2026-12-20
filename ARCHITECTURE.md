@@ -378,6 +378,8 @@ flags and for data sources (a `ListModel` for a `List`, `MenuChoice`s for a
 `action`, and content for the frames of its `View` nodes. `ScreenTree` and
 `ScreenTreeLayout` (`common/ScreenTree.m`) load and solve a tree without drawing,
 so the unit checks load every game's files and pin the solver's geometry.
+Both renderers use `ScreenTreeSolveNodes` to propagate visibility and prepare
+layout with their own text and control measurements.
 `UIScreenView` draws the result for the flight games and `ScreenTreeView`
 (`games/arcline/cgame/ui/ScreenTree.m`) for Arcline.
 

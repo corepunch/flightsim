@@ -338,19 +338,13 @@ static CGRect TreeFrame(ScreenRect r) {
     id value = _values[[written substringFromIndex:1]];
     return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
 }
-- (BOOL)hidden:(NSInteger)index {
-    while (index >= 0) {
-        ScreenTreeNode *n = _tree[index];
-        if (![self flag:n.visible fallback:YES]) return YES;
-        index = n.parent;
-    }
-    return NO;
-}
 - (void)bind {
     for (NSUInteger i = 0; i < _tree.count; i++) {
         ScreenTreeNode *n = _tree[i];
         NSNumber *key = @(i);
-        BOOL gone = [self hidden:i];
+        BOOL gone = ScreenTreeNodeHidden(_tree, i, ^BOOL(ScreenTreeNode *node) {
+            return [self flag:node.visible fallback:YES];
+        });
         ToolbarButton *b = _buttons[key];
         CreditsPill *p = _pills[key];
         UIView *container = _containers[key];
@@ -422,31 +416,21 @@ static CGRect TreeFrame(ScreenRect r) {
     [super layoutSubviews];
     NSUInteger count = _tree.count;
     ScreenNode *solved = calloc(count, sizeof(ScreenNode));
-    for (NSUInteger i = 0; i < count; i++) {
-        ScreenTreeNode *n = _tree[i];
-        ScreenNode *s = &solved[i];
-        s->kind = n.kind;
-        s->parent = (int)n.parent;
-        s->role = n.role;
-        s->columns = (int)n.columns;
-        s->weight = n.weight;
-        s->fullWidth = n.fullWidth;
-        s->hidden = [self hidden:i];
-        s->readable = n.readable;
-        s->scrolls = n.scrolls;
-        NSString *title = [self text:n.title];
-        if (n.kind == ScreenNodeButton && title)
-            s->contentWidth = [ToolbarButton labelWidth:title];
-        else if (n.kind == ScreenNodeReadout)
-            s->contentWidth = [CreditsPill width:n.dataSource ? TreeInteger(_values[n.dataSource], 0) : 0];
-        else if (n.kind == ScreenNodeToolbar && _titleLabel.text)
-            s->contentWidth =
-                ceil([_titleLabel.text sizeWithAttributes:@{NSFontAttributeName : _titleLabel.font}].width);
-    }
     UIEdgeInsets insets = self.safeAreaInsets;
-    ScreenChrome chrome =
-        ScreenTreeSolve(solved, (int)count, self.bounds.size.width, self.bounds.size.height,
-                        (ScreenEdges){insets.top, insets.left, insets.bottom, insets.right});
+    ScreenEdges safe = {insets.top, insets.left, insets.bottom, insets.right};
+    ScreenChrome chrome = ScreenTreeSolveNodes(_tree, solved, self.bounds.size, safe, ^BOOL(ScreenTreeNode *node) {
+        return [self flag:node.visible fallback:YES];
+    }, ^CGFloat(NSUInteger index, BOOL hidden) {
+        ScreenTreeNode *node = self->_tree[index];
+        NSString *title = [self text:node.title];
+        if (node.kind == ScreenNodeButton && title)
+            return [ToolbarButton labelWidth:title];
+        if (node.kind == ScreenNodeReadout)
+            return [CreditsPill width:node.dataSource ? TreeInteger(self->_values[node.dataSource], 0) : 0];
+        if (node.kind == ScreenNodeToolbar && self->_titleLabel.text)
+            return ceil([self->_titleLabel.text sizeWithAttributes:@{NSFontAttributeName : self->_titleLabel.font}].width);
+        return 0;
+    });
     _plate.frame = TreeFrame(chrome.bar);
     _divider.frame = CGRectMake(0, CGRectGetMaxY(_plate.frame) - ScreenToolbarDividerHeight,
                                 self.bounds.size.width, ScreenToolbarDividerHeight);

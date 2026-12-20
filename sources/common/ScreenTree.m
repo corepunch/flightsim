@@ -143,6 +143,26 @@ static id FlagValue(id json, NSString *key, NSString *where, NSMutableArray<NSSt
 
 // MARK: - Layout
 
+BOOL ScreenTreeNodeHidden(NSArray<ScreenTreeNode *> *nodes, NSUInteger index, BOOL (^visible)(ScreenTreeNode *)) {
+    for (NSInteger i = (NSInteger)index; i >= 0; i = nodes[i].parent)
+        if (!visible(nodes[i])) return YES;
+    return NO;
+}
+
+ScreenChrome ScreenTreeSolveNodes(NSArray<ScreenTreeNode *> *nodes, ScreenNode *solved, CGSize size, ScreenEdges safe,
+                                  BOOL (^visible)(ScreenTreeNode *), CGFloat (^width)(NSUInteger index, BOOL hidden)) {
+    for (NSUInteger i = 0; i < nodes.count; i++) {
+        ScreenTreeNode *node = nodes[i];
+        BOOL hidden = !visible(node) || (node.parent >= 0 && solved[node.parent].hidden);
+        solved[i] = (ScreenNode){
+            .kind = node.kind, .parent = (int)node.parent, .role = node.role, .columns = (int)node.columns,
+            .weight = node.weight, .fullWidth = node.fullWidth, .hidden = hidden, .readable = node.readable, .scrolls = node.scrolls,
+        };
+        solved[i].contentWidth = width(i, hidden);
+    }
+    return ScreenTreeSolve(solved, (int)nodes.count, size.width, size.height, safe);
+}
+
 @implementation ScreenTreeLayout {
     NSMutableData *_solved;     // ScreenNode per tree node
 }
@@ -172,19 +192,14 @@ static id FlagValue(id json, NSString *key, NSString *where, NSMutableArray<NSSt
     _values = [values copy] ?: @{};
     NSUInteger count = tree.nodes.count;
     _solved = [NSMutableData dataWithLength:sizeof(ScreenNode) * MAX(count, (NSUInteger)1)];
-    ScreenNode *solved = _solved.mutableBytes;
-    for (NSUInteger i = 0; i < count; i++) {
-        ScreenTreeNode *node = tree.nodes[i];
-        BOOL hidden = ![self flag:node.visible fallback:YES] || (node.parent >= 0 && solved[node.parent].hidden);
-        solved[i] = (ScreenNode){
-            .kind = node.kind, .parent = (int)node.parent, .role = node.role, .columns = (int)node.columns,
-            .weight = node.weight, .fullWidth = node.fullWidth, .hidden = hidden, .readable = node.readable, .scrolls = node.scrolls,
-        };
+    _chrome = ScreenTreeSolveNodes(tree.nodes, _solved.mutableBytes, size, safe, ^BOOL(ScreenTreeNode *node) {
+        return [self flag:node.visible fallback:YES];
+    }, ^CGFloat(NSUInteger index, BOOL hidden) {
+        ScreenTreeNode *node = tree.nodes[index];
         BOOL measured = node.kind == ScreenNodeButton || node.kind == ScreenNodeReadout || node.kind == ScreenNodeToolbar;
-        NSString *text = measured ? [self titleAt:i] : nil;
-        if (text.length && measure && !hidden) solved[i].contentWidth = measure(node, text);
-    }
-    _chrome = ScreenTreeSolve(solved, (int)count, size.width, size.height, safe);
+        NSString *text = measured ? [self titleAt:index] : nil;
+        return text.length && measure && !hidden ? measure(node, text) : 0;
+    });
     return self;
 }
 
