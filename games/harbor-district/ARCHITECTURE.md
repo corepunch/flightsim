@@ -607,7 +607,7 @@ detail levels.
 
 ## Checks and previews
 
-Follow the [build and review opt-in rules](AGENTS.md#harbor-district-iteration).
+Follow the [check selection and preview rules](AGENTS.md#harbor-district-iteration).
 Only the Swift groups can compile test binaries.
 
 | Task | Entry point | What runs |
