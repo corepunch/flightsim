@@ -3,14 +3,10 @@
 
 #if TARGET_OS_OSX
 #define HarborFont NSFont
-#define HarborMedium NSFontWeightMedium
 #define HarborHeavy NSFontWeightHeavy
-#define HarborSemibold NSFontWeightSemibold
 #else
 #define HarborFont UIFont
-#define HarborMedium UIFontWeightMedium
 #define HarborHeavy UIFontWeightHeavy
-#define HarborSemibold UIFontWeightSemibold
 #endif
 
 static SKColor *Ivory(void) { return [SKColor colorWithRed:.98 green:.94 blue:.83 alpha:1]; }
@@ -18,29 +14,59 @@ static SKColor *Mint(void) { return [SKColor colorWithRed:.45 green:.96 blue:.77
 static SKColor *Gold(void) { return [SKColor colorWithRed:1 green:.76 blue:.38 alpha:1]; }
 static SKColor *Ink(void) { return [SKColor colorWithRed:.034 green:.083 blue:.10 alpha:1]; }
 
+// MARK: - Outlined HUD text
+
 @interface HLabel : SKLabelNode
-- (instancetype)initWithSize:(CGFloat)size weight:(CGFloat)weight color:(SKColor *)color;
+- (instancetype)initWithSize:(CGFloat)size color:(SKColor *)color;
 - (BOOL)show:(NSString *)text;
+- (BOOL)show:(NSString *)text width:(CGFloat)width;
 @end
 
 @implementation HLabel {
+    SKLabelNode *_outline;
+    NSDictionary *_outlineAttributes, *_fillAttributes;
     NSString *_displayed;
-    NSDictionary *_attributes;
 }
 
-- (instancetype)initWithSize:(CGFloat)size weight:(CGFloat)weight color:(SKColor *)color {
+- (instancetype)initWithSize:(CGFloat)size color:(SKColor *)color {
     if ((self = [super init])) {
-        _attributes = @{ NSFontAttributeName: [HarborFont systemFontOfSize:size weight:weight],
-            NSForegroundColorAttributeName: color, NSStrokeColorAttributeName: Ink(), NSStrokeWidthAttributeName: @(-5) };
+        HarborFont *font = [HarborFont fontWithName:@"AvenirNextCondensed-Heavy" size:size]
+            ?: [HarborFont systemFontOfSize:size weight:HarborHeavy];
+        // Paint the stroke behind the entire run so its inward half never cuts into the face.
+        _outlineAttributes = @{ NSFontAttributeName: font, NSStrokeColorAttributeName: Ink(),
+                                NSStrokeWidthAttributeName: @12 };
+        _fillAttributes = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: color };
         self.verticalAlignmentMode = SKLabelVerticalAlignmentModeCenter;
+        _outline = [SKLabelNode node];
+        _outline.zPosition = -1;
+        [self addChild:_outline];
     }
     return self;
 }
 
 - (BOOL)show:(NSString *)text {
-    if (text == _displayed || [_displayed isEqualToString:text]) return NO;
+    return [self show:text width:0];
+}
+
+- (BOOL)show:(NSString *)text width:(CGFloat)width {
+    if (width == self.preferredMaxLayoutWidth && (text == _displayed || [_displayed isEqualToString:text])) return NO;
     _displayed = [text copy];
-    self.attributedText = text ? [[NSAttributedString alloc] initWithString:text attributes:_attributes] : nil;
+    // SpriteKit caches attributed text layout even when only the wrap width changes.
+    if (width != self.preferredMaxLayoutWidth) {
+        self.attributedText = nil;
+        _outline.attributedText = nil;
+        self.preferredMaxLayoutWidth = _outline.preferredMaxLayoutWidth = width;
+    }
+    _outline.numberOfLines = self.numberOfLines;
+    _outline.lineBreakMode = self.lineBreakMode;
+    _outline.horizontalAlignmentMode = self.horizontalAlignmentMode;
+    _outline.verticalAlignmentMode = self.verticalAlignmentMode;
+    self.attributedText = text ? [[NSAttributedString alloc] initWithString:text attributes:_fillAttributes] : nil;
+    _outline.attributedText = text ? [[NSAttributedString alloc] initWithString:text attributes:_outlineAttributes] : nil;
+    // SpriteKit pads stroked labels on all sides. Align the centers in label space
+    // and keep the unpadded face as the layout bounds for the prompt and credit.
+    _outline.position = CGPointZero;
+    _outline.position = PointSub(PointSub(RectCenter(self.frame), self.position), RectCenter(_outline.frame));
     return YES;
 }
 @end
@@ -111,9 +137,9 @@ static const CGFloat MapRadius = 66;
     rim.lineWidth = 4;
     rim.zPosition = 6;
     [self addChild:rim];
-    _north = [[HLabel alloc] initWithSize:14 weight:HarborHeavy color:Ivory()];
+    _north = [[HLabel alloc] initWithSize:14 color:Ivory()];
     [_north show:L10n(@"harbor.hud.north")];
-    _north.zPosition = 7;
+    _north.zPosition = 8;
     [self addChild:_north];
     return self;
 }
@@ -173,13 +199,13 @@ static NSString *const HarborLayout =
     self.scaleMode = SKSceneScaleModeAspectFit;
     self.backgroundColor = SKColor.clearColor;
     _map = [[HMinimap alloc] initWithChart:chart low:low high:high];
-    _credit = [[HLabel alloc] initWithSize:11 weight:HarborMedium color:Ivory()];
+    _credit = [[HLabel alloc] initWithSize:13 color:Ivory()];
     _credit.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     [_credit show:credit];
-    _clock = [[HLabel alloc] initWithSize:27 weight:HarborHeavy color:Gold()];
+    _clock = [[HLabel alloc] initWithSize:27 color:Gold()];
     _clock.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
     _clockSecond = -1;
-    _message = [[HLabel alloc] initWithSize:23 weight:HarborSemibold color:Ivory()];
+    _message = [[HLabel alloc] initWithSize:23 color:Ivory()];
     _message.numberOfLines = 2;
     _message.lineBreakMode = NSLineBreakByTruncatingTail;
     _prompt = [SKNode node];
@@ -187,13 +213,13 @@ static NSString *const HarborLayout =
     _backdrop.strokeColor = SKColor.clearColor;
     _backdrop.fillColor = [Ink() colorWithAlphaComponent:.88];
     [_prompt addChild:_backdrop];
-    _instruction = [[HLabel alloc] initWithSize:20 weight:HarborSemibold color:Ivory()];
+    _instruction = [[HLabel alloc] initWithSize:21 color:Ivory()];
     _instruction.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _instruction.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
     _instruction.numberOfLines = 0;
     _instruction.lineBreakMode = NSLineBreakByWordWrapping;
     _instruction.position = CGPointMake(12, -12);
-    _instruction.zPosition = 1;
+    _instruction.zPosition = 2;
     [_prompt addChild:_instruction];
     // Side profile from the Cayo roofline and axle positions.
     CGPoint outline[] = {{0,6},{2,19},{17,21},{25,32},{69,32},{73,6},{0,6}};
@@ -276,7 +302,6 @@ static NSString *const HarborLayout =
         _widgets[i].position = HUDPosition(_layout.commands[i], safe, center, center);
     [_credit setScale:1];
     [_credit setScale:MIN(1, MAX(1, safe.size.width - 52) / MAX(1, _credit.frame.size.width))];
-    _message.preferredMaxLayoutWidth = MAX(1, safe.size.width - 2 * (26 + 2 * MapRadius + 16));
     _flash.position = center;
     _flash.size = size;
 }
@@ -295,16 +320,15 @@ static NSString *const HarborLayout =
     if (!_camera.hidden) clock.x -= 41;
     _clock.position = clock;
     _bracket.strokeColor = frame.shotReady ? Mint() : Ivory();
-    [_message show:message];
+    [_message show:message width:MAX(1, _safe.size.width - 2 * (26 + 2 * MapRadius + 16))];
     _prompt.hidden = _prompt.hidden || !prompt;
     CGFloat width = MAX(1, MIN(360, _safe.size.width * .41) - 24);
     BOOL photo = frame.frontPage && _evidence;
-    if (prompt && ([_instruction show:prompt] || _instruction.preferredMaxLayoutWidth != width ||
+    if (prompt && ([_instruction show:prompt width:width] ||
                    _clue.hidden == frame.carClue || _photo.hidden == photo)) {
         _photo.hidden = !photo;
         _photo.texture = _evidence;
         _clue.hidden = !frame.carClue;
-        _instruction.preferredMaxLayoutWidth = width;
         CGRect rect = CGRectInset(_instruction.frame, -12, -12);
         if (frame.carClue || photo) {
             SKNode *inset = photo ? _photo : _clue;
