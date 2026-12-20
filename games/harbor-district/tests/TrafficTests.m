@@ -56,7 +56,21 @@ static void CheckBus(HCar *car, float dt) {
     NSCAssert(NO, @"Incomplete bus circuit %@, %lu stops", car.identifier, (unsigned long)arrivals);
 }
 
+static void CheckTrafficConflict(void) {
+    const simd_float2 a[] = {{0, 0}, {2, 0}};
+    const simd_float2 b[] = {{2, 0}, {0, 0}};
+    LCTrafficConflict conflict;
+    HCheck(LCTrafficFindConflict(a, 2, b, 2, 2, 0.4f, YES, &conflict));
+    HCheck(conflict.first == 0 && conflict.second == 1);
+    HCheck(LCTrafficFindConflict(a, 2, b, 2, 2, 0.4f, NO, &conflict));
+    HCheck(conflict.first == 1 && conflict.second == 0);
+    HCheck(!LCTrafficFindConflict(a, 1, b, 1, 2, 0.4f, YES, &conflict));
+    HCheck(LCTrafficFindConflict(a, 2, b, 2, 3, 0.1f, YES, &conflict));
+    HCheck(conflict.first == 0 && conflict.second == 0);
+}
+
 void HCheckTraffic(int shard, int count) {
+    if (shard == 0) CheckTrafficConflict();
     HCarModel *sedan = [HCarModel sedan];
     if (shard == 0) {
         HCar *parked = TrafficCar(@"curb",0,0,2,sedan);

@@ -1,5 +1,27 @@
 #import "City.h"
 
+BOOL LCTrafficFindConflict(const simd_float2 *a, NSUInteger aCount,
+                           const simd_float2 *b, NSUInteger bCount, float distance,
+                           float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict) {
+    float best = INFINITY;
+    float distanceSquared = distance * distance;
+    NSUInteger rank = NSUIntegerMax;
+    for (NSUInteger j = 0; j < aCount; ++j) {
+        for (NSUInteger k = 0; k < bCount; ++k) {
+            float separation = simd_distance_squared(a[j], b[k]);
+            if (separation >= distanceSquared) continue;
+            float score = j + k + separation * separationWeight;
+            NSUInteger tie = preferEarlierA ? j : k;
+            if (score < best || (score == best && tie < rank)) {
+                best = score;
+                rank = tie;
+                *conflict = (LCTrafficConflict){j, k};
+            }
+        }
+    }
+    return isfinite(best);
+}
+
 static NSValue *TrafficCell(int x, int z) { return HBox((simd_float2){x,z}); }
 @implementation LCTrafficRules {
     NSDictionary<NSValue *, NSData *> *_grid;

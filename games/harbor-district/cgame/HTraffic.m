@@ -79,23 +79,13 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
             NSString *bID = identifiers[l];
             if (simd_distance_squared(HVec(a[0]), HVec(b[0])) >= 44 * 44) continue;
             NSComparisonResult order = [aID compare:bID options:NSLiteralSearch];
-            float best = INFINITY;
-            NSUInteger rank = NSUIntegerMax, first = 0, second = 0;
-            for (NSUInteger j = 0; j < a.count; ++j) {
-                for (NSUInteger k = 0; k < b.count; ++k) {
-                    float separation = simd_distance_squared(HVec(a[j]), HVec(b[k]));
-                    if (separation >= 2.35f * 2.35f) continue;
-                    float score = j + k + separation * 0.4f;
-                    NSUInteger tie = order == NSOrderedAscending ? j : k;
-                    if (score < best || (score == best && tie < rank)) {
-                        best = score;
-                        rank = tie;
-                        first = j;
-                        second = k;
-                    }
-                }
-            }
-            if (!isfinite(best)) continue;
+            simd_float2 aPoints[a.count], bPoints[b.count];
+            for (NSUInteger j = 0; j < a.count; ++j) aPoints[j] = HVec(a[j]);
+            for (NSUInteger k = 0; k < b.count; ++k) bPoints[k] = HVec(b[k]);
+            LCTrafficConflict conflict;
+            if (!LCTrafficFindConflict(aPoints, a.count, bPoints, b.count, 2.35f, 0.4f,
+                                       order == NSOrderedAscending, &conflict)) continue;
+            NSUInteger first = conflict.first, second = conflict.second;
             NSString *identifier = first > second || (first == second && order == NSOrderedDescending) ? aID : bID;
             NSNumber *limit = limits[identifier];
             limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, MAX(first, second) * 2.0f - 5)));

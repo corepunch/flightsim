@@ -3,6 +3,21 @@
 #import <simd/simd.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+// MARK: - Traffic conflicts
+
+typedef struct {
+    NSUInteger first, second;
+} LCTrafficConflict;
+
+// Finds the sample pair below the given distance with the lowest sum of
+// indices plus weighted squared separation. The preferred lane breaks ties.
+BOOL LCTrafficFindConflict(const simd_float2 *a, NSUInteger aCount,
+                           const simd_float2 *b, NSUInteger bCount, float distance,
+                           float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
+
+// MARK: - City queries
+
 // Native clients see only points, paths and queries. The survey and indexes
 // stay in the city plugin, shared with the authoring tools.
 typedef struct { float x,y; } HRoutePoint;
