@@ -5,20 +5,15 @@
 NSString *GameLoaderSelectGame(void) {
     NSString *name = [Cvar get:@"fs_game" defaultValue:FSGame() flags:CVAR_NOSET
                           help:@"Game ID or folder in the app’s games/"].string;
-    for (NSString *identifier in FSGames()) {
-        if ([FSGameDirectory(identifier).lastPathComponent isEqualToString:name]) {
-            name = identifier;
-            break;
-        }
-    }
-    if (![FSGames() containsObject:name]) {
+    NSString *identifier = FSGameIdentifier(name);
+    if (!identifier) {
         NSLog(@"GameLoader: no game named %@; running %@", name, FSGame());
-        name = FSGame();
+        identifier = FSGame();
         [Cvar setInitializing:YES];   // a correction, not a console change
-        [Cvar set:@"fs_game" value:name];
+        [Cvar set:@"fs_game" value:identifier];
         [Cvar setInitializing:NO];
     }
-    FSSetGame(name);
+    FSSetGame(identifier);
     NSURL *defaultsURL = FSURL(nil, @"default", @"cfg");
     NSString *defaults = defaultsURL ? [NSString stringWithContentsOfURL:defaultsURL encoding:NSUTF8StringEncoding error:nil] : nil;
     if (defaults.length) {
@@ -27,7 +22,7 @@ NSString *GameLoaderSelectGame(void) {
         [Cvar setInitializing:NO];
         [Cmd executeEarlyCommands];   // explicit launch arguments take precedence over game defaults
     }
-    return name;
+    return identifier;
 }
 
 GetGameAPIFunc GameLoaderOpen(void) {

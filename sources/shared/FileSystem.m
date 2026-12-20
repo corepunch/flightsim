@@ -34,6 +34,14 @@ NSString *FSGameDirectory(NSString *identifier) {
     return GameDirectories()[identifier];
 }
 
+NSString *FSGameIdentifier(NSString *name) {
+    if (FSGameDirectory(name)) return name;
+    for (NSString *identifier in FSGames()) {
+        if ([FSGameDirectory(identifier).lastPathComponent isEqualToString:name]) return identifier;
+    }
+    return nil;
+}
+
 void FSSetGame(NSString *name) {
     @synchronized (NSBundle.mainBundle) { game = name.length ? [name copy] : nil; }
 }

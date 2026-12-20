@@ -26,11 +26,12 @@
 //
 //   game.json  { "title": "…", "base": "<game>" }
 //
-// The game is fs_game. The engine sets it at boot; the game module, which has
-// its own copy of this file, sets it from the cvar in its init. Until then it
-// is the bundle's FSDefaultGame Info.plist key, else the first folder in games/.
+// The loader selects the game once for the engine and its statically linked
+// modules. Until then use FSDefaultGame, else the first folder in games/.
 // Thread-safe.
 
+// Resolve a registered ID or its source folder name, or nil if unknown.
+NSString *FSGameIdentifier(NSString *name);
 void FSSetGame(NSString *name);
 NSString *FSGame(void);
 // Relative bundle directory for a registered game ID, or nil if absent.

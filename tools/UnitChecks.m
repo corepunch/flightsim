@@ -192,7 +192,11 @@ static void CheckWorldLoader(void) {
 
 static void CheckPluginSelection(void) {
     NSString *game = FSGame();
-    FSSetGame(@"Crosswind1944");
+    CHECK([FSGameIdentifier(@"crosswind-1944") isEqualToString:@"Crosswind1944"]);
+    CHECK([FSGameIdentifier(@"KestrelFrontier") isEqualToString:@"KestrelFrontier"]);
+    CHECK(!FSGameIdentifier(@"unknown-folder"));
+    FSSetGame(FSGameIdentifier(@"crosswind-1944"));
+    CHECK([FSGameChain() isEqualToArray:(@[@"Crosswind1944", @"KestrelFrontier"])]);
     CHECK([FSGameProviderIdentifier(@"space") isEqualToString:@"corepunch.space"]);
     CHECK([FSGameProviderIdentifier(@"terrain") isEqualToString:@"corepunch.terrain"]);
     CHECK(!FSGameProviderIdentifier(@"world"));
