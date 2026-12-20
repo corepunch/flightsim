@@ -34,6 +34,16 @@ check-breach-tactics: $(OUT)/BreachTacticsTests
 check-breach-spider: $(OUT)/BreachSpiderTests
 	@"$<"
 
+BREACH_TOOLS := games/signal-breach/Tools
+BREACH_CHECKS := $(OUT)/check-character-models $(OUT)/check-tactics-soldier
+.PHONY: check-breach-models
+check-breach-models: $(BREACH_CHECKS)
+	@$(OUT)/check-character-models games/signal-breach/Models
+	@$(OUT)/check-tactics-soldier games/signal-breach/Models --require-combat
+
+$(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(TOOLCHAIN) $(RULES)
+	@clang $(FLAGS) $(filter %.m,$^) -framework Foundation -framework SceneKit -o "$@"
+
 check-strings:
 	@python3 -I tools/validate_strings.py
 

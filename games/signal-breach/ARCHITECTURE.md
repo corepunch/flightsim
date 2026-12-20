@@ -17,6 +17,9 @@ the [robot USDZ exporter](Tools/enemy_mesh.py). Each suit has one 256 × 256
 diffuse atlas and 15 rigid joints. [`review()`](Art/marines/review.py) imports
 the exports into Blender for matching front, overhead and wireframe views.
 [BreachActorArt](Native/BreachActors.m) loads the [six squad suits](Models/TACTICS-SOLDIER.md) and shares the motion library across the squad.
+Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
+[robot skeletons and atlases](Tools/check-character-models.m) and
+[squad armor, clones and motion clips](Tools/check-tactics-soldier.m).
 
 ## Cold Return
 

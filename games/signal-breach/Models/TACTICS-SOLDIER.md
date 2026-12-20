@@ -30,8 +30,8 @@ stay out of the bundle.
 
 [Armor fitting](../Tools/build-tactics-soldier.py) and
 [motion import](../Tools/cook-tactics-combat.py) produce the squad assets. The game loads the cooked USDZ files
-directly. To check the common skeleton and all six motion slots, run
+directly. To check the robot models, the common squad skeleton and all six motion slots, run
 
 ```sh
-swift games/signal-breach/Tools/check-tactics-soldier.swift games/signal-breach/Models --require-combat
+make -f tools/UnitChecks.mk check-breach-models
 ```
