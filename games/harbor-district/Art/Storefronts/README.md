@@ -34,3 +34,19 @@ The shared 2048 × 1024 sheet keeps 312 × 56 texels for the type and illustrati
 across a roughly six-metre marquee, and 56 × 56 for a side emblem. Four pixels
 of padding protect each edge during mip filtering. Keep each column and row
 aligned with [ShopPrint](../../../../plugins/buildings/src/RegionalFacades.swift) when revising a design.
+
+## Hotel fascias
+
+The [ImageGen print master](../../../../plugins/buildings/art/hotel-fascias.png)
+has the same eight hotels in the same order as the first eight cells of the
+hotel column on the shop sheet. Each strip includes the name, trim and end
+decoration. Keep lettering out of the outer 112 texels at each end of the
+504 × 56 packed print. [hotelCanopy](../../../../plugins/buildings/src/LCMarquee.swift)
+uses those ends for the returns. The full width keeps about 50 texels per
+metre on a ten-metre canopy. The same four-pixel gutters protect all rows.
+
+Repack from the repository root with the sign packer.
+
+```sh
+swift plugins/city/tools/textures/pack-shop-signs.swift plugins/buildings/art/hotel-fascias.png plugins/buildings/textures/architecture/hotel-fascias.jpg
+```

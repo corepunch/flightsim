@@ -129,7 +129,7 @@ for fit in catalog['facades']:
         assert fit['columns'] >= 2 and fit['rows'] >= 4, path
     check_grid(path)
 
-assets = set(originals) | {'panes','shop-signs','doors','rooms'}
+assets = set(originals) | {'panes','shop-signs','hotel-fascias','doors','rooms'}
 packed = [entry['name'] for group in ('facades','panels','bays') for entry in catalog[group]]
 assert len(set(packed))==len(packed) and set(packed).isdisjoint(assets)
 assert {item['name'] for item in catalog['shared']} == assets
@@ -159,6 +159,15 @@ with Image.open(folder/'cinema-ink.png') as im:
         titles = [im.crop((left,y+8,right,y+36)) for y in range(0,256,64)]
         assert all(title.getextrema()==(0,255) for title in titles)
         assert len({title.tobytes() for title in titles})==4
+
+with Image.open(kit/'art/hotel-fascias.png') as master, Image.open(folder/'hotel-fascias.jpg') as packed:
+    assert master.size == (1536,1024) and packed.size == (512,512)
+    for row in range(8):
+        y = row*128
+        source = master.crop((2,y+2,1534,y+126)).convert('RGB')
+        strip = packed.crop((4,y//2+4,508,y//2+60))
+        diff = ImageChops.difference(source.resize((96,12)),strip.resize((96,12)))
+        assert max(ImageStat.Stat(diff).mean)<8, row
 
 with Image.open(folder/'shop-signs.jpg') as im:
     assert im.size == (2048,1024)
@@ -192,7 +201,7 @@ assert 'photo(image.fit.name,tilePixels:nil)' in source
 assert 'photo(panel.name,tilePixels:nil)' in source
 assert 'photo($0.name,tilePixels:nil)' in source
 assert 'ArchitectureCatalog.file(file)' in source
-for asset in set(originals) | {'panes','shop-signs'}:
+for asset in set(originals) | {'panes','shop-signs','hotel-fascias'}:
     assert f'"{asset}"' in source, asset
 assert 'ArchitecturePhotos.building("doors.jpg")' in (plugin/'render/CityMaterials.swift').read_text()
 # Sky and contact shadows are effects, not architecture.

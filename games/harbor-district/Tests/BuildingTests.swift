@@ -668,6 +668,20 @@ enum BuildingTests {
                 let mesh = b.upper.mesh()!
                 let points = mesh.vertices.withUnsafeBytes { Array($0.bindMemory(to:SIMD8<Float>.self)) }
                 precondition(mesh.groups.contains { $0.slot==CityMesh.marqueeRoof })
+                let art = ShopPrint(block.facade!.shops[0],seed:block.seed,ordinal:0)
+                let fascia = mesh.groups.first { $0.slot==CityMesh.hotelFascia }!
+                let strip = fascia.indices.withUnsafeBytes { $0.bindMemory(to:UInt32.self).map { points[Int($0)] } }
+                let y = Float(art.row*64+4)
+                precondition(Set(strip.map { $0[7]*512 }) == [y,y+56])
+                precondition(strip.count==18 && !mesh.groups.contains { $0.slot==CityMesh.shopPrint })
+                // Each return starts at the same texel as the adjacent end of the front.
+                for side: Float in [-1,1] {
+                    let end = strip.filter { $0[3]==side }
+                    let joint = end.filter { $0[2]<0 }
+                    precondition(end.count==6 && joint.count==3)
+                    precondition(joint.allSatisfy { $0[6]*512 == (side<0 ? 508 : 4) })
+                    precondition(end.allSatisfy { side<0 ? $0[6]*512>=396 : $0[6]*512<=116 })
+                }
                 let lid = points.filter { $0[4] > 0 }
                 let xs = Set(lid.map { $0[0] }), zs = Set(lid.map { $0[2] })
                 precondition(lid.count == 4 && xs.count == 2 && zs.count == 2 && zs.contains(0))
@@ -680,6 +694,9 @@ enum BuildingTests {
             }
         }
         for axis in 0..<3 { precondition(Set(sizes.map { $0[axis] }).count == 4) }
+        let worn = try building(.weathered,.retail,shops:[1,0,5,0,0,128,63]+Array("Books".utf8),row:[3,13,3])
+        let bookshop = LCBuildingGenerator.generate([worn],detail:.close).upper!
+        precondition(bookshop.groups.first { $0.slot==CityMesh.fadedPrint }?.indices.count == 6*4)
         let towers: [FacadeImage] = ["ivory","blinds","ribbon","dock","buff","limestone","jade","inlay","alabaster","azure","granite","shaft"].map(FacadeImage.named)
         let hotelPhotos = towers + ["cream","claret"].map(FacadeImage.named)
         precondition(Set(hotelPhotos).isDisjoint(with:FacadeImage.choices(CityMesh.apartmentSkyline)))
@@ -1163,15 +1180,23 @@ enum BuildingTests {
                         precondition(faces.count==12 && faces.contains { $0[3] == (mirrored ? -1 : 1) })
                         precondition(faces.contains { $0[5] == -1 })
                     case .hotel:
-                        precondition(front < -3 && vertices(CityMesh.shopPrint).count>=6)
-                        if level != .skyline { precondition(vertices(CityMesh.ochreAwning).count>=36) }
+                        let face = vertices(CityMesh.hotelFascia).filter { $0[5] == -1 }
+                        precondition(front < -3 && face.count==6 && Set(face.map { $0[6]*512 }) == [4,508])
+                        precondition(!mesh.groups.contains { $0.slot==CityMesh.ochreAwning || $0.slot==CityMesh.shopPrint })
                         if level == .close { precondition(vertices(CityMesh.deckLight).count>=24) }
                     case .market:
                         let depth = -front-wall.shopProjection(plan)
-                        precondition((0.3...0.5).contains(depth) && vertices(CityMesh.fadedPrint).count == (level == .close ? 18 : 6))
+                        let face = vertices(CityMesh.fadedPrint)
+                        precondition((0.3...0.5).contains(depth) && face.count==6)
+                        precondition(Set(face.map { $0[6] }).count==2 && Set(face.map { $0[7] }).count==2)
+                        precondition(!vertices(CityMesh.blackAwning).contains { $0[5] == -1 })
                     }
                 }
-                precondition(triangles[0]>triangles[1] && triangles[1]>triangles[2])
+                switch example {
+                case .hotel: precondition(triangles[0]>10 && triangles.suffix(2)==[10,10])
+                case .market: precondition(triangles == [22,22,10])
+                default: precondition(triangles[0]>triangles[1] && triangles[1]>triangles[2])
+                }
             }
         }
     }

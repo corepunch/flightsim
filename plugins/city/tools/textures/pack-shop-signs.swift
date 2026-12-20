@@ -1,24 +1,26 @@
-// Pack six paired columns of sign faces and one four-by-four sheet of trade badges.
+// Pack either the hotel fascia master or six sign sheets and a badge sheet.
 // Input order matches the ShopPrint catalogue in RegionalFacades.swift.
 import CoreGraphics
 import Foundation
 import ImageIO
 
 let files = CommandLine.arguments.dropFirst().map { URL(fileURLWithPath:$0) }
-precondition(files.count == 8)
-let atlas = CGContext(data:nil,width:2048,height:1024,bitsPerComponent:8,bytesPerRow:0,
+let hotel = files.count == 2
+precondition(hotel || files.count == 8)
+let rows = hotel ? 8 : 16
+let atlas = CGContext(data:nil,width:hotel ? 512 : 2048,height:rows*64,bitsPerComponent:8,bytesPerRow:0,
                       space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
 atlas.interpolationQuality = .high
 for (column,url) in files.dropLast().enumerated() {
     let source = CGImageSourceCreateWithURL(url as CFURL,nil)!
     let image = CGImageSourceCreateImageAtIndex(source,0,nil)!
     let badge = column == 6
-    let across = badge ? 4 : 2
-    let w = CGFloat(image.width)/CGFloat(across), h = CGFloat(image.height)/CGFloat(16/across)
-    for row in 0..<16 {
+    let across = hotel ? 1 : (badge ? 4 : 2)
+    let w = CGFloat(image.width)/CGFloat(across), h = CGFloat(image.height)/CGFloat(rows/across)
+    for row in 0..<rows {
         let rect = CGRect(x:CGFloat(row%across)*w,y:CGFloat(row/across)*h,width:w,height:h)
         let cell = image.cropping(to:rect.insetBy(dx:2,dy:2))!
-        let frame = CGRect(x:column*320,y:1024-(row+1)*64,width:badge ? 64 : 320,height:64)
+        let frame = CGRect(x:column*320,y:(rows-row-1)*64,width:hotel ? 512 : (badge ? 64 : 320),height:64)
         // Extrude the outermost texels into a four-pixel gutter before mipmapping.
         let inner = frame.insetBy(dx:4,dy:4)
         atlas.draw(cell,in:inner)

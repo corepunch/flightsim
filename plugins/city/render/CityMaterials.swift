@@ -438,7 +438,7 @@ enum CityMaterials {
         float3 faded = mix(dye,float3(ash),0.38)*0.75 + plate*0.55 + 0.06;
         _surface.diffuse.rgb = faded*float3(1.0,0.90,0.69);
         """]
-        slots += [cinema,theatre,lit,faded]
+        slots += [cinema,theatre,lit,faded,ArchitecturePhotos.hotelFascias]
         slots += PhotoElevation.catalog.map { LCTexture(record:$0.record).material }
         precondition(slots.count==CityMesh.materialCount)
         return slots

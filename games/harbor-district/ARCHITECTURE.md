@@ -361,8 +361,10 @@ snaps tenants to piers. [SurveyBuildings.facade_record](../../plugins/city/tools
 stores trade categories. `ElevationBuilder.shopSigns` fits signs above the customer
 door or display. [ElevationBuilder.marquee](../../plugins/buildings/src/LCMarquee.swift)
 gives cinemas and theatres angled returns or a six-panel curve. A main hotel
-entrance with at least 22 m of frontage gets a deep canopy. On worn shopfronts
-the lightbox has separate panels. `shopCorner` checks the adjoining wall and
+entrance with at least 22 m of frontage gets a deep canopy. `hotelCanopy` wraps
+one [fascia print](Art/Storefronts/README.md#hotel-fascias) across the front
+and returns. A weathered lightbox keeps one uninterrupted print at every
+detail level. `shopCorner` checks the adjoining wall and
 window heads before `wrapSign` continues a shop around an exposed corner.
 [LCPhotoRecord.plate](../../plugins/buildings/src/LCPlate.swift) keeps the measured
 depth of each photo marquee. Ordinary boards use `LCPlate.Sign.boardDepth`.
@@ -376,7 +378,9 @@ mask packs four 64-pixel rows of titles and showtimes. Each row reserves 384
 pixels for the front or continuous curve and 128 for the short returns.
 [SurveyReview](../../plugins/city/tests/SurveyReview.swift) accepts
 `--marquees` for the five [sample fronts](Tests/MarqueeFixture.swift),
-`--storefronts` for nearby rows and `--facades` for the station.
+`--storefronts` for nearby rows and `--facades` for the station. To review
+selected fronts, append the names after the output directory, as in
+`--marquees <output-directory> hotel market`.
 Run `Tests/check.sh assets` for the print cells and `Tests/check.sh geometry`
 for UVs and placement.
 Only tenant signs and photographed storefronts in `streetFinish` can add

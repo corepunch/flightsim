@@ -27,7 +27,7 @@ import SceneKit
             try checkGarages(World(content:HarborData.missions()))
             return
         }
-        guard args.count == 4, let device = MTLCreateSystemDefaultDevice() else {
+        guard args.count == 4 || (args.count>4 && args[2]=="--marquees"), let device = MTLCreateSystemDefaultDevice() else {
             throw CocoaError(.fileReadUnknown)
         }
         let output = URL(fileURLWithPath:args[3],isDirectory:true)
@@ -130,7 +130,11 @@ import SceneKit
             renderer.pointOfView = camera
             let palette = CityMaterials.palette(earth:SCNMaterial())
             if args[2] == "--marquees" {
-                try marquees(scene,camera,sun,palette,save)
+                let selection = try args.dropFirst(4).map { name in
+                    guard let sample = MarqueeFixture(rawValue:name) else { throw CocoaError(.fileReadUnknown) }
+                    return sample
+                }
+                try marquees(selection.isEmpty ? MarqueeFixture.allCases : selection,scene,camera,sun,palette,save)
             } else {
                 try facadeCuts(world.city.architecture,scene,camera,sun,palette,save)
             }
@@ -139,14 +143,14 @@ import SceneKit
         }
     }
 
-    private static func marquees(_ scene: SCNScene,_ camera: SCNNode,_ sun: SCNNode,
+    private static func marquees(_ samples: [MarqueeFixture],_ scene: SCNScene,_ camera: SCNNode,_ sun: SCNNode,
                                  _ palette: [SCNMaterial],_ save: (String,CGSize) throws -> Void) throws {
         scene.background.contents = NSColor(calibratedRed:0.62,green:0.74,blue:0.8,alpha:1)
         sun.light!.orthographicScale = 16
         sun.light!.maximumShadowDistance = 60
         sun.light!.zFar = 65
         sun.light!.shadowColor = NSColor.black.withAlphaComponent(0.78)
-        for sample in MarqueeFixture.allCases {
+        for sample in samples {
             let plan = try sample.plan()
             let root = SCNNode()
             scene.rootNode.addChildNode(root)

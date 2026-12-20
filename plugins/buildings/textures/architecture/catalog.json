@@ -148,7 +148,8 @@
     {"name": "doors", "size": [256, 512], "quality": 94, "cells": 16},
     {"name": "panes", "size": [512, 512], "quality": 95, "cells": 64},
     {"name": "rooms", "size": [512, 512], "cells": 32},
-    {"name": "shop-signs", "size": [2048, 1024], "quality": 94, "cells": 112}
+    {"name": "shop-signs", "size": [2048, 1024], "quality": 94, "cells": 112},
+    {"name": "hotel-fascias", "size": [512, 512], "quality": 94, "cells": 8}
   ],
   "choices": [
     {"use": "poor", "names": ["gallery-facade", "concrete-facade", "ochre-facade", "loggia-facade", "pebble-facade", "slate-facade", "whitewash-facade", "oxide-facade"]},

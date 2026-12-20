@@ -115,7 +115,8 @@ struct CityMesh {
     static let theatrePrint = cinemaPrint+1
     static let litPrint = theatrePrint+1
     static let fadedPrint = litPrint+1
-    static let elevationStart = fadedPrint+1
+    static let hotelFascia = fadedPrint+1
+    static let elevationStart = hotelFascia+1
     static let materialCount = elevationStart+PhotoElevation.catalog.count
     static func isElevation(_ slot: Int) -> Bool { slot>=fittedFacadeStart && (elevationStart..<materialCount).contains(slot) }
 

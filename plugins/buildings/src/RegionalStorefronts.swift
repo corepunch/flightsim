@@ -34,13 +34,13 @@ struct ShopFront {
             defer { left = right }
             // The survey stores trade categories, never business names.
             let theatre = ["cinema","theatre"].contains(shop.name.lowercased())
-            let grandEntrance = shop.kind == .hotel && right-left>=22
+            let art = ShopPrint(shop,seed:seed,ordinal:offset+i,printed:printed(shop.name))
+            let grandEntrance = shop.kind == .hotel && right-left>=22 && art.collection == .hotels && art.row<8
             let landmark = right-left>=8 && (FacadeImage.mix(seed) &+ UInt32(offset+i))%4 == 1
             let sign: Sign
             if theatre { sign = .marquee(landmark ? .rounded : .deco) }
             else if grandEntrance { sign = .marquee(.hotel) }
             else { sign = .board }
-            let art = ShopPrint(shop,seed:seed,ordinal:offset+i,printed:printed(shop.name))
             return Self(kind:shop.kind,art:art,trade:sign == .board ? shop.name : "lobby",left:left,right:right,sign:sign)
         }
     }
