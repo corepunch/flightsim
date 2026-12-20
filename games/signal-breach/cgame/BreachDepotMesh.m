@@ -1,4 +1,5 @@
 #import "BreachDepotMesh.h"
+#import "../../../plugins/mesh/Mesh.h"
 
 simd_float3 DepotCurvePoint(DepotQuadratic curve, float t) {
     simd_float3 a=simd_mix(curve.points[0],curve.points[1],t);
@@ -302,20 +303,14 @@ static simd_float2 ChartCorner(simd_float4 chart, int i) {
     [self finishSolid];
 }
 - (SCNNode *)nodeWithMaterial:(SCNMaterial *)material {
-    NSInteger count=_vertices.length/sizeof(DepotVertex);
-    SCNGeometrySource *(^source)(SCNGeometrySourceSemantic, NSUInteger, NSInteger) =
-    ^SCNGeometrySource *(SCNGeometrySourceSemantic semantic, NSUInteger offset, NSInteger components) {
-        return [SCNGeometrySource geometrySourceWithData:_vertices semantic:semantic vectorCount:count
-            floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
-            dataOffset:offset dataStride:sizeof(DepotVertex)];
-    };
-    SCNGeometryElement *triangles=[SCNGeometryElement geometryElementWithData:_indices
-        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:_indices.length/(3*sizeof(uint32_t))
-        bytesPerIndex:sizeof(uint32_t)];
-    SCNGeometry *mesh=[SCNGeometry geometryWithSources:@[source(SCNGeometrySourceSemanticVertex,offsetof(DepotVertex,position),3),
-        source(SCNGeometrySourceSemanticNormal,offsetof(DepotVertex,normal),3),
-        source(SCNGeometrySourceSemanticTexcoord,offsetof(DepotVertex,uv),2),
-        source(SCNGeometrySourceSemanticTexcoord,offsetof(DepotVertex,wear),2)] elements:@[triangles]];
+    const NSUInteger stride = sizeof(DepotVertex);
+    NSArray *sources = @[
+        MeshFloatSource(_vertices, SCNGeometrySourceSemanticVertex, 3, offsetof(DepotVertex, position), stride),
+        MeshFloatSource(_vertices, SCNGeometrySourceSemanticNormal, 3, offsetof(DepotVertex, normal), stride),
+        MeshFloatSource(_vertices, SCNGeometrySourceSemanticTexcoord, 2, offsetof(DepotVertex, uv), stride),
+        MeshFloatSource(_vertices, SCNGeometrySourceSemanticTexcoord, 2, offsetof(DepotVertex, wear), stride),
+    ];
+    SCNGeometry *mesh = [SCNGeometry geometryWithSources:sources elements:@[MeshTriangleElement(_indices)]];
     mesh.firstMaterial=material;
     return [SCNNode nodeWithGeometry:mesh];
 }

@@ -1,4 +1,4 @@
-#import "Procedural.h"
+#import "Mesh.h"
 
 static void AppendValue(NSMutableData *data, const void *value, NSUInteger size) {
     [data appendBytes:value length:size];
@@ -164,53 +164,29 @@ static int CompareMeshPositionKey(const void *left, const void *right) {
     free(flat);
     free(keys);
 }
-static SCNGeometrySource *MeshSource(NSData *data, SCNGeometrySourceSemantic semantic, NSInteger components) {
-    return [SCNGeometrySource
-        geometrySourceWithData:data
-                      semantic:semantic
-                   vectorCount:(NSInteger)(data.length /
-                                           (components == 2 ? sizeof(simd_float2) : sizeof(simd_float3)))
-               floatComponents:YES
-           componentsPerVector:components
-             bytesPerComponent:4
-                    dataOffset:0
-                    dataStride:components == 2 ? sizeof(simd_float2) : sizeof(simd_float3)];
-}
 - (SCNGeometry *)collisionGeometry {
     NSMutableData *all = [NSMutableData data];
     for (NSData *d in _mutableIndices) [all appendData:d];
-    SCNGeometryElement *e = [SCNGeometryElement geometryElementWithData:all
-                                                          primitiveType:SCNGeometryPrimitiveTypeTriangles
-                                                         primitiveCount:(NSInteger)(all.length / 12)
-                                                          bytesPerIndex:4];
-    return [SCNGeometry geometryWithSources:@[ MeshSource(_positions, SCNGeometrySourceSemanticVertex, 3) ]
-                                   elements:@[ e ]];
+    SCNGeometrySource *positions = MeshFloatSource(_positions, SCNGeometrySourceSemanticVertex,
+                                                   3, 0, sizeof(simd_float3));
+    return [SCNGeometry geometryWithSources:@[positions] elements:@[MeshTriangleElement(all)]];
 }
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials
                           skipping:(NSSet<NSNumber *> *)skipping {
-    NSMutableArray *sources =
-        [NSMutableArray arrayWithObjects:MeshSource(_positions, SCNGeometrySourceSemanticVertex, 3),
-                                         MeshSource(_normals, SCNGeometrySourceSemanticNormal, 3),
-                                         MeshSource(_uvs, SCNGeometrySourceSemanticTexcoord, 2), nil];
+    NSMutableArray *sources = [NSMutableArray arrayWithArray:@[
+        MeshFloatSource(_positions, SCNGeometrySourceSemanticVertex, 3, 0, sizeof(simd_float3)),
+        MeshFloatSource(_normals, SCNGeometrySourceSemanticNormal, 3, 0, sizeof(simd_float3)),
+        MeshFloatSource(_uvs, SCNGeometrySourceSemanticTexcoord, 2, 0, sizeof(simd_float2)),
+    ]];
     if (_useUV2)
-        [sources addObject:[SCNGeometrySource
-                               geometrySourceWithData:_uvs2
-                                             semantic:SCNGeometrySourceSemanticTexcoord
-                                          vectorCount:(NSInteger)(_uvs2.length / sizeof(simd_float2))
-                                      floatComponents:YES
-                                  componentsPerVector:2
-                                    bytesPerComponent:4
-                                           dataOffset:0
-                                           dataStride:sizeof(simd_float2)]];
-    if (_useColors) [sources addObject:MeshSource(_colors, SCNGeometrySourceSemanticColor, 3)];
+        [sources addObject:MeshFloatSource(_uvs2, SCNGeometrySourceSemanticTexcoord, 2, 0, sizeof(simd_float2))];
+    if (_useColors)
+        [sources addObject:MeshFloatSource(_colors, SCNGeometrySourceSemanticColor, 3, 0, sizeof(simd_float3))];
     NSMutableArray *els = [NSMutableArray array], *used = [NSMutableArray array];
     for (NSUInteger i = 0; i < _mutableIndices.count; i++) {
         NSData *d = _mutableIndices[i];
         if (d.length && ![skipping containsObject:@(i)]) {
-            [els addObject:[SCNGeometryElement geometryElementWithData:d
-                                                         primitiveType:SCNGeometryPrimitiveTypeTriangles
-                                                        primitiveCount:(NSInteger)(d.length / 12)
-                                                         bytesPerIndex:4]];
+            [els addObject:MeshTriangleElement(d)];
             [used addObject:materials[i]];
         }
     }

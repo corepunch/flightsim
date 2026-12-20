@@ -16,10 +16,10 @@ from packages import GAME_DIRS, ROOT
 
 PRODUCTS = {
     # product: (packages, game modules, client modules)
-    "Arcline": (set(), set(), {"Arcline"}),
+    "Arcline": ({"mesh"}, set(), {"Arcline"}),
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
-    "SignalBreach": ({"bsp"}, {"SignalBreach"}, {"SignalBreach"}),
+    "SignalBreach": ({"bsp", "mesh"}, {"SignalBreach"}, {"SignalBreach"}),
     "HarborDistrict": ({"buildings", "city"}, set(), {"HarborDistrict"}),
 }
 SUBSYSTEMS = {
@@ -29,6 +29,7 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "mesh": {"MeshBuilder"},
     "bsp": {"BSPCollision", "BSPGeometry", "BSPLightmapJPEG", "BSPQuake3",
             "BSPQuake3Visibility", "BSPVisibility", "BSPWorld"},
     "space": {"SpaceSky", "CapitalView"},
@@ -138,7 +139,7 @@ class ProductSelection(unittest.TestCase):
                             self.assertIn("/module/", path)
                     for pkg, names in SOURCES.items():
                         for name in names:
-                            present = any(path.endswith(f"/plugins/{pkg}/render/{name}.m.o") for path in objects)
+                            present = any(f"/plugins/{pkg}/" in path and path.endswith(f"/{name}.m.o") for path in objects)
                             self.assertEqual(present, pkg in plugins, f"{pkg}/{name}")
                     for kind, expected in (("game", modules), ("cgame", native)):
                         actual = {part.rsplit("/games/", 1)[1].split("/")[0] for part in args
