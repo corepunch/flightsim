@@ -6,6 +6,7 @@ If the whole pitch is “follow the marker,” change one rule and try again.
 
 Copy the [mission brief](#mission-brief) for each pitch. Once the beats work
 on paper, use [QUESTS.md](QUESTS.md) for the JSON fields and authoring tools.
+See [The Second Edition](SECOND_EDITION.md) for five linked briefs covering missions 4–8.
 
 ## What GTA III did and how to use it
 
