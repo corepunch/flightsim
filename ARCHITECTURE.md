@@ -410,6 +410,12 @@ run, updates its presentation and returns. On iOS and tvOS the host also
 updates play controls when the mode's requirements change. This path
 bypasses the flight front end, network channel and snapshot loop.
 
+For a repeatable Signal Breach pan on iPhone, launch with `--profile-board-pan`.
+After five seconds of warmup, LocalHost sends a 15-second drag through the
+overlay. Real pointer input cancels the test. The console reports camera
+movement, host updates and SceneKit submissions. Use Instruments’ Displayed
+Surfaces track to check how often the phone actually shows a new frame.
+
 ### Flight mode
 
 `-[CampaignHost advanceFrame:]` runs one loop for flight menus and missions.

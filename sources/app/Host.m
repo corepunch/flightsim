@@ -201,6 +201,9 @@
     id<LocalGameMode> _localMode;
 #if TARGET_OS_IOS || TARGET_OS_TV
     id<SceneGameMode> _sceneMode;
+    BOOL _profilePan, _panStarted;
+    double _panStart;
+    NSUInteger _cameraMoves;
 #endif
     BOOL _localControls;
 }
@@ -235,6 +238,7 @@
 #if TARGET_OS_IOS || TARGET_OS_TV
         ((GameView *)view).overlayScene = _localMode.overlay;
         ((GameView *)view).overlayView.delegate = self;
+        _profilePan = [NSProcessInfo.processInfo.arguments containsObject:@"--profile-board-pan"];
 #else
 #if TARGET_OS_OSX
         _input.relativeMouseLook = [_localMode respondsToSelector:@selector(usesRelativeMouseLook)] &&
@@ -276,6 +280,37 @@
 #endif
 }
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+// Exercise the normal pointer path after loading. Use wall time so a slow
+// frame cannot extend the gesture or hide a stall in the measured interval.
+- (void)profileBoardPan {
+    double now = CACurrentMediaTime();
+    if (!_panStart) _panStart = now + 5;
+    if (now < _panStart) return;
+    if (!_panStarted) {
+        _panStarted = YES;
+        _panStart = now;
+        ScreenInputDeliver(_localMode.overlay, (PointerEvent){PointerEventDown, {.5, .5}});
+        [_hostTimings report:@"warmup host" reset:YES];
+        [_renderTimings report:@"warmup SceneKit" reset:YES];
+        NSLog(@"Board pan started");
+    }
+    double t = now - _panStart;
+    if (t >= 15) {
+        _profilePan = NO;
+        ScreenInputDeliver(_localMode.overlay, (PointerEvent){PointerEventCancel});
+        [_hostTimings report:@"pan host" reset:YES];
+        [_renderTimings report:@"pan SceneKit" reset:YES];
+        NSLog(@"Board pan complete, %lu camera moves in %.3f seconds", (unsigned long)_cameraMoves, t);
+        return;
+    }
+    CGPoint at = CGPointMake(.5 + .36 * sin(t * 2 * M_PI / 2.5), .5 + .30 * sin(t * 2 * M_PI / 5));
+    simd_float3 before = _refresh.cameraNode.simdPosition;
+    ScreenInputDeliver(_localMode.overlay, (PointerEvent){PointerEventDrag, at});
+    if (!simd_equal(before, _refresh.cameraNode.simdPosition)) _cameraMoves++;
+}
+#endif
+
 - (void)advanceFrame:(float)dt {
 #if TARGET_OS_IOS || TARGET_OS_TV
     if (_sceneMode) {
@@ -285,6 +320,14 @@
 #endif
     [_refresh beginFrame:_worldTime];
     NSData *pointer = [_input.pointer drain];
+#if TARGET_OS_IOS || TARGET_OS_TV
+    if (_profilePan && pointer.length) {
+        if (_panStarted) ScreenInputDeliver(_localMode.overlay, (PointerEvent){PointerEventCancel});
+        _profilePan = NO;
+        NSLog(@"Board pan cancelled by input");
+    }
+    if (_profilePan) [self profileBoardPan];
+#endif
     const PointerEvent *events = pointer.bytes;
     for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); ++i)
         ScreenInputDeliver(_localMode.overlay, events[i]);
