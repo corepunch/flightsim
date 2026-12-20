@@ -63,6 +63,27 @@ matrix. Selection markers stay out of the projection.
 Run `python3 -B -m unittest discover -s games/signal-breach/tests` for the
 headless deck, lighting, staging and installer checks.
 
+### Check the baked lightmap
+
+Run `python3 -B games/signal-breach/tools/cold_return_readability.py --verify`
+after staging. Append a different stage directory to inspect another bake.
+Use `--verify --json` for every measured surface, including those that pass.
+Without `--verify`, the tool reports dark floor coverage in linear atlas bytes.
+
+The [reader](tools/cold_return_readability.py) decodes the atlas range and
+checks exposed tops of boxes, fitted panels and deck trim, plus floor area by
+bay. It skips lamps and approximates top-down coverage from boxes and drums.
+Each result covers at least 2 m² and four samples. Art and deck indices refer
+to the staged JSON. Positions are in metres. P10 and P90 are area-weighted
+percentiles of linear light before textures, shot flashes and display effects.
+
+- **White clipping** means all three channels hit 255 on at least 10% of the area.
+- **Overlit** means at least 60% of the area receives 2× unit light or more.
+- **Flat** means P10 is at least 0.9 and P90 is within 20% of P10.
+
+Exit codes are 0 for a clean report, 1 for review findings and 2 for input
+errors. Bright fixtures can intentionally light nearby surfaces this strongly.
+
 ## Relay 07 depot service fixtures
 
 The [BSP plugin](../../plugins/bsp) is linked through [game.json](game.json).
