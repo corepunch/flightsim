@@ -317,7 +317,7 @@ static NSString *const TrailShader =
     @"float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;\n"
     @"float shadow = landCover.sample(atlas,(p-%@)/(-2.0*%@)).b;\n"
     @"_surface.diffuse.rgb *= mix(float3(1.0),float3(0.47,0.60,0.42),shadow);\n";
-static NSString *const EarthShader =
+static NSString *const LandShader =
     @"#pragma arguments\n"
     @"texture2d<float> soil;\n"
     @"texture2d<float> hardscape;\n"
@@ -336,6 +336,12 @@ static NSString *const EarthShader =
     @"float3 cover = landCover.sample(atlas,(p-%@)/(-2.0*%@)).rgb;\n"
     @"float3 shade = mix(float3(1.0),float3(0.47,0.60,0.42),cover.b);\n"
     @"\n"
+    @"%@";
+// Polygon edges define turf coverage. The filtered map only darkens the
+// blades near paving, so a distant mip cannot turn the lawn into concrete.
+static NSString *const LawnFinish =
+    @"_surface.diffuse.rgb = grass*shade*(1.0-0.32*cover.r);\n";
+static NSString *const EarthFinish =
     @"float3 sand = soil.sample(tiled,p/8.0).rgb*float3(1.22,1.10,0.93);\n"
     @"float3 stone = hardscape.sample(tiled,p/6.0).rgb;\n"
     @"float3 concrete = stone*0.68+float3(0.13,0.14,0.15);\n"
@@ -480,7 +486,11 @@ NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *root
     [earth setValue:grass forKey:@"grassMap"];
     [earth setValue:cast.diffuse forKey:@"hardscape"];
     [earth setValue:LinearSampler(LCCityImage(roots,@"coast/sand.jpg",0)) forKey:@"soil"];
-    earth.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:EarthShader,origin,origin]};
+    earth.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:LandShader,origin,origin,EarthFinish]};
     palette[@"earth"] = earth;
+    SCNMaterial *lawn = [earth copy];
+    lawn.name = @"StreetBlock:lawn";
+    lawn.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:LandShader,origin,origin,LawnFinish]};
+    palette[@"lawn"] = lawn;
     return palette;
 }

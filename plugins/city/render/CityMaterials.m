@@ -436,7 +436,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     [slots addObjectsFromArray:@[warning,CityTint(cast,0x624935),Lettering(),Lens(0xff4522,3),Lens(0xfff9e5,2),
         LCArchitecturePhoto(@"red_brick_03",YES),street[@"paverWalk"],timber,
         CityTint(cast,0xdbc3a4),CityTint(steel,0x413c39),concrete,street[@"asphaltWalk"],street[@"groundConcrete"],
-        street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"]]];
+        street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"],street[@"lawn"]]];
     // The packed city format reserves material indices through the shelter posters.
     while (slots.count < LCMeshStreetArt) [slots addObject:concrete];
     SCNMaterial *art = LCCityMaterial(0xffffff,NO);

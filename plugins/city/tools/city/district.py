@@ -15,8 +15,8 @@ from city.streets.network import axis, right
 from city.streets.wear import StreetSections
 from city.survey import FRAME, LOW, STOREY_HEIGHT, Survey
 from city.terrain.lighting import ArcadePavement
-from city.terrain.mesh import City, ROAD, WALK, write_terrain
-from city.terrain.finishes import WALK_PAVERS
+from city.terrain.mesh import City, GROUND_CONCRETE, LAWN, ROAD, WALK, write_terrain
+from city.terrain.finishes import WALK_PAVERS, WALK_SLAB
 
 
 def terrain(heights):
@@ -69,6 +69,7 @@ def streets(plan,survey):
         if not 1<=path['width']<=12:
             raise ValueError('Invalid path width')
         paths.append(line.buffer(path['width']/2,join_style='bevel'))
+        survey.paths.append((line,path['width']))
         survey.ways.append((None,line,dict(highway='footway',footway='sidewalk')))
     trails = geo.union_all(paths).intersection(FRAME).difference(road)
     walk = geo.union_all(footways+[trails]).intersection(FRAME).difference(road)
@@ -266,6 +267,7 @@ def extend_pavement(walk, road, parks, footprints, limit=8.0):
         for part in geo.get_parts(shape):
             if part.geom_type != 'Polygon':
                 continue
+            paved_ends = {}
             for a, b in zip(part.exterior.coords, list(part.exterior.coords)[1:]):
                 edge = geo.LineString([a, b])
                 if edge.length < 0.5:
@@ -277,14 +279,142 @@ def extend_pavement(walk, road, parks, footprints, limit=8.0):
                 bridge = geo.LineString([mid, nearest_points(mid, walk)[1]])
                 if bridge.intersection(road).length > 0.05:
                     continue
-                slab = edge.buffer(max(da, db) + 0.02, cap_style='flat')
+                depth = max(da, db) + 0.02
+                slab = edge.buffer(depth, cap_style='flat')
                 piece = slab.difference(blocked)
                 for gap in geo.get_parts(piece):
                     if gap.geom_type == 'Polygon' and gap.area > 0.05 and gap.distance(walk) < 0.05:
                         extra.append(gap)
+                        # Join the two strips using each wall's own setback.
+                        # Distance at the corner sees only the nearer walk.
+                        out = right(np.subtract(b,a)/edge.length)*depth
+                        if part.exterior.is_ccw:
+                            out = -out
+                        for end in (a,b):
+                            if gap.distance(geo.Point(end))>.01:
+                                continue
+                            if end in paved_ends:
+                                prev = paved_ends[end]
+                                join = geo.Polygon([end,end+prev,end+prev+out,end+out])
+                                extra.append(join.difference(blocked))
+                            paved_ends[end] = out
     if not extra:
         return walk
-    return walk.union(geo.union_all(extra)).difference(road)
+    # Keep the same boundary as the original pavement so the pedestrian
+    # clearance inset also applies where a shop reaches the district edge.
+    return walk.union(geo.union_all(extra)).difference(road).intersection(FRAME)
+
+
+def path_sidewalks(survey,road,trails,bays):
+    """Run a continuous slab along path-facing walls, with short cross walks."""
+    walls = geo.union_all([p for p,t in zip(survey.footprints.geometries,survey.tags)
+                           if t['building']!='industrial'])
+    blocked = geo.union_all([road,*survey.footprints.geometries,*[p for p,_ in survey.cover],
+                             *[bay.approach(road) for bay in bays]])
+    apron = walls.buffer(3,join_style='mitre').intersection(trails.buffer(14,join_style='mitre'))
+    apron = apron.difference(blocked).intersection(FRAME)
+    links = []
+    for line,width in survey.paths:
+        # Divide the block into roughly 30 m garden plots. Stop each link
+        # inside the first apron so it cannot cut through a building or park.
+        spans = round(line.length/30)
+        for i in range(1,spans):
+            d = line.length*i/spans
+            center = np.array(line.interpolate(d).coords[0])
+            across = right(axis(line,d))
+            for side in (-1,1):
+                ray = geo.LineString([center,center+across*side*(14+width/2)])
+                hit = ray.intersection(apron)
+                if hit.is_empty:
+                    continue
+                depth = geo.Point(center).distance(hit)
+                if depth<=width/2:
+                    continue
+                strip = geo.LineString([center,center+across*side*(depth+.5)]).buffer(1.25,cap_style='flat')
+                if strip.disjoint(blocked) and FRAME.covers(strip):
+                    links.append(strip)
+    return geo.union_all([apron,*links])
+
+
+def furnish_paths(survey,road,walk,trails,trees,bays):
+    """Keep the full path open and stagger planting and seating on its shoulders."""
+    obstacles = geo.STRtree([road,*survey.footprints.geometries,*[bay.approach(road) for bay in bays]])
+    occupied = [geo.Point(p) for p in trees]+[p for _,p,_ in survey.controls]
+    pads = []
+    for line,width in survey.paths:
+        for side in (-1,1):
+            for i,d in enumerate(np.arange(12 if side<0 else 19,line.length-10,14)):
+                along = axis(line,d)
+                out = right(along)*side
+                center = np.array(line.interpolate(d).coords[0])
+                kind = ('tree','bench','tree','lamp')[(i+(side>0))%4]
+                p = center+out*(width/2+(2.6 if kind=='tree' else 1.5))
+                point = geo.Point(p)
+                if (not FRAME.covers(point) or road.dwithin(point,7.2) or trails.dwithin(point,1.2)
+                        or obstacles.query(point,predicate='dwithin',distance=1.2).size
+                        or any(point.dwithin(q,4) for q in occupied)):
+                    continue
+                if kind=='tree':
+                    if walk.dwithin(point,.7) or survey.footprints.query(point,predicate='dwithin',distance=3).size:
+                        continue
+                    trees.append(p.tolist())
+                    bed = geo.LineString([p-along*2,p+along*2]).buffer(1.7)
+                    if FRAME.covers(bed) and bed.disjoint(walk) and not obstacles.query(bed,predicate='intersects').size:
+                        survey.cover.append((bed,'grass'))
+                else:
+                    pad = geo.LineString([center,p+out*.8]).buffer(1.5 if kind=='bench' else .8,cap_style='flat')
+                    if not FRAME.covers(pad) or obstacles.query(pad,predicate='intersects').size:
+                        continue
+                    pads.append(pad)
+                    bearing = str(round(np.degrees(np.arctan2(-out[0],out[1])))%360)
+                    if kind=='bench':
+                        survey.uses.append((point,dict(amenity='bench',direction=bearing)))
+                    else:
+                        survey.controls.append((None,point,dict(highway='street_lamp',direction=bearing)))
+                occupied.append(point)
+    return geo.union_all(pads)
+
+
+def plant_lawns(survey,road,walk,trees,bays,seed):
+    """Landscape open block interiors, leaving working yards and access paved."""
+    blocks = []
+    for block in geo.get_parts(FRAME.difference(road)):
+        lots = survey.footprints.query(block,predicate='contains')
+        if len(lots) and all(survey.tags[i]['building']!='industrial' for i in lots):
+            blocks.append(block)
+    # Keep a continuous apron along the walls and a direct way out from
+    # entrances set farther back than the sidewalk extension reaches.
+    aprons = [p.buffer(2.5,join_style='mitre') for p in survey.footprints.geometries]
+    access = [bay.approach(road).buffer(1) for bay in bays]
+    access.extend(geo.shortest_line(p,road).buffer(1.6) for p in survey.doors.geometries
+                  if not p.dwithin(walk,2.5))
+    paved = geo.union_all([road,walk,*access])
+    # Drop narrow leftover seams. Retain the authored parks and tree beds
+    # even when the block has no buildings.
+    open_ground = geo.union_all(blocks).difference(paved).difference(geo.union_all(aprons))
+    lawns = open_ground.buffer(-1.8,join_style='mitre').buffer(1.8,join_style='mitre').intersection(open_ground)
+    grass = geo.union_all([lawns,*[p for p,kind in survey.cover if kind=='grass']])
+    grass = grass.difference(paved)
+    survey.cover = [(p,kind) for p,kind in survey.cover if kind!='grass']
+    survey.cover.append((grass,'grass'))
+
+    # Jitter inside a fixed grid so edits to one block leave other trees
+    # in place. A 16 m pitch and 4 m jitter keep new trunks at least 8 m apart.
+    rng = np.random.default_rng(seed)
+    grid = np.mgrid[LOW[0]+8:-LOW[0]:16,LOW[1]+8:-LOW[1]:16].reshape(2,-1).T
+    points = grid+rng.uniform(-4,4,grid.shape)
+    interior = grass.buffer(-1.5,quad_segs=3)
+    geo.prepare(interior)
+    existing = geo.STRtree(geo.points(trees) if trees else [])
+    fixtures = geo.STRtree([p for _,p,_ in survey.controls]+[p for p,_ in survey.uses])
+    for xy in points[geo.contains_xy(interior,*points.T)]:
+        point = geo.Point(xy)
+        if (existing.query(point,predicate='dwithin',distance=8).size or
+                fixtures.query(point,predicate='dwithin',distance=4).size or
+                survey.footprints.query(point,predicate='dwithin',distance=4).size):
+            continue
+        trees.append(xy.tolist())
+    return grass
 
 
 def cook(path,output):
@@ -312,12 +442,20 @@ def cook(path,output):
     # Garage clearance still sees the profile strip. Ramps then cut the walk
     # after it has been carried up to the walls.
     walk = extend_pavement(walk, road, [p for p, _ in survey.cover], list(survey.footprints.geometries))
+    slabs = path_sidewalks(survey,road,trails,bays)
+    pads = furnish_paths(survey,road,walk.union(slabs),trails,trees,bays)
+    slabs = slabs.union(pads).difference(walk)
+    sidewalks = walk.difference(trails)
+    walk = walk.union(slabs)
+    grass = plant_lawns(survey,road,walk,trees,bays,plan['seed'])
     ramps = driveway_ramps(road,walk,survey)
-    patches = [(road,ROAD),(walk.difference(trails),WALK),(trails,WALK_PAVERS)]
+    patches = [(road,ROAD),(sidewalks,WALK),(trails,WALK_PAVERS),(slabs,WALK_SLAB)]
     play(output,survey,lines,sections,road,walk,volumes,trees,patches,ramps,bays,parking,metro,
          path.stem,city,f"{plan['name']} · {title}",fleet)
     patches.extend((bay.footprint(.18),WALK) for bay in bays)
     layers = dict(poi=[],landuse=survey.landuse,water=[])
     compiler = DistrictBuildings(city,layers,[(g,t['highway']) for g,t in lines],survey,patches,bays=bays)
     compiler.compile(output,volumes)
-    write_terrain(output,city,volumes,patches,ArcadePavement(compiler.arcades),ramps,sections.wear())
+    patches.append((grass,LAWN))
+    write_terrain(output,city,volumes,patches,ArcadePavement(compiler.arcades),ramps,sections.wear(),
+                  ground=GROUND_CONCRETE)

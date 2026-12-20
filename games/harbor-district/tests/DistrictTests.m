@@ -75,6 +75,7 @@ static void CheckFootways(void) {
     LCGroundFace faces[] = {lawn,verge,street,{halves[0],2},{halves[1],2}};
     LCFootwayEdges *walk = [[LCFootwayEdges alloc] initWithFaces:ARRAY_DATA(faces) trails:nil useCurbs:NO];
     HCheck(LCTerrainRaised(LCMeshVerge));
+    HCheck(LCTerrainRaised(LCMeshSlabWalk) && !LCTerrainRaised(LCMeshLawn));
     HCheck([walk bordersGroundFrom:a.xz to:b.xz] && [walk bordersGroundFrom:c.xz to:d.xz]);
     HCheck(![walk bordersGroundFrom:b.xz to:c.xz] && ![walk bordersGroundFrom:a.xz to:c.xz]);
     HCheck(LCMeshBikeLane==90 && !LCTerrainRaised(LCMeshBikeLane));
@@ -258,7 +259,8 @@ static void CheckGround(LCCityMap *map) {
         }
         HCheck(fabs(area-10000)<.001);
     }
-    for (NSNumber *slot in @[@1,@2,@3,@9]) HCheck([materials containsIndex:slot.integerValue]);
+    for (NSNumber *slot in @[@1,@2,@3,@9,@(LCMeshLawn),@(LCMeshSlabWalk)])
+        HCheck([materials containsIndex:slot.integerValue]);
     HCheck(Covered(map,HTestSurvey().spawn,YES) && Covered(map,[map parkingPose:0].xy,NO));
     NSDictionary *rail = map.elevatedRail;
     HCheck(map.railSupports.count && [rail[@"stations"] count]);

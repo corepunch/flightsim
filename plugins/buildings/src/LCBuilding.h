@@ -558,6 +558,7 @@ enum {
     LCMeshAsphaltLot = 68,
     LCMeshNaturalWalk = 69,
     LCMeshVerge = 70,
+    LCMeshLawn = 71,
     LCMeshStreetArt = 75,
     LCMeshShelterPoster = 81,
     LCMeshDeckLight = 82,

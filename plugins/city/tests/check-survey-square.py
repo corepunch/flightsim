@@ -16,8 +16,8 @@ from city.buildings.garages import Bay, garage_bays, open_walls
 from city.buildings.parcels import parcels
 from city.buildings.premises import Premises, premises, storefront
 from city.buildings.facades import DistrictBuildings
-from city.district import buildings, extend_pavement, frontages, streets, terrain
-from city.output import write_props
+from city.district import buildings, extend_pavement, frontages, furnish_paths, path_sidewalks, plant_lawns, streets, terrain
+from city.output import world_props, write_props
 from city.play import Streets, start_car
 from city.traffic.parking import occupied_parking, parking
 from city.traffic.rail import elevated_line, portals
@@ -26,8 +26,8 @@ from city.streets.surfaces import finishes, paths
 from city.streets.driveways import driveway_ramps
 from city.streets.wear import StreetSections
 from city.survey import Survey
-from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS
-from city.terrain.mesh import WALK, pavement, ramp_rise
+from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS, WALK_SLAB
+from city.terrain.mesh import GROUND_CONCRETE, LAWN, WALK, pavement, ramp_rise
 from city.traffic.routes import Lane, directions, walks, through_flows
 from city.traffic.signals import signals
 
@@ -123,6 +123,19 @@ class DistrictChecks(unittest.TestCase):
         self.assertFalse(paved.covers(geo.Point(30, 14)))
         self.assertAlmostEqual(paved.difference(walk).area, 120)
 
+    def test_pavement_turns_with_both_storefronts(self):
+        road = geo.union_all([geo.box(-40,-6,40,6),geo.box(-6,-40,6,40)])
+        walk = road.buffer(4,join_style='mitre').difference(road)
+        shop = geo.box(13.5,11,30,30)
+        paved = extend_pavement(walk,road,[],[shop])
+        self.assertTrue(paved.covers(geo.box(10,10,13.5,11)))
+        self.assertEqual(paved.intersection(shop).area,0)
+        self.assertEqual(paved.intersection(road).area,0)
+        self.assertFalse(paved.covers(geo.Point(10.5,30.5)))
+        edge = extend_pavement(geo.box(-500,6,-470,10),geo.box(-500,-6,-470,6),
+                               [],[geo.box(-500,11,-480,15)])
+        self.assertEqual(edge.bounds[0],-500)
+
     def test_sloping_ground_and_raised_pavement(self):
         city = terrain([[0,10],[20,30]])
         self.assertEqual(city.field.shape,(201,201))
@@ -133,6 +146,84 @@ class DistrictChecks(unittest.TestCase):
             data = (Path(tmp)/'world.bin').read_bytes()
             for i,height in enumerate((17.63,12.5)):
                 self.assertAlmostEqual(struct.unpack_from('<f',data,20+25*i)[0],height,places=5)
+
+    def test_path_shoulders_leave_crossings_and_walls_clear(self):
+        survey = Survey()
+        survey.paths = [(geo.LineString([(0,0),(120,0)]),3)]
+        crossing = geo.box(10,-10,14,10)
+        trails = geo.box(0,-1.5,120,1.5).union(crossing)
+        walk = geo.GeometryCollection([trails.union(geo.box(60,-8,120,8)),geo.Point(150,0)])
+        wall = geo.box(37,-10,44,-6)
+        survey.set_buildings([(wall,{})])
+        trees = []
+        pads = furnish_paths(survey,geo.box(-10,-10,-1,10),walk,trails,trees,[])
+        fixtures = [p for _,p,_ in survey.controls]+[p for p,_ in survey.uses]
+        self.assertTrue(trees and survey.controls and survey.uses and survey.cover)
+        for p in fixtures+[geo.Point(xy) for xy in trees]:
+            self.assertGreater(p.distance(trails),1)
+            self.assertGreater(p.distance(wall),1)
+        for bed,kind in survey.cover:
+            self.assertEqual(kind,'grass')
+            self.assertTrue(bed.disjoint(walk) and bed.disjoint(wall))
+        self.assertTrue(all(pads.covers(p) for p in fixtures))
+        self.assertTrue(all(walk.disjoint(geo.Point(xy)) and pads.disjoint(geo.Point(xy)) for xy in trees))
+        self.assertEqual({y for _,_,y,*_ in world_props(walk,trees+[[80,0]],[])},{0,.13})
+
+    def test_shop_walks_meet_the_path_between_lawn_panels(self):
+        survey = Survey()
+        line = geo.LineString([(0,0),(120,0)])
+        survey.paths = [(line,3)]
+        trail = line.buffer(1.5)
+        shop = geo.box(10,12,110,30)
+        survey.set_buildings([(shop,dict(building='retail'))])
+        road = geo.box(-10,-500,0,500)
+        park = geo.box(55,3,65,7)
+        survey.cover = [(park,'grass')]
+        slabs = path_sidewalks(survey,road,trail,[])
+        self.assertTrue(slabs.covers(geo.box(10,9,110,12)))
+        self.assertTrue(slabs.covers(geo.box(28.75,0,31.25,9)))
+        self.assertTrue(slabs.disjoint(park))
+        self.assertEqual(slabs.intersection(shop).area,0)
+        grass = plant_lawns(survey,road,trail.union(slabs),[],[],7)
+        self.assertTrue(grass.covers(geo.box(35,1.5,50,9)))
+        self.assertAlmostEqual(0,grass.intersection(slabs).area)
+
+    def test_terrain_stores_separate_lawn_and_walk_faces(self):
+        city = SimpleNamespace(low=np.array([0,0]),columns=1,rows=1,signs=[[]])
+        patches = [(geo.box(0,0,20,10),LAWN),(geo.box(0,10,20,15),WALK_SLAB)]
+        packet, = pavement(city,patches,SimpleNamespace(index=geo.STRtree([])),
+                           np.zeros((101,101),dtype='u1'),[],None,ground=GROUND_CONCRETE)
+        grid = np.frombuffer(zlib.decompress(packet,-15),dtype='u1',offset=13,count=400).reshape(20,20)
+        self.assertEqual(list(grid[:4,1]),[LAWN,LAWN,WALK_SLAB,GROUND_CONCRETE])
+
+    def test_lawns_and_trees_respect_block_use_and_access(self):
+        road = geo.box(-6,-500,6,500)
+        walk = geo.box(-100,-2,-6,2)
+        home,shop = geo.box(-90,20,-65,60),geo.box(-60,20,-35,60)
+        factory = geo.box(35,20,60,60)
+        bay = Bay(np.array([-35.,45.]),np.array([-1.,0.]),None)
+        park = geo.box(75,10,150,90)
+        def grow():
+            survey = Survey()
+            survey.set_buildings([(home,dict(building='apartments')),(shop,dict(building='retail')),
+                                  (factory,dict(building='industrial'))])
+            survey.doors = geo.STRtree([geo.Point(-35,30)])
+            survey.cover = [(park,'grass')]
+            trees = [[-18.,15.]]
+            plant_lawns(survey,road,walk,trees,[bay],5)
+            return survey.cover[0][0],trees
+        lawn,trees = grow()
+        self.assertTrue(lawn.contains(geo.Point(-20,15)))
+        self.assertFalse(lawn.contains(geo.Point(20,15)))
+        self.assertTrue(lawn.covers(park))
+        for area in (home,shop,road,walk,bay.approach(road),geo.box(-35,29,-6,31)):
+            self.assertAlmostEqual(lawn.intersection(area).area,0)
+        points = geo.points(trees)
+        self.assertTrue(any(geo.contains(park,points)))
+        self.assertTrue(all(geo.contains(lawn,points[1:])))
+        i,j = geo.STRtree(points).query(points,predicate='dwithin',distance=7.99)
+        self.assertTrue(np.all(i==j))
+        self.assertEqual(trees,grow()[1])
 
     def test_roads_paths_and_stations(self):
         profile = dict(width=12,speed=40,lanes=2,sidewalks=[4,6])

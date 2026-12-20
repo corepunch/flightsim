@@ -272,7 +272,7 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil)] mutableCopy];
-    for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshVerge;++slot) [ground addObject:@(slot)];
+    for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshLawn;++slot) [ground addObject:@(slot)];
     [_vehicleOcclusion bind:materials slots:ground];
     _streetPalette = materials;
     [self installSignals];

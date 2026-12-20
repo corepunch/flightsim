@@ -12,7 +12,7 @@ def world_props(walk,trees,fixtures):
     kinds = ['lamp','bin','bench','hydrant','meter','news','tree','post','stop','phone','palm','bollard','shelter']
     for x,z in trees:
         model = (round(32*x)*73856093 ^ round(32*z)*19349663) % 3
-        yield (6,x,FLOOR,z,0,1,model)
+        yield (6,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,0,1,model)
     for item in fixtures:
         x,z = item['point']
         y = FLOOR if walk.covers(geo.Point(x,z)) else 0

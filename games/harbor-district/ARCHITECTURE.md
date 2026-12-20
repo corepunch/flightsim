@@ -311,7 +311,17 @@ widths on each [RoadWear](../../plugins/city/tools/city/streets/wear.py) axis.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
 each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
-along the street. [write_props](../../plugins/city/tools/city/output.py)
+along the street. [path_sidewalks](../../plugins/city/tools/city/district.py)
+connects raised shopfront slabs to cross-block paths. `furnish_paths`
+places trees on open ground and adds paved pads for benches and lamps.
+[plant_lawns](../../plugins/city/tools/city/district.py) fills open ground in
+nonindustrial blocks and plants trees on lawns and in parks. The generator
+reserves fixture and tree footprints before building pedestrian routes.
+The terrain compiler stores lawns in material slot 71 at ground level.
+Raised walks expose a concrete curb around them. [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
+uses the land cover mask for contact shading on these lawns. Older maps
+still use the blended ground material in slot 0.
+[write_props](../../plugins/city/tools/city/output.py)
 adds the local height and ramp rise to street fixtures.
 
 [district.frontages](../../plugins/city/tools/city/district.py) fits each district’s ordered lot

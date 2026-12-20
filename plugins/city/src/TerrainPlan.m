@@ -89,7 +89,7 @@ BOOL LCTerrainRaised(uint8_t slot) {
 static BOOL TerrainSlot(uint8_t slot) {
     switch (slot) {
         case 0: case 1: case 9: case 10: case 11: case 35: case 36: case 37:
-        case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: return YES;
+        case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: case LCMeshLawn: return YES;
         default: return LCTerrainRaised(slot);
     }
 }

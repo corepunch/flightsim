@@ -36,8 +36,17 @@ profile in use needs enough curb parking for the player's car.
 {"name":"Market", "profile":"street", "points":[[-500,-120],[500,-120]]}
 ```
 
-Reserve grass with boxes in `parks`. Each entry in `paths` has a width and
-a polyline. Join a sidewalk by extending the last point into its paved area.
+Reserve grass with boxes in `parks`. Open ground in built-up blocks also
+gets lawns unless the block contains industrial buildings. The generator
+keeps a 2.5 m strip along walls, leaves door and garage approaches clear,
+and skips strips too narrow for a 3.6 m lawn. Trees on these lawns and in
+parks use the map seed and stand at least 8 m from other trees.
+
+Each entry in `paths` has a width and a polyline. Join a sidewalk by
+extending the last point into its paved area. Along nonindustrial buildings
+the generator adds a 3 m raised walk and checks for clear 2.5 m wide links
+to the path at roughly 30 m intervals. Benches and lamps get their own
+paved pads. Grass ends at the concrete curb, 13 cm below the walk.
 
 ```json
 {"width":2, "points":[[307,178],[372,156]]}

@@ -15,7 +15,7 @@ GRID = 1/32
 GROUND, ROAD, WALK, CURB, ROOF, GLASS, CANOPY, TRIM, CONCRETE, STRIPE, DECK, TRACK = range(12)
 WALL = 12
 GROUND_CONCRETE, YELLOW, DOME = range(53,56)
-VERGE = 70
+VERGE, LAWN = 70, 71
 BIKE_LANE = 90
 # Driveways use slab concrete with priority over the raised sidewalk.
 DRIVEWAY = 'driveway'
@@ -150,7 +150,7 @@ def lot_axes(shape):
     return corners[i],u,v,lengths[i],lengths[(i+1)%4]
 
 
-def pavement(city,patches,covered,light,ramp_sites,wear):
+def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
     """Only boundary squares need outlines. Interior squares have one land-use byte."""
     from city.terrain.finishes import (WALK_PAVERS, WOOD, EXPOSED, JOINT, WALK_ASPHALT,
                                WALK_SLAB, LOT_ASPHALT, NATURAL, BRICK)
@@ -190,7 +190,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear):
             lines.extend(g.intersection(boundary) for g in ramp_contours(slope))
         sections = []
         for kind in (STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
-                     DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,VERGE):
+                     DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,VERGE,LAWN):
             if groups[kind]:
                 # Exact overlay preserves islands that touch the tile edge.
                 # Fast rectangle clipping can leave orphaned interior rings.
@@ -201,7 +201,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear):
         network_lines = geo.union_all(lines,grid_size=PLAN_UNIT)
         pieces = geo.get_parts(geo.polygonize(geo.get_parts(network_lines)))
         centers = geo.point_on_surface(pieces)
-        kinds = np.full(len(pieces),GROUND,dtype='u1')
+        kinds = np.full(len(pieces),ground,dtype='u1')
         for kind,section in reversed(sections):
             geo.prepare(section)
             kinds[geo.covers(section,centers)] = kind
@@ -253,9 +253,9 @@ def pavement(city,patches,covered,light,ramp_sites,wear):
             print('survey cells',key+1,flush=True)
 
 
-def write_terrain(output,city,buildings,patches,covered,ramps=(),wear=None):
+def write_terrain(output,city,buildings,patches,covered,ramps=(),wear=None,*,ground=GROUND):
     light = Skyline(city.low,buildings).ground_light()
-    packets = list(pavement(city,patches,covered,light,ramps,wear))
+    packets = list(pavement(city,patches,covered,light,ramps,wear,ground=ground))
     relief = pack(city.field.astype('<i2').tobytes())
     with (output/'terrain.plan').open('wb') as f:
         f.write(struct.pack(f'<4siiI{len(packets)}I',b'VTP4',*city.low,len(relief),*map(len,packets)))
