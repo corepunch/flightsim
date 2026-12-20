@@ -17,6 +17,23 @@ GCController *InputFindController(GCController *disconnected, GCController *virt
                                   GCController *preferred, BOOL (^supports)(GCController *));
 #endif
 
+#if TARGET_OS_IOS
+// MARK: - Virtual Controller
+
+// Main-thread lifecycle for the system's touch pad. The owner chooses when to
+// show it and reevaluates that policy after a connection reply or retry timer.
+@interface InputVirtualController : NSObject
+- (instancetype)initWithElements:(NSArray<NSString *> *)elements retryDelayLimit:(NSTimeInterval)retryDelayLimit
+                        logLabel:(NSString *)logLabel changed:(void (^)(void))changed;
+@property (nonatomic, readonly) GCController *controller;
+@property (nonatomic, readonly, getter=isConnecting) BOOL connecting;
+@property (nonatomic, readonly, getter=isConnected) BOOL connected;
+@property (nonatomic, readonly, getter=isWaitingToRetry) BOOL waitingToRetry;
+- (void)updateWanted:(BOOL)wanted;
+- (void)controllerDisconnected:(GCController *)disconnected;
+@end
+#endif
+
 // MARK: - InputAction
 
 typedef NS_OPTIONS(NSUInteger, InputAction) {

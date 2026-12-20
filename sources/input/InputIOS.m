@@ -29,20 +29,8 @@ static BOOL ControllerSupported(GCController *controller) {
 #endif
 
 #if TARGET_OS_IOS
-// The flight layout uses the right stick for throttle and roll.
-static GCVirtualController *MakeVirtualController(void) {
-    GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
-    config.elements = [NSSet setWithArray:@[
-        GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
-        GCInputRightThumbstick,
-    ]];
-    return [GCVirtualController virtualControllerWithConfiguration:config];
-}
-
 // How far forward the on-screen throttle stick must be held to boost.
 static const float BoostPush = 0.9f;
-
-typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnecting, VirtualPadOn };
 #endif
 
 @interface Input ()
@@ -57,9 +45,8 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     NSArray *_controllerObservers;
     GCController *_controller;          // a physical controller, if one is connected
 #if TARGET_OS_IOS
-    GCVirtualController *_virtual;
+    InputVirtualController *_virtual;
     InputTouchLayout _touchLayout;
-    VirtualPadState _virtualState;
     Cvar *_touchOnly;
 #else
     InputAction _heldDirections;
@@ -82,13 +69,20 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
         [FlightControls shared];
         _lock = OS_UNFAIR_LOCK_INIT;
         _throttle = fminf(fmaxf([Cvar get:@"in_throttle" defaultValue:@"0" flags:0 help:@"Throttle at launch (0..1)"].value, 0), 1);
+        __weak typeof(self) weakSelf = self;
 #if TARGET_OS_IOS
+        // The flight layout uses the right stick for throttle and roll.
+        _virtual = [[InputVirtualController alloc] initWithElements:@[
+            GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY,
+            GCInputRightThumbstick,
+        ] retryDelayLimit:0 logLabel:@"Input" changed:^{
+            [weakSelf controllersChanged:nil];
+        }];
         _touchOnly = [Cvar get:@"in_touchOnly" defaultValue:@"0" flags:0 help:@"Ignore game controllers (touch layout checks)"];
 #else
         _directionalPreference = [Cvar get:@"in_directionalPad" defaultValue:@"0" flags:CVAR_ARCHIVE
                                       help:@"Use D-pad flight controls on an extended Apple TV controller"];
 #endif
-        __weak typeof(self) weakSelf = self;
         _controllerObservers = InputObserveControllers(nil, ^(GCController *disconnected) {
             [weakSelf controllersChanged:disconnected];
         });
@@ -100,9 +94,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
 - (void)dealloc {
     for (id observer in _controllerObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
     _padSource.extendedGamepad.valueChangedHandler = nil;
-#if TARGET_OS_IOS
-    [_virtual disconnect];
-#else
+#if TARGET_OS_TV
     [self bindTVController:_padSource directional:_listensToDirectional install:NO];
 #endif
 }
@@ -113,7 +105,7 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     GCController *next = nil;
 #if TARGET_OS_IOS
     // The virtual pad announces itself before its connection reply identifies it.
-    if (_virtualState == VirtualPadConnecting) return;
+    if (_virtual.connecting) return;
     // Simulator may present a host controller even during a touch-only check.
     if (!_touchOnly.boolValue) {
         next = InputFindController(disconnected, _virtual.controller, _controller, ^BOOL(GCController *controller) {
@@ -168,33 +160,12 @@ typedef NS_ENUM(NSInteger, VirtualPadState) { VirtualPadOff, VirtualPadConnectin
     BOOL wanted = _active && _flying && !_controller && _touchLayout != InputTouchLayoutNone;
     os_unfair_lock_unlock(&_lock);
 
-    if (wanted && _virtualState == VirtualPadOff) {
-        if (!_virtual) _virtual = MakeVirtualController();
-        _virtualState = VirtualPadConnecting;
-        __weak Input *weak = self;
-        [_virtual connectWithReplyHandler:^(NSError *error) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [weak virtualControllerConnected:error]; });
-        }];
-    } else if (!wanted && _virtualState == VirtualPadOn) {
-        _virtualState = VirtualPadOff;
-        [_virtual disconnect];
-    }
-    [self listenTo:_controller ?: (_virtualState == VirtualPadOn ? _virtual.controller : nil) directional:NO];
+    [_virtual updateWanted:wanted];
+    [self listenTo:_controller ?: (_virtual.connected ? _virtual.controller : nil) directional:NO];
 #else
     [self listenTo:_controller directional:NO];
 #endif
 }
-
-#if TARGET_OS_IOS
-- (void)virtualControllerConnected:(NSError *)error {
-    if (_virtualState != VirtualPadConnecting) return;
-    if (error) NSLog(@"Input: virtual controller failed to connect: %@", error);
-    _virtualState = error ? VirtualPadOff : VirtualPadOn;
-    // Pick up a physical controller that arrived meanwhile, or let go of the
-    // pad if flight ended while it was connecting.
-    [self controllersChanged:nil];
-}
-#endif
 
 - (void)listenTo:(GCController *)source directional:(BOOL)directional {
 #if TARGET_OS_TV

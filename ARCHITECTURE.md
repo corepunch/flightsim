@@ -341,8 +341,9 @@ if 6 at bottom_left 20 50 num 6 endif
 
 Shared UI and plugin UI both support one feature folder below `ui/`.
 The Mac and mobile builds select plugin screens with their package. Layout
-files keep their existing resource paths. Touch flight controls belong to
-[Input](sources/input/Input.h) and use the system virtual controller.
+files keep their existing resource paths. [Input](sources/input/Input.h) manages system virtual controller connections,
+teardown and retries. Flight and Arcline select the controls, activation rules
+and retry schedule.
 
 For requested visual reviews the Mac app accepts
 `--preview-ui [debrief|failed|end|match|pause|online|menu|browser|lobby|setup|missions|briefing|hangar] [width height] [file.png]`.

@@ -3,31 +3,24 @@
 
 #include "GamepadSteering.h"
 
-#if !TARGET_OS_TV
-typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnected, TouchWaitingToRetry };
-#endif
-
 @implementation RaceControls {
     NSArray *_observers;
     GCExtendedGamepad *_hardware;
     BOOL _active;
 #if !TARGET_OS_TV
-    GCVirtualController *_touchController;
-    TouchState _touchState;
-    NSTimer *_retryTimer;
-    NSTimeInterval _retryDelay;
+    InputVirtualController *_touchController;
 #endif
 }
 - (instancetype)init {
     if ((self = [super init])) {
-#if !TARGET_OS_TV
-        GCVirtualControllerConfiguration *config = [GCVirtualControllerConfiguration new];
-        config.elements =
-            [NSSet setWithArray:@[ GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX ]];
-        _touchController = [[GCVirtualController alloc] initWithConfiguration:config];
-        _retryDelay = 1;
-#endif
         __weak typeof(self) weakSelf = self;
+#if !TARGET_OS_TV
+        _touchController = [[InputVirtualController alloc] initWithElements:@[
+            GCInputLeftThumbstick, GCInputButtonA, GCInputButtonB, GCInputButtonX,
+        ] retryDelayLimit:8 logLabel:@"Racing" changed:^{
+            [weakSelf updateControllers:nil];
+        }];
+#endif
         _observers = InputObserveControllers(NSOperationQueue.mainQueue, ^(GCController *disconnected) {
             [weakSelf updateControllers:disconnected];
         });
@@ -37,10 +30,6 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
 }
 - (void)dealloc {
     for (id observer in _observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
-#if !TARGET_OS_TV
-    [_retryTimer invalidate];
-    if (_touchState == TouchConnected) [_touchController disconnect];
-#endif
 }
 - (void)setActive:(BOOL)active {
     if (active == _active) return;
@@ -50,7 +39,7 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
 - (void)updateControllers:(GCController *)disconnected {
     GCController *touch = nil;
 #if !TARGET_OS_TV
-    if (_touchState == TouchConnecting) return;
+    if (_touchController.connecting) return;
     touch = _touchController.controller;
 #endif
     GCController *hardware = InputFindController(disconnected, touch, nil, ^BOOL(GCController *controller) {
@@ -58,48 +47,8 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
     });
     _hardware = hardware.extendedGamepad;
 #if !TARGET_OS_TV
-    if (!_active) {
-        [_retryTimer invalidate];
-        _retryTimer = nil;
-        _retryDelay = 1;
-        BOOL wasConnected = _touchState == TouchConnected;
-        _touchState = TouchOff;
-        if (wasConnected) [_touchController disconnect];
-        return;
-    }
-    if (_touchState == TouchConnected && disconnected && (!touch || touch == disconnected))
-        _touchState = TouchOff;
-    if (_touchState != TouchOff) return;
-    _touchState = TouchConnecting;
-    __weak typeof(self) weakSelf = self;
-    GCVirtualController *touchController = _touchController;
-    [_touchController connectWithReplyHandler:^(NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            typeof(self) self = weakSelf;
-            if (!self) {
-                if (!error) [touchController disconnect];
-                return;
-            }
-            if (error) {
-                NSLog(@"Racing: virtual controller failed to connect: %@", error);
-                self->_touchState = TouchWaitingToRetry;
-                self->_retryTimer = [NSTimer scheduledTimerWithTimeInterval:self->_retryDelay
-                                                                    repeats:NO
-                                                                      block:^(NSTimer *timer) {
-                                                                          typeof(self) self = weakSelf;
-                                                                          if (!self) return;
-                                                                          self->_retryTimer = nil;
-                                                                          self->_touchState = TouchOff;
-                                                                          [self updateControllers:nil];
-                                                                      }];
-                self->_retryDelay = fmin(8, self->_retryDelay * 2);
-            } else {
-                self->_touchState = TouchConnected;
-                self->_retryDelay = 1;
-            }
-            [self updateControllers:nil];
-        });
-    }];
+    if (_active) [_touchController controllerDisconnected:disconnected];
+    [_touchController updateWanted:_active];
 #endif
 }
 - (BOOL)hasGamepad {
@@ -110,7 +59,7 @@ typedef NS_ENUM(NSInteger, TouchState) { TouchOff, TouchConnecting, TouchConnect
 #if TARGET_OS_TV
     return @"CONNECT A GAME CONTROLLER TO RACE";
 #else
-    if (_touchState == TouchWaitingToRetry) return @"RECONNECTING TOUCH CONTROLS…";
+    if (_touchController.waitingToRetry) return @"RECONNECTING TOUCH CONTROLS…";
     return @"LEFT STICK STEER   ·   A GAS   ·   B BRAKE / REVERSE   ·   X HANDBRAKE";
 #endif
 }
