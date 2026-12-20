@@ -12,9 +12,11 @@ is the north edge. Give at least two rows and two columns of heights in metres.
 The rectangular grid spans the full district. [terrain](../../plugins/city/tools/city/district.py)
 interpolates it to a 5 m grid and stores centimetres. Roads follow that surface.
 Sidewalks and paths rise 13 cm with lowered kerbs at crossings and driveways.
-The profile width is the minimum strip. Where a street wall stands within
-8 m of that strip and the gap does not cross the road, a park or another
-building, the same raised pavement continues to the wall.
+The profile width is the minimum strip. A street wall whose whole length
+stands within 8 m of that strip gets one rectangle of the same pavement.
+Two such walls share the quad that closes their corner. The slab stops at
+the road, a park or another building. The curb is the outer edge of that
+surface, and cracks smaller than 4 m² are filled.
 Keep the rail corridor, garage floors and their approaches on the zero terrace.
 
 ## Streets and paths
@@ -43,10 +45,11 @@ and skips strips too narrow for a 3.6 m lawn. Trees on these lawns and in
 parks use the map seed and stand at least 8 m from other trees.
 
 Each entry in `paths` has a width and a polyline. Join a sidewalk by
-extending the last point into its paved area. Along nonindustrial buildings
-the generator adds a 3 m raised walk and checks for clear 2.5 m wide links
-to the path at roughly 30 m intervals. Benches and lamps get their own
-paved pads. Grass ends at the concrete curb, 13 cm below the walk.
+extending the last point into its paved area. A nonindustrial wall that
+faces a path, with both ends within 14 m, gets one rectangle up to 3 m
+deep. Clear 2.5 m links run back to the path at roughly 30 m intervals.
+Benches and lamps get their own paved pads. Grass ends at the concrete
+curb, 13 cm below the walk.
 
 ```json
 {"width":2, "points":[[307,178],[372,156]]}
@@ -81,7 +84,9 @@ at the desired setback. Allow 10 m per lot plus gaps and at least 8 m depth.
 Each `forms` polygon spans a unit square, clockwise on the map, starting
 with the entrance edge along the top from left to right. Widths and floor
 counts depend on the seed and row endpoints. At zero gap neighbouring
-walls share their corners. Each lot keeps its footprint even on wide streets.
+walls share their corners. About one joint in eight opens a 1.4 m service
+slot with a waste bin in it. An authored gap stays the same on every joint.
+Each lot keeps its footprint even on wide streets.
 Overlaps with other buildings, roads, walks or parks fail preparation.
 
 | District | Layout |

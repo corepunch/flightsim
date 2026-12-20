@@ -4,14 +4,16 @@ import random
 
 import numpy as np
 import shapely as geo
-from shapely.ops import nearest_points, substring
+from shapely.ops import substring
 
 from city.buildings.facades import DistrictBuildings
 from city.buildings.garages import Bay, garage_bays
 from city.buildings.parcels import parcels, verify_footprints
 from city.play import play
 from city.streets.driveways import driveway_ramps
+from city.streets.fixtures import alley_bins
 from city.streets.network import axis, right
+from city.streets.pavement import extend_pavement, path_sidewalks
 from city.streets.wear import StreetSections
 from city.survey import FRAME, LOW, STOREY_HEIGHT, Survey
 from city.terrain.lighting import ArcadePavement
@@ -152,28 +154,61 @@ def frontages(plan):
             levels = row.get('floors',settings['floors'])
             roof = row.get('roof',settings.get('roof','flat'))
             # Keep both ends fixed. An edit on another street must not move party walls.
+            # A zero gap is a party wall. About one joint in eight opens a
+            # narrow service slot; the bin for that slot is placed later.
+            # The alley draw uses its own stream so lot widths stay put.
             rng = random.Random(f"{plan['seed']}:{row['front']}")
+            alley = random.Random(f"{plan['seed']}:{row['front']}:alley")
+            # Each slot takes 1.4 m out of the width that the minimum lot size left over.
+            openings = int((length-10*len(names))//1.4) if gap==0 else 0
+            gaps = []
+            for _ in range(len(names)-1):
+                if openings and alley.random()<0.125:
+                    gaps.append(1.4)
+                    openings -= 1
+                else:
+                    gaps.append(gap)
             pitch = (length+gap)/len(names)
             variation = min(pitch*.12,(pitch-gap-10)/2)
             left = 0.
-            shapes = []
+            shapes, slots = [], []
+            uniform = all(item==gap for item in gaps)
+            spare = length-sum(gaps)
+            share = spare/len(names)
+            slack = min(share*.12,(share-10)/2) if share>10 else 0
+            remaining = spare
             for i,name in enumerate(names,1):
-                stop = length if i==len(names) else i*pitch-gap+rng.uniform(-variation,variation)
                 if name not in forms:
                     raise ValueError(f'Unknown lot form {name} in {district}')
+                if i==len(names):
+                    stop = length
+                elif uniform:
+                    stop = i*pitch-gap+rng.uniform(-variation,variation)
+                else:
+                    room = remaining-10*(len(names)-i)
+                    width = min(max(share+rng.uniform(-slack,slack),10),room)
+                    remaining -= width
+                    stop = left+width
                 coords = forms[name]*[stop-left,depth]+[left,0]
                 shape = geo.Polygon(start+coords@basis)
                 if not FRAME.covers(shape):
                     raise ValueError(f'Lot outside district: {shape.bounds}')
+                slot = None
+                # Only the opened 1.4 m joint is a slot. An authored gap stays a yard.
+                if i>1 and gaps[i-2]>gap:
+                    mid = left-gaps[i-2]/2
+                    mouth = start+along*mid+basis[1]*1.6
+                    slot = geo.LineString([mouth, mouth+basis[1]*5])
                 shapes.append(shape)
-                left = stop+gap
-            if gap==0 and len(shapes)>1:
+                slots.append(slot)
+                left = stop+(gaps[i-1] if i<len(names) else 0)
+            if any(item==0 for item in gaps) and len(shapes)>1:
                 # Insert each short wing's endpoint into the longer party wall
                 # before the parcel grid rounds both sides of a sloping street.
                 corners = geo.extract_unique_points(geo.GeometryCollection(shapes))
                 shapes = geo.snap(shapes,corners,1e-7)
-            for shape in shapes:
-                yield shape,use,rng.randint(*levels),roof,storey
+            for shape,slot in zip(shapes,slots):
+                yield shape,use,rng.randint(*levels),roof,storey,slot
 
 
 def buildings(plan,survey,streets,road,walk):
@@ -242,98 +277,17 @@ def buildings(plan,survey,streets,road,walk):
                 raise ValueError('Garage entrance must sit on exterior wall')
             survey.uses.append((entry,dict(amenity='parking_entrance')))
             survey.ways.append((None,geo.shortest_line(axes,entry),dict(highway='service',width='4')))
-    for shape,use,levels,roof,storey in frontages(plan):
+    alleys = []
+    for shape,use,levels,roof,storey,slot in frontages(plan):
         add(shape,levels,use,platted=True,roof=roof,storey=storey)
+        if slot is not None:
+            alleys.append(slot)
+    for point in alley_bins(alleys,[shape for shape,_ in objects],random.Random(plan['seed'])):
+        survey.uses.append((point,dict(amenity='waste_basket')))
     survey.set_buildings(objects)
     survey.doors = geo.STRtree(doors)
     verify_footprints([shape for shape,_ in objects])
     return parcels([(shape,(tags['height'],0)) for shape,tags in objects])
-
-
-def extend_pavement(walk, road, parks, footprints, limit=8.0):
-    """Continue the raised walk from the profile strip to a nearby street wall.
-
-    The profile width is the minimum. A wall set back by at most `limit`
-    metres gets pavement at the same height, clipped so the added slab does
-    not cross the road, a park or a footprint. Side walls, whose far end is
-    outside that limit, stay unpaved.
-    """
-    footprints = [p for p in footprints if p is not None and not p.is_empty]
-    if not footprints or walk.is_empty:
-        return walk
-    blocked = geo.union_all([road, *parks, *footprints])
-    extra = []
-    for shape in footprints:
-        for part in geo.get_parts(shape):
-            if part.geom_type != 'Polygon':
-                continue
-            paved_ends = {}
-            for a, b in zip(part.exterior.coords, list(part.exterior.coords)[1:]):
-                edge = geo.LineString([a, b])
-                if edge.length < 0.5:
-                    continue
-                da, db = walk.distance(geo.Point(a)), walk.distance(geo.Point(b))
-                if not (0.05 < da <= limit and 0.05 < db <= limit):
-                    continue
-                mid = edge.interpolate(0.5, normalized=True)
-                bridge = geo.LineString([mid, nearest_points(mid, walk)[1]])
-                if bridge.intersection(road).length > 0.05:
-                    continue
-                depth = max(da, db) + 0.02
-                slab = edge.buffer(depth, cap_style='flat')
-                piece = slab.difference(blocked)
-                for gap in geo.get_parts(piece):
-                    if gap.geom_type == 'Polygon' and gap.area > 0.05 and gap.distance(walk) < 0.05:
-                        extra.append(gap)
-                        # Join the two strips using each wall's own setback.
-                        # Distance at the corner sees only the nearer walk.
-                        out = right(np.subtract(b,a)/edge.length)*depth
-                        if part.exterior.is_ccw:
-                            out = -out
-                        for end in (a,b):
-                            if gap.distance(geo.Point(end))>.01:
-                                continue
-                            if end in paved_ends:
-                                prev = paved_ends[end]
-                                join = geo.Polygon([end,end+prev,end+prev+out,end+out])
-                                extra.append(join.difference(blocked))
-                            paved_ends[end] = out
-    if not extra:
-        return walk
-    # Keep the same boundary as the original pavement so the pedestrian
-    # clearance inset also applies where a shop reaches the district edge.
-    return walk.union(geo.union_all(extra)).difference(road).intersection(FRAME)
-
-
-def path_sidewalks(survey,road,trails,bays):
-    """Run a continuous slab along path-facing walls, with short cross walks."""
-    walls = geo.union_all([p for p,t in zip(survey.footprints.geometries,survey.tags)
-                           if t['building']!='industrial'])
-    blocked = geo.union_all([road,*survey.footprints.geometries,*[p for p,_ in survey.cover],
-                             *[bay.approach(road) for bay in bays]])
-    apron = walls.buffer(3,join_style='mitre').intersection(trails.buffer(14,join_style='mitre'))
-    apron = apron.difference(blocked).intersection(FRAME)
-    links = []
-    for line,width in survey.paths:
-        # Divide the block into roughly 30 m garden plots. Stop each link
-        # inside the first apron so it cannot cut through a building or park.
-        spans = round(line.length/30)
-        for i in range(1,spans):
-            d = line.length*i/spans
-            center = np.array(line.interpolate(d).coords[0])
-            across = right(axis(line,d))
-            for side in (-1,1):
-                ray = geo.LineString([center,center+across*side*(14+width/2)])
-                hit = ray.intersection(apron)
-                if hit.is_empty:
-                    continue
-                depth = geo.Point(center).distance(hit)
-                if depth<=width/2:
-                    continue
-                strip = geo.LineString([center,center+across*side*(depth+.5)]).buffer(1.25,cap_style='flat')
-                if strip.disjoint(blocked) and FRAME.covers(strip):
-                    links.append(strip)
-    return geo.union_all([apron,*links])
 
 
 def furnish_paths(survey,road,walk,trails,trees,bays):

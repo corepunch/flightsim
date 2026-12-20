@@ -311,14 +311,18 @@ widths on each [RoadWear](../../plugins/city/tools/city/streets/wear.py) axis.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
 each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
-along the street. [path_sidewalks](../../plugins/city/tools/city/district.py)
-connects raised shopfront slabs to cross-block paths. `furnish_paths`
+along the street. [extend_pavement and path_sidewalks](../../plugins/city/tools/city/streets/pavement.py)
+add one rectangle from the raised strip to each nearby wall, and the quad
+between two of them. `furnish_paths`
 places trees on open ground and adds paved pads for benches and lamps.
 [plant_lawns](../../plugins/city/tools/city/district.py) fills open ground in
 nonindustrial blocks and plants trees on lawns and in parks. The generator
 reserves fixture and tree footprints before building pedestrian routes.
 The terrain compiler stores lawns in material slot 71 at ground level.
-Raised walks expose a concrete curb around them. [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
+Raised walks expose a concrete curb on their outer boundary.
+[LCCurbEdges boundaryFromRaisedFaces](../../plugins/city/src/FootwayEdges.m)
+splits a longer raised edge at a vertex that lies on it, so a grid line and
+the contour pieces that share it cancel. [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
 uses the land cover mask for contact shading on these lawns. Older maps
 still use the blended ground material in slot 0.
 [write_props](../../plugins/city/tools/city/output.py)
@@ -326,6 +330,8 @@ adds the local height and ramp rise to street fixtures.
 
 [district.frontages](../../plugins/city/tools/city/district.py) fits each district’s ordered lot
 forms to directed street rows and aligns shared walls before grid rounding.
+A zero gap shares the party wall. About one joint in eight leaves a 1.4 m
+slot, and [alley_bins](../../plugins/city/tools/city/streets/fixtures.py) places a waste bin there.
 `buildings` checks the rows and explicit buildings against each other, parks
 and public surfaces. It places shops just inside the entrance wall. [DistrictBuildings](../../plugins/city/tools/city/buildings/facades.py)
 supplies the wall finish, lobby and retail records for [BuildingCompiler](../../plugins/city/tools/city/buildings/compiler.py).
@@ -371,9 +377,11 @@ Check with `tests/check.sh buildings` and compare the panes at close, flat and s
 primary street frontage, surveyed tenants and other public faces.
 [DistrictBuildings.public_fronts](../../plugins/city/tools/city/buildings/facades.py)
 includes paved street corners and exposed walls facing an authored path.
-These faces receive shop photos and upper windows. Ordinary side and rear walls use
-masonry, even if an older survey provides bay measurements. Service doors and
-shutters keep their measured positions.
+These faces receive shop photos and upper windows.
+[DistrictBuildings.side_windows](../../plugins/city/tools/city/buildings/facades.py)
+also glazes a wall that reaches a road or a path before another building.
+A party wall stays masonry. Ordinary side and rear walls still ignore
+surveyed bay measurements. Service doors and shutters keep their measured positions.
 
 For **ground-floor storefronts**, [LCStreetTiles](../../plugins/buildings/src/LCStorefrontPhoto.m)
 uses tenant boundaries and trades to select complete [street photographs](art/storefronts/README.md).

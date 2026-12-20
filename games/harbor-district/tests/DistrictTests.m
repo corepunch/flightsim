@@ -70,6 +70,18 @@ static void CheckFootways(void) {
     }
     HCheck(found);
 
+    // A contour vertex splits the shared 5 m grid edge. Both halves cancel.
+    Point3 p0 = {0,.13f,0}, p1 = {5,.13f,0}, p2 = {10,.13f,0};
+    Point3 p3 = {0,.13f,5}, p4 = {5,.13f,5}, p5 = {10,.13f,5}, mid = {5,.13f,2.5f};
+    LCGroundFace raised[] = {
+        {{p0,p1,p4},2},{{p0,p4,p3},2},
+        {{p1,p2,mid},2},{{mid,p2,p5},2},{{mid,p5,p4},2},
+    };
+    NSData *split = [LCCurbEdges boundaryFromRaisedFaces:ARRAY_DATA(raised) origin:(Point2){-20,-20}];
+    HCheck(split.length == 6*sizeof(LCCurbEdge));
+    const LCCurbEdge *outer = split.bytes;
+    for (int i = 0; i < 6; ++i) HCheck(!(outer[i].start.x==5 && outer[i].end.x==5));
+
     LCCityTriangle halves[] = {{a,b,c},{a,c,d}};
     LCGroundFace lawn = {{b,a,{0,0,5}},0}, verge = {{d,c,e},LCMeshVerge}, street = {{c,b,{5,0,15}},1};
     LCGroundFace faces[] = {lawn,verge,street,{halves[0],2},{halves[1],2}};

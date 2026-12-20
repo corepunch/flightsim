@@ -143,9 +143,40 @@ class DistrictBuildings(SurveyBuildings):
         data = struct.pack('<BHB',material,len(mesh),0)+mesh.astype('<f4').tobytes()
         return data,mesh[:,:,1].max() if len(mesh) else 0
 
+    def faces_open_street(self,a,b):
+        """True when the outward side of the wall reaches a road before another building."""
+        width = float(np.linalg.norm(b-a))
+        if width < 2.3:
+            return False
+        out = np.array([(b-a)[1], -(b-a)[0]])/width
+        mid = (a+b)*.5
+        start = Point(mid+out*.2)
+        ray = LineString([start, mid+out*16])
+        roads = self.ground.roads
+        best = None
+        for k in roads.query(ray, predicate='intersects'):
+            hit = ray.intersection(roads.geometries[k])
+            if hit.is_empty:
+                continue
+            gap = start.distance(hit)
+            if best is None or gap < best:
+                best = gap
+        if best is None or best > 14:
+            return False
+        clearance = LineString([start, mid+out*max(.3, best-.05)])
+        return not self.survey.footprints.query(clearance, predicate='intersects').size
+
     def side_windows(self,plan,tags,a,b,width):
         if self.profile(tags):
             return width>=2.3
+        if width < (7 if plan.style==Style.FACTORY else 2.3):
+            return False
+        out = np.array([(b-a)[1], -(b-a)[0]])/width
+        # A wall you can see from the street or a path gets windows. The side
+        # of a party wall, and a wall that only faces the next building
+        # across a service slot, stays masonry.
+        if self.faces_path(a,b,out) or self.faces_open_street(a,b):
+            return True
         return super().side_windows(plan,tags,a,b,width)
 
     def facade(self,tags,plan):

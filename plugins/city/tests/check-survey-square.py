@@ -1,6 +1,7 @@
 """Small offline geometry checks for authored districts."""
 from pathlib import Path
 import json
+import random
 import struct
 import sys
 import zlib
@@ -21,7 +22,7 @@ from city.output import world_props, write_props
 from city.play import Streets, start_car
 from city.traffic.parking import occupied_parking, parking
 from city.traffic.rail import elevated_line, portals
-from city.streets.fixtures import bench_variant, inventory, shelters
+from city.streets.fixtures import alley_bins, bench_variant, inventory, shelters
 from city.streets.surfaces import finishes, paths
 from city.streets.driveways import driveway_ramps
 from city.streets.wear import StreetSections
@@ -50,7 +51,9 @@ class DistrictChecks(unittest.TestCase):
         self.assertEqual(len(volumes),3)
         self.assertTrue(all(z==10 for x,z in survey.main_doors))
         shapes = survey.footprints.geometries
-        self.assertTrue(shapes[0].touches(shapes[1]))
+        gaps = [a.distance(b) for a,b in zip(shapes,shapes[1:])]
+        self.assertTrue(any(gap<.01 for gap in gaps))
+        self.assertTrue(all(gap<.01 or abs(gap-1.4)<1e-6 for gap in gaps))
         for shape,(point,_) in zip(shapes,survey.uses):
             self.assertTrue(shape.contains(point) and point.y==10.25)
         row.update(front=[[0,10],[48,46]],gap=4)
@@ -132,9 +135,69 @@ class DistrictChecks(unittest.TestCase):
         self.assertEqual(paved.intersection(shop).area,0)
         self.assertEqual(paved.intersection(road).area,0)
         self.assertFalse(paved.covers(geo.Point(10.5,30.5)))
+        for part in geo.get_parts(paved):
+            for ring in part.interiors:
+                self.assertGreaterEqual(road.intersection(geo.Polygon(ring)).area, geo.Polygon(ring).area-.01)
         edge = extend_pavement(geo.box(-500,6,-470,10),geo.box(-500,-6,-470,6),
                                [],[geo.box(-500,11,-480,15)])
         self.assertEqual(edge.bounds[0],-500)
+
+    def test_pavement_corner_has_no_cracks(self):
+        walk = geo.union_all([geo.box(0,0,40,4),geo.box(0,0,4,40)])
+        road = geo.box(-10,-10,0,0)
+        building = geo.box(8,8,24,24)
+        paved = extend_pavement(walk,road,[],[building])
+        self.assertTrue(paved.covers(geo.box(4,4,8,8)))
+        self.assertEqual(paved.intersection(building).area,0)
+        for part in geo.get_parts(paved):
+            self.assertEqual(len(part.interiors),0)
+        bevel = geo.Polygon(np.array([[.16,0],[.84,0],[1,.16],[1,1],[0,1],[0,.16]])*[20,18]+[10,12])
+        straight = extend_pavement(geo.box(0,6,40,10),geo.box(0,-6,40,6),[],[bevel])
+        for part in geo.get_parts(straight):
+            self.assertEqual(len(part.interiors),0)
+
+    def test_service_slots_stay_rare_on_a_touching_row(self):
+        bar = [[0,0],[1,0],[1,1],[0,1]]
+        opened = total = 0
+        for seed in range(40):
+            row = dict(front=[[0,0],[160,0]],depth=20,lots=['bar']*8)
+            plan = dict(seed=seed,forms={'bar':bar},
+                        districts={'row':dict(gap=0,floors=[2,4],use='retail',rows=[row])})
+            shapes, slots = [], []
+            for shape,*_,slot in frontages(plan):
+                shapes.append(shape)
+                slots.append(slot)
+            self.assertEqual(len(shapes),8)
+            for left,right,slot in zip(shapes,shapes[1:],slots[1:]):
+                gap = left.distance(right)
+                total += 1
+                if slot is None:
+                    self.assertLess(gap,.01)
+                    self.assertTrue(left.touches(right))
+                else:
+                    opened += 1
+                    self.assertAlmostEqual(gap,1.4,places=5)
+                    self.assertGreater(min(slot.distance(left),slot.distance(right)),.4)
+        self.assertGreater(opened,0)
+        self.assertLess(opened/total,.25)
+        row = dict(front=[[0,0],[80,0]],depth=20,lots=['bar']*4,gap=4)
+        plan = dict(seed=1,forms={'bar':bar},
+                    districts={'row':dict(gap=4,floors=[2,4],use='apartments',rows=[row])})
+        self.assertTrue(all(slot is None for *_,slot in frontages(plan)))
+
+    def test_alley_bin_stands_clear_in_a_narrow_slot(self):
+        left, right = geo.box(0,0,10,20), geo.box(11.4,0,22,20)
+        slot = geo.LineString([(10.7,1.6),(10.7,6.6)])
+        points = list(alley_bins([slot],[left,right],random.Random(0)))
+        self.assertTrue(points)
+        self.assertLess(points[0].distance(geo.Point(10.7,1.6)),.01)
+        for point in points:
+            self.assertGreater(point.distance(left),.45)
+            self.assertGreater(point.distance(right),.45)
+        wing = geo.box(10.2,1,11.2,4)
+        blocked = list(alley_bins([slot],[left,right,wing],random.Random(0)))
+        self.assertTrue(all(point.distance(wing)>.45 for point in blocked))
+        self.assertFalse(any(point.distance(geo.Point(10.7,1.6))<.01 for point in blocked))
 
     def test_sloping_ground_and_raised_pavement(self):
         city = terrain([[0,10],[20,30]])

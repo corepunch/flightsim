@@ -147,7 +147,6 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     }
     simd_float2 origin = _low+(simd_float2){key%_grid.columns,key/_grid.columns}*100;
     NSMutableData *faces = [NSMutableData data];
-    LCCurbEdges *curbs = [LCCurbEdges new];
     int n = 100/step;
     for (int i = 0; i < n*n; ++i) {
         uint8_t slot = LCCityByte(&r);
@@ -160,12 +159,6 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
         simd_float3 d = TerrainPoint(self,p+step,slot,ramps,rampCount);
         AddFace(faces,slot,a,b,c);
         AddFace(faces,slot,c,b,d);
-        if (LCTerrainRaised(slot)) {
-            [curbs addFrom:a to:b origin:origin];
-            [curbs addFrom:b to:d origin:origin];
-            [curbs addFrom:d to:c origin:origin];
-            [curbs addFrom:c to:a origin:origin];
-        }
     }
     for (int ring = 0; ring < rings; ++ring) {
         uint8_t slot = LCCityByte(&r);
@@ -178,10 +171,6 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
             points[i] = TerrainPoint(self,origin+(simd_float2){x,z}/256,slot,ramps,rampCount);
         }
         if (!AddContour(faces,slot,points,count)) { LCCityCorrupt(error); return nil; }
-        if (LCTerrainRaised(slot)) {
-            for (int i = 0; i < count; ++i)
-                [curbs addFrom:points[(i+count-1)%count] to:points[i] origin:origin];
-        }
     }
     NSMutableData *axes = [NSMutableData data], *stamps = [NSMutableData data];
     NSMutableArray<LCRoadSign *> *signs = [NSMutableArray arrayWithCapacity:posts];
@@ -243,7 +232,7 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     tile.shadows = shadows;
     tile.sky = [NSData dataWithBytes:sky length:101*101];
     tile.ramps = rampData;
-    tile.curbs = curbs.edges;
+    tile.curbs = [LCCurbEdges boundaryFromRaisedFaces:faces origin:origin];
     [_tiles setObject:tile forKey:number];
     return tile;
 }

@@ -31,6 +31,25 @@ def shelters(square,street):
         yield dict(kind='shelter',point=tuple(p+v*.06),yaw=float(np.arctan2(*v)),size=(float(width),float(depth)))
 
 
+def alley_bins(slots, footprints, rng):
+    """One bin in a service slot, and sometimes a second one further in.
+
+    The slot runs from just inside the street front toward the back of the
+    lot. A point that lands in a wing is skipped. Wide yards are not slots.
+    """
+    solids = geo.STRtree(footprints)
+    for slot in slots:
+        for distance, extra in ((0, False), (2.6, True)):
+            if extra and rng.random() >= 0.5:
+                continue
+            if distance >= slot.length:
+                continue
+            point = slot.interpolate(distance)
+            if solids.query(point, predicate='dwithin', distance=0.45).size:
+                continue
+            yield point
+
+
 def bench_variant(tags):
     # Keep the existing wooden bench unless a distinct form is recorded.
     finish = {'stone':1,'concrete':2}.get(tags.get('material'),0)

@@ -374,6 +374,29 @@ class BuildingParts(unittest.TestCase):
         self.assertTrue(windows(plan,{},np.array([1,1]),np.array([29,1]),28))
         self.assertTrue(windows(plan,{},np.array([29,21]),np.array([1,21]),28))
 
+    def test_a_street_facing_wall_gets_windows(self):
+        from city.buildings.facades import DistrictBuildings
+        from city.survey import Survey
+        from city.terrain.mesh import ROAD
+        survey = Survey()
+        building = geo.box(0,10,16,30)
+        survey.set_buildings([(building,{'building':'apartments'})])
+        road = geo.box(-10,-2,40,6)
+        compiler = DistrictBuildings(self.compiler.city,dict(landuse=[],poi=[]),
+                                     [],survey,[(road,ROAD)])
+        plan = SimpleNamespace(style=Style.STUCCO,secondary=False,along=np.array([0.,1.]),
+                               width=40,shop=False,floors=3)
+        street = (np.array([0.,10.]),np.array([16.,10.]))
+        rear = (np.array([16.,30.]),np.array([0.,30.]))
+        self.assertTrue(compiler.side_windows(plan,{},*street,16))
+        self.assertFalse(compiler.side_windows(plan,{},*rear,16))
+        survey.set_buildings([(building,{'building':'apartments'}),
+                              (geo.box(-2,6.5,20,9.5),{'building':'yes'})])
+        self.assertFalse(compiler.side_windows(plan,{},*street,16))
+        plan.style = Style.FACTORY
+        survey.set_buildings([(building,{})])
+        self.assertFalse(compiler.side_windows(plan,{},np.array([0.,10.]),np.array([6.,10.]),6))
+
 
 if __name__=='__main__':
     unittest.main()

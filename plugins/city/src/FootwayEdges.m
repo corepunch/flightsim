@@ -11,6 +11,21 @@ static NSData *CurbKey(simd_float3 a, simd_float3 b) {
     float points[] = {a.x,a.y,a.z,b.x,b.y,b.z};
     return [NSData dataWithBytes:points length:sizeof(points)];
 }
+static simd_float3 SnapCurb(simd_float3 p) {
+    return (simd_float3){roundf(p.x*256.f)/256.f, roundf(p.y*256.f)/256.f, roundf(p.z*256.f)/256.f};
+}
+static int CurbBinIndex(float value, float origin) {
+    int i = (int)floorf((value-origin)/5.f)+2;
+    return MIN(23, MAX(0, i));
+}
+static BOOL CurbSplit(simd_float3 p, simd_float3 a, simd_float3 b, float *t) {
+    simd_float2 d = LCXZ(b)-LCXZ(a), v = LCXZ(p)-LCXZ(a);
+    float length = simd_length_squared(d);
+    if (length < 1e-8f) return NO;
+    float along = simd_dot(v,d)/length;
+    if (along <= 1.f/256.f || along >= 1.f-1.f/256.f) return NO;
+    return simd_length_squared(v-d*along) <= 0.02f*0.02f ? (*t = along, YES) : NO;
+}
 @implementation LCCurbEdges {
     NSMutableDictionary<NSData *, NSData *> *_positions;
 }
@@ -33,6 +48,67 @@ static NSData *CurbKey(simd_float3 a, simd_float3 b) {
     NSMutableData *edges = [NSMutableData dataWithCapacity:_positions.count*sizeof(LCCurbEdge)];
     for (NSData *edge in _positions.allValues) [edges appendData:edge];
     return edges;
+}
++ (NSData *)boundaryFromRaisedFaces:(NSData *)faces origin:(simd_float2)origin {
+    const LCGroundFace *ground = faces.bytes;
+    NSUInteger count = faces.length/sizeof(*ground);
+    NSMutableData *segments = [NSMutableData data], *vertices = [NSMutableData data];
+    for (NSUInteger i = 0; i < count; ++i) {
+        if (!LCTerrainRaised(ground[i].slot)) continue;
+        simd_float3 tri[3] = {SnapCurb(ground[i].triangle.a), SnapCurb(ground[i].triangle.b), SnapCurb(ground[i].triangle.c)};
+        for (int j = 0; j < 3; ++j) {
+            LCCurbEdge edge = {tri[j], tri[(j+1)%3]};
+            [segments appendBytes:&edge length:sizeof(edge)];
+            [vertices appendBytes:&tri[j] length:sizeof(tri[j])];
+        }
+    }
+    NSMutableData *bins[24][24] = {};
+    const simd_float3 *points = vertices.bytes;
+    NSUInteger pointCount = vertices.length/sizeof(*points);
+    for (NSUInteger i = 0; i < pointCount; ++i) {
+        int x = CurbBinIndex(points[i].x, origin.x), z = CurbBinIndex(points[i].z, origin.y);
+        NSMutableData *bin = bins[z][x];
+        if (!bin) bins[z][x] = bin = [NSMutableData data];
+        [bin appendBytes:&points[i] length:sizeof(points[i])];
+    }
+    LCCurbEdges *curbs = [LCCurbEdges new];
+    const LCCurbEdge *edges = segments.bytes;
+    NSUInteger edgeCount = segments.length/sizeof(*edges);
+    for (NSUInteger i = 0; i < edgeCount; ++i) {
+        simd_float3 a = edges[i].start, b = edges[i].end;
+        simd_float3 cuts[64] = {a, b};
+        float position[64] = {0, 1};
+        int ncuts = 2;
+        int x0 = CurbBinIndex(fminf(a.x,b.x), origin.x), x1 = CurbBinIndex(fmaxf(a.x,b.x), origin.x);
+        int z0 = CurbBinIndex(fminf(a.z,b.z), origin.y), z1 = CurbBinIndex(fmaxf(a.z,b.z), origin.y);
+        for (int z = z0; z <= z1; ++z) for (int x = x0; x <= x1; ++x) {
+            NSData *bin = bins[z][x];
+            const simd_float3 *samples = bin.bytes;
+            for (NSUInteger k = 0; k < bin.length/sizeof(*samples) && ncuts < 64; ++k) {
+                float t = 0;
+                if (!CurbSplit(samples[k], a, b, &t)) continue;
+                BOOL seen = NO;
+                for (int n = 0; n < ncuts; ++n) seen |= fabsf(position[n]-t) < 1.f/256.f;
+                if (seen) continue;
+                cuts[ncuts] = samples[k];
+                position[ncuts++] = t;
+            }
+        }
+        for (int n = 1; n < ncuts; ++n) {
+            float t = position[n];
+            simd_float3 p = cuts[n];
+            int m = n-1;
+            while (m >= 0 && position[m] > t) {
+                position[m+1] = position[m];
+                cuts[m+1] = cuts[m];
+                --m;
+            }
+            position[m+1] = t;
+            cuts[m+1] = p;
+        }
+        for (int n = 1; n < ncuts; ++n) [curbs addFrom:cuts[n-1] to:cuts[n] origin:origin];
+    }
+    return curbs.edges;
 }
 @end
 

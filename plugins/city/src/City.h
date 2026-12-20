@@ -177,6 +177,9 @@ void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 point, simd_float3 norm
 @interface LCCurbEdges : NSObject
 @property(nonatomic, readonly) NSData *edges;
 - (void)addFrom:(simd_float3)a to:(simd_float3)b origin:(simd_float2)origin;
+/// The raised/unraised boundary. A grid edge and the shorter contour
+/// edges that share it cancel, so a curb is not drawn through the pavement.
++ (NSData *)boundaryFromRaisedFaces:(NSData *)faces origin:(simd_float2)origin;
 @end
 
 @interface LCFootwayEdges : NSObject

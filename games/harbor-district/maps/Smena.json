@@ -177,19 +177,19 @@
       ]
     },
     "Hotel Row": {
-      "use":"hotel","floors":[5,9],"gap":4,"roof":"flat",
+      "use":"hotel","floors":[5,9],"gap":0,"roof":"flat",
       "rows": [
         {"front":[[-103,-227],[-9,-227]],"depth":38,"lots":["bevel","bay","bevel"]},
         {"front":[[-9,-132],[-103,-132]],"depth":41,"lots":["court","bay"]},
         {"front":[[8,-227],[105,-227]],"depth":38,"lots":["bevel","court","bay"]},
-        {"front":[[105,-132],[8,-132]],"depth":34,"lots":["bay","bevel","bevel"],"gap":3,"floors":[2,4],"use":"retail"},
+        {"front":[[105,-132],[8,-132]],"depth":34,"lots":["bay","bevel","bevel"],"floors":[2,4],"use":"retail"},
         {"front":[[-104,-108],[-9,-108]],"depth":39,"lots":["yard","bay","bevel"]},
         {"front":[[-9,-17],[-104,-17]],"depth":37,"lots":["bay","bevel"]},
         {"front":[[8,-108],[104,-108]],"depth":37,"lots":["bevel","bay","court"]},
-        {"front":[[104,-17],[8,-17]],"depth":36,"lots":["bevel","bay","bevel"],"gap":3,"floors":[3,5],"use":"retail"},
+        {"front":[[104,-17],[8,-17]],"depth":36,"lots":["bevel","bay","bevel"],"floors":[3,5],"use":"retail"},
         {"front":[[-105,17],[-8,17]],"depth":42,"lots":["court","bevel","bay"]},
         {"front":[[8,17],[103,17]],"depth":43,"lots":["bay","bay","bevel"]},
-        {"front":[[103,106],[8,106]],"depth":35,"lots":["court","bevel","right"],"gap":3,"floors":[2,4],"use":"retail"}
+        {"front":[[103,106],[8,106]],"depth":35,"lots":["court","bevel","right"],"floors":[2,4],"use":"retail"}
       ]
     },
     "Financial District": {
