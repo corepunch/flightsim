@@ -133,7 +133,7 @@ static const ShadowJointSpec SoldierShadow[] = {
                                                   strength:soldier ? BreachShadowSoldier : BreachShadowMonster];
         _pose = BreachPoseNone;
         if (art.ready) {
-            _skin = [art.templateNode clone];
+            _skin = BreachCloneRig(art.templateNode);
             _rig = [_skin childNodeWithName:@"Armature" recursively:YES];
             [_rig removeAllAnimations];
             SCNVector3 lo, hi;

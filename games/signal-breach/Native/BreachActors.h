@@ -1,6 +1,11 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
 
+// MARK: - Actor rigs
+
+// Bind the armor to the new actor's joints, preserving the skin's bone order.
+SCNNode *BreachCloneRig(SCNNode *templateNode);
+
 @interface BreachActorArt : NSObject
 - (instancetype)initWithName:(NSString *)name;
 // A second mesh on the same skeleton can share all of the base actor's clips.

@@ -16,7 +16,7 @@ static void CheckMotion(SCNNode *rig, NSString *pose) {
 }
 
 static void CheckBody(SCNNode *root, NSString *pose) {
-    for (SCNNode *body in @[root, [root clone]]) {
+    for (SCNNode *body in @[root, BreachCloneRig(root)]) {
         NSString *label = body == root ? pose : [pose stringByAppendingString:@" clone"];
         CheckArmor(body, 65, label);
         for (NSString *joint in @[@"Shoulder_R", @"RightHand"]) {

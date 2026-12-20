@@ -10,7 +10,9 @@ int main(int argc, const char *argv[]) {
         for (size_t i = 0; i < sizeof(actors) / sizeof(actors[0]); i++) {
             NSString *actor = actors[i].name;
             NSURL *url = [[directory URLByAppendingPathComponent:actor] URLByAppendingPathExtension:@"usdz"];
-            CheckArmor(LoadScene(url, nil).rootNode, actors[i].bones, actor);
+            SCNNode *root = LoadScene(url, nil).rootNode;
+            CheckArmor(root, actors[i].bones, actor);
+            CheckArmor(BreachCloneRig(root), actors[i].bones, [actor stringByAppendingString:@" clone"]);
             printf("%s: %lu bones and diffuse atlas\n", actor.UTF8String, (unsigned long)actors[i].bones);
         }
     }

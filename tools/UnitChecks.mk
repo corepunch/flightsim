@@ -41,7 +41,8 @@ check-breach-models: $(BREACH_CHECKS)
 	@$(OUT)/check-character-models games/signal-breach/Models
 	@$(OUT)/check-tactics-soldier games/signal-breach/Models --require-combat
 
-$(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(TOOLCHAIN) $(RULES)
+BREACH_RIG := games/signal-breach/Native/BreachRig.m games/signal-breach/Native/BreachActors.h
+$(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(BREACH_RIG) $(TOOLCHAIN) $(RULES)
 	@clang $(FLAGS) $(filter %.m,$^) -framework Foundation -framework SceneKit -o "$@"
 
 check-strings:

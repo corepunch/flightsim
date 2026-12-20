@@ -16,20 +16,7 @@
 }
 
 - (SCNNode *)attachRig:(SCNNode *)templateNode {
-    SCNNode *rig = [templateNode clone];
-    SCNNode *armor = [rig childNodeWithName:@"Armor" recursively:YES];
-    SCNSkinner *source = armor.skinner;
-    NSMutableArray<SCNNode *> *bones = [NSMutableArray arrayWithCapacity:source.bones.count];
-    for (SCNNode *bone in source.bones)
-        [bones addObject:[rig childNodeWithName:bone.name recursively:YES]];
-    // SceneKit keeps the template joint references when it clones a USDZ rig.
-    // Each actor must bind the mesh to the joints it actually poses.
-    SCNSkinner *skin = [SCNSkinner skinnerWithBaseGeometry:source.baseGeometry ?: armor.geometry
-                                                   bones:bones boneInverseBindTransforms:source.boneInverseBindTransforms
-                                             boneWeights:source.boneWeights boneIndices:source.boneIndices];
-    skin.baseGeometryBindTransform = source.baseGeometryBindTransform;
-    if (source.skeleton.name) skin.skeleton = [rig childNodeWithName:source.skeleton.name recursively:YES];
-    armor.skinner = skin;
+    SCNNode *rig = BreachCloneRig(templateNode);
     [_node addChildNode:rig];
     return rig;
 }

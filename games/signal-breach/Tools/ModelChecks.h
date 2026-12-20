@@ -1,4 +1,4 @@
-#import <SceneKit/SceneKit.h>
+#import "../Native/BreachActors.h"
 
 // MARK: - USDZ validation
 
