@@ -397,11 +397,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     [self endPanWithMomentum:NO];
     _pan=NO;
     [self clearOrder];
+    // Let the follow update ease from the current view, even when retargeted mid-pan.
     _centerOnMarine=fromPortrait;
-    if (fromPortrait) {
-        _focus=[self followPointForUnit:unit];
-        [self placeCamera];
-    }
 }
 - (id<BreachActorView>)robotAtIndex:(int)index {
     switch (_depot.sentriesOnly ? 0 : index % 4) {
