@@ -3,6 +3,7 @@
 #import <SceneKit/SceneKit.h>
 #import <SpriteKit/SpriteKit.h>
 #import "../../../plugins/city/native/CityNative.h"
+#import "../../../plugins/vehicle-damage/VehicleDamage.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -445,23 +446,13 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 // MARK: - VehicleDamage
 
 FOUNDATION_EXPORT NSInteger HVehiclePanelLevel(HVehiclePanel panel, uint32_t damage);
-FOUNDATION_EXPORT SCNGeometrySource *HVehicleGlassCoordinates(const SCNVector3 *positions, const SCNVector3 *normals, NSUInteger count);
-FOUNDATION_EXPORT CGContextRef HVehicleCanvas(size_t width, size_t height) CF_RETURNS_RETAINED;
 
-@interface HPanelDebris : NSObject
+@interface HPanelDebris : VehiclePanelDebris
 - (void)launchPanel:(HVehiclePanel)panel node:(SCNNode *)node car:(HCar *)car chassis:(SCNNode *)chassis parent:(SCNNode *)parent;
-- (void)update:(float)dt;
 @end
 
-@interface HImpactStamps : NSObject
-- (instancetype)initWithMask:(CGImageRef)mask;
-@property(nonatomic, readonly) CGImageRef scrape, crack;
-@end
-
-@interface HVehicleDent : NSObject
-- (instancetype)initWithDamage:(uint32_t)damage model:(HCarModel *)model crown:(float)crown stamps:(HImpactStamps *)stamps tint:(CGColorRef)tint;
-- (simd_float3)point:(simd_float3)point;
-- (SCNGeometry *)bend:(SCNGeometry *)source positions:(NSArray<NSNumber *> *)positions normals:(NSArray<NSNumber *> *)normals;
+@interface HVehicleDent : VehicleDent
+- (instancetype)initWithDamage:(uint32_t)damage model:(HCarModel *)model crown:(float)crown stamps:(VehicleImpactStamps *)stamps tint:(CGColorRef)tint;
 - (NSArray<SCNMaterial *> *)materialsFor:(SCNGeometry *)source;
 @end
 

@@ -45,6 +45,7 @@ silently included in the default Kestrel Frontier app.
 | [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
 | buildings | | City and terrain share the native building library |
 | bsp | | Signal Breach; owns Quake II/III rendering and Quake III brush collision |
+| vehicle-damage | — | Harbor District maps its damage fields, texture atlas and launch forces to the shared panel effects. |
 | tracks | mesh | Arcline supplies stock and career circuit definitions and collision layers. |
 | vehicle | — | Arcline and Harbor District provide their own chassis profiles and driving forces. |
 | grid | — | Signal Breach uses grid searches for movement, reachable cells and line of sight. |

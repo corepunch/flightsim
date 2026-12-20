@@ -1,1 +1,1 @@
-{"title":"Harbor District","mode":"local","packages":["city","vehicle"],"locales":["en"],"developmentOnly":true}
+{"title":"Harbor District","mode":"local","packages":["city","vehicle","vehicle-damage"],"locales":["en"],"developmentOnly":true}

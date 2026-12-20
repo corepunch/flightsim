@@ -66,7 +66,7 @@ $(build)/cook-vehicle-logos: $(logos)
 
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
-render_native := $(city_render) $(addprefix $(game)/cgame/,HGuidance.m HPeople.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
+render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(addprefix $(game)/cgame/,HGuidance.m HPeople.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m

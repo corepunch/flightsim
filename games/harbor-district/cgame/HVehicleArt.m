@@ -441,7 +441,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @interface HVehicleArtLibrary ()
 @property NSMutableDictionary<NSString *,HVehicleArt *> *models;
 @property NSMutableDictionary<NSURL *,id> *images;
-@property HImpactStamps *stamps;
+@property VehicleImpactStamps *stamps;
 @property NSArray<SCNMaterialProperty *> *signs;
 @property SCNMaterialProperty *road;
 - (id)image:(NSURL *)url width:(size_t)width height:(size_t)height;
@@ -560,7 +560,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
     NSMutableArray *sources = [NSMutableArray arrayWithArray:@[[SCNGeometrySource geometrySourceWithVertices:p count:count],
                                                                [SCNGeometrySource geometrySourceWithNormals:n count:count]]];
     if (surface == Window) {
-        [sources addObject:HVehicleGlassCoordinates(p,n,count)];
+        [sources addObject:VehicleDamageGlassCoordinates(p,n,count)];
     } else if (uvs || (bus && surface == Body)) {
         NSMutableData *coordinates = [NSMutableData dataWithLength:count*sizeof(CGPoint)];
         CGPoint *uv = coordinates.mutableBytes;
@@ -628,7 +628,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     NSArray<HArtPart *> *_body, *_distant;
     NSArray<SCNGeometry *> *_wheelStyles;
     NSDictionary<NSNumber *,NSDictionary *> *_hinges;
-    HImpactStamps *_impact;
+    VehicleImpactStamps *_impact;
     NSArray<SCNMaterialProperty *> *_signs;
     SCNMaterialProperty *_shade, *_detail, *_road;
     id _glassTint;
@@ -758,7 +758,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         _detail = Map(detail);
         _sill = [finish[@"floor"] floatValue];
     } else {
-        CGContextRef blank = HVehicleCanvas(1,1);
+        CGContextRef blank = VehicleDamageCanvas(1,1);
         _detail = Map(CFBridgingRelease(CGBitmapContextCreateImage(blank)));
         CGContextRelease(blank);
     }
@@ -770,7 +770,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     if (!library.stamps) {
         id mask = sharedMap(@"impact.png",256,128);
         if (!mask) { ArtError(error,MissingAtlas,shared); return nil; }
-        library.stamps = [[HImpactStamps alloc] initWithMask:(__bridge CGImageRef)mask];
+        library.stamps = [[VehicleImpactStamps alloc] initWithMask:(__bridge CGImageRef)mask];
     }
     _impact = library.stamps;
     if (!library.signs) {
