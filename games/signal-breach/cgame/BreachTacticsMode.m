@@ -13,6 +13,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "../game/BreachTacticsGesture.h"
 #import "BreachBoard.h"
+#import "../../../plugins/locomotion/Locomotion.h"
 #import "BreachArachnid.h"
 #import "BreachRollingMonster.h"
 
@@ -1026,27 +1027,18 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             BreachTacticsCell cell = playerRoute ? _path[_cursor] : enemy->path[_cursor];
             simd_float3 target = BreachBoardCenter(&_map,cell,0);
             simd_float3 vector = target-_drawAt[i];
-            float length = simd_length(vector);
-            if (length<=.001f) {
-                _drawAt[i]=target;
-                ++_cursor;
-                continue;
-            }
             BOOL lifting = fabsf(vector.y)>.001f;
             // Match the unscaled Mixamo run stride; robots retain their own pace.
             const float pace = lifting ? 4.6f : playerRoute ? 4.42f : 5.7f;
-            if (!lifting) _yaw[i]=atan2f(vector.x,vector.z);
-            const float seconds = length/pace;
+            LocomotionStep step = LocomotionAdvanceWaypoint(&_drawAt[i], target, pace, .001f, &remaining);
+            if (step.seconds>0) {
+                if (!lifting) _yaw[i]=atan2f(vector.x,vector.z);
 #if TARGET_OS_IOS
-            if (playerRoute && !lifting) walkingSeconds+=fminf(remaining,seconds);
+                if (playerRoute && !lifting) walkingSeconds+=step.seconds;
 #endif
-            moving = !lifting;
-            if (remaining<seconds) {
-                _drawAt[i]+=vector*(remaining/seconds);
-                break;
+                moving = !lifting;
             }
-            _drawAt[i]=target;
-            remaining-=seconds;
+            if (!step.arrived) break;
             ++_cursor;
         }
 #if TARGET_OS_IOS

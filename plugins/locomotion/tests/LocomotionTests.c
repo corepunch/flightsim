@@ -11,6 +11,20 @@ static void CheckTiming(void) {
     assert(LocomotionPhaseOffset(2, 1, .5, 3) == 1.5);
 }
 
+static void CheckWaypoints(void) {
+    simd_float3 point = {0}, corner = {2,0,0}, end = {2,1,0};
+    float budget = 1.25f;
+    LocomotionStep step = LocomotionAdvanceWaypoint(&point, corner, 2, .001f, &budget);
+    assert(step.arrived && step.seconds == 1 && budget == .25f && simd_equal(point, corner));
+    step = LocomotionAdvanceWaypoint(&point, corner, 2, .001f, &budget);
+    assert(step.arrived && step.seconds == 0 && budget == .25f);
+    step = LocomotionAdvanceWaypoint(&point, end, 2, .001f, &budget);
+    assert(!step.arrived && point.y == .5f && step.seconds == .25f && budget == 0);
+    budget = .25f;
+    step = LocomotionAdvanceWaypoint(&point, end, 2, .001f, &budget);
+    assert(step.arrived && simd_equal(point, end) && budget == 0);
+}
+
 static void CheckPairedGait(void) {
     const simd_float3 stance[] = {
         {-.6f, 0, .4f}, {.6f, 0, -.4f}, {-.6f, 0, -.4f},
@@ -52,6 +66,7 @@ static void CheckPairedGait(void) {
 
 int main(void) {
     CheckTiming();
+    CheckWaypoints();
     CheckPairedGait();
     return 0;
 }

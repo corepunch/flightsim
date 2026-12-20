@@ -15,6 +15,26 @@ double LocomotionPhaseOffset(double phase, double strides, double leftStance, do
     return fmod(leftStance + phase / strides, 1) * duration;
 }
 
+// MARK: - Waypoints
+
+LocomotionStep LocomotionAdvanceWaypoint(simd_float3 *position, simd_float3 target,
+                                         float speed, float snapDistance, float *remaining) {
+    simd_float3 delta = target - *position;
+    float distance = simd_length(delta);
+    if (distance <= snapDistance) {
+        *position = target;
+        return (LocomotionStep){0, true};
+    }
+    if (*remaining <= 0 || speed <= 0) return (LocomotionStep){0, false};
+    float duration = distance / speed;
+    float spent = fminf(*remaining, duration);
+    bool arrived = *remaining >= duration;
+    if (arrived) *position = target;
+    else *position += delta * (spent / duration);
+    *remaining -= spent;
+    return (LocomotionStep){spent, arrived};
+}
+
 // MARK: - Paired foot gait
 
 static const simd_float3 Up = {0, 1, 0};

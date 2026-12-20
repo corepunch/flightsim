@@ -10,6 +10,15 @@ float LocomotionPlaybackRate(float speed, float scale, float referenceSpeed);
 double LocomotionPhaseAdvance(float rate, double strides, float dt, double duration);
 double LocomotionPhaseOffset(double phase, double strides, double leftStance, double duration);
 
+// MARK: - Waypoints
+
+typedef struct { float seconds; bool arrived; } LocomotionStep;
+
+// Spend the frame budget up to one waypoint. On arrival, use the remaining
+// seconds for the next segment. A waypoint within snapDistance costs no time.
+LocomotionStep LocomotionAdvanceWaypoint(simd_float3 *position, simd_float3 target,
+                                         float speed, float snapDistance, float *remaining);
+
 // MARK: - Paired foot gait
 
 enum { LocomotionMaxLegs = 8 };

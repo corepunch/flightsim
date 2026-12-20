@@ -76,7 +76,7 @@ Libraries contribute build inputs without a startup hook.
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
 | [capture](plugins/capture/package.json) | — | [Capture.h](plugins/capture/Capture.h) provides fixed-rate frame sampling, SceneKit snapshots and an offline H.264 writer. |
 | [procedural](plugins/procedural/package.json) | — | [Procedural.h](plugins/procedural/Procedural.h) supplies seeded noise, texture baking, material channels and lettering on Apple platforms. |
-| [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances animation phase and solves paired foot placement from a supplied stance. |
+| [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances waypoints with a frame time budget, tracks animation phase and solves paired foot placement from a supplied stance. |
 | [vehicle-damage](plugins/vehicle-damage/package.json) | — | [VehicleDamage.h](plugins/vehicle-damage/VehicleDamage.h) deforms panels, generates impact marks and animates detached parts from a vehicle profile. |
 | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
 | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
