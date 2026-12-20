@@ -1,7 +1,7 @@
 {
   "displayName": "Me 163B Komet",
   "mesh": "Me163Komet",
-  "texture": "",
+  "texture": "Me163Komet",
   "radius": 4.2,
   "cockpitEye": [0, 0.65, -1.1],
   "guns": [[-1.2, -0.1, -0.5], [1.2, -0.1, -0.5]],

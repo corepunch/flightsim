@@ -1,7 +1,7 @@
 {
   "displayName": "Me 262 A-1a Schwalbe",
   "mesh": "Me262Schwalbe",
-  "texture": "",
+  "texture": "Me262Schwalbe",
   "radius": 6.3,
   "cockpitEye": [0, 1.02, -0.45],
   "guns": [[-0.16, 0.07, -5.27], [0.16, 0.07, -5.27]],

@@ -3,12 +3,12 @@
 [game.json](game.json) adds the terrain package to Kestrel Frontier's
 flight module. Crosswind owns its campaign, WWII aircraft, and terrain and
 weather assets. [default.cfg](default.cfg) sets the starting
-throttle and [Data/rules.json](Data/rules.json) supplies the default aircraft
+throttle and [data/rules.json](data/rules.json) supplies the default aircraft
 and HUD contact labels.
 
 ## Campaign and aircraft
 
-[Campaign/campaign.json](Campaign/campaign.json) orders eighteen sorties
+[campaign/campaign.json](campaign/campaign.json) orders eighteen sorties
 across six chapters and lists the Free Flight levels. The campaign follows the
 air war over France from 1943 through 1944, inspired by *Secret Weapons of the
 Luftwaffe*. It alternates between Allied and German perspectives:
@@ -26,8 +26,8 @@ The first Free Flight page lists eleven aircraft to practice in. Use
 **Next page** to explore Dordogne, Arras, Cambrai, Meuse–Argonne,
 Saint-Mihiel, Saint-Quentin, the Somme Valley, and Ypres in a P-38J.
 
-[Levels/](Levels) defines maps, player aircraft, formations, and objectives.
-Each aircraft has a [Data/Ships/](Data/Ships)
+[levels/](levels) defines maps, player aircraft, formations, and objectives.
+Each aircraft has a [data/ships/](data/ships)
 definition with its mesh, flight tuning, AI overrides, and attachment points.
 
 ### Aircraft
@@ -52,10 +52,12 @@ appear in the Geheimwaffen and Rückzug chapters and their Free Flight levels.
 The P-80 Shooting Star is the Allied jet response, introduced in the Overlord
 chapter.
 
-Run `python3 games/crosswind-1944/Art/build_aircraft.py` to regenerate the
-aircraft meshes in [Models/](Models). The builder needs entries for the five
-new aircraft (Me 163B, Ho 229, He 162A, P-80A, Do 335A) alongside the seven
-originals.
+All twelve aircraft use smooth normals and a 512 × 512 skin with baked
+ambient occlusion. The [aircraft authoring guide](art/aircraft.md) covers
+geometry, attachment placement, UV charts, painting and the four-view
+engine review. Run `python3 games/crosswind-1944/art/build_aircraft.py`
+to regenerate the [models](models) and `python3 tools/validate_ships.py`
+to check gun and exhaust placement.
 
 ## Terrain and sky
 
@@ -77,22 +79,22 @@ to the [FlightBuildings adapter](../../plugins/buildings/flight/FlightBuildings.
 entrances and pitched roofs by material. `make check-footprints` exercises both
 flat ground and a slope without loading a map.
 
-[build_terrain.py](Art/build_terrain.py) bakes Falaise from IGN BD ORTHO and
+[build_terrain.py](art/build_terrain.py) bakes Falaise from IGN BD ORTHO and
 RGE ALTI for the 8.192 km central tile and 24.576 km surround. The woods and
 buildings use present-day IGN BD Forêt and BD TOPO survey data. The bake
 needs NumPy, Pillow, PyProj and Shapely 2.1 or later. Falaise uses 1.6× surveyed
 relief above the local elevation datum, with buildings placed on the same
 height grid. Pass `--relief-scale 1` to bake surveyed relief.
 
-[build_western_front.py](Art/build_western_front.py) reads the Copernicus and
+[build_western_front.py](art/build_western_front.py) reads the Copernicus and
 WorldCover URLs from each map recipe. Amiens uses IGN aerial imagery alongside
 the baked heights and woodland masks. Run
-`python3 games/crosswind-1944/Art/build_western_front.py build/TerrainCache/western games/crosswind-1944/Terrain/Amiens/map.json`
+`python3 games/crosswind-1944/art/build_western_front.py build/TerrainCache/western games/crosswind-1944/terrain/amiens/map.json`
 to rebake its grids and masks from the local source cache. The other Western Front
 recipes also bake their ground textures from land cover. Dordogne uses IGN imagery,
 elevations and building plans with checked-in woodland masks.
-[build_clouds.py](Art/build_clouds.py) bakes the cloud volumes from the dimensions
-in `free-dordogne.json`. [build_sky.py](Art/build_sky.py) regenerates the Falaise
+[build_clouds.py](art/build_clouds.py) bakes the cloud volumes from the dimensions
+in `free-dordogne.json`. [build_sky.py](art/build_sky.py) regenerates the Falaise
 panorama.
 
 `./tools/run-unit-checks.sh` checks the campaign, terrain and aircraft for

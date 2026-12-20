@@ -1,7 +1,7 @@
 {
   "displayName": "Fw 190 A-8",
   "mesh": "Fw190Wurger",
-  "texture": "",
+  "texture": "Fw190Wurger",
   "radius": 5.4,
   "cockpitEye": [0, 1.05, 0.1],
   "propellerHubs": [[0, 0.08, -4.15]],

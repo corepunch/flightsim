@@ -1,7 +1,7 @@
 {
   "displayName": "Ho 229",
   "mesh": "Ho229",
-  "texture": "",
+  "texture": "Ho229",
   "radius": 7.5,
   "cockpitEye": [0, 0.5, -2.8],
   "guns": [[-0.5, -0.2, -3.5], [0.5, -0.2, -3.5]],

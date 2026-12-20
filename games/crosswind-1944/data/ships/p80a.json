@@ -1,7 +1,7 @@
 {
   "displayName": "P-80A Shooting Star",
   "mesh": "P80ShootingStar",
-  "texture": "",
+  "texture": "P80ShootingStar",
   "radius": 5.8,
   "cockpitEye": [0, 1.1, -0.5],
   "guns": [[-0.3, -0.1, -4.5], [0.3, -0.1, -4.5], [-0.15, -0.25, -4.5], [0.15, -0.25, -4.5]],

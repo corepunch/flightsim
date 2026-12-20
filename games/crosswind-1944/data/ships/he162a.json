@@ -1,7 +1,7 @@
 {
   "displayName": "He 162A Salamander",
   "mesh": "He162Salamander",
-  "texture": "",
+  "texture": "He162Salamander",
   "radius": 4.5,
   "cockpitEye": [0, 0.85, -0.3],
   "guns": [[-0.2, -0.15, -4.0], [0.2, -0.15, -4.0]],
