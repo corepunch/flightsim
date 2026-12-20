@@ -25,6 +25,26 @@ LCPlatePhoto LCPlateCrop(LCPlatePhoto photo, LCFacadeRect rect, LCFacadeRect are
                          (vector_float2){LCFacadeRectWidth(rect), LCFacadeRectHeight(rect)} * scale};
 }
 
+// The catalogue measures V from the bottom. Mesh UVs start at the top
+// and run right to left along a wall. Apply the visible crop only once.
+LCFacadeRect LCPlateFeatureRect(LCFeatureMark mark, LCPlatePhoto photo, LCFacadeRect area) {
+    float w = LCFacadeRectWidth(area) / -photo.size.x;
+    float h = LCFacadeRectHeight(area) / photo.size.y;
+    float bottom = 1 - photo.origin.y - photo.size.y;
+    return (LCFacadeRect){
+        fmaxf(area.l, area.l + w * (photo.origin.x - mark.u1)),
+        fminf(area.r, area.l + w * (photo.origin.x - mark.u0)),
+        fmaxf(area.b, area.b + h * (mark.v0 - bottom)),
+        fminf(area.t, area.b + h * (mark.v1 - bottom))};
+}
+
+LCPlateSign LCPlateFeatureSign(LCFeatureMark mark, LCPlatePhoto photo, LCFacadeRect area, NSInteger paint) {
+    LCFacadeRect box = LCPlateFeatureRect(mark, photo, area);
+    if (LCFacadeRectWidth(box) <= 0 || LCFacadeRectHeight(box) <= 0) return (LCPlateSign){0};
+    LCPlatePhoto print = LCPlateCrop(photo, box, area);
+    return (LCPlateSign){box, mark.depth, print, paint + mark.finish, mark.edgeRGB, LCZERO};
+}
+
 @implementation LCPlate
 - (instancetype)init {
     if ((self = [super init])) {
@@ -44,7 +64,7 @@ LCPlatePhoto LCPlateCrop(LCPlatePhoto photo, LCFacadeRect rect, LCFacadeRect are
 @end
 
 LCPlateOptions LCPlateDefaults(NSInteger slot) {
-    return (LCPlateOptions){.slot = slot, .lining = NSNotFound,
+    return (LCPlateOptions){.slot = slot, .lining = NSNotFound, .signPaint = LCMeshMarqueeStart,
         .tile = 1, .coverage = 1, .anchor = 1, .vertical = 1};
 }
 
@@ -54,7 +74,6 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
     LCPlatePhoto photo = {o.slot, {lead, o.row / count}, {-c, v / count}};
     LCPlate *plate = [LCPlate new];
     plate.photo = photo;
-    float w = LCFacadeRectWidth(area), h = LCFacadeRectHeight(area);
     float shown = v0 + (1 - v) / count, span = v / count;
     const LCFacadeRect *keep = reserved.bytes;
     NSUInteger keepCount = reserved.length / sizeof(*keep);
@@ -62,13 +81,13 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
         LCFeatureMark mark = [record featureAtIndex:i];
         float mid = (mark.v0 + mark.v1) / 2;
         if (mid < shown || mid >= span + shown || (o.skyline && mark.kind != LCFeatureBalcony)) continue;
-        float a = area.l + w * (lead - mark.u1) / c, b = area.l + w * (lead - mark.u0) / c;
-        float l = fminf(a, b), r = fmaxf(a, b);
-        if (r <= area.l + 0.001f || l >= area.r - 0.001f) continue;
-        float scale = count / v;
-        LCFacadeRect box = {fmaxf(l, area.l), fminf(r, area.r),
-            fmaxf(area.b, area.b + h * (mark.v0 - shown) * scale),
-            fminf(area.t, area.b + h * (mark.v1 - shown) * scale)};
+        if (mark.kind == LCFeatureMarquee) {
+            LCPlateSign sign = LCPlateFeatureSign(mark, photo, area, o.signPaint);
+            if (sign.depth > 0) [plate.signs appendBytes:&sign length:sizeof(sign)];
+            continue;
+        }
+        if (o.signsOnly) continue;
+        LCFacadeRect box = LCPlateFeatureRect(mark, photo, area);
         if (LCFacadeRectWidth(box) <= 0.2f || LCFacadeRectHeight(box) <= 0.1f) continue;
         if (mark.kind == LCFeatureBalcony) {
             LCPlateBalcony balcony = {box, mark.depth};
@@ -80,7 +99,6 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
             plate.doorPrint = crop;
             plate.hasDoorPrint = YES;
         }
-        if (mark.kind == LCFeatureMarquee) continue;
         if (o.lining != NSNotFound && ((mark.kind == LCFeatureDoor && o.replaceDoors) ||
                                         (mark.kind == LCFeatureGarage && o.replaceGarage))) {
             NSData *pieces = [NSData dataWithBytes:&box length:sizeof(box)];
@@ -99,7 +117,7 @@ LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOpt
                     break;
                 }
             }
-            if (!overlaps) [plate insert:box depth:mark.kind == LCFeatureDoor ? 0.34f : 0.28f
+            if (!overlaps) [plate insert:box depth:mark.depth
                                     photo:crop lining:mark.kind == LCFeatureWindow ? NSNotFound : o.lining area:area];
         }
     }
@@ -188,10 +206,16 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
     }
 }
 
+static float LCLinearPaint(uint32_t channel) {
+    float c = (channel & 255) / 255.f;
+    return c <= .04045f ? c / 12.92f : powf((c + .055f) / 1.055f, 2.4f);
+}
+
 void LCPlateMarquee(LCElevation e, LCPlateSign sign) {
     LCFacadeRect r = sign.rect;
-    LCLedge(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, ^{
-        LCPlatePanel(e, e.upper, (LCFacadeRect){r.l, r.r, r.b, r.t - sign.cap}, -sign.depth, sign.print);
-        if (sign.cap > 0) LCPlainPanel(e, e.upper, sign.paint, r.l, r.r, r.t - sign.cap, r.t, -sign.depth);
+    uint32_t rgb = sign.edgeRGB;
+    vector_float3 paint = LC3(LCLinearPaint(rgb >> 16), LCLinearPaint(rgb >> 8), LCLinearPaint(rgb));
+    LCLedgeAO(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, NO, paint, sign.miter, ^{
+        LCPlatePanel(e, e.upper, r, -sign.depth, sign.print);
     });
 }

@@ -42,10 +42,13 @@ void HCheckPlacement(void) {
     NSFileManager *files = NSFileManager.defaultManager;
     for (NSString *group in @[@"facades", @"bays", @"panels"]) {
         for (NSDictionary *photo in catalog[group]) {
-            if ([group isEqual:@"facades"]) {
+            if ([group isEqual:@"facades"] && photo[@"family"]) {
                 HCheck([photo[@"columns"] intValue] >= 2 && [photo[@"rows"] intValue] >= 4);
                 float left = [photo[@"left"] floatValue], head = [photo[@"head"] floatValue], sill = [photo[@"sill"] floatValue];
                 HCheck(left > 0 && left < 1-left && head > 0 && sill > head && sill < 1);
+            } else if ([group isEqual:@"facades"]) {
+                HCheck([photo[@"rows"] intValue] == 1 && [photo[@"features"] count] > 0);
+                HCheck([photo[@"size"] count] == 2 && [photo[@"role"] length]);
             }
             NSString *file = [photo[@"name"] stringByAppendingPathExtension:@"jpg"];
             HCheck([files fileExistsAtPath:LCBuildingTextureFile(file).path]);

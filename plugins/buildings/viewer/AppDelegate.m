@@ -811,7 +811,6 @@ static int LCGroundTiles(float span) {
     spec.seed = 7;
     spec.hasGarage = YES;
     spec.garageX = 4.2f;
-    spec.marquees = nil;
     spec.doors = nil;
     LCBuilding *building = [LCBuilding buildingWithSpec:spec
                                                catalog:self.catalog

@@ -39,7 +39,7 @@ class SurveyChecks(unittest.TestCase):
             self.assertIn("plugins/city/tools/city/"+entry, recipe)
         self.assertNotIn("plugins/buildings/textures/panes.jpg", recipe)
         self.assertNotIn("plugins/buildings/textures/catalog.json", recipe)
-        self.assertNotIn("plugins/buildings/textures/shop-signs.jpg", recipe)
+        self.assertNotIn("plugins/buildings/textures/market.jpg", recipe)
         with patch.object(survey, "digest", return_value="changed"):
             self.assertNotEqual(recipe, survey.inputs(PLAN))
 

@@ -2,7 +2,7 @@
 import struct
 
 import numpy as np
-from shapely.geometry import Point
+from shapely.geometry import LineString, Point, Polygon
 
 from city.buildings.architecture import Style, entrance_layout, street_plan
 from city.buildings.premises import Premises, Profile, SurveyBuildings, shop_label, storefront
@@ -21,6 +21,66 @@ def retail_front(tags):
 
 
 class DistrictBuildings(SurveyBuildings):
+    def faces_path(self,a,b,out):
+        # A cross-block walk can pass the back of a whole row. Require the
+        # same path across the middle half of the wall, clear of other wings.
+        mid = Point((a+b)*.5)
+        for path,width in self.survey.paths:
+            reach = width/2+14
+            if not path.dwithin(mid,reach):
+                continue
+            left,right = a+.25*(b-a),a+.75*(b-a)
+            rays = [LineString([p+out*.15,p+out*reach]) for p in (left,right)]
+            hits = [ray.intersection(path) for ray in rays]
+            if any(hit.is_empty or hit.geom_type!='Point' for hit in hits):
+                continue
+            if hits[0].distance(hits[1])>1.2*np.linalg.norm(right-left):
+                continue
+            gap = Polygon([rays[0].coords[0],rays[1].coords[0],hits[1].coords[0],hits[0].coords[0]])
+            if not any(index.query(gap,predicate='intersects').size
+                       for index in (self.survey.footprints,self.ground.roads)):
+                return True
+        return False
+
+    def public_fronts(self,plan,selected,edges):
+        # A street return has a continuous walk out to the curb at both
+        # ends. A yard beside the main street must not become a shop.
+        def faces_street(p,out):
+            start = Point(p+out*.05)
+            ray = LineString([start,p+out*10])
+            roads,walks = self.ground.roads,self.ground.walks
+            for k in roads.query(ray,predicate='intersects'):
+                gap = start.distance(ray.intersection(roads.geometries[k]))
+                if gap<.5:
+                    continue
+                walk = LineString([start,p+out*gap])
+                for i in walks.query(walk,predicate='intersects'):
+                    walk = walk.difference(walks.geometries[i])
+                if walk.length<.05:
+                    return True
+            return False
+
+        start,end,_,_ = edges[selected]
+        result = set()
+        for j,(a,b,_,external) in enumerate(edges):
+            if j==selected or not external or j in plan.side_entrances:
+                continue
+            width = np.linalg.norm(b-a)
+            if width<2.8:
+                continue
+            u = (b-a)/width
+            out = np.array([u[1],-u[0]])
+            if self.faces_path(a,b,out):
+                result.add(j)
+                continue
+            turn = plan.along@out
+            if not ((turn>.20 and np.linalg.norm(a-end)<.04) or
+                    (turn<-.20 and np.linalg.norm(b-start)<.04)):
+                continue
+            if all(faces_street(a+f*(b-a),out) for f in (.25,.75)):
+                result.add(j)
+        return result
+
     def style(self,poly,tags,seed):
         style,_ = super().style(poly,tags,seed)
         profile = self.profile(tags)

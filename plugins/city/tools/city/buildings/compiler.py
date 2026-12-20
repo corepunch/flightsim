@@ -404,6 +404,9 @@ class BuildingCompiler:
     def street_businesses(plan,selected,edges,tags):
         return {}
 
+    def public_fronts(self,plan,selected,edges):
+        return set()
+
     def frontage_finish(self,plan,tags):
         return None
 
@@ -612,9 +615,11 @@ class BuildingCompiler:
         if (inset and selected is not None and not plan.entrances and not plan.recess
                 and plan.width>9 and plan.depth>=Recess.INSET.depth):
             plan.recess = Recess.INSET
-        businesses = {}
+        businesses,returns = {},set()
         if selected is not None and (not solid_kind or use==GARAGE):
             businesses = self.street_businesses(plan,selected,edges,tags)
+            if not solid_kind and plan.style!=Style.FACTORY and not plan.recess:
+                returns = self.public_fronts(plan,selected,edges)
         if businesses:
             tags = dict(tags,shops=businesses.get(selected,[]))
             plan.shop = bool(tags['shops'] or 'hotel_sign' in tags)
@@ -686,7 +691,7 @@ class BuildingCompiler:
             available = available.difference(plan.rectangle(*plan.core,0,1.92))
         for j,(a,b,base,external) in enumerate(edges):
             width = float(np.linalg.norm(b-a))
-            if j==selected or (plan and j in plan.side_entrances):
+            if j==selected or j in returns or (plan and j in plan.side_entrances):
                 # A cut for a vehicle lane separates two independent shop fronts.
                 local = tags
                 if j!=selected:
@@ -694,14 +699,16 @@ class BuildingCompiler:
                     local.pop('hotel_sign',None)
                 front = plan if j==selected else replace(
                     plan,left=a.astype(float),along=(b-a).astype(float)/width,width=width,
-                    entrances=plan.side_entrances[j],door_tags=plan.side_tags[j],depth=0,
+                    entrances=plan.side_entrances.get(j,()),door_tags=plan.side_tags.get(j,{}),depth=0,
                     shop=bool(local['shops']),recess=Recess.FLUSH,
                     footprint=available,side_entrances={})
                 opaque = solid_kind is not None and use!=GARAGE
                 tenants = self.premises(front,local) if j!=selected and front.shop else []
                 finish = self.frontage_finish(front,tags) if j==selected and not opaque else None
-                wall(a,b,base,top,9 if tenants else 8 if j!=selected else 3 if finish else 1)
-                if tenants:
+                # Unassigned public faces share a shop only at an adjoining corner.
+                storefront = tenants or j in returns
+                wall(a,b,base,top,9 if storefront else 8 if j!=selected else 3 if finish else 1)
+                if storefront:
                     data.append(len(tenants))
                     data.extend(self.shop_records(tenants))
                 if finish:

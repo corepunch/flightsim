@@ -1,19 +1,14 @@
 #import "LCScene.h"
 
-enum { ShopSigns = 6 };
-
-static LCPlatePhoto MarqueeArt(uint32_t seed, NSInteger ordinal) {
-    NSInteger row = LCFacadeMix(seed);
-    return (LCPlatePhoto){ShopSigns, {316.f/2048, (((row>>16)+ordinal)%16*64+4.f)/1024}, {-312.f/2048, 56.f/1024}};
-}
+enum { Door = 3, MarqueeStart = 5 };
 
 // Convert bottom-up catalogue marks to the wall's right-to-left metre frame.
 static LCPlatePhoto Photo(NSInteger slot) { return (LCPlatePhoto){slot,{1,0},{-1,1}}; }
 
 static void Record(NSMutableArray<LCBuildingWall *> *walls, LCPhotoLayout layout, LCBuildingSpec *spec,
-                   LCTexture *texture, int slot, float x, float w, float y, float h, int row, float tile, int bay) {
+                   LCTexture *texture, int slot, float x, float w, float y, float h, int row, float tile) {
     LCFacadeRect area = {0,w,y,y+h};
-    NSArray *doors = y==0 ? spec.doors : nil, *signs = y==0 ? spec.marquees : nil;
+    NSArray *doors = y==0 ? spec.doors : nil;
     float z = y==0 ? layout.projection : 0;
     LCPanel garage = layout.garage;
     LCFacadeRect opening = {x-garage.r,x-garage.l,garage.b,garage.t};
@@ -31,24 +26,16 @@ static void Record(NSMutableArray<LCBuildingWall *> *walls, LCPhotoLayout layout
     options.tile = tile;
     options.replaceDoors = doors!=nil;
     options.replaceGarage = gate;
-    BOOL whole = !doors && !gate && texture &&
+    options.signPaint = MarqueeStart;
+    options.signsOnly = !doors && !gate && texture &&
         (texture.role == LCTextureRoleShop || texture.role == LCTextureRoleShutter || texture.role == LCTextureRoleService);
-    LCPlate *plate = texture && !whole ? LCPhotoRecordPlate(texture,area,options,reserved) : [LCPlate new];
-    if (!texture || whole) plate.photo = Photo(slot);
+    LCPlate *plate = texture ? LCPhotoRecordPlate(texture,area,options,reserved) : [LCPlate new];
+    if (!texture) plate.photo = Photo(slot);
     const LCFacadeRect *cuts = reserved.bytes;
     for (NSUInteger i=0; i<doors.count; i++) {
         LCFacadeRect r = cuts[i];
         if (gate && LCPanelValid(LCOverlap((LCPanel){r.l,r.r,r.b,r.t},(LCPanel){opening.l,opening.r,opening.b,opening.t}))) continue;
-        [plate insert:r depth:.34f photo:plate.hasDoorPrint ? plate.doorPrint : Photo(5) lining:2 area:area];
-    }
-    NSInteger ordinal = bay;
-    for (LCMarqueeSpec *sign in signs) {
-        float center = x-sign.x, radius = fmaxf(.4f,sign.width/2), top = h-.06f;
-        float cap = fminf(fmaxf(0,sign.rise),layout.ground+layout.copies*layout.band+layout.parapet-top);
-        LCFacadeRect rect = {fmaxf(0,center-radius),fminf(w,center+radius),top-.62f,top+cap};
-        if (rect.r-rect.l<=.4f) continue;
-        LCPlateSign board = {rect,fmaxf(.3f,sign.depth),MarqueeArt(layout.seed,ordinal++),3,cap};
-        [plate.signs appendBytes:&board length:sizeof(board)];
+        [plate insert:r depth:.34f photo:plate.hasDoorPrint ? plate.doorPrint : Photo(Door) lining:2 area:area];
     }
     if (gate) {
         LCPlateOpening cut = {.bay={.rect=opening,.depth=layout.depth},.through=YES};
@@ -84,15 +71,18 @@ SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegion
     float lip = layout.ground==height || (!layout.ground && layout.copies==1) ? layout.projection : 0;
     vector_float2 corners[] = {{half,lip},{-half,lip},{-half,-layout.depth},{half,-layout.depth}};
     NSMutableArray *materials = [@[podium.material ?: palette.fallback,shaft.material ?: palette.fallback,
-        side.material ?: palette.concrete,palette.canopy,palette.tar,palette.door] mutableCopy];
-    if (spec.marquees.count) [materials addObject:LCSceneTexture(@"shop-signs.jpg",NO)];
+        side.material ?: palette.concrete,palette.door,palette.tar] mutableCopy];
+    [materials addObjectsFromArray:palette.marqueeFinishes];
     NSMutableArray *walls = [NSMutableArray array];
     float tile = side ? fmaxf(1,side.tileMeters) : 4;
+    // District previews rotate the selected street to the local +Z face.
+    int front = survey && survey.walls[2].mainFront ? 2 : 0;
     int firstReturn = survey ? 0 : 1;
     for (int i=firstReturn; i<=3; i++) {
         vector_float2 a = corners[i], b = corners[(i+1)%4];
-        if (survey) {
-            NSData *data = LCStreetTiles(survey,survey.walls[i]);
+        if (survey && i == 0) {
+            NSData *data = LCStreetTiles(survey,survey.walls[front]);
+            a.y = b.y = layout.projection;
             const LCStreetTile *tiles = data.bytes;
             vector_float2 along = simd_normalize(b-a);
             for (NSUInteger j=0; j<data.length/sizeof(*tiles); j++) {
@@ -102,6 +92,14 @@ SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegion
                 LCPlate *plate = [LCPlate new];
                 plate.photo = Photo(materials.count);
                 [materials addObject:texture.material];
+                LCPlateSign sign = bay.marquee;
+                if (sign.depth > 0) {
+                    sign.rect.l -= bay.area.l;
+                    sign.rect.r -= bay.area.l;
+                    sign.paint = MarqueeStart + (sign.paint - LCMeshMarqueeStart);
+                    sign.print.slot = plate.photo.slot;
+                    [plate.signs appendBytes:&sign length:sizeof(sign)];
+                }
                 [walls addObject:[[LCBuildingWall alloc] initFrom:a+along*bay.area.l to:a+along*bay.area.r
                     base:bay.area.b top:bay.area.t plate:plate]];
             }
@@ -115,15 +113,13 @@ SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegion
         float w = layout.width/layout.bays;
         for (int i=0; i<layout.bays; i++)
             Record(walls,layout,spec,podium,0,half-i*w,w,0,layout.ground,(layout.firstRow+i)%podium.rows,
-                   tile,i);
+                   tile);
     }
     if (survey) {
-        for (int i=0; i<4; i++) {
-            Elevation(walls,materials,catalog,survey,i,corners[i],corners[(i+1)%4],NSMakeRange(1,survey.floors-1));
-        }
+        Elevation(walls,materials,catalog,survey,front,corners[0],corners[1],NSMakeRange(1,survey.floors-1));
     } else {
         for (int i=0; i<layout.copies; i++)
-            Record(walls,layout,spec,shaft,1,half,layout.width,layout.ground+i*layout.band,layout.band,0,tile,i);
+            Record(walls,layout,spec,shaft,1,half,layout.width,layout.ground+i*layout.band,layout.band,0,tile);
     }
     NSInteger floors = survey ? survey.floors : MAX(1,spec ? spec.floors : layout.copies+(layout.bays>0));
     NSInteger seed = survey ? survey.seed : (spec ? spec.seed : 1);

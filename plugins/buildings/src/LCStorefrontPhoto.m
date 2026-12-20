@@ -1,12 +1,10 @@
 #import "LCBuilding.h"
 
 @interface LCStorefrontPhoto ()
-@property(nonatomic, readwrite) NSString *name;
 @property(nonatomic, readwrite) NSInteger slot;
 @property(nonatomic, readwrite) float sourceAspect;
-@property(nonatomic) vector_float4 glass;
-@property(nonatomic) LCPlatePhoto print;
-@property(nonatomic) float marqueeDepth;
+@property(nonatomic) LCFeatureMark glass;
+@property(nonatomic) LCFeatureMark marquee;
 @end
 @implementation LCStorefrontPhoto
 @end
@@ -18,20 +16,17 @@ NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
         NSMutableDictionary<NSString *, NSMutableArray *> *index = [NSMutableDictionary dictionary];
         [LCArchitectureCatalog()[@"bays"] enumerateObjectsUsingBlock:^(NSDictionary *bay, NSUInteger i, BOOL *stop) {
             (void)stop;
-            NSArray *size = bay[@"size"], *glass = bay[@"glass"];
-            float w = [size[0] floatValue], h = [size[1] floatValue];
-            if (!(w > 0 && h > 0)) [NSException raise:NSInvalidArgumentException format:@"Invalid street photo size for %@", bay[@"name"]];
-            LCStorefrontPhoto *photo = [LCStorefrontPhoto new];
-            photo.name = bay[@"name"];
+            LCStorefrontPhoto *photo = [[LCStorefrontPhoto alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path];
+            float w = photo.pixelSize.x, h = photo.pixelSize.y;
+            if (!(w > 0 && h > 0)) [NSException raise:NSInvalidArgumentException format:@"Invalid street photo size for %@", photo.name];
             photo.slot = LCMeshBayStart() + i;
             photo.sourceAspect = w / h;
-            if (glass) photo.glass = LC4([glass[0] floatValue] / w, [glass[1] floatValue] / h,
-                                         [glass[2] floatValue] / w, [glass[3] floatValue] / h);
-            for (NSDictionary *mark in bay[@"features"]) {
-                if (![mark[@"kind"] isEqual:@"marquee"]) continue;
-                float u = [mark[@"u1"] floatValue], v = [mark[@"v1"] floatValue];
-                photo.print = (LCPlatePhoto){photo.slot, {u, 1-v}, {[mark[@"u0"] floatValue]-u, v-[mark[@"v0"] floatValue]}};
-                photo.marqueeDepth = [mark[@"depth"] floatValue];
+            NSArray *glass = bay[@"glass"];
+            if (glass) photo.glass = (LCFeatureMark){[glass[0] floatValue]/w, 1-[glass[3] floatValue]/h,
+                                                     [glass[2] floatValue]/w, 1-[glass[1] floatValue]/h, 0, LCFeatureWindow, 0, 0};
+            for (int j = 0; j < photo.featureCount; j++) {
+                LCFeatureMark mark = [photo featureAtIndex:j];
+                if (mark.kind == LCFeatureMarquee) photo.marquee = mark;
             }
             NSArray *keys = [bay[@"kind"] isEqual:@"shop"] ? [bay[@"trades"] arrayByAddingObject:@""] : @[bay[@"kind"]];
             for (NSString *key in keys) {
@@ -48,39 +43,76 @@ NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade) {
 }
 
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade) {
-    if (!trade.length && (plan.use == LCBuildingUseHotel || plan.style == LCBuildingStyleVilla ||
-                          plan.use == LCBuildingUseApartments)) trade = @"entrance";
+    // A lobby belongs to a single bay. Neighbouring shops use the full collection.
+    BOOL office = plan.use == LCBuildingUseEnclosed &&
+        (plan.style == LCBuildingStyleOffice || plan.style == LCBuildingStyleModern);
+    if (!index && !trade.length && (office || plan.use == LCBuildingUseHotel ||
+        plan.style == LCBuildingStyleVilla || plan.use == LCBuildingUseApartments)) trade = @"entrance";
     NSArray *photos = LCStorefronts(trade);
-    NSUInteger step = plan.seed & 1 ? photos.count - 1 : 1;
+    // Stride across the source sheets instead of walking a single sheet in order.
+    NSUInteger step = trade.length ? 1 : 17 % photos.count;
+    if (plan.seed & 1) step = photos.count - step;
     return photos[((plan.seed >> 1) + index * step) % photos.count];
 }
 
-static LCPlateSign LCStreetMarquee(LCStorefrontPhoto *photo, LCStreetTile tile) {
-    LCFacadeRect r = tile.area;
-    float width = LCFacadeRectWidth(r);
-    // The board is the fascia of this photograph.
-    if (!tile.window.measured || width < 1.8f || !photo.print.slot) return (LCPlateSign){0};
-    LCPlatePhoto print = photo.print;
-    float depth = photo.marqueeDepth > 0 ? photo.marqueeDepth : 1.1f;
-    float padding = fminf(.22f, width*.045f);
-    r.l += padding;
-    r.r -= padding;
-    r.t -= .1f;
-    r.b = fmaxf(fmaxf(r.b+2.35f, tile.window.rect.t), r.t-fminf(.95f, width*.16f));
-    if (r.t-r.b < .28f) return (LCPlateSign){0};
-    return (LCPlateSign){r, depth, print, LCMeshGuardCap, .04f};
+static BOOL LCStreetShopWall(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+    return wall.streetFront && [wall hasBase:plan] && plan.style != LCBuildingStyleFactory;
+}
+
+static LCBuildingWall *LCStreetNeighbor(LCRegionalBuilding *plan, LCBuildingWall *wall, BOOL atStart) {
+    if (!LCStreetShopWall(plan, wall)) return nil;
+    vector_float2 corner = atStart ? wall.start : wall.start + wall.along * wall.width;
+    for (LCBuildingWall *other in plan.walls) {
+        if (other == wall || !LCStreetShopWall(plan, other)) continue;
+        vector_float2 joint = atStart ? other.start + other.along * other.width : other.start;
+        if (simd_distance_squared(corner, joint) > 0.04f * 0.04f) continue;
+        vector_float2 a = atStart ? other.along : wall.along;
+        vector_float2 b = atStart ? wall.along : other.along;
+        if (a.x*b.y - a.y*b.x > 0.20f) return other;
+    }
+    return nil;
+}
+
+float LCStreetProjection(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+    if (!LCStreetShopWall(plan, wall) || wall.front.recess != LCBuildingRecessFlush || wall.width < 2 ||
+        LCStreetNeighbor(plan, wall, YES) || LCStreetNeighbor(plan, wall, NO)) return 0;
+    for (LCBuildingOpening *opening in wall.front.openings) {
+        if (opening.layout == LCBuildingOpeningService || opening.layout == LCBuildingOpeningShutter ||
+            opening.layout == LCBuildingOpeningShopShutter || opening.layout == LCBuildingOpeningOpenPassage) return 0;
+    }
+    return .35f + .05f * (LCFacadeMix(plan.seed) % 7);
+}
+
+static LCStreetTile LCStreetPhotoTile(LCStorefrontPhoto *photo, LCFacadeRect area, BOOL publicFront) {
+    LCStreetTile tile = {.slot = photo.slot, .area = area};
+    LCPlatePhoto image = {photo.slot, {1,0}, {-1,1}};
+    if (photo.glass.u1 > photo.glass.u0)
+        tile.window = (LCWindowBay){.measured = YES, .rect = LCPlateFeatureRect(photo.glass, image, area)};
+    if (publicFront && photo.marquee.depth > 0)
+        tile.marquee = LCPlateFeatureSign(photo.marquee, image, area, LCMeshMarqueeStart);
+    return tile;
+}
+
+static NSString *LCStreetAccess(LCBuildingOpening *opening) {
+    if (opening.layout == LCBuildingOpeningService) return @"service";
+    if (opening.layout == LCBuildingOpeningShutter || opening.layout == LCBuildingOpeningShopShutter) return @"shutter";
+    return nil;
 }
 
 // Fit an integral number of complete photographs. Share any width adjustment
 // across the row so the last shop never loses its door or sign.
-static void LCStreetSpan(NSMutableData *tiles, LCRegionalBuilding *plan, float left, float right, NSString *trade) {
+static void LCStreetSpan(NSMutableData *tiles, LCRegionalBuilding *plan, float left, float right, NSString *trade, LCBuildingWall *wall) {
     float height = [plan floorBase:1] - plan.street, width = right - left;
     if (width <= 0 || height <= 0) return;
     NSUInteger first = tiles.length / sizeof(LCStreetTile);
+    // Separate surveyed frontages use independent rows beyond the corner shops.
+    NSUInteger offset = wall.mainFront ? 0 : LCFacadeMix(1 + [plan.walls indexOfObjectIdenticalTo:wall]);
+    BOOL publicFront = LCStreetShopWall(plan, wall);
     NSMutableArray<LCStorefrontPhoto *> *row = [NSMutableArray array];
     float natural = 0;
     while (natural < width) {
-        LCStorefrontPhoto *photo = LCStorefrontSelect(plan, first + row.count, trade);
+        NSString *selection = row.count && [trade isEqual:@"lobby"] ? @"" : trade;
+        LCStorefrontPhoto *photo = LCStorefrontSelect(plan, offset + first + row.count, selection);
         float span = photo.sourceAspect * height;
         if (row.count && natural + span / 2 > width) break;
         [row addObject:photo];
@@ -90,19 +122,21 @@ static void LCStreetSpan(NSMutableData *tiles, LCRegionalBuilding *plan, float l
     for (NSUInteger i = 0; i < row.count; i++) {
         LCStorefrontPhoto *photo = row[i];
         float end = i + 1 == row.count ? right : x + width * photo.sourceAspect * height / natural;
-        vector_float4 g = photo.glass;
-        LCStreetTile tile = {.slot = photo.slot, .area = {x, end, plan.street, [plan floorBase:1]}};
-        // Photos run right to left in wall space. Glass is only a hit region.
-        if (g.z > g.x) tile.window = (LCWindowBay){.measured = YES, .rect = {
-            end - (end-x)*g.z, end - (end-x)*g.x, tile.area.t-height*g.w, tile.area.t-height*g.y}};
-        tile.marquee = LCStreetMarquee(photo, tile);
+        LCStreetTile tile = LCStreetPhotoTile(photo, (LCFacadeRect){x, end, plan.street, [plan floorBase:1]}, publicFront);
         [tiles appendBytes:&tile length:sizeof(tile)];
         x = end;
     }
 }
 
-NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+static NSMutableData *LCStreetIndependentTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     NSMutableData *tiles = [NSMutableData data];
+    if (!wall.streetFront) {
+        for (LCBuildingOpening *opening in wall.front.openings) {
+            NSString *trade = LCStreetAccess(opening);
+            if (trade) LCStreetSpan(tiles, plan, opening.left, opening.right, trade, wall);
+        }
+        return tiles;
+    }
     NSArray<LCBuildingShop *> *shops = wall.mainFront ? plan.facade.shops : wall.shops;
     float left = 0;
     for (NSUInteger i = 0; i < MAX(1, shops.count); i++) {
@@ -111,32 +145,134 @@ NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
         NSString *trade = shop.name ?: @"";
         if (shop.kind == LCBuildingShopHotel) trade = @"lobby";
         if (!shop && (plan.use == LCBuildingUseGarage || plan.style == LCBuildingStyleFactory)) trade = @"shutter";
-        if (!shop && plan.use == LCBuildingUseEnclosed &&
-            (plan.style == LCBuildingStyleOffice || plan.style == LCBuildingStyleModern)) trade = @"entrance";
         for (LCBuildingOpening *opening in wall.front.openings) {
-            BOOL service = opening.layout == LCBuildingOpeningService;
-            if (!service && opening.layout != LCBuildingOpeningShutter && opening.layout != LCBuildingOpeningShopShutter) continue;
+            NSString *access = LCStreetAccess(opening);
+            if (!access) continue;
             if (opening.right <= left || opening.left >= right) continue;
             float a = fmaxf(left, opening.left), b = fminf(right, opening.right);
             if (a - left < 0.5f) a = left;
             if (right - b < 0.5f) b = right;
-            LCStreetSpan(tiles, plan, left, a, trade);
-            LCStreetSpan(tiles, plan, a, b, service ? @"service" : @"shutter");
+            LCStreetSpan(tiles, plan, left, a, trade, wall);
+            LCStreetSpan(tiles, plan, a, b, access, wall);
             left = b;
         }
-        LCStreetSpan(tiles, plan, left, right, trade);
+        LCStreetSpan(tiles, plan, left, right, trade, wall);
         left = right;
     }
     return tiles;
 }
 
+static LCBuildingShop *LCStreetCornerShop(LCRegionalBuilding *plan, LCBuildingWall *wall, BOOL atStart) {
+    NSArray<LCBuildingShop *> *shops = wall.mainFront ? plan.facade.shops : wall.shops;
+    return atStart ? shops.firstObject : shops.lastObject;
+}
+
+static LCStreetTile LCStreetFitCornerTile(LCStreetTile original, LCFacadeRect area) {
+    float scale = LCFacadeRectWidth(area) / LCFacadeRectWidth(original.area);
+    LCStreetTile tile = original;
+    tile.area = area;
+    if (tile.window.measured) {
+        tile.window.rect.l = area.l + (tile.window.rect.l - original.area.l)*scale;
+        tile.window.rect.r = area.l + (tile.window.rect.r - original.area.l)*scale;
+    }
+    if (tile.marquee.depth > 0) {
+        tile.marquee.rect.l = area.l + (tile.marquee.rect.l - original.area.l)*scale;
+        tile.marquee.rect.r = area.l + (tile.marquee.rect.r - original.area.l)*scale;
+    }
+    return tile;
+}
+
+NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
+    NSMutableData *tiles = LCStreetIndependentTiles(plan, wall);
+    for (int end = 0; end < 2 && tiles.length; end++) {
+        BOOL atStart = end == 0;
+        LCBuildingWall *owner = LCStreetNeighbor(plan, wall, atStart);
+        if (!owner) continue;
+        LCBuildingShop *local = LCStreetCornerShop(plan, wall, atStart);
+        LCBuildingShop *shared = LCStreetCornerShop(plan, owner, !atStart);
+        BOOL keep = !!local.name.length != !!shared.name.length ? local.name.length > 0 :
+                    wall.mainFront != owner.mainFront ? wall.mainFront :
+                    [plan.walls indexOfObjectIdenticalTo:wall] < [plan.walls indexOfObjectIdenticalTo:owner];
+        NSData *ownerTiles = LCStreetIndependentTiles(plan, owner);
+        if (!ownerTiles.length) continue;
+        const LCStreetTile *sources = ownerTiles.bytes;
+        LCStreetTile source = sources[atStart ? ownerTiles.length/sizeof(*sources)-1 : 0];
+        NSUInteger i = atStart ? 0 : tiles.length/sizeof(source)-1;
+        LCStreetTile original = ((const LCStreetTile *)tiles.bytes)[i];
+        if (!source.window.measured || !original.window.measured) continue;
+
+        // The intersection of the two outer sign planes is depth * tan(turn/2)
+        // beyond the wall. Keep the photographed area intact on both faces.
+        float cosine = simd_dot(wall.along, owner.along);
+        float miter = sqrtf((1 - cosine) / (1 + cosine));
+        if (keep) {
+            ((LCStreetTile *)tiles.mutableBytes)[i].marquee.miter[end] = original.marquee.depth * miter;
+            continue;
+        }
+        source.marquee.miter[end] = source.marquee.depth * miter;
+
+        // Match the survey's shop room depth. A short return belongs entirely
+        // to the corner shop. Only split a bay if both businesses can fit.
+        LCFacadeRect area = original.area;
+        LCStreetTile replacements[2];
+        NSUInteger count = 1;
+        BOOL separate = local.name.length && [local.name caseInsensitiveCompare:shared.name] != NSOrderedSame;
+        const float roomDepth = 2.65f;
+        // A newly exposed, unassigned side has no tenancy boundaries. Reserve
+        // the original shop width first, then fit the row beyond it.
+        if (!wall.mainFront && !wall.shops.count && !wall.front.openings.count &&
+            !LCStreetNeighbor(plan, wall, !atStart)) {
+            float span = LCFacadeRectWidth(source.area);
+            if (wall.width - span < roomDepth) span = wall.width;
+            area.l = atStart ? 0 : wall.width - span;
+            area.r = atStart ? span : wall.width;
+            LCStreetTile corner = LCStreetFitCornerTile(source, area);
+            tiles.length = 0;
+            if (!atStart) LCStreetSpan(tiles, plan, 0, area.l, @"", wall);
+            [tiles appendBytes:&corner length:sizeof(corner)];
+            if (atStart) LCStreetSpan(tiles, plan, area.r, wall.width, @"", wall);
+            continue;
+        }
+        if (separate && LCFacadeRectWidth(area) >= 2*roomDepth) {
+            float span = LCClamp(LCFacadeRectWidth(source.area), roomDepth, LCFacadeRectWidth(area)*0.5f);
+            if (atStart) area.r = area.l + span;
+            else area.l = area.r - span;
+            LCFacadeRect remaining = original.area;
+            if (atStart) remaining.l = area.r;
+            else remaining.r = area.l;
+            replacements[atStart ? 1 : 0] = LCStreetFitCornerTile(original, remaining);
+            count = 2;
+        }
+        replacements[atStart || count == 1 ? 0 : 1] = LCStreetFitCornerTile(source, area);
+        [tiles replaceBytesInRange:NSMakeRange(i*sizeof(source), sizeof(source))
+                        withBytes:replacements length:count*sizeof(source)];
+    }
+    return tiles;
+}
+
 void LCGroundFront(LCElevation e) {
-    LCBlindPanel(e, LCBlindWallSlot(e.plan), 0, e.wall.width, e.wall.base, e.plan.street, 0);
+    float depth = LCStreetProjection(e.plan, e.wall);
+    NSInteger side = LCBlindWallSlot(e.plan);
+    // Finish projected panels in their own plane so the marquee and curb
+    // shade the street photo without casting contact shadows on upper floors.
+    __attribute__((objc_precise_lifetime)) LCWallContacts *contacts = nil;
+    if (depth > 0) {
+        float head = [e.plan floorBase:1];
+        LCEmitSide(e, e.shell, side, 0, e.wall.base, head, 0, -depth, LCUNIT);
+        LCEmitSide(e, e.shell, side, e.wall.width, e.wall.base, head, -depth, 0, LCUNIT);
+        LCSlab(e, e.shell, side, 0, e.wall.width, head, -depth, 0, LCUNIT);
+        e.projection = depth;
+        if (e.contacts) e.contacts = contacts = [LCWallContacts new];
+    }
+    LCBlindPanel(e, side, 0, e.wall.width, e.wall.base, e.plan.street, 0);
     NSData *data = LCStreetTiles(e.plan, e.wall);
     const LCStreetTile *tiles = data.bytes;
+    float left = 0;
     for (NSUInteger i = 0; i < data.length / sizeof(*tiles); i++) {
         LCStreetTile tile = tiles[i];
         LCFacadeRect r = tile.area;
+        if (!e.wall.streetFront) LCBlindPanel(e, side, left, r.l, r.b, r.t, 0);
+        left = r.r;
         if (tile.marquee.depth > 0 && e.detail != LCBuildingDetailSkyline) LCPlateMarquee(e, tile.marquee);
         if (tile.window.measured && e.broken.count && e.detail != LCBuildingDetailSkyline &&
             e.broken[LCWindowBayKey(tile.window, e.wall)]) {
@@ -148,4 +284,7 @@ void LCGroundFront(LCElevation e) {
             LCPanelMesh(e, e.shell, tile.slot, r.l, r.r, r.b, r.t, 0, LC2(-1,1), LC2(1,0), LCWHITE);
         }
     }
+    if (!e.wall.streetFront)
+        LCBlindPanel(e, side, left, e.wall.width, e.plan.street, [e.plan floorBase:1], 0);
+    if (contacts) LCFinishWall(e);
 }

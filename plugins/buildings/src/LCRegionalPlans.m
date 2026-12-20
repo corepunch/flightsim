@@ -131,6 +131,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     _serviceWall = kind == 4;
     _utilityWall = kind >= 4 && kind <= 7;
     _mainFront = kind == 1 || kind == 3;
+    _streetFront = _mainFront || kind == 9;
     _advertising = kind == 6 ? LCBuildingAdvertisingMapped : kind == 7 ? LCBuildingAdvertisingStreetFacing : LCBuildingAdvertisingNone;
     _along = delta / _width;
     uint8_t light[4] = {0};

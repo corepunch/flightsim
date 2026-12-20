@@ -1,19 +1,25 @@
 # Harbor District facade workflow
 
 1. Inspect the footprint, adjacent buildings and street in the [district plan](STREETS.md).
-   Shared wall boundaries determine whether a face can have windows.
+   Keep side and rear walls blind unless they carry a surveyed retail frontage.
+   At a shared street corner, continue the same tenant onto the second face.
 2. Use [Elevation](../../plugins/city/tools/city/buildings/architecture.py) to classify usable runs,
    openings, arcades and room clearances. Keep these records in metres.
 3. Keep each complete upper front in [Facades](../../plugins/buildings/textures).
-   Record window bounds in [photo-records.json](../../plugins/buildings/art/building-sheets/photo-records.json), with V measured from the bottom.
+   Keep grids and complete fronts together under `facades` in
+   [photo-records.json](../../plugins/buildings/art/building-sheets/photo-records.json).
+   Measure feature bounds with V increasing from the bottom and depth in metres.
    [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) projects the same
    photo onto the wall and every recessed opening. Ship the photograph at 1024 px
    on its long edge. Keep its aspect ratio and normalized window bounds.
 4. Keep the [Harbor District sheets](FACADES.md#harbor-district-building-sheets)
    for individual details such as dormers. Use [storefront photos](../../plugins/buildings/src/LCStorefrontPhoto.m) at
    street level, including unnamed bays. Keep doors, frames and lettering in
-   the complete photograph. Record the glass rectangle and, where the
-   photograph has a fascia, the marquee crop of that fascia.
+   the complete photograph. In `storefronts`, record the glass rectangle and
+   the complete fascia bounds for each projecting sign. The same mark sizes
+   the board and selects its print. Set `depth` in metres for each board.
+   For a blank panel add `lettering` and run the [packer](FACADES.md#blind-wall-panels)
+   to update the shop photo. Use `--catalog-only` for changes that leave pixels intact.
    Check the same image and UV coverage at all three detail levels.
    Reserve repeating wall materials for blind walls and foundations.
 5. From the game directory run `tests/check.sh assets` for texture changes.

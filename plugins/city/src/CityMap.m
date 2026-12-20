@@ -261,6 +261,20 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSUInteger beforeRail = _allSolids.count;
     if (![self loadElevatedRail:error]) return nil;
     _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
+    // The survey footprints stop at the upper wall. Keep the low projections
+    // separate so a sidewalk collision never extends to the roof.
+    for (NSInteger key = 0; key < LCSurveyGridCount(self.grid); key++) @autoreleasepool {
+        NSArray *plans = [_architecture plansForKey:key error:error];
+        if (!plans) return nil;
+        for (LCRegionalBuilding *plan in plans) for (LCBuildingWall *wall in plan.walls) {
+            float depth = LCStreetProjection(plan,wall);
+            if (depth <= 0) continue;
+            simd_float2 a = wall.start, b = a + wall.width * wall.along;
+            simd_float2 out = (simd_float2){wall.along.y,-wall.along.x} * depth;
+            simd_float2 corners[] = {a+out,b+out,b,a};
+            [self indexSolid:Solid(corners,4,nil,wall.base,[plan floorBase:1])];
+        }
+    }
     return self;
 }
 
@@ -731,7 +745,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
                 float incidence = simd_dot(direction,inward);
                 if (incidence <= 0.15f) continue;
                 simd_float2 offset = wall.start-origin;
-                float distance = simd_dot(offset,inward)/incidence;
+                float projection = height < [plan floorBase:1] ? LCStreetProjection(plan,wall) : 0;
+                float distance = (simd_dot(offset,inward)-projection)/incidence;
                 if (!(distance>0 && distance<=nearest)) continue;
                 float x = simd_dot(direction*distance-offset,along);
                 if (!(x>0 && x<wall.width)) continue;

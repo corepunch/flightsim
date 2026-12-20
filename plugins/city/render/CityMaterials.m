@@ -460,7 +460,10 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     NSDictionary *catalog = LCArchitectureCatalog();
     NSMutableArray *walls = [NSMutableArray array], *glazing = [NSMutableArray array];
     LCPaint *warm = [LCPaint colorWithRed:.94 green:.92 blue:.87 alpha:1];
-    for (NSDictionary *fit in catalog[@"facades"]) {
+    SCNMaterial *canopy = LCArchitecturePhoto(@"canopy_metal",YES);
+    [slots replaceObjectsInRange:NSMakeRange(LCMeshMarqueeStart, LCMarqueeFinishCount)
+           withObjectsFromArray:[LCPalette marqueeFinishesWithSteel:steel ribbed:canopy]];
+    for (NSDictionary *fit in LCFittedFacades()) {
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;

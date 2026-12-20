@@ -32,7 +32,7 @@ class SurveyDimensions(unittest.TestCase):
 class BuildingParts(unittest.TestCase):
     def setUp(self):
         self.base = geo.box(1,1,29,21)
-        self.survey = SimpleNamespace(uses=[],ways=[],doors=geo.STRtree([]),main_doors=set(),open_roof=lambda t:False,
+        self.survey = SimpleNamespace(uses=[],ways=[],paths=[],doors=geo.STRtree([]),main_doors=set(),open_roof=lambda t:False,
             building=lambda p:{'building':'yes'})
         self.compiler = self.make_compiler()
 
@@ -291,6 +291,44 @@ class BuildingParts(unittest.TestCase):
         self.survey.main_doors.add((6,1))
         index,plan = self.compiler.frontage(self.base,edges,{},1,-1,18,Style.STUCCO,False,18)
         self.assertEqual((index,plan.entrances,plan.side_entrances),(0,(5,),{1:(12,16)}))
+
+    def test_shop_wraps_only_across_an_exposed_paved_corner(self):
+        from city.buildings.facades import DistrictBuildings
+        from city.terrain.mesh import ROAD, WALK
+        a,b,c = np.array([[1.,1.],[29.,1.],[29.,21.]])
+        plan = SimpleNamespace(along=np.array([1.,0.]),side_entrances={})
+        road = geo.box(36,-10,52,30)
+        def returns(walk,external=True):
+            compiler = DistrictBuildings(self.compiler.city,dict(landuse=[],poi=[]),
+                                         [],self.survey,[(road,ROAD),(walk,WALK)])
+            edges = [(a,b,0,True),(b,c,0,external),(c,c-[15,0],0,True)]
+            return compiler.public_fronts(plan,0,edges)
+        paved = geo.box(29,1,36,21)
+        self.assertEqual(returns(paved),{1})
+        self.assertFalse(returns(paved,False))
+        self.assertFalse(returns(geo.box(29,1,36,9)))
+        self.assertFalse(returns(geo.box(29,1,34,21)))
+        plan.side_entrances[1] = (4,)
+        self.assertFalse(returns(paved))
+
+    def test_public_path_activates_only_exposed_walls_across_the_block(self):
+        from city.buildings.facades import DistrictBuildings
+        from city.survey import Survey
+        survey = Survey()
+        survey.paths = [(geo.LineString([(0,34),(60,34)]),3)]
+        compiler = DistrictBuildings(self.compiler.city,dict(landuse=[],poi=[]),[],survey,[])
+        a,b,c,d = np.array([[1.,1.],[29.,1.],[29.,21.],[1.,21.]])
+        plan = SimpleNamespace(along=np.array([1.,0.]),side_entrances={})
+        edges = [(a,b,0,True),(b,c,0,True),(c,d,0,True),(d,a,0,True)]
+        survey.set_buildings([(self.base,{})])
+        self.assertEqual(compiler.public_fronts(plan,0,edges),{2})
+        survey.set_buildings([(self.base,{}),(geo.box(12,23,18,31),{})])
+        self.assertFalse(compiler.public_fronts(plan,0,edges))
+        survey.set_buildings([(self.base,{})])
+        survey.paths = [(geo.LineString([(0,34),(10,34)]),3)]
+        self.assertFalse(compiler.public_fronts(plan,0,edges))
+        survey.paths = [(geo.LineString([(0,39),(60,39)]),3)]
+        self.assertFalse(compiler.public_fronts(plan,0,edges))
 
     def test_storefront_recess_matches_collision(self):
         edges = [(np.array([1.,1.]),np.array([29.,1.]),0,True)]

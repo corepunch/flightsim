@@ -32,11 +32,10 @@ for row in street:
     l,t,r,b = map(int,row['outer'].split(':'))
     assert 0<=l<r<=128 and 0<=t<b<=128, row
 
-facades = catalog['facades']
-fits = packer['records'](sheets/'fits.csv')
-courses = packer['records'](sheets/'courses.csv')
-assert [row['name'] for row in courses]==[row['name'] for row in fits]
-measurements = {row['name']+'-facade':row['rows'] for row in courses}
+authoring = json.loads((sheets/'photo-records.json').read_text())
+fits = [row for row in authoring['facades'] if 'family' in row]
+facades = [entry for entry in catalog['facades'] if 'family' in entry]
+measurements = {row['name']+'-facade':row['courses'] for row in fits}
 assert len(facades)==len(fits)==len(measurements)
 assert catalog['choices'] == packer['selections'](facades)
 choices = {item['use']:item['names'] for item in catalog['choices']}
@@ -56,7 +55,7 @@ for entry in facades+catalog['bays']+catalog['panels']:
         if entry.get('kind'):
             assert max(ImageStat.Stat(image).stddev)>1, path
 
-def check_sheet(name, columns, rows, entries, size=(1024,1024)):
+def check_sheet(name, columns, rows, entries, size=(1024,1024), source_records=None):
     with Image.open(sheets/(name+'.png')) as image:
         assert image.size==size and len(entries)==columns*rows
         w,h = image.width//columns,image.height//rows
@@ -67,8 +66,21 @@ def check_sheet(name, columns, rows, entries, size=(1024,1024)):
             if 'family' in entry:
                 tile = packer['pack_courses'](tile,round(128*entry['head']),measurements[entry['name']])
             with Image.open(architecture/(entry['name']+'.jpg')) as packed:
+                if source_records is not None:
+                    features = packer['mapped_features'](tile,source_records[i])
+                    assert features==entry['features'], entry['name']
+                    original = tile.copy()
+                    tile = packer['letter_marquees'](tile,features)
+                    for mark in features:
+                        if mark.get('lettering'):
+                            crop = packer['marquee_bounds'](tile,mark)
+                            blank, expected, actual = (im.crop(crop) for im in (original,tile,packed))
+                            difference = ImageStat.Stat(ImageChops.difference(actual,expected)).mean
+                            unlettered = ImageStat.Stat(ImageChops.difference(actual,blank)).mean
+                            assert max(difference)<4 and sum(difference)<sum(unlettered), entry['name']
                 diff = ImageChops.difference(tile.resize((32,32)),packed.resize((32,32)))
                 assert max(ImageStat.Stat(diff).mean)<3, entry
+
 
 
 # An opening retains its frame. A projecting band and its dark contact
@@ -83,6 +95,15 @@ for sample in ('106:120:0:120:256:128', '106:120:120:106:136:120'):
     assert packed.crop((0,106,256,128)).getextrema()==(80,80)
     assert packed.crop((0,0,256,106))==source.crop((0,0,256,106))
 
+# Bright lettering and dark trim must not determine a colored panel's paint.
+for rgb in ((48,56,66),(206,56,48)):
+    sign = Image.new('RGB',(140,80),'white')
+    sign.paste('black',(10,10,130,70))
+    sign.paste(rgb,(13,13,127,67))
+    sign.paste('white',(26,23,114,57))
+    mark = dict(u0=10/140,v0=10/80,u1=130/140,v1=70/80)
+    assert packer['marquee_paint'](sign,mark)==int.from_bytes(bytes(rgb),'big')
+
 for family in ('poor','mid','rich','industrial','photo'):
     group = [f for f in facades if f['family']==family]
     check_sheet(family,4,2,group)
@@ -93,7 +114,7 @@ for row,fit in zip(fits,facades):
     cols,rows = fit['columns'],fit['rows']
     assert (cols,rows)==(2,4)
     left,head,sill = fit['left'],fit['head'],fit['sill']
-    assert left==int(row['left'])/128 and head==int(row['head'])/128 and sill==1-head
+    assert left==row['left']/128 and head==row['head']/128 and sill==1-head
     assert min(left,head,1-sill)*128>=16, fit
     w,h = fit['size']
     glass = [math.floor(w*(1-2*left)/cols),math.floor(h*(sill-head)/rows)]
@@ -108,44 +129,44 @@ trades = set()
 for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024)),
                              ('narrow',4,4,(1024,1024)),('wide',4,4,(2048,1024)),
                              ('fronts',4,2,(2048,512)),('docks',2,2,(1024,512))]:
-    records = packer['records'](sheets/(name+'.csv'))
+    records = [row for row in authoring['storefronts'] if row['source']==name]
     entries = catalog['bays'][len(bays):len(bays)+cols*rows]
-    check_sheet(name,cols,rows,entries,size)
+    check_sheet(name,cols,rows,entries,size,records)
     assert len(records)==len(entries)
     for row,entry in zip(records,entries):
         if entry['kind']=='shop':
-            assert entry['trades']==row['trades'].split('|') and all(entry['trades'])
+            assert entry['trades']==row['trades'] and all(entry['trades'])
             trades.update(entry['trades'])
-        assert not row['sign'] and 'sign' not in entry, entry['name']
+        assert 'sign' not in row and 'sign' not in entry, entry['name']
         marquees = [mark for mark in entry.get('features', []) if mark['kind']=='marquee']
-        # A fascia photograph carries one crop of its own board. A window photograph does not.
-        expect = 1 if name in ('street','narrow','wide','fronts') and entry['kind']=='shop' else 0
-        assert len(marquees)==expect, entry['name']
+        assert len(marquees)==int(entry['kind']=='shop'), entry['name']
+        if name=='shops':
+            assert marquees[0]['lettering'].strip(), entry['name']
     bays.extend(records)
 assert {'pharmacy','books','video','fast food','diner'}<=trades
 assert len(catalog['bays']) == len(bays)
-measured = json.loads((sheets/'photo-records.json').read_text())['textures']
+measured = authoring['textures']
+assert all(entry['role']=='ad' for entry in catalog['textures'])
 photos = {entry['file']:entry for entry in catalog['textures']}
+assert len(photos)==len(catalog['textures'])
+assert len({record['file'] for record in measured})==len(measured)
 for entry in catalog['bays'] + catalog['panels']:
     file = entry['name']+'.jpg'
     assert file not in photos
     photos[file] = dict(entry, file=file, role=entry.get('role', entry['kind']))
+assert set(photos) == {entry['file'] for entry in measured} | {
+    entry['name']+'.jpg' for entry in catalog['bays']+catalog['panels']}
 for record in measured:
     assert all(photos[record['file']][k] == v for k,v in record.items()), record['file']
-for row,bay in zip(bays,catalog['bays']):
-    assert (row['file'],row['kind']) == (bay['name'],bay['kind'])
-    width,height = bay['size']
-    opening = list(map(int,row['opening'].split(':')))
-    l,t,r,b = opening
-    assert 0<=l<r<=width and 0<=t<b<=height, bay
-    if bay['kind']=='shop':
-        assert bay['frame']==list(map(int,row['outer'].split(':'))) and bay['glass']==opening, bay
-        assert 3 < l < r < width-2 and 3 < t < b < height-4, bay
-        x,y,u,v = bay['frame']
-        assert 0<=x<l-3 and r<u<=width and 0<=y<t-1 and b+2<v<=height, bay
-        assert bay['aspect']==width/height, bay
-    else:
-        assert bay['opening']==opening and 'glass' not in bay and 'aspect' not in bay, bay
+full = [row for row in authoring['facades'] if 'family' not in row]
+fronts = [entry for entry in catalog['facades'] if 'family' not in entry]
+assert len({entry['name'] for entry in catalog['facades']})==len(catalog['facades'])
+assert [row['file'] for row in full]==[entry['name']+'.jpg' for entry in fronts]
+for row,entry in zip(full,fronts):
+    with Image.open(architecture/row['file']) as image:
+        row = dict(row,features=packer['mapped_features'](image,row))
+    assert {k:v for k,v in row.items() if k!='file'} == {
+        k:v for k,v in entry.items() if k not in ('name','size')}, entry
 assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
 with Image.open(architecture/'doors.jpg') as image:
     w,h = image.width//4,image.height//4

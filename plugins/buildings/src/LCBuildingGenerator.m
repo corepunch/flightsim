@@ -98,6 +98,16 @@ static void LCElevationBuild(LCElevation e) {
         LCParkingBays(e);
         return;
     }
+    if (!wall.streetFront) {
+        if (wall.front && [wall hasBase:plan]) {
+            LCGroundFront(e);
+            LCFacadePanel(e, 0, width, [plan floorBase:1], wall.top, 0);
+        } else {
+            LCFacadePanel(e, 0, width, wall.base, wall.top, 0);
+            LCStreetArt(e);
+        }
+        return;
+    }
     if (!wall.runs.count) {
         LCFacadePanel(e, 0, width, wall.base, wall.top, 0);
         LCStreetArt(e);

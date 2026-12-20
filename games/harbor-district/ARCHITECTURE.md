@@ -357,20 +357,36 @@ A wall narrower than one photograph keeps that crop over the windows.
 [LCBuildingWallWindow](../../plugins/buildings/src/LCPhotoElevation.m)
 looks up the measured openings from the same plate for hit tests.
 Check with `tests/check.sh buildings` and compare the panes at close, flat and skyline detail.
-[BuildingCompiler.side_windows](../../plugins/city/tools/city/buildings/compiler.py) allows
-exposed tower ends with four bays and four upper floors to receive windows
-even when the primary frontage is much longer. Check short ends and party
-walls with [check-building-parts.py](../../plugins/city/tests/check-building-parts.py).
+[LCBuildingWall](../../plugins/buildings/src/LCRegionalPlans.m) identifies the
+primary street frontage, surveyed tenants and other public faces.
+[DistrictBuildings.public_fronts](../../plugins/city/tools/city/buildings/facades.py)
+includes paved street corners and exposed walls facing an authored path.
+These faces receive shop photos and upper windows. Ordinary side and rear walls use
+masonry, even if an older survey provides bay measurements. Service doors and
+shutters keep their measured positions.
 
 For **ground-floor storefronts**, [LCStreetTiles](../../plugins/buildings/src/LCStorefrontPhoto.m)
 uses tenant boundaries and trades to select complete [street photographs](art/storefronts/README.md).
 The full image runs from street level to the first ceiling at every detail level.
-Adjacent photos share the width adjustment. The doors, signs, glass, surrounds
-and trim belong to the photograph. Service doors and shutters have their own
-photos. A moving garage gate still belongs to [GarageRenderer](../../plugins/city/render/GarageRenderer.m).
+Adjacent photos share the width adjustment. The district compiler checks
+for pavement reaching a second curb along the exposed side of a convex corner.
+The corner shop keeps its photo, width where space permits, and sign depth on
+the adjoining street. The two metal bodies meet at a miter. A different
+tenant can start farther along the second face when there is room. Both faces
+stay flush at that joint. Elsewhere, public shop rows can project
+35–65 cm from the building. [LCPlateFeatureSign](../../plugins/buildings/src/LCPlate.m)
+uses one measured rectangle for the projecting board and the artwork on its face.
+The [packer](../../plugins/city/tools/textures/pack-building-facades.py)
+samples the fascia perimeter for the paint color. The viewer and district
+share [three metal finishes](../../plugins/buildings/src/LCPalette.m).
+Vertex colors carry the paint and shading on the top, underside and ends.
+Blank panels receive lettering during packing. The board and the wall
+sample the same finished photograph.
+Service doors and shutters have their own photos. A moving garage gate still belongs to [GarageRenderer](../../plugins/city/render/GarageRenderer.m).
 
 [LCBuildingWallWindow](../../plugins/buildings/src/LCPhotoElevation.m) maps each
-photo’s display rectangle onto the flat wall for glass hits. Only damage splits
+photo’s display rectangle onto the shop face for glass hits.
+[CityMap](../../plugins/city/src/CityMap.m) uses the same projection for collision and glass strikes. Only damage splits
 the image into pieces. [GlassTests](tests/GlassTests.m) checks strikes, vehicle
 impacts and persistence. Run `tests/check.sh buildings assets` for the mesh,
 gameplay and catalogue checks.
@@ -383,6 +399,9 @@ by the wall edge and nearby openings. Glass hits use the same measured depth.
 
 For **building façade textures**, [LCPhotoRecord.records](../../plugins/buildings/src/LCPhotoRecord.m)
 reads [the shared catalogue](../../plugins/buildings/textures/catalog.json).
+[Photo records](../../plugins/buildings/art/building-sheets/photo-records.json)
+supply all façade and storefront mappings. [LCFittedFacades](../../plugins/buildings/src/LCArchitecture.m)
+selects the repeating grids for paired wall and glazing materials.
 [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m) matches an upper,
 office or tower front to a surveyed span. [CityMaterials.palette](../../plugins/city/render/CityMaterials.m)
 binds the [viewer material](../../plugins/buildings/src/LCTextureCatalog.m) with clamped UVs.

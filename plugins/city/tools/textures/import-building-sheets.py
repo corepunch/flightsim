@@ -1,5 +1,5 @@
 """Rectify generated sheets into equal, independently filterable cells."""
-import csv
+import json
 from pathlib import Path
 import sys
 from PIL import Image
@@ -7,11 +7,7 @@ from PIL import Image
 tools = Path(__file__).resolve().parent
 output = tools.parents[3]/'plugins/buildings/art/building-sheets'
 families = ('poor','mid','rich','industrial')
-
-
-def records(name):
-    with (tools/name).open() as stream:
-        return list(csv.DictReader(stream))
+photos = json.loads((output/'photo-records.json').read_text())
 
 
 def axis(intervals, limit):
@@ -41,46 +37,31 @@ def rectify(image, knots):
 
 
 def elevations(files):
-    fits = []
     for family,path in zip(families,files):
         image = Image.open(path).convert('RGB')
         sheet = Image.new('RGB',(1024,1024))
-        rows = [r for r in records('elevations.csv') if r['family']==family]
+        rows = [r for r in photos['facades'] if r.get('family')==family]
         assert len(rows)==8
         for i,row in enumerate(rows):
-            left,x = axis(row['columns'],image.width)
-            head,y = axis(row['rows'],image.height)
+            left,x = axis(row['sourceColumns'],image.width)
+            head,y = axis(row['sourceRows'],image.height)
             tile = rectify(rectify(image,x),y)
             assert tile.size==(256,512)
             sheet.paste(tile,(i%4*256,i//4*512))
-            fits.append((family,row['name'],left,head))
+            assert (left,head)==(row['left'],row['head']), row['name']
         sheet.save(output/(family+'.png'))
-    with (output/'fits.csv').open('w',newline='') as stream:
-        writer = csv.writer(stream,lineterminator='\n')
-        writer.writerow(('family','name','left','head'))
-        writer.writerows(fits)
 
 
-def ground(path, name, measurements, columns, rows, width, height):
+def ground(path, name, columns, rows, width, height):
     image = Image.open(path).convert('RGB')
     sheet = Image.new('RGB',(columns*width,rows*height))
-    entries = records(measurements)
+    entries = [row for row in photos['storefronts'] if row['source']==name]
     assert len(entries)==columns*rows
-    with (output/(name+'.csv')).open('w',newline='') as stream:
-        writer = csv.writer(stream,lineterminator='\n')
-        writer.writerow(('file','kind','outer','opening','trades','sign'))
-        for i,row in enumerate(entries):
-            box = tuple(map(int,row['bounds'].split(':')))
-            assert 0<=box[0]<box[2]<=image.width and 0<=box[1]<box[3]<=image.height
-            tile = image.crop(box)
-            def local(field):
-                if not row[field]:
-                    return ''
-                scales = (width/tile.width,height/tile.height)
-                return ':'.join(str(round((v-box[j%2])*scales[j%2]))
-                                for j,v in enumerate(map(int,row[field].split(':'))))
-            sheet.paste(tile.resize((width,height),Image.Resampling.LANCZOS),(i%columns*width,i//columns*height))
-            writer.writerow((row['file'],row['kind'],local('outer'),local('opening'),row['trades'],''))
+    for i,row in enumerate(entries):
+        box = row['bounds']
+        assert 0<=box[0]<box[2]<=image.width and 0<=box[1]<box[3]<=image.height
+        tile = image.crop(box)
+        sheet.paste(tile.resize((width,height),Image.Resampling.LANCZOS),(i%columns*width,i//columns*height))
     sheet.save(output/(name+'.png'))
 
 
@@ -102,8 +83,8 @@ if __name__=='__main__':
         sys.exit('Usage: import-building-sheets.py poor mid rich industrial street windows shops narrow wide')
     output.mkdir(parents=True,exist_ok=True)
     elevations(sys.argv[1:5])
-    ground(sys.argv[5],'street','ground-floors.csv',2,4,512,256)
+    ground(sys.argv[5],'street',2,4,512,256)
     windows(sys.argv[6])
-    ground(sys.argv[7],'shops','shops.csv',4,8,256,128)
-    ground(sys.argv[8],'narrow','narrow.csv',4,4,256,256)
-    ground(sys.argv[9],'wide','wide.csv',4,4,512,256)
+    ground(sys.argv[7],'shops',4,8,256,128)
+    ground(sys.argv[8],'narrow',4,4,256,256)
+    ground(sys.argv[9],'wide',4,4,512,256)

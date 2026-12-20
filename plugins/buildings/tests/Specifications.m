@@ -24,7 +24,7 @@ static BOOL Covers(SCNGeometry *mesh, SCNMaterial *material, float x, float y) {
     return NO;
 }
 
-static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *shops,
+static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *streetPhotos,
                           float width, int floors, NSString *style, NSString *use, uint32_t seed, BOOL side) {
     float height = floors * 3.45f;
     NSString *caption = nil;
@@ -50,27 +50,65 @@ static void CheckDistrict(LCTextureCatalog *catalog, LCPalette *palette, NSSet *
     BOOL raised = NO;
     for (SCNNode *node in building.childNodes) if (node.position.y>height) raised = YES;
     assert(raised);
-    // The survey uses the same complete, flush street photographs as the game.
+    // Both returns and the rear use the same blind finish from grade to roof.
+    float low[] = {INFINITY,INFINITY,INFINITY}, high[] = {-INFINITY,-INFINITY,-INFINITY};
+    SCNMaterial *masonry = nil;
+    for (NSInteger i=0; i<shell.geometryElementCount; i++) {
+        SCNGeometryElement *element = [shell geometryElementAtIndex:i];
+        const uint32_t *corners = element.data.bytes;
+        for (NSInteger j=0; j<element.primitiveCount; j++) {
+            const float *a = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[3*j];
+            const float *b = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[3*j+1];
+            const float *c = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[3*j+2];
+            if (a[1]==b[1] && a[1]==c[1]) continue;
+            int face = -1;
+            if (fabsf(a[0]-b[0])<.001f && fabsf(a[0]-c[0])<.001f &&
+                fabsf(fabsf(a[0])-width/2)<.001f) face = a[0]<0 ? 0 : 1;
+            if (fabsf(a[2]-b[2])<.001f && fabsf(a[2]-c[2])<.001f && a[2]<-1) face = 2;
+            if (face<0) continue;
+            if (!masonry) masonry = shell.materials[i];
+            assert(shell.materials[i] == masonry && ![streetPhotos containsObject:masonry]);
+            low[face] = fminf(low[face],fminf(a[1],fminf(b[1],c[1])));
+            high[face] = fmaxf(high[face],fmaxf(a[1],fmaxf(b[1],c[1])));
+        }
+    }
+    for (int face=0; face<3; face++) assert(low[face]==0 && fabsf(high[face]-height)<.001f);
+    // The survey uses the same complete street photographs and raised marquees as the game.
     SCNGeometrySource *uv = [shell geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
     NSUInteger bays = 0;
+    float projection = 0;
     for (NSInteger i=0; i<shell.geometryElementCount; i++) {
         SCNMaterial *material = shell.materials[i];
-        if (![shops containsObject:material]) continue;
-        assert(![features.materials containsObject:material]);
+        if (![streetPhotos containsObject:material]) continue;
         assert([material.diffuse.contents isKindOfClass:NSImage.class]);
         SCNGeometryElement *element = [shell geometryElementAtIndex:i];
         const uint32_t *corners = element.data.bytes;
         for (NSInteger j=0; j<3*element.primitiveCount; j++) {
             const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*corners[j];
             const float *tex = uv.data.bytes + uv.dataOffset + uv.dataStride*corners[j];
-            assert(v[1]>=0 && v[1]<height/floors+1.26f);
+            projection = fmaxf(projection,v[2]);
+            assert(v[1]>=0 && v[1]<height/floors+1.26f && v[2]>0);
             for (int axis=0; axis<2; axis++)
                 assert(fminf(fabsf(tex[axis]),fabsf(tex[axis]-1))<.0001f);
         }
         bays += element.primitiveCount/2;
     }
-    assert(bays>=4);
-    assert(![[features.materials valueForKey:@"name"] containsObject:@"shop-signs.jpg"]);
+    assert(bays >= (width<20 ? 3 : 4) && projection>0 && projection<1);
+    SCNGeometrySource *boardPositions = [features geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    NSUInteger signs = 0;
+    for (NSInteger i=0; i<features.geometryElementCount; i++) {
+        SCNMaterial *material = features.materials[i];
+        if (![streetPhotos containsObject:material]) continue;
+        assert([shell.materials containsObject:material]);
+        SCNGeometryElement *boards = [features geometryElementAtIndex:i];
+        const uint32_t *boardIndices = boards.data.bytes;
+        signs += boards.primitiveCount/2;
+        for (NSInteger j=0; j<3*boards.primitiveCount; j++) {
+            const float *point = boardPositions.data.bytes + boardPositions.dataOffset + boardPositions.dataStride*boardIndices[j];
+            assert(point[2]>projection);
+        }
+    }
+    assert(signs && ![[features.materials valueForKey:@"name"] containsObject:@"shop-signs.jpg"]);
     assert(![[features.materials valueForKey:@"name"] containsObject:@"hotel-fascias.jpg"]);
     SCNVector3 facing = [building convertVector:SCNVector3Make(0,0,1) toNode:root];
     assert(side ? facing.z>0.99f : facing.z< -0.99f);
@@ -98,7 +136,6 @@ int main(int argc, const char **argv) {
                 assert(Covers(wall,photo,x,1) && !Covers(bays,photo,x,1));
             }
             spec.doors = @[[LCDoorSpec doorAtX:-4]];
-            spec.marquees = @[];
             spec.hasGarage = YES;
             spec.garageX = 3;
             for (int floors=1; floors<=5; floors+=4) {
@@ -119,29 +156,14 @@ int main(int argc, const char **argv) {
                 [block setGarageOpen:0.5f];
                 assert(!gate.hidden && fabsf([[gate.geometry valueForKey:@"gateLift"] floatValue]-1.35f)<0.001f);
             }
-            // The metal cap has a level lid and square corners even with a rise.
             spec.hasGarage = NO;
-            spec.marquees = @[[LCMarqueeSpec marqueeAtX:0 width:6 depth:2 rise:0.35f]];
-            LCBuilding *block = [LCBuilding buildingWithSpec:spec catalog:catalog palette:palette];
-            SCNGeometry *mesh = [block.node childNodeWithName:@"features" recursively:YES].geometry;
-            SCNGeometrySource *pos = [mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-            float top = spec.floorHeight - 0.06f + spec.marquees.firstObject.rise;
-            unsigned corners = 0;
-            for (NSInteger i=0; i<pos.vectorCount; i++) {
-                const float *v = pos.data.bytes + pos.dataOffset + pos.dataStride*i;
-                if (fabsf(v[1]-top)>0.001f || fabsf(fabsf(v[0])-3)>0.001f) continue;
-                if (fabsf(v[2]-1.15f)<0.001f) corners |= v[0]<0 ? 1 : 2;
-                if (fabsf(v[2]-3.15f)<0.001f) corners |= v[0]<0 ? 4 : 8;
-            }
-            assert(corners==15);
-            assert([[mesh.materials valueForKey:@"name"] containsObject:@"shop-signs.jpg"]);
         }
-        NSMutableSet *shops = [NSMutableSet set];
-        for (LCPhotoRecord *record in [LCPhotoRecord recordsInDirectory:@(argv[1])]) {
-            if (record.role == LCTextureRoleShop) [shops addObject:[catalog textureNamed:record.name].material];
+        NSMutableSet *streetPhotos = [NSMutableSet set];
+        for (NSDictionary *bay in LCArchitectureCatalog()[@"bays"]) {
+            [streetPhotos addObject:[catalog textureNamed:bay[@"name"]].material];
         }
-        CheckDistrict(catalog,palette,shops,18,6,@"modern",@"hotel",1,NO);
-        CheckDistrict(catalog,palette,shops,39,9,@"tenement",@"retail",31415,YES);
-        puts("PASS: one and five storeys, moved photo doors, flat marquees, clear bays, rolling shutters, opaque roofs and separate marquee textures.");
+        CheckDistrict(catalog,palette,streetPhotos,18,6,@"modern",@"hotel",1,NO);
+        CheckDistrict(catalog,palette,streetPhotos,39,9,@"tenement",@"retail",31415,YES);
+        puts("PASS: one and five storeys, moved photo doors, clear bays, rolling shutters, opaque roofs and mapped storefront marquees.");
     }
 }

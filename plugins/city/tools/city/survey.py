@@ -20,6 +20,7 @@ def number(value, default=0):
 class Survey:
     def __init__(self):
         self.ways, self.controls, self.kerbs = [], [], []
+        self.paths = []
         self.obstacles, self.shelters = [], []
         self.cover, self.landuse, self.uses = [], [], []
         self.main_doors, self.door_tags = set(), []

@@ -48,25 +48,49 @@ def check_window_edges(photo, transposed, mark, path):
 # The viewer and map share full fronts. Every measured cut must stay inside its JPEG.
 catalog = json.loads((folder/'catalog.json').read_text())
 records = catalog['textures']
-fronts = [r for r in records if r['role'] in ('upper','office','strip')]
-assert {r['role'] for r in fronts} == {'upper','office','strip'}
+facades = [entry for entry in catalog['facades'] if 'family' not in entry]
+fronts = [entry for entry in facades if entry['role'] in ('upper','office','strip')]
+assert {entry['role'] for entry in facades} == {'upper','office','strip','civic','church','pub','industrial'}
 assert any(p.get('role')=='wall' for p in catalog['panels'])
 for record in records:
     path = folder/record['file']
-    assert path.is_file(), path
     with Image.open(path) as image:
-        full_front = record in fronts or record['role'] in ('civic','church','pub','industrial')
-        assert image.format == 'JPEG', path
-        assert max(image.size) == (1024 if full_front else 512), path
-        if record not in fronts:
-            continue
-        photo = image.convert('L')
-        transposed = photo.transpose(Image.Transpose.TRANSPOSE)
-    assert record.get('rows',1) == 1 and any(m['kind']=='window' for m in record['features']), path
-    for m in record['features']:
-        assert 0 <= m['u0'] < m['u1'] <= 1 and 0 <= m['v0'] < m['v1'] <= 1, (path,m)
-        if m['kind']=='window':
+        assert record['role']=='ad' and image.format=='JPEG' and max(image.size)==512, path
+for entry in facades:
+    path = folder/(entry['name']+'.jpg')
+    with Image.open(path) as image:
+        assert image.format=='JPEG' and list(image.size)==entry['size'] and max(image.size)==1024, path
+        if entry in fronts:
+            photo = image.convert('L')
+            transposed = photo.transpose(Image.Transpose.TRANSPOSE)
+    assert entry['rows']==1 and any(m['kind']=='window' for m in entry['features']), path
+    for m in entry['features']:
+        if entry in fronts and m['kind']=='window':
             check_window_edges(photo,transposed,m,path)
+
+for entry in facades+catalog['bays']+catalog['panels']+records:
+    marks = entry.get('features', [])
+    assert len({tuple(sorted(mark.items())) for mark in marks})==len(marks), entry
+    for m in marks:
+        assert 0<=m['u0']<m['u1']<=1 and 0<=m['v0']<m['v1']<=1 and m['depth']>0, (entry,m)
+
+# A marquee uses a nonempty crop of its own photograph and a solid edge color.
+finishes = set()
+for entry in facades+catalog['bays']:
+    for mark in entry.get('features', []):
+        if mark['kind'] != 'marquee':
+            continue
+        finish, edge = mark['finish'], mark['edgeRGB']
+        finishes.add(finish)
+        assert type(edge) is int and 0<=edge<=0xFFFFFF, (entry,mark)
+        with Image.open(folder/(entry['name']+'.jpg')) as image:
+            w,h = image.size
+            l,r = (round(mark[k]*w) for k in ('u0','u1'))
+            t,b = (round((1-mark[k])*h) for k in ('v1','v0'))
+            assert min(r-l,b-t)>1, (entry,mark)
+            crop = image.crop((l,t,r,b))
+            assert max(ImageStat.Stat(crop).stddev)>1, (entry,mark)
+assert finishes == {'smooth','ribbed','weathered'}
 
 # Packed grids of complete window bays and storeys.
 fragments = {
@@ -123,13 +147,14 @@ def check_grid(path):
             assert max(ImageStat.Stat(ImageChops.difference(left,right)).mean) < 4, path
 
 for fit in catalog['facades']:
+    if 'family' not in fit:
+        continue
     path = folder/(fit['name']+'.jpg')
-    if 'family' in fit:
-        assert md5(path.read_bytes()).hexdigest() == fragments[fit['name']], path
-        assert fit['columns'] >= 2 and fit['rows'] >= 4, path
+    assert md5(path.read_bytes()).hexdigest() == fragments[fit['name']], path
+    assert fit['columns'] >= 2 and fit['rows'] >= 4, path
     check_grid(path)
 
-assets = set(originals) | {'panes','shop-signs','hotel-fascias','cinema-fascias','corner-fascias','doors','rooms'}
+assets = set(originals) | {'panes','doors','rooms'}
 packed = [entry['name'] for group in ('facades','panels','bays') for entry in catalog[group]]
 assert len(set(packed))==len(packed) and set(packed).isdisjoint(assets)
 assert {item['name'] for item in catalog['shared']} == assets
@@ -159,53 +184,6 @@ with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()
 
-masters = kit/'art/marquees'
-for name,columns in [('cinema',1),('corner',6)]:
-    sheets = (masters/(name+'.txt')).read_text().splitlines()
-    assert len(sheets)==columns
-    across,width = (1,512) if columns==1 else (2,320)
-    prints = set()
-    with Image.open(folder/(name+'-fascias.jpg')) as atlas:
-        assert atlas.size == ((512,512) if columns==1 else (2048,1024))
-        for col,line in enumerate(sheets):
-            file,*marks = line.split()
-            edges = list(map(int,marks))
-            assert len(edges)==9 and edges[0]==0 and edges[-1]==1024
-            with Image.open(masters/file) as master:
-                assert master.size == (1536,1024)
-                w = master.width//across
-                for row in range(8*across):
-                    band,part = divmod(row,across)
-                    source = master.crop((part*w+2,edges[band]+2,(part+1)*w-2,edges[band+1]-2)).convert('RGB')
-                    x,y = col*width,row*64
-                    strip = atlas.crop((x+4,y+4,x+width-4,y+60))
-                    diff = ImageChops.difference(source.resize((96,12)),strip.resize((96,12)))
-                    assert max(ImageStat.Stat(diff).mean)<8, (file,row)
-                    assert max(ImageStat.Stat(strip).stddev)>15, (file,row)
-                    prints.add(md5(strip.tobytes()).digest())
-    assert len(prints)==columns*8*across
-
-with Image.open(kit/'art/hotel-fascias.png') as master, Image.open(folder/'hotel-fascias.jpg') as packed:
-    assert master.size == (1536,1024) and packed.size == (512,512)
-    for row in range(8):
-        y = row*128
-        source = master.crop((2,y+2,1534,y+126)).convert('RGB')
-        strip = packed.crop((4,y//2+4,508,y//2+60))
-        diff = ImageChops.difference(source.resize((96,12)),strip.resize((96,12)))
-        assert max(ImageStat.Stat(diff).mean)<8, row
-
-with Image.open(folder/'shop-signs.jpg') as im:
-    assert im.size == (2048,1024)
-    prints = set()
-    for col in range(7):
-        for row in range(16):
-            x,y = col*320,row*64
-            width = 64 if col==6 else 320
-            tile = im.crop((x+4,y+4,x+width-4,y+60))
-            assert max(ImageStat.Stat(tile).stddev)>15, (col,row)
-            prints.add(md5(tile.tobytes()).digest())
-    assert len(prints)==112
-
 with Image.open(folder/'panes.jpg') as im, Image.open(kit/'art/building-sheets/windows.png') as sheet:
     assert sheet.size==(1024,1024)
     assert im.size == (512,512)
@@ -234,7 +212,7 @@ assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
 # images use the building catalog.
 city_images = re.findall(r'\b\w+\.diffuse\.contents\s*=\s*LCCityImage\([^;]+;', source)
 assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);']
-print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(fronts)} complete fronts, {len(catalog['facades'])} façade grids, shop displays, sign prints and 64 window variants.")
+print(f"PASS: {len(originals)} scaled CC0 surface maps, {len(facades)} complete fronts, {len(fragments)} façade grids, shop displays, photographed marquees and 64 window variants.")
 
 assert 'ArchitectureImage(@"rooms.jpg",0,NO)' in source
 reflection = source.partition('static SCNMaterial *WindowGlass(')[2].partition('SCNMaterial *LCRoomMaterial(')[0]

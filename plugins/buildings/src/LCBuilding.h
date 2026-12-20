@@ -146,16 +146,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)doorAtX:(float)x;
 @end
 
-/// A marquee the caller places. Depth is how far it stands into the street.
-/// Rise is the flat metal cap above the sign. Pass nil marquees to keep the photo's own.
-@interface LCMarqueeSpec : NSObject
-@property (nonatomic) float x;
-@property (nonatomic) float width;
-@property (nonatomic) float depth;
-@property (nonatomic) float rise;
-+ (instancetype)marqueeAtX:(float)x width:(float)width depth:(float)depth rise:(float)rise;
-@end
-
 /// What a tactics map (or any other caller) asks the generator to build.
 /// Openings you leave unset stay where the facade photo painted them.
 @interface LCBuildingSpec : NSObject
@@ -175,8 +165,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL hasGarage;
 /// nil keeps photo doors. An empty list keeps none.
 @property (nonatomic, copy, nullable) NSArray<LCDoorSpec *> *doors;
-/// Only explicit studio overrides add projecting signs.
-@property (nonatomic, copy, nullable) NSArray<LCMarqueeSpec *> *marquees;
 + (instancetype)spec;
 @end
 
@@ -230,6 +218,10 @@ typedef NS_ENUM(int, LCFeatureKind) {
     LCFeatureGarage
 };
 
+typedef NS_ENUM(int, LCMarqueeFinish) {
+    LCMarqueeSmooth, LCMarqueeRibbed, LCMarqueeWeathered, LCMarqueeFinishCount
+};
+
 typedef struct {
     float u0;
     float v0;
@@ -237,12 +229,16 @@ typedef struct {
     float v1;
     float depth;
     int kind;
+    LCMarqueeFinish finish;
+    uint32_t edgeRGB;
 } LCFeatureMark;
 
 /// The same measured photograph drives wall cuts, damage and materials.
 @interface LCPhotoRecord : NSObject
 + (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path;
+- (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)directory;
 - (instancetype)initWithRecord:(LCPhotoRecord *)record;
+@property (nonatomic, readonly) vector_float2 pixelSize;
 @property (nonatomic, readonly, copy) NSString *path;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) LCTextureRole role;
@@ -286,7 +282,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface LCPalette : NSObject
 
 @property (nonatomic, readonly) SCNMaterial *tar;
-@property (nonatomic, readonly) SCNMaterial *canopy;
+@property (nonatomic, readonly) NSArray<SCNMaterial *> *marqueeFinishes;
++ (NSArray<SCNMaterial *> *)marqueeFinishesWithSteel:(SCNMaterial *)steel ribbed:(SCNMaterial *)ribbed;
 @property (nonatomic, readonly) SCNMaterial *sidewalk;
 @property (nonatomic, readonly) SCNMaterial *earth;
 @property (nonatomic, readonly) SCNMaterial *curb;
@@ -325,9 +322,8 @@ NS_ASSUME_NONNULL_END
 /// Catalogue dimensions, in metres. The face is centred at x=0 and looks
 /// along +Z. Positive projection puts the first band in front of the upper wall.
 typedef struct {
-    float width, depth, ground, band, projection, parapet;
+    float width, depth, ground, band, projection;
     int bays, copies, firstRow;
-    uint32_t seed;
     LCPanel garage;
 } LCPhotoLayout;
 
@@ -567,6 +563,7 @@ enum {
     LCMeshDeckLight = 82,
     LCMeshHotelSkyline = 89,
     LCMeshBikeLane = 90,
+    LCMeshMarqueeStart = 91,
     LCMeshGuardCap = 97,
     LCMeshHistoricBrickSkyline = 100,
     LCMeshApartmentSkyline = 103,
@@ -678,7 +675,7 @@ enum {
 @property(nonatomic, readonly) float width, base, top;
 @property(nonatomic, readonly, nullable) NSNumber *facingRoof;
 @property(nonatomic, readonly) vector_float4 light;
-@property(nonatomic, readonly) BOOL serviceWall, utilityWall, mainFront;
+@property(nonatomic, readonly) BOOL serviceWall, utilityWall, mainFront, streetFront;
 @property(nonatomic, readonly) LCBuildingAdvertising advertising;
 @property(nonatomic, readonly) NSArray<LCBuildingShop *> *shops;
 @property(nonatomic, readonly, nullable) LCBuildingFront *front;
@@ -778,6 +775,7 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
                                     LCBuildingDamage * _Nullable broken, NSArray<LCGarage *> * _Nullable garages);
 LCBuildingOutput *LCBuildingGenerateAtDetail(NSArray<LCRegionalBuilding *> *plans, LCBuildingDetail detail);
 NSDictionary *LCArchitectureCatalog(void);
+NSArray<NSDictionary *> *LCFittedFacades(void);
 NSArray<NSNumber *> *LCFacadeChoices(NSInteger skyline, NSInteger floors);
 NSArray<NSNumber *> *LCFacadeRow(NSInteger skyline, NSInteger floors);
 NSInteger LCFacadeNamed(NSString *name);
@@ -813,11 +811,12 @@ LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail,
 typedef struct { NSInteger slot; vector_float2 origin, size; } LCPlatePhoto;
 typedef struct { LCWindowBay bay; LCPlatePhoto photo; NSInteger lining; BOOL through; } LCPlateOpening;
 typedef struct { LCFacadeRect door; float depth; } LCPlateBalcony;
-typedef struct { LCFacadeRect rect; float depth; LCPlatePhoto print; NSInteger paint; float cap; } LCPlateSign;
+typedef struct { LCFacadeRect rect; float depth; LCPlatePhoto print; NSInteger paint; uint32_t edgeRGB; vector_float2 miter; } LCPlateSign;
 typedef struct {
     NSInteger slot, lining, row;
     float tile, coverage, anchor, vertical;
-    BOOL replaceDoors, replaceGarage, skyline;
+    NSInteger signPaint;
+    BOOL replaceDoors, replaceGarage, signsOnly, skyline;
 } LCPlateOptions;
 
 @interface LCPlate : NSObject
@@ -828,6 +827,8 @@ typedef struct {
 @end
 
 LCPlateOptions LCPlateDefaults(NSInteger slot);
+LCFacadeRect LCPlateFeatureRect(LCFeatureMark mark, LCPlatePhoto photo, LCFacadeRect area);
+LCPlateSign LCPlateFeatureSign(LCFeatureMark mark, LCPlatePhoto photo, LCFacadeRect area, NSInteger paint);
 LCPlate *LCPhotoRecordPlate(LCPhotoRecord *record, LCFacadeRect area, LCPlateOptions options, NSData * _Nullable reserved);
 LCPlatePhoto LCPlateCrop(LCPlatePhoto photo, LCFacadeRect rect, LCFacadeRect area);
 
@@ -846,6 +847,7 @@ typedef struct {
     __unsafe_unretained LCBuildingDamage * _Nullable broken;
     __unsafe_unretained LCWallContacts * _Nullable contacts;
     LCBuildingDetail detail;
+    float projection;
 } LCElevation;
 
 static inline BOOL LCClose(LCElevation e) { return e.detail == LCBuildingDetailClose; }
@@ -869,8 +871,8 @@ void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan);
 void LCRoofFittings(LCElevation e, LCBuildingRoof *roof, LCBuildingFront *front);
 void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);
-void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
 void LCPlateMarquee(LCElevation e, LCPlateSign sign);
+void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
              float thickness, float z, NSInteger slot, void (^ _Nullable front)(void));
@@ -895,18 +897,18 @@ void LCBlindPanel(LCElevation e, NSInteger slot, float l, float r, float b, floa
 void LCFin(LCElevation e, LCMeshBatch *batch, NSInteger slot, float l, float r, float b, float t,
            float z, float end, float contact);
 void LCLedgeAO(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
-               float thickness, float z, NSInteger slot, BOOL bakedShadow, void (^ _Nullable front)(void));
+               float thickness, float z, NSInteger slot, BOOL bakedShadow, vector_float3 color, vector_float2 miter, void (^ _Nullable front)(void));
 void LCSubtractOpening(LCElevation e, LCFacadeCut cut, LCFacadeRect *remaining, float z);
 // MARK: - Street photographs
 
-@interface LCStorefrontPhoto : NSObject
-@property(nonatomic, readonly) NSString *name;
+@interface LCStorefrontPhoto : LCPhotoRecord
 @property(nonatomic, readonly) NSInteger slot;
 @property(nonatomic, readonly) float sourceAspect;
 @end
 typedef struct { NSInteger slot; LCFacadeRect area; LCWindowBay window; LCPlateSign marquee; } LCStreetTile;
 NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade);
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade);
+float LCStreetProjection(LCRegionalBuilding *plan, LCBuildingWall *wall);
 NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall);
 NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan);
 NSInteger LCPlanFacadeImage(LCRegionalBuilding *plan);

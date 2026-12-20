@@ -12,19 +12,6 @@
 
 @end
 
-@implementation LCMarqueeSpec
-
-+ (instancetype)marqueeAtX:(float)x width:(float)width depth:(float)depth rise:(float)rise {
-    LCMarqueeSpec *marquee = [[LCMarqueeSpec alloc] init];
-    marquee.x = x;
-    marquee.width = width;
-    marquee.depth = depth;
-    marquee.rise = rise;
-    return marquee;
-}
-
-@end
-
 @implementation LCBuildingSpec
 
 + (instancetype)spec {

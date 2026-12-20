@@ -732,14 +732,14 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
 
 - (void)assemble {
     BOOL shops = _podiumTex && _groundH > 0.5f && _bays > 0;
-    if (_survey) _podiumOut = 0;
+    for (LCBuildingWall *wall in _survey.walls)
+        if (wall.mainFront) _podiumOut = LCStreetProjection(_survey, wall);
     int rows = MAX(1, _podiumTex.rows);
     LCPhotoLayout layout = {
         .width=self.width, .depth=self.depth, .ground=(shops || _survey) ? _groundH : 0,
-        .band=_bandH, .projection=_podiumOut, .parapet=_parapetH, .bays=shops ? _bays : 0,
+        .band=_bandH, .projection=_podiumOut, .bays=shops ? _bays : 0,
         .copies=_copies, .firstRow=rows > 1 ? [_rng iBetween:0 and:rows-1] : 0, .garage=_garage
     };
-    layout.seed = _rng.seed;
     float yTop = layout.ground + _copies*_bandH;
     _top = yTop;
     self.height = yTop;
@@ -757,7 +757,7 @@ static void LCPhotoPanel(LCMeshBuilder *mesh, LCPanel p, float z, NSInteger mat,
     NSInteger mMetal = _fireEscape ? [mesh addMaterial:_palette.fireEscape] : -1;
     float tileW = _sideTex.tileMeters > 0.5f ? _sideTex.tileMeters : 4.f;
     float tileH = tileW / fmaxf(_sideTex.aspect, 0.2f);
-    float base = shops ? _groundH : _bandH;
+    float base = (shops || _survey) ? _groundH : _bandH;
     if (outZ > 0) {
         [self addCheeks:mesh y0:0 y1:base outZ:outZ side:_podiumSide mat:mSide];
         if (base < yTop) {

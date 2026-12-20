@@ -59,7 +59,7 @@ SCNNode *LCSceneDistrict(float width, NSInteger floors, float height, NSString *
     if (!plan) return nil;
     if (caption) {
         NSMutableArray *notes = [NSMutableArray array];
-        LCBuildingRun *run = plan.walls.firstObject.runs.firstObject;
+        LCBuildingRun *run = plan.walls[side ? 2 : 0].runs.firstObject;
         for (LCPhotoTile *tile in LCPhotoElevationTiles(plan,run,NSMakeRange(1,plan.floors-1))) {
             [notes addObject:[NSString stringWithFormat:@"%@ %.1f×%.1fm",tile.source.record.name,
                               LCFacadeRectWidth(tile.area),LCFacadeRectHeight(tile.area)]];

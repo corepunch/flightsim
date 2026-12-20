@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Split Harbor District building sheets and pack the street photo library."""
-from pathlib import Path
+import argparse
 import csv
 import json
 import math
-import sys
-from PIL import Image
+from pathlib import Path
+from PIL import Image, ImageFont, ImageStat
 
 
 def join_edges(tile, bands=(4, 4)):
@@ -26,11 +26,14 @@ tools = Path(__file__).resolve().parent
 kit = tools.parents[3]/'plugins/buildings'
 quality = 96
 sheets = kit/'art/building-sheets'
+photos = json.loads((sheets/'photo-records.json').read_text())
+street_grids = {'street':(2,4), 'shops':(4,8), 'narrow':(4,4), 'wide':(4,4),
+                'fronts':(4,2), 'docks':(2,2)}
 
 
 # Order determines the seeded selection within each finish.
 def selections(facades):
-    groups = {family:[f['name'] for f in facades if f['family']==family]
+    groups = {family:[f['name'] for f in facades if f.get('family')==family]
               for family in ('poor','mid','rich','industrial')}
     finishes = {
         'stucco': 'cream inlay pebble loggia limestone whitewash stained cracked',
@@ -52,8 +55,8 @@ def records(path):
 
 
 def save(image, output, stem):
-    path = output/(stem+'.jpg')
-    image.save(path, quality=quality, subsampling=0)
+    if output is not None:
+        image.save(output/(stem+'.jpg'), quality=quality, subsampling=0)
     return dict(name=stem, size=image.size, quality=quality)
 
 
@@ -107,29 +110,94 @@ def pack_courses(tile, head, rows):
     return result
 
 
+def marquee_bounds(image, mark):
+    w,h = image.size
+    return (round(mark['u0']*w),round((1-mark['v1'])*h),
+            round(mark['u1']*w),round((1-mark['v0'])*h))
+
+
+def marquee_paint(image, mark):
+    """Sample the perimeter inside the trim, leaving the central lettering out."""
+    board = image.crop(marquee_bounds(image,mark)).convert('RGB')
+    w,h = board.size
+    inset = max(1,round(min(w,h)*.07))
+    band = max(1,round(min(w,h)*.09))
+    outer = board.crop((inset,inset,w-inset,h-inset))
+    mask = Image.new('L',outer.size,255)
+    mask.paste(0,(band,band,outer.width-band,outer.height-band))
+    # A median rejects individual letters, bolts and streaks crossing the band.
+    red,green,blue = ImageStat.Stat(outer,mask).median
+    return (red << 16) | (green << 8) | blue
+
+
+def mapped_features(image, row):
+    return [dict(mark,edgeRGB=marquee_paint(image,mark)) if mark['kind']=='marquee' else mark
+            for mark in row['features']]
+
+
+def letter_marquees(tile, features):
+    for mark in features:
+        text = mark.get('lettering')
+        if not text:
+            continue
+        l,t,r,b = marquee_bounds(tile,mark)
+        span,height = r-l,b-t
+        faces = {'plain':'Arial Bold', 'heavy':'Arial Black', 'serif':'Georgia Bold'}
+        face = faces[mark.get('typeface','plain')]
+        font_path = f'/System/Library/Fonts/Supplemental/{face}.ttf'
+        for size in range(height,0,-1):
+            font = ImageFont.truetype(font_path,size)
+            mask = font.getmask(text,mode='L')
+            w,h = mask.size
+            if w<=.82*span and h<=.58*height:
+                break
+        else:
+            raise ValueError(f'Lettering does not fit its marquee: {text}')
+        x,y = l+(span-w)//2,t+(height-h)//2
+        alpha = Image.frombytes('L',(w,h),bytes(mask))
+        backdrop = tile.crop((x,y,x+w,y+h)).convert('L')
+        dark = ImageStat.Stat(backdrop,alpha).median[0]<128
+        ink = (250,243,216) if dark else (27,23,20)
+        tile.paste(ink,(x,y,x+w,y+h),alpha)
+    return tile
+
+
 def upper_floors(output):
-    courses = {row['name']:row['rows'] for row in records(sheets/'courses.csv')}
-    fits = records(sheets/'fits.csv')
+    fits = [row for row in photos['facades'] if 'family' in row]
     for family in dict.fromkeys(row['family'] for row in fits):
         family_fits = [row for row in fits if row['family']==family]
         for row,tile in split_sheet(family,4,2,family_fits):
-            left,head = int(row['left'])/128,int(row['head'])/128
-            fit = (2,4,left,head,1-head)
-            tile = pack_courses(tile,int(row['head']),courses[row['name']])
-            entry = facade(tile,output,row['name'],fit)
+            left,head = row['left']/128,row['head']/128
+            tile = pack_courses(tile,row['head'],row['courses'])
+            entry = facade(tile,output,row['name'],(2,4,left,head,1-head))
             yield dict(entry,family=family,source=family+'.png')
+    for photo in photos['facades']:
+        if 'family' in photo:
+            continue
+        entry = photo.copy()
+        file = entry.pop('file')
+        with Image.open(kit/'textures'/file) as image:
+            entry['features'] = mapped_features(image,photo)
+            yield dict(name=Path(file).stem,size=image.size,**entry)
 
 
 def street_photo(tile, row, output):
-    entry = save(tile,output,row['file'])
+    # Source pixels refer to the unrectified sheet. Features already use the
+    # whole photo's normalized, bottom-up coordinates, just like upper floors.
+    l,t,r,b = row['bounds']
+    def local(field):
+        scale = (tile.width/(r-l),tile.height/(b-t))
+        return [round((v-(l,t)[i%2])*scale[i%2]) for i,v in enumerate(row[field])]
+    features = mapped_features(tile,row)
+    if output is not None:
+        tile = letter_marquees(tile,features)
+    entry = save(tile,output,row['name'])
     entry['kind'] = row['kind']
-    opening = list(map(int,row['opening'].split(':')))
     if row['kind']=='shop':
-        frame = list(map(int,row['outer'].split(':')))
-        entry.update(aspect=tile.width/tile.height,glass=opening,frame=frame)
+        entry.update(aspect=tile.width/tile.height,glass=local('opening'),frame=local('outer'),trades=row['trades'])
     else:
-        entry['opening'] = opening
-    return entry
+        entry['opening'] = local('opening')
+    return dict(entry,source=row['source']+'.png',features=features)
 
 
 def wall_panels(output, source):
@@ -155,33 +223,18 @@ shared = [
     dict(name='doors', size=[256,512], quality=94, cells=16),
     dict(name='panes', size=[512,512], quality=95, cells=64),
     dict(name='rooms', size=[512,512], cells=32),
-    dict(name='shop-signs', size=[2048,1024], quality=94, cells=112),
-    dict(name='cinema-fascias', size=[512,512], quality=94, cells=8),
-    dict(name='corner-fascias', size=[2048,1024], quality=94, cells=96),
-    dict(name='hotel-fascias', size=[512,512], quality=94, cells=8),
 ]
 
 
-def photo_records(bays, panels):
-    # A packed image has one runtime record, including any measured studio marks.
-    measured = json.loads((sheets/'photo-records.json').read_text())['textures']
-    by_file = {entry['file']:entry for entry in measured}
-    assert len(by_file) == len(measured)
-    def fitted(entry):
-        record = by_file.pop(entry['name']+'.jpg', {})
+def write_catalog(output, facades, bays, panels):
+    extras = {record['file']:record.copy() for record in photos['textures']}
+    for panel in panels:
+        record = extras.pop(panel['name']+'.jpg',None)
         if record:
             record.pop('file')
-            if entry['kind'] != 'panel':
-                assert record.pop('role') == entry['kind']
-        return dict(entry, **record)
-    return [fitted(b) for b in bays], [fitted(p) for p in panels], list(by_file.values())
-
-
-def write_catalog(output, facades, bays, panels):
-    # Keep one record per line so size and opening detail can be compared directly.
-    bays, panels, textures = photo_records(bays, panels)
+            panel.update(record)
     catalog = dict(facades=facades,bays=bays,panels=panels,shared=shared,choices=selections(facades),
-                   textures=textures)
+                   textures=list(extras.values()))
     groups = []
     for key,entries in catalog.items():
         lines = ',\n'.join('    '+json.dumps(item) for item in entries)
@@ -189,25 +242,30 @@ def write_catalog(output, facades, bays, panels):
     (output/'catalog.json').write_text('{\n'+',\n'.join(groups)+'\n}\n')
 
 
-def pack(output, source=None):
+def pack(output, source=None, catalog_only=False):
     output.mkdir(parents=True,exist_ok=True)
-    facades = list(upper_floors(output))
-    panels = list(wall_panels(output,source))
+    target = None if catalog_only else output
+    facades = list(upper_floors(target))
+    panels = list(wall_panels(output,None if catalog_only else source))
     bays = []
-    for name,cols,rows in [('street',2,4),('shops',4,8),('narrow',4,4),('wide',4,4),
-                           ('fronts',4,2),('docks',2,2)]:
-        for row,tile in split_sheet(name,cols,rows,records(sheets/(name+'.csv'))):
-            entry = street_photo(tile,row,output)
-            if row['trades']:
-                entry['trades'] = row['trades'].split('|')
-            bays.append(dict(entry,source=name+'.png'))
+    for name,(cols,rows) in street_grids.items():
+        entries = [row for row in photos['storefronts'] if row['source']==name]
+        for row,tile in split_sheet(name,cols,rows,entries):
+            bays.append(street_photo(tile,row,target))
+    assert len(bays)==len(photos['storefronts'])
+    write_catalog(output,facades,bays,panels)
+    if catalog_only:
+        return
     # Filter each window independently so neighbouring frames cannot bleed.
     panes = Image.new('RGB',(512,512))
     for i,window in split_sheet('windows',8,8,range(64)):
         panes.paste(window.resize((64,64),Image.Resampling.LANCZOS),(i%8*64,i//8*64))
     panes.save(output/'panes.jpg',quality=95,subsampling=0)
-    write_catalog(output,facades,bays,panels)
 
 
 if __name__ == '__main__':
-    pack(*map(Path,sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('source', type=Path, nargs='?')
+    parser.add_argument('--catalog-only', action='store_true', help='Update measurements without re-encoding images')
+    pack(**vars(parser.parse_args()))

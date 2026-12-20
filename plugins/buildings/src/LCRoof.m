@@ -84,7 +84,7 @@ static float Seat(LCElevation e, LCBuildingRoof *roof, float x, float half, floa
 static void Dormer(LCElevation e, int bay, float x, float half, float foot, float z, float end, BOOL gable) {
     float l = x-half, r = x+half, b = foot-.06f, t = foot+1.46f;
     NSInteger image = LCFacadeNamed(@"buff");
-    NSDictionary *fit = LCArchitectureCatalog()[@"facades"][image];
+    NSDictionary *fit = LCFittedFacades()[image];
     vector_float2 cell = LCFacadeOrigin(e.plan,image)+(vector_float2){bay,0};
     vector_float2 inset = {[fit[@"left"] floatValue]-.1f,[fit[@"head"] floatValue]-.1f};
     vector_float2 grid = {[fit[@"columns"] floatValue],[fit[@"rows"] floatValue]};

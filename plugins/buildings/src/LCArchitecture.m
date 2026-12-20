@@ -54,12 +54,27 @@ NSDictionary *LCArchitectureCatalog(void) {
     return catalog;
 }
 
+// Repeating grids occupy paired wall/glazing slots. Complete elevations
+// use their own materials, while both come from the same facade list.
+NSArray<NSDictionary *> *LCFittedFacades(void) {
+    static NSArray *grids;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSDictionary *entry in LCArchitectureCatalog()[@"facades"]) {
+            if (entry[@"columns"]) [items addObject:entry];
+        }
+        grids = [items copy];
+    });
+    return grids;
+}
+
 static NSDictionary<NSString *, NSNumber *> *LCFacadeNames(void) {
     static NSDictionary *names;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSMutableDictionary *index = [NSMutableDictionary dictionary];
-        [LCArchitectureCatalog()[@"facades"] enumerateObjectsUsingBlock:^(NSDictionary *fit, NSUInteger i, BOOL *stop) {
+        [LCFittedFacades() enumerateObjectsUsingBlock:^(NSDictionary *fit, NSUInteger i, BOOL *stop) {
             (void)stop;
             index[fit[@"name"]] = @(i);
         }];
@@ -111,8 +126,8 @@ NSArray<NSNumber *> *LCFacadeRow(NSInteger skyline, NSInteger floors) {
     return images.array;
 }
 
-NSInteger LCMeshFittedWindowStart(void) { return LCMeshFittedFacadeStart + [LCArchitectureCatalog()[@"facades"] count]; }
-NSInteger LCMeshBayStart(void) { return LCMeshFittedWindowStart() + [LCArchitectureCatalog()[@"facades"] count]; }
+NSInteger LCMeshFittedWindowStart(void) { return LCMeshFittedFacadeStart + [LCFittedFacades() count]; }
+NSInteger LCMeshBayStart(void) { return LCMeshFittedWindowStart() + [LCFittedFacades() count]; }
 NSInteger LCMeshPanelStart(void) { return LCMeshBayStart() + [LCArchitectureCatalog()[@"bays"] count]; }
 NSInteger LCMeshWeatheredPlaster(void) { return LCMeshPanelStart() + [LCArchitectureCatalog()[@"panels"] count]; }
 NSInteger LCMeshElevationStart(void) { return LCMeshWeatheredPlaster() + 1; }
@@ -148,7 +163,7 @@ NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
 }
 
 vector_float2 LCFacadeOrigin(LCRegionalBuilding *plan, NSInteger facade) {
-    NSDictionary *fit = LCArchitectureCatalog()[@"facades"][facade];
+    NSDictionary *fit = LCFittedFacades()[facade];
     NSInteger columns = [fit[@"columns"] integerValue], rows = [fit[@"rows"] integerValue];
     uint32_t code = LCFacadeMix(plan.seed ^ 0x51ed15ed);
     NSInteger courses = plan.floors - 1;

@@ -52,8 +52,7 @@ bundle_package_shaders "$destination" ${=packages}
 textures=plugins/buildings/textures
 flight_textures=(Entrance.png Front.png Roof.png Side.png)
 flight_filters=()
-# The standalone editor keeps the separate sign sheets.
-city_filters=(--exclude '/shop-signs.jpg' --exclude '/*-fascias.jpg')
+city_filters=()
 for texture in $flight_textures; do
     flight_filters+=(--include "/$texture")
     city_filters+=(--exclude "/$texture")

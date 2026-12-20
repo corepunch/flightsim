@@ -39,30 +39,6 @@ static void LCSortMarks(NSMutableData *data, BOOL vertical) {
     }
 }
 
-static vector_float2 LCJPEGDimensions(NSString *path) {
-    NSData *image = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
-    const uint8_t *bytes = image.bytes;
-    NSUInteger length = image.length;
-    for (NSUInteger i = 2; i + 8 < length;) {
-        if (bytes[i] != 0xff) {
-            i++;
-            continue;
-        }
-        uint8_t marker = bytes[i + 1];
-        if (marker == 0xd8 || marker == 0xd9 || marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-            i += 2;
-            continue;
-        }
-        if (marker >= 0xc0 && marker <= 0xc2) {
-            return LC2((bytes[i + 7] << 8) | bytes[i + 8], (bytes[i + 5] << 8) | bytes[i + 6]);
-        }
-        NSUInteger size = (bytes[i + 2] << 8) | bytes[i + 3];
-        if (size < 2) break;
-        i += 2 + size;
-    }
-    return LCZERO;
-}
-
 NSArray<LCPhotoSource *> *LCPhotoElevationCatalog(void) {
     static NSArray *catalog;
     static dispatch_once_t once;
@@ -82,7 +58,7 @@ NSArray<LCPhotoSource *> *LCPhotoElevationCatalog(void) {
                 top = fmaxf(top, windows[i].v1);
             }
             if (!levels) continue;
-            vector_float2 dimensions = LCJPEGDimensions(record.path);
+            vector_float2 dimensions = record.pixelSize;
             NSCAssert(dimensions.x > 0 && dimensions.y > 0, @"Missing facade dimensions for %@", record.path);
             LCPhotoSource *source = [LCPhotoSource new];
             source.record = record;
@@ -298,7 +274,7 @@ LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail,
 }
 
 BOOL LCBuildingWallWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay) {
-    if (!wall.runs.count || plan.open) return NO;
+    if (!wall.streetFront || !wall.runs.count || plan.open) return NO;
     NSInteger floor = [plan floorIndexAt:point.y];
     LCBuildingFront *front = wall.front;
     if ((plan.use == LCBuildingUseGarage && (floor || !front)) || floor >= plan.floors ||

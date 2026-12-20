@@ -36,7 +36,7 @@ static LCRegionalBuilding *FindWindow(HWorld *world, GlassSite *site) {
                     float center = LCFacadeRectCenter(pane).x;
                     // Both bumpers must stay on the same straight wall for nine frames at 12 m/s.
                     if (LCFacadeRectWidth(pane)<=.35f || center<half || wall.width-center<half+12.f*9/60) continue;
-                    simd_float2 contact = wall.start+wall.along*center;
+                    simd_float2 contact = wall.start+wall.along*center+normal*LCStreetProjection(plan,wall);
                     simd_float2 near = contact+normal*.57f, axle = contact+normal*2.39f;
                     if (![world clear:near radius:.38f] || ![world clear:axle radius:1.04f] ||
                         ![world clear:axle-normal*1.43f radius:.9f] || ![world clear:axle+normal*1.43f radius:.9f] ||
@@ -194,9 +194,28 @@ static void CheckGlass(void) {
     printf("PASS: range, frame, two panes, repeat, photo, jump, LODs, reload and car at (%g, %g)\n",site.near.x,site.near.y);
 }
 
+static void CheckBlindReturns(NSArray<LCRegionalBuilding *> *plans) {
+    BOOL checked = NO;
+    for (LCRegionalBuilding *plan in plans) {
+        for (LCBuildingWall *wall in plan.walls) {
+            if (wall.streetFront || wall.front || !wall.runs.count) continue;
+            checked = YES;
+            HCheck(!LCStreetTiles(plan,wall).length);
+            LCWindowBay bay;
+            for (float x = .25f; x < wall.width; x += .5f) {
+                for (float y = wall.base + .25f; y < wall.top; y += .5f) {
+                    HCheck(!LCBuildingWallWindow(wall,(simd_float2){x,y},plan,&bay));
+                }
+            }
+        }
+    }
+    HCheck(checked);
+}
+
 void HCheckInteriors(void) {
     CheckGlass();
     NSArray *plans = [HTestCity().architecture plansForKey:56 error:NULL];
+    CheckBlindReturns(plans);
     for (LCBuildingDetail level = LCBuildingDetailFlat; level <= LCBuildingDetailClose; ++level) {
         LCMesh *upper = LCBuildingGenerateAtDetail(plans,level).upper;
         const float *v = upper.vertices.bytes;

@@ -27,9 +27,14 @@ generation, keeping streaming workers independent of SceneKit.
   the photograph on each axis, stopping at adjacent openings and wall edges.
   The skyline keeps the same photograph on one quad. Both use
   [LCPlateSurface](src/LCPlate.m) for panel cuts,
-  recessed openings and explicit studio signs.
+  recessed openings and marquee geometry.
   [LCStreetTiles](src/LCStorefrontPhoto.m) fits complete shop, entrance and shutter
   photographs across each tenant’s span. All detail levels use the same UVs.
+  The studio survey and Harbor share the street projection and marquee placement.
+  Ordinary side and rear walls use masonry. Where two retail frontages meet,
+  the corner tenant’s photograph and marquee continue onto the adjoining face.
+  A miter joins the painted metal bodies without stretching the print.
+  The skyline omits marquee geometry.
   [LCRollingShutter](src/LCRollingShutter.m) handles moving garage gates.
 - [LCBalcony](src/LCBalcony.m) reads the slab width,
   door threshold, lintel and projection from each balcony mark. Leave the
@@ -65,8 +70,13 @@ directory in the checkout and bundle. [LCBuildingTextureDirectory](src/LCArchite
 resolves it once. [catalog.json](textures/catalog.json) records each packed
 image once, including street trades, hit regions and measured upper openings.
 [Source measurements](art/building-sheets/photo-records.json) stay with the
-sheets. The studio survey and Harbor share the same street layout. Explicit
-door and marquee overrides are available in the standalone spec editor.
+sheets. The `facades` list groups fitted grids and complete fronts, and
+`storefronts` groups shop, shutter and service bays. A photo’s measured
+marquee sets the board edges, print and depth in both the studio and Harbor.
+The packer samples paint from the perimeter of that crop before adding
+the recorded lettering to blank panels. Each photo selects
+smooth, weathered or ribbed metal for the sides. The standalone editor
+supports custom doors and uses the photograph for all marquee artwork.
 The app accepts a complete override directory
 with `--textures`. [Flight packaging](../../tools/bundle-resources.sh) selects
 only the four flight tiles for `terrain/buildings`.

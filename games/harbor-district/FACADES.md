@@ -76,7 +76,7 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 | Ground-floor sheet | Grid | Cell size | Use |
 | --- | --- | --- | --- |
 | [Street](../../plugins/buildings/art/building-sheets/street.png) | 2 × 4 | 512 × 256 | Six shops and entrances, one shutter and one service door |
-| [Shops](../../plugins/buildings/art/building-sheets/shops.png) | 4 × 8 | 256 × 128 | Shop windows. These photographs have no fascia, so they have no projecting board |
+| [Shops](../../plugins/buildings/art/building-sheets/shops.png) | 4 × 8 | 256 × 128 | Shops with painted fascia panels. The packer adds lettering to each measured panel |
 | [Narrow](../../plugins/buildings/art/building-sheets/narrow.png) | 4 × 4 | 256 × 256 | Named shops about 4 m wide. The board is a crop of the painted fascia |
 | [Wide](../../plugins/buildings/art/building-sheets/wide.png) | 4 × 4 | 512 × 256 | Named shops about 8 m wide. The board is a crop of the painted fascia |
 | [Fronts](../../plugins/buildings/art/building-sheets/fronts.png) | 4 × 2 | 512 × 256 | Storefront photographs. The board is a crop of the painted fascia |
@@ -84,8 +84,15 @@ to poor, mid, rich and industrial buildings, in that order. Photo finishes borro
 
 [photo.png](../../plugins/buildings/art/building-sheets/photo.png) adds eight upper-floor grids, two bays by four storeys, cut from whole facade photographs so each opening sits in the middle of its cell. Upper walls use [full photographs from the same catalogue](../../plugins/buildings/textures/catalog.json) directly. Full façades use a 1024 px long edge. Street photos retain the cell sizes above. Ads use a 512 px long edge and side walls use 256 px tiles. The viewer and Harbor share their measured openings. Repeating side walls from the same photographs are `photo_brick`, `photo_tan`, `photo_concrete`, `photo_stucco`, `photo_stone` and `photo_corrugated`.
 
-The [packer](../../plugins/city/tools/textures/pack-building-facades.py) reads
-[courses.csv](../../plugins/buildings/art/building-sheets/courses.csv) alongside [fits.csv](../../plugins/buildings/art/building-sheets/fits.csv).
+Keep all measurements in [photo-records.json](../../plugins/buildings/art/building-sheets/photo-records.json).
+The `facades` list contains the grids and complete fronts. The `storefronts`
+list contains each shop, service door and shutter in sheet order.
+Use normalized photo coordinates for features, with U increasing rightward
+and V increasing upward. Record depth in metres. A marquee’s four edges
+determine both the board position and the crop printed on it.
+
+For façade grids, `left` and `head` measure the inset in a 128 px cell.
+Use `courses` to fit the photographed opening to those insets.
 Measure each 256 × 128 storey from its top left. Record
 `openingBottom:wallStart:left:top:right:bottom` once for uniform rows or
 four times from top to bottom. End the opening at the lower frame and start
@@ -96,21 +103,25 @@ frame. The source sheets stay intact.
 
 The [importer](../../plugins/city/tools/textures/import-building-sheets.py) takes the raw
 images in poor, mid, rich, industrial, street, windows, shops, narrow and
-wide order. For new source layouts, measure the [window intervals](../../plugins/city/tools/textures/elevations.csv),
-[shop rectangles](../../plugins/city/tools/textures/ground-floors.csv) and window sheet dividers
-in source pixels. Coordinates start at the top left and ends are exclusive.
-The importer fits each gap and opening separately so the four storeys line
-up even when a generated sheet has uneven margins. Its outputs are the
-checked-in PNGs and five measurement tables. Each master is 1024 px square
-except the 2048 × 1024 wide sheet.
+wide order. For new source layouts, measure the window intervals in
+`sourceColumns` and `sourceRows`. The importer checks that the fitted margins
+match `left` and `head` and produces the calibrated PNGs.
 
-[Shops](../../plugins/city/tools/textures/shops.csv), [narrow](../../plugins/city/tools/textures/narrow.csv)
-and [wide](../../plugins/city/tools/textures/wide.csv)
-list the trades served by each display. Measure one uninterrupted pane,
-excluding the door even on a central double entrance. Where the photograph
-has a fascia, record that board as a marquee crop in
-[photo-records.json](../../plugins/buildings/art/building-sheets/photo-records.json).
-The projecting board uses that crop.
+For each storefront, measure `bounds`, `outer` and `opening` in original sheet
+pixels from the top left, with exclusive right and bottom edges. Keep the
+opening on one uninterrupted pane, excluding the door. The packer converts
+these measurements to pixels in the final bay. Set `trades` on shop records.
+Mark the full fascia on each shop photo, including its frame. Leave service
+doors and shutters unlettered. Set the board projection in metres per photo.
+Use 0.05–0.10 for shallow signs. Give each marquee a
+`finish` of `smooth`, `weathered` or `ribbed`. The packer writes `edgeRGB`
+as a packed 24-bit sRGB color from the median of a narrow band inside
+the sign edges. It skips the outer trim and the central lettering.
+
+On a blank board, set `lettering` and optionally `typeface` (`plain`, `heavy`
+or `serif`). The packer uses macOS Arial Bold, Arial Black or Georgia Bold at
+the final pixel size. It samples the panel before adding text. Repack the
+JPEGs after changing lettering or its placement.
 
 The [packer](../../plugins/city/tools/textures/pack-building-facades.py) splits the masters into
 [game textures](../../plugins/buildings/textures). A 256 × 512 façade gives each 3–4 m bay
@@ -127,6 +138,7 @@ supplies four repeating cladding panels from `buildings-apartments-shopfronts-sh
 [Panel crops](../../plugins/city/tools/textures/urban-street.csv) use `left:top:right:bottom`
 on a 128 × 128 reference grid. Keep the originals in the texture cache.
 
+For measurement-only edits, add `--catalog-only` to the packer command to preserve the JPEGs.
 To update the runtime files from the checked-in sheets, run these commands
 from the game directory. To refresh the CC0 street textures too, pass the
 original PNG directory as the second argument to the packer.

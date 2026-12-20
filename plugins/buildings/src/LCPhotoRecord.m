@@ -29,13 +29,22 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
     NSMutableData *data = [NSMutableData data];
     for (NSDictionary *item in items) {
         if (![item isKindOfClass:[NSDictionary class]]) continue;
-        LCFeatureMark mark;
+        LCFeatureMark mark = {0};
         mark.u0 = [item[@"u0"] floatValue];
         mark.v0 = [item[@"v0"] floatValue];
         mark.u1 = [item[@"u1"] floatValue];
         mark.v1 = [item[@"v1"] floatValue];
         mark.depth = [item[@"depth"] floatValue];
         mark.kind = LCKindNamed(item[@"kind"]);
+        if (mark.kind == LCFeatureMarquee) {
+            NSString *finish = item[@"finish"];
+            if ([finish isEqual:@"ribbed"]) mark.finish = LCMarqueeRibbed;
+            else if ([finish isEqual:@"weathered"]) mark.finish = LCMarqueeWeathered;
+            else if ([finish isEqual:@"smooth"]) mark.finish = LCMarqueeSmooth;
+            else [NSException raise:NSInvalidArgumentException format:@"Unknown marquee finish %@", finish];
+            if (!item[@"edgeRGB"]) [NSException raise:NSInvalidArgumentException format:@"Missing marquee paint"];
+            mark.edgeRGB = [item[@"edgeRGB"] unsignedIntValue];
+        }
         if (mark.u1 <= mark.u0 || mark.v1 <= mark.v0 || mark.depth < 0.02f) continue;
         [data appendBytes:&mark length:sizeof(mark)];
     }
@@ -63,26 +72,36 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
     return self;
 }
 
+- (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)directory {
+    NSString *file = entry[@"file"] ?: [entry[@"name"] stringByAppendingPathExtension:@"jpg"];
+    LCTextureRole role = LCRoleNamed(entry[@"role"] ?: entry[@"kind"]);
+    self = [self initWithPath:[directory stringByAppendingPathComponent:file] role:role
+                   tileMeters:[entry[@"tileMeters"] floatValue] rows:[entry[@"rows"] intValue]
+                     features:LCFeaturesFromJSON(entry[@"features"])];
+    if (self && entry[@"size"]) {
+        NSArray *size = entry[@"size"];
+        _pixelSize = LC2([size[0] floatValue], [size[1] floatValue]);
+    }
+    return self;
+}
+
 - (instancetype)initWithRecord:(LCPhotoRecord *)record {
-    return [self initWithPath:record.path role:record.role tileMeters:record.tileMeters
+    self = [self initWithPath:record.path role:record.role tileMeters:record.tileMeters
                          rows:record.rows features:record->_featureData];
+    if (self) _pixelSize = record.pixelSize;
+    return self;
 }
 
 + (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path {
     NSMutableArray *records = [NSMutableArray array];
     NSDictionary *catalog = LCArchitectureCatalog();
-    NSArray *entries = [catalog[@"textures"] arrayByAddingObjectsFromArray:catalog[@"bays"]];
-    for (NSDictionary *entry in [entries arrayByAddingObjectsFromArray:catalog[@"panels"]]) {
-        NSString *file = entry[@"file"] ?: [entry[@"name"] stringByAppendingPathExtension:@"jpg"];
-        LCTextureRole role = LCRoleNamed(entry[@"role"] ?: entry[@"kind"]);
-        if (file.length == 0 || role == LCTextureRoleCount) continue;
-        NSString *full = [path stringByAppendingPathComponent:file];
-        if (![[NSFileManager defaultManager] fileExistsAtPath:full]) continue;
-        int rows = [entry[@"rows"] intValue];
-        float tile = [entry[@"tileMeters"] floatValue];
-        NSData *features = LCFeaturesFromJSON(entry[@"features"]);
-        LCPhotoRecord *record = [[self alloc] initWithPath:full role:role tileMeters:tile rows:rows features:features];
-        [records addObject:record];
+    for (NSString *group in @[@"facades", @"textures", @"bays", @"panels"]) {
+        for (NSDictionary *entry in catalog[group]) {
+            if (entry[@"columns"]) continue;
+            LCPhotoRecord *record = [[self alloc] initWithEntry:entry directory:path];
+            if (record.role != LCTextureRoleCount && [[NSFileManager defaultManager] fileExistsAtPath:record.path])
+                [records addObject:record];
+        }
     }
     return records;
 }
@@ -92,7 +111,7 @@ static NSData *LCFeaturesFromJSON(NSArray *items) {
 }
 
 - (LCFeatureMark)featureAtIndex:(int)index {
-    LCFeatureMark mark = {0, 0, 0, 0, 0, 0};
+    LCFeatureMark mark = {0};
     if (index < 0 || index >= self.featureCount) {
         return mark;
     }

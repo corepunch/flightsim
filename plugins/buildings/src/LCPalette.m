@@ -80,7 +80,7 @@ static SCNMaterial *LCRepeatColor(float r, float g, float b, float amp, float bo
     self = [super init];
     if (self) {
         _tar = LCRepeatColor(0.22f, 0.21f, 0.19f, 0.035f, 0.f, 1.3f, 6.f);
-        _canopy = _tar;
+        _marqueeFinishes = @[_tar, _tar, _tar];
         _sidewalk = LCRepeatColor(0.62f, 0.60f, 0.56f, 0.02f, 0.055f, 2.1f, 5.f);
         _earth = LCRepeatColor(0.34f, 0.34f, 0.35f, 0.03f, 0.f, 4.4f, 11.f);
         _curb = LCFlat([LCColor colorWithRed:0.52 green:0.51 blue:0.49 alpha:1]);
@@ -127,6 +127,28 @@ static SCNMaterial *LCRepeatColor(float r, float g, float b, float amp, float bo
     return m;
 }
 
+// Paint and occlusion arrive in the vertex color. Only the metal's grain
+// modulates it, so all signs batch by finish regardless of the fascia color.
+static SCNMaterial *PaintedMetal(SCNMaterial *sheet, float base, float contrast) {
+    SCNMaterial *m = LCFlat([LCColor whiteColor]);
+    m.multiply.contents = sheet.diffuse.contents;
+    m.multiply.wrapS = m.multiply.wrapT = SCNWrapModeRepeat;
+    m.multiply.contentsTransform = sheet.diffuse.contentsTransform;
+    m.multiply.mipFilter = SCNFilterModeLinear;
+    m.multiply.maxAnisotropy = 8;
+    NSString *surface = [NSString stringWithFormat:
+        @"#pragma body\n"
+        @"float grain = dot(_surface.multiply.rgb, float3(0.2126,0.7152,0.0722));\n"
+        @"_surface.multiply.rgb = float3(clamp(%f + %f * grain, 0.25, 1.45));\n", base, contrast];
+    m.shaderModifiers = @{SCNShaderModifierEntryPointSurface:surface};
+    return m;
+}
+
++ (NSArray<SCNMaterial *> *)marqueeFinishesWithSteel:(SCNMaterial *)steel ribbed:(SCNMaterial *)ribbed {
+    // Smooth enamel softens the steel grain. Worn paint lets the pitting show.
+    return @[PaintedMetal(steel,.94f,.65f), PaintedMetal(ribbed,.12f,1.58f), PaintedMetal(steel,.42f,6.f)];
+}
+
 - (void)loadSurfacesFromDirectory:(NSString *)directory {
     if (directory.length == 0) {
         return;
@@ -138,7 +160,8 @@ static SCNMaterial *LCRepeatColor(float r, float g, float b, float amp, float bo
         _tar = tar;
     }
     SCNMaterial *canopy = [self repeatingPhoto:sheet];
-    _canopy = canopy ?: _tar;
+    SCNMaterial *steel = [self repeatingPhoto:[directory stringByAppendingPathComponent:@"metal_plate_02.jpg"]];
+    _marqueeFinishes = [LCPalette marqueeFinishesWithSteel:steel ?: _tar ribbed:canopy ?: _tar];
 }
 
 #if TARGET_OS_OSX

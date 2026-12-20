@@ -1,5 +1,0 @@
-file,kind,bounds,outer,opening,trades
-roller,shutter,0:0:512:256,,32:25:480:224,
-bluebay,shutter,512:0:1024:256,,540:50:868:228,
-greenbay,shutter,0:256:512:512,,24:345:384:494,
-rusted,shutter,512:256:1024:512,,532:284:1004:491,
