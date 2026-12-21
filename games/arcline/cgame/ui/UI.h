@@ -99,9 +99,6 @@ void RaceLayoutTVView(UIView *content, UIView *host);
 @interface ScreenTreeView : UIView
 @property(nonatomic, weak, nullable) id<ScreenTreeDelegate> delegate;
 @property(nonatomic, copy) NSDictionary<NSString *, id> *values;
-#if TARGET_OS_TV
-- (void)connectMenu:(NSString *)identifier toToolbarAction:(NSString *)action;
-#endif
 - (nullable UIButton *)primaryButton;
 - (nullable UIButton *)buttonForMenu:(NSString *)identifier index:(NSInteger)index;
 - (nullable instancetype)initNamed:(NSString *)name

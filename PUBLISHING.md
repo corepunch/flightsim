@@ -115,12 +115,12 @@ handbrake and Menu to pause. The Siri Remote can navigate menus. Check focus,
 controller pairing and loss, confirm/back, finish and retry, and LAN compatibility
 before submitting. Disclose the controller requirement on the TV listing.
 
-On a fresh save and an existing career, start on Race or Continue. Press Up,
-then Select to open Settings. Change Sound, restore it, and select Back.
-From Settings in the home toolbar, press Left and Select to check the credit
-balance and earning instructions. Dismiss with OK, then press Down to return
-to the menu. Repeat with the extended controller using A for Select. Check
-that opening the balance from the Shop does not buy anything.
+On a fresh save and an existing career, start on Race or Continue. On the
+Siri Remote, move Down past Garage, Shop and Online to Credits. Press Select
+to check the balance and how credits work. Dismiss with OK. Move Down to
+Settings, select it, toggle Sound, restore it, then go back. Repeat with the
+extended controller using A for Select. Check that opening the balance from
+the Shop does not buy anything.
 
 Regenerate the TV icon and Top Shelf images with
 `python3 games/arcline/tools/make-tv-assets.py`. Use a booted 1920 × 1080 Apple TV
