@@ -80,11 +80,8 @@
         if (i >= 0 && i < (NSInteger)self.shown.count) [self.profile select:self.shown[i].id];
     };
     [self show:@"home"
-        values:@{@"destinations" : self.destinations, @"selected" : @0}
+        values:@{@"destinations" : self.destinations, @"selected" : @0, @"toolbarActions" : @(!TARGET_OS_TV)}
          views:@{@"showroom" : preview}];
-#if TARGET_OS_TV
-    [self.screen connectMenu:@"destinations" toToolbarAction:@"settings"];
-#endif
 }
 - (NSArray<ScreenMenuItem *> *)destinations {
     return @[
@@ -93,7 +90,14 @@
                                    enabled:YES],
         [[ScreenMenuItem alloc] initWithID:@"garage" title:@"GARAGE" enabled:YES],
         [[ScreenMenuItem alloc] initWithID:@"shop" title:@"SHOP" enabled:YES],
-        [[ScreenMenuItem alloc] initWithID:@"online" title:@"ONLINE" enabled:YES]
+        [[ScreenMenuItem alloc] initWithID:@"online" title:@"ONLINE" enabled:YES],
+#if TARGET_OS_TV
+        // Keep every home action on one axis for the Siri Remote and D-pad.
+        [[ScreenMenuItem alloc] initWithID:@"credits"
+                                     title:[@"CREDITS  " stringByAppendingString:EconomyCredits(self.profile.credits)]
+                                   enabled:YES],
+        [[ScreenMenuItem alloc] initWithID:@"settings" title:@"SETTINGS" enabled:YES],
+#endif
     ];
 }
 - (UIButton *)defaultActionButton {
@@ -107,6 +111,16 @@
     NSArray<ScreenMenuItem *> *items = self.destinations;
     if (index < 0 || index >= (NSInteger)items.count) return;
     NSString *choice = [items[index] id];
+#if TARGET_OS_TV
+    if ([choice isEqualToString:@"credits"]) {
+        [self showCredits];
+        return;
+    }
+    if ([choice isEqualToString:@"settings"]) {
+        [self screen:screen perform:choice];
+        return;
+    }
+#endif
     if ([choice isEqualToString:@"race"] && !self.profile.hasStartedRace && Events.all.count && self.profile.selectedCar) {
         [RaceLauncher circuit:Events.all.firstObject car:self.profile.selectedCar from:self];
         return;
