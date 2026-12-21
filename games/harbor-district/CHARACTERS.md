@@ -1,153 +1,59 @@
 # Harbor District characters
 
-The player and pedestrians use original Harbor bodies with the [CC0 Pistachio
-heads](art/character-heads/SOURCE.md). The cooker removes the original bust,
-keeps 300 triangles per head, and fits each head to the shared Mixamo bind rig.
-The player has 2,112 triangles, including 324 for the work trousers and 256
-for both trainers. Each pedestrian has 2,520 triangles, including 492 for
-the trousers and 496 for the shoes. All four use 144 per sleeve and two
-164-triangle [hands](art/character-hands/SOURCE.md).
-The four appearances share the same
-65-joint bind skeleton. Their silhouettes and clothing change around that
-skeleton. Scale the whole actor uniformly to change height.
+[HPeople](cgame/HPeople.m) loads four P2 appearances from `data/people`.
+All use the same 65-joint Mixamo skeleton. The appearance names also select
+the height, motion set and player actions, so keep them stable.
 
-## Character art and atlas
-
-The [character art guide](art/character-portraits/README.md) covers the
-proportions, ImageGen prompts, shoe unwrap and verification workflow. The cooker packs one 512 × 512 `Body.jpg` atlas
-into each appearance USDZ. The four meshes share the same clip bank.
-
-The [jacket builder](tools/characters/character_art.py) mirrors one half of the
-torso, collar and sleeve across the centre seam. The two sides share centre
-vertices. The player mirrors the front at the zipper and the back at the spine. Pedestrians
-sample separate halves of their front panels. The edges follow the
-fastener, shirt opening and collar points before turning over the raised rim.
-The red track jacket has a curved ribbed band and a closed zip.
-The player’s sleeve uses nine smooth cross-sections with the folds
-painted into the leather. Pedestrian sleeves follow eight paths of different
-lengths so their folds can end at the elbow and wrist.
-
-The trouser patterns run from the waistband to the
-shoe along separate paths. The player uses long panels with a shallow bend at the knee and
-one break over the trainer. Pedestrian jeans stretch across the kneecap
-and fold behind the knee. The hems angle over the shoes.
-The shared joint positions, actor heights and stride lengths stay fixed.
-For a T-shirt or tank top, build a separate upper body with the appropriate
-neckline, sleeve length and exposed arms. Keep the rig, hands and lower
-body shared.
-
-The player and woman have heads that sit 12 mm and 16 mm lower respectively in
-bind space. The head and neck joint transforms stay identical across the
-cast. The woman uses the female animation set. Player, street and local use
-the male set.
-
-The player mirrors one [painted profile](art/character-portraits/faces.jpg)
-and one half neck. Each trouser strip covers one leg from waist to cuff,
-with separate front and rear artwork. Both legs sample the same strips.
-Pedestrians retain full head wraps and paired trouser panels split at the
-fly and the seam between the rear pockets. The player mirrors a continuous half upper
-at the tongue and splits the rubber strip at the welt. Both hands share a square with the back on the left
-and palm on the right. The wrist rim follows the forearm inside the cuff.
-The thumb and index finger move separately. The middle, ring and little
-fingers form a single surface that blends their three Mixamo joint chains.
+| Appearance | Source GLB (Harbor-P2-) | Triangles | Height | Motion |
+| --- | --- | ---: | ---: | --- |
+| player | Mechanic.glb | 1,782 | 1.79 m | Male with player idle, jump and vehicle actions |
+| street | Courier.glb | 2,000 | 1.83 m | Male |
+| woman | Local.glb | 1,848 | 1.67 m | Female |
+| local | TowDriver.glb | 1,966 | 1.74 m | Male |
 
 ## Modeling checklist
 
-### Start with the silhouettes and seams
-
-1. Draft one half of a symmetric garment in bind space. Mirror the vertices,
-   reverse triangle winding, swap left and right joint influences and share
-   the centre vertices. Inspect the diagonals too. Two matching outlines can
-   still fold differently. Share the paint across symmetric parts. Use distinct
-   halves for an offset fastener, button or pocket.
-2. Trace the edges that define the garment before filling in the panels.
-   On a jacket, follow the zip, shirt opening, notch, collar point and rim.
-   Where a diagonal runs across a seam, flip it so it follows the fold.
-   On this cast the edge runs **from the inner notch to the raised rim**.
-   A horizontal edge between those rows would flatten the fold. Check the
-   two new triangles for correct winding and UV orientation before mirroring.
-3. Give fabric thickness where it turns. Pull the outer collar forward from
-   the chest, raise it around the neck and turn the inner edge back towards
-   the lining. Check the side silhouette with the wireframe off. Both the
-   lapel points and the curved track-jacket band should stand clear of the
-   chest. Keep the shirt behind them. Leave clearance for the chin in motion.
-4. Put vertices where the shape changes. End a sleeve fold near the elbow
-   or cuff, and compress the fabric behind the knee. Spend fewer triangles
-   on broad flat panels. Check the shoulder with the arm hanging down as
-   well as extended. A sleeve cap that breaks through the front creates a
-   triangular patch even when the bind pose looks clean.
-
-### Fit the face to its painted landmarks
-
-1. Compare the source tile, packed atlas and rendered head under the same
-   framing. Mark each face's eye centres, brow height, nose tip, nostrils,
-   lip seam and chin. Measure the finished paint. Even faces on one sheet
-   have different spacing. Update [the landmark table](tools/characters/heads.py)
-   when a tile changes.
-2. Protect the lids, nose bridge, wings, lip corners and centre line during
-   mesh reduction. Inspect both profiles for a pointed nose, deep sockets,
-   a pinched jaw or ears that flare away from the head. For this cast, keep
-   the chin tip about 11 mm behind the lower lip in the neutral bind pose.
-   Blend the setback into the jaw without moving the lip or neck rim. Move the vertices
-   where the silhouette or the way light falls is wrong. Keep the head and
-   neck pivots fixed so all clips still fit.
-3. Check how the paint crosses the triangles. A cylindrical wrap can pull the
-   pupils apart and squeeze the nose. Fit the front to the landmarks, blend
-   into the wrap at the temples and let the UVs turn under the jaw and nose.
-   Look for flipped triangles, brows stretched over an edge, a mouth painted
-   across a single flat triangle and a visible colour step at the neck.
-4. Give the eyes and mouth enough pixels at the shipped resolution.
-   [The packer](tools/characters/head_paint.py) uses a 160 × 224 player
-   half head with the centre line at source column 366. Pedestrians retain
-   the full 256 × 192 head island. Use the same
-   mapping for the UVs and the art. Check the ear and rear hair seam after
-   redistributing space.
-
-### Review in the game
-
-Use the [San Andreas character close-ups](https://psxextreme.com/feature/top-15-grand-theft-auto-san-andreas-characters/)
-as a visual reference for readable brows, eye lines, mouths and distinct
-profiles at low polygon counts. Compare at the same on-screen head size.
-Check the wireframe over the texture, then hide it and inspect the front,
-three-quarter view, both profiles and back. Repeat in street lighting and
-at the third-person camera distance. Watch the shoulders, collar, jaw and
-cuffs during idle, walking and running. Recheck every outfit that shares
-the builder, regenerate the UV guides and verify the meshes inside the app.
+- Keep the four textured GLBs outside the app. Each contains one Y-up
+  A-pose mesh, one UV set and a 2048 × 2048 sRGB JPEG. The cooker embeds
+  this texture unchanged as `Body.jpg` and converts the UV origin for USD.
+- Set shoulder, elbow, wrist, fingertip, underarm, crotch and ankle landmarks
+  in [p2_cast.py](tools/characters/p2_cast.py) for each new body. The fitter
+  straightens the legs, opens the arms into the shared T-pose and relaxes
+  the shoulder triangles. Tune sleeve allowance and clearance for broad
+  clothing. The rig stays fixed and the actor scales uniformly in game.
+- Compute smooth normals and skin weights on welded positions, then restore
+  the original UV splits. Each vertex takes up to four influences. Joined
+  fingers use the middle finger chain with a separate weight for the thumb.
+- Check shoulder and hip clearance, knee folds, wrists and toes in motion.
+  Inspect hair and collar seams in profile. Check the player's grip and
+  footwell clearance when entering from either side.
 
 ## Cook and test
 
-Use Python 3.10 or later with NumPy and Pillow, plus Apple's `usdcat` and
-`usdzip`. For an art pass, only the canonical `idle-male.bvh` is required.
-The following commands replace the four meshes and preserve all animation clips
-and metadata. Run them from the repository root.
+Use Python 3.10 or later with NumPy, SciPy, Pillow and `usd-core`. Supply
+the four source GLBs above with the full filename prefix. A mesh-only bake
+reads the canonical skeleton from `mixamo-idle-male.usdz` and leaves the
+animation bank untouched. Run from the repository root.
 
 ```sh
 game=games/harbor-district
-python3 "$game/tests/check-head-mesh.py"
-python3 "$game/tools/characters/cook-mixamo-cast.py" --meshes-only /path/to/local-bvh "$game/data/people"
-python3 "$game/tests/check-mixamo-package.py"
-"$game/tests/check-people-render.sh" /path/to/review-directory
-make macos GAME=harbor-district
+python3 -B "$game/tools/characters/cook-mixamo-cast.py" --meshes-only --cast /path/to/glbs "$game/data/people"
+python3 -B "$game/tests/check-mixamo-package.py"
 ```
 
-The head check covers facial UV orientation, eye spacing, nose placement,
-the lip seam and the jaw silhouette. The package check covers the mesh and sleeve triangle counts, atlas boundaries,
-the front opening and its alignment with the fastener, sleeve weights,
-both legs, closed shoe seams, mirrored jacket edges, a raised collar, both hand surfaces,
-palm thickness, grouped finger weights, jacket and trouser widths, knee and cuff
-taper, all twelve takes and the shared rig.
-The renderer reads the game directory. Review the front, profile and rear
-views alongside the moving cast at street distance. Check the silhouette
-in `Harbor-Third-Person.png` using the regular on-foot camera. Check the idle and walking
-hand sheets for gaps under the cuffs and nail placement on bent fingers.
-Use the Legs and Legs-Walk sheets to check the folds as the knees bend.
+The validator checks geometry, UVs, texture sizes, seam weights, limb
+influences, the pinned rig and all twelve clips. For a requested review
+on macOS, run `games/harbor-district/tests/check-people-render.sh /path/to/review-directory`.
+The [previous character art guide](art/character-portraits/README.md)
+documents the earlier procedural bodies and their separate UV patterns.
 
 ## Motion exports
 
-For a complete export, omit `--meshes-only`, put all six BVHs and
+For a complete export, supply the BVH directory before the output path, keep
+`--cast` and omit `--meshes-only`. Put all six BVHs and
 `Unarmed_Jump.glb` in the input directory and use an empty staging directory
-for output. Run the package check against that directory
-before installing the complete export in `data/people`.
+for output. Copy the four car takes and two car JSON files into staging
+before validating. Use `--motions-only` to refresh just the Mixamo takes.
 
 The cooker takes the bind skeleton from `idle-male.bvh`. Select X Bot in
 Mixamo and check the description under the thumbnail. Use the

@@ -1,7 +1,7 @@
 """Cook original Harbor meshes and one shared Mixamo clip bank without retargeting.
 
 Inputs are 30 Hz BVHs exported from Mixamo FBX by Scener, Unarmed_Jump.glb
-and the original mesh profiles in character_art.py. Output is Apple USDZ.
+and the four textured Harbor P2 GLBs for the cast. Output is Apple USDZ.
 """
 import argparse
 import json
@@ -58,6 +58,20 @@ class Rig:
         for i,p in enumerate(self.parents):
             if p >= 0:
                 self.rest[i,:3,3] -= self.bind[p,:3,3]
+
+    @classmethod
+    def from_clip(cls, path):
+        """Reuse the exact shipped skeleton for an art-only rebuild."""
+        from pxr import Usd, UsdSkel
+        stage = Usd.Stage.Open(str(path))
+        skeleton = UsdSkel.Skeleton.Get(stage, "/Actor/Armature")
+        rig = cls.__new__(cls)
+        rig.paths = list(skeleton.GetJointsAttr().Get())
+        rig.names = [name.split("/")[-1] for name in rig.paths]
+        rig.bind = np.array(skeleton.GetBindTransformsAttr().Get()).transpose(0,2,1)
+        rig.rest = np.array(skeleton.GetRestTransformsAttr().Get()).transpose(0,2,1)
+        rig.points = dict(zip(rig.names,rig.bind[:,:3,3]))
+        return rig
 
     def stride(self, fk, translations):
         # At mid-stance the planted ankle passes under the hip, moving back.
@@ -172,24 +186,32 @@ class Rig:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bvh",type=Path)
+    parser.add_argument("bvh",type=Path,nargs="?",help="Motion source directory")
+    parser.add_argument("--cast",type=Path,help="Directory containing the four Harbor-P2-*.glb files")
     parser.add_argument("output",type=Path)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--motions-only",action="store_true")
     selection.add_argument("--meshes-only",action="store_true",
-                           help="Use only idle-male.bvh and leave animation files and metadata untouched.")
+                           help="Take the rig from the shipped idle clip and preserve the motion bank.")
     args = parser.parse_args()
+    if not args.motions_only and not args.cast:
+        parser.error("Provide --cast for a mesh export or use --motions-only")
+    if not args.meshes_only and not args.bvh:
+        parser.error("A BVH directory is required for motion export")
     out = args.output.resolve()
     out.mkdir(parents=True,exist_ok=True)
-    rig = Rig(args.bvh/"idle-male.bvh")
+    if args.meshes_only:
+        rig = Rig.from_clip(Path(__file__).resolve().parents[2]/"data/people/mixamo-idle-male.usdz")
+    else:
+        rig = Rig(args.bvh/"idle-male.bvh")
     if not args.motions_only:
-        from character_art import make
+        from p2_cast import make
         for look in APPEARANCES:
             with tempfile.TemporaryDirectory() as temp:
                 temp = Path(temp)
-                mesh = make(look,rig.points,temp)
+                mesh = make(look,rig,args.cast,temp)
                 usd.cook(rig.usd(mesh=mesh),f"{look}.usdz",out,temp/"Body.jpg")
-                print(f"{look}: {np.asarray(mesh[2]).size//3} triangles, front/back atlas",flush=True)
+                print(f"{look}: {np.asarray(mesh[2]).size//3} triangles, P2 skin",flush=True)
     if args.meshes_only:
         return
 

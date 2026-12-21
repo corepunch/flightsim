@@ -211,10 +211,19 @@ def cook(usda, name, out, texture=None):
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp)
         (temp/"Actor.usda").write_text(usda)
-        subprocess.run(["usdcat","Actor.usda","-o","Actor.usdc"], cwd=temp,check=True)
         members = ["Actor.usdc"]
         if texture:
             (temp/"Body.jpg").write_bytes(texture.read_bytes())
             members.append("Body.jpg")
-        subprocess.run(["usdzip",name,*members],cwd=temp,check=True)
+        if shutil.which("usdcat") and shutil.which("usdzip"):
+            subprocess.run(["usdcat","Actor.usda","-o","Actor.usdc"], cwd=temp,check=True)
+            subprocess.run(["usdzip",name,*members],cwd=temp,check=True)
+        else:
+            from pxr import Sdf
+            layer = Sdf.Layer.FindOrOpen(str(temp/"Actor.usda"))
+            if not layer.Export(str(temp/"Actor.usdc")):
+                raise RuntimeError(f"Could not export {name}")
+            with Sdf.ZipFileWriter.CreateNew(str(temp/name)) as package:
+                for member in members:
+                    package.AddFile(str(temp/member),member)
         shutil.copyfile(temp/name,out/name)

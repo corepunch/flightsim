@@ -1,4 +1,7 @@
-# Harbor District character art guide
+# Harbor District procedural character art
+
+This guide covers the earlier procedural cast. For the shipped P2 meshes,
+see [Harbor District characters](../../CHARACTERS.md).
 
 Build the silhouette first, then paint the few features that still read when
 the character is about 160 pixels tall. This guide covers the player model,
@@ -225,29 +228,9 @@ running, jumping and driving retain their existing animation tracks.
 
 ## Bake and verify
 
-Run from the repository root with Python 3.10 or later, NumPy, Pillow,
-Apple’s `usdcat` and `usdzip`. Set `bvh` to the directory containing the
-canonical `idle-male.bvh`. The mesh command rewrites all four appearance
-packages and leaves the motion bank intact. For a player-only change,
-cook to a staging directory and copy only the player package and UV guide.
-
-```sh
-game=games/harbor-district
-bvh=/path/to/canonical-bvh
-stage=$(mktemp -d)
-python3 "$game/tests/check-head-mesh.py"
-python3 "$game/tools/characters/cook-mixamo-cast.py" --meshes-only "$bvh" "$stage"
-python3 "$game/tools/characters/uv_guide.py" "$bvh/idle-male.bvh" "$stage/uv"
-```
-
-Inspect the staged output before replacing existing work. For a
-player-only update, install and check the package with the shipped cast.
-
-```sh
-cp "$stage/player.usdz" "$game/data/people/player.usdz"
-cp "$stage/uv/player-uv-guide.png" "$game/art/character-portraits/uv/player-uv-guide.png"
-python3 "$game/tests/check-mixamo-package.py"
-```
+The procedural head check is `games/harbor-district/tests/check-head-mesh.py`.
+Use the [P2 cooker and validation instructions](../../CHARACTERS.md#cook-and-test)
+for the current game.
 
 For a requested visual review, use
 `games/harbor-district/tests/check-people-render.sh /path/to/review-directory`.
