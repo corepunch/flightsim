@@ -14,15 +14,17 @@ from prop_plant import dewar, turbine
 from prop_salvage import cradle, tug
 from prop_terminal import terminal, workstation
 from prop_valve import valve
+from prop_landmarks import accelerator, siphon
+from prop_wreck import wreck
 
 MODELS={f.__name__:f for f in (console, freight, winch, dewar, turbine, cradle, tug,
-                               terminal, workstation, valve)}
+                               terminal, workstation, valve, accelerator, siphon, wreck)}
 PAINT={
     "rubber":0x303036, "iron":0x49505A, "steel":0x87959A, "silver":0xD6E4E2,
     "ivory":0xF5E8CC, "ochre":0xF2A832, "orange":0xEB6229, "red":0xBA3020,
     "petrol":0x315466, "teal":0x379F9C, "glass":0x133543, "black":0x141C26,
     "cyan":0x50F9FF, "amber":0xFF9414, "white":0xFFF9E5, "stripe":0xFFC34C, "vent":0x849098,
-    "scope":0x67FFDF,
+    "scope":0x67FFDF, "oxblood":0x961935, "scarlet":0xF23443, "coral":0xFF7662,
 }
 LENSES={"cyan","amber","white","scope"}
 VERTEX=struct.Struct("<11f")  # position, normal, UV, linear RGB
@@ -109,7 +111,8 @@ def paint_atlas(path):
 
 def finish_uv(material,coords):
     # Reuse a complete detail tile on each facet, including tapered loft caps.
-    tile=1 if material=="stripe" else 2 if material=="vent" else 3 if material in LENSES|{"glass","black"} else 0
+    smooth=LENSES|{"glass","black","scarlet","oxblood","coral"}
+    tile=1 if material=="stripe" else 2 if material=="vent" else 3 if material in smooth else 0
     u,v=zip(*coords)
     du,dv=max(u)-min(u),max(v)-min(v)
     left,top=128*(tile%2)+3,128*(tile//2)+3

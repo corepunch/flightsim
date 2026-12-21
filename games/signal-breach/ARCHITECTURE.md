@@ -73,6 +73,10 @@ model through both switchbacks. For equipment on a casing or compressor,
 add `fittings` to the host. Each `mount` specifies the X and Z offsets from
 the host centre followed by width and depth in metres. The fitting starts
 at the casing or cylinder cap and shares the host's collision box.
+The [ruptured siphon and salvaged accelerator](tools/prop_landmarks.py)
+fill the north and south switchback mounts. The [fallen walker](tools/prop_wreck.py)
+rests on the starboard recovery jaw. Their original cover heights still
+determine which positions block sight.
 The baker samples the room lights at each
 vertex and packs linear RGB, normals and one set of UVs into spatial batches.
 All props share a 256 × 256 detail texture. Inset hulls cast shadows on the

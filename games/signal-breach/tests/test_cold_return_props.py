@@ -13,6 +13,16 @@ from enemy_mesh import cross, dot, sub, unit
 
 
 class ColdReturnProps(unittest.TestCase):
+    def test_landmarks_span_multiple_cells_on_their_own_mounts(self):
+        deck=cold_return.load()
+        pieces={p["model"]:p for p in deck["props"]}
+        for name,minimum in (("siphon",5.8),("accelerator",8.8),("wreck",6.3)):
+            with self.subTest(model=name):
+                points=[v for _,face,_,_ in props.placed_faces(deck,pieces[name]) for v in face]
+                x,_,z=zip(*points)
+                self.assertGreater(max(max(x)-min(x),max(z)-min(z)),minimum)
+                self.assertGreater(min(max(x)-min(x),max(z)-min(z)),2)
+
     def test_mounted_controls_stay_on_their_hosts(self):
         deck=cold_return.load()
         fittings=[p for p in deck["props"] if "mount" in p]
