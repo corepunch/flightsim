@@ -11,6 +11,102 @@ the height, motion set and player actions, so keep them stable.
 | woman | Local.glb | 1,848 | 1.67 m | Female |
 | local | TowDriver.glb | 1,966 | 1.74 m | Male |
 
+## Tripo P2 workflow
+
+Use **one front image per character** for the geometry. Tripo Studio made
+the base meshes. The faces, hair, lettering and garment seams in the game
+come from a separate 2K texture bake. Harbor supplies the skeleton. If you
+already have the four finished GLBs, skip to [Cook and test](#cook-and-test).
+
+### Draw the reference
+
+Make a 1024 × 1536 portrait PNG. Give the character nearly the full height
+of the frame, with a narrow white margin above the hair and below the soles.
+Keep the camera level and the face looking straight ahead. Check for daylight
+between each hand and thigh, between sleeves and ribs, and between shoes.
+Overlaps in this view can become welded surfaces in the mesh.
+
+Use this reconstructed prompt for the concept artist or image generator.
+Substitute a specific build, face, outfit and palette in the first sentence.
+
+> Draw one original adult harbor district [role] with [defining features].
+> Full body, straight front view, neutral expression, relaxed A-pose, straight
+> elbows, open hands with visible thumbs, feet shoulder-width apart. Give the
+> figure believable adult proportions and a distinctive silhouette like an
+> early-2000s urban action game. Define the brow, eye sockets, nose, jaw,
+> hair mass, cuffs and shoes with clear planes. Paint the eyes, hair strands,
+> fabric grain, wear and stitching in color. Soft even light, white background.
+> Keep both hands and the entire shoes visible. Omit props, cast shadows,
+> labels, inset portraits and additional views.
+
+For the mechanic, use close-cropped dark hair, a narrow moustache, an open
+navy work shirt with a cream and orange stripe, a light undershirt, black
+work trousers and worn trainers. The stripe helps check shoulder alignment.
+For the courier, keep the yellow jersey's **27** legible on both sides.
+
+### Generate the mesh in Studio
+
+1. In [Tripo Studio](https://studio.tripo3d.ai/workspace/generate), open
+   **Model → Smart Mesh**. Choose **P2.0** and upload the individual front PNG.
+2. Open **Topology → Quad**. For a first trial, set **Polycount** near
+   **1,000** in quad mode. This is a starting estimate from the exports.
+   The saved jobs did not expose the original slider value.
+3. Use **Private** and **one generation**. Check the quoted cost before
+   generating. Export the untextured **FBX** with its original face layout.
+   Keep the source image, job ID, settings and FBX together outside the app.
+4. Inspect the wireframe and count triangles before committing to the bake.
+   Aim for **1,500–2,000 triangles after repair**. Count each quad twice and
+   each triangle once. For an n-sided face, count n − 2. A second generation
+   can produce different topology even with the same reference.
+
+| Appearance | FBX quads | FBX triangles | Triangulated total | Game triangles |
+| --- | ---: | ---: | ---: | ---: |
+| player | 786 | 262 | 1,834 | 1,782 |
+| street | 792 | 422 | 2,006 | 2,000 |
+| woman | 756 | 381 | 1,893 | 1,848 |
+| local | 846 | 268 | 1,960 | 1,966 |
+
+Keep edges around the eyes, lips, jaw, shoulder caps, elbows and knees.
+Remove hidden caps and bridge matching open loops before reducing broad
+panels. The mechanic needed the shirt, arms and trousers joined. The courier
+needed three short edge collapses. Closing holes on the tow driver added
+six triangles. Check for one closed body, consistent winding and no
+self-intersections in the bind pose.
+
+### Bake the detail locally
+
+The following steps describe the separate art pass that produced the input
+GLBs. The repository cooker starts **after** this pass.
+
+1. Draw a matching 1024 × 1536 rear view from the approved front. Preserve
+   the pose, proportions, hem heights and shoe positions. Keep asymmetrical
+   details on the same anatomical side. Draw a close profile of the head
+   and a second profile when the haircut differs across sides.
+2. Unwrap the repaired mesh. For this cast the initial projection used a
+   62° angle limit. Fix inverted or collapsed UV triangles. Scale islands
+   for the top 15% of the body by **1.72× in each UV axis** before repacking.
+   Pack the atlas with a **0.0032** fractional margin. This gives the face
+   more texture space without adding geometry.
+3. Project the front and rear onto their respective visible surfaces. Align
+   crown, eyes, chin, belt and soles before blending at the sides. Sample
+   the eyes, brows and mouth from the front. Fade into the profile across
+   the cheek and use the profile alone for the exposed ear.
+4. Check both profiles and a three-quarter view. The woman's temple streak
+   came from overlapping projections. Mask the front ear out, use the
+   separate hair view on the covered side and mask the underside of the
+   chin from the face. Trace the neckline and armhole trim on the surface.
+   Keep the hand projection off the denim.
+5. Grow edge colors into empty texels only. The final pass used 28 dilation
+   steps and a **2048 × 2048 sRGB JPEG** at quality **0.955**. Embed that
+   single atlas in a Y-up GLB with one untransformed mesh node, one triangle
+   primitive and non-interleaved position and UV buffers. Leave it in A-pose.
+
+For a new generation, remeasure the landmarks in
+[p2_cast.py](tools/characters/p2_cast.py) and record the actual approved
+triangle totals in [the package test](tests/check-mixamo-package.py).
+Check for skin pulling at the collar and clipping between sleeves and torso
+in idle, walk and run. A passing package test cannot catch every contact.
+
 ## Modeling checklist
 
 - Keep the four textured GLBs outside the app. Each contains one Y-up
