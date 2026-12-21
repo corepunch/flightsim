@@ -199,6 +199,15 @@ void RaceLayoutTVView(UIView *content, UIView *host) {
     [super viewDidLayoutSubviews];
     RaceLayoutTVView(self.screen, self.view);
 }
+- (void)showCredits {
+    if (self.presentedViewController) return;
+    NSString *balance = [NSString stringWithFormat:@"%@ CREDITS", EconomyCredits(Profile.shared.credits)];
+    UIAlertController *info = [UIAlertController alertControllerWithTitle:balance
+        message:@"Finish races to earn credits. Spend them on cars in the Shop or upgrades in the Garage."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [info addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:info animated:YES completion:nil];
+}
 - (NSArray<id<UIFocusEnvironment>> *)preferredFocusEnvironments {
     UIButton *button = self.defaultActionButton;
     return button ? @[button] : [super preferredFocusEnvironments];
@@ -278,6 +287,10 @@ void RaceLayoutTVView(UIView *content, UIView *host) {
         self.layer.borderColor = [UI.amber colorWithAlphaComponent:0.35].CGColor;
         UIView *disc = [UIView new];
         disc.translatesAutoresizingMaskIntoConstraints = NO;
+#if TARGET_OS_TV
+        disc.userInteractionEnabled = NO;
+        self.accessibilityHint = @"Shows how to earn and spend credits";
+#endif
         disc.backgroundColor = UI.amber;
         disc.layer.cornerRadius = 11;
         UILabel *coin = [UI label:@"₵"

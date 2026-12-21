@@ -279,6 +279,9 @@ static CGRect TreeFrame(ScreenRect r) {
                 [self addSubview:b];
             } else if (n.kind == ScreenNodeReadout) {
                 CreditsPill *p = [CreditsPill new];
+#if TARGET_OS_TV
+                [p addTarget:self action:@selector(creditsTapped) forControlEvents:RacePrimaryAction];
+#endif
                 _pills[key] = p;
                 [self addSubview:p];
             } else if (n.kind == ScreenNodeView || n.kind == ScreenNodeMenu) {
@@ -302,6 +305,41 @@ static CGRect TreeFrame(ScreenRect r) {
     }
     return self;
 }
+#if TARGET_OS_TV
+- (void)creditsTapped {
+    [self.delegate showCredits];
+}
+- (void)connectMenu:(NSString *)identifier toToolbarAction:(NSString *)action {
+    UIView *column = nil;
+    ToolbarButton *button = nil;
+    for (NSUInteger i = 0; i < _tree.count; i++) {
+        ScreenTreeNode *node = _tree[i];
+        if (node.kind == ScreenNodeMenu && [node.identifier isEqualToString:identifier])
+            column = _containers[@(i)];
+        if (node.kind == ScreenNodeButton && [node.action isEqualToString:action])
+            button = _buttons[@(i)];
+    }
+    if (!column || !button) return;
+    // The title is above the menu and the showroom is below the toolbar actions.
+    // Bridge these empty focus regions without intercepting Select or horizontal moves.
+    UIFocusGuide *up = [UIFocusGuide new], *down = [UIFocusGuide new];
+    [self addLayoutGuide:up];
+    [self addLayoutGuide:down];
+    up.preferredFocusEnvironments = @[ button ];
+    // The container survives menu button replacement when Race becomes Continue.
+    down.preferredFocusEnvironments = @[ column ];
+    [NSLayoutConstraint activateConstraints:@[
+        [up.leftAnchor constraintEqualToAnchor:column.leftAnchor],
+        [up.rightAnchor constraintEqualToAnchor:column.rightAnchor],
+        [up.topAnchor constraintEqualToAnchor:_plate.topAnchor],
+        [up.bottomAnchor constraintEqualToAnchor:_plate.bottomAnchor],
+        [down.leftAnchor constraintEqualToAnchor:column.rightAnchor],
+        [down.rightAnchor constraintEqualToAnchor:self.rightAnchor],
+        [down.topAnchor constraintEqualToAnchor:column.topAnchor],
+        [down.heightAnchor constraintEqualToConstant:ScreenMenuRowHeight]
+    ]];
+}
+#endif
 - (UIButton *)primaryButton {
     for (NSUInteger i = 0; i < _tree.count; i++) {
         ToolbarButton *b = _buttons[@(i)];

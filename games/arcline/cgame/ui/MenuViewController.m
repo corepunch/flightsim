@@ -82,6 +82,9 @@
     [self show:@"home"
         values:@{@"destinations" : self.destinations, @"selected" : @0}
          views:@{@"showroom" : preview}];
+#if TARGET_OS_TV
+    [self.screen connectMenu:@"destinations" toToolbarAction:@"settings"];
+#endif
 }
 - (NSArray<ScreenMenuItem *> *)destinations {
     return @[
