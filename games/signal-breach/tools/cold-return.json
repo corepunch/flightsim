@@ -48,7 +48,6 @@
     "workLamp": "andromeda-lamp/work",
     "exitLamp": "andromeda-lamp/exit",
     "rib": "masonry/basalt",
-    "tread": "masonry/paving",
     "conduit": "industrial/skirting",
     "orange": "industrial/ochre"
   },
@@ -70,31 +69,53 @@
   ],
   "turnFloors": ["intakeFloor", "recoveryFloor"],
   "sectors": [
-    {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-3.4, -3.0], [0, -4.8], [9.8, -2]], "sign": "airlock", "signSize": [3.4, 0.65]},
+    {"name": "Pressure lock", "gate": [-8.5, -2.5, -8], "spawns": [[-3.4, -3.0], [0, -4.8], [-8, -19.5]], "sign": "airlock", "signSize": [3.4, 0.65]},
     {"name": "Intake manifold", "gate": [2.5, 8.5, -32], "spawns": [[3.23, -29.86], [7.28, -29.86], [3.95, -36.2]], "sign": "intake", "signSize": [3.8, 0.72], "signAt": [-2.8, 2.64, -14.31]},
-    {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.35, -47.78], [-3.35, -47.95], [8.15, -47.78]], "sign": "core", "signSize": [3.7, 0.72]},
-    {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-8.5, -68], [0, -70.5], [8.99, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
+    {"name": "Heat exchanger", "gate": [-8, -2, -51], "spawns": [[-8.35, -47.78], [-3.35, -47.95], [-3.4, -54.7]], "sign": "core", "signSize": [3.7, 0.72]},
+    {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-3.5, -57.85], [0, -70.5], [8.99, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
   ],
   "blocks": [
-    {"name": "intake separator", "rect": [-5, -23, -1, -15], "height": 1.55},
+    {"name": "intake separator", "rect": [-5, -23, -1, -15], "height": 1.55,
+     "fittings": [{"model": "valve", "mount": [0, -3.04, 2.18, 1.32], "height": 0.85, "quarterTurns": 2}, {"model": "terminal", "mount": [0, 3.05, 1.81, 1.21], "height": 0.93}]},
     {"name": "bypass elbow casing", "rect": [3.95, -24.4, 9.2, -22.75], "height": 1.05},
-    {"name": "rejoin cover", "rect": [-2.4, -28.0, -0.2, -26.95], "height": 0.85},
-    {"name": "warm baffle north", "rect": [2.84, -16.54, 4.15, -15.12], "height": 0.78, "accent": true},
-    {"name": "warm baffle south", "rect": [-0.95, -22.05, 0.51, -20.64], "height": 0.82, "accent": true},
+    {"name": "rejoin cover", "rect": [-2.4, -28.0, -0.2, -26.95], "height": 0.85, "prop": "freight", "quarterTurns": 0},
+    {"name": "warm baffle north", "rect": [2.84, -16.54, 4.15, -15.12], "height": 0.78, "accent": true, "prop": "turbine", "quarterTurns": 0},
+    {"name": "warm baffle south", "rect": [-0.95, -22.05, 0.51, -20.64], "height": 0.82, "accent": true, "prop": "turbine", "quarterTurns": 2},
     {"name": "strainer housing", "rect": [5.4, -21.5, 8.5, -17.5], "height": 0.85},
     {"name": "reactor compression stack", "rect": [0.75, -43.85, 4.75, -39.85], "height": 3.85, "reactor": true},
-    {"name": "surge cabinet", "rect": [-9, -42, -6.5, -39], "height": 0.85},
-    {"name": "port cradle jaw", "rect": [-9.5, -64.5, -7, -58], "height": 1.45},
+    {"name": "surge cabinet", "rect": [-9, -42, -6.5, -39], "height": 0.85, "prop": "winch", "quarterTurns": 2},
+    {"name": "port cradle jaw", "rect": [-9.5, -64.5, -7, -58], "height": 1.45,
+     "fittings": [{"model": "terminal", "mount": [0, 2.51, 1.66, 1.11], "height": 0.84}]},
     {"name": "starboard cradle jaw", "rect": [5, -64.5, 7.5, -58], "height": 1.1}
   ],
   "islands": [
-    {"name": "Pressure twin scrubbers", "kind": "compressor", "rect": [-9.55, -4.9, -5.45, -1.45], "warm": false, "watts": 98},
+    {"name": "Airlock blast stop", "kind": "barrier", "rect": [-2.53, 3.8, -1.55, 5.25], "prop": "valve", "quarterTurns": 1},
+    {"name": "Airlock freight stop", "kind": "barrier", "rect": [1.55, 0.73, 2.52, 2.18], "prop": "terminal", "quarterTurns": -1},
+    {"name": "Pressure deflector", "kind": "barrier", "rect": [-1.94, -3.47, 0.38, -2.46], "prop": "tug", "quarterTurns": 2},
+    {"name": "Pressure twin scrubbers", "kind": "compressor", "rect": [-9.55, -4.9, -5.45, -1.45], "warm": false, "watts": 98,
+     "fittings": [{"model": "valve", "mount": [0, 0.245, 1.86, 1.12], "height": 0.78}]},
     {"name": "Freight battery pallet", "kind": "pallet", "rect": [4.25, -4.9, 8.5, -2.95], "warm": true, "watts": 86},
     {"name": "Intake filter bank", "kind": "rack", "rect": [-9.9, -28.0, -6.1, -26.85], "warm": true, "watts": 94},
-    {"name": "Recovery transfer pumps", "kind": "compressor", "rect": [4.0, -70.1, 7.7, -66.65], "warm": false, "watts": 100}
+    {"name": "Intake loading stop", "kind": "barrier", "rect": [5.36, -14.5, 8.48, -12.63], "prop": "tug", "quarterTurns": 0},
+    {"name": "Bridge entry shield", "kind": "barrier", "rect": [-4.53, -42.48, -3.15, -41.1], "prop": "terminal", "quarterTurns": 0},
+    {"name": "Bridge exit shield", "kind": "barrier", "rect": [0.55, -45.42, 1.44, -44.04], "prop": "valve", "quarterTurns": 1},
+    {"name": "Recovery lane divider", "kind": "barrier", "rect": [0.48, -59.61, 3.22, -58.12], "prop": "cradle", "quarterTurns": 2},
+    {"name": "Cradle control cabinet", "kind": "cabinet", "rect": [-4.72, -63.82, -2.78, -61.32], "prop": "workstation", "quarterTurns": 1},
+    {"name": "Lift approach stop", "kind": "barrier", "rect": [-1.72, -67.64, 1.13, -66.34], "prop": "cradle", "quarterTurns": 0},
+    {"name": "Lift relay cabinet", "kind": "cabinet", "rect": [-7.46, -70.17, -5.31, -68.05], "prop": "dewar", "quarterTurns": 2},
+    {"name": "Recovery transfer pumps", "kind": "compressor", "rect": [4.0, -70.1, 7.7, -66.65], "warm": false, "watts": 100,
+     "fittings": [{"model": "valve", "mount": [0, 0.245, 1.86, 1.12], "height": 0.78}]}
   ],
   "turnIslands": [
+    {"name": "North turn inlet shield", "turn": 0, "kind": "barrier", "rect": [-7.28, -34.93, -4.95, -32.72], "prop": "turbine", "quarterTurns": 2},
+    {"name": "North turn cargo stop", "turn": 0, "kind": "barrier", "rect": [-1.52, -31.97, 0.64, -29.22], "prop": "freight", "quarterTurns": 1},
     {"name": "North turn power isolation bank", "turn": 0, "kind": "rack", "rect": [3.75, -36.27, 9.75, -33.75], "modules": [-1.4, 1.4], "warm": true, "watts": 90},
+    {"name": "North turn breaker cabinet", "turn": 0, "kind": "cabinet", "rect": [12.9, -31.78, 14.7, -29.22], "prop": "workstation", "quarterTurns": 1},
+    {"name": "North turn manifold stop", "turn": 0, "kind": "barrier", "rect": [18.73, -35.13, 20.56, -32.65], "prop": "dewar", "quarterTurns": -1},
+    {"name": "South turn inlet shield", "turn": 1, "kind": "barrier", "rect": [34.01, 3.79, 36.03, 5.89], "prop": "winch", "quarterTurns": 0},
+    {"name": "South turn breaker cabinet", "turn": 1, "kind": "cabinet", "rect": [39.45, -0.31, 41.65, 2.32], "prop": "console", "quarterTurns": 2},
+    {"name": "South turn freight stop", "turn": 1, "kind": "barrier", "rect": [53.53, -0.42, 55.57, 0.96], "prop": "freight", "quarterTurns": 0},
+    {"name": "South turn outlet shield", "turn": 1, "kind": "barrier", "rect": [60.13, 3.64, 62.82, 5.64], "prop": "cradle", "quarterTurns": 0},
     {"name": "South turn emergency freight batteries", "turn": 1, "kind": "pallet", "rect": [47.25, 3.75, 56.25, 6.73], "modules": [-2.08, 2.08], "side": -1, "warm": false, "watts": 88}
   ],
   "grates": [

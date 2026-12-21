@@ -1,7 +1,7 @@
 # Tactics squad armor
 
 The red Foundry corporal and a green Mantis marine deploy with Bulwark and
-Relay on Cold Return or Riptide and Warden on Relay 07. The [approved source
+Relay on Cold Return. The [approved source
 suits](../art/marines) retain their 15-joint study rigs. The importer fits
 each shell to the common 65-joint Mixamo bind, keeping the original
 1,336 or 1,352 triangles, UVs and embedded 256 × 256 diffuse atlas.

@@ -58,6 +58,13 @@ def folded(plan, level):
     deck=plan["deck"]
     # Fold all existing floor, walls, machines, light fixtures and contact boxes.
     level["art"]=[scene_row(a) for a in level["art"]]
+    for prop in level["props"]:
+        box=level["solids"][prop["solid"]]
+        if leg((box[2]+box[5])/2)==1:
+            prop["turns"]+=2
+            if "mount" in prop:
+                x,z,w,d=prop["mount"]
+                prop["mount"]=[-x,-z,w,d]
     level["solids"]=[cube(r,leg((r[2]+r[5])/2)) for r in level["solids"]]
     slices=[rect(r,leg((r[1]+r[3])/2)) for r in deck]
     level["deck"]=[rect(r,leg((r[1]+r[3])/2)) for r in level["deck"]]

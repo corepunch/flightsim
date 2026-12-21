@@ -75,10 +75,15 @@ static SCNMaterial *BadgeAtlas(void) {
     int _remaining[MaxBadges], _count;
 }
 
-- (void)showMoves:(const BreachTactics *)game unit:(int)unit {
+- (void)showMoves:(const BreachTactics *)game unit:(int)unit fog:(const BreachTacticsFog *)fog {
     BreachTacticsCell cells[MaxBadges];
-    _count=BreachTacticsReachable(game,unit,cells,_remaining,MaxBadges);
-    for (int i=0;i<_count;i++) _centers[i]=BreachBoardCenter(game->map,cells[i],.19f);
+    const int count=BreachTacticsReachable(game,unit,cells,_remaining,MaxBadges);
+    _count=0;
+    for (int i=0;i<count;i++) {
+        if (BreachTacticsVisibility(fog,game->map,cells[i])!=BreachVisible) continue;
+        _centers[_count]=BreachBoardCenter(game->map,cells[i],.19f);
+        _remaining[_count++]=_remaining[i];
+    }
     [self rebuild];
 }
 

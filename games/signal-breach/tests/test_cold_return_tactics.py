@@ -89,6 +89,19 @@ class ColdReturnTactics(unittest.TestCase):
             c=min(range(self.width),key=lambda k:abs(self.point((k,0))[0]-x))
             self.assertEqual(self.tile((c,z))," ")
 
+    def test_each_turn_has_shelter_along_its_length(self):
+        # A full six-step advance along a landing should pass at least one
+        # low barrier or sight blocker inside the room, excluding hull walls.
+        for left,far,right,near in self.world["deck"][-2:]:
+            columns=[]
+            for x in range(self.width):
+                if not left+tactics.UNIT_RADIUS < self.point((x,0))[0] < right-tactics.UNIT_RADIUS:
+                    continue
+                columns.append(any(self.tile((x,z)) in "C#" for z in range(self.map["height"])
+                                   if far+tactics.UNIT_RADIUS < self.point((x,z))[1] < near-tactics.UNIT_RADIUS))
+            for start in range(len(columns)-5):
+                self.assertTrue(any(columns[start:start+6]), (left,far,start))
+
     def test_both_intake_arms_survive_the_grid(self):
         plan=json.loads(cold_return.PLAN.read_text())
         route=plan["bypass"]
@@ -144,8 +157,9 @@ class ColdReturnTactics(unittest.TestCase):
 
     def test_actual_spawn_sites_and_cover_survive_without_melee_teleports(self):
         m=self.map
-        self.assertEqual(len(m["units"]),8)
-        self.assertEqual([u[3] for u in m["units"]],[0]*4+[1]*4)
+        enemies=[u[:3] for u in m["units"] if u[3]]
+        self.assertEqual(enemies,[c for group in m["encounters"] for c in group])
+        self.assertEqual(len({tuple(u[:3]) for u in m["units"]}),16)
         reached=self.reachable()
         self.assertTrue(all(tuple(u[:2]) in reached for u in m["units"]))
         self.assertTrue(all(tuple(u[:2]) in reached for group in m["encounters"] for u in group))
@@ -155,7 +169,7 @@ class ColdReturnTactics(unittest.TestCase):
         for group,g in zip(m["encounters"],self.world["route"]["gates"]):
             points=list(zip(g[5::2],g[6::2]))
             self.assertTrue(all(min(math.dist(self.point(c),p) for c in group)<=tactics.CELL for p in points))
-        self.assertGreater(m["tiles"].count("C"),20)
+        self.assertGreater(m["tiles"].count("C"),100)
         self.assertGreater(len(reached),500)
         self.assertEqual(tactics.compile_grid(self.world),m)  # deterministic stage bytes
         for mask in ("edges","sightEdges"):

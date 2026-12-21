@@ -91,7 +91,7 @@ def formation(arrival, exit_, connected, points, edges, width, deck, solid, size
     raise ValueError("Tactics squad does not fit in the authored arrival room")
 
 
-def compile_grid(level, squad_size=1+len(ESCORT), enemies_per_gate=1):
+def compile_grid(level, squad_size=1+len(ESCORT), enemies_per_gate=None):
     """Export one finite board entirely from one expanded world-space deck."""
     deck=level["deck"]
     if not deck:

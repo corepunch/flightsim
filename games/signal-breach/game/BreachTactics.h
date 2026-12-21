@@ -10,7 +10,7 @@ enum {
     BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 64, BreachTacticsMaxLevels = 2,
     BreachTacticsMaxPath = BreachTacticsMaxWidth * BreachTacticsMaxHeight * BreachTacticsMaxLevels,
     BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16, BreachTacticsMaxAP = 6, BreachTacticsAttackCost = 2,
-    BreachTacticsMaxHP = 5, BreachTacticsRange = 5, BreachTacticsEnemyAP = 4,
+    BreachTacticsMaxHP = 5, BreachTacticsEnemyAP = 4,
 };
 
 extern const float BreachTacticsCellMeters, BreachTacticsLevelMeters;
@@ -78,6 +78,20 @@ static inline int BreachTacticsAPAfterMove(const BreachTactics *game, int unitIn
 }
 bool BreachTacticsMove(BreachTactics *game, int unitIndex, BreachTacticsCell destination);
 bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to);
+
+// MARK: - Squad visibility
+
+enum { BreachUnseen, BreachExplored, BreachVisible, BreachFogSamples = 4 };
+typedef struct { uint8_t cells[BreachTacticsMaxPath]; } BreachTacticsFog;
+
+// Start with an empty fog on retry. Only living marines contribute sight.
+void BreachTacticsUpdateFog(BreachTacticsFog *fog, const BreachTactics *game);
+int BreachTacticsVisibility(const BreachTacticsFog *fog, const BreachTacticsMap *map, BreachTacticsCell cell);
+// One byte per sample, in deck row order, with soft edges between tiles.
+void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *map, int level, uint8_t *pixels);
+
+// MARK: - Combat
+
 bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int targetIndex);
 // For a legal shot, preview its accuracy in percent and damage on a hit.
 int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to);

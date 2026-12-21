@@ -62,10 +62,15 @@ static inline bool BreachFootstepAdvance(float *phase,float walkingSeconds,float
     return true;
 }
 
+static const float BreachZoomDefault=1.65f;
+static const float BreachZoomClosest=1.135f;
+static const float BreachZoomFarthest=1.815f;
+
 static inline float BreachZoomDistanceScale(float current,float pinchLog) {
     if (!isfinite(pinchLog)) return current;
     // Spreading fingers zooms in. Clamp each event to accommodate a coalesced gesture.
-    return fminf(1.65f,fmaxf(.62f,current*expf(-fminf(1,fmaxf(-1,pinchLog)))));
+    float distance=current*expf(-fminf(1,fmaxf(-1,pinchLog)));
+    return fminf(BreachZoomFarthest,fmaxf(BreachZoomClosest,distance));
 }
 
 static inline float BreachOrbitYaw(float yaw,float clockwiseRadians) {

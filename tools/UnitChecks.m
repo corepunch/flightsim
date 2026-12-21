@@ -14,8 +14,6 @@
 #import "shop-core/ShopCore.h"
 #import "Collision.h"
 #import "BSP.h"
-#import "../games/signal-breach/cgame/BreachBoard.h"
-#import "../games/signal-breach/game/BreachRoute.h"
 #import "../sources/render/SkyPanorama.h"
 #import "App.h"
 
@@ -63,39 +61,6 @@ static void CheckHUDInterpreter(void) {
     CHECK(!FlightHUDCompile(@"unknown", &custom));
     CHECK(!FlightHUDCompile(@"score 0 1 score 1 0", &custom));
     CHECK(!FlightHUDCompile([@"score 0 1" stringByPaddingToLength:1025 withString:@" " startingAtIndex:0], &custom));
-}
-
-static void CheckDepotBSP(BSPWorld *world, NSData *file) {
-    BOOL foundArchTop=NO;
-    for (SCNNode *node in world.node.childNodes) {
-        if (![node.name.lastPathComponent isEqual:@"ochre"]) continue;
-        SCNGeometrySource *positions=[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-        SCNGeometrySource *normals=[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
-        for (NSInteger i=0;i<positions.vectorCount;i++) {
-            const float *position=(const void *)((const uint8_t *)positions.data.bytes+positions.dataOffset+i*positions.dataStride);
-            // The top face of the Spillway arch peaks above its braces at the bridge midpoint.
-            if (fabsf(position[0]+5)>.15f || fabsf(position[2]-3)>.35f || position[1]<3.18f) continue;
-            const float *normal=(const void *)((const uint8_t *)normals.data.bytes+normals.dataOffset+i*normals.dataStride);
-            foundArchTop=YES;
-            CHECK(normal[1]>.9f);
-        }
-    }
-    CHECK(foundArchTop);
-
-    BSPQuake3Collision *collision=[[BSPQuake3Collision alloc] initWithFile:file scale:32];
-    CHECK(collision);
-    if (!collision) return;
-    const uint32_t movement=BSPContentsSolid|BSPContentsPlayerClip;
-    const simd_float3 radius={.48f,0,.48f};
-    const simd_float3 north={0,.18f,7}, south={0,.18f,-1.5f}, canal={8,.18f,3};
-    CHECK(![collision traceFrom:north to:south mins:-radius maxs:radius contents:movement].hit);
-    CHECK([collision traceFrom:canal to:canal mins:-radius maxs:radius contents:movement].startSolid);
-    CHECK(![collision traceFrom:canal to:canal mins:0 maxs:0 contents:BSPContentsSolid].hit);
-    BSPCollisionTrace cover=[collision traceFrom:(simd_float3){-8,.18f,11.5f}
-                                              to:(simd_float3){-8,.18f,7.5f}
-                                            mins:0 maxs:0 contents:BSPContentsSolid];
-    CHECK(cover.hit && !cover.startSolid && cover.normal.z>.99f);
-    CHECK(NEAR(cover.fraction,.1875f,.001f));
 }
 
 // A provider can be substituted without a BSP dependency at the call site.
@@ -147,7 +112,7 @@ static void CheckWorldLoader(void) {
     // Check the real plugin via the same interface, including its purpose mapping.
     BSPRegister(registry);
     loader = [registry providerWithIdentifier:@"corepunch.bsp" interface:loaderInterface version:PluginInterfaceV1 error:&error];
-    NSURL *url = [NSURL fileURLWithPath:@"games/signal-breach/environment/depot.bsp"];
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"fixture" withExtension:@"bsp"];
     asset = [loader loadWorldAtURL:url unitsPerMeter:32 error:&error];
     CHECK(asset && !error);
     id<WorldRenderer> renderer = [asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
@@ -155,39 +120,13 @@ static void CheckWorldLoader(void) {
         return [name.lastPathComponent isEqual:@"paving"] ? [SCNMaterial material] : nil;
     } error:&error];
     CHECK(renderer.node.childNodes.count > 0 && !error);
-    BreachBoardStorage storage;
-    BreachTacticsMap board;
-    BreachTactics game;
-    BOOL ready = BreachBoardMake(&board, &storage, asset.collision) && BreachTacticsInit(&game, &board);
-    CHECK(ready);
-    if (ready) {
-        CHECK(board.destinationCount == BreachSectorCount);
-        int squad = 0;
-        for (int i = 0; i < game.unitCount; i++) {
-            if (game.units[i].enemy) continue;
-            squad++;
-            BreachTacticsCell start = game.units[i].cell;
-            BOOL canMove = NO;
-            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
-                BreachTacticsCell next = {start.x + dx, start.z + dz, start.level};
-                if (BreachTacticsPath(&game, i, next, NULL) == 1) canMove = YES;
-            }
-            CHECK(canMove);
-        }
-        CHECK(squad == 4 && game.unitCount == squad + BreachSectorCount * BreachSectorSpawnCount);
-        // Trace the route without the other units occupying the deck.
-        game.unitCount = 1;
-        game.units[0] = board.starts[board.corporal];
-        game.units[0].ap = board.width * board.height;
-        for (int i = 0; i < board.destinationCount; i++) {
-            CHECK(BreachTacticsPath(&game, 0, board.destinations[i], NULL) > 0);
-            game.units[0].cell = board.destinations[i];
-        }
-    }
-    const simd_float3 canal = {8,.18f,3};
-    const simd_float3 extent = {.48f,0,.48f};
-    CHECK([asset.collision traceFrom:canal to:canal mins:-extent maxs:extent purpose:WorldTraceMovement].startSolid);
-    CHECK(![asset.collision traceFrom:canal to:canal mins:0 maxs:0 purpose:WorldTraceSolid].hit);
+    const simd_float3 clip = {2,0,0}, extent = {.48f,0,.48f};
+    CHECK([asset.collision traceFrom:clip to:clip mins:-extent maxs:extent purpose:WorldTraceMovement].startSolid);
+    CHECK(![asset.collision traceFrom:clip to:clip mins:0 maxs:0 purpose:WorldTraceSolid].hit);
+    const simd_float3 start = {0,0,2}, end = {0,0,-2};
+    CHECK(![asset.collision traceFrom:start to:end mins:-extent maxs:extent purpose:WorldTraceMovement].hit);
+    WorldTrace wall = [asset.collision traceFrom:0 to:(simd_float3){-4,0,0} mins:0 maxs:0 purpose:WorldTraceSolid];
+    CHECK(wall.hit && !wall.startSolid && wall.normal.x>.99f && NEAR(wall.fraction,.25f,.001f));
 }
 
 static void CheckPluginSelection(void) {
@@ -208,18 +147,18 @@ static void CheckPluginSelection(void) {
     CHECK(FSURL(@"ui/screens", @"home", @"json") && FSURL(@"story", @"career", @"json"));
     CHECK(!FSURL(@"data/ships", @"wasp", @"json"));
     FSSetGame(@"SignalBreach");
-    CHECK([FSGameProviderIdentifier(@"world") isEqualToString:@"corepunch.bsp"]);
+    CHECK(!FSGameProviderIdentifier(@"world"));
     CHECK(!FSGameProviderIdentifier(@"space"));
     FSSetGame(game);
 }
 
 // A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
 static void CheckWorldRenderer(void) {
-    NSURL *url=[NSURL fileURLWithPath:@"games/signal-breach/environment/depot.bsp"];
+    NSURL *url=[NSBundle.mainBundle URLForResource:@"fixture" withExtension:@"bsp"];
     BSPTextureMaterial material=^SCNMaterial *(NSString *name, CGSize *size) {
         *size=CGSizeMake(256,256);
         NSString *surface=name.lastPathComponent;
-        return [surface isEqual:@"paving"] || [surface isEqual:@"ochre"] ? [SCNMaterial material] : nil;
+        return [surface isEqual:@"paving"] || [surface isEqual:@"curve"] ? [SCNMaterial material] : nil;
     };
     NSError *error=nil;
     NSData *file=[NSData dataWithContentsOfURL:url];
@@ -229,7 +168,20 @@ static void CheckWorldRenderer(void) {
     SCNGeometry *floorMesh=nil;
     for (SCNNode *child in world.node.childNodes)
         if ([child.name.lastPathComponent isEqual:@"paving"]) { floorMesh=child.geometry; break; }
-    if (quake3) CheckDepotBSP(world,file);
+    BOOL foundPeak=NO;
+    for (SCNNode *child in world.node.childNodes) {
+        if (![child.name.lastPathComponent isEqual:@"curve"]) continue;
+        SCNGeometrySource *positions=[child.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        SCNGeometrySource *normals=[child.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        for (NSInteger i=0;i<positions.vectorCount;i++) {
+            const float *position=(const void *)((const uint8_t *)positions.data.bytes+positions.dataOffset+i*positions.dataStride);
+            if (!NEAR(position[0],0,.001f) || !NEAR(position[1],1,.001f)) continue;
+            const float *normal=(const void *)((const uint8_t *)normals.data.bytes+normals.dataOffset+i*normals.dataStride);
+            foundPeak=YES;
+            CHECK(normal[1]>.99f);
+        }
+    }
+    CHECK(foundPeak);
     CHECK([floorMesh geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==(quake3?2:3));
     CHECK(floorMesh.firstMaterial.multiply.mappingChannel==1 && floorMesh.firstMaterial.multiply.contents);
     // Moving the texture origin by whole luxels changes diffuse UVs but leaves

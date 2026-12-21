@@ -1,7 +1,6 @@
 """Private study contracts, using synthetic tiles. Does not build or run the game."""
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -15,47 +14,41 @@ import andromeda_wip as kit
 
 
 class AndromedaWIP(unittest.TestCase):
-    def test_mac_requires_an_explicit_external_study_directory(self):
-        registration = (GAME/"game/SignalBreachRegister.m").read_text()
-        depot = (GAME/"cgame/BreachDepot.m").read_text()
-        self.assertIn('indexOfObject:@"--breach-study"',depot)
-        self.assertIn('index==NSNotFound || index+1>=args.count',depot)
-        self.assertIn('return DepotStudyRoot()!=nil',depot)
-        self.assertEqual(re.findall(r'NSClassFromString\(@"(.*?)"\)',registration),['BreachTacticsMode'])
-        self.assertIn('BreachEffectLight.m', (GAME/"tools/bake-depot.py").read_text())
-
-    def test_ios_study_requires_simulator_or_physical_development_variant(self):
-        source = (GAME/"cgame/BreachDepot.m").read_text()
+    def test_cold_return_is_the_only_deck(self):
+        manifest=json.loads((GAME/"game.json").read_text())
+        self.assertNotIn("bsp",manifest["packages"])
+        self.assertNotIn("world",manifest.get("providers",{}))
         mode=(GAME/"cgame/BreachTacticsMode.m").read_text()
-        self.assertIn('TARGET_OS_IOS && TARGET_OS_SIMULATOR',source)
-        self.assertIn('containsObject:@"--breach-study"',source)
+        self.assertIn("initWithColdReturnMap:&_map storage:&_storage",mode)
+        self.assertNotIn("WorldLoaderV1",mode)
+        depot=(GAME/"cgame/BreachDepot.m").read_text()
+        self.assertIn('indexOfObject:@"--breach-study"',depot)
+        self.assertIn('@"SignalBreach/Private/Andromeda-v1"',depot)
+        self.assertNotIn('@"textures"',depot)
+
+    def test_private_materials_stay_outside_the_app(self):
+        source=(GAME/"cgame/BreachDepot.m").read_text()
         self.assertIn('NSURLIsExcludedFromBackupKey',source)
         self.assertIn('appStoreReceiptURL',source)
         self.assertIn('NSLibraryDirectory',source)
         self.assertIn('objectForInfoDictionaryKey:@"ColdReturnDevelopment"',source)
         self.assertIn('embedded" withExtension:@"mobileprovision"',source)
-        self.assertRegex(mode,r'if \(BreachDepotStudyRequested\(\)\) \{\s+_depot=\[\[BreachDepot alloc\] initWithColdReturnMap:.*?;\s+\} else \{')
         self.assertIn('if (!study)',source)
         self.assertIn('NSApplicationSupportDirectory',source)
-        self.assertIn('DepotServiceSheet(study[@"industrial/service-panels"])',source)
-        self.assertIn('DepotImage(@"industrial/service-panels")',source)  # bundled BSP
         self.assertIn("discard_fragment()",(GAME/"cgame/BreachEffectLight.m").read_text())
         bundler=(ROOT/"tools/bundle-resources.sh").read_text()
         self.assertIn("--exclude '/art/'",bundler)
         ignored=kit.LOCAL/kit.STUDY/"materials.json"
         subprocess.run(["git","check-ignore","--quiet",str(ignored)],cwd=ROOT,check=True)
         self.assertFalse(subprocess.check_output(["git","ls-files","--",str(kit.LOCAL)],cwd=ROOT))
-        # Verify the full alias list against the actual in-game BSP material palette.
-        palette=re.search(r'DepotTiles\(void\)\s*\{\s*return\s*@\[(.*?)\];',source,re.S)
-        self.assertIsNotNone(palette, "the shared depot surface palette must be available")
-        tiles=palette[1]
-        aliases=set(re.findall(r'@"([^"]+)"',tiles))-{"liquids/coolant"}
-        aliases.update(k+"-emit" for k in list(aliases) if k.startswith("lights/"))
-        self.assertEqual(aliases,set(kit.files())-set(kit.DECKS)-set(kit.WALL_LAMPS)
-                         -{k+"-emit" for k in kit.WALL_LAMPS}-{kit.cold_return.floor_key(r) for r in kit.TRIMS})
+
+    def test_only_active_deck_materials_are_staged(self):
+        used={row[0] for row in kit.cold_return.load()["art"]}
+        used.update(role+"-emit" for role in list(used) if role.startswith(("lights/","andromeda-lamp/")))
+        self.assertEqual(used,set(kit.files())|{"industrial/service-panels"})
+        source=(GAME/"cgame/BreachDepot.m").read_text()
         self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
         self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
-        self.assertIn('[role hasPrefix:@"andromeda-floor/"]',source)
         self.assertIn('[role hasPrefix:@"andromeda-lamp/"]',source)
         self.assertIn('material.multiply.mappingChannel=1;',source)
         self.assertIn('material.lightingModelName=SCNLightingModelConstant;',source)
@@ -80,12 +73,20 @@ class AndromedaWIP(unittest.TestCase):
                     tile=tile.convert("RGBA"); tile.putalpha(255)
                     tile.paste((50,80,40,0),(0,0,4,8))
                 tile.save(p)
+            output.mkdir()
+            stale=output/"floors_retired.jpg"
+            stale.touch()
+            (output/"materials.json").write_text(json.dumps({"retired":stale.name}))
             count,roles=kit.stage(pack,output)
+            self.assertFalse(stale.exists())
             manifest=json.loads((output/"materials.json").read_text())
-            self.assertEqual(set(manifest),set(kit.files())|{"industrial/service-panels"})
+            self.assertEqual(set(manifest),set(kit.files())|{"industrial/service-panels","industrial/prop-detail"})
             self.assertEqual(roles,len(manifest))
             level=json.loads((output/"cold-return.json").read_text())
             self.assertEqual(level["schema"],2)
+            self.assertTrue(level["propMeshes"])
+            with Image.open(output/manifest["industrial/prop-detail"]) as detail:
+                self.assertEqual(detail.size,(256,256))
             self.assertEqual(level["tactics"],kit.compile_grid(kit.cold_return.load()))
             self.assertLess({row[0] for row in level["art"]},set(manifest))
             baked=level["radiosity"]

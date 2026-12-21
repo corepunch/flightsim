@@ -2,7 +2,7 @@
   "strings": {
     "tactics.title": "SIGNAL BREACH: TACTICS",
     "tactics.mission": "EXTRACT · KEEP RED CORPORAL ALIVE",
-    "tactics.missing": "The depot could not be loaded.",
+    "tactics.missing": "Cold Return could not be loaded.",
     "tactics.turn": "TURN %d   ·   ◆ %d/%d",
     "tactics.destination": "◆ %d/%d",
     "tactics.select": "Tap a squad member",
@@ -15,6 +15,7 @@
     "tactics.end": "End turn",
     "tactics.retry": "Retry",
     "tactics.unreachable": "No route with remaining AP",
-    "tactics.blocked": "Target out of reach, blocked, or no AP"
+    "tactics.fire_cost": "Need %d AP to fire",
+    "tactics.blocked": "Line of sight blocked"
   }
 }

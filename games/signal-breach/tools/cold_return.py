@@ -3,7 +3,7 @@ import json
 import math
 from pathlib import Path
 from cold_return_fold import folded
-from cold_return_machines import build_machine
+from cold_return_machines import COMPRESSOR_CAP, build_machine
 from cold_return_floor import hall_features,intersection,tile_rect,zone_rim
 
 PLAN = Path(__file__).with_name("cold-return.json")
@@ -17,6 +17,7 @@ def expand(plan):
     """Emit the geometry, collision and lighting for the same authored world."""
     mats = plan["materials"]
     art, solid, spots, signs, shadow_spots, nav_boxes, emitters, live_only = [], [], [], [], [], [], [], []
+    props=[]
     def collision(bounds, corners=True):
         if corners: nav_boxes.append(len(solid))
         solid.append(bounds)
@@ -327,10 +328,29 @@ def expand(plan):
                 pipe("orange",(a+.54,1.38,z),(a+.54,2.1,z+.02),.135)
                 pipe("orange",(a+.54,2.1,z+.02),(a+.54,2.44,z+.34),.135)
 
+    def fittings(item,base):
+        # Insets are offsets from the supporting solid's centre in deck space.
+        for fit in item.get("fittings",()):
+            props.append({"model":fit["model"],"solid":len(solid)-1,"base":base,
+                          "top":base+fit["height"],"mount":fit["mount"].copy(),
+                          "turns":fit.get("quarterTurns",0)})
+
+    def prop_mount(item, collision_height, top):
+        a,z,b,Z=item["rect"]
+        # A low mounting plate stays part of the deck. Its contact box also
+        # anchors the model when the middle leg rotates through 180 degrees.
+        box("rib",(a,z,b,Z),0,.105)
+        box("trim",(a+.035,z+.035,b-.035,Z-.035),.105,.15)
+        props.append({"model":item["prop"],"solid":len(solid),"base":.15,
+                      "top":top,"turns":item["quarterTurns"]})
+        collision([a,0,z,b,collision_height,Z])
+
     for block in plan["blocks"]:
         a,z,b,Z=block["rect"]
         h=block["height"]
-        if block.get("reactor"):
+        if "prop" in block:
+            prop_mount(block,h-.10,h)
+        elif block.get("reactor"):
             first_art,first_spot=len(art),len(spots)
             x,t=(a+b)/2,(z+Z)/2
             r=min(b-a,Z-z)/2
@@ -391,6 +411,7 @@ def expand(plan):
             aimed(x, -.50, t, x-2.85, t-1.0, False, 1480, 7.1)
         else:
             box("bulkhead",(a,z,b,Z),0,h-.10,True)
+            fittings(block,h)
             box("orange" if block.get("accent") else "trim",(a,z,b,Z),h-.10,h)
             for f in (.23,.50,.77):
                 t=z+(Z-z)*f
@@ -405,16 +426,20 @@ def expand(plan):
         if not any(L<a<b<R and F<z<Z<N for L,F,R,N in spans):
             raise ValueError(f"Equipment island outside deck: {island['name']}")
         x,t=(a+b)*.5,(z+Z)*.5
-        h={"compressor":1.55,"pallet":1.0,"rack":1.85}[island["kind"]]
-        # One low physical footprint supplies both weapon cover and NPC corners.
+        h={"compressor":1.55,"pallet":1.0,"rack":1.85,"barrier":.94,"cabinet":1.65}[island["kind"]]
+        # One physical footprint supplies both weapon cover and NPC corners.
         # The plinth and the visible equipment remain inside that footprint.
-        box("rib",(a,z,b,Z),0,.19)
-        box("trim",(a+.05,z+.05,b-.05,Z-.05),.19,.28)
-        collision([a,0,z,b,h,Z])
-        modules=island.get("modules",(0,))
-        for module in modules:
-            build_machine(dict(island,at=(x+module,t),base=.28),box,pipe,drum,machine_light,mats)
-        labels.append({"name":island["name"],"at":[x,.28,t]})
+        if "prop" in island:
+            prop_mount(island,h,h)
+        else:
+            box("rib",(a,z,b,Z),0,.19)
+            box("trim",(a+.05,z+.05,b-.05,Z-.05),.19,.28)
+            collision([a,0,z,b,h,Z])
+            if island["kind"]=="compressor":
+                fittings(island,.28+COMPRESSOR_CAP)
+            for module in island.get("modules",(0,)):
+                build_machine(dict(island,at=(x+module,t),base=.28),box,pipe,drum,machine_light,mats)
+        labels.append({"name":island["name"],"at":[x,.15 if "prop" in island else .28,t]})
 
     for island in plan["islands"]:
         equipment_island(island,floor_deck)
@@ -448,7 +473,7 @@ def expand(plan):
         box("exitLamp",(a,z-.67,a+.16,z+.67),.028,.06,fit=True)
     level=folded(plan,{"schema":2,"location":plan["location"],"briefing":plan["briefing"],
             "sectorNames":[s["name"].upper() for s in plan["sectors"]],
-            "art":art,"deck":floor_deck,"solids":solid,"navBoxes":nav_boxes,
+            "art":art,"deck":floor_deck,"solids":solid,"navBoxes":nav_boxes,"props":props,
             "spots":spots,"emitters":emitters,"liveOnly":live_only,"machines":labels,"shadowSpots":shadow_spots,"signs":signs})
     # Turn landings exist only in folded world space. Add their equipment
     # after folding, with the same visual, lighting and collision contract.

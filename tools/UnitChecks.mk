@@ -9,7 +9,7 @@ PCH := $(OUT)/Foundation.pch
 FLAGS := -fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0 \
          -Iplugins/bsp -Isources/world $(addprefix -Isources/,app input shared common net mission story collision shop)
 CORE_DIRS := sources/world plugins/bsp/render sources/shared sources/common sources/mission sources/story sources/shop
-CORE_OBJC := tools/UnitChecks.m games/signal-breach/cgame/BreachBoard.m games/signal-breach/game/BreachRoute.m \
+CORE_OBJC := tools/UnitChecks.m \
              plugins/bsp/BSP.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) sources/app/StoreReceipt.m \
              $(addprefix sources/net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) sources/collision/HullPartTrace.m
 CORE_C := $(wildcard sources/shared/*.c)
@@ -96,7 +96,7 @@ endif
 -include $(DEPS)
 
 # Directory prerequisites trigger a relink when a wildcard source is removed.
-CORE_LINK := $(CORE_OBJECTS) $(call objects,$(BREACH_RULES))
+CORE_LINK := $(CORE_OBJECTS)
 $(OUT)/UnitChecks: $(CORE_LINK) $(CORE_DIRS) resources/Info.plist $(RULES)
 	@clang $(CORE_LINK) $(addprefix -framework ,Foundation QuartzCore CoreGraphics SceneKit ImageIO) \
 	    -sectcreate __TEXT __info_plist resources/Info.plist -o "$@.tmp"

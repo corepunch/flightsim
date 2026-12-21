@@ -1,19 +1,12 @@
 #import "BreachDepot.h"
 #import "BreachDepotMesh.h"
-#import "BreachDepotServices.h"
-#import "../game/BreachRoute.h"
 #include <limits.h>
 #import "Shared.h"
 #import <SpriteKit/SpriteKit.h>
-#import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
 #import <simd/simd.h>
 
-NSURL *BreachDepotMapURL(void) {
-    return FSURL(@"environment",@"depot",@"bsp");
-}
-
-enum { DepotBakedWorldCategory = 1 << 2 };
+enum { BreachSectorCount = 4 };
 
 static SKColor *DepotColor(uint32_t rgb) {
     return [SKColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
@@ -27,40 +20,6 @@ static SCNMaterial *DepotMaterial(uint32_t base, uint32_t emission) {
     m.shininess = 25.0;
     if (emission) m.emission.contents = DepotColor(emission);
     return m;
-}
-
-static void Fill(CGContextRef ctx, CGFloat r, CGFloat g, CGFloat b, CGFloat a,
-                 CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
-    CGContextSetRGBFillColor(ctx, r, g, b, a);
-    CGContextFillRect(ctx, CGRectMake(x, y, w, h));
-}
-
-static SCNMaterial *DepotSignMaterial(NSString *text, CGFloat width, CGFloat h) {
-    const size_t pixelsWide = lround(width * DepotTexelsPerMeter), pixelsHigh = lround(h * DepotTexelsPerMeter);
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(NULL,pixelsWide,pixelsHigh,8,0,space,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
-    if (!ctx) return [SCNMaterial material];
-    Fill(ctx,.11,.21,.23,1,0,0,pixelsWide,pixelsHigh);
-    Fill(ctx,.24,.63,.66,1,3,2,pixelsWide-6,2);
-    Fill(ctx,.24,.63,.66,1,3,pixelsHigh-4,pixelsWide-6,2);
-    CTFontRef font = CTFontCreateWithName(CFSTR("Menlo-Bold"), pixelsHigh * .58, NULL);
-    NSAttributedString *label = [[NSAttributedString alloc] initWithString:text
-        attributes:@{(__bridge NSString *)kCTFontAttributeName: (__bridge id)font,
-                     (__bridge NSString *)kCTForegroundColorAttributeName: (__bridge id)DepotColor(0xa6eee7).CGColor}];
-    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)label);
-    CGFloat advance = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-    CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
-    CGContextSetTextPosition(ctx, (pixelsWide-advance)/2, (pixelsHigh-CTFontGetCapHeight(font))/2);
-    CTLineDraw(line, ctx);
-    CFRelease(line);
-    CFRelease(font);
-    CGImageRef image = CGBitmapContextCreateImage(ctx);
-    CGContextRelease(ctx);
-    SCNMaterial *material=[SCNMaterial material];
-    material.lightingModelName=SCNLightingModelLambert;
-    material.diffuse.contents=(__bridge_transfer id)image;
-    return material;
 }
 
 static SCNNode *DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float intensity,
@@ -83,7 +42,6 @@ static SCNNode *DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float
         n.light.shadowColor = [SKColor colorWithWhite:0 alpha:.72];
     }
     if (range > 0) {
-        n.light.categoryBitMask &= ~((NSUInteger)DepotBakedWorldCategory);
         n.light.attenuationStartDistance = range * .36f;
         n.light.attenuationEndDistance = range;
         n.light.attenuationFalloffExponent = 1.7;
@@ -92,17 +50,16 @@ static SCNNode *DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float
     return n;
 }
 
-static NSURL *DepotImage(NSString *name) {
-    NSString *directory=[@"textures" stringByAppendingPathComponent:name.stringByDeletingLastPathComponent];
-    return FSURLWithFallbackExtension(directory,name.lastPathComponent,@"jpg",@"png");
-}
-
 // Cold Return uses private materials staged outside the application bundle.
 static NSURL *DepotStudyRoot(void) {
 #if TARGET_OS_OSX
     NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
     NSUInteger index=[args indexOfObject:@"--breach-study"];
-    if (index==NSNotFound || index+1>=args.count) return nil;
+    if (index==NSNotFound) {
+        NSURL *build=NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent;
+        return [build URLByAppendingPathComponent:@"SignalBreach/Private/Andromeda-v1" isDirectory:YES];
+    }
+    if (index+1>=args.count) return nil;
     NSString *path=args[index+1];
     if (!path.length || [path hasPrefix:@"-"] || [path hasPrefix:@"+"]) return nil;
     return [NSURL fileURLWithPath:path isDirectory:YES];
@@ -110,16 +67,6 @@ static NSURL *DepotStudyRoot(void) {
     NSSearchPathDirectory directory=TARGET_OS_SIMULATOR ? NSApplicationSupportDirectory : NSLibraryDirectory;
     NSURL *support=[NSFileManager.defaultManager URLsForDirectory:directory inDomains:NSUserDomainMask].firstObject;
     return [support URLByAppendingPathComponent:@"Andromeda-v1" isDirectory:YES];
-#endif
-}
-
-BOOL BreachDepotStudyRequested(void) {
-#if TARGET_OS_OSX
-    return DepotStudyRoot()!=nil;
-#elif TARGET_OS_IOS && TARGET_OS_SIMULATOR
-    return [NSProcessInfo.processInfo.arguments containsObject:@"--breach-study"];
-#else
-    return [[NSBundle.mainBundle objectForInfoDictionaryKey:@"ColdReturnDevelopment"] isEqual:@YES];
 #endif
 }
 
@@ -146,26 +93,19 @@ static NSDictionary *BreachDepotStudyPlan(void) {
     return result;
 }
 
-static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *tiles, NSArray *art) {
+static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSDictionary *plan) {
     NSURL *root=DepotStudyRoot();
     NSData *manifest=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"materials.json"]];
     id spec=manifest?[NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL]:nil;
     if (![spec isKindOfClass:NSDictionary.class]) return nil;
-    NSMutableSet *required=[NSMutableSet setWithObject:@"industrial/service-panels"];
-    for (NSString *role in tiles) {
-        if (!role.length || [role hasPrefix:@"liquids/"]) continue;
+    NSMutableSet *required=[NSMutableSet set];
+    if (plan[@"propMeshes"]) [required addObject:@"industrial/prop-detail"];
+    for (id row in JSONArray(plan,@"art")) {
+        if (![row isKindOfClass:NSArray.class] || ![row count] || ![row[0] isKindOfClass:NSString.class]) return nil;
+        NSString *role=row[0];
         [required addObject:role];
-        if ([role hasPrefix:@"lights/"]) [required addObject:[role stringByAppendingString:@"-emit"]];
-    }
-    for (id row in art) {
-        if (![row isKindOfClass:NSArray.class] || ![row count]) continue;
-        id name=row[0];
-        if ([name isKindOfClass:NSString.class] &&
-            ([name hasPrefix:@"andromeda-floor/"] || [name hasPrefix:@"andromeda-lamp/"] ||
-             [name hasPrefix:@"andromeda-trim/"])) {
-            [required addObject:name];
-            if ([name hasPrefix:@"andromeda-lamp/"]) [required addObject:[name stringByAppendingString:@"-emit"]];
-        }
+        if ([role hasPrefix:@"lights/"] || [role hasPrefix:@"andromeda-lamp/"])
+            [required addObject:[role stringByAppendingString:@"-emit"]];
     }
     NSMutableDictionary *urls=[NSMutableDictionary dictionary];
     for (NSString *role in required) {
@@ -181,24 +121,19 @@ static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSArray<NSString *> *til
     return urls;
 }
 
-static SCNMaterial *DepotTextureMaterial(NSString *name, uint32_t base, uint32_t emission, NSDictionary *study) {
-    SCNMaterial *material = DepotMaterial(base, emission);
-    NSURL *url = name ? (study[name] ?: DepotImage(name)) : nil;
-    if (url) {
-        material.diffuse.contents = url;
-        material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
-        material.diffuse.mipFilter = SCNFilterModeLinear;
-        material.diffuse.maxAnisotropy = 4;
-        material.specular.contents = DepotColor(0x191b1a);
-        NSString *emissive=[name stringByAppendingString:@"-emit"];
-        NSURL *glow=study[emissive] ?: DepotImage(emissive);
-        if (glow) {
-            material.emission.contents=glow;
-            material.emission.mipFilter=SCNFilterModeLinear;
-            material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
-            material.emission.wrapS=material.emission.wrapT=SCNWrapModeClamp;
-        }
-    } else if (name) NSLog(@"SignalBreach: missing environment surface %@", name);
+static SCNMaterial *DepotTextureMaterial(NSString *name, NSDictionary *study) {
+    SCNMaterial *material=DepotMaterial(0x34434a,0);
+    material.diffuse.contents=study[name];
+    material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeRepeat;
+    material.diffuse.mipFilter=SCNFilterModeLinear;
+    material.diffuse.maxAnisotropy=4;
+    NSURL *glow=study[[name stringByAppendingString:@"-emit"]];
+    if (glow) {
+        material.emission.contents=glow;
+        material.emission.mipFilter=SCNFilterModeLinear;
+        material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
+        material.emission.wrapS=material.emission.wrapT=SCNWrapModeClamp;
+    }
     return material;
 }
 
@@ -216,90 +151,7 @@ static SCNMaterial *DepotServiceSheet(NSURL *image) {
     return material;
 }
 
-// MARK: - Fixtures
-
-static void DepotWorkLamp(DepotBox box, simd_float3 at, BOOL warm, float mountHeight) {
-    if (!box) return;
-    const float side = at.x<0 ? -1 : 1;
-    const float post = at.x+side*.65f;
-    box(DepotRail,post,(at.y+mountHeight)*.5f,at.z,.14f,at.y-mountHeight,.14f);
-    box(DepotCover,(post+at.x)*.5f,at.y+.18f,at.z,.82f,.16f,.20f);
-    box(DepotVoid,at.x,at.y+.095f,at.z,.64f,.18f,.76f);
-    box(warm?DepotLampAmber:DepotLampCyan,at.x,at.y-.018f,at.z,.62f,.12f,.74f);
-}
-
-static void DepotWorkLight(SCNNode *root, DepotBox box, simd_float3 at, BOOL warm, float range) {
-    DepotWorkLamp(box, at, warm, 0);
-    DepotLight(root, SCNLightTypeOmni, warm ? 0xffb05f : 0x65d9ee, warm ? 1150 : 920,
-               at-simd_make_float3(0,.12f,0), simd_make_float3(0), range);
-}
-
-static void DepotWorkSpot(SCNNode *root, DepotBox box, simd_float3 at, simd_float3 target,
-                          BOOL warm, float mountHeight, float cone) {
-    DepotWorkLamp(box, at, warm, mountHeight);
-    SCNNode *light = DepotLight(root, SCNLightTypeSpot, warm ? 0xffb969 : 0x92e6ff, 1850,
-                                at - (simd_float3){0,.12f,0}, 0, 9.5f);
-    [light simdLookAt:target];
-    light.light.spotOuterAngle = cone;
-    light.light.spotInnerAngle = cone * .54f;
-}
-
-static void DepotWallLampPart(DepotBox box, DepotSurface surface, simd_float3 at, simd_float3 normal,
-                              float width, float height, float depth) {
-    const simd_float3 up = {0, 1, 0};
-    const simd_float3 across = simd_abs(simd_cross(up, normal));
-    const simd_float3 size = across * width + up * height + simd_abs(normal) * depth;
-    box(surface, at.x, at.y, at.z, size.x, size.y, size.z);
-}
-
-static void DepotWallLamp(SCNNode *root, DepotBox box, simd_float3 at, simd_float3 normal, BOOL warm) {
-    const simd_float3 up = {0, 1, 0};
-    if (box) {
-        DepotWallLampPart(box, DepotVoid, at + normal*.05f, normal, 1.66f, .35f, .12f);
-        DepotWallLampPart(box, warm ? DepotStripAmber : DepotStripCyan, at + normal*.121f,
-                          normal, 1.50f, .25f, .052f);
-        DepotWallLampPart(box, DepotRail, at + up*.186f + normal*.10f, normal, 1.79f, .085f, .24f);
-    }
-    // Keep the source out of the housing so the floor catches a distinct pool.
-    DepotLight(root, SCNLightTypeOmni, warm ? 0xffc184 : 0x9bdcff, warm ? 650 : 510,
-               at + normal*.45f - up*.19f, simd_make_float3(0), 5.2f);
-}
-
-// Light separate work stations and leave the runs between them in moonlight.
-static void DepotPumpLighting(SCNNode *root, DepotBox box) {
-    DepotWorkSpot(root, box, (simd_float3){-9.75f,3.8f,-7.55f}, (simd_float3){-7.5f,0,-12.1f}, YES, 1.375f, 50);
-    DepotWorkSpot(root, box, (simd_float3){9.45f,3.8f,-20.3f}, (simd_float3){6.35f,0,-22.2f}, NO, 1.42f, 46);
-    DepotWorkSpot(root, box, (simd_float3){1.5f,3,-29.5f}, (simd_float3){4.65f,0,-30.45f}, YES, 0, 48);
-    DepotWorkSpot(root, box, (simd_float3){-BreachRouteHalfX-4.1f,2.7f,DepotPumpBayZ+.75f},
-                  (simd_float3){-17.35f,-.1f,DepotPumpBayZ-1.6f}, YES, 0, 52);
-}
-
-void DepotFixtures(SCNNode *root, DepotBox box) {
-    for (int i=0;i<BreachObstacleCount;i++) {
-        BreachObstacle base=BreachObstacles[i];
-        if (base.kind==BreachReactorBase)
-            DepotLight(root,SCNLightTypeOmni,0x69e5b3,930,simd_make_float3(base.x,base.height+1.81f,base.z+1.65f),simd_make_float3(0),6.5f);
-        if (base.kind==BreachGateFlank) {
-            const float edge = base.x - copysignf(base.w * .5f - 1.55f, base.x);
-            DepotWallLamp(root, box, (simd_float3){edge, .94f, base.z + base.d*.5f},
-                          (simd_float3){0, 0, 1}, base.x < 0);
-        }
-    }
-    DepotWallLamp(root, box, (simd_float3){-3.1f, .49f, BreachRouteNearZ}, (simd_float3){0, 0, -1}, YES);
-    DepotWallLamp(root, box, (simd_float3){4.25f, .49f, BreachRouteNearZ}, (simd_float3){0, 0, -1}, NO);
-    const float westFace = -BreachRouteHalfX + .04f;
-    DepotWallLamp(root, box, (simd_float3){westFace, .45f, -16.3f}, (simd_float3){1, 0, 0}, NO);
-    DepotWallLamp(root, box, (simd_float3){westFace, .45f, -40.2f}, (simd_float3){1, 0, 0}, YES);
-    DepotWallLamp(root, box, (simd_float3){westFace, .45f, -63.8f}, (simd_float3){1, 0, 0}, NO);
-    const BreachCrossing bridge = BreachSpillwayCrossing;
-    DepotWorkLight(root,box,simd_make_float3(-bridge.halfWidth-1.6f,3.8f,bridge.northZ),YES,12);
-    DepotWorkLight(root,box,simd_make_float3(bridge.halfWidth+.8f,2.4f,bridge.southZ),NO,9);
-    DepotPumpLighting(root,box);
-    DepotWorkLight(root,box,simd_make_float3(-6.3f,4.2f,(BreachSectors[2].entryZ+BreachSectors[2].exitZ)*.5f+1.2f),YES,16);
-    DepotWorkLight(root,box,simd_make_float3(5.5f,3.75f,-73.75f),NO,15);
-    DepotLight(root,SCNLightTypeDirectional,0xb3d2e3,245,simd_make_float3(0,28,-20),
-                             simd_make_float3(-M_PI_2,0,0),0);
-}
+// MARK: - Tactical grid
 
 static int GridNumber(id object,int fallback) {
     if (![object isKindOfClass:NSNumber.class]) return fallback;
@@ -376,6 +228,15 @@ static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
     return YES;
 }
 
+static void DepotEnableEffects(SCNMaterial *material, BOOL grille, float range, NSMutableArray *activeMaterials) {
+    material.lightingModelName=SCNLightingModelConstant;
+    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:BreachBakedSurfaceShader(grille,range)};
+    NSValue *off=[NSValue valueWithSCNVector4:SCNVector4Make(0,0,0,0)];
+    [material setValue:off forKey:BreachEffectLightPositionKey];
+    [material setValue:off forKey:BreachEffectLightColorKey];
+    [activeMaterials addObject:material];
+}
+
 static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette,
                             NSMutableArray<SCNMaterial *> *activeMaterials) {
     NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
@@ -408,7 +269,6 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         if (!batch) {
             batch=batches[key]=[DepotBatch new];
             batch.fitsTextureToBoxFaces=fit;
-            // This preview uses the installed textures directly without BSP wear UVs.
         }
         const BOOL deckTrim=[shape isEqualToString:@"deckTrim"];
         BOOL faces=deckTrim || [@[@"box",@"fit",@"slope",@"yawFit"] containsObject:shape];
@@ -462,7 +322,6 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     for (NSString *key in batches) {
         NSString *name=[key componentsSeparatedByString:@"|"].firstObject;
         SCNMaterial *material=[palette[name] copy];
-        material.lightingModelName=SCNLightingModelConstant;
         if ([name hasPrefix:@"andromeda-trim/"]) material.diffuse.wrapT=SCNWrapModeClamp;
         material.multiply.contents=atlas;
         material.multiply.mappingChannel=1;
@@ -473,12 +332,25 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         else if ([name hasPrefix:@"andromeda-lamp/"] || [name hasPrefix:@"lights/"])
             material.emission.intensity=2.1;
         BOOL grille=[name isEqualToString:@"industrial/service-panels"];
-        material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:BreachBakedSurfaceShader(grille,lightmapRange)};
-        NSValue *off=[NSValue valueWithSCNVector4:SCNVector4Make(0,0,0,0)];
-        [material setValue:off forKey:BreachEffectLightPositionKey];
-        [material setValue:off forKey:BreachEffectLightColorKey];
-        [activeMaterials addObject:material];
+        DepotEnableEffects(material,grille,lightmapRange,activeMaterials);
         [root addChildNode:[batches[key] nodeWithMaterial:material]];
+    }
+    if (plan[@"propMeshes"]) {
+        NSArray *meshes=JSONArray(plan,@"propMeshes");
+        SCNMaterial *finish=palette[@"industrial/prop-detail"];
+        if (!finish || !meshes.count || meshes.count>32) return NO;
+        // The diffuse atlas is modulated by vertex RGB. Only the shot flash
+        // varies at runtime, so the shared shader's multiply input is unity.
+        finish.multiply.contents=SKColor.whiteColor;
+        DepotEnableEffects(finish,NO,1,activeMaterials);
+        for (id mesh in meshes) {
+            SCNGeometry *geometry=DepotPropGeometry(mesh);
+            if (!geometry) return NO;
+            geometry.firstMaterial=finish;
+            SCNNode *equipment=[SCNNode nodeWithGeometry:geometry];
+            equipment.name=@"Cold Return / Equipment";
+            [root addChildNode:equipment];
+        }
     }
     NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
     if (shadowSpots.count>2) return NO;
@@ -526,211 +398,59 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     return YES;
 }
 
-// MARK: - Surface palette
-
-static NSArray<NSString *> *DepotTiles(void) {
-    return @[@"masonry/basalt",@"industrial/zinc",@"",@"industrial/oxide",@"industrial/ochre",
-                       @"",@"",@"",@"",@"industrial/grate",@"masonry/paving",@"masonry/canal",@"industrial/foundry",
-                       @"masonry/brick",@"industrial/hazard",@"liquids/coolant",@"industrial/deck",@"industrial/ceramic",@"",
-                       @"lights/lamp-cyan",@"lights/lamp-amber",@"lights/panel-cyan",@"lights/panel-amber",
-                       @"lights/strip-cyan",@"lights/strip-amber",@"industrial/skirting"];
-}
-
-BOOL DepotSurfaceWearsAtEdges(DepotSurface i) {
-    return i==DepotWall || i==DepotBrick || i==DepotCover || i==DepotRail || i==DepotOchre ||
-           i==DepotCeramic || i==DepotHazard;
-}
-
-NSArray<SCNMaterial *> *DepotSurfaceMaterials(NSDictionary *study) {
-    NSArray *tiles = DepotTiles();
-    const uint32_t colors[] = {0x363c39,0x596667,0x201e1e,0x425963,0xb88b4c,
-                               0xbec5aa,0x73c5ac,0xe29d4e,0xc96a55,0x384849,
-                               0x676355,0x535f4d,0x5d493f,0x524234,0xb38a45,0x314b48,
-                               0x505c66,0xb7ac82,0x86c793,0x405257,0x554536,0x354447,0x514638,
-                               0x405257,0x554536,0x584337};
-    const uint32_t emission[] = {0,0,0,0,0,0,0x64b5a2,0xa85a20,0x761f1a,0,
-                                 0,0,0,0,0,0x0d251f,0,0,0x77c892,0,0,0,0,0,0,0};
-    _Static_assert(sizeof(colors)/sizeof(colors[0]) == DepotSurfaceCount, "surface colors");
-    _Static_assert(sizeof(emission)/sizeof(emission[0]) == DepotSurfaceCount, "surface emissions");
-    NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:DepotSurfaceCount];
-    for (int i=0;i<DepotSurfaceCount;i++) {
-        NSString *tile = tiles[i];
-        SCNMaterial *material = DepotTextureMaterial(tile.length ? tile : nil,colors[i],emission[i],study);
-        material.name = tile.length ? tile : [NSString stringWithFormat:@"depot-%d",i];
-        if (DepotSurfaceWearsAtEdges(i)) {
-            BOOL rail = i == DepotRail;
-            material.multiply.contents = DepotImage(rail ? @"industrial/rail-wear" : @"industrial/edge-wear");
-            material.multiply.mappingChannel = 1;
-            material.multiply.wrapS = SCNWrapModeRepeat;
-            material.multiply.wrapT = SCNWrapModeClamp;
-            material.multiply.mipFilter = SCNFilterModeLinear;
-            material.shaderModifiers = @{SCNShaderModifierEntryPointSurface:
-                @"#pragma body\n"
-                 "float2 wear = _surface.multiply.rg;\n"
-                 "_surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.13,0.077,0.044), wear.g);\n"
-                 "_surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.42,0.38,0.30), wear.r);\n"
-                 "_surface.multiply = float4(1.0);"};
-        }
-        [materials addObject:material];
-    }
-    return materials;
-}
-
 // MARK: - Scenery
 
 @implementation BreachDepot {
-    NSMutableArray<SCNNode *> *_beacons[BreachSectorCount];
+    SCNNode *_beacons[BreachSectorCount];
     NSArray<SCNMaterial *> *_studyEffectMaterials;
     BOOL _effectActive;
-    id<WorldRenderer> _world;
-}
-- (instancetype)initWithWorld:(id<WorldAssetV1>)world {
-    if (!world) return nil;
-    return [self initWithWorld:world studyPlan:nil];
 }
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage {
+    if (!(self=[super init])) return nil;
     NSDictionary *plan=BreachDepotStudyPlan();
     NSDictionary *grid=plan[@"tactics"];
     if (!LoadGrid(grid,map,storage)) return nil;
     NSArray *armor=JSONArray(grid,@"escortArmor");
     for (id slot in armor)
         if (![@[@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"] containsObject:slot]) return nil;
-    self=[self initWithWorld:nil studyPlan:plan];
-    if (self) {
-        _escortArmor=[armor copy];
-        _sentriesOnly=YES;
+    _escortArmor=[armor copy];
+    _node=[SCNNode node];
+    NSDictionary *study=DepotStudyURLs(plan);
+    if (!study) {
+        NSLog(@"SignalBreach: Cold Return materials are missing or incomplete.");
+        return nil;
     }
-    return self;
-}
-- (instancetype)initWithWorld:(id<WorldAssetV1>)world studyPlan:(NSDictionary *)plan {
-    if (!(self = [super init])) return nil;
-    _node = [SCNNode node];
-    _node.name = @"Relay 07 / Industrial spillway";
-    NSDictionary *study=nil;
-    if (plan) {
-        study=DepotStudyURLs(DepotTiles(),JSONArray(plan,@"art"));
-        if (!study) {
-            NSLog(@"SignalBreach: Cold Return materials are missing or incomplete.");
-            return nil;
-        }
-    }
-    NSArray<SCNMaterial *> *materials = DepotSurfaceMaterials(study);
-    NSArray *names = @[@"SPILLWAY",@"PUMP WORKS",@"FOUNDRY",@"LIFT HEAD"];
     NSMutableDictionary *palette=[NSMutableDictionary dictionary];
-    NSMutableDictionary *oldPalette=[NSMutableDictionary dictionary];
-    for (SCNMaterial *material in materials) {
-        palette[material.name]=material;
-        oldPalette[material.name.lastPathComponent]=material;
+    for (NSString *role in study) {
+        if ([role hasSuffix:@"-emit"]) continue;
+        palette[role]=[role isEqualToString:@"industrial/service-panels"]
+            ? DepotServiceSheet(study[role]) : DepotTextureMaterial(role,study);
     }
-    for (int i=0;i<BreachSectorCount;i++) {
-        _beacons[i]=[NSMutableArray array];
-        if (plan) continue;
-        NSString *name=[NSString stringWithFormat:@"sign-%d",i];
-        SCNMaterial *material=DepotSignMaterial(names[i],4.25f,.875f);
-        palette[[@"depot" stringByAppendingPathComponent:name]]=material;
-        oldPalette[name]=material;
-    }
-    void (^addBeacon)(int)=^(int i) {
-        const BreachSector sector=BreachSectors[i];
+    SCNMaterial *beaconMaterial=DepotMaterial(0x73c5ac,0x64b5a2);
+    NSMutableArray<SCNMaterial *> *materialsWithEffects=[NSMutableArray array];
+    if (!DepotBuildStudy(_node,plan,palette,materialsWithEffects)) return nil;
+    _studyEffectMaterials=[materialsWithEffects copy];
+    _node.name=@"Cold Return / Service deck";
+    NSArray *gates=JSONArray(plan[@"route"],@"gates");
+    if (gates.count!=BreachSectorCount) return nil;
+    for (int i=0;i<BreachSectorCount;++i) {
+        NSArray *gate=gates[i];
+        float f[5];
+        if (![gate isKindOfClass:NSArray.class] || gate.count<5 ||
+            !StudyNumbers([gate subarrayWithRange:NSMakeRange(0,5)],0,5,f)) return nil;
         DepotBatch *markers=[DepotBatch new];
         for (int side=-1;side<=1;side+=2) {
-            const float edge=sector.gateX+side*(sector.gateHalfWidth+.08f);
-            [markers boxAt:simd_make_float3(edge,1.68f,sector.exitZ+.40f) size:simd_make_float3(.29f,.20f,.105f)];
+            float offset=side*(f[4]+.08f);
+            [markers boxAt:(simd_float3){f[0]+f[3]*offset-f[2]*.50f,1.68f,f[1]-f[2]*offset-f[3]*.50f}
+                      size:(simd_float3){.29f,.20f,.105f}];
         }
-        SCNNode *beacon=[markers nodeWithMaterial:materials[DepotCyan]];
-        [_beacons[i] addObject:beacon];
+        SCNNode *beacon=[markers nodeWithMaterial:beaconMaterial];
+        _beacons[i]=beacon;
         [_node addChildNode:beacon];
-    };
-    if (plan) {
-        palette[@"industrial/service-panels"]=DepotServiceSheet(study[@"industrial/service-panels"]);
-        for (NSString *role in study)
-            if (([role hasPrefix:@"andromeda-floor/"] || [role hasPrefix:@"andromeda-lamp/"] ||
-                 [role hasPrefix:@"andromeda-trim/"]) &&
-                ![role hasSuffix:@"-emit"]) palette[role]=DepotTextureMaterial(role,0x34434a,0,study);
-        NSMutableArray<SCNMaterial *> *materialsWithEffects=[NSMutableArray array];
-        if (!DepotBuildStudy(_node,plan,palette,materialsWithEffects)) return nil;
-        _studyEffectMaterials=[materialsWithEffects copy];
-        _node.name=@"Cold Return / Service deck";
-        NSArray *gates=JSONArray(plan[@"route"],@"gates");
-        if (gates.count!=BreachSectorCount) return nil;
-        for (int i=0;i<BreachSectorCount;++i) {
-            NSArray *gate=gates[i];
-            float f[5];
-            if (![gate isKindOfClass:NSArray.class] || gate.count<5 ||
-                !StudyNumbers([gate subarrayWithRange:NSMakeRange(0,5)],0,5,f)) return nil;
-            DepotBatch *markers=[DepotBatch new];
-            for (int side=-1;side<=1;side+=2) {
-                float offset=side*(f[4]+.08f);
-                [markers boxAt:(simd_float3){f[0]+f[3]*offset-f[2]*.50f,1.68f,f[1]-f[2]*offset-f[3]*.50f}
-                          size:(simd_float3){.29f,.20f,.105f}];
-            }
-            SCNNode *beacon=[markers nodeWithMaterial:materials[DepotCyan]];
-            [_beacons[i] addObject:beacon];
-            [_node addChildNode:beacon];
-        }
-        DepotLight(_node,SCNLightTypeDirectional,0xfff1dc,830,
-                                (simd_float3){0,24,-17},(simd_float3){-M_PI_2,0,0},0);
-        return self;
     }
-    NSError *error=nil;
-    _world=[world rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
-        const BOOL quake3=[name hasPrefix:@"textures/"];
-        NSString *key=quake3 ? [name substringFromIndex:@"textures/".length] : name;
-        SCNMaterial *material=palette[key];
-        if (!material && ([key hasPrefix:@"depot/"] || !quake3)) material=oldPalette[key.lastPathComponent];
-        SCNMaterial *m=[material copy];
-        *size=CGSizeMake(DepotTilePixels,DepotTilePixels);
-        if (!m) return nil;
-        m.lightingModelName=SCNLightingModelConstant;
-        NSString *wearCode=@"";
-        if (!quake3 && m.multiply.contents) {
-            // The authored detail channel remains independent of the baked atlas.
-            m.specular.contents=m.multiply.contents;
-            m.specular.mappingChannel=2;
-            m.specular.wrapS=SCNWrapModeRepeat;
-            m.specular.wrapT=SCNWrapModeClamp;
-            m.specular.mipFilter=SCNFilterModeLinear;
-            wearCode=@"float2 wear=_surface.specular.rg;\n"
-                      "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.13,.077,.044),wear.g);\n"
-                      "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.42,.38,.30),wear.r);\n";
-        }
-        m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-            [NSString stringWithFormat:@"#pragma body\n%@"
-                 // Grade incident light, not surface pigment or the emissive lenses.
-                 // Weak bounce stays steel-blue; stronger practical pools retain their colour.
-                 "float3 irradiance = %g * _surface.multiply.rgb;\n"
-                 "float peak = max(irradiance.r, max(irradiance.g, irradiance.b));\n"
-                 "float3 balance = mix(float3(.82,1.,1.09), float3(1.13,1.12,1.06), smoothstep(.04,.48,peak));\n"
-                 "_surface.diffuse.rgb *= irradiance * balance;\n_surface.multiply = float4(1);",
-                 wearCode,quake3?1.6:2.6]};
-        return m;
-    } error:&error];
-    if (_world) {
-        [_node addChildNode:_world.node];
-        [_world.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
-            if (!n.geometry) return;
-            n.categoryBitMask=DepotBakedWorldCategory;
-        }];
-        for (int i=0;i<BreachSectorCount;i++) addBeacon(i);
-        DepotFixtures(_node,nil);
-        NSURL *placements=FSURL(@"environment",@"service-bays",@"json");
-        if (placements) {
-            SCNMaterial *trim=[materials[DepotRail] copy];
-            trim.shaderModifiers=nil;
-            trim.multiply.contents=nil;
-            [_node addChildNode:BreachDepotServices(placements,DepotServiceSheet(DepotImage(@"industrial/service-panels")),trim,
-                                                    materials[DepotVoid],materials[DepotCyan],materials[DepotAmber])];
-        }
-        return self;
-    }
-    NSLog(@"SignalBreach: failed to load depot scenery: %@", error.localizedDescription ?: @"unsupported world scenery");
-    return nil;
-}
-- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
-    [_world updateForCamera:camera viewport:viewport time:time];
-}
-- (BOOL)usesStudyLighting {
-    return _studyEffectMaterials.count>0;
+    DepotLight(_node,SCNLightTypeDirectional,0xfff1dc,830,
+                            (simd_float3){0,24,-17},(simd_float3){-M_PI_2,0,0},0);
+    return self;
 }
 
 - (void)updateEffectLight:(BreachEffectLight)light
@@ -754,6 +474,6 @@ NSArray<SCNMaterial *> *DepotSurfaceMaterials(NSDictionary *study) {
 
 - (void)updateSector:(int)sector {
     for (int i=0;i<BreachSectorCount;i++)
-        for (SCNNode *beacon in _beacons[i]) beacon.opacity=i==sector ? 1 : .25;
+        _beacons[i].opacity=i==sector ? 1 : .25;
 }
 @end

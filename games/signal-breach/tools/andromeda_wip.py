@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 
 import cold_return
 from cold_return_floor import TRIMS
+from cold_return_props import paint_atlas
 from cold_return_radiosity import bake
 from cold_return_tactics import compile_grid
 
@@ -19,16 +20,11 @@ LOCAL = GAME.parents[1] / "build" / "SignalBreach" / "Private"
 BUNDLE = "com.corepunch.spacefight.signalbreach"
 STUDY = "Andromeda-v1"
 
-# Keep the BSP's authored metre-scale UVs and material keys. All inputs are
-# identified by filename, never tree-copied; no new lightmap or map is required.
+# Cold Return's private material bindings.
 BASE = {
-    "industrial/deck": "floors/u_floor_des_2",
     "industrial/foundry": "floors/u_floor_trimmed2",
     "industrial/oxide": "walls/u_pan1_55",
-    "masonry/canal": "walls/ubase_pan_trix",
     "masonry/basalt": "walls/u_pan_x3",
-    "masonry/brick": "walls/u_pan1_h3",
-    "masonry/paving": "floors/u_floor3_pad_7b",
     "industrial/grate": "floors/u_floor_gr8_1b",
     "industrial/hazard": "trim/u_trm16_1",
     "industrial/zinc": "trim/ubase_trim7",
@@ -49,10 +45,7 @@ DECKS = {
     "andromeda-floor/lift": "floors/u_floor_pad1",
 }
 LIGHTS = {
-    "lamp-cyan": ("u_lamplong1_blue", "u_lamplong1_blue_blend"),
-    "lamp-amber": ("u_trlightline_or", "u_trlightline2_or_blend"),
     "panel-cyan": ("u_lamp5_blue", "u_lamp5_blue_blend"),
-    "panel-amber": ("u_thinline1_or", "u_thinline1_or_blend"),
     "strip-cyan": ("u_lamplong1_blue", "u_lamplong1_blue_blend"),
     "strip-amber": ("u_thinline1_or", "u_thinline1_or_blend"),
 }
@@ -65,7 +58,7 @@ WALL_LAMPS = {
     "andromeda-lamp/work": ("u_lamp5", "u_lamp5_blend"),
     "andromeda-lamp/exit": ("u_lamplong1_gr", "u_lamplong1_gr_blend"),
 }
-# Same cell order as BreachDepotServices.Insert. The two TGA masks use GE128.
+# The screen quads use a 2 × 2 atlas. The two TGA masks use GE128.
 CELLS = ("grates/u_gr8_13.tga", "grates/u_gr8_4.tga",
          "walls/u_pan_x3.jpg", "floors/u_floor_gr8_1b.jpg")
 
@@ -113,13 +106,22 @@ def stage(pack, output):
         atlas.save(tmp/"service-panels.png")
         mapping = {k:names[p] for k,p in roles.items()}
         mapping["industrial/service-panels"]="service-panels.png"
+        mapping["industrial/prop-detail"]="prop-detail.png"
+        paint_atlas(tmp/mapping["industrial/prop-detail"])
         level=cold_return.load()
         level["tactics"]=compile_grid(level)
         bake(level,tmp,mapping)
         (tmp/"cold-return.json").write_text(json.dumps(level,separators=(",",":")))
         (tmp/"materials.json").write_text(json.dumps(mapping, sort_keys=True))
         # Publish manifest last; an incomplete set cannot be opted into.
-        (output/"materials.json").unlink(missing_ok=True)
+        manifest=output/"materials.json"
+        previous=set(json.loads(manifest.read_text()).values()) if manifest.is_file() else set()
+        manifest.unlink(missing_ok=True)
+        # Retire only old generated texture copies. Some roles share one source file.
+        for name in previous-set(mapping.values()):
+            if (isinstance(name,str) and Path(name).name==name and name.endswith(".jpg")
+                    and name.startswith(("floors_","lights_","trim_","walls_"))):
+                (output/name).unlink(missing_ok=True)
         for dst in sorted(set(mapping.values())): (tmp/dst).replace(output/dst)
         (tmp/"cold-return-lightmap.png").replace(output/"cold-return-lightmap.png")
         (tmp/"cold-return.json").replace(output/"cold-return.json")

@@ -9,7 +9,7 @@ backend. The game decides what a tick means and which objects to draw.
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HMode](games/harbor-district/cgame/HMode.m) implements `LocalGameMode` | [HSession](games/harbor-district/cgame/HSession.m) steps the Objective-C [world](games/harbor-district/cgame/HWorld.m) at 60 Hz. | [HCityPresentation](plugins/city/native/CityPresentation.m) supplies the environment. [HRenderer](games/harbor-district/cgame/HRenderer.m) presents actors and controls the camera. |
-| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | Relay 07 samples BSP collision. [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
+| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and robot turns. | [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
 | [Arcline](games/arcline/MIGRATION.md) | [ArclineMode](games/arcline/cgame/Arcline.m) implements `SceneGameMode` | `LocalHost` advances the race before SceneKit physics and forwards the post-physics callback. | `RaceTrackWorld` supplies the circuit through `WorldScene`. UIKit handles menus and the HUD. |
 
 The [Makefile](Makefile) selects engine subsystems from the resolved packages.
@@ -73,7 +73,7 @@ Libraries contribute build inputs without a startup hook.
 | [terrain](plugins/terrain/package.json) | buildings | [TerrainRegister](plugins/terrain/Terrain.m) supplies surveyed and procedural terrain for flight games. |
 | [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
 | [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [survey and presentation APIs](plugins/city/native/CityNative.h), including conflict detection for sampled traffic paths. |
-| [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) supplies the [world loader](#world-renderers) for Signal Breach. |
+| [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) registers the [world loader](#world-renderers) for Quake II and III maps. |
 | [capture](plugins/capture/package.json) | — | [Capture.h](plugins/capture/Capture.h) provides fixed-rate frame sampling, SceneKit snapshots and an offline H.264 writer. |
 | [procedural](plugins/procedural/package.json) | — | [Procedural.h](plugins/procedural/Procedural.h) supplies seeded noise, texture baking, material channels and lettering on Apple platforms. |
 | [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances waypoints with a frame time budget, tracks animation phase and solves paired foot placement from a supplied stance. |
@@ -170,7 +170,7 @@ the same `TrackPath`.
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
-Signal Breach opts into the [BSP plugin](plugins/bsp). `BSPWorld` reads the
+The [BSP plugin](plugins/bsp) provides `BSPWorld`, which reads the
 static world model in Quake III IBSP v46 and Quake II
 IBSP v38. The game resolves
 material names and supplies map scale. The loader batches geometry by
@@ -188,10 +188,9 @@ supported for existing levels.
 
 `BSPQuake3Collision` reads world brushes from the same IBSP v46 file and uses
 BSP nodes and leaf brush lists to narrow point and swept-box queries. The
-world renderer and collision reader can be used independently. Relay 07
-loads both from the same BSP data and enables deployment once both are ready.
-It uses the compiled solid brushes for cover and player-clip brushes for hazards
-such as the canals. The game supplies its movement, combat and dynamic actors.
+world renderer and collision reader can be used independently. The
+[world checks](tools/UnitChecks.m) use a [small generated fixture](tools/bsp/check_fixture.py)
+to test curved geometry, lightmaps, solid brushes and player clips.
 
 ## The game module boundary
 

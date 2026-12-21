@@ -77,5 +77,6 @@ print '{ "displayName": "Gunship", "mesh": "Spitfire", "guns": [[0, 0, -3]], "no
   "hull": 2.5, "shield": 0, "shieldRegen": 0.2,
   "secondary": { "name": "MISSILE", "short": "MSL", "projectile": "torpedo", "rounds": 6, "range": 1800,
                  "maxSpeed": 600, "damage": 0.8, "capitalDamage": 2 } }' > "$qa/games/z-check-mod/data/ships/zcheck-gunship.json"
+python3 -I tools/bsp/check_fixture.py "$qa/fixture.bsp"
 cp "$binary" "$qa/UnitChecks"
 exec "$qa/UnitChecks"

@@ -32,11 +32,12 @@ class BreachEffectLights(unittest.TestCase):
             self.assertLess(sum(pair)*scale, key*1.5)
 
     def test_overhead_keys_and_emissive_guides(self):
-        self.assertIn("simd_make_float3(-M_PI_2,0,0)",DEPOT)
         self.assertIn("(simd_float3){-M_PI_2,0,0}",DEPOT)
         self.assertIn('hasPrefix:@"andromeda-lamp/guide-"',DEPOT)
         self.assertIn('JSONFloat(plan[@"radiosity"],@"range",1)',DEPOT)
-        self.assertIn('BreachBakedSurfaceShader(grille,lightmapRange)',DEPOT)
+        self.assertIn('BreachBakedSurfaceShader(grille,range)',DEPOT)
+        self.assertIn('DepotEnableEffects(material,grille,lightmapRange,activeMaterials)',DEPOT)
+        self.assertIn('DepotEnableEffects(finish,NO,1,activeMaterials)',DEPOT)
 
     def test_no_extra_light_when_no_effect_is_in_range(self):
         self.assertIn('float3 movingLight = float3(0)',SHADER)
@@ -71,8 +72,6 @@ class BreachEffectLights(unittest.TestCase):
         self.assertIn('_effectActive=active;',DEPOT)
 
     def test_only_cold_return_baked_materials_receive_dynamic_incidence(self):
-        self.assertIn('if (_depot.usesStudyLighting)',MODE)
-        self.assertIn('return _studyEffectMaterials.count>0;',DEPOT)
         self.assertIn('_studyEffectMaterials=[materialsWithEffects copy]',DEPOT)
         self.assertIn('SCNLightingModelConstant',DEPOT)
         self.assertNotIn('SCNLight',SHADER)

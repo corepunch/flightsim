@@ -14,8 +14,6 @@
 #import "../game/BreachTacticsGesture.h"
 #import "BreachBoard.h"
 #import "../../../plugins/locomotion/Locomotion.h"
-#import "BreachArachnid.h"
-#import "BreachRollingMonster.h"
 
 static SKColor *Tint(uint32_t rgb) {
     return [SKColor colorWithRed:(rgb>>16)/255.f green:((rgb>>8)&255)/255.f blue:(rgb&255)/255.f alpha:1];
@@ -201,6 +199,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     BreachTacticsMap _map;
     BreachBoardStorage _storage;
     BreachDepot *_depot;
+    BreachTacticsFog _fog;
+    BreachDepotFog *_depotFog;
     SCNNode *_board,*_grid,*_objective,*_holdRing,*_holdFill;
     SCNNode *_arrivalSight,*_facingDial,*_facingAccent;
     SCNNode *_unitSight[BreachTacticsMaxUnits], *_selectionSight[BreachTacticsMaxUnits];
@@ -233,9 +233,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     SCNMaterial *_pathMark,*_selection,*_targetMark;
     NSString *_armor[BreachTacticsMaxUnits];
     BreachActorArt *_soldiers[BreachTacticsMaxUnits];
-    BreachInsectArt *_beetle, *_dragonfly;
-    BreachRollingArt *_roller;
-    BreachSpiderArt *_titan;
+    BreachInsectArt *_beetle;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
     simd_float3 _drawAt[BreachTacticsMaxUnits];
     float _yaw[BreachTacticsMaxUnits], _attackTime;
@@ -281,7 +279,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _fireFeedback=[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleRigid];
     _hurtFeedback=[UINotificationFeedbackGenerator new];
 #endif
-    _refresh=refresh; _zoomDistanceScale=1;
+    _refresh=refresh; _zoomDistanceScale=BreachZoomDefault;
     _target=_moving=_attacker=-1;
     _hud=[[BreachTacticsOverlay alloc] initWithSize:size];
     _hud.mode=self;
@@ -290,24 +288,16 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _hud.scaleMode=SKSceneScaleModeResizeFill;
     _hud.backgroundColor=SKColor.clearColor;
     refresh.scene.background.contents=Tint(0x0b121a);
-    NSError *error=nil;
-    if (BreachDepotStudyRequested()) {
-        _depot=[[BreachDepot alloc] initWithColdReturnMap:&_map storage:&_storage];
-    } else {
-        id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
-            interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:&error];
-        id<WorldAssetV1> world=[loader loadWorldAtURL:BreachDepotMapURL() unitsPerMeter:32 error:&error];
-        if (BreachBoardMake(&_map,&_storage,world.collision))
-            _depot=[[BreachDepot alloc] initWithWorld:world];
-    }
+    _depot=[[BreachDepot alloc] initWithColdReturnMap:&_map storage:&_storage];
     _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors];
     if (!_available) {
-        NSLog(@"SignalBreach: %@",error.localizedDescription ?: @"Could not load the tactics board or actors");
+        NSLog(@"SignalBreach: Could not load Cold Return or its actors");
         _selected=-1;
         [self layout];
         return self;
     }
     refresh.worldScene.renderer=_depot;
+    _depotFog=[[BreachDepotFog alloc] initWithDepot:_depot map:&_map];
     [self makeOverlay];
     [self reset];
     [self layout];
@@ -325,13 +315,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
 - (BOOL)loadActors {
     _beetle=[[BreachInsectArt alloc] initWithURL:FSURL(@"models",@"Sentry",@"usdz") kind:BreachSentry];
     if (!_beetle) return NO;
-    if (!_depot.sentriesOnly) {
-        _dragonfly=[[BreachInsectArt alloc] initWithURL:FSURL(@"models",@"Skitter",@"usdz") kind:BreachScout];
-        _roller=[[BreachRollingArt alloc] initWithURL:FSURL(@"models",@"Roller",@"usdz")];
-        _titan=[[BreachSpiderArt alloc] initWithURL:FSURL(@"models",@"Titan",@"usdz")];
-        if (!_dragonfly || !_roller || !_titan) return NO;
-    }
-    NSArray<NSString *> *escort=_depot.escortArmor ?: @[@"Mantis",@"Riptide",@"Warden"];
+    NSArray<NSString *> *escort=_depot.escortArmor;
     NSString *name=@"tactics-soldier";
     BreachActorArt *common=[[BreachActorArt alloc] initWithName:name];
     if (!common.ready) return NO;
@@ -416,13 +400,24 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     // Let the follow update ease from the current view, even when retargeted mid-pan.
     _centerOnMarine=fromPortrait;
 }
-- (id<BreachActorView>)robotAtIndex:(int)index {
-    switch (_depot.sentriesOnly ? 0 : index % 4) {
-        case 0: return [[BreachBeetle alloc] initWithArt:_beetle radius:.37];
-        case 1: return [[BreachDragonfly alloc] initWithArt:_dragonfly radius:.37];
-        case 2: return [[BreachRoller alloc] initWithArt:_roller radius:.48];
-        default: return [[BreachTitan alloc] initWithArt:_titan radius:.48];
+- (BOOL)visibleCell:(BreachTacticsCell)cell {
+    return BreachTacticsVisibility(&_fog,&_map,cell)==BreachVisible;
+}
+- (BreachTacticsCell)drawnCell:(int)unit {
+    simd_float3 p=_drawAt[unit];
+    return BreachCellAtDeckPoint(&_map,p.x,p.z,(int)lroundf(p.y/BreachTacticsLevelMeters));
+}
+- (void)updateFog {
+    // Orders resolve before playback. Reveal only the steps and casualties already shown.
+    BreachTactics shown=_game;
+    for (int i=0;i<shown.unitCount;i++) {
+        shown.units[i].cell=[self drawnCell:i];
+        shown.units[i].hp=_shownHP[i];
     }
+    BreachTacticsUpdateFog(&_fog,&shown);
+    [_depotFog update:&_fog map:&_map];
+    for (int i=0;i<shown.unitCount;i++) if (shown.units[i].enemy)
+        _carriers[i].hidden=![self visibleCell:shown.units[i].cell];
 }
 - (void)reset {
     BreachTacticsInit(&_game,&_map);
@@ -433,11 +428,10 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
     _selected=_map.corporal; _notice=nil;
-    int robot=0;
     for (int i=0;i<_game.unitCount;i++) {
         [_carriers[i] removeFromParentNode];
         BreachTacticsUnit u=_game.units[i];
-        _actors[i]=u.enemy ? [self robotAtIndex:robot++]
+        _actors[i]=u.enemy ? [[BreachBeetle alloc] initWithArt:_beetle radius:.37]
           : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
         BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
         if (marine) {
@@ -463,6 +457,8 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
         [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
     }
+    _fog=(BreachTacticsFog){0};
+    [self updateFog];
     _centerOnMarine=NO;
     _focus=[self followPointForUnit:_selected];
     [self endPanWithMomentum:NO]; _pan=NO;
@@ -496,7 +492,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
         }
     }
     if (!_available || _selected<0 || !showUnits || [self busy]) return;
-    [_apBadges showMoves:&_game unit:_selected];
+    [_apBadges showMoves:&_game unit:_selected fog:&_fog];
     _apBadges.hidden=NO;
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
     if (_order==TacticsPulse && _target>=0) [self mark:_game.units[_target].cell material:_targetMark];
@@ -519,7 +515,7 @@ typedef NS_ENUM(int, TacticsOrder) { TacticsNoOrder, TacticsWalk, TacticsPulse }
     simd_float3 right=simd_normalize(simd_cross((simd_float3){0,1,0},back)), up=simd_cross(back,right);
     const float fov=38;
     const float focal=.5f*size.height/tanf(fov*M_PI/360);
-    // Keep at least five cell widths across the portrait viewport at default zoom.
+    // At scale 1, the portrait viewport spans at least five cell widths.
     const float horizontalSpan=MAX(1,size.width);
     const float distance=MAX(20, focal*(5*BreachTacticsCellMeters)/horizontalSpan)*_zoomDistanceScale;
     const float metresPerPoint=distance/focal;
@@ -689,7 +685,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (BOOL)pointedCellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
     int tapped=-1;
     CGFloat distance=15;
-    for (int i=0;i<_game.unitCount;i++) if (_game.units[i].hp>0) {
+    for (int i=0;i<_game.unitCount;i++) if (_game.units[i].hp>0 && !_carriers[i].hidden) {
         CGPoint center;
         if (![_refresh projectPoint:_drawAt[i]+(simd_float3){0,_game.units[i].enemy?.42:1.08,0} to:&center]) continue;
         CGFloat d=PointDistance(center,p);
@@ -810,7 +806,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     [self highlight]; [self updateHUD];
 }
 - (void)previewCell:(BreachTacticsCell)dest {
-    int i=BreachTacticsUnitAt(&_game,dest);
+    int i=[self visibleCell:dest] ? BreachTacticsUnitAt(&_game,dest) : -1;
     if (i>=0 && !_game.units[i].enemy) {
         [self selectUnit:i fromPortrait:NO];
     } else if (i>=0 && _order==TacticsPulse && i==_target) {
@@ -821,7 +817,11 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         [self clearOrder];
         int steps=i<0 ? BreachTacticsPath(&_game,_selected,dest,_path) : -1;
         if (steps>0) { _count=steps; _order=TacticsWalk; }
-        else _notice=L10n(i<0?@"tactics.unreachable":@"tactics.blocked");
+        else if (_selected<0) _notice=L10n(@"tactics.select");
+        else if (i<0) _notice=L10n(@"tactics.unreachable");
+        else if (_game.units[_selected].ap<BreachTacticsAttackCost)
+            _notice=L10nFormat(@"tactics.fire_cost",BreachTacticsAttackCost);
+        else _notice=L10n(@"tactics.blocked");
     }
     [self highlight]; [self updateHUD];
 }
@@ -883,6 +883,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if (health >= _shownHP[unit]) return;
     _shownHP[unit]=health;
     if (health<=0) _unitSight[unit].hidden=YES;
+    if (health<=0 && !_game.units[unit].enemy) [self updateFog];
 #if TARGET_OS_IOS
     if (!_game.units[unit].enemy) [_hurtFeedback notificationOccurred:UINotificationFeedbackTypeError];
 #endif
@@ -1017,6 +1018,12 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         while (_cursor<steps && remaining>0) {
             BreachTacticsCell cell = playerRoute ? _path[_cursor] : enemy->path[_cursor];
             simd_float3 target = BreachBoardCenter(&_map,cell,0);
+            // Unobserved travel should not hold the player on an empty board.
+            if (enemyRoute && ![self visibleCell:[self drawnCell:i]] && ![self visibleCell:cell]) {
+                _drawAt[i]=target;
+                ++_cursor;
+                continue;
+            }
             simd_float3 vector = target-_drawAt[i];
             BOOL lifting = fabsf(vector.y)>.001f;
             // Match the unscaled Mixamo run stride; robots retain their own pace.
@@ -1031,6 +1038,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             }
             if (!step.arrived) break;
             ++_cursor;
+            if (playerRoute) [self updateFog];
         }
 #if TARGET_OS_IOS
         if (playerRoute) {
@@ -1046,7 +1054,10 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             if (_hasArrivalFacing) _yaw[i]=_arrivalYaw;
             moving=NO; _moving=-1; [self clearOrder];
         }
-        if (enemyRoute) _unitSight[i].hidden=!alive || _cursor<steps || _game.status!=BreachTacticsPlaying;
+        if (enemyRoute) {
+            _carriers[i].hidden=![self visibleCell:[self drawnCell:i]];
+            _unitSight[i].hidden=!alive || _cursor<steps || _game.status!=BreachTacticsPlaying;
+        }
         if (_carriers[i].simdPosition.y!=_drawAt[i].y) [_carriers[i] setDeckHeight:_drawAt[i].y];
         id<BreachActorView> actor=_actors[i];
         BOOL falling=[actor isKindOfClass:BreachActor.class] && [(BreachActor *)actor keepsFallPose];
@@ -1076,13 +1087,11 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             [self placeCamera];
         }
     }
-    if (_depot.usesStudyLighting) {
-        BreachEffectLight pulse=_pulseLight;
-        float envelope=_tracer ? 1 : (_impactTime>0 ? _impactTime/_pulseDuration : 0);
-        pulse.energy*=envelope*envelope;
-        [_depot updateEffectLight:pulse
-                            camera:_shownCamera.origin orientation:_shownCamera.orientation];
-    }
+    BreachEffectLight pulse=_pulseLight;
+    float envelope=_tracer ? 1 : (_impactTime>0 ? _impactTime/_pulseDuration : 0);
+    pulse.energy*=envelope*envelope;
+    [_depot updateEffectLight:pulse
+                        camera:_shownCamera.origin orientation:_shownCamera.orientation];
     [_hud advanceHold:dt];
     [self updateArrival];
     if (wasBusy && ![self busy]) { _refreshHUD=YES; [self highlight]; }

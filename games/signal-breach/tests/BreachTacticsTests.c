@@ -150,7 +150,9 @@ static void DiagonalMovement(void) {
         edges[edgeCells[i]]=0;
     }
 
-    // The robot gets the same shortcut when closing to firing range.
+    // The robot gets the same shortcut when moving out from behind a screen.
+    uint8_t sight[W*H]={[0]=15,[1]=15,[W]=15};
+    map.sightMask=sight;
     map.starts[0].cell=far;
     map.starts[1].cell=start;
     BreachTacticsEnemyAction actions[BreachTacticsMaxUnits];
@@ -308,6 +310,63 @@ static void FloorsAndElevator(void) {
     assert(BreachTacticsMove(&game,0,game.exit) && game.status==BreachTacticsWon);
 }
 
+static void SquadFog(void) {
+    enum { W=12, N=BreachFogSamples, Stride=W*N };
+    const BreachTacticsMap map={
+        .width=W,.height=1,.levels=1,.tiles="...C....#..E",.exit={11,0,0},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{1,0,0},5,BreachTacticsMaxAP,false},
+                 {{7,0,0},3,0,true},{{10,0,0},3,0,true}},
+        .unitCount=4,
+    };
+    BreachTactics game;
+    BreachTacticsFog fog={0};
+    assert(BreachTacticsInit(&game,&map));
+    const GridCell near=game.units[2].cell, hidden=game.units[3].cell;
+    BreachTacticsUpdateFog(&fog,&game);
+    assert(BreachTacticsCanAttack(&game,0,2) && !BreachTacticsCanAttack(&game,0,3));
+    assert(BreachTacticsVisibility(&fog,&map,near)==BreachVisible);
+    assert(BreachTacticsVisibility(&fog,&map,(GridCell){8,0,0})==BreachVisible);
+    assert(BreachTacticsVisibility(&fog,&map,hidden)==BreachUnseen);
+    assert(BreachTacticsVisibility(&fog,&map,(GridCell){0,0,1})==BreachUnseen);
+    uint8_t mask[Stride*N];
+    BreachTacticsFogMask(&fog,&map,0,mask);
+    assert(N==4 && mask[Stride+8*N+2]==255 && mask[Stride+9*N+1]==0);
+    assert(mask[Stride+9*N-1]>mask[Stride+9*N] && mask[Stride+9*N]>0);
+
+    // An escort can spot a robot for the squad without granting a shot through the wall.
+    game.units[1].cell=(GridCell){9,0,0};
+    game.units[1].ap=0;
+    BreachTacticsUpdateFog(&fog,&game);
+    assert(BreachTacticsVisibility(&fog,&map,hidden)==BreachVisible);
+    assert(!BreachTacticsCanAttack(&game,0,3));
+    game.units[1].hp=0;
+    BreachTacticsUpdateFog(&fog,&game);
+    assert(BreachTacticsVisibility(&fog,&map,hidden)==BreachExplored);
+    BreachTacticsFogMask(&fog,&map,0,mask);
+    assert(mask[Stride+10*N+1]>0 && mask[Stride+10*N+1]<255);
+    fog=(BreachTacticsFog){0};
+    BreachTacticsUpdateFog(&fog,&game);
+    assert(BreachTacticsVisibility(&fog,&map,hidden)==BreachUnseen);
+}
+
+static void EnemyApproach(void) {
+    // The first clear shot is one step beyond two turns of movement.
+    uint8_t sight[16]={[5]=1u<<GridEast};
+    BreachTacticsMap map={
+        .width=16,.height=1,.levels=1,.tiles="...............E",.sightMask=sight,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{14,0,0},3,0,true}},
+        .unitCount=2,.exit={15,0,0},.requireExtraction=true,
+    };
+    BreachTactics game;
+    BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
+    assert(BreachTacticsInit(&game,&map));
+    assert(BreachTacticsResolveTurn(&game,events)==0 && game.units[1].cell.x==14);
+    sight[5]=0;
+    sight[6]=1u<<GridEast;
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].pathCount==BreachTacticsEnemyAP && events[0].target==-1);
+}
+
 static void EnemyPresentationEvents(void) {
     BreachTactics game;
     assert(BreachTacticsInit(&game,&Fixture));
@@ -431,6 +490,8 @@ static void OrderedDestinations(void) {
     assert(BreachTacticsMove(&game,0,game.exit));
     assert(game.destinationIndex==3 && game.status==BreachTacticsWon);
 
+    uint8_t sight[16]={[8+5]=1u<<GridEast};
+    map.sightMask=sight;
     assert(BreachTacticsInit(&game,&map));
     BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
     assert(BreachTacticsResolveTurn(&game,events)==1);
@@ -490,12 +551,17 @@ static void Gestures(void) {
     assert(BreachFacingFromDrag(-40,100,100,0,0,100,BreachFacingSouthWest)==BreachFacingSouthWest);
     assert(BreachFacingFromDrag(5,-3,xx,xy,zx,zy,BreachFacingEast)==BreachFacingNone);
     assert(BreachFacingFromDrag(27,-20,xx,xy,2*xx,2*xy,BreachFacingNone)==BreachFacingNone);
-    float closer=BreachZoomDistanceScale(1,logf(1.25f));
-    assert(fabsf(closer-.80f)<.00001f);
-    assert(fabsf(BreachZoomDistanceScale(closer,-logf(1.25f))-1)<.00001f);
-    assert(BreachZoomDistanceScale(.62f,.9f)==.62f);
-    assert(BreachZoomDistanceScale(1.65f,-.9f)==1.65f);
-    assert(BreachZoomDistanceScale(1,NAN)==1);
+    assert(BreachZoomDefault==1.65f);
+    float closer=BreachZoomDistanceScale(BreachZoomDefault,logf(1.25f));
+    assert(fabsf(closer-1.32f)<.00001f);
+    assert(fabsf(BreachZoomDistanceScale(closer,-logf(1.25f))-BreachZoomDefault)<.00001f);
+    float nearest=BreachZoomDistanceScale(BreachZoomDefault,.9f);
+    float farthest=BreachZoomDistanceScale(BreachZoomDefault,-.9f);
+    assert(fabsf(nearest-(1.65f+.62f)*.5f)<.00001f);
+    assert(fabsf(farthest-BreachZoomDefault*1.10f)<.00001f);
+    assert(BreachZoomDistanceScale(nearest,.1f)==nearest);
+    assert(BreachZoomDistanceScale(farthest,-.1f)==farthest);
+    assert(BreachZoomDistanceScale(BreachZoomDefault,NAN)==BreachZoomDefault);
     const float quarter=1.570796327f;
     float yaw=BreachOrbitYaw(0,quarter);
     assert(fabsf(yaw-quarter)<.00001f);
@@ -524,8 +590,8 @@ static void ShotOutcomes(void) {
     };
     BreachTactics initial;
     assert(BreachTacticsInit(&initial,&map));
-    for (int distance=1; distance<=5; ++distance) {
-        const int expected[]={0,100,100,90,80,70};
+    for (int distance=1; distance<=7; ++distance) {
+        const int expected[]={0,100,100,90,80,70,60,50};
         BreachTacticsCell a=map.starts[0].cell, b={distance,0,0};
         assert(BreachTacticsHitChance(a,b)==expected[distance]);
         assert(BreachTacticsHitChance(b,a)==expected[distance]);
@@ -545,6 +611,33 @@ static void ShotOutcomes(void) {
         assert(events[0].pathCount==0 && events[0].target==0 && events[0].damage==damage);
         assert(robot.units[0].hp==5-damage && robot.shotSeed==marine.shotSeed);
     }
+}
+
+static void LongShots(void) {
+    BreachTacticsMap map={
+        .width=16,.height=1,.levels=1,.tiles="..............CE",.exit={15,0,0},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{13,0,0},3,0,true}},.unitCount=2,
+    };
+    BreachTactics game;
+    BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
+    const BreachTacticsCell start=map.starts[0].cell, target=map.starts[1].cell;
+    const BreachTacticsCell corner={BreachTacticsMaxWidth-1,BreachTacticsMaxHeight-1,0};
+    assert(BreachTacticsHitChance(start,corner)>0);
+    assert(BreachTacticsHitChance(start,corner)<BreachTacticsHitChance(start,target));
+    assert(BreachTacticsHitChance(start,target)<BreachTacticsHitChance(start,(BreachTacticsCell){7,0,0}));
+    for (int miss=0; miss<=1; ++miss) {
+        assert(BreachTacticsInit(&game,&map));
+        const uint32_t seed=miss ? 1800 : 2000;
+        game.shotSeed=seed;
+        assert(BreachTacticsCanAttack(&game,0,1) && BreachTacticsAttack(&game,0,1));
+        assert(game.units[0].ap==BreachTacticsMaxAP-BreachTacticsAttackCost && game.units[1].hp==(miss ? 3 : 1));
+        game.shotSeed=seed;
+        assert(BreachTacticsResolveTurn(&game,events)==1);
+        assert(events[0].target==0 && events[0].pathCount==0 && events[0].damage==(miss ? 0 : 2));
+    }
+    map.tiles="......#.......CE";
+    assert(BreachTacticsInit(&game,&map));
+    assert(!BreachTacticsAttack(&game,0,1) && game.units[0].ap==BreachTacticsMaxAP && game.shotSeed==0);
 }
 
 static void BulletFlight(void) {
@@ -688,6 +781,8 @@ int main(void) {
     ProtectCorporal();
     DeckPicking();
     FloorsAndElevator();
+    SquadFog();
+    EnemyApproach();
     EnemyPresentationEvents();
     EnemyElevatorPresentation();
     ImportedEdgeContracts();
@@ -698,6 +793,7 @@ int main(void) {
     HoldToMove();
     HoldToShoot();
     ShotOutcomes();
+    LongShots();
     BulletFlight();
     ShotTiming();
     puts("BreachTactics: path/diagonals/occupancy/AP, symmetric sight/cover, deck boundaries/lift, enemy turns, imported edge masks, ordered destinations, gestures, inertial pan, move and shot holds, shot timing and all end states passed");

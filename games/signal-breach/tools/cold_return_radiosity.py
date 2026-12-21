@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import math
 
 from PIL import Image, ImageStat
+from cold_return_props import bake_props, occluders
 
 
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
@@ -239,8 +240,14 @@ def bake(level,directory,materials):
         if i in level["liveOnly"]: continue
         rgb=tuple(srgb_linear(((color>>shift)&255)/255) for shift in (16,8,0))
         lights.add_light(((x,y,z),normalize(sub((tx,ty,tz),(x,y,z))),scale(rgb,power/35),radius,.48))
-    visibility=Visibility([(r[2:5],r[5:8]) for r in art if major(r)],
-                          [r[2:] for r in art if r[1]=="drum"])
+    boxes=[(r[2:5],r[5:8]) for r in art if major(r)]
+    drums=[r[2:] for r in art if r[1]=="drum"]
+    if level.get("props"):
+        # Light the equipment before inserting its coarse deck shadow hulls.
+        world=Visibility(boxes,drums)
+        bake_props(level,lambda p,n:point_irradiance(p,n,lights.cells[Buckets.cell(p)],world),srgb_linear)
+        boxes.extend(occluders(level))
+    visibility=Visibility(boxes,drums)
     work=[]
     bats=[]
     patches=Buckets()

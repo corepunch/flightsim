@@ -5,7 +5,7 @@
 // MARK: - Board labels
 
 @interface BreachTacticsBadges : SCNNode
-- (void)showMoves:(const BreachTactics *)game unit:(int)unit;
+- (void)showMoves:(const BreachTactics *)game unit:(int)unit fog:(const BreachTacticsFog *)fog;
 - (void)faceRight:(simd_float3)right up:(simd_float3)up diameter:(float)diameter;
 @end
 

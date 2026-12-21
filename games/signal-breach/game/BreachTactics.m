@@ -199,18 +199,60 @@ bool BreachTacticsHasSight(const BreachTacticsMap *map, BreachTacticsCell from, 
     return map && GridHasSight(TacticsGridSize(map), map->sightMask ? map->sightMask : map->edgeMask, from, to, Opaque, map);
 }
 
-static int Distance(BreachTacticsCell a, BreachTacticsCell b) {
-    return abs(a.x-b.x)+abs(a.z-b.z);
+// MARK: - Squad visibility
+
+int BreachTacticsVisibility(const BreachTacticsFog *fog, const BreachTacticsMap *map, BreachTacticsCell cell) {
+    const GridSize size=TacticsGridSize(map);
+    return GridContains(size,cell) ? fog->cells[GridIndex(size,cell)] : BreachUnseen;
 }
 
-static bool InRange(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to) {
-    return Distance(from,to)<=BreachTacticsRange && BreachTacticsHasSight(map,from,to);
+void BreachTacticsUpdateFog(BreachTacticsFog *fog, const BreachTactics *game) {
+    const BreachTacticsMap *map=game->map;
+    const GridSize size=TacticsGridSize(map);
+    const int count=GridCellCount(size);
+    for (int i=0;i<count;i++)
+        if (fog->cells[i]==BreachVisible) fog->cells[i]=BreachExplored;
+    for (int u=0;u<game->unitCount;u++) {
+        const BreachTacticsUnit unit=game->units[u];
+        if (unit.enemy || unit.hp<=0) continue;
+        for (int i=0;i<count;i++) {
+            if (fog->cells[i]==BreachVisible) continue;
+            const GridCell cell=GridCellAt(size,i);
+            if (!BreachTacticsHasSight(map,unit.cell,cell)) continue;
+            fog->cells[i]=BreachVisible;
+            // Show the obstruction at the end of a sight line without seeing through it.
+            for (int k=GridNorth;k<=GridWest;k++) {
+                const GridCell side={cell.x+GridSteps[k].x,cell.z+GridSteps[k].z,cell.level};
+                if (BreachTacticsTileAt(map,side)==BreachTacticsWall)
+                    fog->cells[GridIndex(size,side)]=BreachVisible;
+            }
+        }
+    }
 }
+
+void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *map, int level, uint8_t *pixels) {
+    const int n=BreachFogSamples, stride=map->width*n;
+    for (int z=0;z<map->height;z++) for (int x=0;x<map->width;x++) {
+        // Keep the central samples exact. Feather only the outer quarter of each tile.
+        int shade[3][3];
+        for (int j=0;j<3;j++) for (int i=0;i<3;i++) {
+            const GridCell cell={x+i-1,z+j-1,level};
+            const int state=BreachTacticsVisibility(fog,map,cell);
+            shade[j][i]=state==BreachVisible ? 255 : state==BreachExplored ? 85 : 0;
+        }
+        for (int j=0;j<n;j++) for (int i=0;i<n;i++) {
+            const int a=i==0 ? 0 : i==n-1 ? 2 : 1, b=j==0 ? 0 : j==n-1 ? 2 : 1;
+            pixels[(z*n+j)*stride+x*n+i]=(9*shade[1][1]+3*(shade[b][1]+shade[1][a])+shade[b][a]+8)/16;
+        }
+    }
+}
+
+// MARK: - Combat
 
 static int AttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
     if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) || !Live(game,targetIndex)) return 0;
     const BreachTacticsUnit from=game->units[unitIndex], to=game->units[targetIndex];
-    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost || !InRange(game->map,from.cell,to.cell)) return 0;
+    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost || !BreachTacticsHasSight(game->map,from.cell,to.cell)) return 0;
     // Low cover protects only the neighbor immediately between the two cells.
     const int dx=from.cell.x-to.cell.x, dz=from.cell.z-to.cell.z;
     for (GridDirection k=GridNorth; k<=GridWest; ++k) {
@@ -232,8 +274,12 @@ bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int target
 }
 
 int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to) {
-    const int distance=Distance(from,to);
-    return distance>BreachTacticsRange ? 0 : distance<=2 ? 100 : 100-10*(distance-2);
+    const int beyond=abs(from.x-to.x)+abs(from.z-to.z)-2;
+    if (beyond<=0) return 100;
+    if (beyond<=5) return 100-10*beyond;
+    // At 50% switch to inverse falloff so even a board-length shot can hit.
+    const int chance=50*5/beyond;
+    return chance>0 ? chance : 1;
 }
 
 static int Fire(BreachTactics *game, int unitIndex, int targetIndex, int damage) {
@@ -269,13 +315,15 @@ static void EnemyMove(BreachTactics *game, int enemy, BreachTacticsEnemyAction *
     const BreachTacticsMap *map=game->map;
     const int origin=GridIndex(TacticsGridSize(map),unit->cell);
     Paths p;
-    Search(game,enemy,BreachTacticsMaxPath,&p);
+    // Hold distant sectors until a firing position is within two turns of movement.
+    Search(game,enemy,2*BreachTacticsEnemyAP,&p);
     int goal=-1;
     // Find the closest reachable attack position, including those beyond this turn.
     for (int i=0; i<GridCellCount(TacticsGridSize(map)); ++i) {
         if (p.distance[i]<=0 || (goal>=0 && p.distance[i]>=p.distance[goal])) continue;
         for (int j=0; j<game->unitCount; ++j)
-            if (Live(game,j) && !game->units[j].enemy && InRange(map,GridCellAt(TacticsGridSize(map),i),game->units[j].cell)) {
+            if (Live(game,j) && !game->units[j].enemy &&
+                BreachTacticsHasSight(map,GridCellAt(TacticsGridSize(map),i),game->units[j].cell)) {
                 goal=i;
                 break;
             }

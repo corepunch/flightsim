@@ -5,6 +5,9 @@ the locomotion envelope. The plan compiler owns gameplay collision.
 """
 
 
+COMPRESSOR_CAP=1.12
+
+
 def build_machine(machine, box, pipe, drum, light, mats):
     x,z=machine["at"]
     h=machine["base"]
@@ -57,7 +60,7 @@ def build_machine(machine, box, pipe, drum, light, mats):
             drum("bulkhead",x+u,z,h,h+.98,.54)
             drum("trim",x+u,z,h+.03,h+.17,.60)
             drum("heatShield",x+u,z,h+.55,h+.68,.57)
-            drum("orange",x+u,z,h+.95,h+1.12,.51)
+            drum("orange",x+u,z,h+.95,h+COMPRESSOR_CAP,.51)
             tube("trim",(u,1.08,-.03),(u,1.32,-.35),.098)
             tube("trim",(u,1.32,-.35),(u,1.32,-.72),.098)
             tube("rib",(u,1.31,-.61),(u,1.31,-.78),.133)
