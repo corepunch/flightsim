@@ -15,6 +15,9 @@
     NSTimer *_hudTimer;
     UIView *_loading;
     NSTimeInterval _lastImpactFeedback;
+#if ARCLINE_LIVE_CAPTURE && TARGET_OS_TV && TARGET_OS_SIMULATOR
+    NSTimeInterval _stillTime;
+#endif
 }
 - (instancetype)initWithConfig:(RaceConfig *)config {
     if ((self = [super initWithNibName:nil bundle:nil])) {
@@ -172,6 +175,9 @@
         [_pauseButton.heightAnchor constraintEqualToConstant:40]
     ]];
 #if ARCLINE_LIVE_CAPTURE
+#if TARGET_OS_TV && TARGET_OS_SIMULATOR
+    _stillTime = [NSUserDefaults.standardUserDefaults doubleForKey:@"captureStillAt"];
+#endif
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"captureCleanHUD"]) {
         _hud.hidden = YES;
         _pauseButton.hidden = YES;
@@ -226,6 +232,17 @@
                               ? _controls.input : CarInputMake(0, 0, 0, NO);
     [_hud setControlHint:_controls.instruction];
     [_hud update:state];
+#if ARCLINE_LIVE_CAPTURE && TARGET_OS_TV && TARGET_OS_SIMULATOR
+    // Signal the host only after a live, moving race has its normal HUD.
+    if (_stillTime > 0 && foreground && !_panel && !_hud.hidden && !_pauseButton.hidden &&
+        state.racing && state.raceTime >= _stillTime && state.speedKMH > 30) {
+        _stillTime = 0;
+        NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory
+                                                          inDomains:NSUserDomainMask].firstObject;
+        [@"ready" writeToURL:[cache URLByAppendingPathComponent:@"arcline-still-ready"]
+                  atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+#endif
     float speed = fminf(1, fabsf(state.speedKMH) / (3.6f * _config.player.spec.topSpeed));
     [_audio updateCarSpeed:speed
                   skidding:state.skidding

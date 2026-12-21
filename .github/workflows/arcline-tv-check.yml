@@ -1,0 +1,37 @@
+name: Check Arcline on Apple TV
+on:
+  push:
+    branches: [codex/arcline-tvos-26-check]
+permissions:
+  contents: read
+jobs:
+  tvos:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check packaging and build the unsigned app
+        run: |
+          python3 games/arcline/tools/test-package-ios.py
+          xcodebuild -showsdks
+          if ! xcrun --sdk appletvos --show-sdk-path; then xcodebuild -downloadPlatform tvOS; fi
+          make -j 4 racing-tvos
+          make -j 4 racing-tvos-simulator ARC_LIVE_CAPTURE=1
+      - name: Capture the Apple TV screen
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install Pillow
+          if ! xcrun simctl list runtimes available | grep -q tvOS; then xcodebuild -downloadPlatform tvOS; fi
+          xcrun simctl list devices available
+          TV_SIM=$(xcrun simctl list devices available -j | python -c 'import json,sys; print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if "tvOS" in r for d in ds if "Apple TV" in d["name"]))')
+          xcrun simctl bootstatus "$TV_SIM" -b
+          python tools/capture/render-racing-store.py --device AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArclineTV
+          path: build/ArclineTVStore/en-US/Screenshots/AppleTV/*.jpg
+          if-no-files-found: error
+          retention-days: 3
