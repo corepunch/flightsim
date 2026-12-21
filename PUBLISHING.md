@@ -122,6 +122,10 @@ Settings, select it, toggle Sound, restore it, then go back. Repeat with the
 extended controller using A for Select. Check that opening the balance from
 the Shop does not buy anything.
 
+The [version 1.0 TV screenshots](tools/capture/arcline-store/AppleTV)
+are native 1920 × 1080 captures in upload order. Use these four files for
+the tvOS listing. The commands below are for regenerating media.
+
 Regenerate the TV icon and Top Shelf images with
 `python3 games/arcline/tools/make-tv-assets.py`. Use a booted 1920 × 1080 Apple TV
 Simulator. Capture the preview separately from the four live HUD screenshots.
