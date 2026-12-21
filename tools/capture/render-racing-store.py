@@ -4,10 +4,10 @@
 import argparse
 import json
 import platform
-import time
 import runpy
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 

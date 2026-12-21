@@ -17,17 +17,20 @@ jobs:
           python3 games/arcline/tools/test-package-ios.py
           xcodebuild -showsdks
           if ! xcrun --sdk appletvos --show-sdk-path; then xcodebuild -downloadPlatform tvOS; fi
-          make -j 4 racing-tvos
           make -j 4 racing-tvos-simulator ARC_LIVE_CAPTURE=1
       - name: Capture the Apple TV screen
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install Pillow
-          if ! xcrun simctl list runtimes available | grep -q tvOS; then xcodebuild -downloadPlatform tvOS; fi
+          python tools/capture/test-racing-store.py
+          xcrun simctl list runtimes
+          if ! xcrun simctl list runtimes | grep tvOS | grep -vq unavailable; then xcodebuild -downloadPlatform tvOS; fi
           xcrun simctl list devices available
           TV_SIM=$(xcrun simctl list devices available -j | python -c 'import json,sys; print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if "tvOS" in r for d in ds if "Apple TV" in d["name"]))')
           xcrun simctl bootstatus "$TV_SIM" -b
+          export TV_SIM
+          trap 'xcrun simctl spawn "$TV_SIM" log show --last 3m --predicate "process == \"Racing\"" | tail -40; ls ~/Library/Logs/DiagnosticReports | grep Racing || true' ERR
           python tools/capture/render-racing-store.py --device AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
       - uses: actions/upload-artifact@v4
         with:
