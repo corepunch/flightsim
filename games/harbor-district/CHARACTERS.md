@@ -259,3 +259,39 @@ The package check also uses Pillow.
 python3 -B games/harbor-district/tools/characters/cook-car-entry.py ../PoliceQuest
 python3 -B games/harbor-district/tests/check-mixamo-package.py
 ```
+
+## Offline head shape experiment
+
+Run from the repository root with the same NumPy and Pillow environment as
+the head checker. These commands do not recook game assets.
+
+```sh
+game=games/harbor-district
+python3 "$game/tests/check-head-pca.py"
+python3 "$game/tools/characters/head_pca.py" --control --out /tmp/harbor-control
+python3 "$game/tools/characters/head_pca.py" --heads /path/to/isolated-head-objs --out /tmp/harbor-fits
+```
+
+The control uses three scripted variations of the same male head. It tests
+the renderer and PCA without any external data. For an independent run,
+use a dedicated folder of neutral head-only OBJ surfaces, one per identity,
+upright with +Y up, facing +Z or -Z. Keep hats, whole characters, generated
+samples and held-out characters outside that folder. Run each source game
+separately. The reader does not extract game archives or parse DFF files.
+Use a fresh output directory for each run.
+
+The fitter tries two yaw orientations and rejects ambiguous cases. It
+fits a smooth symmetric displacement field to the closest triangle surface,
+keeping vertices influenced by the neck fixed. This is a geometric fit.
+It cannot guarantee that a given lip or eyelid matches the same feature
+on its target. Review the directions, distances and rejections in
+`registration.json` before using a run. At least three distinct fits are
+required. Rounded fit deduplication cannot identify every repeated character.
+
+PCA operates on vertex offsets from the player, with one shared triangle
+list, atlas and set of skin weights. `model.npz` contains the reference mesh,
+mean offset, principal axes, standard deviations and four example meshes.
+`comparison.png` shows the script, mean and opposite variations along the
+leading axis. Scale factors appear when geometry safeguards reduce an
+offset. Default to 300 triangles or pass `--budget 222` or `--budget 146`.
+These samples illustrate variation, not accuracy on unseen heads.
