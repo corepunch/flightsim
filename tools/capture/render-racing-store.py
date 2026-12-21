@@ -3,9 +3,11 @@
 
 import argparse
 import json
+import platform
 import runpy
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,13 +20,50 @@ CAPTURE = Path(__file__).resolve().parent
 ROOT = CAPTURE.parents[1]
 ARCLINE = CAPTURE / "arcline-store"
 APP = ROOT / "games/arcline/build/ios/iphonesimulator-arm64/Racing.app"
-TV_APP = ROOT / "games/arcline/build/tvos/appletvsimulator-arm64/Racing.app"
+TV_APP = ROOT / f"games/arcline/build/tvos/appletvsimulator-{platform.machine()}/Racing.app"
+BUNDLE = "com.corepunch.arcline"
 DEVICES = {
     "iPhone-6.3": ("iPhone-6.9", (2622, 1206)),
     "iPhone-6.9": ("iPhone-6.9", (2868, 1320)),
     "iPad-13": ("iPad-13", (2752, 2064)),
     "AppleTV": ("AppleTV", (1920, 1080)),
 }
+
+
+def capture_tv(simulator, output, shots, locales):
+    """Capture UIKit and SceneKit together on the live tvOS display."""
+    simctl = ["xcrun", "simctl"]
+    subprocess.run([*simctl, "install", simulator, TV_APP], check=True)
+    data = subprocess.check_output([*simctl, "get_app_container", simulator, BUNDLE, "data"], text=True)
+    ready = Path(data.strip()) / "Library/Caches/arcline-still-ready"
+    with TemporaryDirectory(dir=output) as scratch:
+        gallery = Path(scratch)
+        for index, (name, shot) in enumerate(shots.items(), 1):
+            ready.unlink(missing_ok=True)
+            subprocess.run([*simctl, "launch", "--terminate-running-process", simulator, BUNDLE,
+                            "-autostart", "YES", "-driver", "filming", "-track", str(shot["track"]),
+                            "-captureUseRecipe", "YES", "-captureAngle", "chase", "-captureCleanHUD", "NO",
+                            "-captureStillAt", str(shot["time"])], check=True)
+            try:
+                deadline = time.monotonic() + 120
+                while not ready.exists():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"No live HUD for {name}. Build with ARC_LIVE_CAPTURE=1.")
+                    time.sleep(.1)
+                path = gallery / f"{index:02d}-{name}.jpg"
+                subprocess.run([*simctl, "io", simulator, "screenshot", "--type=jpeg", path], check=True)
+                with Image.open(path) as image:
+                    if image.size != DEVICES["AppleTV"][1] or image.format != "JPEG":
+                        raise ValueError(f"Expected a 1920 × 1080 Apple TV JPEG, got {image.size} {image.format}")
+                    image.verify()
+            finally:
+                subprocess.run([*simctl, "terminate", simulator, BUNDLE], check=False)
+                ready.unlink(missing_ok=True)
+        for locale in locales:
+            target = output / locale / "Screenshots" / "AppleTV"
+            target.mkdir(parents=True, exist_ok=True)
+            for image in gallery.iterdir():
+                shutil.copyfile(image, target / image.name)
 
 
 def capture_gallery(simulator, size, plates, shots, ffmpeg, app=APP):
@@ -90,7 +129,7 @@ def main():
     parser.add_argument("--locale", default="all")
     parser.add_argument("--iphone-simulator", help="Capture fresh 6.9-inch gameplay plates")
     parser.add_argument("--ipad-simulator", help="Capture fresh 13-inch iPad gameplay plates")
-    parser.add_argument("--apple-tv-simulator", help="Capture native tvOS plates on this booted Simulator")
+    parser.add_argument("--apple-tv-simulator", help="Capture live races with HUD on a booted Apple TV Simulator")
     parser.add_argument("--tv-layout-draft-simulator", help="Draft the 16:9 gallery using the shared iOS renderer")
     parser.add_argument("--device", choices=tuple(DEVICES), action="append")
     parser.add_argument("--ffmpeg", default="ffmpeg")
@@ -108,9 +147,19 @@ def main():
         parser.error("Choose native Apple TV capture or a shared-renderer layout draft, not both")
     if args.tv_layout_draft_simulator and not output.name.endswith("-draft"):
         parser.error("Use an output folder ending in -draft for iOS-rendered TV layouts")
+    devices = args.device or ("iPhone-6.3", "iPhone-6.9", "iPad-13")
+    if args.apple_tv_simulator:
+        if args.device and "AppleTV" not in devices:
+            parser.error("--apple-tv-simulator requires --device AppleTV")
+        devices = [d for d in devices if d != "AppleTV"] if args.device else []
+        capture_tv(args.apple_tv_simulator, output, shots, locales)
+        if not devices:
+            return
+    elif "AppleTV" in devices and not args.tv_layout_draft_simulator:
+        parser.error("Apple TV screenshots need --apple-tv-simulator and a live capture build")
     captures = [
         ("iPhone-6.9", args.iphone_simulator, APP), ("iPad-13", args.ipad_simulator, APP),
-        ("AppleTV", args.apple_tv_simulator, TV_APP), ("AppleTV", args.tv_layout_draft_simulator, APP),
+        ("AppleTV", args.tv_layout_draft_simulator, APP),
     ]
     if any(simulator for _, simulator, _ in captures):
         ffmpeg = shutil.which(args.ffmpeg)
@@ -123,8 +172,7 @@ def main():
     with TemporaryDirectory(dir=output) as scratch:
         renderer = compositor["compile_headline_renderer"](locales, Path(scratch))
         for locale in locales:
-            export_gallery(output, plates, locale, shots, copy, compositor, renderer,
-                           args.device or ("iPhone-6.3", "iPhone-6.9", "iPad-13"))
+            export_gallery(output, plates, locale, shots, copy, compositor, renderer, devices)
             print(f"Exported {locale} screenshots", flush=True)
 
 

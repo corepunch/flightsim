@@ -115,15 +115,30 @@ handbrake and Menu to pause. The Siri Remote can navigate menus. Check focus,
 controller pairing and loss, confirm/back, finish and retry, and LAN compatibility
 before submitting. Disclose the controller requirement on the TV listing.
 
+On a fresh save and an existing career, start on Race or Continue. Press Up,
+then Select to open Settings. Change Sound, restore it, and select Back.
+From Settings in the home toolbar, press Left and Select to check the credit
+balance and earning instructions. Dismiss with OK, then press Down to return
+to the menu. Repeat with the extended controller using A for Select. Check
+that opening the balance from the Shop does not buy anything.
+
 Regenerate the TV icon and Top Shelf images with
-`python3 games/arcline/tools/make-tv-assets.py`. Use the original Arcline media
-recipes, with native 1920 × 1080 tvOS captures:
+`python3 games/arcline/tools/make-tv-assets.py`. Use a booted 1920 × 1080 Apple TV
+Simulator. Capture the preview separately from the four live HUD screenshots.
 
 ```sh
 make racing-tvos-simulator
 python3 tools/capture/render-racing-preview.py --profile AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
+make racing-tvos-simulator ARC_LIVE_CAPTURE=1
 python3 tools/capture/render-racing-store.py --device AppleTV --apple-tv-simulator "$TV_SIM" --output build/ArclineTVStore
 ```
+
+Check each image in `build/ArclineTVStore/en-US/Screenshots/AppleTV` for
+a moving race, readable HUD and distinct track. Replace the old TV screenshots
+in every applicable localization and size in Media Manager. Keep the existing
+preview. Archive with `make racing-tvos-archive` without `ARC_LIVE_CAPTURE`.
+Verify the signed build and the new screenshots on the TV version before
+resubmission. Include the Settings and credits navigation steps in review notes.
 
 The `--tv-layout-draft-simulator` switch renders a 16:9 layout proof from
 iOS. Use a separate output directory ending in `-draft`. Do not submit a

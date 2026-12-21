@@ -3,7 +3,7 @@
 #import "World.h"
 #import "RaceCountdownDisplay.h"
 #if ARCLINE_LIVE_CAPTURE
-#import "TrackRecordingCamera.h"
+#import "../app/TrackRecordingCamera.h"
 #endif
 
 @implementation Entrant
