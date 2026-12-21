@@ -77,3 +77,26 @@ done
   `sh tools/authority-scenekit-probe.sh` for the offscreen authority driver probe. On a
   simulator or device, check a two-car career before and after a Street defeat,
   a Circuit retry with zero credits, and free LAN play with finishers and a DNF.
+
+## Apple TV home menu
+
+With XcodeGen installed and `TV_SIM` set to the UDID of a booted Apple TV
+Simulator, run these commands from the repository root. The test opens the
+installed game by bundle ID. The empty test host only supplies Xcode's UI
+test target and is never part of Racing.app.
+
+```sh
+make racing-tvos-simulator
+xcrun simctl install "$TV_SIM" games/arcline/build/tvos/appletvsimulator-$(uname -m)/Racing.app
+(
+    cd games/arcline/tools/tv-tests
+    xcodegen generate
+    xcodebuild test -scheme ArclineTVTests -destination "platform=tvOS Simulator,id=$TV_SIM" \
+        -parallel-testing-enabled NO -only-testing:MenuTests
+)
+```
+
+The test drives the remote from Race or Continue through the menu, opens
+and dismisses Credits, then opens Settings and checks for Sound and Driver
+Assist. See [publishing](../../../PUBLISHING.md#arcline-on-apple-tv) for
+the device checks and screenshot capture.
