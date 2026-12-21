@@ -55,7 +55,7 @@ def edges(faces):
     return np.sort(faces[:,((0,1),(1,2),(2,0))].reshape(-1,2),axis=1)
 
 
-def simplify(p, f, target, landmarks):
+def simplify(p, f, target, landmarks, layouts=()):
     """Endpoint quadric collapses. Lock the neck rim and the sagittal UV seam."""
     p=p.copy()
     face_points=p[f]
@@ -113,6 +113,10 @@ def simplify(p, f, target, landmarks):
                 continue
             if np.any(np.linalg.norm(an,axis=1)<1e-8):
                 continue
+            if layouts:
+                front=new[(p[new,2].min(axis=1)>.105)&(p[new,1].min(axis=1)>1.59)]
+                if any(np.any(_face_winding(p,front,uv,mirror)>=0) for uv,mirror in layouts):
+                    continue
             f=np.where(f[~edge_faces]==b,a,f[~edge_faces])
             q[a]+=q[b]
             break
@@ -124,8 +128,17 @@ def simplify(p, f, target, landmarks):
     return p[use],idx.reshape(-1,3)
 
 
+def _face_winding(p,f,uv,mirror):
+    """The player's right profile is reflected onto the same texture island."""
+    tri=uv[f]
+    winding=np.linalg.det(tri[:,1:]-tri[:,:1])
+    if mirror:
+        winding*=np.where(p[f,0].mean(axis=1)>0,-1,1)
+    return winding
+
+
 @lru_cache(maxsize=2)
-def template(sex):
+def _base(sex):
     p,f = source_obj(sex)
     # Zero-based indices in the two source OBJs. Keep the brow and lids,
     # nose tip and wings, then both lips, their centre line and corners.
@@ -135,13 +148,34 @@ def template(sex):
     }[sex]
     landmarks={(abs(x),y,z) for x,y,z in p[list(anchors)]}
     p,f = simplify(*trim(p,f),BUDGET,landmarks)
-    return p,f
+    return p,f,frozenset(landmarks)
 
 
-def fitted(appearance, head, scale):
+@lru_cache(maxsize=8)
+def template(sex, budget=BUDGET):
+    """Reduce from the shipping head so comparisons share its landmarks and UVs."""
+    if not 0 < budget <= BUDGET or budget % 2:
+        raise ValueError("Expected a positive even triangle budget no larger than the shipping head")
+    p,f,anchors = _base(sex)
+    if budget == BUDGET:
+        return p,f
+
+    # Each source mesh must work with every appearance that uses it.
+    looks = ("woman",) if sex=="female" else ("player","street","local")
+    layouts = [(face_uv(look,p),look=="player") for look in looks]
+    x,y,z = p.T
+    # Keep ear tips, crown, lowest forward jaw point and chin profile.
+    jaw = np.argmin(np.where(z>.105,y,np.inf))
+    chin = np.argmax(np.where(y<1.615,z,-np.inf))
+    keep = p[[x.argmin(),x.argmax(),y.argmax(),jaw,chin]]
+    landmarks = anchors.union((abs(a),b,c) for a,b,c in keep)
+    return simplify(p,f,budget,landmarks,layouts)
+
+
+def fitted(appearance, head, scale, *, budget=BUDGET):
     female=appearance=="woman"
     sex="female" if female else "male"
-    p,f = template(sex)
+    p,f = template(sex,budget)
     crown = p[:,1].max()
     # Seat the jaw closer to the open collars while retaining the shared
     # joint pivot and the same weight blend at the lower edge.

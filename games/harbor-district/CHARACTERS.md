@@ -130,7 +130,13 @@ python3 "$game/tests/check-mixamo-package.py"
 make macos GAME=harbor-district
 ```
 
-The head check covers facial UV orientation, eye spacing, nose placement,
+For equal-budget comparisons with generated heads, call
+`heads.fitted(look, pivot, scale, budget=222)` or use `budget=146`. Both
+start from the same 300-triangle head and keep the original atlas and rig.
+The cooker still defaults to 300. Compare untextured shapes first, then
+use matching camera angles and paint to judge the finished faces.
+
+At all three budgets the head check covers facial UV orientation, eye spacing, nose placement,
 the lip seam and the jaw silhouette. The package check covers the mesh and sleeve triangle counts, atlas boundaries,
 the front opening and its alignment with the fastener, sleeve weights,
 both legs, closed shoe seams, mirrored jacket edges, a raised collar, both hand surfaces,

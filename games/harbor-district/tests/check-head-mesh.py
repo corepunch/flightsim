@@ -8,11 +8,19 @@ from atlas import panels
 from heads import BUDGET, NECK_CUT, edges, fitted, source_obj, template
 from head_paint import HEIGHT, WIDTH, PAD, ORDER, paint_head
 
-for sex, expected in (("male",776),("female",760)):
+assert BUDGET==300
+budgets=(BUDGET,222,146)
+
+
+def check_template(sex,expected,budget):
     source, triangles=source_obj(sex)
-    p,f=template(sex)
+    p,f=template(sex,budget)
     assert len(triangles)==expected
-    assert len(f)<=BUDGET==300
+    assert len(f)==budget, (sex,budget,len(f))
+    base,_=template(sex)
+    assert np.isclose(np.ptp(p[:,0]),np.ptp(base[:,0])), "Ear tips lost"
+    assert np.isclose(p[:,1].max(),base[:,1].max()), "Crown height changed"
+    assert len(np.unique(np.sort(f,axis=1),axis=0))==len(f), "Duplicate face"
     assert np.min(p[:,1])>=NECK_CUT-1e-8
     assert np.isfinite(p).all()
     e,count=np.unique(edges(f),axis=0,return_counts=True)
@@ -21,12 +29,20 @@ for sex, expected in (("male",776),("female",760)):
     assert (np.linalg.norm(np.cross(b-a,c-a),axis=1)>1e-9).all()
     assert p[:,2].max()>=source[:,2].max()-.002, "Nose profile lost"
     assert np.ptp(p[:,0])>=.20, "Ear silhouette lost"
-    print(f"{sex}: {expected} original bust triangles → {len(f)} head triangles")
+
+
 # Check the finished island in atlas pixels, independently of the source
 # crop and the mapping used to reserve extra detail for the face.
-for look in ORDER:
+def check_fit(look,budget):
     pivot=np.array([0.,1.60,0.])
-    raw, points, faces, uv, weights = fitted(look,pivot,1.)
+    raw, points, faces, uv, weights = fitted(look,pivot,1.,budget=budget)
+    if budget!=BUDGET:
+        base,xyz,_,tex,skin=fitted(look,pivot,1.)
+        index={tuple(v):i for i,v in enumerate(base)}
+        ids=[index[tuple(v)] for v in raw]
+        np.testing.assert_array_equal(points,xyz[ids])
+        np.testing.assert_array_equal(uv,tex[ids])
+        np.testing.assert_array_equal(weights,skin[ids])
     if look in ("player","woman"):
         # Use the lowest forward jaw point, excluding the cut rim at the nape.
         chin=points[points[:,2]>.094,1].min()
@@ -69,4 +85,10 @@ for look in ORDER:
         np.testing.assert_array_equal(rgb[:,-PAD-1],rgb[:,-1])
     else:
         np.testing.assert_array_equal(rgb[:,PAD],rgb[:,-PAD])
-print("PASS: 300-triangle head budget, jaw fit, silhouette, UV alignment and matching rear seam.")
+
+for budget in budgets:
+    for sex,expected in (("male",776),("female",760)):
+        check_template(sex,expected,budget)
+    for look in ORDER:
+        check_fit(look,budget)
+    print(f"PASS: {budget}-triangle head budget, jaw fit, silhouette, UV alignment and matching rear seam.")
