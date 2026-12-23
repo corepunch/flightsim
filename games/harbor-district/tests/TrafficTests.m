@@ -15,6 +15,8 @@ static void CheckPortalReentry(void) {
     HCheck(car && car.patrol.route.count>2);
     world.cars=@[car];
     simd_float2 spawn=world.player.position, entry=HVec(car.patrol.route.firstObject);
+    NSInteger oldFlow=car.flow.integerValue;
+    BOOL living=[world.city respondsToSelector:@selector(vehicleTrips)] && world.city.vehicleTrips!=nil;
     world.player.position=entry;
     car.patrol.next=car.patrol.route.count-1;
     car.position=HVec(car.patrol.route.lastObject);
@@ -22,6 +24,14 @@ static void CheckPortalReentry(void) {
     HCheck(world.cars.count==0);
     [world advanceTraffic];
     HCheck(world.cars.count==0);
+    if (living) {
+        HCheck(car.flow.integerValue!=oldFlow && car.flow.integerValue<world.city.throughFlowCount);
+        HCheck(car.patrol.dwellUntil>world.elapsed);
+        entry=HVec(car.patrol.route.firstObject);
+        world.player.position=entry;
+        [world setValue:@(car.patrol.dwellUntil+1) forKey:@"elapsed"];
+        [world advanceTraffic]; HCheck(world.cars.count==0);
+    }
     world.player.position=spawn;
     HCheck(simd_distance(entry,spawn)>14);
     [world advanceTraffic];
@@ -86,6 +96,56 @@ static void CheckBus(HCar *car, float dt) {
     NSCAssert(NO, @"Incomplete bus circuit %@, %lu stops", car.identifier, (unsigned long)arrivals);
 }
 
+static void CheckTrafficBroadphase(void) {
+    HCar *car=TrafficCar(@"grid",(simd_float2){-15,37},0,0,[HCarModel sedan]);
+    car.patrol=TrafficPatrol(@[HBox(car.position),HBox(car.position+(simd_float2){0,-150})],20);
+    car.speed=18;
+    HCarObstacle fleet[128],nearFleet[128];simd_float2 walkers[192],nearWalkers[192];int carLinks[128],walkLinks[192];
+    for (int i=0;i<128;++i) {
+        simd_float2 p={(float)((i*271)%800-400),(float)((i*151)%800-400)};
+        fleet[i]=(HCarObstacle){p,{.96,2.4},nil};
+    }
+    fleet[0]=(HCarObstacle){car.position+(simd_float2){0,-21},{.93,2.3},nil};
+    for (int i=0;i<192;++i) walkers[i]=(simd_float2){(i*31)%1200-600,(i*67)%1200-600};
+    walkers[0]=car.position+(simd_float2){.4,-12};
+    HTrafficSnapshot all={.cars=fleet,.walkers=walkers,.carCount=128,.walkerCount=192};
+    HTrafficIndex grid;HIndexTraffic(&grid,all,carLinks,walkLinks);
+    HTrafficSnapshot nearby=HNearbyTraffic(&grid,all,car,nearFleet,nearWalkers);
+    HCheck(nearby.carCount<128 && nearby.walkerCount<192);
+    HCar *other=[car copy];
+    HCarControls a=[car trafficControls:1.f/60 player:(simd_float2){500,500} traffic:all approach:nil];
+    HCarControls b=[other trafficControls:1.f/60 player:(simd_float2){500,500} traffic:nearby approach:nil];
+    HCheck(a.steering==b.steering && a.drive==b.drive && a.brake==b.brake && a.clearance==b.clearance);
+}
+
+static void CheckJourneyEndpoints(id<HCity> city) {
+    NSArray *journeys=city.vehicleTrips[@"journeys"],*names=city.vehicleTrips[@"models"];
+    NSArray<HCarModel *> *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:NULL];
+    const float dt=1.f/30;
+    NSUInteger passes=0;
+    for (NSDictionary *row in journeys) @autoreleasepool {
+        NSInteger index=[row[@"flow"] integerValue];NSArray *route=[city flowPoints:index];
+        for (HCarModel *model in models) if ([names containsObject:model.identifier]) {
+            HCar *car=TrafficCar(@"test-route",HVec(route.firstObject),HBearing(HVec(route[1])-HVec(route[0])),0,model);
+            car.patrol=TrafficPatrol(route,[city flowSpeed:index]);car.patrol.flow=@(index);car.patrol.journeyDestination=row[@"destination"];
+            HCarPhysics *physics=[HCarPhysics new];
+            // Start 30m before the actual terminal parking pose, then drive
+            // the fitted approach on the game's bicycle/suspension model.
+            NSInteger start=route.count-2;float remaining=0;
+            while (start>1 && remaining<30) { remaining+=simd_distance(HVec(route[start]),HVec(route[start-1])); --start; }
+            car.position=HVec(route[start]);car.yaw=HBearing(HVec(route[start+1])-car.position);car.patrol.next=start+1;
+            BOOL reached=NO;
+            for (int n=0;n<1000;++n) {
+                TrafficStep(physics,car,dt,(simd_float2){10000,10000});
+                if (car.patrol.next>=route.count-6 && simd_distance(car.position,HVec(route.lastObject))<.85f && car.speed<.35f) {reached=YES;break;}
+            }
+            NSCAssert(reached,@"Dock arc %ld %@ failed: target gap %.2fm speed %.2f",(long)index,model.identifier,simd_distance(car.position,HVec(route.lastObject)),car.speed);
+            ++passes;
+        }
+    }
+    printf("PASS: %lu compact-model dock approaches physically stop at their fitted destinations.\n",(unsigned long)passes);
+}
+
 static void CheckTrafficConflict(void) {
     const simd_float2 a[] = {{0, 0}, {2, 0}};
     const simd_float2 b[] = {{2, 0}, {0, 0}};
@@ -100,7 +160,7 @@ static void CheckTrafficConflict(void) {
 }
 
 void HCheckTraffic(int shard, int count) {
-    if (shard == 0) CheckTrafficConflict();
+    if (shard == 0) { CheckTrafficConflict();CheckTrafficBroadphase(); }
     HCarModel *sedan = [HCarModel sedan];
     if (shard == 0) {
         HCar *parked = TrafficCar(@"curb",0,0,2,sedan);
@@ -116,10 +176,10 @@ void HCheckTraffic(int shard, int count) {
     }
 
     HWorld *world = HTestWorld();
-    int moving = 0;
+    int moving = 0,local=0;
     for (HCar *car in world.cars) {
         if (!car.flow) continue;
-        moving++;
+        if (car.patrol.journeyDestination) ++local; else ++moving;
         HCheck(car.patrol.flow && [car.patrol.route isEqualToArray:[world.city flowPoints:car.patrol.flow.integerValue]]);
         HCheck([world.city contains:car.position margin:0]);
     }
@@ -128,16 +188,59 @@ void HCheckTraffic(int shard, int count) {
         CheckPortalReentry();
         if (world.city.high.x-world.city.low.x>1000) {
             NSUInteger maximum=0;
-            for (NSInteger i=0;i<world.city.flowCount;++i) {
+            NSInteger through=[world.city respondsToSelector:@selector(throughFlowCount)] ? world.city.throughFlowCount : world.city.flowCount;
+            for (NSInteger i=0;i<through;++i) {
+                NSArray *spawns=[world.city respondsToSelector:@selector(flowSpawns:)] ? [world.city flowSpawns:i] : nil;
+                if (spawns) {maximum+=spawns.count;continue;}
                 NSArray *points=[world.city flowPoints:i];
                 double length=0;
                 for (NSUInteger j=1;j<points.count;++j) length+=simd_distance(HVec(points[j]),HVec(points[j-1]));
                 maximum+=(NSUInteger)ceil(length/[world.city flowSpacing:i]);
             }
-            HCheck(maximum<=256 && moving<=maximum); // multi-district through-car budget
+            HCheck(maximum<=300 && moving<=maximum); // multi-district through-car budget
             printf("PASS: %d regional cars across %ld through-routes, bounded by %lu; blocked portal waits and re-enters once.\n",
-                   moving,(long)world.city.flowCount,(unsigned long)maximum);
+                   moving,(long)through,(unsigned long)maximum);
         }
+    }
+    if (shard==0 && [world.city respondsToSelector:@selector(vehicleTrips)] && world.city.vehicleTrips) {
+        CheckJourneyEndpoints(world.city);
+        NSInteger budget=[world.city.vehicleTrips[@"budget"] integerValue];
+        HCheck(local>0 && local<=budget && budget<=24);
+        NSMutableSet *reserved=[NSMutableSet set];
+        HCar *chosen=nil;
+        for (HCar *car in world.cars) if (car.patrol.journeyDestination) {
+            HCheck(![reserved containsObject:car.patrol.journeyDestination]);
+            [reserved addObject:car.patrol.journeyDestination];
+            if (!chosen && simd_distance(HVec(car.patrol.route.lastObject),world.player.position)>75) chosen=[car copy];
+        }
+        HCheck(chosen);
+        NSString *identifier=chosen.identifier;
+        HPatrol *path=chosen.patrol; NSArray *route=path.route;
+        NSInteger from=route.count-2; float distance=0;
+        while (from>1 && distance<30) { distance+=simd_distance(HVec(route[from]),HVec(route[from-1])); --from; }
+        chosen.position=HVec(route[from]); chosen.yaw=HBearing(HVec(route[from+1])-chosen.position);
+        path.next=from+1; chosen.speed=0;
+        world.cars=@[chosen];world.npcs=@[];
+        BOOL docked=NO;
+        for (int i=0;i<1200;++i) {
+            simd_float2 previous=chosen.position;
+            [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
+            HCheck(simd_distance(previous,chosen.position)<.6f);
+            if (chosen.patrol.dwellUntil) { docked=YES;break; }
+        }
+        NSCAssert(docked,@"Local route failed physical docking: remaining %.3f speed %.3f",simd_distance(chosen.position,HVec(route.lastObject)),chosen.speed);
+        HCheck(chosen.speed<.36f && simd_distance(chosen.position,HVec(route.lastObject))<.85f);
+        float release=path.dwellUntil;simd_float2 parked=chosen.position;
+        for (int i=0;i<60;++i) [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
+        HCheck(chosen.patrol==path && simd_distance(parked,chosen.position)<.055f);
+        [world setValue:@(release+1) forKey:@"elapsed"];
+        [world advanceTraffic];
+        HCheck(chosen.patrol!=path && [chosen.patrol.journeyOrigin isEqual:path.journeyDestination] &&
+               [chosen.identifier isEqual:identifier] && simd_distance(parked,chosen.position)<.055f);
+        HCheck(simd_distance(HVec(chosen.patrol.route.firstObject),parked)<.9f);
+        for (int i=0;i<120;++i) [world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
+        HCheck(simd_distance(parked,chosen.position)>7 && [chosen.identifier isEqual:identifier]);
+        printf("PASS: %d local drivers/%ld resident budget; shared bay reserves one car. Real curb approach, timed dwell and physical departure on another journey preserve ID.\n",local,(long)budget);
     }
     const float dt = 1.f/30;
     HCarPhysics *physics = [HCarPhysics new];

@@ -12,6 +12,7 @@
   <box name="oak_crossmember" color=".50 .40 .25" pos="0 594 -4" size="150 11 12"/>
   <shape id="p5" closed="0" v="0 0 6 0 5 18 0 18"/>
   <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="-62 599.5 -4" shape="p5" segments="4"/>
+  <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="0 599.5 -4" shape="p5" segments="4"/>
   <shape id="p6" closed="0" v="0 0 6 0 5 18 0 18"/>
   <lathe name="cream_turnedInsulator" color=".78 .735 .64" pos="62 599.5 -4" shape="p6" segments="4"/>
   <shape id="p7" closed="0" v="0 0 23 0 23 64 0 64"/>

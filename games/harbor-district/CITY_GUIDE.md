@@ -95,13 +95,30 @@ same production polygon and facade compiler as the runtime cook:
   clearance; do not simply cover every lawn with random props.
 
 After a recook, audit **actual** serialized fixtures separately from candidate
-geometry. This reports counts by district/model and exact VIL6 placements:
+geometry. This reports counts by district/model and exact VIL6/VIL7 placements:
 
 ```sh
 python3 -B plugins/city/tools/audit_fixtures.py \
   games/harbor-district/data/maps/smena/world.bin \
   games/harbor-district/maps/Smena.json build/HarborDecor/fixtures.json \
   --catalog games/harbor-district/data/street-props/decorations.json
+```
+
+Utility wires are not placable strips or random skyline clutter. The
+`utilityPole` manifest defines four conductor sockets on the Scener prefab.
+The [line cooker](../../plugins/city/tools/city/utility_lines.py) connects aligned
+poles and adds companion poles only through the usual placement and walking
+clearance checks. Cable corridors must avoid roads, footprints and elevated rail,
+with 4.8 m minimum headroom. VIL7 appends pairs of the final VIL6 fixture
+indices, rather than duplicate pole transforms. Native
+[UtilityLines](../../plugins/city/src/UtilityLines.m) builds the sagging, continuous
+photo-metal strips in the existing streamed bridge batch. To audit all sockets,
+conductors and geometry in a cooked map:
+
+```sh
+mkdir -p build/HarborUtilityReview
+games/harbor-district/tests/build-review.sh build/HarborUtilityReview UtilityLineReview
+build/HarborUtilityReview/review games/harbor-district/data/maps/smena
 ```
 
 `missionAnchors` reserves existing campaign population slots by their geographic

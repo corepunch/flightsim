@@ -10,9 +10,13 @@ static const NSInteger FirstParkingStyle = 2;
 
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
+    NSDictionary *_vehicleJourneys;
+    NSArray<HCarModel *> *_journeyModels;
     NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
     NSMutableArray<HCar *> *_fleet, *_arrivals;
     NSMutableArray<HPerson *> *_people;
+    HWalkNetwork *_walkNetwork;
+    float _nextPedestrians;
     NSMutableData *_carObstacles, *_walkerPositions;
     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
     NSMutableDictionary<NSString *,NSNumber *> *_damage;
@@ -54,14 +58,33 @@ static const NSInteger FirstParkingStyle = 2;
         [parking addObject:model];
     }
     _parkedModels = parking;
+    if ([_city respondsToSelector:@selector(vehicleTrips)]) _vehicleJourneys=_city.vehicleTrips;
+    if (_vehicleJourneys) {
+        NSMutableArray *local=[NSMutableArray array];
+        for (NSString *name in _vehicleJourneys[@"models"]) {
+            HCarModel *model=byID[name];
+            if (!model || model.halfSize.x>.99f || model.halfSize.y>2.18f) {
+                HInvalid(error,@"Invalid local traffic fleet"); return nil;
+            }
+            [local addObject:model];
+        }
+        _journeyModels=[local copy];
+    }
+
     _toast = @"";
     _fleet = [NSMutableArray array]; _people = [NSMutableArray array]; _arrivals = [NSMutableArray array];
     _persistent = [NSMutableSet set]; _missionActors = [NSMutableSet set]; _carIDs = [NSMutableSet set];
     _damage = [NSMutableDictionary dictionary]; _generations = [NSMutableDictionary dictionary];
     _missions = [[HMissionLog alloc] initWithDefinitions:@[]];
+    self.ambientPopulationEnabled=YES;
+    if (_city.pedestrianNetwork) {
+        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+        if (!_walkNetwork) { HInvalid(error,@"Invalid pedestrian network");return nil; }
+    }
     [self populate:YES];
     if (![self loadMissions:content allowEmpty:YES error:error]) return nil;
     [self seedTraffic];
+    [self seedLocalTraffic];
     return self;
 }
 
@@ -73,7 +96,7 @@ static const NSInteger FirstParkingStyle = 2;
 - (NSArray *)cars { return _fleet; }
 - (void)setCars:(NSArray *)cars { _fleet = [cars mutableCopy]; }
 - (NSArray *)npcs { return _people; }
-- (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; }
+- (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; self.ambientPopulationEnabled=NO; }
 - (float)playerBase { return [_city surface:_player.position from:_travelHeight]; }
 - (NSString *)occupiedCar { return _player.activity == HActivityDriving ? _player.vehicleIdentifier : nil; }
 - (HCar *)carNamed:(NSString *)name {
@@ -204,10 +227,17 @@ static const NSInteger FirstParkingStyle = 2;
     for (HPerson *person in _people) if (simd_distance(person.position,p) < 4) return NO;
     return YES;
 }
+- (NSInteger)throughFlowCount { return [_city respondsToSelector:@selector(throughFlowCount)] ? _city.throughFlowCount : _city.flowCount; }
 - (void)seedTraffic {
     NSInteger style = 0;
-    for (NSInteger i = 0; i < _city.flowCount; i++) {
+    for (NSInteger i = 0; i < self.throughFlowCount; i++) {
         NSArray *points = [_city flowPoints:i];
+        NSArray<NSNumber *> *spawns=[_city respondsToSelector:@selector(flowSpawns:)] ? [_city flowSpawns:i] : nil;
+        if (spawns) {
+            for (NSNumber *j in spawns) if ([self available:HVec(points[j.integerValue])])
+                [_fleet addObject:[self trafficCar:i style:style++ start:j.integerValue]];
+            continue;
+        }
         float spacing = [_city flowSpacing:i], remaining = spacing*.5f;
         for (NSInteger j = 1; j < points.count; j++) {
             simd_float2 p = HVec(points[j-1]);
@@ -218,17 +248,115 @@ static const NSInteger FirstParkingStyle = 2;
         }
     }
 }
+// Local routes are a graph of physically connected curb bays. A car reserves
+// its destination until it actually parks and chooses a new outgoing arc.
+- (HPatrol *)journey:(NSDictionary *)route ordinal:(NSUInteger)ordinal {
+    NSInteger index=[route[@"flow"] integerValue];
+    HPatrol *path=Route([_city flowPoints:index],[_city flowSpeed:index],1);
+    path.flow=@(index); path.journeyOrigin=route[@"origin"];path.journeyDestination=route[@"destination"];
+    path.journeyCount=ordinal;
+    return path;
+}
+- (BOOL)journeyFree:(NSNumber *)destination excluding:(HCar *)car {
+    NSArray *stops=_vehicleJourneys[@"destinations"];
+    if (!destination || destination.integerValue>=stops.count) return NO;
+    simd_float2 point;
+    if (!HPoint(stops[destination.integerValue][@"point"],&point)) return NO;
+    for (HCar *other in _fleet) if (other!=car &&
+        ([other.patrol.journeyDestination isEqual:destination] || simd_distance(other.position,point)<4.5f)) return NO;
+    return YES;
+}
+- (void)seedLocalTraffic {
+    if (!_journeyModels.count) return;
+    NSArray *routes=_vehicleJourneys[@"journeys"];
+    NSMutableSet *reserved=[NSMutableSet set];
+    NSInteger limit=[_vehicleJourneys[@"budget"] integerValue],style=0;
+    // Spread first departures across distinct vacant bays. Some residents
+    // are already underway at startup; favor verified central route segments.
+    for (NSDictionary *row in routes) {
+        if (style>=limit || [reserved containsObject:row[@"origin"]] || [reserved containsObject:row[@"destination"]]) continue;
+        HPatrol *path=[self journey:row ordinal:0]; NSArray *points=path.route;
+        NSInteger begin=0;
+        if (style%3!=0) {
+            float best=INFINITY;
+            NSInteger phase=(points.count*(26+style*23%48))/100;
+            for (NSInteger i=12;i+12<points.count;i+=4) {
+                simd_float2 p=HVec(points[i]);
+                float distance=fabsf((float)i-phase);
+                if (distance<best && [self available:p]) { best=distance; begin=i; }
+            }
+        }
+        simd_float2 at=HVec(points[begin]);
+        if (![self available:at] || ![self journeyFree:path.journeyDestination excluding:nil]) continue;
+        HCar *car=[[HCar alloc] initWithID:[NSString stringWithFormat:@"commuter-%ld",(long)style] position:at
+                                      yaw:HBearing(HVec(points[begin+1])-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
+        path.next=begin+1;car.patrol=path;
+        [_fleet addObject:car];
+        [reserved addObject:row[@"origin"]];[reserved addObject:row[@"destination"]];++style;
+    }
+}
+- (void)advanceJourney:(HCar *)car {
+    HPatrol *path=car.patrol;
+    if (!path.dwellUntil) {
+        if (path.next>=path.route.count-6 && simd_distance(car.position,HVec(path.route.lastObject))<.85f && car.speed<.35f) {
+            NSArray *stops=_vehicleJourneys[@"destinations"];
+            NSString *purpose=stops[path.journeyDestination.integerValue][@"purpose"];
+            float pause=[purpose isEqual:@"home"] ? 27 : [purpose isEqual:@"delivery"] ? 16 : 12;
+            path.dwellUntil=_elapsed+pause+(car.style*13+path.journeyCount*17)%19;
+        }
+        return;
+    }
+    if (_elapsed<path.dwellUntil) return;
+    NSArray *routes=_vehicleJourneys[@"journeys"];
+    NSMutableArray *choices=[NSMutableArray array];
+    for (NSDictionary *row in routes) {
+        if (![row[@"origin"] isEqual:path.journeyDestination] || ![self journeyFree:row[@"destination"] excluding:car]) continue;
+        if (![row[@"destination"] isEqual:path.journeyOrigin]) [choices insertObject:row atIndex:0];
+        else [choices addObject:row];
+    }
+    if (!choices.count) { path.dwellUntil=_elapsed+3;return; }
+    // Prefer a new destination; only take the return arc when alternatives
+    // are occupied. A short wait is real time at the parked location.
+    if (choices.count>1 && [choices.lastObject[@"destination"] isEqual:path.journeyOrigin]) [choices removeLastObject];
+    NSDictionary *route=choices[(car.style*7+path.journeyCount)%choices.count];
+    car.patrol=[self journey:route ordinal:path.journeyCount+1];
+}
+
 - (void)advanceTraffic {
     if (!_city.flowCount) return;
     NSMutableArray *waiting = [NSMutableArray array];
     for (HCar *slot in _arrivals) {
         NSInteger flow = slot.flow.integerValue;
-        if ([self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
+        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
         else [waiting addObject:slot];
     }
     for (HCar *car in _fleet) {
         HPatrol *path = car.patrol;
-        if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) [waiting addObject:car];
+        if (path.journeyDestination) { [self advanceJourney:car]; continue; }
+        if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
+            [waiting addObject:car];
+            if (_vehicleJourneys && self.throughFlowCount>1) {
+                // They leave the world on a real road, spend time off-map,
+                // and next enter on another real road. Never warp a visible car.
+                NSInteger next=(path.flow.integerValue+1+car.style%(self.throughFlowCount-1))%self.throughFlowCount;
+                if ([_city respondsToSelector:@selector(flowSpawns:)]) {
+                    NSInteger greatest=NSIntegerMin;
+                    for (NSInteger i=0;i<self.throughFlowCount;++i) {
+                        if (i==path.flow.integerValue) continue;
+                        NSArray *quota=[_city flowSpawns:i];
+                        if (!quota.count) continue;
+                        NSInteger count=0;
+                        for (HCar *other in _fleet) if (other!=car && [other.flow isEqual:@(i)]) ++count;
+                        for (HCar *other in _arrivals) if ([other.flow isEqual:@(i)]) ++count;
+                        NSInteger deficit=(NSInteger)quota.count-count;
+                        if (deficit>greatest) { greatest=deficit;next=i; }
+                    }
+                }
+                HPatrol *returnPath=Route([_city flowPoints:next],[_city flowSpeed:next],1);
+                returnPath.flow=@(next); returnPath.dwellUntil=_elapsed+18+(car.style*13)%31;
+                car.patrol=returnPath;
+            }
+        }
     }
     if (waiting.count) [_fleet removeObjectsInArray:waiting];
     _arrivals = waiting;
@@ -236,9 +364,9 @@ static const NSInteger FirstParkingStyle = 2;
 
 - (void)populate:(BOOL)initial {
     simd_float2 here = _populationOrigin = _player.position;
-    for (NSInteger i = (NSInteger)_people.count-1; i >= 0; i--) {
+    for (NSInteger i = (NSInteger)_people.count-1; self.ambientPopulationEnabled && i >= 0; i--) {
         HPerson *p = _people[i];
-        if (p != _ward && p != _pike && ![_missionActors containsObject:p.identifier] && simd_distance(p.position,here) > 220)
+        if (!p.agenda && p != _ward && p != _pike && ![_missionActors containsObject:p.identifier] && simd_distance(p.position,here) > 220)
             [_people removeObjectAtIndex:i];
     }
     for (NSInteger i = (NSInteger)_fleet.count-1; i >= 0; i--) {
@@ -248,7 +376,8 @@ static const NSInteger FirstParkingStyle = 2;
         [_fleet removeObjectAtIndex:i];
     }
     NSArray *cast = @[@"street",@"local",@"hoodie",@"woman",@"rico",@"street",@"woman",@"cruz",@"drew",@"hank",@"vera"];
-    for (NSInteger i = 0; i < _city.walkCount; i++) {
+    for (NSInteger i = 0; self.ambientPopulationEnabled && i < _city.walkCount; i++) {
+        if (_walkNetwork && ![_walkNetwork.reservedWalks containsIndex:i]) continue;
         NSArray *points = [_city walkPoints:i];
         id<HSignal> cycle = [_city crossing:i];
         NSInteger start = cycle ? (i%2)*(points.count/2) : i%points.count;
@@ -262,6 +391,8 @@ static const NSInteger FirstParkingStyle = 2;
         [walker startPatrol:path];
         [_people addObject:walker];
     }
+    if(self.ambientPopulationEnabled)[_walkNetwork populate:_people near:here initial:initial time:_elapsed];
+    _nextPedestrians=_elapsed+3.0f;
     [self populateParking:initial];
 }
 
@@ -602,6 +733,9 @@ static const NSInteger FirstParkingStyle = 2;
             walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);
         }
     }
+    HTrafficIndex indexStorage,*trafficIndex=&indexStorage;
+    int carLinks[MAX(1,traffic.carCount)], walkerLinks[MAX(1,traffic.walkerCount)];
+    HIndexTraffic(trafficIndex,traffic,carLinks,walkerLinks);
     HPhysicsStreet *street = [HPhysicsStreet new];
     street.city = _city; street.driving = driver; street.level = _travelHeight;
     NSValue *pedestrian = driver ? nil : HBox(_player.position);
@@ -610,7 +744,12 @@ static const NSInteger FirstParkingStyle = 2;
         if ([driver isEqual:c.identifier]) *out = [c drive:input dt:dt];
         else if ([parked isEqual:c.identifier]) *out = HControls(0,0,0);
         else if (!c.patrol) return NO;
-        else *out = [c trafficControls:dt player:self->_player.position traffic:traffic approach:limits[c.identifier]];
+        else {
+            HCarObstacle nearbyCars[MAX(1,traffic.carCount)];
+            simd_float2 nearbyWalkers[MAX(1,traffic.walkerCount)];
+            HTrafficSnapshot near=HNearbyTraffic(trafficIndex,traffic,c,nearbyCars,nearbyWalkers);
+            *out = [c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
+        }
         return YES;
     }];
     HPhysicsStrike *hit = _physics.strike;
@@ -719,6 +858,9 @@ static const NSInteger FirstParkingStyle = 2;
     else [self walk:input dt:dt];
     if (_player.activity == HActivityOnFoot) _travelHeight = @([_city surface:_player.position from:_travelHeight]);
     else if (!self.currentCar) _travelHeight = nil;
+    if (self.ambientPopulationEnabled && _walkNetwork && _elapsed>=_nextPedestrians) {
+        [_walkNetwork populate:_people near:_player.position initial:NO time:_elapsed];_nextPedestrians=_elapsed+3.0f;
+    }
     for (HPerson *p in _people) [p update:dt near:_player time:_elapsed];
     if (_ward) [self updateExchange];
     if (!_carTransition) {

@@ -161,8 +161,9 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
         pieces = LCExclude(pieces, r);
         if (opening.through) continue;
         float depth = LCClose(e) ? bay.depth : 0;
-        if (depth > 0) {
-            LCFacadeCut cut = {r, bay.depth, NO};
+        if (depth != 0) {
+            if (depth < 0) LCContactBox(e, LC3(r.l,r.b,depth), LC3(r.r,r.t,0));
+            LCFacadeCut cut = {r, depth, NO};
             if (opening.lining != NSNotFound) LCLining(e, cut, batch, opening.lining, 0, 0.36f, nil);
             else {
                 LCFacadeRect bounds = LCRevealBounds(plate, r, area);

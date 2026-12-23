@@ -114,6 +114,88 @@ def serves_shop(point,tangent,outward,half,width,shops,road):
 def bearing(v):return math.atan2(v[0],v[1])
 
 
+def waste_furnishings(plan,place,dry,green,district):
+    """Furnish side and service yards, never a main address, curb or travel aisle.
+
+    Run after the original decoration proposals using a separate seed. Adding
+    the waste kit does not shuffle any of the approved street furniture.
+    """
+    survey=place.survey
+    rng=random.Random(f"{plan['seed']}:waste-v1")
+    access=geo.union_all([place.road,*[g.buffer(w,cap_style='flat') for g,w in service_lanes(survey)]])
+    hard=dry.difference(place.grass);geo.prepare(hard)
+
+    def approach(at,limit):
+        p=geo.Point(at)
+        if access.distance(p)>limit:return False
+        # The bin must be reachable from the frontage/service lane without
+        # driving the shortest access route through a building footprint.
+        q=nearest_points(p,access)[1]
+        if p.distance(q)<.05:return False
+        return not survey.footprints.query(geo.LineString([p,q]),predicate='intersects').size
+
+    def candidates(shape,name,*,rear_only=False):
+        coords=np.asarray(shape.exterior.coords);edges=[]
+        for i,(a,b) in enumerate(zip(coords[:-1],coords[1:])):
+            u=b-a;length=np.linalg.norm(u)
+            if length<2*place.records[name]['half'][0]+.7 or (rear_only and i==0):continue
+            u/=length;n=-right(u) if shape.exterior.is_ccw else right(u)
+            # Ignore the street-facing side if a useful rear/flank is
+            # available. Every candidate still goes through actual masks.
+            mid=geo.Point((a+b)/2)
+            edges.append((place.road.distance(mid),a,b,n,u))
+        edges.sort(key=lambda e:-e[0])
+        half=place.records[name]['half']
+        for _,a,b,n,u in edges:
+            for fraction in rng.sample((.22,.50,.78),3):
+                for margin in (.42,.8,1.35):
+                    at=a+(b-a)*fraction+n*(half[1]+margin)
+                    yield at,bearing(n),u
+
+    # Individual household wheeled bins tuck against side or rear walls.
+    for site in getattr(survey,'infill_sites',[]):
+        if site.use not in ('villa','bungalow','cottage','shack'):continue
+        if rng.random()>(.45 if site.use in ('villa','bungalow') else .70):continue
+        domain='estate' if site.use=='villa' else 'residential' if site.use=='bungalow' else 'working-class'
+        for at,yaw,_ in candidates(site.shape,'wheelieBin',rear_only=True):
+            if place.propose('wheelieBin',at,yaw,domain,site.district,dry,parcel=site.parcel,spacing=4,half_clear=.14):
+                break
+
+    # Shared apartment/commercial skips and industrial recycling pairs.
+    # Work from real solid footprints instead of scattering them randomly
+    # on foreground sidewalks. Doors, garages, service lanes, paths,
+    # crossings, trees and pre-existing props are all reserved by Placement.
+    for shape,tags in zip(survey.footprints.geometries,survey.tags):
+        use=tags.get('building')
+        chance={'industrial':.75,'warehouse':.70,'retail':.35,'commercial':.35,
+                'apartments':.32,'office':.16,'hotel':.20}.get(use,0)
+        if not chance or shape.geom_type!='Polygon' or shape.area<55 or rng.random()>=chance:continue
+        zone=district(shape.centroid.coords[0])
+        domain='industrial' if use in ('industrial','warehouse') else 'residential' if use=='apartments' else 'commercial'
+        name=rng.choice(('dumpster','recycleDumpster'))
+        for at,yaw,along in candidates(shape,name):
+            # Leave at least 18 cm on the actual bin envelope before
+            # any neighbor, while the truck lane itself stays empty.
+            if not approach(at,18):continue
+            if place.propose(name,at,yaw,domain,zone,hard,spacing=13,half_clear=.18):
+                if use in ('industrial','warehouse') and rng.random()<.48:
+                    other='recycleDumpster' if name=='dumpster' else 'dumpster'
+                    for direction in (1,-1):
+                        neighbor=at+direction*along*2.35
+                        if approach(neighbor,18) and place.propose(other,neighbor,yaw,domain,zone,hard,spacing=11,half_clear=.18):
+                            break
+                break
+
+    # Cargo apron collection points at the landward edge, not its central
+    # container/crane aisles. Existing cargo/gantry geometry is reserved.
+    yards=geo.union_all([g for g,k in survey.cover if k=='yard']);geo.prepare(yards)
+    for x0,z0,x1,z1 in plan.get('waterfront',{}).get('cargoYards',[]):
+        for name,z in [('dumpster',z0+3.0),('recycleDumpster',z1-3.0)]:
+            for x in (x0+2.2,x0+6.5,x0+10.5):
+                if approach([x,z],18) and place.propose(name,[x,z],-math.pi/2,'industrial','South Port',yards,spacing=11):
+                    break
+
+
 def populate(plan,survey,road,walk,bays,trees,grass,fixtures=()):
     """Use actual lots/park bounds and curb geometry, not a random grid of clutter."""
     if 'autoDistricts' not in plan or not plan.get('decorations',True):return [],{}
@@ -239,6 +321,12 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures=()):
                 else:behind_at=at+out*(dep+1.12)
                 normal=-out;angle=bearing(normal)
                 lane=geo.Polygon(behind_at+np.array([[-1,-1],[1,-1],[1,1],[-1,1]])@np.stack([u*(hy+.35),out*.9]))
+                if name=='utilityPole':
+                    # Crossarms carry wires across the pole's axis, not along
+                    # the kerb. High arms need not occupy the pedestrian lane.
+                    at=p+out*(half+1.12);angle=bearing(u)
+                    behind_at=at+out*1.25
+                    lane=geo.Polygon(behind_at+np.array([[-1,-1],[1,-1],[1,1],[-1,1]])@np.stack([u*.75,out*.9]))
                 spacing={'hydrant':60,'meter':10,'news':115,'phone':145,'stop':160,'shelter':160,'utilityPole':34,'bin':26,'cafeSet':18}.get(name,9)
                 place.propose(name,at,angle,domain,zone,walk,size=size,behind=lane,spacing=spacing,half_clear=.10)
     # Parks and seaside have an identifiable destination off the main footway.
@@ -273,5 +361,8 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures=()):
             for x in (x0+24,x1-24):
                 for name,dx,dz in [('utility',0,0),('barrelCluster',2,1.8),('palletStack',-2,1.1)]:
                     place.propose(name,[x+dx,z+dz],0,'industrial','South Port',yards,spacing=4)
+    from city.utility_lines import complete_runs
+    complete_runs(place,plan,district)
+    waste_furnishings(plan,place,dry,green,district)
     return place.props,{"domains":{k:dict(v) for k,v in place.stats.items()},
                         "districts":{k:dict(v) for k,v in place.district_stats.items()}}

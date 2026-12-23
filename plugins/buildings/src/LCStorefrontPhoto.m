@@ -344,6 +344,42 @@ NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     return tiles;
 }
 
+// Key by texture slot so copied corner photos retain the same UV-space relief.
+static NSArray *LCStreetRelief(NSInteger slot) {
+    static NSArray *profiles;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSData *bytes = [NSData dataWithContentsOfURL:LCBuildingTextureFile(@"storefront-relief.json")];
+        NSDictionary *catalog = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
+        NSMutableArray *indexed = [NSMutableArray array];
+        for (NSDictionary *bay in LCArchitectureCatalog()[@"bays"])
+            [indexed addObject:catalog[bay[@"name"]] ?: @[]];
+        profiles = [indexed copy];
+    });
+    NSInteger index = slot - LCMeshBayStart();
+    return index >= 0 && (NSUInteger)index < profiles.count ? profiles[index] : nil;
+}
+
+static BOOL LCStreetReliefSurface(LCElevation e, LCStreetTile tile) {
+    if (!LCClose(e)) return NO;
+    NSArray *regions = LCStreetRelief(tile.slot);
+    if (!regions.count) return NO;
+    LCPlate *plate = [LCPlate new];
+    plate.photo = (LCPlatePhoto){tile.slot, tile.uvOrigin, tile.uvSize};
+    for (NSArray *region in regions) {
+        LCFeatureMark mark = {.u0 = [region[0] floatValue], .v0 = [region[1] floatValue],
+            .u1 = [region[2] floatValue], .v1 = [region[3] floatValue]};
+        LCFacadeRect box = LCPlateFeatureRect(mark, plate.photo, tile.area);
+        // Keep photographed detail in its own tile; never extend through a
+        // surveyed entrance or beyond the wall at a corner.
+        if (LCFacadeRectWidth(box) < .04f || LCFacadeRectHeight(box) < .04f) continue;
+        [plate insert:box depth:[region[4] floatValue] photo:LCPlateCrop(plate.photo, box, tile.area)
+                 lining:NSNotFound area:tile.area];
+    }
+    LCPlateSurface(e, plate, tile.area, e.shell);
+    return YES;
+}
+
 void LCGroundFront(LCElevation e) {
     float depth = LCStreetProjection(e.plan, e.wall);
     NSInteger side = LCBlindWallSlot(e.plan);
@@ -376,7 +412,7 @@ void LCGroundFront(LCElevation e) {
             plate.photo = (LCPlatePhoto){tile.slot, tile.uvOrigin, tile.uvSize};
             [plate insert:tile.window.rect depth:0 photo:LCPlateCrop(plate.photo, tile.window.rect, r) lining:NSNotFound area:r];
             LCPlateSurface(e, plate, r, e.street);
-        } else {
+        } else if (!LCStreetReliefSurface(e, tile)) {
             float recess = tile.slot == LCMeshEntrance && LCClose(e) ? .14f : 0;
             if (recess) LCLining(e, (LCFacadeCut){r,recess,NO}, e.shell, side, 0, .45f, nil);
             LCPanelMesh(e, e.shell, tile.slot, r.l, r.r, r.b, r.t, recess, tile.uvSize, tile.uvOrigin, LCWHITE);

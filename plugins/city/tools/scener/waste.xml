@@ -1,0 +1,75 @@
+<library>
+  <!-- Original 6-foot commercial refuse container. All pieces are in cm,
+       Y-up, +Z access face; the tapered shell, twin hinged lids, corner
+       reinforcement, fork pockets and casters stay readable from alleys. -->
+  <define name="waste-caster">
+    <param name="sides"/>
+    <group>
+      <cylinder name="black_wheel" color=".144 .153 .161" pos="0 6 0" radius="6" height="4.6" sides="${sides}" rot="0 0 -90"/>
+      <box name="iron_casterFork" color=".215 .247 .265" pos="0 12 0" size="8 7.6 8"/>
+    </group>
+  </define>
+  <define name="waste-dumpster">
+    <param name="paint"/><param name="tint"/><param name="sides"/>
+    <group>
+      <!-- Taper expands both side and front walls above the narrower base. -->
+      <box name="${paint}_body" color="${tint}" pos="0 62 0" size="170 100 86">
+        <taper axis="y" amount=".12" effect="x"/>
+        <taper axis="y" amount=".12" effect="z"/>
+      </box>
+      <box name="${paint}_rim" color="${tint}" pos="0 112 0" size="194 5 102"/>
+      <box name="${paint}_base" color="${tint}" pos="0 13 0" size="170 6 86"/>
+      <box name="black_lid" color=".144 .153 .161" pos="-48 119 0" rot="7 0 0" size="94 5 100"/>
+      <box name="black_lid" color=".144 .153 .161" pos="48 119 0" rot="7 0 0" size="94 5 100"/>
+      <waste-caster sides="${sides}" pos="-70 0 -32"/>
+      <waste-caster sides="${sides}" pos="70 0 -32"/>
+      <waste-caster sides="${sides}" pos="-70 0 32"/>
+      <waste-caster sides="${sides}" pos="70 0 32"/>
+      <box name="${paint}_frontRail" color="${tint}" pos="0 93 48" size="178 7 6"/>
+      <box name="${paint}_lowerRail" color="${tint}" pos="0 25 43" size="165 6 6"/>
+      <box name="iron_forkPocket" color=".215 .247 .265" pos="-94 54 0" size="10 14 67"/>
+      <box name="iron_forkPocket" color=".215 .247 .265" pos="94 54 0" size="10 14 67"/>
+    </group>
+  </define>
+  <define name="waste-dumpster-detail">
+    <param name="paint"/><param name="tint"/>
+    <group>
+      <waste-dumpster paint="${paint}" tint="${tint}" sides="10"/>
+      <!-- Raised folded channels, hinges and two forklift sleeves. -->
+      <box name="${paint}_stiffener" color="${tint}" pos="-46 59 45.5" rot="3 0 0" size="7 70 4"><array count="3" translation="46 0 0"/></box>
+      <box name="black_forkOpening" color=".144 .153 .161" pos="-94 54 33.8" size="7 8 1.0"/>
+      <box name="black_forkOpening" color=".144 .153 .161" pos="94 54 33.8" size="7 8 1.0"/>
+      <box name="steel_hinge" color=".57 .604 .629" pos="-72 124 -42" rot="0 0 -90" size="5 17 6"><array count="2" translation="48 0 0"/></box>
+      <box name="steel_hinge" color=".57 .604 .629" pos="24 124 -42" rot="0 0 -90" size="5 17 6"><array count="2" translation="48 0 0"/></box>
+      <box name="black_lidRib" color=".144 .153 .161" pos="-72 122 0" rot="7 0 0" size="3 2 89"><array count="7" translation="24 0 0"/></box>
+      <box name="steel_grip" color=".57 .604 .629" pos="-48 115.3 47" size="20 3 4"/>
+      <box name="steel_grip" color=".57 .604 .629" pos="48 115.3 47" size="20 3 4"/>
+    </group>
+  </define>
+  <define name="recycle-emblem">
+    <!-- A small raised three-arrow recycling pictogram, actual geometry;
+         no generated lettering or new image atlas. -->
+    <group pos="24 58 45.6" rot="3 0 0" scale=".70 .70 1">
+      <shape name="cream_arrow" color=".877 .849 .768" closed="1" v="-9 13 3 21 9 10 5 11 2 5 -4 10 -1 16"><extrude amount="1.2"/></shape>
+      <shape name="cream_arrow" color=".877 .849 .768" closed="1" v="-9 13 3 21 9 10 5 11 2 5 -4 10 -1 16" rot="0 0 120"><extrude amount="1.2"/></shape>
+      <shape name="cream_arrow" color=".877 .849 .768" closed="1" v="-9 13 3 21 9 10 5 11 2 5 -4 10 -1 16" rot="0 0 240"><extrude amount="1.2"/></shape>
+    </group>
+  </define>
+  <!-- Two-wheeled household 240 L bin, lifted black lid and discrete
+       axle/handle detail. Narrow footprint fits a real side-yard path. -->
+  <define name="household-bin">
+    <param name="sides"/>
+    <group>
+      <box name="enamel_bin" color=".165 .4 .386" pos="0 49 0" size="52 86 55">
+        <taper axis="y" amount=".12" effect="x"/>
+        <taper axis="y" amount=".12" effect="z"/>
+      </box>
+      <box name="enamel_collar" color=".165 .4 .386" pos="0 92 0" size="60 5 64"/>
+      <box name="black_lid" color=".144 .153 .161" pos="0 97 0" rot="3 0 0" size="60.8 7 66"/>
+      <box name="black_handle" color=".144 .153 .161" pos="0 100 -36" size="43 5 7"/>
+      <box name="steel_axle" color=".57 .604 .629" pos="0 10 -23" size="61 4 4"/>
+      <cylinder name="black_wheel" color=".144 .153 .161" pos="-30 10 -23" rot="0 0 -90" radius="10" height="6" sides="${sides}"/>
+      <cylinder name="black_wheel" color=".144 .153 .161" pos="30 10 -23" rot="0 0 -90" radius="10" height="6" sides="${sides}"/>
+    </group>
+  </define>
+</library>

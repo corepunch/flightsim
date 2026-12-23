@@ -2,6 +2,7 @@
 """Neighborhood infill, shoreline and residential driveway invariants."""
 from pathlib import Path
 import sys
+import math
 import unittest
 import numpy as np
 import shapely as geo
@@ -11,6 +12,49 @@ from city.neighborhoods import site_candidates,home_driveways,Site
 from city.survey import Survey
 from city.streets.driveways import driveway_ramps
 from city.waterfront import populate,prop_outline
+
+class UtilityLineTests(unittest.TestCase):
+    def test_connections_match_ground_and_do_not_cross_streets(self):
+        from city.utility_lines import cable_pair,connections,anchors
+        from city.decorations import catalog
+        model=catalog()['utilityPole']
+        def pole(x,z,yaw=np.pi/2):
+            return dict(point=[x,z],yaw=yaw,y=.13,scale=1)
+        a,b,c=pole(-40,3.2),pole(-4,3.2),pole(32,3.2)
+        road=geo.box(-60,-2,60,2)
+        clear=dict(road=road,obstacles=geo.STRtree([]))
+        self.assertTrue(cable_pair(a,b,model,**clear))
+        self.assertFalse(cable_pair(a,pole(-4,3.2,math.pi),model,**clear))
+        self.assertFalse(cable_pair(a,pole(-4,-3),model,**clear))
+        self.assertFalse(cable_pair(a,pole(32,3.2),model,**clear))
+        self.assertFalse(cable_pair(a,b,model,road=road.union(geo.box(-25,0,-18,8)),obstacles=clear['obstacles']))
+        self.assertFalse(cable_pair(a,b,model,road=road,obstacles=geo.STRtree([geo.box(-30,3,-20,4)])))
+        self.assertEqual(connections([(0,a),(1,b),(2,c)],model,**clear),[(0,1),(1,2)])
+        from city.terrain.mesh import City
+        city=City(np.array([-50,-50]),np.full((21,21),200))
+        self.assertFalse(cable_pair(a,b,model,city=city,**clear))
+        city.field[:]=0
+        self.assertTrue(cable_pair(a,b,model,city=city,**clear))
+        points=anchors([0,0,0],np.pi/2,model)
+        self.assertAlmostEqual(points[0,2],.81)
+        self.assertAlmostEqual(points[2,2],-.81)
+
+    def test_world_span_uses_final_fixture_indices(self):
+        import struct,tempfile
+        from city.decorations import catalog
+        from city.terrain.mesh import City
+        from city.output import write_props
+        model=catalog()['utilityPole']
+        city=City(np.array([-50,-50]),np.zeros((21,21),dtype='i2'))
+        props=[(1,0,0,0,0,1,0),(26,-40,.13,3.2,np.pi/2,1,model['id']),
+               (26,-4,.13,3.2,np.pi/2,1,model['id'])]
+        with tempfile.TemporaryDirectory() as tmp:
+            write_props(Path(tmp),props,[],geo.Polygon(),[],city,cable_context=dict(
+                records=catalog(),road=geo.box(-60,-2,60,2),buildings=[],rail=[]))
+            raw=(Path(tmp)/'world.bin').read_bytes()
+            self.assertEqual(struct.unpack_from('<4sII',raw),(b'VIL7',0,3))
+            self.assertEqual(struct.unpack_from('<IHHII',raw,12+25*3),(0,0,1,1,2))
+
 
 class NeighborhoodTests(unittest.TestCase):
     def test_infill_has_distinct_scales_and_no_overlap(self):

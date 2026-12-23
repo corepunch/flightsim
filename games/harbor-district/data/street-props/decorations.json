@@ -40,6 +40,12 @@
       ],
       "height": 7.0,
       "domain": "working-class",
+      "wireAttachments": [
+        [-0.81, 6.805, -0.04],
+        [0, 6.805, -0.04],
+        [0.81, 6.805, -0.04],
+        [0, 6.175, -0.04]
+      ],
       "solids": [
         [
           -0.185,
@@ -250,6 +256,36 @@
       ],
       "height": 1.37,
       "domain": "estate"
+    },
+    {
+      "id": 18,
+      "name": "dumpster",
+      "half": [
+        0.99,
+        0.51
+      ],
+      "height": 1.285,
+      "domain": "industrial"
+    },
+    {
+      "id": 19,
+      "name": "recycleDumpster",
+      "half": [
+        0.99,
+        0.51
+      ],
+      "height": 1.285,
+      "domain": "industrial"
+    },
+    {
+      "id": 20,
+      "name": "wheelieBin",
+      "half": [
+        0.334,
+        0.395
+      ],
+      "height": 1.035,
+      "domain": "residential"
     }
   ]
 }

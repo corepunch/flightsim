@@ -17,8 +17,11 @@ from city.survey import Survey
 from city.terrain.mesh import STRIPE
 from city.traffic.parking import occupied_parking, parking
 from city.traffic.population import patrol_slots, parking_slots, parking_required
+from city.traffic.destinations import bake as bake_destinations
+from city.traffic.density import Activity
 from city.traffic.rail import elevated_line
 from city.traffic.routes import Lane, continuous, directions, through_flows, walks
+from city.traffic.pedestrians import pedestrian_network, pack_network
 from city.traffic.signals import signals
 
 
@@ -47,7 +50,7 @@ def start_car(spaces,road,protected,focus):
 
 
 def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,bays,parking_zones,metro,
-         district,city,credit,fleet,*,anchors=None):
+         district,city,credit,fleet,*,anchors=None,plan=None):
     anchors = anchors or {}
     solids = [g for g,h,b in buildings if b<2]
     rail,feet,junction = elevated_line(output,metro,road,walk,solids,bays,frame=survey.frame)
@@ -76,8 +79,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         for sign,offset in directions(way.direction,way.lanes,lane_width):
             edges.append(Lane(line if sign>0 else geo.reverse(line),name,offset+sign*shift,
                               min(10,way.speed/3.6) if way.speed else 9,0,way.direction==0 and offset>0))
+    activity=Activity(survey,streets) if plan and plan.get('urbanDesign',{}).get('livingTraffic') and survey.size_m>1000 else None
     flows = through_flows(edges,continuous(road).difference(geo.union_all(solids+feet)),
-                         geo.Polygon(),default_spacing=54,frame=survey.frame)
+                         geo.Polygon(),default_spacing=54,frame=survey.frame,activity=activity)
     if not flows:
         raise ValueError('No verified through routes')
     obstacles = solids+feet
@@ -136,15 +140,29 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     body = parked[0][3]
     obstacles.extend(row[3] for row in parked[1:])
     patrols = patrol_slots(walks(square,obstacles+[body]),anchors.get('walks',{}))
-    controls = signals(square,flows,patrols,obstacles+[body]+garage_clearances)
+    living=bake_destinations(edges,spaces,parked,road,obstacles+garage_clearances,survey.frame,survey,plan or {}) if plan else None
+    if plan and plan.get('urbanDesign',{}).get('livingTraffic') and not living:
+        raise ValueError('No connected, physically verified local destination network')
+    controls = signals(square,flows+(living['journeys'] if living else []),patrols,obstacles+[body]+garage_clearances)
+    people = None
+    if plan and plan.get('urbanDesign',{}).get('livingPeople'):
+        stations = json.loads((output/'elevated-rail.json').read_text()).get('stations',[])
+        transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
+        people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries)
+        people['reservedWalks'] = sorted(map(int,anchors.get('walks',{})))
+        people = pack_network(people)
     props = list(world_props(walk,trees,fixtures))
-    write_props(output,props,controls,walk,ramps,city)
+    write_props(output,props,controls,walk,ramps,city,cable_context=dict(
+        records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None)
     write_traffic(output,rules,street_names)
 
     def save(name,data):
         (output/name).write_text(json.dumps(data,ensure_ascii=False)+'\n')
 
-    save('routes.json',dict(walks=patrols,flows=flows,signals=controls))
+    routes=dict(walks=patrols,flows=flows,signals=controls)
+    if people: routes['pedestrians']=people
+    if living: routes['vehicleTrips']=living
+    save('routes.json',routes)
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
     save('layout.json',dict(city=district,player=start,garages=[b.layout() for b in bays],
                             credit=credit))

@@ -1,0 +1,499 @@
+#import "Harbor.h"
+
+// Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
+// not road centerlines. Whole zebra traversals own their signal controller.
+typedef struct { uint32_t to; int32_t crossing; float cost; uint8_t lanes; } HWalkEdge;
+typedef struct { int32_t node,kind; } HWalkStop;
+typedef struct { int32_t node,goal,home,work,kind; uint32_t trips; float arrival; BOOL pending,dwelling; } HRemoteWalker;
+typedef struct { int node; float score; } HWalkQueue;
+static uint32_t Mix(uint32_t x) {
+    x^=x>>16; x*=0x7feb352d; x^=x>>15; x*=0x846ca68b; return x^(x>>16);
+}
+static uint32_t Read32(const uint8_t **p) { uint32_t v;memcpy(&v,*p,4);*p+=4;return CFSwapInt32LittleToHost(v); }
+static float ReadFloat(const uint8_t **p) {uint32_t bits=Read32(p);float v;memcpy(&v,&bits,4);return v;}
+static BOOL Index(id value,int limit,int *out) {
+    if (![value isKindOfClass:NSNumber.class]) return NO;
+    double v=[value doubleValue];
+    if (!isfinite(v) || v<0 || v>=limit || v!=floor(v)) return NO;
+    *out=(int)v; return YES;
+}
+static void Push(NSMutableData *heap,HWalkQueue item) {
+    NSUInteger i=heap.length/sizeof(item); [heap appendBytes:&item length:sizeof(item)];
+    HWalkQueue *q=heap.mutableBytes;
+    while(i) { NSUInteger p=(i-1)/2; if(q[p].score<=item.score) break; q[i]=q[p]; i=p; }
+    q[i]=item;
+}
+static HWalkQueue Pop(NSMutableData *heap) {
+    HWalkQueue *q=heap.mutableBytes,out=q[0]; NSUInteger n=heap.length/sizeof(*q)-1;
+    HWalkQueue last=q[n]; NSUInteger i=0;
+    while(2*i+1<n) {NSUInteger j=2*i+1;if(j+1<n&&q[j+1].score<q[j].score) j++;
+        if(q[j].score>=last.score) break;q[i]=q[j];i=j;}
+    if(n) q[i]=last;
+    heap.length=n*sizeof(*q); return out;
+}
+
+@interface HWalkAgenda ()
+@property(nonatomic,readwrite) NSUInteger completedTrips;
+@property(nonatomic,readwrite) HWalkPlace destination;
+@property(nonatomic,readwrite) float dwellUntil;
+@property(nonatomic,readwrite) NSInteger seed;
+@property(nonatomic,weak) HWalkNetwork *network;
+@property(nonatomic) NSInteger current,goal,home,work,lastNode;
+@property(nonatomic) BOOL dwelling;
+@property(nonatomic) float blockedAge;
+@property(nonatomic) NSInteger retreat;
+@property(nonatomic,weak) HPerson *yieldTo;
+@property(nonatomic) NSDictionary<NSNumber *,id<HSignal>> *gates;
+@property(nonatomic) NSDictionary<NSNumber *,NSNumber *> *nodesAt;
+@end
+
+@interface HWalkNetwork ()
+- (simd_float2)point:(int)i;
+- (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed;
+- (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
+- (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
+- (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
+@end
+
+@implementation HWalkNetwork {
+    id<HCity> _city;
+    NSData *_nodes,*_edges,*_offsets,*_components,*_places;
+    NSArray<NSNumber *> *_seeds;
+    NSMutableDictionary<NSNumber *,NSValue *> *_remote;
+    NSMutableDictionary<NSNumber *,NSString *> *_appearances;
+    __weak NSMutableArray<HPerson *> *_activePeople;
+}
+- (instancetype)initWithData:(NSDictionary *)data city:(id<HCity>)city {
+    if (!(self=[super init])) return nil;
+    _city=city;
+    NSString *encoded=data[@"packed"];NSArray *reserved=data[@"reservedWalks"];
+    if(![encoded isKindOfClass:NSString.class]||encoded.length>16*1024*1024) return nil;
+    NSData *compressed=[[NSData alloc] initWithBase64EncodedString:encoded options:0];
+    NSData *graph=[compressed decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
+    if(graph.length<16||memcmp(graph.bytes,"PWN1",4)!=0)return nil;
+    const uint8_t *read=(const uint8_t *)graph.bytes+4;
+    uint32_t n=Read32(&read),linkCount=Read32(&read),placeCount=Read32(&read);
+    if(!n||n>200000||!linkCount||linkCount>1000000||placeCount>200000||
+        graph.length!=16+8*(NSUInteger)n+13*(NSUInteger)linkCount+5*(NSUInteger)placeCount)return nil;
+    NSMutableData *nodes=[NSMutableData dataWithLength:n*sizeof(simd_float2)];
+    simd_float2 *xy=nodes.mutableBytes;
+    for(uint32_t i=0;i<n;i++) {
+        float x=ReadFloat(&read),z=ReadFloat(&read);xy[i]=(simd_float2){x,z};
+        if(!isfinite(x)||!isfinite(z)||![city contains:xy[i] margin:0])return nil;
+    }
+    NSMutableData *offsets=[NSMutableData dataWithLength:(n+1)*sizeof(uint32_t)];
+    uint32_t *off=offsets.mutableBytes;
+    NSMutableData *relations=[NSMutableData dataWithCapacity:linkCount*2*sizeof(HWalkEdge)];
+    typedef struct {uint32_t from;HWalkEdge edge;} HRelation;
+    relations.length=linkCount*2*sizeof(HRelation);
+    HRelation *pairs=relations.mutableBytes; NSUInteger used=0;
+    for(uint32_t i=0;i<linkCount;i++) {
+        uint32_t a=Read32(&read),b=Read32(&read);int32_t w=(int32_t)Read32(&read);uint8_t lanes=*read++;
+        if(a>=n||b>=n||a==b||w< -1||w>=city.walkCount||lanes>3)return nil;
+        float cost=simd_distance(xy[a],xy[b]);
+        if(w>=0) {
+            NSArray *path=[city walkPoints:w]; NSUInteger end=path.count/2;
+            if(end<1) return nil;
+            simd_float2 p=HVec(path[0]),q=HVec(path[end]);
+            if (fminf(simd_distance(p,xy[a])+simd_distance(q,xy[b]),
+                      simd_distance(q,xy[a])+simd_distance(p,xy[b]))>.4f) return nil;
+            cost=0; for(NSUInteger j=1;j<=end;j++) cost+=simd_distance(HVec(path[j]),HVec(path[j-1]));
+            if ([city crossing:w]) cost+=8; // prefer an equally short, ungated sidewalk
+        } else if(cost>26 || cost<.015f) return nil;
+        off[a+1]++;off[b+1]++;
+        pairs[used++]=(HRelation){a,{b,w,cost,lanes}};
+        pairs[used++]=(HRelation){b,{a,w,cost,(uint8_t)(((lanes&1)<<1)|((lanes&2)>>1))}};
+    }
+    for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
+    NSMutableData *adj=[NSMutableData dataWithLength:used*sizeof(HWalkEdge)];
+    HWalkEdge *e=adj.mutableBytes;
+    NSMutableData *cursor=[offsets mutableCopy];uint32_t *c=cursor.mutableBytes;
+    for(NSUInteger i=0;i<used;i++) e[c[pairs[i].from]++]=pairs[i].edge;
+    NSMutableData *component=[NSMutableData dataWithLength:n*sizeof(int)];
+    int *roots=component.mutableBytes; for(uint32_t i=0;i<n;i++) roots[i]=-1;
+    NSMutableData *stack=[NSMutableData dataWithCapacity:n*sizeof(int)];
+    for(int k=0;k<(int)n;k++) if(roots[k]<0) {
+        roots[k]=k; [stack appendBytes:&k length:sizeof(k)];
+        for(NSUInteger j=0;j<stack.length/sizeof(int);j++) {
+            int a=((const int *)stack.bytes)[j];
+            for(uint32_t t=off[a];t<off[a+1];t++) if(roots[e[t].to]<0) {
+                int b=(int)e[t].to;roots[b]=k;[stack appendBytes:&b length:sizeof(b)];
+            }
+        }
+        stack.length=0;
+    }
+    NSMutableData *stopData=[NSMutableData data];
+    for(uint32_t i=0;i<placeCount;i++) {
+        uint32_t p=Read32(&read);uint8_t k=*read++;
+        if(p>=n||k>=5)return nil;
+        HWalkStop stop={(int)p,k};[stopData appendBytes:&stop length:sizeof(stop)];
+    }
+    if(reserved && ![reserved isKindOfClass:NSArray.class])return nil;
+    NSMutableIndexSet *mission=[NSMutableIndexSet indexSet];
+    for(id value in reserved ?: @[]) {int i;if(!Index(value,(int)city.walkCount,&i)) return nil;[mission addIndex:i];}
+    _reservedWalks=mission.copy;
+    // At most one logical person per 3.8m street cell. Nodes on zebra
+    // endpoints are excluded; the actual crowd follows paths across them.
+    NSMutableDictionary<NSNumber *,NSNumber *> *cells=[NSMutableDictionary dictionary];
+    NSMutableArray *seeds=[NSMutableArray array];
+    simd_float2 low=city.low;
+    int width=(int)ceilf((city.high.x-low.x)/3.8f)+1;
+    for(int i=0;i<(int)n;i++) {
+        if(off[i+1]==off[i]) continue;
+        BOOL crossing=NO;for(uint32_t j=off[i];j<off[i+1];j++) crossing|=e[j].crossing>=0;
+        if(crossing) continue;
+        simd_float2 tile=(xy[i]-low)/3.8f;
+        simd_int2 at={(int)floorf(tile.x),(int)floorf(tile.y)};
+        NSNumber *key=@(at.y*width+at.x);
+        if(cells[key]) continue;
+        cells[key]=@(i);[seeds addObject:@(i)];
+    }
+    _nodes=nodes;_edges=adj;_offsets=offsets;_components=component;_places=stopData;
+    _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
+    return self;
+}
+- (NSUInteger)logicalCount {return _seeds.count;}
+- (simd_float2)point:(int)i {return ((const simd_float2 *)_nodes.bytes)[i];}
+- (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed {
+    const HWalkStop *p=_places.bytes;const int *roots=_components.bytes;
+    float best=INFINITY; NSInteger found=-1; simd_float2 here=[self point:(int)from];
+    for(NSUInteger i=0;i<_places.length/sizeof(*p);i++) {
+        if(p[i].kind!=kind||roots[p[i].node]!=roots[from]) continue;
+        float d=simd_distance([self point:p[i].node],here); if(d<24||d>155||[self goalOccupied:p[i].node except:nil])continue;
+        float rank=(Mix(seed^(uint32_t)p[i].node)%10000)/10000.f + fabsf(d-76)/105;
+        if(rank<best){best=rank;found=p[i].node;}
+    }
+    return found;
+}
+- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt {
+    NSArray *path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:YES];
+    if(!path) {
+        [gates removeAllObjects];[nodesAt removeAllObjects];
+        path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:NO];
+    }
+    return path;
+}
+- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+    int n=(int)(_nodes.length/sizeof(simd_float2));
+    const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    const simd_float2 *points=_nodes.bytes; const int *roots=_components.bytes;
+    if(from==goal||roots[from]!=roots[goal]) return nil;
+    NSMutableData *distData=[NSMutableData dataWithLength:n*sizeof(float)],*prevData=[NSMutableData dataWithLength:n*sizeof(int)],
+        *viaData=[NSMutableData dataWithLength:n*sizeof(HWalkEdge)],*closedData=[NSMutableData dataWithLength:n];
+    float *d=distData.mutableBytes; int *prev=prevData.mutableBytes;HWalkEdge *via=viaData.mutableBytes; uint8_t *closed=closedData.mutableBytes;
+    for(int i=0;i<n;i++)d[i]=INFINITY;
+    d[from]=0;prev[from]=-1;
+    NSMutableData *heap=[NSMutableData data]; Push(heap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
+    NSUInteger expansions=0;
+    while(heap.length&&expansions<3500) {
+        int a=Pop(heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
+        if(a==goal)break;
+        for(uint32_t j=off[a];j<off[a+1];j++) {
+            HWalkEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost;
+            if(cost>=d[b]||cost>310)continue;
+            d[b]=cost;prev[b]=a;via[b]=e;
+            Push(heap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
+        }
+    }
+    if(!closed[goal])return nil;
+    NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
+    NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(points[from])];
+    void (^append)(simd_float2)=^(simd_float2 v){
+        if(simd_distance(HVec(route.lastObject),v)>.012f)[route addObject:HBox(v)];
+    };
+    int last=from;
+    for(NSNumber *step in back.reverseObjectEnumerator){
+        int next=step.intValue,w=via[next].crossing;
+        simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
+        simd_float2 offset=(lanes&&(via[next].lanes&1))?.68f*side:(simd_float2){0,0};
+        simd_float2 start=points[last]+offset;
+        // Straight adjoining lanes share the exact same offset. At a curve
+        // or junction, step through the verified graph node (both strips
+        // include that node), never a shortcut across private ground.
+        if(simd_distance(HVec(route.lastObject),start)>.025f) {append(points[last]);append(start);}
+        if(w>=0) {
+            NSArray *cross=[_city walkPoints:w];NSUInteger end=cross.count/2;
+            BOOL forward=simd_distance(points[last],HVec(cross[0]))<simd_distance(points[last],HVec(cross[end]));
+            id<HSignal> signal=[_city crossing:w];if(signal)gates[@(route.count)]=signal;
+            for(NSUInteger j=1;j<=end;j++)append(HVec(cross[forward?j:end-j])+offset);
+        }
+        append(points[next]+offset);nodesAt[@(route.count-1)]=@(next);
+        last=next;
+    }
+    append(points[goal]);nodesAt[@(route.count-1)]=@(goal);
+    // The survey hulls approximate some authored prefabs. Verify the
+    // selected lane against the actual collision reader once per journey,
+    // at its actual 24 cm walking collision radius. A failed side lane
+    // is retried on the surveyed centreline.
+    // Avoid paying this cost for every active walker on every frame.
+    for(NSUInteger i=1;i<route.count;i++){
+        simd_float2 a=HVec(route[i-1]),b=HVec(route[i]);int count=MAX(1,(int)ceilf(simd_distance(a,b)/.22f));
+        for(int j=0;j<=count;j++) {
+            simd_float2 q=simd_mix(a,b,(float)j/count);
+            if([_city blocks:q radius:.24f altitude:[_city surface:q from:nil] travelHeight:nil])return nil;
+        }
+    }
+    return route;
+}
+- (BOOL)route:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
+    // Compressed daytime circuits vary by person: workers, shoppers, and
+    // leisure walkers. Stable home/work targets are assigned on first use.
+    static const HWalkPlace jobs[][4]={{HWalkWork,HWalkShop,HWalkWork,HWalkHome},
+        {HWalkShop,HWalkTransit,HWalkShop,HWalkHome},{HWalkPark,HWalkShop,HWalkPark,HWalkHome},
+        {HWalkWork,HWalkTransit,HWalkHome,HWalkShop}};
+    uint32_t seed=Mix((uint32_t)a.seed+a.completedTrips*7919+(uint32_t)(time/90));
+    HWalkPlace want=jobs[Mix((uint32_t)a.seed)%4][(a.completedTrips+(Mix((uint32_t)a.seed)>>8))%4];
+    NSInteger goal=-1;NSArray *route=nil;NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodesAt=[NSMutableDictionary dictionary];
+    for(int attempt=0;attempt<5&&!route;attempt++){
+        HWalkPlace kind=attempt?(HWalkPlace)((seed+attempt)%5):want;
+        goal=kind==HWalkHome?a.home:kind==HWalkWork?a.work:-1;
+        float distance=goal>=0?simd_distance([self point:(int)goal],person.position):0;
+        if(goal<0||distance<24||distance>160||[self goalOccupied:goal except:a])goal=[self choose:kind from:a.current seed:seed+attempt];
+        if(goal<0)continue;
+        [gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];
+        if(route){a.destination=kind;if(kind==HWalkHome&&a.home<0)a.home=goal;if(kind==HWalkWork&&a.work<0)a.work=goal;}
+    }
+    // Quiet blocks may lack commercial addresses. Choose a distant real
+    // footway node instead, never a fabricated shop or repeated short patrol.
+    if(!route) {
+        const int *roots=_components.bytes; int n=(int)(_nodes.length/sizeof(simd_float2)); float best=INFINITY;
+        for(int i=0;i<n;i++)if(roots[i]==roots[a.current]) {
+            float d=simd_distance([self point:i],person.position); if(d<30||d>125||[self goalOccupied:i except:a])continue;
+            float rank=(Mix(seed^(uint32_t)i)%1000)/1000.f+fabsf(d-65)/65;
+            if(rank<best){best=rank;goal=i;}
+        }
+        if(best<INFINITY){[gates removeAllObjects];[nodesAt removeAllObjects];route=[self path:(int)a.current to:(int)goal gates:gates nodesAt:nodesAt];a.destination=HWalkStreet;}
+    }
+    if(!route){a.dwelling=YES;a.dwellUntil=time+5+(seed%7);person.speed=0;return NO;}
+    a.goal=goal;a.gates=gates.copy;a.nodesAt=nodesAt.copy;a.dwelling=NO;a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
+    HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(Mix((uint32_t)a.seed)%7)*.09f;
+    path.waiting=a.gates[@1]!=nil;path.crossing=a.gates[@1];person.patrol=path;
+    return YES;
+}
+// Cold walkers occupy no scene nodes or per-frame updates. Remember the
+// last graph node, active destination, home/work and completion estimate;
+// a trip can finish analytically while its owner is outside simulation.
+- (void)retire:(HPerson *)person time:(float)time {
+    HWalkAgenda *a=person.agenda;HPatrol *path=person.patrol;
+    float remaining=0;BOOL pending=!a.dwelling&&path!=nil;
+    if(pending){
+        simd_float2 last=person.position;
+        for(NSInteger j=path.next;j<(NSInteger)path.route.count;j++){
+            simd_float2 next=HVec(path.route[j]);remaining+=simd_distance(last,next);last=next;
+        }
+    }
+    HRemoteWalker state={(int)a.lastNode,(int)a.goal,(int)a.home,(int)a.work,(int)a.destination,
+         (uint32_t)a.completedTrips,pending?time+remaining/fmaxf(1,path.speed)+(path.waiting?8:0):fmaxf(time,a.dwellUntil),pending,a.dwelling};
+    _remote[@(a.seed)]=[NSValue valueWithBytes:&state objCType:@encode(HRemoteWalker)];
+}
+- (HRemoteWalker)state:(NSNumber *)seed time:(float)time {
+    HRemoteWalker state={seed.intValue,-1,-1,-1,HWalkStreet,0,0,NO,NO};
+    NSValue *stored=_remote[seed];
+    if(stored){[stored getValue:&state size:sizeof(state)];
+        if(state.pending&&time>=state.arrival){state.node=state.goal;state.pending=NO;state.trips++;
+            state.dwelling=YES;state.arrival+=14+(Mix(seed.intValue+state.trips)%12);}
+        if(state.dwelling&&time>=state.arrival)state.dwelling=NO;
+    }
+    return state;
+}
+- (simd_float2)spawnPoint:(NSNumber *)seed time:(float)time {
+    return [self point:[self state:seed time:time].node];
+}
+- (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda {
+    for(HPerson *person in _activePeople)if(person.agenda&&person.agenda!=agenda&&person.agenda.goal==goal)return YES;
+    return NO;
+}
+- (HPerson *)blocker:(HPerson *)person at:(simd_float2)point {
+    float best=.64f*.64f;HPerson *result=nil;
+    for(HPerson *other in _activePeople) {
+        if(other==person||other.activity!=HActivityOnFoot)continue;
+        float d=simd_distance_squared(other.position,point);
+        // Existing intrusion must allow a step that actually separates the
+        // pair instead of freezing both in contact.
+        if(d<best&&d<simd_distance_squared(other.position,person.position)+.0001f){best=d;result=other;}
+    }
+    return result;
+}
+// More people around commercial, transit and public gathering points;
+// quiet residential districts do not artificially look like a shopping mall.
+static int Sector(simd_float2 delta) {
+    return ((int)floorf((atan2f(delta.y,delta.x)+M_PI)*(4/M_PI)))&7;
+}
+- (void)populate:(NSMutableArray<HPerson *> *)people near:(simd_float2)point initial:(BOOL)initial time:(float)time {
+    _activePeople=people;
+    NSUInteger busy=0; const HWalkStop *stops=_places.bytes;
+    for(NSUInteger i=0;i<_places.length/sizeof(*stops);i++)
+        if(stops[i].kind!=HWalkHome&&simd_distance_squared([self point:stops[i].node],point)<85.f*85.f)busy++;
+    const NSUInteger cap=busy>10?138:116;
+    NSUInteger nearTarget=busy>10?76:49,midTarget=busy>10?38:40;
+    NSMutableSet *active=[NSMutableSet set],*retired=[NSMutableSet set];
+    NSMutableArray *far=[NSMutableArray array];
+    NSUInteger bands[3]={},sectors[8]={};
+    for(NSInteger j=(NSInteger)people.count-1;j>=0;j--){
+        HPerson *p=people[j]; if(!p.agenda)continue;
+        float d=simd_distance(p.position,point);
+        if(d>154){[self retire:p time:time];[retired addObject:@(p.agenda.seed)];[people removeObjectAtIndex:j];}
+        else {
+            [active addObject:@(p.agenda.seed)];bands[d<64?0:d<106?1:2]++;sectors[Sector(p.position-point)]++;
+            if(d>90)[far addObject:p];
+        }
+    }
+    // A dense cluster must not follow the player hundreds of metres behind.
+    // Trim only beyond the 64m render radius plus a large hysteresis margin.
+    if(!initial&&active.count>cap-18&&bands[0]<nearTarget/2) {
+        [far sortUsingComparator:^NSComparisonResult(HPerson *a,HPerson *b){
+            float x=simd_distance_squared(a.position,point),y=simd_distance_squared(b.position,point);
+            return x>y?NSOrderedAscending:x<y?NSOrderedDescending:NSOrderedSame;
+        }];
+        for(HPerson *p in far){
+            if(active.count<=cap-22)break;
+            float d=simd_distance(p.position,point);
+            bands[d<106?1:2]--;sectors[Sector(p.position-point)]--;
+            [self retire:p time:time];[active removeObject:@(p.agenda.seed)];
+            [retired addObject:@(p.agenda.seed)];[people removeObjectIdenticalTo:p];
+        }
+    }
+    if(active.count>=cap)return;
+    NSMutableArray *buckets=[NSMutableArray array];
+    for(int i=0;i<24;i++)[buckets addObject:[NSMutableArray array]];
+    for(NSNumber *seed in _seeds){
+        if([active containsObject:seed]||[retired containsObject:seed])continue;
+        simd_float2 here=[self spawnPoint:seed time:time];float d=simd_distance(point,here);
+        if(d>148 || d<(initial?2:76))continue;
+        int band=d<64?0:d<106?1:2;[buckets[band*8+Sector(here-point)] addObject:seed];
+    }
+    for(NSMutableArray *candidates in buckets)
+        [candidates sortUsingComparator:^NSComparisonResult(NSNumber *a,NSNumber *b){
+            float x=simd_distance_squared([self spawnPoint:a time:time],point),y=simd_distance_squared([self spawnPoint:b time:time],point);
+            return x<y?NSOrderedAscending:x>y?NSOrderedDescending:[a compare:b];
+        }];
+    NSArray *cast=@[@"street",@"local",@"hoodie",@"woman",@"rico",@"cruz",@"drew",@"hank",@"vera"];
+    NSUInteger budget=initial?cap*2:28,cursor[24]={};
+    while(active.count<cap&&budget){
+        NSInteger selected=-1;float rank=INFINITY;
+        for(int i=0;i<24;i++){
+            int band=i/8,sector=i%8;
+            if(cursor[i]>=[buckets[i] count])continue;
+            if(initial&&((band==0&&bands[0]>=nearTarget)||(band==1&&bands[1]>=midTarget)))continue;
+            // Keep the near/mid bands full during initial loading and spread
+            // subsequent activation around under-served compass sectors.
+            float cost=sectors[sector]*2.f+band*14.f;
+            if(cost<rank){rank=cost;selected=i;}
+        }
+        if(selected<0)break;
+        NSNumber *seed=buckets[selected][cursor[selected]++];
+        HRemoteWalker state=[self state:seed time:time];simd_float2 here=[self point:state.node];BOOL occupied=NO;
+        if([_city blocks:here radius:.24f altitude:[_city surface:here from:nil] travelHeight:nil])continue;
+        NSMutableSet *nearCast=[NSMutableSet set];
+        for(HPerson *other in people)if(other.activity==HActivityOnFoot){
+            float d=simd_distance_squared(other.position,here);
+            if(d<2.1f*2.1f){occupied=YES;break;}
+            if(d<9.f*9.f)[nearCast addObject:other.appearance];
+        }
+        if(occupied) continue;
+        NSString *appearance=_appearances[seed];uint32_t mix=Mix(seed.intValue);
+        if(!appearance) {
+            for(NSUInteger i=0;i<cast.count;i++){
+                NSString *candidate=cast[(mix+i)%cast.count];
+                if(![nearCast containsObject:candidate]){appearance=candidate;break;}
+            }
+            if(!appearance)appearance=cast[mix%cast.count];
+        }
+        HWalkAgenda *agenda=[HWalkAgenda new];agenda.network=self;agenda.seed=seed.integerValue;
+        agenda.retreat=-1;agenda.current=agenda.lastNode=state.node;agenda.goal=state.goal;
+        agenda.home=state.home;agenda.work=state.work;agenda.completedTrips=state.trips;
+        if(agenda.home<0)agenda.home=[self choose:HWalkHome from:agenda.current seed:mix];
+        if(agenda.work<0)agenda.work=[self choose:HWalkWork from:agenda.current seed:Mix(seed.intValue+41)];
+        HPerson *person=[[HPerson alloc]initWithID:[NSString stringWithFormat:@"resident-%@",seed]
+            position:here yaw:0 appearance:appearance];
+        person.agenda=agenda;budget--;
+        BOOL continued=NO;
+        if(state.pending&&state.goal!=state.node&&![self goalOccupied:state.goal except:agenda]) {
+            NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+            NSArray *route=[self path:state.node to:state.goal gates:gates nodesAt:nodes];
+            if(route) {
+                HPatrol *path=[HPatrol new];path.route=route;path.next=1;path.speed=1.28f+(mix%7)*.09f;
+                path.crossing=gates[@1];path.waiting=path.crossing!=nil;person.patrol=path;
+                agenda.destination=state.kind;agenda.gates=gates;agenda.nodesAt=nodes;continued=YES;
+            }
+        }
+        if(state.dwelling&&!state.pending){
+            agenda.dwelling=YES;agenda.dwellUntil=state.arrival;agenda.destination=state.kind;
+        } else {
+            if((!continued&&![self route:agenda person:person time:time])||!person.patrol)continue;
+            person.yaw=HBearing(HVec(person.patrol.route[1])-here);
+        }
+        _appearances[seed]=appearance;
+        [people addObject:person];[active addObject:seed];bands[selected/8]++;sectors[selected%8]++;
+    }
+}
+
+@end
+
+@implementation HWalkAgenda
+- (void)follow:(HPerson *)p dt:(float)dt time:(float)time {
+    if(self.dwelling || !p.patrol) {
+        p.speed=0; if(time<self.dwellUntil)return;
+        [self.network route:self person:p time:time];return;
+    }
+    HPatrol *path=p.patrol;
+    // A lower-priority traveller yields along the exact path already taken
+    // on an isolated narrow segment. This never steps into an untested lane.
+    if(self.retreat>=0) {
+        HPerson *other=self.yieldTo;
+        simd_float2 target=HVec(path.route[self.retreat]),delta=target-p.position;
+        float remain=simd_length(delta);
+        if(remain<.06f){
+            if(!other||simd_distance(other.position,p.position)>2.35f) {
+                path.next=MIN(self.retreat+1,(NSInteger)path.route.count-1);
+                path.crossing=self.gates[@(path.next)];path.waiting=path.crossing!=nil;
+                self.retreat=-1;self.blockedAge=0;self.yieldTo=nil;return;
+            }
+            if(self.retreat==0){
+                // No passing bay remains. Give this narrow trip up, pause
+                // off the through line if its origin permits, then re-plan.
+                self.retreat=-1;self.lastNode=self.current;self.dwelling=YES;self.dwellUntil=time+4;
+                self.completedTrips++;p.speed=0;return;
+            }
+            self.retreat--;return;
+        }
+        float turn=HBearing(delta);[p turnToward:turn dt:dt];
+        float step=fminf(remain,.85f*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
+        if(fabsf(HShortAngle(turn-p.yaw))>.25f || [self.network blocker:p at:next]){p.speed=0;return;}
+        p.speed=step/dt;p.position=next;return;
+    }
+    // Finish at each actual surveyed waypoint. Turn smoothly without
+    // cutting a corner through a wall/fixture or sliding backward.
+    simd_float2 delta=HVec(path.route[path.next])-p.position;float remain=simd_length(delta);
+    if(remain<.035f) {
+        NSNumber *node=self.nodesAt[@(path.next)];if(node)self.lastNode=node.integerValue;
+        if(path.next+1>=(NSInteger)path.route.count) {
+            self.current=self.lastNode=self.goal;self.completedTrips++;self.dwelling=YES;
+            static const float pauses[]={16,12,22,18,14,7};
+            self.dwellUntil=time+pauses[self.destination]+(Mix((uint32_t)self.seed+(uint32_t)self.completedTrips)%10);
+            p.speed=0;return;
+        }
+        path.next++;path.crossing=self.gates[@(path.next)];path.waiting=path.crossing!=nil;
+        delta=HVec(path.route[path.next])-p.position;remain=simd_length(delta);
+    }
+    if(remain<.001f){p.speed=0;return;}
+    float bearing=HBearing(delta);[p turnToward:bearing dt:dt];
+    if(path.waiting&&![path.crossing allowsWalkingAt:time]) {p.speed=0;return;}
+    if(fabsf(HShortAngle(bearing-p.yaw))>.23f){p.speed=0;return;}
+    float step=fminf(remain,path.speed*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
+    HPerson *other=[self.network blocker:p at:next];
+    if(other) {
+        p.speed=0;self.blockedAge+=dt;
+        BOOL opposing=simd_dot(HForward(other.yaw),HForward(p.yaw))<-.4f;
+        // Stable priority, not two walkers dithering at random. If the
+        // other traveller is a mission character, ambient walkers yield.
+        BOOL lower=(!other.agenda || self.seed>other.agenda.seed);
+        if(self.blockedAge>.85f && opposing && lower && !other.agenda.yieldTo) {
+            self.retreat=path.next-1;self.yieldTo=other;
+        }
+        return;
+    }
+    path.waiting=NO;self.blockedAge=0;
+    p.speed=step/dt;p.position=next;
+}
+@end

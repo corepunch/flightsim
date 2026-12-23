@@ -280,6 +280,7 @@ def buildings(plan,survey,streets,road,walk):
     survey.addresses = []
     axes = geo.union_all([g for g,_ in streets])
     parks = [box(bounds,frame=survey.frame) for bounds in plan.get('parks',[])]
+    survey.public_parks = tuple(parks)
     survey.cover = [(p,'grass') for p in parks]
     survey.green_districts = [geo.box(*plan['autoDistricts'][name]['bounds']) for name in plan.get('greenDistricts',[])]
     surface_kinds={'sand','water','yard'}
@@ -595,7 +596,7 @@ def cook(path,output):
     output.mkdir(parents=True,exist_ok=True)
     g = geometry(plan)
     play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
-         path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'))
+         path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan)
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)

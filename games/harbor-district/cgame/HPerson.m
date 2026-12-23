@@ -88,6 +88,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 
 - (void)followObjective:(float)dt time:(float)time {
     if (self.activity != HActivityOnFoot || self.reaction != HReactionNone || dt <= 0) return;
+    if (self.agenda) { [self.agenda follow:self dt:dt time:time]; return; }
     HPatrol *path = self.patrol;
     if (!path) {
         if (self.restingYaw) {

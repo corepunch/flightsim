@@ -9,7 +9,7 @@ from city.survey import FRAME
 from city.terrain.mesh import FLOOR, parts
 
 
-# VIL6 kind ordinals match LCFixtureKind in the native reader.
+# VIL6/VIL7 kind ordinals match LCFixtureKind in the native reader.
 KINDS = ('lamp','bin','bench','hydrant','meter','news','tree','post','stop','phone','palm','bollard','shelter',
          'parasol','lounger','loungerRaised','picnicTable','lifeRing','pierLight','crate','pierBench','pierBin',
          'launchPier','linerPier','container','gantry','decoration')
@@ -31,25 +31,37 @@ def world_props(walk,trees,fixtures):
         yield (KINDS.index(kind),x,y,z,item['yaw'],item.get('scale',1),item.get('size',item.get('variant',0)))
 
 
-def write_props(output,props,controls,walk,ramps,city):
+def write_props(output,props,controls,walk,ramps,city,*,cable_context=None):
     from city.terrain.mesh import ramp_rise, ramp_index
     index = ramp_index(ramps)
     props.extend((7,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,0,1,0)
                  for c in controls for x,z in (h['point'] for h in c['heads']))
+    world=[]
+    for kind,x,y,z,yaw,scale,variant in props:
+        if not isinstance(y,DeckLevel):
+            if y:
+                point = np.array([x,z])
+                nearby = index.query(geo.Point(x,z))
+                y *= min((ramp_rise(point,ramps[i]) for i in nearby),default=1)
+            y += city.elevation(np.array([x,z]))
+        world.append((kind,x,y,z,yaw,scale,variant))
+    spans=[]
+    if cable_context is not None:
+        from city.utility_lines import bake
+        spans=bake(world,city=city,**cable_context)
     with (output/'world.bin').open('wb') as f:
-        f.write(struct.pack('<4sII',b'VIL6',0,len(props)))
-        for kind,x,y,z,yaw,scale,variant in props:
-            if not isinstance(y,DeckLevel):
-                if y:
-                    point = np.array([x,z])
-                    nearby = index.query(geo.Point(x,z))
-                    y *= min((ramp_rise(point,ramps[i]) for i in nearby),default=1)
-                y += city.elevation(np.array([x,z]))
+        f.write(struct.pack('<4sII',b'VIL7' if spans else b'VIL6',0,len(world)))
+        for kind,x,y,z,yaw,scale,variant in world:
             if kind==12:
                 f.write(struct.pack('<I7f',kind,x,y,z,yaw,scale,*variant))
             else:
                 f.write(struct.pack('<I5fB',kind,x,y,z,yaw,scale,variant))
         f.write(struct.pack('<IH',0,0))
+        if spans:
+            f.write(struct.pack('<H',len(spans)))
+            f.writelines(struct.pack('<II',a,b) for a,b in spans)
+    if cable_context is not None:
+        print(f'Utility line spans: {len(spans)}',flush=True)
 
 
 def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME):

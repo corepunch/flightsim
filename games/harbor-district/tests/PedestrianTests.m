@@ -405,7 +405,63 @@ static void CheckCharacterModels(void) {
     puts("PASS: player and pedestrian models have uniform scale and their own bones.");
 }
 
+static void CheckPurposefulCrowd(void) {
+    LCCityMap *map=HTestCity();
+    if(!map.pedestrianNetwork)return; // Older compatibility maps have no network.
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:map.pedestrianNetwork city:map];
+    HCheck(network&&network.logicalCount>200);
+    simd_float2 spawn=HTestSurvey().spawn;
+    NSMutableArray<HPerson *> *people=[NSMutableArray array];
+    [network populate:people near:spawn initial:YES time:0];
+    NSUInteger initial=people.count,starts=0;
+    for(HPerson *p in people)starts+=simd_distance(p.position,spawn)<50;
+    HCheck(initial>=60&&initial<=138&&starts>=20);
+    HPerson *focus=Person(@"crowd-review",spawn,0,@"local");
+    NSUInteger completed=0,steps=0,closePairs=0,blocked=0,typed=0,newVisible=0,cap=0;
+    float minimum=INFINITY,travelled=0;NSUInteger recent=0,samples=0;
+    NSMutableSet *known=[NSMutableSet set];
+    for(HPerson *p in people)[known addObject:p.identifier];
+    // Walk an ordinary 160 m trajectory rather than teleporting the camera
+    // and mistaking a cold population for absent city life.
+    for(int tick=0;tick<1500;tick++){
+        float time=tick*.1f;
+        focus.position=spawn+(simd_float2){fminf(time*1.35f,160),0};
+        if(tick%30==0){
+            [network populate:people near:focus.position initial:NO time:time];
+            cap=MAX(cap,people.count);
+            for(HPerson *p in people)if(![known containsObject:p.identifier]){
+                newVisible+=simd_distance(p.position,focus.position)<75.9f;[known addObject:p.identifier];
+            }
+        }
+        for(HPerson *p in people){
+            simd_float2 before=p.position;NSUInteger trips=p.agenda.completedTrips;
+            [p followObjective:.1f time:time];
+            float d=simd_distance(p.position,before);HCheck(d<=.185f);
+            travelled+=d;completed+=p.agenda.completedTrips-trips;
+        }
+        if(tick%10)continue;
+        NSUInteger near=0;
+        for(NSUInteger i=0;i<people.count;i++){
+            HPerson *p=people[i];near+=simd_distance(p.position,focus.position)<50;typed+=p.agenda.destination!=HWalkStreet;steps++;
+            blocked+=[map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+            for(NSUInteger j=0;j<i;j++){
+                float gap=simd_distance(p.position,people[j].position);minimum=fminf(gap,minimum);
+                closePairs+=gap<.47f;
+            }
+        }
+        if(time>105){recent+=near;samples++;}
+    }
+    printf("Purposeful crowd: %lu logical / %lu initial, peak %lu, within 50m start %lu / moved %.1f, %lu typed of %lu, %lu completed trips; %.1fm total travel; min gap %.3fm, overlaps %lu, blocked %lu, visible activations %lu.\n",
+           (unsigned long)network.logicalCount,(unsigned long)initial,(unsigned long)cap,(unsigned long)starts,
+           recent/(float)MAX(1,samples),(unsigned long)typed,(unsigned long)steps,(unsigned long)completed,
+           travelled,minimum,(unsigned long)closePairs,(unsigned long)blocked,(unsigned long)newVisible);
+    HCheck(!newVisible&&cap<=138&&completed>=10&&typed>steps/2&&travelled>500);
+    HCheck(!closePairs);
+    HCheck(blocked<steps/100);
+}
+
 void HCheckPedestrians(void) {
+    CheckPurposefulCrowd();
     CheckCharacterModels();
     CheckCharacterPlayback();
     CheckVisibility();

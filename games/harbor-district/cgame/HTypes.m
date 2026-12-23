@@ -21,12 +21,23 @@
     HPatrol *path = [HPatrol new];
     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;
     path.crossing = _crossing; path.waiting = _waiting;
+    path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
+    path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
     return path;
 }
 - (BOOL)lastLeg { return _flow && _next == _route.count - 1; }
 - (void)advance {
     if (_crossing && (_next == 0 || _next == _route.count/2)) _waiting = YES;
     if (!self.lastLeg) _next = (_next+1)%_route.count;
+}
+- (float)remainingFrom:(simd_float2)point maximum:(float)maximum {
+    if (!_journeyDestination || _next<=0 || _next>=_route.count) return maximum;
+    NSInteger i=_next;
+    simd_float2 previous=HVec(_route[i-1]), end=HVec(_route[i]);
+    float length=simd_distance(previous,end);
+    float total=length>.001f ? fmaxf(0,simd_dot(end-point,(end-previous))/length) : 0;
+    for (;i+1<_route.count && total<maximum;++i) total+=simd_distance(HVec(_route[i]),HVec(_route[i+1]));
+    return fminf(maximum,total);
 }
 - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake {
     NSInteger count = _route.count, i = _next;

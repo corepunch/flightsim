@@ -47,14 +47,15 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
     }
 }
 
-static id PreviewSky(NSArray<NSURL *> *roots) {
+static id PreviewSky(NSArray<NSURL *> *roots,LCPaint **horizonColor) {
+    *horizonColor=LCCityPaint(0x9aafc4,1);
     id upper = LCCityImage(roots,@"coast/sky.jpg",0);
     CGImageRef panorama = SkyPanoramaCreate((__bridge CGImageRef)upper);
     NSCAssert(panorama,@"Expected a 4:1 upper sky");
     if (!panorama) return upper;
     id sky = CFBridgingRelease(panorama);
     size_t width = CGImageGetWidth(panorama), height = CGImageGetHeight(panorama);
-    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context = CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(rgb);
     if (!context) return sky;
@@ -72,6 +73,25 @@ static id PreviewSky(NSArray<NSURL *> *roots) {
         p[0] = (uint8_t)color.x;
         p[1] = (uint8_t)color.y;
         p[2] = (uint8_t)color.z;
+    }
+    // A flat distance haze should approach the color of the visible horizon,
+    // not unrelated pale grey. Average the equatorial band across all bearings
+    // of the very panorama used by the scene, once, so rotating the camera does
+    // not flicker or re-color the atmosphere. The panorama mirrors at height/2.
+    NSUInteger band=MAX(1,height/64), count=0;
+    simd_float3 horizon={0,0,0};
+    for (NSUInteger y=height/2-band;y<height/2+band;++y) {
+        for (NSUInteger x=0;x<width;++x) {
+            uint8_t *p=pixels+4*(y*width+x);
+            if (!p[3]) continue;
+            horizon+=(simd_float3){p[0],p[1],p[2]}*(255.f/p[3]);
+            ++count;
+        }
+    }
+    if (count) {
+        horizon/=count;
+        *horizonColor=LCCityPaint(((uint32_t)roundf(horizon.x)<<16)|((uint32_t)roundf(horizon.y)<<8)|
+                                  (uint32_t)roundf(horizon.z),1);
     }
     CGImageRef graded = CGBitmapContextCreateImage(context);
     CGContextRelease(context);
@@ -94,8 +114,6 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
 @end
 
 @implementation LCNativePresentation {
-    LCCityMap *_city;
-    SCNScene *_scene;
     WorldScene *_worldScene;
     LCCityScenery *_scenery;
     LCElevatedRail *_rail;
@@ -105,12 +123,18 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
     if (!(self = [super init])) return nil;
-    _city = city;
-    _scene = scene;
     _worldScene = worldScene;
-    scene.background.contents = PreviewSky(city.roots);
-    scene.fogColor = LCCityPaint(0xb2c2cc,1);
-    scene.fogDensityExponent = 1.22;
+    LCPaint *horizonColor;
+    scene.background.contents = PreviewSky(city.roots,&horizonColor);
+    scene.fogColor = horizonColor;
+    // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
+    // Keep that architecture readable rather than making it opaque haze. Fully
+    // converge to the horizon before the nearest absent 100 m streaming cell
+    // (sqrt(29)*100 ≈ 538 m from an eye anywhere inside the central tile).
+    // One stable world-space range for walking, driving and looking around.
+    scene.fogStartDistance = 115;
+    scene.fogEndDistance = 525;
+    scene.fogDensityExponent = 2.4;
     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages];
     SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
     NSUInteger count = MIN(city.garages.count,gates.count);
@@ -158,9 +182,6 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
     }
     [_scenery.vehicleOcclusion update:data];
     simd_float3 eye = camera.simdPosition;
-    CGFloat openness = simd_clamp((eye.y-[_city bed:eye.xz])/45,0.f,1.f);
-    _scene.fogStartDistance = 55+48*openness;
-    _scene.fogEndDistance = 175+400*openness;
     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
     [_rail update:time];
     [_scenery updateSignals:time];

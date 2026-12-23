@@ -24,7 +24,7 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
         NSCAssert(!finishes[name] || finishes[name]==m,@"Unshared material %@",name);
         finishes[name] = m;
         BOOL tiled = ![name isEqualToString:@"books"] && ![name isEqualToString:@"signs"];
-        size_t edge = !tiled || [name hasPrefix:@"port-"] || [@[@"fabric",@"beachCanvas",@"pierDeck"] containsObject:name] ? 256 : ([small containsObject:name] ? 64 : 128);
+        size_t edge = !tiled || [name hasPrefix:@"port-"] || [name hasPrefix:@"waste-"] || [@[@"fabric",@"beachCanvas",@"pierDeck"] containsObject:name] ? 256 : ([small containsObject:name] ? 64 : 128);
         CGImageRef image = (__bridge CGImageRef)m.diffuse.contents;
         NSCAssert(CGImageGetWidth(image)==edge && CGImageGetHeight(image)==edge,@"Invalid texture %@",name);
         NSCAssert((m.diffuse.wrapS==SCNWrapModeRepeat)==tiled && (m.diffuse.wrapT==SCNWrapModeRepeat)==tiled,@"Wrap mode");

@@ -203,3 +203,38 @@ From the game directory, put the nine individual PNGs together and run
 Only `../../plugins/buildings/textures/doors.jpg` ships. Tile order and UVs come from
 [city/buildings/doors.py](../../plugins/city/tools/city/buildings/doors.py). Rebuild the building plans after
 changing tile indices or opening widths.
+
+## Street graffiti
+
+The 16 street-art decals come from [ambientCG GraffitiSet001](https://ambientcg.com/view?id=GraffitiSet001),
+licensed [CC0](https://docs.ambientcg.com/license/). The source is an atlas of
+graffiti colour and opacity artwork (ambientCG labels its creation method
+“Approximation”, not photography). It replaces the previous locally drawn
+logo and stencil atlas. No GTA art, third-party trademarks added by Harbor,
+or new synthetic wall texture is used here.
+
+Keep the official `GraffitiSet001_1K-JPG.zip` (SHA-256
+`c3fc0260b3e35e87aaa4c063fa731ef36d2e579024df640ddf552a3a45705272`)
+outside the repository. The source-verified packer preserves the original
+colour and opacity, crops each tag to its actual alpha bounds, and centres
+it at its original aspect in one of 16 cells with 8-pixel clear mip gutters.
+Only `plugins/buildings/textures/street-art.png` ships (1024² RGBA,
+559,449 bytes).
+
+```sh
+# From repository root, with the original official archive in a local cache.
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --check
+python3 -B plugins/city/tests/check-architecture.py
+```
+
+The same facade generator supports these alpha-blended decals without
+changing the world format. It chooses them deterministically per facade,
+favours factory and weathered/tenement walls, and leaves occupied facades,
+service walls with potential garage doors, small detached homes and
+skybridges undecorated. Ground-level decals must fit an explicitly solid
+wall panel. Occasional bubble-letter throw-ups use a 3–4 m cell on broad
+rough industrial and tenement blind walls; other handstyles stay smaller.
+A roofline decal must fit the measured blind band. Keep
+the door/window layouts and advertising intact rather than placing artwork
+indiscriminately across them.

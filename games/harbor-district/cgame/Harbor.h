@@ -60,7 +60,12 @@ NSURL *HDataDirectory(void);
 @property(nonatomic,copy) NSArray<NSValue *> *route;
 @property(nonatomic) float speed;
 @property(nonatomic) NSInteger next;
-@property(nonatomic,nullable) NSNumber *flow;
+@property(nonatomic,nullable) NSNumber *flow; // finite directed lane route; includes native journey route indices
+@property(nonatomic,nullable) NSNumber *journeyOrigin, *journeyDestination;
+@property(nonatomic) float dwellUntil;
+@property(nonatomic) NSUInteger journeyCount;
+- (float)remainingFrom:(simd_float2)point maximum:(float)maximum;
+
 @property(nonatomic,nullable) id<HSignal> crossing;
 @property(nonatomic) BOOL waiting;
 @property(nonatomic,readonly) BOOL lastLeg;
@@ -97,18 +102,35 @@ NSURL *HDataDirectory(void);
 typedef NS_ENUM(NSInteger, HActivity) { HActivityOnFoot, HActivityDriving, HActivityRiding };
 typedef NS_ENUM(NSInteger, HGait) { HGaitIdle, HGaitWalk, HGaitRun };
 typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactionTalking };
+@class HWalkAgenda, HWalkNetwork;
 @interface HPerson : NSObject
 @property(nonatomic,copy) NSString *identifier, *appearance;
 @property(nonatomic,copy,nullable) NSString *vehicleIdentifier;
 @property(nonatomic) simd_float2 position;
 @property(nonatomic) float yaw,speed,reactionElapsed,reactionDuration;
 @property(nonatomic,nullable) HPatrol *patrol;
+@property(nonatomic,nullable) HWalkAgenda *agenda;
 @property(nonatomic) HActivity activity;
 @property(nonatomic) HGait gait;
 @property(nonatomic) HReaction reaction;
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
 @property(nonatomic) BOOL touchingPlayer;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
+@end
+
+typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark,HWalkTransit,HWalkStreet };
+@interface HWalkAgenda : NSObject
+@property(nonatomic,readonly) NSUInteger completedTrips;
+@property(nonatomic,readonly) HWalkPlace destination;
+@property(nonatomic,readonly) float dwellUntil;
+@property(nonatomic,readonly) NSInteger seed;
+- (void)follow:(HPerson *)person dt:(float)dt time:(float)time;
+@end
+@interface HWalkNetwork : NSObject
+@property(nonatomic,readonly) NSIndexSet *reservedWalks;
+@property(nonatomic,readonly) NSUInteger logicalCount;
+- (nullable instancetype)initWithData:(NSDictionary *)data city:(id<HCity>)city;
+- (void)populate:(NSMutableArray<HPerson *> *)people near:(simd_float2)point initial:(BOOL)initial time:(float)time;
 @end
 
 @interface HGarageGate : NSObject <HCityGate>
@@ -290,6 +312,17 @@ typedef struct {
     __unsafe_unretained HCar * _Nullable driver;
 } HTrafficSnapshot;
 
+// A fixed-size hashed grid on the immutable per-tick snapshot. Hash collisions
+// are filtered by the original cell; no alloc/ObjC access per actor pair.
+enum { HTrafficBuckets = 2048 };
+typedef struct {
+    int carHeads[HTrafficBuckets], walkerHeads[HTrafficBuckets];
+    const int *carLinks, *walkerLinks;
+} HTrafficIndex;
+void HIndexTraffic(HTrafficIndex *index,HTrafficSnapshot traffic,int *carLinks,int *walkerLinks);
+HTrafficSnapshot HNearbyTraffic(const HTrafficIndex *index,HTrafficSnapshot traffic,HCar *car,
+                               HCarObstacle *cars,simd_float2 *walkers);
+
 @interface HCar (Physics)
 - (BOOL)overlaps:(HCar *)other margin:(float)margin;
 - (HCarControls)drive:(HarborInput)input dt:(float)dt;
@@ -374,7 +407,9 @@ typedef struct { bool flash, photoTaken; } HEffects;
 @property(nonatomic,readonly) NSArray<HGarageGate *> *gates;
 @property(nonatomic,readonly) NSString *credit;
 @property(nonatomic) HPerson *player;
+// Replacing the cast explicitly controls its population until enabled again.
 @property(nonatomic,copy) NSArray<HPerson *> *npcs;
+@property(nonatomic) BOOL ambientPopulationEnabled;
 @property(nonatomic,copy) NSArray<HCar *> *cars;
 @property(nonatomic,readonly,nullable) HCar *currentCar;
 @property(nonatomic,readonly,nullable) HCarTransition *carTransition;

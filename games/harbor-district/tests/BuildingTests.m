@@ -57,18 +57,24 @@ static LCRegionalBuilding *HStreetPrintPlan(int trim, int sign, int hood, BOOL s
     return HReadTestPlan(data);
 }
 
-typedef NS_ENUM(NSUInteger, HMarqueeExample) { HCinema, HTheatre, HDeli, HHotel, HMarket };
+typedef NS_ENUM(NSUInteger, HMarqueeExample) { HCinema, HTheatre, HDeli, HHotel, HMarket, HBluePlate };
 
 static LCRegionalBuilding *HMarqueePlan(HMarqueeExample example, BOOL mirrored, uint8_t sideKind, float depth) {
     float width = example == HHotel ? 24 : example == HDeli ? 7 : 16;
-    NSData *trade = [(@[@"Cinema", @"Theatre", @"Deli", @"Hotel", @"Market"])[example] dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *trade = [(@[@"Cinema", @"Theatre", @"Deli", @"Hotel", @"Market", @"Diner"])[example] dataUsingEncoding:NSUTF8StringEncoding];
     LCBuildingShopKind kind = example == HHotel ? LCBuildingShopHotel :
         example <= HTheatre ? LCBuildingShopServices : LCBuildingShopRetail;
     LCBuildingUse use = example == HHotel ? LCBuildingUseHotel : LCBuildingUseRetail;
     LCBuildingStyle style = example == HMarket ? LCBuildingStyleWeathered : LCBuildingStyleHistoric;
     NSMutableData *data = [NSMutableData data];
     HPlanFloats(-0.2f,16,0);
-    HPlanBytes(example == HTheatre ? 2 : 1,0,0,0,style,4,0,use|64,1,0,2,0);
+    NSUInteger seed = example == HTheatre ? 2 : 1;
+    if (example == HBluePlate) {
+        NSArray<LCStorefrontPhoto *> *diners = LCStorefronts(@"diner");
+        for (NSUInteger i = 0; i < diners.count; i++)
+            if ([diners[i].name isEqualToString:@"blueplate"]) seed = i * 2;
+    }
+    HPlanBytes(seed,0,0,0,style,4,0,use|64,1,0,2,0);
     HPlanBytes(0,212,212,212,0,1,kind,(uint8_t)trade.length);
     HPlanFloats(1);
     [data appendData:trade];
@@ -164,6 +170,7 @@ static LCRegionalBuilding *HConfiguredWallPlan(LCBuildingStyle style, LCBuilding
     HPlanFloats(0,0,width,0,-1,floors*4);
     HPlanBytes((options.blank ? 0 : 1) | (facingRoof ? 128 : 0),255,255,255,255);
     if (facingRoof) HPlanFloats(facingRoof);
+    if (LCDetachedUse(use)) HPlanFloats(0,0);
     if (options.blank) return HReadTestPlan(data);
     HPlanFloats(options.core > 0 ? 6-options.core/2 : 0, options.core > 0 ? 6+options.core/2 : 0, 2.4f);
     HPlanBytes(0,0);
@@ -524,7 +531,8 @@ static void HCheckFacingRoofs(void) {
             painted++;
             float top = [plan floorBase:end];
             HCheck(art.bottom > roof && art.bottom+art.height < top);
-            HCheck(art.left > 0 && art.left+art.width < wall.width && art.width >= 4 && art.width <= 6);
+            HCheck(art.left > 0 && art.left+art.width < wall.width && art.width >= .72f &&
+                   art.width <= 3.35f && art.width == art.height && art.index >= 0 && art.index < 16);
             HCheck(LCBlindWallSlot(plan) == LCMeshWeatheredPlaster());
             for (NSUInteger i = 0; i < 3; i++) {
                 LCBuildingOutput *output = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]);
@@ -540,6 +548,38 @@ static void HCheckFacingRoofs(void) {
         }
         HCheck(painted > 0 && painted < 12);
     }
+}
+
+static void HCheckMuralPolicies(void) {
+    NSUInteger rough=0,modern=0,throwups=0,small=0;
+    NSMutableIndexSet *tags=[NSMutableIndexSet indexSet];
+    HWallPlanOptions blank={.blank=YES};
+    for (uint8_t seed=0;seed<64;++seed) {
+        LCBuildingMural art;
+        LCRegionalBuilding *weathered=HConfiguredWallPlan(LCBuildingStyleFactory,LCBuildingUseEnclosed,3,seed,0,9,0,blank);
+        if (LCBuildingWallMural(weathered.walls.firstObject,weathered,&art)) {
+            ++rough;[tags addIndex:art.index];
+            HCheck(art.index>=0 && art.index<16 && art.left>=.28f && art.left+art.width<9);
+            HCheck(art.bottom>weathered.street && art.bottom-weathered.street<=.98f && art.width==art.height);
+            HCheck(art.width>=.72f && art.width<=4.2f);
+            if (art.width>3.f) {
+                ++throwups;
+                HCheck(art.index==3 || art.index==4 || art.index==6 || art.index==9);
+            } else if (art.width<=2.45f) ++small;
+            LCBuildingOutput *output=LCBuildingGenerateAtDetail(@[weathered],LCBuildingDetailClose);
+            NSData *corners=HBuildingVertices(output.shell,LCMeshStreetArt);
+            HCheck(corners.length==6*sizeof(HBuildingVertex));
+        }
+        LCRegionalBuilding *office=HConfiguredWallPlan(LCBuildingStyleModern,LCBuildingUseEnclosed,3,seed,0,9,0,blank);
+        if (LCBuildingWallMural(office.walls.firstObject,office,&art)) ++modern;
+        LCRegionalBuilding *occupied=HWallPlan(LCBuildingStyleFactory,LCBuildingUseRetail,3,seed,0,9,0);
+        HCheck(!LCBuildingWallMural(occupied.walls.firstObject,occupied,&art));
+        LCRegionalBuilding *garage=HConfiguredWallPlan(LCBuildingStyleFactory,LCBuildingUseGarage,3,seed,0,9,0,blank);
+        HCheck(!LCBuildingWallMural(garage.walls.firstObject,garage,&art));
+        LCRegionalBuilding *villa=HConfiguredWallPlan(LCBuildingStyleVilla,LCBuildingUseVilla,2,seed,0,9,0,blank);
+        HCheck(!LCBuildingWallMural(villa.walls.firstObject,villa,&art));
+    }
+    HCheck(rough>modern && modern>0 && tags.count>=12 && throwups>0 && small>throwups);
 }
 
 static void HCheckRoofFittings(void) {
@@ -838,6 +878,7 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
             const uint32_t *ids = group.indices.bytes;
             for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j+=3) {
                 simd_float2 p[3];
+                BOOL face = YES;
                 for (int k = 0; k < 3; k++) {
                     HBuildingVertex v = vertices[ids[j+k]];
                     simd_float2 delta = LC2(v.x,v.z)-wall.start;
@@ -847,8 +888,11 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
                         HCheck(v.y <= plan.street || depth > 0);
                         continue;
                     }
-                    HCheck(fabsf(distance-depth) < .0001f);
-                    HCheck(v.nx == wall.along.y && v.nz == -wall.along.x && v.ny == 0);
+                    BOOL front = v.nx == wall.along.y && v.nz == -wall.along.x && v.ny == 0;
+                    HCheck(v.u >= -.0001f && v.u <= 1.0001f && v.v >= -.0001f && v.v <= 1.0001f);
+                    if (HBuildingLevels[level] != LCBuildingDetailClose) HCheck(front && fabsf(distance-depth) < .0001f);
+                    if (!front) { face = NO; continue; }
+                    HCheck(fabsf(distance-depth) <= .25f);
                     p[k] = LC2(simd_dot(delta,wall.along),v.y);
                     BOOL matched = NO;
                     for (NSUInteger n = 0; n < count; n++) {
@@ -859,7 +903,7 @@ static void HCheckStreetPhotos(LCRegionalBuilding *plan, LCBuildingWall *wall) {
                     }
                     HCheck(matched && v.u >= -.0001f && v.u <= 1.0001f && v.v >= -.0001f && v.v <= 1.0001f);
                 }
-                if (!LCMeshIsStorefront(group.slot)) continue;
+                if (!LCMeshIsStorefront(group.slot) || !face) continue;
                 simd_float2 a = p[1]-p[0], b = p[2]-p[0];
                 float triangle = (a.y*b.x-a.x*b.y)/2;
                 HCheck(triangle > 0);
@@ -917,7 +961,39 @@ static void HCheckCornerStores(void) {
     HCheck([LCArchitectureCatalog()[@"bays"][door.slot-LCMeshBayStart()][@"kind"] isEqual:@"service"]);
 }
 
+static void HCheckBluePlateRelief(void) {
+    LCRegionalBuilding *plan = HMarqueePlan(HBluePlate, NO, 2, 14);
+    LCBuildingWall *wall = plan.walls[0];
+    NSInteger slot = -1;
+    for (LCStorefrontPhoto *photo in LCStorefronts(@"diner"))
+        if ([photo.name isEqualToString:@"blueplate"]) slot = photo.slot;
+    HCheck(slot >= 0);
+    float base = LCStreetProjection(plan, wall);
+    for (NSUInteger level = 0; level < 3; level++) {
+        LCMeshBatch *shell = [LCMeshBatch new], *extra = [LCMeshBatch new];
+        LCElevation e = {.plan=plan,.wall=wall,.shell=shell,.street=extra,.upper=extra,.detail=HBuildingLevels[level]};
+        LCGroundFront(e);
+        NSData *geometry = HBuildingVertices(shell.mesh, slot);
+        HCheck(geometry.length);
+        const HBuildingVertex *v = geometry.bytes;
+        BOOL pane = NO, door = NO, sill = NO;
+        NSUInteger reveals = 0;
+        for (NSUInteger j = 0; j < geometry.length/sizeof(*v); j++) {
+            float depth = base - simd_dot(LC2(v[j].x,v[j].z)-wall.start,LC2(wall.along.y,-wall.along.x));
+            BOOL front = v[j].nx == wall.along.y && v[j].nz == -wall.along.x && v[j].ny == 0;
+            if (!front) { reveals++; continue; }
+            pane |= fabsf(depth-.12f)<.0001f;
+            door |= fabsf(depth-.17f)<.0001f;
+            sill |= fabsf(depth+.075f)<.0001f;
+            if (level != 0) HCheck(fabsf(depth)<.0001f);
+        }
+        if (level == 0) HCheck(pane && door && sill && reveals >= 120);
+        else HCheck(reveals == 0);
+    }
+}
+
 static void HCheckStorefronts(void) {
+    HCheckBluePlateRelief();
     NSMutableIndexSet *slots = [NSMutableIndexSet indexSet];
     for (NSString *kind in @[@"",@"shutter",@"service"]) {
         for (LCStorefrontPhoto *photo in LCStorefronts(kind)) {
@@ -966,6 +1042,12 @@ static void HCheckStorefronts(void) {
                 for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++) {
                     HBuildingVertex v = vertices[ids[j]];
                     if (fabsf(v.nx) < .99f) continue;
+                    if (LCMeshIsStorefront(group.slot) && HBuildingLevels[i] == LCBuildingDetailClose) {
+                        // Side-facing reveals of a main street photo are not
+                        // photos assigned to this non-street return.
+                        HCheck(fabsf(simd_dot(LC2(v.x,v.z)-side.start,LC2(side.along.y,-side.along.x))) > .0001f);
+                        continue;
+                    }
                     HCheck(LCMeshIsElevation(group.slot) && v.y >= [plan floorBase:1]);
                     sidePhoto = YES;
                 }
@@ -1187,6 +1269,7 @@ void HCheckGeometry(void) {
     HCheckAuthoredAddress();
     HCheckPhotoElevations();
     HCheckFacingRoofs();
+    HCheckMuralPolicies();
     HCheckRoofFittings();
     HCheckWallProfiles();
     HCheckFacadeSelection();

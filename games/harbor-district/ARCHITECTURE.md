@@ -444,11 +444,13 @@ padding and seams. See [building sheets](FACADES.md#harbor-district-building-she
 lots across narrow alleys. Bit 7 of the wall kind marks a float roof height
 immediately after the four light samples. [Wall.roofBand](../../plugins/buildings/src/LCRegionalPlans.m)
 reserves the same masonry rows for rendering and window hits at every detail level.
-[Wall.mural](../../plugins/buildings/src/LCArchitecture.m) fits a single 4–6 m print to
-a blank wall or roof band. [ElevationBuilder.streetArt](../../plugins/buildings/src/LCBuildingGenerator.m)
-draws it over the original wall finish. The [print packer](../../plugins/city/tools/textures/pack-street-art.py)
-sets original lettering in macOS fonts, with eight transparent 512 × 256 cells
-in a 1024 × 1024 atlas. [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
+[LCBuildingWallMural](../../plugins/buildings/src/LCBuildingGenerator.m) places one
+context-sized graffiti decal only on a solid wall or verified blind roof band,
+avoiding any occupied or independent garage/service elevation. `LCStreetArt`
+draws it over the original wall finish. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
+packs 16 original CC0 ambientCG tags with aspect-preserving 256 × 256 transparent
+cells in a 1024 × 1024 atlas; see [street-art provenance](FACADES.md#street-graffiti).
+[SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core
 reserves lobby space and locates the rooftop enclosure. Run
@@ -537,7 +539,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 
 | To change | Look here |
 | --- | --- |
-| Daylight, fog and sky | [CityRenderer.init](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun, two shadow cascades and fog colour. [ActorShadows](tests/ActorShadows.m) checks the projected pedestrian shadow and vehicle shade. `update` adjusts fog distances with height. [CoastRenderer.sky](../../plugins/city/render/CityMapRenderer.m) supplies the panorama. |
+| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m) and [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) plus [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
 | Photo mode and HUD | [HGuidance](cgame/HGuidance.m) aims the camera and draws world markers. [HSession](cgame/HSession.m) saves photos from that camera. [HUD](cgame/HHUD.m) draws separately. |
 
