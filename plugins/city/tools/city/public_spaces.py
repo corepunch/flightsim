@@ -145,7 +145,9 @@ class PublicSpaces:
                     if self.add('vendorCart',at,_bearing(forward),'commercial',zone,path,clear=.10,relief=.11,spacing=85,behind=lane):return
 
     def parks(self):
+        from city.decorations import local_seeds,entity_rng
         for bounds in self.plan.get('parks',[]):
+            if local_seeds(self.plan):self.rng=entity_rng(self.plan,'public-space',bounds)
             park=geo.box(*bounds);zone=self.district(park.centroid.coords[0])
             path=self.place.walk.intersection(park)
             area=self.green.intersection(park)

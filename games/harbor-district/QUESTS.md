@@ -148,3 +148,13 @@ only validated JSON enters the game. The authoring tool rejects malformed packs,
 unknown objectives and references, zones inside buildings or outside the map,
 and duplicate IDs. This prototype does not download,
 distribute, or execute quest scripts on Apple TV.
+
+### Optional boardwalk errand
+
+[Salt Air](examples/salt-air.js) is an original optional contract for the
+staged neighborhood/industrial/coastal map candidate. The first marker is
+inside a real West Belt work-yard driveway/turning apron, then Ocean Drive,
+then an existing reserved contact on the new seaside promenade. The actual
+cooked navigation route and both sidewalk approaches have been checked;
+the native quest playthrough is still required before shipping. Keep the
+stock campaign unchanged.

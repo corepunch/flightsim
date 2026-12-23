@@ -201,6 +201,8 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     layout=dict(city=district,player=start,garages=[b.layout() for b in bays],credit=credit)
     wayfinding=getattr(survey,'transport_wayfinding',None)
     if wayfinding:layout['transportWayfinding']=wayfinding
+    yards=getattr(survey,'industrial_yard_stats',None)
+    if yards:layout['industrialYards']=yards
     save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),

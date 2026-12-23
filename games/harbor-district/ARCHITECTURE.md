@@ -760,3 +760,41 @@ For a cold measurement, use a fresh directory under `build/` and time
 the same directory for a warm measurement. Both runs execute all groups
 against the current data. A rebuild with cached simulation objects measures
 test iteration separately and must be reported separately.
+
+### Locally authored neighborhood additions and pedestrian access
+
+Automatic lots respect the same non-tunnel deck footprint that the final
+transport verifier uses. Add new small residential street zones after older
+zones so they cannot claim another home's plot. District fixture randomness
+can opt into stable local entity seeds; the initial migration deliberately
+changes some decorations once, and subsequent bounded edits should not
+shuffle unrelated street furniture.
+
+Private industrial work courts have explicit parcels, named road access,
+the shared 6.4 m service-lane curb ramp pipeline, clear turning aprons and
+existing textured loading equipment. Their access reservations are not
+invisible collision walls. They do not automatically add a private public-road
+traffic route. Public-path retail pavilions follow an existing footway address
+and reuse the regular photo façade/relief and roof pipeline. Seasonal coastal
+paths use real sand/water shapes and palms, rather than ordinary trees on sand.
+
+On a 2 m sidewalk a center-mounted pole or tree can block both shoulders even
+when a legacy patrol exists. Put narrow-side fixtures at a physically clear
+curb shoulder or decline them. Supplement the living graph with actual short
+footway pieces and terminal arcs, fit blocker bypasses to the expanded real
+footprint, and follow the exact entry centerline before turning onto a public
+walk. Do not weaken the actor clearance or force a link across unpaved ground.
+Keep legacy patrol IDs/crossings and recompute passing strips against actual
+geometry. The cooked graph reader check validates packed index/range and
+crossing endpoint constraints; it does not replace native walking or stress
+tests.
+
+The staged overnight map candidate is CPU-cooked and geometry-tested, not a
+native release: 1,377 buildings (35 new houses and six path-facing shops),
+12 inland work courts, two coastal promenades. All prior building collision
+packets and fitted road geometries remain; outer flow order may change with
+activity weighting, so compare physical flow identity and remapped signal
+stops rather than raw array order. The corrected graph has all 35 new homes
+and all six new shops as actual destinations. Before integrating with newer
+Mac work, rerun native passage, bus fit, A* stress, mission playthrough and
+matched screenshots. No generated map pack is checked in.

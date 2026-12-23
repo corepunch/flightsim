@@ -15,6 +15,7 @@ class Entry:
     inward: np.ndarray
     path: object
     score: float
+    centerline: object | None = None
 
 
 def candidates(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRAME):
@@ -56,16 +57,17 @@ def candidates(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRAME
                     targets.append(hit)
             for target in targets:
                 end=np.array(target.coords[0])
+                centerline=geo.LineString([at,end])
                 if np.linalg.norm(end-start)<.03:
                     path=geo.Polygon()
                 else:
-                    path=geo.LineString([at,end]).buffer(.9,cap_style='flat',join_style='mitre').difference(shape)
+                    path=centerline.buffer(.9,cap_style='flat',join_style='mitre').difference(shape)
                     # Reject slivers of walk through the road or another lot.
                     if road.intersection(path).area>.005 or obstacles.intersection(path).area>.005 or not frame.buffer(1e-6).covers(path):
                         continue
                 distance=door.distance(target)
                 score=distance + (0 if preferred is None else 3*(1-max(0,float(u@preferred)))) + abs(f-.5)*2
-                yield Entry(door,inward,path,score)
+                yield Entry(door,inward,path,score,centerline)
 
 
 def choose_entry(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRAME):
@@ -129,9 +131,10 @@ def routed_entry(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRA
         seen.add(i)
         if i==end:
             at,inward,_,lead=starts[indices[0]]
-            path=geo.LineString([at,*[nodes[k] for k in indices[:-1]],dest]).buffer(.9,cap_style='flat',join_style='mitre').difference(shape)
+            centerline=geo.LineString([at,*[nodes[k] for k in indices[:-1]],dest])
+            path=centerline.buffer(.9,cap_style='flat',join_style='mitre').difference(shape)
             if obstacles.intersection(path).area<=.005 and road.intersection(path).area<=.005 and frame.covers(path):
-                return Entry(geo.Point(at),inward,path,cost)
+                return Entry(geo.Point(at),inward,path,cost,centerline)
             return None
         for distance,j,q in links[i]:
             if j not in seen: heapq.heappush(queue,(cost+distance,next(serial),j,indices+(j,),q))
