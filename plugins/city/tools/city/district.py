@@ -704,7 +704,7 @@ def cook(path,output):
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)
     g.patches.append((g.grass,LAWN))
-    write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,g.sections.wear(),
+    write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,g.sections.wear(districts=plan.get('autoDistricts')),
                   ground=GROUND_CONCRETE)
 
 
