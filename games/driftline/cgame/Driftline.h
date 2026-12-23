@@ -65,13 +65,17 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, copy, nullable) NSString *toast;
 @property (nonatomic) BOOL marketOpen;
 @property (nonatomic) NSInteger marketIndex;
+@property (nonatomic) NSInteger navIndex;
 @property (nonatomic) float lookYaw, lookPitch;
 @property (nonatomic, readonly) simd_float3 cameraFocus;
 @property (nonatomic, readonly) simd_quatf shipOrientation;
+@property (nonatomic, readonly) simd_float3 marketTerminal;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
 - (DCraft *)craftNamed:(NSString *)identifier;
 - (DBody *)bodyNamed:(NSString *)identifier;
+- (DCraft *)nearestParkedShip;
+- (DBody *)navTarget;
 - (void)save;
 @end
 

@@ -70,6 +70,7 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (BOOL)buy:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error;
 - (BOOL)sell:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error;
 - (BOOL)selectShip:(NSString *)ship error:(NSString **)error;
+- (int)referencePrice:(NSString *)commodity;
 - (NSDictionary *)saveState;
 - (BOOL)loadState:(NSDictionary *)state;
 @end

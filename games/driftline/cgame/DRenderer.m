@@ -69,21 +69,21 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     SCNNode *ambient = [SCNNode node];
     ambient.light = [SCNLight light];
     ambient.light.type = SCNLightTypeAmbient;
-    ambient.light.intensity = 280;
-    ambient.light.color = [SKColor colorWithWhite:0.72 alpha:1];
+    ambient.light.intensity = 170;
+    ambient.light.color = [SKColor colorWithWhite:0.55 alpha:1];
     [_parent addChildNode:ambient];
     SCNNode *sun = [SCNNode node];
     sun.light = [SCNLight light];
     sun.light.type = SCNLightTypeDirectional;
-    sun.light.intensity = 900;
+    sun.light.intensity = 1100;
     sun.eulerAngles = SCNVector3Make(-0.7, 0.5, 0);
     [_parent addChildNode:sun];
     for (NSNumber *z in @[@(-30), @(-10), @10, @30]) {
         SCNNode *lamp = [SCNNode node];
         lamp.light = [SCNLight light];
         lamp.light.type = SCNLightTypeOmni;
-        lamp.light.intensity = 650;
-        lamp.light.color = [SKColor colorWithRed:0.7 green:0.88 blue:1 alpha:1];
+        lamp.light.intensity = 980;
+        lamp.light.color = [SKColor colorWithRed:0.78 green:0.9 blue:1 alpha:1];
         lamp.simdPosition = simd_make_float3(0, 14.5f, z.floatValue);
         [_parent addChildNode:lamp];
     }
@@ -116,7 +116,48 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     } else {
         [self buildHangarFallback];
     }
+    [self buildHangarCues];
     [_parent addChildNode:_hangar];
+}
+
+- (void)buildHangarCues {
+    SCNMaterial *hazard = DTexture(@"hazard_color", NO);
+    SCNMaterial *mark = DTexture(@"marking_color", NO);
+    SCNMaterial *light = DTexture(@"lights_color", YES);
+    SCNMaterial *deck = DTexture(@"deck_color", NO);
+    for (DCraft *craft in _world.craft) {
+        DShipFit *fit = [_world.trade fitNamed:craft.identifier];
+        SCNNode *pad = DBox(SCNVector3Make(14, 0.05, 16), fit.bay + simd_make_float3(0, -0.85f, 0), mark);
+        [_hangar addChildNode:pad];
+        SCNNode *lip = DBox(SCNVector3Make(14.4, 0.04, 0.35), fit.bay + simd_make_float3(0, -0.82f, -8.1f), hazard);
+        [_hangar addChildNode:lip];
+    }
+    for (int i = 0; i < 6; i++) {
+        float z = 28.0f - i * 12.0f;
+        [_hangar addChildNode:DBox(SCNVector3Make(1.2, 0.04, 3.2), simd_make_float3(0, 0.05f, z), mark)];
+    }
+    [_hangar addChildNode:DBox(SCNVector3Make(28, 0.06, 1.6), simd_make_float3(0, 0.06f, -46.4f), hazard)];
+    for (NSNumber *x in @[@(-13.4), @13.4]) {
+        SCNNode *guide = DBox(SCNVector3Make(0.28, 11.2, 0.28), simd_make_float3(x.floatValue, 5.6f, -47.6f), light);
+        [_hangar addChildNode:guide];
+        SCNNode *lamp = [SCNNode node];
+        lamp.light = [SCNLight light];
+        lamp.light.type = SCNLightTypeOmni;
+        lamp.light.intensity = 700;
+        lamp.light.color = [SKColor colorWithRed:0.35 green:0.95 blue:1 alpha:1];
+        lamp.simdPosition = simd_make_float3(x.floatValue, 6.0f, -46.5f);
+        [_hangar addChildNode:lamp];
+    }
+    simd_float3 terminal = _world.marketTerminal;
+    [_hangar addChildNode:DBox(SCNVector3Make(3.2, 1.4, 1.6), terminal + simd_make_float3(0, 0.7f, 0), deck)];
+    [_hangar addChildNode:DBox(SCNVector3Make(2.6, 0.9, 0.12), terminal + simd_make_float3(0, 1.7f, -0.7f), light)];
+    SCNNode *desk = [SCNNode node];
+    desk.light = [SCNLight light];
+    desk.light.type = SCNLightTypeOmni;
+    desk.light.intensity = 520;
+    desk.light.color = [SKColor colorWithRed:1 green:0.82 blue:0.4 alpha:1];
+    desk.simdPosition = terminal + simd_make_float3(0, 2.2f, 0);
+    [_hangar addChildNode:desk];
 }
 
 - (void)buildStars {

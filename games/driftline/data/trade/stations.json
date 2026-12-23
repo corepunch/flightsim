@@ -29,6 +29,26 @@
       "asset": "FuelDepot",
       "style": "civil",
       "pos": [-1900, -80, -900]
+    },
+    {
+      "id": "helix",
+      "name": "{#driftline.station.helix}",
+      "economy": "highTech",
+      "seed": 108,
+      "hangar": false,
+      "asset": "ResearchVessel",
+      "style": "medical",
+      "pos": [900, 120, -3200]
+    },
+    {
+      "id": "freeport",
+      "name": "{#driftline.station.freeport}",
+      "economy": "anarchy",
+      "seed": 151,
+      "hangar": false,
+      "asset": "CorsairBase",
+      "style": "corsair",
+      "pos": [-1400, 60, -2800]
     }
   ]
 }

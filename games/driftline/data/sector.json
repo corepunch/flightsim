@@ -3,7 +3,8 @@
     "min": [-36, 0, -48],
     "max": [36, 16, 48],
     "aperture": {"z": -48, "halfWidth": 14, "height": 12},
-    "player": [0, 0, 38]
+    "player": [0, 0, 38],
+    "market": [0, 0, 42]
   },
   "landmarks": [
     {"id": "relay", "asset": "CommRelay", "style": "concord", "name": "{#driftline.landmark.relay}", "pos": [420, 80, -980]},
@@ -13,6 +14,10 @@
   "asteroids": {"center": [-800, -40, -1600], "radius": 520, "count": 18, "seed": 9},
   "traffic": [
     {"id": "mira", "asset": "Freighter", "style": "civil", "name": "Mira", "path": [[-200, 30, -600], [900, 10, -1800], [400, 50, -2800]], "speed": 38},
-    {"id": "tobin", "asset": "ImperialFreighter", "style": "imperial-freighter", "name": "Tobin", "path": [[1400, -20, -400], [200, 40, -1500], [-600, 0, -400]], "speed": 32}
+    {"id": "tobin", "asset": "ImperialFreighter", "style": "imperial-freighter", "name": "Tobin", "path": [[1400, -20, -400], [200, 40, -1500], [-600, 0, -400]], "speed": 32},
+    {"id": "sable", "asset": "Tanker", "style": "civil", "name": "Sable", "path": [[1600, 20, -2000], [200, 40, -400], [-1700, -40, -800]], "speed": 28},
+    {"id": "wren", "asset": "Liner", "style": "civil", "name": "Wren", "path": [[800, 90, -3000], [100, 40, -1200], [-200, 10, 80]], "speed": 34},
+    {"id": "pike", "asset": "Corvette", "style": "concord", "name": "Pike", "path": [[0, 40, -200], [500, 60, -1100], [-400, 20, -700], [0, 30, 120]], "speed": 46},
+    {"id": "rook", "asset": "CorsairCutter", "style": "corsair", "name": "Rook", "path": [[-1300, 40, -2600], [-600, 10, -1800], [-1500, 70, -900]], "speed": 42}
   ]
 }

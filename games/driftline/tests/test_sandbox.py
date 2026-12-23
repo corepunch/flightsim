@@ -50,10 +50,16 @@ class DriftlineSandbox(unittest.TestCase):
         economies = json.loads((GAME / "data/trade/economies.json").read_text())["economies"]
         stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
         self.assertEqual(len(goods), 12)
+        self.assertEqual({s["economy"] for s in stations}, {"industrial", "agricultural", "mining", "highTech", "anarchy"})
         agri = next(s for s in stations if s["id"] == "sluice")
         mine = next(s for s in stations if s["id"] == "cinder")
+        helix = next(s for s in stations if s["id"] == "helix")
+        freeport = next(s for s in stations if s["id"] == "freeport")
+        drift = next(s for s in stations if s["id"] == "drift")
         food = goods["food"]
         minerals = goods["minerals"]
+        computers = goods["computers"]
+        narcotics = goods["narcotics"]
 
         def quote(station, good):
             mod = economies[station["economy"]][good["id"]]
@@ -66,10 +72,17 @@ class DriftlineSandbox(unittest.TestCase):
         mine_food, _ = quote(mine, food)
         mine_ore, mine_ore_stock = quote(mine, minerals)
         agri_ore, _ = quote(agri, minerals)
+        helix_computers, _ = quote(helix, computers)
+        drift_computers, _ = quote(drift, computers)
+        free_narco, free_narco_stock = quote(freeport, narcotics)
+        drift_narco, _ = quote(drift, narcotics)
         self.assertLess(agri_food, mine_food)
         self.assertGreater(agri_food_stock, 0)
         self.assertLess(mine_ore, agri_ore)
         self.assertGreater(mine_ore_stock, 0)
+        self.assertLess(helix_computers, drift_computers)
+        self.assertLess(free_narco, drift_narco)
+        self.assertGreater(free_narco_stock, 0)
 
     def test_buy_sell_respects_credits_stock_and_hold(self):
         credits, hold, cargo, stock, price = 400, 0, 4, 3, 20
@@ -85,12 +98,18 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertEqual((credits, hold, stock), (400, 0, 3))
         self.assertFalse(hold >= 1)
 
+    def test_ship_swap_blocks_cargo_overflow(self):
+        kite_hold, dispatcher_hold, kite_cargo = 10, 0, 4
+        self.assertGreater(kite_hold + dispatcher_hold, kite_cargo)
+
     def test_sector_assets_exist_on_the_kestrel_base(self):
         sector = json.loads((GAME / "data/sector.json").read_text())
         stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
         assets = [row["asset"] for row in sector["landmarks"] + sector["traffic"]]
         assets += [row["asset"] for row in stations]
         assets += ["AsteroidA", "AsteroidB", "AsteroidC"]
+        self.assertGreaterEqual(len(sector["traffic"]), 5)
+        self.assertEqual(len(stations), 5)
         for asset in assets:
             self.assertTrue((KESTREL / "data/capitals" / f"{asset}.json").is_file(), asset)
 

@@ -74,7 +74,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         return NO;
     }
     _economies = economies[@"economies"];
-    NSMutableArray *commodities = [NSMutableArray array];
+    NSMutableArray<DCommodity *> *commodities = [NSMutableArray array];
     for (NSDictionary *row in goods[@"commodities"]) {
         DCommodity *c = [DCommodity new];
         c.identifier = JSONString(row, @"id");
@@ -88,7 +88,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
                    : [c.legalityName isEqualToString:@"restricted"] ? DRestricted : DLegal;
         if (c.identifier.length) [commodities addObject:c];
     }
-    NSMutableArray *defs = [NSMutableArray array];
+    NSMutableArray<DStationDef *> *defs = [NSMutableArray array];
     for (NSDictionary *row in stations[@"stations"]) {
         DStationDef *s = [DStationDef new];
         s.identifier = JSONString(row, @"id");
@@ -101,7 +101,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         s.position = JSONVec3(row, @"pos", simd_make_float3(0, 0, 0));
         if (s.identifier.length) [defs addObject:s];
     }
-    NSMutableArray *fits = [NSMutableArray array];
+    NSMutableArray<DShipFit *> *fits = [NSMutableArray array];
     for (NSDictionary *row in fleet[@"ships"]) {
         DShipFit *fit = [DShipFit new];
         fit.identifier = JSONString(row, @"id");
@@ -163,6 +163,10 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     return nil;
 }
 - (DMarket *)marketAt:(NSString *)station { return _markets[station]; }
+- (int)referencePrice:(NSString *)commodity {
+    DCommodity *good = [self commodityNamed:commodity];
+    return good ? good.basePrice : 0;
+}
 
 - (BOOL)fail:(NSString **)error message:(NSString *)message {
     if (error) *error = message;
@@ -200,9 +204,22 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 }
 
 - (BOOL)selectShip:(NSString *)ship error:(NSString **)error {
-    if (![self fitNamed:ship]) return [self fail:error message:@"driftline.error.ship"];
+    DShipFit *fit = [self fitNamed:ship];
+    if (!fit) return [self fail:error message:@"driftline.error.ship"];
+    if ([_ledger.ship isEqualToString:ship]) {
+        [_ledger holdForShip:ship];
+        return YES;
+    }
+    NSMutableDictionary *from = [_ledger holdForShip:_ledger.ship];
+    NSMutableDictionary *to = [_ledger holdForShip:ship];
+    int moving = [_ledger tonnageOnShip:_ledger.ship];
+    int already = [_ledger tonnageOnShip:ship];
+    if (moving + already > fit.cargo) return [self fail:error message:@"driftline.error.overflow"];
+    [from enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSNumber *qty, BOOL *stop) {
+        to[commodity] = @(to[commodity].intValue + qty.intValue);
+    }];
+    [from removeAllObjects];
     _ledger.ship = ship;
-    [_ledger holdForShip:ship];
     return YES;
 }
 

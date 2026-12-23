@@ -9,10 +9,12 @@ on the shared search path.
 ## Hangar loop
 
 The player starts on foot in the station hangar. Six Kestrel hulls sit in
-fixed bays from [data/fleet.json](data/fleet.json). Confirm boards the nearest
-parked ship. Flight uses `ShipMove` and the inherited ship parameters. The
-hangar aperture opens toward −Z; slow flight inside the bay lands and returns
-the pilot to walking. Outposts dock when the ship is close and slow.
+fixed bays from [data/fleet.json](data/fleet.json). Approaching a parked ship
+shows its class, speed, turn rate and hold. Confirm boards the nearest ship
+and moves the active cargo across if the new hold can take it. Flight uses
+`ShipMove` and the inherited ship parameters. The hangar aperture opens toward
+−Z; slow flight inside the bay lands and returns the pilot to walking.
+Outposts dock when the ship is close and slow. T cycles nav targets in flight.
 
 [DWorld](cgame/DWorld.m) owns actors, parked craft, sector bodies and the
 docked market. [DPeople](cgame/DPeople.m) loads the recolored Harbor wardrobe
@@ -24,9 +26,11 @@ and the market list.
 
 [DTrade](game/DTrade.m) loads [commodities](data/trade/commodities.json),
 [economies](data/trade/economies.json) and [stations](data/trade/stations.json).
-Each station seeds a market from its economy modifiers. The ledger keeps
-credits and a separate hold per ship. Saves write
-`Application Support/Driftline/save.json`.
+Each station seeds a market from its economy modifiers. Drift Station is
+industrial, Sluice agricultural, Cinder mining, Helix high-tech and Free Port
+anarchy. The market lists local price against the galactic average. The ledger
+keeps credits and cargo; boarding another hull transfers the active hold when
+it fits. Saves write `Application Support/Driftline/save.json`.
 
 ## Art
 

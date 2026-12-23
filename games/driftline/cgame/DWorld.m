@@ -67,8 +67,8 @@ static NSDictionary *DSector(void) {
 - (NSArray<DBody *> *)bodies { return _bodies; }
 
 - (void)spawnCrew {
-    NSArray *looks = @[@"street", @"woman", @"hoodie", @"local"];
-    simd_float3 spots[] = {{-8, 0, 30}, {10, 0, 8}, {-6, 0, -16}, {14, 0, 32}};
+    NSArray *looks = @[@"street", @"woman", @"hoodie", @"local", @"street", @"woman"];
+    simd_float3 spots[] = {{-18, 0, 30}, {2, 0, 40}, {0, 0, -36}, {18, 0, 18}, {-16, 0, -8}, {16, 0, -28}};
     for (NSUInteger i = 0; i < looks.count; i++) {
         DPerson *npc = [DPerson new];
         npc.identifier = [NSString stringWithFormat:@"crew%lu", (unsigned long)i];
@@ -76,6 +76,7 @@ static NSDictionary *DSector(void) {
         npc.position = spots[i];
         npc.crew = YES;
         npc.yaw = i * 0.7f;
+        npc.waypoint = (NSInteger)i;
         [_crew addObject:npc];
     }
 }
@@ -168,9 +169,13 @@ static NSDictionary *DSector(void) {
 }
 - (simd_quatf)shipOrientation { return self.playerCraft.orientation; }
 
+- (simd_float3)marketTerminal {
+    return JSONVec3(JSONObject(DSector(), @"hangar"), @"market", simd_make_float3(0, 0, 42));
+}
+
 - (DCraft *)nearestParkedShip {
     DCraft *best = nil;
-    float bestD = 7.5f;
+    float bestD = 8.5f;
     for (DCraft *craft in _craft) {
         if (!craft.parked) continue;
         float d = simd_distance(craft.position, _player.position);
@@ -190,11 +195,30 @@ static NSDictionary *DSector(void) {
     return nil;
 }
 
+- (NSArray<DBody *> *)navBodies {
+    NSMutableArray *list = [NSMutableArray array];
+    for (DBody *body in _bodies) {
+        if (body.station || [body.identifier isEqualToString:@"relay"] ||
+            [body.identifier isEqualToString:@"beacon"] || [body.identifier isEqualToString:@"gate"])
+            [list addObject:body];
+    }
+    return list;
+}
+
+- (DBody *)navTarget {
+    NSArray<DBody *> *marks = [self navBodies];
+    if (!marks.count) return nil;
+    if (_navIndex < 0 || _navIndex >= (NSInteger)marks.count) _navIndex = 0;
+    return marks[_navIndex];
+}
+
 - (void)refreshPrompt {
     if (_marketOpen) { _prompt = @"driftline.prompt.market"; return; }
     if (_activity == DOnFoot) {
         DCraft *ship = [self nearestParkedShip];
-        _prompt = ship ? @"driftline.prompt.board" : @"driftline.prompt.hangar";
+        if (ship) { _prompt = @"driftline.prompt.board"; return; }
+        if (simd_distance(_player.position, self.marketTerminal) < 4.5f) { _prompt = @"driftline.prompt.terminal"; return; }
+        _prompt = @"driftline.prompt.hangar";
     } else if (_activity == DDocked) {
         _prompt = @"driftline.prompt.docked";
     } else if (InsideHangar(self.playerCraft.position) && simd_length(self.playerCraft.move.velocity) < 22) {
@@ -213,7 +237,10 @@ static NSDictionary *DSector(void) {
 
 - (void)board:(DCraft *)craft {
     NSString *error = nil;
-    [_trade selectShip:craft.identifier error:&error];
+    if (![_trade selectShip:craft.identifier error:&error]) {
+        [self note:error ?: @"driftline.error.overflow"];
+        return;
+    }
     craft.parked = NO;
     ShipMoveReset(&craft.move, craft.position, craft.orientation);
     craft.move.velocity = 0;
@@ -282,17 +309,26 @@ static NSDictionary *DSector(void) {
 }
 
 - (void)stepCrew:(float)dt {
-    simd_float3 route[] = {{-10, 0, 28}, {12, 0, 28}, {12, 0, -20}, {-12, 0, -20}};
+    simd_float3 routes[6][4] = {
+        {{-24, 0, 34}, {-24, 0, -30}, {-8, 0, -30}, {-8, 0, 34}},
+        {{-4, 0, 42}, {4, 0, 42}, {4, 0, 36}, {-4, 0, 36}},
+        {{-10, 0, -40}, {10, 0, -40}, {10, 0, -34}, {-10, 0, -34}},
+        {{24, 0, 34}, {24, 0, -30}, {8, 0, -30}, {8, 0, 34}},
+        {{-20, 0, 8}, {-6, 0, 8}, {-6, 0, -12}, {-20, 0, -12}},
+        {{20, 0, -8}, {6, 0, -8}, {6, 0, -24}, {20, 0, -24}},
+    };
+    NSUInteger i = 0;
     for (DPerson *npc in _crew) {
-        simd_float3 target = route[npc.waypoint % 4];
+        simd_float3 target = routes[i % 6][npc.waypoint % 4];
         simd_float3 delta = target - npc.position;
         delta.y = 0;
         float dist = simd_length(delta);
-        if (dist < 0.6f) { npc.waypoint++; npc.speed = 0; continue; }
+        if (dist < 0.6f) { npc.waypoint++; npc.speed = 0; i++; continue; }
         simd_float3 dir = delta / dist;
-        npc.speed = 1.35f;
+        npc.speed = 1.15f + (i % 3) * 0.18f;
         npc.position += dir * npc.speed * dt;
         npc.yaw = atan2f(dir.x, dir.z);
+        i++;
     }
 }
 
@@ -332,11 +368,20 @@ static NSDictionary *DSector(void) {
     if (input.confirm) {
         DCraft *ship = [self nearestParkedShip];
         if (ship) [self board:ship];
+        else if (simd_distance(_player.position, self.marketTerminal) < 4.5f) {
+            _marketOpen = YES;
+            _dockedStation = @"drift";
+        }
     }
     if (input.market) {
         _marketOpen = YES;
         _dockedStation = @"drift";
     }
+}
+
+- (void)cycleNav {
+    NSArray *marks = [self navBodies];
+    if (marks.count) _navIndex = (_navIndex + 1) % (NSInteger)marks.count;
 }
 
 - (void)collideCraft:(DCraft *)craft from:(simd_float3)before {
@@ -393,7 +438,10 @@ static NSDictionary *DSector(void) {
     else if (_activity == DDocked) {
         if (input.market) _marketOpen = YES;
         if (input.confirm) [self undock];
-    } else [self stepFlight:dt input:input];
+    } else {
+        if (input.market) [self cycleNav];
+        [self stepFlight:dt input:input];
+    }
     if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !InAperture(self.playerCraft.position))
         _dockedStation = nil;
     [self refreshPrompt];

@@ -63,11 +63,15 @@ def build() -> Mesh:
     mesh.box_face("Bulkhead", (APERTURE_X, Y0, Z0), (X1 - APERTURE_X, 0, 0), (0, height, 0), (2.5, 2))
     mesh.box_face("Bulkhead", (-APERTURE_X, APERTURE_Y, Z0), (APERTURE_X * 2, 0, 0), (0, Y1 - APERTURE_Y, 0), (3.5, 0.5))
 
-    # Hazard lip around the aperture and bay stripes.
+    # Hazard lip around the aperture, bay pads and a centreline toward launch.
     mesh.box_face("Hazard", (-APERTURE_X, 0.02, Z0 + 0.4), (APERTURE_X * 2, 0, 0), (0, 0, 1.2), (6, 0.3))
     for z in (-28.0, -4.0, 20.0):
         mesh.box_face("Marking", (-28.0, 0.03, z + 8), (12.0, 0, 0), (0, 0, -16.0), (1, 1))
         mesh.box_face("Marking", (16.0, 0.03, z + 8), (12.0, 0, 0), (0, 0, -16.0), (1, 1))
+    for z in (28.0, 16.0, 4.0, -8.0, -20.0, -32.0):
+        mesh.box_face("Marking", (-0.6, 0.035, z + 1.6), (1.2, 0, 0), (0, 0, -3.2), (0.4, 1))
+    mesh.box_face("Light", (-APERTURE_X - 0.2, 0.2, Z0 + 0.15), (0.3, 0, 0), (0, APERTURE_Y, 0), (0.2, 2))
+    mesh.box_face("Light", (APERTURE_X - 0.1, 0.2, Z0 + 0.15), (0.3, 0, 0), (0, APERTURE_Y, 0), (0.2, 2))
 
     # Ceiling light strips and wall vents.
     for z in (-30.0, -10.0, 10.0, 30.0):

@@ -88,10 +88,10 @@ def bulkhead(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarr
     seam_x = (np.arange(SIZE)[None, :] % 64) < 2
     seam_y = (np.arange(SIZE)[:, None] % 64) < 2
     rivet = rivets(SIZE, 32, 3)
-    base = np.array([92, 98, 104], np.float32)
-    dark = np.array([48, 52, 58], np.float32)
-    color = base * (0.82 + 0.28 * n[..., None])
-    color = np.where(panel[..., None] == 1, color * 0.92, color)
+    base = np.array([108, 116, 124], np.float32)
+    dark = np.array([28, 32, 38], np.float32)
+    color = base * (0.72 + 0.42 * n[..., None])
+    color = np.where(panel[..., None] == 1, color * 0.84, color)
     color = np.where((seam_x | seam_y)[..., None], dark, color)
     color = color + rivet[..., None] * np.array([38, 40, 42], np.float32)
     rough = 140 + 50 * n + 40 * (seam_x | seam_y) - 30 * rivet
@@ -105,10 +105,10 @@ def deck(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     plate = ((np.arange(SIZE)[:, None] // 32) + (np.arange(SIZE)[None, :] // 32)) % 2
     seam = ((np.arange(SIZE)[None, :] % 32) < 1) | ((np.arange(SIZE)[:, None] % 32) < 1)
     rivet = rivets(SIZE, 32, 2)
-    color = np.array([78, 82, 86], np.float32) * (0.75 + 0.35 * brushed[..., None])
-    color *= 0.9 + 0.12 * n[..., None]
-    color = np.where(plate[..., None] == 1, color * 0.94, color)
-    color = np.where(seam[..., None], np.array([36, 38, 40], np.float32), color)
+    color = np.array([86, 90, 96], np.float32) * (0.68 + 0.46 * brushed[..., None])
+    color *= 0.86 + 0.2 * n[..., None]
+    color = np.where(plate[..., None] == 1, color * 0.88, color)
+    color = np.where(seam[..., None], np.array([22, 24, 26], np.float32), color)
     color += rivet[..., None] * 28
     rough = 90 + 40 * (1 - brushed) + 30 * seam
     metal = 200 - 20 * seam
@@ -119,8 +119,8 @@ def hazard(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray
     n = fbm(rng, SIZE, 4)
     yy, xx = np.mgrid[0:SIZE, 0:SIZE]
     stripe = ((xx + yy) // 24) % 2
-    yellow = np.array([214, 168, 28], np.float32)
-    black = np.array([22, 22, 24], np.float32)
+    yellow = np.array([236, 186, 32], np.float32)
+    black = np.array([12, 12, 14], np.float32)
     color = np.where(stripe[..., None] == 0, yellow, black)
     color *= 0.88 + 0.18 * n[..., None]
     wear = (n > 0.72).astype(np.float32)
