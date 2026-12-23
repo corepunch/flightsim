@@ -156,8 +156,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
-        for (HPerson *actor in world.npcs) [self addPerson:actor];
-        for (HCar *actor in world.cars) [self addCar:actor];
+        // The first update mounts only visible actors, just like every subsequent frame.
         [self updateWorld:world dt:0 viewport:CGSizeZero];
     }
     return self;
