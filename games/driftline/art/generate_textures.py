@@ -36,8 +36,12 @@ BASE = {
     "industrial/oxide": "walls/u_pan1_55",
     "industrial/grate": "floors/u_floor_gr8_1b",
     "industrial/hazard": "trim/u_trm16_1",
+    "industrial/ceramic": "walls/ubase6",
+    "industrial/ochre": "walls/ubase_xpanorange",
+    "industrial/zinc": "trim/ubase_trim7",
     "andromeda-floor/loading-lane": "floors/u_floor_des_mark",
     "andromeda-floor/lift": "floors/u_floor_pad1",
+    "andromeda-floor/pressure": "floors/u_floor_pan1",
 }
 LIGHTS = {
     "lights/strip-cyan": ("u_lamplong1_blue", "u_lamplong1_blue_blend"),
@@ -53,6 +57,10 @@ HANGAR = {
     "Pad": "andromeda-floor/lift",
     "Light": "lights/strip-cyan",
     "LightAmber": "lights/strip-amber",
+    "Ceramic": "industrial/ceramic",
+    "Ochre": "industrial/ochre",
+    "Trim": "industrial/zinc",
+    "Pressure": "andromeda-floor/pressure",
 }
 
 

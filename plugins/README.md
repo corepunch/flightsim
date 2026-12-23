@@ -81,7 +81,7 @@ role is a class name.
 
 | Role | Provider ID | Version 1 interface | Selected by |
 |---|---|---|---|
-| `world` | `corepunch.bsp` | `WorldLoaderV1` | Signal Breach |
+| `world` | `corepunch.bsp` | `WorldLoaderV1` | Driftline |
 | `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind |
 | `terrain` | `corepunch.terrain` | `FlightTerrainV1` | Crosswind |
 

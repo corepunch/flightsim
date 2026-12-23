@@ -2,6 +2,7 @@
 
 #import <SceneKit/SceneKit.h>
 #import <SpriteKit/SpriteKit.h>
+#import "Input.h"
 #import "../game/Driftline.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -70,12 +71,16 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) simd_float3 cameraFocus;
 @property (nonatomic, readonly) simd_quatf shipOrientation;
 @property (nonatomic, readonly) simd_float3 marketTerminal;
+@property (nonatomic, copy, readonly) NSString *interior;
+@property (nonatomic, readonly) BOOL aboard;
+@property (nonatomic, readonly) BOOL hangarVisible;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
 - (DCraft *)craftNamed:(NSString *)identifier;
 - (DBody *)bodyNamed:(NSString *)identifier;
 - (DCraft *)nearestParkedShip;
 - (DBody *)navTarget;
+- (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired;
 - (void)save;
 @end
 
@@ -86,8 +91,10 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 + (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt;
 @end
 
+@class WorldScene;
 @interface DRenderer : NSObject
-- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera parent:(SCNNode *)parent;
+- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (void)sync:(float)dt;
 @end
 

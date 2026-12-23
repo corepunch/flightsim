@@ -30,7 +30,8 @@
         return self;
     }
     _world = [[DWorld alloc] initWithTrade:trade];
-    _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld];
+    _renderer = [[DRenderer alloc] initWithWorld:_world scene:refresh.scene camera:refresh.cameraNode
+                                          parent:refresh.localWorld worldScene:refresh.worldScene];
     _hud = [[DHUD alloc] initWithWorld:_world];
     _overlay = _hud;
     NSLog(@"Driftline: hangar sandbox ready");

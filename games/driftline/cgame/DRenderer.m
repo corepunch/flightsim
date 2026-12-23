@@ -2,6 +2,8 @@
 #import "App.h"
 #import "Render.h"
 #import "Common.h"
+#import "World.h"
+#import "Shared.h"
 #import "../../plugins/space/render/SpaceRender.h"
 
 static PlatformImage *DImage(NSURL *url) {
@@ -82,7 +84,20 @@ static NSString *DRoleForMaterial(NSString *name) {
     if ([name isEqualToString:@"Vent"]) return @"industrial/grate";
     if ([name isEqualToString:@"Light"]) return @"lights/strip-cyan";
     if ([name isEqualToString:@"LightAmber"]) return @"lights/strip-amber";
+    if ([name isEqualToString:@"Ceramic"]) return @"industrial/ceramic";
+    if ([name isEqualToString:@"Ochre"]) return @"industrial/ochre";
+    if ([name isEqualToString:@"Trim"]) return @"industrial/zinc";
+    if ([name isEqualToString:@"Pressure"]) return @"andromeda-floor/pressure";
     return nil;
+}
+
+static SCNMaterial *DWorldMaterial(NSString *name, CGSize *pixelSize) {
+    if ([name containsString:@"_sky"] || [name containsString:@"clip"] || [name hasPrefix:@"depot/"]) return nil;
+    NSString *role = name;
+    if ([role hasPrefix:@"textures/"]) role = [role substringFromIndex:9];
+    SCNMaterial *material = DTexture(role);
+    if (pixelSize) *pixelSize = CGSizeMake(256, 256);
+    return material;
 }
 
 static void DDressHangar(SCNNode *node) {
@@ -134,14 +149,19 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
 
 @implementation DRenderer {
     DWorld *_world;
-    SCNNode *_camera, *_parent, *_hangar, *_stars;
+    WorldScene *_worldScene;
+    SCNNode *_camera, *_parent, *_hangar, *_cues, *_stars, *_props;
+    BOOL _bspReady;
     NSMutableArray<ShipView *> *_ships;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
+    NSString *_loadedInterior;
 }
 
-- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera parent:(SCNNode *)parent {
+- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
     if (!(self = [super init])) return nil;
     _world = world;
+    _worldScene = worldScene;
     _camera = camera;
     _parent = parent;
     _ships = [NSMutableArray array];
@@ -152,11 +172,55 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     camera.camera.fieldOfView = 68;
     [self buildLights:scene];
     [self buildHangar];
+    [self buildHangarCues];
     [self buildStars];
     [self buildBodies];
     [self buildCraft];
     [self buildPeople];
+    [self showInterior:world.interior];
     return self;
+}
+
+- (SCNNode *)propNamed:(NSString *)name {
+    NSURL *baked = FSURL(@"models/props", name, @"scn");
+    SCNScene *scene = baked ? [SCNScene sceneWithURL:baked options:nil error:nil] : nil;
+    SCNNode *node = [SCNNode node];
+    for (SCNNode *child in scene.rootNode.childNodes) {
+        SCNNode *clone = child.clone;
+        DDressHangar(clone);
+        [node addChildNode:clone];
+    }
+    if (!node.childNodes.count)
+        node = DBox(SCNVector3Make(1.1, 1.0, 1.1), simd_make_float3(0, 0.5f, 0), DTexture(@"industrial/zinc"));
+    return node;
+}
+
+- (void)showInterior:(NSString *)name {
+    if (!name.length || [name isEqualToString:_loadedInterior]) return;
+    _loadedInterior = [name copy];
+    NSURL *url = FSURL(@"maps", name, @"bsp");
+    id<WorldLoaderV1> loader = [EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+                                                                  interface:@protocol(WorldLoaderV1)
+                                                                    version:PluginInterfaceV1 error:NULL];
+    id<WorldAssetV1> asset = url && loader ? [loader loadWorldAtURL:url unitsPerMeter:32 error:NULL] : nil;
+    _worldScene.renderer = asset ? [asset rendererWithMaterials:^SCNMaterial *(NSString *material, CGSize *pixelSize) {
+        return DWorldMaterial(material, pixelSize);
+    } error:NULL] : nil;
+    _bspReady = _worldScene.renderer != nil;
+    [_props removeFromParentNode];
+    _props = [SCNNode node];
+    NSDictionary *map = FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
+    int cargo = [_world.trade.ledger tonnageOnShip:_world.trade.ledger.ship];
+    int shown = 0;
+    for (NSDictionary *prop in JSONArray(map, @"props")) {
+        if (JSONBool(prop, @"cargo", false) && shown++ >= MAX(1, cargo)) continue;
+        SCNNode *node = [self propNamed:JSONString(prop, @"mesh")];
+        simd_float3 pos = JSONVec3(prop, @"pos", simd_make_float3(0, 0, 0));
+        node.simdPosition = pos;
+        node.simdEulerAngles = (simd_float3){0, JSONFloat(prop, @"yaw", 0), 0};
+        [_props addChildNode:node];
+    }
+    [_parent addChildNode:_props];
 }
 
 - (void)buildLights:(SCNScene *)scene {
@@ -217,52 +281,43 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     } else {
         [self buildHangarFallback];
     }
-    [self buildHangarCues];
     [_parent addChildNode:_hangar];
 }
 
 - (void)buildHangarCues {
+    _cues = [SCNNode node];
     SCNMaterial *hazard = DTexture(@"industrial/hazard");
     SCNMaterial *mark = DTexture(@"andromeda-floor/loading-lane");
     SCNMaterial *padMaterial = DTexture(@"andromeda-floor/lift");
-    SCNMaterial *light = DTexture(@"lights/strip-cyan");
-    SCNMaterial *amber = DTexture(@"lights/strip-amber");
-    SCNMaterial *deck = DTexture(@"industrial/foundry");
     DTileBox(mark, 1.2f, 3.2f);
-    DTileBox(deck, 3.2f, 1.6f);
     for (DCraft *craft in _world.craft) {
         DShipFit *fit = [_world.trade fitNamed:craft.identifier];
         SCNNode *pad = DBox(SCNVector3Make(14, 0.05, 16), fit.bay + simd_make_float3(0, -0.85f, 0), padMaterial);
-        [_hangar addChildNode:pad];
-        SCNNode *lip = DBox(SCNVector3Make(14.4, 0.04, 0.35), fit.bay + simd_make_float3(0, -0.82f, -8.1f), hazard);
-        [_hangar addChildNode:lip];
+        [_cues addChildNode:pad];
+        SCNNode *lip = DBox(SCNVector3Make(14.4, 0.04, 0.35), fit.bay + simd_make_float3(0, 0.1f, -8.1f), hazard);
+        [_cues addChildNode:lip];
     }
     for (int i = 0; i < 6; i++) {
         float z = 28.0f - i * 12.0f;
-        [_hangar addChildNode:DBox(SCNVector3Make(1.2, 0.04, 3.2), simd_make_float3(0, 0.05f, z), mark)];
+        [_cues addChildNode:DBox(SCNVector3Make(1.2, 0.04, 3.2), simd_make_float3(0, 0.05f, z), mark)];
     }
-    [_hangar addChildNode:DBox(SCNVector3Make(28, 0.06, 1.6), simd_make_float3(0, 0.06f, -46.4f), hazard)];
     for (NSNumber *x in @[@(-13.4), @13.4]) {
-        SCNNode *guide = DBox(SCNVector3Make(0.28, 11.2, 0.28), simd_make_float3(x.floatValue, 5.6f, -47.6f), light);
-        [_hangar addChildNode:guide];
         SCNNode *lamp = [SCNNode node];
         lamp.light = [SCNLight light];
         lamp.light.type = SCNLightTypeOmni;
         lamp.light.intensity = 700;
         lamp.light.color = [SKColor colorWithRed:0.35 green:0.95 blue:1 alpha:1];
         lamp.simdPosition = simd_make_float3(x.floatValue, 6.0f, -46.5f);
-        [_hangar addChildNode:lamp];
+        [_cues addChildNode:lamp];
     }
-    simd_float3 terminal = _world.marketTerminal;
-    [_hangar addChildNode:DBox(SCNVector3Make(3.2, 1.4, 1.6), terminal + simd_make_float3(0, 0.7f, 0), deck)];
-    [_hangar addChildNode:DBox(SCNVector3Make(2.6, 0.9, 0.12), terminal + simd_make_float3(0, 1.7f, -0.7f), amber)];
     SCNNode *desk = [SCNNode node];
     desk.light = [SCNLight light];
     desk.light.type = SCNLightTypeOmni;
     desk.light.intensity = 520;
     desk.light.color = [SKColor colorWithRed:1 green:0.82 blue:0.4 alpha:1];
-    desk.simdPosition = terminal + simd_make_float3(0, 2.2f, 0);
-    [_hangar addChildNode:desk];
+    desk.simdPosition = _world.marketTerminal + simd_make_float3(0, 2.2f, 0);
+    [_cues addChildNode:desk];
+    [_parent addChildNode:_cues];
 }
 
 - (void)buildStars {
@@ -343,16 +398,22 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
 
 - (void)sync:(float)dt {
     NSUInteger i = 0;
-    BOOL inside = YES;
-    if (_world.activity != DOnFoot) {
-        simd_float3 p = _world.cameraFocus;
-        inside = p.z > -60 && fabsf(p.x) < 50 && p.y < 24;
+    BOOL onFoot = _world.activity == DOnFoot;
+    BOOL hangarView = _world.hangarVisible;
+    if (onFoot) [self showInterior:_world.interior];
+    else if (hangarView) [self showInterior:@"drift"];
+    else {
+        _worldScene.renderer = nil;
+        _loadedInterior = nil;
+        _bspReady = NO;
+        _props.hidden = YES;
     }
-    _hangar.hidden = !inside && _world.activity != DOnFoot;
+    _hangar.hidden = !(onFoot || hangarView) || _bspReady;
+    _cues.hidden = !hangarView;
     for (DCraft *craft in _world.craft) {
         SCNNode *node = [self craftNode:i];
         BOOL flyingThis = _world.activity != DOnFoot && [craft.identifier isEqualToString:_world.trade.ledger.ship];
-        node.hidden = !(craft.parked || flyingThis);
+        node.hidden = !(hangarView && craft.parked) && !flyingThis;
         node.simdPosition = craft.position;
         node.simdOrientation = craft.orientation;
         id item = _ships[i];
@@ -360,11 +421,22 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
             [(ShipView *)item updateThrottle:craft.move.throttle boost:craft.move.boosting hull:1 alive:YES dt:dt];
         i++;
     }
+    if (onFoot || hangarView) _props.hidden = NO;
     NSMutableArray *people = [NSMutableArray arrayWithObject:_world.player];
     [people addObjectsFromArray:_world.crew];
+    NSMutableSet *live = [NSMutableSet set];
+    for (DPerson *person in people) [live addObject:person.identifier];
+    for (NSString *key in _people.allKeys) {
+        if (![live containsObject:key]) _people[key].hidden = YES;
+    }
     for (DPerson *person in people) {
         SCNNode *node = _people[person.identifier];
-        BOOL show = person.crew || _world.activity == DOnFoot;
+        if (!node) {
+            node = [DPeople nodeForAppearance:person.appearance] ?: [SCNNode node];
+            [_parent addChildNode:node];
+            _people[person.identifier] = node;
+        }
+        BOOL show = onFoot;
         node.hidden = !show;
         node.simdPosition = person.position;
         node.simdEulerAngles = (simd_float3){0, person.yaw + (float)M_PI, 0};
@@ -373,7 +445,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     for (DBody *body in _world.bodies) {
         SCNNode *node = _bodies[body.identifier];
         node.simdPosition = body.position;
-        if ([body.identifier isEqualToString:@"drift"]) node.hidden = _world.activity == DOnFoot;
+        if ([body.identifier isEqualToString:@"drift"]) node.hidden = hangarView;
         if (simd_length_squared(body.velocity) > 1)
             node.simdOrientation = LookRotation(simd_normalize(body.velocity), simd_make_float3(0, 1, 0));
     }
@@ -386,7 +458,9 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, up);
     } else {
         simd_float3 back = simd_make_float3(sinf(_world.lookYaw), 0, cosf(_world.lookYaw));
-        _camera.simdPosition = focus - back * 6.5f + simd_make_float3(0, 1.8f + _world.lookPitch * 2, 0);
+        float reach = [_world.interior isEqualToString:@"ship"] ? 2.6f : hangarView && onFoot ? 5.2f : 3.4f;
+        simd_float3 desired = focus - back * reach + simd_make_float3(0, 1.35f + _world.lookPitch * 1.4f, 0);
+        _camera.simdPosition = [_world pullCameraFrom:focus to:desired];
         _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, simd_make_float3(0, 1, 0));
     }
 }

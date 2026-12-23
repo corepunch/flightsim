@@ -33,7 +33,8 @@ class DriftlineSandbox(unittest.TestCase):
         manifest = json.loads((GAME / "game.json").read_text())
         self.assertEqual(manifest["base"], "KestrelFrontier")
         self.assertEqual(manifest["mode"], "local")
-        self.assertEqual(manifest["packages"], ["mesh", "locomotion"])
+        self.assertEqual(manifest["packages"], ["mesh", "locomotion", "bsp"])
+        self.assertEqual(manifest["providers"], {"world": "corepunch.bsp"})
 
     def test_fleet_ships_exist_and_fit_the_hangar(self):
         fleet = json.loads((GAME / "data/fleet.json").read_text())
@@ -156,6 +157,38 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertTrue((GAME / "models/HangarBay.mtl").is_file())
         # 72 m deck at 64 texels/m and 256 px tiles is 18 repeats.
         self.assertIn("vt 18.0000 0.0000", obj)
+
+    def test_bsp_interiors_and_props(self):
+        maps = GAME / "maps"
+        for name in ("drift", "sluice", "cinder", "helix", "freeport", "ship"):
+            bsp = maps / f"{name}.bsp"
+            data = bsp.read_bytes()
+            self.assertEqual(data[:4], b"IBSP", name)
+            self.assertEqual(int.from_bytes(data[4:8], "little"), 46, name)
+            spec = json.loads((maps / f"{name}.json").read_text())
+            world = json.loads((maps / f"{name}.world.json").read_text())
+            self.assertGreaterEqual(len(world["solids"]), 20, name)
+            self.assertTrue(spec["spawn"], name)
+            self.assertTrue(spec["terminals"], name)
+            self.assertTrue(spec["props"], name)
+            meshes = {row["mesh"] for row in spec["props"]}
+            self.assertTrue(meshes <= {"TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console"}, name)
+            if name == "drift":
+                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "Airlock"} <= meshes)
+            if name == "ship":
+                self.assertTrue({"Helm", "Crate", "Seat", "Console", "Airlock"} <= meshes)
+        layouts = {name: tuple(sorted(row["mesh"] + str(row["pos"]) for row in json.loads((maps / f"{name}.json").read_text())["props"]))
+                   for name in ("sluice", "cinder", "helix", "freeport")}
+        self.assertEqual(len(set(layouts.values())), 4)
+        for prop in ("TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console"):
+            obj = (GAME / "models/props" / f"{prop}.obj").read_text()
+            self.assertIn(f"o {prop}", obj)
+            self.assertGreater(obj.count("\nf "), 12, prop)
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("WorldTraceMovement", source)
+        self.assertIn('enterInterior:@"ship"', source)
+        header = (GAME / "cgame/Driftline.h").read_text()
+        self.assertIn('#import "Input.h"', header)
 
     def test_crew_packages_are_stored_and_aligned(self):
         people = GAME / "data/people"

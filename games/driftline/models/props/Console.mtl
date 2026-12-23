@@ -1,0 +1,11 @@
+newmtl Bulkhead
+Kd 1 1 1
+map_Kd ../../textures/walls_u_pan1_55.jpg
+
+newmtl Trim
+Kd 1 1 1
+map_Kd ../../textures/trim_ubase_trim7.jpg
+
+newmtl LightAmber
+Kd 1 1 1
+map_Kd ../../textures/lights_u_lamplong1_or.jpg

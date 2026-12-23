@@ -30,7 +30,10 @@ keeps the source JPEGs byte-identical and writes separate PBR companion maps.
 
 ## Other art
 
-The hangar bay mesh is original, built by [`build_hangar.py`](art/build_hangar.py).
+Station and ship interiors are original Quake III brush maps built by
+[`build_interiors.py`](art/build_interiors.py). Terminals, crates, helms and
+other fittings are separate original prop meshes. The hangar bay mesh is
+original, built by [`build_hangar.py`](art/build_hangar.py).
 On-foot player, hangar crew and NPC bodies reuse the Harbor District wardrobe
 rigs and locomotion clips. [`paint_crew.py`](art/paint_crew.py) recolors those
 atlases into flight suits, station jumpsuits and industrial dock kit.

@@ -8,19 +8,22 @@ on the shared search path.
 
 ## Hangar loop
 
-The player starts on foot in the station hangar. Six Kestrel hulls sit in
+The player starts on foot in the Drift Station hangar. Six Kestrel hulls sit in
 fixed bays from [data/fleet.json](data/fleet.json). Approaching a parked ship
-shows its class, speed, turn rate and hold. Confirm boards the nearest ship
-and moves the active cargo across if the new hold can take it. Flight uses
-`ShipMove` and the inherited ship parameters. The hangar aperture opens toward
-−Z; slow flight inside the bay lands and returns the pilot to walking.
-Outposts dock when the ship is close and slow. T cycles nav targets in flight.
+shows its class, speed, turn rate and hold. Confirm boards into the ship
+interior: ramp, cargo hold, corridor and helm. The helm launches into
+`ShipMove` flight. Slow flight inside the hangar lands back at the helm;
+the ramp disembarks beside the parked ship. The hangar rear airlock leads
+through a corridor to the trading concourse, cargo bay and raised observation
+deck. Other stations use their own dock interiors after a slow approach.
+T cycles nav targets in flight.
 
 [DWorld](cgame/DWorld.m) owns actors, parked craft, sector bodies and the
-docked market. [DPeople](cgame/DPeople.m) loads the recolored Harbor wardrobe
+docked market. Walking uses `corepunch.bsp` swept-box traces against the
+active interior. [DPeople](cgame/DPeople.m) loads the recolored Harbor wardrobe
 rigs in [data/people](data/people). [DRenderer](cgame/DRenderer.m) draws the
-hangar, ships, capitals and crew. [DHUD](cgame/DHUD.m) shows credits, cargo
-and the market list.
+BSP shell, separate prop meshes, ships, capitals and crew. [DHUD](cgame/DHUD.m)
+shows credits, cargo and the market list.
 
 ## Trade
 
@@ -39,9 +42,16 @@ maps from [resources/ts_andromeda](../../resources/ts_andromeda), using the
 same pack layout, flattened filenames, lamp blend maps and 64 texels-per-metre
 scale as Signal Breach. Colour and emission files are unmodified copies.
 Companion normal, roughness and metalness maps sit beside those copies for
-SceneKit PBR. [build_hangar.py](art/build_hangar.py) writes `models/HangarBay.obj`.
+SceneKit PBR. [build_interiors.py](art/build_interiors.py) writes convex
+room brushes for walls, floors, ceilings, corridors, ramps, doorways and trim,
+compiles them with [q3map2](../../tools/bsp/compile_q3_world.py) into
+[maps](maps), and writes separate OBJ props under `models/props` for
+terminals, consoles, crates, cranes, airlocks, helms, seats and stanchions.
 [DRenderer](cgame/DRenderer.m) loads the staged [materials.json](textures/materials.json)
-bindings, clamps lamp and pad maps, and clamps hazard trim on T.
+bindings and the BSP world through `corepunch.bsp`, the same world provider
+Signal Breach used for its depot. Walking uses the same brush collision.
+[build_hangar.py](art/build_hangar.py) still writes the legacy hangar OBJ
+used only if a BSP fails to load.
 [paint_crew.py](art/paint_crew.py) recolors Harbor District character atlases
 into flight suits and crew jumpsuits.
 

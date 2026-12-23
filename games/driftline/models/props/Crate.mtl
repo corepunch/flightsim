@@ -1,0 +1,11 @@
+newmtl Trim
+Kd 1 1 1
+map_Kd ../../textures/trim_ubase_trim7.jpg
+
+newmtl Hazard
+Kd 1 1 1
+map_Kd ../../textures/trim_u_trm16_1.jpg
+
+newmtl Bulkhead
+Kd 1 1 1
+map_Kd ../../textures/walls_u_pan1_55.jpg
