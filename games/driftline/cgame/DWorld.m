@@ -39,6 +39,7 @@ static NSDictionary *DSector(void) {
 @interface DWorld ()
 @property (nonatomic, copy) NSString *interior;
 @property (nonatomic) BOOL aboard;
+@property (nonatomic) NSInteger cargoRevision;
 @end
 
 @implementation DWorld {
@@ -284,16 +285,18 @@ static NSDictionary *DSector(void) {
 
 - (void)refreshPrompt {
     if (_marketOpen) { _prompt = @"driftline.prompt.market"; return; }
+    if (_shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
     if (_activity == DOnFoot) {
         SandboxHint hints[8];
         int count = 0;
         NSArray *prompts = @[
             @"driftline.prompt.helm", @"driftline.prompt.disembark", @"driftline.prompt.airlock",
-            @"driftline.prompt.board", @"driftline.prompt.terminal",
+            @"driftline.prompt.board", @"driftline.prompt.terminal", @"driftline.prompt.shipyard",
         ];
         NSDictionary *helm = [self nearTerminal:@"helm"];
         NSDictionary *ramp = [self nearTerminal:@"disembark"];
         NSDictionary *market = [self nearTerminal:@"market"];
+        NSDictionary *yard = [self nearTerminal:@"shipyard"];
         DCraft *parked = [self nearestParkedShip];
         if (helm) hints[count++] = (SandboxHint){ JSONVec3(helm, @"pos", _player.position), 3.2f, 10, 0 };
         if (ramp) hints[count++] = (SandboxHint){ JSONVec3(ramp, @"pos", _player.position), 3.2f, 9, 1 };
@@ -301,6 +304,7 @@ static NSDictionary *DSector(void) {
             hints[count++] = (SandboxHint){ _player.position, 3.2f, 8, 2 };
         if (parked) hints[count++] = (SandboxHint){ parked.position, 8.5f, 7, 3 };
         if (market) hints[count++] = (SandboxHint){ JSONVec3(market, @"pos", _player.position), 3.2f, 6, 4 };
+        if (yard) hints[count++] = (SandboxHint){ JSONVec3(yard, @"pos", _player.position), 3.4f, 5, 5 };
         int choice = SandboxNearestHint(hints, count, _player.position);
         if (choice >= 0) { _prompt = prompts[choice]; return; }
         _prompt = _aboard ? @"driftline.prompt.ship" : @"driftline.prompt.hangar";
@@ -322,10 +326,18 @@ static NSDictionary *DSector(void) {
 
 - (void)board:(DCraft *)craft {
     NSString *error = nil;
+    if (![_trade ownsShip:craft.identifier]) {
+        _shipyardOpen = YES;
+        _shipyardIndex = [_trade.fleet indexOfObject:[_trade fitNamed:craft.identifier]];
+        if (_shipyardIndex == NSNotFound) _shipyardIndex = 0;
+        [self note:@"driftline.prompt.shipyard"];
+        return;
+    }
     if (![_trade selectShip:craft.identifier error:&error]) {
         [self note:error ?: @"driftline.error.overflow"];
         return;
     }
+    _cargoRevision++;
     [self enterInterior:@"ship" spawn:@"ramp"];
     _activity = DOnFoot;
     _dockedStation = @"drift";
@@ -413,11 +425,38 @@ static NSDictionary *DSector(void) {
     NSString *station = _dockedStation ?: @"drift";
     NSString *error = nil;
     if (input.confirm && ![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
-    else if (input.confirm) [self note:@"driftline.toast.bought"];
+    else if (input.confirm) { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
     if (input.sell && ![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
-    else if (input.sell) [self note:@"driftline.toast.sold"];
+    else if (input.sell) { [self note:@"driftline.toast.sold"]; _cargoRevision++; }
     if (input.back || input.market) _marketOpen = NO;
     if (input.confirm || input.sell) [self save];
+}
+
+- (void)stepShipyard:(DInput)input {
+    NSInteger ships = (NSInteger)_trade.fleet.count;
+    NSInteger upgrades = (NSInteger)_trade.upgrades.count;
+    NSInteger count = ships + upgrades;
+    if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
+    if (!_marketLatch && input.move.y > 0.6f) { _shipyardIndex = (_shipyardIndex + count - 1) % count; _marketLatch = YES; }
+    if (!_marketLatch && input.move.y < -0.6f) { _shipyardIndex = (_shipyardIndex + 1) % count; _marketLatch = YES; }
+    NSString *error = nil;
+    if (input.confirm) {
+        if (_shipyardIndex < ships) {
+            DShipFit *fit = _trade.fleet[_shipyardIndex];
+            BOOL owned = [_trade ownsShip:fit.identifier];
+            if (![_trade buyShip:fit.identifier error:&error]) [self note:error];
+            else {
+                [self note:owned ? @"driftline.toast.switched" : @"driftline.toast.boughtship"];
+                _cargoRevision++;
+            }
+        } else {
+            DUpgrade *upgrade = _trade.upgrades[_shipyardIndex - ships];
+            if (![_trade buyUpgrade:upgrade.identifier onShip:_trade.ledger.ship error:&error]) [self note:error];
+            else [self note:@"driftline.toast.upgraded"];
+        }
+        [self save];
+    }
+    if (input.back || input.market) _shipyardOpen = NO;
 }
 
 - (void)stepCrew:(float)dt {
@@ -492,6 +531,8 @@ static NSDictionary *DSector(void) {
             else if ([self nearTerminal:@"market"]) {
                 _marketOpen = YES;
                 if (!_dockedStation.length) _dockedStation = @"drift";
+            } else if ([self nearTerminal:@"shipyard"]) {
+                _shipyardOpen = YES;
             }
         }
     }
@@ -499,6 +540,7 @@ static NSDictionary *DSector(void) {
         _marketOpen = YES;
         if (!_dockedStation.length) _dockedStation = @"drift";
     }
+    if (input.market && [self nearTerminal:@"shipyard"]) _shipyardOpen = YES;
 }
 
 - (void)cycleNav {
@@ -539,6 +581,12 @@ static NSDictionary *DSector(void) {
     const ShipDef *def = ShipDefNamed(craft.identifier);
     if (!def) return;
     ShipParams params = def->params;
+    float turn = [_trade turnRateForShip:craft.identifier];
+    float turnRatio = def->params.turnRate > 0.01f ? turn / def->params.turnRate : 1;
+    params.maxSpeed = [_trade maxSpeedForShip:craft.identifier];
+    params.turnRate = turn;
+    params.pitchRate *= turnRatio;
+    params.yawRate *= turnRatio;
     ShipInput control = {
         .pitch = input.pitch, .yaw = input.yaw, .roll = input.roll,
         .throttle = input.throttle, .boost = input.boost
@@ -562,6 +610,7 @@ static NSDictionary *DSector(void) {
     [self stepCrew:dt];
     [self stepTraffic:dt];
     if (_marketOpen) [self stepMarket:input];
+    else if (_shipyardOpen) [self stepShipyard:input];
     else if (_activity == DOnFoot) [self stepOnFoot:dt input:input];
     else if (_activity == DDocked) {
         if (input.market) _marketOpen = YES;

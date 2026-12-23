@@ -158,6 +158,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSString *_loadedInterior;
     SandboxFollowCamera _follow;
     BOOL _followReady;
+    NSInteger _cargoRevision;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -215,16 +216,40 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     _props = [SCNNode node];
     NSDictionary *map = FSJSON(FSURL(@"maps", name, @"json")) ?: @{};
     int cargo = [_world.trade.ledger tonnageOnShip:_world.trade.ledger.ship];
+    int capacity = [_world.trade cargoCapacityForShip:_world.trade.ledger.ship];
+    int slots = 0;
+    for (NSDictionary *prop in JSONArray(map, @"props")) if (JSONBool(prop, @"cargo", false)) slots++;
+    int visible = [_world.trade cargoSlotsForTonnage:cargo capacity:capacity slots:slots];
     int shown = 0;
     for (NSDictionary *prop in JSONArray(map, @"props")) {
-        if (JSONBool(prop, @"cargo", false) && shown++ >= MAX(1, cargo)) continue;
+        BOOL holdCrate = JSONBool(prop, @"cargo", false);
+        if (holdCrate && shown >= visible) { shown++; continue; }
         SCNNode *node = [self propNamed:JSONString(prop, @"mesh")];
         simd_float3 pos = JSONVec3(prop, @"pos", simd_make_float3(0, 0, 0));
         node.simdPosition = pos;
         node.simdEulerAngles = (simd_float3){0, JSONFloat(prop, @"yaw", 0), 0};
+        if (holdCrate) {
+            NSString *commodity = DCargoCommodityForSlot(_world.trade.ledger, _world.trade.ledger.ship, shown, visible);
+            [self tintCargo:node commodity:commodity];
+            shown++;
+        }
         [_props addChildNode:node];
     }
+    _cargoRevision = _world.cargoRevision;
     [_parent addChildNode:_props];
+}
+
+- (void)tintCargo:(SCNNode *)node commodity:(NSString *)commodity {
+    SKColor *color = [SKColor colorWithWhite:0.72 alpha:1];
+    if ([commodity isEqualToString:@"food"] || [commodity isEqualToString:@"textiles"]) color = [SKColor colorWithRed:0.55 green:0.72 blue:0.32 alpha:1];
+    else if ([commodity isEqualToString:@"minerals"] || [commodity isEqualToString:@"alloys"]) color = [SKColor colorWithRed:0.62 green:0.58 blue:0.48 alpha:1];
+    else if ([commodity isEqualToString:@"computers"] || [commodity isEqualToString:@"machinery"]) color = [SKColor colorWithRed:0.35 green:0.62 blue:0.78 alpha:1];
+    else if ([commodity isEqualToString:@"medicine"]) color = [SKColor colorWithRed:0.78 green:0.86 blue:0.9 alpha:1];
+    else if ([commodity isEqualToString:@"narcotics"] || [commodity isEqualToString:@"firearms"]) color = [SKColor colorWithRed:0.62 green:0.28 blue:0.32 alpha:1];
+    else if ([commodity isEqualToString:@"luxuries"] || [commodity isEqualToString:@"liquor"]) color = [SKColor colorWithRed:0.78 green:0.62 blue:0.28 alpha:1];
+    [node enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
+        for (SCNMaterial *material in child.geometry.materials) material.multiply.contents = color;
+    }];
 }
 
 - (void)buildLights:(SCNScene *)scene {
@@ -404,8 +429,13 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSUInteger i = 0;
     BOOL onFoot = _world.activity == DOnFoot;
     BOOL hangarView = _world.hangarVisible;
-    if (onFoot) [self showInterior:_world.interior];
-    else if (hangarView) [self showInterior:@"drift"];
+    if (onFoot) {
+        [self showInterior:_world.interior];
+        if (_cargoRevision != _world.cargoRevision) {
+            _loadedInterior = nil;
+            [self showInterior:_world.interior];
+        }
+    } else if (hangarView) [self showInterior:@"drift"];
     else {
         _worldScene.renderer = nil;
         _loadedInterior = nil;

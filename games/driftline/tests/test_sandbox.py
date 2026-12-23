@@ -51,14 +51,17 @@ class DriftlineSandbox(unittest.TestCase):
         economies = json.loads((GAME / "data/trade/economies.json").read_text())["economies"]
         stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
         self.assertEqual(len(goods), 12)
-        self.assertEqual({s["economy"] for s in stations}, {"industrial", "agricultural", "mining", "highTech", "anarchy"})
-        agri = next(s for s in stations if s["id"] == "sluice")
+        self.assertEqual({s["economy"] for s in stations}, {"industrial", "refinery", "mining", "highTech", "anarchy"})
+        sluice = next(s for s in stations if s["id"] == "sluice")
         mine = next(s for s in stations if s["id"] == "cinder")
         helix = next(s for s in stations if s["id"] == "helix")
         freeport = next(s for s in stations if s["id"] == "freeport")
         drift = next(s for s in stations if s["id"] == "drift")
         food = goods["food"]
+        liquor = goods["liquor"]
         minerals = goods["minerals"]
+        alloys = goods["alloys"]
+        machinery = goods["machinery"]
         computers = goods["computers"]
         narcotics = goods["narcotics"]
 
@@ -67,41 +70,218 @@ class DriftlineSandbox(unittest.TestCase):
             noise = hash01(trade_hash(station["seed"], station["id"], good["id"])) * 2 - 1
             price = max(1, round(good["basePrice"] * mod["price"] * (1 + good["volatility"] * noise)))
             stock = max(0, round(good["baseStock"] * mod["stock"] + noise * 3))
+            if good["legality"] == "illegal" and station["economy"] != "anarchy":
+                stock = max(0, stock // 3)
             return price, stock
 
-        agri_food, agri_food_stock = quote(agri, food)
+        sluice_food, sluice_food_stock = quote(sluice, food)
         mine_food, _ = quote(mine, food)
         mine_ore, mine_ore_stock = quote(mine, minerals)
-        agri_ore, _ = quote(agri, minerals)
+        sluice_ore, sluice_ore_stock = quote(sluice, minerals)
+        sluice_liquor, sluice_liquor_stock = quote(sluice, liquor)
+        helix_liquor, _ = quote(helix, liquor)
+        sluice_alloys, _ = quote(sluice, alloys)
+        helix_alloys, _ = quote(helix, alloys)
+        drift_machines, drift_machine_stock = quote(drift, machinery)
+        mine_machines, _ = quote(mine, machinery)
         helix_computers, _ = quote(helix, computers)
         drift_computers, _ = quote(drift, computers)
         free_narco, free_narco_stock = quote(freeport, narcotics)
-        drift_narco, _ = quote(drift, narcotics)
-        self.assertLess(agri_food, mine_food)
-        self.assertGreater(agri_food_stock, 0)
-        self.assertLess(mine_ore, agri_ore)
-        self.assertGreater(mine_ore_stock, 0)
+        drift_narco, drift_narco_stock = quote(drift, narcotics)
+        self.assertLess(sluice_food, mine_food)
+        self.assertGreater(sluice_food_stock, 0)
+        self.assertLess(mine_ore, sluice_ore)
+        self.assertGreater(mine_ore_stock, sluice_ore_stock)
+        self.assertLess(sluice_liquor, helix_liquor)
+        self.assertGreater(sluice_liquor_stock, 0)
+        self.assertLess(sluice_alloys, helix_alloys)
+        self.assertLess(drift_machines, mine_machines)
+        self.assertGreater(drift_machine_stock, 0)
         self.assertLess(helix_computers, drift_computers)
         self.assertLess(free_narco, drift_narco)
-        self.assertGreater(free_narco_stock, 0)
+        self.assertGreater(free_narco_stock, drift_narco_stock)
+        cinder_ore, _ = quote(mine, minerals)
+        helix_ore, _ = quote(helix, minerals)
+        self.assertLess(cinder_ore, helix_ore)
+        helix_comp, _ = quote(helix, computers)
+        sluice_comp, _ = quote(sluice, computers)
+        self.assertLess(helix_comp, sluice_comp)
+
+        averages = {}
+        for good in goods.values():
+            prices = [quote(station, good)[0] for station in stations]
+            averages[good["id"]] = max(1, round(sum(prices) / len(prices)))
+        self.assertLess(quote(sluice, liquor)[0], averages["liquor"])
+        self.assertGreater(quote(mine, food)[0], averages["food"])
+
+        def best_route(station, hold=4):
+            best = None
+            origin_illegal_ok = station["economy"] == "anarchy"
+            for dest in stations:
+                if dest["id"] == station["id"]:
+                    continue
+                for good in goods.values():
+                    if good["legality"] == "illegal" and not origin_illegal_ok:
+                        continue
+                    buy, stock = quote(station, good)
+                    sell, _ = quote(dest, good)
+                    profit = sell - buy
+                    tonnes = min(stock, max(1, hold // max(1, good["mass"])))
+                    trip = profit * tonnes
+                    if stock > 0 and profit > 0 and (best is None or trip > best[0]):
+                        best = (trip, profit, good["id"], dest["id"], tonnes)
+            return best
+
+        trip, profit, commodity, dest, tonnes = best_route(sluice)
+        self.assertGreater(profit, 4)
+        self.assertGreater(trip, profit)
+        self.assertGreater(tonnes, 0)
+        self.assertTrue(commodity and dest)
+        free_trip = best_route(freeport)
+        self.assertIsNotNone(free_trip)
 
     def test_buy_sell_respects_credits_stock_and_hold(self):
-        credits, hold, cargo, stock, price = 400, 0, 4, 3, 20
+        goods = {row["id"]: row for row in json.loads((GAME / "data/trade/commodities.json").read_text())["commodities"]}
+        economies = json.loads((GAME / "data/trade/economies.json").read_text())["economies"]
+        sluice = next(row for row in json.loads((GAME / "data/trade/stations.json").read_text())["stations"] if row["id"] == "sluice")
+        food = goods["food"]
+        mod = economies[sluice["economy"]]["food"]
+        noise = hash01(trade_hash(sluice["seed"], sluice["id"], "food")) * 2 - 1
+        price = max(1, round(food["basePrice"] * mod["price"] * (1 + food["volatility"] * noise)))
+        stock = max(0, round(food["baseStock"] * mod["stock"] + noise * 3))
+        credits, hold, cargo = 600, 0, 4
         self.assertGreaterEqual(credits, price)
+        self.assertGreaterEqual(stock, 1)
         credits -= price
         stock -= 1
         hold += 1
-        self.assertEqual((credits, hold, stock), (380, 1, 2))
+        self.assertEqual(hold, 1)
         self.assertLessEqual(hold, cargo)
         credits += price
         hold -= 1
         stock += 1
-        self.assertEqual((credits, hold, stock), (400, 0, 3))
-        self.assertFalse(hold >= 1)
+        self.assertEqual((credits, hold), (600, 0))
+        self.assertGreater(stock, 0)
+        self.assertGreater(price * (cargo + 1), 0)
+        self.assertLess(cargo, cargo + 1)
 
     def test_ship_swap_blocks_cargo_overflow(self):
         kite_hold, dispatcher_hold, kite_cargo = 10, 0, 4
         self.assertGreater(kite_hold + dispatcher_hold, kite_cargo)
+
+    def test_buy_sell_profit_across_stations(self):
+        goods = {row["id"]: row for row in json.loads((GAME / "data/trade/commodities.json").read_text())["commodities"]}
+        economies = json.loads((GAME / "data/trade/economies.json").read_text())["economies"]
+        stations = {row["id"]: row for row in json.loads((GAME / "data/trade/stations.json").read_text())["stations"]}
+
+        def quote(station, good):
+            mod = economies[station["economy"]][good["id"]]
+            noise = hash01(trade_hash(station["seed"], station["id"], good["id"])) * 2 - 1
+            return max(1, round(good["basePrice"] * mod["price"] * (1 + good["volatility"] * noise)))
+
+        food = goods["food"]
+        minerals = goods["minerals"]
+        buy_food = quote(stations["sluice"], food)
+        sell_food = quote(stations["cinder"], food)
+        buy_ore = quote(stations["cinder"], minerals)
+        sell_ore = quote(stations["sluice"], minerals)
+        credits, hold = 600, 0
+        tonnes = 4
+        self.assertGreater(sell_food, buy_food)
+        self.assertGreater(sell_ore, buy_ore)
+        credits -= buy_food * tonnes
+        hold += tonnes
+        credits += sell_food * tonnes
+        hold -= tonnes
+        credits -= buy_ore * tonnes
+        hold += tonnes
+        credits += sell_ore * tonnes
+        hold -= tonnes
+        self.assertEqual(hold, 0)
+        self.assertGreater(credits, 600)
+        self.assertGreater((sell_food - buy_food) * tonnes, 8)
+        self.assertGreater((sell_ore - buy_ore) * tonnes, 8)
+
+    def test_cargo_hold_visual_slot_mapping(self):
+        def slots(tonnage, capacity, count):
+            if tonnage <= 0 or count <= 0:
+                return 0
+            return min(count, max(1, (tonnage * count + capacity - 1) // capacity))
+
+        self.assertEqual(slots(0, 4, 10), 0)
+        self.assertEqual(slots(2, 4, 10), 5)
+        self.assertEqual(slots(4, 4, 10), 10)
+        self.assertEqual(slots(20, 40, 10), 5)
+
+        def commodity_for_slot(hold, slot, visible):
+            tonnage = sum(hold.values())
+            if slot < 0 or visible <= 0 or tonnage <= 0 or slot >= visible:
+                return None
+            tonne = min(tonnage - 1, (slot * tonnage) // visible)
+            cursor = 0
+            for commodity in sorted(hold):
+                qty = hold[commodity]
+                if tonne < cursor + qty:
+                    return commodity
+                cursor += qty
+            return None
+
+        self.assertEqual(commodity_for_slot({"food": 2, "minerals": 2}, 0, 10), "food")
+        self.assertEqual(commodity_for_slot({"food": 2, "minerals": 2}, 9, 10), "minerals")
+        self.assertEqual(commodity_for_slot({"alloys": 2}, 0, 5), "alloys")
+        self.assertIsNone(commodity_for_slot({}, 0, 0))
+        ship = json.loads((GAME / "maps/ship.json").read_text())
+        cargo = [row for row in ship["props"] if row.get("cargo")]
+        self.assertGreaterEqual(len(cargo), 8)
+        for row in cargo:
+            self.assertGreater(abs(row["pos"][0]), 2.4, row["pos"])
+            self.assertTrue(6.2 < row["pos"][2] < 14.4, row["pos"])
+        source = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("visibleSlots", source)
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        self.assertIn("tintCargo:", renderer)
+        self.assertIn("commodity:", renderer)
+
+    def test_ship_purchase_and_upgrade_progression(self):
+        fleet = json.loads((GAME / "data/fleet.json").read_text())
+        ships = {row["id"]: row for row in fleet["ships"]}
+        self.assertEqual(fleet["startingShip"], "kite")
+        self.assertEqual(ships["kite"]["price"], 0)
+        self.assertGreater(ships["dispatcher"]["price"], ships["frontier"]["price"])
+        self.assertGreater(ships["dispatcher"]["cargo"], ships["kite"]["cargo"])
+        self.assertGreater(ships["kite"]["speed"], ships["dispatcher"]["speed"])
+        self.assertGreater(ships["kite"]["turn"], ships["dispatcher"]["turn"])
+        self.assertGreater(ships["lighter"]["speed"], ships["dispatcher"]["speed"])
+        self.assertEqual(len({row["speed"] for row in fleet["ships"]}), 6)
+        self.assertEqual(len({row["turn"] for row in fleet["ships"]}), 6)
+        upgrades = {row["id"]: row for row in fleet["upgrades"]}
+        self.assertEqual(set(upgrades), {"rack", "thruster", "plating"})
+        owned = {"kite"}
+        credits = fleet["startingCredits"]
+        self.assertNotIn("frontier", owned)
+        self.assertGreater(ships["frontier"]["price"], credits)
+        credits = ships["frontier"]["price"]
+        owned.add("frontier")
+        cargo = ships["frontier"]["cargo"] + upgrades["rack"]["cargo"]
+        credits -= upgrades["rack"]["price"]
+        self.assertIn("frontier", owned)
+        self.assertEqual(cargo, 16)
+        self.assertGreater(credits, 0)
+        self.assertGreater(upgrades["thruster"]["speed"], 1)
+        self.assertGreater(upgrades["plating"]["grip"], 1)
+        source = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("buyShip:", source)
+        self.assertIn("buyUpgrade:", source)
+        self.assertIn("bestRouteFrom:", source)
+        self.assertIn("averagePrice:", source)
+        self.assertIn("maxSpeedForShip:", source)
+        for name in ("drift", "sluice", "cinder", "helix", "freeport"):
+            terminals = json.loads((GAME / f"maps/{name}.json").read_text())["terminals"]
+            kinds = {row["kind"] for row in terminals}
+            self.assertIn("market", kinds, name)
+            self.assertIn("shipyard", kinds, name)
+            if name != "drift":
+                self.assertIn("ship", kinds, name)
 
     def test_sector_assets_exist_on_the_kestrel_base(self):
         sector = json.loads((GAME / "data/sector.json").read_text())

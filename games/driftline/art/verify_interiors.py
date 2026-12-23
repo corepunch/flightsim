@@ -114,15 +114,25 @@ def place_prop(faces, pos, yaw):
     return placed
 
 
-def prop_faces(spec):
+def cargo_slots(tonnage, capacity, slots):
+    if tonnage <= 0 or slots <= 0:
+        return 0
+    cap = max(1, capacity)
+    return min(slots, max(1, (tonnage * slots + cap - 1) // cap))
+
+
+def prop_faces(spec, cargo_fill=1.0, capacity=4):
     faces = []
     cache = {}
+    cargo_props = [prop for prop in spec.get("props", []) if prop.get("cargo")]
+    visible = cargo_slots(int(round(cargo_fill * capacity)), capacity, len(cargo_props))
     shown = 0
     for prop in spec.get("props", []):
         if prop.get("cargo"):
-            shown += 1
-            if shown > 4:
+            if shown >= visible:
+                shown += 1
                 continue
+            shown += 1
         name = prop["mesh"]
         if name not in cache:
             cache[name] = load_obj(PROPS / f"{name}.obj")
@@ -310,10 +320,22 @@ def main():
         world = json.loads((MAPS / f"{name}.world.json").read_text())
         spec = json.loads((MAPS / f"{name}.json").read_text())
         floorplan(name, world, spec).save(OUT / f"driftline_{name}_floorplan.png")
-        faces = faces_of(world) + prop_faces(spec)
+        faces = faces_of(world) + prop_faces(spec, cargo_fill=1.0 if name == "ship" else 0.0)
         for label, eye, target in views.get(name, []):
             render_view(faces, eye, target).save(OUT / f"driftline_{label}.jpg", quality=88)
             print("wrote", label)
+        if name == "ship":
+            hold_eye = np.array([0, 2.5, 5.6], np.float32)
+            hold_target = np.array([0, 1.5, 13.2], np.float32)
+            door_eye = np.array([0, 1.9, 4.4], np.float32)
+            door_target = np.array([0, 1.5, 10.4], np.float32)
+            for fill, tag in ((0.0, "empty"), (0.5, "half"), (1.0, "full")):
+                hold = faces_of(world) + prop_faces(spec, cargo_fill=fill, capacity=4)
+                render_view(hold, hold_eye, hold_target).save(OUT / f"driftline_hold_{tag}_trade.jpg", quality=88)
+                print("wrote", f"hold_{tag}_trade")
+            full = faces_of(world) + prop_faces(spec, cargo_fill=1.0, capacity=4)
+            render_view(full, door_eye, door_target).save(OUT / "driftline_hold_full_doorway.jpg", quality=88)
+            print("wrote", "hold_full_doorway")
 
 
 if __name__ == "__main__":

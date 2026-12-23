@@ -13,7 +13,7 @@
     {
       "id": "sluice",
       "name": "{#driftline.station.sluice}",
-      "economy": "agricultural",
+      "economy": "refinery",
       "seed": 41,
       "hangar": false,
       "asset": "FuelDepot",

@@ -52,7 +52,7 @@
     if (!_world) return;
     BOOL keyboard = !controls.controllerAvailable;
     simd_float2 move = {controls.leftX, controls.leftY};
-    if (_world.marketOpen) {
+    if (_world.marketOpen || _world.shipyardOpen) {
         if (actions & InputActionUp) move.y = 1;
         if (actions & InputActionDown) move.y = -1;
     }

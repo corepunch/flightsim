@@ -19,6 +19,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 @implementation DCommodity @end
 @implementation DStationDef @end
 @implementation DShipFit @end
+@implementation DUpgrade @end
 @implementation DQuote @end
 
 @implementation DMarket
@@ -30,7 +31,11 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 
 @implementation DLedger
 - (instancetype)init {
-    if ((self = [super init])) _holds = [NSMutableDictionary dictionary];
+    if ((self = [super init])) {
+        _holds = [NSMutableDictionary dictionary];
+        _owned = [NSMutableSet set];
+        _upgrades = [NSMutableDictionary dictionary];
+    }
     return self;
 }
 - (NSMutableDictionary<NSString *, NSNumber *> *)holdForShip:(NSString *)ship {
@@ -107,12 +112,28 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         fit.identifier = JSONString(row, @"id");
         fit.role = JSONString(row, @"role") ?: @"";
         fit.cargo = MAX(1, JSONInt(row, @"cargo", 4));
+        fit.price = MAX(0, JSONInt(row, @"price", 0));
+        fit.speed = MAX(1, JSONFloat(row, @"speed", 120));
+        fit.turn = MAX(0.1f, JSONFloat(row, @"turn", 1));
         fit.bay = JSONVec3(row, @"bay", simd_make_float3(0, 1, 0));
         if (fit.identifier.length) [fits addObject:fit];
+    }
+    NSMutableArray<DUpgrade *> *upgrades = [NSMutableArray array];
+    for (NSDictionary *row in fleet[@"upgrades"]) {
+        DUpgrade *upgrade = [DUpgrade new];
+        upgrade.identifier = JSONString(row, @"id");
+        upgrade.name = JSONString(row, @"name") ?: upgrade.identifier;
+        upgrade.price = MAX(0, JSONInt(row, @"price", 0));
+        upgrade.cargo = MAX(0, JSONInt(row, @"cargo", 0));
+        upgrade.speed = JSONFloat(row, @"speed", 1);
+        upgrade.turn = JSONFloat(row, @"turn", 1);
+        upgrade.grip = JSONFloat(row, @"grip", 1);
+        if (upgrade.identifier.length) [upgrades addObject:upgrade];
     }
     _commodities = commodities;
     _stations = defs;
     _fleet = fits;
+    _upgrades = upgrades;
     _startingCredits = JSONInt(fleet, @"startingCredits", 400);
     _ledger = [DLedger new];
     _ledger.ship = JSONString(fleet, @"startingShip") ?: fits.firstObject.identifier;
@@ -122,7 +143,10 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 - (void)resetLedger {
     _ledger.credits = _startingCredits;
     [_ledger.holds removeAllObjects];
+    [_ledger.owned removeAllObjects];
+    [_ledger.upgrades removeAllObjects];
     for (DShipFit *fit in _fleet) [_ledger holdForShip:fit.identifier];
+    if (_ledger.ship.length) [_ledger.owned addObject:_ledger.ship];
 }
 
 - (void)rebuildMarkets {
@@ -168,6 +192,18 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     return good ? good.basePrice : 0;
 }
 
+- (int)averagePrice:(NSString *)commodity {
+    int total = 0, count = 0;
+    for (DStationDef *station in _stations) {
+        DQuote *quote = [[self marketAt:station.identifier] quoteFor:commodity];
+        if (!quote) continue;
+        total += quote.price;
+        count++;
+    }
+    if (count) return MAX(1, (int)lroundf((float)total / (float)count));
+    return [self referencePrice:commodity];
+}
+
 - (BOOL)fail:(NSString **)error message:(NSString *)message {
     if (error) *error = message;
     return NO;
@@ -180,7 +216,8 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     if (!good || !quote || !fit || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
     if (quote.stock < tonnes) return [self fail:error message:@"driftline.error.short"];
     int mass = tonnes * good.mass;
-    if ([_ledger tonnageOnShip:_ledger.ship] + mass > fit.cargo) return [self fail:error message:@"driftline.error.full"];
+    if ([_ledger tonnageOnShip:_ledger.ship] + mass > [self cargoCapacityForShip:_ledger.ship])
+        return [self fail:error message:@"driftline.error.full"];
     int cost = quote.price * tonnes;
     if (_ledger.credits < cost) return [self fail:error message:@"driftline.error.credits"];
     _ledger.credits -= cost;
@@ -203,9 +240,134 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     return YES;
 }
 
+- (BOOL)ownsShip:(NSString *)ship {
+    return ship.length && [_ledger.owned containsObject:ship];
+}
+
+- (NSMutableSet<NSString *> *)upgradeSetForShip:(NSString *)ship {
+    NSMutableSet *set = _ledger.upgrades[ship];
+    if (!set) _ledger.upgrades[ship] = set = [NSMutableSet set];
+    return set;
+}
+
+- (BOOL)hasUpgrade:(NSString *)upgrade onShip:(NSString *)ship {
+    return upgrade.length && ship.length && [[self upgradeSetForShip:ship] containsObject:upgrade];
+}
+
+- (DUpgrade *)upgradeNamed:(NSString *)identifier {
+    for (DUpgrade *upgrade in _upgrades) if ([upgrade.identifier isEqualToString:identifier]) return upgrade;
+    return nil;
+}
+
+- (int)cargoCapacityForShip:(NSString *)ship {
+    DShipFit *fit = [self fitNamed:ship];
+    int cargo = fit ? fit.cargo : 0;
+    for (NSString *identifier in [self upgradeSetForShip:ship]) {
+        DUpgrade *upgrade = [self upgradeNamed:identifier];
+        cargo += upgrade.cargo;
+    }
+    return MAX(1, cargo);
+}
+
+- (float)speedScaleForShip:(NSString *)ship {
+    float scale = 1;
+    for (NSString *identifier in [self upgradeSetForShip:ship])
+        scale *= MAX(1, [self upgradeNamed:identifier].speed);
+    return scale;
+}
+
+- (float)turnScaleForShip:(NSString *)ship {
+    float scale = 1;
+    for (NSString *identifier in [self upgradeSetForShip:ship]) {
+        DUpgrade *upgrade = [self upgradeNamed:identifier];
+        scale *= MAX(1, upgrade.turn) * MAX(1, upgrade.grip);
+    }
+    return scale;
+}
+
+- (float)maxSpeedForShip:(NSString *)ship {
+    DShipFit *fit = [self fitNamed:ship];
+    float speed = fit && fit.speed > 0 ? fit.speed : 120;
+    return speed * [self speedScaleForShip:ship];
+}
+
+- (float)turnRateForShip:(NSString *)ship {
+    DShipFit *fit = [self fitNamed:ship];
+    float turn = fit && fit.turn > 0 ? fit.turn : 1;
+    return turn * [self turnScaleForShip:ship];
+}
+
+- (int)cargoSlotsForTonnage:(int)tonnage capacity:(int)capacity slots:(int)slots {
+    if (tonnage <= 0 || slots <= 0) return 0;
+    int cap = MAX(1, capacity);
+    return MIN(slots, MAX(1, (tonnage * slots + cap - 1) / cap));
+}
+
+- (NSDictionary *)bestRouteFrom:(NSString *)station {
+    NSDictionary *best = nil;
+    int bestProfit = 0;
+    DMarket *here = [self marketAt:station];
+    DStationDef *origin = [self stationNamed:station];
+    if (!here || !origin) return nil;
+    int hold = [self cargoCapacityForShip:_ledger.ship];
+    for (DStationDef *dest in _stations) {
+        if ([dest.identifier isEqualToString:station]) continue;
+        DMarket *there = [self marketAt:dest.identifier];
+        for (DCommodity *good in _commodities) {
+            if (good.legality == DIllegal && ![origin.economy isEqualToString:@"anarchy"]) continue;
+            DQuote *buy = [here quoteFor:good.identifier];
+            DQuote *sell = [there quoteFor:good.identifier];
+            if (!buy || !sell || buy.stock <= 0) continue;
+            int profit = sell.price - buy.price;
+            int tonnes = MIN(buy.stock, MAX(1, hold / MAX(1, good.mass)));
+            int trip = profit * tonnes;
+            if (profit > 0 && (trip > bestProfit || (trip == bestProfit && profit > [best[@"profit"] intValue]))) {
+                bestProfit = trip;
+                best = @{
+                    @"commodity": good.identifier,
+                    @"from": station,
+                    @"to": dest.identifier,
+                    @"buy": @(buy.price),
+                    @"sell": @(sell.price),
+                    @"profit": @(profit),
+                    @"tonnes": @(tonnes),
+                    @"trip": @(trip),
+                };
+            }
+        }
+    }
+    return best;
+}
+
+- (BOOL)buyShip:(NSString *)ship error:(NSString **)error {
+    DShipFit *fit = [self fitNamed:ship];
+    if (!fit) return [self fail:error message:@"driftline.error.ship"];
+    if ([self ownsShip:ship]) return [self selectShip:ship error:error];
+    if (_ledger.credits < fit.price) return [self fail:error message:@"driftline.error.credits"];
+    int moving = [_ledger tonnageOnShip:_ledger.ship];
+    int already = [_ledger tonnageOnShip:ship];
+    if (moving + already > [self cargoCapacityForShip:ship])
+        return [self fail:error message:@"driftline.error.overflow"];
+    _ledger.credits -= fit.price;
+    [_ledger.owned addObject:ship];
+    return [self selectShip:ship error:error];
+}
+
+- (BOOL)buyUpgrade:(NSString *)upgrade onShip:(NSString *)ship error:(NSString **)error {
+    DUpgrade *fit = [self upgradeNamed:upgrade];
+    if (!fit || ![self fitNamed:ship]) return [self fail:error message:@"driftline.error.lot"];
+    if (![self ownsShip:ship]) return [self fail:error message:@"driftline.error.ship"];
+    if ([self hasUpgrade:upgrade onShip:ship]) return [self fail:error message:@"driftline.error.owned"];
+    if (_ledger.credits < fit.price) return [self fail:error message:@"driftline.error.credits"];
+    _ledger.credits -= fit.price;
+    [[self upgradeSetForShip:ship] addObject:upgrade];
+    return YES;
+}
+
 - (BOOL)selectShip:(NSString *)ship error:(NSString **)error {
     DShipFit *fit = [self fitNamed:ship];
     if (!fit) return [self fail:error message:@"driftline.error.ship"];
+    if (![self ownsShip:ship]) return [self fail:error message:@"driftline.error.unowned"];
     if ([_ledger.ship isEqualToString:ship]) {
         [_ledger holdForShip:ship];
         return YES;
@@ -214,7 +376,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     NSMutableDictionary *to = [_ledger holdForShip:ship];
     int moving = [_ledger tonnageOnShip:_ledger.ship];
     int already = [_ledger tonnageOnShip:ship];
-    if (moving + already > fit.cargo) return [self fail:error message:@"driftline.error.overflow"];
+    if (moving + already > [self cargoCapacityForShip:ship]) return [self fail:error message:@"driftline.error.overflow"];
     [from enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSNumber *qty, BOOL *stop) {
         NSNumber *have = to[commodity];
         to[commodity] = @((have ? have.intValue : 0) + qty.intValue);
@@ -235,7 +397,18 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         for (DQuote *quote in market.quotes) quotes[quote.commodity] = @{@"price": @(quote.price), @"stock": @(quote.stock)};
         markets[station] = quotes;
     }];
-    return @{@"credits": @(_ledger.credits), @"ship": _ledger.ship ?: @"", @"holds": holds, @"markets": markets};
+    NSMutableDictionary *upgrades = [NSMutableDictionary dictionary];
+    [_ledger.upgrades enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSSet *set, BOOL *stop) {
+        upgrades[ship] = set.allObjects;
+    }];
+    return @{
+        @"credits": @(_ledger.credits),
+        @"ship": _ledger.ship ?: @"",
+        @"holds": holds,
+        @"markets": markets,
+        @"owned": _ledger.owned.allObjects,
+        @"upgrades": upgrades,
+    };
 }
 
 - (BOOL)loadState:(NSDictionary *)state {
@@ -243,6 +416,17 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _ledger.credits = JSONInt(state, @"credits", _startingCredits);
     NSString *ship = JSONString(state, @"ship");
     if (ship.length && [self fitNamed:ship]) _ledger.ship = ship;
+    [_ledger.owned removeAllObjects];
+    NSArray *owned = [state[@"owned"] isKindOfClass:NSArray.class] ? state[@"owned"] : @[];
+    for (NSString *identifier in owned) if ([self fitNamed:identifier]) [_ledger.owned addObject:identifier];
+    if (_ledger.ship.length) [_ledger.owned addObject:_ledger.ship];
+    [_ledger.upgrades removeAllObjects];
+    NSDictionary *savedUpgrades = JSONObject(state, @"upgrades");
+    [savedUpgrades enumerateKeysAndObjectsUsingBlock:^(NSString *identifier, NSArray *rows, BOOL *stop) {
+        if (![self fitNamed:identifier] || ![rows isKindOfClass:NSArray.class]) return;
+        NSMutableSet *set = [self upgradeSetForShip:identifier];
+        for (NSString *upgrade in rows) if ([self upgradeNamed:upgrade]) [set addObject:upgrade];
+    }];
     NSDictionary *holds = JSONObject(state, @"holds");
     [_ledger.holds removeAllObjects];
     for (DShipFit *fit in _fleet) {
@@ -264,6 +448,22 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         }];
     }];
     return YES;
+}
+
+NSString *DCargoCommodityForSlot(DLedger *ledger, NSString *ship, int slot, int visibleSlots) {
+    if (!ledger || !ship.length || slot < 0 || visibleSlots <= 0) return nil;
+    int tonnage = [ledger tonnageOnShip:ship];
+    if (tonnage <= 0 || slot >= visibleSlots) return nil;
+    int tonne = MIN(tonnage - 1, (slot * tonnage) / visibleSlots);
+    NSDictionary *hold = [ledger holdForShip:ship];
+    NSArray *keys = [hold.allKeys sortedArrayUsingSelector:@selector(compare:)];
+    int cursor = 0;
+    for (NSString *commodity in keys) {
+        int qty = [hold[commodity] intValue];
+        if (tonne < cursor + qty) return commodity;
+        cursor += qty;
+    }
+    return keys.lastObject;
 }
 
 @end

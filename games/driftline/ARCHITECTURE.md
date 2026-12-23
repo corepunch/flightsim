@@ -32,10 +32,14 @@ shows credits, cargo and the market list.
 [DTrade](game/DTrade.m) loads [commodities](data/trade/commodities.json),
 [economies](data/trade/economies.json) and [stations](data/trade/stations.json).
 Each station seeds a market from its economy modifiers. Drift Station is
-industrial, Sluice agricultural, Cinder mining, Helix high-tech and Free Port
-anarchy. The market lists local price against the galactic average. The ledger
-keeps credits and cargo; boarding another hull transfers the active hold when
-it fits. Saves write `Application Support/Driftline/save.json`.
+an industrial hub, Sluice a hydro/refinery port, Cinder a heavy mining yard,
+Helix a high-tech lab and Free Port a smuggler haven. The market
+lists buy and sell prices against the galactic average, marks cheap or dear
+lots, and suggests the best one-hop route. The shipyard console sells the six
+parked hulls and cargo, thruster and plating upgrades. The ledger keeps
+credits, owned ships, fitted upgrades and cargo; boarding another owned hull
+transfers the active hold when it fits. Saves write
+`Application Support/Driftline/save.json`.
 
 ## Art
 

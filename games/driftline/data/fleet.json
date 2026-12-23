@@ -1,12 +1,17 @@
 {
-  "startingCredits": 400,
+  "startingCredits": 600,
   "startingShip": "kite",
   "ships": [
-    {"id": "kite", "role": "{#driftline.role.interceptor}", "cargo": 4, "bay": [-22, 0.9, -28]},
-    {"id": "frontier", "role": "{#driftline.role.multirole}", "cargo": 10, "bay": [22, 0.9, -28]},
-    {"id": "osprey", "role": "{#driftline.role.gunship}", "cargo": 14, "bay": [-22, 0.9, -4]},
-    {"id": "executioner", "role": "{#driftline.role.striker}", "cargo": 8, "bay": [22, 0.9, -4]},
-    {"id": "lighter", "role": "{#driftline.role.courier}", "cargo": 22, "bay": [-22, 0.9, 20]},
-    {"id": "dispatcher", "role": "{#driftline.role.hauler}", "cargo": 40, "bay": [22, 0.9, 20]}
+    {"id": "kite", "role": "{#driftline.role.interceptor}", "cargo": 4, "price": 0, "speed": 178, "turn": 1.18, "bay": [-22, 0.9, -28]},
+    {"id": "frontier", "role": "{#driftline.role.multirole}", "cargo": 10, "price": 1400, "speed": 156, "turn": 0.96, "bay": [22, 0.9, -28]},
+    {"id": "osprey", "role": "{#driftline.role.gunship}", "cargo": 14, "price": 2600, "speed": 138, "turn": 0.78, "bay": [-22, 0.9, -4]},
+    {"id": "executioner", "role": "{#driftline.role.striker}", "cargo": 8, "price": 1900, "speed": 168, "turn": 1.08, "bay": [22, 0.9, -4]},
+    {"id": "lighter", "role": "{#driftline.role.courier}", "cargo": 22, "price": 3400, "speed": 128, "turn": 0.86, "bay": [-22, 0.9, 20]},
+    {"id": "dispatcher", "role": "{#driftline.role.hauler}", "cargo": 40, "price": 5200, "speed": 104, "turn": 0.46, "bay": [22, 0.9, 20]}
+  ],
+  "upgrades": [
+    {"id": "rack", "name": "{#driftline.upgrade.rack}", "price": 450, "cargo": 6},
+    {"id": "thruster", "name": "{#driftline.upgrade.thruster}", "price": 380, "speed": 1.12, "turn": 1.06},
+    {"id": "plating", "name": "{#driftline.upgrade.plating}", "price": 320, "grip": 1.08}
   ]
 }
