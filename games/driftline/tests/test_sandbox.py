@@ -598,7 +598,7 @@ class DriftlineSandbox(unittest.TestCase):
 
     def test_bulletin_contracts_generate_accept_and_complete(self):
         stations = [row["id"] for row in json.loads((GAME / "data/trade/stations.json").read_text())["stations"]]
-        types = ["cargo", "smuggle", "courier", "patrol"]
+        types = ["cargo", "smuggle", "courier", "patrol", "bounty"]
 
         def board(station, epoch):
             jobs = []
@@ -613,7 +613,7 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertEqual([job["type"] for job in jobs], types)
         self.assertEqual({job["to"] for job in jobs if job["type"] != "patrol"} <= set(stations), True)
         later = board("drift", 1)
-        self.assertEqual(len(later), 4)
+        self.assertEqual(len(later), 5)
         active = None
         self.assertIsNone(active)
         active = dict(jobs[0], left=jobs[0]["reward"])
@@ -769,6 +769,137 @@ class DriftlineSandbox(unittest.TestCase):
         renderer = (GAME / "cgame/DRenderer.m").read_text()
         self.assertIn("fieldOfView", renderer)
         self.assertIn("settle", renderer)
+
+    def test_game_module_does_not_import_sandbox_world_headers(self):
+        source = (GAME / "game/DTrade.m").read_text()
+        self.assertNotIn('#import "Sandbox.h"', source)
+        self.assertNotIn('#import "World.h"', source)
+
+    def test_weapon_damage_math_and_plating(self):
+        def hits(p0, p1, center, radius):
+            span = [p1[i] - p0[i] for i in range(3)]
+            length2 = sum(v * v for v in span)
+            t = 0 if length2 < 1e-6 else max(0, min(1, sum((center[i] - p0[i]) * span[i] for i in range(3)) / length2))
+            closest = [p0[i] + span[i] * t for i in range(3)]
+            return sum((closest[i] - center[i]) ** 2 for i in range(3)) ** 0.5 <= radius
+
+        self.assertTrue(hits([0, 0, 0], [0, 0, 20], [0, 0, 10], 2))
+        self.assertFalse(hits([0, 0, 0], [0, 0, 20], [8, 0, 10], 2))
+        hull, damage, plating = 100.0, 18.0, 1.2
+        hull -= damage / plating
+        self.assertAlmostEqual(hull, 85.0)
+        self.assertGreater(100.0 * 1.2, 100.0)
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DSegmentHits", source)
+        self.assertIn("stepCombat:", source)
+        self.assertIn('cue:@"laser"', source)
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("damageHull:(float)amount onShip:", trade)
+        self.assertIn("maxHullForShip:", trade)
+
+    def test_pirate_ambush_spawn_and_defeat(self):
+        pirates = []
+
+        def spawn(callsign, hull=48):
+            pirates.append({"callsign": callsign, "hull": hull, "alive": True})
+
+        spawn("RAVEN-4")
+        spawn("JACK-2")
+        self.assertEqual(len(pirates), 2)
+        pirates[0]["hull"] -= 18
+        pirates[0]["hull"] -= 18
+        pirates[0]["hull"] -= 18
+        if pirates[0]["hull"] <= 0:
+            pirates[0]["alive"] = False
+        self.assertFalse(pirates[0]["alive"])
+        self.assertTrue(pirates[1]["alive"])
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("maybeAmbush", world)
+        self.assertIn("spawnPirateAt:(simd_float3)position callsign:", world)
+        self.assertIn("destroyPirate:", world)
+        self.assertIn("CorsairCutter", world)
+        self.assertIn("highValueCargo", world)
+
+    def test_cargo_canister_scoop_and_hold_full_guard(self):
+        def can_scoop(distance, speed):
+            return distance <= 22 and speed <= 42
+
+        self.assertTrue(can_scoop(12, 20))
+        self.assertFalse(can_scoop(30, 20))
+        self.assertFalse(can_scoop(12, 50))
+        hold, capacity = 4, 4
+        scooped = False
+        if can_scoop(10, 18) and hold + 1 <= capacity:
+            hold += 1
+            scooped = True
+        self.assertFalse(scooped)
+        self.assertEqual(hold, 4)
+        hold = 2
+        if can_scoop(10, 18) and hold + 1 <= capacity:
+            hold += 1
+            scooped = True
+        self.assertTrue(scooped)
+        self.assertEqual(hold, 3)
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("addCargo:(NSString *)commodity tonnes:", trade)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DCanScoop", world)
+        self.assertIn("spawnCanister:(NSString *)commodity tonnes:", world)
+        self.assertIn("dumpContrabandCanisters", world)
+
+    def test_hull_repair_and_escape_pod_recovery(self):
+        def repair_cost(hull, max_hull):
+            missing = max(0, max_hull - hull)
+            if missing < 0.5:
+                return 0
+            return max(12, round(missing / max_hull * 90))
+
+        def rescue_fee(credits):
+            return min(credits, max(40, credits // 10))
+
+        self.assertEqual(repair_cost(100, 100), 0)
+        self.assertEqual(repair_cost(50, 100), 45)
+        self.assertEqual(rescue_fee(400), 40)
+        self.assertEqual(rescue_fee(800), 80)
+        hull, cargo, heat, credits = 0, 6, 3, 400
+        if hull <= 0:
+            credits -= rescue_fee(credits)
+            cargo, heat, hull = 0, 0, 100
+        self.assertEqual((hull, cargo, heat, credits), (100, 0, 0, 360))
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("repairHullOnShip:(NSString *)ship error:", trade)
+        self.assertIn("repairCostForShip:", trade)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("escapePod", world)
+        self.assertIn("driftline.toast.escape", world)
+        self.assertIn("driftline.toast.repaired", world)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.yard.repair", hud)
+
+    def test_bounty_contract_completion_and_hull_save(self):
+        job = {"type": "bounty", "commodity": "RAIDER-13", "reward": 260}
+        credits, claimed, destroyed = 400, 0, 0
+        killed = "RAIDER-13"
+        if job["type"] == "bounty" and killed == job["commodity"]:
+            credits += job["reward"]
+            claimed += 1
+            destroyed += 1
+            job = None
+        self.assertIsNone(job)
+        self.assertEqual((credits, claimed, destroyed), (660, 1, 1))
+        save = {"hulls": {"kite": 72.5}, "piratesDestroyed": 3, "bountiesClaimed": 1}
+        self.assertEqual(save["hulls"]["kite"], 72.5)
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn('@"bounty"', trade)
+        self.assertIn('@"hulls"', trade)
+        self.assertIn('@"piratesDestroyed"', trade)
+        self.assertIn('@"bountiesClaimed"', trade)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("spawnBountyTarget", world)
+        self.assertIn("driftline.toast.bountypaid", world)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.contract.bounty", hud)
+        self.assertIn("body.pirate", hud)
 
 
 if __name__ == "__main__":

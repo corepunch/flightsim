@@ -47,7 +47,12 @@ heat; boost, jettison, a bribe, or a run to Free Port can break the lock.
 Wanted heat runs from 0 to 5 using [sandbox heat](../../plugins/sandbox/Sandbox.h).
 High heat draws patrol pursuit and closes lawful docks until the bounty is
 paid at a security desk, cooled off, or laid low. Each concourse has a
-contract terminal with rotating cargo, smuggle, courier and patrol jobs.
+contract terminal with rotating cargo, smuggle, courier, patrol and bounty jobs.
+Pirate raiders ambush outer lanes and high-value hauls. The player ship fires
+forward cannons; Concord patrols help when heat is below 3 and hunt the player
+at 3+. Destroyed raiders and jettisoned cargo leave scoopable canisters.
+Hull integrity scales with plating, repairs at the shipyard, and a zero-hull
+hit triggers an escape-pod tow to the last safe dock.
 The ledger keeps credits, owned ships, fitted upgrades, cargo, heat, the
 active contract and career stats; boarding another owned hull transfers the
 active hold when it fits. Saves write `Application Support/Driftline/save.json`

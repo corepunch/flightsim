@@ -156,6 +156,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     BOOL _bspReady;
     NSMutableArray<ShipView *> *_ships;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
+    NSMutableArray<SCNNode *> *_shotNodes;
     NSString *_loadedInterior;
     SandboxFollowCamera _follow;
     BOOL _followReady;
@@ -172,6 +173,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     _ships = [NSMutableArray array];
     _people = [NSMutableDictionary dictionary];
     _bodies = [NSMutableDictionary dictionary];
+    _shotNodes = [NSMutableArray array];
     _follow = SandboxFollowCameraMake();
     camera.camera.zFar = 20000;
     camera.camera.zNear = 0.2;
@@ -534,10 +536,44 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     }
     for (DBody *body in _world.bodies) {
         SCNNode *node = _bodies[body.identifier];
+        if (!node) {
+            node = body.canister
+                ? [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:3.2 height:2.4 length:3.2 chamferRadius:0.2]]
+                : [self capital:body];
+            if (body.canister) {
+                node.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+                node.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:0.82 blue:0.28 alpha:1];
+                node.geometry.firstMaterial.emission.contents = [SKColor colorWithRed:1 green:0.7 blue:0.2 alpha:1];
+            }
+            [_parent addChildNode:node];
+            _bodies[body.identifier] = node;
+        }
         node.simdPosition = body.position;
-        if ([body.identifier isEqualToString:@"drift"]) node.hidden = hangarView;
+        node.hidden = (body.pirate && body.hull <= 0)
+            || ([body.identifier hasPrefix:@"can"] && (!body.canister || body.position.y < -1000))
+            || ([body.identifier isEqualToString:@"drift"] && hangarView);
         if (simd_length_squared(body.velocity) > 1)
             node.simdOrientation = LookRotation(simd_normalize(body.velocity), simd_make_float3(0, 1, 0));
+    }
+    NSArray<DShot *> *shots = _world.shots;
+    while (_shotNodes.count < shots.count) {
+        SCNNode *bolt = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:0.35 height:0.35 length:4.2 chamferRadius:0.08]];
+        bolt.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+        [_parent addChildNode:bolt];
+        [_shotNodes addObject:bolt];
+    }
+    for (NSUInteger s = 0; s < _shotNodes.count; s++) {
+        SCNNode *bolt = _shotNodes[s];
+        if (s >= shots.count) { bolt.hidden = YES; continue; }
+        DShot *shot = shots[s];
+        bolt.hidden = onFoot;
+        bolt.simdPosition = shot.position;
+        if (simd_length_squared(shot.velocity) > 1)
+            bolt.simdOrientation = LookRotation(simd_normalize(shot.velocity), simd_make_float3(0, 1, 0));
+        SKColor *tint = shot.fromPlayer ? [SKColor colorWithRed:0.35 green:0.95 blue:1 alpha:1]
+            : [SKColor colorWithRed:1 green:0.32 blue:0.22 alpha:1];
+        bolt.geometry.firstMaterial.diffuse.contents = tint;
+        bolt.geometry.firstMaterial.emission.contents = tint;
     }
     _stars.simdPosition = _camera.simdPosition;
     simd_float3 focus = _world.cameraFocus;

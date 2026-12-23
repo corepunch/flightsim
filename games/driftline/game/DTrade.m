@@ -1,5 +1,4 @@
 #import "Driftline.h"
-#import "Sandbox.h"
 
 uint32_t DTradeHash(uint32_t seed, NSString *station, NSString *commodity) {
     uint32_t h = seed * 16777619u;
@@ -56,6 +55,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 
 @implementation DTrade {
     NSDictionary *_economies;
+    NSMutableDictionary<NSString *, NSNumber *> *_hulls;
 }
 
 + (instancetype)loadDefault:(NSError **)error {
@@ -466,23 +466,21 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 - (BOOL)clearHeatAt:(NSString *)station error:(NSString **)error {
     if (_heat <= 0 && _bounty <= 0) return [self fail:error message:@"driftline.error.clean"];
     if (![self payCredits:[self clearanceCostAt:station] error:error]) return NO;
-    SandboxHeat heat = { .level = _heat, .bounty = _bounty, .cool = _heatCool };
-    SandboxHeatClear(&heat);
-    _heat = heat.level;
-    _bounty = heat.bounty;
-    _heatCool = heat.cool;
+    _heat = 0;
+    _bounty = 0;
+    _heatCool = 0;
     return YES;
 }
 
 - (NSArray<NSDictionary *> *)boardAt:(NSString *)station {
     DStationDef *here = [self stationNamed:station];
     if (!here) return @[];
-    NSArray *types = @[@"cargo", @"smuggle", @"courier", @"patrol"];
+    NSArray *types = @[@"cargo", @"smuggle", @"courier", @"patrol", @"bounty"];
     NSArray *legal = @[@"food", @"textiles", @"liquor", @"alloys", @"machinery", @"medicine"];
     NSArray *hot = @[@"narcotics", @"firearms", @"radioactives"];
     NSArray *marks = @[@"relay", @"beacon", @"gate"];
     NSMutableArray *jobs = [NSMutableArray array];
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         uint32_t h = DTradeHash((uint32_t)(_contractEpoch + 19), station, [NSString stringWithFormat:@"job%d", i]);
         NSString *type = types[i];
         NSMutableArray *dests = [NSMutableArray array];
@@ -514,6 +512,12 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         } else if ([type isEqualToString:@"courier"]) {
             reward = 150 + (int)(h % 40);
             seconds = 150;
+        } else if ([type isEqualToString:@"bounty"]) {
+            waypoint = marks[h % marks.count];
+            dest = dests.count ? dests[h % dests.count] : here;
+            commodity = [NSString stringWithFormat:@"RAIDER-%u", (h % 90) + 10];
+            reward = 240 + (int)(h % 80);
+            seconds = 210;
         } else {
             waypoint = marks[h % marks.count];
             dest = here;
@@ -559,6 +563,8 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     NSString *dest = _activeContract[@"to"];
     if ([type isEqualToString:@"patrol"])
         return waypointReady && [station isEqualToString:_activeContract[@"from"]];
+    if ([type isEqualToString:@"bounty"])
+        return waypointReady;
     if (![station isEqualToString:dest]) return NO;
     if ([type isEqualToString:@"courier"]) return YES;
     NSString *commodity = _activeContract[@"commodity"];
@@ -606,6 +612,71 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _trades = 0;
     _profit = 0;
     _contractsDone = 0;
+    _piratesDestroyed = 0;
+    _bountiesClaimed = 0;
+    [_hulls removeAllObjects];
+}
+
+- (float)maxHullForShip:(NSString *)ship {
+    float hull = 100.f;
+    for (NSString *identifier in [self upgradeSetForShip:ship]) {
+        DUpgrade *upgrade = [self upgradeNamed:identifier];
+        if (upgrade.grip > 1.f) hull *= upgrade.grip;
+    }
+    return hull;
+}
+
+- (float)hullForShip:(NSString *)ship {
+    if (!_hulls) _hulls = [NSMutableDictionary dictionary];
+    NSNumber *saved = _hulls[ship];
+    float maxHull = [self maxHullForShip:ship];
+    if (!saved) return maxHull;
+    return clampf(saved.floatValue, 0, maxHull);
+}
+
+- (void)setHull:(float)hull onShip:(NSString *)ship {
+    if (!ship.length) return;
+    if (!_hulls) _hulls = [NSMutableDictionary dictionary];
+    _hulls[ship] = @(clampf(hull, 0, [self maxHullForShip:ship]));
+}
+
+- (BOOL)damageHull:(float)amount onShip:(NSString *)ship {
+    float next = [self hullForShip:ship] - MAX(0, amount);
+    [self setHull:next onShip:ship];
+    return next <= 0;
+}
+
+- (int)repairCostForShip:(NSString *)ship {
+    float maxHull = [self maxHullForShip:ship];
+    float missing = MAX(0, maxHull - [self hullForShip:ship]);
+    if (missing < 0.5f) return 0;
+    return MAX(12, (int)lroundf(missing / maxHull * 90.f));
+}
+
+- (BOOL)repairHullOnShip:(NSString *)ship error:(NSString **)error {
+    int cost = [self repairCostForShip:ship];
+    if (cost <= 0) return [self fail:error message:@"driftline.error.sound"];
+    if (![self payCredits:cost error:error]) return NO;
+    [self setHull:[self maxHullForShip:ship] onShip:ship];
+    return YES;
+}
+
+- (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes error:(NSString **)error {
+    DCommodity *good = [self commodityNamed:commodity];
+    if (!good || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
+    if ([_ledger tonnageOnShip:_ledger.ship] + tonnes * good.mass > [self cargoCapacityForShip:_ledger.ship])
+        return [self fail:error message:@"driftline.error.full"];
+    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
+    hold[commodity] = @([_ledger quantityOf:commodity onShip:_ledger.ship] + tonnes);
+    return YES;
+}
+
+- (void)clearHoldOnShip:(NSString *)ship {
+    [[_ledger holdForShip:ship] removeAllObjects];
+}
+
+- (int)rescueFee {
+    return MIN(_ledger.credits, MAX(40, _ledger.credits / 10));
 }
 
 - (void)tickContract:(float)dt {
@@ -650,13 +721,16 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         @"trades": @(_trades),
         @"profit": @(_profit),
         @"contractsDone": @(_contractsDone),
+        @"piratesDestroyed": @(_piratesDestroyed),
+        @"bountiesClaimed": @(_bountiesClaimed),
+        @"hulls": _hulls ?: @{},
     };
 }
 
 - (BOOL)loadState:(NSDictionary *)state {
     if (![state isKindOfClass:NSDictionary.class]) return NO;
     _ledger.credits = JSONInt(state, @"credits", _startingCredits);
-    _heat = SandboxHeatClamp(JSONInt(state, @"heat", 0));
+    _heat = MAX(0, MIN(5, JSONInt(state, @"heat", 0)));
     _bounty = MAX(0, JSONInt(state, @"bounty", 0));
     _heatCool = JSONFloat(state, @"heatCool", 0);
     _contractEpoch = MAX(0, JSONInt(state, @"contractEpoch", 0));
@@ -667,6 +741,15 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _trades = MAX(0, JSONInt(state, @"trades", 0));
     _profit = JSONInt(state, @"profit", 0);
     _contractsDone = MAX(0, JSONInt(state, @"contractsDone", 0));
+    _piratesDestroyed = MAX(0, JSONInt(state, @"piratesDestroyed", 0));
+    _bountiesClaimed = MAX(0, JSONInt(state, @"bountiesClaimed", 0));
+    if (!_hulls) _hulls = [NSMutableDictionary dictionary];
+    [_hulls removeAllObjects];
+    NSDictionary *hulls = JSONObject(state, @"hulls");
+    [hulls enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSNumber *value, BOOL *stop) {
+        if ([self fitNamed:ship] && [value isKindOfClass:NSNumber.class])
+            _hulls[ship] = @(clampf(value.floatValue, 0, [self maxHullForShip:ship]));
+    }];
     NSString *ship = JSONString(state, @"ship");
     if (ship.length && [self fitNamed:ship]) _ledger.ship = ship;
     [_ledger.owned removeAllObjects];

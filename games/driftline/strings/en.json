@@ -149,6 +149,20 @@
     "driftline.contract.cargo": "Rush cargo",
     "driftline.contract.smuggle": "Smuggle",
     "driftline.contract.courier": "Courier hop",
-    "driftline.contract.patrol": "Patrol check"
+    "driftline.contract.patrol": "Patrol check",
+    "driftline.contract.bounty": "Bounty hunt",
+    "driftline.traffic.pirate": "Pirate",
+    "driftline.hull.label": "HULL",
+    "driftline.hull.target": "TARGET",
+    "driftline.yard.repair": "Repair hull",
+    "driftline.yard.sound": "sound",
+    "driftline.error.sound": "Hull is already sound.",
+    "driftline.toast.ambush": "Pirate ambush. Guns free.",
+    "driftline.toast.kill": "Raider destroyed. Cargo canister drifting.",
+    "driftline.toast.scoop": "Canister scooped into the hold.",
+    "driftline.toast.repaired": "Hull repaired.",
+    "driftline.toast.escape": "Hull breached. Escape pod towed you to the last safe dock. Cargo lost, heat cleared, rescue fee taken.",
+    "driftline.toast.bounty": "Bounty target marked. Hunt the named raider.",
+    "driftline.toast.bountypaid": "Bounty claimed."
   }
 }

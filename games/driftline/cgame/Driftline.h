@@ -49,7 +49,17 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) float radius, speed;
 @property (nonatomic, copy) NSArray *path;
 @property (nonatomic) NSInteger pathIndex;
-@property (nonatomic) BOOL station, beacon, traffic;
+@property (nonatomic) BOOL station, beacon, traffic, pirate, canister, hostile;
+@property (nonatomic) float hull, maxHull, fireCool;
+@property (nonatomic, copy) NSString *commodity;
+@property (nonatomic) int tonnes;
+@end
+
+@interface DShot : NSObject
+@property (nonatomic) simd_float3 position, velocity;
+@property (nonatomic) float life, damage;
+@property (nonatomic) BOOL fromPlayer;
+@property (nonatomic, copy) NSString *owner;
 @end
 
 // MARK: - World
@@ -90,6 +100,10 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) BOOL boosting;
 @property (nonatomic, readonly) float flightThrottle;
 @property (nonatomic, copy, readonly) NSString *lastDock;
+@property (nonatomic, readonly) NSArray<DShot *> *shots;
+@property (nonatomic, readonly) DBody *combatTarget;
+@property (nonatomic, readonly) float hull;
+@property (nonatomic, readonly) float maxHull;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
 - (DCraft *)craftNamed:(NSString *)identifier;
@@ -121,6 +135,10 @@ FOUNDATION_EXPORT const float DCustomsScanSeconds;
 FOUNDATION_EXPORT BOOL DCustomsScanTriggered(float patrolDistance, BOOL inLawfulCorridor, int contraband, int heat);
 FOUNDATION_EXPORT float DCustomsScanAdvance(float progress, BOOL inRange, float dt);
 FOUNDATION_EXPORT BOOL DLawfulDockRefused(int heat, BOOL lawful);
+FOUNDATION_EXPORT BOOL DSegmentHits(simd_float3 p0, simd_float3 p1, simd_float3 center, float radius);
+FOUNDATION_EXPORT BOOL DCanScoop(float distance, float speed);
+FOUNDATION_EXPORT int DRepairCost(float hull, float maxHull);
+FOUNDATION_EXPORT int DRescueFee(int credits);
 
 // MARK: - Presentation
 

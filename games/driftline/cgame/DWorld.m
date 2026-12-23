@@ -35,6 +35,29 @@ static NSDictionary *DSector(void) {
 @implementation DPerson @end
 @implementation DCraft @end
 @implementation DBody @end
+@implementation DShot @end
+
+BOOL DSegmentHits(simd_float3 p0, simd_float3 p1, simd_float3 center, float radius) {
+    simd_float3 span = p1 - p0;
+    float length2 = simd_length_squared(span);
+    float t = length2 > 1e-6f ? clampf(simd_dot(center - p0, span) / length2, 0, 1) : 0;
+    return simd_distance(p0 + span * t, center) <= radius;
+}
+
+BOOL DCanScoop(float distance, float speed) {
+    return distance <= 22.f && speed <= 42.f;
+}
+
+int DRepairCost(float hull, float maxHull) {
+    float cap = MAX(1.f, maxHull);
+    float missing = MAX(0.f, cap - hull);
+    if (missing < 0.5f) return 0;
+    return MAX(12, (int)lroundf(missing / cap * 90.f));
+}
+
+int DRescueFee(int credits) {
+    return MIN(MAX(0, credits), MAX(40, credits / 10));
+}
 
 const float DCustomsScanRange = 180.f;
 const float DCustomsScanSeconds = 4.5f;
@@ -55,7 +78,7 @@ BOOL DLawfulDockRefused(int heat, BOOL lawful) {
 }
 
 NSArray<NSString *> *DCueNames(void) {
-    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost"];
+    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost", @"laser", @"impact", @"explosion"];
 }
 
 NSString *DCueForToast(NSString *toast) {
@@ -67,6 +90,8 @@ NSString *DCueForToast(NSString *toast) {
     if ([toast containsString:@"scan"] || [toast containsString:@"bribe"]) return @"scan";
     if ([toast containsString:@"heat"] || [toast containsString:@"caught"] || [toast containsString:@"fled"] || [toast containsString:@"refused"] || [toast containsString:@"wanted"]) return @"heat";
     if ([toast containsString:@"jettison"]) return @"jettison";
+    if ([toast containsString:@"ambush"] || [toast containsString:@"kill"] || [toast containsString:@"bounty"]) return @"ui-alert";
+    if ([toast containsString:@"scoop"] || [toast containsString:@"repaired"] || [toast containsString:@"escape"]) return @"ui-success";
     return nil;
 }
 
@@ -139,6 +164,10 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     BOOL _boostLatch;
     BOOL _dockLatch;
     NSString *_lastDock;
+    NSMutableArray<DShot *> *_shots;
+    float _gunCool;
+    float _ambushCool;
+    int _pirateSerial;
 }
 
 - (instancetype)initWithTrade:(DTrade *)trade {
@@ -155,6 +184,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _craft = [NSMutableArray array];
     _bodies = [NSMutableArray array];
     _feed = [NSMutableArray array];
+    _shots = [NSMutableArray array];
     _lastDock = @"drift";
     [self enterInterior:@"drift" spawn:@"start"];
     [self spawnCraft];
@@ -412,6 +442,12 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (DBody *)navTarget {
+    if ([_trade.activeContract[@"type"] isEqualToString:@"bounty"]) {
+        NSString *callsign = _trade.activeContract[@"commodity"];
+        for (DBody *body in _bodies) {
+            if (body.pirate && body.hull > 0 && [body.callsign isEqualToString:callsign]) return body;
+        }
+    }
     NSArray<DBody *> *marks = [self navBodies];
     if (!marks.count) return nil;
     if (_navIndex < 0 || _navIndex >= (NSInteger)marks.count) _navIndex = 0;
@@ -424,6 +460,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     for (DBody *body in _bodies) {
         if (body.beacon) continue;
         if ([body.identifier hasPrefix:@"rock"]) continue;
+        if (body.pirate && body.hull <= 0) continue;
+        if ([body.identifier hasPrefix:@"can"] && (!body.canister || body.position.y < -1000)) continue;
         if (simd_distance(body.position, origin) > 900) continue;
         [list addObject:body];
     }
@@ -556,6 +594,23 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (BOOL)boosting { return _boosting; }
 - (float)flightThrottle { return _activity == DFlying ? self.playerCraft.move.throttle : 0; }
 - (NSString *)lastDock { return _lastDock; }
+- (NSArray<DShot *> *)shots { return _shots; }
+- (float)hull { return [_trade hullForShip:_trade.ledger.ship]; }
+- (float)maxHull { return [_trade maxHullForShip:_trade.ledger.ship]; }
+- (DBody *)combatTarget {
+    if (_activity != DFlying) return nil;
+    DBody *best = nil;
+    float bestD = 700.f;
+    simd_float3 p = self.playerCraft.position;
+    NSString *wanted = _trade.activeContract[@"commodity"];
+    for (DBody *body in _bodies) {
+        if (!body.pirate || body.hull <= 0) continue;
+        float d = simd_distance(p, body.position);
+        if (wanted.length && [body.callsign isEqualToString:wanted]) return body;
+        if (d < bestD) { bestD = d; best = body; }
+    }
+    return best;
+}
 
 - (void)cue:(NSString *)name {
     if (!name.length) return;
@@ -722,7 +777,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (void)stepShipyard:(DInput)input {
     NSInteger ships = (NSInteger)_trade.fleet.count;
     NSInteger upgrades = (NSInteger)_trade.upgrades.count;
-    NSInteger count = ships + upgrades;
+    NSInteger count = ships + upgrades + 1;
     if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
     if (!_marketLatch && input.move.y > 0.6f) { _shipyardIndex = (_shipyardIndex + count - 1) % count; _marketLatch = YES; }
     if (!_marketLatch && input.move.y < -0.6f) { _shipyardIndex = (_shipyardIndex + 1) % count; _marketLatch = YES; }
@@ -736,10 +791,14 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
                 [self note:owned ? @"driftline.toast.switched" : @"driftline.toast.boughtship"];
                 _cargoRevision++;
             }
-        } else {
+        } else if (_shipyardIndex < ships + upgrades) {
             DUpgrade *upgrade = _trade.upgrades[_shipyardIndex - ships];
             if (![_trade buyUpgrade:upgrade.identifier onShip:_trade.ledger.ship error:&error]) [self note:error];
             else [self note:@"driftline.toast.upgraded"];
+        } else if (![_trade repairHullOnShip:_trade.ledger.ship error:&error]) {
+            [self note:error ?: @"driftline.error.sound"];
+        } else {
+            [self note:@"driftline.toast.repaired"];
         }
         [self save];
     }
@@ -784,16 +843,20 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     radii[count] = 70;
     count++;
     for (DBody *body in _bodies) {
+        if (body.pirate || body.canister) continue;
         if (!body.traffic || body.path.count < 2) continue;
         simd_float3 position = body.position;
         simd_float3 velocity = body.velocity;
         NSInteger index = body.pathIndex;
-        BOOL hunt = _activity == DFlying && _trade.heat >= 3 && [body.role containsString:@"patrol"]
-            && ![body.style isEqualToString:@"corsair"];
+        BOOL hunt = _activity == DFlying && [body.role containsString:@"patrol"]
+            && ![body.style isEqualToString:@"corsair"]
+            && (_trade.heat >= 3 || [self nearestPirateTo:body.position] != nil);
         if (hunt) {
-            simd_float3 delta = self.playerCraft.position - position;
+            DBody *pirate = _trade.heat >= 3 ? nil : [self nearestPirateTo:position];
+            simd_float3 goal = pirate ? pirate.position : self.playerCraft.position;
+            simd_float3 delta = goal - position;
             float dist = simd_length(delta);
-            float chase = body.speed + _trade.heat * 4.f;
+            float chase = body.speed + (_trade.heat >= 3 ? _trade.heat * 4.f : 8.f);
             if (dist > 0.01f) {
                 velocity = delta / dist * chase;
                 position += velocity * dt;
@@ -981,6 +1044,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     BOOL triggered = lawful && DCustomsScanTriggered(dist, corridor, hot, _trade.heat);
     if (_scanActive) {
         if (input.sell) {
+            if ([_trade contrabandTonnes] > 0) [self dumpContrabandCanisters];
             if ([_trade jettisonContraband]) {
                 _cargoRevision++;
                 [self note:@"driftline.toast.jettison"];
@@ -1034,7 +1098,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 
 - (void)stepHeat:(float)dt input:(DInput)input {
     if (_fireCool > 0) _fireCool -= dt;
-    if (_activity == DFlying && input.fire && [self lawfulSpace] && _fireCool <= 0) {
+    BOOL defending = _activity == DFlying && [self nearestPirateTo:self.playerCraft.position] != nil;
+    if (_activity == DFlying && input.fire && [self lawfulSpace] && !defending && _fireCool <= 0) {
         [self raiseHeat:1 bounty:60];
         _fireCool = 2.4f;
         [self note:@"driftline.toast.heat"];
@@ -1094,6 +1159,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
             [self note:error];
         } else {
             [self note:@"driftline.toast.accepted"];
+            if ([_trade.activeContract[@"type"] isEqualToString:@"bounty"]) [self spawnBountyTarget];
         }
         [self save];
     }
@@ -1102,6 +1168,266 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         [self save];
     }
     if (input.back || input.market) _contractsOpen = NO;
+}
+
+- (DBody *)nearestPirateTo:(simd_float3)point {
+    DBody *best = nil;
+    float bestD = 420.f;
+    for (DBody *body in _bodies) {
+        if (!body.pirate || body.hull <= 0) continue;
+        float d = simd_distance(point, body.position);
+        if (d < bestD) { bestD = d; best = body; }
+    }
+    return best;
+}
+
+- (BOOL)highValueCargo {
+    NSDictionary *hold = [_trade.ledger holdForShip:_trade.ledger.ship];
+    for (NSString *commodity in @[@"narcotics", @"firearms", @"luxuries", @"computers", @"radioactives"]) {
+        if ([hold[commodity] intValue] > 0) return YES;
+    }
+    return NO;
+}
+
+- (DBody *)addCombatBody:(NSString *)identifier asset:(NSString *)asset style:(NSString *)style
+                    name:(NSString *)name position:(simd_float3)position {
+    DBody *body = [self addBody:identifier asset:asset style:style name:name position:position radius:18 station:NO];
+    body.traffic = YES;
+    return body;
+}
+
+- (void)spawnPirateAt:(simd_float3)position callsign:(NSString *)callsign {
+    _pirateSerial++;
+    NSString *identifier = [NSString stringWithFormat:@"pirate%d", _pirateSerial];
+    DBody *body = [self addCombatBody:identifier asset:@"CorsairCutter" style:@"corsair"
+                                 name:callsign position:position];
+    body.pirate = YES;
+    body.hostile = YES;
+    body.callsign = callsign;
+    body.role = @"{#driftline.traffic.pirate}";
+    body.hull = body.maxHull = 48;
+    body.speed = 46;
+    body.fireCool = 0.6f;
+}
+
+- (void)spawnCanister:(NSString *)commodity tonnes:(int)tonnes at:(simd_float3)position {
+    _pirateSerial++;
+    DBody *body = [self addCombatBody:[NSString stringWithFormat:@"can%d", _pirateSerial]
+                                asset:@"NavBuoy" style:@"civil" name:commodity position:position];
+    body.canister = YES;
+    body.commodity = commodity;
+    body.tonnes = MAX(1, tonnes);
+    body.radius = 8;
+}
+
+- (void)dumpContrabandCanisters {
+    NSDictionary *hold = [_trade.ledger holdForShip:_trade.ledger.ship];
+    simd_float3 origin = self.playerCraft.position;
+    int slot = 0;
+    for (NSString *commodity in hold) {
+        DCommodity *good = [_trade commodityNamed:commodity];
+        if (!good || good.legality == DLegal) continue;
+        int qty = [hold[commodity] intValue];
+        if (qty <= 0) continue;
+        [self spawnCanister:commodity tonnes:qty at:origin + simd_make_float3(8.f * slot, -4, -10)];
+        slot++;
+    }
+}
+
+- (void)spawnBountyTarget {
+    NSString *callsign = _trade.activeContract[@"commodity"] ?: @"RAIDER-13";
+    for (DBody *body in _bodies) if ([body.callsign isEqualToString:callsign] && body.pirate) return;
+    DBody *mark = [self bodyNamed:_trade.activeContract[@"waypoint"] ?: @"relay"];
+    simd_float3 p = mark ? mark.position + simd_make_float3(80, 20, -40) : self.playerCraft.position + simd_make_float3(120, 10, -80);
+    [self spawnPirateAt:p callsign:callsign];
+    [self note:@"driftline.toast.bounty"];
+}
+
+- (void)maybeAmbush {
+    if (_activity != DFlying || _ambushCool > 0) return;
+    if (InsideHangar(self.playerCraft.position) || InAperture(self.playerCraft.position)) return;
+    int live = 0;
+    for (DBody *body in _bodies) if (body.pirate && body.hull > 0) live++;
+    if (live > 0) return;
+    simd_float3 p = self.playerCraft.position;
+    BOOL outer = NO;
+    for (NSString *station in @[@"cinder", @"helix", @"freeport"]) {
+        DStationDef *def = [_trade stationNamed:station];
+        if (def && simd_distance(p, def.position) < 980) outer = YES;
+    }
+    if (!outer && ![self highValueCargo]) return;
+    [self spawnPirateAt:p + simd_make_float3(90, 12, -70) callsign:@"RAVEN-4"];
+    [self spawnPirateAt:p + simd_make_float3(-70, -8, -110) callsign:@"JACK-2"];
+    _ambushCool = 28.f;
+    [self note:@"driftline.toast.ambush"];
+}
+
+- (void)fireFrom:(simd_float3)origin direction:(simd_float3)direction speed:(float)speed
+          damage:(float)damage fromPlayer:(BOOL)fromPlayer owner:(NSString *)owner {
+    if (simd_length(direction) < 0.01f) return;
+    DShot *shot = [DShot new];
+    shot.position = origin;
+    shot.velocity = simd_normalize(direction) * speed;
+    shot.life = 1.6f;
+    shot.damage = damage;
+    shot.fromPlayer = fromPlayer;
+    shot.owner = owner;
+    [_shots addObject:shot];
+    [self cue:@"laser"];
+}
+
+- (void)destroyPirate:(DBody *)pirate {
+    pirate.hull = 0;
+    pirate.hostile = NO;
+    _trade.piratesDestroyed++;
+    [self spawnCanister:@"alloys" tonnes:1 at:pirate.position + simd_make_float3(6, 0, 4)];
+    if ([self highValueCargo] || [_trade contrabandTonnes] > 0)
+        [self spawnCanister:@"narcotics" tonnes:1 at:pirate.position + simd_make_float3(-5, 2, -3)];
+    [self cue:@"explosion"];
+    [self note:@"driftline.toast.kill"];
+    NSDictionary *job = _trade.activeContract;
+    if ([job[@"type"] isEqualToString:@"bounty"] && [pirate.callsign isEqualToString:job[@"commodity"]]) {
+        _trade.ledger.credits += [job[@"reward"] intValue];
+        _trade.profit += [job[@"reward"] intValue];
+        _trade.bountiesClaimed++;
+        _trade.contractsDone++;
+        _trade.activeContract = nil;
+        _trade.contractLeft = 0;
+        _trade.contractReady = NO;
+        _trade.contractEpoch++;
+        [self note:@"driftline.toast.bountypaid"];
+        [self save];
+    }
+}
+
+- (void)escapePod {
+    int fee = [_trade rescueFee];
+    NSString *error = nil;
+    [_trade payCredits:fee error:&error];
+    [_trade clearHoldOnShip:_trade.ledger.ship];
+    [_trade setHull:[_trade maxHullForShip:_trade.ledger.ship] onShip:_trade.ledger.ship];
+    SandboxHeat heat = {0};
+    [self syncHeat:heat];
+    _cargoRevision++;
+    [_shots removeAllObjects];
+    NSString *dock = _lastDock.length ? _lastDock : @"drift";
+    _dockedStation = dock;
+    _activity = DOnFoot;
+    DCraft *craft = self.playerCraft;
+    craft.parked = YES;
+    ShipMoveState parked = craft.move;
+    parked.velocity = 0;
+    craft.move = parked;
+    if ([dock isEqualToString:@"drift"]) {
+        DShipFit *fit = [_trade fitNamed:craft.identifier];
+        if (fit) craft.position = fit.bay;
+        craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
+    } else {
+        DStationDef *station = [_trade stationNamed:dock];
+        if (station) craft.position = station.position;
+    }
+    [self enterInterior:dock spawn:@"start"];
+    [self note:@"driftline.toast.escape"];
+    [self save];
+}
+
+- (void)stepCombat:(float)dt input:(DInput)input {
+    if (_gunCool > 0) _gunCool -= dt;
+    if (_ambushCool > 0) _ambushCool -= dt;
+    if (_activity != DFlying) {
+        [_shots removeAllObjects];
+        return;
+    }
+    [self maybeAmbush];
+    DCraft *player = self.playerCraft;
+    if (InsideHangar(player.position) || InAperture(player.position)) {
+        [_shots removeAllObjects];
+        return;
+    }
+    if (input.fire && _gunCool <= 0) {
+        simd_float3 nose = player.position + QuatForward(player.orientation) * 10.f;
+        [self fireFrom:nose direction:QuatForward(player.orientation) speed:220 damage:18 fromPlayer:YES owner:@"player"];
+        _gunCool = 0.22f;
+    }
+    for (DBody *body in _bodies) {
+        if (body.pirate && body.hull > 0) {
+            simd_float3 delta = player.position - body.position;
+            float dist = simd_length(delta);
+            if (dist > 0.01f) {
+                body.velocity = delta / dist * body.speed;
+                body.position += body.velocity * dt;
+            }
+            body.fireCool -= dt;
+            if (body.fireCool <= 0 && dist < 240) {
+                [self fireFrom:body.position direction:delta speed:160 damage:9 fromPlayer:NO owner:body.identifier];
+                body.fireCool = 1.15f;
+            }
+        } else if ([body.role containsString:@"patrol"] && ![body.style isEqualToString:@"corsair"] && _trade.heat < 3) {
+            DBody *pirate = [self nearestPirateTo:body.position];
+            if (pirate) {
+                body.fireCool -= dt;
+                simd_float3 delta = pirate.position - body.position;
+                if (body.fireCool <= 0 && simd_length(delta) < 260) {
+                    [self fireFrom:body.position direction:delta speed:180 damage:12 fromPlayer:NO owner:body.identifier];
+                    body.fireCool = 0.9f;
+                }
+            }
+        } else if ([body.role containsString:@"patrol"] && ![body.style isEqualToString:@"corsair"] && _trade.heat >= 3) {
+            body.fireCool -= dt;
+            simd_float3 delta = player.position - body.position;
+            if (body.fireCool <= 0 && simd_length(delta) < 260) {
+                [self fireFrom:body.position direction:delta speed:180 damage:11 fromPlayer:NO owner:body.identifier];
+                body.fireCool = 0.85f;
+            }
+        } else if (body.canister) {
+            float speed = simd_length(player.move.velocity);
+            if (DCanScoop(simd_distance(player.position, body.position), speed)) {
+                NSString *error = nil;
+                if ([_trade addCargo:body.commodity tonnes:body.tonnes error:&error]) {
+                    body.canister = NO;
+                    body.position = simd_make_float3(0, -9999, 0);
+                    _cargoRevision++;
+                    [self note:@"driftline.toast.scoop"];
+                    [self save];
+                } else if (error && body.fireCool <= 0) {
+                    [self note:error];
+                    body.fireCool = 1.2f;
+                }
+            }
+            if (body.fireCool > 0) body.fireCool -= dt;
+        }
+    }
+    NSMutableArray *live = [NSMutableArray array];
+    for (DShot *shot in _shots) {
+        simd_float3 next = shot.position + shot.velocity * dt;
+        shot.life -= dt;
+        BOOL hit = NO;
+        BOOL pirateShot = !shot.fromPlayer && [shot.owner hasPrefix:@"pirate"];
+        BOOL patrolShot = !shot.fromPlayer && !pirateShot;
+        if (shot.fromPlayer || patrolShot) {
+            for (DBody *body in _bodies) {
+                if (!body.pirate || body.hull <= 0) continue;
+                if (DSegmentHits(shot.position, next, body.position, 16)) {
+                    body.hull -= shot.damage;
+                    [self cue:@"impact"];
+                    hit = YES;
+                    if (body.hull <= 0) [self destroyPirate:body];
+                    break;
+                }
+            }
+        }
+        BOOL hitsPlayer = pirateShot || (patrolShot && _trade.heat >= 3);
+        if (!hit && hitsPlayer && DSegmentHits(shot.position, next, player.position, 10)) {
+            float plating = [_trade maxHullForShip:_trade.ledger.ship] / 100.f;
+            BOOL dead = [_trade damageHull:shot.damage / MAX(1.f, plating) onShip:_trade.ledger.ship];
+            [self cue:@"impact"];
+            hit = YES;
+            if (dead) { [self escapePod]; return; }
+        }
+        shot.position = next;
+        if (!hit && shot.life > 0) [live addObject:shot];
+    }
+    [_shots setArray:live];
 }
 
 - (void)step:(float)dt input:(DInput)input {
@@ -1124,6 +1450,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         if (input.market) [self cycleNav];
         [self stepFlight:dt input:input];
         [self stepCustoms:dt input:input];
+        [self stepCombat:dt input:input];
     }
     [self stepHeat:dt input:input];
     if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !InAperture(self.playerCraft.position))

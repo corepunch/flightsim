@@ -91,6 +91,7 @@
     if ([key isEqualToString:@"driftline.error.clean"]) return L10n(@"driftline.error.clean");
     if ([key isEqualToString:@"driftline.error.busy"]) return L10n(@"driftline.error.busy");
     if ([key isEqualToString:@"driftline.error.contract"]) return L10n(@"driftline.error.contract");
+    if ([key isEqualToString:@"driftline.error.sound"]) return L10n(@"driftline.error.sound");
     return L10n(key);
 }
 
@@ -106,16 +107,19 @@
     if ([type isEqualToString:@"smuggle"]) kind = L10n(@"driftline.contract.smuggle");
     else if ([type isEqualToString:@"courier"]) kind = L10n(@"driftline.contract.courier");
     else if ([type isEqualToString:@"patrol"]) kind = L10n(@"driftline.contract.patrol");
+    else if ([type isEqualToString:@"bounty"]) kind = L10n(@"driftline.contract.bounty");
     DStationDef *dest = [_world.trade stationNamed:job[@"to"]];
     NSString *where = dest ? L10nExpand(dest.name) : job[@"to"];
-    if ([type isEqualToString:@"patrol"]) {
+    if ([type isEqualToString:@"patrol"] || [type isEqualToString:@"bounty"]) {
         NSString *mark = job[@"waypoint"];
         if ([mark isEqualToString:@"relay"]) where = L10n(@"driftline.landmark.relay");
         else if ([mark isEqualToString:@"beacon"]) where = L10n(@"driftline.landmark.beacon");
         else where = L10n(@"driftline.landmark.gate");
     }
     NSString *good = @"";
-    if ([job[@"commodity"] length]) {
+    if ([type isEqualToString:@"bounty"] && [job[@"commodity"] length]) {
+        good = [NSString stringWithFormat:@"  %@", job[@"commodity"]];
+    } else if ([job[@"commodity"] length]) {
         DCommodity *item = [_world.trade commodityNamed:job[@"commodity"]];
         good = [NSString stringWithFormat:@"  %@ %dt", L10nExpand(item.name), [job[@"tonnes"] intValue]];
     }
@@ -155,11 +159,12 @@
     int load = [trade.ledger tonnageOnShip:trade.ledger.ship];
     int hold = [trade cargoCapacityForShip:trade.ledger.ship];
     _title.text = L10n(@"driftline.title");
-    _status.text = [NSString stringWithFormat:@"%@  %d CR   %@  %d / %d t   %@  %@",
+    _status.text = [NSString stringWithFormat:@"%@  %d CR   %@  %d / %d t   %@  %@   %@ %.0f/%.0f",
                     L10n(@"driftline.hud.credits"), trade.ledger.credits,
                     trade.ledger.ship, load, hold,
                     station ? L10nExpand(station.name) : L10n(@"driftline.hud.sector"),
-                    station ? [self economyName:station.economy] : @""];
+                    station ? [self economyName:station.economy] : @"",
+                    L10n(@"driftline.hull.label"), _world.hull, _world.maxHull];
     _prompt.text = [self localized:_world.prompt];
     _toast.text = [self localized:_world.toast];
     _toast.alpha = _world.toast.length ? MIN(1.f, MAX(0.15f, _world.toastAge / 0.35f)) : 0;
@@ -327,6 +332,12 @@
              index == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
              L10nExpand(upgrade.name), state];
         }];
+        int repair = [trade repairCostForShip:trade.ledger.ship];
+        NSUInteger repairIndex = trade.fleet.count + trade.upgrades.count;
+        [text appendFormat:@"%@ %@  %@\n",
+         repairIndex == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
+         L10n(@"driftline.yard.repair"),
+         repair > 0 ? [NSString stringWithFormat:@"%d CR", repair] : L10n(@"driftline.yard.sound")];
         [text appendString:L10n(@"driftline.yard.help")];
         _market.text = text;
         _market.hidden = NO;
@@ -368,18 +379,26 @@
         float x = simd_dot(delta, right) / 900.f * 50.f;
         float y = simd_dot(delta, forward) / 900.f * 50.f;
         SKShapeNode *blip = [SKShapeNode shapeNodeWithCircleOfRadius:body.station ? 3.4 : 2.2];
-        blip.fillColor = body.station ? [SKColor colorWithRed:0.35 green:0.9 blue:1 alpha:1]
+        blip.fillColor = body.pirate ? [SKColor colorWithRed:1 green:0.22 blue:0.18 alpha:1]
+            : body.canister ? [SKColor colorWithRed:1 green:0.82 blue:0.28 alpha:1]
+            : body.station ? [SKColor colorWithRed:0.35 green:0.9 blue:1 alpha:1]
             : body.traffic ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]
             : [SKColor colorWithWhite:0.8 alpha:1];
         blip.strokeColor = blip.fillColor;
         blip.position = CGPointMake(clampf(x, -50, 50), clampf(y, -50, 50));
         [_radarBlips addChild:blip];
-        if (listed < 5 && (body.station || body.traffic)) {
+        if (listed < 5 && (body.station || body.traffic || body.pirate || body.canister)) {
             NSString *label = body.callsign.length ? body.callsign : L10nExpand(body.name ?: body.identifier);
-            NSString *role = body.role.length ? L10nExpand(body.role) : @"";
+            NSString *role = body.pirate ? L10n(@"driftline.traffic.pirate")
+                : body.role.length ? L10nExpand(body.role) : @"";
             [text appendFormat:@"%@  %@  %.0fm\n", label, role, dist];
             listed++;
         }
+    }
+    DBody *target = _world.combatTarget;
+    if (target) {
+        [text appendFormat:@"%@  %@  %.0f/%.0f\n", L10n(@"driftline.hull.target"),
+         target.callsign ?: target.identifier, target.hull, target.maxHull];
     }
     _radar.text = text;
 }
