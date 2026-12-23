@@ -58,6 +58,8 @@ terminal shows the live rumor; lounge brokers give tips from the same
 market state, and hangar mechanics comment on hull, cargo and heat.
 Shipyards sell hull liveries that persist per ship. A Free Port respray
 also drops one or two wanted stars.
+H toggles a help, sector and career overlay on foot and in flight.
+Tab also toggles it on foot; in flight Tab stays boost. Esc closes the overlay.
 The ledger keeps credits, owned ships, fitted upgrades, cargo, heat, the
 active contract and career stats; boarding another owned hull transfers the
 active hold when it fits. Saves write `Application Support/Driftline/save.json`

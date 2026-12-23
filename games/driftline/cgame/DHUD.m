@@ -6,7 +6,8 @@
     SKLabelNode *_title, *_status, *_inspect, *_nav, *_prompt, *_toast, *_market, *_zone, *_radar;
     SKShapeNode *_pip, *_radarRing, *_mini, *_scanBack, *_scanFill;
     SKNode *_radarBlips, *_miniMarks;
-    SKLabelNode *_heat, *_scan, *_job;
+    SKLabelNode *_heat, *_scan, *_job, *_help, *_hint;
+    SKShapeNode *_helpBack;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world {
@@ -54,13 +55,26 @@
     _job = [self label:14];
     _job.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _job.numberOfLines = 3;
+    _help = [self label:13];
+    _help.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _help.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
+    _help.numberOfLines = 28;
+    _hint = [self label:13];
+    _hint.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _hint.fontColor = [SKColor colorWithWhite:0.78 alpha:1];
+    _helpBack = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(760, 520) cornerRadius:8];
+    _helpBack.fillColor = [SKColor colorWithWhite:0.04 alpha:0.88];
+    _helpBack.strokeColor = [SKColor colorWithRed:0.35 green:0.85 blue:1 alpha:0.7];
+    _helpBack.lineWidth = 1.5;
+    _help.hidden = YES;
+    _helpBack.hidden = YES;
     _scanBack = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(220, 12) cornerRadius:3];
     _scanBack.fillColor = [SKColor colorWithWhite:0.08 alpha:0.7];
     _scanBack.strokeColor = [SKColor colorWithRed:1 green:0.45 blue:0.2 alpha:0.9];
     _scanFill = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(4, 8) cornerRadius:2];
     _scanFill.fillColor = [SKColor colorWithRed:1 green:0.55 blue:0.18 alpha:0.95];
     _scanFill.strokeColor = _scanFill.fillColor;
-    for (SKNode *node in @[_title, _status, _inspect, _nav, _prompt, _toast, _market, _zone, _radar, _pip, _radarRing, _mini, _heat, _scan, _job, _scanBack, _scanFill])
+    for (SKNode *node in @[_title, _status, _inspect, _nav, _prompt, _toast, _market, _zone, _radar, _pip, _radarRing, _mini, _heat, _scan, _job, _scanBack, _scanFill, _helpBack, _help, _hint])
         [self addChild:node];
     return self;
 }
@@ -162,6 +176,9 @@
     _scan.position = CGPointMake(size.width * 0.5, 92);
     _scanBack.position = CGPointMake(size.width * 0.5, 74);
     _scanFill.position = CGPointMake(size.width * 0.5 - 108, 74);
+    _hint.position = CGPointMake(28, 22);
+    _helpBack.position = CGPointMake(size.width * 0.5, size.height * 0.5);
+    _help.position = CGPointMake(size.width * 0.5 - 360, size.height * 0.5 + 240);
     DTrade *trade = _world.trade;
     NSString *stationId = _world.dockedStation ?: ((_world.activity == DOnFoot) ? @"drift" : nil);
     DStationDef *station = stationId ? [trade stationNamed:stationId] : nil;
@@ -187,7 +204,9 @@
     _heat.fontColor = _world.heat >= 3 ? [SKColor colorWithRed:1 green:0.35 blue:0.28 alpha:1]
         : _world.heat > 0 ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]
         : [SKColor colorWithWhite:0.75 alpha:1];
-    _heat.hidden = _world.marketOpen || _world.shipyardOpen || _world.contractsOpen;
+    _heat.hidden = _world.marketOpen || _world.shipyardOpen || _world.contractsOpen || _world.helpOpen;
+    _hint.text = L10n(@"driftline.hud.help");
+    _hint.hidden = _world.helpOpen;
     NSDictionary *job = trade.activeContract;
     if (job) {
         _job.text = [NSString stringWithFormat:@"%@\n%@  %.0fs  %d CR%@",
@@ -210,12 +229,12 @@
     }
 
     BOOL onFoot = _world.activity == DOnFoot;
-    _zone.hidden = !onFoot || _world.marketOpen || _world.shipyardOpen || _world.contractsOpen;
+    _zone.hidden = !onFoot || _world.marketOpen || _world.shipyardOpen || _world.contractsOpen || _world.helpOpen;
     _zone.text = onFoot ? [self localized:_world.zoneName] : @"";
     _mini.hidden = _zone.hidden;
-    _radarRing.hidden = onFoot;
-    _radar.hidden = onFoot;
-    _pip.hidden = onFoot;
+    _radarRing.hidden = onFoot || _world.helpOpen;
+    _radar.hidden = onFoot || _world.helpOpen;
+    _pip.hidden = onFoot || _world.helpOpen;
     if (onFoot) [self refreshMini];
     else [self refreshRadar];
 
@@ -392,6 +411,58 @@
     } else {
         _market.hidden = YES;
     }
+    [self refreshHelp];
+}
+
+- (NSString *)eventTitle:(NSString *)key {
+    if ([key isEqualToString:@"driftline.event.oreboom"]) return L10n(@"driftline.event.oreboom");
+    if ([key isEqualToString:@"driftline.event.medshortage"]) return L10n(@"driftline.event.medshortage");
+    if ([key isEqualToString:@"driftline.event.fuelcrunch"]) return L10n(@"driftline.event.fuelcrunch");
+    if ([key isEqualToString:@"driftline.event.smugglerrun"]) return L10n(@"driftline.event.smugglerrun");
+    return L10n(@"driftline.event.techexpo");
+}
+
+- (void)refreshHelp {
+    _helpBack.hidden = !_world.helpOpen;
+    _help.hidden = !_world.helpOpen;
+    if (!_world.helpOpen) return;
+    DTrade *trade = _world.trade;
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@\n%@\n%@\n%@\n\n%@\n",
+                             L10n(@"driftline.help.title"),
+                             L10n(@"driftline.help.foot"),
+                             L10n(@"driftline.help.flight"),
+                             L10n(@"driftline.help.menus"),
+                             L10n(@"driftline.help.sector")];
+    NSDictionary *event = [trade activeEvent];
+    simd_float3 origin = _world.cameraFocus;
+    for (DStationDef *station in trade.stations) {
+        float dist = simd_distance(origin, station.position);
+        NSString *law = [trade lawfulStation:station.identifier] ? L10n(@"driftline.help.lawful") : L10n(@"driftline.help.open");
+        NSString *rumor = [event[@"station"] isEqualToString:station.identifier] ? [self eventTitle:event[@"name"]] : L10n(@"driftline.help.quiet");
+        [text appendFormat:@"%@  %@  %@  %.0fm\n%@\n",
+         L10nExpand(station.name), [self economyName:station.economy], law, dist, rumor];
+    }
+    NSMutableArray *fits = [NSMutableArray array];
+    for (DUpgrade *upgrade in trade.upgrades) {
+        if ([trade hasUpgrade:upgrade.identifier onShip:trade.ledger.ship]) [fits addObject:L10nExpand(upgrade.name)];
+    }
+    [text appendFormat:@"\n%@\n%@  %d CR   %@  %@   %@  %.0f/%.0f\n%@  %@\n%@  %lu   %@  %d   %@  %d\n%@  %d   %@  %d   %@  %d\n%@  %d   %@  %d\n%@",
+     L10n(@"driftline.help.career"),
+     L10n(@"driftline.hud.credits"), trade.ledger.credits,
+     L10n(@"driftline.help.ship"), trade.ledger.ship,
+     L10n(@"driftline.hull.label"), _world.hull, _world.maxHull,
+     L10n(@"driftline.help.livery"), [self liveryTitle:[trade liveryForShip:trade.ledger.ship]],
+     L10n(@"driftline.help.fleet"), (unsigned long)trade.ledger.owned.count,
+     L10n(@"driftline.help.trades"), trade.trades,
+     L10n(@"driftline.help.profit"), trade.profit,
+     L10n(@"driftline.help.contracts"), trade.contractsDone,
+     L10n(@"driftline.help.pirates"), trade.piratesDestroyed,
+     L10n(@"driftline.help.bounties"), trade.bountiesClaimed,
+     L10n(@"driftline.heat.label"), trade.heat,
+     L10n(@"driftline.help.bounty"), trade.bounty,
+     fits.count ? [fits componentsJoinedByString:@", "] : L10n(@"driftline.help.stock")];
+    _help.text = text;
+    _market.hidden = YES;
 }
 
 - (void)refreshRadar {

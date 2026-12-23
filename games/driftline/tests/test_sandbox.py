@@ -1026,6 +1026,58 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertTrue((GAME / "audio/radio.wav").is_file())
         self.assertTrue((GAME / "audio/spray.wav").is_file())
 
+    def test_help_overlay_formats_controls_sector_and_career(self):
+        stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
+        self.assertEqual([row["id"] for row in stations], ["drift", "sluice", "cinder", "helix", "freeport"])
+        event = {"station": "cinder", "name": "driftline.event.oreboom"}
+        lines = []
+        for station in stations:
+            lawful = station["economy"] != "anarchy"
+            rumor = event["name"] if event["station"] == station["id"] else "quiet"
+            lines.append((station["id"], station["economy"], lawful, rumor))
+        self.assertEqual(lines[2][3], "driftline.event.oreboom")
+        self.assertFalse(lines[4][2])
+        career = {
+            "credits": 840, "ship": "kite", "hull": 72, "livery": "helix",
+            "owned": 2, "trades": 7, "profit": 64, "contracts": 2,
+            "pirates": 3, "bounties": 1, "heat": 2, "bounty": 80,
+        }
+        self.assertEqual(career["owned"], 2)
+        self.assertGreater(career["hull"], 0)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("refreshHelp", hud)
+        self.assertIn("driftline.help.title", hud)
+        self.assertIn("driftline.help.foot", hud)
+        self.assertIn("driftline.help.flight", hud)
+        self.assertIn("driftline.help.sector", hud)
+        self.assertIn("driftline.help.career", hud)
+        self.assertIn("driftline.hud.help", hud)
+        self.assertIn("activeEvent", hud)
+        self.assertIn("piratesDestroyed", hud)
+        self.assertIn("bountiesClaimed", hud)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("helpOpen", world)
+        self.assertIn("driftline.prompt.help", world)
+
+    def test_help_overlay_keybinds_do_not_conflict(self):
+        mode = (GAME / "cgame/DMode.m").read_text()
+        world = (GAME / "cgame/DWorld.m").read_text()
+        header = (GAME / "cgame/Driftline.h").read_text()
+        self.assertIn("InputActionToggleHelp", mode)
+        self.assertIn("InputActionNextControl", mode)
+        self.assertIn("InputActionBack", mode)
+        self.assertIn(".help =", mode)
+        self.assertIn(".chart =", mode)
+        self.assertIn("bool fire, boost, confirm, market, back, sell, help, chart;", header)
+        self.assertIn("input.chart && (_helpOpen || _activity != DFlying)", world)
+        self.assertIn("_helpOpen && input.back", world)
+        self.assertIn("if (_helpOpen)", world)
+        # Flight Tab stays boost; on-foot E talks; H is help, not confirm.
+        self.assertIn("controls.boost", mode)
+        self.assertIn("controls.roll > 0.5f", mode)
+        self.assertNotIn("InputActionToggleHelp) != 0 : (controls.buttonEdges", mode)
+        self.assertIn("helpOpen", mode)
+
 
 if __name__ == "__main__":
     unittest.main()

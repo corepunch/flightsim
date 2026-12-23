@@ -189,6 +189,27 @@
     "driftline.livery.raider": "Crimson Raider",
     "driftline.toast.painted": "Hull resprayed.",
     "driftline.toast.sprayed": "Fresh paint. Free Port knocked the heat down.",
-    "driftline.error.painted": "That livery is already on the hull."
+    "driftline.error.painted": "That livery is already on the hull.",
+    "driftline.hud.help": "H: HELP / SECTOR",
+    "driftline.prompt.help": "Help open. H, Tab, or Esc closes.",
+    "driftline.help.title": "HELP / SECTOR",
+    "driftline.help.foot": "On foot: WASD move, mouse look, E or Return interact/talk, board, helm, terminals.",
+    "driftline.help.flight": "Flight: W/S throttle, mouse pitch/yaw, A/D roll, Shift/Tab boost, Space cannons, T nav, Return dock, G jettison, Return bribe.",
+    "driftline.help.menus": "Menus: arrows or W/S select, Return confirm, G sell/cancel, T or Esc close. H toggles this overlay.",
+    "driftline.help.sector": "Five-station sector",
+    "driftline.help.lawful": "lawful / contraband scans",
+    "driftline.help.open": "open port",
+    "driftline.help.quiet": "No local market event.",
+    "driftline.help.career": "Career and fleet",
+    "driftline.help.ship": "Ship",
+    "driftline.help.livery": "Livery",
+    "driftline.help.fleet": "Owned hulls",
+    "driftline.help.trades": "Trades",
+    "driftline.help.profit": "Profit",
+    "driftline.help.contracts": "Contracts",
+    "driftline.help.pirates": "Pirates",
+    "driftline.help.bounties": "Bounties",
+    "driftline.help.bounty": "BOUNTY",
+    "driftline.help.stock": "stock fit"
   }
 }

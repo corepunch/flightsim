@@ -561,6 +561,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (void)refreshPrompt {
+    if (_helpOpen) { _prompt = @"driftline.prompt.help"; return; }
     if (_marketOpen) { _prompt = @"driftline.prompt.market"; return; }
     if (_shipyardOpen) { _prompt = @"driftline.prompt.shipyard"; return; }
     if (_contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
@@ -1563,6 +1564,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     }
     if (expiring) [self note:@"driftline.toast.expired"];
     [self markContractProgress];
+    BOOL chartToggle = input.chart && (_helpOpen || _activity != DFlying);
+    if (input.help || chartToggle) _helpOpen = !_helpOpen;
+    else if (_helpOpen && input.back) _helpOpen = NO;
+    if (_helpOpen) {
+        [self refreshPrompt];
+        return;
+    }
     if (_marketOpen) [self stepMarket:input];
     else if (_shipyardOpen) [self stepShipyard:input];
     else if (_contractsOpen) [self stepContracts:input];
@@ -1633,7 +1641,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _lastDock = @"drift";
     _dockedStation = @"drift";
     _activity = DOnFoot;
-    _marketOpen = _shipyardOpen = _contractsOpen = NO;
+    _marketOpen = _shipyardOpen = _contractsOpen = _helpOpen = NO;
     [_craft removeAllObjects];
     [self spawnCraft];
     [self enterInterior:@"drift" spawn:@"start"];

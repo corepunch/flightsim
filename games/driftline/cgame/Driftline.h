@@ -13,13 +13,14 @@ typedef struct {
     simd_float2 move, look;
     simd_float2 lookDelta;
     float throttle, pitch, yaw, roll;
-    bool fire, boost, confirm, market, back, sell;
+    bool fire, boost, confirm, market, back, sell, help, chart;
 } DInput;
 
 static inline DInput DConsumeInput(DInput *pending) {
     DInput step = *pending;
     pending->lookDelta = 0;
     pending->confirm = pending->market = pending->back = pending->sell = false;
+    pending->help = pending->chart = false;
     return step;
 }
 
@@ -77,6 +78,7 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic) BOOL marketOpen;
 @property (nonatomic) BOOL shipyardOpen;
 @property (nonatomic) BOOL contractsOpen;
+@property (nonatomic) BOOL helpOpen;
 @property (nonatomic) NSInteger marketIndex;
 @property (nonatomic) NSInteger shipyardIndex;
 @property (nonatomic) NSInteger contractIndex;

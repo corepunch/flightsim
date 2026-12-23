@@ -56,7 +56,7 @@
     if (!_world) return;
     BOOL keyboard = !controls.controllerAvailable;
     simd_float2 move = {controls.leftX, controls.leftY};
-    if (_world.marketOpen || _world.shipyardOpen || _world.contractsOpen) {
+    if (_world.marketOpen || _world.shipyardOpen || _world.contractsOpen || _world.helpOpen) {
         if (actions & InputActionUp) move.y = 1;
         if (actions & InputActionDown) move.y = -1;
     }
@@ -79,6 +79,8 @@
         .market = keyboard ? (actions & InputActionTarget) != 0 : (controls.buttonEdges & InputButtonEdgeY) != 0,
         .back = (actions & InputActionBack) != 0 || (!keyboard && (controls.buttonEdges & InputButtonEdgeB) != 0),
         .sell = keyboard ? (actions & InputActionSecondary) != 0 : (controls.buttonEdges & InputButtonEdgeX) != 0,
+        .help = (actions & InputActionToggleHelp) != 0,
+        .chart = keyboard && (actions & InputActionNextControl) != 0,
     };
     if (_world.activity == DOnFoot && keyboard) {
         BOOL talk = controls.roll > 0.5f;
