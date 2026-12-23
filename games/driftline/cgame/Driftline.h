@@ -143,6 +143,7 @@ FOUNDATION_EXPORT BOOL DSegmentHits(simd_float3 p0, simd_float3 p1, simd_float3 
 FOUNDATION_EXPORT BOOL DCanScoop(float distance, float speed);
 FOUNDATION_EXPORT int DRepairCost(float hull, float maxHull);
 FOUNDATION_EXPORT int DRescueFee(int credits);
+FOUNDATION_EXPORT float DRockImpactDamage(float speed);
 
 // MARK: - Presentation
 

@@ -162,6 +162,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     SandboxFollowCamera _follow;
     BOOL _followReady;
     NSInteger _cargoRevision;
+    float _distressPulse;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -426,6 +427,22 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
                                    offset:simd_make_float3(6, 1.2f, 0)]];
         [node addChildNode:[self navLight:[SKColor colorWithRed:0.35 green:0.85 blue:1 alpha:1]
                                    offset:simd_make_float3(0, 0.4f, 10)]];
+    } else if ([body.identifier isEqualToString:@"wreck"]) {
+        SCNNode *glow = [self navLight:[SKColor colorWithRed:1 green:0.62 blue:0.18 alpha:1]
+                                offset:simd_make_float3(0, 10, 0)];
+        glow.name = @"distress";
+        glow.geometry = [SCNSphere sphereWithRadius:4.2];
+        glow.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+        glow.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:0.62 blue:0.18 alpha:1];
+        glow.geometry.firstMaterial.emission.contents = [SKColor colorWithRed:1 green:0.55 blue:0.12 alpha:1];
+        [node addChildNode:glow];
+        SCNNode *lamp = [SCNNode node];
+        lamp.name = @"distress-lamp";
+        lamp.light = [SCNLight light];
+        lamp.light.type = SCNLightTypeOmni;
+        lamp.light.intensity = 1600;
+        lamp.light.color = [SKColor colorWithRed:1 green:0.58 blue:0.16 alpha:1];
+        [node addChildNode:lamp];
     } else if (body.beacon) {
         SCNNode *glow = [self navLight:[SKColor colorWithRed:0.25 green:0.95 blue:1 alpha:1]
                                 offset:simd_make_float3(0, 4, 0)];
@@ -495,6 +512,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
 }
 
 - (void)sync:(float)dt {
+    _distressPulse += dt;
     NSUInteger i = 0;
     BOOL onFoot = _world.activity == DOnFoot;
     BOOL hangarView = _world.hangarVisible;
@@ -557,19 +575,30 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
                 ? [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:3.2 height:2.4 length:3.2 chamferRadius:0.2]]
                 : [self capital:body];
             if (body.canister) {
+                BOOL rare = [body.identifier hasPrefix:@"salvage"];
+                SKColor *glow = rare ? [SKColor colorWithRed:0.35 green:0.95 blue:0.85 alpha:1]
+                    : [SKColor colorWithRed:1 green:0.82 blue:0.28 alpha:1];
                 node.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
-                node.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:0.82 blue:0.28 alpha:1];
-                node.geometry.firstMaterial.emission.contents = [SKColor colorWithRed:1 green:0.7 blue:0.2 alpha:1];
+                node.geometry.firstMaterial.diffuse.contents = glow;
+                node.geometry.firstMaterial.emission.contents = glow;
             }
             [_parent addChildNode:node];
             _bodies[body.identifier] = node;
         }
         node.simdPosition = body.position;
         node.hidden = (body.pirate && body.hull <= 0)
-            || ([body.identifier hasPrefix:@"can"] && (!body.canister || body.position.y < -1000))
+            || (([body.identifier hasPrefix:@"can"] || [body.identifier hasPrefix:@"salvage"])
+                && (!body.canister || body.position.y < -1000))
             || ([body.identifier isEqualToString:@"drift"] && hangarView);
         if (simd_length_squared(body.velocity) > 1)
             node.simdOrientation = LookRotation(simd_normalize(body.velocity), simd_make_float3(0, 1, 0));
+        if ([body.identifier isEqualToString:@"wreck"]) {
+            float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf(_distressPulse * 4.2f));
+            SCNNode *glow = [node childNodeWithName:@"distress" recursively:NO];
+            glow.opacity = pulse;
+            SCNNode *lamp = [node childNodeWithName:@"distress-lamp" recursively:NO];
+            lamp.light.intensity = 900 + 1100 * pulse;
+        }
     }
     NSArray<DShot *> *shots = _world.shots;
     while (_shotNodes.count < shots.count) {

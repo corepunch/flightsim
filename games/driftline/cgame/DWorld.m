@@ -60,6 +60,11 @@ int DRescueFee(int credits) {
     return MIN(MAX(0, credits), MAX(40, credits / 10));
 }
 
+float DRockImpactDamage(float speed) {
+    if (speed <= 36.f) return 0;
+    return (speed - 36.f) * 0.42f;
+}
+
 const float DCustomsScanRange = 180.f;
 const float DCustomsScanSeconds = 4.5f;
 
@@ -96,6 +101,7 @@ NSString *DCueForToast(NSString *toast) {
     if ([toast containsString:@"event."] || [toast containsString:@"oreboom"] || [toast containsString:@"shortage"]
         || [toast containsString:@"crunch"] || [toast containsString:@"smuggler"] || [toast containsString:@"expo"]) return @"radio";
     if ([toast containsString:@"painted"] || [toast containsString:@"sprayed"]) return @"spray";
+    if ([toast containsString:@"rock"] || [toast containsString:@"lurkers"]) return @"impact";
     return nil;
 }
 
@@ -321,10 +327,22 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
                  name:station.name position:station.position radius:radius station:YES];
     }
     for (NSDictionary *row in JSONArray(DSector(), @"landmarks")) {
-        [self addBody:JSONString(row, @"id") asset:JSONString(row, @"asset") style:JSONString(row, @"style") ?: @"concord"
-                 name:JSONString(row, @"name") position:JSONVec3(row, @"pos", simd_make_float3(0, 0, 0))
-               radius:[JSONString(row, @"asset") isEqualToString:@"JumpGate"] ? 80 : 28 station:NO];
+        NSString *identifier = JSONString(row, @"id");
+        float radius = [JSONString(row, @"asset") isEqualToString:@"JumpGate"] ? 80 : 28;
+        if ([identifier isEqualToString:@"belt"]) radius = 0;
+        if ([identifier isEqualToString:@"wreck"]) radius = 42;
+        DBody *mark = [self addBody:identifier asset:JSONString(row, @"asset") style:JSONString(row, @"style") ?: @"concord"
+                               name:JSONString(row, @"name") position:JSONVec3(row, @"pos", simd_make_float3(0, 0, 0))
+                             radius:radius station:NO];
+        if ([identifier isEqualToString:@"wreck"]) {
+            mark.role = @"{#driftline.landmark.wreck}";
+            mark.callsign = @"DERELICT";
+        } else if ([identifier isEqualToString:@"belt"]) {
+            mark.role = @"{#driftline.landmark.belt}";
+            mark.callsign = @"CINDER DRIFT";
+        }
     }
+    [self refreshSalvage];
     NSDictionary *field = JSONObject(DSector(), @"asteroids");
     simd_float3 center = JSONVec3(field, @"center", simd_make_float3(-800, -40, -1600));
     float radius = JSONFloat(field, @"radius", 520);
@@ -459,7 +477,12 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (NSArray<DBody *> *)navBodies {
-    return [self navStations];
+    NSMutableArray *list = [[self navStations] mutableCopy];
+    for (NSString *identifier in @[@"belt", @"wreck"]) {
+        DBody *body = [self bodyNamed:identifier];
+        if (body) [list addObject:body];
+    }
+    return list;
 }
 
 - (DBody *)navTarget {
@@ -482,7 +505,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         if (body.beacon) continue;
         if ([body.identifier hasPrefix:@"rock"]) continue;
         if (body.pirate && body.hull <= 0) continue;
-        if ([body.identifier hasPrefix:@"can"] && (!body.canister || body.position.y < -1000)) continue;
+        if (([body.identifier hasPrefix:@"can"] || [body.identifier hasPrefix:@"salvage"])
+            && (!body.canister || body.position.y < -1000)) continue;
         if (simd_distance(body.position, origin) > 900) continue;
         [list addObject:body];
     }
@@ -710,6 +734,10 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         [self say:L10n(@"driftline.rumor.pirates") cue:@"radio"];
         return;
     }
+    if ([station isEqualToString:@"cinder"] || [station isEqualToString:@"freeport"]) {
+        [self say:L10n(@"driftline.rumor.wreck") cue:@"radio"];
+        return;
+    }
     if ([kind isEqualToString:@"event"]) {
         DStationDef *mark = [_trade stationNamed:intel[@"station"]];
         DCommodity *good = [_trade commodityNamed:intel[@"commodity"]];
@@ -813,6 +841,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     [self note:@"driftline.toast.landed"];
     _settle = 0.45f;
     _lastDock = @"drift";
+    [self refreshSalvage];
     [self save];
 }
 
@@ -829,6 +858,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     [self note:@"driftline.toast.docked"];
     _settle = 0.45f;
     _lastDock = station.identifier;
+    [self refreshSalvage];
     [self save];
 }
 
@@ -1052,7 +1082,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (void)cycleNav {
-    NSArray *marks = [self navStations];
+    NSArray *marks = [self navBodies];
     if (marks.count) _navIndex = (_navIndex + 1) % (NSInteger)marks.count;
 }
 
@@ -1066,6 +1096,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         return;
     }
     for (DBody *body in _bodies) {
+        if (body.radius <= 0 || body.canister) continue;
         float limit = body.radius + 6;
         if (body.station && [body.identifier isEqualToString:@"drift"]) {
             // The hangar sits in the station ring; keep a launch corridor into open space.
@@ -1077,9 +1108,19 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         if (dist < limit && dist > 0.01f) {
             craft.position = body.position + delta / dist * limit;
             ShipMoveState bounced = craft.move;
+            float speed = simd_length(bounced.velocity);
             bounced.origin = craft.position;
             bounced.velocity *= -0.2f;
             craft.move = bounced;
+            if ([body.identifier hasPrefix:@"rock"] || [body.style isEqualToString:@"rock"]) {
+                float hit = DRockImpactDamage(speed);
+                if (hit > 0 && craft == self.playerCraft) {
+                    BOOL dead = [_trade damageHull:hit onShip:_trade.ledger.ship];
+                    [self cue:@"impact"];
+                    [self note:@"driftline.toast.rock"];
+                    if (dead) [self escapePod];
+                }
+            }
         }
     }
 }
@@ -1345,6 +1386,42 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     }
 }
 
+- (void)refreshSalvage {
+    DBody *wreck = [self bodyNamed:@"wreck"];
+    if (!wreck) return;
+    NSArray *rows = JSONArray(JSONObject(DSector(), @"salvage"), @"canisters");
+    for (NSUInteger i = 0; i < rows.count; i++) {
+        NSDictionary *row = rows[i];
+        NSString *identifier = [NSString stringWithFormat:@"salvage%lu", (unsigned long)i];
+        simd_float3 offset = JSONVec3(row, @"offset", simd_make_float3(8, 4, 0));
+        DBody *can = [self bodyNamed:identifier];
+        if (!can) {
+            can = [self addCombatBody:identifier asset:@"NavBuoy" style:@"civil"
+                                 name:JSONString(row, @"commodity") position:wreck.position + offset];
+        }
+        can.canister = YES;
+        can.commodity = JSONString(row, @"commodity") ?: @"alloys";
+        can.tonnes = MAX(1, JSONInt(row, @"tonnes", 1));
+        can.radius = 8;
+        can.position = wreck.position + offset;
+        can.fireCool = 0;
+    }
+}
+
+- (void)maybeLurkers {
+    if (_activity != DFlying) return;
+    DBody *wreck = [self bodyNamed:@"wreck"];
+    if (!wreck || simd_distance(self.playerCraft.position, wreck.position) > 720.f) return;
+    int live = 0;
+    for (DBody *body in _bodies) {
+        if (body.pirate && body.hull > 0 && [body.callsign hasPrefix:@"LURK"]) live++;
+    }
+    if (live > 0) return;
+    [self spawnPirateAt:wreck.position + simd_make_float3(70, 16, -40) callsign:@"LURK-1"];
+    [self spawnPirateAt:wreck.position + simd_make_float3(-55, -10, 60) callsign:@"LURK-3"];
+    [self note:@"driftline.toast.lurkers"];
+}
+
 - (void)spawnBountyTarget {
     NSString *callsign = _trade.activeContract[@"commodity"] ?: @"RAIDER-13";
     for (DBody *body in _bodies) if ([body.callsign isEqualToString:callsign] && body.pirate) return;
@@ -1358,7 +1435,9 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     if (_activity != DFlying || _ambushCool > 0) return;
     if (InsideHangar(self.playerCraft.position) || InAperture(self.playerCraft.position)) return;
     int live = 0;
-    for (DBody *body in _bodies) if (body.pirate && body.hull > 0) live++;
+    for (DBody *body in _bodies) {
+        if (body.pirate && body.hull > 0 && ![body.callsign hasPrefix:@"LURK"]) live++;
+    }
     if (live > 0) return;
     simd_float3 p = self.playerCraft.position;
     BOOL outer = NO;
@@ -1450,6 +1529,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         return;
     }
     [self maybeAmbush];
+    [self maybeLurkers];
     DCraft *player = self.playerCraft;
     if (InsideHangar(player.position) || InAperture(player.position)) {
         [_shots removeAllObjects];

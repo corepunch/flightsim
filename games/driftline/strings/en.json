@@ -210,6 +210,11 @@
     "driftline.help.pirates": "Pirates",
     "driftline.help.bounties": "Bounties",
     "driftline.help.bounty": "BOUNTY",
-    "driftline.help.stock": "stock fit"
+    "driftline.help.stock": "stock fit",
+    "driftline.landmark.belt": "Cinder Drift",
+    "driftline.landmark.wreck": "Derelict Wreck",
+    "driftline.rumor.wreck": "Cinder Drift has a dead freighter. Salvage cans, and lurkers.",
+    "driftline.toast.rock": "Asteroid strike. Hull damaged.",
+    "driftline.toast.lurkers": "Pirate lurkers on the wreck. Guns free."
   }
 }

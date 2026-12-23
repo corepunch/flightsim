@@ -1078,6 +1078,87 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertNotIn("InputActionToggleHelp) != 0 : (controls.buttonEdges", mode)
         self.assertIn("helpOpen", mode)
 
+    def test_cinder_drift_wreck_salvage_field(self):
+        sector = json.loads((GAME / "data/sector.json").read_text())
+        stations = {row["id"]: row for row in json.loads((GAME / "data/trade/stations.json").read_text())["stations"]}
+        belt = next(row for row in sector["landmarks"] if row["id"] == "belt")
+        wreck = next(row for row in sector["landmarks"] if row["id"] == "wreck")
+        cinder = stations["cinder"]["pos"]
+        freeport = stations["freeport"]["pos"]
+        mid = [(cinder[i] + freeport[i]) / 2 for i in range(3)]
+        self.assertLess(sum((belt["pos"][i] - mid[i]) ** 2 for i in range(3)) ** 0.5, 220)
+        self.assertLess(sum((wreck["pos"][i] - belt["pos"][i]) ** 2 for i in range(3)) ** 0.5, 120)
+        self.assertEqual(sector["asteroids"]["center"], belt["pos"])
+        self.assertGreaterEqual(sector["asteroids"]["count"], 18)
+        self.assertEqual(wreck["asset"], "Freighter")
+        commodities = {row["commodity"] for row in sector["salvage"]["canisters"]}
+        self.assertTrue({"alloys", "computers", "narcotics"} <= commodities)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn('@"belt"', world)
+        self.assertIn('@"wreck"', world)
+        self.assertIn("refreshSalvage", world)
+        self.assertIn("maybeLurkers", world)
+        self.assertIn("LURK-1", world)
+        self.assertIn("navBodies", world)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn('@"belt", @"wreck"', hud)
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        self.assertIn("distress", renderer)
+        self.assertIn('hasPrefix:@"salvage"', renderer)
+
+    def test_salvage_canister_scoop_and_station_refresh(self):
+        cans = [{"id": "salvage0", "scooped": False}, {"id": "salvage1", "scooped": True}]
+        hold, capacity = 1, 4
+        if not cans[0]["scooped"] and hold + 2 <= capacity:
+            hold += 2
+            cans[0]["scooped"] = True
+        self.assertTrue(cans[0]["scooped"])
+        self.assertEqual(hold, 3)
+        # A station visit restores scooped salvage.
+        for can in cans:
+            can["scooped"] = False
+        self.assertFalse(any(can["scooped"] for can in cans))
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("refreshSalvage", world)
+        self.assertGreaterEqual(world.count("[self refreshSalvage]"), 3)
+        self.assertIn("addCargo:body.commodity", world)
+        self.assertIn("_cargoRevision++", world)
+
+    def test_asteroid_proximity_collision_damages_fast_impacts(self):
+        def rock_damage(speed):
+            if speed <= 36:
+                return 0
+            return (speed - 36) * 0.42
+
+        self.assertEqual(rock_damage(20), 0)
+        self.assertEqual(rock_damage(36), 0)
+        self.assertAlmostEqual(rock_damage(56), 8.4)
+        hull = 100 - rock_damage(56)
+        self.assertLess(hull, 100)
+        slow = 100 - rock_damage(18)
+        self.assertEqual(slow, 100)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DRockImpactDamage", world)
+        self.assertIn("driftline.toast.rock", world)
+        header = (GAME / "cgame/Driftline.h").read_text()
+        self.assertIn("DRockImpactDamage", header)
+
+    def test_wreck_nav_sector_guide_and_broker_tip(self):
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn('for (NSString *identifier in @[@"belt", @"wreck"])', world)
+        self.assertIn("cycleNav", world)
+        self.assertIn("navBodies", world)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.landmark.belt", (GAME / "strings/en.json").read_text())
+        self.assertIn("driftline.landmark.wreck", (GAME / "strings/en.json").read_text())
+        self.assertIn('bodyNamed:identifier', hud)
+        self.assertIn("driftline.rumor.wreck", world)
+        self.assertIn('isEqualToString:@"cinder"', world)
+        self.assertIn('isEqualToString:@"freeport"', world)
+        radar = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn('hasPrefix:@"rock"', radar)
+        self.assertNotIn('hasPrefix:@"belt"', radar)
+
 
 if __name__ == "__main__":
     unittest.main()

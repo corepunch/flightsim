@@ -9,9 +9,19 @@
   "landmarks": [
     {"id": "relay", "asset": "CommRelay", "style": "concord", "name": "{#driftline.landmark.relay}", "pos": [420, 80, -980]},
     {"id": "beacon", "asset": "NavBuoy", "style": "concord", "name": "{#driftline.landmark.beacon}", "pos": [180, 20, -420]},
-    {"id": "gate", "asset": "JumpGate", "style": "concord", "name": "{#driftline.landmark.gate}", "pos": [0, 0, -3600]}
+    {"id": "gate", "asset": "JumpGate", "style": "concord", "name": "{#driftline.landmark.gate}", "pos": [0, 0, -3600]},
+    {"id": "belt", "asset": "AsteroidB", "style": "rock", "name": "{#driftline.landmark.belt}", "pos": [-1650, -10, -1850]},
+    {"id": "wreck", "asset": "Freighter", "style": "civil", "name": "{#driftline.landmark.wreck}", "pos": [-1580, 8, -1920]}
   ],
-  "asteroids": {"center": [-800, -40, -1600], "radius": 520, "count": 18, "seed": 9},
+  "asteroids": {"center": [-1650, -10, -1850], "radius": 280, "count": 22, "seed": 19},
+  "salvage": {
+    "wreck": "wreck",
+    "canisters": [
+      {"commodity": "alloys", "tonnes": 2, "offset": [18, 6, -12]},
+      {"commodity": "computers", "tonnes": 1, "offset": [-14, -4, 16]},
+      {"commodity": "narcotics", "tonnes": 1, "offset": [8, 10, 22]}
+    ]
+  },
   "corridors": [
     {"station": "drift", "entry": [0, 10, -240], "gate": [0, 6, -58], "radius": 28},
     {"station": "sluice", "entry": [1650, 52, -1920], "gate": [1650, 44, -2028], "radius": 22},

@@ -58,7 +58,7 @@
     _help = [self label:13];
     _help.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _help.verticalAlignmentMode = SKLabelVerticalAlignmentModeTop;
-    _help.numberOfLines = 28;
+    _help.numberOfLines = 32;
     _hint = [self label:13];
     _hint.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     _hint.fontColor = [SKColor colorWithWhite:0.78 alpha:1];
@@ -441,6 +441,11 @@
         NSString *rumor = [event[@"station"] isEqualToString:station.identifier] ? [self eventTitle:event[@"name"]] : L10n(@"driftline.help.quiet");
         [text appendFormat:@"%@  %@  %@  %.0fm\n%@\n",
          L10nExpand(station.name), [self economyName:station.economy], law, dist, rumor];
+    }
+    for (NSString *identifier in @[@"belt", @"wreck"]) {
+        DBody *mark = [_world bodyNamed:identifier];
+        if (!mark) continue;
+        [text appendFormat:@"%@  %.0fm\n", L10nExpand(mark.name), simd_distance(origin, mark.position)];
     }
     NSMutableArray *fits = [NSMutableArray array];
     for (DUpgrade *upgrade in trade.upgrades) {
