@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
     HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -49,7 +49,7 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall -Isources/skeletal -Isources/common -Isources/shared -Isources/world -Isources/render -Iplugins/sandbox -Iplugins/locomotion $(if $(filter %/CityProfile.m,$<),-O2) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc -O1,$(build)/toolchain))

@@ -19,9 +19,11 @@ deck. Other stations use their own dock interiors after a slow approach.
 T cycles nav targets in flight.
 
 [DWorld](cgame/DWorld.m) owns actors, parked craft, sector bodies and the
-docked market. Walking uses `corepunch.bsp` swept-box traces against the
-active interior. [DPeople](cgame/DPeople.m) loads the recolored Harbor wardrobe
-rigs in [data/people](data/people). [DRenderer](cgame/DRenderer.m) draws the
+docked market. Walking uses [sandbox](../../plugins/sandbox/Sandbox.h) hull
+slides against `corepunch.bsp` traces, and the follow camera blends from
+on-foot framing into ship flight. [DPeople](cgame/DPeople.m) loads the
+recolored Harbor wardrobe rigs in [data/people](data/people) and poses them
+with the shared gait helper. [DRenderer](cgame/DRenderer.m) draws the
 BSP shell, separate prop meshes, ships, capitals and crew. [DHUD](cgame/DHUD.m)
 shows credits, cargo and the market list.
 

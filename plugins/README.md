@@ -48,6 +48,7 @@ silently included in the default Kestrel Frontier app.
 | capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |
 | procedural | — | Tracks and Arcline car finishes share deterministic noise and CPU texture baking. |
 | locomotion | — | Harbor District provides stride metadata. Signal Breach provides its robot stance and joint lengths. |
+| sandbox | locomotion | Harbor District and Driftline share on-foot sliding, follow cameras, proximity prompts and waypoint patrols. |
 | vehicle-damage | — | Harbor District maps its damage fields, texture atlas and launch forces to the shared panel effects. |
 | tracks | mesh, procedural | Arcline supplies stock and career circuit definitions and collision layers. |
 | vehicle | — | Arcline and Harbor District provide their own chassis profiles and driving forces. |

@@ -1,6 +1,6 @@
 #import "Driftline.h"
 #import "Skeletal.h"
-#include "../../../plugins/locomotion/Locomotion.h"
+#import "Sandbox.h"
 
 static NSURL *DPeopleDirectory(void) {
     for (NSURL *root in FSGameResourceDirectories(@"driftline", @"data/people")) {
@@ -81,10 +81,9 @@ static DClipRecipe *DRecipe(NSString *appearance) {
 + (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt {
     DPlayback *playback = [DPlaybacks objectForKey:node];
     if (!playback) return;
-    NSInteger slot = fabsf(speed) < 0.2f ? 0 : (fabsf(speed) > 3.4f ? 2 : 1);
+    NSInteger slot = SandboxGaitSlot(speed, 0.2f, 3.4f);
     SkeletalClip *clip = playback.clips[@(slot)];
-    float reference = slot == 2 ? 4.4f : 1.55f;
-    float rate = slot == 0 ? 1 : LocomotionPlaybackRate(speed, node.simdScale.x, reference);
+    float rate = SandboxGaitRate(speed, node.simdScale.x, (int)slot, 1.55f, 4.4f);
     playback.phase += dt * rate;
     if (clip.duration > 0) playback.phase = fmod(playback.phase, clip.duration);
     [playback.player applyFrame:(SkeletalFrame){.clip = slot, .elapsed = playback.phase} deltaTime:dt];

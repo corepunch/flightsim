@@ -540,7 +540,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 | To change | Look here |
 | --- | --- |
 | Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
-| Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m) and [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) plus [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
+| Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
 | Photo mode and HUD | [HGuidance](cgame/HGuidance.m) aims the camera and draws world markers. [HSession](cgame/HSession.m) saves photos from that camera. [HUD](cgame/HHUD.m) draws separately. |
 
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.

@@ -20,8 +20,8 @@ PRODUCTS = {
     "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp", "grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
-    "HarborDistrict": ({"buildings", "city", "vehicle", "vehicle-damage", "locomotion"}, set(), {"HarborDistrict"}),
-    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
+    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox"}, set(), {"HarborDistrict"}),
+    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion", "bsp", "sandbox"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -39,6 +39,7 @@ SOURCES = {
     "vehicle": {"Vehicle"},
     "grid": {"game/Grid"},
     "mesh": {"MeshBuilder"},
+    "sandbox": {"SandboxMove", "SandboxCamera", "SandboxInteract", "SandboxPatrol"},
     "bsp": {"render/BSPCollision", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
             "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
     "space": {"render/SpaceSky", "render/CapitalView"},

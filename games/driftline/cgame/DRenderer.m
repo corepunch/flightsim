@@ -5,6 +5,7 @@
 #import "World.h"
 #import "Shared.h"
 #import "../../plugins/space/render/SpaceRender.h"
+#import "Sandbox.h"
 
 static PlatformImage *DImage(NSURL *url) {
     if (!url) return nil;
@@ -155,6 +156,8 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSMutableArray<ShipView *> *_ships;
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
     NSString *_loadedInterior;
+    SandboxFollowCamera _follow;
+    BOOL _followReady;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -167,6 +170,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     _ships = [NSMutableArray array];
     _people = [NSMutableDictionary dictionary];
     _bodies = [NSMutableDictionary dictionary];
+    _follow = SandboxFollowCameraMake();
     camera.camera.zFar = 20000;
     camera.camera.zNear = 0.2;
     camera.camera.fieldOfView = 68;
@@ -451,12 +455,30 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     }
     _stars.simdPosition = _camera.simdPosition;
     simd_float3 focus = _world.cameraFocus;
+    SandboxCameraProfile profile = SandboxHarborCameraProfile();
+    profile.duration = 0.35f;
     if (_world.activity != DOnFoot) {
         simd_float3 back = -QuatForward(_world.shipOrientation);
         simd_float3 up = QuatUp(_world.shipOrientation);
-        _camera.simdPosition = focus + back * 18 + up * 5;
+        simd_float3 desired = focus + back * 18 + up * 5;
+        if (!_followReady) {
+            SandboxFollowCameraFollowVehicle(&_follow, focus);
+            _followReady = YES;
+        } else {
+            float yaw = _world.lookYaw;
+            SandboxFollowCameraEnter(&_follow, focus, focus, YES, &yaw, YES, atan2f(-back.x, -back.z), dt, profile.duration);
+        }
+        simd_float3 blended = desired;
+        if (_follow.blend < 0.999f) {
+            simd_float3 walkBack = simd_make_float3(sinf(_world.lookYaw), 0, cosf(_world.lookYaw));
+            simd_float3 walk = focus - walkBack * 5.2f + simd_make_float3(0, 1.35f, 0);
+            blended = walk + (desired - walk) * _follow.blend;
+        }
+        _camera.simdPosition = blended;
         _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, up);
     } else {
+        SandboxFollowCameraWalk(&_follow, dt, profile.duration);
+        _followReady = YES;
         simd_float3 back = simd_make_float3(sinf(_world.lookYaw), 0, cosf(_world.lookYaw));
         float reach = [_world.interior isEqualToString:@"ship"] ? 2.6f : hangarView && onFoot ? 5.2f : 3.4f;
         simd_float3 desired = focus - back * reach + simd_make_float3(0, 1.35f + _world.lookPitch * 1.4f, 0);

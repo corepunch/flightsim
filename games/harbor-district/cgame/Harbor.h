@@ -4,6 +4,7 @@
 #import <SpriteKit/SpriteKit.h>
 #import "../../../plugins/city/native/CityNative.h"
 #import "../../../plugins/vehicle-damage/VehicleDamage.h"
+#import "../../../plugins/sandbox/Sandbox.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -25,19 +26,8 @@ static inline HarborInput HarborConsumeInput(HarborInput *pending) {
 
 // MARK: - Camera
 
-typedef struct {
-    simd_float3 carCenter;
-    simd_float3 approachPosition;
-    float approachYaw;
-    float blend;
-    bool hasApproach;
-    bool hasApproachYaw;
-} HarborFollowCamera;
-
-typedef struct {
-    simd_float3 focus, boom, target;
-    float fieldOfView;
-} HarborCameraFrame;
+typedef SandboxFollowCamera HarborFollowCamera;
+typedef SandboxCameraFrame HarborCameraFrame;
 
 HarborFollowCamera HarborFollowCameraMake(void);
 void HarborFollowCameraWalk(HarborFollowCamera *camera, float dt);

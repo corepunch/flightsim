@@ -33,7 +33,7 @@ class DriftlineSandbox(unittest.TestCase):
         manifest = json.loads((GAME / "game.json").read_text())
         self.assertEqual(manifest["base"], "KestrelFrontier")
         self.assertEqual(manifest["mode"], "local")
-        self.assertEqual(manifest["packages"], ["mesh", "locomotion", "bsp"])
+        self.assertEqual(manifest["packages"], ["mesh", "locomotion", "bsp", "sandbox"])
         self.assertEqual(manifest["providers"], {"world": "corepunch.bsp"})
 
     def test_fleet_ships_exist_and_fit_the_hangar(self):
@@ -185,8 +185,10 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertIn(f"o {prop}", obj)
             self.assertGreater(obj.count("\nf "), 12, prop)
         source = (GAME / "cgame/DWorld.m").read_text()
-        self.assertIn("WorldTraceMovement", source)
+        self.assertIn("SandboxSlideMove", source)
+        self.assertIn("SandboxPatrolAdvance", source)
         self.assertIn('enterInterior:@"ship"', source)
+        self.assertIn("sandbox", json.loads((GAME / "game.json").read_text())["packages"])
         header = (GAME / "cgame/Driftline.h").read_text()
         self.assertIn('#import "Input.h"', header)
 

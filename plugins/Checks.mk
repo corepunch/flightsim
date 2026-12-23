@@ -1,7 +1,7 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion procedural capture capture-video
-check: mesh vehicle tracks grid vehicle-damage locomotion procedural capture
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video
+check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture
 
 mesh: $(out)/MeshTests
 	@$<
@@ -22,6 +22,12 @@ $(out)/GridTests: plugins/grid/tests/GridTests.c plugins/grid/game/Grid.m plugin
 locomotion: $(out)/LocomotionTests
 	@$<
 $(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
+
+sandbox: $(out)/SandboxTests
+	@$<
+$(out)/SandboxTests: plugins/sandbox/tests/SandboxTests.m $(wildcard plugins/sandbox/*.m) plugins/sandbox/Sandbox.h plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Iplugins/sandbox -Iplugins/locomotion -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
 
 $(out)/GridTests $(out)/LocomotionTests:
 	@mkdir -p $(@D)

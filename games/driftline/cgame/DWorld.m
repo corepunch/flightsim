@@ -1,6 +1,7 @@
 #import "Driftline.h"
 #import "World.h"
 #import "Shared.h"
+#import "Sandbox.h"
 
 static const simd_float3 kHangarMin = {-35.2f, 0, -47.2f};
 static const simd_float3 kHangarMax = {35.2f, 14.5f, 47.2f};
@@ -97,41 +98,21 @@ static NSDictionary *DSector(void) {
     return p.z > -60 && fabsf(p.x) < 50 && p.y < 24;
 }
 
+- (SandboxHull)playerHull {
+    return (SandboxHull){ .mins = kHullMins, .maxs = kHullMaxs, .stepHeight = 0.38f };
+}
+
 - (simd_float3)slideFrom:(simd_float3)start to:(simd_float3)end {
     id<WorldCollisionV1> collision = _asset.collision;
     if (!collision) {
         if ([_interior isEqualToString:@"drift"]) return ClampHangar(end, 0.45f);
         return start;
     }
-    WorldTrace hit = [collision traceFrom:start to:end mins:kHullMins maxs:kHullMaxs purpose:WorldTraceMovement];
-    if (!hit.hit) return end;
-    simd_float3 stopped = start + (end - start) * MAX(0, hit.fraction - 0.02f);
-    simd_float3 remain = end - stopped;
-    simd_float3 slide = remain - hit.normal * simd_dot(remain, hit.normal);
-    WorldTrace second = [collision traceFrom:stopped to:stopped + slide mins:kHullMins maxs:kHullMaxs purpose:WorldTraceMovement];
-    simd_float3 moved = second.hit ? stopped + slide * MAX(0, second.fraction - 0.02f) : stopped + slide;
-    simd_float3 raised = start + simd_make_float3(0, 0.38f, 0);
-    WorldTrace up = [collision traceFrom:start to:raised mins:kHullMins maxs:kHullMaxs purpose:WorldTraceMovement];
-    if (!up.hit) {
-        simd_float3 stepped = raised + simd_make_float3(end.x - start.x, 0, end.z - start.z);
-        WorldTrace across = [collision traceFrom:raised to:stepped mins:kHullMins maxs:kHullMaxs purpose:WorldTraceMovement];
-        if (!across.hit) {
-            WorldTrace down = [collision traceFrom:stepped to:stepped + simd_make_float3(0, -0.5f, 0)
-                                             mins:kHullMins maxs:kHullMaxs purpose:WorldTraceMovement];
-            return down.hit ? stepped + simd_make_float3(0, -0.5f, 0) * down.fraction : stepped;
-        }
-    }
-    return moved;
+    return SandboxSlideMove(collision, start, end, [self playerHull]);
 }
 
 - (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired {
-    id<WorldCollisionV1> collision = _asset.collision;
-    if (!collision) return desired;
-    simd_float3 mins = {-0.14f, -0.14f, -0.14f};
-    simd_float3 maxs = {0.14f, 0.14f, 0.14f};
-    WorldTrace hit = [collision traceFrom:focus to:desired mins:mins maxs:maxs purpose:WorldTraceSolid];
-    if (!hit.hit) return desired;
-    return focus + (desired - focus) * MAX(0.18f, hit.fraction - 0.08f);
+    return SandboxPullCamera(_asset.collision, focus, desired, 0.14f);
 }
 
 - (NSDictionary *)nearTerminal:(NSString *)kind {
@@ -304,15 +285,24 @@ static NSDictionary *DSector(void) {
 - (void)refreshPrompt {
     if (_marketOpen) { _prompt = @"driftline.prompt.market"; return; }
     if (_activity == DOnFoot) {
-        if ([self nearTerminal:@"helm"]) { _prompt = @"driftline.prompt.helm"; return; }
-        if ([self nearTerminal:@"disembark"]) { _prompt = @"driftline.prompt.disembark"; return; }
-        if ([self nearTerminal:@"ship"] || ([self nearTerminal:@"airlock"] && ![_interior isEqualToString:@"drift"])) {
-            _prompt = @"driftline.prompt.airlock";
-            return;
-        }
-        DCraft *ship = [self nearestParkedShip];
-        if (ship) { _prompt = @"driftline.prompt.board"; return; }
-        if ([self nearTerminal:@"market"]) { _prompt = @"driftline.prompt.terminal"; return; }
+        SandboxHint hints[8];
+        int count = 0;
+        NSArray *prompts = @[
+            @"driftline.prompt.helm", @"driftline.prompt.disembark", @"driftline.prompt.airlock",
+            @"driftline.prompt.board", @"driftline.prompt.terminal",
+        ];
+        NSDictionary *helm = [self nearTerminal:@"helm"];
+        NSDictionary *ramp = [self nearTerminal:@"disembark"];
+        NSDictionary *market = [self nearTerminal:@"market"];
+        DCraft *parked = [self nearestParkedShip];
+        if (helm) hints[count++] = (SandboxHint){ JSONVec3(helm, @"pos", _player.position), 3.2f, 10, 0 };
+        if (ramp) hints[count++] = (SandboxHint){ JSONVec3(ramp, @"pos", _player.position), 3.2f, 9, 1 };
+        if ([self nearTerminal:@"ship"] || ([self nearTerminal:@"airlock"] && ![_interior isEqualToString:@"drift"]))
+            hints[count++] = (SandboxHint){ _player.position, 3.2f, 8, 2 };
+        if (parked) hints[count++] = (SandboxHint){ parked.position, 8.5f, 7, 3 };
+        if (market) hints[count++] = (SandboxHint){ JSONVec3(market, @"pos", _player.position), 3.2f, 6, 4 };
+        int choice = SandboxNearestHint(hints, count, _player.position);
+        if (choice >= 0) { _prompt = prompts[choice]; return; }
         _prompt = _aboard ? @"driftline.prompt.ship" : @"driftline.prompt.hangar";
     } else if (_activity == DDocked) {
         _prompt = @"driftline.prompt.docked";
@@ -356,9 +346,11 @@ static NSDictionary *DSector(void) {
         craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
         _dockedStation = nil;
     }
-    ShipMoveReset(&craft.move, craft.position, craft.orientation);
-    craft.move.velocity = QuatForward(craft.orientation) * 18;
-    craft.move.throttle = 0.4f;
+    ShipMoveState launched = craft.move;
+    ShipMoveReset(&launched, craft.position, craft.orientation);
+    launched.velocity = QuatForward(craft.orientation) * 18;
+    launched.throttle = 0.4f;
+    craft.move = launched;
     _activity = DFlying;
     _aboard = NO;
     [self note:@"driftline.toast.launched"];
@@ -371,7 +363,9 @@ static NSDictionary *DSector(void) {
     craft.position = fit.bay;
     craft.orientation = LookRotation(simd_make_float3(0, 0, -1), simd_make_float3(0, 1, 0));
     craft.parked = YES;
-    craft.move.velocity = 0;
+    ShipMoveState landed = craft.move;
+    landed.velocity = 0;
+    craft.move = landed;
     _activity = DOnFoot;
     _dockedStation = @"drift";
     [self enterInterior:@"ship" spawn:@"helm"];
@@ -382,8 +376,11 @@ static NSDictionary *DSector(void) {
 - (void)dockOutpost:(DStationDef *)station {
     _activity = DOnFoot;
     _dockedStation = station.identifier;
-    self.playerCraft.move.velocity = 0;
-    self.playerCraft.parked = YES;
+    DCraft *docked = self.playerCraft;
+    ShipMoveState dockedMove = docked.move;
+    dockedMove.velocity = 0;
+    docked.move = dockedMove;
+    docked.parked = YES;
     [self enterInterior:station.identifier spawn:@"start"];
     [self note:@"driftline.toast.docked"];
     [self save];
@@ -400,8 +397,10 @@ static NSDictionary *DSector(void) {
         DStationDef *station = [_trade stationNamed:_dockedStation];
         craft.position = station.position + simd_make_float3(0, 20, 70);
     }
-    ShipMoveReset(&craft.move, craft.position, craft.orientation);
-    craft.move.velocity = QuatForward(craft.orientation) * 20;
+    ShipMoveState undocked = craft.move;
+    ShipMoveReset(&undocked, craft.position, craft.orientation);
+    undocked.velocity = QuatForward(craft.orientation) * 20;
+    craft.move = undocked;
     _dockedStation = nil;
 }
 
@@ -427,16 +426,20 @@ static NSDictionary *DSector(void) {
     for (DPerson *npc in _crew) {
         NSArray *route = i < patrols.count ? patrols[i] : nil;
         if (![route isKindOfClass:NSArray.class] || !route.count) { i++; continue; }
-        simd_float3 target = Vec3(route[npc.waypoint % route.count]);
-        simd_float3 delta = target - npc.position;
-        delta.y = 0;
-        float dist = simd_length(delta);
-        if (dist < 0.6f) { npc.waypoint++; npc.speed = 0; i++; continue; }
-        simd_float3 dir = delta / dist;
-        npc.speed = 1.15f + (i % 3) * 0.18f;
-        npc.position += dir * npc.speed * dt;
-        npc.position.y = target.y;
-        npc.yaw = atan2f(dir.x, dir.z);
+        simd_float3 points[16];
+        int count = (int)MIN(route.count, 16u);
+        for (int p = 0; p < count; p++) points[p] = Vec3(route[p]);
+        SandboxPatrol actor = {
+            .position = npc.position,
+            .yaw = npc.yaw,
+            .speed = npc.speed,
+            .waypoint = (int)npc.waypoint,
+        };
+        SandboxPatrolAdvance(&actor, points, count, 1.15f + (i % 3) * 0.18f, 0.6f, dt);
+        npc.position = actor.position;
+        npc.yaw = actor.yaw;
+        npc.speed = actor.speed;
+        npc.waypoint = actor.waypoint;
         i++;
     }
 }
@@ -458,28 +461,22 @@ static NSDictionary *DSector(void) {
 - (void)stepOnFoot:(float)dt input:(DInput)input {
     _lookYaw += input.lookDelta.x + input.look.x * dt * 1.8f;
     _lookPitch = clampf(_lookPitch + input.lookDelta.y + input.look.y * dt * 1.2f, -0.8f, 0.45f);
-    simd_float3 forward = simd_make_float3(sinf(_lookYaw), 0, cosf(_lookYaw));
-    simd_float3 right = simd_make_float3(forward.z, 0, -forward.x);
-    simd_float3 wish = forward * input.move.y + right * input.move.x;
-    float mag = simd_length(wish);
-    float speed = mag > 0.85f ? 5.4f : 2.6f;
+    SandboxWalk walk = SandboxWalkWish(_lookYaw, input.move, 2.6f, 5.4f, 0.85f);
     simd_float3 start = _player.position;
-    if (mag > 0.08f) {
-        wish /= mag;
-        simd_float3 end = start + wish * speed * dt;
+    if (walk.moving) {
+        simd_float3 end = start + walk.wish * walk.speed * dt;
         _player.position = [self slideFrom:start to:end];
-        _player.yaw = atan2f(wish.x, wish.z);
-        _player.speed = speed;
+        _player.yaw = walk.yaw;
+        _player.speed = walk.speed;
     } else {
         _player.speed = 0;
     }
     if (_asset.collision) {
-        WorldTrace floor = [_asset.collision traceFrom:_player.position + simd_make_float3(0, 0.35f, 0)
-                                                   to:_player.position + simd_make_float3(0, -1.4f, 0)
-                                                 mins:kHullMins maxs:kHullMaxs purpose:WorldTraceMovement];
-        if (floor.hit) _player.position.y += 0.35f - 1.75f * floor.fraction;
+        _player.position = SandboxStickToFloor(_asset.collision, _player.position, [self playerHull], 0.35f, 1.4f);
     } else if ([_interior isEqualToString:@"drift"]) {
-        _player.position.y = 0;
+        simd_float3 grounded = _player.position;
+        grounded.y = 0;
+        _player.position = grounded;
     }
     if (input.confirm) {
         if ([self nearTerminal:@"helm"]) [self launchFromHelm];
@@ -513,7 +510,9 @@ static NSDictionary *DSector(void) {
     if (InsideHangar(before) || InsideHangar(craft.position) || InAperture(craft.position)) {
         if (!InAperture(craft.position) || craft.position.z > -47.5f)
             craft.position = ClampHangar(craft.position, 3.2f);
-        craft.move.origin = craft.position;
+        ShipMoveState held = craft.move;
+        held.origin = craft.position;
+        craft.move = held;
         return;
     }
     for (DBody *body in _bodies) {
@@ -527,8 +526,10 @@ static NSDictionary *DSector(void) {
         float dist = simd_length(delta);
         if (dist < limit && dist > 0.01f) {
             craft.position = body.position + delta / dist * limit;
-            craft.move.origin = craft.position;
-            craft.move.velocity *= -0.2f;
+            ShipMoveState bounced = craft.move;
+            bounced.origin = craft.position;
+            bounced.velocity *= -0.2f;
+            craft.move = bounced;
         }
     }
 }
@@ -543,9 +544,11 @@ static NSDictionary *DSector(void) {
         .throttle = input.throttle, .boost = input.boost
     };
     simd_float3 before = craft.position;
-    ShipMove(&craft.move, &params, control, dt);
-    craft.position = craft.move.origin;
-    craft.orientation = craft.move.orientation;
+    ShipMoveState flying = craft.move;
+    ShipMove(&flying, &params, control, dt);
+    craft.move = flying;
+    craft.position = flying.origin;
+    craft.orientation = flying.orientation;
     [self collideCraft:craft from:before];
     if (input.confirm && InsideHangar(craft.position) && simd_length(craft.move.velocity) < 22) [self landInHangar];
     else if (input.confirm) {
