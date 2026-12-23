@@ -1,0 +1,95 @@
+#pragma once
+
+#import <SceneKit/SceneKit.h>
+#import <SpriteKit/SpriteKit.h>
+#import "../game/Driftline.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+// MARK: - Input
+
+typedef struct {
+    simd_float2 move, look;
+    simd_float2 lookDelta;
+    float throttle, pitch, yaw, roll;
+    bool fire, boost, confirm, market, back, sell;
+} DInput;
+
+static inline DInput DConsumeInput(DInput *pending) {
+    DInput step = *pending;
+    pending->lookDelta = 0;
+    pending->confirm = pending->market = pending->back = pending->sell = false;
+    return step;
+}
+
+// MARK: - Actors
+
+typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
+
+@interface DPerson : NSObject
+@property (nonatomic, copy) NSString *identifier, *appearance;
+@property (nonatomic) simd_float3 position;
+@property (nonatomic) float yaw, speed;
+@property (nonatomic) BOOL crew;
+@property (nonatomic) NSInteger waypoint;
+@end
+
+@interface DCraft : NSObject
+@property (nonatomic, copy) NSString *identifier;
+@property (nonatomic) simd_float3 position;
+@property (nonatomic) simd_quatf orientation;
+@property (nonatomic) ShipMoveState move;
+@property (nonatomic) BOOL parked;
+@end
+
+@interface DBody : NSObject
+@property (nonatomic, copy) NSString *identifier, *asset, *style, *name;
+@property (nonatomic) simd_float3 position, velocity;
+@property (nonatomic) float radius, speed;
+@property (nonatomic, copy) NSArray<NSValue *> *path;
+@property (nonatomic) NSInteger pathIndex;
+@property (nonatomic) BOOL station;
+@end
+
+// MARK: - World
+
+@interface DWorld : NSObject
+@property (nonatomic, readonly) DTrade *trade;
+@property (nonatomic, readonly) DPerson *player;
+@property (nonatomic, readonly) NSArray<DPerson *> *crew;
+@property (nonatomic, readonly) NSArray<DCraft *> *craft;
+@property (nonatomic, readonly) NSArray<DBody *> *bodies;
+@property (nonatomic) DActivity activity;
+@property (nonatomic, copy, nullable) NSString *dockedStation;
+@property (nonatomic, copy, nullable) NSString *prompt;
+@property (nonatomic, copy, nullable) NSString *toast;
+@property (nonatomic) BOOL marketOpen;
+@property (nonatomic) NSInteger marketIndex;
+@property (nonatomic) float lookYaw, lookPitch;
+@property (nonatomic, readonly) simd_float3 cameraFocus;
+@property (nonatomic, readonly) simd_quatf shipOrientation;
+- (instancetype)initWithTrade:(DTrade *)trade;
+- (void)step:(float)dt input:(DInput)input;
+- (DCraft *)craftNamed:(NSString *)identifier;
+- (DBody *)bodyNamed:(NSString *)identifier;
+- (void)save;
+@end
+
+// MARK: - Presentation
+
+@interface DPeople : NSObject
++ (nullable SCNNode *)nodeForAppearance:(NSString *)appearance;
++ (void)pose:(SCNNode *)node speed:(float)speed dt:(float)dt;
+@end
+
+@interface DRenderer : NSObject
+- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera parent:(SCNNode *)parent;
+- (void)sync:(float)dt;
+@end
+
+@interface DHUD : SKScene <ScreenInput>
+- (instancetype)initWithWorld:(DWorld *)world;
+- (void)refresh;
+@end
+
+NS_ASSUME_NONNULL_END

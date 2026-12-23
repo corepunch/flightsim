@@ -1,0 +1,7 @@
+{
+  "title": "Driftline",
+  "base": "KestrelFrontier",
+  "mode": "local",
+  "packages": ["mesh", "locomotion"],
+  "locales": ["en"]
+}

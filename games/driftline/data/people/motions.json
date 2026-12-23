@@ -1,0 +1,22 @@
+{
+  "idle": "idle",
+  "jump": "jump",
+  "walk": {
+    "take": "walk",
+    "strides": 1,
+    "leftStance": 0.062474,
+    "metresPerSecond": 1.548203
+  },
+  "run": {
+    "take": "run",
+    "strides": 1,
+    "leftStance": 0.081055,
+    "metresPerSecond": 5.193715
+  },
+  "run-civi": {
+    "take": "run-civi",
+    "strides": 1,
+    "leftStance": 0.155416,
+    "metresPerSecond": 4.408089
+  }
+}

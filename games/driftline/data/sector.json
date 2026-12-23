@@ -1,0 +1,18 @@
+{
+  "hangar": {
+    "min": [-36, 0, -48],
+    "max": [36, 16, 48],
+    "aperture": {"z": -48, "halfWidth": 14, "height": 12},
+    "player": [0, 0, 38]
+  },
+  "landmarks": [
+    {"id": "relay", "asset": "CommRelay", "style": "concord", "name": "{#driftline.landmark.relay}", "pos": [420, 80, -980]},
+    {"id": "beacon", "asset": "NavBuoy", "style": "concord", "name": "{#driftline.landmark.beacon}", "pos": [180, 20, -420]},
+    {"id": "gate", "asset": "JumpGate", "style": "concord", "name": "{#driftline.landmark.gate}", "pos": [0, 0, -3600]}
+  ],
+  "asteroids": {"center": [-800, -40, -1600], "radius": 520, "count": 18, "seed": 9},
+  "traffic": [
+    {"id": "mira", "asset": "Freighter", "style": "civil", "name": "Mira", "path": [[-200, 30, -600], [900, 10, -1800], [400, 50, -2800]], "speed": 38},
+    {"id": "tobin", "asset": "ImperialFreighter", "style": "imperial-freighter", "name": "Tobin", "path": [[1400, -20, -400], [200, 40, -1500], [-600, 0, -400]], "speed": 32}
+  ]
+}

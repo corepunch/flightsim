@@ -1,0 +1,248 @@
+#import "Driftline.h"
+#import "App.h"
+#import "Render.h"
+#import "Common.h"
+#import "../../plugins/space/render/SpaceRender.h"
+
+static PlatformImage *DImage(NSURL *url) {
+    if (!url) return nil;
+#if TARGET_OS_OSX
+    return [[NSImage alloc] initWithContentsOfURL:url];
+#else
+    return [UIImage imageWithContentsOfFile:url.path];
+#endif
+}
+
+static SCNMaterial *DTexture(NSString *name, BOOL emit) {
+    SCNMaterial *material = [SCNMaterial material];
+    material.lightingModelName = SCNLightingModelPhysicallyBased;
+    NSURL *url = FSURL(@"textures", name, @"jpg") ?: FSURL(@"textures", name, @"png");
+    material.diffuse.contents = DImage(url) ?: [SKColor colorWithWhite:0.35 alpha:1];
+    material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
+    material.roughness.contents = @0.55;
+    material.metalness.contents = @0.45;
+    if (emit) {
+        NSURL *glow = FSURL(@"textures", @"lights_emit", @"jpg");
+        material.emission.contents = DImage(glow) ?: [SKColor colorWithRed:0.4 green:0.85 blue:1 alpha:1];
+        material.lightingModelName = SCNLightingModelConstant;
+    }
+    return material;
+}
+
+static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *material) {
+    SCNBox *box = [SCNBox boxWithWidth:size.x height:size.y length:size.z chamferRadius:0];
+    box.materials = @[material];
+    SCNNode *node = [SCNNode nodeWithGeometry:box];
+    node.simdPosition = position;
+    return node;
+}
+
+@implementation DRenderer {
+    DWorld *_world;
+    SCNNode *_camera, *_parent, *_hangar, *_stars;
+    NSMutableArray<ShipView *> *_ships;
+    NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
+}
+
+- (instancetype)initWithWorld:(DWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera parent:(SCNNode *)parent {
+    if (!(self = [super init])) return nil;
+    _world = world;
+    _camera = camera;
+    _parent = parent;
+    _ships = [NSMutableArray array];
+    _people = [NSMutableDictionary dictionary];
+    _bodies = [NSMutableDictionary dictionary];
+    camera.camera.zFar = 20000;
+    camera.camera.zNear = 0.2;
+    camera.camera.fieldOfView = 68;
+    [self buildLights:scene];
+    [self buildHangar];
+    [self buildStars];
+    [self buildBodies];
+    [self buildCraft];
+    [self buildPeople];
+    return self;
+}
+
+- (void)buildLights:(SCNScene *)scene {
+    scene.background.contents = [SKColor blackColor];
+    SCNNode *ambient = [SCNNode node];
+    ambient.light = [SCNLight light];
+    ambient.light.type = SCNLightTypeAmbient;
+    ambient.light.intensity = 280;
+    ambient.light.color = [SKColor colorWithWhite:0.72 alpha:1];
+    [_parent addChildNode:ambient];
+    SCNNode *sun = [SCNNode node];
+    sun.light = [SCNLight light];
+    sun.light.type = SCNLightTypeDirectional;
+    sun.light.intensity = 900;
+    sun.eulerAngles = SCNVector3Make(-0.7, 0.5, 0);
+    [_parent addChildNode:sun];
+    for (NSNumber *z in @[@(-30), @(-10), @10, @30]) {
+        SCNNode *lamp = [SCNNode node];
+        lamp.light = [SCNLight light];
+        lamp.light.type = SCNLightTypeOmni;
+        lamp.light.intensity = 650;
+        lamp.light.color = [SKColor colorWithRed:0.7 green:0.88 blue:1 alpha:1];
+        lamp.simdPosition = simd_make_float3(0, 14.5f, z.floatValue);
+        [_parent addChildNode:lamp];
+    }
+}
+
+- (void)buildHangarFallback {
+    SCNMaterial *deck = DTexture(@"deck_color", NO);
+    SCNMaterial *wall = DTexture(@"bulkhead_color", NO);
+    SCNMaterial *hazard = DTexture(@"hazard_color", NO);
+    SCNMaterial *light = DTexture(@"lights_color", YES);
+    [_hangar addChildNode:DBox(SCNVector3Make(72, 0.4, 96), simd_make_float3(0, -0.2f, 0), deck)];
+    [_hangar addChildNode:DBox(SCNVector3Make(72, 0.4, 96), simd_make_float3(0, 16.2f, 0), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(0.4, 16, 96), simd_make_float3(-36, 8, 0), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(0.4, 16, 96), simd_make_float3(36, 8, 0), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(72, 16, 0.4), simd_make_float3(0, 8, 48), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(22, 16, 0.4), simd_make_float3(-25, 8, -48), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(22, 16, 0.4), simd_make_float3(25, 8, -48), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(28, 4, 0.4), simd_make_float3(0, 14, -48), wall)];
+    [_hangar addChildNode:DBox(SCNVector3Make(28, 0.08, 1.4), simd_make_float3(0, 0.04f, -47.2f), hazard)];
+    for (NSNumber *z in @[@(-30), @(-10), @10, @30])
+        [_hangar addChildNode:DBox(SCNVector3Make(20, 0.08, 2.2), simd_make_float3(0, 15.9f, z.floatValue), light)];
+}
+
+- (void)buildHangar {
+    _hangar = [SCNNode node];
+    NSURL *baked = FSURL(@"models", @"HangarBay", @"scn");
+    SCNScene *scene = baked ? [SCNScene sceneWithURL:baked options:nil error:nil] : nil;
+    if (scene.rootNode.childNodes.count) {
+        for (SCNNode *child in scene.rootNode.childNodes) [_hangar addChildNode:child.clone];
+    } else {
+        [self buildHangarFallback];
+    }
+    [_parent addChildNode:_hangar];
+}
+
+- (void)buildStars {
+    _stars = [SCNNode node];
+    for (int i = 0; i < 180; i++) {
+        float u = (i * 37 % 180) / 180.0f, v = (i * 53 % 180) / 180.0f;
+        SCNNode *star = [SCNNode nodeWithGeometry:[SCNSphere sphereWithRadius:1.6 + (i % 3)]];
+        star.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+        star.geometry.firstMaterial.diffuse.contents = [SKColor whiteColor];
+        float theta = u * 2 * (float)M_PI, phi = v * (float)M_PI;
+        star.simdPosition = simd_make_float3(sinf(phi) * cosf(theta), cosf(phi), sinf(phi) * sinf(theta)) * 8000;
+        [_stars addChildNode:star];
+    }
+    [_parent addChildNode:_stars];
+}
+
+- (SCNNode *)capital:(DBody *)body {
+    CapitalView *view = [[CapitalView alloc] initWithAsset:body.asset style:body.style];
+    SCNNode *node = view.node ?: [SCNNode node];
+    if (!view.node) {
+        SCNNode *fallback = [SCNNode nodeWithGeometry:[SCNSphere sphereWithRadius:MAX(4, body.radius * 0.4f)]];
+        fallback.geometry.firstMaterial.diffuse.contents = [SKColor grayColor];
+        [node addChildNode:fallback];
+    }
+    node.name = body.identifier;
+    return node;
+}
+
+- (void)buildBodies {
+    for (DBody *body in _world.bodies) {
+        SCNNode *node = [self capital:body];
+        node.simdPosition = body.position;
+        [_parent addChildNode:node];
+        _bodies[body.identifier] = node;
+    }
+}
+
+- (ShipView *)shipView:(NSString *)identifier {
+    const ShipDef *def = ShipDefNamed(identifier);
+    ShipView *view = def ? [ShipView shipWithDefinition:def smoke:NO] : nil;
+    if (view.node) return view;
+    return nil;
+}
+
+- (void)buildCraft {
+    for (DCraft *craft in _world.craft) {
+        ShipView *view = [self shipView:craft.identifier];
+        if (view) {
+            [_ships addObject:view];
+            [_parent addChildNode:view.node];
+        } else {
+            SCNNode *fallback = [SCNNode nodeWithGeometry:[SCNBox boxWithWidth:4 height:1.4 length:8 chamferRadius:0.2]];
+            fallback.geometry.firstMaterial.diffuse.contents = [SKColor lightGrayColor];
+            [_parent addChildNode:fallback];
+            [_ships addObject:(ShipView *)fallback];
+        }
+    }
+}
+
+- (void)buildPeople {
+    NSMutableArray *people = [NSMutableArray arrayWithObject:_world.player];
+    [people addObjectsFromArray:_world.crew];
+    for (DPerson *person in people) {
+        SCNNode *node = [DPeople nodeForAppearance:person.appearance];
+        if (!node) {
+            node = [SCNNode nodeWithGeometry:[SCNCapsule capsuleWithCapRadius:0.28 height:1.7]];
+            node.geometry.firstMaterial.diffuse.contents = [SKColor orangeColor];
+        }
+        [_parent addChildNode:node];
+        _people[person.identifier] = node;
+    }
+}
+
+- (SCNNode *)craftNode:(NSUInteger)index {
+    id item = _ships[index];
+    return [item isKindOfClass:ShipView.class] ? ((ShipView *)item).node : (SCNNode *)item;
+}
+
+- (void)sync:(float)dt {
+    NSUInteger i = 0;
+    BOOL inside = YES;
+    if (_world.activity != DOnFoot) {
+        simd_float3 p = _world.cameraFocus;
+        inside = p.z > -60 && fabsf(p.x) < 50 && p.y < 24;
+    }
+    _hangar.hidden = !inside && _world.activity != DOnFoot;
+    for (DCraft *craft in _world.craft) {
+        SCNNode *node = [self craftNode:i];
+        BOOL flyingThis = _world.activity != DOnFoot && [craft.identifier isEqualToString:_world.trade.ledger.ship];
+        node.hidden = !(craft.parked || flyingThis);
+        node.simdPosition = craft.position;
+        node.simdOrientation = craft.orientation;
+        id item = _ships[i];
+        if ([item isKindOfClass:ShipView.class])
+            [(ShipView *)item updateThrottle:craft.move.throttle boost:craft.move.boosting hull:1 alive:YES dt:dt];
+        i++;
+    }
+    NSMutableArray *people = [NSMutableArray arrayWithObject:_world.player];
+    [people addObjectsFromArray:_world.crew];
+    for (DPerson *person in people) {
+        SCNNode *node = _people[person.identifier];
+        BOOL show = person.crew || _world.activity == DOnFoot;
+        node.hidden = !show;
+        node.simdPosition = person.position;
+        node.simdEulerAngles = (simd_float3){0, person.yaw + (float)M_PI, 0};
+        [DPeople pose:node speed:person.speed dt:dt];
+    }
+    for (DBody *body in _world.bodies) {
+        SCNNode *node = _bodies[body.identifier];
+        node.simdPosition = body.position;
+        if ([body.identifier isEqualToString:@"drift"]) node.hidden = _world.activity == DOnFoot;
+        if (simd_length_squared(body.velocity) > 1)
+            node.simdOrientation = LookRotation(simd_normalize(body.velocity), simd_make_float3(0, 1, 0));
+    }
+    _stars.simdPosition = _camera.simdPosition;
+    simd_float3 focus = _world.cameraFocus;
+    if (_world.activity != DOnFoot) {
+        simd_float3 back = -QuatForward(_world.shipOrientation);
+        simd_float3 up = QuatUp(_world.shipOrientation);
+        _camera.simdPosition = focus + back * 18 + up * 5;
+        _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, up);
+    } else {
+        simd_float3 back = simd_make_float3(sinf(_world.lookYaw), 0, cosf(_world.lookYaw));
+        _camera.simdPosition = focus - back * 6.5f + simd_make_float3(0, 1.8f + _world.lookPitch * 2, 0);
+        _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, simd_make_float3(0, 1, 0));
+    }
+}
+
+@end

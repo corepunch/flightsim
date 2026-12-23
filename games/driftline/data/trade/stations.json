@@ -1,0 +1,34 @@
+{
+  "stations": [
+    {
+      "id": "drift",
+      "name": "{#driftline.station.drift}",
+      "economy": "industrial",
+      "seed": 17,
+      "hangar": true,
+      "asset": "RingStation",
+      "style": "concord",
+      "pos": [0, -20, 340]
+    },
+    {
+      "id": "sluice",
+      "name": "{#driftline.station.sluice}",
+      "economy": "agricultural",
+      "seed": 41,
+      "hangar": false,
+      "asset": "FuelDepot",
+      "style": "civil",
+      "pos": [1650, 40, -2100]
+    },
+    {
+      "id": "cinder",
+      "name": "{#driftline.station.cinder}",
+      "economy": "mining",
+      "seed": 73,
+      "hangar": false,
+      "asset": "FuelDepot",
+      "style": "civil",
+      "pos": [-1900, -80, -900]
+    }
+  ]
+}

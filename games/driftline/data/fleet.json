@@ -1,0 +1,12 @@
+{
+  "startingCredits": 400,
+  "startingShip": "kite",
+  "ships": [
+    {"id": "kite", "role": "{#driftline.role.interceptor}", "cargo": 4, "bay": [-22, 0.9, -28]},
+    {"id": "frontier", "role": "{#driftline.role.multirole}", "cargo": 10, "bay": [22, 0.9, -28]},
+    {"id": "osprey", "role": "{#driftline.role.gunship}", "cargo": 14, "bay": [-22, 0.9, -4]},
+    {"id": "executioner", "role": "{#driftline.role.striker}", "cargo": 8, "bay": [22, 0.9, -4]},
+    {"id": "lighter", "role": "{#driftline.role.courier}", "cargo": 22, "bay": [-22, 0.9, 20]},
+    {"id": "dispatcher", "role": "{#driftline.role.hauler}", "cargo": 40, "bay": [22, 0.9, 20]}
+  ]
+}

@@ -21,6 +21,7 @@ PRODUCTS = {
     "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
     "SignalBreach": ({"bsp", "grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
     "HarborDistrict": ({"buildings", "city", "vehicle", "vehicle-damage", "locomotion"}, set(), {"HarborDistrict"}),
+    "Driftline": ({"flight", "space", "mission", "campaign", "mesh", "locomotion"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -190,7 +191,9 @@ class ProductSelection(unittest.TestCase):
                             sources = (ROOT / "plugins" / package).glob("*.m")
                             self.assertTrue(any(f"void {hook}(EngineRegistry" in src.read_text() for src in sources), hook)
                             hooks.append(hook)
-                    self.assertEqual(calls, hooks + [f"{name}Register" for name in sorted(modules | native)])
+                    chain = run("tools/packages.py", "chain", game).split()
+                    registered = [name for name in reversed(chain) if name in (modules | native)]
+                    self.assertEqual(calls, hooks + [f"{name}Register" for name in registered])
 
     def test_provider_selection_matches_product_chain(self):
         expected = {
@@ -199,6 +202,7 @@ class ProductSelection(unittest.TestCase):
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
             "SignalBreach": {"world": "corepunch.bsp"},
             "HarborDistrict": {},
+            "Driftline": {"space": "corepunch.space"},
         }
         for game, providers in expected.items():
             with self.subTest(game=game):

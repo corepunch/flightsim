@@ -1,0 +1,251 @@
+#import "Driftline.h"
+
+uint32_t DTradeHash(uint32_t seed, NSString *station, NSString *commodity) {
+    uint32_t h = seed * 16777619u;
+    for (NSString *part in @[station ?: @"", commodity ?: @""]) {
+        const char *s = part.UTF8String;
+        while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; }
+        h ^= 0x9e3779b9u;
+    }
+    return h;
+}
+
+static float Hash01(uint32_t h) { return (h & 0xffffff) / 16777215.0f; }
+
+static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
+    return FSJSON(FSURL(folder, name, @"json"));
+}
+
+@implementation DCommodity @end
+@implementation DStationDef @end
+@implementation DShipFit @end
+@implementation DQuote @end
+
+@implementation DMarket
+- (DQuote *)quoteFor:(NSString *)commodity {
+    for (DQuote *quote in _quotes) if ([quote.commodity isEqualToString:commodity]) return quote;
+    return nil;
+}
+@end
+
+@implementation DLedger
+- (instancetype)init {
+    if ((self = [super init])) _holds = [NSMutableDictionary dictionary];
+    return self;
+}
+- (NSMutableDictionary<NSString *, NSNumber *> *)holdForShip:(NSString *)ship {
+    NSMutableDictionary *hold = _holds[ship];
+    if (!hold) _holds[ship] = hold = [NSMutableDictionary dictionary];
+    return hold;
+}
+- (int)tonnageOnShip:(NSString *)ship {
+    int total = 0;
+    for (NSNumber *n in [self holdForShip:ship].allValues) total += n.intValue;
+    return total;
+}
+- (int)quantityOf:(NSString *)commodity onShip:(NSString *)ship {
+    return [self holdForShip:ship][commodity].intValue;
+}
+@end
+
+@implementation DTrade {
+    NSDictionary *_economies;
+}
+
++ (instancetype)loadDefault:(NSError **)error {
+    DTrade *trade = [DTrade new];
+    if (![trade loadCatalogs:error]) return nil;
+    [trade resetLedger];
+    [trade rebuildMarkets];
+    return trade;
+}
+
+- (BOOL)loadCatalogs:(NSError **)error {
+    NSDictionary *goods = ReadJSON(@"data/trade", @"commodities");
+    NSDictionary *economies = ReadJSON(@"data/trade", @"economies");
+    NSDictionary *stations = ReadJSON(@"data/trade", @"stations");
+    NSDictionary *fleet = FSJSON(FSURL(@"data", @"fleet", @"json"));
+    if (![goods[@"commodities"] isKindOfClass:NSArray.class] ||
+        ![economies[@"economies"] isKindOfClass:NSDictionary.class] ||
+        ![stations[@"stations"] isKindOfClass:NSArray.class] ||
+        ![fleet[@"ships"] isKindOfClass:NSArray.class]) {
+        if (error) *error = [NSError errorWithDomain:@"Driftline" code:1
+                                           userInfo:@{NSLocalizedDescriptionKey: @"Trade catalogs are missing"}];
+        return NO;
+    }
+    _economies = economies[@"economies"];
+    NSMutableArray *commodities = [NSMutableArray array];
+    for (NSDictionary *row in goods[@"commodities"]) {
+        DCommodity *c = [DCommodity new];
+        c.identifier = JSONString(row, @"id");
+        c.name = JSONString(row, @"name") ?: c.identifier;
+        c.basePrice = JSONInt(row, @"basePrice", 1);
+        c.baseStock = JSONInt(row, @"baseStock", 1);
+        c.volatility = JSONFloat(row, @"volatility", 0.2f);
+        c.mass = MAX(1, JSONInt(row, @"mass", 1));
+        c.legalityName = JSONString(row, @"legality") ?: @"legal";
+        c.legality = [c.legalityName isEqualToString:@"illegal"] ? DIllegal
+                   : [c.legalityName isEqualToString:@"restricted"] ? DRestricted : DLegal;
+        if (c.identifier.length) [commodities addObject:c];
+    }
+    NSMutableArray *defs = [NSMutableArray array];
+    for (NSDictionary *row in stations[@"stations"]) {
+        DStationDef *s = [DStationDef new];
+        s.identifier = JSONString(row, @"id");
+        s.name = JSONString(row, @"name") ?: s.identifier;
+        s.economy = JSONString(row, @"economy") ?: @"industrial";
+        s.asset = JSONString(row, @"asset") ?: @"RingStation";
+        s.style = JSONString(row, @"style") ?: @"concord";
+        s.seed = JSONInt(row, @"seed", 1);
+        s.hangar = JSONBool(row, @"hangar", NO);
+        s.position = JSONVec3(row, @"pos", simd_make_float3(0, 0, 0));
+        if (s.identifier.length) [defs addObject:s];
+    }
+    NSMutableArray *fits = [NSMutableArray array];
+    for (NSDictionary *row in fleet[@"ships"]) {
+        DShipFit *fit = [DShipFit new];
+        fit.identifier = JSONString(row, @"id");
+        fit.role = JSONString(row, @"role") ?: @"";
+        fit.cargo = MAX(1, JSONInt(row, @"cargo", 4));
+        fit.bay = JSONVec3(row, @"bay", simd_make_float3(0, 1, 0));
+        if (fit.identifier.length) [fits addObject:fit];
+    }
+    _commodities = commodities;
+    _stations = defs;
+    _fleet = fits;
+    _startingCredits = JSONInt(fleet, @"startingCredits", 400);
+    _ledger = [DLedger new];
+    _ledger.ship = JSONString(fleet, @"startingShip") ?: fits.firstObject.identifier;
+    return commodities.count && defs.count && fits.count;
+}
+
+- (void)resetLedger {
+    _ledger.credits = _startingCredits;
+    [_ledger.holds removeAllObjects];
+    for (DShipFit *fit in _fleet) [_ledger holdForShip:fit.identifier];
+}
+
+- (void)rebuildMarkets {
+    NSMutableDictionary *markets = [NSMutableDictionary dictionary];
+    for (DStationDef *station in _stations) {
+        DMarket *market = [DMarket new];
+        market.station = station.identifier;
+        market.quotes = [NSMutableArray array];
+        NSDictionary *economy = _economies[station.economy] ?: @{};
+        for (DCommodity *commodity in _commodities) {
+            NSDictionary *mod = [economy[commodity.identifier] isKindOfClass:NSDictionary.class] ? economy[commodity.identifier] : @{};
+            uint32_t h = DTradeHash((uint32_t)station.seed, station.identifier, commodity.identifier);
+            float noise = Hash01(h) * 2.0f - 1.0f;
+            float priceMod = JSONFloat(mod, @"price", 1);
+            float stockMod = JSONFloat(mod, @"stock", 1);
+            DQuote *quote = [DQuote new];
+            quote.commodity = commodity.identifier;
+            quote.price = MAX(1, (int)lroundf(commodity.basePrice * priceMod * (1.0f + commodity.volatility * noise)));
+            quote.stock = MAX(0, (int)lroundf(commodity.baseStock * stockMod + noise * 3.0f));
+            if (commodity.legality == DIllegal && ![station.economy isEqualToString:@"anarchy"]) quote.stock = MAX(0, quote.stock / 3);
+            [market.quotes addObject:quote];
+        }
+        markets[station.identifier] = market;
+    }
+    _markets = markets;
+}
+
+- (DCommodity *)commodityNamed:(NSString *)identifier {
+    for (DCommodity *c in _commodities) if ([c.identifier isEqualToString:identifier]) return c;
+    return nil;
+}
+- (DStationDef *)stationNamed:(NSString *)identifier {
+    for (DStationDef *s in _stations) if ([s.identifier isEqualToString:identifier]) return s;
+    return nil;
+}
+- (DShipFit *)fitNamed:(NSString *)identifier {
+    for (DShipFit *fit in _fleet) if ([fit.identifier isEqualToString:identifier]) return fit;
+    return nil;
+}
+- (DMarket *)marketAt:(NSString *)station { return _markets[station]; }
+
+- (BOOL)fail:(NSString **)error message:(NSString *)message {
+    if (error) *error = message;
+    return NO;
+}
+
+- (BOOL)buy:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error {
+    DCommodity *good = [self commodityNamed:commodity];
+    DQuote *quote = [[self marketAt:station] quoteFor:commodity];
+    DShipFit *fit = [self fitNamed:_ledger.ship];
+    if (!good || !quote || !fit || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
+    if (quote.stock < tonnes) return [self fail:error message:@"driftline.error.short"];
+    int mass = tonnes * good.mass;
+    if ([_ledger tonnageOnShip:_ledger.ship] + mass > fit.cargo) return [self fail:error message:@"driftline.error.full"];
+    int cost = quote.price * tonnes;
+    if (_ledger.credits < cost) return [self fail:error message:@"driftline.error.credits"];
+    _ledger.credits -= cost;
+    quote.stock -= tonnes;
+    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
+    hold[commodity] = @([_ledger quantityOf:commodity onShip:_ledger.ship] + tonnes);
+    return YES;
+}
+
+- (BOOL)sell:(NSString *)commodity tonnes:(int)tonnes at:(NSString *)station error:(NSString **)error {
+    DQuote *quote = [[self marketAt:station] quoteFor:commodity];
+    if (!quote || tonnes <= 0) return [self fail:error message:@"driftline.error.lot"];
+    int have = [_ledger quantityOf:commodity onShip:_ledger.ship];
+    if (have < tonnes) return [self fail:error message:@"driftline.error.hold"];
+    _ledger.credits += quote.price * tonnes;
+    quote.stock += tonnes;
+    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
+    int left = have - tonnes;
+    if (left) hold[commodity] = @(left); else [hold removeObjectForKey:commodity];
+    return YES;
+}
+
+- (BOOL)selectShip:(NSString *)ship error:(NSString **)error {
+    if (![self fitNamed:ship]) return [self fail:error message:@"driftline.error.ship"];
+    _ledger.ship = ship;
+    [_ledger holdForShip:ship];
+    return YES;
+}
+
+- (NSDictionary *)saveState {
+    NSMutableDictionary *holds = [NSMutableDictionary dictionary];
+    [_ledger.holds enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSDictionary *hold, BOOL *stop) {
+        holds[ship] = hold;
+    }];
+    NSMutableDictionary *markets = [NSMutableDictionary dictionary];
+    [_markets enumerateKeysAndObjectsUsingBlock:^(NSString *station, DMarket *market, BOOL *stop) {
+        NSMutableDictionary *quotes = [NSMutableDictionary dictionary];
+        for (DQuote *quote in market.quotes) quotes[quote.commodity] = @{@"price": @(quote.price), @"stock": @(quote.stock)};
+        markets[station] = quotes;
+    }];
+    return @{@"credits": @(_ledger.credits), @"ship": _ledger.ship ?: @"", @"holds": holds, @"markets": markets};
+}
+
+- (BOOL)loadState:(NSDictionary *)state {
+    if (![state isKindOfClass:NSDictionary.class]) return NO;
+    _ledger.credits = JSONInt(state, @"credits", _startingCredits);
+    NSString *ship = JSONString(state, @"ship");
+    if (ship.length && [self fitNamed:ship]) _ledger.ship = ship;
+    NSDictionary *holds = JSONObject(state, @"holds");
+    [_ledger.holds removeAllObjects];
+    for (DShipFit *fit in _fleet) {
+        NSMutableDictionary *hold = [_ledger holdForShip:fit.identifier];
+        NSDictionary *saved = [holds[fit.identifier] isKindOfClass:NSDictionary.class] ? holds[fit.identifier] : @{};
+        [saved enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSNumber *qty, BOOL *stop) {
+            if ([self commodityNamed:commodity] && qty.intValue > 0) hold[commodity] = @(qty.intValue);
+        }];
+    }
+    NSDictionary *markets = JSONObject(state, @"markets");
+    [markets enumerateKeysAndObjectsUsingBlock:^(NSString *station, NSDictionary *quotes, BOOL *stop) {
+        DMarket *market = [self marketAt:station];
+        if (!market || ![quotes isKindOfClass:NSDictionary.class]) return;
+        [quotes enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSDictionary *row, BOOL *stop2) {
+            DQuote *quote = [market quoteFor:commodity];
+            if (!quote || ![row isKindOfClass:NSDictionary.class]) return;
+            quote.price = MAX(1, JSONInt(row, @"price", quote.price));
+            quote.stock = MAX(0, JSONInt(row, @"stock", quote.stock));
+        }];
+    }];
+    return YES;
+}
+
+@end

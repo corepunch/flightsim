@@ -1,0 +1,36 @@
+# Driftline hangar materials
+newmtl Deck
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/deck_color.jpg
+
+newmtl Bulkhead
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/bulkhead_color.jpg
+
+newmtl Hazard
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/hazard_color.jpg
+
+newmtl Marking
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/marking_color.jpg
+
+newmtl Vent
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/vent_color.jpg
+
+newmtl Light
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+map_Kd ../textures/lights_color.jpg
