@@ -61,6 +61,73 @@ static void TrafficStep(HCarPhysics *physics, HCar *car, float dt, simd_float2 p
     }];
 }
 
+// Supplemental stream agents are latent outside the driving area's view.
+// Exercise activation at a real directed segment, loss of local relevance,
+// delayed reactivation, and object/appearance identity without changing the map.
+static void CheckTrafficStreaming(void) {
+    HWorld *world=HTestWorld();
+    if (!world.city.vehicleTrips || ![world.city flowSpawns:0].count) return;
+    NSMutableSet *base=[NSMutableSet set];
+    for (HCar *car in world.cars) [base addObject:car.identifier];
+    simd_float2 origin=world.player.position;
+    [world advanceTraffic];
+    HCar *agent=nil;NSUInteger count=0;
+    for (HCar *car in world.cars) {
+        if (car.flow && !car.patrol.journeyDestination) ++count;
+        if (![base containsObject:car.identifier] && car.flow) {HCheck(!agent);agent=car;}
+    }
+    HCheck(agent && count<=320);
+    HCheck(simd_distance(agent.position,origin)>240 && agent.flow.integerValue<world.city.throughFlowCount);
+    HCheck(simd_distance(agent.position,HVec(agent.patrol.route[agent.patrol.next-1]))<.01f);
+    for (HCar *other in world.cars) if (agent!=other) HCheck(![agent overlaps:other margin:.1f]);
+    NSString *identifier=agent.identifier;NSInteger flow=agent.flow.integerValue,style=agent.style;HCarModel *model=agent.model;
+    agent.damage=1;
+    // Place the observer just inside the retirement ring, behind the actual
+    // vehicle heading and away from its upcoming route. The car must then
+    // *physically drive* beyond the ring before the stream may abstract it.
+    simd_float2 remote={0,0};BOOL found=NO;
+    for (int angle=-3;angle<=3 && !found;++angle) {
+        simd_float2 ahead=HForward(agent.yaw+angle*.22f);
+        simd_float2 at=agent.position-ahead*476;
+        if (![world.city contains:at margin:.4f]) continue;
+        float metres=0;BOOL near=NO;simd_float2 last=agent.position;
+        for (NSInteger i=agent.patrol.next;i<agent.patrol.route.count;++i) {
+            simd_float2 point=HVec(agent.patrol.route[i]);metres+=simd_distance(last,point);last=point;
+            if (metres>=800) break;
+            if (simd_distance(at,point)<425) {near=YES;break;}
+        }
+        if (!near) {remote=at;found=YES;}
+    }
+    HCheck(found);
+    world.player.position=remote;
+    HCarPhysics *physics=[HCarPhysics new];
+    const float dt=1.f/30;
+    for (int tick=0;tick<600 && [world.cars containsObject:agent];++tick) {
+        simd_float2 old=agent.position;
+        TrafficStep(physics,agent,dt,remote);
+        HCheck(simd_distance(old,agent.position)<.6f);
+        [world setValue:@(world.elapsed+dt) forKey:@"elapsed"];
+        [world advanceTraffic];
+    }
+    HCheck(![world.cars containsObject:agent] && simd_distance(agent.position,remote)>=480);
+    world.player.position=origin;
+    [world setValue:@(world.elapsed+2) forKey:@"elapsed"];
+    [world advanceTraffic];
+    HCheck(![world.cars containsObject:agent]); // remaining trip and off-map stay
+    [world setValue:@(world.elapsed+2500) forKey:@"elapsed"];
+    [world advanceTraffic];
+    HCheck([world.cars containsObject:agent] && agent.model==model && agent.style==style && agent.damage==1);
+    HCheck([agent.identifier isEqual:identifier] && agent.flow.integerValue!=flow && agent.flow.integerValue<world.city.throughFlowCount);
+    HCheck(simd_distance(agent.position,origin)>240 && simd_distance(agent.position,HVec(agent.patrol.route[agent.patrol.next-1]))<.01f);
+    NSMutableSet *ids=[NSMutableSet set];count=0;
+    for (HCar *car in world.cars) {
+        HCheck(![ids containsObject:car.identifier]);[ids addObject:car.identifier];
+        if (car.flow && !car.patrol.journeyDestination) ++count;
+    }
+    HCheck(count<=320);
+    printf("PASS: latent through traffic activates on a distant fitted lane, physically drives beyond the retirement ring and reuses the same model, damage and ID on another real itinerary after travel and dwell.\n");
+}
+
 static void CheckBus(HCar *car, float dt) {
     HCarPhysics *physics = [HCarPhysics new];
     HBusRun *run = car.bus;
@@ -186,6 +253,7 @@ void HCheckTraffic(int shard, int count) {
     HCheck(moving > 0);
     if (shard==0) {
         CheckPortalReentry();
+        CheckTrafficStreaming();
         if (world.city.high.x-world.city.low.x>1000) {
             NSUInteger maximum=0;
             NSInteger through=[world.city respondsToSelector:@selector(throughFlowCount)] ? world.city.throughFlowCount : world.city.flowCount;

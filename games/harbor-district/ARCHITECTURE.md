@@ -141,9 +141,37 @@ ahead on a rounded lane. It uses each model's wheelbase to choose the
 steering angle. Traffic brakes on approach to bends and leaves space ahead
 for the player and other cars. Before each physics step, [HWorld](cgame/HWorld.m)
 records the fleet’s footprints and both current and predicted pedestrian
-positions in reusable buffers. Every driver reads the same snapshot during
-that step. [TrafficTests](tests/TrafficTests.m)
-checks complete laps, stopping clearance and acceleration after a stop.
+positions in reusable buffers, indexed in 32 m cells. Every driver reads the
+same snapshot during that step. [TrafficTests](tests/TrafficTests.m) checks
+complete laps, stopping clearance and acceleration after a stop.
+
+The city cook keeps regional through routes separate from real curb-to-curb
+journeys. Commuters hold destination-bay reservations, drive into the bay on
+its fitted approach and choose another connected destination after a stay.
+Through drivers change route only after leaving the map; the existing
+regional density targets follow road activity and lane spacing.
+
+For maps with weighted regional flows, a supplemental latent through pool
+uses the same fitted routes, collision, physics and signals. Its capacity is
+at most 48 additional identities and 320 through drivers in total, including
+those temporarily offscreen. New bodies enter on clear, straight inbound
+lanes 252–425 m from the observer, beyond the renderer's 205 m actor range.
+They return to latent travel only at the map exit or beyond 480 m when their
+upcoming route no longer approaches the district. The remaining journey time
+and off-map dwell must elapse before reuse; car ID, model and damage persist.
+The player's car is never recycled. Legacy maps and explicit test fleets
+retain the original behavior. The native regression drives a streamed car
+past the retirement ring and verifies its delayed reactivation.
+
+Traffic throughput still depends on actual distinct lanes and signal phases.
+For example, the current junction near (-120, 0) has six stages, including
+three almost identical westbound-to-southbound commuter turns in separate
+stages. This can hold a shared lane through most of a roughly 140 s cycle.
+The follow-up in [issue #55](https://github.com/corepunch/flightsim/issues/55)
+is to deduplicate movements by real incoming/outgoing lanes, share a physical
+stop line where appropriate, and allocate signal phases to genuine crossing
+conflicts before further increasing population. Actor streaming does not
+create new lane capacity.
 
 ### Car damage
 

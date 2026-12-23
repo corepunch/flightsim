@@ -8,12 +8,29 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
 
 static const NSInteger FirstParkingStyle = 2;
 
+// Supplemental vehicles lead genuine directed through trips. An offscreen
+// portion of a trip can be simulated as travel time instead of a renderable
+// body, but a vehicle inside the observer's area always uses normal physics.
+@interface HThroughSlot : NSObject
+@property(nonatomic) HCar *car;
+@property(nonatomic) float ready;
+@property(nonatomic) BOOL active;
+@end
+@implementation HThroughSlot
+@end
+
+static const float StreamEntryNear = 252, StreamEntryFar = 425;
+static const float StreamExit = 480, StreamCatchment = 84;
+
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
     NSDictionary *_vehicleJourneys;
     NSArray<HCarModel *> *_journeyModels;
     NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
     NSMutableArray<HCar *> *_fleet, *_arrivals;
+    NSMutableDictionary<NSString *, HThroughSlot *> *_throughSlots;
+    NSArray<HThroughSlot *> *_streams;
+    float _nextTrafficStream;
     NSMutableArray<HPerson *> *_people;
     HWalkNetwork *_walkNetwork;
     float _nextPedestrians;
@@ -84,6 +101,7 @@ static const NSInteger FirstParkingStyle = 2;
     [self populate:YES];
     if (![self loadMissions:content allowEmpty:YES error:error]) return nil;
     [self seedTraffic];
+    [self seedTrafficStream];
     [self seedLocalTraffic];
     return self;
 }
@@ -94,7 +112,11 @@ static const NSInteger FirstParkingStyle = 2;
 }
 @synthesize physics = _physics;
 - (NSArray *)cars { return _fleet; }
-- (void)setCars:(NSArray *)cars { _fleet = [cars mutableCopy]; }
+- (void)setCars:(NSArray *)cars {
+    _fleet = [cars mutableCopy];
+    // Explicit fleets (review and authored simulation fixtures) stay exact.
+    _streams=nil; _throughSlots=nil;
+}
 - (NSArray *)npcs { return _people; }
 - (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; self.ambientPopulationEnabled=NO; }
 - (float)playerBase { return [_city surface:_player.position from:_travelHeight]; }
@@ -248,6 +270,105 @@ static const NSInteger FirstParkingStyle = 2;
         }
     }
 }
+// These are a small additional pool, not another city-wide traffic layer.
+// IDs and models survive latent travel. Base through routes, local trips,
+// parking, and mission vehicles keep their original independent lifecycles.
+- (void)seedTrafficStream {
+    if (!_vehicleJourneys || ![_city respondsToSelector:@selector(flowSpawns:)] || !self.throughFlowCount ||
+        ![_city flowSpawns:0].count) return;
+    NSInteger base=0;
+    for (HCar *car in _fleet) if (car.flow && !car.patrol.journeyDestination) ++base;
+    NSInteger capacity=MAX(0,MIN(48,320-base));
+    NSMutableArray *slots=[NSMutableArray arrayWithCapacity:capacity];
+    _throughSlots=[NSMutableDictionary dictionaryWithCapacity:capacity];
+    for (NSInteger i=0;i<capacity;++i) {
+        NSInteger style=1000+i; HThroughSlot *slot=[HThroughSlot new];
+        slot.car=[[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
+                                    position:(simd_float2){0,0} yaw:0 style:style model:_models[style%_models.count]];
+        [slots addObject:slot]; _throughSlots[slot.car.identifier]=slot;
+    }
+    _streams=[slots copy];
+}
+- (void)finishStream:(HThroughSlot *)slot remaining:(float)remaining {
+    // A latent car completes the rest of its real route before making
+    // another trip. Allow travel + a short off-map dwell; no instant reuse.
+    slot.ready=_elapsed + remaining/fmaxf(3,slot.car.patrol.speed*.72f) + 18+(slot.car.style*13)%31;
+    slot.active=NO;
+}
+- (void)updateTrafficStream {
+    if (!_streams.count || _elapsed<_nextTrafficStream) return;
+    _nextTrafficStream=_elapsed+.85f;
+    simd_float2 observer=_player.position;
+    NSInteger nearby=0;
+    HThroughSlot *available=nil;
+    for (HThroughSlot *slot in _streams) {
+        HCar *car=slot.car;
+        if (slot.active) {
+            HPatrol *path=car.patrol;
+            // A player-owned car is never recycled, including after parking.
+            if (!path.flow || [_persistent containsObject:car.identifier] || [_carTransition.identifier isEqual:car.identifier]) continue;
+            float distance=simd_distance(car.position,observer);
+            if (distance<StreamExit) { ++nearby;continue; }
+            // If the upcoming directed path does not return to the district,
+            // retire only far outside even the follow camera's visibility.
+            float length=0;BOOL returns=NO;simd_float2 previous=car.position;
+            for (NSInteger i=path.next;i<path.route.count;++i) {
+                simd_float2 point=HVec(path.route[i]);length+=simd_distance(previous,point);previous=point;
+                if (length<800 && simd_distance(point,observer)<StreamEntryFar) { returns=YES;break; }
+            }
+            if (returns) { ++nearby;continue; }
+            [self finishStream:slot remaining:length];
+            [_fleet removeObjectIdenticalTo:car];
+        } else if (!available && _elapsed>=slot.ready) available=slot;
+    }
+    if (!available || nearby>=30) return;
+    NSInteger bestFlow=-1,bestPoint=-1;float best=-INFINITY;
+    for (NSInteger flow=0;flow<self.throughFlowCount;++flow) {
+        NSArray<NSValue *> *route=[_city flowPoints:flow];
+        // Scan backwards, carrying distance along the legal route to the
+        // next point in the catchment (not straight-line distance to player).
+        float metres=INFINITY; NSInteger routeLoad=0;
+        for (HCar *other in _fleet) if ([other.flow isEqual:@(flow)] && simd_distance(other.position,observer)<StreamExit) ++routeLoad;
+        for (NSInteger i=(NSInteger)route.count-3;i>1;--i) {
+            simd_float2 at=HVec(route[i]), forward=HVec(route[i+1])-at;
+            float step=simd_length(forward),distance=simd_distance(at,observer);
+            if (distance<StreamCatchment) { metres=0;continue; }
+            metres+=step;
+            if (metres>530 || distance<StreamEntryNear || distance>StreamEntryFar || step<2.8f) continue;
+            forward/=step;
+            if (simd_dot(forward,observer-at)<distance*.28f) continue;
+            // Mount on straight lane segments with clear spacing, not inside
+            // a tight turn or alongside a stopped car at a junction.
+            simd_float2 before=HVec(route[i-2]),after=HVec(route[i+2]);
+            if (simd_dot(simd_normalize(at-before),forward)<.985f || simd_dot(simd_normalize(after-at),forward)<.985f) continue;
+            float gap=85; BOOL blocked=NO;
+            for (HCar *other in _fleet) {
+                simd_float2 offset=other.position-at;float d=simd_length(offset);
+                if (d<8) {blocked=YES;break;}
+                if (d>=fmaxf(gap,24)) continue;
+                float lateral=fabsf(forward.x*offset.y-forward.y*offset.x);
+                if (lateral<3 && simd_dot(HForward(other.yaw),forward)>.65f) {
+                    if (d<24 && lateral<2.7f) {blocked=YES;break;}
+                    gap=fminf(gap,d);
+                }
+            }
+            if (blocked) continue;
+            for (HPerson *p in _people) if (simd_distance(p.position,at)<4) {blocked=YES;break;}
+            if (blocked) continue;
+            float score=gap*.95f-metres*.24f-routeLoad*12;
+            // Prefer a different next trip if there is another real route.
+            if ([available.car.flow isEqual:@(flow)]) score-=180;
+            if (score>best) {best=score;bestFlow=flow;bestPoint=i;}
+        }
+    }
+    if (bestFlow<0) return;
+    NSArray *points=[_city flowPoints:bestFlow];HCar *car=available.car;
+    car.position=HVec(points[bestPoint]);car.yaw=HBearing(HVec(points[bestPoint+1])-car.position);
+    car.speed=0;car.steering=0;car.travelHeight=nil;
+    car.patrol=Route(points,[_city flowSpeed:bestFlow],bestPoint+1);car.patrol.flow=@(bestFlow);
+    available.active=YES;[_fleet addObject:car];
+}
+
 // Local routes are a graph of physically connected curb bays. A car reserves
 // its destination until it actually parks and chooses a new outgoing arc.
 - (HPatrol *)journey:(NSDictionary *)route ordinal:(NSUInteger)ordinal {
@@ -324,7 +445,7 @@ static const NSInteger FirstParkingStyle = 2;
 
 - (void)advanceTraffic {
     if (!_city.flowCount) return;
-    NSMutableArray *waiting = [NSMutableArray array];
+    NSMutableArray *waiting = [NSMutableArray array], *departed=[NSMutableArray array];
     for (HCar *slot in _arrivals) {
         NSInteger flow = slot.flow.integerValue;
         if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
@@ -334,6 +455,8 @@ static const NSInteger FirstParkingStyle = 2;
         HPatrol *path = car.patrol;
         if (path.journeyDestination) { [self advanceJourney:car]; continue; }
         if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
+            HThroughSlot *stream=_throughSlots[car.identifier];
+            if (stream) { [self finishStream:stream remaining:0];[departed addObject:car];continue; }
             [waiting addObject:car];
             if (_vehicleJourneys && self.throughFlowCount>1) {
                 // They leave the world on a real road, spend time off-map,
@@ -346,7 +469,7 @@ static const NSInteger FirstParkingStyle = 2;
                         NSArray *quota=[_city flowSpawns:i];
                         if (!quota.count) continue;
                         NSInteger count=0;
-                        for (HCar *other in _fleet) if (other!=car && [other.flow isEqual:@(i)]) ++count;
+                        for (HCar *other in _fleet) if (other!=car && !_throughSlots[other.identifier] && [other.flow isEqual:@(i)]) ++count;
                         for (HCar *other in _arrivals) if ([other.flow isEqual:@(i)]) ++count;
                         NSInteger deficit=(NSInteger)quota.count-count;
                         if (deficit>greatest) { greatest=deficit;next=i; }
@@ -360,6 +483,8 @@ static const NSInteger FirstParkingStyle = 2;
     }
     if (waiting.count) [_fleet removeObjectsInArray:waiting];
     _arrivals = waiting;
+    if (departed.count) [_fleet removeObjectsInArray:departed];
+    [self updateTrafficStream];
 }
 
 - (void)populate:(BOOL)initial {
