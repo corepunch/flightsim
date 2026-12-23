@@ -23,6 +23,7 @@ check: $(groups) survey assets urban
 assets: storefronts architecture facades
 storefronts:
 	@python3 -B $(city)/tests/check-storefronts.py
+	@python3 -B $(city)/tests/check-storefront-relief.py
 architecture:
 	@python3 -B $(city)/tests/check-architecture.py
 facades:

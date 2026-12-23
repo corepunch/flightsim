@@ -86,3 +86,32 @@ Run `games/harbor-district/tests/check.sh geometry assets` for the surveyed
 plans and photos, `make check-footprints` for flight terrain and
 `make check-building-specs` for the standalone catalogue. The viewer's
 `make check` runs the same [catalogue and studio checks](tests/Specifications.m).
+
+### Storefront photo relief
+
+`textures/storefront-relief.json` is a render-time companion to the packed
+photo catalogue; replacing a photo requires rechecking its profile, not
+recooking a city map. Every bay has a profile keyed by its photo name.
+Each region is `[uMin, vMin, uMax, vMax, depthMetres]`, in the uncropped
+photo's UV coordinates (V measured upward from the bottom). A positive
+depth cuts a recess; a negative depth raises a real shelf or trim. Keep
+regions disjoint and strictly inside the photo, leaving the measured
+mullions and jambs between them. Don't mark printed text as relief; the
+existing marquee owns physical sign boards. A region inherits the bay
+photo and material for its face and all returns.
+
+Close detail subtracts each region from the wall plate, builds the
+textured depth faces, and adds contact shade at the returns. Raised
+regions participate in the wall's ambient contact footprint. Mid
+detail keeps the complete original photo and physical marquee; skyline
+keeps the photo plate without local relief or marquee. This doesn't
+move surveyed doorway/portal collision, alter corner ownership, or
+create a traversable entrance where there is only a photographed door.
+Broken storefront glass continues to use the established damage mesh.
+
+The Blue Plate profile separates the three blind/glass sections and
+door leaf and raises the continuous sill, leaving the photo's mullions
+and jambs in the original wall plane. Run
+`python3 plugins/city/tests/check-storefront-relief.py` for catalogue
+coverage and region validation, or run the Harbor `geometry` checks
+for UV/area preservation and the native Blue Plate LOD regression.
