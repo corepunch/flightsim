@@ -30,8 +30,8 @@ static NSString *const GlazingShader =
     @"}\n"
     @"_surface.diffuse.rgb = backing;\n"
     @"// Stable per-bay selection; reuse the actual photo's spatial detail.\n"
-    @"float lit = step(0.70,fract(sin(dot(floor(code),float2(12.9898,78.233))+openingBounds.x*93.7)*43758.5453));\n"
-    @"_surface.emission.rgb += backing*float3(0.55,0.36,0.17)*lit*nightWindows*visibility;\n"
+    @"float lit = step(0.62,fract(sin(dot(floor(code),float2(12.9898,78.233))+openingBounds.x*93.7)*43758.5453));\n"
+    @"_surface.emission.rgb += sqrt(saturate(backing*1.6))*float3(1.08,.72,.32)*lit*nightWindows*(.55+.45*visibility);\n"
     @"_surface.ambient.rgb *= visibility;\n";
 static NSString *const WindowGeometry =
     @"#pragma varyings\n"
@@ -227,8 +227,8 @@ static NSString *const WindowShader =
     @"\n"
     @"float3 backing=panes.sample(panesSampler,tex).rgb;\n"
     @"_surface.diffuse.rgb = backing*transmission*0.35;\n"
-    @"float lit = step(0.67,fract(sin(float(cell+7)*12.9898)*43758.5453));\n"
-    @"_surface.emission.rgb += backing*float3(.50,.34,.17)*lit*nightWindows*visibility;\n"
+    @"float lit = step(0.61,fract(sin(float(cell+7)*12.9898)*43758.5453));\n"
+    @"_surface.emission.rgb += sqrt(saturate(backing*1.6))*float3(1.04,.68,.30)*lit*nightWindows*(.55+.45*visibility);\n"
     @"_surface.ambient.rgb *= visibility;\n";
 static NSString *const ShutterShader =
     @"#pragma body\n"
@@ -284,6 +284,83 @@ static NSString *const PlasterShader =
     @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,grain,0.44)+0.26*(patches-0.42);\n";
 static void SetSurface(SCNMaterial *material,NSString *surface) {
     material.shaderModifiers = @{SCNShaderModifierEntryPointSurface:surface};
+}
+
+
+// The photographed elevation contains actual windows in the same measured
+// regions used for wall cuts. Encode only those semantic regions; no new
+// artwork or fitted second wall. RG carries the measured source-window
+// centre, B marks its interior. R8G8B8A8 is unorm, not color managed.
+static SCNMaterialProperty *NightWindowMask(LCPhotoRecord *record,NSDictionary *fit) {
+    enum { Side=128 };
+    NSMutableData *marks=[NSMutableData data];
+    if (fit) {
+        // Sash() and fitted facades both crop these measured photo cells.
+        int columns=[fit[@"columns"] intValue],rows=[fit[@"rows"] intValue];
+        float left=[fit[@"left"] floatValue],head=[fit[@"head"] floatValue],sill=[fit[@"sill"] floatValue];
+        for (int r=0;r<rows;r++) for (int c=0;c<columns;c++) {
+            LCFeatureMark m={.kind=LCFeatureWindow,.u0=(c+left)/columns,.u1=(c+1-left)/columns,
+                             .v0=1-(r+sill)/rows,.v1=1-(r+head)/rows};
+            [marks appendBytes:&m length:sizeof(m)];
+        }
+    } else for (int i=0;i<record.featureCount;i++) {
+        LCFeatureMark m=[record featureAtIndex:i];
+        if (m.kind==LCFeatureWindow) [marks appendBytes:&m length:sizeof(m)];
+    }
+    if (!marks.length) return nil;
+    NSMutableData *data=[NSMutableData dataWithLength:Side*Side*4];
+    uint8_t *pixels=data.mutableBytes;
+    for (NSUInteger i=0;i<marks.length/sizeof(LCFeatureMark);i++) {
+        LCFeatureMark m=((const LCFeatureMark *)marks.bytes)[i];
+        // Metadata V runs upward; the actual photo and mesh UV run downward.
+        float left=m.u0,right=m.u1,top=1-m.v1,bottom=1-m.v0;
+        float marginU=.065f*(right-left),marginV=.065f*(bottom-top);
+        uint8_t u=(uint8_t)roundf(simd_clamp((left+right)*.5f,0,1)*255);
+        uint8_t v=(uint8_t)roundf(simd_clamp((top+bottom)*.5f,0,1)*255);
+        for (int y=MAX(0,(int)ceilf((top+marginV)*Side));y<MIN(Side,(int)floorf((bottom-marginV)*Side));y++)
+            for (int x=MAX(0,(int)ceilf((left+marginU)*Side));x<MIN(Side,(int)floorf((right-marginU)*Side));x++) {
+                uint8_t *p=pixels+4*(y*Side+x);p[0]=u;p[1]=v;p[2]=255;p[3]=255;
+            }
+    }
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:Side height:Side mipmapped:NO];
+    descriptor.usage=MTLTextureUsageShaderRead;
+    id<MTLTexture> texture=[device newTextureWithDescriptor:descriptor];
+    if (!texture) return nil;
+    [texture replaceRegion:MTLRegionMake2D(0,0,Side,Side) mipmapLevel:0 withBytes:pixels bytesPerRow:4*Side];
+    return [SCNMaterialProperty materialPropertyWithContents:texture];
+}
+
+static NSString *const PhotoNightShader =
+    @"#pragma arguments\n"
+    @"texture2d<float> windowMask;\n"
+    @"float windowMaskRepeat;\n"
+    @"float nightWindows;\n"
+    @"#pragma body\n"
+    @"if (nightWindows > 0.001) {\n"
+    @"    constexpr sampler nearestWindow(filter::nearest,address::clamp_to_edge);\n"
+    @"    float2 uv = _surface.diffuseTexcoord;\n"
+    @"    float2 sampleUV=mix(saturate(uv),fract(uv),windowMaskRepeat);\n"
+    @"    float3 mark = windowMask.sample(nearestWindow,sampleUV).rgb;\n"
+    @"    float3 world = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xyz;\n"
+    @"    float2 dx = dfdx(uv), dy = dfdy(uv);\n"
+    @"    float det = dx.x*dy.y-dx.y*dy.x;\n"
+    @"    float2 delta = mark.xy-sampleUV;\n"
+    @"    // One stable world-space identity per measured window, not per pixel.\n"
+    @"    float3 center = world;\n"
+    @"    if (abs(det)>1e-10) center += (dfdx(world)*(delta.x*dy.y-delta.y*dy.x)+dfdy(world)*(dx.x*delta.y-dx.y*delta.x))/det;\n"
+    @"    float lit=step(0.61,fract(sin(dot(floor(center*2.0+0.5),float3(12.9898,42.331,78.233)))*43758.5453));\n"
+    @"    float contrast = sqrt(saturate(dot(_surface.diffuse.rgb,float3(.2126,.7152,.0722))*1.6));\n"
+    @"    _surface.emission.rgb += float3(1.05,.64,.27)*contrast*mark.b*lit*nightWindows;\n"
+    @"}\n";
+
+static void ApplyPhotoNight(SCNMaterial *material,LCPhotoRecord *record,NSDictionary *fit) {
+    SCNMaterialProperty *mask=NightWindowMask(record,fit);
+    if (!mask) return;
+    [material setValue:mask forKey:@"windowMask"];
+    [material setValue:@(fit!=nil ? 1.f : 0.f) forKey:@"windowMaskRepeat"];
+    [material setValue:@0.f forKey:@"nightWindows"];
+    SetSurface(material,PhotoNightShader);
 }
 
 static SCNMaterial *CityTint(SCNMaterial *source,uint32_t color) {
@@ -481,6 +558,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
+        ApplyPhotoNight(wall,nil,fit);
         SCNMaterial *pane = LCCityMaterial(0xffffff,NO);
         pane.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:GlazingShader};
         float left = [fit[@"left"] floatValue];
@@ -506,6 +584,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     for (NSDictionary *bay in catalog[@"bays"]) {
         SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
         material.multiply.contents = warm;
+        ApplyPhotoNight(material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         [slots addObject:material];
     }
     NSMutableDictionary *panels = [NSMutableDictionary dictionary];
@@ -526,7 +605,9 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     SetSurface(weathered,PlasterShader);
     [slots addObject:weathered];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
-        [slots addObject:[[LCTexture alloc] initWithRecord:source.record].material];
+        SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
+        ApplyPhotoNight(material,source.record,nil);
+        [slots addObject:material];
     }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
     for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);

@@ -135,14 +135,26 @@ The speed, direction and join records also feed the traffic route cooker.
 The [transport compiler](../../plugins/city/tools/city/transport.py) checks
 terrain clearance, grades, building footprints and the actual water crossing.
 It packs VIL8 deck stations with real widths and merge-side openings, and
-reserves low surface roads from later planting/furnishing. Open cut polygons
-hide the surveyed terrain bed for rendering only; terrain above a tunnel
+reserves low surface roads from later planting/furnishing. Open cuts and
+viaduct landing sections whose sloping terrain meets the deck (VIL8 station
+flag bit 8) hide the surveyed bed for rendering only; terrain above a tunnel
 retains its own independent surface, roads and collision. The native map
 uses these indexed deck triangles for height-aware vehicle/pedestrian contact
 and the actual walls, soffit, tower solids and camera clearance. The radar
 uses the same station footprints and draws the tunnel dashed. Tunnel lights
 reuse four local SceneKit sources near the camera from the actual ceiling
 fixtures, not thousands of lights.
+
+`transportWayfinding` references actual named ways, exact centerline
+stations, legal lane ranges and travel direction. The cooker clips lane arrows
+and yield teeth against the road's actual deck triangles, checks sign-support
+clearance from the neighboring carriageways and lots, and emits compact
+optional layout metadata. A branch arrow requires a real right-hand expressway
+exit ahead; the yield marks refer to the entrance's physical `yieldAt` station.
+Posted speed boards use the same validated km/h limit as traffic rules. The
+native map streams the green printed panels, metal gantries and paint with the
+road cells, and indexes their physical supports and overhead clearance,
+without additional textures or separate scene nodes.
 
 ```sh
 uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python \
@@ -151,6 +163,9 @@ uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/pytho
 mkdir -p build/HarborTransportReview
 games/harbor-district/tests/build-review.sh build/HarborTransportReview TransportReview
 build/HarborTransportReview/review games/harbor-district/data/maps/smena
+mkdir -p build/HarborWayfindingReview
+games/harbor-district/tests/build-review.sh build/HarborWayfindingReview WayfindingReview
+build/HarborWayfindingReview/review games/harbor-district/data/maps/smena
 ```
 
 `missionAnchors` reserves existing campaign population slots by their geographic

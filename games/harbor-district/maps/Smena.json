@@ -47,15 +47,40 @@
     {"name":"East Local Exit","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","joins":{"start":{"way":"North Ridge Expressway","at":[525,-972]},"end":{"street":"East Local"}},"sections":[
       {"kind":"cut","stations":[[525,-963.6,"North Ridge Expressway",0.12],[550,-962.1,"North Ridge Expressway",3.8],[575,-961.0,"North Ridge Expressway",5.8],[600,-950,null],[625,-934,null],[644,-916,null],[650,-902,null]]}
     ]},
-    {"name":"East Local Entrance","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","joins":{"start":{"street":"East Local"},"end":{"way":"North Ridge Expressway","at":[790,-972]}},"sections":[
+    {"name":"East Local Entrance","width":5.8,"lanes":1,"speed":10,"trafficDirection":"forward","yieldAt":[737.4,-959.3],"joins":{"start":{"street":"East Local"},"end":{"way":"North Ridge Expressway","at":[790,-972]}},"sections":[
       {"kind":"cut","stations":[[650,-890,null],[656,-909,null],[674,-931,null],[698,-947,null],[723,-957,null],[747,-960.8,"North Ridge Expressway",5.8],[770,-962.0,"North Ridge Expressway",3.2],[790,-963.6,"North Ridge Expressway",0.12]]}
     ]},
     {"name":"Atlantic Suspension Crossing","width":18,"lanes":4,"speed":18,"joins":{"start":{"way":"North Ridge Expressway","at":[830,-972]},"end":{"street":"Ocean Drive"}},"sections":[
       {"kind":"viaduct","stations":[[830,-972,null],[842,-972,6.47],[855,-970,6.6],[877,-960,7.3],[896,-943,8],[909,-921,8.7],[917,-891,9.3],[920,-855,10.0],[920,-815,10.5]]},
       {"kind":"suspension","stations":[[920,-815,10.5],[920,-585,10.5]]},
-      {"kind":"viaduct","stations":[[920,-585,10.5],[919,-570,9.5],[909,-549,8.2],[892,-533,6.7],[871,-520,5.1],[851,-507,3.8],[838,-490,2.4],[831,-470,0.65],[830,-455,null]]}
+      {"kind":"viaduct","stations":[[920,-585,10.5],[919,-570,9.0],[909,-549,6.5],[892,-533,4.0],[871,-520,1.3],[858,-505,null],[854,-491,null],[849,-478,null],[839,-468,null],[832,-458,null],[830,-446,null],[830,-435,null]]}
     ]}
   ],
+  "transportWayfinding": {
+    "signs": [
+      {"way":"North Ridge Expressway","at":[-675,-972],"direction":"forward","kind":"gantry","panels":[{"lanes":[0,2],"lines":["NORTH TUNNEL","EAST LOCAL / ATLANTIC"],"arrow":"straight"}]},
+      {"way":"North Ridge Expressway","at":[445,-972],"direction":"forward","kind":"gantry","panels":[{"lanes":[0,1],"lines":["ATLANTIC","BRIDGE"],"arrow":"straight"},{"lanes":[1,1],"lines":["EAST LOCAL","EXIT"],"arrow":"straight-exit","exitWay":"East Local Exit"}]},
+      {"way":"North Ridge Expressway","at":[365,-972],"direction":"backward","kind":"gantry","panels":[{"lanes":[0,2],"lines":["NORTH TUNNEL","WEST BELT"],"arrow":"straight"}]},
+      {"way":"Atlantic Suspension Crossing","at":[920,-855],"direction":"forward","kind":"gantry","panels":[{"lanes":[0,2],"lines":["ATLANTIC BRIDGE","OCEAN DRIVE"],"arrow":"straight"}]},
+      {"way":"Atlantic Suspension Crossing","at":[892,-533],"direction":"backward","kind":"guide","lines":["ATLANTIC","WEST BELT"],"arrow":"straight"},
+      {"way":"East Local Exit","at":[600,-950],"direction":"forward","kind":"guide","lines":["EAST LOCAL"],"arrow":"straight"},
+      {"way":"East Local Entrance","at":[698,-947],"direction":"forward","kind":"guide","lines":["ATLANTIC","EASTBOUND"],"arrow":"straight"},
+      {"way":"East Local Entrance","at":[727.8,-957.8],"direction":"forward","kind":"yield"},
+      {"way":"North Ridge Expressway","at":[-790,-928],"direction":"forward","kind":"speed"},
+      {"way":"North Ridge Expressway","at":[815,-972],"direction":"backward","kind":"speed"},
+      {"way":"Atlantic Suspension Crossing","at":[842,-972],"direction":"forward","kind":"speed"},
+      {"way":"Atlantic Suspension Crossing","at":[839,-468],"direction":"backward","kind":"speed"},
+      {"way":"East Local Exit","at":[579.2,-959.2],"direction":"forward","kind":"speed"}
+    ],
+    "markings": [
+      {"kind":"straight","way":"North Ridge Expressway","at":[465,-972],"direction":"forward","lane":0},
+      {"kind":"straight-exit","way":"North Ridge Expressway","at":[470,-972],"direction":"forward","lane":1,"exitWay":"East Local Exit"},
+      {"kind":"straight-exit","way":"North Ridge Expressway","at":[505,-972],"direction":"forward","lane":1,"exitWay":"East Local Exit"},
+      {"kind":"straight","way":"East Local Exit","at":[604.2,-947.3],"direction":"forward","lane":0},
+      {"kind":"merge-left","way":"East Local Entrance","at":[718.8,-955.3],"direction":"forward","lane":0},
+      {"kind":"yield","way":"East Local Entrance","at":[737.4,-959.3],"direction":"forward","lane":0}
+    ]
+  },
   "profiles": {
     "avenue": {"width":16,"lanes":4,"speed":50,"sidewalks":[6,6]},
     "street": {"width":12,"lanes":2,"speed":35,"sidewalks":[4,4],"parking":true},

@@ -8,7 +8,9 @@ import tempfile
 import bind_wardrobe
 from wardrobe_rig import Rig
 from wardrobe_actions import punch_clip
-import civilian_motion
+import mixamo_motion
+import cast_design
+from seated_pose import seated_clip
 import usd_format as usd
 
 
@@ -29,18 +31,24 @@ def main():
         for look,number in bind_wardrobe.CAST.items():
             with tempfile.TemporaryDirectory() as work:
                 size = 1024 if look == 'player' else 512
-                mesh = bind_wardrobe.make(model,number,rig,size,Path(work),
+                mesh = bind_wardrobe.make(model,number,rig,size,Path(work),appearance=look,
                                            joined_shoes=args.joined_shoes,merged_hands=args.merged_hands)
                 usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,Path(work)/'Body.jpg')
-    civilian = {name:civilian_motion.poses(rig,name) for name in civilian_motion.TAKES}
-    for name,world in civilian.items():
-        clip = civilian_motion.clip(rig,world,name)
+    manifest = dict(idle='idle',jump='jump',female={'idle':'idle-female'},cast=cast_design.manifest())
+    for name in mixamo_motion.TAKES:
+        clip,positions,soles = mixamo_motion.transfer(rig,name,details=True)
         usd.cook(rig.usd(clip=clip),name+'.usdz',out)
+        if name in mixamo_motion.MOVEMENT:
+            family,gait=mixamo_motion.MOVEMENT[name]
+            target=manifest if family=='male' else manifest['female']
+            target[gait]=mixamo_motion.movement(rig,name,positions,soles)
     usd.cook(rig.usd(clip=punch_clip(rig)),'punch.usdz',out)
-    manifest = dict(idle='idle',jump='jump')
-    for slot in ('walk','run','run-civi'):
-        manifest[slot] = civilian_motion.movement(civilian[slot],rig,slot)
+    for name,driver in [('seat-driver',True),('seat-passenger',False)]:
+        usd.cook(rig.usd(clip=seated_clip(rig,driver)),name+'.usdz',out)
     (out/'motions.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    # The old SA-derived NPC run is superseded by the one approved male
+    # Mixamo run; do not retain the obsolete shipped clip after a recook.
+    (out/'run-civi.usdz').unlink(missing_ok=True)
     if args.policequest:
         car = runpy.run_path(str(Path(__file__).with_name('cook-car-entry.py')))
         car['cook'](rig,args.policequest,out)

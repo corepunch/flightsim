@@ -19,6 +19,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @interface HPersonView : NSObject
 @property(nonatomic, readonly) SCNNode *root;
 - (instancetype)initWithActor:(HPerson *)actor;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance;
+- (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver dt:(float)dt;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
 @end
@@ -27,13 +29,26 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     HSkinnedPerson *_skinned;
 }
 - (instancetype)initWithActor:(HPerson *)actor {
+    return [self initWithIdentity:actor.identifier appearance:actor.appearance];
+}
+
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance {
     if ((self = [super init])) {
         _root = [SCNNode node];
-        _skinned = [HSkinnedPerson make:actor.appearance];
+        _skinned = [HSkinnedPerson make:appearance];
         if (_skinned) [_root addChildNode:_skinned.node];
-        _root.name = [@"Harbor:pedestrian:" stringByAppendingString:actor.identifier];
+        _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
     return self;
+}
+
+- (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt {
+    simd_float4x4 anchor=matrix_identity_float4x4;
+    anchor.columns[3]=(simd_float4){seat.x,seat.y,seat.z,1};
+    _root.simdTransform=simd_mul(body,anchor);
+    _root.hidden=NO;
+    [_skinned setVisible:YES];
+    [_skinned apply:nil driverTake:take progress:1 dt:dt];
 }
 
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver dt:(float)dt {
@@ -131,6 +146,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     SCNNode *_moving;
     HPersonView *_player;
     NSMutableDictionary<NSString *, HPersonView *> *_people;
+    NSMutableDictionary<NSString *, HPersonView *> *_occupants;
     NSMutableDictionary<NSString *, HVehicleView *> *_vehicles;
     HVehicleArtLibrary *_vehicleArt;
     HPanelDebris *_debris;
@@ -139,6 +155,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     HGuidance *_guidance;
     float _cameraBoomScale;
     SCNNode *_exchangeEnvelope;
+    NSMutableArray<SCNNode *> *_headlights;
 }
 
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -150,6 +167,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _moving = [SCNNode node];
         _player = [[HPersonView alloc] initWithActor:world.player];
         _people = [NSMutableDictionary dictionary];
+        _occupants = [NSMutableDictionary dictionary];
         _vehicles = [NSMutableDictionary dictionary];
         _vehicleArt = [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
@@ -214,6 +232,108 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     [_guidance aimFrom:desired target:target floor:[world.city surface:desired.xz from:@(world.playerBase)] fieldOfView:fov];
 }
 
+// One reusable pair lights the road from the player's actual headlamp
+// sockets. NPCs use their textured emissive lenses, never their own lights.
+- (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
+    SCNNode *root=vehicle.root;
+    simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
+    if (!root || amount<.005f || anchor.x<=0) {
+        for (SCNNode *node in _headlights) {node.light.intensity=0;node.hidden=YES;[node removeFromParentNode];}
+        return;
+    }
+    if (!_headlights) {
+        _headlights=[NSMutableArray arrayWithCapacity:2];
+        for (int i=0;i<2;i++) {
+            SCNNode *node=[SCNNode node];node.name=@"Harbor:player-headlight";
+            SCNLight *light=node.light=[SCNLight light];light.type=SCNLightTypeSpot;light.castsShadow=NO;
+            light.color=[SKColor colorWithRed:1 green:.96 blue:.83 alpha:1];
+            light.spotInnerAngle=24;light.spotOuterAngle=55;
+            light.attenuationStartDistance=.25f;light.attenuationEndDistance=38;light.attenuationFalloffExponent=1.2f;
+            node.eulerAngles=SCNVector3Make(-.105f,0,0);
+            [_headlights addObject:node];
+        }
+    }
+    for (int i=0;i<2;i++) {
+        SCNNode *node=_headlights[i];
+        if (node.parentNode!=root) [root addChildNode:node];
+        node.simdPosition=(simd_float3){i ? anchor.x : -anchor.x,anchor.y,anchor.z};
+        node.light.intensity=850.f*amount;node.hidden=NO;
+    }
+}
+
+typedef struct {
+    __unsafe_unretained HCar *car;
+    __unsafe_unretained HVehicleOccupant *occupant;
+    BOOL passenger;
+    float score;
+} HSeatCandidate;
+
+static int HSeatCompare(const void *a,const void *b) {
+    const HSeatCandidate *x=a,*y=b;
+    if(x->score<y->score)return -1;
+    if(x->score>y->score)return 1;
+    return (int)[x->occupant.identifier compare:y->occupant.identifier];
+}
+
+- (void)updateCivilianOccupants:(NSArray<HCar *> *)cars walkingIDs:(NSSet<NSString *> *)walkingIDs
+                     exitPose:(HCarPose *)exitPose eye:(simd_float3)eye dt:(float)dt {
+    // At most this many extra skeletal rigs, regardless of the hundreds
+    // of active/latent cars. A small retention advantage avoids churning a
+    // mount as two nearby cars exchange order at the clipping boundary.
+    const NSUInteger limit=24;
+    HSeatCandidate candidates[MAX(1,2*cars.count)];
+    NSUInteger count=0;
+    for(HCar *car in cars) {
+        float distance=simd_distance_squared(eye.xz,car.position);
+        BOOL exiting=[exitPose.identifier isEqual:car.identifier];
+        if(distance>27*27&&!exiting)continue;
+        HVehicleOccupant *occupants[]={car.civilianDriver,car.civilianPassenger};
+        for(int i=0;i<2;++i) {
+            HVehicleOccupant *occupant=occupants[i];
+            if(!occupant)continue;
+            BOOL mounted=_occupants[occupant.identifier]!=nil;
+            if(distance>(mounted?27*27:23*23)&&!exiting)continue;
+            candidates[count++]=(HSeatCandidate){car,occupant,i!=0,
+                exiting&&!i?-INFINITY:distance+(i?4:0)-(mounted?16:0)};
+        }
+    }
+    qsort(candidates,count,sizeof(*candidates),HSeatCompare);
+    NSMutableSet<NSString *> *selected=[NSMutableSet set];
+    for(NSUInteger i=0;i<MIN(count,limit);++i) {
+        HSeatCandidate c=candidates[i];
+        HVehicleView *vehicle=_vehicles[c.car.identifier];
+        if(!vehicle)continue;
+        NSString *identifier=c.occupant.identifier;
+        [selected addObject:identifier];
+        HPersonView *view=_occupants[identifier];
+        if(!view) {
+            view=[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance];
+            view.root.name=[@"Harbor:civilian-occupant:" stringByAppendingString:identifier];
+            _occupants[identifier]=view;
+            [_moving addChildNode:view.root];
+        }
+        if(!c.passenger && [exitPose.identifier isEqual:c.car.identifier]) {
+            [view driveIn:vehicle.bodyPose pose:exitPose dt:dt];
+            continue;
+        }
+        simd_float3 seat=c.car.model.seat;
+        // The seating take is authored against the same floor-relative
+        // origin as the canonical sedan; the actual model supplies lift
+        // and longitudinal/lateral position.
+        [view seatIn:vehicle.bodyPose seat:(simd_float3){c.passenger?-seat.x:seat.x,c.car.model.lift,seat.z}
+                take:c.passenger?@"seat-passenger":@"seat-driver" dt:dt];
+    }
+    for(NSString *identifier in _occupants.allKeys) {
+        if([selected containsObject:identifier])continue;
+        HPersonView *view=_occupants[identifier];
+        [_occupants removeObjectForKey:identifier];
+        if([walkingIDs containsObject:identifier] && !_people[identifier]) {
+            view.root.name=[@"Harbor:pedestrian:" stringByAppendingString:identifier];
+            _people[identifier]=view; // the same rig steps onto the pavement
+        } else [view.root removeFromParentNode];
+    }
+}
+
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
     [self updateWorld:world dt:dt viewport:viewport cameraPose:NULL];
 }
@@ -258,6 +378,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
         }];
     }
+    HCarPose *civilianExit=world.civilianExitPose;
+    [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye dt:dt];
     for (HPerson *actor in actors) {
         if (!_people[actor.identifier]) [self addPerson:actor];
         simd_float3 point;
@@ -282,9 +404,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _exchangeEnvelope.hidden = YES;
     }
     HCarPose *driver = world.driverPose;
-    float opening = driver ? driver.sample.opening : 0;
-    HVehicleView *door = opening > 0 ? _vehicles[driver.identifier] : nil;
-    HVehiclePanel panel = driver.side == HCarSideLeft ? HVehiclePanelFrontLeft : HVehiclePanelFrontRight;
+    HCarPose *doorPose=civilianExit ?: driver;
+    float opening = doorPose ? doorPose.sample.opening : 0;
+    HVehicleView *door = opening > 0 ? _vehicles[doorPose.identifier] : nil;
+    HVehiclePanel panel = doorPose.side == HCarSideLeft ? HVehiclePanelFrontLeft : HVehiclePanelFrontRight;
     HVehicleView *previous = _openDoor;
     if (previous && (door != previous || panel != _openPanel)) {
         [previous.art setOpening:0 forPanel:_openPanel on:previous.mounted];
@@ -326,6 +449,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
     }
     [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
+    float night=_district.nightLighting;
+    [_vehicleArt applyNightLighting:night];
+    HCar *current=world.currentCar;
+    [self updateHeadlights:current ? _vehicles[current.identifier] : nil night:night];
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
 }
 @end

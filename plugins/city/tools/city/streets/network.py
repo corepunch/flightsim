@@ -189,11 +189,12 @@ class StreetNetwork:
                     yield clipped,slot
 
 
-def write_traffic(output,rules,names):
+def write_traffic(output,rules,names,*,graded=False):
     with (output/'traffic.bin').open('wb') as stream:
-        stream.write(struct.pack('<4sII',b'TRF2',len(rules),len(names)))
+        stream.write(struct.pack('<4sII',b'TRF3' if graded else b'TRF2',len(rules),len(names)))
+        row_format='<5fbBBBHf' if graded else '<5fbBBBH'
         for row in rules:
-            stream.write(struct.pack('<5fbBBBH',*row))
+            stream.write(struct.pack(row_format,*row))
         for name in names:
             data = name.encode('utf8')
             stream.write(struct.pack('<H',len(data))+data)

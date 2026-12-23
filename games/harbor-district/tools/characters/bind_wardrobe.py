@@ -5,10 +5,7 @@ import argparse
 import numpy as np
 from PIL import Image
 
-# Portrait numbers in basemesh's reproducible lineup. Keep the game appearance
-# keys stable for missions, saved games, heights and locomotion selection.
-CAST = dict(player=9, street=3, local=8, woman=12, hoodie=6,
-            cruz=4, drew=7, hank=14, vera=10, rico=16)
+from cast_design import CAST, PROFILES, WOMEN, FEMALE_LOOKS, FACE_ART, TOP_ART, feminine, face_uv, body_uv, top_uv, hair_geometry
 
 
 def add_mesh_options(parser):
@@ -18,7 +15,7 @@ def add_mesh_options(parser):
                         help='Use a rigid finger pad and thumb per hand.')
 
 
-def atlas(parts, maps, upper, lower, tone, size, work):
+def atlas(parts, maps, upper, lower, tone, size, work, woman=None):
     """Bake only the selected cells. Extrude edges before JPEG compression."""
     from complexion import tinted
     from garment_tops import fabric_names
@@ -36,7 +33,22 @@ def atlas(parts, maps, upper, lower, tone, size, work):
         with Image.open(path) as source:
             bounds = np.r_[lo,hi]*np.tile(source.size,2)
             cell = source.crop(tuple(bounds.round().astype(int))).convert('RGB')
-        if part in ('head','body') and tone:
+        if woman is not None and part=='body':
+            # Match existing original skin sheet to the new facial albedo.
+            # Match broad edge skin, not lips, hair or a highlight.
+            with Image.open(FACE_ART) as source:
+                row,col = divmod(woman.cell,2)
+                fw,fh = source.width/2,source.height/2
+                a = np.asarray(source.crop((int((col+.08)*fw),int((row+.82)*fh),
+                                             int((col+.15)*fw),int((row+.91)*fh))),float)
+                target = np.median(a.reshape(-1,3),axis=0)
+            # Existing skin sheet has large arm swatches in upper area.
+            im = np.asarray(cell,float)
+            sample=im[int(.10*cell.height):int(.25*cell.height),int(.15*cell.width):int(.35*cell.width)]
+            base = np.median(sample.reshape(-1,3),axis=0)
+            delta=np.clip(target/np.maximum(base,1),.70,1.55)
+            cell=Image.fromarray(np.uint8(np.clip(im*delta,0,255)))
+        elif woman is None and part in ('head','body') and tone:
             crop = work/f'{part}.png'
             cell.save(crop)
             with Image.open(tinted(crop,tone,work)) as painted:
@@ -62,19 +74,33 @@ def atlas(parts, maps, upper, lower, tone, size, work):
     return charts
 
 
-def make(model, number, rig, size, work, *, joined_shoes=True, merged_hands=True):
+def make(model, number, rig, size, work, *, appearance=None, joined_shoes=True, merged_hands=True):
     from character_lineup import CAST as lineup, TONES
     from garment_glb import indexed
     from garment_rig import vertex_weights
     from garments import LOOKS
     from wardrobe_texture import painted
     upper,shirt,pants,seed,crown,*_ = lineup[number-1]
+    woman=WOMEN.get(appearance)
+    if woman:
+        upper,shirt,pants,seed,crown=FEMALE_LOOKS[appearance]
+    physique,trap=PROFILES.get(appearance,('standard',0))
     lower = LOOKS[upper]
     rest = {}
-    parts,maps = painted(model,upper,lower,(number,shirt,pants),head_seed=seed,
-                         crown=crown,rest_parts=rest,
+    parts,maps = painted(model,upper,lower,(1 if woman else number,shirt,pants),head_seed=seed,
+                         crown=crown,physique=physique,trapezius=trap,rest_parts=rest,
                          joined_shoes=joined_shoes,merged_hands=merged_hands)
-    charts = atlas(parts,maps,upper,lower,TONES[number-1],size,work)
+    hair_start=len(parts['head'])
+    if woman:
+        hair,hair_uv=hair_geometry(appearance,woman)
+        maps['head'] = FACE_ART,face_uv(maps['head'][1],woman)+hair_uv
+        parts['head'].extend(hair)
+        rest['head'].extend(hair)
+        maps['body'] = maps['body'][0],body_uv(maps['body'][1],woman)
+        from garment_tops import fabric_names
+        for name in fabric_names(upper):
+            maps[name]=TOP_ART,top_uv(maps[name][1],woman)
+    charts = atlas(parts,maps,upper,lower,TONES[number-1],size,work,woman)
     names = rig.names
     points,triangles,uvs,bones,blends,normal_groups = [],[],[],[],[],[]
     for name,faces in parts.items():
@@ -88,10 +114,11 @@ def make(model, number, rig, size, work, *, joined_shoes=True, merged_hands=True
                 key = (v,*uv)
                 if key not in corners:
                     corners[key] = len(points)
-                    points.append(vertices[v])
+                    is_hair = name=='head' and f>=hair_start
+                    points.append(feminine(vertices[v],woman) if woman and not is_hair else vertices[v])
                     normal_groups.append((name,v))
                     uvs.append((uv[0],1-uv[1]))
-                    ids,w = vertex_weights(faces,point,name)
+                    ids,w = ((names.index('Head'),0,0,0),(1.,0.,0.,0.)) if is_hair else vertex_weights(faces,point,name)
                     bones.append([names[j] if amount else None for j,amount in zip(ids,w)])
                     blends.append(w)
                 indices.append(corners[key])

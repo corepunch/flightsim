@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
-from panel_car_lamps import lamps
+from panel_car_lamps import lamps, BEAM_RANGES
 from panel_car_ao import bake as bake_ao
 from .box_detail import details
 from .vectors import add, cross, dot, sub, unit
@@ -176,13 +176,40 @@ class Paint:
         draw.rectangle((0, 0, mask.width, j), fill=levels[-1][1])
         return mask
 
+    def end_heights(self, tile):
+        # Follow the actual blade and return heights, including the raised cab.
+        return sorted({y for name, loop in self.loops.items()
+                       if name.startswith(tile+"Bumper.") for _, y in loop})
+
+    def lamp_band(self, tile):
+        base = self.end_heights(tile)[-1]+.012
+        height = self.style.taillamp_height if tile == "rear" else self.style.headlamp_height
+        return base, height
+
+    def lamp_metadata(self):
+        """Exact existing end-strip lens masks and local headlight sockets.
+
+        UVs agree with end_plate's integer high-resolution packing; body
+        geometry and existing RGB hardware remain completely unchanged.
+        """
+        rows = []
+        for tile in ("front", "rear"):
+            base, height = self.lamp_band(tile)
+            offset = TILES[tile][1]
+            rows.extend((offset+round(self.pixel(tile,0,y)[1])/SCALE)/SIZE
+                        for y in (base+height,base))
+        beams = BEAM_RANGES[self.style.front]
+        beam_uv = [x/195 for beam in (beams*2)[:2] for x in beam]
+        base,height = self.lamp_band("front")
+        x = self.bounds["front"][1]*sum(a+b for a,b in beams)/(390*len(beams))
+        anchor = [x,base+height/2,self.bounds["side"][0]-.025]
+        return {k:[round(v,6) for v in values] for k,values in
+                (("lampRows",rows),("frontBeams",beam_uv),("headLamp",anchor))}
+
     def end_plate(self, tile):
         """The diffuse follows the same blade, lamp and lower apron as the mesh."""
         _, _, floor, top = self.bounds[tile]
-        # Follow the actual blade and return heights, including the raised cab.
-        heights = sorted({y for name, loop in self.loops.items()
-                          if name.startswith(tile+"Bumper.") for _, y in loop})
-        _, lower, lo, hi, bevel, cap = heights
+        _, lower, lo, hi, bevel, cap = self.end_heights(tile)
         levels = [(floor, 84), (lower, 98), (lo-.016, 232), (lo, 132),
                   (hi, 114), (bevel, 248), (cap, 96), (cap+.018, 183), (top, 225)]
         shade = self.ramp(tile, levels)
@@ -195,8 +222,7 @@ class Paint:
         metal = ImageOps.colorize(shade, "#06080a", "#fbfcff")
         hardware.paste(metal.crop((0, y0, shade.width, y1)), (0, y0))
         rear = tile == "rear"
-        height = self.style.taillamp_height if rear else self.style.headlamp_height
-        lamp_base = cap+.012
+        lamp_base,height = self.lamp_band(tile)
         strip = row(lamp_base)-row(lamp_base+height)
         inset = round(shade.width*.09) if rear else 0
         lamp = self.lamps[rear].resize((shade.width-2*inset, strip), Image.Resampling.LANCZOS)

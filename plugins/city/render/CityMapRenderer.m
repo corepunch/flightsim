@@ -294,7 +294,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSMutableArray<SCNNode *> *_tunnelLights;
     SCNMaterial *_streetLampLens;
     NSArray<SCNMaterial *> *_nightWindows,*_skyReflection;
-    float _streetGlow;
+    NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
+    float _streetGlow,_foliageNight;
     simd_float3 _lastEye;
     simd_int2 _lastCell;
     BOOL _hasLastEye,_hasLastCell;
@@ -317,6 +318,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetJobs = [NSMutableDictionary dictionary];
     _streetRequests = [NSMutableSet set];
     _kit = [NSMutableDictionary dictionary];
+    _foliageFinishes=[NSMutableDictionary dictionary];
     _pending = [NSMutableArray array];
     _banks = [NSMutableArray array];
     _streetQueue = [NSOperationQueue new];
@@ -420,6 +422,38 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     return mesh;
 }
 
+// Only the two photo leaf finishes receive the clock. Each scene shares
+// its own materials across nine species/variants and both LODs, never
+// mutating PlantKit's globally cached day art for other scenes.
+- (SCNGeometry *)foliageCopy:(SCNGeometry *)source {
+    SCNGeometry *copy=[source copy];
+    NSMutableArray *materials=[source.materials mutableCopy];
+    for (NSUInteger i=0;i<materials.count;i++) {
+        SCNMaterial *base=materials[i];
+        if (![base.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightFoliage"]) continue;
+        NSValue *key=[NSValue valueWithNonretainedObject:base];
+        SCNMaterial *material=_foliageFinishes[key];
+        if (!material) {
+            material=[base copy];[material setValue:@(_foliageNight) forKey:@"nightFoliage"];
+            _foliageFinishes[key]=material;
+        }
+        materials[i]=material;
+    }
+    copy.materials=materials;
+    return copy;
+}
+- (SCNGeometry *)scenePlant:(NSUInteger)variant bush:(BOOL)bush {
+    NSString *key=[NSString stringWithFormat:@"plant:%d:%lu",bush,(unsigned long)variant];
+    SCNGeometry *model=_kit[key];
+    if (model) return model;
+    SCNGeometry *source=bush ? LCStreetBush(_city.roots,variant) : LCStreetTree(_city.roots,variant);
+    model=[self foliageCopy:source];
+    NSMutableArray *levels=[NSMutableArray array];
+    for (SCNLevelOfDetail *lod in source.levelsOfDetail) if (lod.geometry)
+        [levels addObject:[SCNLevelOfDetail levelOfDetailWithGeometry:[self foliageCopy:lod.geometry] worldSpaceDistance:lod.worldSpaceDistance]];
+    model.levelsOfDetail=levels;_kit[key]=model;return model;
+}
+
 - (void)fixtures:(NSInteger)key parent:(SCNNode *)parent {
     NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter",
                       @"parasol",@"lounger",@"loungerRaised",@"picnicTable",@"lifeRing",@"pierLight",
@@ -443,7 +477,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         }
         SCNGeometry *model;
         if (kind==LCFixtureTree || kind==LCFixturePalm) {
-            model = LCStreetTree(_city.roots,fixture.treeModel+(kind==LCFixturePalm ? 3 : 0));
+            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
         } else {
             NSString *lamp=LCStreetLampModel(fixture);
             NSString *name = lamp ?: (
@@ -466,7 +500,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             // Their roots and collider remain part of the one planted fixture.
             NSUInteger choice=(NSUInteger)fabsf(fixture.position.x*17+fixture.position.z*31)%3;
             for (int i=0;i<2;++i) {
-                SCNNode *plant=[SCNNode nodeWithGeometry:LCStreetBush(_city.roots,(choice+i)%3)];
+                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
                 plant.simdPosition=(simd_float3){i ? .33f : -.33f,.49f,0};
                 plant.simdScale=(simd_float3){.45f,.45f,.44f};
                 [node addChildNode:plant];
@@ -502,6 +536,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows {
     _streetGlow=1.15f*street;
+    _foliageNight=street;
+    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
     _streetLampLens.emission.intensity=_streetGlow;
     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
@@ -630,6 +666,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                         SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
                         sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
                         [terrain addChildNode:sea];
+                    }
+                    LCMesh *land=LCLandHorizon(base,_city.low,_city.high);
+                    if (land) {
+                        SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
+                        outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
+                        [terrain addChildNode:outside];
                     }
                 }
                 terrain.castsShadow = NO;

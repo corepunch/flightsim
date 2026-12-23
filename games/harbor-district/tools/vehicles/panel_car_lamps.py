@@ -2,14 +2,15 @@
 from PIL import Image, ImageDraw
 
 FACES=("touring","sport","city","utility","trail")
+BEAM_RANGES={"standard":[(97,141),(143,193)],"touring":[(98,143),(146,191)],
+             "sport":[(115,192)],"city":[(126,185)],"utility":[(123,191)],"trail":[(126,185)]}
 
 
 def lamps(face):
     image=Image.new("RGB",(248,40),"#11161b")
     draw=ImageDraw.Draw(image)
     # The UV fold at 79 percent is the edge of the fender.
-    beams={"touring":[(98,143),(146,191)],"sport":[(115,192)],
-           "city":[(126,185)],"utility":[(123,191)],"trail":[(126,185)]}[face]
+    beams=BEAM_RANGES[face]
     end=beams[0][0]-5
     if face=="trail":
         for x in range(10,end,23):

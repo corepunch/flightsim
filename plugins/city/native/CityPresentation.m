@@ -234,6 +234,8 @@ static double ClockSetting(NSDictionary *settings,NSString *key,double fallback,
     [_scenery updateNight:_day.street reflection:_day.reflection windows:_day.windows];
 }
 
+- (float)nightLighting { return _day.street; }
+
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom {
     return _rail ? [_rail.cameraClearance fit:focus boom:boom] : boom;
 }

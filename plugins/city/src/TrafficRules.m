@@ -35,9 +35,10 @@ static NSValue *TrafficCell(int x, int z) { return HBox((simd_float2){x,z}); }
 - (instancetype)initWithData:(NSData *)data error:(NSError **)error {
     if (!(self = [super init])) return nil;
     LCCityReader r = LCCityRead(data);
-    if (LCCityWord(&r)!=0x32465254) { LCCityCorrupt(error); return nil; }
+    uint32_t magic=LCCityWord(&r);BOOL graded=magic==0x33465254;
+    if (!graded && magic!=0x32465254) { LCCityCorrupt(error); return nil; }
     uint32_t count = LCCityWord(&r), namesCount = LCCityWord(&r);
-    if (r.failed || !count || !namesCount || namesCount>65536 || count>(r.length-r.offset)/26) {
+    if (r.failed || !count || !namesCount || namesCount>65536 || count>(r.length-r.offset)/(graded?30:26)) {
         LCCityCorrupt(error);
         return nil;
     }
@@ -52,7 +53,8 @@ static NSValue *TrafficCell(int x, int z) { return HBox((simd_float2){x,z}); }
         sample.lanes = LCCityByte(&r);
         sample.restricted = LCCityByte(&r)==1;
         sample.nameIndex = LCCityShort(&r);
-        if (sample.nameIndex>=namesCount || !(simd_length(sample.center)<10000) ||
+        sample.level=graded ? LCCityFloat(&r) : NAN;
+        if ((graded&&(!isfinite(sample.level)||fabsf(sample.level)>1000)) || sample.nameIndex>=namesCount || !(simd_length(sample.center)<10000) ||
             !(fabsf(simd_length(sample.tangent)-1)<0.01f) || !(sample.halfWidth>=0.5f && sample.halfWidth<=10) ||
             sample.direction < -1 || sample.direction > 1 || sample.lanes < 1 || sample.lanes > 6) {
             LCCityCorrupt(error);
@@ -78,6 +80,9 @@ static NSValue *TrafficCell(int x, int z) { return HBox((simd_float2){x,z}); }
 }
 - (NSString *)nameForSample:(LCTrafficSample)sample { return _names[sample.nameIndex]; }
 - (BOOL)roadAt:(simd_float2)point heading:(simd_float2)heading sample:(LCTrafficSample *)sample {
+    return [self roadAt:point heading:heading level:NAN sample:sample];
+}
+- (BOOL)roadAt:(simd_float2)point heading:(simd_float2)heading level:(float)level sample:(LCTrafficSample *)sample {
     int col = (int)floorf(point.x/24), row = (int)floorf(point.y/24);
     float best = INFINITY;
     for (int x = col-1; x <= col+1; ++x) {
@@ -88,8 +93,9 @@ static NSValue *TrafficCell(int x, int z) { return HBox((simd_float2){x,z}); }
                 LCTrafficSample candidate = rows[i];
                 simd_float2 delta = point-candidate.center, tangent = candidate.tangent;
                 float along = fabsf(simd_dot(delta,tangent)), side = fabsf(simd_dot(delta,(simd_float2){-tangent.y,tangent.x}));
-                if (along>6 || side>candidate.halfWidth) continue;
-                float score = side+0.15f*along+3*(1-fabsf(simd_dot(heading,tangent)));
+                float vertical=isfinite(level)&&isfinite(candidate.level) ? fabsf(level-candidate.level) : 0;
+                if (along>6 || side>candidate.halfWidth || vertical>2.25f) continue;
+                float score = side+0.15f*along+3*(1-fabsf(simd_dot(heading,tangent)))+2*vertical;
                 if (score<best) { best = score; *sample = candidate; }
             }
         }

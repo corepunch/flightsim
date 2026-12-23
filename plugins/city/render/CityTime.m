@@ -9,7 +9,7 @@ typedef struct {
 
 // All day keys at noon use the exact approved daytime palette and intensity.
 // Twilight evolves over hours of simulation, not a series of instant presets.
-static const DayKey Night={0,245,0,165,1,.18f,.95f,0x7286ac,0xffd0a6,0x7495c3,
+static const DayKey Night={0,330,0,205,1,.18f,.95f,0x8393ae,0xffd0a6,0x8097b6,
                             {.105f,.145f,.255f},{.012f,.018f,.040f},95,515,2.25f};
 static const DayKey Day={12,700,1040,320,0,1,0,0xa3adb8,0xfff7e6,0xb2c2d6,
                           {1,1,1},{0,0,0},115,525,2.4f};

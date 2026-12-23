@@ -386,3 +386,193 @@ static simd_float2 Radial(float angle, float radius) {
     if (!_streetlight) LCCityMember(batch,_base-up*0.15f,_base+up*top,mast ? 0.11f : 0.055f,mast ? 7 : 11,NO);
 }
 @end
+
+// MARK: - Highway wayfinding
+static BOOL WayfindingNumber(id v,float *out) {
+    if (![v isKindOfClass:NSNumber.class]) return NO;
+    *out=[v floatValue];return isfinite(*out);
+}
+static BOOL WayfindingPoint(id value,simd_float3 *point) {
+    if (![value isKindOfClass:NSArray.class] || [value count]!=3) return NO;
+    float p[3];for(int i=0;i<3;i++) if (!WayfindingNumber(value[i],&p[i])) return NO;
+    *point=(simd_float3){p[0],p[1],p[2]};return YES;
+}
+static BOOL WayfindingText(id lines,NSUInteger count,NSUInteger chars) {
+    if (![lines isKindOfClass:NSArray.class] || [lines count]<1 || [lines count]>count) return NO;
+    NSCharacterSet *valid=[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /-."];
+    for (id line in lines) if (![line isKindOfClass:NSString.class] || ![line length] || [line length]>chars ||
+        [line rangeOfCharacterFromSet:valid.invertedSet].location!=NSNotFound) return NO;
+    return YES;
+}
+static NSString *WayfindingArrow(id kind) {
+    if ([kind isEqual:@"straight"]) return @"↑";
+    if ([kind isEqual:@"exit"]) return @"→";
+    if ([kind isEqual:@"straight-exit"]) return @"↑  →";
+    if ([kind isEqual:@"left"]) return @"←";
+    return nil;
+}
+static const float GuidePanelHeight=2.22f,GuideBeam=8.24f,GuideTop=8.95f,GuideCenter=6.97f;
+
+@implementation LCWayfinding {
+    NSString *_kind;
+    NSArray<NSDictionary *> *_panels;
+    NSArray<NSString *> *_lines;
+    NSString *_arrow;
+    NSInteger _limit;
+}
++ (instancetype)read:(id)record {
+    if (![record isKindOfClass:NSDictionary.class]) return nil;
+    LCWayfinding *sign=[self new];
+    if (!WayfindingPoint(record[@"center"],&sign->_center) || !LCJSONPoint(record[@"travel"],&sign->_travel) ||
+        fabsf(simd_length(sign->_travel)-1)>.001f || !WayfindingNumber(record[@"width"],&sign->_width) ||
+        !WayfindingNumber(record[@"offset"],&sign->_offset) || sign->_width<4.5f || sign->_width>20 ||
+        sign->_offset<sign->_width/2-.6f || sign->_offset>sign->_width/2+1.2f) return nil;
+    sign->_kind=record[@"kind"];
+    if (![@[@"gantry",@"guide",@"speed",@"yield"] containsObject:sign->_kind ?: NSNull.null]) return nil;
+    BOOL overhead=[sign->_kind isEqual:@"gantry"];
+    id bases=record[@"bases"];
+    if (![bases isKindOfClass:NSArray.class] || [bases count]!=(overhead?2:1)) return nil;
+    for (id base in bases) {float y;if(!WayfindingNumber(base,&y) || y<sign->_center.y-.7f || y>sign->_center.y+5.f)return nil;}
+    sign->_bases=bases;
+    if (overhead) {
+        id panels=record[@"panels"];
+        if (![panels isKindOfClass:NSArray.class] || [panels count]<1 || [panels count]>3) return nil;
+        float end=-sign->_width/2, min=-(sign->_width/2),max=sign->_width/2;
+        for (id panel in panels) {
+            float offset,width;
+            if (![panel isKindOfClass:NSDictionary.class] || !WayfindingNumber(panel[@"offset"],&offset) ||
+                !WayfindingNumber(panel[@"width"],&width) || width<2.6f || width>10 || offset-width/2<min ||
+                offset+width/2>max || offset-width/2<end || !WayfindingText(panel[@"lines"],2,24) || !WayfindingArrow(panel[@"arrow"])) return nil;
+            end=offset+width/2;
+        }
+        sign->_panels=panels;
+    } else if ([sign->_kind isEqual:@"guide"]) {
+        if (!WayfindingText(record[@"lines"],2,20) || !(sign->_arrow=WayfindingArrow(record[@"arrow"]))) return nil;
+        sign->_lines=record[@"lines"];
+    } else if ([sign->_kind isEqual:@"speed"]) {
+        float limit;if(!WayfindingNumber(record[@"limit"],&limit) || limit!=floorf(limit) || limit<10 || limit>130) return nil;
+        sign->_limit=(NSInteger)limit;
+    }
+    return sign;
+}
+static void GuideArrow(LCMeshBatch *batch,RoadBoard board,float x,float y,float angle) {
+    // Symbols on a highway board must remain legible even when the small
+    // road glyph atlas has already reached its distant mip levels.
+    simd_float2 points[]={{-.085f,-.27f},{.085f,-.27f},{.085f,.025f},{-.085f,.025f},
+                         {-.27f,.025f},{.27f,.025f},{0,.32f}};
+    float c=cosf(angle),s=sinf(angle);
+    for(int i=0;i<7;i++){simd_float2 p=points[i];points[i]=(simd_float2){x+p.x*c-p.y*s,y+p.x*s+p.y*c};}
+    BoardPlate(batch,board,39,points,4,.138f);BoardPlate(batch,board,39,points+4,3,.138f);
+}
+static void GuidePanel(LCMeshBatch *batch,RoadBoard board,float width,float height,NSArray<NSString*>*lines,NSString *arrow) {
+    // The real plate sits against a metal beam or on its side bracket.
+    // Slot 50 is the existing green street-sign finish, 57 the same glyph atlas.
+    BoardSides(batch,board,11,width/2,.095f,-height/2,height/2);
+    RoadBoard back={board.base,-board.right,-board.normal};
+    BoardRect(batch,back,11,0,0,width,height,.095f);
+    BoardRect(batch,board,39,0,0,width,height,.10f);
+    BoardRect(batch,board,50,0,0,width-.075f,height-.075f,.112f);
+    float lineY=lines.count==2 ? .65f:.36f;
+    float step=lines.count==2?.72f:.90f;
+    for(NSUInteger i=0;i<lines.count;++i)BoardPrint(batch,board,lines[i],lineY-i*step,width-.21f,step,1);
+    BOOL up=[arrow containsString:@"↑"],right=[arrow containsString:@"→"],left=[arrow containsString:@"←"];
+    if(up)GuideArrow(batch,board,right ? -.44f:0,-.75f,0);
+    if(right)GuideArrow(batch,board,up ? .44f:0,-.75f,-M_PI_2);
+    if(left)GuideArrow(batch,board,0,-.75f,M_PI_2);
+}
+- (void)draw:(LCMeshBatch *)batch {
+    simd_float3 u={_travel.x,0,_travel.y},v={-_travel.y,0,_travel.x},up={0,1,0};
+    if ([_kind isEqual:@"gantry"]) {
+        simd_float3 ends[2];
+        for(int i=0;i<2;++i){
+            simd_float3 here=_center+v*_offset*(i?1:-1);here.y=[_bases[i] floatValue];
+            ends[i]=_center+v*_offset*(i?1:-1)+up*GuideBeam;
+            LCCityMember(batch,here,ends[i]+up*(GuideTop-GuideBeam+.12f),.18f,11,YES);
+        }
+        simd_float3 rise=up*(GuideTop-GuideBeam),span=ends[1]-ends[0];
+        LCCityMember(batch,ends[0],ends[1],.12f,11,YES);
+        LCCityMember(batch,ends[0]+rise,ends[1]+rise,.10f,11,YES);
+        int panels=MAX(4,(int)ceilf(2*_offset/2.6f));
+        for(int i=0;i<panels;i++){
+            simd_float3 a=ends[0]+span*((float)i/panels),b=ends[0]+span*((float)(i+1)/panels);
+            LCCityMember(batch,a+(i&1?rise:0),b+(i&1?0:rise),.058f,11,YES);
+        }
+        for (NSDictionary *panel in _panels) {
+            float x=[panel[@"offset"] floatValue],width=[panel[@"width"] floatValue];
+            RoadBoard board={_center+v*x+up*GuideCenter-u*.22f,v,-u};
+            GuidePanel(batch,board,width,GuidePanelHeight,panel[@"lines"],WayfindingArrow(panel[@"arrow"]));
+            // Back brackets connect each sign directly to the real crossbeam.
+            for(int side=-1;side<=1;side+=2){
+                simd_float3 top=_center+v*(x+side*width*.32f)+up*GuideBeam;
+                LCCityMember(batch,top,top-u*.22f-up*.48f,.045f,11,YES);
+            }
+        }
+        return;
+    }
+    BOOL guide=[_kind isEqual:@"guide"],speed=[_kind isEqual:@"speed"];
+    float width=guide?3.2f:speed?1.10f:1.04f;
+    float y=fmaxf(_center.y+2.9f,_bases[0].floatValue+2.42f);
+    simd_float3 base=_center+v*_offset;base.y=_bases[0].floatValue;
+    simd_float3 anchor=base;anchor.y=y+.5f;
+    LCCityMember(batch,base,anchor,.06f,11,YES);
+    RoadBoard board={anchor+v*(width/2-.18f)-up*.50f-u*.12f,v,-u};
+    for(int i=-1;i<=1;i+=2){
+        simd_float3 bracket=anchor+up*(-.50f+i*.32f);
+        LCCityMember(batch,bracket,board.base+u*.10f+up*(i*.32f),.035f,11,YES);
+    }
+    if(guide)GuidePanel(batch,board,width,GuidePanelHeight,_lines,_arrow);
+    else if(speed){
+        BoardSides(batch,board,11,width/2,.065f,-.68f,.68f);
+        RoadBoard back={board.base,-board.right,-board.normal};
+        BoardRect(batch,back,11,0,0,width,1.36f,.065f);
+        BoardRect(batch,board,41,0,0,width,1.36f,.080f);
+        BoardRect(batch,board,39,0,0,width-.05f,1.31f,.099f);
+        BoardPrint(batch,board,@"SPEED",.43f,.98f,.23f,.04f);
+        BoardPrint(batch,board,@"LIMIT",.21f,.98f,.23f,.04f);
+        BoardPrint(batch,board,[@(_limit) stringValue],-.13f,.95f,.56f,.04f);
+        BoardPrint(batch,board,@"KM/H",-.49f,.85f,.20f,.04f);
+    } else {
+        RoadBoard back={board.base,-board.right,-board.normal};
+        BoardDisc(batch,back,11,0,0,width*.59f,.065f,3,-M_PI_2);
+        BoardDisc(batch,board,38,0,0,width*.59f,.085f,3,-M_PI_2);
+        BoardDisc(batch,board,39,0,0,width*.41f,.10f,3,-M_PI_2);
+        BoardPrint(batch,board,@"YIELD",.02f,.63f,.25f,.05f);
+    }
+}
+- (void)solids:(void (^)(LCTransportSolid))emit {
+    simd_float2 center=LCXZ(_center), u=_travel,v={-u.y,u.x};
+    if ([_kind isEqual:@"gantry"]) {
+        for(int i=0;i<2;i++)emit((LCTransportSolid){center+v*_offset*(i?1:-1),u,v,.18f,.18f,_bases[i].floatValue,_center.y+GuideTop+.12f});
+        emit((LCTransportSolid){center,u,v,.12f,_offset+.12f,_center.y+GuideBeam-.12f,_center.y+GuideTop+.10f});
+        for(NSDictionary *panel in _panels)emit((LCTransportSolid){center+v*[panel[@"offset"] floatValue]-u*.22f,u,v,.10f,[panel[@"width"] floatValue]/2,_center.y+GuideCenter-GuidePanelHeight/2,_center.y+GuideCenter+GuidePanelHeight/2});
+    }else{
+        BOOL guide=[_kind isEqual:@"guide"],speed=[_kind isEqual:@"speed"];
+        float width=guide?3.2f:speed?1.1f:1.04f,h=guide?GuidePanelHeight:speed?1.36f:1.0f;
+        float y=fmaxf(_center.y+2.9f,_bases[0].floatValue+2.42f);
+        emit((LCTransportSolid){center+v*_offset,u,v,.06f,.06f,_bases[0].floatValue,y+.5f});
+        emit((LCTransportSolid){center+v*(_offset+width/2-.18f)-u*.12f,u,v,.10f,width/2,y-h/2,y+h/2});
+    }
+}
+@end
+
+NSData *LCWayfindingPaintRead(id record) {
+    if (![record isKindOfClass:NSDictionary.class]) return nil;
+    id vertices=record[@"vertices"];
+    if (![vertices isKindOfClass:NSArray.class] || ![vertices count] || [vertices count]%3 || [vertices count]>1536) return nil;
+    NSMutableData *faces=[NSMutableData data];
+    for (NSUInteger i=0;i<[vertices count];i+=3) {
+        LCCityTriangle f;
+        if (!WayfindingPoint(vertices[i],&f.a) || !WayfindingPoint(vertices[i+1],&f.b) || !WayfindingPoint(vertices[i+2],&f.c) ||
+            simd_cross(f.b-f.a,f.c-f.a).y<=1.e-7f || simd_distance(f.a,f.b)>10 || simd_distance(f.a,f.c)>10) return nil;
+        [faces appendBytes:&f length:sizeof(f)];
+    }
+    return faces;
+}
+void LCWayfindingPaintDraw(LCMeshBatch *batch,NSData *faces) {
+    const LCCityTriangle *t=faces.bytes;
+    for(NSUInteger i=0;i<faces.length/sizeof(*t);++i){
+        LCCityTriangle f=t[i];simd_float3 n=simd_normalize(simd_cross(f.b-f.a,f.c-f.a));
+        for(int j=0;j<3;j++){simd_float3 p=(simd_float3[]){f.a,f.b,f.c}[j];[batch vertex:p normal:n uv:LCXZ(p) light:1];}
+        [batch triangle:9];
+    }
+}

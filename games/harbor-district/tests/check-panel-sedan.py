@@ -12,9 +12,9 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tools/vehicles"))
-from panel_car import box_asset as cooker, layout, vectors
-from panel_car.box import belt_lift
-from panel_car.box_paint import TILES
+from panelcar import box_asset as cooker, layout, vectors
+from panelcar.box import belt_lift, car
+from panelcar.box_paint import Paint, TILES
 import panel_car_wheels
 atlas_module = importlib.util.spec_from_file_location("atlas_cooker",ROOT/"tools/vehicles/cook-panel-car-atlas.py")
 atlas_cooker = importlib.util.module_from_spec(atlas_module)
@@ -281,6 +281,24 @@ class PanelSedan(unittest.TestCase):
 
     def check_finish(self,directory,asset,style):
         finish=asset["finish"]
+        lamp_recipe=Paint(style,*car(style)).lamp_metadata()
+        self.assertEqual({key:finish[key] for key in lamp_recipe},lamp_recipe)
+        # The same authored rectangles select only white headlight lenses
+        # and red rear lamps from the shipped hardware texture.
+        rows,beams=finish["lampRows"],finish["frontBeams"]
+        with Image.open(directory/finish["detail"]) as hardware:
+            front=rear=0
+            for y in range(162,254):
+                v=(y+.5)/256
+                for x in range(2,254):
+                    r,g,b,a=hardware.getpixel((x,y))
+                    u=abs(x+.5-64)/62
+                    if x<128 and rows[0]<=v<=rows[1] and any(lo<=u<=hi for lo,hi in zip(beams[::2],beams[1::2])):
+                        front+=min(r,g,b)>130 and a>200
+                    if x>=128 and rows[2]<=v<=rows[3]:
+                        rear+=r-max(g,b)>80 and a>200
+            self.assertGreater(front,25)
+            self.assertGreater(rear,25)
         self.assertAlmostEqual(finish["floor"],min(next(p["positions"][1::3] for p in
             asset["parts"] if p["material"]=="underbody")),places=5)
         for layer in ("shade","detail"):

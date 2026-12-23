@@ -22,7 +22,7 @@ static NSArray<NSString *> *HClipSlots(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         slots = @[@"idle", @"walk", @"run", @"jump", @"punch", HCarEntryTake(HCarSideLeft), HCarExitTake(HCarSideLeft),
-                  HCarEntryTake(HCarSideRight), HCarExitTake(HCarSideRight)];
+                  HCarEntryTake(HCarSideRight), HCarExitTake(HCarSideRight), @"seat-driver", @"seat-passenger"];
     });
     return slots;
 }
@@ -74,10 +74,13 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         return nil;
     }
     BOOL player = [appearance isEqualToString:@"player"];
+    HMotionSet *family=[motions motionForAppearance:appearance];
+    float height=[motions heightForAppearance:appearance];
+    if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
     NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
     for (NSString *slot in HClipSlots()) {
-        if (!player && ([slot hasPrefix:@"car-"] || [slot isEqualToString:@"jump"])) continue;
-        NSString *take = [motions movement:slot player:player].take ?: slot;
+        if (!player && [slot isEqualToString:@"jump"]) continue;
+        NSString *take=[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
         NSURL *url = [directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
         SkeletalClip *clip = HCharacterClip(slot, url, error);
         if (!clip) return nil;
@@ -91,15 +94,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
     }
-    NSDictionary<NSString *, NSNumber *> *heights = @{
-        @"player":@1.79f, @"rico":@1.79f, @"street":@1.83f, @"woman":@1.67f, @"local":@1.74f, @"hoodie":@1.82f,
-        @"cruz":@1.82f, @"drew":@1.82f, @"hank":@1.84f, @"vera":@1.85f
-    };
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
     recipe.clips = clips;
-    recipe.motions = motions;
-    recipe.scale = heights[appearance].floatValue / 1.88f;
+    recipe.motions = family;
+    recipe.scale = height / 1.88f;
     return recipe;
 }
 
@@ -151,18 +150,19 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 - (void)apply:(HPerson *)person driverTake:(NSString *)take progress:(float)progress dt:(float)dt {
     float rate;
     BOOL player = [person.appearance isEqualToString:@"player"];
-    NSString *ground = [_motions slotForGait:person.gait player:player speed:person.speed scale:_node.simdScale.x rate:&rate];
+    NSString *ground = [_motions slotForGait:person.gait speed:person.speed scale:_node.simdScale.x rate:&rate];
     BOOL punching = person.swingAge != nil;
     BOOL jumping = player && person.jumpElapsed != nil;
     NSString *slot = take ?: (punching ? @"punch" : jumping ? @"jump" : ground);
     // Opposite doors use opposite facing frames. Do not blend through the car.
-    if (take && _driverTake && [take hasSuffix:@"-right"] != [_driverTake hasSuffix:@"-right"]) [_player reset];
+    if (take && _driverTake && ([take hasSuffix:@"-right"] != [_driverTake hasSuffix:@"-right"] ||
+        [take hasPrefix:@"seat-"] != [_driverTake hasPrefix:@"seat-"])) [_player reset];
     _driverTake = take;
 
     SkeletalFrame frame = {.clip = [HClipSlots() indexOfObject:slot]};
     SkeletalClip *clip = _clips[@(frame.clip)];
     if (!clip) return;
-    HMovement *movement = [_motions movement:slot player:player];
+    HMovement *movement = [_motions movement:slot];
     double phase = _phase;
     if (movement && !player) {
         uint32_t spread = (uint32_t)person.identifier.hash * 2654435761u;
@@ -197,7 +197,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         // Keep both planted feet on the same stride during a walk/run handoff.
         NSString *other = movement == _motions.walk ? @"run" : @"walk";
         NSInteger index = [HClipSlots() indexOfObject:other];
-        HMovement *otherMovement = [_motions movement:other player:player];
+        HMovement *otherMovement = [_motions movement:other];
         double offset = [otherMovement offsetForPhase:phase duration:_clips[@(index)].duration];
         [_player sampleFrame:(SkeletalFrame){index, offset}];
     } else if (!movement && !_player.isBlending) {

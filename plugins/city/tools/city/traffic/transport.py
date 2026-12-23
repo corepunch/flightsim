@@ -153,14 +153,38 @@ class Surfaces:
         self.city=transport.city;self.failure=''
         self.ground=continuous(road).difference(geo.union_all(blocked+[transport.cut])).buffer(.005)
         geo.prepare(self.ground)
-        self.quads=[];self.segments=[]
+        self.quads=[];triangles=[]
         for span in transport.spans:
-            self.quads.extend(span.quads());self.segments.extend(zip(span.samples[:-1,:3],span.samples[1:,:3]))
+            self.quads.extend(span.quads())
+            center=span.samples[:,:3]
+            side=np.column_stack([span.samples[:,3:5]*span.samples[:,5:6]*span.width/2,np.zeros(len(center))])
+            left,right=center-side,center+side
+            # This is the exact split from CityMap.readBridge: [l,r,q],
+            # [l,q,s]. Cross-section endpoints have the same station height.
+            # Centerline projection creates jumps on the outer lane of a
+            # curved incline, when adjacent projected segments disagree.
+            triangles.extend([[l,r,q],[l,q,s]] for l,r,q,s in zip(left[:-1],right[:-1],right[1:],left[1:]))
         self.index=geo.STRtree(self.quads)
+        self.triangles=np.asarray(triangles)
+        if triangles:
+            origin=self.triangles[:,:,0,:2]
+            edges=np.stack([self.triangles[:,:,1,:2]-origin,self.triangles[:,:,2,:2]-origin],axis=-1)
+            if np.any(abs(np.linalg.det(edges))<1e-6):raise ValueError('Degenerate transport deck triangle')
+            self.origin=origin;self.inverse=np.linalg.inv(edges)
     def deck_height(self,i,p):
-        a,b=self.segments[i];v=b[:2]-a[:2]
-        t=np.clip((p-a[:2])@v/(v@v),0,1)
-        return float(a[2]+t*(b[2]-a[2]))
+        tri=self.triangles[i]
+        v=np.einsum('tij,tj->ti',self.inverse[i],p-self.origin[i])
+        weights=np.column_stack([1-v.sum(axis=1),v]);inside=np.min(weights,axis=1)
+        k=int(np.argmax(inside))
+        if inside[k]>=-1e-5:return float(weights[k]@tri[k,:,2])
+        # The body can overlap an adjacent quad without its center being
+        # inside it. Use the actual nearest triangle edge's height rather
+        # than extrapolating a plane outside the road.
+        edge=np.roll(tri,-1,axis=1)-tri
+        t=np.clip(np.sum((p-tri[:,:,:2])*edge[:,:,:2],axis=2)/np.sum(edge[:,:,:2]**2,axis=2),0,1)
+        closest=tri+t[:,:,None]*edge
+        n=np.argmin(np.sum((closest[:,:,:2]-p)**2,axis=2))
+        return float(closest.reshape(-1,3)[n,2])
     def level(self,p,expected):
         point=geo.Point(p);ground=float(self.city.elevation(p));levels=[]
         if self.ground.covers(point):levels.append(ground)
@@ -212,11 +236,15 @@ def splice(a,b,surface,half):
     return None
 
 
-def completed(transport,edges,road,blocked,frame,fleet):
+def completed(transport,edges,road,blocked,frame,fleet,roads=None):
     """Explicit transport paths, extended to real directional map portals."""
     segments,terminal=directed(transport)
     if not segments:return []
     surface=Surfaces(transport,road,blocked)
+    regulations=None
+    if roads is not None:
+        from city.traffic.regulations import Regulations
+        regulations=Regulations(transport,surface,roads)
     half=np.max(np.asarray([m['halfSize'] for m in fleet]),axis=0)+[.055,.035]
     clear=continuous(road).difference(geo.union_all(blocked)).buffer(-1.06,quad_segs=3)
     preferred=continuous(road).difference(geo.union_all(blocked)).buffer(-1.30,quad_segs=3)
@@ -267,7 +295,12 @@ def completed(transport,edges,road,blocked,frame,fleet):
         for i,p in enumerate(valid[:-1,:2]):
             nearby=surface.index.query(geo.Point(p),predicate='intersects')
             if any(abs(surface.deck_height(j,p)-valid[i,2])<.3 for j in nearby):indices.append(i)
-        routes.append(dict(name=label,points=valid[:,:2].round(3).tolist(),heights=valid[:,2].round(3).tolist(),speed=10,spacing=70,_candidates=indices))
+        row=dict(name=label,points=valid[:,:2].round(3).tolist(),heights=valid[:,2].round(3).tolist(),speed=10,spacing=70,_candidates=indices)
+        if regulations:
+            row['speedZones']=regulations.speed_zones(valid)
+            yields=regulations.yield_zones(valid,group)
+            if yields:row['yieldZones']=yields
+        routes.append(row)
     if not routes:raise ValueError('Authored transport has no complete portal-to-portal lane trips')
     return routes
 

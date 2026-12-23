@@ -23,7 +23,7 @@ typedef NS_ENUM(uint8_t, RailStyle) { RailDeck, RailBeam, RailConcrete, RailBrid
 typedef struct { simd_float3 a,b; RailStyle style; } Rail;
 typedef NS_ENUM(uint8_t, RoadLayer) { LegacyBridge, RoadCut, RoadTunnel, RoadViaduct, RoadSuspension };
 enum { TunnelClearanceTenths = 53 };
-typedef struct { simd_float2 center,right; float level,rise,widthScale; uint8_t open; BOOL pier; } Station;
+typedef struct { simd_float2 center,right; float level,rise,widthScale; uint8_t open; BOOL pier,landing; } Station;
 typedef struct { Station start,end; float width,distance,extent; int lanes,slot; RoadLayer layer; BOOL first,last; } Bridge;
 
 @interface LCCityBlock : NSObject
@@ -165,7 +165,7 @@ static Station ReadStation(LCCityReader *r,BOOL layered) {
     station.right = ReadPosition(r);
     station.rise = ReadMetres(r);
     station.widthScale = layered ? ReadMetres(r) : 1;
-    uint8_t flags=LCCityByte(r); station.pier=(flags&1)!=0; station.open=layered ? flags&6 : 0;
+    uint8_t flags=LCCityByte(r); station.pier=(flags&1)!=0; station.open=layered ? flags&6 : 0; station.landing=layered && (flags&8)!=0;
     if (!(fabsf(simd_length(station.right)-1)<0.01f) || station.rise<0 || station.widthScale<=0 || station.widthScale>1.001f) r->failed = YES;
     return station;
 }
@@ -222,6 +222,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSMutableDictionary<NSNumber *, LCCityBlock *> *_cells;
     NSMutableDictionary<NSNumber *, NSMutableData *> *_bridges, *_roadside, *_utilities;
     NSMutableData *_suspensions,*_tunnelLamps;
+    NSMutableDictionary<NSNumber *,NSMutableArray<LCWayfinding *> *> *_wayfinding;
+    NSMutableDictionary<NSNumber *,NSMutableData *> *_wayfindingPaint;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCSignalWire *> *> *_wires;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
@@ -242,7 +244,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         }
         if (!packaged) {
             LCCityMap *map = [[self alloc] initWithDirectory:directory roots:roots
-                                                  garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"] error:error];
+                                                  garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"]
+                                               wayfinding:survey[@"transportWayfinding"] error:error];
             if (!map) return nil;
             packaged = map;
         }
@@ -263,6 +266,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         map->_utilities = packaged->_utilities;
         map->_suspensions = packaged->_suspensions;
         map->_tunnelLamps = packaged->_tunnelLamps;
+        map->_wayfinding = packaged->_wayfinding;
+        map->_wayfindingPaint = packaged->_wayfindingPaint;
         map->_allFixtures = packaged->_allFixtures;
         map->_allSolids = packaged->_allSolids;
         map->_railSupports = packaged->_railSupports;
@@ -270,7 +275,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     }
 }
 
-- (instancetype)initWithDirectory:(NSURL *)directory roots:(NSArray<NSURL *> *)roots garages:(NSArray *)garages error:(NSError **)error {
+- (instancetype)initWithDirectory:(NSURL *)directory roots:(NSArray<NSURL *> *)roots garages:(NSArray *)garages
+                       wayfinding:(id)wayfinding error:(NSError **)error {
     if (!(self = [super init])) return nil;
     _directory = [directory copy];
     _roots = [roots copy];
@@ -303,9 +309,11 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     _utilities = [NSMutableDictionary dictionary];
     _suspensions = [NSMutableData data];
     _tunnelLamps = [NSMutableData data];
+    _wayfinding = [NSMutableDictionary dictionary];
+    _wayfindingPaint = [NSMutableDictionary dictionary];
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
-    if (![self loadSolids:solids] || ![self loadWorld:world]) { LCCityCorrupt(error); return nil; }
+    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding]) { LCCityCorrupt(error); return nil; }
     NSUInteger beforeRail = _allSolids.count;
     if (![self loadElevatedRail:error]) return nil;
     _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
@@ -391,6 +399,51 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         [block.solids addObject:solid];
     }];
 }
+- (BOOL)loadWayfinding:(id)value {
+    if (!value) return YES;
+    if (![value isKindOfClass:NSDictionary.class]) return NO;
+    NSArray *boards=value[@"boards"],*markings=value[@"markings"];
+    if (![boards isKindOfClass:NSArray.class] || ![markings isKindOfClass:NSArray.class] || boards.count>128 || markings.count>256) return NO;
+    for (id row in boards) {
+        LCWayfinding *board=[LCWayfinding read:row];if(!board)return NO;
+        simd_float2 center=LCXZ(board.center),right={-board.travel.y,board.travel.x};
+        NSNumber *floor=[self deck:center];
+        if (!floor || fabsf(floor.floatValue-board.center.y)>.05f) return NO;
+        for (NSUInteger i=0;i<board.bases.count;i++) {
+            simd_float2 post=center+right*board.offset*(board.bases.count==2 && !i ? -1.f:1.f);
+            float base=board.bases[i].floatValue,bed=[self bed:post];NSNumber *deck=[self deck:post];
+            if (!LCInside(post,self.low,self.high) || (fabsf(base-bed)>.4f && (!deck || fabsf(deck.floatValue-base)>.05f)))return NO;
+        }
+        __block BOOL clear=YES;
+        [board solids:^(LCTransportSolid s) {
+            simd_float2 a=s.along*s.halfAlong,b=s.right*s.halfAcross,c=s.center;
+            simd_float2 points[]={c-a-b,c+a-b,c+a+b,c-a+b};
+            for(int j=0;j<4;j++) if(!LCInside(points[j],self.low,self.high))clear=NO;
+            // Low supports and side plates never occupy a travel lane; a
+            // gantry's solid plates and beam are above the actual clearance.
+            if (s.bottom<board.center.y+5.8f && fabsf(simd_dot(c-center,right))-s.halfAcross<board.width/2-1.f)clear=NO;
+            if (clear)[self indexInfrastructure:Solid(points,4,nil,s.bottom,s.top)];
+        }];
+        if(!clear)return NO;
+        NSNumber *key=[self keyAt:center];if(!_wayfinding[key])_wayfinding[key]=[NSMutableArray array];
+        [_wayfinding[key] addObject:board];
+    }
+    for(id row in markings){
+        NSData *data=LCWayfindingPaintRead(row);if(!data)return NO;
+        const LCCityTriangle *faces=data.bytes;
+        for(NSUInteger i=0;i<data.length/sizeof(*faces);i++){
+            LCCityTriangle f=faces[i];
+            for(int j=0;j<3;j++){
+                simd_float3 p=(simd_float3[]){f.a,f.b,f.c}[j];simd_float2 xz=LCXZ(p);
+                NSNumber *floor=[self deck:xz];if(!floor || fabsf(p.y-floor.floatValue-.021f)>.035f)return NO;
+            }
+            NSNumber *key=[self keyAt:LCXZ(f.a+f.b+f.c)/3];
+            if(!_wayfindingPaint[key])_wayfindingPaint[key]=[NSMutableData data];
+            [_wayfindingPaint[key] appendBytes:&f length:sizeof(f)];
+        }
+    }
+    return YES;
+}
 - (void)indexUnderway:(LCCityTriangle)t {
     simd_float2 a=LCXZ(t.a), b=LCXZ(t.b), c=LCXZ(t.c);
     [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
@@ -421,14 +474,15 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         simd_float3 q = StationPoint(b,half), s = StationPoint(b,-half);
         LCCityTriangle ta={l,p,q}, tb={l,q,s};
         [self indexDeck:ta]; [self indexDeck:tb];
-        if (layer==RoadCut || layer==RoadTunnel) {
+        BOOL landing=layer==RoadViaduct && a.landing;
+        if (layer==RoadCut || layer==RoadTunnel || landing) {
             [self indexUnderway:ta]; [self indexUnderway:tb];
             float low=fminf(a.level,b.level), high=fmaxf(a.level,b.level);
             for (int side=-1;side<=1;side+=2) {
                 simd_float2 innerA=LCXZ(StationPoint(a,side*half)), innerB=LCXZ(StationPoint(b,side*half));
                 float groundA=[_terrain relief:innerA], groundB=[_terrain relief:innerB];
                 // At-grades and merges open to their neighbouring road.
-                if (layer==RoadCut && (fminf(groundA-a.level,groundB-b.level)<.35f || ((a.open|b.open)&(side<0 ? 2:4)))) continue;
+                if (layer!=RoadTunnel && (fminf(groundA-a.level,groundB-b.level)<.35f || ((a.open|b.open)&(side<0 ? 2:4)))) continue;
                 simd_float2 edge[]={innerA,innerB,innerB+b.right*.34f*side,innerA+a.right*.34f*side};
                 float top=layer==RoadTunnel ? high+TunnelClearanceTenths*.1f+.35f : fmaxf(groundA,groundB)+.6f;
                 [self indexInfrastructure:Solid(edge,4,nil,low-.3f,top)];
@@ -862,6 +916,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (simd_int2)cell:(simd_float2)point { return [_terrain cell:point]; }
 - (NSArray<NSDictionary *> *)signals { return _routes.signals; }
 - (BOOL)hasSignals { return self.signals.count != 0; }
+- (id<HNavigation>)navigation { return _routes.navigation; }
 - (NSInteger)flowCount { return _routes.flows.count; }
 - (NSInteger)throughFlowCount { return _routes.throughCount; }
 - (NSDictionary *)vehicleTrips { return _routes.vehicleTrips; }
@@ -873,6 +928,13 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (NSArray<NSNumber *> *)flowSpawns:(NSInteger)index { return [_routes spawns:index]; }
 - (BOOL)hasGradeTraffic { return _routes.hasGradeTraffic; }
 - (NSData *)flowHeights:(NSInteger)index { return [_routes heights:index]; }
+- (NSData *)flowSpeedProfile:(NSInteger)index { return [_routes speedProfile:index]; }
+- (NSIndexSet *)flowYieldSegments:(NSInteger)index { return [_routes yieldSegments:index]; }
+- (NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level {
+    LCTrafficSample sample;
+    if (![_traffic roadAt:point heading:heading level:level sample:&sample])return nil;
+    return @{@"name":[_traffic nameForSample:sample],@"limitKph":@(sample.limit),@"direction":@(sample.direction),@"lanes":@(sample.lanes)};
+}
 - (float)trafficGround:(simd_float2)point { return [_terrain relief:point]; }
 - (NSArray<NSValue *> *)walkPoints:(NSInteger)index { return _routes.walks[index]; }
 - (NSDictionary *)pedestrianNetwork { return _routes.pedestrianNetwork; }
@@ -1219,7 +1281,7 @@ static void DrawBridge(LCMeshBatch *batch, Bridge bridge, LCTerrainPlan *terrain
         }
     }
     }
-    if (bridge.layer==RoadCut || bridge.layer==RoadTunnel) {
+    if (bridge.layer==RoadCut || bridge.layer==RoadTunnel || (bridge.layer==RoadViaduct && bridge.start.landing)) {
         const simd_float3 up={0,1,0};
         const float clearance=TunnelClearanceTenths*.1f;
         for (int side=-1;side<=1;side+=2) {
@@ -1387,8 +1449,9 @@ static void DrawWire(LCMeshBatch *batch, LCSignalWire *wire) {
 - (LCMesh *)bridgeGeometry:(NSInteger)key {
     NSData *spans = _bridges[@(key)], *rails = _roadside[@(key)];
     NSArray *wires = _wires[@(key)];
-    NSData *utilities=_utilities[@(key)];
-    if (!spans && !rails && !wires && !utilities) return nil;
+    NSData *utilities=_utilities[@(key)],*paint=_wayfindingPaint[@(key)];
+    NSArray *signs=_wayfinding[@(key)];
+    if (!spans && !rails && !wires && !utilities && !signs && !paint) return nil;
     LCMeshBatch *batch = [LCMeshBatch new];
     const Bridge *bridge = spans.bytes;
     for (NSUInteger i = 0; i < spans.length/sizeof(*bridge); ++i) DrawBridge(batch,bridge[i],_terrain);
@@ -1397,6 +1460,8 @@ static void DrawWire(LCMeshBatch *batch, LCSignalWire *wire) {
     for (LCSignalWire *wire in wires) DrawWire(batch,wire);
     const LCUtilityCable *cables=utilities.bytes;
     for (NSUInteger i=0;i<utilities.length/sizeof(*cables);++i) LCUtilityDraw(batch,cables[i]);
+    for(LCWayfinding *sign in signs)[sign draw:batch];
+    if(paint)LCWayfindingPaintDraw(batch,paint);
     return [batch mesh];
 }
 @end

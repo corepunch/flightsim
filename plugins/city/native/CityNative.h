@@ -20,6 +20,23 @@ BOOL LCTrafficFindConflictAtGrade(const simd_float2 *a, const float * _Nullable 
                                   const simd_float2 *b, const float * _Nullable by, NSUInteger bCount,
                                   float distance, float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
 
+// MARK: - Road guidance
+
+// A road route for display, not a steering trajectory or a quest event.
+// points contains native simd_float3 (x, elevation, z), exactly along the
+// snapped, directed road graph. Access gaps are never rendered as road.
+@interface HNavigationRoute : NSObject
+@property(nonatomic,readonly) NSData *points;
+@property(nonatomic,readonly) float metres, seconds, startAccess, goalAccess;
+@property(nonatomic,readonly) float goalLevelDelta; // snapped road elevation minus requested level
+@property(nonatomic,readonly) NSString *road;
+@end
+@protocol HNavigation <NSObject>
+@property(nonatomic,readonly) NSArray<NSDictionary *> *districts; // {name,bounds:[x,z,x,z]}
+- (nullable NSString *)districtAt:(simd_float2)point;
+- (nullable HNavigationRoute *)routeFrom:(simd_float3)start yaw:(nullable NSNumber *)yaw to:(simd_float3)destination allowOtherDestinationLevel:(BOOL)allowOtherLevel;
+@end
+
 // MARK: - City queries
 
 // Native clients see only points, paths and queries. The survey and indexes
@@ -71,6 +88,7 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+@property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 // Additional validated finite routes indexed after legacy through flows.
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
@@ -78,6 +96,10 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 // Optional absolute drivable surface elevations, one native float per route point.
 @property(nonatomic, readonly) BOOL hasGradeTraffic;
 - (nullable NSData *)flowHeights:(NSInteger)flow;
+// Expanded, validated optional posted speed zones (native float m/s per point).
+- (nullable NSData *)flowSpeedProfile:(NSInteger)flow;
+- (nullable NSIndexSet *)flowYieldSegments:(NSInteger)flow;
+- (nullable NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level;
 // Cheap surveyed heightfield, not contact mesh generation. Only traffic
 // separation uses this approximation; player contact still uses surface:.
 - (float)trafficGround:(simd_float2)point;
@@ -102,6 +124,7 @@ static inline HShadow HShadowValue(NSValue *value) {
     return shadow;
 }
 @protocol HCityPresentation <NSObject>
+@property(nonatomic,readonly) float nightLighting;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end

@@ -136,8 +136,8 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
 - (LCStreetLightSlot *)newSlot {
     LCStreetLightSlot *slot=[LCStreetLightSlot new];SCNNode *node=[SCNNode node];node.name=@"CityMap:street-light";
     node.light=[SCNLight light];node.light.type=SCNLightTypeOmni;node.light.castsShadow=NO;
-    node.light.color=LCCityPaint(0xffdaae,1);node.light.intensity=0;node.hidden=YES;
-    node.light.attenuationStartDistance=1.6f;node.light.attenuationFalloffExponent=1.45f;
+    node.light.color=LCCityPaint(0xffe6c9,1);node.light.intensity=0;node.hidden=YES;
+    node.light.attenuationStartDistance=.6f;node.light.attenuationFalloffExponent=1.3f;
     slot.node=node;[_parent addChildNode:node];[_slots addObject:slot];return slot;
 }
 
@@ -146,8 +146,8 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
     slot.emitter=emitter;slot.blend=initial?1:0;slot.node.simdPosition=emitter.point;
     SCNLight *light=slot.node.light;
     light.type=emitter.spot ? SCNLightTypeSpot : SCNLightTypeOmni;
-    light.attenuationEndDistance=emitter.spot ? 24.f : 17.f;
-    light.spotInnerAngle=65;light.spotOuterAngle=112;
+    light.attenuationEndDistance=emitter.spot ? 29.f : 19.f;
+    light.spotInnerAngle=80;light.spotOuterAngle=140;
     slot.node.eulerAngles=SCNVector3Make(-M_PI_2,0,0);
 }
 
@@ -191,7 +191,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
         [self assign:e to:free initial:initial];[assigned addObject:e.identifier];
     }
     for (LCStreetLightSlot *slot in _slots) {
-        float power=slot.emitter ? (slot.emitter.spot ? 1050.f : 650.f)*slot.blend*strength : 0;
+        float power=slot.emitter ? (slot.emitter.spot ? 820.f : 525.f)*slot.blend*strength : 0;
         slot.node.light.intensity=power;slot.node.hidden=power<.5f;
     }
 }

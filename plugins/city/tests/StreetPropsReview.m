@@ -25,6 +25,17 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
         finishes[name] = m;
         BOOL tiled = ![name isEqualToString:@"books"] && ![name isEqualToString:@"signs"];
         size_t edge = !tiled || [name hasPrefix:@"port-"] || [name hasPrefix:@"waste-"] || [@[@"fabric",@"beachCanvas",@"pierDeck"] containsObject:name] ? 256 : ([small containsObject:name] ? 64 : 128);
+        // Public-space materials reuse the architecture photo cache at
+        // its normal 256px thumbnail resolution (including the 512px
+        // source metal tile), not a newly created legacy 128px texture.
+        if ([name hasPrefix:@"public-"]) {
+            NSSet *public=[NSSet setWithArray:@[@"public-weathered-wood",@"public-painted-wood",
+                @"public-space-canopy",@"public-mineral-foot",@"public-iron",@"public-steel",
+                @"public-dark-matte",@"public-green",@"public-ochre",@"public-red",@"public-blue",
+                @"public-coating",@"public-pale-painted-sheet"]];
+            NSCAssert([public containsObject:name],@"Unregistered public photo %@",name);
+            edge=256;
+        }
         CGImageRef image = (__bridge CGImageRef)m.diffuse.contents;
         NSCAssert(CGImageGetWidth(image)==edge && CGImageGetHeight(image)==edge,@"Invalid texture %@",name);
         NSCAssert((m.diffuse.wrapS==SCNWrapModeRepeat)==tiled && (m.diffuse.wrapT==SCNWrapModeRepeat)==tiled,@"Wrap mode");

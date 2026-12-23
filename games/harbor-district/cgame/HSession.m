@@ -12,6 +12,8 @@
     HarborInput _pending;
     float _accumulator;
     BOOL _mapPaused;
+    id<HNavigation> _navigation;
+    HNavigationGuide *_guide;
 }
 
 - (instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -27,6 +29,8 @@
     _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene];
     if (!_renderer) return nil;
     _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+    if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
+    if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
     return self;
 }
@@ -58,6 +62,31 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     for (NSValue *point in _game.targets) {
         if (frame.targetCount == 3) break;
         frame.targets[frame.targetCount++] = HarborPoint(HVec(point));
+    }
+    if(_guide){
+        NSValue *pin=_overlay.waypoint;BOOL personal=pin!=nil,active=personal||frame.targetCount>0;
+        simd_float2 destination=0;
+        float level=NAN;
+        if(personal){
+            CGPoint p=UnboxPoint(pin);destination=(simd_float2){p.x,p.y};level=[_game.city surface:destination from:nil];
+            // Water is not a road access point. A pin on a real bridge deck
+            // is valid, however; query the same physical surface as vehicles.
+            if(level<0){float upper=[_game.city surface:destination from:@1000];level=upper>=0?upper:NAN;}
+        }
+        else if(frame.targetCount){
+            // Exactly the goals already shown by the mission log. Where it
+            // offers several stops, choose the same nearest visible objective
+            // rather than querying concealed actor IDs or a future step.
+            float best=INFINITY;
+            for(int i=0;i<frame.targetCount;i++){
+                simd_float2 p=(simd_float2){frame.targets[i].x,frame.targets[i].y};float distance=simd_distance_squared(player.position,p);
+                if(distance<best){best=distance;destination=p;}
+            }
+            level=[_game heightForVisibleTarget:destination];
+        }
+        [_guide updateFrom:(simd_float3){player.position.x,_game.playerBase,player.position.y} yaw:player.yaw driving:frame.driving
+                        to:(simd_float3){destination.x,level,destination.y} active:active personal:personal];
+        [_overlay setRoadRoute:_guide.route personal:personal requested:_guide.hasDestination district:_guide.district currentDistrict:[_navigation districtAt:player.position]];
     }
     NSString *prompt=_game.missionPrompt;
     // Brief recall must respect the same hidden-search targeting as gameplay:
