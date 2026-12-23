@@ -7,34 +7,57 @@ LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance
 }
 
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural) {
+    // Paint only a surveyed blind panel or the verified windowless roof
+    // band. Utility/advertising walls may contain independent garage doors,
+    // tenant signage or loading entrances and are never painted over.
     if (LCDetachedUse(plan.use) || plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
-        wall.utilityWall || wall.advertising != LCBuildingAdvertisingNone || wall.width < 4.6f) return NO;
+        wall.plate || wall.utilityWall || wall.advertising != LCBuildingAdvertisingNone || wall.width < 1.85f) return NO;
     NSNumber *roof = wall.facingRoof;
     if (!roof && wall.base > plan.street + 1 && wall.top == plan.top) roof = @(wall.base);
     NSRange band = [wall roofBand:plan];
     if (wall.runs.count && band.location == NSNotFound) return NO;
     float floor = fmaxf(roof ? roof.floatValue : plan.street, wall.base);
     float ceiling = band.location == NSNotFound ? wall.top : [plan floorBase:NSMaxRange(band)];
-    float bottom = floor + (roof ? 0.22f : 0.30f);
-    float height = fminf(3.35f, fminf(plan.storey, ceiling - bottom - 0.10f));
-    if (height < 2.35f || ([wall hasBase:plan] && bottom < [plan floorBase:1])) return NO;
+    // Include the wall location so parallel blind walls of the same block
+    // do not repeat the very same tag.
+    uint32_t location = (uint32_t)(int32_t)lroundf(wall.start.x*16)*0x85ebca6bU ^
+                        (uint32_t)(int32_t)lroundf(wall.start.y*16)*0xc2b2ae35U;
     uint32_t bearing = (uint32_t)((atan2f(wall.along.y, wall.along.x) + (float)M_PI) * 100);
-    uint32_t code = LCFacadeMix((uint32_t)plan.seed ^ (bearing * 0x9e3779b9U));
-    unsigned chance = !roof ? 48 : wall.top - floor >= 6 ? 42 : 12;
+    uint32_t code = LCFacadeMix((uint32_t)plan.seed ^ location ^ (bearing * 0x9e3779b9U));
+    BOOL rough = plan.style == LCBuildingStyleFactory || plan.style == LCBuildingStyleTenement ||
+                 plan.style == LCBuildingStyleWeathered;
+    unsigned chance;
+    if (roof) chance = wall.top-floor >= 6 ? 42 : 12;
+    else if (rough) chance = 72;
+    else if (plan.style == LCBuildingStyleOffice || plan.style == LCBuildingStyleModern || plan.use == LCBuildingUseHotel)
+        chance = 12;
+    else chance = plan.style == LCBuildingStyleHistoric ? 22 : 40;
     if (code % 100 >= chance) return NO;
-    float span = fminf(wall.width - 0.6f, 4.6f + ((code >> 10) % 15) * 0.1f);
-    float fraction = 0.22f + ((code >> 16) % 57) * 0.01f;
-    float left = 0.3f + (wall.width - span - 0.6f) * fraction;
-    *mural = (LCBuildingMural){code >> 29, left, bottom, span, height};
+    float bottom = floor + (roof ? .20f + (code >> 8 & 3)*.06f : .34f+(code >> 8 & 7)*.09f);
+    if ([wall hasBase:plan] && bottom < [plan floorBase:1]) return NO;
+    // Square atlas cells retain the original artwork proportions. Small
+    // handstyle tags sit around pedestrian height. Some wide bubble-letter
+    // designs become 3–4 m throw-ups, but only on broad rough blind walls.
+    unsigned tag=code>>28;
+    BOOL throwup=!roof && rough && wall.width>=7.f &&
+        (tag==3 || tag==4 || tag==6 || tag==9) && ((code>>5)&3)!=0;
+    float requested = roof ? 2.3f+(code >> 11 & 7)*.15f :
+        throwup ? 3.2f+(code>>11&7)*.14f :
+        rough ? .95f+(code >> 11 & 15)*.10f : .78f+(code >> 11 & 7)*.11f;
+    float size = fminf(requested,fminf(wall.width-.56f,ceiling-bottom-.12f));
+    if (size < .72f) return NO;
+    float fraction = .12f + (code >> 17 & 63)*.012f;
+    float left = .28f + (wall.width-size-.56f)*fraction;
+    *mural = (LCBuildingMural){tag,left,bottom,size,size};
     return YES;
 }
 
 static void LCStreetArt(LCElevation e) {
     LCBuildingMural print;
-    if (!LCBuildingWallMural(e.wall, e.plan, &print)) return;
-    vector_float2 cell = LC2(print.index % 2, print.index / 2);
-    LCPanelMesh(e, e.shell, LCMeshStreetArt, print.left, print.left + print.width, print.bottom,
-                print.bottom + print.height, -0.024f, LC2(-0.5f, 0.25f), (cell + LC2(1, 0)) / LC2(2, 4), LCWHITE);
+    if (!LCBuildingWallMural(e.wall,e.plan,&print)) return;
+    vector_float2 cell = LC2(print.index%4,print.index/4);
+    LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
+                print.bottom+print.height,-.024f,LC2(-.25f,.25f),(cell+LC2(1,0))/LC2(4,4),LCWHITE);
 }
 
 void LCRoofAccess(LCElevation e, vector_float2 core) {

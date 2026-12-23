@@ -243,6 +243,8 @@ void LCSubtractOpening(LCElevation e, LCFacadeCut cut, LCFacadeRect *remaining, 
 
 void LCLining(LCElevation e, LCFacadeCut cut, LCMeshBatch *batch, NSInteger slot, float z, float contact,
               vector_float2 (^uv)(vector_float3, vector_float3)) {
+    BOOL projects = cut.depth < 0;
+    cut.depth = fabsf(cut.depth);
     LCFacadeCutReveals(cut, ^(LCFacadeReveal surface) {
         vector_float4 tint = LCWHITE;
         switch (surface.edge) {
@@ -250,6 +252,13 @@ void LCLining(LCElevation e, LCFacadeCut cut, LCMeshBatch *batch, NSInteger slot
             case LCFacadeEdgeRight: tint = LC4(contact, contact, 1, 1); break;
             case LCFacadeEdgeHead: tint = LC4(contact, 1, 1, contact); break;
             case LCFacadeEdgeBase: break;
+        }
+        // Translating the lining to the outside exchanges its front/back
+        // planes; reverse the winding and photo's horizontal axis.
+        if (projects) {
+            surface.origin += surface.across - LC3(0, 0, cut.depth);
+            surface.across = -surface.across;
+            tint = LC4(tint.w, tint.z, tint.y, tint.x);
         }
         vector_float3 normal = simd_normalize(simd_cross(surface.up, surface.across));
         vector_float3 a = surface.origin + LC3(0, 0, z), d = a + surface.across, b = a + surface.up;

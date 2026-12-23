@@ -129,12 +129,16 @@ BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);
 @interface LCCityRoutes : NSObject
 @property(nonatomic, readonly) NSArray<NSArray<NSValue *> *> *flows, *walks;
+@property(nonatomic, readonly, nullable) NSDictionary *pedestrianNetwork;
+@property(nonatomic, readonly) NSInteger throughCount;
+@property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
 @property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;
 - (nullable instancetype)initWithDirectory:(NSURL *)directory limit:(simd_float2)limit error:(NSError **)error;
 - (float)speed:(NSInteger)flow;
 - (float)spacing:(NSInteger)flow;
+- (nullable NSArray<NSNumber *> *)spawns:(NSInteger)flow;
 - (nullable id<HSignal>)crossing:(NSInteger)walk;
 - (LCSignalCycle)cycle:(NSInteger)signal;
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
@@ -145,6 +149,11 @@ static inline BOOL LCRoadStampApplies(uint8_t slot) { return slot == 1; }
 BOOL LCRoadStampRead(LCCityReader *reader, LCRoadStamp *stamp);
 BOOL LCRoadStampDecode(NSData *data, LCRoadStamp *stamp);
 void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *batch, float (^light)(simd_float2));
+// A cooked cable joins the actual transformer pole insulators.
+typedef struct { simd_float3 a,b; } LCUtilityCable;
+float LCUtilitySag(float horizontal);
+simd_float3 LCUtilityPoint(LCUtilityCable cable,float t);
+void LCUtilityDraw(LCMeshBatch *batch,LCUtilityCable cable);
 void LCCityMember(LCMeshBatch *batch, simd_float3 a, simd_float3 b, float half, int slot, BOOL capped);
 
 @interface LCRoadFace : NSObject

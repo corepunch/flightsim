@@ -205,7 +205,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     LCTerrainPlan *_terrain;
     LCCityRoutes *_routes;
     NSMutableDictionary<NSNumber *, LCCityBlock *> *_cells;
-    NSMutableDictionary<NSNumber *, NSMutableData *> *_bridges, *_roadside;
+    NSMutableDictionary<NSNumber *, NSMutableData *> *_bridges, *_roadside, *_utilities;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCSignalWire *> *> *_wires;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
@@ -244,6 +244,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         map->_roadside = packaged->_roadside;
         map->_fixtures = packaged->_fixtures;
         map->_wires = packaged->_wires;
+        map->_utilities = packaged->_utilities;
         map->_allFixtures = packaged->_allFixtures;
         map->_allSolids = packaged->_allSolids;
         map->_railSupports = packaged->_railSupports;
@@ -281,6 +282,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     _roadside = [NSMutableDictionary dictionary];
     _fixtures = [NSMutableDictionary dictionary];
     _wires = [NSMutableDictionary dictionary];
+    _utilities = [NSMutableDictionary dictionary];
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
     if (![self loadSolids:solids] || ![self loadWorld:world]) { LCCityCorrupt(error); return nil; }
@@ -602,7 +604,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)loadWorld:(NSData *)data {
     LCCityReader r = LCCityRead(data);
     uint32_t version = LCCityWord(&r), spans = LCCityWord(&r), props = LCCityWord(&r);
-    BOOL variants = version == 0x364c4956, surveyed = variants || version == 0x354c4956;
+    BOOL utilities=version==0x374c4956;
+    BOOL variants = utilities || version == 0x364c4956, surveyed = variants || version == 0x354c4956;
     if ((!surveyed && version != 0x344c4956) || spans >= 100000) return NO;
     NSMutableData *bridgeRails = [NSMutableData data];
     for (uint32_t i = 0; i < spans; ++i) if (![self readBridge:&r rails:bridgeRails]) return NO;
@@ -663,6 +666,42 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             NSMutableArray *cables = _wires[key];
             if (!cables) _wires[key] = cables = [NSMutableArray array];
             [cables addObject:wire];
+        }
+    }
+    if (utilities) {
+        unsigned count=LCCityShort(&r);
+        if (count>(r.length-r.offset)/8) return NO;
+        NSMutableSet *seen=[NSMutableSet new];
+        // Attachment coordinates live beside the matching Scener prefab.
+        NSArray *anchors=nil;
+        for (NSDictionary *row in _decorationCatalog.allValues)
+            if ([row[@"name"] isEqual:@"utilityPole"]) anchors=row[@"wireAttachments"];
+        if (![anchors isKindOfClass:NSArray.class] || anchors.count!=4) return NO;
+        for (unsigned i=0;i<count;++i) {
+            uint32_t a=LCCityWord(&r),b=LCCityWord(&r);
+            if (r.failed || a>=_allFixtures.count || b>=_allFixtures.count || a==b) return NO;
+            NSNumber *pair=@(((uint64_t)MIN(a,b)<<32)|MAX(a,b));
+            if ([seen containsObject:pair]) return NO;
+            [seen addObject:pair];
+            LCFixture *start=_allFixtures[a],*end=_allFixtures[b];
+            if (![start.decorationName isEqual:@"utilityPole"] || ![end.decorationName isEqual:@"utilityPole"]) return NO;
+            float span=simd_distance(LCXZ(start.position),LCXZ(end.position));
+            if (span<17.99f || span>58.01f) return NO;
+            NSNumber *key=[self keyAt:LCXZ(start.position+end.position)*.5f];
+            NSMutableData *lines=_utilities[key];
+            if (!lines) _utilities[key]=lines=[NSMutableData data];
+            for (NSArray *anchor in anchors) {
+                if (![anchor isKindOfClass:NSArray.class] || anchor.count!=3) return NO;
+                for (id component in anchor) if (![component isKindOfClass:NSNumber.class]) return NO;
+                float x=[anchor[0] floatValue],y=[anchor[1] floatValue],z=[anchor[2] floatValue];
+                if (!(fabsf(x)<1 && y>5.5f && y<7 && fabsf(z)<.5f)) return NO;
+                LCUtilityCable cable={FixtureWorld(start,x,y,z),FixtureWorld(end,x,y,z)};
+                for (int j=0;j<=ceilf(span);++j) {
+                    simd_float3 p=LCUtilityPoint(cable,fminf(1,j/ceilf(span)));
+                    if (!LCInside(LCXZ(p),self.low,self.high) || p.y-[_terrain relief:LCXZ(p)]<4.77f) return NO;
+                }
+                [lines appendBytes:&cable length:sizeof(cable)];
+            }
         }
     }
     return !r.failed && r.offset==r.length;
@@ -756,12 +795,16 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (NSArray<NSDictionary *> *)signals { return _routes.signals; }
 - (BOOL)hasSignals { return self.signals.count != 0; }
 - (NSInteger)flowCount { return _routes.flows.count; }
+- (NSInteger)throughFlowCount { return _routes.throughCount; }
+- (NSDictionary *)vehicleTrips { return _routes.vehicleTrips; }
 - (NSInteger)walkCount { return _routes.walks.count; }
 - (NSInteger)parkingCount { return _routes.parked.count; }
 - (NSArray<NSValue *> *)flowPoints:(NSInteger)index { return _routes.flows[index]; }
 - (float)flowSpeed:(NSInteger)index { return [_routes speed:index]; }
 - (float)flowSpacing:(NSInteger)index { return [_routes spacing:index]; }
+- (NSArray<NSNumber *> *)flowSpawns:(NSInteger)index { return [_routes spawns:index]; }
 - (NSArray<NSValue *> *)walkPoints:(NSInteger)index { return _routes.walks[index]; }
+- (NSDictionary *)pedestrianNetwork { return _routes.pedestrianNetwork; }
 - (id<HSignal>)crossing:(NSInteger)index { return [_routes crossing:index]; }
 - (LCSignalCycle)signalCycle:(NSInteger)index { return [_routes cycle:index]; }
 - (simd_float3)parkingPose:(NSInteger)index {
@@ -1142,13 +1185,16 @@ static void DrawWire(LCMeshBatch *batch, LCSignalWire *wire) {
 - (LCMesh *)bridgeGeometry:(NSInteger)key {
     NSData *spans = _bridges[@(key)], *rails = _roadside[@(key)];
     NSArray *wires = _wires[@(key)];
-    if (!spans && !rails && !wires) return nil;
+    NSData *utilities=_utilities[@(key)];
+    if (!spans && !rails && !wires && !utilities) return nil;
     LCMeshBatch *batch = [LCMeshBatch new];
     const Bridge *bridge = spans.bytes;
     for (NSUInteger i = 0; i < spans.length/sizeof(*bridge); ++i) DrawBridge(batch,bridge[i]);
     const Rail *rail = rails.bytes;
     for (NSUInteger i = 0; i < rails.length/sizeof(*rail); ++i) DrawRail(batch,rail[i]);
     for (LCSignalWire *wire in wires) DrawWire(batch,wire);
+    const LCUtilityCable *cables=utilities.bytes;
+    for (NSUInteger i=0;i<utilities.length/sizeof(*cables);++i) LCUtilityDraw(batch,cables[i]);
     return [batch mesh];
 }
 @end

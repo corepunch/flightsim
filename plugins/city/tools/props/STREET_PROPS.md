@@ -561,7 +561,7 @@ moved byte-for-byte from art to runtime, not duplicated. Near/far budgets:
 | estateFence | 768 / 318 |
 | yardMailbox | 224 / 120 |
 | stonePlanter | 230 / 154 |
-| utilityPole | 794 / 208 |
+| utilityPole | 794 / 224 |
 | refuseBags | 372 / 144 |
 | tirePile | 648 / 336 |
 | clothesline | 282 / 132 |
@@ -582,6 +582,43 @@ strip. This fixes texture density on the new refuse sacks and tyres
 without altering the original street-kit lathe UV convention or its
 textures. Both LODs pass the same texel density and vertex AO checks
 as the original fixture kit.
+
+### Refuse collection and household bins
+
+Shared editable [waste assemblies](../scener/waste.xml) supply three additional
+near/far pairs: a green commercial dumpster, a blue recycling dumpster with a
+physical three-arrow emblem, and a domestic wheelie bin. The prefab bodies
+taper, the large containers retain their twin lids, fork sleeves and casters
+in the far silhouette, and the household bin retains its rear wheels and
+handle. Measured budgets (AO/UV splits included):
+
+| Model | Footprint (m) | Height (m) | Near / far triangles | HPR5 bytes |
+|---|---:|---:|---:|---:|
+| dumpster | 1.98 × 1.02 | 1.285 | 602 / 286 | 52,464 |
+| recycleDumpster | 1.98 × 1.02 | 1.285 | 674 / 358 | 61,660 |
+| wheelieBin | 0.668 × 0.790 | 1.035 | 282 / 128 | 22,428 |
+
+These three meshes add 136,552 bytes and **zero new texture bytes**. Their
+materials bind shared CC0 steel photographs (`photo_corrugated` from the
+facade library and Poly Haven's `metal_plate_02`), with paint multiplication
+and real-world UV scaling in StreetPropRenderer. Neither baked procedural
+paint textures nor external game art are needed for them. The caster/lid
+hardware uses the same worn-metal photo; household bins are styled as painted
+metal. The mesh contains its own vertex visibility bake, as with the other
+Scener props.
+
+The [waste furnishing policy](../city/decorations.py) uses a separate seed and
+fits each surveyed footprint to its service context: shared dumpsters and
+recycling pairs use hard ground in commercial/industrial side or rear yards
+with an unobstructed nearby truck approach; domestic bins use their own
+parcel's side/rear service space. Port yards get collection sites. All retain
+the normal solid-rotation and spacing checks, leaving road lanes, sidewalk
+circulation, entrances, garage approaches and mission locations clear.
+
+```sh
+python3 -B plugins/city/tools/props/pack_street_props.py --focused dumpster recycleDumpster wheelieBin --check
+python3 -B plugins/city/tests/check-prop-bakes.py
+```
 
 ## Runtime contract
 

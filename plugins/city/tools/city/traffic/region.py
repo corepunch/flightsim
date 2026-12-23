@@ -50,7 +50,7 @@ def via_streets(edges,frame):
         if len(set(path))==len(path) and math.dist(start,end)>230: yield path
 
 
-def coverage_routes(edges,paths,fit):
+def coverage_routes(edges,paths,fit,activity=None):
     """Prefer new 100 m neighbourhoods, then new signed lanes and portals.
 
     Evaluate expensive pavement clearance only for contenders. A failed
@@ -59,6 +59,7 @@ def coverage_routes(edges,paths,fit):
     lengths=[e.line.length for e in edges]
     cells=[set(map(tuple,np.floor(geo.get_coordinates(geo.segmentize(e.line,30))/100).astype(int))) for e in edges]
     choices=[(p,set.union(*(cells[i] for i in p)),sum(lengths[i] for i in p)) for p in dict.fromkeys(map(tuple,paths))]
+    all_choices=choices.copy() if activity else []
     seen,used,starts=set(),set(),Counter()
     accepted=[]
     while choices and len(accepted)<ROUTE_LIMIT:
@@ -73,7 +74,24 @@ def coverage_routes(edges,paths,fit):
         if row is None: continue
         starts[edges[p[0]].line.coords[0]]+=1
         seen.update(area);used.update(p);accepted.append((p,row))
-    return budget_flows(edges,accepted)
+    if activity:
+        weights=[activity.edge(e) for e in edges]; shared=Counter(i for p,_ in accepted for i in p)
+        selected={p for p,_ in accepted}
+        extras=[(p,area,total) for p,area,total in all_choices if p not in selected]
+        # Coverage already serves peripheral streets. Add only physically
+        # fitted alternatives with strong urban demand and reasonable overlap.
+        def demand(choice):
+            p,_,total=choice
+            weighted=sum(lengths[i]*weights[i]/(1+.25*shared[i]) for i in p)/total
+            return weighted-.10*starts[edges[p[0]].line.coords[0]]
+        attempts=0
+        while extras and len(accepted)<ROUTE_LIMIT+4 and attempts<30:
+            k=max(range(len(extras)),key=lambda i:demand(extras[i]));p,area,total=extras.pop(k)
+            attempts+=1; row=fit(p)
+            if row is None:continue
+            accepted.append((p,row));shared.update(p);starts[edges[p[0]].line.coords[0]]+=1
+    rows=budget_flows(edges,accepted)
+    return activity.seed(rows) if activity else rows
 
 
 def budget_flows(edges,accepted):

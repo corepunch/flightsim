@@ -141,8 +141,32 @@ static SCNGeometry *PortModel(NSArray<NSURL *> *roots,NSString *name) {
     return mesh;
 }
 
+static SCNGeometry *WasteModel(NSArray<NSURL *> *roots,NSString *name) {
+    static NSDictionary<NSNumber *,SCNMaterial *> *palette;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        // The HPR5 UVs encode 1.25 repeats/m for painted steel and
+        // 2.5 repeats/m for the old 64-px hardware slots. Preserve physical
+        // photo dimensions independently of the baked AO/UV charts.
+        // A shared photographed steel finish, not a new painted image per bin.
+        palette = @{
+            @5:PortPhoto(@"metal_plate_02",@"waste-iron",0xd1d2cd,.4f,.4f),
+            @6:PortPhoto(@"photo_corrugated",@"waste-steel",0xd3dadf,.5f,.5f),
+            @7:PortPhoto(@"metal_plate_02",@"waste-lid-hardware",0x8c9196,.2f,.2f),
+            @10:PortPhoto(@"photo_corrugated",@"waste-cream",0xffffff,.25f,.25f),
+            @11:PortPhoto(@"photo_corrugated",@"waste-green",0x78bda9,.5f,.5f),
+            @14:PortPhoto(@"photo_corrugated",@"waste-blue",0x72aef2,.5f,.5f),
+        };
+    });
+    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],palette);
+    SCNGeometry *mesh=models.firstObject;
+    if (models.count>1) mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:22]];
+    return mesh;
+}
+
 SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
     if ([name hasPrefix:@"container"] || [name isEqualToString:@"gantry"]) return PortModel(roots,name);
+    if ([@[@"dumpster",@"recycleDumpster",@"wheelieBin"] containsObject:name]) return WasteModel(roots,name);
     static NSMutableDictionary<NSArray *,NSArray *> *sets;
     static dispatch_once_t once;
     dispatch_once(&once,^{ sets = [NSMutableDictionary dictionary]; });

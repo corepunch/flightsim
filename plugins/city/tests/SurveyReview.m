@@ -361,9 +361,10 @@ static void Marquees(NSArray<NSString *> *selection,SCNScene *scene,SCNNode *cam
 }
 
 static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
-    float streetDistance = INFINITY, roofDistance = INFINITY;
+    float streetDistance = INFINITY, roofDistance = INFINITY, largeDistance=INFINITY;
     simd_float3 streetEye = {0}, streetTarget = {0}, roofEye = {0}, roofTarget = {0}, groundEye = {0}, groundTarget = {0};
-    NSUInteger roofs = 0,streets = 0;
+    simd_float3 largeEye={0},largeTarget={0};
+    NSUInteger roofs = 0,streets = 0,large=0;
     NSMutableIndexSet *pieces = [NSMutableIndexSet indexSet];
     BOOL ground = NO;
     for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) {
@@ -377,6 +378,8 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
                 BOOL roof = art.bottom>plan.street+1;
                 if (roof) ++roofs;
                 else ++streets;
+                BOOL throwup=!roof && art.width>3.f;
+                if (throwup) ++large;
                 [pieces addIndex:art.index];
                 simd_float2 p = wall.start+wall.along*(art.left+art.width/2);
                 simd_float2 n = {wall.along.y,-wall.along.x};
@@ -396,23 +399,89 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
                         ground = YES;
                         break;
                     }
-                } else if (!roof && distance<streetDistance) {
+                } else if (!roof && (distance<streetDistance || (throwup && distance<largeDistance))) {
                     BOOL blocked = NO;
                     for (int i=1;i<=12 && !blocked;++i) blocked = CityBlocks(city,p+n*i,.6f);
                     if (blocked) continue;
-                    streetDistance = distance;
-                    streetEye = LCAtHeight(eye,[city bed:eye]+1.7f);
-                    streetTarget = LCAtHeight(p,art.bottom+art.height/2);
+                    if (distance<streetDistance) {
+                        streetDistance = distance;
+                        streetEye = LCAtHeight(eye,[city bed:eye]+1.7f);
+                        streetTarget = LCAtHeight(p,art.bottom+art.height/2);
+                    }
+                    if (throwup && distance<largeDistance) {
+                        largeDistance=distance;
+                        largeEye=LCAtHeight(eye,[city bed:eye]+1.7f);
+                        largeTarget=LCAtHeight(p,art.bottom+art.height/2);
+                    }
                 }
             }
         }
     }
-    printf("Street pieces %lu, roofs %lu, prints %lu\n",streets,roofs,pieces.count);
+    printf("Street pieces %lu (%lu large throw-ups), roofs %lu, prints %lu\n",streets,large,roofs,pieces.count);
     ReviewRequire(isfinite(streetDistance) && isfinite(roofDistance),@"Missing street or roof mural");
     printf("Street [%g,%g,%g], roof [%g,%g,%g]\n",streetTarget.x,streetTarget.y,streetTarget.z,roofTarget.x,roofTarget.y,roofTarget.z);
     shot(@"Street",streetEye,streetTarget,42);
+    if (isfinite(largeDistance)) shot(@"Throwup",largeEye,largeTarget,52);
     shot(@"Roof",roofEye,roofTarget,42);
     if (ground) shot(@"Ground",groundEye,groundTarget,56);
+}
+
+// Select camera positions from actual surveyed fixture records, not from
+// hard-coded streets. The ray must leave the paired bin envelope without
+// passing through another solid, and the eye must stand on usable ground.
+static BOOL WasteCamera(LCCityMap *city,simd_float3 target,simd_float2 forward,float distance,float side,simd_float3 *eye) {
+    simd_float2 right={forward.y,-forward.x};
+    simd_float2 p=target.xz+forward*distance+right*side;
+    float floor=[city bed:p];
+    if (floor<0 || [city blocks:p radius:.4f altitude:floor+1.65f travelHeight:nil]) return NO;
+    *eye=LCAtHeight(p,floor+1.85f);
+    for (float t=.12f;t<=.70f;t+=.08f) {
+        simd_float3 q=simd_mix(*eye,target,(simd_float3){t,t,t});
+        if ([city blocks:q.xz radius:.18f altitude:q.y travelHeight:nil]) return NO;
+    }
+    return YES;
+}
+
+static void WasteViews(HWorld *world,ReviewShot shot) {
+    LCCityMap *city=(LCCityMap *)world.city;
+    NSMutableArray<LCFixture *> *green=[NSMutableArray array],*blue=[NSMutableArray array],*home=[NSMutableArray array];
+    for (LCFixture *f in city.fixtures) {
+        if (f.kind!=LCFixtureDecoration) continue;
+        if ([f.decorationName isEqual:@"dumpster"]) [green addObject:f];
+        else if ([f.decorationName isEqual:@"recycleDumpster"]) [blue addObject:f];
+        else if ([f.decorationName isEqual:@"wheelieBin"]) [home addObject:f];
+    }
+    printf("Waste fixtures: %lu commercial, %lu recycling, %lu household.\n",
+           (unsigned long)green.count,(unsigned long)blue.count,(unsigned long)home.count);
+    simd_float3 pairEye={0},pairTarget={0},homeEye={0},homeTarget={0};
+    float pairScore=INFINITY,homeScore=INFINITY;
+    for (LCFixture *a in green) for (LCFixture *b in blue) {
+        float gap=simd_distance(a.position.xz,b.position.xz);
+        if (gap<1.98f || gap>2.65f || cosf(a.yaw-b.yaw)<.98f) continue;
+        simd_float3 target=(a.position+b.position)*.5f+(simd_float3){0,.77f,0};
+        simd_float2 forward={sinf(a.yaw),cosf(a.yaw)};
+        float score=simd_distance(target.xz,world.player.position);
+        if (score>=pairScore) continue;
+        simd_float3 eye;
+        if (WasteCamera(city,target,forward,6.1f,2.2f,&eye) || WasteCamera(city,target,forward,6.1f,-2.2f,&eye)) {
+            pairEye=eye;pairTarget=target;pairScore=score;
+        }
+    }
+    for (LCFixture *bin in home) {
+        simd_float3 target=bin.position+(simd_float3){0,.62f,0};
+        simd_float2 forward={sinf(bin.yaw),cosf(bin.yaw)};
+        float score=simd_distance(target.xz,world.player.position);
+        if (score>=homeScore) continue;
+        simd_float3 eye;
+        if (WasteCamera(city,target,forward,3.8f,1.4f,&eye) || WasteCamera(city,target,forward,3.8f,-1.4f,&eye)) {
+            homeEye=eye;homeTarget=target;homeScore=score;
+        }
+    }
+    ReviewRequire(isfinite(pairScore) && isfinite(homeScore),@"Missing visible commercial collection pair or domestic bin");
+    printf("Waste collection [%g,%g,%g], household [%g,%g,%g]\n",pairTarget.x,pairTarget.y,pairTarget.z,
+           homeTarget.x,homeTarget.y,homeTarget.z);
+    shot(@"WasteCollection",pairEye,pairTarget,50);
+    shot(@"HouseholdWaste",homeEye,homeTarget,43);
 }
 
 static void RailViews(LCCityMap *city,HRenderer *game,NSString *mode,ReviewShot shot) {
@@ -502,6 +571,7 @@ static void RunSurvey(NSArray<NSString *> *args) {
     }
     BOOL marquees = [mode isEqualToString:@"--marquees"];
     BOOL views = [mode isEqualToString:@"--view"];
+    BOOL waste = [mode isEqualToString:@"--waste"];
     if (views) ReviewRequire(args.count>=11 && (args.count-4)%7==0,@"Expected OUTPUT and NAME eye-x eye-y eye-z target-x target-y target-z per view");
     else ReviewRequire(args.count==4 || (args.count>4 && marquees),@"Expected an output directory");
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -550,7 +620,7 @@ static void RunSurvey(NSArray<NSString *> *args) {
         [view simdLookAt:target up:LC3(0,1,0) localFront:LC3(0,0,-1)];
         simd_float4x4 pose = view.simdTransform;
         game.camera.camera.fieldOfView = fov;
-        if (views) {
+        if (views || waste) {
             // Vehicle/pedestrian streaming follows the observer, not the debug camera.
             world.photoMode=YES;
             world.player.position=eye.xz;
@@ -568,6 +638,7 @@ static void RunSurvey(NSArray<NSString *> *args) {
         ReviewRequire(NO,[NSString stringWithFormat:@"Building stream timed out before %@",name]);
     };
     if (views) CaptureViews(args,city,shot);
+    else if (waste) WasteViews(world,shot);
     else if ([mode isEqualToString:@"--garages"]) CheckGarages(world,shot);
     else if ([mode isEqualToString:@"--streets"]) StreetViews(world,shot);
     else if ([@[@"--stations",@"--murals",@"--storefronts",@"--facades"] containsObject:mode]) RailViews(city,game,mode,shot);

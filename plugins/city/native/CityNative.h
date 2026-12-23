@@ -54,6 +54,7 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)flowSpeed:(NSInteger)index;
 - (float)flowSpacing:(NSInteger)index;
 - (NSArray<NSValue *> *)walkPoints:(NSInteger)index;
+- (nullable NSDictionary *)pedestrianNetwork;
 - (nullable id<HSignal>)crossing:(NSInteger)index;
 - (simd_float3)parkingPose:(NSInteger)index;
 - (nullable NSString *)parkingModel:(NSInteger)index;
@@ -65,6 +66,12 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (NSSet<NSValue *> *)barriersNear:(simd_float2)p radius:(float)radius level:(float)level;
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
+@optional
+// Additional validated finite routes indexed after legacy through flows.
+@property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+@property(nonatomic, readonly) NSInteger throughFlowCount;
+- (nullable NSArray<NSNumber *> *)flowSpawns:(NSInteger)flow;
+@required
 @end
 id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);
 NS_ASSUME_NONNULL_END

@@ -85,6 +85,8 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
     }
     _flowData = routeData[@"flows"];
     _signals = routeData[@"signals"];
+    _pedestrianNetwork = routeData[@"pedestrians"];
+    if (_pedestrianNetwork && ![_pedestrianNetwork isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
     NSArray *walkData = routeData[@"walks"], *parking = activity[@"parked"];
     _parkedModels = activity[@"parkedModels"] == NSNull.null ? nil : activity[@"parkedModels"];
     if (![_flowData isKindOfClass:NSArray.class] || !_flowData.count || ![walkData isKindOfClass:NSArray.class] ||
@@ -93,8 +95,44 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
         LCCityCorrupt(error);
         return nil;
     }
+    _throughCount=_flowData.count;
+    id trips=routeData[@"vehicleTrips"];
+    if (trips) {
+        if (![trips isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+        id stops=trips[@"destinations"], routes=trips[@"journeys"], models=trips[@"models"];
+        NSInteger budget=JSONIndex(trips[@"budget"]);
+        if (![stops isKindOfClass:NSArray.class] || [stops count]<4 || [stops count]>48 ||
+            ![routes isKindOfClass:NSArray.class] || ![routes count] || [routes count]>144 ||
+            ![models isKindOfClass:NSArray.class] || ![models count] || [models count]>10 ||
+            budget<1 || budget>24 || budget>[stops count]/2) { LCCityCorrupt(error); return nil; }
+        NSMutableArray *places=[NSMutableArray array],*metadata=[NSMutableArray array];
+        NSMutableIndexSet *incoming=[NSMutableIndexSet indexSet],*outgoing=[NSMutableIndexSet indexSet];
+        for (id model in models) if (![model isKindOfClass:NSString.class] || ![model length]) { LCCityCorrupt(error); return nil; }
+        for (id stop in stops) {
+            simd_float2 point;
+            if (![stop isKindOfClass:NSDictionary.class] || !RoutePoint(stop[@"point"],limit,&point) ||
+                ![@[@"home",@"delivery",@"shopping"] containsObject:stop[@"purpose"] ?: @""] ||
+                ![stop[@"district"] isKindOfClass:NSString.class]) { LCCityCorrupt(error); return nil; }
+            [places addObject:HBox(point)];
+        }
+        for (id row in routes) {
+            if (![row isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
+            NSInteger a=JSONIndex(row[@"origin"]), b=JSONIndex(row[@"destination"]);
+            if (a<0 || b<0 || a==b || a>=[places count] || b>=[places count] ||
+                ![row[@"points"] isKindOfClass:NSArray.class] || [row[@"points"] count]<12) { LCCityCorrupt(error); return nil; }
+            simd_float2 from,to;
+            if (!RoutePoint([row[@"points"] firstObject],limit,&from) || !RoutePoint([row[@"points"] lastObject],limit,&to) ||
+                simd_distance(from,HVec(places[a]))>.015f || simd_distance(to,HVec(places[b]))>.015f) { LCCityCorrupt(error); return nil; }
+            [outgoing addIndex:a]; [incoming addIndex:b];
+            [metadata addObject:@{@"origin":@(a),@"destination":@(b),@"flow":@(_throughCount+metadata.count)}];
+        }
+        if (incoming.count!=places.count || outgoing.count!=places.count) { LCCityCorrupt(error); return nil; }
+        _vehicleTrips=@{@"destinations":stops,@"journeys":metadata,@"models":models,@"budget":@(budget)};
+        _flowData=[_flowData arrayByAddingObjectsFromArray:routes];
+    }
     NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
+    NSUInteger totalSpawns=0,withSpawns=0;
     for (NSDictionary *flow in _flowData) {
         if (![flow isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
         float speed = JSONFloat(flow[@"speed"]), spacing = JSONFloat(flow[@"spacing"]);
@@ -104,10 +142,22 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
             LCCityCorrupt(error);
             return nil;
         }
+        id spawn=flow[@"spawns"];
+        if (spawn) {
+            if (flows.count>=_throughCount || ![spawn isKindOfClass:NSArray.class] || [spawn count]>300) { LCCityCorrupt(error); return nil; }
+            NSInteger previous=-1;
+            for (id value in spawn) {
+                NSInteger i=JSONIndex(value);
+                if (i<=previous || i>=path.count-1) { LCCityCorrupt(error); return nil; }
+                previous=i;
+            }
+            totalSpawns+=[spawn count]; ++withSpawns;
+        }
         [flows addObject:path];
         [gates addObject:[NSMutableData data]];
         [stations addObject:station];
     }
+    if (totalSpawns>300 || (withSpawns && withSpawns!=_throughCount)) { LCCityCorrupt(error); return nil; }
     for (id walk in walkData) {
         NSArray *path = RoutePath(walk,limit,nil);
         if (!path) { LCCityCorrupt(error); return nil; }
@@ -185,6 +235,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
 }
 - (float)speed:(NSInteger)flow { return [_flowData[flow][@"speed"] floatValue]; }
 - (float)spacing:(NSInteger)flow { return [_flowData[flow][@"spacing"] floatValue]; }
+- (NSArray<NSNumber *> *)spawns:(NSInteger)flow { return _flowData[flow][@"spawns"]; }
 - (id<HSignal>)crossing:(NSInteger)walk { return _crossings[@(walk)]; }
 - (LCSignalCycle)cycle:(NSInteger)signal { return ((const LCSignalCycle *)_cycles.bytes)[signal]; }
 - (NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {

@@ -77,7 +77,7 @@ def through_routes(edges,frame):
                 heapq.heappush(queue,(cost+dest.line.length+penalty,path+[j]))
 
 
-def track(path,clear,preferred,boundary,frame):
+def track(path,clear,preferred,boundary,frame,*,portals=True):
     # At islands and junctions the street axis can cross a curb. Sample legal
     # positions on the same side of the axis, then check the whole smoothed line.
     rows = []
@@ -115,9 +115,9 @@ def track(path,clear,preferred,boundary,frame):
             shift = geo.get_coordinates(geo.shortest_line(q,target))[1::2]-pts[outside]
             pts[outside] += shift*.72
     line = geo.LineString(pts)
-    if not line.is_simple or max(frame.boundary.distance(geo.Point(q)) for q in (pts[0],pts[-1]))>10:
+    if not line.is_simple or (portals and max(frame.boundary.distance(geo.Point(q)) for q in (pts[0],pts[-1]))>10):
         return
-    line = substring(line,2,line.length-2).simplify(.05)
+    line = (substring(line,2,line.length-2) if portals else line).simplify(.05)
     if clear.covers(line):
         return line
 
@@ -128,7 +128,7 @@ def continuous(surface):
     return surface.buffer(.001,quad_segs=1).buffer(-.001,quad_segs=1)
 
 
-def through_flows(edges,surface,dedicated,*,default_spacing=78,frame=FRAME):
+def through_flows(edges,surface,dedicated,*,default_spacing=78,frame=FRAME,activity=None):
     clear = surface.buffer(-1.06,quad_segs=3)
     preferred = surface.buffer(-1.30,quad_segs=3)
     geo.prepare(preferred)
@@ -151,7 +151,7 @@ def through_flows(edges,surface,dedicated,*,default_spacing=78,frame=FRAME):
     if frame.bounds[2]-frame.bounds[0]>1000:
         from itertools import chain
         from city.traffic.region import via_streets, coverage_routes
-        return coverage_routes(edges,chain(through_routes(edges,frame),via_streets(edges,frame)),fit)
+        return coverage_routes(edges,chain(through_routes(edges,frame),via_streets(edges,frame)),fit,activity)
     paths = sorted(through_routes(edges,frame),key=lambda path:
                    (len(set(edges[i].name for i in path)),-sum(edges[i].line.length for i in path)))
     used = set()

@@ -2,6 +2,48 @@
 
 enum { HTrafficLookAhead = 22, HTrafficSampleStep = 2 };
 
+static simd_int2 TrafficCell(simd_float2 p) { return (simd_int2){floorf(p.x/32),floorf(p.y/32)}; }
+static unsigned TrafficHash(simd_int2 c) { return ((uint32_t)c.x*73856093u ^ (uint32_t)c.y*19349663u)&(HTrafficBuckets-1); }
+void HIndexTraffic(HTrafficIndex *index,HTrafficSnapshot traffic,int *carLinks,int *walkerLinks) {
+    memset(index->carHeads,-1,sizeof(index->carHeads));
+    memset(index->walkerHeads,-1,sizeof(index->walkerHeads));
+    index->carLinks=carLinks;index->walkerLinks=walkerLinks;
+    for (NSUInteger i=0;i<traffic.carCount;++i) {
+        unsigned b=TrafficHash(TrafficCell(traffic.cars[i].position));
+        carLinks[i]=index->carHeads[b];index->carHeads[b]=(int)i;
+    }
+    for (NSUInteger i=0;i<traffic.walkerCount;++i) {
+        unsigned b=TrafficHash(TrafficCell(traffic.walkers[i]));
+        walkerLinks[i]=index->walkerHeads[b];index->walkerHeads[b]=(int)i;
+    }
+}
+HTrafficSnapshot HNearbyTraffic(const HTrafficIndex *index,HTrafficSnapshot traffic,HCar *car,
+                               HCarObstacle *cars,simd_float2 *walkers) {
+    // No object outside stopping distance plus the largest contact gap can
+    // affect this step. The driver contact impulse is handled separately by
+    // real physics. Keep 48m as the minimum even when currently stopped.
+    float speed=fmaxf(car.patrol.speed,fabsf(car.speed));
+    float radius=fmaxf(48.f,speed*speed/4.5f+14.f);
+    simd_float2 p=car.position;
+    simd_int2 lo=TrafficCell(p-radius),hi=TrafficCell(p+radius);
+    HTrafficSnapshot out={.cars=cars,.walkers=walkers,.driver=traffic.driver};
+    for (int x=lo.x;x<=hi.x;++x) for (int z=lo.y;z<=hi.y;++z) {
+        simd_int2 cell={x,z}; unsigned b=TrafficHash(cell);
+        for (int i=index->carHeads[b];i>=0;i=index->carLinks[i]) {
+            HCarObstacle other=traffic.cars[i];
+            if (simd_equal(TrafficCell(other.position),cell) && simd_distance_squared(other.position,p)<=radius*radius)
+                cars[out.carCount++]=other;
+        }
+        for (int i=index->walkerHeads[b];i>=0;i=index->walkerLinks[i]) {
+            simd_float2 other=traffic.walkers[i];
+            if (simd_equal(TrafficCell(other),cell) && simd_distance_squared(other,p)<=radius*radius)
+                walkers[out.walkerCount++]=other;
+        }
+    }
+    return out;
+}
+
+
 typedef struct {
     NSUInteger carIndex;
     NSUInteger count;
@@ -58,7 +100,7 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
     NSUInteger laneCount = 0;
     for (NSUInteger i = 0; i < cars.count; ++i) {
         HCar *car = cars[i];
-        if (!car.patrol.flow) continue;
+        if (!car.patrol.flow || car.patrol.dwellUntil>0) continue;
         HPatrol *path = [car.patrol copy];
         NSNumber *signal = signals[car.identifier];
         float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
@@ -95,6 +137,7 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
                        approach:(NSNumber *)approach {
     HPatrol *path = self.patrol;
     NSParameterAssert(path);
+    if (path.dwellUntil>0) return HControls(0,0,7.5f);
     simd_float2 nose = HForward(self.yaw), right = {-nose.y, nose.x};
     simd_float2 position = self.position, rear = position - nose * self.model.rearOffset;
     simd_float2 aim = [path lookAheadFrom:rear metres:3] - rear;
@@ -107,6 +150,10 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
     float steeringLimit = sqrtf(3.25f * self.model.wheelbase / fmaxf(0.001f, fabsf(tanf(self.steering))));
     __block float goal = fmaxf(self.speed - brake * dt, fminf(steeringLimit, [path safeSpeedFrom:rear brake:brake]));
     if (self.bus) goal = fminf(goal, [self.bus speedLimitFor:path rear:rear nose:nose speed:self.speed dt:dt]);
+    if (path.journeyDestination && simd_distance(position,HVec(path.route.lastObject))<60) {
+        float metres=[path remainingFrom:rear maximum:60]-self.model.rearOffset;
+        goal=fminf(goal,sqrtf(2*brake*fmaxf(0,metres-.24f)));
+    }
     __block float clearance = approach ? approach.floatValue : INFINITY;
     if (approach) goal = fminf(goal, sqrtf(2 * brake * approach.floatValue));
     void (^yieldTo)(simd_float2, float, float, float) = ^(simd_float2 point, float width, float gap, float contact) {

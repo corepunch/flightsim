@@ -172,13 +172,16 @@ assert actual == expected, ('Unexpected or missing building textures', sorted(ac
 with Image.open(folder/'street-art.png') as im:
     assert im.size == (1024,1024) and im.mode == 'RGBA'
     pieces = set()
-    for x in (0,512):
+    for x in range(0,1024,256):
         for y in range(0,1024,256):
-            alpha = im.crop((x,y,x+512,y+256)).getchannel("A")
+            alpha = im.crop((x,y,x+256,y+256)).getchannel("A")
             l,t,r,b = alpha.getbbox()
-            assert 4<=l<40 and 4<=t<40 and 472<r<=508 and 216<b<=252
+            # Preserve enough alpha gutter for mipmapping and ensure no
+            # tag has accidentally become an opaque wall sticker.
+            assert min(l,t)>=6 and max(r,b)<=250 and max(r-l,b-t)>=220
+            assert 0<sum(alpha.histogram()[1:])<256*256*.55
             pieces.add(alpha.tobytes())
-    assert len(pieces)==8
+    assert len(pieces)==16
 
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)

@@ -109,6 +109,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     SkeletalPlayer *_player;
     HMotionSet *_motions;
     NSString *_driverTake;
+    __weak SCNAnimationPlayer *_idlePlayer;
     double _phase;
 }
 
@@ -180,6 +181,17 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         frame.elapsed = [movement offsetForPhase:phase duration:clip.duration];
     }
     [_player applyFrame:frame deltaTime:dt];
+    // Idle runs on SceneKit's real animation clock. Stagger its initial phase
+    // per identity so people arriving at a stop do not breathe or shift their
+    // weight in lockstep. Do this once per idle track, not on every frame.
+    if (person && !player && [slot isEqualToString:@"idle"]) {
+        SCNAnimationPlayer *idle = [_skeleton animationPlayerForKey:clip.key];
+        if (idle && idle != _idlePlayer) {
+            uint32_t spread = (uint32_t)person.identifier.hash * 2654435761u;
+            idle.animation.timeOffset = clip.duration * (spread / 4294967296.0);
+            _idlePlayer = idle;
+        }
+    }
     if (_player.paused || take || punching || jumping) return;
     if (movement && _player.isBlending) {
         // Keep both planted feet on the same stride during a walk/run handoff.
