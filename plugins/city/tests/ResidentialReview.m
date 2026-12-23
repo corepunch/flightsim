@@ -35,11 +35,17 @@ static void Capture(LCRegionalBuilding *p, NSArray<SCNMaterial *> *palette, NSUR
 static void AuditMap(LCRegionalPlans *plans, NSUInteger cells) {
     NSUInteger homes=0,porches=0,piers=0,narrow=0,variants[4]={};
     float steepest=0,minSill=INFINITY;
+    NSMutableArray<NSNumber *> *budgets[4] = {[NSMutableArray array],[NSMutableArray array],[NSMutableArray array],[NSMutableArray array]};
     for (NSInteger k=0;k<cells;k++) @autoreleasepool {
         NSError *err=nil; NSArray *cell=[plans plansForKey:k error:&err]; ReviewRequire(cell!=nil,err.localizedDescription);
         for (LCRegionalBuilding *p in cell) {
             if (!LCDetachedUse(p.use)) continue;
             homes++; variants[p.use-LCBuildingUseVilla]++;
+            if (p.floors==1) {
+                LCBuildingOutput *o=LCBuildingGenerateAtDetail(@[p],LCBuildingDetailClose);
+                NSUInteger tris=Triangles(o.shell)+Triangles(o.upper)+Triangles(o.street)+Triangles(o.balconies);
+                [budgets[p.use-LCBuildingUseVilla] addObject:@(tris)];
+            }
             NSUInteger entrances=0; float lo=INFINITY,hi=-INFINITY;
             for (LCBuildingWall *w in p.walls) {
                 entrances+=w.front.openings.count;
@@ -61,14 +67,60 @@ static void AuditMap(LCRegionalPlans *plans, NSUInteger cells) {
     }
     for(int i=0;i<4;i++) ReviewRequire(variants[i]>0,@"Missing dwelling class in the city");
     ReviewRequire(minSill>=.465f,@"Ground floor sash intersects hillside");
+    for (int i=0;i<4;i++) if (budgets[i].count) {
+        NSArray<NSNumber *> *counts=[budgets[i] sortedArrayUsingSelector:@selector(compare:)];
+        NSUInteger n=counts.count;
+        printf("One-storey use %ld: %lu buildings, p50=%lu p90=%lu max=%lu close triangles.\n",(long)(i+LCBuildingUseVilla),
+               (unsigned long)n,(unsigned long)counts[n/2].unsignedIntegerValue,
+               (unsigned long)counts[(n-1)*9/10].unsignedIntegerValue,(unsigned long)counts.lastObject.unsignedIntegerValue);
+    }
     printf("PASS: %lu homes: %lu villas / %lu bungalows / %lu cottages / %lu shacks. %lu porches, %lu terrain-seated piers, %lu glazed returns under 2.3m; %.2fm maximum lot relief; minimum tested sill clearance %.3fm.\n",
            homes,variants[0],variants[1],variants[2],variants[3],porches,piers,narrow,steepest,minSill);
 }
 
+// Actual map points with an open sightline to the addressed door, suitable for
+// SurveyReview --view. Distinct finish and roof form, not synthetic samples.
+static void Locations(NSURL *dir) {
+    HWorld *world=ReviewWorld(dir);
+    LCCityMap *city=(LCCityMap *)world.city;
+    NSMutableSet *seen=[NSMutableSet set];
+    NSArray *panels=LCArchitectureCatalog()[@"panels"];
+    for (NSInteger k=0;k<LCSurveyGridCount(city.grid);k++) @autoreleasepool {
+        NSError *err=nil;
+        NSArray *plans=[city.architecture plansForKey:k error:&err];ReviewRequire(plans!=nil,err.localizedDescription);
+        for (LCRegionalBuilding *p in plans) {
+            if (p.floors!=1 || p.use<=LCBuildingUseVilla || p.use>LCBuildingUseShack) continue;
+            NSString *finish=panels[LCHouseWallSlot(p)-LCMeshPanelStart()][@"name"];
+            NSString *key=[NSString stringWithFormat:@"%ld-%@-%@",(long)p.use,finish,p.roofDetails.vertices.length?@"pitched":@"flat"];
+            if ([seen containsObject:key]) continue;
+            for (LCBuildingWall *w in p.walls) {
+                if (!w.mainFront || !w.front.openings.count || w.width<4) continue;
+                simd_float2 along=w.along,out=LC2(along.y,-along.x),center=w.start+along*w.width*.5f;
+                float height=p.street+1.7f;
+                for (int j=0;j<2;j++) {
+                    simd_float2 eye=center+out*fmaxf(10,w.width*1.35f)+along*(j?-1.f:1.f)*w.width*.63f;
+                    if (![city contains:eye margin:.2f]) continue;
+                    float eyes=[city bed:eye]+2.1f;
+                    if ([city blocks:eye radius:.3f altitude:eyes travelHeight:nil]) continue;
+                    BOOL clear=YES;
+                    for(float t=.12f;t<.75f;t+=.08f) {
+                        if ([city blocks:simd_mix(eye,center,LC2(t,t)) radius:.15f altitude:eyes+(height-eyes)*t travelHeight:nil]) clear=NO;
+                    }
+                    if (!clear) continue;
+                    printf("%s %.3f %.3f %.3f %.3f %.3f %.3f\n",key.UTF8String,eye.x,eyes,eye.y,center.x,height,center.y);
+                    [seen addObject:key];break;
+                }
+                if ([seen containsObject:key]) break;
+            }
+        }
+    }
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc<2 || argc>3) { fprintf(stderr,"usage: ResidentialReview COOKED_DIR [--capture|--district]\n"); return 2; }
+        if (argc<2 || argc>3) { fprintf(stderr,"usage: ResidentialReview COOKED_DIR [--capture|--district|--locations]\n"); return 2; }
         NSURL *dir=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]; NSError *error=nil;
+        if (argc==3 && !strcmp(argv[2],"--locations")) { Locations(dir); return 0; }
         LCRegionalPlans *plans=[[LCRegionalPlans alloc] initWithData:[NSData dataWithContentsOfURL:
             [dir URLByAppendingPathComponent:@"buildings.plan"]] error:&error];
         ReviewRequire(plans!=nil,@"Fixture missing/invalid");

@@ -1,7 +1,8 @@
-"""Pack the CC0 ambientCG GraffitiSet001 colour/opacity artwork.
+"""Pack the CC0 ambientCG GraffitiSet001 plus original Harbor graphic artwork.
 
 The official 1K source archive stays outside the repository. Only the small
 transparent runtime atlas ships; all artwork and alpha detail are source-derived.
+The optional authored source is an original generated decal graphic, not a wall texture.
 """
 import argparse
 from hashlib import sha256
@@ -15,6 +16,7 @@ OUTPUT = Path(__file__).resolve().parents[4] / "plugins/buildings/textures/stree
 SOURCE_SHA256 = "c3fc0260b3e35e87aaa4c063fa731ef36d2e579024df640ddf552a3a45705272"
 PREFIX = "GraffitiSet001_1K-JPG"
 EDGE, CELLS, GUTTER = 1024, 4, 8
+AUTHORED_SHA256 = "8bed4ce0a8f71685285f2bb7b1bcd64c5894e6005b9d86b4924c4b848e18d115"
 
 
 def pack(source):
@@ -47,17 +49,48 @@ def pack(source):
     return stream.getvalue()
 
 
+def add_authored(base, source):
+    """Preserve sixteen CC0 cells bit-for-bit; append four original decal cells."""
+    if sha256(source.read_bytes()).hexdigest() != AUTHORED_SHA256:
+        raise ValueError("Unexpected original Harbor street-art source")
+    original = Image.open(source).convert("RGBA")
+    if original.width % 2 or original.height % 2:
+        raise ValueError("Expected 2x2 original decal source")
+    old = Image.open(BytesIO(base)).convert("RGBA")
+    if old.size != (EDGE, EDGE):
+        raise ValueError("Expected the verified 16-cell CC0 base")
+    side=EDGE//CELLS
+    atlas=Image.new("RGBA",(EDGE,EDGE+side))
+    atlas.paste(old,(0,0))
+    w,h=original.width//2,original.height//2
+    for i in range(4):
+        col,row=i%2,i//2
+        tag=original.crop((col*w,row*h,(col+1)*w,(row+1)*h))
+        alpha=tag.getchannel("A").point(lambda a:0 if a<8 else a)
+        bounds=alpha.getbbox()
+        if not bounds:
+            raise ValueError(f"Empty original decal {i}")
+        tag.putalpha(alpha)
+        tag=tag.crop(bounds)
+        tag.thumbnail((side-2*GUTTER,side-2*GUTTER),Image.Resampling.LANCZOS)
+        atlas.alpha_composite(tag,(i*side+(side-tag.width)//2,EDGE+(side-tag.height)//2))
+    stream=BytesIO()
+    atlas.save(stream,format="PNG",optimize=True)
+    return stream.getvalue()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",type=Path,help="official GraffitiSet001_1K-JPG.zip (CC0)")
+    parser.add_argument("--authored",type=Path,required=True,help="original 2x2 Harbor RGBA source")
     parser.add_argument("--check",action="store_true",help="verify the existing packed atlas")
     args = parser.parse_args()
-    image = pack(args.source)
+    image = add_authored(pack(args.source),args.authored)
     if args.check:
         if OUTPUT.read_bytes()!=image: raise ValueError("Stale street-art.png")
     else:
         OUTPUT.write_bytes(image)
-    print(f"16 source-derived graffiti decals: {len(image):,} bytes")
+    print(f"20 source-derived graffiti decals: {len(image):,} bytes")
 
 
 if __name__ == "__main__":

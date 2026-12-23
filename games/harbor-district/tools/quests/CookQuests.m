@@ -55,14 +55,15 @@ static void ValidatePackSize(NSArray *custom) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc != 3) Fail(@"Expected author.js and stock missions JSON");
+        if (argc != 3 && argc != 4) Fail(@"Expected author.js, stock missions JSON, and optional cooked map directory");
         NSData *input = Evaluate([NSURL fileURLWithPath:@(argv[1])]);
         NSError *error = nil;
         NSArray *custom = [NSJSONSerialization JSONObjectWithData:input options:0 error:&error];
         if (!custom) Fail(error.localizedDescription);
         ValidatePackSize(custom);
         NSData *stock = ReadBounded([NSURL fileURLWithPath:@(argv[2])], 131072);
-        HWorld *world = [[HWorld alloc] initWithDirectory:nil content:stock error:&error];
+        NSURL *directory = argc == 4 ? [NSURL fileURLWithPath:@(argv[3]) isDirectory:YES] : nil;
+        HWorld *world = [[HWorld alloc] initWithDirectory:directory content:stock error:&error];
         if (![world installQuestPack:input error:&error])
             Fail([@"Game rejected quest content: " stringByAppendingString:error.localizedDescription]);
         NSJSONWritingOptions format = NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys | NSJSONWritingWithoutEscapingSlashes;

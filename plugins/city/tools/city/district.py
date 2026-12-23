@@ -530,9 +530,31 @@ def geometry(plan):
     city = plan_terrain(plan)
     lines,road,walk,trails,parking,trees,metro = streets(plan,survey)
     volumes = buildings(plan,survey,lines,road,walk)
+    from city.transport import Transport
+    survey.transport = Transport(plan,city)
+    survey.transport.verify(volumes,road,geo.union_all([p for p,k in survey.cover if k=='water']))
+    survey.transport_routes = list(survey.transport.routes())
+    if not survey.transport.cut.is_empty:
+        trees[:] = [p for p in trees if not survey.transport.cut.dwithin(geo.Point(p),.45)]
+        survey.controls[:] = [(key,p,t) for key,p,t in survey.controls if not survey.transport.cut.dwithin(p,.3)]
+    deep=survey.transport.deep_cut
+    if not deep.is_empty:
+        road=road.difference(deep);walk=walk.difference(deep);trails=trails.difference(deep)
+        # Keep valid street-side walk segments and actual roof-level routes;
+        # never let the old ground path walk across an open cut.
+        survey.ways=[(key,part,t) for key,line,t in survey.ways
+                     for part in (geo.get_parts(line.difference(deep)) if t.get('highway')=='footway' else (line,))
+                     if part.geom_type=='LineString' and part.length>.05]
+        survey.paths=[(part,width) for line,width in survey.paths
+                      for part in geo.get_parts(line.difference(deep))
+                      if part.geom_type=='LineString' and part.length>.05]
     survey.terminal_walks = geo.Polygon()
     if plan.get('urbanDesign',{}).get('roads'):
-        survey.terminal_walks = terminal_walks(lines,road,walk,survey.footprints.geometries,frame=survey.frame)
+        # A ground street terminating at a layered carriageway is a through
+        # connection, not a blind end. Cap only the land outside its actual
+        # reserved pavement; otherwise a new curb would cross the ramp.
+        cap_road = road.union(survey.transport.ground_reserve)
+        survey.terminal_walks = terminal_walks(lines,cap_road,walk,survey.footprints.geometries,frame=survey.frame)
     walk = geo.union_all([walk,*survey.entrance_paths,*survey.corner_plazas,survey.terminal_walks])
     bays = garage_bays(survey,road,walk,volumes)
     if len(bays)!=sum(len(b.get('garages',[])) for b in plan.get('buildings',[])):
@@ -565,7 +587,8 @@ def geometry(plan):
     slabs = slabs.union(pads).difference(walk)
     sidewalks = walk.difference(trails.union(driveway_slabs))
     slabs = slabs.union(driveway_slabs)
-    walk = walk.union(slabs)
+    walk = walk.union(slabs).difference(deep)
+    sidewalks=sidewalks.difference(deep);slabs=slabs.difference(deep);trails=trails.difference(deep)
     grass = plant_lawns(survey,road,walk,trees,bays,plan['seed'])
     patches = [(road,ROAD),(sidewalks,WALK),(trails,WALK_PAVERS),(slabs,WALK_SLAB)]
     patches.extend((p.difference(walk),GROUND_CONCRETE) for p in survey.private_driveways)
@@ -574,7 +597,7 @@ def geometry(plan):
     survey.decorations,survey.decoration_stats=[],{}
     if plan.get('urbanDesign',{}).get('decorations'):
         from city.decorations import populate as populate_decorations
-        survey.decorations,survey.decoration_stats=populate_decorations(plan,survey,road,walk,bays,trees,grass,fixtures=survey.waterfront_props)
+        survey.decorations,survey.decoration_stats=populate_decorations(plan,survey,road,walk,bays,trees,grass,fixtures=survey.waterfront_props,elevation=city.elevation)
     # Authored surfaces remain independent from road and sidewalk priorities.
     if plan.get('surfaces'):
         from city.terrain.mesh import SAND,WATER
@@ -583,6 +606,19 @@ def geometry(plan):
         for p,k in survey.cover:
             if k in kinds:
                 patches.append((p.difference(road.union(walk)),kinds[k]))
+    if not survey.transport.cut.is_empty:
+        from city.transport import VOID
+        patches.append((survey.transport.cut,VOID))
+    reserve=survey.transport.ground_reserve
+    if not reserve.is_empty:
+        # Furnish_paths may add trees after the initial frontage pass.
+        trees[:]=[p for p in trees if not reserve.dwithin(geo.Point(p),1.6)]
+        survey.controls[:]=[(key,p,t) for key,p,t in survey.controls if not reserve.dwithin(p,.45)]
+        survey.uses[:]=[(p,t) for p,t in survey.uses if not reserve.dwithin(p,.6) or t.get('amenity') not in ('bench','waste_basket')]
+        from city.decorations import prop_outline
+        survey.decorations[:]=[r for r in survey.decorations if not reserve.intersects(prop_outline(r))]
+        survey.waterfront_props[:]=[r for r in survey.waterfront_props if not reserve.intersects(prop_outline(r))]
+
     return DistrictGeometry(survey,city,lines,road,walk,volumes,trees,patches,ramps,bays,parking,metro,sections,grass)
 
 

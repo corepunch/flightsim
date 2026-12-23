@@ -31,7 +31,7 @@ def world_props(walk,trees,fixtures):
         yield (KINDS.index(kind),x,y,z,item['yaw'],item.get('scale',1),item.get('size',item.get('variant',0)))
 
 
-def write_props(output,props,controls,walk,ramps,city,*,cable_context=None):
+def write_props(output,props,controls,walk,ramps,city,*,cable_context=None,transport=None):
     from city.terrain.mesh import ramp_rise, ramp_index
     index = ramp_index(ramps)
     props.extend((7,x,FLOOR if walk.covers(geo.Point(x,z)) else 0,z,0,1,0)
@@ -50,21 +50,23 @@ def write_props(output,props,controls,walk,ramps,city,*,cable_context=None):
         from city.utility_lines import bake
         spans=bake(world,city=city,**cable_context)
     with (output/'world.bin').open('wb') as f:
-        f.write(struct.pack('<4sII',b'VIL7' if spans else b'VIL6',0,len(world)))
+        roads=transport.packets() if transport else []
+        f.write(struct.pack('<4sII',b'VIL8' if roads else b'VIL7' if spans else b'VIL6',len(roads),len(world)))
+        f.writelines(roads)
         for kind,x,y,z,yaw,scale,variant in world:
             if kind==12:
                 f.write(struct.pack('<I7f',kind,x,y,z,yaw,scale,*variant))
             else:
                 f.write(struct.pack('<I5fB',kind,x,y,z,yaw,scale,variant))
         f.write(struct.pack('<IH',0,0))
-        if spans:
+        if spans or roads:
             f.write(struct.pack('<H',len(spans)))
             f.writelines(struct.pack('<II',a,b) for a,b in spans)
     if cable_context is not None:
         print(f'Utility line spans: {len(spans)}',flush=True)
 
 
-def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME):
+def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME,transport=None):
     low = np.array(frame.bounds[:2])
     span = np.array(frame.bounds[2:])-low
     def pixels(image,line):
@@ -100,6 +102,16 @@ def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME):
     for line in rail:
         ImageDraw.Draw(radar).line(pixels(radar,line),
                                    fill='#9a6047',width=2)
+    if transport:
+        from city.transport import TUNNEL
+        brush=ImageDraw.Draw(radar)
+        for transport_span in transport.spans:
+            if transport_span.mode!=TUNNEL:
+                for q in transport_span.quads(): layer(radar,q,'#efe4c5' if transport_span.mode==4 else '#f8f6df')
+            else:
+                p=transport_span.samples[:,:2]
+                for i in range(0,len(p)-1,3):
+                    brush.line(pixels(radar,geo.LineString(p[i:min(i+2,len(p))])),fill='#c0b9a2',width=4)
     radar.save(output/'radar.jpg',quality=92)
     # Unclassified land is neutral hardscape. Only explicit grass gets turf.
     background = '#ff0000'

@@ -6,7 +6,7 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HWorld.m \
+native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HData.m HMission.m HCamera.m HInputControls.m HWorld.m \
     HMotion.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
@@ -23,10 +23,21 @@ check: $(groups) survey assets urban
 assets: storefronts architecture facades
 storefronts:
 	@python3 -B $(city)/tests/check-storefronts.py
+	@python3 -B $(city)/tests/check-storefront-relief.py
 architecture:
 	@python3 -B $(city)/tests/check-architecture.py
 facades:
 	@python3 -B $(city)/tests/check-facade-catalog.py --assets-only
+
+.PHONY: player player-grade pedestrian-traffic pedestrian-traffic-world
+pedestrian-traffic-world: $(build)/checks | metal
+	@$< pedestrian-traffic-world
+pedestrian-traffic: $(build)/checks
+	@$< pedestrian-traffic
+player: $(build)/checks | metal
+	@$< player
+player-grade: $(build)/checks | metal
+	@$< player-grade
 
 geometry: $(build)/checks
 	@$< geometry
@@ -37,6 +48,7 @@ urban:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-survey-square.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-urban-design.py
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-neighborhoods.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-signal-groups.py
 metal: $(build)/checks
 	@$< --check-metal
 $(groups): $(build)/checks | metal
@@ -72,6 +84,9 @@ $(build)/cook-vehicle-logos: $(logos)
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
 render_native := plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HVehicleArt.m HVehicleDamage.m)
+ifeq ($(review),NavigationReview)
+render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m) sources/common/HUDLayout.m
+endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m

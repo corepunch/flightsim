@@ -36,7 +36,7 @@ static NSData *HarborReadQuestPack(void) {
 @implementation HMode {
     SceneKitRefresh *_refresh;
     HSession *_session;
-    BOOL _wasFiring;
+    BOOL _wasFiring,_wasMapOpen;
 }
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
@@ -67,9 +67,9 @@ static NSData *HarborReadQuestPack(void) {
     return self;
 }
 
-- (BOOL)requiresPlayControls { return _session != nil; }
+- (BOOL)requiresPlayControls { return _session&& !((HHUD *)_session.hud).mapOpen; }
 #if TARGET_OS_OSX
-- (BOOL)usesRelativeMouseLook { return _session != nil; }
+- (BOOL)usesRelativeMouseLook { return [self requiresPlayControls]; }
 #endif
 #if TARGET_OS_IOS
 - (InputTouchLayout)touchLayout { return InputTouchLayoutTwinStick; }
@@ -79,30 +79,26 @@ static NSData *HarborReadQuestPack(void) {
 
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions {
     if (!_session) return;
-    simd_float2 move = {controls.leftX, controls.leftY};
-    simd_float2 look = {controls.rightX, controls.rightY};
-    float pedal = move.y;
-#if TARGET_OS_OSX
-    if (!controls.controllerAvailable) look = 0;
-#endif
-    float gas = fmaxf(0, pedal), brake = fmaxf(0, -pedal);
-    if (controls.triggersAvailable) {
-        gas = controls.rightTrigger;
-        brake = controls.leftTrigger;
+    HHUD *hud=(HHUD *)_session.hud;
+    BOOL changed=hud.mapOpen!=_wasMapOpen;
+    BOOL mapToggle=HInputToggleMap(controls,actions,hud.mapOpen);
+    if(mapToggle&&!changed){hud.mapOpen=!hud.mapOpen;changed=YES;}
+    if(hud.mapOpen||changed){
+        _wasMapOpen=hud.mapOpen;_wasFiring=controls.fire;
+        if(hud.mapOpen&&!changed){
+            CGPoint arrows=CGPointMake((float)((actions&InputActionRight)!=0)-(float)((actions&InputActionLeft)!=0),
+                                       (float)((actions&InputActionUp)!=0)-(float)((actions&InputActionDown)!=0));
+            CGPoint held=controls.controllerAvailable?CGPointMake(controls.leftX,controls.leftY):CGPointMake(controls.rightX,controls.rightY);
+            if(PointLength(held)>.1)[hud moveMapCursor:PointScale(PointClampLength(held,1),240*dt)];
+            else if(PointLength(arrows)>0)[hud moveMapCursor:PointScale(PointClampLength(arrows,1),18)];
+            if((actions&InputActionConfirm)||(controls.buttonEdges&InputButtonEdgeA))[hud confirmMapWaypoint];
+            if((actions&(InputActionToggleHelp|InputActionSpace))||(controls.buttonEdges&InputButtonEdgeX))[hud clearMapWaypoint];
+            if(actions&InputActionNextControl)[hud zoomMap:.3];
+            if(actions&InputActionPreviousControl)[hud zoomMap:-.3];
+        }
+        [_session tick:0 input:(HarborInput){0} viewport:_refresh.viewSize];return;
     }
-    BOOL keyboardMouse = !controls.controllerAvailable;
-    BOOL interact = keyboardMouse ? (actions & InputActionConfirm) != 0 : (controls.buttonEdges & InputButtonEdgeA) != 0;
-    BOOL photo = keyboardMouse ? (actions & InputActionTarget) != 0 : (controls.buttonEdges & InputButtonEdgeY) != 0;
-    BOOL space = (actions & InputActionSpace) != 0;
-    BOOL shutter = space || (controls.buttonEdges & InputButtonEdgeX) != 0 ||
-        (keyboardMouse && controls.fire && !_wasFiring);
-    _wasFiring = keyboardMouse && controls.fire;
-
-    HarborInput input = {
-        .move = move, .look = look, .gas = gas, .brake = brake,
-        .lookDelta = {controls.mouseLookX * .004f, controls.mouseLookY * .0032f},
-        .interact = interact, .togglePhoto = photo, .shutter = shutter, .jump = space
-    };
+    HarborInput input = HInputFromControls(controls, actions, &_wasFiring);
     [_session tick:dt input:input viewport:_refresh.viewSize];
 }
 @end

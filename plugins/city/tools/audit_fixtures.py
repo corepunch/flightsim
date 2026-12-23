@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report actual cooked VIL6/VIL7 world fixtures by model, height and neighborhood.
+"""Report actual cooked VIL6/VIL7/VIL8 world fixtures by model, height and neighborhood.
 
 Unlike preflight sites this reads the file consumed by the native CityMap.
 It is deliberately stdlib-only: agents can compare two cooked worlds without
@@ -21,9 +21,12 @@ KINDS=('lamp','bin','bench','hydrant','meter','news','tree','post','stop','phone
 def world_fixtures(path,catalog):
     data=path.read_bytes()
     if len(data)<12:raise ValueError('Truncated world')
-    magic,_,n=struct.unpack_from('<4sII',data)
-    if magic not in (b'VIL6',b'VIL7'):raise ValueError('Expected production VIL6/VIL7 world fixture data')
+    magic,spans,n=struct.unpack_from('<4sII',data)
+    if magic not in (b'VIL6',b'VIL7',b'VIL8'):raise ValueError('Expected production VIL6/VIL7/VIL8 world fixture data')
     offset=12
+    for _ in range(spans):
+        count=struct.unpack_from('<H',data,offset)[0]
+        offset+=9+count*29 if magic==b'VIL8' else 8+count*25
     byid={r['id']:r for r in catalog.get('models',catalog.get('decorations',[]))}
     for _ in range(n):
         kind,=struct.unpack_from('<I',data,offset)

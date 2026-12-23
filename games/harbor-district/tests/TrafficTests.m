@@ -61,6 +61,73 @@ static void TrafficStep(HCarPhysics *physics, HCar *car, float dt, simd_float2 p
     }];
 }
 
+// Supplemental stream agents are latent outside the driving area's view.
+// Exercise activation at a real directed segment, loss of local relevance,
+// delayed reactivation, and object/appearance identity without changing the map.
+static void CheckTrafficStreaming(void) {
+    HWorld *world=HTestWorld();
+    if (!world.city.vehicleTrips || ![world.city flowSpawns:0].count) return;
+    NSMutableSet *base=[NSMutableSet set];
+    for (HCar *car in world.cars) [base addObject:car.identifier];
+    simd_float2 origin=world.player.position;
+    [world advanceTraffic];
+    HCar *agent=nil;NSUInteger count=0;
+    for (HCar *car in world.cars) {
+        if (car.flow && !car.patrol.journeyDestination) ++count;
+        if (![base containsObject:car.identifier] && car.flow) {HCheck(!agent);agent=car;}
+    }
+    HCheck(agent && count<=320);
+    HCheck(simd_distance(agent.position,origin)>240 && agent.flow.integerValue<world.city.throughFlowCount);
+    HCheck(simd_distance(agent.position,HVec(agent.patrol.route[agent.patrol.next-1]))<.01f);
+    for (HCar *other in world.cars) if (agent!=other) HCheck(![agent overlaps:other margin:.1f]);
+    NSString *identifier=agent.identifier;NSInteger flow=agent.flow.integerValue,style=agent.style;HCarModel *model=agent.model;
+    agent.damage=1;
+    // Place the observer just inside the retirement ring, behind the actual
+    // vehicle heading and away from its upcoming route. The car must then
+    // *physically drive* beyond the ring before the stream may abstract it.
+    simd_float2 remote={0,0};BOOL found=NO;
+    for (int angle=-3;angle<=3 && !found;++angle) {
+        simd_float2 ahead=HForward(agent.yaw+angle*.22f);
+        simd_float2 at=agent.position-ahead*476;
+        if (![world.city contains:at margin:.4f]) continue;
+        float metres=0;BOOL near=NO;simd_float2 last=agent.position;
+        for (NSInteger i=agent.patrol.next;i<agent.patrol.route.count;++i) {
+            simd_float2 point=HVec(agent.patrol.route[i]);metres+=simd_distance(last,point);last=point;
+            if (metres>=800) break;
+            if (simd_distance(at,point)<425) {near=YES;break;}
+        }
+        if (!near) {remote=at;found=YES;}
+    }
+    HCheck(found);
+    world.player.position=remote;
+    HCarPhysics *physics=[HCarPhysics new];
+    const float dt=1.f/30;
+    for (int tick=0;tick<600 && [world.cars containsObject:agent];++tick) {
+        simd_float2 old=agent.position;
+        TrafficStep(physics,agent,dt,remote);
+        HCheck(simd_distance(old,agent.position)<.6f);
+        [world setValue:@(world.elapsed+dt) forKey:@"elapsed"];
+        [world advanceTraffic];
+    }
+    HCheck(![world.cars containsObject:agent] && simd_distance(agent.position,remote)>=480);
+    world.player.position=origin;
+    [world setValue:@(world.elapsed+2) forKey:@"elapsed"];
+    [world advanceTraffic];
+    HCheck(![world.cars containsObject:agent]); // remaining trip and off-map stay
+    [world setValue:@(world.elapsed+2500) forKey:@"elapsed"];
+    [world advanceTraffic];
+    HCheck([world.cars containsObject:agent] && agent.model==model && agent.style==style && agent.damage==1);
+    HCheck([agent.identifier isEqual:identifier] && agent.flow.integerValue!=flow && agent.flow.integerValue<world.city.throughFlowCount);
+    HCheck(simd_distance(agent.position,origin)>240 && simd_distance(agent.position,HVec(agent.patrol.route[agent.patrol.next-1]))<.01f);
+    NSMutableSet *ids=[NSMutableSet set];count=0;
+    for (HCar *car in world.cars) {
+        HCheck(![ids containsObject:car.identifier]);[ids addObject:car.identifier];
+        if (car.flow && !car.patrol.journeyDestination) ++count;
+    }
+    HCheck(count<=320);
+    printf("PASS: latent through traffic activates on a distant fitted lane, physically drives beyond the retirement ring and reuses the same model, damage and ID on another real itinerary after travel and dwell.\n");
+}
+
 static void CheckBus(HCar *car, float dt) {
     HCarPhysics *physics = [HCarPhysics new];
     HBusRun *run = car.bus;
@@ -116,6 +183,114 @@ static void CheckTrafficBroadphase(void) {
     HCarControls a=[car trafficControls:1.f/60 player:(simd_float2){500,500} traffic:all approach:nil];
     HCarControls b=[other trafficControls:1.f/60 player:(simd_float2){500,500} traffic:nearby approach:nil];
     HCheck(a.steering==b.steering && a.drive==b.drive && a.brake==b.brake && a.clearance==b.clearance);
+}
+
+// Only these two city queries are used by grade-aware broadphase fixtures.
+@interface HGradeFixture : NSObject
+@property(nonatomic) NSUInteger contactQueries;
+@end
+@implementation HGradeFixture
+- (float)bed:(simd_float2)p { ++_contactQueries;return 0; }
+- (float)trafficGround:(simd_float2)p { return 0; }
+- (float)surface:(simd_float2)p from:(NSNumber *)height { ++_contactQueries;return height ? height.floatValue : 0; }
+@end
+
+static void CheckGradeProfileLoader(void) {
+    NSURL *directory=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
+    NSFileManager *fm=NSFileManager.defaultManager;HCheck([fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL]);
+    NSArray *points=@[@[@0,@0],@[@10,@0],@[@20,@0]];
+    NSData *activity=[NSJSONSerialization dataWithJSONObject:@{@"parked":@[]} options:0 error:NULL];
+    HCheck([activity writeToURL:[directory URLByAppendingPathComponent:@"activity.json"] atomically:YES]);
+    NSArray *profiles=@[NSNull.null,@[@1,@2,@3],@[@1,@2],@[@1,@YES,@3],@[@0,@8,@0]];
+    for (NSUInteger i=0;i<profiles.count;++i) {
+        NSMutableDictionary *flow=[@{@"points":points,@"speed":@10,@"spacing":@30} mutableCopy];
+        if (profiles[i]!=NSNull.null) flow[@"heights"]=profiles[i];
+        NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"flows":@[flow],@"walks":@[points],@"signals":@[]} options:0 error:NULL];
+        HCheck([data writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
+        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:NULL];
+        HCheck((routes!=nil)==(i<2));
+        if (i<2) HCheck(routes.hasGradeTraffic==(i==1) && [routes heights:0].length==(i==1?3*sizeof(float):0));
+    }
+    HCheck([fm removeItemAtURL:directory error:NULL]);
+}
+
+static void CheckGradeTraffic(void) {
+    CheckGradeProfileLoader();
+    HCar *car=TrafficCar(@"ramp",(simd_float2){0,0},M_PI,0,[HCarModel sedan]);
+    car.patrol=TrafficPatrol(@[HBox((simd_float2){0,0}),HBox((simd_float2){0,20}),HBox((simd_float2){0,40})],10);
+    float profile[]={0,3,6};car.patrol.heights=[NSData dataWithBytes:profile length:sizeof(profile)];
+    HCheck(fabsf([car.patrol routeHeightNear:(simd_float2){0,10}]-1.5f)<.001f);
+    HCheck(fabsf([[car.patrol copy] routeHeightNear:(simd_float2){0,30}]-4.5f)<.001f);
+    HGradeFixture *fixture=[HGradeFixture new]; id<HCity> city=(id<HCity>)fixture;
+    HCarObstacle fleet[]={{{0,20},{1,2},nil,3},{{0,20},{1,2},nil,0}};
+    simd_float2 people[]={{0,20},{0,20}};float level[]={3,0};
+    HCarObstacle found[2];simd_float2 walkers[2];int carLinks[2],walkerLinks[2];
+    HTrafficSnapshot all={.cars=fleet,.walkers=people,.carCount=2,.walkerCount=2,.gradeCity=city,.walkerLevels=level};
+    HTrafficIndex index;HIndexTraffic(&index,all,carLinks,walkerLinks);
+    HTrafficSnapshot nearby=HNearbyTraffic(&index,all,car,found,walkers);
+    HCheck(nearby.carCount==1 && nearby.cars[0].level==3 && nearby.walkerCount==1);
+    // The following car still yields on an incline, despite the lead car's
+    // higher current elevation. Crossings below that ramp cannot stop it.
+    simd_float2 a[]={{0,-5},{0,0},{0,5}}, b[]={{-5,0},{0,0},{5,0}};
+    float low[]={0,0,0},high[]={6,6,6},merge[]={6,0,6};LCTrafficConflict hit;
+    HCheck(!LCTrafficFindConflictAtGrade(a,low,3,b,high,3,2.35,.4,YES,&hit));
+    HCheck(LCTrafficFindConflictAtGrade(a,low,3,b,merge,3,2.35,.4,YES,&hit)&&hit.first==1&&hit.second==1);
+    HCheck(LCTrafficFindConflict(a,3,b,3,2.35,.4,YES,&hit));
+    car.position=(simd_float2){0,15};car.patrol.flow=@0;
+    HCar *other=TrafficCar(@"ground",(simd_float2){-10,25},M_PI_2,0,[HCarModel sedan]);
+    other.patrol=TrafficPatrol(@[HBox((simd_float2){-10,25}),HBox((simd_float2){0,25}),HBox((simd_float2){20,25})],10);other.patrol.flow=@1;
+    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==0);
+    car.patrol.heights=nil;
+    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==1);
+    HCheck(fixture.contactQueries==0); // never triangulate a terrain tile for traffic separation
+    printf("PASS: graded lanes distinguish stacked cars, people and projected intersections; incline followers still yield without contact-mesh queries.\n");
+}
+
+// Cooked profile coordinates must resolve to the actual registered deck
+// (rather than the terrain above a bore or the water below a bridge).
+static void CheckCookedGradeRoutes(void) {
+    HWorld *world=HTestWorld();
+    if (![world.city respondsToSelector:@selector(hasGradeTraffic)] || !world.city.hasGradeTraffic) return;
+    NSInteger gradeRoutes=0,tunnelFlow=-1,bridgeFlow=-1,tunnelStart=0,bridgeStart=0;
+    NSUInteger samples=0;float worst=0;
+    for (NSInteger flow=0;flow<world.city.throughFlowCount;++flow) {
+        NSData *profile=[world.city flowHeights:flow];if (!profile) continue;
+        ++gradeRoutes;NSArray *route=[world.city flowPoints:flow];const float *ys=profile.bytes;
+        HCheck(profile.length==route.count*sizeof(float));
+        for (NSInteger i=0;i<route.count;++i) {
+            simd_float2 point=HVec(route[i]);float ground=[world.city bed:point],actual=[world.city surface:point from:@(ys[i])];
+            worst=fmaxf(worst,fabsf(actual-ys[i]));++samples;
+            HCheck(fabsf(actual-ys[i])<.45f);
+            if (i<route.count-25) {
+                float d=ys[i]-ground;simd_float2 next=HVec(route[i+24]);
+                float later=ys[i+24]-[world.city bed:next];
+                if (d< -3 && later< -3 && tunnelFlow<0) {tunnelFlow=flow;tunnelStart=i;}
+                if (d>3 && later>3 && bridgeFlow<0) {bridgeFlow=flow;bridgeStart=i;}
+            }
+        }
+    }
+    HCheck(gradeRoutes>=2 && tunnelFlow>=0 && bridgeFlow>=0);
+    // Drive an actual NPC along each grade using the production world tick.
+    // Other actors are deliberately removed to isolate surface following,
+    // not to simulate traffic throughput (the normal fleet holds both grades).
+    for (int kind=0;kind<2;++kind) {
+        NSInteger flow=kind?bridgeFlow:tunnelFlow,start=kind?bridgeStart:tunnelStart;
+        NSArray *route=[world.city flowPoints:flow];NSData *profile=[world.city flowHeights:flow];const float *levels=profile.bytes;
+        simd_float2 at=HVec(route[start]);
+        HCar *car=TrafficCar(@"graded-agent",at,HBearing(HVec(route[start+1])-at),0,[HCarModel sedan]);
+        car.patrol=TrafficPatrol(route,[world.city flowSpeed:flow]);car.patrol.flow=@(flow);car.patrol.next=start+1;car.patrol.heights=profile;
+        car.travelHeight=@(levels[start]);world.cars=@[car];world.npcs=@[];
+        float metres=0;NSUInteger separated=0;
+        for (int n=0;n<360;++n) @autoreleasepool {
+            simd_float2 old=car.position;[world tick:(HarborInput){0} dt:1.f/30 aspect:16.f/9];
+            float step=simd_distance(car.position,old),reference=[car.patrol routeHeightNear:car.position];metres+=step;
+            HCheck(step<.7f && car.travelHeight && isfinite(reference));
+            HCheck(fabsf(car.travelHeight.floatValue-reference)<.6f);
+            if ((car.travelHeight.floatValue-[world.city bed:car.position])*(kind?1:-1)>2.25f) ++separated;
+        }
+        NSCAssert(metres>35&&separated>45,@"Graded NPC %@ followed %.1fm, %lu separated ticks",kind?@"bridge":@"tunnel",metres,(unsigned long)separated);
+    }
+    printf("PASS: %ld grade trips, %lu deck samples (max error %.3fm), native NPC tunnel and bridge traversal.\n",(long)gradeRoutes,(unsigned long)samples,worst);
 }
 
 static void CheckJourneyEndpoints(id<HCity> city) {
@@ -186,6 +361,9 @@ void HCheckTraffic(int shard, int count) {
     HCheck(moving > 0);
     if (shard==0) {
         CheckPortalReentry();
+        CheckTrafficStreaming();
+        CheckGradeTraffic();
+        CheckCookedGradeRoutes();
         if (world.city.high.x-world.city.low.x>1000) {
             NSUInteger maximum=0;
             NSInteger through=[world.city respondsToSelector:@selector(throughFlowCount)] ? world.city.throughFlowCount : world.city.flowCount;

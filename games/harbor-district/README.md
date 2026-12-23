@@ -16,8 +16,17 @@ and each broken pane stays broken until you restart. Return interacts and boards
 Space takes the picture. The arrows do not rotate the
 camera.
 
-On a gamepad the left stick moves or steers, the right stick looks, A interacts,
+On a gamepad the left stick moves or steers, the right stick looks, A interacts, B jumps,
 RT/LT accelerate and brake, Y opens photo mode and X punches or takes a picture.
+
+**Map:** Press M or gamepad Menu/Options (R1 also opens it), or tap the HUD's
+MAP button/radar on a touch screen. The city pauses, and the full north-up map
+shows your actual visible mission markers, last vehicle and current briefing.
+Tap/click a destination, or move the cursor with arrows/stick/d-pad and confirm
+with Return/A. The personal blue pin appears on the radar with its straight-line
+distance. Pan and zoom the map with dragging and scroll/pinch, the +/− controls,
+or Tab/Shift-Tab. Space/X clears a personal pin; Resume, M or Menu/B returns to
+the game. Quest markers and the mission clock are unaffected by your pin.
 
 ## Port Fortune
 

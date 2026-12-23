@@ -1,0 +1,270 @@
+<library>
+  <!-- Original public-space kit: centimetres, +Y up, +Z front.
+       Shared frames keep the near/far silhouettes and collision seats fixed. -->
+  <define name="slide-frame">
+    <group>
+      <!-- 1.45 m platform, rear ladder and shallow run-out at the foot. -->
+      <box name="blue_leg" color=".25 .48 .63" pos="-43 74 -85" size="8 140 8"><array count="2" translation="86 0 0"/></box>
+      <box name="blue_leg" color=".25 .48 .63" pos="-43 74 -24" size="8 140 8"><array count="2" translation="86 0 0"/></box>
+      <box name="gold_platform" color=".87 .67 .21" pos="0 142 -54" size="98 6 76"/>
+      <box name="red_guardPost" color=".76 .24 .18" pos="-43 169.5 -85" size="4.6 49 4.6"><array count="2" translation="86 0 0"/></box>
+      <box name="red_guardPost" color=".76 .24 .18" pos="-43 169.5 -24" size="4.6 49 4.6"><array count="2" translation="86 0 0"/></box>
+      <box name="red_guardTop" color=".76 .24 .18" pos="-43 196 -54.5" size="5 5 66"><array count="2" translation="86 0 0"/></box>
+      <!-- Trough runs from (-16,145) to (143,15) in the Z/Y elevation. -->
+      <box name="steel_chute" color=".68 .71 .72" pos="0 79.7 63.5" size="63 4 205.5" rot="39.27 0 0"/>
+      <box name="gold_chuteLip" color=".87 .67 .21" pos="-35 88 63.5" size="7 18 206" rot="39.27 0 0"><array count="2" translation="70 0 0"/></box>
+      <box name="steel_runout" color=".68 .71 .72" pos="0 14 155" size="63 4 24"/>
+      <box name="gold_runoutLip" color=".87 .67 .21" pos="-35 21 155" size="6 18 24"><array count="2" translation="70 0 0"/></box>
+      <box name="blue_runoutFoot" color=".25 .48 .63" pos="0 6 143" size="66 12 10"/>
+      <!-- Leaning climbing ladder, narrow enough for one child. -->
+      <box name="blue_ladderRail" color=".25 .48 .63" pos="-25 72 -121" size="5 161 5" rot="27 0 0"><array count="2" translation="50 0 0"/></box>
+      <box name="cream_foot" color=".65 .64 .60" pos="-43 2 -85" size="15 4 15"><array count="2" translation="86 0 0"/></box>
+      <box name="cream_foot" color=".65 .64 .60" pos="-43 2 -24" size="15 4 15"><array count="2" translation="86 0 0"/></box>
+    </group>
+  </define>
+  <define name="park-slide">
+    <group>
+      <slide-frame/>
+      <box name="red_guard" color=".76 .24 .18" pos="-43 171 -70" size="3.5 46 3.5"><array count="2" translation="0 0 30"/></box>
+      <box name="red_guard" color=".76 .24 .18" pos="43 171 -70" size="3.5 46 3.5"><array count="2" translation="0 0 30"/></box>
+      <box name="steel_step" color=".68 .71 .72" pos="0 18 -148" size="49 4 8"><array count="7" translation="0 18 9.17"/></box>
+      <box name="blue_lateralBrace" color=".25 .48 .63" pos="0 52 -85" size="86 5 5"/>
+    </group>
+  </define>
+  <define name="park-slide-far">
+    <group>
+      <slide-frame/>
+      <box name="steel_step" color=".68 .71 .72" pos="0 27 -143.4" size="49 4 8"><array count="3" translation="0 36 18.34"/></box>
+    </group>
+  </define>
+
+  <define name="roundabout-frame">
+    <param name="segments"/>
+    <group>
+      <shape id="roundaboutHub" closed="0" v="0 0 20 0 20 5 9 10 9 22 0 22"/>
+      <lathe name="iron_turnedSmoothHub" color=".27 .30 .29" shape="roundaboutHub" segments="${segments}"/>
+      <shape id="roundaboutDeck" closed="0" v="0 22 74 22 79 24 79 30 74 32 0 32"/>
+      <lathe name="red_turnedDeck" color=".76 .24 .18" shape="roundaboutDeck" segments="${segments}"/>
+      <cylinder name="gold_post" color=".87 .67 .21" pos="-51 54 0" radius="3" height="46" sides="${segments}"><array count="2" translation="102 0 0"/></cylinder>
+      <cylinder name="gold_post" color=".87 .67 .21" pos="0 54 -51" radius="3" height="46" sides="${segments}"><array count="2" translation="0 0 102"/></cylinder>
+      <torus name="gold_rail" color=".87 .67 .21" pos="0 74 0" majorRadius="51" minorRadius="3" majorSegments="${segments}" minorSegments="4"/>
+      <box name="blue_handle" color=".25 .48 .63" pos="0 57 0" size="51 7 7"/>
+      <box name="blue_handle" color=".25 .48 .63" pos="0 57 -14.5" size="6.8 6.8 22"><array count="2" translation="0 0 29"/></box>
+    </group>
+  </define>
+  <define name="park-roundabout"><roundabout-frame segments="12"/></define>
+  <define name="park-roundabout-far"><roundabout-frame segments="8"/></define>
+
+  <define name="pergola-frame">
+    <group>
+      <!-- Roof and the low seats have separate collision volumes. -->
+      <box name="cream_foot" color=".68 .65 .59" pos="-140 6 -105" size="27 12 27"><array count="2" translation="280 0 0"/></box>
+      <box name="cream_foot" color=".68 .65 .59" pos="-140 6 105" size="27 12 27"><array count="2" translation="280 0 0"/></box>
+      <box name="oak_post" color=".73 .70 .63" pos="-140 122 -105" size="16 220 16"><array count="2" translation="280 0 0"/></box>
+      <box name="oak_post" color=".73 .70 .63" pos="-140 122 105" size="16 220 16"><array count="2" translation="280 0 0"/></box>
+      <box name="walnut_beam" color=".46 .34 .24" pos="0 239 -105" size="332 16 15"><array count="2" translation="0 0 210"/></box>
+      <box name="walnut_beam" color=".46 .34 .24" pos="-140 242 0" size="15 16 270"><array count="2" translation="280 0 0"/></box>
+      <box name="iron_seatLeg" color=".27 .30 .29" pos="-95 21 -94" size="7 42 39"><array count="2" translation="190 0 0"/></box>
+      <box name="iron_seatLeg" color=".27 .30 .29" pos="-95 21 94" size="7 42 39"><array count="2" translation="190 0 0"/></box>
+    </group>
+  </define>
+  <define name="park-pergola">
+    <group>
+      <pergola-frame/>
+      <box name="oak_rafter" color=".73 .70 .63" pos="-155 256 0" size="22 12 282"><array count="11" translation="31 0 0"/></box>
+      <box name="walnut_seat" color=".46 .34 .24" pos="0 44 -109" size="240 4 12"><array count="3" translation="0 0 15"/></box>
+      <box name="walnut_seat" color=".46 .34 .24" pos="0 44 79" size="240 4 12"><array count="3" translation="0 0 15"/></box>
+      <box name="oak_back" color=".73 .70 .63" pos="0 66 -112" size="240 9 4"><array count="2" translation="0 13 0"/></box>
+      <box name="oak_back" color=".73 .70 .63" pos="0 66 112" size="240 9 4"><array count="2" translation="0 13 0"/></box>
+      <box name="iron_backStand" color=".27 .30 .29" pos="-95 68 -115.5" size="4 42 4"><array count="2" translation="190 0 0"/></box>
+      <box name="iron_backStand" color=".27 .30 .29" pos="-95 68 115.5" size="4 42 4"><array count="2" translation="190 0 0"/></box>
+      <box name="walnut_kneeBrace" color=".46 .34 .24" pos="-120 210 -105" rot="0 0 -45" size="10 57 12"/>
+      <box name="walnut_kneeBrace" color=".46 .34 .24" pos="120 210 -105" rot="0 0 45" size="10 57 12"/>
+      <box name="walnut_kneeBrace" color=".46 .34 .24" pos="-120 210 105" rot="0 0 -45" size="10 57 12"/>
+      <box name="walnut_kneeBrace" color=".46 .34 .24" pos="120 210 105" rot="0 0 45" size="10 57 12"/>
+    </group>
+  </define>
+  <define name="park-pergola-far">
+    <group>
+      <pergola-frame/>
+      <box name="oak_rafter" color=".73 .70 .63" pos="-155 256 0" size="22 12 282"><array count="6" translation="62 0 0"/></box>
+      <box name="walnut_seat" color=".46 .34 .24" pos="0 44 -94" size="240 4 42"/>
+      <box name="walnut_seat" color=".46 .34 .24" pos="0 44 94" size="240 4 42"/>
+      <box name="oak_back" color=".73 .70 .63" pos="0 72.5 -112" size="240 22 4"/>
+      <box name="oak_back" color=".73 .70 .63" pos="0 72.5 112" size="240 22 4"/>
+    </group>
+  </define>
+
+  <define name="changing-frame">
+    <group>
+      <!-- Two independent changing stalls, each with a recessed door and
+           raised floor. The sheet roof is a single low-pitch weather cover. -->
+      <box name="cream_plinth" color=".68 .65 .59" pos="0 6 0" size="264 12 148"/>
+      <box name="oak_back" color=".73 .70 .63" pos="0 112 -68" size="264 200 12"/>
+      <box name="oak_side" color=".73 .70 .63" pos="-126 112 0" size="12 200 124"><array count="2" translation="252 0 0"/></box>
+      <box name="oak_partition" color=".73 .70 .63" pos="0 112 0" size="12 200 124"/>
+      <box name="oak_jamb" color=".73 .70 .63" pos="-119 105 68" size="26 186 12"><array count="2" translation="238 0 0"/></box>
+      <box name="oak_centerJamb" color=".73 .70 .63" pos="0 105 68" size="27 186 12"/>
+      <box name="oak_header" color=".73 .70 .63" pos="0 205 68" size="264 14 12"/>
+      <box name="blue_door" color=".25 .48 .63" pos="-64 105 59" size="91 186 5"><array count="2" translation="128 0 0"/></box>
+      <box name="steel_handle" color=".68 .71 .72" pos="-93 99 64" size="6 17 4"><array count="2" translation="128 0 0"/></box>
+      <box name="blue_roof" color=".25 .48 .63" pos="0 225 -1" size="288 8 174" rot="7.6 0 0"/>
+      <box name="cream_frontFascia" color=".85 .82 .74" pos="0 211.5 84.6" size="286 9 3"/>
+      <box name="oak_rearClosure" color=".73 .70 .63" pos="0 222 -68" size="264 20 12"/>
+      <shape name="oak_facetedSideGable" color=".73 .70 .63" pos="-126 0 0" rot="0 -90 0" closed="1" v="-62 212 -62 229.4 62 212.8 62 212"><extrude amount="12"/></shape>
+      <shape name="oak_facetedSideGable" color=".73 .70 .63" pos="126 0 0" rot="0 -90 0" closed="1" v="-62 212 -62 229.4 62 212.8 62 212"><extrude amount="12"/></shape>
+    </group>
+  </define>
+  <define name="beach-changing">
+    <group>
+      <changing-frame/>
+      <box name="cream_doorRail" color=".85 .82 .74" pos="-64 44 63" size="86 5 1.5"><array count="2" translation="128 0 0"/></box>
+      <box name="cream_doorRail" color=".85 .82 .74" pos="-64 153 63" size="86 5 1.5"><array count="2" translation="128 0 0"/></box>
+      <box name="iron_vent" color=".28 .31 .30" pos="-64 174 63" size="36 17 1.5"><array count="2" translation="128 0 0"/></box>
+      <box name="steel_louvre" color=".68 .71 .72" pos="-64 168 64.5" size="36 2.4 2"><array count="4" translation="0 4 0"/></box>
+      <box name="steel_louvre" color=".68 .71 .72" pos="64 168 64.5" size="36 2.4 2"><array count="4" translation="0 4 0"/></box>
+      <box name="steel_hinge" color=".68 .71 .72" pos="-22 55 64" size="5 7 2"><array count="2" translation="0 98 0"/></box>
+      <box name="steel_hinge" color=".68 .71 .72" pos="106 55 64" size="5 7 2"><array count="2" translation="0 98 0"/></box>
+    </group>
+  </define>
+  <define name="beach-changing-far"><changing-frame/></define>
+
+  <define name="net-frame">
+    <param name="sides"/>
+    <group>
+      <!-- 8.5 m net, 2.43 m top, 0.95 m height. Real open mesh; no
+           opaque rectangle on the sand and no alpha atlas requirement. -->
+      <cylinder name="blue_netPost" color=".25 .48 .63" pos="-430 124.5 0" radius="5" height="237" sides="${sides}"><array count="2" translation="860 0 0"/></cylinder>
+      <cylinder name="cream_foot" color=".68 .65 .59" pos="-430 3 0" radius="12" height="6" sides="${sides}"><array count="2" translation="860 0 0"/></cylinder>
+      <box name="cream_topTape" color=".85 .82 .74" pos="0 240.5 0" size="850 5 2"/>
+      <box name="cream_bottomTape" color=".85 .82 .74" pos="0 148.5 0" size="850 3 2"/>
+    </group>
+  </define>
+  <define name="beach-net">
+    <group>
+      <net-frame sides="12"/>
+      <surface name="iron_sheetNetVertical" color=".27 .30 .29" twoSided="1" segments="1 1" pos="-415 194.5 0" x="1.6*(u-.5)" y="89*(v-.5)" z="0"><array count="25" translation="34.58 0 0"/></surface>
+      <surface name="iron_sheetNetHorizontal" color=".27 .30 .29" twoSided="1" segments="1 1" pos="0 165 .9" x="850*(u-.5)" y="1.6*(v-.5)" z="0"><array count="4" translation="0 19.7 0"/></surface>
+    </group>
+  </define>
+  <define name="beach-net-far">
+    <group>
+      <net-frame sides="8"/>
+      <surface name="iron_sheetNetVertical" color=".27 .30 .29" twoSided="1" segments="1 1" pos="-415 194.5 0" x="2.0*(u-.5)" y="89*(v-.5)" z="0"><array count="13" translation="69.1667 0 0"/></surface>
+      <surface name="iron_sheetNetHorizontal" color=".27 .30 .29" twoSided="1" segments="1 1" pos="0 179.5 1.0" x="850*(u-.5)" y="2.0*(v-.5)" z="0"><array count="2" translation="0 30 0"/></surface>
+    </group>
+  </define>
+
+  <define name="forklift-frame">
+    <param name="sides"/>
+    <group>
+      <!-- Compact parked service forklift: counterweight rear, open overhead
+           guard, steel lift channels and lowered tines at the +Z end. -->
+      <box name="gold_body" color=".88 .68 .21" pos="0 49 -46" size="117 68 150"/>
+      <box name="gold_counterweight" color=".88 .68 .21" pos="0 69 -109" size="122 54 31"/>
+      <box name="iron_floor" color=".27 .30 .29" pos="0 54 28" size="112 8 78"/>
+      <box name="black_seat" color=".16 .17 .17" pos="0 77 -20" size="44 11 42"/>
+      <box name="black_seatBack" color=".16 .17 .17" pos="0 104 -41" size="43 46 10"/>
+      <box name="gold_dashboard" color=".88 .68 .21" pos="0 93 47" size="100 43 26"/>
+      <box name="iron_guardPost" color=".27 .30 .29" pos="-52 151 -86" size="7 132 7"><array count="2" translation="104 0 0"/></box>
+      <box name="iron_guardPost" color=".27 .30 .29" pos="-52 151 53" size="7 132 7"><array count="2" translation="104 0 0"/></box>
+      <box name="iron_guardBeam" color=".27 .30 .29" pos="0 218 -86" size="115 8 8"><array count="2" translation="0 0 139"/></box>
+      <box name="iron_guardBeam" color=".27 .30 .29" pos="-52 218 -16.5" size="8 7.8 131"><array count="2" translation="104 0 0"/></box>
+      <box name="steel_mast" color=".68 .71 .72" pos="-34 124 72" size="13 232 12"><array count="2" translation="68 0 0"/></box>
+      <box name="iron_mastCross" color=".27 .30 .29" pos="0 232 72" size="84 12 13"/>
+      <box name="iron_carriage" color=".27 .30 .29" pos="0 36 83" size="95 44 11"/>
+      <box name="steel_tineVertical" color=".68 .71 .72" pos="-35 31 94" size="9.5 44 7"><array count="2" translation="70 0 0"/></box>
+      <box name="steel_tine" color=".68 .71 .72" pos="-35 11 142" size="10 6 106"><array count="2" translation="70 0 0"/></box>
+      <cylinder name="black_frontWheel" color=".16 .17 .17" pos="-58 34 39" rot="0 0 90" radius="34" height="23" sides="${sides}"/>
+      <cylinder name="black_frontWheel" color=".16 .17 .17" pos="58 34 39" rot="0 0 90" radius="34" height="23" sides="${sides}"/>
+      <cylinder name="black_rearWheel" color=".16 .17 .17" pos="-58 27 -87" rot="0 0 90" radius="27" height="19" sides="${sides}"/>
+      <cylinder name="black_rearWheel" color=".16 .17 .17" pos="58 27 -87" rot="0 0 90" radius="27" height="19" sides="${sides}"/>
+      <box name="gold_roof" color=".88 .68 .21" pos="0 223.5 -16.5" size="117 3 149"/>
+    </group>
+  </define>
+  <define name="dock-forklift">
+    <group>
+      <forklift-frame sides="12"/>
+      <cylinder name="steel_frontHub" color=".68 .71 .72" pos="-70.15 34 39" rot="0 0 90" radius="19" height=".3" sides="8"/>
+      <cylinder name="steel_frontHub" color=".68 .71 .72" pos="70.15 34 39" rot="0 0 90" radius="19" height=".3" sides="8"/>
+      <cylinder name="steel_rearHub" color=".68 .71 .72" pos="-68.05 27 -87" rot="0 0 90" radius="15" height=".3" sides="8"/>
+      <cylinder name="steel_rearHub" color=".68 .71 .72" pos="68.05 27 -87" rot="0 0 90" radius="15" height=".3" sides="8"/>
+      <box name="black_mastTrack" color=".16 .17 .17" pos="-34 123 79" size="5 215 4"><array count="2" translation="68 0 0"/></box>
+      <box name="steel_backrest" color=".68 .71 .72" pos="-38 78 84" size="5 62 4"><array count="4" translation="25.33 0 0"/></box>
+      <box name="iron_backrestTop" color=".27 .30 .29" pos="0 108 84" size="83 5 6"/>
+      <box name="iron_steeringStem" color=".27 .30 .29" pos="-12 117 28" size="4 35 4" rot="-18 0 0"/>
+      <shape id="forkliftSteering" closed="1" v="13 0 17 0 17 3 13 3"/>
+      <lathe name="black_turnedSmoothSteering" color=".16 .17 .17" pos="-12 134 22" shape="forkliftSteering" segments="12" rot="20 0 0"/>
+      <box name="black_steeringSpoke" color=".16 .17 .17" pos="-12 135 22" size="30 3 4" rot="20 0 0"/>
+      <box name="red_tailLamp" color=".76 .24 .18" pos="-46 83 -125.7" size="16 10 2"><array count="2" translation="92 0 0"/></box>
+      <box name="iron_vent" color=".27 .30 .29" pos="-61.5 62 -92" size="1.5 4 34"><array count="5" translation="0 5 0"/></box>
+      <box name="iron_vent" color=".27 .30 .29" pos="61.5 62 -92" size="1.5 4 34"><array count="5" translation="0 5 0"/></box>
+    </group>
+  </define>
+  <define name="dock-forklift-far">
+    <group>
+      <forklift-frame sides="8"/>
+      <cylinder name="steel_frontHub" color=".68 .71 .72" pos="-70.15 34 39" rot="0 0 90" radius="19" height=".3" sides="8"/>
+      <cylinder name="steel_frontHub" color=".68 .71 .72" pos="70.15 34 39" rot="0 0 90" radius="19" height=".3" sides="8"/>
+      <cylinder name="steel_rearHub" color=".68 .71 .72" pos="-68.05 27 -87" rot="0 0 90" radius="15" height=".3" sides="8"/>
+      <cylinder name="steel_rearHub" color=".68 .71 .72" pos="68.05 27 -87" rot="0 0 90" radius="15" height=".3" sides="8"/>
+      <box name="red_tailLamp" color=".76 .24 .18" pos="-46 83 -125.7" size="16 10 2"><array count="2" translation="92 0 0"/></box>
+    </group>
+  </define>
+
+  <define name="dock-fence-frame">
+    <group>
+      <!-- Utilitarian galvanized palisade (open bars), not a masonry wall. -->
+      <box name="cream_foot" color=".68 .65 .59" pos="-190 6 0" size="24 12 26"><array count="2" translation="380 0 0"/></box>
+      <box name="steel_pier" color=".68 .71 .72" pos="-190 110 0" size="9 196 9"><array count="2" translation="380 0 0"/></box>
+      <box name="iron_postCap" color=".27 .30 .29" pos="-190 208 0" size="11 4 11"><array count="2" translation="380 0 0"/></box>
+      <box name="steel_rail" color=".68 .71 .72" pos="0 33 0" size="381 4 5"/>
+      <box name="steel_rail" color=".68 .71 .72" pos="0 178 0" size="381 4 5"/>
+    </group>
+  </define>
+  <define name="dock-fence">
+    <group>
+      <dock-fence-frame/>
+      <box name="steel_picket" color=".68 .71 .72" pos="-173 111 0" size="3.5 186 3.5"><array count="20" translation="18.21 0 0"/></box>
+    </group>
+  </define>
+  <define name="dock-fence-far">
+    <group>
+      <dock-fence-frame/>
+      <box name="steel_picket" color=".68 .71 .72" pos="-173 111 0" size="4.2 186 4.2"><array count="10" translation="38.44 0 0"/></box>
+    </group>
+  </define>
+
+  <define name="vendor-frame">
+    <param name="sides"/>
+    <group>
+      <!-- Non-drivable street cart with open serving side, covered display shelf
+           and an under-counter cabinet. Keep the pavement clear around it. -->
+      <box name="cream_body" color=".85 .82 .74" pos="0 71 0" size="166 71 66"/>
+      <box name="steel_counter" color=".68 .71 .72" pos="0 110 0" size="176 6 78"/>
+      <box name="red_base" color=".76 .24 .18" pos="0 34 0" size="169 6 72"/>
+      <cylinder name="black_wheel" color=".16 .17 .17" pos="-61 24 -36" rot="90 0 0" radius="24" height="10" sides="${sides}"/><cylinder name="black_wheel" color=".16 .17 .17" pos="61 24 -36" rot="90 0 0" radius="24" height="10" sides="${sides}"/>
+      <cylinder name="black_wheel" color=".16 .17 .17" pos="-61 24 36" rot="90 0 0" radius="24" height="10" sides="${sides}"/><cylinder name="black_wheel" color=".16 .17 .17" pos="61 24 36" rot="90 0 0" radius="24" height="10" sides="${sides}"/>
+      <box name="steel_awningPost" color=".68 .71 .72" pos="-77 160 -27" size="4 94 4"><array count="2" translation="154 0 0"/></box>
+      <box name="steel_awningPost" color=".68 .71 .72" pos="-77 160 27" size="4 94 4"><array count="2" translation="154 0 0"/></box>
+      <box name="velvet_canopy" color=".79 .22 .18" pos="0 211 0" size="199 5 108"/>
+      <box name="velvet_fascia" color=".79 .22 .18" pos="0 203 53" size="198 13 4"/>
+      <box name="steel_drawbar" color=".68 .71 .72" pos="95 67 0" size="20 4 4"/>
+      <box name="steel_handle" color=".68 .71 .72" pos="106 67 0" size="4 4 31"/>
+      <box name="cream_shelf" color=".85 .82 .74" pos="0 139 -20" size="152 4 25"/>
+    </group>
+  </define>
+  <define name="vendor-cart">
+    <group>
+      <vendor-frame sides="12"/>
+      <box name="red_doorPanel" color=".76 .24 .18" pos="-40 71 34" size="68 48 2"><array count="2" translation="80 0 0"/></box>
+      <box name="steel_doorHandle" color=".68 .71 .72" pos="-15 76 36" size="10 3 4"><array count="2" translation="30 0 0"/></box>
+      <box name="cream_foodBox" color=".85 .82 .74" pos="-46 121 -12" size="38 16 26"/>
+      <box name="steel_dispenser" color=".68 .71 .72" pos="52 130 -17" size="28 34 26"/>
+      <box name="cream_dispenserTop" color=".85 .82 .74" pos="52 148 -17" size="30 4 28"/>
+      <cylinder name="steel_hub" color=".68 .71 .72" pos="-61 24 -41" rot="90 0 0" radius="10" height="1" sides="8"><array count="2" translation="122 0 0"/></cylinder>
+      <cylinder name="steel_hub" color=".68 .71 .72" pos="-61 24 41" rot="90 0 0" radius="10" height="1" sides="8"><array count="2" translation="122 0 0"/></cylinder>
+    </group>
+  </define>
+  <define name="vendor-cart-far"><vendor-frame sides="8"/></define>
+</library>

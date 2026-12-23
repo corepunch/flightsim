@@ -894,6 +894,7 @@ void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);
 void LCPlateMarquee(LCElevation e, LCPlateSign sign);
 NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan);
+NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan);
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan);
 void LCHouseElevation(LCElevation e);
 BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay);

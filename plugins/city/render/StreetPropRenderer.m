@@ -142,7 +142,7 @@ static SCNGeometry *PortModel(NSArray<NSURL *> *roots,NSString *name) {
 }
 
 static SCNGeometry *WasteModel(NSArray<NSURL *> *roots,NSString *name) {
-    static NSDictionary<NSNumber *,SCNMaterial *> *palette;
+    static NSDictionary<NSNumber *,SCNMaterial *> *palette,*householdPalette;
     static dispatch_once_t once;
     dispatch_once(&once,^{
         // The HPR5 UVs encode 1.25 repeats/m for painted steel and
@@ -157,16 +157,84 @@ static SCNGeometry *WasteModel(NSArray<NSURL *> *roots,NSString *name) {
             @11:PortPhoto(@"photo_corrugated",@"waste-green",0x78bda9,.5f,.5f),
             @14:PortPhoto(@"photo_corrugated",@"waste-blue",0x72aef2,.5f,.5f),
         };
+        // A domestic bin has a smooth moulded shell, not ribbed steel.
+        // Reuse the flat weathered-metal photograph as subtle matte grain;
+        // no new bitmap or UV atlas. The Lambert material remains matte.
+        NSMutableDictionary *household=[palette mutableCopy];
+        household[@11]=PortPhoto(@"metal_plate_02",@"waste-household-green",0x8cffbb,.4f,.4f);
+        householdPalette=[household copy];
     });
-    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],palette);
+    NSDictionary *finishes=[name isEqualToString:@"wheelieBin"] ? householdPalette : palette;
+    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],finishes);
     SCNGeometry *mesh=models.firstObject;
     if (models.count>1) mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:22]];
+    return mesh;
+}
+
+// Public-space kit uses existing CC0 photographic surfaces at world scale,
+// keeping the HPR5 chart/AO contract. No separate bitmap for each paint color.
+static SCNMaterial *PublicPhoto(NSString *source, NSString *name, uint32_t paint, float repeat) {
+    static NSDictionary *maps;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{maps=@{@"bungalow-siding":LCArchitecturePhoto(@"bungalow-siding",YES),
+                                @"painted-weatherboard":LCArchitecturePhoto(@"painted-weatherboard",YES),
+                                @"metal_plate_02":LCArchitecturePhoto(@"metal_plate_02",YES),
+                                @"photo_concrete":LCArchitecturePhoto(@"photo_concrete",YES)};});
+    SCNMaterial *material=[maps[source] copy];
+    material.name=name;
+    material.multiply.contents=LCCityPaint(paint,1);
+    material.diffuse.contentsTransform=SCNMatrix4MakeScale(repeat,repeat,1);
+    return material;
+}
+
+static SCNGeometry *PublicSpaceModel(NSArray<NSURL *> *roots,NSString *name) {
+    static NSMutableDictionary<NSArray *,NSDictionary *> *sets;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{sets=[NSMutableDictionary dictionary];});
+    NSDictionary *palette;
+    @synchronized (sets) {
+        palette=sets[roots];
+        if (!palette) {
+            SCNMaterial *canvas=PropFinish(roots,@"coast/canvas.jpg",@"public-space-canopy",YES);
+            // HPR5 uses 160px/m charts (0.625 repeats/m at 256px);
+            // the canopy is visible material, not the untextured roof of a box.
+            canvas.diffuse.contentsTransform=SCNMatrix4MakeScale(1.6f,1.6f,1);
+            palette=@{
+                @0:PublicPhoto(@"bungalow-siding",@"public-weathered-wood",0xfff8ef,.51f),
+                @1:PublicPhoto(@"painted-weatherboard",@"public-painted-wood",0xffffff,.445f),
+                @3:canvas,
+                @5:PublicPhoto(@"metal_plate_02",@"public-iron",0x697b77,.4f),
+                @6:PublicPhoto(@"metal_plate_02",@"public-steel",0xf1f1eb,.4f),
+                @7:PublicPhoto(@"metal_plate_02",@"public-dark-matte",0x454947,.2f),
+                @10:PublicPhoto(@"photo_concrete",@"public-mineral-foot",0xe7e2d7,.2f),
+                @11:PublicPhoto(@"metal_plate_02",@"public-green",0x86b9aa,.4f),
+                @12:PublicPhoto(@"metal_plate_02",@"public-ochre",0xffcf56,.4f),
+                @13:PublicPhoto(@"metal_plate_02",@"public-red",0xff694c,.4f),
+                @14:PublicPhoto(@"metal_plate_02",@"public-blue",0x77b5e3,.4f),
+                @15:PublicPhoto(@"metal_plate_02",@"public-coating",0x798a89,.4f),
+            };
+            sets[roots]=palette;
+        }
+    }
+    if ([name isEqualToString:@"vendorCart"] || [name isEqualToString:@"beachNet"]) {
+        // Cabinet paint and the pale net tape are not masonry. Keep the
+        // same UV density and material-slot contract while choosing a
+        // different already-shipped photographic surface for those parts.
+        NSMutableDictionary *painted=[palette mutableCopy];
+        painted[@10]=PublicPhoto(@"metal_plate_02",@"public-pale-painted-sheet",0xf7f0e2,.2f);
+        palette=painted;
+    }
+    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],palette);
+    SCNGeometry *mesh=models.firstObject;
+    if(models.count>1)mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:30]];
     return mesh;
 }
 
 SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
     if ([name hasPrefix:@"container"] || [name isEqualToString:@"gantry"]) return PortModel(roots,name);
     if ([@[@"dumpster",@"recycleDumpster",@"wheelieBin"] containsObject:name]) return WasteModel(roots,name);
+    if ([@[@"parkSlide",@"parkRoundabout",@"parkPergola",@"beachChanging",@"beachNet",@"dockForklift",@"dockFence",@"vendorCart"] containsObject:name])
+        return PublicSpaceModel(roots,name);
     static NSMutableDictionary<NSArray *,NSArray *> *sets;
     static dispatch_once_t once;
     dispatch_once(&once,^{ sets = [NSMutableDictionary dictionary]; });

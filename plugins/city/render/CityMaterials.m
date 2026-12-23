@@ -8,6 +8,7 @@ static NSString *const GlazingShader =
     @"texture2d<float> panes;\n"
     @"float4 openingBounds;\n"
     @"float3 bayGrid;\n"
+    @"float nightWindows;\n"
     @"#pragma body\n"
     @"constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));\n"
     @"float2 code = _surface.diffuseTexcoord;\n"
@@ -28,6 +29,9 @@ static NSString *const GlazingShader =
     @"    backing = panes.sample(tiled,(bay+0.04+0.92*pane)/bayGrid.z).rgb;\n"
     @"}\n"
     @"_surface.diffuse.rgb = backing;\n"
+    @"// Stable per-bay selection; reuse the actual photo's spatial detail.\n"
+    @"float lit = step(0.70,fract(sin(dot(floor(code),float2(12.9898,78.233))+openingBounds.x*93.7)*43758.5453));\n"
+    @"_surface.emission.rgb += backing*float3(0.55,0.36,0.17)*lit*nightWindows*visibility;\n"
     @"_surface.ambient.rgb *= visibility;\n";
 static NSString *const WindowGeometry =
     @"#pragma varyings\n"
@@ -39,6 +43,7 @@ static NSString *const GlassShader =
     @"#pragma arguments\n"
     @"texturecube<float> streetMap;\n"
     @"texture2d<float> paneStains;\n"
+    @"float skyReflection;\n"
     @"#pragma transparent\n"
     @"#pragma body\n"
     @"constexpr sampler env(filter::linear, mip_filter::linear);\n"
@@ -48,7 +53,7 @@ static NSString *const GlassShader =
     @"float3 city = streetMap.sample(env,float3(ray.x,ray.y,-ray.z),level(0.28)).rgb;\n"
     @"float edge = 1.0-saturate(dot(v,n));\n"
     @"// In daylight the sky reflection veils even a head-on view of the room.\n"
-    @"float alpha = 0.40 + 0.48*edge*edge*edge;\n"
+    @"float alpha = mix(0.18,0.40,skyReflection) + 0.48*edge*edge*edge;\n"
     @"float3 reflected = city*float3(0.92,1.02,1.09)+float3(0.009,0.016,0.025);\n"
     @"// Integer UV components encode exposure and wear around each local pane.\n"
     @"float2 code = _surface.diffuseTexcoord;\n"
@@ -78,7 +83,7 @@ static NSString *const GlassShader =
     @"float visibility = in.windowLight.x*(in.windowLight.y > 0.0 ? contact : 1.0);\n"
     @"\n"
     @"// This layer is environment reflection only; it has no solar or emissive contribution.\n"
-    @"radiance *= visibility;\n"
+    @"radiance *= visibility*skyReflection;\n"
     @"_output.color = float4(alpha*radiance,alpha);\n";
 static NSString *const RoomShader =
     @"#pragma arguments\n"
@@ -203,6 +208,7 @@ static NSString *const IronShader =
 static NSString *const WindowShader =
     @"#pragma arguments\n"
     @"texture2d<float> panes;\n"
+    @"float nightWindows;\n"
     @"#pragma body\n"
     @"constexpr sampler panesSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);\n"
     @"float2 code = _surface.diffuseTexcoord;\n"
@@ -219,7 +225,10 @@ static NSString *const WindowShader =
     @"float3 blind = float3(2.38,1.87,1.24);\n"
     @"float3 transmission = cell == 2 ? blind : daylight*(cell == 4 ? 0.37 : 0.82);\n"
     @"\n"
-    @"_surface.diffuse.rgb = panes.sample(panesSampler,tex).rgb*transmission*0.35;\n"
+    @"float3 backing=panes.sample(panesSampler,tex).rgb;\n"
+    @"_surface.diffuse.rgb = backing*transmission*0.35;\n"
+    @"float lit = step(0.67,fract(sin(float(cell+7)*12.9898)*43758.5453));\n"
+    @"_surface.emission.rgb += backing*float3(.50,.34,.17)*lit*nightWindows*visibility;\n"
     @"_surface.ambient.rgb *= visibility;\n";
 static NSString *const ShutterShader =
     @"#pragma body\n"
@@ -342,6 +351,7 @@ static SCNMaterial *WindowGlass(SCNMaterial *cast) {
     }
     [material setValue:LinearProperty(images) forKey:@"streetMap"];
     [material setValue:cast.diffuse forKey:@"paneStains"];
+    [material setValue:@1.f forKey:@"skyReflection"];
     material.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointFragment:GlassShader};
     return material;
 }
@@ -405,6 +415,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     SCNMaterialProperty *panes = LinearProperty(ArchitectureImage(@"panes.jpg",0,NO));
     SCNMaterial *windows = LCCityMaterial(0xffffff,NO);
     [windows setValue:panes forKey:@"panes"];
+    [windows setValue:@0.f forKey:@"nightWindows"];
     windows.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:WindowShader};
     SCNMaterial *shutter = CityTint(steel,0x758586);
     SetSurface(shutter,ShutterShader);
@@ -479,6 +490,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         [pane setValue:[NSValue valueWithSCNVector3:grid] forKey:@"bayGrid"];
         [pane setValue:panes forKey:@"panes"];
         [pane setValue:wall.diffuse forKey:@"facadePhoto"];
+        [pane setValue:@0.f forKey:@"nightWindows"];
         [walls addObject:[wall copy]];
         [glazing addObject:pane];
     }

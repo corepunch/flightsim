@@ -4,6 +4,13 @@ enum { HTrafficLookAhead = 22, HTrafficSampleStep = 2 };
 
 static simd_int2 TrafficCell(simd_float2 p) { return (simd_int2){floorf(p.x/32),floorf(p.y/32)}; }
 static unsigned TrafficHash(simd_int2 c) { return ((uint32_t)c.x*73856093u ^ (uint32_t)c.y*19349663u)&(HTrafficBuckets-1); }
+static float ExpectedLevel(id<HCity> city,HCar *car,simd_float2 point) {
+    if (car.patrol.heights) {
+        float expected=[car.patrol routeHeightNear:point];
+        if (isfinite(expected)) return expected;
+    }
+    return [city trafficGround:point];
+}
 void HIndexTraffic(HTrafficIndex *index,HTrafficSnapshot traffic,int *carLinks,int *walkerLinks) {
     memset(index->carHeads,-1,sizeof(index->carHeads));
     memset(index->walkerHeads,-1,sizeof(index->walkerHeads));
@@ -26,29 +33,106 @@ HTrafficSnapshot HNearbyTraffic(const HTrafficIndex *index,HTrafficSnapshot traf
     float radius=fmaxf(48.f,speed*speed/4.5f+14.f);
     simd_float2 p=car.position;
     simd_int2 lo=TrafficCell(p-radius),hi=TrafficCell(p+radius);
-    HTrafficSnapshot out={.cars=cars,.walkers=walkers,.driver=traffic.driver};
+    HTrafficSnapshot out={.cars=cars,.walkers=walkers,.driver=traffic.driver,.gradeCity=traffic.gradeCity,
+                          .playerLevel=traffic.playerLevel};
     for (int x=lo.x;x<=hi.x;++x) for (int z=lo.y;z<=hi.y;++z) {
         simd_int2 cell={x,z}; unsigned b=TrafficHash(cell);
         for (int i=index->carHeads[b];i>=0;i=index->carLinks[i]) {
             HCarObstacle other=traffic.cars[i];
-            if (simd_equal(TrafficCell(other.position),cell) && simd_distance_squared(other.position,p)<=radius*radius)
-                cars[out.carCount++]=other;
+            if (!simd_equal(TrafficCell(other.position),cell) || simd_distance_squared(other.position,p)>radius*radius) continue;
+            if (traffic.gradeCity && (car.patrol.heights || isfinite(other.level))) {
+                float level=isfinite(other.level) ? other.level : [traffic.gradeCity trafficGround:other.position];
+                if (fabsf(level-ExpectedLevel(traffic.gradeCity,car,other.position))>2.25f) continue;
+            }
+            cars[out.carCount++]=other;
         }
         for (int i=index->walkerHeads[b];i>=0;i=index->walkerLinks[i]) {
             simd_float2 other=traffic.walkers[i];
-            if (simd_equal(TrafficCell(other),cell) && simd_distance_squared(other,p)<=radius*radius)
-                walkers[out.walkerCount++]=other;
+            if (!simd_equal(TrafficCell(other),cell) || simd_distance_squared(other,p)>radius*radius) continue;
+            if (traffic.gradeCity && (car.patrol.heights || traffic.walkerLevels)) {
+                float level=traffic.walkerLevels ? traffic.walkerLevels[i] : [traffic.gradeCity trafficGround:other];
+                if (fabsf(level-ExpectedLevel(traffic.gradeCity,car,other))>2.25f) continue;
+            }
+            walkers[out.walkerCount++]=other;
         }
     }
     return out;
 }
 
 
+// Signed distance to a car's real oriented footprint, extended only along
+// its present forward/reverse velocity for the short prediction interval.
+static float WalkCarDistance(HCarObstacle obstacle, simd_float2 point, float horizon) {
+    simd_float2 forward=HForward(obstacle.car.yaw);
+    simd_float2 across={-forward.y,forward.x};
+    float shift=HClamp(obstacle.car.speed*horizon,-18,18)*.5f;
+    simd_float2 delta=point-obstacle.position;
+    simd_float2 q=simd_abs((simd_float2){simd_dot(delta,across),simd_dot(delta,forward)-shift})-
+        (obstacle.halfSize+(simd_float2){0,fabsf(shift)});
+    return simd_length(simd_max(q,(simd_float2){0}))+fminf(fmaxf(q.x,q.y),0);
+}
+
+BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, simd_float2 from,
+                        simd_float2 next, float level, BOOL crossingStart, simd_float2 *hazard) {
+    // Even the longest vehicle plus a capped 18m predicted sweep fits
+    // inside this query. The 32m buckets avoid scanning distant traffic.
+    const float radius=32, margin=.38f;
+    simd_int2 lo=TrafficCell(from-radius),hi=TrafficCell(from+radius);
+    simd_float2 direction=next-from;
+    float length=simd_length(direction);
+    if(length>.0001f)direction/=length;
+    float best=INFINITY;
+    BOOL blocked=NO;
+    for(int x=lo.x;x<=hi.x;++x)for(int z=lo.y;z<=hi.y;++z){
+        simd_int2 cell={x,z};
+        for(int i=index->carHeads[TrafficHash(cell)];i>=0;i=index->carLinks[i]){
+            HCarObstacle car=traffic.cars[i];
+            if(!simd_equal(TrafficCell(car.position),cell))continue;
+            float sq=simd_distance_squared(from,car.position);
+            if(sq>=radius*radius || sq>=best)continue;
+            // Ambient paths are ground-level. Resolve a height only for an
+            // actual nearby grade car (ordinary car rows use NAN).
+            if(traffic.gradeCity && isfinite(car.level)) {
+                if(!isfinite(level))level=[traffic.gradeCity trafficGround:from];
+                if(fabsf(car.level-level)>2.25f)continue;
+            }
+            float before=WalkCarDistance(car,from,0),after=WalkCarDistance(car,next,0);
+            // The currently occupied body is always solid. An already overlapping
+            // walker is allowed to move outward, not trapped inside the car.
+            BOOL risk=after<margin && after<before;
+            if(!risk && fabsf(car.car.speed)>.8f && length>.0001f) {
+                float old=WalkCarDistance(car,from,.8f);
+                // Don't freeze someone already in a crossing's swept lane:
+                // the car's own pedestrian-yield controller sees that walker.
+                if(old>.5f || crossingStart) {
+                    const float probe=crossingStart?1.25f:.75f;
+                    for(int j=1;j<=3&&!risk;++j) {
+                        simd_float2 p=from+direction*fmaxf(length,probe*j/3);
+                        float ahead=WalkCarDistance(car,p,.8f);
+                        risk=ahead<.48f && ahead<old;
+                    }
+                }
+            }
+            if(risk){blocked=YES;best=sq;*hazard=car.position;}
+        }
+    }
+    return blocked;
+}
+
 typedef struct {
     NSUInteger carIndex;
     NSUInteger count;
+    BOOL graded,levelsReady;
     simd_float2 points[1 + HTrafficLookAhead / HTrafficSampleStep];
+    float levels[1 + HTrafficLookAhead / HTrafficSampleStep];
 } HTrafficLane;
+
+static void FillLaneLevels(HTrafficLane *lane,HCar *car,id<HCity> city) {
+    if (lane->levelsReady) return;
+    for (NSUInteger i=0;i<lane->count;++i)
+        lane->levels[i]=i==0 && car.travelHeight ? car.travelHeight.floatValue : ExpectedLevel(city,car,lane->points[i]);
+    lane->levelsReady=YES;
+}
 
 // Test both axes of each car's oriented footprint.
 static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, simd_float2 other,
@@ -95,6 +179,9 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
 }
 
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals {
+    return [self approachLimits:cars signals:signals gradeCity:nil];
+}
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(id<HCity>)city {
     __attribute__((objc_precise_lifetime)) NSMutableData *laneStorage = [NSMutableData dataWithLength:cars.count * sizeof(HTrafficLane)];
     HTrafficLane *lanes = laneStorage.mutableBytes;
     NSUInteger laneCount = 0;
@@ -107,23 +194,30 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
         HTrafficLane *lane = &lanes[laneCount++];
         lane->carIndex = i;
         lane->points[0] = car.position;
+        lane->graded=city && (car.patrol.heights || car.travelHeight);
         lane->count = 1;
-        for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i) {
+        for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i)
             lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep];
-        }
     }
     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
     for (NSUInteger i = 0; i < laneCount; ++i) {
-        const HTrafficLane *a = &lanes[i];
+        HTrafficLane *a = &lanes[i];
         NSString *aID = cars[a->carIndex].identifier;
         for (NSUInteger l = i + 1; l < laneCount; ++l) {
-            const HTrafficLane *b = &lanes[l];
+            HTrafficLane *b = &lanes[l];
             if (simd_distance_squared(a->points[0], b->points[0]) >= 44 * 44) continue;
             NSString *bID = cars[b->carIndex].identifier;
             NSComparisonResult order = [aID compare:bID options:NSLiteralSearch];
             LCTrafficConflict conflict;
-            if (!LCTrafficFindConflict(a->points, a->count, b->points, b->count, 2.35f, 0.4f,
-                                       order == NSOrderedAscending, &conflict)) continue;
+            if (!LCTrafficFindConflict(a->points,a->count,b->points,b->count,2.35f,0.4f,order==NSOrderedAscending,&conflict)) continue;
+            // The common case is two ordinary ground routes. Only compute
+            // sampled elevations for an actual projected conflict with a
+            // layered participant, once per lane for this immutable step.
+            if (city && (a->graded || b->graded)) {
+                FillLaneLevels(a,cars[a->carIndex],city);FillLaneLevels(b,cars[b->carIndex],city);
+                if (!LCTrafficFindConflictAtGrade(a->points,a->levels,a->count,b->points,b->levels,b->count,
+                                                  2.35f,0.4f,order==NSOrderedAscending,&conflict)) continue;
+            }
             NSUInteger first = conflict.first, second = conflict.second;
             NSString *identifier = first > second || (first == second && order == NSOrderedDescending) ? aID : bID;
             NSNumber *limit = limits[identifier];
@@ -166,7 +260,8 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
     simd_float2 half = self.model.halfSize;
     float front = fmaxf(2.4f, half.y);
     float lane = half.x + (path.flow ? 0.2f : 0.7f);
-    if (!traffic.driver) yieldTo(player, 2, front + 1.6f, front + 0.3f);
+    if (!traffic.driver && (!traffic.gradeCity || fabsf(traffic.playerLevel-ExpectedLevel(traffic.gradeCity,self,player))<=2.25f))
+        yieldTo(player, 2, front + 1.6f, front + 0.3f);
     for (NSUInteger i = 0; i < traffic.walkerCount; ++i) {
         yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
     }

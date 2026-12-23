@@ -8,6 +8,10 @@ int main(int argc, const char *argv[]) {
             return 2;
         }
         const char *group = argv[1];
+        if (!strcmp(group, "pedestrian-traffic")) {
+            HCheckPedestrianTraffic();
+            return 0;
+        }
         if (!strcmp(group, "geometry")) {
             HCheckTerrainFrames();
             HCheckGeometry();
@@ -19,6 +23,18 @@ int main(int argc, const char *argv[]) {
             return 1;
         }
         if (!strcmp(group, "--check-metal")) return 0;
+        if (!strcmp(group, "pedestrian-traffic-world")) {
+            HCheckPedestrianTrafficWorld();
+            return 0;
+        }
+        if (!strcmp(group, "player-grade")) {
+            HCheckPlayerGrade();
+            return 0;
+        }
+        if (!strcmp(group, "player")) {
+            HCheckPlayer();
+            return 0;
+        }
         if (!strcmp(group, "playthrough")) {
             HCheckPlaythrough();
             return 0;

@@ -11,3 +11,6 @@ photo_stone,0:0:128:128,mineral
 photo_corrugated,0:0:128:128,metal
 villa-roof,0:0:128:128,residential
 bungalow-siding,0:0:128:128,residential
+painted-weatherboard,0:0:128:128,residential
+weathered-blue-siding,0:0:128:128,residential
+slate-roof,0:0:128:128,residential

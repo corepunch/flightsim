@@ -3,6 +3,7 @@
 #import <SceneKit/SceneKit.h>
 #import <SpriteKit/SpriteKit.h>
 #import "../../../plugins/city/native/CityNative.h"
+#import "../../../sources/input/Input.h"
 #import "../../../plugins/vehicle-damage/VehicleDamage.h"
 #import "../../../plugins/sandbox/Sandbox.h"
 
@@ -15,6 +16,10 @@ typedef struct {
     float gas, brake;
     bool interact, togglePhoto, shutter, jump;
 } HarborInput;
+
+// Host input translation stays in Harbor's adapter; the simulation only sees HarborInput.
+HarborInput HInputFromControls(ControlState controls, InputAction actions, BOOL *wasFiring);
+BOOL HInputToggleMap(ControlState controls, InputAction actions, BOOL open);
 
 // Catch-up ticks keep held controls. Only the first tick sees taps and mouse motion.
 static inline HarborInput HarborConsumeInput(HarborInput *pending) {
@@ -36,6 +41,8 @@ void HarborFollowCameraEnter(HarborFollowCamera *camera, simd_float3 player, sim
                              bool seated, float *yaw, bool hasHeading, float heading, float dt);
 HarborCameraFrame HarborFollowCameraFrame(HarborFollowCamera camera, simd_float3 player,
                                            simd_float3 forward, float pitch);
+// Contract immediately against geometry; ease only a newly clear boom.
+float HarborCameraRecoverScale(float current, float allowed, float dt);
 
 // MARK: - Types
 
@@ -48,6 +55,8 @@ NSURL *HDataDirectory(void);
 @class HBusRun;
 @interface HPatrol : NSObject <NSCopying>
 @property(nonatomic,copy) NSArray<NSValue *> *route;
+@property(nonatomic,copy,nullable) NSData *heights; // optional absolute drivable elevations at each point
+- (float)routeHeightNear:(simd_float2)point; // NAN for ordinary ground routes
 @property(nonatomic) float speed;
 @property(nonatomic) NSInteger next;
 @property(nonatomic,nullable) NSNumber *flow; // finite directed lane route; includes native journey route indices
@@ -104,9 +113,13 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic) HGait gait;
 @property(nonatomic) HReaction reaction;
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
-@property(nonatomic) BOOL touchingPlayer;
+@property(nonatomic) BOOL bumpedByPlayerInContact;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
 @end
+
+// A proposed step remains on the verified walk graph. A transient blocker
+// can pause it and provide the nearby hazard to look toward.
+typedef BOOL (^HWalkTrafficCheck)(simd_float2 from, simd_float2 next, BOOL crossingStart, simd_float2 *hazard);
 
 typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark,HWalkTransit,HWalkStreet };
 @interface HWalkAgenda : NSObject
@@ -115,6 +128,7 @@ typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark
 @property(nonatomic,readonly) float dwellUntil;
 @property(nonatomic,readonly) NSInteger seed;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time;
+- (void)follow:(HPerson *)person dt:(float)dt time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
 @end
 @interface HWalkNetwork : NSObject
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
@@ -244,6 +258,7 @@ HGait HGaitForSpeed(HGait gait, float speed);
 - (BOOL)advanceReaction:(float)dt facing:(simd_float2)point;
 - (void)followObjective:(float)dt time:(float)time;
 - (void)update:(float)dt near:(HPerson *)player time:(float)time;
+- (void)update:(float)dt near:(HPerson *)player time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
 - (float)jumpHeight;
 - (float)jumpProgress;
 - (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position;
@@ -293,6 +308,7 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 typedef struct {
     simd_float2 position, halfSize;
     __unsafe_unretained HCar *car;
+    float level;
 } HCarObstacle;
 
 typedef struct {
@@ -300,6 +316,11 @@ typedef struct {
     const simd_float2 * _Nullable walkers;
     NSUInteger carCount, walkerCount;
     __unsafe_unretained HCar * _Nullable driver;
+    // Used only on maps with layered road itineraries. The broad phase
+    // compares actual surfaces, not overlapping projected footprints.
+    __unsafe_unretained id<HCity> _Nullable gradeCity;
+    const float * _Nullable walkerLevels;
+    float playerLevel;
 } HTrafficSnapshot;
 
 // A fixed-size hashed grid on the immutable per-tick snapshot. Hash collisions
@@ -312,12 +333,15 @@ typedef struct {
 void HIndexTraffic(HTrafficIndex *index,HTrafficSnapshot traffic,int *carLinks,int *walkerLinks);
 HTrafficSnapshot HNearbyTraffic(const HTrafficIndex *index,HTrafficSnapshot traffic,HCar *car,
                                HCarObstacle *cars,simd_float2 *walkers);
+BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, simd_float2 from,
+                        simd_float2 next, float level, BOOL crossingStart, simd_float2 *hazard);
 
 @interface HCar (Physics)
 - (BOOL)overlaps:(HCar *)other margin:(float)margin;
 - (HCarControls)drive:(HarborInput)input dt:(float)dt;
 - (nullable NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals;
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(nullable id<HCity>)city;
 - (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
                        approach:(nullable NSNumber *)approach;
 @end
@@ -362,12 +386,14 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic, readonly) BOOL onSeat, needsSuspension;
 - (instancetype)initEntering:(NSString *)identifier route:(NSArray<NSValue *> *)route tracks:(HCarTracks *)tracks;
 - (instancetype)initExiting:(NSString *)identifier tracks:(HCarTracks *)tracks;
+- (BOOL)routeStillFitsCar:(HCar *)car;
 - (void)step:(HPerson *)player car:(HCar *)car dt:(float)dt;
 @end
 
 @interface HCar (Transition)
 - (simd_float2)worldPoint:(simd_float2)offset;
 - (float)bodyDistanceTo:(simd_float2)point;
+- (float)bodySignedDistanceTo:(simd_float2)point;
 - (nullable NSArray<NSValue *> *)approachFrom:(simd_float2)start to:(simd_float2)stance clear:(HCarClear)clear;
 @end
 
@@ -523,8 +549,32 @@ typedef struct {
     bool driving, hasParked, carClue, frontPage, photoMode, shotReady;
 } HarborHUDFrame;
 
+typedef NS_ENUM(NSInteger, HMapSymbol) { HMapPlayer,HMapObjective,HMapAlternative,HMapParked,HMapWaypoint };
+SKShapeNode *HMapSymbolNode(HMapSymbol symbol);
+
+@interface HMapOverview : SKNode
+@property(nonatomic,readonly,nullable) NSValue *waypoint; // CGPoint in world metres
+- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+- (void)openAt:(CGPoint)player;
+- (void)updateFrame:(HarborHUDFrame)frame safe:(CGRect)safe brief:(nullable NSString *)brief;
+- (void)moveCursor:(CGPoint)delta; // screen points, north up
+- (void)confirmWaypoint;
+- (void)clearWaypoint;
+- (void)zoom:(CGFloat)logScale at:(CGPoint)screen;
+- (void)beginPan:(CGPoint)screen;
+- (void)pan:(CGPoint)screen;
+- (void)endPan;
+- (BOOL)click:(CGPoint)screen; // YES requests close
+@end
+
 @interface HHUD : SKScene
 @property(nonatomic,nullable) SKTexture *evidence;
+@property(nonatomic) BOOL mapOpen;
+@property(nonatomic,readonly,nullable) NSValue *waypoint;
+- (void)moveMapCursor:(CGPoint)delta;
+- (void)confirmMapWaypoint;
+- (void)clearMapWaypoint;
+- (void)zoomMap:(CGFloat)logScale;
 - (instancetype)initWithChart:(nullable CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
 - (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt;
 - (void)shutter;

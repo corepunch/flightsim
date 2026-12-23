@@ -47,8 +47,9 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
     }
 }
 
-static id PreviewSky(NSArray<NSURL *> *roots,LCPaint **horizonColor) {
+static id PreviewSky(NSArray<NSURL *> *roots,LCPaint **horizonColor,simd_float3 *horizonRGB) {
     *horizonColor=LCCityPaint(0x9aafc4,1);
+    *horizonRGB=(simd_float3){154,175,196}/255.f;
     id upper = LCCityImage(roots,@"coast/sky.jpg",0);
     CGImageRef panorama = SkyPanoramaCreate((__bridge CGImageRef)upper);
     NSCAssert(panorama,@"Expected a 4:1 upper sky");
@@ -90,6 +91,7 @@ static id PreviewSky(NSArray<NSURL *> *roots,LCPaint **horizonColor) {
     }
     if (count) {
         horizon/=count;
+        *horizonRGB=horizon/255.f;
         *horizonColor=LCCityPaint(((uint32_t)roundf(horizon.x)<<16)|((uint32_t)roundf(horizon.y)<<8)|
                                   (uint32_t)roundf(horizon.z),1);
     }
@@ -108,6 +110,23 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
     return node;
 }
 
+static LCPaint *ClockColor(simd_float3 rgb) {
+    return [LCPaint colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
+}
+
+static double ClockOption(NSString *key,double fallback,double minimum,double maximum) {
+    NSString *value=NSProcessInfo.processInfo.environment[key];
+    if (!value.length) return fallback;
+    const char *input=value.UTF8String;char *end=NULL;double parsed=strtod(input,&end);
+    return end!=input && !*end && isfinite(parsed) && parsed>=minimum && parsed<=maximum ? parsed : fallback;
+}
+
+static double ClockSetting(NSDictionary *settings,NSString *key,double fallback,double minimum,double maximum) {
+    id value=settings[key];
+    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID()) return fallback;
+    double number=[value doubleValue];return isfinite(number)&&number>=minimum&&number<=maximum ? number : fallback;
+}
+
 @interface LCNativePresentation : NSObject <HCityPresentation>
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates;
@@ -118,15 +137,28 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
     LCCityScenery *_scenery;
     LCElevatedRail *_rail;
     NSArray<LCCityGarage *> *_garages;
+    SCNScene *_scene;
+    SCNNode *_ambient,*_sun,*_fill;
+    LCPhotoSky *_photoSky;
+    LCStreetLighting *_streetLighting;
+    LCPaint *_dayFog;
+    simd_float3 _horizonRGB;
+    LCDayState _day;
+    double _daySeconds;
+    float _startHour,_fixedHour;
 }
 
 - (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
     if (!(self = [super init])) return nil;
     _worldScene = worldScene;
+    _scene=scene;
     LCPaint *horizonColor;
-    scene.background.contents = PreviewSky(city.roots,&horizonColor);
+    id photo=PreviewSky(city.roots,&horizonColor,&_horizonRGB);
+    scene.background.contents = photo;
     scene.fogColor = horizonColor;
+    _dayFog=horizonColor;
+    _photoSky=[[LCPhotoSky alloc] initWithPhoto:(__bridge CGImageRef)photo];
     // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
     // Keep that architecture readable rather than making it opaque haze. Fully
     // converge to the horizon before the nearest absent 100 m streaming cell
@@ -151,8 +183,10 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
         [_scenery.vehicleOcclusion shadeRail:_rail.covers];
         [parent addChildNode:_rail.root];
     }
-    CityLight(parent,SCNLightTypeAmbient,0xa3adb8,700);
-    SCNNode *sun = CityLight(parent,SCNLightTypeDirectional,0xfff7e6,1040);
+    _ambient=CityLight(parent,SCNLightTypeAmbient,0xa3adb8,700);
+    _ambient.name=@"CityMap:sky-ambient";
+    SCNNode *sun = _sun=CityLight(parent,SCNLightTypeDirectional,0xfff7e6,1040);
+    sun.name=@"CityMap:sun";
     sun.light.castsShadow = YES;
     sun.light.shadowMapSize = CGSizeMake(2048,2048);
     sun.light.shadowSampleCount = 8;
@@ -163,10 +197,41 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
     sun.light.shadowRadius = 1.1;
     sun.light.shadowColor = LCCityPaint(0,.95);
     sun.eulerAngles = SCNVector3Make(-.84,-2.15,0);
-    SCNNode *fill = CityLight(parent,SCNLightTypeDirectional,0xb2c2d6,320);
+    SCNNode *fill = _fill=CityLight(parent,SCNLightTypeDirectional,0xb2c2d6,320);
+    fill.name=@"CityMap:sky-fill";
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
+    // Default thirty-minute simulated day, starting at today's approved
+    // noon lighting. Debug/native review can pin a fixed hour; world elapsed
+    // time remains untouched for mission and pause semantics.
+    NSDictionary *clock=nil;
+    for (NSURL *root in city.roots) {
+        id value=LCReadCityJSON(root,@"environment/time-of-day.json",NULL);
+        if ([value isKindOfClass:NSDictionary.class]) { clock=value;break; }
+    }
+    _daySeconds=ClockOption(@"HARBOR_DAY_SECONDS",ClockSetting(clock,@"daySeconds",1800,60,86400),60,86400);
+    _startHour=(float)ClockOption(@"HARBOR_START_HOUR",ClockSetting(clock,@"initialHour",12,0,24),0,24);
+    _fixedHour=(float)ClockOption(@"HARBOR_FIXED_HOUR",-1,0,24);
+    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent];
+    [self updateClock:0 initial:YES];
     return self;
+}
+
+- (void)updateClock:(float)time initial:(BOOL)initial {
+    float hour=_fixedHour>=0 ? LCCityHour(0,_daySeconds,_fixedHour) : LCCityHour(time,_daySeconds,_startHour);
+    if (!initial && fabsf(hour-_day.hour)<.001f) return;
+    _day=LCCityDayState(hour);
+    _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);
+    _sun.light.intensity=_day.sun;_sun.light.color=ClockColor(_day.sunColor);
+    _sun.eulerAngles=SCNVector3Make(_day.sunPitch,_day.sunYaw,0);
+    _sun.light.castsShadow=_day.sun>2;
+    _fill.light.intensity=_day.fill;_fill.light.color=ClockColor(_day.fillColor);
+    _fill.eulerAngles=SCNVector3Make(-.35f,_day.fillYaw,0);
+    LCSkyGrade actual=_photoSky ? [_photoSky apply:_day.sky toScene:_scene initial:initial] : (LCSkyGrade){{1,1,1},{0,0,0}};
+    BOOL original=simd_distance_squared(actual.scale,(simd_float3){1,1,1})<1e-8f && simd_length_squared(actual.horizonLift)<1e-8f;
+    _scene.fogColor=original ? _dayFog : ClockColor(LCGradeSkyColor(actual,_horizonRGB,1));
+    _scene.fogStartDistance=_day.fogStart;_scene.fogEndDistance=_day.fogEnd;_scene.fogDensityExponent=_day.fogExponent;
+    [_scenery updateNight:_day.street reflection:_day.reflection windows:_day.windows];
 }
 
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom {
@@ -182,6 +247,8 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
     }
     [_scenery.vehicleOcclusion update:data];
     simd_float3 eye = camera.simdPosition;
+    [self updateClock:time initial:NO];
+    [_streetLighting updateEye:eye time:time strength:_day.street];
     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
     [_rail update:time];
     [_scenery updateSignals:time];

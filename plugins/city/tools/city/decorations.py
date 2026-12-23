@@ -196,7 +196,7 @@ def waste_furnishings(plan,place,dry,green,district):
                     break
 
 
-def populate(plan,survey,road,walk,bays,trees,grass,fixtures=()):
+def populate(plan,survey,road,walk,bays,trees,grass,fixtures=(),*,elevation=None):
     """Use actual lots/park bounds and curb geometry, not a random grid of clutter."""
     if 'autoDistricts' not in plan or not plan.get('decorations',True):return [],{}
     records=catalog()
@@ -364,5 +364,8 @@ def populate(plan,survey,road,walk,bays,trees,grass,fixtures=()):
     from city.utility_lines import complete_runs
     complete_runs(place,plan,district)
     waste_furnishings(plan,place,dry,green,district)
+    from city.public_spaces import populate_public_spaces
+    public=populate_public_spaces(plan,place,green,district,elevation=elevation)
     return place.props,{"domains":{k:dict(v) for k,v in place.stats.items()},
-                        "districts":{k:dict(v) for k,v in place.district_stats.items()}}
+                        "districts":{k:dict(v) for k,v in place.district_stats.items()},
+                        "publicSpaces":public}

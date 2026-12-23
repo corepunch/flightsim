@@ -1,5 +1,6 @@
 #import "Harbor.h"
 #import "Common.h"
+#import "../../../sources/input/Input.h"
 
 #if TARGET_OS_OSX
 #define HarborFont NSFont
@@ -78,17 +79,17 @@ static SKColor *Ink(void) { return [SKColor colorWithRed:.034 green:.083 blue:.1
 static const CGFloat MapRadius = 66;
 
 @interface HMinimap : SKNode
-- (instancetype)initWithChart:(CGImageRef)image low:(CGPoint)low high:(CGPoint)high;
-- (void)updateFrame:(HarborHUDFrame)frame;
+- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high;
+- (void)updateFrame:(HarborHUDFrame)frame waypoint:(nullable NSValue *)waypoint;
 @end
 
 @implementation HMinimap {
     SKNode *_district;
-    SKShapeNode *_player, *_objectives[3], *_parked;
-    HLabel *_north;
+    SKShapeNode *_player, *_objectives[3], *_parked, *_waypoint;
+    HLabel *_north,*_distance;
 }
 
-- (instancetype)initWithChart:(CGImageRef)image low:(CGPoint)low high:(CGPoint)high {
+- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high {
     if (!(self = [super init])) return nil;
     SKCropNode *crop = [SKCropNode node];
     SKShapeNode *mask = [SKShapeNode shapeNodeWithCircleOfRadius:MapRadius];
@@ -100,7 +101,7 @@ static const CGFloat MapRadius = 66;
     sea.fillColor = [SKColor colorWithRed:.07 green:.29 blue:.40 alpha:1];
     sea.strokeColor = SKColor.clearColor;
     [crop addChild:sea];
-    SKSpriteNode *chart = [SKSpriteNode spriteNodeWithTexture:[SKTexture textureWithCGImage:image]];
+    SKSpriteNode *chart = [SKSpriteNode spriteNodeWithTexture:texture];
     chart.size = CGSizeMake(high.x - low.x, high.y - low.y);
     chart.position = CGPointMake((high.x + low.x) / 2, -(high.y + low.y) / 2);
     _district = [SKNode node];
@@ -108,32 +109,15 @@ static const CGFloat MapRadius = 66;
     [_district addChild:chart];
     [crop addChild:_district];
 
-    CGMutablePathRef path = CGPathCreateMutable();
-    CGPoint arrow[] = {{0,9}, {-6,-6}, {0,-3}, {6,-6}};
-    CGPathAddLines(path, NULL, arrow, 4);
-    CGPathCloseSubpath(path);
-    _player = [SKShapeNode shapeNodeWithPath:path];
-    CGPathRelease(path);
-    for (int i = 0; i < 3; i++) {
-        SKShapeNode *marker = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(10,10) cornerRadius:1];
-        marker.zRotation = M_PI_4;
-        marker.fillColor = i ? Mint() : Gold();
-        marker.strokeColor = Ink();
-        marker.lineWidth = 2;
-        marker.zPosition = 4;
-        [crop addChild:marker];
-        _objectives[i] = marker;
+    _player=HMapSymbolNode(HMapPlayer);
+    for(int i=0;i<3;i++) {
+        _objectives[i]=HMapSymbolNode(i?HMapAlternative:HMapObjective);
+        _objectives[i].zPosition=4;[crop addChild:_objectives[i]];
     }
-    _parked = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(7, 7) cornerRadius:1];
-    _parked.fillColor = Ivory();
-    _player.fillColor = Mint();
-    int z = 3;
-    for (SKShapeNode *node in @[_parked, _player]) {
-        node.strokeColor = Ink();
-        node.lineWidth = 2;
-        node.zPosition = z++;
-        [crop addChild:node];
-    }
+    _parked=HMapSymbolNode(HMapParked);_parked.zPosition=3;[crop addChild:_parked];
+    _player.zPosition=5;[crop addChild:_player];
+    _waypoint=HMapSymbolNode(HMapWaypoint);_waypoint.zPosition=6;[crop addChild:_waypoint];
+    _waypoint.name=@"HarborRadar:waypoint";
     SKShapeNode *rim = [SKShapeNode shapeNodeWithCircleOfRadius:MapRadius];
     rim.strokeColor = Ink();
     rim.lineWidth = 4;
@@ -143,10 +127,12 @@ static const CGFloat MapRadius = 66;
     [_north show:L10n(@"harbor.hud.north")];
     _north.zPosition = 8;
     [self addChild:_north];
+    _distance=[[HLabel alloc]initWithSize:14 color:Ivory()];_distance.position=CGPointMake(0,MapRadius+18);_distance.zPosition=8;
+    _distance.name=@"HarborRadar:distance";[self addChild:_distance];
     return self;
 }
 
-- (void)updateFrame:(HarborHUDFrame)f {
+- (void)updateFrame:(HarborHUDFrame)f waypoint:(NSValue *)waypoint {
     CGFloat scale = f.driving ? .32 : .57;
     CGFloat c = cosf(f.cameraYaw), s = sinf(f.cameraYaw);
     // World +Y points south. Project onto camera right and forward.
@@ -162,32 +148,46 @@ static const CGFloat MapRadius = 66;
     CGPoint parked = PointScale(PointSub(f.parked, f.position), scale);
     _parked.hidden = !f.hasParked || PointLength(parked) > radius;
     _parked.position = project(parked);
+    CGFloat nearest=INFINITY;
     for (int i = 0; i < 3; i++) {
         _objectives[i].hidden = i >= f.targetCount;
         if (i >= f.targetCount) continue;
         CGPoint delta = PointScale(PointSub(f.targets[i], f.position), scale);
         _objectives[i].position = project(PointScale(delta, radius / MAX(radius, PointLength(delta))));
+        nearest=fmin(nearest,PointDistance(f.targets[i],f.position));
     }
+    _waypoint.hidden=waypoint==nil;
+    if(waypoint){
+        CGPoint delta=PointScale(PointSub(UnboxPoint(waypoint),f.position),scale);
+        _waypoint.position=project(PointScale(delta,radius/MAX(radius,PointLength(delta))));
+        [_distance show:[NSString stringWithFormat:L10n(@"harbor.map.radar_waypoint"),(int)lround(PointLength(delta)/scale)]];
+    } else [_distance show:isfinite(nearest)?[NSString stringWithFormat:L10n(@"harbor.map.radar_objective"),(int)lround(nearest)]:nil];
 }
 @end
 
 // MARK: - Local status bar
 
-enum { Map, Credit, Clock, Message, Prompt, CameraIcon, Bracket, WidgetCount };
+enum { Map, Credit, Clock, Message, Prompt, CameraIcon, Bracket, MapButton, WidgetCount };
 static const HUDWidgetSpec HarborWidgets[WidgetCount] = {
     [Map] = {"map"}, [Credit] = {"credit"}, [Clock] = {"clock"}, [Message] = {"message"},
-    [Prompt] = {"prompt"}, [CameraIcon] = {"camera"}, [Bracket] = {"bracket"}
+    [Prompt] = {"prompt"}, [CameraIcon] = {"camera"}, [Bracket] = {"bracket"}, [MapButton] = {"mapbutton"}
 };
 static NSString *const HarborLayout =
     @"at bottom_left 92 102 map at bottom_left 26 13 credit at top_right -26 -38 clock "
      "at bottom 0 82 message at top_left 26 -26 prompt "
-     "if 0 at top_right -41 -38 camera at native 0 0 bracket endif";
+     "if 0 at top_right -41 -38 camera at native 0 0 bracket endif at top_right -26 -70 mapbutton";
+
+@interface HHUD () <ScreenInput>
+@end
 
 @implementation HHUD {
     HUDProgram _layout;
     NSArray<SKNode *> *_widgets;
     HMinimap *_map;
-    HLabel *_credit, *_clock, *_message, *_instruction;
+    HMapOverview *_overview;
+    HLabel *_credit, *_clock, *_message, *_instruction, *_mapButton;
+    HarborHUDFrame _lastFrame;
+    BOOL _mapOpen,_mapPanning;
     SKNode *_prompt, *_clue;
     SKShapeNode *_backdrop, *_camera, *_bracket;
     SKSpriteNode *_flash, *_photo;
@@ -200,17 +200,24 @@ static NSString *const HarborLayout =
     if (!HUDCompile(HarborLayout, HarborWidgets, WidgetCount, &_layout)) return nil;
     self.scaleMode = SKSceneScaleModeAspectFit;
     self.backgroundColor = SKColor.clearColor;
-    _map = [[HMinimap alloc] initWithChart:chart low:low high:high];
+    SKTexture *mapTexture=chart?[SKTexture textureWithCGImage:chart]:[SKTexture textureWithImageNamed:@"missing-map"];
+    _map = [[HMinimap alloc] initWithTexture:mapTexture low:low high:high];
+    _map.name=@"HarborRadar";
+    _overview=[[HMapOverview alloc]initWithTexture:mapTexture low:low high:high credit:credit];
+    _overview.hidden=YES;_overview.zPosition=100;_overview.name=@"HarborMap";[self addChild:_overview];
+    _mapButton=[[HLabel alloc]initWithSize:17 color:Ivory()];
+    _mapButton.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeRight;_mapButton.name=@"HarborHUD:map-button";
+    [_mapButton show:L10n(@"harbor.map.button")];
     _credit = [[HLabel alloc] initWithSize:13 color:Ivory()];
     _credit.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
     [_credit show:credit];
     _clock = [[HLabel alloc] initWithSize:27 color:Gold()];
-    _clock.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
+    _clock.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;_clock.name=@"HarborHUD:clock";
     _clockSecond = -1;
     _message = [[HLabel alloc] initWithSize:23 color:Ivory()];
     _message.numberOfLines = 2;
     _message.lineBreakMode = NSLineBreakByTruncatingTail;
-    _prompt = [SKNode node];
+    _prompt = [SKNode node];_prompt.name=@"HarborHUD:prompt";
     _backdrop = [SKShapeNode node];
     _backdrop.strokeColor = SKColor.clearColor;
     _backdrop.fillColor = [Ink() colorWithAlphaComponent:.88];
@@ -242,7 +249,7 @@ static NSString *const HarborLayout =
     _photo.zPosition = 1;
     [_prompt addChild:_photo];
     [self buildCamera];
-    _widgets = @[_map, _credit, _clock, _message, _prompt, _camera, _bracket];
+    _widgets = @[_map, _credit, _clock, _message, _prompt, _camera, _bracket, _mapButton];
     for (SKNode *node in _widgets) [self addChild:node];
     _flash = [SKSpriteNode spriteNodeWithColor:SKColor.whiteColor size:CGSizeZero];
     _flash.alpha = 0;
@@ -309,10 +316,15 @@ static NSString *const HarborLayout =
 }
 
 - (void)updateFrame:(HarborHUDFrame)frame message:(NSString *)message prompt:(NSString *)prompt {
-    [self layoutViewport:frame.viewport];
+    [self layoutViewport:frame.viewport];_lastFrame=frame;
+    if(_mapOpen){
+        for(SKNode *n in _widgets)n.hidden=YES;
+        [_overview updateFrame:frame safe:_safe brief:prompt];
+        return;
+    }
     int16_t stats[MAX_STATS] = { frame.photoMode };
     for (int i = 0; i < WidgetCount; i++) _widgets[i].hidden = !HUDVisible(_layout.commands[i], stats);
-    [_map updateFrame:frame];
+    [_map updateFrame:frame waypoint:_overview.waypoint];
     int seconds = (int)frame.elapsed;
     if (seconds != _clockSecond) {
         _clockSecond = seconds;
@@ -343,6 +355,35 @@ static NSString *const HarborLayout =
         _backdrop.path = path;
         CGPathRelease(path);
     }
+}
+
+- (BOOL)mapOpen {return _mapOpen;}
+- (void)setMapOpen:(BOOL)mapOpen {
+    if(_mapOpen==mapOpen)return;
+    _mapOpen=mapOpen;_overview.hidden=!mapOpen;_mapPanning=NO;[_overview endPan];
+    if(mapOpen){[_overview openAt:_lastFrame.position];[_flash removeAllActions];_flash.alpha=0;}
+}
+- (NSValue *)waypoint {return _overview.waypoint;}
+- (void)moveMapCursor:(CGPoint)delta {if(_mapOpen)[_overview moveCursor:delta];}
+- (void)confirmMapWaypoint {if(_mapOpen)[_overview confirmWaypoint];}
+- (void)clearMapWaypoint {if(_mapOpen)[_overview clearWaypoint];}
+- (void)zoomMap:(CGFloat)logScale {if(_mapOpen)[_overview zoom:logScale at:CGPointZero];}
+- (CGPoint)viewPoint:(CGPoint)fraction {return PointMultiply(fraction,self.size);}
+- (BOOL)pointerDefersClickUntilRelease {return YES;}
+- (void)pointerClick:(CGPoint)at {
+    CGPoint p=[self viewPoint:at];
+    if(_mapOpen){if([_overview click:p])self.mapOpen=NO;return;}
+    if(PointDistance(p,_map.position)<=MapRadius+7||CGRectContainsPoint(CGRectInset(_mapButton.frame,-12,-12),p))self.mapOpen=YES;
+}
+- (void)pointerDown:(CGPoint)at {if(_mapOpen){_mapPanning=YES;[_overview beginPan:[self viewPoint:at]];}}
+- (void)pointerDrag:(CGPoint)at {if(_mapPanning)[_overview pan:[self viewPoint:at]];}
+- (void)pointerUp:(CGPoint)at {[self pointerCancel];}
+- (void)pointerCancel {_mapPanning=NO;[_overview endPan];}
+- (void)pointerMagnify:(CGFloat)delta at:(CGPoint)at {if(_mapOpen)[_overview zoom:delta at:[self viewPoint:at]];}
+- (void)pointerScroll:(CGFloat)delta at:(CGPoint)at {
+#if TARGET_OS_OSX
+    if(_mapOpen&&!_mapPanning)[_overview zoom:-delta*.012 at:[self viewPoint:at]];
+#endif
 }
 
 - (void)shutter {

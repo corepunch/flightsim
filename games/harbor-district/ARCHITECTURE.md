@@ -141,9 +141,37 @@ ahead on a rounded lane. It uses each model's wheelbase to choose the
 steering angle. Traffic brakes on approach to bends and leaves space ahead
 for the player and other cars. Before each physics step, [HWorld](cgame/HWorld.m)
 records the fleet’s footprints and both current and predicted pedestrian
-positions in reusable buffers. Every driver reads the same snapshot during
-that step. [TrafficTests](tests/TrafficTests.m)
-checks complete laps, stopping clearance and acceleration after a stop.
+positions in reusable buffers, indexed in 32 m cells. Every driver reads the
+same snapshot during that step. [TrafficTests](tests/TrafficTests.m) checks
+complete laps, stopping clearance and acceleration after a stop.
+
+The city cook keeps regional through routes separate from real curb-to-curb
+journeys. Commuters hold destination-bay reservations, drive into the bay on
+its fitted approach and choose another connected destination after a stay.
+Through drivers change route only after leaving the map; the existing
+regional density targets follow road activity and lane spacing.
+
+For maps with weighted regional flows, a supplemental latent through pool
+uses the same fitted routes, collision, physics and signals. Its capacity is
+at most 48 additional identities and 320 through drivers in total, including
+those temporarily offscreen. New bodies enter on clear, straight inbound
+lanes 252–425 m from the observer, beyond the renderer's 205 m actor range.
+They return to latent travel only at the map exit or beyond 480 m when their
+upcoming route no longer approaches the district. The remaining journey time
+and off-map dwell must elapse before reuse; car ID, model and damage persist.
+The player's car is never recycled. Legacy maps and explicit test fleets
+retain the original behavior. The native regression drives a streamed car
+past the retirement ring and verifies its delayed reactivation.
+
+Traffic throughput still depends on actual distinct lanes and signal phases.
+For example, the current junction near (-120, 0) has six stages, including
+three almost identical westbound-to-southbound commuter turns in separate
+stages. This can hold a shared lane through most of a roughly 140 s cycle.
+The follow-up in [issue #55](https://github.com/corepunch/flightsim/issues/55)
+is to deduplicate movements by real incoming/outgoing lanes, share a physical
+stop line where appropriate, and allocate signal phases to genuine crossing
+conflicts before further increasing population. Actor streaming does not
+create new lane capacity.
 
 ### Car damage
 
@@ -449,7 +477,7 @@ context-sized graffiti decal only on a solid wall or verified blind roof band,
 avoiding any occupied or independent garage/service elevation. `LCStreetArt`
 draws it over the original wall finish. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
 packs 16 original CC0 ambientCG tags with aspect-preserving 256 × 256 transparent
-cells in a 1024 × 1024 atlas; see [street-art provenance](FACADES.md#street-graffiti).
+cells plus four original graphics in a 1024 × 1280 atlas; see [street-art provenance](FACADES.md#street-graffiti).
 [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core
@@ -541,7 +569,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 | --- | --- |
 | Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
-| Photo mode and HUD | [HGuidance](cgame/HGuidance.m) aims the camera and draws world markers. [HSession](cgame/HSession.m) saves photos from that camera. [HUD](cgame/HHUD.m) draws separately. |
+| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) draws radar from the same cooked chart as the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. A personal waypoint is presentation state, not a fictional road route or quest target; the brief can recall expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.
 The flight post-processing setting `r_post` has no effect on Harbor gameplay

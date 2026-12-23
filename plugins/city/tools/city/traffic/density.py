@@ -36,15 +36,15 @@ class Activity:
         pts=geo.get_coordinates(geo.line_interpolate_point(lane.line,d))
         return float(np.mean([self.point(p) for p in pts]))
 
-    def seed(self,flows):
+    def seed(self,flows,budget=THROUGH_CAP):
         masses=[]
         for f in flows:
             pts=np.asarray(f['points']);delta=np.linalg.norm(np.diff(pts,axis=0),axis=1)
             w=np.asarray([self.point((a+b)*.5) for a,b in zip(pts,pts[1:])]);
             masses.append(np.r_[0,np.cumsum(delta*w/f['spacing'])])
-        raw=np.array([m[-1] for m in masses]);desired=raw*(THROUGH_CAP/raw.sum())
+        raw=np.array([m[-1] for m in masses]);desired=raw*(budget/raw.sum())
         n=np.floor(desired).astype(int)
-        for i in sorted(range(len(n)),key=lambda i:desired[i]-n[i],reverse=True)[:THROUGH_CAP-n.sum()]:n[i]+=1
+        for i in sorted(range(len(n)),key=lambda i:desired[i]-n[i],reverse=True)[:budget-n.sum()]:n[i]+=1
         for f,m,count in zip(flows,masses,n):
             if not count:f['spawns']=[];continue
             # Distinct station indices; a route can represent a genuinely busy
@@ -53,6 +53,6 @@ class Activity:
             requested=np.linspace(m[-1]/2/count,m[-1]*(1-.5/count),count)
             ids=np.searchsorted(m,requested,side='right')-1
             f['spawns']=sorted(set(int(i) for i in np.clip(ids,0,len(f['points'])-2)))
-        assert sum(len(f['spawns']) for f in flows)<=THROUGH_CAP
+        assert sum(len(f['spawns']) for f in flows)<=budget
         print('Regional traffic slots',sum(len(f['spawns']) for f in flows),'across',len(flows),'routes (activity weighted)',flush=True)
         return flows

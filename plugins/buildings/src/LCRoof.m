@@ -88,12 +88,14 @@ static void HouseEave(LCMeshBatch *batch,LCRegionalBuilding *p,vector_float3 a,v
         float l=simd_dot(da,axis),r=simd_dot(db,axis);
         if (fminf(l,r)<-.012f || fmaxf(l,r)>w.width+.012f || fabsf(l-r)<.02f) continue;
         if (r<l) { vector_float3 tmp=a;a=b;b=tmp; float t=r;r=l;l=t; }
-        float d=p.use==LCBuildingUseShack?.18f:p.use==LCBuildingUseVilla?.42f:.32f;
+        float d=p.use==LCBuildingUseShack?.32f:p.use==LCBuildingUseVilla?.42f:p.use==LCBuildingUseCottage?.38f:.44f;
         float ml=l<.012f?LCRoofJoint(p,w,YES):0, mr=r>w.width-.012f?LCRoofJoint(p,w,NO):0;
         vector_float2 shiftA=d*(out-axis*(isfinite(ml)?ml:0)),shiftB=d*(out+axis*(isfinite(mr)?mr:0));
         vector_float3 A=a+LC3(shiftA.x,-simd_dot(shiftA,n.xz)/n.y,shiftA.y);
         vector_float3 B=b+LC3(shiftB.x,-simd_dot(shiftB,n.xz)/n.y,shiftB.y);
-        vector_float3 down=LC3(0,-.12f,0); NSInteger fascia=LCMeshWoodWalk;
+        BOOL flat=!p.roofDetails.vertices.length;
+        vector_float3 down=LC3(0,-(flat?p.parapetHeight+.025f:.14f),0);
+        NSInteger fascia=LCHouseTrimSlot(p);
         vector_float3 course=simd_length_squared(n.xz)>.0001f?simd_normalize(LC3(n.z,0,-n.x)):LC3(1,0,0);
         vector_float3 quads[][4]={{A,a,b,B},{A+down,A,B,B+down},{a+down,A+down,B+down,b+down}};
         vector_float3 normals[]={n,LC3(out.x,0,out.y),-n};
@@ -114,14 +116,24 @@ static void HouseEave(LCMeshBatch *batch,LCRegionalBuilding *p,vector_float3 a,v
 void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail) {
     vector_float4 white = {1,1,1,1}, color = plan.roofDetails ? RoofColor(plan) : white;
     NSData *vertices = plan.roofDetails.vertices;
-    if (!vertices.length) Deck(batch,plan,plan.top,4,color,NO);
-    if (plan.parapetHeight > 0) {
+    BOOL home = LCDetachedUse(plan.use);
+    NSInteger roofSlot = home ? LCHouseRoofSlot(plan) : 4;
+    if (!vertices.length && home) {
+        // Flat-roof homes have a low, physically joined board/folded-metal
+        // cap rather than a city parapet surrounding an exposed tar deck.
+        float rise=plan.parapetHeight;
+        if (plan.use==LCBuildingUseVilla) roofSlot=4;
+        Deck(batch,plan,plan.top+rise,roofSlot,white,NO);
+        for (LCBuildingWall *w in plan.walls) if (w.top==plan.top) {
+            vector_float2 a=w.start,b=a+w.along*w.width;
+            HouseEave(batch,plan,LC3(a.x,rise,a.y),LC3(b.x,rise,b.y),LC3(0,1,0),roofSlot);
+        }
+    } else if (!vertices.length) Deck(batch,plan,plan.top,4,color,NO);
+    if (!home && plan.parapetHeight > 0) {
         for (LCBuildingWall *wall in plan.walls) {
             if (wall.top == plan.top) LCParapet((LCElevation){.plan=plan, .wall=wall, .shell=batch});
         }
     }
-    BOOL home = LCDetachedUse(plan.use);
-    NSInteger roofSlot = home ? LCHouseRoofSlot(plan) : 4;
     const vector_float3 *points = vertices.bytes;
     for (NSUInteger i=0; i+2<vertices.length/sizeof(*points); i+=3) {
         vector_float3 p[] = {points[i],points[i+2],points[i+1]};
@@ -181,15 +193,16 @@ static float Seat(LCElevation e, LCBuildingRoof *roof, float x, float half, floa
 // Only the addressed front owns it; a short wing or valley can decline it.
 void LCHouseFlue(LCElevation e) {
     LCRegionalBuilding *p=e.plan;
-    if (p.use!=LCBuildingUseCottage && (p.use!=LCBuildingUseVilla || !(p.seed%3))) return;
-    float x=e.wall.width*((p.seed&1)?.26f:.71f);
+    BOOL pipe=p.use==LCBuildingUseShack || p.use==LCBuildingUseBungalow;
+    if (pipe ? (p.seed%3!=0 || e.detail==LCBuildingDetailSkyline) : p.use!=LCBuildingUseCottage && (p.use!=LCBuildingUseVilla || !(p.seed%3))) return;
+    float x=e.wall.width*((p.seed&1)?.26f:.71f),half=pipe?.075f:.27f,depth=pipe?.15f:.47f;
     for (float z=2.0f; z<=4.1f;z+=.6f) {
-        float a=Seat(e,p.roofDetails,x,.27f,z),b=Seat(e,p.roofDetails,x,.27f,z+.47f);
+        float a=Seat(e,p.roofDetails,x,half,z),b=Seat(e,p.roofDetails,x,half,z+depth);
         if (!isfinite(a) || !isfinite(b)) continue;
-        float foot=fminf(a,b)-.12f,cap=fmaxf(a,b)+1.03f;
-        LCPost(e,x-.27f,x+.27f,foot,cap,z,z+.47f,LCMeshStone);
-        LCPost(e,x-.32f,x+.32f,cap-.12f,cap+.03f,z-.05f,z+.52f,LCMeshGuardCap);
-        LCSlab(e,e.shell,LCMeshGuardCap,x-.32f,x+.32f,cap+.03f,z-.05f,z+.52f,LCUNIT);
+        float foot=fminf(a,b)-.12f,cap=fmaxf(a,b)+(pipe?.42f:1.03f),lip=pipe?.025f:.05f;
+        LCPost(e,x-half,x+half,foot,cap,z,z+depth,pipe?LCMeshGuardCap:LCMeshStone);
+        LCPost(e,x-half-lip,x+half+lip,cap-(pipe?.055f:.12f),cap+.03f,z-lip,z+depth+lip,LCMeshGuardCap);
+        LCSlab(e,e.shell,LCMeshGuardCap,x-half-lip,x+half+lip,cap+.03f,z-lip,z+depth+lip,LCUNIT);
         break;
     }
 }

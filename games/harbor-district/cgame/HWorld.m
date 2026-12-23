@@ -8,20 +8,39 @@ static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
 
 static const NSInteger FirstParkingStyle = 2;
 
+// Supplemental vehicles lead genuine directed through trips. An offscreen
+// portion of a trip can be simulated as travel time instead of a renderable
+// body, but a vehicle inside the observer's area always uses normal physics.
+@interface HThroughSlot : NSObject
+@property(nonatomic) HCar *car;
+@property(nonatomic) float ready;
+@property(nonatomic) BOOL active;
+@end
+@implementation HThroughSlot
+@end
+
+static const float StreamEntryNear = 252, StreamEntryFar = 425;
+static const float StreamExit = 480, StreamCatchment = 84;
+
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
     NSDictionary *_vehicleJourneys;
     NSArray<HCarModel *> *_journeyModels;
     NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
     NSMutableArray<HCar *> *_fleet, *_arrivals;
+    NSMutableDictionary<NSString *, HThroughSlot *> *_throughSlots;
+    NSArray<HThroughSlot *> *_streams;
+    float _nextTrafficStream;
     NSMutableArray<HPerson *> *_people;
     HWalkNetwork *_walkNetwork;
     float _nextPedestrians;
     NSMutableData *_carObstacles, *_walkerPositions;
+    BOOL _gradeTraffic;
     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
     NSMutableDictionary<NSString *,NSNumber *> *_damage;
     NSMutableDictionary<NSNumber *,NSNumber *> *_generations;
     NSNumber *_travelHeight;
+    float _walkSpeed; // commanded speed; HPerson.speed is actual displacement
     simd_float2 _populationOrigin;
     float _retry, _manualHold, _toastTicks;
     NSInteger _misses;
@@ -36,6 +55,8 @@ static const NSInteger FirstParkingStyle = 2;
     if (!content) content = [survey missions:error];
     if (!content) return nil;
     _city = survey.city; _credit = survey.credit; _gates = survey.gates;
+    _gradeTraffic=[_city respondsToSelector:@selector(hasGradeTraffic)] && _city.hasGradeTraffic &&
+                  [_city respondsToSelector:@selector(trafficGround:)];
     if (![_city contains:survey.spawn margin:.38f]) { HInvalid(error, @"Start outside city bounds"); return nil; }
     _player = [[HPerson alloc] initWithID:@"player" position:survey.spawn yaw:survey.yaw appearance:@"player"];
     _cameraYaw = _player.yaw;
@@ -84,6 +105,7 @@ static const NSInteger FirstParkingStyle = 2;
     [self populate:YES];
     if (![self loadMissions:content allowEmpty:YES error:error]) return nil;
     [self seedTraffic];
+    [self seedTrafficStream];
     [self seedLocalTraffic];
     return self;
 }
@@ -94,7 +116,11 @@ static const NSInteger FirstParkingStyle = 2;
 }
 @synthesize physics = _physics;
 - (NSArray *)cars { return _fleet; }
-- (void)setCars:(NSArray *)cars { _fleet = [cars mutableCopy]; }
+- (void)setCars:(NSArray *)cars {
+    _fleet = [cars mutableCopy];
+    // Explicit fleets (review and authored simulation fixtures) stay exact.
+    _streams=nil; _throughSlots=nil;
+}
 - (NSArray *)npcs { return _people; }
 - (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; self.ambientPopulationEnabled=NO; }
 - (float)playerBase { return [_city surface:_player.position from:_travelHeight]; }
@@ -211,13 +237,26 @@ static const NSInteger FirstParkingStyle = 2;
 
 // MARK: - Traffic and population
 
+- (HPatrol *)flowRoute:(NSInteger)flow next:(NSInteger)next {
+    HPatrol *path=Route([_city flowPoints:flow],[_city flowSpeed:flow],next);
+    path.flow=@(flow);
+    if (_gradeTraffic) path.heights=[_city flowHeights:flow];
+    return path;
+}
+- (void)updateRouteHeight:(HCar *)car {
+    if (!car.patrol.heights) return;
+    float y=[car.patrol routeHeightNear:car.position];
+    // The cooked lane has already been checked against the actual deck.
+    // Carry its reference height without loading every distant terrain tile.
+    if (isfinite(y)) car.travelHeight=@(y);
+}
 - (HCar *)trafficCar:(NSInteger)flow style:(NSInteger)style start:(NSInteger)start {
     NSArray *points = [_city flowPoints:flow];
     simd_float2 pos = HVec(points[start]);
     HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
         position:pos yaw:HBearing(HVec(points[start+1])-pos) style:style model:_models[style%_models.count]];
-    car.patrol = Route(points, [_city flowSpeed:flow], start+1);
-    car.patrol.flow = @(flow);
+    car.patrol=[self flowRoute:flow next:start+1];
+    [self updateRouteHeight:car];
     return car;
 }
 
@@ -248,12 +287,125 @@ static const NSInteger FirstParkingStyle = 2;
         }
     }
 }
+// These are a small additional pool, not another city-wide traffic layer.
+// IDs and models survive latent travel. Base through routes, local trips,
+// parking, and mission vehicles keep their original independent lifecycles.
+- (void)seedTrafficStream {
+    if (!_vehicleJourneys || ![_city respondsToSelector:@selector(flowSpawns:)] || !self.throughFlowCount ||
+        ![_city flowSpawns:0].count) return;
+    NSInteger base=0;
+    for (HCar *car in _fleet) if (car.flow && !car.patrol.journeyDestination) ++base;
+    NSInteger capacity=MAX(0,MIN(48,320-base));
+    NSMutableArray *slots=[NSMutableArray arrayWithCapacity:capacity];
+    _throughSlots=[NSMutableDictionary dictionaryWithCapacity:capacity];
+    for (NSInteger i=0;i<capacity;++i) {
+        NSInteger style=1000+i; HThroughSlot *slot=[HThroughSlot new];
+        slot.car=[[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
+                                    position:(simd_float2){0,0} yaw:0 style:style model:_models[style%_models.count]];
+        [slots addObject:slot]; _throughSlots[slot.car.identifier]=slot;
+    }
+    _streams=[slots copy];
+}
+- (void)finishStream:(HThroughSlot *)slot remaining:(float)remaining {
+    // A latent car completes the rest of its real route before making
+    // another trip. Allow travel + a short off-map dwell; no instant reuse.
+    slot.ready=_elapsed + remaining/fmaxf(3,slot.car.patrol.speed*.72f) + 18+(slot.car.style*13)%31;
+    slot.active=NO;
+}
+- (void)updateTrafficStream {
+    if (!_streams.count || _elapsed<_nextTrafficStream) return;
+    _nextTrafficStream=_elapsed+.85f;
+    simd_float2 observer=_player.position;
+    float observerY=_gradeTraffic ? self.playerBase : 0;
+    float observerRise=_gradeTraffic ? observerY-[_city trafficGround:observer] : 0;
+    NSInteger nearby=0;
+    HThroughSlot *available=nil;
+    for (HThroughSlot *slot in _streams) {
+        HCar *car=slot.car;
+        if (slot.active) {
+            HPatrol *path=car.patrol;
+            // A player-owned car is never recycled, including after parking.
+            if (!path.flow || [_persistent containsObject:car.identifier] || [_carTransition.identifier isEqual:car.identifier]) continue;
+            float distance=simd_distance(car.position,observer);
+            if (distance<StreamExit) { ++nearby;continue; }
+            // If the upcoming directed path does not return to the district,
+            // retire only far outside even the follow camera's visibility.
+            float length=0;BOOL returns=NO;simd_float2 previous=car.position;
+            for (NSInteger i=path.next;i<path.route.count;++i) {
+                simd_float2 point=HVec(path.route[i]);length+=simd_distance(previous,point);previous=point;
+                if (length<800 && simd_distance(point,observer)<StreamEntryFar) { returns=YES;break; }
+            }
+            if (returns) { ++nearby;continue; }
+            [self finishStream:slot remaining:length];
+            [_fleet removeObjectIdenticalTo:car];
+        } else if (!available && _elapsed>=slot.ready) available=slot;
+    }
+    if (!available || nearby>=30) return;
+    NSInteger bestFlow=-1,bestPoint=-1;float best=-INFINITY;
+    for (NSInteger flow=0;flow<self.throughFlowCount;++flow) {
+        NSArray<NSValue *> *route=[_city flowPoints:flow];
+        NSData *profile=_gradeTraffic ? [_city flowHeights:flow] : nil;
+        const float *levels=profile.bytes;
+        // Scan backwards, carrying distance along the legal route to the
+        // next point in the catchment (not straight-line distance to player).
+        float metres=INFINITY; NSInteger routeLoad=0;
+        for (HCar *other in _fleet) if ([other.flow isEqual:@(flow)] && simd_distance(other.position,observer)<StreamExit) ++routeLoad;
+        for (NSInteger i=(NSInteger)route.count-3;i>1;--i) {
+            simd_float2 at=HVec(route[i]), forward=HVec(route[i+1])-at;
+            float step=simd_length(forward),distance=simd_distance(at,observer);
+            if (distance<StreamCatchment) {
+                BOOL reachesLevel=YES;
+                if (_gradeTraffic) {
+                    float bed=[_city trafficGround:at],y=levels ? levels[i] : bed,rise=y-bed;
+                    // A car in the tunnel below the observer is not traffic
+                    // for the street above, even though its map point is near.
+                    reachesLevel=fabsf(observerRise)<1.5f ? fabsf(rise)<2.25f :
+                        rise*observerRise>0 && fabsf(y-observerY)<5;
+                }
+                if (reachesLevel) {metres=0;continue;}
+            }
+            metres+=step;
+            if (metres>530 || distance<StreamEntryNear || distance>StreamEntryFar || step<2.8f) continue;
+            forward/=step;
+            if (simd_dot(forward,observer-at)<distance*.28f) continue;
+            // Mount on straight lane segments with clear spacing, not inside
+            // a tight turn or alongside a stopped car at a junction.
+            simd_float2 before=HVec(route[i-2]),after=HVec(route[i+2]);
+            if (simd_dot(simd_normalize(at-before),forward)<.985f || simd_dot(simd_normalize(after-at),forward)<.985f) continue;
+            float gap=85; BOOL blocked=NO;
+            for (HCar *other in _fleet) {
+                simd_float2 offset=other.position-at;float d=simd_length(offset);
+                if (d<8) {blocked=YES;break;}
+                if (d>=fmaxf(gap,24)) continue;
+                float lateral=fabsf(forward.x*offset.y-forward.y*offset.x);
+                if (lateral<3 && simd_dot(HForward(other.yaw),forward)>.65f) {
+                    if (d<24 && lateral<2.7f) {blocked=YES;break;}
+                    gap=fminf(gap,d);
+                }
+            }
+            if (blocked) continue;
+            for (HPerson *p in _people) if (simd_distance(p.position,at)<4) {blocked=YES;break;}
+            if (blocked) continue;
+            float score=gap*.95f-metres*.24f-routeLoad*12;
+            // Prefer a different next trip if there is another real route.
+            if ([available.car.flow isEqual:@(flow)]) score-=180;
+            if (score>best) {best=score;bestFlow=flow;bestPoint=i;}
+        }
+    }
+    if (bestFlow<0) return;
+    NSArray *points=[_city flowPoints:bestFlow];HCar *car=available.car;
+    car.position=HVec(points[bestPoint]);car.yaw=HBearing(HVec(points[bestPoint+1])-car.position);
+    car.speed=0;car.steering=0;car.travelHeight=nil;
+    car.patrol=[self flowRoute:bestFlow next:bestPoint+1];[self updateRouteHeight:car];
+    available.active=YES;[_fleet addObject:car];
+}
+
 // Local routes are a graph of physically connected curb bays. A car reserves
 // its destination until it actually parks and chooses a new outgoing arc.
 - (HPatrol *)journey:(NSDictionary *)route ordinal:(NSUInteger)ordinal {
     NSInteger index=[route[@"flow"] integerValue];
-    HPatrol *path=Route([_city flowPoints:index],[_city flowSpeed:index],1);
-    path.flow=@(index); path.journeyOrigin=route[@"origin"];path.journeyDestination=route[@"destination"];
+    HPatrol *path=[self flowRoute:index next:1];
+    path.journeyOrigin=route[@"origin"];path.journeyDestination=route[@"destination"];
     path.journeyCount=ordinal;
     return path;
 }
@@ -290,7 +442,7 @@ static const NSInteger FirstParkingStyle = 2;
         if (![self available:at] || ![self journeyFree:path.journeyDestination excluding:nil]) continue;
         HCar *car=[[HCar alloc] initWithID:[NSString stringWithFormat:@"commuter-%ld",(long)style] position:at
                                       yaw:HBearing(HVec(points[begin+1])-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
-        path.next=begin+1;car.patrol=path;
+        path.next=begin+1;car.patrol=path;[self updateRouteHeight:car];
         [_fleet addObject:car];
         [reserved addObject:row[@"origin"]];[reserved addObject:row[@"destination"]];++style;
     }
@@ -324,7 +476,7 @@ static const NSInteger FirstParkingStyle = 2;
 
 - (void)advanceTraffic {
     if (!_city.flowCount) return;
-    NSMutableArray *waiting = [NSMutableArray array];
+    NSMutableArray *waiting = [NSMutableArray array], *departed=[NSMutableArray array];
     for (HCar *slot in _arrivals) {
         NSInteger flow = slot.flow.integerValue;
         if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
@@ -334,6 +486,8 @@ static const NSInteger FirstParkingStyle = 2;
         HPatrol *path = car.patrol;
         if (path.journeyDestination) { [self advanceJourney:car]; continue; }
         if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
+            HThroughSlot *stream=_throughSlots[car.identifier];
+            if (stream) { [self finishStream:stream remaining:0];[departed addObject:car];continue; }
             [waiting addObject:car];
             if (_vehicleJourneys && self.throughFlowCount>1) {
                 // They leave the world on a real road, spend time off-map,
@@ -346,20 +500,22 @@ static const NSInteger FirstParkingStyle = 2;
                         NSArray *quota=[_city flowSpawns:i];
                         if (!quota.count) continue;
                         NSInteger count=0;
-                        for (HCar *other in _fleet) if (other!=car && [other.flow isEqual:@(i)]) ++count;
+                        for (HCar *other in _fleet) if (other!=car && !_throughSlots[other.identifier] && [other.flow isEqual:@(i)]) ++count;
                         for (HCar *other in _arrivals) if ([other.flow isEqual:@(i)]) ++count;
                         NSInteger deficit=(NSInteger)quota.count-count;
                         if (deficit>greatest) { greatest=deficit;next=i; }
                     }
                 }
-                HPatrol *returnPath=Route([_city flowPoints:next],[_city flowSpeed:next],1);
-                returnPath.flow=@(next); returnPath.dwellUntil=_elapsed+18+(car.style*13)%31;
+                HPatrol *returnPath=[self flowRoute:next next:1];
+                returnPath.dwellUntil=_elapsed+18+(car.style*13)%31;
                 car.patrol=returnPath;
             }
         }
     }
     if (waiting.count) [_fleet removeObjectsInArray:waiting];
     _arrivals = waiting;
+    if (departed.count) [_fleet removeObjectsInArray:departed];
+    [self updateTrafficStream];
 }
 
 - (void)populate:(BOOL)initial {
@@ -489,11 +645,27 @@ static const NSInteger FirstParkingStyle = 2;
 - (BOOL)clear:(simd_float2)p radius:(float)radius {
     return [self unobstructed:p radius:radius] && [_city surface:p from:_travelHeight] >= 0;
 }
+- (BOOL)walkStepFrom:(simd_float2)from to:(simd_float2)point level:(float)level {
+    if (![self clear:point radius:.38f]) return NO;
+    for (HCar *car in _fleet) {
+        float reach=simd_length(car.model.halfSize)+.38f;
+        if (simd_distance_squared(point,car.position)>reach*reach) continue;
+        // The entire rotated body blocks walking, including the hood and
+        // trunk. A signed distance lets an already-overlapping actor escape.
+        float distance=[car bodySignedDistanceTo:point];
+        if (distance>=.38f || distance>=[car bodySignedDistanceTo:from]) continue;
+        if (_gradeTraffic && fabsf([_city surface:car.position from:car.travelHeight]-level)>2.25f) continue;
+        return NO;
+    }
+    return YES;
+}
+
 - (simd_float2)slide:(simd_float2)p delta:(simd_float2)d {
+    float level=_gradeTraffic ? self.playerBase : 0;
     simd_float2 q = {p.x+d.x,p.y};
-    if ([self clear:q radius:.38f]) p = q;
+    if ([self walkStepFrom:p to:q level:level]) p=q;
     q = (simd_float2){p.x,p.y+d.y};
-    return [self clear:q radius:.38f] ? q : p;
+    return [self walkStepFrom:p to:q level:level] ? q : p;
 }
 - (BOOL)canReach:(simd_float2)b {
     simd_float2 a = _player.position;
@@ -639,16 +811,44 @@ static const NSInteger FirstParkingStyle = 2;
     if (step != next.step) [self beginStep];
 }
 
+// A walking approach is a live transaction until the actual door take begins.
+// Check the current map elevation and real oriented vehicle footprints; cars
+// crossing a bridge above the player must not obstruct the street below.
+- (BOOL)carSharesPlayerLevel:(HCar *)car {
+    return !_gradeTraffic || fabsf([_city surface:car.position from:car.travelHeight]-self.playerBase)<=2.25f;
+}
+
+- (BOOL)entryClear:(simd_float2)point excluding:(HCar *)car {
+    if (![self clear:point radius:.38f]) return NO;
+    for (HCar *other in _fleet) {
+        if (other == car || [other bodyDistanceTo:point]>=.38f) continue;
+        if ([self carSharesPlayerLevel:other]) return NO;
+    }
+    return YES;
+}
+
+- (BOOL)entryDoorClear:(HCarTransition *)transition car:(HCar *)car {
+    HCarClear free=^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
+    for (HCarTracks *track in _tracks[car.model.identifier]) {
+        if (track.side!=transition.side) continue;
+        return [track doorClearOn:car free:free] && free([car worldPoint:track.stance]);
+    }
+    return NO;
+}
+
+- (void)cancelCarApproach:(BOOL)blocked {
+    _carTransition = nil;
+    _walkSpeed = 0;
+    _player.speed = 0;
+    if (blocked) [self notice:@"harbor.notice.approach_interrupted"];
+}
+
 - (void)interact {
     if (_photoMode) { _photoMode = NO; _cameraPitch = 0; return; }
     HCar *car = self.currentCar;
     if (car) {
         if (fabsf(car.speed) >= 2.8f) { [self notice:@"harbor.notice.slow_down_before_exit"]; return; }
-        HCarClear free = ^BOOL(simd_float2 point) {
-            if (![self clear:point radius:.38f]) return NO;
-            for (HCar *other in self->_fleet) if (other != car && simd_distance(other.position,point) < 1.9f) return NO;
-            return YES;
-        };
+        HCarClear free = ^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
         for (HCarTracks *track in _tracks[car.model.identifier]) {
             if (![track doorClearOn:car free:free] || !free([car worldPoint:track.stance])) continue;
             car.speed = 0;
@@ -669,17 +869,10 @@ static const NSInteger FirstParkingStyle = 2;
     float nearest = 4.5f;
     for (HCar *candidate in _fleet) {
         float d = simd_distance(candidate.position,_player.position);
-        if (d < nearest && [_carIDs containsObject:candidate.identifier]) { car = candidate; nearest = d; }
+        if (d < nearest && fabsf(candidate.speed)<1.2f && [_carIDs containsObject:candidate.identifier] && [self carSharesPlayerLevel:candidate]) { car = candidate; nearest = d; }
     }
     if (!car) { [self notice:@"harbor.notice.move_closer_to_contact"]; return; }
-    NSMutableArray *parked = [NSMutableArray array];
-    for (HCar *other in _fleet)
-        if (other != car && !other.patrol && simd_distance(other.position,car.position) < 8) [parked addObject:other];
-    HCarClear free = ^BOOL(simd_float2 point) {
-        if (![self clear:point radius:.38f]) return NO;
-        for (HCar *other in parked) if (simd_distance(other.position,point) < 1.6f) return NO;
-        return YES;
-    };
+    HCarClear free = ^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
     float shortest = INFINITY;
     for (HCarTracks *track in _tracks[car.model.identifier]) {
         if (![track doorClearOn:car free:free]) continue;
@@ -709,7 +902,8 @@ static const NSInteger FirstParkingStyle = 2;
     }
     NSString *parked = _carTransition.needsSuspension ? _carTransition.identifier : nil;
     [self advanceTraffic];
-    HTrafficSnapshot traffic = {.driver = driver ? car : nil};
+    HTrafficSnapshot traffic = {.driver=driver ? car : nil,.gradeCity=_gradeTraffic ? _city : nil,
+                                .playerLevel=_gradeTraffic ? self.playerBase : 0};
     NSMutableDictionary *stops = [NSMutableDictionary dictionary];
     NSDictionary *limits = nil;
     if (_city.flowCount) {
@@ -724,10 +918,14 @@ static const NSInteger FirstParkingStyle = 2;
         traffic.cars = cars;
         traffic.walkers = walkers;
         for (HCar *other in _fleet) {
-            cars[traffic.carCount++] = (HCarObstacle){other.position,other.model.halfSize,other};
+            if (_gradeTraffic && other.patrol.heights && !other.travelHeight) [self updateRouteHeight:other];
+            // NAN denotes ordinary ground traffic; resolve height only for
+            // a nearby pair where one participant uses a different level.
+            float level=_gradeTraffic && other.travelHeight ? other.travelHeight.floatValue : NAN;
+            cars[traffic.carCount++] = (HCarObstacle){other.position,other.model.halfSize,other,level};
             if (other.flow && _city.hasSignals) stops[other.identifier] = [other signalLimitIn:_city time:_elapsed];
         }
-        limits = [HCar approachLimits:_fleet signals:stops];
+        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
             walkers[traffic.walkerCount++] = p.position;
             walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);
@@ -752,8 +950,41 @@ static const NSInteger FirstParkingStyle = 2;
         }
         return YES;
     }];
+    if (_gradeTraffic) for (HCar *other in _fleet) [self updateRouteHeight:other];
     HPhysicsStrike *hit = _physics.strike;
     if (hit) [_city strike:hit.origin direction:hit.direction reach:hit.reach height:self.playerBase+1.05f time:_elapsed];
+}
+
+// A fresh local index after physics keeps the pedestrians' decisions based
+// on actual current vehicle poses. Mission characters keep their authored
+// behavior and cold itineraries remain analytical, not part of this update.
+- (void)updatePeople:(float)dt {
+    BOOL activeAgenda=NO;
+    for (HPerson *p in _people) if (p.agenda) {activeAgenda=YES;break;}
+    if (!_fleet.count || !activeAgenda) {
+        for (HPerson *p in _people) [p update:dt near:_player time:_elapsed];
+        return;
+    }
+    NSUInteger count=_fleet.count;
+    HCarObstacle cars[MAX(1,count)];
+    int carLinks[MAX(1,count)], walkerLinks[1];
+    HTrafficIndex index;
+    HTrafficSnapshot snapshot={.cars=cars,.carCount=count,.gradeCity=_gradeTraffic?_city:nil};
+    for (NSUInteger i=0;i<count;++i) {
+        HCar *car=_fleet[i];
+        float level=_gradeTraffic && car.travelHeight ? car.travelHeight.floatValue : NAN;
+        cars[i]=(HCarObstacle){car.position,car.model.halfSize,car,level};
+    }
+    HIndexTraffic(&index,snapshot,carLinks,walkerLinks);
+    // The block and its immutable snapshot are synchronous, never stored.
+    const HTrafficIndex *local=&index;
+    for (HPerson *p in _people) {
+        if (!p.agenda) { [p update:dt near:_player time:_elapsed];continue; }
+        HWalkTrafficCheck traffic=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *hazard) {
+            return HWalkTrafficHazard(local,snapshot,from,next,NAN,crossing,hazard);
+        };
+        [p update:dt near:_player time:_elapsed traffic:traffic];
+    }
 }
 
 - (void)finishTransition {
@@ -799,18 +1030,26 @@ static const NSInteger FirstParkingStyle = 2;
     simd_float2 f = HForward(_cameraYaw), r = {-f.y,f.x}, move = f*input.move.y + r*input.move.x;
     float magnitude = simd_length(move);
     simd_float2 start = _player.position;
-    if (magnitude > .01f && !_player.swingAge) {
-        float speed = fminf(1,magnitude)*(_photoMode ? 2.5f : 6.5f);
-        _player.yaw = HBearing(move);
-        simd_float2 p = [self slide:start delta:move/magnitude*speed*dt];
-        BOOL touching = NO;
-        for (HCar *car in _fleet) {
-            float edge = car.bus ? [car bodyDistanceTo:p] : simd_distance(p,car.position);
-            float old = car.bus ? [car bodyDistanceTo:start] : simd_distance(start,car.position);
-            if (edge < (car.bus ? .38f : 1.6f) && edge < old) { touching = YES; break; }
+    float speed = 0;
+    if (!_player.swingAge && dt > 0) {
+        float desired = 0;
+        if (magnitude > .01f) {
+            float bearing = HBearing(move);
+            // Give the player a quicker turn than pedestrians, but keep the
+            // facing continuous across reversals and the ±π wrap.
+            _player.yaw = HShortAngle(_player.yaw + HClamp(HShortAngle(bearing-_player.yaw),-10*dt,10*dt));
+            // Do not accelerate while still facing across or away from intent.
+            desired = fminf(1,magnitude)*(_photoMode ? 2.5f : 6.5f) *
+                fmaxf(0,simd_dot(HForward(_player.yaw),move/magnitude));
         }
-        if (!touching) _player.position = p;
+        float previous = _walkSpeed;
+        speed = desired > previous ? fminf(desired,previous+32*dt) : fmaxf(desired,previous-44*dt);
+        // Releasing the controls smoothly stops the gait; a reversal must
+        // never carry old forward momentum into a backward run.
+        if (magnitude > .01f && simd_dot(HForward(_player.yaw),move) < 0) speed = 0;
     }
+    _walkSpeed=speed;
+    if (speed > 0) _player.position=[self slide:start delta:HForward(_player.yaw)*speed*dt];
     _player.speed = dt > 0 ? simd_distance(start,_player.position)/dt : 0;
 }
 
@@ -828,6 +1067,16 @@ static const NSInteger FirstParkingStyle = 2;
         else if ([_missions.step[@"kind"] isEqual:@"load"]) [self advance:@"load" actor:self.occupiedCar seen:nil];
     }
     if (previous != _missions.missionIndex) { [self missionPassed]; [self beginStep]; }
+    // A second interaction cancels only the walking part. Lock input once
+    // the actor has reached the door so the original authored animation,
+    // latch state and seat/suspension handover complete atomically.
+    if (_carTransition && _carTransition.direction == HCarEntry && !_carTransition.progress && input.interact) {
+        HCar *approached = [self carNamed:_carTransition.identifier];
+        if (!approached || simd_distance(_player.position,[approached worldPoint:_carTransition.stance])>.08f) {
+            [self cancelCarApproach:NO];
+            input.interact=false;
+        }
+    }
     if (!_carTransition && input.interact && !_player.jumpElapsed) [self interact];
     if (!_carTransition && input.togglePhoto && !_player.jumpElapsed) {
         if (_player.activity == HActivityOnFoot) { _photoMode = !_photoMode; _cameraPitch = 0; }
@@ -838,30 +1087,49 @@ static const NSInteger FirstParkingStyle = 2;
     simd_float2 delta = input.look*(simd_float2){2.4f,1.6f}*dt + input.lookDelta;
     BOOL looking = fabsf(input.look.x) >= .08f || fabsf(input.look.y) >= .08f || input.lookDelta.x || input.lookDelta.y;
     _manualHold = looking ? 1.35f : fmaxf(0,_manualHold-dt);
-    _cameraYaw = HShortAngle(_cameraYaw+HClamp(delta.x,-1.2f,1.2f));
+    // Relative mouse input is accumulated before the fixed tick. Never
+    // discard part of a fast flick merely because rendering stalled.
+    if (isfinite(delta.x)) _cameraYaw = HShortAngle(_cameraYaw+delta.x);
     _cameraPitch = HClamp(_cameraPitch+delta.y,-.75f,_photoMode ? .75f : .32f);
     HCar *moving = [self carNamed:_carTransition.identifier];
     if (moving) {
         float ground = [_city surface:moving.position from:moving.travelHeight ?: _travelHeight];
         simd_float3 center = {moving.position.x,ground,moving.position.y};
         simd_float3 origin = {_player.position.x,self.playerBase,_player.position.y};
-        [_carTransition step:_player car:moving dt:dt];
-        if (_carTransition.direction == HCarEntry)
-            HarborFollowCameraEnter(&_followCamera,origin,center,_carTransition.onSeat,&_cameraYaw,_manualHold == 0,moving.yaw,dt);
-        else HarborFollowCameraFollowCar(&_followCamera,center);
+        BOOL approaching = _carTransition.direction == HCarEntry && !_carTransition.progress;
+        if (approaching && (fabsf(moving.speed)>=1.2f || ![self carSharesPlayerLevel:moving] ||
+                            ![_carTransition routeStillFitsCar:moving] || ![self entryDoorClear:_carTransition car:moving])) {
+            [self cancelCarApproach:YES];
+        } else {
+            float yaw = _player.yaw;
+            [_carTransition step:_player car:moving dt:dt];
+            // Revalidate the actual route step, not just the selected endpoint.
+            // Roll back before entering any obstruction that appeared after planning.
+            if (approaching && !_carTransition.progress &&
+                ![self entryClear:_player.position excluding:moving]) {
+                _player.position=origin.xz;
+                _player.yaw=yaw;
+                [self cancelCarApproach:YES];
+            }
+        }
+        if (_carTransition && _carTransition.direction == HCarEntry) {
+            if (!_carTransition.progress) HarborFollowCameraWalk(&_followCamera,dt);
+            else HarborFollowCameraEnter(&_followCamera,origin,center,_carTransition.onSeat,&_cameraYaw,_manualHold == 0,moving.yaw,dt);
+        } else if (_carTransition) HarborFollowCameraFollowCar(&_followCamera,center);
+        else HarborFollowCameraWalk(&_followCamera,dt);
     } else if (!self.occupiedCar) HarborFollowCameraWalk(&_followCamera,dt);
     NSString *driver = _carTransition ? nil : self.occupiedCar;
     [self stepVehicles:input driver:driver dt:dt];
     HCar *car = [self carNamed:driver];
-    if (_carTransition) [self finishTransition];
-    else if (car) [self followCar:car dt:dt];
+    if (_carTransition) { _walkSpeed=0; [self finishTransition]; }
+    else if (car) { _walkSpeed=0; [self followCar:car dt:dt]; }
     else [self walk:input dt:dt];
     if (_player.activity == HActivityOnFoot) _travelHeight = @([_city surface:_player.position from:_travelHeight]);
     else if (!self.currentCar) _travelHeight = nil;
     if (self.ambientPopulationEnabled && _walkNetwork && _elapsed>=_nextPedestrians) {
         [_walkNetwork populate:_people near:_player.position initial:NO time:_elapsed];_nextPedestrians=_elapsed+3.0f;
     }
-    for (HPerson *p in _people) [p update:dt near:_player time:_elapsed];
+    [self updatePeople:dt];
     if (_ward) [self updateExchange];
     if (!_carTransition) {
         NSDictionary *step = _missions.step;

@@ -34,7 +34,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
     self.restingYaw = nil;
     self.jumpElapsed = nil;
     self.swingAge = nil;
-    self.touchingPlayer = NO;
+    self.bumpedByPlayerInContact = NO;
 }
 
 - (void)advanceJump:(BOOL)pressed dt:(float)dt {
@@ -119,11 +119,24 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 }
 
 - (void)update:(float)dt near:(HPerson *)player time:(float)time {
+    [self update:dt near:player time:time traffic:nil];
+}
+
+- (void)update:(float)dt near:(HPerson *)player time:(float)time traffic:(HWalkTrafficCheck)traffic {
     if (self.activity != HActivityOnFoot) return;
-    if (![self advanceReaction:dt facing:player.position]) [self followObjective:dt time:time];
+    if (![self advanceReaction:dt facing:player.position]) {
+        if (self.agenda && traffic) [self.agenda follow:self dt:dt time:time traffic:traffic];
+        else [self followObjective:dt time:time];
+    }
     BOOL contact = player.activity == HActivityOnFoot && simd_distance(self.position, player.position) < 1.05f;
-    if (contact && !self.touchingPlayer && player.gait == HGaitRun) [self react:HReactionBumped];
-    self.touchingPlayer = contact;
+    // Contact can begin during the player's acceleration from walk to run.
+    // Latch the qualifying bump, not the mere proximity, and keep it
+    // consumed until the two actors actually separate.
+    if (!contact) self.bumpedByPlayerInContact=NO;
+    else if (!self.bumpedByPlayerInContact && player.gait == HGaitRun) {
+        [self react:HReactionBumped];
+        self.bumpedByPlayerInContact=YES;
+    }
 }
 
 - (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position {

@@ -80,6 +80,33 @@ void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NS
 @property(nonatomic,readonly) LCVehicleOcclusion *vehicleOcclusion;
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages;
 - (void)updateSignals:(float)time;
+- (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
+@end
+
+// MARK: - Time of day
+typedef struct { simd_float3 scale,horizonLift; } LCSkyGrade;
+typedef struct {
+    float hour,ambient,sun,fill,street,reflection,windows;
+    simd_float3 ambientColor,sunColor,fillColor;
+    LCSkyGrade sky;
+    float fogStart,fogEnd,fogExponent,sunPitch,sunYaw,fillYaw;
+} LCDayState;
+float LCCityHour(double simulationSeconds,double daySeconds,float initialHour);
+LCDayState LCCityDayState(float hour);
+simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight);
+
+// Retains the one existing photographed panorama. Grade steps are small,
+// coalesced and computed off the renderer thread; day remains the original.
+@interface LCPhotoSky : NSObject
+- (instancetype)initWithPhoto:(CGImageRef)photo;
+- (LCSkyGrade)apply:(LCSkyGrade)grade toScene:(SCNScene *)scene initial:(BOOL)initial;
+@end
+
+@class LCFixture;
+NSString *LCStreetLampModel(LCFixture *fixture);
+@interface LCStreetLighting : NSObject
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent;
+- (void)updateEye:(simd_float3)eye time:(float)time strength:(float)strength;
 @end
 
 NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials,LCCityMap *city);

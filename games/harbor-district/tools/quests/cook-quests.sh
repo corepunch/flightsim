@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# != 2 ]]; then
-    echo "Usage: $0 author.js output.json" >&2
+if [[ $# != 2 && $# != 3 ]]; then
+    echo "Usage: $0 author.js output.json [cooked-map-dir]" >&2
     exit 64
 fi
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -12,19 +12,23 @@ make -s -j4 -C "$root" -f games/harbor-district/tests/Checks.mk "$tool"
 tool="$root/$tool"
 
 # The trusted script runs outside the game. Atomically replace only a successful output.
-python3 - "$tool" "$1" "$game/data/maps/smena/missions.json" "$2" <<'PY'
+python3 - "$tool" "$1" "$game/data/maps/smena/missions.json" "$2" "$root" "${3:-}" <<'PY'
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-tool, source, stock, destination = sys.argv[1:]
+tool, source, default_stock, destination, root, map_dir = sys.argv[1:]
 out = Path(destination)
-if out.resolve() in (Path(source).resolve(), Path(stock).resolve()):
+stock = Path(map_dir).resolve() / "missions.json" if map_dir else Path(default_stock)
+if out.resolve() in (Path(source).resolve(), Path(default_stock).resolve(), stock.resolve()):
     sys.exit("Quest pack: output may not replace its script or the stock campaign")
 try:
-    result = subprocess.run([tool, str(Path(source).resolve()), stock], cwd=Path(stock).parents[5], stdout=subprocess.PIPE, timeout=3, check=False)
+    args = [tool, str(Path(source).resolve()), str(stock)]
+    if map_dir:
+        args.append(str(Path(map_dir).resolve()))
+    result = subprocess.run(args, cwd=root, stdout=subprocess.PIPE, timeout=3, check=False)
 except subprocess.TimeoutExpired:
     sys.exit("Quest pack: JavaScript did not finish in three seconds")
 if result.returncode:

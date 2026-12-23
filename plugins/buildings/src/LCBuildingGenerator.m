@@ -39,8 +39,11 @@ BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuild
     // handstyle tags sit around pedestrian height. Some wide bubble-letter
     // designs become 3–4 m throw-ups, but only on broad rough blind walls.
     unsigned tag=code>>28;
+    // Original Harbor graphics supplement the CC0 set only on rough
+    // at-grade walls. Roof and clean commercial walls retain their source tags.
+    if (!roof && rough && ((code>>22)&3)==0) tag=16+((code>>24)&3);
     BOOL throwup=!roof && rough && wall.width>=7.f &&
-        (tag==3 || tag==4 || tag==6 || tag==9) && ((code>>5)&3)!=0;
+        (tag==3 || tag==4 || tag==6 || tag==9 || tag==17 || tag==18) && ((code>>5)&3)!=0;
     float requested = roof ? 2.3f+(code >> 11 & 7)*.15f :
         throwup ? 3.2f+(code>>11&7)*.14f :
         rough ? .95f+(code >> 11 & 15)*.10f : .78f+(code >> 11 & 7)*.11f;
@@ -56,8 +59,10 @@ static void LCStreetArt(LCElevation e) {
     LCBuildingMural print;
     if (!LCBuildingWallMural(e.wall,e.plan,&print)) return;
     vector_float2 cell = LC2(print.index%4,print.index/4);
+    // Four columns, five rows: source CC0 cells first, then four original
+    // graphic decals. All physical artwork remains square and aspect-safe.
     LCPanelMesh(e,e.shell,LCMeshStreetArt,print.left,print.left+print.width,print.bottom,
-                print.bottom+print.height,-.024f,LC2(-.25f,.25f),(cell+LC2(1,0))/LC2(4,4),LCWHITE);
+                print.bottom+print.height,-.024f,LC2(-.25f,.2f),(cell+LC2(1,0))/LC2(4,5),LCWHITE);
 }
 
 void LCRoofAccess(LCElevation e, vector_float2 core) {

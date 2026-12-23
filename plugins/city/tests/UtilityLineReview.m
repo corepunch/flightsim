@@ -52,10 +52,14 @@ static BOOL HasCableVertex(LCMesh *mesh,simd_float3 p) {
 static void CheckMap(LCCityMap *city) {
     NSData *bytes=[NSData dataWithContentsOfURL:[city.directory URLByAppendingPathComponent:@"world.bin"]];
     LCCityReader r=LCCityRead(bytes);
-    ReviewRequire(LCCityWord(&r)==0x374c4956,@"No VIL7 cables in this map");
-    ReviewRequire(LCCityWord(&r)==0,@"Expected generated surface city");
+    uint32_t version=LCCityWord(&r), spans=LCCityWord(&r);
+    ReviewRequire(version==0x374c4956 || version==0x384c4956,@"No VIL7/8 cables in this map");
     uint32_t fixtures=LCCityWord(&r);
     ReviewRequire(fixtures==city.fixtures.count,@"Fixture indices diverged");
+    for (uint32_t i=0;i<spans;i++) {
+        unsigned count=LCCityShort(&r);
+        LCCityTake(&r,(version==0x384c4956 ? 7+29*count : 6+25*count));
+    }
     for (uint32_t i=0;i<fixtures;i++) {
         uint32_t kind=LCCityWord(&r);
         LCCityTake(&r,kind==LCFixtureShelter ? 28 : 21);

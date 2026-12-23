@@ -11,6 +11,7 @@
     SCNNode *_camera;
     HarborInput _pending;
     float _accumulator;
+    BOOL _mapPaused;
 }
 
 - (instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -58,13 +59,31 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         if (frame.targetCount == 3) break;
         frame.targets[frame.targetCount++] = HarborPoint(HVec(point));
     }
-    [_overlay updateFrame:frame message:_game.toast.length ? L10n(_game.toast) : nil
-                   prompt:_game.missionPrompt];
+    NSString *prompt=_game.missionPrompt;
+    // Brief recall must respect the same hidden-search targeting as gameplay:
+    // only authored objective text is recalled; no raw target position is read.
+    if(_overlay.mapOpen&&step){
+        NSString *title=_game.missions.mission[@"title"];
+        prompt=prompt?:step[@"objective"];
+        if(![prompt hasPrefix:title])prompt=[NSString stringWithFormat:@"%@\n%@",title,prompt];
+        NSString *progress=[NSString stringWithFormat:L10n(@"harbor.map.progress"),
+                            (long)_game.missions.missionIndex+1,(long)_game.missions.definitions.count,
+                            (long)_game.missions.stepIndex+1,(long)[_game.missions.mission[@"steps"] count]];
+        prompt=[NSString stringWithFormat:@"%@\n%@",progress,prompt];
+    }
+    [_overlay updateFrame:frame message:_game.toast.length ? L10n(_game.toast) : nil prompt:prompt];
 }
 
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
     const float step = 1.0f / 60;
     float aspect = viewport.height > 0 ? viewport.width / viewport.height : 16.0f / 9;
+    if(_overlay.mapOpen||_mapPaused){
+        // Both opening and closing consume the frame; a Waypoint/Resume press
+        // must never board a car, jump, trigger a camera or spend mission time.
+        _mapPaused=_overlay.mapOpen;_scene.paused=_mapPaused;
+        _accumulator=0;_pending=(HarborInput){0};
+        [self updateHUD:viewport aspect:aspect];return;
+    }
     _accumulator += fminf(0.1f, fmaxf(0, dt));
     _pending.lookDelta += input.lookDelta;
     _pending.interact |= input.interact;

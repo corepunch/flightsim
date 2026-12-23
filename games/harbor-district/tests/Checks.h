@@ -21,6 +21,10 @@ void HCheckPlacement(void);
 void HCheckInteriors(void);
 void HCheckPlaythrough(void);
 void HCheckPedestrians(void);
+void HCheckPedestrianTraffic(void);
+void HCheckPedestrianTrafficWorld(void);
+void HCheckPlayer(void);
+void HCheckPlayerGrade(void);
 void HCheckTraffic(int shard, int count);
 
 // MARK: - Reviews
