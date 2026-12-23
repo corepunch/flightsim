@@ -63,3 +63,55 @@ visual review, check transitions between detail levels and the camera at the
 Port Fortune starting point and near the map limits. [CameraReview](../../plugins/city/tests/CameraReview.m)
 exercises those sites. [SurveyReview](../../plugins/city/tests/SurveyReview.m) captures
 the starting camera and street and aerial views.
+
+## Urban design checks without screenshots
+
+Port Fortune enables `urbanDesign` in the map plan. These switches use the
+same production polygon and facade compiler as the runtime cook:
+
+- `addresses`: choose a real outward-facing door after all neighbours are known.
+  A 1.8 m paved route connects each setback to the sidewalk network. One address
+  remains one building. Door widths and photo selection come from use and size.
+- `corners`: use a stable seeded mixture of square, chamfered and rounded
+  corners only where two actual street sidewalks meet. The removed footprint
+  becomes pavement in the same cook; it is not ornamental geometry on a box.
+- `garages`: accept service bays only when a clear interior, vehicle approach,
+  curb ramp and flat terrain all fit. Keep the pedestrian door separate and use
+  the existing photo concrete slab finish for the driveway. Upper storeys above
+  the opening still receive the ordinary facade; garage cuts are ground-level.
+- `roads`: set crosswalks beyond actual intersecting asphalt (including skewed
+  approaches), use signals at major junctions and zebras at minor ones, and
+  complete blind-end sidewalk returns where the footprints permit.
+- `parks`: put small paved seating/light nodes on existing park paths. Keep
+  furniture, trees and rail supports out of door links and vehicle approaches.
+
+`missionAnchors` reserves existing campaign population slots by their geographic
+patrol endpoints or parked vehicle model and position. The city still generates
+and verifies the route or stall; if the authored location can no longer be
+matched, cooking fails rather than silently moving a mission to another street.
+Slot zero remains the player’s starting car.
+
+From the repository root, an agent can inspect the complete layout without
+launching the game (generated files belong under ignored `build/`):
+
+```sh
+uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python \
+  --with-requirements plugins/city/tools/city/requirements.txt -- \
+  python -B plugins/city/tools/audit_district.py \
+  games/harbor-district/maps/Smena.json build/HarborCityAudit/final
+```
+
+`audit.json` contains counts and each compiled building's actual serialized
+door records, storeys, street-facing secondary walls and roof triangles. It
+also identifies garage ramp matches and reports disconnected entrances.
+`layout.geojson` is a local-metre map with roads, sidewalks, parks, buildings,
+entrances, driveway clearance, street furniture and crossing types. It is not
+longitude/latitude. Compare successive output folders rather than saving
+large diagnostics or screenshots in Git.
+
+Run `games/harbor-district/tests/check.sh urban` for the two pinned Python
+geometry suites before recooking. It is also included in the full `check` target.
+The native `tests/check.sh buildings district simulation playthrough` groups
+inspect rendered door and top-window coverage, collision, routing and the
+actual campaign. Geometry diagnostics alone do not prove visual quality;
+open a street view when a visual playtest is requested.

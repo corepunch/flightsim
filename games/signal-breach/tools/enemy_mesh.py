@@ -539,10 +539,10 @@ def SkelRoot "{model.name}" {{
 '''
 
 
-def package_model(model, layout, output, atlas=None, atlas_path=None):
+def package_model(model, layout, output, atlas=None, atlas_path=None, *, smooth_charts=()):
     with tempfile.TemporaryDirectory(prefix="enemy-") as directory:
         directory = Path(directory)
-        (directory / "Model.usda").write_text(stage(model, layout, bool(atlas or atlas_path)))
+        (directory / "Model.usda").write_text(stage(model, layout, bool(atlas or atlas_path), smooth_charts=smooth_charts))
         subprocess.run(["xcrun", "usdcat", "Model.usda", "-o", "Model.usdc"], cwd=directory, check=True)
         files = ["Model.usdc"]
         texture = directory / "Atlas.png"

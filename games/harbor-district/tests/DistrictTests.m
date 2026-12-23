@@ -177,43 +177,56 @@ static void CheckRoadRepair(void) {
 static void CheckMotions(void) {
     NSURL *people = [HDataDirectory() URLByAppendingPathComponent:@"people"];
     NSError *error = nil;
-    HMotionLibrary *library = [HMotionLibrary load:people error:&error];
-    HCheck([library.jump isEqual:@"jump"]);
-    for (NSString *appearance in @[@"player",@"street",@"woman",@"local"]) {
-        HMotionSet *set = [library motions:appearance];
-        BOOL woman = [appearance isEqual:@"woman"];
-        HCheck([set.idle isEqual:woman ? @"idle-female" : @"idle-male"]);
-        HCheck([set.walk.take isEqual:woman ? @"walk" : @"walk-male"]);
-        HCheck([set.run.take isEqual:woman ? @"run-female" : @"run-male"]);
-        float rate;
-        HCheck([[set slotForGait:HGaitIdle speed:0 scale:1 rate:&rate] isEqual:@"idle"] && rate==1);
-        HCheck([[set slotForGait:HGaitRun speed:6.5f scale:1 rate:&rate] isEqual:@"run"] && rate<=1.6f);
-        if (!woman) {
-            float speeds[] = {.4f,1.5f,2,2.5f,4.5f,6.5f}, scale = 1.79f/1.82f;
-            for (int i = 0; i < 6; ++i) {
-                float speed = speeds[i];
-                NSString *slot = [set slotForGait:HGaitForSpeed(HGaitIdle,speed) speed:speed scale:scale rate:&rate];
-                HCheck(fabsf(speed-rate*[set movement:slot].metresPerSecond*scale)<.0001f);
-            }
-        }
-        for (HMovement *movement in @[set.walk,set.run]) {
-            double phase[] = {0,.3,.5,.95};
-            for (int i = 0; i < 4; ++i) {
-                double offset = [movement offsetForPhase:phase[i] duration:2];
-                double delta = (offset/2-movement.leftStance)*movement.strides-phase[i];
-                HCheck(fabs(delta-round(delta))<1e-6);
-            }
-        }
-        HCheck([[set slotForGait:HGaitWalk speed:set.walk.metresPerSecond scale:.8f rate:&rate] isEqual:@"walk"]);
-        HCheck(fabsf(rate-1.25f)<.0001f);
+    HMotionSet *set = [HMotionSet load:people error:&error];
+    HCheck([set.idle isEqual:@"idle"] && [set.jump isEqual:@"jump"]);
+    HCheck([set.walk.take isEqual:@"walk"] && [set.run.take isEqual:@"run"]);
+    HCheck([set.civilianRun.take isEqual:@"run-civi"]);
+    for (NSString *take in @[set.idle, set.walk.take, set.run.take, set.civilianRun.take, set.jump, @"punch"]) {
+        NSURL *clip = [people URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
+        HCheck([clip checkResourceIsReachableAndReturnError:NULL]);
     }
-    NSString *manifest = [NSString stringWithContentsOfURL:[people URLByAppendingPathComponent:@"motions.json"]
-                                                 encoding:NSUTF8StringEncoding error:&error];
+    float rate;
+    HCheck([[set slotForGait:HGaitIdle player:YES speed:0 scale:1 rate:&rate] isEqual:@"idle"] && rate==1);
+    float speeds[] = {.4f,1.5f,2,2.5f,4.5f,6.5f,9}, scale = 1.79f/1.88f;
+    for (int i = 0; i < sizeof(speeds)/sizeof(*speeds); ++i) {
+        float speed = speeds[i];
+        for (int player = 0; player <= 1; ++player) {
+            HGait gait = HGaitForSpeed(HGaitIdle,speed);
+            NSString *slot = [set slotForGait:gait player:player speed:speed scale:scale rate:&rate];
+            HMovement *movement = [set movement:slot player:player];
+            if (gait == HGaitRun) HCheck(movement == (player ? set.run : set.civilianRun));
+            HCheck(fabsf(speed-rate*movement.metresPerSecond*scale)<.0001f);
+        }
+    }
+    for (HMovement *movement in @[set.walk,set.run,set.civilianRun]) {
+        double phase[] = {0,.3,.5,.95};
+        for (int i = 0; i < 4; ++i) {
+            double offset = [movement offsetForPhase:phase[i] duration:2];
+            double delta = (offset/2-movement.leftStance)*movement.strides-phase[i];
+            HCheck(fabs(delta-round(delta))<1e-6);
+        }
+    }
+    HCheck([[set slotForGait:HGaitWalk player:YES speed:set.walk.metresPerSecond scale:.8f rate:&rate] isEqual:@"walk"]);
+    HCheck(fabsf(rate-1.25f)<.0001f);
+
+    NSURL *url = [people URLByAppendingPathComponent:@"motions.json"];
+    NSData *manifest = [NSData dataWithContentsOfURL:url];
     HCheck(manifest);
-    for (NSArray *pair in @[@[@"walk-male",@"walk"],@[@"idle-female",@"idle-male"],@[@"run-male",@"run-female"],
-                            @[@"1.087918",@"0"],@[@"0.39692",@"1"],@[@"\"jump\": \"jump\"",@"\"jump\": \"walk\""]]) {
-        NSString *invalid = [manifest stringByReplacingOccurrencesOfString:pair[0] withString:pair[1]];
-        HCheck(![HMotionLibrary decode:[invalid dataUsingEncoding:NSUTF8StringEncoding] error:&error]);
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:manifest options:0 error:&error];
+    NSArray *invalidValues = @[@[@"idle", @"walk"], @[@"jump", @"idle"], @[@"run-civi", @"take", @"run"],
+                               @[@"walk", @"take", @"run"], @[@"run", @"metresPerSecond", @0],
+                               @[@"walk", @"leftStance", @1], @[@"run", @"strides", @.5]];
+    for (NSArray *change in invalidValues) {
+        NSMutableDictionary *invalid = [json mutableCopy];
+        if (change.count == 2) {
+            invalid[change[0]] = change[1];
+        } else {
+            NSMutableDictionary *movement = [invalid[change[0]] mutableCopy];
+            movement[change[1]] = change[2];
+            invalid[change[0]] = movement;
+        }
+        NSData *data = [NSJSONSerialization dataWithJSONObject:invalid options:0 error:&error];
+        HCheck(data && ![HMotionSet decode:data error:&error]);
         HCheck(error.code==NSFileReadCorruptFileError);
     }
 }
@@ -247,7 +260,8 @@ static BOOL Covered(LCCityMap *map, Point2 point, BOOL sidewalk) {
 
 static void CheckGround(LCCityMap *map) {
     NSMutableIndexSet *materials = [NSMutableIndexSet indexSet];
-    for (NSNumber *key in @[@44,@45,@54,@55,@59]) @autoreleasepool {
+    // Include the park paths and slab aprons north of the central street cells.
+    for (NSNumber *key in @[@15,@44,@45,@54,@55,@59]) @autoreleasepool {
         LCMesh *ground = Ground(map,key.integerValue);
         const float *v = ground.vertices.bytes;
         const simd_float4 *colors = ground.colors.bytes;
@@ -281,8 +295,17 @@ static void CheckGround(LCCityMap *map) {
         HCheck([station[@"stairs"] count]>=2 && [station[@"platforms"] count]==2);
     HCheck(map.garages.count);
     for (LCGarage *bay in map.garages) {
-        for (float d = -10; d<=0; d+=.5f)
-            HCheck(![map blocks:bay.center+bay.inward*d radius:1 altitude:1 travelHeight:nil]);
+        for (float d = -10; d<=0; d+=.5f) {
+            Point2 p = bay.center+bay.inward*d;
+            if ([map blocks:p radius:1 altitude:1 travelHeight:nil]) {
+                fprintf(stderr,"Blocked garage center (%.2f,%.2f) approach %.2f at (%.2f,%.2f)\n",bay.center.x,bay.center.y,d,p.x,p.y);
+                for (LCCitySolid *solid in map.buildings) if ([solid blocks:p radius:1] && solid.bottom<=2 && solid.top>0)
+                    fprintf(stderr,"Solid %.2f,%.2f to %.2f,%.2f\n",solid.low.x,solid.low.y,solid.high.x,solid.high.y);
+                for (LCFixture *fixture in map.fixtures) if (simd_distance(p,fixture.position.xz)<2.5f)
+                    fprintf(stderr,"Fixture %ld %.2f,%.2f\n",(long)fixture.kind,fixture.position.x,fixture.position.z);
+                HCheck(NO);
+            }
+        }
         Point2 middle = bay.center+bay.inward*2;
         HCheck(![map blocks:middle radius:.6f altitude:1 travelHeight:nil]);
         HCheck([map blocks:middle radius:.1f altitude:bay.lintel+.1f travelHeight:nil]);

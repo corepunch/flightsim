@@ -32,3 +32,7 @@ xcuserdata/
 *.p8
 
 __pycache__/
+
+# Local authoring context and high-resolution paint masters; cooked models ship.
+/.tripo/
+/games/signal-breach/art/SentryChitin.png

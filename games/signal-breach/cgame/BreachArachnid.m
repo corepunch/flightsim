@@ -85,8 +85,10 @@ static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"
 
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt {
     const simd_float3 position = (simd_float3){x, 0, z} / self.radius;
-    const BreachSpiderPose pose = BreachSpiderGaitUpdate(&_gait, position, angle, attack, dt);
-    [super poseX:x z:z angle:pose.yaw moving:moving attack:attack dt:dt];
+    [super poseX:x z:z angle:angle moving:moving attack:attack dt:dt];
+    const float drop = .14f * self.recoil + .53f * self.collapse;
+    const BreachSpiderPose pose = BreachSpiderGaitUpdate(&_gait, position, angle, attack, drop, dt);
+    self.node.simdEulerAngles = (simd_float3){0, pose.yaw, 0};
     self.body.simdPosition = pose.chassis;
     for (int i = 0; i < BreachSpiderLegCount; ++i) {
         const BreachSpiderLegPose leg = pose.legs[i];

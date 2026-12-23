@@ -12,7 +12,7 @@ from city.streets.wear import section
 def portals(rail,road,obstacles,bays):
     """Keep the steel footings just outside each measured carriageway."""
     first,second = rail
-    access = geo.STRtree([bay.approach(road) for bay in bays])
+    access = geo.STRtree([bay.footprint(.25,front=-10) for bay in bays])
 
     def fit(d):
         p = first.interpolate(d)
@@ -73,7 +73,7 @@ def elevated_line(output,metro,road,walk,solids,bays):
                 high = outer+direction*u*3
                 low = high+direction*u*9
                 foot = rectangle((high+low)/2,u,[1,4.5])
-                if not walk.covers(foot) or any(foot.intersects(b.approach(road)) for b in bays):
+                if not walk.covers(foot) or any(foot.intersects(b.footprint(.25,front=-10)) for b in bays):
                     raise ValueError(f'Stairs at {stop["name"]} require clear sidewalks')
                 feet.append(foot)
                 stairs.append(dict(low=low.tolist(),high=high.tolist(),width=2))

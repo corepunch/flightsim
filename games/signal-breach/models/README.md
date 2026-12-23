@@ -37,13 +37,19 @@
    from game state when feet need to plant and replant relative to the world.
    Check several simultaneous instances so each deforms independently.
 
-## Robot lineup
+## Enemy lineup
+
+Cold Return uses the Sentry beetle for all twelve defenders. Its mandibles
+open to spit and its legs fold under the shell during a fall. At a scale
+of 0.64 metres per model unit, the beetle spans 1.38 metres in its bind
+pose on a 1.5-metre tile. The other models are
+standalone studies.
 
 | Enemy | Movement | Render class | Triangles |
 | --- | --- | --- | ---: |
 | Titan | Four-legged ground walker with pointed shin tips | `BreachTitan : BreachArachnid` | 656 |
 | Skitter (Scout) | Agile dragonfly with two wing pairs | `BreachDragonfly : BreachFlyingInsect` | 236 |
-| Sentry | Low-flying beetle with articulated wing covers | `BreachBeetle : BreachFlyingInsect` | 276 |
+| Sentry | Venom-spitting beetle with articulated wing covers | `BreachBeetle : BreachFlyingInsect` | 2,112 |
 | Roller | Pillbug-inspired rolling shell | `BreachRoller : BreachRollingMonster` | 180 |
 
 Each locomotion class inherits [`BreachMonster`](../cgame/BreachMonster.h)
@@ -54,23 +60,28 @@ return movement paths and shots for the native actors to play.
 
 [`build-insects.py`](../tools/build-insects.py) contains the meshes and binds
 for Skitter, Sentry, and Roller. It shares the USDZ bake, unwrap, and packing
-code in [`enemy_mesh.py`](../tools/enemy_mesh.py) with the Titan builder. Each
-flyer has five joints for the body and its four articulated surfaces. The
+code in [`enemy_mesh.py`](../tools/enemy_mesh.py) with the Titan builder.
+Skitter has five joints for the body and two pairs of wings. The Sentry
+has thirteen for its body, wings, wing covers, jaws and six legs. The
 Roller's single body joint spins according to distance traveled, uses the
 posed shell to find its ground height, and settles upright for the windup.
 
-ImageGen painted the chartreuse Scout optics, amber Sentry optics, and violet
-Roller optics against the original UV guides. The `art/<Name>Paint.png` files
-retain that paint in the original coordinates. The builder samples those
-paintings into the packed 256 × 256 `art/<Name>Atlas.png` files, adds two
-texels of edge bleed, and embeds the same PNGs in the USDZ models.
-`--guide` writes the packed UV layout and `--paint-guide` regenerates the
-original guide for repainting. Run the following from the Signal Breach folder.
+`art/SentryChitin.png` is the Sentry's local 1254 × 1254 diffuse paint master (ignored; not needed by the app build). The checked-in `art/SentryAtlas.png` and `models/Sentry.usdz` are the compact cooked assets. [`sentry_uv.py`](../tools/sentry_uv.py) projects the back,
+mantle and head from above in the bind pose. Paint the orange V across
+both wing covers in the [overhead guide](../art/SentryUV.png). The right
+column holds the wing membrane, leg, fang and belly textures. The old mechanical
+`art/SentryPaint.png` remains a source for the trooper studies.
+Skitter and Roller use their original `art/<Name>Paint.png` paintings.
+All three models embed their 256 × 256 `art/<Name>Atlas.png`.
+`--guide` writes the painting layout for Sentry and the packed UV layout
+for Skitter and Roller.
+
+Run the following from the Signal Breach folder.
 
 ```sh
 python3 tools/build-insects.py skitter --paint art/SkitterPaint.png \
   --atlas-output art/SkitterAtlas.png --guide art/SkitterUV.png --model models/Skitter.usdz
-python3 tools/build-insects.py sentry --paint art/SentryPaint.png \
+python3 tools/build-insects.py sentry --paint art/SentryChitin.png \
   --atlas-output art/SentryAtlas.png --guide art/SentryUV.png --model models/Sentry.usdz
 python3 tools/build-insects.py roller --paint art/RollerPaint.png \
   --atlas-output art/RollerAtlas.png --guide art/RollerUV.png --model models/Roller.usdz
@@ -107,7 +118,7 @@ python3 tools/build-titan.py --paint art/TitanPaint.png \
   --atlas-output art/TitanAtlas.png --guide art/TitanUV.png --model models/Titan.usdz
 ```
 
-[`BreachTacticsMode.m`](../cgame/BreachTacticsMode.m) loads the model once. Each Titan
+Each Titan
 clones its node hierarchy with its own skinner and gait. The skeleton has
 one `Chassis` joint and `Upper_*`, `Lower_*`, and `Foot_*` joints for
 each leg. The suffixes are `FL`, `RR`, `FR`, and `RL` in the gait's

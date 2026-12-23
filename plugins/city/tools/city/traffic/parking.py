@@ -89,7 +89,7 @@ def parking(square,obstacles,fleet):
     return cars
 
 
-def occupied_parking(cars,start_index):
+def occupied_parking(cars,start_index,*,required=()):
     """Keep the starting car within the citywide quota and sample the rest reproducibly."""
     count = max(1,round(len(cars)*PARKING_OCCUPANCY))
     available = [i for i in range(len(cars)) if i!=start_index]
@@ -98,5 +98,14 @@ def occupied_parking(cars,start_index):
     u = np.array([math.sin(yaw),-math.cos(yaw)])
     exit_lane = geo.LineString([[x,z],np.array([x,z])+u*13]).buffer(1.25)
     available = [i for i in available if cars[i][3].disjoint(exit_lane)]
-    keep = sorted(random.Random(0).sample(available,min(count-1,len(available))))
-    return [cars[start_index]]+[cars[i] for i in keep]
+    required=set(required)-{start_index}
+    if not required.issubset(available) or len(required)>=count:
+        raise ValueError('Authored mission parking conflicts with start clearance or occupancy quota')
+    # Sample the original list first: retain its order and only replace the
+    # minimum number of random choices necessary to keep authored cars.
+    keep=set(random.Random(0).sample(available,min(count-1,len(available))))
+    missing=required-keep
+    removable=sorted(keep-required,reverse=True)
+    keep.difference_update(removable[:len(missing)])
+    keep.update(missing)
+    return [cars[start_index]]+[cars[i] for i in sorted(keep)]

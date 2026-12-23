@@ -16,8 +16,8 @@ test_objects := $(call objects,$(checks) $(people))
 
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
-.PHONY: check assets storefronts architecture facades geometry survey metal $(groups) FORCE
-check: $(groups) survey assets
+.PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
+check: $(groups) survey assets urban
 
 # These checks only read the source library and shipped textures.
 assets: storefronts architecture facades
@@ -33,6 +33,9 @@ geometry: $(build)/checks
 buildings: geometry
 survey:
 	@python3 -B $(city)/tests/check-survey.py
+urban:
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-survey-square.py
+	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-urban-design.py
 metal: $(build)/checks
 	@$< --check-metal
 $(groups): $(build)/checks | metal

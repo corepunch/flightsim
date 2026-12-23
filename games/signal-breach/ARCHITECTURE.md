@@ -13,19 +13,26 @@ and emits the iPhone icon PNG.
 ## Marine studies
 
 [`model()`](art/marines/marines.py) creates standalone suit studies with
-the [robot USDZ exporter](tools/enemy_mesh.py). Each suit has one 256 × 256
+the [enemy USDZ exporter](tools/enemy_mesh.py). Each suit has one 256 × 256
 diffuse atlas and 15 rigid joints. [`review()`](art/marines/review.py) imports
 the exports into Blender for matching front, overhead and wireframe views.
 [BreachActorArt](cgame/BreachActors.m) loads the [six squad suits](models/TACTICS-SOLDIER.md) and shares the motion library across the squad.
 The engine's [SkeletalCloneRig](../../sources/skeletal/Skeletal.m) binds each
-soldier's and robot's meshes to its own cloned joints. `BreachActor` chooses
+soldier's and insect's meshes to its own cloned joints. `BreachActor` chooses
 the marine pose and sends its clip ID and elapsed seconds to `SkeletalPlayer`
 for sampling and blending. [BreachPoseAdvance](cgame/BreachActors.h) holds
 the last hit sample for the fade to ready. Movement and firing can interrupt
 the reaction without resuming it later. Spider legs, insect wings and rolling shells use
-procedural poses driven by local movement.
+procedural poses driven by local movement. Cold Return uses the
+[Sentry beetle](models/README.md#enemy-lineup) for every defender.
+The [overhead painting](tools/sentry_uv.py) follows the beetle’s articulated
+shell. Taps and shots track the hovering body joint. The mode sends confirmed hits
+to [BreachActorView](cgame/BreachActors.h) at impact. [BreachMonster](cgame/BreachMonster.m)
+times recoil, collapse and fade while each rig supplies its own motion.
+Flyers fold their wings and fall, the Titan crouches on planted legs and
+the Roller topples with its shell against the deck.
 Run `make -f tools/UnitChecks.mk check-breach-models` to validate the
-[robot skeletons and atlases](tools/check-character-models.m) and
+[enemy skeletons, atlases and damage reactions](tools/check-character-models.m) and
 [squad armor, motion clips and independent playback](tools/check-tactics-soldier.m).
 
 ## Cold Return
@@ -73,19 +80,31 @@ model through both switchbacks. For equipment on a casing or compressor,
 add `fittings` to the host. Each `mount` specifies the X and Z offsets from
 the host centre followed by width and depth in metres. The fitting starts
 at the casing or cylinder cap and shares the host's collision box.
-The [ruptured siphon and salvaged accelerator](tools/prop_landmarks.py)
-fill the north and south switchback mounts. The [fallen walker](tools/prop_wreck.py)
-rests on the starboard recovery jaw. Their original cover heights still
-determine which positions block sight.
-The baker samples the room lights at each
-vertex and packs linear RGB, normals and one set of UVs into spatial batches.
-All props share a 256 × 256 detail texture. Inset hulls cast shadows on the
-deck without giving the props lightmap charts. Restage after editing a model.
+The [transformer, induction column and hydraulic press](tools/prop_landmarks.py)
+rise above the switchbacks and recovery bay. Set an island’s `height` for
+full-height cover. For a narrow tower on a low base, `upright` gives the
+left, far, right and near bounds in deck coordinates followed by the top
+height. Only this upper box blocks sight over the base. It folds with the
+deck and adds no movement obstacles.
+The baker traces shadows through the actual prop triangles, including gaps
+between spokes. It evaluates direct lighting and one diffuse bounce from
+the room at every painted vertex. Broad faces are split at half-metre
+intervals or less. Short rays darken recesses and deck contacts. Bright
+paint rolls off before interpolation. Lenses keep their emission.
+The meshes store lit RGB,
+normals and one set of UVs for a shared 256 × 256 detail texture. Only the
+deck geometry uses lightmap charts. Restage after editing a model or lamp.
 
 [BreachDepot](cgame/BreachDepot.m) lights units separately.
-[BreachActorShadow](cgame/BreachActorShadow.m) shares the animated bones
-and projects each mesh straight down onto the current deck with a planar
-matrix. Selection markers stay out of the projection.
+[BreachActorShadow](cgame/BreachActorShadow.m) projects every character’s
+posed mesh straight down onto the current deck at 75% opacity. The shadow
+shares the model’s live joints. Selection markers stay out of the projection.
+The tactical camera draws the scene first and preserves its depth for a
+second pass over the silhouettes. Both triangle windings mark the same
+stencil bit on the first visible fragment, so overlapping faces and actors
+darken the deck only once. After `check-breach-models`, run
+`build/UnitChecks/check-character-models --shadow-overlap` in a macOS
+graphics session to check overlap, depth occlusion and frame reset.
 
 Run `python3 -B -m unittest discover -s games/signal-breach/tests` for the
 headless deck, lighting, staging and installer checks.
@@ -120,8 +139,11 @@ and labels. The centred left rail uses a [4×4 portrait atlas](environment/portr
 Marines in the same armor get distinct faces. The gold squares under each
 portrait track the remaining AP.
 [ScreenInput](../../sources/input/Input.h) lets screens opt into pinch,
-rotation and deferred mouse clicks. The camera starts at 1.65 times the base
-distance. Pinching adjusts that scale from 1.135 to 1.815.
+rotation and deferred mouse clicks. The camera starts at 75% of the maximum
+distance (1.815 times the base distance). Pinching adjusts it from 50% to 100%.
+During an enemy turn the camera eases to each visible attacker before it
+moves or shoots, follows it through projectile flight, and returns to the
+selected marine. Hidden movement leaves the camera in place.
 The board uses no virtual controller.
 [BreachHoldBegin](game/BreachTacticsGesture.h) checks eligibility on press.
 A drag before the hold completes pans the board. A second touch cancels
@@ -145,7 +167,7 @@ lost marine health.
 
 `BreachTacticsUpdateFog` combines the sight lines of all living marines
 and remembers explored terrain until retry. The mode updates visibility
-at each animated waypoint and on a marine's death. It hides unseen robots
+at each animated waypoint and on a marine's death. It hides unseen beetles
 with their shadows and facing arcs. [BreachDepotFog](cgame/BreachDepotFog.m)
 projects a mask with 4 × 4 samples per tile onto scenery in world space.
 The mask softens tile boundaries. Shots still use the firing unit's own
@@ -165,18 +187,22 @@ within two cells. Accuracy drops by 10 percentage points per additional
 cell through seven cells, then falls inversely with distance beyond the
 first two cells, with a minimum of 1%. A miss still spends AP. Cover reduces
 damage on a hit. Only committed shots advance the game's random seed.
-Cold Return activates all three defenders per sector by default. Robots search up to two turns of
-movement for a firing position so distant defenders stay near their posts.
-`BreachTacticsResolveTurn` returns the ordered robot paths and shots for playback,
+Cold Return activates all three defenders per sector by default. Beetles with
+a target reserve AP to fire and use up to two steps to improve accuracy or
+flank cover. Without a target they search up to two turns of movement for
+a firing position so distant defenders stay near their posts.
+`BreachTacticsResolveTurn` returns the ordered beetle paths and shots for playback,
 including zero-damage misses. [BreachTacticsMode](cgame/BreachTacticsMode.m)
-flies a tracer from the muzzle or robot body, then applies the visible HP
-change and reaction on arrival. Misses follow a ray to the nearest scenery
-contact. [BreachImpact](cgame/BreachImpact.m) sprays sparks along the contact
-normal and adds flame, smoke and debris on robot destruction.
+fires three marine rounds 100 ms apart with an iOS haptic for each.
+The burst spends AP and rolls once. Its last impact updates visible HP
+and triggers the reaction. Beetles fire a single venom projectile.
+All rounds travel at 26 m/s. Misses continue to the first scenery contact
+or the end of the ray, at least 32 m from the muzzle and 12 m past the aim point. [BreachImpact](cgame/BreachImpact.m) sprays sparks along the contact
+normal and scatters chitin and spores when a beetle dies.
 
 For a fixed macOS review, pass `--render-play width height first count`,
 `--breach-study <staged-directory>` and `--breach-volley <seed>` to the
-executable. Start the corporal with a clear shot at a robot in the review deck.
+executable. Start the corporal with a clear shot at a beetle in the review deck.
 The offline renderer repeats legal shots until no target or AP remains.
 
 Run `make -f tools/UnitChecks.mk check-breach-tactics` for the

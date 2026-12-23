@@ -6,11 +6,13 @@ texels. Boxes and drums receive separate face charts. Small fittings use
 a centre light sample.
 """
 from collections import defaultdict
+from functools import lru_cache
 from dataclasses import dataclass
 import math
 
 from PIL import Image, ImageStat
-from cold_return_props import bake_props, occluders
+from cold_return_props import bake_props, shadow_meshes
+from enemy_mesh import cross
 
 
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
@@ -24,6 +26,7 @@ ZERO=(0.,0.,0.)
 CELL=5.
 GUTTER=2
 LIGHTMAP_RANGE=4.0
+AMBIENT=.085
 DRUM_SIDES=24  # DepotDrumSides in BreachDepotMesh.h
 
 
@@ -98,14 +101,61 @@ class Buckets:
             for j in range(z-1,z+2): yield from self.cells.get((i,j),())
 
 
+class TriangleTree:
+    """Static prop triangles, split along the widest axis for finite shadow rays."""
+    def __init__(self,triangles):
+        axes=list(zip(*(point for tri in triangles for point in tri)))
+        self.lo=tuple(min(axis)-1e-6 for axis in axes)
+        self.hi=tuple(max(axis)+1e-6 for axis in axes)
+        if len(triangles)<=6:
+            self.children=()
+            self.faces=[(a,sub(b,a),sub(c,a)) for a,b,c in triangles]
+        else:
+            axis=max(range(3),key=lambda k:self.hi[k]-self.lo[k])
+            ordered=sorted(triangles,key=lambda tri:sum(p[axis] for p in tri))
+            mid=len(ordered)//2
+            self.children=(TriangleTree(ordered[:mid]),TriangleTree(ordered[mid:]))
+
+    def hits(self,origin,direction,inv,near,far):
+        for k in range(3):
+            if not inv[k]:
+                if not self.lo[k]<=origin[k]<=self.hi[k]: return False
+                continue
+            x=(self.lo[k]-origin[k])*inv[k]
+            y=(self.hi[k]-origin[k])*inv[k]
+            if x>y: x,y=y,x
+            if x>near: near=x
+            if y<far: far=y
+            if near>far: return False
+        if self.children:
+            left,right=self.children
+            return left.hits(origin,direction,inv,near,far) or right.hits(origin,direction,inv,near,far)
+        # Two-sided Möller–Trumbore test. A ray through an open handwheel
+        # must reach the deck even when it enters the model's bounding box.
+        for a,u,v in self.faces:
+            p=cross(direction,v)
+            det=dot(u,p)
+            if abs(det)<1e-10: continue
+            t=sub(origin,a)
+            x=dot(t,p)/det
+            if x<0 or x>1: continue
+            q=cross(t,u)
+            y=dot(direction,q)/det
+            if y>=0 and x+y<=1 and near<=dot(v,q)/det<=far: return True
+        return False
+
+
 class Visibility:
-    def __init__(self,boxes,drums=()):
+    def __init__(self,boxes,drums=(),meshes=()):
         self.by_cell=defaultdict(list)
         self.boxes=list(boxes)
         self.first_drum=len(self.boxes)
         self.drums=list(drums)
         for x,low,z,high,r in self.drums:
             self.boxes.append(((x-r,low,z-r),(x+r,high,z+r)))
+        self.first_mesh=len(self.boxes)
+        self.meshes=[TriangleTree(faces) for faces in meshes]
+        self.boxes.extend((tree.lo,tree.hi) for tree in self.meshes)
         for i,(lo,hi) in enumerate(self.boxes):
             x,z=Buckets.cell(lo); X,Z=Buckets.cell(hi)
             for a in range(x,X+1):
@@ -123,6 +173,9 @@ class Visibility:
                 for i in self.by_cell.get((u,v),()):
                     if i in checked: continue
                     checked.add(i)
+                    if i>=self.first_mesh:
+                        if self.meshes[i-self.first_mesh].hits(a,dr,inv,.0001,.9999): return False
+                        continue
                     lo,hi=boxes[i]
                     t0,t1=.006,.994
                     for k in range(3):
@@ -140,6 +193,29 @@ class Visibility:
                         t=max(t0,min(t1,-(ox*dx+oz*dz)/max(dx*dx+dz*dz,1e-12)))
                         if (ox+t*dx)**2+(oz+t*dz)**2<r*r: return False
         return True
+
+
+@lru_cache(maxsize=1024)
+def ambient_directions(n):
+    """Short cosine-weighted rays in a face's outward hemisphere."""
+    u=normalize(cross(n,(1,0,0) if abs(n[1])>.9 else (0,1,0)))
+    v=cross(n,u)
+    rays=[]
+    for i in range(6):
+        angle=i*math.pi/3
+        r=.58 if i%2 else .82
+        d=add(scale(n,math.sqrt(1-r*r)),add(scale(u,r*math.cos(angle)),scale(v,r*math.sin(angle))))
+        rays.append(scale(d,.48))
+    return rays
+
+
+def contact_light(p,n,visibility):
+    # Direct and bounced light already have their own visibility rays. Only
+    # reduce the remaining ambient term at tight joints and ground contacts.
+    start=add(p,scale(n,.014))
+    rays=ambient_directions(n)
+    open_count=sum(visibility.clear(start,add(start,d)) for d in rays)
+    return AMBIENT*(.22+.78*open_count/len(rays))
 
 
 def toward(p,q):
@@ -242,12 +318,7 @@ def bake(level,directory,materials):
         lights.add_light(((x,y,z),normalize(sub((tx,ty,tz),(x,y,z))),scale(rgb,power/35),radius,.48))
     boxes=[(r[2:5],r[5:8]) for r in art if major(r)]
     drums=[r[2:] for r in art if r[1]=="drum"]
-    if level.get("props"):
-        # Light the equipment before inserting its coarse deck shadow hulls.
-        world=Visibility(boxes,drums)
-        bake_props(level,lambda p,n:point_irradiance(p,n,lights.cells[Buckets.cell(p)],world),srgb_linear)
-        boxes.extend(occluders(level))
-    visibility=Visibility(boxes,drums)
+    visibility=Visibility(boxes,drums,shadow_meshes(level))
     work=[]
     bats=[]
     patches=Buckets()
@@ -276,6 +347,19 @@ def bake(level,directory,materials):
                     response=mul(d,profiles[material])
                     if max(response)>.018:
                         patches.add(p,(p,f.normal,response,f.area/(U*V)))
+    def incident(p,n):
+        direct=point_irradiance(p,n,lights.cells[Buckets.cell(p)],visibility)
+        bounce=bounce_irradiance(p,n,patches.vicinity(p),visibility)
+        return direct,bounce
+
+    def lighting(direct,bounce,ambient):
+        return tuple(min(LIGHTMAP_RANGE,ambient+q) for q in add(direct,bounce))
+
+    def vertex_light(p,n):
+        return lighting(*incident(p,n),contact_light(p,n,visibility))
+
+    if level.get("props"):
+        bake_props(level,vertex_light,srgb_linear)
     width,height=pack_charts(work)
     if height>4096: raise ValueError(f"Radiosity atlas too high: {height}")
     atlas=Image.new("RGB",(width,height))
@@ -288,12 +372,16 @@ def bake(level,directory,materials):
             t=(j+.5)/h
             for u in range(w):
                 p=f.point((u+.5)/w,t)
-                d=point_irradiance(p,f.normal,lights.cells[Buckets.cell(p)],visibility)
-                b=bounce_irradiance(p,f.normal,patches.vicinity(p),visibility)
+                d,b=incident(p,f.normal)
                 direct_energy+=sum(d); bounce_energy+=sum(b);texels+=1
                 # Linear RGB, with headroom above unit intensity for overlapping
                 # fixtures. Low ambient light keeps occluded deck seams visible.
-                rgb=tuple(round(255*min(1,(.085+q)/LIGHTMAP_RANGE)) for q in add(d,b))
+                ambient=AMBIENT
+                if f.normal[1]>.95 and any(tree.lo[0]-.5<p[0]<tree.hi[0]+.5 and
+                        tree.lo[2]-.5<p[2]<tree.hi[2]+.5 and tree.lo[1]-.5<p[1]<tree.hi[1]
+                        for tree in visibility.meshes):
+                    ambient=contact_light(p,f.normal,visibility)
+                rgb=tuple(round(255*q/LIGHTMAP_RANGE) for q in lighting(d,b,ambient))
                 for dy in (range(-GUTTER,1) if j==0 else range(0,GUTTER+1) if j==h-1 else (0,)):
                     for dx in (range(-GUTTER,1) if u==0 else range(0,GUTTER+1) if u==w-1 else (0,)):
                         dst[x+u+dx,y+j+dy]=rgb

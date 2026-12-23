@@ -205,7 +205,7 @@ social reaction with no damage or combat system.
 | --- | --- | --- |
 | What is the goal? | [CPed](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.h#L373-L407) stores an objective, targets, current and previous states, movement state and animation group. | [HMissionLog](cgame/HMission.m) tracks the player's mission. A pedestrian or car can wait or follow a [patrol](cgame/Harbor.h). A patrol carries the route, pace and next waypoint. NPC reactions leave the waypoint intact. |
 | What is happening? | [SetMoveAnim](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.cpp#L485-L566) checks control and movement state before selecting a group animation. | [HPerson](cgame/HPerson.m) owns one activity, on foot, driving a specific car, riding in one or piloting. It derives idle, walk and run from actual travel with separate start and stop thresholds. Boarding clears the gait. |
-| What should play? | [CAnimManager](https://github.com/hottabxp/re3/blob/master/src/animation/AnimManager.cpp#L648-L740) resolves group and animation IDs, synchronizes movement and distinguishes partial and full-body blends. | [MotionLibrary](cgame/HMotion.m) resolves the appearance's [motion set](data/people/motions.json). [HPeople](cgame/HPeople.m) caches clips and models. The engine [SkeletalPlayer](../../sources/skeletal/Skeletal.h) samples and blends clips on each cloned rig. The walk and run share a stride clock, with a mid-stance marker and stride count from each clip. |
+| What should play? | [CAnimManager](https://github.com/hottabxp/re3/blob/master/src/animation/AnimManager.cpp#L648-L740) resolves group and animation IDs, synchronizes movement and distinguishes partial and full-body blends. | [HMotionSet](cgame/HMotion.m) reads the shared [motion set](data/people/motions.json). [HPeople](cgame/HPeople.m) caches clips and models. The engine [SkeletalPlayer](../../sources/skeletal/Skeletal.h) samples and blends clips on each cloned rig. The walk and run share a stride clock, with a mid-stance marker and stride count from each clip. |
 | How does a reaction end? | [PedFight](https://github.com/hottabxp/re3/blob/master/src/peds/PedFight.cpp#L1536-L1576) handles a reaction and can request a fall with a directional animation. [SetFall](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.cpp#L4754-L4798) sets pedestrian state, starts a blend and schedules recovery. The gameplay and clip calls coexist. | The simulation pauses route following, stops movement and tracks the player for 0.8 s after contact or 1.15 s during conversation. Talking takes priority. Boarding cancels a reaction. The simulation turns the pedestrian back toward the route or original idle heading. The renderer plays the normal idle take. |
 
 Pedestrians turn along the shortest arc at up to five radians per second.
@@ -236,7 +236,7 @@ live with the renderer. Harbor keeps [actor and quest tools](Tools) and
 
 | Content | Entry point | Check |
 | --- | --- | --- |
-| Characters, clothing and motion | [characters/cook-mixamo-cast.py](tools/characters/cook-mixamo-cast.py) builds meshes with [character_art.py](tools/characters/character_art.py) and writes USD with [mixamo_format.py](tools/characters/mixamo_format.py). | [check-head-mesh.py](tests/check-head-mesh.py), [check-mixamo-package.py](tests/check-mixamo-package.py) |
+| Characters, clothing and motion | [cook-wardrobe.py](tools/characters/cook-wardrobe.py) exports the [native 38-joint rig](tools/characters/wardrobe_rig.py), [pedestrian animation clips](tools/characters/civilian_motion.py), [wardrobe meshes and atlases](tools/characters/bind_wardrobe.py), [actions](tools/characters/wardrobe_actions.py) and [vehicle poses](tools/characters/cook-car-entry.py). | [check-wardrobe.py](tests/check-wardrobe.py), [simulation and district](tests/check.sh) |
 | Street furniture, foliage and piers | [Props/pack_street_props.py](../../plugins/city/tools/props/pack_street_props.py) and the other mesh packers read [Scener prefabs](../../plugins/city/tools/scener/prefabs). | [check-prop-bakes.py](../../plugins/city/tests/check-prop-bakes.py) |
 | Facades and ground textures | [Textures](../../plugins/city/tools/textures) contains the [door packer](../../plugins/city/tools/textures/pack-doors.py), [sheet importer](../../plugins/city/tools/textures/import-building-sheets.py) and [street surfaces](../../plugins/city/tools/textures/cook-street-block.py). | `tests/check.sh assets` for façade art, `tests/check.sh survey` for terrain |
 | Building sheets and resolution | [pack](../../plugins/city/tools/textures/pack-building-facades.py) splits [source sheets](../../plugins/buildings/art/building-sheets) and writes [catalog.json](../../plugins/buildings/textures/catalog.json). [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m) fixes the building texture directory. | `tests/check.sh assets` |
@@ -262,7 +262,7 @@ The standalone catalogue and the district both call this generator.
 walls and fits the openings. The game tracks hits in [LCCityMap.strike](../../plugins/city/src/CityMap.m).
 [Deck and wall exposure](../../plugins/buildings/src/LCRoof.m)
 build decks and split window courses at blind bands. [BuildingRoofs](../../plugins/buildings/src/LCRoof.m) supplies
-roof finishes and placement. [LCLayoutStoreys](../../plugins/buildings/src/LCBuilding.h)
+roof finishes, placement and capped parapets along exposed flat roof edges. [LCLayoutStoreys](../../plugins/buildings/src/LCBuilding.h)
 keeps the ground floor and upper bands within the surveyed height.
 [GarageRenderer](../../plugins/city/render/GarageRenderer.m) passes the simulation's lift
 fraction to [LCRollingShutter.setOpen](../../plugins/buildings/src/LCRollingShutter.m).
@@ -271,7 +271,7 @@ fraction to [LCRollingShutter.setOpen](../../plugins/buildings/src/LCRollingShut
 | --- | --- |
 | Missing shop or wrong wall | [street_businesses](../../plugins/city/tools/city/buildings/premises.py), [retail rules](../../plugins/city/tools/city/buildings/facades.py) |
 | Door positions, shop bays | [frontage](../../plugins/city/tools/city/buildings/compiler.py), [street_plan](../../plugins/city/tools/city/buildings/architecture.py) |
-| First floor, shops, entrances and shutters | [LCStreetTiles and LCGroundFront](../../plugins/buildings/src/LCStorefrontPhoto.m) fit whole photographs from the [catalogue](../../plugins/buildings/textures/catalog.json). |
+| First floor, shops, entrances and shutters | [LCStreetTiles and LCGroundFront](../../plugins/buildings/src/LCStorefrontPhoto.m) fit whole shop photographs and use the [catalogue](../../plugins/buildings/textures/catalog.json) window grids and door atlas on non-retail sides. |
 | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](../../plugins/city/tools/city/buildings/compiler.py) |
 | Balcony decks and rails | [ElevationBuilder.balcony](../../plugins/buildings/src/LCBalcony.m) uses measured door thresholds. [Output.install](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds concrete and metal in a separate node. Check with `tests/check.sh geometry`. |
 | Upper floors, hotel façades, LOD | [upperFloors](../../plugins/buildings/src/LCBuildingGenerator.m), [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m), [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) |
@@ -305,15 +305,17 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
 and subtracts asphalt from all sidewalks and paths. [driveway_ramps](../../plugins/city/tools/city/streets/driveways.py)
-joins adjacent curb cuts. [write_terrain](../../plugins/city/tools/city/terrain/mesh.py) stores
+joins adjacent curb cuts. [round_corners](../../plugins/city/tools/city/streets/pavement.py)
+fits arcs between the cuts and shares the new boundary between asphalt
+and sidewalk. [write_terrain](../../plugins/city/tools/city/terrain/mesh.py) stores
 the ground and surface contours together. VTP4 includes left and right sidewalk
 widths on each [RoadWear](../../plugins/city/tools/city/streets/wear.py) axis.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
 each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
-along the street. [extend_pavement and path_sidewalks](../../plugins/city/tools/city/streets/pavement.py)
-add one rectangle from the raised strip to each nearby wall, and the quad
-between two of them. `furnish_paths`
+along the street. The profile fixes the sidewalk width.
+[path_sidewalks](../../plugins/city/tools/city/streets/pavement.py) adds
+aprons and links along cross-block paths. `furnish_paths`
 places trees on open ground and adds paved pads for benches and lamps.
 [plant_lawns](../../plugins/city/tools/city/district.py) fills open ground in
 nonindustrial blocks and plants trees on lawns and in parks. The generator
@@ -329,7 +331,10 @@ still use the blended ground material in slot 0.
 adds the local height and ramp rise to street fixtures.
 
 [district.frontages](../../plugins/city/tools/city/district.py) fits each district’s ordered lot
-forms to directed street rows and aligns shared walls before grid rounding.
+forms to directed street rows. For adjoining lots,
+[street_edges and fit_lot](../../plugins/city/tools/city/buildings/parcels.py)
+extend fronts and street-facing ends to the inner sidewalk boundary before
+doors, collision and façades are placed. The row shares corner vertices before grid rounding.
 A zero gap shares the party wall. About one joint in eight leaves a 1.4 m
 slot, and [alley_bins](../../plugins/city/tools/city/streets/fixtures.py) places a waste bin there.
 `buildings` checks the rows and explicit buildings against each other, parks
@@ -380,8 +385,9 @@ includes paved street corners and exposed walls facing an authored path.
 These faces receive shop photos and upper windows.
 [DistrictBuildings.side_windows](../../plugins/city/tools/city/buildings/facades.py)
 also glazes a wall that reaches a road or a path before another building.
-A party wall stays masonry. Ordinary side and rear walls still ignore
-surveyed bay measurements. Service doors and shutters keep their measured positions.
+[LCUpperFloors](../../plugins/buildings/src/LCBuildingGenerator.m) and glass hit tests
+use the same window runs on secondary walls at every detail level. A shared
+party wall stays masonry. Service doors and shutters keep their measured positions.
 
 For **ground-floor storefronts**, [LCStreetTiles](../../plugins/buildings/src/LCStorefrontPhoto.m)
 uses tenant boundaries and trades to select complete [street photographs](art/storefronts/README.md).
@@ -531,7 +537,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 
 | To change | Look here |
 | --- | --- |
-| Daylight, fog and sky | [CityRenderer.init](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun, shadows and fog colour. `update` adjusts fog distances with height. [CoastRenderer.sky](../../plugins/city/render/CityMapRenderer.m) supplies the panorama. |
+| Daylight, fog and sky | [CityRenderer.init](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun, two shadow cascades and fog colour. [ActorShadows](tests/ActorShadows.m) checks the projected pedestrian shadow and vehicle shade. `update` adjusts fog distances with height. [CoastRenderer.sky](../../plugins/city/render/CityMapRenderer.m) supplies the panorama. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m) and [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) plus [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
 | Photo mode and HUD | [HGuidance](cgame/HGuidance.m) aims the camera and draws world markers. [HSession](cgame/HSession.m) saves photos from that camera. [HUD](cgame/HHUD.m) draws separately. |
 
@@ -588,7 +594,7 @@ detail levels.
 | Device sampling or a new shared control | [Input](../../sources/input/Input.h) | [Engine checks](../../tools/run-unit-checks.sh) |
 | What a control means in Harbor | [HMode](cgame/HMode.m) and [HSession](cgame/HSession.m) | [Playthrough](tests/Playthrough.m) for the resulting intent |
 | Mission completion or a new pedestrian reaction | [HarborMission](cgame/HMission.m), [HarborPerson](cgame/HPerson.m) and [World](cgame/HWorld.m) | [Playthrough](tests/Playthrough.m) and [PedestrianTests](tests/PedestrianTests.m) |
-| A walk, idle or run take | [Motion set](data/people/motions.json) and [character workflow](CHARACTERS.md) | [Package validator](tests/check-mixamo-package.py) and [PeopleReview](tests/PeopleReview.m) |
+| A walk, idle or run take | [Motion set](data/people/motions.json) and [character workflow](CHARACTERS.md) | [Package validator](tests/check-wardrobe.py) and [PeopleReview](tests/PeopleReview.m) |
 | Buildings and storefronts | [Building generation](#building-generation) | `assets` for textures, `geometry` for meshes and UVs, `buildings` for world integration |
 | Street props | [Survey](../../plugins/city/tools/city/survey.py) and [street guide](STREETS.md) | [PlacementTests](tests/PlacementTests.m), [SectorTests](tests/DistrictTests.m) and [StreetPropsReview](../../plugins/city/tests/StreetPropsReview.m) |
 

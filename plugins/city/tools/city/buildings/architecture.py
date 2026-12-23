@@ -103,6 +103,9 @@ def bay_count(style,width):
 
 def regular_run(p,l,r,ground=None):
     count = bay_count(p.style,r-l)
+    # A narrow, exposed chamfer can take one real narrow window.
+    if not count and p.secondary and p.style!=Style.FACTORY and r-l>=1.55:
+        count=1
     data = bytearray(struct.pack('<ffH',l,r,count))
     for j in range(count):
         pitch = (r-l)/count
@@ -145,7 +148,20 @@ def street_plan(p,ground,*,lobby=False):
         threshold = p.street-.15 if layout==32 else min(
             ground.height(p.point(center,z-.16),p.recess)+.15,lintel-2.05)
         if layout is None:
-            if lobby or (main and 2*half>=1.6):
+            use = tags.get('address_use')
+            if use and not lobby:
+                # Actual local front doors, not one double door everywhere.
+                # Palette and width are tied to the building's use and scale.
+                index = (p.seed ^ round(center*32)) % 5
+                if use=='industrial':
+                    door = (Door.WORKSHOP,Door.PAINTED,Door.EBONY,Door.WORKSHOP,Door.PANEL)[index]
+                elif use=='apartments':
+                    door = (Door.OAK,Door.PANEL,Door.EBONY,Door.LATTICE,Door.BLUE)[index]
+                else:
+                    door = (Door.PAINTED,Door.PANEL,Door.LIGHTS,Door.OCHRE,Door.PATINA)[index]
+                layout = 16+door
+                half = min(p.half_width(center,door.width/2),half)
+            elif lobby or (main and 2*half>=1.6):
                 layout = 13  # Double entrance in the plan format.
             else:
                 door = Door.SERVICE if tags.get('entrance')=='service' else Door.PANEL

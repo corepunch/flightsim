@@ -59,15 +59,6 @@ static NSArray<NSString *> *ActorClipNames(void) {
 }
 @end
 
-void BreachPrepareEnemyArmor(SCNNode *armor) {
-    armor.castsShadow = NO;
-    SCNMaterial *finish = armor.geometry.firstMaterial;
-    finish.lightingModelName = SCNLightingModelBlinn;
-    finish.diffuse.magnificationFilter = SCNFilterModeNearest;
-    finish.diffuse.minificationFilter = SCNFilterModeLinear;
-    finish.diffuse.mipFilter = SCNFilterModeLinear;
-}
-
 static SKColor *RGB(uint32_t color) {
     return [SKColor colorWithRed:((color >> 16)&255)/255.0 green:((color>>8)&255)/255.0 blue:(color&255)/255.0 alpha:1];
 }

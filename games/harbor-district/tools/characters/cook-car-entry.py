@@ -1,18 +1,15 @@
 """Cook both door sides and their exits from the paired PoliceQuest getin tracks."""
 import argparse
-import ast
 from hashlib import sha256
 import json
 from pathlib import Path
-import re
-from dataclasses import dataclass
 import struct
-import subprocess
 
 import numpy as np
-import mixamo_format as usd
+import usd_format as usd
+from wardrobe_rig import Rig
 
-SCALE = 1.79 / 1.82
+SCALE = 1.79 / 1.88
 UP = np.array([0., 1., 0.])
 
 
@@ -33,29 +30,6 @@ def frames(path, checksum):
     return np.array(result, dtype=float)
 
 
-@dataclass
-class PlayerRig:
-    paths: list
-    bind: np.ndarray
-    rest: np.ndarray
-
-    def __post_init__(self):
-        self.names = [p.split("/")[-1] for p in self.paths]
-        self.points = dict(zip(self.names, self.bind[:, :3, 3]*SCALE))
-        self.offsets = dict(zip(self.names, self.rest[:, :3, 3]*SCALE))
-
-    @classmethod
-    def load(cls, directory):
-        # Use the shipped bind, so rebuilding an entry needs no external BVHs.
-        source = subprocess.check_output(["usdcat", directory/"player.usdz"], text=True)
-
-        def field(name):
-            return ast.literal_eval(re.search(rf"\b{name} = (\[.*\])", source)[1])
-
-        return cls(field("joints"), np.array(field("bindTransforms")).transpose(0, 2, 1),
-                   np.array(field("restTransforms")).transpose(0, 2, 1))
-
-
 def unit(v):
     return v / np.linalg.norm(v)
 
@@ -67,6 +41,9 @@ def basis(left, up):
 
 def aim(start, end):
     a, b = unit(start), unit(end)
+    if a @ b < -1 + 1e-8:
+        axis = unit(np.cross(a, np.eye(3)[np.argmin(np.abs(a))]))
+        return 2 * np.outer(axis, axis) - np.eye(3)
     x, y, z = np.cross(a, b)
     cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
     return np.eye(3) + cross + cross @ cross / (1 + a @ b)
@@ -88,7 +65,7 @@ def mix(a, b, weight):
     return a + (b-a)*np.clip(weight, 0, 1)
 
 
-def pose(mesh, i, handle, rig, rotations, translations, *, passenger=False):
+def pose(mesh, i, handle, indices, bind, rotations, shift, *, passenger=False):
     # Express all landmarks in the player's bind axes. Facing the door,
     # +X points toward the hood and +Z points into the cabin.
     def point(*indices):
@@ -102,10 +79,12 @@ def pose(mesh, i, handle, rig, rotations, translations, *, passenger=False):
     lean = np.clip(min((i-19)/4, (28-i)/5), 0, 1)
     chest = aim(UP, [0, 1, -.33*lean]) @ chest
     head = basis(point(103)-point(306), point(19)-point(6, 14))
-    bind, rest = rig.points, rig.offsets
 
     def rotate(name, matrix):
-        rotations[rig.names.index(name)] = matrix
+        rotations[indices[name]] = matrix
+
+    def offset(start, end):
+        return bind[end] - bind[start]
 
     # Start clear of the swept panel. Follow the source weight shift,
     # duck below the rail, then settle on the driver's centreline.
@@ -114,16 +93,19 @@ def pose(mesh, i, handle, rig, rotations, translations, *, passenger=False):
     root[0] += .12*np.clip((i-8)/4, 0, 1)
     root[1] = max(.60, root[1] - .14*np.clip((i-18)/4, 0, 1))
     root = mix(root, seat, (i-22)/4)
-    translations[0, 1] = root[1]/SCALE
-    rotate("Hips", hips)
-    rotate("Spine", hips.T @ chest)
-    rotate("Neck", chest.T @ head)
+    shift[1] = (root[1] - bind["Pelvis"][1]) / SCALE
+    rotate("Pelvis", hips)
+    rotate("Spine_1", hips.T @ chest)
+    # The clavicles are children of Neck, so the look turns at Head.
+    rotate("Head", chest.T @ head)
+    spine = root + hips @ offset("Pelvis", "Spine_1")
 
     def marker(v):
         return v * [.72, .72, .76] + [-.04, .02, -1.69]
 
-    for side, sign, arm, leg in (("Left", 1, 0, 0), ("Right", -1, 203, 200)):
-        shoulder = root + hips @ rest["Spine"] + chest @ (bind[side+"Arm"]-bind["Spine"])
+    for side, sign, arm, leg in (("L_", 1, 0, 0), ("R_", -1, 203, 200)):
+        upper_arm, fore_arm, hand = (side + name for name in ("UpperArm", "ForeArm", "Hand"))
+        shoulder = spine + chest @ offset("Spine_1", upper_arm)
         wrist = marker(point(72+arm, 73+arm, 75+arm, 77+arm))
         elbow = marker(point(207+leg, 208+leg, 210+leg, 215+leg))
         # Left hand takes the handle, then the inside pull. Each hand
@@ -137,65 +119,69 @@ def pose(mesh, i, handle, rig, rotations, translations, *, passenger=False):
         # the hand on the door finishes pulling it shut.
         hold = [.29, .80, -.405-sign*.16] if passenger else [.32, 1.01, -.408-sign*.14]
         wrist = mix(wrist, hold, (i-(30 if sign == 1 else 20))/5)
-        upper, lower = rest[side+"ForeArm"], rest[side+"Hand"]
+        upper, lower = offset(upper_arm, fore_arm), offset(fore_arm, hand)
         bend = elbow-shoulder + chest @ [sign*.14, -.18, -.12]
         u, v = limb(shoulder, (np.linalg.norm(upper), np.linalg.norm(lower)), wrist, bend)
         humerus = aim(chest @ upper, u) @ chest
-        forearm = aim(u, v) @ humerus
-        rotate(side+"Arm", chest.T @ humerus)
-        rotate(side+"ForeArm", humerus.T @ forearm)
+        forearm = aim(humerus @ lower, v) @ humerus
+        rotate(upper_arm, chest.T @ humerus)
+        rotate(fore_arm, humerus.T @ forearm)
         if sign == 1 and grip > 0:
-            palm = forearm[:, 0]
+            fingers = unit(offset(hand, side+"Finger"))
+            palm = forearm @ fingers
             toward = unit(handle-(shoulder+u+v))
-            rotate("LeftHand", aim([1., 0., 0.], forearm.T @ mix(palm, toward, grip)))
+            rotate(hand, aim(fingers, forearm.T @ mix(palm, toward, grip)))
 
-        hip = root + hips @ rest[side+"UpLeg"]
+        thigh_name, calf_name, foot_name = (side + name for name in ("Thigh", "Calf", "Foot"))
+        hip = root + hips @ offset("Pelvis", thigh_name)
         ankle = marker(point(167+leg, 169+leg, 170+leg, 172+leg))
         knee = marker(point(189+leg, 190+leg, 198+leg, 204+leg))
         lift = (i-23)/3 if sign == 1 else (i-18)/4
         ankle = mix(ankle, np.array([.59, .52, -.405-sign*.115]), lift)
-        shin, foot = rest[side+"Leg"], rest[side+"Foot"]
+        shin, foot = offset(thigh_name, calf_name), offset(calf_name, foot_name)
         bend = knee-hip + hips @ [sign*.045, 0, .32]
         u, v = limb(hip, (np.linalg.norm(shin), np.linalg.norm(foot)), ankle, bend)
         thigh = aim(hips @ shin, u) @ hips
-        calf = aim(u, v) @ thigh
-        rotate(side+"UpLeg", hips.T @ thigh)
-        rotate(side+"Leg", thigh.T @ calf)
+        calf = aim(thigh @ foot, v) @ thigh
+        rotate(thigh_name, hips.T @ thigh)
+        rotate(calf_name, thigh.T @ calf)
         toe = point(183+leg, 184+leg)-point(157+leg, 163+leg)
-        rotate(side+"Foot", calf.T @ basis(np.cross(UP, toe), UP))
+        bind_toe = offset(foot_name, side+"Toe0")
+        foot_yaw = basis(np.cross(UP, toe), UP) @ basis(np.cross(UP, bind_toe), UP).T
+        rotate(foot_name, calf.T @ foot_yaw)
     return [root[2], -root[0]]
 
 
-def passenger_track(rig, t, r, samples, driver_pose):
-    swapped = [rig.names.index("Right"+name[4:] if name.startswith("Left") else
-                               "Left"+name[5:] if name.startswith("Right") else name)
-               for name in rig.names]
+def passenger_track(rig, indices, r, shift, samples, driver_pose):
+    swapped = [indices[name.replace("L_", "R_", 1) if "L_" in name else
+                       name.replace("R_", "L_", 1)] for name in rig.names]
     reflect = np.diag([-1, 1, 1])
     r = reflect @ r[:, swapped] @ reflect
-    rest = rig.rest[:, :3, 3]
-    # Keep the original bind lengths even where the rig is slightly asymmetric.
-    t = rest + (t-rest)[:, swapped] @ reflect
     samples = [dict(offset=[-s["offset"][0], s["offset"][1]], opening=s["opening"]) for s in samples]
 
     # Both takes settle in the same driving pose. Express it in the right
     # door's inward-facing frame before baking the slide across the cabin.
+    turn = np.diag([-1, 1, -1])
     seated = driver_pose.copy()
-    seated[0] = np.diag([-1, 1, -1]) @ seated[0]
-    q = usd.quaternions(np.concatenate((r, seated[None])))
+    seated[0] = turn @ seated[0]
+    rest_root = rig.rest[0, :3, 3]
+    seated_shift = turn @ (rest_root + shift[-1]) - rest_root
+    shift = shift @ reflect
+    t, q = rig.clip(np.concatenate((r, seated[None])), np.concatenate((shift, seated_shift[None])))
     passenger, driver = q[-2:]
     seat = np.array(samples[-1]["offset"])
     slide_t, slide_q = [], []
     for frame in range(1, 13):
         x = frame/12
         weight = x*x*(3-2*x)
-        slide = t[-1].copy()
+        slide = mix(t[-2], t[-1], weight)
         slide[0, 1] += .065*4*weight*(1-weight)/SCALE
         rotation = mix(passenger, driver, weight)
         slide_t.append(slide)
         slide_q.append(rotation / np.linalg.norm(rotation, axis=-1, keepdims=True))
         offset = mix(seat, seat*[-1, 1], weight)
         samples.append(dict(offset=np.round(offset, 4).tolist(), opening=0.0))
-    return np.concatenate((t, slide_t)), np.concatenate((q[:-1], slide_q)), samples
+    return np.concatenate((t[:-1], slide_t)), np.concatenate((q[:-1], slide_q)), samples
 
 
 def bake(rig, t, q, samples, out, suffix=""):
@@ -208,11 +194,8 @@ def bake(rig, t, q, samples, out, suffix=""):
     (out/("car-entry"+suffix+".json")).write_text(json.dumps(samples, separators=(",", ":"))+"\n")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("policequest", type=Path)
-    args = parser.parse_args()
-    models = args.policequest/"Resources/models"
+def cook(rig, policequest, out):
+    models = policequest/"Resources/models"
     actor = frames(models/"actors/cop1/tris.md2", "61b2d9f9bf3d93e46563694388121c4b52921ebb3a3504cb9491b0067470532c")
     car = frames(models/"cars/car1/tris.md2", "4822ab0c7b4d08405e321c50485ba2ce8aac706ee128915bfba407a57ae17fbc")
     # Fit the rotation of the moving vertices in plan view. Normalize to
@@ -228,11 +211,12 @@ def main():
     data = Path(__file__).resolve().parents[2]/"data"
     sedan = json.loads((data/"vehicles/harbor-panel-sedan.json").read_text())
     hinge = next(h for h in sedan["hinges"] if h["name"] == "frontLeft")
-    out = data/"people"
-    rig = PlayerRig.load(out)
-    t = np.tile(rig.rest[:, :3, 3], (len(actor), 1, 1))
+    out.mkdir(parents=True, exist_ok=True)
+    indices = {name: index for index, name in enumerate(rig.names)}
+    bind = {name: point * SCALE for name, point in rig.points.items()}
+    shift = np.zeros((len(actor), 3))
     r = np.tile(np.eye(3), (len(actor), len(rig.names), 1, 1))
-    right_t, right_r = t.copy(), r.copy()
+    right_r = r.copy()
     samples = []
     for i, fraction in enumerate(opening):
         angle = fraction * hinge["radians"]
@@ -243,15 +227,25 @@ def main():
         across = mix(-.045, .12, inside)
         handle = np.array([-z-along*np.cos(angle)+across*np.sin(angle), .898+.095*inside,
                            x+along*np.sin(angle)+across*np.cos(angle)])
-        position = pose(actor[i], i, handle, rig, r[i], t[i])
-        pose(actor[i], i, handle, rig, right_r[i], right_t[i], passenger=True)
+        position = pose(actor[i], i, handle, indices, bind, r[i], shift[i])
+        pose(actor[i], i, handle, indices, bind, right_r[i], shift[i], passenger=True)
         samples.append(dict(offset=np.round(position, 4).tolist(), opening=round(float(fraction), 4)))
     for rotations in (r, right_r):
         product = rotations @ rotations.swapaxes(-1, -2)
         np.testing.assert_allclose(product, np.broadcast_to(np.eye(3), rotations.shape), atol=1e-6)
-    right_t, right_q, right_samples = passenger_track(rig, right_t, right_r, samples, r[-1])
-    bake(rig, t, usd.quaternions(r), samples, out)
+    right_t, right_q, right_samples = passenger_track(rig, indices, right_r, shift, samples, r[-1])
+    t, q = rig.clip(r, shift)
+    bake(rig, t, q, samples, out)
     bake(rig, right_t, right_q, right_samples, out, "-right")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("policequest", type=Path)
+    parser.add_argument("--basemesh", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    cook(Rig(args.basemesh), args.policequest, args.output)
 
 
 if __name__ == "__main__":

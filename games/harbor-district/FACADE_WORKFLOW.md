@@ -1,7 +1,10 @@
 # Harbor District facade workflow
 
 1. Inspect the footprint, adjacent buildings and street in the [district plan](STREETS.md).
-   Keep side and rear walls blind unless they carry a surveyed retail frontage.
+   Fit side and rear window runs down to street level. Keep surveyed entrances
+   and fill the remaining spans with a course of windows. Use the door atlas
+   for a pedestrian entrance on returns without surveyed doors.
+   Keep blind walls and foundations in masonry.
    At a shared street corner, continue the same tenant onto the second face.
 2. Use [Elevation](../../plugins/city/tools/city/buildings/architecture.py) to classify usable runs,
    openings, arcades and room clearances. Keep these records in metres.

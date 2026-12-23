@@ -132,11 +132,12 @@ static SCNNode *CityLight(SCNNode *parent,SCNLightType type,uint32_t color,CGFlo
     sun.light.castsShadow = YES;
     sun.light.shadowMapSize = CGSizeMake(2048,2048);
     sun.light.shadowSampleCount = 8;
-    sun.light.shadowRadius = 3.5;
-    sun.light.shadowBias = 1.2;
-    sun.light.maximumShadowDistance = 110;
-    sun.light.orthographicScale = 72;
-    sun.light.shadowColor = LCCityPaint(0,.38);
+    // Reserve the near cascade for feet and wheels while keeping street shadows in view.
+    sun.light.shadowCascadeCount = 2;
+    sun.light.shadowCascadeSplittingFactor = .8;
+    sun.light.maximumShadowDistance = 84;
+    sun.light.shadowRadius = 1.1;
+    sun.light.shadowColor = LCCityPaint(0,.95);
     sun.eulerAngles = SCNVector3Make(-.84,-2.15,0);
     SCNNode *fill = CityLight(parent,SCNLightTypeDirectional,0xb2c2d6,320);
     fill.light.castsShadow = NO;

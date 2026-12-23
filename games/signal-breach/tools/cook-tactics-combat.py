@@ -16,7 +16,6 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 GAME = HERE.parent
 HARBOR = GAME.parent / "harbor-district"
-sys.path.insert(0, str(HARBOR / "tools/Characters"))
 import mixamo_format as usd
 
 AXES = np.array([[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]])
@@ -73,7 +72,7 @@ def main():
     for path in clips.values():
         if path.suffix.lower() != ".fbx" or not path.is_file():
             parser.error(f"Missing FBX: {path.name}")
-    reference = subprocess.check_output(["usdcat", HARBOR / "data/People/mixamo-idle-male.usdz"], text=True)
+    reference = subprocess.check_output(["usdcat", HARBOR / "tools/characters/mixamo/mixamo-idle-male.usdz"], text=True)
     paths = field(reference, "joints")
     bind = np.array(field(reference, "bindTransforms")).transpose(0, 2, 1)
     rest = np.array(field(reference, "restTransforms")).transpose(0, 2, 1)

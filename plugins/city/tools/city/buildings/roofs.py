@@ -50,6 +50,12 @@ def roof(poly,tags,storey):
         # as well as the outer ring to form a steep skirt under a cap.
         inset = span*.49 if shape in ('pyramidal','hipped') else min(span*.32,rise*.46)
         cap = poly.buffer(-inset,join_style='mitre')
+        # On L-shaped, stepped or chamfered lots a rectangular half-span
+        # overestimates the available roof depth. Reduce the setback until
+        # a real ridge/cap fits; don't silently turn the attic into wall.
+        while cap.is_empty and inset>.35:
+            inset *= .75
+            cap = poly.buffer(-inset,join_style='mitre')
         if cap.is_empty:
             return np.empty((0,3,3))
         lines = [cap.boundary]

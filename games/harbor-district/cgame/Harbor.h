@@ -210,15 +210,12 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) NSString *idle;
 @property(nonatomic, readonly) HMovement *walk;
 @property(nonatomic, readonly) HMovement *run;
-- (nullable HMovement *)movement:(NSString *)slot;
-- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate;
-@end
-
-@interface HMotionLibrary : NSObject
+@property(nonatomic, readonly) HMovement *civilianRun;
+- (nullable HMovement *)movement:(NSString *)slot player:(BOOL)player;
 @property(nonatomic, readonly) NSString *jump;
+- (NSString *)slotForGait:(HGait)gait player:(BOOL)player speed:(float)speed scale:(float)scale rate:(float *)rate;
 + (nullable instancetype)load:(NSURL *)directory error:(NSError **)error;
 + (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
-- (HMotionSet *)motions:(NSString *)appearance;
 @end
 
 // MARK: - Person
@@ -237,7 +234,6 @@ HGait HGaitForSpeed(HGait gait, float speed);
 - (void)update:(float)dt near:(HPerson *)player time:(float)time;
 - (float)jumpHeight;
 - (float)jumpProgress;
-- (float)swingExtension;
 - (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position;
 @end
 

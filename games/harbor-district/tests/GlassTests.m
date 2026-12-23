@@ -194,19 +194,32 @@ static void CheckGlass(void) {
     printf("PASS: range, frame, two panes, repeat, photo, jump, LODs, reload and car at (%g, %g)\n",site.near.x,site.near.y);
 }
 
-static void CheckBlindReturns(NSArray<LCRegionalBuilding *> *plans) {
+static void CheckSecondaryGroundFloors(NSArray<LCRegionalBuilding *> *plans) {
     BOOL checked = NO;
     for (LCRegionalBuilding *plan in plans) {
         for (LCBuildingWall *wall in plan.walls) {
             if (wall.streetFront || wall.front || !wall.runs.count) continue;
-            checked = YES;
-            HCheck(!LCStreetTiles(plan,wall).length);
-            LCWindowBay bay;
-            for (float x = .25f; x < wall.width; x += .5f) {
-                for (float y = wall.base + .25f; y < wall.top; y += .5f) {
-                    HCheck(!LCBuildingWallWindow(wall,(simd_float2){x,y},plan,&bay));
+            NSData *data = LCStreetTiles(plan,wall);
+            if (![wall hasBase:plan]) {
+                HCheck(!data.length);
+                continue;
+            }
+            const LCStreetTile *tiles = data.bytes;
+            BOOL door = NO, glass = NO;
+            for (NSUInteger i = 0; i < data.length/sizeof(*tiles); i++) {
+                LCStreetTile tile = tiles[i];
+                LCWindowBay hit;
+                if (tile.slot == LCMeshEntrance) {
+                    HCheck(!LCBuildingWallWindow(wall,LCFacadeRectCenter(tile.area),plan,&hit));
+                    door = YES;
+                } else {
+                    HCheck(tile.window.measured && LCBuildingWallWindow(wall,LCFacadeRectCenter(tile.window.rect),plan,&hit));
+                    HCheck([LCFacadeRectKey(hit.rect) isEqual:LCFacadeRectKey(tile.window.rect)]);
+                    glass = YES;
                 }
             }
+            HCheck(!door && glass); // No mapped entrance on this return.
+            checked = YES;
         }
     }
     HCheck(checked);
@@ -215,7 +228,7 @@ static void CheckBlindReturns(NSArray<LCRegionalBuilding *> *plans) {
 void HCheckInteriors(void) {
     CheckGlass();
     NSArray *plans = [HTestCity().architecture plansForKey:56 error:NULL];
-    CheckBlindReturns(plans);
+    CheckSecondaryGroundFloors(plans);
     for (LCBuildingDetail level = LCBuildingDetailFlat; level <= LCBuildingDetailClose; ++level) {
         LCMesh *upper = LCBuildingGenerateAtDetail(plans,level).upper;
         const float *v = upper.vertices.bytes;

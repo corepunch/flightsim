@@ -52,12 +52,6 @@ HGait HGaitForSpeed(HGait gait, float speed) {
     return self.jumpElapsed.floatValue / 0.9f;
 }
 
-- (float)swingExtension {
-    float age = self.swingAge.floatValue;
-    float t = age < HSwingContact ? age / HSwingContact : (HSwingDuration - age) / (HSwingDuration - HSwingContact);
-    return t * t * (3 - 2 * t);
-}
-
 - (void)startPatrol:(HPatrol *)path {
     self.patrol = path;
     self.yaw = HBearing(HVec(path.route[path.next]) - self.position);

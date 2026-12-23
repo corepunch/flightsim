@@ -62,9 +62,9 @@ static inline bool BreachFootstepAdvance(float *phase,float walkingSeconds,float
     return true;
 }
 
-static const float BreachZoomDefault=1.65f;
-static const float BreachZoomClosest=1.135f;
 static const float BreachZoomFarthest=1.815f;
+static const float BreachZoomClosest=BreachZoomFarthest*.5f;
+static const float BreachZoomDefault=BreachZoomFarthest*.75f;
 
 static inline float BreachZoomDistanceScale(float current,float pinchLog) {
     if (!isfinite(pinchLog)) return current;
@@ -76,6 +76,16 @@ static inline float BreachZoomDistanceScale(float current,float pinchLog) {
 static inline float BreachOrbitYaw(float yaw,float clockwiseRadians) {
     if (!isfinite(clockwiseRadians) || clockwiseRadians==0) return yaw;
     return remainderf(yaw+clockwiseRadians,6.283185307179586f);
+}
+
+// Keep the last view during hidden movement. Let a distant enemy come into
+// frame before playing even a stationary shot, then track its walking pace.
+typedef struct { int unit; bool wait; } BreachCameraFollow;
+static inline BreachCameraFollow BreachCameraSubject(int selected,const BreachTacticsEnemyAction *enemy,
+                                                     bool visible,float distance) {
+    if (!enemy) return (BreachCameraFollow){.unit=selected};
+    if (!visible) return (BreachCameraFollow){.unit=-1};
+    return (BreachCameraFollow){.unit=enemy->unit,.wait=distance>BreachTacticsCellMeters};
 }
 
 // Portrait selection keeps the marine centered. Board selection shows more of the route ahead.

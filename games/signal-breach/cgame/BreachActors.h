@@ -34,11 +34,11 @@ NS_INLINE SkeletalFrame BreachPoseAdvance(SkeletalFrame frame, BreachActorPose p
 // Local actor views consume the arena's position and animation cues each frame.
 @protocol BreachActorView <NSObject>
 @property(nonatomic, readonly) SCNNode *node;
+@property(nonatomic, readonly) BOOL keepsFallPose;
+// Present one confirmed hit. A fatal hit latches the death pose until reset.
+- (void)reactToHit:(BOOL)fatal;
 - (void)poseX:(float)x z:(float)z angle:(float)angle moving:(BOOL)moving attack:(BOOL)attack dt:(float)dt;
 @end
-
-// Configure the shared low-resolution finish for a skinned enemy mesh.
-void BreachPrepareEnemyArmor(SCNNode *armor);
 
 @interface BreachActor : NSObject <BreachActorView>
 @property(nonatomic, readonly) SCNNode *node;
@@ -46,8 +46,5 @@ void BreachPrepareEnemyArmor(SCNNode *armor);
 @property(nonatomic, readonly) SCNNode *groundRing;
 @property(nonatomic, readonly) BOOL rigged;
 @property(nonatomic, readonly) NSTimeInterval shotDuration, stepInterval;
-@property(nonatomic, readonly) BOOL keepsFallPose;
-// Present one confirmed hit. A fatal hit latches the death pose until reset.
-- (void)reactToHit:(BOOL)fatal;
 - (instancetype)initWithArt:(BreachActorArt *)art height:(float)height color:(uint32_t)color soldier:(BOOL)soldier;
 @end

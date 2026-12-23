@@ -17,7 +17,7 @@ from city.buildings.garages import Bay, garage_bays, open_walls
 from city.buildings.parcels import parcels
 from city.buildings.premises import Premises, premises, storefront
 from city.buildings.facades import DistrictBuildings
-from city.district import buildings, extend_pavement, frontages, furnish_paths, path_sidewalks, plant_lawns, streets, terrain
+from city.district import buildings, frontages, furnish_paths, path_sidewalks, plant_lawns, streets, terrain
 from city.output import world_props, write_props
 from city.play import Streets, start_car
 from city.traffic.parking import occupied_parking, parking
@@ -25,10 +25,11 @@ from city.traffic.rail import elevated_line, portals
 from city.streets.fixtures import alley_bins, bench_variant, inventory, shelters
 from city.streets.surfaces import finishes, paths
 from city.streets.driveways import driveway_ramps
+from city.streets.pavement import CORNER_RADIUS, round_corners
 from city.streets.wear import StreetSections
 from city.survey import Survey
 from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS, WALK_SLAB
-from city.terrain.mesh import GROUND_CONCRETE, LAWN, WALK, pavement, ramp_rise
+from city.terrain.mesh import GROUND_CONCRETE, LAWN, RAMP_WING, WALK, pavement, ramp_rise
 from city.traffic.routes import Lane, directions, walks, through_flows
 from city.traffic.signals import signals
 
@@ -103,68 +104,82 @@ class DistrictChecks(unittest.TestCase):
             self.assertAlmostEqual(tenant[0].distance(geo.Point(door)),.25)
             self.assertTrue(survey.footprints.geometries[0].contains(tenant[0]))
 
-    def test_pavement_meets_a_set_back_front(self):
-        road = geo.box(-40, -6, 40, 6)
-        walk = geo.union_all([geo.box(-40, 6, 40, 10), geo.box(-40, -10, 40, -6)])
-        north = geo.box(-8, 13, 12, 28)
-        south = geo.box(-8, -28, 12, -13)
-        tight = geo.box(16, 10, 24, 24)
-        park = geo.box(-28, 10, -18, 22)
-        behind = geo.box(-26, 16, -20, 30)
-        far = geo.box(26, 20, 36, 30)
-        paved = extend_pavement(walk, road, [park], [north, south, tight, behind, far])
-        self.assertTrue(paved.covers(walk))
-        self.assertTrue(paved.covers(geo.box(-8, 10, 12, 13)))
-        self.assertTrue(paved.covers(geo.box(-8, -13, 12, -10)))
-        self.assertEqual(paved.intersection(road).area, 0)
-        for block in (north, south, tight, behind, far):
-            self.assertEqual(paved.intersection(block.buffer(-0.01)).area, 0)
-        self.assertFalse(paved.covers(geo.Point(13, 20)))
-        self.assertFalse(paved.covers(geo.Point(20, 10.4)))
-        self.assertEqual(paved.intersection(park).area, 0)
-        self.assertFalse(paved.covers(geo.Point(-23, 12)))
-        self.assertFalse(paved.covers(geo.Point(30, 14)))
-        self.assertAlmostEqual(paved.difference(walk).area, 120)
-
-    def test_pavement_turns_with_both_storefronts(self):
-        road = geo.union_all([geo.box(-40,-6,40,6),geo.box(-6,-40,6,40)])
+    def test_row_fits_the_walk_and_turns_the_corner(self):
+        road = geo.union_all([geo.box(-60,-6,60,6),geo.box(-6,-60,6,60)])
         walk = road.buffer(4,join_style='mitre').difference(road)
-        shop = geo.box(13.5,11,30,30)
-        paved = extend_pavement(walk,road,[],[shop])
-        self.assertTrue(paved.covers(geo.box(10,10,13.5,11)))
-        self.assertEqual(paved.intersection(shop).area,0)
-        self.assertEqual(paved.intersection(road).area,0)
-        self.assertFalse(paved.covers(geo.Point(10.5,30.5)))
-        for part in geo.get_parts(paved):
-            for ring in part.interiors:
-                self.assertGreaterEqual(road.intersection(geo.Polygon(ring)).area, geo.Polygon(ring).area-.01)
-        edge = extend_pavement(geo.box(-500,6,-470,10),geo.box(-500,-6,-470,6),
-                               [],[geo.box(-500,11,-480,15)])
-        self.assertEqual(edge.bounds[0],-500)
+        wing = [[0,0],[1,0],[1,1],[.5,1],[.5,.5],[0,.5]]
+        row = dict(front=[[13,12],[33,12]],depth=20,lots=['wing'])
+        district = dict(gap=0,floors=[3,3],use='retail',rows=[row])
+        plan = dict(seed=5,forms={'wing':wing},districts={'market':district})
+        survey = Survey()
+        buildings(plan,survey,[],road,walk)
+        lot, = survey.footprints.geometries
+        self.assertTrue(lot.equals(geo.box(10,10,33,32)))
+        self.assertEqual(survey.main_doors,{(21.5,10)})
+        self.assertEqual(lot.intersection(walk).area,0)
+        self.assertEqual(lot.intersection(road).area,0)
+        # A detached row keeps its own setback and side yard.
+        row['gap'] = 4
+        detached, = [g for g,*_ in frontages(plan,road,walk)]
+        self.assertEqual(detached.bounds,(13,12,33,32))
+        self.assertFalse(detached.covers(geo.Point(14,30)))
 
-    def test_pavement_corner_has_no_cracks(self):
-        walk = geo.union_all([geo.box(0,0,40,4),geo.box(0,0,4,40)])
-        road = geo.box(-10,-10,0,0)
-        building = geo.box(8,8,24,24)
-        paved = extend_pavement(walk,road,[],[building])
-        self.assertTrue(paved.covers(geo.box(4,4,8,8)))
-        self.assertEqual(paved.intersection(building).area,0)
-        for part in geo.get_parts(paved):
-            self.assertEqual(len(part.interiors),0)
-        bevel = geo.Polygon(np.array([[.16,0],[.84,0],[1,.16],[1,1],[0,1],[0,.16]])*[20,18]+[10,12])
-        straight = extend_pavement(geo.box(0,6,40,10),geo.box(0,-6,40,6),[],[bevel])
-        for part in geo.get_parts(straight):
-            self.assertEqual(len(part.interiors),0)
+    def test_sloping_walk_meets_adjacent_lots_without_an_inner_curb(self):
+        axis = geo.LineString([(-50,-5),(20,2),(100,2)])
+        road = axis.buffer(6,join_style='mitre')
+        walk = axis.buffer(10,join_style='mitre').difference(road)
+        row = dict(front=[[0,15],[40,15]],depth=20,lots=['bar','bar'])
+        district = dict(gap=0,floors=[3,3],use='retail',rows=[row])
+        plan = dict(seed=5,forms={'bar':[[0,0],[1,0],[1,1],[0,1]]},districts={'market':district})
+        lots = [g for g,*_ in frontages(plan,road,walk)]
+        self.assertTrue(lots[0].touches(lots[1]))
+        strip = geo.box(0,6,40,35).difference(road)
+        self.assertLess(strip.difference(geo.union_all([walk,*lots])).area,1e-5)
+        for lot in lots:
+            self.assertLess(lot.intersection(walk).area,1e-5)
+            self.assertTrue(lot.disjoint(road))
+        self.assertEqual(len(parcels([(g,(12,0)) for g in lots])),2)
+
+    def test_row_preserves_rear_courts_and_distant_setbacks(self):
+        road = geo.box(-500,-6,60,6)
+        walk = geo.box(-500,6,60,10)
+        court = [[0,0],[1,0],[1,1],[.75,1],[.75,.4],[.25,.4],[.25,1],[0,1]]
+        row = dict(front=[[-500,13],[-480,13]],depth=20,lots=['court'])
+        district = dict(gap=0,floors=[3,3],use='apartments',rows=[row])
+        plan = dict(seed=1,forms={'court':court},districts={'row':district})
+        lot, = [g for g,*_ in frontages(plan,road,walk)]
+        self.assertEqual(lot.bounds,(-500,10,-480,33))
+        self.assertFalse(lot.covers(geo.Point(-490,30)))
+        row['front'] = [[0,20],[20,20]]
+        far, = [g for g,*_ in frontages(plan,road,walk)]
+        self.assertEqual(far.bounds,(0,20,20,40))
+
+    def test_street_fit_keeps_parks_and_the_opposite_block_clear(self):
+        road = geo.box(-60,-3,60,3)
+        walk = geo.union_all([geo.box(-60,3,60,5),geo.box(-60,-5,60,-3)])
+        rows = [dict(front=[[0,8],[20,8]],depth=20,lots=['bar']),
+                dict(front=[[20,-8],[0,-8]],depth=20,lots=['bar'])]
+        district = dict(gap=0,floors=[3,3],use='apartments',rows=rows)
+        plan = dict(seed=1,forms={'bar':[[0,0],[1,0],[1,1],[0,1]]},
+                    parks=[[0,5,20,7]],districts={'row':district})
+        survey = Survey()
+        buildings(plan,survey,[],road,walk)
+        yard,shop = survey.footprints.geometries
+        self.assertTrue(yard.equals(geo.box(0,8,20,28)))
+        self.assertTrue(shop.equals(geo.box(0,-28,20,-5)))
 
     def test_service_slots_stay_rare_on_a_touching_row(self):
         bar = [[0,0],[1,0],[1,1],[0,1]]
         opened = total = 0
+        street = geo.box(-10,-12,170,-6)
+        walk = geo.box(-10,-6,170,-2)
         for seed in range(40):
             row = dict(front=[[0,0],[160,0]],depth=20,lots=['bar']*8)
             plan = dict(seed=seed,forms={'bar':bar},
                         districts={'row':dict(gap=0,floors=[2,4],use='retail',rows=[row])})
             shapes, slots = [], []
-            for shape,*_,slot in frontages(plan):
+            for shape,*_,slot in frontages(plan,street,walk):
+                self.assertEqual(shape.bounds[1],-2)
                 shapes.append(shape)
                 slots.append(slot)
             self.assertEqual(len(shapes),8)
@@ -287,6 +302,39 @@ class DistrictChecks(unittest.TestCase):
         i,j = geo.STRtree(points).query(points,predicate='dwithin',distance=7.99)
         self.assertTrue(np.all(i==j))
         self.assertEqual(trees,grow()[1])
+
+    def test_curbs_follow_circular_corners_without_moving_the_building_line(self):
+        road = geo.union_all([geo.box(-50,-6,50,6),geo.box(-3,-50,3,50)])
+        block = road.buffer(4,join_style='mitre')
+        asphalt,walk = round_corners(road,block.difference(road),[])
+        self.assertTrue(asphalt.covers(road))
+        self.assertTrue(asphalt.union(walk).equals(block))
+        self.assertEqual(asphalt.intersection(walk).area,0)
+        for sx in (-1,1):
+            for sz in (-1,1):
+                corner = geo.box(3*sx,6*sz,(3+CORNER_RADIUS)*sx,(6+CORNER_RADIUS)*sz)
+                points = geo.get_coordinates(asphalt.boundary.intersection(corner))
+                self.assertGreater(len(points),4)
+                center = np.array([3+CORNER_RADIUS,6+CORNER_RADIUS])*[sx,sz]
+                np.testing.assert_allclose(np.linalg.norm(points-center,axis=1),CORNER_RADIUS)
+        self.assertTrue(walk.covers(geo.box(10,6,40,10)))
+
+    def test_rounded_corner_reserves_garage_and_crosswalk_flares(self):
+        road = geo.union_all([geo.box(-40,-6,40,6),geo.box(-3,0,3,40)])
+        walk = road.buffer(4,join_style='mitre').difference(road)
+        survey = Survey()
+        survey.ways.append((None,geo.LineString([(7,0),(7,10)]),dict(highway='service',width='4')))
+        survey.kerbs.append((geo.Point(-6,6),dict(kerb='lowered')))
+        ramps = driveway_ramps(road,walk,survey)
+        self.assertEqual(len(ramps),2)
+        asphalt,pavement = round_corners(road,walk,ramps)
+        np.testing.assert_allclose(sorted(driveway_ramps(asphalt,pavement,survey)),sorted(ramps),atol=1e-7)
+        for x,z,_,_,half in ramps:
+            width = half+RAMP_WING
+            self.assertTrue(pavement.covers(geo.box(x-width,z,x+width,z+2)))
+            self.assertTrue(asphalt.contains(geo.Point(np.sign(x)*3.1,6.1)))
+        bay = Bay(np.array([7,10]),np.array([0,1]),False)
+        self.assertTrue(bay.approach(road).equals(bay.approach(asphalt)))
 
     def test_roads_paths_and_stations(self):
         profile = dict(width=12,speed=40,lanes=2,sidewalks=[4,6])
@@ -415,10 +463,10 @@ class DistrictChecks(unittest.TestCase):
         cut = geo.union_all([bay.footprint() for bay in bays])
         a,b = np.array([0,5]),np.array([0,-5])
         walls,upper = open_walls([(a,b,-1,True)],[],24,cut)
-        self.assertEqual((len(walls),len(upper)),(3,2))
-        self.assertTrue(all(p[1]>q[1] for p,q,_,_ in walls+upper))
-        self.assertTrue(all(lo==Bay.lintel and hi==24 for _,_,lo,hi in upper))
-        self.assertAlmostEqual(sum(np.linalg.norm(p-q) for p,q,_,_ in walls),10-2*Bay.width,places=5)
+        self.assertEqual((len(walls),len(upper)),(5,0))
+        self.assertTrue(all(p[1]>q[1] for p,q,_,_ in walls))
+        self.assertEqual(sum(lo==Bay.lintel and exposed for _,_,lo,exposed in walls),2)
+        self.assertAlmostEqual(sum(np.linalg.norm(p-q) for p,q,lo,_ in walls if lo<Bay.lintel),10-2*Bay.width,places=5)
         self.assertFalse(cut.covers(geo.Point(-2,0)))
 
     def test_parking_node_and_lane_are_both_required(self):

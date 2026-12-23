@@ -58,8 +58,8 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
     return self;
 }
 
-- (float)supportHeight {
-    const simd_float3 down = simd_act(simd_inverse(_spin), -Up);
+- (float)supportHeightForSpin:(simd_quatf)spin {
+    const simd_float3 down = simd_act(simd_inverse(spin), -Up);
     const simd_float3 *points = _shellVertices.bytes;
     const NSUInteger count = _shellVertices.length / sizeof *points;
     float height = 0;
@@ -84,9 +84,15 @@ static NSData *ShellVertices(SCNGeometry *geometry) {
         _spin = simd_slerp(_spin, facing, 1 - expf(-dt * (attack ? 18 : 10)));
     }
     _lastPosition = at;
-    _supportHeight = [self supportHeight];
     [super poseX:x z:z angle:angle moving:moving attack:attack dt:dt];
-    self.body.simdOrientation = simd_mul(simd_inverse(facing), _spin);
+    const float fall = self.collapse;
+    const float roll = -.46f * self.recoil + 2.45f * fall + .3f * sinf(fall * (float)M_PI);
+    const simd_float3 axis = simd_normalize((simd_float3){1, 0, .35f});
+    const simd_quatf tumble = simd_quaternion(roll, axis);
+    const simd_quatf local = simd_mul(tumble, simd_mul(simd_inverse(facing), _spin));
+    // Include the reaction in the floor contact, but never feed it back into travel.
+    _supportHeight = [self supportHeightForSpin:local];
+    self.body.simdOrientation = local;
     self.body.simdPosition = Up * _supportHeight;
 }
 @end

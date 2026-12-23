@@ -92,9 +92,9 @@ static void SaveCastSheets(SCNRenderer *renderer, HWorld *world, NSURL *output, 
                 NSString *label = views[column];
                 if (hands) {
                     // Frame the near hand so the opposite thigh clears the profile.
-                    NSString *side = column == 1 ? @"Right" : @"Left";
-                    SCNNode *hand = Child(character, [side stringByAppendingString:@"Hand"]);
-                    SCNNode *knuckle = Child(character, [side stringByAppendingString:@"HandMiddle1"]);
+                    NSString *side = column == 1 ? @"R" : @"L";
+                    SCNNode *hand = Child(character, [side stringByAppendingString:@"_Hand"]);
+                    SCNNode *knuckle = Child(character, [side stringByAppendingString:@"_Finger"]);
                     center = knuckle.presentationNode.simdWorldPosition;
                     HCheck(simd_distance(hand.presentationNode.simdWorldPosition, center) < 0.12);
                     if (column == 1 || column == 2) label = [side stringByAppendingString:@" hand"];
@@ -134,7 +134,7 @@ static void CheckFootContact(id<MTLDevice> device) {
     camera.simdPosition = (simd_float3){0, 1, 4};
     [root addChildNode:camera];
     renderer.pointOfView = camera;
-    SCNNode *toe = Child(actor.skeleton, @"LeftToeBase"), *ankle = Child(actor.skeleton, @"LeftFoot");
+    SCNNode *toe = Child(actor.skeleton, @"L_Toe0"), *ankle = Child(actor.skeleton, @"L_Foot");
     const double tick = 1.0 / 60;
     double now = 0;
     float speeds[] = {1.1, 1.65, 4.5, 6.5};
@@ -168,9 +168,110 @@ static void CheckFootContact(id<MTLDevice> device) {
     }
 }
 
+// Compare with the bind pose in metres on the 1.88 m reference skeleton.
+// A high wrist in run_civi passes within 10 cm of a shorter actor's shoulder.
 static float ArmDrop(SCNNode *rig) {
-    return Child(rig, @"LeftArm").presentationNode.simdWorldPosition.y -
-        Child(rig, @"LeftHand").presentationNode.simdWorldPosition.y;
+    SCNNode *reference = rig.presentationNode;
+    float minimum = INFINITY;
+    for (NSString *side in @[@"L_", @"R_"]) {
+        SCNNode *shoulder = Child(rig, [side stringByAppendingString:@"UpperArm"]).presentationNode;
+        float y = [reference simdConvertPosition:shoulder.simdWorldPosition fromNode:nil].y;
+        for (NSString *joint in @[@"ForeArm", @"Hand"]) {
+            SCNNode *part = Child(rig, [side stringByAppendingString:joint]).presentationNode;
+            float drop = y - [reference simdConvertPosition:part.simdWorldPosition fromNode:nil].y;
+            minimum = fminf(minimum, drop);
+        }
+    }
+    return minimum;
+}
+
+static void SavePlayerMotion(SCNRenderer *renderer, HRenderer *view, HWorld *world, NSURL *output) {
+    world.npcs = @[];
+    HPerson *player = world.player;
+    player.position = (simd_float2){-120, 62};
+    double time = 0;
+    const struct { __unsafe_unretained NSString *name; float speed, yaw; } poses[] = {
+        {@"Idle", 0, M_PI}, {@"Side", 0, M_PI_2}, {@"Back", 0, 0},
+        {@"Walk", 1.3, M_PI + 0.4}, {@"Walk-Profile", 1.3, M_PI_2},
+        {@"Run", 4.5, M_PI + 0.9}, {@"Run-Back", 4.5, .25}
+    };
+    for (int i = 0; i < sizeof(poses)/sizeof(*poses); i++) @autoreleasepool {
+        player.yaw = poses[i].yaw;
+        player.speed = poses[i].speed;
+        player.gait = HGaitForSpeed(HGaitIdle, player.speed);
+        for (int frame = 0; frame < 18; frame++) {
+            [view updateWorld:world dt:1.0/60 viewport:CGSizeZero];
+            time += 1.0/60;
+            Frame(renderer, time, CGSizeMake(32,32));
+        }
+        SCNNode *root = Child(view.scene.rootNode, @"Harbor:character");
+        simd_float3 center = root.simdWorldPosition + (simd_float3){0,.91,0};
+        view.camera.simdPosition = center + (simd_float3){0,.12,3.55};
+        Look(view.camera, center);
+        view.camera.camera.fieldOfView = 34;
+        NSImage *image = Frame(renderer, time, CGSizeMake(600,800));
+        Write([NSBitmapImageRep imageRepWithData:image.TIFFRepresentation], output,
+              [NSString stringWithFormat:@"Player-%@.png", poses[i].name]);
+    }
+}
+
+static void SavePedestrians(SCNRenderer *renderer, HRenderer *view, HWorld *world, NSURL *output) {
+    NSArray *looks = @[@"street", @"woman", @"local", @"hoodie", @"cruz", @"drew", @"hank", @"vera", @"rico"];
+    NSMutableArray *people = [NSMutableArray array];
+    world.player.position = (simd_float2){-125, 62};
+    for (NSUInteger i = 0; i < looks.count; i++) {
+        simd_float2 position = {-120 + ((int)(i % 3) - 1) * 1.15f, 62};
+        [people addObject:[[HPerson alloc] initWithID:looks[i] position:position yaw:M_PI appearance:looks[i]]];
+    }
+    world.npcs = people;
+    simd_float3 center = {-120, [world.city bed:(simd_float2){-120, 62}] + .89f, 62};
+    view.camera.simdPosition = center + (simd_float3){0,.26,4.27};
+    Look(view.camera, center);
+    view.camera.camera.fieldOfView = 34;
+    simd_float4x4 pose = view.camera.simdTransform;
+    const int width = 1260, height = 780, label = 38;
+    double time = 0;
+    for (NSString *state in @[@"Idle", @"Walk", @"Run"]) @autoreleasepool {
+        for (HPerson *person in people) {
+            person.speed = [state isEqual:@"Idle"] ? 0 : [state isEqual:@"Walk"] ? 1.3 : 4.5;
+            person.gait = HGaitForSpeed(HGaitIdle, person.speed);
+            person.yaw = M_PI + (person.speed ? .75 : 0);
+        }
+        for (int frame = 0; frame < 18; frame++) {
+            [view updateWorld:world dt:1.0/60 viewport:CGSizeMake(width,height) cameraPose:&pose];
+            [renderer updateAtTime:(time += 1.0/60)];
+        }
+        NSBitmapImageRep *sheet = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:width pixelsHigh:3*(height+label) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:sheet];
+        for (int row = 0; row < 3; row++) {
+            for (NSUInteger i = 0; i < looks.count; i++) {
+                SCNNode *root = Child(view.scene.rootNode, [@"Harbor:pedestrian:" stringByAppendingString:looks[i]]);
+                Child(root, @"Harbor:character").hidden = i / 3 != row;
+                HCheck(!root.hidden);
+            }
+            NSImage *image = Frame(renderer, time, CGSizeMake(width,height));
+            for (int col = 0; col < 3; col++) {
+                NSString *look = looks[row*3+col];
+                SCNNode *root = Child(view.scene.rootNode, [@"Harbor:pedestrian:" stringByAppendingString:look]);
+                SCNNode *rig = Child(root, @"Armature");
+                NSString *key = [@"Harbor:locomotion:" stringByAppendingString:state.lowercaseString];
+                NSCAssert([rig.animationKeys containsObject:key], @"Missing %@ on %@", state, look);
+                if ([state isEqual:@"Idle"]) NSCAssert(ArmDrop(rig) > .1, @"Unposed arms on %@", look);
+            }
+            [NSGraphicsContext saveGraphicsState];
+            NSGraphicsContext.currentContext = context;
+            CGFloat y = (2-row)*(height+label);
+            [image drawInRect:NSMakeRect(0,y+label,width,height)];
+            [[NSColor colorWithCalibratedWhite:.1 alpha:1] setFill];
+            NSRectFill(NSMakeRect(0,y,width,label));
+            for (int col = 0; col < 3; col++)
+                Caption([looks[row*3+col] capitalizedString], NSMakePoint((col+.5)*width/3-26,y+6), 21);
+            [NSGraphicsContext restoreGraphicsState];
+        }
+        Write(sheet, output, [NSString stringWithFormat:@"Pedestrians-%@.png", state]);
+    }
 }
 
 int main(int argc, const char *argv[]) {
@@ -185,10 +286,19 @@ int main(int argc, const char *argv[]) {
         renderer.pointOfView = view.camera;
         NSURL *output = [NSURL fileURLWithPath:argc > 1 ? @(argv[1]) : @"/tmp" isDirectory:YES];
         world.cars = @[];
+        if (argc > 2 && !strcmp(argv[2], "--cast")) {
+            SavePedestrians(renderer, view, world, output);
+            return 0;
+        }
+        if (argc > 2 && !strcmp(argv[2], "--player")) {
+            SavePlayerMotion(renderer, view, world, output);
+            CheckFootContact(device);
+            return 0;
+        }
         world.npcs = @[
             [[HPerson alloc] initWithID:@"street-review" position:(simd_float2){-121.7, 62.4} yaw:M_PI appearance:@"street"],
             [[HPerson alloc] initWithID:@"woman-review" position:(simd_float2){-118.3, 61.7} yaw:M_PI - 0.18 appearance:@"woman"],
-            [[HPerson alloc] initWithID:@"local-review" position:(simd_float2){441, 61.3} yaw:M_PI + 0.22 appearance:@"local"]
+            [[HPerson alloc] initWithID:@"local-review" position:(simd_float2){-116.5, 61.3} yaw:M_PI + 0.22 appearance:@"local"]
         ];
         HPerson *street = world.npcs[0], *woman = world.npcs[1], *player = world.player;
         street.speed = 1.55;
@@ -210,17 +320,9 @@ int main(int argc, const char *argv[]) {
             SCNNode *rig = [node childNodeWithName:@"Armature" recursively:YES];
             if (rig) [rigs addObject:rig];
         }];
-        NSCAssert(rigs.count == 4, @"The original Harbor mesh must load for every actor");
+        NSCAssert(rigs.count == 4, @"Every actor must load a wardrobe rig");
         HCheck([NSSet setWithArray:rigs].count == 4);
-        for (SCNNode *rig in rigs) {
-            SCNNode *joint = nil;
-            for (NSString *name in @[@"LeftFoot", @"LeftUpLeg", @"Hips"]) {
-                joint = [rig childNodeWithName:name recursively:YES];
-                if (joint) break;
-            }
-            NSCAssert(joint, @"Missing animated joint");
-            [joints addObject:joint];
-        }
+        for (SCNNode *rig in rigs) [joints addObject:Child(rig, @"L_Foot")];
         CGSize size = CGSizeMake(1360, 768);
         Frame(renderer, 0, size);
         [view updateWorld:world dt:0.21 viewport:CGSizeZero];
@@ -278,13 +380,13 @@ int main(int argc, const char *argv[]) {
         woman.speed = 0;
         world.cameraYaw = player.yaw;
         [view updateWorld:world dt:0.2 viewport:CGSizeZero];
-        Verify(playerRig, @"walk", 37);
-        Verify(rigs[1], @"walk", 37);
-        Verify(womanRig, @"idle", 300);
-        Verify(rigs[3], @"idle", 133);
+        Verify(playerRig, @"walk", 34);
+        Verify(rigs[1], @"walk", 34);
+        Verify(womanRig, @"idle", 45);
+        Verify(rigs[3], @"idle", 45);
         double settled = startTime + sample * tick + 0.2;
         Frame(renderer, settled, size);
-        SCNNode *idleHand = Child(womanRig, @"LeftHand");
+        SCNNode *idleHand = Child(womanRig, @"L_Hand");
         simd_float3 initialHand = idleHand.presentationNode.simdWorldPosition;
         void (^save)(double, NSString *) = ^(double time, NSString *filename) {
             NSImage *image = Frame(renderer, time, size);
@@ -294,7 +396,7 @@ int main(int argc, const char *argv[]) {
         save(settled + 0.3, @"Harbor-Third-Person.png");
         closeup(67.8);
         save(settled + 0.6, @"Harbor-Pedestrian-Cast.png");
-        NSCAssert(simd_distance(initialHand, idleHand.presentationNode.simdWorldPosition) > 0.001, @"Female idle is frozen");
+        NSCAssert(simd_distance(initialHand, idleHand.presentationNode.simdWorldPosition) > 0.001, @"Wardrobe idle is frozen");
         closeup(55.9);
         save(settled + 0.9, @"Harbor-Pedestrian-Cast-Back.png");
 
@@ -318,7 +420,8 @@ int main(int argc, const char *argv[]) {
         for (HPerson *npc in world.npcs) npc.speed = 0;
         street.speed = 4.5;
         const simd_float2 sites[] = {{-120, 62}, {-120, 36}};
-        const float ranges[] = {3, 80, 40, 3};
+        // Outside the 64 m visibility limit, but inside the 80 m view cache.
+        const float ranges[] = {3, 72, 40, 3};
         for (int i = 0; i < 2; i++) {
             player.position = sites[i];
             for (int j = 0; j < 4; j++) {
@@ -346,22 +449,23 @@ int main(int argc, const char *argv[]) {
         simd_float4 forward = reactionRoot.simdTransform.columns[2];
         NSCAssert(fabsf(HShortAngle(HBearing((simd_float2){-forward.x, -forward.z}) - facingYaw)) < 0.5,
                   @"A reacting pedestrian did not turn toward the player");
-        Verify(rigs[1], @"idle", 133);
-        player.position = (simd_float2){500, 500};
+        Verify(rigs[1], @"idle", 45);
+        // Move the camera out of sight without evicting the actor from the population.
+        simd_float4x4 distant = view.camera.simdTransform;
+        distant.columns[3].xz = street.position + (simd_float2){72, 0};
         for (int i = 0; i < 45; i++) {
             [world tick:(HarborInput){0} dt:1.0 / 30 aspect:16.0 / 9];
-            [view updateWorld:world dt:1.0 / 30 viewport:CGSizeZero];
+            [view updateWorld:world dt:1.0 / 30 viewport:CGSizeZero cameraPose:&distant];
+            HCheck(reactionRoot.parentNode && reactionRoot.hidden);
         }
         NSCAssert(street.reaction == HReactionNone, @"A culled reaction did not expire in the simulation");
-        NSCAssert(reactionRoot.hidden, @"The reaction actor should be culled at this distance");
-        player.position = reactionSite;
         [view updateWorld:world dt:0.2 viewport:CGSizeZero];
         NSCAssert(!reactionRoot.hidden, @"The reacted pedestrian did not become visible again");
         forward = reactionRoot.simdTransform.columns[2];
         NSCAssert(fabsf(HShortAngle(HBearing((simd_float2){-forward.x, -forward.z}) - street.yaw)) < 0.03,
                   @"The visual turn did not reset after reaction expiry and culling");
-        Verify(rigs[1], @"idle", 133);
-        puts("PASS: male run and female idle play, pause and resume along Central Avenue.");
+        Verify(rigs[1], @"idle", 45);
+        puts("PASS: run and idle play, pause and resume along Central Avenue.");
         puts("PASS: pedestrians face the player during reactions, keep the authored idle take and reset after culled expiry.");
         CheckFootContact(device);
     }

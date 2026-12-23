@@ -14,7 +14,7 @@ from cold_return_tactics import COMMON_ARMOR, CORPORAL_ARMOR, ARMOR_LIBRARY
 from enemy_mesh import ATLAS_SIZE, EnemyMesh, Island, Layout, add, cross, dot, rigid, scale, smooth_shell_sides, stage, sub, unit
 
 GAME = Path(__file__).resolve().parents[1]
-HARBOR = GAME.parent / "harbor-district/data/People"
+HARBOR = GAME.parent / "harbor-district/tools/characters/mixamo"
 
 
 def attribute(text, key):

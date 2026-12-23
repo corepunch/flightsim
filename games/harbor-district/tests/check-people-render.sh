@@ -7,4 +7,4 @@ base="games/harbor-district"
 out="${1:-$dir}"
 mkdir -p "$out"
 bash "$base/tests/build-review.sh" "$dir" PeopleReview
-"$dir/review" "$out"
+"$dir/review" "$out" "${@:2}"

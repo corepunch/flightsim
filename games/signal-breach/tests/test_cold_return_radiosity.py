@@ -1,4 +1,5 @@
 """Small transfer fixtures for the real offline solver, no game compile/launch."""
+from base64 import b64decode
 import hashlib
 from pathlib import Path
 import tempfile
@@ -11,9 +12,52 @@ GAME=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/"tools"))
 import cold_return_radiosity as gi
 import cold_return
+from cold_return_props import VERTEX, shadow_meshes
 
 
 class ColdReturnRadiosity(unittest.TestCase):
+    def test_contact_light_respects_nearby_geometry(self):
+        point=(0,0,0)
+        up=(0,1,0)
+        shelf=gi.Visibility([((-.5,.1,-.5),(.5,.2,.5))])
+        high_shelf=gi.Visibility([((-.5,.7,-.5),(.5,.8,.5))])
+        self.assertAlmostEqual(gi.contact_light(point,up,gi.Visibility([])),gi.AMBIENT)
+        self.assertLess(gi.contact_light(point,up,shelf),gi.AMBIENT*.3)
+        self.assertAlmostEqual(gi.contact_light(point,up,high_shelf),gi.AMBIENT)
+
+    def test_wheel_casts_a_shadow_but_light_travels_between_spokes(self):
+        valve={"props":[{"solid":0,"model":"valve","turns":0,"base":0,"top":.848}],
+               "solids":[[-.835,0,-.52,.835,.848,.52]]}
+        scene=gi.Visibility([],meshes=shadow_meshes(valve))
+        for x,z,open_gap in ((.41,0,False),(.25,0,False),(.23,.135,True)):
+            self.assertEqual(scene.clear((x,.60,z),(x,2,z)),open_gap)
+            self.assertEqual(scene.clear((x,2,z),(x,.60,z)),open_gap)
+            self.assertTrue(scene.clear((x,1,z),(x,2,z)))
+
+    def test_reflected_deck_color_is_baked_into_the_vertex_stream(self):
+        level={"art":[["plate","box",-2,-.25,-2,2,0,2]],
+               "props":[{"solid":0,"model":"freight","turns":0,"base":.12,"top":.9}],
+               "solids":[[-.94,0,-.58,.94,.9,.58]],"emitters":[],"liveOnly":[],
+               "spots":[[0,3,1,0,0,0,0xffffff,1800,7]]}
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)
+            def sample(albedo):
+                Image.new("RGB",(8,8),albedo).save(out/"plate.png")
+                bake=gi.bake(level,out,{"plate":"plate.png"})
+                self.assertEqual(len(bake["charts"]),1)
+                return list(VERTEX.iter_unpack(b64decode(level["propMeshes"][0]["vertices"])))
+            dark=sample((0,0,0))
+            red=sample((240,0,0))
+            self.assertEqual(len(dark),len(red))
+            self.assertTrue(any(r[-3]>d[-3]+.001 for d,r in zip(dark,red)))
+            for d,r in zip(dark,red):
+                self.assertEqual(d[:8],r[:8])
+                # Highlight compression can scale both other channels down
+                # together when red becomes the brightest channel.
+                self.assertAlmostEqual(d[-2]*r[-1],d[-1]*r[-2],places=7)
+                if max(r[-3:])<.32:
+                    self.assertEqual(d[-2:],r[-2:])
+
     def test_work_lights_leave_room_for_local_colour_between_pools(self):
         level=cold_return.load()
         lamps=[e for e in level["emitters"] if e["material"]=="andromeda-lamp/work"]

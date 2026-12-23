@@ -652,7 +652,7 @@ enum {
 @end
 
 @interface LCBuildingOpening : NSObject
-@property(nonatomic, readonly) float left, right;
+@property(nonatomic, readonly) float left, right, sill;
 @property(nonatomic, readonly) NSInteger layout;
 @end
 
@@ -704,7 +704,7 @@ enum {
 - (nullable instancetype)initWithReader:(LCMeshReader *)reader;
 @property(nonatomic, readonly, nullable) LCBuildingRoof *roofDetails;
 @property(nonatomic, readonly, nullable) LCBuildingFacade *facade;
-@property(nonatomic, readonly) float bottom, top, street, streetHeight, storey;
+@property(nonatomic, readonly) float bottom, top, street, streetHeight, storey, parapetHeight;
 @property(nonatomic, readonly) NSInteger seed, floors, wear, stripe;
 @property(nonatomic, readonly) LCBuildingStyle style;
 @property(nonatomic, readonly) LCBuildingUse use;
@@ -906,7 +906,13 @@ void LCSubtractOpening(LCElevation e, LCFacadeCut cut, LCFacadeRect *remaining, 
 @property(nonatomic, readonly) NSInteger slot;
 @property(nonatomic, readonly) float sourceAspect;
 @end
-typedef struct { NSInteger slot; LCFacadeRect area; LCWindowBay window; LCPlateSign marquee; } LCStreetTile;
+typedef struct {
+    NSInteger slot;
+    LCFacadeRect area;
+    LCWindowBay window;
+    LCPlateSign marquee;
+    vector_float2 uvOrigin, uvSize;
+} LCStreetTile;
 NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade);
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade);
 float LCStreetProjection(LCRegionalBuilding *plan, LCBuildingWall *wall);

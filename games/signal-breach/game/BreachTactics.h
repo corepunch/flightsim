@@ -9,7 +9,7 @@
 enum {
     BreachTacticsMaxWidth = 64, BreachTacticsMaxHeight = 64, BreachTacticsMaxLevels = 2,
     BreachTacticsMaxPath = BreachTacticsMaxWidth * BreachTacticsMaxHeight * BreachTacticsMaxLevels,
-    BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16, BreachTacticsMaxAP = 6, BreachTacticsAttackCost = 2,
+    BreachTacticsMaxUnits = 16, BreachTacticsMaxDestinations = 16, BreachTacticsMaxAP = 4, BreachTacticsAttackCost = 2,
     BreachTacticsMaxHP = 5, BreachTacticsEnemyAP = 4,
 };
 

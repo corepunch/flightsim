@@ -5,7 +5,7 @@ Any marine can cross a checkpoint. Pass the gates in order and finish
 a move on the extraction lift. The iPhone game runs in portrait.
 
 In **Cold Return**, lead the squad from the airlock across the reactor
-bridge to the lift, past twelve Sentries.
+bridge to the lift, past twelve venom-spitting Sentry beetles.
 
 - Select a marine on the board or tap its portrait on the left to pan
   smoothly to it. Tap the same portrait again to recenter after panning.
@@ -14,24 +14,24 @@ bridge to the lift, past twelve Sentries.
   marine faces while stationary.
   Short arcs show which way other units face. Marines have blue-grey
   arcs and enemies have muted red arcs.
-  Each marine starts a turn with six action points. A step costs one point
+  Each marine starts a turn with four action points. A step costs one point
   in any of eight directions. Both sides of a diagonal must be clear.
 - The squad shares vision. Unexplored areas are dark. Places you've seen
-  turn dim blue when nobody can see them. Robots disappear into the fog,
+  turn dim blue when nobody can see them. Beetles disappear into the fog,
   but your next objective stays marked.
 - Tap a destination to preview the route. Numbers show the points left
   after moving. The cyan pointer shows the planned facing at the destination.
   Hold until the eight-way dial opens. Release to keep the highlighted
   direction or drag to a different segment and release when it turns gold.
-- Tap a robot to preview a shot, then tap it again or choose **Fire**.
+- Tap a beetle to preview a shot, then tap it again or choose **Fire**.
   You can also hold and release on a target. A shot costs two points.
   Both sides can shoot as far as they can see. Check the hit percentage
   before firing a long shot.
 - Stand next to low cover on the side away from the shooter to halve
-  incoming damage. Tall cabinets block sight. Robots start advancing
+  incoming damage. Tall cabinets block sight. Beetles start advancing
   when they can reach a firing position in two turns.
 - Drag to pan, pinch to zoom and twist to orbit. Choose **End turn** at bottom right to
-  let the robots act and refresh the squad’s points.
+  let the swarm act and refresh the squad’s points.
 
 ## iPhone development update
 
@@ -74,4 +74,4 @@ python3 -B games/signal-breach/tools/andromeda_wip.py --simulator "$UDID"
 
 See [tactical orders](ARCHITECTURE.md#tactical-orders) for the rules and
 checks, [squad armor](models/TACTICS-SOLDIER.md) for marine animation and
-the [robot lineup](models/README.md#robot-lineup) for enemy rigs.
+the [enemy lineup](models/README.md#enemy-lineup) for enemy rigs.

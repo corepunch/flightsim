@@ -5,8 +5,8 @@
 typedef NS_ENUM(int, ImpactSprite) {
     ImpactFlash,
     ImpactSpark,
-    ImpactFlame,
-    ImpactSmoke,
+    ImpactSpore,
+    ImpactMist,
     ImpactSpriteCount
 };
 
@@ -70,15 +70,14 @@ static simd_float4 SpritePixel(ImpactSprite kind, float x, float y) {
     const float ridges = Noise(7.5f * x + 3, 7.5f * y + 5);
     const float grain = Noise(18 * x + 1, 19 * y + 12);
     const float density = 1 - distance + .88f * (coarse - .5f) + .32f * (ridges - .5f);
-    if (kind == ImpactFlame) {
-        const float heat = Smooth((density + .19f * grain - .2f) / .86f);
-        const float filaments = .65f + .35f * Smooth(2 * ridges);
-        return (simd_float4){1, .15f + .81f * heat, .014f + .79f * heat * heat,
-                             edge * filaments * Smooth(density / .62f)};
+    if (kind == ImpactSpore) {
+        const float flecks = Smooth((grain + .22f * ridges - .43f) / .4f);
+        const float opacity = edge * Smooth((density - .02f) / .6f);
+        return (.36f + .34f * coarse + .13f * flecks) * (simd_float4){.62f, 1, .43f, opacity};
     }
 
     const float light = .12f + .25f * coarse + .11f * ridges + .05f * grain;
-    return (simd_float4){.81f * light, .87f * light, .93f * light,
+    return (simd_float4){.36f * light, .48f * light, .32f * light,
                          edge * (.45f + .55f * ridges) * Smooth((density - .06f) / .63f)};
 }
 
@@ -91,7 +90,7 @@ static SCNPlane *CreateSprite(ImpactSprite kind) {
 
     SCNMaterial *material = [SCNMaterial material];
     material.lightingModelName = SCNLightingModelConstant;
-    material.blendMode = kind == ImpactSmoke ? SCNBlendModeAlpha : SCNBlendModeAdd;
+    material.blendMode = kind == ImpactMist ? SCNBlendModeAlpha : SCNBlendModeAdd;
     material.writesToDepthBuffer = NO;
     material.doubleSided = YES;
     if (canvas) {
@@ -154,15 +153,16 @@ static SCNNode *Spark(void) {
 }
 
 static SCNNode *Fragment(int index) {
-    SCNBox *shard = [SCNBox boxWithWidth:1 height:.4f length:.68f chamferRadius:.08f];
+    SCNCone *shard = [SCNCone coneWithTopRadius:0 bottomRadius:.39f height:1];
+    shard.radialSegmentCount = 3;
     SCNMaterial *material = [SCNMaterial material];
     material.lightingModelName = SCNLightingModelConstant;
-    material.diffuse.contents = [SKColor colorWithRed:.19 green:.135 blue:.095 alpha:1];
+    material.diffuse.contents = [SKColor colorWithRed:.42 green:.09 blue:.08 alpha:1];
     if (index % 2 == 0) {
         SCNMaterial *edge = [SCNMaterial material];
         edge.lightingModelName = SCNLightingModelConstant;
-        edge.diffuse.contents = [SKColor colorWithRed:.68 green:.37 blue:.155 alpha:1];
-        shard.materials = @[material, edge, material, material, edge, material];
+        edge.diffuse.contents = [SKColor colorWithRed:.96 green:.48 blue:.12 alpha:1];
+        shard.materials = @[material, edge, edge];
     } else {
         shard.firstMaterial = material;
     }
@@ -178,11 +178,11 @@ static void SetBillboard(SCNNode *node, float size, float opacity, float angle) 
     node.opacity = opacity;
 }
 
-enum { MaxSparks = 16, FlameCount = 8, SmokeCount = 7, FragmentCount = 7 };
+enum { MaxSparks = 16, SporeCount = 8, MistCount = 7, FragmentCount = 7 };
 
 @implementation BreachImpact {
-    SCNNode *_flash, *_sparks[MaxSparks], *_flames[FlameCount], *_smoke[SmokeCount], *_fragments[FragmentCount];
-    ImpactParticle _sparkMotion[MaxSparks], _flameMotion[FlameCount], _smokeMotion[SmokeCount], _fragmentMotion[FragmentCount];
+    SCNNode *_flash, *_sparks[MaxSparks], *_spores[SporeCount], *_mist[MistCount], *_fragments[FragmentCount];
+    ImpactParticle _sparkMotion[MaxSparks], _sporeMotion[SporeCount], _mistMotion[MistCount], _fragmentMotion[FragmentCount];
     simd_float3 _normal;
     float _elapsed;
     int _sparkCount;
@@ -191,7 +191,7 @@ enum { MaxSparks = 16, FlameCount = 8, SmokeCount = 7, FragmentCount = 7 };
 
 - (instancetype)initWithNormal:(simd_float3)normal explosion:(BOOL)explosion {
     if (!(self = [super init])) return nil;
-    self.name = explosion ? @"Robot destruction" : @"Impact sparks";
+    self.name = explosion ? @"Insect destruction" : @"Impact sparks";
     self.castsShadow = NO;
     _explosion = explosion;
     _normal = simd_length_squared(normal) > 1e-6f ? simd_normalize(normal) : ImpactUp;
@@ -218,25 +218,25 @@ enum { MaxSparks = 16, FlameCount = 8, SmokeCount = 7, FragmentCount = 7 };
     }
 
     if (explosion) {
-        for (int i = 0; i < FlameCount; i++) {
+        for (int i = 0; i < SporeCount; i++) {
             const uint32_t seed = i * 29u + 43u;
-            const float angle = 2 * (float)M_PI * (i + .6f * Sample(seed)) / FlameCount;
+            const float angle = 2 * (float)M_PI * (i + .6f * Sample(seed)) / SporeCount;
             const simd_float3 outward = cosf(angle) * right + sinf(angle) * up;
-            _flameMotion[i] = (ImpactParticle){
-                .velocity = .4f * _normal + (.55f + Sample(seed + 1)) * outward + .35f * ImpactUp,
+            _sporeMotion[i] = (ImpactParticle){
+                .velocity = .24f * _normal + (.55f + Sample(seed + 1)) * outward + .35f * ImpactUp,
                 .delay = .055f * Sample(seed + 2),
                 .life = .29f + .21f * Sample(seed + 3),
                 .size = .48f + .45f * Sample(seed + 4),
                 .angle = angle,
                 .spin = 3 * Sample(seed + 5) - 1.5f
             };
-            _flames[i] = Billboard(ImpactFlame, 14);
-            [self addChildNode:_flames[i]];
+            _spores[i] = Billboard(ImpactSpore, 14);
+            [self addChildNode:_spores[i]];
         }
-        for (int i = 0; i < SmokeCount; i++) {
+        for (int i = 0; i < MistCount; i++) {
             const uint32_t seed = i * 31u + 103u;
-            const float angle = 2 * (float)M_PI * (i + Sample(seed)) / SmokeCount;
-            _smokeMotion[i] = (ImpactParticle){
+            const float angle = 2 * (float)M_PI * (i + Sample(seed)) / MistCount;
+            _mistMotion[i] = (ImpactParticle){
                 .velocity = (.3f + .35f * Sample(seed + 1)) * _normal
                             + .65f * cosf(angle) * right + (.65f + .22f * sinf(angle)) * ImpactUp,
                 .delay = .048f + .14f * Sample(seed + 2),
@@ -245,15 +245,15 @@ enum { MaxSparks = 16, FlameCount = 8, SmokeCount = 7, FragmentCount = 7 };
                 .angle = angle,
                 .spin = 2 * Sample(seed + 5) - 1
             };
-            _smoke[i] = Billboard(ImpactSmoke, 13);
-            [self addChildNode:_smoke[i]];
+            _mist[i] = Billboard(ImpactMist, 13);
+            [self addChildNode:_mist[i]];
         }
         for (int i = 0; i < FragmentCount; i++) {
             const uint32_t seed = i * 37u + 223u;
             const float angle = 2 * (float)M_PI * (i + .7f * Sample(seed)) / FragmentCount;
             const simd_float3 outward = cosf(angle) * right + sinf(angle) * up;
             _fragmentMotion[i] = (ImpactParticle){
-                .velocity = .7f * _normal + (1.4f + Sample(seed + 1)) * outward + 2.2f * ImpactUp,
+                .velocity = .7f * _normal + (1.8f + Sample(seed + 1)) * outward + 2.2f * ImpactUp,
                 .life = .48f + .22f * Sample(seed + 2),
                 .size = .075f + .09f * Sample(seed + 3),
                 .angle = angle,
@@ -301,28 +301,28 @@ enum { MaxSparks = 16, FlameCount = 8, SmokeCount = 7, FragmentCount = 7 };
 
     if (!_explosion) return YES;
 
-    for (int i = 0; i < FlameCount; i++) {
-        SCNNode *flame = _flames[i];
-        const ImpactParticle motion = _flameMotion[i];
+    for (int i = 0; i < SporeCount; i++) {
+        SCNNode *spore = _spores[i];
+        const ImpactParticle motion = _sporeMotion[i];
         const float time = _elapsed - motion.delay;
-        flame.hidden = time < 0 || time >= motion.life;
-        if (flame.hidden) continue;
+        spore.hidden = time < 0 || time >= motion.life;
+        if (spore.hidden) continue;
         const float age = time / motion.life;
-        flame.simdPosition = .14f * _normal + time * motion.velocity + .65f * time * time * ImpactUp;
+        spore.simdPosition = .14f * _normal + time * motion.velocity + .65f * time * time * ImpactUp;
         const float opacity = Smooth(time / .064f) * (1 - Smooth((age - .24f) / .76f));
-        SetBillboard(flame, motion.size * (.56f + 1.08f * Smooth(age)), .86f * opacity,
+        SetBillboard(spore, motion.size * (.56f + 1.08f * Smooth(age)), .86f * opacity,
                      motion.angle + time * motion.spin);
     }
-    for (int i = 0; i < SmokeCount; i++) {
-        SCNNode *smoke = _smoke[i];
-        const ImpactParticle motion = _smokeMotion[i];
+    for (int i = 0; i < MistCount; i++) {
+        SCNNode *mist = _mist[i];
+        const ImpactParticle motion = _mistMotion[i];
         const float time = _elapsed - motion.delay;
-        smoke.hidden = time < 0 || time >= motion.life;
-        if (smoke.hidden) continue;
+        mist.hidden = time < 0 || time >= motion.life;
+        if (mist.hidden) continue;
         const float age = time / motion.life;
-        smoke.simdPosition = .2f * _normal + time * motion.velocity + .3f * time * time * ImpactUp;
+        mist.simdPosition = .2f * _normal + time * motion.velocity + .3f * time * time * ImpactUp;
         const float opacity = Smooth(time / .15f) * (1 - Smooth((age - .39f) / .61f));
-        SetBillboard(smoke, motion.size * (.62f + age), .77f * opacity, motion.angle + time * motion.spin);
+        SetBillboard(mist, motion.size * (.62f + age), .77f * opacity, motion.angle + time * motion.spin);
     }
     for (int i = 0; i < FragmentCount; i++) {
         SCNNode *fragment = _fragments[i];

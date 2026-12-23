@@ -14,17 +14,16 @@ from prop_plant import dewar, turbine
 from prop_salvage import cradle, tug
 from prop_terminal import terminal, workstation
 from prop_valve import valve
-from prop_landmarks import accelerator, siphon
-from prop_wreck import wreck
+from prop_landmarks import accelerator, press, substation
 
 MODELS={f.__name__:f for f in (console, freight, winch, dewar, turbine, cradle, tug,
-                               terminal, workstation, valve, accelerator, siphon, wreck)}
+                               terminal, workstation, valve, accelerator, press, substation)}
 PAINT={
     "rubber":0x303036, "iron":0x49505A, "steel":0x87959A, "silver":0xD6E4E2,
     "ivory":0xF5E8CC, "ochre":0xF2A832, "orange":0xEB6229, "red":0xBA3020,
     "petrol":0x315466, "teal":0x379F9C, "glass":0x133543, "black":0x141C26,
     "cyan":0x50F9FF, "amber":0xFF9414, "white":0xFFF9E5, "stripe":0xFFC34C, "vent":0x849098,
-    "scope":0x67FFDF, "oxblood":0x961935, "scarlet":0xF23443, "coral":0xFF7662,
+    "scope":0x67FFDF, "slate":0x73868E, "oxide":0x98492F, "brass":0x977044,
 }
 LENSES={"cyan","amber","white","scope"}
 VERTEX=struct.Struct("<11f")  # position, normal, UV, linear RGB
@@ -96,8 +95,19 @@ def paint_atlas(path):
             pen.rectangle((4,4,123,123),outline=149,width=2)
             pen.rectangle((6,6,121,121),outline=255,width=2)
             if k==0:
-                for x in (11,116):
-                    for y in (11,116):
+                # Grime at joints, shallow pressed seams and pitting. Keep
+                # broad variation so some weathering survives mip filtering.
+                grain=Image.new("L",(12,12))
+                grain.putdata([rng.randrange(159,248) for _ in range(144)])
+                tile.paste(grain.resize((112,112),Image.Resampling.BICUBIC),(8,8))
+                for edge in (8,119):
+                    pen.line((edge,8,edge,119),94,2)
+                    pen.line((8,edge,119,edge),94,2)
+                for _ in range(38):
+                    x,y=rng.randint(10,117),rng.randint(10,117)
+                    pen.line((x,y,min(119,x+rng.randint(1,9)),y-1),rng.choice((98,240)),1)
+                for x in (13,114):
+                    for y in (13,114):
                         pen.ellipse((x-2,y-2,x+2,y+2),94)
                         pen.point((x-1,y-1),255)
             for _ in range(150):
@@ -111,7 +121,7 @@ def paint_atlas(path):
 
 def finish_uv(material,coords):
     # Reuse a complete detail tile on each facet, including tapered loft caps.
-    smooth=LENSES|{"glass","black","scarlet","oxblood","coral"}
+    smooth=LENSES|{"glass","black"}
     tile=1 if material=="stripe" else 2 if material=="vent" else 3 if material in smooth else 0
     u,v=zip(*coords)
     du,dv=max(u)-min(u),max(v)-min(v)
@@ -179,13 +189,49 @@ def placed_faces(level,prop):
         yield material,vertices,normal,uv
 
 
-def occluders(level):
-    # Inset coarse hulls cast contact shadows on the deck without allocating charts.
+def shadow_meshes(level):
+    """Same triangle fan as the render stream, including gaps in each model."""
     for prop in level.get("props",()):
-        a,z,b,Z=footprint(level,prop)
-        x,t=.13*(b-a),.13*(Z-z)
-        height=prop["top"]-prop["base"]
-        yield ((a+x,prop["base"],z+t),(b-x,prop["base"]+.84*height,Z-t))
+        yield [(points[0],points[i-1],points[i])
+               for _,points,_,_ in placed_faces(level,prop) for i in range(2,len(points))]
+
+
+def lighting_faces(points,uv):
+    """Split broad faces for interpolated vertex light. Keep the original UVs."""
+    spans=[max(axis)-min(axis) for axis in zip(*points)]
+    k=spans.index(max(spans))
+    if spans[k]<=.50:
+        yield points,uv
+        return
+    cut=min(p[k] for p in points)+spans[k]*.5
+    halves=[([],[]),([],[])]
+    for i,b in enumerate(points):
+        a=points[i-1]
+        da,db=a[k]-cut,b[k]-cut
+        if da*db<0 and min(abs(da),abs(db))>1e-7:
+            t=da/(da-db)
+            p=tuple(x+t*(y-x) for x,y in zip(a,b))
+            st=tuple(x+t*(y-x) for x,y in zip(uv[i-1],uv[i]))
+            for vertices,coords in halves:
+                vertices.append(p)
+                coords.append(st)
+        for side in (-1,1):
+            if side*db>=-1e-7:
+                vertices,coords=halves[side>0]
+                vertices.append(b)
+                coords.append(uv[i])
+    for vertices,coords in halves:
+        yield from lighting_faces(vertices,coords)
+
+
+def matte_color(paint,light):
+    # Compress bright lamps before interpolation, preserving their hue.
+    rgb=tuple(c*l for c,l in zip(paint,light))
+    peak=max(rgb)
+    if peak<=.32: return rgb
+    shoulder=.42
+    mapped=.32+shoulder*(1-math.exp(-((peak-.32)/shoulder)))
+    return tuple(c*mapped/peak for c in rgb)
 
 
 def bake_props(level,irradiance,srgb_linear):
@@ -196,18 +242,21 @@ def bake_props(level,irradiance,srgb_linear):
         # Batch by bay so distant switchbacks can be culled together.
         vertices,indices=batches[math.floor((a+b+30)/60),math.floor((z+Z)/32)]
         for material,points,normal,uv in placed_faces(level,prop):
-            first=len(vertices)//VERTEX.size
-            for point,st in zip(points,uv):
-                paint=paints[material]
-                if material in LENSES:
-                    rgb=[c*1.6 for c in paint]
-                else:
-                    direct=irradiance(point,normal)
-                    height=(point[1]-prop["base"])/(prop["top"]-prop["base"])
-                    fill=(.33+.14*normal[1]+.07*normal[2])*(.55+.45*height)
-                    rgb=[c*(fill+min(1.25,d)) for c,d in zip(paint,direct)]
-                vertices.extend(VERTEX.pack(*point,*normal,*st,*rgb))
-            for i in range(2,len(points)):
-                indices.extend(TRIANGLE.pack(first,first+i-1,first+i))
+            paint=paints[material]
+            shared={}
+            faces=[(points,uv)] if material in LENSES else lighting_faces(points,uv)
+            for polygon,coords in faces:
+                fan=[]
+                for point,st in zip(polygon,coords):
+                    if point not in shared:
+                        if material in LENSES:
+                            rgb=[c*1.6 for c in paint]
+                        else:
+                            rgb=matte_color(paint,irradiance(point,normal))
+                        shared[point]=len(vertices)//VERTEX.size
+                        vertices.extend(VERTEX.pack(*point,*normal,*st,*rgb))
+                    fan.append(shared[point])
+                for i in range(2,len(fan)):
+                    indices.extend(TRIANGLE.pack(fan[0],fan[i-1],fan[i]))
     level["propMeshes"]=[{"vertices":b64encode(v).decode(),"indices":b64encode(i).decode()}
                          for v,i in batches.values()]

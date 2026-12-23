@@ -2,6 +2,8 @@
 #import "Skeletal.h"
 #import <SpriteKit/SpriteKit.h>
 
+enum { ShadowCategory = 1 << 8 };
+
 // Project the posed vertices in world space. Keep the node's own transform
 // invertible so SceneKit can skin the mesh and animate its parent normally.
 static NSString *const ShadowVertex =
@@ -19,7 +21,7 @@ static void AttachSilhouettes(SCNNode *source, SCNNode *marker, SCNMaterial *mat
     shadow.geometry.materials = @[material];
     shadow.name = @"Deck silhouette";
     shadow.castsShadow = NO;
-    shadow.renderingOrder = 1;
+    shadow.categoryBitMask = ShadowCategory;
     [source addChildNode:shadow];
 }
 
@@ -27,13 +29,42 @@ static void AttachSilhouettes(SCNNode *source, SCNNode *marker, SCNMaterial *mat
     SCNMaterial *_material;
 }
 
-- (instancetype)initWithActor:(SCNNode *)actor excluding:(SCNNode *)marker enemy:(BOOL)enemy {
+// Keep the scene depth so the shadow only reaches visible deck pixels.
+// Test against zero, then increment only on a depth pass. All actors and
+// both triangle windings share that one stencil for the entire frame.
++ (SCNTechnique *)deckTechnique {
+    NSDictionary *outputs = @{@"color": @"COLOR", @"depth": @"deckDepth"};
+    NSDictionary *scene = @{
+        @"draw": @"DRAW_SCENE", @"excludeCategoryMask": @(ShadowCategory), @"outputs": outputs,
+        @"colorStates": @{@"clear": @YES, @"clearColor": @"sceneBackground"},
+        @"depthStates": @{@"clear": @YES},
+    };
+    NSDictionary *coverage = @{
+        @"function": @"equal", @"referenceValue": @0, @"readMask": @1, @"writeMask": @1,
+        @"pass": @"increment", @"fail": @"keep", @"depthFail": @"keep",
+    };
+    NSDictionary *shadows = @{
+        @"draw": @"DRAW_SCENE", @"includeCategoryMask": @(ShadowCategory), @"outputs": outputs,
+        @"colorStates": @{@"clear": @NO},
+        @"depthStates": @{@"clear": @NO, @"enableRead": @YES, @"enableWrite": @NO},
+        @"stencilStates": @{
+            @"clear": @YES, @"enable": @YES,
+            @"behavior": coverage, @"backFaceBehavior": coverage,
+        },
+    };
+    return [SCNTechnique techniqueWithDictionary:@{
+        @"sequence": @[@"scene", @"shadows"],
+        @"passes": @{@"scene": scene, @"shadows": shadows},
+        @"targets": @{@"deckDepth": @{@"type": @"depth", @"format": @"depth32Float_stencil8"}},
+    }];
+}
+
+- (instancetype)initWithActor:(SCNNode *)actor excluding:(SCNNode *)marker {
     if ((self = [super init])) {
         _material = [SCNMaterial material];
         _material.lightingModelName = SCNLightingModelConstant;
         _material.diffuse.contents = [SKColor blackColor];
-        _material.transparency = enemy ? .86 : .68;
-        _material.transparencyMode = SCNTransparencyModeSingleLayer;
+        _material.transparency = .75;
         _material.doubleSided = YES;
         _material.writesToDepthBuffer = NO;
         _material.shaderModifiers = @{SCNShaderModifierEntryPointGeometry: ShadowVertex};

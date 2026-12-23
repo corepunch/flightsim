@@ -1,8 +1,0 @@
-idle-male: Adobe Mixamo, Catwalk Idle 01 (catalog: Male Standing Idle 01); exact shared bind skeleton; no retargeting
-idle-player: Adobe Mixamo, Catwalk Idle 01, derived from idle-male with 12 degrees of outward upper-arm rotation; exact shared bind skeleton; no retargeting
-walk: Adobe Mixamo, Unarmed Walk Forward; exact shared bind skeleton; no retargeting
-idle-female: Adobe Mixamo, Idle (catalog: Female Idle); exact shared bind skeleton; no retargeting
-walk-male: Adobe Mixamo, Walking (catalog: Male Standard Walk); exact shared bind skeleton; no retargeting
-run-male: Adobe Mixamo, Standard Run (catalog: Standard Running); exact shared bind skeleton; no retargeting
-run-female: Adobe Mixamo, Jogging (female-styled take, woman only); exact shared bind skeleton; no retargeting
-jump: Adobe Mixamo, Unarmed Jump (X Bot, trimmed one-shot); exact shared bind skeleton; no retargeting

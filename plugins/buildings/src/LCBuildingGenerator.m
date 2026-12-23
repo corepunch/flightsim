@@ -67,7 +67,7 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
             if (!run.count) {
                 LCFacadePanel(e, run.left, run.right, [e.plan floorBase:floor], [e.plan floorBase:NSMaxRange(range)], 0);
             } else {
-                LCMeshBatch *batch = front ? e.upper : e.street;
+                LCMeshBatch *batch = floor == 0 ? e.street : e.upper;
                 for (LCPhotoTile *tile in LCPhotoElevationTiles(e.plan, run, range)) {
                     LCPlateSurface(e, LCPhotoElevationPlate(tile, e.detail), tile.area, batch);
                 }
@@ -96,16 +96,6 @@ static void LCElevationBuild(LCElevation e) {
     }
     if (plan.use == LCBuildingUseGarage) {
         LCParkingBays(e);
-        return;
-    }
-    if (!wall.streetFront) {
-        if (wall.front && [wall hasBase:plan]) {
-            LCGroundFront(e);
-            LCFacadePanel(e, 0, width, [plan floorBase:1], wall.top, 0);
-        } else {
-            LCFacadePanel(e, 0, width, wall.base, wall.top, 0);
-            LCStreetArt(e);
-        }
         return;
     }
     if (!wall.runs.count) {

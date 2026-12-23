@@ -1,33 +1,22 @@
 {
-  "male": {
-    "idle": "idle-male",
-    "walk": {
-      "take": "walk-male",
-      "strides": 1,
-      "leftStance": 0.449501,
-      "metresPerSecond": 1.087918
-    },
-    "run": {
-      "take": "run-male",
-      "strides": 1,
-      "leftStance": 0.39692,
-      "metresPerSecond": 4.416632
-    }
+  "idle": "idle",
+  "jump": "jump",
+  "walk": {
+    "take": "walk",
+    "strides": 1,
+    "leftStance": 0.062474,
+    "metresPerSecond": 1.548203
   },
-  "female": {
-    "idle": "idle-female",
-    "walk": {
-      "take": "walk",
-      "strides": 1,
-      "leftStance": 0.471491,
-      "metresPerSecond": 1.017221
-    },
-    "run": {
-      "take": "run-female",
-      "strides": 3,
-      "leftStance": 0.110481,
-      "metresPerSecond": 1.976662
-    }
+  "run": {
+    "take": "run",
+    "strides": 1,
+    "leftStance": 0.081055,
+    "metresPerSecond": 5.193715
   },
-  "jump": "jump"
+  "run-civi": {
+    "take": "run-civi",
+    "strides": 1,
+    "leftStance": 0.155416,
+    "metresPerSecond": 4.408089
+  }
 }

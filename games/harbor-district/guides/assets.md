@@ -5,4 +5,4 @@
 - Use the [San Andreas reference](../../../plugins/city/tools/props/SAN_ANDREAS_PROPS.md) for object density, variety and polygon budgets. Create original art and layouts. Keep reference game files out of the project.
 - Follow the [Scener guide](../../../plugins/city/tools/props/STREET_PROPS.md#start-a-new-model) for props and furniture. Use reusable prefabs, cheaper distant models, shared tiles at 160 texels per metre, compact printed details and vertex AO. Check placement and collision. Limit procedural finishes to this kit.
 - Bake each LOD with the full assembly and opaque floor. Check contact shadows under beams and canopies. Keep geometry shadows for cars and characters. No blob shadows.
-- Follow the [character checklist](../CHARACTERS.md#modeling-checklist). [Paint faces on the UV layout](../art/character-portraits/README.md). Use registered garment views and script-based cooking. No Blender.
+- Follow the [character checklist](../CHARACTERS.md#modeling-checklist). Use the basemesh wardrobe and shared character cooker. Keep one atlas per model and the native 38-joint wardrobe bind pose. No Blender.

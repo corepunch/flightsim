@@ -247,7 +247,7 @@ static const NSInteger FirstParkingStyle = 2;
         if (car.damage) _damage[car.identifier] = @(car.damage);
         [_fleet removeObjectAtIndex:i];
     }
-    NSArray *cast = @[@"street",@"local",@"street",@"woman",@"local",@"street",@"woman"];
+    NSArray *cast = @[@"street",@"local",@"hoodie",@"woman",@"rico",@"street",@"woman",@"cruz",@"drew",@"hank",@"vera"];
     for (NSInteger i = 0; i < _city.walkCount; i++) {
         NSArray *points = [_city walkPoints:i];
         id<HSignal> cycle = [_city crossing:i];

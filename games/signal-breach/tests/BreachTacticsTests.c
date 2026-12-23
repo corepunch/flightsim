@@ -30,7 +30,7 @@ static const BreachTacticsMap Fixture = {
            "          "
            "          ",
     .starts={
-        {{4,8,0},5,6,false}, {{3,8,0},5,6,false}, {{6,8,0},5,6,false},
+        {{4,8,0},5,BreachTacticsMaxAP,false}, {{3,8,0},5,BreachTacticsMaxAP,false}, {{6,8,0},5,BreachTacticsMaxAP,false},
         {{6,6,0},3,0,true}, {{2,2,1},3,0,true}, {{7,2,1},3,0,true},
     },
     .unitCount=6,.exit={4,0,1},
@@ -78,13 +78,11 @@ static void PathAndAP(void) {
     assert(count==expected && count>1);
     assert(BreachTacticsReachable(&game,0,reachable,remaining,1)==1);
     assert(BreachTacticsReachable(&game,3,reachable,remaining,Cells)==0);
-    assert(BreachTacticsAPAfterMove(&game,0,destination)==2);
-    assert(game.units[0].ap==6 && Manhattan(game.units[0].cell,destination)>0);
-    game.units[0].ap=steps;
     assert(BreachTacticsAPAfterMove(&game,0,destination)==0);
+    assert(game.units[0].ap==BreachTacticsMaxAP && Manhattan(game.units[0].cell,destination)>0);
     game.units[0].ap=steps-1;
     assert(BreachTacticsAPAfterMove(&game,0,destination)==-1);
-    game.units[0].ap=6;
+    game.units[0].ap=BreachTacticsMaxAP;
     assert(BreachTacticsAPAfterMove(&game,0,game.units[0].cell)==-1);
     assert(BreachTacticsAPAfterMove(&game,0,(BreachTacticsCell){5,8,0})==-1);
     BreachTacticsCell prev=game.units[0].cell;
@@ -95,9 +93,9 @@ static void PathAndAP(void) {
     }
     assert(Manhattan(prev,destination)==0);
     assert(BreachTacticsMove(&game,0,destination));
-    assert(game.units[0].ap==2 && game.units[1].ap==BreachTacticsMaxAP);
+    assert(game.units[0].ap==0 && game.units[1].ap==BreachTacticsMaxAP);
     assert(!BreachTacticsMove(&game,0,(BreachTacticsCell){4,7,0}));
-    assert(Manhattan(game.units[0].cell,destination)==0 && game.units[0].ap==2);
+    assert(Manhattan(game.units[0].cell,destination)==0 && game.units[0].ap==0);
 }
 
 static void DiagonalMovement(void) {
@@ -168,7 +166,7 @@ static void DiagonalMovement(void) {
 static void OpenGap(void) {
     const BreachTacticsMap map = {
         .width=4, .height=1, .levels=1, .tiles=".~.E", .exit={3,0,0},
-        .starts={{{0,0,0},5,6,false}, {{2,0,0},3,0,true}}, .unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false}, {{2,0,0},3,0,true}}, .unitCount=2,
     };
     BreachTactics game;
     assert(BreachTacticsInit(&game,&map));
@@ -231,7 +229,7 @@ static void TurnsAndEndStates(void) {
 static void ProtectCorporal(void) {
     BreachTacticsMap map={
         .width=6,.height=1,.levels=1,.tiles=".....E",
-        .starts={{{0,0,0},5,6,false},{{1,0,0},1,6,false},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{1,0,0},1,BreachTacticsMaxAP,false},
                  {{2,0,0},3,0,true},{{3,0,0},3,0,true}},
         .unitCount=4,.corporal=1,.exit={5,0,0},.requireExtraction=true,
     };
@@ -279,8 +277,11 @@ static void FloorsAndElevator(void) {
     assert(BreachTacticsPath(&game,0,(BreachTacticsCell){4,4,0},NULL)==-1);
     assert(BreachTacticsPath(&game,0,game.exit,NULL)==-1); // Not within this turn.
     BreachTacticsCell path[BreachTacticsMaxPath];
-    assert(BreachTacticsPath(&game,0,arrival,path)==5);
-    assert(Manhattan(path[2],lower)==0 && Manhattan(path[3],upper)==0 && Manhattan(path[4],arrival)==0);
+    assert(BreachTacticsPath(&game,0,arrival,path)==-1); // Five steps exceed one turn.
+    assert(BreachTacticsMove(&game,0,(BreachTacticsCell){4,6,0}));
+    game.units[0].ap=BreachTacticsMaxAP;
+    assert(BreachTacticsPath(&game,0,arrival,path)==3);
+    assert(Manhattan(path[0],lower)==0 && Manhattan(path[1],upper)==0 && Manhattan(path[2],arrival)==0);
     assert(BreachTacticsMove(&game,0,arrival) && game.units[0].ap==1);
     assert(game.units[0].cell.level==1 && game.status==BreachTacticsPlaying);
     assert(BreachTacticsMove(&game,0,upper) && game.units[0].ap==0);
@@ -367,6 +368,42 @@ static void EnemyApproach(void) {
     assert(events[0].pathCount==BreachTacticsEnemyAP && events[0].target==-1);
 }
 
+static void EnemyReposition(void) {
+    uint8_t edges[7]={0}, sight[7]={0};
+    BreachTacticsMap map={
+        .width=7,.height=1,.levels=1,.tiles="......E",.exit={6,0,0},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{5,0,0},3,0,true}},.unitCount=2,
+        .edgeMask=edges,.sightMask=sight,
+    };
+    BreachTactics game;
+    BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
+    assert(BreachTacticsInit(&game,&map));
+    game.shotSeed=1500; // 81 rolls above the initial 70% chance but below 90% after moving.
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].target==0 && events[0].damage==2 && events[0].pathCount==2);
+    assert(events[0].path[0].x==4 && events[0].path[1].x==3 && game.units[1].cell.x==3);
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].pathCount==1 && game.units[1].cell.x==2 && events[0].damage==2);
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].pathCount==0 && events[0].target==0); // Already guaranteed to hit.
+
+    // A movement barrier does not block this shot. Stay put and fire.
+    edges[5]=1u<<GridWest;
+    assert(BreachTacticsInit(&game,&map));
+    game.shotSeed=1500;
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].pathCount==0 && events[0].target==0 && events[0].damage==0);
+
+    // Sidestep the marine's low cover to deal full damage.
+    map=(BreachTacticsMap){
+        .width=4,.height=2,.levels=1,.tiles=".C.E....",.exit={3,0,0},
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{2,1,0},3,0,true}},.unitCount=2,
+    };
+    assert(BreachTacticsInit(&game,&map));
+    assert(BreachTacticsResolveTurn(&game,events)==1);
+    assert(events[0].pathCount==2 && game.units[1].cell.x==0 && events[0].damage==2);
+}
+
 static void EnemyPresentationEvents(void) {
     BreachTactics game;
     assert(BreachTacticsInit(&game,&Fixture));
@@ -433,7 +470,7 @@ static void ImportedEdgeContracts(void) {
                "...E"
                "....",
         .edgeMask=move,.sightMask=shot,
-        .starts={{{0,1,0},5,6,false},{{2,1,0},2,0,true}},
+        .starts={{{0,1,0},5,BreachTacticsMaxAP,false},{{2,1,0},2,0,true}},
         .unitCount=2,.exit={3,1,0},.requireExtraction=true,
     };
     BreachTactics game;
@@ -453,6 +490,8 @@ static void ImportedEdgeContracts(void) {
     assert(!BreachTacticsHasSight(&map,from,next));
     move[W]=0;
     assert(BreachTacticsAttack(&game,0,1) && game.status==BreachTacticsPlaying); // Must reach exit.
+    assert(!BreachTacticsMove(&game,0,game.exit));
+    BreachTacticsResolveTurn(&game,NULL);
     assert(BreachTacticsMove(&game,0,game.exit) && game.status==BreachTacticsWon);
 
     map.width=BreachTacticsMaxWidth+1;
@@ -471,7 +510,7 @@ static void OrderedDestinations(void) {
     BreachTacticsMap map={
         .width=8,.height=2,.levels=1,.tiles="        "
                                             "..E.....",
-        .starts={{{0,1,0},5,6,false},{{7,1,0},2,0,true}},
+        .starts={{{0,1,0},5,BreachTacticsMaxAP,false},{{7,1,0},2,0,true}},
         .unitCount=2,.exit={2,1,0},
         .destinations={{5,1,0},{4,1,0},{2,1,0}},.destinationCount=3,
     };
@@ -481,12 +520,14 @@ static void OrderedDestinations(void) {
     assert(Manhattan(BreachTacticsDestination(&game),map.destinations[0])==0);
     assert(BreachTacticsMove(&game,0,game.exit));
     assert(game.destinationIndex==0 && game.status==BreachTacticsPlaying); // Premature extraction.
-    assert(BreachTacticsMove(&game,0,beyond));
+    game.units[0].ap=BreachTacticsMaxAP;
+    assert(BreachTacticsMove(&game,0,map.destinations[0]));
     assert(game.destinationIndex==1 && game.status==BreachTacticsPlaying); // x=4 crossed out of order.
     assert(Manhattan(BreachTacticsDestination(&game),map.destinations[1])==0);
     game.units[0].ap=BreachTacticsMaxAP;
     assert(BreachTacticsMove(&game,0,beforeExit)); // Cross x=4 and the exit; do not extract until landing.
     assert(game.destinationIndex==2 && game.status==BreachTacticsPlaying);
+    game.units[0].ap=BreachTacticsMaxAP;
     assert(BreachTacticsMove(&game,0,game.exit));
     assert(game.destinationIndex==3 && game.status==BreachTacticsWon);
 
@@ -503,6 +544,7 @@ static void OrderedDestinations(void) {
     // One move can complete multiple intermediate waypoints when passed in order.
     map.destinations[0]=(BreachTacticsCell){3,1,0};
     assert(BreachTacticsInit(&game,&map));
+    game.units[0].cell=game.exit;
     assert(BreachTacticsMove(&game,0,beyond));
     assert(game.destinationIndex==2 && game.status==BreachTacticsPlaying);
 
@@ -518,6 +560,24 @@ static void OrderedDestinations(void) {
 }
 
 static void Gestures(void) {
+    // Follow the current action through movement, firing and projectile flight.
+    const int selected=2;
+    BreachTacticsEnemyAction enemy={.unit=4,.target=0,.pathCount=2};
+    BreachCameraFollow follow=BreachCameraSubject(selected,&enemy,true,12);
+    assert(follow.unit==4 && follow.wait);
+    follow=BreachCameraSubject(selected,&enemy,true,1);
+    assert(follow.unit==4 && !follow.wait);
+    enemy.target=-1;
+    follow=BreachCameraSubject(selected,&enemy,true,0);
+    assert(follow.unit==4 && !follow.wait);
+    enemy=(BreachTacticsEnemyAction){.unit=5,.target=selected};
+    follow=BreachCameraSubject(selected,&enemy,false,12);
+    assert(follow.unit==-1 && !follow.wait);
+    follow=BreachCameraSubject(selected,&enemy,true,12);
+    assert(follow.unit==5 && follow.wait);
+    follow=BreachCameraSubject(selected,NULL,false,12);
+    assert(follow.unit==selected && !follow.wait);
+
     // A follow update after the portrait tap must not pull the camera off the marine.
     for (int z=-12;z<=12;z+=6) {
         assert(BreachCameraFollowZ(z,true)==z);
@@ -551,14 +611,14 @@ static void Gestures(void) {
     assert(BreachFacingFromDrag(-40,100,100,0,0,100,BreachFacingSouthWest)==BreachFacingSouthWest);
     assert(BreachFacingFromDrag(5,-3,xx,xy,zx,zy,BreachFacingEast)==BreachFacingNone);
     assert(BreachFacingFromDrag(27,-20,xx,xy,2*xx,2*xy,BreachFacingNone)==BreachFacingNone);
-    assert(BreachZoomDefault==1.65f);
+    assert(fabsf(BreachZoomDefault-1.36125f)<.00001f);
     float closer=BreachZoomDistanceScale(BreachZoomDefault,logf(1.25f));
-    assert(fabsf(closer-1.32f)<.00001f);
+    assert(fabsf(closer-1.089f)<.00001f);
     assert(fabsf(BreachZoomDistanceScale(closer,-logf(1.25f))-BreachZoomDefault)<.00001f);
     float nearest=BreachZoomDistanceScale(BreachZoomDefault,.9f);
     float farthest=BreachZoomDistanceScale(BreachZoomDefault,-.9f);
-    assert(fabsf(nearest-(1.65f+.62f)*.5f)<.00001f);
-    assert(fabsf(farthest-BreachZoomDefault*1.10f)<.00001f);
+    assert(fabsf(nearest-.9075f)<.00001f);
+    assert(farthest==1.815f);
     assert(BreachZoomDistanceScale(nearest,.1f)==nearest);
     assert(BreachZoomDistanceScale(farthest,-.1f)==farthest);
     assert(BreachZoomDistanceScale(BreachZoomDefault,NAN)==BreachZoomDefault);
@@ -586,7 +646,7 @@ static void Footsteps(void) {
 static void ShotOutcomes(void) {
     const BreachTacticsMap map={
         .width=6,.height=2,.levels=1,.tiles="......E.....",.exit={0,1,0},
-        .starts={{{0,0,0},5,6,false},{{5,0,0},3,0,true}},.unitCount=2,
+        .starts={{{0,0,0},5,BreachTacticsMaxAP,false},{{5,0,0},3,0,true}},.unitCount=2,
     };
     BreachTactics initial;
     assert(BreachTacticsInit(&initial,&map));
@@ -596,7 +656,7 @@ static void ShotOutcomes(void) {
         assert(BreachTacticsHitChance(a,b)==expected[distance]);
         assert(BreachTacticsHitChance(b,a)==expected[distance]);
     }
-    // Same line of fire, with rolls on either side of the hit threshold.
+    // The beetle closes two cells before firing. These rolls hit or miss at both ranges.
     for (int miss=0; miss<=1; ++miss) {
         BreachTactics marine=initial, robot=initial;
         const uint32_t seed=miss ? 1800 : 0;
@@ -605,10 +665,10 @@ static void ShotOutcomes(void) {
         assert(BreachTacticsAttackDamage(&marine,0,1)==2);
         assert(!BreachTacticsAttack(&marine,0,0) && marine.shotSeed==seed);
         assert(BreachTacticsAttack(&marine,0,1));
-        assert(marine.units[0].ap==6-BreachTacticsAttackCost && marine.units[1].hp==3-damage);
+        assert(marine.units[0].ap==BreachTacticsMaxAP-BreachTacticsAttackCost && marine.units[1].hp==3-damage);
         BreachTacticsEnemyAction events[BreachTacticsMaxUnits];
         assert(BreachTacticsResolveTurn(&robot,events)==1);
-        assert(events[0].pathCount==0 && events[0].target==0 && events[0].damage==damage);
+        assert(events[0].pathCount==2 && events[0].target==0 && events[0].damage==damage);
         assert(robot.units[0].hp==5-damage && robot.shotSeed==marine.shotSeed);
     }
 }
@@ -633,7 +693,8 @@ static void LongShots(void) {
         assert(game.units[0].ap==BreachTacticsMaxAP-BreachTacticsAttackCost && game.units[1].hp==(miss ? 3 : 1));
         game.shotSeed=seed;
         assert(BreachTacticsResolveTurn(&game,events)==1);
-        assert(events[0].target==0 && events[0].pathCount==0 && events[0].damage==(miss ? 0 : 2));
+        assert(events[0].target==0 && events[0].pathCount==2 && events[0].damage==(miss ? 0 : 2));
+        assert(events[0].path[0].x==12 && events[0].path[1].x==11 && game.units[1].cell.x==11);
     }
     map.tiles="......#.......CE";
     assert(BreachTacticsInit(&game,&map));
@@ -643,6 +704,12 @@ static void LongShots(void) {
 static void BulletFlight(void) {
     const simd_float3 origin={2,1.4f,3}, target={2,.5f,9};
     simd_float3 position;
+    // Short, medium and long shots cover the same distance in one frame.
+    for (int metres=1;metres<=100;metres*=10) {
+        BreachBullet test=BreachBulletLaunch(origin,origin+(simd_float3){metres,0,0},0);
+        assert(!BreachBulletAdvance(&test,.02f,&position));
+        assert(fabsf(simd_distance(position,origin)-.52f)<.001f);
+    }
     BreachBullet hit=BreachBulletLaunch(origin,target,0);
     assert(!BreachBulletAdvance(&hit,0,&position) && simd_distance(position,origin)<.001f);
     assert(!BreachBulletAdvance(&hit,hit.duration*.5f,&position));
@@ -651,13 +718,16 @@ static void BulletFlight(void) {
     assert(!BreachBulletAdvance(&hit,1,&position));
     for (int side=-1; side<=1; side+=2) {
         BreachBullet miss=BreachBulletLaunch(origin,target,side*.9f);
-        const simd_float3 rayEnd=BreachBulletMissRayEnd(miss,16);
-        assert(simd_distance(rayEnd,origin+simd_normalize(miss.travel)*16)<.001f);
-        assert(simd_distance(BreachBulletMissRayEnd(miss,1),origin+miss.travel)<.001f);
+        assert(fabsf(simd_length(miss.travel)-32.f)<.001f);
+        assert(fabsf(miss.duration-32.f/26.f)<.001f);
         const float pass=(target.z-origin.z)/miss.travel.z;
         assert(!BreachBulletAdvance(&miss,pass*miss.duration,&position));
         assert(fabsf(position.z-target.z)<.001f && (target.x-position.x)*side>.85f);
-        assert(BreachBulletAdvance(&miss,1,&position) && position.z>target.z+1 && !miss.wallImpact);
+        assert(!BreachBulletAdvance(&miss,.2f,&position) && position.z>target.z+5);
+        assert(BreachBulletAdvance(&miss,2,&position) && !miss.wallImpact);
+        assert(fabsf(simd_distance(position,origin)-32.f)<.001f);
+        BreachBullet distant=BreachBulletLaunch(origin,origin+(simd_float3){0,0,40},side*.9f);
+        assert(distant.travel.z>51.f);
 
         BreachBullet wallMiss=BreachBulletLaunch(origin,target,side*.9f);
         const simd_float3 wall=origin+simd_normalize(wallMiss.travel)*5;
@@ -674,11 +744,18 @@ static void BulletFlight(void) {
 static void ShotTiming(void) {
     BreachShotClock shot={.phase=BreachShotAim,.hold=.6f};
     assert(!BreachShotAdvance(&shot,.49f) && shot.phase==BreachShotAim);
-    assert(BreachShotAdvance(&shot,.01f) && shot.phase==BreachShotHold);
+    assert(BreachShotAdvance(&shot,.01f) && shot.phase==BreachShotBurst && shot.fired==1);
+    assert(!BreachShotAdvance(&shot,.08f));
+    assert(BreachShotAdvance(&shot,.03f) && shot.fired==2);
+    assert(!BreachShotAdvance(&shot,.08f));
+    assert(BreachShotAdvance(&shot,.02f) && shot.phase==BreachShotHold && shot.fired==3);
     assert(!BreachShotAdvance(&shot,.30f) && shot.phase==BreachShotHold);
     assert(!BreachShotAdvance(&shot,.31f) && shot.phase==BreachShotIdle);
     shot=(BreachShotClock){.phase=BreachShotAim,.hold=.6f};
-    assert(BreachShotAdvance(&shot,2) && shot.phase==BreachShotHold && shot.elapsed==0);
+    assert(BreachShotAdvance(&shot,2) && shot.fired==1 && shot.elapsed==0);
+    assert(!BreachShotAdvance(&shot,NAN) && !BreachShotAdvance(&shot,0));
+    assert(BreachShotAdvance(&shot,2) && shot.fired==2);
+    assert(BreachShotAdvance(&shot,2) && shot.fired==3 && shot.phase==BreachShotHold && shot.elapsed==0);
     assert(!BreachShotAdvance(&shot,2) && shot.phase==BreachShotIdle);
     assert(!BreachShotAdvance(&shot,2));
 }
@@ -783,6 +860,7 @@ int main(void) {
     FloorsAndElevator();
     SquadFog();
     EnemyApproach();
+    EnemyReposition();
     EnemyPresentationEvents();
     EnemyElevatorPresentation();
     ImportedEdgeContracts();

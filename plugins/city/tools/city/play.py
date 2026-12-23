@@ -14,6 +14,7 @@ from city.streets.network import axis, right, write_traffic
 from city.survey import Survey
 from city.terrain.mesh import STRIPE
 from city.traffic.parking import occupied_parking, parking
+from city.traffic.population import patrol_slots, parking_slots, parking_required
 from city.traffic.rail import elevated_line
 from city.traffic.routes import Lane, continuous, directions, through_flows, walks
 from city.traffic.signals import signals
@@ -44,7 +45,8 @@ def start_car(spaces,road,protected,focus):
 
 
 def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,bays,parking_zones,metro,
-         district,city,credit,fleet):
+         district,city,credit,fleet,*,anchors=None):
+    anchors = anchors or {}
     solids = [g for g,h,b in buildings if b<2]
     rail,feet,junction = elevated_line(output,metro,road,walk,solids,bays)
     crossings = []
@@ -77,7 +79,9 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if not flows:
         raise ValueError('No verified through routes')
     obstacles = solids+feet
-    supports = geo.STRtree(feet+[bay.approach(road) for bay in bays])
+    garage_clearances = [bay.footprint(.25,front=-10) for bay in bays]
+    supports = geo.STRtree(feet+garage_clearances+getattr(survey,'entrance_paths',[])+
+                           [p.buffer(1.5) for p in survey.doors.geometries])
     trees = [p for p in trees if not supports.query(geo.Point(p),predicate="dwithin",distance=.75).size]
     obstacles.extend(geo.Point(p).buffer(.35) for p in trees)
     fixtures = list(inventory(square,obstacles,trees=trees,bays=bays))
@@ -89,11 +93,12 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     protected.extend(line.buffer(half) for line,half in service_lanes(survey))
     spaces = parking(square,obstacles+protected,fleet)
     start,index = start_car(spaces,road,obstacles+protected,junction)
-    parked = occupied_parking(spaces,index)
+    parked = occupied_parking(spaces,index,required=parking_required(spaces,anchors.get('parked',{})))
+    parked = parking_slots(parked,anchors.get('parked',{}))
     body = parked[0][3]
     obstacles.extend(row[3] for row in parked[1:])
-    patrols = walks(square,obstacles+[body])
-    controls = signals(square,flows,patrols,obstacles+[body])
+    patrols = patrol_slots(walks(square,obstacles+[body]),anchors.get('walks',{}))
+    controls = signals(square,flows,patrols,obstacles+[body]+garage_clearances)
     props = list(world_props(walk,trees,fixtures))
     write_props(output,props,controls,walk,ramps,city)
     write_traffic(output,rules,street_names)

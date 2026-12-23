@@ -31,7 +31,8 @@ generation, keeping streaming workers independent of SceneKit.
   [LCStreetTiles](src/LCStorefrontPhoto.m) fits complete shop, entrance and shutter
   photographs across each tenant’s span. All detail levels use the same UVs.
   The studio survey and Harbor share the street projection and marquee placement.
-  Ordinary side and rear walls use masonry. Where two retail frontages meet,
+  Side and rear walls with surveyed window runs use the same photographs for
+  geometry and glass hits. Blind walls keep masonry. Where two retail frontages meet,
   the corner tenant’s photograph and marquee continue onto the adjoining face.
   A miter joins the painted metal bodies without stretching the print.
   The skyline omits marquee geometry.

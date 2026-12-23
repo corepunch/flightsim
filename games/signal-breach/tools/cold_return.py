@@ -341,9 +341,18 @@ def expand(plan):
         # anchors the model when the middle leg rotates through 180 degrees.
         box("rib",(a,z,b,Z),0,.105)
         box("trim",(a+.035,z+.035,b-.035,Z-.035),.105,.15)
-        props.append({"model":item["prop"],"solid":len(solid),"base":.15,
-                      "top":top,"turns":item["quarterTurns"]})
+        prop={"model":item["prop"],"solid":len(solid),"base":.15,
+              "top":top,"turns":item["quarterTurns"]}
+        props.append(prop)
         collision([a,0,z,b,collision_height,Z])
+        # Only the tower or press head rises through the firing plane.
+        # The feed bed and side cabinets stay low cover.
+        if "upright" in item:
+            left,far,right,near,peak=item["upright"]
+            if not (a<=left<right<=b and z<=far<near<=Z and peak>top):
+                raise ValueError(f"Upright outside mount: {item['name']}")
+            prop.update(top=peak,upperSolid=len(solid))
+            collision([left,collision_height,far,right,peak,near],corners=False)
 
     for block in plan["blocks"]:
         a,z,b,Z=block["rect"]
@@ -426,7 +435,8 @@ def expand(plan):
         if not any(L<a<b<R and F<z<Z<N for L,F,R,N in spans):
             raise ValueError(f"Equipment island outside deck: {island['name']}")
         x,t=(a+b)*.5,(z+Z)*.5
-        h={"compressor":1.55,"pallet":1.0,"rack":1.85,"barrier":.94,"cabinet":1.65}[island["kind"]]
+        heights={"compressor":1.55,"pallet":1.0,"rack":1.85,"barrier":.94,"cabinet":1.65}
+        h=island.get("height",heights[island["kind"]])
         # One physical footprint supplies both weapon cover and NPC corners.
         # The plinth and the visible equipment remain inside that footprint.
         if "prop" in island:

@@ -8,15 +8,34 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import cold_return
 import cold_return_props as props
 from cold_return_radiosity import srgb_linear
-from cold_return_tactics import SIGHT_HEIGHT
+from cold_return_tactics import SIGHT_HEIGHT, compile_grid
 from enemy_mesh import cross, dot, sub, unit
 
 
 class ColdReturnProps(unittest.TestCase):
+    def test_broad_panels_sample_the_interior_without_stretching_the_texture(self):
+        plane=[(0,0,0),(2,0,0),(2,0,1),(0,0,1)]
+        uv=[(0,0),(1,0),(1,1),(0,1)]
+        faces=list(props.lighting_faces(plane,uv))
+        self.assertTrue(any((1,0,.5) in face for face,_ in faces))
+        for face,coords in faces:
+            for axis in zip(*face):
+                self.assertLessEqual(max(axis)-min(axis),.5)
+            for (x,_,z),st in zip(face,coords):
+                self.assertEqual(st,(x/2,z))
+
+    def test_painted_highlights_keep_their_hue_and_headroom(self):
+        paint=(.8,.4,.2)
+        self.assertEqual(props.matte_color(paint,(.25,)*3),(.2,.1,.05))
+        hot=props.matte_color(paint,(4,)*3)
+        self.assertLess(max(hot),1)
+        self.assertGreater(hot[0],props.matte_color(paint,(1,)*3)[0])
+        self.assertAlmostEqual(hot[0],4*hot[2])
+
     def test_landmarks_span_multiple_cells_on_their_own_mounts(self):
         deck=cold_return.load()
         pieces={p["model"]:p for p in deck["props"]}
-        for name,minimum in (("siphon",5.8),("accelerator",8.8),("wreck",6.3)):
+        for name,minimum in (("substation",5.8),("accelerator",8.8),("press",6.3)):
             with self.subTest(model=name):
                 points=[v for _,face,_,_ in props.placed_faces(deck,pieces[name]) for v in face]
                 x,_,z=zip(*points)
@@ -57,7 +76,30 @@ class ColdReturnProps(unittest.TestCase):
                 heights=[v[1] for v in points]
                 self.assertAlmostEqual(min(heights),p["base"])
                 self.assertAlmostEqual(max(heights),p["top"])
-                self.assertEqual(max(heights)>=SIGHT_HEIGHT,h>=SIGHT_HEIGHT)
+                if "upperSolid" in p:
+                    u,low,v,U,high,V=deck["solids"][p["upperSolid"]]
+                    self.assertEqual(low,h)
+                    self.assertLess(h,SIGHT_HEIGHT)
+                    self.assertEqual(high,p["top"])
+                    self.assertTrue(all(u<=a<=U and v<=b<=V for a,y,b in points if y>=SIGHT_HEIGHT))
+                else:
+                    self.assertEqual(max(heights)>=SIGHT_HEIGHT,h>=SIGHT_HEIGHT)
+
+    def test_uprights_block_sight_only_above_part_of_their_bases(self):
+        deck=cold_return.load()
+        grid=compile_grid(deck)
+        towers=[p for p in deck["props"] if "upperSolid" in p]
+        self.assertEqual({p["model"] for p in towers},{"accelerator","press"})
+        for prop in towers:
+            i=prop["upperSolid"]
+            low=compile_grid(dict(deck,solids=deck["solids"][:i]+deck["solids"][i+1:]))
+            self.assertEqual(grid["edges"],low["edges"])
+            self.assertEqual(grid["units"],low["units"])
+            self.assertNotEqual(grid["sightEdges"],low["sightEdges"])
+            self.assertEqual({(a,b) for a,b in zip(low["tiles"],grid["tiles"]) if a!=b},{("C","#")})
+            x,z,X,Z=props.footprint(deck,prop)
+            a,_,b,A,_,B=deck["solids"][i]
+            self.assertLess((A-a)*(B-b),(X-x)*(Z-z)/2)
 
     def test_packed_geometry_has_consistent_winding_and_no_duplicate_triangles(self):
         deck=cold_return.load()

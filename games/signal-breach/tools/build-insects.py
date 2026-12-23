@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the insect-inspired enemy rigs, UV guides, and 256-pixel atlases."""
 import argparse
+import math
 from pathlib import Path
 
 from enemy_mesh import (
     UP, EnemyMesh, add, average, bake_atlas, cross, loft, package_model,
-    packed_layout, paint_guide, rigid, section, split_belt, split_charts, transform, unit,
+    packed_layout, paint_guide, rigid, scale, section, split_belt, split_charts, sub, transform, unit,
 )
 
 
@@ -76,42 +77,128 @@ def skitter():
     return model
 
 
+def hook(model, name, side, path, finish, joint=0):
+    """Sweep a tapered limb from inside the body to a sharp tip."""
+    chart = model.chart(name, finish)
+    centers = [(x*side, y, z) for x, y, z, _ in path]
+    previous = None
+    distance = 0
+    facets = 8
+    for i, (center, (_, _, _, radius)) in enumerate(zip(centers, path)):
+        tangent = unit(sub(centers[min(i+1, len(path)-1)], centers[max(i-1, 0)]))
+        across = unit(cross(tangent, UP)) if not previous else unit(cross(up, tangent))
+        up = cross(tangent, across)
+        ring = []
+        for j in range(facets):
+            angle = j * math.tau / facets
+            radial = add(scale(across, math.cos(angle)), scale(up, math.sin(angle)))
+            ring.append(add(center, scale(radial, radius)))
+        if previous:
+            end = distance + math.dist(center, centers[i-1])
+            for j in range(facets):
+                k = (j+1) % facets
+                points = [previous[j], previous[k], ring[k]]
+                u, v = j*.052, (j+1)*.052
+                uv = [(u, distance), (v, distance), (v, end)]
+                if radius:
+                    points.append(ring[j])
+                    uv.append((u, end))
+                chart.extend(points, [rigid(joint)]*len(points), uv, average(centers[i-1:i+1]))
+            distance = end
+        previous = ring
+
+
+def oval(width, height, z, y=0, sides=14):
+    # Put the seam underneath the insect.
+    return [(width*math.sin(math.tau*j/sides), y-height*math.cos(math.tau*j/sides), z)
+            for j in range(sides)]
+
+
+def wing_case(model, suffix, side):
+    """Arched elytra with a narrow ridge down the spine and a rolled outer edge."""
+    joint = model.joint("Cover_"+suffix, (side*.18, .32, .03))
+    top = model.chart("Elytron "+suffix, "armor")
+    bottom = model.chart("Lining "+suffix, "flank")
+    sections = [
+        # z, inner x, outer x, center height, rim height
+        (.12, .023, .34, .39, .31), (.04, .016, .52, .48, .17),
+        (-.17, .013, .64, .54, .12), (-.36, .016, .66, .52, .095),
+        (-.57, .025, .59, .46, .06), (-.76, .045, .47, .36, .04),
+        (-.94, .08, .31, .23, .02), (-1.085, .14, .20, .09, .04),
+    ]
+    rows = []
+    for z, inner, outer, crown, rim in sections:
+        row = []
+        for x, lift in ((0, .87), (.08, .96), (.25, 1), (.5, .92),
+                        (.73, .75), (.89, .51), (.97, .24), (1, 0)):
+            row.append((side*(inner+(outer-inner)*x), rim+(crown-rim)*lift, z))
+        rows.append(row)
+    for near, far in zip(rows, rows[1:]):
+        for j in range(len(near)-1):
+            points = [near[j], near[j+1], far[j+1], far[j]]
+            uv = [(x, -z) for x, _, z in points]
+            center = average(points)
+            top.extend(points, [rigid(joint)]*4, uv, sub(center, UP))
+            lining = [add(p, (0, -.035*math.sin(math.pi*k/(len(near)-1)), 0))
+                      for p, k in zip(points, (j, j+1, j+1, j))]
+            bottom.extend(lining, [rigid(joint)]*4, uv, add(center, UP))
+
+
 def sentry():
     model = EnemyMesh("Sentry", "Body", (0, 0, 0))
     body_loft(model, "Abdomen", [
-        section(.30, .21, -.87, .50, -.04),
-        section(.65, .25, -.53, .42, -.055),
-        section(.64, .29, .20, .48, -.063),
-        section(.39, .21, .53, .42, -.035),
-    ], "flank", ("vents", "plate"))
-    body_loft(model, "Signal spine", [
-        section(.19, .11, -.67, .4, .115, sides=6),
-        section(.21, .17, -.44, .42, .15, sides=6),
-        section(.21, .17, .33, .42, .15, sides=6),
-    ], "warning", ("vents", "flank"))
-    eyed_head(model, .36, .64, "amber optic")
+        oval(.08, .09, -1.02), oval(.29, .20, -.81),
+        oval(.48, .31, -.54), oval(.56, .39, -.22),
+        oval(.50, .35, .02), oval(.32, .26, .23),
+    ], "flank", ("rubber", "flank"))
+    body_loft(model, "Mantle", [
+        oval(.38, .32, -.035), oval(.57, .41, .105, .07),
+        oval(.59, .385, .19, .07), oval(.51, .33, .315, .055),
+        oval(.39, .28, .40, .03), oval(.29, .23, .445),
+    ], "plate", ("flank", "rubber"))
+    body_loft(model, "Head", [
+        oval(.24, .20, .33), oval(.39, .285, .48, .025),
+        oval(.42, .27, .56), oval(.34, .21, .71, -.04),
+        oval(.195, .13, .80, -.075), oval(.089, .08, .86, -.095),
+    ], "flank", ("rubber", "rubber"))
     for side, suffix in ((-1, "L"), (1, "R")):
-        pivot = (side*.22, .17, .36)
-        cover = model.joint(f"Cover_{suffix}", pivot)
+        # Eyes taper inward at the front of the brow.
+        axis = unit((-side*.58, -.28, 1))
+        across = unit(cross(UP, axis))
+        eye = transform((side*.287, .155, .613), across, cross(axis, across), axis)
+        rings = [oval(w, h, z, sides=10) for w, h, z in
+                 ((.04, .04, -.178), (.106, .09, -.113), (.12, .102, -.04),
+                  (.105, .086, .062), (.061, .054, .141), (.022, .02, .185))]
+        loft(model, "Eye "+suffix, rings, eye, [rigid(0)]*len(rings), "amber optic", ("rubber", "amber optic"))
+        jaw = model.joint("Jaw_"+suffix, (side*.245, -.066, .65))
+        hook(model, "Fang "+suffix, side, [
+            (.225, -.06, .63, .115), (.315, -.075, .73, .11),
+            (.376, -.065, .835, .09), (.39, -.04, .939, .072),
+            (.35, .014, 1.036, .05), (.265, .071, 1.097, .032), (.13, .134, 1.14, 0),
+        ], "piston", jaw)
+        hook(model, "Barb "+suffix, side, [
+            (.35, -.052, .85, .052), (.29, -.048, .90, .034), (.20, -.015, .938, 0),
+        ], "piston", jaw)
+        hook(model, "Feeler "+suffix, side, [
+            (.35, .045, .53, .037), (.49, .15, .55, .033), (.58, .26, .47, .026),
+            (.63, .36, .30, .018), (.66, .43, .065, 0),
+        ], "joint")
+        for i, (z, sweep) in enumerate(((.235, .282), (-.02, .008), (-.28, -.245))):
+            joint = model.joint(f"Leg{i}_{suffix}", (side*.37, -.085, z))
+            hook(model, f"Leg {suffix}{i}", side, [
+                (.32, -.09, z, .097), (.53, -.08, z+.35*sweep, .073),
+                (.70, .01, z+.64*sweep, .102), (.82, .058, z+sweep, .07),
+                (.87, -.026, z+1.12*sweep, .045), (.92, -.225, z+1.25*sweep, .056),
+                (.89, -.415, z+1.46*sweep, .036), (.762, -.595, z+1.55*sweep, 0),
+            ], "joint", joint)
+        wing_case(model, suffix, side)
+        wing = model.joint("Wing_"+suffix, (side*.41, .064, .01))
         outline = [(side*x, y, z) for x, y, z in (
-            (.055, .22, .40), (.39, .22, .40), (.68, .14, .12),
-            (.72, .11, -.37), (.43, .12, -.87), (.14, .13, -.91), (.075, .23, -.65),
+            (.42, .06, .045), (.72, .07, -.005), (.94, .05, -.13),
+            (1.072, .04, -.285), (1.08, .025, -.386), (1.01, .01, -.49),
+            (.875, .015, -.609), (.73, .02, -.57), (.53, .045, -.32),
         )]
-        shell(model, f"Elytron {suffix}", cover, outline, "armor", .23)
-        wing_pivot = (side*.37, .04, -.03)
-        wing = model.joint(f"Wing_{suffix}", wing_pivot)
-        outline = [(side*x, y, z) for x, y, z in (
-            (.34, .04, .13), (.74, .03, -.05), (1.51, 0, -.29),
-            (1.79, 0, -.63), (1.42, -.025, -.82), (.58, -.02, -.68),
-        )]
-        shell(model, f"Hindwing {suffix}", wing, outline, "membrane", .035)
-        for i, z in enumerate((.32, -.02, -.40), 1):
-            # Tucked articulated hardware leaves the broad elytra readable from above.
-            outline = [(side*x, y, z+dz) for x, y, dz in (
-                (.47, -.11, .13), (.72, -.14, .10), (.84, -.27, -.02),
-                (.66, -.30, -.15), (.48, -.20, -.10),
-            )]
-            shell(model, f"Leg {suffix}{i}", 0, outline, "plate", .05)
+        shell(model, "Hindwing "+suffix, wing, outline, "membrane", .033)
     return model
 
 
@@ -150,22 +237,35 @@ def main():
     painted = model.charts
     for chart in painted:
         chart.measure()
-    source = packed_layout(painted)
-    split_parts = {"Thorax", "Abdomen"} if args.enemy == "skitter" else set()
-    model.charts, indices = split_charts(painted, split_parts)
-    layout = packed_layout(model.charts, try_contact=True)
-    if args.paint_guide:
-        paint_guide(painted, source, args.paint_guide)
-    if args.guide:
-        paint_guide(model.charts, layout, args.guide)
     atlas = None
-    if args.paint:
-        atlas = bake_atlas(model.charts, indices, painted, source, layout, args.paint)
-        if args.atlas_output:
-            atlas.save(args.atlas_output, optimize=True)
+    if args.enemy == "sentry":
+        from sentry_uv import guide, projection
+        layout = projection(model.charts)
+        for output in (args.guide, args.paint_guide):
+            if output:
+                guide(model.charts, output)
+        if args.paint:
+            from PIL import Image
+            from enemy_mesh import ATLAS_SIZE
+            with Image.open(args.paint) as paint:
+                atlas = paint.convert("RGB").resize((ATLAS_SIZE, ATLAS_SIZE), Image.Resampling.LANCZOS)
+    else:
+        source = packed_layout(painted)
+        split_parts = {"Thorax", "Abdomen"} if args.enemy == "skitter" else set()
+        model.charts, indices = split_charts(painted, split_parts)
+        layout = packed_layout(model.charts, try_contact=True)
+        if args.paint_guide:
+            paint_guide(painted, source, args.paint_guide)
+        if args.guide:
+            paint_guide(model.charts, layout, args.guide)
+        if args.paint:
+            atlas = bake_atlas(model.charts, indices, painted, source, layout, args.paint)
+    if args.atlas_output:
+        atlas.save(args.atlas_output, optimize=True)
     print(f"{model.name}: {len(model.charts)} islands at {layout.density} texels per model unit")
     if args.model:
-        package_model(model, layout, args.model, atlas)
+        smooth = [c.name for c in model.charts] if args.enemy == "sentry" else ()
+        package_model(model, layout, args.model, atlas, smooth_charts=smooth)
 
 
 if __name__ == "__main__":

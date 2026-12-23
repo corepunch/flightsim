@@ -15,6 +15,12 @@ static const LocomotionGaitConfig TitanGait = {
 };
 
 BreachSpiderPose BreachSpiderGaitUpdate(BreachSpiderGait *gait, simd_float3 position,
-                                       float yaw, bool attacking, float dt) {
-    return LocomotionGaitUpdate(gait, &TitanGait, position, yaw, attacking, dt);
+                                       float yaw, bool attacking, float drop, float dt) {
+    // Lower the hips before solving both leg segments against the planted feet.
+    LocomotionGaitConfig config = TitanGait;
+    // Even a foot tucked directly under the hip needs room for both links.
+    const float minimum = config.lowerLength - config.upperLength + .01f;
+    config.chassis.y = fmaxf(minimum, config.chassis.y - drop);
+    config.crouchOffset.y = fmaxf(config.crouchOffset.y, minimum - config.chassis.y);
+    return LocomotionGaitUpdate(gait, &config, position, yaw, attacking, dt);
 }

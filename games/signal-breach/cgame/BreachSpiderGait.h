@@ -9,4 +9,4 @@ typedef LocomotionLegPose BreachSpiderLegPose;
 typedef LocomotionPose BreachSpiderPose;
 
 BreachSpiderPose BreachSpiderGaitUpdate(BreachSpiderGait *gait, simd_float3 position,
-                                       float yaw, bool attacking, float dt);
+                                       float yaw, bool attacking, float drop, float dt);

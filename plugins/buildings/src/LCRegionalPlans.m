@@ -61,7 +61,7 @@ LC_READER_INTERFACE(LCBuildingFacade)
     if (!(self = [super init])) return nil;
     _left = LCReadMeshMeters(reader);
     _right = LCReadMeshMeters(reader);
-    LCReadMeshMeters(reader); // surveyed sill
+    _sill = LCReadMeshMeters(reader);
     _layout = LCReadMeshByte(reader);
     uint8_t room = LCReadMeshByte(reader), tile = LCReadMeshByte(reader);
     LCReadMeshByte(reader); // former display depth
@@ -298,6 +298,8 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
         fixed |= wall.front ? wall.front.recess != LCBuildingRecessFlush : wall.base > _street && wall.top < _top;
     }
     _walls = [walls copy];
+    if (!_roofDetails.vertices.length && !self.open && _use != LCBuildingUseSkybridge && sides)
+        _parapetHeight = _floors > 1 ? .56f : .36f;
     float mean = (_top - _street) / _floors, ground = mean;
     if (_floors > 1 && _use != LCBuildingUseGarage && main && !fixed) {
         float spare = fmaxf(0, (mean - 2.69f) * (_floors - 1));
@@ -336,7 +338,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     for (LCBuildingSupport *post in _supports) bottom = fminf(bottom, post.ground);
     const vector_float3 *roof = _roofDetails.vertices.bytes;
     NSUInteger count = _roofDetails.vertices.length / sizeof(*roof);
-    float rise = count ? roof[0].y : 0;
+    float rise = count ? roof[0].y : _parapetHeight;
     for (NSUInteger i = 1; i < count; i++) rise = fmaxf(rise, roof[i].y);
     _low = (vector_float3){a.x, bottom, a.y};
     _high = (vector_float3){b.x, _top + rise, b.y};

@@ -249,19 +249,24 @@ void BreachTacticsFogMask(const BreachTacticsFog *fog, const BreachTacticsMap *m
 
 // MARK: - Combat
 
-static int AttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
-    if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) || !Live(game,targetIndex)) return 0;
-    const BreachTacticsUnit from=game->units[unitIndex], to=game->units[targetIndex];
-    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost || !BreachTacticsHasSight(game->map,from.cell,to.cell)) return 0;
+static int ShotDamage(const BreachTacticsMap *map, BreachTacticsCell from, BreachTacticsCell to) {
+    if (!BreachTacticsHasSight(map,from,to)) return 0;
     // Low cover protects only the neighbor immediately between the two cells.
-    const int dx=from.cell.x-to.cell.x, dz=from.cell.z-to.cell.z;
+    const int dx=from.x-to.x, dz=from.z-to.z;
     for (GridDirection k=GridNorth; k<=GridWest; ++k) {
         const BreachTacticsCell step=GridSteps[k];
         if (step.x*dx+step.z*dz>0 &&
-            BreachTacticsTileAt(game->map,(BreachTacticsCell){to.cell.x+step.x,to.cell.z+step.z,to.cell.level})==BreachTacticsCover)
+            BreachTacticsTileAt(map,(BreachTacticsCell){to.x+step.x,to.z+step.z,to.level})==BreachTacticsCover)
             return 1;
     }
     return 2;
+}
+
+static int AttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
+    if (game->status!=BreachTacticsPlaying || !Live(game,unitIndex) || !Live(game,targetIndex)) return 0;
+    const BreachTacticsUnit from=game->units[unitIndex], to=game->units[targetIndex];
+    if (from.enemy==to.enemy || from.ap<BreachTacticsAttackCost) return 0;
+    return ShotDamage(game->map,from.cell,to.cell);
 }
 
 int BreachTacticsAttackDamage(const BreachTactics *game, int unitIndex, int targetIndex) {
@@ -273,8 +278,13 @@ bool BreachTacticsCanAttack(const BreachTactics *game, int unitIndex, int target
     return BreachTacticsAttackDamage(game,unitIndex,targetIndex)>0;
 }
 
-int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to) {
+static int BeyondGuaranteedRange(BreachTacticsCell from, BreachTacticsCell to) {
     const int beyond=abs(from.x-to.x)+abs(from.z-to.z)-2;
+    return beyond>0 ? beyond : 0;
+}
+
+int BreachTacticsHitChance(BreachTacticsCell from, BreachTacticsCell to) {
+    const int beyond=BeyondGuaranteedRange(from,to);
     if (beyond<=0) return 100;
     if (beyond<=5) return 100-10*beyond;
     // At 50% switch to inverse falloff so even a board-length shot can hit.
@@ -310,17 +320,35 @@ static int EnemyTarget(const BreachTactics *game, int enemy) {
     return best;
 }
 
-static void EnemyMove(BreachTactics *game, int enemy, BreachTacticsEnemyAction *action) {
-    BreachTacticsUnit *unit=&game->units[enemy];
+// Keep a clear shot, but spend spare AP to improve accuracy or flank cover.
+static int BetterShot(const BreachTacticsMap *map, const Paths *paths, int origin, BreachTacticsCell target) {
+    const GridSize size=TacticsGridSize(map);
+    int best=origin;
+    BreachTacticsCell from=GridCellAt(size,origin);
+    int score=ShotDamage(map,from,target)*BreachTacticsHitChance(from,target);
+    for (int i=0;i<GridCellCount(size);++i) {
+        if (paths->distance[i]<=0) continue;
+        const BreachTacticsCell cell=GridCellAt(size,i);
+        const int value=ShotDamage(map,cell,target)*BreachTacticsHitChance(cell,target);
+        if (value<score) continue;
+        if (value==score) {
+            // Close the distance even where long-range accuracy rounds to the same percent.
+            const int range=BeyondGuaranteedRange(cell,target), previous=BeyondGuaranteedRange(from,target);
+            if (range>previous || (range==previous && paths->distance[i]>=paths->distance[best])) continue;
+        }
+        best=i;
+        from=cell;
+        score=value;
+    }
+    return best;
+}
+
+static int FirstSight(const BreachTactics *game, const Paths *paths) {
     const BreachTacticsMap *map=game->map;
-    const int origin=GridIndex(TacticsGridSize(map),unit->cell);
-    Paths p;
-    // Hold distant sectors until a firing position is within two turns of movement.
-    Search(game,enemy,2*BreachTacticsEnemyAP,&p);
     int goal=-1;
     // Find the closest reachable attack position, including those beyond this turn.
     for (int i=0; i<GridCellCount(TacticsGridSize(map)); ++i) {
-        if (p.distance[i]<=0 || (goal>=0 && p.distance[i]>=p.distance[goal])) continue;
+        if (paths->distance[i]<=0 || (goal>=0 && paths->distance[i]>=paths->distance[goal])) continue;
         for (int j=0; j<game->unitCount; ++j)
             if (Live(game,j) && !game->units[j].enemy &&
                 BreachTacticsHasSight(map,GridCellAt(TacticsGridSize(map),i),game->units[j].cell)) {
@@ -328,8 +356,19 @@ static void EnemyMove(BreachTactics *game, int enemy, BreachTacticsEnemyAction *
                 break;
             }
     }
-    if (goal<0) return;
+    return goal;
+}
+
+static void EnemyMove(BreachTactics *game, int enemy, int target, BreachTacticsEnemyAction *action) {
+    BreachTacticsUnit *unit=&game->units[enemy];
+    const BreachTacticsMap *map=game->map;
+    const int origin=GridIndex(TacticsGridSize(map),unit->cell);
     const int aimBudget=unit->ap-BreachTacticsAttackCost;
+    Paths p;
+    // Unengaged defenders only pursue firing positions within two turns.
+    Search(game,enemy,target>=0 ? aimBudget : 2*BreachTacticsEnemyAP,&p);
+    int goal=target>=0 ? BetterShot(map,&p,origin,game->units[target].cell) : FirstSight(game,&p);
+    if (goal<0) return;
     const int budget=p.distance[goal]<=aimBudget?aimBudget:unit->ap;
     while (p.distance[goal]>budget) goal=p.preceding[goal];
     if (goal!=origin) {
@@ -348,7 +387,8 @@ int BreachTacticsResolveTurn(BreachTactics *game, BreachTacticsEnemyAction out[B
         game->units[i].ap=BreachTacticsEnemyAP;
         BreachTacticsEnemyAction action={.unit=i,.target=-1};
         int target=EnemyTarget(game,i);
-        if (target<0) { EnemyMove(game,i,&action); target=EnemyTarget(game,i); }
+        EnemyMove(game,i,target,&action);
+        if (target<0) target=EnemyTarget(game,i);
         if (target>=0) {
             action.target=target;
             action.damage=Fire(game,i,target,AttackDamage(game,i,target));

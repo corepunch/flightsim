@@ -65,9 +65,10 @@ def inventory(square,solids,*,trees=(),bays=()):
         points.append((p,'hydrant' if t.get('emergency')=='fire_hydrant' else kind,t))
     points.extend((p,'bollard',t) for p,t in survey.obstacles)
     axes = geo.STRtree([g for g,t in square.streets])
-    street = geo.STRtree([square.road,*solids,*[b.footprint(.25,front=-3) for b in bays],
+    street = geo.STRtree([square.road,*solids,*[b.footprint(.25,front=-10) for b in bays],
                           *[p.buffer(w,cap_style='flat') for p,w in service_lanes(survey)],
-                          *[geo.Point(tree[:2]).buffer(.25) for tree in trees]])
+                          *[geo.Point(tree[:2]).buffer(.25) for tree in trees],
+                          *getattr(survey,'entrance_paths',[]),*[p.buffer(1.5) for p in survey.doors.geometries]])
     yield from shelters(square,street)
     for p,kind,t in points:
         if not kind or t.get('indoor')=='yes' or t.get('level','0')!='0' or t.get('layer','0')!='0':

@@ -11,7 +11,7 @@
     "tactics.won": "MISSION COMPLETE",
     "tactics.lost": "CORPORAL KILLED",
     "tactics.pulse": "Fire · %d AP · %d%% · %d dmg",
-    "tactics.hostile": "Robot turn",
+    "tactics.hostile": "Swarm turn",
     "tactics.end": "End turn",
     "tactics.retry": "Retry",
     "tactics.unreachable": "No route with remaining AP",

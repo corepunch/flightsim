@@ -567,6 +567,19 @@ static void HCheckRoofFittings(void) {
             BOOL visible = i != 2 && roof == 0;
             HCheck(visible ? [bays isEqualToSet:[NSSet setWithArray:(@[@0,@1])]] : bays.count == 0);
             HCheck(ridge == visible);
+            HCheck((plan.parapetHeight > 0) == !roofs[roof].pitched);
+            if (!roofs[roof].pitched) {
+                NSData *cap = HBuildingVertices(shell,LCMeshGuardCap);
+                const HBuildingVertex *v = cap.bytes;
+                HCheck(cap.length == 30 * sizeof(*v));
+                BOOL lip = NO, soffit = NO;
+                for (NSUInteger j = 0; j < cap.length/sizeof(*v); j++) {
+                    HCheck(v[j].y > plan.top && v[j].y <= plan.high.y);
+                    lip |= v[j].nz == -1 && v[j].z < 0 && v[j].y == plan.high.y;
+                    soffit |= v[j].ny == -1;
+                }
+                HCheck(lip && soffit);
+            }
         }
     }
     for (NSUInteger i = 0; i < 2; i++) {
@@ -895,8 +908,11 @@ static void HCheckCornerStores(void) {
     LCBuildingWall *side = plan.walls[1];
     HCheck(side.front && !side.streetFront);
     NSData *tiles = LCStreetTiles(plan,side);
-    HCheck(tiles.length == sizeof(LCStreetTile));
-    LCStreetTile door = ((const LCStreetTile *)tiles.bytes)[0];
+    const LCStreetTile *row = tiles.bytes;
+    NSUInteger count = tiles.length/sizeof(*row), index = 0;
+    while (index < count && row[index].window.measured) index++;
+    HCheck(index > 0 && index + 1 < count && row[index+1].window.measured);
+    LCStreetTile door = row[index];
     HCheck(door.area.l == 5 && door.area.r == 7 && !door.window.measured);
     HCheck([LCArchitectureCatalog()[@"bays"][door.slot-LCMeshBayStart()][@"kind"] isEqual:@"service"]);
 }
@@ -914,21 +930,66 @@ static void HCheckStorefronts(void) {
         LCRegionalBuilding *plan = HMarqueePlan(example,example == HDeli,2,14);
         HCheckStreetPhotos(plan,plan.walls[0]);
         LCBuildingWall *side = plan.walls[1];
-        HCheck(!side.streetFront && !LCStreetTiles(plan,side).length);
+        HCheck(!side.streetFront);
+        NSData *ground = LCStreetTiles(plan,side);
+        const LCStreetTile *row = ground.bytes;
+        NSUInteger count = ground.length/sizeof(*row);
+        HCheck(count && row[0].window.measured && row[count-1].window.measured);
+        HCheck(row[0].area.l == 0 && row[count-1].area.r == side.width);
+        for (NSUInteger j=0;j<count;j++) HCheck(row[j].slot != LCMeshEntrance);
+        NSRange floors = [side exposure:plan floor:1];
+        NSUInteger windows = 0;
+        for (LCPhotoTile *tile in LCPhotoElevationTiles(plan,side.runs.firstObject,floors)) {
+            LCPlate *plate = LCPhotoElevationPlate(tile,LCBuildingDetailClose);
+            const LCPlateOpening *openings = plate.openings.bytes;
+            for (NSUInteger j = 0; j < plate.openings.length/sizeof(*openings); j++) {
+                LCWindowBay hit;
+                LCFacadeRect box = openings[j].bay.rect;
+                HCheck(LCBuildingWallWindow(side,LCFacadeRectCenter(box),plan,&hit));
+                HCheck([LCFacadeRectKey(box) isEqual:LCFacadeRectKey(hit.rect)]);
+                windows++;
+            }
+        }
+        HCheck(windows > 0);
+        LCWindowBay hit;
+        // The middle of an unassigned return is no longer a fabricated door.
+        HCheck(LCBuildingWallWindow(side,LCFacadeRectCenter(row[count/2].window.rect),plan,&hit));
         for (NSUInteger i = 0; i < 3; i++) {
             LCBuildingOutput *geometry = LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
             HCheck(!geometry.street);
-            if (i != 2) continue;
+            HCheck(HBuildingGroup(geometry.shell,row[0].slot));
             const HBuildingVertex *vertices = geometry.shell.vertices.bytes;
+            BOOL sidePhoto = NO;
             for (LCMeshGroup *group in geometry.shell.groups) {
                 if (!LCMeshIsElevation(group.slot) && !LCMeshIsStorefront(group.slot)) continue;
                 const uint32_t *ids = group.indices.bytes;
                 for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++) {
-                    HCheck(fabsf(vertices[ids[j]].nx) < .99f);
+                    HBuildingVertex v = vertices[ids[j]];
+                    if (fabsf(v.nx) < .99f) continue;
+                    HCheck(LCMeshIsElevation(group.slot) && v.y >= [plan floorBase:1]);
+                    sidePhoto = YES;
                 }
             }
+            HCheck(sidePhoto);
         }
     }
+    LCRegionalBuilding *narrow = HMarqueePlan(HMarket,NO,2,2.3f);
+    NSData *ground = LCStreetTiles(narrow,narrow.walls[1]);
+    const LCStreetTile *row = ground.bytes;
+    HCheck(ground.length == sizeof(*row) && row[0].window.measured && row[0].area.r == narrow.walls[1].width);
+    LCWindowBay hit;
+    HCheck(LCBuildingWallWindow(narrow.walls[1],LCFacadeRectCenter(row[0].window.rect),narrow,&hit));
+    LCMesh *shell = LCBuildingGenerateAtDetail(@[narrow],LCBuildingDetailClose).shell;
+    NSData *cap = HBuildingVertices(shell,LCMeshGuardCap);
+    const HBuildingVertex *v = cap.bytes;
+    BOOL frontEdge = NO, sideEdge = NO;
+    for (NSUInteger j = 0; j < cap.length/sizeof(*v); j++) {
+        if (v[j].x <= narrow.walls[0].width || v[j].z >= 0 || v[j].y != narrow.high.y) continue;
+        HCheck(fabsf(v[j].x - narrow.walls[0].width + v[j].z) < .001f);
+        frontEdge |= v[j].nz == -1;
+        sideEdge |= v[j].nx == 1;
+    }
+    HCheck(frontEdge && sideEdge);
     for (NSNumber *sign in @[@-1,@10,@16,@79]) {
         LCRegionalBuilding *plan = HStreetPrintPlan(40,sign.intValue,40,NO);
         HCheckStreetPhotos(plan,plan.walls.firstObject);
@@ -1013,6 +1074,47 @@ static void HCheckWallProfiles(void) {
     }
 }
 
+static void HCheckAuthoredAddress(void) {
+    // A real entry crosses the boundary between two tenant photo intervals.
+    LCRegionalBuilding *mixed = HConfiguredWallPlan(LCBuildingStyleStucco,LCBuildingUseRetail,4,17,0,6,0,
+        (HWallPlanOptions){.opening=17,.openingWidth=1.8f,.unnamedTenants=2});
+    LCBuildingWall *front = mixed.walls.firstObject;
+    NSData *straddle = LCStreetTiles(mixed,front);
+    const LCStreetTile *pieces = straddle.bytes;
+    NSUInteger entries = 0;
+    for (NSUInteger i=0;i<straddle.length/sizeof(*pieces);i++) {
+        if (pieces[i].slot == LCMeshEntrance) {
+            entries++;
+            HCheck(fabsf(pieces[i].area.l-2)<.001f && fabsf(pieces[i].area.r-3.8f)<.001f);
+        }
+        if (i) HCheck(pieces[i-1].area.r<=pieces[i].area.l+.001f);
+    }
+    HCheck(entries==1);
+    for (NSNumber *use in @[@(LCBuildingUseApartments),@(LCBuildingUseEnclosed),@(LCBuildingUseRetail)]) {
+        LCRegionalBuilding *plan = HConfiguredWallPlan(LCBuildingStyleStucco,use.integerValue,4,17,0,15,0,
+            (HWallPlanOptions){.opening=17,.openingWidth=1.1f});
+        LCBuildingWall *wall = plan.walls.firstObject;
+        LCBuildingOpening *opening = wall.front.openings.firstObject;
+        const NSData *data = LCStreetTiles(plan,wall);
+        const LCStreetTile *tiles = data.bytes;
+        NSUInteger doors=0, windows=0;
+        for (NSUInteger i=0;i<data.length/sizeof(*tiles);i++) {
+            LCStreetTile tile=tiles[i];
+            if (tile.slot == LCMeshEntrance) {
+                doors++;
+                HCheck(fabsf(tile.area.l-opening.left)<.001f && fabsf(tile.area.r-opening.right)<.001f);
+                HCheck(fabsf(tile.area.b-opening.sill)<.001f && fabsf(tile.area.t-wall.front.lintel)<.001f);
+            }
+            windows += tile.window.measured;
+        }
+        HCheck(doors==1 && windows && LCStreetProjection(plan,wall)==0);
+        for (NSUInteger level=0;level<3;level++) {
+            LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[level]);
+            HCheck(HBuildingGroup(geometry.shell,LCMeshEntrance));
+        }
+    }
+}
+
 static void HCheckWallContacts(void) {
     LCBuildingOutput *empty = LCBuildingGenerateAtDetail(@[], LCBuildingDetailClose);
     HCheck(!empty.shell && !empty.upper && !empty.street);
@@ -1082,6 +1184,7 @@ static NSUInteger HBuildingIndexBytes(LCMesh *mesh) {
 void HCheckGeometry(void) {
     HCheck(!LCBuildingUseValid(5) && LCBuildingUseValid(6) && LCBuildingUseHotel == 6);
     HCheckWallContacts();
+    HCheckAuthoredAddress();
     HCheckPhotoElevations();
     HCheckFacingRoofs();
     HCheckRoofFittings();
@@ -1111,16 +1214,48 @@ void HCheckBuildings(void) {
     for (NSInteger i = 0; i < map.walkCount; i++) crossing |= [map crossing:i] != nil;
     HCheck(map.hasSignals && crossing);
     NSUInteger shops = 0, boards = 0, thin = 0, corners = 0;
+    NSUInteger addresses = 0, doorless = 0, topless = 0;
     for (NSInteger key = 0; key < LCSurveyGridCount(map.grid); key++) {
         NSArray *plans = [map.architecture plansForKey:key error:NULL];
         HCheck(plans);
+        for (LCRegionalBuilding *plan in plans) {
+            // Every authored address must have a real visible door and, for
+            // multi-storey buildings, an exposed last course of windows.
+            BOOL authored = NO, matched = NO, upper = plan.floors == 1;
+            for (LCBuildingWall *wall in plan.walls) {
+                for (LCBuildingOpening *entry in wall.front.openings) {
+                    if (entry.layout < 13 || entry.layout == LCBuildingOpeningShutter ||
+                        entry.layout == LCBuildingOpeningOpenPassage || entry.layout == LCBuildingOpeningService) continue;
+                    authored = YES;
+                    NSData *row = LCStreetTiles(plan,wall);
+                    const LCStreetTile *tiles = row.bytes;
+                    for (NSUInteger i=0;i<row.length/sizeof(*tiles);i++) {
+                        LCStreetTile tile=tiles[i];
+                        matched |= tile.slot==LCMeshEntrance && fabsf(tile.area.l-entry.left)<.001f &&
+                                   fabsf(tile.area.r-entry.right)<.001f && fabsf(tile.area.b-entry.sill)<.001f;
+                    }
+                }
+                if (upper || !wall.runs.count) continue;
+                NSRange range = [wall exposure:plan floor:plan.floors-1];
+                if (range.location == NSNotFound) continue;
+                for (LCBuildingRun *run in wall.runs) if (run.count) {
+                    for (LCPhotoTile *tile in LCPhotoElevationTiles(plan,run,range)) {
+                        if (fabsf(tile.area.t-plan.top)<.001f && LCPhotoElevationPlate(tile,LCBuildingDetailClose).openings.length) {
+                            upper = YES;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (authored) { addresses++; doorless += !matched; topless += !upper; }
+        }
         for (LCRegionalBuilding *plan in plans) for (LCBuildingWall *wall in plan.walls) {
             if (!wall.streetFront || ![wall hasBase:plan] || plan.style == LCBuildingStyleFactory) continue;
             NSData *data = LCStreetTiles(plan, wall);
             const LCStreetTile *tiles = data.bytes;
             for (NSUInteger i = 0; i < data.length/sizeof(*tiles); i++) {
                 LCStreetTile tile = tiles[i];
-                if (!tile.window.measured) continue;
+                if (!tile.window.measured || !LCMeshIsStorefront(tile.slot)) continue;
                 HCheckStreetSign(tile);
                 shops++;
                 boards += tile.marquee.depth > 0;
@@ -1143,6 +1278,8 @@ void HCheckBuildings(void) {
             }
         }
     }
+    printf("Addresses: %lu, missing rendered doors: %lu, missing top windows: %lu\n",(unsigned long)addresses,(unsigned long)doorless,(unsigned long)topless);
+    HCheck(addresses>=400 && !doorless && !topless);
     HCheck(boards == shops && thin && thin < boards && corners);
     printf("PASS: %lu shop marquees, %lu slim boards, %lu joined corners.\n",
            (unsigned long)boards, (unsigned long)thin, (unsigned long)corners);

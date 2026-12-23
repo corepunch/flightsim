@@ -344,6 +344,11 @@ static void CheckCharacterPlayback(void) {
     SCNAnimationPlayer *walk = Motion(actor, @"walk");
     double walkOffset = walk.animation.timeOffset;
     HCheck(fabs(walk.blendFactor - .5) < .001);
+    HSkinnedPerson *other = [HSkinnedPerson make:@"woman"];
+    HPerson *walker = Person(@"other", (simd_float2){0,0}, 0, @"woman");
+    walker.speed = person.speed;
+    [other apply:walker driverTake:nil progress:0 dt:.07];
+    HCheck(fabs(Motion(other, @"walk").animation.timeOffset - walkOffset) > .001);
     person.speed = 4;
     [actor apply:person driverTake:nil progress:0 dt:.07];
     SCNAnimationPlayer *run = Motion(actor, @"run");
@@ -356,6 +361,10 @@ static void CheckCharacterPlayback(void) {
     [actor setVisible:YES];
     [actor apply:person driverTake:nil progress:0 dt:dt];
     HCheck(!run.paused && run.animation.timeOffset != runOffset);
+
+    walker.swingAge = @(HSwingContact);
+    [other apply:walker driverTake:nil progress:0 dt:.2];
+    HCheck(Motion(other, @"punch").blendFactor == 1);
 
     actor = [HSkinnedPerson make:@"player"];
     person = Person(@"test", (simd_float2){0,0}, 0, @"player");
@@ -370,22 +379,26 @@ static void CheckCharacterPlayback(void) {
     SCNAnimation *exit = Motion(actor, HCarExitTake(HCarSideRight)).animation;
     HCheck(actor.skeleton.animationKeys.count == 1 && fabs(exit.timeOffset - exit.duration * .25) < .001);
     person.jumpElapsed = nil;
-    person.swingAge = @.1f;
+    person.swingAge = @(HSwingDuration * .25f);
+    [actor apply:person driverTake:nil progress:0 dt:.2];
+    SCNAnimation *punch = Motion(actor, @"punch").animation;
+    HCheck(fabs(punch.timeOffset - punch.duration * .25) < .001);
+    person.swingAge = @(HSwingDuration * .75f);
     [actor apply:person driverTake:nil progress:0 dt:dt];
-    HCheck(actor.skeleton.animationKeys.count == 0);
+    HCheck(fabs(punch.timeOffset - punch.duration * .75) < .001);
     person.swingAge = nil;
-    [actor apply:person driverTake:nil progress:0 dt:dt];
+    [actor apply:person driverTake:nil progress:0 dt:.2];
     HCheck(Motion(actor, @"idle").blendFactor == 1);
 }
 
 static void CheckCharacterModels(void) {
-    for (NSString *appearance in @[@"player", @"street", @"woman", @"local"]) {
+    for (NSString *appearance in @[@"player", @"rico", @"street", @"woman", @"local", @"hoodie", @"cruz", @"drew", @"hank", @"vera"]) {
         HSkinnedPerson *actor = [HSkinnedPerson make:appearance];
         HCheck(actor && !actor.node.hidden);
         simd_float3 scale = actor.node.simdScale;
         HCheck(scale.x > 0 && fabsf(scale.y-scale.x) < .0001f && fabsf(scale.z-scale.x) < .0001f);
         SCNSkinner *skin = [actor.node childNodeWithName:@"Body" recursively:YES].skinner;
-        HCheck(skin.skeleton == actor.skeleton && skin.bones.count > 0);
+        HCheck(skin.skeleton == actor.skeleton && skin.bones.count == 38);
         for (SCNNode *bone in skin.bones)
             HCheck(bone == [actor.skeleton childNodeWithName:bone.name recursively:YES]);
     }

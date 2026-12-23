@@ -1,8 +1,9 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
 
-// The carrier places the actor and its projected silhouette on the same deck.
+// The carrier places the actor and its shadow on the same deck.
 @interface BreachActorShadow : SCNNode
-- (instancetype)initWithActor:(SCNNode *)actor excluding:(SCNNode *)marker enemy:(BOOL)enemy;
++ (SCNTechnique *)deckTechnique;
+- (instancetype)initWithActor:(SCNNode *)actor excluding:(SCNNode *)marker;
 - (void)setDeckHeight:(float)height;
 @end

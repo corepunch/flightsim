@@ -21,13 +21,13 @@ static void CheckTravel(float dt, simd_float3 velocity, float turnRate) {
     BreachSpiderGait gait = {0};
     simd_float3 position = {0, 0, 0};
     float yaw = 0;
-    BreachSpiderGaitUpdate(&gait, position, yaw, false, 0);
+    BreachSpiderGaitUpdate(&gait, position, yaw, false, 0, 0);
     int lifts[2] = {0};
     int previousPair = -1;
     for (float time = 0; time < 3; time += dt) {
         position += velocity * dt;
         yaw += turnRate * dt;
-        const BreachSpiderPose pose = BreachSpiderGaitUpdate(&gait, position, yaw, false, dt);
+        const BreachSpiderPose pose = BreachSpiderGaitUpdate(&gait, position, yaw, false, 0, dt);
         CheckPose(gait, pose);
         if (gait.stepping && gait.swing == 0) {
             assert(gait.pair != previousPair);
@@ -37,22 +37,29 @@ static void CheckTravel(float dt, simd_float3 velocity, float turnRate) {
     }
     assert(lifts[0] > 1 && lifts[1] > 1);
     for (float time = 0; time < 1; time += dt) {
-        const BreachSpiderPose pose = BreachSpiderGaitUpdate(&gait, position, yaw, false, dt);
+        const BreachSpiderPose pose = BreachSpiderGaitUpdate(&gait, position, yaw, false, 0, dt);
         CheckPose(gait, pose);
     }
     assert(!gait.stepping);
 
     // The Titan lowers its chassis for a windup while its contacts stay planted.
-    const float height = BreachSpiderGaitUpdate(&gait, position, yaw, false, dt).chassis.y;
+    const float height = BreachSpiderGaitUpdate(&gait, position, yaw, false, 0, dt).chassis.y;
     BreachSpiderPose attack;
     for (int frame = 0; frame < 10; ++frame) {
-        attack = BreachSpiderGaitUpdate(&gait, position, yaw, true, dt);
+        attack = BreachSpiderGaitUpdate(&gait, position, yaw, true, 0, dt);
         CheckPose(gait, attack);
     }
     assert(attack.chassis.y < height - .08f && !gait.stepping);
 
+    for (int frame = 1; frame <= 30; ++frame) {
+        const float drop = .53f * frame / 30;
+        const BreachSpiderPose fallen = BreachSpiderGaitUpdate(&gait, position, yaw, false, drop, dt);
+        CheckPose(gait, fallen);
+        assert(fallen.chassis.y <= fmaxf(.45f, height - drop) + .001f);
+    }
+
     position += (simd_float3){100, 0, -50};
-    const BreachSpiderPose reset = BreachSpiderGaitUpdate(&gait, position, 2, false, dt);
+    const BreachSpiderPose reset = BreachSpiderGaitUpdate(&gait, position, 2, false, 0, dt);
     CheckPose(gait, reset);
     assert(!gait.stepping && reset.yaw == 2);
 }

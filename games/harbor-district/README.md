@@ -62,7 +62,7 @@ The checks cover the street network, buildings, player movement,
 vehicle handling, traffic and mission objectives.
 
 [Architecture review and re3 comparison](ARCHITECTURE.md) covers pedestrian
-states, motion sets, city placement, renderer ownership and priorities.
+states, the shared motion set, city placement, renderer ownership and priorities.
 
 ## Local maps
 
@@ -108,7 +108,7 @@ at startup. Supply the compiled district, map images, `missions.json` and
   [waterfront sign graphics](art/waterfront/README.md) use the requested
   original artwork on separate boards. Character faces and
   garments use the authored character atlases described in
-  [the character art workflow](art/character-portraits/README.md).
+  [the character art workflow](CHARACTERS.md#character-art-and-atlas).
 - **Keep buildings simple for now.** Build only forms the current photo
   façade and material workflow already handles: straightforward footprints,
   roof silhouettes and repeatable bays. Do not add bespoke vestibules or

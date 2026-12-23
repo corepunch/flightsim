@@ -12,11 +12,11 @@ is the north edge. Give at least two rows and two columns of heights in metres.
 The rectangular grid spans the full district. [terrain](../../plugins/city/tools/city/district.py)
 interpolates it to a 5 m grid and stores centimetres. Roads follow that surface.
 Sidewalks and paths rise 13 cm with lowered kerbs at crossings and driveways.
-The profile width is the minimum strip. A street wall whose whole length
-stands within 8 m of that strip gets one rectangle of the same pavement.
-Two such walls share the quad that closes their corner. The slab stops at
-the road, a park or another building. The curb is the outer edge of that
-surface, and cracks smaller than 4 m² are filled.
+The street profile sets the sidewalk width. Projecting curb corners use a
+2.4 m radius where space permits. The curve tightens before a nearby
+driveway or crossing to leave the lowered curb and its flares clear.
+Adjoining buildings follow the back of the sidewalk. Only pedestrian paths
+get separate wall aprons and links.
 Keep the rail corridor, garage floors and their approaches on the zero terrace.
 
 ## Streets and paths
@@ -80,13 +80,18 @@ other supported profiles are `hipped`, `mansard`, `gabled` and `quadruple_saltbo
 
 Walk from the first `front` point to the second. Lots run in the listed order
 to your right, so the example builds south of the line. Set the endpoints
-at the desired setback. Allow 10 m per lot plus gaps and at least 8 m depth.
+to divide the row into lots. Allow 10 m per lot plus gaps and at least 8 m depth.
 Each `forms` polygon spans a unit square, clockwise on the map, starting
 with the entrance edge along the top from left to right. Widths and floor
 counts depend on the seed and row endpoints. At zero gap neighbouring
 walls share their corners. About one joint in eight opens a 1.4 m service
 slot with a waste bin in it. An authored gap stays the same on every joint.
-Each lot keeps its footprint even on wide streets.
+For zero-gap rows, the generator checks both ends and the midpoint of the
+front and each outer side for a sidewalk followed by a road. If the nearest
+sample is within 8 m of the walk and the farthest within 14 m, it extends
+that face to the sidewalk edge. This closes street-facing recesses while
+keeping service slots open. Parks, explicit buildings and rows with a
+positive gap keep their authored layouts.
 Overlaps with other buildings, roads, walks or parks fail preparation.
 
 | District | Layout |
@@ -94,7 +99,7 @@ Overlaps with other buildings, roads, walks or parks fail preparation.
 | Old Town | Hillside lanes, adjoining wings and courts |
 | Garden Heights | A winding drive around a park, detached homes with hip roofs |
 | Market | Short shopping streets, narrow frontages and cross-block paths |
-| Hotel Row | Clipped corners, projecting entrances and wide walks along Grand |
+| Hotel Row | Adjoining hotels and wide walks along Grand |
 | Financial District | Separated towers and pedestrian plazas |
 | Motor Row | Low workshops with open yards and service lanes |
 | Ironworks | Long factory halls with ridged roofs along the freight spur |
@@ -151,8 +156,7 @@ widths use an 8 m strip cropped by the walk. The 1.6 m joints in
 [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m) run only along the curb.
 The face and lip form a single course with a lighter rim and dark seams.
 Both sides can blend into adjoining lawn over the last few centimetres.
-The blend follows open ground. Pavement carried up to a wall stays at the
-kerb height for the whole of that gap.
+The blend follows open ground. Pavement stays at kerb height up to the wall.
 The land cover mask excludes sand, dirt and hardscape from the grass blend.
 
 For the paths drawn in `paths`,

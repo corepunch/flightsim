@@ -132,6 +132,11 @@ class DistrictBuildings(SurveyBuildings):
                 top -= rise
             else:
                 mesh = np.empty((0,3,3))
+        if tags.get('platted') and tags.get('roof:shape')!='flat' and not len(mesh):
+            # The authored height includes an attic allowance. If its roof
+            # cannot be triangulated, keep the full actual floor grid and
+            # the correct eaves rather than stretching an extra blank band.
+            top = max(bottom+2.7,top-float(tags.get('roof:height',0)))
         tags['roof_mesh'] = mesh
         return tags,bottom,top
 
@@ -146,7 +151,7 @@ class DistrictBuildings(SurveyBuildings):
     def faces_open_street(self,a,b):
         """True when the outward side of the wall reaches a road before another building."""
         width = float(np.linalg.norm(b-a))
-        if width < 2.3:
+        if width < 1.55:
             return False
         out = np.array([(b-a)[1], -(b-a)[0]])/width
         mid = (a+b)*.5
@@ -169,7 +174,7 @@ class DistrictBuildings(SurveyBuildings):
     def side_windows(self,plan,tags,a,b,width):
         if self.profile(tags):
             return width>=2.3
-        if width < (7 if plan.style==Style.FACTORY else 2.3):
+        if width < (3 if plan.style==Style.FACTORY else 1.55):
             return False
         out = np.array([(b-a)[1], -(b-a)[0]])/width
         # A wall you can see from the street or a path gets windows. The side

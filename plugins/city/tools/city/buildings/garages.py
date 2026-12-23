@@ -113,7 +113,13 @@ def open_walls(edges,solid,top,cut):
                     start,end = end,start
                 if inside:
                     if crest>Bay.lintel:
-                        blank.append((start,end,Bay.lintel,crest))
+                        # The opening removes only the ground-level garage
+                        # volume. Its exposed upper wall is still a normal
+                        # elevation, never a full-height blank stone stripe.
+                        if external is None:
+                            blank.append((start,end,Bay.lintel,crest))
+                        else:
+                            exposed.append((start,end,Bay.lintel,external))
                 elif external is None:
                     blank.append((start,end,base,crest))
                 else:
@@ -123,3 +129,77 @@ def open_walls(edges,solid,top,cut):
     for a,b,base,crest in solid:
         split(a,b,base,crest,None)
     return exposed,blank
+
+
+def authored_service_lanes(survey,volumes,road,walk,axes,city,seed):
+    """Some large business lots get an actual clear garage bay, not a decal.
+
+    Use a separate deterministic draw for each lot. Keep explicit bays, only
+    accept a flat-terrace approach that the normal garage compiler accepts,
+    and keep pedestrian entries and other driveways independent.
+    """
+    from city.buildings.compiler import building_seed
+    from shapely.geometry.polygon import orient
+    from shapely.ops import nearest_points
+    from city.survey import FRAME
+    existing = garage_bays(survey,road,walk,volumes)
+    used = list(existing)
+    # Full footprint and pedestrian approach must have enough space.
+    doors = survey.doors
+    access = geo.union_all(getattr(survey,'entrance_paths',[]))
+    flat_z,flat_x = np.nonzero(city.field)
+    nonflat = geo.points(np.column_stack([flat_x*5-500,flat_z*5-500]))
+    hills = geo.STRtree(nonflat)
+    for shape,tags in zip(survey.footprints.geometries,survey.tags):
+        use=tags.get('building')
+        if use not in ('office','hotel','industrial') or tags.get('height',0)<=Bay.lintel:
+            continue
+        chance={'office':55,'hotel':35,'industrial':65}[use]
+        if (building_seed(shape)^seed)%100>=chance or any(shape.dwithin(geo.Point(b.center),.2) for b in used):
+            continue
+        ring=np.array(orient(shape,sign=1).exterior.coords)
+        candidates=[]
+        for a,b in zip(ring,ring[1:]):
+            length=np.linalg.norm(b-a)
+            if length<9: continue
+            inward=right((b-a)/length)
+            for f in (.25,.75,.5):
+                point=a+(b-a)*f
+                if min(f,1-f)*length<Bay.width/2+.6: continue
+                if doors.query(geo.Point(point),predicate='dwithin',distance=4.5).size: continue
+                if walk.distance(geo.Point(point))>.12: continue
+                bay=Bay(point,inward,None)
+                if not shape.buffer(.01).covers(bay.footprint(.18,front=.1)): continue
+                # A vehicle needs room to turn in, not merely a line to the
+                # curb. Reserve ten metres and a 1.1 m body clearance plus
+                # allowance for an opposing storefront projection.
+                approach = geo.LineString([point,point-inward*10]).buffer(1.75).difference(shape)
+                if any(not shape.equals(other) and approach.intersects(other)
+                       for other in survey.footprints.geometries[survey.footprints.query(approach,predicate='intersects')]):
+                    continue
+                # The actual approach reaches the driving centreline and fully
+                # crosses the sidewalk. No intersection with an entrance link.
+                ray=geo.LineString([point,point-inward*18])
+                hits=ray.intersection(axes)
+                if hits.is_empty: continue
+                nearest=nearest_points(geo.Point(point),hits)[1]
+                lane=geo.LineString([nearest,point])
+                if lane.length<3 or lane.length>15 or not road.intersects(lane): continue
+                crossing=lane.difference(road)
+                if crossing.difference(walk).length>.08: continue
+                apron=lane.buffer(2.3,cap_style='flat').difference(road)
+                if access.intersection(apron).area>.005 or not walk.buffer(.03).covers(apron): continue
+                if any(bay.footprint(.25,front=-10).intersects(p.footprint(.25,front=-10)) for p in used): continue
+                if hills.query(bay.footprint(.25,front=-10),predicate='dwithin',distance=5).size: continue
+                if not FRAME.covers(bay.footprint(.25,front=-10)): continue
+                candidates.append((lane.length,point,inward,lane))
+        for _,point,inward,lane in sorted(candidates,key=lambda row:row[0]):
+            p=geo.Point(point)
+            survey.uses.append((p,dict(amenity='parking_entrance')))
+            survey.ways.append((None,lane,dict(highway='service',width='4')))
+            test=garage_bays(survey,road,walk,volumes)
+            if len(test)==len(used)+1:
+                used=test
+                break
+            survey.uses.pop(); survey.ways.pop()
+    return used

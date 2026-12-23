@@ -32,10 +32,60 @@ static vector_float4 RoofColor(LCRegionalBuilding *plan) {
     }
 }
 
+// Join only exposed wall ends. The roof triangulation may split a courtyard
+// into several contours whose internal seams must not acquire parapets.
+static float LCRoofJoint(LCRegionalBuilding *plan, LCBuildingWall *wall, BOOL start) {
+    vector_float2 corner = start ? wall.start : wall.start + wall.along * wall.width;
+    for (LCBuildingWall *other in plan.walls) {
+        if (other == wall || other.top != plan.top) continue;
+        vector_float2 joint = start ? other.start + other.along * other.width : other.start;
+        if (simd_distance_squared(corner,joint) > .001f*.001f) continue;
+        vector_float2 a = start ? other.along : wall.along, b = start ? wall.along : other.along;
+        float turn = a.x*b.y - a.y*b.x;
+        float limit = fminf(2, fminf(wall.width, other.width) / .6f);
+        return LCClamp(turn / fmaxf(.001f, 1 + simd_dot(a,b)), -limit, limit);
+    }
+    return NAN;
+}
+
+static void LCParapet(LCElevation e) {
+    float base = e.plan.top, top = base + e.plan.parapetHeight, lip = top - .16f;
+    float width = e.wall.width, depth = .24f, back = .16f;
+    float l = LCRoofJoint(e.plan,e.wall,YES), r = LCRoofJoint(e.plan,e.wall,NO);
+    // A party wall can interrupt the exposed edge. Close the free ends.
+    if (isnan(l)) {
+        LCEmitSide(e,e.shell,LCMeshStone,0,base,lip,back,0,LCUNIT);
+        LCEmitSide(e,e.shell,LCMeshGuardCap,0,lip,top,back,-depth,LCUNIT);
+        l = 0;
+    }
+    if (isnan(r)) {
+        LCEmitSide(e,e.shell,LCMeshStone,width,base,lip,0,back,LCUNIT);
+        LCEmitSide(e,e.shell,LCMeshGuardCap,width,lip,top,-depth,back,LCUNIT);
+        r = 0;
+    }
+    float outerL = -l*depth, outerR = width + r*depth, innerL = l*back, innerR = width - r*back;
+    // Stone upstand, shadowed soffit and folded metal coping.
+    LCEmitFace(e,e.shell,LCMeshStone,LC3(0,base,0),LC3(0,lip,0),LC3(width,lip,0),LC3(width,base,0),
+               LC3(0,0,-1),LC2(width,lip-base),LCZERO,LC4(.92f,.56f,.56f,.92f));
+    LCEmitFace(e,e.shell,LCMeshGuardCap,LC3(0,lip,0),LC3(outerL,lip,-depth),LC3(outerR,lip,-depth),LC3(width,lip,0),
+               LC3(0,-1,0),LC2(width,depth),LCZERO,LC4(.52f,.86f,.86f,.52f));
+    LCEmitFace(e,e.shell,LCMeshGuardCap,LC3(outerL,lip,-depth),LC3(outerL,top,-depth),LC3(outerR,top,-depth),LC3(outerR,lip,-depth),
+               LC3(0,0,-1),LC2(outerR-outerL,top-lip),LCZERO,LC4(.72f,1,1,.72f));
+    LCEmitFace(e,e.shell,LCMeshGuardCap,LC3(outerL,top,-depth),LC3(innerL,top,back),LC3(innerR,top,back),LC3(outerR,top,-depth),
+               LC3(0,1,0),LC2(width,depth+back),LCZERO,LCWHITE);
+    LCEmitFace(e,e.shell,LCMeshStone,LC3(innerR,base,back),LC3(innerR,top,back),LC3(innerL,top,back),LC3(innerL,base,back),
+               LC3(0,0,1),LC2(innerR-innerL,top-base),LCZERO,LC4(.6f,1,1,.6f));
+}
+
 void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {
     vector_float4 white = {1,1,1,1}, color = plan.roofDetails ? RoofColor(plan) : white;
     NSData *vertices = plan.roofDetails.vertices;
     if (!vertices.length) Deck(batch,plan,plan.top,4,color,NO);
+    if (plan.parapetHeight > 0) {
+        for (LCBuildingWall *wall in plan.walls) {
+            if (wall.top == plan.top) LCParapet((LCElevation){.plan=plan, .wall=wall, .shell=batch});
+        }
+    }
     const vector_float3 *points = vertices.bytes;
     for (NSUInteger i=0; i+2<vertices.length/sizeof(*points); i+=3) {
         vector_float3 p[] = {points[i],points[i+2],points[i+1]};
