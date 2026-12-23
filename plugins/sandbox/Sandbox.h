@@ -88,4 +88,18 @@ void SandboxPatrolAdvance(SandboxPatrol *actor, const simd_float3 *route, int co
 int SandboxGaitSlot(float speed, float idleBelow, float runAbove);
 float SandboxGaitRate(float speed, float scale, int slot, float walkReference, float runReference);
 
+// MARK: - Wanted heat
+
+typedef struct {
+    int level;
+    int bounty;
+    float cool;
+} SandboxHeat;
+
+SandboxHeat SandboxHeatMake(void);
+int SandboxHeatClamp(int level);
+void SandboxHeatRaise(SandboxHeat *heat, int amount, int bounty);
+void SandboxHeatClear(SandboxHeat *heat);
+bool SandboxHeatCool(SandboxHeat *heat, float dt, float secondsPerStar);
+
 NS_ASSUME_NONNULL_END

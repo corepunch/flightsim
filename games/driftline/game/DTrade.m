@@ -1,4 +1,5 @@
 #import "Driftline.h"
+#import "Sandbox.h"
 
 uint32_t DTradeHash(uint32_t seed, NSString *station, NSString *commodity) {
     uint32_t h = seed * 16777619u;
@@ -167,6 +168,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
             quote.price = MAX(1, (int)lroundf(commodity.basePrice * priceMod * (1.0f + commodity.volatility * noise)));
             quote.stock = MAX(0, (int)lroundf(commodity.baseStock * stockMod + noise * 3.0f));
             if (commodity.legality == DIllegal && ![station.economy isEqualToString:@"anarchy"]) quote.stock = MAX(0, quote.stock / 3);
+            else if (commodity.legality == DRestricted && ![station.economy isEqualToString:@"anarchy"]) quote.stock = MAX(0, quote.stock * 2 / 3);
             [market.quotes addObject:quote];
         }
         markets[station.identifier] = market;
@@ -390,6 +392,208 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     return YES;
 }
 
+- (BOOL)lawfulStation:(NSString *)station {
+    DStationDef *def = [self stationNamed:station];
+    return def && ![def.economy isEqualToString:@"anarchy"];
+}
+
+- (BOOL)contraband:(NSString *)commodity at:(NSString *)station {
+    DCommodity *good = [self commodityNamed:commodity];
+    if (!good || good.legality == DLegal) return NO;
+    return [self lawfulStation:station];
+}
+
+- (NSString *)legalityBadge:(NSString *)commodity at:(NSString *)station {
+    DCommodity *good = [self commodityNamed:commodity];
+    if (!good) return @"driftline.legal.legal";
+    if ([self contraband:commodity at:station]) return @"driftline.legal.contraband";
+    if (good.legality == DRestricted) return @"driftline.legal.restricted";
+    if (good.legality == DIllegal) return @"driftline.legal.illegal";
+    return @"driftline.legal.legal";
+}
+
+- (int)contrabandTonnes {
+    int total = 0;
+    NSDictionary *hold = [_ledger holdForShip:_ledger.ship];
+    for (NSString *commodity in hold) {
+        DCommodity *good = [self commodityNamed:commodity];
+        if (good && good.legality != DLegal) total += [hold[commodity] intValue];
+    }
+    return total;
+}
+
+- (BOOL)jettisonContraband {
+    NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
+    BOOL dumped = NO;
+    for (NSString *commodity in hold.allKeys) {
+        DCommodity *good = [self commodityNamed:commodity];
+        if (good && good.legality != DLegal) {
+            [hold removeObjectForKey:commodity];
+            dumped = YES;
+        }
+    }
+    return dumped;
+}
+
+- (BOOL)payCredits:(int)amount error:(NSString **)error {
+    if (amount <= 0) return YES;
+    if (_ledger.credits < amount) return [self fail:error message:@"driftline.error.credits"];
+    _ledger.credits -= amount;
+    return YES;
+}
+
+- (int)scanFine {
+    return 40 + [self contrabandTonnes] * 25 + _heat * 30;
+}
+
+- (int)scanBribe {
+    return [self scanFine] + 40;
+}
+
+- (int)dockingFine {
+    return 35 + _heat * 25;
+}
+
+- (int)clearanceCostAt:(NSString *)station {
+    int cost = MAX(40, _bounty);
+    if ([self lawfulStation:station]) cost = cost + cost / 2;
+    return cost;
+}
+
+- (BOOL)clearHeatAt:(NSString *)station error:(NSString **)error {
+    if (_heat <= 0 && _bounty <= 0) return [self fail:error message:@"driftline.error.clean"];
+    if (![self payCredits:[self clearanceCostAt:station] error:error]) return NO;
+    SandboxHeat heat = { .level = _heat, .bounty = _bounty, .cool = _heatCool };
+    SandboxHeatClear(&heat);
+    _heat = heat.level;
+    _bounty = heat.bounty;
+    _heatCool = heat.cool;
+    return YES;
+}
+
+- (NSArray<NSDictionary *> *)boardAt:(NSString *)station {
+    DStationDef *here = [self stationNamed:station];
+    if (!here) return @[];
+    NSArray *types = @[@"cargo", @"smuggle", @"courier", @"patrol"];
+    NSArray *legal = @[@"food", @"textiles", @"liquor", @"alloys", @"machinery", @"medicine"];
+    NSArray *hot = @[@"narcotics", @"firearms", @"radioactives"];
+    NSArray *marks = @[@"relay", @"beacon", @"gate"];
+    NSMutableArray *jobs = [NSMutableArray array];
+    for (int i = 0; i < 4; i++) {
+        uint32_t h = DTradeHash((uint32_t)(_contractEpoch + 19), station, [NSString stringWithFormat:@"job%d", i]);
+        NSString *type = types[i];
+        NSMutableArray *dests = [NSMutableArray array];
+        for (DStationDef *dest in _stations) {
+            if ([dest.identifier isEqualToString:station]) continue;
+            if ([type isEqualToString:@"smuggle"] && ![self lawfulStation:dest.identifier] && [self lawfulStation:station]) continue;
+            [dests addObject:dest];
+        }
+        if (!dests.count) dests = [_stations mutableCopy];
+        DStationDef *dest = dests[h % dests.count];
+        NSString *commodity = @"";
+        int tonnes = 0;
+        int reward = 120;
+        int seconds = 180;
+        NSString *waypoint = @"";
+        if ([type isEqualToString:@"cargo"]) {
+            commodity = legal[h % legal.count];
+            tonnes = 2 + (int)(h % 3);
+            reward = 70 + tonnes * 45;
+            seconds = 240;
+        } else if ([type isEqualToString:@"smuggle"]) {
+            commodity = hot[h % hot.count];
+            tonnes = 1 + (int)(h % 3);
+            reward = 180 + tonnes * 95;
+            seconds = 210;
+            if (![self lawfulStation:dest.identifier]) {
+                for (DStationDef *lawful in _stations) if ([self lawfulStation:lawful.identifier]) { dest = lawful; break; }
+            }
+        } else if ([type isEqualToString:@"courier"]) {
+            reward = 150 + (int)(h % 40);
+            seconds = 150;
+        } else {
+            waypoint = marks[h % marks.count];
+            dest = here;
+            reward = 110 + (int)(h % 30);
+            seconds = 180;
+        }
+        [jobs addObject:@{
+            @"id": [NSString stringWithFormat:@"%@-%d-%d", station, _contractEpoch, i],
+            @"type": type,
+            @"from": station,
+            @"to": dest.identifier,
+            @"commodity": commodity,
+            @"tonnes": @(tonnes),
+            @"reward": @(reward),
+            @"seconds": @(seconds),
+            @"waypoint": waypoint,
+        }];
+    }
+    return jobs;
+}
+
+- (BOOL)acceptContract:(NSDictionary *)job error:(NSString **)error {
+    if (_activeContract) return [self fail:error message:@"driftline.error.busy"];
+    if (![job isKindOfClass:NSDictionary.class] || ![job[@"id"] length]) return [self fail:error message:@"driftline.error.lot"];
+    _activeContract = [job copy];
+    _contractLeft = [job[@"seconds"] floatValue];
+    _contractReady = NO;
+    return YES;
+}
+
+- (BOOL)cancelContract {
+    if (!_activeContract) return NO;
+    _activeContract = nil;
+    _contractLeft = 0;
+    _contractReady = NO;
+    _contractEpoch++;
+    return YES;
+}
+
+- (BOOL)contractCompletableAt:(NSString *)station waypointReady:(BOOL)waypointReady {
+    if (!_activeContract || !station.length) return NO;
+    NSString *type = _activeContract[@"type"];
+    NSString *dest = _activeContract[@"to"];
+    if ([type isEqualToString:@"patrol"])
+        return waypointReady && [station isEqualToString:_activeContract[@"from"]];
+    if (![station isEqualToString:dest]) return NO;
+    if ([type isEqualToString:@"courier"]) return YES;
+    NSString *commodity = _activeContract[@"commodity"];
+    int tonnes = [_activeContract[@"tonnes"] intValue];
+    return [_ledger quantityOf:commodity onShip:_ledger.ship] >= tonnes;
+}
+
+- (BOOL)completeContractAt:(NSString *)station waypointReady:(BOOL)waypointReady error:(NSString **)error {
+    if (![self contractCompletableAt:station waypointReady:waypointReady])
+        return [self fail:error message:@"driftline.error.contract"];
+    NSString *type = _activeContract[@"type"];
+    if ([type isEqualToString:@"cargo"] || [type isEqualToString:@"smuggle"]) {
+        NSString *commodity = _activeContract[@"commodity"];
+        int tonnes = [_activeContract[@"tonnes"] intValue];
+        int have = [_ledger quantityOf:commodity onShip:_ledger.ship];
+        if (have < tonnes) return [self fail:error message:@"driftline.error.hold"];
+        NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
+        if (have == tonnes) [hold removeObjectForKey:commodity];
+        else hold[commodity] = @(have - tonnes);
+    }
+    _ledger.credits += [_activeContract[@"reward"] intValue];
+    _activeContract = nil;
+    _contractLeft = 0;
+    _contractReady = NO;
+    _contractEpoch++;
+    return YES;
+}
+
+- (void)tickContract:(float)dt {
+    if (!_activeContract || dt <= 0) return;
+    _contractLeft -= dt;
+    if (_contractLeft > 0) return;
+    _activeContract = nil;
+    _contractLeft = 0;
+    _contractReady = NO;
+    _contractEpoch++;
+}
+
 - (NSDictionary *)saveState {
     NSMutableDictionary *holds = [NSMutableDictionary dictionary];
     [_ledger.holds enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSDictionary *hold, BOOL *stop) {
@@ -412,12 +616,27 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         @"markets": markets,
         @"owned": _ledger.owned.allObjects,
         @"upgrades": upgrades,
+        @"heat": @(_heat),
+        @"bounty": @(_bounty),
+        @"heatCool": @(_heatCool),
+        @"contractEpoch": @(_contractEpoch),
+        @"contractLeft": @(_contractLeft),
+        @"contractReady": @(_contractReady),
+        @"contract": _activeContract ?: @{},
     };
 }
 
 - (BOOL)loadState:(NSDictionary *)state {
     if (![state isKindOfClass:NSDictionary.class]) return NO;
     _ledger.credits = JSONInt(state, @"credits", _startingCredits);
+    _heat = SandboxHeatClamp(JSONInt(state, @"heat", 0));
+    _bounty = MAX(0, JSONInt(state, @"bounty", 0));
+    _heatCool = JSONFloat(state, @"heatCool", 0);
+    _contractEpoch = MAX(0, JSONInt(state, @"contractEpoch", 0));
+    _contractLeft = JSONFloat(state, @"contractLeft", 0);
+    _contractReady = JSONBool(state, @"contractReady", false);
+    NSDictionary *job = JSONObject(state, @"contract");
+    _activeContract = job[@"id"] ? job : nil;
     NSString *ship = JSONString(state, @"ship");
     if (ship.length && [self fitNamed:ship]) _ledger.ship = ship;
     [_ledger.owned removeAllObjects];

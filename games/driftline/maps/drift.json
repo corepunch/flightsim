@@ -125,6 +125,24 @@
       "yaw": 3.1416
     },
     {
+      "mesh": "ContractTerminal",
+      "pos": [
+        12.2,
+        0,
+        72.4
+      ],
+      "yaw": -1.57
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        -12.4,
+        0,
+        72.4
+      ],
+      "yaw": 1.57
+    },
+    {
       "mesh": "Crate",
       "pos": [
         -22,
@@ -293,6 +311,26 @@
       ],
       "yaw": 3.1416,
       "sign": "EXCHANGE"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        14.6,
+        1.5,
+        72.4
+      ],
+      "yaw": -1.57,
+      "sign": "CONTRACTS"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -14.6,
+        1.5,
+        72.4
+      ],
+      "yaw": 1.57,
+      "sign": "SECURITY"
     },
     {
       "mesh": "Sign",
@@ -476,6 +514,24 @@
         0,
         0,
         49.2
+      ]
+    },
+    {
+      "id": "contracts",
+      "kind": "contracts",
+      "pos": [
+        12.2,
+        0,
+        72.4
+      ]
+    },
+    {
+      "id": "security",
+      "kind": "security",
+      "pos": [
+        -12.4,
+        0,
+        72.4
       ]
     },
     {

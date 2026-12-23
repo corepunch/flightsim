@@ -359,6 +359,8 @@ def main():
             ("drift_hangar_signs", np.array([-22, 2.8, -30], np.float32), np.array([-22, 4.2, -36.4], np.float32)),
             ("drift_concourse", np.array([0, 2.3, 70], np.float32), np.array([0, 1.5, 78], np.float32)),
             ("drift_concourse_signs", np.array([0, 2.4, 70], np.float32), np.array([0, 3.4, 77.2], np.float32)),
+            ("drift_contracts", np.array([8.4, 2.2, 70.2], np.float32), np.array([12.2, 1.6, 72.4], np.float32)),
+            ("drift_contracts_sign", np.array([10.2, 2.3, 70.0], np.float32), np.array([14.6, 3.2, 72.4], np.float32)),
             ("drift_cargo", np.array([-10, 2.6, 62], np.float32), np.array([-18, 2.2, 70], np.float32)),
             ("drift_lounge", np.array([23.5, 2.5, 63.5], np.float32), np.array([23.6, 1.7, 68.2], np.float32)),
         ],
@@ -370,6 +372,7 @@ def main():
         "sluice": [
             ("sluice_dock", np.array([0, 2.3, -4], np.float32), np.array([0, 1.5, 18], np.float32)),
             ("sluice_dock_signs", np.array([0, 2.2, 14], np.float32), np.array([0, 3.2, 21.2], np.float32)),
+            ("sluice_contracts", np.array([3.4, 2.1, 14.4], np.float32), np.array([6.2, 1.5, 16.2], np.float32)),
         ],
         "cinder": [
             ("cinder_dock", np.array([0, 2.3, -4], np.float32), np.array([-4, 1.5, 16], np.float32)),

@@ -4,8 +4,9 @@
 @implementation DHUD {
     DWorld *_world;
     SKLabelNode *_title, *_status, *_inspect, *_nav, *_prompt, *_toast, *_market, *_zone, *_radar;
-    SKShapeNode *_pip, *_radarRing, *_mini;
+    SKShapeNode *_pip, *_radarRing, *_mini, *_scanBack, *_scanFill;
     SKNode *_radarBlips, *_miniMarks;
+    SKLabelNode *_heat, *_scan, *_job;
 }
 
 - (instancetype)initWithWorld:(DWorld *)world {
@@ -47,7 +48,19 @@
     _mini.fillColor = [SKColor colorWithWhite:0.04 alpha:0.55];
     _miniMarks = [SKNode node];
     [_mini addChild:_miniMarks];
-    for (SKNode *node in @[_title, _status, _inspect, _nav, _prompt, _toast, _market, _zone, _radar, _pip, _radarRing, _mini])
+    _heat = [self label:16];
+    _heat.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;
+    _scan = [self label:14];
+    _job = [self label:14];
+    _job.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
+    _job.numberOfLines = 3;
+    _scanBack = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(220, 12) cornerRadius:3];
+    _scanBack.fillColor = [SKColor colorWithWhite:0.08 alpha:0.7];
+    _scanBack.strokeColor = [SKColor colorWithRed:1 green:0.45 blue:0.2 alpha:0.9];
+    _scanFill = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(4, 8) cornerRadius:2];
+    _scanFill.fillColor = [SKColor colorWithRed:1 green:0.55 blue:0.18 alpha:0.95];
+    _scanFill.strokeColor = _scanFill.fillColor;
+    for (SKNode *node in @[_title, _status, _inspect, _nav, _prompt, _toast, _market, _zone, _radar, _pip, _radarRing, _mini, _heat, _scan, _job, _scanBack, _scanFill])
         [self addChild:node];
     return self;
 }
@@ -75,7 +88,38 @@
     if ([key isEqualToString:@"driftline.error.overflow"]) return L10n(@"driftline.error.overflow");
     if ([key isEqualToString:@"driftline.error.unowned"]) return L10n(@"driftline.error.unowned");
     if ([key isEqualToString:@"driftline.error.owned"]) return L10n(@"driftline.error.owned");
+    if ([key isEqualToString:@"driftline.error.clean"]) return L10n(@"driftline.error.clean");
+    if ([key isEqualToString:@"driftline.error.busy"]) return L10n(@"driftline.error.busy");
+    if ([key isEqualToString:@"driftline.error.contract"]) return L10n(@"driftline.error.contract");
     return L10n(key);
+}
+
+- (NSString *)heatStars:(int)level {
+    NSMutableString *stars = [NSMutableString string];
+    for (int i = 0; i < 5; i++) [stars appendString:i < level ? @"*" : @"-"];
+    return stars;
+}
+
+- (NSString *)contractTitle:(NSDictionary *)job {
+    NSString *type = job[@"type"];
+    NSString *kind = L10n(@"driftline.contract.cargo");
+    if ([type isEqualToString:@"smuggle"]) kind = L10n(@"driftline.contract.smuggle");
+    else if ([type isEqualToString:@"courier"]) kind = L10n(@"driftline.contract.courier");
+    else if ([type isEqualToString:@"patrol"]) kind = L10n(@"driftline.contract.patrol");
+    DStationDef *dest = [_world.trade stationNamed:job[@"to"]];
+    NSString *where = dest ? L10nExpand(dest.name) : job[@"to"];
+    if ([type isEqualToString:@"patrol"]) {
+        NSString *mark = job[@"waypoint"];
+        if ([mark isEqualToString:@"relay"]) where = L10n(@"driftline.landmark.relay");
+        else if ([mark isEqualToString:@"beacon"]) where = L10n(@"driftline.landmark.beacon");
+        else where = L10n(@"driftline.landmark.gate");
+    }
+    NSString *good = @"";
+    if ([job[@"commodity"] length]) {
+        DCommodity *item = [_world.trade commodityNamed:job[@"commodity"]];
+        good = [NSString stringWithFormat:@"  %@ %dt", L10nExpand(item.name), [job[@"tonnes"] intValue]];
+    }
+    return [NSString stringWithFormat:@"%@  %@%@  %d CR", kind, where, good, [job[@"reward"] intValue]];
 }
 
 - (NSString *)economyName:(NSString *)economy {
@@ -100,6 +144,11 @@
     _radarRing.position = CGPointMake(size.width - 86, 92);
     _mini.position = CGPointMake(size.width - 92, 86);
     _pip.position = CGPointMake(size.width * 0.5, size.height * 0.5);
+    _heat.position = CGPointMake(size.width - 28, size.height - 78);
+    _job.position = CGPointMake(28, 214);
+    _scan.position = CGPointMake(size.width * 0.5, 92);
+    _scanBack.position = CGPointMake(size.width * 0.5, 74);
+    _scanFill.position = CGPointMake(size.width * 0.5 - 108, 74);
     DTrade *trade = _world.trade;
     NSString *stationId = _world.dockedStation ?: ((_world.activity == DOnFoot) ? @"drift" : nil);
     DStationDef *station = stationId ? [trade stationNamed:stationId] : nil;
@@ -113,9 +162,34 @@
                     station ? [self economyName:station.economy] : @""];
     _prompt.text = [self localized:_world.prompt];
     _toast.text = [self localized:_world.toast];
+    _heat.text = [NSString stringWithFormat:@"%@  %@", L10n(@"driftline.heat.label"), [self heatStars:_world.heat]];
+    _heat.fontColor = _world.heat >= 3 ? [SKColor colorWithRed:1 green:0.35 blue:0.28 alpha:1]
+        : _world.heat > 0 ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]
+        : [SKColor colorWithWhite:0.75 alpha:1];
+    _heat.hidden = _world.marketOpen || _world.shipyardOpen || _world.contractsOpen;
+    NSDictionary *job = trade.activeContract;
+    if (job) {
+        _job.text = [NSString stringWithFormat:@"%@\n%@  %.0fs  %d CR%@",
+                     L10n(@"driftline.contract.active"), [self contractTitle:job],
+                     trade.contractLeft, [job[@"reward"] intValue],
+                     trade.contractReady ? [NSString stringWithFormat:@"  %@", L10n(@"driftline.contract.ready")] : @""];
+        _job.hidden = _heat.hidden;
+    } else {
+        _job.hidden = YES;
+    }
+    BOOL scanning = _world.scanActive;
+    _scan.hidden = !scanning;
+    _scanBack.hidden = !scanning;
+    _scanFill.hidden = !scanning;
+    if (scanning) {
+        _scan.text = [NSString stringWithFormat:@"%@  %.0f%%", L10n(@"driftline.scan.label"), _world.scanProgress * 100.f];
+        float width = MAX(4.f, 216.f * _world.scanProgress);
+        _scanFill.xScale = width / 4.f;
+        _scanFill.position = CGPointMake(size.width * 0.5f - 108.f + width * 0.5f, 74);
+    }
 
     BOOL onFoot = _world.activity == DOnFoot;
-    _zone.hidden = !onFoot || _world.marketOpen || _world.shipyardOpen;
+    _zone.hidden = !onFoot || _world.marketOpen || _world.shipyardOpen || _world.contractsOpen;
     _zone.text = onFoot ? [self localized:_world.zoneName] : @"";
     _mini.hidden = _zone.hidden;
     _radarRing.hidden = onFoot;
@@ -198,9 +272,15 @@
             int avg = [trade averagePrice:good.identifier];
             NSString *tone = quote.price < avg ? L10n(@"driftline.market.cheap")
                 : quote.price > avg ? L10n(@"driftline.market.dear") : L10n(@"driftline.market.fair");
-            [text appendFormat:@"%@ %@  %@ %d  %@ %d  %@ %d  %@  %@ %d  %@ %d\n",
+            NSString *badgeKey = [trade legalityBadge:good.identifier at:marketId];
+            NSString *badge = L10n(@"driftline.legal.legal");
+            if ([badgeKey isEqualToString:@"driftline.legal.contraband"]) badge = L10n(@"driftline.legal.contraband");
+            else if ([badgeKey isEqualToString:@"driftline.legal.restricted"]) badge = L10n(@"driftline.legal.restricted");
+            else if ([badgeKey isEqualToString:@"driftline.legal.illegal"]) badge = L10n(@"driftline.legal.illegal");
+            [text appendFormat:@"%@ %@  %@  %@ %d  %@ %d  %@ %d  %@  %@ %d  %@ %d\n",
              i == (NSUInteger)_world.marketIndex ? @">" : @" ",
              L10nExpand(good.name),
+             badge,
              L10n(@"driftline.market.buy"), quote.price,
              L10n(@"driftline.market.sell"), quote.price,
              L10n(@"driftline.market.avg"), avg, tone,
@@ -246,6 +326,25 @@
              L10nExpand(upgrade.name), state];
         }];
         [text appendString:L10n(@"driftline.yard.help")];
+        _market.text = text;
+        _market.hidden = NO;
+    } else if (_world.contractsOpen) {
+        NSString *stationId = _world.dockedStation ?: @"drift";
+        NSMutableString *text = [NSMutableString stringWithFormat:@"%@  %@\n%@  %d CR\n",
+                                 L10n(@"driftline.contract.title"), L10nExpand([trade stationNamed:stationId].name),
+                                 L10n(@"driftline.hud.credits"), trade.ledger.credits];
+        if (trade.activeContract) {
+            [text appendFormat:@"%@  %@  %.0fs%@\n", L10n(@"driftline.contract.active"),
+             [self contractTitle:trade.activeContract], trade.contractLeft,
+             [trade contractCompletableAt:stationId waypointReady:trade.contractReady]
+                ? [NSString stringWithFormat:@"  %@", L10n(@"driftline.contract.turnin")] : @""];
+        }
+        [_world.contractBoard enumerateObjectsUsingBlock:^(NSDictionary *job, NSUInteger i, BOOL *stop) {
+            [text appendFormat:@"%@ %@  %.0fs\n",
+             i == (NSUInteger)_world.contractIndex ? @">" : @" ",
+             [self contractTitle:job], [job[@"seconds"] floatValue]];
+        }];
+        [text appendString:L10n(@"driftline.contract.help")];
         _market.text = text;
         _market.hidden = NO;
     } else {
@@ -308,6 +407,8 @@
         SKShapeNode *mark = [SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(6, 6)];
         if ([kind isEqualToString:@"market"]) mark.fillColor = [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1];
         else if ([kind isEqualToString:@"shipyard"]) mark.fillColor = [SKColor colorWithRed:0.45 green:0.75 blue:1 alpha:1];
+        else if ([kind isEqualToString:@"contracts"]) mark.fillColor = [SKColor colorWithRed:0.45 green:0.95 blue:0.55 alpha:1];
+        else if ([kind isEqualToString:@"security"]) mark.fillColor = [SKColor colorWithRed:0.95 green:0.55 blue:0.2 alpha:1];
         else mark.fillColor = [SKColor colorWithRed:0.95 green:0.4 blue:0.35 alpha:1];
         mark.strokeColor = mark.fillColor;
         mark.position = map(JSONVec3(terminal, @"pos", p));

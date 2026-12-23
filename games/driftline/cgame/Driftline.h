@@ -66,8 +66,10 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, copy, nullable) NSString *toast;
 @property (nonatomic) BOOL marketOpen;
 @property (nonatomic) BOOL shipyardOpen;
+@property (nonatomic) BOOL contractsOpen;
 @property (nonatomic) NSInteger marketIndex;
 @property (nonatomic) NSInteger shipyardIndex;
+@property (nonatomic) NSInteger contractIndex;
 @property (nonatomic, readonly) NSInteger cargoRevision;
 @property (nonatomic) NSInteger navIndex;
 @property (nonatomic) float lookYaw, lookPitch;
@@ -77,6 +79,10 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, copy, readonly) NSString *interior;
 @property (nonatomic, readonly) BOOL aboard;
 @property (nonatomic, readonly) BOOL hangarVisible;
+@property (nonatomic, readonly) BOOL scanActive;
+@property (nonatomic, readonly) float scanProgress;
+@property (nonatomic, readonly) int heat;
+@property (nonatomic, readonly) NSArray<NSDictionary *> *contractBoard;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
 - (DCraft *)craftNamed:(NSString *)identifier;
@@ -96,6 +102,11 @@ FOUNDATION_EXPORT BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_fl
 FOUNDATION_EXPORT void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathIndex,
                                     NSArray *path, float speed, float dt,
                                     const simd_float3 *hazards, const float *radii, int hazardCount);
+FOUNDATION_EXPORT const float DCustomsScanRange;
+FOUNDATION_EXPORT const float DCustomsScanSeconds;
+FOUNDATION_EXPORT BOOL DCustomsScanTriggered(float patrolDistance, BOOL inLawfulCorridor, int contraband, int heat);
+FOUNDATION_EXPORT float DCustomsScanAdvance(float progress, BOOL inRange, float dt);
+FOUNDATION_EXPORT BOOL DLawfulDockRefused(int heat, BOOL lawful);
 
 // MARK: - Presentation
 

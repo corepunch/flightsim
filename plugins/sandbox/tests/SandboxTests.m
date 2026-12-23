@@ -75,7 +75,17 @@ int main(void) {
         Check(actor.position.z > 0.5f && fabsf(actor.position.y - 1.2f) < 0.001f, "patrol walks the next leg");
         Check(SandboxGaitSlot(0.1f, 0.2f, 3.4f) == 0, "idle gait");
         Check(SandboxGaitSlot(4.0f, 0.2f, 3.4f) == 2, "run gait");
-        puts("PASS: sandbox walk, camera, prompts and patrol");
+
+        SandboxHeat heat = SandboxHeatMake();
+        SandboxHeatRaise(&heat, 2, 80);
+        Check(heat.level == 2 && heat.bounty == 80, "heat raise stacks stars and bounty");
+        SandboxHeatRaise(&heat, 9, 10);
+        Check(heat.level == 5, "heat clamps at five stars");
+        Check(!SandboxHeatCool(&heat, 4.0f, 12.0f) && heat.level == 5, "partial cool keeps the tier");
+        Check(SandboxHeatCool(&heat, 8.0f, 12.0f) && heat.level == 4, "cool drops one star");
+        SandboxHeatClear(&heat);
+        Check(heat.level == 0 && heat.bounty == 0, "clearing heat resets the wanted state");
+        puts("PASS: sandbox walk, camera, prompts, patrol and heat");
     }
     return 0;
 }

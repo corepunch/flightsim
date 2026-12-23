@@ -35,6 +35,24 @@
       "yaw": 3.1416
     },
     {
+      "mesh": "ContractTerminal",
+      "pos": [
+        6.2,
+        0,
+        16.2
+      ],
+      "yaw": -1.57
+    },
+    {
+      "mesh": "Console",
+      "pos": [
+        -6.2,
+        0,
+        16.2
+      ],
+      "yaw": 1.57
+    },
+    {
       "mesh": "Airlock",
       "pos": [
         0,
@@ -154,6 +172,26 @@
       ],
       "yaw": -1.57,
       "sign": "SHIPYARD"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        7.4,
+        1.0,
+        16.2
+      ],
+      "yaw": -1.57,
+      "sign": "CONTRACTS"
+    },
+    {
+      "mesh": "Sign",
+      "pos": [
+        -7.4,
+        1.0,
+        16.2
+      ],
+      "yaw": 1.57,
+      "sign": "SECURITY"
     }
   ],
   "patrols": [
@@ -250,6 +288,24 @@
         18,
         0,
         15
+      ]
+    },
+    {
+      "id": "contracts",
+      "kind": "contracts",
+      "pos": [
+        6.2,
+        0,
+        16.2
+      ]
+    },
+    {
+      "id": "security",
+      "kind": "security",
+      "pos": [
+        -6.2,
+        0,
+        16.2
       ]
     }
   ],

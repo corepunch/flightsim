@@ -38,11 +38,19 @@ Each station seeds a market from its economy modifiers. Drift Station is
 an industrial hub, Sluice a hydro/refinery port, Cinder a heavy mining yard,
 Helix a high-tech lab and Free Port a smuggler haven. The market
 lists buy and sell prices against the galactic average, marks cheap or dear
-lots, and suggests the best one-hop route. The shipyard console sells the six
-parked hulls and cargo, thruster and plating upgrades. The ledger keeps
-credits, owned ships, fitted upgrades and cargo; boarding another owned hull
-transfers the active hold when it fits. Saves write
-`Application Support/Driftline/save.json`.
+lots, legality badges, and suggests the best one-hop route. Restricted and
+illegal goods are contraband at Drift, Sluice, Cinder and Helix; Free Port
+trades them openly. The shipyard console sells the six parked hulls and
+cargo, thruster and plating upgrades. Concord patrols scan nearby ships that
+carry contraband or fly wanted. A completed scan seizes the goods and raises
+heat; boost, jettison, a bribe, or a run to Free Port can break the lock.
+Wanted heat runs from 0 to 5 using [sandbox heat](../../plugins/sandbox/Sandbox.h).
+High heat draws patrol pursuit and closes lawful docks until the bounty is
+paid at a security desk, cooled off, or laid low. Each concourse has a
+contract terminal with rotating cargo, smuggle, courier and patrol jobs.
+The ledger keeps credits, owned ships, fitted upgrades, cargo, heat and the
+active contract; boarding another owned hull transfers the active hold when
+it fits. Saves write `Application Support/Driftline/save.json`.
 
 ## Art
 
@@ -55,7 +63,7 @@ SceneKit PBR. [build_interiors.py](art/build_interiors.py) writes convex
 room brushes for walls, floors, ceilings, corridors, ramps, doorways and trim,
 compiles them with [q3map2](../../tools/bsp/compile_q3_world.py) into
 [maps](maps), and writes separate OBJ props under `models/props` for
-terminals, consoles, crates, cranes, airlocks, helms, seats and stanchions.
+terminals, contract boards, consoles, crates, cranes, airlocks, helms, seats and stanchions.
 [DRenderer](cgame/DRenderer.m) loads the staged [materials.json](textures/materials.json)
 bindings and the BSP world through `corepunch.bsp`, the same world provider
 Signal Breach used for its depot. Walking uses the same brush collision.

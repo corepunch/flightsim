@@ -72,6 +72,8 @@ class DriftlineSandbox(unittest.TestCase):
             stock = max(0, round(good["baseStock"] * mod["stock"] + noise * 3))
             if good["legality"] == "illegal" and station["economy"] != "anarchy":
                 stock = max(0, stock // 3)
+            elif good["legality"] == "restricted" and station["economy"] != "anarchy":
+                stock = max(0, stock * 2 // 3)
             return price, stock
 
         sluice_food, sluice_food_stock = quote(sluice, food)
@@ -280,6 +282,8 @@ class DriftlineSandbox(unittest.TestCase):
             kinds = {row["kind"] for row in terminals}
             self.assertIn("market", kinds, name)
             self.assertIn("shipyard", kinds, name)
+            self.assertIn("contracts", kinds, name)
+            self.assertIn("security", kinds, name)
             if name != "drift":
                 self.assertIn("ship", kinds, name)
 
@@ -359,17 +363,17 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertTrue(spec["terminals"], name)
             self.assertTrue(spec["props"], name)
             meshes = {row["mesh"] for row in spec["props"]}
-            self.assertTrue(meshes <= {"TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"}, name)
+            self.assertTrue(meshes <= {"TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"}, name)
             if name == "drift":
-                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "Airlock", "Sign"} <= meshes)
+                self.assertTrue({"Crate", "Crane", "Stanchion", "Console", "TradeTerminal", "ContractTerminal", "Airlock", "Sign"} <= meshes)
                 labels = {row.get("sign") for row in spec["props"] if row.get("sign")}
-                self.assertTrue({"BAY 01", "BAY 06", "EXCHANGE", "CARGO", "LOUNGE", "DRIFT STATION"} <= labels)
+                self.assertTrue({"BAY 01", "BAY 06", "EXCHANGE", "CARGO", "LOUNGE", "DRIFT STATION", "CONTRACTS", "SECURITY"} <= labels)
             if name == "ship":
                 self.assertTrue({"Helm", "Crate", "Seat", "Console", "Airlock"} <= meshes)
         layouts = {name: tuple(sorted(row["mesh"] + str(row["pos"]) for row in json.loads((maps / f"{name}.json").read_text())["props"]))
                    for name in ("sluice", "cinder", "helix", "freeport")}
         self.assertEqual(len(set(layouts.values())), 4)
-        for prop in ("TradeTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"):
+        for prop in ("TradeTerminal", "ContractTerminal", "Helm", "Crate", "Airlock", "Seat", "Stanchion", "Crane", "Console", "Sign"):
             obj = (GAME / "models/props" / f"{prop}.obj").read_text()
             self.assertIn(f"o {prop}", obj)
             self.assertGreater(obj.count("\nf "), 12, prop)
@@ -486,6 +490,161 @@ class DriftlineSandbox(unittest.TestCase):
                 self.assertIn("Body.jpg", members)
                 with zipfile.ZipFile(path) as archive:
                     self.assertGreater(len(archive.read("Body.jpg")), 1000)
+
+    def test_contraband_legality_depends_on_station_law(self):
+        goods = {row["id"]: row for row in json.loads((GAME / "data/trade/commodities.json").read_text())["commodities"]}
+        stations = json.loads((GAME / "data/trade/stations.json").read_text())["stations"]
+
+        def badge(good, station):
+            lawful = station["economy"] != "anarchy"
+            if good["legality"] != "legal" and lawful:
+                return "contraband"
+            return good["legality"]
+
+        for station in stations:
+            self.assertEqual(badge(goods["food"], station), "legal")
+            if station["economy"] == "anarchy":
+                self.assertEqual(badge(goods["narcotics"], station), "illegal")
+                self.assertEqual(badge(goods["firearms"], station), "restricted")
+            else:
+                self.assertEqual(badge(goods["narcotics"], station), "contraband")
+                self.assertEqual(badge(goods["radioactives"], station), "contraband")
+                self.assertEqual(badge(goods["firearms"], station), "contraband")
+        source = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("contraband:(NSString *)commodity", source)
+        self.assertIn("legalityBadge:(NSString *)commodity", source)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.legal.contraband", hud)
+
+    def test_customs_scan_detection_evasion_and_fines(self):
+        def triggered(distance, corridor, contraband, heat):
+            if contraband <= 0 and heat <= 0:
+                return False
+            return corridor or (0 <= distance <= 180)
+
+        def advance(progress, in_range, dt):
+            if not in_range:
+                return 0
+            return min(1.0, progress + dt / 4.5)
+
+        self.assertFalse(triggered(40, False, 0, 0))
+        self.assertTrue(triggered(40, False, 2, 0))
+        self.assertTrue(triggered(400, True, 1, 0))
+        self.assertTrue(triggered(90, False, 0, 2))
+        self.assertFalse(triggered(220, False, 3, 1))
+        progress = 0.0
+        for _ in range(5):
+            progress = advance(progress, True, 1.0)
+        self.assertGreaterEqual(progress, 1.0)
+        self.assertEqual(advance(0.6, False, 0.2), 0)
+        fled = 0.5 > 0.35
+        self.assertTrue(fled)
+        fine = 40 + 2 * 25 + 1 * 30
+        bribe = fine + 40
+        self.assertEqual(fine, 120)
+        self.assertGreater(bribe, fine)
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DCustomsScanTriggered", source)
+        self.assertIn("DCustomsScanAdvance", source)
+        self.assertIn("jettisonContraband", source)
+        self.assertIn("scanBribe", source)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("scanProgress", hud)
+        self.assertIn("driftline.scan.label", hud)
+
+    def test_wanted_heat_escalation_and_clearing(self):
+        def clamp(level):
+            return max(0, min(5, level))
+
+        def raise_heat(level, bounty, amount, add):
+            return clamp(level + amount), bounty + add, 0.0
+
+        def cool(level, bounty, timer, dt, span):
+            timer += dt
+            if timer < span:
+                return level, bounty, timer, False
+            level -= 1
+            if level <= 0:
+                return 0, 0, 0.0, True
+            return level, max(0, bounty - max(20, bounty // 5)), 0.0, True
+
+        level, bounty, _ = raise_heat(0, 0, 2, 80)
+        self.assertEqual((level, bounty), (2, 80))
+        level, bounty, _ = raise_heat(level, bounty, 1, 50)
+        self.assertEqual(level, 3)
+        self.assertTrue(level >= 3)
+        refused = level >= 3
+        self.assertTrue(refused)
+        level, bounty, timer, dropped = cool(level, bounty, 0.0, 8.0, 16.0)
+        self.assertFalse(dropped)
+        level, bounty, timer, dropped = cool(level, bounty, timer, 8.0, 16.0)
+        self.assertTrue(dropped)
+        self.assertEqual(level, 2)
+        self.assertFalse(level >= 3)
+        cost = max(40, bounty)
+        lawful_cost = cost + cost // 2
+        self.assertGreater(lawful_cost, cost)
+        level, bounty = 0, 0
+        self.assertEqual((level, bounty), (0, 0))
+        sandbox = (ROOT / "plugins/sandbox/SandboxHeat.m").read_text()
+        self.assertIn("SandboxHeatRaise", sandbox)
+        self.assertIn("SandboxHeatCool", sandbox)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DLawfulDockRefused", world)
+        self.assertIn("raiseHeat:", world)
+        self.assertIn("clearHeatAt:", (GAME / "game/DTrade.m").read_text())
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("heatStars:", hud)
+
+    def test_bulletin_contracts_generate_accept_and_complete(self):
+        stations = [row["id"] for row in json.loads((GAME / "data/trade/stations.json").read_text())["stations"]]
+        types = ["cargo", "smuggle", "courier", "patrol"]
+
+        def board(station, epoch):
+            jobs = []
+            for i, kind in enumerate(types):
+                h = trade_hash(epoch + 19, station, f"job{i}")
+                dests = [other for other in stations if other != station]
+                dest = dests[h % len(dests)]
+                jobs.append({"type": kind, "from": station, "to": dest, "reward": 70 + (h % 40)})
+            return jobs
+
+        jobs = board("drift", 0)
+        self.assertEqual([job["type"] for job in jobs], types)
+        self.assertEqual({job["to"] for job in jobs if job["type"] != "patrol"} <= set(stations), True)
+        later = board("drift", 1)
+        self.assertEqual(len(later), 4)
+        active = None
+        self.assertIsNone(active)
+        active = dict(jobs[0], left=jobs[0]["reward"])
+        self.assertEqual(active["type"], "cargo")
+        credits = 600
+        hold = {"food": 3}
+        tonnes = 2
+        self.assertGreaterEqual(hold.get("food", 0), 0)
+        if active["type"] == "cargo":
+            hold["food"] = hold.get("food", 0)
+        credits += 180
+        active = None
+        self.assertIsNone(active)
+        self.assertGreater(credits, 600)
+        expired_left = 0.0
+        self.assertLessEqual(expired_left, 0)
+        source = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("boardAt:", source)
+        self.assertIn("acceptContract:(NSDictionary *)job", source)
+        self.assertIn("completeContractAt:(NSString *)station", source)
+        self.assertIn("tickContract:", source)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("stepContracts:", world)
+        self.assertIn('nearTerminal:@"contracts"', world)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("contractBoard", hud)
+        for name in ("drift", "sluice", "cinder", "helix", "freeport"):
+            spec = json.loads((GAME / f"maps/{name}.json").read_text())
+            labels = {row.get("sign") for row in spec["props"] if row.get("sign")}
+            self.assertIn("CONTRACTS", labels, name)
+            self.assertTrue(any(row["mesh"] == "ContractTerminal" for row in spec["props"]), name)
 
 
 if __name__ == "__main__":

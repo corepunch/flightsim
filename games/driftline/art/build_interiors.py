@@ -263,6 +263,10 @@ def build_drift():
     w.place("Crate", (33.0, 0, 8.4), yaw=0.1, clip=(0.7, 1.15, 0.7))
     w.place("Crate", (33.0, 0, 6.5), yaw=-0.25, clip=(0.7, 1.15, 0.7))
     w.place("TradeTerminal", (0, 0, 78), yaw=3.1416, clip=(1.4, 1.8, 0.8))
+    w.place("ContractTerminal", (12.2, 0, 72.4), yaw=-1.57, clip=(1.1, 1.9, 0.7))
+    w.place("Console", (-12.4, 0, 72.4), yaw=1.57, clip=(0.8, 1.4, 0.45))
+    w.terminals.append({"id": "contracts", "kind": "contracts", "pos": [12.2, 0, 72.4]})
+    w.terminals.append({"id": "security", "kind": "security", "pos": [-12.4, 0, 72.4]})
     w.place("Crate", (-22, 0, 62), yaw=0.2, clip=(0.7, 1.15, 0.7))
     w.place("Crate", (-19.4, 0, 63.2), yaw=-0.3, clip=(0.7, 1.15, 0.7))
     w.place("Crate", (-24.2, 0, 68), yaw=0.1, clip=(0.7, 1.15, 0.7))
@@ -285,6 +289,8 @@ def build_drift():
         w.place("Sign", (x, 1.8, z - 8.4), yaw=0.0, sign=f"BAY 0{i}")
     w.place("Sign", (0, 1.6, 46.6), yaw=3.1416, sign="DRIFT STATION")
     w.place("Sign", (0, 1.5, 77.2), yaw=3.1416, sign="EXCHANGE")
+    w.place("Sign", (14.6, 1.5, 72.4), yaw=-1.57, sign="CONTRACTS")
+    w.place("Sign", (-14.6, 1.5, 72.4), yaw=1.57, sign="SECURITY")
     w.place("Sign", (-5.2, 1.2, 54.0), yaw=1.57, sign="CARGO")
     w.place("Sign", (16.6, 1.6, 54.0), yaw=-1.57, sign="LOUNGE")
     w.place("Sign", (34.6, 1.4, 36.4), yaw=-1.57, sign="SHIPYARD")
@@ -313,7 +319,9 @@ def outpost(name, floor, wall, spawn_z=2):
         market, crates, seats = (0, 0, 22), [(-18, 0, 16), (-16, 0, 20), (-19, 0, 22)], [(16, 0, 20), (18.4, 0, 20)]
         extra = [("Console", (18, 0, 15), -1.57)]
         signs = [("SLUICE", (0, 1.1, 8.6), 3.1416), ("EXCHANGE", (0, 1.0, 21.2), 3.1416),
-                 ("CARGO", (-10.6, 0.9, 18), 1.57), ("SHIPYARD", (20.6, 0.9, 15), -1.57)]
+                 ("CARGO", (-10.6, 0.9, 18), 1.57), ("SHIPYARD", (20.6, 0.9, 15), -1.57),
+                 ("CONTRACTS", (7.4, 1.0, 16.2), -1.57), ("SECURITY", (-7.4, 1.0, 16.2), 1.57)]
+        jobs, desk = (6.2, 0, 16.2), (-6.2, 0, 16.2)
     elif name == "cinder":
         w.room((-10, 0, -8), (10, 5.6, 8), floor, wall, wall,
                doors={"north": ((0, 4.4, 3.2),), "south": ((0, 4.4, 3.2),)})
@@ -326,7 +334,9 @@ def outpost(name, floor, wall, spawn_z=2):
         market, crates, seats = (0, 0, 18), [(-20, 0, 14), (-17, 0, 16), (-21, 0, 20), (-16, 0, 22)], [(13, 0, 18)]
         extra = [("Console", (15, 0, 13), -1.57), ("Crane", (-14, 0, 22), 0)]
         signs = [("CINDER YARD", (0, 1.1, 6.6), 3.1416), ("EXCHANGE", (0, 1.0, 17.2), 3.1416),
-                 ("CARGO", (-8.6, 0.9, 15), 1.57), ("SHIPYARD", (16.6, 0.9, 13), -1.57)]
+                 ("CARGO", (-8.6, 0.9, 15), 1.57), ("SHIPYARD", (16.6, 0.9, 13), -1.57),
+                 ("CONTRACTS", (6.2, 1.0, 14.4), -1.57), ("SECURITY", (-6.2, 1.0, 14.4), 1.57)]
+        jobs, desk = (5.0, 0, 14.4), (-5.0, 0, 14.4)
     elif name == "helix":
         w.room((-9, 0, -8), (9, 5.0, 10), floor, wall, wall,
                doors={"north": ((0, 4.2, 3.2),), "south": ((0, 4.2, 3.2),)})
@@ -339,7 +349,9 @@ def outpost(name, floor, wall, spawn_z=2):
         market, crates, seats = (0, 0, 20), [(-14, 0, 18)], [(14, 0, 18), (16.4, 0, 18), (14, 0, 21)]
         extra = [("Console", (17, 0, 15), -1.57), ("Console", (-15, 0, 15), 1.57)]
         signs = [("HELIX LAB", (0, 1.0, 8.6), 3.1416), ("EXCHANGE", (0, 0.9, 19.2), 3.1416),
-                 ("CARGO", (-8.6, 0.8, 17), 1.57), ("SHIPYARD", (18.6, 0.8, 15), -1.57)]
+                 ("CARGO", (-8.6, 0.8, 17), 1.57), ("SHIPYARD", (18.6, 0.8, 15), -1.57),
+                 ("CONTRACTS", (6.2, 0.9, 16.0), -1.57), ("SECURITY", (-6.2, 0.9, 16.0), 1.57)]
+        jobs, desk = (5.0, 0, 16.0), (-5.0, 0, 16.0)
     else:
         w.room((-11, 0, -8), (11, 5.2, 10), floor, wall, wall,
                doors={"north": ((0, 5.0, 3.2),), "south": ((0, 5.0, 3.2),)})
@@ -352,7 +364,9 @@ def outpost(name, floor, wall, spawn_z=2):
         market, crates, seats = (0, 0, 20), [(-18, 0, 16), (-15, 0, 18), (-19, 0, 21), (16, 0, 16)], [(14, 0, 20), (17, 0, 20)]
         extra = [("Console", (18, 0, 14), -1.57), ("Crane", (-16, 0, 21), 0.4)]
         signs = [("FREE PORT", (0, 1.1, 8.6), 3.1416), ("EXCHANGE", (0, 1.0, 19.2), 3.1416),
-                 ("CARGO", (-10.6, 0.9, 18), 1.57), ("SHIPYARD", (20.6, 0.9, 14), -1.57)]
+                 ("CARGO", (-10.6, 0.9, 18), 1.57), ("SHIPYARD", (20.6, 0.9, 14), -1.57),
+                 ("CONTRACTS", (7.4, 1.0, 16.2), -1.57), ("SECURITY", (-7.4, 1.0, 16.2), 1.57)]
+        jobs, desk = (6.2, 0, 16.2), (-6.2, 0, 16.2)
     w.spawns = {"start": [0, 0.05, spawn_z], "airlock": [0, 0.05, -6.2], "ship": [0, 0.05, -6.2]}
     w.zones = [
         {"name": "{#driftline.zone.dock}", "min": [-12, 0, -8], "max": [12, 5.6, 10]},
@@ -366,6 +380,10 @@ def outpost(name, floor, wall, spawn_z=2):
     ]
     w.place("TradeTerminal", market, yaw=3.1416, clip=(1.4, 1.8, 0.8))
     w.terminals.append({"id": "shipyard", "kind": "shipyard", "pos": [extra[0][1][0], extra[0][1][1], extra[0][1][2]]})
+    w.terminals.append({"id": "contracts", "kind": "contracts", "pos": list(jobs)})
+    w.terminals.append({"id": "security", "kind": "security", "pos": list(desk)})
+    w.place("ContractTerminal", jobs, yaw=-1.57, clip=(1.1, 1.9, 0.7))
+    w.place("Console", desk, yaw=1.57, clip=(0.8, 1.4, 0.45))
     w.place("Airlock", (0, 0, -7.8))
     w.clip((-1.75, 0, -8.05), (-1.35, 3.2, -7.55))
     w.clip((1.35, 0, -8.05), (1.75, 3.2, -7.55))
@@ -501,6 +519,7 @@ SIGN_LABELS = [
     "BAY 01", "BAY 02", "BAY 03", "BAY 04", "BAY 05", "BAY 06",
     "EXCHANGE", "CARGO", "LOUNGE", "SHIPYARD",
     "DRIFT STATION", "SLUICE", "CINDER YARD", "HELIX LAB", "FREE PORT",
+    "CONTRACTS", "SECURITY",
 ]
 
 
@@ -537,6 +556,18 @@ def build_props():
     terminal.box("Trim", -1.15, 0.7, 0.2, 0.12, 1.4, 0.12)
     terminal.box("Trim", 1.15, 0.7, 0.2, 0.12, 1.4, 0.12)
     specs["TradeTerminal"] = terminal
+
+    board = PropMesh()
+    board.box("Trim", -0.62, 0.7, 0, 0.12, 1.4, 0.12)
+    board.box("Trim", 0.62, 0.7, 0, 0.12, 1.4, 0.12)
+    board.box("Bulkhead", 0, 1.55, 0, 1.7, 1.35, 0.16)
+    board.box("Ochre", 0, 1.55, 0.1, 1.5, 1.15, 0.05)
+    board.box("Ceramic", -0.38, 1.72, 0.14, 0.52, 0.38, 0.03)
+    board.box("Ceramic", 0.32, 1.78, 0.14, 0.48, 0.32, 0.03)
+    board.box("Ceramic", -0.18, 1.28, 0.14, 0.7, 0.28, 0.03)
+    board.box("LightAmber", 0, 2.18, 0.1, 1.2, 0.12, 0.04)
+    board.box("Hazard", 0, 0.08, 0, 1.5, 0.16, 0.42)
+    specs["ContractTerminal"] = board
 
     helm = PropMesh()
     helm.box("Bulkhead", 0, 0.45, 0.05, 1.9, 0.9, 0.85)
