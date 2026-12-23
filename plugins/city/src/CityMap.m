@@ -21,13 +21,15 @@
 
 typedef NS_ENUM(uint8_t, RailStyle) { RailDeck, RailBeam, RailConcrete, RailBridge };
 typedef struct { simd_float3 a,b; RailStyle style; } Rail;
-typedef struct { simd_float2 center,right; float level,rise; BOOL pier; } Station;
-typedef struct { Station start,end; float width,distance,extent; int lanes,slot; } Bridge;
+typedef NS_ENUM(uint8_t, RoadLayer) { LegacyBridge, RoadCut, RoadTunnel, RoadViaduct, RoadSuspension };
+enum { TunnelClearanceTenths = 53 };
+typedef struct { simd_float2 center,right; float level,rise,widthScale; uint8_t open; BOOL pier; } Station;
+typedef struct { Station start,end; float width,distance,extent; int lanes,slot; RoadLayer layer; BOOL first,last; } Bridge;
 
 @interface LCCityBlock : NSObject
 @property(nonatomic) NSMutableArray<LCCitySolid *> *solids;
 @property(nonatomic) NSMutableArray<LCFixture *> *fixtures;
-@property(nonatomic) NSMutableData *decks, *rails;
+@property(nonatomic) NSMutableData *decks, *rails, *underways;
 @end
 @implementation LCCityBlock
 - (instancetype)init {
@@ -36,6 +38,7 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
         _fixtures = [NSMutableArray array];
         _decks = [NSMutableData data];
         _rails = [NSMutableData data];
+        _underways = [NSMutableData data];
     }
     return self;
 }
@@ -155,19 +158,31 @@ static simd_float2 ReadPosition(LCCityReader *r) {
     float x = ReadMetres(r), z = ReadMetres(r);
     return (simd_float2){x,z};
 }
-static Station ReadStation(LCCityReader *r) {
+static Station ReadStation(LCCityReader *r,BOOL layered) {
     Station station;
     station.center = ReadPosition(r);
     station.level = ReadMetres(r);
     station.right = ReadPosition(r);
     station.rise = ReadMetres(r);
-    station.pier = LCCityByte(r)==1;
-    if (!(fabsf(simd_length(station.right)-1)<0.01f) || station.rise<0) r->failed = YES;
+    station.widthScale = layered ? ReadMetres(r) : 1;
+    uint8_t flags=LCCityByte(r); station.pier=(flags&1)!=0; station.open=layered ? flags&6 : 0;
+    if (!(fabsf(simd_length(station.right)-1)<0.01f) || station.rise<0 || station.widthScale<=0 || station.widthScale>1.001f) r->failed = YES;
     return station;
 }
 static simd_float3 StationPoint(Station station, float offset) {
-    simd_float2 p = station.center+station.right*offset;
+    simd_float2 p = station.center+station.right*(offset*station.widthScale);
     return (simd_float3){p.x,station.level,p.y};
+}
+static void TunnelFixtures(Bridge bridge,void (^add)(simd_float3,simd_float3,simd_float3)) {
+    int first=(int)ceilf(bridge.distance/18.f), last=(int)ceilf((bridge.distance+bridge.extent)/18.f)-1;
+    for (int i=first;i<=last;++i) {
+        float t=simd_clamp((i*18.f-bridge.distance)/bridge.extent,0,1);
+        simd_float3 a={bridge.start.center.x,bridge.start.level,bridge.start.center.y},
+                    b={bridge.end.center.x,bridge.end.level,bridge.end.center.y};
+        simd_float3 center=simd_mix(a,b,t)+(simd_float3){0,TunnelClearanceTenths*.1f-.06f,0};
+        simd_float3 right=simd_normalize((simd_float3){bridge.start.right.x+bridge.end.right.x,0,bridge.start.right.y+bridge.end.right.y});
+        add(center,simd_normalize(b-a),right);
+    }
 }
 static simd_float3 GroundStation(LCCityReader *r, LCTerrainPlan *terrain) {
     simd_float2 p = ReadPosition(r);
@@ -206,6 +221,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     LCCityRoutes *_routes;
     NSMutableDictionary<NSNumber *, LCCityBlock *> *_cells;
     NSMutableDictionary<NSNumber *, NSMutableData *> *_bridges, *_roadside, *_utilities;
+    NSMutableData *_suspensions,*_tunnelLamps;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCSignalWire *> *> *_wires;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
@@ -245,6 +261,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         map->_fixtures = packaged->_fixtures;
         map->_wires = packaged->_wires;
         map->_utilities = packaged->_utilities;
+        map->_suspensions = packaged->_suspensions;
+        map->_tunnelLamps = packaged->_tunnelLamps;
         map->_allFixtures = packaged->_allFixtures;
         map->_allSolids = packaged->_allSolids;
         map->_railSupports = packaged->_railSupports;
@@ -283,6 +301,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     _fixtures = [NSMutableDictionary dictionary];
     _wires = [NSMutableDictionary dictionary];
     _utilities = [NSMutableDictionary dictionary];
+    _suspensions = [NSMutableData data];
+    _tunnelLamps = [NSMutableData data];
     _allSolids = [NSMutableArray array];
     _allFixtures = [NSMutableArray array];
     if (![self loadSolids:solids] || ![self loadWorld:world]) { LCCityCorrupt(error); return nil; }
@@ -365,19 +385,33 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     }
     return !r.failed && r.offset==r.length;
 }
-- (BOOL)readBridge:(LCCityReader *)r rails:(NSMutableData *)rails {
+// Infrastructure solids are collision-only, not building facade records.
+- (void)indexInfrastructure:(LCCitySolid *)solid {
+    if (solid) [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) {
+        [block.solids addObject:solid];
+    }];
+}
+- (void)indexUnderway:(LCCityTriangle)t {
+    simd_float2 a=LCXZ(t.a), b=LCXZ(t.b), c=LCXZ(t.c);
+    [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
+        [block.underways appendBytes:&t length:sizeof(t)];
+    }];
+}
+- (BOOL)readBridge:(LCCityReader *)r rails:(NSMutableData *)rails layered:(BOOL)layered {
     int count = LCCityShort(r);
     float width = ReadMetres(r);
     int lanes = LCCityByte(r), slot = LCCityByte(r);
+    RoadLayer layer=layered ? LCCityByte(r) : LegacyBridge;
     if (count < 2 || width <= 0 || width > 20 || lanes < 1 || lanes > 6 ||
-        !(slot==1 || slot==11 || slot==35 || slot==36 || slot==37)) return NO;
-    Station a = ReadStation(r);
+        !(slot==1 || slot==11 || slot==35 || slot==36 || slot==37) || layer>RoadSuspension) return NO;
+    Station a = ReadStation(r,layered), start=a;
     float distance = 0;
     for (int i = 1; i < count; ++i) {
-        Station b = ReadStation(r);
+        Station b = ReadStation(r,layered);
         float extent = simd_distance(a.center,b.center);
-        if (r->failed || extent <= 0) return NO;
-        Bridge span = {a,b,width,distance,extent,lanes,slot};
+        if (r->failed || extent <= 0 || (layered && (extent>5.02f || fabsf(b.level-a.level)>extent*.135f ||
+            !LCInside(a.center,self.low,self.high) || !LCInside(b.center,self.low,self.high)))) return NO;
+        Bridge span = {a,b,width,distance,extent,lanes,slot,layer,i==1,i==count-1};
         NSNumber *key = [self keyAt:a.center];
         NSMutableData *spans = _bridges[key];
         if (!spans) _bridges[key] = spans = [NSMutableData data];
@@ -385,23 +419,56 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         float half = width/2;
         simd_float3 l = StationPoint(a,-half), p = StationPoint(a,half);
         simd_float3 q = StationPoint(b,half), s = StationPoint(b,-half);
-        [self indexDeck:(LCCityTriangle){l,p,q}];
-        [self indexDeck:(LCCityTriangle){l,q,s}];
-        if (a.pier) {
-            simd_float2 f = (simd_float2){a.right.y,-a.right.x}*0.6f;
-            simd_float2 left = a.center-a.right*(width*0.24f), right = a.center+a.right*(width*0.24f);
-            simd_float2 corners[] = {left-f,right-f,right+f,left+f};
-            [self indexSolid:Solid(corners,4,nil,a.level-a.rise-1,a.level-0.5f)];
-        }
-        if (fminf(a.rise,b.rise)>=0.2f) {
-            Rail sides[] = {{l,s,RailDeck},{p,q,RailDeck}};
-            for (int side = 0; side < 2; ++side) {
-                [self indexRail:sides[side]];
-                [rails appendBytes:&sides[side] length:sizeof(sides[side])];
+        LCCityTriangle ta={l,p,q}, tb={l,q,s};
+        [self indexDeck:ta]; [self indexDeck:tb];
+        if (layer==RoadCut || layer==RoadTunnel) {
+            [self indexUnderway:ta]; [self indexUnderway:tb];
+            float low=fminf(a.level,b.level), high=fmaxf(a.level,b.level);
+            for (int side=-1;side<=1;side+=2) {
+                simd_float2 innerA=LCXZ(StationPoint(a,side*half)), innerB=LCXZ(StationPoint(b,side*half));
+                float groundA=[_terrain relief:innerA], groundB=[_terrain relief:innerB];
+                // At-grades and merges open to their neighbouring road.
+                if (layer==RoadCut && (fminf(groundA-a.level,groundB-b.level)<.35f || ((a.open|b.open)&(side<0 ? 2:4)))) continue;
+                simd_float2 edge[]={innerA,innerB,innerB+b.right*.34f*side,innerA+a.right*.34f*side};
+                float top=layer==RoadTunnel ? high+TunnelClearanceTenths*.1f+.35f : fmaxf(groundA,groundB)+.6f;
+                [self indexInfrastructure:Solid(edge,4,nil,low-.3f,top)];
+            }
+            if (layer==RoadTunnel) {
+                TunnelFixtures(span,^(simd_float3 p,__unused simd_float3 u,__unused simd_float3 v){
+                    p.y-=.20f; [_tunnelLamps appendBytes:&p length:sizeof(p)];
+                });
+                simd_float2 floor[]={LCXZ(l),LCXZ(p),LCXZ(q),LCXZ(s)};
+                [self indexInfrastructure:Solid(floor,4,nil,low+TunnelClearanceTenths*.1f,high+TunnelClearanceTenths*.1f+.35f)];
+            }
+        } else {
+            if (a.pier && layer!=RoadSuspension) {
+                simd_float2 f = (simd_float2){a.right.y,-a.right.x}*0.6f;
+                simd_float2 left = a.center-a.right*(width*0.24f), right = a.center+a.right*(width*0.24f);
+                simd_float2 corners[] = {left-f,right-f,right+f,left+f};
+                LCCitySolid *solid=Solid(corners,4,nil,a.level-a.rise-1,a.level-0.5f);
+                if (layered) [self indexInfrastructure:solid]; else [self indexSolid:solid];
+            }
+            if (fminf(a.rise,b.rise)>=0.2f) {
+                Rail sides[] = {{l,s,RailDeck},{p,q,RailDeck}};
+                for (int side = 0; side < 2; ++side) {
+                    [self indexRail:sides[side]];
+                    [rails appendBytes:&sides[side] length:sizeof(sides[side])];
+                }
             }
         }
         distance += extent;
         a = b;
+    }
+    if (layer==RoadSuspension) {
+        LCSuspensionBridge bridge={.start=start.center,.end=a.center,.deckLevel=start.level,.width=width,
+                                   .towerNear=.15f,.towerFar=.85f,.foundation=-2};
+        if (!LCSuspensionValid(bridge) || fabsf(start.level-a.level)>.01f) return NO;
+        [_suspensions appendBytes:&bridge length:sizeof(bridge)];
+        LCSuspensionSolids(bridge,^(LCSuspensionSolid solid) {
+            simd_float2 da=solid.along*solid.halfAlong, db=solid.right*solid.halfAcross, c=solid.center;
+            simd_float2 points[]={c-da-db,c+da-db,c+da+db,c-da+db};
+            [self indexInfrastructure:Solid(points,4,nil,solid.bottom,solid.top)];
+        });
     }
     return YES;
 }
@@ -604,11 +671,12 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)loadWorld:(NSData *)data {
     LCCityReader r = LCCityRead(data);
     uint32_t version = LCCityWord(&r), spans = LCCityWord(&r), props = LCCityWord(&r);
-    BOOL utilities=version==0x374c4956;
+    BOOL layered=version==0x384c4956;
+    BOOL utilities=layered || version==0x374c4956;
     BOOL variants = utilities || version == 0x364c4956, surveyed = variants || version == 0x354c4956;
     if ((!surveyed && version != 0x344c4956) || spans >= 100000) return NO;
     NSMutableData *bridgeRails = [NSMutableData data];
-    for (uint32_t i = 0; i < spans; ++i) if (![self readBridge:&r rails:bridgeRails]) return NO;
+    for (uint32_t i = 0; i < spans; ++i) if (![self readBridge:&r rails:bridgeRails layered:layered]) return NO;
     if (props > (r.length-r.offset)/(surveyed ? 25 : 24)) return NO;
     for (uint32_t i = 0; i < props; ++i) if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
     if (surveyed) {
@@ -803,6 +871,9 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (float)flowSpeed:(NSInteger)index { return [_routes speed:index]; }
 - (float)flowSpacing:(NSInteger)index { return [_routes spacing:index]; }
 - (NSArray<NSNumber *> *)flowSpawns:(NSInteger)index { return [_routes spawns:index]; }
+- (BOOL)hasGradeTraffic { return _routes.hasGradeTraffic; }
+- (NSData *)flowHeights:(NSInteger)index { return [_routes heights:index]; }
+- (float)trafficGround:(simd_float2)point { return [_terrain relief:point]; }
 - (NSArray<NSValue *> *)walkPoints:(NSInteger)index { return _routes.walks[index]; }
 - (NSDictionary *)pedestrianNetwork { return _routes.pedestrianNetwork; }
 - (id<HSignal>)crossing:(NSInteger)index { return [_routes crossing:index]; }
@@ -917,15 +988,42 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     }
     return result;
 }
+- (BOOL)underwayContains:(simd_float3)point {
+    simd_int2 ij=CollisionCell(LCXZ(point));
+    NSData *data=[self block:ij.x z:ij.y create:NO].underways;
+    const LCCityTriangle *faces=data.bytes;
+    for (NSUInteger i=0;i<data.length/sizeof(*faces);++i) {
+        float floor=LCTriangleHeight(faces[i],LCXZ(point));
+        if (isfinite(floor) && point.y>=floor+.10f) return YES;
+    }
+    return NO;
+}
+- (NSData *)tunnelLightsNear:(simd_float3)eye {
+    if (![self underwayContains:eye] || eye.y>=[self bed:LCXZ(eye)]) return [NSData data];
+    simd_float3 closest[4]={0};float distances[4]={INFINITY,INFINITY,INFINITY,INFINITY};
+    const simd_float3 *lights=_tunnelLamps.bytes;
+    for (NSUInteger i=0;i<_tunnelLamps.length/sizeof(*lights);++i) {
+        simd_float3 p=lights[i]; float dy=p.y-eye.y;
+        if (dy<-.25f || dy>TunnelClearanceTenths*.1f) continue;
+        float d=simd_distance_squared(eye,p);
+        if (d>=42*42 || d>=distances[3]) continue;
+        for (int j=0;j<4;j++) if (d<distances[j]) {
+            for (int k=3;k>j;k--) {closest[k]=closest[k-1];distances[k]=distances[k-1];}
+            closest[j]=p;distances[j]=d;break;
+        }
+    }
+    NSUInteger count=0;while (count<4 && isfinite(distances[count])) count++;
+    return [NSData dataWithBytes:closest length:count*sizeof(*closest)];
+}
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom {
     int steps = MAX(1,(int)ceilf(simd_length(boom)*2));
-    for (int i = 1; i < steps; ++i) {
+    for (int i = 1; i <= steps; ++i) {
         float t = (float)i/steps;
         simd_float3 point = focus+boom*t;
         simd_float2 p = LCXZ(point);
         NSNumber *deck = [self deck:p];
         BOOL touchesDeck = deck && point.y > deck.floatValue-0.8f && point.y < deck.floatValue+0.28f;
-        if (touchesDeck || [self blocks:p radius:0.28f altitude:point.y travelHeight:nil] || [self bed:p]>point.y-0.28f)
+        if (touchesDeck || [self blocks:p radius:0.28f altitude:point.y travelHeight:nil] || ([self bed:p]>point.y-0.28f && ![self underwayContains:point]))
             return fmaxf(0.1f,t-1.0f/steps);
     }
     return 1;
@@ -1074,19 +1172,19 @@ static void BridgeStripe(LCMeshBatch *batch, Bridge bridge, int slot, float x, f
         if (slot==LCMeshPavers) {
             float across = offset+bridge.width/2;
             [batch vertex:p normal:normal uv:(simd_float2){across/bridge.width,across} color:(simd_float4){1,5,5,station}];
-        } else if (slot==1 || slot==9) {
+        } else if (slot==1 || slot==9 || slot==LCMeshYellowPaint) {
             [batch vertex:p normal:normal uv:(simd_float2){station,offset*bridge.lanes/bridge.width}
-                     color:(simd_float4){1,bridge.lanes,1,1}];
+                     color:(simd_float4){bridge.layer==RoadTunnel ? .42f : 1,bridge.lanes,bridge.layer==RoadTunnel ? .42f : 1,1}];
         } else [batch vertex:p normal:normal uv:LCXZ(p) light:1];
     }
     [batch quad:slot];
 }
-static void DrawBridge(LCMeshBatch *batch, Bridge bridge) {
+static void DrawBridge(LCMeshBatch *batch, Bridge bridge, LCTerrainPlan *terrain) {
     float half = bridge.width/2;
     simd_float3 a = StationPoint(bridge.start,-half), b = StationPoint(bridge.start,half);
     simd_float3 c = StationPoint(bridge.end,half), d = StationPoint(bridge.end,-half);
     BridgeStripe(batch,bridge,bridge.slot==LCMeshCycleway ? 1 : bridge.slot,-half,half,0,0,1);
-    if (bridge.slot==1 && bridge.width>=4) {
+    if (bridge.layer==LegacyBridge && bridge.slot==1 && bridge.width>=4) {
         BridgeStripe(batch,bridge,9,-half+0.20f,-half+0.32f,0.015f,0,1);
         BridgeStripe(batch,bridge,9,half-0.32f,half-0.20f,0.015f,0,1);
         for (float dash = floorf(bridge.distance/8)*8; dash < bridge.distance+bridge.extent; dash += 8) {
@@ -1098,6 +1196,96 @@ static void DrawBridge(LCMeshBatch *batch, Bridge bridge) {
                 BridgeStripe(batch,bridge,9,offset-0.06f,offset+0.06f,0.018f,from,to);
             }
         }
+    }
+    if (bridge.layer!=LegacyBridge) {
+        float travel=half-1.f;
+        for (int side=-1;side<=1;side+=2)
+            if (!((bridge.start.open|bridge.end.open)&(side<0 ? 2:4)))
+                BridgeStripe(batch,bridge,9,side*(half-1)-.07f,side*(half-1)+.07f,.018f,0,1);
+        // Narrow taper noses are fully paved; paint starts only after
+        // there is room for both travel lanes.
+        if (bridge.lanes>1 && fminf(bridge.start.widthScale,bridge.end.widthScale)>.6f) {
+        // Keep opposing traffic separated with two yellow center lines.
+        BridgeStripe(batch,bridge,LCMeshYellowPaint,-.24f,-.11f,.018f,0,1);
+        BridgeStripe(batch,bridge,LCMeshYellowPaint,.11f,.24f,.018f,0,1);
+        for (float dash=floorf(bridge.distance/12)*12;dash<bridge.distance+bridge.extent;dash+=12) {
+            float f=fmaxf(0,(dash-bridge.distance)/bridge.extent),t=fminf(1,(dash+5-bridge.distance)/bridge.extent);
+            if (t<=f) continue;
+            for (int lane=1;lane<bridge.lanes;lane++) {
+                if (lane==bridge.lanes/2) continue;
+                float offset=2*travel*lane/bridge.lanes-travel;
+                BridgeStripe(batch,bridge,9,offset-.065f,offset+.065f,.018f,f,t);
+            }
+        }
+    }
+    }
+    if (bridge.layer==RoadCut || bridge.layer==RoadTunnel) {
+        const simd_float3 up={0,1,0};
+        const float clearance=TunnelClearanceTenths*.1f;
+        for (int side=-1;side<=1;side+=2) {
+            simd_float3 p0=StationPoint(bridge.start,side*half),p1=StationPoint(bridge.end,side*half);
+            float h0=[terrain relief:LCXZ(p0)]-p0.y, h1=[terrain relief:LCXZ(p1)]-p1.y;
+            if (bridge.layer==RoadTunnel) {
+                // Light washable lining below the structural concrete wall,
+                // plus a narrow weathered base strip.
+                simd_float3 lo0=p0+up*.22f,lo1=p1+up*.22f,mid0=p0+up*2.15f,mid1=p1+up*2.15f;
+                if (side<0) {
+                    BridgeQuad(batch,8,p0,p1,lo1,lo0);
+                    BridgeQuad(batch,7,lo0,lo1,mid1,mid0);
+                    BridgeQuad(batch,8,mid0,mid1,p1+up*clearance,p0+up*clearance);
+                } else {
+                    BridgeQuad(batch,8,p1,p0,lo0,lo1);
+                    BridgeQuad(batch,7,lo1,lo0,mid0,mid1);
+                    BridgeQuad(batch,8,mid1,mid0,p0+up*clearance,p1+up*clearance);
+                }
+                continue;
+            }
+            BOOL wall=fminf(h0,h1)>=.35f && !((bridge.start.open|bridge.end.open)&(side<0 ? 2:4));
+            if (wall) {
+                h0+=.6f;h1+=.6f;
+                if (side<0) BridgeQuad(batch,8,p0,p1,p1+up*h1,p0+up*h0);
+                else BridgeQuad(batch,8,p1,p0,p0+up*h0,p1+up*h1);
+            } else {
+                // The cut bed's 1/256 m contours and the rendered deck have
+                // independent grade samples. Close the physical seam with a
+                // narrow concrete shoulder strip, not a floating sky gap.
+                simd_float2 x=LCXZ(p0)+bridge.start.right*(.09f*side),z=LCXZ(p1)+bridge.end.right*(.09f*side);
+                simd_float3 q0={x.x,[terrain relief:x]+.006f,x.y},q1={z.x,[terrain relief:z]+.006f,z.y};
+                if (side<0) BridgeQuad(batch,8,p0,q0,q1,p1);
+                else BridgeQuad(batch,8,p1,q1,q0,p0);
+            }
+        }
+        if (bridge.layer==RoadTunnel) {
+            // Opaque concrete soffit, junction portal fascia, lit strip.
+            BridgeQuad(batch,8,d+up*clearance,c+up*clearance,b+up*clearance,a+up*clearance);
+            if (bridge.first || bridge.last) {
+                simd_float3 l=bridge.first ? a:d, r=bridge.first ? b:c;
+                simd_float3 lt=l+up*clearance,rt=r+up*clearance;
+                simd_float3 L=lt,R=rt;
+                L.y=fmaxf(lt.y+.35f,[terrain relief:LCXZ(l)]);R.y=fmaxf(rt.y+.35f,[terrain relief:LCXZ(r)]);
+                if (bridge.first) BridgeQuad(batch,8,lt,rt,R,L); else BridgeQuad(batch,8,rt,lt,L,R);
+            }
+            if (bridge.first || bridge.last) {
+                Station station=bridge.first ? bridge.start : bridge.end;
+                simd_float2 direction=simd_normalize(bridge.end.center-bridge.start.center)*(bridge.first ? 1.f:-1.f);
+                LCTunnelPortalDraw(batch,(simd_float3){station.center.x,station.level,station.center.y},direction,bridge.width,clearance,@"TUNNEL");
+            }
+            simd_float3 startFloor={bridge.start.center.x,bridge.start.level,bridge.start.center.y};
+            simd_float3 endFloor={bridge.end.center.x,bridge.end.level,bridge.end.center.y};
+            LCTunnelWallDetails(batch,startFloor,endFloor,bridge.start.right,bridge.end.right,
+                                bridge.width,clearance,bridge.distance);
+            TunnelFixtures(bridge,^(simd_float3 center,simd_float3 along,simd_float3 right) {
+                // Housing surrounds the emissive lens; no untextured quad
+                // masquerading as a fixture. Its backing is photo steel.
+                simd_float3 u=along*.78f,v=right*1.25f;
+                simd_float3 back=center+up*.055f;
+                BridgeQuad(batch,11,back-u-v,back+u-v,back+u+v,back-u+v);
+                simd_float3 A=center-along*.65f-right*1.1f,B=center+along*.65f-right*1.1f;
+                simd_float3 C=center+along*.65f+right*1.1f,D=center-along*.65f+right*1.1f;
+                BridgeQuad(batch,LCMeshDeckLight,A,B,C,D);
+            });
+        }
+        return;
     }
     simd_float3 up = {0,1,0}, depth = up*0.52f;
     BridgeQuad(batch,8,d-depth,c-depth,b-depth,a-depth);
@@ -1113,7 +1301,7 @@ static void DrawBridge(LCMeshBatch *batch, Bridge bridge) {
             BridgeQuad(batch,11,u,v,v+inset,u+inset);
         }
     }
-    if (bridge.start.pier) {
+    if (bridge.start.pier && bridge.layer!=RoadSuspension) {
         simd_float3 l = StationPoint(bridge.start,-bridge.width*0.24f)-up*0.5f;
         simd_float3 r = StationPoint(bridge.start,bridge.width*0.24f)-up*0.5f;
         simd_float3 f = {bridge.start.right.y*0.6f,0,-bridge.start.right.x*0.6f};
@@ -1182,6 +1370,20 @@ static void DrawWire(LCMeshBatch *batch, LCSignalWire *wire) {
         [face draw:batch center:center maxWidth:2.65f];
     }
 }
+- (LCMesh *)landmarkBridgeGeometry:(NSInteger)key detail:(BOOL)detail {
+    const LCSuspensionBridge *bridges=_suspensions.bytes;
+    simd_int2 ij={(int)(key%self.grid.columns),(int)(key/self.grid.columns)};
+    simd_float2 lo=self.low+(simd_float2){ij.x,ij.y}*100, hi=lo+100;
+    LCMeshBatch *batch=nil;
+    for (NSUInteger i=0;i<_suspensions.length/sizeof(*bridges);i++) {
+        LCSuspensionBridge b=bridges[i];
+        float pad=b.width/2+8; simd_float2 min=simd_min(b.start,b.end)-pad,max=simd_max(b.start,b.end)+pad;
+        if (min.x>hi.x || min.y>hi.y || max.x<lo.x || max.y<lo.y) continue;
+        if (!batch) batch=[LCMeshBatch new];
+        LCSuspensionDraw(batch,b,key,^NSInteger(simd_float2 p){return [self keyAt:p].integerValue;},detail);
+    }
+    return batch.mesh;
+}
 - (LCMesh *)bridgeGeometry:(NSInteger)key {
     NSData *spans = _bridges[@(key)], *rails = _roadside[@(key)];
     NSArray *wires = _wires[@(key)];
@@ -1189,7 +1391,7 @@ static void DrawWire(LCMeshBatch *batch, LCSignalWire *wire) {
     if (!spans && !rails && !wires && !utilities) return nil;
     LCMeshBatch *batch = [LCMeshBatch new];
     const Bridge *bridge = spans.bytes;
-    for (NSUInteger i = 0; i < spans.length/sizeof(*bridge); ++i) DrawBridge(batch,bridge[i]);
+    for (NSUInteger i = 0; i < spans.length/sizeof(*bridge); ++i) DrawBridge(batch,bridge[i],_terrain);
     const Rail *rail = rails.bytes;
     for (NSUInteger i = 0; i < rails.length/sizeof(*rail); ++i) DrawRail(batch,rail[i]);
     for (LCSignalWire *wire in wires) DrawWire(batch,wire);

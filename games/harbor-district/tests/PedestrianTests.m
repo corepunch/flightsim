@@ -130,6 +130,180 @@ static void CheckTurns(void) {
     HCheck(contact.reaction == HReactionNone && fabsf(contact.yaw-3) < 0.001);
 }
 
+static void CheckControlAdapter(void) {
+    BOOL wasFiring = NO;
+    ControlState pad = {.controllerAvailable=YES,.triggersAvailable=YES,
+        .leftX=.6f,.leftY=.25f,.rightX=.2f,.rightY=-.4f,
+        .leftTrigger=.2f,.rightTrigger=.8f,.buttonEdges=InputButtonEdgeB};
+    HarborInput step = HInputFromControls(pad,0,&wasFiring);
+    HCheck(step.jump && !step.shutter && !step.interact && !step.togglePhoto);
+    HCheck(step.gas==.8f && step.brake==.2f && step.move.x==.6f && step.look.y==-.4f);
+    pad.buttonEdges=InputButtonEdgeA|InputButtonEdgeX|InputButtonEdgeY;
+    step=HInputFromControls(pad,0,&wasFiring);
+    HCheck(!step.jump && step.interact && step.shutter && step.togglePhoto);
+    step=HInputFromControls((ControlState){.leftY=-1,.mouseLookX=20,.mouseLookY=-10,.fire=YES},
+        InputActionSpace|InputActionConfirm|InputActionTarget,&wasFiring);
+    HCheck(step.jump && step.shutter && step.interact && step.togglePhoto && step.brake==1);
+    HCheck(fabsf(step.lookDelta.x-.08f)<.00001f && fabsf(step.lookDelta.y+.032f)<.00001f);
+    HCheck(!HInputFromControls((ControlState){.fire=YES},0,&wasFiring).shutter);
+    HInputFromControls((ControlState){0},0,&wasFiring);
+    HCheck(HInputFromControls((ControlState){.fire=YES},0,&wasFiring).shutter);
+}
+
+static void CheckMouseLook(void) {
+    HWorld *world=HTestWorld();
+    world.cameraYaw=2.8f;
+    HarborInput pending={.lookDelta={2.2f,.15f}};
+    Tick(world,HarborConsumeInput(&pending));
+    HCheck(fabsf(HShortAngle(world.cameraYaw-5.0f))<.0001f);
+    float yaw=world.cameraYaw;
+    Tick(world,HarborConsumeInput(&pending));
+    HCheck(world.cameraYaw==yaw);
+    Tick(world,(HarborInput){.look={.5f,-.5f}});
+    HCheck(fabsf(HShortAngle(world.cameraYaw-yaw)-1.2f*dt)<.0001f);
+}
+
+static void CheckPlayerSteering(void) {
+    HWorld *world = HTestWorld();
+    world.player.position=(simd_float2){-120,58};
+    world.player.yaw=world.cameraYaw=0;
+    Tick(world,(HarborInput){0});
+    world.cars=@[];
+    simd_float2 origin=world.player.position;
+    Tick(world,(HarborInput){.move={0,1}});
+    HCheck(world.player.speed>0 && world.player.speed<1);
+    for (int i=1;i<30;i++) Tick(world,(HarborInput){.move={0,1}});
+    HCheck(world.player.speed>6.4f && simd_distance(origin,world.player.position)>2.4f);
+    for (int i=0;i<30;i++) {
+        float oldYaw=world.player.yaw;
+        simd_float2 old=world.player.position;
+        Tick(world,(HarborInput){.move={0,-1}});
+        HCheck(fabsf(HShortAngle(world.player.yaw-oldYaw))<=10.01f*dt);
+        simd_float2 delta=world.player.position-old;
+        HCheck(simd_dot(delta,HForward(world.player.yaw))>=-.0001f);
+        if (i==0) HCheck(world.player.speed==0);
+    }
+    HCheck(fabsf(HShortAngle(world.player.yaw-(float)M_PI))<.001f);
+    HCheck(world.player.speed>6.4f);
+    origin=world.player.position;
+    for (int i=0;i<20;i++) Tick(world,(HarborInput){0});
+    HCheck(world.player.speed==0 && simd_distance(origin,world.player.position)<.6f);
+}
+
+static void CheckCarBodyWalking(void) {
+    for (NSNumber *rotation in @[@0,@(M_PI_2)]) {
+        HWorld *world=HTestWorld();
+        HCar *car=Car(@"parked-0",(simd_float2){-120,64},rotation.floatValue,1);
+        simd_float2 forward=HForward(car.yaw);
+        world.player.position=car.position+forward*(car.model.halfSize.y+2);
+        world.player.yaw=world.cameraYaw=HShortAngle(car.yaw+(float)M_PI);
+        Tick(world,(HarborInput){0});
+        world.cars=@[car];
+        for (int i=0;i<90;++i) Tick(world,(HarborInput){.move={0,1}});
+        float edge=[car bodySignedDistanceTo:world.player.position];
+        HCheck(edge>=.379f && edge<.46f);
+        HCheck(simd_distance(world.player.position,car.position)>car.model.halfSize.y+.37f);
+    }
+
+    HWorld *world=HTestWorld();
+    HCar *car=Car(@"parked-0",(simd_float2){-120,64},0,1);
+    world.player.position=car.position-(simd_float2){car.model.halfSize.x+.42f,0};
+    world.player.yaw=HBearing((simd_float2){1,-1});
+    world.cameraYaw=0;
+    Tick(world,(HarborInput){0});
+    world.cars=@[car];
+    simd_float2 start=world.player.position;
+    for (int i=0;i<30;++i) Tick(world,(HarborInput){.move={1,1}});
+    HCheck([car bodySignedDistanceTo:world.player.position]>=.379f);
+    HCheck(start.y-world.player.position.y>.4f);
+}
+
+static void CheckFollowingApproach(void) {
+    HWorld *world=HTestWorld();
+    HCar *car=Car(@"parked-0",(simd_float2){-120,64},0,1);
+    world.player.position=(simd_float2){-120,58};
+    Tick(world,(HarborInput){0});
+    world.cars=@[car];
+    world.player.position=car.position+(simd_float2){0,-4};
+    world.player.yaw=0;
+    simd_float2 start=world.player.position;
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(world.carTransition!=nil);
+    NSUInteger steps=0;
+    while (world.carTransition && !world.carTransition.progress && steps++<200) {
+        HarborCameraFrame frame=HarborFollowCameraFrame(world.followCamera,
+            (simd_float3){world.player.position.x,world.playerBase,world.player.position.y},(simd_float3){0,0,-1},0);
+        HCheck(simd_distance(frame.focus.xz,world.player.position)<.001f);
+        Tick(world,(HarborInput){0});
+    }
+    HCheck(world.carTransition.progress!=nil && simd_distance(start,world.player.position)>1.5f && steps<200);
+    HCheck(simd_distance(world.followCamera.approachPosition.xz,world.player.position)<.2f);
+}
+
+static HWorld *WorldForApproach(HCar **outCar) {
+    HWorld *world=HTestWorld();
+    HCar *car=Car(@"parked-0",(simd_float2){-120,64},0,1);
+    world.player.position=(simd_float2){-120,58};
+    Tick(world,(HarborInput){0});
+    world.cars=@[car];
+    world.player.position=car.position+(simd_float2){0,-4};
+    world.player.yaw=0;
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(world.carTransition && !world.carTransition.progress);
+    *outCar=car;
+    return world;
+}
+
+static void CheckInterruptedApproach(void) {
+    HCar *car;
+    HWorld *world=WorldForApproach(&car);
+    simd_float2 before=world.player.position;
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(!world.carTransition && !world.currentCar && simd_equal(before,world.player.position));
+    simd_float2 parked=car.position;
+    car.speed=2.0f;
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(!world.carTransition && !world.currentCar);
+    car.speed=0;car.position=parked;
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(world.carTransition && !world.carTransition.progress);
+    before=world.player.position;
+    car.position+=(simd_float2){0,.75f};
+    Tick(world,(HarborInput){0});
+    HCheck(!world.carTransition && !world.currentCar && simd_equal(before,world.player.position));
+    HCheck([world.toast isEqual:@"harbor.notice.approach_interrupted"]);
+
+    world=WorldForApproach(&car);
+    simd_float2 stance=[car worldPoint:world.carTransition.stance];
+    HCar *blocker=Car(@"new-arrival",stance,0,1);
+    before=world.player.position;
+    world.cars=@[car,blocker];
+    Tick(world,(HarborInput){0});
+    HCheck(!world.carTransition && simd_equal(before,world.player.position));
+    HCheck([world.toast isEqual:@"harbor.notice.approach_interrupted"]);
+    // The failed approach does not poison ownership or the next interaction.
+    world.cars=@[car];
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(world.carTransition);
+    for (int i=0;i<420 && world.carTransition;++i) Tick(world,(HarborInput){0});
+    HCheck(world.currentCar==car && world.player.activity==HActivityDriving);
+}
+
+static void CheckCameraClearanceRecovery(void) {
+    float scale=HarborCameraRecoverScale(1,.34f,dt);
+    HCheck(scale==.34f); // Never ease through geometry.
+    float slow=scale, fast=scale;
+    for (int i=0;i<30;++i) {
+        scale=HarborCameraRecoverScale(scale,1,dt);
+        HCheck(scale>.34f && scale<=1);
+    }
+    for (int i=0;i<15;++i) slow=HarborCameraRecoverScale(slow,1,1.f/30);
+    for (int i=0;i<60;++i) fast=HarborCameraRecoverScale(fast,1,1.f/120);
+    HCheck(scale>.98f && fabsf(scale-slow)<.00001f && fabsf(scale-fast)<.00001f);
+    HCheck(HarborCameraRecoverScale(scale,.12f,dt)==.12f);
+    HCheck(HarborCameraRecoverScale(.25f,.9f,0)==.25f);
+}
+
 static void CheckCarCamera(HCarTracks *tracks) {
     HarborFollowCamera camera = HarborFollowCameraMake();
     float yaw = 0;
@@ -200,7 +374,7 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
 
     HarborInput run = {.move={0,1},.jump=true};
     for (int i = 0; i < 30; i++) Tick(world,HarborConsumeInput(&run));
-    HCheck([world.player jumpHeight] > 0 && simd_distance(start,world.player.position) > 3);
+    HCheck([world.player jumpHeight] > 0 && simd_distance(start,world.player.position) > 2.4f);
     Tick(world,(HarborInput){.interact=true,.togglePhoto=true});
     HCheck(!world.occupiedCar && !world.photoMode);
     for (int i = 0; i < 30; i++) Tick(world,run);
@@ -405,6 +579,203 @@ static void CheckCharacterModels(void) {
     puts("PASS: player and pedestrian models have uniform scale and their own bones.");
 }
 
+@interface HWalkGradeFixture : NSObject
+@end
+@implementation HWalkGradeFixture
+- (float)trafficGround:(simd_float2)p { (void)p;return 0; }
+@end
+
+static void CheckPedestrianVehicleHazards(void) {
+    HCar *car=Car(@"hazard",0,0,1);
+    car.speed=8;
+    HCarObstacle obstacle={car.position,car.model.halfSize,car,0};
+    HTrafficSnapshot snapshot={.cars=&obstacle,.carCount=1};
+    HTrafficIndex index;
+    int links[1],walkers[1];
+    HIndexTraffic(&index,snapshot,links,walkers);
+    simd_float2 hazard=0;
+    float x=obstacle.halfSize.x+.85f;
+    HCheck(HWalkTrafficHazard(&index,snapshot,LC2(x,-4),LC2(x-.025f,-4),0,YES,&hazard));
+    HCheck(simd_equal(hazard,car.position));
+    HCheck(!HWalkTrafficHazard(&index,snapshot,LC2(x+1,-4),LC2(x+1,-4.025f),0,NO,&hazard));
+    // Already in the forecast strip? Continue crossing, instead of freezing
+    // mid-lane when the vehicle's reciprocal yield is expecting movement.
+    HCheck(!HWalkTrafficHazard(&index,snapshot,LC2(0,-4),LC2(.025f,-4),0,NO,&hazard));
+    car.speed=-8;
+    HCheck(HWalkTrafficHazard(&index,snapshot,LC2(x,4),LC2(x-.025f,4),0,YES,&hazard));
+    car.speed=0;
+    float edge=obstacle.halfSize.y+.40f;
+    HCheck(HWalkTrafficHazard(&index,snapshot,LC2(0,-edge),LC2(0,-edge+.03f),0,NO,&hazard));
+    HCheck(!HWalkTrafficHazard(&index,snapshot,LC2(0,-edge+.03f),LC2(0,-edge),0,NO,&hazard));
+
+    HWalkGradeFixture *grade=[HWalkGradeFixture new];
+    snapshot.gradeCity=(id<HCity>)grade;
+    car.speed=8;
+    obstacle.level=12;
+    HCheck(!HWalkTrafficHazard(&index,snapshot,LC2(x,-4),LC2(x-.025f,-4),NAN,YES,&hazard));
+    obstacle.level=0;
+    HCheck(HWalkTrafficHazard(&index,snapshot,LC2(x,-4),LC2(x-.025f,-4),NAN,YES,&hazard));
+    puts("PASS: body clearance, impending forward/reverse cross traffic, crossing continuation, passing car and grade separation.");
+}
+
+// A small deterministic walk graph tests the route algorithm itself.
+// Actual map/crosswalk physics is independently covered in the world fixture.
+@interface HDetourCityFixture : NSObject
+@end
+@implementation HDetourCityFixture
+- (simd_float2)low { return LC2(-20,-20); }
+- (simd_float2)high { return LC2(20,20); }
+- (NSInteger)walkCount { return 0; }
+- (BOOL)contains:(simd_float2)p margin:(float)m { return fabsf(p.x)+m<20&&fabsf(p.y)+m<20; }
+- (float)surface:(simd_float2)p from:(NSNumber *)h { (void)p;(void)h;return 0; }
+- (BOOL)blocks:(simd_float2)p radius:(float)r altitude:(float)y travelHeight:(NSNumber *)h {
+    (void)p;(void)r;(void)y;(void)h;return NO;
+}
+@end
+
+static void DetourWord(NSMutableData *data,uint32_t value) {
+    value=CFSwapInt32HostToLittle(value);[data appendBytes:&value length:4];
+}
+
+static HWalkNetwork *DetourNetwork(BOOL alternate) {
+    NSMutableData *data=[NSMutableData dataWithBytes:"PWN1" length:4];
+    DetourWord(data,4);DetourWord(data,alternate?4:3);DetourWord(data,0);
+    simd_float2 points[]={LC2(0,0),LC2(10,0),LC2(10,8),LC2(0,8)};
+    for(int i=0;i<4;i++) for(int axis=0;axis<2;axis++) {
+        float f=points[i][axis];uint32_t bits;memcpy(&bits,&f,4);DetourWord(data,bits);
+    }
+    const int edges[][2]={{0,1},{1,2},{0,3},{3,2}};
+    for(int i=0;i<(alternate?4:3);i++) {
+        DetourWord(data,edges[i][0]);DetourWord(data,edges[i][1]);DetourWord(data,UINT32_MAX);
+        uint8_t lanes=0;[data appendBytes:&lanes length:1];
+    }
+    NSData *encoded=[data compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
+    return [[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0]}
+        city:(id<HCity>)[HDetourCityFixture new]];
+}
+
+static HPerson *DetourWalker(HWalkNetwork *network) {
+    HPerson *p=Person(@"detour-fixture",LC2(3,0),M_PI_2,@"local");
+    HWalkAgenda *agenda=[HWalkAgenda new];
+    // Internal fixture starts in the middle of a verified existing
+    // edge; it does not invent a separate path generator.
+    [agenda setValue:network forKey:@"network"];
+    [agenda setValue:@0 forKey:@"current"];[agenda setValue:@0 forKey:@"lastNode"];
+    [agenda setValue:@2 forKey:@"goal"];[agenda setValue:@42 forKey:@"seed"];
+    [agenda setValue:@(HWalkShop) forKey:@"destination"];
+    [agenda setValue:@(-1) forKey:@"retreat"];
+    [agenda setValue:@{@1:@1,@2:@2} forKey:@"nodesAt"];
+    [agenda setValue:@{} forKey:@"gates"];
+    p.agenda=agenda;
+    HPatrol *path=[HPatrol new];
+    path.route=@[HBox(0),HBox(LC2(10,0)),HBox(LC2(10,8))];path.next=1;path.speed=1.5;
+    p.patrol=path;
+    return p;
+}
+
+static void CheckPersistentPedestrianDetour(void) {
+    HWalkTrafficCheck blocked=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *hazard){
+        (void)crossing;*hazard=LC2(4,0);
+        return from.y<.2f && next.x>from.x+.001f;
+    };
+    HPerson *observer=Person(@"observer",LC2(-10,-10),0,@"local");
+    for(int scenario=0;scenario<3;++scenario) {
+        HWalkNetwork *network=DetourNetwork(scenario!=1);
+        HCheck(network!=nil);
+        HPerson *walker=DetourWalker(network);
+        HPatrol *original=walker.patrol;
+        if(scenario==2) {
+            // Even a graph with an alternate route may not retreat into
+            // an active crossing or bypass a signal.
+            original.crossing=[HCheckCrossing new];original.waiting=YES;
+        }
+        simd_float2 from=walker.position;
+        BOOL changed=NO;
+        for(int i=1;i<=360;++i) {
+            simd_float2 before=walker.position;
+            [walker update:dt near:observer time:i*dt traffic:blocked];
+            HCheck(simd_distance(before,walker.position)<=1.501f*dt);
+            if(walker.patrol!=original && !changed) {
+                HCheck(i*dt>=3 && simd_equal(before,walker.position));
+                HCheck(simd_equal(HVec(walker.patrol.route.firstObject),from));
+                HCheck(simd_equal(HVec(walker.patrol.route.lastObject),LC2(10,8)));
+                HCheck([walker.agenda valueForKey:@"goal"] && [[walker.agenda valueForKey:@"goal"] intValue]==2);
+                HCheck(walker.agenda.seed==42 && walker.agenda.destination==HWalkShop && walker.agenda.completedTrips==0);
+                changed=YES;
+            }
+        }
+        if(scenario==0) {
+            HCheck(changed && walker.position.x<2.9f);
+            for(int i=361;i<=2400 && walker.agenda.completedTrips==0;++i) {
+                simd_float2 before=walker.position;
+                [walker update:dt near:observer time:i*dt traffic:blocked];
+                HCheck(simd_distance(before,walker.position)<=1.501f*dt);
+            }
+            HCheck(walker.agenda.completedTrips==1 && simd_distance(walker.position,LC2(10,8))<.04f);
+        } else HCheck(!changed && walker.patrol==original && simd_equal(walker.position,from));
+    }
+    puts("PASS: persistent parked obstruction takes verified same-goal sidewalk detour; no-route and crossing cases wait safely.");
+}
+
+static void CheckPedestrianYieldContinuity(void) {
+    LCCityMap *city=HTestCity();
+    if(!city.pedestrianNetwork)return;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
+    NSMutableArray<HPerson *> *people=[NSMutableArray array];
+    simd_float2 spawn=HTestSurvey().spawn;
+    [network populate:people near:spawn initial:YES time:0];
+    HPerson *player=Person(@"observer",spawn,0,@"local");
+    HPerson *walker=nil;
+    float time=0;
+    for(int tick=0;tick<600 && !walker;tick++) {
+        time+=dt;
+        for(HPerson *p in people) {
+            [p update:dt near:player time:time];
+            if(p.agenda && p.patrol && !p.patrol.waiting && p.speed>.5 &&
+               simd_distance(p.position,HVec(p.patrol.route[p.patrol.next]))>1.5) {walker=p;break;}
+        }
+    }
+    HCheck(walker!=nil);
+    HPatrol *route=walker.patrol;
+    NSInteger next=route.next, seed=walker.agenda.seed;
+    HWalkPlace destination=walker.agenda.destination;
+    NSUInteger trips=walker.agenda.completedTrips;
+    simd_float2 before=walker.position;
+    simd_float2 hazard=before+HForward(walker.yaw+M_PI_2)*2;
+    HWalkTrafficCheck blocked=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *out) {
+        *out=hazard;return YES;
+    };
+    float yaw=walker.yaw;
+    for(int i=0;i<60;++i) {
+        float old=walker.yaw;
+        [walker update:dt near:player time:(time+=dt) traffic:blocked];
+        HCheck(walker.speed==0 && simd_equal(before,walker.position));
+        HCheck(fabsf(HShortAngle(walker.yaw-old))<=5.01f*dt);
+    }
+    HCheck(fabsf(HShortAngle(walker.yaw-yaw))>.5f);
+    HCheck(route==walker.patrol && route.next==next && walker.agenda.seed==seed &&
+           walker.agenda.destination==destination && walker.agenda.completedTrips==trips);
+    HWalkTrafficCheck safe=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *out){return NO;};
+    for(int i=0;i<12;++i) {
+        [walker update:dt near:player time:(time+=dt) traffic:safe];
+        HCheck(simd_equal(walker.position,before));
+    }
+    for(int i=0;i<120;++i) {
+        [walker update:dt near:player time:(time+=dt) traffic:safe];
+        if(simd_distance(walker.position,before)>.2f)break;
+    }
+    HCheck(simd_distance(walker.position,before)>.2f && walker.patrol==route &&
+        walker.agenda.seed==seed && walker.agenda.destination==destination && walker.agenda.completedTrips==trips);
+    HPerson *mission=Person(@"mission-protected",spawn,0,@"local");
+    HPatrol *missionPath=[HPatrol new];
+    missionPath.route=@[HBox(spawn),HBox(spawn+HForward(0)*4)];missionPath.next=1;missionPath.speed=1.5;
+    [mission startPatrol:missionPath];
+    before=mission.position;
+    [mission update:dt near:player time:time traffic:blocked];
+    HCheck(simd_distance(mission.position,before)>.01f);
+    puts("PASS: traffic hazard yields without teleporting or changing ambient trip; resumes with hysteresis; mission patrol unaffected.");
+}
+
 static void CheckPurposefulCrowd(void) {
     LCCityMap *map=HTestCity();
     if(!map.pedestrianNetwork)return; // Older compatibility maps have no network.
@@ -517,7 +888,232 @@ static void CheckNeighborhoodArrivals(void) {
     CheckCrowdLeg(network,map,people,east,east,&t,40,"drive settled",24,32,identities,trips);
 }
 
+void HCheckPlayerGrade(void) {
+    HWorld *world=HTestWorld();
+    HCheck([world.city respondsToSelector:@selector(hasGradeTraffic)] && world.city.hasGradeTraffic);
+    // Summit has a real surface street over the newly cooked tunnel.
+    simd_float2 point={-120,-972};
+    float ground=[world.city bed:point];
+    float lower=[world.city surface:point from:@15];
+    HCheck(ground-lower>12);
+    HCar *surface=Car(@"parked-0",point,M_PI_2,1);
+    HCar *tunnel=Car(@"parked-1",point,M_PI_2,2);
+    surface.travelHeight=@(ground);
+    tunnel.travelHeight=@(lower);
+    NSArray *tracks=[HCarTracks entryTracksWithError:nil];
+    HCarTracks *track=[tracks[HCarSideLeft] fittedTo:surface.model];
+    simd_float2 stance=[surface worldPoint:track.stance];
+    world.player.position=stance;
+    world.player.yaw=HShortAngle(surface.yaw+M_PI_2);
+    Tick(world,(HarborInput){0});
+    HCheck(world.playerBase>lower+10);
+    world.cars=@[tunnel];
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(!world.carTransition && !world.currentCar);
+    // Same-XZ blocker underneath the door must neither block entry nor exit.
+    tunnel.position=stance;
+    tunnel.travelHeight=@(lower);
+    world.cars=@[surface,tunnel];
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(world.carTransition && [world.carTransition.identifier isEqual:surface.identifier]);
+    for (int i=0;i<420 && world.carTransition;++i) Tick(world,(HarborInput){0});
+    HCheck(world.currentCar==surface && world.playerBase>lower+10);
+    Tick(world,(HarborInput){.interact=true});
+    HCheck(world.carTransition && world.carTransition.direction==HCarExit && world.carTransition.side==HCarSideLeft);
+    for (int i=0;i<240 && world.carTransition;++i) Tick(world,(HarborInput){0});
+    HCheck(!world.currentCar && world.playerBase>lower+10);
+    puts("PASS: actual stacked tunnel and surface cars: reject below-level entry, permit clear upper-level door and exit.");
+}
+
+void HCheckPlayer(void) {
+    NSError *error = nil;
+    NSArray<HCarTracks *> *tracks = [HCarTracks entryTracksWithError:&error];
+    NSCAssert(tracks.count == 2, @"%@",error);
+    CheckControlAdapter();
+    CheckMouseLook();
+    CheckPlayerSteering();
+    CheckCarBodyWalking();
+    CheckFollowingApproach();
+    CheckInterruptedApproach();
+    CheckCameraClearanceRecovery();
+    CheckCarCamera(tracks[HCarSideLeft]);
+    CheckJump(tracks);
+    CheckApproach(tracks);
+    puts("PASS: native player controls, steering, walk/drive camera, entry routes and jump.");
+}
+
+static BOOL TrafficCrossingApproach(LCCityMap *city,simd_float2 start,simd_float2 delta,
+                                     simd_float2 *crossing,simd_float2 *approach) {
+    if(simd_length(delta)<.3f)return NO;
+    simd_float2 dir=simd_normalize(delta),side={-dir.y,dir.x};
+    for(int sign=-1;sign<=1;sign+=2) {
+        simd_float2 center=start+dir*1.45f+side*(4.4f*sign);
+        if([city contains:center margin:1.2f] &&
+           ![city blocks:center radius:1.1f altitude:-INFINITY travelHeight:nil]) {
+            simd_float2 motion=side*(float)-sign;
+            BOOL laneClear=YES;
+            for(int step=1;step<=12;step++) {
+                simd_float2 q=center+motion*step;
+                if(![city contains:q margin:1.1f] ||
+                    [city blocks:q radius:1.0f altitude:-INFINITY travelHeight:nil]){laneClear=NO;break;}
+            }
+            if(laneClear){*crossing=dir;*approach=motion;return YES;}
+        }
+    }
+    return NO;
+}
+
+static HPerson *FindTrafficCrossing(LCCityMap *city,HWalkNetwork *network,NSArray<HPerson *> *people,
+                                    simd_float2 *crossing,simd_float2 *approach) {
+    // Prefer a crossing in the live population's actual future trip.
+    // Place a fixture walker at one of its own green crossing waypoints
+    // instead of waiting for a particular traffic phase/arrival by chance.
+    for(HPerson *p in people) {
+        HPatrol *path=p.patrol;
+        NSDictionary<NSNumber *,id<HSignal>> *gates=[p.agenda valueForKey:@"gates"];
+        for(NSNumber *key in gates) {
+            NSUInteger i=key.unsignedIntegerValue;
+            id<HSignal> signal=gates[key];
+            if(!i || i>=path.route.count || ![signal allowsWalkingAt:0])continue;
+            simd_float2 start=HVec(path.route[i-1]),delta=HVec(path.route[i])-start;
+            if(!TrafficCrossingApproach(city,start,delta,crossing,approach))continue;
+            p.position=start;p.yaw=HBearing(*crossing);p.speed=0;
+            path.next=i;path.crossing=signal;path.waiting=YES;
+            return p;
+        }
+    }
+    // A changed district may seed no such future trip at launch. Use an
+    // actual surveyed zebra (including its original signal and waypoints),
+    // never fabricated route points or a synthetic traffic signal.
+    for(NSInteger i=0;i<city.walkCount;i++) {
+        id<HSignal> signal=[city crossing:i];
+        if(!signal||![signal allowsWalkingAt:0])continue;
+        NSArray<NSValue *> *points=[city walkPoints:i];
+        NSUInteger end=points.count/2;
+        if(end<2)continue;
+        simd_float2 start=HVec(points.firstObject),delta=HVec(points[1])-start;
+        if(!TrafficCrossingApproach(city,start,delta,crossing,approach))continue;
+        HPerson *fixture=Person(@"surveyed-crossing-fixture",start,HBearing(*crossing),@"local");
+        HWalkAgenda *agenda=[HWalkAgenda new];
+        [agenda setValue:network forKey:@"network"];
+        [agenda setValue:@(-1) forKey:@"retreat"];
+        [agenda setValue:@{@1:signal} forKey:@"gates"];
+        fixture.agenda=agenda;
+        HPatrol *path=[HPatrol new];
+        path.route=[points subarrayWithRange:NSMakeRange(0,end+1)];
+        path.next=1;path.speed=1.5;path.crossing=signal;path.waiting=YES;
+        fixture.patrol=path;
+        return fixture;
+    }
+    HCheck(NO);
+    return nil;
+}
+
+void HCheckPedestrianTrafficWorld(void) {
+    // Select a real authored crosswalk from the active native pedestrian
+    // graph. The fixture uses a real car, patrol, physics and world tick.
+    HWorld *world=HTestWorld();
+    LCCityMap *city=(LCCityMap *)world.city;
+    if(!city.pedestrianNetwork)return;
+    simd_float2 spawn=world.player.position;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
+    NSMutableArray<HPerson *> *people=[NSMutableArray array];
+    [network populate:people near:spawn initial:YES time:0];
+    simd_float2 approach=0,crossing=0;
+    HPerson *walker=FindTrafficCrossing(city,network,people,&crossing,&approach);
+    [people removeAllObjects];[people addObject:walker];
+    HPatrol *route=walker.patrol;
+    NSInteger next=route.next;
+    simd_float2 start=walker.position;
+    float facing=walker.yaw,speed=walker.speed;
+    // Before: the legacy direct agenda update receives no car state and
+    // starts to cross as soon as the signal allows, even with a conflict.
+    HCheck([route.crossing allowsWalkingAt:0]);
+    [walker update:dt near:world.player time:0];
+    HCheck(simd_distance(start,walker.position)>.001f && route.next==next);
+    walker.position=start;walker.yaw=facing;walker.speed=speed;route.waiting=YES;
+    HCar *car=Car(@"approaching-cross-traffic",start+crossing*1.45f-approach*4.4f,HBearing(approach),1);
+    car.speed=8;
+    HPatrol *drive=[HPatrol new];
+    drive.route=@[HBox(car.position),HBox(car.position+approach*14)];drive.next=1;drive.speed=8;
+    car.patrol=drive;
+    world.cars=@[car];
+    world.npcs=@[walker];
+    Tick(world,(HarborInput){0});
+    HCheck(simd_equal(walker.position,start) && walker.speed==0 && walker.patrol==route && route.next==next);
+    HCheck(world.cars.firstObject==car && car.speed>0);
+    simd_float2 previous=car.position;
+    for(int i=0;i<6;++i) Tick(world,(HarborInput){0});
+    HCheck(simd_distance(previous,car.position)>.1f);
+    HCheck(simd_equal(walker.position,start));
+    world.cars=@[];
+    for(int i=0;i<150;++i) {
+        Tick(world,(HarborInput){0});
+        if(simd_distance(start,walker.position)>.15f)break;
+    }
+    HCheck(simd_distance(start,walker.position)>.15f && walker.patrol==route);
+    puts("PASS: actual surveyed crossing, native approaching car advances, pedestrian waits and resumes the same route when passage clears.");
+}
+
+static void CheckPedestrianTrafficBudget(void) {
+    HWorld *world=HTestWorld();
+    NSArray<HCar *> *fleet=world.cars;
+    NSArray<HPerson *> *people=world.npcs;
+    if(!fleet.count || !people.count)return;
+    HCarObstacle *cars=calloc(fleet.count,sizeof(*cars));
+    int *links=calloc(fleet.count,sizeof(*links));
+    HCheck(cars && links);
+    int walkerLinks[1];
+    HTrafficIndex index;
+    HTrafficSnapshot snapshot={.cars=cars,.carCount=fleet.count,
+        .gradeCity=world.city.hasGradeTraffic?world.city:nil};
+    NSUInteger checks=0,hits=0;
+    CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
+    for(int tick=0;tick<120;++tick) {
+        for(NSUInteger i=0;i<fleet.count;++i) {
+            HCar *car=fleet[i];
+            cars[i]=(HCarObstacle){car.position,car.model.halfSize,car,
+                car.travelHeight?car.travelHeight.floatValue:NAN};
+        }
+        HIndexTraffic(&index,snapshot,links,walkerLinks);
+        for(HPerson *person in people) {
+            if(!person.agenda||!person.patrol)continue;
+            simd_float2 p=person.position,dir=HForward(person.yaw),hazard;
+            hits+=HWalkTrafficHazard(&index,snapshot,p,p+dir*.025f,NAN,person.patrol.waiting,&hazard);
+            checks++;
+        }
+    }
+    printf("Pedestrian traffic local query: %lu initial cars, %lu walkers, %lu queries/120 snapshots, %lu hits, %.3f ms/snapshot (CPU only).\n",
+           (unsigned long)fleet.count,(unsigned long)people.count,(unsigned long)checks,(unsigned long)hits,
+           (CFAbsoluteTimeGetCurrent()-before)*1000/120);
+    if(world.city.pedestrianNetwork) {
+        HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:world.city.pedestrianNetwork city:world.city];
+        NSMutableArray<HPerson *> *walkers=[NSMutableArray array];
+        [network populate:walkers near:world.player.position initial:YES time:0];
+        simd_float2 crossing,approach;
+        HPerson *walker=FindTrafficCrossing((LCCityMap *)world.city,network,walkers,&crossing,&approach);
+        HCar *car=Car(@"fixture-crossing",walker.position+crossing*1.45f-approach*4.4f,HBearing(approach),1);
+        car.speed=8;
+        HCarObstacle obstacle={car.position,car.model.halfSize,car,NAN};
+        HTrafficSnapshot sample={.cars=&obstacle,.carCount=1};
+        int one[1],none[1];HTrafficIndex small;
+        HIndexTraffic(&small,sample,one,none);
+        simd_float2 hazard;
+        HCheck(HWalkTrafficHazard(&small,sample,walker.position,walker.position+crossing*.025f,NAN,YES,&hazard));
+    }
+    free(cars);free(links);
+}
+
+void HCheckPedestrianTraffic(void) {
+    CheckPedestrianVehicleHazards();
+    CheckPedestrianYieldContinuity();
+    CheckPersistentPedestrianDetour();
+    CheckPedestrianTrafficBudget();
+}
+
 void HCheckPedestrians(void) {
+    HCheckPedestrianTraffic();
+    HCheckPedestrianTrafficWorld();
     CheckPurposefulCrowd();
     CheckNeighborhoodArrivals();
     CheckCharacterModels();
@@ -526,12 +1122,7 @@ void HCheckPedestrians(void) {
     CheckTurns();
     CheckThroughTraffic();
     CheckSignals();
-    NSError *error = nil;
-    NSArray<HCarTracks *> *tracks = [HCarTracks entryTracksWithError:&error];
-    NSCAssert(tracks.count == 2, @"%@",error);
-    CheckCarCamera(tracks[HCarSideLeft]);
-    CheckJump(tracks);
-    CheckApproach(tracks);
+    HCheckPlayer();
 
     HWorld *world = HTestWorld();
     NSUInteger index = [world.npcs indexOfObjectPassingTest:^BOOL(HPerson *person, NSUInteger i, BOOL *stop) {
@@ -571,17 +1162,58 @@ void HCheckPedestrians(void) {
     Tick(talk,(HarborInput){.interact=true});
     HCheck(talk.missions.missionIndex == 1 && eightBall.reaction == HReactionTalking);
 
+    // A real low-speed contact may precede the qualifying running bump;
+    // sustained overlap must not replay the same reaction every frame.
+    HPerson *listener=Person(@"listener",0,0,@"local");
+    HPerson *runner=Person(@"runner",LC2(0,-.8f),0,@"player");
+    runner.speed=1.5f;
+    [listener update:dt near:runner time:0];
+    HCheck(listener.reaction==HReactionNone && !listener.bumpedByPlayerInContact);
+    runner.speed=4;
+    [listener update:dt near:runner time:dt];
+    HCheck(listener.reaction==HReactionBumped && listener.bumpedByPlayerInContact);
+    for(int i=1;i<=70;i++) [listener update:dt near:runner time:(i+1)*dt];
+    HCheck(listener.reaction==HReactionNone && listener.bumpedByPlayerInContact);
+    runner.speed=0;
+    [listener update:dt near:runner time:2];
+    runner.speed=4;
+    [listener update:dt near:runner time:2+dt];
+    HCheck(listener.reaction==HReactionNone);
+    runner.position=LC2(0,-2);
+    [listener update:dt near:runner time:2+2*dt];
+    HCheck(!listener.bumpedByPlayerInContact);
+    runner.position=LC2(0,-.8f);
+    [listener update:dt near:runner time:2+3*dt];
+    HCheck(listener.reaction==HReactionBumped);
+
     HWorld *bump = HTestWorld();
     HPerson *contact = Person(@"eight-ball",(simd_float2){-120,58},0,@"local");
     bump.npcs = @[contact];
     bump.cars = @[];
-    bump.cameraYaw = M_PI;
-    bump.player.position = contact.position+(simd_float2){0,-1.15};
+    bump.cameraYaw = bump.player.yaw = M_PI;
+    bump.player.position = contact.position+(simd_float2){0,-2.5f};
     HarborInput run = {.move={0,1}};
-    [bump tick:run dt:1.f/30 aspect:16.f/9];
-    HCheck(contact.reaction == HReactionBumped);
+    BOOL reached=NO;
+    for(int i=0;i<60;++i) {
+        Tick(bump,run);
+        if(contact.reaction==HReactionBumped){reached=YES;break;}
+        HCheck(simd_distance(contact.position,bump.player.position)>=1.05f || bump.player.gait!=HGaitRun);
+    }
+    HCheck(reached && bump.player.gait==HGaitRun && simd_distance(contact.position,bump.player.position)<1.05f);
     float elapsed = contact.reactionElapsed;
-    [bump tick:run dt:1.f/30 aspect:16.f/9];
+    Tick(bump,run);
     HCheck(contact.reactionElapsed > elapsed);
+
+    HWorld *close=HTestWorld();
+    HPerson *nearby=Person(@"eight-ball",(simd_float2){-120,58},0,@"local");
+    close.npcs=@[nearby];close.cars=@[];
+    close.cameraYaw=close.player.yaw=M_PI;
+    close.player.position=nearby.position+LC2(0,-.9f);
+    for(int i=0;i<8;i++) Tick(close,(HarborInput){.move={0,.12f}});
+    HCheck(nearby.reaction==HReactionNone && close.player.gait==HGaitWalk &&
+           simd_distance(nearby.position,close.player.position)<1.05f);
+    for(int i=0;i<10 && nearby.reaction==HReactionNone;i++)Tick(close,run);
+    HCheck(nearby.reaction==HReactionBumped && close.player.gait==HGaitRun &&
+           nearby.bumpedByPlayerInContact);
     puts("PASS: pedestrian objectives survive reactions and array reordering; talk and run-in reactions resolve in simulation.");
 }

@@ -121,6 +121,38 @@ games/harbor-district/tests/build-review.sh build/HarborUtilityReview UtilityLin
 build/HarborUtilityReview/review games/harbor-district/data/maps/smena
 ```
 
+### Regional highway, tunnel and waterfront crossing
+
+`transportWays` adds explicit layered carriageways without rebuilding
+existing lots or mistaking an underground crossing for a street junction.
+Each way names its start/end connection and lane count; sections use `cut`,
+`tunnel`, `viaduct` or `suspension` and metric stations `[x,z,y]`.
+A null height follows terrain; a named height follows the already-cooked
+deck of that way, so an overlapping lane taper has one elevation. Optional
+fourth station coordinates narrow a ramp to its painted and paved nose.
+The speed, direction and join records also feed the traffic route cooker.
+
+The [transport compiler](../../plugins/city/tools/city/transport.py) checks
+terrain clearance, grades, building footprints and the actual water crossing.
+It packs VIL8 deck stations with real widths and merge-side openings, and
+reserves low surface roads from later planting/furnishing. Open cut polygons
+hide the surveyed terrain bed for rendering only; terrain above a tunnel
+retains its own independent surface, roads and collision. The native map
+uses these indexed deck triangles for height-aware vehicle/pedestrian contact
+and the actual walls, soffit, tower solids and camera clearance. The radar
+uses the same station footprints and draws the tunnel dashed. Tunnel lights
+reuse four local SceneKit sources near the camera from the actual ceiling
+fixtures, not thousands of lights.
+
+```sh
+uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python \
+  --with-requirements plugins/city/tools/city/requirements.txt -- \
+  python -B plugins/city/tests/check-transport.py
+mkdir -p build/HarborTransportReview
+games/harbor-district/tests/build-review.sh build/HarborTransportReview TransportReview
+build/HarborTransportReview/review games/harbor-district/data/maps/smena
+```
+
 `missionAnchors` reserves existing campaign population slots by their geographic
 patrol endpoints or parked vehicle model and position. The city still generates
 and verifies the route or stall; if the authored location can no longer be
@@ -153,3 +185,53 @@ The native `tests/check.sh buildings district simulation playthrough` groups
 inspect rendered door and top-window coverage, collision, routing and the
 actual campaign. Geometry diagnostics alone do not prove visual quality;
 open a street view when a visual playtest is requested.
+
+## Suspension bridges and tunnel portals
+
+The survey owns the driveable deck/cut, lane profiles, height and physical
+clearance. [SuspensionBridge](../../plugins/city/src/SuspensionBridge.m) consumes
+that straight deck axis, its width/level, two fractional tower stations and
+the foundation height. The generator is independent of Port Fortune's
+coordinates. It builds two pointed masonry portals (no centre pillar in the
+carriageway), water foundations, stepped crowns, four circular sagging cables,
+vertical hangers attached to cantilevered cross-beams, and a continuous steel
+stiffening truss and handrail. `LCSuspensionSolids` derives foundations, tower
+shafts, overhead arch sections and anchor blocks from the same frame and arch
+curve. No below-headroom obstruction is added within the clear lane width.
+
+The mesh uses the existing CC0 photographic `photo_concrete` ashlar,
+`photo_stone` masonry, `concrete_wall_006` trim and `metal_plate_02` steel
+([source catalogue](FACADES.md)); all normal/UV surfaces are actual geometry.
+It adds no bitmap or model payload. A 230 m test bridge with 18 m deck and
+27.4 m towers above the deck produces 12,632 close and 7,304 distant triangles.
+Both levels retain the main cable stations and silhouette, with fewer distant
+posts and interior braces. Each structural piece belongs to exactly one
+streamed terrain cell; its LOD origin is the cell mesh's actual centre, not
+the city origin.
+
+[TunnelPortal](../../plugins/city/src/TunnelPortal.m) adds a cast-concrete
+collar, photographed steel plaque/guards, hooded face lights, and lettering
+from the shared road glyph atlas. It is an overlay on the actual terrain
+opening, not a second tunnel. Its 158 triangles per mouth have no surface
+inside the clear road rectangle below the declared ceiling. Existing tunnel
+strip positions also drive a maximum of four local, attenuated omni lights
+near a camera inside the underground level; they're hidden outside it.
+The lower plaster course, concrete base and ceiling remain the survey's
+wall surfaces. `LCTunnelWallDetails` adds their thin guide band, upper utility
+tray, staggered photo-ribbed ventilation panels, reflectors and native-glyph
+SOS plates. A continuous metric station maintains repeats across streamed
+spans. The 860 m tunnel test adds 2,328 triangles and never extends more than
+56 mm inward from the wall (outside the actual white road-edge marking).
+
+To validate the reusable structure, collision headroom, UVs, winding, LODs
+and cell ownership (also on a rotated non-Smena axis), run from repo root:
+
+```sh
+make -j4 -f games/harbor-district/tests/Checks.mk review=SuspensionBridgeReview \
+  build/HarborChecks/Reviews/SuspensionBridgeReview/review
+build/HarborChecks/Reviews/SuspensionBridgeReview/review
+```
+
+Then use the actual cooked map and `SurveyReview --view` from the shoreline,
+through the tower's carriageway and at each tunnel mouth, rather than judging
+an isolated structure alone.

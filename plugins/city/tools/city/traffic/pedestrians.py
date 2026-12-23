@@ -152,7 +152,7 @@ def pedestrian_network(square,walks,obstacles,controls,stations=()):
     # approaches are actual authored decorations, not unimplemented interiors.
     for item in [*getattr(square.survey,'decorations',()),*getattr(square.survey,'waterfront_props',())]:
         name=item.get('model',item.get('kind'))
-        if name in ('parkSwing','parkFountain','pierBench','bench','beachShower','lounger','lifeRing'):
+        if name in ('parkSwing','parkFountain','parkSlide','parkRoundabout','parkPergola','pierBench','bench','beachShower','lounger','lifeRing','beachChanging','beachNet'):
             destination(geo.Point(item['point']),'park',distance=6,exact=False)
         elif name in ('cafeSet','vendorCart','kiosk'):
             destination(geo.Point(item['point']),'shop',distance=6,exact=False)

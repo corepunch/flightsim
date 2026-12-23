@@ -332,6 +332,18 @@
     for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); ++i)
         ScreenInputDeliver(_localMode.overlay, events[i]);
     [_localMode step:dt controls:[_input poll:dt] actions:[_input consumeActions]];
+#if TARGET_OS_OSX
+    // Modes with modal map/menu overlays may suspend relative look. Preserve
+    // the default for modes without this optional capability and do not seize
+    // the mouse on resume; the normal click-to-capture policy still applies.
+    BOOL relative=[_localMode respondsToSelector:@selector(usesRelativeMouseLook)]&&_localMode.usesRelativeMouseLook;
+    if(_input.relativeMouseLook!=relative){
+        _input.relativeMouseLook=relative;
+        if(!relative)dispatch_async(dispatch_get_main_queue(),^{
+            if(!self->_input.relativeMouseLook)[(GameView *)self->_view releaseMouse];
+        });
+    }
+#endif
 #if TARGET_OS_IOS || TARGET_OS_TV
     BOOL desired = _localMode.requiresPlayControls;
     if (_localControls != desired) {

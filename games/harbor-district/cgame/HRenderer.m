@@ -137,6 +137,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     __weak HVehicleView *_openDoor;
     HVehiclePanel _openPanel;
     HGuidance *_guidance;
+    float _cameraBoomScale;
     SCNNode *_exchangeEnvelope;
 }
 
@@ -145,6 +146,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if ((self = [super init])) {
         _scene = scene;
         _camera = camera;
+        _cameraBoomScale = 1;
         _moving = [SCNNode node];
         _player = [[HPersonView alloc] initWithActor:world.player];
         _people = [NSMutableDictionary dictionary];
@@ -175,18 +177,29 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     [_moving addChildNode:model.root];
 }
 
+// Stateless geometric query used by survey/camera review.
 - (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world {
     simd_float3 boom = [_district fitCamera:frame.focus boom:frame.boom];
-    return frame.focus + boom * [world.city cameraScale:frame.focus boom:boom];
+    return frame.focus+boom*[world.city cameraScale:frame.focus boom:boom];
 }
 
-- (void)updateCamera:(HWorld *)world {
+// Gameplay camera first clips the safe boom and then eases only its
+// recovery. The query stays stateless so inspection doesn't mutate it.
+- (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world dt:(float)dt {
+    simd_float3 boom = [_district fitCamera:frame.focus boom:frame.boom];
+    float allowed = [world.city cameraScale:frame.focus boom:boom];
+    _cameraBoomScale = HarborCameraRecoverScale(_cameraBoomScale,allowed,dt);
+    return frame.focus + boom * _cameraBoomScale;
+}
+
+- (void)updateCamera:(HWorld *)world dt:(float)dt {
     simd_float2 origin = world.player.position;
     simd_float3 forward = {sinf(world.cameraYaw), 0, -cosf(world.cameraYaw)};
     simd_float3 base = {origin.x, world.playerBase, origin.y};
     simd_float3 desired, target;
     float fov;
     if (world.photoMode) {
+        _cameraBoomScale=1;
         float pitch = world.cameraPitch;
         simd_float3 direction = forward * cosf(pitch) + (simd_float3){0, sinf(pitch), 0};
         desired = base + (simd_float3){0, 1.62f, 0};
@@ -194,11 +207,11 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         fov = 53;
     } else {
         HarborCameraFrame frame = HarborFollowCameraFrame(world.followCamera, base, forward, world.cameraPitch);
-        desired = [self followEye:frame world:world];
+        desired = [self followEye:frame world:world dt:dt];
         target = frame.target;
         fov = frame.fieldOfView;
     }
-    [_guidance aimFrom:desired target:target floor:[world.city bed:desired.xz] fieldOfView:fov];
+    [_guidance aimFrom:desired target:target floor:[world.city surface:desired.xz from:@(world.playerBase)] fieldOfView:fov];
 }
 
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
@@ -206,8 +219,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 }
 
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
-    if (cameraPose) _camera.simdTransform = *cameraPose;
-    else [self updateCamera:world];
+    if (cameraPose) {
+        _cameraBoomScale=1;
+        _camera.simdTransform = *cameraPose;
+    } else [self updateCamera:world dt:dt];
     simd_float3 eye = _camera.simdPosition;
     NSMutableArray<HPerson *> *actors = [NSMutableArray array];
     NSMutableSet<NSString *> *actorIDs = [NSMutableSet set];

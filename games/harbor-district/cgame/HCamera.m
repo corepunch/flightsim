@@ -63,3 +63,13 @@ HarborCameraFrame HarborFollowCameraFrame(HarborFollowCamera camera, simd_float3
     return (HarborCameraFrame){ .focus=focus, .boom=boom,
         .target=focus+forward*(2.3f+3.1f*drive), .fieldOfView=56.0f+4.0f*drive };
 }
+
+
+float HarborCameraRecoverScale(float current, float allowed, float dt) {
+    allowed = HClamp(allowed,0,1);
+    current = HClamp(current,0,1);
+    if (allowed <= current) return allowed;
+    // The safe limit is an upper bound every frame. Exponential recovery
+    // remains equivalent at different display rates, unlike a fixed lerp.
+    return allowed+(current-allowed)*expf(-8*fmaxf(0,dt));
+}

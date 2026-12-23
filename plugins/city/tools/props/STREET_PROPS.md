@@ -75,8 +75,9 @@ Use fewer triangles whenever the simpler mesh reads equally well.
 ## Generate the kit
 
 Edit the [furniture](../scener/prefabs/furniture) and [street](../scener/prefabs/street)
-Scener prefabs. They are the source for all 40 props. The procedural
-finish exception applies only to this kit. Use macOS with Pillow, Python 3.9+
+Scener prefabs. They are the source for the complete reusable prop kit. The procedural
+finish exception applies only to the original kit; public-space additions reuse
+photographic finishes. Use macOS with Pillow, Python 3.9+
 and Xcode command line tools. The sibling Orion UI checkout must include
 primitive UVs and the OBJ exporter. Run from games/harbor-district.
 
@@ -751,3 +752,51 @@ triangle area ratio weighted by physical area. The stop uses one mesh.
 | transitBench | 638 | 292 | 2 / 2 | 160/160/160 |
 | tulipTable | 1018 | 342 | 2 / 2 | 160/160/172 |
 | utility | 362 | 84 | 6 / 3 | 160/160/160 |
+
+## Public-space activity clusters (#61)
+
+[public-space.xml](../scener/public-space.xml) defines eight original near/far
+assemblies. The source and runtime HPR5 assets share the existing physical
+UV and visibility bake, with stable IDs 21–28 in `decorations.json`. The
+runtime binds approved CC0 photos already shipped by the city: `metal_plate_02`
+(worn painted metal), `photo_concrete` (mineral feet), `bungalow-siding` and
+`painted-weatherboard` (wood), and `coast/canvas.jpg` (the cart canopy). Colour
+variants share image contents; no new diffuse files or copied GTA assets.
+
+| Assembly | Size (approximately) | Triangles near/far | HPR5 bytes |
+|---|---:|---:|---:|
+| `parkSlide` | 1.01 × 3.27 × 1.99 m | 576 / 404 | 61,820 |
+| `parkRoundabout` | 1.58 × 1.58 × 0.77 m | 500 / 340 | 35,684 |
+| `parkPergola` | 3.32 × 2.82 × 2.62 m | 900 / 408 | 74,988 |
+| `beachChanging` | 2.88 × 1.74 × 2.40 m | 536 / 270 | 51,992 |
+| `beachNet` | 8.84 × 0.24 × 2.43 m | 366 / 214 | 31,140 |
+| `dockForklift` | 1.41 × 3.22 × 2.40 m | 1,090 / 724 | 97,512 |
+| `dockFence` | 4.04 × 0.26 × 2.10 m | 400 / 276 | 43,660 |
+| `vendorCart` | 2.08 × 1.09 × 2.14 m | 604 / 288 | 48,520 |
+
+Total 445,316 bytes, including both LODs. Nets use intentionally two-sided
+textured ribbon cords rather than an opaque mesh or alpha backdrop. The
+`sheet` role projects each oriented planar side in metres; the `faceted`
+role projects explicitly planar, connected custom faces (e.g. tapered gable
+panels). These two declared geometry cases permit single-face metric charts;
+all other detached or folded UV faces remain rejected. The pure geometry
+kit audit verifies actual density, winding, connectivity and LODs. Near and
+far share real supporting feet, deck, roof and outer silhouette.
+
+[Public-space placement](../city/public_spaces.py) runs after the earlier
+seeded furniture and waste passes. The old placements are not reshuffled.
+It uses the actual terrain height field and the same occupied, public-road,
+path, door, private driveway and transport reserve masks as previous props.
+A playground set sits beside a real swing, a shaded seat beside a paved park
+path, a vendor at a wide paved plaza/verified shop frontage with a 1.8 m
+clear lane, and changing stalls beside existing waterfront leisure groups.
+A volleyball net requires an unobstructed 9.8 × 17.6 m sand rectangle. The
+rectangle is a placement reservation, not an invisible blocker. At working
+yards, parked forklifts face nearby pallets at the apron edge and fence bays
+form a three-section run without closing the yard entrance. No climbing,
+volleyball or forklift vehicle interaction is authored yet.
+
+Run the focused bake, the full kit audit, [`check-public-spaces.py`](../../tests/check-public-spaces.py)
+through the same Python environment as the city cooker, and the native
+`PublicSpaceReview` against the real map. After recooking, inspect actual
+counts, materials, the street camera, and checked collision/access volumes.

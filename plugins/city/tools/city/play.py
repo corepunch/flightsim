@@ -80,10 +80,24 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             edges.append(Lane(line if sign>0 else geo.reverse(line),name,offset+sign*shift,
                               min(10,way.speed/3.6) if way.speed else 9,0,way.direction==0 and offset>0))
     activity=Activity(survey,streets) if plan and plan.get('urbanDesign',{}).get('livingTraffic') and survey.size_m>1000 else None
-    flows = through_flows(edges,continuous(road).difference(geo.union_all(solids+feet)),
+    transport=getattr(survey,'transport',None)
+    graded=bool(transport and transport.ways)
+    drive_road=road
+    if graded:
+        from city.traffic.transport import completed,ground_surface,seed as seed_transport
+        drive_road=ground_surface(transport,road)
+        square.road=drive_road
+    flows = through_flows(edges,continuous(drive_road).difference(geo.union_all(solids+feet)),
                          geo.Polygon(),default_spacing=54,frame=survey.frame,activity=activity)
     if not flows:
         raise ValueError('No verified through routes')
+    if graded:
+        elevated=completed(transport,edges,road,solids+feet,survey.frame,fleet)
+        used=seed_transport(elevated)
+        # Reserve real transport lanes without increasing global seed capacity.
+        from city.traffic.density import THROUGH_CAP
+        (activity or Activity(survey,streets)).seed(flows,THROUGH_CAP-used)
+        flows.extend(elevated)
     obstacles = solids+feet
     garage_clearances = [bay.footprint(.25,front=-10) for bay in bays]
     supports = geo.STRtree(feet+garage_clearances+getattr(survey,'entrance_paths',[])+
@@ -130,20 +144,24 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             obstacles.append(hull)
             fixtures.append(item)
 
-    protected = [geo.LineString(f['points']).buffer(1.3) for f in flows]
+    if graded:
+        from city.traffic.transport import ground_runs
+        protected=[line.buffer(1.3) for f in flows for line in ground_runs(f,city.elevation)]
+    else: protected=[geo.LineString(f['points']).buffer(1.3) for f in flows]
     protected.extend(b.footprint(.25,front=-10) for b in bays)
     protected.extend(line.buffer(half) for line,half in service_lanes(survey))
     spaces = parking(square,obstacles+protected,fleet)
-    start,index = start_car(spaces,road,obstacles+protected,junction)
+    start,index = start_car(spaces,drive_road,obstacles+protected,junction)
     parked = occupied_parking(spaces,index,required=parking_required(spaces,anchors.get('parked',{})))
     parked = parking_slots(parked,anchors.get('parked',{}))
     body = parked[0][3]
     obstacles.extend(row[3] for row in parked[1:])
     patrols = patrol_slots(walks(square,obstacles+[body]),anchors.get('walks',{}))
-    living=bake_destinations(edges,spaces,parked,road,obstacles+garage_clearances,survey.frame,survey,plan or {}) if plan else None
+    living=bake_destinations(edges,spaces,parked,drive_road,obstacles+garage_clearances,survey.frame,survey,plan or {}) if plan else None
     if plan and plan.get('urbanDesign',{}).get('livingTraffic') and not living:
         raise ValueError('No connected, physically verified local destination network')
-    controls = signals(square,flows+(living['journeys'] if living else []),patrols,obstacles+[body]+garage_clearances)
+    controls = signals(square,flows+(living['journeys'] if living else []),patrols,obstacles+[body]+garage_clearances,
+                       elevation=city.elevation if graded else None)
     people = None
     if plan and plan.get('urbanDesign',{}).get('livingPeople'):
         stations = json.loads((output/'elevated-rail.json').read_text()).get('stations',[])
@@ -151,9 +169,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries)
         people['reservedWalks'] = sorted(map(int,anchors.get('walks',{})))
         people = pack_network(people)
-    props = list(world_props(walk,trees,fixtures))
+    props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[])))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
-        records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None)
+        records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
+        transport=getattr(survey,'transport',None))
     write_traffic(output,rules,street_names)
 
     def save(name,data):
@@ -166,6 +185,6 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
     save('layout.json',dict(city=district,player=start,garages=[b.layout() for b in bays],
                             credit=credit))
-    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame)
+    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)

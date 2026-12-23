@@ -66,7 +66,9 @@ static HWalkQueue Pop(NSMutableData *heap) {
 @property(nonatomic,weak) HWalkNetwork *network;
 @property(nonatomic) NSInteger current,goal,home,work,lastNode;
 @property(nonatomic) BOOL dwelling;
-@property(nonatomic) float blockedAge;
+@property(nonatomic) float blockedAge, trafficYieldUntil, trafficSince, trafficRetryAt;
+@property(nonatomic) BOOL trafficHolding;
+@property(nonatomic) simd_float2 trafficPoint;
 @property(nonatomic) NSInteger retreat;
 @property(nonatomic,weak) HPerson *yieldTo;
 @property(nonatomic) NSDictionary<NSNumber *,id<HSignal>> *gates;
@@ -78,6 +80,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed;
 - (NSInteger)choose:(HWalkPlace)kind from:(NSInteger)from seed:(uint32_t)seed focus:(const simd_float2 *)focus;
 - (BOOL)route:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
+- (BOOL)trafficDetour:(HWalkAgenda *)agenda person:(HPerson *)person time:(float)time;
 - (HPerson *)blocker:(HPerson *)person at:(simd_float2)point;
 - (BOOL)goalOccupied:(NSInteger)goal except:(HWalkAgenda *)agenda;
 @end
@@ -90,7 +93,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
     NSMutableDictionary<NSNumber *,NSString *> *_appearances;
     __weak NSMutableArray<HPerson *> *_activePeople;
     simd_float2 _populationFocus;
-    float _populationTime;
+    float _populationTime, _nextTrafficDetour;
     BOOL _hasPopulationFocus;
 }
 - (instancetype)initWithData:(NSDictionary *)data city:(id<HCity>)city {
@@ -202,14 +205,17 @@ static HWalkQueue Pop(NSMutableData *heap) {
     return found;
 }
 - (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt {
-    NSArray *path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:YES];
+    return [self path:from to:goal gates:gates nodesAt:nodesAt avoid:(simd_int2){-1,-1}];
+}
+- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt avoid:(simd_int2)avoid {
+    NSArray *path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:YES avoid:avoid];
     if(!path) {
         [gates removeAllObjects];[nodesAt removeAllObjects];
-        path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:NO];
+        path=[self path:from to:goal gates:gates nodesAt:nodesAt lanes:NO avoid:avoid];
     }
     return path;
 }
-- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+- (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes avoid:(simd_int2)avoid {
     int n=(int)(_nodes.length/sizeof(simd_float2));
     const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
     const simd_float2 *points=_nodes.bytes; const int *roots=_components.bytes;
@@ -226,6 +232,7 @@ static HWalkQueue Pop(NSMutableData *heap) {
         if(a==goal)break;
         for(uint32_t j=off[a];j<off[a+1];j++) {
             HWalkEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost;
+            if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>310)continue;
             d[b]=cost;prev[b]=a;via[b]=e;
             Push(heap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
@@ -271,6 +278,71 @@ static HWalkQueue Pop(NSMutableData *heap) {
     }
     return route;
 }
+// A persistent stopped obstruction may justify an alternate route, but
+// never a shortcut or a crossing in the wrong direction. Retrace the
+// already verified sidewalk strip to its previous graph node, then use
+// the normal bounded path finder with that one edge excluded.
+- (BOOL)trafficDetour:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
+    HPatrol *path=person.patrol;
+    if(time<_nextTrafficDetour || a.dwelling || a.retreat>=0 || path.waiting || path.crossing ||
+       path.next<1 || path.next>=(NSInteger)path.route.count || a.lastNode==a.goal) return NO;
+    NSInteger anchor=a.lastNode==a.current?0:-1, nextNode=-1;
+    for(NSInteger i=1;i<(NSInteger)path.route.count;i++){
+        NSNumber *node=a.nodesAt[@(i)];
+        if(!node)continue;
+        if(i<path.next && node.integerValue==a.lastNode)anchor=i;
+        else if(i>=path.next && node.integerValue!=a.lastNode){nextNode=node.integerValue;break;}
+    }
+    if(anchor<0||nextNode<0)return NO;
+    const uint32_t *offsets=_offsets.bytes;
+    const HWalkEdge *edges=_edges.bytes;
+    BOOL found=NO;
+    for(uint32_t j=offsets[a.lastNode];j<offsets[a.lastNode+1];++j) {
+        if(edges[j].to!=nextNode)continue;
+        if(edges[j].crossing>=0)return NO; // never backtrack an occupied zebra
+        found=YES;
+    }
+    if(!found)return NO;
+    simd_float2 node=[self point:(int)a.lastNode];
+    NSMutableArray<NSValue *> *combined=[NSMutableArray arrayWithObject:HBox(person.position)];
+    for(NSInteger i=path.next-1;i>=anchor;--i) {
+        simd_float2 q=HVec(path.route[i]);
+        if(simd_distance(q,HVec(combined.lastObject))>.012f)[combined addObject:HBox(q)];
+    }
+    // A passing strip may finish 68cm off the graph centre. Check this
+    // short connector using the same actual native collision reader.
+    simd_float2 last=HVec(combined.lastObject);
+    float gap=simd_distance(last,node);
+    if(gap>.75f)return NO;
+    int samples=MAX(1,(int)ceilf(gap/.22f));
+    for(int i=1;i<=samples;++i) {
+        simd_float2 q=simd_mix(last,node,(float)i/samples);
+        if([_city blocks:q radius:.24f altitude:[_city surface:q from:nil] travelHeight:nil])return NO;
+    }
+    if(gap>.012f)[combined addObject:HBox(node)];
+
+    // One bounded graph search per quarter second, not one search per
+    // blocked pedestrian per frame. Each actor also has its own cooldown.
+    _nextTrafficDetour=time+.25f;
+    NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+    NSArray<NSValue *> *detour=[self path:(int)a.lastNode to:(int)a.goal gates:gates nodesAt:nodes
+        avoid:(simd_int2){(int)a.lastNode,(int)nextNode}];
+    if(!detour.count)return NO;
+    NSUInteger seam=combined.count-1;
+    for(NSUInteger i=1;i<detour.count;++i)[combined addObject:detour[i]];
+    NSMutableDictionary *remappedGates=[NSMutableDictionary dictionary],*remappedNodes=[NSMutableDictionary dictionary];
+    for(NSNumber *index in gates)remappedGates[@(seam+index.unsignedIntegerValue)]=gates[index];
+    for(NSNumber *index in nodes)remappedNodes[@(seam+index.unsignedIntegerValue)]=nodes[index];
+    remappedNodes[@(seam)]=@(a.lastNode);
+    HPatrol *replacement=[HPatrol new];
+    replacement.route=combined.copy;replacement.next=1;replacement.speed=path.speed;
+    replacement.crossing=remappedGates[@1];replacement.waiting=replacement.crossing!=nil;
+    a.gates=remappedGates.copy;a.nodesAt=remappedNodes.copy;
+    a.retreat=-1;a.blockedAge=0;a.yieldTo=nil;
+    person.patrol=replacement;
+    return YES;
+}
+
 - (BOOL)route:(HWalkAgenda *)a person:(HPerson *)person time:(float)time {
     return [self route:a person:person time:time focus:NULL];
 }
@@ -541,7 +613,37 @@ static int Sector(simd_float2 delta) {
 @end
 
 @implementation HWalkAgenda
+// Wait on the same surveyed route; release hysteresis prevents repeated
+// head/body turns for a vehicle hovering near the contact envelope.
+- (BOOL)yieldForTraffic:(HWalkTrafficCheck)traffic person:(HPerson *)p next:(simd_float2)next
+           crossingStart:(BOOL)crossing dt:(float)dt time:(float)time {
+    if (!traffic) return NO;
+    simd_float2 hazard;
+    if (traffic(p.position,next,crossing,&hazard)) {
+        if(!self.trafficHolding||simd_distance(hazard,self.trafficPoint)>.4f){
+            self.trafficSince=time;self.trafficPoint=hazard;
+        }
+        self.trafficHolding=YES;
+        self.trafficYieldUntil=time+.30f;
+        p.speed=0;
+        if (simd_distance_squared(hazard,p.position)>.0001f) [p turnToward:HBearing(hazard-p.position) dt:dt];
+        float patience=3.0f+(Mix((uint32_t)self.seed)%100)*.01f;
+        if(!crossing && time-self.trafficSince>=patience && time>=self.trafficRetryAt){
+            self.trafficRetryAt=time+10;
+            if([self.network trafficDetour:self person:p time:time])self.trafficHolding=NO;
+        }
+        return YES;
+    }
+    if(time<self.trafficYieldUntil){p.speed=0;return YES;}
+    self.trafficHolding=NO;
+    return NO;
+}
+
 - (void)follow:(HPerson *)p dt:(float)dt time:(float)time {
+    [self follow:p dt:dt time:time traffic:nil];
+}
+
+- (void)follow:(HPerson *)p dt:(float)dt time:(float)time traffic:(HWalkTrafficCheck)traffic {
     if(self.dwelling || !p.patrol) {
         p.speed=0; if(time<self.dwellUntil)return;
         [self.network route:self person:p time:time];return;
@@ -567,8 +669,10 @@ static int Sector(simd_float2 delta) {
             }
             self.retreat--;return;
         }
-        float turn=HBearing(delta);[p turnToward:turn dt:dt];
+        float turn=HBearing(delta);
         float step=fminf(remain,.85f*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
+        if([self yieldForTraffic:traffic person:p next:next crossingStart:NO dt:dt time:time])return;
+        [p turnToward:turn dt:dt];
         if(fabsf(HShortAngle(turn-p.yaw))>.25f || [self.network blocker:p at:next]){p.speed=0;return;}
         p.speed=step/dt;p.position=next;return;
     }
@@ -587,10 +691,12 @@ static int Sector(simd_float2 delta) {
         delta=HVec(path.route[path.next])-p.position;remain=simd_length(delta);
     }
     if(remain<.001f){p.speed=0;return;}
-    float bearing=HBearing(delta);[p turnToward:bearing dt:dt];
+    float bearing=HBearing(delta);
+    float step=fminf(remain,path.speed*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
+    if([self yieldForTraffic:traffic person:p next:next crossingStart:path.waiting dt:dt time:time])return;
+    [p turnToward:bearing dt:dt];
     if(path.waiting&&![path.crossing allowsWalkingAt:time]) {p.speed=0;return;}
     if(fabsf(HShortAngle(bearing-p.yaw))>.23f){p.speed=0;return;}
-    float step=fminf(remain,path.speed*dt);simd_float2 next=p.position+simd_normalize(delta)*step;
     HPerson *other=[self.network blocker:p at:next];
     if(other) {
         p.speed=0;self.blockedAge+=dt;

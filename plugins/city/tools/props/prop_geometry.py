@@ -116,6 +116,51 @@ def islands(faces):
         yield group
 
 
+def planar_sheet(faces):
+    """Explicit open sheet: project each oriented planar side in metres.
+
+    This is not permission for accidental isolated solid faces. These
+    parts are intentionally two-sided ribbons (net cords, canvas, signs).
+    Keep the opposite sides as distinct charts, with coherent winding.
+    """
+    origin=faces[0][0][0]
+    normal=unit(cross(sub(faces[0][1][0],origin),sub(faces[0][2][0],origin)))
+    points=[p for tri in faces for p,_,_ in tri]
+    if max(abs(dot(sub(p,origin),normal)) for p in points)>.0001:
+        raise ValueError('Sheet role must be planar')
+    # Align a long narrow ribbon to its physical long world direction.
+    axes=[(1,0,0),(0,1,0),(0,0,1)]
+    axis=max(axes,key=lambda a:(max(dot(p,a) for p in points)-min(dot(p,a) for p in points))*(1-abs(dot(normal,a))))
+    u=unit(sub(axis,tuple(dot(normal,axis)*v for v in normal)))
+    sides=defaultdict(list)
+    for tri in faces:
+        n=unit(cross(sub(tri[1][0],tri[0][0]),sub(tri[2][0],tri[0][0])))
+        sign=1 if dot(normal,n)>0 else -1
+        if abs(dot(normal,n))<.999:
+            raise ValueError('Sheet cannot have folded faces')
+        sides[sign].append(tri)
+    for sign,triangles in sides.items():
+        v=cross(tuple(sign*n for n in normal),u)
+        projected=[[(p,n,(dot(sub(p,origin),u),dot(sub(p,origin),v))) for p,n,_ in tri] for tri in triangles]
+        # Scener may export an array of disconnected ribbons as one object.
+        # Their physical seams do not become false connectivity in UV space.
+        yield from islands(projected)
+
+
+def faceted_panels(faces):
+    """Explicit faceted solids such as a tapered wood gable: planar metric
+    UVs per connected face, rather than a collapsed arbitrary mesh UV."""
+    planes=defaultdict(list)
+    for tri in faces:
+        a,b,c=(v[0] for v in tri)
+        n=unit(cross(sub(b,a),sub(c,a)))
+        plane=tuple(round(v,5) for v in (*n,dot(a,n)))
+        planes[plane].append(tri)
+    for plane in planes.values():
+        for side in planar_sheet(plane):
+            yield from islands(side)
+
+
 def turned(faces, *, smooth_profile=False, metric_bands=False):
     """Measure Scener lathe rings. Keep sloped strips continuous and poles planar."""
     rings = defaultdict(dict)
@@ -255,7 +300,12 @@ def build(scener,work,kind,far):
         else:
             label = None
         free = role.startswith('cushion') or role=='elbow'
-        if free:
+        sheet = role.startswith('sheet') or role.startswith('faceted')
+        if role.startswith('faceted'):
+            groups = faceted_panels(faces)
+        elif sheet:
+            groups = planar_sheet(faces)
+        elif free:
             groups = [faces]
         elif role.startswith('turned'):
             groups = turned(faces,smooth_profile=role.startswith('turnedSmooth'),
@@ -266,7 +316,7 @@ def build(scener,work,kind,far):
         for index,group in enumerate(groups):
             chart = (len(parts)+1)*(-1 if free else 1)
             parts[chart] = (name,index)
-            if not free and len(group)<3:
+            if not free and not sheet and len(group)<3:
                 raise ValueError(f'{name}: detached UV face. Use Scener with primitive UV support.')
             for tri in group:
                 for p,n,uv in tri:

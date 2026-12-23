@@ -91,7 +91,9 @@ enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
 BOOL LCTerrainRaised(uint8_t slot) {
     return slot == 2 || slot == 55 || (slot >= 61 && slot <= 64) || slot == 66 || slot == 67 || slot == 69 || slot == 70;
 }
+enum { TerrainCut = 250 }; // Survey bed retained, hidden by a layered road.
 static BOOL TerrainSlot(uint8_t slot) {
+    if (slot==TerrainCut) return YES;
     switch (slot) {
         case 0: case 1: case 9: case 10: case 11: case 35: case 36: case 37:
         case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: case LCMeshLawn:
@@ -254,7 +256,6 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
         tile->nonAffine[bz*20+bx] = step!=5 || hi-lo>5*SkyTolerance;
     }
     tile.ramps = rampData;
-    tile.curbs = [LCCurbEdges boundaryFromRaisedFaces:faces origin:origin];
     [_tiles setObject:tile forKey:number];
     return tile;
 }
@@ -592,11 +593,18 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
 }
 static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
                              LCFootwayEdges *banks, LCMeshBatch *batch) {
-    const LCCurbEdge *edges = tile.curbs.bytes;
+    // Tile decoding also serves height/collision queries. Boundary splitting
+    // is visual work and unnecessary until a surface mesh actually needs it.
+    NSData *curbs;
+    @synchronized(tile) {
+        if (!tile.curbs) tile.curbs = [LCCurbEdges boundaryFromRaisedFaces:tile.faces origin:tile.origin];
+        curbs = tile.curbs;
+    }
+    const LCCurbEdge *edges = curbs.bytes;
     const RoadAxis *axes = tile.axes.bytes;
     NSUInteger axesCount = tile.axes.length/sizeof(*axes);
     simd_float3 up = {0,1,0};
-    for (NSUInteger i = 0; i < tile.curbs.length/sizeof(*edges); ++i) {
+    for (NSUInteger i = 0; i < curbs.length/sizeof(*edges); ++i) {
         simd_float3 a = edges[i].start, b = edges[i].end;
         simd_float2 p = LCXZ(a), q = LCXZ(b);
         simd_float3 normal = simd_normalize(simd_cross(b-a,up));
@@ -638,6 +646,47 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
         [batch vertex:b-normal*0.16f normal:up uv:(simd_float2){v,0.308f} light:lightB];
         [batch vertex:a-normal*0.16f normal:up uv:(simd_float2){u,0.308f} light:lightA];
         [batch quad:3];
+    }
+}
+// Water planes are deliberately level. Their noded contour may meet a
+// raised coastline; close that actual vertical interface with a quay wall.
+static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *batch) {
+    const GroundFace *faces=tile.faces.bytes;
+    NSMutableDictionary<NSData *,NSData *> *edges=nil;
+    for (NSUInteger i=0;i<tile.faces.length/sizeof(*faces);++i) {
+        if (faces[i].slot!=LCMeshWater) continue;
+        if (!edges) edges=[NSMutableDictionary dictionary];
+        LCCityTriangle face=faces[i].triangle;
+        simd_float2 p[]={LCXZ(face.a),LCXZ(face.b),LCXZ(face.c)};
+        for (int j=0;j<3;j++) {
+            simd_float2 a=p[j],b=p[(j+1)%3];
+            if (simd_distance_squared(a,b)<.000001f) continue;
+            simd_float2 lo=a,hi=b;if (a.x>b.x || (a.x==b.x && a.y>b.y)) {lo=b;hi=a;}
+            float line[]={lo.x,lo.y,hi.x,hi.y};NSData *key=[NSData dataWithBytes:line length:sizeof(line)];
+            if (edges[key]) [edges removeObjectForKey:key];
+            else {
+                // Keep the triangle's own orientation for the outward side.
+                simd_float2 info[]={a,b,p[(j+2)%3]};
+                edges[key]=[NSData dataWithBytes:info length:sizeof(info)];
+            }
+        }
+    }
+    for (NSData *value in edges.allValues) {
+        simd_float2 p[3];memcpy(p,value.bytes,sizeof(p));
+        simd_float2 a=p[0],b=p[1],mid=(a+b)*.5f,side=simd_normalize((simd_float2){b.y-a.y,a.x-b.x});
+        if (simd_dot(side,p[2]-mid)>0) side=-side;
+        simd_float2 q=mid+side*.025f;
+        if (!LCInside(q,plan.low,plan.high) || [plan bed:q]<.05f) continue;
+        float ha=[plan relief:a],hb=[plan relief:b];
+        if (fmaxf(ha,hb)<.32f) continue; // the shallow beach remains sand, not a retaining wall
+        simd_float3 n={-side.x,0,-side.y};float w=simd_distance(a,b);
+        simd_float3 A={a.x,-.06f,a.y},B={b.x,-.06f,b.y},C={b.x,hb,b.y},D={a.x,ha,a.y};
+        if (simd_dot(simd_cross(B-A,C-A),n)<0) {simd_float3 t=A;A=B;B=t;t=C;C=D;D=t;}
+        [batch vertex:A normal:n uv:(simd_float2){0,0} light:1];
+        [batch vertex:B normal:n uv:(simd_float2){w,0} light:1];
+        [batch vertex:C normal:n uv:(simd_float2){w,C.y+.06f} light:1];
+        [batch vertex:D normal:n uv:(simd_float2){0,D.y+.06f} light:1];
+        [batch quad:8];
     }
 }
 - (LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error {
@@ -683,6 +732,7 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
     for (NSUInteger i = 0; i < faceCount; ++i) {
         LCCityTriangle face = faces[i].triangle;
         uint8_t slot = faces[i].slot;
+        if (slot==TerrainCut) continue;
         if ([trails containsIndex:i]) {
             [strip draw:face emit:^(LCTrailVertex a,LCTrailVertex b,LCTrailVertex c,simd_float2 heading,BOOL trail) {
                 LCTrailVertex corners[] = {a,b,c};
@@ -725,6 +775,7 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
         } else DrawSurfaceFace(self,tile,walks,batch,vertices,walkVertices,face,slot);
     }
     DrawTerrainCurbs(self,tile,walks,banks,batch);
+    DrawCoastEdges(self,tile,batch);
     LCMesh *mesh = [batch mesh];
     if (!mesh || !junctions.count) return mesh;
     // The same index may belong to a continuous strip and the adjoining junction.

@@ -25,8 +25,13 @@ static float HClearance(simd_float2 point, simd_float2 bounds) {
     return self.position + (simd_float2){-nose.y, nose.x} * offset.x - nose * offset.y;
 }
 
+- (float)bodySignedDistanceTo:(simd_float2)point {
+    simd_float2 q=simd_abs(HLocalPoint(self,point))-self.model.halfSize;
+    return simd_length(simd_max((simd_float2){0},q))+fminf(fmaxf(q.x,q.y),0);
+}
+
 - (float)bodyDistanceTo:(simd_float2)point {
-    return simd_length(simd_max((simd_float2){0}, simd_abs(HLocalPoint(self, point)) - self.model.halfSize));
+    return fmaxf(0,[self bodySignedDistanceTo:point]);
 }
 
 - (NSArray<NSValue *> *)approachFrom:(simd_float2)start to:(simd_float2)stance clear:(HCarClear)clear {
@@ -228,6 +233,11 @@ static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
 }
 - (BOOL)needsSuspension {
     return _direction == HCarEntry ? self.onSeat : _progress.floatValue != 1;
+}
+
+- (BOOL)routeStillFitsCar:(HCar *)car {
+    if (_direction != HCarEntry || _progress) return YES;
+    return _route.count && simd_distance(HVec(_route.lastObject),[car worldPoint:self.stance]) <= .12f;
 }
 
 - (void)step:(HPerson *)player car:(HCar *)car dt:(float)dt {

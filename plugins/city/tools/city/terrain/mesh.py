@@ -17,6 +17,7 @@ WALL = 12
 GROUND_CONCRETE, YELLOW, DOME = range(53,56)
 VERGE, LAWN, SAND, WATER = 70, 71, 72, 73
 BIKE_LANE = 90
+VOID = 250 # Hidden bed under layered cut road, still used for collision
 # Driveways use slab concrete with priority over the raised sidewalk.
 DRIVEWAY = 'driveway'
 FLOOR = 0.13
@@ -194,7 +195,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
         for slope in slopes:
             lines.extend(g.intersection(boundary) for g in ramp_contours(slope))
         sections = []
-        for kind in (STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
+        for kind in (VOID,STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
                      DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,SAND,WATER,VERGE,LAWN):
             if groups[kind]:
                 # Exact overlay preserves islands that touch the tile edge.

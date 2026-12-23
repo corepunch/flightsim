@@ -1,0 +1,241 @@
+#import "Harbor.h"
+#import "Common.h"
+
+static SKColor *MapInk(void) { return [SKColor colorWithRed:.034 green:.083 blue:.10 alpha:1]; }
+static SKColor *MapPaper(void) { return [SKColor colorWithRed:.98 green:.94 blue:.83 alpha:1]; }
+static SKColor *MapMint(void) { return [SKColor colorWithRed:.45 green:.96 blue:.77 alpha:1]; }
+static SKColor *MapGold(void) { return [SKColor colorWithRed:1 green:.76 blue:.38 alpha:1]; }
+static SKColor *MapBlue(void) { return [SKColor colorWithRed:.57 green:.72 blue:1 alpha:1]; }
+
+SKShapeNode *HMapSymbolNode(HMapSymbol symbol) {
+    SKShapeNode *node;
+    switch(symbol) {
+        case HMapPlayer: {
+            CGPoint arrow[]={{0,9},{-6,-6},{0,-3},{6,-6},{0,9}};
+            node=[SKShapeNode shapeNodeWithPoints:arrow count:5];node.fillColor=MapMint();break;
+        }
+        case HMapParked:
+            node=[SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(7,7) cornerRadius:1];node.fillColor=MapPaper();break;
+        case HMapWaypoint:
+            node=[SKShapeNode shapeNodeWithCircleOfRadius:7];node.fillColor=MapBlue();
+            // Ring/dot combination remains distinct from the filled mission
+            // diamonds, even on a monochrome display.
+            { SKShapeNode *dot=[SKShapeNode shapeNodeWithCircleOfRadius:2];dot.fillColor=MapInk();dot.strokeColor=MapInk();[node addChild:dot]; }
+            break;
+        default:
+            node=[SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(10,10) cornerRadius:1];
+            node.zRotation=M_PI_4;node.fillColor=symbol==HMapObjective?MapGold():MapMint();break;
+    }
+    node.strokeColor=MapInk();node.lineWidth=2;
+    return node;
+}
+
+static SKLabelNode *MapText(NSString *text,CGFloat size,SKColor *color,BOOL heavy) {
+    SKLabelNode *label=[SKLabelNode labelNodeWithFontNamed:heavy?@"AvenirNext-DemiBold":@"AvenirNext-Medium"];
+    label.fontSize=size;label.fontColor=color;label.text=text;
+    label.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeLeft;
+    label.verticalAlignmentMode=SKLabelVerticalAlignmentModeTop;
+    return label;
+}
+static SKShapeNode *MapPanel(CGRect frame,SKColor *color) {
+    SKShapeNode *panel=[SKShapeNode shapeNodeWithRect:frame cornerRadius:6];panel.fillColor=color;panel.strokeColor=SKColor.clearColor;
+    return panel;
+}
+static SKShapeNode *MapButton(NSString *text,BOOL primary,CGFloat width) {
+    SKShapeNode *button=[SKShapeNode shapeNodeWithRectOfSize:CGSizeMake(width,32) cornerRadius:5];
+    button.fillColor=primary?MapMint():[MapPaper() colorWithAlphaComponent:.12];button.strokeColor=SKColor.clearColor;
+    SKLabelNode *label=MapText(text,14,primary?MapInk():MapPaper(),YES);
+    label.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeCenter;label.verticalAlignmentMode=SKLabelVerticalAlignmentModeCenter;
+    [button addChild:label];return button;
+}
+static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
+    return CGPointMake(fmax(low.x,fmin(high.x,p.x)),fmax(low.y,fmin(high.y,p.y)));
+}
+
+@implementation HMapOverview {
+    CGPoint _low,_high,_center,_cursor,_panLast;
+    CGFloat _fit,_zoom,_rulerScale;
+    CGRect _safe,_pane;
+    BOOL _panActive;
+    SKSpriteNode *_shade,*_chart;
+    SKCropNode *_crop;
+    SKShapeNode *_mask,*_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler;
+    SKLabelNode *_title,*_subtitle,*_briefTitle,*_brief,*_distance,*_controls,*_north,*_scaleBar;
+    NSArray<SKNode *> *_legend;
+    HarborHUDFrame _last;
+    NSValue *_waypoint;
+}
+
+- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
+    if(!(self=[super init]))return nil;
+    _low=low;_high=high;_center=PointScale(PointAdd(low,high),.5);_cursor=_center;_zoom=1;
+    _shade=[SKSpriteNode spriteNodeWithColor:MapInk() size:CGSizeZero];_shade.anchorPoint=CGPointZero;[self addChild:_shade];
+    _title=MapText(L10n(@"harbor.map.title"),29,MapPaper(),YES);
+    _subtitle=MapText(credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
+    _crop=[SKCropNode node];_crop.zPosition=1;[self addChild:_crop];
+    _mask=[SKShapeNode node];_mask.fillColor=SKColor.whiteColor;_mask.strokeColor=SKColor.clearColor;_crop.maskNode=_mask;
+    _chart=[SKSpriteNode spriteNodeWithTexture:texture];_chart.name=@"HarborMap:chart";[_crop addChild:_chart];
+    _player=HMapSymbolNode(HMapPlayer);_player.name=@"HarborMap:player";
+    _parked=HMapSymbolNode(HMapParked);_parked.name=@"HarborMap:parked";
+    _pin=HMapSymbolNode(HMapWaypoint);_pin.name=@"HarborMap:waypoint";
+    for(int i=0;i<3;i++){_targets[i]=HMapSymbolNode(i?HMapAlternative:HMapObjective);_targets[i].name=[NSString stringWithFormat:@"HarborMap:objective%d",i];_targets[i].zPosition=3;[_crop addChild:_targets[i]];}
+    _parked.zPosition=2;_player.zPosition=4;_pin.zPosition=5;
+    for(SKShapeNode *symbol in @[_parked,_player,_pin]){[symbol setScale:1.35];[_crop addChild:symbol];}
+    // Cursor is a light cross, not the persistent waypoint. A gamepad can
+    // navigate without accidentally adding pins while moving the cursor.
+    CGMutablePathRef path=CGPathCreateMutable();
+    for(int i=-1;i<=1;i+=2){CGPathMoveToPoint(path,NULL,i*14,0);CGPathAddLineToPoint(path,NULL,i*7,0);CGPathMoveToPoint(path,NULL,0,i*14);CGPathAddLineToPoint(path,NULL,0,i*7);}
+    _crosshair=[SKShapeNode shapeNodeWithPath:path];CGPathRelease(path);_crosshair.strokeColor=MapInk();_crosshair.lineWidth=4;_crosshair.zPosition=6;_crosshair.name=@"HarborMap:cursor";
+    SKShapeNode *cross=[SKShapeNode shapeNodeWithPath:_crosshair.path];cross.strokeColor=SKColor.whiteColor;cross.lineWidth=1.5;[_crosshair addChild:cross];[_crop addChild:_crosshair];
+    _frame=[SKShapeNode node];_frame.fillColor=SKColor.clearColor;_frame.strokeColor=[MapPaper() colorWithAlphaComponent:.35];_frame.lineWidth=2;
+    _panel=MapPanel(CGRectZero,[MapPaper() colorWithAlphaComponent:.065]);
+    _briefTitle=MapText(L10n(@"harbor.map.brief"),17,MapGold(),YES);
+    _brief=MapText(@"",18,MapPaper(),NO);_brief.name=@"HarborMap:brief";_brief.numberOfLines=0;_brief.lineBreakMode=NSLineBreakByWordWrapping;
+    _distance=MapText(@"",17,MapBlue(),YES);
+    _north=MapText(L10n(@"harbor.hud.north"),14,MapInk(),YES);
+    _scaleBar=MapText(@"",13,MapInk(),YES);
+    _ruler=[SKShapeNode node];_ruler.strokeColor=MapInk();_ruler.lineWidth=2;
+    _controls=MapText(L10n(@"harbor.map.controls"),13,[MapPaper() colorWithAlphaComponent:.8],NO);_controls.numberOfLines=3;_controls.lineBreakMode=NSLineBreakByWordWrapping;
+    _clear=MapButton(L10n(@"harbor.map.clear"),NO,140);_clear.name=@"HarborMap:clear";
+    _close=MapButton(L10n(@"harbor.map.resume"),YES,140);_close.name=@"HarborMap:resume";
+    _plus=MapButton(@"+",NO,32);_minus=MapButton(@"−",NO,32);
+    _plus.fillColor=_minus.fillColor=[MapInk() colorWithAlphaComponent:.83];
+    NSMutableArray *legend=[NSMutableArray array];
+    NSArray *keys=@[@"harbor.map.you",@"harbor.map.objective",@"harbor.map.alternative",@"harbor.map.last_car",@"harbor.map.waypoint"];
+    for(int i=0;i<keys.count;i++) {
+        SKNode *item=[SKNode node];SKShapeNode *symbol=HMapSymbolNode((HMapSymbol)i);symbol.position=CGPointMake(9,-9);[item addChild:symbol];
+        SKLabelNode *label=MapText(L10n(keys[i]),15,MapPaper(),NO);label.position=CGPointMake(28,0);[item addChild:label];
+        [legend addObject:item];[self addChild:item];item.zPosition=2;
+    }
+    _legend=legend;
+    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_north,_scaleBar,_controls,_clear,_close,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
+    return self;
+}
+- (NSValue *)waypoint {return _waypoint;}
+- (CGFloat)mapScale {return _fit*_zoom;}
+- (CGPoint)project:(CGPoint)world {
+    CGFloat scale=[self mapScale];CGPoint delta=PointSub(world,_center);
+    return PointAdd(RectCenter(_pane),CGPointMake(delta.x*scale,-delta.y*scale));
+}
+- (CGPoint)worldAt:(CGPoint)screen {
+    CGFloat scale=fmax(.0001,[self mapScale]);CGPoint delta=PointSub(screen,RectCenter(_pane));
+    return PointAdd(_center,CGPointMake(delta.x/scale,-delta.y/scale));
+}
+- (void)clampCenter {
+    CGFloat scale=[self mapScale];if(scale<=0)return;
+    CGPoint half=CGPointMake(_pane.size.width/(2*scale),_pane.size.height/(2*scale));
+    _center=ClampPoint(_center,PointAdd(_low,half),PointSub(_high,half));
+}
+- (void)openAt:(CGPoint)player {
+    _zoom=1;_center=PointScale(PointAdd(_low,_high),.5);_cursor=_waypoint?UnboxPoint(_waypoint):ClampPoint(player,_low,_high);_panActive=NO;
+}
+- (void)layoutIn:(CGRect)safe {
+    _safe=safe;_shade.size=self.scene.size;_shade.position=CGPointZero;
+    const CGFloat pad=24,gap=18;
+    CGFloat left=CGRectGetMinX(safe)+pad,right=CGRectGetMaxX(safe)-pad,top=CGRectGetMaxY(safe)-pad,bottom=CGRectGetMinY(safe)+pad;
+    _title.position=CGPointMake(left,top);_subtitle.position=CGPointMake(left,top-37);
+    _close.position=CGPointMake(right-70,top-17);
+    CGFloat bodyTop=top-74,bodyHeight=bodyTop-bottom;
+    BOOL wide=right-left>=780;
+    CGFloat panelWidth=wide?fmin(362,(right-left)*.34):right-left;
+    CGFloat panelHeight=wide?bodyHeight:fmin(208,bodyHeight*.42);
+    CGRect panel=CGRectMake(right-panelWidth,bottom,panelWidth,panelHeight);
+    CGRect available=wide?CGRectMake(left,bottom,panel.origin.x-left-gap,bodyHeight):CGRectMake(left,CGRectGetMaxY(panel)+gap,right-left,bodyHeight-panelHeight-gap);
+    CGPoint span=PointSub(_high,_low);
+    _fit=fmax(.0001,fmin(available.size.width/span.x,available.size.height/span.y));
+    CGSize mapSize=CGSizeMake(span.x*_fit,span.y*_fit);
+    CGPoint center=RectCenter(available);_pane=CGRectMake(center.x-mapSize.width/2,center.y-mapSize.height/2,mapSize.width,mapSize.height);
+    if(wide){
+        // Treat map and brief as one centered composition, rather than
+        // leaving an empty strip between the square map and a distant panel.
+        CGFloat groupLeft=CGRectGetMidX(safe)-(mapSize.width+gap+panelWidth)/2;
+        _pane.origin.x=groupLeft;panel.origin.x=CGRectGetMaxX(_pane)+gap;
+        _title.position=CGPointMake(groupLeft,top);_subtitle.position=CGPointMake(groupLeft,top-37);
+        _close.position=CGPointMake(CGRectGetMaxX(panel)-70,top-17);
+    }
+    CGPathRef path=CGPathCreateWithRect(_pane,NULL);_mask.path=_frame.path=path;CGPathRelease(path);
+    path=CGPathCreateWithRoundedRect(panel,6,6,NULL);_panel.path=path;CGPathRelease(path);
+    _north.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMaxY(_pane)-10);
+    _scaleBar.position=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+24);
+    _plus.position=CGPointMake(CGRectGetMaxX(_pane)-20,CGRectGetMaxY(_pane)-20);
+    _minus.position=CGPointMake(CGRectGetMaxX(_pane)-20,CGRectGetMaxY(_pane)-56);
+    CGFloat inset=18, textWidth=wide?panelWidth-2*inset:panelWidth*.58-2*inset;
+    CGFloat textX=panel.origin.x+inset,panelTop=CGRectGetMaxY(panel);
+    _briefTitle.position=CGPointMake(textX,panelTop-inset);
+    _brief.position=CGPointMake(textX,panelTop-inset-27);
+    // SpriteKit caches its text layout across changes of wrap width. Force a
+    // new layout when a device resizes, even when the mission brief is static.
+    NSString *brief=_brief.text;_brief.text=nil;_brief.preferredMaxLayoutWidth=textWidth;
+    _brief.numberOfLines=wide?12:5;_brief.text=brief;
+    _distance.position=CGPointMake(textX,wide?bottom+228:bottom+48);
+    _controls.position=CGPointMake(textX,bottom+76);
+    NSString *controls=_controls.text;_controls.text=nil;_controls.preferredMaxLayoutWidth=textWidth;_controls.text=controls;
+    _controls.hidden=!wide;
+    _clear.position=CGPointMake(textX+70,bottom+23);
+    for(NSUInteger i=0;i<_legend.count;i++) {
+        CGFloat x=wide?textX:panel.origin.x+panelWidth*.62;
+        CGFloat y=wide?bottom+196-24*i:panelTop-inset-27*i;
+        _legend[i].position=CGPointMake(x,y);
+    }
+    _rulerScale=0;[self clampCenter];
+}
+- (void)redraw {
+    if(_fit<=0)return;
+    CGFloat scale=[self mapScale];CGPoint span=PointSub(_high,_low);
+    _chart.size=CGSizeMake(span.x*scale,span.y*scale);_chart.position=[self project:PointScale(PointAdd(_low,_high),.5)];
+    _player.position=[self project:_last.position];_player.zRotation=-_last.yaw;
+    _parked.hidden=!_last.hasParked;_parked.position=[self project:_last.parked];
+    for(int i=0;i<3;i++){_targets[i].hidden=i>=_last.targetCount;if(i<_last.targetCount)_targets[i].position=[self project:_last.targets[i]];}
+    _pin.hidden=!_waypoint;if(_waypoint)_pin.position=[self project:UnboxPoint(_waypoint)];
+    _crosshair.position=[self project:_cursor];_clear.alpha=_waypoint?1:.4;
+    if(_rulerScale!=scale){
+        // A real scale bar in round world metres, never a fabricated route length.
+        CGFloat metres=100/scale,power=pow(10,floor(log10(metres))),rounded=metres/power;
+        metres=power*(rounded>=5?5:rounded>=2?2:1);
+        CGPoint bar=CGPointMake(CGRectGetMinX(_pane)+10,CGRectGetMinY(_pane)+9);
+        CGFloat spanPixels=metres*scale;
+        CGMutablePathRef path=CGPathCreateMutable();
+        CGPathMoveToPoint(path,NULL,bar.x,bar.y+4);CGPathAddLineToPoint(path,NULL,bar.x,bar.y);
+        CGPathAddLineToPoint(path,NULL,bar.x+spanPixels,bar.y);CGPathAddLineToPoint(path,NULL,bar.x+spanPixels,bar.y+4);
+        _ruler.path=path;CGPathRelease(path);_rulerScale=scale;
+        _scaleBar.text=[NSString stringWithFormat:L10n(@"harbor.map.scale"),(int)lround(metres)];
+    }
+    NSString *distance=_waypoint?[NSString stringWithFormat:L10n(@"harbor.map.distance"),(int)lround(PointDistance(_last.position,UnboxPoint(_waypoint)))]:L10n(@"harbor.map.no_waypoint");
+    if(![_distance.text isEqualToString:distance])_distance.text=distance;
+}
+- (void)updateFrame:(HarborHUDFrame)frame safe:(CGRect)safe brief:(NSString *)brief {
+    _last=frame;if(!CGRectEqualToRect(_safe,safe))[self layoutIn:safe];
+    NSString *text=brief?:L10n(@"harbor.map.explore");if(![_brief.text isEqualToString:text])_brief.text=text;[self redraw];
+}
+- (void)moveCursor:(CGPoint)delta {
+    CGFloat scale=[self mapScale];if(scale<=0)return;
+    _cursor=ClampPoint(PointAdd(_cursor,CGPointMake(delta.x/scale,-delta.y/scale)),_low,_high);
+    CGPoint cursor=[self project:_cursor];CGRect inner=CGRectInset(_pane,18,18);
+    CGPoint clamped=ClampPoint(cursor,inner.origin,CGPointMake(CGRectGetMaxX(inner),CGRectGetMaxY(inner)));
+    CGPoint excess=PointSub(cursor,clamped);
+    _center=PointAdd(_center,CGPointMake(excess.x/scale,-excess.y/scale));[self clampCenter];[self redraw];
+}
+- (void)confirmWaypoint {_waypoint=BoxPoint(_cursor);[self redraw];}
+- (void)clearWaypoint {_waypoint=nil;[self redraw];}
+- (void)zoom:(CGFloat)logScale at:(CGPoint)screen {
+    if(!isfinite(logScale)||_fit<=0)return;
+    if(!CGRectContainsPoint(_pane,screen))screen=RectCenter(_pane);
+    CGPoint world=[self worldAt:screen];_zoom=fmin(5,fmax(1,_zoom*exp(logScale)));
+    CGFloat scale=[self mapScale];CGPoint delta=PointSub(screen,RectCenter(_pane));
+    _center=PointAdd(world,CGPointMake(-delta.x/scale,delta.y/scale));[self clampCenter];[self redraw];
+}
+- (void)beginPan:(CGPoint)screen {_panActive=CGRectContainsPoint(_pane,screen);_panLast=screen;}
+- (void)pan:(CGPoint)screen {
+    if(!_panActive||_fit<=0)return;
+    CGPoint delta=PointSub(screen,_panLast);_panLast=screen;
+    CGFloat scale=[self mapScale];_center=PointAdd(_center,CGPointMake(-delta.x/scale,delta.y/scale));[self clampCenter];[self redraw];
+}
+- (void)endPan {_panActive=NO;}
+- (BOOL)click:(CGPoint)screen {
+    if([_close containsPoint:screen])return YES;
+    if([_clear containsPoint:screen]){[self clearWaypoint];return NO;}
+    if([_plus containsPoint:screen]||[_minus containsPoint:screen]){[self zoom:[_plus containsPoint:screen]?.35:-.35 at:RectCenter(_pane)];return NO;}
+    if(CGRectContainsPoint(_pane,screen)){_cursor=ClampPoint([self worldAt:screen],_low,_high);[self confirmWaypoint];}
+    return NO;
+}
+@end

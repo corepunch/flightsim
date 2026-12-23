@@ -20,10 +20,28 @@
 - (id)copyWithZone:(NSZone *)zone {
     HPatrol *path = [HPatrol new];
     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;
+    path.heights = _heights;
     path.crossing = _crossing; path.waiting = _waiting;
     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
     path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
     return path;
+}
+- (float)routeHeightNear:(simd_float2)point {
+    if (!_heights || _heights.length!=_route.count*sizeof(float)) return NAN;
+    const float *levels=_heights.bytes;
+    float best=INFINITY,height=NAN,run=0;
+    // Current car centre and the next predicted 22m of its directed lane.
+    // Restrict the search to this part of the itinerary, not an overlapping
+    // deck later in the journey.
+    for (NSInteger i=MAX(1,_next-1);i<_route.count && run<45;++i) {
+        simd_float2 a=HVec(_route[i-1]),v=HVec(_route[i])-a;
+        float length2=simd_length_squared(v);
+        if (length2<1e-6f) continue;
+        float t=HClamp(simd_dot(point-a,v)/length2,0,1),d=simd_distance_squared(point,a+v*t);
+        if (d<best) {best=d;height=levels[i-1]+t*(levels[i]-levels[i-1]);}
+        run+=sqrtf(length2);
+    }
+    return height;
 }
 - (BOOL)lastLeg { return _flow && _next == _route.count - 1; }
 - (void)advance {

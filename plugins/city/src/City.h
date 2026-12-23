@@ -54,6 +54,8 @@ float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float fron
 - (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key;
 - (nullable LCMesh *)terrainMesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error;
 - (nullable LCMesh *)bridgeGeometry:(NSInteger)key;
+- (nullable LCMesh *)landmarkBridgeGeometry:(NSInteger)key detail:(BOOL)detail;
+- (NSData *)tunnelLightsNear:(simd_float3)eye;
 - (NSArray<LCFixture *> *)fixturesForKey:(NSInteger)key;
 - (LCSignalCycle)signalCycle:(NSInteger)index;
 - (BOOL)canFlyAt:(simd_float2)point height:(float)height;
@@ -139,6 +141,8 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 - (float)speed:(NSInteger)flow;
 - (float)spacing:(NSInteger)flow;
 - (nullable NSArray<NSNumber *> *)spawns:(NSInteger)flow;
+@property(nonatomic, readonly) BOOL hasGradeTraffic;
+- (nullable NSData *)heights:(NSInteger)flow;
 - (nullable id<HSignal>)crossing:(NSInteger)walk;
 - (LCSignalCycle)cycle:(NSInteger)signal;
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
@@ -155,6 +159,33 @@ float LCUtilitySag(float horizontal);
 simd_float3 LCUtilityPoint(LCUtilityCable cable,float t);
 void LCUtilityDraw(LCMeshBatch *batch,LCUtilityCable cable);
 void LCCityMember(LCMeshBatch *batch, simd_float3 a, simd_float3 b, float half, int slot, BOOL capped);
+// Reuse the native road-glyph atlas on fixed architectural sign panels.
+void LCRoadLabel(LCMeshBatch *batch,simd_float3 center,simd_float3 right,simd_float3 normal,
+                 NSString *line,float width,float height);
+
+// MARK: - Transport structures
+// Deck coordinates are metres on the surveyed straight, level carriageway.
+// Tower fractions (0..1) identify the two main cable saddles along its axis.
+typedef struct {
+    simd_float2 start,end;
+    float deckLevel,width,towerNear,towerFar,foundation;
+} LCSuspensionBridge;
+typedef struct {
+    simd_float2 center,along,right;
+    float halfAlong,halfAcross,bottom,top;
+} LCSuspensionSolid;
+BOOL LCSuspensionValid(LCSuspensionBridge bridge);
+float LCSuspensionHeight(LCSuspensionBridge bridge);
+// Foundation, shaft, overhead arch and anchor bounds keep the road clear.
+void LCSuspensionSolids(LCSuspensionBridge bridge,void (^add)(LCSuspensionSolid));
+// Every piece belongs to exactly one streamed cell; negative key draws all.
+void LCSuspensionDraw(LCMeshBatch *batch,LCSuspensionBridge bridge,NSInteger key,
+                      NSInteger (^ _Nullable keyAt)(simd_float2),BOOL detail);
+// Fascia and service trim only; the survey owns the cut, deck and clearance.
+void LCTunnelPortalDraw(LCMeshBatch *batch,simd_float3 mouth,simd_float2 inward,
+                        float width,float clearance,NSString * _Nullable name);
+void LCTunnelWallDetails(LCMeshBatch *batch,simd_float3 startFloor,simd_float3 endFloor,
+                         simd_float2 startRight,simd_float2 endRight,float width,float clearance,float distance);
 
 @interface LCRoadFace : NSObject
 @property(nonatomic, readonly) simd_float2 target;

@@ -15,6 +15,10 @@ typedef struct {
 BOOL LCTrafficFindConflict(const simd_float2 *a, NSUInteger aCount,
                            const simd_float2 *b, NSUInteger bCount, float distance,
                            float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
+// Ignore projected crossings between physically separated road surfaces.
+BOOL LCTrafficFindConflictAtGrade(const simd_float2 *a, const float * _Nullable ay, NSUInteger aCount,
+                                  const simd_float2 *b, const float * _Nullable by, NSUInteger bCount,
+                                  float distance, float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
 
 // MARK: - City queries
 
@@ -71,6 +75,12 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
 - (nullable NSArray<NSNumber *> *)flowSpawns:(NSInteger)flow;
+// Optional absolute drivable surface elevations, one native float per route point.
+@property(nonatomic, readonly) BOOL hasGradeTraffic;
+- (nullable NSData *)flowHeights:(NSInteger)flow;
+// Cheap surveyed heightfield, not contact mesh generation. Only traffic
+// separation uses this approximation; player contact still uses surface:.
+- (float)trafficGround:(simd_float2)point;
 @required
 @end
 id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);

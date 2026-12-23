@@ -248,6 +248,35 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     }
 }
 
+// Survey geometry is in global metres. Re-centre each landmark cell before
+// attaching a SceneKit distance LOD, so the distance is to the actual
+// bridge rather than the city origin.
+static LCMesh *LCCenteredLandmark(LCMesh *mesh,simd_float3 origin) {
+    NSMutableData *vertices=[mesh.vertices mutableCopy];
+    for (NSUInteger i=0;i<vertices.length;i+=LCMeshStride) {
+        float xyz[3];memcpy(xyz,(const uint8_t *)vertices.bytes+i,sizeof(xyz));
+        for (int j=0;j<3;j++) xyz[j]-=origin[j];
+        memcpy((uint8_t *)vertices.mutableBytes+i,xyz,sizeof(xyz));
+    }
+    return [[LCMesh alloc] initWithVertices:vertices colors:mesh.colors groups:mesh.groups];
+}
+
+static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *palette) {
+    simd_float3 low={INFINITY,INFINITY,INFINITY},high=-low;
+    for (NSUInteger i=0;i<near.vertices.length;i+=LCMeshStride) {
+        float xyz[3];memcpy(xyz,(const uint8_t *)near.vertices.bytes+i,sizeof(xyz));
+        simd_float3 p={xyz[0],xyz[1],xyz[2]};low=simd_min(low,p);high=simd_max(high,p);
+    }
+    simd_float3 origin=(low+high)*.5f;
+    SCNNode *node=LCSceneMeshNode(LCCenteredLandmark(near,origin),palette);
+    node.name=@"CityMap:suspension-bridge";node.simdPosition=origin;
+    if (far) {
+        SCNGeometry *simplified=LCSceneMeshNode(LCCenteredLandmark(far,origin),palette).geometry;
+        node.geometry.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:simplified worldSpaceDistance:100]];
+    }
+    return node;
+}
+
 @implementation LCCityScenery {
     LCCityMap *_city;
     NSArray<LCGarage *> *_garages;
@@ -262,6 +291,10 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     NSMutableArray<LCHousingCell *> *_pending;
     NSOperationQueue *_streetQueue,*_housingQueue;
     SCNNode *_fragments,*_node;
+    NSMutableArray<SCNNode *> *_tunnelLights;
+    SCNMaterial *_streetLampLens;
+    NSArray<SCNMaterial *> *_nightWindows,*_skyReflection;
+    float _streetGlow;
     simd_float3 _lastEye;
     simd_int2 _lastCell;
     BOOL _hasLastEye,_hasLastCell;
@@ -298,6 +331,12 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
     [_vehicleOcclusion bind:materials slots:ground];
     _streetPalette = materials;
+    NSMutableSet *windows=[NSMutableSet set],*glass=[NSMutableSet set];
+    for (NSArray<SCNMaterial *> *palette in @[_streetPalette,_buildingPalette]) for (SCNMaterial *material in palette) {
+        if ([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"nightWindows"]) [windows addObject:material];
+        if ([material.shaderModifiers[SCNShaderModifierEntryPointFragment] containsString:@"skyReflection"]) [glass addObject:material];
+    }
+    _nightWindows=windows.allObjects;_skyReflection=glass.allObjects;
     [self installSignals];
     return self;
 }
@@ -385,8 +424,6 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter",
                       @"parasol",@"lounger",@"loungerRaised",@"picnicTable",@"lifeRing",@"pierLight",
                       @"crate",@"pierBench",@"pierBin",@"launchPier",@"linerPier",@"container",@"gantry"];
-    NSArray *lamps = @[@"lamp",@"lampEnclosed",@"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",
-                       @"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"];
     LCMeshBatch *furniture = [LCMeshBatch new], *shelterGlass = [LCMeshBatch new];
     NSArray<LCFixture *> *fixtures = [[_city fixturesForKey:key] arrayByAddingObjectsFromArray:[_city streetlightsForKey:key]];
     for (LCFixture *fixture in fixtures) {
@@ -408,11 +445,16 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
         if (kind==LCFixtureTree || kind==LCFixturePalm) {
             model = LCStreetTree(_city.roots,fixture.treeModel+(kind==LCFixturePalm ? 3 : 0));
         } else {
-            NSString *name = kind==LCFixtureLamp ? lamps[fixture.lamp] :
+            NSString *lamp=LCStreetLampModel(fixture);
+            NSString *name = lamp ?: (
                 kind==LCFixtureContainer ? [NSString stringWithFormat:@"container%ld",(long)fixture.containerVariant] :
-                kind==LCFixtureDecoration ? fixture.decorationName : names[kind];
+                kind==LCFixtureDecoration ? fixture.decorationName : names[kind]);
             model = _kit[name];
-            if (!model) _kit[name] = model = LCStreetProp(_city.roots,name);
+            if (!model) {
+                model=LCStreetProp(_city.roots,name);
+                if (lamp) [self prepareStreetLamp:model];
+                _kit[name]=model;
+            }
         }
         SCNNode *node = [SCNNode nodeWithGeometry:model];
         node.simdPosition = fixture.position;
@@ -439,6 +481,30 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
         panes.castsShadow=NO;
         [parent addChildNode:panes];
     }
+}
+
+- (void)prepareStreetLamp:(SCNGeometry *)model {
+    NSMutableArray<SCNGeometry *> *levels=[NSMutableArray arrayWithObject:model];
+    for (SCNLevelOfDetail *lod in model.levelsOfDetail) if (lod.geometry) [levels addObject:lod.geometry];
+    for (SCNGeometry *mesh in levels) {
+        NSMutableArray<SCNMaterial *> *materials=[mesh.materials mutableCopy];
+        for (NSUInteger i=0;i<materials.count;i++) if ([materials[i].name isEqualToString:@"lampLens"]) {
+            // Scene-local shared lens, instead of mutating the global HPR
+            // material cache (other review worlds may have another clock).
+            if (!_streetLampLens) {
+                _streetLampLens=[materials[i] copy];_streetLampLens.emission.intensity=_streetGlow;
+            }
+            materials[i]=_streetLampLens;
+        }
+        mesh.materials=materials;
+    }
+}
+
+- (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows {
+    _streetGlow=1.15f*street;
+    _streetLampLens.emission.intensity=_streetGlow;
+    for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
+    for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
 }
 
 - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
@@ -573,6 +639,8 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
                     spans.name = @"CityMap:bridges";
                     [terrain addChildNode:spans];
                 }
+                LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
+                if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
                 [self loadHousing:box parent:terrain eye:eye];
                 [_node addChildNode:terrain];
                 _loaded[box] = terrain;
@@ -617,8 +685,29 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+    [self updateTunnelLights:eye];
     [self updateGlass:(float)time];
     [self updateEye:eye];
     [self updateHousing:eye];
+}
+
+- (void)updateTunnelLights:(simd_float3)eye {
+    NSData *lamps=[_city tunnelLightsNear:eye];
+    NSUInteger count=MIN((NSUInteger)4,lamps.length/sizeof(simd_float3));
+    if (count && !_tunnelLights) _tunnelLights=[NSMutableArray arrayWithCapacity:4];
+    while (_tunnelLights.count<count) {
+        SCNNode *node=[SCNNode node];node.name=@"CityMap:tunnel-light";
+        SCNLight *light=[SCNLight light];light.type=SCNLightTypeOmni;
+        light.color=LCCityPaint(0xffedcf,1);light.castsShadow=NO;
+        light.attenuationStartDistance=1.5f;light.attenuationEndDistance=15.f;
+        light.attenuationFalloffExponent=1.45f;
+        node.light=light;[_node addChildNode:node];[_tunnelLights addObject:node];
+    }
+    const simd_float3 *positions=lamps.bytes;
+    for (NSUInteger i=0;i<_tunnelLights.count;i++) {
+        SCNNode *node=_tunnelLights[i];BOOL active=i<count;
+        node.hidden=!active;node.light.intensity=active?620:0;
+        if (active) node.simdPosition=positions[i];
+    }
 }
 @end

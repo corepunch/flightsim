@@ -29,6 +29,42 @@ The Port Fortune example starts at the parked car on Market Street. Drive east,
 photograph the marked pedestrian (`walker-150`), then return and show the
 picture to `walker-125`. Restart without the override to play just the campaign.
 
+### A cross-city contract: The Ridge Relay
+
+The optional [ridge-relay.js](examples/ridge-relay.js) pack uses Port Fortune's
+actual northern expressway, covered ridge tunnel and Atlantic suspension
+crossing. Collect a spare relay battery at the West Belt marker while stopped
+in any car. It starts a 225-second countdown. Deliver by stopping at the
+Ocean Drive marker. The highway is the natural shortcut, not a required
+sequence of intermediate checkpoints; choose your own route. Missing the
+deadline restores the pickup marker without moving the player or car.
+
+```sh
+games/harbor-district/tools/quests/cook-quests.sh \
+  games/harbor-district/examples/ridge-relay.js /tmp/harbor-ridge-relay.json
+build/HarborDistrict.app/Contents/MacOS/KestrelFrontier \
+  +set cl_harborQuestPack /tmp/harbor-ridge-relay.json
+```
+
+During city development, the authoring command accepts an optional third
+argument, the cooked map directory, to validate against that exact draft
+including its campaign and actor IDs. The stock campaign is unchanged;
+completing the contract returns to its first mission.
+
+The native driving regression uses actual steering, gas, braking and terrain
+contact, not teleportation between markers. On the full Port Fortune
+transport map it drove 2.359 km from pickup to delivery in 160.3 simulation
+seconds without damage (973 m under cover, 443 m elevated), leaving 64.7 s.
+That is a controlled clean run rather than a live-traffic guarantee.
+The test also checks the driving and stop requirements, exact deadline,
+and successful retry in a different car.
+
+```sh
+make -f games/harbor-district/tests/Checks.mk review=TransportDrive \
+  build/HarborChecks/Reviews/TransportDrive/review
+build/HarborChecks/Reviews/TransportDrive/review --quest /tmp/harbor-ridge-relay.json 22
+```
+
 ## Objective vocabulary
 
 Each quest needs a unique `id`, a `title`, and its ordered `steps`. Every step

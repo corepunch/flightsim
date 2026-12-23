@@ -70,6 +70,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
 @implementation LCCityRoutes {
     NSArray<NSDictionary *> *_flowData;
     NSArray<NSData *> *_stations, *_gates;
+    NSArray *_heights;
     NSDictionary<NSNumber *, LCWalkSignal *> *_crossings;
     NSData *_cycles;
 }
@@ -132,6 +133,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
     }
     NSMutableArray *flows = [NSMutableArray array], *walks = [NSMutableArray array], *parked = [NSMutableArray array];
     NSMutableArray<NSMutableData *> *gates = [NSMutableArray array], *stations = [NSMutableArray array];
+    NSMutableArray *heights=[NSMutableArray arrayWithCapacity:_flowData.count];
     NSUInteger totalSpawns=0,withSpawns=0;
     for (NSDictionary *flow in _flowData) {
         if (![flow isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
@@ -142,6 +144,21 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
             LCCityCorrupt(error);
             return nil;
         }
+        id profile=flow[@"heights"];
+        if (profile) {
+            if (![profile isKindOfClass:NSArray.class] || [profile count]!=path.count) { LCCityCorrupt(error); return nil; }
+            NSMutableData *levels=[NSMutableData dataWithLength:path.count*sizeof(float)];
+            float *values=levels.mutableBytes;
+            for (NSUInteger i=0;i<path.count;++i) {
+                float y=JSONFloat(profile[i]);
+                // No vertical steps or impassably steep roadway segments.
+                if (!isfinite(y) || fabsf(y)>1000 || (i && fabsf(y-values[i-1]) > .20f*simd_distance(HVec(path[i]),HVec(path[i-1]))+.025f)) {
+                    LCCityCorrupt(error);return nil;
+                }
+                values[i]=y;
+            }
+            [heights addObject:levels];_hasGradeTraffic=YES;
+        } else [heights addObject:NSNull.null];
         id spawn=flow[@"spawns"];
         if (spawn) {
             if (flows.count>=_throughCount || ![spawn isKindOfClass:NSArray.class] || [spawn count]>300) { LCCityCorrupt(error); return nil; }
@@ -179,6 +196,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
     _parked = parked;
     _gates = gates;
     _stations = stations;
+    _heights = [heights copy];
 
     NSMutableDictionary *crossings = [NSMutableDictionary dictionary];
     NSMutableData *cycles = [NSMutableData data];
@@ -236,6 +254,7 @@ typedef struct { float at; LCSignalCycle cycle; NSInteger stage; } LCRouteGate;
 - (float)speed:(NSInteger)flow { return [_flowData[flow][@"speed"] floatValue]; }
 - (float)spacing:(NSInteger)flow { return [_flowData[flow][@"spacing"] floatValue]; }
 - (NSArray<NSNumber *> *)spawns:(NSInteger)flow { return _flowData[flow][@"spawns"]; }
+- (NSData *)heights:(NSInteger)flow { id result=_heights[flow];return result==NSNull.null ? nil : result; }
 - (id<HSignal>)crossing:(NSInteger)walk { return _crossings[@(walk)]; }
 - (LCSignalCycle)cycle:(NSInteger)signal { return ((const LCSignalCycle *)_cycles.bytes)[signal]; }
 - (NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {

@@ -120,6 +120,13 @@ static void BoardPrint(LCMeshBatch *batch, RoadBoard board, NSString *line, floa
         [batch quad:LCMeshLetters];
     }
 }
+void LCRoadLabel(LCMeshBatch *batch,simd_float3 center,simd_float3 right,simd_float3 normal,
+                 NSString *line,float width,float height) {
+    // BoardPrint's original depth is the road-sign face offset. Compensate
+    // for it so the caller supplies the true desired world-space print plane.
+    RoadBoard board={center-normal*.138f,right,normal};
+    BoardPrint(batch,board,line,0,width,height,1);
+}
 static simd_float2 Radial(float angle, float radius) {
     return (simd_float2){cosf(angle)*radius,2.36f+sinf(angle)*radius};
 }

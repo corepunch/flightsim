@@ -8,9 +8,9 @@ from PIL import Image, ImageFont
 from prop_geometry import LEATHER, VELVET, LABEL, cross, dot, sub
 
 
-def check_chart(batch):
+def check_chart(batch, *, sheet=False):
     """Catch detached panels, flipped folds and accidental single-face islands."""
-    if len(batch)<=2:
+    if len(batch)<=2 and not sheet:
         raise ValueError('A single triangle or quad was detached from its surface')
     links = defaultdict(list)
     winding = None
@@ -86,8 +86,10 @@ def charts(tool, vertices, parts, level):
         if angle>.22 and dot(a,sub(opposite,edge[0])) < -1e-5:
             wa[i] = wb[j] = min(1.,angle*1.6)
     for chart,batch in islands.items():
-        check_chart(batch)
-        yield level,parts[chart] if chart>0 else projected[chart],batch
+        part=parts[chart] if chart>0 else projected[chart]
+        sheet=part[0].partition('_')[2].startswith(('sheet','faceted'))
+        check_chart(batch,sheet=sheet)
+        yield level,part,batch
 
 
 def type_labels(groups,titles,maps,size):

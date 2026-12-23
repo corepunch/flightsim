@@ -3,13 +3,18 @@
 BOOL LCTrafficFindConflict(const simd_float2 *a, NSUInteger aCount,
                            const simd_float2 *b, NSUInteger bCount, float distance,
                            float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict) {
+    return LCTrafficFindConflictAtGrade(a,NULL,aCount,b,NULL,bCount,distance,separationWeight,preferEarlierA,conflict);
+}
+BOOL LCTrafficFindConflictAtGrade(const simd_float2 *a, const float *ay, NSUInteger aCount,
+                                  const simd_float2 *b, const float *by, NSUInteger bCount, float distance,
+                                  float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict) {
     float best = INFINITY;
     float distanceSquared = distance * distance;
     NSUInteger rank = NSUIntegerMax;
     for (NSUInteger j = 0; j < aCount; ++j) {
         for (NSUInteger k = 0; k < bCount; ++k) {
             float separation = simd_distance_squared(a[j], b[k]);
-            if (separation >= distanceSquared) continue;
+            if (separation >= distanceSquared || (ay && by && fabsf(ay[j]-by[k])>2.25f)) continue;
             float score = j + k + separation * separationWeight;
             NSUInteger tie = preferEarlierA ? j : k;
             if (score < best || (score == best && tie < rank)) {

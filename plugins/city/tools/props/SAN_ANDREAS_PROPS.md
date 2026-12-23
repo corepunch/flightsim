@@ -157,3 +157,25 @@ not default budgets for new pieces.
    Sum triangle counts in the DFF geometry headers once per geometry.
    Inspect material texture names for reuse. Keep only the measurements
    and design observations in this guide.
+
+## Public-space activity clusters (#61)
+
+Measured more original PC San Andreas DFFs with the local viewer's reader:
+`od_vbnet` 62 triangles, `od_pat_hut` 40, `od_pat_hutb` 524,
+`dckwrkhut` 152, `parkbench1` 164, `meshfence1_lan` 25,
+`cxreffencemsh` 120, `vgsxrefbballnet` 484, and vehicle `forklift` 1,383.
+The mesh-fence and volleyball reference use very cheap cutout/card meshes;
+Harbor's near/far kits instead model open net ribbons and palisade bars, so
+those particular triangle counts are not directly comparable. The forklift
+is purely parked scenery, with no imported vehicle behavior. A pergola with
+two covered seats is counted as a complete assembly, not compared to a single
+bench.
+
+The native beach/dock/park baseline lacked small, readable activity clusters
+between its existing paths, containers, individual swing sets and fountains.
+Use the [public-space kit](STREET_PROPS.md#public-space-activity-clusters-61)
+to supplement those destinations. GTA IV's Middle Park and Firefly Island
+and GTA V's recreational waterfront reinforce the distinction between
+busy destination pockets and quieter open lawn/sand. We keep recreation and
+work groups tied to actual Harbor pathways, leisure sites and loading yards;
+we do not replicate Rockstar's landmarks, meshes or textures.

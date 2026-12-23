@@ -14,7 +14,52 @@ def signal_nodes(square):
             (t.get('highway')=='traffic_signals' or controlled(t))]
 
 
-def signals(square,flows,walks,obstacles):
+def incoming_groups(lanes,candidates):
+    """Combine itinerary stops that approach on the same physical lane.
+
+    A turn may share a lane with several through trips. Compare real incoming
+    paths at the earlier stop plane, not destination IDs or endpoint headings.
+    Require all members to agree so chained near-neighbours cannot merge two
+    genuinely distinct lanes. Each member keeps its own route station.
+    """
+    rows=[]
+    for i,stop in sorted(candidates):
+        lane=lanes[i]
+        p=np.asarray(lane.interpolate(stop).coords[0])
+        rows.append((i,stop,p,axis(lane,stop)))
+    groups=[]
+    def same(a,b):
+        i,di,p,u=a; j,dj,q,v=b
+        if u@v<.96:return False
+        delta=q-p
+        if abs(delta@right(u))>1.0 or abs(delta@u)>22:return False
+        # Both itineraries must pass the same upstream location in the
+        # same direction before their eventual turns diverge.
+        origin=p if delta@u>=0 else q
+        point=geo.Point(origin)
+        for k,stop in ((i,di),(j,dj)):
+            line=lanes[k]; d=line.project(point)
+            if d<1.5 or abs(d-stop)>24 or line.distance(point)>1.05 or axis(line,d)@u<.95:
+                return False
+        return True
+    for row in rows:
+        cohort=next((group for group in groups if all(same(row,member) for member in group)),None)
+        if cohort is None:groups.append([row])
+        else:cohort.append(row)
+    result=[]
+    for cohort in groups:
+        direction=cohort[0][3]
+        # Never move a stop downstream of its existing route-specific safety
+        # constraint. A single physical plane is projected back to each lane.
+        _,_,origin,u=min(cohort,key=lambda x:float(x[2]@direction))
+        point=geo.Point(origin)
+        stops=[(i,min(stop,lanes[i].project(point)) if len(cohort)>1 else stop)
+               for i,stop,_,_ in cohort]
+        result.append((origin,u,stops))
+    return result
+
+
+def signals(square,flows,walks,obstacles,*,elevation=None):
     # A crossing can be tagged on its node, its footway, or both. Match the
     # actual paint to avoid treating every zebra near a junction as controlled.
     stripes = geo.STRtree([g for g,_ in square.crossings])
@@ -109,18 +154,31 @@ def signals(square,flows,walks,obstacles):
         return stage
 
     lanes = [geo.LineString(flow['points']) for flow in flows]
+    profiles=[]
+    for flow in flows:
+        h=flow.get('heights')
+        p=np.asarray(flow['points'])
+        profiles.append((np.r_[0,np.cumsum(np.linalg.norm(np.diff(p,axis=0),axis=1))],np.asarray(h)) if h is not None else None)
+    def level(i,d):
+        if profiles[i] is not None:
+            marks,ys=profiles[i];return float(np.interp(d,marks,ys))
+        return float(elevation(lanes[i].interpolate(d).coords[0])) if elevation is not None else 0.
+    def is_ground(i,d):
+        return profiles[i] is None or elevation is None or abs(level(i,d)-float(elevation(lanes[i].interpolate(d).coords[0])))<1.3
     entries_by_lane = []
-    for lane in lanes:
+    for i,lane in enumerate(lanes):
         entries = {}
         for j in paint.query(lane,predicate='intersects'):
             cut = lane.intersection(paint.geometries[j])
             d = min(lane.project(geo.Point(p)) for p in geo.get_coordinates(cut))
+            if not is_ground(i,d):continue
             key = group[j]
             entries[key] = min(d,entries.get(key,np.inf))
         for j,(p,u,directed) in enumerate(anchors,len(paint.geometries)):
             if lane.distance(p)>3.6:
                 continue
             d = lane.project(p)
+            if not is_ground(i,d):continue
             alignment = axis(lane,d)@u
             if (alignment if directed else abs(alignment))<.8:
                 continue
@@ -142,6 +200,7 @@ def signals(square,flows,walks,obstacles):
                     continue
                 a,b = entries_by_lane[i],entries_by_lane[j]
                 da,db = lane.project(point),other.project(point)
+                if (profiles[i] is not None or profiles[j] is not None) and abs(level(i,da)-level(j,db))>2.25:continue
                 def separation(k):
                     return max(abs(da-a[k]),abs(db-b[k]))
                 key = min(sorted(a.keys() & b.keys()),key=separation,default=None)
@@ -149,25 +208,26 @@ def signals(square,flows,walks,obstacles):
                     a[key],b[key] = min(a[key],da-5),min(b[key],db-5)
                     conflicts.add((key,i,j))
 
+    # Reserve one physical stop head per incoming channel, then color the
+    # union of the conflict constraints of all itineraries using it.
+    candidates={}
     for i,lane in enumerate(lanes):
         for key,d in sorted(entries_by_lane[i].items(),key=lambda item:item[1]):
-            if d<5 or lane.length-d<3:
-                continue
-            stop = d-1.5
-            u = axis(lane,stop)
-            point = np.array(lane.interpolate(stop).coords[0])
-            base = support(point,u,right(u),13)
+            if d>=5 and lane.length-d>=3:
+                candidates.setdefault(key,[]).append((i,d-1.5))
+    for key,rows in candidates.items():
+        control=junction(key)
+        for point,u,members in incoming_groups(lanes,rows):
+            base=support(point,u,right(u),13)
+            if base is None:base=support(point,u,-right(u),13)
             if base is None:
-                base = support(point,u,-right(u),13)
-            if base is None:
-                # Leaving only part of a junction signalized would give
-                # crossing streams contradictory right-of-way rules.
                 unfitted.add(key)
                 continue
-            control = junction(key)
-            blocked = {s['stage'] for s in control['stops'] if (key,i,s['flow']) in conflicts}
-            stage = approach(control,base,u,blocked)
-            control['stops'].append(dict(flow=i,at=round(stop,3),stage=stage))
+            blocked={s['stage'] for s in control['stops']
+                     if any((key,max(i,s['flow']),min(i,s['flow'])) in conflicts
+                            for i,_ in members)}
+            stage=approach(control,base,u,blocked)
+            control['stops'].extend(dict(flow=i,at=round(d,3),stage=stage) for i,d in members)
 
     # Also serve mapped approaches outside the AI through network. The
     # player can drive side streets, including one-way entries to a junction.
