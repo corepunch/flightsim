@@ -92,13 +92,45 @@ plans and photos, `make check-footprints` for flight terrain and
 `textures/storefront-relief.json` is a render-time companion to the packed
 photo catalogue; replacing a photo requires rechecking its profile, not
 recooking a city map. Every bay has a profile keyed by its photo name.
-Each region is `[uMin, vMin, uMax, vMax, depthMetres]`, in the uncropped
-photo's UV coordinates (V measured upward from the bottom). A positive
-depth cuts a recess; a negative depth raises a real shelf or trim. Keep
-regions disjoint and strictly inside the photo, leaving the measured
-mullions and jambs between them. Don't mark printed text as relief; the
-existing marquee owns physical sign boards. A region inherits the bay
-photo and material for its face and all returns.
+The versioned document identifies the coordinate system and units explicitly.
+The Blue Plate profile (excerpt from the full required 84-photo catalogue):
+
+```json
+{
+  "version": 1,
+  "coordinates": "photo-uv-bottom-left",
+  "depthUnit": "metres",
+  "profiles": {
+    "blueplate": [
+      {"uv": [0.039062, 0.199219, 0.320312, 0.6875], "depth": 0.12},
+      {"uv": [0.330078, 0.199219, 0.560547, 0.6875], "depth": 0.12},
+      {"uv": [0.570312, 0.199219, 0.791016, 0.6875], "depth": 0.12},
+      {"uv": [0.826172, 0.019531, 0.955078, 0.699219], "depth": 0.17},
+      {"uv": [0.027344, 0.164062, 0.810547, 0.195312], "depth": -0.075}
+    ]
+  }
+}
+```
+
+Open the packed photograph and mark each real, rectangular feature in pixel
+coordinates `[left, top, right, bottom]` from the top left. Divide horizontal
+coordinates by image width; convert vertical coordinates with
+`vMin = 1 - bottom/height` and `vMax = 1 - top/height`. Store the resulting
+`[uMin, vMin, uMax, vMax]` from the bottom left of the uncropped photograph.
+Positive depth in metres recesses the region; negative depth raises a real
+shelf or trim. Use absolute depths of 0.03–0.25 m. Leave measured mullions and
+jambs between disjoint regions strictly inside the photo. The existing
+marquee owns physical signs; do not extrude printed lettering independently.
+Each region inherits the bay photo and material for its face and all returns.
+
+The native catalogue validates the version, units, finite numeric values,
+bounds, non-overlap, and exactly one nonempty profile per packed photo before
+copying them into typed immutable buffers. A malformed present document is an
+error, not a partially applied configuration. Omit the entire sidecar only
+for an explicitly flat standalone reference texture override; the packaged
+city assets must include it. Its coordinates are independent of survey-map
+positions and the renderer retains the same photographed material at every
+distance.
 
 Close detail subtracts each region from the wall plate, builds the
 textured depth faces, and adds contact shade at the returns. Raised

@@ -344,36 +344,110 @@ NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     return tiles;
 }
 
-// Key by texture slot so copied corner photos retain the same UV-space relief.
-static NSArray *LCStreetRelief(NSInteger slot) {
-    static NSArray *profiles;
+typedef struct {
+    double u0, v0, u1, v1, depth;
+} LCStreetReliefRegion;
+
+static void LCStreetReliefRequire(BOOL ok, NSString *field) {
+    if (!ok) [NSException raise:NSInvalidArgumentException format:@"Invalid storefront relief: %@", field];
+}
+
+static BOOL LCStreetReliefKeys(id object, NSArray *keys) {
+    return [object isKindOfClass:NSDictionary.class] &&
+        [[NSSet setWithArray:[object allKeys]] isEqualToSet:[NSSet setWithArray:keys]];
+}
+
+static BOOL LCStreetReliefNumber(id value) {
+    return [value isKindOfClass:NSNumber.class] &&
+        CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID() && isfinite([value doubleValue]);
+}
+
+// Load and validate the authored data once. Values are copied into immutable
+// native region buffers indexed by material slot, not interpreted while drawing.
+static NSArray<NSData *> *LCStreetReliefProfiles(void) {
+    static NSArray<NSData *> *profiles;
+    static NSException *failure;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSData *bytes = [NSData dataWithContentsOfURL:LCBuildingTextureFile(@"storefront-relief.json")];
-        NSDictionary *catalog = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
-        NSMutableArray *indexed = [NSMutableArray array];
-        for (NSDictionary *bay in LCArchitectureCatalog()[@"bays"])
-            [indexed addObject:catalog[bay[@"name"]] ?: @[]];
-        profiles = [indexed copy];
+        @try {
+            NSURL *url = LCBuildingTextureFile(@"storefront-relief.json");
+            if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) {
+                // A standalone reference texture directory may omit this extension.
+                profiles = @[];
+                return;
+            }
+            NSData *bytes = [NSData dataWithContentsOfURL:url];
+            id document = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
+            LCStreetReliefRequire(LCStreetReliefKeys(document,@[@"version",@"coordinates",@"depthUnit",@"profiles"]),@"document keys");
+            id version = document[@"version"];
+            LCStreetReliefRequire(LCStreetReliefNumber(version) && [version doubleValue] == 1,@"version");
+            LCStreetReliefRequire([document[@"coordinates"] isEqual:@"photo-uv-bottom-left"],@"coordinates");
+            LCStreetReliefRequire([document[@"depthUnit"] isEqual:@"metres"],@"depthUnit");
+            NSArray *bays = LCArchitectureCatalog()[@"bays"];
+            NSArray *names = [bays valueForKey:@"name"];
+            LCStreetReliefRequire([NSSet setWithArray:names].count == names.count,@"duplicate catalogue photo names");
+            NSDictionary *catalog = document[@"profiles"];
+            LCStreetReliefRequire(LCStreetReliefKeys(catalog,names),@"profiles must match all catalogue photo names");
+            NSMutableArray<NSData *> *indexed = [NSMutableArray arrayWithCapacity:bays.count];
+            for (NSString *name in names) {
+                NSArray *regions = catalog[name];
+                LCStreetReliefRequire([regions isKindOfClass:NSArray.class] && regions.count,name);
+                NSMutableData *regionData = [NSMutableData data];
+                for (NSDictionary *entry in regions) {
+                    NSString *field = [NSString stringWithFormat:@"%@[%lu]",name,
+                        (unsigned long)(regionData.length/sizeof(LCStreetReliefRegion))];
+                    LCStreetReliefRequire(LCStreetReliefKeys(entry,@[@"uv",@"depth"]),[field stringByAppendingString:@" keys"]);
+                    NSArray *uv = entry[@"uv"];
+                    id depth = entry[@"depth"];
+                    LCStreetReliefRequire([uv isKindOfClass:NSArray.class] && uv.count == 4 && LCStreetReliefNumber(depth),[field stringByAppendingString:@" UV or depth type"]);
+                    for (id value in uv) LCStreetReliefRequire(LCStreetReliefNumber(value),[field stringByAppendingString:@" finite numeric UV"]);
+                    double l=[uv[0] doubleValue], b=[uv[1] doubleValue], r=[uv[2] doubleValue], t=[uv[3] doubleValue];
+                    double d=[depth doubleValue];
+                    LCStreetReliefRequire(0 < l && l < r && r < 1 && 0 < b && b < t && t < 1 &&
+                        .03 <= fabs(d) && fabs(d) <= .25,[field stringByAppendingString:@" coordinate or depth bounds"]);
+                    LCStreetReliefRegion region = {l,b,r,t,d};
+                    // Prevent distinct decimal coordinates collapsing at native precision.
+                    LCStreetReliefRequire(0 < (float)l && (float)l < (float)r && (float)r < 1 &&
+                        0 < (float)b && (float)b < (float)t && (float)t < 1,[field stringByAppendingString:@" native coordinate precision"]);
+                    const LCStreetReliefRegion *previous = regionData.bytes;
+                    for (NSUInteger i=0; i<regionData.length/sizeof(*previous); i++) {
+                        LCStreetReliefRegion a = previous[i];
+                        LCStreetReliefRequire(fmin(a.u1,region.u1) <= fmax(a.u0,region.u0) ||
+                            fmin(a.v1,region.v1) <= fmax(a.v0,region.v0),[field stringByAppendingFormat:@" overlaps region %lu",(unsigned long)i]);
+                    }
+                    [regionData appendBytes:&region length:sizeof(region)];
+                }
+                [indexed addObject:[regionData copy]];
+            }
+            profiles = [indexed copy];
+        } @catch (NSException *exception) {
+            failure = exception;
+        }
     });
+    if (failure) @throw failure;
+    return profiles;
+}
+
+static NSData *LCStreetRelief(NSInteger slot) {
+    NSArray<NSData *> *profiles = LCStreetReliefProfiles();
     NSInteger index = slot - LCMeshBayStart();
     return index >= 0 && (NSUInteger)index < profiles.count ? profiles[index] : nil;
 }
 
 static BOOL LCStreetReliefSurface(LCElevation e, LCStreetTile tile) {
-    if (!LCClose(e)) return NO;
-    NSArray *regions = LCStreetRelief(tile.slot);
-    if (!regions.count) return NO;
+    NSData *regions = LCStreetRelief(tile.slot);
+    if (!LCClose(e) || !regions.length) return NO;
     LCPlate *plate = [LCPlate new];
     plate.photo = (LCPlatePhoto){tile.slot, tile.uvOrigin, tile.uvSize};
-    for (NSArray *region in regions) {
-        LCFeatureMark mark = {.u0 = [region[0] floatValue], .v0 = [region[1] floatValue],
-            .u1 = [region[2] floatValue], .v1 = [region[3] floatValue]};
+    const LCStreetReliefRegion *entries = regions.bytes;
+    for (NSUInteger i=0; i<regions.length/sizeof(*entries); ++i) {
+        LCStreetReliefRegion region = entries[i];
+        LCFeatureMark mark = {.u0=region.u0,.v0=region.v0,.u1=region.u1,.v1=region.v1};
         LCFacadeRect box = LCPlateFeatureRect(mark, plate.photo, tile.area);
         // Keep photographed detail in its own tile; never extend through a
         // surveyed entrance or beyond the wall at a corner.
         if (LCFacadeRectWidth(box) < .04f || LCFacadeRectHeight(box) < .04f) continue;
-        [plate insert:box depth:[region[4] floatValue] photo:LCPlateCrop(plate.photo, box, tile.area)
+        [plate insert:box depth:region.depth photo:LCPlateCrop(plate.photo, box, tile.area)
                  lining:NSNotFound area:tile.area];
     }
     LCPlateSurface(e, plate, tile.area, e.shell);
