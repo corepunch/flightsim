@@ -603,8 +603,9 @@ materials bind shared CC0 steel photographs (`photo_corrugated` from the
 facade library and Poly Haven's `metal_plate_02`), with paint multiplication
 and real-world UV scaling in StreetPropRenderer. Neither baked procedural
 paint textures nor external game art are needed for them. The caster/lid
-hardware uses the same worn-metal photo; household bins are styled as painted
-metal. The mesh contains its own vertex visibility bake, as with the other
+hardware uses the same worn-metal photo. The household bin uses that smooth
+photograph for subtle matte shell grain instead of ribbed metal; the source
+is a steel photograph, not a plastic scan. The mesh contains its own vertex visibility bake, as with the other
 Scener props.
 
 The [waste furnishing policy](../city/decorations.py) uses a separate seed and

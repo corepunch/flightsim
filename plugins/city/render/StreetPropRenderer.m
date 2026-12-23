@@ -142,7 +142,7 @@ static SCNGeometry *PortModel(NSArray<NSURL *> *roots,NSString *name) {
 }
 
 static SCNGeometry *WasteModel(NSArray<NSURL *> *roots,NSString *name) {
-    static NSDictionary<NSNumber *,SCNMaterial *> *palette;
+    static NSDictionary<NSNumber *,SCNMaterial *> *palette,*householdPalette;
     static dispatch_once_t once;
     dispatch_once(&once,^{
         // The HPR5 UVs encode 1.25 repeats/m for painted steel and
@@ -157,8 +157,15 @@ static SCNGeometry *WasteModel(NSArray<NSURL *> *roots,NSString *name) {
             @11:PortPhoto(@"photo_corrugated",@"waste-green",0x78bda9,.5f,.5f),
             @14:PortPhoto(@"photo_corrugated",@"waste-blue",0x72aef2,.5f,.5f),
         };
+        // A domestic bin has a smooth moulded shell, not ribbed steel.
+        // Reuse the flat weathered-metal photograph as subtle matte grain;
+        // no new bitmap or UV atlas. The Lambert material remains matte.
+        NSMutableDictionary *household=[palette mutableCopy];
+        household[@11]=PortPhoto(@"metal_plate_02",@"waste-household-green",0x8cffbb,.4f,.4f);
+        householdPalette=[household copy];
     });
-    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],palette);
+    NSDictionary *finishes=[name isEqualToString:@"wheelieBin"] ? householdPalette : palette;
+    NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],finishes);
     SCNGeometry *mesh=models.firstObject;
     if (models.count>1) mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:22]];
     return mesh;
