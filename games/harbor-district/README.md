@@ -27,7 +27,9 @@ with W and steer with A and D. Brake with S and press Return at rest to get out.
 Follow Central south to the elevated trains on Union. Three stations span
 the district. Garage shutters rise as you approach the entrance.
 
-The [district plan](maps/Smena.json) covers one square kilometre.
+The [district plan](maps/Smena.json) covers four square kilometres (2 km × 2 km), including the original core,
+hillside villas, working-class housing, downtown, a working port, beach,
+parks and roads with real turning heads.
 See [street authoring](STREETS.md) to edit the terrain, roads, paths,
 buildings, parks and railway.
 

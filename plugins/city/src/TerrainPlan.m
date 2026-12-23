@@ -89,7 +89,8 @@ BOOL LCTerrainRaised(uint8_t slot) {
 static BOOL TerrainSlot(uint8_t slot) {
     switch (slot) {
         case 0: case 1: case 9: case 10: case 11: case 35: case 36: case 37:
-        case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: case LCMeshLawn: return YES;
+        case 53: case 54: case 56: case 60: case 68: case LCMeshBikeLane: case LCMeshLawn:
+        case LCMeshSand: case LCMeshWater: return YES;
         default: return LCTerrainRaised(slot);
     }
 }
@@ -101,6 +102,9 @@ static float RampRise(CurbRamp ramp, simd_float2 point) {
     return ramp.half <= 1 ? t : t*t*(3-2*t);
 }
 static simd_float3 TerrainPoint(LCTerrainPlan *plan, simd_float2 p, uint8_t slot, const CurbRamp *ramps, NSUInteger count) {
+    // The sea is level, not draped over sampled inland relief. Negative
+    // surfaces cannot support pedestrian/vehicle travel (decks can).
+    if (slot == LCMeshWater) return (simd_float3){p.x,-.06f,p.y};
     float rise = LCTerrainRaised(slot) ? 1 : 0;
     for (NSUInteger i = 0; rise > 0 && i < count; ++i) rise = fminf(rise,RampRise(ramps[i],p));
     return (simd_float3){p.x,[plan relief:p]+0.13f*rise,p.y};
@@ -667,3 +671,32 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
     return [[LCMesh alloc] initWithVertices:mesh.vertices colors:colors groups:mesh.groups];
 }
 @end
+
+// A survey ends at a finite rectangle; the sea should meet the skyline, not
+// stop in mid-water 50 metres from a beach. Continue only genuine wet spans
+// beyond the survey. A corner projects diagonally to seal adjoining sides.
+static simd_float3 Offshore(simd_float3 p,simd_float2 low,simd_float2 high) {
+    return p+(simd_float3){(p.x==high.x)-(p.x==low.x),0,(p.z==high.y)-(p.z==low.y)}*1200.f;
+}
+LCMesh *LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
+    LCMeshBatch *horizon=nil;
+    const float *v=terrain.vertices.bytes;
+    for (LCMeshGroup *g in terrain.groups) {
+        if (g.slot!=LCMeshWater) continue;
+        const uint32_t *indices=g.indices.bytes;
+        for (NSUInteger i=0;i<g.indices.length/sizeof(*indices);i+=3) {
+            for (int j=0;j<3;++j) {
+                const float *a=v+8*indices[i+j], *b=v+8*indices[i+(j+1)%3];
+                if (!((a[0]==b[0] && (a[0]==low.x || a[0]==high.x)) ||
+                      (a[2]==b[2] && (a[2]==low.y || a[2]==high.y)))) continue;
+                if (!horizon) horizon=[LCMeshBatch new];
+                simd_float3 start={a[0],a[1],a[2]},end={b[0],b[1],b[2]};
+                simd_float3 corners[]={end,start,Offshore(start,low,high),Offshore(end,low,high)};
+                for (int k=0;k<4;++k)
+                    [horizon vertex:corners[k] normal:(simd_float3){0,1,0} uv:corners[k].xz light:1];
+                [horizon quad:LCMeshWater];
+            }
+        }
+    }
+    return horizon.mesh;
+}

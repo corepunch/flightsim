@@ -8,10 +8,10 @@ height.
 
 Run `python3 -B ../../plugins/city/tools/props/pack_pier_light.py` from `games/harbor-district`
 to check both Scener prefabs, bake vertex AO, validate bounds and winding
-and write `art/waterfront/pierLight.hprop`. Add `--check` to reproduce
+and write `data/waterfront/pierLight.hprop`. Add `--check` to reproduce
 and compare the resource without writing it.
 
-`StreetPropRenderer.Mesh.pierLight()` uses the street kit's steel, black
+`LCStreetProp(roots,@"pierLight")` uses the street kit's steel, black
 and cream slots (6, 7 and 10). Only the diffuser receives a copy of the
 cream material with warm emission. The five lenses remain visible at
 distance without adding five scene lights. The posts cast geometry shadows.

@@ -9,6 +9,8 @@ from shapely.ops import substring
 
 from city.buildings.facades import DistrictBuildings
 from city.buildings.access import choose_entry
+from city.buildings.houses import house_roof_height
+from city.neighborhoods import site_candidates, home_driveways
 from city.buildings.garages import Bay, garage_bays, authored_service_lanes
 from city.buildings.parcels import fit_lot, parcels, street_edges, street_corner, verify_footprints
 from city.play import play
@@ -17,25 +19,41 @@ from city.streets.fixtures import alley_bins
 from city.streets.network import axis, right
 from city.streets.pavement import path_sidewalks, round_corners, park_plazas, terminal_walks
 from city.streets.wear import StreetSections
-from city.survey import FRAME, LOW, STOREY_HEIGHT, Survey
+from city.survey import DEFAULT_SIZE, FRAME, STOREY_HEIGHT, Survey, lower_corner
 from city.terrain.lighting import ArcadePavement
 from city.terrain.mesh import City, GROUND_CONCRETE, LAWN, ROAD, WALK, write_terrain
 from city.terrain.finishes import WALK_PAVERS, WALK_SLAB
 
 
-def terrain(heights):
+def terrain(heights,size_m=DEFAULT_SIZE):
     """Resample the authored metre grid at 5 m intervals, quantizing only once."""
     h = np.asarray(heights,dtype=float)
     if h.ndim!=2 or min(h.shape)<2 or not np.isfinite(h).all() or abs(h).max()>327:
         raise ValueError('Expected a rectangular height grid in metres')
+    low = lower_corner(size_m)
+    samples = size_m//5+1
     def expand(rows):
-        return np.array([np.interp(np.linspace(0,1,201),np.linspace(0,1,len(r)),r) for r in rows])
-    return City(LOW, np.rint(expand(expand(h).T).T*100).astype('<i2'))
+        return np.array([np.interp(np.linspace(0,1,samples),np.linspace(0,1,len(r)),r) for r in rows])
+    return City(low, np.rint(expand(expand(h).T).T*100).astype('<i2'))
 
 
-def polyline(points):
+def plan_terrain(plan):
+    city = terrain(plan['heights'],plan.get('sizeMeters',DEFAULT_SIZE))
+    # Preserve exact local height samples for an existing neighborhood when
+    # the enclosing authored frame is enlarged. No coordinate rescaling.
+    for patch in plan.get('heightPatches',[]):
+        tile=terrain(patch['heights'],patch['sizeMeters'])
+        low=np.asarray(patch['center'])+tile.low-city.low
+        if np.any(low<0) or np.any(low%5) or np.any(low//5+np.array(tile.field.shape[::-1])>np.array(city.field.shape[::-1])):
+            raise ValueError(f'Height patch out of bounds or off the 5 m grid: {patch}')
+        x,z=(low//5).astype(int); h,w=tile.field.shape
+        city.field[z:z+h,x:x+w]=tile.field
+    return city
+
+
+def polyline(points,*,frame=FRAME):
     line = geo.LineString(points)
-    if not FRAME.covers(line) or not line.is_simple or any(a==b for a,b in zip(points,points[1:])):
+    if not frame.covers(line) or not line.is_simple or any(a==b for a,b in zip(points,points[1:])):
         raise ValueError(f'Invalid polyline {points}')
     return line
 
@@ -46,7 +64,7 @@ def streets(plan,survey):
         name = row['name']
         if not isinstance(name,str) or not name.strip() or name in names:
             raise ValueError(f'Duplicate or empty street name {name}')
-        line = polyline(row['points'])
+        line = polyline(row['points'],frame=survey.frame)
         rule = plan['profiles'][row['profile']]
         width,lanes = rule['width'],rule['lanes']
         half = width/2
@@ -58,6 +76,13 @@ def streets(plan,survey):
         names[name] = line,half,tags
         roads.append(line.buffer(half,cap_style='flat',join_style='mitre'))
         left,rt = rule['sidewalks']
+        bulb = row.get('culdesac',0)
+        if bulb:
+            if not half+1<=bulb<=16 or not min(left,rt):
+                raise ValueError(f'Invalid turning head on {name}')
+            head=geo.Point(line.coords[-1])
+            roads.append(head.buffer(bulb,quad_segs=12))
+            footways.append(head.buffer(bulb+min(left,rt),quad_segs=12))
         for sign,w in ((-1,left),(1,rt)):
             if w==0:
                 continue
@@ -66,17 +91,17 @@ def streets(plan,survey):
             footways.append(line.buffer(sign*(half+w),single_sided=True,join_style='mitre'))
             path = geo.offset_curve(line,sign*(half+w/2))
             survey.ways.append((name,path,dict(highway='footway',footway='sidewalk')))
-    road = geo.union_all(roads).intersection(FRAME)
+    road = geo.union_all(roads).intersection(survey.frame)
     paths = []
     for path in plan.get('paths',[]):
-        line = polyline(path['points'])
+        line = polyline(path['points'],frame=survey.frame)
         if not 1<=path['width']<=12:
             raise ValueError('Invalid path width')
         paths.append(line.buffer(path['width']/2,join_style='bevel'))
         survey.paths.append((line,path['width']))
         survey.ways.append((None,line,dict(highway='footway',footway='sidewalk')))
-    trails = geo.union_all(paths).intersection(FRAME).difference(road)
-    walk = geo.union_all(footways+[trails]).intersection(FRAME).difference(road)
+    trails = geo.union_all(paths).intersection(survey.frame).difference(road)
+    walk = geo.union_all(footways+[trails]).intersection(survey.frame).difference(road)
     # Node every geometric crossing before generating lanes and curb access.
     segments = []
     junctions = {}
@@ -149,14 +174,14 @@ def streets(plan,survey):
     return segments,road,walk,trails,parking,trees,(track,half,metro)
 
 
-def box(bounds):
+def box(bounds,*,frame=FRAME):
     shape = geo.box(*bounds)
-    if bounds!=list(shape.bounds) or not shape.area or not FRAME.covers(shape):
+    if bounds!=list(shape.bounds) or not shape.area or not frame.covers(shape):
         raise ValueError(f'Invalid box {bounds}')
     return shape
 
 
-def frontages(plan,road=None,walk=None,reserved=None):
+def frontages(plan,road=None,walk=None,reserved=None,*,frame=FRAME):
     """Fit the lots in each street row to a directed frontage in local metres."""
     public = road.union(walk) if road is not None else None
     forms = {}
@@ -223,9 +248,9 @@ def frontages(plan,road=None,walk=None,reserved=None):
                     remaining -= width
                     stop = left+width
                 coords = forms[name]*[stop-left,depth]+[left,0]
-                shape = fit_lot(coords,start,basis,public,reserved,front=front,
+                shape = fit_lot(coords,start,basis,public,reserved,frame=frame,front=front,
                                 left=first_side and i==1,right=last_side and i==len(names))
-                if not FRAME.covers(shape):
+                if not frame.covers(shape):
                     raise ValueError(f'Lot outside district: {shape.bounds}')
                 slot = None
                 # Only the opened 1.4 m joint is a slot. An authored gap stays a yard.
@@ -254,14 +279,24 @@ def buildings(plan,survey,streets,road,walk):
     survey.entrance_paths, survey.corner_plazas, survey.corner_treatments = [],[],[]
     survey.addresses = []
     axes = geo.union_all([g for g,_ in streets])
-    parks = [box(bounds) for bounds in plan.get('parks',[])]
+    parks = [box(bounds,frame=survey.frame) for bounds in plan.get('parks',[])]
     survey.cover = [(p,'grass') for p in parks]
-    public = geo.union_all([road,walk,*parks])
+    survey.green_districts = [geo.box(*plan['autoDistricts'][name]['bounds']) for name in plan.get('greenDistricts',[])]
+    surface_kinds={'sand','water','yard'}
+    for surface in plan.get('surfaces',[]):
+        shape=geo.Polygon(surface['points'])
+        if surface['kind'] not in surface_kinds or not shape.is_valid or not survey.frame.covers(shape):
+            raise ValueError(f'Invalid surface: {surface}')
+        if surface['kind']=='water' and shape.intersection(road.union(walk)).area>.01:
+            raise ValueError('Water overlaps public roads or walks')
+        survey.cover.append((shape,surface['kind']))
+    excluded=[p for p,k in survey.cover if k!='grass']
+    public = geo.union_all([road,walk,*parks,*excluded])
     geo.prepare(public)
-    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT):
+    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT,district=None):
         if not isinstance(levels,int) or not 1<=levels<=60:
             raise ValueError('Expected 1 to 60 floors')
-        if use not in ('apartments','office','retail','industrial','hotel'):
+        if use not in ('apartments','office','retail','industrial','hotel','villa','bungalow','cottage','shack'):
             raise ValueError(f'Unknown building use {use}')
         if public.intersects(shape) and public.intersection(shape).area>.001:
             raise ValueError(f'Building crosses a public surface {shape.bounds}')
@@ -273,6 +308,8 @@ def buildings(plan,survey,streets,road,walk):
                 survey.corner_treatments.extend(treatments)
         addresses.append((shape,use,list(garages),preferred if platted else None))
         tags = {'building':use,'building:levels':str(levels),'height':levels*storey}
+        if district is not None:
+            tags['district']=district
         if design.get('addresses'):
             tags['authored_address'] = True
         if platted:
@@ -281,20 +318,20 @@ def buildings(plan,survey,streets,road,walk):
                 raise ValueError(f'Unknown roof {roof}')
             tags['roof:shape'] = roof
             if roof!='flat':
-                tags['roof:height'] = 2.4
+                tags['roof:height'] = house_roof_height(use,shape)
                 tags['height'] += tags['roof:height']
         if use=='industrial':
             survey.landuse.append((shape,use))
         objects.append((shape,tags))
 
     for row in plan.get('buildings',[]):
-        shape = box(row['box'])
+        shape = box(row['box'],frame=survey.frame)
         if 'court' in row:
             court = shape.buffer(-row['court'],join_style='mitre')
             if court.is_empty or not shape.contains_properly(court):
                 raise ValueError('Invalid courtyard inset')
             shape = shape.difference(court)
-        add(shape,row['floors'],row['use'],row.get('garages',[]))
+        add(shape,row['floors'],row['use'],row.get('garages',[]),district=row.get('district'))
         for xy in row.get('garages',[]):
             entry = geo.Point(xy)
             if shape.exterior.distance(entry)>.01:
@@ -303,19 +340,37 @@ def buildings(plan,survey,streets,road,walk):
             survey.ways.append((None,geo.shortest_line(axes,entry),dict(highway='service',width='4')))
     alleys = []
     reserved = geo.union_all([*parks,*(shape for shape,_ in objects)])
-    for shape,use,levels,roof,storey,slot in frontages(plan,road,walk,reserved):
+    for shape,use,levels,roof,storey,slot in frontages(plan,road,walk,reserved,frame=survey.frame):
         add(shape,levels,use,platted=True,roof=roof,storey=storey)
         if slot is not None:
             alleys.append(slot)
+    reserved = geo.union_all([*parks,*excluded,*(shape for shape,_ in objects)])
+    sites,survey.infill_stats = site_candidates(plan,streets,road,walk,reserved,survey.frame)
+    for site in sites:
+        add(site.shape,site.floors,site.use,platted=True,roof=site.roof,storey=site.storey,district=site.district)
+    survey.infill_sites=sites
     # Address selection takes place after every footprint exists. Otherwise a
     # door can face the back of a neighbouring building or a distant road.
     if design.get('addresses'):
         network = geo.union_all([walk,*survey.corner_plazas])
         solids = geo.STRtree([p for p,t in objects])
+        local_networks={}
         for i,(shape,use,garages,preferred) in enumerate(addresses):
             nearby = solids.query(shape,predicate='dwithin',distance=105)
             blocked = geo.union_all([solids.geometries[j] for j in nearby if j!=i])
-            entry = choose_entry(shape,network,blocked,road,garages,preferred=preferred)
+            # Cache exact neighborhood clipping. GEOS rectangular fast clipping
+            # can create invalid rings where a narrow alley touches a cell edge.
+            # The 170 m margin exceeds the 110 m access graph search radius.
+            if survey.size_m>DEFAULT_SIZE:
+                cell=tuple(np.floor(np.asarray(shape.centroid.coords[0])/100).astype(int))
+                if cell not in local_networks:
+                    x,z=np.asarray(cell)*100
+                    bounds=geo.box(x-170,z-170,x+270,z+270)
+                    local_networks[cell]=(network.intersection(bounds),road.intersection(bounds))
+                local_walk,local_road=local_networks[cell]
+            else:
+                local_walk,local_road=network,road
+            entry = choose_entry(shape,local_walk,blocked,local_road,garages,preferred=preferred,frame=survey.frame)
             if entry is None:
                 raise ValueError(f'No clear pedestrian access for {use} at {shape.centroid.wkt}')
             doors.append(entry.point)
@@ -377,7 +432,7 @@ def furnish_paths(survey,road,walk,trails,trees,bays):
                 kind = ('tree','bench','tree','lamp')[(i+(side>0))%4]
                 p = center+out*(width/2+(2.6 if kind=='tree' else 1.5))
                 point = geo.Point(p)
-                if (not FRAME.covers(point) or road.dwithin(point,7.2) or trails.dwithin(point,1.2)
+                if (not survey.frame.covers(point) or road.dwithin(point,7.2) or trails.dwithin(point,1.2)
                         or obstacles.query(point,predicate='dwithin',distance=1.2).size
                         or any(point.dwithin(q,4) for q in occupied)):
                     continue
@@ -386,11 +441,11 @@ def furnish_paths(survey,road,walk,trails,trees,bays):
                         continue
                     trees.append(p.tolist())
                     bed = geo.LineString([p-along*2,p+along*2]).buffer(1.7)
-                    if FRAME.covers(bed) and bed.disjoint(walk) and not obstacles.query(bed,predicate='intersects').size:
+                    if survey.frame.covers(bed) and bed.disjoint(walk) and not obstacles.query(bed,predicate='intersects').size:
                         survey.cover.append((bed,'grass'))
                 else:
                     pad = geo.LineString([center,p+out*.8]).buffer(1.5 if kind=='bench' else .8,cap_style='flat')
-                    if not FRAME.covers(pad) or obstacles.query(pad,predicate='intersects').size:
+                    if not survey.frame.covers(pad) or obstacles.query(pad,predicate='intersects').size:
                         continue
                     pads.append(pad)
                     bearing = str(round(np.degrees(np.arctan2(-out[0],out[1])))%360)
@@ -405,7 +460,7 @@ def furnish_paths(survey,road,walk,trails,trees,bays):
 def plant_lawns(survey,road,walk,trees,bays,seed):
     """Landscape open block interiors, leaving working yards and access paved."""
     blocks = []
-    for block in geo.get_parts(FRAME.difference(road)):
+    for block in geo.get_parts(survey.frame.difference(road)):
         lots = survey.footprints.query(block,predicate='contains')
         if len(lots) and all(survey.tags[i]['building']!='industrial' for i in lots):
             blocks.append(block)
@@ -415,20 +470,24 @@ def plant_lawns(survey,road,walk,trees,bays,seed):
     access = [bay.approach(road).buffer(1) for bay in bays]
     access.extend(geo.shortest_line(p,road).buffer(1.6) for p in survey.doors.geometries
                   if not p.dwithin(walk,2.5))
-    paved = geo.union_all([road,walk,*access])
+    paved = geo.union_all([road,walk,*access,*getattr(survey,'private_driveways',[])])
     # Drop narrow leftover seams. Retain the authored parks and tree beds
     # even when the block has no buildings.
-    open_ground = geo.union_all(blocks).difference(paved).difference(geo.union_all(aprons))
+    open_ground = geo.union_all([*blocks,*getattr(survey,'green_districts',[])]).difference(paved).difference(geo.union_all(aprons))
     lawns = open_ground.buffer(-1.8,join_style='mitre').buffer(1.8,join_style='mitre').intersection(open_ground)
     grass = geo.union_all([lawns,*[p for p,kind in survey.cover if kind=='grass']])
-    grass = grass.difference(paved)
+    grass = grass.difference(paved).difference(geo.union_all([p for p,k in survey.cover if k!='grass']))
+    # Low-density garden lots retain green private yards without making working ports grassy.
+    gardens=geo.union_all([s.parcel for s in getattr(survey,'infill_sites',[]) if s.use in ('villa','bungalow','cottage','shack')])
+    grass=grass.union(gardens.difference(geo.union_all([p for p in survey.footprints.geometries])).difference(paved))
     survey.cover = [(p,kind) for p,kind in survey.cover if kind!='grass']
     survey.cover.append((grass,'grass'))
 
     # Jitter inside a fixed grid so edits to one block leave other trees
     # in place. A 16 m pitch and 4 m jitter keep new trunks at least 8 m apart.
     rng = np.random.default_rng(seed)
-    grid = np.mgrid[LOW[0]+8:-LOW[0]:16,LOW[1]+8:-LOW[1]:16].reshape(2,-1).T
+    low = survey.low
+    grid = np.mgrid[low[0]+8:-low[0]:16,low[1]+8:-low[1]:16].reshape(2,-1).T
     points = grid+rng.uniform(-4,4,grid.shape)
     interior = grass.buffer(-1.5,quad_segs=3)
     geo.prepare(interior)
@@ -466,13 +525,13 @@ def geometry(plan):
     """The one source for full cooking, offline audits and layout diagnostics."""
     if plan['version']!=2:
         raise ValueError('Unsupported district version')
-    survey = Survey()
-    city = terrain(plan['heights'])
+    survey = Survey(plan.get('sizeMeters',DEFAULT_SIZE))
+    city = plan_terrain(plan)
     lines,road,walk,trails,parking,trees,metro = streets(plan,survey)
     volumes = buildings(plan,survey,lines,road,walk)
     survey.terminal_walks = geo.Polygon()
     if plan.get('urbanDesign',{}).get('roads'):
-        survey.terminal_walks = terminal_walks(lines,road,walk,survey.footprints.geometries)
+        survey.terminal_walks = terminal_walks(lines,road,walk,survey.footprints.geometries,frame=survey.frame)
     walk = geo.union_all([walk,*survey.entrance_paths,*survey.corner_plazas,survey.terminal_walks])
     bays = garage_bays(survey,road,walk,volumes)
     if len(bays)!=sum(len(b.get('garages',[])) for b in plan.get('buildings',[])):
@@ -483,8 +542,9 @@ def geometry(plan):
     track,half,_ = metro
     level = geo.union_all([track.buffer(half+5),*[b.footprint(.25,front=-10) for b in bays]])
     z,x = np.nonzero(city.field)
-    if geo.intersects_xy(level.buffer(5),x*5-500,z*5-500).any():
+    if geo.intersects_xy(level.buffer(5),x*5+city.low[0],z*5+city.low[1]).any():
         raise ValueError('Keep metro and garage approaches on the zero-height terrace')
+    survey.private_driveways=home_driveways(survey,road,walk,bays,plan['seed'])
     ramps = driveway_ramps(road,walk,survey)
     road,walk = round_corners(road,walk,ramps)
     trails = trails.difference(road)
@@ -492,11 +552,12 @@ def geometry(plan):
     slabs = path_sidewalks(survey,road,trails,bays)
     # Distinct photo concrete apron across the sidewalk and the sill. The
     # same ramp profile remains the height authority for render and collision.
-    driveway_slabs = geo.union_all([b.approach(road).intersection(walk) for b in bays])
+    driveway_slabs = geo.union_all([*[b.approach(road).intersection(walk) for b in bays],
+                                      *[p.intersection(walk) for p in survey.private_driveways]])
     pads = furnish_paths(survey,road,walk.union(slabs),trails,trees,bays)
     survey.park_plazas = geo.Polygon()
     if plan.get('urbanDesign',{}).get('parks'):
-        survey.park_plazas = park_plazas(survey,[box(bounds) for bounds in plan.get('parks',[])],
+        survey.park_plazas = park_plazas(survey,[box(bounds,frame=survey.frame) for bounds in plan.get('parks',[])],
                                         road,walk.union(slabs),trees,bays)
         pads = pads.union(survey.park_plazas)
         trees = [p for p in trees if not survey.park_plazas.covers(geo.Point(p))]
@@ -506,6 +567,17 @@ def geometry(plan):
     walk = walk.union(slabs)
     grass = plant_lawns(survey,road,walk,trees,bays,plan['seed'])
     patches = [(road,ROAD),(sidewalks,WALK),(trails,WALK_PAVERS),(slabs,WALK_SLAB)]
+    patches.extend((p.difference(walk),GROUND_CONCRETE) for p in survey.private_driveways)
+    from city.waterfront import populate
+    survey.waterfront_props,survey.waterfront_stats=populate(plan,survey,road,walk,bays,trees)
+    # Authored surfaces remain independent from road and sidewalk priorities.
+    if plan.get('surfaces'):
+        from city.terrain.mesh import SAND,WATER
+        from city.terrain.finishes import LOT_ASPHALT
+        kinds={'sand':SAND,'water':WATER,'yard':LOT_ASPHALT}
+        for p,k in survey.cover:
+            if k in kinds:
+                patches.append((p.difference(road.union(walk)),kinds[k]))
     return DistrictGeometry(survey,city,lines,road,walk,volumes,trees,patches,ramps,bays,parking,metro,sections,grass)
 
 
@@ -529,5 +601,5 @@ def cook(path,output):
 
 
 def building_compiler(g,cls=DistrictBuildings):
-    layers = dict(poi=[],landuse=g.survey.landuse,water=[])
+    layers = dict(poi=[],landuse=g.survey.landuse,water=[p for p,k in g.survey.cover if k=='water'])
     return cls(g.city,layers,[(line,t['highway']) for line,t in g.lines],g.survey,g.patches,bays=g.bays)

@@ -6,7 +6,8 @@ import math
 import numpy as np
 import shapely as geo
 
-from city.output import chart, world_props, write_props
+from city.output import chart, world_props, write_props, PIERS
+from city.waterfront import prop_outline, HALF
 from city.streets.fixtures import inventory
 from city.streets.driveways import service_lanes
 from city.streets.markings import zebra
@@ -48,7 +49,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
          district,city,credit,fleet,*,anchors=None):
     anchors = anchors or {}
     solids = [g for g,h,b in buildings if b<2]
-    rail,feet,junction = elevated_line(output,metro,road,walk,solids,bays)
+    rail,feet,junction = elevated_line(output,metro,road,walk,solids,bays,frame=survey.frame)
     crossings = []
     for _,g,t in survey.ways:
         if t.get('footway')=='crossing':
@@ -75,7 +76,7 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
             edges.append(Lane(line if sign>0 else geo.reverse(line),name,offset+sign*shift,
                               min(10,way.speed/3.6) if way.speed else 9,0,way.direction==0 and offset>0))
     flows = through_flows(edges,continuous(road).difference(geo.union_all(solids+feet)),
-                         geo.Polygon(),default_spacing=54)
+                         geo.Polygon(),default_spacing=54,frame=survey.frame)
     if not flows:
         raise ValueError('No verified through routes')
     obstacles = solids+feet
@@ -84,10 +85,33 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                            [p.buffer(1.5) for p in survey.doors.geometries])
     trees = [p for p in trees if not supports.query(geo.Point(p),predicate="dwithin",distance=.75).size]
     obstacles.extend(geo.Point(p).buffer(.35) for p in trees)
+    waterfront = getattr(survey,'waterfront_props',[])
+    for item in waterfront:
+        kind = item.get('kind')
+        point = item.get('point',[])
+        scale = item.get('scale',1)
+        if (kind not in HALF and kind not in PIERS or len(point)!=2 or
+                not np.isfinite([*point,item.get('yaw',float('nan')),scale]).all() or
+                not .5<=scale<=4 or ('deckLevel' in item and not np.isfinite(item['deckLevel'])) or
+                kind in PIERS and (scale!=1 or 'deckLevel' not in item) or
+                kind in ('container','gantry') and (scale!=1 or not 0<=item.get('variant',0)<(8 if kind=='container' else 1))):
+            raise ValueError(f'Invalid waterfront fixture: {item}')
+        if kind in PIERS:
+            w,d = (1.6,11) if kind=='launchPier' else (2,14.5)
+            hull = geo.Polygon([(point[0]+x*math.cos(item['yaw'])+z*math.sin(item['yaw']),
+                                 point[1]-x*math.sin(item['yaw'])+z*math.cos(item['yaw']))
+                                for x,z in ((-w,-d),(w,-d),(w,d),(-w,d))])
+        else:
+            hull = prop_outline(item)
+            # Piers are decks, not full-width obstacles; furniture is solid.
+            obstacles.append(hull)
+        if not survey.frame.covers(hull):
+            raise ValueError(f'Waterfront fixture exceeds city frame: {item}')
     fixtures = list(inventory(square,obstacles,trees=trees,bays=bays))
     obstacles.extend(geo.Point(item['point']).buffer(item['size'][0]/2 if item['kind']=='shelter'
                                                      else .94 if item['kind']=='bench' else .3)
                      for item in fixtures)
+    fixtures.extend(waterfront)
     protected = [geo.LineString(f['points']).buffer(1.3) for f in flows]
     protected.extend(b.footprint(.25,front=-10) for b in bays)
     protected.extend(line.buffer(half) for line,half in service_lanes(survey))
@@ -110,6 +134,6 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
     save('layout.json',dict(city=district,player=start,garages=[b.layout() for b in bays],
                             credit=credit))
-    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover])
+    chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame)
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)

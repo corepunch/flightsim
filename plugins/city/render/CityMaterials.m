@@ -436,7 +436,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     [slots addObjectsFromArray:@[warning,CityTint(cast,0x624935),Lettering(),Lens(0xff4522,3),Lens(0xfff9e5,2),
         LCArchitecturePhoto(@"red_brick_03",YES),street[@"paverWalk"],timber,
         CityTint(cast,0xdbc3a4),CityTint(steel,0x413c39),concrete,street[@"asphaltWalk"],street[@"groundConcrete"],
-        street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"],street[@"lawn"]]];
+        street[@"asphaltLot"],street[@"trail"],street[@"sidewalk"],street[@"lawn"],street[@"sand"],street[@"water"]]];
     // The packed city format reserves material indices through the shelter posters.
     while (slots.count < LCMeshStreetArt) [slots addObject:concrete];
     SCNMaterial *art = LCCityMaterial(0xffffff,NO);
@@ -499,7 +499,9 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         SCNMaterial *material = LCArchitecturePhoto(name,NO);
         material.multiply.contents = warm;
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
-        material.diffuse.contentsTransform = SCNMatrix4MakeScale(.5,.5,1);
+        float tileMeters = [panel[@"finish"] isEqualToString:@"residential"] ? [panel[@"tileMeters"] floatValue] : 2.f;
+        NSCAssert(tileMeters > 0, @"Invalid panel dimensions: %@", name);
+        material.diffuse.contentsTransform = SCNMatrix4MakeScale(1.f/tileMeters,1.f/tileMeters,1);
         panels[name] = material;
         [slots addObject:material];
     }

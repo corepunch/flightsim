@@ -9,10 +9,12 @@
 #define HCheck(...) NSCAssert((__VA_ARGS__), @"Failed: %s", #__VA_ARGS__)
 
 HWorld *HTestWorld(void);
+NSURL *HTestMapDirectory(void);
 HSurvey *HTestSurvey(void);
 LCCityMap *HTestCity(void);
 
 void HCheckDistrict(void);
+void HCheckTerrainFrames(void);
 void HCheckGeometry(void);
 void HCheckBuildings(void);
 void HCheckPlacement(void);

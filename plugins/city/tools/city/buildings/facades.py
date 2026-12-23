@@ -5,6 +5,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 
 from city.buildings.architecture import Style, entrance_layout, street_plan
+from city.buildings.houses import house, sheltered_door
 from city.buildings.premises import Premises, Profile, SurveyBuildings, shop_label, storefront
 from city.survey import STOREY_HEIGHT, Survey
 from city.buildings.roofs import roof, finish
@@ -82,6 +83,9 @@ class DistrictBuildings(SurveyBuildings):
         return result
 
     def style(self,poly,tags,seed):
+        home = house(tags)
+        if home:
+            return home.style,False
         style,_ = super().style(poly,tags,seed)
         profile = self.profile(tags)
         if profile and profile[0]!=Profile.PAINT:
@@ -114,6 +118,11 @@ class DistrictBuildings(SurveyBuildings):
     def entrance(self,plan,tags):
         # Keep the wider entrance to a single public office lobby.
         # Keep the surveyed layout for service, revolving and garage doors.
+        home = house(tags)
+        if home:
+            porch = sheltered_door(plan,home,self.ground,self.survey.footprints,self.solid)
+            self.counts['residential porches'] += bool(porch)
+            return street_plan(plan,self.ground,home=home,porch=porch)
         entry = plan.door_tags.get(plan.entrance,{})
         if (not plan.shop and plan.style in (Style.OFFICE,Style.MODERN) and
                 len(plan.entrances)==1 and plan.width>=6 and not Survey.garage(tags) and
@@ -123,6 +132,9 @@ class DistrictBuildings(SurveyBuildings):
 
     def volume(self,i,poly,h,minimum,y):
         tags,bottom,top = super().volume(i,poly,h,minimum,y)
+        home = house(tags)
+        if home:
+            tags.setdefault('roof:material',home.roof)
         mesh = roof(poly,tags,STOREY_HEIGHT)
         # Building height includes the roof. Never move a surveyed tip upwards
         # or put the eaves below the base of a raised part.
@@ -172,6 +184,17 @@ class DistrictBuildings(SurveyBuildings):
         return not self.survey.footprints.query(clearance, predicate='intersects').size
 
     def side_windows(self,plan,tags,a,b,width):
+        if house(tags):
+            if width>=2.3:
+                return True
+            if width<1.55 or not self.faces_open_street(a,b):
+                return False
+            # A narrow return on the *road* side of a projecting wing can take a
+            # single sash. Test its actual reveal before cutting a concave corner.
+            u=(b-a)/width
+            inside=np.array([-u[1],u[0]])
+            l,r=a+u*.32,b-u*.32
+            return plan.footprint.covers(Polygon([l+inside*.03,r+inside*.03,r+inside*.22,l+inside*.22]))
         if self.profile(tags):
             return width>=2.3
         if width < (3 if plan.style==Style.FACTORY else 1.55):

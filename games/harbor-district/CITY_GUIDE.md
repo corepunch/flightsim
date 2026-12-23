@@ -2,7 +2,7 @@
 
 ## Generate Port Fortune
 
-[maps/Smena.json](maps/Smena.json) is the source for the entire 1 km² district.
+[maps/Smena.json](maps/Smena.json) is the source for the entire 4 km² city.
 Use the [plan format and examples](STREETS.md) to edit it. Coordinates are
 metres east and south of the centre. The generator needs no external map data.
 
@@ -14,6 +14,8 @@ metres east and south of the centre. The generator needs no external map data.
    the streets in each district. The first edge of each form faces the street.
    Check the corners of deep lots at bends and leave room for parks and paths.
    Keep the seed and row endpoints stable to reproduce widths and floor counts.
+   Use `autoDistricts` for lower-density residential, commercial and industrial
+   edge districts; reserve parks, beaches, ocean and working yards before infill.
 3. Run the [small geometry fixtures](../../plugins/city/tests/check-survey-square.py) before a full
    build. From the repository root, use the same Python environment as the cook.
 
@@ -102,14 +104,16 @@ uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/pytho
 ```
 
 `audit.json` contains counts and each compiled building's actual serialized
-door records, storeys, street-facing secondary walls and roof triangles. It
+door records, storeys, street-facing secondary walls and roof triangles. Counts are grouped by building
+use and district, along with connected road components, residential driveways,
+coastal surfaces and actual waterfront prop placements. It
 also identifies garage ramp matches and reports disconnected entrances.
 `layout.geojson` is a local-metre map with roads, sidewalks, parks, buildings,
 entrances, driveway clearance, street furniture and crossing types. It is not
 longitude/latitude. Compare successive output folders rather than saving
 large diagnostics or screenshots in Git.
 
-Run `games/harbor-district/tests/check.sh urban` for the two pinned Python
+Run `games/harbor-district/tests/check.sh urban` for the three pinned Python
 geometry suites before recooking. It is also included in the full `check` target.
 The native `tests/check.sh buildings district simulation playthrough` groups
 inspect rendered door and top-window coverage, collision, routing and the

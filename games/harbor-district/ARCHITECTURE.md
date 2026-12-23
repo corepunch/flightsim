@@ -288,7 +288,7 @@ For mesh edits run `games/harbor-district/tests/check.sh buildings` from the roo
 
 ## City data and rendering
 
-[Smena.json](maps/Smena.json) defines Port Fortune and its eight neighbourhoods.
+[Smena.json](maps/Smena.json) defines Port Fortune, with a retained authored core and seeded outer neighbourhoods.
 The [plan format](STREETS.md) documents the coordinate frame and dimensions.
 [prepare_cities.prepare](../../plugins/city/tools/prepare_cities.py) checks source and output
 digests before running [cook.py](../../plugins/city/tools/cook.py). Generation writes a staging

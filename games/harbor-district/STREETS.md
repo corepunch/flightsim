@@ -1,8 +1,8 @@
 # Port Fortune
 
-[maps/Smena.json](maps/Smena.json) is the editable source for one square kilometre.
+[maps/Smena.json](maps/Smena.json) is the editable source for a 2 × 2 km city (4 km²).
 The origin is the centre. Points are `[x,z]` in metres, with east and south
-positive. Both axes run from −500 to 500. A box is `[west,north,east,south]`.
+positive. Both axes run from −1000 to 1000 (`sizeMeters: 2000`); the default for older plans is 1000 m. A box is `[west,north,east,south]`.
 
 ## Terrain
 
@@ -11,6 +11,9 @@ In `heights`, each row runs west to east and the first row
 is the north edge. Give at least two rows and two columns of heights in metres.
 The rectangular grid spans the full district. [terrain](../../plugins/city/tools/city/district.py)
 interpolates it to a 5 m grid and stores centimetres. Roads follow that surface.
+`heightPatches` optionally overlays an exact local centred grid on the same
+5 m lattice; Port Fortune uses it to retain the original one-kilometre terrain
+without stretching mission coordinates.
 Sidewalks and paths rise 13 cm with lowered kerbs at crossings and driveways.
 The street profile sets the sidewalk width. Projecting curb corners use a
 2.4 m radius where space permits. The curve tightens before a nearby
@@ -31,6 +34,9 @@ following the points. Zero omits that side. Curb parking is optional.
 
 Append a named centreline to `roads`. A bend only needs another point.
 Crossings split the graph automatically. Avoid coincident road segments.
+A `culdesac` radius at the final point adds a genuine paved turning head
+and a continuous sidewalk ring; the radius is in metres. Major arteries
+terminate at the map edge for through traffic; courts do not.
 Through traffic needs a continuous street between map edges. At least one
 profile in use needs enough curb parking for the player's car.
 
@@ -104,6 +110,40 @@ Overlaps with other buildings, roads, walks or parks fail preparation.
 | Motor Row | Low workshops with open yards and service lanes |
 | Ironworks | Long factory halls with ridged roofs along the freight spur |
 | Southport | Tall single-storey sheds, wide loading gaps and a dead-end dock road |
+
+### Seeded neighborhood infill
+
+`autoDistricts` defines a named rectangular zone, a weighted mix of building
+uses, and the street names that may generate building frontages inside it.
+The reusable [neighborhood generator](../../plugins/city/tools/city/neighborhoods.py)
+selects widths, depths, setbacks, side yards, footprint variants, roof
+profiles and floor counts by use. It fits candidates against real road and
+sidewalk geometry, excludes the parks and special surfaces, reserves a
+pedestrian approach and avoids other lots. Explicit lots and core street rows
+retain priority. Rejected candidates are recorded in the urban audit.
+
+```json
+{"bounds":[-780,-985,830,-505],"mix":{"villa":7,"bungalow":3,"cottage":1},"streets":["West Ridge","Hill Crescent","Summit"]}
+```
+
+Beverly Ridge uses detached villas with yard setbacks, Mill Courts uses
+compact cottages and plain shacks near turning heads, Ocean Downtown uses
+higher mixed downtown blocks, and the south uses freight sheds and yards.
+`greenDistricts` identifies areas where open block land is planted instead of
+paved. Homes with sufficient front setback get real private driveway aprons
+and the same lowered curb geometry as business garages.
+
+### Waterfront
+
+`surfaces` describes simple authored polygons with `kind` of `sand`, `water`
+or `yard`. The coast is physical, not a painted radar image: sea blocks
+walking and driving; piers use actual deck triangles for collision. A
+`waterfront` plan describes beach furniture clusters, picnic and lifeguard
+points, cargo yards, and piers with position, yaw and deck level. The
+[waterfront generator](../../plugins/city/tools/city/waterfront.py) rejects
+furniture that intersects a road, walkway, building, tree or water, and
+keeps the dock boarding paths clear. Land-side deck endpoints must touch a
+walk; sea endpoints must be over water.
 
 ## Elevated rail
 

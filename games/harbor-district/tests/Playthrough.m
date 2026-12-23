@@ -244,7 +244,7 @@ static BOOL Arrival(HMissionLog *log, simd_float2 point, BOOL driving, float spe
 }
 
 static HWorld *FreeRoam(void) {
-    HWorld *world = [[HWorld alloc] initWithDirectory:nil content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:nil];
+    HWorld *world = [[HWorld alloc] initWithDirectory:HTestMapDirectory() content:[@"[]" dataUsingEncoding:NSUTF8StringEncoding] error:nil];
     HCheck(world && !world.missions.mission);
     return world;
 }
@@ -396,7 +396,7 @@ static void CheckSecondEdition(HWorld *world, HCar *car, HCar *cayo) {
     NSData *missingChoice = [NSJSONSerialization dataWithJSONObject:@[rows.lastObject] options:0 error:nil];
     HCheck(!HDecodeMissions(missingChoice,[NSSet set],[NSSet set],NO,nil));
     NSData *data = [NSJSONSerialization dataWithJSONObject:rows options:0 error:nil];
-    HWorld *unionRun = [[HWorld alloc] initWithDirectory:nil content:data error:nil];
+    HWorld *unionRun = [[HWorld alloc] initWithDirectory:HTestMapDirectory() content:data error:nil];
     unionRun.cars = @[car];
     CheckEdition(unionRun,car,YES);
     puts("PASS: interviews, returns car, handoff photo, both presses and all delivery orders.");

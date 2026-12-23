@@ -43,13 +43,13 @@ def street_edges(streets):
                 yield line,t
 
 
-def through_routes(edges):
+def through_routes(edges,frame):
     """Find continuous trips between map edges. Shared vertices are the only turns."""
     links = defaultdict(list)
     for i,edge in enumerate(edges):
         links[edge.line.coords[0]].append(i)
     for start in sorted(links):
-        if FRAME.boundary.distance(geo.Point(start))>.01:
+        if frame.boundary.distance(geo.Point(start))>.01:
             continue
         seen = set()
         queue = [(0,[i]) for i in links[start]]
@@ -61,7 +61,7 @@ def through_routes(edges):
             seen.add(i)
             current = edges[i]
             end = current.line.coords[-1]
-            if FRAME.boundary.distance(geo.Point(end))<.01:
+            if frame.boundary.distance(geo.Point(end))<.01:
                 if geo.Point(start).distance(geo.Point(end))>230:
                     yield path
                 continue
@@ -77,7 +77,7 @@ def through_routes(edges):
                 heapq.heappush(queue,(cost+dest.line.length+penalty,path+[j]))
 
 
-def track(path,clear,preferred,boundary):
+def track(path,clear,preferred,boundary,frame):
     # At islands and junctions the street axis can cross a curb. Sample legal
     # positions on the same side of the axis, then check the whole smoothed line.
     rows = []
@@ -115,7 +115,7 @@ def track(path,clear,preferred,boundary):
             shift = geo.get_coordinates(geo.shortest_line(q,target))[1::2]-pts[outside]
             pts[outside] += shift*.72
     line = geo.LineString(pts)
-    if not line.is_simple or max(FRAME.boundary.distance(geo.Point(q)) for q in (pts[0],pts[-1]))>10:
+    if not line.is_simple or max(frame.boundary.distance(geo.Point(q)) for q in (pts[0],pts[-1]))>10:
         return
     line = substring(line,2,line.length-2).simplify(.05)
     if clear.covers(line):
@@ -128,34 +128,41 @@ def continuous(surface):
     return surface.buffer(.001,quad_segs=1).buffer(-.001,quad_segs=1)
 
 
-def through_flows(edges,surface,dedicated,*,default_spacing=78):
+def through_flows(edges,surface,dedicated,*,default_spacing=78,frame=FRAME):
     clear = surface.buffer(-1.06,quad_segs=3)
     preferred = surface.buffer(-1.30,quad_segs=3)
     geo.prepare(preferred)
     boundary = geo.STRtree([geo.LineString([a,b]) for ring in geo.get_rings(geo.get_parts(preferred))
                             for a,b in zip(ring.coords,ring.coords[1:])])
     geo.prepare(clear)
-    paths = sorted(through_routes(edges),key=lambda path:
+    def fit(path):
+        journey = [edges[i] for i in path]
+        line = track(journey,clear,preferred,boundary,frame)
+        if line is None: return
+        # A cycle track may cross the carriageway, never follow it as a car lane.
+        if any(g.length>5 for g in geo.get_parts(line.intersection(dedicated))): return
+        speed = min(e.speed for e in journey)
+        hourly = max(e.hourly for e in journey)
+        spacing = max(54,3600*speed/hourly) if hourly else default_spacing
+        print('Flow',round(line.length),list(dict.fromkeys(e.name for e in journey)))
+        points = geo.get_coordinates(geo.segmentize(line,5)).round(3)
+        return dict(points=points.tolist(),speed=speed,spacing=spacing)
+
+    if frame.bounds[2]-frame.bounds[0]>1000:
+        from itertools import chain
+        from city.traffic.region import via_streets, coverage_routes
+        return coverage_routes(edges,chain(through_routes(edges,frame),via_streets(edges,frame)),fit)
+    paths = sorted(through_routes(edges,frame),key=lambda path:
                    (len(set(edges[i].name for i in path)),-sum(edges[i].line.length for i in path)))
     used = set()
     routes = []
     for path in paths:
         if path[0] in used or sum(edges[i].line.length for i in path if i in used)>65:
             continue
-        journey = [edges[i] for i in path]
-        line = track(journey,clear,preferred,boundary)
-        if line is None:
-            continue
-        # A cycle track may cross the carriageway, never follow it as a car lane.
-        if any(g.length>5 for g in geo.get_parts(line.intersection(dedicated))):
-            continue
+        row=fit(path)
+        if row is None: continue
         used.update(path)
-        speed = min(e.speed for e in journey)
-        hourly = max(e.hourly for e in journey)
-        spacing = max(54,3600*speed/hourly) if hourly else default_spacing
-        print('Flow',round(line.length),list(dict.fromkeys(e.name for e in journey)))
-        points = geo.get_coordinates(geo.segmentize(line,5)).round(3)
-        routes.append(dict(points=points.tolist(),speed=speed,spacing=spacing))
+        routes.append(row)
     return routes
 
 

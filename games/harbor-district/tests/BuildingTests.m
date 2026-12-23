@@ -1283,10 +1283,14 @@ void HCheckBuildings(void) {
     HCheck(boards == shops && thin && thin < boards && corners);
     printf("PASS: %lu shop marquees, %lu slim boards, %lu joined corners.\n",
            (unsigned long)boards, (unsigned long)thin, (unsigned long)corners);
-    for (NSNumber *key in @[@44,@55,@56]) {
-        HCheck([map terrainMesh:key.integerValue detail:NO error:NULL] != nil);
+    const simd_float2 centerBlocks[]={{-50,-50},{50,50},{150,50}};
+    for (NSUInteger i=0;i<sizeof(centerBlocks)/sizeof(*centerBlocks);i++) {
+        // Original urban centre, independent of the survey grid's extent.
+        simd_int2 cell=[map cell:centerBlocks[i]];
+        NSInteger key=LCSurveyGridKey(map.grid,cell.x,cell.y);
+        HCheck([map terrainMesh:key detail:NO error:NULL] != nil);
         NSMutableArray<LCRegionalBuilding *> *plans = [NSMutableArray array];
-        for (LCRegionalBuilding *plan in [map.architecture plansForKey:key.integerValue error:NULL]) {
+        for (LCRegionalBuilding *plan in [map.architecture plansForKey:key error:NULL]) {
             if (plan.open) continue;
             HCheck(plan.roof.length > 0 && plan.roof.length % (3*sizeof(uint16_t)) == 0);
             [plans addObject:plan];

@@ -5,7 +5,6 @@ import random
 import numpy as np
 import shapely as geo
 
-from city.survey import FRAME
 from city.streets.network import axis, rectangle, right
 from city.survey import number
 
@@ -22,7 +21,7 @@ def parking(square,obstacles,fleet):
     cars = []
     bodies = {}
     for g,t in sorted(square.parking,key=lambda pair:pair[0].bounds):
-        if g.geom_type!='Polygon' or not FRAME.contains_properly(g):
+        if g.geom_type!='Polygon' or not square.survey.frame.contains_properly(g):
             continue
         corners = geo.get_coordinates(g.minimum_rotated_rectangle)
         edges = np.diff(corners,axis=0)

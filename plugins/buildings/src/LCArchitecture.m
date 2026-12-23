@@ -149,6 +149,7 @@ static NSInteger LCPanelSlot(LCRegionalBuilding *plan) {
 }
 
 NSInteger LCBlindWallSlot(LCRegionalBuilding *plan) {
+    if (LCDetachedUse(plan.use)) return LCHouseWallSlot(plan);
     switch (plan.facade.profile) {
         case LCBuildingFacadeMetal: return LCPanelSlot(plan);
         case LCBuildingFacadeMasonry: return LCMeshBrick;

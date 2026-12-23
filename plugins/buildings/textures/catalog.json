@@ -158,7 +158,9 @@
     {"name": "photo_concrete", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
     {"name": "photo_stucco", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
     {"name": "photo_stone", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "mineral", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
-    {"name": "photo_corrugated", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal", "role": "ind-side", "rows": 1, "tileMeters": 3.2, "features": []}
+    {"name": "photo_corrugated", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "metal", "role": "ind-side", "rows": 1, "tileMeters": 3.2, "features": []},
+    {"name": "villa-roof", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 2.5},
+    {"name": "bungalow-siding", "size": [256, 256], "quality": 96, "kind": "panel", "finish": "residential", "tileMeters": 1.57}
   ],
   "shared": [
     {"name": "concrete_floor_02", "size": [512, 512], "quality": 90, "loadedSize": [256, 256]},

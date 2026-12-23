@@ -272,7 +272,7 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
     _vehicleOcclusion = [LCVehicleOcclusion new];
     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil)] mutableCopy];
-    for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshLawn;++slot) [ground addObject:@(slot)];
+    for (NSInteger slot=LCMeshPaverWalk;slot<=LCMeshSand;++slot) [ground addObject:@(slot)];
     [_vehicleOcclusion bind:materials slots:ground];
     _streetPalette = materials;
     [self installSignals];
@@ -359,7 +359,9 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
 }
 
 - (void)fixtures:(NSInteger)key parent:(SCNNode *)parent {
-    NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter"];
+    NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter",
+                      @"parasol",@"lounger",@"loungerRaised",@"picnicTable",@"lifeRing",@"pierLight",
+                      @"crate",@"pierBench",@"pierBin",@"launchPier",@"linerPier",@"container",@"gantry"];
     NSArray *lamps = @[@"lamp",@"lampEnclosed",@"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",
                        @"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"];
     LCMeshBatch *furniture = [LCMeshBatch new];
@@ -383,7 +385,8 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
         if (kind==LCFixtureTree || kind==LCFixturePalm) {
             model = LCStreetTree(_city.roots,fixture.treeModel+(kind==LCFixturePalm ? 3 : 0));
         } else {
-            NSString *name = kind==LCFixtureLamp ? lamps[fixture.lamp] : names[kind];
+            NSString *name = kind==LCFixtureLamp ? lamps[fixture.lamp] :
+                kind==LCFixtureContainer ? [NSString stringWithFormat:@"container%ld",(long)fixture.containerVariant] : names[kind];
             model = _kit[name];
             if (!model) _kit[name] = model = LCStreetProp(_city.roots,name);
         }
@@ -515,6 +518,14 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
                 NSAssert(base,@"Missing ground geometry for cell %@",box);
                 terrain = LCSceneMeshNode(base,_streetPalette);
                 terrain.name = @"CityMap:terrain";
+                if (x==0 || z==0 || x+1==grid.columns || z+1==grid.rows) {
+                    LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
+                    if (horizon) {
+                        SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
+                        sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
+                        [terrain addChildNode:sea];
+                    }
+                }
                 terrain.castsShadow = NO;
                 LCMesh *bridges = [_city bridgeGeometry:key];
                 if (bridges) {

@@ -10,6 +10,7 @@ from shapely.geometry.polygon import orient
 from city.buildings.architecture import Style, Elevation, bay_count, entrance_layout, regular_run, street_plan
 from city.buildings.doors import Door
 from city.buildings.garages import Bay, open_walls
+from city.buildings.houses import house
 from city.buildings.recess import Recess
 from city.buildings.roofs import roof
 from city.survey import BRIDGE_CLEARANCE, STOREY_HEIGHT, Survey, number
@@ -367,6 +368,7 @@ class BuildingCompiler:
         floors = round(levels or h/(5.8 if style==Style.FACTORY else STOREY_HEIGHT))
         floors = min(max(1,floors),max(1,int((top-y)/2.69)))
         plan = Elevation(a.astype(float),u,width,bottom,y,top,floors,style,seed,shop,entries,0,poly)
+        plan.domestic = bool(house(tags))
         plan.door_tags = matched[index]
         plan.side_tags = matched
         plan.side_entrances = {j:doors for _,j,_,_,_,doors in candidates if j!=index and doors}
@@ -649,7 +651,10 @@ class BuildingCompiler:
         if use==ENCLOSED and not solid_kind:
             part = tags.get('building:part')
             kind = part if part and part!='yes' else tags.get('building:use') or tags.get('building')
-            if kind in ('apartments','condominium','residential'):
+            home = house(tags)
+            if home:
+                use = home.code
+            elif kind in ('apartments','condominium','residential'):
                 use = APARTMENTS
         data.extend(struct.pack('<fffIBBBBHH',bottom,top,street,seed,
                                 style,floors,plan.upkeep if plan else 0,
@@ -669,6 +674,7 @@ class BuildingCompiler:
         if at_grade:
             self.roofs.append((poly,top+rise))
 
+        domestic = bool(house(tags)) and use == house(tags).code
         def wall(a,b,base,crest,kind):
             u,v = (b-a)/np.linalg.norm(b-a)
             data.extend(struct.pack('<6fB',*a,*b,base,crest,kind))
@@ -676,6 +682,10 @@ class BuildingCompiler:
                 self.roof_checks.append((key,len(data)-1,a,b,base,crest))
             self.shades.append((key,len(data)))
             data.extend(bytes(4))
+            if domestic:
+                # Signed terrain elevations at the ends of the wall. Keep the
+                # regular floor grid while fitting ground-floor openings on hills.
+                data.extend(struct.pack('<ff',*self.city.elevation(np.array([a,b]))))
             for x,z,y in ((*a,base),(*b,base),(*a,crest),(*b,crest)):
                 self.probes.append((x,y,z,v,0,-u))
         for a,b,base,crest in solid:

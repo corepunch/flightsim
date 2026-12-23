@@ -559,6 +559,8 @@ enum {
     LCMeshNaturalWalk = 69,
     LCMeshVerge = 70,
     LCMeshLawn = 71,
+    LCMeshSand = 72,
+    LCMeshWater = 73,
     LCMeshStreetArt = 75,
     LCMeshShelterPoster = 81,
     LCMeshDeckLight = 82,
@@ -597,14 +599,17 @@ enum {
 
 typedef NS_ENUM(NSInteger, LCBuildingUse) {
     LCBuildingUseEnclosed, LCBuildingUseRetail, LCBuildingUseShelter, LCBuildingUseFuel,
-    LCBuildingUseGarage, LCBuildingUseHotel = 6, LCBuildingUseSkybridge, LCBuildingUseApartments
+    LCBuildingUseGarage, LCBuildingUseHotel = 6, LCBuildingUseSkybridge, LCBuildingUseApartments,
+    LCBuildingUseVilla, LCBuildingUseBungalow, LCBuildingUseCottage, LCBuildingUseShack
 };
 
 // Survey code 5 is reserved and must be rejected before casting to the enum.
 static inline BOOL LCBuildingUseValid(NSInteger code) {
     return (code >= LCBuildingUseEnclosed && code <= LCBuildingUseGarage) ||
-           (code >= LCBuildingUseHotel && code <= LCBuildingUseApartments);
+           (code >= LCBuildingUseHotel && code <= LCBuildingUseShack);
 }
+
+static inline BOOL LCDetachedUse(LCBuildingUse use) { return use >= LCBuildingUseVilla && use <= LCBuildingUseShack; }
 
 typedef NS_ENUM(NSInteger, LCBuildingStyle) {
     LCBuildingStyleTenement, LCBuildingStyleStucco, LCBuildingStyleOffice, LCBuildingStyleFactory,
@@ -656,7 +661,14 @@ enum {
 @property(nonatomic, readonly) NSInteger layout;
 @end
 
+typedef struct {
+    float left, right, depth, soffit, post, rise;
+    unsigned count;
+    vector_float2 supports[4]; // x along frontage, actual terrain elevation
+} LCHousePorch;
+
 @interface LCBuildingFront : NSObject
+@property(nonatomic, readonly) LCHousePorch porch;
 @property(nonatomic, readonly) vector_float2 core;
 @property(nonatomic, readonly) float lintel;
 @property(nonatomic, readonly) LCBuildingRecess recess;
@@ -672,7 +684,7 @@ enum {
 @end
 
 @interface LCBuildingWall : NSObject
-@property(nonatomic, readonly) vector_float2 start, along;
+@property(nonatomic, readonly) vector_float2 start, along, groundAtEnds;
 @property(nonatomic, readonly) float width, base, top;
 @property(nonatomic, readonly, nullable) NSNumber *facingRoof;
 @property(nonatomic, readonly) vector_float4 light;
@@ -868,11 +880,17 @@ void LCPost(LCElevation e, float l, float r, float b, float t, float z, float en
 void LCGroundFront(LCElevation e);
 NSInteger LCBlindWallSlot(LCRegionalBuilding *plan);
 vector_float2 LCFacadeOrigin(LCRegionalBuilding *plan, NSInteger facade);
+void LCHouseFlue(LCElevation e);
 void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan);
+void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail);
 void LCRoofFittings(LCElevation e, LCBuildingRoof *roof, LCBuildingFront *front);
 void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);
 void LCPlateMarquee(LCElevation e, LCPlateSign sign);
+NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan);
+NSInteger LCHouseWallSlot(LCRegionalBuilding *plan);
+void LCHouseElevation(LCElevation e);
+BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay);
 void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,

@@ -1,6 +1,36 @@
 #import "Checks.h"
 
 
+@interface HWorld (TrafficLifecycleTest)
+- (void)advanceTraffic;
+@end
+
+// A through vehicle may return only via its real entry gate, never across
+// the map in view of the player. A blocked entry remains queued under the
+// same identifier rather than adding another car on every update.
+static void CheckPortalReentry(void) {
+    HWorld *world=HTestWorld();
+    HCar *car=nil;
+    for (HCar *c in world.cars) if (c.flow) { car=c; break; }
+    HCheck(car && car.patrol.route.count>2);
+    world.cars=@[car];
+    simd_float2 spawn=world.player.position, entry=HVec(car.patrol.route.firstObject);
+    world.player.position=entry;
+    car.patrol.next=car.patrol.route.count-1;
+    car.position=HVec(car.patrol.route.lastObject);
+    [world advanceTraffic];
+    HCheck(world.cars.count==0);
+    [world advanceTraffic];
+    HCheck(world.cars.count==0);
+    world.player.position=spawn;
+    HCheck(simd_distance(entry,spawn)>14);
+    [world advanceTraffic];
+    HCheck(world.cars.count==1 && [world.cars[0].identifier isEqual:car.identifier]);
+    HCheck(simd_distance(world.cars[0].position,entry)<.01f);
+    [world advanceTraffic];
+    HCheck(world.cars.count==1);
+}
+
 static HCar *TrafficCar(NSString *identifier, simd_float2 position, float yaw,
                         NSInteger style, HCarModel *model) {
     return [[HCar alloc] initWithID:identifier position:position yaw:yaw style:style model:model];
@@ -94,6 +124,21 @@ void HCheckTraffic(int shard, int count) {
         HCheck([world.city contains:car.position margin:0]);
     }
     HCheck(moving > 0);
+    if (shard==0) {
+        CheckPortalReentry();
+        if (world.city.high.x-world.city.low.x>1000) {
+            NSUInteger maximum=0;
+            for (NSInteger i=0;i<world.city.flowCount;++i) {
+                NSArray *points=[world.city flowPoints:i];
+                double length=0;
+                for (NSUInteger j=1;j<points.count;++j) length+=simd_distance(HVec(points[j]),HVec(points[j-1]));
+                maximum+=(NSUInteger)ceil(length/[world.city flowSpacing:i]);
+            }
+            HCheck(maximum<=256 && moving<=maximum); // multi-district through-car budget
+            printf("PASS: %d regional cars across %ld through-routes, bounded by %lu; blocked portal waits and re-enters once.\n",
+                   moving,(long)world.city.flowCount,(unsigned long)maximum);
+        }
+    }
     const float dt = 1.f/30;
     HCarPhysics *physics = [HCarPhysics new];
     // Use a closed route to test a complete lap and repeated bus stops.

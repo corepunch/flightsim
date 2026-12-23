@@ -351,6 +351,19 @@ static NSString *const EarthFinish =
     @"float3 land = grass*saturate(1.0-cover.r-cover.g)+earth*cover.g+concrete*cover.r;\n"
     @"land *= shade;\n"
     @"_surface.diffuse.rgb = land;\n";
+// Flat sea at the authored datum. Large swells and wind ripples vary
+// independently in world metres; the sky glints change with the viewer.
+static NSString *const WaterShader =
+    @"#pragma body\n"
+    @"float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;\n"
+    @"float t = scn_frame.time;\n"
+    @"float slopeX = 0.06*cos(dot(p,float2(.46,.19))+t*.72) + 0.035*cos(dot(p,float2(2.04,-.83))+t*1.41);\n"
+    @"float slopeZ = 0.05*cos(dot(p,float2(.25,-.61))-t*.65) + 0.023*cos(dot(p,float2(1.09,2.44))-t*1.27);\n"
+    @"float3 n = normalize((scn_frame.viewTransform * float4(-slopeX,1.0,-slopeZ,0.0)).xyz);\n"
+    @"float fresnel = pow(1.0-saturate(dot(n,normalize(-_surface.position))),3.0);\n"
+    @"_surface.normal = n;\n"
+    @"_surface.diffuse.rgb = mix(float3(.035,.19,.19),float3(.22,.37,.45),fresnel);\n";
+
 static NSString *const GroundConcreteShader =
     @"#pragma arguments\n"
     @"texture2d<float> stains;\n"
@@ -492,5 +505,21 @@ NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *root
     lawn.name = @"StreetBlock:lawn";
     lawn.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:LandShader,origin,origin,LawnFinish]};
     palette[@"lawn"] = lawn;
+    SCNMaterial *sand = LCCityMaterial(0xffffff,NO);
+    sand.name = @"Coast:beach-sand";
+    sand.diffuse.contents = LCCityImage(roots,@"coast/sand.jpg",0);
+    // Terrain UVs are in metres. Keep the photograph at consistent scale in all tiles.
+    sand.diffuse.wrapS = sand.diffuse.wrapT = SCNWrapModeRepeat;
+    sand.diffuse.contentsTransform = SCNMatrix4MakeScale(.16,.16,1);
+    sand.diffuse.mipFilter = SCNFilterModeLinear;
+    sand.diffuse.maxAnisotropy = 8;
+    palette[@"sand"] = sand;
+    SCNMaterial *water = LCCityMaterial(0xffffff,NO);
+    water.name = @"Coast:shallow-sea";
+    water.lightingModelName = SCNLightingModelBlinn;
+    water.specular.contents = LCCityPaint(0xa6b7c1,1);
+    water.shininess = .58;
+    water.shaderModifiers = @{SCNShaderModifierEntryPointSurface:WaterShader};
+    palette[@"water"] = water;
     return palette;
 }

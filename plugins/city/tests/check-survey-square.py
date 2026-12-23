@@ -18,7 +18,7 @@ from city.buildings.parcels import parcels
 from city.buildings.premises import Premises, premises, storefront
 from city.buildings.facades import DistrictBuildings
 from city.district import buildings, frontages, furnish_paths, path_sidewalks, plant_lawns, streets, terrain
-from city.output import world_props, write_props
+from city.output import chart, world_props, write_props
 from city.play import Streets, start_car
 from city.traffic.parking import occupied_parking, parking
 from city.traffic.rail import elevated_line, portals
@@ -29,7 +29,7 @@ from city.streets.pavement import CORNER_RADIUS, round_corners
 from city.streets.wear import StreetSections
 from city.survey import Survey
 from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS, WALK_SLAB
-from city.terrain.mesh import GROUND_CONCRETE, LAWN, RAMP_WING, WALK, pavement, ramp_rise
+from city.terrain.mesh import GROUND_CONCRETE, LAWN, SAND, WATER, RAMP_WING, WALK, pavement, ramp_rise
 from city.traffic.routes import Lane, directions, walks, through_flows
 from city.traffic.signals import signals
 
@@ -40,6 +40,72 @@ def sample(*,roads=(),walks=(),crossings=(),parking=()):
 
 
 class DistrictChecks(unittest.TestCase):
+    def test_authored_extent(self):
+        for size in (1000,2000):
+            city = terrain([[0,10],[20,30]],size)
+            survey = Survey(size)
+            np.testing.assert_equal(survey.low,city.low)
+            outer = size/2
+            self.assertEqual(city.field.shape,(size//5+1,)*2)
+            self.assertEqual(city.cell([-outer,-outer]),0)
+            self.assertEqual(city.cell([outer-.01,outer-.01]),(size//100)**2-1)
+            self.assertAlmostEqual(city.elevation(np.array([outer,outer])),30.)
+            self.assertEqual(survey.frame.bounds,(-outer,-outer,outer,outer))
+        np.testing.assert_equal(terrain([[0,1],[2,3]]).field,terrain([[0,1],[2,3]],1000).field)
+        for size in (0,-100,1999,10100,True,2000.0):
+            with self.assertRaises(ValueError):
+                Survey(size)
+
+    def test_outer_coastal_tiles_and_radar(self):
+        from PIL import Image
+        survey = Survey(2000)
+        sea = geo.box(800,800,1000,1000)
+        beach = geo.box(600,800,800,1000)
+        line = geo.LineString([(650,-800),(850,-800)])
+        with tempfile.TemporaryDirectory() as tmp:
+            chart(Path(tmp),[],[],[(sea,'water'),(beach,'sand')],[],[line],frame=survey.frame)
+            with Image.open(Path(tmp)/'radar.jpg') as image:
+                # Read well within each polygon, away from JPEG edge bleed.
+                for (x,z),color in [((900,900),(90,145,161)),((700,900),(231,209,158))]:
+                    rgb=image.getpixel((int((x+1000)*1024/2000),int((z+1000)*1024/2000)))
+                    self.assertLess(max(abs(v-w) for v,w in zip(rgb,color)),5)
+        city = SimpleNamespace(low=np.array([900,900]),columns=1,rows=1,signs=[[]])
+        patches=[(geo.box(900,900,930,1000),SAND),(sea,WATER),(geo.box(910,900,920,1000),WALK_SLAB)]
+        packet, = pavement(city,patches,SimpleNamespace(index=geo.STRtree([])),
+                           np.zeros((101,101),dtype='u1'),[],None)
+        cells=np.frombuffer(zlib.decompress(packet,-15),dtype='u1',offset=13,count=400).reshape(20,20)
+        self.assertEqual(list(cells[10,[0,3,7,19]]),[SAND,WALK_SLAB,WATER,WATER])
+
+    def test_regional_flow_selection_reuses_feeders_without_exceeding_fleet_budget(self):
+        from city.traffic.region import VEHICLE_LIMIT
+        # The second street branches from, then rejoins, the same gates.
+        axes=[((-1000,0),(-200,0)),((-200,0),(200,0)),((200,0),(1000,0)),
+              ((-200,0),(-200,250)),((-200,250),(200,250)),((200,250),(200,0))]
+        edges=[]
+        for a,b in axes:
+            line=geo.LineString([a,b])
+            for sign,offset in directions(0,2,8):
+                edges.append(Lane(line if sign>0 else geo.reverse(line),'Feeder',offset,9,0,True))
+        asphalt=geo.union_all([e.line.buffer(6,cap_style='square') for e in edges])
+        routes=through_flows(edges,asphalt,geo.Polygon(),frame=Survey(2000).frame)
+        lanes=[geo.LineString(row['points']) for row in routes]
+        self.assertTrue(any(l.intersects(geo.box(-100,245,100,255)) for l in lanes))
+        self.assertTrue(any(l.intersects(geo.box(-100,-5,100,5)) for l in lanes))
+        self.assertTrue(all(asphalt.buffer(-1).covers(l) and l.is_simple for l in lanes))
+        self.assertLessEqual(sum(int(np.ceil(l.length/r['spacing'])) for r,l in zip(routes,lanes)),VEHICLE_LIMIT)
+        self.assertTrue(all(abs(abs(l.coords[0][0])-1000)<10 and abs(abs(l.coords[-1][0])-1000)<10 for l in lanes))
+
+    def test_outer_arterial_traffic_reaches_real_map_edges(self):
+        road=geo.box(-1000,745,1000,755)
+        edges=[Lane(geo.LineString([(-1000*d,750),(1000*d,750)]),'Outer',off,10,0,True)
+               for d,off in directions(0,2,8)]
+        flows=through_flows(edges,road,geo.Polygon(),frame=Survey(2000).frame)
+        self.assertEqual(len(flows),2)
+        for route in flows:
+            xs=[p[0] for p in route['points']]
+            self.assertLess(min(xs),-990)
+            self.assertGreater(max(xs),990)
+
     def test_platted_streets(self):
         wing = [[0,0],[1,0],[1,.5],[.4,.5],[.4,1],[0,1]]
         row = dict(front=[[0,10],[60,10]],depth=20,lots=['wing','wing','wing'])

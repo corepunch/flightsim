@@ -41,11 +41,15 @@ def garage_bays(survey,road,walk,buildings):
     nodes = {p.coords[0]:t for p,t in survey.uses
              if t.get('amenity')=='parking_entrance' and t.get('parking')!='surface'}
     walls = geo.STRtree([p for p,h,m in buildings if m==0 and h>Bay.lintel])
-    bays = []
-    shells = []
+    return _match_bays(survey,road,walk,walls,survey.ways,nodes)
+
+
+def _match_bays(survey,road,walk,walls,ways,nodes,previous=()):
+    bays = list(previous)
+    shells = [b.footprint(.18,front=-.24) for b in bays]
     geo.prepare(road)
     geo.prepare(walk)
-    for _,line,tags in survey.ways:
+    for _,line,tags in ways:
         if tags.get('highway')!='service' or not surface_way(tags):
             continue
         for end in (0,-1):
@@ -53,7 +57,7 @@ def garage_bays(survey,road,walk,buildings):
             if node is None:
                 continue
             point = geo.Point(line.coords[end])
-            if point.distance(walk)>.15 or not road.intersects(line):
+            if not walk.dwithin(point,.15) or not road.intersects(line):
                 continue
             center = np.array(point.coords[0])
             along = -axis(line,0) if end==0 else axis(line,line.length)
@@ -141,14 +145,24 @@ def authored_service_lanes(survey,volumes,road,walk,axes,city,seed):
     from city.buildings.compiler import building_seed
     from shapely.geometry.polygon import orient
     from shapely.ops import nearest_points
-    from city.survey import FRAME
-    existing = garage_bays(survey,road,walk,volumes)
-    used = list(existing)
+    walls = geo.STRtree([p for p,h,m in volumes if m==0 and h>Bay.lintel])
+    nodes = {p.coords[0]:t for p,t in survey.uses
+             if t.get('amenity')=='parking_entrance' and t.get('parking')!='surface'}
+    used = _match_bays(survey,road,walk,walls,survey.ways,nodes)
+    reserved = [b.footprint(.25,front=-10) for b in used]
+    # An authored entrance coincident with an old mapped service endpoint can
+    # change the interpretation of that old way. Only then replay all ways.
+    endpoints = {tuple(line.coords[end]) for _,line,t in survey.ways
+                 if t.get('highway')=='service' and surface_way(t) for end in (0,-1)}
     # Full footprint and pedestrian approach must have enough space.
     doors = survey.doors
     access = geo.union_all(getattr(survey,'entrance_paths',[]))
+    geo.prepare(access)
+    padded = walk.buffer(.03)
+    geo.prepare(padded)
+    axes_tree = geo.STRtree(geo.get_parts(axes))
     flat_z,flat_x = np.nonzero(city.field)
-    nonflat = geo.points(np.column_stack([flat_x*5-500,flat_z*5-500]))
+    nonflat = geo.points(np.column_stack([flat_x*5+city.low[0],flat_z*5+city.low[1]]))
     hills = geo.STRtree(nonflat)
     for shape,tags in zip(survey.footprints.geometries,survey.tags):
         use=tags.get('building')
@@ -158,6 +172,7 @@ def authored_service_lanes(survey,volumes,road,walk,axes,city,seed):
         if (building_seed(shape)^seed)%100>=chance or any(shape.dwithin(geo.Point(b.center),.2) for b in used):
             continue
         ring=np.array(orient(shape,sign=1).exterior.coords)
+        interior=shape.buffer(.01)
         candidates=[]
         for a,b in zip(ring,ring[1:]):
             length=np.linalg.norm(b-a)
@@ -167,9 +182,9 @@ def authored_service_lanes(survey,volumes,road,walk,axes,city,seed):
                 point=a+(b-a)*f
                 if min(f,1-f)*length<Bay.width/2+.6: continue
                 if doors.query(geo.Point(point),predicate='dwithin',distance=4.5).size: continue
-                if walk.distance(geo.Point(point))>.12: continue
+                if not walk.dwithin(geo.Point(point),.12): continue
                 bay=Bay(point,inward,None)
-                if not shape.buffer(.01).covers(bay.footprint(.18,front=.1)): continue
+                if not interior.covers(bay.footprint(.18,front=.1)): continue
                 # A vehicle needs room to turn in, not merely a line to the
                 # curb. Reserve ten metres and a 1.1 m body clearance plus
                 # allowance for an opposing storefront projection.
@@ -180,7 +195,9 @@ def authored_service_lanes(survey,volumes,road,walk,axes,city,seed):
                 # The actual approach reaches the driving centreline and fully
                 # crosses the sidewalk. No intersection with an entrance link.
                 ray=geo.LineString([point,point-inward*18])
-                hits=ray.intersection(axes)
+                ids=axes_tree.query(ray,predicate='intersects')
+                if not ids.size: continue
+                hits=geo.union_all(geo.intersection(axes_tree.geometries[ids],ray))
                 if hits.is_empty: continue
                 nearest=nearest_points(geo.Point(point),hits)[1]
                 lane=geo.LineString([nearest,point])
@@ -188,18 +205,26 @@ def authored_service_lanes(survey,volumes,road,walk,axes,city,seed):
                 crossing=lane.difference(road)
                 if crossing.difference(walk).length>.08: continue
                 apron=lane.buffer(2.3,cap_style='flat').difference(road)
-                if access.intersection(apron).area>.005 or not walk.buffer(.03).covers(apron): continue
-                if any(bay.footprint(.25,front=-10).intersects(p.footprint(.25,front=-10)) for p in used): continue
-                if hills.query(bay.footprint(.25,front=-10),predicate='dwithin',distance=5).size: continue
-                if not FRAME.covers(bay.footprint(.25,front=-10)): continue
+                if not padded.covers(apron) or (access.intersects(apron) and access.intersection(apron).area>.005): continue
+                shell=bay.footprint(.25,front=-10)
+                if any(shell.intersects(prev) for prev in reserved): continue
+                if hills.query(shell,predicate='dwithin',distance=5).size or not survey.frame.covers(shell): continue
                 candidates.append((lane.length,point,inward,lane))
         for _,point,inward,lane in sorted(candidates,key=lambda row:row[0]):
             p=geo.Point(point)
-            survey.uses.append((p,dict(amenity='parking_entrance')))
-            survey.ways.append((None,lane,dict(highway='service',width='4')))
-            test=garage_bays(survey,road,walk,volumes)
+            node=p.coords[0]
+            tags=dict(amenity='parking_entrance')
+            way=(None,lane,dict(highway='service',width='4'))
+            trial={**nodes,node:tags}
+            if node in endpoints:
+                test=_match_bays(survey,road,walk,walls,[*survey.ways,way],trial)
+            else:
+                test=_match_bays(survey,road,walk,walls,[way],trial,used)
             if len(test)==len(used)+1:
+                survey.uses.append((p,tags)); survey.ways.append(way)
+                nodes=trial
+                endpoints.update((lane.coords[0],lane.coords[-1]))
                 used=test
+                reserved=[b.footprint(.25,front=-10) for b in used]
                 break
-            survey.uses.pop(); survey.ways.pop()
     return used

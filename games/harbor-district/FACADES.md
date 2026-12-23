@@ -67,6 +67,41 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 | [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) | Rob Tuytel | Roof deck, interior floors, and cornices, 2 m. Also supplies grain for roads. |
 | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) | Rob Tuytel | Metalwork, 2 m |
 
+## Detached housing and waterfront finishes
+
+For detached houses, share the plaster, window and entrance library, but use
+roof tile and horizontal siding at their physical scale. Both new albedos are
+[CC0](https://polyhaven.com/license) scans from Poly Haven, with no logos,
+baked scene shadows or GTA pixels. Only the two 256 × 256 RGB JPEGs ship.
+These are dedicated `residential` catalog panels, not candidates in the
+metal/mineral blind-wall pools used by the rest of the city.
+
+| Runtime file | Source scan | Repeat | Orientation |
+| --- | --- | ---: | --- |
+| `villa-roof.jpg` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02), Amal Kumar | 2.50 m | Channels run up/down the image; align them with the roof slope. |
+| `bungalow-siding.jpg` | [Weathered Plank Siding](https://polyhaven.com/a/weathered_plank_siding), Dimitrios Savva | 1.57 m | Boards run horizontally across the image. |
+
+Use the source asset's **1K JPG diffuse** (not its shaded sphere preview):
+`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`.
+The two IDs are `clay_roof_tiles_02` and `weathered_plank_siding`. Convert to
+RGB, resize the complete image with Lanczos, save JPEG quality 96, 4:4:4.
+Keep the 1K originals in a local cache; the catalog-only command below
+refreshes metadata without another JPEG encode. The dock reuses the corrugated
+panel and shutter photos; the beach reuses the [sand scan](STREETS.md).
+
+**Reference check.** The PC game files are references, not source art. On the
+GTA III disc `landne.ide` and `landne.ipl` define and place six `mansion1`–
+`mansion6` buildings with one texture dictionary. The local mesh material
+inventory shows roof tile, shutters and cladding as separate images; the six
+near meshes span 748–749 triangles. In the port, `doc_shedbig3` uses separate
+corrugated roof and industrial door images; `ind_land033` mixes sand,
+sand transition, grass and cliffs at the coast. On the San Andreas PC disc,
+`laxref.ide` defines ten `hillhouse*` models using six dictionaries, while
+five `compmedhos*` models share one. `lahills.ipl` places the hill-house
+**distant** models at a range of elevations. These are sample counts, not
+city-wide budgets. Vary floor plans and access to the street first; reuse a
+small material library rather than a unique texture per lot.
+
 ## Harbor District building sheets
 
 The game uses the [building sheets](../../plugins/buildings/art/building-sheets). The upper-floor sheets each contain eight façades in

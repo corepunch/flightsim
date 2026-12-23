@@ -360,9 +360,9 @@ static const NSInteger FirstParkingStyle = 2;
 }
 - (simd_float2)slide:(simd_float2)p delta:(simd_float2)d {
     simd_float2 q = {p.x+d.x,p.y};
-    if ([self unobstructed:q radius:.38f]) p = q;
+    if ([self clear:q radius:.38f]) p = q;
     q = (simd_float2){p.x,p.y+d.y};
-    return [self unobstructed:q radius:.38f] ? q : p;
+    return [self clear:q radius:.38f] ? q : p;
 }
 - (BOOL)canReach:(simd_float2)b {
     simd_float2 a = _player.position;

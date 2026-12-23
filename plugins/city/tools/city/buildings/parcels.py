@@ -38,13 +38,13 @@ def street_edges(start,basis,length,depth,road,walk):
             reach(end,end+into*depth,along))
 
 
-def fit_lot(coords,start,basis,public,reserved,*,front,left,right):
+def fit_lot(coords,start,basis,public,reserved,*,front,left,right,frame=FRAME):
     """Sweep the street sides of a lot to the block boundary, retaining its rear wings."""
     original = geo.Polygon(start+coords@basis)
     if not (front or left or right):
         return original
     # Leave invalid authored footprints intact for the district validator.
-    if not FRAME.covers(original) or public.intersection(original).area>.001:
+    if not frame.covers(original) or public.intersection(original).area>.001:
         return original
 
     def sweep(lot,axis,limit):
@@ -66,7 +66,7 @@ def fit_lot(coords,start,basis,public,reserved,*,front,left,right):
         lot = sweep(lot,0,coords[:,0].max()+TAPER)
     envelope = geo.Polygon(start+np.asarray(lot.exterior.coords)@basis)
     # Keep only the part on this block, even across a narrow lane.
-    for part in geo.get_parts(envelope.difference(public).intersection(FRAME)):
+    for part in geo.get_parts(envelope.difference(public).intersection(frame)):
         if part.geom_type!='Polygon' or not part.contains(original.representative_point()):
             continue
         if part.interiors or (reserved is not None and part.intersection(reserved).area>.001):

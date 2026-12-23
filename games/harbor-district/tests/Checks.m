@@ -9,6 +9,7 @@ int main(int argc, const char *argv[]) {
         }
         const char *group = argv[1];
         if (!strcmp(group, "geometry")) {
+            HCheckTerrainFrames();
             HCheckGeometry();
             return 0;
         }

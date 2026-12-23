@@ -41,6 +41,7 @@ class Elevation:
     door_tags: dict[float,dict] = field(default_factory=dict)
     side_tags: dict[int,dict] = field(default_factory=dict)
     upkeep: int = 0
+    domestic: bool = False
 
     @property
     def entrance(self):
@@ -84,7 +85,7 @@ class Elevation:
 
     @property
     def core(self):
-        if len(self.entrances)!=1 or self.door_tags.get(self.entrance,{}).get("entrance")=="garage" or self.floors<2 or self.width<6.4 or self.depth<2 or self.style==Style.FACTORY:
+        if self.domestic or len(self.entrances)!=1 or self.door_tags.get(self.entrance,{}).get("entrance")=="garage" or self.floors<2 or self.width<6.4 or self.depth<2 or self.style==Style.FACTORY:
             return None
         # The lobby and rooftop enclosure share the lift and stair footprint.
         half = 1.65 if self.width>=12 and self.floors>=4 else 1.07
@@ -127,10 +128,10 @@ def entrance_layout(tags):
     return {'revolving':34,'no':35,'opening':35,'sliding':36}.get(tags.get('door'))
 
 
-def street_plan(p,ground,*,lobby=False):
+def street_plan(p,ground,*,lobby=False,home=None,porch=None):
     """Retain surveyed doors and the stair core in the existing plan format."""
     z = p.recess.depth
-    lintel = p.street+min(p.storey-.24,2.85 if lobby else 2.45)
+    lintel = p.street+min(p.storey-.24,2.85 if lobby else 2.55 if home and home.code==9 else 2.23 if home else 2.45)
     openings = []
     for center in sorted(p.entrances):
         tags = p.door_tags.get(center,{})
@@ -153,7 +154,9 @@ def street_plan(p,ground,*,lobby=False):
                 # Actual local front doors, not one double door everywhere.
                 # Palette and width are tied to the building's use and scale.
                 index = (p.seed ^ round(center*32)) % 5
-                if use=='industrial':
+                if home is not None:
+                    door = home.doors[(p.seed ^ round(center*32)) % len(home.doors)]
+                elif use=='industrial':
                     door = (Door.WORKSHOP,Door.PAINTED,Door.EBONY,Door.WORKSHOP,Door.PANEL)[index]
                 elif use=='apartments':
                     door = (Door.OAK,Door.PANEL,Door.EBONY,Door.LATTICE,Door.BLUE)[index]
@@ -168,5 +171,5 @@ def street_plan(p,ground,*,lobby=False):
                 half = min(half,door.width/2)
                 layout = 16+door
         openings.append(struct.pack('<fffBBBB',center-half,center+half,threshold,layout,0,0,0))
-    return (struct.pack('<fffBBfH',*(p.core or (0,0)),lintel,p.recess,0,0,len(openings))
-            + b''.join(openings))
+    return (struct.pack('<fffBBfH',*(p.core or (0,0)),lintel,p.recess,255 if porch else 0,0,len(openings))
+            + b''.join(openings) + (porch.pack() if porch else b''))

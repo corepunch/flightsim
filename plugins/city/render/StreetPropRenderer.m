@@ -71,7 +71,76 @@ NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDi
     return models;
 }
 
+static SCNMaterial *PropFinish(NSArray<NSURL *> *roots,NSString *path,NSString *name,BOOL tiled) {
+    SCNMaterial *material = [SCNMaterial material];
+    material.name = name;
+    material.lightingModelName = SCNLightingModelLambert;
+    material.locksAmbientWithDiffuse = YES;
+    material.diffuse.contents = LCCityImage(roots,path,0);
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    if (tiled) material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
+    return material;
+}
+
+static SCNMaterial *InMetres(SCNMaterial *material,float repeats) {
+    SCNMaterial *copy = [material copy];
+    copy.diffuse.contentsTransform = SCNMatrix4MakeScale(repeats,repeats,1);
+    return copy;
+}
+
+static SCNMaterial *PortPhoto(NSString *tile,NSString *name,uint32_t paint,float u,float v) {
+    static NSDictionary<NSString *,SCNMaterial *> *photos;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        photos = @{@"photo_corrugated":LCArchitecturePhoto(@"photo_corrugated",YES),
+                   @"metal_plate_02":LCArchitecturePhoto(@"metal_plate_02",YES)};
+    });
+    // All color choices share the same two image payloads. Only paint and
+    // real-world texture scale differ, not a separately decoded image.
+    SCNMaterial *material = [photos[tile] copy];
+    material.name = name;
+    material.multiply.contents = LCCityPaint(paint,1);
+    material.diffuse.contentsTransform = SCNMatrix4MakeScale(u,v,1);
+    return material;
+}
+
+static SCNGeometry *PortModel(NSArray<NSURL *> *roots,NSString *name) {
+    BOOL gantry = [name isEqualToString:@"gantry"];
+    NSInteger variant = gantry ? 0 : [[name substringFromIndex:9] integerValue];
+    RequireProp(gantry || (variant>=0 && variant<8),name);
+    NSUInteger color = gantry ? 4 : variant%4;
+    static const uint32_t paints[] = {0xd56e55,0x6799ce,0x91a665,0xe4ddca,0xe9bc58};
+    static NSMutableDictionary<NSNumber *,NSDictionary *> *palettes;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ palettes = [NSMutableDictionary dictionary]; });
+    NSDictionary *palette;
+    @synchronized (palettes) {
+        palette=palettes[@(color)];
+        if (!palette) {
+            uint32_t paint=paints[color];
+            NSString *key=[NSString stringWithFormat:@"port-%lu",(unsigned long)color];
+            // Corrugation follows the same metre-space photo on the
+            // modelled side ribs and the distant flat silhouette. Rails
+            // and rods use the separate worn-steel photo finish.
+            palette=@{
+                @0:PortPhoto(@"photo_corrugated",[key stringByAppendingString:@"-panel"],paint,1/4.2f,1/3.2f),
+                @1:PortPhoto(@"metal_plate_02",[key stringByAppendingString:@"-frame"],paint,.5f,.5f),
+                @2:PortPhoto(@"photo_corrugated",[key stringByAppendingString:@"-fitting"],0xcfd4d9,.5f,.5f),
+                @3:PortPhoto(@"metal_plate_02",[key stringByAppendingString:@"-rubber"],0x46484a,.65f,.65f),
+                @4:PortPhoto(@"metal_plate_02",[key stringByAppendingString:@"-cab"],0x557c9c,.45f,.45f),
+            };
+            palettes[@(color)] = palette;
+        }
+    }
+    NSString *path = gantry ? @"waterfront/gantry" : variant<4 ? @"waterfront/container20" : @"waterfront/container40";
+    NSArray<SCNGeometry *> *models = LCPropModels(roots,path,palette);
+    SCNGeometry *mesh=models.firstObject;
+    if (models.count>1) mesh.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:gantry ? 60 : 38]];
+    return mesh;
+}
+
 SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
+    if ([name hasPrefix:@"container"] || [name isEqualToString:@"gantry"]) return PortModel(roots,name);
     static NSMutableDictionary<NSArray *,NSArray *> *sets;
     static dispatch_once_t once;
     dispatch_once(&once,^{ sets = [NSMutableDictionary dictionary]; });
@@ -79,18 +148,12 @@ SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
     @synchronized (sets) {
         set = sets[roots];
         if (!set) {
-            NSDictionary *names = @{@1:@"wood2",@5:@"iron",@6:@"steel",@7:@"black",@8:@"brass",@9:@"post",
+            NSDictionary *names = @{@0:@"wood1",@1:@"wood2",@3:@"fabric",@5:@"iron",@6:@"steel",@7:@"black",@8:@"brass",@9:@"post",
                                     @10:@"cream",@11:@"enamel",@12:@"gold",@13:@"red",@14:@"blue",@18:@"signs"};
             NSMutableDictionary *finishes = [NSMutableDictionary dictionary];
             [names enumerateKeysAndObjectsUsingBlock:^(NSNumber *slot,NSString *tile,BOOL *stop) {
-                SCNMaterial *material = [SCNMaterial material];
-                material.name = tile;
-                material.lightingModelName = SCNLightingModelLambert;
-                material.locksAmbientWithDiffuse = YES;
-                material.diffuse.contents = LCCityImage(roots,[NSString stringWithFormat:@"street-props/%@.jpg",tile],0);
-                material.diffuse.mipFilter = SCNFilterModeLinear;
-                if (![tile isEqualToString:@"signs"]) material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
-                finishes[slot] = material;
+                finishes[slot] = PropFinish(roots,[NSString stringWithFormat:@"street-props/%@.jpg",tile],
+                                            tile,![tile isEqualToString:@"signs"]);
             }];
             NSMutableDictionary *lamps = [finishes mutableCopy];
             SCNMaterial *lens = [lamps[@10] copy];
@@ -100,13 +163,22 @@ SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
             lens.emission.mipFilter = SCNFilterModeLinear;
             lens.emission.intensity = .55;
             lamps[@10] = lens;
-            set = @[finishes,lamps];
+            SCNMaterial *canvas = PropFinish(roots,@"coast/canvas.jpg",@"beachCanvas",YES);
+            canvas.doubleSided = YES;
+            SCNMaterial *deck = PropFinish(roots,@"rail/deck.jpg",@"pierDeck",YES);
+            // The pier and umbrella mast projections contain metres; the
+            // original street kit UVs already encode their repeat density.
+            set = @[finishes,lamps,@{@0:InMetres(finishes[@6],1.25f),@1:canvas},
+                    @{@0:InMetres(deck,.5f),@1:InMetres(finishes[@0],1.25f),@2:InMetres(finishes[@10],2.5f)}];
             sets[roots] = set;
         }
     }
-    NSArray<SCNGeometry *> *models = LCPropModels(roots,[@"street-props/" stringByAppendingString:name],
-                                                 set[[name hasPrefix:@"lamp"] ? 1 : 0]);
+    BOOL parasol = [name isEqualToString:@"parasol"], pier = [name hasSuffix:@"Pier"];
+    BOOL pierLamp = [name isEqualToString:@"pierLight"];
+    NSString *folder = parasol ? @"coast/" : pier || pierLamp ? @"waterfront/" : @"street-props/";
+    NSUInteger palette = parasol ? 2 : pier ? 3 : pierLamp || [name hasPrefix:@"lamp"] ? 1 : 0;
+    NSArray<SCNGeometry *> *models = LCPropModels(roots,[folder stringByAppendingString:name],set[palette]);
     SCNGeometry *model = models.firstObject;
-    if (models.count>1) model.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:22]];
+    if (models.count>1) model.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:models[1] worldSpaceDistance:pier ? 38 : 22]];
     return model;
 }

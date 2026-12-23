@@ -275,6 +275,7 @@ LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail,
 
 BOOL LCBuildingWallWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay) {
     if (!wall.runs.count || plan.open) return NO;
+    if (LCDetachedUse(plan.use)) return LCHouseWindow(wall,point,plan,bay);
     NSInteger floor = [plan floorIndexAt:point.y];
     LCBuildingFront *front = wall.front;
     if ((plan.use == LCBuildingUseGarage && (floor || !front)) || floor >= plan.floors ||

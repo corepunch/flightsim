@@ -77,7 +77,41 @@ static void LCParapet(LCElevation e) {
                LC3(0,0,1),LC2(innerR-innerL,top-base),LCZERO,LC4(.6f,1,1,.6f));
 }
 
-void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {
+// Continue a boundary roof edge along the slope by a few centimetres; follow
+// concave wall joints rather than expanding the whole mesh about its centre.
+static void HouseEave(LCMeshBatch *batch,LCRegionalBuilding *p,vector_float3 a,vector_float3 b,
+                      vector_float3 n,NSInteger roofSlot) {
+    for (LCBuildingWall *w in p.walls) {
+        vector_float2 axis=w.along, out=LC2(axis.y,-axis.x);
+        vector_float2 da=a.xz-w.start,db=b.xz-w.start;
+        if (fabsf(simd_dot(out,da))>.012f || fabsf(simd_dot(out,db))>.012f) continue;
+        float l=simd_dot(da,axis),r=simd_dot(db,axis);
+        if (fminf(l,r)<-.012f || fmaxf(l,r)>w.width+.012f || fabsf(l-r)<.02f) continue;
+        if (r<l) { vector_float3 tmp=a;a=b;b=tmp; float t=r;r=l;l=t; }
+        float d=p.use==LCBuildingUseShack?.18f:p.use==LCBuildingUseVilla?.42f:.32f;
+        float ml=l<.012f?LCRoofJoint(p,w,YES):0, mr=r>w.width-.012f?LCRoofJoint(p,w,NO):0;
+        vector_float2 shiftA=d*(out-axis*(isfinite(ml)?ml:0)),shiftB=d*(out+axis*(isfinite(mr)?mr:0));
+        vector_float3 A=a+LC3(shiftA.x,-simd_dot(shiftA,n.xz)/n.y,shiftA.y);
+        vector_float3 B=b+LC3(shiftB.x,-simd_dot(shiftB,n.xz)/n.y,shiftB.y);
+        vector_float3 down=LC3(0,-.12f,0); NSInteger fascia=LCMeshWoodWalk;
+        vector_float3 course=simd_length_squared(n.xz)>.0001f?simd_normalize(LC3(n.z,0,-n.x)):LC3(1,0,0);
+        vector_float3 quads[][4]={{A,a,b,B},{A+down,A,B,B+down},{a+down,A+down,B+down,b+down}};
+        vector_float3 normals[]={n,LC3(out.x,0,out.y),-n};
+        for(int face=0;face<3;face++) {
+            for(int j=0;j<4;j++) {
+                vector_float3 v=quads[face][j]; vector_float2 uv=face ?
+                    LC2(simd_dot(v.xz,axis),face==1?-v.y:simd_dot(v.xz,out)) :
+                    LC2(simd_dot(v,course),simd_dot(v,simd_cross(course,n)));
+                v.y+=p.top;
+                [batch vertex:v normal:normals[face] uv:uv light:face==2?.61f:face==1?.86f:1];
+            }
+            [batch quad:face?fascia:roofSlot];
+        }
+        break;
+    }
+}
+
+void LCRoofAtDetail(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail) {
     vector_float4 white = {1,1,1,1}, color = plan.roofDetails ? RoofColor(plan) : white;
     NSData *vertices = plan.roofDetails.vertices;
     if (!vertices.length) Deck(batch,plan,plan.top,4,color,NO);
@@ -86,6 +120,8 @@ void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {
             if (wall.top == plan.top) LCParapet((LCElevation){.plan=plan, .wall=wall, .shell=batch});
         }
     }
+    BOOL home = LCDetachedUse(plan.use);
+    NSInteger roofSlot = home ? LCHouseRoofSlot(plan) : 4;
     const vector_float3 *points = vertices.bytes;
     for (NSUInteger i=0; i+2<vertices.length/sizeof(*points); i+=3) {
         vector_float3 p[] = {points[i],points[i+2],points[i+1]};
@@ -95,12 +131,18 @@ void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {
         BOOL gable = fabsf(n.y)<.001f;
         vector_float2 along = {-n.z,n.x};
         if (gable) along = simd_normalize(along);
+        if (home && detail!=LCBuildingDetailSkyline && n.y>.01f) for(int j=0;j<3;j++) HouseEave(batch,plan,p[j],p[(j+1)%3],n,roofSlot);
         for (int j=0; j<3; j++) {
             vector_float2 uv = gable ? (vector_float2){simd_dot(p[j].xz,along),-p[j].y} : p[j].xz;
+            if (home && !gable && simd_length_squared(n.xz)>.0001f) {
+                // Courses stay horizontal and run down the actual pitch, including rotated lots.
+                vector_float3 course = simd_normalize(LC3(n.z,0,-n.x));
+                uv = LC2(simd_dot(p[j],course),simd_dot(p[j],simd_cross(course,n)));
+            }
             p[j].y += plan.top;
-            [batch vertex:p[j] normal:n uv:uv color:gable ? white : color];
+            [batch vertex:p[j] normal:n uv:uv color:gable || home ? white : color];
         }
-        [batch triangle:gable ? LCBlindWallSlot(plan) : 4];
+        [batch triangle:gable ? LCBlindWallSlot(plan) : roofSlot];
     }
     if (plan.use == LCBuildingUseGarage) {
         vector_float4 concrete = {.34f,.34f,.34f,1};
@@ -109,6 +151,10 @@ void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {
     }
     if (plan.open || plan.use == LCBuildingUseSkybridge)
         Deck(batch,plan,plan.bottom,7,(vector_float4){.64f,.64f,.64f,1},YES);
+}
+
+void LCRoof(LCMeshBatch *batch, LCRegionalBuilding *plan) {
+    LCRoofAtDetail(batch,plan,LCBuildingDetailClose);
 }
 
 // MARK: - Dormers and chimneys
@@ -129,6 +175,23 @@ static float Seat(LCElevation e, LCBuildingRoof *roof, float x, float half, floa
         high = fmaxf(high,h);
     }
     return high-low<.48f ? e.plan.top+low : NAN;
+}
+
+// A flue must meet the real sloping mesh on both edges of its footprint.
+// Only the addressed front owns it; a short wing or valley can decline it.
+void LCHouseFlue(LCElevation e) {
+    LCRegionalBuilding *p=e.plan;
+    if (p.use!=LCBuildingUseCottage && (p.use!=LCBuildingUseVilla || !(p.seed%3))) return;
+    float x=e.wall.width*((p.seed&1)?.26f:.71f);
+    for (float z=2.0f; z<=4.1f;z+=.6f) {
+        float a=Seat(e,p.roofDetails,x,.27f,z),b=Seat(e,p.roofDetails,x,.27f,z+.47f);
+        if (!isfinite(a) || !isfinite(b)) continue;
+        float foot=fminf(a,b)-.12f,cap=fmaxf(a,b)+1.03f;
+        LCPost(e,x-.27f,x+.27f,foot,cap,z,z+.47f,LCMeshStone);
+        LCPost(e,x-.32f,x+.32f,cap-.12f,cap+.03f,z-.05f,z+.52f,LCMeshGuardCap);
+        LCSlab(e,e.shell,LCMeshGuardCap,x-.32f,x+.32f,cap+.03f,z-.05f,z+.52f,LCUNIT);
+        break;
+    }
 }
 
 static void Dormer(LCElevation e, int bay, float x, float half, float foot, float z, float end, BOOL gable) {

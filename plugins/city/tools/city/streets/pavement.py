@@ -24,6 +24,16 @@ def round_corners(road,walk,ramps):
         offset = np.array([-vz,vx])*(half+RAMP_WING)
         protected.append(geo.LineString([center-offset,center+offset]))
     cuts = geo.STRtree(protected)
+    # A corner usually touches only its own block pavement. Subtract the
+    # nearby disjoint components instead of overlaying the entire city.
+    sidewalk = geo.STRtree(list(parts(walk)))
+
+    def fits(corner):
+        for i in sidewalk.query(corner):
+            corner = corner.difference(sidewalk.geometries[i])
+            if corner.area<=1e-6:
+                return True
+        return corner.area<=1e-6
 
     def ring(boundary):
         points = np.asarray(boundary.coords)[:-1]
@@ -54,7 +64,7 @@ def round_corners(road,walk,ramps):
             arc = center+rays*(reach/tangent)/np.linalg.norm(rays,axis=1)[:,None]
             arc[[0,-1]] = ends
             # A bare shoulder or a narrow footway cannot supply a whole corner.
-            if geo.Polygon([p,*arc]).difference(walk).area>1e-6:
+            if not fits(geo.Polygon([p,*arc])):
                 yield p
             else:
                 yield from arc
@@ -132,7 +142,7 @@ def _wall_rectangles(footprints,target,road):
     return extras
 
 
-def _solid(surface,clip):
+def _solid(surface,clip,frame):
     """Merge the pieces, drop scraps and fill cracks smaller than a step."""
     surface = geo.make_valid(surface)
     kept = []
@@ -143,7 +153,7 @@ def _solid(surface,clip):
         kept.append(geo.Polygon(part.exterior,holes))
     if not kept:
         return geo.Polygon()
-    return geo.union_all(kept).difference(clip).intersection(FRAME)
+    return geo.union_all(kept).difference(clip).intersection(frame)
 
 
 def path_sidewalks(survey,road,trails,bays):
@@ -152,7 +162,7 @@ def path_sidewalks(survey,road,trails,bays):
     blocked = geo.union_all([road,*survey.footprints.geometries,*[p for p,_ in survey.cover],
                              *[bay.approach(road) for bay in bays]])
     aprons = _wall_rectangles(walls,trails,road)
-    apron = geo.union_all(aprons).difference(blocked).intersection(FRAME) if aprons else geo.Polygon()
+    apron = geo.union_all(aprons).difference(blocked).intersection(survey.frame) if aprons else geo.Polygon()
     links = []
     for line,width in survey.paths:
         # A link about every 30 m. It starts on the path and runs 0.5 m
@@ -171,11 +181,11 @@ def path_sidewalks(survey,road,trails,bays):
                 if depth<=width/2:
                     continue
                 strip = geo.LineString([center,center+across*side*(depth+0.5)]).buffer(1.25,cap_style='flat')
-                if strip.disjoint(blocked) and FRAME.covers(strip):
+                if strip.disjoint(blocked) and survey.frame.covers(strip):
                     links.append(strip)
     if apron.is_empty and not links:
         return geo.Polygon()
-    return _solid(geo.union_all([apron,*links]),road)
+    return _solid(geo.union_all([apron,*links]),road,survey.frame)
 
 
 def park_plazas(survey,parks,road,walk,trees,bays):
@@ -220,7 +230,7 @@ def park_plazas(survey,parks,road,walk,trees,bays):
     return geo.union_all(plazas)
 
 
-def terminal_walks(lines,road,walk,footprints):
+def terminal_walks(lines,road,walk,footprints,*,frame=FRAME):
     """Complete the pavement across a blind street end where land permits.
 
     A stub ending in a working yard can remain open. A residential dead end
@@ -229,6 +239,8 @@ def terminal_walks(lines,road,walk,footprints):
     from collections import Counter
     ends=Counter(tuple(np.round(p,5)) for line,_ in lines for p in (line.coords[0],line.coords[-1]))
     index=geo.STRtree([p for p in footprints])
+    tolerance=walk.buffer(.01)
+    geo.prepare(tolerance)
     caps=[]
     for line,tags in lines:
         left,right_width=tags.get('sidewalks',(0,0))
@@ -238,16 +250,16 @@ def terminal_walks(lines,road,walk,footprints):
         depth=min(left,right_width,3.)
         for end in (0,-1):
             p=np.array(line.coords[end]); point=geo.Point(p)
-            if ends[tuple(np.round(p,5))]!=1 or FRAME.boundary.distance(point)<half+depth:
+            if ends[tuple(np.round(p,5))]!=1 or frame.boundary.distance(point)<half+depth:
                 continue
             out=axis(line,0 if not end else line.length)*(-1 if not end else 1)
             across=right(out)
             l,r=(left,right_width) if end else (right_width,left)
             cap=geo.Polygon([p-across*(half+l),p+across*(half+r),
                              p+out*depth+across*(half+r),p+out*depth-across*(half+l)])
-            if index.query(cap,predicate='intersects').size or not FRAME.covers(cap):
+            if index.query(cap,predicate='intersects').size or not frame.covers(cap):
                 continue
             cap=cap.difference(road)
-            if cap.area>.5 and cap.intersects(walk.buffer(.01)):
+            if cap.area>.5 and tolerance.intersects(cap):
                 caps.append(cap)
     return geo.union_all(caps)

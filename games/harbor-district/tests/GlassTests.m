@@ -227,7 +227,9 @@ static void CheckSecondaryGroundFloors(NSArray<LCRegionalBuilding *> *plans) {
 
 void HCheckInteriors(void) {
     CheckGlass();
-    NSArray *plans = [HTestCity().architecture plansForKey:56 error:NULL];
+    LCCityMap *map=HTestCity();
+    simd_int2 cell=[map cell:(simd_float2){150,50}];
+    NSArray *plans=[map.architecture plansForKey:LCSurveyGridKey(map.grid,cell.x,cell.y) error:NULL];
     CheckSecondaryGroundFloors(plans);
     for (LCBuildingDetail level = LCBuildingDetailFlat; level <= LCBuildingDetailClose; ++level) {
         LCMesh *upper = LCBuildingGenerateAtDetail(plans,level).upper;

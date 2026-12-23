@@ -465,6 +465,29 @@ static void StreetViews(HWorld *world,ReviewShot shot) {
     }
 }
 
+// A repeatable street-level capture can use arbitrary map coordinates:
+//   MAP --view OUTPUT east-north-block ex ey ez tx ty tz  [NAME ex ey ez tx ty tz ...]
+// Eye and target use the same metre/Y-up convention as the runtime camera.
+static void CaptureViews(NSArray<NSString *> *args,LCCityMap *city,ReviewShot shot) {
+    NSMutableSet *saved=[NSMutableSet set];
+    for (NSUInteger i=4; i<args.count; i+=7) {
+        NSString *name=args[i];
+        NSCharacterSet *safe=[NSCharacterSet characterSetWithCharactersInString:
+                             @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"];
+        ReviewRequire(name.length && ![saved containsObject:name] &&
+                      [name rangeOfCharacterFromSet:safe.invertedSet].location==NSNotFound,@"Invalid or duplicate view name");
+        [saved addObject:name];
+        float f[6];
+        for (int j=0;j<6;++j) {
+            NSScanner *number=[NSScanner scannerWithString:args[i+1+j]];
+            ReviewRequire([number scanFloat:&f[j]] && number.isAtEnd && isfinite(f[j]),@"Expected finite view coordinates");
+        }
+        simd_float3 eye=LC3(f[0],f[1],f[2]),target=LC3(f[3],f[4],f[5]);
+        ReviewRequire([city contains:eye.xz margin:0] && simd_distance(eye.xz,target.xz)>.01,@"Invalid map viewpoint");
+        shot(name,eye,target,58);
+    }
+}
+
 static void RunSurvey(NSArray<NSString *> *args) {
     ReviewRequire(args.count>=3,@"Expected a map directory and review mode");
     NSURL *directory = [NSURL fileURLWithPath:args[1] isDirectory:YES];
@@ -478,7 +501,9 @@ static void RunSurvey(NSArray<NSString *> *args) {
         return;
     }
     BOOL marquees = [mode isEqualToString:@"--marquees"];
-    ReviewRequire(args.count==4 || (args.count>4 && marquees),@"Expected an output directory");
+    BOOL views = [mode isEqualToString:@"--view"];
+    if (views) ReviewRequire(args.count>=11 && (args.count-4)%7==0,@"Expected OUTPUT and NAME eye-x eye-y eye-z target-x target-y target-z per view");
+    else ReviewRequire(args.count==4 || (args.count>4 && marquees),@"Expected an output directory");
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Cannot open Metal device");
     NSURL *output = [NSURL fileURLWithPath:args[3] isDirectory:YES];
@@ -525,6 +550,12 @@ static void RunSurvey(NSArray<NSString *> *args) {
         [view simdLookAt:target up:LC3(0,1,0) localFront:LC3(0,0,-1)];
         simd_float4x4 pose = view.simdTransform;
         game.camera.camera.fieldOfView = fov;
+        if (views) {
+            // Vehicle/pedestrian streaming follows the observer, not the debug camera.
+            world.photoMode=YES;
+            world.player.position=eye.xz;
+            for (int j=0;j<20;++j) Tick(world,(HarborInput){0});
+        }
         for (int i=0;i<300;++i) {
             [game updateWorld:world dt:1.f/60 viewport:size cameraPose:&pose];
             LCCityScenery *scenery = (LCCityScenery *)worldScene.renderer;
@@ -536,7 +567,8 @@ static void RunSurvey(NSArray<NSString *> *args) {
         }
         ReviewRequire(NO,[NSString stringWithFormat:@"Building stream timed out before %@",name]);
     };
-    if ([mode isEqualToString:@"--garages"]) CheckGarages(world,shot);
+    if (views) CaptureViews(args,city,shot);
+    else if ([mode isEqualToString:@"--garages"]) CheckGarages(world,shot);
     else if ([mode isEqualToString:@"--streets"]) StreetViews(world,shot);
     else if ([@[@"--stations",@"--murals",@"--storefronts",@"--facades"] containsObject:mode]) RailViews(city,game,mode,shot);
     else ReviewRequire(NO,[NSString stringWithFormat:@"Unknown review mode %@",mode]);

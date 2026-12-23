@@ -2,7 +2,7 @@
 
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
-@property(nonatomic) NSInteger lamp, treeModel, seatFinish;
+@property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic) BOOL backrest;
 @property(nonatomic) simd_float3 position;
 @property(nonatomic) simd_float2 canopy;
@@ -101,18 +101,42 @@ static BOOL SolidBlocks(LCCitySolid *solid, simd_float2 p, float radius) {
 - (BOOL)blocks:(simd_float2)point radius:(float)radius { return SolidBlocks(self,point,radius); }
 @end
 
+static BOOL IsPier(LCFixtureKind kind) {
+    return kind == LCFixtureLaunchPier || kind == LCFixtureLinerPier;
+}
+
+// Full footprints of both baked levels, measured in the kit's local X/Z
+// plane. A parasol's canopy is overhead; only its mast obstructs travel.
 static simd_float2 FixtureHalf(LCFixture *fixture) {
     static const simd_float2 reaches[] = {
         {0.13,0.13},{0.29,0.29},{0.94,0.32},{0.21,0.21},{0.13,0.13},{0.36,0.32},
-        {0.25,0.25},{0.06,0.06},{0.13,0.13},{0.35,0.28},{0.25,0.25},{0.10,0.10},
+        {0.25,0.25},{0.06,0.06},{0.13,0.13},{0.35,0.28},{0.25,0.25},{0.10,0.10},{0,0},
+        {.11,.11},{.33,.98},{.33,.98},{.96,.83},{.385,.21},{.11,.11},{.412,.205},{.92,.304},{.278,.278},
+        {1.6,11},{2,14.5},
     };
+    if (fixture.kind == LCFixtureContainer) return (simd_float2){1.22f,fixture.containerVariant>=4 ? 6.095f : 3.03f};
+    if (fixture.kind == LCFixtureGantry) return (simd_float2){6.5f,3.5f};
     return fixture.kind == LCFixtureShelter ? (simd_float2){fixture.canopy.x/2,0.06f} : reaches[fixture.kind]*fixture.scale;
 }
-static BOOL FixtureBlocks(LCFixture *fixture, simd_float2 p, float radius) {
+static simd_float3 FixtureWorld(LCFixture *fixture,float x,float y,float z) {
+    float c = cosf(fixture.yaw), s = sinf(fixture.yaw), scale = fixture.scale;
+    return fixture.position+scale*(simd_float3){x*c+z*s,y,z*c-x*s};
+}
+static BOOL FixtureBlocks(LCFixture *fixture, simd_float2 p, float radius, float altitude, float level) {
+    if (IsPier(fixture.kind) || fixture.kind==LCFixtureGantry) return NO; // Structural volumes use their own indexes.
+    simd_float2 half = FixtureHalf(fixture);
+    if (fixture.kind>=LCFixtureParasol && isfinite(altitude)) {
+        static const float tops[] = {2.49,.584,.87,.75,1.6,.62,.346,.46,.74};
+        float relative = altitude-fixture.position.y, scale = fixture.scale;
+        float top = fixture.kind==LCFixtureContainer ? 2.59f : tops[fixture.kind-LCFixtureParasol];
+        if (relative-radius>top*scale || relative+radius<-.035f*scale) return NO;
+        if (fixture.kind==LCFixtureParasol && relative+radius>=1.86f*scale)
+            half = (simd_float2){1.66,1.66}*scale;
+    } else if (fabsf(fixture.position.y-level)>=2) return NO;
     simd_float2 delta = p-LCXZ(fixture.position);
     float c = cosf(fixture.yaw), s = sinf(fixture.yaw);
     simd_float2 local = {simd_dot(delta,(simd_float2){c,-s}),simd_dot(delta,(simd_float2){s,c})};
-    return simd_length(simd_max((simd_float2){0},simd_abs(local)-FixtureHalf(fixture))) <= radius;
+    return simd_length(simd_max((simd_float2){0},simd_abs(local)-half)) <= radius;
 }
 static float RailRadius(Rail rail) { return rail.style == RailConcrete ? 0.24f : 0.14f; }
 static simd_int2 CollisionCell(simd_float2 point) {
@@ -377,11 +401,93 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     }
     return YES;
 }
+- (BOOL)indexPier:(LCFixture *)fixture {
+    BOOL liner = fixture.kind == LCFixtureLinerPier;
+    simd_float2 half = FixtureHalf(fixture);
+    float halfWidth = half.x, length = half.y;
+    NSDictionary *profiles = nil;
+    for (NSURL *root in _roots) {
+        id profile = LCReadCityJSON(root,@"waterfront/decks.json",NULL);
+        if ([profile isKindOfClass:NSDictionary.class]) { profiles = profile; break; }
+    }
+    id rows = profiles[liner ? @"linerPier" : @"launchPier"];
+    if (![rows isKindOfClass:NSArray.class] || [rows count]!=(liner ? 7 : 4)) return NO;
+    simd_float3 lastLeft = {0},lastRight = {0};
+    float previous = -INFINITY;
+    // Near geometry splits each span from its right corner to the next
+    // left corner. Reuse that exact walking surface, not a flat collider.
+    for (NSUInteger i=0;i<[rows count];++i) {
+        id row = rows[i];
+        if (![row isKindOfClass:NSDictionary.class]) return NO;
+        for (NSString *name in @[@"z",@"left",@"right"])
+            if (![row[name] isKindOfClass:NSNumber.class]) return NO;
+        float z = [row[@"z"] floatValue], left = [row[@"left"] floatValue], right = [row[@"right"] floatValue];
+        if (!(z>previous && fabsf(z)<=length && fabsf(left)<=.05f && fabsf(right)<=.05f) ||
+            (!i && z != -length) || (i==[rows count]-1 && z != length)) return NO;
+        simd_float3 a = FixtureWorld(fixture,-halfWidth,left,z), b = FixtureWorld(fixture,halfWidth,right,z);
+        if (!LCInside(LCXZ(a),self.low,self.high) || !LCInside(LCXZ(b),self.low,self.high)) return NO;
+        if (i) {
+            [self indexDeck:(LCCityTriangle){lastLeft,lastRight,a}];
+            [self indexDeck:(LCCityTriangle){lastRight,a,b}];
+        }
+        lastLeft = a; lastRight = b; previous = z;
+    }
+    // Register the original 24 cm piles and caps, not the whole deck as
+    // a solid obstacle. Keep them out of the surveyed building inventory.
+    int count = liner ? 6 : 4;
+    float spacing = liner ? 5.6f : 7, edge = liner ? 1.83f : 1.43f;
+    for (int side=-1;side<=1;side+=2) for (int i=0;i<count;++i) {
+        float x = side*edge,z = (i-(count-1)*.5f)*spacing;
+        simd_float2 corners[] = {
+            LCXZ(FixtureWorld(fixture,x-.12f,0,z-.12f)),LCXZ(FixtureWorld(fixture,x+.12f,0,z-.12f)),
+            LCXZ(FixtureWorld(fixture,x+.12f,0,z+.12f)),LCXZ(FixtureWorld(fixture,x-.12f,0,z+.12f)),
+        };
+        LCCitySolid *pile = Solid(corners,4,nil,fixture.position.y-3.7f,fixture.position.y+.55f);
+        [self indexFrom:pile.low to:pile.high add:^(LCCityBlock *block) { [block.solids addObject:pile]; }];
+    }
+    return YES;
+}
+
+- (BOOL)indexGantry:(LCFixture *)fixture {
+    NSDictionary *port = nil;
+    for (NSURL *root in _roots) {
+        id profile = LCReadCityJSON(root,@"waterfront/port-collision.json",NULL);
+        if ([profile isKindOfClass:NSDictionary.class]) { port = profile; break; }
+    }
+    id gantry = port[@"gantry"], rows = [gantry isKindOfClass:NSDictionary.class] ? gantry[@"solids"] : nil;
+    if (![rows isKindOfClass:NSArray.class] || ![rows count] || [rows count]>64) return NO;
+    for (id row in rows) {
+        if (![row isKindOfClass:NSDictionary.class]) return NO;
+        float values[2][3];
+        for (int i=0;i<2;++i) {
+            id vector = row[i ? @"high" : @"low"];
+            if (![vector isKindOfClass:NSArray.class] || [vector count]!=3) return NO;
+            for (int j=0;j<3;++j) {
+                if (![vector[j] isKindOfClass:NSNumber.class]) return NO;
+                float n=[vector[j] floatValue];
+                if (!isfinite(n) || fabsf(n)>20) return NO;
+                values[i][j]=n;
+            }
+        }
+        float *a=values[0],*b=values[1];
+        if (!(a[0]<b[0] && a[1]<b[1] && a[2]<b[2])) return NO;
+        simd_float2 corners[]={
+            LCXZ(FixtureWorld(fixture,a[0],0,a[2])),LCXZ(FixtureWorld(fixture,b[0],0,a[2])),
+            LCXZ(FixtureWorld(fixture,b[0],0,b[2])),LCXZ(FixtureWorld(fixture,a[0],0,b[2]))
+        };
+        LCCitySolid *solid=Solid(corners,4,nil,a[1]+fixture.position.y,b[1]+fixture.position.y);
+        if (!solid) return NO;
+        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
+    }
+    return YES;
+}
+
 - (BOOL)readFixture:(LCCityReader *)r surveyed:(BOOL)surveyed variants:(BOOL)variants {
     uint32_t kind = LCCityWord(r);
     float x = LCCityFloat(r), y = LCCityFloat(r), z = LCCityFloat(r);
     float yaw = LCCityFloat(r), scale = LCCityFloat(r);
-    if (kind > LCFixtureShelter || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
+    if (kind > LCFixtureGantry || (kind>LCFixtureShelter && !variants) ||
+        ((IsPier(kind) || kind==LCFixtureContainer || kind==LCFixtureGantry) && scale!=1) || (kind>=LCFixtureParasol && !(fabsf(y)<10000)) || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
         !(kind == LCFixtureTree ? scale >= 0.01f && scale <= 12 : scale >= 0.5f && scale <= 4)) return NO;
     LCFixture *fixture = [LCFixture new];
     fixture.kind = kind;
@@ -397,7 +503,10 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         fixture.canopy = canopy;
     } else {
         int code = surveyed ? LCCityByte(r) : 0;
-        if (variants && kind == LCFixtureBench && code) {
+        if (kind==LCFixtureContainer) {
+            if (code>=8) return NO;
+            fixture.containerVariant=code;
+        } else if (variants && kind == LCFixtureBench && code) {
             if (code >= 8 || (code&3)==3) return NO;
             fixture.seatFinish = code&3;
             fixture.backrest = !(code&4);
@@ -410,12 +519,15 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         }
     }
     simd_float2 point = LCXZ(fixture.position);
+    if (kind>=LCFixtureParasol && !LCInside(point,self.low,self.high)) return NO;
     NSNumber *key = [self keyAt:point];
     NSMutableArray *fixtures = _fixtures[key];
     if (!fixtures) _fixtures[key] = fixtures = [NSMutableArray array];
     [fixtures addObject:fixture];
     [_allFixtures addObject:fixture];
-    float reach = fmaxf(1,simd_length(FixtureHalf(fixture)));
+    if (IsPier(kind)) return !r->failed && [self indexPier:fixture];
+    if (kind==LCFixtureGantry) return !r->failed && [self indexGantry:fixture];
+    float reach = kind==LCFixtureParasol ? 2.35f*scale : fmaxf(1,simd_length(FixtureHalf(fixture)));
     [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) { [block.fixtures addObject:fixture]; }];
     return !r->failed;
 }
@@ -652,7 +764,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
                 if (fabsf(q.y-level)<1.25f && simd_distance(p,LCXZ(q))<radius+RailRadius(rail)) return YES;
             }
             for (LCFixture *fixture in block.fixtures)
-                if (fabsf(fixture.position.y-level)<2 && FixtureBlocks(fixture,p,radius)) return YES;
+                if (FixtureBlocks(fixture,p,radius,altitude,level)) return YES;
         }
     }
     return NO;

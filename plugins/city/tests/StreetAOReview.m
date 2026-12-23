@@ -32,7 +32,9 @@ int main(void) {
         float shadow = HarborContactVisibility(near,up,boxes,1);
         NSCAssert(shadow<1 && shadow==HarborContactVisibility(near,up,boxes,2),@"Overlapping contact shadows");
         NSCAssert(HarborContactVisibility(far,up,boxes,1)==1,@"Contact falloff");
-        for (int key=55; key<=56; key++) {
+        for (int x=50;x<=150;x+=100) {
+            simd_int2 cell=[city cell:(simd_float2){x,50}];
+            NSInteger key=LCSurveyGridKey(city.grid,cell.x,cell.y);
             NSArray *plans = [city.architecture plansForKey:key error:&error];
             NSCAssert(plans,@"Invalid survey: %@",error);
             CheckMesh([city terrainMesh:key detail:NO error:&error],NO);

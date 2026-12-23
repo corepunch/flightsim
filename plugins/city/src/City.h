@@ -8,10 +8,13 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
     LCFixtureLamp, LCFixtureBin, LCFixtureBench, LCFixtureHydrant, LCFixtureMeter,
     LCFixtureNews, LCFixtureTree, LCFixturePost, LCFixtureStop, LCFixturePhone,
     LCFixturePalm, LCFixtureBollard, LCFixtureShelter,
+    LCFixtureParasol, LCFixtureLounger, LCFixtureLoungerRaised, LCFixturePicnicTable,
+    LCFixtureLifeRing, LCFixturePierLight, LCFixtureCrate, LCFixturePierBench, LCFixturePierBin,
+    LCFixtureLaunchPier, LCFixtureLinerPier, LCFixtureContainer, LCFixtureGantry,
 };
 @interface LCFixture : NSObject
 @property(nonatomic, readonly) LCFixtureKind kind;
-@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish;
+@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic, readonly) BOOL backrest;
 @property(nonatomic, readonly) simd_float3 position;
 @property(nonatomic, readonly) simd_float2 canopy;
@@ -117,6 +120,9 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 - (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key;
 - (nullable LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error;
 @end
+
+/// Visual continuation of open water on the map perimeter. Never fed to collision.
+LCMesh * _Nullable LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);

@@ -7,7 +7,7 @@ LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance
 }
 
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural) {
-    if (plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
+    if (LCDetachedUse(plan.use) || plan.open || plan.use == LCBuildingUseGarage || plan.use == LCBuildingUseSkybridge ||
         wall.utilityWall || wall.advertising != LCBuildingAdvertisingNone || wall.width < 4.6f) return NO;
     NSNumber *roof = wall.facingRoof;
     if (!roof && wall.base > plan.street + 1 && wall.top == plan.top) roof = @(wall.base);
@@ -81,6 +81,7 @@ static void LCElevationBuild(LCElevation e) {
     LCBuildingWall *wall = e.wall;
     LCRegionalBuilding *plan = e.plan;
     float width = wall.width;
+    if (LCDetachedUse(plan.use)) { LCHouseElevation(e); return; }
     if (wall.plate) {
         LCPlateSurface(e, wall.plate, (LCFacadeRect){0, width, wall.base, wall.top}, e.upper);
         return;
@@ -179,7 +180,7 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
     for (NSUInteger i = 0; i < plans.count; i++) {
         LCRegionalBuilding *plan = plans[i];
         LCBuildingDetail detail = levels[i].integerValue;
-        LCRoof(shell, plan);
+        LCRoofAtDetail(shell, plan, detail);
         if (plan.use == LCBuildingUseGarage) LCParkingColumns(shell, plan, detail, garages ?: @[]);
         for (LCBuildingSupport *post in plan.supports) LCBuildSupport(shell, post, plan, detail);
         for (LCBuildingWall *wall in plan.walls) {

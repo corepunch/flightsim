@@ -9,7 +9,7 @@ from city.streets.network import axis, rectangle, right
 from city.streets.wear import section
 
 
-def portals(rail,road,obstacles,bays):
+def portals(rail,road,obstacles,bays,*,frame=FRAME):
     """Keep the steel footings just outside each measured carriageway."""
     first,second = rail
     access = geo.STRtree([bay.footprint(.25,front=-10) for bay in bays])
@@ -28,7 +28,7 @@ def portals(rail,road,obstacles,bays):
         a = point+right(u)*(min(offsets)-.40)
         b = point+right(u)*(max(offsets)+.40)
         feet = [rectangle(g,u,[.26,.32]) for g in (a,b)]
-        if any(not FRAME.contains(f) or road.intersects(f) or len(obstacles.query(f,predicate='intersects'))
+        if any(not frame.contains(f) or road.intersects(f) or len(obstacles.query(f,predicate='intersects'))
                for f in feet):
             return None
         return [a.round(3).tolist(),b.round(3).tolist()],feet
@@ -46,14 +46,14 @@ def portals(rail,road,obstacles,bays):
                 break
 
 
-def elevated_line(output,metro,road,walk,solids,bays):
+def elevated_line(output,metro,road,walk,solids,bays,*,frame=FRAME):
     line,half,settings = metro
     height = settings['height']
     speed,headway = settings['speed'],settings['headway']
     if not (5<=height<=15 and 2<=speed<=25 and 15<=headway<=600 and 3<=half<=10):
         raise ValueError('Invalid train height, speed, headway or street width')
     tracks = [geo.offset_curve(line,1.9),geo.reverse(geo.offset_curve(line,-1.9))]
-    if any(t.geom_type!='LineString' or not FRAME.covers(t) or t.length<75 for t in tracks):
+    if any(t.geom_type!='LineString' or not frame.covers(t) or t.length<75 for t in tracks):
         raise ValueError('Both tracks must fit inside the map')
     stations,feet = [],[]
     for stop in settings['stations']:
@@ -82,10 +82,10 @@ def elevated_line(output,metro,road,walk,solids,bays):
                              platforms=platforms))
     if not stations:
         raise ValueError('The elevated line needs a station')
-    supports = list(portals(tracks,road,geo.STRtree(solids+feet),bays))
+    supports = list(portals(tracks,road,geo.STRtree(solids+feet),bays,frame=frame))
     for _,posts in supports:
         feet.extend(posts)
-    focus = min((geo.Point(s['center']) for s in stations),key=FRAME.centroid.distance)
+    focus = min((geo.Point(s['center']) for s in stations),key=frame.centroid.distance)
     paths = [dict(points=geo.get_coordinates(t).round(3).tolist(),phase=t.project(focus)-40-i*155,
                   speed=speed,headway=headway) for i,t in enumerate(tracks)]
     if not supports or len(supports)>512:

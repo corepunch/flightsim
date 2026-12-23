@@ -16,9 +16,12 @@ root = plugin.parents[1]/"games/harbor-district/data"
 regions = [] if args.assets_only else [root/"maps"/name for name in ("smena",)]
 for region in regions:
     plans = (region/"buildings.plan").read_bytes()
-    magic, x, z, *sizes = struct.unpack_from('<4sii100I',plans)
-    assert magic == b'VBP6' and (x,z) == (-500,-500)
-    assert len(plans) == 412+sum(sizes) and sum(s>0 for s in sizes)>50
+    authored = json.loads((root.parent/"maps"/(region.name.capitalize()+".json")).read_text())
+    extent = authored.get("sizeMeters",1000)
+    count = (extent//100)**2
+    magic, x, z, *sizes = struct.unpack_from(f'<4sii{count}I',plans)
+    assert magic == b'VBP6' and (x,z) == (-extent//2,-extent//2)
+    assert len(plans) == 12+4*count+sum(sizes) and sum(s>0 for s in sizes)>50
 architecture = root.parents[2]/'plugins/buildings/textures'
 assert not list(architecture.rglob('finishes.json'))
 # Loose photos stay in the texture cache. The project owns the calibrated sheets.
@@ -122,7 +125,11 @@ for row,fit in zip(fits,facades):
 
 assert [p['name'] for p in catalog['panels']] == [r['file'] for r in street]
 assert [p['finish'] for p in catalog['panels']] == [r['finish'] for r in street]
-assert {r['finish'] for r in street} == {'metal','mineral'}
+assert {r['finish'] for r in street} == {'metal','mineral','residential'}
+# Physical scans opt into the house palette only; they are not random civic/industrial panels.
+assert {p['name']:p['tileMeters'] for p in catalog['panels'] if p['finish']=='residential'} == {
+    'villa-roof':2.5, 'bungalow-siding':1.57}
+
 assert all(p['size']==[256,256] for p in catalog['panels'])
 bays = []
 trades = set()

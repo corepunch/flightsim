@@ -88,6 +88,27 @@ class UrbanDesign(unittest.TestCase):
         self.assertGreaterEqual(ramps[0][-1],Bay.width/2)
         self.assertAlmostEqual(ramp_rise(np.array(ramps[0][:2]),ramps[0]),0)
 
+    def test_incremental_business_garages_match_full_service_way_replay(self):
+        road=geo.box(-995,590,995,600); walk=geo.box(-995,600,995,605)
+        line=geo.LineString([(-995,595),(995,595)])
+        shapes=[geo.box(x,605,x+30,631) for x in range(-950,951,95)]
+        volumes=[(shape,14,0) for shape in shapes]
+        def generate():
+            survey=Survey(2000)
+            survey.set_buildings([(shape,{'building':'office','height':14}) for shape in shapes])
+            survey.doors=geo.STRtree([geo.Point(p.centroid.x,605) for p in shapes])
+            # This reserved bay must retain its priority and access restriction.
+            x=shapes[0].centroid.x+7
+            survey.uses=[(geo.Point(x,605),{'amenity':'parking_entrance','access':'private'})]
+            survey.ways=[(None,geo.LineString([(x,595),(x,605)]),{'highway':'service'})]
+            bays=authored_service_lanes(survey,volumes,road,walk,line,terrain([[0,0],[0,0]],2000),3)
+            full=garage_bays(survey,road,walk,volumes)
+            self.assertGreater(len(bays),3)
+            self.assertEqual(bays[0].access,'private')
+            self.assertEqual([b.layout() for b in bays],[b.layout() for b in full])
+            return [b.layout() for b in bays]
+        self.assertEqual(generate(),generate())
+
     def test_garage_rejects_opposing_wall_inside_turning_envelope(self):
         road=geo.box(-50,-3.5,50,3.5); walk=geo.box(-50,3.5,50,5.5)
         street=geo.LineString([(-50,0),(50,0)])

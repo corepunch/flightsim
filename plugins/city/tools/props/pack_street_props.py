@@ -8,8 +8,9 @@ from prop_bake import MATERIALS, bake, compile_baker
 
 GAME = Path(__file__).resolve().parents[4] / "games/harbor-district"
 # Preserve the complete shared kit for art checks, ship only the survey fixtures.
-MODELS = {'bench','bin','hydrant','meter','news','stop','phone',*LAMPS}
-FINISHES = {'wood2','iron','steel','black','brass','post','cream','enamel','gold','red','blue','signs'}
+MODELS = {'bench','bin','hydrant','meter','news','stop','phone',*LAMPS,
+          'lounger','loungerRaised','picnicTable','lifeRing','crate','pierBench','pierBin'}
+FINISHES = {'wood1','fabric','wood2','iron','steel','black','brass','post','cream','enamel','gold','red','blue','signs'}
 
 
 def destination(name):

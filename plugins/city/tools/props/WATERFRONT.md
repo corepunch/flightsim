@@ -1,7 +1,17 @@
 # Waterfront art studies
 
-The following stand-alone Scener studies live in the art library outside
-the app. They have no world placement, collision or boarding role.
+The runtime waterfront uses the original Scener studies from the shared kit.
+Only packed HPR5 meshes and the material tiles used in-game ship in
+`data/coast`, `data/street-props` and `data/waterfront`. Editable prefabs stay
+outside the app. The VIL6 fixture records retain the existing city-space
+position, yaw (radians), uniform scale and per-kind variant byte. `launchPier`
+and `linerPier` use a fixed scale of 1 and an explicit absolute `deckLevel`,
+sampled at the land connection by the authored layout. Their deck strips
+register the exact near-mesh triangle heights with the same native deck
+index used for bridges; piles and caps register independent solid obstacles.
+The deck itself is not a full-width obstacle. Dock fixtures with a deckLevel
+use that absolute height rather than the water bed. No boat boarding or
+interior gameplay is implied by these props.
 
 ## Pier decks
 
@@ -20,12 +30,13 @@ the 25 cm joints and fades them as they approach pixel size.
 
 At 38 m the [posts](../scener/piers.xml) keep their positions and height.
 A painted top face replaces each cap. Both levels share three material
-sections and the same photo. Together the piers use 440 triangles up
+sections: the CC0 weathered plank tile from the rail kit, walnut wood from
+the street kit, and the street kit’s cream-painted photo finish. Together the piers use 440 triangles up
 close and 232 at distance.
 
 Run `python3 -B ../../plugins/city/tools/props/pack_piers.py` from games/harbor-district after editing.
 The cooker writes both meshes and extracts the walking surface from the
-near decks into [decks.json](../../../../games/harbor-district/art/waterfront/decks.json). Add `--check`
+near decks into [decks.json](../../../../games/harbor-district/data/waterfront/decks.json). Add `--check`
 to verify all three files.
 
 ### San Andreas jetty reference
@@ -67,3 +78,48 @@ The volleyball net 1639 and beach ball 1598 appear in the model
 definitions. Neither appears as a primary placement in the coastal
 inventory. Treat them as optional ideas. See the [district reference](SAN_ANDREAS_PROPS.md)
 and [prop workflow](STREET_PROPS.md) for model budgets and review steps.
+
+
+## Working cargo yards
+
+Original 20- and 40-foot container geometry is cooked directly by
+[pack_port.py](pack_port.py). The visible side corrugation is a single continuous
+trapezoid strip at the near level, with inset double doors, four locking rods,
+hinges and corner load frames. At distance the photo spans a simplified shell
+with inset door faces and a few flat fittings. The two sizes share material
+palettes with four paint tints and require no new diffuse images. The gantry
+is a static yard crane with four wheel housings/legs, overhead crossbeams,
+structural bracing, trolley and spreader; it has no moving lift or controls.
+The renderer reuses the shipped photographic `photo_corrugated` and
+`metal_plate_02` finishes from the building catalogue (source records in
+[Harbor FACADES.md](../../../../games/harbor-district/FACADES.md)) and applies
+paint tint at material bind time. Vertex AO is baked by the existing ray
+visibility tool.
+
+| HPR5 model | Footprint (X × Z) | Height | Near / far triangles |
+|---|---:|---:|---:|
+| container20 | 2.44 × 6.06 m | 2.59 m | 1074 / 32 |
+| container40 | 2.44 × 12.19 m | 2.59 m | 1494 / 32 |
+| gantry | 13 × 7 m | 10.45 m | 864 / 312 |
+
+The VIL6 fixture kinds **24** and **25** represent containers and gantries,
+respectively. Container variants **0–3** select four paint colors at 20 feet;
+**4–7** select those same colors at 40 feet. Both types have scale 1. The
+origin is at ground centre, with length on local Z. Stacks place identical
+footprints above the lower frame by exact multiples of 2.59 m using the
+explicit absolute base height (`deckLevel`). Ground movement tests the
+actual container footprint; height-sensitive collision distinguishes tiers.
+The gantry's collision file is generated from structural mesh components,
+leaving the truck aisle clear under its overhead beams. No full-footprint
+ground blocker is used for the crane. The offline layout reserves space
+for the whole structure so nothing protrudes through it.
+
+```sh
+python3 -B plugins/city/tools/props/pack_port.py
+python3 -B plugins/city/tools/props/pack_port.py --check
+```
+
+The check regenerates and compares all three HPR5 blobs, vertex AO and
+their metric collision records byte-for-byte. The native street-fixture
+review checks all nine port mesh/material variants, real stack support,
+collision at each container tier and the gantry's legs and loading lane.

@@ -27,7 +27,9 @@ static id LCInvalidPlan(LCMeshReader *reader) {
 LC_READER_INTERFACE(LCBuildingSupport)
 LC_READER_INTERFACE(LCBuildingOpening)
 LC_READER_INTERFACE(LCBuildingShop)
-LC_READER_INTERFACE(LCBuildingWall)
+@interface LCBuildingWall ()
+- (instancetype)initWithReader:(LCMeshReader *)reader detached:(BOOL)detached;
+@end
 LC_READER_INTERFACE(LCBuildingRoof)
 LC_READER_INTERFACE(LCBuildingFacade)
 #undef LC_READER_INTERFACE
@@ -80,7 +82,7 @@ LC_READER_INTERFACE(LCBuildingFacade)
     LCReadMeshMeters(reader);
     NSUInteger count = LCReadMeshShort(reader);
     if (reader->failed || _recess > LCBuildingRecessInset || _core.x < 0 ||
-        _core.y > width || (canopy && !LCTrimValid(canopy)) ||
+        _core.y > width || (canopy && canopy != 255 && !LCTrimValid(canopy)) ||
         (_recess != LCBuildingRecessFlush && width <= 9)) return LCInvalidPlan(reader);
     NSMutableArray *openings = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger i = 0; i < count; i++) {
@@ -89,6 +91,22 @@ LC_READER_INTERFACE(LCBuildingFacade)
         [openings addObject:opening];
     }
     _openings = [openings copy];
+    if (canopy == 255) {
+        LCHousePorch p={0};
+        p.left=LCReadMeshMeters(reader); p.right=LCReadMeshMeters(reader); p.depth=LCReadMeshMeters(reader);
+        p.soffit=LCReadMeshMeters(reader); p.post=LCReadMeshMeters(reader); p.rise=LCReadMeshMeters(reader);
+        p.count=LCReadMeshByte(reader);
+        if (reader->failed || count != 1 || p.left<0 || p.right>width+.002f || p.right-p.left<1.89f ||
+            p.depth<=0 || p.depth>3 || p.post<0 || p.post>.3f || p.rise<0 || p.rise>.8f ||
+            p.count>4 || p.count==1 || (p.post>0)!=(p.count>0)) return LCInvalidPlan(reader);
+        float previous=p.left;
+        for (unsigned i=0;i<p.count;i++) {
+            vector_float2 xy=LCReadMeshPosition(reader);
+            if (xy.x<=previous || xy.x>=p.right || xy.y+2>p.soffit) return LCInvalidPlan(reader);
+            p.supports[i]=xy; previous=xy.x;
+        }
+        _porch=p;
+    }
     return self;
 }
 
@@ -119,7 +137,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
 }
 
 @implementation LCBuildingWall
-- (instancetype)initWithReader:(LCMeshReader *)reader {
+- (instancetype)initWithReader:(LCMeshReader *)reader detached:(BOOL)detached {
     if (!(self = [super init])) return nil;
     _start = LCReadMeshPosition(reader);
     vector_float2 delta = LCReadMeshPosition(reader) - _start;
@@ -142,6 +160,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
         if (roof < _base || roof >= _top) return LCInvalidPlan(reader);
         _facingRoof = @(roof);
     }
+    if (detached) _groundAtEnds = LCReadMeshPosition(reader);
     // Older survey records carry trim and sign indices before the openings.
     if (kind == 3) {
         uint8_t trim = LCReadMeshByte(reader), photo = LCReadMeshByte(reader), sign = LCReadMeshByte(reader);
@@ -291,7 +310,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     NSMutableArray *walls = [NSMutableArray arrayWithCapacity:sides];
     BOOL main = NO, fixed = NO;
     for (NSUInteger i = 0; i < sides; i++) {
-        LCBuildingWall *wall = [[LCBuildingWall alloc] initWithReader:reader];
+        LCBuildingWall *wall = [[LCBuildingWall alloc] initWithReader:reader detached:LCDetachedUse(_use)];
         if (!wall) return nil;
         [walls addObject:wall];
         main |= wall.mainFront;
@@ -301,7 +320,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     if (!_roofDetails.vertices.length && !self.open && _use != LCBuildingUseSkybridge && sides)
         _parapetHeight = _floors > 1 ? .56f : .36f;
     float mean = (_top - _street) / _floors, ground = mean;
-    if (_floors > 1 && _use != LCBuildingUseGarage && main && !fixed) {
+    if (_floors > 1 && !LCDetachedUse(_use) && _use != LCBuildingUseGarage && main && !fixed) {
         float spare = fmaxf(0, (mean - 2.69f) * (_floors - 1));
         ground += (((_seed >> 8) & 255) / 255.0f) * fminf(1.25f, fminf(mean * 0.35f, spare));
     }
@@ -340,6 +359,20 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     NSUInteger count = _roofDetails.vertices.length / sizeof(*roof);
     float rise = count ? roof[0].y : _parapetHeight;
     for (NSUInteger i = 1; i < count; i++) rise = fmaxf(rise, roof[i].y);
+    // Pitched detached roofs continue beyond the surveyed wall with mitred eaves.
+    if (LCDetachedUse(_use) && count) {
+        a -= .95f; b += .95f;
+        if (_use==LCBuildingUseCottage || _use==LCBuildingUseVilla) rise+=1.06f; // maximum domestic flue
+    }
+    for (LCBuildingWall *wall in _walls) {
+        if (!wall.front) continue;
+        LCHousePorch p = wall.front.porch;
+        if (!p.depth) continue;
+        vector_float2 reach = p.depth * (vector_float2){wall.along.y,-wall.along.x};
+        vector_float2 l = wall.start + wall.along*p.left + reach, r = wall.start + wall.along*p.right + reach;
+        a = simd_min(a,simd_min(l,r)); b = simd_max(b,simd_max(l,r));
+        for (unsigned i=0;i<p.count;i++) bottom=fminf(bottom,p.supports[i].y-.18f);
+    }
     _low = (vector_float3){a.x, bottom, a.y};
     _high = (vector_float3){b.x, _top + rise, b.y};
 }

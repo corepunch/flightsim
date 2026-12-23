@@ -62,7 +62,8 @@ void HCheckPlacement(void) {
     }
     HCheck(tree != nil);
     HCheck([map blocks:tree.position.xz radius:0.1f altitude:-INFINITY travelHeight:nil]);
-    NSArray<LCRegionalBuilding *> *plans = [map.architecture plansForKey:56 error:NULL];
+    simd_int2 cell = [map cell:(simd_float2){150,50}];
+    NSArray<LCRegionalBuilding *> *plans = [map.architecture plansForKey:LCSurveyGridKey(map.grid,cell.x,cell.y) error:NULL];
     HCheck(plans.count > 0);
     for (LCRegionalBuilding *plan in plans) {
         HCheck(plan.low.y < plan.high.y);

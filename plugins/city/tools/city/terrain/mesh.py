@@ -15,7 +15,7 @@ GRID = 1/32
 GROUND, ROAD, WALK, CURB, ROOF, GLASS, CANOPY, TRIM, CONCRETE, STRIPE, DECK, TRACK = range(12)
 WALL = 12
 GROUND_CONCRETE, YELLOW, DOME = range(53,56)
-VERGE, LAWN = 70, 71
+VERGE, LAWN, SAND, WATER = 70, 71, 72, 73
 BIKE_LANE = 90
 # Driveways use slab concrete with priority over the raised sidewalk.
 DRIVEWAY = 'driveway'
@@ -35,6 +35,17 @@ def ramp_rise(p,slope):
     across = abs(dz*vx-dx*vz)
     t = min(1,max(0,depth/RAMP_LENGTH,(across-half)/RAMP_WING))
     return t*t*(3-2*t) if half>1 else t
+
+
+def ramp_index(slopes):
+    """Conservative influence boxes, including flared wings of angled aprons."""
+    bounds = []
+    for x,z,_,_,w in slopes:
+        if not 0<w<=8:
+            raise ValueError(f'Unsupported curb opening {2*w} m at {(x,z)}')
+        reach = np.hypot(w+RAMP_WING,RAMP_LENGTH)
+        bounds.append(box(x-reach,z-reach,x+reach,z+reach))
+    return geo.STRtree(bounds)
 
 
 def ramp_contours(slope):
@@ -157,13 +168,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
     from city.streets.network import CYCLE, PAVERS, GRAVEL
     # A wide apron can reach a neighbouring tile even when its centre
     # is several metres away. Both tiles must sample the same profile.
-    bounds = []
-    for x,z,_,_,w in ramp_sites:
-        if not 0<w<=8:
-            raise ValueError(f'Unsupported curb opening {2*w} m at {(x,z)}')
-        reach = np.hypot(w+RAMP_WING,RAMP_LENGTH)
-        bounds.append(box(x-reach,z-reach,x+reach,z+reach))
-    ramps = geo.STRtree(bounds)
+    ramps = ramp_index(ramp_sites)
     # A finish can overlap one part of a walk and only touch another.
     # Only polygons have surface area. Discard coincident lines and points
     # before the fixed-precision overlay, which requires a single dimension.
@@ -190,7 +195,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
             lines.extend(g.intersection(boundary) for g in ramp_contours(slope))
         sections = []
         for kind in (STRIPE,YELLOW,TRACK,BIKE_LANE,CYCLE,BRICK,PAVERS,ROAD,GRAVEL,DRIVEWAY,
-                     DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,VERGE,LAWN):
+                     DOME,EXPOSED,JOINT,WALK_PAVERS,WOOD,WALK_SLAB,WALK_ASPHALT,NATURAL,WALK,LOT_ASPHALT,GROUND_CONCRETE,DECK,SAND,WATER,VERGE,LAWN):
             if groups[kind]:
                 # Exact overlay preserves islands that touch the tile edge.
                 # Fast rectangle clipping can leave orphaned interior rings.

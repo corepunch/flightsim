@@ -9,7 +9,7 @@ from prop_geometry import PREFABS, cross, dot, objects, sub
 from prop_bake import DENSITY, Level, compile_visibility
 from pack_street_props import GAME, cook
 
-OUT = GAME/'art/coast/parasol.hprop'
+OUT = GAME/'data/coast/parasol.hprop'
 
 
 def surface(name, faces):

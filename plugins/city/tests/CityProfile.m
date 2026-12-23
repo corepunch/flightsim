@@ -8,7 +8,12 @@ typedef struct { const char *name; int count; BOOL elevated; Shot points[3]; } R
 static const Route routes[] = {
     {"central",2,NO,{{{-120,2,65},{-120,5,0}},{{-120,2,15},{-120,5,-45}}}},
     {"union",2,NO,{{{-100,2.4,2},{-40,6,0}},{{-30,2.4,2},{30,6,0}}}},
-    {"district-overhead",3,YES,{{{390,165,25},{200,0,10}},{{120,180,-150},{-60,5,-270}},{{-210,190,-350},{-370,5,-430}}}}
+    {"district-overhead",3,YES,{{{390,165,25},{200,0,10}},{{120,180,-150},{-60,5,-270}},{{-210,190,-350},{-370,5,-430}}}},
+    {"hillside",2,NO,{{{-75,30,-835},{-63,30,-810}},{{-100,29,-817},{-70,28,-785}}}},
+    {"mill-court",2,NO,{{{-792,2,179},{-771,1.6,168}},{{-792,2,204},{-771,1.6,192}}}},
+    {"ocean-downtown",2,NO,{{{502,2,115},{524,9,154}},{{520,2.1,116},{552,9,153}}}},
+    {"seaside",2,NO,{{{877,2.1,-45},{890,1.6,-31}},{{884,2.1,-31},{900,1.8,-19}}}},
+    {"south-port",3,NO,{{{890,2.1,682},{902,5,721}},{{898,2.1,695},{905,5,725}},{{905,2.1,708},{918,4,729}}}}
 };
 
 static double ResidentMiB(void) {
@@ -34,6 +39,8 @@ static void CheckFrame(id<MTLTexture> texture, const char *route) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         int frames = 180, width = 1280, height = 720;
+        NSURL *directory=nil;
+        NSString *selection=@"all";
         for (int i=1; i<argc; i+=2) {
             char extra;
             if (i+1 == argc) return 2;
@@ -42,6 +49,11 @@ int main(int argc, const char *argv[]) {
             } else if (!strcmp(argv[i],"--resolution")) {
                 if (sscanf(argv[i+1],"%dx%d%c",&width,&height,&extra) != 2 ||
                     width<320 || width>2560 || height<240 || height>1600) return 2;
+            } else if (!strcmp(argv[i],"--map")) {
+                directory=[NSURL fileURLWithPath:@(argv[i+1]) isDirectory:YES];
+            } else if (!strcmp(argv[i],"--routes")) {
+                selection=@(argv[i+1]);
+                if (![@[@"all",@"core",@"regional"] containsObject:selection]) return 2;
             } else return 2;
         }
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -55,7 +67,7 @@ int main(int argc, const char *argv[]) {
         pass.colorAttachments[0].texture = texture;
         pass.colorAttachments[0].loadAction = MTLLoadActionClear;
         pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-        HWorld *world = ReviewWorld(nil);
+        HWorld *world = ReviewWorld(directory);
         HRenderer *view = ReviewRenderer(world,NULL);
         SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
         renderer.playing = YES;
@@ -63,9 +75,16 @@ int main(int argc, const char *argv[]) {
         renderer.pointOfView = view.camera;
         SCNNode *pose = [SCNNode node];
         CGRect viewport = CGRectMake(0,0,width,height);
-        double time = 0, update[MaximumFrames], draw[MaximumFrames];
+        double time = 0, simulation[MaximumFrames], update[MaximumFrames], draw[MaximumFrames];
+        BOOL regionalMap=world.city.high.x-world.city.low.x>1000;
+        if ([selection isEqual:@"regional"] && !regionalMap) return 2;
+        printf("device=%s map_width_m=%.0f resolution=%dx%d warmup=%d frames=%d\n",device.name.UTF8String,
+               world.city.high.x-world.city.low.x,width,height,Warmup,frames);
         for (int r=0; r<sizeof(routes)/sizeof(*routes); r++) {
             const Route *route = &routes[r];
+            BOOL regional=fmaxf(fabsf(route->points[0].eye.x),fabsf(route->points[0].eye.z))>500;
+            if ((regional && (!regionalMap || [selection isEqual:@"core"])) ||
+                (!regional && [selection isEqual:@"regional"])) continue;
             double start = ResidentMiB(), peak = start;
             for (int f=-Warmup; f<frames; f++) @autoreleasepool {
                 float progress = (float)MAX(0,f)/(frames-1)*(route->count-1);
@@ -76,6 +95,9 @@ int main(int argc, const char *argv[]) {
                 world.player.position = pose.simdPosition.xz;
                 world.photoMode = route->elevated;
                 simd_float4x4 transform = pose.simdTransform;
+                // Stream and advance the actual population at the camera location.
+                double begin = CACurrentMediaTime();
+                [world tick:(HarborInput){0} dt:1.f/60 aspect:(float)width/height];
                 double before = CACurrentMediaTime();
                 [view updateWorld:world dt:1.f/60 viewport:viewport.size cameraPose:&transform];
                 double after = CACurrentMediaTime();
@@ -85,6 +107,7 @@ int main(int argc, const char *argv[]) {
                 [command waitUntilCompleted];
                 NSCAssert(command.status == MTLCommandBufferStatusCompleted,@"Render failed: %@",command.error);
                 if (f >= 0) {
+                    simulation[f] = (before-begin)*1000;
                     update[f] = (after-before)*1000;
                     draw[f] = (CACurrentMediaTime()-after)*1000;
                 }
@@ -92,11 +115,13 @@ int main(int argc, const char *argv[]) {
                 time += 1.0/60;
             }
             CheckFrame(texture,route->name);
+            qsort(simulation,frames,sizeof(double),Compare);
             qsort(update,frames,sizeof(double),Compare);
             qsort(draw,frames,sizeof(double),Compare);
             int p50 = ceil(frames*.50)-1, p95 = ceil(frames*.95)-1;
-            printf("route=%s update_ms p50=%.3f p95=%.3f render_ms p50=%.3f p95=%.3f resident_MiB start=%.1f peak=%.1f end=%.1f\n",
-                   route->name,update[p50],update[p95],draw[p50],draw[p95],start,peak,ResidentMiB());
+            printf("route=%s update_ms p50=%.3f p95=%.3f render_ms p50=%.3f p95=%.3f resident_MiB start=%.1f peak=%.1f end=%.1f sim_ms p50=%.3f p95=%.3f\n",
+                   route->name,update[p50],update[p95],draw[p50],draw[p95],start,peak,ResidentMiB(),simulation[p50],simulation[p95]);
+            fflush(stdout);
         }
     }
 }

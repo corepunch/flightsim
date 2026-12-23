@@ -17,7 +17,7 @@ class Entry:
     score: float
 
 
-def candidates(shape,walk,obstacles,road,garages=(),*,preferred=None):
+def candidates(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRAME):
     """Find a real outward pedestrian connection, never through a party wall.
 
     Use a 1.8 m minimum clear route where space permits. A 15 cm strip at the
@@ -38,7 +38,7 @@ def candidates(shape,walk,obstacles,road,garages=(),*,preferred=None):
             door = geo.Point(at)
             start = at-inward*.15
             sample = geo.Point(start)
-            if not FRAME.covers(sample) or obstacles.intersects(sample) or road.intersects(sample):
+            if not frame.covers(sample) or obstacles.intersects(sample) or road.intersects(sample):
                 continue
             # The target should be away from the wall, not the opposite side
             # of the building. A normal ray is the common urban case.
@@ -61,19 +61,19 @@ def candidates(shape,walk,obstacles,road,garages=(),*,preferred=None):
                 else:
                     path=geo.LineString([at,end]).buffer(.9,cap_style='flat',join_style='mitre').difference(shape)
                     # Reject slivers of walk through the road or another lot.
-                    if road.intersection(path).area>.005 or obstacles.intersection(path).area>.005 or not FRAME.buffer(1e-6).covers(path):
+                    if road.intersection(path).area>.005 or obstacles.intersection(path).area>.005 or not frame.buffer(1e-6).covers(path):
                         continue
                 distance=door.distance(target)
                 score=distance + (0 if preferred is None else 3*(1-max(0,float(u@preferred)))) + abs(f-.5)*2
                 yield Entry(door,inward,path,score)
 
 
-def choose_entry(shape,walk,obstacles,road,garages=(),*,preferred=None):
-    return (min(candidates(shape,walk,obstacles,road,garages,preferred=preferred),key=lambda p:p.score,default=None)
-            or routed_entry(shape,walk,obstacles,road,garages,preferred=preferred))
+def choose_entry(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRAME):
+    return (min(candidates(shape,walk,obstacles,road,garages,preferred=preferred,frame=frame),key=lambda p:p.score,default=None)
+            or routed_entry(shape,walk,obstacles,road,garages,preferred=preferred,frame=frame))
 
 
-def routed_entry(shape,walk,obstacles,road,garages=(),*,preferred=None):
+def routed_entry(shape,walk,obstacles,road,garages=(),*,preferred=None,frame=FRAME):
     """For a setback lot screened by its neighbours, route around their corners.
 
     Search only the local 110 m neighbourhood and use a visibility graph on
@@ -81,7 +81,7 @@ def routed_entry(shape,walk,obstacles,road,garages=(),*,preferred=None):
     """
     import heapq
     from itertools import count
-    local = shape.buffer(110).intersection(FRAME)
+    local = shape.buffer(110).intersection(frame)
     blocked = geo.union_all([obstacles.intersection(local),shape,road.intersection(local)])
     expanded = blocked.buffer(1.05,join_style='mitre')
     target = walk.intersection(local).difference(expanded)
@@ -130,7 +130,7 @@ def routed_entry(shape,walk,obstacles,road,garages=(),*,preferred=None):
         if i==end:
             at,inward,_,lead=starts[indices[0]]
             path=geo.LineString([at,*[nodes[k] for k in indices[:-1]],dest]).buffer(.9,cap_style='flat',join_style='mitre').difference(shape)
-            if obstacles.intersection(path).area<=.005 and road.intersection(path).area<=.005 and FRAME.covers(path):
+            if obstacles.intersection(path).area<=.005 and road.intersection(path).area<=.005 and frame.covers(path):
                 return Entry(geo.Point(at),inward,path,cost)
             return None
         for distance,j,q in links[i]:

@@ -261,8 +261,10 @@ static BOOL Covered(LCCityMap *map, Point2 point, BOOL sidewalk) {
 static void CheckGround(LCCityMap *map) {
     NSMutableIndexSet *materials = [NSMutableIndexSet indexSet];
     // Include the park paths and slab aprons north of the central street cells.
-    for (NSNumber *key in @[@15,@44,@45,@54,@55,@59]) @autoreleasepool {
-        LCMesh *ground = Ground(map,key.integerValue);
+    const Point2 samples[]={{50,-350},{-50,-50},{50,-50},{-50,50},{50,50},{450,50}};
+    for (size_t i=0;i<sizeof(samples)/sizeof(*samples);++i) @autoreleasepool {
+        simd_int2 cell = [map cell:samples[i]];
+        LCMesh *ground = Ground(map,LCSurveyGridKey(map.grid,cell.x,cell.y));
         const float *v = ground.vertices.bytes;
         const simd_float4 *colors = ground.colors.bytes;
         double area = 0;
@@ -318,7 +320,8 @@ static void CheckGround(LCCityMap *map) {
 }
 
 static void CheckCollision(HWorld *world, LCCityMap *map) {
-    HCheck(simd_equal(map.low,(Point2){-500,-500}) && simd_equal(map.high,(Point2){500,500}));
+    HCheck(simd_equal(map.low,-map.high));
+    HCheck(simd_equal(map.high-map.low,(Point2){map.grid.columns*100,map.grid.rows*100}));
     HCheck(map.buildings.count>450 && map.fixtures.count>500);
     BOOL crossing = NO;
     for (NSInteger i = 0; i < map.walkCount; ++i) if ([map crossing:i]) { crossing = YES; break; }

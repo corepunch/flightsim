@@ -4,7 +4,16 @@ import re
 import shapely as geo
 import numpy as np
 
-LOW = np.array([-500,-500])
+DEFAULT_SIZE = 1000
+
+def lower_corner(size_m):
+    # VTP4/VBP6 store the signed origin. The native readers derive a
+    # symmetric grid of whole 100 m tiles, at most 100 per dimension.
+    if type(size_m) is not int or size_m % 100 or not 100 <= size_m <= 10000:
+        raise ValueError('sizeMeters must be a whole multiple of 100 m in [100, 10000]')
+    return np.array([-size_m//2, -size_m//2])
+
+LOW = lower_corner(DEFAULT_SIZE)
 FRAME = geo.box(*LOW,*-LOW)
 
 STOREY_HEIGHT = 3.45
@@ -18,7 +27,10 @@ def number(value, default=0):
 
 
 class Survey:
-    def __init__(self):
+    def __init__(self,size_m=DEFAULT_SIZE):
+        self.size_m = size_m
+        self.low = lower_corner(size_m)
+        self.frame = geo.box(*self.low,*-self.low)
         self.ways, self.controls, self.kerbs = [], [], []
         self.paths = []
         self.obstacles, self.shelters = [], []

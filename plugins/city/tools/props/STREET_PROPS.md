@@ -238,7 +238,7 @@ python3 -B ../../plugins/city/tools/props/pack_parasol.py --check
 ```
 
 The [cooker](pack_parasol.py) exports both levels and shares the prop
-visibility bake and HPR5 writer. The standalone model uses `art/coast/canvas.jpg`,
+visibility bake and HPR5 writer. The runtime model uses `data/coast/canvas.jpg`,
 a 256 × 256 crop of [Fabric Pattern 07](https://polyhaven.com/a/fabric_pattern_07)
 by Rob Tuytel under the [Poly Haven CC0 license](https://polyhaven.com/license).
 

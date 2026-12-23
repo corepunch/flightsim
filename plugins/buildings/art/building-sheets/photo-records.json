@@ -611,6 +611,8 @@
     {"file": "photo_concrete.jpg", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
     {"file": "photo_stucco.jpg", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
     {"file": "photo_stone.jpg", "role": "wall", "rows": 1, "tileMeters": 4.0, "features": []},
-    {"file": "photo_corrugated.jpg", "role": "ind-side", "rows": 1, "tileMeters": 3.2, "features": []}
+    {"file": "photo_corrugated.jpg", "role": "ind-side", "rows": 1, "tileMeters": 3.2, "features": []},
+    {"file": "villa-roof.jpg", "tileMeters": 2.5},
+    {"file": "bungalow-siding.jpg", "tileMeters": 1.57}
   ]
 }
