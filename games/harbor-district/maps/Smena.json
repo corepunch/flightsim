@@ -3,7 +3,7 @@
   "name": "Port Fortune",
   "seed": 3871,
   "sizeMeters": 2000,
-  "urbanDesign": {"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true},
+  "urbanDesign": {"addresses":true,"corners":true,"garages":true,"roads":true,"parks":true,"decorations":true},
   "missionAnchors": {
     "walks": {
       "125":[[-84.75,-128],[-30.75,-128]],

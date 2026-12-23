@@ -149,7 +149,7 @@ SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name) {
         set = sets[roots];
         if (!set) {
             NSDictionary *names = @{@0:@"wood1",@1:@"wood2",@3:@"fabric",@5:@"iron",@6:@"steel",@7:@"black",@8:@"brass",@9:@"post",
-                                    @10:@"cream",@11:@"enamel",@12:@"gold",@13:@"red",@14:@"blue",@18:@"signs"};
+                                    @10:@"cream",@11:@"enamel",@12:@"gold",@13:@"red",@14:@"blue",@15:@"coating",@18:@"signs"};
             NSMutableDictionary *finishes = [NSMutableDictionary dictionary];
             [names enumerateKeysAndObjectsUsingBlock:^(NSNumber *slot,NSString *tile,BOOL *stop) {
                 finishes[slot] = PropFinish(roots,[NSString stringWithFormat:@"street-props/%@.jpg",tile],

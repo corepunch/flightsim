@@ -1,0 +1,5 @@
+<prefab up="y" front="+z">
+  <include src="../../outdoor.xml"/>
+  <box name="oak_drainDeck" color="0.652 0.461 0.289" pos="0 1.5 0" size="110 3 110"/>
+  <shower-frame sides="6"/>
+</prefab>

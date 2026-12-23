@@ -22,6 +22,7 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV);
 NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes);
 SCNGeometry *LCStreetProp(NSArray<NSURL *> *roots,NSString *name);
 SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant);
+SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant);
 SCNGeometrySource *LCVertexAO(NSData *visibility);
 
 @interface LCRailClearance : NSObject

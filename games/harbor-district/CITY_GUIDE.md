@@ -87,6 +87,23 @@ same production polygon and facade compiler as the runtime cook:
 - `parks`: put small paved seating/light nodes on existing park paths. Keep
   furniture, trees and rail supports out of door links and vehicle approaches.
 
+- `decorations`: build seeded, contextual groups from the existing street kit
+  and the Scener decoration catalog. Residential gates, garden objects,
+  utility clutter, commercial furniture, park and leisure pieces use distinct
+  neighborhood placement rules. The same manifest supplies native collision
+  bounds and prop identities. Keep door, driveway, traffic and walking
+  clearance; do not simply cover every lawn with random props.
+
+After a recook, audit **actual** serialized fixtures separately from candidate
+geometry. This reports counts by district/model and exact VIL6 placements:
+
+```sh
+python3 -B plugins/city/tools/audit_fixtures.py \
+  games/harbor-district/data/maps/smena/world.bin \
+  games/harbor-district/maps/Smena.json build/HarborDecor/fixtures.json \
+  --catalog games/harbor-district/data/street-props/decorations.json
+```
+
 `missionAnchors` reserves existing campaign population slots by their geographic
 patrol endpoints or parked vehicle model and position. The city still generates
 and verifies the route or stall; if the authored location can no longer be

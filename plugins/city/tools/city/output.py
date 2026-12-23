@@ -12,7 +12,7 @@ from city.terrain.mesh import FLOOR, parts
 # VIL6 kind ordinals match LCFixtureKind in the native reader.
 KINDS = ('lamp','bin','bench','hydrant','meter','news','tree','post','stop','phone','palm','bollard','shelter',
          'parasol','lounger','loungerRaised','picnicTable','lifeRing','pierLight','crate','pierBench','pierBin',
-         'launchPier','linerPier','container','gantry')
+         'launchPier','linerPier','container','gantry','decoration')
 PIERS = frozenset(('launchPier','linerPier'))
 
 

@@ -65,7 +65,21 @@ static void ShelterSheet(LCMeshBatch *batch,const simd_float3 points[4],simd_flo
     }
 }
 
-static void StreetShelter(LCMeshBatch *batch,LCFixture *fixture) {
+// Reuse the building glass shader's packed UV convention: 100% exterior
+// exposure, one worn pane, ordinary .125–.875 atlas coordinates. Keeping
+// glass in its own batch prevents the shelter from casting a solid black wall.
+static void ShelterPane(LCMeshBatch *glass,const simd_float3 points[4],simd_float3 normal) {
+    const simd_float2 uv[]={{100.125f,1.875f},{100.125f,1.125f},{100.875f,1.125f},{100.875f,1.875f}};
+    for (int side=0;side<2;++side) {
+        for (int i=0;i<4;++i) {
+            int k=side ? 3-i : i;
+            [glass vertex:points[k] normal:side ? -normal : normal uv:uv[k] light:1];
+        }
+        [glass quad:45]; // WindowGlass: reflective CC0 pane stain map and translucent pass
+    }
+}
+
+static void StreetShelter(LCMeshBatch *batch,LCMeshBatch *glass,LCFixture *fixture) {
     float w = fixture.canopy.x/2, front = fixture.canopy.y-.06f;
     if (w<=0 || front<=0) return;
     for (int side=-1;side<=1;side+=2) {
@@ -75,9 +89,18 @@ static void StreetShelter(LCMeshBatch *batch,LCFixture *fixture) {
     simd_float3 roof[] = {FixtureLocal(fixture,-w,2.4f,-.06f),FixtureLocal(fixture,-w,2.4f,front),
                          FixtureLocal(fixture,w,2.4f,front),FixtureLocal(fixture,w,2.4f,-.06f)};
     ShelterSheet(batch,roof,(simd_float3){0,1,0},7);
-    simd_float3 wall[] = {FixtureLocal(fixture,-w,.15f,0),FixtureLocal(fixture,-w,2.4f,0),
-                          FixtureLocal(fixture,w,2.4f,0),FixtureLocal(fixture,w,.15f,0)};
-    ShelterSheet(batch,wall,(simd_float3){-sinf(fixture.yaw),0,-cosf(fixture.yaw)},5);
+    for (int i=0;i<=2;++i) {
+        float x=-w+.06f+i*(w-.06f);
+        LCRenderMember(batch,FixtureLocal(fixture,x,.16f,0),FixtureLocal(fixture,x,2.4f,0),.04f,11,YES);
+    }
+    for (float y=.18f;y<2.5f;y+=2.16f)
+        LCRenderMember(batch,FixtureLocal(fixture,-w,y,0),FixtureLocal(fixture,w,y,0),.035f,11,YES);
+    for (int i=0;i<2;++i) {
+        float l=-w+.10f+i*(w-.06f),r=l+w-.14f;
+        simd_float3 pane[]={FixtureLocal(fixture,l,.22f,0),FixtureLocal(fixture,l,2.3f,0),
+                            FixtureLocal(fixture,r,2.3f,0),FixtureLocal(fixture,r,.22f,0)};
+        ShelterPane(glass,pane,(simd_float3){-sinf(fixture.yaw),0,-cosf(fixture.yaw)});
+    }
 }
 
 @interface LCStreetJob : NSOperation
@@ -364,7 +387,7 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
                       @"crate",@"pierBench",@"pierBin",@"launchPier",@"linerPier",@"container",@"gantry"];
     NSArray *lamps = @[@"lamp",@"lampEnclosed",@"lampFlat",@"lampCobra",@"lampBox",@"lampColonial",
                        @"lampAcorn",@"lampVertical",@"lampModern",@"lampFlood"];
-    LCMeshBatch *furniture = [LCMeshBatch new];
+    LCMeshBatch *furniture = [LCMeshBatch new], *shelterGlass = [LCMeshBatch new];
     NSArray<LCFixture *> *fixtures = [[_city fixturesForKey:key] arrayByAddingObjectsFromArray:[_city streetlightsForKey:key]];
     for (LCFixture *fixture in fixtures) {
         LCFixtureKind kind = fixture.kind;
@@ -374,7 +397,7 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
             continue;
         }
         if (kind==LCFixtureShelter) {
-            StreetShelter(furniture,fixture);
+            StreetShelter(furniture,shelterGlass,fixture);
             continue;
         }
         if (kind==LCFixtureBench && fixture.seatFinish>=0) {
@@ -386,7 +409,8 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
             model = LCStreetTree(_city.roots,fixture.treeModel+(kind==LCFixturePalm ? 3 : 0));
         } else {
             NSString *name = kind==LCFixtureLamp ? lamps[fixture.lamp] :
-                kind==LCFixtureContainer ? [NSString stringWithFormat:@"container%ld",(long)fixture.containerVariant] : names[kind];
+                kind==LCFixtureContainer ? [NSString stringWithFormat:@"container%ld",(long)fixture.containerVariant] :
+                kind==LCFixtureDecoration ? fixture.decorationName : names[kind];
             model = _kit[name];
             if (!model) _kit[name] = model = LCStreetProp(_city.roots,name);
         }
@@ -395,10 +419,26 @@ static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSI
         node.eulerAngles = SCNVector3Make(0,fixture.yaw,0);
         float s = fixture.scale;
         node.simdScale = (simd_float3){s,s,s};
+        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
+            // Two shared low-poly shrub crowns sit inside the existing trough.
+            // Their roots and collider remain part of the one planted fixture.
+            NSUInteger choice=(NSUInteger)fabsf(fixture.position.x*17+fixture.position.z*31)%3;
+            for (int i=0;i<2;++i) {
+                SCNNode *plant=[SCNNode nodeWithGeometry:LCStreetBush(_city.roots,(choice+i)%3)];
+                plant.simdPosition=(simd_float3){i ? .33f : -.33f,.49f,0};
+                plant.simdScale=(simd_float3){.45f,.45f,.44f};
+                [node addChildNode:plant];
+            }
+        }
         [parent addChildNode:node];
     }
     LCMesh *mesh = furniture.mesh;
     if (mesh) [parent addChildNode:LCSceneMeshNode(mesh,_palette)];
+    if (shelterGlass.mesh) {
+        SCNNode *panes=LCSceneMeshNode(shelterGlass.mesh,_palette);
+        panes.castsShadow=NO;
+        [parent addChildNode:panes];
+    }
 }
 
 - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {

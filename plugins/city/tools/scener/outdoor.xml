@@ -1,0 +1,138 @@
+<library>
+  <!-- All dimensions are centimetres. The reusable assemblies sit on Y=0,
+       face local +Z, and keep the same outline at the two visibility levels. -->
+  <define name="cafe-chair-frame">
+    <group>
+      <box name="steel_leg" color="0.57 0.604 0.629" pos="-20 21 -20" size="3.6 42 3.6"><array count="2" translation="40 0 0"/></box>
+      <box name="steel_leg" color="0.57 0.604 0.629" pos="-20 21 20" size="3.6 42 3.6"><array count="2" translation="40 0 0"/></box>
+      <box name="steel_back" color="0.57 0.604 0.629" pos="-20 66 -21" size="3.6 40 3.6"><array count="2" translation="40 0 0"/></box>
+    </group>
+  </define>
+  <define name="cafe-chair">
+    <group>
+      <cafe-chair-frame/>
+      <box name="oak_bistroSeat" color="0.652 0.461 0.289" pos="0 44 -15" size="46 4 14"><array count="3" translation="0 0 15"/></box>
+      <box name="oak_bistroBack" color="0.652 0.461 0.289" pos="0 65 -21" size="46 9 2.8"><array count="2" translation="0 15 0"/></box>
+      <box name="steel_brace" color="0.57 0.604 0.629" pos="0 19 -20" size="40 2.6 2.6"/>
+    </group>
+  </define>
+  <define name="cafe-chair-far">
+    <group>
+      <cafe-chair-frame/>
+      <box name="oak_bistroSeat" color="0.652 0.461 0.289" pos="0 44 0" size="46 4 44"/>
+      <box name="oak_bistroBack" color="0.652 0.461 0.289" pos="0 72.5 -21" size="46 24 2.8"/>
+    </group>
+  </define>
+  <define name="cafe-table-frame">
+    <group>
+      <box name="steel_leg" color="0.57 0.604 0.629" pos="-30 35 -30" size="4 70 4"><array count="2" translation="60 0 0"/></box>
+      <box name="steel_leg" color="0.57 0.604 0.629" pos="-30 35 30" size="4 70 4"><array count="2" translation="60 0 0"/></box>
+    </group>
+  </define>
+  <define name="cafe-table">
+    <group>
+      <cafe-table-frame/>
+      <box name="oak_top" color="0.652 0.461 0.289" pos="0 72 -31.5" size="82 4 19"><array count="4" translation="0 0 21"/></box>
+      <box name="steel_crossbrace" color="0.57 0.604 0.629" pos="0 34 0" size="62 3 3"/>
+    </group>
+  </define>
+  <define name="cafe-table-far">
+    <group>
+      <cafe-table-frame/>
+      <box name="oak_top" color="0.652 0.461 0.289" pos="0 72 0" size="82 4 82"/>
+    </group>
+  </define>
+  <!-- Inverted-U racks model a bent octagonal steel pipe using overlapping
+       short tangent segments at the bends. Far keeps a single chamfer per
+       corner. There is no separate texture seam or atlas re-pack. -->
+  <define name="cycle-hoop-frame">
+    <param name="sides"/>
+    <group>
+      <cylinder name="steel_leg" color="0.57 0.604 0.629" pos="-34 33.65 0" radius="3" height="64.1" sides="${sides}"/>
+      <cylinder name="steel_leg" color="0.57 0.604 0.629" pos="34 33.65 0" radius="3" height="64.1" sides="${sides}"/>
+      <cylinder name="steel_bar" color="0.57 0.604 0.629" pos="0 77 0" rot="0 0 -90" radius="3" height="46" sides="${sides}"/>
+      <box name="iron_foot" color="0.215 0.247 0.265" pos="-34 1.0 0" size="12 2 20"/>
+      <box name="iron_foot" color="0.215 0.247 0.265" pos="34 1.0 0" size="12 2 20"/>
+    </group>
+  </define>
+  <define name="cycle-hoop">
+    <group rot="0 90 0">
+      <cycle-hoop-frame sides="8"/>
+      <cylinder name="steel_bend" color="0.57 0.604 0.629" pos="-32.24 69.24 0" rot="0 0 -22.5" radius="3" height="11.6" sides="8"/>
+      <cylinder name="steel_bend" color="0.57 0.604 0.629" pos="-26.24 75.24 0" rot="0 0 -67.5" radius="3" height="11.6" sides="8"/>
+      <cylinder name="steel_bend" color="0.57 0.604 0.629" pos="32.24 69.24 0" rot="0 0 22.5" radius="3" height="11.6" sides="8"/>
+      <cylinder name="steel_bend" color="0.57 0.604 0.629" pos="26.24 75.24 0" rot="0 0 67.5" radius="3" height="11.6" sides="8"/>
+    </group>
+  </define>
+  <define name="cycle-hoop-far">
+    <group rot="0 90 0">
+      <cycle-hoop-frame sides="6"/>
+      <cylinder name="steel_bend" color="0.57 0.604 0.629" pos="-28 71 0" rot="0 0 -45" radius="3.10" height="19.0" sides="6"/>
+      <cylinder name="steel_bend" color="0.57 0.604 0.629" pos="28 71 0" rot="0 0 45" radius="3.10" height="19.0" sides="6"/>
+    </group>
+  </define>
+  <define name="gate-arm">
+    <!-- The static arm is an actual closed lane barrier. Paint bands
+         share the existing red & cream slots and meet edge-to-edge. -->
+    <group>
+      <box name="red_band" color="0.775 0.237 0.161" pos="-132 91 0" size="24 10 8"><array count="6" translation="48 0 0"/></box>
+      <box name="cream_band" color="0.877 0.849 0.768" pos="-108 91 0" size="24 10 8"><array count="6" translation="48 0 0"/></box>
+      <box name="coating_control" color="0.361 0.469 0.5" pos="-150 56 0" size="30 112 40"/>
+      <box name="iron_receiver" color="0.215 0.247 0.265" pos="150 41 0" size="18 82 18"/>
+    </group>
+  </define>
+  <define name="barrel">
+    <param name="profile"/><param name="sides"/><param name="paint"/><param name="tint"/>
+    <lathe name="${paint}_turnedDrum" color="${tint}" shape="${profile}" segments="${sides}"/>
+  </define>
+  <!-- Euro pallet: lower deck 2 cm, blocks 8 cm, cross members 2 cm,
+       upper deck 3 cm. Near silhouette preserves individual board gaps. -->
+  <define name="pallet">
+    <group>
+      <box name="oak_bottom" color="0.652 0.461 0.289" pos="0 1 -33" size="120 2 14"><array count="3" translation="0 0 33"/></box>
+      <box name="oak_block" color="0.652 0.461 0.289" pos="-53 6 -33" size="14 8 14"><array count="3" translation="0 0 33"/></box>
+      <box name="oak_block" color="0.652 0.461 0.289" pos="0 6 -33" size="14 8 14"><array count="3" translation="0 0 33"/></box>
+      <box name="oak_block" color="0.652 0.461 0.289" pos="53 6 -33" size="14 8 14"><array count="3" translation="0 0 33"/></box>
+      <box name="oak_stringer" color="0.652 0.461 0.289" pos="-53 11 0" size="14 2 80"><array count="3" translation="53 0 0"/></box>
+      <box name="oak_board" color="0.652 0.461 0.289" pos="0 13.5 -33" size="120 3 14"/>
+      <box name="oak_board" color="0.652 0.461 0.289" pos="0 13.5 -16" size="120 3 14"><array count="3" translation="0 0 16"/></box>
+      <box name="oak_board" color="0.652 0.461 0.289" pos="0 13.5 33" size="120 3 14"/>
+    </group>
+  </define>
+  <define name="pallet-far">
+    <group>
+      <box name="oak_bottom" color="0.652 0.461 0.289" pos="0 1 -33" size="120 2 14"><array count="3" translation="0 0 33"/></box>
+      <box name="oak_runner" color="0.652 0.461 0.289" pos="-53 7 0" size="14 10 80"><array count="3" translation="53 0 0"/></box>
+      <box name="oak_top" color="0.652 0.461 0.289" pos="0 13.5 0" size="120 3 80"/>
+    </group>
+  </define>
+  <define name="lookout-frame">
+    <group>
+      <box name="oak_leg" color="0.652 0.461 0.289" pos="-50 56 -43" size="9 112 9"><array count="2" translation="100 0 0"/></box>
+      <box name="oak_leg" color="0.652 0.461 0.289" pos="-50 56 43" size="9 112 9"><array count="2" translation="100 0 0"/></box>
+      <box name="oak_platform" color="0.652 0.461 0.289" pos="0 114 0" size="124 4 108"/>
+      <box name="cream_canopyPost" color="0.877 0.849 0.768" pos="-54 191 -44" size="4 150 4"><array count="2" translation="108 0 0"/></box>
+      <box name="cream_canopyPost" color="0.877 0.849 0.768" pos="-54 191 44" size="4 150 4"><array count="2" translation="108 0 0"/></box>
+      <box name="red_canopy" color="0.775 0.237 0.161" pos="0 268 0" size="136 4 112"/>
+      <box name="oak_seatLeg" color="0.652 0.461 0.289" pos="-20 135 -26" size="5 38 5"><array count="2" translation="40 0 0"/></box>
+      <box name="oak_seatLeg" color="0.652 0.461 0.289" pos="-20 135 14" size="5 38 5"><array count="2" translation="40 0 0"/></box>
+      <box name="cream_seat" color="0.877 0.849 0.768" pos="0 156 -6" size="52 4 46"/>
+      <box name="cream_back" color="0.877 0.849 0.768" pos="0 179 -27" size="52 42 4"/>
+      <box name="oak_ladderRail" color="0.652 0.461 0.289" pos="-24 58 64.5" rot="-19.2 0 0" size="5 121 5"><array count="2" translation="48 0 0"/></box>
+    </group>
+  </define>
+  <define name="lookout-rung">
+    <param name="y"/>
+    <box name="oak_rung" color="0.652 0.461 0.289" pos="0 ${y} {85-${y}*0.348}" size="48 3.5 7"/>
+  </define>
+  <define name="shower-frame">
+    <param name="sides"/>
+    <group>
+      <cylinder name="steel_pipe" color="0.57 0.604 0.629" pos="0 118.75 0" radius="4" height="232.5" sides="${sides}"/>
+      <cylinder name="steel_arm" color="0.57 0.604 0.629" pos="0 224 0" rot="0 0 -90" radius="2.5" height="54" sides="${sides}"/>
+      <cylinder name="steel_head" color="0.57 0.604 0.629" pos="-27 217 0" radius="6" height="4" sides="${sides}"/>
+      <cylinder name="steel_head" color="0.57 0.604 0.629" pos="27 217 0" radius="6" height="4" sides="${sides}"/>
+      <cylinder name="iron_foot" color="0.215 0.247 0.265" pos="0 5 0" radius="8" height="4" sides="${sides}"/>
+    </group>
+  </define>
+</library>

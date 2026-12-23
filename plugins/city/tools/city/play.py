@@ -8,6 +8,7 @@ import shapely as geo
 
 from city.output import chart, world_props, write_props, PIERS
 from city.waterfront import prop_outline, HALF
+from city.decorations import prop_outline as decoration_outline, catalog as decoration_catalog
 from city.streets.fixtures import inventory
 from city.streets.driveways import service_lanes
 from city.streets.markings import zebra
@@ -112,6 +113,19 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                                                      else .94 if item['kind']=='bench' else .3)
                      for item in fixtures)
     fixtures.extend(waterfront)
+    decorations=getattr(survey,'decorations',[])
+    if decorations:
+        models=decoration_catalog(); rail_feet=geo.STRtree(feet)
+        for item in decorations:
+            hull=decoration_outline(item,models)
+            # Geometric placement already protects mapped inventory. Rail
+            # footings are only known at play time; do not obstruct them.
+            if rail_feet.query(hull,predicate='dwithin',distance=.12).size:
+                print('Decor omitted for elevated rail support:',item['model'],item['point'])
+                continue
+            obstacles.append(hull)
+            fixtures.append(item)
+
     protected = [geo.LineString(f['points']).buffer(1.3) for f in flows]
     protected.extend(b.footprint(.25,front=-10) for b in bays)
     protected.extend(line.buffer(half) for line,half in service_lanes(survey))

@@ -517,6 +517,72 @@ binding. Inspect `Harbor-Apartment-Bookcase-Titles.png` after edits.
    current outputs in place. Check for obsolete files after a rename and
    verify all consumers before removing them.
 
+## Focused neighborhood decoration workflow
+
+The district decoration catalog is
+[`data/street-props/decorations.json`](../../../../games/harbor-district/data/street-props/decorations.json).
+Each row supplies a stable ID, model name, metric footprint and height,
+and optional component collision volumes. Add the row once, then author
+`prefabs/street/<name>.blk` and `<name>-far.blk` in centimetres
+(Y up, +Z front). Use the existing Scener furniture/fixture primitives,
+modifier stacks and tiled material slots. Shared assemblies such as the
+bistro seats, pallets, gate arm, lifeguard chair and rinse station are
+editable definitions in [outdoor.xml](../scener/outdoor.xml).
+
+From the repository root:
+
+```sh
+python3 -B plugins/city/tools/props/pack_street_props.py --focused
+python3 -B plugins/city/tools/props/pack_street_props.py --focused --check
+# A single changed model can be rebuilt/rechecked without touching others.
+python3 -B plugins/city/tools/props/pack_street_props.py --focused cafeSet
+python3 -B plugins/city/tests/check-prop-bakes.py
+```
+
+The focused list is derived in catalog order; existing base kit models
+(such as `utility`) retain their original cooked geometry. The packer
+uses the installed Scener's strict scene validation and actual OBJ
+export, the original primitive UV chart pipeline and ray visibility
+bake, then writes only the selected HPR5 near/far meshes. It rejects a
+new printed atlas or unshipped material slot and a far model that
+increases the triangle count or changes the footprint/height by more
+than 2.5 cm. It never writes a diffuse texture. This keeps the existing
+shared tiled finishes and packed text sheets unchanged, and the check
+mode reproduces the new meshes byte-for-byte.
+
+The first focused batch includes 17 additional meshes for residential,
+park, commercial, working-yard and recreational beach settings, totaling
+709,468 bytes. The existing `utility.hprop` and `coating.jpg` were
+moved byte-for-byte from art to runtime, not duplicated. Near/far budgets:
+
+| Model | Near / far triangles |
+|---|---:|
+| estateGate | 632 / 300 |
+| estateFence | 768 / 318 |
+| yardMailbox | 224 / 120 |
+| stonePlanter | 230 / 154 |
+| utilityPole | 794 / 208 |
+| refuseBags | 372 / 144 |
+| tirePile | 648 / 336 |
+| clothesline | 282 / 132 |
+| parkSwing | 324 / 220 |
+| parkFountain | 832 / 380 |
+| cafeSet | 400 / 256 |
+| palletStack | 516 / 220 |
+| bikeRack | 660 / 372 |
+| parkingBarrier | 234 / 168 |
+| barrelCluster | 1098 / 432 |
+| beachShower | 450 / 114 |
+| lifeguardStand | 492 / 374 |
+
+For flexible tapered surfaces the opt-in Scener part role
+`turnedSmoothMetric…` retains smooth normals while measuring the
+width of **each** ring instead of stretching it to the first ring in a
+strip. This fixes texture density on the new refuse sacks and tyres
+without altering the original street-kit lathe UV convention or its
+textures. Both LODs pass the same texel density and vertex AO checks
+as the original fixture kit.
+
 ## Runtime contract
 
 [StreetPropRenderer](../../render/StreetPropRenderer.m) reads the HPR5 tag

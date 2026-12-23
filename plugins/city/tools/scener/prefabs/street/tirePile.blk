@@ -1,0 +1,7 @@
+<prefab up="y" front="+z">
+  <!-- Worn pneumatic tyres with real open centres, broad flat treads, rounded shoulders and distinct sidewalls. -->
+  <shape id="tyreSection" closed="0" v="19 3 26 0 33.5 0 37.5 4 37.5 17 33.5 21 26 21 19 18 19 3"/>
+  <lathe name="dark_turnedSmoothMetricTyre" color=".135 .14 .143" pos="-5 0 0" shape="tyreSection" segments="12" scale="1 1 .96"/>
+  <lathe name="dark_turnedSmoothMetricTyre" color=".16 .165 .165" pos="1 21 0" shape="tyreSection" segments="12" scale="1 1 .96"/>
+  <lathe name="dark_turnedSmoothMetricTyre" color=".105 .115 .118" pos="9 42 -1" shape="tyreSection" segments="12" scale="1 1 .96"/>
+</prefab>

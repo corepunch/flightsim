@@ -570,6 +570,10 @@ def geometry(plan):
     patches.extend((p.difference(walk),GROUND_CONCRETE) for p in survey.private_driveways)
     from city.waterfront import populate
     survey.waterfront_props,survey.waterfront_stats=populate(plan,survey,road,walk,bays,trees)
+    survey.decorations,survey.decoration_stats=[],{}
+    if plan.get('urbanDesign',{}).get('decorations'):
+        from city.decorations import populate as populate_decorations
+        survey.decorations,survey.decoration_stats=populate_decorations(plan,survey,road,walk,bays,trees,grass,fixtures=survey.waterfront_props)
     # Authored surfaces remain independent from road and sidewalk priorities.
     if plan.get('surfaces'):
         from city.terrain.mesh import SAND,WATER

@@ -91,4 +91,20 @@ class NeighborhoodTests(unittest.TestCase):
             with Image.open(Path(d)/'radar.jpg') as img:
                 a=img.getpixel((512,512));self.assertGreater(a[1],a[0]+15)
 
+    def test_fixture_audit_reads_real_variant_and_shelter_records(self):
+        import struct
+        from tempfile import TemporaryDirectory
+        from audit_fixtures import audit
+        with TemporaryDirectory() as d:
+            path=Path(d)/'world.bin'
+            headers=struct.pack('<4sII',b'VIL6',0,3)
+            decoration=struct.pack('<I5fB',26,740,0,-720,.4,1,7)
+            shelter=struct.pack('<I7f',12,740,.13,-721,0,1,4,2)
+            hydrant=struct.pack('<I5fB',3,740,.13,-722,0,1,0)
+            path.write_bytes(headers+decoration+shelter+hydrant+struct.pack('<IH',0,0))
+            plan=dict(autoDistricts={'Hills':dict(bounds=[600,-900,800,-600])})
+            result=audit(path,plan,dict(models=[dict(id=7,name='estateGate')]))
+            self.assertEqual(result['byDistrict']['Hills'],{'estateGate':1,'hydrant':1,'shelter':1})
+            self.assertAlmostEqual(result['placements'][0]['yaw'],.4,places=4)
+
 if __name__=='__main__':unittest.main()

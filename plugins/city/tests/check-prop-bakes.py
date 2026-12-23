@@ -491,7 +491,7 @@ def check_repeat(image):
 
 check_compaction()
 audit = '--audit' in sys.argv
-from pack_street_props import GAME, destination
+from pack_street_props import FOCUSED, GAME, destination
 files = [p for folder in ('data','art') for p in (GAME/folder/'street-props').iterdir()]
 if any(p != destination(p.name) for p in files):
     raise ValueError('Street fixture in the wrong package')
@@ -509,7 +509,7 @@ for name in MATERIALS:
     if name.startswith('wood') or name in ('fabric','jacquard'):
         check_repeat(image)
     atlases[name] = image.convert('L')
-if {p.stem for p in paths}!=set(FURNITURE+STREET):
+if {p.stem for p in paths}!=set(FURNITURE+STREET+FOCUSED):
     raise ValueError('Unexpected street kit contents')
 printed = defaultdict(list)
 seen = set()

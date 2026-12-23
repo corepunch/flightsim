@@ -116,7 +116,7 @@ def islands(faces):
         yield group
 
 
-def turned(faces, *, smooth_profile=False):
+def turned(faces, *, smooth_profile=False, metric_bands=False):
     """Measure Scener lathe rings. Keep sloped strips continuous and poles planar."""
     rings = defaultdict(dict)
     seam = {}
@@ -150,6 +150,16 @@ def turned(faces, *, smooth_profile=False):
             x = unit(sub(b,a))
             y = unit(cross(cross(x,sub(c,a)),x))
             yield [[(p,n,(dot(sub(p,a),x),dot(sub(p,a),y))) for p,_,_ in tri] for tri,n in band]
+            continue
+        if metric_bands:
+            # Tapered flexible surfaces use their measured ring widths,
+            # not the constant width of the first band in a strip. Keep
+            # the meridian seam centred and successive ring edges shared.
+            if strip:
+                yield strip
+                strip = []
+            yield [[(*(seam[v] if u==1 else (p,n)),(arcs[v][u]-.5*arcs[v][1.],lengths[v]))
+                    for p,n,(u,v) in tri] for tri,_ in band]
             continue
         if not strip or min(r,s)<span*.62 or max(r,s)>span*1.6:
             if strip: yield strip
@@ -248,7 +258,8 @@ def build(scener,work,kind,far):
         if free:
             groups = [faces]
         elif role.startswith('turned'):
-            groups = turned(faces,smooth_profile=role.startswith('turnedSmooth'))
+            groups = turned(faces,smooth_profile=role.startswith('turnedSmooth'),
+                            metric_bands=role.startswith('turnedSmoothMetric'))
         else:
             groups = islands(faces)
         grain = wood_grain(name,faces) if slot==WOOD else None

@@ -96,6 +96,11 @@ def audit(plan):
     for p in s.entrance_paths: feature(p,'entry_path')
     for p in getattr(s,'private_driveways',[]): feature(p,'private_driveway')
     for item in getattr(s,'waterfront_props',[]): feature(geo.Point(item['point']),'waterfront_prop',model=item['kind'])
+    if getattr(s,'decorations',[]):
+        from city.decorations import catalog,prop_outline
+        records=catalog()
+        for item in s.decorations:
+            feature(prop_outline(item,records),'decoration',model=item.get('model',item['kind']),domain=item.get('domain','unknown'),district=item.get('district','unknown'),yaw=item['yaw'])
     for d in door_rows: feature(geo.Point(d['point']),'entry',width=d['width'],connected=d['connected'])
     for b in g.bays: feature(b.footprint(), 'garage'); feature(b.approach(g.road),'garage_approach')
     for _,line,t in s.ways:
@@ -111,7 +116,7 @@ def audit(plan):
         floorMismatches=sum(b['requestedFloors']!=d['storeys'] for b in c.records for d in b['doors']),missingEntrances=len(positive),unconnectedEntrances=sum(not d['connected'] for d in door_rows),
         offWalkEntrances=sum(d['walkGap']>.25 for d in door_rows),undersizedEntrances=sum(d['width']<.8 or d['height']<1.98 for d in door_rows),
         entranceLinks=len(s.entrance_paths),cornerTreatments=dict(Counter(s.corner_treatments)),
-        privateDriveways=len(driveway_rows),privateDrivewaysWithoutRamp=sum(not p['rampCount'] for p in driveway_rows),waterfrontProps=getattr(s,'waterfront_stats',{}),garages=len(garages),garageWithoutRamp=sum(not b['rampCount'] for b in garages),crossings=dict(crossings),
+        privateDriveways=len(driveway_rows),privateDrivewaysWithoutRamp=sum(not p['rampCount'] for p in driveway_rows),waterfrontProps=getattr(s,'waterfront_stats',{}),decorations=getattr(s,'decoration_stats',{}),garages=len(garages),garageWithoutRamp=sum(not b['rampCount'] for b in garages),crossings=dict(crossings),
         parks=len(plan.get('parks',[])),parkPlazas=len(list(parts(s.park_plazas))),
         terminalWalks=len(list(parts(s.terminal_walks))),
         pitchedRoofs=sum(r['roofTriangles']>0 for r in c.records),requestedPitchedRoofs=sum(r['roof']!='flat' for r in c.records),

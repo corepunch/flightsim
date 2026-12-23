@@ -161,6 +161,92 @@ static void CheckWaterfront(LCCityMap *city,NSMutableDictionary *shared) {
            (unsigned long)props,(unsigned long)piers,(unsigned long)models.count);
 }
 
+static float DecorationDistance(LCFixture *f,NSDictionary *row,simd_float2 point) {
+    simd_float2 d=point-LCXZ(f.position);
+    float c=cosf(f.yaw),s=sinf(f.yaw);
+    simd_float2 local={c*d.x-s*d.y,s*d.x+c*d.y};
+    simd_float2 half={ [row[@"half"][0] floatValue], [row[@"half"][1] floatValue] };
+    return simd_length(simd_max((simd_float2){0},simd_abs(local)-f.scale*half));
+}
+
+static void CheckDecorations(LCCityMap *city,NSMutableDictionary *shared) {
+    NSDictionary *manifest=nil;
+    for (NSURL *root in city.roots) {
+        NSData *bytes=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"street-props/decorations.json"]];
+        if (bytes) { manifest=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]; break; }
+    }
+    NSCAssert([manifest[@"version"] isEqual:@1] && [manifest[@"models"] count], @"Missing decoration catalog");
+    NSMutableDictionary *models=[NSMutableDictionary dictionary];
+    for (NSDictionary *row in manifest[@"models"]) {
+        NSString *name=row[@"name"];
+        SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+        NSCAssert(near && far && ReviewTriangles(near)>ReviewTriangles(far),@"Decoration %@ lacks a cheaper LOD",name);
+        CheckBake(near,shared);CheckBake(far,shared);
+        float x=[row[@"half"][0] floatValue], z=[row[@"half"][1] floatValue], h=[row[@"height"] floatValue];
+        for (SCNGeometry *mesh in @[near,far]) {
+            SCNVector3 lo,hi;
+            NSCAssert([mesh getBoundingBoxMin:&lo max:&hi],@"No bounds %@",name);
+            NSCAssert(fabs(fmax(fabs(lo.x),fabs(hi.x))-x)<=.06 &&
+                      fabs(fmax(fabs(lo.z),fabs(hi.z))-z)<=.06 &&
+                      fabs(hi.y-h)<=.06 && fabs(lo.y)<=.035,
+                      @"Decoration %@ bounds differ from catalog (%g,%g,%g)",name,
+                      fmax(fabs(lo.x),fabs(hi.x)),fmax(fabs(lo.z),fabs(hi.z)),hi.y);
+        }
+        models[name]=row;
+    }
+    NSMutableArray<LCFixture *> *placed=[NSMutableArray array];
+    NSMutableSet *used=[NSMutableSet set];
+    NSUInteger solids=0;
+    for (LCFixture *f in city.fixtures) {
+        if (f.kind!=LCFixtureDecoration) continue;
+        NSDictionary *row=models[f.decorationName];
+        NSCAssert(row,@"Unregistered decoration %@",f.decorationName);
+        [placed addObject:f];[used addObject:f.decorationName];
+        float x=[row[@"half"][0] floatValue],z=[row[@"half"][1] floatValue],h=[row[@"height"] floatValue];
+        NSArray *boxes=row[@"solids"] ?: @[@[@(-x),@0,@(-z),@(x),@(h),@(z)]];
+        float ground=[city surface:f.position.xz from:@(f.position.y)];
+        NSCAssert(ground>=0 && fabsf(ground-f.position.y)<.12f,@"Floating prop %@",f.decorationName);
+        for (NSArray *box in boxes) {
+            simd_float3 midpoint;
+            for (int i=0;i<3;++i) midpoint[i]=([box[i] floatValue]+[box[i+3] floatValue])*.5f;
+            simd_float3 at=LocalToWorld(f,midpoint);
+            NSCAssert([city blocks:at.xz radius:.025f altitude:at.y travelHeight:nil],@"Missing rotated collision %@",f.decorationName);
+            ++solids;
+        }
+        if ([f.decorationName isEqual:@"clothesline"]) {
+            simd_float3 open=LocalToWorld(f,(simd_float3){0,.3,0});
+            NSCAssert(![city blocks:open.xz radius:.04 altitude:open.y travelHeight:nil],@"Clothesline is wrongly a full ground barrier");
+        }
+    }
+    // The full old map still opens without kind-26 records. On a decorated
+    // map every registered model must actually appear at least once.
+    if (!placed.count) { printf("Decoration kit: %lu validated models (legacy map has no decoration records).\n",(unsigned long)models.count); return; }
+    NSCAssert(used.count==models.count,@"Unplaced decoration models: %@",[[NSSet setWithArray:models.allKeys] objectsPassingTest:^BOOL(NSString *name,BOOL *stop){return ![used containsObject:name];}]);
+    NSUInteger entries=0,garages=0;
+    for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) @autoreleasepool {
+        for (LCRegionalBuilding *plan in [city.architecture plansForKey:key error:NULL]) {
+            for (LCBuildingWall *wall in plan.walls) if (wall.mainFront) for (LCBuildingOpening *opening in wall.front.openings) {
+                if (opening.layout<13 || opening.layout==LCBuildingOpeningShutter || opening.layout==LCBuildingOpeningOpenPassage || opening.layout==LCBuildingOpeningService) continue;
+                simd_float2 door=wall.start+wall.along*((opening.left+opening.right)*.5f);
+                for (LCFixture *f in placed) if (simd_distance(door,f.position.xz)<6)
+                    NSCAssert(DecorationDistance(f,models[f.decorationName],door)>=1.0f,@"Blocked public door by %@",f.decorationName);
+                ++entries;
+            }
+        }
+    }
+    for (LCGarage *gate in city.garages) {
+        for (LCFixture *f in placed) if (simd_distance(f.position.xz,gate.center)<16) {
+            for (int d=0;d<=10;++d) {
+                simd_float2 p=gate.center-gate.inward*(float)d;
+                NSCAssert(DecorationDistance(f,models[f.decorationName],p)>1.05f,@"Blocked garage approach by %@",f.decorationName);
+            }
+        }
+        ++garages;
+    }
+    printf("Decoration kit: %lu models, %lu placed props, %lu rotated solids; %lu doors and %lu garage approaches clear.\n",
+           (unsigned long)models.count,(unsigned long)placed.count,(unsigned long)solids,(unsigned long)entries,(unsigned long)garages);
+}
+
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HWorld *world = ReviewWorld(argc>2 ? [NSURL fileURLWithPath:@(argv[2]) isDirectory:YES] : nil);
@@ -186,6 +272,7 @@ int main(int argc,const char *argv[]) {
         }
             CheckWaterfront(city,finishes);
         CheckPort(city);
+        CheckDecorations(city,finishes);
         puts("PASS: surveyed fixture transforms, shared materials, AO and both levels of detail.");
     }
 }

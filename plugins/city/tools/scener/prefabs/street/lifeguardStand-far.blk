@@ -1,0 +1,5 @@
+<prefab up="y" front="+z">
+  <include src="../../outdoor.xml"/>
+  <lookout-frame/>
+  <lookout-rung y="18"/><lookout-rung y="48"/><lookout-rung y="78"/><lookout-rung y="108"/>
+</prefab>

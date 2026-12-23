@@ -38,6 +38,9 @@ def inputs(plan):
              game / "data/vehicles/lineup/fleet.json",
              game / "game.json", plan]
     paths.extend(root.rglob("*.py"))
+    decorations = game / "data/street-props/decorations.json"
+    if decorations.is_file():
+        paths.append(decorations)
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 

@@ -10,12 +10,13 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
     LCFixturePalm, LCFixtureBollard, LCFixtureShelter,
     LCFixtureParasol, LCFixtureLounger, LCFixtureLoungerRaised, LCFixturePicnicTable,
     LCFixtureLifeRing, LCFixturePierLight, LCFixtureCrate, LCFixturePierBench, LCFixturePierBin,
-    LCFixtureLaunchPier, LCFixtureLinerPier, LCFixtureContainer, LCFixtureGantry,
+    LCFixtureLaunchPier, LCFixtureLinerPier, LCFixtureContainer, LCFixtureGantry, LCFixtureDecoration,
 };
 @interface LCFixture : NSObject
 @property(nonatomic, readonly) LCFixtureKind kind;
 @property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic, readonly) BOOL backrest;
+@property(nonatomic, readonly, nullable) NSString *decorationName;
 @property(nonatomic, readonly) simd_float3 position;
 @property(nonatomic, readonly) simd_float2 canopy;
 @property(nonatomic, readonly) float yaw, scale;

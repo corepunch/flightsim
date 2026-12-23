@@ -13,7 +13,7 @@ from prop_geometry import cross, dot, objects, PREFABS, sub
 from pack_street_props import GAME, cook
 
 OUT = GAME / 'data/foliage'
-BUDGET = {'tree':(120,48),'palm':(130,82)}
+BUDGET = {'tree':(120,48),'palm':(130,82),'bush':(24,12)}
 # Same alpha test as the fragment modifier in BlockPlantRenderer.
 LEAF_ALPHA = ceil(.435*255)
 
@@ -117,7 +117,7 @@ def export(scener, work, species, variant, detail):
     subprocess.run([scener, '--check', path, '--strict'], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([scener, '--export', obj, path], check=True)
     sections = {name: faces for name, _, faces in objects(obj)}
-    if set(sections) != {'wood','leaves'}:
+    if set(sections) != ({'leaves'} if species=='bush' else {'wood','leaves'}):
         raise ValueError(f'{source}: unexpected sections {list(sections)}')
     check_normals(source,species,sections['leaves'])
     return sections
@@ -172,7 +172,7 @@ def main():
         for species in BUDGET:
             for variant in range(3):
                 meshes = {tier:export(args.scener,Path(work),species,variant,tier) for tier in ('near','far')}
-                crown = None if species == 'palm' else Crown(meshes['near']['leaves'],variant,atlas)
+                crown = None if species == 'palm' else Crown(meshes['near']['leaves'],3 if species=='bush' else variant,atlas)
                 tiers = [pack(mesh,species,tier,crown) for tier,mesh in meshes.items()]
                 path = OUT / f'{species}{variant}.hprop'
                 if tiers[1][0] >= tiers[0][0]:

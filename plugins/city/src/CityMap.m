@@ -3,6 +3,7 @@
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
 @property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
+@property(nonatomic, copy, nullable) NSString *decorationName;
 @property(nonatomic) BOOL backrest;
 @property(nonatomic) simd_float3 position;
 @property(nonatomic) simd_float2 canopy;
@@ -109,7 +110,7 @@ static BOOL IsPier(LCFixtureKind kind) {
 // plane. A parasol's canopy is overhead; only its mast obstructs travel.
 static simd_float2 FixtureHalf(LCFixture *fixture) {
     static const simd_float2 reaches[] = {
-        {0.13,0.13},{0.29,0.29},{0.94,0.32},{0.21,0.21},{0.13,0.13},{0.36,0.32},
+        {0.13,0.13},{0.29,0.29},{0.94,0.32},{0.29,0.223},{0.13,0.13},{0.36,0.32},
         {0.25,0.25},{0.06,0.06},{0.13,0.13},{0.35,0.28},{0.25,0.25},{0.10,0.10},{0,0},
         {.11,.11},{.33,.98},{.33,.98},{.96,.83},{.385,.21},{.11,.11},{.412,.205},{.92,.304},{.278,.278},
         {1.6,11},{2,14.5},
@@ -200,6 +201,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSMutableData *_hits;
     NSMutableArray<LCCitySolid *> *_allSolids;
     NSMutableArray<LCFixture *> *_allFixtures;
+    NSDictionary<NSNumber *,NSDictionary *> *_decorationCatalog;
     LCTerrainPlan *_terrain;
     LCCityRoutes *_routes;
     NSMutableDictionary<NSNumber *, LCCityBlock *> *_cells;
@@ -482,11 +484,70 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return YES;
 }
 
+// New prefab IDs are serialized as VIL6 variants, not native enum entries.
+// A malformed or unknown model is rejected; old worlds need no manifest.
+- (nullable NSDictionary *)decoration:(int)code {
+    if (!_decorationCatalog) {
+        id manifest=nil;
+        for (NSURL *root in _roots) {
+            manifest=LCReadCityJSON(root,@"street-props/decorations.json",NULL);
+            if (manifest) break;
+        }
+        if (![manifest isKindOfClass:NSDictionary.class] || ![manifest[@"version"] isEqual:@1]) return nil;
+        id rows=manifest[@"models"];
+        if (![rows isKindOfClass:NSArray.class] || ![rows count] || [rows count]>256) return nil;
+        NSMutableDictionary *catalog=[NSMutableDictionary dictionary];
+        NSMutableSet *names=[NSMutableSet set];
+        NSCharacterSet *invalid=[[NSCharacterSet alphanumericCharacterSet] invertedSet];
+        for (id row in rows) {
+            if (![row isKindOfClass:NSDictionary.class]) return nil;
+            id identifier=row[@"id"], name=row[@"name"], half=row[@"half"], height=row[@"height"];
+            if (![identifier isKindOfClass:NSNumber.class] || [identifier doubleValue]!=[identifier intValue] ||
+                [identifier intValue]<0 || [identifier intValue]>255 || catalog[identifier] ||
+                ![name isKindOfClass:NSString.class] || ![name length] || [name length]>64 ||
+                [name rangeOfCharacterFromSet:invalid].location!=NSNotFound || [names containsObject:name] ||
+                ![half isKindOfClass:NSArray.class] || [half count]!=2 || ![height isKindOfClass:NSNumber.class]) return nil;
+            for (id n in @[half[0],half[1],height]) {
+                if (![n isKindOfClass:NSNumber.class] || !([n doubleValue]>0 && [n doubleValue]<=24)) return nil;
+            }
+            catalog[identifier]=row;
+            [names addObject:name];
+        }
+        _decorationCatalog=[catalog copy];
+    }
+    return _decorationCatalog[@(code)];
+}
+
+- (BOOL)indexDecoration:(LCFixture *)fixture model:(NSDictionary *)model {
+    float x=[model[@"half"][0] floatValue], z=[model[@"half"][1] floatValue], h=[model[@"height"] floatValue];
+    id rows=model[@"solids"] ?: @[@[@(-x),@0,@(-z),@(x),@(h),@(z)]];
+    if (![rows isKindOfClass:NSArray.class] || ![rows count] || [rows count]>32) return NO;
+    for (id row in rows) {
+        if (![row isKindOfClass:NSArray.class] || [row count]!=6) return NO;
+        float box[6];
+        for (int j=0;j<6;++j) {
+            if (![row[j] isKindOfClass:NSNumber.class]) return NO;
+            box[j]=[row[j] floatValue];
+            if (!isfinite(box[j])) return NO;
+        }
+        if (!(box[0]<box[3] && box[1]<box[4] && box[2]<box[5]) ||
+            box[0]<-x-.02f || box[3]>x+.02f || box[2]<-z-.02f || box[5]>z+.02f || box[1]<-.1f || box[4]>h+.02f) return NO;
+        simd_float2 corners[]={
+            LCXZ(FixtureWorld(fixture,box[0],0,box[2])),LCXZ(FixtureWorld(fixture,box[3],0,box[2])),
+            LCXZ(FixtureWorld(fixture,box[3],0,box[5])),LCXZ(FixtureWorld(fixture,box[0],0,box[5]))};
+        for (int j=0;j<4;++j) if (!LCInside(corners[j],self.low,self.high)) return NO;
+        LCCitySolid *solid=Solid(corners,4,nil,box[1]*fixture.scale+fixture.position.y,box[4]*fixture.scale+fixture.position.y);
+        if (!solid) return NO;
+        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
+    }
+    return YES;
+}
+
 - (BOOL)readFixture:(LCCityReader *)r surveyed:(BOOL)surveyed variants:(BOOL)variants {
     uint32_t kind = LCCityWord(r);
     float x = LCCityFloat(r), y = LCCityFloat(r), z = LCCityFloat(r);
     float yaw = LCCityFloat(r), scale = LCCityFloat(r);
-    if (kind > LCFixtureGantry || (kind>LCFixtureShelter && !variants) ||
+    if (kind > LCFixtureDecoration || (kind>LCFixtureShelter && !variants) ||
         ((IsPier(kind) || kind==LCFixtureContainer || kind==LCFixtureGantry) && scale!=1) || (kind>=LCFixtureParasol && !(fabsf(y)<10000)) || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
         !(kind == LCFixtureTree ? scale >= 0.01f && scale <= 12 : scale >= 0.5f && scale <= 4)) return NO;
     LCFixture *fixture = [LCFixture new];
@@ -503,7 +564,12 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         fixture.canopy = canopy;
     } else {
         int code = surveyed ? LCCityByte(r) : 0;
-        if (kind==LCFixtureContainer) {
+        if (kind==LCFixtureDecoration) {
+            NSDictionary *row=[self decoration:code];
+            if (!row) return NO;
+            fixture.decorationName=row[@"name"];
+            if (![self indexDecoration:fixture model:row]) return NO;
+        } else if (kind==LCFixtureContainer) {
             if (code>=8) return NO;
             fixture.containerVariant=code;
         } else if (variants && kind == LCFixtureBench && code) {
@@ -527,6 +593,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     [_allFixtures addObject:fixture];
     if (IsPier(kind)) return !r->failed && [self indexPier:fixture];
     if (kind==LCFixtureGantry) return !r->failed && [self indexGantry:fixture];
+    if (kind==LCFixtureDecoration) return !r->failed; // indexed spatial solids, not a second full-box obstacle
     float reach = kind==LCFixtureParasol ? 2.35f*scale : fmaxf(1,simd_length(FixtureHalf(fixture)));
     [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) { [block.fixtures addObject:fixture]; }];
     return !r->failed;

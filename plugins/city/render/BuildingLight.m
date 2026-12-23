@@ -39,8 +39,8 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
     uint8_t *pixels = shade.mutableBytes;
     for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) {
         for (LCFixture *fixture in [city fixturesForKey:key]) {
-            if (fixture.kind!=LCFixtureTree) continue;
-            SCNGeometry *model = LCStreetTree(city.roots,fixture.treeModel);
+            if (fixture.kind!=LCFixtureTree && fixture.kind!=LCFixturePalm) continue;
+            SCNGeometry *model = LCStreetTree(city.roots,fixture.treeModel+(fixture.kind==LCFixturePalm ? 3 : 0));
             SCNVector3 high;
             if ([model getBoundingBoxMin:NULL max:&high]) AddCrown(pixels,low,pitch,fixture.position,high.y*fixture.scale);
         }
