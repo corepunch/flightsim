@@ -7,7 +7,7 @@ import zlib
 import numpy as np
 import shapely as geo
 from shapely.geometry import LineString, box
-from city.terrain.lighting import Skyline
+from city.terrain.lighting import ground_visibility
 
 TILE = 100
 PLAN_UNIT = 1/256
@@ -259,7 +259,7 @@ def pavement(city,patches,covered,light,ramp_sites,wear,*,ground=GROUND):
 
 
 def write_terrain(output,city,buildings,patches,covered,ramps=(),wear=None,*,ground=GROUND):
-    light = Skyline(city.low,buildings).ground_light()
+    light = ground_visibility(city.low,buildings)
     packets = list(pavement(city,patches,covered,light,ramps,wear,ground=ground))
     relief = pack(city.field.astype('<i2').tobytes())
     with (output/'terrain.plan').open('wb') as f:

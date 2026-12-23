@@ -175,6 +175,7 @@ static NSArray<SCNGeometry *> *CoachLOD(NSDictionary *profile,NSString *nearKey,
             material.transparency = .38;
             material.writesToDepthBuffer = NO;
         }
+        if (!window) LCUseVertexVisibility(material,NO);
         materials[slot] = material;
     }
     _geometry = CoachLOD(profile,@"parts",@"farParts",slots,_pitch,materials);

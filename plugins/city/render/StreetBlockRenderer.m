@@ -204,7 +204,8 @@ static NSString *const CurbShader =
     @"float shade = smoothstep(0.0,0.09,uv.y)*(1.0-smoothstep(0.267,0.308,uv.y));\n"
     @"float wick = 1.0-smoothstep(0.0,0.045+0.12*silt,uv.y);\n"
     @"float dirt = max(wick,1.0-shade)*saturate(0.30+0.6*silt+0.4*pits);\n"
-    @"_surface.diffuse.rgb *= weather*(0.50+0.95*shade+0.32*lip)*(1.0-0.64*cut);\n"
+    @"_surface.diffuse.rgb *= weather*(1.0-0.64*cut);\n"
+    @"_surface.ambient.rgb *= saturate((0.50+0.95*shade+0.32*lip)/1.45);\n"
     @"_surface.diffuse.rgb *= (1.0-0.18*dirt)*(1.0-0.48*crack-0.22*chip);\n";
 static NSString *const RepairGeometry =
     @"#pragma varyings\n"
@@ -292,13 +293,14 @@ static NSString *const SidewalkShader =
     @"float edge = in.lawnDepth+clamp(0.14*(blade.g-0.20)+0.06*(broad.g-0.20),-0.023,0.023);\n"
     @"float overlap = lawn*(1.0-smoothstep(0.015,0.075,edge));\n"
     @"float contact = lawn*(1.0-smoothstep(0.01,0.12,edge));\n"
-    @"slab = mix(slab,grass*shade,overlap)*(1.0-0.19*contact);\n"
+    @"slab = mix(slab,grass,overlap);\n"
+    @"float3 slabSky = mix(float3(1),shade,overlap)*(1.0-0.19*contact);\n"
     @"\n"
     @"// A taper reveals less of the same course. Keep the fine blades\n"
     @"// and the broad patches aligned to the curb through the blend.\n"
     @"float3 turf = grassMap.sample(stripTile,float2(in.course*0.25,0.20+uv.y*0.25)).rgb;\n"
     @"float3 patches = grassMap.sample(stripTile,float2(in.course/13.0,0.68+uv.y/13.0)).rgb;\n"
-    @"float3 vergeGrass = mix(turf,patches,0.22)*float3(0.52,0.83,0.47)*shade;\n"
+    @"float3 vergeGrass = mix(turf,patches,0.22)*float3(0.52,0.83,0.47);\n"
     @"float fringe = clamp(0.18*(turf.g-0.20)+0.08*(patches.g-0.20),-0.034,0.034);\n"
     @"float seam = in.vergeDepth+fringe;\n"
     @"float curbShade = 1.0-smoothstep(0.15,0.28,uv.y+fringe);\n"
@@ -307,8 +309,10 @@ static NSString *const SidewalkShader =
     @"// both road profiles. A clamped strip there repeats one row of\n"
     @"// texels across the island. Carry the lawn projection through it.\n"
     @"float median = smoothstep(0.0,0.5,-uv.y);\n"
-    @"vergeGrass = mix(vergeGrass*(1.0-0.31*curbShade),grass*shade,median);\n"
-    @"_surface.diffuse.rgb = mix(vergeGrass,slab,smoothstep(-0.015,0.075,seam))*(1.0-0.19*seamShade);\n";
+    @"vergeGrass = mix(vergeGrass,grass,median);\n"
+    @"float paving = smoothstep(-0.015,0.075,seam);\n"
+    @"_surface.diffuse.rgb = mix(vergeGrass,slab,paving);\n"
+    @"_surface.ambient.rgb *= mix(shade*(1.0-0.31*curbShade*(1.0-median)),slabSky,paving)*(1.0-0.19*seamShade);\n";
 static NSString *const TrailShader =
     @"#pragma arguments\n"
     @"texture2d<float> landCover;\n"
@@ -316,7 +320,7 @@ static NSString *const TrailShader =
     @"constexpr sampler atlas(filter::linear,mip_filter::linear,address::clamp_to_edge);\n"
     @"float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;\n"
     @"float shadow = landCover.sample(atlas,(p-%@)/(-2.0*%@)).b;\n"
-    @"_surface.diffuse.rgb *= mix(float3(1.0),float3(0.47,0.60,0.42),shadow);\n";
+    @"_surface.ambient.rgb *= mix(float3(1.0),float3(0.47,0.60,0.42),shadow);\n";
 static NSString *const LandShader =
     @"#pragma arguments\n"
     @"texture2d<float> soil;\n"
@@ -340,7 +344,8 @@ static NSString *const LandShader =
 // Polygon edges define turf coverage. The filtered map only darkens the
 // blades near paving, so a distant mip cannot turn the lawn into concrete.
 static NSString *const LawnFinish =
-    @"_surface.diffuse.rgb = grass*shade*(1.0-0.32*cover.r);\n";
+    @"_surface.diffuse.rgb = grass;\n"
+    @"_surface.ambient.rgb *= shade*(1.0-0.32*cover.r);\n";
 static NSString *const EarthFinish =
     @"float3 sand = soil.sample(tiled,p/8.0).rgb*float3(1.22,1.10,0.93);\n"
     @"float3 stone = hardscape.sample(tiled,p/6.0).rgb;\n"
@@ -349,7 +354,7 @@ static NSString *const EarthFinish =
     @"// Paving and bare earth are disjoint fractions of a filtered texel.\n"
     @"// A boundary between them can have no grass at all.\n"
     @"float3 land = grass*saturate(1.0-cover.r-cover.g)+earth*cover.g+concrete*cover.r;\n"
-    @"land *= shade;\n"
+    @"_surface.ambient.rgb *= shade;\n"
     @"_surface.diffuse.rgb = land;\n";
 // Flat sea at the authored datum. Large swells and wind ripples vary
 // independently in world metres; the sky glints change with the viewer.

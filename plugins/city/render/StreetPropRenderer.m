@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../buildings/src/LCBuilding.h"
 
 static void RequireProp(BOOL valid,NSString *path) {
     if (!valid) [NSException raise:NSInternalInconsistencyException format:@"Missing or invalid prop: %@",path];
@@ -20,6 +21,7 @@ NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDi
         if (data) break;
     }
     RequireProp(data.length>=4 && !memcmp(data.bytes,"HPR5",4),path);
+    for (SCNMaterial *material in finishes.allValues) LCUseVertexVisibility(material,NO);
     NSMutableArray *models = [NSMutableArray arrayWithCapacity:2];
     NSUInteger cursor = 4;
     while (cursor<data.length) {

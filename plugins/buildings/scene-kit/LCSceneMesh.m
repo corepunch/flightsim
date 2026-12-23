@@ -50,6 +50,7 @@ static NSArray *BalconyMaterials(void) {
         NSMutableArray *slots = [NSMutableArray array];
         for (NSString *file in @[@"concrete_floor_02.jpg",@"metal_plate_02.jpg"]) {
             SCNMaterial *m = LCSceneTexture(file,YES);
+            LCUseVertexVisibility(m,NO);
             if (!slots.count) m.diffuse.contentsTransform = SCNMatrix4MakeScale(.5,.5,1);
             [slots addObject:m];
         }

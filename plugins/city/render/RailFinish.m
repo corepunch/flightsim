@@ -22,9 +22,11 @@ NSArray<SCNMaterial *> *LCRailPalette(NSArray<NSURL *> *roots,NSArray<SCNMateria
     cream.multiply.contents = LCCityPaint(0xf5f1d1,1);
     SCNMaterial *tactile = [city[LCMeshWarning] copy];
     tactile.multiply.contents = LCCityPaint(0x25c6ff,1);
-    return @[city[7],city[8],city[11],RailPhoto(roots,@"steel",1),cream,RailPhoto(roots,@"roof",2),
+    NSArray *materials = @[city[7],city[8],city[11],RailPhoto(roots,@"steel",1),cream,RailPhoto(roots,@"roof",2),
              RailPhoto(roots,@"deck",2),tactile,RailPhoto(roots,@"tile",2),RailPhoto(roots,@"wall",0),
              LCCityMaterial(0xfff3cf,YES),city[8]];
+    for (SCNMaterial *material in materials) LCUseVertexVisibility(material,NO);
+    return materials;
 }
 
 static void RailPrint(CGContextRef ink,NSString *text,CGFloat x,CGFloat width,LCPaint *color) {

@@ -27,7 +27,8 @@ static NSString *const GlazingShader =
     @"    bay.y -= bayGrid.y;\n"
     @"    backing = panes.sample(tiled,(bay+0.04+0.92*pane)/bayGrid.z).rgb;\n"
     @"}\n"
-    @"_surface.diffuse.rgb = backing*visibility;\n";
+    @"_surface.diffuse.rgb = backing;\n"
+    @"_surface.ambient.rgb *= visibility;\n";
 static NSString *const WindowGeometry =
     @"#pragma varyings\n"
     @"float3 windowLight;\n"
@@ -76,6 +77,7 @@ static NSString *const GlassShader =
     @"\n"
     @"float visibility = in.windowLight.x*(in.windowLight.y > 0.0 ? contact : 1.0);\n"
     @"\n"
+    @"// This layer is environment reflection only; it has no solar or emissive contribution.\n"
     @"radiance *= visibility;\n"
     @"_output.color = float4(alpha*radiance,alpha);\n";
 static NSString *const RoomShader =
@@ -217,7 +219,8 @@ static NSString *const WindowShader =
     @"float3 blind = float3(2.38,1.87,1.24);\n"
     @"float3 transmission = cell == 2 ? blind : daylight*(cell == 4 ? 0.37 : 0.82);\n"
     @"\n"
-    @"_surface.diffuse.rgb = panes.sample(panesSampler,tex).rgb*transmission*(0.35*visibility);\n";
+    @"_surface.diffuse.rgb = panes.sample(panesSampler,tex).rgb*transmission*0.35;\n"
+    @"_surface.ambient.rgb *= visibility;\n";
 static NSString *const ShutterShader =
     @"#pragma body\n"
     @"_surface.diffuse.rgb *= 0.62+0.38*smoothstep(0.0,0.18,fract(_surface.diffuseTexcoord.y*22.0));\n";
@@ -400,7 +403,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     door.diffuse.mipFilter = SCNFilterModeLinear;
     door.diffuse.maxAnisotropy = 4;
     SCNMaterialProperty *panes = LinearProperty(ArchitectureImage(@"panes.jpg",0,NO));
-    SCNMaterial *windows = LCCityMaterial(0xffffff,YES);
+    SCNMaterial *windows = LCCityMaterial(0xffffff,NO);
     [windows setValue:panes forKey:@"panes"];
     windows.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:WindowShader};
     SCNMaterial *shutter = CityTint(steel,0x758586);
@@ -467,7 +470,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
-        SCNMaterial *pane = LCCityMaterial(0xffffff,YES);
+        SCNMaterial *pane = LCCityMaterial(0xffffff,NO);
         pane.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WindowGeometry,SCNShaderModifierEntryPointSurface:GlazingShader};
         float left = [fit[@"left"] floatValue];
         SCNVector4 bounds = SCNVector4Make(left,[fit[@"head"] floatValue],1-left,[fit[@"sill"] floatValue]);
@@ -514,5 +517,6 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
         [slots addObject:[[LCTexture alloc] initWithRecord:source.record].material];
     }
     NSCAssert(slots.count==LCMeshMaterialCount(),@"City material indices changed");
+    for (SCNMaterial *material in [NSSet setWithArray:slots]) LCUseVertexVisibility(material,NO);
     return slots;
 }

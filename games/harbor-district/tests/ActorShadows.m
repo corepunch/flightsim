@@ -30,6 +30,31 @@ static void CheckPersonShadow(SCNRenderer *renderer, SCNNode *person, NSBitmapIm
     NSCAssert(dark > total*.12, @"Missing pedestrian shadow on sunlit asphalt (%d/%d samples)", dark, total);
 }
 
+// Read linear green radiance, not tone-mapped snapshot colors: compare one
+// receiver texel with and without the hidden vehicle's analytic sky blockage.
+static float RoadRadiance(SCNRenderer *renderer) {
+    [SCNTransaction flush];
+    const NSUInteger side = 256;
+    MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+        width:side height:side mipmapped:NO];
+    desc.usage = MTLTextureUsageRenderTarget;
+    desc.storageMode = MTLStorageModeShared;
+    id<MTLTexture> tex = [renderer.device newTextureWithDescriptor:desc];
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = tex;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLCommandQueue> queue = [renderer.device newCommandQueue];
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    [renderer renderAtTime:1 viewport:CGRectMake(0,0,side,side) commandBuffer:command passDescriptor:pass];
+    [command commit];
+    [command waitUntilCompleted];
+    HCheck(command.status == MTLCommandBufferStatusCompleted);
+    __fp16 pixel[4];
+    [tex getBytes:pixel bytesPerRow:sizeof(pixel) fromRegion:MTLRegionMake2D(side/2,side/2,1,1) mipmapLevel:0];
+    return (float)pixel[1];
+}
+
 static void CheckRoad(HWorld *world, HRenderer *view, SCNRenderer *renderer, SCNNode *vehicle) {
     // Compare the road under the hidden fifth car with the same pixel after removing it.
     vehicle.hidden = YES;
@@ -43,18 +68,38 @@ static void CheckRoad(HWorld *world, HRenderer *view, SCNRenderer *renderer, SCN
     view.camera.simdPosition = target + (simd_float3){0, 48, 36};
     [view.camera simdLookAt:target up:(simd_float3){0, 1, 0} localFront:(simd_float3){0, 0, -1}];
     simd_float4x4 pose = view.camera.simdTransform;
-    CGFloat samples[2];
+    NSArray<SCNNode *> *lights = [view.scene.rootNode childNodesPassingTest:^BOOL(SCNNode *node, BOOL *stop) {
+        return node.light != nil;
+    }];
+    NSMutableArray<NSNumber *> *intensities = [NSMutableArray arrayWithCapacity:lights.count];
+    for (SCNNode *node in lights) [intensities addObject:@(node.light.intensity)];
+    float sky[2], direct[2];
     for (int i = 0; i < 2; i++) {
         [view updateWorld:world dt:0 viewport:CGSizeZero cameraPose:&pose];
-        NSColor *pixel = [Frame(renderer, 1, CGSizeMake(256, 256), SCNAntialiasingModeNone) colorAtX:128 y:128];
-        HCheck(pixel);
-        samples[i] = pixel.greenComponent;
+        for (NSUInteger j=0; j<lights.count; ++j) {
+            SCNLight *light = lights[j].light;
+            // Keep the directional light graph present to avoid SceneKit's
+            // automatic preview lighting, but remove its visible contribution.
+            light.intensity = [light.type isEqualToString:SCNLightTypeAmbient] ? intensities[j].doubleValue : .001;
+        }
+        sky[i] = RoadRadiance(renderer);
+        for (NSUInteger j=0; j<lights.count; ++j) {
+            SCNLight *light = lights[j].light;
+            light.intensity = [light.type isEqualToString:SCNLightTypeAmbient] ? 0 : intensities[j].doubleValue;
+        }
+        direct[i] = RoadRadiance(renderer);
         if (i == 0) {
             [cars removeObjectAtIndex:0];
             world.cars = cars;
         }
     }
-    NSCAssert(samples[0] < samples[1] * 0.65, @"Missing floor pan shade beyond four cars and 42 m");
+    for (NSUInteger j=0; j<lights.count; ++j) lights[j].light.intensity = intensities[j].doubleValue;
+    printf("Distant floor pan, linear green under / clear: sky %.4f/%.4f, direct %.4f/%.4f\n",
+        sky[0],sky[1],direct[0],direct[1]);
+    fflush(stdout);
+    NSCAssert(sky[1] > .01f && sky[0] < sky[1] * .65f, @"Missing floor pan sky occlusion beyond four cars and 42 m");
+    NSCAssert(direct[1] > .01f && fabsf(direct[0]-direct[1]) < .001f,
+              @"Floor pan changed direct sunlight instead of just sky visibility");
 }
 
 int main(int argc, const char *argv[]) {
@@ -106,6 +151,6 @@ int main(int argc, const char *argv[]) {
         HCheck([data writeToURL:[out URLByAppendingPathComponent:@"Harbor-No-Blob-Shadows.png"] atomically:NO]);
         CheckPersonShadow(renderer, person, frame, 0.65);
         CheckRoad(world, view, renderer, vehicle);
-        puts("PASS: visible pedestrian shadow, vehicle floor shade and mesh casters without blob geometry.");
+        puts("PASS: visible pedestrian shadow, ambient-only vehicle floor shade and mesh casters without blob geometry.");
     }
 }

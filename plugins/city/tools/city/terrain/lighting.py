@@ -4,6 +4,91 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
+# Ground AO integrates the part of a cosine-weighted hemisphere which is
+# visible within 14 m. Project each finite sky ray through the actual footprint
+# prisms. A shared mask unions occluders, so a party wall is never counted twice.
+def ground_visibility(low, buildings, reach=14.):
+    from shapely.geometry.polygon import orient
+
+    # Four subpixels straddle each integer-metre node (including both map edges).
+    # All tiles are cut from this one lattice, never baked in isolation.
+    shape = tuple(2*(-2*np.asarray(low, dtype=int)+1))
+    volumes = []
+    solid = Image.new('L', shape)
+    def face(image, rings, offset):
+        coords = [np.rint(r+offset).astype('i4') for r in rings]
+        if len(coords)==1:
+            ImageDraw.Draw(image).polygon(coords[0].ravel().tolist(), fill=1)
+        else:
+            # Punch holes only in this volume, not in adjacent/overlapping solids.
+            lo,hi = coords[0].min(axis=0),coords[0].max(axis=0)
+            mask = Image.new('L', tuple(hi-lo+1))
+            pen = ImageDraw.Draw(mask)
+            for i,r in enumerate(coords):
+                pen.polygon((r-lo).ravel().tolist(), fill=int(i==0))
+            image.paste(1, tuple(lo), mask.point(lambda v: v*255))
+
+    for polygon,top,base in buildings:
+        if top<=base or base>=reach:
+            continue
+        p = orient(polygon)
+        rings = [2*(np.asarray(r.coords)[:,:2]-low)+.5 for r in (p.exterior,*p.interiors)]
+        a = np.concatenate([r[:-1] for r in rings])
+        b = np.concatenate([r[1:] for r in rings])
+        volumes.append((rings,a,b,b-a,float(top),max(0.,float(base))))
+        if base<=0:
+            face(solid,rings,0)
+
+    # Uniform increments in sin(elevation)^2 give equal diffuse irradiance.
+    # Rotate alternate elevation rings to avoid aligning the samples with roads.
+    around,levels = 16,4
+    hits = np.zeros(shape[::-1],dtype='u1')
+    for j in range(levels):
+        sy = math.sqrt((j+.5)/levels)
+        horizontal = math.sqrt(1-sy*sy)
+        for k in range(around):
+            angle = 2*math.pi*(k+.25+.5*(j%2))/around
+            d = -2*np.array([math.cos(angle),math.sin(angle)])
+            mask = Image.new('L',shape)
+            pen = ImageDraw.Draw(mask)
+            for rings,a,b,edge,top,base in volumes:
+                if base>=reach*sy:
+                    continue
+                near = d*(horizontal*base/sy)
+                far = d*(horizontal*min(reach,top/sy))
+                if base>0:
+                    face(mask,rings,near)  # suspended roofs also have a soffit
+                # A swept outline plus its starting face covers prisms of any
+                # profile, including holes. Grounded interiors are hidden below.
+                outer = edge[:,0]*d[1]-edge[:,1]*d[0] < 0
+                v,w = a[outer],b[outer]
+                quads = np.rint(np.stack((v+near,w+near,w+far,v+far),axis=1)).astype('i4')
+                for poly in quads.reshape(-1,8).tolist():
+                    pen.polygon(poly,fill=1)
+            hits += np.asarray(mask)
+    outside = 1-np.asarray(solid)
+    def gather(a):
+        return a.reshape(shape[1]//2,2,shape[0]//2,2).sum(axis=(1,3),dtype='u2')
+    weight = gather(outside)
+    energy = gather(outside*(around*levels-hits))
+    valid = weight>0
+    field = np.zeros_like(energy,dtype='f4')
+    np.divide(energy,weight*(around*levels),out=field,where=valid)
+    # Vertices and metre cells sometimes straddle the wall. Extend exterior
+    # values through the hidden solid, rather than filtering a black underside
+    # into the visible pavement. This does not change any measured sample.
+    while valid.any() and not valid.all():
+        m = np.pad(valid.astype('u1'),1)
+        f = np.pad(field,1)
+        count = m[1:-1,:-2]+m[1:-1,2:]+m[:-2,1:-1]+m[2:,1:-1]
+        new = ~valid & (count>0)
+        np.divide(f[1:-1,:-2]+f[1:-1,2:]+f[:-2,1:-1]+f[2:,1:-1],
+                  count,out=field,where=new)
+        valid |= new
+    # Five bits suffice for interpolated vertex irradiance (<=1.7% error).
+    return np.rint(np.rint(np.clip(field,0,1)*31)*(255/31)).astype('u1')
+
+
 class Skyline:
     def __init__(self,low,buildings):
         self.low = low
@@ -20,19 +105,6 @@ class Skyline:
         self.heights = np.asarray(image)
         angles = np.arange(8)*np.pi/4
         self.rays = [(float(x),float(z)) for x,z in zip(np.cos(angles),np.sin(angles))]
-
-    def ground_light(self):
-        # Shared metre samples keep lighting continuous across cell edges.
-        h = np.pad(self.heights.astype('f4'),14,mode='edge')
-        blocked = np.zeros_like(self.heights,dtype='f4')
-        rows,cols = self.heights.shape
-        for dx,dz in self.rays:
-            slope = np.zeros_like(blocked)
-            for distance in (2,6,14):
-                x,z = 14+round(dx*distance),14+round(dz*distance)
-                np.maximum(slope,h[z:z+rows,x:x+cols]/distance,out=slope)
-            blocked += slope/np.sqrt(1+slope*slope)
-        return np.pad(np.rint(255*(1-.66*blocked/8)).astype('u1'),((0,1),(0,1)),mode='edge')
 
     def samples(self,v,city):
         x,z = v[:,0]-self.low[0],v[:,2]-self.low[1]

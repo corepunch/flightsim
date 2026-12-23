@@ -8,6 +8,24 @@ static NSString *const AmbientShader =
 @"_surface.ambient.rgb = _surface.diffuse.rgb * float3(0.824, 0.761, 0.714);\n"
 ;
 
+// The vehicle files store sky visibility in RGB, not vertex paint.
+// Pass the scalar separately and stop SceneKit from tinting direct light.
+static NSString *const VehicleVisibilityGeometry =
+@"#pragma varyings\n"
+@"float vehicleVisibility;\n"
+@"#pragma body\n"
+@"out.vehicleVisibility = saturate(_geometry.color.r);\n"
+@"_geometry.color = float4(1.0);\n"
+;
+
+static NSString *const VehicleAmbientShader =
+@"#pragma varyings\n"
+@"float vehicleVisibility;\n"
+@"#pragma body\n"
+@"float vehicleShade = 1.0;\n"
+@"_surface.ambient.rgb = _surface.diffuse.rgb * float3(0.824, 0.761, 0.714) * in.vehicleVisibility * vehicleShade;\n"
+;
+
 static NSString *const ExposureShader =
 @"\n"
 @"    float up = (scn_frame.inverseViewTransform * float4(_surface.normal,0.0)).y;\n"
@@ -15,7 +33,6 @@ static NSString *const ExposureShader =
 @"    float sky = smoothstep(-0.15,1.0,up);\n"
 @"    float clearance = smoothstep(0.19,1.13,height);\n"
 @"    float exposure = mix(0.40,0.94,clearance) + 0.30*sky;\n"
-@"    _surface.diffuse.rgb *= exposure;\n"
 @"    _surface.ambient.rgb *= exposure * (0.78+0.65*sky);\n"
 ;
 
@@ -71,6 +88,7 @@ static NSString *const PaintShader =
 @"}\n"
 @"float4 hardware = panelDetail.sample(paintSampler,detailUV,footprint);\n"
 @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,hardware.rgb,hardware.a);\n"
+@"vehicleShade = mix(vehicleShade,1.0,hardware.a);\n"
 ;
 
 static NSString *const WearUniformsShader =
@@ -120,6 +138,7 @@ static NSString *const PaintArgumentsShader =
 @"#pragma arguments\n"
 @"    %@\n"
 @"#pragma body\n"
+@"    float vehicleShade = 1.0;\n"
 @"    float3 panelPoint = (scn_node.inverseModelViewTransform * float4(_surface.position,1.0)).xyz;\n"
 @"    float printOpacity = 1.0;\n"
 @"    %@\n"
@@ -223,7 +242,8 @@ static NSArray<NSString *> *SurfaceNames(void) {
 static SCNMaterial *SurfaceMaterial(HSurface surface, NSDictionary *textures, NSArray *environment, id tint, BOOL smoked) {
     SCNMaterial *m = BaseMaterial();
     NSMutableDictionary *shaders = [m.shaderModifiers mutableCopy];
-    NSString *sky = AmbientShader;
+    NSString *sky = VehicleAmbientShader;
+    shaders[SCNShaderModifierEntryPointGeometry] = VehicleVisibilityGeometry;
     BOOL painted = surface == Body || surface == Ivory;
     BOOL trim = textures[@"rubber"] != nil;
     m.doubleSided = painted || surface == Window || surface == Rubber || surface == Underbody;
@@ -576,11 +596,13 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         }
         [sources addObject:[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:count]];
     }
-    if (ao) {
+    // Every imported surface has a defined visibility varying, including
+    // unoccluded windows/trim. Wheel geometry uses the separate BaseMaterial.
+    {
         NSMutableData *data = [NSMutableData dataWithLength:count*sizeof(simd_float4)];
         simd_float4 *color = data.mutableBytes;
         for (NSUInteger i = 0; i < count; i++) {
-            float value = [ao[i] floatValue];
+            float value = ao ? [ao[i] floatValue] : 1.0f;
             color[i] = (simd_float4){value,value,value,1};
         }
         [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticColor
@@ -898,7 +920,11 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     [material setValue:_detail forKey:@"panelDetail"];
     [uniforms appendString:@"texture2d<float> panelDetail;\n"];
-    [graphics appendFormat:PaintShader,_shade ? @"_surface.diffuse.rgb *= panelShade.sample(paintSampler,paintUV).r*1.35;" : @""];
+    // The existing panelShade atlas combines near-shell/wheel/ground AO
+    // with artist-baked shoulder, sill and emboss lighting. It is an
+    // indirect relief layer, not body color. Hardware and wear remain
+    // albedo and specular work; no baked shadow can multiply direct sun.
+    [graphics appendFormat:PaintShader,_shade ? @"vehicleShade = panelShade.sample(paintSampler,paintUV).r*1.35;" : @""];
     NSString *layers = graphics;
     if (!trimOnly && finish.wear) {
         if (!_road) [NSException raise:NSInternalInconsistencyException format:@"Missing vehicle weathering texture concrete_wall_006.jpg"];
@@ -910,7 +936,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     NSMutableDictionary *shaders = [material.shaderModifiers mutableCopy];
     shaders[SCNShaderModifierEntryPointSurface] = [shaders[SCNShaderModifierEntryPointSurface]
-        stringByReplacingOccurrencesOfString:@"#pragma body" withString:[NSString stringWithFormat:PaintArgumentsShader,uniforms,layers]];
+        stringByReplacingOccurrencesOfString:@"#pragma body\nfloat vehicleShade = 1.0;\n" withString:[NSString stringWithFormat:PaintArgumentsShader,uniforms,layers]];
     material.shaderModifiers = shaders;
 }
 - (NSArray<NSArray<SCNGeometry *> *> *)surfaces:(HVehicleFinish)finish {

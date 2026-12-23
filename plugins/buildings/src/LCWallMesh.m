@@ -101,11 +101,12 @@ void LCFinishWall(LCElevation e) {
 
 static void LCColoredFace(LCElevation e, LCMeshBatch *batch, NSInteger slot, vector_float3 a, vector_float3 b,
             vector_float3 c, vector_float3 d, vector_float3 normal, vector_float2 size, vector_float2 origin,
-            vector_float4 tint, vector_float3 color) {
+            vector_float4 tint, const vector_float3 *paint) {
     vector_float3 worldNormal = LCWorld(e, normal), offset = LCOrigin(e);
     void (^add)(vector_float3, vector_float2, float) = ^(vector_float3 p, vector_float2 uv, float factor) {
-        vector_float3 rgb = color * (factor * LCShade(e, p, normal));
-        [batch vertex:offset + LCWorld(e, p) normal:worldNormal uv:origin + uv * size color:LC4(rgb.x, rgb.y, rgb.z, 1)];
+        float visibility = factor * LCShade(e, p, normal);
+        vector_float4 color = paint ? LC4(paint->x,paint->y,paint->z,visibility) : LC4(visibility,visibility,visibility,1);
+        [batch vertex:offset + LCWorld(e, p) normal:worldNormal uv:origin + uv * size color:color];
     };
     add(a, LC2(0, 1), tint.x);
     add(b, LC2(0, 0), tint.y);
@@ -117,7 +118,7 @@ static void LCColoredFace(LCElevation e, LCMeshBatch *batch, NSInteger slot, vec
 void LCEmitFace(LCElevation e, LCMeshBatch *batch, NSInteger slot, vector_float3 a, vector_float3 b,
             vector_float3 c, vector_float3 d, vector_float3 normal, vector_float2 size, vector_float2 origin,
             vector_float4 tint) {
-    LCColoredFace(e, batch, slot, a, b, c, d, normal, size, origin, tint, LC3(1,1,1));
+    LCColoredFace(e, batch, slot, a, b, c, d, normal, size, origin, tint, NULL);
 }
 
 vector_float2 LCBlindUV(LCElevation e, float x, float y) {
@@ -177,7 +178,7 @@ void LCFin(LCElevation e, LCMeshBatch *batch, NSInteger slot, float l, float r, 
 }
 
 void LCLedgeAO(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
-               float thickness, float back, NSInteger slot, BOOL bakedShadow, vector_float3 color, vector_float2 miter, void (^front)(void)) {
+               float thickness, float back, NSInteger slot, BOOL bakedShadow, const vector_float3 *paint, vector_float2 miter, void (^front)(void)) {
     float b = y - thickness;
     // At a street corner the two backs meet on the building edge. The noses
     // meet on its angle bisector, without overlapping caps or stretched print.
@@ -188,26 +189,26 @@ void LCLedgeAO(LCElevation e, LCMeshBatch *batch, float l, float r, float y, flo
     if (LCClose(e) && !bakedShadow) LCContactBox(e, LC3(l, b, -depth), LC3(r, y, 0));
     float v = slot == LCMeshStone ? depth + back : -y;
     LCColoredFace(e, batch, slot, LC3(left, y, -depth), LC3(l, y, back), LC3(r, y, back), LC3(right, y, -depth),
-           LC3(0, 1, 0), LC2(r - l, depth + back), LC2(l, v - depth - back), LC4(1, 0.48f, 0.48f, 1), color);
+           LC3(0, 1, 0), LC2(r - l, depth + back), LC2(l, v - depth - back), LC4(1, 0.48f, 0.48f, 1), paint);
     LCColoredFace(e, batch, slot, LC3(l, b, 0), LC3(left, b, -depth), LC3(right, b, -depth), LC3(r, b, 0),
-           LC3(0, -1, 0), LC2(r - l, depth), LC2(l, v + thickness), LC4(0.46f, 0.86f, 0.86f, 0.46f), color);
+           LC3(0, -1, 0), LC2(r - l, depth), LC2(l, v + thickness), LC4(0.46f, 0.86f, 0.86f, 0.46f), paint);
     if (front) front();
     else LCPanelMesh(e, batch, slot, l, r, b, y, -depth, LC2(r - l, thickness), LC2(l, v), LCWHITE);
     if (miter.x > 0)
         LCColoredFace(e, batch, slot, LC3(left, b, -depth), LC3(left, y, -depth), LC3(printL, y, -depth), LC3(printL, b, -depth),
-               LC3(0, 0, -1), LC2(printL - left, thickness), LC2(left, v), LCWHITE, color);
+               LC3(0, 0, -1), LC2(printL - left, thickness), LC2(left, v), LCWHITE, paint);
     else LCColoredFace(e, batch, slot, LC3(l, b, 0), LC3(l, y, 0), LC3(l, y, -depth), LC3(l, b, -depth),
-           LC3(-1, 0, 0), LC2(depth, thickness), LC2(l - depth, v), LCWHITE, color);
+           LC3(-1, 0, 0), LC2(depth, thickness), LC2(l - depth, v), LCWHITE, paint);
     if (miter.y > 0)
         LCColoredFace(e, batch, slot, LC3(printR, b, -depth), LC3(printR, y, -depth), LC3(right, y, -depth), LC3(right, b, -depth),
-               LC3(0, 0, -1), LC2(right - printR, thickness), LC2(printR, v), LCWHITE, color);
+               LC3(0, 0, -1), LC2(right - printR, thickness), LC2(printR, v), LCWHITE, paint);
     else LCColoredFace(e, batch, slot, LC3(r, b, -depth), LC3(r, y, -depth), LC3(r, y, 0), LC3(r, b, 0),
-           LC3(1, 0, 0), LC2(depth, thickness), LC2(r, v), LCWHITE, color);
+           LC3(1, 0, 0), LC2(depth, thickness), LC2(r, v), LCWHITE, paint);
 }
 
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
              float thickness, float back, NSInteger slot, void (^front)(void)) {
-    LCLedgeAO(e, batch, l, r, y, depth, thickness, back, slot, NO, LC3(1,1,1), LCZERO, front);
+    LCLedgeAO(e, batch, l, r, y, depth, thickness, back, slot, NO, NULL, LCZERO, front);
 }
 
 void LCPost(LCElevation e, float l, float r, float b, float t, float z, float end, NSInteger slot) {

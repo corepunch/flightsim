@@ -28,6 +28,7 @@ from city.streets.driveways import driveway_ramps
 from city.streets.pavement import CORNER_RADIUS, round_corners
 from city.streets.wear import StreetSections
 from city.survey import Survey
+from city.terrain.lighting import ground_visibility
 from city.terrain.finishes import WALK_ASPHALT, WALK_PAVERS, WALK_SLAB
 from city.terrain.mesh import GROUND_CONCRETE, LAWN, SAND, WATER, RAMP_WING, WALK, pavement, ramp_rise
 from city.traffic.routes import Lane, directions, walks, through_flows
@@ -37,6 +38,44 @@ from city.traffic.signals import signals
 def sample(*,roads=(),walks=(),crossings=(),parking=()):
     return Streets(Survey(),[],geo.union_all([g for g,_ in roads]),
                    geo.union_all([g for g,_ in walks]),crossings,parking)
+
+
+class GroundVisibility(unittest.TestCase):
+    low = np.array([-50,-50])
+    def sample(self,field,x,z):
+        x,z = np.asarray([x,z])-self.low
+        i,j = int(x),int(z)
+        u,v = x-i,z-j
+        return float(np.sum(field[j:j+2,i:i+2]*np.outer([1-v,v],[1-u,u]))/255)
+
+    def test_wall_corner_and_opposing_wall(self):
+        west,south=geo.box(-28,-28,0,28),geo.box(-28,-28,28,0)
+        east=geo.box(4,-28,28,28)
+        def field(*items):
+            return ground_visibility(self.low,[(p,10,0) for p in items])
+        wall,corner,alley=field(west),field(geo.union_all([west,south])),field(west,east)
+        self.assertAlmostEqual(self.sample(wall,0,0),.5,delta=.035)
+        self.assertAlmostEqual(self.sample(corner,0,0),.25,delta=.035)
+        self.assertLess(self.sample(alley,2,3),self.sample(wall,2,3)-.2)
+        profile=[self.sample(corner,d,d) for d in (0,1,3,7,10,16)]
+        self.assertTrue(all(b>=a for a,b in zip(profile,profile[1:])),profile)
+        self.assertEqual(profile[-1],1.)
+        np.testing.assert_array_equal(field(west,west),wall) # no overlap double count
+
+    def test_rotation_courtyard_and_suspended_roof(self):
+        from shapely.affinity import rotate
+        wall=geo.box(-25,-25,0,25)
+        corner=geo.union_all([wall,geo.box(-25,-25,25,0)])
+        for angle in (0,27,45):
+            field=ground_visibility(self.low,[(rotate(corner,angle,origin=(0,0)),12,0)])
+            self.assertAlmostEqual(self.sample(field,0,0),.25,delta=.065)
+        court=geo.box(-22,-22,22,22).difference(geo.box(-8,-8,8,8))
+        field=ground_visibility(self.low,[(court,8,0)])
+        self.assertGreater(self.sample(field,0,0),self.sample(field,7,7)+.15)
+        roof=geo.box(-20,-20,20,20)
+        covered=ground_visibility(self.low,[(roof,5,4)])
+        self.assertLess(self.sample(covered,0,0),.15)
+        np.testing.assert_array_equal(ground_visibility(self.low,[(roof,25,20)]),255)
 
 
 class DistrictChecks(unittest.TestCase):

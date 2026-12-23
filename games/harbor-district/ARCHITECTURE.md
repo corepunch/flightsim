@@ -555,10 +555,31 @@ sample. [BuildingCompiler.compile](../../plugins/city/tools/city/buildings/compi
 `Skyline.samples` values per wall in `buildings.plan`.
 [ElevationBuilder.shade](../../plugins/buildings/src/LCWallMesh.m) interpolates them
 across the façade and adds local shading inside recessed entrances.
-[write_terrain](../../plugins/city/tools/city/terrain/mesh.py) stores `Skyline.ground_light` on a metre
-grid in `terrain.plan`. [TerrainTile.light](../../plugins/city/src/TerrainPlan.m) combines
-it with the visibility through covered walkway openings. Garage interiors
-use a separate depth falloff in [GarageRenderer](../../plugins/city/render/GarageRenderer.m).
+For pavement, [ground_visibility](../../plugins/city/tools/city/terrain/lighting.py)
+projects 64 equal diffuse-sky samples through the finished footprint prisms
+within 14 m. Their union handles corners, courtyards, party walls and raised
+volumes without painted shadows. Heights are relative to local ground; this
+is a building-contact bake, not terrain-to-terrain occlusion.
+[write_terrain](../../plugins/city/tools/city/terrain/mesh.py) packs five-bit
+visibility at shared metre nodes in the existing VTP4 field.
+[TerrainPlan](../../plugins/city/src/TerrainPlan.m) interpolates it, applies
+the finer covered-walkway aperture field, and only splits rendered ground
+triangles where their linear colour misses curvature. Collision, grade and UV
+frames are unchanged. Garage interiors use a separate depth falloff in
+[GarageRenderer](../../plugins/city/render/GarageRenderer.m).
+
+**Lighting contract.** AO is sky visibility, not paint or a fake sun shadow.
+[LCUseVertexVisibility](../../plugins/buildings/src/LCAmbient.m) removes the
+visibility channel from SceneKit’s automatic vertex tint and scales only
+ambient reflectance. The shadow map determines direct sunlight independently.
+In mixed light a sunlit surface still receives its share of sky; in a cast
+shadow the sky term and its occlusion become much easier to see. Do not use
+SceneKit's classic `ambientOcclusion` input for this: on Lambert materials it
+attenuates direct lighting too. Ground uses vertex R; road/sidewalk/repair
+shaders unpack the remaining lane, verge, course and cut dimensions first.
+Fascia RGB is actual paint, A is visibility; coloured roofs retain their finish
+selector. Pane backing is lit, while the separate glass reflection samples the
+environment. Dirt, wear, paint and emissive lamp lenses do not change with AO.
 
 **Elevated stations.** [elevated_line](../../plugins/city/tools/city/traffic/rail.py) supplies
 two side platforms and street stairs. [RailStationArt.assemble](../../plugins/city/render/RailStationArt.m)
@@ -576,15 +597,17 @@ projects the assembled deck and mezzanine footprints into a softened mask.
 [VehicleOcclusion.shadeRail](../../plugins/city/render/VehicleOcclusion.m) samples it on the
 street, including the sidewalks and paint, alongside the moving vehicle AO.
 
-**Darker lower floors and green tree shade.** [LCBuildingLightPalette](../../plugins/city/render/BuildingLight.m)
-applies a street-level height gradient to the building materials.
+**Tree shade.** [LCBuildingLightPalette](../../plugins/city/render/BuildingLight.m)
+attenuates ambient light at the façade. There is no global height gradient:
+an exposed ground floor is not dark simply because it is low.
 Each tree contributes a soft sphere around its crown to one static volume
 when the map loads. Overlaps keep the strongest shade.
 [world_props](../../plugins/city/tools/city/output.py) selects the tree model from its position.
 
 Run [check-street-ao-render.sh](../../plugins/city/tests/check-street-ao-render.sh) to check
 contact shading and vertex colours on streets and walls at all building
-detail levels.
+detail levels and [read the linear Metal output](../../plugins/city/tests/AmbientLightReview.m)
+under sky alone, direct sun and a real cast shadow. The light check requires a GPU.
 
 ## Where to make a change
 

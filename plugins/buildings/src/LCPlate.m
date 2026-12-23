@@ -215,7 +215,7 @@ void LCPlateMarquee(LCElevation e, LCPlateSign sign) {
     LCFacadeRect r = sign.rect;
     uint32_t rgb = sign.edgeRGB;
     vector_float3 paint = LC3(LCLinearPaint(rgb >> 16), LCLinearPaint(rgb >> 8), LCLinearPaint(rgb));
-    LCLedgeAO(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, NO, paint, sign.miter, ^{
+    LCLedgeAO(e, e.upper, r.l, r.r, r.t, sign.depth, LCFacadeRectHeight(r), 0, sign.paint, NO, &paint, sign.miter, ^{
         LCPlatePanel(e, e.upper, r, -sign.depth, sign.print);
     });
 }

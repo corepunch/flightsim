@@ -12,7 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from city.buildings.architecture import Style
 from city.buildings.compiler import BuildingCompiler, is_hotel
 from city.buildings.recess import Recess
-from city.terrain.lighting import Skyline
+from city.terrain.lighting import Skyline,ground_visibility
 from city.terrain.mesh import City
 
 
@@ -25,7 +25,7 @@ class SurveyDimensions(unittest.TestCase):
         self.assertAlmostEqual(city.elevation(-low),8.6)
         self.assertAlmostEqual(city.elevation([97.5,47.5]),8.39)
         sky = Skyline(low,[])
-        self.assertEqual(sky.ground_light().shape,(101,201))
+        self.assertEqual(ground_visibility(low,[]).shape,(101,201))
         self.assertEqual(sky.samples(np.array([[100,10,50,0,1,0]]),city)[0,0],1)
 
 

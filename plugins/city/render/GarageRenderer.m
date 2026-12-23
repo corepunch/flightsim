@@ -90,6 +90,7 @@
                                                   bytesPerComponent:4 dataOffset:0 dataStride:strides[i]]];
     }
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
+    for (SCNMaterial *material in _materials) LCUseVertexVisibility(material,NO);
     geometry.materials = _materials;
     return [SCNNode nodeWithGeometry:geometry];
 }

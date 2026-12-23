@@ -12,8 +12,7 @@ static void CheckMesh(LCMesh *mesh, BOOL walls) {
         for (NSUInteger i=0; i<group.indices.length/sizeof(*indices); i++) {
             NSCAssert(indices[i]<count,@"Invalid vertex index");
             float light = colors[indices[i]].x;
-            // The sunlit curb lip has a 1.3 gain in TerrainPlan.
-            NSCAssert(light>=0 && light<=(!walls && slot==3 ? 1.3f : 1),@"Invalid exposure");
+            NSCAssert(light>=0 && light<=1,@"Invalid exposure");
             shaded |= light<.95f;
             open |= light>.95f;
         }
@@ -21,8 +20,33 @@ static void CheckMesh(LCMesh *mesh, BOOL walls) {
     NSCAssert(shaded && open,@"Missing contact shading");
 }
 
-int main(void) {
+// Optional exhaustive check; use with a production VTP4 pack to compare
+// emitted topology, exposure range and streaming cost across every cell.
+static int Sweep(const char *path) {
+    NSError *error=nil;
+    NSData *data=[NSData dataWithContentsOfFile:@(path)];
+    LCTerrainPlan *p=[[LCTerrainPlan alloc] initWithData:data error:&error];
+    NSCAssert(p,@"Invalid terrain: %@",error);
+    NSInteger tiles=p.grid.columns*p.grid.rows;
+    NSUInteger triangles=0, vertices=0;
+    CFTimeInterval start=CACurrentMediaTime();
+    for (NSInteger key=0;key<tiles;++key) @autoreleasepool {
+        LCMesh *mesh=[p mesh:key detail:NO error:&error];
+        NSCAssert(mesh,@"Failed to mesh cell %ld: %@",(long)key,error);
+        NSUInteger count=mesh.colors.length/sizeof(simd_float4);
+        const simd_float4 *c=mesh.colors.bytes;
+        for (NSUInteger i=0;i<count;++i) NSCAssert(c[i].x>=0 && c[i].x<=1,@"Invalid ambient visibility");
+        for (LCMeshGroup *g in mesh.groups) triangles+=g.indices.length/(3*sizeof(uint32_t));
+        vertices+=count;
+    }
+    printf("tiles=%ld triangles=%lu vertices=%lu mesh_seconds=%.2f\n",
+           (long)tiles,(unsigned long)triangles,(unsigned long)vertices,CACurrentMediaTime()-start);
+    return 0;
+}
+
+int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc==3 && !strcmp(argv[1],"--sweep")) return Sweep(argv[2]);
         NSError *error = nil;
         HSurvey *survey = [[HSurvey alloc] initWithDirectory:nil error:&error];
         LCCityMap *city = (LCCityMap *)survey.city;

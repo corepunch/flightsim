@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import <Metal/Metal.h>
 
 static SCNNode *Part(SCNNode *root, NSString *name, float angle) {
     for (SCNNode *node in root.childNodes) {
@@ -216,6 +217,69 @@ static void CheckFiles(uint32_t damage, NSArray<NSString *> *paths) {
     }
 }
 
+static SCNMaterialProperty *SolidMap(uint8_t gray, uint8_t alpha) {
+    uint8_t pixel[]={gray,gray,gray,alpha};
+    NSBitmapImageRep *image=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:2 pixelsHigh:2 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:8 bitsPerPixel:32];
+    for (int i=0;i<4;i++) memcpy(image.bitmapData+i*4,pixel,4);
+    return [SCNMaterialProperty materialPropertyWithContents:(__bridge id)image.CGImage];
+}
+
+// Render the production painted-body material (including its reflection and
+// panel shader), with independently controllable AO inputs and just one light.
+static float PaintResponse(SCNMaterial *production,BOOL ambient,float vertexAO,uint8_t panelShade) {
+    SCNMaterial *material=[production copy];
+    [material setValue:SolidMap(panelShade,255) forKey:@"panelShade"];
+    [material setValue:SolidMap(0,0) forKey:@"panelDetail"];
+    material.reflective.contents=NSColor.blackColor; // no environment contribution to the isolated test
+    SCNScene *scene=[SCNScene scene]; scene.background.contents=NSColor.blackColor;
+    SCNVector3 vertices[]={SCNVector3Make(-.45,.75,0),SCNVector3Make(.45,.75,0),
+                          SCNVector3Make(.45,1.65,0),SCNVector3Make(-.45,1.65,0)};
+    SCNVector3 normals[]={SCNVector3Make(0,0,1),SCNVector3Make(0,0,1),
+                         SCNVector3Make(0,0,1),SCNVector3Make(0,0,1)};
+    CGPoint uv[]={CGPointMake(0,0),CGPointMake(1,0),CGPointMake(1,1),CGPointMake(0,1)};
+    simd_float4 color[4]; for (int i=0;i<4;i++) color[i]=(simd_float4){vertexAO,vertexAO,vertexAO,1};
+    SCNGeometrySource *visibility=[SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:color length:sizeof(color)]
+        semantic:SCNGeometrySourceSemanticColor vectorCount:4 floatComponents:YES componentsPerVector:4
+        bytesPerComponent:4 dataOffset:0 dataStride:sizeof(*color)];
+    uint16_t indices[]={0,1,2,0,2,3};
+    SCNGeometry *g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:vertices count:4],
+        [SCNGeometrySource geometrySourceWithNormals:normals count:4],
+        [SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:4],visibility]
+        elements:@[[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices length:sizeof(indices)]
+        primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:2 bytesPerIndex:2]]];
+    g.firstMaterial=material;
+    [scene.rootNode addChildNode:[SCNNode nodeWithGeometry:g]];
+    SCNNode *light=[SCNNode node]; light.light=[SCNLight light];
+    light.light.type=ambient?SCNLightTypeAmbient:SCNLightTypeDirectional; light.light.intensity=850;
+    [scene.rootNode addChildNode:light];
+    SCNNode *camera=[SCNNode node]; camera.camera=[SCNCamera camera];
+    camera.camera.usesOrthographicProjection=YES; camera.camera.orthographicScale=1.1;
+    camera.position=SCNVector3Make(0,1.2,2);
+    [scene.rootNode addChildNode:camera];
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice(); HCheck(device);
+    SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil]; r.scene=scene; r.pointOfView=camera;
+    r.autoenablesDefaultLighting=NO;
+    NSImage *shot=[r snapshotAtTime:0 withSize:CGSizeMake(64,64) antialiasingMode:SCNAntialiasingModeNone];
+    NSBitmapImageRep *pixels=[NSBitmapImageRep imageRepWithData:shot.TIFFRepresentation];
+    NSColor *c=[[pixels colorAtX:32 y:32] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
+    return (c.redComponent+c.greenComponent+c.blueComponent)/3.f;
+}
+
+static void CheckVehicleAmbient(SCNMaterial *material) {
+    float sun=PaintResponse(material,NO,1,210), sunVertex=PaintResponse(material,NO,.88f,210);
+    float sunPanel=PaintResponse(material,NO,1,80);
+    float shade=PaintResponse(material,YES,1,210), shadeVertex=PaintResponse(material,YES,.88f,210);
+    float shadePanel=PaintResponse(material,YES,1,80);
+    printf("Paint isolation, sun %.4f / %.4f / %.4f; ambient %.4f / %.4f / %.4f\n",
+           sun,sunVertex,sunPanel,shade,shadeVertex,shadePanel);
+    HCheck(sun>.08f && sun<.98f && shade>.08f);
+    HCheck(fabsf(sun-sunVertex)<=2.f/255.f && fabsf(sun-sunPanel)<=2.f/255.f);
+    HCheck(shadeVertex<shade-.005f && shadePanel<shade-.05f);
+    puts("PASS: vehicle vertex visibility and panel AO affect ambient only; direct paint/specular unchanged.");
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         HVehicleArtLibrary *fleet = [HVehicleArtLibrary new];
@@ -224,6 +288,7 @@ int main(int argc, const char *argv[]) {
         HCheck(fabs(art.floorPan.center.y - 0.262) < 0.001);
         HCheck(fabs(art.floorPan.extent.x - 0.934) < 0.001 && fabs(art.floorPan.extent.y - 2.309) < 0.001);
         HVehicleMounted *teal = Mount(art, SCNNode.node, 0x407786, 0, -1, 0);
+        CheckVehicleAmbient(Body(teal.near).firstMaterial);
         HVehicleMounted *blue = Mount(art, SCNNode.node, 0x344D86, 0, -1, 0);
         HVehicleMounted *red = Mount(art, SCNNode.node, 0x8B303A, 0, -1, 0);
         HCheck(Paint(Body(teal.near), 0x407786) && Paint(Body(blue.near), 0x344D86) && Paint(Body(red.far), 0x8B303A));

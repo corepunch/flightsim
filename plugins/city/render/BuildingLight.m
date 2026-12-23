@@ -4,12 +4,11 @@
 static NSString *const TreeLighting =
     @"\n"
     @"float3 facadePoint = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xyz;\n"
-    @"float streetLight = mix(0.74,1.0,smoothstep(0.0,24.0,facadePoint.y));\n"
     @"float2 footprint = (facadePoint.xz-float2(%g,%g)) / float2(%g,%g);\n"
     @"float levelY = (facadePoint.y/2.0+0.5)/16.0;\n"
     @"constexpr sampler treeSampler(filter::linear,address::clamp_to_zero);\n"
     @"float crown = treeShade.sample(treeSampler,float3(footprint,levelY)).r;\n"
-    @"_output.color.rgb *= streetLight * (1.0-crown*float3(0.58,0.37,0.64));\n";
+    @"_surface.ambient.rgb *= 1.0-crown*float3(0.58,0.37,0.64);\n";
 
 enum { TreeSide = 512, TreeLayers = 16 };
 
@@ -60,13 +59,11 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
     NSString *lighting = [NSString stringWithFormat:TreeLighting,low.x,low.y,span.x,span.y];
     NSMutableArray *palette = [materials mutableCopy];
     for (NSUInteger slot=0;slot<palette.count;++slot) {
-        if (slot==4 || slot==LCMeshDeckLight) continue;
+        if ([materials[slot].lightingModelName isEqual:SCNLightingModelConstant]) continue;
         SCNMaterial *material = [palette[slot] copy];
         NSMutableDictionary *modifiers = [material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
-        NSString *fragment = modifiers[SCNShaderModifierEntryPointFragment] ?: @"#pragma arguments\n#pragma body\n";
-        fragment = [fragment stringByReplacingOccurrencesOfString:@"#pragma arguments"
-                                                       withString:@"#pragma arguments\ntexture3d<float> treeShade;"];
-        modifiers[SCNShaderModifierEntryPointFragment] = [fragment stringByAppendingString:lighting];
+        modifiers[SCNShaderModifierEntryPointSurface] = LCShaderExtension(modifiers[SCNShaderModifierEntryPointSurface],
+            @"#pragma arguments",@"texture3d<float> treeShade;",lighting);
         material.shaderModifiers = modifiers;
         [material setValue:volume forKey:@"treeShade"];
         palette[slot] = material;

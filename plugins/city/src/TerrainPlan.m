@@ -5,8 +5,13 @@ typedef struct { simd_float2 edge, inward; float half; } CurbRamp;
 typedef LCRoadAxis RoadAxis;
 typedef struct { simd_float2 left, along, inward; float width; int columns; } ArcadeShadow;
 
-@interface LCGroundPatch : NSObject
-@property(nonatomic) NSData *faces, *axes, *stamps, *sky, *ramps;
+enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
+@interface LCGroundPatch : NSObject {
+@public
+    uint8_t sky[SkyGrid*SkyGrid], nonAffine[20*20];
+    BOOL hasArcades;
+}
+@property(nonatomic) NSData *faces, *axes, *stamps, *ramps;
 @property(nonatomic) NSArray<LCRoadSign *> *signs;
 @property(nonatomic) NSData *curbs;
 @property(nonatomic) NSArray<NSData *> *shadows;
@@ -234,7 +239,20 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
     tile.stamps = stamps;
     tile.signs = signs;
     tile.shadows = shadows;
-    tile.sky = [NSData dataWithBytes:sky length:101*101];
+    memcpy(tile->sky,sky,sizeof(tile->sky));
+    tile->hasArcades=shadows.count>0;
+    for (int bz=0;bz<20;++bz) for (int bx=0;bx<20;++bx) {
+        const uint8_t *corner = tile->sky+bz*5*SkyGrid+bx*5;
+        int dx=corner[5]-corner[0], dz=corner[5*SkyGrid]-corner[0], lo=0, hi=0;
+        for (int z=0;z<=5;++z) for (int x=0;x<=5;++x) {
+            int residual=5*(corner[z*SkyGrid+x]-corner[0])-dx*x-dz*z;
+            lo=MIN(lo,residual); hi=MAX(hi,residual);
+        }
+        // Within a 5 m grid square the fitted plane interpolates exactly.
+        // If the residual range fits the tolerance, *any* enclosed triangle
+        // does too: skip all per-face sampling, even on a steep linear ramp.
+        tile->nonAffine[bz*20+bx] = step!=5 || hi-lo>5*SkyTolerance;
+    }
     tile.ramps = rampData;
     tile.curbs = [LCCurbEdges boundaryFromRaisedFaces:faces origin:origin];
     [_tiles setObject:tile forKey:number];
@@ -287,19 +305,24 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
 
 - (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key { return [self tile:key error:NULL].signs ?: @[]; }
 
+// Node grids have shared border nodes; interpolate before packing into vertex red.
+static float SampleVisibility(const uint8_t *grid, int width, int height, simd_float2 p) {
+    simd_float2 q = simd_clamp(p,(simd_float2){0},(simd_float2){width-1,height-1});
+    int x = (int)q.x, z = (int)q.y, x1 = MIN(x+1,width-1), z1 = MIN(z+1,height-1);
+    float u = q.x-x, v = q.y-z;
+    float a = grid[z*width+x]*(1-u)+grid[z*width+x1]*u;
+    float b = grid[z1*width+x]*(1-u)+grid[z1*width+x1]*u;
+    return (a*(1-v)+b*v)/255.0f;
+}
 static float TileLight(LCGroundPatch *tile, simd_float2 p) {
-    simd_float2 q = simd_clamp(p-tile.origin,(simd_float2){0},(simd_float2){100,100});
-    const uint8_t *sky = tile.sky.bytes;
-    float value = sky[(int)roundf(q.y)*101+(int)roundf(q.x)]/255.0f;
+    float value = SampleVisibility(tile->sky,SkyGrid,SkyGrid,p-tile.origin);
+    if (!tile->hasArcades) return value;
     for (NSData *data in tile.shadows) {
         const ArcadeShadow *shadow = data.bytes;
         simd_float2 d = p-shadow->left;
         float x = simd_dot(d,shadow->along), z = simd_dot(d,shadow->inward);
         if (x<0.39f || x>shadow->width-0.39f || z < -0.66f || z>2.61f) continue;
-        int column = simd_clamp(roundf(x*4),0,shadow->columns-1);
-        int row = simd_clamp(roundf((z+0.65f)*4),0,13);
-        const uint8_t *shade = (const uint8_t *)(shadow+1);
-        value *= shade[row*shadow->columns+column]/255.0f;
+        value *= SampleVisibility((const uint8_t *)(shadow+1),shadow->columns,14,(simd_float2){x,z+.65f}*4);
     }
     return value;
 }
@@ -471,28 +494,64 @@ static uint32_t TrailVertex(LCTerrainPlan *plan, LCGroundPatch *tile, LCMeshBatc
     vertices[key] = @(index);
     return index;
 }
+// A boundary edge decides its own splits, independently of either adjacent
+// triangle. Even on thin or coincident contours each recursion halves the edge.
+typedef void (^GroundEmit)(LCCityTriangle);
+static BOOL SplitSkyEdge(LCGroundPatch *tile, simd_float3 a, simd_float3 b, BOOL arcade) {
+    float size=simd_distance_squared(a,b);
+    if (size<=(arcade ? .25f : 1.f)) return NO;
+    simd_float2 mid=LCXZ((a+b)*.5f);
+    if (arcade && ShadowContains(tile,mid,sqrtf(size)*.5f)) return YES;
+    return size>1.f && fabsf(TileLight(tile,mid)-(TileLight(tile,LCXZ(a))+TileLight(tile,LCXZ(b)))*.5f)>SkyTolerance/255.f;
+}
+static void GroundFanEdge(LCGroundPatch *tile, simd_float3 a, simd_float3 b, simd_float3 hub,
+                          BOOL arcade, GroundEmit emit) {
+    if (!SplitSkyEdge(tile,a,b,arcade)) { emit((LCCityTriangle){a,b,hub}); return; }
+    simd_float3 m=(a+b)*.5f;
+    GroundFanEdge(tile,a,m,hub,arcade,emit);
+    GroundFanEdge(tile,m,b,hub,arcade,emit);
+}
+static void DrawVisibleFace(LCGroundPatch *tile, LCCityTriangle face, GroundEmit emit, BOOL arcade, int passes) {
+    simd_float3 a=face.a, b=face.b, c=face.c, hub=(a+b+c)/3;
+    simd_float2 bin=LCXZ(hub)-tile.origin;
+    if (!arcade && !tile->nonAffine[GroundBin(bin.y)*20+GroundBin(bin.x)]) { emit(face); return; }
+    BOOL ab=SplitSkyEdge(tile,a,b,arcade), bc=SplitSkyEdge(tile,b,c,arcade), ca=SplitSkyEdge(tile,c,a,arcade);
+    BOOL curved=NO;
+    if (ab+bc+ca<=1) {
+        float size=fmaxf(simd_distance_squared(a,b),fmaxf(simd_distance_squared(b,c),simd_distance_squared(c,a)));
+        if (size>1.f) {
+            float linear=(TileLight(tile,LCXZ(a))+TileLight(tile,LCXZ(b))+TileLight(tile,LCXZ(c)))/3;
+            curved=fabsf(TileLight(tile,LCXZ(hub))-linear)>SkyTolerance/255.f;
+        }
+        if (!curved) {
+            if (ab) GroundFanEdge(tile,a,b,c,arcade,emit);
+            else if (bc) GroundFanEdge(tile,b,c,a,arcade,emit);
+            else if (ca) GroundFanEdge(tile,c,a,b,arcade,emit);
+            else emit(face);
+            return;
+        }
+    }
+    // Fit interior curvature without adding boundary vertices chosen by the
+    // other side's third vertex. Keep the 5 m source triangle's collision,
+    // UV frame and plane; at most two additional interior passes are needed
+    // for the existing quarter-metre arcade field.
+    GroundEmit child=emit;
+    if (passes) child=^(LCCityTriangle t){ DrawVisibleFace(tile,t,emit,arcade,passes-1); };
+    GroundFanEdge(tile,a,b,hub,arcade,child);
+    GroundFanEdge(tile,b,c,hub,arcade,child);
+    GroundFanEdge(tile,c,a,hub,arcade,child);
+}
 static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
                             LCMeshBatch *batch, TerrainVertexIndex *vertices, TerrainVertexIndex *walkVertices,
                             LCCityTriangle face, uint8_t slot) {
     simd_float2 center = LCXZ(face.a+face.b+face.c)/3;
-    if (LCTerrainRaised(slot) && tile.shadows.count) {
-        float ab = simd_distance_squared(face.a,face.b), bc = simd_distance_squared(face.b,face.c);
-        float ca = simd_distance_squared(face.c,face.a), size = fmaxf(ab,fmaxf(bc,ca));
-        if (size>0.25f && ShadowContains(tile,center,sqrtf(size))) {
-            simd_float3 p = size==ab ? face.a : size==bc ? face.b : face.c;
-            simd_float3 q = size==ab ? face.b : size==bc ? face.c : face.a;
-            simd_float3 r = size==ab ? face.c : size==bc ? face.a : face.b;
-            simd_float3 mid = (p+q)*0.5f;
-            DrawSurfaceFace(plan,tile,walks,batch,vertices,walkVertices,(LCCityTriangle){p,mid,r},slot);
-            DrawSurfaceFace(plan,tile,walks,batch,vertices,walkVertices,(LCCityTriangle){mid,q,r},slot);
-            return;
-        }
-    }
-    simd_float3 corners[] = {face.a,face.b,face.c};
-    uint32_t indices[3];
     if (!(LCFootwaySlot(slot) || slot==LCMeshVerge)) {
-        for (int i = 0; i < 3; ++i) indices[i] = TerrainVertex(plan,tile,batch,vertices,corners[i],-1);
-        [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+        DrawVisibleFace(tile,face,^(LCCityTriangle child) {
+            uint32_t a=TerrainVertex(plan,tile,batch,vertices,child.a,-1);
+            uint32_t b=TerrainVertex(plan,tile,batch,vertices,child.b,-1);
+            uint32_t c=TerrainVertex(plan,tile,batch,vertices,child.c,-1);
+            [batch triangle:slot a:a b:b c:c];
+        },NO,0);
         return;
     }
     const RoadAxis *axes = tile.axes.bytes;
@@ -507,25 +566,29 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
     float width = deck ? 2*AxisWidth(axis) : i>=0 ? LCRoadAxisWalkWidth(axis,center) : 0;
     if (width<=0) width = 8;
     simd_float2 curbNormal = hasCurb ? (simd_float2){-curb.y,curb.x} : (simd_float2){0};
-    for (int j = 0; j < 3; ++j) {
-        simd_float2 p = LCXZ(corners[j]), uv;
-        simd_float2 depths = [walks depths:p onVerge:slot==LCMeshVerge];
-        if (deck) uv = (simd_float2){simd_dot(p,direction),width*(0.5f+LCRoadAxisLateral(axis,p)/axis.lanes)};
-        else if (hasCurb) {
-            float offset = simd_dot(p-origin,curbNormal);
-            uv = (simd_float2){simd_dot(p-curbNormal*offset,direction),fabsf(offset)};
-        } else if (i>=0) uv = LCRoadAxisWalk(axis,p);
-        else uv = (simd_float2){p.x,depths.x};
-        NSData *key = WalkVertexKey(corners[j],uv,width,slot==LCMeshVerge);
-        NSNumber *cached = walkVertices[key];
-        if (cached) indices[j] = cached.unsignedIntValue;
-        else {
-            indices[j] = batch.vertexCount;
-            LCTerrainWalkVertex(batch,corners[j],WalkNormal(plan,tile,p),uv,TileLight(tile,p),depths.x,depths.y,width);
-            walkVertices[key] = @(indices[j]);
+    DrawVisibleFace(tile,face,^(LCCityTriangle child) {
+        simd_float3 corners[] = {child.a,child.b,child.c};
+        uint32_t indices[3];
+        for (int j = 0; j < 3; ++j) {
+            simd_float2 p = LCXZ(corners[j]), uv;
+            simd_float2 depths = [walks depths:p onVerge:slot==LCMeshVerge];
+            if (deck) uv = (simd_float2){simd_dot(p,direction),width*(0.5f+LCRoadAxisLateral(axis,p)/axis.lanes)};
+            else if (hasCurb) {
+                float offset = simd_dot(p-origin,curbNormal);
+                uv = (simd_float2){simd_dot(p-curbNormal*offset,direction),fabsf(offset)};
+            } else if (i>=0) uv = LCRoadAxisWalk(axis,p);
+            else uv = (simd_float2){p.x,depths.x};
+            NSData *key = WalkVertexKey(corners[j],uv,width,slot==LCMeshVerge);
+            NSNumber *cached = walkVertices[key];
+            if (cached) indices[j] = cached.unsignedIntValue;
+            else {
+                indices[j] = batch.vertexCount;
+                LCTerrainWalkVertex(batch,corners[j],WalkNormal(plan,tile,p),uv,TileLight(tile,p),depths.x,depths.y,width);
+                walkVertices[key] = @(indices[j]);
+            }
         }
-    }
-    [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+        [batch triangle:slot a:indices[0] b:indices[1] c:indices[2]];
+    },tile.shadows.count>0,tile.shadows.count ? 2 : 0);
 }
 static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
                              LCFootwayEdges *banks, LCMeshBatch *batch) {
@@ -570,10 +633,10 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
         [batch vertex:b+lip*riseB normal:normal uv:(simd_float2){v,0.148f} light:lightB];
         [batch vertex:a+lip*riseA normal:normal uv:(simd_float2){u,0.148f} light:lightA];
         [batch quad:3];
-        [batch vertex:a+lip*riseA normal:up uv:(simd_float2){u,0.148f} light:lightA*1.3f];
-        [batch vertex:b+lip*riseB normal:up uv:(simd_float2){v,0.148f} light:lightB*1.3f];
-        [batch vertex:b-normal*0.16f normal:up uv:(simd_float2){v,0.308f} light:lightB*0.78f];
-        [batch vertex:a-normal*0.16f normal:up uv:(simd_float2){u,0.308f} light:lightA*0.78f];
+        [batch vertex:a+lip*riseA normal:up uv:(simd_float2){u,0.148f} light:lightA];
+        [batch vertex:b+lip*riseB normal:up uv:(simd_float2){v,0.148f} light:lightB];
+        [batch vertex:b-normal*0.16f normal:up uv:(simd_float2){v,0.308f} light:lightB];
+        [batch vertex:a-normal*0.16f normal:up uv:(simd_float2){u,0.308f} light:lightA];
         [batch quad:3];
     }
 }

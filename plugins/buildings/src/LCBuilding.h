@@ -279,6 +279,12 @@ NS_ASSUME_NONNULL_END
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Preserve existing SceneKit shader stages while extending one section or body.
+NSString *LCShaderExtension(NSString * _Nullable source, NSString * _Nullable section,
+                            NSString * _Nullable declarations, NSString *body);
+/// Interpret vertex visibility as sky/ambient only (painted: RGB albedo, A visibility).
+void LCUseVertexVisibility(SCNMaterial *material, BOOL painted);
+
 @interface LCPalette : NSObject
 
 @property (nonatomic, readonly) SCNMaterial *tar;
@@ -916,7 +922,7 @@ void LCBlindPanel(LCElevation e, NSInteger slot, float l, float r, float b, floa
 void LCFin(LCElevation e, LCMeshBatch *batch, NSInteger slot, float l, float r, float b, float t,
            float z, float end, float contact);
 void LCLedgeAO(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
-               float thickness, float z, NSInteger slot, BOOL bakedShadow, vector_float3 color, vector_float2 miter, void (^ _Nullable front)(void));
+               float thickness, float z, NSInteger slot, BOOL bakedShadow, const vector_float3 * _Nullable paint, vector_float2 miter, void (^ _Nullable front)(void));
 void LCSubtractOpening(LCElevation e, LCFacadeCut cut, LCFacadeRect *remaining, float z);
 // MARK: - Street photographs
 

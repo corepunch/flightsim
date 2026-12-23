@@ -29,7 +29,7 @@ static void LCBalconyUpright(LCElevation e, vector_float3 point, float half, flo
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth) {
     float span = fminf(LCFacadeRectHeight(door), fminf(LCFacadeRectWidth(door), depth * 3));
     float h = fminf(1.04f, span * 0.52f), thickness = fminf(0.17f, span * 0.085f);
-    LCLedgeAO(e, e.balconies, door.l, door.r, door.b, depth, thickness, 0, 0, YES, LC3(1,1,1), LCZERO, nil);
+    LCLedgeAO(e, e.balconies, door.l, door.r, door.b, depth, thickness, 0, 0, YES, NULL, LCZERO, nil);
     if (e.detail == LCBuildingDetailSkyline) return;
     float radius = h * 0.028f, inset = radius * 2;
     float l = door.l + inset, r = door.r - inset, z = inset - depth;
