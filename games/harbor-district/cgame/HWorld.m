@@ -45,6 +45,10 @@ static const float StreamExit = 480, StreamCatchment = 84;
     float _retry, _manualHold, _toastTicks;
     NSInteger _misses;
     HPerson *_ward, *_pike;
+    HCarTransition *_civilianExit;
+    HPerson *_civilianExitActor;
+    NSValue *_civilianDestination;
+    simd_float2 _civilianPlannedStance;
     float _exchangeStart, _wrapAt;
 }
 
@@ -214,6 +218,22 @@ static const float StreamExit = 480, StreamCatchment = 84;
     }
     return points;
 }
+- (float)heightForVisibleTarget:(simd_float2)point {
+    BOOL visible=NO;
+    for(NSValue *target in self.targets)if(simd_distance_squared(HVec(target),point)<.0001f){visible=YES;break;}
+    if(!visible)return NAN;
+    HCar *car=self.missingCar;
+    if(!car&&!self.targetZone){
+        HPerson *person=[self personNamed:self.targetID];
+        if(person&&simd_distance_squared(person.position,point)<.0001f)
+            car=[self carNamed:person.vehicleIdentifier];
+        else car=[self carNamed:self.targetID];
+    }
+    // Route to the same physical deck as a visible car/rider, otherwise the
+    // authored ground zone. Never read a hidden search actor’s level.
+    NSNumber *level=car&&simd_distance_squared(car.position,point)<.01f?car.travelHeight:nil;
+    return [_city surface:point from:level];
+}
 - (NSString *)missionPrompt {
     NSDictionary *step = _missions.step;
     if (step[@"moved"] && self.movedCar) return step[@"moved"];
@@ -235,12 +255,22 @@ static const float StreamExit = 480, StreamCatchment = 84;
     return pose;
 }
 
+- (HCarPose *)civilianExitPose {
+    if(!_civilianExit)return nil;
+    HCarPose *pose=[HCarPose new];
+    pose.identifier=_civilianExit.identifier;pose.side=_civilianExit.side;
+    pose.direction=HCarExit;pose.progress=_civilianExit.progress.floatValue;pose.sample=_civilianExit.sample;
+    return pose;
+}
+
 // MARK: - Traffic and population
 
 - (HPatrol *)flowRoute:(NSInteger)flow next:(NSInteger)next {
     HPatrol *path=Route([_city flowPoints:flow],[_city flowSpeed:flow],next);
     path.flow=@(flow);
     if (_gradeTraffic) path.heights=[_city flowHeights:flow];
+    if ([_city respondsToSelector:@selector(flowSpeedProfile:)]) path.speedProfile=[_city flowSpeedProfile:flow];
+    if ([_city respondsToSelector:@selector(flowYieldSegments:)]) path.yieldSegments=[_city flowYieldSegments:flow];
     return path;
 }
 - (void)updateRouteHeight:(HCar *)car {
@@ -257,6 +287,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         position:pos yaw:HBearing(HVec(points[start+1])-pos) style:style model:_models[style%_models.count]];
     car.patrol=[self flowRoute:flow next:start+1];
     [self updateRouteHeight:car];
+    [car assignCivilianOccupants];
     return car;
 }
 
@@ -302,6 +333,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         NSInteger style=1000+i; HThroughSlot *slot=[HThroughSlot new];
         slot.car=[[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
                                     position:(simd_float2){0,0} yaw:0 style:style model:_models[style%_models.count]];
+        [slot.car assignCivilianOccupants];
         [slots addObject:slot]; _throughSlots[slot.car.identifier]=slot;
     }
     _streams=[slots copy];
@@ -309,7 +341,12 @@ static const float StreamExit = 480, StreamCatchment = 84;
 - (void)finishStream:(HThroughSlot *)slot remaining:(float)remaining {
     // A latent car completes the rest of its real route before making
     // another trip. Allow travel + a short off-map dwell; no instant reuse.
-    slot.ready=_elapsed + remaining/fmaxf(3,slot.car.patrol.speed*.72f) + 18+(slot.car.style*13)%31;
+    float seconds=remaining/fmaxf(3,slot.car.patrol.speed*.72f);
+    if (remaining>0 && slot.car.patrol.speedProfile) {
+        float fitted=[slot.car.patrol remainingTripTimeFrom:slot.car.position];
+        if (isfinite(fitted))seconds=fitted;
+    }
+    slot.ready=_elapsed + seconds + 18+(slot.car.style*13)%31;
     slot.active=NO;
 }
 - (void)updateTrafficStream {
@@ -443,6 +480,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         HCar *car=[[HCar alloc] initWithID:[NSString stringWithFormat:@"commuter-%ld",(long)style] position:at
                                       yaw:HBearing(HVec(points[begin+1])-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
         path.next=begin+1;car.patrol=path;[self updateRouteHeight:car];
+        [car assignCivilianOccupants];
         [_fleet addObject:car];
         [reserved addObject:row[@"origin"]];[reserved addObject:row[@"destination"]];++style;
     }
@@ -531,7 +569,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         if (car.damage) _damage[car.identifier] = @(car.damage);
         [_fleet removeObjectAtIndex:i];
     }
-    NSArray *cast = @[@"street",@"local",@"hoodie",@"woman",@"rico",@"street",@"woman",@"cruz",@"drew",@"hank",@"vera"];
+    NSArray *cast = HCivilianCast();
     for (NSInteger i = 0; self.ambientPopulationEnabled && i < _city.walkCount; i++) {
         if (_walkNetwork && ![_walkNetwork.reservedWalks containsIndex:i]) continue;
         NSArray *points = [_city walkPoints:i];
@@ -843,6 +881,80 @@ static const float StreamExit = 480, StreamCatchment = 84;
     if (blocked) [self notice:@"harbor.notice.approach_interrupted"];
 }
 
+- (BOOL)planDisplaced:(HPerson *)actor car:(HCar *)car destination:(NSValue *)destination {
+    if(!_walkNetwork)return NO;
+    float level=self.playerBase;
+    return [_walkNetwork routeDisplacedPerson:actor destination:destination time:_elapsed clear:^BOOL(simd_float2 point) {
+        if([car bodyDistanceTo:point]<.30f || simd_distance(self->_player.position,point)<.72f) return NO;
+        if(self->_gradeTraffic && fabsf([self->_city surface:point from:nil]-level)>2.25f)return NO;
+        return [self entryClear:point excluding:car];
+    }];
+}
+
+// The first interaction politely asks a safely stopped lone driver to
+// leave; the player boards the cleared car on a second interaction.
+// Passengers are never silently ejected or replaced by the player.
+- (void)requestCivilianCar:(HCar *)car {
+    if(car.civilianPassenger){[self notice:@"harbor.notice.civilian_passenger"];return;}
+    if(fabsf(car.speed)>.20f){[self notice:@"harbor.notice.wait_stopped_car"];return;}
+    HVehicleOccupant *driver=car.civilianDriver;
+    if(!driver)return;
+    NSValue *destination=nil;
+    NSArray *stops=_vehicleJourneys[@"destinations"];
+    NSNumber *goal=car.patrol.journeyDestination;
+    simd_float2 point;
+    if(goal && goal.unsignedIntegerValue<stops.count && HPoint(stops[goal.integerValue][@"point"],&point))destination=HBox(point);
+    else destination=car.patrol.route.lastObject;
+    HCarClear free=^BOOL(simd_float2 p) {
+        return simd_distance(self->_player.position,p)>=.72f && [self entryClear:p excluding:car];
+    };
+    for(HCarTracks *track in _tracks[car.model.identifier]) {
+        simd_float2 stance=[car worldPoint:track.stance];
+        if(!free(stance)||![track doorClearOn:car free:free])continue;
+        BOOL separates=YES;
+        for(NSUInteger i=0;i<track.frameCount;++i) {
+            simd_float2 sweep=[car worldPoint:[track frame:i].offset];
+            if([car bodyDistanceTo:sweep]>.10f && simd_distance(sweep,_player.position)<.72f){separates=NO;break;}
+        }
+        if(!separates)continue;
+        HPerson *actor=[[HPerson alloc]initWithID:driver.identifier position:stance yaw:car.yaw appearance:driver.appearance];
+        if(![self planDisplaced:actor car:car destination:destination])continue;
+        // Transfer route ownership before starting the take. The car
+        // remains a persistent stationary vehicle and cannot be recycled
+        // by the traffic pool while its original driver is departing.
+        [_persistent addObject:car.identifier];
+        car.patrol=nil;car.speed=0;car.steering=0;
+        _civilianExitActor=actor;_civilianDestination=destination;_civilianPlannedStance=stance;
+        [actor enter:HActivityDriving vehicle:car.identifier at:car.position];
+        _civilianExit=[[HCarTransition alloc]initExiting:car.identifier tracks:track];
+        _walkSpeed=0;_player.speed=0;_player.swingAge=nil;
+        return;
+    }
+    [self notice:@"harbor.notice.civilian_no_exit"];
+}
+
+- (void)advanceCivilianExit:(float)dt {
+    if(!_civilianExit)return;
+    HCar *car=[self carNamed:_civilianExit.identifier];
+    if(!car){_civilianExit=nil;_civilianExitActor=nil;_civilianDestination=nil;return;}
+    [_civilianExit step:_civilianExitActor car:car dt:dt];
+    if(_civilianExit.progress.floatValue<1)return;
+    HPerson *actor=_civilianExitActor;
+    simd_float2 stance=[car worldPoint:_civilianExit.stance];
+    [actor enter:HActivityOnFoot vehicle:nil at:stance];
+    // An external vehicle impact can displace the stationary car during
+    // the take. Never walk from a stale connector or teleport the actor.
+    if(simd_distance(stance,_civilianPlannedStance)>.10f) {
+        actor.agenda=nil;actor.patrol=nil;
+        [self planDisplaced:actor car:car destination:_civilianDestination];
+    }
+    car.civilianDriver=nil;
+    [_carIDs addObject:car.identifier];
+    [_people addObject:actor];
+    _civilianExit=nil;_civilianExitActor=nil;_civilianDestination=nil;
+    [self notice:@"harbor.notice.civilian_car_clear"];
+}
+
 - (void)interact {
     if (_photoMode) { _photoMode = NO; _cameraPitch = 0; return; }
     HCar *car = self.currentCar;
@@ -866,11 +978,19 @@ static const float StreamExit = 480, StreamCatchment = 84;
             return;
         }
     }
-    float nearest = 4.5f;
+    float nearest = 4.5f,civilianDistance=4.5f;
+    HCar *civilian=nil;
     for (HCar *candidate in _fleet) {
         float d = simd_distance(candidate.position,_player.position);
-        if (d < nearest && fabsf(candidate.speed)<1.2f && [_carIDs containsObject:candidate.identifier] && [self carSharesPlayerLevel:candidate]) { car = candidate; nearest = d; }
+        if(d<nearest && fabsf(candidate.speed)<1.2f && [_carIDs containsObject:candidate.identifier] &&
+           [self carSharesPlayerLevel:candidate]) {car=candidate;nearest=d;}
+        else if(d<civilianDistance && candidate.civilianDriver && [self carSharesPlayerLevel:candidate]){
+            civilian=candidate;civilianDistance=d;
+        }
     }
+    // Preserve authored parked/mission vehicle interactions before
+    // offering an occupied civilian vehicle.
+    if(!car && civilian){[self requestCivilianCar:civilian];return;}
     if (!car) { [self notice:@"harbor.notice.move_closer_to_contact"]; return; }
     HCarClear free = ^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
     float shortest = INFINITY;
@@ -1077,7 +1197,12 @@ static const float StreamExit = 480, StreamCatchment = 84;
             input.interact=false;
         }
     }
-    if (!_carTransition && input.interact && !_player.jumpElapsed) [self interact];
+    if (!_carTransition && !_civilianExit && input.interact && !_player.jumpElapsed) [self interact];
+    if(_civilianExit) {
+        // Keep the doorway clear throughout the short authored take.
+        input.move=0;input.interact=input.togglePhoto=input.shutter=input.jump=false;
+        _walkSpeed=0;
+    }
     if (!_carTransition && input.togglePhoto && !_player.jumpElapsed) {
         if (_player.activity == HActivityOnFoot) { _photoMode = !_photoMode; _cameraPitch = 0; }
         else if (self.carClue || _missions.step[@"requireCar"])
@@ -1118,6 +1243,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         } else if (_carTransition) HarborFollowCameraFollowCar(&_followCamera,center);
         else HarborFollowCameraWalk(&_followCamera,dt);
     } else if (!self.occupiedCar) HarborFollowCameraWalk(&_followCamera,dt);
+    [self advanceCivilianExit:dt];
     NSString *driver = _carTransition ? nil : self.occupiedCar;
     [self stepVehicles:input driver:driver dt:dt];
     HCar *car = [self carNamed:driver];

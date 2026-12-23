@@ -65,7 +65,7 @@ static void ValidateMap(HWorld *world,LCCityMap *city,NSArray<NSString *> *names
             if(!found)[NSThread sleepForTimeInterval:.01];
         }
         ReviewRequire(found,[NSString stringWithFormat:@"Unloaded %@ at [%g,%g]",name,f.position.x,f.position.z]);
-        printf("Mounted %@ %g,%g,%g\n".UTF8String,name.UTF8String,f.position.x,f.position.y,f.position.z);
+        printf("Mounted %s %g,%g,%g\n",name.UTF8String,f.position.x,f.position.y,f.position.z);
     }
     BOOL illegal=[city blocks:(simd_float2){69,-16} radius:.1f altitude:2.8f travelHeight:nil];
     BOOL legal=[city blocks:(simd_float2){69,-6.6} radius:.1f altitude:1.9f travelHeight:nil];

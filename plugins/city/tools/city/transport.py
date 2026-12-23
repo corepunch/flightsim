@@ -12,6 +12,21 @@ VOID = 250
 MODES = dict(cut=CUT,tunnel=TUNNEL,viaduct=VIADUCT,suspension=SUSPENSION)
 CLEAR_HEIGHT = 5.3
 
+
+def posted_kph(way):
+    """Signed public limit shared by road signs, routing, and NPC policy.
+
+    Authored speed is the design cap in m/s; round the default sign to the
+    nearest 5km/h. Drivers never exceed either design cap or posted limit.
+    """
+    speed=way.get('speed',20)
+    if type(speed) not in (int,float) or not math.isfinite(speed) or not 1<=speed<=20:
+        raise ValueError(f'Invalid transport design speed: {way.get("name")}')
+    value=way.get('limitKph',max(5,int(5*round(speed*3.6/5))))
+    if type(value) is not int or not 5<=value<=100:
+        raise ValueError(f'Invalid transport posted limit: {way.get("name")}')
+    return value
+
 @dataclass
 class Span:
     mode: int
@@ -20,6 +35,7 @@ class Span:
     samples: np.ndarray # x,z, road elevation, right x,z, width scale
     owner: str
     openings: np.ndarray | None = None
+    landings: np.ndarray | None = None
 
     def quads(self):
         p=self.samples[:,:2]; r=self.samples[:,3:5]*self.samples[:,5:6]*self.width/2
@@ -34,7 +50,9 @@ class Span:
             rise=max(0.,float(y-city.elevation([x,z])))
             pier=self.mode==VIADUCT and rise>2.8 and distance-last_pier>=28 and i<len(self.samples)-1
             if pier:last_pier=distance
-            data.extend(struct.pack('<7fB',x,z,y,rx,rz,rise,scale,int(pier)|(int(self.openings[i]) if self.openings is not None else 0)))
+            flags=int(pier)|(int(self.openings[i]) if self.openings is not None else 0)
+            if self.landings is not None and self.landings[i]:flags|=8
+            data.extend(struct.pack('<7fB',x,z,y,rx,rz,rise,scale,flags))
         return data
 
 
@@ -67,6 +85,7 @@ class Transport:
             raise ValueError(f'Unknown joined deck profile {name}')
 
         for way in plan.get('transportWays',[]):
+            posted_kph(way)
             width,lanes=way['width'],way['lanes']
             if not (4.5<=width<=20 and lanes in (1,2,4,6) and width>=lanes*2.9+1):
                 raise ValueError(f'Invalid transport road width: {way["name"]}')
@@ -117,18 +136,32 @@ class Transport:
 
         # Surface reservations prevent a later planting/furnishing pass
         # from placing a trunk or a cabinet in an approach or on a low ramp.
-        ground=[]
+        ground=[];landings=[]
         for span in self.spans:
             if span.mode==TUNNEL or span.mode==SUSPENSION:continue
             if span.mode==CUT: ground.extend(span.quads());continue
             rise=span.samples[:,2]-city.elevation(span.samples[:,:2])
             ground.extend(q for i,q in enumerate(span.quads()) if min(rise[i:i+2])<7)
+            if span.mode==VIADUCT:
+                # Near-grade viaduct landings are embedded in their actual
+                # terrain, not a second surface through which grass bleeds.
+                # Sample the two cross sections and their middle (corners,
+                # center). The 5m survey grid and deck stations share scale.
+                data=span.samples; mid=(data[:-1]+data[1:])*.5
+                def clearance(rows):
+                    side=rows[:,3:5]*rows[:,5:6]*span.width/2
+                    z=np.column_stack([city.elevation(rows[:,:2]+side*sign)-rows[:,2] for sign in (-1,0,1)])
+                    return np.max(z,axis=1)
+                ends=clearance(data);hits=np.maximum(np.maximum(ends[:-1],ends[1:]),clearance(mid))>=-.02
+                span.landings=np.r_[hits,False]
+                landings.extend(q for q,hit in zip(span.quads(),hits) if hit)
         deep=[]
         for span in self.spans:
             if span.mode!=CUT:continue
             mid=(span.samples[:-1,:3]+span.samples[1:,:3])*.5
             mismatch=np.abs(mid[:,2]-city.elevation(mid[:,:2]))
             deep.extend(q for i,q in enumerate(span.quads()) if mismatch[i]>.65)
+        self.render_cut=geo.union_all([*self.cuts,*landings],grid_size=PLAN_UNIT)
         self.deep_cut=geo.union_all(deep,grid_size=PLAN_UNIT)
         self.ground_reserve=geo.union_all(ground,grid_size=PLAN_UNIT)
 

@@ -23,6 +23,7 @@ from city.traffic.rail import elevated_line
 from city.traffic.routes import Lane, continuous, directions, through_flows, walks
 from city.traffic.pedestrians import pedestrian_network, pack_network
 from city.traffic.signals import signals
+from city.traffic.navigation import build as navigation_graph
 
 
 @dataclass
@@ -91,13 +92,26 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
                          geo.Polygon(),default_spacing=54,frame=survey.frame,activity=activity)
     if not flows:
         raise ValueError('No verified through routes')
+    elevated=[];outer=[];transport_slots=0
     if graded:
-        elevated=completed(transport,edges,road,solids+feet,survey.frame,fleet)
-        used=seed_transport(elevated)
-        # Reserve real transport lanes without increasing global seed capacity.
+        elevated=completed(transport,edges,road,solids+feet,survey.frame,fleet,roads=sections.driving)
+        transport_slots=seed_transport(elevated)
+        # Ground and deck road samples share real posted limits, but remain
+        # distinguishable by absolute elevation in the compact TRF3 file.
+        from city.traffic.regulations import layered_rules
+        rules=[(*r,float(city.elevation(r[:2]))) for r in rules
+               if not transport.deep_cut.covers(geo.Point(r[:2]))]
+        rules.extend(layered_rules(transport,street_names))
+    if activity:
+        from city.traffic.outer import supplement
+        outer=supplement(flows,sections,drive_road,solids+feet,city,fleet,activity)
+    if elevated or outer:
         from city.traffic.density import THROUGH_CAP
-        (activity or Activity(survey,streets)).seed(flows,THROUGH_CAP-used)
-        flows.extend(elevated)
+        outer_slots=sum(len(f['spawns']) for f in outer)
+        # Preserve base route IDs, then graded route IDs, then new physical
+        # outer lanes. All share the original global through seed ceiling.
+        (activity or Activity(survey,streets)).seed(flows,THROUGH_CAP-transport_slots-outer_slots)
+        flows.extend(elevated);flows.extend(outer)
     obstacles = solids+feet
     garage_clearances = [bay.footprint(.25,front=-10) for bay in bays]
     supports = geo.STRtree(feet+garage_clearances+getattr(survey,'entrance_paths',[])+
@@ -173,18 +187,21 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
         transport=getattr(survey,'transport',None))
-    write_traffic(output,rules,street_names)
+    write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
         (output/name).write_text(json.dumps(data,ensure_ascii=False)+'\n')
 
     routes=dict(walks=patrols,flows=flows,signals=controls)
+    if plan: routes['navigation']=navigation_graph(sections,transport,city,plan,survey.frame)
     if people: routes['pedestrians']=people
     if living: routes['vehicleTrips']=living
     save('routes.json',routes)
     save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
-    save('layout.json',dict(city=district,player=start,garages=[b.layout() for b in bays],
-                            credit=credit))
+    layout=dict(city=district,player=start,garages=[b.layout() for b in bays],credit=credit)
+    wayfinding=getattr(survey,'transport_wayfinding',None)
+    if wayfinding:layout['transportWayfinding']=wayfinding
+    save('layout.json',layout)
     chart(output,[road],[walk],survey.cover,buildings,rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)

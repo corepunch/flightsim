@@ -30,6 +30,77 @@ SKShapeNode *HMapSymbolNode(HMapSymbol symbol) {
     return node;
 }
 
+NSString *HMapDistance(float metres) {
+    return metres>=1000?[NSString stringWithFormat:L10n(@"harbor.map.kilometres"),metres/1000.f]:
+        [NSString stringWithFormat:L10n(@"harbor.map.scale"),(int)lroundf(metres)];
+}
+
+// Raw route samples carry accurate heights and stations for the planner.
+// Cartography only needs their X/Z projection. Remove duplicate projected
+// endpoints and simplify at subpixel tolerance (15 cm even at max map zoom),
+// preserving every visible bend. This keeps SpriteKit from tessellating
+// hundreds of microscopic collinear stroke joins on a straight road.
+static CGPathRef RoadDisplayPath(NSData *data) {
+    const simd_float3 *source=data.bytes;NSUInteger n=data.length/sizeof(*source);
+    NSMutableData *planar=[NSMutableData dataWithCapacity:n*sizeof(simd_float2)];
+    simd_float2 previous=0;
+    for(NSUInteger i=0;i<n;i++){
+        simd_float2 p={source[i].x,-source[i].z};
+        if(i&&simd_distance_squared(previous,p)<.000001f)continue;
+        [planar appendBytes:&p length:sizeof(p)];previous=p;
+    }
+    n=planar.length/sizeof(simd_float2);if(n<2)return nil;
+    const simd_float2 *points=planar.bytes;
+    typedef struct{NSUInteger lo,hi;} Range;
+    NSMutableData *ranges=[NSMutableData dataWithLength:n*sizeof(Range)],*marks=[NSMutableData dataWithLength:n];
+    Range *stack=ranges.mutableBytes;uint8_t *keep=marks.mutableBytes;
+    NSUInteger count=0;keep[0]=keep[n-1]=1;stack[count++]=(Range){0,n-1};
+    const float tolerance=.15f*.15f;
+    while(count){
+        Range span=stack[--count];simd_float2 a=points[span.lo],v=points[span.hi]-a;
+        float length=simd_length_squared(v),best=tolerance;NSUInteger index=0;
+        for(NSUInteger i=span.lo+1;i<span.hi;i++){
+            float t=length>0?HClamp(simd_dot(points[i]-a,v)/length,0,1):0;
+            float deviation=simd_distance_squared(points[i],a+v*t);
+            if(deviation>best){best=deviation;index=i;}
+        }
+        if(index){keep[index]=1;stack[count++]=(Range){span.lo,index};stack[count++]=(Range){index,span.hi};}
+    }
+    CGMutablePathRef path=CGPathCreateMutable();CGPathMoveToPoint(path,NULL,points[0].x,points[0].y);
+    for(NSUInteger i=1;i<n;i++)if(keep[i])CGPathAddLineToPoint(path,NULL,points[i].x,points[i].y);
+    return path;
+}
+
+// One polyline representation for the north-up chart and rotated radar.
+// Local path units are metres, matching the chart coordinate system.
+@implementation HMapRoute {
+    HNavigationRoute *_route;
+    SKShapeNode *_casing,*_line;
+    CGFloat _scale;
+    BOOL _personal;
+}
+- (instancetype)init {
+    if(!(self=[super init]))return nil;
+    _casing=[SKShapeNode node];_line=[SKShapeNode node];
+    _casing.strokeColor=[MapInk() colorWithAlphaComponent:.92];
+    for(SKShapeNode *n in @[_casing,_line]){n.lineCap=kCGLineCapRound;n.lineJoin=kCGLineJoinRound;n.antialiased=YES;[self addChild:n];}
+    _line.zPosition=1;self.hidden=YES;return self;
+}
+- (void)setPointsPerMetre:(CGFloat)scale {
+    if(scale<=0||scale==_scale)return;
+    _scale=scale;_casing.lineWidth=7/scale;_line.lineWidth=4/scale;
+}
+- (void)setRoadRoute:(HNavigationRoute *)route personal:(BOOL)personal {
+    if(_route==route&&_personal==personal)return;
+    _personal=personal;_line.strokeColor=personal?MapBlue():MapGold();
+    if(_route!=route){
+        _route=route;CGPathRef path=RoadDisplayPath(route.points);
+        self.hidden=path==nil;_casing.path=_line.path=path;
+        if(path)CGPathRelease(path);
+    }
+}
+@end
+
 static SKLabelNode *MapText(NSString *text,CGFloat size,SKColor *color,BOOL heavy) {
     SKLabelNode *label=[SKLabelNode labelNodeWithFontNamed:heavy?@"AvenirNext-DemiBold":@"AvenirNext-Medium"];
     label.fontSize=size;label.fontColor=color;label.text=text;
@@ -60,8 +131,14 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     SKSpriteNode *_shade,*_chart;
     SKCropNode *_crop;
     SKShapeNode *_mask,*_frame,*_player,*_targets[3],*_parked,*_pin,*_crosshair,*_clear,*_close,*_plus,*_minus,*_panel,*_ruler;
-    SKLabelNode *_title,*_subtitle,*_briefTitle,*_brief,*_distance,*_controls,*_north,*_scaleBar;
+    SKLabelNode *_title,*_subtitle,*_briefTitle,*_brief,*_distance,*_destination,*_controls,*_north,*_scaleBar;
     NSArray<SKNode *> *_legend;
+    HMapRoute *_roadRoute;
+    HNavigationRoute *_route;
+    NSArray<NSDictionary *> *_districts;
+    NSArray<SKLabelNode *> *_districtLabels;
+    NSString *_district;
+    BOOL _routeRequested,_routePersonal;
     HarborHUDFrame _last;
     NSValue *_waypoint;
 }
@@ -75,6 +152,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _crop=[SKCropNode node];_crop.zPosition=1;[self addChild:_crop];
     _mask=[SKShapeNode node];_mask.fillColor=SKColor.whiteColor;_mask.strokeColor=SKColor.clearColor;_crop.maskNode=_mask;
     _chart=[SKSpriteNode spriteNodeWithTexture:texture];_chart.name=@"HarborMap:chart";[_crop addChild:_chart];
+    _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborMap:route";_roadRoute.zPosition=1;[_crop addChild:_roadRoute];
     _player=HMapSymbolNode(HMapPlayer);_player.name=@"HarborMap:player";
     _parked=HMapSymbolNode(HMapParked);_parked.name=@"HarborMap:parked";
     _pin=HMapSymbolNode(HMapWaypoint);_pin.name=@"HarborMap:waypoint";
@@ -91,7 +169,10 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _panel=MapPanel(CGRectZero,[MapPaper() colorWithAlphaComponent:.065]);
     _briefTitle=MapText(L10n(@"harbor.map.brief"),17,MapGold(),YES);
     _brief=MapText(@"",18,MapPaper(),NO);_brief.name=@"HarborMap:brief";_brief.numberOfLines=0;_brief.lineBreakMode=NSLineBreakByWordWrapping;
-    _distance=MapText(@"",17,MapBlue(),YES);
+    _distance=MapText(@"",17,MapBlue(),YES);_distance.name=@"HarborMap:route-distance";
+    _distance.numberOfLines=1;_distance.lineBreakMode=NSLineBreakByTruncatingTail;
+    _destination=MapText(@"",14,[MapPaper() colorWithAlphaComponent:.83],NO);_destination.name=@"HarborMap:route-destination";
+    _destination.numberOfLines=1;_destination.lineBreakMode=NSLineBreakByTruncatingTail;
     _north=MapText(L10n(@"harbor.hud.north"),14,MapInk(),YES);
     _scaleBar=MapText(@"",13,MapInk(),YES);
     _ruler=[SKShapeNode node];_ruler.strokeColor=MapInk();_ruler.lineWidth=2;
@@ -108,8 +189,30 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         [legend addObject:item];[self addChild:item];item.zPosition=2;
     }
     _legend=legend;
-    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_north,_scaleBar,_controls,_clear,_close,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
+    for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_plus,_minus,_ruler]){n.zPosition=n==_panel?1:2;[self addChild:n];}
     return self;
+}
+- (void)setDistricts:(NSArray<NSDictionary *> *)districts {
+    for(SKLabelNode *label in _districtLabels)[label removeFromParent];
+    _districts=[districts sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
+        NSArray *x=a[@"bounds"],*y=b[@"bounds"];
+        double ax=([x[2] doubleValue]-[x[0] doubleValue])*([x[3] doubleValue]-[x[1] doubleValue]);
+        double ay=([y[2] doubleValue]-[y[0] doubleValue])*([y[3] doubleValue]-[y[1] doubleValue]);
+        return ax>ay?NSOrderedAscending:ax<ay?NSOrderedDescending:NSOrderedSame;
+    }];
+    NSMutableArray *labels=[NSMutableArray arrayWithCapacity:_districts.count];
+    for(NSDictionary *district in _districts){
+        SKLabelNode *label=MapText(district[@"name"],13,MapInk(),YES);
+        label.horizontalAlignmentMode=SKLabelHorizontalAlignmentModeCenter;label.verticalAlignmentMode=SKLabelVerticalAlignmentModeCenter;
+        label.name=@"HarborMap:district";label.zPosition=2;
+        SKShapeNode *paper=MapPanel(CGRectInset(label.frame,-3,-1),[MapPaper() colorWithAlphaComponent:.83]);
+        paper.zPosition=-1;[label addChild:paper];[_crop addChild:label];[labels addObject:label];
+    }
+    _districtLabels=[labels copy];
+}
+- (void)setRoadRoute:(HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested district:(NSString *)district {
+    _route=route;_routePersonal=personal;_routeRequested=requested;_district=district;
+    [_roadRoute setRoadRoute:route personal:personal];
 }
 - (NSValue *)waypoint {return _waypoint;}
 - (CGFloat)mapScale {return _fit*_zoom;}
@@ -166,8 +269,13 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     // SpriteKit caches its text layout across changes of wrap width. Force a
     // new layout when a device resizes, even when the mission brief is static.
     NSString *brief=_brief.text;_brief.text=nil;_brief.preferredMaxLayoutWidth=textWidth;
-    _brief.numberOfLines=wide?12:5;_brief.text=brief;
-    _distance.position=CGPointMake(textX,wide?bottom+228:bottom+48);
+    _brief.numberOfLines=wide?(_districts.count?11:12):(_districts.count?4:5);_brief.text=brief;
+    _distance.position=CGPointMake(textX,wide?bottom+(_districts.count?254:228):bottom+(_districts.count?68:48));
+    _destination.position=CGPointMake(textX,wide?bottom+231:bottom+47);
+    NSString *distance=_distance.text,*destination=_destination.text;
+    _distance.text=nil;_destination.text=nil;
+    _distance.preferredMaxLayoutWidth=textWidth;_destination.preferredMaxLayoutWidth=textWidth;
+    _distance.text=distance;_destination.text=destination;
     _controls.position=CGPointMake(textX,bottom+76);
     NSString *controls=_controls.text;_controls.text=nil;_controls.preferredMaxLayoutWidth=textWidth;_controls.text=controls;
     _controls.hidden=!wide;
@@ -183,6 +291,19 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     if(_fit<=0)return;
     CGFloat scale=[self mapScale];CGPoint span=PointSub(_high,_low);
     _chart.size=CGSizeMake(span.x*scale,span.y*scale);_chart.position=[self project:PointScale(PointAdd(_low,_high),.5)];
+    _roadRoute.position=[self project:CGPointZero];[_roadRoute setScale:scale];[_roadRoute setPointsPerMetre:scale];
+    // Name authored districts at their map positions. Small coastal strips
+    // and overlapping labels become readable when zoomed, not a text pile.
+    NSMutableArray<NSValue *> *occupied=[NSMutableArray array];
+    for(NSUInteger i=0;i<_districtLabels.count;i++){
+        SKLabelNode *label=_districtLabels[i];NSArray *b=_districts[i][@"bounds"];
+        CGFloat w=[b[2] doubleValue]-[b[0] doubleValue],h=[b[3] doubleValue]-[b[1] doubleValue];
+        label.position=[self project:CGPointMake([b[0] doubleValue]+w*.5,[b[1] doubleValue]+h*.5)];
+        CGRect r=CGRectInset(label.frame,-4,-2);
+        BOOL fits=w*scale>=r.size.width&&h*scale>=r.size.height&&CGRectContainsRect(CGRectInset(_pane,7,7),r);
+        if(fits)for(NSValue *old in occupied)if(CGRectIntersectsRect(UnboxRect(old),r)){fits=NO;break;}
+        label.hidden=!fits;if(fits)[occupied addObject:BoxRect(r)];
+    }
     _player.position=[self project:_last.position];_player.zRotation=-_last.yaw;
     _parked.hidden=!_last.hasParked;_parked.position=[self project:_last.parked];
     for(int i=0;i<3;i++){_targets[i].hidden=i>=_last.targetCount;if(i<_last.targetCount)_targets[i].position=[self project:_last.targets[i]];}
@@ -200,8 +321,19 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         _ruler.path=path;CGPathRelease(path);_rulerScale=scale;
         _scaleBar.text=[NSString stringWithFormat:L10n(@"harbor.map.scale"),(int)lround(metres)];
     }
-    NSString *distance=_waypoint?[NSString stringWithFormat:L10n(@"harbor.map.distance"),(int)lround(PointDistance(_last.position,UnboxPoint(_waypoint)))]:L10n(@"harbor.map.no_waypoint");
+    NSString *distance=nil,*destination=nil;
+    if(_route){
+        int seconds=(int)lroundf(_route.seconds);
+        distance=[NSString stringWithFormat:L10n(@"harbor.map.route_estimate"),HMapDistance(_route.metres),seconds/60,seconds%60];
+        destination=_district.length&&_route.road.length?[NSString stringWithFormat:@"%@ · %@",_district,_route.road]:(_district?:_route.road);
+        if(fabsf(_route.goalLevelDelta)>2.25f)destination=[NSString stringWithFormat:@"%@ · %@",_route.goalLevelDelta>0?L10n(@"harbor.map.upper_road"):L10n(@"harbor.map.lower_road"),destination?:@""];
+        if(_route.goalAccess>9)destination=[NSString stringWithFormat:L10n(@"harbor.map.road_access"),HMapDistance(_route.goalAccess),destination?:@""];
+    }else if(_routeRequested){distance=L10n(@"harbor.map.no_road_route");destination=_district;}
+    else distance=_waypoint?[NSString stringWithFormat:L10n(@"harbor.map.distance"),(int)lround(PointDistance(_last.position,UnboxPoint(_waypoint)))]:L10n(@"harbor.map.no_waypoint");
+    _distance.fontColor=_routePersonal||!_routeRequested?MapBlue():MapGold();
     if(![_distance.text isEqualToString:distance])_distance.text=distance;
+    if(![_destination.text isEqualToString:destination])_destination.text=destination;
+    _destination.hidden=!destination.length;
 }
 - (void)updateFrame:(HarborHUDFrame)frame safe:(CGRect)safe brief:(NSString *)brief {
     _last=frame;if(!CGRectEqualToRect(_safe,safe))[self layoutIn:safe];

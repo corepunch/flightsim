@@ -380,6 +380,27 @@ and the player start. The first stall in `activity.json` belongs to the starter 
 [HWorld population](cgame/HWorld.m) streams walkers and cars near the player.
 [LCCityMap](../../plugins/city/src/CityMap.m) loads collision geometry and routes.
 
+[Navigation graph](../../plugins/city/tools/city/traffic/navigation.py) is an
+optional compact key in that same `routes.json`: directed ordinary street
+sections, authored transport joins/lane-group centers, elevation samples,
+posted/design speed, and legal turn indices. A projected crossing is not an
+intersection. Only the explicitly annotated named street endpoint, matching
+height and direction, joins a ramp. No giant source map is shipped. The
+[city planner](../../plugins/city/src/CityNavigation.m) validates indices,
+geometric/elevation joins and bounds; a bounded decrease-key heap finds
+shortest estimated road time between nearby reachable *partial* directed
+edges. It returns measured path distance, road-speed estimate, access gaps
+and destination layer. This is display guidance on the road corridor, never
+an NPC vehicle path, player autopilot, pedestrian path or mission event.
+[HNavigationGuide](cgame/HNavigationGuide.m) caches the route until destination,
+vehicle heading, layer or meaningful position changes, clearing it immediately
+when the objective is hidden or completed. [HWorld](cgame/HWorld.m) supplies
+the elevation only for an already-visible target. Manual pins without a road
+show no invented straight-line route. Audit with `plugins/city/tests/check-navigation.py`
+using the city cook Python environment, and run the native
+`NavigationRouteReview` and `NavigationReview` review targets for real
+layered routes, hidden objectives, map/radar projection and captures.
+
 [elevated_line](../../plugins/city/tools/city/traffic/rail.py) offsets two tracks from a named
 street, fits stairs and places pairs of supports along the road. It reserves
 the entire approach to each garage. [ElevatedRail.columns](../../plugins/city/src/CityMap.m)
@@ -569,7 +590,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 | --- | --- |
 | Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m) and [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) plus [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
-| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) draws radar from the same cooked chart as the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. A personal waypoint is presentation state, not a fictional road route or quest target; the brief can recall expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
+| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) draws radar from the same cooked chart as the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.
 The flight post-processing setting `r_post` has no effect on Harbor gameplay
@@ -577,6 +598,58 @@ or photos. Run [check-camera-render.sh](../../plugins/city/tests/check-camera-re
 verify that the camera has no post-processing technique and check streaming
 and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
+
+**Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
+by world simulation seconds. The game's `data/environment/time-of-day.json`
+sets `initialHour` (12) and `daySeconds` (1800); opening the map/menu stops
+simulation time, so it does not skip dawn or dusk. Debug review overrides
+`HARBOR_START_HOUR`, `HARBOR_DAY_SECONDS` and `HARBOR_FIXED_HOUR` select a
+clock without altering mission elapsed time. All midday key values preserve
+the established lighting and fog, including the unmodified original sky photo.
+Twilight and night grade that photo asynchronously, coalescing requests;
+the fog uses the same installed horizon grade. No synthetic sky textures ship.
+
+[StreetLighting](../../plugins/city/render/StreetLighting.m) measures the
+actual `lampLens` geometry, selects the nearest visible eligible emitters
+with hysteresis, and reuses at most six no-shadow local lights. The wide
+downward roadway spotlights illuminate carriageway and curb rather than just
+the fixtures; ornamental lamps use closer omni pools. Four separate tunnel
+lights remain on independent of time, while street lamps are disabled below
+the tunnel roof. Lamp lens emissive intensity follows the continuous clock.
+Foliage retains the original photo alpha cutouts and daytime lighting; its
+night canopy attenuation models mutual leaf occlusion rather than lighting
+every card through every other card.
+
+[CityMaterials](../../plugins/city/render/CityMaterials.m) creates tiny
+runtime-only 128×128 semantic masks from existing measured `LCPhotoRecord`
+window marks and fitted-facade/sash grid bounds. The mask stores each actual
+window's UV centre; a projection back to its physical world-space centre
+selects a stable subset of windows. The warm emission preserves source-photo
+contrast and leaves reveals, frame, masonry, doors and shutter textures dark.
+The original daytime material is unchanged. No extra photographic or generated
+artwork is stored on disk. Existing material copies share these mask textures.
+
+[HVehicleArt](cgame/HVehicleArt.m) uses the already-authored body hardware atlas
+and exact front/rear lens UV bands from [box_paint](tools/vehicles/panelcar/box_paint.py).
+All eleven panel cars' metadata records only four vertical strip limits, four
+front beam range limits, and one measured local lamp socket. The real lens
+photo/details emit at night; bumper, licence plate and reverse lights do not.
+Damaged/material copies use the same clock. Bus fascia/tail photo strips use
+separate exact lens selection. [HRenderer](cgame/HRenderer.m) mounts only two
+bounded no-shadow headlight spots on the player's driving vehicle (38 m
+visible range); NPCs use emissive lenses alone. The pair is reused and disabled
+on foot or in daytime, making the local-light budget six street plus two
+player lights, or four tunnel plus two player lights.
+
+[DaylightReview](../../plugins/city/tests/DaylightReview.m) checks deterministic
+clock wrap and interpolation, exact noon values, actual window mask material
+binding, vehicle finish/lens state, lamp pool limits, the real player car's
+headlights/exit cleanup and async sky grading, then captures matched native
+views and times separate simulation, presentation and GPU work. Use fixed
+hours 7, 12, 18.9 and 0 for morning, noon, dusk and midnight respectively.
+The original PC GTA III and San Andreas time-cycle tables were consulted only
+as reference for dark sky, retained body/road readability and warm twilight;
+no proprietary textures, tables or values are used by Harbor.
 
 **Static ambient occlusion (AO) and sky visibility.** During map preparation,
 [Skyline](../../plugins/city/tools/city/terrain/lighting.py) samples roof heights in eight directions

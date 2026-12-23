@@ -201,7 +201,7 @@ def cook(out, style=BodyStyle(), name="harbor-panel-sedan"):
     paint.bake_shading(near)
     out.mkdir(parents=True, exist_ok=True)
     asset["finish"] = dict(shade=name+"-shade.png", detail=name+"-detail.png",
-                           floor=paint.bounds["side"][2])
+                           floor=paint.bounds["side"][2], **paint.lamp_metadata())
     paint.base.save(out/asset["finish"]["shade"])
     paint.relief.save(out/asset["finish"]["detail"])
     (out/(name+".json")).write_text(json.dumps(asset,separators=(",",":"))+"\n")

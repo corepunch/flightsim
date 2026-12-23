@@ -188,9 +188,9 @@ static SCNMaterial *PublicPhoto(NSString *source, NSString *name, uint32_t paint
 }
 
 static SCNGeometry *PublicSpaceModel(NSArray<NSURL *> *roots,NSString *name) {
-    static NSMutableDictionary<NSArray *,NSDictionary *> *sets;
+    static NSMutableDictionary<NSArray *,NSDictionary *> *sets,*paintedSets;
     static dispatch_once_t once;
-    dispatch_once(&once,^{sets=[NSMutableDictionary dictionary];});
+    dispatch_once(&once,^{sets=[NSMutableDictionary dictionary];paintedSets=[NSMutableDictionary dictionary];});
     NSDictionary *palette;
     @synchronized (sets) {
         palette=sets[roots];
@@ -214,15 +214,13 @@ static SCNGeometry *PublicSpaceModel(NSArray<NSURL *> *roots,NSString *name) {
                 @15:PublicPhoto(@"metal_plate_02",@"public-coating",0x798a89,.4f),
             };
             sets[roots]=palette;
+            // Cabinet paint and net tape share a real pale metal photo.
+            // Cache the override once per asset root, not once per prop.
+            NSMutableDictionary *painted=[palette mutableCopy];
+            painted[@10]=PublicPhoto(@"metal_plate_02",@"public-pale-painted-sheet",0xf7f0e2,.2f);
+            paintedSets[roots]=[painted copy];
         }
-    }
-    if ([name isEqualToString:@"vendorCart"] || [name isEqualToString:@"beachNet"]) {
-        // Cabinet paint and the pale net tape are not masonry. Keep the
-        // same UV density and material-slot contract while choosing a
-        // different already-shipped photographic surface for those parts.
-        NSMutableDictionary *painted=[palette mutableCopy];
-        painted[@10]=PublicPhoto(@"metal_plate_02",@"public-pale-painted-sheet",0xf7f0e2,.2f);
-        palette=painted;
+        if ([name isEqualToString:@"vendorCart"] || [name isEqualToString:@"beachNet"]) palette=paintedSets[roots];
     }
     NSArray<SCNGeometry *> *models=LCPropModels(roots,[@"street-props/" stringByAppendingString:name],palette);
     SCNGeometry *mesh=models.firstObject;

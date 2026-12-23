@@ -76,6 +76,61 @@ class TransportTests(unittest.TestCase):
         self.assertTrue(np.allclose(main[-1],bridge[0],atol=1.e-5))
         self.assertTrue(np.allclose(main[0,3:5],[1,0],atol=1.e-5))
 
+    def test_near_grade_viaduct_landings(self):
+        # The deck is continuous across the main/bridge connection, but
+        # old north shoulder terrain rose 11cm above it and showed through.
+        self.assertTrue(self.transport.render_cut.covers(geo.Point(832,-979)))
+        self.assertFalse(self.transport.cut.covers(geo.Point(832,-979)))
+        self.assertTrue(self.transport.render_cut.covers(geo.Point(830,-456)))
+        self.assertTrue(self.transport.render_cut.disjoint(geo.Point(920,-700)))
+        for span in self.transport.spans:
+            if span.landings is not None:
+                packet=span.packet(self.city)
+                self.assertEqual([bool(packet[9+29*i+28]&8) for i in range(len(span.samples))],list(span.landings))
+
+    def test_south_bridge_lands_before_ocean_drive(self):
+        # The old low viaduct's guardrail crossed a real parallel lane, and
+        # vehicles would have had barely 1m underneath the bridge. Merge at
+        # ground grade *before* footprints overlap, not by ignoring rails.
+        ordinary=next(r for r in self.plan['roads'] if r['name']=='Ocean Drive')
+        road=geo.LineString(ordinary['points']).buffer(self.plan['profiles'][ordinary['profile']]['width']/2,cap_style='flat')
+        approach=self.transport.spans[-1]
+        overlap=0
+        for i,q in enumerate(approach.quads()):
+            if q.intersection(road).area<.05:continue
+            overlap+=1
+            stations=approach.samples[i:i+2]
+            self.assertLess(float(np.max(abs(stations[:,2]-self.city.elevation(stations[:,:2])))),.2)
+            self.assertTrue(approach.landings[i])
+        self.assertGreater(overlap,4)
+        # These are the two measured Ocean Heights T crossing strips in
+        # the established district, not interchangeable with a highway merge.
+        deck=geo.union_all(approach.quads())
+        for z in (-509.183,-490.817):
+            self.assertGreater(deck.distance(geo.LineString([(818,z),(842,z)])),1.3)
+
+    def test_wayfinding_matches_real_routes(self):
+        from city.wayfinding import compile_wayfinding
+        from city.transport import posted_kph
+        art,posts=compile_wayfinding(self.plan,self.transport)
+        self.assertEqual(len(art['boards']),13)
+        self.assertEqual(len(art['markings']),6)
+        self.assertEqual(len(posts),17)
+        self.assertLess(sum(len(r['vertices']) for r in art['markings']),900)
+        limits={w['name']:posted_kph(w) for w,_ in self.transport.ways}
+        authored=self.plan['transportWayfinding']['signs']
+        for signs,record in zip(authored,art['boards']):
+            if record['kind']=='speed':self.assertEqual(record['limit'],limits[signs['way']])
+        # A fake cross-median arrow or a backwards one-way sign is a cook
+        # error, rather than a misleading label visible in the game.
+        import copy
+        bad=copy.deepcopy(self.plan)
+        next(s for s in bad['transportWayfinding']['signs'] if s['way']=='East Local Entrance')['direction']='backward'
+        with self.assertRaises(ValueError):compile_wayfinding(bad,self.transport)
+        bad=copy.deepcopy(self.plan)
+        next(s for s in bad['transportWayfinding']['markings'] if s['kind']=='straight-exit')['exitWay']='East Local Entrance'
+        with self.assertRaises(ValueError):compile_wayfinding(bad,self.transport)
+
     def test_transport_radar_draw(self):
         import tempfile
         from city.output import chart

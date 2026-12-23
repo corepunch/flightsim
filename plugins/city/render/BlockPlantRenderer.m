@@ -19,8 +19,13 @@ static SCNMaterial *PlantMaterial(id image,BOOL foliage) {
             @"#pragma body\n"
             @"out.foliageNormal = normalize((scn_node.normalTransform * float4(_geometry.normal, 0.0)).xyz);\n",
         SCNShaderModifierEntryPointSurface:
+            @"#pragma arguments\n"
+            @"float nightFoliage;\n"
             @"#pragma body\n"
-            @"_surface.normal = normalize(in.foliageNormal);\n",
+            @"_surface.normal = normalize(in.foliageNormal);\n"
+            // Low-poly alpha cards otherwise expose the entire crown to a
+            // local street lamp. Approximate mutual leaf occlusion at night.
+            @"_surface.diffuse.rgb *= mix(1.0,0.44,nightFoliage);\n",
         SCNShaderModifierEntryPointFragment:
             @"#pragma opaque\n"
             @"#pragma body\n"
@@ -33,6 +38,7 @@ static SCNMaterial *PlantMaterial(id image,BOOL foliage) {
             @"float transmitted = 0.24 * saturate(-incidence);\n"
             @"_lightingContribution.diffuse += (wrapped + transmitted) * _light.intensity.rgb;\n",
     };
+    [material setValue:@0.f forKey:@"nightFoliage"];
     return material;
 }
 

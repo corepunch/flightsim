@@ -126,11 +126,18 @@ static inline float LCTriangleHeight(LCCityTriangle face, simd_float2 point) {
 
 /// Visual continuation of open water on the map perimeter. Never fed to collision.
 LCMesh * _Nullable LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
+/// Visual continuation of the surveyed dry edge; never used by collision.
+LCMesh * _Nullable LCLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high);
 
 BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);
+@interface LCCityNavigation : NSObject <HNavigation>
+- (nullable instancetype)initWithJSON:(id)json limit:(simd_float2)limit error:(NSError **)error;
+@end
+
 @interface LCCityRoutes : NSObject
 @property(nonatomic, readonly) NSArray<NSArray<NSValue *> *> *flows, *walks;
+@property(nonatomic,readonly,nullable) id<HNavigation> navigation;
 @property(nonatomic, readonly, nullable) NSDictionary *pedestrianNetwork;
 @property(nonatomic, readonly) NSInteger throughCount;
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
@@ -143,6 +150,8 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 - (nullable NSArray<NSNumber *> *)spawns:(NSInteger)flow;
 @property(nonatomic, readonly) BOOL hasGradeTraffic;
 - (nullable NSData *)heights:(NSInteger)flow;
+- (nullable NSData *)speedProfile:(NSInteger)flow;
+- (nullable NSIndexSet *)yieldSegments:(NSInteger)flow;
 - (nullable id<HSignal>)crossing:(NSInteger)walk;
 - (LCSignalCycle)cycle:(NSInteger)signal;
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
@@ -174,6 +183,20 @@ typedef struct {
     simd_float2 center,along,right;
     float halfAlong,halfAcross,bottom,top;
 } LCSuspensionSolid;
+// Sign gantries use the same oriented infrastructure collision boxes.
+typedef LCSuspensionSolid LCTransportSolid;
+@interface LCWayfinding : NSObject
+@property(nonatomic,readonly) simd_float3 center;
+@property(nonatomic,readonly) simd_float2 travel;
+@property(nonatomic,readonly) float width,offset;
+@property(nonatomic,readonly) NSArray<NSNumber *> *bases;
++ (nullable instancetype)read:(id)record;
+- (void)draw:(LCMeshBatch *)batch;
+- (void)solids:(void (^)(LCTransportSolid solid))emit;
+@end
+NSData * _Nullable LCWayfindingPaintRead(id record);
+void LCWayfindingPaintDraw(LCMeshBatch *batch,NSData *faces);
+
 BOOL LCSuspensionValid(LCSuspensionBridge bridge);
 float LCSuspensionHeight(LCSuspensionBridge bridge);
 // Foundation, shaft, overhead arch and anchor bounds keep the road clear.
@@ -253,6 +276,7 @@ typedef struct {
     uint8_t limit, lanes;
     BOOL restricted;
     uint16_t nameIndex;
+    float level; // NAN in legacy TRF2 samples
 } LCTrafficSample;
 static inline BOOL LCTrafficWrongWay(LCTrafficSample sample, simd_float2 velocity) {
     return sample.direction*simd_dot(velocity,sample.tangent)<-1;
@@ -260,6 +284,7 @@ static inline BOOL LCTrafficWrongWay(LCTrafficSample sample, simd_float2 velocit
 @interface LCTrafficRules : NSObject
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError **)error;
 - (BOOL)roadAt:(simd_float2)point heading:(simd_float2)heading sample:(LCTrafficSample *)sample;
+- (BOOL)roadAt:(simd_float2)point heading:(simd_float2)heading level:(float)level sample:(LCTrafficSample *)sample;
 - (NSString *)nameForSample:(LCTrafficSample)sample;
 @end
 

@@ -29,7 +29,7 @@ HTrafficSnapshot HNearbyTraffic(const HTrafficIndex *index,HTrafficSnapshot traf
     // No object outside stopping distance plus the largest contact gap can
     // affect this step. The driver contact impulse is handled separately by
     // real physics. Keep 48m as the minimum even when currently stopped.
-    float speed=fmaxf(car.patrol.speed,fabsf(car.speed));
+    float speed=fmaxf(car.patrol.postedSpeed,fabsf(car.speed));
     float radius=fmaxf(48.f,speed*speed/4.5f+14.f);
     simd_float2 p=car.position;
     simd_int2 lo=TrafficCell(p-radius),hi=TrafficCell(p+radius);
@@ -219,9 +219,14 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
                                                   2.35f,0.4f,order==NSOrderedAscending,&conflict)) continue;
             }
             NSUInteger first = conflict.first, second = conflict.second;
-            NSString *identifier = first > second || (first == second && order == NSOrderedDescending) ? aID : bID;
+            BOOL aYields=cars[a->carIndex].patrol.yielding,bYields=cars[b->carIndex].patrol.yielding;
+            // A signed entry ramp must defer to the established main lane.
+            // Its yielding zone ends where the car actually joins that lane.
+            NSString *identifier=aYields!=bYields ? (aYields?aID:bID) :
+                (first>second || (first==second && order==NSOrderedDescending) ? aID : bID);
+            NSUInteger stopIndex=aYields!=bYields ? (aYields?first:second) : MAX(first,second);
             NSNumber *limit = limits[identifier];
-            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, MAX(first, second) * (float)HTrafficSampleStep - 5)));
+            limits[identifier] = @(fminf(limit ? limit.floatValue : INFINITY, fmaxf(0, stopIndex * (float)HTrafficSampleStep - 5)));
         }
     }
     return limits;

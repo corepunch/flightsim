@@ -800,3 +800,14 @@ Run the focused bake, the full kit audit, [`check-public-spaces.py`](../../tests
 through the same Python environment as the city cooker, and the native
 `PublicSpaceReview` against the real map. After recooking, inspect actual
 counts, materials, the street camera, and checked collision/access volumes.
+
+The corrected 2 km production map mounts all eight public-space model types:
+14 pergolas, 12 slides, 11 roundabouts, 5 changing cabins, 3 nets, 6 forklifts,
+6 connected fence segments and 12 vendor carts. `PublicSpaceReview --validate-map`
+compares the real mounted model IDs, fixture positions and ground, with a
+maximum 2 mm base-height error in this map. `StreetPropsReview` validates all
+29 registered decoration types, 2,093 placements, 2,664 rotated colliding
+solids, all 1,336 public entrances and 16 garage approaches. The public-space
+photo materials use the shared architecture 256 px decoded tiles, including
+the 512 px source metal image. The pale metal override is cached once per
+asset root for both the vendor cabinet and volleyball tape.

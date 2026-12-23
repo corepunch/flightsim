@@ -533,6 +533,13 @@ def geometry(plan):
     from city.transport import Transport
     survey.transport = Transport(plan,city)
     survey.transport.verify(volumes,road,geo.union_all([p for p,k in survey.cover if k=='water']))
+    from city.wayfinding import compile_wayfinding
+    survey.transport_wayfinding,posts=compile_wayfinding(plan,survey.transport,road,volumes)
+    if posts:
+        grounded=[shape for shape,y in posts if abs(city.elevation(shape.centroid.coords[0])-y)<2]
+        survey.transport.ground_reserve=survey.transport.ground_reserve.union(geo.union_all(grounded))
+        survey.transport.lamps[:]=[lamp for lamp in survey.transport.lamps if not any(
+            shape.dwithin(geo.Point(lamp['point']),.45) and abs(y-lamp['deckLevel'])<2 for shape,y in posts)]
     survey.transport_routes = list(survey.transport.routes())
     if not survey.transport.cut.is_empty:
         trees[:] = [p for p in trees if not survey.transport.cut.dwithin(geo.Point(p),.45)]
@@ -606,9 +613,9 @@ def geometry(plan):
         for p,k in survey.cover:
             if k in kinds:
                 patches.append((p.difference(road.union(walk)),kinds[k]))
-    if not survey.transport.cut.is_empty:
+    if not survey.transport.render_cut.is_empty:
         from city.transport import VOID
-        patches.append((survey.transport.cut,VOID))
+        patches.append((survey.transport.render_cut,VOID))
     reserve=survey.transport.ground_reserve
     if not reserve.is_empty:
         # Furnish_paths may add trees after the initial frontage pass.

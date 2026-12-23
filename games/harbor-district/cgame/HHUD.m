@@ -81,10 +81,14 @@ static const CGFloat MapRadius = 66;
 @interface HMinimap : SKNode
 - (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high;
 - (void)updateFrame:(HarborHUDFrame)frame waypoint:(nullable NSValue *)waypoint;
+- (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal;
 @end
 
 @implementation HMinimap {
     SKNode *_district;
+    HMapRoute *_roadRoute;
+    HNavigationRoute *_route;
+    BOOL _personalRoute;
     SKShapeNode *_player, *_objectives[3], *_parked, *_waypoint;
     HLabel *_north,*_distance;
 }
@@ -107,6 +111,7 @@ static const CGFloat MapRadius = 66;
     _district = [SKNode node];
     _district.zPosition = 1;
     [_district addChild:chart];
+    _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborRadar:route";_roadRoute.zPosition=1;[_district addChild:_roadRoute];
     [crop addChild:_district];
 
     _player=HMapSymbolNode(HMapPlayer);
@@ -132,6 +137,10 @@ static const CGFloat MapRadius = 66;
     return self;
 }
 
+- (void)setRoadRoute:(HNavigationRoute *)route personal:(BOOL)personal {
+    _route=route;_personalRoute=personal;[_roadRoute setRoadRoute:route personal:personal];
+}
+
 - (void)updateFrame:(HarborHUDFrame)f waypoint:(NSValue *)waypoint {
     CGFloat scale = f.driving ? .32 : .57;
     CGFloat c = cosf(f.cameraYaw), s = sinf(f.cameraYaw);
@@ -140,7 +149,7 @@ static const CGFloat MapRadius = 66;
         return CGPointMake(delta.x * c + delta.y * s, delta.x * s - delta.y * c);
     };
     _district.position = project(PointScale(f.position, -scale));
-    [_district setScale:scale];
+    [_district setScale:scale];[_roadRoute setPointsPerMetre:scale];
     _district.zRotation = f.cameraYaw;
     _player.zRotation = f.cameraYaw - f.yaw;
     _north.position = project(CGPointMake(0, -MapRadius));
@@ -160,8 +169,10 @@ static const CGFloat MapRadius = 66;
     if(waypoint){
         CGPoint delta=PointScale(PointSub(UnboxPoint(waypoint),f.position),scale);
         _waypoint.position=project(PointScale(delta,radius/MAX(radius,PointLength(delta))));
-        [_distance show:[NSString stringWithFormat:L10n(@"harbor.map.radar_waypoint"),(int)lround(PointLength(delta)/scale)]];
-    } else [_distance show:isfinite(nearest)?[NSString stringWithFormat:L10n(@"harbor.map.radar_objective"),(int)lround(nearest)]:nil];
+        [_distance show:_route&&_personalRoute?[NSString stringWithFormat:L10n(@"harbor.map.radar_route_pin"),HMapDistance(_route.metres)]:
+                         [NSString stringWithFormat:L10n(@"harbor.map.radar_waypoint"),(int)lround(PointLength(delta)/scale)]];
+    } else [_distance show:_route&&!_personalRoute?[NSString stringWithFormat:L10n(@"harbor.map.radar_route_goal"),HMapDistance(_route.metres)]:
+                           isfinite(nearest)?[NSString stringWithFormat:L10n(@"harbor.map.radar_objective"),(int)lround(nearest)]:nil];
 }
 @end
 
@@ -186,6 +197,7 @@ static NSString *const HarborLayout =
     HMinimap *_map;
     HMapOverview *_overview;
     HLabel *_credit, *_clock, *_message, *_instruction, *_mapButton;
+    NSString *_cityCredit;
     HarborHUDFrame _lastFrame;
     BOOL _mapOpen,_mapPanning;
     SKNode *_prompt, *_clue;
@@ -210,7 +222,7 @@ static NSString *const HarborLayout =
     [_mapButton show:L10n(@"harbor.map.button")];
     _credit = [[HLabel alloc] initWithSize:13 color:Ivory()];
     _credit.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeLeft;
-    [_credit show:credit];
+    _cityCredit=[credit copy];[_credit show:credit];
     _clock = [[HLabel alloc] initWithSize:27 color:Gold()];
     _clock.horizontalAlignmentMode = SKLabelHorizontalAlignmentModeRight;_clock.name=@"HarborHUD:clock";
     _clockSecond = -1;
@@ -313,6 +325,15 @@ static NSString *const HarborLayout =
     [_credit setScale:MIN(1, MAX(1, safe.size.width - 52) / MAX(1, _credit.frame.size.width))];
     _flash.position = center;
     _flash.size = size;
+}
+
+- (void)setNavigationDistricts:(NSArray<NSDictionary *> *)districts {[_overview setDistricts:districts];}
+- (void)setRoadRoute:(HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested
+             district:(NSString *)district currentDistrict:(NSString *)currentDistrict {
+    [_overview setRoadRoute:route personal:personal requested:requested district:district];
+    [_map setRoadRoute:route personal:personal];
+    NSString *credit=currentDistrict.length?[NSString stringWithFormat:@"%@ · %@",_cityCredit,currentDistrict]:_cityCredit;
+    if([_credit show:credit]){[_credit setScale:1];[_credit setScale:MIN(1,MAX(1,_safe.size.width-52)/MAX(1,_credit.frame.size.width))];}
 }
 
 - (void)updateFrame:(HarborHUDFrame)frame message:(NSString *)message prompt:(NSString *)prompt {

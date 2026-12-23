@@ -23,8 +23,14 @@ RT/LT accelerate and brake, Y opens photo mode and X punches or takes a picture.
 MAP button/radar on a touch screen. The city pauses, and the full north-up map
 shows your actual visible mission markers, last vehicle and current briefing.
 Tap/click a destination, or move the cursor with arrows/stick/d-pad and confirm
-with Return/A. The personal blue pin appears on the radar with its straight-line
-distance. Pan and zoom the map with dragging and scroll/pinch, the +/− controls,
+with Return/A. A blue route to the personal pin (or gold to the current visible
+objective) follows the actual directed roads, including the ridge tunnel,
+ramps and suspension bridge. Named districts become readable as you zoom.
+The map shows road distance and approximate time at the signed speed limits,
+not an arrival guarantee with live traffic. A pin off the road may have a
+separate road access distance; water without a deck and unreachable targets
+show no road route. Older cooked maps without navigation retain the direct
+pin distance. Pan and zoom with dragging and scroll/pinch, the +/− controls,
 or Tab/Shift-Tab. Space/X clears a personal pin; Resume, M or Menu/B returns to
 the game. Quest markers and the mission clock are unaffected by your pin.
 

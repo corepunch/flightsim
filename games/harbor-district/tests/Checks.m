@@ -23,6 +23,10 @@ int main(int argc, const char *argv[]) {
             return 1;
         }
         if (!strcmp(group, "--check-metal")) return 0;
+        if (!strcmp(group, "civilian-vehicles")) {
+            HCheckCivilianVehicles();
+            return 0;
+        }
         if (!strcmp(group, "pedestrian-traffic-world")) {
             HCheckPedestrianTrafficWorld();
             return 0;

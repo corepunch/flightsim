@@ -1,11 +1,11 @@
 #import "Review.h"
 
-typedef struct { simd_float2 p,right; float y,scale; } ReviewStation;
+typedef struct { simd_float2 p,right; float y,scale; BOOL landing; } ReviewStation;
 static float ReadSample(LCCityReader *r) { return LCCityFloat(r); }
 static ReviewStation Station(LCCityReader *r) {
     ReviewStation s={0};
     s.p=LCCityPoint(r);s.y=ReadSample(r);s.right=LCCityPoint(r);
-    ReadSample(r);s.scale=ReadSample(r);LCCityByte(r);return s;
+    ReadSample(r);s.scale=ReadSample(r);s.landing=(LCCityByte(r)&8)!=0;return s;
 }
 static void CheckDriveProfile(LCCityMap *city,NSData *stations,float width,int lanes,int layer) {
     const ReviewStation *s=stations.bytes;
@@ -34,6 +34,35 @@ static void CheckDriveProfile(LCCityMap *city,NSData *stations,float width,int l
         }
     }
     printf("span mode=%d stations=%lu grade=%.2f%% both directions\n",layer,(unsigned long)n,maxGrade*100);
+}
+static BOOL TerrainDrawsAt(LCCityMap *city,simd_float2 p) {
+    simd_int2 ij=[city cell:p];NSError *error=nil;
+    LCMesh *mesh=[city terrainMesh:LCSurveyGridKey(city.grid,ij.x,ij.y) detail:NO error:&error];
+    ReviewRequire(mesh && !error,@"Missing terrain tile");const float *v=mesh.vertices.bytes;
+    for(LCMeshGroup *g in mesh.groups){
+        const uint32_t *idx=g.indices.bytes;
+        for(NSUInteger i=0;i<g.indices.length/sizeof(*idx);i+=3){
+            simd_float3 points[3];
+            for(int j=0;j<3;j++){const float *q=v+idx[i+j]*(LCMeshStride/sizeof(float));points[j]=(simd_float3){q[0],q[1],q[2]};}
+            if(isfinite(LCTriangleHeight((LCCityTriangle){points[0],points[1],points[2]},p)))return YES;
+        }
+    }
+    return NO;
+}
+static void CheckLandings(LCCityMap *city,NSData *stations,float width,int layer) {
+    if(layer!=3)return;
+    const ReviewStation *s=stations.bytes;NSUInteger count=0;
+    for(NSUInteger i=0;i+1<stations.length/sizeof(*s);++i){
+        if(!s[i].landing)continue;
+        for(int side=-1;side<=1;side++){
+            float offset=width*.38f*side;
+            simd_float2 p=(s[i].p+s[i+1].p+(s[i].right*s[i].scale+s[i+1].right*s[i+1].scale)*offset)*.5f;
+            ReviewRequire([city deck:p]!=nil && isfinite([city bed:p]),@"Landing lost actual deck or surveyed collision bed");
+            ReviewRequire(!TerrainDrawsAt(city,p),@"Terrain still renders across the near-grade viaduct landing");
+        }
+        ++count;
+    }
+    if(count)printf("PASS: %lu near-grade landing quads have continuous deck, retained bed and no overlapping terrain.\n",(unsigned long)count);
 }
 static void CheckLayers(LCCityMap *city) {
     // At Summit, surface road and deep tunnel occupy identical XZ. A car
@@ -81,6 +110,7 @@ int main(int argc,const char *argv[]) {
             for (unsigned j=0;j<n;j++) { ReviewStation s=Station(&r);[points appendBytes:&s length:sizeof(s)]; }
             ReviewRequire(!r.failed,@"Truncated station pack");
             CheckDriveProfile(city,points,width,lanes,layer);
+            CheckLandings(city,points,width,layer);
         }
         CheckLayers(city);
     }

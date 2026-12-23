@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 from panelcar.details import window_trim
+from panel_car_lamps import BEAM_RANGES
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 SIZE, GUTTER = 128, 4
@@ -28,7 +29,7 @@ def front_trim():
 
     # Paired sealed beams. Each reflector has a dark upper rim, a bright
     # lower bowl and vertical fluting in the glass in front of it.
-    for left,right,amber in ((97,141,False),(143,193,False),(195,246,True)):
+    for left,right,amber in [(*beam,False) for beam in BEAM_RANGES["standard"]]+[(195,246,True)]:
         draw.rounded_rectangle((left,2,right,37),radius=4,outline="#8a979f",fill="#373e44")
         for y in range(5,35):
             for x in range(left+3,right-2):
