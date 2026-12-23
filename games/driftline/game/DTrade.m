@@ -216,7 +216,8 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     int already = [_ledger tonnageOnShip:ship];
     if (moving + already > fit.cargo) return [self fail:error message:@"driftline.error.overflow"];
     [from enumerateKeysAndObjectsUsingBlock:^(NSString *commodity, NSNumber *qty, BOOL *stop) {
-        to[commodity] = @(to[commodity].intValue + qty.intValue);
+        NSNumber *have = to[commodity];
+        to[commodity] = @((have ? have.intValue : 0) + qty.intValue);
     }];
     [from removeAllObjects];
     _ledger.ship = ship;

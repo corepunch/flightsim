@@ -98,8 +98,11 @@ def write_mtl(path: Path) -> None:
             "Ks 0.2 0.2 0.2",
             "Ns 40",
             f"map_Kd ../textures/{texture}",
-            "",
+            f"map_Bump ../textures/{texture.replace('_color.jpg', '_normal.png')}",
         ]
+        if name == "Light":
+            lines.append("map_Ke ../textures/lights_emit.jpg")
+        lines.append("")
     path.write_text("\n".join(lines))
 
 

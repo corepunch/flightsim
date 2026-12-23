@@ -13,20 +13,67 @@ static PlatformImage *DImage(NSURL *url) {
 #endif
 }
 
-static SCNMaterial *DTexture(NSString *name, BOOL emit) {
+static void DRepeat(SCNMaterialProperty *property) {
+    property.wrapS = property.wrapT = SCNWrapModeRepeat;
+    property.mipFilter = SCNFilterModeLinear;
+}
+
+static SCNMaterial *DTexture(NSString *set, BOOL emit) {
     SCNMaterial *material = [SCNMaterial material];
     material.lightingModelName = SCNLightingModelPhysicallyBased;
-    NSURL *url = FSURL(@"textures", name, @"jpg") ?: FSURL(@"textures", name, @"png");
-    material.diffuse.contents = DImage(url) ?: [SKColor colorWithWhite:0.35 alpha:1];
-    material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
-    material.roughness.contents = @0.55;
-    material.metalness.contents = @0.45;
+    NSURL *color = FSURL(@"textures", [set stringByAppendingString:@"_color"], @"jpg");
+    NSURL *normal = FSURL(@"textures", [set stringByAppendingString:@"_normal"], @"png");
+    NSURL *rough = FSURL(@"textures", [set stringByAppendingString:@"_rough"], @"png");
+    NSURL *metal = FSURL(@"textures", [set stringByAppendingString:@"_metal"], @"png");
+    material.diffuse.contents = DImage(color) ?: [SKColor colorWithWhite:0.28 alpha:1];
+    if (normal) {
+        material.normal.contents = DImage(normal);
+        material.normal.intensity = 1.15;
+    }
+    material.roughness.contents = DImage(rough) ?: @0.62;
+    material.metalness.contents = DImage(metal) ?: @0.55;
+    material.metalness.intensity = 0.72;
+    DRepeat(material.diffuse);
+    DRepeat(material.normal);
+    DRepeat(material.roughness);
+    DRepeat(material.metalness);
     if (emit) {
         NSURL *glow = FSURL(@"textures", @"lights_emit", @"jpg");
-        material.emission.contents = DImage(glow) ?: [SKColor colorWithRed:0.4 green:0.85 blue:1 alpha:1];
-        material.lightingModelName = SCNLightingModelConstant;
+        material.emission.contents = DImage(glow) ?: [SKColor colorWithRed:0.95 green:0.62 blue:0.22 alpha:1];
+        material.emission.intensity = 1.4;
+        DRepeat(material.emission);
     }
     return material;
+}
+
+static NSString *DSetForMaterial(NSString *name) {
+    if ([name isEqualToString:@"Deck"]) return @"deck";
+    if ([name isEqualToString:@"Bulkhead"]) return @"bulkhead";
+    if ([name isEqualToString:@"Hazard"]) return @"hazard";
+    if ([name isEqualToString:@"Marking"]) return @"marking";
+    if ([name isEqualToString:@"Vent"]) return @"vent";
+    if ([name isEqualToString:@"Light"]) return @"lights";
+    return nil;
+}
+
+static void DDressHangar(SCNNode *node) {
+    for (SCNMaterial *material in node.geometry.materials) {
+        NSString *set = DSetForMaterial(material.name);
+        if (!set) continue;
+        SCNMaterial *dressed = DTexture(set, [set isEqualToString:@"lights"]);
+        material.lightingModelName = dressed.lightingModelName;
+        material.diffuse.contents = dressed.diffuse.contents;
+        material.normal.contents = dressed.normal.contents;
+        material.normal.intensity = dressed.normal.intensity;
+        material.roughness.contents = dressed.roughness.contents;
+        material.metalness.contents = dressed.metalness.contents;
+        material.metalness.intensity = dressed.metalness.intensity;
+        material.emission.contents = dressed.emission.contents;
+        material.emission.intensity = dressed.emission.intensity;
+        DRepeat(material.diffuse);
+        DRepeat(material.normal);
+    }
+    for (SCNNode *child in node.childNodes) DDressHangar(child);
 }
 
 static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *material) {
@@ -90,10 +137,10 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
 }
 
 - (void)buildHangarFallback {
-    SCNMaterial *deck = DTexture(@"deck_color", NO);
-    SCNMaterial *wall = DTexture(@"bulkhead_color", NO);
-    SCNMaterial *hazard = DTexture(@"hazard_color", NO);
-    SCNMaterial *light = DTexture(@"lights_color", YES);
+    SCNMaterial *deck = DTexture(@"deck", NO);
+    SCNMaterial *wall = DTexture(@"bulkhead", NO);
+    SCNMaterial *hazard = DTexture(@"hazard", NO);
+    SCNMaterial *light = DTexture(@"lights", YES);
     [_hangar addChildNode:DBox(SCNVector3Make(72, 0.4, 96), simd_make_float3(0, -0.2f, 0), deck)];
     [_hangar addChildNode:DBox(SCNVector3Make(72, 0.4, 96), simd_make_float3(0, 16.2f, 0), wall)];
     [_hangar addChildNode:DBox(SCNVector3Make(0.4, 16, 96), simd_make_float3(-36, 8, 0), wall)];
@@ -112,7 +159,11 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSURL *baked = FSURL(@"models", @"HangarBay", @"scn");
     SCNScene *scene = baked ? [SCNScene sceneWithURL:baked options:nil error:nil] : nil;
     if (scene.rootNode.childNodes.count) {
-        for (SCNNode *child in scene.rootNode.childNodes) [_hangar addChildNode:child.clone];
+        for (SCNNode *child in scene.rootNode.childNodes) {
+            SCNNode *clone = child.clone;
+            DDressHangar(clone);
+            [_hangar addChildNode:clone];
+        }
     } else {
         [self buildHangarFallback];
     }
@@ -121,10 +172,10 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
 }
 
 - (void)buildHangarCues {
-    SCNMaterial *hazard = DTexture(@"hazard_color", NO);
-    SCNMaterial *mark = DTexture(@"marking_color", NO);
-    SCNMaterial *light = DTexture(@"lights_color", YES);
-    SCNMaterial *deck = DTexture(@"deck_color", NO);
+    SCNMaterial *hazard = DTexture(@"hazard", NO);
+    SCNMaterial *mark = DTexture(@"marking", NO);
+    SCNMaterial *light = DTexture(@"lights", YES);
+    SCNMaterial *deck = DTexture(@"deck", NO);
     for (DCraft *craft in _world.craft) {
         DShipFit *fit = [_world.trade fitNamed:craft.identifier];
         SCNNode *pad = DBox(SCNVector3Make(14, 0.05, 16), fit.bay + simd_make_float3(0, -0.85f, 0), mark);

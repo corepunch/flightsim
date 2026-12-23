@@ -114,10 +114,19 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertTrue((KESTREL / "data/capitals" / f"{asset}.json").is_file(), asset)
 
     def test_hangar_textures_and_mesh(self):
+        from PIL import Image
         for name in ("bulkhead_color.jpg", "deck_color.jpg", "hazard_color.jpg", "lights_color.jpg"):
             path = GAME / "textures" / name
             self.assertTrue(path.is_file(), name)
             self.assertGreater(path.stat().st_size, 1000)
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (512, 512), name)
+        for name in ("bulkhead_normal.png", "deck_normal.png", "hazard_normal.png", "vent_normal.png",
+                     "marking_normal.png", "lights_normal.png", "lights_emit.jpg"):
+            path = GAME / "textures" / name
+            self.assertTrue(path.is_file(), name)
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (512, 512), name)
         obj = (GAME / "models/HangarBay.obj").read_text()
         self.assertIn("HangarBay", obj)
         self.assertTrue((GAME / "models/HangarBay.mtl").is_file())

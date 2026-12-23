@@ -4,33 +4,40 @@ Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
 map_Kd ../textures/deck_color.jpg
+map_Bump ../textures/deck_normal.png
 
 newmtl Bulkhead
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
 map_Kd ../textures/bulkhead_color.jpg
+map_Bump ../textures/bulkhead_normal.png
 
 newmtl Hazard
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
 map_Kd ../textures/hazard_color.jpg
+map_Bump ../textures/hazard_normal.png
 
 newmtl Marking
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
 map_Kd ../textures/marking_color.jpg
+map_Bump ../textures/marking_normal.png
 
 newmtl Vent
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
 map_Kd ../textures/vent_color.jpg
+map_Bump ../textures/vent_normal.png
 
 newmtl Light
 Kd 1 1 1
 Ks 0.2 0.2 0.2
 Ns 40
 map_Kd ../textures/lights_color.jpg
+map_Bump ../textures/lights_normal.png
+map_Ke ../textures/lights_emit.jpg
