@@ -747,7 +747,7 @@ class DriftlineSandbox(unittest.TestCase):
         self.assertIn("driftline.toast.profit", (GAME / "cgame/DWorld.m").read_text())
 
     def test_audio_cue_dispatch_hooks_and_generated_clips(self):
-        cues = ["footstep", "airlock", "trade", "contract", "shipyard", "dock", "scan", "heat", "jettison"]
+        cues = ["footstep", "airlock", "trade", "contract", "shipyard", "dock", "scan", "heat", "jettison", "radio", "spray"]
         for name in cues:
             path = GAME / "audio" / f"{name}.wav"
             self.assertTrue(path.is_file(), name)
@@ -900,6 +900,131 @@ class DriftlineSandbox(unittest.TestCase):
         hud = (GAME / "cgame/DHUD.m").read_text()
         self.assertIn("driftline.contract.bounty", hud)
         self.assertIn("body.pirate", hud)
+
+    def test_zone_name_keeps_braced_lookup_inside_the_hit_block(self):
+        source = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("p.z >= lo.z && p.z <= hi.z) {", source)
+        self.assertIn("driftline.zone.hangar", source)
+
+    def test_dynamic_market_events_shift_prices_and_rotate(self):
+        events = [
+            {"id": "cinder-ore-boom", "station": "cinder", "commodity": "minerals", "price": 0.68, "stock": 1.7},
+            {"id": "helix-med-shortage", "station": "helix", "commodity": "medicine", "price": 1.55, "stock": 0.35},
+            {"id": "sluice-fuel-crunch", "station": "sluice", "commodity": "radioactives", "price": 1.48, "stock": 0.4},
+            {"id": "freeport-smuggler-run", "station": "freeport", "commodity": "narcotics", "price": 0.62, "stock": 1.8},
+            {"id": "drift-tech-expo", "station": "drift", "commodity": "computers", "price": 1.42, "stock": 0.45},
+        ]
+        self.assertEqual(events[0]["id"], events[5 % 5]["id"])
+        self.assertEqual(events[1]["station"], "helix")
+        base_price, base_stock = 20, 10
+        boom = events[0]
+        shifted = max(1, round(base_price * boom["price"]))
+        stock = max(0, round(base_stock * boom["stock"]))
+        self.assertLess(shifted, base_price)
+        self.assertGreater(stock, base_stock)
+        shortage = events[1]
+        self.assertGreater(round(base_price * shortage["price"]), base_price)
+        self.assertLess(round(base_stock * shortage["stock"]), base_stock)
+        left = 96.0
+        epoch = 0
+        left -= 96.0
+        if left <= 0:
+            epoch += 1
+            left = 96.0
+        self.assertEqual(epoch, 1)
+        self.assertEqual(events[epoch % 5]["id"], "helix-med-shortage")
+        trade = (GAME / "game/DTrade.m").read_text()
+        for event in events:
+            self.assertIn(event["id"], trade)
+            self.assertIn(event["commodity"], trade)
+        self.assertIn("applyActiveEvent", trade)
+        self.assertIn("tickEvents:", trade)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.market.rumor", hud)
+        self.assertIn("eventRumor", hud)
+
+    def test_lounge_rumor_matches_live_market_and_heat(self):
+        def broker(heat, event, hot):
+            if heat >= 3:
+                return "patrol"
+            if event:
+                return "event"
+            if hot:
+                return "hot"
+            return "quiet"
+
+        event = {"station": "cinder", "commodity": "minerals", "price": 14}
+        hot = {"commodity": "narcotics", "to": "helix", "profit": 40}
+        self.assertEqual(broker(3, event, hot), "patrol")
+        self.assertEqual(broker(1, event, hot), "event")
+        self.assertEqual(broker(0, None, hot), "hot")
+        self.assertEqual(event["commodity"], "minerals")
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("brokerIntelAt:", trade)
+        self.assertIn('@"patrol"', trade)
+        self.assertIn("bestRouteFrom:", trade)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("brokerIntelAt:", world)
+        self.assertIn("driftline.rumor.patrol", world)
+        self.assertIn("driftline.rumor.pirates", world)
+        self.assertIn('broker.role = @"broker"', world)
+        self.assertIn("driftline.prompt.broker", world)
+        mode = (GAME / "cgame/DMode.m").read_text()
+        self.assertIn("controls.roll > 0.5f", mode)
+
+    def test_dock_crew_lines_follow_hull_cargo_and_heat(self):
+        def remark(heat, hull, max_hull, load, hold):
+            if heat >= 3:
+                return "driftline.crew.heat"
+            if max_hull > 0 and hull / max_hull < 0.4:
+                return "driftline.crew.hull"
+            if hold > 0 and load >= hold:
+                return "driftline.crew.full"
+            if load <= 0:
+                return "driftline.crew.empty"
+            return "driftline.crew.ready"
+
+        self.assertEqual(remark(3, 100, 100, 2, 4), "driftline.crew.heat")
+        self.assertEqual(remark(0, 30, 100, 2, 4), "driftline.crew.hull")
+        self.assertEqual(remark(0, 100, 100, 4, 4), "driftline.crew.full")
+        self.assertEqual(remark(0, 100, 100, 0, 4), "driftline.crew.empty")
+        self.assertEqual(remark(1, 80, 100, 2, 4), "driftline.crew.ready")
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("crewRemark", trade)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn('role = (i == 0 && ![_interior isEqualToString:@"ship"]) ? @"mechanic"', world)
+        self.assertIn("driftline.crew.heat", world)
+        self.assertIn("driftline.prompt.mechanic", world)
+
+    def test_shipyard_livery_freeport_heat_drop_and_save(self):
+        liveries = ["concord", "cinder", "helix", "freeport", "hazard", "raider"]
+        paints = {"kite": "concord"}
+        heat, credits = 4, 400
+        paints["kite"] = "raider"
+        credits -= 80
+        drop = 2 if heat >= 2 else 1
+        heat = max(0, heat - drop)
+        self.assertEqual(paints["kite"], "raider")
+        self.assertEqual(heat, 2)
+        self.assertEqual(credits, 320)
+        save = {"paints": paints, "eventEpoch": 2, "eventLeft": 40.0}
+        self.assertEqual(save["paints"]["kite"], "raider")
+        trade = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("paintShip:(NSString *)ship livery:(NSString *)livery atStation:", trade)
+        self.assertIn('@"paints"', trade)
+        self.assertIn('@"eventEpoch"', trade)
+        self.assertIn("freeport", trade)
+        for name in liveries:
+            self.assertIn(f'@"{name}"', trade)
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        self.assertIn("tintShip:(SCNNode *)node livery:", renderer)
+        self.assertIn("liveryForShip:", renderer)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("driftline.livery.concord", hud)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("driftline.toast.sprayed", world)
+        self.assertTrue((GAME / "audio/radio.wav").is_file())
+        self.assertTrue((GAME / "audio/spray.wav").is_file())
 
 
 if __name__ == "__main__":

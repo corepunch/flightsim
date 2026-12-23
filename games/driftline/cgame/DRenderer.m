@@ -158,6 +158,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     NSMutableDictionary<NSString *, SCNNode *> *_people, *_bodies;
     NSMutableArray<SCNNode *> *_shotNodes;
     NSString *_loadedInterior;
+    NSMutableDictionary<NSString *, NSString *> *_paintApplied;
     SandboxFollowCamera _follow;
     BOOL _followReady;
     NSInteger _cargoRevision;
@@ -174,6 +175,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     _people = [NSMutableDictionary dictionary];
     _bodies = [NSMutableDictionary dictionary];
     _shotNodes = [NSMutableArray array];
+    _paintApplied = [NSMutableDictionary dictionary];
     _follow = SandboxFollowCameraMake();
     camera.camera.zFar = 20000;
     camera.camera.zNear = 0.2;
@@ -273,6 +275,15 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     node.geometry.firstMaterial.emission.contents = color;
     node.simdPosition = offset;
     return node;
+}
+
+- (void)tintShip:(SCNNode *)node livery:(NSString *)livery {
+    NSDictionary *row = [_world.trade liveryNamed:livery];
+    SKColor *color = [SKColor colorWithRed:[row[@"r"] floatValue] green:[row[@"g"] floatValue]
+                                      blue:[row[@"b"] floatValue] alpha:1];
+    [node enumerateHierarchyUsingBlock:^(SCNNode *child, BOOL *stop) {
+        for (SCNMaterial *material in child.geometry.materials) material.multiply.contents = color;
+    }];
 }
 
 - (void)tintCargo:(SCNNode *)node commodity:(NSString *)commodity {
@@ -511,6 +522,11 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         id item = _ships[i];
         if ([item isKindOfClass:ShipView.class])
             [(ShipView *)item updateThrottle:craft.move.throttle boost:craft.move.boosting hull:1 alive:YES dt:dt];
+        NSString *paint = [_world.trade liveryForShip:craft.identifier];
+        if (![paint isEqualToString:_paintApplied[craft.identifier]]) {
+            [self tintShip:node livery:paint];
+            _paintApplied[craft.identifier] = paint;
+        }
         i++;
     }
     if (onFoot || hangarView) _props.hidden = NO;

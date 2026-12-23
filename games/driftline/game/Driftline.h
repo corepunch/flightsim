@@ -124,6 +124,16 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (BOOL)addCargo:(NSString *)commodity tonnes:(int)tonnes error:(NSString **)error;
 - (void)clearHoldOnShip:(NSString *)ship;
 - (int)rescueFee;
+- (NSArray<NSDictionary *> *)liveries;
+- (NSDictionary *)liveryNamed:(NSString *)identifier;
+- (NSString *)liveryForShip:(NSString *)ship;
+- (int)paintCost;
+- (BOOL)paintShip:(NSString *)ship livery:(NSString *)livery atStation:(NSString *)station error:(NSString **)error;
+- (NSDictionary *)activeEvent;
+- (NSString *)eventRumor;
+- (void)tickEvents:(float)dt;
+- (NSDictionary *)brokerIntelAt:(NSString *)station;
+- (NSString *)crewRemark;
 @property (nonatomic) int heat;
 @property (nonatomic) int bounty;
 @property (nonatomic) float heatCool;
@@ -136,6 +146,8 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 @property (nonatomic) int contractsDone;
 @property (nonatomic) int piratesDestroyed;
 @property (nonatomic) int bountiesClaimed;
+@property (nonatomic) int eventEpoch;
+@property (nonatomic) float eventLeft;
 @end
 
 FOUNDATION_EXPORT NSString *DCargoCommodityForSlot(DLedger *ledger, NSString *ship, int slot, int visibleSlots);

@@ -28,7 +28,7 @@ static inline DInput DConsumeInput(DInput *pending) {
 typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 
 @interface DPerson : NSObject
-@property (nonatomic, copy) NSString *identifier, *appearance;
+@property (nonatomic, copy) NSString *identifier, *appearance, *role;
 @property (nonatomic) simd_float3 position;
 @property (nonatomic) float yaw, speed;
 @property (nonatomic) BOOL crew;
@@ -104,6 +104,8 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) DBody *combatTarget;
 @property (nonatomic, readonly) float hull;
 @property (nonatomic, readonly) float maxHull;
+@property (nonatomic, copy, readonly) NSString *dialogue;
+@property (nonatomic, readonly) float dialogueAge;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
 - (DCraft *)craftNamed:(NSString *)identifier;

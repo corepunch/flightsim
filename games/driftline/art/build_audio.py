@@ -35,4 +35,6 @@ write("dock", 0.34, lambda t: math.sin(math.tau * 140 * t) * 0.3 * math.exp(-t *
 write("scan", 0.36, lambda t: math.sin(math.tau * (640 + 420 * t) * t) * 0.26 * env(t, 0.01, 0.08, 0.36))
 write("heat", 0.3, lambda t: math.sin(math.tau * 196 * t) * 0.34 * env(t, 0.01, 0.12, 0.3) + math.sin(math.tau * 247 * t) * 0.18 * (t > 0.12))
 write("jettison", 0.26, lambda t: rng.uniform(-1, 1) * 0.3 * math.exp(-t * 9) + math.sin(math.tau * 110 * t) * 0.16 * math.exp(-t * 7))
+write("radio", 0.18, lambda t: math.sin(math.tau * (740 + 220 * t) * t) * 0.22 * env(t, 0.005, 0.06, 0.18))
+write("spray", 0.28, lambda t: rng.uniform(-1, 1) * 0.26 * env(t, 0.01, 0.1, 0.28) + math.sin(math.tau * 160 * t) * 0.12 * math.exp(-t * 10))
 print("wrote", ROOT)

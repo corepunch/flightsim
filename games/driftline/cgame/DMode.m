@@ -14,6 +14,7 @@
     DRenderer *_renderer;
     DHUD *_hud;
     NSInteger _heardCue;
+    BOOL _talkHeld;
 }
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
@@ -79,6 +80,13 @@
         .back = (actions & InputActionBack) != 0 || (!keyboard && (controls.buttonEdges & InputButtonEdgeB) != 0),
         .sell = keyboard ? (actions & InputActionSecondary) != 0 : (controls.buttonEdges & InputButtonEdgeX) != 0,
     };
+    if (_world.activity == DOnFoot && keyboard) {
+        BOOL talk = controls.roll > 0.5f;
+        if (talk && !_talkHeld) input.confirm = YES;
+        _talkHeld = talk;
+    } else {
+        _talkHeld = NO;
+    }
     if (_world.activity == DFlying && keyboard) {
         input.pitch = clampf(-controls.mouseLookY * 0.08f, -1, 1);
         input.yaw = clampf(controls.mouseLookX * 0.08f, -1, 1);

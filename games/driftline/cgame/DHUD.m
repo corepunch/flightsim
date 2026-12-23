@@ -95,6 +95,15 @@
     return L10n(key);
 }
 
+- (NSString *)liveryTitle:(NSString *)identifier {
+    if ([identifier isEqualToString:@"cinder"]) return L10n(@"driftline.livery.cinder");
+    if ([identifier isEqualToString:@"helix"]) return L10n(@"driftline.livery.helix");
+    if ([identifier isEqualToString:@"freeport"]) return L10n(@"driftline.livery.freeport");
+    if ([identifier isEqualToString:@"hazard"]) return L10n(@"driftline.livery.hazard");
+    if ([identifier isEqualToString:@"raider"]) return L10n(@"driftline.livery.raider");
+    return L10n(@"driftline.livery.concord");
+}
+
 - (NSString *)heatStars:(int)level {
     NSMutableString *stars = [NSMutableString string];
     for (int i = 0; i < 5; i++) [stars appendString:i < level ? @"*" : @"-"];
@@ -166,8 +175,13 @@
                     station ? [self economyName:station.economy] : @"",
                     L10n(@"driftline.hull.label"), _world.hull, _world.maxHull];
     _prompt.text = [self localized:_world.prompt];
-    _toast.text = [self localized:_world.toast];
-    _toast.alpha = _world.toast.length ? MIN(1.f, MAX(0.15f, _world.toastAge / 0.35f)) : 0;
+    if (_world.dialogue.length) {
+        _toast.text = _world.dialogue;
+        _toast.alpha = MIN(1.f, MAX(0.15f, _world.dialogueAge / 0.35f));
+    } else {
+        _toast.text = [self localized:_world.toast];
+        _toast.alpha = _world.toast.length ? MIN(1.f, MAX(0.15f, _world.toastAge / 0.35f)) : 0;
+    }
     _prompt.alpha = _world.prompt.length ? 1.f : 0.f;
     _heat.text = [NSString stringWithFormat:@"%@  %@", L10n(@"driftline.heat.label"), [self heatStars:_world.heat]];
     _heat.fontColor = _world.heat >= 3 ? [SKColor colorWithRed:1 green:0.35 blue:0.28 alpha:1]
@@ -294,6 +308,13 @@
              L10n(@"driftline.market.stock"), quote.stock,
              L10n(@"driftline.market.hold"), held];
         }];
+        NSString *rumor = [trade eventRumor];
+        if ([rumor isEqualToString:@"driftline.event.oreboom"]) rumor = L10n(@"driftline.event.oreboom");
+        else if ([rumor isEqualToString:@"driftline.event.medshortage"]) rumor = L10n(@"driftline.event.medshortage");
+        else if ([rumor isEqualToString:@"driftline.event.fuelcrunch"]) rumor = L10n(@"driftline.event.fuelcrunch");
+        else if ([rumor isEqualToString:@"driftline.event.smugglerrun"]) rumor = L10n(@"driftline.event.smugglerrun");
+        else rumor = L10n(@"driftline.event.techexpo");
+        [text appendFormat:@"%@  %@\n", L10n(@"driftline.market.rumor"), rumor];
         NSDictionary *route = [trade bestRouteFrom:marketId];
         if (route) {
             DCommodity *good = [trade commodityNamed:route[@"commodity"]];
@@ -338,6 +359,14 @@
          repairIndex == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
          L10n(@"driftline.yard.repair"),
          repair > 0 ? [NSString stringWithFormat:@"%d CR", repair] : L10n(@"driftline.yard.sound")];
+        [trade.liveries enumerateObjectsUsingBlock:^(NSDictionary *livery, NSUInteger i, BOOL *stop) {
+            NSUInteger index = trade.fleet.count + trade.upgrades.count + 1 + i;
+            BOOL fitted = [[trade liveryForShip:trade.ledger.ship] isEqualToString:livery[@"id"]];
+            [text appendFormat:@"%@ %@  %@\n",
+             index == (NSUInteger)_world.shipyardIndex ? @">" : @" ",
+             [self liveryTitle:livery[@"id"]],
+             fitted ? L10n(@"driftline.yard.fitted") : [NSString stringWithFormat:@"%d CR", [trade paintCost]]];
+        }];
         [text appendString:L10n(@"driftline.yard.help")];
         _market.text = text;
         _market.hidden = NO;

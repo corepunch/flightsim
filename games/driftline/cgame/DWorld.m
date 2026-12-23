@@ -1,6 +1,7 @@
 #import "Driftline.h"
 #import "World.h"
 #import "Shared.h"
+#import "Common.h"
 #import "Sandbox.h"
 
 static const simd_float3 kHangarMin = {-35.2f, 0, -47.2f};
@@ -78,7 +79,7 @@ BOOL DLawfulDockRefused(int heat, BOOL lawful) {
 }
 
 NSArray<NSString *> *DCueNames(void) {
-    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost", @"laser", @"impact", @"explosion"];
+    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost", @"laser", @"impact", @"explosion", @"radio", @"spray"];
 }
 
 NSString *DCueForToast(NSString *toast) {
@@ -92,6 +93,9 @@ NSString *DCueForToast(NSString *toast) {
     if ([toast containsString:@"jettison"]) return @"jettison";
     if ([toast containsString:@"ambush"] || [toast containsString:@"kill"] || [toast containsString:@"bounty"]) return @"ui-alert";
     if ([toast containsString:@"scoop"] || [toast containsString:@"repaired"] || [toast containsString:@"escape"]) return @"ui-success";
+    if ([toast containsString:@"event."] || [toast containsString:@"oreboom"] || [toast containsString:@"shortage"]
+        || [toast containsString:@"crunch"] || [toast containsString:@"smuggler"] || [toast containsString:@"expo"]) return @"radio";
+    if ([toast containsString:@"painted"] || [toast containsString:@"sprayed"]) return @"spray";
     return nil;
 }
 
@@ -168,6 +172,9 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     float _gunCool;
     float _ambushCool;
     int _pirateSerial;
+    NSString *_dialogue;
+    float _dialogueAge;
+    int _heardEvent;
 }
 
 - (instancetype)initWithTrade:(DTrade *)trade {
@@ -186,6 +193,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _feed = [NSMutableArray array];
     _shots = [NSMutableArray array];
     _lastDock = @"drift";
+    _heardEvent = _trade.eventEpoch;
     [self enterInterior:@"drift" spawn:@"start"];
     [self spawnCraft];
     [self spawnSector];
@@ -262,9 +270,22 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         npc.appearance = looks[i % looks.count];
         npc.position = Vec3(route[0]);
         npc.crew = YES;
+        npc.role = (i == 0 && ![_interior isEqualToString:@"ship"]) ? @"mechanic" : @"crew";
         npc.yaw = i * 0.7f;
         npc.waypoint = 0;
         [_crew addObject:npc];
+    }
+    if (![_interior isEqualToString:@"ship"]) {
+        simd_float3 lounge = [_interior isEqualToString:@"drift"]
+            ? simd_make_float3(24.f, 1.25f, 63.f) : simd_make_float3(15.f, 0.05f, 18.f);
+        DPerson *broker = [DPerson new];
+        broker.identifier = [NSString stringWithFormat:@"%@-broker", _interior ?: @"map"];
+        broker.appearance = @"local";
+        broker.role = @"broker";
+        broker.position = lounge;
+        broker.crew = YES;
+        broker.yaw = (float)M_PI;
+        [_crew addObject:broker];
     }
 }
 
@@ -480,11 +501,12 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     for (NSDictionary *zone in JSONArray(_map, @"zones")) {
         simd_float3 lo = JSONVec3(zone, @"min", simd_make_float3(-999, -999, -999));
         simd_float3 hi = JSONVec3(zone, @"max", simd_make_float3(999, 999, 999));
-        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z)
+        if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z) {
             NSString *name = JSONString(zone, @"name") ?: @"driftline.zone.hangar";
             if ([name hasPrefix:@"{#"] && [name hasSuffix:@"}"])
                 name = [name substringWithRange:NSMakeRange(2, name.length - 3)];
             return name;
+        }
     }
     return [_interior isEqualToString:@"drift"] ? @"driftline.zone.hangar" : @"driftline.zone.dock";
 }
@@ -544,7 +566,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     if (_contractsOpen) { _prompt = @"driftline.prompt.contracts"; return; }
     if (_scanActive) { _prompt = @"driftline.prompt.scan"; return; }
     if (_activity == DOnFoot) {
-        SandboxHint hints[10];
+        SandboxHint hints[12];
         int count = 0;
         NSArray *prompts = @[
             @"driftline.prompt.helm", @"driftline.prompt.disembark", @"driftline.prompt.airlock",
@@ -567,7 +589,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         if (yard) hints[count++] = (SandboxHint){ JSONVec3(yard, @"pos", _player.position), 3.4f, 5, 5 };
         if (jobs) hints[count++] = (SandboxHint){ JSONVec3(jobs, @"pos", _player.position), 3.2f, 4, 6 };
         if (security) hints[count++] = (SandboxHint){ JSONVec3(security, @"pos", _player.position), 3.2f, 3, 7 };
+        DPerson *talker = [self nearestTalker];
+        if (talker) hints[count++] = (SandboxHint){ talker.position, 2.8f, 11, 8 };
         int choice = SandboxNearestHint(hints, count, _player.position);
+        if (choice == 8) {
+            _prompt = [talker.role isEqualToString:@"broker"] ? @"driftline.prompt.broker" : @"driftline.prompt.mechanic";
+            return;
+        }
         if (choice >= 0) { _prompt = prompts[choice]; return; }
         _prompt = _aboard ? @"driftline.prompt.ship" : @"driftline.prompt.hangar";
     } else if (_activity == DDocked) {
@@ -597,6 +625,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (NSArray<DShot *> *)shots { return _shots; }
 - (float)hull { return [_trade hullForShip:_trade.ledger.ship]; }
 - (float)maxHull { return [_trade maxHullForShip:_trade.ledger.ship]; }
+- (NSString *)dialogue { return _dialogue; }
+- (float)dialogueAge { return _dialogueAge; }
 - (DBody *)combatTarget {
     if (_activity != DFlying) return nil;
     DBody *best = nil;
@@ -636,6 +666,71 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     NSDictionary *latest = _feed.lastObject;
     _toast = latest[@"text"];
     _toastAge = [latest[@"age"] floatValue];
+}
+
+- (DPerson *)nearestTalker {
+    DPerson *best = nil;
+    float bestD = 2.8f;
+    for (DPerson *npc in _crew) {
+        if (![npc.role isEqualToString:@"broker"] && ![npc.role isEqualToString:@"mechanic"]) continue;
+        float d = simd_distance(_player.position, npc.position);
+        if (d < bestD) { bestD = d; best = npc; }
+    }
+    return best;
+}
+
+- (void)say:(NSString *)line cue:(NSString *)cue {
+    _dialogue = [line copy];
+    _dialogueAge = 3.6f;
+    [self cue:cue];
+}
+
+- (void)talkTo:(DPerson *)npc {
+    if ([npc.role isEqualToString:@"mechanic"]) {
+        NSString *remark = [_trade crewRemark];
+        if ([remark isEqualToString:@"driftline.crew.heat"]) remark = L10n(@"driftline.crew.heat");
+        else if ([remark isEqualToString:@"driftline.crew.hull"]) remark = L10n(@"driftline.crew.hull");
+        else if ([remark isEqualToString:@"driftline.crew.full"]) remark = L10n(@"driftline.crew.full");
+        else if ([remark isEqualToString:@"driftline.crew.empty"]) remark = L10n(@"driftline.crew.empty");
+        else remark = L10n(@"driftline.crew.ready");
+        [self say:remark cue:@"radio"];
+        return;
+    }
+    NSString *station = _dockedStation.length ? _dockedStation : (_interior.length ? _interior : @"drift");
+    NSDictionary *intel = [_trade brokerIntelAt:station];
+    NSString *kind = intel[@"kind"];
+    if ([kind isEqualToString:@"patrol"]) {
+        [self say:L10n(@"driftline.rumor.patrol") cue:@"radio"];
+        return;
+    }
+    BOOL pirates = NO;
+    for (DBody *body in _bodies) if (body.pirate && body.hull > 0) pirates = YES;
+    if (pirates) {
+        [self say:L10n(@"driftline.rumor.pirates") cue:@"radio"];
+        return;
+    }
+    if ([kind isEqualToString:@"event"]) {
+        DStationDef *mark = [_trade stationNamed:intel[@"station"]];
+        DCommodity *good = [_trade commodityNamed:intel[@"commodity"]];
+        NSString *title = intel[@"name"];
+        if ([title isEqualToString:@"driftline.event.oreboom"]) title = L10n(@"driftline.event.oreboom");
+        else if ([title isEqualToString:@"driftline.event.medshortage"]) title = L10n(@"driftline.event.medshortage");
+        else if ([title isEqualToString:@"driftline.event.fuelcrunch"]) title = L10n(@"driftline.event.fuelcrunch");
+        else if ([title isEqualToString:@"driftline.event.smugglerrun"]) title = L10n(@"driftline.event.smugglerrun");
+        else title = L10n(@"driftline.event.techexpo");
+        [self say:[NSString stringWithFormat:@"%@  %@  %@", title,
+                   L10nExpand(mark.name), L10nExpand(good.name)] cue:@"radio"];
+        return;
+    }
+    NSDictionary *hot = intel[@"hot"];
+    if (hot) {
+        DCommodity *good = [_trade commodityNamed:hot[@"commodity"]];
+        DStationDef *dest = [_trade stationNamed:hot[@"to"]];
+        [self say:[NSString stringWithFormat:@"%@  %@  %@", L10n(@"driftline.rumor.hot"),
+                   L10nExpand(good.name), L10nExpand(dest.name)] cue:@"radio"];
+        return;
+    }
+    [self say:L10n(@"driftline.rumor.quiet") cue:@"radio"];
 }
 
 - (void)board:(DCraft *)craft {
@@ -777,7 +872,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 - (void)stepShipyard:(DInput)input {
     NSInteger ships = (NSInteger)_trade.fleet.count;
     NSInteger upgrades = (NSInteger)_trade.upgrades.count;
-    NSInteger count = ships + upgrades + 1;
+    NSInteger paints = (NSInteger)_trade.liveries.count;
+    NSInteger count = ships + upgrades + 1 + paints;
     if (fabsf(input.move.y) < 0.3f) _marketLatch = NO;
     if (!_marketLatch && input.move.y > 0.6f) { _shipyardIndex = (_shipyardIndex + count - 1) % count; _marketLatch = YES; }
     if (!_marketLatch && input.move.y < -0.6f) { _shipyardIndex = (_shipyardIndex + 1) % count; _marketLatch = YES; }
@@ -795,10 +891,21 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
             DUpgrade *upgrade = _trade.upgrades[_shipyardIndex - ships];
             if (![_trade buyUpgrade:upgrade.identifier onShip:_trade.ledger.ship error:&error]) [self note:error];
             else [self note:@"driftline.toast.upgraded"];
-        } else if (![_trade repairHullOnShip:_trade.ledger.ship error:&error]) {
-            [self note:error ?: @"driftline.error.sound"];
+        } else if (_shipyardIndex == ships + upgrades) {
+            if (![_trade repairHullOnShip:_trade.ledger.ship error:&error]) [self note:error ?: @"driftline.error.sound"];
+            else [self note:@"driftline.toast.repaired"];
         } else {
-            [self note:@"driftline.toast.repaired"];
+            NSInteger paintIndex = _shipyardIndex - ships - upgrades - 1;
+            NSDictionary *livery = paintIndex >= 0 && paintIndex < paints ? _trade.liveries[paintIndex] : nil;
+            NSString *station = _dockedStation.length ? _dockedStation : @"drift";
+            int heatBefore = _trade.heat;
+            if (!livery || ![_trade paintShip:_trade.ledger.ship livery:livery[@"id"] atStation:station error:&error]) {
+                [self note:error ?: @"driftline.error.painted"];
+            } else if (heatBefore > _trade.heat) {
+                [self note:@"driftline.toast.sprayed"];
+            } else {
+                [self note:@"driftline.toast.painted"];
+            }
         }
         [self save];
     }
@@ -809,6 +916,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     NSArray *patrols = JSONArray(_map, @"patrols");
     NSUInteger i = 0;
     for (DPerson *npc in _crew) {
+        if ([npc.role isEqualToString:@"broker"]) { i++; continue; }
         NSArray *route = i < patrols.count ? patrols[i] : nil;
         if (![route isKindOfClass:NSArray.class] || !route.count) { i++; continue; }
         simd_float3 points[16];
@@ -926,6 +1034,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
                 if (!_dockedStation.length) _dockedStation = @"drift";
             } else if ([self nearTerminal:@"security"]) {
                 [self clearHeatHere];
+            } else if ([self nearestTalker]) {
+                [self talkTo:[self nearestTalker]];
             }
         }
     }
@@ -1437,6 +1547,20 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     [self stepTraffic:dt];
     BOOL expiring = _trade.activeContract && _trade.contractLeft - dt <= 0;
     [_trade tickContract:dt];
+    [_trade tickEvents:dt];
+    if (_trade.eventEpoch != _heardEvent) {
+        _heardEvent = _trade.eventEpoch;
+        NSString *rumor = [_trade eventRumor];
+        if ([rumor isEqualToString:@"driftline.event.oreboom"]) [self note:@"driftline.event.oreboom"];
+        else if ([rumor isEqualToString:@"driftline.event.medshortage"]) [self note:@"driftline.event.medshortage"];
+        else if ([rumor isEqualToString:@"driftline.event.fuelcrunch"]) [self note:@"driftline.event.fuelcrunch"];
+        else if ([rumor isEqualToString:@"driftline.event.smugglerrun"]) [self note:@"driftline.event.smugglerrun"];
+        else [self note:@"driftline.event.techexpo"];
+    }
+    if (_dialogueAge > 0) {
+        _dialogueAge = MAX(0, _dialogueAge - dt);
+        if (_dialogueAge <= 0) _dialogue = nil;
+    }
     if (expiring) [self note:@"driftline.toast.expired"];
     [self markContractProgress];
     if (_marketOpen) [self stepMarket:input];
@@ -1499,11 +1623,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         }
     }
     [self enterInterior:_lastDock spawn:@"start"];
+    _heardEvent = _trade.eventEpoch;
     return YES;
 }
 
 - (void)resetCareer {
     [_trade resetCareer];
+    _heardEvent = _trade.eventEpoch;
     _lastDock = @"drift";
     _dockedStation = @"drift";
     _activity = DOnFoot;

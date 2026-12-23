@@ -56,11 +56,83 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
 @implementation DTrade {
     NSDictionary *_economies;
     NSMutableDictionary<NSString *, NSNumber *> *_hulls;
+    NSMutableDictionary<NSString *, NSString *> *_paints;
+}
+
+- (NSArray<NSDictionary *> *)eventCatalog {
+    return @[
+        @{@"id": @"cinder-ore-boom", @"name": @"driftline.event.oreboom", @"station": @"cinder",
+          @"commodity": @"minerals", @"price": @0.68f, @"stock": @1.7f},
+        @{@"id": @"helix-med-shortage", @"name": @"driftline.event.medshortage", @"station": @"helix",
+          @"commodity": @"medicine", @"price": @1.55f, @"stock": @0.35f},
+        @{@"id": @"sluice-fuel-crunch", @"name": @"driftline.event.fuelcrunch", @"station": @"sluice",
+          @"commodity": @"radioactives", @"price": @1.48f, @"stock": @0.4f},
+        @{@"id": @"freeport-smuggler-run", @"name": @"driftline.event.smugglerrun", @"station": @"freeport",
+          @"commodity": @"narcotics", @"price": @0.62f, @"stock": @1.8f},
+        @{@"id": @"drift-tech-expo", @"name": @"driftline.event.techexpo", @"station": @"drift",
+          @"commodity": @"computers", @"price": @1.42f, @"stock": @0.45f},
+    ];
+}
+
+- (NSArray<NSDictionary *> *)liveries {
+    return @[
+        @{@"id": @"concord", @"name": @"driftline.livery.concord", @"r": @0.86, @"g": @0.88, @"b": @0.9},
+        @{@"id": @"cinder", @"name": @"driftline.livery.cinder", @"r": @0.72, @"g": @0.42, @"b": @0.18},
+        @{@"id": @"helix", @"name": @"driftline.livery.helix", @"r": @0.18, @"g": @0.38, @"b": @0.78},
+        @{@"id": @"freeport", @"name": @"driftline.livery.freeport", @"r": @0.12, @"g": @0.12, @"b": @0.13},
+        @{@"id": @"hazard", @"name": @"driftline.livery.hazard", @"r": @0.92, @"g": @0.78, @"b": @0.16},
+        @{@"id": @"raider", @"name": @"driftline.livery.raider", @"r": @0.62, @"g": @0.12, @"b": @0.14},
+    ];
+}
+
+- (NSDictionary *)liveryNamed:(NSString *)identifier {
+    for (NSDictionary *row in [self liveries]) if ([row[@"id"] isEqualToString:identifier]) return row;
+    return [self liveries].firstObject;
+}
+
+- (NSString *)liveryForShip:(NSString *)ship {
+    if (!_paints) _paints = [NSMutableDictionary dictionary];
+    NSString *paint = _paints[ship];
+    return paint.length ? paint : @"concord";
+}
+
+- (int)paintCost { return 80; }
+
+- (NSDictionary *)activeEvent {
+    NSArray *catalog = [self eventCatalog];
+    if (!catalog.count) return nil;
+    NSInteger index = _eventEpoch % (NSInteger)catalog.count;
+    if (index < 0) index = 0;
+    return catalog[index];
+}
+
+- (NSString *)eventRumor {
+    NSDictionary *event = [self activeEvent];
+    return event[@"name"] ?: @"driftline.event.oreboom";
+}
+
+- (void)applyActiveEvent {
+    NSDictionary *event = [self activeEvent];
+    DQuote *quote = [[self marketAt:event[@"station"]] quoteFor:event[@"commodity"]];
+    if (!quote) return;
+    quote.price = MAX(1, (int)lroundf(quote.price * [event[@"price"] floatValue]));
+    quote.stock = MAX(0, (int)lroundf(quote.stock * [event[@"stock"] floatValue]));
+}
+
+- (void)tickEvents:(float)dt {
+    if (_eventLeft <= 0) _eventLeft = 96.f;
+    _eventLeft -= dt;
+    if (_eventLeft > 0) return;
+    _eventEpoch++;
+    _eventLeft = 96.f;
+    [self rebuildMarkets];
 }
 
 + (instancetype)loadDefault:(NSError **)error {
     DTrade *trade = [DTrade new];
     if (![trade loadCatalogs:error]) return nil;
+    trade.eventEpoch = 0;
+    trade.eventLeft = 96.f;
     [trade resetLedger];
     [trade rebuildMarkets];
     return trade;
@@ -174,6 +246,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         markets[station.identifier] = market;
     }
     _markets = markets;
+    [self applyActiveEvent];
 }
 
 - (DCommodity *)commodityNamed:(NSString *)identifier {
@@ -615,6 +688,75 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _piratesDestroyed = 0;
     _bountiesClaimed = 0;
     [_hulls removeAllObjects];
+    [_paints removeAllObjects];
+    _eventEpoch = 0;
+    _eventLeft = 96.f;
+    [self rebuildMarkets];
+}
+
+- (BOOL)paintShip:(NSString *)ship livery:(NSString *)livery atStation:(NSString *)station error:(NSString **)error {
+    if (![self fitNamed:ship] || ![self liveryNamed:livery]) return [self fail:error message:@"driftline.error.ship"];
+    if (![self ownsShip:ship]) return [self fail:error message:@"driftline.error.unowned"];
+    BOOL same = [[self liveryForShip:ship] isEqualToString:livery];
+    BOOL spray = [station isEqualToString:@"freeport"] && _heat > 0;
+    if (same && !spray) return [self fail:error message:@"driftline.error.painted"];
+    if (![self payCredits:[self paintCost] error:error]) return NO;
+    if (!_paints) _paints = [NSMutableDictionary dictionary];
+    _paints[ship] = livery;
+    if (spray) {
+        int drop = _heat >= 2 ? 2 : 1;
+        _heat = MAX(0, _heat - drop);
+        _bounty = MAX(0, _bounty - drop * 40);
+        if (_heat <= 0) { _bounty = 0; _heatCool = 0; }
+    }
+    return YES;
+}
+
+- (NSDictionary *)brokerIntelAt:(NSString *)station {
+    if (_heat >= 3) {
+        return @{@"kind": @"patrol", @"station": station.length ? station : @"drift"};
+    }
+    NSDictionary *event = [self activeEvent];
+    NSDictionary *route = [self bestRouteFrom:station.length ? station : @"drift"];
+    NSDictionary *hot = nil;
+    int hotProfit = 0;
+    DMarket *free = [self marketAt:@"freeport"];
+    for (DCommodity *good in _commodities) {
+        if (good.legality == DLegal) continue;
+        DQuote *buy = [free quoteFor:good.identifier];
+        if (!buy || buy.stock <= 0) continue;
+        for (DStationDef *dest in _stations) {
+            if ([dest.identifier isEqualToString:@"freeport"]) continue;
+            DQuote *sell = [[self marketAt:dest.identifier] quoteFor:good.identifier];
+            int profit = sell.price - buy.price;
+            if (profit > hotProfit) {
+                hotProfit = profit;
+                hot = @{@"commodity": good.identifier, @"from": @"freeport", @"to": dest.identifier, @"profit": @(profit)};
+            }
+        }
+    }
+    if (event) {
+        NSMutableDictionary *intel = [event mutableCopy];
+        intel[@"kind"] = @"event";
+        if (route) intel[@"route"] = route;
+        if (hot) intel[@"hot"] = hot;
+        return intel;
+    }
+    if (hot) return @{@"kind": @"hot", @"hot": hot};
+    if (route) return @{@"kind": @"route", @"route": route};
+    return @{@"kind": @"quiet"};
+}
+
+- (NSString *)crewRemark {
+    float hull = [self hullForShip:_ledger.ship];
+    float maxHull = [self maxHullForShip:_ledger.ship];
+    int load = [_ledger tonnageOnShip:_ledger.ship];
+    int hold = [self cargoCapacityForShip:_ledger.ship];
+    if (_heat >= 3) return @"driftline.crew.heat";
+    if (maxHull > 0 && hull / maxHull < 0.4f) return @"driftline.crew.hull";
+    if (hold > 0 && load >= hold) return @"driftline.crew.full";
+    if (load <= 0) return @"driftline.crew.empty";
+    return @"driftline.crew.ready";
 }
 
 - (float)maxHullForShip:(NSString *)ship {
@@ -724,6 +866,9 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         @"piratesDestroyed": @(_piratesDestroyed),
         @"bountiesClaimed": @(_bountiesClaimed),
         @"hulls": _hulls ?: @{},
+        @"paints": _paints ?: @{},
+        @"eventEpoch": @(_eventEpoch),
+        @"eventLeft": @(_eventLeft),
     };
 }
 
@@ -750,6 +895,15 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         if ([self fitNamed:ship] && [value isKindOfClass:NSNumber.class])
             _hulls[ship] = @(clampf(value.floatValue, 0, [self maxHullForShip:ship]));
     }];
+    if (!_paints) _paints = [NSMutableDictionary dictionary];
+    [_paints removeAllObjects];
+    NSDictionary *paints = JSONObject(state, @"paints");
+    [paints enumerateKeysAndObjectsUsingBlock:^(NSString *ship, NSString *livery, BOOL *stop) {
+        if ([self fitNamed:ship] && [self liveryNamed:livery]) _paints[ship] = livery;
+    }];
+    _eventEpoch = MAX(0, JSONInt(state, @"eventEpoch", 0));
+    _eventLeft = JSONFloat(state, @"eventLeft", 96.f);
+    if (_eventLeft <= 0) _eventLeft = 96.f;
     NSString *ship = JSONString(state, @"ship");
     if (ship.length && [self fitNamed:ship]) _ledger.ship = ship;
     [_ledger.owned removeAllObjects];
@@ -783,6 +937,8 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
             quote.stock = MAX(0, JSONInt(row, @"stock", quote.stock));
         }];
     }];
+    if (!markets.count) [self rebuildMarkets];
+    else if (state[@"eventEpoch"] == nil) [self applyActiveEvent];
     return YES;
 }
 
