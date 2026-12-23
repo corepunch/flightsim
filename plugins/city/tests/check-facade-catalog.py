@@ -128,7 +128,8 @@ assert [p['finish'] for p in catalog['panels']] == [r['finish'] for r in street]
 assert {r['finish'] for r in street} == {'metal','mineral','residential'}
 # Physical scans opt into the house palette only; they are not random civic/industrial panels.
 assert {p['name']:p['tileMeters'] for p in catalog['panels'] if p['finish']=='residential'} == {
-    'villa-roof':2.5, 'bungalow-siding':1.57}
+    'villa-roof':2.5, 'bungalow-siding':1.57,
+    'painted-weatherboard':1.8, 'weathered-blue-siding':1.0, 'slate-roof':3.0}
 
 assert all(p['size']==[256,256] for p in catalog['panels'])
 bays = []

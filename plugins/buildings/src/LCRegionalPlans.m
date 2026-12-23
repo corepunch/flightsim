@@ -318,7 +318,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     }
     _walls = [walls copy];
     if (!_roofDetails.vertices.length && !self.open && _use != LCBuildingUseSkybridge && sides)
-        _parapetHeight = _floors > 1 ? .56f : .36f;
+        _parapetHeight = LCDetachedUse(_use) ? .17f : _floors > 1 ? .56f : .36f;
     float mean = (_top - _street) / _floors, ground = mean;
     if (_floors > 1 && !LCDetachedUse(_use) && _use != LCBuildingUseGarage && main && !fixed) {
         float spare = fmaxf(0, (mean - 2.69f) * (_floors - 1));

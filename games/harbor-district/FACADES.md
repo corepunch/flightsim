@@ -70,9 +70,9 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 ## Detached housing and waterfront finishes
 
 For detached houses, share the plaster, window and entrance library, but use
-roof tile and horizontal siding at their physical scale. Both new albedos are
+roof tile and horizontal siding at their physical scale. These albedos are
 [CC0](https://polyhaven.com/license) scans from Poly Haven, with no logos,
-baked scene shadows or GTA pixels. Only the two 256 × 256 RGB JPEGs ship.
+baked scene shadows or GTA pixels. Only five 256 × 256 RGB JPEGs ship.
 These are dedicated `residential` catalog panels, not candidates in the
 metal/mineral blind-wall pools used by the rest of the city.
 
@@ -80,14 +80,29 @@ metal/mineral blind-wall pools used by the rest of the city.
 | --- | --- | ---: | --- |
 | `villa-roof.jpg` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02), Amal Kumar | 2.50 m | Channels run up/down the image; align them with the roof slope. |
 | `bungalow-siding.jpg` | [Weathered Plank Siding](https://polyhaven.com/a/weathered_plank_siding), Dimitrios Savva | 1.57 m | Boards run horizontally across the image. |
+| `painted-weatherboard.jpg` | [White Planks Clean](https://polyhaven.com/a/white_planks_clean), Rob Tuytel | 1.80 m | Rotate the source 90° for horizontal painted boards. |
+| `weathered-blue-siding.jpg` | [Blue Painted Planks](https://polyhaven.com/a/blue_painted_planks), Rob Tuytel | 1.00 m | Naturally weathered paint and horizontal courses. |
+| `slate-roof.jpg` | [Roof Slates 03](https://polyhaven.com/a/roof_slates_03), Rob Tuytel | 3.00 m | Courses run across the slope. |
 
 Use the source asset's **1K JPG diffuse** (not its shaded sphere preview):
 `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`.
-The two IDs are `clay_roof_tiles_02` and `weathered_plank_siding`. Convert to
-RGB, resize the complete image with Lanczos, save JPEG quality 96, 4:4:4.
+The IDs are `clay_roof_tiles_02`, `weathered_plank_siding`,
+`white_planks_clean`, `blue_painted_planks`, and `roof_slates_03`. Convert to
+RGB, rotate as listed, resize the complete image with Lanczos, save JPEG quality 96, 4:4:4.
 Keep the 1K originals in a local cache; the catalog-only command below
 refreshes metadata without another JPEG encode. The dock reuses the corrugated
 panel and shutter photos; the beach reuses the [sand scan](STREETS.md).
+
+The single-storey generator uses repeating material photographs, measured
+upright or paired window crops, textured casing and real cut reveals, a material
+split for the plinth that respects every doorway, broad joined eaves, modest
+slate/clay/corrugated roofs and supports for fitted entrance canopies. At distant
+LOD, the façade keeps its opening sizes and distinct finishes without small
+projecting sills. This is native mesh generation from the cooked plan, not a
+replacement screenshot or reused model. The local San Andreas PC reference
+viewer was used to compare broad eaves, masonry foundations, porch silhouette
+and triangle budgets (typical original gang-house meshes 422–524 triangles);
+none of those models or textures are part of the project assets.
 
 **Reference check.** The PC game files are references, not source art. On the
 GTA III disc `landne.ide` and `landne.ipl` define and place six `mansion1`–
