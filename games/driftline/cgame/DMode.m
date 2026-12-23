@@ -2,6 +2,7 @@
 #import "App.h"
 #import "Render.h"
 #import "Common.h"
+#import "Audio.h"
 
 @interface DMode : NSObject <LocalGameMode>
 @property (nonatomic, readonly) SKScene<ScreenInput> *overlay;
@@ -12,6 +13,7 @@
     DWorld *_world;
     DRenderer *_renderer;
     DHUD *_hud;
+    NSInteger _heardCue;
 }
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
@@ -34,6 +36,7 @@
                                           parent:refresh.localWorld worldScene:refresh.worldScene];
     _hud = [[DHUD alloc] initWithWorld:_world];
     _overlay = _hud;
+    [GameAudio shared];
     NSLog(@"Driftline: hangar sandbox ready");
     return self;
 }
@@ -83,6 +86,13 @@
         input.throttle = throttle;
     }
     [_world step:dt input:input];
+    BOOL flying = _world.activity == DFlying;
+    [[GameAudio shared] shipThrottle:_world.flightThrottle boost:_world.boosting alive:flying];
+    [[GameAudio shared] frame:dt flying:flying];
+    if (_world.cueSerial != _heardCue) {
+        if (_world.lastCue.length) [[GameAudio shared] play:_world.lastCue];
+        _heardCue = _world.cueSerial;
+    }
     [_renderer sync:dt];
     [_hud refresh];
 }

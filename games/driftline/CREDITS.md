@@ -38,4 +38,6 @@ On-foot player, hangar crew and NPC bodies reuse the Harbor District wardrobe
 rigs and locomotion clips. [`paint_crew.py`](art/paint_crew.py) recolors those
 atlases into flight suits, station jumpsuits and industrial dock kit.
 Ships, stations, asteroids and traffic hulls come from the Kestrel Frontier
-base pack.
+base pack. Footstep, airlock, trade, contract, shipyard, dock, scan, heat and
+jettison cues are original synthesized clips from [`build_audio.py`](art/build_audio.py).
+Flight engine and boost loops reuse the shared `resources/audio` files.

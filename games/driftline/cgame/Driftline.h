@@ -83,6 +83,13 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 @property (nonatomic, readonly) float scanProgress;
 @property (nonatomic, readonly) int heat;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *contractBoard;
+@property (nonatomic, copy, readonly) NSString *lastCue;
+@property (nonatomic, readonly) NSInteger cueSerial;
+@property (nonatomic, readonly) float toastAge;
+@property (nonatomic, readonly) float settle;
+@property (nonatomic, readonly) BOOL boosting;
+@property (nonatomic, readonly) float flightThrottle;
+@property (nonatomic, copy, readonly) NSString *lastDock;
 - (instancetype)initWithTrade:(DTrade *)trade;
 - (void)step:(float)dt input:(DInput)input;
 - (DCraft *)craftNamed:(NSString *)identifier;
@@ -96,7 +103,14 @@ typedef NS_ENUM(NSInteger, DActivity) { DOnFoot, DFlying, DDocked };
 - (NSDictionary *)spreadHintForStation:(NSString *)station;
 - (simd_float3)pullCameraFrom:(simd_float3)focus to:(simd_float3)desired;
 - (void)save;
+- (BOOL)loadCareer:(NSDictionary *)state;
+- (NSDictionary *)careerState;
+- (void)resetCareer;
+- (void)cue:(NSString *)name;
 @end
+
+FOUNDATION_EXPORT NSArray<NSString *> *DCueNames(void);
+FOUNDATION_EXPORT NSString *DCueForToast(NSString *toast);
 
 FOUNDATION_EXPORT BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius);
 FOUNDATION_EXPORT void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathIndex,

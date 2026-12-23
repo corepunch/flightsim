@@ -176,6 +176,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
     camera.camera.zFar = 20000;
     camera.camera.zNear = 0.2;
     camera.camera.fieldOfView = 68;
+    _camera.camera.fieldOfView = 68;
     [self buildLights:scene];
     [self buildHangar];
     [self buildHangarCues];
@@ -559,8 +560,11 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
             simd_float3 walk = focus - walkBack * 5.2f + simd_make_float3(0, 1.35f, 0);
             blended = walk + (desired - walk) * _follow.blend;
         }
+        if (_world.settle > 0) blended.y -= 0.35f * (_world.settle / 0.45f);
         _camera.simdPosition = blended;
         _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, up);
+        float targetFov = _world.boosting ? 76.f : 68.f;
+        _camera.camera.fieldOfView += (targetFov - _camera.camera.fieldOfView) * MIN(1.f, dt * 6.f);
     } else {
         SandboxFollowCameraWalk(&_follow, dt, profile.duration);
         _followReady = YES;
@@ -569,6 +573,7 @@ static SCNNode *DBox(SCNVector3 size, simd_float3 position, SCNMaterial *materia
         simd_float3 desired = focus - back * reach + simd_make_float3(0, 1.35f + _world.lookPitch * 1.4f, 0);
         _camera.simdPosition = [_world pullCameraFrom:focus to:desired];
         _camera.simdOrientation = LookRotation(focus - _camera.simdPosition, simd_make_float3(0, 1, 0));
+        _camera.camera.fieldOfView += (62.f - _camera.camera.fieldOfView) * MIN(1.f, dt * 5.f);
     }
 }
 

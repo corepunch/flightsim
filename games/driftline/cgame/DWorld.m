@@ -54,6 +54,22 @@ BOOL DLawfulDockRefused(int heat, BOOL lawful) {
     return lawful && heat >= 3;
 }
 
+NSArray<NSString *> *DCueNames(void) {
+    return @[@"footstep", @"airlock", @"trade", @"contract", @"shipyard", @"dock", @"scan", @"heat", @"jettison", @"boost"];
+}
+
+NSString *DCueForToast(NSString *toast) {
+    if ([toast containsString:@"boarded"] || [toast containsString:@"disembarked"]) return @"airlock";
+    if ([toast containsString:@"boughtship"] || [toast containsString:@"upgraded"] || [toast containsString:@"switched"]) return @"shipyard";
+    if ([toast containsString:@"bought"] || [toast containsString:@"sold"] || [toast containsString:@"profit"]) return @"trade";
+    if ([toast containsString:@"accepted"] || [toast containsString:@"paid"] || [toast containsString:@"cancelled"]) return @"contract";
+    if ([toast containsString:@"landed"] || [toast containsString:@"docked"] || [toast containsString:@"dockfine"]) return @"dock";
+    if ([toast containsString:@"scan"] || [toast containsString:@"bribe"]) return @"scan";
+    if ([toast containsString:@"heat"] || [toast containsString:@"caught"] || [toast containsString:@"fled"] || [toast containsString:@"refused"] || [toast containsString:@"wanted"]) return @"heat";
+    if ([toast containsString:@"jettison"]) return @"jettison";
+    return nil;
+}
+
 BOOL DInCorridor(simd_float3 point, simd_float3 entry, simd_float3 gate, float radius) {
     simd_float3 span = gate - entry;
     float length = simd_length(span);
@@ -108,12 +124,21 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     NSMutableArray<DBody *> *_bodies;
     NSDictionary *_map;
     id<WorldAssetV1> _asset;
-    float _toastAge;
     BOOL _marketLatch;
     BOOL _scanActive;
     float _scanProgress;
     float _fireCool;
     BOOL _scanHeld;
+    NSMutableArray<NSMutableDictionary *> *_feed;
+    NSString *_lastCue;
+    NSInteger _cueSerial;
+    float _toastAge;
+    float _settle;
+    float _stepClock;
+    BOOL _boosting;
+    BOOL _boostLatch;
+    BOOL _dockLatch;
+    NSString *_lastDock;
 }
 
 - (instancetype)initWithTrade:(DTrade *)trade {
@@ -129,6 +154,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _crew = [NSMutableArray array];
     _craft = [NSMutableArray array];
     _bodies = [NSMutableArray array];
+    _feed = [NSMutableArray array];
+    _lastDock = @"drift";
     [self enterInterior:@"drift" spawn:@"start"];
     [self spawnCraft];
     [self spawnSector];
@@ -522,9 +549,38 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     }
 }
 
+- (NSString *)lastCue { return _lastCue; }
+- (NSInteger)cueSerial { return _cueSerial; }
+- (float)toastAge { return _toastAge; }
+- (float)settle { return _settle; }
+- (BOOL)boosting { return _boosting; }
+- (float)flightThrottle { return _activity == DFlying ? self.playerCraft.move.throttle : 0; }
+- (NSString *)lastDock { return _lastDock; }
+
+- (void)cue:(NSString *)name {
+    if (!name.length) return;
+    _lastCue = [name copy];
+    _cueSerial++;
+}
+
 - (void)note:(NSString *)text {
+    if (!text.length) return;
+    [_feed addObject:[@{@"text": text, @"age": @2.4f} mutableCopy]];
+    if (_feed.count > 4) [_feed removeObjectAtIndex:0];
     _toast = text;
     _toastAge = 2.4f;
+    [self cue:DCueForToast(text)];
+}
+
+- (void)stepFeed:(float)dt {
+    for (NSMutableDictionary *row in _feed) row[@"age"] = @([row[@"age"] floatValue] - dt);
+    NSIndexSet *dead = [_feed indexesOfObjectsPassingTest:^BOOL(NSDictionary *row, NSUInteger idx, BOOL *stop) {
+        return [row[@"age"] floatValue] <= 0;
+    }];
+    [_feed removeObjectsAtIndexes:dead];
+    NSDictionary *latest = _feed.lastObject;
+    _toast = latest[@"text"];
+    _toastAge = [latest[@"age"] floatValue];
 }
 
 - (void)board:(DCraft *)craft {
@@ -604,6 +660,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     _dockedStation = @"drift";
     [self enterInterior:@"ship" spawn:@"helm"];
     [self note:@"driftline.toast.landed"];
+    _settle = 0.45f;
+    _lastDock = @"drift";
     [self save];
 }
 
@@ -618,6 +676,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     docked.parked = YES;
     [self enterInterior:station.identifier spawn:@"start"];
     [self note:@"driftline.toast.docked"];
+    _settle = 0.45f;
+    _lastDock = station.identifier;
     [self save];
 }
 
@@ -650,7 +710,11 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     if (input.confirm && ![_trade buy:good.identifier tonnes:1 at:station error:&error]) [self note:error];
     else if (input.confirm) { [self note:@"driftline.toast.bought"]; _cargoRevision++; }
     if (input.sell && ![_trade sell:good.identifier tonnes:1 at:station error:&error]) [self note:error];
-    else if (input.sell) { [self note:@"driftline.toast.sold"]; _cargoRevision++; }
+    else if (input.sell) {
+        int profit = [[[_trade marketAt:station] quoteFor:good.identifier] price] - [_trade averagePrice:good.identifier];
+        [self note:profit >= 0 ? @"driftline.toast.profit" : @"driftline.toast.sold"];
+        _cargoRevision++;
+    }
     if (input.back || input.market) _marketOpen = NO;
     if (input.confirm || input.sell) [self save];
 }
@@ -761,8 +825,14 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
         _player.position = [self slideFrom:start to:end];
         _player.yaw = walk.yaw;
         _player.speed = walk.speed;
+        _stepClock += dt;
+        if (_stepClock >= (walk.speed > 4.f ? 0.32f : 0.42f)) {
+            _stepClock = 0;
+            [self cue:@"footstep"];
+        }
     } else {
         _player.speed = 0;
+        _stepClock = 0;
     }
     if (_asset.collision) {
         _player.position = SandboxStickToFloor(_asset.collision, _player.position, [self playerHull], 0.35f, 1.4f);
@@ -779,6 +849,7 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
             [self note:@"driftline.toast.disembarked"];
         } else if ([self nearTerminal:@"ship"] || ([self nearTerminal:@"airlock"] && ![_interior isEqualToString:@"drift"])) {
             [self enterInterior:@"ship" spawn:@"ramp"];
+            [self cue:@"airlock"];
         } else {
             DCraft *ship = [self nearestParkedShip];
             if (ship) [self board:ship];
@@ -850,6 +921,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     params.turnRate = turn;
     params.pitchRate *= turnRatio;
     params.yawRate *= turnRatio;
+    _boosting = input.boost;
+    if (input.boost && !_boostLatch) {
+        [self cue:@"boost"];
+        _boostLatch = YES;
+    } else if (!input.boost) {
+        _boostLatch = NO;
+    }
     ShipInput control = {
         .pitch = input.pitch, .yaw = input.yaw, .roll = input.roll,
         .throttle = input.throttle, .boost = input.boost
@@ -1027,7 +1105,8 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
 }
 
 - (void)step:(float)dt input:(DInput)input {
-    if (_toastAge > 0) { _toastAge -= dt; if (_toastAge <= 0) _toast = nil; }
+    [self stepFeed:dt];
+    if (_settle > 0) _settle = MAX(0, _settle - dt);
     [self stepCrew:dt];
     [self stepTraffic:dt];
     BOOL expiring = _trade.activeContract && _trade.contractLeft - dt <= 0;
@@ -1049,6 +1128,13 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     [self stepHeat:dt input:input];
     if (_activity == DFlying && !InsideHangar(self.playerCraft.position) && !InAperture(self.playerCraft.position))
         _dockedStation = nil;
+    DStationDef *lined = [self corridorStation];
+    if (lined && !_dockLatch) {
+        [self cue:@"dock"];
+        _dockLatch = YES;
+    } else if (!lined) {
+        _dockLatch = NO;
+    }
     [self refreshPrompt];
 }
 
@@ -1059,16 +1145,66 @@ void DStepTraffic(simd_float3 *position, simd_float3 *velocity, NSInteger *pathI
     return [dir URLByAppendingPathComponent:@"save.json"];
 }
 
+- (NSDictionary *)careerState {
+    NSMutableDictionary *state = [[_trade saveState] mutableCopy] ?: [NSMutableDictionary dictionary];
+    state[@"dock"] = _dockedStation ?: @"";
+    state[@"lastDock"] = _lastDock.length ? _lastDock : @"drift";
+    state[@"interior"] = _interior ?: @"drift";
+    return state;
+}
+
+- (BOOL)loadCareer:(NSDictionary *)state {
+    if (![state isKindOfClass:NSDictionary.class] || ![_trade loadState:state]) return NO;
+    NSString *dock = JSONString(state, @"lastDock") ?: JSONString(state, @"dock");
+    if (![dock isEqualToString:@"drift"] && ![_trade stationNamed:dock]) dock = @"drift";
+    _lastDock = dock.length ? dock : @"drift";
+    _dockedStation = _lastDock;
+    _activity = DOnFoot;
+    DCraft *craft = self.playerCraft;
+    if (craft) {
+        craft.parked = YES;
+        if ([_lastDock isEqualToString:@"drift"]) {
+            DShipFit *fit = [_trade fitNamed:craft.identifier];
+            if (fit) craft.position = fit.bay;
+        } else {
+            DStationDef *station = [_trade stationNamed:_lastDock];
+            if (station) craft.position = station.position;
+        }
+    }
+    [self enterInterior:_lastDock spawn:@"start"];
+    return YES;
+}
+
+- (void)resetCareer {
+    [_trade resetCareer];
+    _lastDock = @"drift";
+    _dockedStation = @"drift";
+    _activity = DOnFoot;
+    _marketOpen = _shipyardOpen = _contractsOpen = NO;
+    [_craft removeAllObjects];
+    [self spawnCraft];
+    [self enterInterior:@"drift" spawn:@"start"];
+    [self note:@"driftline.toast.fresh"];
+}
+
 - (void)save {
-    NSData *data = [NSJSONSerialization dataWithJSONObject:_trade.saveState options:NSJSONWritingPrettyPrinted error:nil];
+    NSData *data = [NSJSONSerialization dataWithJSONObject:[self careerState] options:NSJSONWritingPrettyPrinted error:nil];
     [data writeToURL:[self saveURL] atomically:YES];
 }
 
 - (void)loadSave {
     NSData *data = [NSData dataWithContentsOfURL:[self saveURL]];
-    if (!data) return;
-    NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    [_trade loadState:state];
+    if (!data) {
+        [self note:@"driftline.toast.fresh"];
+        return;
+    }
+    id state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![self loadCareer:state]) {
+        [self resetCareer];
+        [self note:@"driftline.toast.corrupt"];
+        return;
+    }
+    [self note:@"driftline.toast.loaded"];
 }
 
 @end

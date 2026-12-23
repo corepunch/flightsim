@@ -162,6 +162,8 @@
                     station ? [self economyName:station.economy] : @""];
     _prompt.text = [self localized:_world.prompt];
     _toast.text = [self localized:_world.toast];
+    _toast.alpha = _world.toast.length ? MIN(1.f, MAX(0.15f, _world.toastAge / 0.35f)) : 0;
+    _prompt.alpha = _world.prompt.length ? 1.f : 0.f;
     _heat.text = [NSString stringWithFormat:@"%@  %@", L10n(@"driftline.heat.label"), [self heatStars:_world.heat]];
     _heat.fontColor = _world.heat >= 3 ? [SKColor colorWithRed:1 green:0.35 blue:0.28 alpha:1]
         : _world.heat > 0 ? [SKColor colorWithRed:1 green:0.78 blue:0.28 alpha:1]

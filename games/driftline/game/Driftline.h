@@ -113,6 +113,8 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 - (void)tickContract:(float)dt;
 - (NSDictionary *)saveState;
 - (BOOL)loadState:(NSDictionary *)state;
+- (void)resetCareer;
+- (void)noteTradeProfit:(int)profit;
 @property (nonatomic) int heat;
 @property (nonatomic) int bounty;
 @property (nonatomic) float heatCool;
@@ -120,6 +122,9 @@ typedef NS_ENUM(NSInteger, DLegality) { DLegal, DRestricted, DIllegal };
 @property (nonatomic, copy) NSDictionary *activeContract;
 @property (nonatomic) float contractLeft;
 @property (nonatomic) BOOL contractReady;
+@property (nonatomic) int trades;
+@property (nonatomic) int profit;
+@property (nonatomic) int contractsDone;
 @end
 
 FOUNDATION_EXPORT NSString *DCargoCommodityForSlot(DLedger *ledger, NSString *ship, int slot, int visibleSlots);

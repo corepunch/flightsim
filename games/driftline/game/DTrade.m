@@ -226,6 +226,7 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     quote.stock -= tonnes;
     NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
     hold[commodity] = @([_ledger quantityOf:commodity onShip:_ledger.ship] + tonnes);
+    _trades++;
     return YES;
 }
 
@@ -239,6 +240,8 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     NSMutableDictionary *hold = [_ledger holdForShip:_ledger.ship];
     int left = have - tonnes;
     if (left) hold[commodity] = @(left); else [hold removeObjectForKey:commodity];
+    _trades++;
+    _profit += quote.price * tonnes - [self averagePrice:commodity] * tonnes;
     return YES;
 }
 
@@ -577,11 +580,32 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         else hold[commodity] = @(have - tonnes);
     }
     _ledger.credits += [_activeContract[@"reward"] intValue];
+    _profit += [_activeContract[@"reward"] intValue];
+    _contractsDone++;
     _activeContract = nil;
     _contractLeft = 0;
     _contractReady = NO;
     _contractEpoch++;
     return YES;
+}
+
+- (void)noteTradeProfit:(int)profit {
+    _profit += profit;
+}
+
+- (void)resetCareer {
+    [self resetLedger];
+    [self rebuildMarkets];
+    _heat = 0;
+    _bounty = 0;
+    _heatCool = 0;
+    _contractEpoch = 0;
+    _contractLeft = 0;
+    _contractReady = NO;
+    _activeContract = nil;
+    _trades = 0;
+    _profit = 0;
+    _contractsDone = 0;
 }
 
 - (void)tickContract:(float)dt {
@@ -623,6 +647,9 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
         @"contractLeft": @(_contractLeft),
         @"contractReady": @(_contractReady),
         @"contract": _activeContract ?: @{},
+        @"trades": @(_trades),
+        @"profit": @(_profit),
+        @"contractsDone": @(_contractsDone),
     };
 }
 
@@ -637,6 +664,9 @@ static NSDictionary *ReadJSON(NSString *folder, NSString *name) {
     _contractReady = JSONBool(state, @"contractReady", false);
     NSDictionary *job = JSONObject(state, @"contract");
     _activeContract = job[@"id"] ? job : nil;
+    _trades = MAX(0, JSONInt(state, @"trades", 0));
+    _profit = JSONInt(state, @"profit", 0);
+    _contractsDone = MAX(0, JSONInt(state, @"contractsDone", 0));
     NSString *ship = JSONString(state, @"ship");
     if (ship.length && [self fitNamed:ship]) _ledger.ship = ship;
     [_ledger.owned removeAllObjects];

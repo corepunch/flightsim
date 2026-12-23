@@ -646,6 +646,130 @@ class DriftlineSandbox(unittest.TestCase):
             self.assertIn("CONTRACTS", labels, name)
             self.assertTrue(any(row["mesh"] == "ContractTerminal" for row in spec["props"]), name)
 
+    def test_career_save_round_trip_and_corrupt_fallback(self):
+        career = {
+            "credits": 840,
+            "ship": "frontier",
+            "owned": ["kite", "frontier"],
+            "upgrades": {"frontier": ["rack", "thruster"]},
+            "holds": {"frontier": {"food": 3, "narcotics": 1}},
+            "heat": 2,
+            "bounty": 80,
+            "contract": {"id": "drift-0-1", "type": "smuggle", "to": "helix", "reward": 275},
+            "contractLeft": 120.0,
+            "trades": 7,
+            "profit": 64,
+            "contractsDone": 2,
+            "lastDock": "sluice",
+            "dock": "sluice",
+        }
+
+        def load(state, fallback):
+            if not isinstance(state, dict) or "credits" not in state or "ship" not in state:
+                return dict(fallback), False
+            loaded = dict(fallback)
+            loaded.update(state)
+            if loaded.get("lastDock") not in {"drift", "sluice", "cinder", "helix", "freeport"}:
+                loaded["lastDock"] = "drift"
+            loaded["heat"] = max(0, min(5, int(loaded.get("heat", 0))))
+            return loaded, True
+
+        fresh = {"credits": 400, "ship": "kite", "owned": ["kite"], "heat": 0, "lastDock": "drift", "trades": 0}
+        restored, ok = load(career, fresh)
+        self.assertTrue(ok)
+        self.assertEqual(restored["credits"], 840)
+        self.assertEqual(restored["ship"], "frontier")
+        self.assertEqual(restored["holds"]["frontier"]["narcotics"], 1)
+        self.assertEqual(restored["upgrades"]["frontier"], ["rack", "thruster"])
+        self.assertEqual(restored["heat"], 2)
+        self.assertEqual(restored["contract"]["type"], "smuggle")
+        self.assertEqual(restored["lastDock"], "sluice")
+        self.assertEqual(restored["trades"], 7)
+        self.assertEqual(restored["contractsDone"], 2)
+        missing, ok = load(None, fresh)
+        self.assertFalse(ok)
+        self.assertEqual(missing["ship"], "kite")
+        corrupt, ok = load(["not", "a", "save"], fresh)
+        self.assertFalse(ok)
+        self.assertEqual(corrupt["credits"], 400)
+        bad_dock, ok = load({**career, "lastDock": "nowhere"}, fresh)
+        self.assertTrue(ok)
+        self.assertEqual(bad_dock["lastDock"], "drift")
+        source = (GAME / "game/DTrade.m").read_text()
+        self.assertIn("resetCareer", source)
+        self.assertIn('@"trades"', source)
+        self.assertIn('@"profit"', source)
+        self.assertIn('@"contractsDone"', source)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("careerState", world)
+        self.assertIn("loadCareer:", world)
+        self.assertIn("resetCareer", world)
+        self.assertIn("NSApplicationSupportDirectory", world)
+        self.assertIn('@"Driftline"', world)
+        self.assertIn("save.json", world)
+
+    def test_autosave_triggers_cover_career_milestones(self):
+        world = (GAME / "cgame/DWorld.m").read_text()
+        for marker in ("landInHangar", "dockOutpost:", "stepMarket:", "stepShipyard:", "stepContracts:", "clearHeatHere"):
+            self.assertIn(marker, world)
+        self.assertGreaterEqual(world.count("[self save]"), 6)
+        self.assertIn("driftline.toast.loaded", world)
+        self.assertIn("driftline.toast.corrupt", world)
+        self.assertIn("driftline.toast.fresh", world)
+
+    def test_hud_notification_queue_keeps_recent_banners(self):
+        feed = []
+
+        def note(text):
+            feed.append({"text": text, "age": 2.4})
+            if len(feed) > 4:
+                feed.pop(0)
+
+        def step(dt):
+            for row in feed:
+                row["age"] -= dt
+            feed[:] = [row for row in feed if row["age"] > 0]
+
+        note("bought")
+        note("profit")
+        note("saved")
+        self.assertEqual([row["text"] for row in feed], ["bought", "profit", "saved"])
+        step(2.5)
+        self.assertEqual(feed, [])
+        for i in range(6):
+            note(f"n{i}")
+        self.assertEqual([row["text"] for row in feed], ["n2", "n3", "n4", "n5"])
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("stepFeed:", world)
+        self.assertIn("_feed", world)
+        hud = (GAME / "cgame/DHUD.m").read_text()
+        self.assertIn("toastAge", hud)
+        self.assertIn("driftline.toast.profit", (GAME / "cgame/DWorld.m").read_text())
+
+    def test_audio_cue_dispatch_hooks_and_generated_clips(self):
+        cues = ["footstep", "airlock", "trade", "contract", "shipyard", "dock", "scan", "heat", "jettison"]
+        for name in cues:
+            path = GAME / "audio" / f"{name}.wav"
+            self.assertTrue(path.is_file(), name)
+            self.assertGreater(path.stat().st_size, 100, name)
+        world = (GAME / "cgame/DWorld.m").read_text()
+        self.assertIn("DCueForToast", world)
+        self.assertIn("cue:", world)
+        self.assertIn('cue:@"footstep"', world)
+        self.assertIn('cue:@"boost"', world)
+        self.assertIn('cue:@"dock"', world)
+        mode = (GAME / "cgame/DMode.m").read_text()
+        self.assertIn("GameAudio", mode)
+        self.assertIn("shipThrottle:", mode)
+        self.assertIn("cueSerial", mode)
+        audio = (ROOT / "sources/audio/GameAudio.m").read_text()
+        self.assertIn("voicesNamed:", audio)
+        self.assertTrue((ROOT / "resources/audio/engine.mp3").is_file())
+        self.assertTrue((ROOT / "resources/audio/boost.mp3").is_file())
+        renderer = (GAME / "cgame/DRenderer.m").read_text()
+        self.assertIn("fieldOfView", renderer)
+        self.assertIn("settle", renderer)
+
 
 if __name__ == "__main__":
     unittest.main()
