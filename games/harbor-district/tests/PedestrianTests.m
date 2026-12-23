@@ -460,8 +460,66 @@ static void CheckPurposefulCrowd(void) {
     HCheck(blocked<steps/100);
 }
 
+// Exercise the off-camera admission ring over the actual connected map. Cold
+// teleports are a stress case; continuous travel verifies the density fix is
+// useful during ordinary gameplay, not just after the camera sits still.
+static void CheckCrowdLeg(HWalkNetwork *network,LCCityMap *map,NSMutableArray<HPerson *> *people,
+                          simd_float2 from,simd_float2 to,float *time,float duration,const char *label,
+                          NSUInteger minimum50,NSUInteger minimum80,NSMutableDictionary *identities,NSMutableDictionary *trips) {
+    simd_float2 last={INFINITY,INFINITY};NSUInteger blocked=0,visible=0,overlaps=0;
+    int ticks=(int)lroundf(duration*10);
+    for(int tick=0;tick<ticks;tick++) @autoreleasepool {
+        simd_float2 point=simd_mix(from,to,(simd_float2){1,1}*tick/MAX(1,ticks-1));
+        if(tick%30==0||simd_distance(last,point)>24) {
+            NSMutableSet *active=[NSMutableSet set];for(HPerson *p in people)[active addObject:p.identifier];
+            [network populate:people near:point initial:NO time:*time];last=point;
+            HCheck(people.count<=138);
+            for(HPerson *p in people) {
+                if(![active containsObject:p.identifier])visible+=simd_distance(p.position,point)<75.9f;
+                NSString *appearance=identities[p.identifier];
+                HCheck(!appearance||[appearance isEqual:p.appearance]);
+                HCheck(p.agenda.completedTrips>=[trips[p.identifier] unsignedIntegerValue]);
+                identities[p.identifier]=p.appearance;trips[p.identifier]=@(p.agenda.completedTrips);
+            }
+        }
+        for(HPerson *p in people)[p followObjective:.1f time:*time];
+        if(tick%10==0)for(NSUInteger i=0;i<people.count;i++) {
+            HPerson *p=people[i];
+            blocked+=[map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+            for(NSUInteger j=0;j<i;j++)overlaps+=simd_distance_squared(p.position,people[j].position)<.47f*.47f;
+        }
+        *time+=.1f;
+    }
+    NSUInteger near50=0,near80=0;
+    for(HPerson *p in people){float d=simd_distance(p.position,to);near50+=d<50;near80+=d<80;}
+    printf("Crowd arrivals %s: 50/80m %lu/%lu, active %lu, overlaps %lu, static collisions %lu, visible promotions %lu.\n",
+           label,near50,near80,people.count,overlaps,blocked,visible);fflush(stdout);
+    HCheck(!overlaps&&!blocked&&!visible&&near50>=minimum50&&near80>=minimum80);
+}
+static void CheckNeighborhoodArrivals(void) {
+    LCCityMap *map=HTestCity();
+    if(!map.pedestrianNetwork)return;
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:map.pedestrianNetwork city:map];
+    NSMutableArray *people=[NSMutableArray array];NSMutableDictionary *identities=[NSMutableDictionary dictionary],*trips=[NSMutableDictionary dictionary];
+    simd_float2 start=HTestSurvey().spawn,downtown={0,-12},old={-450,75},east={245,-115.3};
+    float t=0;[network populate:people near:start initial:YES time:t];
+    CheckCrowdLeg(network,map,people,start,start,&t,4.2,"start",20,50,identities,trips);
+    CheckCrowdLeg(network,map,people,downtown,downtown,&t,4.2,"downtown arrival",0,0,identities,trips);
+    CheckCrowdLeg(network,map,people,old,old,&t,4.2,"old town arrival",0,0,identities,trips);
+    CheckCrowdLeg(network,map,people,old,old,&t,41.2,"old town settled",8,30,identities,trips);
+    CheckCrowdLeg(network,map,people,downtown,downtown,&t,41.2,"downtown settled",6,14,identities,trips);
+    // Continue east at ordinary driving speed along Market Street. The second
+    // circuit is independent of the stress relocation history.
+    network=[[HWalkNetwork alloc]initWithData:map.pedestrianNetwork city:map];
+    [people removeAllObjects];[identities removeAllObjects];[trips removeAllObjects];t=0;
+    [network populate:people near:start initial:YES time:t];
+    CheckCrowdLeg(network,map,people,start,east,&t,25.2,"Market drive",20,45,identities,trips);
+    CheckCrowdLeg(network,map,people,east,east,&t,40,"drive settled",24,32,identities,trips);
+}
+
 void HCheckPedestrians(void) {
     CheckPurposefulCrowd();
+    CheckNeighborhoodArrivals();
     CheckCharacterModels();
     CheckCharacterPlayback();
     CheckVisibility();
